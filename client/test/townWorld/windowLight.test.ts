@@ -46,6 +46,10 @@ describe("the film's window light", () => {
   it("leaves the other night lights' gain at 1 by default and carries the film's value to the uniform", () => {
     expect(otherLightUniform(undefined)).toEqual([1, 0, 0, 0]);
     expect(otherLightUniform({ colour: [1, 0, 0], gain: 3 })).toEqual([1, 0, 0, 0]);
+    // A film may light the night lights by a later hour than its sky's; play gives none (0, the scene's hour).
+    expect(otherLightUniform({ colour: [1, 0, 0], gain: 3, others: 0.25, lightsHour: 19 })).toEqual([0.25, 19, 0, 0]);
+    const night = hoursCodeFor(false);
+    expect(night).toContain("let nh=select(material.townHour,material.townOtherLight.y,material.townWindowLight.w>0.0&&material.townOtherLight.y>0.0);");
     expect(otherLightUniform({ colour: [1, 0, 0], gain: 3, others: 0.25 })).toEqual([0.25, 0, 0, 0]);
     expect(emptyTownReady().townOtherLight).toEqual([1, 0, 0, 0]);
     const src = readFileSync(new URL("../../src/game/town/townParts.ts", import.meta.url), "utf8");

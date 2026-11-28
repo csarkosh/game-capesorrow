@@ -4,9 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 import "../../src/terrain.js";
 import { COMFORT, checkPath } from "@csarkosh/engine/game/film/cameraPath";
 import { filmGroundAt } from "@csarkosh/engine/game/film/filmMode";
-import { ENGINE_VERSION, TITLE_FILM, TITLE_GAME, titleLookDigest } from "../../src/film/titleFilm.js";
+import { ENGINE_VERSION, TITLE_FILM, TITLE_GAME, filmOf, titleLookDigest, tunedOf } from "../../src/film/titleFilm.js";
 import { TITLE_LOOK, TITLE_WINDOWS } from "../../src/film/titleLook.js";
-import { TITLE_SEED, TITLE_TOKEN } from "../../src/film/titlePath.js";
+import { TITLE_SEED, TITLE_SHAPE, TITLE_TOKEN } from "../../src/film/titlePath.js";
 import { TOWN_GEN } from "../../src/sim/town/version.js";
 import engine from "@csarkosh/engine/package.json" with { type: "json" };
 import { EMPTY_GAME } from "../../src/game.js";
@@ -26,6 +26,21 @@ describe("TITLE_FILM", () => {
       weather: TITLE_LOOK.weather,
     });
     expect(checkPath(TITLE_FILM.path, 24, COMFORT, filmGroundAt(TITLE_SEED))).toEqual([]);
+  });
+
+  it("lays an address's tune over the film's look and windows, and is the film's own without one", () => {
+    expect(tunedOf("")).toEqual({ look: TITLE_LOOK, windows: TITLE_WINDOWS, shape: TITLE_SHAPE });
+    const tune = { look: { exposure: 0.6, weather: { mist: 0.1 }, finish: { line: 0 } }, windows: { gain: 5 } };
+    const { look, windows } = tunedOf(`?tune=${encodeURIComponent(JSON.stringify(tune))}`);
+    expect([look.exposure, look.weather.mist, look.finish.line, windows.gain]).toEqual([0.6, 0.1, 0, 5]);
+    // What the tune does not say stays the film's own, nested objects included.
+    expect([look.weather.cloudCover, look.finish.grain, look.palette, windows.colour]).toEqual([
+      TITLE_LOOK.weather.cloudCover,
+      TITLE_LOOK.finish.grain,
+      TITLE_LOOK.palette,
+      TITLE_WINDOWS.colour,
+    ]);
+    expect(filmOf(look, windows).lookDigest).not.toBe(TITLE_FILM.lookDigest);
   });
 
   it("sets the game's identity before it starts the film, as the shell does", () => {

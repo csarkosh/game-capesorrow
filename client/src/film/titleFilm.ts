@@ -15,7 +15,9 @@ import { townPartsWith } from "../game/town/townParts.js";
 import { WORLD_WORKERS } from "../worldWorkers.js";
 import { TOWN_GEN } from "../sim/town/version.js";
 import { TITLE_LOOK, TITLE_WINDOWS } from "./titleLook.js";
-import { TITLE_SEED, TITLE_TOKEN, titlePath } from "./titlePath.js";
+import type { GameLook } from "@csarkosh/engine/game/gameLook";
+import type { WindowLight } from "../game/town/townMaterial.js";
+import { TITLE_SEED, TITLE_SHAPE, TITLE_TOKEN, titlePath, type PathShape } from "./titlePath.js";
 
 /** A short stable hash (FNV-1a, 8 hex digits) of `text`. */
 function hashOf(text: string): string {
@@ -35,32 +37,61 @@ export function titleLookDigest(look: unknown, windows: unknown, town: number = 
   return hashOf(JSON.stringify({ look, windows, town, engine: engineVersion }));
 }
 
-export const TITLE_FILM: FilmDefinition = {
-  name: "title",
-  token: TITLE_TOKEN,
-  fps: 24,
-  width: 1280,
-  height: 640,
-  seconds: 30,
-  loop: { blend: 2 },
-  hour: TITLE_LOOK.hour,
-  weather: TITLE_LOOK.weather,
-  path: titlePath(TITLE_SEED),
-  lookDigest: titleLookDigest(TITLE_LOOK, TITLE_WINDOWS),
-};
+/** The film of `look` and `windows`: the title's frame, length, loop, world and path, with the look's hour, weather and digest. */
+export function filmOf(look: GameLook, windows: WindowLight, shape: PathShape = TITLE_SHAPE): FilmDefinition {
+  return {
+    name: "title",
+    token: TITLE_TOKEN,
+    fps: 24,
+    width: 1280,
+    height: 640,
+    seconds: 30,
+    loop: { blend: 2 },
+    hour: look.hour,
+    weather: look.weather,
+    path: titlePath(TITLE_SEED, shape),
+    lookDigest: titleLookDigest(look, windows),
+  };
+}
 
-/** The empty game with the film's look, its renderer's town drawing its windows in the film's colour, and a side that holds the hour (the day's clock would flash later hours into a sequential take). */
-export const TITLE_GAME: typeof EMPTY_GAME = {
-  ...EMPTY_GAME,
-  look: TITLE_LOOK,
-  side: (host) => createCapeSide(host, walkSide(host, true)),
-  renderer: walkRenderer(townPartsWith({ windowLight: TITLE_WINDOWS, look: TITLE_LOOK })),
-};
+/** The empty game with `look`, its renderer's town drawing its windows by `windows`, and a side that holds the hour (the day's clock would flash later hours into a sequential take). */
+export function gameOf(look: GameLook, windows: WindowLight): typeof EMPTY_GAME {
+  return {
+    ...EMPTY_GAME,
+    look,
+    side: (host) => createCapeSide(host, walkSide(host, true)),
+    renderer: walkRenderer(townPartsWith({ windowLight: windows, look })),
+  };
+}
+
+export const TITLE_FILM: FilmDefinition = filmOf(TITLE_LOOK, TITLE_WINDOWS);
+export const TITLE_GAME: typeof EMPTY_GAME = gameOf(TITLE_LOOK, TITLE_WINDOWS);
+
+/** Plain objects merged: what `over` says replaces what `base` says, a nested object merged in turn; arrays and values replace. */
+function merged<T>(base: T, over: unknown): T {
+  if (over === null || typeof over !== "object" || Array.isArray(over) || base === null || typeof base !== "object" || Array.isArray(base)) return over as T;
+  const out: Record<string, unknown> = { ...(base as Record<string, unknown>) };
+  for (const [key, value] of Object.entries(over as Record<string, unknown>)) out[key] = merged(out[key], value);
+  return out as T;
+}
+
+/**
+ * The look, the windows and the path's shape with the address's `tune` laid over them: a JSON object `{ look?, windows?, path? }`, each merged into the film's
+ * own. For tuning by eye: a still is drawn with new values without a build, and the values chosen are then written into `titleLook.ts`.
+ * The frames are told apart by the digest, which reads the tuned values. Without `tune`, the film's own.
+ */
+export function tunedOf(search: string): { look: GameLook; windows: WindowLight; shape: PathShape } {
+  const raw = new URLSearchParams(search).get("tune");
+  if (raw === null) return { look: TITLE_LOOK, windows: TITLE_WINDOWS, shape: TITLE_SHAPE };
+  const tune = JSON.parse(raw) as { look?: unknown; windows?: unknown; path?: unknown };
+  return { look: merged(TITLE_LOOK, tune.look ?? {}), windows: merged(TITLE_WINDOWS, tune.windows ?? {}), shape: merged(TITLE_SHAPE, tune.path ?? {}) };
+}
 
 /** Starts the film on the page's canvas; the engine sets `window.engineFilm`. The game's identity is set first, as the shell sets it
  * when it starts: the film does not go through the shell, and the session's parts read the identity as they draw. */
 export async function main(): Promise<void> {
   setGameIdentity(PORTASHTON_IDENTITY);
   const canvas = document.getElementById("film") as HTMLCanvasElement;
-  await startFilm(canvas, TITLE_FILM, TITLE_GAME, WORLD_WORKERS);
+  const { look, windows, shape } = tunedOf(location.search);
+  await startFilm(canvas, filmOf(look, windows, shape), gameOf(look, windows), WORLD_WORKERS);
 }

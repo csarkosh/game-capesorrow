@@ -27,6 +27,34 @@ export const LOOK_UP = 5;
 export const TITLE_FOV = 0.9;
 const KEYS = 4;
 
+/** The drift's shape, the constants above as one record: a tune may lay other values over it while it is judged by eye. */
+export type PathShape = {
+  startSeaward: number;
+  startUp: number;
+  endSeaward: number;
+  endUp: number;
+  lookInland: number;
+  lookUp: number;
+  fov: number;
+  /** Where the drift's line out to sea starts: the downtown's centre, or the middle of the quay's longest stretch of water (the harbour). */
+  origin?: "downtown" | "quay";
+  /** Metres along the quay's stretch (from the origin, toward its far end) the camera starts and ends at: a drift along the waterfront. 0 by default. */
+  alongStart?: number;
+  alongEnd?: number;
+  /** Whether the point looked at moves with the camera (the camera's place on the shore, `lookInland` inland of it and `lookAlong` further along), so the shot slides past without turning; else every key looks at one point inland of the downtown. */
+  lookFollow?: boolean;
+  lookAlong?: number;
+};
+export const TITLE_SHAPE: PathShape = {
+  startSeaward: START_SEAWARD,
+  startUp: START_UP,
+  endSeaward: END_SEAWARD,
+  endUp: END_UP,
+  lookInland: LOOK_INLAND,
+  lookUp: LOOK_UP,
+  fov: TITLE_FOV,
+};
+
 /** The downtown's centre in the world: the mean of its blocks' corners (the town's frame) plus the frame's anchor. */
 export function downtownCentre(worldSeed: number): { x: number; z: number } {
   const plan = planFor(worldSeed);
@@ -44,33 +72,46 @@ export function downtownCentre(worldSeed: number): { x: number; z: number } {
   return { x: x / n + a.x, z: z / n + a.z };
 }
 
-export function titlePath(worldSeed: number): CameraPath {
+export function titlePath(worldSeed: number, shape: PathShape = TITLE_SHAPE): CameraPath {
+  // The drift is laid out on the line out to sea from the downtown's centre, along the shore's seaward normal at the quay: the town's
+  // height fog hides what is a few hundred metres off at sea level, so the shot is placed from the town it shows, not from the quay.
   const { quay } = planFor(worldSeed);
-  // The quay's line runs past the harbour (its middle can stand on a headland), so the drift is laid out from the middle of the longest wet stretch, where water lies seaward.
-  let reach = quay;
-  let longest = -1;
-  for (const w of quay.wet) {
-    const len = Math.hypot(w.b.x - w.a.x, w.b.z - w.a.z);
-    if (len > longest) {
-      longest = len;
-      reach = { ...quay, a: w.a, b: w.b };
-    }
-  }
-  const anchor = siteFor(worldSeed).anchor;
-  const mx = (reach.a.x + reach.b.x) / 2 + anchor.x;
-  const mz = (reach.a.z + reach.b.z) / 2 + anchor.z;
   const { x: sx, z: sz } = quay.seaward;
   const c = downtownCentre(worldSeed);
-  const look = [c.x - sx * LOOK_INLAND, LOOK_UP, c.z - sz * LOOK_INLAND] as const;
+  let mx = c.x;
+  let mz = c.z;
+  // Along the shore: the quay's longest wet stretch's direction when the drift starts there, else across the seaward normal.
+  let ax = -sz;
+  let az = sx;
+  if (shape.origin === "quay") {
+    let longest = -1;
+    const anchor = siteFor(worldSeed).anchor;
+    for (const w of quay.wet) {
+      const len = Math.hypot(w.b.x - w.a.x, w.b.z - w.a.z);
+      if (len > longest) {
+        longest = len;
+        mx = (w.a.x + w.b.x) / 2 + anchor.x;
+        mz = (w.a.z + w.b.z) / 2 + anchor.z;
+        ax = (w.b.x - w.a.x) / len;
+        az = (w.b.z - w.a.z) / len;
+      }
+    }
+  }
+  const fixed = [c.x - sx * shape.lookInland, shape.lookUp, c.z - sz * shape.lookInland] as const;
   const keys = [];
   for (let i = 0; i < KEYS; i++) {
     const u = i / (KEYS - 1);
-    const d = START_SEAWARD + (END_SEAWARD - START_SEAWARD) * u;
+    const d = shape.startSeaward + (shape.endSeaward - shape.startSeaward) * u;
+    const along = (shape.alongStart ?? 0) + ((shape.alongEnd ?? 0) - (shape.alongStart ?? 0)) * u;
+    const px = mx + ax * along;
+    const pz = mz + az * along;
+    const ahead = along + (shape.lookAlong ?? 0);
+    const look = shape.lookFollow === true ? ([mx + ax * ahead - sx * shape.lookInland, shape.lookUp, mz + az * ahead - sz * shape.lookInland] as const) : fixed;
     keys.push({
       t: TITLE_SECONDS * u,
-      at: [mx + sx * d, START_UP + (END_UP - START_UP) * u, mz + sz * d] as const,
+      at: [px + sx * d, shape.startUp + (shape.endUp - shape.startUp) * u, pz + sz * d] as const,
       look,
-      fov: TITLE_FOV,
+      fov: shape.fov,
     });
   }
   return { keys };

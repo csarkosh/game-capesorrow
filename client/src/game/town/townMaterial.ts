@@ -273,6 +273,8 @@ export type WindowLight = {
   gain: number;
   /** What every night glow that is not a lit window (a lens, a porch light, a harbour lamp, a boat's cabin, the light a lamp throws) is multiplied by; 1 when absent. */
   others?: number;
+  /** The hour the night lights are lit by, when it is not the scene's: a film may hold the sky at one hour and its lights at a later one. Absent, the scene's hour. */
+  lightsHour?: number;
 };
 
 /** The uniform's four floats for a window light: its colour and gain, or all 0 for none. */
@@ -280,9 +282,9 @@ export function windowLightUniform(w: WindowLight | undefined): [number, number,
   return w === undefined ? [0, 0, 0, 0] : [w.colour[0], w.colour[1], w.colour[2], w.gain];
 }
 
-/** The uniform's four floats for the other night lights' gain: 1 (every glow as it is) when a film asks for nothing. */
+/** The uniform's four floats: the other night lights' gain, 1 (every glow as it is) when a film asks for nothing; then the hour the night lights are lit by, 0 (the scene's) when a film gives none. The night decode reads it only while the film's window gain is on. */
 export function otherLightUniform(w: WindowLight | undefined): [number, number, number, number] {
-  return [w?.others ?? 1, 0, 0, 0];
+  return [w?.others ?? 1, w?.lightsHour ?? 0, 0, 0];
 }
 
 /**
@@ -296,7 +298,7 @@ export function hoursCodeFor(sign: boolean): string {
   // A night code (a lamp's lens, a lit window, a porch light): `nightShare` of `hours.ts`. With the share at 0 the surface is what the scene lights, with
   // none of its own glow; a lens (a glow of 1 or more) is then dull grey glass, its colour kept for the night.
   `if(tsWearV.z>${f(NIGHT_BASE - 0.5)}){`,
-  `let nk=tsWearV.z-${f(NIGHT_BASE)};let non=floor(nk/${f(OFF_STEPS)});let noff=nk-non*${f(OFF_STEPS)};let nh=material.townHour;`,
+  `let nk=tsWearV.z-${f(NIGHT_BASE)};let non=floor(nk/${f(OFF_STEPS)});let noff=nk-non*${f(OFF_STEPS)};let nh=select(material.townHour,material.townOtherLight.y,material.townWindowLight.w>0.0&&material.townOtherLight.y>0.0);`,
   `let nt=select(nh+${f(HOURS_PER_DAY)},nh,nh>=12.0);`,
   `let non_t=${f(DUSK_HOUR - NIGHT_LEAD_HOURS)}+non*${f(ON_STEP_HOURS)};`,
   `let noff_t=select(${f(OFF_FIRST_HOUR)}+noff*${f(OFF_STEP_HOURS)},${f(DAWN_HOUR + HOURS_PER_DAY)},noff>${f(UNTIL_DAWN - 0.5)});`,
