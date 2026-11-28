@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { BOAT_GLOW } from "../../src/game/town/boatGeometry.js";
 import { LENS_GLOW } from "../../src/game/town/props/lamps.js";
-import { WINDOW_LIGHT_CODE, emptyTownReady, otherLightUniform, windowLightUniform, TOWN_COMPOSE_CODE, hoursCodeFor } from "../../src/game/town/townMaterial.js";
+import { ROOM_LIGHT_CODE, WINDOW_LIGHT_CODE, emptyTownReady, otherLightUniform, windowLightUniform, TOWN_COMPOSE_CODE, hoursCodeFor } from "../../src/game/town/townMaterial.js";
 import { PORCH_GLOW, WINDOW_GLOW_MAX, windowLight } from "../../src/game/town/windowNight.js";
 import { townParts, townPartsWith } from "../../src/game/town/townParts.js";
 
@@ -48,6 +48,11 @@ describe("the film's window light", () => {
     expect(otherLightUniform({ colour: [1, 0, 0], gain: 3 })).toEqual([1, 0, 0, 0]);
     // A film may light the night lights by a later hour than its sky's; play gives none (0, the scene's hour).
     expect(otherLightUniform({ colour: [1, 0, 0], gain: 3, others: 0.25, lightsHour: 19 })).toEqual([0.25, 19, 0, 0]);
+    expect(otherLightUniform({ colour: [1, 0, 0], gain: 3, rooms: 1 })).toEqual([1, 0, 1, 0]);
+    // The rooms' red is gated on the film's gain and its share, and is spliced into every surface's hours decode but a sign's.
+    expect(ROOM_LIGHT_CODE).toContain("material.townWindowLight.w>0.0&&material.townOtherLight.z>0.0");
+    expect(hoursCodeFor(false)).toContain(ROOM_LIGHT_CODE);
+    expect(hoursCodeFor(true)).not.toContain(ROOM_LIGHT_CODE);
     const night = hoursCodeFor(false);
     expect(night).toContain("let nh=select(material.townHour,material.townOtherLight.y,material.townWindowLight.w>0.0&&material.townOtherLight.y>0.0);");
     expect(otherLightUniform({ colour: [1, 0, 0], gain: 3, others: 0.25 })).toEqual([0.25, 0, 0, 0]);

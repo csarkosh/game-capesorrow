@@ -80,6 +80,7 @@ import { FRAME_BLOCK } from "@csarkosh/engine/game/lite/frameBlock";
 import { NIGHT_BIAS } from "./meshBuilder.js";
 import { WINDOW_GLOW_MAX } from "./windowNight.js";
 import windowLightSource from "./shaders/townWindowLight.wgsl?raw";
+import roomLightSource from "./shaders/townRoomLight.wgsl?raw";
 import { INTERIOR_LAYERS } from "./interiorLayers.js";
 import { PAINT_GAIN, TOWN_LAYERS, WEAR_OVERLAY, layerIndex } from "./townLayers.js";
 import { EAVE_CODE, EAVE_REACH, EAVE_SHADE, FOOT_CODE, FOOT_REACH, FOOT_SHADE, FOOT_UNIT } from "./skyShade.js";
@@ -265,6 +266,8 @@ const WIRE_CODE = `if(tsLayer<0&&tsWearV.z<-0.5){let wr=-tsWearV.z*0.001;let wd=
 export const SHUT_LIGHT: readonly [number, number, number] = [0.42, 0.45, 0.52];
 
 /** The film's window light as WGSL (`shaders/townWindowLight.wgsl`, comments stripped, its glow limit filled in), spliced into the night branch of `hoursCodeFor`; off (and not run) while `townWindowLight.w` is 0, which is play. */
+/** The film's room light as WGSL (`shaders/townRoomLight.wgsl`, comments stripped), spliced into the room-hours branch of `hoursCodeFor` for every surface but a sign's; off (and not run) while `townWindowLight.w` is 0, which is play. */
+export const ROOM_LIGHT_CODE = roomLightSource.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s*\n\s*/g, "").trim();
 export const WINDOW_LIGHT_CODE = windowLightSource.replace(/\/\*[\s\S]*?\*\//g, "").replace("__WINDOW_GLOW_MAX__", f(WINDOW_GLOW_MAX)).replace(/\s*\n\s*/g, "").trim();
 
 /** What a film asks of the lit windows: their light's colour (linear rgb) and its gain; none in play (`townWindowLight` stays `(0,0,0,0)`, and the branch is off). */
@@ -273,8 +276,10 @@ export type WindowLight = {
   gain: number;
   /** What every night glow that is not a lit window (a lens, a porch light, a harbour lamp, a boat's cabin, the light a lamp throws) is multiplied by; 1 when absent. */
   others?: number;
-  /** The hour the night lights are lit by, when it is not the scene's: a film may hold the sky at one hour and its lights at a later one. Absent, the scene's hour. */
+  /** The hour the night lights and the rooms are lit by, when it is not the scene's: a film may hold the sky at one hour and its lights at a later one. Absent, the scene's hour. */
   lightsHour?: number;
+  /** How far a room seen through its windows (a shop, an office, a flat) takes the film's colour in place of its own warm glow, 0 to 1. Absent, 0. */
+  rooms?: number;
 };
 
 /** The uniform's four floats for a window light: its colour and gain, or all 0 for none. */
@@ -284,7 +289,7 @@ export function windowLightUniform(w: WindowLight | undefined): [number, number,
 
 /** The uniform's four floats: the other night lights' gain, 1 (every glow as it is) when a film asks for nothing; then the hour the night lights are lit by, 0 (the scene's) when a film gives none. The night decode reads it only while the film's window gain is on. */
 export function otherLightUniform(w: WindowLight | undefined): [number, number, number, number] {
-  return [w?.others ?? 1, w?.lightsHour ?? 0, 0, 0];
+  return [w?.others ?? 1, w?.lightsHour ?? 0, w?.rooms ?? 0, 0];
 }
 
 /**
@@ -311,11 +316,11 @@ export function hoursCodeFor(sign: boolean): string {
   "baseColor=baseColor+ndull*(1.0-nsh);",
   "}else{",
   `var hsh=1.0;if(tsWearV.z<${f(ALWAYS_CODE - 0.5)}){`,
-  `let hk=tsWearV.z-${f(CODE_BASE)};let ho=floor(hk/${f(CODE_STRIDE)});let hz=hk-ho*${f(CODE_STRIDE)};let hh=material.townHour;`,
+  `let hk=tsWearV.z-${f(CODE_BASE)};let ho=floor(hk/${f(CODE_STRIDE)});let hz=hk-ho*${f(CODE_STRIDE)};let hh=select(material.townHour,material.townOtherLight.y,material.townWindowLight.w>0.0&&material.townOtherLight.y>0.0);`,
   "let hin=select((hh>=ho)||(hh<hz),(hh>=ho)&&(hh<hz),ho<hz);",
   `let h1=abs(hh-ho);let h2=abs(hh-hz);let hd=min(min(h1,${f(HOURS_PER_DAY)}-h1),min(h2,${f(HOURS_PER_DAY)}-h2));`,
   `hsh=clamp(0.5+select(-hd,hd,hin)/${f(2 * FADE_HOURS)},0.0,1.0);}`,
-  `let hown=townGlowC;townGlowC=hown*hsh;baseColor=baseColor+hown*vec3<f32>(${SHUT_LIGHT.map(f).join(",")})*(1.0-hsh);}`,
+  `let hown=townGlowC;townGlowC=hown*hsh;${sign ? "" : ROOM_LIGHT_CODE}baseColor=baseColor+hown*vec3<f32>(${SHUT_LIGHT.map(f).join(",")})*(1.0-hsh);}`,
   "}",
 ].join("");
 }
