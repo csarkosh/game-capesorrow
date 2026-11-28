@@ -78,9 +78,10 @@ import type { MaterialPlugin, Texture2DArray } from "@babylonjs/lite";
 import { uniformFields, writeUniforms, type UniformField } from "@csarkosh/engine/game/lite/pluginUniforms";
 import { FRAME_BLOCK } from "@csarkosh/engine/game/lite/frameBlock";
 import { NIGHT_BIAS } from "./meshBuilder.js";
-import { WINDOW_GLOW_MAX } from "./windowNight.js";
+import { NEVER_CODE, WINDOW_GLOW_MAX } from "./windowNight.js";
 import windowLightSource from "./shaders/townWindowLight.wgsl?raw";
 import roomLightSource from "./shaders/townRoomLight.wgsl?raw";
+import darkWindowsSource from "./shaders/townDarkWindows.wgsl?raw";
 import { INTERIOR_LAYERS } from "./interiorLayers.js";
 import { PAINT_GAIN, TOWN_LAYERS, WEAR_OVERLAY, layerIndex } from "./townLayers.js";
 import { EAVE_CODE, EAVE_REACH, EAVE_SHADE, FOOT_CODE, FOOT_REACH, FOOT_SHADE, FOOT_UNIT } from "./skyShade.js";
@@ -268,6 +269,8 @@ export const SHUT_LIGHT: readonly [number, number, number] = [0.42, 0.45, 0.52];
 /** The film's window light as WGSL (`shaders/townWindowLight.wgsl`, comments stripped, its glow limit filled in), spliced into the night branch of `hoursCodeFor`; off (and not run) while `townWindowLight.w` is 0, which is play. */
 /** The film's room light as WGSL (`shaders/townRoomLight.wgsl`, comments stripped), spliced into the room-hours branch of `hoursCodeFor` for every surface but a sign's; off (and not run) while `townWindowLight.w` is 0, which is play. */
 export const ROOM_LIGHT_CODE = roomLightSource.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s*\n\s*/g, "").trim();
+/** The film's dark windows as WGSL (`shaders/townDarkWindows.wgsl`, comments stripped, the never-lit code filled in), spliced after the glow decode of every surface but a sign's; off (and not run) while `townWindowLight.w` is 0, which is play. */
+export const DARK_WINDOWS_CODE = darkWindowsSource.replace(/\/\*[\s\S]*?\*\//g, "").replace("__NEVER_CODE__", f(NEVER_CODE)).replace(/\s*\n\s*/g, "").trim();
 export const WINDOW_LIGHT_CODE = windowLightSource.replace(/\/\*[\s\S]*?\*\//g, "").replace("__WINDOW_GLOW_MAX__", f(WINDOW_GLOW_MAX)).replace(/\s*\n\s*/g, "").trim();
 
 /** What a film asks of the lit windows: their light's colour (linear rgb) and its gain; none in play (`townWindowLight` stays `(0,0,0,0)`, and the branch is off). */
@@ -280,6 +283,8 @@ export type WindowLight = {
   lightsHour?: number;
   /** How far a room seen through its windows (a shop, an office, a flat) takes the film's colour in place of its own warm glow, 0 to 1. Absent, 0. */
   rooms?: number;
+  /** The share of the windows that are never lit in play (above shops and offices, a home's unlit ones) that the film lights in its colour, 0 to 1. Absent, 0. */
+  darkWindows?: number;
 };
 
 /** The uniform's four floats for a window light: its colour and gain, or all 0 for none. */
@@ -289,7 +294,7 @@ export function windowLightUniform(w: WindowLight | undefined): [number, number,
 
 /** The uniform's four floats: the other night lights' gain, 1 (every glow as it is) when a film asks for nothing; then the hour the night lights are lit by, 0 (the scene's) when a film gives none. The night decode reads it only while the film's window gain is on. */
 export function otherLightUniform(w: WindowLight | undefined): [number, number, number, number] {
-  return [w?.others ?? 1, w?.lightsHour ?? 0, w?.rooms ?? 0, 0];
+  return [w?.others ?? 1, w?.lightsHour ?? 0, w?.rooms ?? 0, w?.darkWindows ?? 0];
 }
 
 /**
@@ -434,6 +439,7 @@ export function townSurfaceCode(low: boolean, sign = false, ranked = false, set:
     // The glow: the colour as it stands (flat or textured) lights itself by `tsSurf.w`, and the scene lights what is left.
     "let tsBase0=baseColor;",
     `if(tsSurf.w>0.001){townGlowC=baseColor*tsSurf.w;baseColor=baseColor*(1.0-clamp(tsSurf.w,0.0,1.0));${sign ? hoursCodeFor(true) : HOURS_CODE}}`,
+    sign ? "" : DARK_WINDOWS_CODE,
     DAY_GLOW_CODE,
     sign ? "" : BLIND_CODE,
     WIRE_CODE,
