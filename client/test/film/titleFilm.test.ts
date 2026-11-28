@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import "../../src/terrain.js";
 import { COMFORT, checkPath } from "@csarkosh/engine/game/film/cameraPath";
@@ -24,6 +26,13 @@ describe("TITLE_FILM", () => {
       weather: TITLE_LOOK.weather,
     });
     expect(checkPath(TITLE_FILM.path, 24, COMFORT, filmGroundAt(TITLE_SEED))).toEqual([]);
+  });
+
+  it("sets the game's identity before it starts the film, as the shell does", () => {
+    const source = readFileSync(fileURLToPath(new URL("../../src/film/titleFilm.ts", import.meta.url)), "utf8");
+    const main = source.slice(source.indexOf("export async function main"));
+    expect(main.indexOf("setGameIdentity(PORTASHTON_IDENTITY)")).toBeGreaterThan(0);
+    expect(main.indexOf("setGameIdentity(PORTASHTON_IDENTITY)")).toBeLessThan(main.indexOf("startFilm("));
   });
 
   it("has a look digest that a retuned look or window colour changes", () => {

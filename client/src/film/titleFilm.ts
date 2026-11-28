@@ -7,7 +7,9 @@ import "../assets.js";
 import "../terrain.js";
 import engine from "@csarkosh/engine/package.json" with { type: "json" };
 import { startFilm, type FilmDefinition } from "@csarkosh/engine/game/film/filmMode";
+import { setGameIdentity } from "@csarkosh/engine/identity";
 import { EMPTY_GAME, walkRenderer, walkSide } from "../game.js";
+import { PORTASHTON_IDENTITY } from "../identity.js";
 import { createCapeSide } from "../game/car/side.js";
 import { townPartsWith } from "../game/town/townParts.js";
 import { WORLD_WORKERS } from "../worldWorkers.js";
@@ -55,8 +57,10 @@ export const TITLE_GAME: typeof EMPTY_GAME = {
   renderer: walkRenderer(townPartsWith({ windowLight: TITLE_WINDOWS, look: TITLE_LOOK })),
 };
 
-/** Starts the film on the page's canvas; the engine sets `window.engineFilm`. */
+/** Starts the film on the page's canvas; the engine sets `window.engineFilm`. The game's identity is set first, as the shell sets it
+ * when it starts: the film does not go through the shell, and the session's parts read the identity as they draw. */
 export async function main(): Promise<void> {
+  setGameIdentity(PORTASHTON_IDENTITY);
   const canvas = document.getElementById("film") as HTMLCanvasElement;
   await startFilm(canvas, TITLE_FILM, TITLE_GAME, WORLD_WORKERS);
 }
