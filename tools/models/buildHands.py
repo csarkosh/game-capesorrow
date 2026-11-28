@@ -69,6 +69,11 @@ ARMS_UNIT = 0.01
 TORCH_LENGTH = 0.24
 # How much thicker than the catalogue's torch the barrel is made (its radius only, the head and bezel in proportion; the length is `TORCH_LENGTH`): a heavy duty torch, which the fingers wrap and hide behind.
 TORCH_GIRTH = 1.5
+# The forearm and its sleeve are bent about the wrist, the hand and torch left as they are: a turn of this many degrees about this axis (in the right file's frame, through the wrist), full behind
+# `WRIST_BLEND` metres behind the wrist and fading to nothing at the wrist's own plane. At the game's hold it lowers the elbow so that the forearm, on the screen, comes up from the bottom right
+# rather than in from the right edge (turned 30 degrees clockwise about the wrist as the viewer sees it).
+WRIST_BEND = dict(axis=(-0.4974, 0.8655, -0.0595), degrees=30.79)
+WRIST_BLEND = 0.05
 # How much of the barrel's added radius the axis is moved out from the knuckles by (1 keeps the knuckles as far from the barrel's surface as they were).
 ABOVE_FOLLOW = 1.0
 WATCH_CASE = 0.045
@@ -586,6 +591,17 @@ def right_hand(arms, torch_path):
     torch = dict(name="torch", material="torch", pos=to_file(t_pos), nrm=dir_file(t_nrm), uv=body["uv"], tri=body["tri"])
     glass_part = dict(name="torch_glass", material="torch_glass", pos=to_file(g_pos), nrm=dir_file(g_nrm), uv=g_items["uv"], tri=g_items["tri"])
     cut = (elbow + ax * FOREARM_CUT)
+    # The bend of the forearm about the wrist (`WRIST_BEND`), in the file's frame: the arm's points behind the wrist, faded in over `WRIST_BLEND`, and the vectors and points that describe the forearm.
+    wrist_f = to_file(arms.posed_place(pose["wrist"])[None, :])[0]
+    e_f = dir_file(unit(elbow - arms.posed_place(pose["wrist"]))[None, :])[0]
+    bend = rot(np.array(WRIST_BEND["axis"]), math.radians(WRIST_BEND["degrees"]))[:3, :3]
+    d_back = (arm["pos"] - wrist_f) @ e_f
+    fade = np.clip(d_back / WRIST_BLEND, 0.0, 1.0)
+    fade = fade * fade * (3.0 - 2.0 * fade)
+    rel = arm["pos"] - wrist_f
+    arm["pos"] = wrist_f + rel * (1 - fade[:, None]) + (rel @ bend.T) * fade[:, None]
+    arm["nrm"] = arm["nrm"] * (1 - fade[:, None]) + (arm["nrm"] @ bend.T) * fade[:, None]
+    arm["nrm"] = arm["nrm"] / np.maximum(np.linalg.norm(arm["nrm"], axis=1, keepdims=True), 1e-9)
     info = dict(
         lens=[round(float(x), 5) for x in to_file(lens_turned[None, :])[0]],
         axis=[round(float(x), 5) for x in dir_file(pose["turned"][None, :])[0]],
@@ -593,7 +609,7 @@ def right_hand(arms, torch_path):
         grip=report,
         torch_length=round(TORCH_LENGTH, 4),
         torch_radius=round(float(GRIP["barrel_radius"] * ARMS_UNIT), 4),
-        forearm_cut=dict(centre=[round(float(x), 4) for x in to_file(cut[None, :])[0]], direction=[round(float(x), 4) for x in dir_file(unit(up_arm)[None, :])[0]], runs_on=SLEEVE_RUN[-1] * ARMS_UNIT, wrist=[round(float(x), 4) for x in to_file(arms.posed_place(pose["wrist"])[None, :])[0]], toward_elbow=[round(float(x), 4) for x in dir_file(unit(elbow - arms.posed_place(pose["wrist"]))[None, :])[0]]),
+        forearm_cut=dict(centre=[round(float(x), 4) for x in (wrist_f + bend @ (to_file(cut[None, :])[0] - wrist_f))], direction=[round(float(x), 4) for x in (bend @ dir_file(unit(up_arm)[None, :])[0])], runs_on=SLEEVE_RUN[-1] * ARMS_UNIT, wrist=[round(float(x), 4) for x in to_file(arms.posed_place(pose["wrist"])[None, :])[0]], toward_elbow=[round(float(x), 4) for x in (bend @ e_f)]),
         palm=dict(eye=[round(float(x), 4) for x in (dir_file(pose["n"][None, :])[0] * 0.5 + to_file(centre[None, :])[0])], target=[round(float(x), 4) for x in to_file(centre[None, :])[0]], up=[round(float(x), 4) for x in dir_file(pose["f"][None, :])[0]]),
     )
     return [arm, torch, glass_part], info

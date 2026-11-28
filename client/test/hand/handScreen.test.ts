@@ -525,3 +525,29 @@ describe("the torch reads as a torch held straight out: barrel, head ring and gr
     });
   }
 });
+
+describe("the forearm is bent at the wrist: it comes up from the bottom right", () => {
+  // At 8884175's hold the line from the wrist's middle to where the sleeve leaves the view ran 16.5 degrees below horizontal (to the right); the bend turns it 30 degrees clockwise about the wrist.
+  const BEFORE = 16.5, TURN = 30;
+  for (const [name, W, H] of [["16:10", 1248, 780], ["16:9", 1280, 720]] as const) {
+    it(`turns the forearm's line on the screen 30 degrees clockwise about the wrist, plus or minus 5 (${name})`, () => {
+      const { rp, rb } = both(W, H);
+      const wr = [-(RIGHT.forearm_cut.wrist[0] as number), RIGHT.forearm_cut.wrist[1] as number, RIGHT.forearm_cut.wrist[2] as number];
+      const fo = [-(RIGHT.forearm_cut.toward_elbow[0] as number), RIGHT.forearm_cut.toward_elbow[1] as number, RIGHT.forearm_cut.toward_elbow[2] as number];
+      const start = pixel(rp, rb, wr, W, H) as [number, number];
+      let last = start;
+      for (let t = 0.002; t < 1.5; t += 0.002) {
+        const q = pixel(rp, rb, [wr[0]! + fo[0]! * t, wr[1]! + fo[1]! * t, wr[2]! + fo[2]! * t], W, H);
+        if (q === null) break;
+        last = q;
+        if (q[0] < 0 || q[0] > W || q[1] < 0 || q[1] > H) break;
+      }
+      const angle = (Math.atan2(last[1] - start[1], last[0] - start[0]) * 180) / Math.PI;
+      process.stdout.write(`${name}: the forearm's line leaves the wrist ${angle.toFixed(1)} degrees below horizontal (it was ${BEFORE} before the bend)\n`);
+      expect(angle).toBeGreaterThanOrEqual(BEFORE + TURN - 5);
+      expect(angle).toBeLessThanOrEqual(BEFORE + TURN + 5);
+      // The elbow is lower than the wrist: the forearm comes up from the bottom edge more than in from the right edge.
+      expect(last[1] - start[1]).toBeGreaterThan(last[0] - start[0] > 0 ? 0.9 * (last[0] - start[0]) : 0);
+    });
+  }
+});

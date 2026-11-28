@@ -13,7 +13,7 @@
       ],
       "frame": "origin at the middle of the torch's lens; +z the way the torch points (its tail is at -z); +y up as held (the roll the game's hold, handPose.ts, is worked out for); +x completes the right handed frame",
       "bytes": 1565556,
-      "sha256": "386a3942f52d631520c5ff974264a28d891dfde63fcb7f8259569faeacafb2bd",
+      "sha256": "fb4bbfd93ac414f237c2197bf71c64a380686e89b4c0493587fd84521b63b355",
       "triangles": 14914,
       "vertices": 14336,
       "parts": {
@@ -146,14 +146,14 @@
       "torch_radius": 0.03,
       "forearm_cut": {
         "centre": [
-          0.0828,
-          0.0578,
-          -0.3342
+          0.0197,
+          0.0226,
+          -0.3172
         ],
         "direction": [
-          0.0392,
-          -0.0095,
-          -0.9992
+          -0.4115,
+          -0.2599,
+          -0.8736
         ],
         "runs_on": 0.065,
         "wrist": [
@@ -162,9 +162,9 @@
           -0.1945
         ],
         "toward_elbow": [
-          0.0466,
-          -0.0133,
-          -0.9988
+          -0.4047,
+          -0.2641,
+          -0.8755
         ]
       },
       "preview": {
