@@ -7,27 +7,18 @@ import { seedFromToken } from "@csarkosh/engine/game/seed";
 import { planFor } from "../sim/town/planFor.js";
 import { siteFor } from "../sim/town/siteFor.js";
 
-/** The film's world: the game mints a token per session, the film plays one fixed token. */
-export const TITLE_TOKEN = "portashton-title";
+/** The film's world: the game mints a token per session, the film plays one fixed token. World 8 of the names tried: deep water lies right off
+ * a long quay, with the downtown about 150 m behind it, where the first name's quay faced a tidal flat. */
+export const TITLE_TOKEN = "portashton-title-8";
 export const TITLE_SEED = seedFromToken(TITLE_TOKEN);
 
 /** Film length, s. */
 export const TITLE_SECONDS = 32;
-/**
- * Where the drift starts and ends: metres seaward of the quay's middle, and metres up. Within COMFORT (2 m/s) over the film's length, with
- * little to spare (1.62 of the 2 m/s is used): a retune of any distance here, or of `TITLE_SECONDS`, must re-run `client/test/film/titlePath.test.ts`.
- */
-export const START_SEAWARD = 300;
-export const START_UP = 40;
-export const END_SEAWARD = 262;
-export const END_UP = 32;
-/** What every key looks at: metres inland of the downtown's centre, and metres up. */
-export const LOOK_INLAND = 60;
-export const LOOK_UP = 5;
-export const TITLE_FOV = 0.9;
 const KEYS = 4;
 
-/** The drift's shape, the constants above as one record: a tune may lay other values over it while it is judged by eye. */
+/** The drift's shape: where its line out to sea starts, how far out and how high it starts and ends, how far it slides along the shore,
+ * and what it looks at. A retune of any distance here, or of `TITLE_SECONDS`, must re-run `client/test/film/titlePath.test.ts` (COMFORT:
+ * 2 m/s and 0.12 rad/s). */
 export type PathShape = {
   startSeaward: number;
   startUp: number;
@@ -45,14 +36,25 @@ export type PathShape = {
   lookFollow?: boolean;
   lookAlong?: number;
 };
+
+/**
+ * The title's drift, chosen by eye: low over the harbour, 40 m off the quay's longest stretch of water closing to 34 m, 12 m up sinking
+ * to 10 m, sliding 30 m along the quay while it looks 70 m inland and a little ahead, so the waterfront's blocks fill the frame across
+ * the water with the treeline over their roofs. The town's air hides what is more than about 150 m off, so the shot is near the town.
+ */
 export const TITLE_SHAPE: PathShape = {
-  startSeaward: START_SEAWARD,
-  startUp: START_UP,
-  endSeaward: END_SEAWARD,
-  endUp: END_UP,
-  lookInland: LOOK_INLAND,
-  lookUp: LOOK_UP,
-  fov: TITLE_FOV,
+  origin: "quay",
+  startSeaward: 40,
+  startUp: 12,
+  endSeaward: 34,
+  endUp: 10,
+  alongStart: -15,
+  alongEnd: 15,
+  lookFollow: true,
+  lookInland: 70,
+  lookAlong: 10,
+  lookUp: 8,
+  fov: 0.9,
 };
 
 /** The downtown's centre in the world: the mean of its blocks' corners (the town's frame) plus the frame's anchor. */

@@ -12,32 +12,35 @@ describe("the title look", () => {
   it("leaves the game's look alone", () => {
     expect(PORTASHTON_LOOK.glow).toBeUndefined();
     expect(PORTASHTON_LOOK.grades!.length).toBeGreaterThan(0);
+    expect(PORTASHTON_LOOK.palette?.keepWarm).toBeUndefined();
     expect(litGainAt(23)).toBeGreaterThan(2);
   });
-  it("holds an hour after sunset, with the sun between -0.05 and -0.1, under 24", () => {
-    expect(TITLE_LOOK.hour).toBeLessThan(24);
-    expect(TITLE_LOOK.hour).toBeGreaterThan(12);
-    const y = sunPositionAt(TITLE_LOOK.hour).y;
-    expect(y).toBeLessThanOrEqual(-0.05);
-    expect(y).toBeGreaterThanOrEqual(-0.1);
+  it("holds the sky at 18:00, the sun on the horizon, where the sky goes teal under its palette", () => {
+    expect(TITLE_LOOK.hour).toBe(18);
+    expect(Math.abs(sunPositionAt(TITLE_LOOK.hour).y)).toBeLessThan(0.01);
   });
-  it("pins its weather and its palette", () => {
-    expect(TITLE_LOOK.weather).toMatchObject({ cloudCover: 0.85, mist: 0.35, rain: 0, wetness: 0.8, dread: 0 });
-    expect(TITLE_LOOK.palette.shadows).toMatchObject({ r: 0.02, g: 0.05, b: 0.06 });
-    expect(TITLE_LOOK.palette.highlights).toMatchObject({ r: 0.62, g: 0.82, b: 0.8 });
-    expect(TITLE_LOOK.palette.contrast).toBe(1.5);
+  it("pins its weather: no mist of its own and no rain, which greys the teal", () => {
+    expect(TITLE_LOOK.weather).toMatchObject({ cloudCover: 0.85, mist: 0, rain: 0, wetness: 0.8, dread: 0 });
+    expect(TITLE_LOOK.exposure).toBe(1);
+    expect(TITLE_LOOK.finish.line).toBe(0);
+  });
+  it("pulls the frame hard to teal and keeps a saturated red out of it, taken back to its hue", () => {
+    const p = TITLE_LOOK.palette;
+    expect(p.shadows).toMatchObject({ r: 0.01, g: 0.04, b: 0.05, density: 2.6 });
+    expect(p.midtones).toMatchObject({ r: 0.12, g: 0.4, b: 0.42, density: 2.6 });
+    expect(p.highlights.density).toBe(0.1);
+    expect(p.contrast).toBe(1.6);
+    expect([p.keepWarm, p.warmSaturation]).toEqual([1, 3]);
   });
   it("has no grade, so its glow gain is 1 at its hour (the film's own, not play's dusk grade)", () => {
     expect(litGainAt(TITLE_LOOK.hour, TITLE_LOOK)).toBe(1);
-    expect(litGainAt(TITLE_LOOK.hour)).toBeGreaterThan(1);
   });
-  it("catches the red windows in the glow and dims the other night lights", () => {
-    // A red window's glow colour [1, 0.06, 0.04] has a luminance of about 0.23, times the window's glow (0.35 to 0.75), the gain and the exposure: most cross 0.35, few cross 0.8.
-    expect(TITLE_LOOK.glow?.threshold).toBe(0.35);
-    expect(TITLE_LOOK.glow?.strength).toBe(0.12);
+  it("throws a halo round the red windows and dims the other night lights", () => {
+    expect(TITLE_LOOK.glow).toEqual({ threshold: 0.2, strength: 0.8, radius: 3, mist: 1 });
     expect(TITLE_WINDOWS.others).toBe(0.25);
   });
-  it("lights windows red", () => {
-    expect(TITLE_WINDOWS.colour[0]).toBeGreaterThan(TITLE_WINDOWS.colour[1] * 10);
+  it("lights the windows a pure red, as at 21:00, the rooms' and a scatter of the never-lit ones too", () => {
+    expect(TITLE_WINDOWS.colour[0]).toBeGreaterThan(TITLE_WINDOWS.colour[1] * 50);
+    expect(TITLE_WINDOWS).toMatchObject({ gain: 5, lightsHour: 21, rooms: 1, darkWindows: 0.45 });
   });
 });
