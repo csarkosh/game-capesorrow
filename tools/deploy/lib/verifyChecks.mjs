@@ -8,7 +8,15 @@ export const SITE_ROOT = 'https://games.csarko.sh/';
 export const GAMES_INDEX = 'https://csarko.sh/games';
 
 /** The title this game's page carries. */
-export const TITLE = 'Something Haunts Port Ashton';
+export const TITLE = 'Something’s Haunting Port Ashton';
+
+/** The title of the title film's page (`client/title.html`), a development page that production must never serve. */
+export const FILM_TITLE = 'Port Ashton title film';
+
+/** Whether `html` is the title film's page: its title, or its canvas. Production's `/title.html` is the game's own page by the site's rewrite, never this. */
+export function isFilmPage(html) {
+  return pageTitle(html) === FILM_TITLE || /<canvas\b[^>]*\bid=["']film["']/i.test(html);
+}
 
 export const VERIFY_USAGE = 'Usage: npm run deploy:verify [-- --base <url>] [-- --sha <build tag>]';
 
@@ -87,6 +95,15 @@ export function referencedUrls(html, pageUrl, basePath) {
     if (url.origin === page.origin && url.pathname.startsWith(basePath)) seen.add(url.href);
   }
   return [...seen];
+}
+
+/**
+ * The `.mp4` addresses the page's html names, in order. The title film is fetched by the script
+ * after `load`, never by the html, so a page that names one (a `<video src>`, a preload) would fetch
+ * it before Play for everyone, save-data and reduced motion included.
+ */
+export function mp4Named(html) {
+  return [...html.matchAll(/[^\s"'<>=()]*\.mp4\b[^\s"'<>)]*/gi)].map((m) => m[0]);
 }
 
 /** The entry script: the first `<script type="module" src>`, as an address, or null. */

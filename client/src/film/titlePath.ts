@@ -1,0 +1,120 @@
+/**
+ * The title film's camera: a slow drift in from the sea toward the town, placed from the town's plan (the quay's middle, its seaward
+ * normal, the downtown's centre) so any world gives a valid path. All keys look at one point inland of the downtown.
+ */
+import type { CameraPath } from "@csarkosh/engine/game/film/cameraPath";
+import { seedFromToken } from "@csarkosh/engine/game/seed";
+import { planFor } from "../sim/town/planFor.js";
+import { siteFor } from "../sim/town/siteFor.js";
+
+/** The film's world: the game mints a token per session, the film plays one fixed token. World 8 of the names tried: deep water lies right off
+ * a long quay, with the downtown about 150 m behind it, where the first name's quay faced a tidal flat. */
+export const TITLE_TOKEN = "portashton-title-8";
+export const TITLE_SEED = seedFromToken(TITLE_TOKEN);
+
+/** Film length, s. */
+export const TITLE_SECONDS = 32;
+const KEYS = 4;
+
+/** The drift's shape: where its line out to sea starts, how far out and how high it starts and ends, how far it slides along the shore,
+ * and what it looks at. A retune of any distance here, or of `TITLE_SECONDS`, must re-run `client/test/film/titlePath.test.ts` (COMFORT:
+ * 2 m/s and 0.12 rad/s). */
+export type PathShape = {
+  startSeaward: number;
+  startUp: number;
+  endSeaward: number;
+  endUp: number;
+  lookInland: number;
+  lookUp: number;
+  fov: number;
+  /** Where the drift's line out to sea starts: the downtown's centre, or the middle of the quay's longest stretch of water (the harbour). */
+  origin?: "downtown" | "quay";
+  /** Metres along the quay's stretch (from the origin, toward its far end) the camera starts and ends at: a drift along the waterfront. 0 by default. */
+  alongStart?: number;
+  alongEnd?: number;
+  /** Whether the point looked at moves with the camera (the camera's place on the shore, `lookInland` inland of it and `lookAlong` further along), so the shot slides past without turning; else every key looks at one point inland of the downtown. */
+  lookFollow?: boolean;
+  lookAlong?: number;
+};
+
+/**
+ * The title's drift, chosen by eye: low over the harbour, 40 m off the quay's longest stretch of water closing to 34 m, 12 m up sinking
+ * to 10 m, sliding 30 m along the quay while it looks 70 m inland and a little ahead, so the waterfront's blocks fill the frame across
+ * the water with the treeline over their roofs. The town's air hides what is more than about 150 m off, so the shot is near the town.
+ */
+export const TITLE_SHAPE: PathShape = {
+  origin: "quay",
+  startSeaward: 40,
+  startUp: 12,
+  endSeaward: 34,
+  endUp: 10,
+  alongStart: -15,
+  alongEnd: 15,
+  lookFollow: true,
+  lookInland: 70,
+  lookAlong: 10,
+  lookUp: 8,
+  fov: 0.9,
+};
+
+/** The downtown's centre in the world: the mean of its blocks' corners (the town's frame) plus the frame's anchor. */
+export function downtownCentre(worldSeed: number): { x: number; z: number } {
+  const plan = planFor(worldSeed);
+  let x = 0;
+  let z = 0;
+  let n = 0;
+  for (const id of plan.downtown) {
+    for (const p of plan.blocks[id]!.polygon) {
+      x += p.x;
+      z += p.z;
+      n++;
+    }
+  }
+  const a = siteFor(worldSeed).anchor;
+  return { x: x / n + a.x, z: z / n + a.z };
+}
+
+export function titlePath(worldSeed: number, shape: PathShape = TITLE_SHAPE): CameraPath {
+  // The drift is laid out on the line out to sea from the downtown's centre, along the shore's seaward normal at the quay: the town's
+  // height fog hides what is a few hundred metres off at sea level, so the shot is placed from the town it shows, not from the quay.
+  const { quay } = planFor(worldSeed);
+  const { x: sx, z: sz } = quay.seaward;
+  const c = downtownCentre(worldSeed);
+  let mx = c.x;
+  let mz = c.z;
+  // Along the shore: the quay's longest wet stretch's direction when the drift starts there, else across the seaward normal.
+  let ax = -sz;
+  let az = sx;
+  if (shape.origin === "quay") {
+    let longest = -1;
+    const anchor = siteFor(worldSeed).anchor;
+    for (const w of quay.wet) {
+      const len = Math.hypot(w.b.x - w.a.x, w.b.z - w.a.z);
+      if (len > longest) {
+        longest = len;
+        mx = (w.a.x + w.b.x) / 2 + anchor.x;
+        mz = (w.a.z + w.b.z) / 2 + anchor.z;
+        ax = (w.b.x - w.a.x) / len;
+        az = (w.b.z - w.a.z) / len;
+      }
+    }
+  }
+  const fixed = [c.x - sx * shape.lookInland, shape.lookUp, c.z - sz * shape.lookInland] as const;
+  const keys = [];
+  for (let i = 0; i < KEYS; i++) {
+    const u = i / (KEYS - 1);
+    const d = shape.startSeaward + (shape.endSeaward - shape.startSeaward) * u;
+    const along = (shape.alongStart ?? 0) + ((shape.alongEnd ?? 0) - (shape.alongStart ?? 0)) * u;
+    const px = mx + ax * along;
+    const pz = mz + az * along;
+    const ahead = along + (shape.lookAlong ?? 0);
+    const look = shape.lookFollow === true ? ([mx + ax * ahead - sx * shape.lookInland, shape.lookUp, mz + az * ahead - sz * shape.lookInland] as const) : fixed;
+    keys.push({
+      t: TITLE_SECONDS * u,
+      at: [px + sx * d, shape.startUp + (shape.endUp - shape.startUp) * u, pz + sz * d] as const,
+      look,
+      fov: shape.fov,
+    });
+  }
+  return { keys };
+}

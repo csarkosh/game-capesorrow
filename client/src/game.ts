@@ -13,6 +13,7 @@ import { gameSound, type GameSoundApi } from "./game/sound.js";
 import type { NoPartsApi } from "@csarkosh/engine/game/lite/noParts";
 import { createLiteRenderer } from "@csarkosh/engine/game/lite/renderer";
 import { registerCommands } from "@csarkosh/engine/game/commands";
+import type { RenderGame, RenderPlayer, RenderState } from "@csarkosh/engine/game/lite/renderGame";
 import type { ModeList } from "@csarkosh/engine/game/modeList";
 import type { WorldRenderer } from "@csarkosh/engine/game/rendererTypes";
 import type { SessionGame, SessionHost, SessionSide } from "@csarkosh/engine/game/sessionGame";
@@ -85,8 +86,9 @@ export const WALK_SIDE: SessionSide<WalkWorld, WalkState, Walker, WalkRenderer, 
  * The game's half of a session: `WALK_SIDE`'s nothing at every point but one. Before each frame's sync it works out the hour of
  * day (`dayClock.ts`: the console's hour plus the world's ticks since it was set) and, when it has moved past the gate from the hour
  * last pushed, pushes it to the renderer (which recomputes the sky). A new world starts the clock again from the console's hour.
+ * With `held` the clock does not run: the hour stays what the renderer was last given (the title film's, a take drawn at one hour).
  */
-export function walkSide(host: WalkSessionHost): SessionSide<WalkWorld, WalkState, Walker, WalkRenderer, WalkHost, WalkClient> {
+export function walkSide(host: WalkSessionHost, held = false): SessionSide<WalkWorld, WalkState, Walker, WalkRenderer, WalkHost, WalkClient> {
   let clock = startClock(host.base.hour);
   // The local player in a room has the weather with no rain (`insideWeather.ts`).
   const rain = createIndoorWeather(host);
@@ -101,6 +103,7 @@ export function walkSide(host: WalkSessionHost): SessionSide<WalkWorld, WalkStat
     command: (sample, me) => (me === undefined || me.ride.phase !== FOOT ? sample : shapeCommand(sample, playerPush())),
     beforeSync: (_world, state, localId) => {
       rain.step(state.players.get(localId)?.inside);
+      if (held) return;
       const step = stepClock(clock, host.base.hour, state.tick, host.appliedHour);
       clock = step.clock;
       if (step.push === null) return;
@@ -110,7 +113,14 @@ export function walkSide(host: WalkSessionHost): SessionSide<WalkWorld, WalkStat
   };
 }
 
-export const EMPTY_GAME: SessionGame<WalkWorld, WalkState, Walker, WalkRenderer, AmbientAudio & GameSoundApi, WalkHud, WalkHost, WalkClient> = {
+/** The session game's renderer, made with `town` as its one game part (play's `townParts`; the title film's has its own windows). */
+export function walkRenderer(town: RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPartsApi>): EmptyGame["renderer"] {
+  return (canvas, level, forest, options) => createLiteRenderer<WalkState, Walker, NoPartsApi>(canvas, level, forest, options, town);
+}
+
+type EmptyGame = SessionGame<WalkWorld, WalkState, Walker, WalkRenderer, AmbientAudio & GameSoundApi, WalkHud, WalkHost, WalkClient>;
+
+export const EMPTY_GAME: EmptyGame = {
   /** A forest world carries a level of its own with no brushes; this is the least the parser takes. */
   level: yard as unknown,
   modes: WALK_MODES,
@@ -120,7 +130,7 @@ export const EMPTY_GAME: SessionGame<WalkWorld, WalkState, Walker, WalkRenderer,
   weatherIsOwn: () => false,
   /** The game's look in the place of the engine's: no strokes, its own palette, weather and exposure (`look.ts`). */
   look: PORTASHTON_LOOK,
-  renderer: (canvas, level, forest, options) => createLiteRenderer<WalkState, Walker, NoPartsApi>(canvas, level, forest, options, townParts),
+  renderer: walkRenderer(townParts),
   audio: () => createAmbientAudio(gameSound),
   hud: createWalkHud,
   side: (host) => createCapeSide(host, walkSide(host)),

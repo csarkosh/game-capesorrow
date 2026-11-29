@@ -8,20 +8,25 @@ import { isMode, createModeKeeper } from "@csarkosh/engine/game/modeList";
 import type { LandingShell, PageGame, PageHost, PageSide } from "@csarkosh/engine/game/pageGame";
 import type { Route } from "@csarkosh/engine/game/router";
 import { pageStorage, parseTierOverride } from "@csarkosh/engine/game/tierChoice";
+import { createTitleLoop, titleLoopEnv, type TitleLoop } from "@csarkosh/engine/game/titleLoop";
 import type { AmbientAudio } from "@csarkosh/engine/game/ambientAudio";
 import type { GameSoundApi } from "./game/sound.js";
 import { EMPTY_GAME, WALK_MODES, type WalkClient, type WalkHost, type WalkRenderer } from "./game.js";
 import { creditsEntries } from "./game/credits.js";
 import { renderLanding, type LandingHandle, type LandingPanel } from "./game/landing.js";
+import { titleStillUrl, titleVideoUrl } from "./game/titleAssets.js";
 import { landingModel, type LandingInput } from "./game/landingModel.js";
 import { createStatusLine, type WalkHud } from "./hud.js";
 import { PORTASHTON_IDENTITY } from "./identity.js";
 import { WALK_PROTOCOL } from "./net.js";
+import { WORLD_WORKERS } from "./worldWorkers.js";
 import { createWalkWorld, type WalkState, type WalkWorld, type Walker } from "./sim.js";
 
 /** Port Ashton's own of the page: made once by the shell, called at the page's own points. */
 export function createPortAshtonPage(h: PageHost): PageSide {
   let landing: LandingHandle | null = null;
+  /** The film behind the title page, made with the page and stopped at Play. */
+  let titleLoop: TitleLoop | null = null;
   // The mode (`WALK_MODES`), kept the same way as the graphics choice.
   const modeChoice = createModeKeeper(WALK_MODES, pageStorage);
   const currentMode = (): string => modeChoice.mode();
@@ -60,6 +65,9 @@ export function createPortAshtonPage(h: PageHost): PageSide {
 
   return {
     showLanding(container: HTMLDivElement, route, shell: LandingShell) {
+      // The still goes in first so the page paints above it; the film behind it fetches nothing
+      // until the page has loaded, and never on save-data, a slow connection or reduced motion.
+      titleLoop = createTitleLoop(container, titleStillUrl(), titleVideoUrl(), titleLoopEnv());
       const handle = renderLanding(
         container,
         landingModel(landingInput()),
@@ -82,7 +90,13 @@ export function createPortAshtonPage(h: PageHost): PageSide {
         panelFor(route),
       );
       landing = handle;
-      return { dispose: () => handle.dispose() };
+      return {
+        dispose: () => {
+          titleLoop?.dispose();
+          titleLoop = null;
+          handle.dispose();
+        },
+      };
     },
     landingUp: () => landing !== null,
     // A panel's address, with the title page already up: the panel slides in or out, and the browser's Back closes it.
@@ -93,8 +107,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     left() {
       landing = null;
     },
-    // Nothing plays before a session starts.
-    played: () => undefined,
+    // Play was pressed: the film gives its bandwidth up. Nothing else plays before a session starts.
+    played: () => titleLoop?.stop(),
     carriesToGame: () => false,
     keepOpening: () => undefined,
     openingFor: () => null,
@@ -102,6 +116,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     // A visitor turned away is shown the engine's page; the landing page held goes first.
     turnedAway() {
       landing = null;
+      titleLoop?.stop();
     },
     mode: currentMode,
     saveMode(next) {
@@ -118,10 +133,8 @@ export const PORTASHTON_PAGE: PageGame<WalkWorld, WalkState, Walker, WalkRendere
   away: { still: () => null, credits: creditsEntries },
   protocol: WALK_PROTOCOL,
   statusLine: createStatusLine,
-  /** The worker that makes a session's world: the entry is the game's, since a worker is named by a path. */
-  worldWorker: () => new Worker(new URL("./world.worker.ts", import.meta.url), { type: "module" }),
-  /** Two world workers, both made from `worldWorker`: the second looks up the ground clutter's cells, the first builds the terrain's rings and the rock faces. */
-  worldWorkers: 2,
+  /** The world workers (`worldWorkers.ts`): shared with the title film, which has no page. */
+  ...WORLD_WORKERS,
   /** No scene is staged yet: a scene's address draws nothing. */
   scene: () => ({ dispose: () => undefined }),
   /** What the tier check draws as it measures the renderer: the yard with nobody in it. */
