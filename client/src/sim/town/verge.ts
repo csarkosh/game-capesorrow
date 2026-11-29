@@ -181,7 +181,7 @@ export function vergeWeightAtFull(seed: number, x: number, z: number, h: number)
   return lateral === 0 ? 0 : lateral * dryLand(h);
 }
 
-/** `vergeWeightAt`, with the ground's height read from the world (the shore strip hook is not handed it). Nothing is read where the lateral weight is 0. */
+/** `vergeWeightAt`, with the ground's height read from the world (what the shore strip hook does when the engine does not hand it the height). Nothing is read where the lateral weight is 0. */
 export function vergeWeight(seed: number, x: number, z: number): number {
   const lateral = vergeLateral(seed, x, z);
   if (lateral === 0) return 0;

@@ -103,8 +103,8 @@ describe("the car's speed limit by place", () => {
           const v = speedLimitAt(seed, cx + side, z);
           expect(v).toBeGreaterThanOrEqual(TOWN_SPEED);
           expect(v).toBeLessThanOrEqual(FULL_SPEED);
-          // The steepest the ease can be is 1.5 times the whole fall over the fade: 0.625 m/s a metre, 0.16 a step; the cover's own fade is far gentler.
-          if (!Number.isNaN(before)) expect(Math.abs(v - before)).toBeLessThan(0.2);
+          // The steepest the ease can be is 1.5 times the whole fall over the fade: 2.5 m/s a metre, 0.625 a step; the cover's own fade is far gentler. (0.2 a step was the bound for a fall of 5 m/s.)
+          if (!Number.isNaN(before)) expect(Math.abs(v - before)).toBeLessThan((0.2 * (FULL_SPEED - TOWN_SPEED)) / 5);
           before = v;
           const off = Math.abs(side) - ROAD_BED_HALF;
           if (off > 0 && off < HIGHWAY_SPEED_FADE) {
@@ -132,7 +132,7 @@ describe("the car's speed limit by place", () => {
           const v = speedLimitAt(seed, roadCenterX(seed, z) + side, z);
           expect(v).toBeGreaterThanOrEqual(TOWN_SPEED);
           expect(v).toBeLessThanOrEqual(FULL_SPEED);
-          if (!Number.isNaN(before)) expect(Math.abs(v - before)).toBeLessThan(0.1);
+          if (!Number.isNaN(before)) expect(Math.abs(v - before)).toBeLessThan((0.1 * (FULL_SPEED - TOWN_SPEED)) / 5);
           before = v;
           slowest = Math.min(slowest, v);
           if (v === FULL_SPEED && reached < 0) reached = z;

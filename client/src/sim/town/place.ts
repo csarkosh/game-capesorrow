@@ -93,10 +93,11 @@ export const PORTASHTON_PLACE: CoastOverlay = {
   shoreStrip: {
     lift: YARD_LIFT,
     forestFloor: 0,
-    at: (seed, x, z) => {
+    // `h`, when the engine hands it, is the ground's own height at the point: the verge's weight is asked at it and the world is not read again.
+    at: (seed: number, x: number, z: number, h?: number) => {
       const own = townStripWeight(seed, x, z);
       if (own === 1) return 1;
-      const w = vergeWeight(seed, x, z);
+      const w = h === undefined ? vergeWeight(seed, x, z) : vergeWeightAt(seed, x, z, h);
       return w > own ? w : own;
     },
   },
