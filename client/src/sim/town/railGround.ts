@@ -25,7 +25,7 @@ import { CORRIDOR, corridorInto } from "@csarkosh/engine/sim/road";
 import type { TerrainSample } from "@csarkosh/engine/sim/terrain";
 import { RAIL_BED_HALF, RAIL_OFFSET } from "./rail.js";
 import { RAIL_BANK_EXTRA, RAIL_BANK_MIN, RAIL_BANK_SLOPE, RAIL_BENCH_HALF, RAIL_SHOULDER, bankWidthD } from "./railBank.js";
-import { SPAN_TUNABLES, trestleWeightAt } from "./railSpans.js";
+import { SPAN_TUNABLES, TRESTLE, trestleWeightAtFull, trestleWeightInto } from "./railSpans.js";
 
 /** Beyond this offset from the line's centre the bed has no say: the widest the bench and its bank can be. */
 export const RAIL_REACH = RAIL_BENCH_HALF + RAIL_BANK_MIN + RAIL_BANK_EXTRA + 0.5;
@@ -118,8 +118,22 @@ export const RAIL_GROUND = { h: 0, dx: 0, dz: 0 };
 export function railGroundInto(seed: number, z: number, u: number, uDz: number, sh: number, sdx: number, sdz: number): boolean {
   const off = u + RAIL_OFFSET;
   if ((off < 0 ? -off : off) >= RAIL_REACH) return false;
-  const tw = trestleWeightAt(seed, z);
-  if (tw.v >= 1) return false;
+  // The trestle's weight at the z, from the sea's gaps along the line: where none is near, nothing is made to ask it.
+  trestleWeightInto(seed, z);
+  return bedInto(seed, z, u, uDz, sh, sdx, sdz, TRESTLE.v, TRESTLE.dz);
+}
+
+/** `railGroundInto` with the trestle's weight listed from the spans at every call. */
+export function railGroundIntoFull(seed: number, z: number, u: number, uDz: number, sh: number, sdx: number, sdz: number): boolean {
+  const off = u + RAIL_OFFSET;
+  if ((off < 0 ? -off : off) >= RAIL_REACH) return false;
+  const tw = trestleWeightAtFull(seed, z);
+  return bedInto(seed, z, u, uDz, sh, sdx, sdz, tw.v, tw.dz);
+}
+
+/** The bed laid over the staged ground, `twV` and `twDz` being the trestle's weight at the z and its slope. */
+function bedInto(seed: number, z: number, u: number, uDz: number, sh: number, sdx: number, sdz: number, twV: number, twDz: number): boolean {
+  if (twV >= 1) return false;
   const grade = roadGradeAt(seed, z);
   // The ground the engine will leave here with no railroad: and how far the grade line stands from it.
   // The staged ground with the highway's corridor cut through it (the engine's, in numbers): where the corridor does not reach, the staged ground itself.
@@ -128,7 +142,7 @@ export function railGroundInto(seed: number, z: number, u: number, uDz: number, 
   const nDx = cut ? CORRIDOR.dx : sdx;
   const nDz = cut ? CORRIDOR.dz : sdz;
   const m = grade.h - nH;
-  benchWeightInto(u, uDz, m, -nDx, grade.dz - nDz, tw.v, tw.dz);
+  benchWeightInto(u, uDz, m, -nDx, grade.dz - nDz, twV, twDz);
   const kV = BENCH.v;
   const kDx = BENCH.dx;
   const kDz = BENCH.dz;

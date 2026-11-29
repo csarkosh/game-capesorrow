@@ -18,7 +18,7 @@ import type { GroundField } from "@csarkosh/engine/sim/ground";
 import { roadGradeAt } from "@csarkosh/engine/sim/olympic";
 import { HULL_RADIUS } from "./hull.js";
 import { railCenterX } from "./rail.js";
-import { TRESTLE_RAMP, railSpansIn, type RailSpan } from "./railSpans.js";
+import { TRESTLE_RAMP, railSpansIn, trestleNear, type RailSpan } from "./railSpans.js";
 import { nearOnRun, spurHeightAt, spurOf } from "./railSpur.js";
 
 /** The deck's half width, the top of its ties over the bench, and how far the drawn trestle runs past the span's ends, metres. */
@@ -32,8 +32,14 @@ export const TRESTLE_STAND = 0.5;
 
 export type SpanSource = (seed: number, z0: number, z1: number) => readonly RailSpan[];
 
-/** The top of the trestle's deck over (x, z), or null where none stands. */
+/** The top of the trestle's deck over (x, z), or null where none stands. Where the coast's spans hold no trestle within a metre of the z, no list is made. */
 export function trestleTopAt(seed: number, x: number, z: number, spans: SpanSource = railSpansIn): number | null {
+  if (spans === railSpansIn && !trestleNear(seed, z - 1, z + 1)) return spurTrestleTopAt(seed, x, z);
+  return trestleTopAtFull(seed, x, z, spans);
+}
+
+/** `trestleTopAt` with the spans listed at every call. */
+export function trestleTopAtFull(seed: number, x: number, z: number, spans: SpanSource = railSpansIn): number | null {
   const list = spans(seed, z - 1, z + 1);
   for (const s of list) {
     if (s.kind !== "trestle") continue;
@@ -99,8 +105,17 @@ export function withTrestles(base: GroundField, seed: number, spans: SpanSource 
 
 type Point = { x: number; y: number; z: number };
 
-/** Holds a hull to the side of the deck's rails it belongs on. Returns whether it moved the hull. `radius` is the hull's: the walker's by default. */
+/** Holds a hull to the side of the deck's rails it belongs on. Returns whether it moved the hull. `radius` is the hull's: the walker's by default. Where the coast's spans hold no trestle within a metre of the hull's z (and the spur holds it not), no list is made. */
 export function constrainTrestle(seed: number, pos: Point, vel: Point, spans: SpanSource = railSpansIn, radius: number = HULL_RADIUS): boolean {
+  if (spans === railSpansIn) {
+    if (constrainSpurTrestle(seed, pos, vel, radius)) return true;
+    if (!trestleNear(seed, pos.z - 1, pos.z + 1)) return false;
+  }
+  return constrainTrestleFull(seed, pos, vel, spans, radius);
+}
+
+/** `constrainTrestle` with the spans listed at every call. */
+export function constrainTrestleFull(seed: number, pos: Point, vel: Point, spans: SpanSource = railSpansIn, radius: number = HULL_RADIUS): boolean {
   if (spans === railSpansIn && constrainSpurTrestle(seed, pos, vel, radius)) return true;
   const list = spans(seed, pos.z - 1, pos.z + 1);
   for (const s of list) {
