@@ -25,8 +25,8 @@ vi.mock("../../src/sim/town/ground.js", async (importOriginal) => {
       SCANS.push({ seed, z });
       // A marker the highway's corridor below hands back as a height: deep sea, shallow sea, ground just wet.
       let m = 0;
-      if ((z >= 3000 && z < 3100) || (z >= 7000 && z < 7100) || (z >= 7150 && z < 7250)) m = -10001;
-      else if ((z >= 4000 && z < 4030) || (z >= 5100 && z < 5172) || (z >= 6000 && z < 6020) || (z >= 6100 && z < 6120)) m = -10000;
+      if ((z >= 3000 && z < 3100) || (z >= 7000 && z < 7100) || (z >= 7150 && z < 7250) || (z >= -3100 && z < -3000)) m = -10001;
+      else if ((z >= 4000 && z < 4030) || (z >= 5100 && z < 5172) || (z >= 6000 && z < 6020) || (z >= 6100 && z < 6120) || (z >= -4030 && z < -4000) || (z >= -5150 && z < -5078)) m = -10000;
       else if (z >= 8000 && z < 8008) m = -10002;
       return m === 0 ? r : { h: m, dx: 0, dz: 0 };
     },
@@ -46,6 +46,7 @@ vi.mock("@csarkosh/engine/sim/road", async (importOriginal) => {
 import "../../src/terrain.js";
 import { roadGradeAt } from "@csarkosh/engine/sim/olympic";
 import { RAIL_OFFSET, railCenterX } from "../../src/sim/town/rail.js";
+import { spurOf } from "../../src/sim/town/railSpur.js";
 import { constrainTrestle, constrainTrestleFull, trestleTopAt, trestleTopAtFull, trestleTopAtFull as trestleTopAtFullNow, withTrestles } from "../../src/sim/town/railDeck.js";
 import { RAIL_GROUND, RAIL_REACH, railGroundInto, railGroundIntoFull } from "../../src/sim/town/railGround.js";
 import { RAIL_SPAN_LISTS, SPAN_CHUNK, TRESTLE_RAMP, railSpansIn, trestleNear, trestleWeightAt, trestleWeightAtFull, type RailSpan } from "../../src/sim/town/railSpans.js";
@@ -231,6 +232,104 @@ describe("the rail's and the trestle's lookups give what the lists gave, and mak
     expect(counts.tops).toBeGreaterThan(500);
     expect(counts.held).toBeGreaterThan(50);
     expect(counts.bedOn).toBeGreaterThan(5000);
+  }, timeLimit(900_000));
+
+  it("with spans laid at negative z, over every trestle and causeway and a metre and more beyond each", () => {
+    const laid = railSpansIn(31, -6000, -2500);
+    expect(laid.map((s) => s.kind)).toEqual(["trestle", "causeway", "trestle"]);
+    // One of them lies across the chunk boundary at -5120.
+    expect(laid.some((s) => s.a < -5120 && s.b > -5120)).toBe(true);
+    const counts = fresh();
+    const zs: number[] = [];
+    for (let z = -5300; z <= -2800; z += 0.5) zs.push(z);
+    zs.push(...aroundSpans(laid));
+    compareAlong(31, zs, counts);
+    expect(counts.bad).toEqual([]);
+    expect(counts.weight).toBeGreaterThan(300);
+    expect(counts.tops).toBeGreaterThan(300);
+    expect(counts.held).toBeGreaterThan(30);
+  }, timeLimit(900_000));
+
+  it("asked under two seeds alternately, a window of chunks kept for one seed is never served for the other", () => {
+    // Seed 31 has a trestle at 3000 to 3100, seed 7 has none within 12 km: the same windows, the same chunk indices, one then the other.
+    const bad: string[] = [];
+    let near = 0;
+    for (const z of [3050, 2995, 3105, 3099.5, 3000.5, 2990, 3110, 3500, 3050, 2995]) {
+      for (const [a, b] of [[31, 7], [7, 31]] as const) {
+        for (const seed of [a, b, a, a, b]) {
+          for (const reach of [1, TRESTLE_RAMP]) {
+            const want = seed === 31 && z + reach >= 3000 && z - reach <= 3100;
+            if (trestleNear(seed, z - reach, z + reach) !== want) bad.push(`trestleNear seed ${seed} z ${z} reach ${reach}`);
+          }
+          const w = trestleWeightAt(seed, z);
+          const wf = trestleWeightAtFull(seed, z);
+          if (!Object.is(w.v, wf.v) || !Object.is(w.dz, wf.dz)) bad.push(`trestleWeightAt seed ${seed} z ${z}`);
+          if (!Object.is(trestleTopAt(seed, railCenterX(seed, z), z), trestleTopAtFull(seed, railCenterX(seed, z), z))) bad.push(`trestleTopAt seed ${seed} z ${z}`);
+          const ra = bed(railGroundInto, seed, z, -RAIL_OFFSET, 0.1, 3, 0.1, -0.1);
+          const rb = bed(railGroundIntoFull, seed, z, -RAIL_OFFSET, 0.1, 3, 0.1, -0.1);
+          if (!sameRec(ra, rb)) bad.push(`railGroundInto seed ${seed} z ${z}`);
+          if (wf.v !== 0) near++;
+        }
+      }
+    }
+    expect(bad).toEqual([]);
+    expect(near).toBeGreaterThan(20);
+  });
+
+  it("over the trestles of a spur (the town's own track), the deck and the hold are the old ones", () => {
+    // Seeds whose spur has a trestle, found by scanning seeds with the real code (`spurOf`): none of the main line's spans is near these.
+    const counts = fresh();
+    let boxes = 0;
+    for (const seed of [1, 7, 99, 123, 555, 8080]) {
+      const track = spurOf(seed) as NonNullable<ReturnType<typeof spurOf>>;
+      expect(track.trestles.length).toBeGreaterThan(0);
+      const baseA = baseGround(seed, false);
+      const baseB = baseGround(seed, true);
+      const grounds: [GroundField, GroundField][] = [
+        [withTrestles(baseA, seed), oldWithTrestles(baseA, seed)],
+        [withTrestles(baseB, seed), oldWithTrestles(baseB, seed)],
+      ];
+      for (const run of track.trestles) {
+        boxes++;
+        for (let x = run.x0 - 3; x <= run.x1 + 3; x += 0.37) {
+          for (let z = run.z0 - 3; z <= run.z1 + 3; z += 0.37) {
+            const topA = trestleTopAt(seed, x, z);
+            const topB = trestleTopAtFull(seed, x, z);
+            if (!Object.is(topA, topB) && counts.bad.length < 12) counts.bad.push(`trestleTopAt seed ${seed} (${x}, ${z})`);
+            if (topB !== null) counts.tops++;
+            const gy = baseA.heightAt(x, z);
+            for (const [now, was] of grounds) {
+              if (!Object.is(now.heightAt(x, z), was.heightAt(x, z)) && counts.bad.length < 12) counts.bad.push(`heightAt seed ${seed} (${x}, ${z})`);
+              const na = { x: 9, y: 9, z: 9 };
+              const nb = { x: 9, y: 9, z: 9 };
+              now.normalAt(x, z, na);
+              was.normalAt(x, z, nb);
+              if ((!Object.is(na.x, nb.x) || !Object.is(na.y, nb.y) || !Object.is(na.z, nb.z)) && counts.bad.length < 12) counts.bad.push(`normalAt seed ${seed} (${x}, ${z})`);
+              if (!Object.is(now.standNormalY?.(x, z), was.standNormalY?.(x, z)) && counts.bad.length < 12) counts.bad.push(`standNormalY seed ${seed} (${x}, ${z})`);
+              for (const y of [gy - 1, gy, (topB ?? gy) - 0.01, topB ?? gy, (topB ?? gy) + 0.01]) {
+                if (now.above?.(x, y, z) !== was.above?.(x, y, z) && counts.bad.length < 12) counts.bad.push(`above seed ${seed} (${x}, ${z}) y ${y}`);
+              }
+            }
+            for (const radius of [undefined, 1.1]) {
+              for (const y of [(topB ?? gy) + 1, (topB ?? gy) - 2]) {
+                const va = { x: 0.3, y: 0, z: -0.2 };
+                const vb = { ...va };
+                const pa = { x, y, z };
+                const pb = { ...pa };
+                const ma = constrainTrestle(seed, pa, va, undefined, radius);
+                const mb = constrainTrestleFull(seed, pb, vb, undefined, radius);
+                if ((ma !== mb || !Object.is(pa.x, pb.x) || !Object.is(pa.y, pb.y) || !Object.is(pa.z, pb.z) || !Object.is(va.x, vb.x) || !Object.is(va.y, vb.y) || !Object.is(va.z, vb.z)) && counts.bad.length < 12) counts.bad.push(`constrainTrestle seed ${seed} (${x}, ${z})`);
+                if (mb) counts.held++;
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(counts.bad).toEqual([]);
+    expect(boxes).toBeGreaterThan(6);
+    expect(counts.tops).toBeGreaterThan(5000);
+    expect(counts.held).toBeGreaterThan(5000);
   }, timeLimit(900_000));
 
   it("makes no list for 500 m of line with no span near, and the old lookup makes one a call", () => {
