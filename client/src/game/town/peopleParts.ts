@@ -42,7 +42,7 @@ import type { LampList } from "./lampLight.js";
 import { emptyPeopleLamps, peopleLampPlugin, writePeopleLamps } from "./peopleLight.js";
 import { personShade, type PeopleShade, type ShadePlace } from "./peopleShade.js";
 import { RUN, actStored } from "./dive.js";
-import { LOOK_FLOATS, lookOf, lookRegions, lookTraits, peopleLookPlugin, widen, writeLook, type Look } from "./peopleLook.js";
+import { LOOK_FLOATS, SKIN_LIFT, lookOf, lookRegions, lookTraits, peopleLookPlugin, widen, writeLook, type Look } from "./peopleLook.js";
 import { headFor, headIdOf, headsOf, type WornHead } from "./peopleHeads.js";
 import { ACTS, WALK_VENUE, type Nudge, type Seen } from "./peopleReact.js";
 import type { Venue } from "../peopleWords.js";
@@ -555,7 +555,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           writeBodyMatrix(model.matrices, k, at.x, y, at.z, at.yaw, person.scale);
           widen(model.matrices, k, batch.wide[i] as number);
           // (Their hands are the skin of the head they wear.)
-          if (batch.looks !== null && regions !== null) writeLook(batch.looks, k, lookFor(batch, keyOf.get(batch.people[i] as PlacedPerson) as number, batch.head[i] as number), regions, batch.worn[batch.head[i] as number]?.regions?.skin.mean);
+          if (batch.looks !== null && regions !== null) writeLook(batch.looks, k, lookFor(batch, keyOf.get(batch.people[i] as PlacedPerson) as number, batch.head[i] as number), regions, batch.worn[batch.head[i] as number]?.regions?.skin.mean, batch.worn[batch.head[i] as number] === undefined ? undefined : SKIN_LIFT);
           batch.nudged[i] = 0;
           // (One in the middle of a dive is given their own clip here with everyone, and the dive again below, from where in it they are.)
           batch.diving[i] = 0;
@@ -571,7 +571,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
         }
         for (const [q, i] of wnext.entries()) {
           writeWalker(batch, model, i, next.length + q, walkClip ?? idle, spec, now);
-          if (batch.looks !== null && regions !== null) writeLook(batch.looks, next.length + q, lookFor(batch, WALKER_KEY + (batch.walkers[i] as Walker).id, batch.whead[i] as number), regions, batch.worn[batch.whead[i] as number]?.regions?.skin.mean);
+          if (batch.looks !== null && regions !== null) writeLook(batch.looks, next.length + q, lookFor(batch, WALKER_KEY + (batch.walkers[i] as Walker).id, batch.whead[i] as number), regions, batch.worn[batch.whead[i] as number]?.regions?.skin.mean, batch.worn[batch.whead[i] as number] === undefined ? undefined : SKIN_LIFT);
         }
         // The heads: a body of the head's own for each body that wears it, stander and walker, with that person's look on it.
         for (const head of batch.heads) {
@@ -586,7 +586,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           if (head === null || head === undefined) continue;
           head.slot[k] = head.count;
           const key = walker === null ? (keyOf.get(batch.people[next[k] as number] as PlacedPerson) as number) : WALKER_KEY + walker.id;
-          writeLook(head.looks, head.count, lookFor(batch, key, wears), batch.worn[wears]?.regions ?? {});
+          writeLook(head.looks, head.count, lookFor(batch, key, wears), batch.worn[wears]?.regions ?? {}, undefined, SKIN_LIFT);
           head.count++;
         }
         for (const head of batch.heads) if (head !== null) markThinInstancePluginData(head.part.mesh, 0, head.count * LOOK_FLOATS);

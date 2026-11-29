@@ -104,16 +104,30 @@ function varied(c: Rgb, light: number, warm: number): Rgb {
   return [Math.min(1, Math.max(0, c[0] * k * (1 + w))), Math.min(1, Math.max(0, c[1] * k)), Math.min(1, Math.max(0, c[2] * k * (1 - w)))];
 }
 
+/** How far apart (the largest difference in a channel) what is worn on the body and on the legs must be: nobody is in one colour from collar to cuff. */
+export const TOP_APART = 0.16;
+
+/** The colour worn on the body for a draw, given the table's colour worn on the legs: the table's colour for the draw, or the next one along that is not the legs' own. */
+export function topFor(draw: number, legs: Rgb): Rgb {
+  const first = Math.min(TOPS.length - 1, Math.floor(draw * TOPS.length));
+  for (let k = 0; k < TOPS.length; k++) {
+    const top = TOPS[(first + k) % TOPS.length] as Rgb;
+    if (Math.max(Math.abs(top[0] - legs[0]), Math.abs(top[1] - legs[1]), Math.abs(top[2] - legs[2])) >= TOP_APART) return top;
+  }
+  return TOPS[first] as Rgb;
+}
+
 /** The look of the person with this key, on a model of these traits: the same for the same key, and by its draws alone. */
 export function lookOf(key: number, traits: LookTraits = TRAITS): Look {
   const d = (salt: number): number => chance(key + 0.5, salt);
+  const legs = pick(BOTTOMS, d(34));
   const grey = d(41) < GREY_AT[traits.age];
   const hairs = grey ? HAIR_GREY : traits.hair === "dark" ? HAIR_DARK : HAIR_ANY;
   const tone = 1 + (d(43) * 2 - 1) * SKIN_VARIES;
   const ruddy = (d(44) * 2 - 1) * SKIN_VARIES * 0.6;
   return {
-    top: varied(pick(TOPS, d(31)), d(32), d(33)),
-    bottoms: varied(pick(BOTTOMS, d(34)), d(35), d(36)),
+    top: varied(topFor(d(31), legs), d(32), d(33)),
+    bottoms: varied(legs, d(35), d(36)),
     shoes: varied(pick(SHOES, d(37)), d(38), 0.5),
     hair: varied(HAIR[pick(hairs, d(39))] as Rgb, d(40), 0.5),
     skin: [tone * (1 + ruddy), tone, tone * (1 - ruddy)],
@@ -128,6 +142,16 @@ export const MEAN_LEAST = 0.004;
 
 /** The least a skin's mean is taken to be in a channel, linear, where one skin is matched to another. */
 export const SKIN_LEAST = 0.01;
+/**
+ * How much lighter than its picture a head's skin is drawn, in linear light, channel by channel, and the hands of the body that wears it with
+ * it. The heads' pictures hold their makers' light as well as the skin: a pale face's mean in them is what dark skin reflects (0.14 to 0.23,
+ * where pale skin reflects about a third to a half) and redder than skin is (red about 1.8 times blue, where skin is about 1.5), and the game
+ * then lights them again, so out of doors every face was dark and ruddy against its bright coat. The same three numbers for every head: each
+ * keeps its tone against the others, and none is made another person's.
+ */
+export const SKIN_LIFT: readonly [number, number, number] = [1.5, 1.75, 1.9];
+/** No lift: a model that is a whole person is drawn as its picture is. */
+const NO_LIFT: readonly [number, number, number] = [1, 1, 1];
 /** A region the picture does not have: its mean is white, so nothing of it is ever multiplied up. */
 const NO_REGION: readonly number[] = [1, 1, 1];
 
@@ -135,12 +159,13 @@ const NO_REGION: readonly number[] = [1, 1, 1];
  * Writes a look at `index` of `out` for a picture with these regions: each region's colour, linear, with the skin's tone beside them, and one
  * over each region's mean luminance in the picture. `skinOf` is the skin the picture's own is to be drawn as (a body that wears a head has its
  * hands the head's skin: the tone is multiplied by the one mean over the other, channel by channel); left out, the skin is the picture's own.
+ * `lift` is what the skin is lightened by on top (`SKIN_LIFT` for a head and for the body that wears one; nothing for a model that is a whole person).
  */
-export function writeLook(out: Float32Array, index: number, look: Look, regions: LookRegions, skinOf?: readonly number[]): void {
+export function writeLook(out: Float32Array, index: number, look: Look, regions: LookRegions, skinOf?: readonly number[], lift: readonly [number, number, number] = NO_LIFT): void {
   const at = index * LOOK_FLOATS;
   const own = regions.skin?.mean;
   const tone = (c: 0 | 1 | 2): number =>
-    skinOf === undefined || own === undefined ? look.skin[c] : (look.skin[c] * linear(skinOf[c] ?? 0)) / Math.max(SKIN_LEAST, linear(own[c] ?? 0));
+    lift[c] * (skinOf === undefined || own === undefined ? look.skin[c] : (look.skin[c] * linear(skinOf[c] ?? 0)) / Math.max(SKIN_LEAST, linear(own[c] ?? 0)));
   const put = (slot: number, colour: Rgb, mean: readonly number[], extra: number): void => {
     out[at + slot * 4] = linear(colour[0]);
     out[at + slot * 4 + 1] = linear(colour[1]);
