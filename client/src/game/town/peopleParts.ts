@@ -68,6 +68,9 @@ export const CLIP_STORED = 0.4;
  */
 export const INDOOR_DARKEN = 0.92;
 
+/** The clips an arm raised against a light is taken from, the first a model has: one made for it (`shield`), else the nearest the models carry, a hand raised to the head (`call`). */
+export const SHIELD_CLIPS: readonly string[] = ["shield", "call"];
+
 /** The height of the seat the sitting clips were made for (m): a chair's, and a bar stool's. */
 export const CHAIR_CLIP_SEAT = 0.46;
 export const STOOL_CLIP_SEAT = 0.75;
@@ -134,6 +137,12 @@ export type PeopleParts = {
   each(visit: (p: Seen) => void): void;
   /** What moves a body off its schedule from now on (`peopleReact.ts`, `nudgeOf`), or null for nothing: asked for every body drawn, every frame, with the body's key and the yaw its schedule gives it. */
   setNudge(nudge: ((key: number, yaw: number, out: Nudge) => boolean) | null): void;
+  /**
+   * How far a body has thrown an arm up against a light, 0 to 1, asked for every body drawn every frame with the body's key: the weight at which the clip
+   * `SHIELD_CLIPS` names first (that a model has) is mixed into the clip the body plays, by the table's own cross-fade of two clips (`setInstancesBlend`), so the
+   * arm comes up and goes down by the weight and the body is back in its own clip at 0. A body held up is not holding what it was holding.
+   */
+  setShield(shield: ((key: number) => number) | null): void;
   /** One frame: `dt` seconds on. Works out who is near on each quarter second and writes them; sends the clock on a frame that shows anyone. */
   step(dt: number): void;
   /** The hour of day, 0 to 24: who is shown is worked out again at once when it moves. */
@@ -178,6 +187,9 @@ type Batch = {
   wat: Float64Array;
   wrate: Float64Array;
   wbin: Float64Array;
+  /** For each person and each walker, the weight of the shielding clip mixed into their clip at the last step (`setShield`). */
+  shielded: Float32Array;
+  wshielded: Float32Array;
   /**
    * The things in the hand: the primitive, the bodies of its own it is drawn with (`SkinnedPart.own`: only those who hold it), and for each body of
    * the model shown, which of the thing's bodies is theirs (-1 for one who does not hold it).
@@ -245,7 +257,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
       batches.set(id, {
         worn, weights: worn.map((h) => h.weight), heads: [], head: new Int8Array(people.length).fill(-1), whead: new Int8Array(0),
         id, people, model: null, shown: [], on: new Uint8Array(people.length), decided: new Uint8Array(people.length), walkers: [], walking: [], wplaces: [], nudged: new Uint8Array(people.length), diving: new Uint8Array(people.length), wdiving: new Uint8Array(0), looks: null, wide: new Float32Array(people.length).fill(1), wwide: new Float32Array(0),
-        wphase: new Float64Array(0), wat: new Float64Array(0), wrate: new Float64Array(0), wbin: new Float64Array(0), things: [],
+        wphase: new Float64Array(0), wat: new Float64Array(0), wrate: new Float64Array(0), wbin: new Float64Array(0), shielded: new Float32Array(people.length), wshielded: new Float32Array(0), things: [],
       });
     }
   }
@@ -268,6 +280,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
     return own === undefined ? look : { ...look, hair: [own[0] ?? 0, own[1] ?? 0, own[2] ?? 0] };
   };
   let nudge: ((key: number, yaw: number, out: Nudge) => boolean) | null = null;
+  let shield: ((key: number) => number) | null = null;
   const moved: Nudge = { dx: 0, dy: 0, dz: 0, yaw: 0, lx: 1, lz: 0, lean: 0, dive: -1, act: "dive", run: false };
   /** A sitter's body is on the floor under the middle of the seat, raised by the seat's height less the one the clip was made for. */
   const seatLift = (person: Body, sitting: boolean): number => (person.seat === null || !sitting ? 0 : person.seat.top - (person.seat.family === "stool" ? STOOL_CLIP_SEAT : CHAIR_CLIP_SEAT));
@@ -468,6 +481,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           batch.wat = new Float64Array(batch.walkers.length).fill(-1);
           batch.wrate = new Float64Array(batch.walkers.length);
           batch.wbin = new Float64Array(batch.walkers.length).fill(-1);
+          batch.wshielded = new Float32Array(batch.walkers.length);
           batch.wdiving = new Uint8Array(batch.walkers.length);
           batch.wwide = Float32Array.from(batch.walkers, (w) => (lookRegions(batch.id) !== null ? lookOf(WALKER_KEY + w.id, lookTraits(batch.id)).wide : 1));
           batch.whead = Int8Array.from(batch.walkers, (w) => headFor(WALKER_KEY + w.id, batch.weights));
@@ -676,6 +690,46 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           reclipped = true;
         }
       }
+      // A body with an arm up against a light: the shielding clip mixed into its own, by the weight it is asked for (`setShield`).
+      const arm = shield === null ? undefined : SHIELD_CLIPS.map((name) => model.clips.get(name)).find((c) => c !== undefined);
+      if (shield !== null && arm !== undefined) {
+        const put = (k: number, w: number): void => {
+          const at = k * CLIP_FLOATS;
+          const out = model.clipParams;
+          out[at + 4] = arm.fromRow;
+          out[at + 5] = Math.fround(arm.fromRow + Math.max(1, arm.seconds * arm.fps) - 1);
+          out[at + 6] = w;
+          out[at + 7] = out[at + 3] as number;
+        };
+        for (const [k, i] of batch.shown.entries()) {
+          const person = batch.people[i] as PlacedPerson;
+          // A body in a dive keeps the dive's clip whole: no arm goes up until they are on their feet.
+          const w = batch.diving[i] === 1 ? 0 : shield(keyOf.get(person) as number);
+          const was = batch.shielded[i] as number;
+          if (w === 0 && was === 0) continue;
+          put(k, w);
+          batch.shielded[i] = w;
+          reclipped = true;
+          // What they held is put down while their arm is up, and back in the hand after.
+          if (person.held !== null && (w > 0.3 || was > 0.3)) {
+            for (const thing of batch.things) {
+              const mine = thing.slot[k] as number;
+              if (thing.kind !== person.held || mine < 0) continue;
+              if (w > 0.3) thing.bodies.matrices.fill(0, mine * 16, mine * 16 + 16);
+              else thing.bodies.matrices.set(model.matrices.subarray(k * 16, k * 16 + 16), mine * 16);
+              flushThinInstances(thing.part.mesh, mine, 1);
+            }
+          }
+        }
+        for (const [q, i] of wnext.entries()) {
+          const w = batch.wdiving[i] === 1 ? 0 : shield(WALKER_KEY + (batch.walkers[i] as Walker).id);
+          const was = batch.wshielded[i] as number;
+          if (w === 0 && was === 0) continue;
+          put(batch.shown.length + q, w);
+          batch.wshielded[i] = w;
+          reclipped = true;
+        }
+      }
       batch.wplaces = places;
       if (changed || restood || wnext.length > 0) {
         // A head goes where its body went, and is where in the clip its body is.
@@ -721,6 +775,9 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
     },
     setNudge(next) {
       nudge = next;
+    },
+    setShield(next) {
+      shield = next;
     },
     setHour(next) {
       if (next === hour) return;

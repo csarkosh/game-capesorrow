@@ -14,6 +14,7 @@
  * - **A greeting.** A person the player on foot comes within `GREET_NEAR` of, face to face or in passing, greets the detective by the hour
  *   (`greetingsAt`): most of those who walk, some of those who stand; a stander turns to them. Not twice within `GREET_AGAIN` seconds, and
  *   never from inside a building to a player in the street.
+ * - **A torch in the face** is `peopleDazzle.ts`'s: it moves them through this file's own records (a turn, a move off their schedule, a line).
  * - **Talk.** Two who stand or walk together, with the player within `CHAT_NEAR`, say a line now and then, in turn, of the kind of place they
  *   are at (`CHATTER`). Not two in a building with the player in the street: no caption comes through a wall (`say`), and what the street
  *   hears of a room is its murmur (`indoorLife.ts`).
