@@ -79,6 +79,18 @@ describe("the title page's in-development line", () => {
   });
 });
 
+describe("the title page's layout", () => {
+  it("spaces the title and the controls as two groups, space-around, and keeps the other panels centred", () => {
+    expect(rule(LANDING_STYLE, ".landing .panel.home")).toContain("justify-content: space-around");
+    expect(rule(LANDING_STYLE, ".landing .panel")).toContain("justify-content: safe center");
+    const controls = rule(LANDING_STYLE, ".landing .home .controls");
+    expect(controls).toContain("flex-direction: column");
+    expect(controls).toContain("gap: 0.75rem");
+    expect(SOURCE).toContain('dynamic.className = "controls"');
+    expect(SOURCE).not.toContain('style.display = "contents"');
+  });
+});
+
 describe("the title page's content", () => {
   it("sets the h1 to the title's two parts, with a space between, and carries no blurb", () => {
     expect(SOURCE).toContain("lead.textContent = TITLE_LEAD");

@@ -60,6 +60,10 @@ export const LANDING_STYLE = `
     overflow-y: auto; box-sizing: border-box; padding: 1rem 0;
     transition: opacity 240ms ease-out, transform 240ms ease-out;
   }
+  /* The home panel holds two groups, the title and the controls, with the free height shared round them: as much above the title and
+     below the controls as between them, half each. Where the panel is too short for them, space-around falls back to a safe centre. */
+  .landing .panel.home { justify-content: space-around; }
+  .landing .home .controls { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; }
   .landing .panel.home { opacity: 1; transform: translateX(0); }
   .landing.show-credits .panel.home, .landing.show-settings .panel.home {
     opacity: 0; transform: translateX(-24px); pointer-events: none;
@@ -257,8 +261,9 @@ export function renderLanding(
   // The space between keeps the heading's text the whole title for a screen reader and a copy.
   title.append(lead, " ", name);
 
+  // The controls as one group, so the home panel spaces the title and them as two (`.landing .home`), each control as it was within it.
   const dynamic = document.createElement("div");
-  dynamic.style.display = "contents";
+  dynamic.className = "controls";
 
   const home = document.createElement("div");
   home.className = "panel home";
