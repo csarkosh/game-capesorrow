@@ -53,6 +53,9 @@ describe("the film's window light", () => {
     // The never-lit windows are lit only with the film's gain on and a share above 0, on the never-lit code, and never on a sign.
     expect(DARK_WINDOWS_CODE).toContain("material.townWindowLight.w>0.0&&material.townOtherLight.w>0.0");
     expect(DARK_WINDOWS_CODE).toContain(`abs(tsWearV.z-${NEVER_CODE}`);
+    // Each window is lit whole: chosen by its own tint and the 40 m stretch of wall it stands in, never by a finer cell of the wall.
+    expect(DARK_WINDOWS_CODE).toContain("floor(input.vTownTint.rgb*vec3<f32>(251.0,163.0,97.0))");
+    expect(DARK_WINDOWS_CODE).toContain("floor(input.worldPos/vec3<f32>(40.0,1.0e6,40.0))");
     // The rooms' red is gated on the film's gain and its share, and is spliced into every surface's hours decode but a sign's.
     expect(ROOM_LIGHT_CODE).toContain("material.townWindowLight.w>0.0&&material.townOtherLight.z>0.0");
     expect(hoursCodeFor(false)).toContain(ROOM_LIGHT_CODE);

@@ -270,7 +270,7 @@ export const SHUT_LIGHT: readonly [number, number, number] = [0.42, 0.45, 0.52];
 /** The film's room light as WGSL (`shaders/townRoomLight.wgsl`, comments stripped), spliced into the room-hours branch of `hoursCodeFor` for every surface but a sign's; off (and not run) while `townWindowLight.w` is 0, which is play. */
 export const ROOM_LIGHT_CODE = roomLightSource.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s*\n\s*/g, "").trim();
 /** The film's dark windows as WGSL (`shaders/townDarkWindows.wgsl`, comments stripped, the never-lit code filled in), spliced after the glow decode of every surface but a sign's; off (and not run) while `townWindowLight.w` is 0, which is play. */
-export const DARK_WINDOWS_CODE = darkWindowsSource.replace(/\/\*[\s\S]*?\*\//g, "").replace("__NEVER_CODE__", f(NEVER_CODE)).replace(/\s*\n\s*/g, "").trim();
+export const DARK_WINDOWS_CODE = darkWindowsSource.replace(/\/\*[\s\S]*?\*\//g, "").replace("__NEVER_CODE__", f(NEVER_CODE)).replace("__TINT__", TOWN_TINT_VARYING).replace(/\s*\n\s*/g, "").trim();
 export const WINDOW_LIGHT_CODE = windowLightSource.replace(/\/\*[\s\S]*?\*\//g, "").replace("__WINDOW_GLOW_MAX__", f(WINDOW_GLOW_MAX)).replace(/\s*\n\s*/g, "").trim();
 
 /** What a film asks of the lit windows: their light's colour (linear rgb) and its gain; none in play (`townWindowLight` stays `(0,0,0,0)`, and the branch is off). */
