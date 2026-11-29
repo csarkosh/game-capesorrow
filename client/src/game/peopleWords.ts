@@ -6,6 +6,9 @@
  * - `BUMPED`: to a detective who walked into them.
  * - `GREETINGS`: to the detective, in passing, by the time of day; `GREET_ANY` at any hour.
  * - `CHATTER`: between two who stand or walk together, by the kind of place they are at. Overheard, and no part of any case.
+ * - What one who has been pushed too far says (`town/peopleTemper.ts`): `TACKLED` as they are knocked down, `FLEEING` as they run from the
+ *   detective, `STANDING` as they stand their ground, `SHOVING` as they push the detective off, `FED_UP` when they have been walked into once
+ *   too often, `FRIEND_ANGRY` from the one they are with, and `STAFF_ANGRY` from whoever works there, who wants the detective out.
  */
 
 /** The kind of place two people are talking at, which says what they talk about. */
@@ -42,6 +45,77 @@ export const BUMPED: readonly string[] = [
   "Not so close.",
   "Hands to yourself.",
   "Some manners, huh?",
+];
+
+export const TACKLED: readonly string[] = [
+  "What the hell?!",
+  "Are you out of your mind?!",
+  "You could have broken my neck!",
+  "What is wrong with you?!",
+  "Ow! Are you insane?!",
+  "Somebody saw that, right?!",
+  "You ran right into me!",
+  "My back! You animal!",
+];
+
+export const FLEEING: readonly string[] = [
+  "Stay away from me!",
+  "Somebody help!",
+  "Leave me alone!",
+  "Get away from me!",
+  "This one's lost it!",
+  "Don't touch me!",
+  "I'm calling the sheriff!",
+];
+
+export const STANDING: readonly string[] = [
+  "Try that again. Go on.",
+  "You want to go? Let's go.",
+  "Back off. I mean it.",
+  "Not one step closer.",
+  "You picked the wrong person.",
+  "Badge or no badge, keep your distance.",
+  "I'm not going anywhere. You are.",
+  "Walk away, detective.",
+];
+
+export const SHOVING: readonly string[] = [
+  "Back off!",
+  "Get off me!",
+  "I said back off!",
+  "Get away!",
+  "Keep your distance!",
+  "Hands off!",
+];
+
+export const FED_UP: readonly string[] = [
+  "That's enough!",
+  "Once more. I dare you.",
+  "I'm done being polite.",
+  "Do that again and see what happens.",
+  "All right, that's it.",
+  "What is your problem?!",
+];
+
+export const FRIEND_ANGRY: readonly string[] = [
+  "Hey! What's your problem?!",
+  "Leave them alone!",
+  "What did you do that for?!",
+  "You don't get to do that!",
+  "Touch them again and you answer to me.",
+  "Some detective you are.",
+  "We're reporting this.",
+];
+
+export const STAFF_ANGRY: readonly string[] = [
+  "Oh, wonderful. A detective. Out. Now.",
+  "We reserve the right to refuse service. Consider it exercised.",
+  "Great work, detective. The door is right behind you.",
+  "I'd say come again, but please don't.",
+  "Real professional. Now leave.",
+  "You're done here. Out.",
+  "Take your investigation outside. All of it.",
+  "Thank you for visiting. Never do it again.",
 ];
 
 export const GREET_MORNING: readonly string[] = ["Morning, detective.", "Good morning, detective.", "Early start, detective?", "Morning."];
