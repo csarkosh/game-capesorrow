@@ -4,6 +4,7 @@
  * Chosen by eye against the reference on stills of the film (2026-11-28).
  */
 import { gameLook, type GameLook, type LookFinish, type LookGlow, type LookRain, type LookWater } from "@csarkosh/engine/game/gameLook";
+import type { FilmLightning } from "@csarkosh/engine/game/lightning";
 import type { PaintPalette } from "@csarkosh/engine/game/gradeParams";
 import type { WeatherParams } from "@csarkosh/engine/game/weather";
 import type { WindowLight } from "../game/town/townMaterial.js";
@@ -80,3 +81,9 @@ export const TITLE_LOOK: GameLook = gameLook({
  * are lit, each window whole, a scatter; every other night light (a lamp, a porch light, a boat's cabin) is at a quarter.
  */
 export const TITLE_WINDOWS: WindowLight = { colour: [1, 0.015, 0.01], gain: 5, others: 0.25, lightsHour: 21, rooms: 1, darkWindows: 0.2 };
+
+/**
+ * The film's one flash of sheet lightning, at 14 s: the middle of the loop, clear of the still (frame 0) and of the seam's blend, so
+ * neither shows it. Its strength is a starting value (1), to be tuned by eye on clips of the film.
+ */
+export const TITLE_LIGHTNING: FilmLightning = { at: [14], strength: 1 };
