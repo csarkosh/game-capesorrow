@@ -66,7 +66,8 @@ export const LANDING_STYLE = `
   .landing .panel.home { justify-content: flex-start; }
   .landing .panel.home::before { content: ""; flex: 1 1 0; }
   .landing .panel.home::after { content: ""; flex: 3 1 0; }
-  .landing .home .controls { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; }
+  /* The controls stand 4rem under the title: 2rem of their own, the panel's 0.75rem gap and Play's 1.25rem. */
+  .landing .home .controls { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; margin-top: 2rem; }
   .landing .panel.home { opacity: 1; transform: translateX(0); }
   .landing.show-credits .panel.home, .landing.show-settings .panel.home {
     opacity: 0; transform: translateX(-24px); pointer-events: none;
@@ -188,11 +189,9 @@ export const LANDING_STYLE = `
     /* Colour still moves under the pointer; the slab no longer does. */
     .landing button:hover:not(:disabled), .landing button:active:not(:disabled) { transform: none; }
   }
-  /* A follower's wait, in Play's place; and the line that says the game is in development, small
-     and close under Play (or the wait). The secondary buttons stand apart below it. */
+  /* A follower's wait, in Play's place. The secondary buttons stand apart below Play (or the wait). */
   .landing .waiting { margin-top: 1.25rem; }
-  .landing .developing { margin-top: -0.35rem; font-size: 0.75rem; }
-  .landing .developing + button.secondary { margin-top: 0.75rem; }
+  .landing .home .controls button.secondary.settings { margin-top: 1.25rem; }
   /* Phone widths: the title, copy and buttons scale to a 400 px screen with 16 px gutters and
      nothing wider than the viewport. */
   @media (max-width: 480px) {
@@ -337,12 +336,6 @@ export function renderLanding(
       waiting.textContent = v.waiting;
       parts.push(waiting);
     }
-    // Under Play: the game says, small, that it is in development.
-    const developing = document.createElement("p");
-    developing.className = "developing";
-    developing.textContent = v.developing;
-    parts.push(developing);
-
     // Beneath the primary action, set apart from it: Settings, then Credits.
     const settingsButton = document.createElement("button");
     settingsButton.type = "button";

@@ -1,6 +1,6 @@
 import { settingsModel, type SettingsInput, type SettingsView } from "@csarkosh/engine/game/settings";
 import { WALK_MODES } from "../game.js";
-import { CREDITS, IN_DEVELOPMENT, LOADING, PLAY, SETTINGS, WAITING_FOR_HOST } from "./words.js";
+import { CREDITS, LOADING, PLAY, SETTINGS, WAITING_FOR_HOST } from "./words.js";
 
 export type LandingInput = {
   /** In a lobby someone else hosts. Followers do not start games; the host's navigation carries them. */
@@ -41,8 +41,6 @@ export type LandingView = {
   play?: { label: string; busy?: boolean };
   /** A follower's line, in Play's place. */
   waiting?: string;
-  /** The game is in development and says so, quietly, above Play, on every build. The line goes when the game is no longer that. */
-  developing: string;
   /** Always present, for a follower too: the setting is the player's own. */
   settings: { label: string };
   /** Always present: the credit the licences ask for has to be reachable from every build. */
@@ -59,7 +57,6 @@ export type LandingView = {
 export function landingModel(input: LandingInput): LandingView {
   const quality = input.quality ?? { choice: "auto", auto: null, override: null, stored: true, modes: WALK_MODES };
   const view: LandingView = {
-    developing: IN_DEVELOPMENT,
     settings: { label: SETTINGS },
     credits: { label: CREDITS },
     settingsPage: settingsModel({ context: "title", ...quality }),
