@@ -29,7 +29,7 @@
 import { COVE_Z } from "@csarkosh/engine/sim/olympic";
 import { valueNoise2 } from "@csarkosh/engine/sim/field";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
-import { activeTerrainVariant, elevationAt } from "@csarkosh/engine/sim/terrain";
+import { elevationAt } from "@csarkosh/engine/sim/terrain";
 import type { FeatureMask } from "@csarkosh/engine/sim/features";
 import { beyondTown } from "./clearing.js";
 import { COVER, coverInto } from "./cover.js";
@@ -185,24 +185,8 @@ export function vergeWeightAtFull(seed: number, x: number, z: number, h: number)
 export function vergeWeight(seed: number, x: number, z: number): number {
   const lateral = vergeLateral(seed, x, z);
   if (lateral === 0) return 0;
-  // The ground's height is the whole terrain sample there, and the engine's shore rules ask this weight (without the height) up to three times at one point, so the last is kept: used only for the very same point under the same terrain (a +0 is not a -0).
-  const terrain = activeTerrainVariant();
-  if (terrain === heightTerrain && seed === heightSeed && (seed !== 0 || 1 / seed === 1 / heightSeed) && x === heightX && (x !== 0 || 1 / x === 1 / heightX) && z === heightZ && (z !== 0 || 1 / z === 1 / heightZ)) return lateral * dryLand(heightH);
-  const h = elevationAt(seed, x, z);
-  heightTerrain = terrain;
-  heightSeed = seed;
-  heightX = x;
-  heightZ = z;
-  heightH = h;
-  return lateral * dryLand(h);
+  return lateral * dryLand(elevationAt(seed, x, z));
 }
-
-/** The last ground height `vergeWeight` read, and the point and terrain it is for. */
-let heightTerrain: unknown = null;
-let heightSeed = NaN;
-let heightX = NaN;
-let heightZ = NaN;
-let heightH = 0;
 
 /** `vergeWeight` with the made ground's weight asked in full everywhere. */
 export function vergeWeightFull(seed: number, x: number, z: number): number {

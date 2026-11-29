@@ -1,16 +1,15 @@
 /**
- * The clearing, the town's strip weight and the verge's weight at the last point asked are kept, and every answer is what the full bodies
+ * The clearing and the town's strip weight at the last point asked are kept, and every answer is what the full bodies
  * give, field by field with `Object.is`. The engine's ground cover asks one point three to five times (the feature mask, the shore strip's
  * weight, the yard's weight), then the next; so the public hooks are called here in those orders (the same point two to five times, then
  * the next; interleaved between two points; a +0 against a -0), over the points the reach test walks for its seeds and a dense lattice across
- * the whole town, against oracles made from the full functions (`clearIntoFull`, `coverIntoFull`, `townStripWeightFull`, `vergeWeightFull`)
- * with nothing kept. A count shows the full walk runs once for a point asked five times.
+ * the whole of the town's reach, against oracles made from the full functions (`clearIntoFull`, `coverIntoFull`, `townStripWeightFull`, `vergeWeightFull`)
+ * with nothing kept, and the same point asked under two seeds alternately. A count shows the full walk runs once for a point asked five times.
  */
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import "../../src/terrain.js";
 import { COVE_Z, roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { NO_FEATURE_MASK, type FeatureMask } from "@csarkosh/engine/sim/features";
-import * as terrain from "@csarkosh/engine/sim/terrain";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { CLEAR, CLEAR_WALKS, beyondTown, clearAt, clearInto, clearIntoFull, townFeatureMask, townFeatureMaskFull, townReachOf, townStripWeight, townStripWeightFull, townYardWeight } from "../../src/sim/town/clearing.js";
 import { COVER, coverIntoFull } from "../../src/sim/town/cover.js";
@@ -183,7 +182,7 @@ function asks(seed: number, p: P, w: Want, bad: string[], tag: string): void {
   if (!sameMask(maskHook(seed, p.x, p.z, p.h), w.mask)) miss("mask again");
 }
 
-describe("the kept clearing, strip weight and verge weight give what the full bodies give", () => {
+describe("the kept clearing and strip weight give what the full bodies give", () => {
   for (const seed of SEEDS) {
     it(`seed ${seed}: the engine's orders over the reach test's points`, () => {
       const bad: string[] = [];
@@ -239,7 +238,7 @@ describe("the kept clearing, strip weight and verge weight give what the full bo
     }, timeLimit(300_000));
   }
 
-  it("tells +0 from -0 in the plan frame's x and z and in the world's x, z and seed: a kept answer is used only for the very same point", () => {
+  it("tells +0 from -0 in x and z, the plan frame's (`clearInto`) and the world's (the strip weight, the mask): a kept answer is used only for the very same point", () => {
     const seed = SEEDS[0] as number;
     const plan = planFor(seed);
     const zeros: [number, number][] = [[0, 0], [-0, 0], [0, -0], [-0, -0]];
@@ -261,7 +260,7 @@ describe("the kept clearing, strip weight and verge weight give what the full bo
         clearInto(plan, b[0], b[1]);
         const same = Object.is(a[0], b[0]) && Object.is(a[1], b[1]);
         if (CLEAR_WALKS.n - before !== (same ? 0 : 1)) bad.push(`walks for (${sign(b[0])}, ${sign(b[1])}) after (${sign(a[0])}, ${sign(a[1])})`);
-        // The world's point, and the seed's sign.
+        // The world's point (x and z; the seed is the same number throughout).
         for (const [x, z] of [a, b]) {
           if (!Object.is(townStripWeight(seed, x, z), stripOracle(seed, x, z))) bad.push(`strip world (${sign(x)}, ${sign(z)})`);
           if (!Object.is(vergeWeight(seed, x, z), vergeWeightFull(seed, x, z))) bad.push(`vergeWeight world (${sign(x)}, ${sign(z)})`);
@@ -272,64 +271,65 @@ describe("the kept clearing, strip weight and verge weight give what the full bo
     expect(bad).toEqual([]);
   });
 
-  it("the full walk runs once for a point asked five times, and the ground is read once for a verge weight asked three", () => {
-    const seed = SEEDS[0] as number;
-    const pts = inside(seed, 4000).filter((p) => wantStripHasSay(seed, p));
-    expect(pts.length).toBeGreaterThan(200);
-    const spy = vi.spyOn(terrain, "elevationAt");
-    try {
-      let heights = 0;
-      for (const p of pts) {
-        const lateral = vergeWeightFull(seed, p.x, p.z);
-        // Full oracles leave the register elsewhere: begin from another point.
-        vergeWeight(seed, p.x + 500, p.z + 500);
-        spy.mockClear();
-        const walks = CLEAR_WALKS.n;
-        const plan = planFor(seed);
-        const xf = p.x - siteFor(seed).anchor.x;
-        const zr = p.z - COVE_Z;
-        maskHook(seed, p.x, p.z, p.h);
-        stripHook(seed, p.x, p.z);
-        townYardWeight(seed, p.x, p.z);
-        clearAt(plan, xf, zr);
-        stripHook(seed, p.x, p.z);
-        expect(CLEAR_WALKS.n - walks).toBe(1);
-        if (lateral !== 0) {
-          // The strip hook without the height reads the ground once when the town's own strip is under 1, and not at all when it is 1.
-          expect(spy.mock.calls.length).toBeLessThanOrEqual(1);
-          heights += spy.mock.calls.length;
-        }
-      }
-      expect(heights).toBeGreaterThan(50);
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  it("answers a dense lattice across the whole town, 0.37 m apart, as the full bodies do", () => {
+  it("the full walk runs once for a point asked five times", () => {
     const seed = SEEDS[0] as number;
     const plan = planFor(seed);
-    const { ax } = reachOf(seed);
-    let x0 = Infinity;
-    let z0 = Infinity;
-    let x1 = -Infinity;
-    let z1 = -Infinity;
-    for (const b of plan.blocks) {
-      for (const p of b.polygon) {
-        x0 = Math.min(x0, p.x);
-        z0 = Math.min(z0, p.z);
-        x1 = Math.max(x1, p.x);
-        z1 = Math.max(z1, p.z);
-      }
+    let once = 0;
+    for (const p of inside(seed, 6000)) {
+      const xf = p.x - siteFor(seed).anchor.x;
+      const zr = p.z - COVE_Z;
+      // Begin from another point, so the first ask is a miss.
+      clearInto(plan, xf + 9.37, zr - 6.11);
+      const walks = CLEAR_WALKS.n;
+      maskHook(seed, p.x, p.z, p.h);
+      stripHook(seed, p.x, p.z);
+      townYardWeight(seed, p.x, p.z);
+      clearAt(plan, xf, zr);
+      stripHook(seed, p.x, p.z);
+      const made = CLEAR_WALKS.n - walks;
+      expect(made).toBeLessThanOrEqual(1);
+      if (made === 1) once++;
     }
-    const step = 0.37;
+    expect(once).toBeGreaterThan(1000);
+  });
+
+  it("the same point asked under two seeds alternately (two plans) is answered for each seed as the full bodies answer it", () => {
+    const [a, b] = [SEEDS[0] as number, SEEDS[1] as number];
+    const bad: string[] = [];
+    let said = 0;
+    for (const p of [...inside(a, 2500), ...inside(b, 2500)]) {
+      const per = [a, b].map((seed) => ({ seed, plan: planFor(seed), xf: p.x - siteFor(seed).anchor.x, zr: p.z - COVE_Z, clear: clearOracle(seed, p.x, p.z), mask: townMaskOracle(seed, p.x, p.z), strip: stripOracle(seed, p.x, p.z) }));
+      const [wa, wb] = per as [(typeof per)[number], (typeof per)[number]];
+      // The same coordinates of the plan's frame under the two plans, alternately, twice each.
+      for (const w of [wa, wb, wa, wa, wb, wb, wa]) {
+        clearInto(w.plan, w.xf, w.zr);
+        if (!sameFour([CLEAR.tree, CLEAR.clutter, CLEAR.yard, CLEAR.meadow], w.clear)) bad.push(`clearInto seed ${w.seed} at (${p.x}, ${p.z})`);
+      }
+      // The same world point under the two seeds, alternately: the strip weight, the yard weight, the mask.
+      for (const w of [wa, wb, wb, wa, wa, wb, wa]) {
+        if (!Object.is(townStripWeight(w.seed, p.x, p.z), w.strip)) bad.push(`strip seed ${w.seed} at (${p.x}, ${p.z})`);
+        if (!Object.is(townYardWeight(w.seed, p.x, p.z), w.clear[2])) bad.push(`yard seed ${w.seed} at (${p.x}, ${p.z})`);
+        if (!sameMask(townFeatureMask(w.seed, p.x, p.z), w.mask)) bad.push(`mask seed ${w.seed} at (${p.x}, ${p.z})`);
+      }
+      if (wa.strip !== wb.strip || wa.clear[0] !== wb.clear[0]) said++;
+    }
+    expect(bad).toEqual([]);
+    // The two towns differ at many of the points, so a served answer of the other seed would show.
+    expect(said).toBeGreaterThan(500);
+  });
+
+  it("answers a dense lattice across the whole of the town's reach, 0.6 m apart, as the full bodies do", () => {
+    const seed = SEEDS[0] as number;
+    const plan = planFor(seed);
+    const { ax, reach } = reachOf(seed);
+    const step = 0.6;
     const bad: string[] = [];
     let n = 0;
     let said = 0;
     let asked = 0;
-    for (let xf = x0; xf <= x1; xf += step) {
+    for (let xf = reach.x0; xf <= reach.x1; xf += step) {
       const x = ax + xf;
-      for (let zr = z0; zr <= z1; zr += step) {
+      for (let zr = reach.z0; zr <= reach.z1; zr += step) {
         const z = COVE_Z + zr;
         n++;
         const clear = clearOracle(seed, x, z);
@@ -353,15 +353,10 @@ describe("the kept clearing, strip weight and verge weight give what the full bo
       }
     }
     expect(bad).toEqual([]);
-    expect(n).toBeGreaterThan(1_000_000);
+    expect(n).toBeGreaterThan(3_000_000);
     expect(said).toBeGreaterThan(100_000);
     // The six asks of a point walked at most once between them (not at all where the point lies out of the clearing's grid and the answer is the open one).
     expect(asked).toBeLessThanOrEqual(n);
-    expect(asked).toBeGreaterThan(n / 2);
+    expect(asked).toBeGreaterThan(n / 4);
   }, timeLimit(1_800_000));
 });
-
-/** A point where the verge and the town's strip both say something, so the ground's height is asked. */
-function wantStripHasSay(seed: number, p: P): boolean {
-  return !beyondTown(seed, p.x, p.z) && vergeWeightFull(seed, p.x, p.z) !== 0 && stripOracle(seed, p.x, p.z) < 1;
-}
