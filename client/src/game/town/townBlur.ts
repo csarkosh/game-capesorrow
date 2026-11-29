@@ -16,11 +16,11 @@
  * after the air's haze, which the kept frame carries already.
  *
  * A marked pane is an opaque draw (`townParts.ts`: a layer of its own, `through`, drawn first after the break), so it writes its own depth,
- * the plane of the glass, and the frame's alpha is its own to write: it says how much of the lines behind it it hides, which is how out of
- * focus it has read the place (`tbK`: 0 at the glass, 1 where the blur is whole). The ink line is drawn from the depth, which at the pane
+ * the plane of the glass, and the frame's alpha is its own to write: it says how much of the lines behind it it hides, which goes by how deep
+ * behind the glass the place is (`tbLine`: 0 at the glass, 1 at `LINE_FULL`, three times as deep as the blur is whole). The ink line is drawn from the depth, which at the pane
  * is the pane's, so the engine's far softening (`finish.lineThrough`, `look.ts`) draws the lines of what is behind it from the depth the
- * first half left, and takes from each what this alpha hides: a thing at the glass keeps its line, a thing out of focus has less, by
- * degrees, and a thing whose picture is whole has none. Every pixel of a marked pane is composed here: the glass's own code makes every one
+ * first half left, and takes from each what this alpha hides: a thing at the glass keeps its line, a thing deeper in has less, by
+ * degrees, and a thing at the back of the room has none. Every pixel of a marked pane is composed here: the glass's own code makes every one
  * of them glass (a marked pane is clear glass in all its vertices), and one that was not would be the kept frame's own, sharp, and hide nothing.
  *
  * All three tiers keep the frame (the town's side says `keepsFrame`; the low tier, which has no post chain, breaks its scene's pass itself and its own line pass
@@ -45,6 +45,14 @@ import { TOWN_VARYING } from "./townMaterial.js";
 /** Where behind the pane the blur begins and where it is whole, metres. */
 export const BLUR_FROM = 0.25;
 export const BLUR_FULL = 1.3;
+/**
+ * How far behind the pane the ink line is still drawn, metres: three times as deep as the focus, so a room's counter, its shelves and whoever
+ * stands at them keep an outline where their colour is already soft. The line is whole at the glass and is taken away by degrees to nothing at
+ * `LINE_FULL`, slowly at first (`LINE_EASE`: the share hidden is the eased depth to that power), so it lightens all the way in and thins out
+ * to its end; a line is a pixel wide, and one drawn lighter is one drawn finer.
+ */
+export const LINE_FULL = BLUR_FULL * 3;
+export const LINE_EASE = 1.5;
 /** The radius of the blur where it is whole, metres at the place read. */
 export const BLUR_M = 0.45;
 /** The most the radius is, in the frame's pixels: a room seen from a step away would otherwise be read over a disc too wide for its taps. */
@@ -108,6 +116,8 @@ function blurCode(low: boolean): string {
     "let tbIn=tbRayLen/max(tbZp,0.001)*abs(dot(N,tbToEye/max(tbRayLen,0.001)));",
     "let tbDeep=max(0.0,(tbZb-tbZp)*tbIn);",
     `let tbK=smoothstep(${f(BLUR_FROM)},${f(BLUR_FULL)},tbDeep);`,
+    // What is hidden of the lines: none at the glass, all of them three times as deep as the blur is whole, lighter by degrees between.
+    `let tbLine=pow(smoothstep(${f(BLUR_FROM)},${f(LINE_FULL)},tbDeep),${f(LINE_EASE)});`,
     // The disc's radius in the frame's pixels: the blur's metres at the place read, through the frame's own lens.
     `let tbFocal=abs(${P}[1].y)*tbDims.y*0.5;`,
     `let tbR=min(${f(low ? BLUR_MAX_PX_LOW : BLUR_MAX_PX)},${f(low ? BLUR_M_LOW : BLUR_M)}*tbK*tbFocal/max(tbZb,0.2));`,
@@ -133,10 +143,10 @@ function blurCode(low: boolean): string {
     `let tbLum=dot(tbRoom,vec3<f32>(0.2126,0.7152,0.0722));`,
     `tbRoom=tbRoom*(1.0+${f(GLOW)}*tbK);`,
     `tbRoom=mix(tbRoom,vec3<f32>(${HAZE.map(f).join(",")})*clamp(tbLum*${f(HAZE_BY)},0.0,1.0),${f(HAZE_SHARE)}*tbK);`,
-    // The pane writes the whole pixel: its own colour by its alpha, and what it read by the rest. What it hides of the lines behind it is how soft it read them.
+    // The pane writes the whole pixel: its own colour by its alpha, and what it read by the rest. What it hides of the lines behind it goes by how deep the place is.
     "townBehindC=tbRoom*(1.0-alpha);",
     "townGlassC=townGlassC*alpha;",
-    "townHide=tbK;",
+    "townHide=tbLine;",
     "alpha=1.0;",
     "}else{",
     "townBehindC=tbCentre;",
