@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { StandInElement, installStandInDom } from "@csarkosh/engine/testing/standInDom";
 import { CSS } from "../../src/game/map/mapCss.js";
-import { PARTY_CSS, barsFor, createParty } from "../../src/game/map/partyLook.js";
+import { PARTY_CSS, barsFor, createParty, rowRtt } from "../../src/game/map/partyLook.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -59,6 +59,35 @@ describe("the party while playing and while paused", () => {
     // A roster that is not there (a build with no server) is nothing to do.
     const none = createParty({ querySelector: () => null, documentElement: undefined } as unknown as Document);
     expect(() => { none.update(10, 1); none.dispose(); }).not.toThrow();
+    party.dispose();
+  });
+
+  it("fills every row from the engine's round trip on it, the local row falling back to its own measurement", () => {
+    const doc = installStandInDom();
+    const roster = doc.createElement("aside");
+    roster.className = "roster subdued";
+    const ul = doc.createElement("ul");
+    const rows: StandInElement[] = [];
+    for (const [self, rtt] of [[true, null], [false, "0"], [false, "150"], [false, null]] as const) {
+      const li = doc.createElement("li");
+      li.className = self ? "self" : "";
+      if (rtt !== null) li.setAttribute("data-rtt-ms", rtt);
+      ul.append(li);
+      rows.push(li);
+    }
+    roster.append(ul);
+    const env = { querySelector: (s: string) => (s === ".roster" ? roster : null), createElement: (t: string) => doc.createElement(t), documentElement: { style: { setProperty: () => undefined, removeProperty: () => undefined } } } as unknown as Document;
+    const party = createParty(env);
+    const n = (): (string | null)[] => rows.map((li) => (li.querySelector("span.link") as StandInElement).getAttribute("data-n"));
+    party.update(80, 10);
+    // The local row from its own 80 ms, the host's 0 ms, a 150 ms player, and one not yet heard.
+    expect(n()).toEqual(["3", "4", "2", "0"]);
+    // The engine's figure for the local row wins over its own, and a row that goes quiet goes unfilled.
+    rows[0]!.setAttribute("data-rtt-ms", "250");
+    rows[2]!.removeAttribute("data-rtt-ms");
+    party.update(80, 11);
+    expect(n()).toEqual(["1", "4", "0", "0"]);
+    expect(rowRtt(rows[1]! as unknown as Element, null)).toBe(0);
     party.dispose();
   });
 });
