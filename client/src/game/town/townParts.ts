@@ -883,7 +883,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         const inside = me?.inside?.phase ?? 0;
         const frame = {
           dt: frameDt, eye, axes: cameraAxes(eye.yaw, eye.pitch, eye.roll, handAxes), ridePhase: ride === undefined ? 0 : ride.phase, insidePhase: inside,
-          roomUndrawn: inside === 2 && !roomDrawn(), speed, sprinting: speed > 6.2, aspect: viewAspect, litGain: litGainAt(shownHour),
+          roomUndrawn: inside === 2 && !roomDrawn(), speed, sprinting: speed > 6.2, aspect: viewAspect, litGain: litGainAt(shownHour, look),
         };
         hand?.frame(frame, lamp);
         watch?.frame(frame);
