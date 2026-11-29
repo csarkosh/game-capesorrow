@@ -11,8 +11,10 @@
  * - **Culled here, since Lite culls no mesh**: each frame `seen` shows a cell's meshes while its bounding sphere is in
  *   the view's planes, and, for the standing layer, while it reaches into the rain's cover map's square (a hidden mesh is
  *   left out of that pass too).
- * - **Cover for the rain**: the standing layer's meshes (the buildings, the piers) are registered with the rain's cover
- *   map (`hardCover`, which is there on the tiers above low); the streets are not, they are what the rain lands on.
+ * - **Cover for the rain**: the standing layer's meshes (the buildings, the piers) and the ground layer's (the streets, the
+ *   sidewalks, the paved ground) are registered with the rain's cover map (`hardCover`, which is there on the tiers above low):
+ *   the rain lands on what it meets first. The ground had been left to the terrain under it, but the town cuts the terrain a
+ *   few centimetres under its paving, so the splashes landed under the street and were hidden (`isRainCover`).
  * - **Tiers**: the low tier builds its buildings without the upper storeys' windows, the window frames and the sills
  *   (`Detail`); the geometry is otherwise the same on all three.
  */
@@ -105,6 +107,11 @@ type Made = { mesh: Mesh; layer: TownBatch["layer"]; x: number; y: number; z: nu
  * patch of large triangles on a roadway of small ones was eaten by the roadway in a wedge that moved with the eye, and the ground was drawn
  * over the foot of a wall or a step near by. The steps alone are the same at every point of every surface, so the ranks hold.
  */
+
+/** Whether a batch's layer is cover for the rain (`hardCover`): what stands (the buildings, the piers) and the ground the town lays (the streets, the sidewalks, the paved ground), which the rain lands on and splashes. */
+export function isRainCover(layer: string): boolean {
+  return layer === "solid" || layer === "flat";
+}
 export const FLAT_AHEAD_UNITS = 120;
 export const FLAT_AHEAD_SLOPE = 0;
 /** Where among the see-through draws a room's haze stands: after the cars' shadows and before the lettering and the glass, which are laid over it. */
@@ -748,7 +755,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
           addToScene(scene, mesh);
           host.uploads.count("geometry", packedBytes(a.positions.length / 3, a.indices.length, a.surface.byteLength), 4);
           host.uploads.made();
-          if (batch.layer === "solid") hardCover?.add(mesh);
+          if (isRainCover(batch.layer)) hardCover?.add(mesh);
           made.push({ mesh, layer: batch.layer, ...boundsOf(a.positions), shown: true, ...(batch.model === undefined ? {} : { model: batch.model }) });
           leaner.add(mesh);
           left--;
@@ -923,7 +930,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       if (vehicles !== null) {
         const models = vehicles;
         retireStandIns(made, (model) => models.ready(model), (m) => {
-          if (m.layer === "solid") hardCover?.remove(m.mesh);
+          if (isRainCover(m.layer)) hardCover?.remove(m.mesh);
           if (standing !== null) removeFromScene(standing, m.mesh);
           leaner.remove(m.mesh);
           disposeMeshGpu(m.mesh);
@@ -933,8 +940,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       leaner.step();
       for (const m of made) {
         let want = inView(planes, m);
-        // The standing layer is cover for the rain: shown to the map's pass while it reaches into the map's square.
-        if (!want && m.layer === "solid" && cover !== null && Math.abs(m.x - cover.x) <= cover.half + m.radius && Math.abs(m.z - cover.z) <= cover.half + m.radius) want = true;
+        // The standing and the ground layers are cover for the rain: shown to the map's pass while they reach into the map's square.
+        if (!want && isRainCover(m.layer) && cover !== null && Math.abs(m.x - cover.x) <= cover.half + m.radius && Math.abs(m.z - cover.z) <= cover.half + m.radius) want = true;
         // The town is below the floor of the room the player is in: it is not drawn, nor shown to the rain's map.
         if (townHidden) want = false;
         if (want !== m.shown) {
@@ -1011,7 +1018,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       lamps = [];
       host.jobs.cancel(owner);
       for (const m of made) {
-        if (m.layer === "solid") hardCover?.remove(m.mesh);
+        if (isRainCover(m.layer)) hardCover?.remove(m.mesh);
         if (standing !== null) removeFromScene(standing, m.mesh);
         disposeMeshGpu(m.mesh);
         host.uploads.dropped();
