@@ -60,9 +60,12 @@ export const LANDING_STYLE = `
     overflow-y: auto; box-sizing: border-box; padding: 1rem 0;
     transition: opacity 240ms ease-out, transform 240ms ease-out;
   }
-  /* The home panel holds two groups, the title and the controls, with the free height shared round them: as much above the title and
-     below the controls as between them, half each. Where the panel is too short for them, space-around falls back to a safe centre. */
-  .landing .panel.home { justify-content: space-around; }
+  /* The home panel holds two groups, the title and the controls under it at the panel's gap. The title stands a quarter of the free
+     height down (where space-around between the two groups put it) and the rest of the free height is below the controls: the two
+     spacers share it one to three. Where the panel is too short for them, the spacers shrink to nothing and the panel scrolls. */
+  .landing .panel.home { justify-content: flex-start; }
+  .landing .panel.home::before { content: ""; flex: 1 1 0; }
+  .landing .panel.home::after { content: ""; flex: 3 1 0; }
   .landing .home .controls { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; }
   .landing .panel.home { opacity: 1; transform: translateX(0); }
   .landing.show-credits .panel.home, .landing.show-settings .panel.home {
