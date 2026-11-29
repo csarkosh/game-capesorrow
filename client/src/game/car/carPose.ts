@@ -10,10 +10,11 @@
  * wheels' contacts, a plane is fitted through them (the mean and the two slopes), the body is turned onto that plane and raised by whatever
  * the worst wheel is sunk under it. The record's own `y` is the simulation's ground, which the drawn ground may differ from a little.
  */
-import { EYE_SNAP_M } from "@csarkosh/engine/game/eyeBlend";
+import { TICK_DT } from "@csarkosh/engine/sim/constants";
 import { AXLE_FRONT, AXLE_REAR, TRACK, WHEEL_RADIUS } from "../../sim/car/tuning.js";
 import type { Car } from "../../sim/car/types.js";
 import type { ManifestWheel } from "../town/props/vehicleManifest.js";
+import { putSomewhere } from "./putSomewhere.js";
 
 export type CarPose = {
   id: number; x: number; y: number; z: number; hx: number; hz: number;
@@ -30,11 +31,15 @@ export function newCarPose(): CarPose {
 
 /**
  * A car as this frame draws it: between the last tick's car and this one's by `alpha`, stood on the drawn ground as `placeVehicle` stands a
- * parked one. With no `before`, at `alpha` 1 and over, or where the two are a teleport apart, it is `now` itself.
+ * parked one. With no `before`, at `alpha` 1 and over, or where the car was put somewhere between the two (further than its speed
+ * carries it in the `seconds` between them, one tick unless given), it is `now` itself.
  */
-export function carPose(before: Car | null, now: Car, alpha: number, groundAt: (x: number, z: number) => number, out: CarPose): void {
+export function carPose(before: Car | null, now: Car, alpha: number, groundAt: (x: number, z: number) => number, out: CarPose, seconds: number = TICK_DT): void {
   let t = before === null || !(alpha < 1) ? 1 : alpha < 0 ? 0 : alpha;
-  if (before !== null && Math.hypot(now.x - before.x, now.z - before.z) > EYE_SNAP_M) t = 1;
+  if (before !== null) {
+    const speed = Math.max(Math.hypot(before.speed, before.slip), Math.hypot(now.speed, now.slip));
+    if (putSomewhere(Math.hypot(now.x - before.x, now.z - before.z), speed, seconds)) t = 1;
+  }
   const from = t === 1 || before === null ? now : before;
   const x = from.x + (now.x - from.x) * t;
   const z = from.z + (now.z - from.z) * t;

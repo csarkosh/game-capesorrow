@@ -3,7 +3,7 @@ import { cameraAxes, restAxes, type CameraPose } from "@csarkosh/engine/game/lit
 import { newCarPose, type CarPose } from "../../src/game/car/carPose.js";
 import { ENTER_TICKS, LEAVE_TICKS } from "../../src/sim/car/tuning.js";
 import { ENTERING, FOOT, LEAVING, SEATED } from "../../src/sim/car/types.js";
-import { GROUND_BLOCK, underGround, SEAT_RATE, CHASE_RELEASE, BOX_MARGIN, PROP_THIN_HALF, PROP_TOP, boxBlocks, carBlocks, inBox, seatStep, seatTarget, CHASE_AIM, CHASE_BACK, CHASE_FAST, CHASE_FOV, CHASE_MIN, CHASE_PULL, CHASE_UP, DRIFT_LOOK, REVERSE_AFTER, newChase, stepChase, type Chase } from "../../src/game/car/chaseCamera.js";
+import { GROUND_BLOCK, underGround, SEAT_RATE, CHASE_RELEASE, BOX_MARGIN, PROP_THIN_HALF, PROP_TOP, boxBlocks, carBlocks, inBox, seatStep, seatTarget, CHASE_AIM, CHASE_LAG, CHASE_BACK, CHASE_FAST, CHASE_FOV, CHASE_MIN, CHASE_PULL, CHASE_UP, DRIFT_LOOK, REVERSE_AFTER, newChase, stepChase, type Chase } from "../../src/game/car/chaseCamera.js";
 
 const open = (): boolean => false;
 const flat = (): number => 0;
@@ -617,5 +617,72 @@ describe("the pulled-in distance", () => {
     expect(c.back).toBeLessThan(2.1);
     stepChase(c, carAt(500, 500, 0, 1), { yaw: 0, pitch: 0 }, 1, 1 / 60, open, flat, pose(), out);
     expect(c.back).toBe(CHASE_BACK);
+  });
+});
+
+describe("the chase camera behind a car at its fastest", () => {
+  /** A car heading +z at `speed`, drawn at `fps` for `seconds`: the chase after each frame, with the car's z. */
+  function chased(speed: number, fps: number, seconds: number, each: (c: Chase, z: number, i: number) => void): Chase {
+    const c = newChase();
+    const out = pose();
+    const dt = 1 / fps;
+    let z = 0;
+    for (let i = 0; i < Math.round(seconds * fps); i++) {
+      z += speed * dt;
+      stepChase(c, carAt(0, z, 0, 1, speed), { yaw: 0, pitch: 0 }, 1, dt, open, flat, pose(), out);
+      each(c, z, i);
+    }
+    return c;
+  }
+
+  it("trails the car by its own lag at 26, 30 and 36 m/s, at 60, 52, 30 and 12 frames a second, and never takes that lag for a jump", () => {
+    for (const speed of [26, 30, 36]) {
+      for (const fps of [60, 52, 30, 12]) {
+        const dt = 1 / fps;
+        let fast = 0;
+        let trail = 0;
+        const c = chased(speed, fps, 6, (ch, z, i) => {
+          const label = `${speed} m/s at ${fps} fps, frame ${i}`;
+          // The followed point is behind the car and never returns to it; the speed's share only rises.
+          if (i > 0) expect(z - ch.tz, label).toBeGreaterThan(trail - 1e-9);
+          expect(ch.fast, label).toBeGreaterThanOrEqual(fast);
+          trail = z - ch.tz;
+          fast = ch.fast;
+        });
+        // Where it settles: each frame the car goes speed * dt and the point closes a share k of what is between them.
+        const k = 1 - Math.exp(-CHASE_LAG * dt);
+        expect(trail, `${speed} m/s at ${fps} fps`).toBeCloseTo((speed * dt * (1 - k)) / k, 6);
+        expect(c.fast, `${speed} m/s at ${fps} fps`).toBeGreaterThan(0.99 * Math.min(1, speed / CHASE_FAST));
+        expect(c.back, `${speed} m/s at ${fps} fps`).toBeGreaterThan(CHASE_BACK + 0.99 * CHASE_PULL * Math.min(1, speed / CHASE_FAST));
+      }
+    }
+  });
+
+  it("trails further than the engine's teleport distance at 36 m/s and still follows", () => {
+    const c = chased(36, 60, 6, () => undefined);
+    const out = pose();
+    stepChase(c, carAt(0, 36 * 6 + 0.6, 0, 1, 36), { yaw: 0, pitch: 0 }, 1, 1 / 60, open, flat, pose(), out);
+    expect(36 * 6 + 0.6 - c.tz).toBeGreaterThan(3);
+    expect(c.fast).toBeGreaterThan(0.99);
+  });
+
+  it("still starts over at a car put somewhere while it goes 30 m/s", () => {
+    const c = chased(30, 60, 3, () => undefined);
+    expect(c.fast).toBeGreaterThan(0.9);
+    const out = pose();
+    stepChase(c, carAt(40, 30 * 3 + 0.5 + 50, 0, 1, 30), { yaw: 0, pitch: 0 }, 1, 1 / 60, open, flat, pose(), out);
+    expect([c.tx, c.tz]).toEqual([40, 30 * 3 + 0.5 + 50]);
+    // Started over: the speed's share is one frame's worth from nothing, and the camera a hair past its distance at rest.
+    expect(c.fast).toBeLessThan(0.05);
+    expect(c.back).toBeLessThan(CHASE_BACK + 0.05);
+  });
+
+  it("does not start over for a long frame at speed: a tenth of a second at 30 m/s is three metres driven, not a jump", () => {
+    const c = chased(30, 60, 3, () => undefined);
+    const fast = c.fast;
+    const out = pose();
+    stepChase(c, carAt(0, 30 * 3 + 30 * 0.12, 0, 1, 30), { yaw: 0, pitch: 0 }, 1, 0.12, open, flat, pose(), out);
+    expect(c.fast).toBeGreaterThanOrEqual(fast);
+    expect(c.tz).toBeLessThan(30 * 3 + 30 * 0.12);
   });
 });

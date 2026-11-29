@@ -14,9 +14,9 @@
  *
  * Pure arithmetic over records; nothing is allocated, and nothing is thrown or left not a number whatever `dt` is.
  */
-import { EYE_SNAP_M } from "@csarkosh/engine/game/eyeBlend";
 import { AXLE_FRONT, AXLE_REAR } from "../../sim/car/tuning.js";
 import type { CarPose } from "./carPose.js";
+import { putSomewhere } from "./putSomewhere.js";
 
 /** The lean a steady acceleration holds, radians for each m/s²: about 4 degrees of roll at the pavement's grip, and 2.3 of dive under the brake. */
 export const ROLL_PER = 0.009, PITCH_PER = 0.0045;
@@ -69,8 +69,9 @@ export function stepSway(s: Sway, pose: CarPose, dt: number): void {
   // The velocity over the ground: along the heading and across it (the right of the heading is (hz, -hx)).
   const vx = sane(pose.hx * pose.speed + pose.hz * pose.slip);
   const vz = sane(pose.hz * pose.speed - pose.hx * pose.slip);
-  const jumped = !(Math.hypot(pose.x - s.x, pose.y - s.y, pose.z - s.z) <= EYE_SNAP_M);
   const step = dt > 0 ? (dt < DT_MOST ? dt : DT_MOST) : 0;
+  // Further than the car's speed, this frame's or the last's, carries it in the frame: a long frame at speed is ground driven.
+  const jumped = putSomewhere(Math.hypot(pose.x - s.x, pose.y - s.y, pose.z - s.z), Math.max(Math.hypot(vx, vz), Math.hypot(s.vx, s.vz)), step);
   if (!s.started || jumped || step === 0) {
     // A car new to the frame, or put somewhere, rests on its springs; a frame of no time only notes where the car is.
     if (!s.started || jumped) {
