@@ -255,6 +255,10 @@ export function stepHand(s: HandState, i: HandInput, out: HandPose): HandPose {
   stepGait(s, i.speed, dt);
   const moving = s.gait, run = s.run, bob = Math.min(2, Math.max(0, i.bob ?? 1));
   const still = 1 - Math.min(1, i.speed / 1.2);
+  // The turns the whole arm makes about its elbow: the turn lag, the stride's swing and the breath's drift. They are one motion of one body: the arm, the hand, the torch and its beam are all carried by it.
+  const swingYaw = Math.sin(s.walk) * (SWING_YAW_WALK * moving + SWING_YAW_RUN * run) * bob + Math.sin(s.breath * 0.7 + 0.5) * 0.004 * still * bob;
+  const swingPitch = Math.sin(s.walk * 2 + 0.6) * (SWING_PITCH_WALK * moving + SWING_PITCH_RUN * run) * bob + Math.sin(s.breath * 1.1) * 0.003 * still * bob;
+  const turnYaw = s.lagYaw + swingYaw, turnPitch = s.lagPitch * 0.8 + swingPitch;
   const raised = smooth(s.raise);
   out.raised = raised;
   out.shown = s.raise > 0;
@@ -271,9 +275,15 @@ export function stepHand(s: HandState, i: HandInput, out: HandPose): HandPose {
   y += 0.03 * down;
   x += 0.04 * down;
   z -= 0.02 * down;
-  // The lag moves the hand across the view the other way to the turn.
-  x += s.lagYaw * 0.35;
-  y -= s.lagPitch * 0.35;
+  // The arm turns about its elbow (low and behind, by the player's hip): the hand's place is carried round it by the turn, so that the hand moves as the end of an arm does and the torch with it.
+  {
+    const vx = x - ELBOW[0], vy = y - ELBOW[1], vz = z - ELBOW[2];
+    const cp = Math.cos(turnPitch), sp = Math.sin(turnPitch), cy = Math.cos(turnYaw), sy = Math.sin(turnYaw);
+    const y1 = vy * cp - vz * sp, z1 = vy * sp + vz * cp;
+    x = ELBOW[0] + vx * cy + z1 * sy;
+    y = ELBOW[1] + y1;
+    z = ELBOW[2] - vx * sy + z1 * cy;
+  }
   // A wall near draws the torch in toward the eye along the line it is seen on: the whole offset is scaled, so it stays where it is on the screen.
   const pull = RETRACT_LEAST + (1 - RETRACT_LEAST) * Math.min(1, Math.max(0, i.clear));
   x *= pull;
@@ -284,30 +294,42 @@ export function stepHand(s: HandState, i: HandInput, out: HandPose): HandPose {
   out.x = low.x + (x - low.x) * raised;
   out.y = low.y + (y - low.y) * raised;
   out.z = low.z + (z - low.z) * raised;
-  // The axis: the hold's tilt, with the lag turning it; lowered it points ahead and a little up.
-  const aim = aimAngles(i.aspect);
-  const yaw0 = aim.yaw;
-  const pitch0 = aim.pitch;
-  // The turns the hand makes about its rest: the stride's swing and the breath's drift (a few centimetres of the pool at 8 m) are carried by the beam as they are by the torch drawn, so the pool on
-  // the ground moves with the hand; they die away as the player stops, and nothing here reaches the simulation.
-  const swingYaw = Math.sin(s.walk) * (SWING_YAW_WALK * moving + SWING_YAW_RUN * run) * bob + Math.sin(s.breath * 0.7 + 0.5) * 0.004 * still * bob;
-  const swingPitch = Math.sin(s.walk * 2 + 0.6) * (SWING_PITCH_WALK * moving + SWING_PITCH_RUN * run) * bob + Math.sin(s.breath * 1.1) * 0.003 * still * bob;
-  const yaw = yaw0 + s.lagYaw + swingYaw;
-  const pitch = pitch0 + s.lagPitch * 0.8 + swingPitch;
-  const lowPitch = -0.35;
-  const p = lowPitch + (pitch - lowPitch) * raised;
-  const yw = yaw * raised;
-  out.ax = Math.sin(yw) * Math.cos(p);
-  out.ay = -Math.sin(p);
-  out.az = Math.cos(yw) * Math.cos(p);
-  // The torch as drawn keeps its own turn the whole way up and down, so the arm rises and drops without twisting.
-  const dYawNow = DRAWN_YAW + s.lagYaw + swingYaw;
-  const dPitchNow = DRAWN_PITCH + s.lagPitch * 0.8 + swingPitch;
+  // The torch as drawn is the hold's turn with the arm's turn on it, the whole way up and down, so the arm rises and drops without twisting.
+  const dYawNow = DRAWN_YAW + turnYaw;
+  const dPitchNow = DRAWN_PITCH + turnPitch;
   out.mx = Math.sin(dYawNow) * Math.cos(dPitchNow);
   out.my = -Math.sin(dPitchNow);
   out.mz = Math.cos(dYawNow) * Math.cos(dPitchNow);
   out.roll = HOLD_ROLL + Math.sin(s.walk) * 0.03 * moving * raised;
+  // The beam is the arm's own: its axis is the resting aim (toward the view's middle, `AIM_DROP` below it at `AIM_DISTANCE`) held fixed in the torch's frame, carried by the same basis that draws the torch, so the pool
+  // on the ground moves exactly with the torch and nothing turns the beam relative to it.
+  beamAxis(aimLocal(i.aspect), out);
   return out;
+}
+
+/** Where the arm's elbow is in the camera's frame (metres): low and behind, near the player's hip; the arm turns about it. */
+export const ELBOW: readonly [number, number, number] = [0.2, -0.6, 0.0];
+
+/** The resting beam's axis in the torch's own frame (its basis's right, up and forward): fixed, so that the beam is carried by the torch. */
+export function aimLocal(aspect: number): [number, number, number] {
+  const rest = newHandPose();
+  rest.mx = Math.sin(DRAWN_YAW) * Math.cos(DRAWN_PITCH);
+  rest.my = -Math.sin(DRAWN_PITCH);
+  rest.mz = Math.cos(DRAWN_YAW) * Math.cos(DRAWN_PITCH);
+  rest.roll = HOLD_ROLL;
+  const b = new Float64Array(9);
+  torchBasis(REST, rest, b);
+  const a = holdAxis(aspect);
+  return [b[0]! * a[0] + b[1]! * a[1] + b[2]! * a[2], b[3]! * a[0] + b[4]! * a[1] + b[5]! * a[2], b[6]! * a[0] + b[7]! * a[1] + b[8]! * a[2]];
+}
+
+/** Writes the beam's axis (`ax`, `ay`, `az`) from the torch's current basis and the fixed axis in its frame. */
+export function beamAxis(local: readonly [number, number, number], p: HandPose): void {
+  const b = new Float64Array(9);
+  torchBasis(REST, p, b);
+  p.ax = b[0]! * local[0] + b[3]! * local[1] + b[6]! * local[2];
+  p.ay = b[1]! * local[0] + b[4]! * local[1] + b[7]! * local[2];
+  p.az = b[2]! * local[0] + b[5]! * local[1] + b[8]! * local[2];
 }
 
 /** The camera's own axes, for working in its frame. */
