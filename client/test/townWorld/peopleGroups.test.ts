@@ -1,9 +1,9 @@
-// Who is with whom: outside a bar, a restaurant or a cafe nobody stands alone, most who are out for anything but shopping are with someone, and in
-// those rooms the customers come two together.
+// Who is with whom: outside a bar, a restaurant or a cafe most are two or three together and at most one stands alone at once, about half of those
+// out for anything but shopping are with someone, and in those rooms the customers come two together.
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { tradeAt } from "../../src/game/town/handHeld.js";
-import { SOCIAL, isThere, outdoorPeopleFor, unitCap, type OutdoorPerson } from "../../src/game/town/outdoorPeople.js";
+import { SOCIAL, isThere, outdoorPeopleFor, stayHolds, unitCap, type OutdoorPerson } from "../../src/game/town/outdoorPeople.js";
 import { TOGETHER, peopleFor, type Person } from "../../src/game/town/people.js";
 import { pairUp } from "../../src/game/town/peopleReact.js";
 import { townGround } from "../../src/game/town/townGeometry.js";
@@ -19,25 +19,39 @@ describe("who is with whom", () => {
     const outside = outdoorPeopleFor(plan, ground.anchor);
     const rooms = peopleFor(plan);
 
-    it(`seed ${seed}: outside a bar, a restaurant or a cafe nobody stands alone but the shopkeeper at their own door`, () => {
+    // (Nobody stood alone at such a door; now one may at a time, a smoker at the wall or one waiting for the rest, so that the street is not all pairs:
+    // "two pairs and one" at a busy door.)
+    it(`seed ${seed}: outside a bar, a restaurant or a cafe most are two or three together, and at most one stands alone at once but the shopkeeper`, () => {
       let there = 0;
+      let together = 0;
       for (const p of outside) {
         const trade = tradeAt(plan, p.building, p.unit);
         if (trade === null || !SOCIAL.includes(trade)) continue;
         there++;
         if (p.reason === "shopkeeper") continue;
+        if (p.company.length === 0) {
+          const alone = outside.filter((q) => q.place === p.place && q.company.length === 0 && q.reason !== "shopkeeper" && stayHolds(q, p.start));
+          expect(alone.length, `#${p.id} at a ${trade} for ${p.reason}`).toBeLessThanOrEqual(1);
+          continue;
+        }
+        together++;
         expect(p.partner, `#${p.id} at a ${trade} for ${p.reason}`).toBeGreaterThanOrEqual(0);
-        const q = outside[p.partner] as OutdoorPerson;
-        expect(q.partner).toBe(p.id);
-        // The two are there for the same hours, at the same door.
-        expect([q.start, q.length, q.building, q.unit]).toEqual([p.start, p.length, p.building, p.unit]);
+        for (const o of p.company) {
+          const q = outside[o] as OutdoorPerson;
+          expect(q.company).toContain(p.id);
+          // The two or three are there for the same hours, at the same door.
+          expect([q.start, q.length, q.building, q.unit]).toEqual([p.start, p.length, p.building, p.unit]);
+        }
       }
       expect(there).toBeGreaterThan(10);
-      // Two pairs have room at such a door.
-      for (const trade of SOCIAL) expect(unitCap(trade)).toBe(4);
+      expect(together / there).toBeGreaterThan(0.6);
+      // Two pairs and one, or three and a pair, have room at such a door.
+      for (const trade of SOCIAL) expect(unitCap(trade)).toBe(5);
     }, timeLimit(120_000));
 
-    it(`seed ${seed}: through the day, most of those outside for anything but shopping, a bench or a corner are with someone`, () => {
+    // (Most of those out for company were with someone (three in four) and of everyone more than half; now that one alone stands at a wall or a post, a
+    // street is more than half people alone, as a real one is: half of those out for company are with someone, and of everyone a third to a half.)
+    it(`seed ${seed}: through the day, about half of those outside for anything but shopping, a bench or a corner are with someone`, () => {
       let all = 0;
       let paired = 0;
       let everyone = 0;
@@ -54,9 +68,10 @@ describe("who is with whom", () => {
       }
       process.stderr.write(`seed ${seed}: of those out for company ${paired}/${all} are with someone; of everyone outside ${everyonePaired}/${everyone}\n`);
       expect(all).toBeGreaterThan(40);
-      expect(paired / all).toBeGreaterThan(0.75);
-      // And of everyone out, the shoppers and the shopkeepers with them, more than half.
-      expect(everyonePaired / everyone).toBeGreaterThan(0.5);
+      expect(paired / all).toBeGreaterThan(0.45);
+      // And of everyone out, the shoppers and the shopkeepers with them, a third to a half.
+      expect(everyonePaired / everyone).toBeGreaterThan(0.3);
+      expect(everyonePaired / everyone).toBeLessThan(0.55);
     }, timeLimit(120_000));
 
     it(`seed ${seed}: in a bar's, a restaurant's or a cafe's room the customers are two together: an even number, each within a table's width of another`, () => {

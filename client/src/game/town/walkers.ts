@@ -49,6 +49,8 @@ export const SPEED_GAP = 0.12;
 export const SPEED_NEAR = 60;
 /** Clear of a prop's box, a building's wall, a stander and another walker (metres). */
 export const WALK_PROP = 0.45;
+/** How far from the post of a junction's sign (from its edge) a walker's path keeps, metres: a thin post at the corner they cross at, passed by a shoulder's width and never walked through (at 0.2 the paths at a crossing's ends bunch on one line to get by it). */
+export const WALK_POST = 0.15;
 export const WALK_WALL = 0.3;
 export const STANDER_CLEAR = 0.6;
 export const WALKER_CLEAR = 0.65;
@@ -72,7 +74,7 @@ export const DOOR_GAP = 20 / HOUR_S;
  * between the shops alone.
  */
 export const PAIR_CHANCE: { readonly [R in WalkReasonId]: number } = {
-  "coffee": 0.65, "to work": 0.55, "errand": 0.15, "lunch out": 0.85, "lunch back": 0.8, "evening": 0.9, "late": 0.7, "night": 0.3,
+  "coffee": 0.5, "to work": 0.35, "errand": 0.15, "lunch out": 0.5, "lunch back": 0.5, "evening": 0.75, "late": 0.6, "night": 0.3,
 };
 /** No destination or origin has more than about this share of a town's trips. */
 export const END_SHARE = 0.06;
@@ -135,32 +137,32 @@ const BOARD: readonly Trade[] = ["hotel", "motel", "rooming house", "inn"];
 export const WALK_REASONS: readonly WalkReason[] = [
   {
     id: "coffee", why: "to a cafe, a bakery or the espresso stand for a coffee before work, from a shop or an office or the room they sleep in",
-    from: [...OFFICES, ...SHOPS, ...SERVICES, ...BOARD], to: COFFEE, bands: [{ from: 6.5, to: 9.8, rate: 11.47 }],
+    from: [...OFFICES, ...SHOPS, ...SERVICES, ...BOARD], to: COFFEE, bands: [{ from: 6.5, to: 9.8, rate: 18.35 }],
   },
   {
     id: "to work", why: "from the coffee on to an office, a bank or a shop that is opening",
-    from: COFFEE, to: [...OFFICES, ...SHOPS, ...SERVICES], bands: [{ from: 7, to: 10.2, rate: 8.73 }],
+    from: COFFEE, to: [...OFFICES, ...SHOPS, ...SERVICES], bands: [{ from: 7, to: 10.2, rate: 13.97 }],
   },
   {
     id: "errand", why: "between the bank, the post office, the pharmacy, the hardware store and the shops in the middle of the morning and the afternoon",
-    from: [...ERRANDS, ...OFFICES, ...SHOPS, ...SERVICES, ...COFFEE], to: [...ERRANDS, ...OFFICES, ...SHOPS, ...SERVICES], bands: [{ from: 9.5, to: 11.5, rate: 8.73 }, { from: 11.5, to: 14, rate: 4.37 }, { from: 14, to: 17, rate: 9.83 }],
+    from: [...ERRANDS, ...OFFICES, ...SHOPS, ...SERVICES, ...COFFEE], to: [...ERRANDS, ...OFFICES, ...SHOPS, ...SERVICES], bands: [{ from: 9.5, to: 11.5, rate: 13.97 }, { from: 11.5, to: 14, rate: 6.99 }, { from: 14, to: 17, rate: 15.73 }],
   },
   {
     id: "lunch out", why: "from an office or a shop to a diner, a restaurant, a pizza place or a cafe at noon",
-    from: [...OFFICES, ...SHOPS, ...SERVICES], to: DINING, bands: [{ from: 11.2, to: 13.2, rate: 11.47 }],
+    from: [...OFFICES, ...SHOPS, ...SERVICES], to: DINING, bands: [{ from: 11.2, to: 13.2, rate: 18.35 }],
   },
   {
     id: "lunch back", why: "from lunch back to an office or a shop",
-    from: DINING, to: [...OFFICES, ...SHOPS, ...SERVICES], bands: [{ from: 12.1, to: 14.4, rate: 9.83 }],
+    from: DINING, to: [...OFFICES, ...SHOPS, ...SERVICES], bands: [{ from: 12.1, to: 14.4, rate: 15.73 }],
   },
   {
     id: "evening", why: "to a restaurant, the tavern or the theater after work, and on from one to another",
     from: [...DINING, "tavern", "movie theater", ...OFFICES, ...SHOPS, ...SERVICES, ...BOARD], to: [...DINING, "tavern", "movie theater"],
-    bands: [{ from: 16.8, to: 19, rate: 12.01 }, { from: 19, to: 21.5, rate: 8.73 }],
+    bands: [{ from: 16.8, to: 19, rate: 19.22 }, { from: 19, to: 21.5, rate: 13.97 }],
   },
   {
     id: "late", why: "late: from the tavern to the convenience store, the gas station or the motel",
-    from: NIGHT_PLACES, to: NIGHT_PLACES, bands: [{ from: 21.5, to: 24, rate: 4.37 }],
+    from: NIGHT_PLACES, to: NIGHT_PLACES, bands: [{ from: 21.5, to: 24, rate: 6.99 }],
   },
   {
     id: "night", why: "in the dead of night, the rare one between a motel and the gas station",
@@ -169,12 +171,12 @@ export const WALK_REASONS: readonly WalkReason[] = [
 ];
 
 /**
- * The most people the town may have walking at `hour`, for a town of `units` open downtown units against `REFERENCE_UNITS`: eight from ten to five,
- * four at eight and at eight at night, and one in the small hours, with ramps between. Never fewer than one.
+ * The most people the town may have walking at `hour`, for a town of `units` open downtown units against `REFERENCE_UNITS`: thirteen from ten to five,
+ * seven at eight and at eight at night, and one in the small hours, with ramps between. Never fewer than one.
  */
 export function walkCeilingAt(hour: number, units: number): number {
   const h = wrapHour(hour);
-  const curve: readonly (readonly [number, number])[] = [[0, 1], [5.5, 1], [7, 3], [8, 4.5], [10, 8], [17, 8], [19, 5], [20.5, 4.5], [22, 2], [24, 1]];
+  const curve: readonly (readonly [number, number])[] = [[0, 1], [5.5, 1], [7, 4.5], [8, 7], [10, 13], [17, 13], [19, 8], [20, 7], [22, 3], [24, 1]];
   let v = 1;
   for (let i = 1; i < curve.length; i++) {
     const a = curve[i - 1] as readonly [number, number];
@@ -184,7 +186,7 @@ export function walkCeilingAt(hour: number, units: number): number {
       break;
     }
   }
-  // (Never more than the curve's own most, eight: a downtown built up past `REFERENCE_UNITS` has more to walk to, not more walking at once.)
+  // (Never more than the curve's own most, thirteen: a downtown built up past `REFERENCE_UNITS` has more to walk to, not more walking at once.)
   return Math.max(1, Math.floor((Math.min(units, REFERENCE_UNITS) * v) / REFERENCE_UNITS + 0.5));
 }
 
@@ -227,7 +229,7 @@ function obstaclesOf(g: Ground): Obstacles {
       for (const id of list) {
         if (id >= R) {
           const d = discs[id - R] as Disc;
-          if (Math.hypot(x - d.x, z - d.z) < d.r + prop) return true;
+          if (Math.hypot(x - d.x, z - d.z) < d.r + (d.post === true ? Math.min(prop, WALK_POST) : prop)) return true;
         } else if (rectDist(rects[id] as Rect, x, z) < (id < nb ? wall : prop)) return true;
       }
       return false;
@@ -297,7 +299,7 @@ function rampOf(plan: TownPlan, obst: Obstacles, corner: Junction["corners"][num
     const inward = 1 + attempt * 0.4;
     const x = mx + (ix / il) * inward;
     const z = mz + (iz / il) * inward;
-    if (standable(plan, x, z, -1, false) && !obst.blocked(x, z, WALK_WALL, WALK_PROP + 0.01)) return { x, z };
+    if (standable(plan, x, z, -1, false, WALK_POST) && !obst.blocked(x, z, WALK_WALL, WALK_PROP + 0.01)) return { x, z };
   }
   return null;
 }
@@ -363,7 +365,7 @@ export function walkNet(plan: TownPlan): Net {
         const along = (left ? leg.bandLeft : leg.bandRight) + out;
         const x = leg.x + leg.dx * along + nx * lateral;
         const z = leg.z + leg.dz * along + nz * lateral;
-        if (standable(plan, x, z, -1, true) && !obst.blocked(x, z, WALK_WALL, WALK_PROP + 0.01)) {
+        if (standable(plan, x, z, -1, true, WALK_POST) && !obst.blocked(x, z, WALK_WALL, WALK_PROP + 0.01)) {
           made = nodes.length;
           nodes.push({ x, z, junction: j.id, corner: -1 });
           break;
@@ -388,7 +390,7 @@ export function walkNet(plan: TownPlan): Net {
       for (const back of [1.5, 4, 7, 11, 16]) {
         const x = leg.x + leg.dx * (leg.to - back) + nx * lateral;
         const z = leg.z + leg.dz * (leg.to - back) + nz * lateral;
-        if (standable(plan, x, z, -1, true) && !obst.blocked(x, z, WALK_WALL, WALK_PROP + 0.01)) {
+        if (standable(plan, x, z, -1, true, WALK_POST) && !obst.blocked(x, z, WALK_WALL, WALK_PROP + 0.01)) {
           made = nodes.length;
           nodes.push({ x, z, junction: j.id, corner: -2 });
           break;
