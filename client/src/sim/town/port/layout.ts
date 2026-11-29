@@ -51,7 +51,7 @@ import { analyseShore, onLand, roadAt, shoreAt, shoreLine } from "../shore.js";
 import type { TownSite } from "../site.js";
 import { ALLEY_WIDTH, wayOf } from "../ways.js";
 import { pruneStreets } from "./ends.js";
-import { planDowntown } from "./downtown.js";
+import { planDowntown, planStrip } from "./downtown.js";
 import { SIZING } from "./sizing.js";
 import { lineDist } from "../railKeepOut.js";
 import { densify, relaxed, roundedPath, leastRadius, SPUR_MIN_RADIUS } from "./spur.js";
@@ -387,13 +387,11 @@ const BUSINESS_STREET = {
   },
   dock: (d: number): boolean => d >= SIZING.DOCK_FROM && d < SIZING.DOCK_TO,
 };
-/** The share of the compass plat's blocks beside the highway that become the highway strip (motels, gas, a big-box store): it was 0.65. AUTHORED (`sizing.ts`). */
-export const STRIP_SHARE = SIZING.STRIP_SHARE;
 
 type OldPiece = { poly: Poly; row: number; col: number; d: number };
 type CompassPiece = { poly: Poly; i: number; j: number; front: boolean };
 
-export function layoutPort(site: TownSite, history: History, names: TownNames, rngP: Rng, rngS: Rng): Layout {
+export function layoutPort(site: TownSite, history: History, names: TownNames, rngP: Rng, rngS: Rng, rngStrip: Rng): Layout {
   const facts = analyseShore(site);
   const bearing = history.firstPlat.bearing;
   const roadBasis = history.firstPlat.basis === "road";
@@ -1054,7 +1052,7 @@ export function layoutPort(site: TownSite, history: History, names: TownNames, r
     if (inRows.some((p) => BUSINESS_STREET.core(history, p.d, coreRows.indexOf(p.row)))) return null;
     return inRows.slice().sort((p, q) => Math.abs(p.d) - Math.abs(q.d) || coreRows.indexOf(p.row) - coreRows.indexOf(q.row))[0] ?? null;
   })();
-  // The district each block gets before the downtown is planned (`downtown.ts`: the old core and dock, and the strip drawn along the highway), and the one it has if it is no part of the downtown.
+  // The district each block gets before the downtown is planned (`downtown.ts`: the old core and dock), and the one it has if it is no part of the downtown.
   const plain: District[] = [];
   const oldPlain = (p: OldPiece): District => (dist(centroid(p.poly), millCentre) <= 260 ? "mill housing" : "residential");
   const oldDistrict = (p: OldPiece): District => {
@@ -1079,9 +1077,6 @@ export function layoutPort(site: TownSite, history: History, names: TownNames, r
   const compassDistrict = (cp: CompassPiece, site_: "mill" | "terminal" | null): District => {
     if (site_ === "mill") return "mill";
     if (site_ === "terminal") return "waterfront";
-    let nearHwy = Infinity;
-    for (const q of cp.poly) nearHwy = Math.min(nearHwy, Math.abs(q.x - roadAt(site, q.z)));
-    if (nearHwy <= 40 && history.present.highwayStrip && chance(rngP, STRIP_SHARE)) return "highway strip";
     return compassPlain(cp, site_);
   };
   for (let k = 0; k < comp.pieces.length; k++) {
@@ -1282,11 +1277,13 @@ export function layoutPort(site: TownSite, history: History, names: TownNames, r
   });
 
   // The downtown: the blocks that hold every business, and what each block is (`downtown.ts`).
-  const dt = planDowntown({ site, history, blocks, meta, streets, plain, centre: coreCentre });
+  const dt = planDowntown({ site, history, blocks, meta, streets, plain, centre: coreCentre, quay: { a: quay.a, b: quay.b } });
   for (const bl of blocks) {
     blocks[bl.id] = { ...bl, district: dt.districts[bl.id]! };
     meta[bl.id] = { ...meta[bl.id]!, edge: dt.edge[bl.id]! };
   }
+  // The highway's own: one or two blocks of the company's plat beside the highway at the town's end, outside the downtown.
+  for (const id of planStrip({ site, history, blocks, meta, downtown: dt.downtown, rng: rngStrip })) blocks[id] = { ...blocks[id]!, district: "highway strip" };
 
   // A street that runs between shops, yards or the strip has its sidewalk where a street of houses has its verge.
   const SHOPS: readonly District[] = ["core", "dock", "waterfront", "mill", "industrial", "highway strip"];

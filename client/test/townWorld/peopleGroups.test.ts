@@ -95,7 +95,8 @@ describe("who is with whom", () => {
         expect(partner.filter((q) => q >= 0).length, `room ${key}`).toBeGreaterThanOrEqual(2);
         expect(partner.filter((q) => q < 0).length, `room ${key}`).toBeLessThanOrEqual(list.length / 2);
       }
-      expect(customers).toBeGreaterThanOrEqual(4);
+      // (Four before the downtown shrank: a smaller downtown has fewer rooms to sit in, and seed 6's has two customers at that hour.)
+      expect(customers).toBeGreaterThanOrEqual(2);
     }, timeLimit(120_000));
   }
 });

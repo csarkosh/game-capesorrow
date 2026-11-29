@@ -259,12 +259,14 @@ describe("form follows history", () => {
     expect(bases.some((b) => b !== "road")).toBe(true);
   });
 
-  it("the core's vacancy is the share the present-day layer names", () => {
+  it("the core's vacancy is the share the present-day layer names, capped at 0.12 (the cap's excess goes to the downtown's outer blocks and the dock)", () => {
     for (const seed of SEEDS) {
       const { plan } = townFor(seed);
-      const shops = plan.buildings.filter((b) => b.lot >= 0 && plan.lots[b.lot]!.district === "core" && ["storefront", "tavern", "office"].includes(b.kind) && !plan.landmarks.some((l) => l.building === b.id));
+      // The core: the shops of the downtown's inner core blocks (its outer blocks hold the vacancy the cap takes off).
+      const shops = plan.buildings.filter((b) => b.lot >= 0 && plan.lots[b.lot]!.district === "core" && !plan.downtownEdge.includes(plan.lots[b.lot]!.block) && ["storefront", "tavern", "office"].includes(b.kind) && !plan.landmarks.some((l) => l.building === b.id));
       const vacant = shops.filter((b) => b.state === "vacant").length;
-      expect(Math.abs(vacant / shops.length - plan.history.present.vacantShare), `seed ${seed}`).toBeLessThanOrEqual(1 / shops.length + 0.001);
+      const want = Math.min(plan.history.present.vacantShare, 0.12);
+      expect(Math.abs(vacant / shops.length - want), `seed ${seed}`).toBeLessThanOrEqual(1 / shops.length + 0.001);
     }
   });
 

@@ -1041,8 +1041,10 @@ export type TownPlan = {
   /** What is in each building (its trades, names, signs, rooms and windows), one entry a building, by building id. */
   readonly uses: readonly BuildingUse[];
   readonly landmarks: readonly Landmark[];
-  /** The downtown: the ids of its blocks, ascending. One connected set of blocks (each shares a street with another of the set) that holds every business of the town (`port/downtown.ts`). */
+  /** The downtown: the ids of its blocks, ascending. One connected set of blocks (each shares a street with another of the set) that holds the town's shops, lodging and apartments, and not the highway's own, the school or the hospital (`port/downtown.ts`). */
   readonly downtown: readonly number[];
+  /** The downtown's outer blocks, ascending: those between the old core and the dock and those added, with a street to a block outside it (`BlockMeta.edge`). They hold the vacancy the core's cap takes off. */
+  readonly downtownEdge: readonly number[];
   /** Four places every town has, open for business, in the downtown: the player's office, lodging, and the town's bar and cafe (`port/places.ts`). */
   readonly places: Places;
   /** The railroad: where streets cross the main line, and the town's own spur. */

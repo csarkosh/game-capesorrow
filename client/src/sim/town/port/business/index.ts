@@ -21,6 +21,7 @@ import { fit, openedDecade, pastTrade, pickTrade } from "./tenants.js";
 import { FAMILY, classOf, tradeDef, type TradeDef } from "./trades.js";
 import { MIN_BAY, STAIR_STRIP, bayCount, bayGeo, cutFront, type Geo } from "./units.js";
 import { dwelling, upperFloor } from "./windows.js";
+import { SIZING } from "../sizing.js";
 
 /** Kinds that carry units of their own with a fixed trade. */
 const FIXED: Partial<Record<Building["kind"], Trade>> = { bank: "bank", "gas station": "gas station", motel: "motel", tavern: "tavern", "boarding house": "rooming house" };
@@ -96,6 +97,8 @@ export function planUses(input: BizInput, townRng: Rng): BuildingUse[] {
     take,
   };
   const vacantShare = history.present.vacantShare;
+  /** The share of a core building's bays that stand empty: the history's, capped (a town's centre is busy; `buildings.ts` gives the rest to the outer blocks and the dock). */
+  const bayVacancy = (district: string): number => (district === "core" ? Math.min(vacantShare, SIZING.DT_VACANT_CAP) : vacantShare);
   const lmOf = (id: number): Landmark | null => landmarks.find((l) => l.building === id) ?? null;
 
   // ---- Pass A: fronts, bays, states.
@@ -131,7 +134,7 @@ export function planUses(input: BizInput, townRng: Rng): BuildingUse[] {
     else {
       const keep = int(rng, 0, n - 1);
       for (let k = 0; k < n; k++) {
-        if (k !== keep && n > 1 && chance(rng, vacantShare * 0.5)) d.slots.push("vacant");
+        if (k !== keep && n > 1 && chance(rng, bayVacancy(district) * 0.5)) d.slots.push("vacant");
         else d.slots.push(chance(rng, cls === "o" ? 0.18 : 0.1) && !ROUND_THE_CLOCK.includes(b.kind) ? "closed" : "open");
       }
     }

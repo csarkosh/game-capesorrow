@@ -87,6 +87,7 @@ export function planTown(site: TownSite, kind: TownKind): TownPlan {
     buildings: stageRng(seed, "buildings"),
     landmarks: stageRng(seed, "landmarks"),
     harbour: stageRng(seed, "harbour"),
+    strip: stageRng(seed, "strip"),
   };
   const names = makeNames(stageRng(seed, "names"));
   const { history, townName } = recipe.history(streams.history, names, analyseShore(site));
@@ -198,6 +199,7 @@ export function planTown(site: TownSite, kind: TownKind): TownPlan {
     uses,
     landmarks,
     downtown: layout.downtown,
+    downtownEdge: layout.downtown.filter((id) => layout.meta[id]!.edge),
     places,
     rail: { crossings, spurs, main: mainLineOf(site) },
     outskirts: edge.outskirts,

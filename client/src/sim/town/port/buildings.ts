@@ -16,7 +16,7 @@ import { buildingClear, footprint, type Line } from "../railKeepOut.js";
 import { mainLineOf } from "../railLine.js";
 import { COMPASS, bearingU, bearingV } from "../bearings.js";
 import { fitRect, lotExtents, type LotDraft, type Want } from "../lots.js";
-import { chance, int, next, pick, range, shuffled, weighted, type Rng } from "../rng.js";
+import { chance, int, next, pick, range, shuffled, stageRng, weighted, type Rng } from "../rng.js";
 import type { TownSite } from "../site.js";
 import type { Block, Building, BuildingKind, BuildingState, Gap, History, Lot, Material, Roof } from "../types.js";
 import { onMadeGround, type BlockMeta, type Layout } from "./layout.js";
@@ -46,8 +46,6 @@ type Draft = {
   occ: number;
   /** The lot is the public port's terminal yard: the town's fill does not raise its chance (the cargo needs the open ground). */
   yard: boolean;
-  /** The lot is in an outer block of the downtown: the town's fill does not raise its chance either (the edge of the downtown keeps its vacant lots), but an empty one is a gap. */
-  thin: boolean;
   /** The lot is on a hill block of the company's plat (where the school and the hospital stood): its houses are the first taken down where the town grows past `TOWN_CAP`. */
   soft: boolean;
 };
@@ -188,14 +186,14 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
     return { era: dec(y), material: y < 1895 && chance(rng, 0.5) ? "wood" : "brick" };
   };
 
-  const kindFor = (district: string, m: BlockMeta, lotW: number, beside: boolean): BuildingKind => {
+  const kindFor = (district: string, m: BlockMeta, lotW: number): BuildingKind => {
     const cannery = history.founding.purpose === "cannery";
     switch (district) {
       case "core": {
-        // The downtown's blocks: shops, offices and taverns, and a few apartments; in an outer block (`m.edge`) fewer of them, with houses and garages among them.
+        // The downtown's blocks: shops, offices and taverns, and a few apartments; in an outer block (`m.edge`) more apartments and boarding houses, and no house, garage or gas station anywhere in it.
         const room = lotW >= 12;
         return m.edge
-          ? weighted<BuildingKind>(rng, [["storefront", SIZING.DT_EDGE_SHOP], ["tavern", SIZING.TAVERN_CORE], ["office", 3], ["boarding house", SIZING.DT_EDGE_BOARDING], ["house", lotW >= 9 ? SIZING.DT_EDGE_HOUSE : 0], ["apartment", room ? SIZING.DT_EDGE_APARTMENT : 0], ["garage", SIZING.DT_EDGE_GARAGE]])
+          ? weighted<BuildingKind>(rng, [["storefront", SIZING.DT_EDGE_SHOP], ["tavern", SIZING.TAVERN_CORE], ["office", 3], ["boarding house", SIZING.DT_EDGE_BOARDING], ["apartment", room ? SIZING.DT_EDGE_APARTMENT : 0]])
           : weighted<BuildingKind>(rng, [["storefront", 78], ["tavern", SIZING.TAVERN_CORE], ["office", 4], ["storefront", 8], ["boarding house", SIZING.DT_BOARDING], ["apartment", room ? SIZING.DT_CORE_APARTMENT : 0]]);
       }
       case "dock":
@@ -209,10 +207,8 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
       case "residential":
         return "house";
       case "highway strip":
-        // The strip's highway side holds what the highway brings (a motel, a gas station, a garage, a big-box store, a restaurant); the lots behind it are the downtown's: shops, apartments, a boarding house.
-        return beside
-          ? weighted<BuildingKind>(rng, [["motel", SIZING.STRIP_MOTEL], ["gas station", SIZING.STRIP_GAS], ["restaurant", 12], ["storefront", SIZING.STRIP_SHOPS], ["big-box store", lotW >= 40 ? 10 : 0], ["garage", 8]])
-          : weighted<BuildingKind>(rng, [["storefront", 30], ["office", 6], ["apartment", 34], ["boarding house", 12], ["restaurant", 4], ["garage", 3]]);
+        // Every lot of the strip holds what the highway brings: a motel, a gas station, a restaurant, a garage, a big-box store (on a lot 40 m wide or more); no shop, office or house.
+        return weighted<BuildingKind>(rng, [["motel", SIZING.STRIP_MOTEL], ["gas station", SIZING.STRIP_GAS], ["restaurant", 12], ["big-box store", lotW >= 40 ? 10 : 0], ["garage", 8]]);
       case "industrial":
         return "warehouse";
       default:
@@ -226,12 +222,6 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
     const c = centroid(block.polygon);
     // The big blocks (6500 m2 and more) near the town, where the school and the hospital stood.
     return c.x > roadAt(site, c.z) + 25 && Math.abs(area(block.polygon)) >= 6500 && dist(c, layout.coreCentre) < 420;
-  };
-
-  /** Whether a lot stands on the highway's side of its block: the highway is within 50 m of its middle. */
-  const besideHighway = (lot: Lot): boolean => {
-    const c = centroid(lot.polygon);
-    return Math.abs(c.x - roadAt(site, c.z)) < SIZING.DT_HIGHWAY_SIDE;
   };
 
   const wantFor = (kind: BuildingKind, W: number, D: number, alley: boolean): Want => {
@@ -290,25 +280,27 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
     }
   };
 
-  const storeysFor = (kind: BuildingKind, era: number, material: Material): number => {
+  const storeysFor = (kind: BuildingKind, era: number, material: Material, district: string, downtown: boolean): number => {
     switch (kind) {
       case "storefront":
       case "tavern":
+        // The core is built up (1:1, 2:4, 3:4, 4:2); the old wood rule stays for the dock.
+        if (district === "core") return weighted(rng, SIZING.DT_SHOP_STOREYS);
         return era < 1890 && material === "wood" ? weighted(rng, [[1, 4], [2, 6]]) : weighted(rng, [[1, 2], [2, 5], [3, 3], [4, 1]]);
       case "office":
         return weighted(rng, [[2, 4], [3, 4], [4, 2]]);
       case "hotel":
-        return int(rng, 4, 5);
+        return int(rng, SIZING.DT_HOTEL_STOREYS[0], SIZING.DT_HOTEL_STOREYS[1]);
       case "bank":
         return 2;
       case "lodge hall":
         return int(rng, 2, 3);
       case "boarding house":
-        return int(rng, 2, 3);
+        return downtown ? int(rng, SIZING.DT_HOUSING_STOREYS[0], SIZING.DT_HOUSING_STOREYS[1]) : int(rng, 2, 3);
       case "house":
         return weighted(rng, [[1, 6], [2, 4]]);
       case "apartment":
-        return int(rng, 2, 3);
+        return downtown ? int(rng, SIZING.DT_HOUSING_STOREYS[0], SIZING.DT_HOUSING_STOREYS[1]) : int(rng, 2, 3);
       case "warehouse":
         return weighted(rng, [[1, 6], [2, 4]]);
       case "motel":
@@ -330,7 +322,7 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
     }
   };
 
-  const roofFor = (kind: BuildingKind, era: number): Roof => {
+  const roofFor = (kind: BuildingKind, era: number, downtown = false): Roof => {
     switch (kind) {
       case "storefront":
       case "tavern":
@@ -349,7 +341,8 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
         return weighted<Roof>(rng, [["gable", 65], ["hip", 30], ["shed", era >= 1950 ? 15 : 3]]);
       case "apartment":
       case "boarding house":
-        return era >= 1950 ? "flat" : "hip";
+        // Three or four storeys wall to wall in the downtown: a flat roof, as its shops have, not a hip whose eaves would reach over the next building's wall.
+        return downtown || era >= 1950 ? "flat" : "hip";
       case "warehouse":
       case "garage":
         return weighted<Roof>(rng, [["gable", 60], ["flat", 25], ["shed", 15]]);
@@ -457,7 +450,7 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
     if (m.site === "terminal" && district !== "civic") return 0.42;
     switch (district) {
       case "core":
-        return m.edge ? SIZING.DT_EDGE_OCC : fire ? 0.92 : 0.95;
+        return fire ? 0.92 : 0.95;
       case "dock":
         return 0.86 - decline;
       case "waterfront":
@@ -491,7 +484,7 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
     const D = ext.tb - ext.ta;
     const role = lot.role;
     const district = block.district;
-    const kind: BuildingKind = role ? ROLE_KIND[role]! : lot.id === largestMillLot ? "mill shed" : kindFor(district, m, W, besideHighway(lot));
+    const kind: BuildingKind = role ? ROLE_KIND[role]! : lot.id === largestMillLot ? "mill shed" : kindFor(district, m, W);
     const forced = role !== null || lot.id === largestMillLot;
     const occ = occupancy(district, kind, m);
     const u = next(rng);
@@ -515,8 +508,8 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
       }
     }
     const st = stockFor(kind, district, m, role);
-    const storeys = storeysFor(kind, st.era, st.material);
-    const roof = roofFor(kind, st.era);
+    const storeys = storeysFor(kind, st.era, st.material, district, layout.downtown.includes(lot.block));
+    const roof = roofFor(kind, st.era, layout.downtown.includes(lot.block));
     const height = heightFor(kind, storeys, roof);
     const bearing = m.bearing;
     const halfAlong = draft.swap ? fit.halfT : fit.halfS;
@@ -553,7 +546,6 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
       u,
       occ,
       yard: m.site === "terminal" && district !== "civic",
-      thin: district === "core" && m.edge,
       soft: district === "residential" && hill(block),
     });
   }
@@ -567,8 +559,8 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
   const MIN_BUILT = MIN_BUILDINGS;
   let boost = 0;
   const wanted = Math.max(MIN_BUILT, Math.floor(FILL * lots.length));
-  while (boost < 0.6 && onLand.filter((d) => d.keep || d.u < d.occ + (d.yard || d.thin ? 0 : boost)).length < wanted) boost += 0.03;
-  let kept = onLand.filter((d) => d.keep || d.u < d.occ + (d.yard || d.thin ? 0 : boost));
+  while (boost < 0.6 && onLand.filter((d) => d.keep || d.u < d.occ + (d.yard ? 0 : boost)).length < wanted) boost += 0.03;
+  let kept = onLand.filter((d) => d.keep || d.u < d.occ + (d.yard ? 0 : boost));
   // No block of the downtown is left mostly empty: where under `DT_BUILT` of a block's lots stand built (a vacant or boarded building counts), the lots the draw left out are built, in the order of their draws.
   for (const id of layout.downtown) {
     const total = lots.filter((l) => l.block === id).length;
@@ -633,7 +625,7 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
     const convert = (d: Draft, kind: BuildingKind, storeys: number): void => {
       d.kind = kind;
       d.storeys = Math.max(d.storeys, storeys);
-      d.roof = roofFor(kind, d.era);
+      d.roof = roofFor(kind, d.era, true);
       d.height = heightFor(kind, d.storeys, d.roof);
       d.state = "open";
     };
@@ -643,7 +635,7 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
       if (had.length > 0) had[0]!.state = "open";
       else {
         const shop = shopToConvert((d) => (d.kind === "storefront" ? 1 : 0));
-        if (shop) convert(shop, "boarding house", int(rng, 2, 3));
+        if (shop) convert(shop, "boarding house", int(rng, SIZING.DT_HOUSING_STOREYS[0], SIZING.DT_HOUSING_STOREYS[1]));
       }
     }
     // Lodging and apartments of the downtown are not fewer than `DT_LODGING_MIN` and `DT_APARTMENT_MIN`: shops of its outer blocks, then of the rest, are made them.
@@ -652,12 +644,12 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
     while (have(LODGING) < SIZING.DT_LODGING_MIN) {
       const shop = shopToConvert((d) => edgeOf(d) + (d.kind === "storefront" ? 1 : 0));
       if (!shop) break;
-      convert(shop, "boarding house", int(rng, 2, 3));
+      convert(shop, "boarding house", int(rng, SIZING.DT_HOUSING_STOREYS[0], SIZING.DT_HOUSING_STOREYS[1]));
     }
     while (have(["apartment"]) < SIZING.DT_APARTMENT_MIN) {
       const shop = shopToConvert((d) => edgeOf(d) + (d.kind === "storefront" ? 1 : 0));
       if (!shop) break;
-      convert(shop, "apartment", int(rng, 2, 3));
+      convert(shop, "apartment", int(rng, SIZING.DT_HOUSING_STOREYS[0], SIZING.DT_HOUSING_STOREYS[1]));
     }
     if (!kept.some((d) => inDown(d) && d.kind === "tavern" && d.state === "open")) {
       const had = kept.filter((d) => inDown(d) && d.kind === "tavern" && d.state !== "ruin").sort((p, q) => area(q) - area(p) || p.lot - q.lot);
@@ -672,21 +664,56 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
     if (bar) guarded.push(bar);
   }
 
-  // The core's vacancy, exactly: the share of its storefronts the present layer says stand empty.
-  const shops = kept.filter((d) => !d.keep && !guarded.includes(d) && SHOP_KINDS.includes(d.kind) && blocks[lots[d.lot]!.block]!.district === "core");
-  const nVacant = Math.round(shops.length * history.present.vacantShare);
-  const order = shuffled(rng, shops);
-  for (let i = 0; i < order.length; i++) order[i]!.state = i < nVacant ? "vacant" : "open";
+  // The core's shops are built up: at least `DT_SHOPS_TALL` of them stand 3 storeys or more (the weights alone leave the median at 2 in a third of towns), so the lowest are raised to 3.
+  {
+    const coreShops = kept.filter((d) => d.lot >= 0 && SHOP_KINDS.includes(d.kind) && blocks[lots[d.lot]!.block]!.district === "core");
+    // The core proper (its inner blocks) first, then every core block's shops together: both stand tall by the share.
+    for (const list of [coreShops.filter((d) => !layout.meta[lots[d.lot]!.block]!.edge), coreShops]) {
+      const low = list.filter((d) => d.storeys < 3).sort((p, q) => p.storeys - q.storeys || p.lot - q.lot);
+      let tall = list.length - low.length;
+      for (const d of low) {
+        if (tall >= SIZING.DT_SHOPS_TALL * list.length) break;
+        d.storeys = 3;
+        d.height = heightFor(d.kind, d.storeys, d.roof);
+        tall++;
+      }
+    }
+  }
+
+  // The core's vacancy: the share of its storefronts the present layer says stand empty, capped at `DT_VACANT_CAP` (a town's centre is busy). What the cap takes off is not lost: the same number of
+  // vacant buildings is given to the downtown's outer blocks (at most `DT_VACANT_EDGE` of their shops) and then to the dock (at most `DT_VACANT_DOCK` of its shops, those the draws left standing open), so the history still shows at the edges.
+  {
+    const shopsOf = (f: (d: Draft) => boolean): Draft[] => kept.filter((d) => d.lot >= 0 && !d.keep && !guarded.includes(d) && SHOP_KINDS.includes(d.kind) && f(d));
+    const inner = shopsOf((d) => blocks[lots[d.lot]!.block]!.district === "core" && !layout.meta[lots[d.lot]!.block]!.edge);
+    const outer = shopsOf((d) => blocks[lots[d.lot]!.block]!.district === "core" && layout.meta[lots[d.lot]!.block]!.edge);
+    const dock = shopsOf((d) => blocks[lots[d.lot]!.block]!.district === "dock");
+    const total = Math.round(inner.length * history.present.vacantShare);
+    const onCore = Math.min(total, Math.floor(inner.length * SIZING.DT_VACANT_CAP));
+    const order = shuffled(rng, inner);
+    for (let i = 0; i < order.length; i++) order[i]!.state = i < onCore ? "vacant" : "open";
+    let rest = total - onCore;
+    const give = (list: Draft[], share: number): void => {
+      const room = Math.floor(list.length * share) - list.filter((d) => d.state === "vacant").length;
+      const open = shuffled(rng, list.filter((d) => d.state !== "vacant" && d.state !== "ruin"));
+      for (let i = 0; i < Math.min(rest, room, open.length); i++) open[i]!.state = "vacant";
+      rest -= Math.max(0, Math.min(rest, room, open.length));
+    };
+    for (const d of outer) d.state = "open";
+    give(outer, SIZING.DT_VACANT_EDGE);
+    give(dock, SIZING.DT_VACANT_DOCK);
+  }
 
   // ---- Piers, and the sheds on piles at their ends, where the layout found water for them: from the quay and from the flats' shore.
+  // (The piers' draws are a stream of their own, so that what the downtown's lots drew before them moves no pier's shed.)
+  const prng = stageRng(site.seed, "piers");
   const piers: Draft[] = [];
   for (const spot of layout.pierSpots) {
     const block = blocks[spot.block];
     const m = block ? layout.meta[spot.block]! : null;
     const shoreSite = m?.site ?? null;
     const dockSide = spot.kind === "quay" && m !== null && m.d > 0;
-    const cannery = history.founding.purpose === "cannery" && dockSide && chance(rng, 0.6);
-    const terminalShed = shoreSite === "terminal" && chance(rng, 0.7);
+    const cannery = history.founding.purpose === "cannery" && dockSide && chance(prng, 0.6);
+    const terminalShed = shoreSite === "terminal" && chance(prng, 0.7);
     const bearing = spot.kind === "quay" ? layout.old.bearing : COMPASS;
     let shedLen = (cannery || terminalShed) && spot.length >= 54 ? 24 : 0;
     // A shed on piles that would stand within the clearance of a track is not built: the pier runs out bare.
@@ -710,7 +737,7 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
         height: h,
         roof: kind === "pier" ? "flat" : "gable",
         kind,
-        era: kind === "pier" ? dec(1880 + int(rng, 0, 90)) : dec(1900 + int(rng, 0, 80)),
+        era: kind === "pier" ? dec(1880 + int(prng, 0, 90)) : dec(1900 + int(prng, 0, 80)),
         material,
         state,
         front: null,
@@ -718,11 +745,10 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
         u: 0,
         occ: 1,
         yard: false,
-        thin: false,
         soft: false,
       };
     };
-    const pierState: BuildingState = millClosed && shoreSite === "mill" && chance(rng, 0.5) ? "ruin" : "open";
+    const pierState: BuildingState = millClosed && shoreSite === "mill" && chance(prng, 0.5) ? "ruin" : "open";
     piers.push(mk(0, pierLen, spot.width, "pier", pierState, "wood", 2.5));
     if (shedLen > 0) {
       const kind: BuildingKind = cannery ? "cannery" : "port terminal shed";

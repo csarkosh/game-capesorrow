@@ -11,5 +11,9 @@
  * 25: one downtown (`port/downtown.ts`): every shop, office, tavern, restaurant, bank, lodging, apartment, the lodge hall, school, hospital and gas station stands in one connected set of
  * blocks, and nothing of these stands out in the town or its outskirts. The old start office is gone: the town's municipal building (a landmark, in the downtown, with the town's name on its signs)
  * takes its place, and the player starts at its door. Every town has an open lodging, tavern and cafe in the downtown, recorded in `plan.places`.
+ *
+ * 26: the downtown built up and the highway's own out of it: the strip is one or two company blocks at the town's north or south end (`planStrip`, the `strip` stream) holding only the highway's kinds; the
+ * school and the hospital stand on the hill; the downtown holds no lot for them, so it is smaller; no block under 85 percent built, the core's shops 1 to 4 storeys (half 3 or more), hotels 4 to 6, apartments
+ * and boarding houses 3 to 4; the core's vacancy is capped at 0.12 and the rest is given to the outer blocks and the dock; no house in an outer block.
  */
-export const TOWN_GEN = 25;
+export const TOWN_GEN = 26;
