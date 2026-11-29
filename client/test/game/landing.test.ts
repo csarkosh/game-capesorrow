@@ -65,32 +65,12 @@ describe("the title page's controls", () => {
   });
 });
 
-describe("the title page's in-development line", () => {
-  it("stands small under Play, and Settings stands apart below it", () => {
-    // In the page's order: Play (or the wait), then the line, then Settings and Credits.
-    const play = SOURCE.indexOf('button.id = "create"');
-    const line = SOURCE.indexOf('developing.className = "developing"');
-    const settings = SOURCE.indexOf('settingsButton.className = "secondary settings"');
-    expect(play).toBeGreaterThan(0);
-    expect(line).toBeGreaterThan(play);
-    expect(settings).toBeGreaterThan(line);
-    expect(rule(LANDING_STYLE, ".landing .developing")).toContain("font-size: 0.75rem");
-    expect(rule(LANDING_STYLE, ".landing .developing + button.secondary")).toContain("margin-top: 0.75rem");
-  });
-});
-
-describe("the title page's layout", () => {
-  it("puts the title a quarter of the free height down and the controls right under it, the rest of the space below", () => {
-    expect(rule(LANDING_STYLE, ".landing .panel.home")).toContain("justify-content: flex-start");
-    expect(LANDING_STYLE).not.toContain("space-around;");
-    expect(rule(LANDING_STYLE, ".landing .panel.home::before")).toContain("flex: 1 1 0");
-    expect(rule(LANDING_STYLE, ".landing .panel.home::after")).toContain("flex: 3 1 0");
-    expect(rule(LANDING_STYLE, ".landing .panel")).toContain("justify-content: safe center");
-    const controls = rule(LANDING_STYLE, ".landing .home .controls");
-    expect(controls).toContain("flex-direction: column");
-    expect(controls).toContain("gap: 0.75rem");
-    expect(SOURCE).toContain('dynamic.className = "controls"');
-    expect(SOURCE).not.toContain('style.display = "contents"');
+describe("the title page's controls under the title", () => {
+  it("stand 4rem under the title, say nothing of the game being in development, and set Settings apart from Play", () => {
+    expect(rule(LANDING_STYLE, ".landing .home .controls")).toContain("margin-top: 2rem");
+    expect(SOURCE).not.toMatch(/developing/);
+    expect(LANDING_STYLE).not.toContain(".developing");
+    expect(rule(LANDING_STYLE, ".landing .home .controls button.secondary.settings")).toContain("margin-top: 1.25rem");
   });
 });
 

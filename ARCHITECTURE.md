@@ -1106,8 +1106,8 @@ monospace type, the filled and hollow buttons, the panel slide, the focus and `i
 or loop and no downloads, join box or update banner, since there is no desktop app.
 
 - `words.ts` holds every word the page says that is the game's own, as constants.
-- `landingModel.ts` decides what the page shows, as data, so the decisions are tested without a DOM: the quiet line
-  `In development.` on every build while the game is that, and under it Play, `Loading…` while the world builds, or
+- `landingModel.ts` decides what the page shows, as data, so the decisions are tested without a DOM: Play,
+  `Loading…` while the world builds, or
   `Waiting for the host…` for a follower. Play is offered whether or not the build was given a signaling address: with no
   server the game is played alone, and the engine's shell shows no party.
 - `landing.ts` paints the model with DOM APIs only (`textContent`, never `innerHTML`) and slides between the home panel and
@@ -1156,7 +1156,7 @@ engine's shared-site tool, which merges this game's files and rules (`tools/depl
 address under `/portashton/` to its page, and an immutable cache header on `/portashton/assets/`, where Vite puts the
 hashed files) into the live site without touching another game's. `tools/deploy/verify.mjs` checks the result from
 outside, including that Day Hike is as it was. The map page is not in the build. There is no server deployed and no
-infrastructure of this game's own, so the public page says `In development.` and Play is offered in development only.
+infrastructure of this game's own, so the public page offers Play, played alone.
 
 ## What is still scaffold
 

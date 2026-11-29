@@ -9,9 +9,6 @@ export const TITLE_NAME = "Port Ashton";
 /** The game's name, as the browser's tab and the page's heading (read whole) carry it. */
 export const TITLE = `${TITLE_LEAD} ${TITLE_NAME}`;
 
-/** Above Play while the game is in development: a quiet line, on every build. */
-export const IN_DEVELOPMENT = "In development.";
-
 export const PLAY = "Play";
 /** Play's label while the world is being built: the button is disabled and says so. */
 export const LOADING = "Loading…";
