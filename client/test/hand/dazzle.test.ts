@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { DAZZLED, DAZZLED_AGAIN } from "../../src/game/peopleWords.js";
+import { DAZZLED, DAZZLED_AGAIN, FED_UP, FRIEND_ANGRY } from "../../src/game/peopleWords.js";
 import { TORCH_ANGLE } from "../../src/game/hand/handParts.js";
 import {
-  DAZZLE_AFTER, DAZZLE_AGAIN_WITHIN, DAZZLE_HOLD, DAZZLE_IN, DAZZLE_LOOK, DAZZLE_MOST, DAZZLE_OUT, DAZZLE_REACH, dazzleLine, inBeam, newDazzle, shieldOf, stepDazzle, type DazzleTorch,
+  DAZZLE_AFTER, DAZZLE_AGAIN_WITHIN, DAZZLE_ENOUGH, DAZZLE_ENOUGH_AT, DAZZLE_FORGET, DAZZLE_HOLD, DAZZLE_IN, DAZZLE_KEPT, DAZZLE_LOOK, DAZZLE_MOST, DAZZLE_OUT, DAZZLE_REACH, DAZZLE_TURN, SHIELD_SIDE, dazzleLine, inBeam, newDazzle, shieldOf, stepDazzle,
+  type DazzleTorch,
 } from "../../src/game/town/peopleDazzle.js";
+import { newTemper, provoke, stepTemper, temperState } from "../../src/game/town/peopleTemper.js";
 import { newReact, nudgeOf, stepReact, type Nudge, type ReactPlayer, type Seen } from "../../src/game/town/peopleReact.js";
 import { captionsOf } from "../../src/game/town/speech.js";
 import { restAxes } from "@csarkosh/engine/game/lite/cameraPose";
@@ -70,7 +72,7 @@ describe("who is dazzled", () => {
 });
 
 describe("the reaction", () => {
-  it("waits for a third of a second of light, then stops, turns away, puts an arm up and says something mean", () => {
+  it("waits for a third of a second of light, then stops, turns a little, puts a hand up and says something mean", () => {
     const p = person(1, 0, 4);
     const s = run(DAZZLE_AFTER - 0.1, () => [p], () => torch());
     expect(shieldOf(s.dazzle, 1)).toBe(0);
@@ -84,9 +86,11 @@ describe("the reaction", () => {
     expect(shieldOf(s.dazzle, 1)).toBe(1);
     const n: Nudge = { dx: 0, dy: 0, dz: 0, yaw: 0, lx: 1, lz: 0, lean: 0, dive: -1, act: "dive", run: false };
     expect(nudgeOf(s.react, 1, p.yaw, n)).toBe(true);
-    // Turned a good way off facing the player, and a little less than away.
-    expect(Math.abs(n.yaw)).toBeGreaterThan(0.5);
-    expect(Math.abs(n.yaw)).toBeLessThan(1.2);
+    // Turned a little off facing the player, the one way: the raised hand is then between the torch and their eyes (it was 0.85 rad to either
+    // side, with an arm that hid nothing; the owner asked for a slight turn and a hand that does).
+    expect(n.yaw).toBeCloseTo(SHIELD_SIDE * DAZZLE_TURN, 2);
+    expect(DAZZLE_TURN).toBeGreaterThan(0.2);
+    expect(DAZZLE_TURN).toBeLessThan(0.5);
     // The line is a caption marked mean.
     const caps = captionsOf(s.react.said, 0, 1.6, 0, restAxes(), 1.4, 1.6, []);
     expect(caps.length).toBe(1);
@@ -238,5 +242,134 @@ describe("the words", () => {
     const s = run(1, () => crowd, () => torch());
     expect(s.react.said.length).toBe(2);
     expect(s.react.said[0]!.text).not.toBe(s.react.said[1]!.text);
+  });
+});
+
+describe("a torch in the face once too often", () => {
+  const KEYS = Array.from({ length: 60 }, (_, i) => i + 1);
+  /** The torch put in one person's face `times` times, a second on and off long enough for the arm to come down between: who had enough, and at which time. */
+  const flashed = (key: number, times: number, gap = DAZZLE_HOLD + DAZZLE_OUT + 0.3): { at: number; state: { react: ReturnType<typeof newReact>; dazzle: ReturnType<typeof newDazzle> } } => {
+    const p = person(key, 0, 4);
+    const state = { react: newReact(), dazzle: newDazzle() };
+    let at = -1;
+    for (let n = 1; n <= times; n++) {
+      for (const [seconds, lit] of [[1, true], [gap, false]] as const) {
+        for (let i = 0; i < Math.round(seconds / DT); i++) {
+          stepReact(state.react, [p], [], player, DT, 12, open);
+          stepDazzle(state.dazzle, state.react, [p], torch({ lit }), HALF, player, DT, false, open, () => {
+            if (at < 0) at = n;
+          });
+        }
+      }
+    }
+    return { at, state };
+  };
+
+  it("is never the first time or the second", () => {
+    for (const key of KEYS) expect(flashed(key, DAZZLE_ENOUGH_AT - 1).at, `#${key}`).toBe(-1);
+  });
+
+  it("is the third time for most, and the fourth for nearly all of the rest", () => {
+    const at = KEYS.map((key) => flashed(key, DAZZLE_ENOUGH_AT + 2).at);
+    const third = at.filter((n) => n === DAZZLE_ENOUGH_AT).length / KEYS.length;
+    const byFourth = at.filter((n) => n === DAZZLE_ENOUGH_AT || n === DAZZLE_ENOUGH_AT + 1).length / KEYS.length;
+    expect(third).toBeGreaterThan(DAZZLE_ENOUGH[0] - 0.2);
+    expect(third).toBeLessThan(DAZZLE_ENOUGH[0] + 0.2);
+    expect(byFourth).toBeGreaterThan(0.9);
+    // (And it is said of a person once: nobody has had enough twice at one count.)
+    expect(at.every((n) => n === -1 || n >= DAZZLE_ENOUGH_AT)).toBe(true);
+  });
+
+  it("counts a light kept on them: each few seconds of it is one more", () => {
+    let had = 0;
+    for (const key of KEYS) {
+      const p = person(key, 0, 4);
+      const state = { react: newReact(), dazzle: newDazzle() };
+      let at = -1;
+      // Kept on for long enough to count four times (the arm going up, and three times `DAZZLE_KEPT` after), and never off.
+      const frames = Math.round((DAZZLE_AFTER + 3 * DAZZLE_KEPT + 0.5) / DT);
+      for (let i = 0; i < frames; i++) {
+        stepReact(state.react, [p], [], player, DT, 12, open);
+        stepDazzle(state.dazzle, state.react, [p], torch(), HALF, player, DT, false, open, () => {
+          if (at < 0) at = i * DT;
+        });
+      }
+      if (at >= 0) {
+        had++;
+        // Not before the third count: two times `DAZZLE_KEPT` after the arm went up.
+        expect(at, `#${key}`).toBeGreaterThanOrEqual(2 * DAZZLE_KEPT - 0.1);
+      }
+    }
+    expect(had / KEYS.length).toBeGreaterThan(0.9);
+  });
+
+  it("forgets: three times with a long while between each is never too often", () => {
+    for (const key of KEYS.slice(0, 12)) expect(flashed(key, DAZZLE_ENOUGH_AT + 1, DAZZLE_FORGET + 1).at, `#${key}`).toBe(-1);
+  });
+
+  it("keeps the hand between as the player walks round them: the turn follows where the light comes from", () => {
+    const p = person(1, 0, 4);
+    const s = run(1, () => [p], () => torch());
+    // The player and the torch a quarter of the way round them, the beam still on their head.
+    const side: ReactPlayer = { ...player, x: 2.6, z: 1.4 };
+    const aim = unitOf(0 - 2.6, 1.62 - 1.35, 4 - 1.4);
+    run(1, () => [p], () => torch({ x: 2.6, z: 1.4, ...aim }), s, { player: side });
+    expect(shieldOf(s.dazzle, 1)).toBe(1);
+    const n: Nudge = { dx: 0, dy: 0, dz: 0, yaw: 0, lx: 1, lz: 0, lean: 0, dive: -1, act: "dive", run: false };
+    nudgeOf(s.react, 1, 0, n);
+    const toward = Math.atan2(side.x - p.x, side.z - p.z);
+    let off = n.yaw - (toward + SHIELD_SIDE * DAZZLE_TURN);
+    while (off > Math.PI) off -= 2 * Math.PI;
+    while (off < -Math.PI) off += 2 * Math.PI;
+    expect(Math.abs(off)).toBeLessThan(0.05);
+  });
+
+  it("says the torch's own word, and no more, where nothing is handed in for it", () => {
+    const p = person(1, 0, 4);
+    const s = run(1, () => [p], () => torch());
+    for (let n = 0; n < 4; n++) {
+      run(DAZZLE_HOLD + DAZZLE_OUT + 0.3, () => [p], () => torch({ lit: false }), s);
+      run(1, () => [p], () => torch(), s);
+      expect([...DAZZLED, ...DAZZLED_AGAIN]).toContain(s.react.said.find((q) => q.key === 1)?.text);
+    }
+  });
+
+  it("makes them angry, and the one they are with, when the temper is handed in: a word of that kind, and they stay angry with the light gone", () => {
+    // Someone who has had enough at the third time, with a friend beside them (out of the beam: turned away).
+    const key = KEYS.find((k) => flashed(k, DAZZLE_ENOUGH_AT).at === DAZZLE_ENOUGH_AT) as number;
+    const p = person(key, 0, 4, { partner: 900 });
+    const friend = person(900, 0.9, 4.2, { partner: key, yaw: 0 });
+    const list = [p, friend];
+    const react = newReact();
+    const dazzle = newDazzle();
+    const temper = newTemper();
+    const world = { blocked: open, run: null, contact: null };
+    const far: ReactPlayer = { ...player };
+    const frame = (lit: boolean): void => {
+      stepTemper(temper, react, list, far, DT, world);
+      stepReact(react, list, [], far, DT, 12, open);
+      stepDazzle(dazzle, react, list, torch({ lit }), HALF, far, DT, false, open, (q) => {
+        if (temperState(temper, q.key) === "calm") provoke(temper, react, list, q);
+      });
+    };
+    for (let n = 1; n <= DAZZLE_ENOUGH_AT; n++) {
+      if (n === DAZZLE_ENOUGH_AT) expect(temperState(temper, key)).toBe("calm");
+      for (let i = 0; i < Math.round(1 / DT); i++) frame(true);
+      if (n < DAZZLE_ENOUGH_AT) for (let i = 0; i < Math.round((DAZZLE_HOLD + DAZZLE_OUT + 0.3) / DT); i++) frame(false);
+    }
+    expect(temperState(temper, key)).toBe("angry");
+    expect(temperState(temper, 900)).toBe("angry");
+    expect(FED_UP).toContain(react.said.find((q) => q.key === key)?.text);
+    expect(FRIEND_ANGRY).toContain(react.said.find((q) => q.key === 900)?.text);
+    // Angry, and the light still in their eyes: they face it the way that keeps the hand between, not square to the player as one who is only angry does.
+    for (let i = 0; i < Math.round(1.5 / DT); i++) frame(true);
+    const n: Nudge = { dx: 0, dy: 0, dz: 0, yaw: 0, lx: 1, lz: 0, lean: 0, dive: -1, act: "dive", run: false };
+    expect(nudgeOf(react, key, p.yaw, n)).toBe(true);
+    expect(n.yaw).toBeCloseTo(SHIELD_SIDE * DAZZLE_TURN, 1);
+    expect(shieldOf(dazzle, key)).toBe(1);
+    // The light gone, the arm comes down and they are angry still.
+    for (let i = 0; i < Math.round(3 / DT); i++) frame(false);
+    expect(shieldOf(dazzle, key)).toBe(0);
+    expect(temperState(temper, key)).toBe("angry");
   });
 });

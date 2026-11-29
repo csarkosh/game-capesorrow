@@ -9,15 +9,20 @@
  *   room's, while the player is in the street) does not react; one in a room the player is in does. Only the `DAZZLE_MOST` nearest react at once, only
  *   people within reach are looked at, and only while the torch is lit and the player is on foot. The car's headlights do not dazzle anyone.
  * - **The reaction.** They stop what they are doing (a person who walks is held where they stood, and walks home to their path afterwards), turn their
- *   body `DAZZLE_TURN` away from the player and throw an arm up (`shield`: the weight of a second clip mixed into theirs, which `peopleParts.ts`
+ *   body `DAZZLE_TURN` off facing the player and put a hand up between the light and their eyes (`shield`: the weight of a second clip mixed into theirs, which `peopleParts.ts`
  *   reads, easing in over `DAZZLE_IN`), for as long as the light is on them and `DAZZLE_HOLD` seconds after. Then they lower it over `DAZZLE_OUT`, turn to the
  *   player with a look for `DAZZLE_LOOK` seconds and go back to what they were doing.
  * - **A word.** On going into the shielding pose they say a line, marked mean: from `DAZZLED`, or, if they were dazzled within `DAZZLE_AGAIN` seconds
  *   before, from `DAZZLED_AGAIN`, and then they go straight to the pose with no wait. The line is chosen by a hash of the person and the moment, and
  *   not one another person is saying now.
+ * - **Once too often.** Each time the light makes them put an arm up counts, and so does every `DAZZLE_KEPT` seconds it is then kept on them; a count
+ *   is forgotten `DAZZLE_FORGET` seconds after the last. At the third (`DAZZLE_ENOUGH_AT`) they have, more likely than not, had enough, and at the
+ *   fourth or later almost surely (`DAZZLE_ENOUGH`): `enough` is called with them, and whoever was handed in decides what that means (the town's
+ *   part hands in `peopleTemper.ts`'s `provoke`: angry from then on, with a word of that kind in place of this one's, and they shove a player who
+ *   comes near, as one walked into once too often does). One for whom it was called is not counted again until the count is forgotten.
  */
 import { DAZZLED, DAZZLED_AGAIN } from "../peopleWords.js";
-import { chance, mindOf, move, say, wrap, type ReactSet, type ReactPlayer, type Seen } from "./peopleReact.js";
+import { chance, mindOf, move, say, type ReactSet, type ReactPlayer, type Seen } from "./peopleReact.js";
 
 /** How far a torch dazzles (m), the share of its cone's half angle that counts, how far round from facing the player still sees the light (rad), and how long the light must be on them (s). */
 export const DAZZLE_REACH = 9, DAZZLE_FACING = (100 * Math.PI) / 180, DAZZLE_AFTER = 0.33;
@@ -25,8 +30,14 @@ export const DAZZLE_REACH = 9, DAZZLE_FACING = (100 * Math.PI) / 180, DAZZLE_AFT
 export const DAZZLE_MOST = 4;
 /** How long the arm takes to come up and to go down (s), how long it stays after the light has gone (s), how long they look at the player after (s), and how soon again counts as "again" (s). */
 export const DAZZLE_IN = 0.25, DAZZLE_OUT = 0.45, DAZZLE_HOLD = 1, DAZZLE_LOOK = 1.3, DAZZLE_AGAIN_WITHIN = 6;
-/** How far off facing the player the body turns, radians. */
-export const DAZZLE_TURN = 0.85;
+/** The count at which one has had enough, how likely that is at that count and at any after it, how long a light kept on them counts as one more (s), and how long after the last a count is forgotten (s). */
+export const DAZZLE_ENOUGH_AT = 3, DAZZLE_ENOUGH: readonly [number, number] = [0.7, 0.95], DAZZLE_KEPT = 4, DAZZLE_FORGET = 45;
+/**
+ * How far off facing the player the body turns (rad), and which way (`SHIELD_SIDE`: 1 turns it toward +yaw, to its own right): only a little, and
+ * always the one way, because the models' `shield` clip holds the left hand out that far to the left of straight ahead, at the height of the eyes.
+ * Turned so, the hand is on the line from the torch to the eyes, and the light does not reach them.
+ */
+export const DAZZLE_TURN = (20 * Math.PI) / 180, SHIELD_SIDE = 1;
 /** The height of a head over the feet (m, at scale 1), and how fast a walker walks home to their path (m/s). */
 export const HEAD_HEIGHT = 1.62, HOME_SPEED = 1.7;
 
@@ -45,6 +56,8 @@ type Person = {
   /** When (the set's clock) they last went into the pose, and how often. */
   last: number;
   times: number;
+  /** The seconds the light has been kept on them since it was last counted against the player. */
+  kept: number;
   /** A walker's anchor: where they stood when they were dazzled. */
   ax: number;
   az: number;
@@ -53,16 +66,19 @@ type Person = {
   stamp: number;
 };
 
-export type DazzleSet = { readonly people: Map<number, Person>; clock: number; stamp: number };
+/** What stands against the player with one person: how many times, when the last was counted, and whether they have had enough at this count. Kept after the person is let go, until it is forgotten. */
+type Count = { count: number; at: number; enough: boolean };
+
+export type DazzleSet = { readonly people: Map<number, Person>; readonly counts: Map<number, Count>; clock: number; stamp: number };
 
 export function newDazzle(): DazzleSet {
-  return { people: new Map(), clock: 0, stamp: 0 };
+  return { people: new Map(), counts: new Map(), clock: 0, stamp: 0 };
 }
 
 function personOf(set: DazzleSet, key: number): Person {
   let p = set.people.get(key);
   if (p === undefined) {
-    p = { lit: 0, weight: 0, stage: 0, hold: 0, look: 0, last: -1e9, times: 0, ax: 0, az: 0, anchored: false, stamp: set.stamp };
+    p = { lit: 0, weight: 0, stage: 0, hold: 0, look: 0, last: -1e9, times: 0, kept: 0, ax: 0, az: 0, anchored: false, stamp: set.stamp };
     set.people.set(key, p);
   }
   return p;
@@ -116,10 +132,12 @@ export function dazzleLine(set: ReactSet, key: number, times: number, again: boo
 /**
  * One frame. `react` is the people's record (this moves them through it), `people` those drawn now, `torch` the torch (null where there is none), `half` its
  * cone's half angle, `player` the local player or null, `inRoom` whether the player is in a room (the room's people are then eligible, and are not otherwise),
- * `blocked(x, z)` the reactions' own test of a wall.
+ * `blocked(x, z)` the reactions' own test of a wall, `enough(p)` what is done with one who has had the light in their face once too often (nothing,
+ * where none is given: then they say this module's word as at any other time).
  */
 export function stepDazzle(
   set: DazzleSet, react: ReactSet, people: readonly Seen[], torch: DazzleTorch | null, half: number, player: ReactPlayer | null, dt: number, inRoom: boolean, blocked: (x: number, z: number) => boolean,
+  enough: ((p: Seen) => void) | null = null,
 ): void {
   const step = dt > 0 && dt < 0.25 ? dt : dt >= 0.25 ? 0.25 : 0;
   set.clock += step;
@@ -158,6 +176,22 @@ export function stepDazzle(
     if (inLight) d.lit += step;
     else d.lit = Math.max(0, d.lit - step * 2);
     const again = now - d.last < DAZZLE_AGAIN_WITHIN;
+    /** One more against the player: whether that was once too often (by a hash of them and the count), told to whoever was handed in. */
+    const counted = (): boolean => {
+      let c = set.counts.get(p.key);
+      if (c === undefined || now - c.at > DAZZLE_FORGET) {
+        c = { count: 0, at: now, enough: false };
+        set.counts.set(p.key, c);
+      }
+      c.count++;
+      c.at = now;
+      d.kept = 0;
+      if (c.enough || c.count < DAZZLE_ENOUGH_AT || chance(p.key, c.count * 17 + 3) >= (c.count === DAZZLE_ENOUGH_AT ? DAZZLE_ENOUGH[0] : DAZZLE_ENOUGH[1])) return false;
+      c.enough = true;
+      if (enough === null) return false;
+      enough(p);
+      return true;
+    };
     if (d.stage === 0 || d.stage === 3) {
       if (inLight && (again || d.lit > DAZZLE_AFTER) && active < DAZZLE_MOST) {
         // Into the pose: turned away from the player, a walker held where they are, and a word.
@@ -166,12 +200,6 @@ export function stepDazzle(
         d.times++;
         active++;
         d.look = 0;
-        const px = player === null ? p.x : player.x;
-        const pz = player === null ? p.z : player.z;
-        const toward = Math.atan2(px - p.x, pz - p.z);
-        // Which way they turn away: the way they were already facing most, the same each time for the same person.
-        const side = wrap(p.yaw - toward) >= 0 ? 1 : -1;
-        m.turnTo = toward + side * DAZZLE_TURN;
         m.turnLeft = 60;
         if (p.walking && !d.anchored) {
           d.ax = p.x + m.ox;
@@ -179,13 +207,23 @@ export function stepDazzle(
           d.anchored = true;
           m.dur = 0;
         }
-        say(react, p, dazzleLine(react, p.key, d.times, again, now), "mean");
+        // (One who has had enough says what whoever was handed in has them say.)
+        if (!counted()) say(react, p, dazzleLine(react, p.key, d.times, again, now), "mean");
         d.last = now;
       }
     }
     if (d.stage === 1) {
+      // A little off facing the player, the way that puts the raised hand between the light and their eyes: kept so as the player moves round
+      // them, and whatever else would turn them (one who is angry faces the player; with a light in their eyes they face it this way).
+      if (player !== null) {
+        m.turnTo = Math.atan2(player.x - (p.x + m.ox), player.z - (p.z + m.oz)) + SHIELD_SIDE * DAZZLE_TURN;
+        m.turnLeft = Math.max(m.turnLeft, 1);
+      }
       if (inLight) d.hold = DAZZLE_HOLD;
       else d.hold -= step;
+      // A light kept on them is one more against the player every `DAZZLE_KEPT` seconds of it.
+      if (inLight) d.kept += step;
+      if (d.kept >= DAZZLE_KEPT) counted();
       d.last = now;
       d.weight = Math.min(1, d.weight + step / DAZZLE_IN);
       if (d.hold <= 0) {
@@ -221,6 +259,9 @@ export function stepDazzle(
     }
     if (d.stage === 0 && d.weight <= 0 && d.lit <= 0) set.people.delete(p.key);
   }
-  // One who is no longer drawn is let go.
-  if (set.stamp % 120 === 0) for (const [key, q] of set.people) if (q.stamp < set.stamp - 600) set.people.delete(key);
+  // One who is no longer drawn is let go, and a count that has been forgotten with it.
+  if (set.stamp % 120 === 0) {
+    for (const [key, q] of set.people) if (q.stamp < set.stamp - 600) set.people.delete(key);
+    for (const [key, c] of set.counts) if (now - c.at > DAZZLE_FORGET) set.counts.delete(key);
+  }
 }

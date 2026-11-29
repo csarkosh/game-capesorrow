@@ -348,6 +348,10 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   const heardLife = noLife();
   // Who has a torch in their face (`peopleDazzle.ts`).
   const dazzle: DazzleSet = newDazzle();
+  /** One who has had the torch in their face once too often: angry, as one walked into once too often (`peopleTemper.ts`), unless they already are, or are down or running. */
+  const hadEnough = (p: Seen): void => {
+    if (temperState(temper, p.key) === "calm") provokeTemper(temper, react, seen, p);
+  };
   const seen: Seen[] = [];
   const captions: Caption[] = [];
   const speechAxes = restAxes();
@@ -386,7 +390,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
     setPlayerPush(player !== null && player.onFoot ? temper.push : null);
     // What the street hears of the rooms (`indoorLife.ts`): only from the street, and only by a player on foot (a car's own noise is in the way).
     setIndoorLife(whereNow === 0 && player !== null && player.onFoot ? indoorLife(seen, player, heardLife) : null);
-    stepDazzle(dazzle, react, seen, hand === null ? null : hand.torch, TORCH_ANGLE / 2, player, dt, whereNow !== 0, blockedNow());
+    // (One with the torch in their face once too often has had enough, as one walked into once too often has: `peopleTemper.ts`. One already angry, down or running is left as they are.)
+    stepDazzle(dazzle, react, seen, hand === null ? null : hand.torch, TORCH_ANGLE / 2, player, dt, whereNow !== 0, blockedNow(), hadEnough);
   };
   let ready: TownReady | null = null;
   // Every lamp the town has (once the town's plan is known), the nearest lit ones to the eye as the materials were last written, and where the eye and the hour then were.
@@ -985,6 +990,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       cineOn = false;
       react.minds.clear();
       dazzle.people.clear();
+      dazzle.counts.clear();
       react.said.length = 0;
       showCaptions([]);
       knocked.list.length = 0;

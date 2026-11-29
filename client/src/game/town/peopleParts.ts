@@ -711,8 +711,8 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
         };
         for (const [k, i] of batch.shown.entries()) {
           const person = batch.people[i] as PlacedPerson;
-          // A body in a dive keeps the dive's clip whole: no arm goes up until they are on their feet.
-          const w = batch.diving[i] === 1 ? 0 : shield(keyOf.get(person) as number);
+          // A body in a dive, a fall, a shove or the run keeps that clip whole: no hand goes up until it is over.
+          const w = batch.diving[i] !== 0 ? 0 : shield(keyOf.get(person) as number);
           const was = batch.shielded[i] as number;
           if (w === 0 && was === 0) continue;
           put(k, w);
@@ -720,7 +720,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           reclipped = true;
         }
         for (const [q, i] of wnext.entries()) {
-          const w = batch.wdiving[i] === 1 ? 0 : shield(WALKER_KEY + (batch.walkers[i] as Walker).id);
+          const w = batch.wdiving[i] !== 0 ? 0 : shield(WALKER_KEY + (batch.walkers[i] as Walker).id);
           const was = batch.wshielded[i] as number;
           if (w === 0 && was === 0) continue;
           put(batch.shown.length + q, w);
