@@ -180,7 +180,11 @@ export type Mind = {
 /** The other clips played once, as the models hold them: as the dive, a length and how far the body has gone at each `1 / DIVE_RATE` of a second. */
 export type ActSpecs = { readonly [A in Exclude<ActId, "dive">]?: DiveSpec };
 
-export type ReactSet = { readonly minds: Map<number, Mind>; readonly said: Said[]; clock: number; stamp: number; lastGreeting: number; readonly dive: DiveSpec | null; readonly acts: ActSpecs };
+export type ReactSet = {
+  readonly minds: Map<number, Mind>; readonly said: Said[]; clock: number; stamp: number; lastGreeting: number; readonly dive: DiveSpec | null; readonly acts: ActSpecs;
+  /** The ground one outside stands on at a world place, where whoever draws them has said (`townParts.ts`): what one moved off their place says is over their head where they now are. Null: at the height of the place they left. */
+  ground: ((x: number, z: number) => number) | null;
+};
 
 const soundSpec = (spec: DiveSpec | null | undefined): DiveSpec | null =>
   spec !== null && spec !== undefined && spec.seconds > 0 && spec.travel.length >= 2 && spec.travel.every((v) => Number.isFinite(v)) ? spec : null;
@@ -198,7 +202,7 @@ export function newReact(dive: DiveSpec | null = null, acts: ActSpecs = {}): Rea
     const spec = soundSpec(acts[act]);
     if (spec !== null) kept[act] = spec;
   }
-  return { minds: new Map(), said: [], clock: 0, stamp: 0, lastGreeting: -1e9, dive: soundSpec(dive), acts: kept };
+  return { minds: new Map(), said: [], clock: 0, stamp: 0, lastGreeting: -1e9, dive: soundSpec(dive), acts: kept, ground: null };
 }
 
 /** A number from 0 to 1 for two counts: the same for the same counts. */
@@ -553,7 +557,9 @@ export function stepReact(set: ReactSet, people: readonly Seen[], cars: readonly
     const m = set.minds.get(p.key);
     s.x = p.x + (m?.ox ?? 0);
     s.z = p.z + (m?.oz ?? 0);
-    s.y = p.y + 1.95 * p.scale;
+    // (One outside who has been moved a way is on the ground where they now are.)
+    const far = m !== undefined && set.ground !== null && !p.sheltered && Math.abs(m.ox) + Math.abs(m.oz) > 0.5;
+    s.y = (far ? (set.ground as (x: number, z: number) => number)(s.x, s.z) : p.y) + 1.95 * p.scale;
   }
 
   // A person who has been out of sight a while, at rest where their schedule has them, is forgotten (their cooldowns with them).
