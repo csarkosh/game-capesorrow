@@ -9,7 +9,7 @@ import type { LandingShell, PageGame, PageHost, PageSide } from "@csarkosh/engin
 import type { Route } from "@csarkosh/engine/game/router";
 import { pageStorage, parseTierOverride } from "@csarkosh/engine/game/tierChoice";
 import type { AmbientAudio } from "@csarkosh/engine/game/ambientAudio";
-import type { CarSoundApi } from "./game/car/carSound.js";
+import type { GameSoundApi } from "./game/sound.js";
 import { EMPTY_GAME, WALK_MODES, type WalkClient, type WalkHost, type WalkRenderer } from "./game.js";
 import { creditsEntries } from "./game/credits.js";
 import { renderLanding, type LandingHandle, type LandingPanel } from "./game/landing.js";
@@ -110,7 +110,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
   };
 }
 
-export const PORTASHTON_PAGE: PageGame<WalkWorld, WalkState, Walker, WalkRenderer, AmbientAudio & CarSoundApi, WalkHud, WalkHost, WalkClient> = {
+export const PORTASHTON_PAGE: PageGame<WalkWorld, WalkState, Walker, WalkRenderer, AmbientAudio & GameSoundApi, WalkHud, WalkHost, WalkClient> = {
   game: EMPTY_GAME,
   side: createPortAshtonPage,
   identity: PORTASHTON_IDENTITY,

@@ -15,7 +15,8 @@
  *   (`greetingsAt`): most of those who walk, some of those who stand; a stander turns to them. Not twice within `GREET_AGAIN` seconds, and
  *   never from inside a building to a player in the street.
  * - **Talk.** Two who stand or walk together, with the player within `CHAT_NEAR`, say a line now and then, in turn, of the kind of place they
- *   are at (`CHATTER`).
+ *   are at (`CHATTER`). Not two in a building with the player in the street: no caption comes through a wall (`say`), and what the street
+ *   hears of a room is its murmur (`indoorLife.ts`).
  *
  * - **Pushed too far** is `peopleTemper.ts`'s: run into at a sprint they are knocked down, and get up to run or to stand their ground; walked into
  *   again and again they shove back; and the player is held out of them. It moves them through this file's own records (a move, a turn, a clip
@@ -238,8 +239,15 @@ export function move(m: Mind, tx: number, tz: number, dur: number, hop: number, 
   m.run = false;
 }
 
-/** Says a line: in place of what the same person was saying, and in place of the oldest talk where there is no room. */
+/** Whether a person is in a building while the player is in the street: behind a wall, where nothing they say is read (the people of a room the player has walked into are `fixed`). */
+export const behindWall = (p: Seen): boolean => p.sheltered && p.fixed !== true;
+
+/**
+ * Says a line: in place of what the same person was saying, and in place of the oldest talk where there is no room. One behind a wall says
+ * nothing that is read: no caption comes through a building's wall (what the street hears of a room is `indoorLife.ts`'s).
+ */
 export function say(set: ReactSet, p: Seen, text: string, kind: Said["kind"]): void {
+  if (behindWall(p)) return;
   const life = SAY_LEAST + SAY_PER_LETTER * text.length;
   const at = { key: p.key, text, x: p.x, y: p.y + 1.95 * p.scale, z: p.z, age: 0, life, kind };
   const own = set.said.findIndex((q) => q.key === p.key);
@@ -480,7 +488,7 @@ export function stepReact(set: ReactSet, people: readonly Seen[], cars: readonly
       }
       // In passing: a greeting, from one who has not just been walked into or made to jump. Not through a wall: one in a building greets nobody in
       // the street (the people of a room the player has walked into are `fixed`, and do).
-      if (d < GREET_NEAR && d > BUMP_NEAR && now - set.lastGreeting >= GREET_GAP && (!p.sheltered || p.fixed === true)) {
+      if (d < GREET_NEAR && d > BUMP_NEAR && now - set.lastGreeting >= GREET_GAP && !behindWall(p)) {
         const m = set.minds.get(p.key);
         if (m !== undefined && (now - m.greeted < GREET_AGAIN || now - m.bumped < 20 || now - m.leapt < 20)) continue;
         // Most of those who walk, some of those who stand: the same ones each time.
@@ -505,6 +513,8 @@ export function stepReact(set: ReactSet, people: readonly Seen[], cars: readonly
   if (player !== null) {
     for (const p of people) {
       if (p.partner < 0 || p.key > p.partner) continue;
+      // (Two in a building are not overheard from the street: their talk is the room's murmur.)
+      if (behindWall(p)) continue;
       const q = people.find((o) => o.key === p.partner);
       if (q === undefined) continue;
       if (Math.hypot(p.x - player.x, p.z - player.z) > CHAT_NEAR || Math.abs(p.y - player.y) > 2.5) continue;

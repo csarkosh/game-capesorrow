@@ -16,6 +16,7 @@ const STYLE = `
 .walk-hud .prompt.pressable { pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; padding: 10px 0; }
 .walk-hud .say { position: absolute; transform: translate(-50%, -100%); max-width: 22em; padding: 3px 8px; border-radius: 6px; background: #0b0d10b8; color: #f0efe9; font: 13px/1.3 ui-sans-serif, system-ui, sans-serif; text-align: center; white-space: normal; text-shadow: 0 1px 1px #000; will-change: transform, opacity; }
 .walk-hud .say.mean { color: #ffd9c2; }
+.walk-hud .heard { position: absolute; left: 50%; bottom: 13%; transform: translateX(-50%); max-width: 28em; padding: 3px 10px; border-radius: 6px; background: #0b0d10b8; color: #e4e3dc; font: italic 13px/1.3 ui-sans-serif, system-ui, sans-serif; text-align: center; text-shadow: 0 1px 1px #000; transition: opacity 400ms ease; opacity: 0; }
 .walk-hud button { position: absolute; top: 12px; right: 12px; pointer-events: auto; font: inherit; color: inherit; background: #0008; border: 1px solid #fff4; border-radius: 4px; padding: 4px 10px; }
 `;
 
@@ -31,6 +32,8 @@ export type WalkHud = PageHud & {
   setDark(dark: boolean): void;
   /** The lines the town's people are saying, each over its speaker's head: across and down as shares of the view, the words, and how much of it shows. */
   setSpeech(lines: readonly { readonly x: number; readonly y: number; readonly text: string; readonly alpha: number; readonly depth: number; readonly mean: boolean }[]): void;
+  /** The closed caption of a sound with no speaker to hang it on (a room's murmur through its wall), at the foot of the view; null for none. */
+  setHeard(line: string | null): void;
 };
 
 /** A line of status alone, for a start's waits and its failure. */
@@ -76,7 +79,10 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   const says: HTMLDivElement[] = [];
   const speech = document.createElement("div");
   speech.className = "speech";
-  root.append(cover, speech, status, flash, prompt, pause);
+  // The closed caption of a sound that has no head to stand over.
+  const heard = document.createElement("div");
+  heard.className = "heard";
+  root.append(cover, speech, heard, status, flash, prompt, pause);
   container.append(style, root);
   let flashTimer: ReturnType<typeof setTimeout> | null = null;
   return {
@@ -122,6 +128,11 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
         el.hidden = false;
       }
       for (let i = lines.length; i < says.length; i++) (says[i] as HTMLDivElement).hidden = true;
+    },
+    setHeard(line) {
+      // The words stay while the caption fades out, and change only for another caption.
+      if (line !== null && heard.textContent !== line) heard.textContent = line;
+      heard.style.opacity = line === null ? "0" : "1";
     },
     // The empty game carries no lamp, so there is no hint of one to show.
     setLamp: () => undefined,
