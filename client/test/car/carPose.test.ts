@@ -97,6 +97,17 @@ describe("the car's pose", () => {
     expect(none.x).toBe(1);
   });
 
+  it("blends a fast car across a long frame: eight ticks at 30 m/s is four metres driven, not a teleport", () => {
+    const out = newCarPose();
+    const before = car({ x: 0, speed: 30 });
+    const now = car({ x: 4, speed: 30 });
+    carPose(before, now, 0.5, flat(0), out, 8 / 60);
+    expect(out.x).toBe(2);
+    // The same four metres in one tick is no speed the car has: it was put there.
+    carPose(before, now, 0.5, flat(0), out);
+    expect(out.x).toBe(4);
+  });
+
   it("draws the newer car where the two are a teleport apart", () => {
     const p = posed(car({ x: 500 }), flat(0), car({ x: 0 }), 0.5);
     expect(p.x).toBe(500);

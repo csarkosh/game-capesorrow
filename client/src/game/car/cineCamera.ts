@@ -22,10 +22,10 @@
  *
  * Nothing is allocated and nothing is thrown, whatever `dt` is.
  */
-import { EYE_SNAP_M } from "@csarkosh/engine/game/eyeBlend";
 import type { CameraPose } from "@csarkosh/engine/game/lite/cameraPose";
 import { AXLE_FRONT } from "../../sim/car/tuning.js";
 import type { CarPose } from "./carPose.js";
+import { putSomewhere } from "./putSomewhere.js";
 
 export const NO_SHOT = 0, ROADSIDE = 1, WHEEL = 2, NOSE = 3, HIGH = 4, ORBIT = 5, TAIL = 6;
 
@@ -272,12 +272,13 @@ function drawnIn(ax: number, ay: number, az: number, x: number, y: number, z: nu
  */
 export function stepCine(c: Cine, car: CarPose, dt: number, blocked: Blocked, groundAt: Ground, out: CameraPose): number {
   const step = dt > 0 ? (dt < DT_MAX ? dt : DT_MAX) : 0;
-  const jumped = !(Math.hypot(car.x - c.cx, car.y - c.cy, car.z - c.cz) <= EYE_SNAP_M);
+  const speed = sane(Math.hypot(car.speed, car.slip));
+  // Further than the car's speed carries it in the frame: a long frame at speed is ground driven, not a car put somewhere.
+  const jumped = putSomewhere(Math.hypot(car.x - c.cx, car.y - c.cy, car.z - c.cz), speed, step);
   c.cx = sane(car.x);
   c.cy = sane(car.y);
   c.cz = sane(car.z);
   c.age += step;
-  const speed = sane(Math.hypot(car.speed, car.slip));
   const ax = car.x;
   const ay = car.y + AIM_UP;
   const az = car.z;

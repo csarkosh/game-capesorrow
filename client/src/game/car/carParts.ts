@@ -27,6 +27,7 @@ import { modelTextureOptions } from "@csarkosh/engine/game/lite/modelLoadOptions
 import { baseColourPlugin, surfaceWetPlugin } from "@csarkosh/engine/game/lite/forestPlugins";
 import type { ViewFrustumPlane } from "@csarkosh/engine/game/lite/cameraPose";
 import type { Slices } from "@csarkosh/engine/game/syncJobs";
+import { TICK_DT } from "@csarkosh/engine/sim/constants";
 import type { Car } from "../../sim/car/types.js";
 import { RANK_UNITS } from "../town/townMaterial.js";
 import { FLEET_DATA_FLOATS } from "../town/props/vehicleFleet.js";
@@ -368,7 +369,7 @@ export function createCarParts(host: VehiclePartsHost & { groundAt(x: number, z:
         e.has = false;
         e.blend = false;
       }
-      carPose(before, c, a, host.groundAt, e.pose);
+      carPose(before, c, a, host.groundAt, e.pose, e.span * TICK_DT);
       e.roll = rollAfter(e.roll, e.pose.speed, dt);
       stepSway(e.sway, e.pose, dt);
       // Every car is posed, whatever the count, for the camera's sake.
