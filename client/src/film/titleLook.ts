@@ -54,9 +54,9 @@ const GLOW: LookGlow = { threshold: 0.5, strength: 3, radius: 3, mist: 1, warm: 
  * The harbour's water: near black, with the wind sea's chop catching the teal. Its own colour and the air over it are darkened (`deep`,
  * `haze`); the chop is kept on the surface at this distance (`chop`); below 0.45 of elevation toward the land the sky is not reflected
  * (`skyline`), so flat water mirrors the dark waterfront and only the facets that turn up catch the sky (`reflect`, `gloss`, `ripple`).
- * Chosen by eye on clips of the film (2026-11-29).
+ * Chosen by eye on clips of the film (2026-11-29). Held to the bed under it as in play (`HARBOUR_WATER`).
  */
-const WATER: LookWater = { gloss: 0.6, ripple: 2, reflect: 3.5, chop: 1, skyline: 0.45, deep: 0.75, haze: 0.5 };
+const WATER: LookWater = { ...PORTASHTON_LOOK.water, gloss: 0.6, ripple: 2, reflect: 3.5, chop: 1, skyline: 0.45, deep: 0.75, haze: 0.5 };
 
 /** The finish: the game's grain and edge, no ink line (it drew every silhouette as a cartoon). */
 const FINISH = { ...(PORTASHTON_LOOK.finish as LookFinish), line: 0 };

@@ -18,7 +18,7 @@
  *
  * Every value is a first tuning by eye, on two streets.
  */
-import { SAND_DEFAULT, gameLook, lookGradeAt, type GameLook, type LookFinish, type LookGrade, type LookSward } from "@csarkosh/engine/game/gameLook";
+import { SAND_DEFAULT, gameLook, lookGradeAt, type GameLook, type LookFinish, type LookGrade, type LookSward, type LookWater } from "@csarkosh/engine/game/gameLook";
 import type { PaintPalette } from "@csarkosh/engine/game/gradeParams";
 import { sunPositionAt } from "@csarkosh/engine/game/sky";
 import type { WeatherParams } from "@csarkosh/engine/game/weather";
@@ -108,6 +108,14 @@ const FINISH: LookFinish = { grain: 0.028, edge: 0.14, line: 0.6, lineColour: [0
  */
 const SWARD: LookSward = { floor: [0.031, 0.041, 0.013], pull: 1 };
 
+/**
+ * The harbour's sea held to the real depth of water under it (`LookWater.bed`). The engine's swell comes from its own straight coast,
+ * which says there are three metres of water where the town's quay and made ground stand 2.2 to 2.5 m above the sea; held, the swell
+ * and the wind sea's height fall to nothing at the waterline and on that ground, so no wave rises over the quay, and the high tier's
+ * curl and spray stand nowhere the bed holds the swell under them. The sea's light is the engine's: this is a switch, not a colour.
+ */
+export const HARBOUR_WATER: LookWater = { bed: true };
+
 export const PORTASHTON_LOOK: Partial<GameLook> = {
   paint: 0,
   farSoft: 0,
@@ -122,6 +130,7 @@ export const PORTASHTON_LOOK: Partial<GameLook> = {
   // The beach's sand, deeper than the engine's own: every part at its full strength (`LookSand`).
   sand: { ...SAND_DEFAULT },
   grades: GRADES,
+  water: HARBOUR_WATER,
 };
 
 /**
