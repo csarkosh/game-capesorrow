@@ -3,6 +3,7 @@
  * thing stays bright while the night's grade darkens the frame (`litGainAt`), and how much day there is (`daylightAt`).
  */
 import { describe, expect, it } from "vitest";
+import { lookWater, lookWaterBed } from "@csarkosh/engine/game/gameLook";
 import { PORTASHTON_LOOK, daylightAt, litGainAt } from "../src/look.js";
 
 describe("the look by the hour", () => {
@@ -53,5 +54,12 @@ describe("the look's line behind a shop's glass", () => {
     expect(PORTASHTON_LOOK.finish?.lineThrough).toBe(true);
     // The line itself is still drawn, or there is nothing to draw through.
     expect(PORTASHTON_LOOK.finish?.line).toBeGreaterThan(0);
+  });
+});
+
+describe("the harbour's sea", () => {
+  it("is held to the real depth of water under it, and has no light of its own in play", () => {
+    expect(lookWaterBed(PORTASHTON_LOOK.water)).toBe(true);
+    expect(lookWater(PORTASHTON_LOOK.water)).toBeNull();
   });
 });
