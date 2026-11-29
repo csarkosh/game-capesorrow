@@ -13,7 +13,7 @@ import { HOUR_S } from "../../src/game/dayClock.js";
 import { hashN } from "../../src/game/town/groundNoise.js";
 import { isOpen, unitHours, wrapHour } from "../../src/game/town/hours.js";
 import { groundOf, inRoadway, isDowntown, isThere, openDowntownUnits, outdoorPeopleFor, rectDist } from "../../src/game/town/outdoorPeople.js";
-import { WALK_WORK, walkerJob, CROSS_WIDTH, DOOR_GAP, END_APART, END_APART_SMALL, MAX_TURN, PAIR_CHANCE, SPEED_GAP, SPEED_NEAR, STANDER_CLEAR, TANDEM, TRIP_LENGTH, WALK_PROP, WALK_REASONS, WALK_SPEED, type Walker, alongAt, crossingsOf, rampsOf, pathPoint, walkCeilingAt, walkNet, walkable, walkHours, walkersFor } from "../../src/game/town/walkers.js";
+import { WALK_WORK, walkerJob, CROSS_WIDTH, DOOR_GAP, END_APART, END_APART_SMALL, MAX_TURN, PAIR_CHANCE, SPEED_GAP, SPEED_NEAR, STANDER_CLEAR, TANDEM, TRIP_LENGTH, WALK_POST, WALK_PROP, WALK_REASONS, WALK_SPEED, type Walker, alongAt, crossingsOf, rampsOf, pathPoint, walkCeilingAt, walkNet, walkable, walkHours, walkersFor } from "../../src/game/town/walkers.js";
 import { townGround } from "../../src/game/town/townGeometry.js";
 import { WORLD_SEEDS } from "./world.js";
 
@@ -60,18 +60,20 @@ describe("the people who walk", () => {
         expect(n, `${h.toFixed(1)}`).toBeLessThanOrEqual(walkCeilingAt(h, units));
         if (h >= 1 && h <= 5) expect(n, `${h.toFixed(1)}`).toBeLessThanOrEqual(1);
       }
-      expect(most).toBeLessThanOrEqual(Math.max(1, Math.ceil(8 * k + 0.5)));
-      // A town the size of the one the table was set on has a few walking at noon and at five, and at eight and at eight at night up to three parties, most of
-      // them two together: six at the most.
+      // (The day's ceiling of walkers was eight and is thirteen, and seven at eight and at eight at night where it was four or five: people moving read as a
+      // town's life more than people standing. The bounds below moved with it: thirteen at noon and five where they were eight, eight at eight where they were six.)
+      expect(most).toBeLessThanOrEqual(Math.max(1, Math.ceil(13 * k + 0.5)));
+      // A town the size of the one the table was set on has a few walking at noon and at five, and at eight and at eight at night up to a few parties:
+      // eight at the most.
       if (k >= 0.8) {
         for (const h of [12, 17]) {
           // The mean over the hour about it, not the one instant (a street has its quiet minutes); and no more than eight at any.
           let sum = 0;
           for (let t = -5; t <= 5; t++) sum += walking(h + t / 10).length;
           expect(sum / 11, `${h}:00 mean`).toBeGreaterThanOrEqual(h === 17 ? 1 : 2);
-          expect(walking(h).length, `${h}:00`).toBeLessThanOrEqual(8);
+          expect(walking(h).length, `${h}:00`).toBeLessThanOrEqual(13);
         }
-        for (const h of [8, 20]) expect(walking(h).length, `${h}:00`).toBeLessThanOrEqual(6);
+        for (const h of [8, 20]) expect(walking(h).length, `${h}:00`).toBeLessThanOrEqual(8);
         expect(walking(8).length + walking(20).length).toBeGreaterThanOrEqual(1);
       }
     });
@@ -157,7 +159,8 @@ describe("the people who walk", () => {
           }
           for (const b of g.boxes) expect(rectDist(b, p.x, p.z), `${where} in a prop`).toBeGreaterThanOrEqual(WALK_PROP - 0.04);
           for (const b of g.benches) expect(rectDist(b, p.x, p.z), `${where} in a bench`).toBeGreaterThanOrEqual(WALK_PROP - 0.04);
-          for (const t of g.things) expect(Math.hypot(p.x - t.x, p.z - t.z), `${where} in a post or a sign`).toBeGreaterThanOrEqual(t.r + WALK_PROP - 0.04);
+          // (The thin post of a junction's sign is passed nearer than a thing with a body to it: `WALK_POST` from its edge.)
+          for (const t of g.things) expect(Math.hypot(p.x - t.x, p.z - t.z), `${where} in a post or a sign`).toBeGreaterThanOrEqual(t.r + (t.post === true ? WALK_POST : WALK_PROP) - 0.04);
           for (const q of standers) if (isThere(q, h)) expect(Math.hypot(p.x - q.px, p.z - q.pz), `${where} by a ${q.activity} stander #${q.id}`).toBeGreaterThanOrEqual(STANDER_CLEAR - 0.1);
           for (const o of now) {
             if (o.id <= w.id || o.partner === w.id) continue;
@@ -279,7 +282,12 @@ describe("the people who walk", () => {
           const a = pathPoint(w, mid);
           const b = pathPoint(o, Math.min(mid, o.length));
           expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(0.55);
-          expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeLessThan(0.95);
+          // (The gap across is the breathing 0.6 to 0.9 m; the second's drift ahead or behind adds to the distance between them. With more trips made
+          // there is one, of seed 1, 0.90 m across and 0.38 m ahead, 0.98 m in all, where 0.95 was the most: the bound in all is 1.0, and the gap
+          // across is held to the breathing's band as well.)
+          expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeLessThan(1.0);
+          const across = Math.abs((b.x - a.x) * Math.cos(a.yaw) - (b.z - a.z) * Math.sin(a.yaw));
+          expect(across, `#${w.id} and #${o.id} across`).toBeLessThan(0.93);
         } else {
           file++;
           // The one line, and the second a pace and a bit behind the first on it.
@@ -463,7 +471,12 @@ describe("the people who walk", () => {
   // (The played seed's steps are 126,000 before the downtown and 344,000 after, in 0.62 s and 0.70 s: its bound for them is 520,000.)
   // (With most trips made by two, each trip is two walkers to hold clear of the rest: the played seed's steps are 564,000 and "sorrow"'s 1,046,000, and
   // their bounds 700,000 and 1,300,000.)
-  for (const [seed, bound] of [[SORROW, { builds: 1700, lines: 1900, points: 800_000, steps: 1_300_000 }], [20261121, { builds: 2000, lines: 1500, points: 850_000, steps: 700_000 }]] as const) {
+  // (With the trips' rates raised by 1.6 and the ceiling from eight to thirteen, more trips are tried and each is held clear of more walkers at once: the
+  // played seed's work is builds 1,667, lines 1,568, points 1,305,000 and steps 2,752,000, and "sorrow"'s 1,657, 2,111, 1,273,000 and 3,926,000, about
+  // two and a half to three and a half times what it was; the bounds are half as much again.)
+  // (With the junctions' sign posts kept clear of, a path that met one is made again: seed 20261121 went from 1,550 builds, 1,546 lines and 1,269,000 points
+  // to 2,769, 2,532 and 2,824,000, in 1.9 s where it was 1.0 s; its bounds for those three were 2,500, 2,400 and 2,000,000. The played seed's stayed inside its own.)
+  for (const [seed, bound] of [[SORROW, { builds: 2500, lines: 3200, points: 1_900_000, steps: 5_900_000 }], [20261121, { builds: 3000, lines: 2800, points: 3_100_000, steps: 4_100_000 }]] as const) {
     it(`seed ${seed}: making the walkers takes a bounded amount of work`, () => {
       const g = townGround(seed);
       outdoorPeopleFor(g.plan, g.anchor);
@@ -491,11 +504,13 @@ describe("the people who walk", () => {
     }
   });
 
-  it("holds the ceiling to its curve: one in the small hours, eight in the day, four at eight and at eight at night, for the reference town", () => {
+  // (Eight in the day was raised to thirteen, and five at eight and at half past eight at night to seven and six.)
+  it("holds the ceiling to its curve: one in the small hours, thirteen in the day, seven at eight and at eight at night, for the reference town", () => {
     expect(walkCeilingAt(3, 46)).toBe(1);
-    expect(walkCeilingAt(12, 46)).toBe(8);
-    expect(walkCeilingAt(8, 46)).toBe(5);
-    expect(walkCeilingAt(20.5, 46)).toBe(5);
+    expect(walkCeilingAt(12, 46)).toBe(13);
+    expect(walkCeilingAt(8, 46)).toBe(7);
+    expect(walkCeilingAt(20, 46)).toBe(7);
+    expect(walkCeilingAt(20.5, 46)).toBe(6);
     expect(walkCeilingAt(12, 3)).toBe(1);
     void wrapHour;
     void HOUR_S;
