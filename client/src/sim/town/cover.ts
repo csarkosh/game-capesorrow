@@ -218,15 +218,11 @@ export function coverExtentOf(plan: TownPlan): { x0: number; z0: number; x1: num
 // small object made and dropped: about 2 GB of them while a town loads. A window's answer is three numbers, so they are left in a register
 // and read at once by the one caller; the arithmetic, and its order, is what it was.
 
-/** What the windows were asked, for a test: how many windows `windowAt` was called for, how many edge tests it made, and how many points `blocksCoverInto` answered from a cell that a window holds whole, with no window asked. */
-export const COVER_COUNT = { windows: 0, edges: 0, whole: 0 };
-
 /** Where `windowAt` leaves its answer: the weight, with its gradient (0 and no slope where it is out of reach, 1 and no slope where it holds whole). */
 const WIN = { v: 0, dx: 0, dz: 0 };
 
 /** One window's weight at a point, with its gradient, left in `WIN`: 0 if it is out of reach, 1 and no slope where it holds whole. */
 function windowAt(w: Window, x: number, z: number): void {
-  COVER_COUNT.windows++;
   const edges = w.edges;
   const n = edges.length;
   const near = -w.hold;
@@ -238,7 +234,6 @@ function windowAt(w: Window, x: number, z: number): void {
     const e = edges[i] as Edge;
     const dist = e.nx * x + e.nz * z - e.c;
     if (dist <= far) {
-      COVER_COUNT.edges += i + 1;
       WIN.v = 0;
       return;
     }
@@ -248,11 +243,9 @@ function windowAt(w: Window, x: number, z: number): void {
     }
   }
   if (v === 1) {
-    COVER_COUNT.edges += n;
     WIN.v = 1;
     return;
   }
-  COVER_COUNT.edges += 2 * n;
   let dx = 0;
   let dz = 0;
   for (let i = 0; i < n; i++) {
@@ -376,7 +369,7 @@ const BLOCKS = { v: 0, dx: 0, dz: 0 };
 /**
  * The union of the block windows near a point, left in `BLOCKS`, as `blocksCoverIntoFull` leaves it. A cell some window holds whole (`CoverIndex.whole`) answers (1, 0, 0) at once: the
  * full loop returns exactly that, `BLOCKS.v = 1` and both slopes the literal +0, at the first window it asks that holds the point whole, whatever the windows before it said, and
- * every point of such a cell is held whole by that window. The windows a cell has no part of (`CoverIndex.live` leaves them out) answer 0, which the loop passes over with nothing touched.
+ * every point of such a cell is held whole by that window. The windows a cell has no part of (`CoverIndex.live` leaves them out) answer 0, which the loop passes over (`continue`) with no accumulator touched; the pass that found the 0 may have written `STEP`, `WIN.dx` and `WIN.dz`, which no caller of `coverInto` reads after it.
  */
 function blocksCoverInto(plan: TownPlan, xf: number, zr: number, withLots: boolean): void {
   const index = coverIndexOf(plan);
@@ -390,7 +383,6 @@ function blocksCoverInto(plan: TownPlan, xf: number, zr: number, withLots: boole
   }
   const cell = i * index.nz + j;
   if ((withLots ? index.whole : index.wholeSolid)[cell] === 1) {
-    COVER_COUNT.whole++;
     BLOCKS.v = 1;
     BLOCKS.dx = 0;
     BLOCKS.dz = 0;
