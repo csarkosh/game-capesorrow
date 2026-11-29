@@ -76,7 +76,7 @@ describe("the car on the wire", () => {
   }, timeLimit(60_000));
 
   it("is laid out as designed: the mover is 31 bytes and the car 35, the car's fields at their offsets", () => {
-    expect([MOVER_BYTES, CAR_BYTES, WALK_PROTOCOL]).toEqual([31, 35, 5]);
+    expect([MOVER_BYTES, CAR_BYTES, WALK_PROTOCOL]).toEqual([31, 35, 6]);
     const bytes = encodeWalkSnapshot(snap);
     const v = new DataView(bytes);
     const mover1 = 10 + MOVER_BYTES;
@@ -362,7 +362,7 @@ describe("a joined driver's replay", () => {
     // Without the debt the replay would take one step more than the host did.
     const { predicted: naive } = pair();
     reconcile(naive, { ...snapshot, cars: [{ ...(snapshot.cars[0] as Car), owed: 0 }] }, commands);
-    // The car is a step apart from the host's: not where it is, and within a tick or two of travel at the speed it has (at 15 m/s the drive's last bends turn the car from due north, so which side of the host it lies on is not z's to tell).
+    // The car is a step apart from the host's: not where it is, and within a tick or two of travel at the speed it has (at 30 m/s the drive's last bends turn the car from due north, so which side of the host it lies on is not z's to tell).
     const hostEnd = host.state.cars[0] as Car;
     const naiveEnd = naive.state.cars[0] as Car;
     const apart = Math.hypot(naiveEnd.x - hostEnd.x, naiveEnd.z - hostEnd.z);
