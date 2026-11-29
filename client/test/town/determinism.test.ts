@@ -55,9 +55,9 @@ describe("the plan is deterministic", () => {
   it("pins three plans by digest (a change means raising TOWN_GEN)", () => {
     expect(TOWN_GEN).toBe(26);
     expect({ 20261121: digest(townFor(20261121).plan), 1: digest(townFor(1).plan), 7: digest(townFor(7).plan) }).toEqual({
-      20261121: "1ba5c587",
-      1: "97ad24fa",
-      7: "b5d81e73",
+      20261121: "7bc45986",
+      1: "04769fff",
+      7: "53aaf1bd",
     });
   });
 
@@ -65,9 +65,9 @@ describe("the plan is deterministic", () => {
   // seed, with `version`, `uses`, `edges`, `yards`, `props` and the junctions' new flags taken out, is what the layout, lots and buildings
   // made, whatever those stages added after. These digests were first taken at generator 6 (origin/main f09b897), before any of those existed,
   // and were taken again at 13 (4674c34c, b46785b3, 7e9ee956 were version 6's): the town-size change moved the layout, the lots and the buildings
-  // themselves, so what they pin now is the plan's own part at 13, and the stages above it still add nothing to it. They were taken again at 25 (1ff43796, 81eb4d1e, 1dfcfc61 were version 13's through 24's): the downtown moved the districts, the lots and the buildings, and `places`, which the business stage makes, is taken out with the rest of what it makes. And again at 26 (337ecf0f, af840590, c66962aa were version 25's): the downtown shrank to what it holds, the highway's strip moved to the town's end, the school and the hospital to the hill, and the buildings are built up; `plan.downtownEdge` is the layout's.
+  // themselves, so what they pin now is the plan's own part at 13, and the stages above it still add nothing to it. They were taken again at 25 (1ff43796, 81eb4d1e, 1dfcfc61 were version 13's through 24's): the downtown moved the districts, the lots and the buildings, and `places`, which the business stage makes, is taken out with the rest of what it makes. And again at 26 (337ecf0f, af840590, c66962aa were version 25's; the downtown of 26 keeps the blocks the old plan's shops and dock needed, minus the strip's, and holds more shops): the downtown shrank to what it holds, the highway's strip moved to the town's end, the school and the hospital to the hill, and the buildings are built up; `plan.downtownEdge` is the layout's.
   it("changes nothing earlier in the plan: with its new fields removed it is what the layout, lots and buildings made", () => {
-    const BEFORE: Record<number, string> = { 20261121: "093dde09", 1: "c723b63e", 7: "82062ba4" };
+    const BEFORE: Record<number, string> = { 20261121: "c59aaf37", 1: "65087d2b", 7: "d77b8c21" };
     for (const seed of [20261121, 1, 7]) {
       const rest: Record<string, unknown> = { ...townFor(seed).plan };
       delete rest.version;

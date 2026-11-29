@@ -87,7 +87,8 @@ describe("the plan's SVG", () => {
     const units = plan.uses.flatMap((u) => u.units);
     // The game's town holds fewer units since its business street was shortened: it was 40.
     expect(units.length).toBeGreaterThan(30);
-    for (const colour of Object.values(UNIT_STROKE)) expect(svg).toContain(`stroke="${colour}" stroke-width="1.1"`);
+    // (Every state the town's units are in: the main city is busy, so the played town has no boarded unit now.)
+    for (const state of new Set(units.map((u) => u.state))) expect(svg).toContain(`stroke="${UNIT_STROKE[state]}" stroke-width="1.1"`);
     expect((svg.match(/stroke="#ffffff" stroke-width="0.7"/g) ?? []).length).toBeGreaterThanOrEqual(units.length);
     const esc = (t: string): string => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     expect(svg).toContain(".zoomed .unit-names");

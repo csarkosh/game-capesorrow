@@ -1077,6 +1077,10 @@ export function layoutPort(site: TownSite, history: History, names: TownNames, r
   const compassDistrict = (cp: CompassPiece, site_: "mill" | "terminal" | null): District => {
     if (site_ === "mill") return "mill";
     if (site_ === "terminal") return "waterfront";
+    // The strip the old rule drew along the highway: it stands in the downtown's budget while that grows (`downtown.ts`), and is `planStrip`'s after.
+    let nearHwy = Infinity;
+    for (const q of cp.poly) nearHwy = Math.min(nearHwy, Math.abs(q.x - roadAt(site, q.z)));
+    if (nearHwy <= 40 && history.present.highwayStrip && chance(rngP, SIZING.STRIP_SHARE)) return "highway strip";
     return compassPlain(cp, site_);
   };
   for (let k = 0; k < comp.pieces.length; k++) {
@@ -1277,7 +1281,7 @@ export function layoutPort(site: TownSite, history: History, names: TownNames, r
   });
 
   // The downtown: the blocks that hold every business, and what each block is (`downtown.ts`).
-  const dt = planDowntown({ site, history, blocks, meta, streets, plain, centre: coreCentre, quay: { a: quay.a, b: quay.b } });
+  const dt = planDowntown({ site, history, blocks, meta, streets, plain, centre: coreCentre });
   for (const bl of blocks) {
     blocks[bl.id] = { ...bl, district: dt.districts[bl.id]! };
     meta[bl.id] = { ...meta[bl.id]!, edge: dt.edge[bl.id]! };

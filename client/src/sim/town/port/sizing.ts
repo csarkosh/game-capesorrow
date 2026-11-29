@@ -11,6 +11,8 @@
 export const SIZING = {
   // ---- How many lots the grid takes (`growth.ts`): growth stops when the blocks taken hold this many lots, whatever the block budget says.
   /** The area of block, m2, a lot takes (a block's lots are about 490 m2 of lot and a share of the alley and the corners). */
+  /** The share of the compass plat's blocks beside the highway that the downtown's lot budget counts as the strip while it grows (the strip itself is `planStrip`'s): it was 0.3, as the old strip was drawn. */
+  STRIP_SHARE: 0.3,
   LOT_AREA: 520,
   /** The lots the history's smallest budget lets the grid hold, and the lots each block of budget over the smallest adds. */
   LOTS_BASE: 330,
@@ -27,7 +29,7 @@ export const SIZING = {
   /** (It was 0.88; the downtown shrank and left old-plat blocks to houses, so that more of the streets keep a building within 20 m.) */
   FILL: 0.92,
   /** Past a random cap in this range, houses thin out, one a lot (it was 330 to 430, over a town that held about 300). */
-  HOUSE_CAP: [340, 420] as readonly [number, number],
+  HOUSE_CAP: [390, 470] as readonly [number, number],
   /** The weight of a tavern among the core's and the dock's building kinds (it was 6 and 25 of about 100 each), and of a tavern's trade in the dock's bays (it was 1.5). */
   TAVERN_CORE: 1.2,
   TAVERN_DOCK: 7,
@@ -58,8 +60,6 @@ export const SIZING = {
   /** The highway joins blocks too: a block is beside it within this far of its centre line, and two blocks across it are neighbours within this far apart, metres (the railroad's corridor and the highway lie between). */
   DT_BESIDE_HIGHWAY: 45,
   DT_LINK_HIGHWAY: 60,
-  /** A block of the downtown stands within this of the quay's line, metres (the dock block or the core's row by it); where none does, the neighbouring block nearest the quay joins. */
-  DT_QUAY: 40,
   /** A block of fewer m2 than this is never added to the downtown (a sliver the land left). */
   DT_MIN_AREA: 1500,
   /**
@@ -76,11 +76,9 @@ export const SIZING = {
   DT_STRIP_OCC: 0.85,
   /** The share of a downtown block's lots built, at the least (a vacant or boarded building counts); it was 0.65, and its outer blocks were built at 0.7 of the core's chance. */
   DT_BUILT: 0.85,
-  /** The most of the core's shops that stand vacant, whatever the history's share says (a town's centre is busy); the vacancy the cap takes off is given to the downtown's outer blocks and then to the dock. */
-  DT_VACANT_CAP: 0.12,
-  /** The most of the outer blocks' shops, and of the dock's, that the vacancy taken off the core fills: a town whose history leaves 40 percent of its shops empty has them in the outer blocks and on the dock (where the dock has few shops, all of them). */
-  DT_VACANT_EDGE: 0.75,
-  DT_VACANT_DOCK: 1,
+  /** The main city is not a dying one: the most of the core's shops that stand vacant, whatever the history's share says, and the most of an outer block's shops, of the dock's and of the whole downtown's (buildings and unit bays). What the history's share would add is not built vacant. */
+  DT_VACANT_CAP: 0.1,
+  DT_VACANT_ALL: 0.15,
   /** The core's storefronts and taverns stand 1, 2, 3 or 4 storeys by these weights (the dock keeps the old rule); the hotel stands 4 to 6, an apartment or boarding house of the downtown 3 to 4. */
   DT_SHOP_STOREYS: [[1, 1], [2, 4], [3, 4], [4, 2]] as readonly (readonly [number, number])[],
   DT_HOTEL_STOREYS: [4, 6] as readonly [number, number],
@@ -91,12 +89,12 @@ export const SIZING = {
   TOWN_CAP: 296,
   /** ... and no more than this many are taken down (a larger town stays larger). */
   TOWN_CAP_MOST: 8,
-  DT_LODGING_MIN: 8,
-  DT_APARTMENT_MIN: 8,
+  DT_LODGING_MIN: 3,
+  DT_APARTMENT_MIN: 3,
   /** The weights of a boarding house, a shop and an apartment among the kinds of an outer block of the downtown: no house and no garage stands there (a house was a third of its buildings). */
   DT_EDGE_BOARDING: 8,
-  DT_EDGE_SHOP: 40,
-  DT_EDGE_APARTMENT: 45,
+  DT_EDGE_SHOP: 50,
+  DT_EDGE_APARTMENT: 38,
   /** The weight of a boarding house among the kinds of a block of the downtown. */
   DT_BOARDING: 3,
   /** The weight of an apartment among the kinds of an inner block (a shop is 86): on a lot of 12 m or more. */

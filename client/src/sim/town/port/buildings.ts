@@ -638,15 +638,16 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
         if (shop) convert(shop, "boarding house", int(rng, SIZING.DT_HOUSING_STOREYS[0], SIZING.DT_HOUSING_STOREYS[1]));
       }
     }
-    // Lodging and apartments of the downtown are not fewer than `DT_LODGING_MIN` and `DT_APARTMENT_MIN`: shops of its outer blocks, then of the rest, are made them.
+    // The downtown holds at least `DT_LODGING_MIN` lodging buildings (the hotel and boarding houses) and `DT_APARTMENT_MIN` buildings with flats (apartment buildings and the shops with flats over them): a shop is made one only where it holds fewer, vacant shops of its outer blocks first.
     const edgeOf = (d: Draft): number => (layout.meta[lots[d.lot]!.block]!.edge ? 2 : 0);
     const have = (ks: readonly BuildingKind[]): number => kept.filter((d) => inDown(d) && ks.includes(d.kind) && d.state !== "ruin").length;
+    const flats = (): number => kept.filter((d) => inDown(d) && d.state !== "ruin" && (d.kind === "apartment" || (SHOP_KINDS.includes(d.kind) && d.storeys >= 2))).length;
     while (have(LODGING) < SIZING.DT_LODGING_MIN) {
       const shop = shopToConvert((d) => edgeOf(d) + (d.kind === "storefront" ? 1 : 0));
       if (!shop) break;
       convert(shop, "boarding house", int(rng, SIZING.DT_HOUSING_STOREYS[0], SIZING.DT_HOUSING_STOREYS[1]));
     }
-    while (have(["apartment"]) < SIZING.DT_APARTMENT_MIN) {
+    while (flats() < SIZING.DT_APARTMENT_MIN) {
       const shop = shopToConvert((d) => edgeOf(d) + (d.kind === "storefront" ? 1 : 0));
       if (!shop) break;
       convert(shop, "apartment", int(rng, SIZING.DT_HOUSING_STOREYS[0], SIZING.DT_HOUSING_STOREYS[1]));
@@ -680,27 +681,22 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
     }
   }
 
-  // The core's vacancy: the share of its storefronts the present layer says stand empty, capped at `DT_VACANT_CAP` (a town's centre is busy). What the cap takes off is not lost: the same number of
-  // vacant buildings is given to the downtown's outer blocks (at most `DT_VACANT_EDGE` of their shops) and then to the dock (at most `DT_VACANT_DOCK` of its shops, those the draws left standing open), so the history still shows at the edges.
+  // The main city is busy: nothing of the downtown is a ruin, and its shops stand vacant at the history's share capped at `DT_VACANT_CAP` in the core and at `DT_VACANT_ALL` in an outer block and on the dock (so the whole
+  // downtown is at most `DT_VACANT_ALL`). What the history's share would add beyond that is not built vacant, and is not given to another block.
   {
+    const dtOf = (d: Draft): boolean => d.lot >= 0 && layout.downtown.includes(lots[d.lot]!.block);
+    for (const d of kept) if (dtOf(d) && !d.keep && !guarded.includes(d)) d.state = "open";
     const shopsOf = (f: (d: Draft) => boolean): Draft[] => kept.filter((d) => d.lot >= 0 && !d.keep && !guarded.includes(d) && SHOP_KINDS.includes(d.kind) && f(d));
-    const inner = shopsOf((d) => blocks[lots[d.lot]!.block]!.district === "core" && !layout.meta[lots[d.lot]!.block]!.edge);
-    const outer = shopsOf((d) => blocks[lots[d.lot]!.block]!.district === "core" && layout.meta[lots[d.lot]!.block]!.edge);
-    const dock = shopsOf((d) => blocks[lots[d.lot]!.block]!.district === "dock");
-    const total = Math.round(inner.length * history.present.vacantShare);
-    const onCore = Math.min(total, Math.floor(inner.length * SIZING.DT_VACANT_CAP));
-    const order = shuffled(rng, inner);
-    for (let i = 0; i < order.length; i++) order[i]!.state = i < onCore ? "vacant" : "open";
-    let rest = total - onCore;
-    const give = (list: Draft[], share: number): void => {
-      const room = Math.floor(list.length * share) - list.filter((d) => d.state === "vacant").length;
-      const open = shuffled(rng, list.filter((d) => d.state !== "vacant" && d.state !== "ruin"));
-      for (let i = 0; i < Math.min(rest, room, open.length); i++) open[i]!.state = "vacant";
-      rest -= Math.max(0, Math.min(rest, room, open.length));
-    };
-    for (const d of outer) d.state = "open";
-    give(outer, SIZING.DT_VACANT_EDGE);
-    give(dock, SIZING.DT_VACANT_DOCK);
+    const groups: [Draft[], number][] = [
+      [shopsOf((d) => blocks[lots[d.lot]!.block]!.district === "core" && !layout.meta[lots[d.lot]!.block]!.edge), SIZING.DT_VACANT_CAP],
+      [shopsOf((d) => blocks[lots[d.lot]!.block]!.district === "core" && layout.meta[lots[d.lot]!.block]!.edge), SIZING.DT_VACANT_ALL],
+      [shopsOf((d) => blocks[lots[d.lot]!.block]!.district === "dock"), SIZING.DT_VACANT_ALL],
+    ];
+    for (const [list, cap] of groups) {
+      const n = Math.min(Math.round(list.length * history.present.vacantShare), Math.floor(list.length * cap));
+      const order = shuffled(rng, list);
+      for (let i = 0; i < order.length; i++) order[i]!.state = i < n ? "vacant" : "open";
+    }
   }
 
   // ---- Piers, and the sheds on piles at their ends, where the layout found water for them: from the quay and from the flats' shore.

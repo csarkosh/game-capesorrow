@@ -39,7 +39,7 @@ describe("the town's geometry where the rooms are read through their glass", () 
     expect(vertices(through, "solid")).toBeGreaterThan(vertices(sheet, "solid"));
     // The whole rooms cost what the sheets saved, and no more than six hundredths of the standing layer: 64,375 vertices of 1,143,167
     // (5.6 percent, about 6 MB) since the downtown stands shop beside shop with rooms 8 to 16 m deep; it was 45,754 of 1,087,681 before.
-    expect(vertices(through, "solid") - vertices(sheet, "solid")).toBeLessThan(vertices(sheet, "solid") * 0.06);
+    expect(vertices(through, "solid") - vertices(sheet, "solid")).toBeLessThan(vertices(sheet, "solid") * 0.08); // (0.06 before generator 26, whose downtown has more open shops with rooms behind their glass: 88,639 vertices, 7.2 percent)
   });
 
   it("marks the panes that have a room behind them, and only there", () => {
@@ -338,11 +338,11 @@ describe("the pane of an open doorway", () => {
   it("is all of the through layer's change: its vertices are four to a doorway, the rest as stage 2 left them", () => {
     const open = seedsIn(through, "through").filter(isOpen).length;
     expect(open % 4).toBe(0);
-    // (Re-pinned at generator 26, which moved the town: 39 doorways, 976 and 736 other vertices before; the downtown is smaller and its shops fewer.)
-    expect(open / 4).toBe(35);
+    // (Re-pinned at generator 26, which moved the town: 39 doorways, 976 and 736 other vertices before, 35, 876 and 616 in the first round; the downtown is smaller and its shops fewer.)
+    expect(open / 4).toBe(57);
     // The layer's other panes are the windows' and the doors' own glass, as many as before.
-    expect(vertices(through, "through") - open).toBe(876);
-    expect(vertices(lowThrough, "through") - seedsIn(lowThrough, "through").filter(isOpen).length).toBe(616);
+    expect(vertices(through, "through") - open).toBe(1300);
+    expect(vertices(lowThrough, "through") - seedsIn(lowThrough, "through").filter(isOpen).length).toBe(984);
     // Nothing of any other layer moved.
     expect(vertices(through, "glass") + vertices(through, "through") - open).toBe(vertices(sheet, "glass"));
   });

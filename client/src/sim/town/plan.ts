@@ -7,12 +7,13 @@
  * the recipe (`recipes.ts`) supplies each step.
  */
 import { bbox, contains, lerpVec, segCross, segSegDist, type Poly, type Vec } from "./geom.js";
+import { buildingClear, footprint } from "./railKeepOut.js";
 import { RAIL_OFFSET } from "./rail.js";
 import { wetRuns } from "./port/spur.js";
 import { mainLineOf } from "./railLine.js";
 import { shoreAt } from "./shore.js";
 import { CROSSING_MIN_SIN } from "./railCrossings.js";
-import { cutBlock, type LotDraft } from "./lots.js";
+import { cutBlock, fitRect, lotExtents, type LotDraft } from "./lots.js";
 import { makeNames } from "./names.js";
 import { stageRng } from "./rng.js";
 import { ensureMunicipal, placesOf } from "./port/places.js";
@@ -98,6 +99,7 @@ export function planTown(site: TownSite, kind: TownKind): TownPlan {
   // Landmarks reserve their places before the lots are cut.
   const lmPlan = recipe.landmarkPlan(site, layout, history, streams.landmarks);
 
+  const downtownTracks = [mainLineOf(site), ...layout.spurs.map((sp) => sp.points)];
   // Lots, and the alleys between them.
   const lots: Lot[] = [];
   const drafts: LotDraft[] = [];
@@ -110,6 +112,16 @@ export function planTown(site: TownSite, kind: TownKind): TownPlan {
     // An alley only runs through a plain four-cornered block: where a block is cut oblique its alley would end on no street.
     const cut = cutBlock(block.polygon, meta.frame, rule, block.polygon.length === 4 ? plat.alley : null, streams.lots, res);
     for (const d of cut.lots) {
+      // A lot of the downtown that no building can stand on is not cut (a block holds lots it can build on, so that 85 percent of them stand built): where not even the smallest building the buildings stage tries fits it
+      // clear of the railroad's track.
+      if (layout.downtown.includes(block.id) && d.role === null) {
+        const e = lotExtents(d);
+        const W = e.sb - e.sa;
+        const D = e.tb - e.ta;
+        const front0 = { x: d.T.x * d.frontSign, z: d.T.z * d.frontSign };
+        const clear = (f: { centre: Vec; halfS: number; halfT: number }): boolean => buildingClear(downtownTracks, footprint(f.centre, d.swap ? f.halfT : f.halfS, d.swap ? f.halfS : f.halfT, meta.bearing, front0, "storefront"));
+        if ([[W - 0.2, D * 0.8], [W * 0.6, D * 0.5], [W * 0.35, D * 0.3]].every(([w, dd]) => fitRect(d, { width: w!, depth: dd!, setback: 0 }, clear) === null)) continue;
+      }
       lots.push({
         id: lots.length,
         block: block.id,

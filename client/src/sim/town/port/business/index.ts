@@ -98,7 +98,7 @@ export function planUses(input: BizInput, townRng: Rng): BuildingUse[] {
   };
   const vacantShare = history.present.vacantShare;
   /** The share of a core building's bays that stand empty: the history's, capped (a town's centre is busy; `buildings.ts` gives the rest to the outer blocks and the dock). */
-  const bayVacancy = (district: string): number => (district === "core" ? Math.min(vacantShare, SIZING.DT_VACANT_CAP) : vacantShare);
+  const bayVacancy = (district: string): number => (district === "core" ? Math.min(vacantShare, SIZING.DT_VACANT_CAP) : district === "dock" ? Math.min(vacantShare, SIZING.DT_VACANT_ALL) : vacantShare);
   const lmOf = (id: number): Landmark | null => landmarks.find((l) => l.building === id) ?? null;
 
   // ---- Pass A: fronts, bays, states.

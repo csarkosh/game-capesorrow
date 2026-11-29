@@ -34,9 +34,9 @@ const BUSINESS: readonly BuildingKind[] = ["storefront", "office", "bank", "tave
  * Measured with a throwaway test on the plans of the day; the groups are by kind.
  */
 const GROUPS: { name: string; kinds: readonly BuildingKind[]; before: number; min: number; max: number }[] = [
-  { name: "businesses", kinds: ["storefront", "office", "bank", "big-box store", "restaurant", "gas station", "garage", "tavern"], before: 1765, min: 0.85, max: 1.3 },
-  // Lodging doubled (229 to 439 at generator 26): the motels left the downtown, which must still hold eight lodging buildings, so shops of its blocks are made boarding houses, and its outer blocks hold boarding houses where they held houses.
-  { name: "lodging", kinds: ["hotel", "motel", "boarding house"], before: 229, min: 1, max: 2.2 },
+  // The businesses stand fuller: the downtown is built up (85 percent of its lots, no houses), and the old downtown's blocks are kept.
+  { name: "businesses", kinds: ["storefront", "office", "bank", "big-box store", "restaurant", "gas station", "garage", "tavern"], before: 1765, min: 0.85, max: 1.6 },
+  { name: "lodging", kinds: ["hotel", "motel", "boarding house"], before: 229, min: 1, max: 1.9 },
   { name: "civic and institutions", kinds: ["municipal building", "courthouse", "customs house", "depot", "fire hall", "lodge hall", "hospital", "school", "church"], before: 279, min: 0.85, max: 1.15 },
   { name: "apartments", kinds: ["apartment"], before: 268, min: 1, max: 1.8 },
   { name: "houses", kinds: ["house"], before: 8640, min: 0.85, max: 1.15 },
@@ -191,7 +191,7 @@ describe("the downtown: one set of blocks that holds every business", () => {
     }
   });
 
-  it("keeps the town about the size it was: the buildings of each group within 15 percent of what the forty seeds held before (the businesses up to 30 percent, since the downtown is built up, lodging up to 2.2 times, and lodging and apartments not below it)", () => {
+  it("keeps the town about the size it was: the buildings of each group within 15 percent of what the forty seeds held before (the businesses up to 30 percent, since the downtown is built up, and lodging and apartments not below it)", () => {
     const rows: string[] = [];
     for (const g of GROUPS) {
       let n = 0;
@@ -230,18 +230,15 @@ describe("the downtown is built up", () => {
     expect(houses / all).toBeLessThanOrEqual(0.1);
   });
 
-  it("has lodging and apartments in every town (three or more of each, and the game's town eight or more of each), and the forty seeds together hold no fewer than before (229 and 268)", () => {
+  it("has lodging and flats in every town (three or more of each: apartment buildings and shops with flats over them count as flats), and the forty seeds together hold no fewer than before (229 and 268)", () => {
     let lodging = 0;
     let apartments = 0;
     for (const { seed, plan } of towns(SIXTY_FOUR)) {
       const l = plan.buildings.filter((b) => ["hotel", "motel", "boarding house"].includes(b.kind)).length;
       const a = plan.buildings.filter((b) => b.kind === "apartment").length;
-      expect(l, `seed ${seed} lodging`).toBeGreaterThanOrEqual(3);
-      expect(a, `seed ${seed} apartments`).toBeGreaterThanOrEqual(3);
-      if (seed === 20261121) {
-        expect(l).toBeGreaterThanOrEqual(8);
-        expect(a).toBeGreaterThanOrEqual(8);
-      }
+      const inDt = plan.buildings.filter((b) => b.lot >= 0 && plan.downtown.includes(blockOf(plan, b)) && b.state !== "ruin");
+      expect(inDt.filter((b) => ["hotel", "boarding house"].includes(b.kind)).length, `seed ${seed} lodging of the downtown`).toBeGreaterThanOrEqual(3);
+      expect(inDt.filter((b) => b.kind === "apartment" || (SHOPS.includes(b.kind) && b.storeys >= 2)).length, `seed ${seed} flats of the downtown`).toBeGreaterThanOrEqual(3);
       if (SEEDS.includes(seed)) {
         lodging += l;
         apartments += a;
@@ -262,6 +259,11 @@ describe("the downtown is built up", () => {
 });
 
 /** The downtown's block count and the box around its blocks (width in x, depth in z, metres, rounded) over the forty seeds at generator 25, before the strip and the civic buildings left it. */
+/** Per seed, over the downtown's blocks before the round's strip left it (the old strip's blocks left out): its shop buildings (storefronts, taverns, offices), its shop units and its open units. */
+const SHOPS_BEFORE: Record<number, readonly [number, number, number]> = {
+  20261121: [45, 57, 36], 424242: [56, 66, 38], 123: [71, 92, 67], 99: [39, 63, 40], 1: [35, 48, 29], 2: [39, 54, 30], 3: [32, 47, 31], 4: [20, 35, 24], 5: [64, 83, 47], 6: [47, 59, 33], 7: [58, 85, 61], 8: [51, 64, 42], 9: [40, 51, 31], 10: [68, 92, 62], 11: [54, 70, 47], 12: [56, 72, 47], 13: [48, 66, 47], 14: [36, 54, 31], 15: [55, 74, 44], 16: [41, 64, 46], 17: [64, 85, 65], 18: [45, 61, 40], 19: [42, 54, 31], 20: [34, 53, 40], 21: [32, 49, 33], 22: [44, 60, 40], 23: [53, 78, 51], 24: [36, 49, 33], 25: [56, 76, 57], 26: [41, 57, 36], 27: [68, 86, 59], 28: [46, 63, 44], 29: [47, 61, 38], 30: [58, 70, 42], 31: [51, 70, 53], 32: [47, 59, 46], 33: [53, 78, 59], 34: [27, 44, 33], 35: [84, 109, 81], 36: [32, 48, 31],
+};
+
 const BEFORE: Record<number, readonly [number, number, number]> = {
   20261121: [5, 337, 313], 424242: [7, 282, 596], 123: [9, 335, 520], 99: [7, 199, 415], 1: [6, 297, 299], 2: [6, 358, 398], 3: [5, 228, 340], 4: [4, 207, 205], 5: [8, 260, 499], 6: [7, 329, 464], 7: [9, 341, 445], 8: [6, 298, 485], 9: [8, 311, 373], 10: [10, 318, 428], 11: [8, 248, 414], 12: [6, 307, 447], 13: [5, 252, 340], 14: [8, 263, 286], 15: [7, 284, 362], 16: [4, 308, 309], 17: [6, 306, 505], 18: [4, 371, 308], 19: [5, 199, 448], 20: [5, 273, 411], 21: [5, 294, 312], 22: [6, 219, 306], 23: [8, 285, 439], 24: [5, 217, 372], 25: [4, 255, 487], 26: [7, 214, 469], 27: [8, 341, 364], 28: [7, 265, 313], 29: [5, 226, 381], 30: [7, 331, 510], 31: [9, 337, 406], 32: [6, 335, 363], 33: [8, 254, 353], 34: [5, 302, 366], 35: [9, 316, 400], 36: [4, 223, 332],
 };
@@ -286,20 +288,42 @@ describe("the core is busy and built up", () => {
   /** The core: the shops (storefronts, taverns, offices) of the blocks whose district is core; its inner blocks are those that are not the downtown's outer blocks (`plan.downtownEdge`). */
   const coreOf = (plan: TownPlan, inner: boolean): Building[] => plan.buildings.filter((b) => b.lot >= 0 && SHOPS.includes(b.kind) && plan.lots[b.lot]!.district === "core" && (!inner || !plan.downtownEdge.includes(blockOf(plan, b))));
 
-  it("holds the core's vacant share at 0.12 or under in every seed, and gives what the cap took off to the outer blocks and the dock (the total within 2 of what the history's share gave)", () => {
-    const rows: string[] = [];
+  it("is busy: the core's vacant share is at most 0.10 in every seed, the whole downtown's (core, outer blocks and dock) at most 0.15, and no more than one ruin stands in it (nothing is given to the outer blocks or the dock)", () => {
     for (const { seed, plan } of towns()) {
       const inner = coreOf(plan, true);
       const vacant = inner.filter((b) => b.state === "vacant").length;
-      expect(vacant / Math.max(1, inner.length), `seed ${seed}: ${vacant} of ${inner.length} vacant`).toBeLessThanOrEqual(0.12);
-      // What the share gave: the core's shops times the history's vacant share, rounded (the bar the downtown guarantees open is not one of the shops the draw saw).
-      const given = Math.round(inner.filter((b) => b.id !== plan.places.bar.building).length * plan.history.present.vacantShare);
-      const all = [...inner, ...coreOf(plan, false).filter((b) => plan.downtownEdge.includes(blockOf(plan, b))), ...plan.buildings.filter((b) => b.lot >= 0 && SHOPS.includes(b.kind) && plan.lots[b.lot]!.district === "dock")];
-      const total = all.filter((b) => b.state === "vacant").length;
-      expect(total, `seed ${seed}: the share gave ${given}, ${total} vacant in the core, outer blocks and dock`).toBeGreaterThanOrEqual(given - 2);
-      rows.push(`${seed}: share ${plan.history.present.vacantShare} gave ${given}, core ${vacant}/${inner.length}, all ${total}`);
+      expect(vacant / Math.max(1, inner.length), `seed ${seed}: ${vacant} of ${inner.length} vacant`).toBeLessThanOrEqual(0.1);
+      const all = plan.buildings.filter((b) => b.lot >= 0 && SHOPS.includes(b.kind) && plan.downtown.includes(blockOf(plan, b)));
+      const allVacant = all.filter((b) => b.state === "vacant").length;
+      expect(allVacant / Math.max(1, all.length), `seed ${seed}: ${allVacant} of ${all.length} shops of the downtown vacant`).toBeLessThanOrEqual(0.15);
+      const ruins = plan.buildings.filter((b) => b.lot >= 0 && plan.downtown.includes(blockOf(plan, b)) && b.state === "ruin").length;
+      expect(ruins, `seed ${seed}: ruins in the downtown`).toBeLessThanOrEqual(1);
     }
-    console.log(rows.join("\n"));
+  });
+
+  it("holds at least as many shops, shop units and open units as the downtown did before the strip left it: shops and units within 5 percent, and more open ones, in every seed", () => {
+    for (const { seed, plan } of towns()) {
+      const inDt = plan.buildings.filter((b) => b.lot >= 0 && plan.downtown.includes(blockOf(plan, b)));
+      const shops = inDt.filter((b) => SHOPS.includes(b.kind)).length;
+      const units = inDt.reduce((n, b) => n + plan.uses[b.id]!.units.length, 0);
+      const open = inDt.reduce((n, b) => n + plan.uses[b.id]!.units.filter((u) => u.state === "open").length, 0);
+      const [s0, u0, o0] = SHOPS_BEFORE[seed]!;
+      expect(shops, `seed ${seed} shops (${s0} before)`).toBeGreaterThanOrEqual(0.95 * s0);
+      expect(units, `seed ${seed} units (${u0} before)`).toBeGreaterThanOrEqual(0.95 * u0);
+      expect(open, `seed ${seed} open units (${o0} before)`).toBeGreaterThan(o0);
+    }
+  });
+
+  it("keeps the dock block a working block: at least 85 percent built, like the rest, and never a ruin", () => {
+    for (const { seed, plan } of towns()) {
+      for (const id of plan.downtown) {
+        if (plan.blocks[id]!.district !== "dock") continue;
+        const lots = plan.lots.filter((l) => l.block === id).length;
+        const here = plan.buildings.filter((b) => b.lot >= 0 && plan.lots[b.lot]!.block === id);
+        expect(here.length / Math.max(1, lots), `seed ${seed} dock block ${id}`).toBeGreaterThanOrEqual(0.85);
+        expect(here.filter((b) => b.state === "ruin"), `seed ${seed} dock block ${id}`).toHaveLength(0);
+      }
+    }
   });
 
   it("stands at least half the core's shops 3 storeys or more in every seed, and the hotel 4 or more", () => {

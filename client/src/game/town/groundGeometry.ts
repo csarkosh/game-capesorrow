@@ -38,8 +38,8 @@ export const STALL_CLEAR = 1.5;
 const UP: Vec3 = [0, 1, 0];
 /** A piece of a patch lies in one plane, which follows the ground under its middle to this cosine (the 0.95 is 18 degrees) or is cut in two, to this depth, until under this many metres across. */
 const PATCH_FOLLOWS = 0.96;
-const PATCH_SPLIT_DEPTH = 4;
-const PATCH_SPLIT_LEAST = 1.5;
+const PATCH_SPLIT_DEPTH = 7;
+const PATCH_SPLIT_LEAST = 0.8;
 
 /** The patch's colour for a district. */
 export function patchColour(d: District): Rgb {
