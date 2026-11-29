@@ -324,7 +324,7 @@ The works of others that Port Ashton itself carries: the town's texture sets (`t
 - **Author:** DJMaesen
 - **Licence:** CC-BY-4.0
 - **URL:** https://sketchfab.com/3d-models/first-person-arms-e3c42c05b22944e5839deb8e003f0987
-- **Modified:** the right arm posed gripping a torch and the left relaxed, each with its skin baked into a static mesh (the fingers and the wrist turned), cut at the elbow, the texture maps reduced to 1024 px and re-encoded as WebP, the second texture coordinates dropped; a small tile of the jacket's normal map reused for the grain of the watch strap
+- **Modified:** the right arm posed with a 3D animation package's own bones gripping a torch (the armature's own bones, IK on the fingers and thumb, the deformation applied) and the left relaxed, each with its skin baked into a static mesh (the fingers and the wrist turned), cut at the elbow, the texture maps reduced to 1024 px and re-encoded as WebP, the second texture coordinates dropped; a small tile of the jacket's normal map reused for the grain of the watch strap
 
 ## hand.torch
 

@@ -1,14 +1,15 @@
 #!/usr/bin/env python3 -I
 """Builds the first person arms' models from three downloaded works, in the manner of `build.py` beside it.
 
-    python3 -I tools/models/buildHands.py [--sources DIR] [--out DIR] [--encoder SCRIPT] [--check]
+    python3 -I tools/models/buildHands.py [--sources DIR] [--out DIR] [--encoder SCRIPT] [--posed FILE] [--check]
 
 It reads (only) three binary glTF files under the sources folder: a pair of arms in leather jacket sleeves and fingerless gloves, a tactical torch and a smart
 watch (the folders' first characters are in `SOURCES`). It writes `hand.right.glb`, `hand.left.glb` and `hands.json` (the manifest: sizes, SHA-256, counts, credit ids
 and the numbers the game places things by) into the output folder. The models are read as data: no code in them is run, and nothing is written to the sources.
 
-* `hand.right.glb`: the right forearm and hand posed gripping the torch, with the torch in the grip, as one static (unskinned) file. The skin is baked here, by
-  linear blend skinning in numpy from the joints' pose, the file's inverse bind matrices and its weights.
+* `hand.right.glb`: the right forearm and hand posed gripping the torch, with the torch in the grip, as one static (unskinned) file. The arm is posed in a 3D animation package by
+  a script kept outside the repository with the encoder (`POSE_SCRIPT`: the arms' own armature, IK constraints on the fingers and thumb with targets on the barrel's surface, the armature's deformation
+  applied), which writes an intermediate file (`POSED`, outside the repository) that this reads, carries the sleeve on from, and textures.
 * `hand.left.glb`: the left forearm and hand relaxed, as when a wrist is turned up to read a watch, with the watch on the back of the wrist and a brown
   leather strap of our own making in place of the watch's bracelet.
 
@@ -67,10 +68,6 @@ DATA_SIZE = 512
 # Sizes, metres. The arms' file is in centimetres, near enough (a forearm there is 24 long).
 ARMS_UNIT = 0.01
 TORCH_LENGTH = 0.24
-# How much thicker than the catalogue's torch the barrel is made (its radius only, the head and bezel in proportion; the length is `TORCH_LENGTH`): a heavy duty torch, which the fingers wrap and hide behind.
-TORCH_GIRTH = 1.5
-# How much of the barrel's added radius the axis is moved out from the knuckles by (1 keeps the knuckles as far from the barrel's surface as they were).
-ABOVE_FOLLOW = 1.0
 WATCH_CASE = 0.045
 # The watch is sized from the wrist: its case is WATCH_FIT times the width of the arm under it (the silhouette across the forearm at the watch: the sleeve's end or the glove's
 # cuff), `big` times a 45 mm case (about life size on this arm), and the strap's width and thickness follow it; the strap's path round the sleeve is the sleeve's own. The case stands
@@ -218,41 +215,18 @@ class Arms:
         return out, nout
 
 
-# ---- poses -------------------------------------------------------------------------------------------------------------------------
-# Every angle in radians and every length in the arms' own unit (about a centimetre). Set by eye against the owner's reference.
-
-GRIP = dict(
-    barrel_radius=2.0 * TORCH_GIRTH,  # the torch's grip, in the arms' unit (its knurled barrel is 1.99 at 24 cm)
-    finger_half=0.95,  # half a finger's thickness: a finger's middle line lies this far outside the barrel
-    along=-2.0,  # where the barrel's axis lies from the knuckle line toward the wrist (negative is toward the wrist), and
-    above=5.0 + 2.0 * (TORCH_GIRTH - 1.0) * ABOVE_FOLLOW,  # how far out of the hand's back-to-front middle (the knuckles' level) along the palm's normal: the palm's face is 3.5 to 4.8 out
-    hold_z=-3.9,  # the torch's own z (the source's unit) that lies at the middle of the knuckles: how far down the barrel the fist is
-    cock=0.0,  # the wrist's turn toward the little finger (ulnar deviation)
-    roll=0.0,  # the turn of the whole hand and torch about the torch's axis, to the frame's +y (see right_hand)
-    thumb_angle=0.35,  # where the thumb lies round the barrel: 0 is straight out from the palm over the top, positive toward the fingers
-    thumb_reach=1.35,  # how far outside the barrel the thumb's middle line lies
-)
-# The torch can be turned in the grip, about the point of its axis under the middle finger: `yaw` toward the file's -x, `pitch` toward the back of the hand (+y), in degrees, in the right file's frame
-# (z along the barrel, y out of the back of the hand); the fingers are curled again round the turned barrel and the thumb follows part of the way, and `hands.json` gives the lens and the axis the torch ends with.
-# It is 0, 0 now: the torch points straight away from the viewer by posing the whole hand for it (the wrist cocked 1.55 rad, the forearm nearly in line behind the fist, the fist toward the tail end at `hold_z`, the hold in `handPose.ts`), and a turn in the grip
-# past about 30 degrees cannot be gripped cleanly.
-# How far (radians) a finger's joints may be curled again from where they lay round the straight barrel, and what a radian of change costs against the distance to the turned barrel.
-RECURL_WINDOW = 0.6
-RECURL_COST = 0.2
-THUMB_FOLLOW = 0.5
-TORCH_IN_GRIP = dict(yaw=0.0, pitch=0.0)
-# The angle (degrees) at which the barrel crosses the hand, turned from the knuckle line in the palm's plane.
-GRIP_OBLIQUE = 45.0
+# Every angle in radians and every length in the arms' own unit (about a centimetre). The left hand's relaxed pose is set by eye against the owner's reference; the right hand is
+# posed by the script `POSE_SCRIPT` and read from the file that writes (`POSED`).
 RELAXED = dict(
     curl=dict(point=(0.75, 0.95, 0.5), middle=(0.8, 1.0, 0.55), ring=(0.85, 1.0, 0.55), pink=(0.9, 1.05, 0.55)),
     thumb=(0.25, 0.2, 0.1),
     watch_at=21.0,  # the watch's middle along the forearm from the elbow (the unit), over the sleeve's narrow end
 )
+TORCH_IN_GRIP = dict(yaw=0.0, pitch=0.0)
 # The left sleeve comes toward the eye (the arm is held across the front of the body): past 6 cm along the forearm it is at the near plane, so it is cut there and capped at once.
 FOREARM_CUT_LEFT = 6.0
 SLEEVE_RUN_LEFT = (1.5, 3.0)
 SLEEVE_RUN = (1.0, 3.0, 5.0, 6.5)  # the sleeve's end is carried on by rings this far (the arms' unit) along the forearm's own line, as one closed tube
-FOREARM_CUT = 10.0  # the right sleeve is cut this far from the elbow's place along the forearm (the wrist is at 24): the forearm comes at the eye, and past about 7 cm behind the wrist it is at the near plane
 
 
 def swing(u, v):
@@ -289,39 +263,6 @@ def hand_frame(arms, side):
     return dict(wrist=w, knuckles=k, f=f, a=a, n=n, curl_sign=curl_sign)
 
 
-def fit_finger(p1, p2, p3, tip, axis, sign, centre, radius, cyl=None, near=None, window=0.0):
-    """The three curl angles that lay a finger's middle line round a barrel: its joints and the points along its bones are brought to `radius` from the
-    barrel's axis (through `centre`, along `cyl`, which is `axis` where the barrel lies square to the fingers' hinge), a grid search over the angles with a light preference for less curl."""
-    cyl = axis if cyl is None else cyl
-    best = (1e18, (0, 0, 0))
-    grids = (np.arange(0.1, 1.75, 0.05), np.arange(0.2, 2.0, 0.05), np.arange(0.0, 1.5, 0.05))
-    if near is not None:
-        # Curled again as little as needed: only angles within `window` of the ones that fit the straight barrel (`near`) are tried, and the change is paid for.
-        grids = tuple(g[np.abs(g - n_) <= window] for g, n_ in zip(grids, near))
-    b1, b2, b3 = p2 - p1, p3 - p2, tip - p3
-    for t1 in grids[0]:
-        r1 = hinge(axis, sign * t1)
-        q2 = p1 + r1 @ b1
-        for t2 in grids[1]:
-            r2 = hinge(axis, sign * (t1 + t2))
-            q3 = q2 + r2 @ b2
-            for t3 in grids[2]:
-                r3 = hinge(axis, sign * (t1 + t2 + t3))
-                qt = q3 + r3 @ b3
-                cost = 0.0
-                for u, v in ((q2, q3), (q3, qt)):
-                    for s in (0.0, 0.5, 1.0):
-                        d = u + (v - u) * s - centre
-                        d = d - cyl * (d @ cyl)
-                        cost += (np.linalg.norm(d) - radius) ** 2
-                cost += 0.002 * (t1 + t2 + t3)
-                if near is not None:
-                    cost += RECURL_COST * ((t1 - near[0]) ** 2 + (t2 - near[1]) ** 2 + (t3 - near[2]) ** 2)
-                if cost < best[0]:
-                    best = (cost, (float(t1), float(t2), float(t3)))
-    return best[1]
-
-
 def finger_chain(arms, side, name):
     return [arms.joint(side, name + str(k)) for k in (1, 2, 3)]
 
@@ -337,79 +278,11 @@ def aim_chain(arms, turns, side, name, targets):
     return turns
 
 
-def right_pose(arms):
-    """The right hand's pose gripping the torch: the turns, and what the torch needs: the barrel's axis (a), a point on it, and the frame."""
-    fr = hand_frame(arms, "R")
-    f, a, n, sign = fr["f"], fr["a"], fr["n"], fr["curl_sign"]
-    g = GRIP
-    turns = {}
-    # The wrist turns toward the little finger: the knuckle line then lies across the forearm at less than a right angle.
-    wrist = arms.joint("R", "wrist")
-    for s in (1.0, -1.0):
-        rw = hinge(n, s * g["cock"])
-        if (rw @ f) @ a < 0:
-            break
-    turns[wrist] = rw
-    arms.pose(turns)
-    a_c, f_c, n_c = rw @ a, rw @ f, rw @ n
-    k_c = np.mean([arms.posed_place(arms.joint("R", nm + "1")) for nm in ("point", "middle", "ring", "pink")], axis=0)
-    centre = k_c + f_c * g["along"] + n_c * g["above"]
-    radius = g["barrel_radius"] + g["finger_half"]
-    # The barrel lies diagonally across the hand (`GRIP_OBLIQUE`): its axis is the knuckle line turned in the palm's plane by that angle, so that with the wrist straight the barrel crosses the forearm's line at 90 degrees
-    # less the angle. Each finger is turned the same way at its knuckle (the fingers stay stacked, no gaps), so that its hinge lies along the barrel, and is then curled round the barrel by the solver.
-    phi = math.radians(GRIP_OBLIQUE)
-    yaw = hinge(n_c, phi)
-    a_t = yaw @ a_c
-    pivot = centre
-    for nm in ("point", "middle", "ring", "pink"):
-        j1, j2, j3 = finger_chain(arms, "R", nm)
-        turns[j1] = yaw
-        arms.pose(turns)
-        p1, p2, p3 = arms.posed_place(j1), arms.posed_place(j2), arms.posed_place(j3)
-        tip = arms.posed_tip("R", nm)
-        angles = fit_finger(p1, p2, p3, tip, a_t, sign, centre, radius)
-        turns[j1] = hinge(a_t, sign * angles[0]) @ yaw
-        turns[j2] = hinge(a_t, sign * angles[1])
-        turns[j3] = hinge(a_t, sign * angles[2])
-    # The thumb lies along the barrel, its tip toward the head: three points on a line parallel to the axis at the thumb's angle round it.
-    arms.pose(turns)
-    t1, t2, t3 = finger_chain(arms, "R", "thumb")
-    p1, p2, p3 = (arms.posed_place(j) for j in (t1, t2, t3))
-    tip = arms.posed_tip("R", "thumb")
-    ang = g["thumb_angle"]
-    l1, l2, l3 = np.linalg.norm(p2 - p1), np.linalg.norm(p3 - p2), np.linalg.norm(tip - p3)
-
-    def thumb_targets(axis, at):
-        out = n_c * math.cos(ang) + f_c * math.sin(ang)
-        out = unit(out - axis * (out @ axis))
-        line0 = at + out * (g["barrel_radius"] + g["thumb_reach"])
-        d = line0 - p1
-        d_along = d @ axis
-        disc = l1 ** 2 - (d @ d - d_along ** 2)
-        s2 = -d_along + (math.sqrt(disc) if disc > 0 else 0.0)
-        q2 = line0 + axis * s2
-        return np.array([q2, q2 + axis * l2, q2 + axis * (l2 + l3)])
-
-    targets = list(thumb_targets(a_t, centre))
-    for j in (t1, t2, t3):
-        turns.pop(j, None)
-    arms.pose(turns)
-    aim_chain(arms, turns, "R", "thumb", targets)
-    return dict(turns=turns, axis=a_t, turned=a_t, pivot=pivot, centre=centre, f=f_c, n=n_c, wrist=wrist)
-
-
 # ---- the torch and the watch (the source's own parts, in their own units) ---------------------------------------------------------
 
 def read_parts(path):
     g = build.Gltf(path)
     return g, build.flatten(g)
-
-
-def torch_native(g, parts):
-    """The torch's parts as (body, glass): the body is the one big mesh, the glass the small ones at the lens end. Their long axis is z and the lens is at the high end."""
-    body = max(parts, key=lambda p: len(p["pos"]))
-    glass = [p for p in parts if p is not body]
-    return body, glass
 
 
 def merge(items):
@@ -489,121 +362,54 @@ def ring_base(base, k, n):
     return base + k * n
 
 
-def grip_report(arms, pos, dom, torch_pos, axis, pivot):
-    """How the fingers sit on the turned barrel, in millimetres: for each finger (and the thumb), how far its nearest vertex is from the barrel's surface (the gap: a finger that floats
-    off the barrel has a large one), and how far its deepest vertex is inside the barrel (the penetration: a finger through it). Both from the skinned vertices of the fingers and the
-    torch's vertices, in the arms' unit (a centimetre), so a tenth of a millimetre is a hundredth of a unit."""
-    out = {}
-    rel_t = torch_pos - pivot
-    t_axial = rel_t @ axis
-    t_radial = np.linalg.norm(rel_t - np.outer(t_axial, axis), axis=1)
-    order = np.argsort(t_axial)
-    for name in ("thumb", "point", "middle", "ring", "pink"):
-        ids = [i for i, n in enumerate(arms.names) if n.startswith("R_%s" % name)]
-        v = pos[np.isin(dom, ids)]
-        # only the vertices near the barrel: within 6 cm of the pivot
-        v = v[np.linalg.norm(v - pivot, axis=1) < 7.0]
-        if len(v) == 0:
-            out[name] = dict(gap_mm=None, penetration_mm=None)
-            continue
-        gap = np.min(np.linalg.norm(v[:, None, :] - torch_pos[None, ::6, :], axis=2), axis=1).min()
-        rel = v - pivot
-        ax_ = rel @ axis
-        rad = np.linalg.norm(rel - np.outer(ax_, axis), axis=1)
-        # the barrel's radius at each vertex's place along it: the torch's own at the nearest axial position
-        idx = np.clip(np.searchsorted(t_axial[order], ax_), 0, len(order) - 1)
-        near = t_radial[order][np.clip(idx, 0, len(order) - 1)]
-        # a window of torch vertices round that axial position gives the radius there (the largest, the knurl's crest)
-        r_here = np.array([t_radial[np.abs(t_axial - z) < 0.15].max() if (np.abs(t_axial - z) < 0.15).any() else 0.0 for z in ax_])
-        pen = float(np.max(r_here - rad)) if len(rad) else 0.0
-        out[name] = dict(gap_mm=round(float(gap) * 10 - 0.0, 2), penetration_mm=round(max(pen, 0.0) * 10, 2))
-    return out
+POSE_SCRIPT = "/Volumes/CyrusExtSSD/dayhike-lab/capesorrow-hand-preview/pose-hand-rig.py"  # kept beside the sources and the encoder, outside the repository
+POSED = os.environ.get("HAND_POSED", "/Volumes/CyrusExtSSD/dayhike-lab/capesorrow-hand-preview/posed/hand.right.posed.glb")
 
 
-def right_hand(arms, torch_path):
-    """The right forearm and hand gripping the torch, as parts in the file's frame (metres), and what the game needs of it."""
-    pose = right_pose(arms)
-    mats = arms.pose(pose["turns"])
-    pos, nrm = arms.skin(mats)
-    dom = arms.joints[np.arange(len(arms.joints)), arms.weights.argmax(1)]
-    right_ids = [i for i, n in enumerate(arms.names) if n.startswith("R_")]
-    elbow = arms.pos_of(arms.joint("R", "elbow"))
-    ax = unit(hand_frame(arms, "R")["knuckles"] - elbow)
-    along = (arms.pos - elbow) @ ax
-    on_right = np.isin(dom, right_ids) & (along >= FOREARM_CUT)
-    tri = arms.tri[on_right[arms.tri].all(axis=1)]
-    used = np.zeros(len(pos), dtype=bool)
-    used[tri.reshape(-1)] = True
-    along_used = along[used]
-    p, nr, uv, tri = used_only(pos, nrm, arms.uv, tri, ())
-    up_arm = -ax
-    p, nr, uv, tri = extend_sleeve(p, nr, uv, tri, along_used < along_used.min() + 1.2, up_arm, SLEEVE_RUN)
-    # The torch, laid in the grip: its z along the barrel's axis, the head toward the thumb.
-    g, parts = read_parts(torch_path)
-    body, glass = torch_native(g, parts)
-    scale = TORCH_LENGTH * 100.0 / float(np.ptp(body["pos"][:, 2]))
-    a_c, centre = pose["axis"], pose["centre"]
-    u = pose["n"]
-    v = np.cross(a_c, u)
-    basis = np.stack([u, v, a_c], axis=1)
-    lens_z = float(glass[0]["pos"][:, 2].mean())
+def right_hand(posed_path):
+    """The right forearm and hand gripping the torch, as parts in the file's frame (metres), and what the game needs of it. The pose is made in a 3D animation package
+    (the script `POSE_SCRIPT`, outside the repository: the arms' own armature, IK on the fingers, the armature's deformation applied) and read here from the file that
+    script writes, which is already in the file's frame (the lens at the origin, +z along the torch, +y up as held) in the arms' unit; this carries the sleeve on past
+    the cut so that no open end can show, scales to metres and lists what the manifest says of the grip."""
+    g = build.Gltf(posed_path)
+    by = {p["name"]: p for p in build.flatten(g)}
+    node = next(n for n in g.json["nodes"] if n.get("name") == "arm")
+    info = json.loads(node["extras"]["info"])
+    arm_p, torch_p = by["arm"], by["torch"]
+    glass_items = merge([by[k] for k in sorted(by) if k.startswith("torch_glass")])
+    wrist = np.array(info["wrist"], dtype=np.float64)
+    back = unit(np.array(info["back"], dtype=np.float64))
+    pos, nrm, uv, tri = arm_p["pos"], arm_p["nrm"], arm_p["uv"], arm_p["tri"]
+    along = (pos - wrist) @ back
+    near = along > along.max() - 1.2
+    cut_centre = pos[near].mean(axis=0)
+    pos, nrm, uv, tri = extend_sleeve(pos, nrm, uv, tri, near, back, SLEEVE_RUN)
+    arm = dict(name="arm", material="arm", pos=pos * ARMS_UNIT, nrm=nrm, uv=uv, tri=tri)
+    torch = dict(name="torch", material="torch", pos=torch_p["pos"] * ARMS_UNIT, nrm=torch_p["nrm"], uv=torch_p["uv"], tri=torch_p["tri"])
+    glass_part = dict(name="torch_glass", material="torch_glass", pos=glass_items["pos"] * ARMS_UNIT, nrm=glass_items["nrm"], uv=glass_items["uv"], tri=glass_items["tri"])
 
-    def lay(q, normals=False):
-        if normals:
-            return q @ basis.T
-        loc = np.stack([q[:, 0] * scale * TORCH_GIRTH, q[:, 1] * scale * TORCH_GIRTH, (q[:, 2] - GRIP["hold_z"]) * scale], axis=1)
-        return centre + loc @ basis.T
+    def mm(v):
+        return None if v is None else round(float(v), 2)
 
-    t_pos = lay(body["pos"])
-    t_nrm = lay(body["nrm"], True)
-    lens_straight = centre + a_c * ((lens_z - GRIP["hold_z"]) * scale)
-    lens_hand = lens_straight
-    g_items = merge(glass)
-    g_pos, g_nrm = lay(g_items["pos"]), lay(g_items["nrm"], True)
-    # The torch turned in the grip about the point of its axis under the middle finger (`TORCH_IN_GRIP`): the file's frame stays where it was, with its origin at the lens as it lay straight.
-    turn = swing(a_c, pose["turned"])
-    pivot = pose["pivot"]
-    t_pos = pivot + (t_pos - pivot) @ turn.T
-    g_pos = pivot + (g_pos - pivot) @ turn.T
-    t_nrm, g_nrm = t_nrm @ turn.T, g_nrm @ turn.T
-    lens_turned = pivot + turn @ (lens_straight - pivot)
-    report = grip_report(arms, pos, dom, t_pos, pose["turned"], pivot)
-    # The file's frame: origin at the lens's middle, +z along the barrel toward the head, +y from the barrel's axis out through the back of the hand (the fist is
-    # on the +y side of the torch, the forearm rising from behind it), +x completing the right handed frame.
-    yf = unit(-pose["n"])
-    xf = np.cross(yf, a_c)
-    m3 = np.stack([xf, yf, a_c], axis=1)
-    # The roll about the barrel at which the file is held: set so that, at the game's drawn axis and roll (`handPose.ts`), the forearm rises from the bottom of the view.
-    c, sn = math.cos(GRIP["roll"]), math.sin(GRIP["roll"])
-    m3 = m3 @ np.array([[c, -sn, 0], [sn, c, 0], [0, 0, 1]]).T
-
-    def to_file(q):
-        return (q - lens_straight) @ m3 * ARMS_UNIT
-
-    def dir_file(q):
-        return q @ m3
-
-    arm = dict(name="arm", material="arm", pos=to_file(p), nrm=dir_file(nr), uv=uv, tri=tri)
-    torch = dict(name="torch", material="torch", pos=to_file(t_pos), nrm=dir_file(t_nrm), uv=body["uv"], tri=body["tri"])
-    glass_part = dict(name="torch_glass", material="torch_glass", pos=to_file(g_pos), nrm=dir_file(g_nrm), uv=g_items["uv"], tri=g_items["tri"])
-    cut = (elbow + ax * FOREARM_CUT)
-    wrist_f = to_file(arms.posed_place(pose["wrist"])[None, :])[0]
-    e_f = dir_file(unit(elbow - arms.posed_place(pose["wrist"]))[None, :])[0]
-    fore_line = unit(arms.posed_place(pose["wrist"]) - elbow)
-    wrist_angle = math.degrees(math.acos(max(-1.0, min(1.0, float(pose["f"] @ fore_line)))))
-    barrel_angle = math.degrees(math.acos(min(1.0, abs(float(pose["axis"] @ fore_line)))))
-    info = dict(
-        grip_angles=dict(wrist=round(wrist_angle, 2), barrel_to_forearm=round(barrel_angle, 2), oblique=GRIP_OBLIQUE),
-        lens=[round(float(x), 5) for x in to_file(lens_turned[None, :])[0]],
-        axis=[round(float(x), 5) for x in dir_file(pose["turned"][None, :])[0]],
+    gap, inside = info["gap_mm"], info["inside_mm"]
+    grip = {}
+    for name in ("point", "middle", "ring", "pink"):
+        grip[name] = dict(gap_mm=mm(gap.get(name)), penetration_mm=mm(inside.get(name)))
+    grip["thumb"] = dict(gap_mm=mm(min(gap.get("thumb%d" % k, 99.0) for k in (1, 2, 3))), penetration_mm=mm(inside.get("thumb")))
+    fist = np.array([0.0, 0.0, info["fist_z"]]) * ARMS_UNIT
+    palm_n = np.array(info["palm_normal"], dtype=np.float64)
+    info_out = dict(
+        grip_angles=dict(wrist=round(info["wrist_bend_deg"], 2), barrel_to_forearm=round(info["barrel_to_forearm_deg"], 2), oblique=round(info["barrel_to_hand_line_deg"], 2)),
+        lens=[0.0, 0.0, 0.0],
+        axis=[0.0, 0.0, 1.0],
         torch_in_grip=dict(TORCH_IN_GRIP),
-        grip=report,
+        grip=grip,
         torch_length=round(TORCH_LENGTH, 4),
-        torch_radius=round(float(GRIP["barrel_radius"] * ARMS_UNIT), 4),
-        forearm_cut=dict(centre=[round(float(x), 4) for x in to_file(cut[None, :])[0]], direction=[round(float(x), 4) for x in dir_file(unit(up_arm)[None, :])[0]], runs_on=SLEEVE_RUN[-1] * ARMS_UNIT, wrist=[round(float(x), 4) for x in to_file(arms.posed_place(pose["wrist"])[None, :])[0]], toward_elbow=[round(float(x), 4) for x in e_f]),
-        palm=dict(eye=[round(float(x), 4) for x in (dir_file(pose["n"][None, :])[0] * 0.5 + to_file(centre[None, :])[0])], target=[round(float(x), 4) for x in to_file(centre[None, :])[0]], up=[round(float(x), 4) for x in dir_file(pose["f"][None, :])[0]]),
+        torch_radius=round(float(info["barrel_radius"]) * ARMS_UNIT, 4),
+        forearm_cut=dict(centre=[round(float(x), 4) for x in cut_centre * ARMS_UNIT], direction=[round(float(x), 4) for x in back], runs_on=SLEEVE_RUN[-1] * ARMS_UNIT, wrist=[round(float(x), 4) for x in wrist * ARMS_UNIT], toward_elbow=[round(float(x), 4) for x in back]),
+        palm=dict(eye=[round(float(x), 4) for x in fist + palm_n * 0.5], target=[round(float(x), 4) for x in fist], up=[round(float(x), 4) for x in info["hand_line"]]),
     )
-    return [arm, torch, glass_part], info
+    return [arm, torch, glass_part], info_out
 
 
 # ---- the left arm and the watch ------------------------------------------------------------------------------------------------------
@@ -1086,14 +892,15 @@ def entry_of(file, parts, counts, images, data, credits, frame, extra):
     )
 
 
-def build_all(sources):
+def build_all(sources, posed_path=None):
+    posed_path = posed_path or POSED
     arms_path = find_source(sources, SOURCES["arms"])
     torch_path = find_source(sources, SOURCES["torch"])
     watch_path = find_source(sources, SOURCES["watch"])
     files, entries = {}, {}
     # the right hand
     arms = Arms(arms_path)
-    parts, info = right_hand(arms, torch_path)
+    parts, info = right_hand(posed_path)
     images = Images()
     cache = {}
     arm_img = add_pictures(images, source_pictures(arms.g, arms.material, "hand.arms"), cache)
@@ -1168,7 +975,7 @@ def check(out, sources):
         data = open(f, "rb").read()
         if len(data) != e["bytes"] or hashlib.sha256(data).hexdigest() != e["sha256"]:
             bad.append("%s is not what the manifest lists" % name)
-    if not bad and os.path.isdir(sources) and os.path.exists(ENCODER):
+    if not bad and os.path.isdir(sources) and os.path.exists(ENCODER) and os.path.exists(POSED):
         manifest, files = build_all(sources)
 
         def strip(m):
@@ -1191,6 +998,7 @@ def main():
     ap.add_argument("--sources", default=DEFAULT_SOURCES)
     ap.add_argument("--out", default=DEFAULT_OUT)
     ap.add_argument("--encoder", default=None)
+    ap.add_argument("--posed", default=None, help="the intermediate file the pose script writes (default POSED)")
     ap.add_argument("--check", action="store_true")
     args = ap.parse_args()
     if args.encoder is not None:
@@ -1198,7 +1006,7 @@ def main():
         ENCODER = args.encoder
     if args.check:
         sys.exit(check(args.out, args.sources))
-    manifest, files = build_all(args.sources)
+    manifest, files = build_all(args.sources, args.posed)
     os.makedirs(args.out, exist_ok=True)
     for name, data in files.items():
         with open(os.path.join(args.out, name), "wb") as f:

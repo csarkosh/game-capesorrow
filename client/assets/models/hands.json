@@ -1,6 +1,6 @@
 {
   "about": "Written by tools/models/buildHands.py: do not edit. The first person arms: metres, right handed glTF (the game's loader mirrors x on a model's root). Where each work came from is in CREDITS.md, under the ids named here.",
-  "total_bytes": 2417972,
+  "total_bytes": 2415488,
   "total_gpu_bytes": 4734976,
   "total_gpu_bytes_shared": 4216147,
   "files": {
@@ -12,18 +12,18 @@
         "hand.torch"
       ],
       "frame": "origin at the middle of the torch's lens; +z the way the torch points (its tail is at -z); +y up as held (the roll the game's hold, handPose.ts, is worked out for); +x completes the right handed frame",
-      "bytes": 1565552,
-      "sha256": "11d81eb71a254bd71fdcaadbdcd1f44a2d3ebcead32b152c4f382aed2e91d28b",
-      "triangles": 14914,
-      "vertices": 14336,
+      "bytes": 1563068,
+      "sha256": "97c6a3b51e4f1372872dd896b395e1d1ab85282c9a7413bcdc8656d6b074c31e",
+      "triangles": 14684,
+      "vertices": 14313,
       "parts": {
         "arm": {
-          "triangles": 3398,
-          "vertices": 2007
+          "triangles": 3168,
+          "vertices": 1892
         },
         "torch": {
           "triangles": 11296,
-          "vertices": 12168
+          "vertices": 12260
         },
         "torch_glass": {
           "triangles": 220,
@@ -121,73 +121,73 @@
         "pitch": 0.0
       },
       "grip": {
-        "thumb": {
-          "gap_mm": 1.17,
-          "penetration_mm": 24.47
-        },
         "point": {
-          "gap_mm": 0.82,
-          "penetration_mm": 8.95
+          "gap_mm": 1.2,
+          "penetration_mm": 0.0
         },
         "middle": {
-          "gap_mm": 0.73,
-          "penetration_mm": 4.51
+          "gap_mm": -0.0,
+          "penetration_mm": 0.02
         },
         "ring": {
-          "gap_mm": 1.08,
-          "penetration_mm": 1.63
+          "gap_mm": 1.1,
+          "penetration_mm": 0.0
         },
         "pink": {
-          "gap_mm": 1.42,
-          "penetration_mm": 1.14
+          "gap_mm": 1.3,
+          "penetration_mm": 0.0
+        },
+        "thumb": {
+          "gap_mm": -0.1,
+          "penetration_mm": 0.12
         }
       },
       "grip_angles": {
-        "wrist": 1.66,
-        "barrel_to_forearm": 46.48,
-        "oblique": 45.0
+        "wrist": 11.0,
+        "barrel_to_forearm": 80.96,
+        "oblique": 85.98
       },
       "torch_length": 0.24,
       "torch_radius": 0.03,
       "forearm_cut": {
         "centre": [
-          0.1554,
-          0.0578,
-          -0.3438
+          -0.1319,
+          -0.0959,
+          -0.1376
         ],
         "direction": [
-          0.72,
-          -0.0095,
-          -0.6939
+          -0.4204,
+          -0.8936,
+          -0.1571
         ],
         "runs_on": 0.065,
         "wrist": [
-          0.0535,
-          0.06,
-          -0.248
+          -0.1176,
+          -0.0329,
+          -0.1345
         ],
         "toward_elbow": [
-          0.725,
-          -0.0133,
-          -0.6886
+          -0.4204,
+          -0.8936,
+          -0.1571
         ]
       },
       "preview": {
         "palm": {
           "eye": [
-            -0.0,
-            -0.5,
-            -0.1945
+            0.4532,
+            -0.2113,
+            -0.13
           ],
           "target": [
-            -0.0,
-            -0.0,
-            -0.1945
+            0.0,
+            0.0,
+            -0.13
           ],
           "up": [
-            -0.7071,
-            -0.0,
-            0.7071
+            0.4191,
+            0.8988,
+            0.1285
           ]
         }
       }

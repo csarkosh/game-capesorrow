@@ -35,7 +35,7 @@ export const HOLD_DEPTH = 0.58;
  * The torch and the hand are drawn this many times life size, about the lens: larger than life on purpose, as a first person view model is, so that the arm fills the
  * corner of the view as a held thing does to the one who holds it, and reads at a glance. It is the mesh's own scale: the beam, the lens's place and the hold are not scaled.
  */
-export const HAND_SCALE = 1.2;
+export const HAND_SCALE = 1.5;
 /**
  * The scale for a view of this aspect: `HAND_SCALE` at any shape, so that the forearm is as thick on the screen (a share of the view's height) as the left arm's, which is also drawn at one
  * scale (`watchPose.ts`), on a narrow window as on a wide one. (The arm is held out 0.58 m ahead and the torch points straight away, so neither comes to cover the middle of the view.)
@@ -43,7 +43,7 @@ export const HAND_SCALE = 1.2;
 export function handScaleFor(): number {
   return HAND_SCALE;
 }
-export const HOLD_SCREEN = { x: 0.68, y: 0.72 } as const;
+export const HOLD_SCREEN = { x: 0.6, y: 0.645 } as const;
 /**
  * How the torch is tilted at the hold, radians: turned toward the left of the view and pitched down, as a person holds a torch up before them and points it at the
  * ground ahead. The tilt shows the barrel along its side (pointed straight ahead it is seen end on) and sends the beam's middle to the ground about 7 m ahead, so
@@ -58,12 +58,12 @@ export const AIM_DISTANCE = 8;
 export const AIM_DROP = 1.5;
 /**
  * How the torch is DRAWN at the hold, radians: straight away from the viewer, its head (the lamp's filament, the reflector and the lens) along the camera's forward axis, so the torch is
- * seen from behind and above, the tail cap nearest and the barrel receding to the head. The hand is posed for it in the build (the wrist cocked nearly straight, the forearm in line behind the
- * fist, the fist toward the tail so the barrel shows). The beam is not this axis: it keeps `aimAngles` (through the middle of the view `AIM_DISTANCE` ahead, `AIM_DROP` below it) from the lens, because a beam level at eye height never meets the ground. Set by eye.
+ * seen from behind and above, the tail cap nearest and the barrel receding to the head. The hand is posed for it in a 3D animation package and baked into the file (a wrist that is nearly straight, the forearm coming steeply up from below and behind, the fist toward the tail so that the barrel and
+ * the back of the glove show). The beam is not this axis: it keeps `aimAngles` (through the middle of the view `AIM_DISTANCE` ahead, `AIM_DROP` below it) from the lens, because a beam level at eye height never meets the ground. Set by eye.
  */
 export const DRAWN_YAW = 0, DRAWN_PITCH = 0;
-/** The turn of the torch about its own axis at the hold, radians: the hand holds it from the right and below, the fingers wrapping from underneath and the back of the hand on the barrel's right side, so that the eye sees the barrel's top and left side past it; the forearm runs back from it toward the bottom right corner. */
-export const HOLD_ROLL = -2.4; // -0.75 turned 30 degrees clockwise as the viewer sees it, at the owner's word
+/** The turn of the torch about its own axis at the hold, radians: none. The file is held as it was posed (a right fist round the barrel with the back of the glove toward the outer right and up, the fingers wrapped under and hidden, the thumb along the top toward the head, the forearm steeply from below and behind), so the roll is in the file's frame and the hold only places it. */
+export const HOLD_ROLL = 0; // the roll is baked into the file's frame: the file is held as it was posed, +y up
 /** The lens's place at the hold for a view of this aspect (width over height), in the camera's frame: so that the torch's head stands at `HOLD_SCREEN` whatever the window's shape. */
 export function holdFor(aspect: number): { x: number; y: number; z: number } {
   const a = Math.min(ASPECT_MAX, Math.max(ASPECT_MIN, aspect));
