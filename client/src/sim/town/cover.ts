@@ -22,6 +22,11 @@ export const COVER_HOLD = 16;
 export const COVER_FADE = 160;
 /** The side of a grid cell, metres. */
 const CELL = 24;
+/**
+ * How far past a cell's nominal box a point can still be indexed to it, with room to spare: the index is `floor((x - origin) / CELL)` in floating point, so a point within a few
+ * units in the last place of a boundary (under 1e-11 m at the town's distances from the origin) may land either side of it; a millimetre is eight orders more.
+ */
+const CELL_PAD = 1e-3;
 
 /** A lone outlying lot's window holds only this far beyond its edges and falls over this much more (its ground is levelled for the building, not the town's), metres. */
 export const COVER_OUT_HOLD = 6;
@@ -46,6 +51,12 @@ export type CoverIndex = {
   readonly nz: number;
   /** The windows each cell must test, by cell. */
   readonly cells: readonly (readonly number[])[];
+  /** The same, with each window left out that answers 0 over the whole of the cell (one of its edges is beyond its fade at the four corners of the cell's box, grown by `CELL_PAD`), in the same order. */
+  readonly live: readonly (readonly number[])[];
+  /** By cell, 1 where some window holds the whole of the cell: every edge of it is within its hold at the four corners of the cell's box grown by `CELL_PAD`, so every point of the cell answers (1, 0, 0). */
+  readonly whole: Uint8Array;
+  /** The same, counting only the windows that are not an outlying lot's (the answer where `withLots` is false). */
+  readonly wholeSolid: Uint8Array;
 };
 
 const INDEX = new WeakMap<TownPlan, CoverIndex>();
@@ -132,7 +143,7 @@ export function coverIndexOf(plan: TownPlan): CoverIndex {
     bz1 = Math.max(bz1, b.z1);
   }
   if (boxes.length === 0) {
-    const empty: CoverIndex = { windows, x0: 0, z0: 0, nx: 0, nz: 0, cells: [] };
+    const empty: CoverIndex = { windows, x0: 0, z0: 0, nx: 0, nz: 0, cells: [], live: [], whole: new Uint8Array(0), wholeSolid: new Uint8Array(0) };
     INDEX.set(plan, empty);
     return empty;
   }
@@ -148,7 +159,47 @@ export function coverIndexOf(plan: TownPlan): CoverIndex {
     const j1 = Math.floor((b.z1 - bz0) / CELL);
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) (cells[i * nz + j] as number[]).push(k);
   }
-  const index: CoverIndex = { windows, x0: bx0, z0: bz0, nx, nz, cells };
+  // What each cell can say of a window, from the four corners of its box grown by `CELL_PAD`. A window's edge test is `dist = nx * x + nz * z - c`, which in floating point
+  // never falls as x rises (for nx >= 0, and never rises for nx < 0) and likewise in z, so over the box its least and greatest values are at corners, evaluated here
+  // by the very expression `windowAt` uses: no point of the cell has a smaller `dist` than the least corner, or a greater than the greatest.
+  const live: number[][] = [];
+  const whole = new Uint8Array(nx * nz);
+  const wholeSolid = new Uint8Array(nx * nz);
+  for (let i = 0; i < nx; i++) {
+    for (let j = 0; j < nz; j++) {
+      const cell = i * nz + j;
+      const cx0 = bx0 + i * CELL - CELL_PAD;
+      const cx1 = bx0 + (i + 1) * CELL + CELL_PAD;
+      const cz0 = bz0 + j * CELL - CELL_PAD;
+      const cz1 = bz0 + (j + 1) * CELL + CELL_PAD;
+      const kept: number[] = [];
+      for (const k of cells[cell] as readonly number[]) {
+        const w = windows[k] as Window;
+        const near = -w.hold;
+        const far = -(w.hold + w.fade);
+        // Holds whole: at every corner of every edge, the loop's test `dist < near` fails (and a not-a-number fails this one too).
+        let holds = true;
+        // Nothing: one edge at which the loop's test `dist <= far` passes at every corner.
+        let nothing = false;
+        for (const e of w.edges) {
+          const d00 = e.nx * cx0 + e.nz * cz0 - e.c;
+          const d01 = e.nx * cx0 + e.nz * cz1 - e.c;
+          const d10 = e.nx * cx1 + e.nz * cz0 - e.c;
+          const d11 = e.nx * cx1 + e.nz * cz1 - e.c;
+          if (!(d00 >= near && d01 >= near && d10 >= near && d11 >= near)) holds = false;
+          if (d00 <= far && d01 <= far && d10 <= far && d11 <= far) nothing = true;
+        }
+        if (nothing) continue;
+        kept.push(k);
+        if (holds) {
+          whole[cell] = 1;
+          if (!w.lot) wholeSolid[cell] = 1;
+        }
+      }
+      live.push(kept);
+    }
+  }
+  const index: CoverIndex = { windows, x0: bx0, z0: bz0, nx, nz, cells, live, whole, wholeSolid };
   INDEX.set(plan, index);
   return index;
 }
@@ -263,7 +314,7 @@ export function coverInto(plan: TownPlan, xf: number, zr: number, withLots = tru
     COVER.dz = kept.dz;
     return;
   }
-  coverIntoFull(plan, xf, zr, withLots);
+  coverUnionInto(plan, xf, zr, withLots, true);
   kept.plan = plan;
   kept.xf = xf;
   kept.zr = zr;
@@ -272,8 +323,13 @@ export function coverInto(plan: TownPlan, xf: number, zr: number, withLots = tru
   kept.dz = COVER.dz;
 }
 
-/** `coverInto` with nothing kept: the windows asked at every call. */
+/** `coverInto` with nothing kept and every window of the cell's list asked: the reference. */
 export function coverIntoFull(plan: TownPlan, xf: number, zr: number, withLots = true): void {
+  coverUnionInto(plan, xf, zr, withLots, false);
+}
+
+/** The quay's window united with the blocks'. `fast` takes the blocks' from the cell's flag and its pruned list (`blocksCoverInto`), not from the full list (`blocksCoverIntoFull`); the rest is the same code. */
+function coverUnionInto(plan: TownPlan, xf: number, zr: number, withLots: boolean, fast: boolean): void {
   quayWindowInto(plan, xf, zr);
   const qv = QUAY.v;
   const qdx = QUAY.dx;
@@ -284,7 +340,8 @@ export function coverIntoFull(plan: TownPlan, xf: number, zr: number, withLots =
     COVER.dz = qdz;
     return;
   }
-  blocksCoverInto(plan, xf, zr, withLots);
+  if (fast) blocksCoverInto(plan, xf, zr, withLots);
+  else blocksCoverIntoFull(plan, xf, zr, withLots);
   const bv = BLOCKS.v;
   const bdx = BLOCKS.dx;
   const bdz = BLOCKS.dz;
@@ -309,8 +366,58 @@ export function coverD(plan: TownPlan, xf: number, zr: number, withLots = true):
 /** Where `blocksCoverInto` leaves its answer. */
 const BLOCKS = { v: 0, dx: 0, dz: 0 };
 
-/** The union of the block windows near a point, left in `BLOCKS`. */
+/**
+ * The union of the block windows near a point, left in `BLOCKS`, as `blocksCoverIntoFull` leaves it. A cell some window holds whole (`CoverIndex.whole`) answers (1, 0, 0) at once: the
+ * full loop returns exactly that, `BLOCKS.v = 1` and both slopes the literal +0, at the first window it asks that holds the point whole, whatever the windows before it said, and
+ * every point of such a cell is held whole by that window. The windows a cell has no part of (`CoverIndex.live` leaves them out) answer 0, which the loop passes over (`continue`) with no accumulator touched; the pass that found the 0 may have written `STEP`, `WIN.dx` and `WIN.dz`, which no caller of `coverInto` reads after it.
+ */
 function blocksCoverInto(plan: TownPlan, xf: number, zr: number, withLots: boolean): void {
+  const index = coverIndexOf(plan);
+  const i = Math.floor((xf - index.x0) / CELL);
+  const j = Math.floor((zr - index.z0) / CELL);
+  if (i < 0 || j < 0 || i >= index.nx || j >= index.nz) {
+    BLOCKS.v = 0;
+    BLOCKS.dx = 0;
+    BLOCKS.dz = 0;
+    return;
+  }
+  const cell = i * index.nz + j;
+  if ((withLots ? index.whole : index.wholeSolid)[cell] === 1) {
+    BLOCKS.v = 1;
+    BLOCKS.dx = 0;
+    BLOCKS.dz = 0;
+    return;
+  }
+  const list = index.live[cell] as readonly number[];
+  // The union's complement is the product of the windows' complements: 1 - w = product of (1 - w_i).
+  let rest = 1;
+  let restDx = 0;
+  let restDz = 0;
+  for (let k = 0; k < list.length; k++) {
+    const w = index.windows[list[k] as number] as Window;
+    if (w.lot && !withLots) continue;
+    windowAt(w, xf, zr);
+    const av = WIN.v;
+    if (av === 0) continue;
+    if (av === 1) {
+      BLOCKS.v = 1;
+      BLOCKS.dx = 0;
+      BLOCKS.dz = 0;
+      return;
+    }
+    const wdx = WIN.dx;
+    const wdz = WIN.dz;
+    restDx = (1 - av) * restDx - rest * wdx;
+    restDz = (1 - av) * restDz - rest * wdz;
+    rest *= 1 - av;
+  }
+  BLOCKS.v = 1 - rest;
+  BLOCKS.dx = 0 - restDx;
+  BLOCKS.dz = 0 - restDz;
+}
+
+/** The union of the block windows near a point, left in `BLOCKS`: every window of the cell's list asked (the reference for `blocksCoverInto`). */
+function blocksCoverIntoFull(plan: TownPlan, xf: number, zr: number, withLots: boolean): void {
   const index = coverIndexOf(plan);
   const i = Math.floor((xf - index.x0) / CELL);
   const j = Math.floor((zr - index.z0) / CELL);

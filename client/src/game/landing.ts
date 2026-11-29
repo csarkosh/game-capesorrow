@@ -1,11 +1,18 @@
 /** The title page, in Day Hike's visual language: the same dark ground, type and button slabs. */
-const STYLE = `
+/** The title's colour: cream, warm against the cold cast of the controls. */
+export const TITLE_CREAM = "#ede4cc";
+/** The title's red: a horror poster's headline red, the colour of the reference's type. */
+export const TITLE_RED = "#bc0708";
+
+/** The page's stylesheet, exported so a test can read it without a DOM. */
+export const LANDING_STYLE = `
   .landing {
     /* The positioning context for the panels below; they carry the layout and the scrolling,
        because each panel is the box that holds the content a short viewport has to scroll. */
     position: relative; height: 100%;
-    /* The dark ground with a vignette over it. There is no still or loop behind it (yet), so it
-       reads as the flat #101014 the page's background is, darkening towards the edges. */
+    /* A soft vignette over the still and the film behind it (and over the flat #101014 where there
+       is none), darkening towards the edges so the buttons keep their contrast over a bright frame. */
+    z-index: 1;
     background: radial-gradient(
       ellipse at center,
       rgba(16, 16, 20, 0.35) 0%,
@@ -13,20 +20,32 @@ const STYLE = `
     );
     font-family: ui-monospace, monospace; color: #fff;
 
-    /* The cold cast every control on this screen is drawn in. */
-    --btn-sheen: linear-gradient(rgba(226, 236, 236, 0.16), rgba(198, 222, 222, 0));
-    --btn-fill: rgba(198, 222, 222, 0.10);
-    --btn-fill-lit: rgba(214, 234, 234, 0.20);
-    --btn-fill-hit: rgba(230, 244, 244, 0.32);
-    --btn-edge: rgba(198, 222, 222, 0.30);
-    --btn-edge-lit: rgba(214, 234, 234, 0.58);
-    --btn-rim: inset 0 1px 0 rgba(226, 236, 236, 0.30);
-    --btn-bloom: rgba(198, 222, 222, 0.24);
-    /* The filled variant, for the one control that outranks the page. */
-    --btn-solid: rgba(214, 234, 234, 0.48);
-    --btn-solid-lit: rgba(232, 248, 248, 0.68);
-    --btn-solid-hit: rgba(242, 253, 253, 0.86);
+    /* The title's cream, which every control on this screen is drawn in. */
+    --btn-sheen: linear-gradient(rgba(245, 238, 221, 0.16), rgba(237, 228, 204, 0));
+    --btn-fill: rgba(237, 228, 204, 0.10);
+    --btn-fill-lit: rgba(241, 233, 212, 0.20);
+    --btn-fill-hit: rgba(246, 240, 225, 0.32);
+    --btn-edge: rgba(237, 228, 204, 0.30);
+    --btn-edge-lit: rgba(241, 233, 212, 0.58);
+    --btn-rim: inset 0 1px 0 rgba(245, 238, 221, 0.30);
+    --btn-bloom: rgba(237, 228, 204, 0.24);
+    /* The filled slab every button is: the title's cream itself, lighter under the pointer and the press. */
+    --btn-solid: rgb(237, 228, 204);
+    --btn-solid-lit: rgb(246, 239, 221);
+    --btn-solid-hit: rgb(251, 247, 236);
+    /* The dark slab the secondary buttons are: Play's label colour, lifted a step under the pointer and the press. */
+    --btn-dark: rgb(12, 15, 17);
+    --btn-dark-lit: rgb(30, 31, 32);
+    --btn-dark-hit: rgb(44, 44, 42);
   }
+  /* The film and its still cover the page behind the title, centred and cropped, never stretched.
+     The still fades out (class gone) once the film can play through. */
+  .landing-loop, .landing-bg {
+    position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0;
+    object-fit: cover; object-position: center; pointer-events: none;
+  }
+  .landing-bg { transition: opacity 0.6s ease; }
+  .landing-bg.gone { opacity: 0; }
   /* Three panels in the same box: home slides out to the left as a panel slides in from the
      right, and back reverses it. All are absolutely positioned so the swap never shifts layout. */
   /* Each panel scrolls itself. index.html hides the document's overflow, so a viewport too short
@@ -41,6 +60,14 @@ const STYLE = `
     overflow-y: auto; box-sizing: border-box; padding: 1rem 0;
     transition: opacity 240ms ease-out, transform 240ms ease-out;
   }
+  /* The home panel holds two groups, the title and the controls under it at the panel's gap. The title stands a quarter of the free
+     height down (where space-around between the two groups put it) and the rest of the free height is below the controls: the two
+     spacers share it one to three. Where the panel is too short for them, the spacers shrink to nothing and the panel scrolls. */
+  .landing .panel.home { justify-content: flex-start; }
+  .landing .panel.home::before { content: ""; flex: 1 1 0; }
+  .landing .panel.home::after { content: ""; flex: 3 1 0; }
+  /* The controls stand 4rem under the title: 2rem of their own, the panel's 0.75rem gap and Play's 1.25rem. */
+  .landing .home .controls { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; margin-top: 2rem; }
   .landing .panel.home { opacity: 1; transform: translateX(0); }
   .landing.show-credits .panel.home, .landing.show-settings .panel.home {
     opacity: 0; transform: translateX(-24px); pointer-events: none;
@@ -69,50 +96,49 @@ const STYLE = `
   /* The list is a tab stop (the engine's credits screen sets tabIndex) so it can be scrolled from
      the keyboard; that stop has to be visible when it is reached. */
   .landing ul.credits:focus-visible { outline: 1px solid rgba(255, 255, 255, 0.5); outline-offset: 4px; }
-  /* Secondary: hollow rather than filled, so Play keeps the only solid shape on the screen. */
+  /* Secondary: a dark slab with a cream label and a faint cream edge, so Play is the only light
+     shape on the screen; it lightens under the pointer and the press. */
   .landing button.secondary {
-    margin-top: 0.25rem; padding: 0.4rem 1.25rem; font-size: 0.85rem; color: #eaf1f1;
-    background-image: var(--btn-sheen); background-color: var(--btn-fill);
+    margin-top: 0.25rem; padding: 0.4rem 1.25rem; font-size: 0.85rem; color: ${TITLE_CREAM};
+    background-image: none; background-color: var(--btn-dark);
     border-color: var(--btn-edge);
-    box-shadow: var(--btn-rim), 0 0 0 rgba(198, 222, 222, 0);
+    box-shadow: var(--btn-rim), 0 0 0 rgba(237, 228, 204, 0);
   }
   .landing button.secondary:hover:not(:disabled) {
-    background-color: var(--btn-fill-lit); border-color: var(--btn-edge-lit);
+    background-color: var(--btn-dark-lit); border-color: var(--btn-edge-lit);
     box-shadow: var(--btn-rim), 0 0 14px var(--btn-bloom);
   }
   .landing button.secondary:active:not(:disabled) {
-    background-color: var(--btn-fill-hit); border-color: var(--btn-edge-lit);
+    background-color: var(--btn-dark-hit); border-color: var(--btn-edge-lit);
     box-shadow: var(--btn-rim), 0 0 6px var(--btn-bloom);
   }
+  /* The title in two parts, set as a horror poster's headline is: the heaviest wide sans there is
+     on the machine (Arial Black on macOS and Windows; elsewhere the heaviest sans), italic, in
+     capitals, letter-spaced tight and leaded tighter, in one saturated red. The lead is smaller and
+     on one line above the name. No font is fetched for it: nothing is loaded before Play but the
+     title's still and film. */
   .landing h1 {
-    margin: 0 0 0.25rem; font-size: 2rem; font-weight: 600;
-    letter-spacing: 0.12em; text-transform: uppercase;
+    margin: 0 0 0.25rem; display: flex; flex-direction: column; align-items: center;
+    font-family: "Arial Black", "Helvetica Neue", Arial, sans-serif;
+    font-weight: 900; font-style: italic; line-height: 0.88; color: ${TITLE_RED};
+    text-align: center; text-transform: uppercase;
+  }
+  .landing h1 .title-lead {
+    font-size: clamp(1.1rem, 3vw, 2rem); letter-spacing: -0.03em; white-space: nowrap;
+  }
+  /* The name is drawn tall: stretched 2 times by a transform, which leaves its layout box as it
+     was, so its margins give the stretch its room, (2 - 1) / 2 of its 0.88em line above and below. */
+  .landing h1 .title-name {
+    display: block; margin: 0.44em 0; font-size: clamp(2.6rem, 9vw, 6rem);
+    letter-spacing: -0.05em; overflow-wrap: anywhere;
+    transform: scaleY(2); transform-origin: center;
   }
   .landing p {
     margin: 0; max-width: 32rem; text-align: center;
-    /* Alpha lives in the colour rather than in the opacity property: the emphasised span below
-       has to reach full white, and a parent opacity would cap it. */
+    /* Alpha lives in the colour rather than in the opacity property, so a parent opacity does not cap what is inside it. */
     color: rgba(255, 255, 255, 0.62);
     /* Display copy: balance the rag rather than filling line one greedily. */
     text-wrap: balance;
-  }
-  /* The turn in the sentence. Lifted above the innocent opening it interrupts, but by cast rather
-     than by weight: a cold tint, letters drawn slightly apart, and a pale bloom that reads as
-     mist-light caught on the words. The second, dark shadow is the legibility floor. */
-  .landing .dread {
-    color: #dbe2e2; font-weight: 500; letter-spacing: 0.05em;
-    /* An explicit angle rather than plain italic: a true mono italic lands near 14 degrees, which
-       reads as quotation. A quarter of that is felt before it is seen. */
-    font-style: oblique 4deg;
-    text-shadow:
-      0 0 14px rgba(198, 222, 222, 0.55),
-      0 2px 8px rgba(0, 0, 0, 0.85);
-    animation: dread-breathe 7s ease-in-out infinite;
-  }
-  /* Slow and shallow: the phrase should seem to surface and recede in the fog, never to blink. */
-  @keyframes dread-breathe {
-    0%, 100% { opacity: 0.8; }
-    50% { opacity: 1; }
   }
   /* The primary button: filled with the subtitle's colour, held below its alpha, so the slab does
      not outshout the title. The label takes the page's ground colour to stay legible on it, and
@@ -127,17 +153,17 @@ const STYLE = `
     /* A fixed gradient over an animated flat colour: only background-color moves between states,
        which interpolates cleanly and costs nothing, while the sheen keeps the slab from reading as
        a flat wash. */
-    background-image: linear-gradient(rgba(255, 255, 255, 0.20), rgba(198, 222, 222, 0));
+    background-image: linear-gradient(rgba(255, 255, 255, 0.20), rgba(237, 228, 204, 0));
     background-color: var(--btn-solid);
     border: 1px solid var(--btn-solid); border-radius: 4px;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 0 0 rgba(198, 222, 222, 0);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 0 0 rgba(237, 228, 204, 0);
     transition:
       background-color 160ms ease-out, border-color 160ms ease-out,
       box-shadow 160ms ease-out, transform 160ms ease-out;
   }
   .landing button:hover:not(:disabled) {
     background-color: var(--btn-solid-lit); border-color: var(--btn-solid-lit);
-    /* Mist-light caught on the slab: the same bloom the dread line carries, at the same tint. */
+    /* Mist-light caught on the slab: a pale bloom. */
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 0 22px var(--btn-bloom);
     transform: translateY(-1px);
   }
@@ -153,21 +179,18 @@ const STYLE = `
   .landing button:focus-visible { outline: 2px solid var(--btn-edge-lit); outline-offset: 3px; }
   .landing button:disabled {
     cursor: default; color: rgba(12, 15, 17, 0.7);
-    background-color: rgba(214, 234, 234, 0.28); border-color: rgba(214, 234, 234, 0.28);
+    background-color: rgba(237, 228, 204, 0.45); border-color: rgba(237, 228, 204, 0.45);
     box-shadow: none; transform: none;
   }
   /* Sits below the button rules on purpose: a media query carries no extra specificity, so these
      overrides win on source order alone. */
   @media (prefers-reduced-motion: reduce) {
-    .landing .dread { animation: none; }
     .landing .panel { transition: none; }
     /* Colour still moves under the pointer; the slab no longer does. */
     .landing button:hover:not(:disabled), .landing button:active:not(:disabled) { transform: none; }
   }
-  /* A follower's wait, in Play's place, and the line that says the game is in development, above
-     Play. Quiet, as the blurb is. The line takes Play's space above it and Play sits close under. */
-  .landing .waiting, .landing .developing { margin-top: 1.25rem; }
-  .landing .developing + button, .landing .developing + .waiting { margin-top: 0.5rem; }
+  /* A follower's wait, in Play's place. Settings follows Play (or the wait) as Credits follows Settings. */
+  .landing .waiting { margin-top: 1.25rem; }
   /* Phone widths: the title, copy and buttons scale to a 400 px screen with 16 px gutters and
      nothing wider than the viewport. */
   @media (max-width: 480px) {
@@ -175,7 +198,11 @@ const STYLE = `
        publishes its height; leaving that much room keeps every panel's last control (Back, the
        last credit) above it however big the party. */
     .landing .panel { padding: 1rem 1rem calc(var(--roster-height, 0px) + 1.5rem + 1.0625rem + 0.5rem); gap: 0.6rem; }
-    .landing h1 { font-size: 1.4rem; letter-spacing: 0.1em; }
+    /* The title keeps its size on a narrow screen: the home panel's sides are half the other panels', and the name runs nearly
+       from edge to edge (its width is about 7.6 of its size: 12.5vw leaves about 5 % of the width spare). */
+    .landing .panel.home { padding-left: 0.5rem; padding-right: 0.5rem; }
+    .landing h1 .title-lead { font-size: clamp(0.9rem, 6.2vw, 1.5rem); }
+    .landing h1 .title-name { font-size: clamp(2rem, 12.5vw, 3.6rem); }
     .landing p { font-size: 0.85rem; max-width: 100%; }
     .landing button { width: 100%; max-width: 20rem; margin-top: 0.75rem; }
     .landing button.secondary { width: auto; }
@@ -187,7 +214,7 @@ import { openerOf, renderSettings, type Opener } from "@csarkosh/engine/game/set
 import type { TierChoice } from "@csarkosh/engine/game/tierChoice";
 import { creditsEntries } from "./credits.js";
 import { landingPanelFocus, type LandingPanel, type LandingView } from "./landingModel.js";
-import { BLURB_LEAD, BLURB_TURN, TITLE } from "./words.js";
+import { TITLE_LEAD, TITLE_NAME } from "./words.js";
 
 export type { LandingPanel } from "./landingModel.js";
 
@@ -205,7 +232,7 @@ export type LandingHandle = {
  *
  * Paints a `LandingView` and repaints on `setView`: the page changes while it is showing (Play
  * becomes Loading…, a lobby makes a follower). Everything below the title is rebuilt each time; the
- * title and the blurb are not, so they never flicker.
+ * title is not, so they never flicker.
  */
 export function renderLanding(
   container: HTMLElement,
@@ -223,28 +250,28 @@ export function renderLanding(
 ): LandingHandle {
   // Appends rather than clearing: the shell owns the container.
   const style = document.createElement("style");
-  style.textContent = STYLE;
+  style.textContent = LANDING_STYLE;
 
   const root = document.createElement("div");
   root.className = "landing";
 
   const title = document.createElement("h1");
-  title.textContent = TITLE;
+  const lead = document.createElement("span");
+  lead.className = "title-lead";
+  lead.textContent = TITLE_LEAD;
+  const name = document.createElement("span");
+  name.className = "title-name";
+  name.textContent = TITLE_NAME;
+  // The space between keeps the heading's text the whole title for a screen reader and a copy.
+  title.append(lead, " ", name);
 
-  // Two nodes rather than innerHTML, keeping this file's no-markup rule: the sentence turns at its
-  // end, and the turn is styled to surface.
-  const blurb = document.createElement("p");
-  const dread = document.createElement("span");
-  dread.className = "dread";
-  dread.textContent = BLURB_TURN;
-  blurb.append(BLURB_LEAD, dread);
-
+  // The controls as one group, so the home panel spaces the title and them as two (`.landing .home`), each control as it was within it.
   const dynamic = document.createElement("div");
-  dynamic.style.display = "contents";
+  dynamic.className = "controls";
 
   const home = document.createElement("div");
   home.className = "panel home";
-  home.append(title, blurb, dynamic);
+  home.append(title, dynamic);
 
   // Built once, up front: the entries come from a build-time import, so there is nothing to wait
   // for, and having the panel already in the DOM is what lets the class toggle animate rather
@@ -296,12 +323,6 @@ export function renderLanding(
   function paint(v: LandingView): void {
     const parts: Node[] = [];
 
-    // Above Play: the game says it is in development.
-    const developing = document.createElement("p");
-    developing.className = "developing";
-    developing.textContent = v.developing;
-    parts.push(developing);
-
     if (v.play !== undefined) {
       const button = document.createElement("button");
       button.id = "create";
@@ -317,8 +338,7 @@ export function renderLanding(
       waiting.textContent = v.waiting;
       parts.push(waiting);
     }
-
-    // Beneath the primary action: Play, then Settings, then Credits.
+    // Beneath the primary action, set apart from it: Settings, then Credits.
     const settingsButton = document.createElement("button");
     settingsButton.type = "button";
     settingsButton.className = "secondary settings";

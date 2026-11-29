@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  checkedBase, contentTypeFits, entryScript, findBuildTags, isBuildTag, isImmutable, isNoCache, locationOf, modulePreloads, pageTitle,
-  parseVerifyArgs, referencedUrls,
+  checkedBase, contentTypeFits, entryScript, findBuildTags, isBuildTag, isImmutable, isNoCache, locationOf, modulePreloads, mp4Named, pageTitle,
+  parseVerifyArgs, referencedUrls, FILM_TITLE, isFilmPage,
 } from '../lib/verifyChecks.mjs';
 
 const PAGE = 'https://games.csarko.sh/portashton/';
@@ -11,7 +11,7 @@ const HTML = `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Something Haunts Port Ashton</title>
+    <title>Something’s Haunting Port Ashton</title>
     <meta name="description" content="A detective, a stretch of the Washington coast, and reports nobody believed." />
     <link rel="icon" href="/portashton/favicon.svg" type="image/svg+xml" />
     <script>(function () { var s = 'src="/not/a/tag.js"'; })();</script>
@@ -45,7 +45,7 @@ describe('parseVerifyArgs', () => {
 
 describe('reading the page', () => {
   it('finds the title', () => {
-    expect(pageTitle(HTML)).toBe('Something Haunts Port Ashton');
+    expect(pageTitle(HTML)).toBe('Something’s Haunting Port Ashton');
     expect(pageTitle('<html></html>')).toBe(null);
   });
 
@@ -127,5 +127,24 @@ describe('the build tag', () => {
   it("is a commit's short sha, with -dirty where its tree was, and never the development fallback", () => {
     for (const tag of ['abc1234', '0123456789abcdef0123456789abcdef01234567', 'abc1234-dirty']) expect(isBuildTag(tag), tag).toBe(true);
     for (const tag of ['dev', '', 'abc12', 'ABC1234', 'abc1234-dirt', 'zzz1234']) expect(isBuildTag(tag), tag).toBe(false);
+  });
+});
+
+describe('the title film', () => {
+  it('is not named by the page: a .mp4 in the html fails, and a page without one passes', () => {
+    expect(mp4Named(HTML)).toEqual([]);
+    expect(mp4Named(`${HTML}<video src="/portashton/assets/title-Ab12.mp4"></video>`)).toEqual(['/portashton/assets/title-Ab12.mp4']);
+    expect(mp4Named('<link rel="preload" href="/portashton/assets/title-Ab12.MP4?x=1">')).toHaveLength(1);
+  });
+});
+
+describe('the film page must not be on production', () => {
+  const FILM = '<!doctype html><html><head><title>Port Ashton title film</title></head><body><canvas id="film"></canvas><script type="module" src="/portashton/assets/titleFilmMain-abc.js"></script></body></html>';
+  it('knows the film page from the game page', () => {
+    expect(FILM_TITLE).toBe('Port Ashton title film');
+    expect(isFilmPage(FILM)).toBe(true);
+    expect(isFilmPage(HTML)).toBe(false);
+    expect(isFilmPage('')).toBe(false);
+    expect(isFilmPage('<canvas id="film"></canvas>')).toBe(true);
   });
 });

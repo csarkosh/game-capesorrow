@@ -13,7 +13,7 @@ The game is live at **https://games.csarko.sh/portashton**. One thing ships ther
 | Server (`server/`: the engine's server, `@csarkosh/engine-server`, from the release `server/package.json` names) | **Not deployed.** There is no Cloud Run service, no infrastructure of this game's own, and no `_infra/` | nothing yet |
 
 Until there is a server, the client is built with no signaling address and is played alone: the public page shows
-"In development." with Play under it and no party box, and that is correct. `npm run deploy:verify` checks the result from the outside,
+Play and no party box, and that is correct. `npm run deploy:verify` checks the result from the outside,
 against the real public URLs.
 
 Deploys are local scripts by choice. There is no CI deploy, so **the gates below are the only thing standing between a
@@ -58,9 +58,15 @@ whatever the tool decides.
 **3. A preview channel** (`npm run deploy:client -- --channel <name>`) releases the build to a Firebase Hosting preview
 channel instead of the live site. Check it with `npm run deploy:verify -- --base <the channel's URL for /portashton>`.
 
+**The title film's page** is a development page: `npm run recording:channel` (`deploy:client -- --channel film --mode film`) builds
+it with `vite build --mode film` and publishes it to the preview channel `film`, where the recording is made (`npm run
+recording:take`). `--mode` goes to a named preview channel only, a dry run included, and the channel `live`, which is Firebase
+Hosting's production channel, is refused for every deploy: production is `deploy:client` with no `--channel`. `deploy:verify`
+checks that production's `/portashton/title.html` is not the film's page.
+
 **4. Verify is not optional.** A client change can break production without any test failing: nothing in the suite loads
 a real bundle from a real host. `deploy:verify` prints a line a check and exits non-zero on any ✗: the page answers 200 as
-HTML with the title `Something Haunts Port Ashton`; every file it names under `/portashton/` answers 200 with a fitting content type (the
+HTML with the title `Something’s Haunting Port Ashton`; every file it names under `/portashton/` answers 200 with a fitting content type (the
 entry script is JavaScript, not the page again); a hashed file under `assets/` is immutable and the page itself `no-cache`;
 `/portashton/settings` answers the same page; the bundle names the build; and **Day Hike is untouched** (`/dayhike/`
 answers 200 as `Day Hike`, and the site's root still 301s to `https://csarko.sh/games`). `-- --sha <tag>` demands the

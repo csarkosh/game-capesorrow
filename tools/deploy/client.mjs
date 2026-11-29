@@ -8,9 +8,10 @@
 // game's files alone, and refuses to release if any other game's file would change. So neither
 // game's deploy touches the other's.
 //
-// Usage: npm run deploy:client [-- --channel <name>] [-- --dry-run]
-//   --channel <name>  a Firebase Hosting preview channel, not production (a dirty tree may go)
+// Usage: npm run deploy:client [-- --channel <name>] [-- --dry-run] [-- --mode <name>]
+//   --channel <name>  a Firebase Hosting preview channel, not production (a dirty tree may go); `live`, the production channel, is refused
 //   --dry-run         everything but the release (a dirty tree may go)
+//   --mode <name>     vite's build mode; `film` adds the title film's page (title.html), for a named preview channel only (--mode needs --channel, even with --dry-run)
 
 import { existsSync } from 'node:fs';
 import { parseDeployArgs, USAGE } from './lib/args.mjs';
@@ -22,13 +23,13 @@ import { deployRefusal, SITE_TOOL, SITE_TOOL_MISSING, siteDeployArgs } from './l
 
 const args = parseDeployArgs(process.argv.slice(2));
 if ('error' in args) fail(`${args.error}. ${USAGE}`);
-const { channel, dryRun } = args;
+const { channel, dryRun, mode } = args;
 
 requireCommand('npm', 'Install Node 22 or later.');
 const prod = production();
 requireGcloudProject(prod.gcp_project_id);
 
-const refusal = deployRefusal({ dirty: treeIsDirty(), channel, dryRun });
+const refusal = deployRefusal({ dirty: treeIsDirty(), channel, dryRun, mode });
 if (refusal !== null) fail(refusal);
 
 // Before the build, which takes a while: the tool that ships it must be there.
@@ -42,9 +43,10 @@ if (existsSync('client/assets')) {
 
 console.log(`→ site      ${prod.hosting_site_id} (project ${prod.gcp_project_id}), path ${sitePathOf(prod.site_url)}`);
 if (channel !== null) console.log(`→ channel   ${channel}`);
+if (mode !== null) console.log(`→ mode      ${mode}`);
 if (dryRun) console.log('→ dry run: nothing will be released');
 
-const env = buildClient();
+const env = buildClient(mode);
 
 runLoud(
   'node',

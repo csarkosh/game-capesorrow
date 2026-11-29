@@ -68,7 +68,8 @@ export function lineGroundAt(seed: number, z: number): number {
   return groundWithoutRail(seed, railCenterX(seed, z), z).h;
 }
 
-type Chunk = readonly RailSpan[];
+/** A chunk's spans, with the extent of its trestles along z (`tLo` to `tHi`: +Infinity to -Infinity where it has none), so a lookup can tell that none is near from the record alone. */
+type Chunk = { readonly spans: readonly RailSpan[]; readonly tLo: number; readonly tHi: number };
 /** The chunks made, keyed by the seed and the chunk's index together (the index is under 2^19 either way: a coast of 134 km). */
 const CHUNKS = new Map<number, Chunk>();
 
@@ -77,7 +78,15 @@ function chunkOf(seed: number, c: number): Chunk {
   const key = seed * 1048576 + c;
   let hit = CHUNKS.get(key);
   if (hit === undefined) {
-    hit = buildChunk(seed, c);
+    const spans = buildChunk(seed, c);
+    let tLo = Infinity;
+    let tHi = -Infinity;
+    for (const s of spans) {
+      if (s.kind !== "trestle") continue;
+      if (s.a < tLo) tLo = s.a;
+      if (s.b > tHi) tHi = s.b;
+    }
+    hit = { spans, tLo, tHi };
     CHUNKS.set(key, hit);
   }
   return hit;
@@ -88,7 +97,7 @@ function pointH(seed: number, k: number): number {
   return lineGroundAt(seed, k * SPAN_STEP);
 }
 
-function buildChunk(seed: number, c: number): Chunk {
+function buildChunk(seed: number, c: number): readonly RailSpan[] {
   const k0 = Math.floor((c * SPAN_CHUNK) / SPAN_STEP);
   const k1 = Math.floor(((c + 1) * SPAN_CHUNK) / SPAN_STEP) - 1;
   const gap = Math.floor(MERGE_GAP / SPAN_STEP);
@@ -129,15 +138,19 @@ function buildChunk(seed: number, c: number): Chunk {
   return spans;
 }
 
+/** How many lists `railSpansIn` has made: a test reads it to see that a lookup where no span is near makes none. */
+export const RAIL_SPAN_LISTS = { n: 0 };
+
 /** The spans that touch the interval [z0, z1] of a seed's coast, in order of z. */
 export function railSpansIn(seed: number, z0: number, z1: number): readonly RailSpan[] {
+  RAIL_SPAN_LISTS.n++;
   const out: RailSpan[] = [];
   // A span found from the chunk it begins in reaches into later chunks: look one chunk of scan limit behind.
   const c0 = Math.floor(z0 / SPAN_CHUNK) - 1;
   const c1 = Math.floor(z1 / SPAN_CHUNK);
   let last = -Infinity;
   for (let c = c0; c <= c1; c++) {
-    for (const s of chunkOf(seed, c)) {
+    for (const s of chunkOf(seed, c).spans) {
       if (s.b < z0 || s.a > z1 || s.a <= last) continue;
       last = s.a;
       out.push(s);
@@ -146,16 +159,77 @@ export function railSpansIn(seed: number, z0: number, z1: number): readonly Rail
   return out;
 }
 
+/** The window of chunks last asked about by `trestleNear`: the seed and the chunks' indices, and the extent of the trestles in all of them. */
+let winSeed = NaN;
+let winC0 = NaN;
+let winC1 = NaN;
+let winLo = Infinity;
+let winHi = -Infinity;
+
+/**
+ * Whether `railSpansIn(seed, z0, z1)` holds a trestle, answered with no list made. The chunks it reads are the ones `railSpansIn` reads, made in
+ * the same order (a chunk not yet made is scanned here, at this call, as it would be there). Where the extent of the trestles of all those chunks
+ * (kept for the last window, whose chunks are all made) lies clear of [z0, z1], no span of theirs overlaps it, so the list would hold no trestle;
+ * where it does not, the spans of the chunks are tested one by one with the test `railSpansIn` makes.
+ */
+export function trestleNear(seed: number, z0: number, z1: number): boolean {
+  const c0 = Math.floor(z0 / SPAN_CHUNK) - 1;
+  const c1 = Math.floor(z1 / SPAN_CHUNK);
+  if (!(seed === winSeed && c0 === winC0 && c1 === winC1)) {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let c = c0; c <= c1; c++) {
+      const chunk = chunkOf(seed, c);
+      if (chunk.tLo < lo) lo = chunk.tLo;
+      if (chunk.tHi > hi) hi = chunk.tHi;
+    }
+    winSeed = seed;
+    winC0 = c0;
+    winC1 = c1;
+    winLo = lo;
+    winHi = hi;
+  }
+  if (winHi < z0 || winLo > z1) return false;
+  for (let c = c0; c <= c1; c++) {
+    for (const s of chunkOf(seed, c).spans) {
+      if (s.kind === "trestle" && !(s.b < z0 || s.a > z1)) return true;
+    }
+  }
+  return false;
+}
+
 /** The spans of one chunk, for a lookup that needs no more. */
 function spansNear(seed: number, z: number, reach: number): readonly RailSpan[] {
   return railSpansIn(seed, z - reach, z + reach);
 }
 
+/** Where `trestleWeightInto` leaves its answer. Read at once, before any other call. */
+export const TRESTLE = { v: 0, dz: 0 };
+
 /**
  * How much of the bed the trestle takes away at a z: 1 on a trestle's span, falling to 0 over `TRESTLE_RAMP` metres at either end
- * (the bed fading into the sea's ground), with its slope in z. A causeway takes none away.
+ * (the bed fading into the sea's ground), with its slope in z. A causeway takes none away. Left in `TRESTLE`, with no object and no list
+ * made where no trestle is within `TRESTLE_RAMP` of the z.
  */
+export function trestleWeightInto(seed: number, z: number): void {
+  if (!trestleNear(seed, z - TRESTLE_RAMP, z + TRESTLE_RAMP)) {
+    TRESTLE.v = 0;
+    TRESTLE.dz = 0;
+    return;
+  }
+  const w = trestleWeightAtFull(seed, z);
+  TRESTLE.v = w.v;
+  TRESTLE.dz = w.dz;
+}
+
+/** `trestleWeightInto`'s answer as a record. */
 export function trestleWeightAt(seed: number, z: number): { v: number; dz: number } {
+  trestleWeightInto(seed, z);
+  return { v: TRESTLE.v, dz: TRESTLE.dz };
+}
+
+/** `trestleWeightAt` with the spans listed at every call. */
+export function trestleWeightAtFull(seed: number, z: number): { v: number; dz: number } {
   let v = 0;
   let dz = 0;
   for (const s of spansNear(seed, z, TRESTLE_RAMP)) {

@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { WALK_MODES } from "../../src/game.js";
 import { landingModel, landingPanelFocus } from "../../src/game/landingModel.js";
-import { CREDITS, IN_DEVELOPMENT, LOADING, PLAY, SETTINGS, WAITING_FOR_HOST } from "../../src/game/words.js";
+import { CREDITS, LOADING, PLAY, SETTINGS, WAITING_FOR_HOST } from "../../src/game/words.js";
 
 describe("landingModel", () => {
-  it("says the game is in development and offers Play under it, then Settings and Credits", () => {
+  it("offers Play, then Settings and Credits, and says nothing of the game being in development", () => {
     const view = landingModel({});
-    expect(view.developing).toBe(IN_DEVELOPMENT);
-    expect(view.developing).toBe("In development.");
+    expect("developing" in view).toBe(false);
     expect(view.play).toEqual({ label: PLAY });
     expect(view.play?.label).toBe("Play");
     expect(view.waiting).toBeUndefined();
@@ -16,11 +15,10 @@ describe("landingModel", () => {
     expect([SETTINGS, CREDITS]).toEqual(["Settings", "Credits"]);
   });
 
-  it("turns Play into a disabled Loading… the moment it is pressed, the line still above it", () => {
+  it("turns Play into a disabled Loading… the moment it is pressed", () => {
     const view = landingModel({ launching: true });
     expect(view.play).toEqual({ label: LOADING, busy: true });
     expect(LOADING).toBe("Loading…");
-    expect(view.developing).toBe(IN_DEVELOPMENT);
   });
 
   it("replaces Play with a waiting line for a follower, who is still waiting while the world loads", () => {
@@ -28,14 +26,13 @@ describe("landingModel", () => {
       const view = landingModel({ follower: true, launching });
       expect(view.play).toBeUndefined();
       expect(view.waiting).toBe(WAITING_FOR_HOST);
-      expect(view.developing).toBe(IN_DEVELOPMENT);
     }
     expect(WAITING_FOR_HOST).toBe("Waiting for the host…");
   });
 
   it("offers Play whatever the build was given: a game with no server yet is played alone", () => {
     // The build's variables are no input of the model's at all; the engine's shell hides the party where there is no server.
-    expect(Object.keys(landingModel({})).sort()).toEqual(["credits", "developing", "play", "settings", "settingsPage"]);
+    expect(Object.keys(landingModel({})).sort()).toEqual(["credits", "play", "settings", "settingsPage"]);
   });
 });
 
