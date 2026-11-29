@@ -48,7 +48,7 @@ export function captionsOf(said: readonly Said[], ex: number, ey: number, ez: nu
     const far = depth <= HEAR_FADE ? 1 : 1 - (depth - HEAR_FADE) / (HEAR_FAR - HEAR_FADE);
     const alpha = Math.max(0, ease) * far;
     if (!(alpha > 0.02)) continue;
-    out.push({ x, y, text: s.text, alpha, depth, mean: s.kind === "mean" || s.kind === "bumped" });
+    out.push({ x, y, text: s.text, alpha, depth, mean: s.kind === "mean" || s.kind === "bumped" || s.kind === "angry" });
   }
   return out;
 }

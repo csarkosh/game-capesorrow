@@ -61,12 +61,14 @@ import { SWAY_INPUT, createArmSway } from "../hand/armSway.js";
 import { HAND_SWITCH } from "../hand/handSwitch.js";
 import { roomDrawn } from "../insideReady.js";
 import { createInsideParts, hidesTown, insidePeople, whereOf, type InsideParts } from "./insideParts.js";
-import type { Inside } from "../../sim/inside/rooms.js";
+import { fitsInRoom, roomOf, type Inside } from "../../sim/inside/rooms.js";
 import { createPeopleParts, type PeopleParts, type PlacedPerson } from "./peopleParts.js";
 import { newDazzle, shieldOf, stepDazzle, type DazzleSet } from "./peopleDazzle.js";
 import { TORCH_ANGLE } from "../hand/handLight.js";
-import { DIVE } from "./dive.js";
-import { newReact, nudgeOf, pairUp, stepReact, venueOfReason, venueOfTrade, type ReactPlayer, type Seen } from "./peopleReact.js";
+import { ACT_SPECS, DIVE, RUN, SHOVE_LANDS } from "./dive.js";
+import { newReact, nudgeOf, pairUp, stepReact, venueOfReason, venueOfTrade, type Nudge, type ReactPlayer, type Seen } from "./peopleReact.js";
+import { newTemper, provoke as provokeTemper, stepTemper, temperState } from "./peopleTemper.js";
+import { setPlayerPush } from "./playerPush.js";
 import { captionsOf, showCaptions, type Caption } from "./speech.js";
 import { cameraAxes, restAxes } from "@csarkosh/engine/game/lite/cameraPose";
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
@@ -120,8 +122,15 @@ export type PeopleDebug = {
   said(): { key: number; text: string; x: number; y: number; z: number; age: number; life: number; kind: string }[];
   /** How far a person is moved off their schedule now (`peopleReact.ts`), or null for one who is not. */
   moved(key: number): { dx: number; dy: number; dz: number; yaw: number; lx: number; lz: number; lean: number } | null;
-  /** Makes a person react as if a car came at them from behind (`car`) or someone walked into their back (`walker`), by the frame's own rules: for looking at a reaction without driving at anyone. Answers whether they did. */
-  provoke(key: number, what: "car" | "walker"): boolean;
+  /**
+   * Makes a person react as if a car came at them from behind (`car`), someone walked into their back (`walker`), someone ran into them at a
+   * sprint from in front, behind or their right (`tackle`, `tackle-back`, `tackle-side`: `peopleTemper.ts`), or they had had enough (`angry`),
+   * by the frame's own rules: for looking at a reaction without driving or running at anyone. Answers whether they did.
+   */
+  provoke(key: number, what: "car" | "walker" | "tackle" | "tackle-back" | "tackle-side" | "angry"): boolean;
+  /** The state a person is in by `peopleTemper.ts`, and what holds and throws the local player now. */
+  temper(key: number): string;
+  push(): { holds: number; left: number };
 };
 
 /** How far the hour moves before the materials are written again (a hundredth of an hour). */
@@ -328,7 +337,8 @@ export const townParts: RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPa
     for (const m of textured) markMaterialUboDirty(m);
   };
   // How the people answer the player (`peopleReact.ts`): who is drawn, the local player, what each says, and the view the captions are placed on.
-  const react = newReact(DIVE);
+  const react = newReact(DIVE, ACT_SPECS);
+  const temper = newTemper();
   // Who has a torch in their face (`peopleDazzle.ts`).
   const dazzle: DazzleSet = newDazzle();
   const seen: Seen[] = [];
@@ -338,7 +348,13 @@ export const townParts: RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPa
   /** Whether a place is in a building or a thing that stands: nobody jumps or is knocked into one. */
   const standBlocked = (x: number, z: number): boolean =>
     boxBlocks(townSolids(worldSeed), x, 0, z, 0, Infinity, 0.25) || boxBlocks(propSolids(worldSeed), x, 0, z, 0, Infinity, 0.25);
-  const nowhereBlocked = (): boolean => false;
+  /** The same in the room the local player is in: its walls and what its design holds (`fitsInRoom`), so nobody is knocked or falls through them. */
+  const roomBlocked = (x: number, z: number): boolean => {
+    const room = roomOf(worldSeed, whereNow);
+    return room !== undefined && !fitsInRoom(room, { x, z });
+  };
+  const blockedNow = (): ((x: number, z: number) => boolean) => (whereNow === 0 ? standBlocked : roomBlocked);
+  const temperWorld = { blocked: standBlocked as (x: number, z: number) => boolean, run: RUN === null ? null : RUN.stride / RUN.cycle, contact: SHOVE_LANDS };
   /** The people drawn answer the cars and the local player: a jump from a car, a step back from a shove, a greeting, a word between two. */
   const answer = (state: { readonly players: ReadonlyMap<number, unknown> }, localId: number, dt: number): void => {
     if (people === null) return;
@@ -355,9 +371,13 @@ export const townParts: RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPa
       reactPlayer.onFoot = me.ride === undefined || me.ride.phase === FOOT;
       player = reactPlayer;
     }
-    // In a room the town's walls are not the room's: nobody is held out of them there.
-    stepReact(react, seen, whereNow === 0 ? knockCars : NO_POSES, player, dt, shownHour, whereNow === 0 ? standBlocked : nowhereBlocked);
-    stepDazzle(dazzle, react, seen, hand === null ? null : hand.torch, TORCH_ANGLE / 2, player, dt, whereNow !== 0, whereNow === 0 ? standBlocked : nowhereBlocked);
+    // In a room the walls are the room's own, and what its design holds.
+    temperWorld.blocked = blockedNow();
+    stepTemper(temper, react, seen, player, dt, temperWorld);
+    stepReact(react, seen, whereNow === 0 ? knockCars : NO_POSES, player, dt, shownHour, blockedNow());
+    // What holds and throws the local player, for the commands the game sends (`playerPush.ts`).
+    setPlayerPush(player !== null && player.onFoot ? temper.push : null);
+    stepDazzle(dazzle, react, seen, hand === null ? null : hand.torch, TORCH_ANGLE / 2, player, dt, whereNow !== 0, blockedNow());
   };
   let ready: TownReady | null = null;
   // Every lamp the town has (once the town's plan is known), the nearest lit ones to the eye as the materials were last written, and where the eye and the hour then were.
@@ -539,7 +559,7 @@ export const townParts: RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPa
         seen: () => seen.map((p) => ({ ...p })),
         said: () => react.said.map((q) => ({ ...q })),
         moved(key) {
-          const n = { dx: 0, dy: 0, dz: 0, yaw: 0, lx: 1, lz: 0, lean: 0, dive: -1 };
+          const n: Nudge = { dx: 0, dy: 0, dz: 0, yaw: 0, lx: 1, lz: 0, lean: 0, dive: -1, act: "dive", run: false };
           return nudgeOf(react, key, 0, n) ? n : null;
         },
         provoke(key, what) {
@@ -550,10 +570,25 @@ export const townParts: RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPa
           const bz = -Math.cos(p.yaw);
           const before = react.said.length;
           // (One in a room is taken to be in the open for it: there is no other way to look at a jump up close.)
-          if (what === "car") stepReact(react, seen.map((q) => (q.key === key ? { ...q, sheltered: false } : q)), [{ x: p.x + bx * 5 + bz * 0.3, z: p.z + bz * 5 - bx * 0.3, hx: -bx, hz: -bz, speed: 9, slip: 0 }], null, 0, shownHour, whereNow === 0 ? standBlocked : nowhereBlocked);
-          else stepReact(react, seen, NO_POSES, { x: p.x + bx * 0.45, y: p.y, z: p.z + bz * 0.45, vx: -bx * 1.4, vz: -bz * 1.4, onFoot: true }, 0, shownHour, whereNow === 0 ? standBlocked : nowhereBlocked);
-          return react.said.length > before || nudgeOf(react, key, 0, { dx: 0, dy: 0, dz: 0, yaw: 0, lx: 1, lz: 0, lean: 0, dive: -1 });
+          if (what === "car") stepReact(react, seen.map((q) => (q.key === key ? { ...q, sheltered: false } : q)), [{ x: p.x + bx * 5 + bz * 0.3, z: p.z + bz * 5 - bx * 0.3, hx: -bx, hz: -bz, speed: 9, slip: 0 }], null, 0, shownHour, blockedNow());
+          else if (what === "walker") stepReact(react, seen, NO_POSES, { x: p.x + bx * 0.45, y: p.y, z: p.z + bz * 0.45, vx: -bx * 1.4, vz: -bz * 1.4, onFoot: true }, 0, shownHour, blockedNow());
+          // A sprint into them: from in front, from behind, or into their right side.
+          const tackle = what === "tackle" ? [-bx, -bz] : what === "tackle-back" ? [bx, bz] : what === "tackle-side" ? [-bz, bx] : null;
+          if (tackle !== null) {
+            const [fx, fz] = tackle as [number, number];
+            temperWorld.blocked = blockedNow();
+            // (From where they are now, which may be off their schedule.)
+            const off: Nudge = { dx: 0, dy: 0, dz: 0, yaw: 0, lx: 1, lz: 0, lean: 0, dive: -1, act: "dive", run: false };
+            nudgeOf(react, key, 0, off);
+            stepTemper(temper, react, seen, { x: p.x + off.dx + fx * 0.8, y: p.y, z: p.z + off.dz + fz * 0.8, vx: -fx * 7, vz: -fz * 7, onFoot: true }, 0, temperWorld);
+          } else if (what === "angry") {
+            temperWorld.blocked = blockedNow();
+            provokeTemper(temper, react, seen, p);
+          }
+          return react.said.length > before || nudgeOf(react, key, 0, { dx: 0, dy: 0, dz: 0, yaw: 0, lx: 1, lz: 0, lean: 0, dive: -1, act: "dive", run: false });
         },
+        temper: (key) => temperState(temper, key),
+        push: () => ({ holds: temper.push.holds.length, left: temper.push.left }),
       };
       const plan = ground.plan;
       // The rooms' own textures are not made here: `insideParts.ts` asks for them (and so for this material, which reads them) when a player first walks into a designed room.
@@ -951,6 +986,7 @@ export const townParts: RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPa
       held.players = new Map();
       delete (globalThis as { __portAshtonCar?: CarDebug }).__portAshtonCar;
       delete (globalThis as { __portAshtonPeople?: PeopleDebug }).__portAshtonPeople;
+      setPlayerPush(null);
       people?.dispose();
       people = null;
       inside?.dispose();

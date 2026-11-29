@@ -268,6 +268,22 @@ describe("the cinematic view", () => {
     expect(run()).toEqual(run());
   });
 
+  it("does not cut for a long frame at speed: a tenth of a second at 30 m/s is three metres driven, not a car put somewhere", () => {
+    const c = newCine();
+    const out = pose();
+    const z = drive(c, 1, 30);
+    // A shot just begun, so nothing but a jump can end it in the frames that follow.
+    stepCine(c, carAt(900, -400, 30), DT, open, flat, out);
+    let at = -400;
+    const cuts = c.cuts;
+    for (let i = 0; i < 5; i++) {
+      at += 30 * 0.12;
+      stepCine(c, carAt(900, at, 30), 0.12, open, flat, out);
+    }
+    expect(c.cuts).toBe(cuts);
+    expect(z).toBeGreaterThan(0);
+  });
+
   it("cuts when the car is put somewhere else", () => {
     const c = newCine();
     const out = pose();

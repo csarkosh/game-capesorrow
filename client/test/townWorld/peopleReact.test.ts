@@ -4,7 +4,7 @@ import { BUMPED, CHATTER, MEAN, greetingsAt, type Venue } from "../../src/game/p
 import { writeNudged } from "../../src/game/town/peopleParts.js";
 import {
   BUMP_BACK, BUMP_STAY, CHAT_NEAR, DIVE_CLEAR, DIVE_RATE, DIVE_TURN, FACE_SECONDS, GREET_AGAIN, HOME_SECONDS, HOME_SPEED, LEAP_CLEAR, LEAP_HOP, LEAP_SECONDS, LEAP_STAY, SAID_MOST,
-  SHOVE_MOST, BODY, WALKER_STAY, chance, diveTravel, newReact, nudgeOf, pairUp, stepReact, venueOfReason, venueOfTrade, WALK_VENUE, type DiveSpec, type Nudge, type ReactCar, type ReactPlayer,
+  SHOVE_MOST, BODY, WALKER_STAY, WALL_SHORT, chance, diveTravel, newReact, nudgeOf, pairUp, stepReact, venueOfReason, venueOfTrade, WALK_VENUE, type DiveSpec, type Nudge, type ReactCar, type ReactPlayer,
   type Seen,
 } from "../../src/game/town/peopleReact.js";
 import { HEAR_FAR, captionsOf, type Caption } from "../../src/game/town/speech.js";
@@ -16,7 +16,7 @@ const person = (key: number, x: number, z: number, over: Partial<Seen> = {}): Se
 /** A car heading +z at (x, z). */
 const car = (x: number, z: number, speed: number, slip = 0): ReactCar => ({ x, z, hx: 0, hz: 1, speed, slip });
 const walker = (x: number, z: number, vx = 0, vz = 0): ReactPlayer => ({ x, y: 0, z, vx, vz, onFoot: true });
-const nudge = (): Nudge => ({ dx: 0, dy: 0, dz: 0, yaw: 0, lx: 1, lz: 0, lean: 0, dive: -1 });
+const nudge = (): Nudge => ({ dx: 0, dy: 0, dz: 0, yaw: 0, lx: 1, lz: 0, lean: 0, dive: -1, act: "dive", run: false });
 /** A key whose greeting chance is under `under` (they greet) or not. */
 const keyWith = (greets: boolean, under: number): number => {
   for (let k = 1; k < 500; k++) if ((chance(k, 11) < under) === greets) return k;
@@ -153,12 +153,14 @@ describe("a person the player walks into", () => {
     nudgeOf(set, 1, 0, n);
     expect(Math.hypot(n.dx, n.dz)).toBeGreaterThan(BUMP_BACK * 1.5);
     expect(Math.hypot(n.dx, n.dz)).toBeLessThanOrEqual(SHOVE_MOST + 1e-9);
-    // A wall behind them: they are annoyed and lean, and stay where they are.
+    // A wall behind them: they are annoyed, and are knocked up against it and no further (short of it by `WALL_SHORT`, never into it).
     const walled = newReact();
     stepReact(walled, [p], [], walker(0, 0, 0, 1.4), DT, 12, (_x, z1) => z1 > 0.7);
     for (let t = 0; t < 0.4; t += DT) stepReact(walled, [p], [], walker(0, -3), DT, 12, open);
     expect(walled.said.length).toBe(1);
-    expect(nudgeOf(walled, 1, 0, n) ? n.dz : 0).toBeCloseTo(0, 9);
+    const against = nudgeOf(walled, 1, 0, n) ? n.dz : 0;
+    expect(against).toBeGreaterThanOrEqual(0);
+    expect(0.5 + against).toBeLessThanOrEqual(0.7 - WALL_SHORT + 1e-9);
     const sat = newReact();
     stepReact(sat, [person(1, 0, 0.5, { seated: true })], [], walker(0, 0, 0, 1.4), DT, 12, open);
     expect(sat.said.length).toBe(1);
@@ -180,6 +182,21 @@ describe("a person the player walks into", () => {
 });
 
 describe("a greeting", () => {
+  it("is not said through a wall: one in a building does not greet a player in the street, and one in the room the player has walked into does", () => {
+    const greeter = keyWith(true, 0.4);
+    // Behind a shop's glass, facing the player 2.5 m off in the street.
+    const behindGlass = person(greeter, 0, 2.5, { yaw: Math.PI, sheltered: true });
+    const set = newReact();
+    for (let t = 0; t < 5; t += DT) stepReact(set, [behindGlass], [], walker(0, 0, 0, 1.2), DT, 8, open);
+    expect(set.said.length).toBe(0);
+    expect(nudgeOf(set, greeter, Math.PI, nudge())).toBe(false);
+    // The same person as one of the room's own, with the player in the room with them.
+    const inRoom = newReact();
+    stepReact(inRoom, [{ ...behindGlass, fixed: true }], [], walker(0, 0, 0, 1.2), DT, 8, open);
+    expect(inRoom.said.length).toBe(1);
+    expect(inRoom.said[0]!.kind).toBe("greeting");
+  });
+
   it("is said to the detective in passing, by the hour, by most who walk and some who stand, and not again for a while", () => {
     const greeter = keyWith(true, 0.4);
     const set = newReact();
@@ -501,14 +518,14 @@ describe("a person who dives out of a car's way", () => {
 describe("a body that is nudged", () => {
   it("is moved, lifted and turned, and leaned about its feet toward the way of the lean", () => {
     const out = new Float32Array(32);
-    const n: Nudge = { dx: 1, dy: 0.2, dz: -2, yaw: 0.5, lx: 1, lz: 0, lean: 0, dive: -1 };
+    const n: Nudge = { dx: 1, dy: 0.2, dz: -2, yaw: 0.5, lx: 1, lz: 0, lean: 0, dive: -1, act: "dive", run: false };
     writeNudged(out, 1, 10, 3, 20, 0.25, 1.1, n);
     // The feet, and a body turned by both yaws, at its size.
     expect([out[28], out[29], out[30]]).toEqual([11, Math.fround(3.2), 18]);
     expect(out[16 + 5]).toBeCloseTo(1.1, 6);
     expect(Math.atan2(out[16 + 8] as number, out[16 + 10] as number)).toBeCloseTo(0.75, 6);
     // Leaned 0.3 rad toward +x: the body's up tips toward +x, its feet stay, its axes keep their lengths.
-    writeNudged(out, 0, 0, 0, 0, 0, 1, { dx: 0, dy: 0, dz: 0, yaw: 0, lx: 1, lz: 0, lean: 0.3, dive: -1 });
+    writeNudged(out, 0, 0, 0, 0, 0, 1, { dx: 0, dy: 0, dz: 0, yaw: 0, lx: 1, lz: 0, lean: 0.3, dive: -1, act: "dive", run: false });
     expect(out[4]).toBeCloseTo(Math.sin(0.3), 6);
     expect(out[5]).toBeCloseTo(Math.cos(0.3), 6);
     expect(out[6]).toBeCloseTo(0, 6);

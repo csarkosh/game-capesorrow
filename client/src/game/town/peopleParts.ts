@@ -41,10 +41,10 @@ import { alongAt, pathSpeed, type Walker } from "./walkers.js";
 import type { LampList } from "./lampLight.js";
 import { emptyPeopleLamps, peopleLampPlugin, writePeopleLamps } from "./peopleLight.js";
 import { personShade, type PeopleShade, type ShadePlace } from "./peopleShade.js";
-import { diveStored } from "./dive.js";
+import { RUN, actStored } from "./dive.js";
 import { LOOK_FLOATS, lookOf, lookRegions, lookTraits, peopleLookPlugin, widen, writeLook, type Look } from "./peopleLook.js";
 import { headFor, headIdOf, headsOf, type WornHead } from "./peopleHeads.js";
-import { WALK_VENUE, type Nudge, type Seen } from "./peopleReact.js";
+import { ACTS, WALK_VENUE, type Nudge, type Seen } from "./peopleReact.js";
 import type { Venue } from "../peopleWords.js";
 
 /** How far from the eye a person is drawn (m), and on the low tier. */
@@ -96,6 +96,10 @@ export type Body = {
   readonly scale: number;
   readonly offset: number;
   readonly rate: number;
+  /** For one of a unit's people (`people.ts`): whether they work there, and which building's which unit it is. */
+  readonly role?: "staff" | "customer";
+  readonly building?: number;
+  readonly unit?: number;
 };
 
 /**
@@ -277,7 +281,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
   };
   let nudge: ((key: number, yaw: number, out: Nudge) => boolean) | null = null;
   let shield: ((key: number) => number) | null = null;
-  const moved: Nudge = { dx: 0, dy: 0, dz: 0, yaw: 0, lx: 1, lz: 0, lean: 0, dive: -1 };
+  const moved: Nudge = { dx: 0, dy: 0, dz: 0, yaw: 0, lx: 1, lz: 0, lean: 0, dive: -1, act: "dive", run: false };
   /** A sitter's body is on the floor under the middle of the seat, raised by the seat's height less the one the clip was made for. */
   const seatLift = (person: Body, sitting: boolean): number => (person.seat === null || !sitting ? 0 : person.seat.top - (person.seat.family === "stool" ? STOOL_CLIP_SEAT : CHAIR_CLIP_SEAT));
   const loads = new AbortController();
@@ -429,11 +433,26 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
     writeClipParams(model.clipParams, k, clip, ((person.offset + run * person.rate) * CLIP_STORED) % clip.seconds, person.rate * CLIP_STORED, host.clock.seconds, true);
   }
 
-  /** Writes the `dive` clip's floats for a body `seconds` into its dive: played once from there, at the speed the file stores it. */
-  function writeDive(batch: Batch, model: SkinnedModel, k: number, clip: BakedClip, seconds: number): void {
-    const stored = diveStored(batch.id);
+  /**
+   * What a body moved off its schedule plays, as a number kept for each body: 0 its own clip; 1 and up one of the clips played once (`ACTS`, the
+   * dive first), where the model holds it; `RUNS` the run. Any other of them than its own is written when the number changes.
+   */
+  const RUNS = 100;
+  const playing = (model: SkinnedModel, off: boolean, n: Nudge): number => {
+    if (!off) return 0;
+    if (n.dive >= 0) return model.clips.has(n.act) ? 1 + ACTS.indexOf(n.act) : 0;
+    return n.run && model.clips.has("run") ? RUNS : 0;
+  };
+  /** Writes the floats of what a body plays now, for any but its own clip: a clip played once from `n.dive` seconds in at the speed the file stores it, or the run from its start, looped, at its own stride. */
+  function writePlayed(batch: Batch, model: SkinnedModel, k: number, plays: number, n: Nudge): void {
     model.clipParams[k * 8] = -1;
-    writeClipParams(model.clipParams, k, clip, Math.min(seconds * stored, clip.seconds), stored, host.clock.seconds, false);
+    if (plays === RUNS) {
+      writeClipParams(model.clipParams, k, model.clips.get("run") as BakedClip, 0, RUN?.stored ?? 1, host.clock.seconds, true);
+      return;
+    }
+    const clip = model.clips.get(n.act) as BakedClip;
+    const stored = actStored(batch.id, n.act);
+    writeClipParams(model.clipParams, k, clip, Math.min(n.dive * stored, clip.seconds), stored, host.clock.seconds, false);
   }
 
   function step(dt: number): void {
@@ -613,13 +632,14 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           batch.nudged[i] = off ? 1 : 0;
           restood = true;
           shadeMoved = true;
-          // The dive's clip from the frame the dive begins, and their own again the frame it is over.
-          const diving = off && moved.dive >= 0 && diveClip !== undefined;
-          const flipped = diving !== (batch.diving[i] === 1);
+          // The dive's clip (or a fall's, a shove's, the run) from the frame it begins, and their own again the frame it is over.
+          const plays = playing(model, off, moved);
+          const diving = plays !== 0 && plays !== RUNS;
+          const flipped = plays !== batch.diving[i];
           if (flipped) {
-            if (diving) writeDive(batch, model, k, diveClip, moved.dive);
+            if (plays !== 0) writePlayed(batch, model, k, plays, moved);
             else writeOwnClip(model, k, person, model.clips.get(person.activity) ?? idle);
-            batch.diving[i] = diving ? 1 : 0;
+            batch.diving[i] = plays;
             reclipped = true;
           }
           // What they hold goes with them, but not through a dive: the cup or the phone is not drawn until they are on their feet.
@@ -658,14 +678,14 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
         else writeBodyMatrix(model.matrices, slot, at.x, at.y, at.z, at.yaw, w.scale);
         widen(model.matrices, slot, batch.wwide[i] as number);
         walkShade.push(personShade({ at: off ? { x: at.x + moved.dx, y: at.y, z: at.z + moved.dz, yaw: at.yaw } : at, person: { seat: null, scale: w.scale } }));
-        // A walker who dives plays the dive, and walks again from where in their stride they were when it is over.
-        const diving = off && moved.dive >= 0 && diveClip !== undefined;
-        if (diving !== (batch.wdiving[i] === 1)) {
-          if (diving) writeDive(batch, model, slot, diveClip, moved.dive);
+        // A walker who dives plays the dive (and one knocked down the fall, one who runs the run), and walks again from where in their stride they were when it is over.
+        const plays = playing(model, off, moved);
+        if (plays !== batch.wdiving[i]) {
+          if (plays !== 0) writePlayed(batch, model, slot, plays, moved);
           else writeWalker(batch, model, i, slot, walkClip2, spec2, now);
-          batch.wdiving[i] = diving ? 1 : 0;
+          batch.wdiving[i] = plays;
           reclipped = true;
-        } else if (!diving && !changed && Math.abs(Math.round(pathSpeed(w, alongAt(w, now)) * 20) / 20 - (batch.wbin[i] as number)) > 1e-6) {
+        } else if (plays === 0 && !changed && Math.abs(Math.round(pathSpeed(w, alongAt(w, now)) * 20) / 20 - (batch.wbin[i] as number)) > 1e-6) {
           writeWalker(batch, model, i, slot, walkClip2, spec2, now);
           reclipped = true;
         }
@@ -743,7 +763,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
         if (batch.model === null) continue;
         for (const i of batch.shown) {
           const p = batch.people[i] as PlacedPerson;
-          visit({ key: keyOf.get(p) as number, x: p.at.x, y: p.at.y, z: p.at.z, yaw: p.at.yaw, scale: p.person.scale, walking: false, seated: p.person.seat !== null, sheltered: !p.outdoor, fixed: p.room !== undefined, partner: p.partner ?? -1, venue: p.venue ?? "street" });
+          visit({ key: keyOf.get(p) as number, x: p.at.x, y: p.at.y, z: p.at.z, yaw: p.at.yaw, scale: p.person.scale, walking: false, seated: p.person.seat !== null, sheltered: !p.outdoor, fixed: p.room !== undefined, partner: p.partner ?? -1, venue: p.venue ?? "street", staff: p.person.role === "staff", place: p.person.building === undefined ? -1 : p.person.building * 64 + (p.person.unit ?? 0) });
         }
         for (const [q, i] of batch.walking.entries()) {
           const at = batch.wplaces[q];

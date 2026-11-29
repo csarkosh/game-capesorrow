@@ -23,6 +23,7 @@ import { CAR_COMMANDS, createCapeSide } from "./game/car/side.js";
 import { INSIDE_COMMANDS } from "./game/doors.js";
 import { startClock, stepClock } from "./game/dayClock.js";
 import { createIndoorWeather } from "./game/insideWeather.js";
+import { playerPush, shapeCommand } from "./game/town/playerPush.js";
 import { townParts } from "./game/town/townParts.js";
 import { createWalkHud, type WalkHud } from "./hud.js";
 import { HAND_COMMANDS } from "./game/hand/handSwitch.js";
@@ -31,6 +32,7 @@ import { MAP_COMMANDS } from "./game/map/mapCommand.js";
 import { PORTASHTON_LOOK } from "./look.js";
 import { WALK, type WalkSnapshot } from "./net.js";
 import { INTERACT_BIT, LAMP_BIT } from "./sim/car/tuning.js";
+import { FOOT } from "./sim/car/types.js";
 import { townStart } from "./sim/town/start.js";
 import { createWalkWorld, type WalkState, type WalkWorld, type Walker } from "./sim.js";
 
@@ -95,6 +97,8 @@ export function walkSide(host: WalkSessionHost): SessionSide<WalkWorld, WalkStat
     ...WALK_SIDE,
     atRest: restart,
     worldIn: restart,
+    /** A player on foot is held out of the town's people and thrown back by them (`game/town/playerPush.ts`); one in the car is not. */
+    command: (sample, me) => (me === undefined || me.ride.phase !== FOOT ? sample : shapeCommand(sample, playerPush())),
     beforeSync: (_world, state, localId) => {
       rain.step(state.players.get(localId)?.inside);
       const step = stepClock(clock, host.base.hour, state.tick, host.appliedHour);

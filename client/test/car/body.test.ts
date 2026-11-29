@@ -733,29 +733,34 @@ describe("the car on the ground, the rails and the water", () => {
   }, timeLimit(300_000));
 
   it("a car over the town's speed on a street, as one that has turned off the highway, is slowed, never stopped", () => {
-    // A clear, paved stretch of a street in the town, out of reach of the highway's own limit: 20 m in from its end, 40 m long.
+    // A clear, paved stretch of a street in the town, out of reach of the highway's own limit: 20 m in from its end, STRETCH long (the drag over the top speed takes (FULL_SPEED - TOWN_SPEED) / OVERSPEED_DRAG seconds, 5 s, to bring the car down, over about 100 m).
+    const STRETCH = 150;
     let from: { x: number; z: number; dx: number; dz: number } | null = null;
     for (const st of plan.streets) {
       if (from !== null) break;
       const lx = st.b.x - st.a.x;
       const lz = st.b.z - st.a.z;
       const length = Math.sqrt(lx * lx + lz * lz);
-      if (length < 80) continue;
+      if (length < STRETCH + 40) continue;
       const dx = lx / length;
       const dz = lz / length;
       const x = anchor.x + st.a.x + dx * 20;
       const z = anchor.z + st.a.z + dz * 20;
-      let fits = lineClear(x, z, dx, dz, 40, 2.5, null);
-      for (let s = 0; fits && s <= 40; s += 1) {
+      let fits = lineClear(x, z, dx, dz, STRETCH, 2.5, null);
+      for (let s = 0; fits && s <= STRETCH; s += 1) {
         fits = speedLimitAt(seed, x + dx * s, z + dz * s) === TOWN_SPEED && surfaceAt(seed, x + dx * s, z + dz * s) === PAVED;
       }
+      // Level, within 3 m of its start along the whole stretch: the grade adds or takes a little speed a tick, and over so long a run it would add up.
+      const h0 = groundOf(worldFor(seed)).heightAt(x, z);
+      for (let s = 0; fits && s <= STRETCH; s += 5) fits = Math.abs(groundOf(worldFor(seed)).heightAt(x + dx * s, z + dz * s) - h0) <= 3;
       if (fits) from = { x, z, dx, dz };
     }
     expect(from).not.toBeNull();
     const start = from as NonNullable<typeof from>;
     const c = carAt(start.x, start.z, start.dx, start.dz, FULL_SPEED);
     const speeds = [c.speed];
-    for (let i = 0; i < 150; i++) {
+    // Long enough to be brought down to the town's speed, and a second and a quarter more at it.
+    for (let i = 0; i < 380; i++) {
       driveCar(world, c, full);
       speeds.push(c.speed);
     }
@@ -776,8 +781,8 @@ describe("the car on the ground, the rails and the water", () => {
     expect(Math.abs((speeds[speeds.length - 1] as number) - TOWN_SPEED)).toBeLessThanOrEqual(0.2);
     expect(speeds[0]).toBe(FULL_SPEED);
     const gone = (c.x - start.x) * start.dx + (c.z - start.z) * start.dz;
-    expect(gone).toBeGreaterThan(25);
-    expect(gone).toBeLessThan(40);
+    expect(gone).toBeGreaterThan(100);
+    expect(gone).toBeLessThan(STRETCH);
   }, timeLimit(300_000));
 });
 

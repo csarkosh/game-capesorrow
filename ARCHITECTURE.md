@@ -9,7 +9,7 @@ the title page, hosting, and what is still scaffold and unfinished.
 
 ## The engine and what the game hands it
 
-The game installs the engine as a release's tarball (the address in `client/package.json`; it is on v0.2.41). The engine
+The game installs the engine as a release's tarball (the address in `client/package.json`; it is on v0.2.43). The engine
 makes the world from a seed: the coast (the engine's `olympic` terrain, with its cove, its highway and its massif), the
 forest and the clutter on it, the weather and the sky. A game registers the coast with a place laid over it, and the
 world is then the engine's coast with that place's ground.
@@ -198,7 +198,7 @@ The town's geometry wears scanned CC0 PBR textures (each work credited in `CREDI
 
 ### People in the shops
 
-The open shops have people doing what people do there (`game/town/people.ts`, `peopleParts.ts`; six bodies in the clothes of a wet working port, three women's and three men's, `client/assets/models/person.<name>.glb`, each with 23 clips, the heads its people wear and the two things a hand holds, listed by hand in `people.json`; the files hold the clips two and a half times too fast and a body plays them at two fifths of its rate (`CLIP_STORED`), so the table of bone matrices the clips are baked into holds twenty-four rows to a second of movement and is no larger than it was with twelve clips). They are the drawing's, not the simulation's: no part of the plan, drawn from a hash of the building's id, the unit's id and the person's index, so the same plan gives the same people on every machine, and `TOWN_GEN` does not move. Only a unit that is open has any, and they are in the front of the room, within `FRONT_ZONE` (about 2 m) of the glass, in front of the room's painted sheet (`roomBackdrop.ts`), which is the part of the room that is drawn and seen from the street. What each does follows the kind of room and what it holds there: staff stand behind the service point (the first checkout, counter or desk, on the long side with less clear floor to a wall, since the plan puts the counter so that the clerk sees the door) and work the till, a bartender wipes the bar, and a clerk and a customer at the counter talk about half the time; an office worker sits at a desk and types; customers of a dining room, a cafe or a counter service room sit at tables and booths and eat, and those of a bar sit on its stools, stand at a high table with a drink or lean on the pool table; in a shop they browse a shelf, rack, case or cooler, or wait at the till on the phone; in a laundromat they load a washer, fold at a table, wait on a bench or look at their phone; a workshop has someone at a bench. Where a room's service point is deeper than the front zone its staff work at something in it (stock a shelf, wipe a front table) or there is none. A standing person's spot is held to the floor (0.35 m in from the walls, 0.3 m from every furnishing, 0.4 m from a chair, outside the door's zone, 0.7 m from the next person) and never faces the glass unless the task is at something in the window; a person with no clear spot is not there. The hash also draws the model (a room repeats one only past six people), a standing person's facing up to 15 degrees off square, a height of 0.95 to 1.04, a clip rate of 0.85 to 1.1 and a start in the clip, so no two move in step. In the right hand a body holds a paper cup or a phone only when its clip does (`handHeld.ts`): `cup` the cup, `drink` the cup only in a cafe, a bakery, a diner, an espresso stand or a convenience store (a tavern's, a bar's or a restaurant's drink holds none), `phone`, `call` and `sit_phone` the phone, anywhere, and every other clip nothing. Each model carries the two as small primitives skinned to that hand (materials `prop.cup` and `prop.phone`, sharing one small picture); the engine would draw both on every body, so `peopleParts.ts` tells it not to draw them and draws each itself from a matrix array of its own, the size of the bodies' (the thing's instance k is body k, since a body's clip is read by its index): the body's own matrix where that body holds it, a matrix that draws nothing everywhere else.
+The open shops have people doing what people do there (`game/town/people.ts`, `peopleParts.ts`; six bodies in the clothes of a wet working port, three women's and three men's, `client/assets/models/person.<name>.glb`, each with 29 clips (23 of what people do, the dive, the four falls, the shove and the run), the heads its people wear and the two things a hand holds, listed by hand in `people.json`; the files hold the clips two and a half times too fast and a body plays them at two fifths of its rate (`CLIP_STORED`), so the table of bone matrices the clips are baked into holds twenty-four rows to a second of movement and is no larger than it was with twelve clips). They are the drawing's, not the simulation's: no part of the plan, drawn from a hash of the building's id, the unit's id and the person's index, so the same plan gives the same people on every machine, and `TOWN_GEN` does not move. Only a unit that is open has any, and they are in the front of the room, within `FRONT_ZONE` (about 2 m) of the glass, in front of the room's painted sheet (`roomBackdrop.ts`), which is the part of the room that is drawn and seen from the street. What each does follows the kind of room and what it holds there: staff stand behind the service point (the first checkout, counter or desk, on the long side with less clear floor to a wall, since the plan puts the counter so that the clerk sees the door) and work the till, a bartender wipes the bar, and a clerk and a customer at the counter talk about half the time; an office worker sits at a desk and types; customers of a dining room, a cafe or a counter service room sit at tables and booths and eat, and those of a bar sit on its stools, stand at a high table with a drink or lean on the pool table; in a shop they browse a shelf, rack, case or cooler, or wait at the till on the phone; in a laundromat they load a washer, fold at a table, wait on a bench or look at their phone; a workshop has someone at a bench. Where a room's service point is deeper than the front zone its staff work at something in it (stock a shelf, wipe a front table) or there is none. A standing person's spot is held to the floor (0.35 m in from the walls, 0.3 m from every furnishing, 0.4 m from a chair, outside the door's zone, 0.7 m from the next person) and never faces the glass unless the task is at something in the window; a person with no clear spot is not there. The hash also draws the model (a room repeats one only past six people), a standing person's facing up to 15 degrees off square, a height of 0.95 to 1.04, a clip rate of 0.85 to 1.1 and a start in the clip, so no two move in step. In the right hand a body holds a paper cup or a phone only when its clip does (`handHeld.ts`): `cup` the cup, `drink` the cup only in a cafe, a bakery, a diner, an espresso stand or a convenience store (a tavern's, a bar's or a restaurant's drink holds none), `phone`, `call` and `sit_phone` the phone, anywhere, and every other clip nothing. Each model carries the two as small primitives skinned to that hand (materials `prop.cup` and `prop.phone`, sharing one small picture); the engine would draw both on every body, so `peopleParts.ts` tells it not to draw them and draws each itself from a matrix array of its own, the size of the bodies' (the thing's instance k is body k, since a body's clip is read by its index): the body's own matrix where that body holds it, a matrix that draws nothing everywhere else.
 
 **Where people sit is where the room is drawn with a seat.** The places chairs, stools, benches and a couch stand in are worked out in one place, `seatsOf` in `roomFill.ts` (a table's chairs, a booth's benches, a row of stools, a desk's chair, a couch, a bench, a window bar's and a high table's stools: each with its centre, the height of its top, which way a sitter faces and its family), and the drawing and `people.ts` both call it, so a sitter is on a seat that stands. A sitter's body is on the floor under the middle of the seat, raised by the seat's height less the one the clip was made for (0.46 m for a chair's clips, 0.75 m for the stool's). Seated people are not drawn on the low tier, which draws no chairs.
 
@@ -256,13 +256,37 @@ and back, a turn of the body, and what they say.
   parked car) they hop aside instead, 0.7 m clear of the strip, in 0.36 s. On their feet they turn on the driver, where
   the car has got to, and say something mean (`MEAN`), stay out of the road while a car is near, and walk back. One in a
   room, behind its wall, does not; nor one who is seated.
-- **The player on foot.** A person the player walks into (within 0.62 m, closing at 0.5 m/s or more) is knocked back a
+- **The player on foot.** A person the player walks into (within 0.78 m, closing at 0.5 m/s or more) is knocked back a
   step along the player's way, leaning away, turns to them and is annoyed (`BUMPED`). Walked into again they are pushed
-  further, to 1.7 m in all and never into a wall, and then go back. This is the collision there is: the person gives
-  way, and the player is not stopped.
+  further, to 1.7 m in all, and then go back. The player is stopped too, and thrown back a little (below).
+- **A wall is a wall to them.** Every move a person is made to make is tried along its way a tenth of a metre at a time
+  (`clearAlong`) and stops short of the first place that is in a building, a thing that stands or, in a room, its walls
+  and what its design holds (`fitsInRoom`): a person is knocked up against a wall and not into it, a hop out of a car's
+  way goes as far as there is room, and a dive or a fall is taken only where there is open ground for the whole of it
+  and for the body lying at its end.
+- **Pushed too far** (`game/town/peopleTemper.ts`). Run into at a sprint (closing at 6 m/s or more: a walk tops out at
+  5.25) a person is knocked off their feet the way the player was going: onto their back if hit from the front, onto
+  their front from behind, onto a side from the side, the body turned (by an eighth of a turn at the most) so the clip's
+  own way is the way they are thrown. A fall is a clip played once that carries the body along the ground by the
+  manifest's distances, as the dive is (`acts` in `people.json`; `ACTS`); with no room to fall they are thrown against
+  the wall and stay there stunned. Back on their feet they either run from the player (11 m, round what stands in the
+  way, at the `run` clip's stride) or stand their ground, which is the person's own (a hash of their key; one in a room
+  always stands, and so does whoever works there). One who stands their ground is angry: turned to the player, saying
+  so now and then, and shoving the player off (the `shove` clip) whenever they come within 1.35 m, until the player has
+  kept 9 m away for 8 s. Whoever is with them is angry too, whether they run or not: the one they stand or walk with,
+  and, where it happens in a shop, whoever works there, who tells the player to leave (`STAFF_ANGRY`). A person walked
+  into for the third time within 45 s has, more likely than not, had enough, and is angry from then on (`provoke`, which
+  any other cause may call).
+- **The player's own body** (`game/town/playerPush.ts`). The people are the screen's own and no part of the simulation,
+  so a person cannot be a wall in the rules every peer runs. What stands in for it is the player's own input: each
+  tick's command is shaped before it is sent (`SessionSide.command`), so the host and every replay move the player by
+  the shaped command and agree. Within 0.92 m of a person the part of the wish that goes toward them is taken out, and
+  nearer than 0.78 m a wish straight out of them is put in; and a throw (walking or running into someone, a shove's
+  hands landing) replaces the wish with its own way for a tenth to a third of a second, with no sprint and no jump.
 - **A greeting.** A person the player on foot comes within 3.4 m of, face to face or in passing, greets the detective by
   the hour of day (`greetingsAt`): 85 in 100 of those who walk and 40 in 100 of those who stand, the same ones each
-  time; one who stands turns to them. Not the same person twice within a minute and a half, nor two people at once.
+  time; one who stands turns to them. Not the same person twice within a minute and a half, nor two people at once,
+  and never from inside a building to a player in the street.
 - **Talk.** Two who stand, sit or walk together, with the player within 8 m, say a line now and then (4.5 to 9 s apart),
   in turn, of the kind of place they are at (`CHATTER`: a bar, a cafe, a restaurant, work, a shop or the street).
 
@@ -518,14 +542,13 @@ The designed top speeds (`TOP_SPEED` in `tuning.ts`) and grips (`GRIP`) are by s
 | open ground | 6 | 3.9 |
 
 The speed is also held to a limit by place (`speedLimitAt`, `sim/car/limit.ts`): `TOWN_SPEED`, 10 m/s, where the town's
-cover holds the ground, rising smoothly to `FULL_SPEED`, 15 m/s, over the cover's fade past the town's last blocks
-(`COVER_FADE`, 160 m), and 15 m/s beyond. On the highway's bed (within `ROAD_BED_HALF`, 5.5 m, of its centre) it is
-15 m/s all the way through the town, easing down to the place's own over `HIGHWAY_SPEED_FADE`, 12 m, beside it, so a car
+cover holds the ground, rising smoothly to `FULL_SPEED`, 30 m/s, over the cover's fade past the town's last blocks
+(`COVER_FADE`, 160 m), and 30 m/s beyond. On the highway's bed (within `ROAD_BED_HALF`, 5.5 m, of its centre) it is
+30 m/s all the way through the town, easing down to the place's own over `HIGHWAY_SPEED_FADE`, 12 m, beside it, so a car
 that turns off into a street is slowed over a few metres. It follows the blocks and the quay and not the single outlying lots, so a lone
 building by the highway does not slow the car, and it is a pure function of the seed and the place, so the host's step
-and a joined machine's prediction agree. The streamed world does not keep up with an eye that travels faster than
-that; the table keeps the designed speeds for when the world is made ahead of travel, and raising `FULL_SPEED` is the
-whole change. `carEnv` (`sim/car/body.ts`) takes the mean of the four wheels' surfaces and holds the top speed to the
+and a joined machine's prediction agree. `FULL_SPEED` is the pavement's designed top speed, so beyond the town only the
+surface holds the car. `carEnv` (`sim/car/body.ts`) takes the mean of the four wheels' surfaces and holds the top speed to the
 lesser of that and the place's limit. A car over the limit is slowed by the drag over the top speed, never stopped.
 
 ### What is under a wheel
@@ -651,7 +674,7 @@ to stand, they stay seated.
 
 ### The wire
 
-`net.ts` is the game's `NetGame`, at wire version `WALK_PROTOCOL` 5. A snapshot is a header (the message type, the tick,
+`net.ts` is the game's `NetGame`, at wire version `WALK_PROTOCOL` 6. A snapshot is a header (the message type, the tick,
 the last input taken and the count of players, 10 bytes), the players (31 bytes each: the engine's id, place, velocity,
 look and grounded flag, then the ride: a car's id, a seat, a phase and its ticks, then the room: its id, a phase and its ticks, see "Walking into a building"), a count of cars and the cars (35
 bytes each, at these offsets: the id 0, the place 1 to 12, the heading as two 16-bit integers 13 to 16, the speed and the
@@ -829,9 +852,8 @@ While the town's part lives, `globalThis.__portAshtonCar` (`carDebug.ts`) answer
 
 ### The car's limits
 
-- The top speed is held to 10 m/s in the town's streets and 15 m/s (`FULL_SPEED`) on the highway and past the town, by
-  place (`speedLimitAt`), because the
-  streamed world does not keep up with a faster eye; the designed speeds stay in the table for when it does.
+- The top speed is held to 10 m/s in the town's streets by place (`speedLimitAt`), and to 30 m/s (`FULL_SPEED`, the
+  pavement's designed top speed) on the highway and past the town.
 - The car that is simulated is rigid: on a curb it tilts and a wheel can hang in the air. The suspension is drawn
   only (the body leans and rides over wheels that stay where the rigid car has them), and the wheels do not travel in
   their arches.
@@ -908,7 +930,7 @@ in `GOING_IN` and `GOING_OUT`, never the click, so the screen is black before th
 ### On the wire
 
 Three bytes more for each player after the ride: the room's id, the phase and its ticks (`MOVER_BYTES` is 31, `WALK_PROTOCOL`
-5). A read refuses a phase outside the four and a room's id that is 0 unless the phase is `OUTSIDE`. The host's word
+6). A read refuses a phase outside the four and a room's id that is 0 unless the phase is `OUTSIDE`. The host's word
 corrects the local player's `inside` as it does the ride. `view` leaves out of the frame every other player who is not where
 the local player is (the room's id for `INSIDE` and `GOING_OUT`, else the street), since a player in a room is 60 m up and
 must not be drawn to someone in the street, nor the reverse. The console's `goin bar`, `goin cafe`, `goin lodging` and
