@@ -755,10 +755,42 @@ function alleyFactorInto(sw: Streetway, x: number, z: number): void {
 }
 
 /** Where `clearInto` leaves its answer. Read at once, before any other call. */
-const CLEAR: Clear = { tree: 1, clutter: 1, yard: 0, meadow: 0 };
+export const CLEAR: Clear = { tree: 1, clutter: 1, yard: 0, meadow: 0 };
 
-/** What the town leaves of the forest at a point of the plan's frame, left in `CLEAR`. */
-function clearInto(plan: TownPlan, xf: number, zr: number): void {
+/** How many times the full walk of `clearIntoFull` has run: a test reads it to see that a point asked more than once is worked out once. */
+export const CLEAR_WALKS = { n: 0 };
+
+/** The last answer: the plan, the point and the four numbers `CLEAR` was left with. */
+type ClearKept = { plan: TownPlan | null; xf: number; zr: number; tree: number; clutter: number; yard: number; meadow: number };
+const KEPT_CLEAR: ClearKept = { plan: null, xf: NaN, zr: NaN, tree: 1, clutter: 1, yard: 0, meadow: 0 };
+
+/**
+ * What the town leaves of the forest at a point of the plan's frame, left in `CLEAR`. The engine's ground cover asks the one point three to five
+ * times (the feature mask, the shore strip's weight and the yard's), so the last answer is kept (used only for the very same point: a +0 is not a
+ * -0), and `CLEAR` is left as `clearIntoFull` leaves it: that writes all four fields on every path, so the four kept are the whole record.
+ */
+export function clearInto(plan: TownPlan, xf: number, zr: number): void {
+  const kept = KEPT_CLEAR;
+  if (kept.plan === plan && kept.xf === xf && (xf !== 0 || 1 / xf === 1 / kept.xf) && kept.zr === zr && (zr !== 0 || 1 / zr === 1 / kept.zr)) {
+    CLEAR.tree = kept.tree;
+    CLEAR.clutter = kept.clutter;
+    CLEAR.yard = kept.yard;
+    CLEAR.meadow = kept.meadow;
+    return;
+  }
+  clearIntoFull(plan, xf, zr);
+  kept.plan = plan;
+  kept.xf = xf;
+  kept.zr = zr;
+  kept.tree = CLEAR.tree;
+  kept.clutter = CLEAR.clutter;
+  kept.yard = CLEAR.yard;
+  kept.meadow = CLEAR.meadow;
+}
+
+/** `clearInto` with nothing kept: the blocks, streets, discs and buildings of the point's cell walked at every call. */
+export function clearIntoFull(plan: TownPlan, xf: number, zr: number): void {
+  CLEAR_WALKS.n++;
   const index = indexOf(plan);
   const i = Math.floor((xf - index.x0) / CELL);
   const j = Math.floor((zr - index.z0) / CELL);
@@ -1000,8 +1032,21 @@ export function townYardWeight(seed: number, x: number, z: number): number {
  */
 export function townStripWeight(seed: number, x: number, z: number): number {
   if (beyondTown(seed, x, z)) return 0;
-  return townStripWeightFull(seed, x, z);
+  // One terrain evaluation asks the weight at the same point up to five times (the mask's verge, and the shore's rules at each of the paint, the trees and the ground cover), so the last answer is kept (used only for the very same point: a +0 is not a -0).
+  if (seed === stripSeed && (seed !== 0 || 1 / seed === 1 / stripSeed) && x === stripX && (x !== 0 || 1 / x === 1 / stripX) && z === stripZ && (z !== 0 || 1 / z === 1 / stripZ)) return stripW;
+  const w = townStripWeightFull(seed, x, z);
+  stripSeed = seed;
+  stripX = x;
+  stripZ = z;
+  stripW = w;
+  return w;
 }
+
+/** The last point `townStripWeight` worked out, and its answer. */
+let stripSeed = NaN;
+let stripX = NaN;
+let stripZ = NaN;
+let stripW = 0;
 
 /** `townStripWeight` with no early answer. */
 export function townStripWeightFull(seed: number, x: number, z: number): number {
