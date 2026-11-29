@@ -149,7 +149,14 @@ export type Walking = {
   /** The walkers, or null until they have been made (they are a job of the scheduler's, not wanted on the first frame). */
   readonly get: () => readonly Walker[] | null;
   readonly at: (w: Walker, hour: number) => PersonWorld | null;
+  /** How far along their path a walker is at an hour, where it is not the hour's own (`alongAt`): one the player has stopped is late (`walkerTime.ts`). */
+  readonly along?: (w: Walker, hour: number) => number;
+  /** Whether a walker stands now, held where they are: then they are drawn standing (`STILL_CLIPS`), not walking on the spot. */
+  readonly still?: (w: Walker) => boolean;
 };
+
+/** The clips a walker who stands is drawn in, the first a model has. */
+export const STILL_CLIPS: readonly string[] = ["wait", "idle"];
 
 /** The key of a walker among the people (`Seen.key`): past every stander's, which is their place in the list the parts were made with. */
 export const WALKER_KEY = 1_000_000;
@@ -430,11 +437,14 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
   let walkersMade = walk.cap === 0;
   let walkShadeDrawn = false;
 
+  /** How far along their path a walker is now: by their own clock where the host keeps one. */
+  const alongOf = (w: Walker, hour: number): number => (walk.along === undefined ? alongAt(w, hour) : walk.along(w, hour));
+
   /** Writes a walker's clip floats at the rate that matches their ground speed now (speed x the path's, over the stride and size), from where in the clip they are. */
   function writeWalker(batch: Batch, model: SkinnedModel, i: number, k: number, clip: BakedClip, spec: { stride: number; stored: number }, now: number): void {
     const w = batch.walkers[i] as Walker;
     const run = runNow();
-    const bin = Math.round(pathSpeed(w, Math.max(alongAt(w, now), 0)) * 20) / 20;
+    const bin = Math.round(pathSpeed(w, Math.max(alongOf(w, now), 0)) * 20) / 20;
     const rate = (w.speed * bin * spec.stored) / (spec.stride * w.scale);
     // Where they are in the clip now: from the start (their own offset) at the rate they had until now.
     const phase = batch.wat[i] === -1 ? w.offset * spec.stored : (batch.wphase[i] as number) + (run - (batch.wat[i] as number)) * (batch.wrate[i] as number);
@@ -462,6 +472,8 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
    * dive first), where the model holds it; `RUNS` the run. Any other of them than its own is written when the number changes.
    */
   const RUNS = 100;
+  /** And a walker who stands (`Walking.still`): the clip of one who waits, in place of the walk. */
+  const STILL = 101;
   const playing = (model: SkinnedModel, off: boolean, n: Nudge): number => {
     if (!off) return 0;
     if (n.dive >= 0) return model.clips.has(n.act) ? 1 + ACTS.indexOf(n.act) : 0;
@@ -472,6 +484,11 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
     model.clipParams[k * 8] = -1;
     if (plays === RUNS) {
       writeClipParams(model.clipParams, k, model.clips.get("run") as BakedClip, 0, RUN?.stored ?? 1, host.clock.seconds, true);
+      return;
+    }
+    if (plays === STILL) {
+      const clip = STILL_CLIPS.map((name) => model.clips.get(name)).find((c) => c !== undefined) as BakedClip;
+      writeClipParams(model.clipParams, k, clip, ((runNow() + k * 0.37) * CLIP_STORED) % clip.seconds, CLIP_STORED, host.clock.seconds, true);
       return;
     }
     const clip = model.clips.get(n.act) as BakedClip;
@@ -687,13 +704,15 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
         widen(model.matrices, slot, batch.wwide[i] as number);
         walkShade.push(personShade({ at: off ? { x: at.x + moved.dx, y: host.groundAt === undefined ? at.y : at.y + groundMoved(host.groundAt, at.x, at.y, at.z, moved.dx, moved.dz), z: at.z + moved.dz, yaw: at.yaw } : at, person: { seat: null, scale: w.scale } }));
         // A walker who dives plays the dive (and one knocked down the fall, one who runs the run), and walks again from where in their stride they were when it is over.
-        const plays = playing(model, off, moved);
+        // One held where they stand does not walk on the spot: they stand as one who waits, until they are moved or let go.
+        const acts = playing(model, off, moved);
+        const plays = acts === 0 && walk.still !== undefined && walk.still(w) ? STILL : acts;
         if (plays !== batch.wdiving[i]) {
           if (plays !== 0) writePlayed(batch, model, slot, plays, moved);
           else writeWalker(batch, model, i, slot, walkClip2, spec2, now);
           batch.wdiving[i] = plays;
           reclipped = true;
-        } else if (plays === 0 && !changed && Math.abs(Math.round(pathSpeed(w, alongAt(w, now)) * 20) / 20 - (batch.wbin[i] as number)) > 1e-6) {
+        } else if (plays === 0 && !changed && Math.abs(Math.round(pathSpeed(w, alongOf(w, now)) * 20) / 20 - (batch.wbin[i] as number)) > 1e-6) {
           writeWalker(batch, model, i, slot, walkClip2, spec2, now);
           reclipped = true;
         }
@@ -711,8 +730,8 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
         };
         for (const [k, i] of batch.shown.entries()) {
           const person = batch.people[i] as PlacedPerson;
-          // A body in a dive keeps the dive's clip whole: no arm goes up until they are on their feet.
-          const w = batch.diving[i] === 1 ? 0 : shield(keyOf.get(person) as number);
+          // A body in a dive, a fall, a shove or the run keeps that clip whole: no hand goes up until it is over.
+          const w = batch.diving[i] !== 0 ? 0 : shield(keyOf.get(person) as number);
           const was = batch.shielded[i] as number;
           if (w === 0 && was === 0) continue;
           put(k, w);
@@ -720,7 +739,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           reclipped = true;
         }
         for (const [q, i] of wnext.entries()) {
-          const w = batch.wdiving[i] === 1 ? 0 : shield(WALKER_KEY + (batch.walkers[i] as Walker).id);
+          const w = batch.wdiving[i] !== 0 && batch.wdiving[i] !== STILL ? 0 : shield(WALKER_KEY + (batch.walkers[i] as Walker).id);
           const was = batch.wshielded[i] as number;
           if (w === 0 && was === 0) continue;
           put(batch.shown.length + q, w);

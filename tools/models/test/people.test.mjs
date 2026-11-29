@@ -23,7 +23,8 @@ describe('client/assets/models/people.json', () => {
       expect(p.bytes, p.id).toBeLessThanOrEqual(6_300_000);
     }
     expect(manifest.total_bytes).toBe(manifest.people.reduce((n, p) => n + p.bytes, 0));
-    expect(manifest.total_bytes).toBeLessThanOrEqual(36_000_000);
+    // (36,019,000 with the clip that shields the eyes from a torch, about 16 KB a body: the bound was 36,000,000 before it.)
+    expect(manifest.total_bytes).toBeLessThanOrEqual(36_100_000);
   });
 
   it('says who each head is (sex, background, age) and which bodies carry it: a body carries heads of its own sex only, at least five of them, and every head is carried', () => {
@@ -61,7 +62,7 @@ describe('client/assets/models/people.json', () => {
     expect(manifest.clips).toEqual([
       'idle', 'browse', 'till', 'phone', 'talk', 'drink', 'wipe', 'fold', 'sit_table', 'sit_eat', 'sit_type', 'sit_stool',
       'wait', 'arms', 'listen', 'look', 'call', 'cup', 'lean', 'sit_rest', 'sit_phone', 'walk', 'dive',
-      'fall_back', 'fall_front', 'fall_left', 'fall_right', 'shove', 'run',
+      'fall_back', 'fall_front', 'fall_left', 'fall_right', 'shove', 'run', 'shield',
     ]);
   });
 

@@ -62,12 +62,13 @@ import { HAND_SWITCH } from "../hand/handSwitch.js";
 import { roomDrawn } from "../insideReady.js";
 import { createInsideParts, hidesTown, insidePeople, whereOf, type InsideParts } from "./insideParts.js";
 import { fitsInRoom, roomOf, type Inside } from "../../sim/inside/rooms.js";
-import { createPeopleParts, type PeopleParts, type PlacedPerson } from "./peopleParts.js";
+import { WALKER_KEY, createPeopleParts, type PeopleParts, type PlacedPerson } from "./peopleParts.js";
 import { newDazzle, shieldOf, stepDazzle, type DazzleSet } from "./peopleDazzle.js";
 import { TORCH_ANGLE } from "../hand/handLight.js";
 import { ACT_SPECS, DIVE, RUN, SHOVE_LANDS } from "./dive.js";
 import { newReact, nudgeOf, pairUp, stepReact, venueOfReason, venueOfTrade, type Nudge, type ReactPlayer, type Seen } from "./peopleReact.js";
 import { newTemper, provoke as provokeTemper, stepTemper, temperState } from "./peopleTemper.js";
+import { newWalkerTimes, stepWalkerTimes, walkerDone, walkerHour, walkerStill } from "./walkerTime.js";
 import { setPlayerPush } from "./playerPush.js";
 import { indoorLife, noLife, setIndoorLife } from "./indoorLife.js";
 import { captionsOf, showCaptions, type Caption } from "./speech.js";
@@ -348,6 +349,13 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   const heardLife = noLife();
   // Who has a torch in their face (`peopleDazzle.ts`).
   const dazzle: DazzleSet = newDazzle();
+  // The walkers the player has stopped, each with a clock of their own (`walkerTime.ts`).
+  const walkerTimes = newWalkerTimes();
+  const heldWalkers: { id: number; held: boolean; still: boolean }[] = [];
+  /** One who has had the torch in their face once too often: angry, as one walked into once too often (`peopleTemper.ts`), unless they already are, or are down or running. */
+  const hadEnough = (p: Seen): void => {
+    if (temperState(temper, p.key) === "calm") provokeTemper(temper, react, seen, p);
+  };
   const seen: Seen[] = [];
   const captions: Caption[] = [];
   const speechAxes = restAxes();
@@ -386,7 +394,23 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
     setPlayerPush(player !== null && player.onFoot ? temper.push : null);
     // What the street hears of the rooms (`indoorLife.ts`): only from the street, and only by a player on foot (a car's own noise is in the way).
     setIndoorLife(whereNow === 0 && player !== null && player.onFoot ? indoorLife(seen, player, heardLife) : null);
-    stepDazzle(dazzle, react, seen, hand === null ? null : hand.torch, TORCH_ANGLE / 2, player, dt, whereNow !== 0, blockedNow());
+    // (One with the torch in their face once too often has had enough, as one walked into once too often has: `peopleTemper.ts`. One already angry, down or running is left as they are.)
+    stepDazzle(dazzle, react, seen, hand === null ? null : hand.torch, TORCH_ANGLE / 2, player, dt, whereNow !== 0, blockedNow(), hadEnough);
+    // The walkers' own clocks (`walkerTime.ts`): one who is off their path for any of the above (moved, down, angry, dazzled, on their way back) is
+    // held, and their trip waits for them; one who is held and is not being moved stands.
+    if (people !== null) {
+      heldWalkers.length = 0;
+      for (const p of seen) {
+        if (!p.walking) continue;
+        const m = react.minds.get(p.key);
+        const lit = dazzle.people.get(p.key);
+        const moving = m !== undefined && (m.dur > 0 || m.dive >= 0);
+        const off = m !== undefined && (m.ox !== 0 || m.oz !== 0);
+        const kept = temperState(temper, p.key) !== "calm" || (lit !== undefined && (lit.anchored || lit.weight > 0));
+        heldWalkers.push({ id: p.key - WALKER_KEY, held: moving || off || kept, still: !moving && (off || kept) });
+      }
+      stepWalkerTimes(walkerTimes, heldWalkers, people.hourNow());
+    }
   };
   let ready: TownReady | null = null;
   // Every lamp the town has (once the town's plan is known), the nearest lit ones to the eye as the materials were last written, and where the eye and the hour then were.
@@ -657,10 +681,21 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       people = createPeopleParts(
         { engine, scene, air, clock: skinClock, uploads: host.uploads, eye: host.pose, low, groundAt: standAt, ...(shade === undefined ? {} : { shade }) },
         placed,
-        { cap: walkCap, get: () => walkerList, at: (w, hour) => {
-          const along = alongAt(w, hour);
-          return along >= 0 && doors !== null && hiddenByDoor(doors, w, along, hour) ? null : walkerWorld(ground, w, hour);
-        },
+        {
+          cap: walkCap, get: () => walkerList,
+          // Where a walker is, by their own clock (`walkerTime.ts`: one the player has stopped is late). A door hides them by the day's clock: one who
+          // comes to their door late finds it shut, and is gone at its threshold.
+          at: (w, hour) => {
+            const own = walkerHour(walkerTimes, w.id, hour);
+            const along = alongAt(w, own);
+            if (along < 0) {
+              walkerDone(walkerTimes, w.id);
+              return null;
+            }
+            return doors !== null && hiddenByDoor(doors, w, along, hour) ? null : walkerWorld(ground, w, own);
+          },
+          along: (w, hour) => alongAt(w, walkerHour(walkerTimes, w.id, hour)),
+          still: (w) => walkerStill(walkerTimes, w.id),
         },
       );
       people.setHour(shownHour);
@@ -985,6 +1020,9 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       cineOn = false;
       react.minds.clear();
       dazzle.people.clear();
+      dazzle.counts.clear();
+      walkerTimes.late.clear();
+      walkerTimes.still.clear();
       react.said.length = 0;
       showCaptions([]);
       knocked.list.length = 0;
