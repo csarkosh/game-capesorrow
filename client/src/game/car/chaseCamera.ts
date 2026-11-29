@@ -20,11 +20,11 @@
  * `CHASE_FOV` and stands the camera up to `CHASE_PULL` further back. A fall in that speed too sudden for the brakes is a hit: it shakes the
  * view (a roll, and a little pitch and yaw, from a few sines of the camera's own clock) for about half a second.
  */
-import { EYE_SNAP_M } from "@csarkosh/engine/game/eyeBlend";
 import type { CameraPose } from "@csarkosh/engine/game/lite/cameraPose";
 import { CAR_HEIGHT, CAR_LENGTH, CAR_WIDTH, ENTER_TICKS, FULL_SPEED, LEAVE_TICKS, TOP_SPEED } from "../../sim/car/tuning.js";
 import { ENTERING, FOOT, LEAVING, PAVED, SEATED } from "../../sim/car/types.js";
 import type { CarPose } from "./carPose.js";
+import { putSomewhere } from "./putSomewhere.js";
 
 /** The camera's distance from the aim point and its height over the car at rest (m); the aim point's height over the car's place (m). */
 export const CHASE_BACK = 3.25, CHASE_UP = 1.95, CHASE_AIM = 1.5;
@@ -68,6 +68,8 @@ const TWO_PI = Math.PI * 2;
 
 export type Chase = {
   tx: number; ty: number; tz: number; yawBias: number; pitchBias: number; idle: number; lastYaw: number; lastPitch: number; started: boolean;
+  /** Where the car was drawn at the last step: the followed point trails the car, so it is the car's own travel that says whether it was put somewhere. */
+  px: number; py: number; pz: number;
   /** How far from the aim point the camera stood this step: `CHASE_BACK` (and up to `CHASE_PULL` more at speed) when nothing was in the way. */
   back: number;
   /** The car's speed over the ground as a share of `CHASE_FAST`, eased: 0 to 1. */
@@ -79,7 +81,7 @@ export type Chase = {
 };
 
 export function newChase(): Chase {
-  return { tx: 0, ty: 0, tz: 0, yawBias: 0, pitchBias: 0, idle: 0, lastYaw: 0, lastPitch: 0, started: false, back: CHASE_BACK, fast: 0, backing: 0, hit: 0, clock: 0, ground: 0 };
+  return { tx: 0, ty: 0, tz: 0, yawBias: 0, pitchBias: 0, idle: 0, lastYaw: 0, lastPitch: 0, started: false, px: 0, py: 0, pz: 0, back: CHASE_BACK, fast: 0, backing: 0, hit: 0, clock: 0, ground: 0 };
 }
 
 /** A number, or 0 for what is not one. */
@@ -102,9 +104,15 @@ export function stepChase(
   blocked: (x: number, y: number, z: number) => boolean, groundAt: (x: number, z: number) => number, eye: CameraPose, out: CameraPose,
 ): number {
   const step = dt > 0 ? (dt < DT_MAX ? dt : DT_MAX) : 0;
-  // The followed point: at the car at the start and where the car has jumped, otherwise closing on it.
-  // Written so that a distance that is not a number snaps too: a car place that was NaN for a frame must not hold the followed point there.
-  if (!c.started || !(Math.hypot(car.x - c.tx, car.y - c.ty, car.z - c.tz) <= EYE_SNAP_M)) {
+  // The followed point: at the car at the start and where the car was put somewhere, otherwise closing on it. It trails a driven car
+  // by the car's speed over `CHASE_LAG`, three metres at 30 m/s, so the test is of how far the car itself went since the last step
+  // against what its speed carries it, never of how far behind the point is. A distance that is not a number is a jump too: a car
+  // place that was NaN for a frame must not hold the followed point there.
+  const jumped = !c.started || putSomewhere(Math.hypot(car.x - c.px, car.y - c.py, car.z - c.pz), Math.max(c.ground, sane(Math.hypot(car.speed, car.slip))), step);
+  c.px = car.x;
+  c.py = car.y;
+  c.pz = car.z;
+  if (jumped) {
     c.tx = car.x;
     c.ty = car.y;
     c.tz = car.z;

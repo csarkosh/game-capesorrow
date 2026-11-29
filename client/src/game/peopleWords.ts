@@ -4,8 +4,13 @@
  *
  * - `MEAN`: to a driver who all but ran them down.
  * - `BUMPED`: to a detective who walked into them.
+ * - `DAZZLED`, `DAZZLED_AGAIN`: to a detective who shines a torch in their face, the first time and to one who does it again within a few seconds.
  * - `GREETINGS`: to the detective, in passing, by the time of day; `GREET_ANY` at any hour.
- * - `CHATTER`: between two who stand or walk together, by the kind of place they are at. Overheard, and no part of any case.
+ * - `CHATTER`: between two who stand or walk together, by the kind of place they are at. Overheard, and no part of any case. Never from
+ *   inside a building to a player in the street: what the street gets of a room is its murmur, and `LIFE_CAPTIONS` says what that is.
+ * - What one who has been pushed too far says (`town/peopleTemper.ts`): `TACKLED` as they are knocked down, `FLEEING` as they run from the
+ *   detective, `STANDING` as they stand their ground, `SHOVING` as they push the detective off, `FED_UP` when they have been walked into once
+ *   too often, `FRIEND_ANGRY` from the one they are with, and `STAFF_ANGRY` from whoever works there, who wants the detective out.
  */
 
 /** The kind of place two people are talking at, which says what they talk about. */
@@ -43,6 +48,119 @@ export const BUMPED: readonly string[] = [
   "Hands to yourself.",
   "Some manners, huh?",
 ];
+
+/** To a detective whose torch is in their face: short, irritated, a small-town stranger's, never worse than mild. Said while they shield their eyes. */
+export const DAZZLED: readonly string[] = [
+  "Hey! Get that out of my face!",
+  "Do you mind?",
+  "Watch where you point that thing.",
+  "What is wrong with you?",
+  "Ow! I can't see!",
+  "Turn that off!",
+  "Point it somewhere else, will you?",
+  "Are you serious right now?",
+  "That's my eyes, pal!",
+  "Real nice, detective. Real nice.",
+  "Who shines a light in somebody's face?",
+  "Hey, cut it out!",
+];
+
+/** To one who does it again: ruder, and out of patience. */
+export const DAZZLED_AGAIN: readonly string[] = [
+  "Again? Seriously?",
+  "Point that somewhere else before I take it off you.",
+  "You have got to be kidding me.",
+  "I said turn it off!",
+  "Are you doing that on purpose?!",
+  "One more time and we have a problem.",
+  "What part of my eyes do you not get?!",
+  "Unbelievable. Do it again, I dare you.",
+  "Get that thing away from me!",
+  "You think that's funny, detective?",
+];
+
+/** As they are knocked down. */
+export const TACKLED: readonly string[] = [
+  "What the hell?!",
+  "Are you out of your mind?!",
+  "You could have broken my neck!",
+  "What is wrong with you?!",
+  "Ow! Are you insane?!",
+  "Somebody saw that, right?!",
+  "You ran right into me!",
+  "My back! You animal!",
+];
+
+export const FLEEING: readonly string[] = [
+  "Stay away from me!",
+  "Somebody help!",
+  "Leave me alone!",
+  "Get away from me!",
+  "This one's lost it!",
+  "Don't touch me!",
+  "I'm calling the sheriff!",
+];
+
+export const STANDING: readonly string[] = [
+  "Try that again. Go on.",
+  "You want to go? Let's go.",
+  "Back off. I mean it.",
+  "Not one step closer.",
+  "You picked the wrong person.",
+  "Badge or no badge, keep your distance.",
+  "I'm not going anywhere. You are.",
+  "Walk away, detective.",
+];
+
+export const SHOVING: readonly string[] = [
+  "Back off!",
+  "Get off me!",
+  "I said back off!",
+  "Get away!",
+  "Keep your distance!",
+  "Hands off!",
+];
+
+export const FED_UP: readonly string[] = [
+  "That's enough!",
+  "Once more. I dare you.",
+  "I'm done being polite.",
+  "Do that again and see what happens.",
+  "All right, that's it.",
+  "What is your problem?!",
+];
+
+export const FRIEND_ANGRY: readonly string[] = [
+  "Hey! What's your problem?!",
+  "Leave them alone!",
+  "What did you do that for?!",
+  "You don't get to do that!",
+  "Touch them again and you answer to me.",
+  "Some detective you are.",
+  "We're reporting this.",
+];
+
+export const STAFF_ANGRY: readonly string[] = [
+  "Oh, wonderful. A detective. Out. Now.",
+  "We reserve the right to refuse service. Consider it exercised.",
+  "Great work, detective. The door is right behind you.",
+  "I'd say come again, but please don't.",
+  "Real professional. Now leave.",
+  "You're done here. Out.",
+  "Take your investigation outside. All of it.",
+  "Thank you for visiting. Never do it again.",
+];
+
+/** The closed caption of a room's murmur heard from the street (`town/indoorLife.ts`), by the kind of place: what the sound is, in brackets as a caption of a sound is written. */
+export const LIFE_CAPTIONS: { readonly [V in Venue]: string } = {
+  bar: "[Muffled voices from the bar]",
+  cafe: "[Muffled chatter from the cafe]",
+  restaurant: "[Muffled conversation from inside]",
+  work: "[Muffled voices from inside]",
+  // (A "shop" is every other trade: a lodging house, a laundromat and an office as well as a store.)
+  shop: "[Muffled voices from inside]",
+  street: "[Muffled voices from inside]",
+};
 
 export const GREET_MORNING: readonly string[] = ["Morning, detective.", "Good morning, detective.", "Early start, detective?", "Morning."];
 export const GREET_DAY: readonly string[] = ["Afternoon, detective.", "Good afternoon, detective.", "Detective.", "Nice day for it, detective."];

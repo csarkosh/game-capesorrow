@@ -41,12 +41,15 @@ describe("the empty game as the page that runs a session is handed it", () => {
     expect(EMPTY_GAME.weatherIsOwn("walk")).toBe(false);
   });
 
-  it("is drawn with the engine's own and the town's parts, and heard with the car's voice on the bus", () => {
+  it("is drawn with the engine's own and the town's parts, and heard with the car's voice and a room's murmur on the bus", () => {
     const game = code("game.ts");
     expect(game).toContain("return (canvas, level, forest, options) => createLiteRenderer<WalkState, Walker, NoPartsApi>(canvas, level, forest, options, town);");
     expect(game).toContain("renderer: walkRenderer(townParts),");
-    expect(game).toContain("audio: () => createAmbientAudio(carSound),");
+    // The game's own sound is the car's voice and the murmur of a room heard through its wall, as one (`game/sound.ts`).
+    expect(game).toContain("audio: () => createAmbientAudio(gameSound),");
     expect(typeof carSound).toBe("function");
+    expect(code("game/sound.ts")).toContain("const car = carSound();");
+    expect(code("game/sound.ts")).toContain("const indoor = indoorSound();");
   });
 
   it("does nothing at every point of a session, and lets every command through as it came", () => {

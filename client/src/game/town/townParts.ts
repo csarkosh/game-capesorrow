@@ -53,11 +53,23 @@ import { createViewKeys, type KeyTarget } from "../car/viewKeys.js";
 import { peopleFor, personWorld } from "./people.js";
 import { openDowntownUnits, outdoorPeopleFor, outdoorWorld } from "./outdoorPeople.js";
 import { createPeopleShade } from "./peopleShade.js";
+import { emptyPeopleLamps, writePeopleLamps } from "./peopleLight.js";
+import { loadHandParts, type HandHost, type HandParts } from "../hand/handParts.js";
+import { loadWatchParts, type WatchParts } from "../hand/watchParts.js";
+import { WATCH_SEEN } from "../hand/watchSeen.js";
+import { SWAY_INPUT, createArmSway } from "../hand/armSway.js";
+import { HAND_SWITCH } from "../hand/handSwitch.js";
+import { roomDrawn } from "../insideReady.js";
 import { createInsideParts, hidesTown, insidePeople, whereOf, type InsideParts } from "./insideParts.js";
-import type { Inside } from "../../sim/inside/rooms.js";
+import { fitsInRoom, roomOf, type Inside } from "../../sim/inside/rooms.js";
 import { createPeopleParts, type PeopleParts, type PlacedPerson } from "./peopleParts.js";
-import { DIVE } from "./dive.js";
-import { newReact, nudgeOf, pairUp, stepReact, venueOfReason, venueOfTrade, type ReactPlayer, type Seen } from "./peopleReact.js";
+import { newDazzle, shieldOf, stepDazzle, type DazzleSet } from "./peopleDazzle.js";
+import { TORCH_ANGLE } from "../hand/handLight.js";
+import { ACT_SPECS, DIVE, RUN, SHOVE_LANDS } from "./dive.js";
+import { newReact, nudgeOf, pairUp, stepReact, venueOfReason, venueOfTrade, type Nudge, type ReactPlayer, type Seen } from "./peopleReact.js";
+import { newTemper, provoke as provokeTemper, stepTemper, temperState } from "./peopleTemper.js";
+import { setPlayerPush } from "./playerPush.js";
+import { indoorLife, noLife, setIndoorLife } from "./indoorLife.js";
 import { captionsOf, showCaptions, type Caption } from "./speech.js";
 import { cameraAxes, restAxes } from "@csarkosh/engine/game/lite/cameraPose";
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
@@ -112,8 +124,15 @@ export type PeopleDebug = {
   said(): { key: number; text: string; x: number; y: number; z: number; age: number; life: number; kind: string }[];
   /** How far a person is moved off their schedule now (`peopleReact.ts`), or null for one who is not. */
   moved(key: number): { dx: number; dy: number; dz: number; yaw: number; lx: number; lz: number; lean: number } | null;
-  /** Makes a person react as if a car came at them from behind (`car`) or someone walked into their back (`walker`), by the frame's own rules: for looking at a reaction without driving at anyone. Answers whether they did. */
-  provoke(key: number, what: "car" | "walker"): boolean;
+  /**
+   * Makes a person react as if a car came at them from behind (`car`), someone walked into their back (`walker`), someone ran into them at a
+   * sprint from in front, behind or their right (`tackle`, `tackle-back`, `tackle-side`: `peopleTemper.ts`), or they had had enough (`angry`),
+   * by the frame's own rules: for looking at a reaction without driving or running at anyone. Answers whether they did.
+   */
+  provoke(key: number, what: "car" | "walker" | "tackle" | "tackle-back" | "tackle-side" | "angry"): boolean;
+  /** The state a person is in by `peopleTemper.ts`, and what holds and throws the local player now. */
+  temper(key: number): string;
+  push(): { holds: number; left: number };
 };
 
 /** How far the hour moves before the materials are written again (a hundredth of an hour). */
@@ -234,6 +253,25 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
     if (drawnGround !== null && boxBlocks(propSolids(worldSeed), x, y, z, PROP_THIN_HALF, drawnGround(x, z) + PROP_TOP, BOX_MARGIN)) return true;
     return carBlocks(held.cars, chasedCar, x, y, z);
   };
+  // The view's small answer to an arm rising or falling (`../hand/armSway.ts`), added to the eye in `shot`.
+  const armSway = createArmSway();
+  // The player's hand and torch (`../hand/handParts.ts`), loaded from their file the first time the torch is switched on and made then; the materials that read the torch's beam
+  // (`FLASH_CODE`: the rooms'); the frame's dt and camera axes.
+  let hand: HandParts | null = null;
+  let handHost: HandHost | null = null;
+  // The left arm with the watch (`../hand/watchParts.ts`), loaded and made the first time the watch is wanted, with the same host.
+  let watch: WatchParts | null = null;
+  // Each arm's load, begun once: a file that does not load is said so once and its arm is not drawn.
+  let handLoading = false;
+  let watchLoading = false;
+  const armLoads = new AbortController();
+  // The lamps the arms' materials read (as the people's are), and the materials, to be marked dirty when the lamps change.
+  const armLamps = emptyPeopleLamps();
+  const armMaterials: PbrMaterialProps[] = [];
+  const flashReaders: PbrMaterialProps[] = [];
+  let frameDt = 0;
+  let viewAspect = 1.6;
+  const handAxes = restAxes();
   // The room a player walks into, built while the local player is in it (`insideParts.ts`), and where the local player is by the rooms as the last frame said.
   let inside: InsideParts | null = null;
   let whereNow = 0;
@@ -305,7 +343,11 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
     for (const m of textured) markMaterialUboDirty(m);
   };
   // How the people answer the player (`peopleReact.ts`): who is drawn, the local player, what each says, and the view the captions are placed on.
-  const react = newReact(DIVE);
+  const react = newReact(DIVE, ACT_SPECS);
+  const temper = newTemper();
+  const heardLife = noLife();
+  // Who has a torch in their face (`peopleDazzle.ts`).
+  const dazzle: DazzleSet = newDazzle();
   const seen: Seen[] = [];
   const captions: Caption[] = [];
   const speechAxes = restAxes();
@@ -313,7 +355,13 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   /** Whether a place is in a building or a thing that stands: nobody jumps or is knocked into one. */
   const standBlocked = (x: number, z: number): boolean =>
     boxBlocks(townSolids(worldSeed), x, 0, z, 0, Infinity, 0.25) || boxBlocks(propSolids(worldSeed), x, 0, z, 0, Infinity, 0.25);
-  const nowhereBlocked = (): boolean => false;
+  /** The same in the room the local player is in: its walls and what its design holds (`fitsInRoom`), so nobody is knocked or falls through them. */
+  const roomBlocked = (x: number, z: number): boolean => {
+    const room = roomOf(worldSeed, whereNow);
+    return room !== undefined && !fitsInRoom(room, { x, z });
+  };
+  const blockedNow = (): ((x: number, z: number) => boolean) => (whereNow === 0 ? standBlocked : roomBlocked);
+  const temperWorld = { blocked: standBlocked as (x: number, z: number) => boolean, run: RUN === null ? null : RUN.stride / RUN.cycle, contact: SHOVE_LANDS };
   /** The people drawn answer the cars and the local player: a jump from a car, a step back from a shove, a greeting, a word between two. */
   const answer = (state: { readonly players: ReadonlyMap<number, unknown> }, localId: number, dt: number): void => {
     if (people === null) return;
@@ -330,8 +378,15 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       reactPlayer.onFoot = me.ride === undefined || me.ride.phase === FOOT;
       player = reactPlayer;
     }
-    // In a room the town's walls are not the room's: nobody is held out of them there.
-    stepReact(react, seen, whereNow === 0 ? knockCars : NO_POSES, player, dt, shownHour, whereNow === 0 ? standBlocked : nowhereBlocked);
+    // In a room the walls are the room's own, and what its design holds.
+    temperWorld.blocked = blockedNow();
+    stepTemper(temper, react, seen, player, dt, temperWorld);
+    stepReact(react, seen, whereNow === 0 ? knockCars : NO_POSES, player, dt, shownHour, blockedNow());
+    // What holds and throws the local player, for the commands the game sends (`playerPush.ts`).
+    setPlayerPush(player !== null && player.onFoot ? temper.push : null);
+    // What the street hears of the rooms (`indoorLife.ts`): only from the street, and only by a player on foot (a car's own noise is in the way).
+    setIndoorLife(whereNow === 0 && player !== null && player.onFoot ? indoorLife(seen, player, heardLife) : null);
+    stepDazzle(dazzle, react, seen, hand === null ? null : hand.torch, TORCH_ANGLE / 2, player, dt, whereNow !== 0, blockedNow());
   };
   let ready: TownReady | null = null;
   // Every lamp the town has (once the town's plan is known), the nearest lit ones to the eye as the materials were last written, and where the eye and the hour then were.
@@ -352,6 +407,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       ...base.side.wildlife,
       look(state, x, y, z, yaw, pitch, fov, aspect, hour, mist) {
         base.side.wildlife.look(state, x, y, z, yaw, pitch, fov, aspect, hour, mist);
+        viewAspect = aspect;
         // What the people are saying, placed on this frame's view for the HUD (`speech.ts`).
         showCaptions(captionsOf(react.said, x, y, z, cameraAxes(yaw, pitch, 0, speechAxes), fov, aspect, captions));
         const moved = Math.abs(hour - shownHour) > HOUR_STEP;
@@ -376,6 +432,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
               lampsLit = lampList.count > 0;
               writeLamps(ready, lampList, otherGain);
               people?.setLamps(lampList, litGainAt(hour, look) * otherGain);
+              writePeopleLamps(armLamps, lampList, litGainAt(hour, look) * otherGain);
+              for (const m of armMaterials) markMaterialUboDirty(m);
               for (const m of textured) markMaterialUboDirty(m);
             }
           }
@@ -443,6 +501,17 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       indoor.plugins = [baseColourPlugin(), ...(wearsTextures && textures !== null ? [townSurfacePlugin(textures, readied, low, undefined, false, undefined, true)] : []), surfaceSplitPlugin(), air()];
       orders.take(indoor);
       if (wearsTextures) textured.push(indoor);
+      flashReaders.push(indoor);
+      // The arms (`../hand/handModels.ts`): each a real model, loaded the first time it is wanted, drawn with the engine's lighting, the air, the street lamps near the player and
+      // a depth shift toward the eye, as the people are. The torch's beam is read by the rooms' own-lit surfaces (`FLASH_CODE`), whose materials the hand tells when it changes.
+      handHost = {
+        engine, scene, tier: host.tier, air, ahead, lamps: armLamps, signal: armLoads.signal, uploads: host.uploads, ready: () => ready,
+        dressed: (m) => armMaterials.push(m),
+        dirty: () => {
+          for (const m of flashReaders) markMaterialUboDirty(m);
+        },
+        blocked,
+      };
       // The glass: blended over what is behind it (the rooms), after every opaque draw, with the town's plugin for the sky's reflection. It needs the plugin, so without the textures' arrays there is no glass drawn (the openings show their rooms).
       const glassMaterial = (): PbrMaterialProps => {
         const m = createPbrMaterial({ baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 0.1, alphaBlend: true, usePhysicalLightFalloff: true });
@@ -501,7 +570,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         seen: () => seen.map((p) => ({ ...p })),
         said: () => react.said.map((q) => ({ ...q })),
         moved(key) {
-          const n = { dx: 0, dy: 0, dz: 0, yaw: 0, lx: 1, lz: 0, lean: 0, dive: -1 };
+          const n: Nudge = { dx: 0, dy: 0, dz: 0, yaw: 0, lx: 1, lz: 0, lean: 0, dive: -1, act: "dive", run: false };
           return nudgeOf(react, key, 0, n) ? n : null;
         },
         provoke(key, what) {
@@ -512,10 +581,25 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
           const bz = -Math.cos(p.yaw);
           const before = react.said.length;
           // (One in a room is taken to be in the open for it: there is no other way to look at a jump up close.)
-          if (what === "car") stepReact(react, seen.map((q) => (q.key === key ? { ...q, sheltered: false } : q)), [{ x: p.x + bx * 5 + bz * 0.3, z: p.z + bz * 5 - bx * 0.3, hx: -bx, hz: -bz, speed: 9, slip: 0 }], null, 0, shownHour, whereNow === 0 ? standBlocked : nowhereBlocked);
-          else stepReact(react, seen, NO_POSES, { x: p.x + bx * 0.45, y: p.y, z: p.z + bz * 0.45, vx: -bx * 1.4, vz: -bz * 1.4, onFoot: true }, 0, shownHour, whereNow === 0 ? standBlocked : nowhereBlocked);
-          return react.said.length > before || nudgeOf(react, key, 0, { dx: 0, dy: 0, dz: 0, yaw: 0, lx: 1, lz: 0, lean: 0, dive: -1 });
+          if (what === "car") stepReact(react, seen.map((q) => (q.key === key ? { ...q, sheltered: false } : q)), [{ x: p.x + bx * 5 + bz * 0.3, z: p.z + bz * 5 - bx * 0.3, hx: -bx, hz: -bz, speed: 9, slip: 0 }], null, 0, shownHour, blockedNow());
+          else if (what === "walker") stepReact(react, seen, NO_POSES, { x: p.x + bx * 0.45, y: p.y, z: p.z + bz * 0.45, vx: -bx * 1.4, vz: -bz * 1.4, onFoot: true }, 0, shownHour, blockedNow());
+          // A sprint into them: from in front, from behind, or into their right side.
+          const tackle = what === "tackle" ? [-bx, -bz] : what === "tackle-back" ? [bx, bz] : what === "tackle-side" ? [-bz, bx] : null;
+          if (tackle !== null) {
+            const [fx, fz] = tackle as [number, number];
+            temperWorld.blocked = blockedNow();
+            // (From where they are now, which may be off their schedule.)
+            const off: Nudge = { dx: 0, dy: 0, dz: 0, yaw: 0, lx: 1, lz: 0, lean: 0, dive: -1, act: "dive", run: false };
+            nudgeOf(react, key, 0, off);
+            stepTemper(temper, react, seen, { x: p.x + off.dx + fx * 0.8, y: p.y, z: p.z + off.dz + fz * 0.8, vx: -fx * 7, vz: -fz * 7, onFoot: true }, 0, temperWorld);
+          } else if (what === "angry") {
+            temperWorld.blocked = blockedNow();
+            provokeTemper(temper, react, seen, p);
+          }
+          return react.said.length > before || nudgeOf(react, key, 0, { dx: 0, dy: 0, dz: 0, yaw: 0, lx: 1, lz: 0, lean: 0, dive: -1, act: "dive", run: false });
         },
+        temper: (key) => temperState(temper, key),
+        push: () => ({ holds: temper.push.holds.length, left: temper.push.left }),
       };
       const plan = ground.plan;
       // The rooms' own textures are not made here: `insideParts.ts` asks for them (and so for this material, which reads them) when a player first walks into a designed room.
@@ -528,6 +612,9 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
               const own: TownReady = { ...readied, townReady: [0] };
               const m = createPbrMaterial({ baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: PROP_ROUGHNESS, usePhysicalLightFalloff: true });
               m.plugins = [baseColourPlugin(), townSurfacePlugin(arrays, own, low, undefined, false, INTERIOR_SET), surfaceSplitPlugin(), air()];
+              // Written again whenever the town's are (the hour, and the flashlight's beam, which this material takes: `FLASH_CODE`).
+              textured.push(m);
+              flashReaders.push(m);
               return {
                 material: m,
                 landed: (filled: boolean) => {
@@ -576,6 +663,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       people.setHour(shownHour);
       people.setInside(whereNow);
       people.setNudge((key, yaw, out) => nudgeOf(react, key, yaw, out));
+      people.setShield((key) => shieldOf(dazzle, key));
       {
         const job = walkerJob(plan, ground.anchor);
         const slice = (): void => {
@@ -676,6 +764,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
 
     begin(state, localId, alpha, dt) {
       base.side.begin(state, localId, alpha, dt);
+      frameDt = dt;
       held.cars = (state as { cars?: readonly Car[] }).cars ?? NO_CARS;
       held.localId = localId;
       held.players = state.players as unknown as typeof held.players;
@@ -704,8 +793,18 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         shownSeat = 0;
         viewKeys.cineOff();
         cineOn = false;
-        return base.side.shot(seconds, pose, local, state, localId, alpha);
+        const out = base.side.shot(seconds, pose, local, state, localId, alpha);
+        // The arms' small answer in the view, last of all on the eye (the arms are placed from this pose, after this): on foot only, and not while a door holds the player.
+        const phase = (local as { inside?: Inside }).inside?.phase ?? 0;
+        const foot = ride === undefined || ride.phase === FOOT;
+        const hidden = !foot || phase === 1 || phase === 3;
+        const sway = armSway.step(dt, hidden ? null : (hand === null ? 0 : hand.pose.raised), hidden ? null : WATCH_SEEN.raised, SWAY_INPUT.scale, SWAY_INPUT.paused);
+        pose.y += sway.dy;
+        pose.pitch += sway.pitch;
+        pose.roll += sway.roll;
+        return out;
       }
+      armSway.reset();
       if (ride.car !== chasedCar) chase.started = false;
       chasedCar = ride.car;
       shownSeat = seatStep(shownSeat, seatTarget(ride.phase, ride.ticks), dt);
@@ -741,16 +840,54 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       return chaseShot;
     },
 
-    // The lamp is the car's while the local player is seated in a car with its lights on, and off when that car's lights are off; on foot, as the engine has it.
+    // The lamp is the car's while the local player is seated in a car with its lights on, and off when that car's lights are off; on foot it is the player's torch (`../hand/handSwitch.ts`).
     lampOn(local) {
       const ride = (local as { ride?: Ride }).ride;
-      return litFor(ride, ride === undefined ? null : (car?.pose(ride.car) ?? null));
+      if (ride === undefined || ride.phase === FOOT) return HAND_SWITCH.on;
+      return litFor(ride, car?.pose(ride.car) ?? null);
     },
 
     lamp(lamp) {
       base.side.lamp(lamp);
       const ride = held.players.get(held.localId)?.ride;
       headlightsFor(lamp, ride, ride === undefined || ride.phase !== SEATED ? null : (car?.pose(ride.car) ?? null));
+      if (hand === null && !handLoading && handHost !== null && (HAND_SWITCH.on || HAND_SWITCH.forced)) {
+        handLoading = true;
+        loadHandParts(handHost).then(
+          (made) => {
+            if (handHost === null) made.dispose();
+            else hand = made;
+          },
+          (error: unknown) => {
+            if (!armLoads.signal.aborted) console.warn("the hand's model could not be loaded; the hand is not drawn:", error);
+          },
+        );
+      }
+      if (watch === null && !watchLoading && handHost !== null && WATCH_SEEN.on) {
+        watchLoading = true;
+        loadWatchParts(handHost).then(
+          (made) => {
+            if (handHost === null) made.dispose();
+            else watch = made;
+          },
+          (error: unknown) => {
+            if (!armLoads.signal.aborted) console.warn("the watch arm's model could not be loaded; the watch is not drawn:", error);
+          },
+        );
+      }
+      if (hand !== null || watch !== null) {
+        // The arms: placed from the eye the frame has settled on; the torch's lamp is moved to its lens while it is lit on foot.
+        const me = held.players.get(held.localId) as { vel?: { x: number; z: number }; inside?: Inside } | undefined;
+        const eye = host.pose;
+        const speed = me?.vel === undefined ? 0 : Math.hypot(me.vel.x, me.vel.z);
+        const inside = me?.inside?.phase ?? 0;
+        const frame = {
+          dt: frameDt, eye, axes: cameraAxes(eye.yaw, eye.pitch, eye.roll, handAxes), ridePhase: ride === undefined ? 0 : ride.phase, insidePhase: inside,
+          roomUndrawn: inside === 2 && !roomDrawn(), speed, sprinting: speed > 6.2, aspect: viewAspect, litGain: litGainAt(shownHour),
+        };
+        hand?.frame(frame, lamp);
+        watch?.frame(frame);
+      }
       lampSeen.on = lamp.lit.on;
       lampSeen.x = lamp.at.x;
       lampSeen.y = lamp.at.y;
@@ -829,6 +966,14 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       vehicles = null;
       car?.dispose();
       car = null;
+      armLoads.abort();
+      hand?.dispose();
+      hand = null;
+      watch?.dispose();
+      watch = null;
+      handHost = null;
+      armMaterials.length = 0;
+      flashReaders.length = 0;
       holding = false;
       chasing = false;
       chase.started = false;
@@ -836,6 +981,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       viewKeys.dispose();
       cineOn = false;
       react.minds.clear();
+      dazzle.people.clear();
       react.said.length = 0;
       showCaptions([]);
       knocked.list.length = 0;
@@ -851,6 +997,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       held.players = new Map();
       delete (globalThis as { __portAshtonCar?: CarDebug }).__portAshtonCar;
       delete (globalThis as { __portAshtonPeople?: PeopleDebug }).__portAshtonPeople;
+      setPlayerPush(null);
+      setIndoorLife(null);
       people?.dispose();
       people = null;
       inside?.dispose();

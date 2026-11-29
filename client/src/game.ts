@@ -9,7 +9,7 @@
  * what is its own.
  */
 import { createAmbientAudio, type AmbientAudio } from "@csarkosh/engine/game/ambientAudio";
-import { carSound, type CarSoundApi } from "./game/car/carSound.js";
+import { gameSound, type GameSoundApi } from "./game/sound.js";
 import type { NoPartsApi } from "@csarkosh/engine/game/lite/noParts";
 import { createLiteRenderer } from "@csarkosh/engine/game/lite/renderer";
 import { registerCommands } from "@csarkosh/engine/game/commands";
@@ -24,16 +24,21 @@ import { CAR_COMMANDS, createCapeSide } from "./game/car/side.js";
 import { INSIDE_COMMANDS } from "./game/doors.js";
 import { startClock, stepClock } from "./game/dayClock.js";
 import { createIndoorWeather } from "./game/insideWeather.js";
+import { playerPush, shapeCommand } from "./game/town/playerPush.js";
 import { townParts } from "./game/town/townParts.js";
 import { createWalkHud, type WalkHud } from "./hud.js";
+import { HAND_COMMANDS } from "./game/hand/handSwitch.js";
+import { WATCH_COMMANDS } from "./game/hand/watchCommand.js";
+import { MAP_COMMANDS } from "./game/map/mapCommand.js";
 import { PORTASHTON_LOOK } from "./look.js";
 import { WALK, type WalkSnapshot } from "./net.js";
 import { INTERACT_BIT, LAMP_BIT } from "./sim/car/tuning.js";
+import { FOOT } from "./sim/car/types.js";
 import { townStart } from "./sim/town/start.js";
 import { createWalkWorld, type WalkState, type WalkWorld, type Walker } from "./sim.js";
 
-// The console's own commands, `carhome` and `goin`, are the game's: known to the bar and to an address before any world stands.
-registerCommands([...CAR_COMMANDS, ...INSIDE_COMMANDS]);
+// The console's own commands, `carhome`, `goin` and `hand`, are the game's: known to the bar and to an address before any world stands.
+registerCommands([...CAR_COMMANDS, ...INSIDE_COMMANDS, ...HAND_COMMANDS, ...WATCH_COMMANDS, ...MAP_COMMANDS]);
 
 export type WalkRenderer = WorldRenderer<WalkState> & NoPartsApi;
 export type WalkHost = HostSession<WalkWorld, never>;
@@ -48,7 +53,7 @@ export const WALK_MODES: ModeList = {
 };
 
 /** The session's own half as the page hands it the host (`SessionHost`): the day's clock needs the hour the console set and the one last pushed. */
-export type WalkSessionHost = SessionHost<WalkWorld, WalkRenderer, AmbientAudio & CarSoundApi, WalkHud>;
+export type WalkSessionHost = SessionHost<WalkWorld, WalkRenderer, AmbientAudio & GameSoundApi, WalkHud>;
 
 /** The game's own half of a session before it has a clock: nothing, at every point the page calls. */
 export const WALK_SIDE: SessionSide<WalkWorld, WalkState, Walker, WalkRenderer, WalkHost, WalkClient> = {
@@ -94,6 +99,8 @@ export function walkSide(host: WalkSessionHost, held = false): SessionSide<WalkW
     ...WALK_SIDE,
     atRest: restart,
     worldIn: restart,
+    /** A player on foot is held out of the town's people and thrown back by them (`game/town/playerPush.ts`); one in the car is not. */
+    command: (sample, me) => (me === undefined || me.ride.phase !== FOOT ? sample : shapeCommand(sample, playerPush())),
     beforeSync: (_world, state, localId) => {
       rain.step(state.players.get(localId)?.inside);
       if (held) return;
@@ -111,7 +118,7 @@ export function walkRenderer(town: RenderGame<RenderState<RenderPlayer>, RenderP
   return (canvas, level, forest, options) => createLiteRenderer<WalkState, Walker, NoPartsApi>(canvas, level, forest, options, town);
 }
 
-type EmptyGame = SessionGame<WalkWorld, WalkState, Walker, WalkRenderer, AmbientAudio & CarSoundApi, WalkHud, WalkHost, WalkClient>;
+type EmptyGame = SessionGame<WalkWorld, WalkState, Walker, WalkRenderer, AmbientAudio & GameSoundApi, WalkHud, WalkHost, WalkClient>;
 
 export const EMPTY_GAME: EmptyGame = {
   /** A forest world carries a level of its own with no brushes; this is the least the parser takes. */
@@ -124,7 +131,7 @@ export const EMPTY_GAME: EmptyGame = {
   /** The game's look in the place of the engine's: no strokes, its own palette, weather and exposure (`look.ts`). */
   look: PORTASHTON_LOOK,
   renderer: walkRenderer(townParts),
-  audio: () => createAmbientAudio(carSound),
+  audio: () => createAmbientAudio(gameSound),
   hud: createWalkHud,
   side: (host) => createCapeSide(host, walkSide(host)),
   host: (_level, _seed, clock, o) => createHostSession(WALK, createWalkWorld(o.forest, true), clock, { levelId: o.forest.levelId, hostPeerId: o.hostPeerId }),
