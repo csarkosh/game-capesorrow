@@ -4,7 +4,7 @@
  */
 
 /** The game's name in its two parts: the heading sets the lead small on its own line above the name. */
-export const TITLE_LEAD = "Something’s Haunting";
+export const TITLE_LEAD = "There’s something haunting";
 export const TITLE_NAME = "Port Ashton";
 /** The game's name, as the browser's tab and the page's heading (read whole) carry it. */
 export const TITLE = `${TITLE_LEAD} ${TITLE_NAME}`;

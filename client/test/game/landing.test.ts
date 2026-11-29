@@ -84,6 +84,6 @@ describe("the title page's content", () => {
     expect(SOURCE).not.toMatch(/BLURB|dread/);
     expect(LANDING_STYLE).not.toContain("dread");
     expect(`${TITLE_LEAD} ${TITLE_NAME}`).toBe(TITLE);
-    expect(TITLE).toBe("Something’s Haunting Port Ashton");
+    expect(TITLE).toBe("There’s something haunting Port Ashton");
   });
 });
