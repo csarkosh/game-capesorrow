@@ -80,8 +80,11 @@ describe("the title page's in-development line", () => {
 });
 
 describe("the title page's layout", () => {
-  it("spaces the title and the controls as two groups, space-around, and keeps the other panels centred", () => {
-    expect(rule(LANDING_STYLE, ".landing .panel.home")).toContain("justify-content: space-around");
+  it("puts the title a quarter of the free height down and the controls right under it, the rest of the space below", () => {
+    expect(rule(LANDING_STYLE, ".landing .panel.home")).toContain("justify-content: flex-start");
+    expect(LANDING_STYLE).not.toContain("space-around;");
+    expect(rule(LANDING_STYLE, ".landing .panel.home::before")).toContain("flex: 1 1 0");
+    expect(rule(LANDING_STYLE, ".landing .panel.home::after")).toContain("flex: 3 1 0");
     expect(rule(LANDING_STYLE, ".landing .panel")).toContain("justify-content: safe center");
     const controls = rule(LANDING_STYLE, ".landing .home .controls");
     expect(controls).toContain("flex-direction: column");
