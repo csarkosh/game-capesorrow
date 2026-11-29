@@ -61,6 +61,7 @@ describe('client/assets/models/people.json', () => {
     expect(manifest.clips).toEqual([
       'idle', 'browse', 'till', 'phone', 'talk', 'drink', 'wipe', 'fold', 'sit_table', 'sit_eat', 'sit_type', 'sit_stool',
       'wait', 'arms', 'listen', 'look', 'call', 'cup', 'lean', 'sit_rest', 'sit_phone', 'walk', 'dive',
+      'fall_back', 'fall_front', 'fall_left', 'fall_right', 'shove', 'run',
     ]);
   });
 
@@ -75,10 +76,11 @@ describe('client/assets/models/people.json', () => {
       // Every file carries the manifest's clips and no other.
       expect([...names].sort(), p.file).toEqual([...manifest.clips].sort());
       // The clips are stored two and a half times too fast (the game plays them at two fifths of the rate), so that the table the game
-      // bakes them into, sixty rows to a second of a file's clip, stays small: 3,300 rows with the walk, and 3,400 with the dive, which
-      // like the walk is held at its own speed (two seconds, 121 rows). A row is now half the size it was when 3,300 was set.
+      // bakes them into, sixty rows to a second of a file's clip, stays small: 3,400 rows with the walk and the dive, which are held at
+      // their own speed, and 3,900 with the four falls and the shove (held twice too fast) and the run (at its own speed). The table is a
+      // texture as high as its rows, and 4,096 is as high as a small device's may be.
       const seconds = json.animations.map((a) => Math.max(...a.samplers.map((sampler) => json.accessors[sampler.input].max[0])));
-      expect(seconds.reduce((rows, s) => rows + Math.round(s * 60) + 1, 0), p.file).toBeLessThanOrEqual(3400);
+      expect(seconds.reduce((rows, s) => rows + Math.round(s * 60) + 1, 0), p.file).toBeLessThanOrEqual(3900);
       // The primitives: the body, each head it carries, and the cup and the phone skinned to the right hand.
       expect(json.meshes[0].primitives.length, p.file).toBe(3 + p.heads.length);
       const materials = json.materials.map((m) => m.name);
@@ -114,6 +116,46 @@ describe('client/assets/models/people.json', () => {
     expect(fastest).toBeLessThan(5);
     expect(travel[3]).toBeLessThan(0.05);
     expect(travel[travel.length - 16]).toBe(total);
+  });
+
+  it('says how far each fall carries a body at each thirtieth of a second, when the shove\'s hands land and how long the run\'s stride is, the same for all six', () => {
+    const first = manifest.people[0];
+    // (All but how far in front of each body the shove's palms land, which is its own arms'.)
+    const shared = (acts) => ({ ...acts, shove: { ...acts.shove, reach_m: 0 } });
+    for (const p of manifest.people) {
+      expect(shared(p.acts), p.id).toEqual(shared(first.acts));
+      expect(p.run, p.id).toEqual(first.run);
+      expect(p.acts.shove.reach_m, p.id).toBeGreaterThan(0.5);
+      expect(p.acts.shove.reach_m, p.id).toBeLessThan(1.1);
+    }
+    expect(Object.keys(first.acts).sort()).toEqual(['fall_back', 'fall_front', 'fall_left', 'fall_right', 'shove']);
+    for (const name of ['fall_back', 'fall_front', 'fall_left', 'fall_right']) {
+      const fall = first.acts[name];
+      // Knocked down and up again in about three seconds, stored twice too fast.
+      expect(fall.seconds, name).toBeGreaterThan(2.4);
+      expect(fall.seconds, name).toBeLessThan(3.8);
+      expect(fall.stored, name).toBe(0.5);
+      const travel = fall.travel_m;
+      expect(travel.length, name).toBe(Math.round(fall.seconds * 30) + 1);
+      expect(travel[0], name).toBe(0);
+      for (let i = 1; i < travel.length; i++) expect(travel[i], `${name} at ${i}`).toBeGreaterThanOrEqual(travel[i - 1]);
+      const total = travel[travel.length - 1];
+      // Thrown about a metre, nearly all of it in the first second, and still for the last of getting up.
+      expect(total, name).toBeGreaterThan(0.8);
+      expect(total, name).toBeLessThan(1.6);
+      expect(travel[30], name).toBeGreaterThan(total * 0.8);
+      expect(travel[travel.length - 10], name).toBe(total);
+    }
+    const shove = first.acts.shove;
+    expect(shove.seconds).toBeGreaterThan(0.6);
+    expect(shove.seconds).toBeLessThan(1.5);
+    expect(shove.stored).toBe(0.5);
+    expect(shove.contact_s).toBeGreaterThan(0.15);
+    expect(shove.contact_s).toBeLessThan(shove.seconds * 0.6);
+    // A frightened run: about 3.2 m/s.
+    expect(first.run.stored).toBe(1);
+    expect(first.run.stride_m / first.run.cycle_s).toBeGreaterThan(2.8);
+    expect(first.run.stride_m / first.run.cycle_s).toBeLessThan(3.6);
   });
 
   it('says what each picture holds: a body\'s of shoes, legs, body and skin (its hands), a head\'s of skin and hair; a mean colour and a share of the picture for each, the shares no more than the whole', () => {
