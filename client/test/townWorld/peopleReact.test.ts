@@ -182,6 +182,21 @@ describe("a person the player walks into", () => {
 });
 
 describe("a greeting", () => {
+  it("is not said through a wall: one in a building does not greet a player in the street, and one in the room the player has walked into does", () => {
+    const greeter = keyWith(true, 0.4);
+    // Behind a shop's glass, facing the player 2.5 m off in the street.
+    const behindGlass = person(greeter, 0, 2.5, { yaw: Math.PI, sheltered: true });
+    const set = newReact();
+    for (let t = 0; t < 5; t += DT) stepReact(set, [behindGlass], [], walker(0, 0, 0, 1.2), DT, 8, open);
+    expect(set.said.length).toBe(0);
+    expect(nudgeOf(set, greeter, Math.PI, nudge())).toBe(false);
+    // The same person as one of the room's own, with the player in the room with them.
+    const inRoom = newReact();
+    stepReact(inRoom, [{ ...behindGlass, fixed: true }], [], walker(0, 0, 0, 1.2), DT, 8, open);
+    expect(inRoom.said.length).toBe(1);
+    expect(inRoom.said[0]!.kind).toBe("greeting");
+  });
+
   it("is said to the detective in passing, by the hour, by most who walk and some who stand, and not again for a while", () => {
     const greeter = keyWith(true, 0.4);
     const set = newReact();

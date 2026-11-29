@@ -285,7 +285,8 @@ and back, a turn of the body, and what they say.
   hands landing) replaces the wish with its own way for a tenth to a third of a second, with no sprint and no jump.
 - **A greeting.** A person the player on foot comes within 3.4 m of, face to face or in passing, greets the detective by
   the hour of day (`greetingsAt`): 85 in 100 of those who walk and 40 in 100 of those who stand, the same ones each
-  time; one who stands turns to them. Not the same person twice within a minute and a half, nor two people at once.
+  time; one who stands turns to them. Not the same person twice within a minute and a half, nor two people at once,
+  and never from inside a building to a player in the street.
 - **Talk.** Two who stand, sit or walk together, with the player within 8 m, say a line now and then (4.5 to 9 s apart),
   in turn, of the kind of place they are at (`CHATTER`: a bar, a cafe, a restaurant, work, a shop or the street).
 

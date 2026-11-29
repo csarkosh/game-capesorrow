@@ -12,7 +12,8 @@
  * - **The player on foot.** A person the player walks into is knocked back a step along the player's way, leaning away, and is annoyed
  *   (`BUMPED`). Walked into again, they are pushed further, to `SHOVE_MOST` in all; then they go back. One who is seated is not moved.
  * - **A greeting.** A person the player on foot comes within `GREET_NEAR` of, face to face or in passing, greets the detective by the hour
- *   (`greetingsAt`): most of those who walk, some of those who stand; a stander turns to them. Not twice within `GREET_AGAIN` seconds.
+ *   (`greetingsAt`): most of those who walk, some of those who stand; a stander turns to them. Not twice within `GREET_AGAIN` seconds, and
+ *   never from inside a building to a player in the street.
  * - **Talk.** Two who stand or walk together, with the player within `CHAT_NEAR`, say a line now and then, in turn, of the kind of place they
  *   are at (`CHATTER`).
  *
@@ -477,8 +478,9 @@ export function stepReact(set: ReactSet, people: readonly Seen[], cars: readonly
           continue;
         }
       }
-      // In passing: a greeting, from one who has not just been walked into or made to jump.
-      if (d < GREET_NEAR && d > BUMP_NEAR && now - set.lastGreeting >= GREET_GAP) {
+      // In passing: a greeting, from one who has not just been walked into or made to jump. Not through a wall: one in a building greets nobody in
+      // the street (the people of a room the player has walked into are `fixed`, and do).
+      if (d < GREET_NEAR && d > BUMP_NEAR && now - set.lastGreeting >= GREET_GAP && (!p.sheltered || p.fixed === true)) {
         const m = set.minds.get(p.key);
         if (m !== undefined && (now - m.greeted < GREET_AGAIN || now - m.bumped < 20 || now - m.leapt < 20)) continue;
         // Most of those who walk, some of those who stand: the same ones each time.
