@@ -121,6 +121,16 @@ describe("the body on its springs", () => {
     expect(Math.abs(s.heave)).toBeLessThan(2e-3);
   });
 
+  it("keeps its lean through a long frame at speed: a tenth of a second at 30 m/s is three metres driven, not a car put somewhere", () => {
+    const s = newSway();
+    run(s, 2, (t) => car({ speed: 30 - 9 * t, z: 30 * t - 4.5 * t * t }));
+    expect(s.pitch).not.toBe(0);
+    const pitch = s.pitch;
+    stepSway(s, car({ speed: 30, z: 30 * 2 - 18 + 30 * 0.12 }), 0.12);
+    expect(s.pitch).not.toBe(0);
+    expect(Math.abs(s.pitch)).toBeGreaterThan(Math.abs(pitch) * 0.05);
+  });
+
   it("rests when the car is put somewhere, instead of taking the jump for a hit", () => {
     const s = newSway();
     run(s, 2, (t) => car({ speed: 30 - 9 * t }));
