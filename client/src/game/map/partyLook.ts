@@ -8,9 +8,10 @@
  * The rules lean on the engine's class names (`roster`, `subdued`, `hidden`, `head`, `invite`, `stage`, `stalled`, `bar`, `note`, `error`,
  * `mark`, `self`); `client/test/map/party.test.ts` reads the engine's source and fails if one is gone.
  *
- * The mark is the game's own small element in each row (the engine's rows carry no connection state): a few rising bars, filled by the
- * link's round trip. The game can read only its own (a joined player's `stats.rttMs`; the host's own is 0): another player's row shows the
- * bars unfilled, never a guess.
+ * The mark is the game's own small element in each row: a few rising bars, filled by that player's round trip to the host. The engine
+ * writes every row's on the row itself as `data-rtt-ms` (whole milliseconds; the host's own is 0; absent while it is not known), refreshed
+ * about once a second. The local player's own row falls back to its own measurement until the engine's figure is there; any other row
+ * without one shows the bars unfilled, never a guess.
  */
 
 export const PARTY_CSS = `
@@ -51,6 +52,16 @@ export function barsFor(rttMs: number | null): number {
   return rttMs < 60 ? 4 : rttMs < 120 ? 3 : rttMs < 200 ? 2 : 1;
 }
 
+/** A row's round trip: the engine's `data-rtt-ms`, else the local player's own for its own row, else not known. */
+export function rowRtt(li: Element, own: number | null): number | null {
+  const attr = li.getAttribute("data-rtt-ms");
+  if (attr !== null && attr !== "") {
+    const ms = Number(attr);
+    if (Number.isFinite(ms) && ms >= 0) return ms;
+  }
+  return li.classList.contains("self") ? own : null;
+}
+
 export type Party = {
   /** Keeps the marks in the rows: the local player's round trip in milliseconds, or null where it is not known. Cheap: the page is looked at twice a second. */
   update(ownRttMs: number | null, now: number): void;
@@ -72,7 +83,7 @@ export function createParty(doc: Document): Party {
         for (let i = 0; i < 4; i++) link.append(doc.createElement("i"));
         li.append(link);
       }
-      const n = String(li.classList.contains("self") ? barsFor(own) : 0);
+      const n = String(barsFor(rowRtt(li, own)));
       if (link.getAttribute("data-n") !== n) link.setAttribute("data-n", n);
     }
   };
