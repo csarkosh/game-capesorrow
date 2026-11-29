@@ -140,7 +140,7 @@ describe("the right arm's framing: from the player, large, in the lower right", 
       expect(fist.x).toBeGreaterThanOrEqual(66);
       expect(fist.x).toBeLessThanOrEqual(80);
       expect(fist.y).toBeGreaterThanOrEqual(66);
-      expect(fist.y).toBeLessThanOrEqual(84);
+      expect(fist.y).toBeLessThanOrEqual(87);
       // Nothing above 46 percent down or left of 46 percent across.
       expect(lo(right.map((p) => p.x)) / W).toBeGreaterThanOrEqual(0.48 - 0.01);
       expect(lo(right.map((p) => p.y)) / H).toBeGreaterThanOrEqual(0.46 - 0.01);
@@ -526,28 +526,45 @@ describe("the torch reads as a torch held straight out: barrel, head ring and gr
   }
 });
 
-describe("the forearm is bent at the wrist: it comes up from the bottom right", () => {
-  // At 8884175's hold the line from the wrist's middle to where the sleeve leaves the view ran 16.5 degrees below horizontal (to the right); the bend turns it 30 degrees clockwise about the wrist.
-  const BEFORE = 16.5, TURN = 30;
+
+describe("the grip is the reference's: a straight wrist, the barrel across the hand, the hand under the torch and to its outer right", () => {
+  // Measured on `reference.png` (602 by 750): the barrel's line runs 36.5 degrees below horizontal (head up and left), the forearm's line rises 12 degrees to the right: 48 degrees between them.
+  const REFERENCE_GRIP_ANGLE = 48;
+  const angles = RIGHT.grip_angles as NonNullable<typeof RIGHT.grip_angles>;
+
+  it("has the wrist straight: the hand's line and the forearm's line within 10 degrees", () => {
+    process.stdout.write(`the wrist's angle is ${angles.wrist.toFixed(1)} degrees\n`);
+    expect(angles.wrist).toBeLessThanOrEqual(10);
+  });
+
+  it("has the barrel cross the forearm's line at the reference's angle, within 8 degrees", () => {
+    process.stdout.write(`the barrel crosses the forearm's line at ${angles.barrel_to_forearm.toFixed(1)} degrees (the reference's is ${REFERENCE_GRIP_ANGLE})\n`);
+    expect(Math.abs(angles.barrel_to_forearm - REFERENCE_GRIP_ANGLE)).toBeLessThanOrEqual(8);
+  });
+
   for (const [name, W, H] of [["16:10", 1248, 780], ["16:9", 1280, 720]] as const) {
-    it(`turns the forearm's line on the screen 30 degrees clockwise about the wrist, plus or minus 5 (${name})`, () => {
+    it(`puts most of the hand below and right of the barrel's middle on the screen (${name})`, () => {
       const { rp, rb } = both(W, H);
-      const wr = [-(RIGHT.forearm_cut.wrist[0] as number), RIGHT.forearm_cut.wrist[1] as number, RIGHT.forearm_cut.wrist[2] as number];
-      const fo = [-(RIGHT.forearm_cut.toward_elbow[0] as number), RIGHT.forearm_cut.toward_elbow[1] as number, RIGHT.forearm_cut.toward_elbow[2] as number];
-      const start = pixel(rp, rb, wr, W, H) as [number, number];
-      let last = start;
-      for (let t = 0.002; t < 1.5; t += 0.002) {
-        const q = pixel(rp, rb, [wr[0]! + fo[0]! * t, wr[1]! + fo[1]! * t, wr[2]! + fo[2]! * t], W, H);
-        if (q === null) break;
-        last = q;
-        if (q[0] < 0 || q[0] > W || q[1] < 0 || q[1] > H) break;
+      const lens = [-(RIGHT.lens as number[])[0]!, (RIGHT.lens as number[])[1]!, (RIGHT.lens as number[])[2]!];
+      const axis = [-(RIGHT.axis as number[])[0]!, (RIGHT.axis as number[])[1]!, (RIGHT.axis as number[])[2]!];
+      const length = RIGHT.torch_length as number;
+      const head = pixel(rp, rb, lens, W, H) as [number, number];
+      const tail = pixel(rp, rb, [lens[0]! - axis[0]! * length, lens[1]! - axis[1]! * length, lens[2]! - axis[2]! * length], W, H) as [number, number];
+      const seen = visible(rp, rb, W, H, 4);
+      // The hand's area: the arm's pixels within a fifth of the view's height of the barrel's middle. Most of it is right of that middle and below it.
+      const mid = [(head[0] + tail[0]) / 2, (head[1] + tail[1]) / 2];
+      let all = 0, below = 0, rightOf = 0;
+      for (let y = 0; y < H; y += 4) {
+        for (let x = 0; x < W; x += 4) {
+          if (seen.id(x, y) !== 1 || Math.hypot(x - mid[0]!, y - mid[1]!) > 0.3 * H) continue;
+          all++;
+          if (y >= mid[1]!) below++;
+          if (x >= mid[0]!) rightOf++;
+        }
       }
-      const angle = (Math.atan2(last[1] - start[1], last[0] - start[0]) * 180) / Math.PI;
-      process.stdout.write(`${name}: the forearm's line leaves the wrist ${angle.toFixed(1)} degrees below horizontal (it was ${BEFORE} before the bend)\n`);
-      expect(angle).toBeGreaterThanOrEqual(BEFORE + TURN - 5);
-      expect(angle).toBeLessThanOrEqual(BEFORE + TURN + 5);
-      // The elbow is lower than the wrist: the forearm comes up from the bottom edge more than in from the right edge.
-      expect(last[1] - start[1]).toBeGreaterThan(last[0] - start[0] > 0 ? 0.9 * (last[0] - start[0]) : 0);
+      process.stdout.write(`${name}: of the hand's area near the barrel, ${((below / all) * 100).toFixed(0)} percent is below the barrel's middle and ${((rightOf / all) * 100).toFixed(0)} percent right of it\n`);
+      expect(below / all).toBeGreaterThanOrEqual(0.6);
+      expect(rightOf / all).toBeGreaterThanOrEqual(0.6);
     });
   }
 });

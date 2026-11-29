@@ -13,6 +13,7 @@ import { LEFT_FILE, disposeArm, loadArm, type ArmPart } from "./handModels.js";
 import { basisQuaternion, clearAhead, handHidden, torchBasis, type HandPose } from "./handPose.js";
 import { ARM_SCALE, newWatchPose, newWatchState, stepWatch, watchMeshBasis, watchQuad } from "./watchPose.js";
 import { WATCH_SEEN } from "./watchSeen.js";
+import { SWAY_INPUT, TUNED_SCALE } from "./armSway.js";
 
 export type WatchParts = {
   /** Steps and places the arm and writes `WATCH_SEEN`. Call once a frame, after the camera is placed. */
@@ -48,7 +49,7 @@ export function createWatchParts(host: HandHost, made: readonly ArmPart[]): Watc
     frame(f) {
       const hidden = handHidden(f.ridePhase, f.insidePhase, f.roomUndrawn);
       const want = !hidden && WATCH_SEEN.on;
-      stepWatch(state, { dt: f.dt, want, hidden, speed: f.speed, sprinting: f.sprinting, yaw: f.eye.yaw, pitch: f.eye.pitch, clear: pose.shown || want ? clearAhead(host.blocked, f.eye.x, f.eye.y, f.eye.z, f.axes, f.insidePhase) : 1, aspect: f.aspect }, pose);
+      stepWatch(state, { dt: f.dt, want, hidden, speed: f.speed, sprinting: f.sprinting, yaw: f.eye.yaw, pitch: f.eye.pitch, clear: pose.shown || want ? clearAhead(host.blocked, f.eye.x, f.eye.y, f.eye.z, f.axes, f.insidePhase) : 1, aspect: f.aspect, bob: SWAY_INPUT.scale / TUNED_SCALE }, pose);
       WATCH_SEEN.shown = pose.shown;
       WATCH_SEEN.raised = pose.raised;
       if (!pose.shown) {

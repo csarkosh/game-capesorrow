@@ -63,7 +63,7 @@ export const AIM_DROP = 1.5;
  */
 export const DRAWN_YAW = 0, DRAWN_PITCH = 0;
 /** The turn of the torch about its own axis at the hold, radians: the hand holds it from the right and below, the fingers wrapping from underneath and the back of the hand on the barrel's right side, so that the eye sees the barrel's top and left side past it; the forearm runs back from it toward the bottom right corner. */
-export const HOLD_ROLL = -1.2736; // -0.75 turned 30 degrees clockwise as the viewer sees it, at the owner's word
+export const HOLD_ROLL = -2.4; // -0.75 turned 30 degrees clockwise as the viewer sees it, at the owner's word
 /** The lens's place at the hold for a view of this aspect (width over height), in the camera's frame: so that the torch's head stands at `HOLD_SCREEN` whatever the window's shape. */
 export function holdFor(aspect: number): { x: number; y: number; z: number } {
   const a = Math.min(ASPECT_MAX, Math.max(ASPECT_MIN, aspect));
@@ -108,6 +108,8 @@ export type HandInput = {
   clear: number;
   /** The view's width over its height. */
   aspect: number;
+  /** The view-bob setting as a share of its tuned strength (1 is the default, 0 is off): it scales the motions of the walk and the run that are added to the hand, and the swing the beam takes from them. */
+  bob?: number;
 };
 
 export type HandState = {
@@ -119,6 +121,9 @@ export type HandState = {
   /** The hand's own turn behind the view, radians. */
   lagYaw: number;
   lagPitch: number;
+  /** How much the player is walking and how much running, 0 to 1 each, smoothed in time so that the motions fade in and settle back when the player stops. */
+  gait: number;
+  run: number;
   /** The view's yaw and pitch of the last frame, and whether there was one. */
   lastYaw: number;
   lastPitch: number;
@@ -147,7 +152,7 @@ export type HandPose = {
 };
 
 export function newHandState(): HandState {
-  return { raise: 0, walk: 0, breath: 0, lagYaw: 0, lagPitch: 0, lastYaw: 0, lastPitch: 0, started: false };
+  return { raise: 0, walk: 0, breath: 0, lagYaw: 0, lagPitch: 0, gait: 0, run: 0, lastYaw: 0, lastPitch: 0, started: false };
 }
 
 export function newHandPose(): HandPose {
@@ -207,6 +212,24 @@ export function holdAxis(aspect = 1.6): [number, number, number] {
 export const RETRACT_LEAST = 0.9;
 
 /** Steps the hand's state by a frame and writes the pose. Allocates nothing. */
+/** The most the beam and the torch swing sideways with a stride, radians, at a walk and the more of it at a sprint (at the tuned bob): 0.05 is 0.4 m of the pool at 8 m, and 0.14 is 1.1 m. */
+export const SWING_YAW_WALK = 0.05, SWING_YAW_RUN = 0.09;
+/** The most the beam and the torch pitch with a step, radians, at a walk and the more of it at a sprint. */
+export const SWING_PITCH_WALK = 0.012, SWING_PITCH_RUN = 0.02;
+/** The walk's and the run's amounts from the ground speed (metres a second): a walk is full at 3.5, a run grows from 4.5 and is full at 7.5. */
+export function gaitFor(speed: number): { walk: number; run: number } {
+  const w = Math.min(1, Math.max(0, speed / 3.5));
+  const r = Math.min(1, Math.max(0, (speed - 4.5) / 3));
+  return { walk: w, run: r * r * (3 - 2 * r) };
+}
+/** Moves the smoothed walk and run amounts of a state `dt` seconds toward those of the speed. */
+export function stepGait(s: HandState, speed: number, dt: number): void {
+  const g = gaitFor(speed);
+  const k = 1 - Math.exp(-dt * 5);
+  s.gait += (g.walk - s.gait) * k;
+  s.run += (g.run - s.run) * k;
+}
+
 export function stepHand(s: HandState, i: HandInput, out: HandPose): HandPose {
   const dt = Math.min(Math.max(i.dt, 0), 0.1);
   if (i.hidden) s.raise = 0;
@@ -229,7 +252,8 @@ export function stepHand(s: HandState, i: HandInput, out: HandPose): HandPose {
   // The walk's phase moves with the ground speed; the breath moves with the clock.
   s.walk += dt * i.speed * 2;
   s.breath += dt;
-  const moving = Math.min(1, i.speed / 3.5) * (i.sprinting ? 0.6 : 1);
+  stepGait(s, i.speed, dt);
+  const moving = s.gait, run = s.run, bob = Math.min(2, Math.max(0, i.bob ?? 1));
   const still = 1 - Math.min(1, i.speed / 1.2);
   const raised = smooth(s.raise);
   out.raised = raised;
@@ -237,13 +261,13 @@ export function stepHand(s: HandState, i: HandInput, out: HandPose): HandPose {
   // The hold, with its motions.
   const down = smooth((i.pitch - 0.55) / 0.65);
   const hold = holdFor(i.aspect);
-  let x = hold.x + Math.sin(s.walk) * 0.005 * moving + Math.sin(s.breath * 0.9 + 1) * 0.0015 * still;
-  let y = hold.y + Math.sin(s.walk * 2) * 0.0065 * moving + Math.sin(s.breath * 1.3) * 0.0025 * still;
-  let z = hold.z;
-  if (i.sprinting) {
-    y -= 0.025;
-    z -= 0.015;
-  }
+  // A run doubles the walk's bob in height, adds a sway with each stride (the torch arm swings the one way as the watch arm swings the other: `watchPose.ts`) and a little pump forward and back,
+  // and carries the arm lower; all of it grows continuously from the walk to the sprint, and the part a run adds is scaled by the bob setting.
+  let x = hold.x + Math.sin(s.walk) * 0.005 * moving + Math.sin(s.breath * 0.9 + 1) * 0.0015 * still + Math.sin(s.walk) * 0.018 * run * bob;
+  let y = hold.y + Math.sin(s.walk * 2) * 0.0065 * moving * (1 + run * bob) + Math.sin(s.breath * 1.3) * 0.0025 * still;
+  let z = hold.z + Math.cos(s.walk * 2) * 0.012 * run * bob;
+  y -= 0.025 * run;
+  z -= 0.015 * run;
   y += 0.03 * down;
   x += 0.04 * down;
   z -= 0.02 * down;
@@ -264,8 +288,12 @@ export function stepHand(s: HandState, i: HandInput, out: HandPose): HandPose {
   const aim = aimAngles(i.aspect);
   const yaw0 = aim.yaw;
   const pitch0 = aim.pitch;
-  const yaw = yaw0 + s.lagYaw;
-  const pitch = pitch0 + s.lagPitch * 0.8 + Math.sin(s.walk * 2) * 0.01 * moving;
+  // The turns the hand makes about its rest: the stride's swing and the breath's drift (a few centimetres of the pool at 8 m) are carried by the beam as they are by the torch drawn, so the pool on
+  // the ground moves with the hand; they die away as the player stops, and nothing here reaches the simulation.
+  const swingYaw = Math.sin(s.walk) * (SWING_YAW_WALK * moving + SWING_YAW_RUN * run) * bob + Math.sin(s.breath * 0.7 + 0.5) * 0.004 * still * bob;
+  const swingPitch = Math.sin(s.walk * 2 + 0.6) * (SWING_PITCH_WALK * moving + SWING_PITCH_RUN * run) * bob + Math.sin(s.breath * 1.1) * 0.003 * still * bob;
+  const yaw = yaw0 + s.lagYaw + swingYaw;
+  const pitch = pitch0 + s.lagPitch * 0.8 + swingPitch;
   const lowPitch = -0.35;
   const p = lowPitch + (pitch - lowPitch) * raised;
   const yw = yaw * raised;
@@ -273,8 +301,8 @@ export function stepHand(s: HandState, i: HandInput, out: HandPose): HandPose {
   out.ay = -Math.sin(p);
   out.az = Math.cos(yw) * Math.cos(p);
   // The torch as drawn keeps its own turn the whole way up and down, so the arm rises and drops without twisting.
-  const dYawNow = DRAWN_YAW + s.lagYaw;
-  const dPitchNow = DRAWN_PITCH + s.lagPitch * 0.8 + Math.sin(s.walk * 2) * 0.01 * moving;
+  const dYawNow = DRAWN_YAW + s.lagYaw + swingYaw;
+  const dPitchNow = DRAWN_PITCH + s.lagPitch * 0.8 + swingPitch;
   out.mx = Math.sin(dYawNow) * Math.cos(dPitchNow);
   out.my = -Math.sin(dPitchNow);
   out.mz = Math.cos(dYawNow) * Math.cos(dPitchNow);

@@ -346,6 +346,10 @@ def draw(items, view, background=(0.62, 0.66, 0.72), light=LIGHT, ambient=0.38, 
 
 # ---- the four pictures -------------------------------------------------------------------------------------------------------------
 
+# The file's turn (yaw, pitch, roll, as `torchBasis`) that reproduces the reference's view of the hand: the head up and left and away, the hand beneath the barrel and its forearm out to the right.
+MATCH_VIEW = (-0.74, -0.47, 3.85)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--models", default=DEFAULT_MODELS)
@@ -380,17 +384,20 @@ def main():
         if os.path.exists(ref_path):
             ref = Image.open(ref_path).convert("RGB")
             W, H = 2800, 1750
-            right_scene = placed(right, *pose["right"])
+            # The camera that reproduces the reference's view of the hand and torch (found by matching: the torch's axis 37.6 degrees above horizontal, the head up and left and farther, the tail
+            # near at the lower right, the forearm going out of the view at the right): the file turned `MATCH_VIEW` (yaw, pitch, roll as the game's `torchBasis`) and put 0.6 m ahead.
+            B = torch_basis(MATCH_VIEW[0], MATCH_VIEW[1], MATCH_VIEW[2], 1.0)
+            pos = np.array([0.0, 0.0, 0.6])
+            right_scene = placed(right, pos, B)
             pic = draw(right_scene, View(W, H, fov), background=(0.08, 0.1, 0.18), ss=1)
-            h = pose["right"]
-            B, pos = h[1], h[0]
+            lens_ = np.array(info["files"]["hand.right.glb"]["lens"]); axis_ = np.array(info["files"]["hand.right.glb"]["axis"])
             half_ = math.tan(fov / 2)
 
             def at(c):
                 w = B @ (np.array(c) * np.array([-1, 1, 1])) + pos
                 return np.array([(0.5 + w[0] / w[2] / (half_ * W / H) / 2) * W, (0.5 - w[1] / w[2] / half_ / 2) * H])
 
-            head, tail = at([0, 0, 0]), at([0, 0, -0.24])
+            head, tail = at(lens_), at(lens_ - axis_ * info["files"]["hand.right.glb"]["torch_length"])
             ours = math.degrees(math.atan2(-(head[1] - tail[1]), -(head[0] - tail[0])))
             length = float(np.linalg.norm(head - tail))
             k = 303.0 / length
@@ -401,7 +408,7 @@ def main():
             both_ = Image.new("RGB", (1204 + 10, 750), (0, 0, 0))
             both_.paste(ref.resize((602, 750)), (0, 0))
             both_.paste(crop, (612, 0))
-            both_.save(os.path.join(args.out, "compare-reference.png"))
+            both_.save(os.path.join(args.out, "match-reference.png"))
             print("torch on screen: the reference's is 37.6 degrees above horizontal (head up and left); ours is %.1f" % ours)
     if want("torch"):
         rp = pose["right"][0]

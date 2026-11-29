@@ -1,6 +1,6 @@
 {
   "about": "Written by tools/models/buildHands.py: do not edit. The first person arms: metres, right handed glTF (the game's loader mirrors x on a model's root). Where each work came from is in CREDITS.md, under the ids named here.",
-  "total_bytes": 2417976,
+  "total_bytes": 2417972,
   "total_gpu_bytes": 4734976,
   "total_gpu_bytes_shared": 4216147,
   "files": {
@@ -12,8 +12,8 @@
         "hand.torch"
       ],
       "frame": "origin at the middle of the torch's lens; +z the way the torch points (its tail is at -z); +y up as held (the roll the game's hold, handPose.ts, is worked out for); +x completes the right handed frame",
-      "bytes": 1565556,
-      "sha256": "fb4bbfd93ac414f237c2197bf71c64a380686e89b4c0493587fd84521b63b355",
+      "bytes": 1565552,
+      "sha256": "11d81eb71a254bd71fdcaadbdcd1f44a2d3ebcead32b152c4f382aed2e91d28b",
       "triangles": 14914,
       "vertices": 14336,
       "parts": {
@@ -122,67 +122,72 @@
       },
       "grip": {
         "thumb": {
-          "gap_mm": 0.67,
-          "penetration_mm": 28.78
+          "gap_mm": 1.17,
+          "penetration_mm": 24.47
         },
         "point": {
-          "gap_mm": 0.5,
-          "penetration_mm": 6.5
+          "gap_mm": 0.82,
+          "penetration_mm": 8.95
         },
         "middle": {
-          "gap_mm": 0.49,
-          "penetration_mm": 3.26
+          "gap_mm": 0.73,
+          "penetration_mm": 4.51
         },
         "ring": {
-          "gap_mm": 1.74,
-          "penetration_mm": 2.47
+          "gap_mm": 1.08,
+          "penetration_mm": 1.63
         },
         "pink": {
-          "gap_mm": 2.54,
-          "penetration_mm": 2.44
+          "gap_mm": 1.42,
+          "penetration_mm": 1.14
         }
+      },
+      "grip_angles": {
+        "wrist": 1.66,
+        "barrel_to_forearm": 46.48,
+        "oblique": 45.0
       },
       "torch_length": 0.24,
       "torch_radius": 0.03,
       "forearm_cut": {
         "centre": [
-          0.0197,
-          0.0226,
-          -0.3172
+          0.1554,
+          0.0578,
+          -0.3438
         ],
         "direction": [
-          -0.4115,
-          -0.2599,
-          -0.8736
+          0.72,
+          -0.0095,
+          -0.6939
         ],
         "runs_on": 0.065,
         "wrist": [
-          0.0756,
+          0.0535,
           0.06,
-          -0.1945
+          -0.248
         ],
         "toward_elbow": [
-          -0.4047,
-          -0.2641,
-          -0.8755
+          0.725,
+          -0.0133,
+          -0.6886
         ]
       },
       "preview": {
         "palm": {
           "eye": [
-            0.0,
+            -0.0,
             -0.5,
             -0.1945
           ],
           "target": [
-            0.0,
+            -0.0,
             -0.0,
             -0.1945
           ],
           "up": [
-            -1.0,
-            0.0,
-            -0.0
+            -0.7071,
+            -0.0,
+            0.7071
           ]
         }
       }

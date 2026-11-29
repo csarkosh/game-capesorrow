@@ -12,7 +12,7 @@
  * - **Hidden** in a car and getting in or out (`ridePhase` not 0) and under the dark screen at a door; it is down at once, and rises again after.
  * - **The quad**: the four corners of the square that bounds the lit circle, projected to the view (`watchQuad`), for the page to draw the map on.
  */
-import { FOV, ASPECT_MAX, ASPECT_MIN, RETRACT_LEAST, MAX_LAG, newHandPose, newHandState, type HandPose, type HandState } from "./handPose.js";
+import { FOV, ASPECT_MAX, ASPECT_MIN, RETRACT_LEAST, MAX_LAG, newHandPose, newHandState, stepGait, type HandPose, type HandState } from "./handPose.js";
 import { LEFT } from "./handModels.js";
 
 export const WATCH_RAISE_SECONDS = 0.3;
@@ -40,7 +40,7 @@ export function watchLoweredFor(aspect: number): { x: number; y: number; z: numb
   return { x: h.x, y: h.y - WATCH_DROP, z: h.z };
 }
 
-export type WatchInput = { dt: number; want: boolean; hidden: boolean; speed: number; sprinting: boolean; yaw: number; pitch: number; clear: number; aspect: number };
+export type WatchInput = { dt: number; want: boolean; hidden: boolean; speed: number; sprinting: boolean; yaw: number; pitch: number; clear: number; aspect: number; bob?: number };
 
 export function newWatchState(): HandState {
   return newHandState();
@@ -86,16 +86,19 @@ export function stepWatch(s: HandState, i: WatchInput, out: HandPose): HandPose 
   s.lagPitch = Math.min(MAX_LAG, Math.max(-MAX_LAG, (s.lagPitch - dPitch * 0.7) * Math.exp(-dt * 11)));
   s.walk += dt * i.speed * 2;
   s.breath += dt;
-  const moving = Math.min(1, i.speed / 3.5) * (i.sprinting ? 0.6 : 1);
+  stepGait(s, i.speed, dt);
+  const moving = s.gait, run = s.run, bob = Math.min(2, Math.max(0, i.bob ?? 1));
   const still = 1 - Math.min(1, i.speed / 1.2);
   const raised = smooth(s.raise);
   out.raised = raised;
   out.shown = s.raise > 0;
   const hold = watchHoldFor(i.aspect);
-  let x = hold.x + Math.sin(s.walk + 1.6) * 0.004 * moving + Math.sin(s.breath * 0.8) * 0.0012 * still + s.lagYaw * 0.3;
-  let y = hold.y + Math.sin(s.walk * 2 + 1) * 0.005 * moving + Math.sin(s.breath * 1.2 + 2) * 0.002 * still - s.lagPitch * 0.3;
-  let z = hold.z;
-  if (i.sprinting) y -= 0.02;
+  // At a run the watch arm swings the other way to the torch arm's (counter-phase to the stride: the torch arm's sway is sin(walk), this one's is its opposite), bobs twice as high, pumps a little
+  // forward and back and is carried lower; all of it grows continuously from the walk to the sprint and is scaled by the bob setting. At a walk the watch's motion is as small as it was, so the map stays readable.
+  let x = hold.x + Math.sin(s.walk + 1.6) * 0.004 * moving + Math.sin(s.breath * 0.8) * 0.0012 * still + s.lagYaw * 0.3 - Math.sin(s.walk) * 0.012 * run * bob;
+  let y = hold.y + Math.sin(s.walk * 2 + 1) * 0.005 * moving * (1 + run * bob) + Math.sin(s.breath * 1.2 + 2) * 0.002 * still - s.lagPitch * 0.3;
+  let z = hold.z + Math.cos(s.walk * 2) * 0.01 * run * bob;
+  y -= 0.02 * run;
   const pull = RETRACT_LEAST + (1 - RETRACT_LEAST) * Math.min(1, Math.max(0, i.clear));
   x *= pull;
   y *= pull;

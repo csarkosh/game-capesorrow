@@ -40,6 +40,7 @@ export type HandFileFacts = {
   readonly torch_in_grip?: { readonly yaw: number; readonly pitch: number };
   readonly grip?: Readonly<Record<string, { readonly gap_mm: number | null; readonly penetration_mm: number | null }>>;
   readonly watch?: { readonly screen_diameter: number; readonly screen_plate_diameter: number; readonly screen_corners: readonly (readonly number[])[]; readonly case_diameter: number; readonly watch_big: number; readonly wrist_width: number };
+  readonly grip_angles?: { readonly wrist: number; readonly barrel_to_forearm: number; readonly oblique: number };
   readonly forearm_cut: { readonly centre: readonly number[]; readonly direction: readonly number[]; readonly runs_on: number; readonly wrist: readonly number[]; readonly toward_elbow: readonly number[] };
 };
 export type HandsManifest = { readonly total_bytes: number; readonly total_gpu_bytes_shared: number; readonly files: Readonly<Record<string, HandFileFacts>> };

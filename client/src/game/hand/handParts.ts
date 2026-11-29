@@ -21,6 +21,7 @@ import { lightTorch, newTorchState } from "./handLight.js";
 import { RIGHT_FILE, disposeArm, loadArm, type ArmHost, type ArmPart } from "./handModels.js";
 import { handScaleFor, basisQuaternion, clearAhead, handHidden, lensWorld, newHandPose, newHandState, originWorld, stepHand, torchBasis, type HandPose } from "./handPose.js";
 import { HAND_SWITCH, handWanted, torchLit } from "./handSwitch.js";
+import { SWAY_INPUT, TUNED_SCALE } from "./armSway.js";
 
 export { TORCH_ANGLE, TORCH_COLOUR, TORCH_GAIN, TORCH_RANGE } from "./handLight.js";
 export { HAND_AHEAD_UNITS } from "./handModels.js";
@@ -138,7 +139,7 @@ export function createHandParts(host: HandHost, made: readonly ArmPart[]): HandP
       const lit = torchLit(f.ridePhase === 0) && lamp.lit.on;
       const hidden = handHidden(f.ridePhase, f.insidePhase, f.roomUndrawn);
       const want = !hidden && handWanted(lit);
-      stepHand(state, { dt: f.dt, want, hidden, speed: f.speed, sprinting: f.sprinting, yaw: f.eye.yaw, pitch: f.eye.pitch, clear: pose.shown || want ? clearAhead(host.blocked, f.eye.x, f.eye.y, f.eye.z, f.axes, f.insidePhase) : 1, aspect: f.aspect }, pose);
+      stepHand(state, { dt: f.dt, want, hidden, speed: f.speed, sprinting: f.sprinting, yaw: f.eye.yaw, pitch: f.eye.pitch, clear: pose.shown || want ? clearAhead(host.blocked, f.eye.x, f.eye.y, f.eye.z, f.axes, f.insidePhase) : 1, aspect: f.aspect, bob: SWAY_INPUT.scale / TUNED_SCALE }, pose);
       if (!pose.shown) {
         bodyShown = show(body, false, bodyShown);
         lensShown = show(lens, false, lensShown);
