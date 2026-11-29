@@ -69,6 +69,7 @@ import { ACT_SPECS, DIVE, RUN, SHOVE_LANDS } from "./dive.js";
 import { newReact, nudgeOf, pairUp, stepReact, venueOfReason, venueOfTrade, type Nudge, type ReactPlayer, type Seen } from "./peopleReact.js";
 import { newTemper, provoke as provokeTemper, stepTemper, temperState } from "./peopleTemper.js";
 import { setPlayerPush } from "./playerPush.js";
+import { indoorLife, noLife, setIndoorLife } from "./indoorLife.js";
 import { captionsOf, showCaptions, type Caption } from "./speech.js";
 import { cameraAxes, restAxes } from "@csarkosh/engine/game/lite/cameraPose";
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
@@ -339,6 +340,7 @@ export const townParts: RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPa
   // How the people answer the player (`peopleReact.ts`): who is drawn, the local player, what each says, and the view the captions are placed on.
   const react = newReact(DIVE, ACT_SPECS);
   const temper = newTemper();
+  const heardLife = noLife();
   // Who has a torch in their face (`peopleDazzle.ts`).
   const dazzle: DazzleSet = newDazzle();
   const seen: Seen[] = [];
@@ -377,6 +379,8 @@ export const townParts: RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPa
     stepReact(react, seen, whereNow === 0 ? knockCars : NO_POSES, player, dt, shownHour, blockedNow());
     // What holds and throws the local player, for the commands the game sends (`playerPush.ts`).
     setPlayerPush(player !== null && player.onFoot ? temper.push : null);
+    // What the street hears of the rooms (`indoorLife.ts`): only from the street, and only by a player on foot (a car's own noise is in the way).
+    setIndoorLife(whereNow === 0 && player !== null && player.onFoot ? indoorLife(seen, player, heardLife) : null);
     stepDazzle(dazzle, react, seen, hand === null ? null : hand.torch, TORCH_ANGLE / 2, player, dt, whereNow !== 0, blockedNow());
   };
   let ready: TownReady | null = null;
@@ -987,6 +991,7 @@ export const townParts: RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPa
       delete (globalThis as { __portAshtonCar?: CarDebug }).__portAshtonCar;
       delete (globalThis as { __portAshtonPeople?: PeopleDebug }).__portAshtonPeople;
       setPlayerPush(null);
+      setIndoorLife(null);
       people?.dispose();
       people = null;
       inside?.dispose();

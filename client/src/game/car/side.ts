@@ -15,12 +15,14 @@ import { boardSeat, slowForDoors } from "../../sim/car/seats.js";
 import { INTERACT_BIT, LAMP_BIT } from "../../sim/car/tuning.js";
 import { SEATED, FOOT, type Car, type Ride, type Surface } from "../../sim/car/types.js";
 import type { WalkState, WalkWorld, Walker } from "../../sim.js";
-import { HEARD_WITHIN, earshot, thudStrength, type CarMark, type CarSoundApi } from "./carSound.js";
+import { HEARD_WITHIN, earshot, thudStrength, type CarMark } from "./carSound.js";
 import { OUTSIDE, roomOf } from "../../sim/inside/rooms.js";
 import { insidePut } from "../../sim/inside/rules.js";
 import { darkFor, doorLine, faceYaw, goinTarget } from "../doors.js";
 import { CAR_RETURNED, GET_IN, GET_OUT, HOST_PUTS_IN, HOST_RETURNS_CAR, NO_ROOM_TO_GET_OUT } from "../words.js";
 import { captionsShown } from "../town/speech.js";
+import { indoorLifeNow, newLifeCaption, stepLifeCaption } from "../town/indoorLife.js";
+import type { GameSoundApi } from "../sound.js";
 import { HAND_SWITCH, pressLamp, resetHand, sayHand } from "../hand/handSwitch.js";
 import { createTorchKey, type TorchKeyTarget } from "../hand/torchKey.js";
 import { createWatchKey, type WatchKeyTarget } from "../hand/watchKey.js";
@@ -31,7 +33,7 @@ import { SWAY_INPUT } from "../hand/armSway.js";
 import { mapFrameFor } from "../map/mapFeed.js";
 
 type CapeSide = SessionSide<WalkWorld, WalkState, Walker, WalkRenderer, WalkHost, WalkClient>;
-type CapeHost = SessionHost<WalkWorld, WalkRenderer, AmbientAudio & CarSoundApi, WalkHud>;
+type CapeHost = SessionHost<WalkWorld, WalkRenderer, AmbientAudio & GameSoundApi, WalkHud>;
 
 /** How long after a click a player still seated is told there is no room, and how long that line stands in Get out's place, seconds. */
 export const NO_ROOM_AFTER = 0.3, NO_ROOM_SHOWN = 1.6;
@@ -157,6 +159,9 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
   // What each car was at the last frame that saw it, for the thud; and the local player's ride at that frame, for the door. Cleared with the world.
   const marks = new Map<number, CarMark>();
   let lastPhase = -1;
+  // The closed caption of a room's murmur, and when (the clock's seconds) it was last stepped.
+  const lifeCaption = newLifeCaption();
+  let lifeAt = -1;
   const feed = { speed: 0, throttle: 0, surface: 0 as Surface, distance: 0, driven: false, slip: 0 };
   const now_: CarMark = { tick: 0, x: 0, z: 0, speed: 0 };
   // The things that give way (`sim/town/knockables.ts`) that some car's body touched at the last frame, and at this one: one newly touched by a moving car is a hit, and is heard.
@@ -308,6 +313,11 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       set(lineFor(watch, now, promptFor(self, cars, seed)));
       // What the town's people are saying this frame, over their heads (`town/speech.ts`: the renderer's part leaves it there).
       host.hud.setSpeech(captionsShown());
+      // What the street hears of the rooms: the murmur, and its closed caption as it comes into earshot (`town/indoorLife.ts`).
+      const life = indoorLifeNow();
+      host.ambient.indoor(life.level, life.voices);
+      host.hud.setHeard(stepLifeCaption(lifeCaption, life, lifeAt < 0 ? 0 : now - lifeAt));
+      lifeAt = now;
       host.hud.setDark(darkFor(self));
       // The lamp's hint is the car's headlights while the local player drives (F switches them: `carPressed`); on foot it is the hand torch's (`../hand/handSwitch.ts`).
       host.hud.setLampKind(self === undefined ? null : self.ride.phase === FOOT ? "lamp" : self.ride.phase === SEATED && self.ride.seat === 0 ? "headlights" : null);

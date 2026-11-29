@@ -24,6 +24,7 @@ const STYLE = `
 .walk-hud .prompt.pressable { pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; padding: 10px 0; }
 .walk-hud .say { position: absolute; transform: translate(-50%, -100%); max-width: 22em; padding: 3px 8px; border-radius: 6px; background: #0b0d10b8; color: #f0efe9; font: 13px/1.3 ui-sans-serif, system-ui, sans-serif; text-align: center; white-space: normal; text-shadow: 0 1px 1px #000; will-change: transform, opacity; }
 .walk-hud .say.mean { color: #ffd9c2; }
+.walk-hud .heard { position: absolute; left: 50%; bottom: 13%; transform: translateX(-50%); max-width: 28em; padding: 3px 10px; border-radius: 6px; background: #0b0d10b8; color: #e4e3dc; font: italic 13px/1.3 ui-sans-serif, system-ui, sans-serif; text-align: center; text-shadow: 0 1px 1px #000; transition: opacity 400ms ease; opacity: 0; }
 /* The lamp's hint and the Pause button are Day Hike's (game-dayhike client/src/game/hud.ts), to the pixel: the rules are repeated here, not shared. */
 /* The lamp's hint, for a keyboard: the lamp's icon and its key, at the bottom left corner (the map and the roster sit at the right), as faint as the touch controls sit and lit with the lamp. Hidden by default: the touch layer has its own button. */
 .walk-hud .lamp {
@@ -88,6 +89,8 @@ export type WalkHud = PageHud & {
   /** The local player as the map is to show them, or null where there is none (the map is then hidden). */
   setMap(frame: MapFrame | null): void;
   setSpeech(lines: readonly { readonly x: number; readonly y: number; readonly text: string; readonly alpha: number; readonly depth: number; readonly mean: boolean }[]): void;
+  /** The closed caption of a sound with no speaker to hang it on (a room's murmur through its wall), at the foot of the view; null for none. */
+  setHeard(line: string | null): void;
 };
 
 /** What the lamp's hint draws: the hand torch, or the car's headlights. */
@@ -191,9 +194,12 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   const says: HTMLDivElement[] = [];
   const speech = document.createElement("div");
   speech.className = "speech";
+  // The closed caption of a sound that has no head to stand over.
+  const heard = document.createElement("div");
+  heard.className = "heard";
   // The lamp's hint and the Pause button: the game's own HUD has them (a status line alone has none).
   const controls = hooks === null ? null : makeControls(hooks);
-  root.append(cover, speech, status, flash, prompt, ...(controls === null ? [] : [controls.lamp, controls.mapBtn, controls.pause]));
+  root.append(cover, speech, heard, status, flash, prompt, ...(controls === null ? [] : [controls.lamp, controls.mapBtn, controls.pause]));
   container.append(style, root);
   // The map in the corner: only the game's own HUD has one (a status line alone has none), and only where there is a page to put it on.
   const map = hooks === null || typeof window === "undefined" ? null : createMinimap(container, hooks);
@@ -269,6 +275,11 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
         el.hidden = false;
       }
       for (let i = lines.length; i < says.length; i++) (says[i] as HTMLDivElement).hidden = true;
+    },
+    setHeard(line) {
+      // The words stay while the caption fades out, and change only for another caption.
+      if (line !== null && heard.textContent !== line) heard.textContent = line;
+      heard.style.opacity = line === null ? "0" : "1";
     },
     setLamp(state) {
       wanted = state;

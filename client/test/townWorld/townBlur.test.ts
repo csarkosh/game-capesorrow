@@ -14,7 +14,7 @@ import type { FillReport } from "../../src/game/town/townTypes.js";
 import { MeshBuilder, SURFACE_FLOATS } from "../../src/game/town/meshBuilder.js";
 import { DOOR_ALPHA } from "../../src/game/town/paint.js";
 import { HAZE_SEED } from "../../src/game/town/roomHaze.js";
-import { BLUR_FROM, BLUR_FULL, BLUR_M, BLUR_M_LOW, BLUR_MAX_PX, BLUR_MAX_PX_LOW, ROOM_GAIN_LOW, ROOM_GAMMA_LOW, TAPS, TAPS_LOW, townBlurPlugin } from "../../src/game/town/townBlur.js";
+import { BLUR_FROM, BLUR_FULL, BLUR_M, BLUR_M_LOW, BLUR_MAX_PX, BLUR_MAX_PX_LOW, LINE_EASE, LINE_FULL, ROOM_GAIN_LOW, ROOM_GAMMA_LOW, TAPS, TAPS_LOW, townBlurPlugin } from "../../src/game/town/townBlur.js";
 import { townGeometry, townGround, type TownBatch } from "../../src/game/town/townGeometry.js";
 
 const SEED = 20261121;
@@ -159,7 +159,7 @@ describe("the pane's plugin", () => {
     expect(main).toContain("townBlurTurn(tbHere,0.0)");
     expect(main).not.toContain("moteClock");
     // The rest of the pane is the same: the measure, the alpha it writes and where.
-    expect(main).toContain("townHide=tbK;");
+    expect(main).toContain("townHide=tbLine;");
     expect(low.CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR).toBe("color+=townBehindC;alpha=townHide;");
   });
   it("blurs from the pane inward, writes the whole pixel, and adds what it read after the air", () => {
@@ -172,9 +172,22 @@ describe("the pane's plugin", () => {
   it("tells the line, in the frame's alpha, how much of what is behind it the pane hides: how out of focus it is read, and none at the glass", () => {
     const main = code.CUSTOM_FRAGMENT_BEFORE_LIGHTS ?? "";
     expect(code.CUSTOM_FRAGMENT_DEFINITIONS).toContain("var<private> townHide:f32=0.0;");
-    // The blur's own measure (0 at the glass, 1 where it is whole) is what is written, and a pixel that is not read blurred hides nothing.
-    expect(main).toContain("townHide=tbK;");
+    // The line's own measure is what is written (0 at the glass, 1 three times as deep as the blur is whole, eased so that the line lightens all the
+    // way in and thins out to its end), and a pixel that is not read blurred hides nothing.
+    expect(main).toContain("townHide=tbLine;");
     expect(main).toContain("let tbK=smoothstep(");
+    expect(LINE_FULL).toBeCloseTo(BLUR_FULL * 3, 9);
+    expect(LINE_EASE).toBeGreaterThan(1);
+    expect(main).toContain(`let tbLine=pow(smoothstep(${BLUR_FROM.toFixed(4)},${LINE_FULL.toFixed(4)},tbDeep),${LINE_EASE.toFixed(4)});`);
+    // Halfway in, less than half of the line is hidden; at the old depth, most of it is still drawn.
+    const hidden = (deep: number): number => {
+      const t = Math.min(1, Math.max(0, (deep - BLUR_FROM) / (LINE_FULL - BLUR_FROM)));
+      return (t * t * (3 - 2 * t)) ** LINE_EASE;
+    };
+    expect(hidden(BLUR_FROM)).toBe(0);
+    expect(hidden(BLUR_FULL)).toBeLessThan(0.15);
+    expect(hidden((BLUR_FROM + LINE_FULL) / 2)).toBeLessThan(0.5);
+    expect(hidden(LINE_FULL)).toBe(1);
     // It is written in the slot the PBR template reads last, just before it returns the colour with its alpha, so nothing after it can change it.
     expect(code.CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR?.endsWith("alpha=townHide;")).toBe(true);
     expect(Object.keys(code).some((k) => k.includes("UPDATE_ALPHA"))).toBe(false);

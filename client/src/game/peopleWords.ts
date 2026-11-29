@@ -6,7 +6,8 @@
  * - `BUMPED`: to a detective who walked into them.
  * - `DAZZLED`, `DAZZLED_AGAIN`: to a detective who shines a torch in their face, the first time and to one who does it again within a few seconds.
  * - `GREETINGS`: to the detective, in passing, by the time of day; `GREET_ANY` at any hour.
- * - `CHATTER`: between two who stand or walk together, by the kind of place they are at. Overheard, and no part of any case.
+ * - `CHATTER`: between two who stand or walk together, by the kind of place they are at. Overheard, and no part of any case. Never from
+ *   inside a building to a player in the street: what the street gets of a room is its murmur, and `LIFE_CAPTIONS` says what that is.
  * - What one who has been pushed too far says (`town/peopleTemper.ts`): `TACKLED` as they are knocked down, `FLEEING` as they run from the
  *   detective, `STANDING` as they stand their ground, `SHOVING` as they push the detective off, `FED_UP` when they have been walked into once
  *   too often, `FRIEND_ANGRY` from the one they are with, and `STAFF_ANGRY` from whoever works there, who wants the detective out.
@@ -149,6 +150,17 @@ export const STAFF_ANGRY: readonly string[] = [
   "Take your investigation outside. All of it.",
   "Thank you for visiting. Never do it again.",
 ];
+
+/** The closed caption of a room's murmur heard from the street (`town/indoorLife.ts`), by the kind of place: what the sound is, in brackets as a caption of a sound is written. */
+export const LIFE_CAPTIONS: { readonly [V in Venue]: string } = {
+  bar: "[Muffled voices from the bar]",
+  cafe: "[Muffled chatter from the cafe]",
+  restaurant: "[Muffled conversation from inside]",
+  work: "[Muffled voices from inside]",
+  // (A "shop" is every other trade: a lodging house, a laundromat and an office as well as a store.)
+  shop: "[Muffled voices from inside]",
+  street: "[Muffled voices from inside]",
+};
 
 export const GREET_MORNING: readonly string[] = ["Morning, detective.", "Good morning, detective.", "Early start, detective?", "Morning."];
 export const GREET_DAY: readonly string[] = ["Afternoon, detective.", "Good afternoon, detective.", "Detective.", "Nice day for it, detective."];

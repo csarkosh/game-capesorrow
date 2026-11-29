@@ -201,10 +201,11 @@ describe("a person run into at a sprint", () => {
     const temper = newTemper();
     const react = newReact(null, ACTS);
     const runner = keyWho(false);
-    const a = person(runner, 0, 0, { partner: 900, place: 7, sheltered: true });
-    const friend = person(900, 0.8, 0, { partner: runner, place: 7, sheltered: true });
-    const clerk = person(901, 3, 1, { staff: true, place: 7, sheltered: true });
-    const elsewhere = person(902, 6, 1, { staff: true, place: 8, sheltered: true });
+    // (In a shop the player has walked into: its people are the room's own, `fixed`, and what they say is read.)
+    const a = person(runner, 0, 0, { partner: 900, place: 7, sheltered: true, fixed: true });
+    const friend = person(900, 0.8, 0, { partner: runner, place: 7, sheltered: true, fixed: true });
+    const clerk = person(901, 3, 1, { staff: true, place: 7, sheltered: true, fixed: true });
+    const elsewhere = person(902, 6, 1, { staff: true, place: 8, sheltered: true, fixed: true });
     const all = [a, friend, clerk, elsewhere];
     frame(temper, react, all, at(0, 0.9, 0, -7));
     expect(temperState(temper, runner)).toBe("down");
@@ -251,8 +252,8 @@ describe("a person walked into once too often", () => {
     // `provoke` is the same for any other cause; one who works there says what staff say.
     const t2 = newTemper();
     const r2 = newReact(null, ACTS);
-    const clerk = person(5, 0, 0, { staff: true, place: 3, sheltered: true });
-    const other = person(6, 2, 0, { staff: true, place: 3, sheltered: true });
+    const clerk = person(5, 0, 0, { staff: true, place: 3, sheltered: true, fixed: true });
+    const other = person(6, 2, 0, { staff: true, place: 3, sheltered: true, fixed: true });
     provoke(t2, r2, [clerk, other], clerk);
     expect(temperState(t2, 5)).toBe("angry");
     expect(temperState(t2, 6)).toBe("angry");
