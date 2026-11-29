@@ -3,7 +3,7 @@
  * ridges with distance, near-black foreground, and red lit windows as the only warm colour. One palette (no grades), so the hour is held.
  * Chosen by eye against the reference on stills of the film (2026-11-28).
  */
-import { gameLook, type GameLook, type LookFinish, type LookGlow } from "@csarkosh/engine/game/gameLook";
+import { gameLook, type GameLook, type LookFinish, type LookGlow, type LookWater } from "@csarkosh/engine/game/gameLook";
 import type { PaintPalette } from "@csarkosh/engine/game/gradeParams";
 import type { WeatherParams } from "@csarkosh/engine/game/weather";
 import type { WindowLight } from "../game/town/townMaterial.js";
@@ -36,8 +36,19 @@ const PALETTE: PaintPalette = {
   warmSaturation: 3,
 };
 
-/** The halo round the lit windows: an absolute grade gain (the engine's own halation is 0.04), from what passes 0.2 of exposed luminance, wider in mist. Tuned by eye. */
-const GLOW: LookGlow = { threshold: 0.2, strength: 0.8, radius: 3, mist: 1 };
+/**
+ * The halo round the lit windows: an absolute grade gain (the engine's own halation is 0.04), wider in mist. A saturated red counts as
+ * bright (`warm` 1: luminance weighs red at a fifth), so the windows glow under a threshold the teal sky does not reach. Tuned by eye.
+ */
+const GLOW: LookGlow = { threshold: 0.5, strength: 3, radius: 3, mist: 1, warm: 1 };
+
+/**
+ * The harbour's water: near black, with the wind sea's chop catching the teal. Its own colour and the air over it are darkened (`deep`,
+ * `haze`); the chop is kept on the surface at this distance (`chop`); below 0.45 of elevation toward the land the sky is not reflected
+ * (`skyline`), so flat water mirrors the dark waterfront and only the facets that turn up catch the sky (`reflect`, `gloss`, `ripple`).
+ * Chosen by eye on clips of the film (2026-11-29).
+ */
+const WATER: LookWater = { gloss: 0.6, ripple: 2, reflect: 3.5, chop: 1, skyline: 0.45, deep: 0.75, haze: 0.5 };
 
 /** The finish: the game's grain and edge, no ink line (it drew every silhouette as a cartoon). */
 const FINISH = { ...(PORTASHTON_LOOK.finish as LookFinish), line: 0 };
@@ -51,11 +62,12 @@ export const TITLE_LOOK: GameLook = gameLook({
   palette: PALETTE,
   finish: FINISH,
   glow: GLOW,
+  water: WATER,
 });
 
 /**
  * The windows' light in the film: a pure red, the one warm colour. The night lights are lit as at 21:00 while the sky stays at 18:00;
- * the rooms seen through the shops' and offices' windows take the red; 45 % of the windows never lit in play (above the shops and offices)
- * are lit, a scatter; every other night light (a lamp, a porch light, a boat's cabin) is at a quarter.
+ * the rooms seen through the shops' and offices' windows take the red; 20 % of the windows never lit in play (above the shops and offices)
+ * are lit, each window whole, a scatter; every other night light (a lamp, a porch light, a boat's cabin) is at a quarter.
  */
-export const TITLE_WINDOWS: WindowLight = { colour: [1, 0.015, 0.01], gain: 5, others: 0.25, lightsHour: 21, rooms: 1, darkWindows: 0.45 };
+export const TITLE_WINDOWS: WindowLight = { colour: [1, 0.015, 0.01], gain: 5, others: 0.25, lightsHour: 21, rooms: 1, darkWindows: 0.2 };

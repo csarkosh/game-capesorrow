@@ -36,11 +36,12 @@ describe("the title look", () => {
     expect(litGainAt(TITLE_LOOK.hour, TITLE_LOOK)).toBe(1);
   });
   it("throws a halo round the red windows and dims the other night lights", () => {
-    expect(TITLE_LOOK.glow).toEqual({ threshold: 0.2, strength: 0.8, radius: 3, mist: 1 });
+    expect(TITLE_LOOK.glow).toEqual({ threshold: 0.5, strength: 3, radius: 3, mist: 1, warm: 1 });
+    expect(TITLE_LOOK.water).toEqual({ gloss: 0.6, ripple: 2, reflect: 3.5, chop: 1, skyline: 0.45, deep: 0.75, haze: 0.5 });
     expect(TITLE_WINDOWS.others).toBe(0.25);
   });
-  it("lights the windows a pure red, as at 21:00, the rooms' and a scatter of the never-lit ones too", () => {
+  it("lights the windows a pure red, as at 21:00, the rooms' and a scatter of a fifth of the never-lit ones too", () => {
     expect(TITLE_WINDOWS.colour[0]).toBeGreaterThan(TITLE_WINDOWS.colour[1] * 50);
-    expect(TITLE_WINDOWS).toMatchObject({ gain: 5, lightsHour: 21, rooms: 1, darkWindows: 0.45 });
+    expect(TITLE_WINDOWS).toMatchObject({ gain: 5, lightsHour: 21, rooms: 1, darkWindows: 0.2 });
   });
 });

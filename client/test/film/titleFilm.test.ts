@@ -29,7 +29,8 @@ describe("TITLE_FILM", () => {
   });
 
   it("lays an address's tune over the film's look and windows, and is the film's own without one", () => {
-    expect(tunedOf("")).toEqual({ look: TITLE_LOOK, windows: TITLE_WINDOWS, shape: TITLE_SHAPE, token: TITLE_TOKEN });
+    expect(tunedOf("")).toEqual({ look: TITLE_LOOK, windows: TITLE_WINDOWS, shape: TITLE_SHAPE, token: TITLE_TOKEN, wind: 1 });
+    expect(TITLE_FILM.wind).toBe(1);
     const tune = { look: { exposure: 0.6, weather: { mist: 0.1 }, finish: { line: 0 } }, windows: { gain: 5 } };
     const { look, windows } = tunedOf(`?tune=${encodeURIComponent(JSON.stringify(tune))}`);
     expect([look.exposure, look.weather.mist, look.finish.line, windows.gain]).toEqual([0.6, 0.1, 0, 5]);
