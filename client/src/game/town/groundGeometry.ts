@@ -16,7 +16,7 @@ import { pavedGround } from "../../sim/town/pavedGround.js";
 import { bearingU, bearingV } from "../../sim/town/bearings.js";
 import { bbox, clipHalfPlane, contains, dist, orient, type Vec } from "../../sim/town/geom.js";
 import type { District } from "../../sim/town/types.js";
-import { scaled, type Rgb, type Vec3 } from "./meshBuilder.js";
+import { scaled, type MeshBuilder, type Rgb, type Vec3 } from "./meshBuilder.js";
 import { PAINT_WHITE, WALK_CONCRETE, YARD_ASPHALT, YARD_GRAVEL } from "./palette.js";
 import { STREET_LIFT } from "./streetGeometry.js";
 import { SEA, type Sink, type TownGround } from "./townTypes.js";
@@ -36,6 +36,10 @@ export const STALL_SETBACK = 1.2;
 export const STALL_CLEAR = 1.5;
 
 const UP: Vec3 = [0, 1, 0];
+/** A piece of a patch lies in one plane, which follows the ground under its middle to this cosine (the 0.95 is 18 degrees) or is cut in two, to this depth, until under this many metres across. */
+const PATCH_FOLLOWS = 0.96;
+const PATCH_SPLIT_DEPTH = 4;
+const PATCH_SPLIT_LEAST = 1.5;
 
 /** The patch's colour for a district. */
 export function patchColour(d: District): Rgb {
@@ -54,6 +58,51 @@ export function groundGeometry(g: TownGround, flat: Sink): void {
   const surf = new Surface(g, flat);
   const { plan, anchor } = g;
   const world = (p: Vec): Vec => ({ x: anchor.x + p.x, z: anchor.z + p.z });
+  /**
+   * A piece of a patch as one polygon, one plane: where its plane is not the ground's under its middle (a piece across a bank of the made ground, which falls away at a quay's edge), it is cut in
+   * two across its longer side and each half laid again at the ground's height, to a depth of `PATCH_SPLIT_DEPTH`, until it follows the ground or is under `PATCH_SPLIT_LEAST` across.
+   */
+  const lay = (piece: readonly P2[], pts: readonly Vec3[], colour: Rgb, over: Parameters<MeshBuilder["poly"]>[3], depth: number): void => {
+    let nx = 0;
+    let ny = 0;
+    let nz = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i] as Vec3;
+      const b = pts[(i + 1) % pts.length] as Vec3;
+      nx += (a[1] - b[1]) * (a[2] + b[2]);
+      ny += (a[2] - b[2]) * (a[0] + b[0]);
+      nz += (a[0] - b[0]) * (a[1] + b[1]);
+    }
+    const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+    if (len > 1e-9 && depth < PATCH_SPLIT_DEPTH) {
+      const sgn = ny < 0 ? -1 : 1;
+      const e = 0.05;
+      // How well the polygon's plane follows the ground under the middle of each triangle of its fan: the least cosine.
+      let follows = 1;
+      for (let i = 1; i + 1 < pts.length; i++) {
+        const tx = ((pts[0] as Vec3)[0] + (pts[i] as Vec3)[0] + (pts[i + 1] as Vec3)[0]) / 3;
+        const tz = ((pts[0] as Vec3)[2] + (pts[i] as Vec3)[2] + (pts[i + 1] as Vec3)[2]) / 3;
+        const gx = (g.heightAt(tx + e, tz) - g.heightAt(tx - e, tz)) / (2 * e);
+        const gz = (g.heightAt(tx, tz + e) - g.heightAt(tx, tz - e)) / (2 * e);
+        follows = Math.min(follows, (sgn * (nx * -gx + ny - nz * gz)) / (len * Math.sqrt(gx * gx + 1 + gz * gz)));
+      }
+      const xs = piece.map((q) => q[0]);
+      const zs = piece.map((q) => q[1]);
+      const wx = Math.max(...xs) - Math.min(...xs);
+      const wz = Math.max(...zs) - Math.min(...zs);
+      if (follows < PATCH_FOLLOWS && Math.max(wx, wz) > PATCH_SPLIT_LEAST) {
+        const alongX = wx >= wz;
+        const mid = alongX ? (Math.max(...xs) + Math.min(...xs)) / 2 : (Math.max(...zs) + Math.min(...zs)) / 2;
+        const cut = (sign: 1 | -1): P2[] => clipHalfPlane(piece.map((q): Vec => ({ x: q[0], z: q[1] })), alongX ? { x: sign, z: 0 } : { x: 0, z: sign }, sign * mid).map((q): P2 => [q.x, q.z]);
+        const halves = [cut(1), cut(-1)];
+        if (halves.every((h) => h.length >= 3)) {
+          for (const h of halves) lay(h, h.map((q): Vec3 => [q[0], g.heightAt(q[0], q[1]) + PATCH_LIFT, q[1]]), colour, over, depth + 1);
+          return;
+        }
+      }
+    }
+    flat(piece[0]![0], piece[0]![1]).poly(pts, UP, colour, over);
+  };
   const footprints = new Map<number, Vec[][]>();
   for (const b of plan.buildings) {
     if (b.lot === -1) continue;
@@ -153,7 +202,8 @@ export function groundGeometry(g: TownGround, flat: Sink): void {
             wear: clamp01(0.05 + 0.2 * hashN(ix, iz, 0, 44)),
             dirt: clamp01(0.03 + 0.14 * hashN(ix, iz, 0, 45)),
           };
-          flat(piece[0]![0], piece[0]![1]).poly(pts, UP, colour, surface === undefined ? undefined : { ...surface, ...worn, tint: worn.tint as Rgb });
+          const over = surface === undefined ? undefined : { ...surface, ...worn, tint: worn.tint as Rgb };
+          lay(piece, pts, colour, over, 0);
         }
       }
     }

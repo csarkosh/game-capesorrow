@@ -196,9 +196,13 @@ function onTable(c: Ctx, f: Furnishing, i: number, ty: number, span: number): vo
   const lo = 0.17;
   // Three places along the long axis, taken in an order of the table's own so that no two tables read alike.
   const order = H(c, i, 8) < 0.5 ? [0, 1, -1] : [1, -1, 0];
+  const plates: number[] = [];
   for (let k = 0; k < n; k++) {
-    const kind = Math.floor(H(c, i * 3 + k, 7) * 8);
+    // (A plate is 24 cm across and the places stand 17 apart: a second plate beside one is a jar of the kind that follows it, so that no two plates lie one on the other.)
+    let kind = Math.floor(H(c, i * 3 + k, 7) * 8);
     const u = (order[k] as number) * lo;
+    if (kind === 2 && plates.length > 0) kind = 3;
+    if (kind === 2) plates.push(u);
     const [s, d] = at(u, (H(c, i + k, 9) - 0.5) * 0.1);
     const col = pickOf([[0.8, 0.8, 0.76], [0.15, 0.3, 0.35], [0.6, 0.15, 0.1], [0.85, 0.7, 0.2]] as readonly Rgb[], c.seed + i + k, 1020);
     if (kind === 0) fbox(c, s, d, ty, 0.1, 0.05, 0.04, dir, c.style.metal, up(c.style.metal, 1.1), BAKED, false);
@@ -214,7 +218,8 @@ function onTable(c: Ctx, f: Furnishing, i: number, ty: number, span: number): vo
     } else fcyl(c, s, d, ty, 0.05, 0.4, 6, [0.5, 0.15, 0.1], [0.4, 0.1, 0.08], 0.03);
   }
   // A table the street sees is never bare: off to one side of its middle, a folded newspaper, two cups or a sugar jar and a menu.
-  if (f.d < BAND + 0.4 && span >= 0.7 && H(c, i, 28) < 0.78) {
+  // (Not on a table that has a plate: the paper or the cups would stand on it.)
+  if (f.d < BAND + 0.4 && span >= 0.7 && plates.length === 0 && H(c, i, 28) < 0.78) {
     const v = (H(c, i, 29) < 0.5 ? -1 : 1) * (span / 2 - 0.15);
     const [es, ed] = at((H(c, i, 30) - 0.5) * 0.3, v);
     const r = H(c, i, 31);
