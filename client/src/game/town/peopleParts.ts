@@ -17,7 +17,8 @@
  * - **A cup or a phone only in the hand that holds one.** Each model has two small primitives skinned to the right hand, with materials named
  *   `prop.cup` and `prop.phone`. A model's primitives draw the same bodies, so as they came everyone would hold both. Each is asked to have
  *   bodies of its own instead (the loader's `own`): one for each body that holds that thing (`handHeld.ts`), given that body's matrix and its
- *   place in its clip, and none for anyone else, so the thing's vertices are worked only where one is held.
+ *   place in its clip, and none for anyone else, so the thing's vertices are worked only where one is held. It stays in the hand through everything its
+ *   body does: it is written with its holder's matrix and clips whenever they are.
 * - **Walkers** (`walkers.ts`) are bodies of the same models playing `walk`, after the standers in each model's matrices. Where a walker is is a function of
  *   the hour alone, so their matrices are written every frame they are shown (a few dozen at most), from an hour that runs on between the day clock's
  *   pushes by the skin clock's own seconds; their clip floats are written once, when the set shown changes: the clip's rate is the speed over the stride
@@ -26,7 +27,7 @@
  * - **A soft dark under each one shown** (`peopleShade.ts`): written with the set a model shows, in one draw for everyone, and let go with the part. A walker's is written every frame, with its body, under one key of its own for all of them (`walkers`), and taken away the frame the last one is not shown.
  * - **They wear the town's air, and are darker than the open sky would make them**, since they stand indoors (`dress`).
  */
-import { flushThinInstances, markMaterialUboDirty, markThinInstancePluginData, type EngineContext, type MaterialPlugin, type PbrMaterialProps, type SceneContext } from "@babylonjs/lite";
+import { markMaterialUboDirty, markThinInstancePluginData, type EngineContext, type MaterialPlugin, type PbrMaterialProps, type SceneContext } from "@babylonjs/lite";
 import { modelUrl } from "@csarkosh/engine/game/assetUrls";
 import { DRAW_ORDER, createDrawOrders } from "@csarkosh/engine/game/lite/drawOrder";
 import { loadSkinnedModel, type PartBodies, type SkinClock, type SkinnedModel, type SkinnedPart } from "@csarkosh/engine/game/lite/skinnedModels";
@@ -42,7 +43,7 @@ import type { LampList } from "./lampLight.js";
 import { emptyPeopleLamps, peopleLampPlugin, writePeopleLamps } from "./peopleLight.js";
 import { personShade, type PeopleShade, type ShadePlace } from "./peopleShade.js";
 import { RUN, actStored } from "./dive.js";
-import { LOOK_FLOATS, lookOf, lookRegions, lookTraits, peopleLookPlugin, widen, writeLook, type Look } from "./peopleLook.js";
+import { LOOK_FLOATS, SKIN_LIFT, lookOf, lookRegions, lookTraits, peopleLookPlugin, widen, writeLook, type Look } from "./peopleLook.js";
 import { headFor, headIdOf, headsOf, type WornHead } from "./peopleHeads.js";
 import { ACTS, WALK_VENUE, type Nudge, type Seen } from "./peopleReact.js";
 import type { Venue } from "../peopleWords.js";
@@ -86,7 +87,30 @@ export type PeoplePartsHost = {
   readonly low: boolean;
   /** The dark under each person shown (`peopleShade.ts`): written with the set shown; none on the low tier. */
   readonly shade?: PeopleShade;
+  /** The height of the ground a person outside stands on at a world place (the town's ground, or a deck over it): what one moved off their place is stood on (`groundMoved`). Without it they keep the height of the place they left. */
+  readonly groundAt?: (x: number, z: number) => number;
 };
+
+/** Along the way a body was moved, the places its ground is read at about where it now is (m), and the distance moved over which the height of the place it left gives way to theirs (m). */
+export const GROUND_TAPS: readonly number[] = [-0.4, -0.2, 0, 0.2, 0.4];
+export const GROUND_EASE = 0.4;
+
+/**
+ * How much higher the ground is under a body moved (`dx`, `dz`) from (`x`, `z`), where the ground is `y`, than where it stood: the mean of the
+ * ground over `GROUND_TAPS` of its way, so that a curb is a short ramp and not a drop, and none of it for one who has not moved (it comes in over
+ * the first `GROUND_EASE` of the way). A town's street climbs as much as 15 in 100: one who has run eleven metres up it and kept the height of the
+ * place they left would stand chest deep in the pavement.
+ */
+export function groundMoved(ground: (x: number, z: number) => number, x: number, y: number, z: number, dx: number, dz: number): number {
+  const d = Math.hypot(dx, dz);
+  if (d < 1e-3) return 0;
+  let sum = 0;
+  for (const t of GROUND_TAPS) {
+    const f = Math.max(0, 1 + t / d);
+    sum += ground(x + dx * f, z + dz * f);
+  }
+  return (sum / GROUND_TAPS.length - y) * Math.min(1, d / GROUND_EASE);
+}
 
 /** What a body needs of a person: the model, the clip, the seat, and how they vary. A person of a room (`people.ts`) and one outside (`outdoorPeople.ts`) both are. */
 export type Body = {
@@ -555,7 +579,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           writeBodyMatrix(model.matrices, k, at.x, y, at.z, at.yaw, person.scale);
           widen(model.matrices, k, batch.wide[i] as number);
           // (Their hands are the skin of the head they wear.)
-          if (batch.looks !== null && regions !== null) writeLook(batch.looks, k, lookFor(batch, keyOf.get(batch.people[i] as PlacedPerson) as number, batch.head[i] as number), regions, batch.worn[batch.head[i] as number]?.regions?.skin.mean);
+          if (batch.looks !== null && regions !== null) writeLook(batch.looks, k, lookFor(batch, keyOf.get(batch.people[i] as PlacedPerson) as number, batch.head[i] as number), regions, batch.worn[batch.head[i] as number]?.regions?.skin.mean, batch.worn[batch.head[i] as number] === undefined ? undefined : SKIN_LIFT);
           batch.nudged[i] = 0;
           // (One in the middle of a dive is given their own clip here with everyone, and the dive again below, from where in it they are.)
           batch.diving[i] = 0;
@@ -571,7 +595,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
         }
         for (const [q, i] of wnext.entries()) {
           writeWalker(batch, model, i, next.length + q, walkClip ?? idle, spec, now);
-          if (batch.looks !== null && regions !== null) writeLook(batch.looks, next.length + q, lookFor(batch, WALKER_KEY + (batch.walkers[i] as Walker).id, batch.whead[i] as number), regions, batch.worn[batch.whead[i] as number]?.regions?.skin.mean);
+          if (batch.looks !== null && regions !== null) writeLook(batch.looks, next.length + q, lookFor(batch, WALKER_KEY + (batch.walkers[i] as Walker).id, batch.whead[i] as number), regions, batch.worn[batch.whead[i] as number]?.regions?.skin.mean, batch.worn[batch.whead[i] as number] === undefined ? undefined : SKIN_LIFT);
         }
         // The heads: a body of the head's own for each body that wears it, stander and walker, with that person's look on it.
         for (const head of batch.heads) {
@@ -586,7 +610,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           if (head === null || head === undefined) continue;
           head.slot[k] = head.count;
           const key = walker === null ? (keyOf.get(batch.people[next[k] as number] as PlacedPerson) as number) : WALKER_KEY + walker.id;
-          writeLook(head.looks, head.count, lookFor(batch, key, wears), batch.worn[wears]?.regions ?? {});
+          writeLook(head.looks, head.count, lookFor(batch, key, wears), batch.worn[wears]?.regions ?? {}, undefined, SKIN_LIFT);
           head.count++;
         }
         for (const head of batch.heads) if (head !== null) markThinInstancePluginData(head.part.mesh, 0, head.count * LOOK_FLOATS);
@@ -595,19 +619,11 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           for (const part of model.parts) if (!PROP_MATERIALS.has(part.name) && headIdOf(part.name) === null) markThinInstancePluginData(part.mesh, 0, (next.length + wnext.length) * LOOK_FLOATS);
         }
         host.shade?.write(batch.id, next.map((i) => personShade(batch.people[i] as PlacedPerson)));
-        // The things in the hand: a body of the thing's own for each body that holds one, with that body's matrix and its place in its clip (a
-        // walker holds nothing).
+        // The things in the hand: a body of the thing's own for each body that holds one (a walker holds nothing), written below with the heads.
         for (const thing of batch.things) {
           thing.slot.fill(-1);
           let holders = 0;
-          for (const [k, i] of next.entries()) {
-            if ((batch.people[i] as PlacedPerson).held !== thing.kind) continue;
-            thing.slot[k] = holders;
-            thing.bodies.matrices.set(model.matrices.subarray(k * 16, k * 16 + 16), holders * 16);
-            thing.bodies.clipParams.set(model.clipParams.subarray(k * CLIP_FLOATS, (k + 1) * CLIP_FLOATS), holders * CLIP_FLOATS);
-            holders++;
-          }
-          thing.bodies.show(holders, true, true);
+          for (const [k, i] of next.entries()) if ((batch.people[i] as PlacedPerson).held === thing.kind) thing.slot[k] = holders++;
         }
       }
       // A stander who is moved off their schedule (`setNudge`: made to jump, knocked back, turned to the player) is written every frame they are, and
@@ -625,6 +641,8 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           const { person, at } = batch.people[i] as PlacedPerson;
           const off = nudge !== null && nudge(keyOf.get(batch.people[i] as PlacedPerson) as number, at.yaw, moved);
           if (!off && batch.nudged[i] === 0) continue;
+          // One outside who is moved stands on the ground where they now are, not at the height of the place they left.
+          if (off && host.groundAt !== undefined && (batch.people[i] as PlacedPerson).outdoor) moved.dy += groundMoved(host.groundAt, at.x, at.y, at.z, moved.dx, moved.dz);
           const y = at.y + seatLift(person, model.clips.has(person.activity));
           if (off) writeNudged(model.matrices, k, at.x, y, at.z, at.yaw, person.scale, moved);
           else writeBodyMatrix(model.matrices, k, at.x, y, at.z, at.yaw, person.scale);
@@ -634,26 +652,11 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           shadeMoved = true;
           // The dive's clip (or a fall's, a shove's, the run) from the frame it begins, and their own again the frame it is over.
           const plays = playing(model, off, moved);
-          const diving = plays !== 0 && plays !== RUNS;
-          const flipped = plays !== batch.diving[i];
-          if (flipped) {
+          if (plays !== batch.diving[i]) {
             if (plays !== 0) writePlayed(batch, model, k, plays, moved);
             else writeOwnClip(model, k, person, model.clips.get(person.activity) ?? idle);
             batch.diving[i] = plays;
             reclipped = true;
-          }
-          // What they hold goes with them, but not through a dive: the cup or the phone is not drawn until they are on their feet.
-          for (const thing of batch.things) {
-            const mine = thing.slot[k] as number;
-            if (mine < 0) continue;
-            if (diving) thing.bodies.matrices.fill(0, mine * 16, mine * 16 + 16);
-            else thing.bodies.matrices.set(model.matrices.subarray(k * 16, k * 16 + 16), mine * 16);
-            flushThinInstances(thing.part.mesh, mine, 1);
-            // Back on their feet, the thing is where in the clip the body is again.
-            if (flipped) {
-              thing.bodies.clipParams.set(model.clipParams.subarray(k * CLIP_FLOATS, (k + 1) * CLIP_FLOATS), mine * CLIP_FLOATS);
-              thing.bodies.show(thing.bodies.count, false, true);
-            }
           }
         }
         // The dark under each goes where the body went (a dive is metres from where they stood): read back from the matrices just written.
@@ -661,7 +664,11 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           host.shade?.write(batch.id, batch.shown.map((i, k) => {
             const placedHere = batch.people[i] as PlacedPerson;
             if (batch.nudged[i] === 0) return personShade(placedHere);
-            return personShade({ at: { x: model.matrices[k * 16 + 12] as number, y: placedHere.at.y, z: model.matrices[k * 16 + 14] as number, yaw: placedHere.at.yaw }, person: placedHere.person });
+            const sx = model.matrices[k * 16 + 12] as number;
+            const sz = model.matrices[k * 16 + 14] as number;
+            // (On the ground where they now are: a hop does not lift the dark under them.)
+            const sy = host.groundAt !== undefined && placedHere.outdoor ? placedHere.at.y + groundMoved(host.groundAt, placedHere.at.x, placedHere.at.y, placedHere.at.z, sx - placedHere.at.x, sz - placedHere.at.z) : placedHere.at.y;
+            return personShade({ at: { x: sx, y: sy, z: sz, yaw: placedHere.at.yaw }, person: placedHere.person });
           }));
         }
       }
@@ -674,10 +681,11 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
         const at = places[q] as PersonWorld;
         const slot = batch.shown.length + q;
         const off = nudge !== null && nudge(WALKER_KEY + w.id, at.yaw, moved);
+        if (off && host.groundAt !== undefined) moved.dy += groundMoved(host.groundAt, at.x, at.y, at.z, moved.dx, moved.dz);
         if (off) writeNudged(model.matrices, slot, at.x, at.y, at.z, at.yaw, w.scale, moved);
         else writeBodyMatrix(model.matrices, slot, at.x, at.y, at.z, at.yaw, w.scale);
         widen(model.matrices, slot, batch.wwide[i] as number);
-        walkShade.push(personShade({ at: off ? { x: at.x + moved.dx, y: at.y, z: at.z + moved.dz, yaw: at.yaw } : at, person: { seat: null, scale: w.scale } }));
+        walkShade.push(personShade({ at: off ? { x: at.x + moved.dx, y: host.groundAt === undefined ? at.y : at.y + groundMoved(host.groundAt, at.x, at.y, at.z, moved.dx, moved.dz), z: at.z + moved.dz, yaw: at.yaw } : at, person: { seat: null, scale: w.scale } }));
         // A walker who dives plays the dive (and one knocked down the fall, one who runs the run), and walks again from where in their stride they were when it is over.
         const plays = playing(model, off, moved);
         if (plays !== batch.wdiving[i]) {
@@ -710,16 +718,6 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           put(k, w);
           batch.shielded[i] = w;
           reclipped = true;
-          // What they held is put down while their arm is up, and back in the hand after.
-          if (person.held !== null && (w > 0.3 || was > 0.3)) {
-            for (const thing of batch.things) {
-              const mine = thing.slot[k] as number;
-              if (thing.kind !== person.held || mine < 0) continue;
-              if (w > 0.3) thing.bodies.matrices.fill(0, mine * 16, mine * 16 + 16);
-              else thing.bodies.matrices.set(model.matrices.subarray(k * 16, k * 16 + 16), mine * 16);
-              flushThinInstances(thing.part.mesh, mine, 1);
-            }
-          }
         }
         for (const [q, i] of wnext.entries()) {
           const w = batch.wdiving[i] === 1 ? 0 : shield(WALKER_KEY + (batch.walkers[i] as Walker).id);
@@ -731,9 +729,22 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
         }
       }
       batch.wplaces = places;
-      if (changed || restood || wnext.length > 0) {
+      if (changed || restood || reclipped || wnext.length > 0) {
         // A head goes where its body went, and is where in the clip its body is.
         const drawn = batch.shown.length + wnext.length;
+        // So is what a body holds, through everything the body does (a clip played once, the run, an arm raised against a light, a step back): the
+        // cup or the phone has its holder's matrix and its holder's place in its clips, so it stays in the hand.
+        for (const thing of batch.things) {
+          let holders = 0;
+          for (let k = 0; k < batch.shown.length; k++) {
+            const mine = thing.slot[k] as number;
+            if (mine < 0) continue;
+            holders++;
+            thing.bodies.matrices.set(model.matrices.subarray(k * 16, k * 16 + 16), mine * 16);
+            if (reclipped) thing.bodies.clipParams.set(model.clipParams.subarray(k * CLIP_FLOATS, (k + 1) * CLIP_FLOATS), mine * CLIP_FLOATS);
+          }
+          if (changed || holders > 0) thing.bodies.show(holders, true, reclipped);
+        }
         for (const head of batch.heads) {
           if (head === null) continue;
           for (let k = 0; k < drawn; k++) {

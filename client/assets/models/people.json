@@ -4,8 +4,8 @@
   {
    "id": "person.f-rainjacket",
    "file": "person.f-rainjacket.glb",
-   "bytes": 6006496,
-   "sha256": "3172b031a36c84aeb74cce5b8566d0a4db1275e5d407295972c8e1654ed924d8",
+   "bytes": 6027476,
+   "sha256": "224b8b35deb37a66270ceb0355dcf18c4f96284dc4bc8814e8c84b2dcd0118e9",
    "sex": "f",
    "height": 1.694,
    "walk": {
@@ -542,7 +542,7 @@
      "seconds": 1.0,
      "stored": 0.5,
      "contact_s": 0.34,
-     "reach_m": 0.729
+     "reach_m": 0.732
     }
    },
    "run": {
@@ -554,10 +554,10 @@
   {
    "id": "person.f-parka",
    "file": "person.f-parka.glb",
-   "bytes": 5911856,
-   "sha256": "24616f8c2d0711dfeb3779ff5873d332b99675b14450aa979025bbd48dc1e3ae",
+   "bytes": 5929148,
+   "sha256": "225957f0462c2cf54e3dd8df29b0b2e4025a21d6b6ad0f8a7ccda364e72bbf15",
    "sex": "f",
-   "height": 1.662,
+   "height": 1.663,
    "walk": {
     "cycle_s": 1.0,
     "stride_m": 1.25,
@@ -1092,7 +1092,7 @@
      "seconds": 1.0,
      "stored": 0.5,
      "contact_s": 0.34,
-     "reach_m": 0.772
+     "reach_m": 0.766
     }
    },
    "run": {
@@ -1104,10 +1104,10 @@
   {
    "id": "person.f-fleece",
    "file": "person.f-fleece.glb",
-   "bytes": 5760820,
-   "sha256": "487d060141d5cd8fe5b6158fd072331b3f26e6a56b0b0726be1c7976bf36bfdc",
+   "bytes": 5776308,
+   "sha256": "02226b6115572837e144908bb3759a2cb9961d7ebdf12be288dcf7b11329ee73",
    "sex": "f",
-   "height": 1.685,
+   "height": 1.686,
    "walk": {
     "cycle_s": 1.0,
     "stride_m": 1.25,
@@ -1642,7 +1642,7 @@
      "seconds": 1.0,
      "stored": 0.5,
      "contact_s": 0.34,
-     "reach_m": 0.783
+     "reach_m": 0.777
     }
    },
    "run": {
@@ -1654,10 +1654,10 @@
   {
    "id": "person.m-puffer",
    "file": "person.m-puffer.glb",
-   "bytes": 6194148,
-   "sha256": "b8498d680b778beeef756a73e7e69dda2948d991d74283e799969aa887c8e242",
+   "bytes": 6217608,
+   "sha256": "3a0812170c278aa76d2e39d6b6f26913ff2d53c89ea80256caa60bc923c8af9d",
    "sex": "m",
-   "height": 1.776,
+   "height": 1.779,
    "walk": {
     "cycle_s": 1.0,
     "stride_m": 1.25,
@@ -2193,7 +2193,7 @@
      "seconds": 1.0,
      "stored": 0.5,
      "contact_s": 0.34,
-     "reach_m": 0.842
+     "reach_m": 0.839
     }
    },
    "run": {
@@ -2205,10 +2205,10 @@
   {
    "id": "person.m-hoodie",
    "file": "person.m-hoodie.glb",
-   "bytes": 6093772,
-   "sha256": "5357d8c0045ec0a77c66aa98fed7d8b82b4b4220c191f5048d6456f877214e8b",
+   "bytes": 6125332,
+   "sha256": "e8d08091f1de083994edc3f6ef75c8901b0a339f172be952072ae5fea7f15df8",
    "sex": "m",
-   "height": 1.756,
+   "height": 1.757,
    "walk": {
     "cycle_s": 1.0,
     "stride_m": 1.25,
@@ -2744,7 +2744,7 @@
      "seconds": 1.0,
      "stored": 0.5,
      "contact_s": 0.34,
-     "reach_m": 0.875
+     "reach_m": 0.876
     }
    },
    "run": {
@@ -2756,10 +2756,10 @@
   {
    "id": "person.m-workjacket",
    "file": "person.m-workjacket.glb",
-   "bytes": 5822580,
-   "sha256": "ec9a8a02866de885933ddfca76f91a52a347d9393e0294cc5dd607aaf8ca8b61",
+   "bytes": 5847580,
+   "sha256": "caad221a41d4a26b2065753c3ab13c06f6243ed2fdcafa112bf46092065ac3d8",
    "sex": "m",
-   "height": 1.739,
+   "height": 1.74,
    "walk": {
     "cycle_s": 1.0,
     "stride_m": 1.25,
@@ -3295,7 +3295,7 @@
      "seconds": 1.0,
      "stored": 0.5,
      "contact_s": 0.34,
-     "reach_m": 0.806
+     "reach_m": 0.801
     }
    },
    "run": {
@@ -3697,7 +3697,7 @@
    }
   }
  ],
- "total_bytes": 35789672,
+ "total_bytes": 35923452,
  "clips": [
   "idle",
   "browse",

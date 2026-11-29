@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { restAxes, cameraAxes } from "@csarkosh/engine/game/lite/cameraPose";
 import { BUMPED, CHATTER, MEAN, greetingsAt, type Venue } from "../../src/game/peopleWords.js";
-import { writeNudged } from "../../src/game/town/peopleParts.js";
+import { GROUND_EASE, groundMoved, writeNudged } from "../../src/game/town/peopleParts.js";
 import {
   BUMP_BACK, BUMP_STAY, CHAT_NEAR, DIVE_CLEAR, DIVE_RATE, DIVE_TURN, FACE_SECONDS, GREET_AGAIN, HOME_SECONDS, HOME_SPEED, LEAP_CLEAR, LEAP_HOP, LEAP_SECONDS, LEAP_STAY, SAID_MOST,
   SHOVE_MOST, BODY, WALKER_STAY, WALL_SHORT, chance, diveTravel, newReact, nudgeOf, pairUp, stepReact, venueOfReason, venueOfTrade, WALK_VENUE, type DiveSpec, type Nudge, type ReactCar, type ReactPlayer,
@@ -533,5 +533,34 @@ describe("a body that is nudged", () => {
     for (let col = 0; col < 3; col++) expect(Math.hypot(out[col * 4] as number, out[col * 4 + 1] as number, out[col * 4 + 2] as number)).toBeCloseTo(1, 6);
     // The axis across the lean (z) is as it was.
     expect([out[8], out[9], out[10]].map((v) => Math.round((v as number) * 1e6) / 1e6)).toEqual([0, 0, 1]);
+  });
+});
+
+describe("the ground under a body that has been moved", () => {
+  /** A street that climbs 12 in 100 along +z, with a curb 15 cm high at x = 2 (the roadway past it is lower). */
+  const street = (x: number, z: number): number => 0.12 * z - (x > 2 ? 0.15 : 0);
+
+  it("one who has run eleven metres up a street stands on the street there, not chest deep at the height of the place they left", () => {
+    const rise = groundMoved(street, 0, street(0, 5), 5, 0, 11);
+    expect(rise).toBeCloseTo(0.12 * 11, 6);
+    // Down it, the same the other way: nobody is left in the air.
+    expect(groundMoved(street, 0, street(0, 5), 5, 0, -11)).toBeCloseTo(-0.12 * 11, 6);
+  });
+
+  it("one who has not moved, or has only turned, keeps the height they had, and the ground's comes in over the first of the way", () => {
+    expect(groundMoved(street, 0, 0.6, 5, 0, 0)).toBe(0);
+    // Half of GROUND_EASE up the street: about half of the rise that way, and never a jump at the first centimetre.
+    expect(Math.abs(groundMoved(street, 0, street(0, 5), 5, 0, 0.01))).toBeLessThan(0.005);
+    const part = groundMoved(street, 0, street(0, 5), 5, 0, GROUND_EASE / 2);
+    expect(part).toBeGreaterThan(0);
+    expect(part).toBeLessThan(0.12 * GROUND_EASE);
+  });
+
+  it("a curb is a short ramp: one knocked off it is lowered a part of its height at its edge and all of it half a metre past", () => {
+    const y = street(1.5, 0);
+    const edge = groundMoved(street, 1.5, y, 0, 0.5, 0);
+    expect(edge).toBeLessThan(0);
+    expect(edge).toBeGreaterThan(-0.15);
+    expect(groundMoved(street, 1.5, y, 0, 1.2, 0)).toBeCloseTo(-0.15, 6);
   });
 });

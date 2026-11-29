@@ -651,8 +651,11 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       const walkCap = walkCapacity(openDowntownUnits(plan));
       // The soft dark under each person shown (`peopleShade.ts`): one draw, written by the people's part with the set it shows and each frame for the walkers; not on the low tier.
       const shade = low ? undefined : createPeopleShade({ engine, scene, air, ahead, aheadUnits: SHADE_AHEAD_UNITS, order: SHADE_ORDER + 0.5 }, placed.length + walkCap);
+      // The ground one outside stands on, as `outdoorWorld` has it: one moved off their place is stood on it where they now are, and what they say is over their head there.
+      const standAt = (x: number, z: number): number => Math.max(ground.heightAt(x, z), ground.deckAt(x, z));
+      react.ground = standAt;
       people = createPeopleParts(
-        { engine, scene, air, clock: skinClock, uploads: host.uploads, eye: host.pose, low, ...(shade === undefined ? {} : { shade }) },
+        { engine, scene, air, clock: skinClock, uploads: host.uploads, eye: host.pose, low, groundAt: standAt, ...(shade === undefined ? {} : { shade }) },
         placed,
         { cap: walkCap, get: () => walkerList, at: (w, hour) => {
           const along = alongAt(w, hour);
