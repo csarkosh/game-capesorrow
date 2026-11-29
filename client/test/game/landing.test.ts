@@ -66,11 +66,12 @@ describe("the title page's controls", () => {
 });
 
 describe("the title page's controls under the title", () => {
-  it("stand 4rem under the title, say nothing of the game being in development, and set Settings apart from Play", () => {
+  it("stand 4rem under the title, say nothing of the game being in development, and space Play to Settings as Settings to Credits", () => {
     expect(rule(LANDING_STYLE, ".landing .home .controls")).toContain("margin-top: 2rem");
     expect(SOURCE).not.toMatch(/developing/);
     expect(LANDING_STYLE).not.toContain(".developing");
-    expect(rule(LANDING_STYLE, ".landing .home .controls button.secondary.settings")).toContain("margin-top: 1.25rem");
+    // Settings and Credits are both secondary: the same margin, and nothing of Settings' own.
+    expect(LANDING_STYLE).not.toContain("button.secondary.settings");
   });
 });
 

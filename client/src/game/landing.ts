@@ -189,9 +189,8 @@ export const LANDING_STYLE = `
     /* Colour still moves under the pointer; the slab no longer does. */
     .landing button:hover:not(:disabled), .landing button:active:not(:disabled) { transform: none; }
   }
-  /* A follower's wait, in Play's place. The secondary buttons stand apart below Play (or the wait). */
+  /* A follower's wait, in Play's place. Settings follows Play (or the wait) as Credits follows Settings. */
   .landing .waiting { margin-top: 1.25rem; }
-  .landing .home .controls button.secondary.settings { margin-top: 1.25rem; }
   /* Phone widths: the title, copy and buttons scale to a 400 px screen with 16 px gutters and
      nothing wider than the viewport. */
   @media (max-width: 480px) {
