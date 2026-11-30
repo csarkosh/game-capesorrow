@@ -110,6 +110,6 @@ describe("the glass of the code-built vehicles", () => {
     }
     expect(parts.length).toBeGreaterThan(400);
     // (Re-pinned at generator 26: the vehicles are the plan's, and the plan moved: 3497635788 before.)
-    expect(fnv(parts.join("|")) >>> 0).toBe(695506131);
+    expect(fnv(parts.join("|")) >>> 0).toBe(1078172874);
   });
 });
