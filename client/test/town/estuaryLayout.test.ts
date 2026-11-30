@@ -344,6 +344,14 @@ describe("the owner's ask: the main coastal city needs its houses, pinned agains
     const played = townFor(20261121).plan.buildings.filter((b) => b.kind === "house").length;
     expect(played, "the played town's houses").toBeGreaterThanOrEqual(200);
     expect(played, "the played town's houses").toBeLessThanOrEqual(260);
+    // Mill housing: the industrial bank has houses of its own behind the flats (the downtown's growth never reaches across the water): on at least 30 of the 41 towns, and 20 or more in the played one.
+    const onIndustrialBank = (seed: number): number => {
+      const { plan, site } = townFor(seed);
+      const { zones } = realZones(seed);
+      return plan.buildings.filter((b) => b.kind === "house" && (b.centre.z - site.estuary!.axisZ) * zones.downtownBank < 0).length;
+    };
+    expect(ALL_SEEDS.filter((s) => onIndustrialBank(s) > 0).length, "towns with mill housing").toBeGreaterThanOrEqual(30);
+    expect(onIndustrialBank(20261121), "the played town's mill housing").toBeGreaterThanOrEqual(20);
   });
 });
 

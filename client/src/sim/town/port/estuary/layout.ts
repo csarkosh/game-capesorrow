@@ -50,6 +50,9 @@ export const ESTUARY_LAYOUT = {
   ROUTE_SLANT: 0.6,
   /** The company's blocks keep this much more clear of their band's near edge, metres. */
   NEAR_EXTRA: 0.5,
+  /** The industrial bank's housing (mill housing and the flats behind the terminal) grows from the yard and the mill on a budget of this many blocks and lots. */
+  MILL_HOUSING_BLOCKS: 3,
+  MILL_HOUSING_LOTS: 30,
   /** The route runs on this far past the last block that stands on its bank. */
   ROUTE_PAST: 90,
   /** A candidate block of the company's plat is at least this deep in its band, and a band is read every this many metres. */
@@ -411,6 +414,28 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
         millIds.push(blocks.length);
         blocks.push({ id: blocks.length, plat: "company", polygon: localRect(f, 0, mz.x1 - mz.x0, 0, far - near), district: "mill", cell: null });
         meta.push({ frame: f, bearing: RUN_BEARING, tag: "compass", col: 0, row: 0, d: 0, site: "mill", shoreFront: true, edge: false, along: "u" });
+      }
+    }
+  }
+  // ---- The industrial bank's own housing: the downtown's growth never reaches across the water, so the mill's housing and the flats behind the terminal grow from the terminal's yard and the mill's site,
+  // on a budget of their own (`MILL_HOUSING_BLOCKS` blocks and `MILL_HOUSING_LOTS` lots), the cheapest land first.
+  {
+    const anchors = [...terminalIds, ...millIds];
+    const free = cands.map((c, k) => ({ c, k })).filter(({ c, k }) => c.bank === I && c.district === "mill housing" && !chosen[k]);
+    if (anchors.length > 0 && free.length > 0) {
+      const cells2: GrowCell[] = [
+        ...anchors.map((id) => cellOf((blocks[id] as Block).polygon, I, 0, true)),
+        ...free.map(({ c }) => cellOf(c.poly, c.bank, Math.floor(Math.abs(area(c.poly)) / SIZING.LOT_AREA), false)),
+      ];
+      const first = grow(cells2, neighbours(cells2), anchors.map((_, i) => i), (cells2[0] as GrowCell).centre, anchors.length + E.MILL_HOUSING_BLOCKS, E.MILL_HOUSING_LOTS);
+      for (const idx of first.order) {
+        const { c, k } = free[idx - anchors.length] as { c: Cand; k: number };
+        chosen[k] = true;
+        blocks.push({ id: blocks.length, plat: "company", polygon: c.poly, district: c.district, cell: { col: c.i, row: c.j } });
+        meta.push({ frame: coFrame, bearing: COMPASS, tag: "compass", col: c.i, row: c.j, d: 0, ...baseMeta, edge: false });
+        // (No longer woods.)
+        const at = woods.findIndex((w) => w.polygon === c.poly);
+        if (at >= 0) woods.splice(at, 1);
       }
     }
   }

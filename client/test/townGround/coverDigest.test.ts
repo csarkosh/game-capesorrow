@@ -8,9 +8,9 @@ import { planFor } from "../../src/sim/town/planFor.js";
  * The town's cover, to the bit. The cover is read wherever the ground is, and its windows were made to answer in plain
  * numbers and not in small objects (they were about 2 GB of a load's short-lived memory). A change of that kind must
  * change no number: these digests are of the value and both slopes at 200,000 points a seed, with the outlying lots'
- * windows and without, as they were before it. They were taken again at generator 28 (84f22fab, d33025a2 and 956c3921 were generator 27's: the blocks were laid on the river's banks, so every plan moved and every block's window did; the arithmetic of the cover was not touched).
+ * windows and without, as they were before it. They were taken again at generator 29 (c164e1fd, d7654ccf and 3c167146 were generator 28's, over the window that began at x = -700: the houses came back and the company's plat moved, and the window now begins at x = 200, over the town; the arithmetic of the cover did not change). They were taken again at generator 28 (84f22fab, d33025a2 and 956c3921 were generator 27's: the blocks were laid on the river's banks, so every plan moved and every block's window did; the arithmetic of the cover was not touched).
  */
-const DIGESTS: readonly (readonly [number, string])[] = [[20261121, "c164e1fd"], [1, "d7654ccf"], [6, "3c167146"]];
+const DIGESTS: readonly (readonly [number, string])[] = [[20261121, "350f0e25"], [1, "9247e518"], [6, "8b46ae71"]];
 
 describe("the town's cover", () => {
   it("is to the bit what it was, on three seeds", () => {

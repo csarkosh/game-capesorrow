@@ -19,10 +19,10 @@ export const SIZING = {
   LOTS_PER_BLOCK: 3,
   /**
    * The same two numbers for a town on a river's estuary, where the budget is the company's plat alone (the downtown's blocks and lots are not charged to it: `port/estuary/layout.ts`). Authored by the
-   * measure of the 41 estuaries: a town of the history's smallest budget gets fewer lots than the open coast's, one of a large budget more, so that the played town (budget 28) holds about 240 houses
+   * measure of the 41 estuaries: a town of the history's smallest budget gets fewer lots than the open coast's, one of a large budget more, so that the played town (budget 28) holds about 250 houses (the hill's 217 and the mill housing's 35)
    * and every town holds at least the houses `origin/main` gave its seed where the land allows.
    */
-  EST_LOTS_BASE: 277,
+  EST_LOTS_BASE: 258,
   EST_LOTS_PER_BLOCK: 6,
 
   // ---- The business street (`layout.ts`).

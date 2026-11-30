@@ -27,6 +27,6 @@
  *
  * 29: the houses are back (the downtown's ten blocks and their lots no longer take the company plat's budget: `port/estuary/layout.ts` grows the plat by the history's budgets on top of the waterfront plat, with an
  * estuary's own lot numbers `EST_LOTS_BASE` and `EST_LOTS_PER_BLOCK`; the caps on a town's size count the buildings outside the downtown, `port/buildings.ts`; and a band behind a bank whose floor pinches before
- * its far end is the longest stretch that has room, not nothing, `port/estuary/zones.ts`): every town holds at least the houses `origin/main` gave its seed, the played town about 240.
+ * its far end is the longest stretch that has room, not nothing, `port/estuary/zones.ts`; and the industrial bank's mill housing grows from the terminal's yard and the mill's site on a budget of its own, `port/estuary/layout.ts`): every town holds at least the houses `origin/main` gave its seed, the played town about 250.
  */
 export const TOWN_GEN = 29;
