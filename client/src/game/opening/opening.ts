@@ -198,9 +198,8 @@ type Launched = Parameters<Opening["launched"]>[0];
 
 export type PortAshtonOpening = Opening & {
   /**
-   * The world's first clipmap is built at once, not in slices under the opening (`Opening.deferClipmap`, from the engine
-   * release after 0.2.51; written here as a plain property until the game moves to it): sliced, it held a start back by
-   * many seconds.
+   * The world's first clipmap is built at once, not in slices under the opening (`Opening.deferClipmap`): sliced, it held
+   * a start back by many seconds.
    */
   readonly deferClipmap: false;
   /**
