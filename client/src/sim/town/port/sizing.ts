@@ -89,6 +89,8 @@ export const SIZING = {
   TOWN_CAP: 296,
   /** ... and no more than this many are taken down (a larger town stays larger). */
   TOWN_CAP_MOST: 8,
+  /** No town holds more buildings than this (the size rule's limit is 420 in all, and the piers and the outskirts stand outside this stage: 12 are left for them): past it the houses of the company's far blocks are taken down, the farthest first. */
+  TOWN_MAX: 408,
   DT_LODGING_MIN: 3,
   DT_APARTMENT_MIN: 3,
   /** The weights of a boarding house, a shop and an apartment among the kinds of an outer block of the downtown: no house and no garage stands there (a house was a third of its buildings). */

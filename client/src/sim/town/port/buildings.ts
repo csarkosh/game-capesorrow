@@ -592,6 +592,16 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
     }
   }
 
+  // And no town holds more than `TOWN_MAX` buildings: past it the houses of the company's far blocks, the farthest from the core first, are taken down (the same cap, drawn out: the downtown's shops and flats are never taken).
+  if (kept.length > SIZING.TOWN_MAX) {
+    const far = kept
+      .filter((d) => !d.keep && d.kind === "house" && !layout.downtown.includes(lots[d.lot]!.block))
+      .sort((p, q) => dist(q.centre, layout.coreCentre) - dist(p.centre, layout.coreCentre) || q.lot - p.lot);
+    const dropped: Draft[] = far.slice(0, kept.length - SIZING.TOWN_MAX);
+    kept = kept.filter((d) => !dropped.includes(d));
+    for (const d of dropped) gaps.push({ lot: d.lot, why: "demolished" });
+  }
+
   // The town is condensed: past a cap, the houses thin out (they are what a map can lose without losing the story).
   const cap = int(rng, HOUSE_CAP[0], HOUSE_CAP[1]);
   if (kept.length > cap) {

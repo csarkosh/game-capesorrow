@@ -118,6 +118,8 @@ export const SIGN_POST = 0.12;
 const GATHER_DRAW = 1.5;
 /** How much of the order the downtown is thinned in is whether a place gathers people: those of a place that does not go first, but not all of them first. */
 const QUIET_FIRST = 0.4;
+/** The share of those who would stand alone at a bar, a restaurant or a cafe who come with someone instead. */
+const SOCIAL_COMPANY = 0.2;
 /** How far out from a display window's glass a shopper stands is the reason's; this is how far from the glass a wiper stands: an arm's length. */
 const WIPE_OUT: readonly [number, number] = [0.45, 0.6];
 
@@ -979,7 +981,8 @@ export function outdoorPeopleFor(plan: TownPlan, anchor: { readonly x: number; r
     // Outside a bar, a restaurant or a cafe at most one stands alone at once (the shopkeeper at their own door aside): another is one of two who talk.
     const social = SOCIAL.includes(trade) && reason.id !== "shopkeeper";
     const aloneThere = social && !isGroup(asked) ? most((q) => q.place === where && q.company.length === 0 && q.reason !== "shopkeeper", base.start, base.length) : 0;
-    const act: Act = social && !isGroup(asked) && aloneThere >= 1 ? "pair" : asked;
+    // (And a fifth of the rest at such a door come with someone: a downtown with more of these doors than the ceiling has people for thins the pairs as it does the singles, and the singles are the ones that stay.)
+    const act: Act = social && !isGroup(asked) && (aloneThere >= 1 || roll(key, idx, 19, 39) < SOCIAL_COMPANY) ? "pair" : asked;
     const P = (s: number, out: number): { x: number; z: number } => ({ x: fr.origin.x + fr.t.x * s + fr.n.x * out, z: fr.origin.z + fr.t.z * s + fr.n.z * out });
     const pair = act === "pair" || act === "cups";
     const three = act === "three";
@@ -1128,6 +1131,8 @@ export function outdoorPeopleFor(plan: TownPlan, anchor: { readonly x: number; r
     // Sat so the back of the hips is on the bench's back (drawn 0.30 m behind the bench's middle: `BENCH_BACK`): near the middle along it, or on a half.
     const there = placed.filter((q) => q.bench === f.id && sameTime(q, when, 0.05));
     if (there.length >= reason.cap) return false;
+    // Nor one whom a sitter of the same time already shares the bench with: a sitter who stays over two others' stays (each there at its own hour) sits by both, three on the bench in turn.
+    for (const q of there) if (placed.filter((o) => o.bench === f.id && o !== q && sameTime(o, q, 0.05)).length >= reason.cap - 1) return false;
     const half = BENCH_HALF[0] + roll(f.id, idx, 9, 41) * (BENCH_HALF[1] - BENCH_HALF[0]);
     let off: number;
     if (there.length === 1) {
@@ -1365,7 +1370,8 @@ export function outdoorPeopleFor(plan: TownPlan, anchor: { readonly x: number; r
 function thinned(all: readonly Placed[], units: number, gathers: (p: Placed) => boolean): Placed[] {
   const gone = new Set<number>();
   // The people of the places that gather (the SOCIAL ones, the grocery, the post office, the bank, the quay) go after the rest: a few places busy, the rest quiet.
-  const rank = (p: Placed): number => hashN(Math.min(p.id, ...p.company), 7, 7, 51) * (gathers(p) ? 1 - QUIET_FIRST : 1) + (gathers(p) ? 0 : QUIET_FIRST);
+  // Under a ceiling the town has more shops than people to stand at them (a built-up downtown has more open units than the ceiling was made for): the shopkeepers at their doors, one to a unit, go first, so that what people there are stand in twos and threes at the places that gather.
+  const rank = (p: Placed): number => hashN(Math.min(p.id, ...p.company), 7, 7, 51) * (gathers(p) ? 1 - QUIET_FIRST : 1) + (gathers(p) ? 0 : QUIET_FIRST) + (p.reason === "shopkeeper" ? 2 : 0);
   for (let step = 0; step < 24 * 20; step++) {
     const t = step / 20;
     const cap = ceilingAt(t, units);
