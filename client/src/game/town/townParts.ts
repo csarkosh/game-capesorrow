@@ -592,7 +592,10 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       drawnGround = (x, z) => groundAt(ground, x, z);
       const fleet = low ? [] : fleetOf(ground, "full");
       if (!low) {
-        vehicles = createVehicleParts({ engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4) }, fleet);
+        vehicles = createVehicleParts({
+          engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4),
+          ...(hardCover === undefined ? {} : { cover: hardCover, redrawCover: () => host.redrawCover() }),
+        }, fleet);
       }
 
       car = createCarParts({ engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4), groundAt: (x, z) => groundAt(ground, x, z), ahead });
