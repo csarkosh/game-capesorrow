@@ -110,7 +110,8 @@ export function planUses(input: BizInput, townRng: Rng): BuildingUse[] {
     const fixed = FIXED[b.kind] ?? null;
     const d: Draft = { b, frame, street: streetOf(b, frame, input.streets), district, cls, fixed, lotOut: lotOutOf(ctx, b, frame), geos: [], avail: [], slots: [], trades: [], stair: null, landmark: lmOf(b.id) };
     drafts.push(d);
-    if (frame === null || b.state === "ruin" || !UNIT_KINDS.includes(b.kind)) continue;
+    // (The port's own warehouses, in the industrial blocks along the port road, are stock of the terminal's: they let no bay to a business.)
+    if (frame === null || b.state === "ruin" || !UNIT_KINDS.includes(b.kind) || (b.kind === "warehouse" && district === "industrial")) continue;
     const rng = sub(ctx.base, b.id, 1);
     // An open warehouse is half the time a business's, half the time just stock.
     if (b.kind === "warehouse" && b.state === "open" && chance(rng, 0.5)) continue;
@@ -411,7 +412,7 @@ function finish(ctx: BizCtx, d: Draft, takeName: (stem: string) => string): Buil
 }
 
 /** Kinds whose signs are the building's own (a church's board, the school's name); a unit's signs are on the unit. */
-const CIVIC: readonly Building["kind"][] = ["church", "school", "hospital", "courthouse", "municipal building", "customs house", "depot", "tsunami refuge", "lodge hall", "fire hall", "port terminal shed", "cannery", "mill shed", "silo", "warehouse", "apartment", "junkyard", "shake mill"];
+const CIVIC: readonly Building["kind"][] = ["church", "school", "hospital", "courthouse", "municipal building", "customs house", "depot", "tsunami refuge", "lodge hall", "fire hall", "port terminal shed", "cannery", "ice house", "net shed", "boat shed", "harbour office", "freight depot", "machine shop", "marine supply", "substation", "mill shed", "silo", "warehouse", "apartment", "junkyard", "shake mill"];
 
 /** The civic or industrial building's own signs (and an untenanted warehouse's). */
 function civicOf(ctx: BizCtx, d: Draft, hasUnits: boolean, rng: Rng, takeName: (stem: string) => string): Sign[] {

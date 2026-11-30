@@ -52,7 +52,7 @@ export const ZONES = {
   PORT_GAP: 10,
   /** Where the straight port line is steeper than a street may climb (`PORT_GRADE` over 16 m) the road starts on the gentle flats nearer the water and a street across joins it to the line, the segments overshooting their joints by `PORT_OVERSHOOT`; it keeps `PORT_SHORE` m off the water. */
   PORT_GRADE: 0.12,
-  PORT_OVERSHOOT: 12,
+  PORT_OVERSHOOT: 0,
   PORT_SHORE: 34,
   /** Water 20 m off the berth must be at least this deep (read from the site's grid, which holds the valley's ground under the water). */
   BERTH_DEPTH: 4.5,

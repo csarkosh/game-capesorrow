@@ -188,7 +188,17 @@ describe("the working port on the estuary, over the 41 real seeds", () => {
       const { zones } = realZones(seed);
       const gate = zones.terminal.gate;
       // The graph: the junctions, joined along each street in order.
-      const js = plan.junctions;
+      // The nodes: the junctions, and the points where two streets end one against the other (the port road's bends along the flats are such: a junction needs three legs).
+      const js: { id: number; kind: string; x: number; z: number; streets: readonly number[] }[] = plan.junctions.map((j) => ({ id: j.id, kind: j.kind, x: j.x, z: j.z, streets: j.streets }));
+      for (let i = 0; i < plan.streets.length; i++) {
+        for (let k = i + 1; k < plan.streets.length; k++) {
+          const a = plan.streets[i]!;
+          const b = plan.streets[k]!;
+          for (const p of [a.a, a.b]) for (const q of [b.a, b.b]) {
+            if (Math.hypot(p.x - q.x, p.z - q.z) < 1.5 && !js.some((j) => Math.hypot(j.x - p.x, j.z - p.z) < 3)) js.push({ id: js.length, kind: "bend", x: p.x, z: p.z, streets: [i, k] });
+          }
+        }
+      }
       const adj: { to: number; len: number; a: Vec; b: Vec }[][] = js.map(() => []);
       for (let si = 0; si < plan.streets.length; si++) {
         const st = plan.streets[si]!;

@@ -304,6 +304,27 @@ export function civicSigns(i: CivicInput): Sign[] {
     case "cannery":
       sideWall([`${town} Packing Co.`, "Salmon - Halibut - Crab"], dec(b.era));
       break;
+    case "ice house":
+      sideWall([`${town} Ice Co.`], dec(b.era));
+      break;
+    case "boat shed":
+      sideWall([`${town} Boatworks`], dec(b.era));
+      break;
+    case "harbour office":
+      add("board", ["HARBOR MASTER", `PORT OF ${town.toUpperCase()}`], dec(b.era), wall(W / 2, 3.2), "hand-painted");
+      break;
+    case "freight depot":
+      sideWall(["FREIGHT", "RECEIVING"], dec(b.era));
+      break;
+    case "machine shop":
+      sideWall(["MACHINE SHOP", "WELDING"], dec(b.era));
+      break;
+    case "marine supply":
+      add("board", ["MARINE SUPPLY", "CHANDLERY"], dec(b.era), wall(W / 2, 3.2), "hand-painted");
+      break;
+    case "substation":
+      sideWall(["DANGER", "HIGH VOLTAGE"], 1970);
+      break;
     case "mill shed":
       if (landmark !== null) add("board", [ctx.history.mill.company], dec(b.era), lotEdge(range(rng, 0.1, 0.4) * W, 2, 1.5), "hand-painted");
       break;
