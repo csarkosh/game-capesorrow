@@ -15,7 +15,7 @@ import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { streamedRouteOf } from "../../sim/town/inlandRoad.js";
 import type { Street } from "../../sim/town/types.js";
-import { SLOT, envParts, highwayKey, layDashes, layFeatures, layRows, type HighwayEnv } from "./highwayLook.js";
+import { SLOT, envParts, inlandKey, layDashes, layFeatures, layRows, type HighwayEnv } from "./highwayLook.js";
 import type { Over } from "./groundSurfaces.js";
 import { MeshBuilder, type MeshArrays } from "./meshBuilder.js";
 import { Surface, clipLine, type P2 } from "./surface.js";
@@ -88,7 +88,7 @@ export function inlandWorld(seed: number): InlandWorld {
       stretches.push({ x0: ground.anchor.x + last.b.x, x1: Infinity, start: lineOf(ground, last, true), end: null });
     }
     const full: readonly [number, number] | null = route.length === 0 ? null : [ground.anchor.x + (route[0] as Street).a.x, ground.anchor.x + (route[route.length - 1] as Street).b.x];
-    w = { seed, key: highwayKey(seed) ^ 0x1a7d, ground, stretches, full };
+    w = { seed, key: inlandKey(seed), ground, stretches, full };
     WORLDS.set(seed, w);
   }
   return w;
@@ -196,7 +196,20 @@ export function* inlandCellSlices(w: InlandWorld, k: number, lod: InlandLod): Sl
     centre,
     stretches: new Map(),
     memo: { last: null, frames: new Map() },
-    pave: (poly, lift, colour, over) => world.pave(unturn(poly), lift, colour, unturnOver(over)),
+    pave: (poly, lift, colour, over) => {
+      const w = unturn(poly);
+      // A patch, cut or stain (a feature: it has a rank; the shoulder's gravel and the rows' narrow lines run on whole) that a stretch's end line would cut is not laid: cut, it would end on the town's line as a hard edge across the road (a lane's patch 20 m long that stops dead where the town's pavement begins).
+      if (over.rank !== undefined && over.group !== "shoulder") {
+        let lo = Infinity;
+        let hi = -Infinity;
+        for (const q of w) {
+          if (q[0] < lo) lo = q[0];
+          if (q[0] > hi) hi = q[0];
+        }
+        if (hi - lo > 4 && !w.every(inStretch)) return;
+      }
+      world.pave(w, lift, colour, unturnOver(over));
+    },
     soft: (pts, lift, colours, over, rank) => world.soft(unturn(pts), lift, [...colours].reverse(), unturnOver(over), rank),
   };
   layRows(env, x0, x1, INLAND_ROW_STEP[lod]);

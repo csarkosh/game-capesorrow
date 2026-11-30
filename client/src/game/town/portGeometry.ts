@@ -206,7 +206,8 @@ export function elevatorGeometry(g: TownGround, sink: Sink, it: YardItem, spout:
       for (const dx of [-16.4, -8.8, 8.8, 16.4]) {
         const cx = x + dx;
         const cz = z + row * 4.2;
-        m.cylinder(cx, cz, y0, 3.5, 30, 12, CONCRETE, CONCRETE);
+        // (Backed: nothing keeps a walker out of a silo, and its wall is a single sheet that is not there from inside.)
+        m.cylinder(cx, cz, y0, 3.5, 30, 12, CONCRETE, CONCRETE, 3.5, true);
         foot(m, cx, cz, y0, 3.5, CONCRETE, 12);
         m.cylinder(cx, cz, y0 + 30, 3.6, 3, 12, scaled(CONCRETE, 0.8), ROOF_METAL, 0.6);
       }
@@ -364,13 +365,13 @@ export function travelLiftGeometry(g: TownGround, sink: Sink, t: TravelLift): vo
   });
 }
 
-/** The rock mound a jetty's light stands on: a cone of stone from the sea floor to a little over the water, with a platform on its top. */
+/** The rock mound a jetty's light stands on: a cone of stone from the sea floor to a little over the water, with a platform on its top (its wall backed: a swimmer under the water sees the inside of a single sheet as nothing). */
 export function jettyMound(g: TownGround, sink: Sink, x: number, z: number): void {
   const y0 = Math.min(g.heightAt(x, z), SEA - 0.5) - 0.3;
   const top = SEA + 1.4;
   const m = sink(x, z);
   withMat("stone", () => {
-    m.cylinder(x, z, y0, 7.5 + Math.max(0, SEA - y0) * 0.4, top - y0, 10, [0.34, 0.33, 0.31], [0.4, 0.39, 0.37], 3.2);
+    m.cylinder(x, z, y0, 7.5 + Math.max(0, SEA - y0) * 0.4, top - y0, 10, [0.34, 0.33, 0.31], [0.4, 0.39, 0.37], 3.2, true);
     foot(m, x, z, y0, 7.5 + Math.max(0, SEA - y0) * 0.4, [0.3, 0.29, 0.27], 10);
   });
   withMat("concrete", () => m.cylinder(x, z, top - 0.02, 2.6, 0.5, 10, CONCRETE, CONCRETE));

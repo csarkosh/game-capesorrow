@@ -790,9 +790,9 @@ export class MeshBuilder {
 
   /**
    * A round post or drum: an upright prism of `sides` sides of radius `radius` from base `y0` up `height`, with its top (and no bottom).
-   * Its sides' normals point out from the axis; `sides` is at least 3. A radius of 0 at the top is a cone (`topRadius`).
+   * Its sides' normals point out from the axis; `sides` is at least 3. A radius of 0 at the top is a cone (`topRadius`). `backed`: each side also gets its back (a silo or a tank a walker can stand inside, as nothing keeps one out).
    */
-  cylinder(cx: number, cz: number, y0: number, radius: number, height: number, sides: number, side: Rgb, top: Rgb, topRadius = radius): void {
+  cylinder(cx: number, cz: number, y0: number, radius: number, height: number, sides: number, side: Rgb, top: Rgb, topRadius = radius, backed = false): void {
     const y1 = y0 + height;
     // Corners round the axis by rotating with exact steps of the angle's own cosine and sine (a table, so no call to trigonometry is needed here).
     const ring: [number, number][] = [];
@@ -809,6 +809,8 @@ export class MeshBuilder {
         [[cx + c0 * radius, y0, cz + s0 * radius], [cx + c1 * radius, y0, cz + s1 * radius], [cx + c1 * topRadius, y1, cz + s1 * topRadius], [cx + c0 * topRadius, y1, cz + s0 * topRadius]],
         [mx, 0, mz],
         side,
+        undefined,
+        backed ? { back: true } : undefined,
       );
     }
     if (topRadius > 0) this.poly(ring.map(([c, s]): Vec3 => [cx + c * topRadius, y1, cz + s * topRadius]), [0, 1, 0], top);

@@ -105,6 +105,29 @@ function boundary(key: number, i: number): number {
   return 2 * Math.round((STRETCH * i + STRETCH_JITTER * hashS(key, i, 0, 20)) / 2);
 }
 
+/** What a stretch's look is made of, from its index alone: the one place the highway's stretches, the streamed cells' and the town's segments of the road inland take it from. */
+function stretchMake(key: number, i: number): { sf: number; wear: number; decade: number } {
+  return { sf: 0.78 + 0.5 * hashN(key, i, 0, 1), wear: 0.1 + 0.8 * hashN(key, i, 0, 21), decade: Math.floor(1960 + 65 * hashN(key, i, 0, 22)) };
+}
+
+/** The hashing key of the road inland's look: the highway's for the seed, turned over by a constant of its own, as the streamed cells (`inlandRoadCells.ts`) and the town's segments of that road both read it. */
+export const inlandKey = (seed: number): number => highwayKey(seed) ^ 0x1a7d;
+
+/** A stretch of paving as a street's pour: its index, where it lies along the road (x of the road inland, z of the highway) and what its look is made of (`asphaltOf`'s decade and wear and the tone's own factor). */
+export type StretchPour = { readonly i: number; readonly c0: number; readonly c1: number; readonly decade: number; readonly wear: number; readonly sf: number };
+
+/** The stretches of paving that overlap `[c0, c1]` along the road, in order, as pours: the one description of the road's paving that the streamed cells and the town's own segments of the road inland both lay (so that it is one road, in town and out). */
+export function stretchPours(key: number, c0: number, c1: number): StretchPour[] {
+  let i = Math.floor(c0 / STRETCH);
+  while (boundary(key, i) > c0) i--;
+  while (boundary(key, i + 1) <= c0) i++;
+  const out: StretchPour[] = [];
+  for (; boundary(key, i) < c1; i++) {
+    out.push({ i, c0: boundary(key, i), c1: boundary(key, i + 1), ...stretchMake(key, i) });
+  }
+  return out;
+}
+
 /** The asphalt's half width at z before its edge is ragged: the bed's inside the strip, `RURAL_HALF` away from it, between over `TAPER` m. */
 export function nominalHalf(full: readonly [number, number] | null, z: number): number {
   if (full === null) return RURAL_HALF;
@@ -158,9 +181,7 @@ function stretchOf(env: HighwayEnv, i: number): Stretch {
   const key = env.key;
   const z0 = boundary(key, i);
   const z1 = boundary(key, i + 1);
-  const sf = 0.78 + 0.5 * hashN(key, i, 0, 1);
-  const wear = 0.1 + 0.8 * hashN(key, i, 0, 21);
-  const decade = Math.floor(1960 + 65 * hashN(key, i, 0, 22));
+  const { sf, wear, decade } = stretchMake(key, i);
   const { layer, tint } = asphaltOf({ s0: 0, s1: 1, decade, curb: 0, wear } as Paving, sf);
   // The texture runs along the road's direction at the stretch's middle, shifted by a roll of the stretch's own.
   const zc = (z0 + z1) / 2;

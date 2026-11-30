@@ -30,6 +30,7 @@ import { RANK, type Over } from "./groundSurfaces.js";
 import { junctionWear, roadWear } from "./roadWear.js";
 import { walkSide, type SideFrame } from "./walkGeometry.js";
 import { highwayGeometry } from "./highwayGeometry.js";
+import { inlandKey, stretchPours } from "./highwayLook.js";
 import { junctionGeometry } from "./junctionGeometry.js";
 import { junctionPaint } from "./junctionPaint.js";
 import { worldJunctions } from "./junctionWorld.js";
@@ -153,8 +154,30 @@ export function asphaltOf(pv: Paving, sf: number): { layer: "asphalt" | "asphalt
 }
 
 /** What a stretch of roadway is made of: its asphalt, its tone, its texture's frame and the dirt and wear that gather toward the gutters. Shared with the wheel tracks (`roadTone.ts`), which must have the roadway's own look at their edges so no edge shows. */
+/** A pour of the road inland as the highway's stretch lays it: its tone's own factor is the stretch's (`stretchPours`), so that the town's segment and the streamed cells' road are one road. */
+export type StretchPaving = Paving & { readonly sf: number };
+
+/**
+ * The road inland's own segments in town (the ones a sidewalk fronts or a street meets) are paved in the same stretches as the cells outside the town and as the highway: the pours of the road's whole length are `highwayLook.ts`'s
+ * stretches along x, each its layer, tone and wear, whatever the plan's history gave the street (its repavings are the town's streets'). The curb's height is the plan's.
+ */
+export function routeEdge(seed: number, edge: StreetEdge, ax: number, tx: number, length: number): StreetEdge {
+  if (!(tx > 0.3) || edge.paving.length === 0) return edge;
+  const key = inlandKey(seed);
+  const x1 = ax + tx * length;
+  const pours = stretchPours(key, ax, x1);
+  const paving: StretchPaving[] = pours.map((q, k) => {
+    const s0 = k === 0 ? 0 : (q.c0 - ax) / tx;
+    const s1 = k === pours.length - 1 ? length : (q.c1 - ax) / tx;
+    const mid = (s0 + s1) / 2;
+    const was = edge.paving.find((r) => mid < r.s1) ?? (edge.paving[edge.paving.length - 1] as Paving);
+    return { s0, s1, decade: q.decade, curb: was.curb, wear: q.wear, sf: q.sf };
+  });
+  return { ...edge, paving };
+}
+
 export function roadwayLook(p: PS, pv: Paving, ix: number, key: number): Over & { tint: Rgb; layer: "asphalt" | "asphalt_dark" } {
-  const sf = 0.78 + 0.5 * hashN(key, ix, 0, 1);
+  const sf = (pv as Partial<StretchPaving>).sf ?? 0.78 + 0.5 * hashN(key, ix, 0, 1);
   const { layer, tint } = asphaltOf(pv, sf);
   const use = p.edge.use;
   // The texture runs along the street (its cracks do), shifted by a roll of the stretch's own.
@@ -193,7 +216,7 @@ export function streetGeometry(g: TownGround, flat: Sink, solid: Sink = flat, de
     const tz = (bz - az) / length;
     const hw = street.width / 2;
     const cw = street.kind === "wharf" ? 0 : street.roadway / 2;
-    prepared.set(street.id, { street, edge, ax, az, tx, tz, nx: -tz, nz: tx, length, cw, hw, walk: street.walk });
+    prepared.set(street.id, { street, edge: street.kind === "route" ? routeEdge(g.seed, edge, ax, tx, length) : edge, ax, az, tx, tz, nx: -tz, nz: tx, length, cw, hw, walk: street.walk });
   }
 
   const at = (p: PS, s: number, t: number): P2 => [p.ax + p.tx * s + p.nx * t, p.az + p.tz * s + p.nz * t];
