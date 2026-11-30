@@ -350,9 +350,10 @@ export function travelLiftGeometry(g: TownGround, sink: Sink, t: TravelLift): vo
       const c = at(0, b, y0 + t.height - 0.7);
       m.box(c[0], c[2], y0 + t.height - 0.7, ux, uz, hl + 0.4, 0.4, 0.8, YELLOW, YELLOW);
     }
+    // (The cross beams lie across the long beams' tops, not in their height: two boxes in one height share their top faces where they cross.)
     for (const a of [-hl, hl]) {
-      const c = at(a, 0, y0 + t.height - 0.7);
-      m.box(c[0], c[2], y0 + t.height - 0.7, vx, vz, hs + 0.4, 0.35, 0.8, YELLOW, YELLOW);
+      const c = at(a, 0, y0 + t.height + 0.1);
+      m.box(c[0], c[2], y0 + t.height + 0.1, vx, vz, hs + 0.4, 0.35, 0.8, YELLOW, YELLOW);
     }
   });
   withMat("steel", () => {
