@@ -164,7 +164,13 @@ export function planTown(site: TownSite, kind: TownKind): TownPlan {
   // What the roads out and the harbour have to tell joins the history's list, in order of year and then of the order they were told.
   const told = [...history.events, ...described.events, ...harbourOut.harbour.events].map((e, i) => ({ e, i }));
   told.sort((p, q) => p.e.year - q.e.year || p.i - q.i);
-  const fullHistory: History = { ...history, events: told.map((t) => t.e) };
+  // On a river's estuary the first plat is the waterfront plat: laid square to the first wharf on the bank, along the water (the layout's own bearing, the run's).
+  const onRiver = site.estuary !== undefined;
+  const fullHistory: History = {
+    ...history,
+    ...(onRiver ? { firstPlat: { ...history.firstPlat, basis: "wharf" as const, bearing: layout.plats[0]!.bearing } } : {}),
+    events: told.map((t) => (onRiver && t.e.kind === "first plat" ? { ...t.e, text: `${history.firstPlat.by} files the town's first plat, laid out square to the line of his wharf on the river's bank, so the streets run along the water and the main street parallel to it.` } : t.e)),
+  };
 
   // The town thins out past its last full blocks: single buildings on lots of their own, appended to the blocks, lots and buildings.
   const edge = planOutskirts({ site, land: landOf(site), history, blocks, roads, streets, nextBlock: blocks.length, nextLot: lots.length, nextBuilding: buildings.length }, stageRng(seed, "outskirts"));

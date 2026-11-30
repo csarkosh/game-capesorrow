@@ -195,12 +195,12 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
         // The row across the road is nearly all flats (it is beyond the 120 m the downtown's doors keep within); the rear of a double row, mostly.
         if (faceRear) return weighted<BuildingKind>(rng, [["apartment", lotW >= 6 ? SIZING.REAR_APARTMENT : 0], ["boarding house", SIZING.REAR_BOARDING], ["storefront", m.row === 2 ? SIZING.ACROSS_SHOP : SIZING.REAR_SHOP], ["office", m.row === 2 ? 0 : SIZING.REAR_OFFICE]]);
         return m.edge
-          ? weighted<BuildingKind>(rng, [["storefront", SIZING.DT_EDGE_SHOP], ["tavern", SIZING.TAVERN_CORE], ["office", 3], ["boarding house", SIZING.DT_EDGE_BOARDING], ["apartment", room ? SIZING.DT_EDGE_APARTMENT : 0]])
-          : weighted<BuildingKind>(rng, [["storefront", 78], ["tavern", m.front === undefined ? SIZING.TAVERN_CORE : faceFront ? SIZING.TAVERN_FRONT : SIZING.TAVERN_BACK], ["office", 4], ["storefront", 8], ["boarding house", SIZING.DT_BOARDING], ["apartment", room ? SIZING.DT_CORE_APARTMENT : 0]]);
+          ? weighted<BuildingKind>(rng, [["storefront", SIZING.DT_EDGE_SHOP], ["tavern", m.front === undefined ? SIZING.TAVERN_CORE : 0], ["office", 3], ["boarding house", SIZING.DT_EDGE_BOARDING], ["apartment", room ? SIZING.DT_EDGE_APARTMENT : 0]])
+          : weighted<BuildingKind>(rng, [["storefront", 78], ["tavern", m.front !== undefined && lotW < 7 ? 0 : m.front === undefined ? SIZING.TAVERN_CORE : faceFront ? SIZING.TAVERN_FRONT : SIZING.TAVERN_BACK], ["office", 4], ["storefront", 8], ["boarding house", SIZING.DT_BOARDING], ["apartment", room ? SIZING.DT_CORE_APARTMENT : 0]]);
       }
       case "dock":
         // On an estuary a lot of the quay's row is a narrow front (25 or 30 ft): a cannery or a warehouse of the dock's kinds needs a lot wide enough to stand a shed on, or the wall of the front street has a gap in it.
-        return weighted<BuildingKind>(rng, [["tavern", m.front === undefined || faceFront ? SIZING.TAVERN_DOCK : SIZING.TAVERN_BACK], ["boarding house", 9], ["storefront", 25], ["warehouse", m.front === undefined || lotW >= 12 ? 2 : 0], ["cannery", m.front === undefined || lotW >= 12 ? (cannery ? 14 : 1) : 0]]);
+        return weighted<BuildingKind>(rng, [["tavern", m.front !== undefined && lotW < 7 ? 0 : m.front === undefined || faceFront ? SIZING.TAVERN_DOCK : SIZING.TAVERN_BACK], ["boarding house", 9], ["storefront", 25], ["warehouse", m.front === undefined || lotW >= 12 ? 2 : 0], ["cannery", m.front === undefined || lotW >= 12 ? (cannery ? 14 : 1) : 0]]);
       case "waterfront":
         return weighted<BuildingKind>(rng, [["port terminal shed", 55], ["warehouse", 30], ["silo", history.port.handles === "grain" ? 25 : 0]]);
       case "mill":

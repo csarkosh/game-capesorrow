@@ -38,11 +38,16 @@ import { estuaryZones, zoneBand, type Zone, type ZoneUse } from "./zones.js";
 
 const FT = 0.3048;
 
+/** The least whole number not under `v` (`Math.ceil` is not on the simulation's list). */
+const ceilOf = (v: number): number => -Math.floor(-v);
+
 /** Every authored number of this layout, metres. */
 export const ESTUARY_LAYOUT = {
   /** The route's station within this far of a street that crosses it is moved to `JOINT_AWAY` from the crossing, so that a street meets one segment of the route, never a joint. */
   CROSS_CLEAR: 7,
   JOINT_AWAY: 14,
+  /** The blocks keep this much more clear of the road inland for the slant of its corridor. */
+  ROUTE_SLANT: 0.6,
   /** The route runs on this far past the last block that stands on its bank. */
   ROUTE_PAST: 90,
   /** A candidate block of the company's plat is at least this deep in its band, and a band is read every this many metres. */
@@ -114,10 +119,66 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
   const v0b = v0a + WF.row0;
   const v1a = v0b + WF.main;
   const rowW = dt.back === "road" ? 2 * ROAD_CLEAR : ROAD_CLEAR;
+  // ---- The compass grid's lines: north-south lines on the downtown's cross streets carried on, east-west lines `pUc` apart.
+  const gx = (segs[segs.length - 1] as QuaySegment).cross.length > 0 ? ((segs[segs.length - 1] as QuaySegment).cross[0] as { at: Vec }).at.x : run.a.x;
+  const xLo = Math.max(est.x0 + 60, Math.min(...zn.zones.filter((z) => z.reach === "estuary").map((z) => z.x0)));
+  const xHi = Math.min(est.headX + 40, Math.max(...zn.zones.filter((z) => z.reach === "estuary").map((z) => z.x1)));
+  const j0 = Math.floor((xLo - gx) / pitch);
+  const j1 = ceilOf((xHi - gx) / pitch);
+  const lineX = (j: number): number => gx + j * pitch;
+  // ---- The road inland: the engine's stations from where it leaves the highway to past the last block of the plan (and the town bridge's landing), a station within `CROSS_CLEAR` of a street's crossing
+  // moved clear of it. Made first: the downtown's back limit is read from this polyline (the blocks keep the corridor's half width clear of the street as it is laid, not of the engine's line).
+  const downtownCrossX: number[] = [];
+  for (const sg of segs) if (sg.kind === "run") for (const c of sg.cross) downtownCrossX.push(c.at.x);
+  const routePts: Vec[] = [];
+  {
+    const xEnd = Math.min(est.x0 + (est.road.z.length - 1) * est.step, Math.max(xHi, bridge === null ? 0 : bridge.x + E.JOINT_AWAY * 3) + E.ROUTE_PAST);
+    const crossings: number[] = [];
+    for (let j = j0 - 2; j <= j1 + 2; j++) crossings.push(lineX(j));
+    for (const x of downtownCrossX) crossings.push(x);
+    if (bridge !== null) crossings.push(bridge.x);
+    const pts: Vec[] = [{ x: est.road.startX, z: est.road.startZ }];
+    for (let i = 0; i < est.road.z.length; i++) {
+      const x = est.x0 + i * est.step;
+      if (x <= est.road.startX + 4 || x > xEnd) continue;
+      pts.push({ x, z: est.road.z[i] as number });
+    }
+    // A street meets one segment of the route, never a joint: the stations within `JOINT_AWAY` of a crossing are replaced by two points on the engine's line, that far from the crossing on each side.
+    const sorted = [...crossings].sort((p, q) => p - q);
+    let route = pts.slice();
+    for (const c of sorted) {
+      if (c - E.JOINT_AWAY <= (route[0] as Vec).x || c + E.JOINT_AWAY >= (route[route.length - 1] as Vec).x) continue;
+      const here = route.slice();
+      const at2 = (x: number): Vec => {
+        let k = 0;
+        while (k < here.length - 2 && (here[k + 1] as Vec).x < x) k++;
+        const q = here[k] as Vec;
+        const r = here[k + 1] as Vec;
+        return { x, z: q.z + ((r.z - q.z) * (x - q.x)) / (r.x - q.x) };
+      };
+      const lo = at2(c - E.JOINT_AWAY);
+      const hi = at2(c + E.JOINT_AWAY);
+      route = [...here.filter((p) => p.x < c - E.JOINT_AWAY - 0.5), lo, hi, ...here.filter((p) => p.x > c + E.JOINT_AWAY + 0.5)];
+    }
+    routePts.push(...route);
+  }
+  /** The road inland's centre line at x (the polyline's own), as a point; and its distance from the axis on its bank. */
+  const routeAt = (x: number): Vec => {
+    let k = 0;
+    while (k < routePts.length - 2 && (routePts[k + 1] as Vec).x < x) k++;
+    const q = routePts[k] as Vec;
+    const r = routePts[k + 1] as Vec;
+    const t = Math.max(0, Math.min(1, (x - q.x) / (r.x - q.x)));
+    return { x, z: q.z + (r.z - q.z) * t };
+  };
+  const routeD = (x: number): number => (routeAt(x).z - axis) * roadBank;
+
   /** The distance along `v` from a segment's line to the back limit at `s`: exact on the run (the record's own lines), the column's own on a chord. */
   const backV = (sg: QuaySegment, s: number, col: QuaySegment["columns"][number]): number => {
     if (sg.kind === "funnel") return col.depth;
     const x = sg.a.x + sg.u.x * s;
+    // (Where the road inland is the back limit, it is the street as laid, with a little for the corridor's slant.)
+    if (dt.back === "road") return routeD(x) + dt.backEdge.offset - E.ROUTE_SLANT - Math.abs(sg.a.z - axis);
     return backAtRecord(site, D, dt.back, dt.backEdge, x) - Math.abs(sg.a.z - axis);
   };
 
@@ -197,7 +258,7 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     let near = -Infinity;
     let far = Infinity;
     let use: ZoneUse | null = null;
-    const n = Math.max(2, Math.ceil((xb - xa) / E.SAMPLE));
+    const n = Math.max(2, ceilOf((xb - xa) / E.SAMPLE));
     for (let k = 0; k <= n; k++) {
       const x = xa + ((xb - xa) * k) / n;
       const b = bandAt(bank, x);
@@ -209,15 +270,8 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     return far - near >= E.BAND_LEAST && use !== null ? { near, far, use } : null;
   };
 
-  // ---- The compass grid's lines: north-south lines on the downtown's cross streets carried on, east-west lines `pUc` apart.
-  const gx = (segs[segs.length - 1] as QuaySegment).cross.length > 0 ? ((segs[segs.length - 1] as QuaySegment).cross[0] as { at: Vec }).at.x : run.a.x;
-  const xLo = Math.max(est.x0 + 60, Math.min(...zn.zones.filter((z) => z.reach === "estuary").map((z) => z.x0)));
-  const xHi = Math.min(est.headX + 40, Math.max(...zn.zones.filter((z) => z.reach === "estuary").map((z) => z.x1)));
-  const j0 = Math.floor((xLo - gx) / pitch);
-  const j1 = Math.ceil((xHi - gx) / pitch);
-  const lineX = (j: number): number => gx + j * pitch;
   const zo = axis - 640 - zOff;
-  const NZ = Math.ceil((2 * 640 + zOff) / pUc);
+  const NZ = ceilOf((2 * 640 + zOff) / pUc);
   const coXo = lineX(j0);
   const coFrame = frameOf({ x: coXo, z: zo }, COMPASS);
 
@@ -361,7 +415,6 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     raw.push({ a: { x: site.roadX[i]!, z: z0 }, b: { x: site.roadX[i + 1]!, z: z0 + site.step }, width: HIGHWAY_WIDTH, kind: "highway", plat: null, name: names.highway });
   }
   // The downtown's streets: the front street and the main street along each segment, the cross streets from the front street on up the hill, the wharf street, and the back street of a bank with no road.
-  const routeAt = (x: number): Vec => ({ x, z: zOf(site, roadBank, lineD(site, roadBank, "road", x)) });
   const farAt = (x: number, fallback: Vec): Vec => {
     const b = bandAt(D, x);
     return b === null ? fallback : { x, z: zOf(site, D, b.far - 3) };
@@ -375,7 +428,6 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     return b === null ? { x, z: zOf(site, bank, 200) } : { x, z: zOf(site, bank, b.near) };
   };
   const mainName = `${names.along[1]!} Street`;
-  const downtownCrossX: number[] = [];
   let crossNo = 0;
   for (let si = 0; si < segs.length; si++) {
     const sg = segs[si] as QuaySegment;
@@ -385,7 +437,6 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
       const a0 = at(sg, c.s, WF.front / 2);
       let b0: Vec;
       if (sg.kind === "run") {
-        downtownCrossX.push(c.at.x);
         const centre = dt.back === "road" ? routeAt(c.at.x) : { x: c.at.x, z: zOf(site, D, Math.abs(c.back.z - axis) + ROAD_CLEAR / 2) };
         b0 = farAt(c.at.x, { x: centre.x, z: centre.z + D * 30 });
       } else b0 = { x: c.back.x + sg.v.x * (ROAD_CLEAR / 2), z: c.back.z + sg.v.z * (ROAD_CLEAR / 2) };
@@ -446,43 +497,8 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     portRoad.push({ a: { x: roadAt(site, z), z }, b: { x: pr.x1, z }, width: pr.width, kind: "avenue", plat: "company", name: names.avenue });
   }
 
-  // The route: the engine's stations, a station within `CROSS_CLEAR` of a street's crossing moved clear of it.
-  {
-    let xEnd = 0;
-    for (const b of blocks) if (meta[b.id]!.tag !== "old" || b.plat === "old") for (const p of b.polygon) xEnd = Math.max(xEnd, p.x);
-    if (bridge !== null) xEnd = Math.max(xEnd, bridge.x + E.JOINT_AWAY * 3);
-    xEnd = Math.min(est.x0 + (est.road.z.length - 1) * est.step, xEnd + E.ROUTE_PAST);
-    const crossings: number[] = [];
-    for (let j = j0 - 2; j <= j1 + 2; j++) crossings.push(lineX(j));
-    for (const x of downtownCrossX) crossings.push(x);
-    if (bridge !== null) crossings.push(bridge.x);
-    const pts: Vec[] = [{ x: est.road.startX, z: est.road.startZ }];
-    for (let i = 0; i < est.road.z.length; i++) {
-      const x = est.x0 + i * est.step;
-      if (x <= est.road.startX + 4 || x > xEnd) continue;
-      pts.push({ x, z: est.road.z[i] as number });
-    }
-    // A street meets one segment of the route, never a joint: the stations within `JOINT_AWAY` of a crossing are replaced by two points on the engine's line, that far from the crossing on each side.
-    const sorted = [...crossings].sort((p, q) => p - q);
-    let route = pts.slice();
-    for (const c of sorted) {
-      if (c - E.JOINT_AWAY <= (route[0] as Vec).x || c + E.JOINT_AWAY >= (route[route.length - 1] as Vec).x) continue;
-      const here = route.slice();
-      const at2 = (x: number): Vec => {
-        let k = 0;
-        while (k < here.length - 2 && (here[k + 1] as Vec).x < x) k++;
-        const q = here[k] as Vec;
-        const r = here[k + 1] as Vec;
-        return { x, z: q.z + ((r.z - q.z) * (x - q.x)) / (r.x - q.x) };
-      };
-      const lo = at2(c - E.JOINT_AWAY);
-      const hi = at2(c + E.JOINT_AWAY);
-      route = [...here.filter((p) => p.x < c - E.JOINT_AWAY - 0.5), lo, hi, ...here.filter((p) => p.x > c + E.JOINT_AWAY + 0.5)];
-    }
-    pts.length = 0;
-    pts.push(...route);
-    for (let k = 0; k + 1 < pts.length; k++) raw.push({ a: pts[k] as Vec, b: pts[k + 1] as Vec, width: 2 * ROAD_CLEAR, kind: "route", plat: "old", name: routeName });
-  }
+  // The road inland: the route's polyline (made above, where the downtown's back limit is read from it).
+  for (let k = 0; k + 1 < routePts.length; k++) raw.push({ a: routePts[k] as Vec, b: routePts[k + 1] as Vec, width: 2 * ROAD_CLEAR, kind: "route", plat: "old", name: routeName });
 
   // The town bridge's landings: on each bank a street runs to the landing from the road inland (or, on the industrial bank, the port road; on a downtown bank with no road, the back street, run on), with no block, lot or house in its right of way. The span is not built.
   if (bridge !== null) {
@@ -509,7 +525,7 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
   const fill: { polygon: Poly }[] = [];
   for (const sg of segs) {
     const pts: { u: number; v: number }[] = [];
-    const n = Math.max(2, Math.ceil(sg.length / 16));
+    const n = Math.max(2, ceilOf(sg.length / 16));
     for (let k = 0; k <= n; k++) {
       const s = (sg.length * k) / n;
       let v = WF.front;

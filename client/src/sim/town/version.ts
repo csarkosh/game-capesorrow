@@ -19,5 +19,10 @@
  * 27: the town stands on a river's estuary (the engine's valleys, on for the coast): the site is read from the valley's ground (`siteGround.ts`) with an estuary record (`siteEstuary.ts`), the grid inland is 1600 m,
  * and the old plat's quay window keeps clear of the river's mouth (105 m from the axis), may stand further along the shore and have as few as two columns; the made ground leaves the river's water, banks and the
  * valley's floor as the valley made them (`estuaryGround.ts`, `TOWN_GROUND` 11).
+ *
+ * 28: the downtown is laid on the river's bank (`port/estuary/layout.ts`): a waterfront plat along the quay (the front street, row 0, the main street, row 1, cross streets and the wharf street's pier; a row across the road
+ * where the road inland leaves too little room), the road inland a plan street of its own kind (`route`), the company's plat on the hill beyond it and behind the industrial flats, the terminal's yard and the mill's block
+ * on the industrial bank, `plan.quays`, the town bridge's place and the streets to its landings (`plan.townBridge`); the downtown's lots are narrow fronts built to the street, its rear row flats; the main port town is
+ * named "Port Ashton" in every world (`TOWN_NAME`).
  */
-export const TOWN_GEN = 27;
+export const TOWN_GEN = 28;

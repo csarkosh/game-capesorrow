@@ -7,7 +7,7 @@
 import { facingYaw } from "@csarkosh/engine/sim/facing";
 import { area, bbox, centroid, dist, segDist, toLocal, type Vec } from "../geom.js";
 import type { Reservation } from "../lots.js";
-import type { TownNames } from "../names.js";
+import { portOf, type TownNames } from "../names.js";
 import { chance, int, pick, type Rng } from "../rng.js";
 import type { Block, Building, History, Landmark, LandmarkRole, Lot, Spawn } from "../types.js";
 import type { BlockMeta, Layout } from "./layout.js";
@@ -341,7 +341,7 @@ export function bindLandmarks(
         add("depot", `${townName} Depot`, b.id, `The railroad depot, where the track along the shore meets the wharf street.`);
         break;
       case "terminal":
-        add("port terminal", `Port of ${townName} Terminal`, b.id, `The public port's terminal (created in ${history.port.year}), which handles ${history.port.handles}.`);
+        add("port terminal", `${portOf(townName)} Terminal`, b.id, `The public port's terminal (created in ${history.port.year}), which handles ${history.port.handles}.`);
         break;
       case "church":
         add("church", `${names.saints[saint++ % names.saints.length]!} Church`, b.id, `A church of the old town.`);

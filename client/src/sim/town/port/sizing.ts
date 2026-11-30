@@ -35,7 +35,7 @@ export const SIZING = {
   TAVERN_DOCK: 7,
   /** On an estuary the downtown's nightlife stands on the front street along the water: the weight of a tavern among the kinds of a lot that faces it, and of one that does not (the dock's keeps its own). */
   TAVERN_FRONT: 16,
-  TAVERN_BACK: 0.3,
+  TAVERN_BACK: 0,
   /**
    * The lots of the downtown on an estuary that face the road inland (the rear row of a double-loaded row behind the main street, and a row across the road) are mostly flats: the weights of their kinds, so that
    * the business doors of the downtown stand near the water (at least 85 percent of them within 120 m of the quay's line) and the nightlife's front street is not matched by a second shopping street at the back.
