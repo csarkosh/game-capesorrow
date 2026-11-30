@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { mergeConfig } from "vite";
@@ -17,8 +18,13 @@ export function buildInputs(mode: string): Record<string, string> {
   };
 }
 
+/** The files each tier's load also holds (names relative to the base), from the rig's recording; empty until one is made. */
+const loadSet = JSON.parse(
+  readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "src/load/loadSet.json"), "utf8"),
+) as { low: string[]; medium: string[]; high: string[] };
+
 export default defineConfig(({ mode }) => mergeConfig(
-  enginePreset(),
+  enginePreset({ loadManifest: { loadSet } }),
   defineConfig({
     // The web build lives under games.csarko.sh/portashton. The deploy script sets PORTASHTON_BASE
     // (`tools/deploy/lib/buildClient.mjs`) and the engine's router reads the result back from

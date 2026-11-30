@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   checkedBase, contentTypeFits, entryScript, findBuildTags, isBuildTag, isImmutable, isNoCache, locationOf, modulePreloads, mp4Named, pageTitle,
-  parseVerifyArgs, referencedUrls, FILM_TITLE, isFilmPage,
+  parseVerifyArgs, referencedUrls, FILM_TITLE, isFilmPage, loadListAddress, loadFileSample, loadFileProblems,
 } from '../lib/verifyChecks.mjs';
 
 const PAGE = 'https://games.csarko.sh/portashton/';
@@ -146,5 +146,40 @@ describe('the film page must not be on production', () => {
     expect(isFilmPage(HTML)).toBe(false);
     expect(isFilmPage('')).toBe(false);
     expect(isFilmPage('<canvas id="film"></canvas>')).toBe(true);
+  });
+});
+
+describe('the load list', () => {
+  const block = (json) => `<head><script type="application/json" id="engine-load-manifest">${json}</script></head>`;
+  const list = {
+    version: 1,
+    files: {
+      'assets/index-AbC.js': { bytes: 10, kind: 'code' },
+      'assets/world-Q1.js': { bytes: 5, kind: 'worker' },
+      'assets/more-Z9.js': { bytes: 7, kind: 'code' },
+      'assets/uastc-H1.wasm': { bytes: 3, kind: 'decoder' },
+    },
+    load: { low: [], medium: [], high: [] },
+  };
+
+  it('loadListAddress reads the block the page carries', () => {
+    expect(loadListAddress(block('{"url":"/portashton/assets/load-files-AbC.json"}'))).toBe('/portashton/assets/load-files-AbC.json');
+  });
+  it('loadListAddress is null without the block or with a malformed one', () => {
+    expect(loadListAddress(HTML)).toBeNull();
+    expect(loadListAddress(block('{"url":'))).toBeNull();
+    expect(loadListAddress(block('{"other":1}'))).toBeNull();
+    expect(loadListAddress(block('{"url":5}'))).toBeNull();
+  });
+  it('loadFileSample picks the first name of each kind present, in the list order', () => {
+    expect(loadFileSample(list)).toEqual(['assets/index-AbC.js', 'assets/world-Q1.js', 'assets/uastc-H1.wasm']);
+    expect(loadFileSample({ files: {} })).toEqual([]);
+  });
+  it('loadFileProblems is empty when every file is under assets/', () => {
+    expect(loadFileProblems(list)).toEqual([]);
+  });
+  it('loadFileProblems reports a decoder file at libs/', () => {
+    const bad = { ...list, files: { ...list.files, 'libs/ktx2/uastc_bc7.wasm': { bytes: 1, kind: 'decoder' } } };
+    expect(loadFileProblems(bad)).toEqual(['libs/ktx2/uastc_bc7.wasm']);
   });
 });

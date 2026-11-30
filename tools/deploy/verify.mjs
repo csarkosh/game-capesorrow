@@ -15,7 +15,7 @@ import { production } from './lib/preconditions.mjs';
 import { reach } from './lib/reach.mjs';
 import {
   checkedBase, contentTypeFits, DAYHIKE_PAGE, DAYHIKE_TITLE, entryScript, findBuildTags, GAMES_INDEX, isBuildTag, isFilmPage, isImmutable,
-  isNoCache, locationOf, mp4Named, modulePreloads, pageTitle, parseVerifyArgs, referencedUrls, SITE_ROOT, TITLE, VERIFY_USAGE,
+  isNoCache, loadFileProblems, loadFileSample, loadListAddress, locationOf, mp4Named, modulePreloads, pageTitle, parseVerifyArgs, referencedUrls, SITE_ROOT, TITLE, VERIFY_USAGE,
 } from './lib/verifyChecks.mjs';
 
 const args = parseVerifyArgs(process.argv.slice(2));
@@ -112,6 +112,35 @@ async function verify() {
   } else if (entry !== null) {
     check(false, 'the bundle names its build', 'the entry script could not be read');
   }
+
+  // 7. The load list: the page names it, it answers as JSON, every file it lists is under assets/, one file of each kind
+  // is cached for good, and the worker script answers as JavaScript, not cached without asking.
+  const listAddress = loadListAddress(html);
+  check(listAddress !== null, 'the page names a load list', 'no engine-load-manifest block with an address in the page');
+  if (listAddress !== null) {
+    const listUrl = new URL(listAddress, pageUrl).href;
+    const res = await reach(listUrl);
+    check(res.status === 200 && /^application\/json\b/i.test(type(res) ?? ''), 'the load list answers 200 as JSON', `${listUrl} → ${res.status} ${type(res)}`);
+    let list = null;
+    try {
+      list = res.status === 200 ? await res.json() : null;
+    } catch {
+      list = null;
+    }
+    check(list !== null && typeof list.files === 'object' && list.files !== null, 'the load list is readable', `${listUrl} did not parse as a load list`);
+    if (list !== null && typeof list.files === 'object' && list.files !== null) {
+      const problems = loadFileProblems(list);
+      check(problems.length === 0, 'every file the load list names is under assets/', problems.slice(0, 5).join(', ') + (problems.length > 5 ? ` and ${problems.length - 5} more` : ''));
+      for (const name of loadFileSample(list)) {
+        const url = new URL(name, `${siteUrl}/`).href;
+        const file = await reach(url, { method: 'HEAD' });
+        check(file.status === 200 && isImmutable(file.headers.get('cache-control')), `${name} (${list.files[name].kind}) answers 200, cached as immutable`, `${url} → ${file.status}, cache-control ${file.headers.get('cache-control')}`);
+      }
+    }
+  }
+  const workerUrl = `${siteUrl}/sw.js`;
+  const worker = await reach(workerUrl);
+  check(worker.status === 200 && /javascript/i.test(type(worker) ?? '') && isNoCache(worker.headers.get('cache-control')), `${workerUrl} answers 200 as JavaScript, not cached without asking`, `status ${worker.status}, ${type(worker)}, cache-control ${worker.headers.get('cache-control')}`);
 
   // 6. Day Hike is untouched: its page still answers as itself, and the shared site's root still
   // redirects to the list of games.

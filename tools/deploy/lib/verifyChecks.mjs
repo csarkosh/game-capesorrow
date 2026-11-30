@@ -182,3 +182,32 @@ export function locationOf(headers, from) {
   const value = headers.get('location');
   return value === null ? null : new URL(value, from).href;
 }
+
+/** The address the page's `engine-load-manifest` block names for its load list, or null where the block is missing or malformed. */
+export function loadListAddress(html) {
+  const found = /<script\b[^>]*\bid\s*=\s*"engine-load-manifest"[^>]*>([\s\S]*?)<\/script>/i.exec(html);
+  if (!found) return null;
+  try {
+    const url = JSON.parse(/** @type {string} */ (found[1])).url;
+    return typeof url === 'string' && url !== '' ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/** From a parsed load list, the first name of each kind present, in the list's order: one file per kind to fetch. */
+export function loadFileSample(list) {
+  const seen = new Set();
+  const names = [];
+  for (const [name, file] of Object.entries(list.files ?? {})) {
+    if (seen.has(file.kind)) continue;
+    seen.add(file.kind);
+    names.push(name);
+  }
+  return names;
+}
+
+/** Every name in a parsed load list's `files` that is not under `assets/`, where the site caches for good. */
+export function loadFileProblems(list) {
+  return Object.keys(list.files ?? {}).filter((name) => !name.startsWith('assets/'));
+}
