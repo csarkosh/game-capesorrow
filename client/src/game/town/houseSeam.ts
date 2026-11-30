@@ -5,7 +5,8 @@
  * dressed by cause: a kept house keeps a clean edge on the street side only; a neglected one has the weeds up to every wall.
  */
 import type { Building, TownPlan, Yard } from "../../sim/town/types.js";
-import type { WallRef } from "./buildingKit.js";
+import { wat, type WallRef } from "./buildingKit.js";
+import type { TownGround } from "./townTypes.js";
 import type { Shade } from "./townSurface.js";
 import { hash01 } from "./meshBuilder.js";
 
@@ -21,6 +22,8 @@ export type HouseSeam = {
   /** How far out of its wall's face the foundation stands, by wall. */
   readonly foundOff: readonly number[];
   readonly occupied: { readonly k: number; readonly s0: number; readonly s1: number }[];
+  /** The ground each machine or thing at a wall stands on, as points of the world (`footprintPoints`): what a later one keeps clear of, on any wall (two on walls that meet stand at one corner). */
+  readonly spots: { readonly x: number; readonly z: number }[];
   readonly baseY: number;
   /** The top of the foundation band, over the lowest ground (it is the same all the way round). */
   readonly foundTop: number;
@@ -60,4 +63,34 @@ export function spoutOf(h: HouseSeam, k: number): number {
   const w = h.refs[k] as WallRef;
   if (h.blocked[k] || (Math.abs(w.length - (h.refs[long] as WallRef).length) > 0.1 && h.roofKind !== "shed")) return -9;
   return hash01(h.b.id * 3 + k, 551) < 0.5 ? 0.15 : w.length - 0.15;
+}
+
+/** Points over a footprint standing against wall `w`: from station `s0` to `s1` along it and from `off0` to `off1` out of its face, every 0.3 m. */
+export function footprintPoints(w: WallRef, s0: number, s1: number, off0: number, off1: number): { x: number; z: number }[] {
+  const out: { x: number; z: number }[] = [];
+  const ns = Math.max(1, Math.ceil((s1 - s0) / 0.3));
+  const no = Math.max(1, Math.ceil((off1 - off0) / 0.3));
+  for (let i = 0; i <= ns; i++) {
+    for (let j = 0; j <= no; j++) {
+      const p = wat(w, s0 + ((s1 - s0) * i) / ns, 0, off0 + ((off1 - off0) * j) / no);
+      out.push({ x: p[0], z: p[2] });
+    }
+  }
+  return out;
+}
+
+/**
+ * Whether a footprint touches what already stands there: a machine or a thing of this house on any wall (they meet at the corners) or of the next house (lots are narrow), or a prop of the yard (its gear, bins and furniture, which the plan placed
+ * without knowing the walls' things). A general rule of the seam: nothing is put where another thing stands, whichever wall it hangs on.
+ */
+export function footprintTaken(_h: HouseSeam, g: TownGround, pts: readonly { x: number; z: number }[], reach = 0.55): boolean {
+  for (const p of pts) {
+    for (const o of seen) for (const q of o.spots) if (Math.hypot(p.x - q.x, p.z - q.z) < reach) return true;
+    const px = p.x - g.anchor.x;
+    const pz = p.z - g.anchor.z;
+    for (const o of g.plan.props.gear) if (Math.hypot(px - o.x, pz - o.z) < reach + 0.6) return true;
+    for (const o of g.plan.props.bins) if (Math.hypot(px - o.x, pz - o.z) < reach + 0.5) return true;
+    for (const o of g.plan.props.furniture) if (Math.hypot(px - o.x, pz - o.z) < reach + 0.3) return true;
+  }
+  return false;
 }

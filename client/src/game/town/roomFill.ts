@@ -865,7 +865,8 @@ export function ceilingThings(c: Ctx, furnishings: readonly Furnishing[], lightS
     }
     // Bunting: a string of small flags across the room under the ceiling (a cafe, a bar, a gift shop), sagging between the walls.
     if (t !== null && (FOOD.includes(t) || c.type === "bar" || t === "gift shop") && top >= 2.9 && H(c, 4, 39) < 0.5) {
-      const d = 2.2 + H(c, 5, 39) * Math.max(0.5, Math.min(reach, 7) - 2.5);
+      // (Not at or beyond the cut, where the room's backdrop is laid across it: a string there would lie on the sheet.)
+      const d = Math.min(2.2 + H(c, 5, 39) * Math.max(0.5, Math.min(reach, 7) - 2.5), (c.cut ?? Infinity) - 0.3);
       const flags = Math.max(8, Math.floor(W / 0.3));
       for (let k = 0; k < flags; k++) {
         const u0 = c.s0 + 0.15 + (k * (W - 0.3)) / flags;

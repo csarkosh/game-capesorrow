@@ -16,7 +16,7 @@ import { bearingU, bearingV } from "../../sim/town/bearings.js";
 import { isClear } from "./faceLedger.js";
 import { paintOff } from "./paint.js";
 import { wat, type WallRef } from "./buildingKit.js";
-import { neglectOf, seamHouses, type HouseSeam } from "./houseSeam.js";
+import { footprintPoints, footprintTaken, neglectOf, seamHouses, type HouseSeam } from "./houseSeam.js";
 import type { MeshBuilder, Rgb, Vec3 } from "./meshBuilder.js";
 import { withMat, type MatRef } from "./materials.js";
 import { hash01, scaled } from "./meshBuilder.js";
@@ -251,7 +251,7 @@ function foundation(g: TownGround, h: HouseSeam, out: MeshBuilder, neg: number):
     const w = h.refs[hk] as WallRef;
     const s = w.length * (0.2 + 0.6 * hash01(b.id, 2501));
     const g0 = Math.max(groundAt(g, w, s), groundAt(g, w, s + 0.6));
-    if (h.foundTop - g0 > 0.45) {
+    if (h.foundTop - g0 > 0.45 && !nearAddition(h, w, s - 0.3, 1.25)) {
       const y0 = g0 + 0.03;
       const y1 = y0 + 0.4;
       h.occupied.push({ k: hk, s0: s - 0.3, s1: s + 0.95 });
@@ -292,6 +292,12 @@ function things(g: TownGround, h: HouseSeam, out: MeshBuilder, neg: number): voi
       const taken = used.get(k) ?? [];
       if (taken.some(([x0, x1]) => s0 < x1 + 0.4 && s0 + need > x0 - 0.4)) continue;
       if (!spotClear(g, w, s0, need, kind) || nearAddition(h, w, s0, need)) continue;
+      // Nor on the ground another machine or thing of the house stands on (on any wall: two meet at a corner), nor a prop of the yard's.
+      // (A hose trails across the grass and a drain's pipe leads off across the lawn: their ground reaches 2.6 and 4.3 m out.)
+      const depthOf = kind === "wood" ? 0.9 : kind === "boards" ? 0.6 : kind === "barrow" ? 1.3 : kind === "ladder" ? 1.0 : kind === "hose" ? 2.6 : kind === "drain" ? 4.3 : 0.6;
+      const footprint = footprintPoints(w, kind === "drain" ? s0 - 0.8 : s0, kind === "hose" ? s0 + 2.5 : kind === "drain" ? s0 + need + 0.8 : s0 + need, 0.1, depthOf);
+      if (footprintTaken(h, g, footprint)) continue;
+      h.spots.push(...footprint);
       taken.push([s0, s0 + need]);
       used.set(k, taken);
       place(g, h, out, kind, { w, k, s: s0 }, neg, j);
