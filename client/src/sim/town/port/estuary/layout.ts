@@ -48,6 +48,8 @@ export const ESTUARY_LAYOUT = {
   JOINT_AWAY: 14,
   /** The blocks keep this much more clear of the road inland for the slant of its corridor. */
   ROUTE_SLANT: 0.6,
+  /** The company's blocks keep this much more clear of their band's near edge, metres. */
+  NEAR_EXTRA: 0.5,
   /** The route runs on this far past the last block that stands on its bank. */
   ROUTE_PAST: 90,
   /** A candidate block of the company's plat is at least this deep in its band, and a band is read every this many metres. */
@@ -172,13 +174,18 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     return { x, z: q.z + (r.z - q.z) * t };
   };
   const routeD = (x: number): number => (routeAt(x).z - axis) * roadBank;
+  /** How much further than the corridor's half width a line along x must stand from the road's centre to clear a street that slants by m: the half width over the cosine of the slant, less the half width, and a little more. */
+  const slantAt = (x: number): number => {
+    const m = (routeAt(x + 4).z - routeAt(x - 4).z) / 8;
+    return E.ROUTE_SLANT + ROAD_CLEAR * (Math.sqrt(1 + m * m) - 1);
+  };
 
   /** The distance along `v` from a segment's line to the back limit at `s`: exact on the run (the record's own lines), the column's own on a chord. */
   const backV = (sg: QuaySegment, s: number, col: QuaySegment["columns"][number]): number => {
     if (sg.kind === "funnel") return col.depth;
     const x = sg.a.x + sg.u.x * s;
     // (Where the road inland is the back limit, it is the street as laid, with a little for the corridor's slant.)
-    if (dt.back === "road") return routeD(x) + dt.backEdge.offset - E.ROUTE_SLANT - Math.abs(sg.a.z - axis);
+    if (dt.back === "road") return routeD(x) + dt.backEdge.offset - slantAt(x) - Math.abs(sg.a.z - axis);
     return backAtRecord(site, D, dt.back, dt.backEdge, x) - Math.abs(sg.a.z - axis);
   };
 
@@ -229,8 +236,19 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
         const vb1 = Math.min(v1a + cap, backV(sg, col.s1, col));
         push(quadOf(sg, col.s0, col.s1, v1a, v1a, vb0, vb1), 1, "core", single, !near);
       } else if (col.across) {
-        const va0 = backV(sg, col.s0, col) + rowW;
-        const va1 = backV(sg, col.s1, col) + rowW;
+        // (`backV` keeps the slant's share clear on the water's side of the road; the row across the road keeps it clear on its own, far side too.)
+        const slantS = (sK: number): number => slantAt(sg.a.x + sg.u.x * sK);
+        let va0 = backV(sg, col.s0, col) + rowW + 2 * slantS(col.s0);
+        let va1 = backV(sg, col.s1, col) + rowW + 2 * slantS(col.s1);
+        // The road bends within a column: the row's near edge, a straight line between its two corners, is lifted where the road inland stands further out between them.
+        let lift = 0;
+        for (let k = 1; k < 24; k++) {
+          const t = k / 24;
+          const sK = col.s0 + (col.s1 - col.s0) * t;
+          lift = Math.max(lift, backV(sg, sK, col) + rowW + 2 * slantS(sK) - (va0 + (va1 - va0) * t));
+        }
+        va0 += lift + 0.5;
+        va1 += lift + 0.5;
         push(quadOf(sg, col.s0, col.s1, va0, va1, va0 + WATERFRONT.ACROSS, va1 + WATERFRONT.ACROSS), 2, "core", true, true);
       }
     }
@@ -289,8 +307,10 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
         const xb = lineX(j + 1) - wCo / 2;
         const band = bandOver(bank, xa, xb);
         if (band === null) continue;
-        const zlo = bank === 1 ? Math.max(zc0, axis + band.near) : Math.max(zc0, axis - band.far);
-        const zhi = bank === 1 ? Math.min(zc1, axis + band.far) : Math.min(zc1, axis - band.near);
+        // (The near edge keeps `NEAR_EXTRA` more clear of the road inland: its stations are 8 m apart and the polyline's chords lie a little off the curve between them.)
+        const nearD = band.near + E.NEAR_EXTRA;
+        const zlo = bank === 1 ? Math.max(zc0, axis + nearD) : Math.max(zc0, axis - band.far);
+        const zhi = bank === 1 ? Math.min(zc1, axis + band.far) : Math.min(zc1, axis - nearD);
         if (zhi - zlo < E.BAND_LEAST || xb - xa < E.BAND_LEAST) continue;
         const poly = localRect(coFrame, zlo - zo, zhi - zo, xa - coXo, xb - coXo);
         if (Math.abs(area(poly)) < 900) continue;

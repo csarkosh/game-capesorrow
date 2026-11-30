@@ -117,21 +117,28 @@ export function planPoles(ctx: Context, out: Out): void {
       armOf(best);
       continue;
     }
-    if (!major) continue;
-    // No pole of the line is near a major junction (a highway's, where the line is the street's): a pole of its own is set beside it, on the first of its streets and offsets that has room, and carries the light alone (no wires).
+    // No pole of the line is near the junction (a highway's, where the line is the street's; or a street's end, or where a main line's poles stand far off): a pole of its own is set beside it, on the first of its streets and offsets that has room, and carries the light alone (no wires).
     const lr = sub(ctx.seed0, TAG.pole, 300000 + j.id);
     let placed = false;
     for (const sid of j.streets) {
       const f = ctx.frames[sid];
       if (f === undefined || f.street.kind === "highway" || f.street.kind === "rail" || f.street.kind === "wharf" || f.street.kind === "stair" || f.street.kind === "alley") continue;
+      // (A street with no verge and no curb, the road inland that meets the highway, has no line of its own: its light stands two metres off the roadway's edge, on either side, and is held clear of everything but the junction's own clearance, which is the whole of that short, wide street.)
       const line = lineSide(ctx, f);
-      if (line === null) continue;
+      const lines = line !== null ? [line.t] : [f.hw + 2, -(f.hw + 2)];
       const sj = (j.x - f.ax) * f.tx + (j.z - f.az) * f.tz;
-      for (const off of [9, -9, 12, -12, 15, -15, 19, -19, 24, -24]) {
+      for (const [off, lt] of lines.flatMap((t) => [9, -9, 12, -12, 15, -15, 19, -19, 24, -24].map((o) => [o, t] as const))) {
         const ss = sj + off;
         if (ss < 3 || ss > f.length - 3) continue;
-        const p = at(f, ss, line.t);
-        if (!put(ctx, out, boxAt(p.x, p.z, f.tx, f.tz, 0.42, 0.42), "pole", { margin: 0.5 })) continue;
+        const p = at(f, ss, lt);
+        const box = boxAt(p.x, p.z, f.tx, f.tz, 0.42, 0.42);
+        if (line !== null) {
+          if (!put(ctx, out, box, "pole", { margin: 0.5 })) continue;
+        } else {
+          if (ctx.occ.hits(box, 0.5, undefined, "keep:junction")) continue;
+          ctx.occ.add(box, "pole");
+          out.solids.push(box);
+        }
         const id = out.poles.length;
         const pole: MutablePole = {
           id, street: f.street.id, x: p.x, z: p.z, height: range(lr, T.POLE_HEIGHT.min, T.POLE_HEIGHT.max), lx: 0, lz: 0, arm: 0, transformer: false, light: null, stub: false, next: -1, seed: Math.floor(next(lr) * 0x7fffffff),

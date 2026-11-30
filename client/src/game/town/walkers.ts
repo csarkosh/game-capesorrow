@@ -1463,7 +1463,7 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
       const poly: Located[] = [{ x: from.x - from.nx * from.depth, z: from.z - from.nz * from.depth }, { x: from.x, z: from.z }];
       if (from.perp > 1.6) poly.push({ x: from.x + from.nx * DOOR_STRAIGHT, z: from.z + from.nz * DOOR_STRAIGHT });
       let s = from.perp;
-      for (const piece of route.pieces) {
+      for (const [pieceNo, piece] of route.pieces.entries()) {
         const e = net.edges[piece.e] as Edge;
         if (e.kind !== "walk") {
           const na = piece.from === 0 ? e.a : e.b;
@@ -1493,9 +1493,18 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
         // The place is not a draw: the trips that use a corner take theirs from the widest gap left among those already made there (`cornerPick`), so that they are spread across its width.
         const dir0 = piece.to >= piece.from ? 1 : -1;
         const startNode = piece.from === 0 ? e.a : e.b;
-        const endNode = piece.from === 0 ? e.b : e.a;
-        const cs = piece.fixedStart ? cornerPick(`${piece.e}:${startNode}`, 0, key, attempt, endRange(net, e, piece.from, style.corner * dir0)) * dir0 : 0;
-        const ce = piece.fixedEnd ? cornerPick(`${piece.e}:${endNode}`, 0, key, attempt, endRange(net, e, piece.to, style.corner * dir0)) * dir0 : 0;
+        const endNode = piece.to === 0 ? e.a : e.b;
+        // (Where the walk runs on into a crossing straight on, or comes out of one, the corner's place is the crossing's own: the line goes across at the place the crossing took, and does not jog through the corner's middle. A line made again, after the first did not fit, is the plain one: its walk's own place at the corner, and the memo's lines are kept.)
+        const straight = (c: Piece | undefined): number | null => {
+          const ec = c === undefined ? undefined : (net.edges[c.e] as Edge);
+          if (style.tryNo !== 0 || c === undefined || ec === undefined || ec.kind !== "cross" || Math.abs(ec.tx * e.tx + ec.tz * e.tz) < 0.9) return null;
+          const sh = cornerPick(`${c.e}`, style.tryNo, key, attempt, crossRange(ec, net.nodes[ec.a] as Node, net.nodes[ec.b] as Node));
+          return -sh * (ec.tx * e.tx + ec.tz * e.tz);
+        };
+        const lineS = piece.fixedStart ? straight(route.pieces[pieceNo - 1]) : null;
+        const lineE = piece.fixedEnd ? straight(route.pieces[pieceNo + 1]) : null;
+        const cs = piece.fixedStart ? (lineS ?? cornerPick(`${piece.e}:${startNode}`, 0, key, attempt, endRange(net, e, piece.from, style.corner * dir0))) * dir0 : 0;
+        const ce = piece.fixedEnd ? (lineE ?? cornerPick(`${piece.e}:${endNode}`, 0, key, attempt, endRange(net, e, piece.to, style.corner * dir0))) * dir0 : 0;
         const startW = (kk: number): number => (piece.fixedStart ? Math.max(0, 1 - Math.abs(stationAt(e, kk) - s0) / 4) : 0);
         const endW = (kk: number): number => (piece.fixedEnd ? Math.max(0, 1 - Math.abs(stationAt(e, piece.to) - stationAt(e, kk)) / 4) : 0);
         const aimAt = (kk: number): number => (LANE + (aimM - LANE) * rampAt(kk) + cs * startW(kk) + ce * endW(kk)) / OFF_STEP + JC;

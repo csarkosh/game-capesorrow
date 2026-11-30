@@ -21,7 +21,8 @@ import type { Junction, JunctionLeg, TownPlan } from "../../src/sim/town/types.j
 import { SEEDS, townFor } from "./sites.js";
 
 const GRID = ["street", "avenue", "main"];
-const weight = (k: string): number => (k === "highway" ? 5 : k === "main" ? 4 : k === "avenue" ? 3 : 1);
+// The road inland (a `route` street) is as heavy as the highway it leaves: a street that meets it stops.
+const weight = (k: string): number => (k === "highway" || k === "route" ? 5 : k === "main" ? 4 : k === "avenue" ? 3 : 1);
 
 /** The pairs of grid streets that meet: their centre lines cross, or one ends within the other's right of way (found here from the plan's streets, apart from the finder). */
 function meetings(plan: TownPlan): { ids: [number, number]; x: number; z: number }[] {
@@ -156,7 +157,8 @@ describe("junctions: the plan's records", () => {
           // Quiet: streets of one weight meeting square, no tee (whose stem stops).
           expect(new Set(j.legs.map((l) => weight(l.kind))).size).toBe(1);
           expect(j.kind === "tee" && j.legacy === null).toBe(false);
-          if (j.legacy === null) expect(j.skew).toBeLessThanOrEqual(SQUARE_SKEW + 1e-9);
+          // (A `bend` is where the road inland turns between two of its segments, no crossing: the square rule is for crossings.)
+          if (j.legacy === null && j.kind !== "bend") expect(j.skew).toBeLessThanOrEqual(SQUARE_SKEW + 1e-9);
           none++;
         } else if (j.control === "all-way") {
           expect(j.core).toBe(true);
@@ -386,7 +388,8 @@ describe("junctions: the plan's records", () => {
         const m = j.alley;
         expect(m).not.toBeNull();
         const st = plan.streets[m?.street as number] as (typeof plan.streets)[number];
-        expect(GRID).toContain(st.kind);
+        // An alley may open on the road inland as well (a `route` street): the estuary's back street is a plan street of that kind.
+        expect([...GRID, "route"]).toContain(st.kind);
         // The apron opens on the street's lot line: at most 2.5 m from the street's centre line past its half width.
         expect(segDist({ x: m?.x ?? 0, z: m?.z ?? 0 }, st.a, st.b)).toBeLessThanOrEqual(st.width / 2 + 0.05);
         mouths++;

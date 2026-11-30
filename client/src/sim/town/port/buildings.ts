@@ -139,6 +139,8 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
         case "hospital":
           return { era: dec(1950 + int(rng, 0, 25)), material: "concrete" };
         case "courthouse":
+          // A courthouse in the burned core was rebuilt with it (the estuary's downtown puts it in the core).
+          if (fire && district === "core") return { era: coreStockNoInfill().era, material: pick(rng, ["stone", "brick"] as const) };
           return { era: dec(1905 + int(rng, 0, 25)), material: pick(rng, ["stone", "brick"] as const) };
         case "refuge":
           return { era: pick(rng, [2010, 2020] as const), material: "concrete" };

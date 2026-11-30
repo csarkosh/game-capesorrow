@@ -27,7 +27,8 @@ describe("the town's cover", () => {
       };
       for (let i = 0; i < 400; i++) {
         for (let j = 0; j < 500; j++) {
-          const x = -700 + i * 3.37 + (j % 7) * 0.13;
+          // The window starts at x = 200 (it began at -700 on the cove): the town on the estuary stands from x = 250 to 1,550, so the window lies over the waterfront, the hill and the industrial bank.
+          const x = 200 + i * 3.37 + (j % 7) * 0.13;
           const z = -900 + j * 3.61 + (i % 5) * 0.11;
           for (const lots of [true, false]) {
             const c = coverD(plan, x, z, lots);
@@ -38,8 +39,8 @@ describe("the town's cover", () => {
           }
         }
       }
-      // Enough of the points are on a window's fading edge, where the arithmetic is: a digest of zeros and ones would hold nothing.
-      expect(edge, String(seed)).toBeGreaterThan(50000);
+      // Enough of the points are on a window's fading edge, where the arithmetic is: a digest of zeros and ones would hold nothing (155,000 to 175,000 of the 400,000 on the three seeds; the old window over the cove held 49,000 to 63,000 and its floor was 50,000).
+      expect(edge, String(seed)).toBeGreaterThan(100000);
       expect((h >>> 0).toString(16), String(seed)).toBe(digest);
     }
   }, timeLimit(120_000));

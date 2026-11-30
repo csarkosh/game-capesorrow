@@ -3,13 +3,14 @@ import { planTown } from "../../src/sim/town/plan.js";
 import { SEEDS, realSite, townFor } from "./sites.js";
 
 describe("the large port's size and speed", () => {
-  it("has 20 to 55 blocks (the history's budget is 28 to 55, and a narrow shelf takes fewer) and 150 to 420 buildings, outlying ones included, over forty world seeds", () => {
+  it("has 20 to 65 blocks (the history's budget is 28 to 55 for the company's plat, with the downtown's ten blocks laid on the waterfront on top of it) and 150 to 420 buildings outside the downtown, outlying ones included, over forty world seeds (the downtown's own are about 190 more: the main city's waterfront is dense, and the caps count what stands outside it)", () => {
     for (const seed of SEEDS) {
       const { plan } = townFor(seed);
+      const inDowntown = plan.buildings.filter((b) => b.lot >= 0 && plan.downtown.includes(plan.lots[b.lot]!.block)).length;
       expect(plan.counts.blocks, `seed ${seed}`).toBeGreaterThanOrEqual(20);
-      expect(plan.counts.blocks, `seed ${seed}`).toBeLessThanOrEqual(55);
+      expect(plan.counts.blocks, `seed ${seed}`).toBeLessThanOrEqual(65);
       expect(plan.counts.buildings, `seed ${seed}`).toBeGreaterThanOrEqual(150);
-      expect(plan.counts.buildings, `seed ${seed}`).toBeLessThanOrEqual(420);
+      expect(plan.counts.buildings - inDowntown, `seed ${seed}`).toBeLessThanOrEqual(420);
       expect(plan.counts.open + plan.counts.vacant + plan.counts.ruin).toBe(plan.counts.buildings);
     }
   });
@@ -20,9 +21,11 @@ describe("the large port's size and speed", () => {
       for (const p of plan.plats) {
         const lo = Math.min(p.block.along, p.block.across);
         const hi = Math.max(p.block.along, p.block.across);
-        expect(lo, `${seed} ${p.id}`).toBeGreaterThanOrEqual(76);
+        // The waterfront plat's block is 65 m deep at most (row 0 is 55 to 65 m: shops along the quay's front street, double-loaded); the company's keeps the open coast's 76 m and more.
+        expect(lo, `${seed} ${p.id}`).toBeGreaterThanOrEqual(p.id === "old" ? 52 : 76);
         expect(lo).toBeLessThanOrEqual(115);
-        expect(hi).toBeGreaterThanOrEqual(90);
+        // The waterfront plat's columns are 72 to 104 m between cross streets' centres (86.4 to 90 m of block over the 41 seeds); the company's are the open coast's.
+        expect(hi).toBeGreaterThanOrEqual(p.id === "old" ? 86 : 90);
         expect(hi).toBeLessThanOrEqual(141);
         expect([14, 15, 16]).toContain(p.streetWidth);
         expect(p.alley === null || p.alley === 4).toBe(true);

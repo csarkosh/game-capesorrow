@@ -10,7 +10,8 @@ import { walkAt } from "../../src/sim/town/port/edges.js";
 
 /** The streets a town's grid is made of and its alleys: not the highway, the wharf's deck or the rail. */
 export function isTownStreet(s: Street): boolean {
-  return s.kind !== "highway" && s.kind !== "wharf" && s.kind !== "rail";
+  // The road inland (a `route` street) and the ways that are never cut back (the port road, the town bridge's landings: `whole`) are roads through the valley, not the grid's streets serving buildings.
+  return s.kind !== "highway" && s.kind !== "wharf" && s.kind !== "rail" && s.kind !== "route" && s.whole !== true;
 }
 
 /** The distance from a point to a building's footprint (0 inside it). */
@@ -208,6 +209,25 @@ export function extentOf(plan: TownPlan, grid = false): { w: number; h: number }
     z1 = Math.max(z1, b.centre.z);
   }
   return { w: x1 - x0, h: z1 - z0 };
+}
+
+/** The box round the buildings of one bank of the estuary (z above the axis is the north bank): its width in x and its depth in z, the piers and (with `grid`) the outskirts left out. */
+export function extentOfBank(plan: TownPlan, axisZ: number, bank: 1 | -1, grid = false): { w: number; h: number; n: number } {
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let z0 = Infinity;
+  let z1 = -Infinity;
+  let n = 0;
+  for (const b of plan.buildings) {
+    if (b.kind === "pier" || (b.centre.z - axisZ) * bank <= 0) continue;
+    if (grid && b.lot >= 0 && plan.blocks[plan.lots[b.lot]!.block]!.district === "outskirts") continue;
+    n++;
+    x0 = Math.min(x0, b.centre.x);
+    x1 = Math.max(x1, b.centre.x);
+    z0 = Math.min(z0, b.centre.z);
+    z1 = Math.max(z1, b.centre.z);
+  }
+  return n === 0 ? { w: 0, h: 0, n } : { w: x1 - x0, h: z1 - z0, n };
 }
 
 /** Where a unit's street door opens: the point a metre and a half out from the front wall at the door. */

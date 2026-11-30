@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bearingU, bearingV } from "../../src/sim/town/bearings.js";
 import { area, bbox, contains, orientedRect, overlapDepth, segDist, segSegDist, type Poly, type Vec } from "../../src/sim/town/geom.js";
+import { inEstuaryWater } from "../../src/sim/town/land.js";
 import { shoreAt } from "../../src/sim/town/shore.js";
 import type { TownSite } from "../../src/sim/town/site.js";
 import type { Building, Street, TownPlan } from "../../src/sim/town/types.js";
@@ -154,7 +155,8 @@ function check(plan: TownPlan, seed: number | string, site: TownSite): string[] 
   if (roots.length !== 1) fail(`the street network has ${roots.length} parts`);
 
   // Wharves and piers start at the quay or the shoreline and run over water, never over dry land.
-  const overWater = (p: Vec): boolean => p.x < shoreAt(site, p.z) - 0.2;
+  // (On a river's estuary the water is between the banks' waterlines, not seaward of the cove's shore line.)
+  const overWater = (p: Vec): boolean => (site.estuary !== undefined ? inEstuaryWater(site, p, 0.2) : p.x < shoreAt(site, p.z) - 0.2);
   const nearEdge = (p: Vec): boolean => {
     if (Math.abs(p.x - shoreAt(site, p.z)) <= 12) return true;
     return segDist(p, plan.quay.a, plan.quay.b) <= 12;

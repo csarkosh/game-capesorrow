@@ -9,7 +9,7 @@
  * in a dining room, a cafe or a counter service room customers sit at tables and booths and eat; at a bar they sit on the stools, stand at
  * a high table with a drink or play pool; in a shop they browse the shelves, racks and cases or wait at the till; in a laundromat they load
  * a washer, fold, wait on a bench or look at their phone; in a workshop someone works at a bench. Where the service point is deeper than the
- * zone, the staff work at something in it instead (stock a shelf, wipe a front table), and if nothing there gives them work there is no staff.
+ * zone, the staff work at something in it instead (stock a shelf, wipe a front table), and if nothing there gives them work they wait in the front of the room, facing into it.
  *
  * WHERE THEY SIT is where the room is drawn with a seat (`seatsOf`, the drawing's own arithmetic, so a sitter is on a seat that stands).
  * Every spot is tried against the room's floor: a standing person is inside it with a margin to each wall, clear of every furnishing's
@@ -315,6 +315,13 @@ function unitPeople(b: Building, unit: Unit, zone: number = FRONT_ZONE): Person[
           else if ((f.kind === "table" || f.kind === "hightable" || f.kind === "pool table") && (room.type === "dining room" || room.type === "counter service" || room.type === "bar")) done = firstTask(stand(f, k, besideLong(f, 0.5, sides, front), "wipe"), index0, "staff");
           else if (f.kind === "counter" || f.kind === "checkout") done = firstTask(stand(f, k, behindOf(f).spots, "till"), index0, "staff", true);
         }
+      }
+      if (!done && service !== null) {
+        // Nothing in the front zone gives them work (the counter is deeper than the zone and the front holds a bench, a window bar and plants): they wait in the front of the room,
+        // between the door and the counter, facing into it, where a customer coming in finds them. Not at a task, so not at a furnishing.
+        const waits: Task[] = [];
+        for (const dd of [1.6, 1.2, 1.9, 0.9]) for (const ds of [0, 0.9, -0.9, 1.8, -1.8]) waits.push({ s: service.f.s + ds, d: dd, fs: 0, fd: 1, activity: "wait", target: null, seat: null });
+        done = firstTask(waits, index0, "staff");
       }
     }
   }

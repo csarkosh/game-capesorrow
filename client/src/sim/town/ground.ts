@@ -193,11 +193,17 @@ function footInto(y: number): void {
   FOOT.d = ev + y * ed;
 }
 
+/** On a river's estuary the fill along the quay rises from the quay's height to the flats' by this much, over this many metres landward of the quay's line (`townGroundInto`). */
+export const ESTUARY_FILL_RISE = 1.5;
+export const ESTUARY_FILL_OVER = 19;
+
 /** What the made ground declares of itself for the level id: every constant that shapes it. */
 export const GROUND_TUNABLES: Readonly<Record<string, number>> = {
   TOWN_GROUND: 12,
   ...ESTUARY_GROUND_TUNABLES,
   QUAY,
+  ESTUARY_FILL_RISE,
+  ESTUARY_FILL_OVER,
   EDGE,
   TOWN_Z_HALF,
   TOWN_INLAND,
@@ -491,9 +497,13 @@ export function townGroundInto(seed: number, x: number, z: number, u: number, uD
   // On a river's estuary the plane climbs with the distance from the cove's shore, which is hundreds of metres away along the river: the fill along the quay is level at the quay's height instead (the made ground's
   // `QUAY` over the water's edge, which the valley's flats, 3 to 4.5 m, meet within the fill's own bank), and the plane is the coast's only where the cover reaches the hill beyond the valley's floor.
   if (ctx.est !== null && fV > 0 && fpV === 0) {
-    planeH = QUAY;
-    planeDx = 0;
-    planeDz = 0;
+    // Level at `QUAY` at the quay's line and rising to the flats' height (`ESTUARY_FILL_RISE` over the apron and the front street) at the fill's landward edge, so that the flats (3 to 4.5 m) meet it with no step.
+    const q = ctx.plan.quay;
+    const dLand = -((xf - q.a.x) * q.seaward.x + (zr - q.a.z) * q.seaward.z);
+    smootherstepInto(0, ESTUARY_FILL_OVER, dLand);
+    planeH = QUAY + ESTUARY_FILL_RISE * STEP.v;
+    planeDx = -ESTUARY_FILL_RISE * STEP.d * q.seaward.x;
+    planeDz = -ESTUARY_FILL_RISE * STEP.d * q.seaward.z;
   }
 
   const gap = planeH - bh;

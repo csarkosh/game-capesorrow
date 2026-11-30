@@ -36,7 +36,8 @@ export const KNOCK_SHAPE: { readonly [K in KnockKind]: { readonly reach: number;
   "dead end": { reach: 0.55, edge: 0.05, rest: 1.5 },
   "blades": { reach: 1.7, edge: 0.05, rest: 1.5 },
   "pavement ends": { reach: 0.8, edge: 0.05, rest: 1.5 },
-  "sign post": { reach: 0.4, edge: 0.04, rest: 1.5 },
+  // (A post leans by up to 0.12 and its plate is 0.44 wide on the lean: the plate's far corner is 0.46 m from the foot, in the post's own axes, which the box's are not.)
+  "sign post": { reach: 0.5, edge: 0.04, rest: 1.5 },
   "newspaper box": { reach: 0.62, edge: 0.2, rest: Math.PI / 2 },
   "drum": { reach: 0.5, edge: 0.3, rest: Math.PI / 2 },
   "mailbox": { reach: 0.6, edge: 0.06, rest: 1.45 },
