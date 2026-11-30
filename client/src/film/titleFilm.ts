@@ -15,7 +15,8 @@ import { createCapeSide } from "../game/car/side.js";
 import { townPartsWith } from "../game/town/townParts.js";
 import { WORLD_WORKERS } from "../worldWorkers.js";
 import { TOWN_GEN } from "../sim/town/version.js";
-import { TITLE_LOOK, TITLE_WINDOWS } from "./titleLook.js";
+import { TITLE_LIGHTNING, TITLE_LOOK, TITLE_WINDOWS } from "./titleLook.js";
+import type { FilmLightning } from "@csarkosh/engine/game/lightning";
 import type { GameLook } from "@csarkosh/engine/game/gameLook";
 import type { WindowLight } from "../game/town/townMaterial.js";
 import { TITLE_SEED, TITLE_SHAPE, TITLE_TOKEN, titlePath, type PathShape } from "./titlePath.js";
@@ -34,15 +35,15 @@ function hashOf(text: string): string {
 export const ENGINE_VERSION: string = engine.version;
 
 /** What the film's frames are lit and graded by, as a stable string: a retuned look or window colour, a new town (`TOWN_GEN`) or a new engine refuses frames recorded under the old one. */
-export function titleLookDigest(look: unknown, windows: unknown, town: number = TOWN_GEN, engineVersion: string = ENGINE_VERSION): string {
-  return hashOf(JSON.stringify({ look, windows, town, engine: engineVersion }));
+export function titleLookDigest(look: unknown, windows: unknown, town: number = TOWN_GEN, engineVersion: string = ENGINE_VERSION, lightning: FilmLightning = TITLE_LIGHTNING): string {
+  return hashOf(JSON.stringify({ look, windows, town, engine: engineVersion, lightning }));
 }
 
 /** The film of `look` and `windows`: the title's frame, length, loop, world and path, with the look's hour, weather and digest. */
 /** The wind the film is held at, 0 to 1: the full wind, which roughens the harbour's water (the weather's own leaves it about 0.55). */
 export const TITLE_WIND: number | undefined = 1;
 
-export function filmOf(look: GameLook, windows: WindowLight, shape: PathShape = TITLE_SHAPE, token: string = TITLE_TOKEN, wind: number | undefined = TITLE_WIND): FilmDefinition {
+export function filmOf(look: GameLook, windows: WindowLight, shape: PathShape = TITLE_SHAPE, token: string = TITLE_TOKEN, wind: number | undefined = TITLE_WIND, lightning: FilmLightning = TITLE_LIGHTNING): FilmDefinition {
   return {
     name: "title",
     token,
@@ -54,7 +55,8 @@ export function filmOf(look: GameLook, windows: WindowLight, shape: PathShape = 
     hour: look.hour,
     weather: look.weather,
     path: titlePath(token === TITLE_TOKEN ? TITLE_SEED : seedFromToken(token), shape),
-    lookDigest: titleLookDigest(look, windows),
+    lookDigest: titleLookDigest(look, windows, TOWN_GEN, ENGINE_VERSION, lightning),
+    lightning,
     ...(wind === undefined ? {} : { wind }),
   };
 }
@@ -81,15 +83,15 @@ function merged<T>(base: T, over: unknown): T {
 }
 
 /**
- * The look, the windows and the path's shape with the address's `tune` laid over them: a JSON object `{ look?, windows?, path?, token?, wind? }` (the token: the film's world; the wind: 0 to 1), each merged into the film's
+ * The look, the windows and the path's shape with the address's `tune` laid over them: a JSON object `{ look?, windows?, path?, token?, wind?, lightning? }` (the token: the film's world; the wind: 0 to 1; the lightning: `{ at?, strength? }`), each merged into the film's
  * own. For tuning by eye: a still is drawn with new values without a build, and the values chosen are then written into `titleLook.ts`.
  * The frames are told apart by the digest, which reads the tuned values. Without `tune`, the film's own.
  */
-export function tunedOf(search: string): { look: GameLook; windows: WindowLight; shape: PathShape; token: string; wind: number | undefined } {
+export function tunedOf(search: string): { look: GameLook; windows: WindowLight; shape: PathShape; token: string; wind: number | undefined; lightning: FilmLightning } {
   const raw = new URLSearchParams(search).get("tune");
-  if (raw === null) return { look: TITLE_LOOK, windows: TITLE_WINDOWS, shape: TITLE_SHAPE, token: TITLE_TOKEN, wind: TITLE_WIND };
-  const tune = JSON.parse(raw) as { look?: unknown; windows?: unknown; path?: unknown; token?: string; wind?: number };
-  return { look: merged(TITLE_LOOK, tune.look ?? {}), windows: merged(TITLE_WINDOWS, tune.windows ?? {}), shape: merged(TITLE_SHAPE, tune.path ?? {}), token: tune.token ?? TITLE_TOKEN, wind: tune.wind ?? TITLE_WIND };
+  if (raw === null) return { look: TITLE_LOOK, windows: TITLE_WINDOWS, shape: TITLE_SHAPE, token: TITLE_TOKEN, wind: TITLE_WIND, lightning: TITLE_LIGHTNING };
+  const tune = JSON.parse(raw) as { look?: unknown; windows?: unknown; path?: unknown; token?: string; wind?: number; lightning?: unknown };
+  return { look: merged(TITLE_LOOK, tune.look ?? {}), windows: merged(TITLE_WINDOWS, tune.windows ?? {}), shape: merged(TITLE_SHAPE, tune.path ?? {}), token: tune.token ?? TITLE_TOKEN, wind: tune.wind ?? TITLE_WIND, lightning: merged(TITLE_LIGHTNING, tune.lightning ?? {}) };
 }
 
 /** Starts the film on the page's canvas; the engine sets `window.engineFilm`. The game's identity is set first, as the shell sets it
@@ -97,6 +99,6 @@ export function tunedOf(search: string): { look: GameLook; windows: WindowLight;
 export async function main(): Promise<void> {
   setGameIdentity(PORTASHTON_IDENTITY);
   const canvas = document.getElementById("film") as HTMLCanvasElement;
-  const { look, windows, shape, token, wind } = tunedOf(location.search);
-  await startFilm(canvas, filmOf(look, windows, shape, token, wind), gameOf(look, windows), WORLD_WORKERS);
+  const { look, windows, shape, token, wind, lightning } = tunedOf(location.search);
+  await startFilm(canvas, filmOf(look, windows, shape, token, wind, lightning), gameOf(look, windows), WORLD_WORKERS);
 }
