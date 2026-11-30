@@ -28,6 +28,14 @@ export function openingFootageUrls(): FootageUrls {
   return { move: only(MOVE), drift: only(DRIFT), still: only(STILL) };
 }
 
+/**
+ * A film that does not play, its time and misses where `last` left them: what the cover reads while no video is followed,
+ * so the engine's pace climbs rather than holding the hidden load at its floor (`loadPace.ts`).
+ */
+export function notPlaying(last: FilmFrames | null = null): FilmFrames {
+  return { playing: false, missed: last?.missed ?? 0, clock: last?.clock ?? 0, fed: true };
+}
+
 /** How long before the current drift's end the next is started and faded in (s). */
 export const LOOP_HANDOFF_S = 0.5;
 
@@ -56,7 +64,8 @@ export type Footage = {
   /**
    * The film over the covered session, for the engine's pace (`filmFrames.ts`): whichever video plays now, read as
    * one film whose time runs on across the hand-offs, so a cut from one element to the next never reads as a picture
-   * that stood or a frame missed. Null while none is told of.
+   * that stood or a frame missed. With no video followed (a still, or nothing), a film that does not play; null while
+   * a video followed has told nothing of its frames yet.
    */
   readonly probe: FilmFramesProbe;
   /** Stops every piece and drops what it was still fetching. */
@@ -122,7 +131,11 @@ export function createFootage(urls: FootageUrls, stillOnly: boolean, doc: Docume
     fresh = true;
   };
   const probe: FilmFramesProbe = () => {
-    const read = watch?.read() ?? null;
+    // No video followed (a still stands in, or nothing does): a film that does not play, which lets the load climb to
+    // its top pace, where a film nothing is read of would hold it at its floor. Its time and misses stand where they were.
+    if (watch === null) return notPlaying(last);
+    const read = watch.read();
+    // A video followed that has not yet called back its first frame: nothing is known of it.
     if (read === null) return null;
     if (fresh) {
       joined = { clock: (last?.clock ?? 0) - read.clock, missed: (last?.missed ?? 0) - read.missed };

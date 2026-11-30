@@ -41,7 +41,7 @@ import type { ReadoutTold } from "@csarkosh/engine/game/loadTimes";
 import type { Opening } from "@csarkosh/engine/game/pageGame";
 import type { QualityTier } from "@csarkosh/engine/game/quality";
 import { OPENING_STYLE } from "../landing.js";
-import type { Footage } from "./footage.js";
+import { notPlaying, type Footage } from "./footage.js";
 import { openingNextTick, openingStart, openingStep, openingWantsMouse, type Fade, type OpeningEvent, type OpeningLayer, type OpeningState } from "./openingModel.js";
 import { createReadoutView } from "./readoutView.js";
 
@@ -197,6 +197,12 @@ export type OpeningDeps = {
 type Launched = Parameters<Opening["launched"]>[0];
 
 export type PortAshtonOpening = Opening & {
+  /**
+   * The world's first clipmap is built at once, not in slices under the opening (`Opening.deferClipmap`, from the engine
+   * release after 0.2.51; written here as a plain property until the game moves to it): sliced, it held a start back by
+   * many seconds.
+   */
+  readonly deferClipmap: false;
   /**
    * Play: the opening starts over `from`, the frame the title loop handed over (null where there was none). `gesture`
    * says Play's click is running, so the pointer's lock may be asked for; a session no click started asks for it at
@@ -481,6 +487,7 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
 
   const opening: PortAshtonOpening = {
     progress,
+    deferClipmap: false,
     tierDecided(next) {
       tier ??= next;
       plan();
@@ -517,7 +524,8 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
     launched(h) {
       if (ended) return;
       handle = h;
-      const probe: FilmFramesProbe | undefined = footage?.probe;
+      // Always a film to read: with no footage, one that does not play, so the hidden load runs at full pace.
+      const probe: FilmFramesProbe = footage?.probe ?? (() => notPlaying());
       release = h.cover(probe);
       h.ready.then(
         () => {

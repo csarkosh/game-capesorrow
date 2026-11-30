@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StandInElement, asHtml, installStandInDom, type StandInDocument, type StandInVideo } from "@csarkosh/engine/testing/standInDom";
+import type { FilmFramesProbe } from "@csarkosh/engine/game/filmFrames";
 import type { GameWorkerLink } from "@csarkosh/engine/game/gameWorkerLink";
 import type { LoadManifest } from "@csarkosh/engine/game/loadManifest";
 import { compileKey, type LoadFeed, type ReadoutInput } from "@csarkosh/engine/game/loadReadout";
@@ -677,5 +678,67 @@ describe("the opening on the page", () => {
     expect([layerOf(s.doc, "move").style.opacity, layerOf(s.doc, "move").style.transition]).toEqual(["1", "opacity 600ms linear 0ms"]);
     move.dispatch("ended");
     expect(layerOf(s.doc, "drift").style.opacity).toBe("1");
+  });
+});
+
+describe("the opening and the load's pace", () => {
+  /** The probe the opening handed the session's cover. */
+  const probeOf = (launch: ReturnType<typeof fakeHandle>): FilmFramesProbe | undefined =>
+    (launch.handle.cover.mock.calls[0] as unknown[] | undefined)?.[0] as FilmFramesProbe | undefined;
+  /** A stand-in video whose frames can be read (`getVideoPlaybackQuality`), at `time` with `dropped` frames dropped. */
+  const readable = (v: StandInVideo, at: { time: number; dropped: number }) =>
+    Object.assign(v, { currentTime: at.time, getVideoPlaybackQuality: () => ({ droppedVideoFrames: at.dropped }) });
+
+  it("asks the engine to build the first clipmap at once, not in slices under the opening", () => {
+    const s = setup();
+    expect(s.opening.deferClipmap).toBe(false);
+  });
+
+  it("hands the cover a film that does not play where there is no footage to follow", async () => {
+    for (const footage of [null, (doc: StandInDocument) => createFootage(URLS_FOR_PAGE, true, doc as unknown as Document, doc.window as unknown as Window)]) {
+      const s = setup({ stillOnly: footage !== null, ...(footage === null ? {} : { footage }) });
+      const launch = fakeHandle();
+      await start(s, fakeFeed(), launch);
+      const probe = probeOf(launch);
+      expect(typeof probe).toBe("function");
+      // Nothing plays: the engine's pace climbs to the top instead of holding the load at its floor.
+      expect(probe?.()).toEqual({ playing: false, missed: 0, clock: 0, fed: true });
+      s.opening.end();
+    }
+  });
+
+  it("reads no film while the still stands in for the move, then the move's frames, its time and misses never going back", async () => {
+    const at = { time: 0, dropped: 0 };
+    const s = setup({
+      footage: (doc) => {
+        const f = createFootage(URLS_FOR_PAGE, false, doc as unknown as Document, doc.window as unknown as Window);
+        for (const v of f.drift ?? []) Object.assign(v, { readyState: 4 });
+        return f;
+      },
+    });
+    const launch = fakeHandle();
+    await start(s, fakeFeed(), launch);
+    const probe = probeOf(launch) as FilmFramesProbe;
+    // The still stands in: no film plays.
+    expect(probe()).toEqual({ playing: false, missed: 0, clock: 0, fed: true });
+    // The move's first frame comes in: it plays, and is read.
+    const move = readable(layerOf(s.doc, "move").children[0] as StandInVideo, at);
+    Object.assign(move, { readyState: 4 });
+    move.dispatch("loadeddata");
+    expect(probe()).toMatchObject({ playing: true, clock: 0, missed: 0 });
+    Object.assign(move, { currentTime: 3, getVideoPlaybackQuality: () => ({ droppedVideoFrames: 2 }) });
+    const moving = probe();
+    expect(moving).toMatchObject({ playing: true, clock: 3, missed: 2 });
+    // The drift takes over from the move's end: one film, whose time and misses carry on from the move's.
+    const [a] = layerOf(s.doc, "drift").children as StandInVideo[];
+    readable(a as StandInVideo, { time: 0, dropped: 0 });
+    move.dispatch("ended");
+    const drifting = probe();
+    expect(drifting?.playing).toBe(true);
+    expect(drifting?.clock).toBeGreaterThanOrEqual(3);
+    expect(drifting?.missed).toBeGreaterThanOrEqual(2);
+    Object.assign(a as object, { currentTime: 1.5 });
+    expect(probe()?.clock).toBeGreaterThanOrEqual(drifting?.clock ?? 0);
+    expect(probe()?.missed).toBeGreaterThanOrEqual(drifting?.missed ?? 0);
   });
 });
