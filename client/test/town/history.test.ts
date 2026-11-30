@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { COMPASS, gridAngle } from "../../src/sim/town/bearings.js";
 import { contains, dist, segDist } from "../../src/sim/town/geom.js";
 import { RAIL_OFFSET } from "../../src/sim/town/rail.js";
-import { analyseShore, roadAt, shoreAt } from "../../src/sim/town/shore.js";
+import { roadAt, shoreAt } from "../../src/sim/town/shore.js";
 import { SEEDS, townFor } from "./sites.js";
 
 const dec = (y: number): number => Math.floor(y / 10) * 10;

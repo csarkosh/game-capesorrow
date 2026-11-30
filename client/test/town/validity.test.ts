@@ -237,12 +237,8 @@ describe("a plan is valid on the world's real sites", () => {
       const quayLen = Math.sqrt((plan.quay.b.x - plan.quay.a.x) ** 2 + (plan.quay.b.z - plan.quay.a.z) ** 2);
       expect(quayLen).toBeGreaterThan(300);
       let samplesTotal = 0;
-      let samplesWater = 0;
       // The quay's side: a point is landward of it if it is on the old plat's side.
       const old = plan.plats[0]!;
-      const qd = { x: (plan.quay.b.x - plan.quay.a.x) / quayLen, z: (plan.quay.b.z - plan.quay.a.z) / quayLen };
-      const inland = { x: qd.z, z: -qd.x }; // the plat's v axis: inland
-      const sign = inland.x >= 0 ? 1 : -1;
       for (const f of plan.fill) {
         const poly = f.polygon;
         expect(poly.length).toBeGreaterThanOrEqual(3);
@@ -263,7 +259,6 @@ describe("a plan is valid on the world's real sites", () => {
           expect(off, `seed ${seed}: the fill is a strip along the quay`).toBeLessThanOrEqual(40);
         }
         samplesTotal += 1;
-        samplesWater += 0;
         void site;
       }
       expect(samplesTotal, `seed ${seed}`).toBeGreaterThan(0);
