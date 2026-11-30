@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   checkedBase, contentTypeFits, entryScript, findBuildTags, isBuildTag, isImmutable, isNoCache, locationOf, modulePreloads, mp4Named, pageTitle,
-  parseVerifyArgs, referencedUrls, FILM_TITLE, isFilmPage, loadListAddress, loadFileSample, loadFileProblems,
+  parseVerifyArgs, referencedUrls, FILM_TITLE, FILM_TITLES, FILM_PAGES, isFilmPage, loadListAddress, loadFileSample, loadFileProblems,
 } from '../lib/verifyChecks.mjs';
 
 const PAGE = 'https://games.csarko.sh/portashton/';
@@ -146,6 +146,19 @@ describe('the film page must not be on production', () => {
     expect(isFilmPage(HTML)).toBe(false);
     expect(isFilmPage('')).toBe(false);
     expect(isFilmPage('<canvas id="film"></canvas>')).toBe(true);
+  });
+});
+
+describe('every film page must not be on production', () => {
+  it('lists the title and the street pages, by path', () => {
+    expect(FILM_PAGES).toEqual(['title.html', 'street.html']);
+  });
+  it("knows the street film's page from the game page", () => {
+    const STREET = '<!doctype html><html><head><title>Port Ashton street film</title></head><body><canvas id="film"></canvas></body></html>';
+    expect(FILM_TITLES).toEqual(['Port Ashton title film', 'Port Ashton street film']);
+    expect(isFilmPage(STREET)).toBe(true);
+    expect(isFilmPage('<title>Port Ashton street film</title>')).toBe(true);
+    expect(isFilmPage(HTML)).toBe(false);
   });
 });
 

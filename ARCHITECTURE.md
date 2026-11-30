@@ -1164,6 +1164,13 @@ settings that make it, and none of them changes play.
 - **One command records it.** `npm run recording:take` publishes the film's channel, records the page and encodes the
   frames. The film's digest covers the look, the windows, the lightning, `TOWN_GEN` and the engine's version, so a new town or engine
   refuses frames recorded under the old one.
+- **The street film** is a second film page, `client/street.html` (`src/film/streetFilm.ts`, `streetPath.ts`), an input of the
+  film build only, in the title's world, look, windows and weather. A push of about 8 m along a town street away from the
+  coast, at an hour from the address: `street.html?shot=<id>&hour=<h>` (shots `twelfth`, `frances`, `thirteenth`,
+  `underhill`; defaults `twelfth` and 6). Every key is the ground's height plus a 2.4 m eye, over the engine's 2 m
+  clearance, and the look digest folds in the shot and the hour. `npm run recording:take -- --film street [--shot <id>]
+  [--hour <h>]` encodes it to `opening.drift.mp4` and `opening.still.webp`. `deploy:verify` checks that production's
+  `/portashton/street.html` is not a film's page either.
 - **The loop behind the title page.** `createPortAshtonPage` (`client/src/page.ts`) makes the engine's title loop over the
   still and the video (`client/src/game/titleAssets.ts` finds them by glob; with no files it adds nothing). The video is
   fetched after the page has loaded, never on save-data, a slow connection or reduced motion, and it stops at Play and

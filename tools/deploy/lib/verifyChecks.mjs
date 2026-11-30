@@ -13,9 +13,13 @@ export const TITLE = 'There’s something haunting Port Ashton';
 /** The title of the title film's page (`client/title.html`), a development page that production must never serve. */
 export const FILM_TITLE = 'Port Ashton title film';
 
-/** Whether `html` is the title film's page: its title, or its canvas. Production's `/title.html` is the game's own page by the site's rewrite, never this. */
+/** The titles of the film pages (`client/title.html`, `client/street.html`) and their paths: development pages that production must never serve. */
+export const FILM_TITLES = [FILM_TITLE, 'Port Ashton street film'];
+export const FILM_PAGES = ['title.html', 'street.html'];
+
+/** Whether `html` is a film's page: its title, or its canvas. Production's `/title.html` and `/street.html` are the game's own page by the site's rewrite, never this. */
 export function isFilmPage(html) {
-  return pageTitle(html) === FILM_TITLE || /<canvas\b[^>]*\bid=["']film["']/i.test(html);
+  return FILM_TITLES.includes(pageTitle(html)) || /<canvas\b[^>]*\bid=["']film["']/i.test(html);
 }
 
 export const VERIFY_USAGE = 'Usage: npm run deploy:verify [-- --base <url>] [-- --sha <build tag>]';
