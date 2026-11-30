@@ -1,0 +1,506 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { asHtml, installStandInDom } from "@csarkosh/engine/testing/standInDom";
+import type { PointerHold } from "../../src/game/opening/opening.js";
+import { CATCH_BLACK_MS, PLACEHOLDER_CATCH_AFTER_S, createCatch, placeholderTrigger } from "../../src/game/coldOpen/coldCatch.js";
+import { createColdOpen, type ColdOpenHooks } from "../../src/game/coldOpen/coldOpen.js";
+import { COLD_OPEN_COMMANDS, answerColdOpen, sayColdOpen } from "../../src/game/coldOpen/coldOpenCommand.js";
+import { createHandOff, type HandOffOpening } from "../../src/game/coldOpen/handOff.js";
+import { SEEN_NAME, createSeenFlag, seenKey } from "../../src/game/coldOpen/seenFlag.js";
+import { CARD_FADE_MS, createTitleCard, type TitleCard } from "../../src/game/coldOpen/titleCard.js";
+import { CLICK_TO_BEGIN, COLD_OPEN_DEV_ONLY, COLD_OPEN_NOT_IN_PARTY, TITLE_LEAD, TITLE_NAME } from "../../src/game/words.js";
+
+/**
+ * The cold open's page side: the flag that says it has been seen, the getter's choice of game, the placeholder catch, and the hand-off to
+ * the detective's session behind black and the title card, each with fakes.
+ */
+
+/** A storage in memory, as `localStorage` is read. */
+function memoryStorage(): Storage & { map: Map<string, string> } {
+  const map = new Map<string, string>();
+  return {
+    map,
+    get length() {
+      return map.size;
+    },
+    clear: () => map.clear(),
+    key: () => null,
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => void map.set(k, v),
+    removeItem: (k: string) => void map.delete(k),
+  };
+}
+
+describe("the flag that the cold open has been seen", () => {
+  it("is kept under the game's prefix, as coldOpen.seen", () => {
+    expect(SEEN_NAME).toBe("coldOpen.seen");
+    // The prefix keeps the game's former name on purpose: the browser's keys are stored under it (`identity.ts`).
+    expect(seenKey()).toBe("capesorrow.coldOpen.seen");
+  });
+
+  it("reads unset, is marked and cleared in the page's storage", () => {
+    const storage = memoryStorage();
+    const flag = createSeenFlag(storage);
+    expect(flag.seen()).toBe(false);
+    flag.mark();
+    expect(flag.seen()).toBe(true);
+    expect(storage.map.get("capesorrow.coldOpen.seen")).toBe("1");
+    // Another page on the same browser reads it.
+    expect(createSeenFlag(storage).seen()).toBe(true);
+    flag.clear();
+    expect(flag.seen()).toBe(false);
+    expect(storage.map.has("capesorrow.coldOpen.seen")).toBe(false);
+  });
+
+  it("is kept in memory for the page's life where there is no storage, or where it throws", () => {
+    const none = createSeenFlag(null);
+    expect(none.seen()).toBe(false);
+    none.mark();
+    expect(none.seen()).toBe(true);
+    const throwing = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); }, removeItem: () => { throw new Error("blocked"); } };
+    const flag = createSeenFlag(throwing);
+    expect(flag.seen()).toBe(false);
+    expect(() => flag.mark()).not.toThrow();
+    expect(flag.seen()).toBe(true);
+    flag.clear();
+    expect(flag.seen()).toBe(false);
+  });
+});
+
+describe("the placeholder for the director: the catch after a minute of play", () => {
+  it("fires once, on the step that reaches the time, and counts only time played", () => {
+    expect(PLACEHOLDER_CATCH_AFTER_S).toBe(60);
+    const trigger = placeholderTrigger();
+    let fired = 0;
+    // Under the opening's cover, and paused, nothing is counted.
+    for (let i = 0; i < 6000; i++) if (trigger.step(1 / 60, false)) fired++;
+    expect(fired).toBe(0);
+    for (let i = 0; i < 59 * 60; i++) if (trigger.step(1 / 60, true)) fired++;
+    expect(fired).toBe(0);
+    let at = -1;
+    for (let i = 0; i < 200; i++) {
+      if (trigger.step(1 / 60, true)) {
+        fired++;
+        at = i;
+      }
+    }
+    expect(fired).toBe(1);
+    expect(at).toBeGreaterThan(55);
+    expect(at).toBeLessThan(62);
+  });
+});
+
+/** A clock of timers run by hand. */
+function handTimers() {
+  const due: { ms: number; fn: () => void; off: boolean }[] = [];
+  return {
+    later: (ms: number, fn: () => void) => {
+      const t = { ms, fn, off: false };
+      due.push(t);
+      return () => void (t.off = true);
+    },
+    run: () => {
+      for (const t of due.splice(0)) if (!t.off) t.fn();
+    },
+    pending: () => due.filter((t) => !t.off).map((t) => t.ms),
+  };
+}
+
+describe("the catch (a placeholder until the clip)", () => {
+  it("writes the flag first, then holds the player, goes black with a short sound, and ends after a second of black", () => {
+    const log: string[] = [];
+    const timers = handTimers();
+    const c = createCatch({
+      markSeen: () => log.push("seen"),
+      hold: () => log.push("hold"),
+      dark: () => log.push("dark"),
+      sting: () => log.push("sting"),
+      later: timers.later,
+      end: () => log.push("end"),
+    });
+    expect(c.begun).toBe(false);
+    c.begin();
+    expect(c.begun).toBe(true);
+    expect(log).toEqual(["seen", "hold", "dark", "sting"]);
+    expect(CATCH_BLACK_MS).toBe(1000);
+    expect(timers.pending()).toEqual([CATCH_BLACK_MS]);
+    // Once begun, it is not begun again.
+    c.begin();
+    expect(log).toEqual(["seen", "hold", "dark", "sting"]);
+    timers.run();
+    expect(log).toEqual(["seen", "hold", "dark", "sting", "end"]);
+  });
+
+  it("never ends a session that has gone", () => {
+    const log: string[] = [];
+    const timers = handTimers();
+    const c = createCatch({ markSeen: () => undefined, hold: () => undefined, dark: () => undefined, sting: () => undefined, later: timers.later, end: () => log.push("end") });
+    c.begin();
+    c.dispose();
+    timers.run();
+    expect(log).toEqual([]);
+  });
+});
+
+/** A card that writes what is done to it. */
+function fakeCard(log: string[]): TitleCard & { click(): void; asked: boolean } {
+  let onClick: (() => void) | null = null;
+  const card = {
+    root: {} as HTMLElement,
+    asked: false,
+    show: () => void log.push("card"),
+    askClick: (on: boolean) => {
+      card.asked = on;
+      log.push(on ? "ask" : "unask");
+    },
+    fadeOut: () => void log.push("fade"),
+    remove: () => void log.push("removed"),
+    onClick: (fn: () => void) => {
+      onClick = fn;
+      return () => void (onClick = null);
+    },
+    click: () => onClick?.(),
+  };
+  return card;
+}
+
+/** A pointer whose lock is held or not as a test says. */
+function fakePointer(held: boolean): PointerHold & { set(on: boolean): void; requests: number } {
+  let on = held;
+  const fns: (() => void)[] = [];
+  return {
+    requests: 0,
+    request(this: { requests: number }) {
+      this.requests++;
+    },
+    held: () => on,
+    release: () => undefined,
+    onChange: (fn) => {
+      fns.push(fn);
+      return () => undefined;
+    },
+    set(next: boolean) {
+      on = next;
+      for (const fn of fns) fn();
+    },
+  };
+}
+
+/** The handle the shell launches the session with, run by hand: ready when the test says, engaged as the test says. */
+function fakeHandle(log: string[], engaged: () => boolean) {
+  let ready!: () => void;
+  const handle = {
+    ready: new Promise<void>((resolve) => (ready = resolve)),
+    cover: () => {
+      log.push("cover");
+      return () => void log.push("uncover");
+    },
+    engage: () => {
+      log.push("engage");
+      return Promise.resolve(engaged());
+    },
+  };
+  return { handle, ready: () => ready() };
+}
+
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+};
+
+describe("the hand-off: black, the title card, then the detective's session", () => {
+  it("covers the session under the card, and lets the card go once the session is ready and the controls have the mouse", async () => {
+    const log: string[] = [];
+    const card = fakeCard(log);
+    const pointer = fakePointer(true);
+    const ended = vi.fn();
+    const handOff = createHandOff({ card, pointer, ended });
+    handOff.begin();
+    expect(log).toEqual(["card"]);
+    expect(handOff.live()).toBe(true);
+    // The lock is still held across the swap: the card takes it so the old canvas's going does not lose it.
+    expect(pointer.requests).toBe(1);
+    expect(handOff.deferClipmap).toBe(false);
+    const { handle, ready } = fakeHandle(log, () => true);
+    handOff.launched(handle);
+    expect(log).toEqual(["card", "cover"]);
+    await settle();
+    // Nothing more until the session is ready.
+    expect(log).toEqual(["card", "cover"]);
+    ready();
+    await settle();
+    expect(log).toEqual(["card", "cover", "engage", "uncover", "fade"]);
+    expect(card.asked).toBe(false);
+    expect(ended).not.toHaveBeenCalled();
+  });
+
+  it("asks for a click when the lock was lost, and begins on it", async () => {
+    const log: string[] = [];
+    const card = fakeCard(log);
+    const pointer = fakePointer(true);
+    const handOff = createHandOff({ card, pointer });
+    handOff.begin();
+    // Escape (or the swap) lets the lock go while the card is up.
+    pointer.set(false);
+    expect(card.asked).toBe(true);
+    let lockedNow = false;
+    const { handle, ready } = fakeHandle(log, () => lockedNow);
+    handOff.launched(handle);
+    ready();
+    await settle();
+    // Ready, but the controls could not take the mouse: the card stays, asking.
+    expect(log.includes("fade")).toBe(false);
+    expect(card.asked).toBe(true);
+    lockedNow = true;
+    card.click();
+    await settle();
+    expect(log.slice(-3)).toEqual(["engage", "uncover", "fade"]);
+  });
+
+  it("a click before the session is ready takes the mouse for the card, and the session begins at ready", async () => {
+    const log: string[] = [];
+    const card = fakeCard(log);
+    const pointer = fakePointer(false);
+    const handOff = createHandOff({ card, pointer });
+    handOff.begin();
+    // The card asks for the lock as it goes up; a lock that was not held to move is refused, and only then is the click asked for.
+    expect(card.asked).toBe(false);
+    pointer.set(false);
+    expect(card.asked).toBe(true);
+    const { handle, ready } = fakeHandle(log, () => true);
+    handOff.launched(handle);
+    const before = pointer.requests;
+    card.click();
+    expect(pointer.requests).toBe(before + 1);
+    pointer.set(true);
+    expect(card.asked).toBe(false);
+    ready();
+    await settle();
+    expect(log.slice(-3)).toEqual(["engage", "uncover", "fade"]);
+  });
+
+  it("goes at once when the start fails or the page is left, and is told once", () => {
+    for (const how of ["failed", "end", "connectPanel"] as const) {
+      const log: string[] = [];
+      const ended = vi.fn();
+      const handOff = createHandOff({ card: fakeCard(log), pointer: fakePointer(true), ended });
+      handOff.begin();
+      handOff[how]();
+      expect(handOff.live()).toBe(false);
+      expect(log.includes("removed")).toBe(true);
+      handOff.end();
+      expect(ended).toHaveBeenCalledTimes(1);
+    }
+  });
+});
+
+/** The controller over two fake games, with its hand-off, its restart and its timers run by hand. */
+function controller(opts: { party?: boolean; storage?: Storage | null } = {}) {
+  const log: string[] = [];
+  const timers = handTimers();
+  let hooks: ColdOpenHooks | null = null;
+  const made: HandOffOpening[] = [];
+  const party = { on: opts.party ?? false };
+  const cold = createColdOpen<string>({
+    flag: createSeenFlag(opts.storage ?? null),
+    cold: (h) => {
+      hooks = h;
+      return "cold";
+    },
+    detective: "detective",
+    party: () => party.on,
+    handOff: () => {
+      const handOff = createHandOff({ card: fakeCard(log), pointer: fakePointer(true) });
+      made.push(handOff);
+      return handOff;
+    },
+    restart: () => log.push("restart"),
+    later: (fn) => void timers.later(0, fn),
+  });
+  return { cold, log, timers, party, made, hooks: () => hooks as ColdOpenHooks };
+}
+
+describe("the getter's choice of game", () => {
+  it("is the detective's before any Play", () => {
+    expect(controller().cold.game()).toBe("detective");
+  });
+
+  it("is the cold open on a device's first Play, alone", () => {
+    const { cold } = controller();
+    cold.played();
+    expect(cold.game()).toBe("cold");
+    // Read again (the shell reads it for the tier check and again at the launch): the same.
+    expect(cold.game()).toBe("cold");
+  });
+
+  it("is the detective's in a party", () => {
+    const { cold } = controller({ party: true });
+    cold.played();
+    expect(cold.game()).toBe("detective");
+  });
+
+  it("is the detective's on the second Play, once the catch has begun", () => {
+    const storage = memoryStorage();
+    const { cold, hooks, timers } = controller({ storage });
+    cold.played();
+    expect(cold.game()).toBe("cold");
+    hooks().catchBegun();
+    expect(storage.map.get("capesorrow.coldOpen.seen")).toBe("1");
+    hooks().end();
+    timers.run();
+    expect(cold.game()).toBe("detective");
+    cold.left();
+    cold.played();
+    expect(cold.game()).toBe("detective");
+    // And on a later visit to the page.
+    const again = controller({ storage }).cold;
+    again.played();
+    expect(again.game()).toBe("detective");
+  });
+
+  it("plays again on the next Play when the player left mid-scene, before the catch", () => {
+    const { cold } = controller();
+    cold.played();
+    cold.left();
+    expect(cold.game()).toBe("detective");
+    cold.played();
+    expect(cold.game()).toBe("cold");
+  });
+});
+
+describe("the hand-off's order", () => {
+  it("is the catch, then black, then the card, then the new session through the router, which gets the detective's game under the card", async () => {
+    const { cold, log, timers, hooks, made } = controller();
+    cold.played();
+    expect(cold.game()).toBe("cold");
+    const catchTimers = handTimers();
+    const c = createCatch({
+      markSeen: () => {
+        log.push("seen");
+        hooks().catchBegun();
+      },
+      hold: () => log.push("hold"),
+      dark: () => log.push("dark"),
+      sting: () => log.push("sting"),
+      later: catchTimers.later,
+      end: () => hooks().end(),
+    });
+    c.begin();
+    expect(log).toEqual(["seen", "hold", "dark", "sting"]);
+    // A second of black, then the end: the card goes up first, and the session is started again behind it.
+    catchTimers.run();
+    expect(log).toEqual(["seen", "hold", "dark", "sting", "card"]);
+    expect(cold.game()).toBe("detective");
+    timers.run();
+    expect(log).toEqual(["seen", "hold", "dark", "sting", "card", "restart"]);
+    // The shell asks for the new session's opening: the hand-off, once.
+    const opening = cold.opening();
+    expect(opening).toBe(made[0]);
+    expect(cold.opening()).toBeNull();
+    let ready!: () => void;
+    opening?.launched({
+      ready: new Promise<void>((resolve) => (ready = resolve)),
+      cover: () => {
+        log.push("cover");
+        return () => void log.push("uncover");
+      },
+      engage: () => {
+        log.push("engage");
+        return Promise.resolve(true);
+      },
+    });
+    ready();
+    await settle();
+    expect(log).toEqual(["seen", "hold", "dark", "sting", "card", "restart", "cover", "engage", "uncover", "fade"]);
+  });
+
+  it("ends once, whatever calls it again", () => {
+    const { cold, log, timers, hooks } = controller();
+    cold.played();
+    hooks().end();
+    hooks().end();
+    timers.run();
+    expect(log.filter((l) => l === "card")).toHaveLength(1);
+    expect(log.filter((l) => l === "restart")).toHaveLength(1);
+  });
+
+  it("lets a hand-off go when the page goes back to the title", () => {
+    const { cold, hooks, made } = controller();
+    cold.played();
+    hooks().end();
+    cold.left();
+    expect(made[0]?.live()).toBe(false);
+    expect(cold.opening()).toBeNull();
+  });
+});
+
+describe("the console's coldopen", () => {
+  afterEach(() => answerColdOpen(null));
+
+  it("is a view command with no argument, kept out of the address", () => {
+    expect(COLD_OPEN_COMMANDS.map((c) => c.name)).toEqual(["coldopen"]);
+    const spec = COLD_OPEN_COMMANDS[0]!;
+    expect(spec.kind).toBe("view");
+    expect(spec.validate([])).toBeNull();
+    expect(spec.validate(["now"])).not.toBeNull();
+    // Its value is its default, so the address never carries it (a page loaded from the address would play it again).
+    expect(spec.scriptValue?.([])).toBe(spec.defaultValue);
+  });
+
+  it("plays the scene again, alone, in a development build or under ?cmd=debug", () => {
+    const { cold, log, timers } = controller();
+    answerColdOpen(() => cold.replay());
+    expect(sayColdOpen(false)).toBe(COLD_OPEN_DEV_ONLY);
+    expect(cold.game()).toBe("detective");
+    expect(sayColdOpen(true)).toBeNull();
+    expect(cold.game()).toBe("cold");
+    timers.run();
+    expect(log).toEqual(["restart"]);
+  });
+
+  it("plays it whether or not it was seen, and never in a party", () => {
+    const seen = controller();
+    seen.cold.played();
+    seen.hooks().catchBegun();
+    seen.cold.left();
+    seen.cold.replay();
+    expect(seen.cold.game()).toBe("cold");
+    const party = controller({ party: true });
+    expect(party.cold.replay()).toBe(COLD_OPEN_NOT_IN_PARTY);
+    expect(party.cold.game()).toBe("detective");
+  });
+
+  it("says so where no page answers it", () => {
+    answerColdOpen(null);
+    expect(typeof sayColdOpen(true)).toBe("string");
+  });
+});
+
+describe("the title card", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is black, over everything, with the title in its two parts, and asks for a click only when told", () => {
+    const doc = installStandInDom();
+    const card = createTitleCard(asHtml(doc.body), doc as unknown as Document);
+    expect(doc.body.children.includes(card.root as never)).toBe(false);
+    card.show();
+    const root = card.root as unknown as { className: string; style: Record<string, string>; textContent: string };
+    expect(doc.body.children.includes(card.root as never)).toBe(true);
+    expect(root.className).toBe("cold-card");
+    expect(root.style.opacity).toBe("1");
+    expect(root.textContent).toContain(TITLE_LEAD);
+    expect(root.textContent).toContain(TITLE_NAME);
+    expect(root.textContent).not.toContain(CLICK_TO_BEGIN);
+    card.askClick(true);
+    expect(root.textContent).toContain(CLICK_TO_BEGIN);
+    card.askClick(false);
+    expect(root.textContent).not.toContain(CLICK_TO_BEGIN);
+    card.fadeOut();
+    expect(root.style.opacity).toBe("0");
+    expect(root.style.transition).toContain(`${CARD_FADE_MS}ms`);
+    card.remove();
+    expect(doc.body.children.includes(card.root as never)).toBe(false);
+  });
+
+  it("says its words from the words module", () => {
+    expect(CLICK_TO_BEGIN).toBe("Click to begin");
+  });
+});

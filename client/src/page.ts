@@ -5,6 +5,7 @@
  */
 import { registerGameWorker } from "@csarkosh/engine/game/gameWorkerLink";
 import { loadManifestUrl, readLoadManifest } from "@csarkosh/engine/game/loadManifest";
+import { afterNextPaint } from "@csarkosh/engine/game/paint";
 import { isMode, createModeKeeper } from "@csarkosh/engine/game/modeList";
 import type { LandingShell, PageGame, PageHost, PageSide } from "@csarkosh/engine/game/pageGame";
 import type { Route } from "@csarkosh/engine/game/router";
@@ -15,6 +16,12 @@ import type { AmbientAudio } from "@csarkosh/engine/game/ambientAudio";
 import type { GameSoundApi } from "./game/sound.js";
 import { EMPTY_GAME, WALK_MODES, type WalkClient, type WalkHost, type WalkRenderer } from "./game.js";
 import { creditsEntries } from "./game/credits.js";
+import { createColdOpen, type ColdOpen } from "./game/coldOpen/coldOpen.js";
+import { coldOpenGame } from "./game/coldOpen/coldGame.js";
+import { answerColdOpen } from "./game/coldOpen/coldOpenCommand.js";
+import { createHandOff } from "./game/coldOpen/handOff.js";
+import { createSeenFlag } from "./game/coldOpen/seenFlag.js";
+import { createTitleCard } from "./game/coldOpen/titleCard.js";
 import { renderLanding, type LandingHandle, type LandingPanel } from "./game/landing.js";
 import { titleStillUrl, titleVideoUrl } from "./game/titleAssets.js";
 import { landingModel, type LandingInput } from "./game/landingModel.js";
@@ -26,6 +33,14 @@ import { PORTASHTON_IDENTITY } from "./identity.js";
 import { WALK_PROTOCOL } from "./net.js";
 import { WORLD_WORKERS } from "./worldWorkers.js";
 import { createWalkWorld, type WalkState, type WalkWorld, type Walker } from "./sim.js";
+
+/** The cold open as the page holds it (`game/coldOpen/coldOpen.ts`): which game the shell's next launch is of. Made with the page's own side. */
+let coldOpen: ColdOpen<typeof EMPTY_GAME> | null = null;
+
+/** The game's address rendered again, as the router renders a route (the shell listens for `popstate`): the session goes and the next is launched. */
+function renderAgain(): void {
+  window.dispatchEvent(new PopStateEvent("popstate"));
+}
 
 /** Port Ashton's own of the page: made once by the shell, called at the page's own points. */
 export function createPortAshtonPage(h: PageHost): PageSide {
@@ -51,6 +66,19 @@ export function createPortAshtonPage(h: PageHost): PageSide {
   };
 
   /** What the title page shows of the shell as it stands now: a follower waits for the host, and Play says so while it loads. */
+  // The cold open: on a device's first Play, alone, the session is the cold open's; its end hands the page to the detective's.
+  const cold = createColdOpen({
+    flag: createSeenFlag(pageStorage()),
+    cold: coldOpenGame,
+    detective: EMPTY_GAME,
+    party: () => h.lobby !== null,
+    handOff: () => createHandOff({ card: createTitleCard(document.body), pointer: domPointer(document) }),
+    restart: renderAgain,
+    later: afterNextPaint,
+  });
+  coldOpen = cold;
+  answerColdOpen(() => cold.replay());
+
   function landingInput(): LandingInput {
     return {
       follower: h.lobby !== null && h.lobby.state.role === "client",
@@ -127,6 +155,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
       // Back on the title page during a load: the opening it started goes with the session.
       opening?.end();
       opening = null;
+      cold.left();
       // The still goes in first so the page paints above it; the film behind it fetches nothing
       // until the page has loaded, and never on save-data, a slow connection or reduced motion.
       titleLoop = createTitleLoop(container, titleStillUrl(), titleVideoUrl(), titleLoopEnv());
@@ -176,6 +205,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     // Play was pressed, inside its click: the title film hands its frame to the opening, which takes the mouse and
     // carries the page into the game.
     played() {
+      cold.played();
       const from = titleLoop?.handOver() ?? null;
       opening?.end();
       opening = makeOpening();
@@ -190,6 +220,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     // second start while one opening still plays) gets one of its own, with its own plan and counts, which asks for the
     // mouse at its first click.
     openingFor() {
+      const handOff = cold.opening();
+      if (handOff !== null) return handOff;
       if (opening !== null && opening.live() && !handed) {
         handed = true;
         return opening;
@@ -204,6 +236,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     muteChanged: () => undefined,
     // A visitor turned away is shown the engine's page; the landing page held goes first.
     turnedAway() {
+      cold.left();
       landing = null;
       titleLoop?.stop();
       opening?.end();
@@ -219,7 +252,10 @@ export function createPortAshtonPage(h: PageHost): PageSide {
 }
 
 export const PORTASHTON_PAGE: PageGame<WalkWorld, WalkState, Walker, WalkRenderer, AmbientAudio & GameSoundApi, WalkHud, WalkHost, WalkClient> = {
-  game: EMPTY_GAME,
+  /** Read by the shell at each launch: the cold open's game at a device's first Play, else the detective's (`game/coldOpen/coldOpen.ts`). */
+  get game() {
+    return coldOpen?.game() ?? EMPTY_GAME;
+  },
   side: createPortAshtonPage,
   identity: PORTASHTON_IDENTITY,
   /** The page for those turned away stands on no still (the title page has none), and credits the same works the Credits screen does. */

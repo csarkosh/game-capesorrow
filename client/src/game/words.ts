@@ -62,3 +62,10 @@ export const MAP_BUTTON_LABEL = "Map";
 
 /** The phone's search field when there is no destination. */
 export const MAP_SEARCH = "Search places";
+
+/** The title card after the cold open, under the title, when the mouse must be taken again before the game begins. */
+export const CLICK_TO_BEGIN = "Click to begin";
+/** What the console's `coldopen` says where it does nothing: a public build without `?cmd=debug`, a party, and a page with no cold open to play. */
+export const COLD_OPEN_DEV_ONLY = "coldopen plays only in a development build, or with ?cmd=debug in the address.";
+export const COLD_OPEN_NOT_IN_PARTY = "The opening is never played in a party.";
+export const COLD_OPEN_NO_PAGE = "There is no opening to play here.";

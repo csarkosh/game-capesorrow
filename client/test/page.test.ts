@@ -3,7 +3,8 @@ import { asHtml, installStandInDom, type StandInVideo } from "@csarkosh/engine/t
 import { createPortAshtonPage, PORTASHTON_PAGE } from "../src/page.js";
 import { PORTASHTON_IDENTITY } from "../src/identity.js";
 import { creditsEntries } from "../src/game/credits.js";
-import { WALK_MODES } from "../src/game.js";
+import { EMPTY_GAME, WALK_MODES } from "../src/game.js";
+import { TITLE_LOOK } from "../src/titleLook.js";
 
 /**
  * Port Ashton's page definition and its own of the page, as far as they can be held without a
@@ -100,6 +101,46 @@ describe("the page side before a title page is up", () => {
     expect(second?.live()).toBe(true);
     second?.end();
     vi.unstubAllGlobals();
+  });
+});
+
+describe("the session's game, as the shell reads it at each launch", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** A page side with a title page's shell around it: a party or none, and the page's storage. */
+  function sideWith(lobby: unknown, stored: Record<string, string> = {}) {
+    installStandInDom();
+    vi.stubGlobal("location", { href: "http://localhost:5174/", search: "" });
+    const map = new Map(Object.entries(stored));
+    vi.stubGlobal("localStorage", { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k) });
+    return createPortAshtonPage({ telemetry: { event: () => undefined }, lobby } as never);
+  }
+
+  it("is the detective's before Play", () => {
+    sideWith(null);
+    expect(PORTASHTON_PAGE.game).toBe(EMPTY_GAME);
+  });
+
+  it("is the cold open, in the title's look, at a device's first Play alone", () => {
+    const side = sideWith(null);
+    side.played();
+    const game = PORTASHTON_PAGE.game;
+    expect(game).not.toBe(EMPTY_GAME);
+    expect(game.look).toBe(TITLE_LOOK);
+    // The shell reads it again at the launch: the same game.
+    expect(PORTASHTON_PAGE.game).toBe(game);
+  });
+
+  it("is the detective's in a party", () => {
+    const side = sideWith({ state: { role: "host", members: [1, 2] } });
+    side.played();
+    expect(PORTASHTON_PAGE.game).toBe(EMPTY_GAME);
+  });
+
+  it("is the detective's at a Play once the cold open has been seen on this device", () => {
+    const side = sideWith(null, { "capesorrow.coldOpen.seen": "1" });
+    side.played();
+    expect(PORTASHTON_PAGE.game).toBe(EMPTY_GAME);
   });
 });
 

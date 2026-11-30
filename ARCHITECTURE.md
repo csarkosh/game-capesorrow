@@ -1140,7 +1140,8 @@ The title page plays a 30 second loop of the town seen from the sea at dusk, rec
 rented GPU machine and committed as `client/assets/video/title.mp4` with a still, `title.still.webp`. The game holds the
 settings that make it, and none of them changes play.
 
-- **The look and the windows are settings.** `client/src/film/titleLook.ts` is Port Ashton's look held at one hour a little
+- **The look and the windows are settings.** `client/src/titleLook.ts` (the title's, which the cold open is played in too;
+  `client/src/film/titleLook.ts` hands it on to the films) is Port Ashton's look held at one hour a little
   after sunset (the sun at -0.07), with one palette and no grades, a glow, and teal ridges that grow paler with distance.
   `TITLE_WINDOWS` is the lit windows' light: red, and the only warm colour in the frame. The town draws it through
   `townPartsWith({ windowLight, look })` (`client/src/game/town/townParts.ts`); `townParts`, which play uses, is
@@ -1195,6 +1196,39 @@ settings that make it, and none of them changes play.
   still and the video (`client/src/game/titleAssets.ts` finds them by glob; with no files it adds nothing). The video is
   fetched after the page has loaded, never on save-data, a slow connection or reduced motion, and it stops at Play and
   when a visitor is turned away.
+
+## The cold open
+
+A device's first Play, alone, starts a scene before the game proper: someone walking home from the bar at dusk in the
+rain, in the title's look. Its session is a game of its own; its end hands the page to the detective's ordinary session on
+the same town. The code is `client/src/game/coldOpen/`.
+
+- **Which game.** The shell reads the page definition's game at each launch, and `PORTASHTON_PAGE.game` is a getter
+  (`page.ts`). `coldOpen.ts` decides: the cold open's game from a Play on a device whose `capesorrow.coldOpen.seen` is not
+  set (`seenFlag.ts`; kept in memory where the page has no storage), with no party, until the scene ends or the page goes
+  back to the title; the detective's (`EMPTY_GAME`) at every other launch.
+- **The game** (`coldGame.ts`) is the empty game in the title's look (18:00, rain), its town drawn with the title's red
+  windows and no people (`townPartsWith({ ..., people: false })`: nobody outside or in the rooms, no walkers, so no
+  captions and no murmur), and a side whose clock is held (`walkSide(host, true)`).
+- **The world and the wire** (`coldWorld.ts`): the walk's, with the walker started in the street at the bar's door, facing
+  along the bar's street the way the ground climbs; no car in the world; and no press acted on, so no car's door and no
+  building's door opens. The renderer's first build is centred there too (`startOf`). The world's worker still prepares
+  the ground around the municipal building, which is downtown with the bar.
+- **The side** (`coldSide.ts`) has none of the detective's things: no hand, torch or watch (put down, and F and G not
+  listened for), no map (so Tab opens none), no line at a door, no lamp, and the interact and lamp bits taken out of every command.
+- **The catch** (`coldCatch.ts`) writes the seen flag as it begins, so a player who quits before it sees the scene again,
+  then holds the player, goes black with a short sound, and ends the scene a second later. Until the creature's director
+  exists it begins after a minute of play (`PLACEHOLDER_CATCH_AFTER_S`, counted only while the controls are engaged). From
+  the catch on the side holds the frame, so no renderer is swapped under the black.
+- **The hand-off** (`handOff.ts`, `titleCard.ts`). The scene's end puts up a title card over black in the document's body:
+  the title in the title page's type, and "Click to begin" when the pointer's lock was lost. The card asks for the lock as
+  it goes up, which moves a held lock off the old canvas, so the session's going does not lose it. Once the card has been
+  painted the page renders the game's address again (a `popstate`, the router's own path): the shell lets the cold open's
+  session go and launches the detective's on the same token, asking the page for its opening, which is the card. The card
+  covers the session until it is ready; the session's controls then take the mouse (or a click does), the cover lifts and
+  the card fades off the live game.
+- **The console's `coldopen`** plays it again, alone, whether or not it was seen, in a development build or under
+  `?cmd=debug` (`coldOpenCommand.ts`, answered by `walkSide` in every session). It is never written to the address.
 
 ## Hosting
 
