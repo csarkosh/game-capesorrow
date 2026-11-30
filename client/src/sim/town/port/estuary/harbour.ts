@@ -64,6 +64,8 @@ export const ESTUARY_HARBOUR = {
   JETTY_DEPTH: 2,
   /** A yard item keeps this far from the berth's apron strip, and from the siding's line. */
   BERTH_STRIP: 14,
+  /** The terminal yard's pad begins this far landward of the berth's line, so that its bank (the ground's `PAD_BANK`, the fill's own 6 m) ends at the berth and never lies on the water: the berth's own fill holds the level (the quay's) from the line to this far. */
+  PAD_KEEP: 6,
   SIDING_KEEP: 6,
 } as const;
 
@@ -472,8 +474,8 @@ export function planEstuaryHarbour(input: HarbourInput, rng: Rng): HarbourOut {
     const xa = Math.min(tm.berth.a.x, tm.berth.b.x);
     const xb = Math.max(tm.berth.a.x, tm.berth.b.x);
     void alongX;
-    // A level pad under the whole of the terminal: from the berth's line to the yard's far edge, at the quay's height.
-    pads.push({ use: "terminal yard", x0: tm.yard.x0, x1: tm.yard.x1, z0: Math.min(berthZ, tm.yard.z1, tm.yard.z0), z1: Math.max(berthZ, tm.yard.z1, tm.yard.z0), level: QUAY_HEIGHT });
+    // A level pad under the whole of the terminal: from `PAD_KEEP` landward of the berth's line (the berth's fill is the quay's level to there) to the yard's far edge, at the quay's height. THE record the ground reads (`estuaryPads.ts`).
+    pads.push({ use: "terminal yard", x0: tm.yard.x0, x1: tm.yard.x1, z0: Math.min(berthZ + I * E.PAD_KEEP, tm.yard.z1, tm.yard.z0), z1: Math.max(berthZ + I * E.PAD_KEEP, tm.yard.z1, tm.yard.z0), level: QUAY_HEIGHT });
     // The elevator of a grain port: a headhouse and its silos, as near the berth as the lots leave room, and its spout at the berth.
     if (handles === "grain") {
       let best: { c: Vec; d: number } | null = null;

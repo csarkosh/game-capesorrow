@@ -12,7 +12,7 @@ import { DRY_BLEND, ESTUARY_WINDOW, FLOOR_FAR_FROM, FLOOR_FAR_TO, FLOOR_U_FROM, 
 import { PLANE_FLAT, PLANE_HILL_BLEND } from "../../src/sim/town/estuaryPlane.js";
 import { padsOf } from "../../src/sim/town/estuaryPads.js";
 import { fillWindowD } from "../../src/sim/town/fill.js";
-import { townGroundD } from "../../src/sim/town/ground.js";
+import { liftedFill, townGroundD } from "../../src/sim/town/ground.js";
 import { shapeD } from "../../src/sim/town/place.js";
 import { planFor } from "../../src/sim/town/planFor.js";
 import { siteFor } from "../../src/sim/town/siteFor.js";
@@ -132,7 +132,7 @@ describe("the made ground on the estuary", () => {
     for (const seed of ALL.slice(0, 12)) {
       const site = siteFor(seed);
       const e = site.estuary!;
-      const pads = padsOf(seed, planFor(seed), site);
+      const pads = padsOf(planFor(seed));
       for (let i = 8; i < e.waterN.length - 30; i += 3) {
         const xf = e.x0 + i * e.step;
         if (xf < FLOOR_U_TO + 80) continue;
@@ -183,7 +183,7 @@ describe("the made ground on the estuary", () => {
           // The estuary's water between its waterlines, and the channel through the beach where the valley's ground is under the sea.
           if (xf < e.x0 ? Math.abs(z) >= 75 : z >= e.waterN[i]! || z <= e.waterS[i]!) continue;
           if (valleyGroundAt(seed, x, zw).h >= 0) continue;
-          if (plan.fill.length > 0 && fillWindowD(plan.fill, xf, z).v > 0.001) continue;
+          if (plan.fill.length > 0 && fillWindowD(liftedFill(plan), xf, z).v > 0.001) continue;
           // The railroad's bed fades into its trestle over `TRESTLE_RAMP`, and the span's ends are found on a 4 m scan: within the bed's reach of the line there, the bank of the bed's ramp may stand a few centimetres over water that is a few metres from the span.
           if (Math.abs(x - railCenterX(seed, zw)) < RAIL_REACH && trestleNear(seed, zw - TRESTLE_RAMP - 4, zw + TRESTLE_RAMP + 4)) continue;
           checked++;

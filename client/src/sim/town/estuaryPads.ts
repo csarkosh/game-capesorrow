@@ -1,32 +1,23 @@
 /**
- * The level pads of the working bank: the terminal's yard and the mill's site are graded flat, as a port's are, each to one height over its polygon and falling back to the
+ * The level pads of the working bank: the terminal's yard and the mill's site are graded flat, as a port's are, each to one height over its rectangle and falling back to the
  * ground beyond over `PAD_BANK` metres (the quay wall's own width, `fill.ts`). On the bank away from the road inland the made ground has no plane under it (the valley's flats
- * are the ground, 3 to 9 m over the sea rising a percent or two): a pad is what the plan's yard and mill block stand on level, a cut into the flats on the landward side
+ * are the ground, 3 to 9 m over the sea rising a percent or two): a pad is what the port's yard, mill and tanks stand on level, a cut into the flats on the landward side
  * and, at the quay, the made ground's own fill.
  *
- * A pad is read off the plan: a block of the company's plat with no cell of its own that is the terminal's yard (a `waterfront` block on the bank that is not the road's) or
- * the mill's site (`mill`); its height is the mean of the valley's own ground over its polygon, held between `PAD_LEAST` and `PAD_MOST` above the quay's height. The window
- * is `fill.ts`'s (the product, over a convex polygon's edges, of a smooth step of the signed distance to the edge), so its gradient is exact.
+ * THE ONE SOURCE OF TRUTH for a pad's rectangle and level is the plan's own record, `plan.harbour.pads` (`port/estuary/harbour.ts`: the terminal's yard from the berth's line to the yard's
+ * far edge at the quay's height, so that the apron, the berth's fill and the yard are one level; the mill's block box at the mean of the site's grid there, held no lower
+ * than the quay). The ground reads that record and never works a level or a rectangle out again; the drawing of the port reads the same record. The window is `fill.ts`'s (the product, over a
+ * convex polygon's edges, of a smooth step of the signed distance to the edge), so its gradient is exact.
  *
  * Simulation code: `+ - * /`, `floor`, `min`, `max`, `sqrt`, `abs` only.
  */
-import { COVE_Z } from "@csarkosh/engine/sim/olympic";
 import { FILL, fillWindowIntoFull, QUAY_BANK, type FillArea } from "./fill.js";
-import { orient } from "./geom.js";
-import { QUAY_HEIGHT } from "./levels.js";
-import { siteGround } from "./siteGround.js";
-import type { TownSite } from "./site.js";
 import type { TownPlan } from "./types.js";
 
 /** The pad's bank at its edge: the fill's own width, metres. */
 export const PAD_BANK = QUAY_BANK;
-/** A pad stands at least this far over the quay's height and at most this far, metres: the yard sits on the quay's level, where the flats under it rise to meet the fill behind the wall. */
-export const PAD_LEAST = 0.3;
-export const PAD_MOST = 2;
-/** The samples of the mean height are laid every this many metres over the polygon's box. */
-export const PAD_SAMPLE = 20;
 
-export const PADS_TUNABLES: Readonly<Record<string, number>> = { PAD_BANK, PAD_LEAST, PAD_MOST, PAD_SAMPLE };
+export const PADS_TUNABLES: Readonly<Record<string, number>> = { PAD_BANK };
 
 /** A level pad: a convex counter-clockwise polygon of the site's frame, the height its top stands at (the world's, the sea 0), and the one-polygon area the window is read through. */
 export type Pad = { readonly polygon: FillArea["polygon"]; readonly h: number; readonly areas: readonly FillArea[]; readonly box: { readonly x0: number; readonly z0: number; readonly x1: number; readonly z1: number } };
@@ -50,42 +41,21 @@ export function padWindowInto(pad: Pad, xf: number, zr: number): void {
 
 const PADS = new WeakMap<TownPlan, readonly Pad[]>();
 
-/** The pads of a plan on its site (none where the site has no estuary), made once. */
-export function padsOf(seed: number, plan: TownPlan, site: TownSite): readonly Pad[] {
+/** The pads of a plan (none where the harbour records none: the open coast's), made once from `plan.harbour.pads`, each rectangle as the counter-clockwise polygon the window reads. */
+export function padsOf(plan: TownPlan): readonly Pad[] {
   const hit = PADS.get(plan);
   if (hit !== undefined) return hit;
-  const est = site.estuary;
   const out: Pad[] = [];
-  if (est !== undefined) {
-    for (const b of plan.blocks) {
-      if (b.cell !== null || b.plat !== "company") continue;
-      let cz = 0;
-      for (const p of b.polygon) cz += p.z / b.polygon.length;
-      const onRoadBank = (cz - est.axisZ) * est.road.side > 0;
-      if (!(b.district === "mill" || (b.district === "waterfront" && !onRoadBank))) continue;
-      const polygon = orient(b.polygon);
-      let x0 = Infinity;
-      let z0 = Infinity;
-      let x1 = -Infinity;
-      let z1 = -Infinity;
-      for (const p of polygon) {
-        x0 = Math.min(x0, p.x);
-        z0 = Math.min(z0, p.z);
-        x1 = Math.max(x1, p.x);
-        z1 = Math.max(z1, p.z);
-      }
-      let sum = 0;
-      let n = 0;
-      for (let x = x0 + PAD_SAMPLE / 2; x < x1; x += PAD_SAMPLE) {
-        for (let z = z0 + PAD_SAMPLE / 2; z < z1; z += PAD_SAMPLE) {
-          sum += siteGround(seed, site.anchor.x + x, COVE_Z + z).h;
-          n++;
-        }
-      }
-      const mean = n > 0 ? sum / n : QUAY_HEIGHT;
-      const h = Math.max(QUAY_HEIGHT + PAD_LEAST, Math.min(QUAY_HEIGHT + PAD_MOST, mean));
-      out.push({ polygon, h, areas: [{ polygon }], box: { x0: x0 - PAD_BANK, z0: z0 - PAD_BANK, x1: x1 + PAD_BANK, z1: z1 + PAD_BANK } });
-    }
+  for (const r of plan.harbour.pads) {
+    // (The tank farm's pad is a record for the drawing and the map: its box stands at the highway's junction, where the engine's embankment and the estuary's windows hold the ground, and the tanks stand on it as it is.)
+    if (r.use === "tank farm") continue;
+    const polygon = [
+      { x: r.x0, z: r.z0 },
+      { x: r.x1, z: r.z0 },
+      { x: r.x1, z: r.z1 },
+      { x: r.x0, z: r.z1 },
+    ];
+    out.push({ polygon, h: r.level, areas: [{ polygon }], box: { x0: r.x0 - PAD_BANK, z0: r.z0 - PAD_BANK, x1: r.x1 + PAD_BANK, z1: r.z1 + PAD_BANK } });
   }
   PADS.set(plan, out);
   return out;

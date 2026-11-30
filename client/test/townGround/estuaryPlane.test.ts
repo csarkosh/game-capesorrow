@@ -138,17 +138,24 @@ describe("the estuary plane", () => {
 });
 
 describe("the level pads", () => {
-  it("are one for each terminal yard and mill site on the industrial bank, level and over the dry ground", () => {
+  it("are the plan's own record, one source of truth: each rectangle and level of `plan.harbour.pads`, level and over the dry ground", () => {
     let total = 0;
     for (const seed of ALL_SEEDS) {
       const site = siteFor(seed);
       const plan = planFor(seed);
-      const pads = padsOf(seed, plan, site);
-      const yards = plan.blocks.filter((b) => b.cell === null && b.plat === "company" && (b.district === "mill" || b.district === "waterfront") && (b.polygon.reduce((s, p) => s + p.z, 0) / b.polygon.length - site.estuary!.axisZ) * site.estuary!.road.side < 0);
-      expect(pads.length, `seed ${seed}`).toBe(yards.length);
-      for (const pad of pads) {
-        expect(pad.h).toBeGreaterThanOrEqual(QUAY);
-        expect(pad.h).toBeLessThanOrEqual(QUAY + 2.01);
+      const pads = padsOf(plan);
+      // (The tank farm's pad is a record the ground does not lay: it stands at the highway's junction.)
+      const rec = plan.harbour.pads.filter((r) => r.use !== "tank farm");
+      expect(pads.length, `seed ${seed}`).toBe(rec.length);
+      for (let k = 0; k < pads.length; k++) {
+        const pad = pads[k]!;
+        const r = rec[k]!;
+        // (The ground never works a level or a rectangle out again: it is the record's.)
+        expect(pad.h, `seed ${seed} ${r.use}`).toBe(r.level);
+        expect(pad.polygon.map((p) => [p.x, p.z]), `seed ${seed} ${r.use}`).toEqual([[r.x0, r.z0], [r.x1, r.z0], [r.x1, r.z1], [r.x0, r.z1]]);
+        expect(r.level).toBeGreaterThanOrEqual(QUAY);
+        // The pad is never lower than the quay's level and the terminal's yard is the quay's level exactly.
+        if (r.use === "terminal yard") expect(r.level).toBe(QUAY);
         // The ground in the middle of the pad is the pad's height, exactly, and a pad's bank is PAD_BANK wide.
         const c = pad.polygon.reduce((s, p) => ({ x: s.x + p.x / pad.polygon.length, z: s.z + p.z / pad.polygon.length }), { x: 0, z: 0 });
         const x = site.anchor.x + c.x;
@@ -175,7 +182,7 @@ describe("the level pads", () => {
     let n = 0;
     for (const seed of ALL_SEEDS.filter((_, i) => i % 4 === 0)) {
       const site = siteFor(seed);
-      for (const pad of padsOf(seed, planFor(seed), site)) {
+      for (const pad of padsOf(planFor(seed))) {
         for (let k = 0; k < 40; k++) {
           const xf = pad.box.x0 + rnd() * (pad.box.x1 - pad.box.x0);
           const zf = pad.box.z0 + rnd() * (pad.box.z1 - pad.box.z0);

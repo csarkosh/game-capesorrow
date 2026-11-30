@@ -206,7 +206,7 @@ export const ESTUARY_FILL_OVER = 19;
 
 /** What the made ground declares of itself for the level id: every constant that shapes it. */
 export const GROUND_TUNABLES: Readonly<Record<string, number>> = {
-  TOWN_GROUND: 13,
+  TOWN_GROUND: 14,
   ...ESTUARY_GROUND_TUNABLES,
   ...PLANE_TUNABLES,
   ...PADS_TUNABLES,
@@ -269,14 +269,22 @@ const NO_FILL: readonly FillArea[] = [];
  * apron's deck, which stands over it (nothing shows of it), and the bank begins beyond the street's surface. Where the plan has no estuary the fill is the plan's.
  */
 const LIFTED = new WeakMap<TownPlan, readonly FillArea[]>();
-function liftedFill(plan: TownPlan): readonly FillArea[] {
+export function liftedFill(plan: TownPlan): readonly FillArea[] {
   const hit = LIFTED.get(plan);
   if (hit !== undefined) return hit;
   let out: readonly FillArea[] = plan.fill;
   if (plan.quays.length > 0 && plan.fill.length > 0 && planIsEstuary(plan)) {
-    const sx = plan.quay.seaward.x;
-    const sz = plan.quay.seaward.z;
     out = plan.fill.map((area) => {
+      // (Each piece is lifted seaward of the quay it lies along: the terminal's berth is a quay of its own, `plan.quays[1]`, whose sea is the other way.)
+      let cx = 0;
+      let cz = 0;
+      for (const p of area.polygon) {
+        cx += p.x / area.polygon.length;
+        cz += p.z / area.polygon.length;
+      }
+      const quay = quayNear(plan, cx, cz);
+      const sx = quay.seaward.x;
+      const sz = quay.seaward.z;
       let top = -Infinity;
       for (const p of area.polygon) top = Math.max(top, p.x * sx + p.z * sz);
       return { polygon: area.polygon.map((p) => (p.x * sx + p.z * sz >= top - 0.05 ? { x: p.x + sx * FILL_LIP, z: p.z + sz * FILL_LIP } : p)) };
@@ -310,7 +318,7 @@ function contextOf(seed: number): Context {
         z1 = Math.max(z1, p.z + QUAY_BANK);
       }
     }
-    c = { plan, site, spline: shoreSplineOf(site), fill, fillBox: { x0, z0, x1, z1 }, est: estuaryGroundOf(site), pads: padsOf(seed, plan, site) };
+    c = { plan, site, spline: shoreSplineOf(site), fill, fillBox: { x0, z0, x1, z1 }, est: estuaryGroundOf(site), pads: padsOf(plan) };
     CONTEXTS.set(seed, c);
   }
   return c;
@@ -713,7 +721,7 @@ function padsInto(pads: readonly Pad[], xf: number, zr: number, dV: number, dDx:
 }
 
 /** The quay of the plan nearest a point of the site's frame (the downtown's first): what a fill off the road's bank rises from. */
-function quayNear(plan: TownPlan, xf: number, zr: number): TownPlan["quay"] {
+export function quayNear(plan: TownPlan, xf: number, zr: number): TownPlan["quay"] {
   let best = plan.quay;
   let bestD = Infinity;
   for (const q of plan.quays) {

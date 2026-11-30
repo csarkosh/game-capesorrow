@@ -3,7 +3,7 @@ import "../../src/terrain.js";
 import { COVE_Z, SEA_LEVEL } from "@csarkosh/engine/sim/olympic";
 import { QUAY_BANK, fillWindowD, townFillFor, type FillArea } from "../../src/sim/town/fill.js";
 import { townCover } from "../../src/sim/town/clearing.js";
-import { QUAY, townGroundD } from "../../src/sim/town/ground.js";
+import { ESTUARY_FILL_RISE, QUAY, quayNear, townGroundD } from "../../src/sim/town/ground.js";
 import { shoreSplineOf, shoreXAt } from "../../src/sim/town/shoreSpline.js";
 import { planFor } from "../../src/sim/town/planFor.js";
 import { siteFor } from "../../src/sim/town/siteFor.js";
@@ -289,7 +289,14 @@ describe("the plan's fill in the ground", () => {
             if (c.ground.h >= SEA_LEVEL) continue;
             // (The made ground alone, before the streets are cut into it: the front street lies over this strip.)
             const m = townGroundD(seed, x, z, c.u, c.uDz, c.ground);
-            expect(m.h, `seed ${seed} at ${xf.toFixed(1)}, ${zf.toFixed(1)}`).toBeCloseTo(QUAY, 5);
+            // (Seaward of its quay's line the fill stands at QUAY; landward of it the ground rises from QUAY toward the flats, by at most `ESTUARY_FILL_RISE` (`ESTUARY_FILL_OVER` metres on), which the berth's fill, over a shallow shore, shows.)
+            const quay = quayNear(planFor(seed), xf, zf);
+            const dLand = -((xf - quay.a.x) * quay.seaward.x + (zf - quay.a.z) * quay.seaward.z);
+            if (dLand <= 0) expect(m.h, `seed ${seed} at ${xf.toFixed(1)}, ${zf.toFixed(1)}`).toBeCloseTo(QUAY, 5);
+            else {
+              expect(m.h, `seed ${seed} at ${xf.toFixed(1)}, ${zf.toFixed(1)}`).toBeGreaterThanOrEqual(QUAY - 1e-5);
+              expect(m.h, `seed ${seed} at ${xf.toFixed(1)}, ${zf.toFixed(1)}`).toBeLessThanOrEqual(QUAY + ESTUARY_FILL_RISE + 1e-5);
+            }
             seaward++;
             seedSeaward++;
           }

@@ -338,7 +338,8 @@ describe("the town's made ground", () => {
         const r = inlandRoadAt(seed, 0, x);
         if (r === null) continue;
         const rd = (r.centreZ - COVE_Z - est.axisZ) * sg;
-        for (const off of [-20, -8, 0, 6, 18]) {
+        // (Within `PLANE_FLAT` (10 m) of the road's centre, where the plane is whole: past it the hill's own ground is blended in over `PLANE_HILL_BLEND`, and once the port's blocks cover that blend a point 18 m off is no longer the plane.)
+        for (const off of [-20, -8, 0, 6, 9]) {
           const z = COVE_Z + est.axisZ + sg * (rd + off);
           if (cover(seed, x, z) < 1) continue;
           const plane = estuaryPlaneD(seed, x, z);
