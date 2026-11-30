@@ -20,6 +20,8 @@ import {
   type Bridge, type SpanSource,
 } from "../../src/sim/town/bridgeDeck.js";
 import { HULL_RADIUS } from "../../src/sim/town/hull.js";
+import { planFor } from "../../src/sim/town/planFor.js";
+import { CURB_OUT } from "../../src/sim/town/streetField.js";
 import { SEEDS } from "../town/sites.js";
 
 const GAME_SEED = 20261121;
@@ -228,6 +230,7 @@ describe("the bridge in the world", () => {
   const world = createWalkWorld(createForest(seed), true);
   const field = world.ground as GroundField;
   const bridge = (worldSpans(seed)[0]) as Bridge;
+  const routeJunction = planFor(seed).junctions.filter((j) => j.kind === "highway" && Math.abs(j.z - bridge.zA) < 30).map((j) => ({ z: j.z, mouth: Math.max(...j.legs.map((l) => l.mouth)) + 1 }))[0] ?? { z: 0, mouth: 0 };
 
   it("has the engine's grade line for its top and the engine's centre line for its middle", () => {
     expect(bridge.zB - bridge.zA).toBeGreaterThan(200);
@@ -244,6 +247,15 @@ describe("the bridge in the world", () => {
         const x = roadCenterX(seed, z) + u;
         const h = field.heightAt(x, z);
         const g = roadGradeAt(seed, z).h;
+        // The road inland leaves the highway at the span's end (the estuary layout's route street): within the mouth of that junction the
+        // street field lays the curb's return (up to a curb, CURB_OUT, over the grade line) on the bed's edge, as it does at every junction
+        // on the highway. The centre line and the far edge stay on the grade line within a centimetre, and the bed's edge within a curb.
+        const mouth = Math.abs(z - routeJunction.z) < routeJunction.mouth && u === 5.4;
+        if (mouth) {
+          expect(Math.abs(h - g), `z ${z.toFixed(1)} u ${u}`).toBeLessThan(CURB_OUT);
+          prev = null;
+          continue;
+        }
         expect(Math.abs(h - g), `z ${z.toFixed(1)} u ${u}`).toBeLessThan(0.01);
         if (prev !== null) expect(Math.abs(h - prev), `step at z ${z.toFixed(1)}`).toBeLessThan(0.01);
         prev = h;
