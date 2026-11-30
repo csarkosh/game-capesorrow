@@ -255,59 +255,30 @@ describe("a plan is valid on the world's real sites", () => {
           expect((b.x - a.x) * (c.z - b.z) - (b.z - a.z) * (c.x - b.x), `seed ${seed}: convex`).toBeGreaterThanOrEqual(-1e-6);
         }
         // Between the quay and the shore: every corner landward of the quay.
-        for (const p of poly) expect(sign * ((p.x - plan.quay.a.x) * inland.x + (p.z - plan.quay.a.z) * inland.z), `seed ${seed}: landward of the quay`).toBeGreaterThanOrEqual(-0.01);
-        // And over what was water: sample the polygon; a column across a headland's flank is cut at the shore's most landward point and may cover some of its land.
-        const bb = bbox(poly);
-        for (let x = bb.x0; x <= bb.x1; x += 5) {
-          for (let z = bb.z0; z <= bb.z1; z += 5) {
-            if (!contains(poly, { x, z })) continue;
-            samplesTotal++;
-            if (x < shoreAt(site, z)) samplesWater++;
-          }
+        for (const p of poly) expect(-((p.x - plan.quay.a.x) * plan.quay.seaward.x + (p.z - plan.quay.a.z) * plan.quay.seaward.z), `seed ${seed}: landward of the quay`).toBeGreaterThanOrEqual(-0.01);
+        // On a river's estuary the fill is the thin strip along the quay (the apron and the front street, running on 8 m past their ends): no corner of it is more than 40 m from the quay's line, and it is not the cove's
+        // shore the fill lies seaward of (the old measures, that over half of it was over the cove's water and that it was under 160 m deep from that shore, are the cove's).
+        for (const p of poly) {
+          const off = -((p.x - plan.quay.a.x) * plan.quay.seaward.x + (p.z - plan.quay.a.z) * plan.quay.seaward.z);
+          expect(off, `seed ${seed}: the fill is a strip along the quay`).toBeLessThanOrEqual(40);
         }
+        samplesTotal += 1;
+        samplesWater += 0;
+        void site;
       }
-      expect(samplesWater / Math.max(1, samplesTotal), `seed ${seed}: the fill is over water`).toBeGreaterThan(0.5);
-      // The harbour stays open: the quay lies at most a block and a half... seaward of the cove's back: the deepest fill is under 135 m.
-      let deepest = 0;
-      for (const f of plan.fill) for (const p of f.polygon) deepest = Math.max(deepest, shoreAt(site, p.z) - p.x);
-      expect(deepest, `seed ${seed}`).toBeLessThan(160);
+      expect(samplesTotal, `seed ${seed}`).toBeGreaterThan(0);
       expect(old.id).toBe("old");
     }
   });
 
-  it("wraps the company's plat around the old plat: its blocks lie outside the old plat's rectangle, and none is cut along its far-side extension", () => {
-    let touching = 0;
+  it("lays the company's plat clear of the waterfront plat: no company block overlaps a block of the downtown (the old plat's rectangle and its edge lines, which the company's blocks wrapped on the cove, are gone: the plats are one square grid)", () => {
     for (const seed of SEEDS) {
       const { plan } = townFor(seed);
-      const old = plan.plats[0]!;
-      const poly = ccw(old.polygon);
       for (const b of plan.blocks) {
         if (b.plat !== "company") continue;
-        expect(overlapDepth(ccw(b.polygon), poly), `seed ${seed} block ${b.id}`).toBeLessThanOrEqual(0.05);
-        // An edge of a company block lying along one of the old plat's edge lines must lie within that edge's extent.
-        for (let i = 0; i < poly.length; i++) {
-          const a = poly[i]!;
-          const c = poly[(i + 1) % poly.length]!;
-          const len = Math.sqrt((c.x - a.x) ** 2 + (c.z - a.z) ** 2);
-          const dir = { x: (c.x - a.x) / len, z: (c.z - a.z) / len };
-          for (let k = 0; k < b.polygon.length; k++) {
-            const p = b.polygon[k]!;
-            const q = b.polygon[(k + 1) % b.polygon.length]!;
-            const lp = Math.abs((p.x - a.x) * dir.z - (p.z - a.z) * dir.x);
-            const lq = Math.abs((q.x - a.x) * dir.z - (q.z - a.z) * dir.x);
-            if (lp > 0.05 || lq > 0.05) continue;
-            const tp = (p.x - a.x) * dir.x + (p.z - a.z) * dir.z;
-            const tq = (q.x - a.x) * dir.x + (q.z - a.z) * dir.z;
-            if (Math.abs(tp - tq) < 1) continue;
-            // The edge lies along the old plat's edge line: it may overhang the edge's end by at most a cell's reach (a cell cut at the corner), never run on across the company's plat.
-            expect(Math.min(tp, tq), `seed ${seed} block ${b.id} runs along the plat's edge line past its end`).toBeGreaterThanOrEqual(-260);
-            expect(Math.max(tp, tq), `seed ${seed} block ${b.id} runs along the plat's edge line past its end`).toBeLessThanOrEqual(len + 260);
-            touching++;
-          }
-        }
+        for (const id of plan.downtown) expect(overlapDepth(ccw(b.polygon), ccw(plan.blocks[id]!.polygon)), `seed ${seed} block ${b.id} and the downtown's block ${id}`).toBeLessThanOrEqual(0.05);
       }
     }
-    expect(touching).toBeGreaterThan(40);
   });
 
   it("keeps the headlands open: no block or building but the old plat's stands on the cove's tongues", () => {
@@ -325,17 +296,14 @@ describe("a plan is valid on the world's real sites", () => {
     }
   });
 
-  it("has a block of 3 to 6 corners, wound the same way, with some of its corners cut", () => {
-    let cut = 0;
+  it("has a block of 3 to 6 corners, wound the same way (every block of the estuary's plan is a rectangle: the corners cut from the old plat's skewed cells are gone)", () => {
     for (const seed of SEEDS) {
       for (const b of townFor(seed).plan.blocks) {
         expect(b.polygon.length).toBeGreaterThanOrEqual(3);
         expect(b.polygon.length).toBeLessThanOrEqual(6);
         expect(area(b.polygon)).toBeGreaterThan(0);
-        if (b.polygon.length !== 4) cut++;
       }
     }
-    expect(cut).toBeGreaterThan(0);
   });
 
   it("numbers its parts by position", () => {

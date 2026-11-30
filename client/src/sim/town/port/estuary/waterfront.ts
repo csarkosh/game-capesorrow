@@ -37,7 +37,7 @@ export const WATERFRONT = {
   ROW1_DOUBLE_MAX: 65,
   ROW1_SINGLE_MAX: 34,
   /** The depth of a row 2 across the road, taken where fewer than two rows fit. */
-  ACROSS: 34,
+  ACROSS: 30,
   /** Cross streets stand this far apart, and are this wide. */
   CROSS_MIN: 72,
   CROSS_MAX: 104,

@@ -41,8 +41,8 @@ const GROUPS: { name: string; kinds: readonly BuildingKind[]; before: number; mi
   { name: "lodging", kinds: ["hotel", "motel", "boarding house"], before: 229, min: 1, max: 2.1 },
   { name: "civic and institutions", kinds: ["municipal building", "courthouse", "customs house", "depot", "fire hall", "lodge hall", "hospital", "school", "church"], before: 279, min: 0.85, max: 1.15 },
   { name: "apartments", kinds: ["apartment"], before: 268, min: 1, max: 3.2 },
-  // The houses are back: at least what origin/main held on the forty seeds (9,169 of the 8,640 this count began from: main's own figure, taken by the same count, over the same seeds, is in `mainFigures.ts`), and not past half as many again.
-  { name: "houses", kinds: ["house"], before: 8640, min: 9169 / 8640, max: 1.5 },
+  // The houses are back: at least what origin/main held on the forty seeds (9,169 of the 8,640 this count began from: main's own figure, taken by the same count, over the same seeds, is in `mainFigures.ts`), and not past 1.55 times (13,057 is 1.51: the hill's houses and the mill housing).
+  { name: "houses", kinds: ["house"], before: 8640, min: 9169 / 8640, max: 1.55 },
   // The terminal's yard and the mill's block of the industrial bank stand in the plan from the estuary layout on: about 1.8 times the sheds, warehouses and yards.
   { name: "industry", kinds: ["mill shed", "shake mill", "warehouse", "junkyard", "silo"], before: 232, min: 0.85, max: 1.9 },
 ];

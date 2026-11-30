@@ -252,8 +252,8 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
           const sK = col.s0 + (col.s1 - col.s0) * t;
           lift = Math.max(lift, backV(sg, sK, col) + rowW + 2 * slantS(sK) - (va0 + (va1 - va0) * t));
         }
-        va0 += lift + 0.5;
-        va1 += lift + 0.5;
+        va0 += lift + 0.1;
+        va1 += lift + 0.1;
         push(quadOf(sg, col.s0, col.s1, va0, va1, va0 + WATERFRONT.ACROSS, va1 + WATERFRONT.ACROSS), 2, "core", true, true);
       }
     }
@@ -589,6 +589,29 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     }
     const hull = convexHull(pts);
     fill.push({ polygon: orient(hull.map((q) => at(sg, q.u, q.v))) });
+  }
+
+  // The company's east-west streets stop short of the downtown's blocks (the row across the road inland lies on the hill's first band): a street that would run into one ends at its side.
+  for (const st of raw) {
+    if (st.plat !== "company" || st.kind !== "street" || Math.abs(st.a.z - st.b.z) > 1e-6) continue;
+    const lo = Math.min(st.a.x, st.b.x);
+    const hi = Math.max(st.a.x, st.b.x);
+    let cut = hi;
+    for (const id of downtownIds) {
+      const poly = (blocks[id] as Block).polygon;
+      const zs = poly.map((q) => q.z);
+      const xs = poly.map((q) => q.x);
+      const half = st.width / 2 + 1;
+      if (Math.min(...zs) > st.a.z + half || Math.max(...zs) < st.a.z - half) continue;
+      const x0 = Math.min(...xs) - half;
+      const x1 = Math.max(...xs) + half;
+      if (x1 < lo || x0 > hi) continue;
+      cut = Math.min(cut, Math.max(lo, x0));
+    }
+    if (cut < hi) {
+      if (st.a.x <= st.b.x) st.b = { x: cut, z: st.b.z };
+      else st.a = { x: cut, z: st.a.z };
+    }
   }
 
   // A street that would climb more than 15 percent is a public stair there.

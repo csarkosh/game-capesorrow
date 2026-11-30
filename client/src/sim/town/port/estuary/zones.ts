@@ -573,7 +573,8 @@ export function estuaryZones(site: TownSite, history: ZoneHistory, options: Zone
   const dtBack: Edge = dtRoadHere ? { line: "road", offset: -ROAD_CLEAR } : dt.backEdge;
   const dtBehind: Edge = dtRoadHere ? { line: "road", offset: ROAD_CLEAR } : { line: "axis", offset: dt.backEdge.offset + ROAD_CLEAR };
   const across = dt.segments.some((s) => s.columns.some((c) => c.across));
-  const dtFar: Edge = across ? { line: dtBehind.line, offset: dtBehind.offset + W.ACROSS } : dtBack;
+  // (The row across the road is laid a little clear of the road where it bends and slants, so its far edge is up to 4 m past the plain depth: the hill's band begins beyond that.)
+  const dtFar: Edge = across ? { line: dtBehind.line, offset: dtBehind.offset + W.ACROSS + 4 } : dtBack;
   const dtHill: Edge = across ? dtFar : dtBehind;
   const dx0 = dt.span.x0;
   const dx1 = dt.span.x1;
