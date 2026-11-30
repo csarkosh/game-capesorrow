@@ -150,6 +150,7 @@ describe("the town's arrays, every batch of three worlds", () => {
   // Version 25 (the downtown, built up) moved them: 155 meshes (37 flat), 1,596,633 vertices (the game's memory limit is 1,605,000), 844,132 triangles; they were 165 (40), 1,556,736 and 816,630.
   // The drawing's fixes after it (no parked vehicle where the ground cannot hold it, no heat pump inside an addition, cut marks joined and fanned without slivers, tarps clear of their bodies) moved them to 1,595,560 and 843,623.
   // Version 26 (the downtown built up, the strip at the town's end, the school and hospital on the hill) moved them: 152 meshes (37 flat), 1,718,961 vertices (the cap is 1,750,000), 922,657 triangles (after the corrective round: the downtown keeps the blocks the old plan's shops needed and its shops are built up and open); they were 155 (37), 1,593,401 and 842,522, and 152, 1,584,897 and 835,329 in the first round.
+  // `TOWN_GROUND` 13 (the estuary plane, and the road inland's segments that nothing fronts left to the streamed cells, `inlandRoadCells.ts`: 67 of the played world's 114) moved them: 247 meshes (67 flat), 2,353,931 vertices, 1,250,513 triangles (2,379,595 vertices before; the segments alone took 22,962 of the difference: the town's batches are still over the 1,750,000 pin, as they were).
   // Version 29 (the houses back, the downtown of ten blocks on the waterfront, the fill along the quay level, the mill housing) moved them: 251 meshes (71 flat), 2,379,595 vertices, 1,263,183 triangles; they were 231 (66), 1,963,030 and 1,058,101 at version 28 (the houses at 125), and 157 (37), 1,714,035 and 920,657 on origin/main. The town's batches are over their budgets (170 meshes, 1,750,000 vertices) and `has no more than a hundred and seventy meshes` stays red until the owner decides the levers.
   // Version 27 (the town beside a river's mouth: the old plat off the mouth, no block on the water, fewer blocks and buildings) moved them: 136 meshes (33 flat), 1,536,281 vertices, 826,928 triangles; they were 157 (37), 1,714,035 and 920,657 (the cap is 1,750,000).
   it("has stable counts for world seed 20261121", () => {
@@ -162,7 +163,7 @@ describe("the town's arrays, every batch of three worlds", () => {
       if (b.layer === "flat") flat++;
     }
     console.log(`town ${GAME_SEED}: ${townFor(GAME_SEED).length} meshes (${flat} flat), ${vertices} vertices, ${triangles} triangles`);
-    expect({ meshes: townFor(GAME_SEED).length, flat, vertices, triangles }).toEqual({ meshes: 251, flat: 71, vertices: 2379595, triangles: 1263183 });
+    expect({ meshes: townFor(GAME_SEED).length, flat, vertices, triangles }).toEqual({ meshes: 247, flat: 67, vertices: 2353931, triangles: 1250513 });
   });
 });
 
