@@ -41,9 +41,11 @@ export const SIZING = {
    * the business doors of the downtown stand near the water (at least 85 percent of them within 120 m of the quay's line) and the nightlife's front street is not matched by a second shopping street at the back.
    */
   REAR_APARTMENT: 70,
-  REAR_BOARDING: 10,
-  REAR_SHOP: 12,
-  REAR_OFFICE: 4,
+  REAR_BOARDING: 4,
+  REAR_SHOP: 10,
+  REAR_OFFICE: 2,
+  /** The row across the road is beyond the reach of the downtown's doors: the weight of a shop in it. */
+  ACROSS_SHOP: 12,
   TAVERN_TRADE_DOCK: 0.7,
   /** The highway strip's weights of a motel and a gas station among the kinds of a strip lot (they were 26 and 24). */
   STRIP_MOTEL: 16,

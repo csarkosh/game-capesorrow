@@ -40,8 +40,9 @@ const FT = 0.3048;
 
 /** Every authored number of this layout, metres. */
 export const ESTUARY_LAYOUT = {
-  /** The route's stations within this far of a street that crosses it are left out, so that a street meets one segment of the route, never the joint of two. */
-  CROSS_CLEAR: 24,
+  /** The route's station within this far of a street that crosses it is moved to `JOINT_AWAY` from the crossing, so that a street meets one segment of the route, never a joint. */
+  CROSS_CLEAR: 7,
+  JOINT_AWAY: 14,
   /** The route runs on this far past the last block that stands on its bank. */
   ROUTE_PAST: 90,
   /** A candidate block of the company's plat is at least this deep in its band, and a band is read every this many metres. */
@@ -161,7 +162,7 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
       push(quadOf(sg, col.s0, col.s1, v0a, v0a, v0b, v0b), 0, dockHere ? "dock" : "core", false, false);
       if (col.rows === 2) {
         const single = col.row1 === "single";
-        const cap = single ? WATERFRONT.ROW1_SINGLE_MAX : WATERFRONT.ROW1_DOUBLE;
+        const cap = single ? WATERFRONT.ROW1_SINGLE_MAX : WATERFRONT.ROW1_DOUBLE_MAX;
         const vb0 = Math.min(v1a + cap, backV(sg, col.s0, col));
         const vb1 = Math.min(v1a + cap, backV(sg, col.s1, col));
         push(quadOf(sg, col.s0, col.s1, v1a, v1a, vb0, vb1), 1, "core", single, !near);
@@ -441,20 +442,39 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     portRoad.push({ a: { x: roadAt(site, z), z }, b: { x: pr.x1, z }, width: pr.width, kind: "avenue", plat: "company", name: names.avenue });
   }
 
-  // The route: the engine's stations, left out within `CROSS_CLEAR` of every line a street crosses it on.
+  // The route: the engine's stations, a station within `CROSS_CLEAR` of a street's crossing moved clear of it.
   {
     let xEnd = 0;
     for (const b of blocks) if (meta[b.id]!.tag !== "old" || b.plat === "old") for (const p of b.polygon) xEnd = Math.max(xEnd, p.x);
     xEnd = Math.min(est.x0 + (est.road.z.length - 1) * est.step, xEnd + E.ROUTE_PAST);
     const crossings: number[] = [];
     for (let j = j0 - 2; j <= j1 + 2; j++) crossings.push(lineX(j));
+    for (const x of downtownCrossX) crossings.push(x);
     const pts: Vec[] = [{ x: est.road.startX, z: est.road.startZ }];
     for (let i = 0; i < est.road.z.length; i++) {
       const x = est.x0 + i * est.step;
       if (x <= est.road.startX + 4 || x > xEnd) continue;
-      if (crossings.some((c) => Math.abs(x - c) <= E.CROSS_CLEAR)) continue;
       pts.push({ x, z: est.road.z[i] as number });
     }
+    // A street meets one segment of the route, never a joint: the stations within `JOINT_AWAY` of a crossing are replaced by two points on the engine's line, that far from the crossing on each side.
+    const sorted = [...crossings].sort((p, q) => p - q);
+    let route = pts.slice();
+    for (const c of sorted) {
+      if (c - E.JOINT_AWAY <= (route[0] as Vec).x || c + E.JOINT_AWAY >= (route[route.length - 1] as Vec).x) continue;
+      const here = route.slice();
+      const at2 = (x: number): Vec => {
+        let k = 0;
+        while (k < here.length - 2 && (here[k + 1] as Vec).x < x) k++;
+        const q = here[k] as Vec;
+        const r = here[k + 1] as Vec;
+        return { x, z: q.z + ((r.z - q.z) * (x - q.x)) / (r.x - q.x) };
+      };
+      const lo = at2(c - E.JOINT_AWAY);
+      const hi = at2(c + E.JOINT_AWAY);
+      route = [...here.filter((p) => p.x < c - E.JOINT_AWAY - 0.5), lo, hi, ...here.filter((p) => p.x > c + E.JOINT_AWAY + 0.5)];
+    }
+    pts.length = 0;
+    pts.push(...route);
     for (let k = 0; k + 1 < pts.length; k++) raw.push({ a: pts[k] as Vec, b: pts[k + 1] as Vec, width: 2 * ROAD_CLEAR, kind: "route", plat: "old", name: routeName });
   }
 
@@ -543,12 +563,12 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
   };
   const streetsOut: Street[] = streets.map((st) => {
     if (st.kind !== "street" && st.kind !== "route") return st;
-    const shops = blocksOut.some((bl) => SHOPS.includes(bl.district) && edgeDist(bl.polygon, st.a, st.b) <= st.width / 2 + 1);
+    const shops = blocksOut.some((bl) => SHOPS.includes(bl.district) && edgeDist(bl.polygon, st.a, st.b) <= st.width / 2 + (st.kind === "route" ? 10 : 1));
     return shops ? { ...st, ...wayOf(st.kind, st.width, true) } : st;
   });
 
   // ---- The plats as records.
-  const lastBack = Math.max(...segs.flatMap((sg) => sg.columns.map((c) => v1a + (c.rows === 2 ? (c.row1 === "single" ? WATERFRONT.ROW1_SINGLE_MAX : WATERFRONT.ROW1_DOUBLE) : 0))));
+  const lastBack = Math.max(...segs.flatMap((sg) => sg.columns.map((c) => v1a + (c.rows === 2 ? (c.row1 === "single" ? WATERFRONT.ROW1_SINGLE_MAX : WATERFRONT.ROW1_DOUBLE_MAX) : 0))));
   const platOld: Plat = {
     id: "old",
     name: `${names.claimant}'s plat`,

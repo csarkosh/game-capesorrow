@@ -52,13 +52,15 @@ function atOk(d: TradeDef, cls: string): boolean {
 }
 
 /** A trade for a bay open today, or null if none will do. `counts` holds how many of each the town already has (to hold each trade's cap). */
-export function pickTrade(rng: Rng, ctx: BizCtx, cls: string, district: string, width: number, counts: Readonly<Record<string, number>>): Trade | null {
+export function pickTrade(rng: Rng, ctx: BizCtx, cls: string, district: string, width: number, counts: Readonly<Record<string, number>>, facing = 0): Trade | null {
   const di = districtIndex(district);
   const items: (readonly [Trade, number])[] = [];
   for (const d of TRADES) {
     if (d.until !== null || d.w < 2 || !atOk(d, cls)) continue;
     if ((counts[d.id] ?? 0) >= d.cap) continue;
-    const w = d.w * d.mul[di]! * fit(d, width) * allowed(ctx, d);
+    // `facing` is how far the front looks toward the water (1) or away from it (-1), on an estuary (0 elsewhere): the nightlife stands on the water's side.
+    const night = d.id === "tavern" ? (facing > 0.5 ? 3 : facing < -0.5 ? 0.05 : 1) : 1;
+    const w = d.w * d.mul[di]! * fit(d, width) * allowed(ctx, d) * night;
     if (w > 0) items.push([d.id, w]);
   }
   if (items.length === 0) return null;

@@ -23,8 +23,10 @@ import { LOT_RULES } from "./port/rules.js";
 import { planUses } from "./port/business/index.js";
 import type { BizInput } from "./port/business/ctx.js";
 
-/** The lot widths of a downtown on an estuary, metres: 25, 30 and 40 ft. */
-const DOWNTOWN_WIDTHS: readonly number[] = [7.62, 7.62, 9.14, 9.14, 12.19];
+/** The lot widths of a downtown on an estuary, metres: 20, 25, 30 and 40 ft. */
+const DOWNTOWN_WIDTHS: readonly number[] = [6.1, 6.1, 6.1, 7.62, 9.14, 12.19];
+/** ... and of the row across the road, which is flats: no 20 ft lot. */
+const ACROSS_WIDTHS: readonly number[] = [7.62, 9.14, 9.14, 12.19];
 
 export type Streams = {
   readonly history: Rng;
@@ -68,7 +70,7 @@ const PORT: Recipe = {
   lotRule: (block, meta) => {
     const rule0 = LOT_RULES[block.district];
     // The downtown of an estuary is built on 25 and 30 ft lots (a 40 ft one now and then, the 50 ft held to 40): its fronts are many and narrow.
-    const rule = meta.along === "u" && (block.district === "core" || block.district === "dock") ? { ...rule0, widths: DOWNTOWN_WIDTHS } : rule0;
+    const rule = meta.along === "u" && (block.district === "core" || block.district === "dock") ? { ...rule0, widths: meta.row === 2 ? ACROSS_WIDTHS : DOWNTOWN_WIDTHS } : rule0;
     // A single-loaded row of the downtown on an estuary: one row of lots, facing the street at its low side (the main street, or the road inland).
     return meta.single === true ? { ...rule, rows: 1, alley: false, face: "lo" } : rule;
   },

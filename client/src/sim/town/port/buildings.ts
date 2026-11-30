@@ -192,13 +192,15 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
       case "core": {
         // The downtown's blocks: shops, offices and taverns, and a few apartments; in an outer block (`m.edge`) more apartments and boarding houses, and no house, garage or gas station anywhere in it.
         const room = lotW >= 12;
-        if (faceRear) return weighted<BuildingKind>(rng, [["apartment", lotW >= 8 ? SIZING.REAR_APARTMENT : 0], ["boarding house", SIZING.REAR_BOARDING], ["storefront", SIZING.REAR_SHOP], ["office", SIZING.REAR_OFFICE]]);
+        // The row across the road is nearly all flats (it is beyond the 120 m the downtown's doors keep within); the rear of a double row, mostly.
+        if (faceRear) return weighted<BuildingKind>(rng, [["apartment", lotW >= 6 ? SIZING.REAR_APARTMENT : 0], ["boarding house", SIZING.REAR_BOARDING], ["storefront", m.row === 2 ? SIZING.ACROSS_SHOP : SIZING.REAR_SHOP], ["office", m.row === 2 ? 0 : SIZING.REAR_OFFICE]]);
         return m.edge
           ? weighted<BuildingKind>(rng, [["storefront", SIZING.DT_EDGE_SHOP], ["tavern", SIZING.TAVERN_CORE], ["office", 3], ["boarding house", SIZING.DT_EDGE_BOARDING], ["apartment", room ? SIZING.DT_EDGE_APARTMENT : 0]])
           : weighted<BuildingKind>(rng, [["storefront", 78], ["tavern", m.front === undefined ? SIZING.TAVERN_CORE : faceFront ? SIZING.TAVERN_FRONT : SIZING.TAVERN_BACK], ["office", 4], ["storefront", 8], ["boarding house", SIZING.DT_BOARDING], ["apartment", room ? SIZING.DT_CORE_APARTMENT : 0]]);
       }
       case "dock":
-        return weighted<BuildingKind>(rng, [["tavern", m.front === undefined || faceFront ? SIZING.TAVERN_DOCK : SIZING.TAVERN_BACK], ["boarding house", 9], ["storefront", 25], ["warehouse", 2], ["cannery", cannery ? 14 : 1]]);
+        // On an estuary a lot of the quay's row is a narrow front (25 or 30 ft): a cannery or a warehouse of the dock's kinds needs a lot wide enough to stand a shed on, or the wall of the front street has a gap in it.
+        return weighted<BuildingKind>(rng, [["tavern", m.front === undefined || faceFront ? SIZING.TAVERN_DOCK : SIZING.TAVERN_BACK], ["boarding house", 9], ["storefront", 25], ["warehouse", m.front === undefined || lotW >= 12 ? 2 : 0], ["cannery", m.front === undefined || lotW >= 12 ? (cannery ? 14 : 1) : 0]]);
       case "waterfront":
         return weighted<BuildingKind>(rng, [["port terminal shed", 55], ["warehouse", 30], ["silo", history.port.handles === "grain" ? 25 : 0]]);
       case "mill":
@@ -497,7 +499,15 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
     const occ = occupancy(district, kind, m, faceFront);
     const u = next(rng);
     const alleyPlat = layout.plats.find((p) => p.id === block.plat)?.alley ?? null;
-    const want = wantFor(kind, W, D, alleyPlat !== null);
+    const want0 = wantFor(kind, W, D, alleyPlat !== null);
+    // The quay's face on an estuary is built to the street: whatever stands on the front street's land side (a courthouse, an apartment house, a shed) stands at its sidewalk and takes its lot's whole width, so that the street has a wall.
+    // ... and the rear row, which faces the road inland, is flats: a narrow lot takes a narrow flat that fills most of its width, so that the doors of the downtown's shops stand near the water.
+    const want =
+      faceFront && (district === "core" || district === "dock") && kind !== "house"
+        ? { ...want0, width: Math.max(want0.width, W - 0.2), setback: Math.min(want0.setback, 0.4) }
+        : faceRear && kind === "apartment"
+          ? { ...want0, width: Math.max(want0.width, W - 1.2) }
+          : want0;
     // A rectangle is refused where the building, with the porch and the addition a house grows, comes within the clearance of a track.
     const clear = (f: { centre: Vec; halfS: number; halfT: number }): boolean =>
       buildingClear(tracks, footprint(f.centre, draft.swap ? f.halfT : f.halfS, draft.swap ? f.halfS : f.halfT, m.bearing, front0, kind));

@@ -310,23 +310,35 @@ function addShopWalks(edges: StreetEdge[], inp: EdgeInput, platYear: (id: string
       }
     }
     if (best === null) continue;
-    const len = dist(best.a, best.b);
-    if (len < 1) continue;
-    const tx = (best.b.x - best.a.x) / len;
-    const tz = (best.b.z - best.a.z) / len;
-    const station = (p: Vec): number => (p.x - best!.a.x) * tx + (p.z - best!.a.z) * tz;
-    const side: 0 | 1 = -(mid.x - best.a.x) * tz + (mid.z - best.a.z) * tx >= 0 ? 0 : 1;
-    // (The door stands 1.5 m out from the front: a front that turns its back to the street stands with its door along it, so the stretch the doors reach is part of the frontage.)
-    const out1 = { x: f.n.x * 1.5, z: f.n.z * 1.5 };
+    // (The door's own stretch reaches 1.6 m out from the wall, and a little more.)
+    const out1 = { x: f.n.x * 1.7, z: f.n.z * 1.7 };
     const end = { x: f.origin.x + f.t.x * f.width, z: f.origin.z + f.t.z * f.width };
-    const st4 = [station(f.origin), station(end), station({ x: f.origin.x + out1.x, z: f.origin.z + out1.z }), station({ x: end.x + out1.x, z: end.z + out1.z })];
-    const sa = Math.min(...st4);
-    const sb = Math.max(...st4);
-    // A front that stands past the street's end (either end) is served by its last few metres.
-    let s0 = Math.max(0, Math.min(sa, sb));
-    const s1 = Math.max(Math.min(4, len), Math.min(len, Math.max(sa, sb)));
-    if (s1 - s0 < 4) s0 = Math.max(0, s1 - 4);
-    needs.push({ street: best.id, side, s0, s1 });
+    const stretch = (st: Street): void => {
+      const len = dist(st.a, st.b);
+      if (len < 1) return;
+      const tx = (st.b.x - st.a.x) / len;
+      const tz = (st.b.z - st.a.z) / len;
+      const station = (p: Vec): number => (p.x - st.a.x) * tx + (p.z - st.a.z) * tz;
+      const side: 0 | 1 = -(mid.x - st.a.x) * tz + (mid.z - st.a.z) * tx >= 0 ? 0 : 1;
+      // (The door stands 1.5 m out from the front: a front that turns its back to the street stands with its door along it, so the stretch the doors reach is part of the frontage.)
+      const st4 = [station(f.origin), station(end), station({ x: f.origin.x + out1.x, z: f.origin.z + out1.z }), station({ x: end.x + out1.x, z: end.z + out1.z })];
+      const sa = Math.min(...st4);
+      const sb = Math.max(...st4);
+      // A front that stands past the street's end (either end) is served by its last few metres.
+      let s0 = Math.max(0, Math.min(sa, sb));
+      const s1 = Math.max(Math.min(4, len), Math.min(len, Math.max(sa, sb)));
+      if (s1 - s0 < 4) s0 = Math.max(0, s1 - 4);
+      needs.push({ street: st.id, side, s0, s1 });
+    };
+    stretch(best);
+    // The road inland is a chain of short segments: a front that stands across a joint is on both of them.
+    if (best.kind === "route") {
+      const ends = [f.origin, end, { x: f.origin.x + out1.x, z: f.origin.z + out1.z }, { x: end.x + out1.x, z: end.z + out1.z }];
+      for (const st of streets) {
+        if (st.kind !== "route" || st.id === best.id) continue;
+        if (ends.some((q) => segDist(q, st.a, st.b) - st.width / 2 < 0.5)) stretch(st);
+      }
+    }
   }
   const out = edges.slice();
   for (const street of streets) {

@@ -46,7 +46,7 @@ export const WATERFRONT = {
   LENGTH_MIN: 450,
   LENGTH_MAX: 600,
   LENGTH_HARD: 650,
-  LENGTH_WANT: 480,
+  LENGTH_WANT: 450,
   /** A bank's run shorter than this cannot hold the downtown's quay. */
   SHORT_RUN: 380,
   /** The road inland nearer the water's edge than this leaves the downtown too little room. */

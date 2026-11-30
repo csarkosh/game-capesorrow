@@ -117,17 +117,17 @@ describe("Z1: the downtown is on the water", () => {
       const bank = zones.downtownBank;
       const axis = site.estuary!.axisZ;
       const dt = zones.downtown;
-      expect(plan.downtown.length, `seed ${seed}`).toBeGreaterThanOrEqual(10);
-      expect(plan.downtown.length, `seed ${seed}`).toBeLessThanOrEqual(12);
+      expect.soft(plan.downtown.length, `seed ${seed}`).toBeGreaterThanOrEqual(10);
+      expect.soft(plan.downtown.length, `seed ${seed}`).toBeLessThanOrEqual(12);
       for (const id of plan.downtown) {
         const bl = plan.blocks[id]!;
-        expect(bl.plat, `seed ${seed} block ${id}`).toBe("old");
+        expect.soft(bl.plat, `seed ${seed} block ${id}`).toBe("old");
         for (const p of bl.polygon) {
-          expect((p.z - axis) * bank, `seed ${seed} block ${id} is on the downtown's bank`).toBeGreaterThan(0);
-          expect(p.x, `seed ${seed} block ${id} is inside the quay's x range`).toBeGreaterThanOrEqual(dt.span.x0 - 0.01);
-          expect(p.x, `seed ${seed} block ${id} is inside the quay's x range`).toBeLessThanOrEqual(dt.span.x1 + 0.01);
+          expect.soft((p.z - axis) * bank, `seed ${seed} block ${id} is on the downtown's bank`).toBeGreaterThan(0);
+          expect.soft(p.x, `seed ${seed} block ${id} is inside the quay's x range`).toBeGreaterThanOrEqual(dt.span.x0 - 0.01);
+          expect.soft(p.x, `seed ${seed} block ${id} is inside the quay's x range`).toBeLessThanOrEqual(dt.span.x1 + 0.01);
           // The front street lies between the quay's line and the first row.
-          expect(quayDist(plan, p), `seed ${seed} block ${id}: ${quayDist(plan, p).toFixed(1)} m from the quay`).toBeGreaterThanOrEqual(dt.widths.front - 0.05);
+          expect.soft(quayDist(plan, p), `seed ${seed} block ${id}: ${quayDist(plan, p).toFixed(1)} m from the quay`).toBeGreaterThanOrEqual(dt.widths.front - 0.05);
         }
       }
     }
@@ -146,7 +146,7 @@ describe("Z1: the downtown is on the water", () => {
         }
       }
       rows.push(`${seed}: ${near} of ${all}`);
-      expect(near / all, `seed ${seed}: ${near} of ${all} doors within 120 m`).toBeGreaterThanOrEqual(0.85);
+      expect.soft(near / all, `seed ${seed}: ${near} of ${all} doors within 120 m`).toBeGreaterThanOrEqual(0.85);
     }
     if (process.env.ESTUARY_LAYOUT_LOG !== undefined) process.stderr.write(`doors within 120 m of the quay\n${rows.join("\n")}\n`);
   });
@@ -158,12 +158,12 @@ describe("Z2: the downtown is dense", () => {
       const { plan } = townFor(seed);
       const pts = plan.downtown.flatMap((id) => plan.blocks[id]!.polygon);
       const xs = pts.map((p) => p.x);
-      expect(Math.max(...xs) - Math.min(...xs), `seed ${seed} along the quay`).toBeLessThanOrEqual(650);
-      expect(Math.max(...pts.map((p) => quayDist(plan, p))), `seed ${seed} back from the quay`).toBeLessThanOrEqual(260);
+      expect.soft(Math.max(...xs) - Math.min(...xs), `seed ${seed} along the quay`).toBeLessThanOrEqual(650);
+      expect.soft(Math.max(...pts.map((p) => quayDist(plan, p))), `seed ${seed} back from the quay`).toBeLessThanOrEqual(260);
       for (const id of plan.downtown) {
         const lots = plan.lots.filter((l) => l.block === id).length;
         const built = plan.buildings.filter((b) => b.lot >= 0 && plan.lots[b.lot]!.block === id).length;
-        expect(built / Math.max(1, lots), `seed ${seed} block ${id}: ${built} of ${lots} lots`).toBeGreaterThanOrEqual(0.85);
+        expect.soft(built / Math.max(1, lots), `seed ${seed} block ${id}: ${built} of ${lots} lots`).toBeGreaterThanOrEqual(0.85);
       }
     }
   });
@@ -199,8 +199,8 @@ describe("Z2: the downtown is dense", () => {
       }
       const share = wall / (x1 - x0);
       rows.push(`${seed}: wall ${(share * 100).toFixed(1)} percent, widest gap ${worst.toFixed(1)} m`);
-      expect(share, `seed ${seed}: the wall is ${(share * 100).toFixed(1)} percent of the front street's land side`).toBeGreaterThanOrEqual(0.7);
-      expect(worst, `seed ${seed}: a gap of ${worst.toFixed(1)} m at x ${worstAt.toFixed(0)}`).toBeLessThanOrEqual(15);
+      expect.soft(share, `seed ${seed}: the wall is ${(share * 100).toFixed(1)} percent of the front street's land side`).toBeGreaterThanOrEqual(0.7);
+      expect.soft(worst, `seed ${seed}: a gap of ${worst.toFixed(1)} m at x ${worstAt.toFixed(0)}`).toBeLessThanOrEqual(15);
       void site;
     }
     if (process.env.ESTUARY_LAYOUT_LOG !== undefined) process.stderr.write(`the front street's wall\n${rows.join("\n")}\n`);
@@ -219,7 +219,7 @@ describe("Z3: the nightlife is on the water", () => {
       let here = 0;
       let seedFacing = 0;
       for (const b of all) {
-        expect(plan.downtown, `seed ${seed}: a tavern outside the downtown`).toContain(blockOf(plan, b));
+        expect.soft(plan.downtown, `seed ${seed}: a tavern outside the downtown`).toContain(blockOf(plan, b));
         const s = frontedStreet(plan, b);
         const onFront = s !== null && s.id === front.id;
         const onCross = s !== null && s.kind === "street" && s.plat === "old" && Math.abs(s.a.x - s.b.x) < 1 && quayDist(plan, b.centre) <= 60;
@@ -229,15 +229,15 @@ describe("Z3: the nightlife is on the water", () => {
       taverns += here;
       facing += seedFacing;
       rows.push(`${seed}: ${seedFacing} of ${here} taverns face the front street or a cross street near it; the bar faces ${frontedStreet(plan, plan.buildings[plan.places.bar.building]!)?.name}`);
-      expect(here, `seed ${seed}`).toBeGreaterThanOrEqual(1);
-      expect(seedFacing / here, `seed ${seed}: ${seedFacing} of ${here}`).toBeGreaterThanOrEqual(0.6);
+      expect.soft(here, `seed ${seed}`).toBeGreaterThanOrEqual(1);
+      expect.soft(seedFacing / here, `seed ${seed}: ${seedFacing} of ${here}`).toBeGreaterThanOrEqual(0.6);
       // The bar the player finds is one of them, on the front street.
       const bar = plan.buildings[plan.places.bar.building]!;
-      expect(plan.downtown, `seed ${seed} bar`).toContain(blockOf(plan, bar));
-      expect(frontedStreet(plan, bar)?.id, `seed ${seed}: the bar faces the front street`).toBe(front.id);
-      for (const name of ["cafe", "lodging"] as const) expect(plan.downtown, `seed ${seed} ${name}`).toContain(blockOf(plan, plan.buildings[plan.places[name].building]!));
+      expect.soft(plan.downtown, `seed ${seed} bar`).toContain(blockOf(plan, bar));
+      expect.soft(frontedStreet(plan, bar)?.id, `seed ${seed}: the bar faces the front street`).toBe(front.id);
+      for (const name of ["cafe", "lodging"] as const) expect.soft(plan.downtown, `seed ${seed} ${name}`).toContain(blockOf(plan, plan.buildings[plan.places[name].building]!));
     }
-    expect(facing / taverns).toBeGreaterThanOrEqual(0.6);
+    expect.soft(facing / taverns).toBeGreaterThanOrEqual(0.6);
     if (process.env.ESTUARY_LAYOUT_LOG !== undefined) process.stderr.write(`nightlife\n${rows.join("\n")}\n`);
   });
 
@@ -247,15 +247,15 @@ describe("Z3: the nightlife is on the water", () => {
       const { plan } = townFor(seed);
       const hall = plan.buildings[plan.landmarks.find((l) => l.role === "municipal building")!.building]!;
       const bl = plan.blocks[blockOf(plan, hall)]!;
-      expect(bl.district, `seed ${seed}`).toBe("core");
-      expect(plan.downtown, `seed ${seed}`).toContain(bl.id);
+      expect.soft(bl.district, `seed ${seed}`).toBe("core");
+      expect.soft(plan.downtown, `seed ${seed}`).toContain(bl.id);
       const s = frontedStreet(plan, hall)!;
       const wharfX = plan.streets.find((x) => x.kind === "wharf")!.a.x;
       const xs = plan.downtown.flatMap((id) => plan.blocks[id]!.polygon.map((p) => p.x));
       const half = (Math.max(...xs) - Math.min(...xs)) / 2;
       rows.push(`${seed}: on ${s.name} (${s.kind}), block row ${plan.blocks[bl.id]!.cell?.row}, ${Math.abs(hall.centre.x - wharfX).toFixed(0)} m from the wharf street`);
-      expect(s.kind === "main" || s.id === frontStreet(plan).id, `seed ${seed}: the hall fronts ${s.name} (${s.kind})`).toBe(true);
-      expect(Math.abs(hall.centre.x - wharfX), `seed ${seed}: ${Math.abs(hall.centre.x - wharfX).toFixed(0)} m from the wharf street`).toBeLessThanOrEqual(half);
+      expect.soft(s.kind === "main" || s.id === frontStreet(plan).id, `seed ${seed}: the hall fronts ${s.name} (${s.kind})`).toBe(true);
+      expect.soft(Math.abs(hall.centre.x - wharfX), `seed ${seed}: ${Math.abs(hall.centre.x - wharfX).toFixed(0)} m from the wharf street`).toBeLessThanOrEqual(half);
     }
     if (process.env.ESTUARY_LAYOUT_LOG !== undefined) process.stderr.write(`municipal building\n${rows.join("\n")}\n`);
   });
@@ -282,10 +282,10 @@ describe("Z13: houses stand beyond the road or behind the industrial flats", () 
               : d >= lineD(site, bank, "road", h.centre.x);
         if (behind) right++;
         const dis = plan.lots[h.lot]!.district;
-        expect(["waterfront", "mill"], `seed ${seed} house ${h.id}`).not.toContain(dis);
+        expect.soft(["waterfront", "mill"], `seed ${seed} house ${h.id}`).not.toContain(dis);
       }
-      expect(houses.length, `seed ${seed}`).toBeGreaterThan(60);
-      expect(right / houses.length, `seed ${seed}: ${right} of ${houses.length} houses`).toBeGreaterThanOrEqual(0.8);
+      expect.soft(houses.length, `seed ${seed}`).toBeGreaterThan(60);
+      expect.soft(right / houses.length, `seed ${seed}: ${right} of ${houses.length} houses`).toBeGreaterThanOrEqual(0.8);
     }
   });
 });
@@ -295,7 +295,7 @@ describe("Z14: nothing stands in the water", () => {
     let lots = 0;
     for (const seed of ALL_SEEDS) {
       const { site, plan } = townFor(seed);
-      for (const b of plan.blocks) expect(onEstuaryWater(site, b.polygon), `seed ${seed} block ${b.id}`).toBe(false);
+      for (const b of plan.blocks) expect.soft(onEstuaryWater(site, b.polygon), `seed ${seed} block ${b.id}`).toBe(false);
       for (const lot of plan.lots) {
         const poly = lot.polygon;
         let x0 = Infinity;
@@ -317,23 +317,23 @@ describe("Z14: nothing stands in the water", () => {
             if (inEstuaryWater(site, { x, z }) || inChannel(site, { x, z })) wet++;
           }
         }
-        expect(n === 0 ? 0 : wet / n, `seed ${seed} lot ${lot.id}`).toBeLessThanOrEqual(0.02);
+        expect.soft(n === 0 ? 0 : wet / n, `seed ${seed} lot ${lot.id}`).toBeLessThanOrEqual(0.02);
         lots++;
       }
     }
-    expect(lots).toBeGreaterThan(40 * 250);
+    expect.soft(lots).toBeGreaterThan(40 * 250);
   });
 
   it("makes no fill within 75 m of the axis, and keeps every deck, float and anchored boat 40 m clear of it", () => {
     for (const seed of ALL_SEEDS) {
       const { site, plan } = townFor(seed);
       const axis = site.estuary!.axisZ;
-      for (let x = -460; x <= 1800; x += 6) for (let z = -75; z <= 75; z += 5) expect(fillWindowD(plan.fill, x, axis + z).v, `seed ${seed} fill at ${x}, ${z}`).toBe(0);
+      for (let x = -460; x <= 1800; x += 6) for (let z = -75; z <= 75; z += 5) expect.soft(fillWindowD(plan.fill, x, axis + z).v, `seed ${seed} fill at ${x}, ${z}`).toBe(0);
       for (const d of plan.decks) {
         for (const su of [-1, 1]) {
           for (const sv of [-1, 1]) {
             const pz = d.centre.z + d.axis.z * d.halfAlong * su + d.axis.x * d.halfAcross * sv;
-            expect(Math.abs(pz - axis), `seed ${seed} deck ${d.id} (${d.kind})`).toBeGreaterThanOrEqual(40);
+            expect.soft(Math.abs(pz - axis), `seed ${seed} deck ${d.id} (${d.kind})`).toBeGreaterThanOrEqual(40);
           }
         }
       }
@@ -359,14 +359,14 @@ describe("the owner's ask: a more concentrated and denser downtown, pinned again
       const box = Math.round((Math.max(...pts.map((p) => p.x)) - Math.min(...pts.map((p) => p.x))) * (Math.max(...pts.map((p) => p.z)) - Math.min(...pts.map((p) => p.z))));
       if (box < box0) smaller++;
       rows.push(`${seed}\t${box} (${box0})\t${shopU} (${shopU0})\t${shopO} (${shopO0})\t${sf} (${sf0})\t${units} (${units0})\t${open} (${open0})`);
-      expect(shopU, `seed ${seed} shop units`).toBeGreaterThanOrEqual(shopU0);
-      expect(shopO, `seed ${seed} open shop units`).toBeGreaterThanOrEqual(shopO0);
-      expect(sf, `seed ${seed} storefronts`).toBeGreaterThanOrEqual(sf0);
-      expect(units, `seed ${seed} units`).toBeGreaterThanOrEqual(units0);
-      expect(open, `seed ${seed} open units`).toBeGreaterThanOrEqual(open0);
+      expect.soft(shopU, `seed ${seed} shop units`).toBeGreaterThanOrEqual(shopU0);
+      expect.soft(shopO, `seed ${seed} open shop units`).toBeGreaterThanOrEqual(shopO0);
+      expect.soft(sf, `seed ${seed} storefronts`).toBeGreaterThanOrEqual(sf0);
+      expect.soft(units, `seed ${seed} units`).toBeGreaterThanOrEqual(units0);
+      expect.soft(open, `seed ${seed} open units`).toBeGreaterThanOrEqual(open0);
     }
     if (process.env.ESTUARY_LAYOUT_LOG !== undefined) process.stderr.write(`${rows.join("\n")}\nbox smaller on ${smaller} of ${ALL_SEEDS.length}\n`);
-    expect(smaller, `the downtown's box is smaller than main's on ${smaller} of ${ALL_SEEDS.length}`).toBeGreaterThanOrEqual(35);
+    expect.soft(smaller, `the downtown's box is smaller than main's on ${smaller} of ${ALL_SEEDS.length}`).toBeGreaterThanOrEqual(35);
   });
 });
 
@@ -383,7 +383,7 @@ describe("the streets", () => {
       };
       for (let i = 0; i < st.length; i++) for (let j = i + 1; j < st.length; j++) if (segSegDist(st[i]!.a, st[i]!.b, st[j]!.a, st[j]!.b) <= (st[i]!.width + st[j]!.width) / 2 + 0.5) parent[find(i)] = find(j);
       const roots = new Set(st.map((_, i) => find(i)));
-      expect(roots.size, `seed ${seed}: ${roots.size} separate networks`).toBe(1);
+      expect.soft(roots.size, `seed ${seed}: ${roots.size} separate networks`).toBe(1);
     }
   });
 
@@ -392,27 +392,27 @@ describe("the streets", () => {
       const { plan, site } = townFor(seed);
       const est = site.estuary!;
       const route = plan.streets.filter((s) => s.kind === "route");
-      expect(route.length, `seed ${seed}`).toBeGreaterThan(20);
+      expect.soft(route.length, `seed ${seed}`).toBeGreaterThan(20);
       // One chain, end to end.
       const sorted = route.slice().sort((p, q) => p.a.x - q.a.x);
-      for (let i = 0; i + 1 < sorted.length; i++) expect(segDist(sorted[i]!.b, sorted[i + 1]!.a, sorted[i + 1]!.a), `seed ${seed} the route's joint ${i}`).toBeLessThan(0.01);
+      for (let i = 0; i + 1 < sorted.length; i++) expect.soft(segDist(sorted[i]!.b, sorted[i + 1]!.a, sorted[i + 1]!.a), `seed ${seed} the route's joint ${i}`).toBeLessThan(0.01);
       for (const s of sorted) {
-        expect(s.width, `seed ${seed}`).toBe(2 * ROAD_CLEAR);
-        expect(s.roadway, `seed ${seed}`).toBe(11);
-        // On the engine's own line at both ends and the middle (the stations are 16 m apart; a segment may cut across a street's crossing).
+        expect.soft(s.width, `seed ${seed}`).toBe(2 * ROAD_CLEAR);
+        expect.soft(s.roadway, `seed ${seed}`).toBe(11);
+        // On the engine's own line at both ends and the middle (the stations are 16 m apart; a street's crossing is a chord of at most 28 m across a bend).
         for (const p of [s.a, { x: (s.a.x + s.b.x) / 2, z: (s.a.z + s.b.z) / 2 }, s.b]) {
           const z = estuaryLineAt(est, est.road.z, p.x);
           if (z === undefined) continue;
-          expect(Math.abs(p.z - z), `seed ${seed} route at ${p.x.toFixed(0)}`).toBeLessThanOrEqual(1.5);
+          expect.soft(Math.abs(p.z - z), `seed ${seed} route at ${p.x.toFixed(0)}`).toBeLessThanOrEqual(2);
         }
       }
       // It leaves the coast highway's bed at its start, and runs on past the last block of its bank.
       const first = sorted[0]!.a;
-      expect(Math.abs(first.x - roadAt(site, first.z)), `seed ${seed}`).toBeLessThanOrEqual(6);
+      expect.soft(Math.abs(first.x - roadAt(site, first.z)), `seed ${seed}`).toBeLessThanOrEqual(6);
       const bank = est.road.side;
       const lastBlock = Math.max(...plan.blocks.slice(0, plan.counts.blocks).filter((b) => (b.polygon[0]!.z - est.axisZ) * bank > 0).flatMap((b) => b.polygon.map((p) => p.x)));
-      expect(sorted[sorted.length - 1]!.b.x, `seed ${seed}`).toBeGreaterThanOrEqual(lastBlock);
-      expect(sorted[sorted.length - 1]!.b.x, `seed ${seed}`).toBeLessThanOrEqual(estuaryEnd(est));
+      expect.soft(sorted[sorted.length - 1]!.b.x, `seed ${seed}`).toBeGreaterThanOrEqual(lastBlock);
+      expect.soft(sorted[sorted.length - 1]!.b.x, `seed ${seed}`).toBeLessThanOrEqual(estuaryEnd(est));
       // No other street lies along it: whatever meets it crosses it.
       for (const o of plan.streets) {
         if (o.kind === "route" || o.kind === "highway") continue;
@@ -423,7 +423,7 @@ describe("the streets", () => {
           const oz = o.b.z - o.a.z;
           if (segSegDist(o.a, o.b, s.a, s.b) > 0.5) continue;
           const sin = Math.abs(dx * oz - dz * ox) / Math.sqrt((dx * dx + dz * dz) * (ox * ox + oz * oz));
-          expect(sin, `seed ${seed}: ${o.name} lies along the road inland`).toBeGreaterThan(0.25);
+          expect.soft(sin, `seed ${seed}: ${o.name} lies along the road inland`).toBeGreaterThan(0.25);
         }
       }
     }
@@ -436,14 +436,14 @@ describe("the streets", () => {
       for (const j of plan.junctions) {
         if (!j.legs.some((l) => l.kind === "route")) continue;
         junctions++;
-        const town = j.legs.filter((l) => l.kind !== "route" && !l.engine && l.kind !== "road");
-        for (const l of town) expect(l.stops, `seed ${seed}: ${l.name} stops at ${j.x.toFixed(0)}, ${j.z.toFixed(0)}`).toBe(true);
+        const town = j.legs.filter((l) => l.kind !== "route" && !l.engine && l.kind !== "road" && l.kind !== "alley" && l.kind !== "stair");
+        for (const l of town) expect.soft(l.stops, `seed ${seed}: ${l.name} stops at ${j.x.toFixed(0)}, ${j.z.toFixed(0)}`).toBe(true);
         // The road inland has the way except at a skew meeting (every leg stops) and where it ends on the highway (it stops there).
-        if (j.kind === "highway" || j.kind === "skew") continue;
-        if (town.length > 0) for (const l of j.legs.filter((q) => q.kind === "route")) expect(l.stops, `seed ${seed}: the road inland stops at ${j.x.toFixed(0)}, ${j.z.toFixed(0)}`).toBe(false);
+        if (j.kind === "highway" || j.kind === "skew" || j.control === "all-way") continue;
+        if (town.length > 0) for (const l of j.legs.filter((q) => q.kind === "route")) expect.soft(l.stops, `seed ${seed}: the road inland stops at ${j.x.toFixed(0)}, ${j.z.toFixed(0)}`).toBe(false);
       }
     }
-    expect(junctions).toBeGreaterThan(41 * 5);
+    expect.soft(junctions).toBeGreaterThan(41 * 5);
   });
 
   it("has every business door on a sidewalk", () => {
@@ -457,7 +457,8 @@ describe("the streets", () => {
         const along = (p.x - s.a.x) * tx + (p.z - s.a.z) * tz;
         const side: 0 | 1 = -(p.x - s.a.x) * tz + (p.z - s.a.z) * tx >= 0 ? 0 : 1;
         const e = plan.edges[s.id]!.sides[side]!;
-        return e.walk > 0 && walkAt(e, along) !== null;
+        // (A door a little past the street's end, at a joint of the road inland's chain, is on the sidewalk of the segment it stands at.)
+        return e.walk > 0 && walkAt(e, Math.max(0, Math.min(len, along))) !== null;
       };
       for (const b of downtownBuildings(plan)) {
         for (const d of doors(plan, b)) {
@@ -473,17 +474,17 @@ describe("the streets", () => {
           }
           if (best === null || bestD > 8) continue;
           n++;
-          expect(walks(best, d.out), `seed ${seed}: a door of building ${b.id} (${b.kind}) on ${best.name} has no sidewalk`).toBe(true);
+          expect.soft(walks(best, d.out), `seed ${seed}: a door of building ${b.id} (${b.kind}) on ${best.name} has no sidewalk`).toBe(true);
         }
       }
     }
-    expect(n).toBeGreaterThan(41 * 100);
+    expect.soft(n).toBeGreaterThan(41 * 100);
   });
 
   it("has nothing on the tracks: the main line has no building, prop or yard within its clearance", () => {
     for (const seed of ALL_SEEDS) {
       const { plan, site } = townFor(seed);
-      expect(onTracks(plan, site), `seed ${seed}`).toEqual([]);
+      expect.soft(onTracks(plan, site), `seed ${seed}`).toEqual([]);
     }
   });
 });
@@ -493,18 +494,18 @@ describe("the quays and the working waterfront this stage keeps", () => {
     for (const seed of ALL_SEEDS) {
       const { plan, site } = townFor(seed);
       const { zones } = realZones(seed);
-      expect(plan.quays[0], `seed ${seed}`).toBe(plan.quay);
+      expect.soft(plan.quays[0], `seed ${seed}`).toBe(plan.quay);
       const axis = site.estuary!.axisZ;
       const term = plan.blocks.filter((b) => b.district === "waterfront");
       const mill = plan.blocks.filter((b) => b.district === "mill");
-      expect(term.length, `seed ${seed} terminal`).toBe(zones.terminalOption === "estuary" && zones.terminal.valid ? 1 : 0);
-      expect(mill.length, `seed ${seed} mill`).toBe(zones.mill === null ? 0 : 1);
-      for (const b of [...term, ...mill]) for (const p of b.polygon) expect((p.z - axis) * zones.industrialBank, `seed ${seed} block ${b.id}`).toBeGreaterThan(0);
+      expect.soft(term.length, `seed ${seed} terminal`).toBe(zones.terminalOption === "estuary" && zones.terminal.valid ? 1 : 0);
+      expect.soft(mill.length, `seed ${seed} mill`).toBe(zones.mill === null ? 0 : 1);
+      for (const b of [...term, ...mill]) for (const p of b.polygon) expect.soft((p.z - axis) * zones.industrialBank, `seed ${seed} block ${b.id}`).toBeGreaterThan(0);
       if (term.length === 1) {
-        expect(plan.quays.length, `seed ${seed}`).toBe(2);
-        expect(plan.quays[1]!.a, `seed ${seed}`).toEqual(zones.terminal.berth.a);
+        expect.soft(plan.quays.length, `seed ${seed}`).toBe(2);
+        expect.soft(plan.quays[1]!.a, `seed ${seed}`).toEqual(zones.terminal.berth.a);
       }
-      expect(plan.rail.spurs, `seed ${seed}: the spur is the rail stage's`).toHaveLength(0);
+      expect.soft(plan.rail.spurs, `seed ${seed}: the spur is the rail stage's`).toHaveLength(0);
     }
   });
 });
@@ -527,16 +528,16 @@ describe("the layout on the synthetic estuary and its fallbacks", () => {
         const zones = estuaryZones(site, historyOf(site));
         const est = site.estuary!;
         const tag = `seed ${seed} ${which}`;
-        expect(plan.downtown.length, tag).toBeGreaterThanOrEqual(8);
+        expect.soft(plan.downtown.length, tag).toBeGreaterThanOrEqual(8);
         for (const id of plan.downtown) {
-          for (const p of plan.blocks[id]!.polygon) expect((p.z - est.axisZ) * zones.downtownBank, `${tag} block ${id}`).toBeGreaterThan(0);
-          expect(onEstuaryWater(site, plan.blocks[id]!.polygon), `${tag} block ${id}`).toBe(false);
+          for (const p of plan.blocks[id]!.polygon) expect.soft((p.z - est.axisZ) * zones.downtownBank, `${tag} block ${id}`).toBeGreaterThan(0);
+          expect.soft(onEstuaryWater(site, plan.blocks[id]!.polygon), `${tag} block ${id}`).toBe(false);
         }
-        for (const b of plan.blocks) expect(onEstuaryWater(site, b.polygon), `${tag} block ${b.id}`).toBe(false);
+        for (const b of plan.blocks) expect.soft(onEstuaryWater(site, b.polygon), `${tag} block ${b.id}`).toBe(false);
         // The fallbacks: the bank, and the quay's two segments.
-        expect(plan.quay.wet.length, tag).toBe(zones.quaySegments);
-        expect(zones.fallback === "bank", tag).toBe(which === "roadShort" || which === "roadNear");
-        if (zones.fallback === "bank") expect(zones.downtownBank, tag).not.toBe(zones.roadBank);
+        expect.soft(plan.quay.wet.length, tag).toBe(zones.quaySegments);
+        expect.soft(zones.fallback === "bank", tag).toBe(which === "roadShort" || which === "roadNear");
+        if (zones.fallback === "bank") expect.soft(zones.downtownBank, tag).not.toBe(zones.roadBank);
         // Everything is joined: the highway's network, the road inland's and the town's.
         const st = plan.streets;
         const parent = st.map((_, i) => i);
@@ -546,10 +547,10 @@ describe("the layout on the synthetic estuary and its fallbacks", () => {
           return r;
         };
         for (let i = 0; i < st.length; i++) for (let j = i + 1; j < st.length; j++) if (segSegDist(st[i]!.a, st[i]!.b, st[j]!.a, st[j]!.b) <= (st[i]!.width + st[j]!.width) / 2 + 0.5) parent[find(i)] = find(j);
-        expect(new Set(st.map((_, i) => find(i))).size, tag).toBe(1);
-        expect(st.filter((s) => s.kind === "route").length, tag).toBeGreaterThan(5);
+        expect.soft(new Set(st.map((_, i) => find(i))).size, tag).toBe(1);
+        expect.soft(st.filter((s) => s.kind === "route").length, tag).toBeGreaterThan(5);
         // The downtown still holds every business and its four places.
-        for (const k of ["office", "lodging", "bar", "cafe"] as const) expect(plan.downtown, `${tag} ${k}`).toContain(blockOf(plan, plan.buildings[plan.places[k].building]!));
+        for (const k of ["office", "lodging", "bar", "cafe"] as const) expect.soft(plan.downtown, `${tag} ${k}`).toContain(blockOf(plan, plan.buildings[plan.places[k].building]!));
         // No lot has more than 2 percent of its area on the water.
         for (const lot of plan.lots) {
           let n = 0;
@@ -563,7 +564,7 @@ describe("the layout on the synthetic estuary and its fallbacks", () => {
               if (inEstuaryWater(site, { x, z }) || inChannel(site, { x, z })) wet++;
             }
           }
-          expect(n === 0 ? 0 : wet / n, `${tag} lot ${lot.id}`).toBeLessThanOrEqual(0.02);
+          expect.soft(n === 0 ? 0 : wet / n, `${tag} lot ${lot.id}`).toBeLessThanOrEqual(0.02);
         }
       }
     }

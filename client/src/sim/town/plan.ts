@@ -187,7 +187,7 @@ export function planTown(site: TownSite, kind: TownKind): TownPlan {
     else ruin++;
   }
   // What is in the buildings, from the finished plan and the business stream alone: nothing above it changes.
-  const uses = recipe.uses({ history: fullHistory, townName, names, buildings, lots, blocks, streets, landmarks, harbour: harbourOut.harbour, downtown: layout.downtown }, stageRng(seed, "business"));
+  const uses = recipe.uses({ history: fullHistory, townName, names, buildings, lots, blocks, streets, landmarks, harbour: harbourOut.harbour, downtown: layout.downtown, ...(site.estuary === undefined ? {} : { seaward: layout.quay.seaward }) }, stageRng(seed, "business"));
   const places = placesOf(downSet, lots, buildings, uses, landmarks, site.estuary === undefined ? undefined : layout.quay.seaward);
   const crossings = railCrossings(site, streets, roads);
   // What stands beside each street's roadway (sidewalks, curbs, repaving), then the junctions that follow it, then each lot's yard.

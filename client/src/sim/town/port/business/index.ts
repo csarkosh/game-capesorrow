@@ -142,6 +142,14 @@ export function planUses(input: BizInput, townRng: Rng): BuildingUse[] {
   }
 
   // ---- Pass B: the trades, from the town's own stream.
+  // On a river's estuary: 1 for a front of the quay's row that looks at the front street along the water, -1 for any other front of the downtown, 0 elsewhere.
+  const onTheWater = (d: Draft): number => {
+    const sea = ctx.seaward;
+    if (sea === undefined || d.b.lot < 0 || d.b.front === null) return 0;
+    const bl = ctx.blocks[ctx.lots[d.b.lot]!.block];
+    if (bl === undefined || !input.downtown.includes(bl.id)) return 0;
+    return bl.cell?.row === 0 && d.b.front.x * sea.x + d.b.front.z * sea.z > 0.5 ? 1 : -1;
+  };
   const counts: Record<string, number> = {};
   const bump = (t: Trade, by: number): void => {
     counts[t] = (counts[t] ?? 0) + by;
@@ -163,7 +171,7 @@ export function planUses(input: BizInput, townRng: Rng): BuildingUse[] {
     for (let k = 0; k < d.geos.length; k++) {
       if (d.slots[k] === "vacant" || d.trades[k] !== null) continue;
       const g = d.geos[k]!;
-      d.trades[k] = pickTrade(townRng, ctx, d.cls, d.district, g.s1 - g.s0, counts);
+      d.trades[k] = pickTrade(townRng, ctx, d.cls, d.district, g.s1 - g.s0, counts, onTheWater(d));
       if (d.trades[k] === null) d.slots[k] = "vacant";
       else bump(d.trades[k]!, 1);
     }
