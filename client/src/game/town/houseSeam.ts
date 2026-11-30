@@ -35,8 +35,47 @@ export type HouseSeam = {
 
 let seen: HouseSeam[] = [];
 
+/** The spots taken on every wall of the town, by 2 m cell: a footprint is asked of the cells it reaches, not of every house (a town has thousands of spots). */
+let spotCells = new Map<number, { x: number; z: number }[]>();
+const CELL = 2;
+const cellKey = (cx: number, cz: number): number => cx * 100003 + cz;
+
 export function resetSeam(): void {
   seen = [];
+  spotCells = new Map();
+}
+
+/** Takes the ground of a thing at a wall: of the house's, and of the town's grid. */
+export function takeSpots(h: HouseSeam, pts: readonly { x: number; z: number }[]): void {
+  for (const q of pts) {
+    h.spots.push(q);
+    const k = cellKey(Math.floor(q.x / CELL), Math.floor(q.z / CELL));
+    const cell = spotCells.get(k);
+    if (cell === undefined) spotCells.set(k, [q]);
+    else cell.push(q);
+  }
+}
+
+/** The yard's props (gear, bins, furniture) of a ground, by cell, each with the reach it is kept clear by. */
+const YARD = new WeakMap<object, Map<number, { x: number; z: number; r: number }[]>>();
+function yardOf(g: TownGround): Map<number, { x: number; z: number; r: number }[]> {
+  let m = YARD.get(g.plan);
+  if (m === undefined) {
+    m = new Map();
+    const add = (o: { x: number; z: number }, r: number): void => {
+      const x = o.x + g.anchor.x;
+      const z = o.z + g.anchor.z;
+      const k = cellKey(Math.floor(x / CELL), Math.floor(z / CELL));
+      const cell = (m as Map<number, { x: number; z: number; r: number }[]>).get(k);
+      if (cell === undefined) (m as Map<number, { x: number; z: number; r: number }[]>).set(k, [{ x, z, r }]);
+      else cell.push({ x, z, r });
+    };
+    for (const o of g.plan.props.gear) add(o, 0.6);
+    for (const o of g.plan.props.bins) add(o, 0.5);
+    for (const o of g.plan.props.furniture) add(o, 0.3);
+    YARD.set(g.plan, m);
+  }
+  return m;
 }
 
 export function noteHouse(h: HouseSeam): void {
@@ -84,13 +123,20 @@ export function footprintPoints(w: WallRef, s0: number, s1: number, off0: number
  * without knowing the walls' things). A general rule of the seam: nothing is put where another thing stands, whichever wall it hangs on.
  */
 export function footprintTaken(_h: HouseSeam, g: TownGround, pts: readonly { x: number; z: number }[], reach = 0.55): boolean {
+  const yard = yardOf(g);
+  const span = Math.ceil((reach + 0.6) / CELL);
   for (const p of pts) {
-    for (const o of seen) for (const q of o.spots) if (Math.hypot(p.x - q.x, p.z - q.z) < reach) return true;
-    const px = p.x - g.anchor.x;
-    const pz = p.z - g.anchor.z;
-    for (const o of g.plan.props.gear) if (Math.hypot(px - o.x, pz - o.z) < reach + 0.6) return true;
-    for (const o of g.plan.props.bins) if (Math.hypot(px - o.x, pz - o.z) < reach + 0.5) return true;
-    for (const o of g.plan.props.furniture) if (Math.hypot(px - o.x, pz - o.z) < reach + 0.3) return true;
+    const cx = Math.floor(p.x / CELL);
+    const cz = Math.floor(p.z / CELL);
+    for (let a = -span; a <= span; a++) {
+      for (let b = -span; b <= span; b++) {
+        const k = cellKey(cx + a, cz + b);
+        const taken = spotCells.get(k);
+        if (taken !== undefined) for (const q of taken) if (Math.hypot(p.x - q.x, p.z - q.z) < reach) return true;
+        const props = yard.get(k);
+        if (props !== undefined) for (const o of props) if (Math.hypot(p.x - o.x, p.z - o.z) < reach + o.r) return true;
+      }
+    }
   }
   return false;
 }

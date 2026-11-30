@@ -16,7 +16,7 @@ import { bearingU, bearingV } from "../../sim/town/bearings.js";
 import { isClear } from "./faceLedger.js";
 import { paintOff } from "./paint.js";
 import { wat, type WallRef } from "./buildingKit.js";
-import { footprintPoints, footprintTaken, neglectOf, seamHouses, type HouseSeam } from "./houseSeam.js";
+import { footprintPoints, footprintTaken, neglectOf, seamHouses, takeSpots, type HouseSeam } from "./houseSeam.js";
 import type { MeshBuilder, Rgb, Vec3 } from "./meshBuilder.js";
 import { withMat, type MatRef } from "./materials.js";
 import { hash01, scaled } from "./meshBuilder.js";
@@ -297,7 +297,7 @@ function things(g: TownGround, h: HouseSeam, out: MeshBuilder, neg: number): voi
       const depthOf = kind === "wood" ? 0.9 : kind === "boards" ? 0.6 : kind === "barrow" ? 1.3 : kind === "ladder" ? 1.0 : kind === "hose" ? 2.6 : kind === "drain" ? 4.3 : 0.6;
       const footprint = footprintPoints(w, kind === "drain" ? s0 - 0.8 : s0, kind === "hose" ? s0 + 2.5 : kind === "drain" ? s0 + need + 0.8 : s0 + need, 0.1, depthOf);
       if (footprintTaken(h, g, footprint)) continue;
-      h.spots.push(...footprint);
+      takeSpots(h, footprint);
       taken.push([s0, s0 + need]);
       used.set(k, taken);
       place(g, h, out, kind, { w, k, s: s0 }, neg, j);
