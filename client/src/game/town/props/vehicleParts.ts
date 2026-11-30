@@ -47,6 +47,13 @@ export type VehiclePartsHost = {
   readonly eye: { readonly x: number; readonly y: number; readonly z: number };
   /** Told what the vehicles' meshes weigh as they are made (the renderer's record of its uploads). */
   readonly uploaded?: (bytes: number) => void;
+  /**
+   * The rain's cover map, where the tier has one: every mesh made is registered as hard cover, so the rain lands on a parked
+   * vehicle's own roof, bonnet and glass and not on the street under it. The map draws the instances shown now (`seen`), so it is
+   * asked to draw again (`redrawCover`) whenever they change.
+   */
+  readonly cover?: { add(mesh: Mesh): void; remove(mesh: Mesh): void };
+  readonly redrawCover?: () => void;
 };
 
 export type VehicleParts = {
@@ -219,6 +226,7 @@ export function createVehicleParts(host: VehiclePartsHost, instances: readonly F
       setThinInstanceCount(mesh, 0);
       setMeshVisible(mesh, false);
       addToScene(host.scene, mesh);
+      host.cover?.add(mesh);
       batch.meshes.push({ mesh, triangles: part.indices.length / 3 });
       host.uploaded?.(part.positions.byteLength + part.normals.byteLength + part.uvs.byteLength + part.indices.byteLength);
       yield;
@@ -292,6 +300,8 @@ export function createVehicleParts(host: VehiclePartsHost, instances: readonly F
         markThinInstancePluginData(mesh, 0, next.length * FLEET_DATA_FLOATS);
         setMeshVisible(mesh, next.length > 0);
       }
+      // The cover map drew the vehicles shown then: it draws these.
+      host.redrawCover?.();
     }
   }
 
@@ -323,6 +333,7 @@ export function createVehicleParts(host: VehiclePartsHost, instances: readonly F
       for (const owner of owners.values()) host.jobs.cancel(owner);
       for (const b of batches.values()) {
         for (const { mesh } of b.meshes) {
+          host.cover?.remove(mesh);
           removeFromScene(host.scene, mesh);
           disposeMeshGpu(mesh);
         }
