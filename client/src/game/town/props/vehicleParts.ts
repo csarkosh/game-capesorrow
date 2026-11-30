@@ -50,7 +50,7 @@ export type VehiclePartsHost = {
   /**
    * The rain's cover map, where the tier has one: every mesh made is registered as hard cover, so the rain lands on a parked
    * vehicle's own roof, bonnet and glass and not on the street under it. The map draws the instances shown now (`seen`), so it is
-   * asked to draw again (`redrawCover`) whenever they change.
+   * asked to draw again (`redrawCover`, which the engine holds to a few times a second) when a vehicle comes into view.
    */
   readonly cover?: { add(mesh: Mesh): void; remove(mesh: Mesh): void };
   readonly redrawCover?: () => void;
@@ -289,6 +289,8 @@ export function createVehicleParts(host: VehiclePartsHost, instances: readonly F
       }
       const same = next.length === batch.shown.length && next.every((v, k) => v === batch.shown[k]);
       if (same) continue;
+      // A vehicle come into view is not in the cover map yet; one gone out of it may stay there.
+      const gained = next.some((i) => !batch.shown.includes(i));
       batch.shown = next;
       for (const [k, i] of next.entries()) {
         const inst = batch.instances[i] as FleetInstance;
@@ -300,8 +302,8 @@ export function createVehicleParts(host: VehiclePartsHost, instances: readonly F
         markThinInstancePluginData(mesh, 0, next.length * FLEET_DATA_FLOATS);
         setMeshVisible(mesh, next.length > 0);
       }
-      // The cover map drew the vehicles shown then: it draws these.
-      host.redrawCover?.();
+      // The cover map drew the vehicles shown then: it draws these where one has come.
+      if (gained) host.redrawCover?.();
     }
   }
 

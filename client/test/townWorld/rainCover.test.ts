@@ -23,7 +23,7 @@ describe("the parked vehicles' models as cover for the rain", () => {
   it("have the map drawn again when the vehicles shown change, as the map draws the instances shown", () => {
     const parts = read("props/vehicleParts.ts");
     const seen = parts.slice(parts.indexOf("function seen("), parts.indexOf("return {", parts.indexOf("function seen(")));
-    expect(seen).toContain("host.redrawCover?.();");
-    expect(seen.indexOf("if (same) continue;")).toBeLessThan(seen.indexOf("host.redrawCover?.();"));
+    expect(seen).toContain("if (gained) host.redrawCover?.();");
+    expect(seen.indexOf("if (same) continue;")).toBeLessThan(seen.indexOf("if (gained) host.redrawCover?.();"));
   });
 });
