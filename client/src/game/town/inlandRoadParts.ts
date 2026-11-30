@@ -15,15 +15,14 @@
  * - **Counts.** `highwayStats()` gives what stands: cells, vertices, triangles and the bytes the GPU holds for them.
  */
 import { leanMesh } from "./leanMesh.js";
-import { SURFACE_PACKED_BYTES, packSurface } from "./surfacePack.js";
+import { packSurface } from "./surfacePack.js";
 import { addToScene, disposeMeshGpu, removeFromScene, setMeshVisible, type Mesh } from "@babylonjs/lite";
 import type { ViewFrustumPlane } from "@csarkosh/engine/game/lite/cameraPose";
 import type { RenderHost } from "@csarkosh/engine/game/lite/renderGame";
 import type { Slices } from "@csarkosh/engine/game/syncJobs";
-import { BUILD_REACH, HYSTERESIS, LOW_BUILD_REACH, LOW_NEAR_REACH, LOW_RELEASE_REACH, MAX_PENDING, NEAR_REACH, RELEASE_REACH, gpuBytes, highwayLodFor } from "./highwayParts.js";
+import { BUILD_REACH, LOW_BUILD_REACH, LOW_NEAR_REACH, LOW_RELEASE_REACH, MAX_PENDING, NEAR_REACH, RELEASE_REACH, gpuBytes, highwayLodFor } from "./highwayParts.js";
 import { INLAND_CELL, cellOffRoad, inlandCentreZ, inlandCellSlices, inlandWorld, type InlandLod } from "./inlandRoadCells.js";
 import type { RailDraw } from "./railParts.js";
-import type { MeshArrays } from "./meshBuilder.js";
 import { createPackedMesh, packedBytes } from "./vertexPack.js";
 
 export type InlandStats = { cells: number; vertices: number; triangles: number; bytes: number; pending: number; byLod: [number, number] };

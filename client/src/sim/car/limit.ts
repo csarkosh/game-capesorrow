@@ -16,7 +16,7 @@
  *
  * Simulation code: `+ - * /`, `min`, `max`, `floor` only. The one `Map` is a cache looked up by the seed.
  */
-import { COVE_Z, inlandRoadFrameAt, roadCenterX } from "@csarkosh/engine/sim/olympic";
+import { COVE_Z, roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { COVER, COVER_FADE, COVER_HOLD, coverExtentOf, coverInto } from "../town/cover.js";
 import { planFor } from "../town/planFor.js";

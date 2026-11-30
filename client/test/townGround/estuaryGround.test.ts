@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import "../../src/terrain.js";
 import { COVE_Z, coastGround, inlandRoadAt, roadCorridorOverD, roadFrameAt, valleyGroundAt, valleyGroundOver, valleyPadOver } from "@csarkosh/engine/sim/olympic";
 import { terrainVariant } from "@csarkosh/engine/sim/terrain";
-import { DRY_BLEND, ESTUARY_D, ESTUARY_F, ESTUARY_WINDOW, FLOOR_FAR_FROM, FLOOR_FAR_TO, FLOOR_U_FROM, FLOOR_U_TO, estuaryGroundOf, estuaryWindowInto } from "../../src/sim/town/estuaryGround.js";
+import { DRY_BLEND, ESTUARY_WINDOW, FLOOR_FAR_FROM, FLOOR_FAR_TO, FLOOR_U_FROM, FLOOR_U_TO, estuaryGroundOf, estuaryWindowInto } from "../../src/sim/town/estuaryGround.js";
 import { PLANE_FLAT, PLANE_HILL_BLEND } from "../../src/sim/town/estuaryPlane.js";
 import { padsOf } from "../../src/sim/town/estuaryPads.js";
 import { fillWindowD } from "../../src/sim/town/fill.js";

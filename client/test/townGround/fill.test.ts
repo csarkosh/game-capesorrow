@@ -5,10 +5,9 @@ import { QUAY_BANK, fillWindowD, townFillFor, type FillArea } from "../../src/si
 import { townCover } from "../../src/sim/town/clearing.js";
 import { QUAY, townGroundD } from "../../src/sim/town/ground.js";
 import { shoreSplineOf, shoreXAt } from "../../src/sim/town/shoreSpline.js";
-import { coverD } from "../../src/sim/town/cover.js";
 import { planFor } from "../../src/sim/town/planFor.js";
 import { siteFor } from "../../src/sim/town/siteFor.js";
-import { coast, planeWhole } from "./estuaryTest.js";
+import { coast } from "./estuaryTest.js";
 import { TEN_SEEDS } from "./seeds.js";
 import { madeGround } from "./made.js";
 
