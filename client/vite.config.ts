@@ -7,14 +7,14 @@ import { enginePreset } from "@csarkosh/engine/vite/preset";
 import { timeLimit } from "@csarkosh/engine/vite/timeLimit";
 
 /**
- * The pages the build makes. `title.html`, the title film's page (`src/film/titleFilm.ts`), is an input only of the film build
- * (`vite build --mode film`, `npm run recording:build`): production's has none, so it is never deployed to the site.
+ * The pages the build makes. `title.html` and `street.html`, the title and street films' pages (`src/film/titleFilm.ts`, `streetFilm.ts`), are inputs only of the film build
+ * (`vite build --mode film`, `npm run recording:build`): production's has neither, so they are never deployed to the site.
  */
 export function buildInputs(mode: string): Record<string, string> {
   const dir = dirname(fileURLToPath(import.meta.url));
   return {
     main: resolve(dir, "index.html"),
-    ...(mode === "film" ? { title: resolve(dir, "title.html") } : {}),
+    ...(mode === "film" ? { title: resolve(dir, "title.html"), street: resolve(dir, "street.html") } : {}),
   };
 }
 

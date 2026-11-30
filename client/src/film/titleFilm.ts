@@ -22,7 +22,7 @@ import type { WindowLight } from "../game/town/townMaterial.js";
 import { TITLE_SEED, TITLE_SHAPE, TITLE_TOKEN, titlePath, type PathShape } from "./titlePath.js";
 
 /** A short stable hash (FNV-1a, 8 hex digits) of `text`. */
-function hashOf(text: string): string {
+export function hashOf(text: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);
@@ -75,7 +75,7 @@ export const TITLE_FILM: FilmDefinition = filmOf(TITLE_LOOK, TITLE_WINDOWS);
 export const TITLE_GAME: typeof EMPTY_GAME = gameOf(TITLE_LOOK, TITLE_WINDOWS);
 
 /** Plain objects merged: what `over` says replaces what `base` says, a nested object merged in turn; arrays and values replace. */
-function merged<T>(base: T, over: unknown): T {
+export function merged<T>(base: T, over: unknown): T {
   if (over === null || typeof over !== "object" || Array.isArray(over) || base === null || typeof base !== "object" || Array.isArray(base)) return over as T;
   const out: Record<string, unknown> = { ...(base as Record<string, unknown>) };
   for (const [key, value] of Object.entries(over as Record<string, unknown>)) out[key] = merged(out[key], value);
