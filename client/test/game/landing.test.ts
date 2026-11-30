@@ -46,7 +46,7 @@ describe("the title page's title", () => {
   it("keeps its size on a phone: the home panel's sides narrower, the name nearly edge to edge", () => {
     const phone = LANDING_STYLE.slice(LANDING_STYLE.indexOf("max-width: 480px"));
     expect(rule(phone, "    .landing h1 .title-name")).toContain("font-size: clamp(2rem, 12.5vw, 3.6rem)");
-    expect(rule(phone, "    .landing h1 .title-lead")).toContain("font-size: clamp(0.9rem, 6.2vw, 1.5rem)");
+    expect(rule(phone, "    .landing h1 .title-lead")).toContain("font-size: clamp(0.9rem, 5.3vw, 1.5rem)");
     expect(rule(phone, "    .landing .panel.home")).toContain("padding-left: 0.5rem; padding-right: 0.5rem");
   });
 });
