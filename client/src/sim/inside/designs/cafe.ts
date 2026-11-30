@@ -55,7 +55,8 @@ export function cafeDesign(site: CafeSite): Design {
   const zoneL = site.doorS - site.doorWidth / 2 - 0.55;
   const zoneR = site.doorS + site.doorWidth / 2 + 0.55;
   const way = max(2.5, min(3, D * 0.45));
-  b.reserve({ s0: zoneL, s1: zoneR, d0: 0, d1: 2.5 });
+  // (A centimetre more on each side than the zone the tests keep clear: a stool whose edge stands on the zone's line to the last bit, as one did in a 5.9 m room whose door is at 3.77 m, is on it by a rounding.)
+  b.reserve({ s0: zoneL - 0.01, s1: zoneR + 0.01, d0: 0, d1: 2.5 });
   b.reserve({ s0: site.doorS - 0.7, s1: site.doorS + 0.7, d0: 0, d1: way });
 
   b.slab({ kind: "floor", s0: 0, s1: W, d0: FRONT_WALL, d1: D, y: 0, thick: 0, mat: "marble_tile", tint: [1.05, 1.05, 1.03] });
