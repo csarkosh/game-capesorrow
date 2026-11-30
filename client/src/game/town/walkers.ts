@@ -65,6 +65,13 @@ export const DOOR_IN = MIN_IN;
 export const TURN_RADIUS = 1.4;
 /** The distance between the points a path is resampled at. */
 export const PATH_STEP = 0.2;
+/** How far straight out of a door a walker's way runs before it bends, metres: the leaf's reach past its post. */
+const DOOR_STRAIGHT = 0.9;
+/** How far either side of a corner's middle a trip's crossing may be put, metres, and the draw that decides which side is tried first (a stream of its own). */
+const CORNER_REACH = 1.2;
+const CORNER_STREAM = 77;
+/** The most people within 60 m of a walker at once: a block of the downtown is busy (the played town's test holds sixteen at the busiest point), and the walkers are not all in it. */
+const CROWD = 14;
 /** How long a trip may be, and the length the likeliest ones are (metres of walking). */
 export const TRIP_LENGTH: readonly [number, number] = [30, 220];
 /** Two trips leave one door at least this far apart (game hours: 20 real seconds). */
@@ -761,7 +768,7 @@ const bell = (a: number, b: number, c: number): number => (roll(a, b, c, 75) + r
 export const speedOf = (key: number, attempt: number): number => Math.min(WALK_SPEED[1], Math.max(WALK_SPEED[0], SPEED_MEAN + SPEED_SD * bell(key, attempt, 2)));
 
 /** What is a walker's own about their way: the line across the walk (metres right of its middle) and how it wanders, how they take a corner, and how far they bow across a roadway. */
-type Style = { readonly aim: number; readonly wander: number; readonly lambda: number; readonly phase: number; readonly radius: number; readonly bow: number; readonly shift: number; readonly corner: number };
+type Style = { readonly aim: number; readonly wander: number; readonly lambda: number; readonly phase: number; readonly radius: number; readonly bow: number; readonly shift: number; readonly corner: number; readonly tryNo: number };
 const styleOf = (key: number, attempt: number): Style => ({
   aim: Math.max(-1.3, Math.min(1.3, LANE + 0.65 * bell(key, attempt, 10))),
   wander: 0.12 + 0.13 * roll(key, attempt, 14, 76),
@@ -771,6 +778,7 @@ const styleOf = (key: number, attempt: number): Style => ({
   bow: (roll(key, attempt, 18, 76) - 0.5) * 1.2,
   shift: (roll(key, attempt, 19, 76) - 0.5) * 1.8,
   corner: Math.max(-1, Math.min(1, 0.7 * bell(key, attempt, 20))),
+  tryNo: 0,
 });
 
 type Piece = { readonly e: number; readonly from: number; readonly to: number; readonly fixedStart: boolean; readonly fixedEnd: boolean };
@@ -1083,10 +1091,18 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
     usableEdge(net, e);
     yield;
   }
-  const standers = standersOf(outdoorPeopleFor(plan, anchor));
+  const people = outdoorPeopleFor(plan, anchor);
+  const standers = standersOf(people);
   yield;
   const units = openDowntownUnits(plan);
   const out: Walker[] = [];
+  /** The places (metres across the walk, in the edge's own frame) the trips made so far cross each corner at, by edge and corner node. */
+  const taken = new Map<string, number[]>();
+  const ranges = new Map<number, readonly [number, number]>();
+  /** What the trip being built chose, and what each built trip chose (it is entered in `taken` when the trip is kept). */
+  let picking: [string, number][] = [];
+  const pickedBy = new WeakMap<Walker[], [string, number][]>();
+
   if (units === 0 || net.edges.length === 0) return out;
   const places = placesOf(net);
   yield;
@@ -1223,7 +1239,7 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
         if (made === null) break;
         const length = (made[0] as Walker).length;
         const t1 = t0 + length / (speed * HOUR_S);
-        const clash = out.filter((o) => made.every((m) => o.partner !== m.id) && nearInTime(o, made[0] as Walker) && Math.abs(o.speed - speed) < SPEED_GAP);
+        const clash = out.filter((o) => made.every((m) => o.partner !== m.id) && made.some((m) => nearInTime(o, m)) && Math.abs(o.speed - speed) < SPEED_GAP);
         if (clash.length > 0) {
           const alt = [0.14, -0.14, 0.28, -0.28, 0.42, -0.42].map((d) => speed + d).find((v) => v >= WALK_SPEED[0] && v <= speedTop && clash.every((o) => Math.abs(o.speed - v) >= SPEED_GAP));
           if (alt === undefined) break;
@@ -1244,6 +1260,7 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
         destUse.set(chosen.p.id, (destUse.get(chosen.p.id) ?? 0) + 1);
         origOut.set(from.id, [...(origOut.get(from.id) ?? []), [t0, t1]]);
         destOut.set(chosen.p.id, [...(destOut.get(chosen.p.id) ?? []), [t0, t1]]);
+        for (const [k, v] of pickedBy.get(made) ?? []) taken.set(k, [...(taken.get(k) ?? []), v]);
         return made.map((m) => ({ ...m, relaxed }));
       }
     }
@@ -1275,8 +1292,70 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
     return usableEdge(net, net.edges[p.edge] as Edge);
   }
 
+  /** Where across a walk, at its end station `kk`, a line can be put (metres either way of the middle, in the edge's own frame): the run of clear offsets round the middle, up to `CORNER_REACH`, a hand's width in from each side. */
+  function endRange(netIn: Net, e: Edge, kk: number, fallback: number): readonly [number, number] {
+    const feas = feasOf(netIn, e);
+    let lo = JC;
+    let hi = JC;
+    if (feas[kk * NJ + JC] !== 1) return [fallback, fallback];
+    while (lo > 0 && JC - lo < CORNER_REACH / OFF_STEP && feas[kk * NJ + lo - 1] === 1) lo--;
+    while (hi < NJ - 1 && hi - JC < CORNER_REACH / OFF_STEP && feas[kk * NJ + hi + 1] === 1) hi++;
+    return [Math.min(0, (lo - JC) * OFF_STEP + 0.1), Math.max(0, (hi - JC) * OFF_STEP - 0.1)];
+  }
+
+  /** The places a crossing's line may be put along the curb, from the middle either way (metres): as far as the walk and the crossing hold the line at both ends and in the middle, less a hand's width. */
+  function crossRange(e: Edge, A: Node, B: Node): readonly [number, number] {
+    const known = ranges.get(e.a * 100000 + e.b);
+    if (known !== undefined) return known;
+    const ok = (o: number): boolean => {
+      for (const f of [0, 0.5, 1]) {
+        const x = A.x + (B.x - A.x) * f - e.tz * o;
+        const z = A.z + (B.z - A.z) * f + e.tx * o;
+        if ((staticsAt(x, z) & 6) !== 0) return false;
+      }
+      return true;
+    };
+    let lo = 0;
+    let hi = 0;
+    while (lo > -CORNER_REACH && ok(lo - 0.05)) lo -= 0.05;
+    while (hi < CORNER_REACH && ok(hi + 0.05)) hi += 0.05;
+    const r: readonly [number, number] = [Math.min(0, lo + 0.1), Math.max(0, hi - 0.1)];
+    ranges.set(e.a * 100000 + e.b, r);
+    return r;
+  }
+
+  /**
+   * Where a trip crosses a corner, in the edge's frame: the farthest from those already made there (a stratified sequence across the corner's
+   * width, `CORNER_REACH` either way: the middle, then the two sides, then the gaps between), the middle of the first of two equal gaps by a draw of its own.
+   * In the trip's own frame it is this times its direction along the edge.
+   */
+  function cornerPick(k: string, tryNo: number, key: number, attempt: number, [lo, hi]: readonly [number, number]): number {
+    const done = picking.find(([q]) => q === k);
+    if (done !== undefined) return done[1];
+    const used = taken.get(k) ?? [];
+    const flip = roll(key, attempt, 0, CORNER_STREAM) < 0.5 ? 1 : -1;
+    const scored: [number, number][] = [];
+    for (let i = -20; i <= 20; i++) {
+      const v = lo + ((hi - lo) * (i * flip + 20)) / 40;
+      let score = used.length === 0 ? (hi - lo) / 2 - Math.abs(v - (lo + hi) / 2) : hi - lo;
+      for (const u of used) score = Math.min(score, Math.abs(v - u));
+      scored.push([score, v]);
+    }
+    // The best place; and where it did not do (the trip it gave would not fit among the others), the next best that is not within a quarter metre of those tried.
+    scored.sort((a, b) => b[0] - a[0] || Math.abs(a[1]) - Math.abs(b[1]));
+    const tried: number[] = [];
+    for (const [, v] of scored) {
+      if (tried.every((t) => Math.abs(t - v) >= 0.25)) tried.push(v);
+      if (tried.length > tryNo) break;
+    }
+    const best = tried[Math.min(tryNo, tried.length - 1)] as number;
+    picking.push([k, best]);
+    return best;
+  }
+
   /** Whether two walkers come within `SPEED_NEAR` of each other at some moment when both are out. */
   function nearInTime(a: Walker, b: Walker): boolean {
+    if (farApart(a, b, SPEED_NEAR)) return false;
     const ha = walkHours(a);
     const hb = walkHours(b);
     const gap = wrapHour(b.t0 - a.t0);
@@ -1298,6 +1377,7 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
    * moments they share, taken every second, is under 0.2 m. Too short a time together (under two moments) is not one line.
    */
   function sameLine(a: Walker, b: Walker): boolean {
+    if (farApart(a, b, 8)) return false;
     const ha = walkHours(a);
     const hb = walkHours(b);
     const gap = wrapHour(b.t0 - a.t0);
@@ -1315,7 +1395,38 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
         n++;
       }
     }
-    return n >= 2 && sum / n < 0.2;
+    // (A little over the 0.2 m the test asks, where its own moments fall between these.)
+    return n >= 2 && sum / n < 0.23;
+  }
+
+  /**
+   * Whether the trip would put more than `CROWD` people (walkers and those standing) within `SPEED_NEAR` (60 m) of one of its walkers at once (looked at every ten
+   * seconds): a few places are busy, but the town's walkers are spread, not all in one block where the people standing there make the crowd already.
+   */
+  function crowded(made: readonly Walker[]): boolean {
+    const m = made[0] as Walker;
+    const near = out.filter((o) => !farApart(o, m, SPEED_NEAR));
+    const b = boxOf(m);
+    const stand = people.filter((q) => q.px > b[0] - SPEED_NEAR && q.px < b[2] + SPEED_NEAR && q.pz > b[1] - SPEED_NEAR && q.pz < b[3] + SPEED_NEAR);
+    if (near.length + stand.length + made.length <= CROWD) return false;
+    const hm = walkHours(m);
+    for (let u = 0; u <= hm; u += 10 / HOUR_S) {
+      WALK_WORK.steps++;
+      const p = pathPoint(m, u * HOUR_S * m.speed);
+      let n = made.length;
+      const hourNow = wrapHour(m.t0 + u);
+      for (const q of stand) if (stayHolds(q, hourNow) && Math.hypot(p.x - q.px, p.z - q.pz) <= SPEED_NEAR) n++;
+      for (const o of near) {
+        const gap = wrapHour(m.t0 + u - o.t0);
+        for (const sh of [gap, gap - 24]) {
+          if (sh < 0 || sh > walkHours(o)) continue;
+          const q = pathPoint(o, sh * HOUR_S * o.speed);
+          if (Math.hypot(p.x - q.x, p.z - q.z) <= SPEED_NEAR) n++;
+        }
+      }
+      if (n > CROWD) return true;
+    }
+    return false;
   }
 
   /** The trip with a line of its own, and kept clear of the walkers already made: a faster one that catches a slower takes a line round it, or the trip is given up. */
@@ -1325,14 +1436,16 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
     const memo = new Map<string, Int16Array | null>();
     // (Three ways that fail to make a path at all are enough: what stood in the way stands in the way of the rest.)
     let none = 0;
-    for (const [move, bow, shift] of [[0, style.bow, style.shift], [0, style.bow, style.shift / 2], [0, 0, 0], [0.9, 0, 0], [-0.9, 0, 0], [1.5, 0, 0], [-1.5, 0, 0]] as const) {
+    for (const [tryNo, [move, bow, shift]] of ([[0, style.bow, style.shift], [0, style.bow, style.shift / 2], [0, 0, 0], [0.9, 0, 0], [-0.9, 0, 0], [1.5, 0, 0], [-1.5, 0, 0]] as const).entries()) {
       if (none >= 3) break;
-      const made = build(reason, from, to, exit, reach, t0, speed, key, attempt, no, { ...style, bow, shift, aim: Math.max(-1.3, Math.min(1.3, style.aim + move)) }, memo);
+      const made = build(reason, from, to, exit, reach, t0, speed, key, attempt, no, { ...style, bow, shift, tryNo, aim: Math.max(-1.3, Math.min(1.3, style.aim + move)) }, memo);
       if (made === null) {
         none++;
         continue;
       }
       if (out.some((o) => made.some((m) => collide(o, m)) || made.some((m) => sameLine(o, m)))) continue;
+      if (crowded(made)) continue;
+      pickedBy.set(made, picking);
       return made;
     }
     return null;
@@ -1341,11 +1454,14 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
   /** Makes the trip's path and checks it; its walkers, or null. */
   function build(reason: WalkReason, from: Place, to: Place, exit: number, reach: Reach, t0: number, speed: number, key: number, attempt: number, no: number, style: Style, memo: Map<string, Int16Array | null>): Walker[] | null {
     WALK_WORK.builds++;
+    picking = [];
     const route = piecesOf(net, from, reach, to, exit);
     if (route === null) return null;
     const pair = roll(key, attempt, 5, 72) < PAIR_CHANCE[reason.id];
     const tryPath = (aimM: number, wide = false): { pts: Float32Array; cum: Float32Array; length: number } | null => {
+      // The way out of a door is straight for the leaf's reach (0.9 m, past the post a leaf swings from) before it bends: nobody turns round the hinge.
       const poly: Located[] = [{ x: from.x - from.nx * from.depth, z: from.z - from.nz * from.depth }, { x: from.x, z: from.z }];
+      if (from.perp > 1.6) poly.push({ x: from.x + from.nx * DOOR_STRAIGHT, z: from.z + from.nz * DOOR_STRAIGHT });
       let s = from.perp;
       for (const piece of route.pieces) {
         const e = net.edges[piece.e] as Edge;
@@ -1356,8 +1472,10 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
           const B = net.nodes[nb] as Node;
           // Its own line across: parallel to the crossing, shifted along the curb by their own spot within its width (`shift`), and bowed a little in the way across
           // the roadway. A link round a corner is the plain way.
-          const sx = e.kind === "cross" ? -e.tz * style.shift : 0;
-          const sz = e.kind === "cross" ? e.tx * style.shift : 0;
+          // (Where along the curb: not a draw but the farthest place from those the trips before them took at this crossing, `cornerPick`, so that they are spread across its width.)
+          const shiftHere = e.kind === "cross" ? cornerPick(`${piece.e}`, style.tryNo, key, attempt, crossRange(e, A, B)) : 0;
+          const sx = e.kind === "cross" ? -e.tz * shiftHere : 0;
+          const sz = e.kind === "cross" ? e.tx * shiftHere : 0;
           if (e.kind === "cross" && Math.abs(style.bow) > 0.05) poly.push({ x: A.x + sx, z: A.z + sz }, { x: (A.x + B.x) / 2 + sx - e.tz * style.bow, z: (A.z + B.z) / 2 + sz + e.tx * style.bow }, { x: B.x + sx, z: B.z + sz });
           else if (e.kind === "cross") poly.push({ x: A.x + sx, z: A.z + sz }, { x: B.x + sx, z: B.z + sz });
           // (A link round a corner has no point of its own: the walker goes from where they leave one sidewalk to where they join the next.)
@@ -1371,15 +1489,18 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
         const last = piece.fixedEnd ? Number.POSITIVE_INFINITY : 0;
         // Near a door the line is the usual one, so the way out and in is clear of what stands by it; the line of their own comes in over six metres.
         const rampAt = (kk: number): number => Math.min(1, Math.max(0, (base + Math.abs(stationAt(e, kk) - s0) - 2) / 6), last === 0 ? Math.max(0, Math.abs(stationAt(e, piece.to) - stationAt(e, kk)) - 2) / 6 : last);
-        // Coming to a corner (a node, not a door) they reach it at a spot of their own: their line is moved over the last four metres, up to a metre either way.
-        const nodeAt = (kk: number): number => {
-          const toEnd = piece.fixedEnd ? Math.abs(stationAt(e, piece.to) - stationAt(e, kk)) : Number.POSITIVE_INFINITY;
-          const fromStart = piece.fixedStart ? Math.abs(stationAt(e, kk) - s0) : Number.POSITIVE_INFINITY;
-          return Math.max(0, 1 - Math.min(toEnd, fromStart) / 4);
-        };
-        const aimAt = (kk: number): number => (LANE + (aimM - LANE) * rampAt(kk) + style.corner * nodeAt(kk)) / OFF_STEP + JC;
+        // Coming to (or leaving) a corner (a node, not a door) they cross it at a place of their own: their line is moved over the four metres by it, up to a metre either way.
+        // The place is not a draw: the trips that use a corner take theirs from the widest gap left among those already made there (`cornerPick`), so that they are spread across its width.
+        const dir0 = piece.to >= piece.from ? 1 : -1;
+        const startNode = piece.from === 0 ? e.a : e.b;
+        const endNode = piece.from === 0 ? e.b : e.a;
+        const cs = piece.fixedStart ? cornerPick(`${piece.e}:${startNode}`, 0, key, attempt, endRange(net, e, piece.from, style.corner * dir0)) * dir0 : 0;
+        const ce = piece.fixedEnd ? cornerPick(`${piece.e}:${endNode}`, 0, key, attempt, endRange(net, e, piece.to, style.corner * dir0)) * dir0 : 0;
+        const startW = (kk: number): number => (piece.fixedStart ? Math.max(0, 1 - Math.abs(stationAt(e, kk) - s0) / 4) : 0);
+        const endW = (kk: number): number => (piece.fixedEnd ? Math.max(0, 1 - Math.abs(stationAt(e, piece.to) - stationAt(e, kk)) / 4) : 0);
+        const aimAt = (kk: number): number => (LANE + (aimM - LANE) * rampAt(kk) + cs * startW(kk) + ce * endW(kk)) / OFF_STEP + JC;
         // Neither end is held to the node's own point: a walker keeps their own offset through a corner, and comes to the curb at a spot of their own.
-        const memoKey = `${piece.e}:${piece.from}:${piece.to}:${aimM.toFixed(3)}:${s.toFixed(2)}`;
+        const memoKey = `${piece.e}:${piece.from}:${piece.to}:${aimM.toFixed(3)}:${s.toFixed(2)}:${cs.toFixed(2)}:${ce.toFixed(2)}`;
         let offs = memo.get(memoKey);
         if (offs === undefined) {
           offs = lateral(net, e, piece.from, piece.to, aimAt, false, false, extra, s, (x, z) => standers.any(x, z, 2.7));
@@ -1424,6 +1545,7 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
         }
         s += Math.abs(stationAt(e, piece.to) - stationAt(e, piece.from));
       }
+      if (to.perp > 1.6) poly.push({ x: to.x + to.nx * DOOR_STRAIGHT, z: to.z + to.nz * DOOR_STRAIGHT });
       poly.push({ x: to.x, z: to.z }, { x: to.x - to.nx * to.depth, z: to.z - to.nz * to.depth });
       // Their own way round a corner; a tighter one than the way allows is given a wider.
       for (const radius of wide ? [2.2] : [style.radius, 1.4, 2.2]) {
@@ -1552,8 +1674,36 @@ function stepsOk(path: { pts: Float32Array; cum: Float32Array }, whole = false):
   return true;
 }
 
+/** The box a walker's path lies in, made once. */
+const BOXES = new WeakMap<Walker, readonly [number, number, number, number]>();
+function boxOf(w: Walker): readonly [number, number, number, number] {
+  let b = BOXES.get(w);
+  if (b === undefined) {
+    let x0 = Infinity;
+    let z0 = Infinity;
+    let x1 = -Infinity;
+    let z1 = -Infinity;
+    for (let i = 0; i < w.pts.length; i += 2) {
+      x0 = Math.min(x0, w.pts[i] as number);
+      x1 = Math.max(x1, w.pts[i] as number);
+      z0 = Math.min(z0, w.pts[i + 1] as number);
+      z1 = Math.max(z1, w.pts[i + 1] as number);
+    }
+    b = [x0, z0, x1, z1];
+    BOXES.set(w, b);
+  }
+  return b;
+}
+/** Whether two walkers' paths lie at least `d` apart in the plane (their boxes do): then they are never within `d` of each other, whenever they walk. */
+function farApart(a: Walker, b: Walker, d: number): boolean {
+  const p = boxOf(a);
+  const q = boxOf(b);
+  return p[0] - q[2] >= d || q[0] - p[2] >= d || p[1] - q[3] >= d || q[1] - p[3] >= d;
+}
+
 /** Whether two walkers come nearer than `WALKER_CLEAR` at any instant (looked at every tenth of a second). */
 export function collide(a: Walker, b: Walker): boolean {
+  if (farApart(a, b, WALKER_CLEAR)) return false;
   const ha = walkHours(a);
   const hb = walkHours(b);
   const gap = wrapHour(b.t0 - a.t0);

@@ -92,8 +92,8 @@ export const TRADES: readonly TradeDef[] = [
   t("convenience store", "grocery", "Mini Mart", "MINI MART", 36, "retail aisles", 6, 14, 1970, "s", { m: [0.7, 0.8, 2, 1], tagline: ["Open Late", "Ice - Snacks"] }),
   t("bakery", "grocery", "Bakery", "BAKERY", 10, "counter service", 5, 9, 1890, "s", { m: [1.2, 0.5, 0.4, 0.5], tagline: ["Fresh Daily", "Donuts"] }),
   // gifts, galleries, the tourist road
-  t("gift shop", "gift", "Gifts", "GIFTS", 27, "retail aisles", 6, 15, 1900, "s", { m: [1.3, 0.3, 1, 0.5], tagline: ["Souvenirs - Cards"] }),
-  t("gallery", "gift", "Gallery", "GALLERY", 13, "retail aisles", 6, 14, 1960, "s", { m: [1.4, 0.2, 0.4, 0.4], tagline: ["Local Art", "Prints - Pottery"] }),
+  t("gift shop", "gift", "Gifts", "GIFTS", 27, "retail aisles", 6, 15, 1900, "s", { m: [1.0, 0.3, 1, 0.5], tagline: ["Souvenirs - Cards"] }),
+  t("gallery", "gift", "Gallery", "GALLERY", 13, "retail aisles", 6, 14, 1960, "s", { m: [1.0, 0.2, 0.4, 0.4], tagline: ["Local Art", "Prints - Pottery"] }),
   t("kite shop", null, "Kites", "KITES", 5, "retail aisles", 5, 10, 1970, "s", { tag: "tourist", m: [1.5, 0.2, 1, 0.5], tagline: ["Kites - Windsocks"] }),
   t("candy shop", null, "Taffy", "SALTWATER TAFFY", 4, "counter service", 5, 9, 1960, "s", { tag: "tourist", m: [1.5, 0.2, 1, 0.5], tagline: ["Fudge - Taffy"] }),
   // money, offices

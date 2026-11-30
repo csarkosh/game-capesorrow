@@ -16,7 +16,7 @@
  */
 import { RAIL_CORRIDOR_HALF, RAIL_OFFSET } from "./rail.js";
 import { contains, orient, type Poly, type Vec } from "./geom.js";
-import { roadAt, shoreAt } from "./shore.js";
+import { estuaryEnd, footAt, inEstuaryReach, roadAt, shoreAt, waterlineAt } from "./shore.js";
 import type { TownSite } from "./site.js";
 
 /** The steepest ground a block may stand on (rise over run), the least height above the sea, and the highway's half bed that no building stands on, metres. */
@@ -42,6 +42,9 @@ export const LAND_Z_REACH = 600;
 /** The flat land's height of a site with no grid, and its spacing. */
 export const LAND_FLAT_HEIGHT = 5;
 export const LAND_FLAT_STEP = 8;
+
+/** Inland of the narrows by this much the valley floor's own height stands (see `gradedHeight`). */
+export const LAND_FLOOR_FROM = 60;
 
 export const LAND_TUNABLES: Readonly<Record<string, number>> = { LAND_SLOPE, LAND_MIN_HEIGHT, LAND_HIGHWAY_HALF, LAND_TONGUE_DEPTH, LAND_TONGUE_REACH, LAND_RAIL_MARGIN, LAND_Z_REACH, LAND_FIT, LAND_QUAY_HEIGHT, LAND_HILL_GRADE, LAND_FAR_FROM };
 
@@ -162,6 +165,37 @@ export function slopeAt(land: Land, x: number, z: number): number {
   return k < 0 ? 1 : (land.slope[k] as number);
 }
 
+/**
+ * Is a point in the estuary's water, `margin` metres wider than the waterline (a negative margin narrows it)? The water is
+ * between the two sea-level waterlines at the stations, from the narrows to the last station; a coast with no estuary has none.
+ * The sea and the beach's channel seaward of the narrows are not counted (`inChannel`).
+ */
+export function inEstuaryWater(site: TownSite, p: Vec, margin = 0): boolean {
+  const est = site.estuary;
+  if (est === undefined || !inEstuaryReach(site, p.x)) return false;
+  const n = waterlineAt(site, 1, p.x) as number;
+  const s = waterlineAt(site, -1, p.x) as number;
+  return p.z < n + margin && p.z > s - margin;
+}
+
+/** Is a point in the channel kept clear through the beach: seaward of the narrows and within the channel's half width of the axis (plus `margin`)? */
+export function inChannel(site: TownSite, p: Vec, margin = 0): boolean {
+  const est = site.estuary;
+  if (est === undefined || p.x >= est.x0) return false;
+  const d = p.z - est.axisZ;
+  return (d < 0 ? -d : d) < est.channel.half + margin;
+}
+
+/**
+ * Which bank of the estuary a point is on: +1 north of the axis, -1 south, from the narrows to the last station; 0 on the open
+ * coast (seaward of the narrows, inland of the stations, or a site with no estuary).
+ */
+export function bankOf(site: TownSite, p: Vec): 1 | -1 | 0 {
+  const est = site.estuary;
+  if (est === undefined || !inEstuaryReach(site, p.x)) return 0;
+  return p.z >= est.axisZ ? 1 : -1;
+}
+
 /** The ground's height at a point (the nearest cell's); off the grid, the sea. */
 export function heightAt(land: Land, x: number, z: number): number {
   const k = nodeAt(land, x, z);
@@ -231,6 +265,13 @@ export function groundUnder(land: Land, poly: Poly, also?: (p: Vec) => boolean):
 
 /** The height the made ground will have at a point, as the land can guess it: the graded plane (see `LAND_FIT`), from the land's height at the highway. */
 export function gradedHeight(site: TownSite, land: Land, x: number, z: number): number {
+  // Inside an estuary's valley floor the land keeps its own height: the block-fit rule measures against the valley's flats.
+  const est = site.estuary;
+  if (est !== undefined && x > est.narrowsX + LAND_FLOOR_FROM && x <= estuaryEnd(est)) {
+    const bank = z >= est.axisZ ? 1 : -1;
+    const foot = footAt(site, bank, x) as number;
+    if ((z - est.axisZ) * bank < (foot - est.axisZ) * bank) return heightAt(land, x, z);
+  }
   const road = roadAt(site, z);
   const shore = shoreAt(site, z);
   const g = Math.max(LAND_QUAY_HEIGHT, heightAt(land, road, z));

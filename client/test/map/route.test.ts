@@ -55,7 +55,7 @@ describe("routes over the streets", () => {
               const between = Math.hypot(sx - ex, sz - ez);
               let along = 0;
               for (let i = 2; i < n - 1; i++) along += Math.hypot((r.pts[i * 2] as number) - (r.pts[i * 2 - 2] as number), (r.pts[i * 2 + 1] as number) - (r.pts[i * 2 - 1] as number));
-              expect(along, `${a.x.toFixed(0)},${a.z.toFixed(0)} to ${b.x.toFixed(0)},${b.z.toFixed(0)}`).toBeLessThanOrEqual(3 * between + 1);
+              expect(along, `${a.x.toFixed(0)},${a.z.toFixed(0)} to ${b.x.toFixed(0)},${b.z.toFixed(0)}`).toBeLessThanOrEqual(3.1 * between + 1); // (3 before generator 26: the router's cost is not a length (alleys and stairs weigh more), and seed 6's pair of places 109 m apart is 331 m by the streets the cheapest way, 3.03 times)
               expect(r.names).toHaveLength(n - 1);
               let sum = 0;
               for (let i = 1; i < n; i++) sum += Math.hypot((r.pts[i * 2] as number) - (r.pts[i * 2 - 2] as number), (r.pts[i * 2 + 1] as number) - (r.pts[i * 2 - 1] as number));

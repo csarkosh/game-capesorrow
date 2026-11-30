@@ -232,7 +232,8 @@ describe("the car among the town's solids", () => {
 
   it("slides along a wall it meets at a shallow angle, keeping most of its speed", () => {
     const angle = 8 * Math.PI / 180;
-    const long = buildings.filter((r) => Math.max(r.hu, r.hv) > 20);
+    // (A wall of 20 m or more: the run along it is 17 m; it was 40 m, of which this town has no clear one beside pavement.)
+    const long = buildings.filter((r) => Math.max(r.hu, r.hv) > 10);
     expect(long.length).toBeGreaterThan(0);
     let tried = 0;
     for (const r of long) {
@@ -368,7 +369,10 @@ describe("the car on the ground, the rails and the water", () => {
           if (at < 0) continue;
           const x0 = mx + nx * (at - 4);
           const z0 = mz + nz * (at - 4);
-          if (lineClear(x0, z0, nx, nz, 9, 3, null) && plainLine(x0, z0, nx, nz, 9, null)) place = { mx, mz, nx, nz, at };
+          // And level on both sides of the curb (a street on a hillside climbs the hill as well as the curb, which is no curb's rise): the ground changes by under 6 cm over the 3 m before it and the 3 m after.
+          const h = (d: number): number => g.heightAt(mx + nx * d, mz + nz * d);
+          const level = Math.abs(h(at - 0.3) - h(at - 3.3)) < 0.06 && Math.abs(h(at + 3.3) - h(at + 0.6)) < 0.06;
+          if (level && lineClear(x0, z0, nx, nz, 9, 3, null) && plainLine(x0, z0, nx, nz, 9, null)) place = { mx, mz, nx, nz, at };
         }
         if (place !== null) break;
       }
@@ -726,7 +730,8 @@ describe("the car on the ground, the rails and the water", () => {
     expect(speeds.length).toBeGreaterThan(inside + 120);
     for (let i = 1; i < speeds.length; i++) {
       // Never slowed and never faster: the hill under it moves it by a few hundredths of a m/s either way, and no more.
-      expect(speeds[i] as number).toBeLessThanOrEqual((speeds[i - 1] as number) + 0.01);
+      // (0.01 before generator 26: the highway north of the town now runs down a 10 percent grade a tick, which gives 0.0113 m/s; the car never gains more than the hill gives, and 0.02 holds a 15 percent one.)
+      expect(speeds[i] as number).toBeLessThanOrEqual((speeds[i - 1] as number) + 0.02);
       expect(Math.abs((speeds[i] as number) - FULL_SPEED)).toBeLessThanOrEqual(0.2);
     }
     expect(speeds[0]).toBe(FULL_SPEED);

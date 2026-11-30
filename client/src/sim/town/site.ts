@@ -28,6 +28,58 @@ export type TownSite = {
   readonly inland: number;
   /** The coast's own ground over and beyond the town, for routing roads out of it. A site made without one (the synthetic coast) has no roads out. */
   readonly ground?: GroundGrid;
+  /** The estuary the town stands on, where the site has one: read once, plain data. Absent, the coast is open and everything behaves as it does without one. */
+  readonly estuary?: EstuarySite;
+};
+
+/** A stretch of a bank that is straight: from `x0` to `x1` the waterline stays within 2 m of the line z = `z`. */
+export type Run = { readonly x0: number; readonly x1: number; readonly z: number };
+
+/**
+ * The estuary on a town's site, in the site's frame: its axis is the line z = `axisZ`, running inland (+x) from the
+ * narrows under the highway bridge to the head of tide, and it is sampled at stations every `step` metres from `x0` (the narrows)
+ * to the head plus 200 m. North is +z. Each bank has three lines, as a z at every station: the sea-level waterline,
+ * the bank's top (where the ground first stands 2.5 m up) and the floor's foot (where the slope has passed 14 percent
+ * for 16 m); the north lines are above the axis and increase in that order, the south lines are below it and decrease.
+ */
+export type EstuarySite = {
+  /** The frame's z of the axis. */
+  readonly axisZ: number;
+  /** The first station's x (the narrows) and the spacing of the stations, metres. */
+  readonly x0: number;
+  readonly step: number;
+  readonly waterN: readonly number[];
+  readonly waterS: readonly number[];
+  readonly topN: readonly number[];
+  readonly topS: readonly number[];
+  readonly footN: readonly number[];
+  readonly footS: readonly number[];
+  /** The narrows' x (the first station), the head of tide's x, and the x where the harbour's taper to the head begins. */
+  readonly narrowsX: number;
+  readonly headX: number;
+  readonly taperX: number;
+  /** The longest straight run of each bank's waterline (within 2 m of a line). */
+  readonly straight: { readonly N: Run; readonly S: Run };
+  /** The highway's bridge over the narrows: its ends along the axis's cross line, the deck's height, and the water's and the channel's half widths under it. */
+  readonly bridge: {
+    readonly zA: number;
+    readonly zB: number;
+    readonly xA: number;
+    readonly xB: number;
+    readonly deck: number;
+    readonly waterHalf: number;
+    readonly channelHalf: number;
+  };
+  /** The road inland: the bank it keeps (+1 north, -1 south), where it leaves the highway, and at each station its z and the grade of its bed. */
+  readonly road: {
+    readonly side: 1 | -1;
+    readonly startX: number;
+    readonly startZ: number;
+    readonly z: readonly number[];
+    readonly grade: readonly number[];
+  };
+  /** The channel kept clear along the axis through the beach and under the bridge: its half width. */
+  readonly channel: { readonly half: number };
 };
 
 /**

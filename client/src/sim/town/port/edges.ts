@@ -316,8 +316,12 @@ function addShopWalks(edges: StreetEdge[], inp: EdgeInput, platYear: (id: string
     const tz = (best.b.z - best.a.z) / len;
     const station = (p: Vec): number => (p.x - best!.a.x) * tx + (p.z - best!.a.z) * tz;
     const side: 0 | 1 = -(mid.x - best.a.x) * tz + (mid.z - best.a.z) * tx >= 0 ? 0 : 1;
-    const sa = station(f.origin);
-    const sb = station({ x: f.origin.x + f.t.x * f.width, z: f.origin.z + f.t.z * f.width });
+    // (The door stands 1.5 m out from the front: a front that turns its back to the street stands with its door along it, so the stretch the doors reach is part of the frontage.)
+    const out1 = { x: f.n.x * 1.5, z: f.n.z * 1.5 };
+    const end = { x: f.origin.x + f.t.x * f.width, z: f.origin.z + f.t.z * f.width };
+    const st4 = [station(f.origin), station(end), station({ x: f.origin.x + out1.x, z: f.origin.z + out1.z }), station({ x: end.x + out1.x, z: end.z + out1.z })];
+    const sa = Math.min(...st4);
+    const sb = Math.max(...st4);
     // A front that stands past the street's end (either end) is served by its last few metres.
     let s0 = Math.max(0, Math.min(sa, sb));
     const s1 = Math.max(Math.min(4, len), Math.min(len, Math.max(sa, sb)));

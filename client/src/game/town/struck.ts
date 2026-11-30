@@ -64,7 +64,9 @@ export function struckSolids(worldSeed: number): readonly Solid[] {
       out.push({ id: out.length, kind: "dumpster", x: anchor.x + b.x, z: anchor.z + b.z, ux: box.ux, uz: box.uz, hu: box.hu, hv: box.hv, vehicle: null });
     }
     for (const v of standingVehicles(worldSeed, plan, anchor)) {
-      out.push({ id: out.length, kind: "vehicle", x: anchor.x + v.x, z: anchor.z + v.z, ux: v.hx, uz: v.hz, hu: v.length / 2, hv: v.width / 2, vehicle: v });
+      // A camper's tongue runs 1.3 m past its nose (`camperGeometry`): its box takes the tongue in, or the tongue's vertices would stand outside what the car shoves.
+      const tongue = v.kind === "camper" ? 0.65 : 0;
+      out.push({ id: out.length, kind: "vehicle", x: anchor.x + v.x + v.hx * tongue, z: anchor.z + v.z + v.hz * tongue, ux: v.hx, uz: v.hz, hu: v.length / 2 + tongue, hv: v.width / 2, vehicle: v });
     }
     made = out;
     MADE.set(worldSeed, made);

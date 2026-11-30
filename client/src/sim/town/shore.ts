@@ -4,7 +4,7 @@
  */
 import { nearestBearing, type Bearing } from "./bearings.js";
 import type { Vec, Poly } from "./geom.js";
-import type { TownSite } from "./site.js";
+import type { EstuarySite, Run, TownSite } from "./site.js";
 
 function sampleAt(site: TownSite, arr: readonly number[], z: number): number {
   const f = (z - site.z0) / site.step;
@@ -134,4 +134,58 @@ export function polyOnLand(site: TownSite, poly: Poly, margin = 0): boolean {
     }
   }
   return true;
+}
+
+/** Seaward of the narrows the channel through the beach eases from the water's width under the bridge to the channel's, over this many metres. */
+export const ESTUARY_MOUTH_EASE = 60;
+
+/** The x of the estuary's last station (the head of tide plus 200 m). */
+export function estuaryEnd(est: EstuarySite): number {
+  return est.x0 + (est.waterN.length - 1) * est.step;
+}
+
+/** A line of the estuary's stations at x (linear between stations); undefined seaward of the narrows and inland of the last station. */
+export function estuaryLineAt(est: EstuarySite, line: readonly number[], x: number): number | undefined {
+  const f = (x - est.x0) / est.step;
+  const last = line.length - 1;
+  if (f < 0 || f > last) return undefined;
+  const i = Math.min(last - 1, Math.floor(f));
+  const t = f - i;
+  return line[i]! + (line[i + 1]! - line[i]!) * t;
+}
+
+/** Is x within the estuary's stations (the narrows to the last station)? A site with no estuary has none. */
+export function inEstuaryReach(site: TownSite, x: number): boolean {
+  const est = site.estuary;
+  return est !== undefined && x >= est.x0 && x <= estuaryEnd(est);
+}
+
+/** The z of a bank's waterline at x (+1 north, -1 south), or undefined outside the stations. */
+export function waterlineAt(site: TownSite, bank: 1 | -1, x: number): number | undefined {
+  const est = site.estuary;
+  return est === undefined ? undefined : estuaryLineAt(est, bank === 1 ? est.waterN : est.waterS, x);
+}
+
+/** The z of a bank's top at x. */
+export function bankTopAt(site: TownSite, bank: 1 | -1, x: number): number | undefined {
+  const est = site.estuary;
+  return est === undefined ? undefined : estuaryLineAt(est, bank === 1 ? est.topN : est.topS, x);
+}
+
+/** The z of the floor's foot on a bank at x. */
+export function footAt(site: TownSite, bank: 1 | -1, x: number): number | undefined {
+  const est = site.estuary;
+  return est === undefined ? undefined : estuaryLineAt(est, bank === 1 ? est.footN : est.footS, x);
+}
+
+/** A bank's longest straight run (within 2 m of a line), or undefined on a coast with no estuary. */
+export function straightRunOf(site: TownSite, bank: 1 | -1): Run | undefined {
+  const est = site.estuary;
+  return est === undefined ? undefined : bank === 1 ? est.straight.N : est.straight.S;
+}
+
+/** The half width of the channel through the beach at x seaward of the narrows (the water's under the bridge at the narrows, the channel's from `ESTUARY_MOUTH_EASE` out), by a smooth ease. */
+export function mouthHalfAt(est: EstuarySite, x: number): number {
+  const t = Math.max(0, Math.min(1, (est.x0 - x) / ESTUARY_MOUTH_EASE));
+  return est.bridge.waterHalf + (est.channel.half - est.bridge.waterHalf) * (t * t * (3 - 2 * t));
 }

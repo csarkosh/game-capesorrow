@@ -101,6 +101,14 @@ function stepOff(i: SignIn, pl: Pl, cx: number, y0: number, ww: number, hh: numb
   return off;
 }
 
+/** The boards (`obox`) laid so far on a building's walls: where each runs along its wall, so that a later one is cut back from it. */
+let BOARDS = new WeakMap<TownGround, { nx: number; nz: number; off0: number; y0: number; y1: number; lo: number; hi: number }[]>();
+
+/** A new build of the town starts with no board on any wall. */
+export function resetBoards(): void {
+  BOARDS = new WeakMap();
+}
+
 /** The paint signs laid so far on a building's walls (`paintSign`), so that a sign painted over another lies one rank of paint above it. */
 const PAINTED = new WeakMap<SignIn, { nx: number; nz: number; x: number; z: number; w: number; y0: number; h: number; rank: number }[]>();
 
@@ -170,6 +178,11 @@ function drawSign(i: SignIn, sign: Sign, unit: Unit | null, k: number): void {
       }
       break;
     }
+  }
+  // A face on a wall stays on the wall: no wider than twice the room its station leaves to the nearer end (a ghost sign of 5 m near the back of a side wall would hang past the building's corner).
+  if (!pl.free && (sign.kind === "wall" || sign.kind === "ghost" || sign.kind === "banner" || sign.kind === "board")) {
+    const wallLen = sign.place.wall === "left" || sign.place.wall === "right" ? xf.depth : xf.width;
+    w = Math.min(w, Math.max(0.3, 2 * Math.min(sign.place.s, wallLen - sign.place.s) - 0.2));
   }
   // Lettering on the glass stays inside the opening it is on (it is on the pane, not on the wall beside it); on an opening that is boarded or bricked up it is on the boards or the brick.
   let glassOff = -0.015 + glassShift(i);
@@ -241,6 +254,19 @@ function drawSign(i: SignIn, sign: Sign, unit: Unit | null, k: number): void {
     const endAt = (t: number, sg: 1 | -1): boolean => isClear(pl.rx * sg, pl.rz * sg, pl.x + pl.rx * t + pl.nx * off0, pl.z + pl.rz * t + pl.nz * off0, pl.x + pl.rx * t + pl.nx * off1, pl.z + pl.rz * t + pl.nz * off1, y0, y0 + hh);
     for (let tries = 0; tries < 6 && !endAt(lo, -1); tries++) lo += 0.03;
     for (let tries = 0; tries < 6 && !endAt(hi, 1); tries++) hi -= 0.03;
+    // Nor over the end of another board on the wall (two units' boards side by side, each a hand wider than its sign): the later is cut back to 3 cm clear of the earlier.
+    const base = pl.x * pl.rx + pl.z * pl.rz;
+    const reg = BOARDS.get(i.g) ?? [];
+    BOARDS.set(i.g, reg);
+    for (const o of reg) {
+      if (o.nx !== pl.nx || o.nz !== pl.nz || Math.abs(o.off0 - off0) > 0.35 || !(o.y0 < y0 + hh && y0 < o.y1)) continue;
+      if (lo + base < o.hi + 0.03 && hi + base > o.lo - 0.03) {
+        if (cx0 + base >= (o.lo + o.hi) / 2) lo = o.hi + 0.03 - base;
+        else hi = o.lo - 0.03 - base;
+      }
+    }
+    if (hi - lo < 0.2) return;
+    reg.push({ nx: pl.nx, nz: pl.nz, off0, y0, y1: y0 + hh, lo: lo + base, hi: hi + base });
     const cx = (lo + hi) / 2;
     const ww = hi - lo;
     const mx = pl.x + pl.rx * cx + pl.nx * ((off0 + off1) / 2);
@@ -288,7 +314,8 @@ function drawSign(i: SignIn, sign: Sign, unit: Unit | null, k: number): void {
     }
     case "blade": {
       // A bracket from the wall and a board hanging from it by two short chains, facing along the wall both ways.
-      const out = Math.max(0.6, sign.place.out);
+      // (No more than a metre: a bracket that reaches past it hangs over the curb, and the test of a sign's reach holds it to a metre of the wall.)
+      const out = Math.min(1.0, Math.max(0.6, sign.place.out));
       const yt = y + h / 2;
       withMat("steel", () => solid.prism([pl.x + pl.nx * 0.02, yt + 0.05, pl.z + pl.nz * 0.02], [pl.x + pl.nx * (out + 0.05), yt + 0.05, pl.z + pl.nz * (out + 0.05)], 0.02, 4, [0.08, 0.08, 0.08]));
       const bx = pl.x + pl.nx * (out - 0.2);

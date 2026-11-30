@@ -85,12 +85,15 @@ export function brassRack(g: Geo, it: Item): void {
   const len = it.p[0] ?? 3;
   const h = len / 2;
   const y = it.p[1] ?? 2.15;
-  L.box(-0.25, -0.235, -h, h, y, y + 0.025, "brass", undefined, true, false);
-  L.box(0.235, 0.25, -h, h, y, y + 0.025, "brass", undefined, true, false);
-  L.box(-0.25, 0.25, -h, -h + 0.015, y, y + 0.025, "brass", undefined, true, false);
-  L.box(-0.25, 0.25, h - 0.015, h, y, y + 0.025, "brass", undefined, true, false);
+  L.box(-0.25, -0.22, -h, h, y, y + 0.025, "brass", undefined, true, false);
+  L.box(0.22, 0.25, -h, h, y, y + 0.025, "brass", undefined, true, false);
+  L.box(-0.22, 0.22, -h, -h + 0.03, y, y + 0.025, "brass", undefined, true, false);
+  L.box(-0.22, 0.22, h - 0.03, h, y, y + 0.025, "brass", undefined, true, false);
   // A dark glass shelf in the frame, and a rail standing 14 cm over it along the front.
-  L.poly([[-0.23, -h + 0.02, y + 0.012], [-0.23, h - 0.02, y + 0.012], [0.23, h - 0.02, y + 0.012], [0.23, -h + 0.02, y + 0.012]], [0, 0, 1], "glass", { tint: [0.35, 0.4, 0.4] });
+  const shelf: [number, number, number][] = [[-0.23, -h + 0.02, y + 0.012], [-0.23, h - 0.02, y + 0.012], [0.23, h - 0.02, y + 0.012], [0.23, -h + 0.02, y + 0.012]];
+  L.poly(shelf, [0, 0, 1], "glass", { tint: [0.35, 0.4, 0.4] });
+  // (And its underside, a twin in its plane looking down: a sheet has no back, and the rack hangs over where a person stands.)
+  L.poly(shelf.slice().reverse(), [0, 0, -1], "glass", { tint: [0.35, 0.4, 0.4] });
   L.tubeR(0.24, y + 0.15, -h, h, 0.008, 4, "brass");
   // The four rods to the ceiling.
   for (const r of [-h + 0.15, h - 0.15]) for (const f of [-0.22, 0.22]) L.box(f - 0.008, f + 0.008, r - 0.008, r + 0.008, y + 0.025, g.ceiling, "brass", undefined, true, false);
