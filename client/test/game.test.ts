@@ -116,8 +116,8 @@ describe("the empty game as the page's shell is handed it", () => {
     expect(page).not.toContain("replaceChildren");
     expect(page).not.toMatch(/empty-away|cannot draw the world/);
     // The page it is shown reads as that game's, and nothing of another's.
-    const view = turnedAwayModel({ title: PORTASHTON_PAGE.identity.title, reason: "no-webgpu", short: null, desktop: false, device: "mac", host: "other", userAgent: "", renderer: null, latest: null });
-    expect([view.title, view.headline, view.browsers?.intro]).toEqual(["There’s something haunting Port Ashton", "This browser cannot run There’s something haunting Port Ashton.", "There’s something haunting Port Ashton runs in:"]);
+    const view = turnedAwayModel({ title: PORTASHTON_PAGE.identity.title, name: PORTASHTON_PAGE.identity.name, reason: "no-webgpu", short: null, desktop: false, device: "mac", host: "other", userAgent: "", renderer: null, latest: null });
+    expect([view.title, view.headline, view.browsers?.intro]).toEqual(["There’s something haunting Port Ashton", "This browser cannot run Port Ashton.", "Port Ashton runs in:"]);
     expect(JSON.stringify(view)).not.toMatch(/Day Hike|hike/i);
   });
 
