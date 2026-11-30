@@ -125,12 +125,15 @@ describe("the title film's lightning", () => {
     expect(TITLE_LIGHTNING.strength).toBe(0.75);
   });
 
-  it("keeps every flash off the still (frame 0) and off the seam's blend", () => {
+  it("keeps every flash off the still (frame 0) and off the seam's blend, and flashes at least 1 s apart", () => {
     const { seconds, loop } = TITLE_FILM;
     for (const at of TITLE_LIGHTNING.at) {
       expect(at).toBeGreaterThan(FLASH_SECONDS);
       expect(at).toBeLessThan(seconds - (loop?.blend ?? 0) - FLASH_SECONDS);
     }
+    // Photosensitivity: at most a few flashes a second, so starts are a second or more apart.
+    const starts = [...TITLE_LIGHTNING.at].sort((a, b) => a - b);
+    for (let i = 1; i < starts.length; i++) expect(starts[i]! - starts[i - 1]!).toBeGreaterThanOrEqual(1);
   });
 
   it("is tuned by the address's lightning key, merged over the film's own", () => {
