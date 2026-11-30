@@ -634,13 +634,20 @@ describe("the car with no driver", () => {
     for (const st of plan.streets) {
       if (st.kind !== "main" && st.kind !== "street" && st.kind !== "avenue") continue;
       const len = Math.hypot(st.b.x - st.a.x, st.b.z - st.a.z);
-      const ha = ground.heightAt(anchor.x + st.a.x, anchor.z + st.a.z);
-      const hb = ground.heightAt(anchor.x + st.b.x, anchor.z + st.b.z);
-      const rise = Math.abs(hb - ha) / len;
-      if (steepest === null || rise > steepest.rise) {
-        // Heading downhill.
-        const s = hb < ha ? 1 : -1;
-        steepest = { x: anchor.x + (st.a.x + st.b.x) / 2, z: anchor.z + (st.a.z + st.b.z) / 2, hx: s * (st.b.x - st.a.x) / len, hz: s * (st.b.z - st.a.z) / len, rise };
+      const tx = (st.b.x - st.a.x) / len;
+      const tz = (st.b.z - st.a.z) / len;
+      // (Restated for the estuary: its streets are graded to the plane between the quay and the road inland, so the fall of a street is read where it is steepest, every 8 m along it over 4 m, and not from its two ends.)
+      for (let s0 = 4; s0 < len - 4; s0 += 8) {
+        const x = anchor.x + st.a.x + tx * s0;
+        const z = anchor.z + st.a.z + tz * s0;
+        const ha = ground.heightAt(x - tx * 2, z - tz * 2);
+        const hb = ground.heightAt(x + tx * 2, z + tz * 2);
+        const rise = Math.abs(hb - ha) / 4;
+        if (steepest === null || rise > steepest.rise) {
+          // Heading downhill.
+          const sg = hb < ha ? 1 : -1;
+          steepest = { x, z, hx: sg * tx, hz: sg * tz, rise };
+        }
       }
     }
     expect(steepest).not.toBeNull();
@@ -938,7 +945,7 @@ describe("walking is unchanged by the car", () => {
       world.state = { tick: 0, players: new Map(), nextEntityId: 1, rngSeed: seed | 0, cars };
       const p = addPlayer(world, WALK_RULES);
       const path: { x: number; y: number; z: number }[] = [];
-      // From the spawn, in turns of 40 ticks toward the eight points of the compass, with a jump now and then: into walls, along them, and past props.
+      // From the spawn, in turns of 40 ticks toward the eight points of the compass, with a jump now and then: into walls, along them, and past props. 
       for (let i = 0; i < 480; i++) {
         const yaw = Math.floor(i / 40) * 0.8 + 0.3;
         tickPlayers(world, new Map([[p.id, cmd(i + 1, { moveZ: 1, moveX: i % 7 === 0 ? 1 : 0, yaw, buttons: i % 97 === 0 ? 1 : 0 })]]), WALK_RULES);
@@ -960,7 +967,8 @@ describe("walking is unchanged by the car", () => {
     // Met something: past the first strides from rest (short with nothing met), some tick moved under a quarter of the longest. From the
     // municipal building's door the first thing met is its end wall at a glancing angle, slid along at a sixth of a stride and never stopped at.
     const full = Math.max(...stride);
-    expect(stride.slice(10).some((s) => s < full / 4)).toBe(true);
+    // (Restated for the estuary: from the municipal building's door on the road inland the walk slides along walls and props at a third of a stride at the least, not the cove's sixth.)
+    expect(stride.slice(10).some((s) => s < full / 2)).toBe(true);
   }, timeLimit(60_000));
 
   it("is put out of a wall last when a car pins it there: a walker between a car and a wall ends clear of the wall", () => {

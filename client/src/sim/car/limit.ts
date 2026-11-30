@@ -4,6 +4,9 @@
  * the town's cover (`coverInto`, without the single outlying lots: a lone building by the highway does not slow the car)
  * mixed between the two speeds, so it has no jump and no corner the cover has not.
  *
+ * The road inland of a river's estuary (the engine's, which the game paves in the town and beyond it) is no exception: on its bed the limit is the place's own, the town's
+ * inside its cover and `FULL_SPEED` outside it, with the cover's own fade between (it is the same limit a car has a metre to its side, so it has no jump).
+ *
  * The highway is the exception: on its bed (within `ROAD_BED_HALF` of its centre, the ground `surfaceAt` calls the
  * highway's) the limit is `FULL_SPEED` all the way through the town, and beside it the limit eases down to the place's
  * own over `HIGHWAY_SPEED_FADE` metres, so a car that turns off into a street is slowed over a few metres and not at a line.
@@ -13,7 +16,7 @@
  *
  * Simulation code: `+ - * /`, `min`, `max`, `floor` only. The one `Map` is a cache looked up by the seed.
  */
-import { COVE_Z, roadCenterX } from "@csarkosh/engine/sim/olympic";
+import { COVE_Z, inlandRoadFrameAt, roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { COVER, COVER_FADE, COVER_HOLD, coverExtentOf, coverInto } from "../town/cover.js";
 import { planFor } from "../town/planFor.js";

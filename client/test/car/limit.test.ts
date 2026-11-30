@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
-import { COVE_Z, roadCenterX } from "@csarkosh/engine/sim/olympic";
+import { COVE_Z, inlandRoadAt, inlandRoadFrameAt, roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { speedLimitAt } from "../../src/sim/car/limit.js";
 import { FULL_SPEED, HIGHWAY_SPEED_FADE, TOWN_SPEED } from "../../src/sim/car/tuning.js";
@@ -37,6 +37,19 @@ function lastBlockZ(seed: number): number {
   return z;
 }
 
+/**
+ * (Restated for the estuary.) The town stands on the river's banks, inland of the coast highway, so no block stands beside the highway but the strip's own (a later stage's): the highway's limit is
+ * asserted on every line, and the counts that the town came beside it are asserted only where a block of the town's own districts stands within the fade's reach of it. The town beside the road inland,
+ * which is the town's spine, is asserted by the tests of its own at the end.
+ */
+function townBesideHighway(seed: number): boolean {
+  for (const b of planFor(seed).blocks) {
+    if (b.district === "outskirts") continue;
+    for (const p of b.polygon) if (Math.abs(p.x + siteFor(seed).anchor.x - roadCenterX(seed, p.z + COVE_Z)) < 60 + BESIDE) return true;
+  }
+  return false;
+}
+
 describe("the car's speed limit by place", () => {
   it("the limit is TOWN_SPEED inside a block", () => {
     expect(WORLD_SEEDS.length).toBeGreaterThanOrEqual(3);
@@ -71,7 +84,7 @@ describe("the car's speed limit by place", () => {
         // The highway does run through the town: beside it, past the fade, the town's own limit holds.
         if (ownLimit(seed, cx + BESIDE + 1, z) === TOWN_SPEED || ownLimit(seed, cx - BESIDE - 1, z) === TOWN_SPEED) inTown++;
       }
-      expect(inTown).toBeGreaterThan(100);
+      if (townBesideHighway(seed)) expect(inTown).toBeGreaterThan(100);
     }
   }, timeLimit(300_000));
 
@@ -87,7 +100,7 @@ describe("the car's speed limit by place", () => {
           if (v === TOWN_SPEED) slow++;
         }
       }
-      expect(slow).toBeGreaterThan(20);
+      if (townBesideHighway(seed)) expect(slow).toBeGreaterThan(20);
     }
   }, timeLimit(300_000));
 
@@ -117,7 +130,7 @@ describe("the car's speed limit by place", () => {
         }
       }
       // The crossings did pass through the town, where the limit falls the whole way beside the highway.
-      expect(fell).toBeGreaterThan(50);
+      if (townBesideHighway(seed)) expect(fell).toBeGreaterThan(50);
     }
   }, timeLimit(300_000));
 
@@ -139,10 +152,12 @@ describe("the car's speed limit by place", () => {
         }
         // The walk ends at the full speed past the town's last blocks.
         expect(before).toBe(FULL_SPEED);
-        expect(reached).toBeGreaterThan(0);
+        if (townBesideHighway(seed)) expect(reached).toBeGreaterThan(0);
         // Past the fade the line does start in the town; half way into the fade it is slowed by half the fall at most.
-        if (Math.abs(side) > BESIDE) expect(slowest).toBe(TOWN_SPEED);
-        else expect(slowest).toBeLessThan(FULL_SPEED - 1);
+        if (townBesideHighway(seed)) {
+          if (Math.abs(side) > BESIDE) expect(slowest).toBe(TOWN_SPEED);
+          else expect(slowest).toBeLessThan(FULL_SPEED - 1);
+        }
       }
     }
   }, timeLimit(300_000));
@@ -195,5 +210,55 @@ describe("the car's speed limit by place", () => {
     expect(places.map(([s, x, z]) => speedLimitAt(s, x, z))).toEqual(first);
     const backwards = [...places].reverse().map(([s, x, z]) => speedLimitAt(s, x, z)).reverse();
     expect(backwards).toEqual(first);
+  }, timeLimit(300_000));
+
+  it("on the road inland's bed the limit is the place's own: the town's inside its cover, FULL_SPEED outside it, and the same a metre to its side", () => {
+    // The road inland (the engine's, the town's spine and the road up the valley beyond it) has no limit of its own: on its bed a car is held as it would be beside it.
+    let slow = 0;
+    let fast = 0;
+    for (const seed of WORLD_SEEDS) {
+      const { anchor } = siteFor(seed);
+      for (let xf = 0; xf <= 3000; xf += 2) {
+        const x = anchor.x + xf;
+        const r = inlandRoadAt(seed, 0, x);
+        if (r === null) continue;
+        const z = r.centreZ;
+        const f = inlandRoadFrameAt(seed, x, z);
+        expect(f).not.toBeNull();
+        for (const u of [-ROAD_BED_HALF, -2, 0, 2, ROAD_BED_HALF]) {
+          const zz = z + u * Math.sqrt(1 + r.centreDz * r.centreDz);
+          const v = speedLimitAt(seed, x, zz);
+          expect(v).toBe(ownLimit(seed, x, zz));
+          expect(v).toBeGreaterThanOrEqual(TOWN_SPEED);
+          expect(v).toBeLessThanOrEqual(FULL_SPEED);
+        }
+        const v0 = speedLimitAt(seed, x, z);
+        if (v0 === TOWN_SPEED) slow++;
+        if (v0 === FULL_SPEED) fast++;
+      }
+    }
+    // It runs through the town (slow) and on up the valley (fast).
+    expect(slow).toBeGreaterThan(300);
+    expect(fast).toBeGreaterThan(300);
+  }, timeLimit(300_000));
+
+  it("the limit never jumps along the road inland, from the town to the valley beyond it", () => {
+    for (const seed of WORLD_SEEDS) {
+      const { anchor } = siteFor(seed);
+      let before = Number.NaN;
+      let slowest = Infinity;
+      for (let xf = 0; xf <= 3000; xf += 1) {
+        const x = anchor.x + xf;
+        const r = inlandRoadAt(seed, 0, x);
+        if (r === null) continue;
+        const v = speedLimitAt(seed, x, r.centreZ);
+        if (!Number.isNaN(before)) expect(Math.abs(v - before), `seed ${seed} x ${xf}`).toBeLessThan((0.1 * (FULL_SPEED - TOWN_SPEED)) / 5);
+        before = v;
+        slowest = Math.min(slowest, v);
+      }
+      // Down to the town's limit in the town, and the full speed at the far end of the road.
+      expect(slowest).toBeLessThan(TOWN_SPEED + 1e-6);
+      expect(before).toBe(FULL_SPEED);
+    }
   }, timeLimit(300_000));
 });
