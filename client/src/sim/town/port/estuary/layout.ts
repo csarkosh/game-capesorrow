@@ -69,8 +69,8 @@ export const ESTUARY_LAYOUT = {
   MILL_DEEP: 140,
   MILL_LEAST: 40,
   MILL_LONG: 80,
-  /** No company street runs within this far of the town bridge's street (twice a company street's width), metres. */
-  BRIDGE_CLEAR: 28,
+  /** No company street runs within this far of the town bridge's street (closer than a company street is wide, so that their rights of way overlap), metres. */
+  BRIDGE_CLEAR: 12,
   /** The route's name. */
   ROUTE_NAMES: ["River Road", "Valley Road", "Estuary Road", "Bayview Road"] as readonly string[],
   /** The front street's name, for the water. */
