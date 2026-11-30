@@ -31,7 +31,7 @@ import { blockBudget, eligible, grow, lotBudget, neighbours, type GrowCell } fro
 import { HIGHWAY_WIDTH, type BlockMeta, type Layout } from "../layout.js";
 import { SIZING } from "../sizing.js";
 import { splitAtStairs } from "../stairs.js";
-import { ROAD_CLEAR, lineD, waterD, zOf } from "./bank.js";
+import { ROAD_CLEAR, waterD, zOf } from "./bank.js";
 import { RUN_BEARING, WATERFRONT, backAt as backAtRecord, type QuaySegment } from "./waterfront.js";
 import { estuaryZones, zoneBand, type Zone, type ZoneUse } from "./zones.js";
 
@@ -606,7 +606,8 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
   };
   const streetsOut: Street[] = streets.map((st) => {
     if (st.kind !== "street" && st.kind !== "route") return st;
-    const shops = blocksOut.some((bl) => SHOPS.includes(bl.district) && edgeDist(bl.polygon, st.a, st.b) <= st.width / 2 + (st.kind === "route" ? 10 : 1));
+    // (The road inland has its sidewalk wherever a block stands beside it, a house's or a shop's: the church, lodge or school on a hill block has its door on it too.)
+    const shops = blocksOut.some((bl) => (st.kind === "route" || SHOPS.includes(bl.district)) && edgeDist(bl.polygon, st.a, st.b) <= st.width / 2 + (st.kind === "route" ? 10 : 1));
     return shops ? { ...st, ...wayOf(st.kind, st.width, true) } : st;
   });
 

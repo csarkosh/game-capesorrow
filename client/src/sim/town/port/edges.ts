@@ -137,7 +137,8 @@ export function planEdges(inp: EdgeInput): StreetEdge[] {
     const len = dist(st.a, st.b);
     const none = (): SideEdge => ({ walk: 0, curb: false, runs: [], verge: 0, ditch: false });
     const grid = st.kind === "street" || st.kind === "main" || st.kind === "avenue" || st.kind === "route";
-    if (!grid || !(len > 1)) {
+    // (The road inland has a sidewalk only where shops front it: a stretch with none has the engine's road and its verge, no pour of its own.)
+    if (!grid || !(len > 1) || (st.kind === "route" && st.walk === 0)) {
       out.push({ street: st.id, sides: [none(), none()], paving: [{ s0: 0, s1: Math.max(len, 1), decade: 1990, curb: 0, wear: 0.5 }], use: st.kind === "highway" || st.kind === "route" ? 1 : 0.05, era: "edge" });
       continue;
     }

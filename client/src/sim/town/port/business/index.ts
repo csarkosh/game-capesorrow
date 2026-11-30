@@ -517,9 +517,10 @@ function chain(rng: Rng, ctx: BizCtx, cls: string, fixed: Trade | null, era: num
   const out: PastTenant[] = [];
   let prev: Trade | null = null;
   for (let j = 0; j < starts.length; j++) {
-    const from = starts[j]!;
     const last = j === starts.length - 1;
-    const trade: Trade = fixed ?? pastTrade(rng, ctx, cls, from, prev);
+    const trade: Trade = fixed ?? pastTrade(rng, ctx, cls, starts[j]!, prev);
+    // (A building whose trade is fixed (a tavern) or whose class has none of its own (a warehouse) may be older than the trade's earliest decade: its past tenant starts in the decade before the trade existed at the earliest.)
+    const from = Math.max(starts[j]!, tradeDef(trade).from - 9);
     let to: number;
     if (!last) to = starts[j + 1]! + int(rng, 0, 6);
     else if (vacantSince !== null) to = Math.max(from, vacantSince);

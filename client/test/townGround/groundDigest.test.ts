@@ -29,6 +29,8 @@ import { streetChannelD, streetLiftD, streetLowerD, withStreets } from "../../sr
  * change to any file of the ground's arithmetic, the worlds whose plan moved are pinned again. (Plan 24 opened the
  * streets that were shut at the highway: world 20261121's three were taken again, worlds 1 and 6 stood.)
  *
+ * Plan 28 (the blocks on the river's banks, `TOWN_GEN` 28; no file of the ground's arithmetic changed) moved the `hooks:`, `town:`, `walked:` and `world:` keys of all three worlds and the `windows` key stood: the plan moved (a new layout, so every block, street and quay), and the streets are cut into the ground, the cover and the clearing follow the blocks, and the pavement under the road inland and the streets of the downtown's bank moved the walked and the world's samples.
+ *
  * Plan 27 (the town beside a river's mouth, `TOWN_GEN` 27, `TOWN_GROUND` 11, `VERGE_GEN` 2) moved the `world:`, `hooks:`, `town:` and `walked:` keys of all three worlds, and the `windows` key stood: the coast is registered with the engine's valleys, so the ground under every
  * place near the cove is the river's (the `world` and `walked` keys), the site, the old plat and so every block, the cover and the clearing moved (`hooks:`, `town:`), the made ground's weight has the estuary's windows in it (`estuaryGround.ts`) and the
  * `town:` key now takes the valley's ground as the base the place is handed, with the junction's pad under the highway's corridor, as the engine's sample does. The `windows` key (the made ground's own smooth steps) did not move.
@@ -209,19 +211,19 @@ function digests(): Record<string, string> {
 }
 
 const PINNED: Record<string, string> = {
-  "hooks:1": "aab5a40ba2797716/360000",
-  "hooks:20261121": "cbffdf6b791a09de/360000",
-  "hooks:6": "d8c51ab61528b271/360000",
-  "town:1": "2a8962798fa1533e/1876578",
-  "town:20261121": "e03a24e77add08d6/1877358",
-  "town:6": "76ed36f3cff5d9f5/1876628",
-  "walked:1": "51c1c88fee2c69d8/180000",
-  "walked:20261121": "1a1019b12165d28b/180000",
-  "walked:6": "a53b8bb5582697b7/180000",
+  "hooks:1": "563ff080dc2296e4/360000",
+  "hooks:20261121": "46a01f499cf4c8cb/360000",
+  "hooks:6": "d7bb7517fb0a44d4/360000",
+  "town:1": "ebfd3d2b03daa21d/1876578",
+  "town:20261121": "24e46995b8e2e34e/1877358",
+  "town:6": "dbdf01c271e66545/1876628",
+  "walked:1": "1a640fa292d7b92a/180000",
+  "walked:20261121": "908d2a3efebe3658/180000",
+  "walked:6": "e96fe13aebdb6862/180000",
   windows: "89b5a4c96dc02509/800000",
-  "world:1": "fe43c3cc9c94a620/240000",
-  "world:20261121": "ad3f3e3b41bf8db3/240000",
-  "world:6": "cc20d2fd86ef2ed9/240000",
+  "world:1": "0c799cdc50c096f7/240000",
+  "world:20261121": "db1a393325d1567a/240000",
+  "world:6": "d0ca937bc9275aac/240000",
 };
 
 describe("the town's ground", () => {

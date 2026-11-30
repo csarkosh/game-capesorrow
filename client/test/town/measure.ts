@@ -254,7 +254,7 @@ export function nearestStreet(plan: TownPlan, p: Vec): { street: Street; side: n
   let best: { street: Street; side: number } | null = null;
   let bestD = 20;
   for (const st of plan.streets) {
-    if (st.kind !== "street" && st.kind !== "main" && st.kind !== "avenue") continue;
+    if (st.kind !== "street" && st.kind !== "main" && st.kind !== "avenue" && st.kind !== "route") continue;
     const len = dist(st.a, st.b);
     if (len < 1) continue;
     const d = segDist(p, st.a, st.b) - st.width / 2;
