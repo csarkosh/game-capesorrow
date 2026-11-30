@@ -1116,6 +1116,28 @@ The engine's roster (`.roster` on the page's body: a panel with a heading, an in
 
 `globalThis.__capeMap` (`mapDebug.ts`) gives `draw()` (the last and the mean time of the last 120 draws in milliseconds, the draws in the last second, the operations and tiles of the last), `canvas()` (its size in pixels and bytes), `data()` (the feature counts, the build times, the graph's size) and `nav()` (the destination, the flags and the route's length).
 
+## The creature's motif
+
+The creature has an instrument of its own: a phrase of three chords climbing over about 3 s, a pause, and three chords
+falling to a chord that is not the one it began on, so it never comes home. Every chord is a close cluster on a minor
+second and a tritone, with no major triad in it. It is all code and no sample, in `client/src/game/coldOpen/`:
+
+- `motif.ts`, the notes and times as data, and its variants: the omen (very soft), five appearances (each a semitone
+  higher and louder, the pause shortening 3, 2.5, 2, 1.6, 1.2 s), the fall alone for the title card, and the rise's top
+  chord alone for the catch.
+- `motifVoice.ts`, the instrument as pure arithmetic from a score and a sample rate to stereo samples, the same every
+  time: bowed glass of three slightly detuned fundamentals, a few harmonics that bloom with the bow and one faintly
+  inharmonic partial, the octave below the lowest note, and a long dark reverb (an eight-line feedback delay network
+  damped in its loop). The header comment has the design and every number.
+- `motifSound.ts`, the game's player: a variant rendered at the context's rate into an AudioBuffer once, then played
+  through a gain into the bus's `scene`, beside the world, so the volume, the mute and `fadeWorld` reach it and no muffle
+  or hush does. `gameSound` wears its `prepareMotif`, `motif` and `cutMotif`. A render takes a few hundred
+  milliseconds, so a scene prepares the variants it plays while it loads. No scene plays it yet.
+
+`node tools/audio/motif.mjs` renders every variant to 48 kHz 16-bit WAV files on the lab disk (`ENGINE_LAB`'s
+`sound/motif`, or `--out`), with `motif-sequence.wav`, the omen and the five appearances about 10 s apart, to be heard
+and tuned before it goes into a scene. It reads the client's TypeScript straight through Node's type stripping.
+
 ## The title page
 
 Built in `client/src/game/` in the visual language of Day Hike's title page (the same dark ground and vignette, the
