@@ -15,6 +15,7 @@
 import { COVE_Z, roadCenterX, roadGradeAt } from "@csarkosh/engine/sim/olympic";
 import type { TerrainSample } from "@csarkosh/engine/sim/terrain";
 import { fbm2d } from "@csarkosh/engine/sim/field";
+import { ESTUARY_GROUND_TUNABLES, ESTUARY_WINDOW, estuaryGroundOf, estuaryWindowInto, type EstuaryGround } from "./estuaryGround.js";
 import { COVER, COVER_FADE, COVER_HOLD, COVER_OUT_FADE, COVER_OUT_HOLD, COVER_SPUR_FADE, COVER_SPUR_HOLD, coverInto } from "./cover.js";
 import { FILL, QUAY_BANK, STEP, fillWindowInto, smootherstepD, smootherstepInto, type FillArea } from "./fill.js";
 import { QUAY_HEIGHT, RELIEF_LIMIT } from "./levels.js";
@@ -194,7 +195,8 @@ function footInto(y: number): void {
 
 /** What the made ground declares of itself for the level id: every constant that shapes it. */
 export const GROUND_TUNABLES: Readonly<Record<string, number>> = {
-  TOWN_GROUND: 10,
+  TOWN_GROUND: 11,
+  ...ESTUARY_GROUND_TUNABLES,
   QUAY,
   EDGE,
   TOWN_Z_HALF,
@@ -236,7 +238,7 @@ export const GROUND_TUNABLES: Readonly<Record<string, number>> = {
 };
 
 /** What a seed's ground reads at every sample, found once: the plan, the site, the shore's spline, and the box the plan's fill lies in (its bank included). */
-type Context = { plan: TownPlan; site: TownSite; spline: ShoreSpline; fillBox: { x0: number; z0: number; x1: number; z1: number } };
+type Context = { plan: TownPlan; site: TownSite; spline: ShoreSpline; fillBox: { x0: number; z0: number; x1: number; z1: number }; est: EstuaryGround | null };
 
 const CONTEXTS = new Map<number, Context>();
 
@@ -259,7 +261,7 @@ function contextOf(seed: number): Context {
         z1 = Math.max(z1, p.z + QUAY_BANK);
       }
     }
-    c = { plan, site, spline: shoreSplineOf(site), fillBox: { x0, z0, x1, z1 } };
+    c = { plan, site, spline: shoreSplineOf(site), fillBox: { x0, z0, x1, z1 }, est: estuaryGroundOf(site) };
     CONTEXTS.set(seed, c);
   }
   return c;
@@ -454,6 +456,14 @@ export function townGroundInto(seed: number, x: number, z: number, u: number, uD
     fpV = bankV * covV;
     fpDx = bankDx * covV + bankV * covDx;
     fpDz = bankDz * covV + bankV * covDz;
+    // Where the site has an estuary the plane stands neither over its water, banks and channel nor on the valley's floor (`estuaryGround.ts`).
+    if (ctx.est !== null && fpV > 0) {
+      estuaryWindowInto(ctx.est, xf, zr, u, uDz);
+      const mV = ESTUARY_WINDOW.v;
+      fpDx = fpDx * mV + fpV * ESTUARY_WINDOW.dx;
+      fpDz = fpDz * mV + fpV * ESTUARY_WINDOW.dz;
+      fpV *= mV;
+    }
   }
   let wV = fpV;
   let wDx = fpDx;

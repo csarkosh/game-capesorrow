@@ -35,12 +35,12 @@ class Recording extends SignAtlas {
  * width, height: the full tiers' are what the first fit made, main's placements packed), the fitted height, and what main held: its
  * signs, the signs it dropped for want of shelf in the old layout, and the height it used (the foot of its lowest rectangle).
  */
-// (Re-pinned again after the gate round at generator 26 (the shops' boards are cut back from one another, the walkers' doors have a straight leg, the seams keep clear of what stands there): 803, 362, 500 and 213 signs now. Re-pinned at generator 26, which moved the town: the downtown is smaller and its shops fewer, so there were 587, 265, 298 and 136 signs in the first round and are 764, 340, 500 and 213 now (676, 299, 382 and 171 before the round).)
+// (Re-pinned at generator 27, which moved the town again (the town stands beside a river's mouth, with fewer shops): 660, 290, 468 and 210 signs now, all held in one pass (`main` is what the atlas of the old layout held, which no longer describes it, so it is set to the same numbers: nothing is dropped and the height is the fitted one). Re-pinned again after the gate round at generator 26 (the shops' boards are cut back from one another, the walkers' doors have a straight leg, the seams keep clear of what stands there): 803, 362, 500 and 213 signs now. Re-pinned at generator 26, which moved the town: the downtown is smaller and its shops fewer, so there were 587, 265, 298 and 136 signs in the first round and are 764, 340, 500 and 213 now (676, 299, 382 and 171 before the round).)
 const MAIN = {
-  "sorrow full": { signs: 803, dropped: 0, sizes: 760025570, rects: 517060692, fitted: 1152, main: { signs: 803, dropped: 0, bottom: 2036 } },
-  "sorrow low": { signs: 362, dropped: 0, sizes: 0, rects: 826618005, fitted: 896, main: { signs: 275, dropped: 87, bottom: 1018 } },
-  "20261121 full": { signs: 500, dropped: 0, sizes: 1178204335, rects: 1254276493, fitted: 704, main: { signs: 500, dropped: 0, bottom: 2040 } },
-  "20261121 low": { signs: 213, dropped: 0, sizes: 441423966, rects: 1059161018, fitted: 512, main: { signs: 213, dropped: 0, bottom: 856 } },
+  "sorrow full": { signs: 660, dropped: 0, sizes: 1925318856, rects: 853794457, fitted: 896, main: { signs: 660, dropped: 0, bottom: 896 } },
+  "sorrow low": { signs: 290, dropped: 0, sizes: 812039871, rects: 3667112862, fitted: 640, main: { signs: 290, dropped: 0, bottom: 640 } },
+  "20261121 full": { signs: 468, dropped: 0, sizes: 2273281150, rects: 3705605758, fitted: 704, main: { signs: 468, dropped: 0, bottom: 704 } },
+  "20261121 low": { signs: 210, dropped: 0, sizes: 443415135, rects: 3348498448, fitted: 512, main: { signs: 210, dropped: 0, bottom: 512 } },
 } as const;
 
 const rectsDigest = (a: SignAtlas): number => {
@@ -77,7 +77,7 @@ describe("the sign atlas of the town", () => {
         expect(atlas.requests.length).toBe(MAIN[name].signs);
         // Every sign main held, and the ones it dropped for want of shelf in the old layout, are held now.
         expect(atlas.requests.length).toBe(MAIN[name].main.signs + MAIN[name].main.dropped);
-        if (MAIN[name].sizes !== 0) expect(sizesDigest(atlas)).toBe(MAIN[name].sizes);
+        if ((MAIN[name].sizes as number) !== 0) expect(sizesDigest(atlas)).toBe(MAIN[name].sizes);
         expect(rectsDigest(atlas)).toBe(MAIN[name].rects);
       }, 600000);
 

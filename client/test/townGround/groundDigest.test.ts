@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import "../../src/terrain.js";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { createGroundField } from "@csarkosh/engine/sim/ground";
-import { coastGround, roadCenterX, roadCorridorOverD } from "@csarkosh/engine/sim/olympic";
+import { coastGround, roadCenterX, roadCorridorOverD, valleyGroundOver, valleyPadOver } from "@csarkosh/engine/sim/olympic";
 import { activeTerrainVariant, elevationAt, elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { townBlendWindowD } from "../../src/sim/town/blend.js";
 import { clearAt, townClutterStands, townCover, townFeatureMask, townKeepD, townStripWeight, townYardWeight } from "../../src/sim/town/clearing.js";
@@ -28,6 +28,10 @@ import { streetChannelD, streetLiftD, streetLowerD, withStreets } from "../../sr
  * (`TOWN_GEN` raised) that moves a street or a junction's pavement moves the ground under it. Then, and only with no
  * change to any file of the ground's arithmetic, the worlds whose plan moved are pinned again. (Plan 24 opened the
  * streets that were shut at the highway: world 20261121's three were taken again, worlds 1 and 6 stood.)
+ *
+ * Plan 27 (the town beside a river's mouth, `TOWN_GEN` 27, `TOWN_GROUND` 11, `VERGE_GEN` 2) moved the `world:`, `hooks:`, `town:` and `walked:` keys of all three worlds, and the `windows` key stood: the coast is registered with the engine's valleys, so the ground under every
+ * place near the cove is the river's (the `world` and `walked` keys), the site, the old plat and so every block, the cover and the clearing moved (`hooks:`, `town:`), the made ground's weight has the estuary's windows in it (`estuaryGround.ts`) and the
+ * `town:` key now takes the valley's ground as the base the place is handed, with the junction's pad under the highway's corridor, as the engine's sample does. The `windows` key (the made ground's own smooth steps) did not move.
  *
  * Plan 26 (the downtown built up, `TOWN_GEN` 26) moved the same four keys of all three worlds again and no other, for the same reasons: the paved districts' blocks (the strip is at the town's end now, the downtown smaller), the shops' sidewalks, the lots and
  * so the cover and the clearing; the made ground and the grid's streets are as they were.
@@ -139,7 +143,9 @@ function digests(): Record<string, string> {
 
     group(`town:${seed}`, (d) => {
       places(seed, 40000, (x, z) => {
-        const c = coastGround(seed, x, z);
+        // The ground the engine hands the place: the coast's with the river's valley laid over it (the town stands beside a river's mouth, TOWN_GEN 27).
+        const c0 = coastGround(seed, x, z);
+        const c = { u: c0.u, uDz: c0.uDz, ground: valleyGroundOver(seed, x, z, c0.u, c0.uDz, c0.ground) };
         const made = townGroundD(seed, x, z, c.u, c.uDz, c.ground);
         d.rec(made, HDXZ);
         d.rec(townGroundD(seed, x, z, c.u, c.uDz, c.ground, plan.fill), HDXZ);
@@ -147,7 +153,7 @@ function digests(): Record<string, string> {
         d.rec(cut, HDXZ);
         const railed = railGroundD(seed, z, c.u, c.uDz, cut);
         d.rec(railed, HDXZ);
-        d.rec(roadCorridorOverD(seed, z, c.u, c.uDz, railed), HDXZ);
+        d.rec(roadCorridorOverD(seed, z, c.u, c.uDz, valleyPadOver(seed, x, z, railed)), HDXZ);
         const plane = madePlaneD(seed, x, z, c.u, c.uDz);
         if (plane === null) d.add(-1);
         else d.rec(plane, HDXZ);
@@ -203,19 +209,19 @@ function digests(): Record<string, string> {
 }
 
 const PINNED: Record<string, string> = {
-  "hooks:1": "96ce56177010075d/360000",
-  "hooks:20261121": "9f15253376d81c25/360000",
-  "hooks:6": "f21fc83a3d4c5699/360000",
-  "town:1": "001745e94d057d8a/1880000",
-  "town:20261121": "7cda9150f8f73821/1880000",
-  "town:6": "9efaefae6cd4008b/1880000",
-  "walked:1": "024ca18204ceff3d/180000",
-  "walked:20261121": "5a60a85c019dcbdc/180000",
-  "walked:6": "fcfceb8e5906a4dc/180000",
+  "hooks:1": "aab5a40ba2797716/360000",
+  "hooks:20261121": "cbffdf6b791a09de/360000",
+  "hooks:6": "d8c51ab61528b271/360000",
+  "town:1": "2a8962798fa1533e/1876578",
+  "town:20261121": "e03a24e77add08d6/1877358",
+  "town:6": "76ed36f3cff5d9f5/1876628",
+  "walked:1": "51c1c88fee2c69d8/180000",
+  "walked:20261121": "1a1019b12165d28b/180000",
+  "walked:6": "a53b8bb5582697b7/180000",
   windows: "89b5a4c96dc02509/800000",
-  "world:1": "f0ea59dd4ea07a8e/240000",
-  "world:20261121": "45d6cc4bf48214a5/240000",
-  "world:6": "a66f9c00e47f1810/240000",
+  "world:1": "fe43c3cc9c94a620/240000",
+  "world:20261121": "ad3f3e3b41bf8db3/240000",
+  "world:6": "cc20d2fd86ef2ed9/240000",
 };
 
 describe("the town's ground", () => {

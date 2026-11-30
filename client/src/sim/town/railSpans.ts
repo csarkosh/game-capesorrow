@@ -14,8 +14,8 @@
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only, and the caches are only lookups.
  */
-import { coastGround, roadGradeAt } from "@csarkosh/engine/sim/olympic";
-import { corridorD } from "@csarkosh/engine/sim/road";
+import { coastGround, valleyGroundOver, valleyPadOver } from "@csarkosh/engine/sim/olympic";
+import { corridorOverGround } from "./railCorridor.js";
 import { smootherstepD } from "./fill.js";
 import { townGroundD } from "./ground.js";
 import { railCenterX } from "./rail.js";
@@ -56,11 +56,15 @@ export type RailSpan = {
   readonly depth: number;
 };
 
-/** The ground at the line's centre as the engine leaves it with no railroad laid: the coast's, the town's, the highway's own corridor over them. */
+/**
+ * The ground at the line's centre as the engine leaves it with no railroad laid, in the order of the engine's stages: the coast's, the valley's, the town's, the
+ * junction's pad, and the highway's own corridor over them (`roadCorridorOverD`, which takes away the corridor's fill under the bridge's span, so the line crosses the river's channel on a trestle).
+ */
 export function groundWithoutRail(seed: number, x: number, z: number): { h: number; dx: number; dz: number } {
   const c = coastGround(seed, x, z);
-  const staged = townGroundD(seed, x, z, c.u, c.uDz, c.ground);
-  return corridorD(c.u, c.uDz, roadGradeAt(seed, z), staged);
+  const valley = valleyGroundOver(seed, x, z, c.u, c.uDz, c.ground);
+  const staged = townGroundD(seed, x, z, c.u, c.uDz, valley);
+  return corridorOverGround(seed, z, c.u, c.uDz, valleyPadOver(seed, x, z, staged));
 }
 
 /** The ground's height at the line's centre at a z, with no railroad laid. */

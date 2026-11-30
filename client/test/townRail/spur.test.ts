@@ -116,7 +116,8 @@ describe("the town's spur, as the world has it", () => {
 
   it("stands the spur's bed on the made ground it is laid over, within the skirt's depth, where it runs on land", () => {
     let checked = 0;
-    for (const seed of [1, 4, 6, 8, 20261121]) {
+    // Twelve worlds (five, and seven more): the spur runs along one bank of the river now and is shorter, and the count the guard wants is of points checked.
+    for (const seed of [1, 4, 6, 8, 20261121, 2, 5, 11, 13, 15, 16, 17]) {
       const track = spurOf(seed);
       if (track === null) continue;
       for (const p of track.points) {

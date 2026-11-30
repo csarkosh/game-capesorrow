@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import "../../src/terrain.js";
-import { COVE_Z, SEA_LEVEL, coastGround } from "@csarkosh/engine/sim/olympic";
+import { COVE_Z, SEA_LEVEL } from "@csarkosh/engine/sim/olympic";
 import { QUAY_BANK, fillWindowD, townFillFor, type FillArea } from "../../src/sim/town/fill.js";
 import { townCover } from "../../src/sim/town/clearing.js";
 import { QUAY, townGroundD } from "../../src/sim/town/ground.js";
@@ -8,6 +8,7 @@ import { shoreSplineOf, shoreXAt } from "../../src/sim/town/shoreSpline.js";
 import { coverD } from "../../src/sim/town/cover.js";
 import { planFor } from "../../src/sim/town/planFor.js";
 import { siteFor } from "../../src/sim/town/siteFor.js";
+import { coast, planeWhole } from "./estuaryTest.js";
 import { TEN_SEEDS } from "./seeds.js";
 import { madeGround } from "./made.js";
 
@@ -31,10 +32,18 @@ function rectangle(cx: number, cz: number, length: number, width: number, degree
   return { polygon: [corner(-h, -k), corner(h, -k), corner(h, k), corner(-h, k)] };
 }
 
-/** The fill the tests lay across the cove's back: 300 m by 90 m, turned 37 degrees, its middle over the sea off the shore at the anchor. */
+/** Where along the shore the tests lay their fill: the river runs out to the sea at the anchor, so it is beside the mouth, over the open beach of the cove. */
+const FILL_Z = 300;
+
+/** The shore's x at `FILL_Z`, in the site's frame. */
+function shoreAtFill(site: ReturnType<typeof siteFor>): number {
+  return shoreXAt(shoreSplineOf(site), FILL_Z - COVE_Z).v;
+}
+
+/** The fill the tests lay across the cove's back: 300 m by 90 m, turned 37 degrees, its middle over the sea off the shore beside the river's mouth. */
 function coveFill(seed: number): FillArea {
   const site = siteFor(seed);
-  return rectangle((site.shoreX[63] as number) - 45, 0, 300, 90, 37);
+  return rectangle(shoreAtFill(site) - 45, FILL_Z, 300, 90, 37);
 }
 
 describe("fillWindowD", () => {
@@ -101,7 +110,7 @@ describe("fillWindowD", () => {
 
 /** The ground with the fill passed in, at a world point. */
 function madeWith(seed: number, fill: readonly FillArea[], x: number, z: number) {
-  const { u, uDz, ground } = coastGround(seed, x, z);
+  const { u, uDz, ground } = coast(seed, x, z);
   return { out: townGroundD(seed, x, z, u, uDz, ground, fill), base: ground };
 }
 
@@ -116,8 +125,8 @@ describe("the made ground with fill laid over the sea", () => {
       const seed = SEEDS[k % 3] as number;
       const site = siteFor(seed);
       const fill = [coveFill(seed)];
-      const x = site.anchor.x + (site.shoreX[63] as number) - 150 + rnd() * 300;
-      const z = COVE_Z - 140 + rnd() * 280;
+      const x = site.anchor.x + shoreAtFill(site) - 150 + rnd() * 300;
+      const z = FILL_Z - 140 + rnd() * 280;
       const sample = madeWith(seed, fill, x, z).out;
       const fdx = (madeWith(seed, fill, x + H, z).out.h - madeWith(seed, fill, x - H, z).out.h) / (2 * H);
       const fdz = (madeWith(seed, fill, x, z + H).out.h - madeWith(seed, fill, x, z - H).out.h) / (2 * H);
@@ -131,7 +140,7 @@ describe("the made ground with fill laid over the sea", () => {
     for (const seed of SEEDS) {
       const site = siteFor(seed);
       const fill = coveFill(seed);
-      const centre = { x: site.anchor.x + (site.shoreX[63] as number) - 45, z: COVE_Z };
+      const centre = { x: site.anchor.x + shoreAtFill(site) - 45, z: FILL_Z };
       const { out, base } = madeWith(seed, [fill], centre.x, centre.z);
       // It was sea there, and is the quay's height now, exactly.
       expect(base.h).toBeLessThan(SEA_LEVEL);
@@ -154,7 +163,8 @@ describe("the made ground with fill laid over the sea", () => {
       const site = siteFor(seed);
       const shore = (z: number) => site.anchor.x + shoreXAt(shoreSplineOf(site), z).v;
       // Where the plan stands at the water's edge (elsewhere the ground is the coast's own, which this is not about).
-      const stands = [-300, -240, -170, -100, -40, 0, 70, 120, 200, 300].filter((z) => coverD(planFor(seed), shore(z) + 14 - site.anchor.x, z).v === 1);
+      // Where the plan stands at the water's edge and the river's windows leave the plane whole (not at its mouth, where the shore stands at the highway).
+      const stands = [-480, -420, -360, -300, -240, -170, 170, 200, 240, 300, 360, 420, 480].filter((z) => coverD(planFor(seed), shore(z) + 14 - site.anchor.x, z).v === 1 && planeWhole(seed, shore(z) - 10, z) && planeWhole(seed, shore(z) + 14, z));
       expect(stands.length).toBeGreaterThan(1);
       for (const z of stands) {
         let last = madeWith(seed, [], shore(z) - 14, z).out.dx;
@@ -176,8 +186,8 @@ describe("the made ground with fill laid over the sea", () => {
       const rnd = lcg(seed);
       let checked = 0;
       for (let k = 0; k < 300; k++) {
-        const x = site.anchor.x + (site.shoreX[63] as number) - 330 + rnd() * 380;
-        const z = COVE_Z - 220 + rnd() * 440;
+        const x = site.anchor.x + shoreAtFill(site) - 330 + rnd() * 380;
+        const z = FILL_Z - 220 + rnd() * 440;
         const { out, base } = madeWith(seed, [fill], x, z);
         const w = fillWindowD([fill], x - site.anchor.x, z - COVE_Z).v;
         // Seaward of the footprint's own bank, with no fill weight: the coast's own, the same object's values.
@@ -188,9 +198,9 @@ describe("the made ground with fill laid over the sea", () => {
         }
       }
       expect(checked).toBeGreaterThan(10);
-      expect(townCover(seed, site.anchor.x + (site.shoreX[63] as number) - 45, COVE_Z, [fill])).toBe(1);
+      expect(townCover(seed, site.anchor.x + shoreAtFill(site) - 45, FILL_Z, [fill])).toBe(1);
       // With no fill the plan's own cover (its blocks and the quay's window) is all there is: never more than with it.
-      expect(townCover(seed, site.anchor.x + (site.shoreX[63] as number) - 45, COVE_Z, [])).toBeLessThanOrEqual(1);
+      expect(townCover(seed, site.anchor.x + shoreAtFill(site) - 45, FILL_Z, [])).toBeLessThanOrEqual(1);
     }
   });
 
@@ -201,7 +211,7 @@ describe("the made ground with fill laid over the sea", () => {
       const fill = coveFill(seed);
       const a = (37 * Math.PI) / 180;
       const e2 = { x: -Math.cos(a), z: Math.sin(a) };
-      const c = { x: site.anchor.x + (site.shoreX[63] as number) - 45, z: COVE_Z };
+      const c = { x: site.anchor.x + shoreAtFill(site) - 45, z: FILL_Z };
       // Out of the middle of the long side that faces the sea: the edge is 45 m off the middle, the bank beyond it.
       const edge = { x: c.x - e2.x * 45, z: c.z - e2.z * 45 };
       for (let d = 0; d <= QUAY_BANK; d += 0.05) {
@@ -233,7 +243,8 @@ describe("the plan's fill in the ground", () => {
     let edgeCases = 0;
     let areas = 0;
     const rows: string[] = [];
-    for (const seed of TEN_SEEDS) {
+    // Sixteen worlds (the ten, and six more): the town stands beside a river's mouth now and its fill is one area a world, where the count of areas over the sea is what the test's guard wants more than ten of.
+    for (const seed of [...TEN_SEEDS, 2, 3, 4, 5, 6, 8]) {
       const site = siteFor(seed);
       const fill = townFillFor(seed);
       expect(fill.length, `seed ${seed}`).toBeGreaterThan(0);
@@ -255,7 +266,7 @@ describe("the plan's fill in the ground", () => {
         const c = centroid(area);
         const x = site.anchor.x + c.x;
         const z = site.anchor.z + c.z;
-        const base = coastGround(seed, x, z).ground.h;
+        const base = coast(seed, x, z).ground.h;
         // Over the sea and seaward of the shore's spline, where the plane is flat at QUAY: a middle that is under the
         // sea by a hair but a few centimetres landward of the spline's shore (the spline is a fit through samples) is
         // left out, and counted.
@@ -274,7 +285,7 @@ describe("the plan's fill in the ground", () => {
     process.stderr.write(`${rows.join("\n")}\n${areas} areas in all; ${edgeCases} middles under the sea but landward of the shore's spline left out\n`);
   });
 
-  it("keeps the exact gradient over and round the real fill: 200 points a seed across its quads and the quay's bank", () => {
+  it("keeps the exact gradient over and round the real fill: 600 points a seed across its quads and the quay's bank (the fill is one quad now, and the bank a small share of the points)", () => {
     let worst = 0;
     for (const seed of SEEDS) {
       const rnd = lcg(seed);
@@ -283,7 +294,7 @@ describe("the plan's fill in the ground", () => {
       const H = 0.0002;
       let n = 0;
       let bank = 0;
-      while (n < 200) {
+      while (n < 600) {
         // A point near a random area: inside it, or within the bank round it.
         const area = fill[Math.floor(rnd() * fill.length)] as FillArea;
         const a = area.polygon[Math.floor(rnd() * area.polygon.length)] as { x: number; z: number };
@@ -303,7 +314,7 @@ describe("the plan's fill in the ground", () => {
       expect(bank, `seed ${seed} points in the bank`).toBeGreaterThan(10);
     }
     expect(worst).toBeLessThan(1e-5);
-    process.stderr.write(`real fill, gradient vs finite difference over 600 points: worst ${worst.toExponential(2)}\n`);
+    process.stderr.write(`real fill, gradient vs finite difference over 1800 points: worst ${worst.toExponential(2)}\n`);
   });
 
   it("has no step in height where neighbouring quads meet: across every edge of every area, 0.25 m apart", () => {

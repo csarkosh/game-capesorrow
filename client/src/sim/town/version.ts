@@ -15,5 +15,9 @@
  * 26: the downtown built up and the highway's own out of it: the strip is one or two company blocks at the town's north or south end (`planStrip`, the `strip` stream) holding only the highway's kinds; the school and
  * hospital stand on the hill; the downtown is the old one without the strip's blocks (no more blocks, no larger a box, no fewer shops); no block under 85 percent built, the core's shops 1 to 4 storeys (half 3 or more),
  * hotels 4 to 6, apartments and boarding houses 3 to 4; the main city is busy: vacancy at most 0.10 in the core and 0.15 in the whole downtown, no ruin; an outer block holds no house.
+ *
+ * 27: the town stands on a river's estuary (the engine's valleys, on for the coast): the site is read from the valley's ground (`siteGround.ts`) with an estuary record (`siteEstuary.ts`), the grid inland is 1600 m,
+ * and the old plat's quay window keeps clear of the river's mouth (105 m from the axis), may stand further along the shore and have as few as two columns; the made ground leaves the river's water, banks and the
+ * valley's floor as the valley made them (`estuaryGround.ts`, `TOWN_GROUND` 11).
  */
-export const TOWN_GEN = 26;
+export const TOWN_GEN = 27;

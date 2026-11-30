@@ -9,7 +9,7 @@
  * the clearing as any block's do. Lots and buildings stand on the compass axes, facing the highway or the road they are beside.
  */
 import { COMPASS } from "../bearings.js";
-import { buildableAt, type Land } from "../land.js";
+import { buildableAt, onEstuaryWater, type Land } from "../land.js";
 import { RAIL_OFFSET, RAIL_CORRIDOR_HALF } from "../rail.js";
 import { chance, pick, range, weighted, type Rng } from "../rng.js";
 import { roadAt, shoreAt } from "../shore.js";
@@ -142,6 +142,8 @@ export function planOutskirts(input: OutskirtsInput, rng: Rng): OutskirtsOut {
 
   const fits = (lot: Poly): boolean => {
     if (!groundOk(land, site, lot)) return false;
+    // Never on a river's water or its channel.
+    if (onEstuaryWater(site, lot)) return false;
     for (const b of blocks) if (polyGap(lot, b.polygon) < OUT_BLOCK_CLEAR) return false;
     for (const st of streets) {
       if (st.kind === "highway") continue;

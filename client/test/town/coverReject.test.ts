@@ -195,19 +195,19 @@ describe("the cover's flags and pruned lists give what the full lists give", () 
     out["cells"] = index.nx * index.nz;
     out["flagged"] = flagged(index.whole);
     out["flaggedSolid"] = flagged(index.wholeSolid);
-    // Mean edge tests a point costs: with the lots 33682114 / 1145664 = 29.40 before and 23354553 / 1145664 = 20.38 after; without them 29.02 before and 20.28 after.
+    // Mean edge tests a point costs: with the lots 30432106 / 937728 = 32.45 before and 19848934 / 937728 = 21.17 after; without them 32.33 before and 21.16 after (generator 27: the plan of the town beside the river's mouth, which is smaller in its grid; at 26 they were 29.40 and 20.38, and 29.02 and 20.28).
     expect(out).toEqual({
-      cells: 1989,
-      flagged: 397,
-      flaggedSolid: 379,
-      "with.points": 1145664,
-      "with.before": 33682114,
-      "with.after": 23354553,
-      "with.whole": 227856,
-      "without.points": 1145664,
-      "without.before": 33249370,
-      "without.after": 23237686,
-      "without.whole": 217488,
+      cells: 1628,
+      flagged: 370,
+      flaggedSolid: 366,
+      "with.points": 937728,
+      "with.before": 30432106,
+      "with.after": 19848934,
+      "with.whole": 212593,
+      "without.points": 937728,
+      "without.before": 30314083,
+      "without.after": 19844814,
+      "without.whole": 210289,
     });
   }, timeLimit(900_000));
 

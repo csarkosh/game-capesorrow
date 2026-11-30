@@ -32,6 +32,17 @@ vi.mock("../../src/sim/town/ground.js", async (importOriginal) => {
     },
   };
 });
+// The ground the rail's scan reads is staged by the engine's own corridor over a river's valley (`corridorOverGround`, which also takes away the corridor's fill under the bridge): the markers pass it the same way.
+vi.mock("../../src/sim/town/railCorridor.js", async (importOriginal) => {
+  const orig = await importOriginal<typeof import("../../src/sim/town/railCorridor.js")>();
+  return {
+    ...orig,
+    corridorOverGround: (seed: number, z: number, u: number, uDz: number, staged: { h: number; dx: number; dz: number }) => {
+      if (staged.h <= -10000) return { h: staged.h === -10000 ? -1 : staged.h === -10001 ? -6 : 0.1, dx: 0, dz: 0 };
+      return orig.corridorOverGround(seed, z, u, uDz, staged);
+    },
+  };
+});
 vi.mock("@csarkosh/engine/sim/road", async (importOriginal) => {
   const orig = await importOriginal<typeof import("@csarkosh/engine/sim/road")>();
   return {
@@ -123,7 +134,7 @@ function baseGround(seed: number, full: boolean): GroundField {
   return { ...f, standNormalY: (x, z) => 0.8 + 0.0001 * (x - z), above: (x, y, z) => y - h(x, z) > 0.2 };
 }
 
-type Counts = { bedOn: number; weight: number; tops: number; held: number; bad: string[] };
+type Counts = { bedOn: number; weight: number; far: number; tops: number; held: number; bad: string[] };
 
 /** Everything a lookup answers along the line at the zs, new against old. */
 function compareAlong(seed: number, zs: readonly number[], counts: Counts, deck = true): void {
@@ -141,7 +152,11 @@ function compareAlong(seed: number, zs: readonly number[], counts: Counts, deck 
     const w = trestleWeightAt(seed, z);
     const wf = trestleWeightAtFull(seed, z);
     if (!Object.is(w.v, wf.v) || !Object.is(w.dz, wf.dz)) miss("trestleWeightAt", z);
-    if (wf.v !== 0) counts.weight++;
+    if (wf.v !== 0) {
+      counts.weight++;
+      // A trestle stands over each river's channel, at the cove and at the mouths of the valleys down the coast (every 9 km or so).
+      if (Math.abs(z) > 300) counts.far++;
+    }
     for (const off of OFFSETS) {
       const u = off - RAIL_OFFSET;
       const uDz = (r() - 0.5) * 0.6;
@@ -189,7 +204,7 @@ function compareAlong(seed: number, zs: readonly number[], counts: Counts, deck 
   }
 }
 
-const fresh = (): Counts => ({ bedOn: 0, weight: 0, tops: 0, held: 0, bad: [] });
+const fresh = (): Counts => ({ bedOn: 0, weight: 0, far: 0, tops: 0, held: 0, bad: [] });
 
 /** Every z a span's lookups can change at: 1 m margins either side, the ramp, the drawn ends, and a hair either side of each. */
 function aroundSpans(spans: readonly RailSpan[]): number[] {
@@ -206,7 +221,7 @@ function aroundSpans(spans: readonly RailSpan[]): number[] {
 }
 
 describe("the rail's and the trestle's lookups give what the lists gave, and make none where no span is near", () => {
-  it("along the line on the existing tests' seeds (the real coasts have no span near it), every lookup is the old one", () => {
+  it("along the line on the existing tests' seeds (the real coasts have a trestle at the river's mouth and no other span near it), every lookup is the old one", () => {
     const counts = fresh();
     for (const seed of REAL_SEEDS) {
       const zs: number[] = [];
@@ -214,13 +229,15 @@ describe("the rail's and the trestle's lookups give what the lists gave, and mak
       compareAlong(seed, zs, counts, seed % 2 === 1 || seed === 20261121);
     }
     expect(counts.bad).toEqual([]);
-    // The bed is laid at many of them; no trestle is near.
+    // The bed is laid at many of them, and a trestle is near at the river mouths (the cove's and the valleys' down the coast).
     expect(counts.bedOn).toBeGreaterThan(100000);
-    expect(counts.weight).toBe(0);
+    expect(counts.far).toBeGreaterThan(0);
+    expect(counts.weight).toBeGreaterThan(300);
   }, timeLimit(900_000));
 
   it("with spans laid by hand, over every trestle and causeway and a metre and more beyond each", () => {
-    const laid = railSpansIn(31, -1000, 10000);
+    // (From 1000 m, clear of the trestle over the cove's river, and to 8600 m, short of the next valley's mouth at about 9 km.)
+    const laid = railSpansIn(31, 1000, 8600);
     expect(laid.map((s) => s.kind)).toEqual(["trestle", "causeway", "trestle", "causeway", "causeway", "trestle", "trestle", "causeway"]);
     const counts = fresh();
     const zs: number[] = [];
@@ -280,7 +297,7 @@ describe("the rail's and the trestle's lookups give what the lists gave, and mak
     // Seeds whose spur has a trestle, found by scanning seeds with the real code (`spurOf`): none of the main line's spans is near these.
     const counts = fresh();
     let boxes = 0;
-    for (const seed of [1, 7, 99, 123, 555, 8080]) {
+    for (const seed of [1, 2, 4, 5, 99, 123, 555, 8080]) {
       const track = spurOf(seed) as NonNullable<ReturnType<typeof spurOf>>;
       expect(track.trestles.length).toBeGreaterThan(0);
       const baseA = baseGround(seed, false);

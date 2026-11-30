@@ -4,6 +4,7 @@ import { groundCover } from "@csarkosh/engine/sim/clutter";
 import { COVE_Z, roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { activeTerrainVariant, elevationAt, shoreHeight, shoreStrip } from "@csarkosh/engine/sim/terrain";
 import { townFeatureMask, townStripWeight, YARD_LIFT } from "../../src/sim/town/clearing.js";
+import { PORTASHTON_PLACE } from "../../src/sim/town/place.js";
 import { RAIL_BED_HALF, RAIL_OFFSET, railCenterX } from "../../src/sim/town/rail.js";
 import { siteFor } from "../../src/sim/town/siteFor.js";
 import { VERGE_H_HI, VERGE_H_LO, VERGE_SEA_MARGIN, VERGE_SEA_RAMP, corridorWeight, madeWeight } from "../../src/sim/town/verge.js";
@@ -17,6 +18,11 @@ const OUTSIDE = [1500, -1500, 2400, -2400, 3300, -3300];
 
 function mask(seed: number, x: number, z: number): { tree: number; clutter: number; meadow: number; loose?: number } {
   return (activeTerrainVariant().featureMask as (s: number, x: number, z: number) => { tree: number; clutter: number; meadow: number; loose?: number })(seed, x, z);
+}
+
+/** The place's own feature mask (the town's, the railroad's and the verge's), without the engine's valley mask laid over it where the coast has a river. */
+function placeMask(seed: number, x: number, z: number): { tree: number; clutter: number; meadow: number } {
+  return (PORTASHTON_PLACE.featureMask as (s: number, x: number, z: number, h: number) => { tree: number; clutter: number; meadow: number })(seed, x, z, elevationAt(seed, x, z));
 }
 
 /** The made ground nobody claimed: no yard, block or street strip of the town's own, dry land, whole cover. */
@@ -214,7 +220,7 @@ describe("grass stays off the roadway, the ballast and the paved ground", () => 
         for (let x = ax - 120; x <= ax + 120; x += 9) {
           if (townStripWeight(seed, x, z) !== 1) continue;
           own++;
-          const m = mask(seed, x, z);
+          const m = placeMask(seed, x, z);
           const t = townFeatureMask(seed, x, z);
           const x0 = railCenterX(seed, z);
           // Not within the railroad's own say, which this test does not measure.

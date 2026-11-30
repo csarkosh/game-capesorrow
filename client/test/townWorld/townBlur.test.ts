@@ -338,10 +338,10 @@ describe("the pane of an open doorway", () => {
   it("is all of the through layer's change: its vertices are four to a doorway, the rest as stage 2 left them", () => {
     const open = seedsIn(through, "through").filter(isOpen).length;
     expect(open % 4).toBe(0);
-    // (Re-pinned at generator 26, which moved the town: 39 doorways, 976 and 736 other vertices before, 35, 876 and 616 in the first round; the downtown is smaller and its shops fewer.)
-    expect(open / 4).toBe(57);
+    // (Re-pinned at generator 27, which moved the town again (it stands beside a river's mouth): 58 doorways (57 before). At 26, which moved the town: 39 doorways, 976 and 736 other vertices before, 35, 876 and 616 in the first round; the downtown is smaller and its shops fewer.)
+    expect(open / 4).toBe(58);
     // The layer's other panes are the windows' and the doors' own glass, as many as before.
-    expect(vertices(through, "through") - open).toBe(1300);
+    expect(vertices(through, "through") - open).toBe(1356);
     expect(vertices(lowThrough, "through") - seedsIn(lowThrough, "through").filter(isOpen).length).toBe(984);
     // Nothing of any other layer moved.
     expect(vertices(through, "glass") + vertices(through, "through") - open).toBe(vertices(sheet, "glass"));

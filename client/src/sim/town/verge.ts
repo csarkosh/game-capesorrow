@@ -40,7 +40,7 @@ import { roadCentreX } from "./roadCentre.js";
 import { siteFor } from "./siteFor.js";
 
 /** Version of this stage's arithmetic: raised whenever the weights or the mask here change (it is part of the level id). */
-export const VERGE_GEN = 1;
+export const VERGE_GEN = 2;
 /** The strip's inland edge falls over this many metres from the edge of the highway's bed. */
 export const VERGE_INLAND_RAMP = 6;
 /** The strip runs this many metres seaward of the railroad's ballast, then falls over `VERGE_SEA_RAMP`. */
@@ -68,6 +68,10 @@ export const VERGE_MEADOW_H_HI = 4.5;
 export const VERGE_THIN = 0.7;
 export const VERGE_THIN_LO = 0.3;
 export const VERGE_THIN_HI = 0.55;
+/** At the river's mouth the corridor's strip gives way to the valley's own mud and flats: it is 0 within the channel's half width of the axis and rises over this many metres beyond it. */
+export const VERGE_MOUTH_RAMP = 24;
+/** Beyond this far from the cove's z (m) the river's mouth is not asked about at all. */
+export const VERGE_MOUTH_FAR = 160;
 export const VERGE_SALT_PATCH = 0x5a17d;
 export const VERGE_SALT_GRAIN = 0x3c2b1;
 export const VERGE_SALT_THIN = 0x71e5b;
@@ -93,6 +97,8 @@ export const VERGE_TUNABLES: Readonly<Record<string, number>> = {
   VERGE_THIN,
   VERGE_THIN_LO,
   VERGE_THIN_HI,
+  VERGE_MOUTH_RAMP,
+  VERGE_MOUTH_FAR,
   VERGE_SALT_PATCH,
   VERGE_SALT_GRAIN,
   VERGE_SALT_THIN,
@@ -107,7 +113,18 @@ function smooth(lo: number, hi: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/** The weight of the transport corridor at a point, from its offset from the highway's centre alone: 0 to 1, with no regard for the ground's height. */
+/** How much of the corridor's strip stands at z along the river's mouth: 0 over the channel (the banks keep the valley's mud), 1 beyond its ramp, and 1 anywhere with no estuary. */
+export function mouthOpen(seed: number, z: number): number {
+  const zr = z - COVE_Z;
+  if (zr > VERGE_MOUTH_FAR || zr < -VERGE_MOUTH_FAR) return 1;
+  const est = siteFor(seed).estuary;
+  if (est === undefined) return 1;
+  const d = zr - est.axisZ;
+  smootherstepInto(est.channel.half, est.channel.half + VERGE_MOUTH_RAMP, d < 0 ? -d : d);
+  return STEP.v;
+}
+
+/** The weight of the transport corridor at a point, from its offset from the highway's centre alone: 0 to 1, with no regard for the ground's height, and none over the river's channel at its mouth. */
 export function corridorWeight(seed: number, x: number, z: number): number {
   const u = x - roadCentreX(seed, z);
   if (u >= ROAD_BED_HALF + VERGE_INLAND_RAMP || u <= SEA_EDGE - VERGE_SEA_RAMP) return 0;
@@ -119,7 +136,7 @@ export function corridorWeight(seed: number, x: number, z: number): number {
     smootherstepInto(SEA_EDGE - VERGE_SEA_RAMP, SEA_EDGE, u);
     w = STEP.v;
   }
-  return w;
+  return w === 0 ? 0 : w * mouthOpen(seed, z);
 }
 
 /** The weight of the town's made ground at a point: its cover and its fill, 0 to 1, with no regard for the ground's height. 0 beyond the town's reach (`beyondTown`), where the cover and the fill are 0 and `madeWeightFull` says 0. */

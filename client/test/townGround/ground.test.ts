@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import "../../src/terrain.js";
-import { COVE_Z, HEAD_HALF_WIDTH, SEA_LEVEL, coastGround, coveFor, roadCenterX, roadCorridorOverD, roadGradeAt } from "@csarkosh/engine/sim/olympic";
+import { COVE_Z, HEAD_HALF_WIDTH, SEA_LEVEL, coastGround, coveFor, roadCenterX, roadCorridorOverD, roadGradeAt, valleyPadOver } from "@csarkosh/engine/sim/olympic";
 import { elevationSampleAt, type TerrainSample } from "@csarkosh/engine/sim/terrain";
 import { RAIL_REACH } from "../../src/sim/town/railGround.js";
 import { railCenterX } from "../../src/sim/town/rail.js";
@@ -10,6 +10,7 @@ import { planFor } from "../../src/sim/town/planFor.js";
 import { fillWindowD, townFillFor } from "../../src/sim/town/fill.js";
 import { shoreSplineOf, shoreXAt } from "../../src/sim/town/shoreSpline.js";
 import { siteFor } from "../../src/sim/town/siteFor.js";
+import { coast, nearInlandRoad, planeWhole } from "./estuaryTest.js";
 import { TEN_SEEDS } from "./seeds.js";
 import { madeGround } from "./made.js";
 
@@ -24,7 +25,7 @@ function lcg(seed: number): () => number {
 
 /** The made ground alone, over the coast's, at a world point (what the coast hands the overlay, and the overlay's answer). */
 function made(seed: number, x: number, z: number): TerrainSample {
-  const { u, uDz, ground } = coastGround(seed, x, z);
+  const { u, uDz, ground } = coast(seed, x, z);
   return townGroundD(seed, x, z, u, uDz, ground);
 }
 
@@ -180,9 +181,15 @@ describe("the town's made ground", () => {
 
   it("changes from the flats' grade to the hill's by an ease, not a crease: the slope is continuous and monotone across the highway", () => {
     let step = 0;
+    let used = 0;
     for (const seed of [20261121, 1, 424242]) {
-      for (const z of [-300, 0, 200]) {
+      // Where there is a plane (not at the river's mouth, where the shore stands at the highway) and its flats' grade is the gentler (the highway's grade line stands high on the bridge's approach, and where it is
+      // steeper than the hill's the plane's slope falls across the highway and does not rise).
+      for (const z of [-450, -400, -300, -200, 200, 300, 400, 450]) {
         const road = roadCenterX(seed, z);
+        const here = madePlaneD(seed, road + HILL_FROM - 6, z, coastGround(seed, road + HILL_FROM - 6, z).u, coastGround(seed, road + HILL_FROM - 6, z).uDz);
+        if (here === null || !(here.dx < HILL_GRADE / 2)) continue;
+        used++;
         let last = planeAt(seed, road + HILL_FROM - 6, z).dx;
         const first = last;
         for (let u = HILL_FROM - 6; u <= HILL_TO + 6; u += 0.25) {
@@ -196,6 +203,7 @@ describe("the town's made ground", () => {
         expect(last).toBeCloseTo(HILL_GRADE, 12);
       }
     }
+    expect(used).toBeGreaterThanOrEqual(5);
     // A quintic ease over 34 m: the slope moves by at most 1.875 * 0.06 / 34 * 0.25 in a step.
     expect(step).toBeLessThan(0.002);
     process.stderr.write(`largest change of the x-slope between points 0.25 m apart across the highway: ${step.toExponential(2)}\n`);
@@ -311,8 +319,8 @@ describe("the town's made ground", () => {
         // Within the highway's own width, and the plan standing whole: exactly the plane.
         for (const u of [-10, -4, 0, 5, 12]) {
           const x = road + u;
-          if (cover(seed, x, z) < 1) continue;
-          const here = coastGround(seed, x, z);
+          if (cover(seed, x, z) < 1 || !planeWhole(seed, x, z)) continue;
+          const here = coast(seed, x, z);
           const plane = madePlaneD(seed, x, z, here.u, here.uDz);
           if (plane === null || !(x - site.anchor.x > shoreXAt(shoreSplineOf(site), zr).v + 20)) continue;
           expect(Math.abs(townGroundD(seed, x, z, here.u, here.uDz, here.ground).h - plane.h), `seed ${seed} z ${z} u ${u}`).toBeLessThan(1e-9);
@@ -321,8 +329,8 @@ describe("the town's made ground", () => {
         // Where it is open: the ground is within the limit and the own relief of the plane.
         for (const u of [-60, 100, 200]) {
           const x = road + u;
-          if (cover(seed, x, z) < 1) continue;
-          const here = coastGround(seed, x, z);
+          if (cover(seed, x, z) < 1 || !planeWhole(seed, x, z)) continue;
+          const here = coast(seed, x, z);
           const plane = madePlaneD(seed, x, z, here.u, here.uDz);
           if (plane === null) continue;
           const off = Math.abs(townGroundD(seed, x, z, here.u, here.uDz, here.ground).h - plane.h);
@@ -358,14 +366,17 @@ describe("the town's made ground", () => {
         if (cover(seed, x, z) !== 0) continue;
         // The railroad's bed is laid over the place's ground along the whole coast (`railGround.ts`): a point it reaches is the bed's, tested in `townRail/`.
         if (Math.abs(x - railCenterX(seed, z)) < RAIL_REACH + 1) continue;
-        const own = coastGround(seed, x, z);
+        // The engine's road inland is its own last stage over the river's flats.
+        if (nearInlandRoad(seed, x, z)) continue;
+        const own = coast(seed, x, z);
+        const bandH = coastGround(seed, x, z).ground.h;
         const got = elevationSampleAt(seed, x, z);
-        const plain = roadCorridorOverD(seed, z, own.u, own.uDz, own.ground);
+        const plain = roadCorridorOverD(seed, z, own.u, own.uDz, valleyPadOver(seed, x, z, own.ground));
         // The place asks the engine for the beach's own shape (`PORTASHTON_PLACE.beach`: a storm ridge, cusps, bars, hummocks), which `coastGround`
         // does not carry: where the coast's plain ground is in the beach's band (0.8 m under the still sea to the sand's top at 4 m) the
         // ground is the plain one within the shape's reach (its relief is 35 cm at the most, its added slope under 0.35), and outside the
         // band it is the plain one exactly, as it was everywhere before the shape.
-        if (own.ground.h > -0.85 && own.ground.h < 4.05) {
+        if (bandH > -0.85 && bandH < 4.05) {
           expect(Math.abs(got.h - plain.h), `seed ${seed} at (${x.toFixed(1)}, ${z.toFixed(1)})`).toBeLessThan(0.45);
           expect(Math.hypot(got.dx - plain.dx, got.dz - plain.dz)).toBeLessThan(0.4);
           shaped++;
@@ -382,10 +393,12 @@ describe("the town's made ground", () => {
           }
           if (cover(seed, f.at(s), z) !== 0) continue;
           if (Math.abs(f.at(s) - railCenterX(seed, z)) < RAIL_REACH + 1) continue;
-          const own = coastGround(seed, f.at(s), z);
+          if (nearInlandRoad(seed, f.at(s), z)) continue;
+          const own = coast(seed, f.at(s), z);
+          const bandH = coastGround(seed, f.at(s), z).ground.h;
           const got = elevationSampleAt(seed, f.at(s), z);
-          const plain = roadCorridorOverD(seed, z, own.u, own.uDz, own.ground);
-          if (own.ground.h > -0.85 && own.ground.h < 4.05) {
+          const plain = roadCorridorOverD(seed, z, own.u, own.uDz, valleyPadOver(seed, f.at(s), z, own.ground));
+          if (bandH > -0.85 && bandH < 4.05) {
             expect(Math.abs(got.h - plain.h), `seed ${seed} along the shore at z ${z}`).toBeLessThan(0.45);
             expect(Math.hypot(got.dx - plain.dx, got.dz - plain.dz)).toBeLessThan(0.4);
             shaped++;
@@ -408,10 +421,12 @@ describe("the town's made ground", () => {
       let seedWorst = 0;
       let gradeLeast = Infinity;
       let gradeGreatest = -Infinity;
-      for (let z = -TOWN_Z_HALF; z <= TOWN_Z_HALF; z += 4) {
+      // Every 2 m (it was 4: the plane stands whole along fewer of the highway's metres where a river runs under it).
+      for (let z = -TOWN_Z_HALF; z <= TOWN_Z_HALF; z += 2) {
         const road = roadCenterX(seed, z);
-        const { u, uDz, ground } = coastGround(seed, road, z);
-        if (cover(seed, road, z) < 1) continue;
+        const { u, uDz, ground } = coast(seed, road, z);
+        // Where the estuary's windows leave the plane whole (not over the river's channel and banks at its mouth).
+        if (cover(seed, road, z) < 1 || !planeWhole(seed, road, z)) continue;
         const h = townGroundD(seed, road, z, u, uDz, ground).h;
         seedWorst = Math.max(seedWorst, Math.abs(h - roadGradeAt(seed, z).h));
         checked++;
@@ -432,7 +447,7 @@ describe("the town's made ground", () => {
     // The footprint's own bank, at every z: the ground is taken with no fill, so that the plan's fill, which now reaches
     // seaward of the natural shore at the cove, does not stand in the bank's place (its quay's bank is tested in fill.test.ts).
     const natural = (seed: number, x: number, z: number) => {
-      const { u, uDz, ground } = coastGround(seed, x, z);
+      const { u, uDz, ground } = coast(seed, x, z);
       return townGroundD(seed, x, z, u, uDz, ground, []);
     };
     let steepest = 0;
@@ -440,8 +455,8 @@ describe("the town's made ground", () => {
     for (const seed of TEN_SEEDS) {
       const heads = coveFor(seed).heads;
       for (let z = -TOWN_Z_HALF + 8; z < TOWN_Z_HALF; z += 8) {
-        // Where the plan stands at the water's edge.
-        if (cover(seed, frame(seed, z).at(0), z) < 1) continue;
+        // Where the plan stands at the water's edge, and the estuary's windows leave the plane (and so its bank) whole.
+        if (cover(seed, frame(seed, z).at(0), z) < 1 || !planeWhole(seed, frame(seed, z).at(-BANK), z) || !planeWhole(seed, frame(seed, z).at(0), z)) continue;
         // The cove's two headlands reach 100 to 150 m seaward of the waterline in a ridge 60 m across: on their
         // flanks the shore runs east and west and the coast's own ground beyond the bank is the ridge's.
         const atHeadland = heads.some((h) => Math.abs(z - h.z) < HEAD_HALF_WIDTH + 16);
@@ -449,7 +464,7 @@ describe("the town's made ground", () => {
         const top = natural(seed, f.at(0), z);
         const foot = natural(seed, f.at(-f.foot), z);
         expect(top.h).toBeCloseTo(QUAY, 9);
-        expect(foot.h).toBe(coastGround(seed, f.at(-f.foot), z).ground.h);
+        expect(foot.h).toBe(coast(seed, f.at(-f.foot), z).ground.h);
         widest = Math.max(widest, f.foot);
         if (!atHeadland) expect(foot.h, `seed ${seed} z ${z}`).toBeLessThan(SEA_LEVEL);
         let wet = false;

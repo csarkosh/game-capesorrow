@@ -20,3 +20,8 @@ export function townStart(worldSeed: number): { x: number; z: number; yaw: numbe
 export function townClearingX(worldSeed: number): number {
   return townStart(worldSeed).x;
 }
+
+/** The z of the clearing the clutter keeps its tall things out of: the start's (the cove's z is water where the river comes down). */
+export function townClearingZ(worldSeed: number): number {
+  return townStart(worldSeed).z;
+}
