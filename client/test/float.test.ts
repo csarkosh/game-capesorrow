@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import "../src/terrain.js";
+import { FLOAT_DRAFT } from "@csarkosh/engine/sim/float";
+import { PLAYER_EYE_OFFSET, PLAYER_HALF } from "@csarkosh/engine/sim/constants";
+import type { InputCommand } from "@csarkosh/engine/sim/core";
+import { createForest } from "@csarkosh/engine/sim/forest";
+import { addPlayer, tickPlayers } from "@csarkosh/engine/sim/tick";
+import { WALK_RULES, createWalkWorld } from "../src/sim.js";
+
+/**
+ * Walkers float in the sea (the engine's `sim/float.ts`): nothing in the town's rules keeps them out of it, so the walk
+ * from a beach out into deep water is the game's own, and its eye must stay over the water all the way.
+ */
+
+const SEED = 20261121;
+const cmd = (seq: number, more: Partial<InputCommand> = {}): InputCommand => ({ seq, moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, ...more });
+
+describe("floating in the sea", () => {
+  it("is on in the rules", () => {
+    expect(WALK_RULES.floatsInWater).toBe(true);
+  });
+
+  it("carries a walker from the beach out past its depth and holds the eye over the water, the same on a predicting peer", () => {
+    const forest = createForest(SEED);
+    const run = (authoritative: boolean) => {
+      const world = createWalkWorld(forest, authoritative);
+      const level = world.waterLevel as number;
+      const p = addPlayer(world, WALK_RULES);
+      // The long beach south of the cove, above the waterline, facing the sea (-x).
+      p.pos = { x: -380, y: 3.8, z: 420 };
+      p.yaw = -Math.PI / 2;
+      let lowestEye = Infinity;
+      let afloat = 0;
+      for (let i = 1; i <= 60 * 120; i++) {
+        tickPlayers(world, new Map([[p.id, cmd(i, { moveZ: 1, yaw: -Math.PI / 2 })]]), WALK_RULES);
+        lowestEye = Math.min(lowestEye, p.pos.y + PLAYER_EYE_OFFSET - level);
+        if (!p.grounded && Math.abs(p.pos.y - PLAYER_HALF.y - (level - FLOAT_DRAFT)) < 1e-6) afloat++;
+      }
+      return { p, level, lowestEye, afloat, trace: [p.pos.x, p.pos.y, p.pos.z, p.vel.x, p.vel.z] };
+    };
+    const host = run(true);
+    // Wading in, the eye is as high as the beach; afloat, it is 0.3 m over still water; it never goes under.
+    expect(host.lowestEye).toBeGreaterThanOrEqual(PLAYER_HALF.y + PLAYER_EYE_OFFSET - FLOAT_DRAFT - 1e-6);
+    expect(host.afloat).toBeGreaterThan(60 * 10);
+    expect(host.p.pos.x).toBeLessThan(-520);
+    expect(run(false).trace).toEqual(host.trace);
+  });
+});

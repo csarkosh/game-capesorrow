@@ -38,6 +38,12 @@ export const WALK_RULES: Rules<WalkWorld, Walker> = {
   newPlayer: (id, at) => ({ id, pos: cloneVec3(at.pos), vel: { x: 0, y: 0, z: 0 }, yaw: at.yaw, pitch: 0, grounded: false, lastProcessedInput: 0, ride: newRide(), inside: newInside() }),
   /** A player getting in or out of the car, or going through a door, is held still. */
   held: (p) => carHeld(p) || insideHeld(p),
+  /**
+   * A walker in deep water floats, head and shoulders above the surface, and wades out where the bed rises (the engine's
+   * `sim/float.ts`). Nothing keeps a walker out of the sea, so the sea is something to swim out into; the renderer is told the same
+   * (`walkRenderer`), so the camera rides the waves.
+   */
+  floatsInWater: true,
   /** A seated player's move is the car's (`sim/car/rules.ts`), one in a room's is the room's (`sim/inside/rules.ts`); a player on foot in the street walks. */
   move: (world, p, cmd) => carMove(world, p, cmd) || insideMove(world, p, cmd),
   /** The town's buildings are walls: a hull is moved out of them and slides along them (`sim/town/solid.ts`). */
