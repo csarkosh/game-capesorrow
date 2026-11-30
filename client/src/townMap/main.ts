@@ -6,6 +6,8 @@
  *                                    mouse, zoom with the wheel), the history beside it, a legend and
  *                                    the counts; add &site=synthetic for the synthetic site's coast (and &estuary=1, or
  *                                    roadShort, bothShort, roadNear, for an estuary on it)
+ *                                    add &zones=1 to draw the estuary's zones and the downtown's waterfront record over it (&terminal=cove
+ *                                    for the terminal on the cove)
  *   /town.html?sheet=12&from=1       a contact sheet: twelve towns from consecutive seeds, each with its
  *                                    name, what it was founded for and its bearings under it
  */
@@ -20,6 +22,7 @@ import { bayOf } from "../sim/town/blend.js";
 import { landOf } from "../sim/town/land.js";
 import { BOAT_FILL, DISTRICT_FILL, JUNCTION_FILL, LAND_SHADE, STREET_STROKE, UNIT_STROKE, buildingFill, planSvg, sheetCaption } from "./svg.js";
 import { hasPavement } from "../sim/town/junctions.js";
+import { estuaryZones } from "../sim/town/port/estuary/zones.js";
 
 const STYLE = `
   body { font-family: ui-monospace, monospace; }
@@ -278,7 +281,7 @@ function showTown(root: HTMLElement, seed: number, opts: { lots: boolean; labels
   const ms = performance.now() - t0;
   root.replaceChildren();
   const map = el("div", { class: "map" });
-  map.innerHTML = planSvg(plan, site, { width: 1600, lots: opts.lots, labels: opts.labels ? "all" : "hall", ...(params().get("site") === "synthetic" ? {} : { seed }) });
+  map.innerHTML = planSvg(plan, site, { width: 1600, lots: opts.lots, labels: opts.labels ? "all" : "hall", ...(params().get("site") === "synthetic" ? {} : { seed }), ...(params().get("zones") === "1" && site.estuary !== undefined ? { zones: estuaryZones(site, plan.history, { terminal: params().get("terminal") === "cove" ? "cove" : "estuary" }) } : {}) });
   const aside = el("aside");
 
   const input = el("input", { type: "number", value: String(seed) });

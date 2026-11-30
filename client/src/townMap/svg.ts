@@ -13,6 +13,8 @@ import { hasPavement, stopSignSpot } from "../sim/town/junctions.js";
 import { onLeg, pavementPolygon } from "../sim/town/junctionShape.js";
 import { polesIn } from "../sim/town/powerLine.js";
 import { estuaryEnd, mouthHalfAt } from "../sim/town/shore.js";
+import type { EstuaryZones } from "../sim/town/port/estuary/zones.js";
+import { zonesOverlay } from "./zonesSvg.js";
 
 export type SvgOptions = {
   /** The drawing's width in pixels (its height follows). */
@@ -35,6 +37,8 @@ export type SvgOptions = {
   readonly units?: boolean;
   /** Draw the props: vehicles, trailers, poles with their wires, fences, bins, mailboxes and gear (default: yes, but not on a bare thumbnail). */
   readonly props?: boolean;
+  /** Draw the estuary's zones and the downtown's waterfront record over the estuary (the page's `&zones=1`). */
+  readonly zones?: EstuaryZones;
 };
 
 /** How a unit's frontage is drawn, by its state. */
@@ -265,7 +269,7 @@ function view(plan: TownPlan, site: TownSite): { x0: number; z0: number; x1: num
  * The estuary the site holds, drawn from its record: the water (the channel through the beach, then between the two waterlines), the banks'
  * tops and the floor's feet, the longest straight run of each bank, the highway's bridge, and the road inland.
  */
-function estuarySvg(part: "water" | "marks", site: TownSite, v: { x0: number; z0: number; x1: number; z1: number }, out: string[], X: (x: number) => number, Y: (z: number) => number): void {
+export function estuarySvg(part: "water" | "marks", site: TownSite, v: { x0: number; z0: number; x1: number; z1: number }, out: string[], X: (x: number) => number, Y: (z: number) => number): void {
   const est = site.estuary;
   if (est === undefined) return;
   const pt = (x: number, z: number): string => `${X(x)},${Y(z)}`;
@@ -355,7 +359,7 @@ function harbourSvg(plan: TownPlan, out: string[], X: (x: number) => number, Y: 
 }
 
 /** The land's cells as runs along z, by class (buildable, held out, steep, very steep), clipped to the view. */
-function landSvg(site: TownSite, v: { x0: number; z0: number; x1: number; z1: number }, out: string[], X: (x: number) => number, Y: (z: number) => number): void {
+export function landSvg(site: TownSite, v: { x0: number; z0: number; x1: number; z1: number }, out: string[], X: (x: number) => number, Y: (z: number) => number): void {
   const land = landOf(site);
   const st = land.step;
   const ix0 = Math.max(0, Math.floor((v.x0 - land.x0) / st));
@@ -635,6 +639,7 @@ export function planSvg(plan: TownPlan, site: TownSite, options: SvgOptions = {}
     out.push(`<g fill="#e8f0f0" stroke="#e8f0f0"><polygon points="${nx},${ny - 28} ${nx - 9},${ny + 8} ${nx},${ny} ${nx + 9},${ny + 8}" stroke-width="1"/><text x="${nx - 5}" y="${ny - 34}" font-size="16" stroke="none">N</text></g>`);
   }
   estuarySvg("marks", site, v, out, X, Y);
+  if (options.zones !== undefined) out.push(...zonesOverlay(site, options.zones, X, Y));
   out.push("</svg>");
   return out.join("\n");
 }
