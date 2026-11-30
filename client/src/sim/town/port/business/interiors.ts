@@ -122,11 +122,16 @@ export function furnish(i: RoomInput): Room {
   const place = (kind: FurnishingKind, cs: number, cd: number, sx: number, sd: number, h: number, dir: Vec, ex: number, ez: number, edge: boolean): boolean => {
     if (boxes.length >= MAX_THINGS) return false;
     if (!edge && (cs - ex < sMin || cs + ex > sMax || cd - ez < dMin || cd + ez > D - 0.2)) return false;
-    if (!edge && cs + ex > dz0 && cs - ex < dz1 && cd - ez < 2.4) return false;
+    // (The box is stored to the centimetre: a box that stands within one of the door's zone is held off it.)
+    if (!edge && cs + ex > dz0 - 0.01 && cs - ex < dz1 + 0.01 && cd - ez < 2.4) return false;
     // The way in: a stretch 1.2 m wide in line with the door runs on through the band, and nothing stands across it (a shop is walked into).
     if (!edge && full && cs + ex > wayS0 && cs - ex < wayS1 && cd + ez > WAY_D0 && cd - ez < WAY_D1) return false;
     // Two things never touch or overlap: a 2 cm gap at least, so that no two faces of one height meet edge to edge.
-    for (const o of boxes) if (cs - ex < o.x1 + 0.02 && cs + ex > o.x0 - 0.02 && cd - ez < o.z1 + 0.02 && cd + ez > o.z0 - 0.02) return false;
+    // (A counter's top overhangs its body by 3 to 5 cm on every side, so a counter keeps 10 cm from the next thing, and the next from it.)
+    for (const o of boxes) {
+      const gap = kind === "counter" || o.f.kind === "counter" ? 0.1 : 0.02;
+      if (cs - ex < o.x1 + gap && cs + ex > o.x0 - gap && cd - ez < o.z1 + gap && cd + ez > o.z0 - gap) return false;
+    }
     boxes.push({ f: { kind, s: r2(cs), d: r2(cd), sx: r2(sx), sd: r2(sd), h: r2(h), dir }, x0: cs - ex, x1: cs + ex, z0: cd - ez, z1: cd + ez });
     return true;
   };

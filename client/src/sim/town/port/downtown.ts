@@ -5,18 +5,17 @@
  *    (`DT_LINK_HIGHWAY` across the highway). The plan's `downtown` and its tests use the same rule (`blockNeighbours`).
  * 2. It starts from the old core (the business street's blocks) and the dock block by the quay, and takes the blocks between them, by the shortest way along the
  *    streets, block to block. A town with no old plat starts from the block nearest where the core would be.
- * 3. The highway strip (the gas stations, motels, garages, the big-box store) is at its edge on the highway: up to `DT_STRIP_MAX` neighbouring blocks beside the highway,
- *    where the history gives the town a strip.
- * 4. It grows outward, one neighbouring block at a time, always the one nearest the core and the dock, until its blocks hold the lots the old plan gave to shops, the dock and the
- *    strip (`DT_EXTRA` more), and the rows its landmarks need (a block has two, one landmark each); a block of mill housing, industry or a sliver is taken only where the
- *    landmarks have no row else.
- * 5. A block it holds is "core" (the dock block stays "dock", the strip's blocks "highway strip"). The blocks between the old core and the dock and the blocks added are its outer
- *    blocks (`BlockMeta.edge`, where one has a street to a block outside it): they are built thinner and hold a few houses, so its edge is ragged. A block outside it that would have
- *    been the strip is what it would have been had none been drawn (`plain`).
+ * 3. The old rule's highway strip (up to `DT_STRIP_MAX` neighbouring blocks beside the highway, where the history gives the town one) stands in the set while it grows: stepping stones, and part of its lot budget. They leave it
+ *    when it is made (the strip is `planStrip`'s, at the town's end), unless the rest needs them to stay connected, so the downtown shrinks by the strip's blocks and by no more.
+ * 4. It grows outward, one neighbouring block at a time, always the one nearest the core and the dock, until its blocks hold the lots the old plan gave to shops, the dock and the strip (`DT_EXTRA` more), and the rows its
+ *    landmarks need (a block has two, one landmark each); a block of mill housing, industry or a sliver is taken only where the landmarks have no row else.
+ * 5. A block it holds is "core" (the dock block stays "dock"). The blocks between the old core and the dock and the blocks added are its outer blocks (`BlockMeta.edge`, where one has a street to a block outside it): they
+ *    hold shops, apartments and boarding houses, no house. A block outside it that would have been the strip is what it would have been had none been drawn (`plain`).
  *
  * Streets, blocks and the made ground are the layout's own: only each block's district changes.
  */
 import { area, centroid, dist, segSegDist, type Poly, type Vec } from "../geom.js";
+import { chance, type Rng } from "../rng.js";
 import { roadAt } from "../shore.js";
 import type { TownSite } from "../site.js";
 import type { Block, District, History, Street, StreetKind } from "../types.js";
@@ -227,19 +226,119 @@ export function planDowntown(input: DowntownInput): DowntownOut {
     have += lotsOf(pick);
   }
 
-  // 3. Districts: what the downtown holds is core (the dock block stays the dock), and an added block beside the highway may be the strip; the rest are what they would be.
+  // 3. Districts. The strip's blocks the old rule took into the set (the nearest eligible beside the highway: stepping stones and part of its lot budget) leave it, as the strip is `planStrip`'s, unless the rest of the set
+  // needs them to stay connected; the rest of the set is core (the dock block stays the dock), and a block outside it is what it would have been had none been drawn (`plain`).
+  for (let i = 0; i < n; i++) {
+    if (!strip[i] || !inSet[i]) continue;
+    const rest = members.filter((m) => m !== i);
+    const seen = rest.length > 0 ? [rest[0]!] : [];
+    for (let q = 0; q < seen.length; q++) for (const v of adj[seen[q]!]!) if (rest.includes(v) && !seen.includes(v)) seen.push(v);
+    if (seen.length === rest.length) {
+      members.splice(members.indexOf(i), 1);
+      inSet[i] = false;
+    }
+  }
   const districts: District[] = [];
   for (let i = 0; i < n; i++) {
     if (!inSet[i]) {
       districts.push(tentative[i] === "highway strip" || tentative[i] === "core" || tentative[i] === "dock" ? plain[i]! : tentative[i]!);
       continue;
     }
-    if (isSeed[i]) {
-      districts.push(dock.includes(i) ? "dock" : "core");
-      continue;
-    }
-    districts.push(strip[i] ? "highway strip" : "core");
+    districts.push(isSeed[i] ? (dock.includes(i) ? "dock" : "core") : "core");
   }
   const edge = blocks.map((b) => inSet[b.id]! && !isSeed[b.id]! && adj[b.id]!.some((j) => !inSet[j]));
   return { downtown: members.slice().sort((p, q) => p - q), districts, edge };
+}
+
+/** The box around a set of blocks. */
+export function boxOf(blocks: readonly Block[], ids: readonly number[]): { x0: number; x1: number; z0: number; z1: number } {
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let z0 = Infinity;
+  let z1 = -Infinity;
+  for (const id of ids) {
+    for (const p of blocks[id]!.polygon) {
+      x0 = Math.min(x0, p.x);
+      x1 = Math.max(x1, p.x);
+      z0 = Math.min(z0, p.z);
+      z1 = Math.max(z1, p.z);
+    }
+  }
+  return { x0, x1, z0, z1 };
+}
+
+export type StripInput = {
+  readonly site: TownSite;
+  readonly history: History;
+  readonly blocks: readonly Block[];
+  readonly meta: readonly BlockMeta[];
+  readonly downtown: readonly number[];
+  /** The strip's own stream. */
+  readonly rng: Rng;
+};
+
+/**
+ * The highway strip: where the history gives the town one, one or two blocks of the company's plat beside the highway (within `DT_STRIP_NEAR` of it, `DT_MIN_AREA` or more, not the mill's
+ * or the terminal's) at the town's north or south end: at each end the nearest such block at least `STRIP_GAP` beyond the box around the downtown's blocks. One end or both, by a draw
+ * on the strip's own stream; where the history has a strip and no block qualifies, the best eligible block (the one furthest beyond the box) is forced, as the terminal's fallback is.
+ * They are no part of the downtown. Returns the block ids, ascending.
+ */
+export function planStrip(input: StripInput): number[] {
+  const { site, history, blocks, meta, downtown, rng } = input;
+  if (!history.present.highwayStrip || downtown.length === 0) return [];
+  const box = boxOf(blocks, downtown);
+  const near = (b: Block): number => {
+    let d = Infinity;
+    for (const q of b.polygon) d = Math.min(d, Math.abs(q.x - roadAt(site, q.z)));
+    return d;
+  };
+  const eligible = blocks.filter((b) => meta[b.id]!.tag === "compass" && meta[b.id]!.site === null && b.plat === "company" && !downtown.includes(b.id) && Math.abs(area(b.polygon)) >= SIZING.DT_MIN_AREA && near(b) <= SIZING.DT_STRIP_NEAR);
+  // How far a block lies beyond the box along the shore, north (higher z) or south: negative where it overlaps the box.
+  const beyondN = (b: Block): number => Math.min(...b.polygon.map((q) => q.z)) - box.z1;
+  const beyondS = (b: Block): number => box.z0 - Math.max(...b.polygon.map((q) => q.z));
+  const endPick = (beyond: (b: Block) => number): number => {
+    let best = -1;
+    for (const b of eligible) {
+      const g = beyond(b);
+      if (g < SIZING.STRIP_GAP) continue;
+      if (best < 0 || g < beyond(blocks[best]!) - 1e-9 || (Math.abs(g - beyond(blocks[best]!)) <= 1e-9 && b.id < best)) best = b.id;
+    }
+    return best;
+  };
+  const north = endPick(beyondN);
+  const south = endPick(beyondS);
+  const out: number[] = [];
+  // The draw is made in every town (a stream of its own): one end or both.
+  const both = chance(rng, SIZING.STRIP_BOTH);
+  const firstNorth = chance(rng, 0.5);
+  if (north >= 0 && south >= 0) {
+    if (both) out.push(north, south);
+    else out.push(firstNorth ? north : south);
+  } else if (north >= 0) out.push(north);
+  else if (south >= 0) out.push(south);
+  if (out.length === 0) {
+    // The forced one: of the eligible blocks the furthest beyond the box, or, where none is within the reach of the highway, the nearest to it.
+    let best = -1;
+    let bestG = -Infinity;
+    for (const b of eligible) {
+      const g = Math.max(beyondN(b), beyondS(b));
+      if (g > bestG + 1e-9) {
+        best = b.id;
+        bestG = g;
+      }
+    }
+    if (best < 0) {
+      let bestD = Infinity;
+      for (const b of blocks) {
+        if (meta[b.id]!.tag !== "compass" || meta[b.id]!.site !== null || downtown.includes(b.id) || Math.abs(area(b.polygon)) < SIZING.DT_MIN_AREA) continue;
+        const d = near(b);
+        if (d < bestD - 1e-9) {
+          best = b.id;
+          bestD = d;
+        }
+      }
+    }
+    if (best >= 0) out.push(best);
+  }
+  return out.sort((p, q) => p - q);
 }

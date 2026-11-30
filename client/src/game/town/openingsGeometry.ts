@@ -200,7 +200,8 @@ function backDoor(c: PlanCtx, w: WallRef, p: WallPlan, seed: number, floorY: num
   });
   if (b.kind === "warehouse" || b.kind === "storefront" || b.kind === "big-box store") {
     const s2 = hole.s1 + 1.6;
-    if (s2 + 1.4 < w.length) {
+    // (The dock door's jamb stands 0.4 m or more in from the wall's end: not on the corner's plane, nor past it.)
+    if (s2 + 2.8 < w.length) {
       const dock: Hole = { s0: s2, s1: s2 + 2.4, y0: floorY + 0.9, y1: floorY + 3.0 };
       // The platform (1.8 m out, 3 m wide) is not laid where a bin or a pile of gear of the yard stands in its place: there is no dock door there.
       const mid = wat(w, s2 + 1.2, 0, 0.9);

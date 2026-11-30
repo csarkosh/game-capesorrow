@@ -37,8 +37,8 @@ const sqrt = Math.sqrt;
 export { HULL_RADIUS };
 /** The grid's cell, metres. */
 export const SOLID_CELL = 16;
-/** The passes a position gets: a corner of two buildings is settled in two or three, a narrow wedge between two walls in a few more. */
-export const SOLID_PASSES = 8;
+/** The passes a position gets: a corner of two buildings is settled in two or three, a narrow wedge between two walls (a seam where two grids meet, thirty degrees) in dozens: the loop ends when a pass moves nothing, so an open position costs one. */
+export const SOLID_PASSES = 96;
 /** What a push leaves between the hull and the wall, metres: the hull ends clear, never touching. */
 const CLEAR = 1e-6;
 /** How far past a building's own box a grid cell is listed for it: more than the hull's radius. */

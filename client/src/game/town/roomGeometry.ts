@@ -295,6 +295,8 @@ function lights(c: Ctx, list: readonly RoomLight[], ceiling: number, dead: reado
     const NEON: readonly Rgb[] = [[1, 0.15, 0.12], [0.2, 0.55, 1], [1, 0.5, 0.15], [0.3, 1, 0.45]];
     list.forEach((l, i) => {
       const y = Math.min(l.h, ceiling - 0.05);
+      // A fixture that would stand in a furnishing (the plan hangs the lights and stands the furnishings apart) is not drawn: its light still falls.
+      if (c.feet.some((f) => l.s > f.s0 - 0.15 && l.s < f.s1 + 0.15 && l.d > f.d0 - 0.15 && l.d < f.d1 + 0.15 && y < f.h + 0.75)) return;
       const on = l.on && dead[i] !== true;
       switch (l.kind) {
         case "tube": {

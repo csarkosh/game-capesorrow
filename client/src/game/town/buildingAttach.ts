@@ -128,9 +128,14 @@ export function attachmentsGeometry(i: PartsIn): void {
           const x = wat(w, s + (eEnd - s) * q, 0, 0.12);
           return insideOther(i.g.plan, i.b.id, x[0] - i.g.anchor.x, x[2] - i.g.anchor.z);
         });
-        if (!buried && rnd(14) < 0.5 + 0.3 * age) {
+        // Nor along a window's or a trim's face: a cable stapled at the height it runs at lies clear of every face of the wall's ledger.
+        const ycAsk = i.wallTop - 0.55 - rnd(16) * 0.3;
+        const ca = wat(w, Math.min(s, eEnd), 0, 0.06);
+        const cb = wat(w, Math.max(s, eEnd), 0, 0.06);
+        const onFace = !isClear(w.nx, w.nz, ca[0], ca[2], cb[0], cb[2], ycAsk - 0.1, ycAsk + 0.1);
+        if (!buried && !onFace && rnd(14) < 0.5 + 0.3 * age) {
           const e = eEnd;
-          const yc = i.wallTop - 0.55 - rnd(16) * 0.3;
+          const yc = ycAsk;
           withMat("rubber", () => {
             out.prism(wat(w, s + 0.05, yc + 0.02, 0.06), wat(w, (s + e) / 2, yc - 0.06, 0.06), 0.01, 3, [0.08, 0.08, 0.09], null);
             out.prism(wat(w, (s + e) / 2, yc - 0.06, 0.06), wat(w, e, yc + 0.03, 0.06), 0.01, 3, [0.08, 0.08, 0.09], null);
@@ -229,13 +234,28 @@ export function attachmentsGeometry(i: PartsIn): void {
   void front;
 }
 
+/** The boxes put on each wall (the stations along it and the heights), so that no two stand one in the other: the ledger holds faces, which two boxes of different depths do not share. */
+let BOXED = new WeakMap<WallRef, { s0: number; s1: number; y0: number; y1: number }[]>();
+
+/** A new build of the town starts with no box put on any wall (a ground is built again for another tier, and what was put the last time is not there). */
+export function resetBoxes(): void {
+  BOXED = new WeakMap();
+}
+
 function ok(w: WallRef, s0: number, s1: number, y0: number, y1: number, off: number): boolean {
   const a = wat(w, s0, y0, off);
   const c = wat(w, s1, y1, off);
   // Its ends too: a box's end faces are faces of the ledger (`wbox`), and two boxes' ends a few millimetres apart are a pair.
   const e0 = wat(w, s0, y0, 0);
   const e1 = wat(w, s1, y0, 0);
-  return isClear(w.nx, w.nz, a[0], a[2], c[0], c[2], y0, y1) && isClear(-w.tx, -w.tz, e0[0], e0[2], a[0], a[2], y0, y1) && isClear(w.tx, w.tz, e1[0], e1[2], c[0], c[2], y0, y1);
+  const clear = isClear(w.nx, w.nz, a[0], a[2], c[0], c[2], y0, y1) && isClear(-w.tx, -w.tz, e0[0], e0[2], a[0], a[2], y0, y1) && isClear(w.tx, w.tz, e1[0], e1[2], c[0], c[2], y0, y1);
+  if (!clear) return false;
+  // And not in another box of the wall's: its station and height ranges, a hand wider, do not meet any.
+  const here = BOXED.get(w) ?? [];
+  if (here.some((o) => s0 < o.s1 + 0.1 && s1 > o.s0 - 0.1 && y0 < o.y1 + 0.1 && y1 > o.y0 - 0.1)) return false;
+  here.push({ s0, s1, y0, y1 });
+  BOXED.set(w, here);
+  return true;
 }
 
 /** Whether a standing box (centre, along (ux, uz), half extents) stands clear of the pieces and the faces noted; when it does, it is noted, and it is laid. */

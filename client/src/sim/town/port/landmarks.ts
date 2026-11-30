@@ -130,7 +130,7 @@ export function planLandmarks(site: TownSite, layout: Layout, history: History, 
       hallSlots.push({ id, side, rank: (gap <= 5 ? 0 : 6) + (hwy < 70 ? 12 : 0) + (c.x - shoreAt(site, c.z) < 110 ? 4 : 0) + (madeHeight(mid) < 2.3 ? 30 : 0) + where * 2 + (side === toMain(id) ? 0 : 1) + (squarish(b.polygon) ? 0 : 20) + (Math.abs(area0(b)) < 3000 ? 20 : 0) });
     }
   }
-  // On a core block wherever one has a row for it: a block of the highway strip is the edge of the town, and holds it only where no core block can.
+  // On a core block wherever one has a row for it.
   const coreSlots = hallSlots.filter((x) => blocks[x.id]!.district === "core");
   if (coreSlots.length > 0) hallSlots.splice(0, hallSlots.length, ...coreSlots);
   hallSlots.sort((p, q) => p.rank - q.rank || dist(centroid(blocks[p.id]!.polygon), layout.coreCentre) - dist(centroid(blocks[q.id]!.polygon), layout.coreCentre) || p.id - q.id);
@@ -171,14 +171,15 @@ export function planLandmarks(site: TownSite, layout: Layout, history: History, 
       return d;
     };
     // A plain four-cornered block, so that the depot's lot is a plain one.
-    const cand0 = ids((b, x) => x.site !== "terminal" && b.polygon.length === 4 && b.polygon.every((q) => q.x < railX(q.z)) && Math.abs(area0(b)) >= 1500);
+    // (The highway strip holds only the highway's own kinds: no depot.)
+    const cand0 = ids((b, x) => x.site !== "terminal" && b.district !== "highway strip" && b.polygon.length === 4 && b.polygon.every((q) => q.x < railX(q.z)) && Math.abs(area0(b)) >= 1500);
     // A block cut oblique by the shore or the highway can give the depot's lot only a sliver: a block of right angles is preferred.
     // The old plat's quay row, where the track meets the wharf street, is the first choice; then the blocks of right angles seaward of the line.
     const quayOnes = ids((b, x) => isOld(b.id) && x.row === 0 && x.site !== "terminal" && b.district !== "core" && squarish(b.polygon));
     const squareOnes = cand0.filter((id) => squarish(blocks[id]!.polygon));
     const cand = quayOnes.length > 0 ? quayOnes : squareOnes.length > 0 ? squareOnes : cand0;
     const pool = cand.length > 0 ? cand : ids((b, x) => isOld(b.id) && x.row === 0);
-    const pick1 = pool.length > 0 ? pool : ids((_b, x) => x.site !== "terminal");
+    const pick1 = pool.length > 0 ? pool : ids((b, x) => x.site !== "terminal" && b.district !== "highway strip");
     let best = -1;
     let bestScore = Infinity;
     for (const id of pick1) {
@@ -213,16 +214,38 @@ export function planLandmarks(site: TownSite, layout: Layout, history: History, 
     if (second.length > 0) reserve(pick(rng, second).id, "church", "hi", 22);
   }
 
-  // The high school, the hospital and, where the town is the county seat, the courthouse: lots in the downtown's outer blocks (a free row of a block that is not the dock's).
-  const civicAt = (role: string, lo: number, hi: number): void => {
-    const list = hosts().sort((p, q) => (meta[p]!.edge === meta[q]!.edge ? 0 : meta[p]!.edge ? -1 : 1) || dist(centroid(blocks[q]!.polygon), layout.coreCentre) - dist(centroid(blocks[p]!.polygon), layout.coreCentre) || p - q);
-    if (list.length === 0) return;
-    const id = pick(rng, list.slice(0, 3));
-    reserve(id, role, toMain(id) === "lo" ? "hi" : "lo", int(rng, lo, hi));
+  // The high school and the hospital stand on the hill, outside the downtown: on the company's blocks inland of the highway (6500 m2 and more, the "hill" of `buildings.ts`), the nearest to the
+  // highway; failing one, a block of 3500 m2 and more; failing that, any company block outside the downtown. The hospital takes another block than the school's where one is left. The blocks keep their district.
+  const hillRank = (id: number): number => {
+    const c = centroid(blocks[id]!.polygon);
+    return c.x - roadAt(site, c.z);
   };
-  civicAt("school", 46, 60);
-  civicAt("hospital", 42, 54);
-  if (history.countySeat.isSeat) civicAt("courthouse", 40, 50);
+  const onHill = (min: number) => (b: Block): boolean => {
+    const c = centroid(b.polygon);
+    return b.plat === "company" && !inDowntown.includes(b.id) && (b.district === "residential" || b.district === "mill housing") && meta[b.id]!.site === null && c.x > roadAt(site, c.z) + 25 && Math.abs(area0(b)) >= min;
+  };
+  const hillAt = (role: string, lo: number, hi: number, not: number): number => {
+    const tiers = [ids(onHill(6500)), ids(onHill(3500)), ids((b) => b.plat === "company" && !inDowntown.includes(b.id) && (b.district === "residential" || b.district === "mill housing") && meta[b.id]!.site === null), ids((b) => b.plat === "company" && !inDowntown.includes(b.id) && meta[b.id]!.site === null)];
+    for (const tier of tiers) {
+      const list = tier.filter((id) => id !== not);
+      const use = list.length > 0 ? list : tier;
+      if (use.length === 0) continue;
+      const id = use.slice().sort((p, q) => hillRank(p) - hillRank(q) || p - q)[0]!;
+      reserve(id, role, "hi", int(rng, lo, hi));
+      return id;
+    }
+    return -1;
+  };
+  const schoolAt = hillAt("school", 46, 60, -1);
+  hillAt("hospital", 42, 54, schoolAt);
+  // The courthouse, where the town is the county seat, stands in the downtown's outer blocks (a free row of a block that is not the dock's).
+  if (history.countySeat.isSeat) {
+    const list = hosts().sort((p, q) => (meta[p]!.edge === meta[q]!.edge ? 0 : meta[p]!.edge ? -1 : 1) || dist(centroid(blocks[q]!.polygon), layout.coreCentre) - dist(centroid(blocks[p]!.polygon), layout.coreCentre) || p - q);
+    if (list.length > 0) {
+      const id = pick(rng, list.slice(0, 3));
+      reserve(id, "courthouse", toMain(id) === "lo" ? "hi" : "lo", int(rng, 40, 50));
+    }
+  }
   if (history.present.tsunamiRefuge) {
     // On high ground inland of the highway: a block of the land company's plat.
     const hill = (b: Block): boolean => {
