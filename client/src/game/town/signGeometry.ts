@@ -145,11 +145,25 @@ export function endMarker(solid: Sink, g: TownGround, x: number, z: number, nx: 
   plate(solid, c, [[0, -d], [d, 0], [0, d], [-d, 0]], SIGN_RED, FLAG_POLE);
 }
 
+/**
+ * The most a blade's far end stands from its post, metres: what the knockable of the blades' post reaches (`KNOCK_SHAPE.blades.reach`, 1.7 m, in `game/town/knocked.ts`), so that every vertex of a blade that falls with its post is in the box
+ * the vertex stage turns. A long name (an estuary road's) is set in narrower letters on a blade of this length, as a real sign sets one, and not on a longer blade whose end the box does not hold.
+ */
+export const BLADE_REACH = 1.65;
+
+/** A blade's size for its text: the letters' pixel (metres) and the blade's length, the capital's height as far as the reach allows (the blade's near end stands clear of the post: `blade`). */
+export function bladeSize(text: ReturnType<typeof bladeText>): { pixel: number; length: number } {
+  const pixels = textPixels(text);
+  // (The far end is at the post's radius and a margin from it, then the blade's length: `length + POST_RADIUS + 0.03`.)
+  const room = BLADE_REACH - POST_RADIUS - 0.03;
+  const pixel = Math.min(BLADE_CAPITAL / GLYPH_H, (room - 0.16) / pixels);
+  return { pixel, length: pixels * pixel + 0.16 };
+}
+
 /** A blade: green, `length` metres long, its long axis along (ax, az), its faces across it. */
 function blade(solid: Sink, g: TownGround, x: number, z: number, y: number, ax: number, az: number, name: string, full: boolean): void {
   const text = bladeText(name);
-  const pixel = BLADE_CAPITAL / GLYPH_H;
-  const length = textPixels(text) * pixel + 0.16;
+  const { pixel, length } = bladeSize(text);
   // The face's normal is across the blade's long axis; its reader's right is along the axis.
   // The blade hangs from the post's side, its near end clear of the post (a blade through the post would have the post's faces in the planes of its own).
   const out = length / 2 + POST_RADIUS + 0.03;

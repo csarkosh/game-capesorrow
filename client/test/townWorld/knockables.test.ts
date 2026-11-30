@@ -11,7 +11,8 @@ import { SHOVE_MARGIN, struckSolids } from "../../src/game/town/struck.js";
 import { MeshBuilder } from "../../src/game/town/meshBuilder.js";
 import { KNOCK_ALPHA, KNOCK_OVER, KNOCK_UNDER, DOOR_ALPHA, PAINT_RANKS, paintAlpha } from "../../src/game/town/paint.js";
 import { propsGeometry } from "../../src/game/town/props/index.js";
-import { signGeometry } from "../../src/game/town/signGeometry.js";
+import { BLADE_REACH, bladeSize, bladeText, signGeometry } from "../../src/game/town/signGeometry.js";
+import { KNOCK_SHAPE } from "../../src/game/town/knocked.js";
 import { townGround } from "../../src/game/town/townGeometry.js";
 import { CAR_LENGTH, CAR_WIDTH } from "../../src/sim/car/tuning.js";
 import { WORLD_SEEDS, planFor, siteFor } from "./world.js";
@@ -190,6 +191,17 @@ describe("what a car knocks down, drawn", () => {
     // A vertex in two boxes moves with whichever is moved first: a cart that stands against a parked car, a can beside a bench.
     expect(shared / tagged.length).toBeLessThan(0.04);
   }, timeLimit(120_000));
+
+  it("sets a long street's name on a blade that its post's box holds: every blade's far end is within the post's reach, in the three worlds and over every name the estuary's roads have", () => {
+    const names = new Set<string>(["Estuary Road", "Valley Road", "Bayview Road", "River Road", "Port Ashton Terminal Road"]);
+    for (const w of WORLD_SEEDS) for (const j of planFor(w).junctions) for (const l of j.legs) if (l.name !== null && l.name !== undefined) names.add(l.name);
+    expect(BLADE_REACH).toBeLessThan(KNOCK_SHAPE.blades.reach);
+    for (const name of names) {
+      const { length } = bladeSize(bladeText(name));
+      // (The blade hangs from the post's side, its near end clear of it: its far end is `length` and a post's radius and a margin from the post.)
+      expect(length + 0.07, name).toBeLessThanOrEqual(KNOCK_SHAPE.blades.reach);
+    }
+  });
 
   it("draws every knockable: each has tagged vertices of its own within its box", () => {
     let bare = 0;
