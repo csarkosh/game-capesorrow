@@ -109,7 +109,7 @@ describe("the glass of the code-built vehicles", () => {
       }
     }
     expect(parts.length).toBeGreaterThan(400);
-    // (Re-pinned at generator 26: the vehicles are the plan's, and the plan moved: 3497635788 before.)
-    expect(fnv(parts.join("|")) >>> 0).toBe(1078172874);
+    // (Re-pinned at generator 26: the vehicles are the plan's, and the plan moved: 3497635788 first, then 1078172874 before the town was held to 408 buildings in all.)
+    expect(fnv(parts.join("|")) >>> 0).toBe(3582509822);
   });
 });
