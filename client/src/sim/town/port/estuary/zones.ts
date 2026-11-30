@@ -51,7 +51,7 @@ export const ZONES = {
   PORT_ROAD: 20,
   PORT_GAP: 10,
   /** Where the straight port line is steeper than a street may climb (`PORT_GRADE` over 16 m) the road starts on the gentle flats nearer the water and a street across joins it to the line, the segments overshooting their joints by `PORT_OVERSHOOT`; it keeps `PORT_SHORE` m off the water. */
-  PORT_GRADE: 0.12,
+  PORT_GRADE: 0.1,
   PORT_OVERSHOOT: 0,
   PORT_SHORE: 34,
   /** Water 20 m off the berth must be at least this deep (read from the site's grid, which holds the valley's ground under the water). */
@@ -268,7 +268,7 @@ function portPathOf(site: TownSite, bank: 1 | -1, offset: number, x0: number, x1
   if (ground === undefined) return straight;
   const along = (d: number, xa: number, xb: number): number => {
     let worst = 0;
-    for (let x = xa; x + 16 <= xb + 0.001; x += 8) worst = Math.max(worst, Math.abs(groundAt(ground, x + 16, zOf(site, bank, d)) - groundAt(ground, x, zOf(site, bank, d))) / 16);
+    for (let x = xa; x + 16 <= xb + 0.001; x += 2) worst = Math.max(worst, Math.abs(groundAt(ground, x + 16, zOf(site, bank, d)) - groundAt(ground, x, zOf(site, bank, d))) / 16);
     return worst;
   };
   const xe = Math.min(x1, x0 + 900);
@@ -290,7 +290,7 @@ function portPathOf(site: TownSite, bank: 1 | -1, offset: number, x0: number, x1
   let bestD = offset - 24;
   const dMin = waterD(site, bank, Math.max(x0, est.x0)) + ZONES.PORT_SHORE;
   for (let d = offset - 24; d >= dMin; d -= 8) {
-    const g = Math.max(along(d, x0, xj + ZONES.PORT_OVERSHOOT), across(d, xj));
+    const g = Math.max(along(d, x0 - 24, xj + 8), across(d, xj));
     if (g < bestGrade) {
       bestGrade = g;
       bestD = d;

@@ -60,15 +60,15 @@ export function shipGeometry(g: TownGround, sink: Sink, ship: Ship): void {
       for (const side of [-1, 1]) {
         const nrm: Vec3 = [ax * side + hx * (h0 - h1) * 0.05, 0.05, az * side + hz * (h0 - h1) * 0.05];
         // The boot topping, a band of red down to the keel, and the hull over it.
-        m.poly([P(a0, side * h0, -ship.draft), P(a1, side * h1, -ship.draft), P(a1, side * h1, boot), P(a0, side * h0, boot)], side < 0 ? [-nrm[0], 0, -nrm[2]] : [nrm[0], 0, nrm[2]], BOOT);
-        m.poly([P(a0, side * h0, boot), P(a1, side * h1, boot), P(a1, side * h1, free), P(a0, side * h0, free)], side < 0 ? [-nrm[0], 0, -nrm[2]] : [nrm[0], 0, nrm[2]], hull);
+        m.poly([P(a0, side * h0, -ship.draft), P(a1, side * h1, -ship.draft), P(a1, side * h1, boot), P(a0, side * h0, boot)], side < 0 ? [-nrm[0], 0, -nrm[2]] : [nrm[0], 0, nrm[2]], BOOT, undefined, { back: true });
+        m.poly([P(a0, side * h0, boot), P(a1, side * h1, boot), P(a1, side * h1, free), P(a0, side * h0, free)], side < 0 ? [-nrm[0], 0, -nrm[2]] : [nrm[0], 0, nrm[2]], hull, undefined, { back: true });
       }
       // The deck.
-      m.poly([P(a0, -h0, free), P(a1, -h1, free), P(a1, h1, free), P(a0, h0, free)], UP, [0.3, 0.3, 0.28]);
+      m.poly([P(a0, -h0, free), P(a1, -h1, free), P(a1, h1, free), P(a0, h0, free)], UP, [0.3, 0.3, 0.28], undefined, { back: true });
     }
     // The stern, a flat transom.
     const hs = halfAt(0);
-    m.poly([P(-L / 2, -hs, -ship.draft), P(-L / 2, hs, -ship.draft), P(-L / 2, hs, free), P(-L / 2, -hs, free)], [-hx, 0, -hz], scaled(hull, 0.9));
+    m.poly([P(-L / 2, -hs, -ship.draft), P(-L / 2, hs, -ship.draft), P(-L / 2, hs, free), P(-L / 2, -hs, free)], [-hx, 0, -hz], scaled(hull, 0.9), undefined, { back: true });
   });
   const deck = free;
   const hb = (t: number): number => halfAt(t);
