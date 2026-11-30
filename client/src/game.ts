@@ -35,7 +35,7 @@ import { WALK, type WalkSnapshot } from "./net.js";
 import { INTERACT_BIT, LAMP_BIT } from "./sim/car/tuning.js";
 import { FOOT } from "./sim/car/types.js";
 import { townStart } from "./sim/town/start.js";
-import { createWalkWorld, type WalkState, type WalkWorld, type Walker } from "./sim.js";
+import { createWalkWorld, WALK_RULES, type WalkState, type WalkWorld, type Walker } from "./sim.js";
 
 // The console's own commands, `carhome`, `goin` and `hand`, are the game's: known to the bar and to an address before any world stands.
 registerCommands([...CAR_COMMANDS, ...INSIDE_COMMANDS, ...HAND_COMMANDS, ...WATCH_COMMANDS, ...MAP_COMMANDS]);
@@ -115,7 +115,7 @@ export function walkSide(host: WalkSessionHost, held = false): SessionSide<WalkW
 
 /** The session game's renderer, made with `town` as its one game part (play's `townParts`; the title film's has its own windows). */
 export function walkRenderer(town: RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPartsApi>): EmptyGame["renderer"] {
-  return (canvas, level, forest, options) => createLiteRenderer<WalkState, Walker, NoPartsApi>(canvas, level, forest, options, town);
+  return (canvas, level, forest, options) => createLiteRenderer<WalkState, Walker, NoPartsApi>(canvas, level, forest, { ...options, floatsInWater: WALK_RULES.floatsInWater }, town);
 }
 
 type EmptyGame = SessionGame<WalkWorld, WalkState, Walker, WalkRenderer, AmbientAudio & GameSoundApi, WalkHud, WalkHost, WalkClient>;

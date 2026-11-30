@@ -9,7 +9,7 @@ generated port town on the engine's coast: Play starts the agent at the door of 
 and buildings to walk through, and the buildings are walls, but for the bar, the cafe and the lodging, whose doors can be walked through (click at the street door and the screen fades to a copy of the room built over the street; click at its door to come out). There is one car to drive, at the curb near the office:
 click at a door to get in, drive it with W, A, S, D and Space, F for its lights, C to look behind, V for a cinematic
 view, click to get out, Tab for the map. The game's rules are
-the engine's walking, that car and those doors: no case, no sound of the game's own but the car's and the murmur of a room with people in it heard from the street, and no interface but
+the engine's walking (which floats a walker in water deeper than its body, head and shoulders above the surface, and nothing keeps a walker out of the sea), that car and those doors: no case, no sound of the game's own but the car's and the murmur of a room with people in it heard from the street, and no interface but
 the line at its door and what the town's people say, as captions over their heads (they dive and roll out of the car's way and curse the driver, are knocked back and annoyed when walked into and stop whoever walks into them, are knocked down by a sprint and get up to run or to shove back, greet the detective in passing and talk among themselves). The public page offers Play, played alone until there is a
 server. See [`README.md`](README.md) for what it is and [`ARCHITECTURE.md`](ARCHITECTURE.md) for how it is built.
 
