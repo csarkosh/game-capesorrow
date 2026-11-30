@@ -21,6 +21,16 @@ const BOOT: Rgb = [0.35, 0.08, 0.06];
 
 const UP: Vec3 = [0, 1, 0];
 
+/** The underside of a drum: a disc at its foot facing down, so that no drum is open from below (a face's back must show something: `openFaces.test.ts`). */
+function foot(m: { poly: (pts: Vec3[], hint: Vec3, colour: Rgb) => void }, x: number, z: number, y: number, r: number, colour: Rgb, sides: number): void {
+  const pts: Vec3[] = [];
+  for (let i = 0; i < sides; i++) {
+    const a = (i / sides) * Math.PI * 2;
+    pts.push([x + Math.cos(a) * r, y, z + Math.sin(a) * r]);
+  }
+  m.poly(pts, [0, -1, 0], colour);
+}
+
 /** The ship's half-beam as a share of its beam at a share `t` of its length from the stern: a square stern, a full middle and a bow that comes to a point. */
 const STATIONS: readonly (readonly [number, number])[] = [[0, 0.78], [0.06, 0.94], [0.2, 1], [0.7, 1], [0.84, 0.9], [0.92, 0.62], [0.97, 0.3], [1, 0.04]];
 
@@ -197,6 +207,7 @@ export function elevatorGeometry(g: TownGround, sink: Sink, it: YardItem, spout:
         const cx = x + dx;
         const cz = z + row * 4.2;
         m.cylinder(cx, cz, y0, 3.9, 30, 12, CONCRETE, CONCRETE);
+        foot(m, cx, cz, y0, 3.9, CONCRETE, 12);
         m.cylinder(cx, cz, y0 + 30, 4, 3, 12, scaled(CONCRETE, 0.8), ROOF_METAL, 0.6);
       }
     }
@@ -244,6 +255,7 @@ export function tankGeometry(g: TownGround, sink: Sink, it: YardItem, id: number
   const colour: Rgb = hash01(id, 31) < 0.5 ? [0.78, 0.78, 0.74] : [0.62, 0.64, 0.66];
   withMat("steel", () => {
     m.cylinder(x, z, y0, it.halfX, it.height, 16, colour, colour);
+    foot(m, x, z, y0, it.halfX, colour, 16);
     m.cylinder(x, z, y0 + it.height, it.halfX + 0.1, 1.2, 16, scaled(colour, 0.8), scaled(colour, 0.7), 0.5);
     // A stair up the side.
     for (let k = 0; k < 6; k++) {
@@ -302,6 +314,7 @@ export function fuelFloatGeometry(g: TownGround, sink: Sink): void {
   const y = d.top;
   withMat("steel", () => {
     m.cylinder(x, z, y, 1.1, 1.9, 10, [0.8, 0.8, 0.76], [0.7, 0.7, 0.66]);
+    foot(m, x, z, y, 1.1, [0.7, 0.7, 0.66], 10);
     m.box(x, z - 3.2, y, 1, 0, 0.35, 0.3, 1.5, [0.7, 0.12, 0.1], [0.6, 0.1, 0.08]);
     m.box(x, z - 3.2, y + 1.5, 1, 0, 0.45, 0.35, 0.3, [0.2, 0.2, 0.22], [0.2, 0.2, 0.22]);
     // The hose, a black line from the pump's head to a nozzle on a hook, and a warning-red rail round the tank.
@@ -358,6 +371,7 @@ export function jettyMound(g: TownGround, sink: Sink, x: number, z: number): voi
   const m = sink(x, z);
   withMat("stone", () => {
     m.cylinder(x, z, y0, 7.5 + Math.max(0, SEA - y0) * 0.4, top - y0, 10, [0.34, 0.33, 0.31], [0.4, 0.39, 0.37], 3.2);
+    foot(m, x, z, y0, 7.5 + Math.max(0, SEA - y0) * 0.4, [0.3, 0.29, 0.27], 10);
   });
   withMat("concrete", () => m.cylinder(x, z, top - 0.02, 2.6, 0.5, 10, CONCRETE, CONCRETE));
   void TIMBER;
