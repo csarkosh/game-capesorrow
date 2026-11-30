@@ -44,6 +44,8 @@ export const ZONES = {
   YARD_AREA: 25000,
   YARD_DEPTH: 85,
   YARD_SETBACK: 24,
+  /** The siding's line stands this far from the berth's line (behind the transit sheds), and no further than the yard's far edge less this. */
+  SIDING_AT: 62,
   RUN_MARGIN: 16,
   /** The port road: its width, and its gap from the yard. */
   PORT_ROAD: 20,
@@ -158,7 +160,7 @@ export type Terminal = {
   readonly waterDepth: number | undefined;
   /** The yard: a rectangle of the frame, its area, and how many of the grid's nodes in it are land the rule allows (on the cove: or fill the beach allows). */
   readonly yard: { readonly x0: number; readonly x1: number; readonly z0: number; readonly z1: number; readonly area: number; readonly nodes: number; readonly good: number };
-  /** The gate, on the port road's side of the yard at its seaward end, and the siding along the yard's inland third. */
+  /** The gate, on the port road's side of the yard at its seaward end, and the siding along the transit sheds' landward side. */
   readonly gate: Vec;
   readonly siding: { readonly a: Vec; readonly b: Vec };
   /** The yard has 2.5 ha of land on the grid, the berth has 200 m of quay, and the water is deep enough off it. */
@@ -341,7 +343,8 @@ function placeEstuaryTerminal(site: TownSite, bank: 1 | -1, roadHere: boolean, c
     waterDepth: depthMin === Infinity ? undefined : depthMin,
     yard: { x0, x1, z0: Math.min(zA, zB), z1: Math.max(zA, zB), area, nodes: best.nodes, good: best.good },
     gate: { x: x0 + 20, z: zOf(site, bank, yardFar) },
-    siding: { a: { x: x0 - 40, z: zOf(site, bank, yardFar - 14) }, b: { x: x1, z: zOf(site, bank, yardFar - 14) } },
+    // (The siding runs along the transit sheds' landward side: past the row of sheds, which stand within 50 m of the berth's line.)
+    siding: { a: { x: x0 - 40, z: zOf(site, bank, lineQ + Z.SIDING_AT) }, b: { x: x1, z: zOf(site, bank, lineQ + Z.SIDING_AT) } },
     valid: problems.length === 0,
     problems,
   };

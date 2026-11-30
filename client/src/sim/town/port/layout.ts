@@ -58,6 +58,8 @@ import { densify, relaxed, roundedPath, leastRadius, SPUR_MIN_RADIUS } from "./s
 import { splitAtStairs } from "./stairs.js";
 import { GROW_MAX_SLOPE, GROW_MIN_SHARE, LOT_AREA, blockBudget, eligible, grow, lotBudget, neighbours, type GrowCell } from "./growth.js";
 import type { Block, District, History, Plat, Quay, Seam, Spur, Street, StreetKind, TownPlan, Woods } from "../types.js";
+import type { Working } from "./estuary/docks.js";
+import type { EstuaryZones } from "./estuary/zones.js";
 
 const FT = 0.3048;
 export const HIGHWAY_WIDTH = 24;
@@ -168,6 +170,9 @@ export type Layout = {
   /** The town bridge's place (a river's estuary only; null on a coast with none). */
   townBridge: TownPlan["townBridge"];
   pierSpots: PierSpot[];
+  /** On a river's estuary: the zones the town is laid from and the docks and float reaches of its working waterfront (null on the open coast). */
+  zones: EstuaryZones | null;
+  working: Working | null;
   /** The town's own track, from the main line along the waterfront (none where the history has no railroad). */
   spurs: Spur[];
   /** The grid's blocks near the town that the land or the budget left as woods. */
@@ -1346,6 +1351,8 @@ export function layoutPort(site: TownSite, history: History, names: TownNames, r
     quays: [quay],
     townBridge: null,
     pierSpots: clearSpots,
+    zones: null,
+    working: null,
     spurs,
     woods,
     downtown: dt.downtown,

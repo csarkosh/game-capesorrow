@@ -299,6 +299,14 @@ export type BuildingKind =
   | "fire hall"
   | "shake mill"
   | "junkyard"
+  | "ice house"
+  | "net shed"
+  | "boat shed"
+  | "harbour office"
+  | "freight depot"
+  | "machine shop"
+  | "marine supply"
+  | "substation"
   | "pier";
 
 export type Roof = "flat" | "gable" | "hip" | "shed";
@@ -460,6 +468,8 @@ export type LogPond = {
   readonly logs: readonly FloatingLog[];
   /** The jack ladder, a ramp from the water up to the mill, ending in a house; null if no place for one was found. */
   readonly jackLadder: { readonly a: Vec; readonly b: Vec; readonly bottom: number; readonly top: number; readonly width: number } | null;
+  /** The unit vector from the water to the land, where the shore runs along x (an estuary's bank): the piles are then listed in order round the boom, from one landward corner to the other, and the sticks chain one pile to the next. Absent on the open cove (the land lies toward +x). */
+  readonly land?: Vec;
 };
 
 /** The rusting cone of a wigwam burner on a closed mill's site. */
@@ -469,7 +479,7 @@ export type CargoKind = "logs" | "grain" | "seafood" | "autos" | "general cargo"
 
 /** Something on the terminal's yard: a deck of logs, a chip pile, a silo, a row of cargo or of parked cars, on compass axes. */
 export type YardItem = {
-  readonly kind: "log stack" | "chip pile" | "silo" | "bulk shed" | "containers" | "cars";
+  readonly kind: "log stack" | "chip pile" | "silo" | "bulk shed" | "containers" | "cars" | "elevator" | "tank" | "lumber stack" | "pallets";
   readonly x: number;
   readonly z: number;
   /** Half extents along x and along z (a cone or a silo's radius is in both). */
@@ -482,8 +492,46 @@ export type YardItem = {
 
 export type Barge = { readonly x: number; readonly z: number; readonly heading: Vec; readonly length: number; readonly beam: number; readonly cargo: "logs" | "chips" | "containers" | "vehicles" | "grain" };
 
+/** A ship at the terminal's berth, moored with its side to the quay: a hull drawn simply. `kind` follows what the port handles. */
+export type Ship = {
+  readonly kind: "bulker" | "log ship" | "container ship" | "car carrier" | "reefer";
+  readonly x: number;
+  readonly z: number;
+  /** The unit vector from stern to bow. */
+  readonly heading: Vec;
+  readonly length: number;
+  readonly beam: number;
+  readonly draft: number;
+  readonly colour: number;
+};
+
+/** A level pad the ground is to hold under a yard or a site: a rectangle of the town's frame and its height (the made ground reads it). */
+export type Pad = {
+  readonly use: "terminal yard" | "mill yard" | "tank farm";
+  readonly x0: number;
+  readonly x1: number;
+  readonly z0: number;
+  readonly z1: number;
+  readonly level: number;
+};
+
+/** A site kept for what a later stage builds (the passenger depot, the beach park) or a plain one (the Coast Guard's): a rectangle of the frame. */
+export type SiteMark = { readonly use: "passenger depot" | "beach park" | "coast guard" | "marina shore" | "boatyard"; readonly x0: number; readonly x1: number; readonly z0: number; readonly z1: number };
+
+/** A jetty from a cove strip's shore out to sea: its root on the shore and its tip; the light stands on the tip. (Its rock is a later stage's.) */
+export type Jetty = { readonly bank: 1 | -1; readonly root: Vec; readonly tip: Vec };
+
+/** A travel lift (a boatyard's gantry over a slip, which runs along `axis`) at the head of a pier. */
+export type TravelLift = { readonly x: number; readonly z: number; readonly axis: Vec; readonly span: number; readonly length: number; readonly height: number };
+
 export type Terminal = {
   readonly cargo: CargoKind;
+  /** The berth's quay line, the gate on the port road and the siding's line (track is a later stage's), and the elevator's spout where there is one: records of the zones. */
+  readonly berth: { readonly a: Vec; readonly b: Vec } | null;
+  readonly gate: Vec | null;
+  readonly siding: { readonly a: Vec; readonly b: Vec } | null;
+  /** A ship moored at the berth (the port is alive), or null. */
+  readonly ship: Ship | null;
   /** The history says it stands idle: an empty yard and no barge. */
   readonly idle: boolean;
   readonly yard: readonly YardItem[];
@@ -520,6 +568,14 @@ export type Harbour = {
   readonly logPond: LogPond | null;
   readonly burner: Burner | null;
   readonly terminal: Terminal | null;
+  /** The harbour's fuel float, and the pier it is reached from: the deck ids of the float and its gangway, and the tank's place on it. */
+  readonly fuelFloat: { readonly float: number; readonly gangway: number; readonly tank: Vec } | null;
+  readonly travelLifts: readonly TravelLift[];
+  /** The tank farm's tanks (yard items of kind "tank"), standing on its pad. */
+  readonly tanks: readonly YardItem[];
+  readonly pads: readonly Pad[];
+  readonly sites: readonly SiteMark[];
+  readonly jetties: readonly Jetty[];
   readonly lights: readonly Light[];
   /** The sentences that say what is there, with their years: they join the history's list. */
   readonly events: readonly HistoryEvent[];

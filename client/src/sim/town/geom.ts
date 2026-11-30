@@ -209,6 +209,43 @@ export function overlapDepth(p: Poly, q: Poly): number {
   return least;
 }
 
+/**
+ * How far apart two convex polygons stand along the best of their edges' normals (separating axis): positive when they are apart (a lower bound of the distance between them: it is at most the distance, and at
+ * least the gap that a test of "clear by this much" needs), the least overlap with the sign turned (zero or less) when they meet. `overlapDepth` stops at the first axis that separates them, which may be one along which
+ * they are all but touching; this takes the best.
+ */
+export function separation(p: Poly, q: Poly): number {
+  let best = -Infinity;
+  for (const poly of [p, q]) {
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i]!;
+      const b = poly[(i + 1) % poly.length]!;
+      let nx = b.z - a.z;
+      let nz = a.x - b.x;
+      const len = Math.sqrt(nx * nx + nz * nz);
+      if (len === 0) continue;
+      nx /= len;
+      nz /= len;
+      let p0 = Infinity;
+      let p1 = -Infinity;
+      for (const c of p) {
+        const s = c.x * nx + c.z * nz;
+        p0 = Math.min(p0, s);
+        p1 = Math.max(p1, s);
+      }
+      let q0 = Infinity;
+      let q1 = -Infinity;
+      for (const c of q) {
+        const s = c.x * nx + c.z * nz;
+        q0 = Math.min(q0, s);
+        q1 = Math.max(q1, s);
+      }
+      best = Math.max(best, -(Math.min(p1, q1) - Math.max(p0, q0)));
+    }
+  }
+  return best;
+}
+
 /** The distance from a point to a segment. */
 export function segDist(p: Vec, a: Vec, b: Vec): number {
   const abx = b.x - a.x;

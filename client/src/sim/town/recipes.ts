@@ -77,7 +77,7 @@ const PORT: Recipe = {
   buildings: buildPort,
   bindLandmarks,
   spawn: spawnAt,
-  decks: (layout, buildings, streets) => portDecks(layout.quay, buildings, streets),
+  decks: (layout, buildings, streets) => portDecks(layout.quays, buildings, streets),
   harbour: (input, rng) => planHarbour(input, rng),
   uses: planUses,
 };
