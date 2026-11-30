@@ -25,7 +25,7 @@ describe("the title look", () => {
     expect(TITLE_LOOK.finish.line).toBe(0);
   });
   it("pins its rain: faint streaks, far rings and splashes of their own light, drops on the lens", () => {
-    expect(TITLE_LOOK.rain).toEqual({ speed: 1, light: 0.25, near: 3, lens: 1.5, length: 3, width: 0.4, alpha: 0.42, ripples: 2, splashes: 150, lensFloor: 0.7, splashLight: 0.4 });
+    expect(TITLE_LOOK.rain).toEqual({ speed: 1, light: 0.25, near: 3, lens: 1.5, length: 3, width: 0.4, alpha: 0.42, ripples: 2, splashes: 150, lensFloor: 0.7, splashLight: 0.3, splashFar: 0.1 });
   });
   it("pulls the frame hard to teal and keeps a saturated red out of it, taken back to its hue", () => {
     const p = TITLE_LOOK.palette;

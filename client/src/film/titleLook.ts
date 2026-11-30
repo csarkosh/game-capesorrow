@@ -23,9 +23,10 @@ const WEATHER: WeatherParams = { cloudCover: 0.85, mist: 0, rain: 0.45, wetness:
  * The rain, calm and read as rain, not snow: long, thin, faint streaks at the engine's speed, none within 3 m of the lens; rings on the
  * harbour that read at a distance; splashes on the streets, roofs and quay out to 150 m, a soft speckle of their own light; and drops on
  * the lens in a level shot. The streaks' and the splashes' light keep the frame at the dry film's darkness. Chosen by eye on clips of the
- * film (2026-11-29).
+ * film (2026-11-29). Past 20 m the splashes lie a tenth as thick as near the eye, and their light is 0.3: at the engine's spread all the
+ * way out, and 0.4, the far streets read as flooded (2026-11-29).
  */
-const RAIN: LookRain = { speed: 1, light: 0.25, near: 3, lens: 1.5, length: 3, width: 0.4, alpha: 0.42, ripples: 2, splashes: 150, lensFloor: 0.7, splashLight: 0.4 };
+const RAIN: LookRain = { speed: 1, light: 0.25, near: 3, lens: 1.5, length: 3, width: 0.4, alpha: 0.42, ripples: 2, splashes: 150, lensFloor: 0.7, splashLight: 0.3, splashFar: 0.1 };
 
 /**
  * The palette: everything pulled hard to teal (a band's pull is its density times 0.35 of the way, so 2.6 is about 90 %), the shadows to
