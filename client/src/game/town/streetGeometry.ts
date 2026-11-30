@@ -180,8 +180,7 @@ export function streetGeometry(g: TownGround, flat: Sink, solid: Sink = flat, de
   const streamed = streamedRouteOf(plan);
   for (const street of plan.streets) {
     if (street.kind === "highway" || street.kind === "rail" || street.kind === "stair") continue;
-    if (street.kind === "route" && streamed[street.id] === true && !process.env.ZZ_NOSKIP) continue;
-    if (process.env.ZZ_SKIPKIND && street.kind === process.env.ZZ_SKIPKIND) continue;
+    if (street.kind === "route" && streamed[street.id] === true) continue;
     const edge = plan.edges[street.id];
     if (edge === undefined) continue;
     const ax = anchor.x + street.a.x;

@@ -25,10 +25,10 @@ import { QUAY_HEIGHT } from "./levels.js";
 import { siteFor } from "./siteFor.js";
 
 /** The ramp's ease at the water's edge, and at the road's end, metres. */
-export const PLANE_JOIN_SEA = 24;
-export const PLANE_JOIN_ROAD = 16;
+export const PLANE_JOIN_SEA = 20;
+export const PLANE_JOIN_ROAD = 12;
 /** The plane is level at the road's grade over this far before the road's centre and the same beyond it, metres. */
-export const PLANE_FLAT = 18;
+export const PLANE_FLAT = 10;
 /** Beyond the level strip the plane's weight falls to 0 over this many metres. */
 export const PLANE_HILL_BLEND = 90;
 /** The road's bank begins this far (metres) from the axis: the weight rises from 0 at the axis to 1 here, so the other bank's ground is the valley's. */
