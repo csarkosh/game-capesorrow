@@ -45,6 +45,8 @@ export type Footage = {
   playMove(ended: () => void): void;
   /** Plays the drift, looping on its two elements until `stop`. */
   playDrift(): void;
+  /** Calls `fn` once the move's first frame is in (at once where it already is); returns what stops it. */
+  onMoveLoaded(fn: () => void): () => void;
   /** Calls `fn` once the drift's first frame is in (at once where it already is); returns what stops it. */
   onDriftLoaded(fn: () => void): () => void;
   /** The title's video, handed over at Play, read for `probe` until the opening's own footage plays. */
@@ -164,6 +166,20 @@ export function createFootage(urls: FootageUrls, stillOnly: boolean, doc: Docume
     current = 1 - current;
     handing = false;
   };
+  /** `fn` once `video`'s first frame is in. */
+  const onLoaded = (video: HTMLVideoElement | null, fn: () => void): (() => void) => {
+    if (video === null) return () => undefined;
+    if (video.readyState >= HAVE_CURRENT_DATA) {
+      fn();
+      return () => undefined;
+    }
+    const heard = (): void => {
+      video.removeEventListener("loadeddata", heard);
+      if (!stopped) fn();
+    };
+    video.addEventListener("loadeddata", heard);
+    return () => video.removeEventListener("loadeddata", heard);
+  };
   drift?.forEach((v, i) => {
     v.addEventListener("timeupdate", onTime(i));
     v.addEventListener("ended", onEnd(i));
@@ -175,6 +191,7 @@ export function createFootage(urls: FootageUrls, stillOnly: boolean, doc: Docume
     still,
     ready: () => ({
       move: move !== null && move.readyState >= HAVE_CURRENT_DATA,
+      moveFile: move !== null,
       drift: drift !== null && drift[0].readyState >= HAVE_CURRENT_DATA,
       still: still !== null,
     }),
@@ -200,19 +217,8 @@ export function createFootage(urls: FootageUrls, stillOnly: boolean, doc: Docume
       play(a);
       follow(a);
     },
-    onDriftLoaded(fn) {
-      if (drift === null) return () => undefined;
-      if (drift[0].readyState >= HAVE_CURRENT_DATA) {
-        fn();
-        return () => undefined;
-      }
-      const heard = (): void => {
-        drift[0].removeEventListener("loadeddata", heard);
-        if (!stopped) fn();
-      };
-      drift[0].addEventListener("loadeddata", heard);
-      return () => drift[0].removeEventListener("loadeddata", heard);
-    },
+    onMoveLoaded: (fn) => onLoaded(move, fn),
+    onDriftLoaded: (fn) => onLoaded(drift?.[0] ?? null, fn),
     watchTitle(video) {
       if (video !== null && watch === null) follow(video);
     },

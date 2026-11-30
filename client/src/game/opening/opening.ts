@@ -135,6 +135,8 @@ export function resourcePath(name: string, base: string, page: string): string |
 export type PointerHold = {
   request(el: HTMLElement): void;
   held(el: HTMLElement): boolean;
+  /** Lets go of the lock where `el` holds it. */
+  release(el: HTMLElement): void;
   /** Calls `fn` whenever the lock changes hands or a request for it fails; returns what stops it. */
   onChange(fn: () => void): () => void;
 };
@@ -151,6 +153,13 @@ export function domPointer(doc: Document = document): PointerHold {
       }
     },
     held: (el) => doc.pointerLockElement === el,
+    release(el) {
+      try {
+        if (doc.pointerLockElement === el) doc.exitPointerLock();
+      } catch {
+        // Nothing held to let go of.
+      }
+    },
     onChange(fn) {
       doc.addEventListener("pointerlockchange", fn);
       doc.addEventListener("pointerlockerror", fn);
@@ -180,6 +189,8 @@ export type OpeningDeps = {
   /** The clock every fade is on (ms). */
   now: () => number;
   doc?: Document;
+  /** Told once, as the opening ends (by any road), so its holder can let go of it. */
+  ended?: () => void;
 };
 
 /** The handle the shell launches the session with, as the opening holds it. */
@@ -232,6 +243,7 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
   let titleVideo: HTMLVideoElement | null = null;
   let tickTimer: ReturnType<typeof setTimeout> | null = null;
   let checkTimer: ReturnType<typeof setInterval> | null = null;
+  let titlePause: ReturnType<typeof setTimeout> | null = null;
   const unsubs: (() => void)[] = [];
 
   /** Each fade handed to the compositor as a transition with its delay, once: a build holding the page's thread stops none of them. */
@@ -265,11 +277,23 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
     ended = true;
     if (tickTimer !== null) clearTimeout(tickTimer);
     if (checkTimer !== null) clearInterval(checkTimer);
+    if (titlePause !== null) clearTimeout(titlePause);
     for (const off of unsubs.splice(0)) off();
+    root.removeEventListener("click", onClick);
+    if (deps.pointer.held(root)) deps.pointer.release(root);
     footage?.stop();
-    titleVideo?.pause();
+    // The title's film handed over at Play lets its media go, as the footage's do.
+    if (titleVideo !== null) {
+      titleVideo.pause();
+      if (titleVideo.getAttribute("src") !== null) {
+        titleVideo.removeAttribute("src");
+        titleVideo.load();
+      }
+      titleVideo = null;
+    }
     root.remove();
     releaseCover();
+    deps.ended?.();
   };
 
   const schedule = (): void => {
@@ -293,8 +317,15 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
         if (state.shown === "move") footage?.playMove(() => send("moveEnded"));
         else if (state.shown === "drift") footage?.playDrift();
       }
-      // The title's frame is covered and let go: a handed-over video stops decoding under the footage.
-      if (before.phase === "title" && state.phase !== "title" && state.shown !== "title") titleVideo?.pause();
+      // The title's frame is covered and cut away: a handed-over video stops decoding under the footage then.
+      if (state.fades.title !== before.fades.title && state.fades.title.to === 0 && titleVideo !== null) {
+        const video = titleVideo;
+        if (titlePause !== null) clearTimeout(titlePause);
+        titlePause = setTimeout(() => {
+          titlePause = null;
+          video.pause();
+        }, Math.max(0, state.fades.title.start - deps.now()));
+      }
       if (before.phase !== "arrival" && state.phase === "arrival") {
         // The page is the game's again: clicks go through to it, and its controls take the mouse.
         root.style.pointerEvents = "none";
@@ -305,6 +336,13 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
       if (state.phase === "gone") finish();
     }
     schedule();
+  };
+
+  /** A click on the page takes the mouse again, where it was let go before the game arrived. */
+  const onClick = (): void => {
+    if (!openingWantsMouse(state)) return;
+    deps.pointer.request(root);
+    send("click");
   };
 
   // ---- what this visit loads
@@ -503,21 +541,28 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
         }
       }
       container.append(root);
+      // A style read of the overlay as it now stands in the page, so the fades Play sets start from it: an element's
+      // first style in the page takes its values at once, and a transition set with them would be a cut.
+      try {
+        const view = doc.defaultView;
+        if (view !== null && view !== undefined && typeof view.getComputedStyle === "function") {
+          for (const name of LAYERS) void view.getComputedStyle(faded[name]).opacity;
+        }
+      } catch {
+        // No style to read (no window): there is nothing to fade either.
+      }
       if (gesture) deps.pointer.request(root);
       unsubs.push(
         deps.pointer.onChange(() => {
           if (!deps.pointer.held(root)) send("mouseLost");
         }),
       );
-      root.addEventListener("click", () => {
-        if (!openingWantsMouse(state)) return;
-        deps.pointer.request(root);
-        send("click");
-      });
+      root.addEventListener("click", onClick);
       send("play");
       if (!gesture) send("mouseLost");
-      // A move not loaded at Play has the still stand in; the drift takes over as soon as its first frame is in.
-      if (footage !== null) unsubs.push(footage.onDriftLoaded(() => send("driftLoaded")));
+      // A move not in at Play has the still (or the title's frame) stand in until its first frame is; a drift that comes
+      // late takes over from what waits for it.
+      if (footage !== null) unsubs.push(footage.onMoveLoaded(() => send("moveLoaded")), footage.onDriftLoaded(() => send("driftLoaded")));
     },
     end: finish,
     live: () => !ended,

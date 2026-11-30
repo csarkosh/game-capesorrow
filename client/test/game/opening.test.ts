@@ -47,6 +47,7 @@ const MANIFEST: LoadManifest = {
   },
 };
 const PAGE = "https://games.csarko.sh/portashton/";
+const URLS_FOR_PAGE = { move: "/opening.move-A1.mp4", drift: "/opening.drift-B2.mp4", still: "/opening.still-C3.webp" };
 const at = (path: string): string => `${PAGE}${path}`;
 
 /** A worker's link that holds `holding`, answering at once or when `answer` is called; it records the order it is used in. */
@@ -120,15 +121,21 @@ function fakeHandle(engaged = true) {
 function fakePointer() {
   let holder: HTMLElement | null = null;
   const changes: (() => void)[] = [];
+  const unheard = vi.fn();
   const pointer: PointerHold = {
     request: vi.fn((el: HTMLElement) => {
       holder = el;
     }),
     held: (el) => holder === el,
-    onChange: (fn) => (changes.push(fn), () => undefined),
+    release: vi.fn((el: HTMLElement) => {
+      if (holder === el) holder = null;
+    }),
+    onChange: (fn) => (changes.push(fn), unheard),
   };
   return {
     pointer,
+    unheard,
+    holder: () => holder,
     /** Escape: the lock is let go. */
     lose: () => {
       holder = null;
@@ -145,6 +152,9 @@ type Setup = {
   doc: StandInDocument;
   opening: PortAshtonOpening;
   resources: (entries: ResourceEntry[]) => void;
+  /** Whether the opening still listens to the page's record. */
+  listening: () => boolean;
+  ended: ReturnType<typeof vi.fn>;
   storage: Map<string, string>;
 };
 
@@ -155,10 +165,13 @@ function setup(o: {
   stillOnly?: boolean;
   pointer?: (doc: StandInDocument) => PointerHold;
   stored?: Record<string, string>;
+  prepare?: (doc: StandInDocument) => void;
 } = {}): Setup {
   const doc = installStandInDom();
+  o.prepare?.(doc);
   const storage = new Map<string, string>(Object.entries(o.stored ?? {}));
   let heard: ((entries: readonly ResourceEntry[]) => void) | null = null;
+  const ended = vi.fn();
   const opening = createOpening(asHtml(doc.body), {
     words: OPENING_WORDS,
     check: { manifest: Promise.resolve(o.manifest === undefined ? MANIFEST : o.manifest), link: Promise.resolve(o.link ?? null) },
@@ -174,8 +187,9 @@ function setup(o: {
     pointer: o.pointer?.(doc) ?? fakePointer().pointer,
     now: () => Date.now(),
     doc: doc as unknown as Document,
+    ended,
   });
-  return { doc, opening, storage, resources: (entries) => heard?.(entries) };
+  return { doc, opening, storage, ended, listening: () => heard !== null, resources: (entries) => heard?.(entries) };
 }
 
 /** The readout's lines as painted: each label and its detail. */
@@ -527,5 +541,123 @@ describe("the opening's footage", () => {
     expect(early.move?.getAttribute("src")).toBeNull();
     doc.finishLoading();
     expect(early.move?.getAttribute("src")).toBe(URLS.move);
+  });
+});
+
+describe("the opening on the page", () => {
+  it("puts its overlay in the page before Play's fades, so they run as fades and not as cuts", async () => {
+    for (const gesture of [true, false]) {
+      // The browser's style read: what each layer stood at when the page's style was brought up to date.
+      const reads: { el: StandInElement; opacity: string | undefined; connected: boolean }[] = [];
+      const s = setup({
+        prepare: (doc) =>
+          Object.assign(doc, {
+            defaultView: {
+              getComputedStyle: (el: StandInElement) => {
+                reads.push({ el, opacity: el.style.opacity, connected: el.isConnected });
+                return { opacity: el.style.opacity ?? "" };
+              },
+            },
+          }),
+        footage: (d) => {
+          const f = createFootage(URLS_FOR_PAGE, false, d as unknown as Document, d.window as unknown as Window);
+          Object.assign(f.move as object, { readyState: 4 });
+          return f;
+        },
+      });
+      s.opening.play(null, gesture);
+      const move = layerOf(s.doc, "move");
+      const readout = s.doc.body.querySelector("div.opening-readout") as StandInElement;
+      const title = layerOf(s.doc, "title");
+      // Each layer was read in the page, at its state before Play.
+      const before = (el: StandInElement) => reads.find((r) => r.el === el);
+      expect(before(move)).toMatchObject({ opacity: "0", connected: true });
+      expect(before(readout)).toMatchObject({ opacity: "0", connected: true });
+      expect(before(title)).toMatchObject({ opacity: "1", connected: true });
+      // Then Play's fades: the crossfade over 0.6 s, the readout a second into the move.
+      expect([move.style.opacity, move.style.transition]).toEqual(["1", "opacity 600ms linear 0ms"]);
+      expect([title.style.opacity, title.style.transition]).toEqual(["0", "opacity 0ms linear 600ms"]);
+      expect([readout.style.opacity, readout.style.transition]).toEqual(["1", "opacity 600ms linear 1000ms"]);
+      s.opening.end();
+    }
+  });
+
+  it("leaves nothing when it ends: no overlay, timer, listener, video or hold on the mouse", async () => {
+    const p = fakePointer();
+    const w = fakeLink(["assets/b-2.glb"]);
+    const unbytes = vi.fn();
+    const undone = vi.fn();
+    w.link.onBytes = vi.fn(() => unbytes);
+    w.link.onDone = vi.fn(() => undone);
+    const s = setup({
+      link: w.link,
+      pointer: () => p.pointer,
+      footage: (doc) => {
+        const f = createFootage(URLS_FOR_PAGE, false, doc as unknown as Document, doc.window as unknown as Window);
+        for (const v of [f.move, ...(f.drift ?? [])]) Object.assign(v as object, { readyState: 4 });
+        return f;
+      },
+    });
+    const title = s.doc.createElement("video") as StandInVideo;
+    title.setAttribute("src", "/title-Ab12.mp4");
+    const feed = fakeFeed();
+    s.opening.play(asHtml(title) as HTMLVideoElement);
+    s.opening.readout?.(feed.feed);
+    s.opening.tierDecided?.("high");
+    await flush();
+    const launch = fakeHandle();
+    s.opening.launched(launch.handle);
+    expect(p.holder()).toBe(overlay(s.doc));
+    const videos = s.doc.body.querySelectorAll("video") as StandInVideo[];
+    expect(videos.length).toBe(4);
+    // The title's, the move's and the drift's first (its second takes the file at its first turn).
+    const fed = videos.filter((v) => v.getAttribute("src") !== null);
+    expect(fed.length).toBe(3);
+    s.opening.end();
+    expect(overlay(s.doc)).toBeNull();
+    expect(s.opening.live()).toBe(false);
+    expect(s.ended).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(p.unheard).toHaveBeenCalled();
+    expect(unbytes).toHaveBeenCalled();
+    expect(undone).toHaveBeenCalled();
+    expect(s.listening()).toBe(false);
+    // The mouse is let go, and the session uncovered.
+    expect(p.holder()).toBeNull();
+    expect(launch.release).toHaveBeenCalledTimes(1);
+    // Every video, the title's handed over among them, is stopped and lets its media go.
+    for (const v of videos) {
+      expect(v.paused).toBe(true);
+      expect(v.getAttribute("src")).toBeNull();
+    }
+    for (const v of fed) expect(v.loads).toBeGreaterThan(0);
+    // Nothing it heard before reaches it after.
+    feed.compile(10);
+    launch.ready();
+    await flush();
+    expect(launch.handle.engage).not.toHaveBeenCalled();
+  });
+
+  it("starts the move as soon as its first frame is in, when it was not at Play", async () => {
+    const s = setup({
+      footage: (doc) => {
+        const f = createFootage(URLS_FOR_PAGE, false, doc as unknown as Document, doc.window as unknown as Window);
+        for (const v of f.drift ?? []) Object.assign(v, { readyState: 4 });
+        return f;
+      },
+    });
+    s.opening.play(null);
+    const move = layerOf(s.doc, "move").children[0] as StandInVideo;
+    expect(layerOf(s.doc, "still").style.opacity).toBe("1");
+    expect(move.paused).toBe(true);
+    vi.advanceTimersByTime(2000);
+    // The drift is in already, but the move comes first.
+    expect(layerOf(s.doc, "drift").style.opacity).toBe("0");
+    Object.assign(move, { readyState: 4 });
+    move.dispatch("loadeddata");
+    expect(move.paused).toBe(false);
+    expect([layerOf(s.doc, "move").style.opacity, layerOf(s.doc, "move").style.transition]).toEqual(["1", "opacity 600ms linear 0ms"]);
+    move.dispatch("ended");
+    expect(layerOf(s.doc, "drift").style.opacity).toBe("1");
   });
 });

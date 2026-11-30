@@ -74,13 +74,31 @@ describe("the page side before a title page is up", () => {
     expect(typeof opening?.tierDecided).toBe("function");
     expect(typeof opening?.told).toBe("function");
     expect(doc.body.querySelector("div.opening")).not.toBeNull();
-    // Asked again for the same start, it is the same opening, and it carries the page into the game.
-    expect(side.openingFor(container, false)).toBe(opening);
-    expect(side.carriesToGame()).toBe(true);
     // Its start failed: it is gone, and nothing is carried.
     opening?.failed();
     expect(doc.body.querySelector("div.opening")).toBeNull();
     expect(side.carriesToGame()).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it("carries the title page into the session Play starts, and never back out of it", () => {
+    installStandInDom();
+    vi.stubGlobal("location", { href: "http://localhost:5174/", search: "" });
+    const side = createPortAshtonPage(fakeHost().host);
+    side.played();
+    // From Play to the session's start the page changes with no veil: the opening carries it.
+    expect(side.carriesToGame()).toBe(true);
+    type Live = { live(): boolean; end(): void };
+    const first = side.openingFor(undefined as never, false) as unknown as Live | null;
+    expect(first?.live()).toBe(true);
+    // Handed to its session, it carries nothing more: Back to the title page goes behind the veil.
+    expect(side.carriesToGame()).toBe(false);
+    // Each session gets its own opening, with its own plan and counts: the one handed before is ended.
+    const second = side.openingFor(undefined as never, false) as unknown as Live | null;
+    expect(second).not.toBe(first);
+    expect(first?.live()).toBe(false);
+    expect(second?.live()).toBe(true);
+    second?.end();
     vi.unstubAllGlobals();
   });
 });
@@ -169,7 +187,26 @@ describe("the film behind the title page", () => {
     expect(video.getAttribute("src")).toBeNull();
   });
 
-  it("stops the film at Play, and removes both when the page is left", async () => {
+  it("hands a playing film to the opening at Play, which lets its media go when it ends", async () => {
+    const { side, container, doc } = await landingWith("/title-Ab12.mp4", "/s.webp");
+    const video = container.children.find((c) => c.tagName === "VIDEO") as StandInVideo;
+    // The film can play through: the loop shows it, playing.
+    video.dispatch("canplaythrough");
+    expect(video.paused).toBe(false);
+    side.played();
+    // Carried into the opening's overlay, still playing, and out of the title page.
+    expect(container.children.includes(video)).toBe(false);
+    expect(doc.body.querySelector("div.opening")?.descendants().includes(video)).toBe(true);
+    expect(video.getAttribute("src")).toBe("/title-Ab12.mp4");
+    expect(video.paused).toBe(false);
+    // The opening ends (here, the visitor is turned away): the film is stopped and its media let go.
+    side.turnedAway();
+    expect(video.paused).toBe(true);
+    expect(video.getAttribute("src")).toBeNull();
+    expect(video.loads).toBeGreaterThan(0);
+  });
+
+  it("drops the film's download at Play when it was not yet playing, and removes both when the page is left", async () => {
     const { side, container, handle } = await landingWith("/title-Ab12.mp4", "/s.webp");
     const video = container.children.find((c) => c.tagName === "VIDEO") as StandInVideo;
     expect(video.getAttribute("src")).toBe("/title-Ab12.mp4");

@@ -122,6 +122,44 @@ describe("the opening's phases and fades", () => {
     expect(run(bare, ["tick", 0], ["ready", 10]).phase).toBe("arrival");
   });
 
+  it("starts a move whose file comes in after Play, from whatever stands in, and the drift waits for it", () => {
+    // The move's file exists but has no frame in at Play: the still stands in.
+    const late = { move: false, moveFile: true, drift: true, still: true };
+    const s = run(openingStart(late, false), ["play", 0]);
+    expect(s.shown).toBe("still");
+    // The drift is in, but the move is coming: the still waits for the move, not the drift.
+    const waiting = run(s, ["tick", 600], ["driftLoaded", 1000]);
+    expect(waiting.shown).toBe("still");
+    expect(waiting.fades.drift.to).toBe(0);
+    const moving = run(waiting, ["moveLoaded", 2000]);
+    expect(moving.phase).toBe("move");
+    expect(moving.shown).toBe("move");
+    expect(moving.fades.move).toEqual({ to: 1, start: 2000, ms: TITLE_CROSSFADE_MS });
+    expect(moving.fades.still).toEqual({ to: 0, start: 2000 + TITLE_CROSSFADE_MS, ms: 0 });
+    // And the drift follows the move as usual.
+    const drifting = run(moving, ["moveEnded", 11_000]);
+    expect(drifting.phase).toBe("drift");
+    expect(drifting.fades.drift).toEqual({ to: 1, start: 11_000, ms: DRIFT_DISSOLVE_MS });
+    // A move in during the title's crossfade starts once the crossfade is done; with no still, from the title's frame.
+    const early = run(openingStart(late, false), ["play", 0], ["moveLoaded", 300]);
+    expect(early.phase).toBe("title");
+    expect(early.fades.move).toEqual({ to: 1, start: TITLE_CROSSFADE_MS, ms: TITLE_CROSSFADE_MS });
+    expect(early.fades.still).toEqual({ to: 0, start: 2 * TITLE_CROSSFADE_MS, ms: 0 });
+    const bare = run(openingStart({ ...late, still: false }, false), ["play", 0], ["tick", 0], ["moveLoaded", 300]);
+    expect(bare.fades.move).toEqual({ to: 1, start: 300, ms: TITLE_CROSSFADE_MS });
+    expect(bare.fades.title).toEqual({ to: 0, start: 300 + TITLE_CROSSFADE_MS, ms: 0 });
+    // Never once the arrival has begun, and never for a visitor who gets the still.
+    expect(run(s, ["tick", 600], ["ready", 900], ["moveLoaded", 1000]).shown).toBe("still");
+    expect(run(openingStart(late, true), ["play", 0], ["moveLoaded", 1000]).shown).toBe("still");
+  });
+
+  it("keeps the title's crossfade whole when the drift comes in during it, so ready waits for its end", () => {
+    const s = run(openingStart({ move: false, drift: false, still: true }, false), ["play", 0], ["driftLoaded", 200], ["ready", 300]);
+    expect(s.phase).toBe("title");
+    expect(s.fades.overlay.to).toBe(1);
+    expect(run(s, ["tick", 600]).fades.overlay).toEqual({ to: 0, start: 600, ms: ARRIVAL_MS });
+  });
+
   it("fades the readout in a second into the move and out with the arrival", () => {
     const s = run(openingStart(ALL, false), ["play", 500]);
     expect(s.fades.readout).toEqual({ to: 1, start: 500 + READOUT_IN_MS, ms: READOUT_FADE_MS });

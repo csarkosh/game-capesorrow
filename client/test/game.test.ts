@@ -103,10 +103,10 @@ describe("the empty game as the page's shell is handed it", () => {
   it("plays the opening from Play, carrying the title film's frame into the session", () => {
     const page = code("page.ts");
     for (const line of [
-      "    played() {\n      const from = titleLoop?.handOver() ?? null;\n      opening?.end();\n      opening = makeOpening();\n      opening.play(from);\n    },",
-      "carriesToGame: () => opening !== null && opening.live(),",
+      "    played() {\n      const from = titleLoop?.handOver() ?? null;\n      opening?.end();\n      opening = makeOpening();\n      handed = false;\n      opening.play(from);\n    },",
+      "carriesToGame: () => opening !== null && opening.live() && !handed,",
       "keepOpening: () => undefined,",
-      "    openingFor() {\n      if (opening === null || !opening.live()) {\n        opening = makeOpening();\n        opening.play(null, false);\n      }\n      return opening;\n    },",
+      "    openingFor() {\n      if (opening !== null && opening.live() && !handed) {\n        handed = true;\n        return opening;\n      }\n      opening?.end();\n      const fresh = makeOpening();\n      opening = fresh;\n      handed = true;\n      fresh.play(null, false);\n      return fresh;\n    },",
       "muteChanged: () => undefined,",
     ]) {
       expect(page, line).toContain(line);

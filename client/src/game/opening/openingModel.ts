@@ -8,8 +8,9 @@
  * no minimum time on screen. The readout fades in a second into the move and out with the arrival.
  *
  * What stands for the move where it cannot play: a visitor who asked for reduced motion, save-data or a slow
- * connection, or a move whose file is not loaded at Play, gets the street's still under the readout; with no still
- * either, the title's frame stays. The phase is `move` all the same: the wait before the drift, whatever shows it.
+ * connection gets the street's still under the readout; with no still either, the title's frame stays. A move whose
+ * file is not in at Play has the same stand in until its first frame is, and then starts, dissolving in over it; the
+ * drift follows it as usual. The phase is `move` all the same: the wait before the drift, whatever shows it.
  *
  * Pure: the clock is handed in, and `opening.ts` paints what this says. Every fade is a start and a length, so the
  * painter can hand it to the compositor (a CSS transition with a delay) and a build that holds the page's thread
@@ -35,14 +36,18 @@ export type OpeningLayer = "title" | "move" | "still" | "drift" | "readout" | "o
 /** A layer's opacity going to `to` over `ms`, from `start` (the clock's ms); a fade of 0 ms is a cut at `start`. */
 export type Fade = { readonly to: number; readonly start: number; readonly ms: number };
 
-/** Which of the footage can show: each file exists and, for the move and the drift, has its first frame in. */
-export type OpeningFootage = { move: boolean; drift: boolean; still: boolean };
+/**
+ * Which of the footage can show: each file exists and, for the move and the drift, has its first frame in. `moveFile`
+ * says the move's file exists, in or not: a move still coming in is waited for (absent, as `move`).
+ */
+export type OpeningFootage = { move: boolean; drift: boolean; still: boolean; moveFile?: boolean };
 
 /**
- * What the opening hears: Play; the move's end; the drift's file come in late; the game ready; the mouse let go
- * (Escape, a tab switch) and a click on the page; and a tick, the clock reaching a time `openingNextTick` named.
+ * What the opening hears: Play; the move's first frame in after Play; the move's end; the drift's file come in late;
+ * the game ready; the mouse let go (Escape, a tab switch) and a click on the page; and a tick, the clock reaching a
+ * time `openingNextTick` named.
  */
-export type OpeningEvent = "play" | "moveEnded" | "driftLoaded" | "ready" | "mouseLost" | "click" | "tick";
+export type OpeningEvent = "play" | "moveLoaded" | "moveEnded" | "driftLoaded" | "ready" | "mouseLost" | "click" | "tick";
 
 /** The footage in front: the title's frame, the move, the street's still or the drift. */
 export type OpeningShown = "title" | "move" | "still" | "drift";
@@ -93,18 +98,26 @@ function firstShown(s: OpeningState): OpeningShown {
 
 const withFades = (s: OpeningState, fades: Partial<Record<OpeningLayer, Fade>>): OpeningState => ({ ...s, fades: { ...s.fades, ...fades } });
 
-/** The drift dissolved in over what shows, from `at`; what it covers is cut away once it is in. */
-function intoDrift(s: OpeningState, at: number): OpeningState {
+/**
+ * `next` dissolved in over what shows, from `at` over `ms`; what it covers is cut away once it is in. Inside the
+ * title's crossfade the phase stays `title` (the tick moves it on), so ready still waits for the crossfade's end.
+ */
+function into(s: OpeningState, next: "move" | "drift", at: number, ms: number): OpeningState {
   const under = s.shown;
   return {
     ...withFades(s, {
-      drift: { to: 1, start: at, ms: DRIFT_DISSOLVE_MS },
-      ...(under === "drift" ? {} : { [under]: { to: 0, start: at + DRIFT_DISSOLVE_MS, ms: 0 } }),
+      [next]: { to: 1, start: at, ms },
+      ...(under === next ? {} : { [under]: { to: 0, start: at + ms, ms: 0 } }),
     }),
-    phase: "drift",
-    shown: "drift",
+    phase: s.phase === "title" ? "title" : next,
+    shown: next,
   };
 }
+
+const intoDrift = (s: OpeningState, at: number): OpeningState => into(s, "drift", at, DRIFT_DISSOLVE_MS);
+
+/** A move whose file exists but whose first frame was not in at Play, and has not come since. */
+const moveComing = (s: OpeningState): boolean => !s.stillOnly && !s.footage.move && (s.footage.moveFile ?? false);
 
 /** The arrival from `at`: the whole overlay, and the readout in it, dissolve into the game. */
 function arrive(s: OpeningState, at: number): OpeningState {
@@ -138,11 +151,17 @@ export function openingStep(s: OpeningState, event: OpeningEvent, now: number): 
       // A move that ends inside the crossfade (a very short one) dissolves once the crossfade is done.
       return intoDrift(ended, Math.max(now, s.crossfadeEnd ?? now));
     }
+    case "moveLoaded": {
+      if ((s.phase !== "title" && s.phase !== "move") || !moveComing(s) || (s.shown !== "still" && s.shown !== "title")) return s;
+      // The move starts over what stood in for it, once the title's crossfade is done.
+      return into({ ...s, footage: { ...s.footage, move: true } }, "move", Math.max(now, s.crossfadeEnd ?? now), TITLE_CROSSFADE_MS);
+    }
     case "driftLoaded": {
       const footage = { ...s.footage, drift: true };
-      // The drift takes over as soon as it can play from what waits for it: the still that stood in for a move not
-      // loaded at Play, or the move's last frame.
-      const waiting = (s.shown === "still" && !s.stillOnly) || (s.shown === "move" && s.moveDone);
+      // The drift takes over as soon as it can play from what waits for it: the stand-in for a move that will not come
+      // (the still, or the title's frame), or the move's last frame. A move still coming is waited for.
+      const standIn = (s.shown === "still" || s.shown === "title") && !s.stillOnly && !moveComing(s);
+      const waiting = standIn || (s.shown === "move" && s.moveDone);
       if ((s.phase === "title" || s.phase === "move") && waiting && !s.footage.drift) {
         return intoDrift({ ...s, footage }, Math.max(now, s.crossfadeEnd ?? now));
       }

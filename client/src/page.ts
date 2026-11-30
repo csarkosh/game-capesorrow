@@ -38,6 +38,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
   /** The opening's footage, made with the title page so it is fetched before Play; and the opening Play started. */
   let footage: Footage | null = null;
   let opening: PortAshtonOpening | null = null;
+  /** Whether the opening has been handed to its session (`openingFor`): then it carries no page change, and a new session gets a new one. */
+  let handed = false;
   /** The build's base, which the worker is scoped to and the load list's names are under. */
   const base = import.meta.env.BASE_URL;
   // The mode (`WALK_MODES`), kept the same way as the graphics choice.
@@ -99,6 +101,10 @@ export function createPortAshtonPage(h: PageHost): PageSide {
       resources: resources ?? pageResources(),
       pointer: domPointer(document),
       now: () => performance.now(),
+      // Ended by any road: the page lets go of it, and of the media it held.
+      ended: () => {
+        if (opening === made) opening = null;
+      },
     });
     // The footage is the opening's now: the next title page makes its own.
     footage = null;
@@ -173,19 +179,27 @@ export function createPortAshtonPage(h: PageHost): PageSide {
       const from = titleLoop?.handOver() ?? null;
       opening?.end();
       opening = makeOpening();
+      handed = false;
       opening.play(from);
     },
-    carriesToGame: () => opening !== null && opening.live(),
+    // From Play to the session it starts, and no further: a change of page after that (Back to the title) goes behind the veil.
+    carriesToGame: () => opening !== null && opening.live() && !handed,
     // The opening is in the document's body, out of the container the shell empties.
     keepOpening: () => undefined,
-    // The opening Play started; a session no Play on this page started (a follower, a game's own address) gets one too,
-    // which asks for the mouse at its first click.
+    // The opening Play started, handed to its session once. Any other session (a follower, a game's own address, a
+    // second start while one opening still plays) gets one of its own, with its own plan and counts, which asks for the
+    // mouse at its first click.
     openingFor() {
-      if (opening === null || !opening.live()) {
-        opening = makeOpening();
-        opening.play(null, false);
+      if (opening !== null && opening.live() && !handed) {
+        handed = true;
+        return opening;
       }
-      return opening;
+      opening?.end();
+      const fresh = makeOpening();
+      opening = fresh;
+      handed = true;
+      fresh.play(null, false);
+      return fresh;
     },
     muteChanged: () => undefined,
     // A visitor turned away is shown the engine's page; the landing page held goes first.
