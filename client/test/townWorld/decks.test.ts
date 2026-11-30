@@ -12,6 +12,7 @@ import { deckGeometry } from "../../src/game/town/pileGeometry.js";
 import { MeshBuilder } from "../../src/game/town/meshBuilder.js";
 import { DECK } from "../../src/game/town/palette.js";
 import { townGround } from "../../src/game/town/townGeometry.js";
+import { bridgeTopAt, withBridges } from "../../src/sim/town/bridgeDeck.js";
 import { trestleTopAt } from "../../src/sim/town/railDeck.js";
 import { WORLD_SEEDS, groundOf, planFor, siteFor, worldFor } from "./world.js";
 
@@ -101,8 +102,8 @@ describe("decks as ground", () => {
       for (let k = 0; k < 3000; k++) {
         const x = anchor.x - 250 + rand() * 500;
         const z = anchor.z - 400 + rand() * 800;
-        // Nor a trestle's: the main line's, or the town's own spur's, whose decks are ground too.
-        if (deckTopAt(seed, x, z) !== null || trestleTopAt(seed, x, z) !== null) continue;
+        // Nor a trestle's: the main line's, or the town's own spur's, whose decks are ground too; nor the highway bridge's.
+        if (deckTopAt(seed, x, z) !== null || trestleTopAt(seed, x, z) !== null || bridgeTopAt(seed, x, z) !== null) continue;
         off++;
         expect(field.heightAt(x, z)).toBe(base.heightAt(x, z));
         const a = { x: 0, y: 0, z: 0 };
@@ -148,7 +149,8 @@ describe("decks as ground", () => {
         expect(groundOf(host).heightAt(x, z)).toBe(groundOf(client).heightAt(x, z));
       }
       expect(buildDecks(seed)).toEqual(townDecks(seed));
-      expect(withDecks(withStreets(baseGround(seed), seed), seed).heightAt(anchor.x, anchor.z)).toBe(groundOf(host).heightAt(anchor.x, anchor.z));
+      // (The anchor stands on the river's mouth, under the highway's bridge: the walked ground has the bridge's deck over it.)
+      expect(withBridges(withDecks(withStreets(baseGround(seed), seed), seed), seed).heightAt(anchor.x, anchor.z)).toBe(groundOf(host).heightAt(anchor.x, anchor.z));
     }
   });
 

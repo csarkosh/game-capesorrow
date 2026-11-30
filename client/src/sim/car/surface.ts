@@ -14,6 +14,7 @@
  */
 import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
+import { onSpan } from "../town/bridgeDeck.js";
 import { deckTopAt } from "../town/decks.js";
 import { pavedGround } from "../town/pavedGround.js";
 import { planFor } from "../town/planFor.js";
@@ -170,6 +171,8 @@ function dist2(x: number, z: number, ax: number, az: number, bx: number, bz: num
 export function surfaceAt(worldSeed: number, x: number, z: number): Surface {
   if (deckTopAt(worldSeed, x, z) !== null) return PAVED;
   if (abs(x - roadCenterX(worldSeed, z)) <= ROAD_BED_HALF) return PAVED;
+  // The highway bridge's sidewalks, beside the bed (`bridgeDeck.ts`).
+  if (onSpan(worldSeed, x, z)) return PAVED;
   const g = surfaceGrid(worldSeed);
   const c = floor((x - g.x0) / SOLID_CELL);
   const r = floor((z - g.z0) / SOLID_CELL);

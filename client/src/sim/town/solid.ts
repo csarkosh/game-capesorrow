@@ -22,6 +22,7 @@
  */
 import { bearingU } from "./bearings.js";
 import { constrainRails } from "./decks.js";
+import { constrainBridge } from "./bridgeDeck.js";
 import { constrainTrestle } from "./railDeck.js";
 import { HULL_RADIUS } from "./hull.js";
 import { planFor } from "./planFor.js";
@@ -243,6 +244,8 @@ export function townConstrain(world: { readonly forest: { readonly seed: number 
     if (constrainRails(world.forest.seed, pos, vel)) moved = true;
     // And a trestle's guard rails (`railDeck.ts`).
     if (constrainTrestle(world.forest.seed, pos, vel)) moved = true;
+    // And the highway bridge's parapets (`bridgeDeck.ts`).
+    if (constrainBridge(world.forest.seed, pos, vel)) moved = true;
     if (!moved) return;
   }
 }

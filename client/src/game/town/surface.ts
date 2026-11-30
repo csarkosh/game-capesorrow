@@ -6,7 +6,8 @@
  * splitting goes in as one polygon.
  */
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
-import { bedIndex, bedTile } from "./highwayBed.js";
+import { BRIDGE_SIDEWALK } from "../../sim/town/bridgeDeck.js";
+import { bedIndex, bedTile, deckTiles, nearDeck } from "./highwayBed.js";
 import { type MeshBuilder, type Rgb, type Vec3 } from "./meshBuilder.js";
 import type { Surface as Surface_ } from "./townSurface.js";
 import { RANK, faceSurfaceFor, flatSurfaceFor, withOver, type Over } from "./groundSurfaces.js";
@@ -50,6 +51,11 @@ function cutBed(g: TownGround, corners: readonly Corner[]): Corner[][] {
   let pieces: P2[][] = [poly];
   for (let i = bedIndex(z0); i <= bedIndex(z1) && pieces.length > 0; i++) {
     const tile = bedTile(g, i);
+    pieces = pieces.flatMap((p) => (shareArea(p, tile, 1e-4) ? subtractConvex(p, tile) : [p]));
+  }
+  // And a bridge's deck, the bed and its sidewalks, which the bridge's own paving covers (`bridgeGeometry.ts`).
+  for (const tile of deckTiles(g, z0, z1)) {
+    if (pieces.length === 0) break;
     pieces = pieces.flatMap((p) => (shareArea(p, tile, 1e-4) ? subtractConvex(p, tile) : [p]));
   }
   if (pieces.length === 1 && pieces[0] === poly) return [corners.slice()];
@@ -301,7 +307,8 @@ export class Surface {
 
   /** The convex pieces of a convex polygon (x, z) that lie off the highway's bed: for what lays its own faces (the made ends of streets). */
   offBed(poly: readonly P2[]): P2[][] {
-    const bed = ROAD_BED_HALF;
+    const zs = poly.map((q) => q[1]);
+    const bed = ROAD_BED_HALF + (nearDeck(this.g, Math.min(...zs), Math.max(...zs)) ? BRIDGE_SIDEWALK : 0);
     const us = poly.map((q) => q[0] - this.g.roadX(q[1]));
     if (us.every((u) => u >= bed + BED_CLEAR) || us.every((u) => u <= -bed - BED_CLEAR)) return [poly.slice()];
     return cutBed(
@@ -317,7 +324,8 @@ export class Surface {
 
   /** Emits one convex polygon (a few corners, each with its lift), off the highway's bed and not under the sea. */
   private emit(corners: readonly Corner[], colour: Rgb, over?: Over): void {
-    const bed = ROAD_BED_HALF;
+    const zs = corners.map((q) => q.z);
+    const bed = ROAD_BED_HALF + (nearDeck(this.g, Math.min(...zs), Math.max(...zs)) ? BRIDGE_SIDEWALK : 0);
     let pieces: Corner[][];
     const us = corners.map((q) => q.u);
     // A polygon clear of the bed by more than the tiles' chords stray from its edge is whole; any other is cut off the tiles.
@@ -450,7 +458,7 @@ export class Surface {
 
   /** A vertical face from `a` to `b`, from lift `y0` to `y1` over the ground, looking along `n` (a horizontal unit vector). */
   face(a: P2, b: P2, y0: number, y1: number, n: P2, colour: Rgb, over?: Over): void {
-    const bed = ROAD_BED_HALF;
+    const bed = ROAD_BED_HALF + (nearDeck(this.g, Math.min(a[1], b[1]), Math.max(a[1], b[1])) ? BRIDGE_SIDEWALK : 0);
     if (Math.abs(a[0] - this.g.roadX(a[1])) < bed + 0.3 || Math.abs(b[0] - this.g.roadX(b[1])) < bed + 0.3) return;
     const ga = this.g.heightAt(a[0], a[1]);
     const gb = this.g.heightAt(b[0], b[1]);
@@ -460,7 +468,7 @@ export class Surface {
 
   /** A vertical face with its own absolute heights at each end: from `ya0` up to `ya1` at `a`, `yb0` to `yb1` at `b`. */
   faceY(a: P2, b: P2, ya0: number, ya1_: number, yb0: number, yb1_: number, n: P2, colour: Rgb, over?: Over): void {
-    const bed = ROAD_BED_HALF;
+    const bed = ROAD_BED_HALF + (nearDeck(this.g, Math.min(a[1], b[1]), Math.max(a[1], b[1])) ? BRIDGE_SIDEWALK : 0);
     let ya1 = ya1_;
     let yb1 = yb1_;
     if (Math.abs(a[0] - this.g.roadX(a[1])) < bed + 0.3 || Math.abs(b[0] - this.g.roadX(b[1])) < bed + 0.3) return;

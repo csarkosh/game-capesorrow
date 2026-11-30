@@ -20,7 +20,7 @@
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { hashN } from "./groundNoise.js";
 import { RANK, type Over } from "./groundSurfaces.js";
-import { BED_STEP, bedIndex, bedTile } from "./highwayBed.js";
+import { BED_STEP, bedIndex, bedTile, clearOfSpans, outsideSpans } from "./highwayBed.js";
 import { CROSSWALK_WIDTH } from "../../sim/town/junctions.js";
 import { onLeg } from "../../sim/town/junctionShape.js";
 import { RAIL_BED_HALF } from "../../sim/town/rail.js";
@@ -328,13 +328,14 @@ export function highwayGeometry(g: TownGround, surf: Surface, junctions: readonl
   const region = (poly: readonly P2[]): P2[][] => {
     const piece = between(poly);
     if (piece.length < 3 || Math.abs(areaOf(piece)) <= 1e-6) return [];
-    let pieces: P2[][] = [piece.slice()];
+    // Off a bridge's span too: the bridge's own paving is laid from its first end to its second (`bridgeGeometry.ts`).
+    let pieces: P2[][] = outsideSpans(g.seed, piece.slice());
     for (const q of spur) pieces = pieces.flatMap((r) => (shareArea(r, q, 1e-4) ? subtractConvex(r, q) : [r]));
     return pieces.filter((r) => r.length >= 3 && Math.abs(areaOf(r)) > 1e-6);
   };
   const inStrip = (p: P2): boolean => (p[0] - start.x) * start.tx + (p[1] - start.z) * start.tz >= 0 && (p[0] - end.x) * end.tx + (p[1] - end.z) * end.tz <= 0;
   const full: [number, number] = [Math.min(start.left[1], start.right[1]), Math.max(end.left[1], end.right[1])];
-  const env: HighwayEnv = { seed: g.seed, key, near: true, height: g.heightAt, full, manholes: true, marks: false, centre: g.roadX, stretches: new Map(), memo: { last: null, frames: new Map() }, ...envParts(surf, region, (pts) => pts.every(inStrip)) };
+  const env: HighwayEnv = { seed: g.seed, key, near: true, height: g.heightAt, full, manholes: true, marks: false, centre: g.roadX, stretches: new Map(), memo: { last: null, frames: new Map() }, ...envParts(surf, region, (pts) => pts.every(inStrip) && clearOfSpans(g.seed, pts)) };
   const lay = (poly: readonly P2[], lift: number, colour: Rgb, o: Over): void => env.pave(poly, lift, colour, o);
 
   const first = bedIndex(Math.min(start.left[1], start.right[1])) - 1;
