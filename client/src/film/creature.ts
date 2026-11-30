@@ -9,7 +9,7 @@
  * of the head, so the outline has three points at its top where a man's has one.
  *
  * Its breadth is set for the distance, not for a man: at the film's lens (0.9 rad over 640 px, about 660 px a radian at the frame's centre)
- * a 10 m figure 100 to 150 m off is 66 to 44 px tall, its body (1.3 m at the shoulders, 1 m at the hips) 9 to 6 px across, and its limbs
+ * a 10 m figure 100 to 150 m off is 66 to 44 px tall, its body (1.3 m at the shoulders, 1 m at the waist) 9 to 6 px across, and its limbs
  * (0.35 to 0.56 m) 2 to 4 px. Thinner, and the fog takes it; the arms hang 0.3 m and more clear of the body so they read apart from it.
  *
  * Built as tubes lofted through rings (`MeshBuilder.grid`, smooth shaded, like the vehicles' bodies), each closed at both ends by a flat cap:

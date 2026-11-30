@@ -1,8 +1,10 @@
 /**
  * The street film: a push along a town street, away from the coast, in the title film's world, look, windows and weather, held at an
- * hour (06:00 by default). Recorded by the engine's film mode on a rented GPU machine; this page is development only: `street.html` is
- * an input of the film build (`vite build --mode film`) and never of production's. The address picks the shot and the hour:
- * `street.html?shot=<id>&hour=<h>` (ids in `streetPath.ts`). Its recording is the opening's drift and still.
+ * hour (the title's dusk, 18:00, by default), with the creature standing far down the street against a glow of its own (`streetStage.ts`,
+ * `streetParts.ts`). Recorded by the engine's film mode on a rented GPU machine; this page is development only: `street.html` is an input of
+ * the film build (`vite build --mode film`) and never of production's. The address picks the shot, the hour, the creature's place and the
+ * light: `street.html?shot=<id>&hour=<h>&at=<x>&glow=<0..2>&tint=cold|amber&pool=0|1` (ids in `streetPath.ts`). Its recording is the
+ * opening's drift and still.
  */
 import "../assets.js";
 import "../terrain.js";
@@ -20,20 +22,39 @@ import { TOWN_GEN } from "../sim/town/version.js";
 import { ENGINE_VERSION, hashOf, merged, TITLE_WIND } from "./titleFilm.js";
 import { TITLE_LOOK, TITLE_WINDOWS } from "./titleLook.js";
 import { TITLE_SEED, TITLE_TOKEN } from "./titlePath.js";
-import { DEFAULT_SHOT, shotOf, streetPath } from "./streetPath.js";
+import { DEFAULT_SHOT, atOf, shotOf, streetPath } from "./streetPath.js";
+import { creatureDigest } from "./creature.js";
+import { CARD, DEFAULT_LIGHT, POOL, lightOf, stagingOf, type StreetLight } from "./streetStage.js";
+import { streetPartsWith } from "./streetParts.js";
 
-/** The hour the street film is held at by default: dawn, when the fog's glow lies over the inland horizon. */
-export const STREET_HOUR = 6;
+/** The hour the street film is held at by default: the owner's dusk, the title's 18:00, when there is no glow of the sun's inland and the backlight is the film's own. */
+export const STREET_HOUR = 18;
 
-/** What the film is: the look and windows it is drawn with, the shot it is, the hour it is held at, and the world it plays. */
-export type StreetTune = { look: GameLook; windows: WindowLight; shot: string; hour: number; token: string };
+/**
+ * What the film is: the look and windows it is drawn with, the shot it is, the hour it is held at, the world it plays, the world x the
+ * creature stands at, and the light that leads the eye to it.
+ */
+export type StreetTune = { look: GameLook; windows: WindowLight; shot: string; hour: number; token: string; at: number; light: StreetLight };
+
+/** What the film adds to the town, as the digest reads it: the creature's place, the light, the creature's geometry (its digest), the card's and the pool's shapes, and that the car is left out. */
+export type StreetStageKey = { at: number; light: StreetLight; creature: string; card?: unknown; pool?: unknown; cars?: string };
+
+/** The key of `tune`'s staging. */
+export function streetStageOf(tune: Pick<StreetTune, "at" | "light">): StreetStageKey {
+  return { at: tune.at, light: { ...tune.light }, creature: creatureDigest(), card: CARD, pool: POOL, cars: "out" };
+}
 
 /**
  * What the film's frames are lit and graded by, as a stable string. It folds in the shot and the hour as well as the look, the windows,
- * the town and the engine, so changing any of them never resumes frames recorded under another.
+ * the town, the engine and what the film adds to the town (`stage`: the shot's own creature place and the default light where not given),
+ * so changing any of them never resumes frames recorded under another.
  */
-export function streetLookDigest(hour: number, shot: string, look: unknown, windows: unknown, town: number = TOWN_GEN, engineVersion: string = ENGINE_VERSION): string {
-  return hashOf(JSON.stringify({ film: "street", look, windows, shot, hour, town, engine: engineVersion }));
+export function streetLookDigest(
+  hour: number, shot: string, look: unknown, windows: unknown,
+  stage: StreetStageKey = streetStageOf({ at: atOf(shot, null), light: DEFAULT_LIGHT }), town: number = TOWN_GEN, engineVersion: string = ENGINE_VERSION,
+): string {
+  const { at, light, creature, card = CARD, pool = POOL, cars = "out" } = stage;
+  return hashOf(JSON.stringify({ film: "street", look, windows, shot, hour, town, engine: engineVersion, stage: { at, light: { glow: light.glow, tint: light.tint, pool: light.pool }, creature, card, pool, cars } }));
 }
 
 /** The film of `tune`: the title's frame, length, loop, world and weather, at the tune's hour, down the tune's street. */
@@ -50,25 +71,30 @@ export function filmOf(tune: StreetTune): FilmDefinition {
     hour,
     weather: look.weather,
     path: streetPath(shot, token === TITLE_TOKEN ? TITLE_SEED : seedFromToken(token)),
-    lookDigest: streetLookDigest(hour, shot, look, windows),
+    lookDigest: streetLookDigest(hour, shot, look, windows, streetStageOf(tune)),
     wind: TITLE_WIND,
   };
 }
 
-/** The empty game with the tune's look, its renderer's town drawing its windows red, and a side that holds the hour. */
-export function gameOf(tune: Pick<StreetTune, "look" | "windows">): typeof EMPTY_GAME {
-  const { look, windows } = tune;
+/**
+ * The empty game with the tune's look, its renderer's town drawing its windows red with the creature and its light added and the car left
+ * out (`streetParts.ts`), and a side that holds the hour.
+ */
+export function gameOf(tune: StreetTune): typeof EMPTY_GAME {
+  const { look, windows, shot, at, light, token } = tune;
+  const staging = stagingOf(shot, at, light, token === TITLE_TOKEN ? TITLE_SEED : seedFromToken(token));
   return {
     ...EMPTY_GAME,
     look,
     side: (host) => createCapeSide(host, walkSide(host, true)),
-    renderer: walkRenderer(townPartsWith({ windowLight: windows, look })),
+    renderer: walkRenderer(streetPartsWith(townPartsWith({ windowLight: windows, look }), staging)),
   };
 }
 
 /**
- * The film's tune from the page's address: `?shot=<id>&hour=<h>` (the default shot and hour where absent or not valid), and optionally
- * `?tune={look?,windows?,token?}` merged over the title's, for tuning by eye. The look's hour is the film's hour.
+ * The film's tune from the page's address: `?shot=<id>&hour=<h>&at=<x>&glow=<g>&tint=<t>&pool=<p>` (each its default where absent or not
+ * valid: `streetPath.ts`'s `atOf`, `streetStage.ts`'s `lightOf`), and optionally `?tune={look?,windows?,token?}` merged over the title's, for
+ * tuning by eye. The look's hour is the film's hour.
  */
 export function tunedOf(search: string): StreetTune {
   const params = new URLSearchParams(search);
@@ -79,7 +105,10 @@ export function tunedOf(search: string): StreetTune {
   const raw = params.get("tune");
   const tune = (raw === null ? {} : JSON.parse(raw)) as { look?: unknown; windows?: unknown; token?: string };
   const look = merged({ ...TITLE_LOOK, hour }, tune.look ?? {});
-  return { look: { ...look, hour }, windows: merged(TITLE_WINDOWS, tune.windows ?? {}), shot, hour, token: tune.token ?? TITLE_TOKEN };
+  return {
+    look: { ...look, hour }, windows: merged(TITLE_WINDOWS, tune.windows ?? {}), shot, hour, token: tune.token ?? TITLE_TOKEN,
+    at: atOf(shot, params.get("at")), light: lightOf(params),
+  };
 }
 
 export const STREET_FILM: FilmDefinition = filmOf(tunedOf(""));

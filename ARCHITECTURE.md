@@ -1167,8 +1167,24 @@ settings that make it, and none of them changes play.
 - **The street film** is a second film page, `client/street.html` (`src/film/streetFilm.ts`, `streetPath.ts`), an input of the
   film build only, in the title's world, look, windows and weather. A push of about 8 m along a town street away from the
   coast, at an hour from the address: `street.html?shot=<id>&hour=<h>` (shots `twelfth`, `frances`, `thirteenth`,
-  `underhill`; defaults `twelfth` and 6). Every key is the ground's height plus a 2.4 m eye, over the engine's 2 m
-  clearance, and the look digest folds in the shot and the hour. `npm run recording:take -- --film street [--shot <id>]
+  `underhill`; defaults `twelfth` and 18, the title's dusk). Every key is the ground's height plus a 2.4 m eye, over the engine's 2 m
+  clearance.
+- **The creature in the street film** stands still far down the street, facing the camera (`src/film/creature.ts`): an
+  original figure about 9.9 m tall, thin, with a stoop, a lower left shoulder, arms that hang past its knees, a small head
+  pushed forward and two shoulder blades standing up beside it, built as a few hundred triangles of tubes lofted through
+  rings, and broad enough (1.3 m at the shoulders, limbs 0.35 m and more) to read as a shape 100 to 150 m off at the film's
+  lens. The light that leads the eye to it is the film's own, since at dusk there is no glow of the sun's inland
+  (`src/film/streetStage.ts`): a soft oval glow card 35 m behind it down the street, facing the camera, its light falling to
+  nothing at its rim and fogged by its distance, its middle low over the street where the eye sees it behind the creature;
+  and the engine's one lamp set 14 m over the street just behind the creature and aimed down at the road behind its feet.
+  `src/film/streetParts.ts` wraps the town's renderer part to add them (the creature near black, rough, and in the air's
+  fog; the card lit only by itself), to light the lamp each frame, and to hand the town each frame's state without its cars,
+  so the player's car parked at the camera on 12th St is not drawn. The address tunes them: `?at=<x>` (the creature's world
+  x along the street), `?glow=<0..2>` (the card's strength, 0 none), `?tint=cold|amber`, `?pool=0|1`. Play's part is
+  `townParts`, which none of this is, and no file outside `src/film/` imports one under it (`client/test/film/streetFilm.test.ts`).
+  The look digest folds in the shot, the hour, the creature's geometry, its place, every light setting and the card's and
+  the lamp's shapes.
+- **The street film's take.** `npm run recording:take -- --film street [--shot <id>]
   [--hour <h>]` encodes it to `opening.drift.mp4` and `opening.still.webp`. `deploy:verify` checks that production's
   `/portashton/street.html` is not a film's page either.
 - **The loop behind the title page.** `createPortAshtonPage` (`client/src/page.ts`) makes the engine's title loop over the
