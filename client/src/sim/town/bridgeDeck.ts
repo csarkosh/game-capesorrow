@@ -15,7 +15,7 @@
  *   rail and its wheels stay on the deck), and one below the deck's level outside the deck's sides. A heightfield cannot hold a walker beneath it: the
  *   field has no height to ask by, and the deck would lift a hull standing under it on to the deck, so a hull below the deck's level is kept out of its footprint
  *   (as the harbour's and the trestle's rails keep it), and the span is no passage under the road.
- * - **`bridgePiers`**: the z of each pier under the deck, one every 30 to 40 m from each abutment toward the channel, none within the kept channel.
+ * - **`bridgePiers`**: the z of each pier under the deck, from each abutment toward the channel at equal distances of 40 m or less (30 to 40 m where the run is long enough), none within the kept channel.
  *
  * The span source is a parameter (`SpanSource`: the bridges of a world, each with its ends, centre line and grade line as functions), so a test can lay a
  * bridge where the coast has none, straight or bending. The world's is read off the site's estuary record (`site.estuary.bridge`) and the engine's highway.
