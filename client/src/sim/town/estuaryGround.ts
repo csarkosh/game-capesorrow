@@ -31,11 +31,14 @@ export const DRY_BLEND = 16;
 export const DRY_BANK = 10;
 /** The dry window's edge stands this far (metres) beyond the envelope of the bank's top. */
 export const DRY_MARGIN = 3;
+/** The estuary plane's own dry window (`ESTUARY_DP`): 0 within `PLANE_DRY_MARGIN` metres of the envelope of the waterline, rising over `PLANE_DRY_BLEND` metres beyond it, so the plane takes the bank from the water's edge up (the bank's own top stands 6 m back of it). */
+export const PLANE_DRY_MARGIN = 2.5;
+export const PLANE_DRY_BLEND = 8;
 /** A bank's foot is smoothed over the stations this many either side of one, and a bank's top over these. */
 export const FLOOR_SMOOTH = 3;
 export const DRY_SMOOTH = 2;
 
-export const ESTUARY_GROUND_TUNABLES: Readonly<Record<string, number>> = { FLOOR_U_FROM, FLOOR_U_TO, FLOOR_FAR_FROM, FLOOR_FAR_TO, DRY_BLEND, DRY_BANK, DRY_MARGIN, FLOOR_SMOOTH, DRY_SMOOTH };
+export const ESTUARY_GROUND_TUNABLES: Readonly<Record<string, number>> = { FLOOR_U_FROM, FLOOR_U_TO, FLOOR_FAR_FROM, FLOOR_FAR_TO, DRY_BLEND, DRY_BANK, DRY_MARGIN, PLANE_DRY_MARGIN, PLANE_DRY_BLEND, FLOOR_SMOOTH, DRY_SMOOTH };
 
 /** A smooth line through stations: values and tangents (per metre of x) at each. */
 type Line = { readonly v: readonly number[]; readonly m: readonly number[] };
@@ -94,6 +97,9 @@ export type EstuaryGround = {
   readonly roadStartX: number;
   readonly topN: Line;
   readonly topS: Line;
+  /** The envelope of each waterline, as distances from the axis: what the estuary plane's dry window opens from. */
+  readonly dryN: Line;
+  readonly dryS: Line;
   /** The farthest any foot stands from the axis (past it the floor window is 0), and the least any top does (inside it the dry window is 0). */
   readonly footMax: number;
   readonly topMin: number;
@@ -129,6 +135,8 @@ export function estuaryGroundOf(site: TownSite): EstuaryGround | null {
       roadStartX: est.road.startX,
       topN,
       topS,
+      dryN: lineOf(envelope(dist(est.waterN, 1), DRY_SMOOTH).map((v) => v + PLANE_DRY_MARGIN), DRY_SMOOTH, est.step),
+      dryS: lineOf(envelope(dist(est.waterS, -1), DRY_SMOOTH).map((v) => v + PLANE_DRY_MARGIN), DRY_SMOOTH, est.step),
       footMax: Math.max(...footN.v, ...footS.v),
       topMin: Math.min(...topN.v, ...topS.v),
     };
@@ -171,6 +179,8 @@ export const ESTUARY_WINDOW = { v: 1, dx: 0, dz: 0 };
 /** And its two factors: the dry window `D` and the valley window `F`, each with its partials. */
 export const ESTUARY_D = { v: 1, dx: 0, dz: 0 };
 export const ESTUARY_F = { v: 0, dx: 0, dz: 0 };
+/** And the estuary plane's dry window `Dp`: the dry window's, but opened from the waterline's envelope and not from the bank's top. */
+export const ESTUARY_DP = { v: 1, dx: 0, dz: 0 };
 
 /**
  * The factor the plane's weight is multiplied by at a point of the site's frame (`xf`, `zr`), whose offset from the highway's centre is `u` (with slope
@@ -185,6 +195,9 @@ export function estuaryWindowInto(g: EstuaryGround, xf: number, zr: number, u: n
   let dV = 1;
   let dDx = 0;
   let dDzp = 0;
+  let dpV = 1;
+  let dpDx = 0;
+  let dpDz = 0;
   if (xf > g.x0 - 480 && d < g.footMax) {
     const topLine = north ? g.topN : g.topS;
     let edge = 0;
@@ -209,6 +222,20 @@ export function estuaryWindowInto(g: EstuaryGround, xf: number, zr: number, u: n
     smootherstepInto(edge, edge + DRY_BLEND, d);
     dV = STEP.v;
     const s = STEP.d;
+    // The estuary plane's: from the waterline's envelope (inland of the narrows; seaward of them the channel's, as above).
+    if (xf >= g.x0) {
+      lineInto(g, north ? g.dryN : g.dryS, xf);
+      const wedge = AT.v;
+      const wedgeDx = AT.d;
+      smootherstepInto(wedge, wedge + PLANE_DRY_BLEND, d);
+      dpV = STEP.v;
+      dpDx = -STEP.d * wedgeDx;
+      dpDz = STEP.d * dDz;
+    } else {
+      dpV = dV;
+      dpDx = -s * edgeDx;
+      dpDz = s * dDz;
+    }
     // d(step)/dx through the edge: -s * edgeDx (the step's argument is d, its edges move with x).
     // smootherstep(e0, e1, d)'s partial in an edge that moves together is the negative of its partial in d: both edges shift by edgeDx.
     dDx = -s * edgeDx;
@@ -234,6 +261,9 @@ export function estuaryWindowInto(g: EstuaryGround, xf: number, zr: number, u: n
   ESTUARY_WINDOW.v = oneMinus * dV;
   ESTUARY_WINDOW.dx = -fDx * dV + oneMinus * dDx;
   ESTUARY_WINDOW.dz = -fDzp * dV + oneMinus * dDzp;
+  ESTUARY_DP.v = dpV;
+  ESTUARY_DP.dx = dpDx;
+  ESTUARY_DP.dz = dpDz;
   ESTUARY_D.v = dV;
   ESTUARY_D.dx = dDx;
   ESTUARY_D.dz = dDzp;

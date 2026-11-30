@@ -15,7 +15,7 @@
 import { COVE_Z, roadCenterX, roadGradeAt } from "@csarkosh/engine/sim/olympic";
 import type { TerrainSample } from "@csarkosh/engine/sim/terrain";
 import { fbm2d } from "@csarkosh/engine/sim/field";
-import { ESTUARY_D, ESTUARY_F, ESTUARY_GROUND_TUNABLES, estuaryGroundOf, estuaryWindowInto, type EstuaryGround } from "./estuaryGround.js";
+import { ESTUARY_D, ESTUARY_DP, ESTUARY_F, ESTUARY_GROUND_TUNABLES, estuaryGroundOf, estuaryWindowInto, type EstuaryGround } from "./estuaryGround.js";
 import { PLANE_AT, PLANE_TUNABLES, RELIEF_ROAD_FROM, RELIEF_ROAD_TO, estuaryPlaneInto } from "./estuaryPlane.js";
 import { PADS_TUNABLES, padsOf, padWindowInto, PAD_AT, type Pad } from "./estuaryPads.js";
 import { COVER, COVER_FADE, COVER_HOLD, COVER_OUT_FADE, COVER_OUT_HOLD, COVER_SPUR_FADE, COVER_SPUR_HOLD, coverInto } from "./cover.js";
@@ -196,6 +196,11 @@ function footInto(y: number): void {
 }
 
 /** On a river's estuary the fill along the quay rises from the quay's height to the flats' by this much, over this many metres landward of the quay's line (`townGroundInto`). */
+export const FILL_LIP = 5;
+/** Under the apron's deck the fill sags from the quay's height by `APRON_SAG` metres between `SAG_FROM` and `SAG_TO` metres seaward of the quay's line, so the engine's mesh, which stands over a drop's lip by up to 0.4 m, stays under the deck (`DECK_TOP`, 10 cm over the quay). */
+export const APRON_SAG = 0.55;
+export const SAG_FROM = 0.5;
+export const SAG_TO = 4.5;
 export const ESTUARY_FILL_RISE = 1.5;
 export const ESTUARY_FILL_OVER = 19;
 
@@ -218,6 +223,10 @@ export const GROUND_TUNABLES: Readonly<Record<string, number>> = {
   HILL_EXTRA,
   FAR_FROM,
   FAR_SPAN,
+  FILL_LIP,
+  APRON_SAG,
+  SAG_FROM,
+  SAG_TO,
   QUAY_JOIN,
   QUAY_BANK,
   COVER_HOLD,
@@ -248,11 +257,40 @@ export const GROUND_TUNABLES: Readonly<Record<string, number>> = {
 };
 
 /** What a seed's ground reads at every sample, found once: the plan, the site, the shore's spline, and the box the plan's fill lies in (its bank included). */
-type Context = { plan: TownPlan; site: TownSite; spline: ShoreSpline; fillBox: { x0: number; z0: number; x1: number; z1: number }; est: EstuaryGround | null; pads: readonly Pad[] };
+type Context = { plan: TownPlan; site: TownSite; spline: ShoreSpline; fill: readonly FillArea[]; fillBox: { x0: number; z0: number; x1: number; z1: number }; est: EstuaryGround | null; pads: readonly Pad[] };
 
 const CONTEXTS = new Map<number, Context>();
 
 const NO_FILL: readonly FillArea[] = [];
+
+/**
+ * The plan's fill as the ground reads it: on a river's estuary the quay's line is where the front street's surface ends, and the fill's own bank (6 m of fall to the sea floor) began there, so the engine's mesh, which is
+ * an upper envelope of its field, stood over the street's edge along the whole length of the quay (the lip of a drop its 2 m rings cannot hold down). The fill's seaward edge is therefore taken `FILL_LIP` metres out under the
+ * apron's deck, which stands over it (nothing shows of it), and the bank begins beyond the street's surface. Where the plan has no estuary the fill is the plan's.
+ */
+const LIFTED = new WeakMap<TownPlan, readonly FillArea[]>();
+function liftedFill(plan: TownPlan): readonly FillArea[] {
+  const hit = LIFTED.get(plan);
+  if (hit !== undefined) return hit;
+  let out: readonly FillArea[] = plan.fill;
+  if (plan.quays.length > 0 && plan.fill.length > 0 && planIsEstuary(plan)) {
+    const sx = plan.quay.seaward.x;
+    const sz = plan.quay.seaward.z;
+    out = plan.fill.map((area) => {
+      let top = -Infinity;
+      for (const p of area.polygon) top = Math.max(top, p.x * sx + p.z * sz);
+      return { polygon: area.polygon.map((p) => (p.x * sx + p.z * sz >= top - 0.05 ? { x: p.x + sx * FILL_LIP, z: p.z + sz * FILL_LIP } : p)) };
+    });
+  }
+  LIFTED.set(plan, out);
+  return out;
+}
+
+/** Whether a plan was laid on an estuary (its streets include the road inland). */
+function planIsEstuary(plan: TownPlan): boolean {
+  for (const st of plan.streets) if (st.kind === "route") return true;
+  return false;
+}
 
 function contextOf(seed: number): Context {
   let c = CONTEXTS.get(seed);
@@ -263,7 +301,8 @@ function contextOf(seed: number): Context {
     let z0 = Infinity;
     let x1 = -Infinity;
     let z1 = -Infinity;
-    for (const area of plan.fill) {
+    const fill = liftedFill(plan);
+    for (const area of fill) {
       for (const p of area.polygon) {
         x0 = Math.min(x0, p.x - QUAY_BANK);
         z0 = Math.min(z0, p.z - QUAY_BANK);
@@ -271,7 +310,7 @@ function contextOf(seed: number): Context {
         z1 = Math.max(z1, p.z + QUAY_BANK);
       }
     }
-    c = { plan, site, spline: shoreSplineOf(site), fillBox: { x0, z0, x1, z1 }, est: estuaryGroundOf(site), pads: padsOf(seed, plan, site) };
+    c = { plan, site, spline: shoreSplineOf(site), fill, fillBox: { x0, z0, x1, z1 }, est: estuaryGroundOf(site), pads: padsOf(seed, plan, site) };
     CONTEXTS.set(seed, c);
   }
   return c;
@@ -444,7 +483,7 @@ export function townGroundInto(seed: number, x: number, z: number, u: number, uD
   const covDx = COVER.dx;
   const covDz = COVER.dz;
   // The plan's fill matters only near it: a point beyond its box is not asked.
-  const areas = fill ?? (xf < ctx.fillBox.x0 || xf > ctx.fillBox.x1 || zr < ctx.fillBox.z0 || zr > ctx.fillBox.z1 ? NO_FILL : ctx.plan.fill);
+  const areas = fill ?? (xf < ctx.fillBox.x0 || xf > ctx.fillBox.x1 || zr < ctx.fillBox.z0 || zr > ctx.fillBox.z1 ? NO_FILL : ctx.fill);
   if (covV === 0 && areas.length === 0) return false;
   shoreXAtInto(ctx.spline, zr);
   const shV = SHORE.v;
@@ -468,6 +507,9 @@ export function townGroundInto(seed: number, x: number, z: number, u: number, uD
   let dV = 1;
   let dDx = 0;
   let dDz = 0;
+  let dpV = 1;
+  let dpDx = 0;
+  let dpDz = 0;
   let fwV = 0;
   let fwDx = 0;
   let fwDz = 0;
@@ -480,6 +522,9 @@ export function townGroundInto(seed: number, x: number, z: number, u: number, uD
     dV = ESTUARY_D.v;
     dDx = ESTUARY_D.dx;
     dDz = ESTUARY_D.dz;
+    dpV = ESTUARY_DP.v;
+    dpDx = ESTUARY_DP.dx;
+    dpDz = ESTUARY_DP.dz;
     fwV = ESTUARY_F.v;
     fwDx = ESTUARY_F.dx;
     fwDz = ESTUARY_F.dz;
@@ -495,13 +540,11 @@ export function townGroundInto(seed: number, x: number, z: number, u: number, uD
     fpDx = bankDx * covV + bankV * covDx;
     fpDz = bankDz * covV + bankV * covDz;
     if (est !== null && fpV > 0) {
-      // The coast's plane stands only where the valley window is 0; the estuary plane where it is 1, in its band: the weight is `D * ((1 - F) + F * E)`.
-      const kV = 1 - fwV + fwV * eV;
-      const kDx = fwDx * (eV - 1) + fwV * eDx;
-      const kDz = fwDz * (eV - 1) + fwV * eDz;
-      const mV = dV * kV;
-      const mDx = dDx * kV + dV * kDx;
-      const mDz = dDz * kV + dV * kDz;
+      // The coast's plane stands only where the valley window is 0 (and then over the dry ground, `D`); the estuary plane where it is 1, in its band `E`, over the ground above the waterline (`Dp`): the weight is `(1 - F) D + F E Dp`.
+      const eDp = eV * dpV;
+      const mV = (1 - fwV) * dV + fwV * eDp;
+      const mDx = -fwDx * dV + (1 - fwV) * dDx + fwDx * eDp + fwV * (eDx * dpV + eV * dpDx);
+      const mDz = -fwDz * dV + (1 - fwV) * dDz + fwDz * eDp + fwV * (eDz * dpV + eV * dpDz);
       fpDx = fpDx * mV + fpV * mDx;
       fpDz = fpDz * mV + fpV * mDz;
       fpV *= mV;
@@ -564,6 +607,17 @@ export function townGroundInto(seed: number, x: number, z: number, u: number, uD
     planeDz = -ESTUARY_FILL_RISE * STEP.d * quay.seaward.z;
   }
 
+  // Under the apron's deck, on an estuary's quay, the fill sags (`APRON_SAG`): the engine's mesh lifts over the lip of the drop beyond it.
+  if (fV > 0 && est !== null && fwV > 0) {
+    const quay = quayNear(ctx.plan, xf, zr);
+    const dSea = (xf - quay.a.x) * quay.seaward.x + (zr - quay.a.z) * quay.seaward.z;
+    if (dSea > SAG_FROM) {
+      smootherstepInto(SAG_FROM, SAG_TO, dSea);
+      planeH -= APRON_SAG * STEP.v;
+      planeDx -= APRON_SAG * STEP.d * quay.seaward.x;
+      planeDz -= APRON_SAG * STEP.d * quay.seaward.z;
+    }
+  }
   const gap = planeH - bh;
   let inside = gap;
   let insideDx = planeDx - bdx;
@@ -597,9 +651,13 @@ export function townGroundInto(seed: number, x: number, z: number, u: number, uD
     smootherstepInto(RELIEF_HILL_FROM, RELIEF_HILL_TO, u);
     const hillV = STEP.v;
     const hillD = STEP.d;
-    const share = RELIEF_FLATS + (RELIEF_HILL - RELIEF_FLATS) * hillV;
-    const shareDx = (RELIEF_HILL - RELIEF_FLATS) * hillD;
-    const shareDz = shareDx * uDz;
+    // In the valley the plane keeps none of the coast's own height over it either (`1 - F`): the flats are graded to the road, and the hill beyond is the valley's own.
+    const share0 = RELIEF_FLATS + (RELIEF_HILL - RELIEF_FLATS) * hillV;
+    const shareDx0 = (RELIEF_HILL - RELIEF_FLATS) * hillD;
+    const shareDz0 = shareDx0 * uDz;
+    const share = share0 * (1 - fwV);
+    const shareDx = shareDx0 * (1 - fwV) - share0 * fwDx;
+    const shareDz = shareDz0 * (1 - fwV) - share0 * fwDz;
     // The share kept, y = share * window * (base - plane), saturated at RELIEF_LIMIT.
     const kwV = kV * share;
     const kwDx = kDx * share + kV * shareDx;
@@ -617,9 +675,11 @@ export function townGroundInto(seed: number, x: number, z: number, u: number, uD
     const ampDx = (OWN_HILL - OWN_FLATS) * hillD;
     const ampDz = ampDx * uDz;
     const n = fbm2d(x / OWN_WAVE, z / OWN_WAVE, seed ^ OWN_SALT, OWN_OCTAVES);
-    const ownV = kV * amp * n.v;
-    const ownDx = (kDx * amp + kV * ampDx) * n.v + (kV * amp * n.dx) / OWN_WAVE;
-    const ownDz = (kDz * amp + kV * ampDz) * n.v + (kV * amp * n.dz) / OWN_WAVE;
+    // In the valley the town's own low relief is not laid (the valley's flats have their own, and the plane is graded to the road): it stands in the cove's and the coast's plane alone, by `1 - F`.
+    const ownK = 1 - fwV;
+    const ownV = ownK * kV * amp * n.v;
+    const ownDx = ownK * ((kDx * amp + kV * ampDx) * n.v + (kV * amp * n.dx) / OWN_WAVE) - fwDx * kV * amp * n.v;
+    const ownDz = ownK * ((kDz * amp + kV * ampDz) * n.v + (kV * amp * n.dz) / OWN_WAVE) - fwDz * kV * amp * n.v;
     inside += keptV + ownV;
     insideDx += keptD * yx + ownDx;
     insideDz += keptD * yz + ownDz;

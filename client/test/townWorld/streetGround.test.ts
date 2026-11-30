@@ -174,31 +174,33 @@ describe("the ground under the streets (the roadway lies a curb's height under t
   });
 
   it("is walked: a hull stepped from the sidewalk across the curb to the roadway goes down by the curb's height and stays on the ground it stands on", () => {
-    const seed = WORLD_SEEDS[0] as number;
-    const plan = planFor(seed);
-    const { anchor } = siteFor(seed);
-    const field = groundOf(worldFor(seed));
+    // (Restated for the estuary: its long streets with a curb are the downtown's cross streets, fewer than the cove's grid had, so the walk is made in every world of the test and not in the first alone.)
     let crossed = 0;
-    for (const st of plan.streets) {
-      const e = plan.edges[st.id] as StreetEdge;
-      if (st.kind !== "street" || !e.sides[0].curb) continue;
-      const len = Math.hypot(st.b.x - st.a.x, st.b.z - st.a.z);
-      if (len < 60) continue;
-      const tx = (st.b.x - st.a.x) / len;
-      const tz = (st.b.z - st.a.z) / len;
-      const s = len / 2;
-      if (nearJunction(plan, st.a.x + tx * s, st.a.z + tz * s, 30)) continue;
-      const cw = st.roadway / 2;
-      const h: number[] = [];
-      for (let t = cw + 0.6; t >= cw - 0.6; t -= 0.05) h.push(field.heightAt(anchor.x + st.a.x + tx * s - tz * t, anchor.z + st.a.z + tz * s + tx * t));
-      // Down across the curb by about the street's own curb (the ground's own fall over a metre and a bit aside), and no slope a foot cannot stand on (0.7 of a normal, 1.02 of a grade) bar the ground's own.
-      const curb = e.paving.find((p) => s < p.s1)!.curb;
-      // (0.13: the town made to fit its houses has this street on a steeper hillside; it was 0.1.)
-      expect(Math.abs(h[0]! - h[h.length - 1]! - curb)).toBeLessThan(0.13);
-      for (let i = 1; i < h.length; i++) expect(Math.abs(h[i]! - h[i - 1]!) / 0.05).toBeLessThan(1.02 + 0.2);
-      void PLAYER_HALF;
-      crossed++;
-      if (crossed > 20) break;
+    for (const seed of WORLD_SEEDS) {
+      const plan = planFor(seed);
+      const { anchor } = siteFor(seed);
+      const field = groundOf(worldFor(seed));
+      for (const st of plan.streets) {
+        const e = plan.edges[st.id] as StreetEdge;
+        if (st.kind !== "street" || !e.sides[0].curb) continue;
+        const len = Math.hypot(st.b.x - st.a.x, st.b.z - st.a.z);
+        if (len < 60) continue;
+        const tx = (st.b.x - st.a.x) / len;
+        const tz = (st.b.z - st.a.z) / len;
+        const s = len / 2;
+        if (nearJunction(plan, st.a.x + tx * s, st.a.z + tz * s, 30)) continue;
+        const cw = st.roadway / 2;
+        const h: number[] = [];
+        for (let t = cw + 0.6; t >= cw - 0.6; t -= 0.05) h.push(field.heightAt(anchor.x + st.a.x + tx * s - tz * t, anchor.z + st.a.z + tz * s + tx * t));
+        // Down across the curb by about the street's own curb (the ground's own fall over a metre and a bit aside), and no slope a foot cannot stand on (0.7 of a normal, 1.02 of a grade) bar the ground's own.
+        const curb = e.paving.find((p) => s < p.s1)!.curb;
+        // (0.13: the town made to fit its houses has this street on a steeper hillside; it was 0.1.)
+        expect(Math.abs(h[0]! - h[h.length - 1]! - curb)).toBeLessThan(0.13);
+        for (let i = 1; i < h.length; i++) expect(Math.abs(h[i]! - h[i - 1]!) / 0.05).toBeLessThan(1.02 + 0.2);
+        void PLAYER_HALF;
+        crossed++;
+        if (crossed > 20) break;
+      }
     }
     expect(crossed).toBeGreaterThan(5);
     expect(CURB_OUT).toBeGreaterThan(0.2);
