@@ -36,6 +36,7 @@ import { WET_CAP } from "@csarkosh/engine/game/wetSurface";
 import { townStart } from "../../sim/town/start.js";
 import { createBridgeStream, type BridgeStream } from "./bridgeParts.js";
 import { createHighwayStream, type HighwayStream } from "./highwayParts.js";
+import { createInlandStream, type InlandStream } from "./inlandRoadParts.js";
 import { createRailStream, type RailStream } from "./railParts.js";
 import { SignAtlas } from "./signAtlas.js";
 import { createPaintSurface, paintRequest } from "./signPaint.js";
@@ -223,6 +224,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   let rail: RailStream | null = null;
   // The highway outside the town's strip, streamed the same way (`highwayParts.ts`).
   let highway: HighwayStream | null = null;
+  // The road inland outside the town's own drawing, streamed the same way (`inlandRoadParts.ts`).
+  let inland: InlandStream | null = null;
   // The highway's bridge over a river's mouth, streamed by the camera's place too (`bridgeParts.ts`).
   let bridge: BridgeStream | null = null;
   // The parked vehicles that stand as real models (`props/vehicleParts.ts`), on the tiers above low: loaded once the town's geometry is made.
@@ -588,6 +591,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       rail = createRailStream(host, railDraw, worldSeed);
       // The highway's cells share the railroad's flat material (the town's own, with the depth lead of the flat ground) and its draw order.
       highway = createHighwayStream(host, railDraw, worldSeed, low);
+      inland = createInlandStream(host, railDraw, worldSeed, low);
       bridge = createBridgeStream(host, railDraw, worldSeed, low);
 
       const ground = townGround(worldSeed);
@@ -966,6 +970,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       base.side.seen(planes, cover);
       rail?.seen(planes);
       highway?.seen(planes);
+      inland?.seen(planes);
       bridge?.seen(planes);
       vehicles?.seen(planes);
       car?.seen(planes);
@@ -1015,6 +1020,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       rail = null;
       highway?.dispose();
       highway = null;
+      inland?.dispose();
+      inland = null;
       bridge?.dispose();
       bridge = null;
       vehicles?.dispose();
