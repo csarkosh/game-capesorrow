@@ -197,8 +197,8 @@ function inView(planes: readonly ViewFrustumPlane[], m: Made): boolean {
   return true;
 }
 
-/** The town's parts, with what a film may ask of them: its windows' light, and the look its glows' gain reads (play's by default); `townParts` (play) asks nothing. */
-export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<GameLook> }): RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPartsApi> => (host: RenderHost) => {
+/** The town's parts, with what a film or the cold open may ask of them: its windows' light, the look its glows' gain reads (play's by default), and no people (`people: false`: none outside or in the rooms, and no walkers); `townParts` (play) asks nothing. */
+export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<GameLook>; people?: boolean }): RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPartsApi> => (host: RenderHost) => {
   const look = opts.look ?? PORTASHTON_LOOK;
   // What the lamps' thrown light and the people's lamps are scaled by, with the film's dimming of the other night lights (1 in play).
   const otherGain = opts.windowLight?.others ?? 1;
@@ -666,70 +666,73 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       inside = createInsideParts({ engine, scene, material: indoor, order: orders.of(indoor) ?? DRAW_ORDER.scenery, textured: wearsTextures, ground, detail: low ? "low" : "full", uploads: host.uploads, through: roomsThrough === null ? null : { material: roomsThrough, order: orders.of(roomsThrough) ?? DRAW_ORDER.scenery }, interior });
       lamps = lampSites(ground);
       lampMax = low ? LOW_LAMPS : MAX_LAMPS;
-      const roomers = peopleFor(plan);
-      const outside = outdoorPeopleFor(plan, ground.anchor);
-      const placedBare: PlacedPerson[] = [
-        ...roomers.map((person) => ({ person, at: personWorld(ground, plan, person), hours: person.hours, outdoor: false, held: heldBy(person.activity, tradeAt(plan, person.building, person.unit)), venue: venueOfTrade(tradeAt(plan, person.building, person.unit)) })),
-        // Two who stand together outside are each other's partner, by their places in this list.
-        ...outside.map((person) => ({ person, at: outdoorWorld(ground, person), hours: person.hours, outdoor: true, held: heldBy(person.activity, tradeAt(plan, person.building, person.unit)), venue: venueOfReason(person.reason), ...(person.partner < 0 ? {} : { partner: roomers.length + person.partner }) })),
-        // The copies of the three rooms' people in the hidden rooms, shown only to a player in that room.
-        ...insidePeople(ground),
-      ];
-      // In a room, two near each other are together (`pairUp`): the ones at one table, side by side at the bar.
-      const together = pairUp(placedBare.map((p, i) => ({ x: p.at.x, z: p.at.z, group: p.outdoor ? `o${i}` : `${p.room ?? 0}:${Math.round(p.at.y * 4)}:${(p.person as { building?: number }).building ?? -1}:${(p.person as { unit?: number }).unit ?? -1}` })));
-      // A room's people talk of what the room is (its copy's as the room's own do).
-      const venued = (p: PlacedPerson): PlacedPerson => {
-        if (p.venue !== undefined) return p;
-        const of = p.person as { building?: number; unit?: number };
-        return of.building === undefined || of.unit === undefined ? p : { ...p, venue: venueOfTrade(tradeAt(plan, of.building, of.unit)) };
-      };
-      const placed = placedBare.map((p, i): PlacedPerson => venued(p.outdoor || (together[i] as number) < 0 ? p : { ...p, partner: together[i] as number }));
-      const walkCap = walkCapacity(openDowntownUnits(plan));
-      // The soft dark under each person shown (`peopleShade.ts`): one draw, written by the people's part with the set it shows and each frame for the walkers; not on the low tier.
-      const shade = low ? undefined : createPeopleShade({ engine, scene, air, ahead, aheadUnits: SHADE_AHEAD_UNITS, order: SHADE_ORDER + 0.5 }, placed.length + walkCap);
-      // The ground one outside stands on, as `outdoorWorld` has it: one moved off their place is stood on it where they now are, and what they say is over their head there.
-      const standAt = (x: number, z: number): number => Math.max(ground.heightAt(x, z), ground.deckAt(x, z));
-      react.ground = standAt;
-      people = createPeopleParts(
-        { engine, scene, air, clock: skinClock, uploads: host.uploads, eye: host.pose, low, groundAt: standAt, ...(shade === undefined ? {} : { shade }) },
-        placed,
-        {
-          cap: walkCap, get: () => walkerList,
-          // Where a walker is, by their own clock (`walkerTime.ts`: one the player has stopped is late). A door hides them by the day's clock: one who
-          // comes to their door late finds it shut, and is gone at its threshold.
-          at: (w, hour) => {
-            const own = walkerHour(walkerTimes, w.id, hour);
-            const along = alongAt(w, own);
-            if (along < 0) {
-              walkerDone(walkerTimes, w.id);
-              return null;
-            }
-            return doors !== null && hiddenByDoor(doors, w, along, hour) ? null : walkerWorld(ground, w, own);
-          },
-          along: (w, hour) => alongAt(w, walkerHour(walkerTimes, w.id, hour)),
-          still: (w) => walkerStill(walkerTimes, w.id),
-        },
-      );
-      people.setHour(shownHour);
-      people.setInside(whereNow);
-      people.setNudge((key, yaw, out) => nudgeOf(react, key, yaw, out));
-      people.setShield((key) => shieldOf(dazzle, key));
-      {
-        const job = walkerJob(plan, ground.anchor);
-        const slice = (): void => {
-          if (disposed) return;
-          const until = performance.now() + WALK_SLICE_MS;
-          while (performance.now() < until) {
-            const step = job.next();
-            if (step.done === true) {
-              walkerList = step.value;
-              doors = low ? null : doorsFor(plan, ground.anchor, walkerList);
-              return;
-            }
-          }
-          setTimeout(slice, 0);
+      // The people and the walkers: none where the town is asked for none (the cold open's empty streets).
+      if (opts.people !== false) {
+        const roomers = peopleFor(plan);
+        const outside = outdoorPeopleFor(plan, ground.anchor);
+        const placedBare: PlacedPerson[] = [
+          ...roomers.map((person) => ({ person, at: personWorld(ground, plan, person), hours: person.hours, outdoor: false, held: heldBy(person.activity, tradeAt(plan, person.building, person.unit)), venue: venueOfTrade(tradeAt(plan, person.building, person.unit)) })),
+          // Two who stand together outside are each other's partner, by their places in this list.
+          ...outside.map((person) => ({ person, at: outdoorWorld(ground, person), hours: person.hours, outdoor: true, held: heldBy(person.activity, tradeAt(plan, person.building, person.unit)), venue: venueOfReason(person.reason), ...(person.partner < 0 ? {} : { partner: roomers.length + person.partner }) })),
+          // The copies of the three rooms' people in the hidden rooms, shown only to a player in that room.
+          ...insidePeople(ground),
+        ];
+        // In a room, two near each other are together (`pairUp`): the ones at one table, side by side at the bar.
+        const together = pairUp(placedBare.map((p, i) => ({ x: p.at.x, z: p.at.z, group: p.outdoor ? `o${i}` : `${p.room ?? 0}:${Math.round(p.at.y * 4)}:${(p.person as { building?: number }).building ?? -1}:${(p.person as { unit?: number }).unit ?? -1}` })));
+        // A room's people talk of what the room is (its copy's as the room's own do).
+        const venued = (p: PlacedPerson): PlacedPerson => {
+          if (p.venue !== undefined) return p;
+          const of = p.person as { building?: number; unit?: number };
+          return of.building === undefined || of.unit === undefined ? p : { ...p, venue: venueOfTrade(tradeAt(plan, of.building, of.unit)) };
         };
-        setTimeout(slice, 0);
+        const placed = placedBare.map((p, i): PlacedPerson => venued(p.outdoor || (together[i] as number) < 0 ? p : { ...p, partner: together[i] as number }));
+        const walkCap = walkCapacity(openDowntownUnits(plan));
+        // The soft dark under each person shown (`peopleShade.ts`): one draw, written by the people's part with the set it shows and each frame for the walkers; not on the low tier.
+        const shade = low ? undefined : createPeopleShade({ engine, scene, air, ahead, aheadUnits: SHADE_AHEAD_UNITS, order: SHADE_ORDER + 0.5 }, placed.length + walkCap);
+        // The ground one outside stands on, as `outdoorWorld` has it: one moved off their place is stood on it where they now are, and what they say is over their head there.
+        const standAt = (x: number, z: number): number => Math.max(ground.heightAt(x, z), ground.deckAt(x, z));
+        react.ground = standAt;
+        people = createPeopleParts(
+          { engine, scene, air, clock: skinClock, uploads: host.uploads, eye: host.pose, low, groundAt: standAt, ...(shade === undefined ? {} : { shade }) },
+          placed,
+          {
+            cap: walkCap, get: () => walkerList,
+            // Where a walker is, by their own clock (`walkerTime.ts`: one the player has stopped is late). A door hides them by the day's clock: one who
+            // comes to their door late finds it shut, and is gone at its threshold.
+            at: (w, hour) => {
+              const own = walkerHour(walkerTimes, w.id, hour);
+              const along = alongAt(w, own);
+              if (along < 0) {
+                walkerDone(walkerTimes, w.id);
+                return null;
+              }
+              return doors !== null && hiddenByDoor(doors, w, along, hour) ? null : walkerWorld(ground, w, own);
+            },
+            along: (w, hour) => alongAt(w, walkerHour(walkerTimes, w.id, hour)),
+            still: (w) => walkerStill(walkerTimes, w.id),
+          },
+        );
+        people.setHour(shownHour);
+        people.setInside(whereNow);
+        people.setNudge((key, yaw, out) => nudgeOf(react, key, yaw, out));
+        people.setShield((key) => shieldOf(dazzle, key));
+        {
+          const job = walkerJob(plan, ground.anchor);
+          const slice = (): void => {
+            if (disposed) return;
+            const until = performance.now() + WALK_SLICE_MS;
+            while (performance.now() < until) {
+              const step = job.next();
+              if (step.done === true) {
+                walkerList = step.value;
+                doors = low ? null : doorsFor(plan, ground.anchor, walkerList);
+                return;
+              }
+            }
+            setTimeout(slice, 0);
+          };
+          setTimeout(slice, 0);
+        }
       }
 
       // The paint surface and its pixels are this function's alone: they are let go when it returns.
