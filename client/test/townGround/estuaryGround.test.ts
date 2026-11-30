@@ -6,9 +6,11 @@
  */
 import { describe, expect, it } from "vitest";
 import "../../src/terrain.js";
-import { coastGround, roadCorridorOverD, roadFrameAt, valleyGroundAt, valleyGroundOver, valleyPadOver } from "@csarkosh/engine/sim/olympic";
+import { COVE_Z, coastGround, inlandRoadAt, roadCorridorOverD, roadFrameAt, valleyGroundAt, valleyGroundOver, valleyPadOver } from "@csarkosh/engine/sim/olympic";
 import { terrainVariant } from "@csarkosh/engine/sim/terrain";
-import { DRY_BLEND, ESTUARY_WINDOW, FLOOR_FOOT_BLEND, FLOOR_U_TO, estuaryGroundOf, estuaryWindowInto } from "../../src/sim/town/estuaryGround.js";
+import { DRY_BLEND, ESTUARY_WINDOW, FLOOR_FAR_FROM, FLOOR_FAR_TO, FLOOR_U_FROM, FLOOR_U_TO, estuaryGroundOf, estuaryWindowInto } from "../../src/sim/town/estuaryGround.js";
+import { PLANE_FLAT, PLANE_HILL_BLEND } from "../../src/sim/town/estuaryPlane.js";
+import { padsOf } from "../../src/sim/town/estuaryPads.js";
 import { fillWindowD } from "../../src/sim/town/fill.js";
 import { townGroundD } from "../../src/sim/town/ground.js";
 import { shapeD } from "../../src/sim/town/place.js";
@@ -50,13 +52,15 @@ describe("the estuary's windows", () => {
       const site = siteFor(seed);
       const e = site.estuary!;
       for (let k = 0; k < 400; k++) {
-        const xf = e.x0 - 120 + rnd() * (estuaryEnd(e) - e.x0 + 100);
+        // (Restated for the estuary plane: the valley window falls over `FLOOR_FAR_FROM` to `FLOOR_FAR_TO` beyond the farthest foot, and rises over `FLOOR_U_FROM` to `FLOOR_U_TO` inland of the highway.)
+        const xf = k % 4 === 3 ? e.x0 + FLOOR_U_FROM + rnd() * (FLOOR_U_TO - FLOOR_U_FROM + 20) : e.x0 - 120 + rnd() * (estuaryEnd(e) - e.x0 + 100);
         const bank = rnd() < 0.5 ? 1 : -1;
         const i = Math.max(0, Math.min(e.waterN.length - 1, Math.floor((xf - e.x0) / e.step)));
         const edge = bank === 1 ? e.topN[i]! : -e.topS[i]!;
         const foot = bank === 1 ? e.footN[i]! : -e.footS[i]!;
-        // Across the bank's top and the dry blend, across the floor's blend before the foot, and anywhere between.
-        const d = k % 3 === 0 ? edge - 6 + rnd() * (DRY_BLEND + 12) : k % 3 === 1 ? foot - FLOOR_FOOT_BLEND - 10 + rnd() * (FLOOR_FOOT_BLEND + 20) : rnd() * foot;
+        // Across the bank's top and the dry blend, across the valley window's fall beyond the farthest foot, across its rise by the highway, and anywhere between.
+        void foot;
+        const d = k % 4 === 0 ? edge - 6 + rnd() * (DRY_BLEND + 12) : k % 4 === 1 ? estuaryGroundOf(site)!.footMax + FLOOR_FAR_FROM - 10 + rnd() * (FLOOR_FAR_TO - FLOOR_FAR_FROM + 20) : rnd() * (estuaryGroundOf(site)!.footMax + 100);
         const x = site.anchor.x + xf;
         const z = site.anchor.z + bank * d;
         const w = windowAt(seed, x, z);
@@ -101,10 +105,10 @@ describe("the estuary's windows", () => {
         const xf = e.x0 + i * e.step;
         // On the water, and the bank's top: no plane.
         for (const z of [(e.waterN[i]! + e.waterS[i]!) / 2, e.waterN[i]! + 2, e.waterS[i]! - 2]) expect(windowAt(seed, site.anchor.x + xf, site.anchor.z + z).v, `seed ${seed} station ${i} z ${z}`).toBe(0);
-        // Beyond the dry blend and far inland of the highway on the flats (well inside the foot): the floor window has the plane's weight at 0.
+        // Beyond the dry blend and far inland of the highway in the valley (on the flats and on the hill to the farthest foot): the valley window has the coast's plane's weight at 0.
         if (xf > FLOOR_U_TO + 60) {
           const z = e.topN[i]! + DRY_BLEND + 40;
-          if (z < e.footN[i]! - FLOOR_FOOT_BLEND - 20) expect(windowAt(seed, site.anchor.x + xf, site.anchor.z + z).v, `seed ${seed} station ${i} flats`).toBe(0);
+          if (z < g.footMax) expect(windowAt(seed, site.anchor.x + xf, site.anchor.z + z).v, `seed ${seed} station ${i} flats`).toBe(0);
         }
       }
       // Seaward of the narrows, the channel: 0 within the channel's reach and its bank; the open beach beyond (north and south of the cove) 1.
@@ -114,30 +118,37 @@ describe("the estuary's windows", () => {
         expect(windowAt(seed, site.anchor.x + x, site.anchor.z + 300).v, `seed ${seed} the open beach at ${x}`).toBe(1);
         expect(windowAt(seed, site.anchor.x + x, site.anchor.z - 300).v, `seed ${seed} the open beach at ${x}`).toBe(1);
       }
-      // On the hill beyond the floor's foot, and the open coast far up and down it: 1.
-      expect(windowAt(seed, site.anchor.x + 300, site.anchor.z + g.footMax + 100).v).toBe(1);
-      expect(windowAt(seed, site.anchor.x + 300, site.anchor.z - g.footMax - 100).v).toBe(1);
+      // On the hill beyond the valley's window (the farthest foot and `FLOOR_FAR_TO`), and the open coast far up and down it: 1.
+      expect(windowAt(seed, site.anchor.x + 300, site.anchor.z + g.footMax + FLOOR_FAR_TO).v).toBe(1);
+      expect(windowAt(seed, site.anchor.x + 300, site.anchor.z - g.footMax - FLOOR_FAR_TO).v).toBe(1);
       expect(windowAt(seed, site.anchor.x + 300, site.anchor.z + 4000).v).toBe(1);
     }
   });
 });
 
 describe("the made ground on the estuary", () => {
-  it("keeps the valley's own ground on the flats: the town's ground is the base itself, whatever the plan's cover", () => {
+  it("keeps the valley's own ground beyond the estuary plane's band: the town's ground is the base itself on the other bank (but where a pad stands) and on the hill beyond the road's, whatever the plan's cover", () => {
     let checked = 0;
     for (const seed of ALL.slice(0, 12)) {
       const site = siteFor(seed);
       const e = site.estuary!;
+      const pads = padsOf(seed, planFor(seed), site);
       for (let i = 8; i < e.waterN.length - 30; i += 3) {
         const xf = e.x0 + i * e.step;
         if (xf < FLOOR_U_TO + 80) continue;
         for (const bank of [1, -1] as const) {
           const top = bank === 1 ? e.topN[i]! : -e.topS[i]!;
           const foot = bank === 1 ? e.footN[i]! : -e.footS[i]!;
-          for (const d of [top + DRY_BLEND + 30, (top + foot) / 2]) {
-            if (d > foot - FLOOR_FOOT_BLEND - 30) continue;
+          // (Restated for the estuary plane: on the road's bank the plane stands from the water to the road's hill beyond its level strip; the hill's own is the valley's. The other bank is the valley's, but where a pad stands.)
+          const roadBank = bank === e.road.side;
+          const r = inlandRoadAt(seed, 0, site.anchor.x + xf);
+          const rd = r === null ? 0 : (r.centreZ - COVE_Z - e.axisZ) * e.road.side;
+          const ds = roadBank ? [rd + PLANE_FLAT + PLANE_HILL_BLEND + 6] : [top + DRY_BLEND + 30, (top + foot) / 2];
+          for (const d of ds) {
+            if (d > foot - FLOOR_FAR_FROM - 30 && !roadBank) continue;
             const x = site.anchor.x + xf;
             const z = site.anchor.z + bank * d;
+            if (pads.some((p) => xf > p.box.x0 && xf < p.box.x1 && bank * d > p.box.z0 && bank * d < p.box.z1)) continue;
             const c = coastGround(seed, x, z);
             const base = valleyGroundOver(seed, x, z, c.u, c.uDz, c.ground);
             expect(townGroundD(seed, x, z, c.u, c.uDz, base), `seed ${seed} at ${xf}, ${bank * d}`).toBe(base);

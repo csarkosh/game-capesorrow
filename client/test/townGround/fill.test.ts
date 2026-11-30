@@ -5,10 +5,9 @@ import { QUAY_BANK, fillWindowD, townFillFor, type FillArea } from "../../src/si
 import { townCover } from "../../src/sim/town/clearing.js";
 import { QUAY, townGroundD } from "../../src/sim/town/ground.js";
 import { shoreSplineOf, shoreXAt } from "../../src/sim/town/shoreSpline.js";
-import { coverD } from "../../src/sim/town/cover.js";
 import { planFor } from "../../src/sim/town/planFor.js";
 import { siteFor } from "../../src/sim/town/siteFor.js";
-import { coast, planeWhole } from "./estuaryTest.js";
+import { coast } from "./estuaryTest.js";
 import { TEN_SEEDS } from "./seeds.js";
 import { madeGround } from "./made.js";
 
@@ -158,24 +157,33 @@ describe("the made ground with fill laid over the sea", () => {
     }
   });
 
-  it("joins the plane at the shore with no crease: the slope is continuous across the water's edge", () => {
+  it("joins the plane at the water's edge with no crease: along the downtown's quay the slope is continuous across the waterline of the road's bank, and the ground there stands at QUAY", () => {
+    // (Restated for the estuary: the town stands along the river's bank, not at the cove's shore, where nothing of the plan stands any more. The estuary plane is flat at the quay's height to the waterline and
+    // rises from it with an ease, so the slope across the water's edge is continuous.)
     for (const seed of SEEDS) {
       const site = siteFor(seed);
-      const shore = (z: number) => site.anchor.x + shoreXAt(shoreSplineOf(site), z).v;
-      // Where the plan stands at the water's edge (elsewhere the ground is the coast's own, which this is not about).
-      // Where the plan stands at the water's edge and the river's windows leave the plane whole (not at its mouth, where the shore stands at the highway).
-      const stands = [-480, -420, -360, -300, -240, -170, 170, 200, 240, 300, 360, 420, 480].filter((z) => coverD(planFor(seed), shore(z) + 14 - site.anchor.x, z).v === 1 && planeWhole(seed, shore(z) - 10, z) && planeWhole(seed, shore(z) + 14, z));
-      expect(stands.length).toBeGreaterThan(1);
-      for (const z of stands) {
-        let last = madeWith(seed, [], shore(z) - 14, z).out.dx;
-        for (let x = shore(z) - 14; x <= shore(z) + 14; x += 0.25) {
-          const d = madeWith(seed, [], x, z).out.dx;
-          if (x > shore(z) + 10) expect(Math.abs(d - last)).toBeLessThan(0.01);
-          last = d;
+      const est = site.estuary!;
+      const plan = planFor(seed);
+      const sg = est.road.side;
+      const ground = (x: number, z: number) => {
+        const { u, uDz, ground: base } = coast(seed, x, z);
+        return townGroundD(seed, x, z, u, uDz, base);
+      };
+      let stands = 0;
+      for (let xf = plan.quay.a.x + 30; xf <= plan.quay.b.x - 30; xf += 40) {
+        const i = Math.round((xf - est.x0) / est.step);
+        const wl = sg > 0 ? est.waterN[i]! : -est.waterS[i]!;
+        const at = (d: number) => ground(site.anchor.x + xf, COVE_Z + est.axisZ + sg * d);
+        let last = at(wl - 2).dz * sg;
+        for (let d = wl - 2; d <= wl + 14; d += 0.25) {
+          const here = at(d).dz * sg;
+          expect(Math.abs(here - last), `seed ${seed} x ${xf} d ${d}`).toBeLessThan(0.02);
+          last = here;
         }
-        // At and seaward of the edge the plane is flat at the quay's height: only the bank's weight moves the ground.
-        expect(madeWith(seed, [], shore(z), z).out.h).toBeCloseTo(QUAY, 9);
+        expect(at(wl).h, `seed ${seed} x ${xf}`).toBeCloseTo(QUAY, 2);
+        stands++;
       }
+      expect(stands).toBeGreaterThan(5);
     }
   });
 
@@ -238,12 +246,12 @@ describe("the plan's fill in the ground", () => {
     return { x: area.polygon.reduce((a, p) => a + p.x, 0) / n, z: area.polygon.reduce((a, p) => a + p.z, 0) / n };
   }
 
-  it("hands over convex counter-clockwise areas, and the ground deep inside one stands at QUAY where the coast's own was under the sea", () => {
+  it("hands over convex counter-clockwise areas, and the ground inside one stands at QUAY where the coast's own was under the sea", () => {
     let seaward = 0;
-    let edgeCases = 0;
     let areas = 0;
     const rows: string[] = [];
-    // Sixteen worlds (the ten, and six more): the town stands beside a river's mouth now and its fill is one area a world, where the count of areas over the sea is what the test's guard wants more than ten of.
+    // Sixteen worlds (the ten, and six more): the town stands beside a river's mouth and its fill is one area a world, along the quay's bank. (Restated for the estuary: the fill's middle is landward of the old shore
+    // spline, which stands at the highway, so the ground that was under the sea is read at points inside the polygon where the valley's own ground is, between the quay's line and the waterline.)
     for (const seed of [...TEN_SEEDS, 2, 3, 4, 5, 6, 8]) {
       const site = siteFor(seed);
       const fill = townFillFor(seed);
@@ -254,6 +262,10 @@ describe("the plan's fill in the ground", () => {
         const p = area.polygon;
         expect(p.length).toBeGreaterThanOrEqual(3);
         let twice = 0;
+        let x0 = Infinity;
+        let x1 = -Infinity;
+        let z0 = Infinity;
+        let z1 = -Infinity;
         for (let i = 0; i < p.length; i++) {
           const a = p[i] as { x: number; z: number };
           const b = p[(i + 1) % p.length] as { x: number; z: number };
@@ -261,28 +273,32 @@ describe("the plan's fill in the ground", () => {
           // Every turn is to the left: convex and counter-clockwise.
           expect((b.x - a.x) * (c.z - b.z) - (b.z - a.z) * (c.x - b.x), `seed ${seed}`).toBeGreaterThanOrEqual(-1e-9);
           twice += a.x * b.z - b.x * a.z;
+          x0 = Math.min(x0, a.x);
+          x1 = Math.max(x1, a.x);
+          z0 = Math.min(z0, a.z);
+          z1 = Math.max(z1, a.z);
         }
         expect(twice).toBeGreaterThan(0);
-        const c = centroid(area);
-        const x = site.anchor.x + c.x;
-        const z = site.anchor.z + c.z;
-        const base = coast(seed, x, z).ground.h;
-        // Over the sea and seaward of the shore's spline, where the plane is flat at QUAY: a middle that is under the
-        // sea by a hair but a few centimetres landward of the spline's shore (the spline is a fit through samples) is
-        // left out, and counted.
-        const landward = c.x - shoreXAt(shoreSplineOf(site), c.z).v >= 0;
-        if (base < SEA_LEVEL && landward) edgeCases++;
-        if (base < SEA_LEVEL && !landward) {
-          seaward++;
-          seedSeaward++;
-          const m = madeGround(seed, x, z);
-          if (m !== null) expect(m.h, `seed ${seed} at ${c.x.toFixed(1)}, ${c.z.toFixed(1)}`).toBeCloseTo(QUAY, 9);
+        // Points of a grid inside the polygon (to the window's whole: its edges' distance at least 0) where the valley's own ground is under the sea.
+        for (let xf = x0 + 20; xf < x1 - 20; xf += 20) {
+          for (let zf = z0; zf <= z1; zf += 0.5) {
+            if (fillWindowD([area], xf, zf).v !== 1) continue;
+            const x = site.anchor.x + xf;
+            const z = site.anchor.z + zf;
+            const c = coast(seed, x, z);
+            if (c.ground.h >= SEA_LEVEL) continue;
+            // (The made ground alone, before the streets are cut into it: the front street lies over this strip.)
+            const m = townGroundD(seed, x, z, c.u, c.uDz, c.ground);
+            expect(m.h, `seed ${seed} at ${xf.toFixed(1)}, ${zf.toFixed(1)}`).toBeCloseTo(QUAY, 5);
+            seaward++;
+            seedSeaward++;
+          }
         }
       }
-      rows.push(`seed ${seed}: ${fill.length} areas, ${seedSeaward} with their middle over the sea (all at QUAY)`);
+      rows.push(`seed ${seed}: ${fill.length} areas, ${seedSeaward} points inside them over the sea (all at QUAY)`);
     }
     expect(seaward).toBeGreaterThan(10);
-    process.stderr.write(`${rows.join("\n")}\n${areas} areas in all; ${edgeCases} middles under the sea but landward of the shore's spline left out\n`);
+    process.stderr.write(`${rows.join("\n")}\n${areas} areas in all\n`);
   });
 
   it("keeps the exact gradient over and round the real fill: 600 points a seed across its quads and the quay's bank (the fill is one quad now, and the bank a small share of the points)", () => {

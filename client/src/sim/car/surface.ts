@@ -1,6 +1,6 @@
 /**
  * What a wheel runs on at a place in the world: the one question the car's top speed and grip are answered from.
- * First match wins: a deck stands here (paved); within the highway's bed of its centre (paved); within half the
+ * First match wins: a deck stands here (paved); within the highway's bed of its centre (paved); within the road inland's bed (paved); within half the
  * roadway of a street's centre line (paved for a main street, street, avenue, highway and wharf; gravel for an alley;
  * a stair and a rail are no road); within half the width of a road out, the surface of the nearer end of the segment
  * (paved, gravel or two wheel tracks); inside a paved ground polygon (gravel on the dock end, the mill's site and the
@@ -12,7 +12,7 @@
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max` only, and the cache is only a lookup.
  */
-import { roadCenterX } from "@csarkosh/engine/sim/olympic";
+import { inlandRoadFrameAt, roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { onSpan } from "../town/bridgeDeck.js";
 import { deckTopAt } from "../town/decks.js";
@@ -171,6 +171,9 @@ function dist2(x: number, z: number, ax: number, az: number, bx: number, bz: num
 export function surfaceAt(worldSeed: number, x: number, z: number): Surface {
   if (deckTopAt(worldSeed, x, z) !== null) return PAVED;
   if (abs(x - roadCenterX(worldSeed, z)) <= ROAD_BED_HALF) return PAVED;
+  // The road inland's bed, in the town and out (the engine's road, which the game paves: `inlandRoadCells.ts`).
+  const inland = inlandRoadFrameAt(worldSeed, x, z);
+  if (inland !== null && abs(inland.u) <= ROAD_BED_HALF) return PAVED;
   // The highway bridge's sidewalks, beside the bed (`bridgeDeck.ts`).
   if (onSpan(worldSeed, x, z)) return PAVED;
   const g = surfaceGrid(worldSeed);

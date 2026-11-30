@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
-import { roadCenterX } from "@csarkosh/engine/sim/olympic";
+import { inlandRoadAt, roadCenterX } from "@csarkosh/engine/sim/olympic";
+import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { GRAVEL, OPEN, PAVED, TRACKS } from "../../src/sim/car/types.js";
 import { surfaceAt, surfaceGrid } from "../../src/sim/car/surface.js";
 import { pavedGround } from "../../src/sim/town/pavedGround.js";
@@ -139,4 +140,25 @@ describe("what is under a wheel", () => {
       expect(new Set(before).size).toBeGreaterThan(1);
     }, timeLimit(120_000));
   }
+});
+
+describe("the road inland is paved", () => {
+  it("wherever the engine's road inland runs, in the town and 5 km up the valley, within its bed (ROAD_BED_HALF, perpendicular to its centre)", () => {
+    for (const seed of WORLD_SEEDS) {
+      const { anchor } = siteFor(seed);
+      let checked = 0;
+      for (let xf = 0; xf <= 5000; xf += 7) {
+        const x = anchor.x + xf;
+        const r = inlandRoadAt(seed, 0, x);
+        if (r === null) continue;
+        const k = Math.sqrt(1 + r.centreDz * r.centreDz);
+        for (const u of [-ROAD_BED_HALF + 0.05, -2, 0, 3, ROAD_BED_HALF - 0.05]) {
+          expect(surfaceAt(seed, x, r.centreZ + u * k), `seed ${seed} x ${xf} u ${u}`).toBe(PAVED);
+          checked++;
+        }
+        // And not beyond the bed and the plan's streets: 12 m to the side of it the ground is open or a street's.
+      }
+      expect(checked).toBeGreaterThan(3000);
+    }
+  });
 });

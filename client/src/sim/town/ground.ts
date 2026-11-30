@@ -15,7 +15,9 @@
 import { COVE_Z, roadCenterX, roadGradeAt } from "@csarkosh/engine/sim/olympic";
 import type { TerrainSample } from "@csarkosh/engine/sim/terrain";
 import { fbm2d } from "@csarkosh/engine/sim/field";
-import { ESTUARY_GROUND_TUNABLES, ESTUARY_WINDOW, estuaryGroundOf, estuaryWindowInto, type EstuaryGround } from "./estuaryGround.js";
+import { ESTUARY_D, ESTUARY_DP, ESTUARY_F, ESTUARY_GROUND_TUNABLES, estuaryGroundOf, estuaryWindowInto, type EstuaryGround } from "./estuaryGround.js";
+import { PLANE_AT, PLANE_TUNABLES, RELIEF_ROAD_FROM, RELIEF_ROAD_TO, estuaryPlaneInto } from "./estuaryPlane.js";
+import { PADS_TUNABLES, padsOf, padWindowInto, PAD_AT, type Pad } from "./estuaryPads.js";
 import { COVER, COVER_FADE, COVER_HOLD, COVER_OUT_FADE, COVER_OUT_HOLD, COVER_SPUR_FADE, COVER_SPUR_HOLD, coverInto } from "./cover.js";
 import { FILL, QUAY_BANK, STEP, fillWindowInto, smootherstepD, smootherstepInto, type FillArea } from "./fill.js";
 import { QUAY_HEIGHT, RELIEF_LIMIT } from "./levels.js";
@@ -194,13 +196,20 @@ function footInto(y: number): void {
 }
 
 /** On a river's estuary the fill along the quay rises from the quay's height to the flats' by this much, over this many metres landward of the quay's line (`townGroundInto`). */
+export const FILL_LIP = 5;
+/** Under the apron's deck the fill sags from the quay's height by `APRON_SAG` metres between `SAG_FROM` and `SAG_TO` metres seaward of the quay's line, so the engine's mesh, which stands over a drop's lip by up to 0.4 m, stays under the deck (`DECK_TOP`, 10 cm over the quay). */
+export const APRON_SAG = 0.55;
+export const SAG_FROM = 0.5;
+export const SAG_TO = 4.5;
 export const ESTUARY_FILL_RISE = 1.5;
 export const ESTUARY_FILL_OVER = 19;
 
 /** What the made ground declares of itself for the level id: every constant that shapes it. */
 export const GROUND_TUNABLES: Readonly<Record<string, number>> = {
-  TOWN_GROUND: 12,
+  TOWN_GROUND: 13,
   ...ESTUARY_GROUND_TUNABLES,
+  ...PLANE_TUNABLES,
+  ...PADS_TUNABLES,
   QUAY,
   ESTUARY_FILL_RISE,
   ESTUARY_FILL_OVER,
@@ -214,6 +223,10 @@ export const GROUND_TUNABLES: Readonly<Record<string, number>> = {
   HILL_EXTRA,
   FAR_FROM,
   FAR_SPAN,
+  FILL_LIP,
+  APRON_SAG,
+  SAG_FROM,
+  SAG_TO,
   QUAY_JOIN,
   QUAY_BANK,
   COVER_HOLD,
@@ -244,11 +257,40 @@ export const GROUND_TUNABLES: Readonly<Record<string, number>> = {
 };
 
 /** What a seed's ground reads at every sample, found once: the plan, the site, the shore's spline, and the box the plan's fill lies in (its bank included). */
-type Context = { plan: TownPlan; site: TownSite; spline: ShoreSpline; fillBox: { x0: number; z0: number; x1: number; z1: number }; est: EstuaryGround | null };
+type Context = { plan: TownPlan; site: TownSite; spline: ShoreSpline; fill: readonly FillArea[]; fillBox: { x0: number; z0: number; x1: number; z1: number }; est: EstuaryGround | null; pads: readonly Pad[] };
 
 const CONTEXTS = new Map<number, Context>();
 
 const NO_FILL: readonly FillArea[] = [];
+
+/**
+ * The plan's fill as the ground reads it: on a river's estuary the quay's line is where the front street's surface ends, and the fill's own bank (6 m of fall to the sea floor) began there, so the engine's mesh, which is
+ * an upper envelope of its field, stood over the street's edge along the whole length of the quay (the lip of a drop its 2 m rings cannot hold down). The fill's seaward edge is therefore taken `FILL_LIP` metres out under the
+ * apron's deck, which stands over it (nothing shows of it), and the bank begins beyond the street's surface. Where the plan has no estuary the fill is the plan's.
+ */
+const LIFTED = new WeakMap<TownPlan, readonly FillArea[]>();
+function liftedFill(plan: TownPlan): readonly FillArea[] {
+  const hit = LIFTED.get(plan);
+  if (hit !== undefined) return hit;
+  let out: readonly FillArea[] = plan.fill;
+  if (plan.quays.length > 0 && plan.fill.length > 0 && planIsEstuary(plan)) {
+    const sx = plan.quay.seaward.x;
+    const sz = plan.quay.seaward.z;
+    out = plan.fill.map((area) => {
+      let top = -Infinity;
+      for (const p of area.polygon) top = Math.max(top, p.x * sx + p.z * sz);
+      return { polygon: area.polygon.map((p) => (p.x * sx + p.z * sz >= top - 0.05 ? { x: p.x + sx * FILL_LIP, z: p.z + sz * FILL_LIP } : p)) };
+    });
+  }
+  LIFTED.set(plan, out);
+  return out;
+}
+
+/** Whether a plan was laid on an estuary (its streets include the road inland). */
+function planIsEstuary(plan: TownPlan): boolean {
+  for (const st of plan.streets) if (st.kind === "route") return true;
+  return false;
+}
 
 function contextOf(seed: number): Context {
   let c = CONTEXTS.get(seed);
@@ -259,7 +301,8 @@ function contextOf(seed: number): Context {
     let z0 = Infinity;
     let x1 = -Infinity;
     let z1 = -Infinity;
-    for (const area of plan.fill) {
+    const fill = liftedFill(plan);
+    for (const area of fill) {
       for (const p of area.polygon) {
         x0 = Math.min(x0, p.x - QUAY_BANK);
         z0 = Math.min(z0, p.z - QUAY_BANK);
@@ -267,7 +310,7 @@ function contextOf(seed: number): Context {
         z1 = Math.max(z1, p.z + QUAY_BANK);
       }
     }
-    c = { plan, site, spline: shoreSplineOf(site), fillBox: { x0, z0, x1, z1 }, est: estuaryGroundOf(site) };
+    c = { plan, site, spline: shoreSplineOf(site), fill, fillBox: { x0, z0, x1, z1 }, est: estuaryGroundOf(site), pads: padsOf(seed, plan, site) };
     CONTEXTS.set(seed, c);
   }
   return c;
@@ -440,7 +483,7 @@ export function townGroundInto(seed: number, x: number, z: number, u: number, uD
   const covDx = COVER.dx;
   const covDz = COVER.dz;
   // The plan's fill matters only near it: a point beyond its box is not asked.
-  const areas = fill ?? (xf < ctx.fillBox.x0 || xf > ctx.fillBox.x1 || zr < ctx.fillBox.z0 || zr > ctx.fillBox.z1 ? NO_FILL : ctx.plan.fill);
+  const areas = fill ?? (xf < ctx.fillBox.x0 || xf > ctx.fillBox.x1 || zr < ctx.fillBox.z0 || zr > ctx.fillBox.z1 ? NO_FILL : ctx.fill);
   if (covV === 0 && areas.length === 0) return false;
   shoreXAtInto(ctx.spline, zr);
   const shV = SHORE.v;
@@ -458,16 +501,52 @@ export function townGroundInto(seed: number, x: number, z: number, u: number, uD
   let fpV = 0;
   let fpDx = 0;
   let fpDz = 0;
+  const est = ctx.est;
+  // On a river's estuary (`estuaryGround.ts`, `estuaryPlane.ts`): `D`, the dry window (0 over the water, the banks and the channel), `F`, the valley window (1 inland of the highway in the valley, where the coast's plane does
+  // not stand), and the estuary plane's own band `E` (the road's bank, between the axis and the road's hill) with the plane's height.
+  let dV = 1;
+  let dDx = 0;
+  let dDz = 0;
+  let dpV = 1;
+  let dpDx = 0;
+  let dpDz = 0;
+  let fwV = 0;
+  let fwDx = 0;
+  let fwDz = 0;
+  let eV = 0;
+  let eDx = 0;
+  let eDz = 0;
+  let planeOk = false;
+  if (est !== null && (covV > 0 || areas.length > 0)) {
+    estuaryWindowInto(est, xf, zr, u, uDz);
+    dV = ESTUARY_D.v;
+    dDx = ESTUARY_D.dx;
+    dDz = ESTUARY_D.dz;
+    dpV = ESTUARY_DP.v;
+    dpDx = ESTUARY_DP.dx;
+    dpDz = ESTUARY_DP.dz;
+    fwV = ESTUARY_F.v;
+    fwDx = ESTUARY_F.dx;
+    fwDz = ESTUARY_F.dz;
+    if (fwV > 0 && estuaryPlaneInto(est, seed, x, xf, zr)) {
+      planeOk = true;
+      eV = PLANE_AT.e;
+      eDx = PLANE_AT.edx;
+      eDz = PLANE_AT.edz;
+    }
+  }
   if (covV > 0 && s > -bankFoot) {
     fpV = bankV * covV;
     fpDx = bankDx * covV + bankV * covDx;
     fpDz = bankDz * covV + bankV * covDz;
-    // Where the site has an estuary the plane stands neither over its water, banks and channel nor on the valley's floor (`estuaryGround.ts`).
-    if (ctx.est !== null && fpV > 0) {
-      estuaryWindowInto(ctx.est, xf, zr, u, uDz);
-      const mV = ESTUARY_WINDOW.v;
-      fpDx = fpDx * mV + fpV * ESTUARY_WINDOW.dx;
-      fpDz = fpDz * mV + fpV * ESTUARY_WINDOW.dz;
+    if (est !== null && fpV > 0) {
+      // The coast's plane stands only where the valley window is 0 (and then over the dry ground, `D`); the estuary plane where it is 1, in its band `E`, over the ground above the waterline (`Dp`): the weight is `(1 - F) D + F E Dp`.
+      const eDp = eV * dpV;
+      const mV = (1 - fwV) * dV + fwV * eDp;
+      const mDx = -fwDx * dV + (1 - fwV) * dDx + fwDx * eDp + fwV * (eDx * dpV + eV * dpDx);
+      const mDz = -fwDz * dV + (1 - fwV) * dDz + fwDz * eDp + fwV * (eDz * dpV + eV * dpDz);
+      fpDx = fpDx * mV + fpV * mDx;
+      fpDz = fpDz * mV + fpV * mDz;
       fpV *= mV;
     }
   }
@@ -486,26 +565,59 @@ export function townGroundInto(seed: number, x: number, z: number, u: number, uD
     wDx = (1 - fV) * fpDx + (1 - fpV) * fDx;
     wDz = (1 - fV) * fpDz + (1 - fpV) * fDz;
   }
-  if (wV === 0) return false;
+  if (wV === 0) {
+    if (ctx.pads.length === 0) return false;
+    GROUND.h = bh;
+    GROUND.dx = bdx;
+    GROUND.dz = bdz;
+    return padsInto(ctx.pads, xf, zr, dV, dDx, dDz);
+  }
 
-  if (!planeInto(seed, z, u, uDz, s, sz, shDz, shDz2)) return false;
+  // The coast's plane, where it stands (`planeInto` is false where the shore and the highway are too close for it).
+  const oldOk = planeInto(seed, z, u, uDz, s, sz, shDz, shDz2);
   let planeH = PLANE.h;
   let planeDx = PLANE.dx;
   let planeDz = PLANE.dz;
   const r = PLANE.r;
   const rDz = PLANE.rDz;
-  // On a river's estuary the plane climbs with the distance from the cove's shore, which is hundreds of metres away along the river: the fill along the quay is level at the quay's height instead (the made ground's
-  // `QUAY` over the water's edge, which the valley's flats, 3 to 4.5 m, meet within the fill's own bank), and the plane is the coast's only where the cover reaches the hill beyond the valley's floor.
-  if (ctx.est !== null && fV > 0 && fpV === 0) {
-    // Level at `QUAY` at the quay's line and rising to the flats' height (`ESTUARY_FILL_RISE` over the apron and the front street) at the fill's landward edge, so that the flats (3 to 4.5 m) meet it with no step.
-    const q = ctx.plan.quay;
-    const dLand = -((xf - q.a.x) * q.seaward.x + (zr - q.a.z) * q.seaward.z);
+  if (est !== null && fwV > 0) {
+    if (planeOk) {
+      // The estuary plane where the valley window is 1, the coast's where it is 0, and the two joined between: `P = Pold + F (Pest - Pold)`.
+      if (!oldOk) {
+        if (!(fwV >= 1)) return false;
+        planeH = PLANE_AT.h;
+        planeDx = PLANE_AT.dx;
+        planeDz = PLANE_AT.dz;
+      } else {
+        const diff = PLANE_AT.h - planeH;
+        planeDx += fwDx * diff + fwV * (PLANE_AT.dx - planeDx);
+        planeDz += fwDz * diff + fwV * (PLANE_AT.dz - planeDz);
+        planeH += fwV * diff;
+      }
+    } else if (!oldOk) return false;
+  } else if (!oldOk) return false;
+  // On a river's estuary the fill along a bank's quay that is not the road's bank has no estuary plane under it (the plane is the road bank's): it is level at the quay's height and rises to the flats' height (`ESTUARY_FILL_RISE`
+  // over `ESTUARY_FILL_OVER` metres from the quay's line), so that the flats (3 to 4.5 m) meet it with no step.
+  if (est !== null && fV > 0 && fpV === 0 && fwV > 0 && (!planeOk || (zr - est.axisZ) * est.roadSide < 0)) {
+    const quay = quayNear(ctx.plan, xf, zr);
+    const dLand = -((xf - quay.a.x) * quay.seaward.x + (zr - quay.a.z) * quay.seaward.z);
     smootherstepInto(0, ESTUARY_FILL_OVER, dLand);
     planeH = QUAY + ESTUARY_FILL_RISE * STEP.v;
-    planeDx = -ESTUARY_FILL_RISE * STEP.d * q.seaward.x;
-    planeDz = -ESTUARY_FILL_RISE * STEP.d * q.seaward.z;
+    planeDx = -ESTUARY_FILL_RISE * STEP.d * quay.seaward.x;
+    planeDz = -ESTUARY_FILL_RISE * STEP.d * quay.seaward.z;
   }
 
+  // Under the apron's deck, on an estuary's quay, the fill sags (`APRON_SAG`): the engine's mesh lifts over the lip of the drop beyond it.
+  if (fV > 0 && est !== null && fwV > 0) {
+    const quay = quayNear(ctx.plan, xf, zr);
+    const dSea = (xf - quay.a.x) * quay.seaward.x + (zr - quay.a.z) * quay.seaward.z;
+    if (dSea > SAG_FROM) {
+      smootherstepInto(SAG_FROM, SAG_TO, dSea);
+      planeH -= APRON_SAG * STEP.v;
+      planeDx -= APRON_SAG * STEP.d * quay.seaward.x;
+      planeDz -= APRON_SAG * STEP.d * quay.seaward.z;
+    }
+  }
   const gap = planeH - bh;
   let inside = gap;
   let insideDx = planeDx - bdx;
@@ -516,16 +628,36 @@ export function townGroundInto(seed: number, x: number, z: number, u: number, uD
   const rEff = 1 + ((r - 1) * span) / (span + (r - 1));
   const rEffDz = ((span * span) / ((span + (r - 1)) * (span + (r - 1)))) * rDz;
   reliefWindowInto(ctx.plan.quay, xf, zr, s / rEff, 1 / rEff, sz / rEff - (s * rEffDz) / (rEff * rEff), u, uDz, fV, fDx, fDz);
-  const kV = RELIEF.v;
-  const kDx = RELIEF.dx;
-  const kDz = RELIEF.dz;
+  let kV = RELIEF.v;
+  let kDx = RELIEF.dx;
+  let kDz = RELIEF.dz;
+  // Along the road inland the relief is shut: the plane is graded to the road, and the streets are cut into it (`RELIEF_ROAD_FROM` to `RELIEF_ROAD_TO` metres from its centre).
+  if (kV > 0 && planeOk && fwV > 0) {
+    const off = PLANE_AT.off < 0 ? -PLANE_AT.off : PLANE_AT.off;
+    const sgn = PLANE_AT.off < 0 ? -1 : 1;
+    smootherstepInto(RELIEF_ROAD_FROM, RELIEF_ROAD_TO, off);
+    const rwV = STEP.v;
+    const rwDx = STEP.d * sgn * PLANE_AT.offDx;
+    const rwDz = STEP.d * sgn * PLANE_AT.offDz;
+    // R = (1 - F) + F * rw
+    const rV = 1 - fwV + fwV * rwV;
+    const rDx = fwDx * (rwV - 1) + fwV * rwDx;
+    const rDz2 = fwDz * (rwV - 1) + fwV * rwDz;
+    kDx = kDx * rV + kV * rDx;
+    kDz = kDz * rV + kV * rDz2;
+    kV *= rV;
+  }
   if (kV > 0) {
     smootherstepInto(RELIEF_HILL_FROM, RELIEF_HILL_TO, u);
     const hillV = STEP.v;
     const hillD = STEP.d;
-    const share = RELIEF_FLATS + (RELIEF_HILL - RELIEF_FLATS) * hillV;
-    const shareDx = (RELIEF_HILL - RELIEF_FLATS) * hillD;
-    const shareDz = shareDx * uDz;
+    // In the valley the plane keeps none of the coast's own height over it either (`1 - F`): the flats are graded to the road, and the hill beyond is the valley's own.
+    const share0 = RELIEF_FLATS + (RELIEF_HILL - RELIEF_FLATS) * hillV;
+    const shareDx0 = (RELIEF_HILL - RELIEF_FLATS) * hillD;
+    const shareDz0 = shareDx0 * uDz;
+    const share = share0 * (1 - fwV);
+    const shareDx = shareDx0 * (1 - fwV) - share0 * fwDx;
+    const shareDz = shareDz0 * (1 - fwV) - share0 * fwDz;
     // The share kept, y = share * window * (base - plane), saturated at RELIEF_LIMIT.
     const kwV = kV * share;
     const kwDx = kDx * share + kV * shareDx;
@@ -543,9 +675,11 @@ export function townGroundInto(seed: number, x: number, z: number, u: number, uD
     const ampDx = (OWN_HILL - OWN_FLATS) * hillD;
     const ampDz = ampDx * uDz;
     const n = fbm2d(x / OWN_WAVE, z / OWN_WAVE, seed ^ OWN_SALT, OWN_OCTAVES);
-    const ownV = kV * amp * n.v;
-    const ownDx = (kDx * amp + kV * ampDx) * n.v + (kV * amp * n.dx) / OWN_WAVE;
-    const ownDz = (kDz * amp + kV * ampDz) * n.v + (kV * amp * n.dz) / OWN_WAVE;
+    // In the valley the town's own low relief is not laid (the valley's flats have their own, and the plane is graded to the road): it stands in the cove's and the coast's plane alone, by `1 - F`.
+    const ownK = 1 - fwV;
+    const ownV = ownK * kV * amp * n.v;
+    const ownDx = ownK * ((kDx * amp + kV * ampDx) * n.v + (kV * amp * n.dx) / OWN_WAVE) - fwDx * kV * amp * n.v;
+    const ownDz = ownK * ((kDz * amp + kV * ampDz) * n.v + (kV * amp * n.dz) / OWN_WAVE) - fwDz * kV * amp * n.v;
     inside += keptV + ownV;
     insideDx += keptD * yx + ownDx;
     insideDz += keptD * yz + ownDz;
@@ -553,7 +687,50 @@ export function townGroundInto(seed: number, x: number, z: number, u: number, uD
   GROUND.h = bh + wV * inside;
   GROUND.dx = bdx + wDx * inside + wV * insideDx;
   GROUND.dz = bdz + wDz * inside + wV * insideDz;
+  // The level pads of the working bank (the terminal's yard and the mill's site): each takes the ground to its own height over its polygon and falls to the ground beyond over `PAD_BANK` metres.
+  if (ctx.pads.length > 0) padsInto(ctx.pads, xf, zr, dV, dDx, dDz);
   return true;
+}
+
+/** The pads laid over `GROUND`, one after the other (they do not overlap), each by its window times the dry window `D` (a pad never stands over the water, the banks or the channel): `G + p (h - G)` with its partials. */
+function padsInto(pads: readonly Pad[], xf: number, zr: number, dV: number, dDx: number, dDz: number): boolean {
+  let any = false;
+  for (let k = 0; k < pads.length; k++) {
+    const pad = pads[k] as Pad;
+    padWindowInto(pad, xf, zr);
+    if (PAD_AT.v === 0) continue;
+    const pv = PAD_AT.v * dV;
+    if (pv === 0 && PAD_AT.dx * dV + PAD_AT.v * dDx === 0 && PAD_AT.dz * dV + PAD_AT.v * dDz === 0) continue;
+    any = true;
+    const pdx = PAD_AT.dx * dV + PAD_AT.v * dDx;
+    const pdz = PAD_AT.dz * dV + PAD_AT.v * dDz;
+    const gap = pad.h - GROUND.h;
+    GROUND.dx = (1 - pv) * GROUND.dx + pdx * gap;
+    GROUND.dz = (1 - pv) * GROUND.dz + pdz * gap;
+    GROUND.h += pv * gap;
+  }
+  return any;
+}
+
+/** The quay of the plan nearest a point of the site's frame (the downtown's first): what a fill off the road's bank rises from. */
+function quayNear(plan: TownPlan, xf: number, zr: number): TownPlan["quay"] {
+  let best = plan.quay;
+  let bestD = Infinity;
+  for (const q of plan.quays) {
+    const qx = q.b.x - q.a.x;
+    const qz = q.b.z - q.a.z;
+    const len2 = qx * qx + qz * qz;
+    let t = len2 > 0 ? ((xf - q.a.x) * qx + (zr - q.a.z) * qz) / len2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const ex = xf - (q.a.x + t * qx);
+    const ez = zr - (q.a.z + t * qz);
+    const d2 = ex * ex + ez * ez;
+    if (d2 < bestD) {
+      bestD = d2;
+      best = q;
+    }
+  }
+  return best;
 }
 
 /** The town's ground over the coast's (`base`), at a point whose offset from the highway is `u` (with its slope in z, `uDz`): the made ground, and `base` itself where the town does not reach (see `townGroundInto`). */

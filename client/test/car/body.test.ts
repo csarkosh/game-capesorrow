@@ -11,7 +11,7 @@ import { surfaceAt } from "../../src/sim/car/surface.js";
 import { CAR_CIRCLES, CAR_RADIUS, carEnv, driveCar, wheelPoints, type CarWorld } from "../../src/sim/car/body.js";
 import { touches } from "../../src/sim/car/knock.js";
 import { KNOCK_LOSS, knockablesFor, type KnockKind, type Knockable } from "../../src/sim/town/knockables.js";
-import { AXLE_FRONT, AXLE_REAR, CLIMB_MAX, FULL_SPEED, GRIP, HIGHWAY_SPEED_FADE, OVERSPEED_DRAG, TOWN_SPEED, TOP_SPEED, TRACK, WADE, WHEELBASE } from "../../src/sim/car/tuning.js";
+import { AXLE_FRONT, AXLE_REAR, CLIMB_MAX, FULL_SPEED, GRIP, OVERSPEED_DRAG, TOWN_SPEED, TOP_SPEED, TRACK, WADE, WHEELBASE } from "../../src/sim/car/tuning.js";
 import { GRAVEL, PAVED, type Car, type CarControls } from "../../src/sim/car/types.js";
 import { bearingU } from "../../src/sim/town/bearings.js";
 import { deckTopAt } from "../../src/sim/town/decks.js";
@@ -433,7 +433,8 @@ describe("the car on the ground, the rails and the water", () => {
     expect(c.speed).toBe(0);
     // And reversing frees it.
     const stopped = { x: c.x, z: c.z };
-    drive(c, back, 2);
+    // (Restated for the estuary: the one street that runs down to the water with no deck is a street of the funnel, on the valley's own bank, which falls at 45 percent where the cove's fill was a few metres of quay wall: the car backs up it 4 s, not 2.)
+    drive(c, back, 4);
     expect(Math.hypot(c.x - stopped.x, c.z - stopped.z)).toBeGreaterThanOrEqual(2);
   }, timeLimit(300_000));
 
@@ -485,7 +486,8 @@ describe("the car on the ground, the rails and the water", () => {
     const { sx, sz, dx, dz } = bank();
     const c = carAt(sx, sz, dx, dz);
     let worst = 0;
-    for (let i = 0; i < 60 * 10; i++) {
+    // (Restated for the estuary: the bank is 70 m on from its street's end, where the cove's was 20: the drive is 20 s, not 10.)
+    for (let i = 0; i < 60 * 20; i++) {
       driveCar(world, c, full);
       worst = Math.max(worst, Math.abs(slopeAt(c)));
       expect(wettestWheel(c)).toBeLessThanOrEqual(WADE);
@@ -494,7 +496,7 @@ describe("the car on the ground, the rails and the water", () => {
     expect(c.speed).toBe(0);
     expect(Math.hypot(c.x - sx, c.z - sz)).toBeGreaterThan(10);
     const stopped = { x: c.x, z: c.z };
-    drive(c, back, 2);
+    drive(c, back, 4);
     expect(Math.hypot(c.x - stopped.x, c.z - stopped.z)).toBeGreaterThanOrEqual(2);
     expect(wettestWheel(c)).toBeLessThanOrEqual(WADE);
   }, timeLimit(300_000));
@@ -504,7 +506,8 @@ describe("the car on the ground, the rails and the water", () => {
     // Facing away from the water, from the same start, reversing toward it.
     const c = carAt(sx, sz, -dx, -dz);
     let worst = 0;
-    for (let i = 0; i < 60 * 12; i++) {
+    // (Restated for the estuary: 30 s of reversing, from a bank 70 m on.)
+    for (let i = 0; i < 60 * 30; i++) {
       driveCar(world, c, back);
       worst = Math.max(worst, Math.abs(slopeAt(c)));
       expect(wettestWheel(c)).toBeLessThanOrEqual(WADE);
@@ -548,7 +551,7 @@ describe("the car on the ground, the rails and the water", () => {
   it("at full lock along the top of a bank, never on ground past the limit, and at rest in a pose it can reverse from", () => {
     const { sx, sz, dx, dz } = bank();
     const down = carAt(sx, sz, dx, dz);
-    drive(down, full, 10);
+    drive(down, full, 20);
     // Back from the brink 3 m, then along the brink (across the way down), steering toward the drop.
     const bx = down.x - dx * 3;
     const bz = down.z - dz * 3;
@@ -566,7 +569,7 @@ describe("the car on the ground, the rails and the water", () => {
       c.slip = 0;
       c.steer = 0;
       const rest = { x: c.x, z: c.z };
-      drive(c, back, 2);
+      drive(c, back, 4);
       expect(Math.hypot(c.x - rest.x, c.z - rest.z), `side ${side}`).toBeGreaterThanOrEqual(2);
     }
   }, timeLimit(300_000));
@@ -599,8 +602,9 @@ describe("the car on the ground, the rails and the water", () => {
 
   it("with one wheel 0.4 m under the water, can be driven out toward the shore", () => {
     let runs = 0;
-    for (let ix = -500; ix < 300 && runs < 2; ix += 2) {
-      for (let iz = -300; iz < 600 && runs < 2; iz += 2) {
+    // (Restated for the estuary: the water is the river's, from the narrows to the head of tide, 60 to 1700 m inland of the anchor (the railroad's trestle and the highway's bridge hold the cars at its mouth) and 300 m either side of the axis.)
+    for (let ix = 60; ix < 1900 && runs < 2; ix += 2) {
+      for (let iz = -300; iz < 300 && runs < 2; iz += 2) {
         const x = anchor.x + ix;
         const z = iz;
         for (const [hx, hz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
@@ -612,6 +616,9 @@ describe("the car on the ground, the rails and the water", () => {
           const behind = wettestWheel(carAt(x - hx * 2, z - hz * 2, hx, hz));
           if (Math.min(ahead, behind) > depth - 0.2) continue;
           const controls = ahead < behind ? full : back;
+          // (Restated for the estuary: the way out leads on to dry ground and not into the next channel of the river's mouth, which a car driven 3 s out of the water ran into at the first spot found: dry 12 m on.)
+          const way = controls === full ? 1 : -1;
+          if (wettestWheel(carAt(x + hx * way * 12, z + hz * way * 12, hx, hz)) > -0.3) continue;
           runs++;
           drive(c, controls, 3);
           expect(Math.hypot(c.x - x, c.z - z), `at ${ix},${iz}`).toBeGreaterThan(1);
@@ -705,36 +712,71 @@ describe("the car on the ground, the rails and the water", () => {
     return Math.max(-1, Math.min(1, side * 3));
   }
 
-  it("a car entering the town on the highway keeps its full speed", () => {
-    // The town's last block to the north, then the highway 400 m beyond it, driven at full throttle toward the town.
-    let last = -Infinity;
-    for (const b of plan.blocks) if (b.district !== "outskirts") for (const p of b.polygon) last = Math.max(last, p.z);
-    const z0 = last + 400;
+  it("a car on the highway keeps its full speed through the estuary's mouth: the bridge's approach, its deck and the way on beyond it", () => {
+    // (Restated for the estuary: no block of the town stands beside the coast highway, which crosses the river's mouth on a bridge and runs on; the car comes from 400 m north of the span, crosses it and runs 300 m beyond.)
+    const bridge = siteFor(seed).estuary!.bridge;
+    const z0 = anchor.z + bridge.zB + 400;
     const c = carAt(roadCenterX(seed, z0), z0, 0, -1, FULL_SPEED);
     expect(speedLimitAt(seed, c.x, c.z)).toBe(FULL_SPEED);
-    // Beside the highway, past the fade of its own limit, the town's limit is the place's own.
-    const beside = ROAD_BED_HALF + HIGHWAY_SPEED_FADE + 1;
     const speeds = [c.speed];
-    let inside = -1;
-    for (let i = 0; i < 3200 && (inside < 0 || i < inside + 120); i++) {
+    let i = 0;
+    for (; i < 3600 && c.z > anchor.z + bridge.zA - 300; i++) {
       driveCar(world, c, { throttle: 1, turn: followHighway(c), handbrake: false });
       speeds.push(c.speed);
-      // It stays on the highway's bed, where the limit is the full speed whatever the town beside it.
+      // It stays on the highway's bed (the deck over the span), where the limit is the full speed.
       const centre = roadCenterX(seed, c.z);
       expect(Math.abs(c.x - centre)).toBeLessThan(ROAD_BED_HALF);
       expect(speedLimitAt(seed, c.x, c.z)).toBe(FULL_SPEED);
-      if (inside < 0 && (speedLimitAt(seed, centre + beside, c.z) === TOWN_SPEED || speedLimitAt(seed, centre - beside, c.z) === TOWN_SPEED)) inside = i;
     }
-    // It did come beside a block of the town, and ran on past it.
-    expect(inside).toBeGreaterThan(0);
-    expect(speeds.length).toBeGreaterThan(inside + 120);
-    for (let i = 1; i < speeds.length; i++) {
-      // Never slowed and never faster: the hill under it moves it by a few hundredths of a m/s either way, and no more.
-      // (0.01 before generator 26: the highway north of the town now runs down a 10 percent grade a tick, which gives 0.0113 m/s; the car never gains more than the hill gives, and 0.02 holds a 15 percent one.)
-      expect(speeds[i] as number).toBeLessThanOrEqual((speeds[i - 1] as number) + 0.02);
-      expect(Math.abs((speeds[i] as number) - FULL_SPEED)).toBeLessThanOrEqual(0.2);
+    // It crossed the span and went on.
+    expect(c.z).toBeLessThan(anchor.z + bridge.zA - 300);
+    for (let k = 1; k < speeds.length; k++) {
+      // Never faster than a tick before but by the slope's few hundredths. The highway climbs 5 m to the bridge's deck over a few hundred metres and the car's slope drag takes up to a metre a second off its
+      // speed on the way up and gives it back on the way down: never more than 1.2 m/s from the full speed.
+      expect(speeds[k] as number).toBeLessThanOrEqual((speeds[k - 1] as number) + 0.02);
+      expect(Math.abs((speeds[k] as number) - FULL_SPEED)).toBeLessThanOrEqual(1.2);
     }
+    // And it is back at the full speed, within a quarter of a metre a second, on the far side of the span.
+    expect(Math.abs((speeds[speeds.length - 1] as number) - FULL_SPEED)).toBeLessThanOrEqual(0.25);
     expect(speeds[0]).toBe(FULL_SPEED);
+  }, timeLimit(300_000));
+
+  it("a car entering the town on the road inland is slowed to the town's limit as the cover's fade brings it down, never stopped, and never over the limit by more than the drag allows", () => {
+    // From 120 m before the fade begins, driven toward the town along the road's own line, steering to keep to its centre 20 m ahead.
+    const route = plan.streets.filter((st) => st.kind === "route").sort((p, q) => p.a.x - q.a.x);
+    const at = (x: number): { x: number; z: number } => {
+      const st = route.find((q) => x >= q.a.x && x <= q.b.x) ?? route[route.length - 1]!;
+      const t = st.b.x === st.a.x ? 0 : (x - st.a.x) / (st.b.x - st.a.x);
+      return { x, z: st.a.z + (st.b.z - st.a.z) * t };
+    };
+    const far = route[route.length - 1]!.b.x;
+    let fade = far;
+    for (let x = far; x > far - 800; x--) {
+      const p = at(x);
+      if (speedLimitAt(seed, anchor.x + p.x, anchor.z + p.z) < FULL_SPEED) {
+        fade = x;
+        break;
+      }
+    }
+    const start = at(fade + 120);
+    const c = carAt(anchor.x + start.x, anchor.z + start.z, -1, 0, FULL_SPEED);
+    let slowest = FULL_SPEED;
+    for (let i = 0; i < 60 * 40; i++) {
+      // Steer toward the road's centre 20 m on (it bends): the car's right is (hz, -hx).
+      const ahead = at(c.x - anchor.x - 20);
+      const dx = anchor.x + ahead.x - c.x;
+      const dz = anchor.z + ahead.z - c.z;
+      const len = Math.sqrt(dx * dx + dz * dz);
+      const side = (dx * c.hz - dz * c.hx) / len;
+      driveCar(world, c, { throttle: 1, turn: Math.max(-1, Math.min(1, side * 3)), handbrake: false });
+      slowest = Math.min(slowest, c.speed);
+      // Held to the limit under it, within the drag that brings an overspeed down.
+      expect(c.speed).toBeLessThanOrEqual(speedLimitAt(seed, c.x, c.z) + 3);
+      if (c.x - anchor.x < fade - 200) break;
+    }
+    // It came down to the town's limit (a car at the limit does not stop) and is inside the town.
+    expect(slowest).toBeLessThan(TOWN_SPEED + 1.5);
+    expect(slowest).toBeGreaterThan(TOWN_SPEED - 1);
   }, timeLimit(300_000));
 
   it("a car over the town's speed on a street, as one that has turned off the highway, is slowed, never stopped", () => {
@@ -810,9 +852,11 @@ describe("the car and what gives way, in the town", () => {
       if (k.kind !== kind) continue;
       for (const [hx, hz] of DIRS) {
         let clear = true;
-        for (let d = -7; d <= 7 && clear; d += 0.5) clear = free(k.x + hx * d, k.z + hz * d, hx, hz);
+        // (Restated for the estuary: the drive runs 150 ticks, 20 m or more past the knockable, so the run is clear 25 m on, not 7.)
+        for (let d = -7; d <= 25 && clear; d += 0.5) clear = free(k.x + hx * d, k.z + hz * d, hx, hz);
         // And over no other knockable on the way, so the one hit is this one's.
-        if (clear && !knockables.some((o) => o.id !== k.id && Math.hypot(o.x - k.x, o.z - k.z) < 9)) return { k, hx, hz };
+        // (Restated for the estuary: and the run is plain, level dry ground off every deck: a cart on the quay's apron stands against the wall's rail, which stops a car.)
+        if (clear && plainLine(k.x - hx * 7, k.z - hz * 7, hx, hz, 32, null) && deckTopAt(seed, k.x, k.z) === null && !knockables.some((o) => o.id !== k.id && Math.hypot(o.x - k.x, o.z - k.z) < 9)) return { k, hx, hz };
       }
     }
     throw new Error(`no ${kind} with a free run through it`);

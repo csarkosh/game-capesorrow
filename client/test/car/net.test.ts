@@ -281,14 +281,38 @@ describe("a joined driver's replay", () => {
         if (length < 60) continue;
         const dx = lx / length;
         const dz = lz / length;
-        // Back from the street's end toward the highway, up to 25 m, to where the limit is the full speed.
-        for (let back = 0; back <= 25; back += 0.5) {
+        // Back from the street's end, up to 260 m, to where the limit is the full speed. (Restated for the estuary: the road inland runs on 90 m past the last block and the cover's fade is 160 m, so the full speed is up to
+        // 250 m back from its far end; the cove's streets met the highway's bed, where it was 25 m.)
+        for (let back = 0; back <= 260; back += 0.5) {
           const x = anchor.x + p.x - dx * back;
           const z = anchor.z + p.z - dz * back;
           if (speedLimitAt(SEED, x, z) !== FULL_SPEED) continue;
           if (speedLimitAt(SEED, x + dx * 35, z + dz * 35) === TOWN_SPEED && speedLimitAt(SEED, x + dx * 50, z + dz * 50) === TOWN_SPEED) lines.push({ x, z, dx, dz });
           break;
         }
+      }
+    }
+    // (Restated for the estuary: the road inland is a chain of short segments through the town. A line is the road's own direction, driven toward the town from the place beyond its last blocks where the cover's fade
+    // begins, the full speed up to it: the cove's streets met the highway's bed, with the full speed up to 25 m back from their ends.)
+    const route = planFor(SEED).streets.filter((st) => st.kind === "route").sort((p, q) => p.a.x - q.a.x);
+    const routeAt = (x: number): { x: number; z: number } => {
+      const st = route.find((q) => x >= q.a.x && x <= q.b.x) ?? route[route.length - 1]!;
+      const t = st.b.x === st.a.x ? 0 : (x - st.a.x) / (st.b.x - st.a.x);
+      return { x, z: st.a.z + (st.b.z - st.a.z) * t };
+    };
+    if (route.length > 0) {
+      const far = route[route.length - 1]!.b.x;
+      for (let x = far; x > far - 800; x -= 1) {
+        const p = routeAt(x);
+        if (speedLimitAt(SEED, anchor.x + p.x, anchor.z + p.z) === FULL_SPEED) continue;
+        // The first place inward of the far end where the limit has begun to fall: step back out to the full speed.
+        const q = routeAt(x + 3);
+        const r = routeAt(x - 120);
+        const len = Math.sqrt((r.x - q.x) * (r.x - q.x) + (r.z - q.z) * (r.z - q.z));
+        const dx = (r.x - q.x) / len;
+        const dz = (r.z - q.z) / len;
+        if (speedLimitAt(SEED, anchor.x + q.x + dx * 250, anchor.z + q.z + dz * 250) < TOWN_SPEED + 0.5) lines.push({ x: anchor.x + q.x, z: anchor.z + q.z, dx, dz });
+        break;
       }
     }
     expect(lines.length).toBeGreaterThan(0);
@@ -303,7 +327,8 @@ describe("a joined driver's replay", () => {
       let mid: WalkSnapshot | null = null;
       let slowest = FULL_SPEED;
       const run: InputCommand[] = [];
-      for (let i = 0; i < 150; i++) {
+      // (Restated for the estuary: the fade is 160 m long and runs 300 m to the town's limit, so the car runs 700 ticks, 12 s, where the cove's streets met it in 150.)
+      for (let i = 0; i < 700; i++) {
         const c = cmd(i + 1, { moveZ: 1 });
         run.push(c);
         tickPlayers(host, new Map([[1, c]]), WALK_RULES);

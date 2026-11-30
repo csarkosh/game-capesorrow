@@ -25,12 +25,18 @@ function placeMask(seed: number, x: number, z: number): { tree: number; clutter:
   return (PORTASHTON_PLACE.featureMask as (s: number, x: number, z: number, h: number) => { tree: number; clutter: number; meadow: number })(seed, x, z, elevationAt(seed, x, z));
 }
 
+/**
+ * Where the town's made ground stands on a river's estuary: the banks along the downtown's run, 400 to 1500 m inland of the anchor and 700 m either side of the axis (restated from the cove's old box, 120 m about the
+ * anchor, where nothing of the plan stands any more).
+ */
+const BOX = { x0: 400, x1: 1500, z0: -700, z1: 700 };
+
 /** The made ground nobody claimed: no yard, block or street strip of the town's own, dry land, whole cover. */
 function unclaimedFill(seed: number): { x: number; z: number; h: number }[] {
   const ax = siteFor(seed).anchor.x;
   const found: { x: number; z: number; h: number }[] = [];
-  for (let z = -440; z <= 440; z += 10) {
-    for (let x = ax - 120; x <= ax + 120; x += 10) {
+  for (let z = BOX.z0; z <= BOX.z1; z += 5) {
+    for (let x = ax + BOX.x0; x <= ax + BOX.x1; x += 5) {
       if (townStripWeight(seed, x, z) !== 0 || madeWeight(seed, x, z) !== 1) continue;
       const h = elevationAt(seed, x, z);
       if (h >= VERGE_H_HI) found.push({ x, z, h });
@@ -197,8 +203,8 @@ describe("grass stays off the roadway, the ballast and the paved ground", () => 
     let shut = 0;
     for (const seed of SEEDS) {
       const ax = siteFor(seed).anchor.x;
-      for (let z = -440; z <= 440; z += 7) {
-        for (let x = ax - 120; x <= ax + 120; x += 7) {
+      for (let z = BOX.z0; z <= BOX.z1; z += 7) {
+        for (let x = ax + BOX.x0; x <= ax + BOX.x1; x += 7) {
           const town = townFeatureMask(seed, x, z);
           if (town.clutter !== 0) continue;
           shut++;
@@ -216,8 +222,8 @@ describe("grass stays off the roadway, the ballast and the paved ground", () => 
     let own = 0;
     for (const seed of SEEDS) {
       const ax = siteFor(seed).anchor.x;
-      for (let z = -440; z <= 440; z += 9) {
-        for (let x = ax - 120; x <= ax + 120; x += 9) {
+      for (let z = BOX.z0; z <= BOX.z1; z += 9) {
+        for (let x = ax + BOX.x0; x <= ax + BOX.x1; x += 9) {
           if (townStripWeight(seed, x, z) !== 1) continue;
           own++;
           const m = placeMask(seed, x, z);

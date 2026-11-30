@@ -45,7 +45,7 @@ import { streetFieldExtentOf } from "./streetField.js";
 import type { TownPlan, YardKind } from "./types.js";
 
 /** The farthest a tree stands from its cell's centre, in x or z summed as a diagonal (the engine's jitter of 0.7 of a 10 m cell), metres. */
-export const TREE_JITTER = 5;
+export const TREE_JITTER = 5.6;
 /** A trunk keeps this far from a street's right of way. */
 export const TREE_STREET_CLEAR = 1.5;
 /** A trunk keeps this far from a building's footprint: its canopy's reach. */

@@ -35,6 +35,7 @@ import { junctionPaint } from "./junctionPaint.js";
 import { worldJunctions } from "./junctionWorld.js";
 import { signGeometry } from "./signGeometry.js";
 import { RoadSet, Surface, type P2, type P3 } from "./surface.js";
+import { streamedRouteOf } from "../../sim/town/inlandRoad.js";
 import type { Detail, Sink, TownGround } from "./townTypes.js";
 import { RAMP_RUN, RAMP_LANDING, CURB_FACE } from "../../sim/town/junctionShape.js";
 import { hasPavement } from "../../sim/town/junctions.js";
@@ -175,8 +176,11 @@ export function streetGeometry(g: TownGround, flat: Sink, solid: Sink = flat, de
   const paved = junctions.filter(hasPavement);
 
   const prepared = new Map<number, PS>();
+  // The road inland where nothing fronts it and no street meets it is the streamed cells' (`inlandRoadCells.ts`), not the town's.
+  const streamed = streamedRouteOf(plan);
   for (const street of plan.streets) {
     if (street.kind === "highway" || street.kind === "rail" || street.kind === "stair") continue;
+    if (street.kind === "route" && streamed[street.id] === true) continue;
     const edge = plan.edges[street.id];
     if (edge === undefined) continue;
     const ax = anchor.x + street.a.x;
