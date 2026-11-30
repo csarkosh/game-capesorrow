@@ -1,8 +1,7 @@
 /** The title page, in Day Hike's visual language: the same dark ground, type and button slabs. */
-/** The title's colour: cream, warm against the cold cast of the controls. */
-export const TITLE_CREAM = "#ede4cc";
-/** The title's red: a horror poster's headline red, the colour of the reference's type. */
-export const TITLE_RED = "#bc0708";
+import { TITLE_CREAM, TITLE_RED } from "./titleColours.js";
+
+export { TITLE_CREAM, TITLE_RED };
 
 /** The page's stylesheet, exported so a test can read it without a DOM. */
 export const LANDING_STYLE = `
