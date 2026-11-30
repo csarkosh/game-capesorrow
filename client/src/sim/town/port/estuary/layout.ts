@@ -64,7 +64,7 @@ export const ESTUARY_LAYOUT = {
 } as const;
 
 /** A street under construction. */
-type RawStreet = { a: Vec; b: Vec; width: number; kind: StreetKind; plat: string | null; name: string; seam?: boolean };
+type RawStreet = { a: Vec; b: Vec; width: number; kind: StreetKind; plat: string | null; name: string; seam?: boolean; whole?: boolean };
 
 const HILL_USES: readonly ZoneUse[] = ["hill", "industrial blocks", "mill housing"];
 
@@ -89,6 +89,7 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
   const I = zn.industrialBank;
   const roadBank = zn.roadBank;
   const dt = zn.downtown;
+  const bridge = zn.townBridge;
   const WF = dt.widths;
   const axis = est.axisZ;
   const land = landOf(site);
@@ -352,6 +353,8 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
 
   // ---- Streets.
   const raw: RawStreet[] = [];
+  /** The streets laid after the others are cut back: the port road, and the ways to the town bridge's landings. */
+  const portRoad: RawStreet[] = [];
   // The highway, as given.
   for (let i = 0; i < site.roadX.length - 1; i++) {
     const z0 = site.z0 + i * site.step;
@@ -395,10 +398,12 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     const w = dt.wharf;
     raw.push({ a: wharfFoot, b: w.pier.b, width: w.pier.width, kind: "wharf", plat: "old", name: names.wharf });
   }
-  // A bank with no road inland behind the downtown has a back street laid, 14 m wide, at the record's back edge.
+  // A bank with no road inland behind the downtown has a back street laid, 14 m wide, at the record's back edge: it runs on seaward to the coast highway (the downtown's way out, as the road inland is on the road's bank) and, where
+  // the town bridge lands on this bank, upriver to it, and is never cut back.
   if (dt.back === "street") {
     const dBack = dt.backEdge.offset + ROAD_CLEAR / 2;
-    raw.push({ a: { x: run.a.x, z: zOf(site, D, dBack) }, b: { x: run.b.x, z: zOf(site, D, dBack) }, width: ROAD_CLEAR, kind: "street", plat: "old", name: `${names.along[2]!} Street` });
+    const zBack = zOf(site, D, dBack);
+    raw.push({ a: { x: roadAt(site, zBack), z: zBack }, b: { x: bridge !== null ? Math.max(run.b.x, bridge.x) : run.b.x, z: zBack }, width: ROAD_CLEAR, kind: "street", plat: "old", name: `${names.along[2]!} Street`, whole: true });
   }
   // The company's north-south lines (the downtown's own cross streets carry on up the hill) and east-west lines.
   const dtx0 = Math.min(...downtownCrossX);
@@ -435,7 +440,6 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     }
   }
   // The port road, where the industrial bank is not the road's: from the highway along the port line to the mill's inland end. It is not cut back to what it serves (it is the way to them from the highway).
-  const portRoad: RawStreet[] = [];
   if (zn.portRoad.bank !== roadBank && zn.portRoad.line.line === "axis") {
     const pr = zn.portRoad;
     const z = zOf(site, pr.bank, pr.line.offset);
@@ -446,10 +450,12 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
   {
     let xEnd = 0;
     for (const b of blocks) if (meta[b.id]!.tag !== "old" || b.plat === "old") for (const p of b.polygon) xEnd = Math.max(xEnd, p.x);
+    if (bridge !== null) xEnd = Math.max(xEnd, bridge.x + E.JOINT_AWAY * 3);
     xEnd = Math.min(est.x0 + (est.road.z.length - 1) * est.step, xEnd + E.ROUTE_PAST);
     const crossings: number[] = [];
     for (let j = j0 - 2; j <= j1 + 2; j++) crossings.push(lineX(j));
     for (const x of downtownCrossX) crossings.push(x);
+    if (bridge !== null) crossings.push(bridge.x);
     const pts: Vec[] = [{ x: est.road.startX, z: est.road.startZ }];
     for (let i = 0; i < est.road.z.length; i++) {
       const x = est.x0 + i * est.step;
@@ -478,6 +484,27 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     for (let k = 0; k + 1 < pts.length; k++) raw.push({ a: pts[k] as Vec, b: pts[k + 1] as Vec, width: 2 * ROAD_CLEAR, kind: "route", plat: "old", name: routeName });
   }
 
+  // The town bridge's landings: on each bank a street runs to the landing from the road inland (or, on the industrial bank, the port road; on a downtown bank with no road, the back street, run on), with no block, lot or house in its right of way. The span is not built.
+  if (bridge !== null) {
+    const bx = bridge.x;
+    const landing = (bank: 1 | -1, to: Vec): void => {
+      let from: Vec;
+      let plat: string | null = "old";
+      if (bank === roadBank) from = routeAt(bx);
+      else if (bank === I && zn.portRoad.line.line === "axis") {
+        from = { x: bx, z: zOf(site, bank, zn.portRoad.line.offset) };
+        plat = "company";
+      } else {
+        from = { x: bx, z: zOf(site, D, dt.backEdge.offset + ROAD_CLEAR / 2) };
+      }
+      portRoad.push({ a: from, b: to, width: WF.cross, kind: "street", plat, name: "Bridge Street", whole: true });
+    };
+    landing(D, bridge.a);
+    landing(I, bridge.b);
+    // The port road is the way to the bridge's landing: it is never cut back.
+    for (let k = 0; k < portRoad.length; k++) if ((portRoad[k] as RawStreet).kind === "avenue") portRoad[k] = { ...(portRoad[k] as RawStreet), whole: true };
+  }
+
   // The made ground behind the downtown's quay: from the quay's line to a little past the bank's top (and at least the front street's back edge), one convex piece for each segment.
   const fill: { polygon: Poly }[] = [];
   for (const sg of segs) {
@@ -501,7 +528,7 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
   const pruned = [...pruneStreets(raw, blocks.map((b) => b.polygon)), ...portRoad];
   const cut: RawStreet[] = [];
   for (const st of pruned) {
-    if (site.ground !== undefined && (st.kind === "street" || st.kind === "avenue")) cut.push(...splitAtStairs(st, site.ground, levelAt));
+    if (site.ground !== undefined && (st.kind === "street" || st.kind === "avenue") && st.whole !== true) cut.push(...splitAtStairs(st, site.ground, levelAt));
     else cut.push(st);
   }
   // Streets cut off from the rest are dropped.
@@ -524,7 +551,7 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     cut.length = 0;
     cut.push(...keptRaw);
   }
-  const streets: Street[] = cut.map((s2, id) => ({ id, a: s2.a, b: s2.b, width: s2.width, ...wayOf(s2.kind, s2.width), kind: s2.kind, plat: s2.plat, name: s2.name, ...(s2.seam ? { seam: true } : {}) }));
+  const streets: Street[] = cut.map((s2, id) => ({ id, a: s2.a, b: s2.b, width: s2.width, ...wayOf(s2.kind, s2.width), kind: s2.kind, plat: s2.plat, name: s2.name, ...(s2.seam ? { seam: true } : {}), ...(s2.whole ? { whole: true } : {}) }));
   const touchesStreet = (poly: Poly): boolean => {
     for (const st of streets) {
       let d = Infinity;
@@ -618,6 +645,7 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     fill,
     quay,
     quays,
+    townBridge: bridge === null ? null : { x: bridge.x, a: bridge.a, b: bridge.b, length: bridge.length, waterHalf: bridge.waterHalf, deck: bridge.deck },
     pierSpots: [],
     spurs: [],
     woods,

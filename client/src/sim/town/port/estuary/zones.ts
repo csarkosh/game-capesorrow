@@ -15,7 +15,7 @@
  */
 import type { Vec } from "../../geom.js";
 import { QUAY_APRON } from "../../levels.js";
-import { LAND_HIGHWAY_HALF, LAND_MIN_HEIGHT, buildableAt, heightAt, landOf } from "../../land.js";
+import { LAND_HIGHWAY_HALF, LAND_MIN_HEIGHT, buildableAt, heightAt, inEstuaryWater, landOf } from "../../land.js";
 import { RAIL_CORRIDOR_HALF, RAIL_OFFSET } from "../../rail.js";
 import { ESTUARY_COVE_FROM, estuaryEnd, roadAt, shoreAt } from "../../shore.js";
 import { groundAt, type TownSite } from "../../site.js";
@@ -71,6 +71,18 @@ export const ZONES = {
   BEHIND_ROOM: 24,
   /** The stations are every this many metres (the record's own); zones are cut on them. */
   STEP: 16,
+  /** The town bridge at the harbour's head: its station lies this far to this far seaward of the head of tide, its deck stands at this height, its landings are this far back of the waterline (and this far back of the bank's top), and the land behind a landing is read this deep and wide. */
+  BRIDGE_FROM: 250,
+  BRIDGE_TO: 150,
+  /** ... and where the mill's pond fills that reach, up to this far from the head of tide. */
+  BRIDGE_TO_LATE: 90,
+  BRIDGE_DECK: 6,
+  BRIDGE_LANDING: 8,
+  BRIDGE_PAD: 14,
+  BRIDGE_TOP: 4,
+  BRIDGE_BACK: 40,
+  /** ... and keeps this far from the mill's zone and the log pond. */
+  BRIDGE_MILL_GAP: 40,
 } as const;
 
 export type ZoneUse =
@@ -180,6 +192,19 @@ export type PortRoad = {
   readonly junction: Vec;
 };
 
+/**
+ * The low town bridge at the head of the harbour (it carries the log trucks from the road inland to the mill and closes the town's street loop): its place only. `x` is the station, `a` the landing on the downtown's bank and
+ * `b` the landing on the other bank (each on the bank's top, at least `BRIDGE_LANDING` m back of the waterline), `length` the span between them and `waterHalf` half the water's width under it. The span itself is not built.
+ */
+export type TownBridge = {
+  readonly x: number;
+  readonly a: Vec;
+  readonly b: Vec;
+  readonly length: number;
+  readonly waterHalf: number;
+  readonly deck: 6;
+};
+
 export type EstuaryZones = {
   readonly roadBank: 1 | -1;
   readonly downtownBank: 1 | -1;
@@ -199,6 +224,9 @@ export type EstuaryZones = {
   readonly terminal: Terminal;
   readonly mill: Mill | null;
   readonly portRoad: PortRoad;
+  /** The town bridge's place, or null with `townBridgeWhy` saying why no station qualifies. */
+  readonly townBridge: TownBridge | null;
+  readonly townBridgeWhy: string;
   /** Both banks' cove strips, the north one first. */
   readonly coves: readonly CoveStrip[];
 };
@@ -407,6 +435,59 @@ function behindStart(site: TownSite, bank: 1 | -1, near: Edge, from: number, to:
   return Math.max(from, start);
 }
 
+/**
+ * The town bridge's place: of the stations from `BRIDGE_FROM` to `BRIDGE_TO` m seaward of the head of tide, the one where the water is narrowest and both landings are on land (not the water, not steeper than the land's rule, the pad behind the
+ * landing too) and clear of the mill's zone and the log pond; the lowest x of equals. Null, with the reason, where none qualifies.
+ */
+function townBridgeOf(site: TownSite, downtownBank: 1 | -1, industrialBank: 1 | -1, keep: readonly { readonly x0: number; readonly x1: number }[]): { readonly bridge: TownBridge | null; readonly why: string } {
+  const first = townBridgeIn(site, downtownBank, industrialBank, keep, ZONES.BRIDGE_TO);
+  if (first.bridge !== null) return first;
+  const late = townBridgeIn(site, downtownBank, industrialBank, keep, ZONES.BRIDGE_TO_LATE);
+  return late.bridge !== null ? { bridge: late.bridge, why: `${late.why} (the reach ${ZONES.BRIDGE_FROM} to ${ZONES.BRIDGE_TO} m from the head of tide is the mill's pond's or has no landing: ${first.why})` } : { bridge: null, why: late.why };
+}
+
+function townBridgeIn(site: TownSite, downtownBank: 1 | -1, industrialBank: 1 | -1, keep: readonly { readonly x0: number; readonly x1: number }[], to: number): { readonly bridge: TownBridge | null; readonly why: string } {
+  const est = site.estuary as NonNullable<TownSite["estuary"]>;
+  const land = landOf(site);
+  const Z = ZONES;
+  const x0 = est.headX - Z.BRIDGE_FROM;
+  const x1 = est.headX - to;
+  let best: TownBridge | null = null;
+  const refused: string[] = [];
+  for (let x = est.x0; x <= x1 + 0.001; x += est.step) {
+    if (x < x0 - 0.001) continue;
+    if (keep.some((k) => x >= k.x0 - Z.BRIDGE_MILL_GAP && x <= k.x1 + Z.BRIDGE_MILL_GAP)) {
+      refused.push(`${x.toFixed(0)}: the mill or its pond`);
+      continue;
+    }
+    // A landing stands on the first land the rule allows back of the bank's top (at least `BRIDGE_LANDING` m back of the waterline, and no further than `BRIDGE_BACK`), with a pad of `BRIDGE_PAD` m behind it.
+    const landing = (bank: 1 | -1): Vec | null => {
+      const from = Math.max(waterD(site, bank, x) + Z.BRIDGE_LANDING, lineD(site, bank, "top", x) + Z.BRIDGE_TOP);
+      for (let d = from; d <= waterD(site, bank, x) + Z.BRIDGE_BACK; d += 2) {
+        let ok = true;
+        for (const dd of [0, Z.BRIDGE_PAD]) {
+          for (const dx of [-Z.BRIDGE_PAD / 2, 0, Z.BRIDGE_PAD / 2]) {
+            const q = { x: x + dx, z: zOf(site, bank, d + dd) };
+            if (inEstuaryWater(site, q, 2) || !buildableAt(land, q.x, q.z)) ok = false;
+          }
+        }
+        if (ok) return { x, z: zOf(site, bank, d) };
+      }
+      return null;
+    };
+    const a = landing(downtownBank);
+    const b = landing(industrialBank);
+    if (a === null || b === null) {
+      refused.push(`${x.toFixed(0)}: a landing is not on land the rule allows`);
+      continue;
+    }
+    const length = Math.abs(a.z - b.z);
+    if (best === null || length < best.length - 0.001) best = { x, a, b, length, waterHalf: (waterD(site, downtownBank, x) + waterD(site, industrialBank, x)) / 2, deck: Z.BRIDGE_DECK };
+  }
+  if (best !== null) return { bridge: best, why: `the narrowest crossing between ${x0.toFixed(0)} and ${x1.toFixed(0)}: ${best.length.toFixed(0)} m at x ${best.x.toFixed(0)}` };
+  return { bridge: null, why: refused.length === 0 ? "no station in the reach" : `no station qualifies (${refused.join("; ")})` };
+}
+
 /** The estuary's zones on both banks, the downtown's waterfront and the terminal, mill and port road, with the plan's fallbacks decided. */
 export function estuaryZones(site: TownSite, history: ZoneHistory, options: ZoneOptions = {}): EstuaryZones {
   const est = site.estuary;
@@ -586,7 +667,7 @@ export function estuaryZones(site: TownSite, history: ZoneHistory, options: Zone
   const roadEnd = mill !== null ? millX1 : afterTerminal;
   const portLine: Edge = inRoadHere ? { line: "road", offset: 0 } : { line: "axis", offset: portD };
   const roadStartX = iHwE;
-  const portRoad: PortRoad = {
+  let portRoad: PortRoad = {
     bank: industrialBank,
     line: portLine,
     width: inRoadHere ? 2 * ROAD_CLEAR : Z.PORT_ROAD,
@@ -594,6 +675,11 @@ export function estuaryZones(site: TownSite, history: ZoneHistory, options: Zone
     x1: Math.max(roadStartX, roadEnd),
     junction: { x: roadStartX - ZONES.HIGHWAY_HALF, z: zOf(site, industrialBank, edgeD(site, industrialBank, portLine, roadStartX)) },
   };
+
+  // The town bridge's place (clear of the mill's zone and the log pond); the port road reaches its landing where the industrial bank has one.
+  const keep = mill === null ? [] : [{ x0: millX0, x1: millX1 }, { x0: mill.pondX0, x1: mill.pondX1 }];
+  const tb = townBridgeOf(site, downtownBank, industrialBank, keep);
+  if (tb.bridge !== null && !inRoadHere) portRoad = { ...portRoad, x1: Math.max(portRoad.x1, tb.bridge.x) };
 
   const order = (z: Zone): number => z.bank * -1e6 + z.x0;
   const sorted = [...zones].sort((p, q) => order(p) - order(q) || (p.id < q.id ? -1 : p.id > q.id ? 1 : 0));
@@ -613,6 +699,8 @@ export function estuaryZones(site: TownSite, history: ZoneHistory, options: Zone
     terminal,
     mill,
     portRoad,
+    townBridge: tb.bridge,
+    townBridgeWhy: tb.why,
     coves,
   };
 }

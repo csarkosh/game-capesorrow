@@ -226,6 +226,7 @@ export function planTown(site: TownSite, kind: TownKind): TownPlan {
     fill: layout.fill,
     quay: layout.quay,
     quays: layout.quays,
+    townBridge: layout.townBridge,
     bounds: bb,
     counts: { plats: layout.plats.length, streets: streets.length, blocks: blocks.length - edge.blocks.length, outskirts: edge.outskirts.length, lots: lots.length, buildings: buildings.length, open, vacant, ruin },
   };

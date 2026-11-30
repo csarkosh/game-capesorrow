@@ -36,8 +36,8 @@ const TOUCH = 0.6;
 
 const TRIMMED: readonly Street["kind"][] = ["street", "main", "avenue", "alley"];
 
-/** A street the trimming leaves alone: the plats' seam (the old plat's edge, where the two grids meet) stays whole, for what is recorded of it. */
-const whole = (st: Street): boolean => st.seam === true;
+/** A street the trimming leaves alone: the plats' seam (the old plat's edge, where the two grids meet) stays whole, for what is recorded of it, and so does a street marked `whole` (the ways to the town bridge's landings, the back street of a bank with no road inland). */
+const whole = (st: Street): boolean => st.seam === true || st.whole === true;
 
 type Rect = { readonly poly: Poly; readonly c: Vec; readonly r: number };
 

@@ -119,6 +119,8 @@ export type Street = {
   readonly name: string;
   /** True for the street that runs along the seam between two plats. */
   readonly seam?: boolean;
+  /** True for a street that is never cut back though no building stands beside part of it: the ways to the town bridge's landings on a river's estuary (and the port road that reaches them), and the back street of a bank with no road inland, which runs on to the highway. */
+  readonly whole?: boolean;
 };
 
 /**
@@ -1074,6 +1076,8 @@ export type TownPlan = {
   readonly quay: Quay;
   /** Every quay: the downtown's first, then (on a river's estuary) the terminal's berth as a record. */
   readonly quays: readonly Quay[];
+  /** The low town bridge's place at the harbour's head on a river's estuary, or null: its landings and span as a record (the span is not built), `length` and `waterHalf` in metres, its deck 6 m. */
+  readonly townBridge: { readonly x: number; readonly a: Vec; readonly b: Vec; readonly length: number; readonly waterHalf: number; readonly deck: number } | null;
   /** Every deck a person can walk on over the water: aprons, piers, the wharf, sheds' platforms, floats and gangways. */
   readonly decks: readonly Deck[];
   /** The boat basin, boats, pilings, the mill's water, the terminal's yard and barge, and the lights. */

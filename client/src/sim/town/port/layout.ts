@@ -57,7 +57,7 @@ import { lineDist } from "../railKeepOut.js";
 import { densify, relaxed, roundedPath, leastRadius, SPUR_MIN_RADIUS } from "./spur.js";
 import { splitAtStairs } from "./stairs.js";
 import { GROW_MAX_SLOPE, GROW_MIN_SHARE, LOT_AREA, blockBudget, eligible, grow, lotBudget, neighbours, type GrowCell } from "./growth.js";
-import type { Block, District, History, Plat, Quay, Seam, Spur, Street, StreetKind, Woods } from "../types.js";
+import type { Block, District, History, Plat, Quay, Seam, Spur, Street, StreetKind, TownPlan, Woods } from "../types.js";
 
 const FT = 0.3048;
 export const HIGHWAY_WIDTH = 24;
@@ -165,6 +165,8 @@ export type Layout = {
   quay: Quay;
   /** Every quay: the downtown's first (it is `quay`), then the terminal's berth where there is one (a record: nothing of the harbour stands on it yet). */
   quays: Quay[];
+  /** The town bridge's place (a river's estuary only; null on a coast with none). */
+  townBridge: TownPlan["townBridge"];
   pierSpots: PierSpot[];
   /** The town's own track, from the main line along the waterfront (none where the history has no railroad). */
   spurs: Spur[];
@@ -1342,6 +1344,7 @@ export function layoutPort(site: TownSite, history: History, names: TownNames, r
     fill,
     quay,
     quays: [quay],
+    townBridge: null,
     pierSpots: clearSpots,
     spurs,
     woods,

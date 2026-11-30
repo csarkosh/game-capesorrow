@@ -518,6 +518,16 @@ export function planSvg(plan: TownPlan, site: TownSite, options: SvgOptions = {}
     const land = w.why === "land";
     out.push(`<polygon points="${poly(w.polygon)}" fill="${land ? "#6a3a1a" : "#2a5a2a"}" fill-opacity="0.35" stroke="${land ? "#d08848" : "#78b878"}" stroke-width="1.2" stroke-dasharray="5 4"/>`);
   }
+  // The low town bridge's place at the harbour's head: the span between its two landings as a dashed line with its length (the span is not built; the streets to each landing are).
+  if (plan.townBridge !== null) {
+    const tb = plan.townBridge;
+    out.push(`<line x1="${X(tb.a.x)}" y1="${Y(tb.a.z)}" x2="${X(tb.b.x)}" y2="${Y(tb.b.z)}" stroke="#101010" stroke-width="9" stroke-opacity="0.55"/>`);
+    out.push(`<line x1="${X(tb.a.x)}" y1="${Y(tb.a.z)}" x2="${X(tb.b.x)}" y2="${Y(tb.b.z)}" stroke="#ffd060" stroke-width="5" stroke-dasharray="9 6"/>`);
+    for (const e of [tb.a, tb.b]) out.push(`<circle cx="${X(e.x)}" cy="${Y(e.z)}" r="6" fill="none" stroke="#ffd060" stroke-width="2"/>`);
+    const mx = (tb.a.x + tb.b.x) / 2;
+    const mz = (tb.a.z + tb.b.z) / 2;
+    out.push(`<text x="${X(mx) + 12}" y="${Y(mz)}" fill="#ffd060" stroke="#101010" stroke-width="3" paint-order="stroke" font-size="14" font-weight="bold">town bridge ${Math.round(tb.length)} m</text>`);
+  }
   // The railroad's main line: its corridor (kept clear of every block, lot and building), the line, and where streets cross it at grade; and the town's own spur.
   {
     const zs = [v.z0, v.z1];

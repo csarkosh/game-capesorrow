@@ -489,6 +489,66 @@ describe("the streets", () => {
   });
 });
 
+describe("the town bridge's place", () => {
+  it("is a record on every real seed: a station within the reach of the head of tide, both landings on dry land, the streets to them in the plan and nothing in their right of way", () => {
+    const rows: string[] = ["seed\tx\tlength\twater half\tfrom the head"];
+    for (const seed of ALL_SEEDS) {
+      const { plan, site } = townFor(seed);
+      const { zones } = realZones(seed);
+      const est = site.estuary!;
+      const tb = zones.townBridge;
+      expect.soft(tb, `seed ${seed}: ${zones.townBridgeWhy}`).not.toBeNull();
+      if (tb === null) continue;
+      rows.push(`${seed}\t${tb.x}\t${tb.length.toFixed(0)}\t${tb.waterHalf.toFixed(0)}\t${(est.headX - tb.x).toFixed(0)}`);
+      expect.soft(plan.townBridge, `seed ${seed}`).toEqual({ x: tb.x, a: tb.a, b: tb.b, length: tb.length, waterHalf: tb.waterHalf, deck: 6 });
+      expect.soft(est.headX - tb.x, `seed ${seed}`).toBeGreaterThanOrEqual(90);
+      expect.soft(est.headX - tb.x, `seed ${seed}`).toBeLessThanOrEqual(250);
+      expect.soft(tb.length, `seed ${seed}`).toBeGreaterThanOrEqual(95);
+      expect.soft(tb.length, `seed ${seed}`).toBeLessThanOrEqual(165);
+      expect.soft((tb.a.z - est.axisZ) * zones.downtownBank, `seed ${seed} a is on the downtown's bank`).toBeGreaterThan(0);
+      expect.soft((tb.b.z - est.axisZ) * zones.industrialBank, `seed ${seed} b is on the industrial bank`).toBeGreaterThan(0);
+      for (const p of [tb.a, tb.b]) {
+        expect.soft(inEstuaryWater(site, p, 2), `seed ${seed} landing`).toBe(false);
+        expect.soft(inEstuaryWater(site, { x: p.x, z: p.z + (p.z > est.axisZ ? 14 : -14) }, 2), `seed ${seed} landing's pad`).toBe(false);
+      }
+      // Clear of the mill's zone and its pond.
+      if (zones.mill !== null) expect.soft(tb.x < zones.mill.pondX0 - 40 || tb.x > zones.mill.pondX1 + 60, `seed ${seed}: the bridge stands at the mill's pond`).toBe(true);
+      // The streets to the landings: ordinary plan streets, each ending at its landing, and the port road reaching the industrial landing.
+      const bs = plan.streets.filter((x) => x.name === "Bridge Street");
+      expect.soft(bs.length, `seed ${seed}`).toBe(2);
+      for (const p of [tb.a, tb.b]) expect.soft(Math.min(...bs.map((x) => Math.min(segDist(p, x.a, x.b)))), `seed ${seed} a street reaches the landing`).toBeLessThan(1);
+      for (const x of bs) {
+        expect.soft(x.whole, `seed ${seed}`).toBe(true);
+        for (const bl of plan.blocks) for (const q of bl.polygon) expect.soft(segDist(q, x.a, x.b), `seed ${seed} block ${bl.id} in ${x.name}`).toBeGreaterThanOrEqual(x.width / 2);
+        for (const lot of plan.lots) for (const q of lot.polygon) expect.soft(segDist(q, x.a, x.b), `seed ${seed} lot ${lot.id} in ${x.name}`).toBeGreaterThanOrEqual(x.width / 2);
+        for (const b of plan.buildings) expect.soft(segDist(b.centre, x.a, x.b), `seed ${seed} ${b.kind} ${b.id} in ${x.name}`).toBeGreaterThanOrEqual(x.width / 2 + Math.max(b.halfAlong, b.halfAcross));
+      }
+      for (const b of plan.buildings) for (const p of [tb.a, tb.b]) expect.soft(Math.hypot(b.centre.x - p.x, b.centre.z - p.z), `seed ${seed} ${b.kind} ${b.id} at a landing`).toBeGreaterThanOrEqual(12 + Math.max(b.halfAlong, b.halfAcross));
+      // The streets are one network without the bridge: each landing street joins the road inland or the port road.
+      const route = plan.streets.filter((x) => x.kind === "route");
+      expect.soft(route.some((x) => x.b.x >= tb.x), `seed ${seed}: the road inland reaches the bridge's station`).toBe(true);
+    }
+    if (process.env.ESTUARY_LAYOUT_LOG !== undefined) process.stderr.write(`town bridge\n${rows.join("\n")}\n`);
+  });
+
+  it("is a record or null with its reason on the synthetic estuary and its fallbacks", () => {
+    for (const seed of ESTUARY_SEEDS) {
+      for (const which of CASES) {
+        const site = estuaryFor(seed, which);
+        const zones = estuaryZones(site, historyOf(site));
+        const plan = planTown(site, "port");
+        if (zones.townBridge === null) {
+          expect.soft(zones.townBridgeWhy.length, `seed ${seed} ${which}`).toBeGreaterThan(0);
+          expect.soft(plan.townBridge, `seed ${seed} ${which}`).toBeNull();
+        } else {
+          expect.soft(plan.streets.filter((x) => x.name === "Bridge Street").length, `seed ${seed} ${which}`).toBe(2);
+          expect.soft(onEstuaryWater(site, [zones.townBridge.a, { x: zones.townBridge.a.x + 3, z: zones.townBridge.a.z }, { x: zones.townBridge.a.x, z: zones.townBridge.a.z + 3 }]), `seed ${seed} ${which}`).toBe(false);
+        }
+      }
+    }
+  });
+});
+
 describe("the quays and the working waterfront this stage keeps", () => {
   it("records the downtown's quay first (and as `quay`), then the terminal's berth, and lays the terminal's yard and the mill's site as blocks on the industrial bank", () => {
     for (const seed of ALL_SEEDS) {
@@ -538,6 +598,9 @@ describe("the layout on the synthetic estuary and its fallbacks", () => {
         expect.soft(plan.quay.wet.length, tag).toBe(zones.quaySegments);
         expect.soft(zones.fallback === "bank", tag).toBe(which === "roadShort" || which === "roadNear");
         if (zones.fallback === "bank") expect.soft(zones.downtownBank, tag).not.toBe(zones.roadBank);
+        // The downtown has its streets: the front street, the main street and cross streets among them, and each downtown block touches one.
+        expect.soft(plan.streets.filter((x) => x.plat === "old" && (x.kind === "street" || x.kind === "main")).length, `${tag} the downtown's streets`).toBeGreaterThanOrEqual(8);
+        for (const id of plan.downtown) expect.soft(plan.streets.some((x) => x.kind !== "highway" && x.kind !== "route" && plan.blocks[id]!.polygon.some((p) => segDist(p, x.a, x.b) <= x.width / 2 + 1)), `${tag} block ${id} touches no street`).toBe(true);
         // Everything is joined: the highway's network, the road inland's and the town's.
         const st = plan.streets;
         const parent = st.map((_, i) => i);
