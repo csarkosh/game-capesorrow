@@ -35,6 +35,9 @@ describe("the junctions of the road inland", () => {
           if (l.engine) continue;
           const len = Math.min(l.mouth, 14);
           if (len < 4) continue;
+          // The leg is on the plane along its whole length: a leg that leaves the road's level strip (a street that climbs the valley's side from the road, which the plan's rules allow up to the hill's own grade, or runs on over a ravine of a world whose cove has one) is the hill's, as a junction beyond the road is.
+          const dEnd = (l.z + l.dz * len - est.axisZ) * est.road.side;
+          if (dEnd > rd + 12 || dEnd < AT.v + 8) continue;
           const x0 = site.anchor.x + l.x;
           const z0 = site.anchor.z + l.z;
           const h0 = ground.heightAt(x0, z0);
