@@ -12,6 +12,7 @@ import { RAIL_CORRIDOR_HALF, RAIL_OFFSET } from "../sim/town/rail.js";
 import { hasPavement, stopSignSpot } from "../sim/town/junctions.js";
 import { onLeg, pavementPolygon } from "../sim/town/junctionShape.js";
 import { polesIn } from "../sim/town/powerLine.js";
+import { estuaryEnd, mouthHalfAt } from "../sim/town/shore.js";
 
 export type SvgOptions = {
   /** The drawing's width in pixels (its height follows). */
@@ -248,7 +249,57 @@ function view(plan: TownPlan, site: TownSite): { x0: number; z0: number; x1: num
     z0r = Math.min(z0r, road.destination.z - pad);
     z1r = Math.max(z1r, road.destination.z + pad);
   }
+  // An estuary's whole reach is in the picture: from the sea to the last station, and across the valley floor.
+  const est = site.estuary;
+  if (est !== undefined) {
+    x1r = Math.max(x1r, estuaryEnd(est) + 30);
+    let foot = 0;
+    for (let i = 0; i < est.footN.length; i++) foot = Math.max(foot, est.footN[i]! - est.axisZ, est.axisZ - est.footS[i]!);
+    z0r = Math.min(z0r, est.axisZ - foot - 40);
+    z1r = Math.max(z1r, est.axisZ + foot + 40);
+  }
   return { x0, z0: z0r, x1: x1r, z1: z1r };
+}
+
+/**
+ * The estuary the site holds, drawn from its record: the water (the channel through the beach, then between the two waterlines), the banks'
+ * tops and the floor's feet, the longest straight run of each bank, the highway's bridge, and the road inland.
+ */
+function estuarySvg(part: "water" | "marks", site: TownSite, v: { x0: number; z0: number; x1: number; z1: number }, out: string[], X: (x: number) => number, Y: (z: number) => number): void {
+  const est = site.estuary;
+  if (est === undefined) return;
+  const pt = (x: number, z: number): string => `${X(x)},${Y(z)}`;
+  const line = (xs: readonly number[], zs: readonly number[]): string => zs.map((z, i) => pt(xs[i]!, z)).join(" ");
+  const xs = est.waterN.map((_, i) => est.x0 + i * est.step);
+  // The water: the channel through the beach from the view's edge, then the stations.
+  const sea: number[] = [];
+  for (let x = Math.floor(v.x0 / 10) * 10; x < est.x0; x += 10) sea.push(x);
+  if (part === "water") {
+  const nSide = [...sea.map((x) => pt(x, est.axisZ + mouthHalfAt(est, x))), line(xs, est.waterN)];
+  const sSide = [...sea.map((x) => pt(x, est.axisZ - mouthHalfAt(est, x))), line(xs, est.waterS)].reverse();
+  out.push(`<polygon points="${nSide.join(" ")} ${sSide.join(" ")}" fill="#0c1822" stroke="#5fa8c8" stroke-width="1.4"/>`);
+  // Bank tops and the floor's feet.
+  out.push(`<polyline points="${line(xs, est.topN)}" fill="none" stroke="#c8b078" stroke-width="0.8"/>`);
+  out.push(`<polyline points="${line(xs, est.topS)}" fill="none" stroke="#c8b078" stroke-width="0.8"/>`);
+  out.push(`<polyline points="${line(xs, est.footN)}" fill="none" stroke="#a06840" stroke-width="1" stroke-dasharray="8 5"/>`);
+  out.push(`<polyline points="${line(xs, est.footS)}" fill="none" stroke="#a06840" stroke-width="1" stroke-dasharray="8 5"/>`);
+  }
+  if (part === "water") return;
+  // The straight runs.
+  for (const [name, run] of [["N", est.straight.N], ["S", est.straight.S]] as const) {
+    out.push(`<line x1="${X(run.x0)}" y1="${Y(run.z)}" x2="${X(run.x1)}" y2="${Y(run.z)}" stroke="#ffe070" stroke-width="3" stroke-opacity="0.9"/>`);
+    out.push(`<text x="${X((run.x0 + run.x1) / 2)}" y="${Y(run.z) + (name === "N" ? -8 : 16)}" font-size="13" fill="#ffe070" text-anchor="middle">${name} run ${Math.round(run.x1 - run.x0)} m</text>`);
+  }
+  // The narrows, the taper and the head of tide.
+  for (const [x, label] of [[est.narrowsX, "narrows"], [est.taperX, "taper"], [est.headX, "head of tide"]] as const) {
+    out.push(`<line x1="${X(x)}" y1="${Y(est.axisZ - 30)}" x2="${X(x)}" y2="${Y(est.axisZ + 30)}" stroke="#ffffff" stroke-width="1" stroke-opacity="0.7"/>`);
+    out.push(`<text x="${X(x)}" y="${Y(est.axisZ + 40)}" font-size="12" fill="#ffffff" fill-opacity="0.8" text-anchor="middle">${label}</text>`);
+  }
+  // The road inland, and the bridge.
+  out.push(`<polyline points="${line(xs, est.road.z)}" fill="none" stroke="#e89040" stroke-width="3"/>`);
+  const b = est.bridge;
+  out.push(`<line x1="${X(b.xA)}" y1="${Y(b.zA)}" x2="${X(b.xB)}" y2="${Y(b.zB)}" stroke="#f4f0e0" stroke-width="5"/>`);
+  out.push(`<text x="${X(b.xB) + 8}" y="${Y(b.zB) - 4}" font-size="12" fill="#f4f0e0">bridge ${Math.round(b.zB - b.zA)} m</text>`);
 }
 
 /** The colour a boat is drawn in: by kind, faded for a derelict, black for a sunk one. */
@@ -373,6 +424,7 @@ export function planSvg(plan: TownPlan, site: TownSite, options: SvgOptions = {}
 
   // The land's own shape under the town: where the ground can be built on, and where it climbs too steeply.
   if (options.land !== false) landSvg(site, v, out, X, Y);
+  estuarySvg("water", site, v, out, X, Y);
 
   // The made ground: fill the old plat stands on, drawn differently from natural land, and the quay.
   for (const f of plan.fill) out.push(`<polygon points="${poly(f.polygon)}" fill="#3a3a30" stroke="none"/>`);
@@ -582,6 +634,7 @@ export function planSvg(plan: TownPlan, site: TownSite, options: SvgOptions = {}
     const ny = 60;
     out.push(`<g fill="#e8f0f0" stroke="#e8f0f0"><polygon points="${nx},${ny - 28} ${nx - 9},${ny + 8} ${nx},${ny} ${nx + 9},${ny + 8}" stroke-width="1"/><text x="${nx - 5}" y="${ny - 34}" font-size="16" stroke="none">N</text></g>`);
   }
+  estuarySvg("marks", site, v, out, X, Y);
   out.push("</svg>");
   return out.join("\n");
 }

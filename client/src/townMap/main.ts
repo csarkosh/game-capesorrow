@@ -4,7 +4,8 @@
  *
  *   /town.html?seed=7                one town, on the real coast of world seed 7: the map (pan with the
  *                                    mouse, zoom with the wheel), the history beside it, a legend and
- *                                    the counts; add &site=synthetic for the synthetic site's coast
+ *                                    the counts; add &site=synthetic for the synthetic site's coast (and &estuary=1, or
+ *                                    roadShort, bothShort, roadNear, for an estuary on it)
  *   /town.html?sheet=12&from=1       a contact sheet: twelve towns from consecutive seeds, each with its
  *                                    name, what it was founded for and its bearings under it
  */
@@ -12,7 +13,7 @@ import { planTown } from "../sim/town/plan.js";
 import type { TownPlan } from "../sim/town/types.js";
 import type { TownSite } from "../sim/town/site.js";
 import { realSite } from "./realSite.js";
-import { syntheticSite } from "./syntheticSite.js";
+import { ESTUARY_VARIANTS, syntheticSite, type EstuaryVariant } from "./syntheticSite.js";
 import { harbourSummary } from "../sim/town/port/harbour.js";
 import { blockBudget } from "../sim/town/port/growth.js";
 import { bayOf } from "../sim/town/blend.js";
@@ -89,8 +90,15 @@ function setParams(p: Record<string, string | null>): void {
   history.replaceState(null, "", `${location.pathname}?${q.toString()}`);
 }
 
+/** `?estuary=1` gives the synthetic coast an estuary; `?estuary=roadShort`, `bothShort` or `roadNear` the plan's stress cases. */
+function estuaryOption(): boolean | { variant: EstuaryVariant } {
+  const e = params().get("estuary");
+  if (e === null || e === "0") return false;
+  return Object.prototype.hasOwnProperty.call(ESTUARY_VARIANTS, e) ? { variant: e as EstuaryVariant } : true;
+}
+
 function makePlan(seed: number): { plan: TownPlan; site: TownSite } {
-  const site = params().get("site") === "synthetic" ? syntheticSite(seed) : realSite(seed);
+  const site = params().get("site") === "synthetic" ? syntheticSite(seed, { estuary: estuaryOption() }) : realSite(seed);
   return { plan: planTown(site, "port"), site };
 }
 
