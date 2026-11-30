@@ -274,17 +274,10 @@ export function liftedFill(plan: TownPlan): readonly FillArea[] {
   if (hit !== undefined) return hit;
   let out: readonly FillArea[] = plan.fill;
   if (plan.quays.length > 0 && plan.fill.length > 0 && planIsEstuary(plan)) {
+    // (The downtown's quay's sea, for every piece: the terminal's berth, a quay of its own, keeps its bank at the berth's line, where the ship lies 1.5 m off the apron's edge and its hull clear of the bank's 6 m.)
+    const sx = plan.quay.seaward.x;
+    const sz = plan.quay.seaward.z;
     out = plan.fill.map((area) => {
-      // (Each piece is lifted seaward of the quay it lies along: the terminal's berth is a quay of its own, `plan.quays[1]`, whose sea is the other way.)
-      let cx = 0;
-      let cz = 0;
-      for (const p of area.polygon) {
-        cx += p.x / area.polygon.length;
-        cz += p.z / area.polygon.length;
-      }
-      const quay = quayNear(plan, cx, cz);
-      const sx = quay.seaward.x;
-      const sz = quay.seaward.z;
       let top = -Infinity;
       for (const p of area.polygon) top = Math.max(top, p.x * sx + p.z * sz);
       return { polygon: area.polygon.map((p) => (p.x * sx + p.z * sz >= top - 0.05 ? { x: p.x + sx * FILL_LIP, z: p.z + sz * FILL_LIP } : p)) };

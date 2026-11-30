@@ -255,7 +255,8 @@ export function tankGeometry(g: TownGround, sink: Sink, it: YardItem, id: number
   const m = sink(x, z);
   const colour: Rgb = hash01(id, 31) < 0.5 ? [0.78, 0.78, 0.74] : [0.62, 0.64, 0.66];
   withMat("steel", () => {
-    m.cylinder(x, z, y0, it.halfX, it.height, 16, colour, colour);
+    // (Backed: a tank a walker can stand inside shows its single-sheet wall as nothing from there.)
+    m.cylinder(x, z, y0, it.halfX, it.height, 16, colour, colour, it.halfX, true);
     foot(m, x, z, y0, it.halfX, colour, 16);
     m.cylinder(x, z, y0 + it.height, it.halfX + 0.1, 1.2, 16, scaled(colour, 0.8), scaled(colour, 0.7), 0.5);
     // A stair up the side.
@@ -285,7 +286,7 @@ export function stackGeometry(g: TownGround, sink: Sink, it: YardItem, id: numbe
   if (it.kind === "lumber stack") {
     for (let r = 0; r < 4; r++) {
       const c: Rgb = [0.62 + 0.05 * hash01(id * 5 + r, 33), 0.5, 0.3];
-      withMat("boards", () => m.box(x, z, y0 + r * 1.2, 0, 1, it.halfX, it.halfZ, 1.15, c, scaled(c, 1.1)));
+      withMat("boards", () => m.box(x, z, y0 + r * 1.15, 0, 1, it.halfX, it.halfZ, 1.15, c, scaled(c, 1.1)));
     }
     withMat("steel", () => {
       for (let s = -0.7; s <= 0.71; s += 0.7) m.box(x, z + s * it.halfZ, y0, 0, 1, it.halfX + 0.03, 0.05, 4.8, [0.15, 0.15, 0.15], [0.15, 0.15, 0.15]);

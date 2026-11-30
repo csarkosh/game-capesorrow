@@ -222,7 +222,7 @@ function yardItem(g: TownGround, sink: Sink, it: YardItem, id: number): void {
       break;
     case "silo": {
       withMat("concrete", () => {
-        m.cylinder(x, z, y0, it.halfX, it.height, 14, CONCRETE, CONCRETE);
+        m.cylinder(x, z, y0, it.halfX, it.height, 14, CONCRETE, CONCRETE, it.halfX, true);
         m.cylinder(x, z, y0 + it.height, it.halfX + 0.1, 3.2, 14, scaled(CONCRETE, 0.8), ROOF_METAL, 0.5);
       });
       break;
