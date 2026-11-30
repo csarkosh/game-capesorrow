@@ -3,14 +3,14 @@
  * valley's floor. The graded plane (`ground.ts`) climbs from the quay to the highway's grade line and on up a hill, and where the town's cover reaches
  * a valley floor that is a wall: at 400 m inland it stands 13 to 20 m over the flats, and it fills the river's mouth. Two windows hold it off:
  *
- * - **The floor window** (`F`): 1 on the valley's floor inland of the highway, where the ground keeps the valley's own height (1.3 percent of crossfall
- *   and the flats' relief, with the streets cut into it), 0 on the hill beyond the floor's foot. It rises over `FLOOR_U_FROM` to `FLOOR_U_TO` metres
- *   inland of the highway's centre and falls over the `FLOOR_FOOT_BLEND` metres before each bank's foot (the line where the slope has passed 14 percent).
+ * - **The valley window** (`F`): 1 in the valley inland of the highway, where the coast's plane does not stand (it would be a wall: the hill's own slope is the valley's, and
+ *   the flats are the estuary plane's, `estuaryPlane.ts`), 0 on the open coast and in the cove. It rises over `FLOOR_U_FROM` to `FLOOR_U_TO` metres
+ *   inland of the highway's centre and falls over `FLOOR_FAR_FROM` to `FLOOR_FAR_TO` metres beyond the farthest bank's foot (the line where the slope has passed 14 percent).
  * - **The dry window** (`D`): 0 over the estuary's water, its banks (to the bank's top) and the channel kept clear through the beach seaward of the
  *   narrows, rising over `DRY_BLEND` metres beyond.
  *
- * The plane's weight where the town's cover holds is multiplied by `(1 - F) * D`. The plan's fill is not (it is where the plan put it, and the
- * plan keeps it away from the mouth).
+ * The coast's plane's weight where the town's cover holds is multiplied by `(1 - F) * D`; the estuary plane's is `F * D * E` (`estuaryPlane.ts`). The plan's fill is not (it
+ * is where the plan put it, and the plan keeps it away from the mouth).
  *
  * The lines (a bank's foot and top, as distances from the axis at the estuary's stations) are smoothed over a few stations and joined by cubic Hermite
  * pieces, so each window has an exact derivative that is continuous. Simulation code: `+ - * /`, `floor`, `min`, `max`, `sqrt`, `abs` only.
@@ -23,16 +23,19 @@ import type { TownSite } from "./site.js";
 /** The floor window rises with the offset from the highway's centre between these, metres. */
 export const FLOOR_U_FROM = 10;
 export const FLOOR_U_TO = 60;
-/** The floor window falls over this many metres before the bank's foot. */
-export const FLOOR_FOOT_BLEND = 80;
+/** The valley window falls to 0 between these distances (metres) beyond the farthest bank's foot, measured from the axis. */
+export const FLOOR_FAR_FROM = 100;
+export const FLOOR_FAR_TO = 300;
 /** The dry window rises over this many metres beyond the bank's top, and a bank's top seaward of the narrows stands this far outside the channel's reach. */
 export const DRY_BLEND = 16;
 export const DRY_BANK = 10;
+/** The dry window's edge stands this far (metres) beyond the envelope of the bank's top. */
+export const DRY_MARGIN = 3;
 /** A bank's foot is smoothed over the stations this many either side of one, and a bank's top over these. */
 export const FLOOR_SMOOTH = 3;
 export const DRY_SMOOTH = 2;
 
-export const ESTUARY_GROUND_TUNABLES: Readonly<Record<string, number>> = { FLOOR_U_FROM, FLOOR_U_TO, FLOOR_FOOT_BLEND, DRY_BLEND, DRY_BANK, FLOOR_SMOOTH, DRY_SMOOTH };
+export const ESTUARY_GROUND_TUNABLES: Readonly<Record<string, number>> = { FLOOR_U_FROM, FLOOR_U_TO, FLOOR_FAR_FROM, FLOOR_FAR_TO, DRY_BLEND, DRY_BANK, DRY_MARGIN, FLOOR_SMOOTH, DRY_SMOOTH };
 
 /** A smooth line through stations: values and tangents (per metre of x) at each. */
 type Line = { readonly v: readonly number[]; readonly m: readonly number[] };
@@ -48,6 +51,17 @@ function smoothed(a: readonly number[], radius: number): number[] {
       n++;
     }
     out.push(s / n);
+  }
+  return out;
+}
+
+/** The least value, over the stations `radius` either side of each, that no station within them stands over: the upper envelope of a line, so a smoothing of it never lies under the line it was made from. */
+function envelope(a: readonly number[], radius: number): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < a.length; i++) {
+    let m = -Infinity;
+    for (let j = Math.max(0, i - radius); j <= Math.min(a.length - 1, i + radius); j++) m = Math.max(m, a[j] as number);
+    out.push(m);
   }
   return out;
 }
@@ -72,6 +86,12 @@ export type EstuaryGround = {
   readonly axisZ: number;
   readonly footN: Line;
   readonly footS: Line;
+  /** The sea-level waterline of each bank, as distances from the axis. */
+  readonly waterN: Line;
+  readonly waterS: Line;
+  /** The road inland's bank (+1 north, -1 south) and where it leaves the highway (x). */
+  readonly roadSide: 1 | -1;
+  readonly roadStartX: number;
   readonly topN: Line;
   readonly topS: Line;
   /** The farthest any foot stands from the axis (past it the floor window is 0), and the least any top does (inside it the dry window is 0). */
@@ -91,8 +111,11 @@ export function estuaryGroundOf(site: TownSite): EstuaryGround | null {
     const dist = (a: readonly number[], sg: 1 | -1): number[] => a.map((z) => (z - est.axisZ) * sg);
     const footN = lineOf(dist(est.footN, 1), FLOOR_SMOOTH, est.step);
     const footS = lineOf(dist(est.footS, -1), FLOOR_SMOOTH, est.step);
-    const topN = lineOf(dist(est.topN, 1), DRY_SMOOTH, est.step);
-    const topS = lineOf(dist(est.topS, -1), DRY_SMOOTH, est.step);
+    const waterN = lineOf(dist(est.waterN, 1), DRY_SMOOTH, est.step);
+    const waterS = lineOf(dist(est.waterS, -1), DRY_SMOOTH, est.step);
+    // The bank's top is the line the dry window opens from, so it is the envelope of the stations (a waterline that bulges at one station is not smoothed under the water) and a margin more.
+    const topN = lineOf(envelope(dist(est.topN, 1), DRY_SMOOTH).map((v) => v + DRY_MARGIN), DRY_SMOOTH, est.step);
+    const topS = lineOf(envelope(dist(est.topS, -1), DRY_SMOOTH).map((v) => v + DRY_MARGIN), DRY_SMOOTH, est.step);
     g = {
       x0: est.x0,
       step: est.step,
@@ -100,6 +123,10 @@ export function estuaryGroundOf(site: TownSite): EstuaryGround | null {
       axisZ: est.axisZ,
       footN,
       footS,
+      waterN,
+      waterS,
+      roadSide: est.road.side,
+      roadStartX: est.road.startX,
       topN,
       topS,
       footMax: Math.max(...footN.v, ...footS.v),
@@ -111,10 +138,10 @@ export function estuaryGroundOf(site: TownSite): EstuaryGround | null {
 }
 
 /** Where `lineInto` leaves its answer: the line's value at x and its slope in x. */
-const AT = { v: 0, d: 0 };
+export const AT = { v: 0, d: 0 };
 
 /** A line at x (clamped to the stations: past the ends the end's value, with no slope). Left in `AT`. */
-function lineInto(g: EstuaryGround, line: Line, x: number): void {
+export function lineInto(g: EstuaryGround, line: Line, x: number): void {
   const f = (x - g.x0) / g.step;
   const n = line.v.length;
   if (f <= 0) {
@@ -139,8 +166,11 @@ function lineInto(g: EstuaryGround, line: Line, x: number): void {
   AT.d = ((6 * t2 - 6 * t) * v0 + (3 * t2 - 4 * t + 1) * m0 + (-6 * t2 + 6 * t) * v1 + (3 * t2 - 2 * t) * m1) / g.step;
 }
 
-/** Where `estuaryWindowInto` leaves its answer: the weight `(1 - F) * D` the plane is multiplied by, with its partials. Read at once, before any other call. */
+/** Where `estuaryWindowInto` leaves its answer: the weight `(1 - F) * D` the coast's plane is multiplied by, with its partials. Read at once, before any other call. */
 export const ESTUARY_WINDOW = { v: 1, dx: 0, dz: 0 };
+/** And its two factors: the dry window `D` and the valley window `F`, each with its partials. */
+export const ESTUARY_D = { v: 1, dx: 0, dz: 0 };
+export const ESTUARY_F = { v: 0, dx: 0, dz: 0 };
 
 /**
  * The factor the plane's weight is multiplied by at a point of the site's frame (`xf`, `zr`), whose offset from the highway's centre is `u` (with slope
@@ -184,31 +214,30 @@ export function estuaryWindowInto(g: EstuaryGround, xf: number, zr: number, u: n
     dDx = -s * edgeDx;
     dDzp = s * dDz;
   }
-  // The floor window: 1 inland of the highway's first metres and inside the bank's foot, falling to 0 over the blend before it.
+  // The valley window: 1 inland of the highway's first metres and out to the farthest foot, falling to 0 over `FLOOR_FAR_FROM` to `FLOOR_FAR_TO` beyond it.
   let fV = 0;
   let fDx = 0;
   let fDzp = 0;
-  if (u > FLOOR_U_FROM && d < g.footMax) {
+  if (u > FLOOR_U_FROM && d < g.footMax + FLOOR_FAR_TO) {
     smootherstepInto(FLOOR_U_FROM, FLOOR_U_TO, u);
     const aV = STEP.v;
     const aD = STEP.d;
-    const footLine = north ? g.footN : g.footS;
-    lineInto(g, footLine, xf);
-    const foot = AT.v;
-    const footDx = AT.d;
-    smootherstepInto(foot - FLOOR_FOOT_BLEND, foot, d);
+    smootherstepInto(g.footMax + FLOOR_FAR_FROM, g.footMax + FLOOR_FAR_TO, d);
     const cV = 1 - STEP.v;
-    const s = STEP.d;
-    // The across window c = 1 - step(foot - blend, foot, d): its partial in d is -s, in the foot's x it is +s * footDx.
-    const cDx = s * footDx;
-    const cDz = -s * dDz;
+    const cD = -STEP.d * dDz;
     fV = aV * cV;
-    fDx = aD * cV + aV * cDx;
-    fDzp = aD * uDz * cV + aV * cDz;
+    fDx = aD * cV;
+    fDzp = aD * uDz * cV + aV * cD;
   }
   // The product (1 - F) * D.
   const oneMinus = 1 - fV;
   ESTUARY_WINDOW.v = oneMinus * dV;
   ESTUARY_WINDOW.dx = -fDx * dV + oneMinus * dDx;
   ESTUARY_WINDOW.dz = -fDzp * dV + oneMinus * dDzp;
+  ESTUARY_D.v = dV;
+  ESTUARY_D.dx = dDx;
+  ESTUARY_D.dz = dDzp;
+  ESTUARY_F.v = fV;
+  ESTUARY_F.dx = fDx;
+  ESTUARY_F.dz = fDzp;
 }
