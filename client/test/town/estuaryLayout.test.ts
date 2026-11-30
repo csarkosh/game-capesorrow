@@ -16,6 +16,9 @@ import { segSegDist } from "../../src/sim/town/geom.js";
 import type { TownSite } from "../../src/sim/town/site.js";
 import type { Building, BuildingKind, Street, TownPlan } from "../../src/sim/town/types.js";
 import { estuaryZones } from "../../src/sim/town/port/estuary/zones.js";
+import { TOWN_NAME, makeNames } from "../../src/sim/town/names.js";
+import { stageRng } from "../../src/sim/town/rng.js";
+import { mapDataFor } from "../../src/game/map/mapData.js";
 import { onTracks } from "./trackClearance.js";
 import { CASES, ESTUARY_SEEDS, estuaryFor } from "./estuarySite.js";
 import { ALL_SEEDS, historyOf, realZones } from "./estuaryZones.js";
@@ -485,6 +488,26 @@ describe("the streets", () => {
     for (const seed of ALL_SEEDS) {
       const { plan, site } = townFor(seed);
       expect.soft(onTracks(plan, site), `seed ${seed}`).toEqual([]);
+    }
+  });
+});
+
+describe("the town's name is pinned", () => {
+  it("is \"Port Ashton\" in all 41 plans, in every landmark the plan names after the town and in the map's labels, and no label holds a name drawn for the town", () => {
+    expect(TOWN_NAME).toBe("Port Ashton");
+    const NAMED = ["municipal building", "bank", "customs house", "depot", "port terminal", "high school", "hospital", "tsunami refuge", "cemetery"];
+    for (const seed of ALL_SEEDS) {
+      const { plan, site } = townFor(seed);
+      expect.soft(plan.name, `seed ${seed}`).toBe("Port Ashton");
+      for (const l of plan.landmarks) if (NAMED.includes(l.role)) expect.soft(l.name.startsWith("Port Ashton"), `seed ${seed}: ${l.role} is called ${l.name}`).toBe(true);
+      const drawn = makeNames(stageRng(site.seed, "names")).town;
+      const data = mapDataFor(seed);
+      const labels = [...data.places.map((q) => q.name), ...data.landmarks.map((q) => q.name), ...[...data.cells.values()].flatMap((c) => c.labels.map((q) => q.text))];
+      expect.soft(labels.some((t) => t.includes("Port Ashton")), `seed ${seed}`).toBe(true);
+      for (const name of [drawn.home, drawn.survey, drawn.descriptive]) {
+        for (const t of labels) expect.soft(t.includes(name), `seed ${seed}: the label "${t}" holds the drawn town name "${name}"`).toBe(false);
+      }
+      for (const e of plan.history.events) expect.soft(e.text.includes(drawn.home), `seed ${seed}: a line of history holds the drawn town name "${drawn.home}"`).toBe(false);
     }
   });
 });
