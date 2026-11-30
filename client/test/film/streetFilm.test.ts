@@ -41,6 +41,11 @@ describe("STREET_FILM", () => {
     expect(tunedOf("?shot=frances&at=-100").at).toBe(STREET_SHOTS.frances!.creature);
     expect(tunedOf("?at=nowhere&glow=9&tint=red&pool=2")).toMatchObject({ at: STREET_SHOTS.twelfth!.creature, light: DEFAULT_LIGHT });
   });
+  it("records the owner's picks by default: the creature in the crossing, a glow of 0.7, cold, and no pool, which ?pool=1 still lights", () => {
+    expect(tunedOf("")).toMatchObject({ shot: "twelfth", hour: 18, at: -127, light: { glow: 0.7, tint: "cold", pool: false } });
+    expect(tunedOf("?pool=1").light.pool).toBe(true);
+    expect(gameOf(tunedOf("?pool=1")).renderer).not.toBe(STREET_GAME.renderer);
+  });
   it("has a look digest that the shot and the hour change, and that is not the title's", () => {
     const base = STREET_FILM.lookDigest;
     const { look } = tunedOf("");
@@ -63,7 +68,7 @@ describe("STREET_FILM", () => {
       { ...stage, at: -100 },
       { ...stage, light: { ...stage.light, glow: 0.5 } },
       { ...stage, light: { ...stage.light, tint: "amber" as const } },
-      { ...stage, light: { ...stage.light, pool: false } },
+      { ...stage, light: { ...stage.light, pool: !stage.light.pool } },
       { ...stage, creature: "00000000" },
     ];
     const seen = new Set([base]);
@@ -72,7 +77,7 @@ describe("STREET_FILM", () => {
       expect(seen.has(d)).toBe(false);
       seen.add(d);
     }
-    for (const q of ["?at=-100", "?glow=0.5", "?glow=1.5", "?tint=amber", "?pool=0"]) expect(filmOf(tunedOf(q)).lookDigest).not.toBe(base);
+    for (const q of ["?at=-100", "?glow=0.5", "?glow=1.5", "?tint=amber", "?pool=1"]) expect(filmOf(tunedOf(q)).lookDigest).not.toBe(base);
   });
   it("is the empty game with the film's look and its own renderer", () => {
     expect(STREET_GAME.look?.hour).toBe(18);
@@ -88,7 +93,7 @@ describe("STREET_FILM", () => {
 });
 
 describe("the street film's part of the renderer", () => {
-  const staging = stagingOf("twelfth", STREET_SHOTS.twelfth!.creature, DEFAULT_LIGHT);
+  const staging = stagingOf("twelfth", STREET_SHOTS.twelfth!.creature, { ...DEFAULT_LIGHT, pool: true });
   /** A town's part that only notes what it is handed. */
   function stub(): { part: TownPart; begun: unknown[]; lamps: RenderLamp[] } {
     const begun: unknown[] = [];

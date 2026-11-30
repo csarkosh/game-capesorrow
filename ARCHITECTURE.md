@@ -1174,13 +1174,17 @@ settings that make it, and none of them changes play.
   pushed forward and two shoulder blades standing up beside it, built as a few hundred triangles of tubes lofted through
   rings, and broad enough (1.3 m at the shoulders, limbs 0.35 m and more) to read as a shape 100 to 150 m off at the film's
   lens. The light that leads the eye to it is the film's own, since at dusk there is no glow of the sun's inland
-  (`src/film/streetStage.ts`): a soft oval glow card 35 m behind it down the street, facing the camera, its light falling to
-  nothing at its rim and fogged by its distance, its middle low over the street where the eye sees it behind the creature;
-  and the engine's one lamp set 14 m over the street just behind the creature and aimed down at the road behind its feet.
+  (`src/film/streetStage.ts`): a glow card 35 m behind it down the street, facing the camera, its middle low over the street
+  where the eye sees it behind the creature, fogged by its distance. Its light is a bell with a long faint tail brought to
+  nothing at its rim, so it fades into the air at its top and sides: the film's grade holds a light over about 0.25 level,
+  and a flat-topped falloff read on the rig's stills as a lit patch with a hard top. Beside it, off by default (it showed no
+  difference), the engine's one lamp can be set 14 m over the street just behind the creature, aimed down at the road
+  behind its feet. The recording's defaults are the owner's picks: the creature in the Corbin St crossing, a glow of 0.7,
+  cold, no lamp.
   `src/film/streetParts.ts` wraps the town's renderer part to add them (the creature near black, rough, and in the air's
   fog; the card lit only by itself), to light the lamp each frame, and to hand the town each frame's state without its cars,
   so the player's car parked at the camera on 12th St is not drawn. The address tunes them: `?at=<x>` (the creature's world
-  x along the street), `?glow=<0..2>` (the card's strength, 0 none), `?tint=cold|amber`, `?pool=0|1`. Play's part is
+  x along the street), `?glow=<0..2>` (the card's strength, 0 none), `?tint=cold|amber`, `?pool=0|1` (the lamp). Play's part is
   `townParts`, which none of this is, and no file outside `src/film/` imports one under it (`client/test/film/streetFilm.test.ts`).
   The look digest folds in the shot, the hour, the creature's geometry, its place, every light setting and the card's and
   the lamp's shapes.

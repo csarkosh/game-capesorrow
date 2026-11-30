@@ -9,8 +9,9 @@
  * - **The glow card** is one mesh blended over the frame before every other see-through draw (it is the farthest of them), lit only by
  *   itself: a plugin of its own makes its tint, times the card's gain, its emitted light and takes away its lit colour, and its corners'
  *   alpha carries the falloff. It wears the air's plugin too, so its distance fogs it.
- * - **The pool** is the engine's one lamp, which the renderer places at the eye each frame and hands the game's side (`lamp`): after the
- *   town's own placing, this part moves it behind the creature and lights it, every frame (the film's renderer puts it out each frame).
+ * - **The pool**, where it is asked for (`?pool=1`; it is off by default), is the engine's one lamp, which the renderer places at the eye each
+ *   frame and hands the game's side (`lamp`): after the town's own placing, this part moves it behind the creature and lights it, every frame
+ *   (the film's renderer puts it out each frame).
  * - **The car**: the world holds the player's car, parked at the municipal building's curb 3 m left of the camera's start on 12th St. The
  *   town is handed each frame's state without its cars (`begin`), so it is not drawn; nothing else of the film reads the cars.
  */

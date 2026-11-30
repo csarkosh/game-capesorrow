@@ -6,13 +6,14 @@
  * title film's: the brightest point of the frame sits behind the creature at the street's far end, so it reads as a shape and never as a thing
  * seen in detail, and the near street stays dark.
  *
- * - **The glow card** (`glowCard`): a large flat oval of light some way behind the creature down the street, facing the camera, its middle
- *   low over the street where the eye sees it behind the creature's body, its light falling off smoothly to nothing at its rim, so there is
- *   no edge to it, and fogged by its distance as everything is. It is lit fog, not a lamp: at the default, its middle is under the look's
- *   glow threshold, so it does not halo; the street's houses and the road's rise hide what is left of its edges.
+ * - **The glow card** (`glowCard`): a large flat disc of light some way behind the creature down the street, facing the camera, its middle
+ *   low over the street where the eye sees it behind the creature's body, its light a bell with a long faint tail brought to nothing at its
+ *   rim (`cardFalloff`), so that it fades into the air at its top and sides rather than ending, and fogged by its distance as everything is.
+ *   It is lit fog, not a lamp: its middle is under the look's glow threshold, so it does not halo, and only a small core of it is bright
+ *   enough for the grade to hold level (`GRADE_KNEE`).
  * - **The pool** (`poolLamp`): the engine's one lamp (the torch, which the car's headlights reuse), set high over the street just behind the
  *   creature and aimed down onto the road behind its feet, so that its legs stand against a lit patch of wet road. Only the street film's
- *   part moves it there.
+ *   part moves it there. Off by default: on the rig's stills it made no difference that showed (`?pool=1` lights it).
  *
  * The address tunes them (`lightOf`): `?glow=<0..2>` the card's strength (0 none), `?tint=cold|amber` a cold blue-white or a sodium amber for
  * both, `?pool=0|1` the lamp. The film's digest folds in every one of them and the shapes below (`streetFilm.ts`).
@@ -35,7 +36,15 @@ export const TINTS: Readonly<Record<Tint, Rgb>> = {
 /** The film's light: the card's strength (0 to 2; 0 is no card), the colour of the card and the pool, and whether the pool is lit. */
 export type StreetLight = { glow: number; tint: Tint; pool: boolean };
 
-export const DEFAULT_LIGHT: StreetLight = Object.freeze({ glow: 1, tint: "cold", pool: true });
+/** The owner's picks from the rig's stills (2026-11-30): a glow of 0.7, cold, and no pool (on or off, it made no difference that showed). */
+export const DEFAULT_LIGHT: StreetLight = Object.freeze({ glow: 0.7, tint: "cold", pool: false });
+
+/**
+ * The card's light (its alpha times its gain) past which the film's grade holds it level, read off the rig's stills of glow 1 and 0.5: the
+ * teal pull and the contrast lift a fainter light steeply and then flatten it, so a card whose light stays over this across its middle shows
+ * as a flat patch with a short edge. The falloff keeps only a small core over it and falls away slowly under it.
+ */
+export const GRADE_KNEE = 0.25;
 
 /** The light from the page's address: each value its default where absent or not one the film takes. */
 export function lightOf(params: URLSearchParams): StreetLight {
@@ -52,12 +61,13 @@ export function lightOf(params: URLSearchParams): StreetLight {
 /**
  * The card's shape. `behind`: how far past the creature it stands down the street, m: far enough that it is the air beyond the figure, and
  * near enough that the street's far end does not close in front of it on any of the candidate streets (Frances St's ends at a storefront's
- * flank 42 m past its creature). `width` and `height`: its oval, m, as wide
- * as the street and its front yards, so the houses take its sides. `aim`: the share of the creature's height that its middle stands behind,
- * as the camera's first frame sees it, between the street's vanishing point and the creature's chest. `brightness`: the light of its middle
- * at a glow of 1 (linear, before the fog), under the look's glow threshold (0.5). `rings` and `sides`: its mesh.
+ * flank 42 m past its creature). `width` and `height`: its extent, m, much larger than the light that shows, which is its bell's middle
+ * (`spread`): its faint tail runs on toward the houses and up into the sky, and is about a tenth of the grade's knee where it meets the
+ * houses' fronts, 17 m and more off the street's line. `aim`: the share of the creature's height that its middle stands behind, as the
+ * camera's first frame sees it, between the street's vanishing point and the creature's chest. `brightness`: the light of its middle at a
+ * glow of 1 (linear, before the fog), under the look's glow threshold (0.5). `rings` and `sides`: its mesh.
  */
-export const CARD = Object.freeze({ behind: 35, width: 32, height: 24, aim: 0.45, brightness: 0.45, rings: 8, sides: 32 });
+export const CARD = Object.freeze({ behind: 35, width: 48, height: 48, aim: 0.45, brightness: 0.45, spread: 3.5, rings: 14, sides: 32 });
 
 /**
  * The pool's lamp: `behind` the creature down the street and `height` over its soles, m, aimed at the road `target` m behind its feet; its
@@ -77,10 +87,15 @@ export type Card = {
   centre: Vec3;
 };
 
-/** How much of the card's light is left at `r`, its distance from the middle as a fraction of the way to its rim: smooth, flat at both ends. */
+/**
+ * How much of the card's light is left at `r`, its distance from the middle as a fraction of the way to its rim: a bell (`CARD.spread`) with
+ * a long, faint tail, brought to nothing at the rim. Peaked, not flat-topped: the grade holds a light over `GRADE_KNEE` level, and the old
+ * falloff, (1 - r²)², stayed over it across a third of the card and fell from there to nothing in a few per cent of the frame, which the rig's
+ * stills showed as a lit patch with a hard top; this keeps a small core over it and takes three times as far to fall away.
+ */
 export function cardFalloff(r: number): number {
-  const q = 1 - Math.min(1, r) * Math.min(1, r);
-  return q * q;
+  const q = Math.min(1, Math.max(0, r));
+  return Math.exp(-CARD.spread * q * q) * (1 - q * q);
 }
 
 /**
