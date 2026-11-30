@@ -20,8 +20,9 @@
  */
 import { COVE_Z, inlandRoadAt } from "@csarkosh/engine/sim/olympic";
 import { smootherstepInto, STEP } from "./fill.js";
-import { AT, lineInto, type EstuaryGround } from "./estuaryGround.js";
+import { AT, estuaryGroundOf, lineInto, type EstuaryGround } from "./estuaryGround.js";
 import { QUAY_HEIGHT } from "./levels.js";
+import { siteFor } from "./siteFor.js";
 
 /** The ramp's ease at the water's edge, and at the road's end, metres. */
 export const PLANE_JOIN_SEA = 24;
@@ -125,4 +126,12 @@ export function estuaryPlaneInto(g: EstuaryGround, seed: number, x: number, xf: 
   PLANE_AT.offDx = -rdX;
   PLANE_AT.offDz = sg;
   return true;
+}
+
+/** The estuary plane alone at a world point (its height and slopes, whatever the weights are): null where the site has no estuary or the road inland does not reach `x`. What the made ground is built over on the road's bank. */
+export function estuaryPlaneD(seed: number, x: number, z: number): { h: number; dx: number; dz: number } | null {
+  const site = siteFor(seed);
+  const g = estuaryGroundOf(site);
+  if (g === null || !estuaryPlaneInto(g, seed, x, x - site.anchor.x, z - COVE_Z)) return null;
+  return { h: PLANE_AT.h, dx: PLANE_AT.dx, dz: PLANE_AT.dz };
 }
