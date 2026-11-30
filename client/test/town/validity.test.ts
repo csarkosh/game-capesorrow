@@ -55,7 +55,7 @@ function samples(p: Poly): Vec[] {
   return out;
 }
 
-const ALLOWED_SEAWARD = ["pier", "cannery", "port terminal shed"];
+const ALLOWED_SEAWARD = ["pier", "cannery", "port terminal shed", "ice house", "net shed", "boat shed", "harbour office"];
 
 function onFill(plan: TownPlan, p: Vec): boolean {
   return plan.fill.some((f) => contains(f.polygon, p, 0.05));
@@ -175,7 +175,8 @@ function check(plan: TownPlan, seed: number | string, site: TownSite): string[] 
     }
   }
   for (const b of plan.buildings) {
-    if (b.kind !== "pier") continue;
+    // (The estuary's piers run from the bank along z toward the axis, in pieces beside the sheds in line with them: their landings, lengths and water are `estuaryPort.test.ts`'s.)
+    if (b.kind !== "pier" || site.estuary !== undefined) continue;
     // The pier's long axis is its across axis: its two short ends' middles are the landward and seaward ends.
     const U = bearingU(b.bearing);
     const V = bearingV(b.bearing);
@@ -241,6 +242,11 @@ describe("a plan is valid on the world's real sites", () => {
       const old = plan.plats[0]!;
       for (const f of plan.fill) {
         const poly = f.polygon;
+        // (The terminal's berth has a fill of its own on the other bank of the estuary: it is convex and counter-clockwise too, and `estuaryPort.test.ts` holds it to its berth.)
+        if (site.estuary !== undefined && (poly[0]!.z - site.estuary.axisZ) * (plan.quay.a.z - site.estuary.axisZ) < 0) {
+          expect(area(poly), `seed ${seed}: the terminal's fill counter-clockwise`).toBeGreaterThan(0);
+          continue;
+        }
         expect(poly.length).toBeGreaterThanOrEqual(3);
         expect(area(poly), `seed ${seed}: counter-clockwise`).toBeGreaterThan(0);
         // Convex: every turn the same way.
