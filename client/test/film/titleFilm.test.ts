@@ -122,6 +122,7 @@ describe("the title film's lightning", () => {
   it("carries TITLE_LIGHTNING, one flash at 14 s", () => {
     expect(TITLE_FILM.lightning).toEqual(TITLE_LIGHTNING);
     expect(TITLE_LIGHTNING.at).toEqual([14]);
+    expect(TITLE_LIGHTNING.strength).toBe(0.75);
   });
 
   it("keeps every flash off the still (frame 0) and off the seam's blend", () => {
