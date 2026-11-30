@@ -24,7 +24,7 @@ vi.mock("@csarkosh/engine/game/loadReadout", async (original) => {
   };
 });
 
-import { createFootage, type Footage } from "../../src/game/opening/footage.js";
+import { createFootage, openingFootageUrls, type Footage } from "../../src/game/opening/footage.js";
 import { createOpening, domPointer, pageResources, resourcePath, startLoadCheck, type PointerHold, type PortAshtonOpening, type ResourceEntry } from "../../src/game/opening/opening.js";
 import { OPENING_WORDS } from "../../src/game/opening/openingWords.js";
 import { ARRIVAL_MS } from "../../src/game/opening/openingModel.js";
@@ -481,6 +481,31 @@ describe("the opening's footage", () => {
     vi.advanceTimersByTime(5000);
     expect(layerOf(s.doc, "title").style.opacity).toBe("1");
     expect(s.doc.body.querySelectorAll("video").length).toBe(0);
+  });
+
+  it("ships no move: the street film is one shot, so the title goes straight to the drift", () => {
+    expect(openingFootageUrls().move).toBeNull();
+  });
+
+  it("crossfades the title straight into the drift over 0.6 s when there is no move's file, and loops it", async () => {
+    const s = setup({
+      footage: (doc) => {
+        const f = createFootage({ ...URLS, move: null }, false, doc as unknown as Document, doc.window as unknown as Window);
+        for (const v of f.drift ?? []) Object.assign(v as object, { readyState: 4 });
+        return f;
+      },
+    });
+    s.opening.play(null);
+    expect(layerOf(s.doc, "move").children.length).toBe(0);
+    expect(layerOf(s.doc, "drift").style.opacity).toBe("1");
+    expect(layerOf(s.doc, "drift").style.transition).toBe("opacity 600ms linear 0ms");
+    expect(layerOf(s.doc, "still").style.opacity).toBe("0");
+    const [a, b] = layerOf(s.doc, "drift").children as StandInVideo[];
+    expect(a?.paused).toBe(false);
+    expect(b?.paused).toBe(true);
+    // Long after, with the game not yet ready, the drift still shows.
+    vi.advanceTimersByTime(60_000);
+    expect(layerOf(s.doc, "drift").style.opacity).toBe("1");
   });
 
   it("plays the move it has at Play, and dissolves into the drift at its end", async () => {

@@ -7,6 +7,9 @@
  * (`ARRIVAL_MS`) from whatever is showing. Ready during the title's crossfade waits for the crossfade to finish. There is
  * no minimum time on screen. The readout fades in a second into the move and out with the arrival.
  *
+ * With no move's file, which is the street film as it is recorded (one shot, no move into it), Play crossfades the title
+ * straight into the drift over the same `TITLE_CROSSFADE_MS`, where the drift is in; and the drift loops until ready.
+ *
  * What stands for the move where it cannot play: a visitor who asked for reduced motion, save-data or a slow
  * connection gets the street's still under the readout; with no still either, the title's frame stays. A move whose
  * file is not in at Play has the same stand in until its first frame is, and then starts, dissolving in over it; the
@@ -90,9 +93,13 @@ export function openingStart(footage: OpeningFootage, stillOnly: boolean): Openi
   };
 }
 
-/** What Play crossfades into: the move where it can play, else the still, else nothing (the title's frame stays). */
+/**
+ * What Play crossfades into: the move where it can play; with no move to wait for (no move's file: the street film is one shot), the drift
+ * where it is in; else the still, else nothing (the title's frame stays).
+ */
 function firstShown(s: OpeningState): OpeningShown {
   if (!s.stillOnly && s.footage.move) return "move";
+  if (!s.stillOnly && s.footage.drift && !moveComing(s)) return "drift";
   return s.footage.still ? "still" : "title";
 }
 

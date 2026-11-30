@@ -1,7 +1,8 @@
 /**
  * The opening's footage: the move (from the title film's harbour pan into the street), the drift down the street (a
  * loop whose end is blended into its start, as the title film's is) and the street's still, for reduced motion and for
- * a move not loaded at Play.
+ * a move not loaded at Play. No move ships now: the street film is one shot, and the title crossfades straight into the
+ * drift (`openingModel.ts`); a move's file, if one is recorded again, is played as before.
  *
  * The files are found through Vite's glob, as the title film is (`titleAssets.ts`): each is null until it is recorded
  * and committed, and a piece that is null is never drawn or fetched. They are fetched on the title page once it has

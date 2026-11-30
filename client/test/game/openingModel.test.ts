@@ -57,6 +57,39 @@ describe("the opening's phases and fades", () => {
     expect(late.fades.drift).toEqual({ to: 1, start: 12_000, ms: DRIFT_DISSOLVE_MS });
   });
 
+  it("with no move, crossfades the title straight into the drift over 0.6 s, and the drift loops until ready", () => {
+    // The street film is one shot with no move into it: there is no move's file, and the drift is in at Play.
+    const noMove = { move: false, moveFile: false, drift: true, still: true };
+    const s = run(openingStart(noMove, false), ["play", 1000]);
+    expect(s.phase).toBe("title");
+    expect(s.shown).toBe("drift");
+    expect(s.fades.drift).toEqual({ to: 1, start: 1000, ms: TITLE_CROSSFADE_MS });
+    expect(s.fades.title).toEqual({ to: 0, start: 1000 + TITLE_CROSSFADE_MS, ms: 0 });
+    expect(s.fades.still.to).toBe(0);
+    expect(s.fades.move.to).toBe(0);
+    expect(openingNextTick(s)).toBe(1000 + TITLE_CROSSFADE_MS);
+    const drifting = run(s, ["tick", 1000 + TITLE_CROSSFADE_MS]);
+    expect(drifting.phase).toBe("drift");
+    // Nothing but ready moves it on, however long the load.
+    expect(openingNextTick(drifting)).toBeNull();
+    const later = run(drifting, ["driftLoaded", 2000], ["moveEnded", 9000], ["moveFailed", 9500], ["moveLoaded", 9800], ["tick", 600_000]);
+    expect(later.phase).toBe("drift");
+    expect(later.shown).toBe("drift");
+    expect(later.fades).toEqual(drifting.fades);
+    const arrived = run(later, ["ready", 700_000]);
+    expect(arrived.phase).toBe("arrival");
+    expect(arrived.fades.overlay).toEqual({ to: 0, start: 700_000, ms: ARRIVAL_MS });
+    // Ready inside the crossfade waits for its end.
+    expect(run(s, ["ready", 1200]).phase).toBe("title");
+    expect(run(s, ["ready", 1200], ["tick", 1000 + TITLE_CROSSFADE_MS]).phase).toBe("arrival");
+    // A state from before `moveFile` was told reads as no move file too.
+    expect(run(openingStart({ move: false, drift: true, still: true }, false), ["play", 0]).shown).toBe("drift");
+    // A visitor who gets the still still gets the still.
+    expect(run(openingStart(noMove, true), ["play", 0]).shown).toBe("still");
+    // A move whose file exists but is not in yet is still waited for.
+    expect(run(openingStart({ ...noMove, moveFile: true }, false), ["play", 0]).shown).toBe("still");
+  });
+
   it("arrives as soon as the game is ready, dissolving 1.5 s from whatever is showing", () => {
     expect(ARRIVAL_MS).toBe(1500);
     // Ready during the move: no minimum time on screen.
