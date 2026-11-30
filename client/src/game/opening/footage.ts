@@ -47,6 +47,8 @@ export type Footage = {
   playDrift(): void;
   /** Calls `fn` once the move's first frame is in (at once where it already is); returns what stops it. */
   onMoveLoaded(fn: () => void): () => void;
+  /** Calls `fn` if the move's file fails (missing, or it will not decode); returns what stops it. A stall with no error says nothing. */
+  onMoveFailed(fn: () => void): () => void;
   /** Calls `fn` once the drift's first frame is in (at once where it already is); returns what stops it. */
   onDriftLoaded(fn: () => void): () => void;
   /** The title's video, handed over at Play, read for `probe` until the opening's own footage plays. */
@@ -218,6 +220,15 @@ export function createFootage(urls: FootageUrls, stillOnly: boolean, doc: Docume
       follow(a);
     },
     onMoveLoaded: (fn) => onLoaded(move, fn),
+    onMoveFailed(fn) {
+      if (move === null) return () => undefined;
+      const heard = (): void => {
+        // A src dropped by `stop` is no failure of the file.
+        if (!stopped && move.getAttribute("src") !== null) fn();
+      };
+      move.addEventListener("error", heard);
+      return () => move.removeEventListener("error", heard);
+    },
     onDriftLoaded: (fn) => onLoaded(drift?.[0] ?? null, fn),
     watchTitle(video) {
       if (video !== null && watch === null) follow(video);

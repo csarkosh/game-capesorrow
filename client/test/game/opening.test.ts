@@ -638,6 +638,24 @@ describe("the opening on the page", () => {
     expect(launch.handle.engage).not.toHaveBeenCalled();
   });
 
+  it("gives way to the drift when the move's file fails to load", async () => {
+    const s = setup({
+      footage: (doc) => {
+        const f = createFootage(URLS_FOR_PAGE, false, doc as unknown as Document, doc.window as unknown as Window);
+        for (const v of f.drift ?? []) Object.assign(v, { readyState: 4 });
+        return f;
+      },
+    });
+    s.opening.play(null);
+    vi.advanceTimersByTime(1000);
+    expect(layerOf(s.doc, "drift").style.opacity).toBe("0");
+    // The move's file is missing, or will not decode: the drift, already in, takes over.
+    (layerOf(s.doc, "move").children[0] as StandInVideo).dispatch("error");
+    expect(layerOf(s.doc, "drift").style.opacity).toBe("1");
+    const [a] = layerOf(s.doc, "drift").children as StandInVideo[];
+    expect(a?.paused).toBe(false);
+  });
+
   it("starts the move as soon as its first frame is in, when it was not at Play", async () => {
     const s = setup({
       footage: (doc) => {

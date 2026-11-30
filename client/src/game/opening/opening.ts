@@ -560,9 +560,15 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
       root.addEventListener("click", onClick);
       send("play");
       if (!gesture) send("mouseLost");
-      // A move not in at Play has the still (or the title's frame) stand in until its first frame is; a drift that comes
-      // late takes over from what waits for it.
-      if (footage !== null) unsubs.push(footage.onMoveLoaded(() => send("moveLoaded")), footage.onDriftLoaded(() => send("driftLoaded")));
+      // A move not in at Play has the still (or the title's frame) stand in until its first frame is, or until its file
+      // fails, when the drift takes over as if there were no move; a drift that comes late takes over from what waits for it.
+      if (footage !== null) {
+        unsubs.push(
+          footage.onMoveLoaded(() => send("moveLoaded")),
+          footage.onMoveFailed(() => send("moveFailed")),
+          footage.onDriftLoaded(() => send("driftLoaded")),
+        );
+      }
     },
     end: finish,
     live: () => !ended,

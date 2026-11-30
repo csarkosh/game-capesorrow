@@ -153,6 +153,23 @@ describe("the opening's phases and fades", () => {
     expect(run(openingStart(late, true), ["play", 0], ["moveLoaded", 1000]).shown).toBe("still");
   });
 
+  it("gives the drift the screen when a coming move fails to load, as if there were no move", () => {
+    const late = { move: false, moveFile: true, drift: false, still: true };
+    // The drift in first: it waits for the move, and takes over once the move has failed.
+    const waiting = run(openingStart(late, false), ["play", 0], ["tick", 600], ["driftLoaded", 1000]);
+    expect(waiting.shown).toBe("still");
+    const failed = run(waiting, ["moveFailed", 3000]);
+    expect(failed.phase).toBe("drift");
+    expect(failed.fades.drift).toEqual({ to: 1, start: 3000, ms: DRIFT_DISSOLVE_MS });
+    expect(failed.fades.still).toEqual({ to: 0, start: 3000 + DRIFT_DISSOLVE_MS, ms: 0 });
+    // The move failed first: the drift takes over as soon as it is in.
+    const first = run(openingStart(late, false), ["play", 0], ["tick", 600], ["moveFailed", 1000]);
+    expect(first.shown).toBe("still");
+    expect(run(first, ["driftLoaded", 2000]).fades.drift).toEqual({ to: 1, start: 2000, ms: DRIFT_DISSOLVE_MS });
+    // A move that comes in after it failed is not started.
+    expect(run(first, ["moveLoaded", 1500]).shown).toBe("still");
+  });
+
   it("keeps the title's crossfade whole when the drift comes in during it, so ready waits for its end", () => {
     const s = run(openingStart({ move: false, drift: false, still: true }, false), ["play", 0], ["driftLoaded", 200], ["ready", 300]);
     expect(s.phase).toBe("title");

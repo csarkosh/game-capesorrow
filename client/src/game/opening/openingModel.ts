@@ -43,11 +43,11 @@ export type Fade = { readonly to: number; readonly start: number; readonly ms: n
 export type OpeningFootage = { move: boolean; drift: boolean; still: boolean; moveFile?: boolean };
 
 /**
- * What the opening hears: Play; the move's first frame in after Play; the move's end; the drift's file come in late;
+ * What the opening hears: Play; the move's first frame in after Play, or its file failing; the move's end; the drift's file come in late;
  * the game ready; the mouse let go (Escape, a tab switch) and a click on the page; and a tick, the clock reaching a
  * time `openingNextTick` named.
  */
-export type OpeningEvent = "play" | "moveLoaded" | "moveEnded" | "driftLoaded" | "ready" | "mouseLost" | "click" | "tick";
+export type OpeningEvent = "play" | "moveLoaded" | "moveFailed" | "moveEnded" | "driftLoaded" | "ready" | "mouseLost" | "click" | "tick";
 
 /** The footage in front: the title's frame, the move, the street's still or the drift. */
 export type OpeningShown = "title" | "move" | "still" | "drift";
@@ -155,6 +155,14 @@ export function openingStep(s: OpeningState, event: OpeningEvent, now: number): 
       if ((s.phase !== "title" && s.phase !== "move") || !moveComing(s) || (s.shown !== "still" && s.shown !== "title")) return s;
       // The move starts over what stood in for it, once the title's crossfade is done.
       return into({ ...s, footage: { ...s.footage, move: true } }, "move", Math.max(now, s.crossfadeEnd ?? now), TITLE_CROSSFADE_MS);
+    }
+    case "moveFailed": {
+      // A move that will never come (its file missing, or one that will not decode): what stands in for it waits for the
+      // drift alone, as with no move at all; a drift already in takes over now.
+      if (s.shown === "move" || !moveComing(s)) return s;
+      const gone = { ...s, footage: { ...s.footage, moveFile: false } };
+      const standIn = (s.phase === "title" || s.phase === "move") && (s.shown === "still" || s.shown === "title");
+      return standIn && s.footage.drift ? intoDrift(gone, Math.max(now, s.crossfadeEnd ?? now)) : gone;
     }
     case "driftLoaded": {
       const footage = { ...s.footage, drift: true };
