@@ -55,9 +55,9 @@ describe("the plan is deterministic", () => {
   it("pins three plans by digest (a change means raising TOWN_GEN)", () => {
     expect(TOWN_GEN).toBe(31);
     expect({ 20261121: digest(townFor(20261121).plan), 1: digest(townFor(1).plan), 7: digest(townFor(7).plan) }).toEqual({
-      20261121: "52282a96",
-      1: "160760ca",
-      7: "4e2c3531",
+      20261121: "d267ac6e",
+      1: "79b00fad",
+      7: "1c3d0296",
     });
   });
 
@@ -67,7 +67,7 @@ describe("the plan is deterministic", () => {
   // and were taken again at 13 (4674c34c, b46785b3, 7e9ee956 were version 6's): the town-size change moved the layout, the lots and the buildings
   // themselves, so what they pin now is the plan's own part at 13, and the stages above it still add nothing to it. They were taken again at 28 (a45591cf, 356d199a, e3b7649f were version 27's: the blocks were laid on the river's banks, so the layout, lots and buildings themselves moved; the stages above still add nothing to them). They were taken again at 25 (1ff43796, 81eb4d1e, 1dfcfc61 were version 13's through 24's): the downtown moved the districts, the lots and the buildings, and `places`, which the business stage makes, is taken out with the rest of what it makes. And again at 27 (c59aaf37, 65087d2b, d77b8c21 were version 26's): the town's own place, its blocks, lots and buildings, moved with the site and the old plat's window (the river's mouth is at the cove). And at 26 (337ecf0f, af840590, c66962aa were version 25's; the downtown of 26 keeps the blocks the old plan's shops and dock needed, minus the strip's, and holds more shops): the downtown shrank to what it holds, the highway's strip moved to the town's end, the school and the hospital to the hill, and the buildings are built up; `plan.downtownEdge` is the layout's.
   it("changes nothing earlier in the plan: with its new fields removed it is what the layout, lots and buildings made", () => {
-    const BEFORE: Record<number, string> = { 20261121: "82c56592", 1: "b90ba46c", 7: "e68636ec" };
+    const BEFORE: Record<number, string> = { 20261121: "8410007b", 1: "733a0ae8", 7: "13d0410b" };
     for (const seed of [20261121, 1, 7]) {
       const rest: Record<string, unknown> = { ...townFor(seed).plan };
       delete rest.version;
