@@ -7,6 +7,7 @@
 import type { GroundField } from "@csarkosh/engine/sim/ground";
 import { baseGround, withDecks } from "../town/decks.js";
 import { planFor } from "../town/planFor.js";
+import { withBridges } from "../town/bridgeDeck.js";
 import { withTrestles } from "../town/railDeck.js";
 import { siteFor } from "../town/siteFor.js";
 import { constrainCircle } from "../town/solid.js";
@@ -26,9 +27,9 @@ const CURB_INSET = 1.2;
 /** The steps along the street that are tried, metres, and how far either way. */
 const STEP = 6.5, REACH = 78;
 
-/** The ground the game is walked on: the engine's with the streets' trough filled, the harbour's decks and the railroad's trestles laid over it. */
+/** The ground the game is walked on: the engine's with the streets' trough filled, the harbour's decks, the railroad's trestles and the highway's bridge laid over it. */
 export function walkGround(seed: number): GroundField {
-  return withTrestles(withDecks(withStreets(baseGround(seed), seed), seed), seed);
+  return withBridges(withTrestles(withDecks(withStreets(baseGround(seed), seed), seed), seed), seed);
 }
 
 const WHEELS = new Float64Array(8);

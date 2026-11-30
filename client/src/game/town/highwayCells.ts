@@ -15,6 +15,7 @@ import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { streetLiftD } from "../../sim/town/streetField.js";
+import { clearOfSpans, outsideSpans } from "./highwayBed.js";
 import { highwayStrip, spurGround, type StripEnd } from "./highwayGeometry.js";
 import { SLOT, envParts, highwayKey, layDashes, layFeatures, layRows, type HighwayEnv } from "./highwayLook.js";
 import { MeshBuilder, type MeshArrays } from "./meshBuilder.js";
@@ -144,11 +145,13 @@ export function* highwayCellSlices(w: HighwayWorld, k: number, lod: HighwayLod):
         if (b.length >= 3) pieces.push(b);
       }
     }
+    // A bridge's span is left to the bridge (`bridgeGeometry.ts`): the paving ends at its two end lines.
+    pieces = pieces.flatMap((r) => outsideSpans(seed, r));
     // The spur's ground is left to the spur.
     for (const q of w.spur) pieces = pieces.flatMap((r) => (shareArea(r, q, 1e-4) ? subtractConvex(r, q) : [r]));
     return pieces;
   };
-  const accepts = (pts: readonly P2[]): boolean => pts.every((p) => (start === null && end === null) || beforeStart(p) || afterEnd(p));
+  const accepts = (pts: readonly P2[]): boolean => clearOfSpans(seed, pts) && pts.every((p) => (start === null && end === null) || beforeStart(p) || afterEnd(p));
 
   const near = w.full !== null && z0 < w.full[1] + 160 && z1 > w.full[0] - 160;
   const env: HighwayEnv = { seed, key: w.key, near, height: heightAt, full: w.full, manholes: false, marks: true, centre, stretches: new Map(), memo: { last: null, frames: new Map() }, ...envParts(surf, region, accepts) };

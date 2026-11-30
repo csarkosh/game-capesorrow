@@ -34,6 +34,7 @@ import { PROP_ROUGHNESS } from "@csarkosh/engine/game/propBoxes";
 import type { Slices } from "@csarkosh/engine/game/syncJobs";
 import { WET_CAP } from "@csarkosh/engine/game/wetSurface";
 import { townStart } from "../../sim/town/start.js";
+import { createBridgeStream, type BridgeStream } from "./bridgeParts.js";
 import { createHighwayStream, type HighwayStream } from "./highwayParts.js";
 import { createRailStream, type RailStream } from "./railParts.js";
 import { SignAtlas } from "./signAtlas.js";
@@ -222,6 +223,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   let rail: RailStream | null = null;
   // The highway outside the town's strip, streamed the same way (`highwayParts.ts`).
   let highway: HighwayStream | null = null;
+  // The highway's bridge over a river's mouth, streamed by the camera's place too (`bridgeParts.ts`).
+  let bridge: BridgeStream | null = null;
   // The parked vehicles that stand as real models (`props/vehicleParts.ts`), on the tiers above low: loaded once the town's geometry is made.
   let vehicles: VehicleParts | null = null;
   // The car the players drive (`../car/carParts.ts`): made with the town, loaded once it stands, posed from the state's cars each frame.
@@ -585,6 +588,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       rail = createRailStream(host, railDraw, worldSeed);
       // The highway's cells share the railroad's flat material (the town's own, with the depth lead of the flat ground) and its draw order.
       highway = createHighwayStream(host, railDraw, worldSeed, low);
+      bridge = createBridgeStream(host, railDraw, worldSeed, low);
 
       const ground = townGround(worldSeed);
       drawnGround = (x, z) => groundAt(ground, x, z);
@@ -959,6 +963,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       base.side.seen(planes, cover);
       rail?.seen(planes);
       highway?.seen(planes);
+      bridge?.seen(planes);
       vehicles?.seen(planes);
       car?.seen(planes);
       // A stand-in car goes for good the moment its model's meshes are made: out of the scene, its buffers let go, out of this list.
@@ -1007,6 +1012,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       rail = null;
       highway?.dispose();
       highway = null;
+      bridge?.dispose();
+      bridge = null;
       vehicles?.dispose();
       vehicles = null;
       car?.dispose();
