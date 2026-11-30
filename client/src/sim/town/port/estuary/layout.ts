@@ -69,6 +69,8 @@ export const ESTUARY_LAYOUT = {
   MILL_DEEP: 140,
   MILL_LEAST: 40,
   MILL_LONG: 80,
+  /** No company street runs within this far of the town bridge's street (twice a company street's width), metres. */
+  BRIDGE_CLEAR: 28,
   /** The route's name. */
   ROUTE_NAMES: ["River Road", "Valley Road", "Estuary Road", "Bayview Road"] as readonly string[],
   /** The front street's name, for the water. */
@@ -152,9 +154,18 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     }
     // A street meets one segment of the route, never a joint: the stations within `JOINT_AWAY` of a crossing are replaced by two points on the engine's line, that far from the crossing on each side.
     const sorted = [...crossings].sort((p, q) => p - q);
-    let route = pts.slice();
+    // Crossings closer than twice `JOINT_AWAY` are one: a segment spans them all, its two ends `JOINT_AWAY` clear of the first and the last, so that no street meets the route a few metres from a joint (the town bridge's street and a company street 10 m beyond it did, and merged four junctions into one).
+    const groups: { lo: number; hi: number }[] = [];
     for (const c of sorted) {
-      if (c - E.JOINT_AWAY <= (route[0] as Vec).x || c + E.JOINT_AWAY >= (route[route.length - 1] as Vec).x) continue;
+      const last = groups[groups.length - 1];
+      if (last !== undefined && c - E.JOINT_AWAY <= last.hi + E.JOINT_AWAY) last.hi = c;
+      else groups.push({ lo: c, hi: c });
+    }
+    let route = pts.slice();
+    for (const grp of groups) {
+      const from = grp.lo - E.JOINT_AWAY;
+      const to = grp.hi + E.JOINT_AWAY;
+      if (from <= (route[0] as Vec).x || to >= (route[route.length - 1] as Vec).x) continue;
       const here = route.slice();
       const at2 = (x: number): Vec => {
         let k = 0;
@@ -163,9 +174,9 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
         const r = here[k + 1] as Vec;
         return { x, z: q.z + ((r.z - q.z) * (x - q.x)) / (r.x - q.x) };
       };
-      const lo = at2(c - E.JOINT_AWAY);
-      const hi = at2(c + E.JOINT_AWAY);
-      route = [...here.filter((p) => p.x < c - E.JOINT_AWAY - 0.5), lo, hi, ...here.filter((p) => p.x > c + E.JOINT_AWAY + 0.5)];
+      const lo = at2(from);
+      const hi = at2(to);
+      route = [...here.filter((p) => p.x < from - 0.5), lo, hi, ...here.filter((p) => p.x > to + 0.5)];
     }
     routePts.push(...route);
   }
@@ -516,6 +527,8 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
       const b = bandAt(bank, x);
       if (b === null) continue;
       if (bank === D && x >= dtx0 - 0.5 && x <= dtx1 + 0.5) continue;
+      // A company line within `BRIDGE_CLEAR` of the town bridge's street would run beside it, two streets 10 m apart that no junction can tell apart (it is the bridge's own landing street that serves there).
+      if (bridge !== null && Math.abs(x - bridge.x) < E.BRIDGE_CLEAR) continue;
       raw.push({ a: hillStart(bank, x), b: { x, z: zOf(site, bank, b.far - 3) }, width: wCo, kind: "street", plat: "company", name: `${names.named[(j - j0) % names.named.length]!} Street` });
     }
     for (let i = 0; i <= NZ; i++) {
