@@ -65,6 +65,8 @@ export const DOOR_IN = MIN_IN;
 export const TURN_RADIUS = 1.4;
 /** The distance between the points a path is resampled at. */
 export const PATH_STEP = 0.2;
+/** How far straight out of a door a walker's way runs before it bends, metres: the leaf's reach past its post. */
+const DOOR_STRAIGHT = 0.9;
 /** How long a trip may be, and the length the likeliest ones are (metres of walking). */
 export const TRIP_LENGTH: readonly [number, number] = [30, 220];
 /** Two trips leave one door at least this far apart (game hours: 20 real seconds). */
@@ -1223,7 +1225,7 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
         if (made === null) break;
         const length = (made[0] as Walker).length;
         const t1 = t0 + length / (speed * HOUR_S);
-        const clash = out.filter((o) => made.every((m) => o.partner !== m.id) && nearInTime(o, made[0] as Walker) && Math.abs(o.speed - speed) < SPEED_GAP);
+        const clash = out.filter((o) => made.every((m) => o.partner !== m.id) && made.some((m) => nearInTime(o, m)) && Math.abs(o.speed - speed) < SPEED_GAP);
         if (clash.length > 0) {
           const alt = [0.14, -0.14, 0.28, -0.28, 0.42, -0.42].map((d) => speed + d).find((v) => v >= WALK_SPEED[0] && v <= speedTop && clash.every((o) => Math.abs(o.speed - v) >= SPEED_GAP));
           if (alt === undefined) break;
@@ -1345,7 +1347,9 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
     if (route === null) return null;
     const pair = roll(key, attempt, 5, 72) < PAIR_CHANCE[reason.id];
     const tryPath = (aimM: number, wide = false): { pts: Float32Array; cum: Float32Array; length: number } | null => {
+      // The way out of a door is straight for the leaf's reach (0.9 m, past the post a leaf swings from) before it bends: nobody turns round the hinge.
       const poly: Located[] = [{ x: from.x - from.nx * from.depth, z: from.z - from.nz * from.depth }, { x: from.x, z: from.z }];
+      if (from.perp > 1.6) poly.push({ x: from.x + from.nx * DOOR_STRAIGHT, z: from.z + from.nz * DOOR_STRAIGHT });
       let s = from.perp;
       for (const piece of route.pieces) {
         const e = net.edges[piece.e] as Edge;
@@ -1424,6 +1428,7 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
         }
         s += Math.abs(stationAt(e, piece.to) - stationAt(e, piece.from));
       }
+      if (to.perp > 1.6) poly.push({ x: to.x + to.nx * DOOR_STRAIGHT, z: to.z + to.nz * DOOR_STRAIGHT });
       poly.push({ x: to.x, z: to.z }, { x: to.x - to.nx * to.depth, z: to.z - to.nz * to.depth });
       // Their own way round a corner; a tighter one than the way allows is given a wider.
       for (const radius of wide ? [2.2] : [style.radius, 1.4, 2.2]) {

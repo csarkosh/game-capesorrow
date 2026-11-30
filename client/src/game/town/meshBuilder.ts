@@ -486,6 +486,14 @@ export class MeshBuilder {
     }
     const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
     if (!(len > 1e-9)) return;
+    // A triangle under 3 mm high (its area over its longest side) has no plane the eye can find: the height's own noise makes its normal, which a test of the ground reads as a wall. It is not laid.
+    let sliver = false;
+    if (n === 3) {
+      const e = (i: number, j: number): number => Math.hypot((points[i] as Vec3)[0] - (points[j] as Vec3)[0], (points[i] as Vec3)[1] - (points[j] as Vec3)[1], (points[i] as Vec3)[2] - (points[j] as Vec3)[2]);
+      const alt = len / Math.max(e(0, 1), e(1, 2), e(2, 0));
+      if (alt < 0.003) return;
+      sliver = alt < 0.1;
+    }
     nx /= len;
     ny /= len;
     nz /= len;
@@ -496,6 +504,12 @@ export class MeshBuilder {
       nx = -nx;
       ny = -ny;
       nz = -nz;
+    }
+    // A sliver of the ground (under 10 cm high) laid with the ground's own hint stands where the ground is: the plane through its three corners, which the ground's small steps tilt past 45 degrees, is not its face. (Wound as its corners turn, lit and read as the ground.)
+    if (sliver && hint[1] > 0.999 && ny < 0.7) {
+      nx = 0;
+      ny = 1;
+      nz = 0;
     }
     // In a room: stood off from what lies there (`stacked`).
     if (this.backs && !this.cutting) {

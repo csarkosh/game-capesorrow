@@ -201,7 +201,7 @@ describe("the town's buildings as walls", () => {
     console.log(`walkers: ${ticks} ticks, ${contacts} of them at a wall, ${corners} corners and ${turned} turned buildings among the targets, deepest penetration ${worst}`);
     expect(ticks).toBeGreaterThan(5000);
     expect(contacts).toBeGreaterThan(300);
-    // The eight fixed passes of two or three walls meeting leave a few micrometres in a corner (2 um over the forty-world run).
+    // The fixed passes of two or three walls meeting leave a few micrometres in a corner (2 um over the forty-world run).
     expect(worst).toBeLessThanOrEqual(1e-5);
   });
 
