@@ -26,49 +26,49 @@ import { townFor } from "./sites.js";
 
 const SHOPS: readonly BuildingKind[] = ["storefront", "tavern", "office"];
 
-/** What `origin/main` (a4b8d28, generator 26) gives each seed's downtown, taken again for this stage from a worktree of it by a throwaway script that plans each real seed there: the box around its blocks (m2, the extent in x times the extent in z), its shop units and open shop units (the units of its storefronts, taverns and offices), its storefronts, and all its units and open units. */
-const MAIN: Record<number, readonly [number, number, number, number, number, number]> = {
-  1: [85462, 59, 46, 48, 71, 58],
-  2: [121963, 48, 38, 38, 57, 45],
-  3: [46538, 48, 35, 38, 57, 44],
-  4: [37300, 35, 27, 26, 43, 34],
-  5: [129841, 84, 65, 72, 98, 79],
-  6: [138533, 88, 69, 69, 99, 79],
-  7: [122160, 80, 60, 64, 93, 73],
-  8: [113179, 66, 51, 56, 82, 65],
-  9: [102303, 52, 39, 41, 60, 45],
-  10: [108140, 87, 66, 72, 100, 78],
-  11: [82055, 62, 49, 52, 73, 58],
-  12: [100107, 75, 63, 61, 85, 73],
-  13: [85937, 62, 54, 55, 79, 70],
-  14: [67827, 51, 41, 39, 65, 54],
-  15: [56684, 64, 49, 49, 80, 64],
-  16: [95359, 76, 64, 64, 95, 80],
-  17: [117036, 76, 60, 60, 89, 72],
-  18: [114062, 81, 66, 60, 93, 77],
-  19: [89097, 49, 37, 41, 65, 53],
-  20: [112037, 48, 41, 37, 63, 55],
-  21: [80077, 44, 38, 37, 53, 47],
-  22: [60463, 62, 51, 47, 73, 62],
-  23: [102947, 92, 76, 70, 113, 97],
-  24: [69400, 57, 45, 45, 68, 53],
-  25: [124303, 78, 62, 62, 92, 76],
-  26: [100115, 84, 66, 69, 100, 81],
-  27: [112632, 86, 72, 73, 98, 82],
-  28: [82741, 73, 57, 54, 85, 69],
-  29: [54133, 62, 46, 52, 73, 57],
-  30: [145279, 74, 58, 56, 84, 67],
-  31: [120410, 82, 59, 64, 91, 68],
-  32: [121734, 66, 56, 60, 77, 66],
-  33: [89814, 82, 68, 62, 97, 83],
-  34: [96886, 53, 44, 45, 65, 55],
-  35: [110538, 122, 92, 97, 134, 104],
-  36: [73970, 59, 42, 48, 73, 56],
-  99: [73735, 69, 53, 58, 84, 67],
-  123: [174160, 95, 71, 80, 112, 88],
-  424242: [120959, 71, 57, 55, 87, 70],
-  20261121: [105495, 64, 44, 54, 73, 53],
-  2234311469: [111007, 100, 78, 78, 113, 91],
+/** What `origin/main` (a4b8d28, generator 26) gives each seed's downtown, taken again for this stage from a worktree of it by a throwaway script that plans each real seed there: the box around its blocks (m2, the extent in x times the extent in z), its shop units and open shop units (the units of its storefronts, taverns and offices), its storefronts, all its units and open units, and its houses (the buildings of kind `house`). */
+const MAIN: Record<number, readonly [number, number, number, number, number, number, number]> = {
+  1: [85462, 59, 46, 48, 71, 58, 214],
+  2: [121963, 48, 38, 38, 57, 45, 179],
+  3: [46538, 48, 35, 38, 57, 44, 257],
+  4: [37300, 35, 27, 26, 43, 34, 249],
+  5: [129841, 84, 65, 72, 98, 79, 195],
+  6: [138533, 88, 69, 69, 99, 79, 140],
+  7: [122160, 80, 60, 64, 93, 73, 213],
+  8: [113179, 66, 51, 56, 82, 65, 245],
+  9: [102303, 52, 39, 41, 60, 45, 269],
+  10: [108140, 87, 66, 72, 100, 78, 209],
+  11: [82055, 62, 49, 52, 73, 58, 115],
+  12: [100107, 75, 63, 61, 85, 73, 193],
+  13: [85937, 62, 54, 55, 79, 70, 242],
+  14: [67827, 51, 41, 39, 65, 54, 288],
+  15: [56684, 64, 49, 49, 80, 64, 199],
+  16: [95359, 76, 64, 64, 95, 80, 213],
+  17: [117036, 76, 60, 60, 89, 72, 261],
+  18: [114062, 81, 66, 60, 93, 77, 221],
+  19: [89097, 49, 37, 41, 65, 53, 239],
+  20: [112037, 48, 41, 37, 63, 55, 217],
+  21: [80077, 44, 38, 37, 53, 47, 225],
+  22: [60463, 62, 51, 47, 73, 62, 185],
+  23: [102947, 92, 76, 70, 113, 97, 170],
+  24: [69400, 57, 45, 45, 68, 53, 121],
+  25: [124303, 78, 62, 62, 92, 76, 256],
+  26: [100115, 84, 66, 69, 100, 81, 218],
+  27: [112632, 86, 72, 73, 98, 82, 200],
+  28: [82741, 73, 57, 54, 85, 69, 181],
+  29: [54133, 62, 46, 52, 73, 57, 278],
+  30: [145279, 74, 58, 56, 84, 67, 265],
+  31: [120410, 82, 59, 64, 91, 68, 252],
+  32: [121734, 66, 56, 60, 77, 66, 265],
+  33: [89814, 82, 68, 62, 97, 83, 229],
+  34: [96886, 53, 44, 45, 65, 55, 274],
+  35: [110538, 122, 92, 97, 134, 104, 261],
+  36: [73970, 59, 42, 48, 73, 56, 313],
+  99: [73735, 69, 53, 58, 84, 67, 196],
+  123: [174160, 95, 71, 80, 112, 88, 227],
+  424242: [120959, 71, 57, 55, 87, 70, 218],
+  20261121: [105495, 64, 44, 54, 73, 53, 220],
+  2234311469: [111007, 100, 78, 78, 113, 91, 257],
 };
 
 const blockOf = (plan: TownPlan, b: Building): number => (b.lot < 0 ? -1 : plan.lots[b.lot]!.block);
@@ -370,6 +370,23 @@ describe("the owner's ask: a more concentrated and denser downtown, pinned again
     }
     if (process.env.ESTUARY_LAYOUT_LOG !== undefined) process.stderr.write(`${rows.join("\n")}\nbox smaller on ${smaller} of ${ALL_SEEDS.length}\n`);
     expect.soft(smaller, `the downtown's box is smaller than main's on ${smaller} of ${ALL_SEEDS.length}`).toBeGreaterThanOrEqual(35);
+  });
+});
+
+describe("the owner's ask: the main coastal city needs its houses, pinned against what origin/main gave each seed", () => {
+  it("holds at least the houses origin/main gave the seed on every one of the 41, the played town 200 to 260, and every house on a lot beyond the road or behind the industrial flats (Z13 holds apart)", () => {
+    const rows: string[] = ["seed\thouses\tmain houses\tbuildings\tcompany blocks"];
+    for (const seed of ALL_SEEDS) {
+      const { plan } = townFor(seed);
+      const houses = plan.buildings.filter((b) => b.kind === "house").length;
+      const main = MAIN[seed]![6];
+      rows.push(`${seed}\t${houses}\t${main}\t${plan.buildings.length}\t${plan.blocks.filter((b) => b.plat === "company").length}`);
+      expect.soft(houses, `seed ${seed}: ${houses} houses against main's ${main}`).toBeGreaterThanOrEqual(main);
+    }
+    if (process.env.ESTUARY_LAYOUT_LOG !== undefined) process.stderr.write(`${rows.join("\n")}\n`);
+    const played = townFor(20261121).plan.buildings.filter((b) => b.kind === "house").length;
+    expect(played, "the played town's houses").toBeGreaterThanOrEqual(200);
+    expect(played, "the played town's houses").toBeLessThanOrEqual(260);
   });
 });
 

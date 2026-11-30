@@ -110,6 +110,14 @@ export function pruneStreets<T extends Way>(raw: readonly T[], blocks: readonly 
           hi = Math.max(hi, s);
         }
       }
+      // A street that starts on the road inland (or another street marked whole) keeps its way to it: a street cut off the road's side would leave the blocks it serves out of the network.
+      if (lo <= hi) {
+        for (const o of cur) {
+          if (o === st || !(o.kind === "route" || o.whole === true)) continue;
+          if (segDist(st.a, o.a, o.b) <= o.width / 2 + TOUCH) lo = 0;
+          if (segDist(st.b, o.a, o.b) <= o.width / 2 + TOUCH) hi = len;
+        }
+      }
       if (lo > hi) continue;
       lo = Math.max(0, lo);
       hi = Math.min(len, hi);

@@ -27,7 +27,7 @@ import type { TownSite } from "../../site.js";
 import { ALLEY_WIDTH, wayOf } from "../../ways.js";
 import type { Block, District, History, Plat, Quay, Street, StreetKind, Woods } from "../../types.js";
 import { pruneStreets } from "../ends.js";
-import { blockBudget, eligible, grow, lotBudget, neighbours, type GrowCell } from "../growth.js";
+import { BUDGET_MIN, blockBudget, eligible, grow, neighbours, type GrowCell } from "../growth.js";
 import { HIGHWAY_WIDTH, type BlockMeta, type Layout } from "../layout.js";
 import { SIZING } from "../sizing.js";
 import { splitAtStairs } from "../stairs.js";
@@ -335,7 +335,10 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     ...cands.map((c) => cellOf(c.poly, c.bank, Math.floor(Math.abs(area(c.poly)) / SIZING.LOT_AREA), false)),
   ];
   const taken = blocks.map((_, k) => k);
-  const { order } = grow(cells, neighbours(cells), taken, coreCentre, blockBudget(history), lotBudget(history));
+  // The downtown's blocks and lots are not charged to the houses: the history's budgets are the company plat's (the hill and the industrial bank's back) on top of the waterfront plat, which the founding laid first.
+  let downtownLots = 0;
+  for (const k of taken) downtownLots += (cells[k] as GrowCell).lots;
+  const { order } = grow(cells, neighbours(cells), taken, coreCentre, blockBudget(history) + taken.length, SIZING.EST_LOTS_BASE + (blockBudget(history) - BUDGET_MIN) * SIZING.EST_LOTS_PER_BLOCK + downtownLots);
   const chosen: boolean[] = cands.map(() => false);
   for (const idx of order) chosen[idx - blocks.length] = true;
   for (let k = 0; k < cands.length; k++) {

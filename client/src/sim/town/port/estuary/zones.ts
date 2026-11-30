@@ -435,6 +435,20 @@ function behindStart(site: TownSite, bank: 1 | -1, near: Edge, from: number, to:
   return Math.max(from, start);
 }
 
+/** The longest stretch of stations between `from` and `to` that has the room `behindStart` asks for (the lowest x of equals), or null where none has. */
+function behindRun(site: TownSite, bank: 1 | -1, near: Edge, from: number, to: number): { readonly x0: number; readonly x1: number } | null {
+  let best: { x0: number; x1: number } | null = null;
+  let open: { x0: number; x1: number } | null = null;
+  for (let x = from; x <= to + 0.001; x += 8) {
+    const at = Math.min(x, to);
+    if (lineD(site, bank, "foot", at) - edgeD(site, bank, near, at) >= ZONES.BEHIND_ROOM) {
+      open = open === null ? { x0: at, x1: at } : { x0: open.x0, x1: at };
+      if (best === null || open.x1 - open.x0 > best.x1 - best.x0) best = open;
+    } else open = null;
+  }
+  return best;
+}
+
 /**
  * The town bridge's place: of the stations from `BRIDGE_FROM` to `BRIDGE_TO` m seaward of the head of tide, the one where the water is narrowest and both landings are on land (not the water, not steeper than the land's rule, the pad behind the
  * landing too) and clear of the mill's zone and the log pond; the lowest x of equals. Null, with the reason, where none qualifies.
@@ -539,7 +553,13 @@ export function estuaryZones(site: TownSite, history: ZoneHistory, options: Zone
   /** A band behind a bank, from where the valley's floor has room for it; none where it never has. */
   const addBehind = (z: Omit<Zone, "reach" | "edge" | "far">): void => {
     const x0 = behindStart(site, z.bank, z.near, z.x0, z.x1);
-    if (z.x1 - x0 >= 32) add({ ...z, x0, edge: "land", far: { line: "foot", offset: 0 } });
+    if (z.x1 - x0 >= 32) {
+      add({ ...z, x0, edge: "land", far: { line: "foot", offset: 0 } });
+      return;
+    }
+    // The floor pinches before the band's far end (the valley's sides come down to the road): the band is the longest stretch of the floor that has room, not nothing.
+    const run = behindRun(site, z.bank, z.near, z.x0, z.x1);
+    if (run !== null && run.x1 - run.x0 >= 32) add({ ...z, x0: run.x0, x1: run.x1, edge: "land", far: { line: "foot", offset: 0 } });
   };
   const coves = [coveStripOf(site, 1), coveStripOf(site, -1)];
   const coveOf = (bank: 1 | -1): CoveStrip => coves[bank === 1 ? 0 : 1] as CoveStrip;

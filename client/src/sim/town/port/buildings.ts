@@ -594,9 +594,12 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
   // A lot the town did not build is a house taken down (or a plot never built) and left to brush; the terminal's open yard is the harbour's, not a gap.
   for (const d of onLand) if (!kept.includes(d) && !d.yard) gaps.push({ lot: d.lot, why: "demolished" });
 
+  // The caps below count the buildings OUTSIDE the downtown: the waterfront plat is dense and built up whatever the town's size (the owner's ask), and its buildings take nothing from the houses the history's budgets give the company's plat.
+  const inDowntown = (d: Draft): boolean => d.lot >= 0 && layout.downtown.includes(lots[d.lot]!.block);
+  const outsideCount = (): number => kept.filter((d) => !inDowntown(d)).length;
   // The town is kept the size it was (the downtown is built up, and a world's memory is the game's tight limit): past `TOWN_CAP` buildings the houses of the hill blocks, where the school and the hospital stood, are the first taken down.
   {
-    let excess = Math.min(kept.length - SIZING.TOWN_CAP, SIZING.TOWN_CAP_MOST);
+    let excess = Math.min(outsideCount() - SIZING.TOWN_CAP, SIZING.TOWN_CAP_MOST);
     if (excess > 0) {
       const dropped: Draft[] = [];
       for (const h of shuffled(rng, kept.filter((d) => !d.keep && d.soft && d.kind === "house"))) {
@@ -610,20 +613,20 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
   }
 
   // And no town holds more than `TOWN_MAX` buildings: past it the houses of the company's far blocks, the farthest from the core first, are taken down (the same cap, drawn out: the downtown's shops and flats are never taken).
-  if (kept.length > SIZING.TOWN_MAX) {
+  if (outsideCount() > SIZING.TOWN_MAX) {
     const far = kept
       .filter((d) => !d.keep && d.kind === "house" && !layout.downtown.includes(lots[d.lot]!.block))
       .sort((p, q) => dist(q.centre, layout.coreCentre) - dist(p.centre, layout.coreCentre) || q.lot - p.lot);
-    const dropped: Draft[] = far.slice(0, kept.length - SIZING.TOWN_MAX);
+    const dropped: Draft[] = far.slice(0, outsideCount() - SIZING.TOWN_MAX);
     kept = kept.filter((d) => !dropped.includes(d));
     for (const d of dropped) gaps.push({ lot: d.lot, why: "demolished" });
   }
 
   // The town is condensed: past a cap, the houses thin out (they are what a map can lose without losing the story).
   const cap = int(rng, HOUSE_CAP[0], HOUSE_CAP[1]);
-  if (kept.length > cap) {
+  if (outsideCount() > cap) {
     const houses = shuffled(rng, kept.filter((d) => !d.keep && d.kind === "house" && !layout.downtown.includes(lots[d.lot]!.block)));
-    let excess = kept.length - cap;
+    let excess = outsideCount() - cap;
     const dropped: Draft[] = [];
     for (const h of houses) {
       if (excess <= 0) break;

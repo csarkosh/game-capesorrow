@@ -195,7 +195,7 @@ function footInto(y: number): void {
 
 /** What the made ground declares of itself for the level id: every constant that shapes it. */
 export const GROUND_TUNABLES: Readonly<Record<string, number>> = {
-  TOWN_GROUND: 11,
+  TOWN_GROUND: 12,
   ...ESTUARY_GROUND_TUNABLES,
   QUAY,
   EDGE,
@@ -483,11 +483,18 @@ export function townGroundInto(seed: number, x: number, z: number, u: number, uD
   if (wV === 0) return false;
 
   if (!planeInto(seed, z, u, uDz, s, sz, shDz, shDz2)) return false;
-  const planeH = PLANE.h;
-  const planeDx = PLANE.dx;
-  const planeDz = PLANE.dz;
+  let planeH = PLANE.h;
+  let planeDx = PLANE.dx;
+  let planeDz = PLANE.dz;
   const r = PLANE.r;
   const rDz = PLANE.rDz;
+  // On a river's estuary the plane climbs with the distance from the cove's shore, which is hundreds of metres away along the river: the fill along the quay is level at the quay's height instead (the made ground's
+  // `QUAY` over the water's edge, which the valley's flats, 3 to 4.5 m, meet within the fill's own bank), and the plane is the coast's only where the cover reaches the hill beyond the valley's floor.
+  if (ctx.est !== null && fV > 0 && fpV === 0) {
+    planeH = QUAY;
+    planeDx = 0;
+    planeDz = 0;
+  }
 
   const gap = planeH - bh;
   let inside = gap;

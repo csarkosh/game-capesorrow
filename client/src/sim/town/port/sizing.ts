@@ -17,6 +17,13 @@ export const SIZING = {
   /** The lots the history's smallest budget lets the grid hold, and the lots each block of budget over the smallest adds. */
   LOTS_BASE: 330,
   LOTS_PER_BLOCK: 3,
+  /**
+   * The same two numbers for a town on a river's estuary, where the budget is the company's plat alone (the downtown's blocks and lots are not charged to it: `port/estuary/layout.ts`). Authored by the
+   * measure of the 41 estuaries: a town of the history's smallest budget gets fewer lots than the open coast's, one of a large budget more, so that the played town (budget 28) holds about 240 houses
+   * and every town holds at least the houses `origin/main` gave its seed where the land allows.
+   */
+  EST_LOTS_BASE: 277,
+  EST_LOTS_PER_BLOCK: 6,
 
   // ---- The business street (`layout.ts`).
   /** The dock district is the one block of the quay's row at least this many and under this many columns past the wharf street (it was every one from 1.5 on). */
