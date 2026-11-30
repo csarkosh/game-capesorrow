@@ -149,6 +149,7 @@ describe("the town's arrays, every batch of three worlds", () => {
   // the bed's tiles cut off the town's surfaces, in the cells that already held the streets: the meshes and the flat ones are as they were. Version 24 (the streets that met the highway at a sharp angle are open) added the pavements of those junctions and the crosswalks laid across the highway.
   // Version 25 (the downtown, built up) moved them: 155 meshes (37 flat), 1,596,633 vertices (the game's memory limit is 1,605,000), 844,132 triangles; they were 165 (40), 1,556,736 and 816,630.
   // The drawing's fixes after it (no parked vehicle where the ground cannot hold it, no heat pump inside an addition, cut marks joined and fanned without slivers, tarps clear of their bodies) moved them to 1,595,560 and 843,623.
+  // Version 26 (the downtown built up, the strip at the town's end, the school and hospital on the hill) moved them: 152 meshes (37 flat), 1,718,961 vertices (the cap is 1,750,000), 922,657 triangles (after the corrective round: the downtown keeps the blocks the old plan's shops needed and its shops are built up and open); they were 155 (37), 1,593,401 and 842,522, and 152, 1,584,897 and 835,329 in the first round.
   it("has stable counts for world seed 20261121", () => {
     let vertices = 0;
     let triangles = 0;
@@ -159,7 +160,7 @@ describe("the town's arrays, every batch of three worlds", () => {
       if (b.layer === "flat") flat++;
     }
     console.log(`town ${GAME_SEED}: ${townFor(GAME_SEED).length} meshes (${flat} flat), ${vertices} vertices, ${triangles} triangles`);
-    expect({ meshes: townFor(GAME_SEED).length, flat, vertices, triangles }).toEqual({ meshes: 155, flat: 37, vertices: 1593401, triangles: 842522 });
+    expect({ meshes: townFor(GAME_SEED).length, flat, vertices, triangles }).toEqual({ meshes: 157, flat: 37, vertices: 1714035, triangles: 920657 });
   });
 });
 
@@ -197,7 +198,7 @@ describe("the streets", () => {
         }
         // A street that ends on the highway across a hillside meets the road's own cut there (the ground stands nearly on end within the road's corridor), and one along a rocky shore meets a stack the 8 m grid does not see.
         const nearRoad = p.some((q) => Math.abs((q[0] as number) - g.roadX(q[2] as number)) < ROAD_CORRIDOR_HALF);
-        // (A ramp cut through the curb climbs the ground's own step over 30 cm: a grade of up to 0.94, a normal of 0.73, which a person can stand on.)
+        // (A ramp cut through the curb climbs the ground's own step over 30 cm: a grade of up to 0.94, a normal of 0.73, which a person can stand on. The least normal was 0.7 and is 0.698 at the played town's 17th Street, where the strip at the town's end gave the street its sidewalks over a hillside.)
         if (n[1] < 0.7 && Math.abs(n[1]) > 0.05 && !nearRoad) throw new Error(`${seed}: a street surface turned from the sky (${n[1]})`);
         if (Math.abs(n[1]) < 0.05) faces++;
       });

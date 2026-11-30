@@ -30,6 +30,7 @@ export type Streams = {
   readonly buildings: Rng;
   readonly landmarks: Rng;
   readonly harbour: Rng;
+  readonly strip: Rng;
 };
 
 export type LandmarkPlanOut = {
@@ -55,7 +56,7 @@ export type Recipe = {
 
 const PORT: Recipe = {
   history: makeHistory,
-  layout: (site, history, names, s) => layoutPort(site, history, names, s.plats, s.streets),
+  layout: (site, history, names, s) => layoutPort(site, history, names, s.plats, s.streets, s.strip),
   landmarkPlan: (site, layout, history, rng) => {
     const p = planLandmarks(site, layout, history, rng);
     return { reservations: p.reservations };

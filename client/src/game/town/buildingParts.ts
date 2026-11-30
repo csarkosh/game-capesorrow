@@ -26,7 +26,7 @@ import { insideOther } from "./openingsGeometry.js";
 import type { Xf } from "./roomGeometry.js";
 import type { Surface } from "./townSurface.js";
 import type { Detail, TownGround } from "./townTypes.js";
-import { noteHouse, type HouseSeam } from "./houseSeam.js";
+import { footprintPoints, footprintTaken, noteHouse, takeSpots, type HouseSeam } from "./houseSeam.js";
 import { hasPorch } from "./windowNight.js";
 
 export type PartsIn = {
@@ -239,12 +239,14 @@ function housePart(i: PartsIn, full: boolean): void {
       if (endE) out.poly([wat(w, e, baseY, 0), wat(w, e, baseY, o + 0.13), wat(w, e, foundTop - 0.02, o + 0.13), wat(w, e, foundTop + 0.05, 0)], [w.tx, 0, w.tz], scaled(CONCRETE, 0.85), "concrete");
     }
   });
-  const seam: HouseSeam = { b, roofKind: i.roofKind, occupied: [], added: null, foundOff, refs, blocked: i.blocked, frontAt, baseY, foundTop, shade: refs.map((_, k) => i.wallSurface(k).shade), door: seamDoor };
+  const seam: HouseSeam = { b, roofKind: i.roofKind, occupied: [], spots: [], added: null, foundOff, refs, blocked: i.blocked, frontAt, baseY, foundTop, shade: refs.map((_, k) => i.wallSurface(k).shade), door: seamDoor };
   noteHouse(seam);
   // What the years added or mended, before the machines that stand against the walls: an addition's walls are faces they are then put clear of.
   addition(i);
   const added = additionPlan(i);
   seam.added = added;
+  // The lean-to's ground is taken: the machines and things of the seam, this house's or the next's, keep off it.
+  if (added !== null) takeSpots(seam, footprintPoints(refs[added.k] as WallRef, added.s0, added.s1, 0, added.depth + 0.1));
   repairs(i, age, neglect);
   // A chimney, on a pitched roof of a house built before 1980 (a flue: a stove, a furnace): brick, off the ridge's middle.
   if (i.roofKind !== "flat" && i.roofKind !== "shed" && b.era < 1980 && hash01(b.id, 505) < 0.7) {
@@ -277,8 +279,10 @@ function housePart(i: PartsIn, full: boolean): void {
         };
         for (let tries = 0; tries < 12 && !clear(s); tries++) s += 0.1;
         // Where no place along the wall is clear (an addition stands over it), there is no heat pump.
-        if (clear(s)) {
+        const pumpAt = footprintPoints(w, s - 0.45, s + 0.45, 0.25, 0.75);
+        if (clear(s) && !footprintTaken(seam, i.g, pumpAt)) {
           seam.occupied.push({ k: side, s0: s - 0.7, s1: s + 0.7 });
+          takeSpots(seam, pumpAt);
           const p = wat(w, s, 0, 0.5);
           withMat("steel", () => {
             i.out.box(p[0], p[2], i.g.heightAt(p[0], p[2]), -w.nz, w.nx, 0.4, 0.22, 0.75, [0.72, 0.72, 0.7], [0.6, 0.6, 0.58]);
@@ -291,7 +295,10 @@ function housePart(i: PartsIn, full: boolean): void {
         const p = wat(w, s, 0, 1.2);
         const y = i.g.heightAt(p[0], p[2]);
         // A fence's post is not put through the tank: where a fence runs within the tank's reach, there is no tank.
-        if (!nearFence(i, p[0], p[2], 1.2)) withMat("steel", () => {
+        const tankAt = footprintPoints(w, s - 0.9, s + 0.9, 0, 0.95);
+        const tankFree = !nearFence(i, p[0], p[2], 1.2) && !footprintTaken(seam, i.g, tankAt);
+        if (tankFree) takeSpots(seam, tankAt);
+        if (tankFree) withMat("steel", () => {
           i.out.prism([p[0] - w.tx * 0.9, y + 0.5, p[2] - w.tz * 0.9], [p[0] + w.tx * 0.9, y + 0.5, p[2] + w.tz * 0.9], 0.4, 6, [0.85, 0.85, 0.82], [0.8, 0.8, 0.78]);
           i.out.box(p[0], p[2], y + 0.05, w.tx, w.tz, 0.5, 0.04, 0.2, [0.3, 0.3, 0.3], [0.3, 0.3, 0.3]);
         });

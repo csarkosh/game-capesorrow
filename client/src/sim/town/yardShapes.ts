@@ -97,6 +97,8 @@ function shapeOf(plan: TownPlan, lot: Lot, yard: Yard): YardShape {
       if (Math.abs(s - ds) < drive.half + 1) s = ds + (s >= ds ? 1 : -1) * (drive.half + 1);
       s = Math.min(len - 0.9, Math.max(0.9, s));
     }
+    // A frontage too short to hold both (a wedge of a lot at a seam) has the drive and no walk: the two would lie one over the other.
+    if (drive !== null && Math.abs(s - ((drive.x - a.x) * tx + (drive.z - a.z) * tz)) < drive.half + 0.48 + 0.05) return { drive, walk: null, front: { a, b: c } };
     walk = { x: a.x + tx * s, z: a.z + tz * s, dx, dz, length: run, half: 0.48 };
   }
   return { drive, walk, front: { a, b: c } };

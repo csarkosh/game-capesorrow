@@ -139,7 +139,13 @@ function patches(surf: Surface, plan: TownPlan, yard: Yard, drive: YardRect | nu
   };
   void drive;
   const put = (c: P2 | null, r: number, lift: number, k: number, layer: "mud" | "moss" | "gravel", tint: Rgb, extra: Over = {}): void => {
-    if (c !== null) blob(surf, c, r, lift, k, layer, tint, extra);
+    if (c === null) return;
+    // Not under the yard's gear (a pile of brush, a stack of boards lies on the ground a patch would lie in): a patch keeps its radius and a metre clear of it.
+    const o = w(0, 0);
+    const px = c[0] - o[0];
+    const pz = c[1] - o[1];
+    if (plan.props.gear.some((q) => Math.hypot(q.x - px, q.z - pz) < r + 1.0) || plan.props.bins.some((q) => Math.hypot(q.x - px, q.z - pz) < r + 0.8)) return;
+    blob(surf, c, r, lift, k, layer, tint, extra);
   };
   const reachA = Math.max(b.halfAlong, b.halfAcross);
   if (yard.kind === "bare") {

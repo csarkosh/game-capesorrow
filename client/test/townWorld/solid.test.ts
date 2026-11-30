@@ -4,6 +4,7 @@ import type { InputCommand } from "@csarkosh/engine/sim/core";
 import { addPlayer, tickPlayers } from "@csarkosh/engine/sim/tick";
 import { WALK_RULES, type Walker } from "../../src/sim.js";
 import { bearingU, bearingV } from "../../src/sim/town/bearings.js";
+import { constrainProps } from "../../src/sim/town/propSolid.js";
 import { HULL_RADIUS, SOLID_CELL, penetration, solidsNear, townConstrain, townSolids } from "../../src/sim/town/solid.js";
 import { townStart } from "../../src/sim/town/start.js";
 import type { Building } from "../../src/sim/town/types.js";
@@ -200,7 +201,7 @@ describe("the town's buildings as walls", () => {
     console.log(`walkers: ${ticks} ticks, ${contacts} of them at a wall, ${corners} corners and ${turned} turned buildings among the targets, deepest penetration ${worst}`);
     expect(ticks).toBeGreaterThan(5000);
     expect(contacts).toBeGreaterThan(300);
-    // The eight fixed passes of two or three walls meeting leave a few micrometres in a corner (2 um over the forty-world run).
+    // The fixed passes of two or three walls meeting leave a few micrometres in a corner (2 um over the forty-world run).
     expect(worst).toBeLessThanOrEqual(1e-5);
   });
 
@@ -305,7 +306,12 @@ describe("the town's buildings as walls", () => {
       const vq = bearingV(q.bearing);
       return { x: cq.x + uq.x * (q.halfAlong + 0.15) + vq.x * (q.halfAcross + 0.15), z: cq.z + uq.z * (q.halfAlong + 0.15) + vq.z * (q.halfAcross + 0.15) };
     };
-    const b = planFor(seed).buildings.find((q) => solid(q) && q.bearing.deg !== 0 && solidsNear(seed, cornerOf(q).x, cornerOf(q).z).every((id) => id === q.id)) as Building;
+    // (Nor a prop: a pole, a bin or a vehicle that stands by the corner pushes the hull as well.)
+    const propFree = (q: Building): boolean => {
+      const at = { x: cornerOf(q).x, y: 1, z: cornerOf(q).z };
+      return !constrainProps(seed, at, { x: 0, y: 0, z: 0 }, HULL_RADIUS + 0.5);
+    };
+    const b = planFor(seed).buildings.find((q) => solid(q) && q.bearing.deg !== 0 && solidsNear(seed, cornerOf(q).x, cornerOf(q).z).every((id) => id === q.id) && propFree(q)) as Building;
     const c = centreOf(seed, b);
     const u = bearingU(b.bearing);
     const v = bearingV(b.bearing);

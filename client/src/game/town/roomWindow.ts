@@ -207,7 +207,8 @@ export function sillThings(c: Ctx, openings: readonly Opening[]): void {
       // A plant at an end of the sill: green, or dead and brown.
       // Not where a furnishing stands by the glass: a window bar's counter and rail (a hand wider than its footprint) have their tops at the height of a pot's rim.
       const plantEnd = r(8) < 0.5 ? lo + 0.2 : hi - 0.2;
-      const plantTaken = c.feet.some((f) => plantEnd > f.s0 - 0.3 && plantEnd < f.s1 + 0.3 && 0.28 > f.d0 - 0.3 && 0.28 < f.d1 + 0.3);
+      // (Nor behind slat blinds, which hang a few millimetres from a pot of that size.)
+      const plantTaken = o.cover === "blinds" || c.feet.some((f) => plantEnd > f.s0 - 0.3 && plantEnd < f.s1 + 0.3 && 0.28 > f.d0 - 0.3 && 0.28 < f.d1 + 0.3);
       if (r(7) < 0.4 && !plantTaken) {
         const end = plantEnd;
         const dead = r(9) < 0.3;
@@ -216,7 +217,9 @@ export function sillThings(c: Ctx, openings: readonly Opening[]): void {
         for (let q = 0; q < 3; q++) fcyl(c, end + (q - 1) * 0.06, 0.28, sill + 0.18, 0.07, (dead ? 0.15 : 0.3) + q * 0.07, 5, leaf, scaled(leaf, 1.3), 0.015);
       }
       // A half-curtain on a rod across the lower half of the glass (a cafe's, mostly).
-      if (o.cover === "none" && (food ? r(10) < 0.45 : r(10) < 0.12)) {
+      // (Not across a window bar or whatever else stands at the glass: its counter and rail reach the height of the curtain's rod.)
+      const curtainTaken = c.feet.some((f) => hi > f.s0 - 0.1 && lo < f.s1 + 0.1 && f.d0 < 0.5);
+      if (o.cover === "none" && !curtainTaken && (food ? r(10) < 0.45 : r(10) < 0.12)) {
         const y1 = sill + 0.62;
         const y0 = sill + 0.28;
         const col = pickOf([[0.85, 0.8, 0.7], [0.7, 0.3, 0.3], [0.3, 0.4, 0.5], [0.9, 0.9, 0.85]] as readonly Rgb[], c.seed + k, 1133);

@@ -588,7 +588,8 @@ function workTruck(m: MeshBuilder, pl: Place, v: Vehicle, o: Opts, wAt: (x: numb
     withMat("painted", () => lbox(m, pl, rear + cabX - 0.12, rear + cabX - 0.05, 1.0, 1.9, -1.02, 1.02, paint));
     for (const sg of [1, -1]) lbox(m, pl, rear + 0.02, rear + cabX - 0.14, 1.0, 1.14, sg * 1.0, sg * 1.04, frame);
     withMat("wood", () => lbox(m, pl, rear + 0.5, rear + 1.4, 1.0, 1.5, -0.5, 0.45, [0.12, 0.1, 0.07]));
-    lbox(m, pl, rear + 2.0, rear + 3.0, 1.0, 1.25, 0.1, 0.9, [0.3, 0.3, 0.32]);
+    // (A short bed ends before the headboard: the box is held 0.3 m short of it.)
+    if (Math.min(rear + 3.0, rear + cabX - 0.3) > rear + 2.0) lbox(m, pl, rear + 2.0, Math.min(rear + 3.0, rear + cabX - 0.3), 1.0, 1.25, 0.1, 0.9, [0.3, 0.3, 0.32]);
   } else {
     // A service body: lockers down the sides and a rack over.
     withMat("painted", () => lbox(m, pl, rear + 0.0, rear + cabX - 0.1, 0.8, 1.55, -1.05, 1.05, paint));

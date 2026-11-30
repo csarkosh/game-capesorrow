@@ -35,11 +35,12 @@ class Recording extends SignAtlas {
  * width, height: the full tiers' are what the first fit made, main's placements packed), the fitted height, and what main held: its
  * signs, the signs it dropped for want of shelf in the old layout, and the height it used (the foot of its lowest rectangle).
  */
+// (Re-pinned again after the gate round at generator 26 (the shops' boards are cut back from one another, the walkers' doors have a straight leg, the seams keep clear of what stands there): 803, 362, 500 and 213 signs now. Re-pinned at generator 26, which moved the town: the downtown is smaller and its shops fewer, so there were 587, 265, 298 and 136 signs in the first round and are 764, 340, 500 and 213 now (676, 299, 382 and 171 before the round).)
 const MAIN = {
-  "sorrow full": { signs: 676, dropped: 0, sizes: 3192142475, rects: 238359474, fitted: 1024, main: { signs: 676, dropped: 0, bottom: 2036 } },
-  "sorrow low": { signs: 299, dropped: 0, sizes: 0, rects: 3611427201, fitted: 832, main: { signs: 212, dropped: 87, bottom: 1018 } },
-  "20261121 full": { signs: 382, dropped: 0, sizes: 2864457279, rects: 4055546948, fitted: 640, main: { signs: 382, dropped: 0, bottom: 2040 } },
-  "20261121 low": { signs: 171, dropped: 0, sizes: 3291383464, rects: 122810261, fitted: 448, main: { signs: 171, dropped: 0, bottom: 856 } },
+  "sorrow full": { signs: 803, dropped: 0, sizes: 760025570, rects: 517060692, fitted: 1152, main: { signs: 803, dropped: 0, bottom: 2036 } },
+  "sorrow low": { signs: 362, dropped: 0, sizes: 0, rects: 826618005, fitted: 896, main: { signs: 275, dropped: 87, bottom: 1018 } },
+  "20261121 full": { signs: 500, dropped: 0, sizes: 1178204335, rects: 1254276493, fitted: 704, main: { signs: 500, dropped: 0, bottom: 2040 } },
+  "20261121 low": { signs: 213, dropped: 0, sizes: 441423966, rects: 1059161018, fitted: 512, main: { signs: 213, dropped: 0, bottom: 856 } },
 } as const;
 
 const rectsDigest = (a: SignAtlas): number => {

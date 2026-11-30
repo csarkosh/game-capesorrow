@@ -115,7 +115,8 @@ function layout(site: LodgingSite, strip: { slabs: Slab[]; surfaces: Surface[] }
   const Cs0 = 0.15;
   const Cs1 = multi ? Ss : cm(Wm - 0.15);
   // A building of three storeys or more has a flight at the corridor's far end that goes on up, shut for maintenance: `CLOSED_STEPS` steps of `CLOSED_TREAD` to the level above, through a slot in the ceiling, into a shaft `SHAFT` metres over it with a lit landing.
-  const closed = multi && site.storeys >= 3 && Ss >= 7.45;
+  // (The player's room stands beyond the barrier, on the stair's side: it is shut only where the corridor is long enough for the flight, the barrier and the room's door after it, so a narrow inn of three storeys has no closed flight.)
+  const closed = multi && site.storeys >= 3 && Ss >= 11.3;
   const b = new DesignBuilder(W, D, closed ? cm(top + SHAFT) : top, id, footOf);
 
   // ---- the room: its left wall's place, so that its door's middle is on a cell of the walking grid.
