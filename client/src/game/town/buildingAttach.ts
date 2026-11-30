@@ -18,7 +18,7 @@ import { hash01, scaled, type Rgb } from "./meshBuilder.js";
 import { wat, wbox, type WallRef } from "./buildingKit.js";
 import { agingOf } from "./buildingWear.js";
 import { isClear, noteFace, noteStanding, standClear } from "./faceLedger.js";
-import { insideOther } from "./openingsGeometry.js";
+import { fenceWithin, insideOther } from "./openingsGeometry.js";
 import type { PartsIn } from "./buildingParts.js";
 
 const GREY: Rgb = [0.5, 0.5, 0.48];
@@ -33,18 +33,7 @@ const SMOKES = ["tavern", "convenience store", "bait and tackle", "diner"];
 
 /** Whether a fence of the plan runs within `reach` metres of a point of the world. */
 export function nearFence(i: PartsIn, x: number, z: number, reach: number): boolean {
-  const px = x - i.g.anchor.x;
-  const pz = z - i.g.anchor.z;
-  for (const f of i.g.plan.props.fences) {
-    const ex = f.bx - f.ax;
-    const ez = f.bz - f.az;
-    const l2 = ex * ex + ez * ez;
-    const t = l2 < 1e-9 ? 0 : Math.max(0, Math.min(1, ((px - f.ax) * ex + (pz - f.az) * ez) / l2));
-    const dx = px - (f.ax + ex * t);
-    const dz = pz - (f.az + ez * t);
-    if (dx * dx + dz * dz < reach * reach) return true;
-  }
-  return false;
+  return fenceWithin(i.g, x, z, reach);
 }
 
 /** True where a clutter piece at (x, z) of `r` metres is on the building's own lot and not over the front's sidewalk side: the caller checks the wall; this checks the ground. */
@@ -116,6 +105,8 @@ export function attachmentsGeometry(i: PartsIn): void {
       const y0 = floorY + 1.15 + rnd(12) * 0.35;
       const clear = ok(w, s - 0.14, s + 0.14, y0, y0 + 0.5, 0.14);
       if (clear) {
+        // Its conduit runs up from it to the eaves and down to the ground: the column is taken, so that no other pipe lies against it.
+        reserve(w, s - 0.09, s + 0.09, i.baseY, i.wallTop);
         wbox(out, w, s - 0.14, s + 0.14, y0, y0 + 0.46, 0, 0.14, [0.62, 0.62, 0.6], [0.62, 0.62, 0.6], undefined, "painted");
         withMat("steel", () => {
           out.prism(wat(w, s, y0 + 0.46, 0.07), wat(w, s + (rnd(13) - 0.5) * 0.06, i.wallTop - 0.25, 0.07), 0.02, 4, CONDUIT, null);
@@ -147,7 +138,11 @@ export function attachmentsGeometry(i: PartsIn): void {
     if (k === primary && cooks && rnd(20) < 0.8) {
       const s = w.length * (0.1 + 0.8 * rnd(21));
       const y0 = i.baseY + 0.5;
-      if (ok(w, s - 0.2, s + 0.2, y0, y0 + 0.4, 0.2)) {
+      // Not where the ground stands up to it: a yard cut into a bank rises past the meter's top, where the paved patch would lie on it.
+      const buriedGas = [-0.2, 0, 0.2].some((ds) => [0, 0.1, 0.2].some((o) => { const q = wat(w, s + ds, 0, o); return i.g.heightAt(q[0], q[2]) > y0 - 0.15; }));
+      if (!buriedGas && ok(w, s - 0.2, s + 0.2, y0, y0 + 0.4, 0.2)) {
+        // Its pipe runs up and down its middle: the column is taken, so that no other pipe lies against it.
+        reserve(w, s - 0.07, s + 0.07, i.baseY, y0 + 1.9);
         wbox(out, w, s - 0.2, s + 0.2, y0, y0 + 0.4, 0, 0.2, [0.55, 0.5, 0.2], [0.58, 0.54, 0.24], undefined, "painted");
         withMat("steel", () => {
           out.prism(wat(w, s, y0 + 0.4, 0.08), wat(w, s, y0 + 1.9, 0.08), 0.025, 4, [0.55, 0.47, 0.15], null);
@@ -240,6 +235,13 @@ let BOXED = new WeakMap<WallRef, { s0: number; s1: number; y0: number; y1: numbe
 /** A new build of the town starts with no box put on any wall (a ground is built again for another tier, and what was put the last time is not there). */
 export function resetBoxes(): void {
   BOXED = new WeakMap();
+}
+
+/** Takes a column of the wall (a pipe's run) for what is laid so far: no box or pipe is laid within a hand of it (`ok`). */
+function reserve(w: WallRef, s0: number, s1: number, y0: number, y1: number): void {
+  const here = BOXED.get(w) ?? [];
+  here.push({ s0, s1, y0, y1 });
+  BOXED.set(w, here);
 }
 
 function ok(w: WallRef, s0: number, s1: number, y0: number, y1: number, off: number): boolean {

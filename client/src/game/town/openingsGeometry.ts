@@ -84,6 +84,23 @@ function gridOf(plan: TownPlan, ax: number, az: number): Map<number, number[]> {
   return grid;
 }
 
+/** Whether a fence of the plan runs within `reach` metres of a point of the world (a platform or a pad is not laid where a fence stands, whose posts would lie in its faces). */
+export function fenceWithin(g: TownGround, x: number, z: number, reach: number): boolean {
+  const px = x - g.anchor.x;
+  const pz = z - g.anchor.z;
+  for (const f of g.plan.props.fences) {
+    const ex = f.bx - f.ax;
+    const ez = f.bz - f.az;
+    const l2 = ex * ex + ez * ez;
+    const t = l2 < 1e-9 ? 0 : Math.max(0, Math.min(1, ((px - f.ax) * ex + (pz - f.az) * ez) / l2));
+    const dx = px - (f.ax + ex * t);
+    const dz = pz - (f.az + ez * t);
+    if (dx * dx + dz * dz < reach * reach) return true;
+  }
+  return false;
+}
+
+
 /** Whether the point (plan x, z) lies in a building other than `self`. */
 export function insideOther(plan: TownPlan, self: number, x: number, z: number): boolean {
   const list = gridOf(plan, x, z).get(Math.floor(x / CELL) * 4096 + Math.floor(z / CELL));
@@ -206,7 +223,9 @@ function backDoor(c: PlanCtx, w: WallRef, p: WallPlan, seed: number, floorY: num
       // The platform (1.8 m out, 3 m wide) is not laid where a bin or a pile of gear of the yard stands in its place: there is no dock door there.
       const mid = wat(w, s2 + 1.2, 0, 0.9);
       const yardTaken = c.g.plan.props.bins.some((q) => Math.hypot(q.x + c.g.anchor.x - mid[0], q.z + c.g.anchor.z - mid[2]) < 2.6) || c.g.plan.props.gear.some((q) => Math.hypot(q.x + c.g.anchor.x - mid[0], q.z + c.g.anchor.z - mid[2]) < 2.3);
-      if (!yardTaken && !p.holes.some((h) => h.s0 < dock.s1 + 0.3 && h.s1 > dock.s0 - 0.3)) {
+      // Nor where a fence stands within the platform's reach (its posts would lie against the platform's ends).
+      const fenced = fenceWithin(c.g, mid[0], mid[2], 2.4);
+      if (!yardTaken && !fenced && !p.holes.some((h) => h.s0 < dock.s1 + 0.3 && h.s1 > dock.s0 - 0.3)) {
         p.holes.push(dock);
         noteStanding(mid[0], mid[2], 1.5);
         p.draws.push(() => {
@@ -260,7 +279,11 @@ function plainFront(c: PlanCtx, plans: WallPlan[], ctxW: WinCtx, fh: number): vo
     const s1 = hole.s1 + 0.35 + j(491) * 0.3;
     p.draws.push(() => {
       wbox(out, w, s0, s1, floorY - 0.42, floorY - 0.02, 0, 0.62 + j(492) * 0.12, [0.46, 0.45, 0.42], [0.5, 0.49, 0.46], undefined, "concrete");
-      wbox(out, w, s0 - 0.3 + j(493) * 0.2, s1 + 0.3 + j(494) * 0.2, floorY - 0.42, floorY - 0.2, 0.62, 1.22 + j(495) * 0.14, [0.44, 0.43, 0.4], [0.48, 0.47, 0.44], undefined, "concrete");
+      // The lower step's top is not within a hand of the ground and its walk (a flat face at the ground's own plane): where the ground has risen to it, it is raised clear of it.
+      const gm = wat(w, (s0 + s1) / 2, 0, 0.9);
+      const g2 = c.g.heightAt(gm[0], gm[2]);
+      const top2 = Math.min(floorY - 0.2 > g2 + 0.1 ? floorY - 0.2 : Math.max(floorY - 0.2, g2 + 0.13), floorY - 0.06);
+      wbox(out, w, s0 - 0.3 + j(493) * 0.2, s1 + 0.3 + j(494) * 0.2, floorY - 0.42, top2, 0.62, 1.22 + j(495) * 0.14, [0.44, 0.43, 0.4], [0.48, 0.47, 0.44], undefined, "concrete");
     });
   }
   const spacing = church ? 3.6 : b.kind === "school" || b.kind === "hospital" ? 2.6 : 3.4;

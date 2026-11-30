@@ -280,7 +280,10 @@ function housePart(i: PartsIn, full: boolean): void {
         for (let tries = 0; tries < 12 && !clear(s); tries++) s += 0.1;
         // Where no place along the wall is clear (an addition stands over it), there is no heat pump.
         const pumpAt = footprintPoints(w, s - 0.45, s + 0.45, 0.25, 0.75);
-        if (clear(s) && !footprintTaken(seam, i.g, pumpAt)) {
+        // Nor where the ground climbs a bank past its foot: the yard's soil would lie over its top.
+        const pumpFoot = wat(w, s, 0, 0.5);
+        const pumpBase = i.g.heightAt(pumpFoot[0], pumpFoot[2]);
+        if (clear(s) && !footprintTaken(seam, i.g, pumpAt) && pumpAt.every((q) => Math.abs(i.g.heightAt(q.x, q.z) - pumpBase) < 0.3)) {
           seam.occupied.push({ k: side, s0: s - 0.7, s1: s + 0.7 });
           takeSpots(seam, pumpAt);
           const p = wat(w, s, 0, 0.5);

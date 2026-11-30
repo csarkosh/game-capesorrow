@@ -249,7 +249,7 @@ function layout(site: LodgingSite, strip: { slabs: Slab[]; surfaces: Surface[] }
     for (const dd of [-0.6, 0.6]) b.item("cone", cm(s1 + 1.3), cm(mid + dd), TOWARD_RIGHT, [], { anywhere: true, y: F });
     b.item("work_light", cm(s1 - 1.4), cm(mid + 0.3), TOWARD_RIGHT, [], { anywhere: true, y: stepAt(s1 - 1.4) });
     b.light({ s: cm(s1 - 1.0), d: cm(mid + 0.1), y: cm(stepAt(s1 - 1.0) + 2.9), kind: "tube", power: 0.4, reach: 3.4, tone: [0.82, 0.93, 1.1] });
-    b.item("boards_stack", cm(s1 - 2.6), cm(Dc + 0.22), TOWARD_RIGHT, [], { anywhere: true, y: stepAt(s1 - 2.6) });
+    b.item("boards_stack", cm(s1 - 2.6), cm(Dc + 0.28), TOWARD_RIGHT, [], { anywhere: true, y: stepAt(s1 - 2.6) });
     b.item("bucket", cm(s1 - 1.0), cm(mid - 0.45), TOWARD_RIGHT, [], { anywhere: true, y: stepAt(s1 - 1.0) });
     b.item("tool_chest", cm(s1 - 2.0), cm(mid - 0.4), TOWARD_RIGHT, [], { anywhere: true, y: stepAt(s1 - 2.0) });
     b.item("rubble_sacks", cm(s1 - 3.2), cm(mid + 0.4), TOWARD_RIGHT, [], { anywhere: true, y: stepAt(s1 - 3.2) });
@@ -453,7 +453,8 @@ function layout(site: LodgingSite, strip: { slabs: Slab[]; surfaces: Surface[] }
       sx = cm(sx - 5.2);
     }
     // ---- (c) the dining zone: a long table with stools, tables with shell chairs, a coffee station against the back wall.
-    const mid = cm(min(Ss * 0.55, Ss - 4.5));
+    // (The table's near end keeps over 0.9 m from the waiting armchair's sitter, who faces away from it: the long table stands no nearer the front than 7.1 m where the hall has the room.)
+    const mid = cm(max(min(Ss * 0.55, Ss - 4.5), min(7.1, Ss - 4.5)));
     const longD = cm(D - 6.5);
     if (roomy && b.item("long_table", mid, longD, TOWARD_BACK, [3.4], { gap: 0.1 })) {
       for (let k = 0; k < 4; k++) for (const sg of [-1, 1]) b.item("stool", cm(mid - 1.2 + k * 0.8), cm(longD + sg * 0.75), TOWARD_BACK, [], { gap: 0.02 });

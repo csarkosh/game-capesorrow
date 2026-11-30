@@ -175,6 +175,8 @@ export function furnitureGeometry(g: TownGround, sink: Sink, f: Furniture, detai
 }
 
 export function litterGeometry(g: TownGround, sink: Sink, l: Litter): void {
+  // None lies on a can that is knocked over (its lid and what it held lie a metre round it, and a wad of paper there would stand in their planes).
+  if (g.plan.props.furniture.some((f) => f.kind === "trash can" && f.state === 2 && Math.hypot(f.x - l.x, f.z - l.z) < 1.4)) return;
   const m = sink(l.x, l.z);
   const pl: Place = placeOn(g, l.x, l.z, l.hx, l.hz, 0.3, 0.3, 0.06);
   const r = (n: number): number => rnd(l.seed, n);
@@ -210,8 +212,8 @@ export function litterGeometry(g: TownGround, sink: Sink, l: Litter): void {
     case "paper": {
       // A wad: three tilted sheets in a heap.
       withMat("cloth", () => {
-        lbox(m, pl, -0.08, 0.08, 0.0, 0.07, -0.07, 0.07, [0.6, 0.6, 0.56], [0.65, 0.65, 0.6]);
-        lbox(m, pl, 0.02, 0.14, 0.0, 0.04, -0.1, 0.0, [0.55, 0.55, 0.5], [0.6, 0.6, 0.55]);
+        lbox(m, pl, -0.08, 0.08, 0.0, 0.1, -0.07, 0.07, [0.6, 0.6, 0.56], [0.65, 0.65, 0.6]);
+        lbox(m, pl, 0.02, 0.14, 0.0, 0.045, -0.14, -0.02, [0.55, 0.55, 0.5], [0.6, 0.6, 0.55]);
       });
       return;
     }

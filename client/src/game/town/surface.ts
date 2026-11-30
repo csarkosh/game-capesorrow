@@ -23,15 +23,56 @@ const UP: Vec3 = [0, 1, 0];
 const BED_CLEAR = 0.02;
 
 /** A mark that has been laid, for the marks laid after it to find what lies under them: its outline (a convex polygon in x, z), its box and its rank. */
-type Laid = { readonly pts: readonly P2[]; readonly x0: number; readonly x1: number; readonly z0: number; readonly z1: number; stamp: number };
+type Laid = { readonly pts: readonly P2[]; readonly x0: number; readonly x1: number; readonly z0: number; readonly z1: number; stamp: number; /** The height of each corner as laid (set when the piece is drawn), for the pieces laid after it to meet its edge at the height it has there. */ ys?: readonly number[] };
 /** The marks laid in a town's build, by cell of 8 m (one registry for every `Surface` of one `TownGround`, so a yard's patch and a street's crack stack alike). */
 /** The count of looks at the marks laid, so that a mark in several cells is looked at once. */
 let STAMP = 0;
 const LAID = new WeakMap<object, Map<string | number, Map<number, Laid[]>>>();
 
+/** The polygons claimed for `g` by `claimGround`, by cell of 8 m. */
+const CLAIMED = new WeakMap<object, Map<number, Laid[]>>();
+
 /** Forgets the marks laid for `g`: a build starts with none (a ground built twice must give the same ranks twice). */
 export function forgetMarks(g: object): void {
   LAID.delete(g);
+  CLAIMED.delete(g);
+}
+
+/**
+ * Claims a convex polygon (x, z) of the ground for a mark that is drawn whole (a band whose corners carry their own tones, which cannot be cut): false, and nothing claimed, where it overlaps one
+ * claimed before it, so that no two such marks of one rank lie over each other (the first laid keeps its ground).
+ */
+export function claimGround(g: object, poly: readonly P2[]): boolean {
+  let cells = CLAIMED.get(g);
+  if (cells === undefined) {
+    cells = new Map();
+    CLAIMED.set(g, cells);
+  }
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let z0 = Infinity;
+  let z1 = -Infinity;
+  for (const q of poly) {
+    x0 = Math.min(x0, q[0]);
+    x1 = Math.max(x1, q[0]);
+    z0 = Math.min(z0, q[1]);
+    z1 = Math.max(z1, q[1]);
+  }
+  for (let ix = Math.floor(x0 / 8); ix <= Math.floor(x1 / 8); ix++) {
+    for (let iz = Math.floor(z0 / 8); iz <= Math.floor(z1 / 8); iz++) {
+      for (const o of cells.get(ix * 65536 + iz) ?? []) if (!(o.x0 > x1 || o.x1 < x0 || o.z0 > z1 || o.z1 < z0) && shareArea(poly, o.pts, 1e-4)) return false;
+    }
+  }
+  const laid: Laid = { pts: poly, x0, x1, z0, z1, stamp: 0 };
+  for (let ix = Math.floor(x0 / 8); ix <= Math.floor(x1 / 8); ix++) {
+    for (let iz = Math.floor(z0 / 8); iz <= Math.floor(z1 / 8); iz++) {
+      const k = ix * 65536 + iz;
+      const list = cells.get(k);
+      if (list === undefined) cells.set(k, [laid]);
+      else list.push(laid);
+    }
+  }
+  return true;
 }
 
 type Corner = { x: number; z: number; u: number; lift: number; y?: number };
@@ -196,6 +237,26 @@ export function triangulate(pts: readonly P2[], fat = false): [number, number, n
   return out;
 }
 
+/**
+ * The height at (x, z) of the polygon `pts` (a convex one, as laid: its corners at their own heights), read off the fan of triangles from its first corner: a piece cut off a mark lies on the mark's own surface, not on the
+ * ground's under its corners with the mark's mean lift (the two differ where the lifts of the corners do, and the pieces and what lies beside them would not meet). Undefined where the point lies off the polygon.
+ */
+function onPoly(pts: readonly Vec3[], q: P2): number | undefined {
+  const a = pts[0] as Vec3;
+  for (let i = 1; i + 1 < pts.length; i++) {
+    const b = pts[i] as Vec3;
+    const c = pts[i + 1] as Vec3;
+    const det = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+    if (Math.abs(det) < 1e-12) continue;
+    const l1 = ((b[2] - c[2]) * (q[0] - c[0]) + (c[0] - b[0]) * (q[1] - c[2])) / det;
+    const l2 = ((c[2] - a[2]) * (q[0] - c[0]) + (a[0] - c[0]) * (q[1] - c[2])) / det;
+    const l3 = 1 - l1 - l2;
+    if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) continue;
+    return l1 * a[1] + l2 * b[1] + l3 * c[1];
+  }
+  return undefined;
+}
+
 export class Surface {
   constructor(
     readonly g: TownGround,
@@ -207,7 +268,7 @@ export class Surface {
    * ground: two marks that overlap are never of one rank (a mark of another rank is told from it by the rank, `RANK`). The pieces are noted
    * for the marks after them. A mark that is not trimmed comes back as it was.
    */
-  private trim(poly: readonly P2[], group: string | number): readonly (readonly P2[])[] {
+  private trim(poly: readonly P2[], group: string | number): { readonly pieces: readonly (readonly P2[])[]; readonly laids: readonly Laid[]; readonly cells: ReadonlyMap<number, readonly Laid[]> } {
     let marks = LAID.get(this.g);
     if (marks === undefined) {
       marks = new Map();
@@ -251,6 +312,7 @@ export class Surface {
         }
       }
     }
+    const laids: Laid[] = [];
     for (const piece of pieces) {
       let px0 = Infinity;
       let px1 = -Infinity;
@@ -263,6 +325,7 @@ export class Surface {
         if (q[1] > pz1) pz1 = q[1];
       }
       const laid: Laid = { pts: piece, x0: px0, x1: px1, z0: pz0, z1: pz1, stamp: 0 };
+      laids.push(laid);
       for (let ix = Math.floor(px0 / 8); ix <= Math.floor(px1 / 8); ix++) {
         for (let iz = Math.floor(pz0 / 8); iz <= Math.floor(pz1 / 8); iz++) {
           const k = ix * 65536 + iz;
@@ -272,7 +335,7 @@ export class Surface {
         }
       }
     }
-    return pieces.length === 1 && pieces[0] === poly ? [poly] : pieces;
+    return { pieces: pieces.length === 1 && pieces[0] === poly ? [poly] : pieces, laids, cells };
   }
 
   /**
@@ -287,22 +350,57 @@ export class Surface {
       return;
     }
     const xz = pts.map((q): P2 => [q[0], q[2]]);
-    const pieces = this.trim(xz, group);
+    const { pieces, laids, cells } = this.trim(xz, group);
     if (pieces.length === 1 && pieces[0] === xz) {
+      const mine = laids[0];
+      if (mine !== undefined) mine.ys = pts.map((q) => q[1]);
       builder.poly(pts, UP, colour, look, rank === 0 ? undefined : { rank });
       return;
     }
     const lift = lifts.reduce((t, l) => t + l, 0) / lifts.length;
+    const own = new Set<Laid>(laids);
     for (const piece of pieces) {
       if (!thick(piece)) continue;
       // A piece of more than three corners goes in as its ears (one a cut leaves can have a corner on a line or folded), so no fan turns against its face.
       const parts: (readonly P2[])[] = piece.length > 3 ? triangulate(piece).map(([i, j, k]) => [piece[i] as P2, piece[j] as P2, piece[k] as P2]) : [piece];
+      // A corner of the piece that lies on the edge of a mark laid before it (the cut's own edge) takes the height of that edge there, so that the two meet along it: the ground's own height there would stand a few millimetres off the other's chord, which on a bank is a sliver of overlap.
+      const heightOf = (q: P2): number => this.meetEdge(cells, own, q) ?? onPoly(pts, q) ?? this.g.heightAt(q[0], q[1]) + lift;
+      const ys = piece.map((q) => heightOf(q));
+      const laidAs = laids.find((l) => l.pts === piece);
+      if (laidAs !== undefined) laidAs.ys = ys;
       for (const part of parts) {
         // A triangle of less than 5 mm^2 is nothing to draw.
         if (part.length === 3 && Math.abs(((part[1] as P2)[0] - (part[0] as P2)[0]) * ((part[2] as P2)[1] - (part[0] as P2)[1]) - ((part[1] as P2)[1] - (part[0] as P2)[1]) * ((part[2] as P2)[0] - (part[0] as P2)[0])) < 1e-5) continue;
-        builder.poly(part.map((q): Vec3 => [q[0], this.g.heightAt(q[0], q[1]) + lift, q[1]]), UP, colour, look, rank === 0 ? undefined : { rank });
+        builder.poly(part.map((q): Vec3 => [q[0], ys[piece.indexOf(q)] as number, q[1]]), UP, colour, look, rank === 0 ? undefined : { rank });
       }
     }
+  }
+
+  /** The height at (x, z) of the edge of a mark laid before (not one of `own`) that the point lies on, or undefined. */
+  private meetEdge(cells: ReadonlyMap<number, readonly Laid[]>, own: ReadonlySet<Laid>, q: P2): number | undefined {
+    const list = cells.get(Math.floor(q[0] / 8) * 65536 + Math.floor(q[1] / 8));
+    if (list === undefined) return undefined;
+    for (const o of list) {
+      const ys = o.ys;
+      if (ys === undefined || own.has(o) || q[0] < o.x0 - 1e-4 || q[0] > o.x1 + 1e-4 || q[1] < o.z0 - 1e-4 || q[1] > o.z1 + 1e-4) continue;
+      for (let i = 0; i < o.pts.length; i++) {
+        const a = o.pts[i] as P2;
+        const b = o.pts[(i + 1) % o.pts.length] as P2;
+        const ex = b[0] - a[0];
+        const ez = b[1] - a[1];
+        const l2 = ex * ex + ez * ez;
+        if (!(l2 > 1e-12)) continue;
+        const t = ((q[0] - a[0]) * ex + (q[1] - a[1]) * ez) / l2;
+        if (t < -1e-6 || t > 1 + 1e-6) continue;
+        const dx = q[0] - (a[0] + ex * t);
+        const dz = q[1] - (a[1] + ez * t);
+        if (dx * dx + dz * dz > 1e-8) continue;
+        const ya = ys[i] as number;
+        const yb = ys[(i + 1) % o.pts.length] as number;
+        return ya + (yb - ya) * Math.min(1, Math.max(0, t));
+      }
+    }
+    return undefined;
   }
 
   /** The convex pieces of a convex polygon (x, z) that lie off the highway's bed: for what lays its own faces (the made ends of streets). */

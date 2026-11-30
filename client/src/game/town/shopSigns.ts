@@ -250,10 +250,6 @@ function drawSign(i: SignIn, sign: Sign, unit: Unit | null, k: number): void {
     let hi = cx0 + ww0 / 2;
     for (let tries = 0; tries < 4 && beyond(lo - 0.04); tries++) lo += 0.06;
     for (let tries = 0; tries < 4 && beyond(hi + 0.04); tries++) hi -= 0.06;
-    // Nor with an end within 2.45 cm of the end of a box already laid on the wall (a door's casing): cut back a step at a time (`faceLedger.ts`).
-    const endAt = (t: number, sg: 1 | -1): boolean => isClear(pl.rx * sg, pl.rz * sg, pl.x + pl.rx * t + pl.nx * off0, pl.z + pl.rz * t + pl.nz * off0, pl.x + pl.rx * t + pl.nx * off1, pl.z + pl.rz * t + pl.nz * off1, y0, y0 + hh);
-    for (let tries = 0; tries < 6 && !endAt(lo, -1); tries++) lo += 0.03;
-    for (let tries = 0; tries < 6 && !endAt(hi, 1); tries++) hi -= 0.03;
     // Nor over the end of another board on the wall (two units' boards side by side, each a hand wider than its sign): the later is cut back to 3 cm clear of the earlier.
     const base = pl.x * pl.rx + pl.z * pl.rz;
     const reg = BOARDS.get(i.g) ?? [];
@@ -265,6 +261,12 @@ function drawSign(i: SignIn, sign: Sign, unit: Unit | null, k: number): void {
         else hi = o.lo - 0.03 - base;
       }
     }
+    // Nor with an end within 2.45 cm of the end of a box already laid on the wall (a door's casing): cut back a step at a time (`faceLedger.ts`).
+    const endAt = (t: number, sg: 1 | -1): boolean => isClear(pl.rx * sg, pl.rz * sg, pl.x + pl.rx * t + pl.nx * off0, pl.z + pl.rz * t + pl.nz * off0, pl.x + pl.rx * t + pl.nx * off1, pl.z + pl.rz * t + pl.nz * off1, y0, y0 + hh);
+    for (let tries = 0; tries < 16 && !endAt(lo, -1); tries++) lo += 0.03;
+    for (let tries = 0; tries < 16 && !endAt(hi, 1); tries++) hi -= 0.03;
+    // A board that cannot stand clear of a casing's or a trim's end even so is not laid.
+    if (!endAt(lo, -1) || !endAt(hi, 1)) return;
     if (hi - lo < 0.2) return;
     reg.push({ nx: pl.nx, nz: pl.nz, off0, y0, y1: y0 + hh, lo: lo + base, hi: hi + base });
     const cx = (lo + hi) / 2;
@@ -383,7 +385,9 @@ function drawSign(i: SignIn, sign: Sign, unit: Unit | null, k: number): void {
         quad(0, y - h / 2, w, h, -0.058 + glassShift(i));
         break;
       }
-      obox(0, y - h / 2, w, h, -0.18 + glassShift(i), -0.14 + glassShift(i), [0.05, 0.05, 0.06]);
+      // (On the low tier it hangs 3 cm further back, its front clear of the vertical blinds' one panel, which lies 6.25 cm behind the pane; the full tier's blinds and curtains are clear of it where it is.)
+      const back = i.detail === "full" ? 0 : -0.03;
+      obox(0, y - h / 2, w, h, -0.18 + back + glassShift(i), -0.14 + back + glassShift(i), [0.05, 0.05, 0.06]);
       quad(0, y - h / 2, w, h, -0.11 + glassShift(i));
       break;
     }
