@@ -206,9 +206,9 @@ export function elevatorGeometry(g: TownGround, sink: Sink, it: YardItem, spout:
       for (const dx of [-16.4, -8.8, 8.8, 16.4]) {
         const cx = x + dx;
         const cz = z + row * 4.2;
-        m.cylinder(cx, cz, y0, 3.9, 30, 12, CONCRETE, CONCRETE);
-        foot(m, cx, cz, y0, 3.9, CONCRETE, 12);
-        m.cylinder(cx, cz, y0 + 30, 4, 3, 12, scaled(CONCRETE, 0.8), ROOF_METAL, 0.6);
+        m.cylinder(cx, cz, y0, 3.5, 30, 12, CONCRETE, CONCRETE);
+        foot(m, cx, cz, y0, 3.5, CONCRETE, 12);
+        m.cylinder(cx, cz, y0 + 30, 3.6, 3, 12, scaled(CONCRETE, 0.8), ROOF_METAL, 0.6);
       }
     }
     // The workhouse between the two pairs: a tall box, the headhouse above it taller still with its cap.
