@@ -11,7 +11,6 @@
  */
 import type { Vec } from "../../geom.js";
 import { DECK_TOP } from "../../levels.js";
-import { shoreAt } from "../../shore.js";
 import { groundAt, type TownSite } from "../../site.js";
 import type { BuildingKind, BuildingState, History, Material, Roof } from "../../types.js";
 import { waterD, zOf } from "./bank.js";
@@ -33,8 +32,6 @@ export const DOCKS = {
   GAP: 10,
   END_GAP: 8,
   FILL_CLEAR: 24,
-  /** The Coast Guard's pier: the longest it runs out from the beach. */
-  CG_LENGTH: 44,
   /** The net dock is built where the stretch between the zone's ends is at least this long. */
   NET_DOCK_MIN: 226,
   /** The boat basin's floats need at least this much bank after the docks, and the optional docks leave them at least `BASIN_ROOM`. */
@@ -42,7 +39,7 @@ export const DOCKS = {
   BASIN_ROOM: 64,
 } as const;
 
-export type DockUse = "harbour dock" | "fish dock" | "net dock" | "boatyard" | "marina" | "coast guard";
+export type DockUse = "harbour dock" | "fish dock" | "net dock" | "boatyard" | "marina";
 
 /** A building on piles along a pier, from `s0` to `s1` metres from its landing, `width` across: in line with the pier (`side` 0) or beside it, on the side of x -1 or +1. */
 export type DockShed = {
@@ -205,27 +202,6 @@ export function planWorking(site: TownSite, zones: EstuaryZones, history: Pick<H
     if (x1 - xa >= DOCKS.BASIN_MIN) reaches.push({ bank: I, x0: xa, x1, use: "marina" });
   }
 
-  // ---- Seaward of the highway, on the cove strip of the bank away from the downtown: the Coast Guard's boathouse on a short pier running out from the beach (a gravel track from the highway serves it).
-  const cove = zones.coves.find((c) => c.bank === I);
-  if (cove !== undefined) {
-    const z = zOf(site, I, cove.d0 + 70);
-    const x = shoreAt(site, z) + 6;
-    let length = DOCKS.CG_LENGTH;
-    while (length >= 24 && waterDepthAt(site, x - length, z) < DOCKS.HEAD_DEPTH + 0.8) length -= 4;
-    if (length >= 24) {
-      docks.push({
-        id: docks.length,
-        use: "coast guard",
-        bank: I,
-        x,
-        landing: { x, z },
-        dir: { x: -1, z: 0 },
-        length,
-        width: 5,
-        platform: 16,
-        sheds: [{ side: 0, kind: "boat shed", s0: length - 22, s1: length, width: 14, height: 8, roof: "gable", material: "wood", state: "open" }],
-      });
-    }
-  }
+  // (The Coast Guard's station on the other bank's cove strip is a site kept for a later stage (`harbour.sites`): the cove strips lie outside the town's reach, and what is built there is that stage's.)
   return { docks, reaches };
 }

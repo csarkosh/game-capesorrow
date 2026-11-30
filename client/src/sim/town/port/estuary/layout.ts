@@ -603,9 +603,8 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
   for (let k = 0; k + 1 < routePts.length; k++) raw.push({ a: routePts[k] as Vec, b: routePts[k + 1] as Vec, width: 2 * ROAD_CLEAR, kind: "route", plat: "old", name: routeName });
 
   // The ways to the docks' landings: from the road inland (or, for the marina's, the port road) straight to the pier's foot, a street of its own that is never cut back; a dock on the road's own edge needs none.
-  const DOCK_ROAD: Record<DockUse, string> = { "harbour dock": "Harbor Master Road", "fish dock": "Fish Dock Road", "net dock": "Net Dock Road", boatyard: "Boatyard Road", marina: "Marina Road", "coast guard": "Coast Guard Track" };
+  const DOCK_ROAD: Record<DockUse, string> = { "harbour dock": "Harbor Master Road", "fish dock": "Fish Dock Road", "net dock": "Net Dock Road", boatyard: "Boatyard Road", marina: "Marina Road" };
   for (const dk of working.docks) {
-    if (dk.use === "coast guard") continue;
     if (dk.bank === roadBank) {
       const from = routeAt(dk.x);
       if (dist(from, dk.landing) >= E.DOCK_ROAD_LEAST) portRoad.push({ a: from, b: lerpVec(dk.landing, from, E.DOCK_ROAD_STOP / dist(from, dk.landing)), width: WF.cross, kind: "street", plat: "old", name: DOCK_ROAD[dk.use], whole: true });

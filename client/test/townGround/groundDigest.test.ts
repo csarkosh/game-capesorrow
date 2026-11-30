@@ -215,7 +215,7 @@ function digests(): Record<string, string> {
 const PINNED: Record<string, string> = {
   "hooks:1": "a2ac41efa6a4329d/360000",
   "hooks:20261121": "58131b42cf29618b/360000",
-  "hooks:6": "116f5a2bddcb842a/360000",
+  "hooks:6": "6806b07ea0a4d5f8/360000",
   "town:1": "32c7a58500ae9f90/1876578",
   "town:20261121": "1a8ac493a0671b8e/1877358",
   "town:6": "0be12f880c228e20/1876628",

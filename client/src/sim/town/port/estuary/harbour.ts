@@ -365,7 +365,6 @@ export function planEstuaryHarbour(input: HarbourInput, rng: Rng): HarbourOut {
   }
   // Alongside the docks' bare piers: one or two boats a side.
   for (const p of piers) {
-    if (p.use === "coast guard") continue;
     for (const side of [1, -1]) {
       if (!boating.chance(fill * 0.55)) continue;
       const nrm = { x: -p.dir.z * side, z: p.dir.x * side };
@@ -401,7 +400,7 @@ export function planEstuaryHarbour(input: HarbourInput, rng: Rng): HarbourOut {
   }
   // Dolphins: three piles lashed together, off the head of each dock's pier.
   for (const p of piers) {
-    if (p.dock === null || p.use === "coast guard" || p.dock.length < 14) continue;
+    if (p.dock === null || p.dock.length < 14) continue;
     const c = { x: p.dock.landing.x + p.dir.x * (p.dock.length + 6), z: p.dock.landing.z + p.dir.z * (p.dock.length + 6) };
     const poly = rectOf(c, p.dir, 1.2, 1.2);
     if (!wet(poly, 1) || !offAxis(poly) || !clear(poly, 1.5)) continue;
@@ -773,7 +772,7 @@ export function planEstuaryHarbour(input: HarbourInput, rng: Rng): HarbourOut {
     const first = (j.bank === D) === lightSide;
     lights.push({ kind: first ? "harbour light" : "day beacon", x: j.tip.x + 2, z: j.tip.z + j.bank * -1 * 0, height: first ? 7 : 5.5 });
   }
-  const longest = piers.slice().sort((a, b) => b.deck.halfAlong * b.deck.halfAcross - a.deck.halfAlong * a.deck.halfAcross || a.deck.id - b.deck.id).find((p) => p.use !== "coast guard" && p.use !== "wharf");
+  const longest = piers.slice().sort((a, b) => b.deck.halfAlong * b.deck.halfAcross - a.deck.halfAlong * a.deck.halfAcross || a.deck.id - b.deck.id).find((p) => p.use !== "wharf");
   if (longest !== undefined && longest.dock !== null) {
     const dk = longest.dock;
     lights.push({ kind: "pier light", x: dk.landing.x + dk.dir.x * (dk.length - 0.7), z: dk.landing.z + dk.dir.z * (dk.length - 0.7), height: 4.5 });

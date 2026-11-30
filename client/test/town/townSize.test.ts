@@ -189,8 +189,8 @@ describe("a shop's door opens onto a sidewalk", () => {
 
 describe("the town's size", () => {
   it("reports the extent of the town's buildings on each bank of the estuary, outskirts included and left out: no bank's box past 10 percent over the largest of the 41 seeds' (the town stands on two banks, so the one box round all of it, 594 by 772 m on the cove, no longer says anything)", () => {
-    // The largest of the 41 seeds, taken with a throwaway script (buildings' centres; north is z above the estuary's axis): grid 1,411 x 561 m on the north bank and 1,409 x 572 on the south; with the outskirts 1,602 x 707 and 1,686 x 738.
-    const BOUND = { grid: { N: { w: 1411 * 1.1, h: 561 * 1.1 }, S: { w: 1409 * 1.1, h: 572 * 1.1 } }, all: { N: { w: 1602 * 1.1, h: 707 * 1.1 }, S: { w: 1686 * 1.1, h: 738 * 1.1 } } };
+    // (The north bank's depth, 561 m, is 566 m with the working port's industrial blocks along the port road.) The largest of the 41 seeds, taken with a throwaway script (buildings' centres; north is z above the estuary's axis): grid 1,411 x 561 m on the north bank and 1,409 x 572 on the south; with the outskirts 1,602 x 707 and 1,686 x 738.
+    const BOUND = { grid: { N: { w: 1411 * 1.1, h: 566 * 1.1 }, S: { w: 1409 * 1.1, h: 572 * 1.1 } }, all: { N: { w: 1602 * 1.1, h: 707 * 1.1 }, S: { w: 1686 * 1.1, h: 738 * 1.1 } } };
     for (const seed of SEEDS) {
       const { plan, site } = townFor(seed);
       const axis = site.estuary!.axisZ;
