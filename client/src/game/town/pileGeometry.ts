@@ -52,7 +52,7 @@ export function deckGeometry(g: TownGround, solid: Sink, d: Deck): void {
   const vz = -ux;
   const halfU = d.halfAlong;
   const halfV = d.halfAcross;
-  const onPiles = d.kind === "pier" || d.kind === "shed";
+  const onPiles = d.kind === "pier" || d.kind === "shed" || d.kind === "apron";
   const n = Math.max(1, Math.ceil((2 * halfU) / 4));
   const at = (su: number, sv: number): [number, number] => [cx + ux * su + vx * sv, cz + uz * su + vz * sv];
   for (let i = 0; i < n; i++) {
@@ -95,7 +95,26 @@ export function deckGeometry(g: TownGround, solid: Sink, d: Deck): void {
 
 /** The decks of the plan that are drawn as decks: every one but the wharf's, whose surface is the street's own. */
 export function deckGeometryAll(g: TownGround, solid: Sink): void {
-  for (const d of g.plan.decks) if (d.kind !== "wharf" && d.kind !== "apron") deckGeometry(g, solid, d);
+  for (const d of g.plan.decks) if (d.kind !== "wharf" && (d.kind !== "apron" || !onQuay(g, d))) deckGeometry(g, solid, d);
+}
+
+/** Whether an apron is a quay's (drawn by `quayGeometry`, flat on the made ground behind its wall): its middle lies on a quay's line, a half apron seaward of it. The boat basin's aprons are boardwalks on piles and are drawn here. */
+function onQuay(g: TownGround, d: Deck): boolean {
+  for (const q of g.plan.quays) {
+    for (const w of q.wet) {
+      const dx = w.b.x - w.a.x;
+      const dz = w.b.z - w.a.z;
+      const len = Math.sqrt(dx * dx + dz * dz);
+      if (!(len > 0.5)) continue;
+      // The apron's middle, from the line, along and across it.
+      const px = d.centre.x - w.a.x;
+      const pz = d.centre.z - w.a.z;
+      const along = (px * dx + pz * dz) / len;
+      const across = (px * q.seaward.x + pz * q.seaward.z);
+      if (along > -1 && along < len + 1 && Math.abs(across - 2.5) < 0.2 && Math.abs(d.axis.x * dx + d.axis.z * dz) / len > 0.999) return true;
+    }
+  }
+  return false;
 }
 
 /** A bull rail along every railed edge: a timber a hand high and a hand wide on the deck's edge, level or following a gangway's slope. */

@@ -79,6 +79,14 @@ const PROFILE: Record<BuildingKind, Profile> = {
   "fire hall": "industrial",
   "shake mill": "industrial",
   junkyard: "industrial",
+  "ice house": "industrial",
+  "net shed": "industrial",
+  "boat shed": "industrial",
+  "harbour office": "shop",
+  "freight depot": "industrial",
+  "machine shop": "industrial",
+  "marine supply": "shop",
+  substation: "industrial",
   pier: "industrial",
 };
 

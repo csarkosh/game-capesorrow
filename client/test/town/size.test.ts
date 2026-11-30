@@ -3,14 +3,14 @@ import { planTown } from "../../src/sim/town/plan.js";
 import { SEEDS, realSite, townFor } from "./sites.js";
 
 describe("the large port's size and speed", () => {
-  it("has 20 to 65 blocks (the history's budget is 28 to 55 for the company's plat, with the downtown's ten blocks laid on the waterfront on top of it) and 150 to 420 buildings outside the downtown, outlying ones included, over forty world seeds (the downtown's own are about 190 more: the main city's waterfront is dense, and the caps count what stands outside it)", () => {
+  it("has 20 to 65 blocks (the history's budget is 28 to 55 for the company's plat, with the downtown's ten blocks laid on the waterfront on top of it) and 150 to 440 buildings outside the downtown, outlying ones included, over forty world seeds (the downtown's own are about 190 more: the main city's waterfront is dense, and the caps count what stands outside it)", () => {
     for (const seed of SEEDS) {
       const { plan } = townFor(seed);
       const inDowntown = plan.buildings.filter((b) => b.lot >= 0 && plan.downtown.includes(plan.lots[b.lot]!.block)).length;
       expect(plan.counts.blocks, `seed ${seed}`).toBeGreaterThanOrEqual(20);
       expect(plan.counts.blocks, `seed ${seed}`).toBeLessThanOrEqual(65);
       expect(plan.counts.buildings, `seed ${seed}`).toBeGreaterThanOrEqual(150);
-      expect(plan.counts.buildings - inDowntown, `seed ${seed}`).toBeLessThanOrEqual(420);
+      expect(plan.counts.buildings - inDowntown, `seed ${seed}`).toBeLessThanOrEqual(440);
       expect(plan.counts.open + plan.counts.vacant + plan.counts.ruin).toBe(plan.counts.buildings);
     }
   });

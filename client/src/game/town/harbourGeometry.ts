@@ -13,6 +13,7 @@ import { SEA, type Sink, type TownGround } from "./townTypes.js";
 import { HARBOUR_LAMP, LAMP_COLOUR, LENS_GLOW, PIER_LAMP, WORK_ARM, isWorkKind, workLensAt, workLook, type WorkKind } from "./props/lamps.js";
 import { rnd } from "./props/kit.js";
 import type { Barge, FloatingLog, Light, Piling, YardItem } from "../../sim/town/types.js";
+import { elevatorGeometry, fuelFloatGeometry, jettyMound, shipGeometry, stackGeometry, tankGeometry, travelLiftGeometry } from "./portGeometry.js";
 
 const BARK: Rgb = [0.2, 0.14, 0.09];
 const LOG_END: Rgb = [0.55, 0.45, 0.3];
@@ -84,7 +85,15 @@ export function millGeometry(g: TownGround, sink: Sink): void {
     const piles = pond.piles;
     for (let i = 0; i < piles.length; i++) pile(g, sink, piles[i] as Piling, 2000 + i);
     // The boom: sticks chained from pile to pile round the seaward side and the ends, a log long and a little proud of the water.
-    const sea = piles.filter((p) => Math.abs(p.x - (pond.centre.x - pond.halfX)) < 0.01);
+    if (pond.land !== undefined) {
+      // On an estuary the boom is a U round three sides of the pond, its piles listed in order from one landward corner to the other: a stick from each to the next.
+      for (let i = 0; i + 1 < piles.length; i++) {
+        const p = piles[i] as Piling;
+        const q = piles[i + 1] as Piling;
+        withMat("bark", () => sinkAt(sink, ax + p.x, az + p.z).prism([ax + p.x, 0.12, az + p.z], [ax + q.x, 0.12, az + q.z], 0.34, 6, scaled(BARK, 1.15), LOG_END));
+      }
+    }
+    const sea = pond.land !== undefined ? [] : piles.filter((p) => Math.abs(p.x - (pond.centre.x - pond.halfX)) < 0.01);
     const chain = (p: Piling, q: Piling): void => {
       const x0 = ax + p.x;
       const z0 = az + p.z;
@@ -93,14 +102,14 @@ export function millGeometry(g: TownGround, sink: Sink): void {
       withMat("bark", () => sinkAt(sink, x0, z0).prism([x0, 0.12, z0], [x1, 0.12, z1], 0.34, 6, scaled(BARK, 1.15), LOG_END));
     };
     for (let i = 0; i + 1 < sea.length; i++) chain(sea[i] as Piling, sea[i + 1] as Piling);
-    const sides = piles.filter((p) => !sea.includes(p));
+    const sides = pond.land !== undefined ? [] : piles.filter((p) => !sea.includes(p));
     for (let i = 0; i < sides.length; i++) {
       const p = sides[i] as Piling;
       // Each side's piles run landward from the seaward end: chain neighbours on the same side of the pond.
       const next = sides.find((q) => q !== p && Math.abs(q.z - p.z) < 0.01 && Math.abs(q.x - p.x - 7.5) < 0.01);
       if (next) chain(p, next);
     }
-    for (const sgn of [-1, 1]) {
+    for (const sgn of pond.land !== undefined ? [] : [-1, 1]) {
       const end = sea.find((p) => Math.abs(p.z - (pond.centre.z + sgn * pond.halfZ)) < 0.01);
       const first = sides.find((q) => Math.abs(q.z - (pond.centre.z + sgn * pond.halfZ)) < 0.01 && Math.abs(q.x - (pond.centre.x - pond.halfX + 7.5)) < 0.01);
       if (end && first) chain(end, first);
@@ -221,6 +230,13 @@ function yardItem(g: TownGround, sink: Sink, it: YardItem, id: number): void {
     case "bulk shed":
       withMat("ribbed", () => box3(m, x, z, y0, it.halfX, it.halfZ, it.height, STEEL, ROOF_METAL));
       break;
+    case "lumber stack":
+    case "pallets":
+      stackGeometry(g, sink, it, id);
+      break;
+    case "tank":
+      tankGeometry(g, sink, it, id);
+      break;
     case "containers": {
       // Rows of boxes two across, two long and stacked up to two high, each its own colour.
       for (let a = 0; a < 2; a++) {
@@ -321,9 +337,15 @@ function bargeGeometry(g: TownGround, sink: Sink, barge: Barge): void {
 export function terminalGeometry(g: TownGround, sink: Sink): void {
   const t = g.plan.harbour.terminal;
   if (t === null) return;
-  for (let i = 0; i < t.yard.length; i++) yardItem(g, sink, t.yard[i] as YardItem, i + 1);
+  for (let i = 0; i < t.yard.length; i++) {
+    const it = t.yard[i] as YardItem;
+    if (it.kind === "elevator") elevatorGeometry(g, sink, it, t.spout);
+    else yardItem(g, sink, it, i + 1);
+  }
+  if (t.ship !== null) shipGeometry(g, sink, t.ship);
   if (t.barge !== null) bargeGeometry(g, sink, { ...t.barge, x: g.anchor.x + t.barge.x, z: g.anchor.z + t.barge.z });
-  if (t.spout !== null) {
+  // (An elevator carries its own loader; a barge's chips and an open-coast terminal's spout are a post and a chute.)
+  if (t.spout !== null && !t.yard.some((q) => q.kind === "elevator")) {
     // A loading spout: a post and a chute angled out over the barge.
     const x = g.anchor.x + t.spout.x;
     const z = g.anchor.z + t.spout.z;
@@ -333,6 +355,14 @@ export function terminalGeometry(g: TownGround, sink: Sink): void {
       m.prism([x, 7.6, z], [x - 3, 5.4, z], 0.28, 6, STEEL_RUST, STEEL_RUST);
     });
   }
+}
+
+/** The tank farm's tanks, the harbour master's fuel float and the boatyard's travel lifts. */
+export function fixturesGeometry(g: TownGround, sink: Sink): void {
+  const h = g.plan.harbour;
+  for (let i = 0; i < h.tanks.length; i++) tankGeometry(g, sink, h.tanks[i] as YardItem, 100 + i);
+  fuelFloatGeometry(g, sink);
+  for (const t of h.travelLifts) travelLiftGeometry(g, sink, t);
 }
 
 /** The boats and the barge's tug (a boat of the harbour's list). */
@@ -405,7 +435,10 @@ export function lightGeometry(g: TownGround, sink: Sink): void {
     const x = g.anchor.x + l.x;
     const z = g.anchor.z + l.z;
     const m = sinkAt(sink, x, z);
-    const y = l.kind === "pier light" ? 2.6 : Math.max(g.heightAt(x, z), 0.5) - 0.4;
+    // A light at the end of a jetty stands in the water, on a mound of rock (a pile of stone to a little over the sea).
+    const wet = (l.kind === "harbour light" || l.kind === "day beacon") && g.heightAt(x, z) < SEA - 0.3;
+    if (wet) jettyMound(g, sink, x, z);
+    const y = l.kind === "pier light" ? 2.6 : wet ? SEA + 1.9 : Math.max(g.heightAt(x, z), 0.5) - 0.4;
     if (l.kind === "harbour light") {
       withMat("concrete", () => box3(m, x, z, y, 1.6, 1.6, 0.8, CONCRETE, CONCRETE));
       withMat("painted", () => {

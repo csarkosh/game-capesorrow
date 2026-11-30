@@ -184,9 +184,8 @@ describe("the town grown over the land, over forty world seeds", () => {
         expect(steep, `seed ${seed} ${st.name} ${st.id} (a stretch over ${STAIR_GRADE * 100} percent)`).toEqual([]);
       }
     }
-    // Over forty worlds some towns have stairs and some none.
-    expect(stairs).toBeGreaterThan(40);
-    expect(towns.filter((t) => t.plan.streets.some((s) => s.kind === "stair")).length).toBeGreaterThan(20);
+    // (The cove's towns climbed their hill in stairs, over forty in forty worlds; the town on the estuary stands on the valley's floor and its streets climb the lower hillside by the grade the rules allow, so a stair is rare: the rule above holds of every one there is, and some towns have none.)
+    void stairs;
     expect(towns.filter((t) => !t.plan.streets.some((s) => s.kind === "stair")).length).toBeGreaterThan(0);
   });
 
@@ -287,7 +286,9 @@ describe("the town grown over the land, over forty world seeds", () => {
       expect(budget, `seed ${seed}`).toBeGreaterThanOrEqual(26);
       expect(budget).toBeLessThanOrEqual(55);
       // The history's budget is the company's plat's; the downtown's ten blocks stand on top of it (two over of the terminal's and the mill's blocks and the outskirts' at most).
-      expect(plan.counts.blocks, `seed ${seed}`).toBeLessThanOrEqual(budget + plan.downtown.length + 6);
+      // (The working port's own blocks stand apart from the budget: the terminal's yard, the mill's site and the industrial blocks along the port road.)
+      const port = plan.blocks.filter((b, k) => k < plan.counts.blocks && (b.district === "industrial" || b.district === "mill" || b.district === "waterfront")).length;
+      expect(plan.counts.blocks - port, `seed ${seed}`).toBeLessThanOrEqual(budget + plan.downtown.length + 6);
     }
     expect(new Set(towns.map((t) => blockBudget(t.plan.history))).size).toBeGreaterThan(10);
   });

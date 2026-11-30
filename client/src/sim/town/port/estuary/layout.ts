@@ -19,7 +19,7 @@
  */
 import { COMPASS, type Bearing } from "../../bearings.js";
 import { area, centroid, contains, convexHull, dist, frameOf, lerpVec, localRect, orient, segSegDist, type Frame, type Poly, type Vec } from "../../geom.js";
-import { gradedHeight, groundUnder, landOf, onEstuaryWater } from "../../land.js";
+import { LAND_WATER_MARGIN, gradedHeight, groundUnder, landOf, onEstuaryWater } from "../../land.js";
 import { ordinal, type TownNames } from "../../names.js";
 import { chance, int, pick, range, type Rng } from "../../rng.js";
 import { roadAt } from "../../shore.js";
@@ -33,7 +33,9 @@ import { SIZING } from "../sizing.js";
 import { splitAtStairs } from "../stairs.js";
 import { ROAD_CLEAR, waterD, zOf } from "./bank.js";
 import { RUN_BEARING, WATERFRONT, backAt as backAtRecord, type QuaySegment } from "./waterfront.js";
-import { estuaryZones, zoneBand, type Zone, type ZoneUse } from "./zones.js";
+import { QUAY_APRON } from "../../levels.js";
+import { planWorking, type DockUse } from "./docks.js";
+import { estuaryZones, portRoadD, zoneBand, type Zone, type ZoneUse } from "./zones.js";
 
 
 const FT = 0.3048;
@@ -52,6 +54,12 @@ export const ESTUARY_LAYOUT = {
   NEAR_EXTRA: 0.5,
   /** The fill along the quay runs on this far past the ends of its streets, metres. */
   FILL_END: 8,
+  /** The way to a dock's landing: it stops this far short of the pier's foot (its made end is clear of the deck), and the shortest worth laying. */
+  DOCK_ROAD_STOP: 9,
+  DOCK_ROAD_LEAST: 24,
+  /** The industrial blocks behind the terminal: how many, and how far from the yard's rectangle the farthest corner of one may stand. */
+  INDUSTRIAL_BLOCKS: 3,
+  INDUSTRIAL_REACH: 135,
   /** The industrial bank's housing (mill housing and the flats behind the terminal) grows from the yard and the mill on a budget of this many blocks and lots. */
   MILL_HOUSING_BLOCKS: 3,
   MILL_HOUSING_LOTS: 30,
@@ -65,12 +73,14 @@ export const ESTUARY_LAYOUT = {
   /** The fill's landward edge stands this far beyond the bank's top (or at the front street's back edge, if that is further). */
   FILL_BEYOND_TOP: 4,
   /** The mill's block keeps this far from the waterline, is at most this deep, and at least this long and deep. */
-  MILL_SHORE: 8,
+  MILL_SHORE: 6,
   MILL_DEEP: 140,
   MILL_LEAST: 40,
   MILL_LONG: 80,
   /** No company street runs within this far of the town bridge's street (closer than a company street is wide, so that their rights of way overlap), metres. */
   BRIDGE_CLEAR: 12,
+  /** The mill's block is no longer than this: its near edge is a line from end to end, and a longer one would stand off the taper's waterline. */
+  MILL_SITE: 200,
   /** The route's name. */
   ROUTE_NAMES: ["River Road", "Valley Road", "Estuary Road", "Bayview Road"] as readonly string[],
   /** The front street's name, for the water. */
@@ -104,6 +114,8 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
   const roadBank = zn.roadBank;
   const dt = zn.downtown;
   const bridge = zn.townBridge;
+  /** The docks and float reaches of the working waterfront, whose landings the streets are laid to. */
+  const working = planWorking(site, zn, history);
   const WF = dt.widths;
   const axis = est.axisZ;
   const land = landOf(site);
@@ -146,6 +158,7 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     for (let j = j0 - 2; j <= j1 + 2; j++) crossings.push(lineX(j));
     for (const x of downtownCrossX) crossings.push(x);
     if (bridge !== null) crossings.push(bridge.x);
+    for (const dk of working.docks) if (dk.bank === roadBank) crossings.push(dk.x);
     const pts: Vec[] = [{ x: est.road.startX, z: est.road.startZ }];
     for (let i = 0; i < est.road.z.length; i++) {
       const x = est.x0 + i * est.step;
@@ -400,13 +413,17 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     if (tz !== undefined) {
       const x0 = tm.yard.x0;
       const x1 = tm.yard.x1;
-      const near = Math.abs((I === 1 ? tm.yard.z0 : tm.yard.z1) - axis);
+      // The block runs from the berth's apron to the yard's far edge: the row of sheds faces the quay across paved ground.
+      // (No nearer the axis than a metre landward of the natural waterline along it: the quay's fill runs from the berth, and the block begins on land.)
+      let wlMax = 0;
+      for (let x = x0; x <= x1 + 0.001; x += E.SAMPLE) wlMax = Math.max(wlMax, waterD(site, I, x));
+      const near = Math.max(Math.abs(tm.berth.a.z - axis) + QUAY_APRON, wlMax + LAND_WATER_MARGIN + 0.5);
       const far = zoneBand(site, tz, x0).far;
       if (far - near >= 30) {
         const f = frameI({ x: x0, z: zOf(site, I, near) });
         terminalIds.push(blocks.length);
         blocks.push({ id: blocks.length, plat: "company", polygon: localRect(f, 0, x1 - x0, 0, far - near), district: "waterfront", cell: null });
-        meta.push({ frame: f, bearing: RUN_BEARING, tag: "compass", col: 0, row: 0, d: 0, site: "terminal", shoreFront: true, edge: false, along: "u" });
+        meta.push({ frame: f, bearing: RUN_BEARING, tag: "compass", col: 0, row: 0, d: 0, site: "terminal", shoreFront: true, edge: false, along: "u", single: true });
       }
     }
   }
@@ -414,19 +431,32 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
   if (mill !== null) {
     const mz = zn.zones.find((z) => z.id === mill.zone);
     if (mz !== undefined) {
-      let near = -Infinity;
-      let far = Infinity;
-      for (let x = mz.x0; x <= mz.x1 + 0.001; x += E.SAMPLE) {
-        const b = zoneBand(site, mz, x);
-        near = Math.max(near, b.near + E.MILL_SHORE);
-        far = Math.min(far, b.far);
-      }
-      far = Math.min(far, near + E.MILL_DEEP);
-      if (far - near >= E.MILL_LEAST && mz.x1 - mz.x0 >= E.MILL_LONG) {
-        const f = frameI({ x: mz.x0, z: zOf(site, I, near) });
-        millIds.push(blocks.length);
-        blocks.push({ id: blocks.length, plat: "company", polygon: localRect(f, 0, mz.x1 - mz.x0, 0, far - near), district: "mill", cell: null });
-        meta.push({ frame: f, bearing: RUN_BEARING, tag: "compass", col: 0, row: 0, d: 0, site: "mill", shoreFront: true, edge: false, along: "u" });
+      // The mill's site is one block along the bank, no longer than `MILL_SITE`, with its near edge following the waterline (a straight line from end to end, drawn landward until it keeps `MILL_SHORE` m off the water everywhere
+      // along it), so that the taper's narrowing does not leave its sheds far from the water.
+      const n = 1;
+      const xEnd = Math.min(mz.x1, mz.x0 + E.MILL_SITE);
+      for (let k = 0; k < n; k++) {
+        const xa = mz.x0 + ((xEnd - mz.x0) * k) / n;
+        const xb = mz.x0 + ((xEnd - mz.x0) * (k + 1)) / n;
+        let farD = Infinity;
+        for (let x = xa; x <= xb + 0.001; x += E.SAMPLE) farD = Math.min(farD, zoneBand(site, mz, x).far);
+        const nearA = zoneBand(site, mz, xa).near;
+        const nearB = zoneBand(site, mz, xb).near;
+        // The line's lift: the most the waterline stands landward of the chord along the block, so that the line keeps off the water at its nearest.
+        let lift = 0;
+        for (let x = xa; x <= xb + 0.001; x += E.SAMPLE) {
+          const t = (x - xa) / (xb - xa);
+          lift = Math.max(lift, zoneBand(site, mz, x).near - (nearA + (nearB - nearA) * t));
+        }
+        const dA = nearA + lift + E.MILL_SHORE;
+        const dB = nearB + lift + E.MILL_SHORE;
+        const far = Math.min(farD, Math.max(dA, dB) + E.MILL_DEEP);
+        if (far - Math.max(dA, dB) >= E.MILL_LEAST && xb - xa >= E.MILL_LONG * 0.9) {
+          const f = frameI({ x: xa, z: zOf(site, I, Math.min(dA, dB)) });
+          millIds.push(blocks.length);
+          blocks.push({ id: blocks.length, plat: "company", polygon: orient([{ x: xa, z: zOf(site, I, dA) }, { x: xb, z: zOf(site, I, dB) }, { x: xb, z: zOf(site, I, far) }, { x: xa, z: zOf(site, I, far) }]), district: "mill", cell: null });
+          meta.push({ frame: f, bearing: RUN_BEARING, tag: "compass", col: k, row: 0, d: 0, site: "mill", shoreFront: true, edge: false, along: "u", single: true });
+        }
       }
     }
   }
@@ -450,6 +480,28 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
         const at = woods.findIndex((w) => w.polygon === c.poly);
         if (at >= 0) woods.splice(at, 1);
       }
+    }
+  }
+  // ---- Behind the terminal, along the port road: the industrial blocks (warehouses, a freight depot, a machine shop, marine supply, a substation), the nearest cells of the band to the yard, none that stands further than
+  // `INDUSTRIAL_REACH` from it (so that each warehouse is within 150 m of the yard).
+  if (terminalIds.length > 0) {
+    const yardBox = tm.yard;
+    const toYard = (p: Vec): number => {
+      const dx = Math.max(yardBox.x0 - p.x, 0, p.x - yardBox.x1);
+      const dz = Math.max(yardBox.z0 - p.z, 0, p.z - yardBox.z1);
+      return Math.sqrt(dx * dx + dz * dz);
+    };
+    const yc = { x: (yardBox.x0 + yardBox.x1) / 2, z: (yardBox.z0 + yardBox.z1) / 2 };
+    const near = cands
+      .map((c, k) => ({ c, k, far: Math.max(...c.poly.map(toYard)), d: dist(centroid(c.poly), yc) }))
+      .filter(({ c, k, far }) => c.bank === I && c.district === "industrial" && !chosen[k] && far <= E.INDUSTRIAL_REACH)
+      .sort((p, q) => p.d - q.d || p.k - q.k);
+    for (const { c, k } of near.slice(0, E.INDUSTRIAL_BLOCKS)) {
+      chosen[k] = true;
+      blocks.push({ id: blocks.length, plat: "company", polygon: c.poly, district: c.district, cell: { col: c.i, row: c.j } });
+      meta.push({ frame: coFrame, bearing: COMPASS, tag: "compass", col: c.i, row: c.j, d: 0, ...baseMeta, edge: false });
+      const at = woods.findIndex((w) => w.polygon === c.poly);
+      if (at >= 0) woods.splice(at, 1);
     }
   }
   const centreOfIds = (ids: readonly number[], fallback: Vec): Vec => {
@@ -485,7 +537,7 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     // The industrial bank: the port road, where it runs; else the band's own near edge.
     const b = bandAt(bank, x);
     const pr = zn.portRoad;
-    if (pr.bank === bank && pr.line.line === "axis" && x >= pr.x0 && x <= pr.x1) return { x, z: zOf(site, bank, pr.line.offset) };
+    if (pr.bank === bank && pr.line.line === "axis" && x >= pr.x0 && x <= pr.x1) return { x, z: zOf(site, bank, portRoadD(site, pr, x)) };
     return b === null ? { x, z: zOf(site, bank, 200) } : { x, z: zOf(site, bank, b.near) };
   };
   const mainName = `${names.along[1]!} Street`;
@@ -556,13 +608,24 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
   // The port road, where the industrial bank is not the road's: from the highway along the port line to the mill's inland end. It is not cut back to what it serves (it is the way to them from the highway).
   if (zn.portRoad.bank !== roadBank && zn.portRoad.line.line === "axis") {
     const pr = zn.portRoad;
-    const z = zOf(site, pr.bank, pr.line.offset);
-    portRoad.push({ a: { x: roadAt(site, z), z }, b: { x: pr.x1, z }, width: pr.width, kind: "avenue", plat: "company", name: names.avenue });
+    // (One straight street where the ground allows it, else three: from the highway along the flats, across, and along the line: `zones.ts`.)
+    for (const sg of pr.segments) portRoad.push({ a: sg.a, b: sg.b, width: pr.width, kind: "avenue", plat: "company", name: names.avenue });
   }
 
   // The road inland: the route's polyline (made above, where the downtown's back limit is read from it).
   for (let k = 0; k + 1 < routePts.length; k++) raw.push({ a: routePts[k] as Vec, b: routePts[k + 1] as Vec, width: 2 * ROAD_CLEAR, kind: "route", plat: "old", name: routeName });
 
+  // The ways to the docks' landings: from the road inland (or, for the marina's, the port road) straight to the pier's foot, a street of its own that is never cut back; a dock on the road's own edge needs none.
+  const DOCK_ROAD: Record<DockUse, string> = { "harbour dock": "Harbor Master Road", "fish dock": "Fish Dock Road", "net dock": "Net Dock Road", boatyard: "Boatyard Road", marina: "Marina Road" };
+  for (const dk of working.docks) {
+    if (dk.bank === roadBank) {
+      const from = routeAt(dk.x);
+      if (dist(from, dk.landing) >= E.DOCK_ROAD_LEAST) portRoad.push({ a: from, b: lerpVec(dk.landing, from, E.DOCK_ROAD_STOP / dist(from, dk.landing)), width: WF.cross, kind: "street", plat: "old", name: DOCK_ROAD[dk.use], whole: true });
+    } else if (zn.portRoad.bank === dk.bank && zn.portRoad.line.line === "axis") {
+      const from = { x: dk.x, z: zOf(site, dk.bank, portRoadD(site, zn.portRoad, dk.x)) };
+      if (dist(from, dk.landing) >= E.DOCK_ROAD_LEAST) portRoad.push({ a: from, b: lerpVec(dk.landing, from, E.DOCK_ROAD_STOP / dist(from, dk.landing)), width: WF.cross, kind: "street", plat: "company", name: DOCK_ROAD[dk.use], whole: true });
+    }
+  }
   // The town bridge's landings: on each bank a street runs to the landing from the road inland (or, on the industrial bank, the port road; on a downtown bank with no road, the back street, run on), with no block, lot or house in its right of way. The span is not built.
   if (bridge !== null) {
     const bx = bridge.x;
@@ -571,7 +634,7 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
       let plat: string | null = "old";
       if (bank === roadBank) from = routeAt(bx);
       else if (bank === I && zn.portRoad.line.line === "axis") {
-        from = { x: bx, z: zOf(site, bank, zn.portRoad.line.offset) };
+        from = { x: bx, z: zOf(site, bank, portRoadD(site, zn.portRoad, bx)) };
         plat = "company";
       } else {
         from = { x: bx, z: zOf(site, D, dt.backEdge.offset + ROAD_CLEAR / 2) };
@@ -602,6 +665,21 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     }
     const hull = convexHull(pts);
     fill.push({ polygon: orient(hull.map((q) => at(sg, q.u, q.v))) });
+  }
+
+  // The made ground behind the terminal's berth: from the berth's line to a little past the bank's top, one convex piece along the berth (the quay's wall and apron stand on its edge as on the downtown's).
+  if (terminalIds.length > 0) {
+    const bz = Math.abs(tm.berth.a.z - axis);
+    const sgT = { a: { x: tm.berth.a.x - E.FILL_END, z: tm.berth.a.z }, u: { x: 1, z: 0 }, v: { x: 0, z: I } };
+    const length = tm.berth.b.x - tm.berth.a.x + 2 * E.FILL_END;
+    const pts: { u: number; v: number }[] = [];
+    const n = Math.max(2, ceilOf(length / 16));
+    for (let k = 0; k <= n; k++) {
+      const u = (length * k) / n;
+      const v = Math.max(QUAY_APRON + 8, topDistance(site, I, sgT.a.x + u) + E.FILL_BEYOND_TOP - bz);
+      pts.push({ u, v: 0 }, { u, v });
+    }
+    fill.push({ polygon: orient(convexHull(pts).map((q) => at(sgT, q.u, q.v))) });
   }
 
   // The company's east-west streets stop short of the downtown's blocks (the row across the road inland lies on the hill's first band): a street that would run into one ends at its side.
@@ -737,7 +815,7 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
   const seaward = { x: -run.v.x, z: -run.v.z };
   const quay: Quay = { a: (segs[0] as QuaySegment).a, b: run.b, wet: segs.map((sg) => ({ a: sg.a, b: sg.b })), seaward, wall };
   const quays: Quay[] = [quay];
-  if (terminalIds.length > 0) quays.push({ a: tm.berth.a, b: tm.berth.b, wet: [], seaward: { x: 0, z: -I }, wall });
+  if (terminalIds.length > 0) quays.push({ a: tm.berth.a, b: tm.berth.b, wet: [{ a: tm.berth.a, b: tm.berth.b }], seaward: { x: 0, z: -I }, wall });
 
   return {
     plats: [platOld, platCompany],
@@ -752,6 +830,8 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     quays,
     townBridge: bridge === null ? null : { x: bridge.x, a: bridge.a, b: bridge.b, length: bridge.length, waterHalf: bridge.waterHalf, deck: bridge.deck },
     pierSpots: [],
+    zones: zn,
+    working,
     spurs: [],
     woods,
     downtown,

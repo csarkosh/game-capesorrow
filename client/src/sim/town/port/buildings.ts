@@ -202,10 +202,14 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
       }
       case "dock":
         // On an estuary a lot of the quay's row is a narrow front (25 or 30 ft): a cannery or a warehouse of the dock's kinds needs a lot wide enough to stand a shed on, or the wall of the front street has a gap in it.
-        return weighted<BuildingKind>(rng, [["tavern", m.front !== undefined && lotW < 7 ? 0 : m.front === undefined || faceFront ? SIZING.TAVERN_DOCK : SIZING.TAVERN_BACK], ["boarding house", 9], ["storefront", 25], ["warehouse", m.front === undefined || lotW >= 12 ? 2 : 0], ["cannery", m.front === undefined || lotW >= 12 ? (cannery ? 14 : 1) : 0]]);
+        return weighted<BuildingKind>(rng, [["tavern", m.front !== undefined && lotW < 7 ? 0 : m.front === undefined || faceFront ? SIZING.TAVERN_DOCK : SIZING.TAVERN_BACK], ["boarding house", 9], ["storefront", 25], ["warehouse", site.estuary !== undefined ? 0 : m.front === undefined || lotW >= 12 ? 2 : 0], ["cannery", site.estuary !== undefined ? 0 : m.front === undefined || lotW >= 12 ? (cannery ? 14 : 1) : 0]]);
       case "waterfront":
-        return weighted<BuildingKind>(rng, [["port terminal shed", 55], ["warehouse", 30], ["silo", history.port.handles === "grain" ? 25 : 0]]);
+        // On an estuary the terminal's row along the berth is the transit sheds, with a warehouse now and then (and the grain port's silos); the mill's row is its sheds and, now and then, a junkyard (a warehouse stands only in the industrial blocks, near the yard).
+        return site.estuary !== undefined
+          ? weighted<BuildingKind>(rng, [["port terminal shed", 70], ["warehouse", 16], ["silo", history.port.handles === "grain" ? 20 : 0]])
+          : weighted<BuildingKind>(rng, [["port terminal shed", 55], ["warehouse", 30], ["silo", history.port.handles === "grain" ? 25 : 0]]);
       case "mill":
+        if (site.estuary !== undefined) return weighted<BuildingKind>(rng, [["mill shed", 92], ["junkyard", 8]]);
         return chance(rng, 0.9) ? "mill shed" : "warehouse";
       case "mill housing":
         return "house";
@@ -215,7 +219,8 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
         // Every lot of the strip holds what the highway brings: a motel, a gas station, a restaurant, a garage, a big-box store (on a lot 40 m wide or more); no shop, office or house.
         return weighted<BuildingKind>(rng, [["motel", SIZING.STRIP_MOTEL], ["gas station", SIZING.STRIP_GAS], ["restaurant", 12], ["big-box store", lotW >= 40 ? 10 : 0], ["garage", 8]]);
       case "industrial":
-        return "warehouse";
+        // Behind the terminal along the port road: warehouses, and the freight depot, machine shop, marine supply and substation of a working port.
+        return site.estuary !== undefined ? weighted<BuildingKind>(rng, [["warehouse", 48], ["freight depot", 14], ["machine shop", 14], ["marine supply", 12], ["substation", 5]]) : "warehouse";
       default:
         return "warehouse";
     }
@@ -246,14 +251,24 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
       case "apartment":
         return { width: Math.min(W - 3, r(11, 14)), depth: r(13, 17), setback: r(3, 4) };
       case "warehouse":
-        return { width: W - 3, depth: D * r(0.55, 0.9), setback: r(2, 4) };
+        // (On an estuary a warehouse is no deeper than 46 m: the terminal's siding runs behind its row.)
+        return { width: W - 3, depth: Math.min(D * r(0.55, 0.9), site.estuary !== undefined ? 46 : Infinity), setback: r(2, 4) };
       case "mill shed":
-        return { width: Math.min(W - 6, 70), depth: Math.min(D * r(0.6, 0.85), 45), setback: r(6, 12) };
+        // (On an estuary the mill's sheds stand at the water: the pond's boom is before them.)
+        return { width: Math.min(W - 6, 70), depth: Math.min(D * r(0.6, 0.85), 45), setback: site.estuary !== undefined ? r(2, 6) : r(6, 12) };
       case "cannery":
       case "port terminal shed":
         return { width: Math.min(W - 4, 70), depth: Math.min(D * 0.8, 40), setback: r(2, 5) };
       case "silo":
         return { width: 14, depth: 14, setback: 4 };
+      case "freight depot":
+        return { width: W - 3, depth: Math.min(D * 0.5, 26), setback: 3 };
+      case "machine shop":
+        return { width: Math.min(W - 4, 34), depth: Math.min(D * 0.6, 24), setback: 4 };
+      case "marine supply":
+        return { width: Math.min(W - 4, 24), depth: Math.min(D * 0.5, 16), setback: 5 };
+      case "substation":
+        return { width: Math.min(W - 6, 14), depth: 10, setback: 6 };
       case "motel":
         return { width: Math.min(W - 4, 36), depth: r(11, 12.5), setback: r(9, 14) };
       case "gas station":
@@ -355,6 +370,12 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
       case "cannery":
       case "port terminal shed":
         return weighted<Roof>(rng, [["gable", 70], ["shed", 30]]);
+      case "freight depot":
+      case "machine shop":
+        return weighted<Roof>(rng, [["gable", 70], ["shed", 30]]);
+      case "marine supply":
+      case "substation":
+        return "flat";
       case "motel":
         return weighted<Roof>(rng, [["hip", 45], ["flat", 35], ["gable", 20]]);
       case "church":
@@ -425,6 +446,18 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
         break;
       case "depot":
         h = 5.5;
+        break;
+      case "freight depot":
+        h = 6;
+        break;
+      case "machine shop":
+        h = range(rng, 7, 9);
+        break;
+      case "marine supply":
+        h = 4.8;
+        break;
+      case "substation":
+        h = 3.6;
         break;
       default:
         h = 4.5;
@@ -782,6 +815,45 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
     if (shedLen > 0) {
       const kind: BuildingKind = cannery ? "cannery" : "port terminal shed";
       piers.push(mk(pierLen, pierLen + shedLen, Math.max(spot.width + 4, 16), kind, "open", cannery ? "wood" : "metal", 9));
+    }
+  }
+
+  // ---- The docks of the working waterfront (a river's estuary): a pier from the bank, the sheds of its trade in line along it on piles.
+  for (const dk of layout.working?.docks ?? []) {
+    const pw = dk.width;
+    const along = Math.abs(dk.dir.z) > 0.5;
+    const mkDock = (s0: number, s1: number, w: number, kind: BuildingKind, state: BuildingState, material: Material, h: number, roof: Roof, era: number): Draft => {
+      const mid = (s0 + s1) / 2;
+      return {
+        lot: -1,
+        centre: { x: dk.landing.x + dk.dir.x * mid, z: dk.landing.z + dk.dir.z * mid },
+        halfAlong: along ? (s1 - s0) / 2 : w / 2,
+        halfAcross: along ? w / 2 : (s1 - s0) / 2,
+        bearing: COMPASS,
+        storeys: 1,
+        height: h,
+        roof,
+        kind,
+        era,
+        material,
+        state,
+        front: null,
+        keep: false,
+        u: 0,
+        occ: 1,
+        yard: false,
+        soft: false,
+      };
+    };
+    // The pier runs to the first shed in line with it (the whole way where none is), the sheds follow it; a shed beside the pier stands on its side.
+    const inLine = dk.sheds.filter((sh) => sh.side === 0);
+    const pierEnd = inLine.length > 0 ? Math.min(...inLine.map((sh) => sh.s0)) : dk.length;
+    piers.push(mkDock(0, pierEnd, pw, "pier", "open", "wood", 2.5, "flat", dec(1890 + int(prng, 0, 80))));
+    for (const sh of dk.sheds) {
+      const d = mkDock(sh.s0, sh.s1, sh.width, sh.kind, sh.state, sh.material, sh.height, sh.roof, dec(1920 + int(prng, 0, 70)));
+      // (The shed's deck lies against the pier's edge: across is x for a pier along z, z for one along x.)
+      const off = sh.side * (pw / 2 + sh.width / 2);
+      piers.push(sh.side === 0 ? d : { ...d, centre: along ? { x: d.centre.x + off, z: d.centre.z } : { x: d.centre.x, z: d.centre.z + off } });
     }
   }
 

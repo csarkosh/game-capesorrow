@@ -44,10 +44,16 @@ export const ZONES = {
   YARD_AREA: 25000,
   YARD_DEPTH: 85,
   YARD_SETBACK: 24,
+  /** The siding's line stands this far from the berth's line (behind the transit sheds), and no further than the yard's far edge less this. */
+  SIDING_AT: 62,
   RUN_MARGIN: 16,
   /** The port road: its width, and its gap from the yard. */
   PORT_ROAD: 20,
   PORT_GAP: 10,
+  /** Where the straight port line is steeper than a street may climb (`PORT_GRADE` over 16 m) the road starts on the gentle flats nearer the water and a street across joins it to the line, the segments overshooting their joints by `PORT_OVERSHOOT`; it keeps `PORT_SHORE` m off the water. */
+  PORT_GRADE: 0.1,
+  PORT_OVERSHOOT: 0,
+  PORT_SHORE: 34,
   /** Water 20 m off the berth must be at least this deep (read from the site's grid, which holds the valley's ground under the water). */
   BERTH_DEPTH: 4.5,
   /** The mill: the log pond's water must be at least this half width, the mill's length and the pond's shortest, the room off the terminal. */
@@ -158,7 +164,7 @@ export type Terminal = {
   readonly waterDepth: number | undefined;
   /** The yard: a rectangle of the frame, its area, and how many of the grid's nodes in it are land the rule allows (on the cove: or fill the beach allows). */
   readonly yard: { readonly x0: number; readonly x1: number; readonly z0: number; readonly z1: number; readonly area: number; readonly nodes: number; readonly good: number };
-  /** The gate, on the port road's side of the yard at its seaward end, and the siding along the yard's inland third. */
+  /** The gate, on the port road's side of the yard at its seaward end, and the siding along the transit sheds' landward side. */
   readonly gate: Vec;
   readonly siding: { readonly a: Vec; readonly b: Vec };
   /** The yard has 2.5 ha of land on the grid, the berth has 200 m of quay, and the water is deep enough off it. */
@@ -190,7 +196,20 @@ export type PortRoad = {
   readonly x1: number;
   /** Where it meets the highway, in the frame. */
   readonly junction: Vec;
+  /**
+   * The road as laid, as straight streets: where the coast's hills stand steeper than a road can climb along the straight port line (the valley's sides come down to the water near the mouth) it leaves the highway nearer the water,
+   * on the gentle flats, along `dogleg.d` from the axis as far as `dogleg.x`, and a connecting street crosses to the line there; elsewhere it is the line itself, one street. Each segment's end stands against the middle of the next (a tee),
+   * so that the streets meet as junctions. Empty where the road inland is the port road.
+   */
+  readonly segments: readonly { readonly a: Vec; readonly b: Vec }[];
+  readonly dogleg: { readonly x: number; readonly d: number } | null;
 };
+
+/** The port road's distance from the axis at x (the line's own offset beyond the dogleg's crossing, or where it has none). */
+export function portRoadD(site: TownSite, pr: PortRoad, x: number): number {
+  if (pr.dogleg !== null && x < pr.dogleg.x) return pr.dogleg.d;
+  return pr.line.line === "axis" ? pr.line.offset : edgeD(site, pr.bank, pr.line, x);
+}
 
 /**
  * The low town bridge at the head of the harbour (it carries the log trucks from the road inland to the mill and closes the town's street loop): its place only. `x` is the station, `a` the landing on the downtown's bank and
@@ -234,6 +253,64 @@ export type EstuaryZones = {
 export type ZoneHistory = { readonly port: Pick<History["port"], "handles">; readonly mill: Pick<History["mill"], "fate">; readonly fire: History["fire"] };
 
 export type ZoneOptions = { readonly terminal?: TerminalOption };
+
+/**
+ * The port road from the highway: the straight line at `offset` from the axis where the site's ground along it climbs no more than `PORT_GRADE` over 16 m (every grade the street rules allow); otherwise it leaves the highway on the
+ * gentle flats nearer the water, as near the line as the ground allows (along `d`, up to the first x from which the line itself is gentle all the way on), and a street across, at that x, joins it to the line. The segments overshoot
+ * their joints by `PORT_OVERSHOOT` so that each meets the middle of the next, a tee.
+ */
+function portPathOf(site: TownSite, bank: 1 | -1, offset: number, x0: number, x1: number): { segments: { a: Vec; b: Vec }[]; dogleg: { x: number; d: number } | null } {
+  const est = site.estuary as NonNullable<TownSite["estuary"]>;
+  const ground = site.ground;
+  const line = (d: number, x: number): Vec => ({ x, z: zOf(site, bank, d) });
+  const hw = (z: number): number => roadAt(site, z);
+  const straight = { segments: [{ a: { x: hw(zOf(site, bank, offset)), z: zOf(site, bank, offset) }, b: line(offset, x1) }], dogleg: null };
+  if (ground === undefined) return straight;
+  const along = (d: number, xa: number, xb: number): number => {
+    let worst = 0;
+    for (let x = xa; x + 16 <= xb + 0.001; x += 2) worst = Math.max(worst, Math.abs(groundAt(ground, x + 16, zOf(site, bank, d)) - groundAt(ground, x, zOf(site, bank, d))) / 16);
+    return worst;
+  };
+  const xe = Math.min(x1, x0 + 900);
+  if (along(offset, x0, xe) <= ZONES.PORT_GRADE) return straight;
+  // The first x from which the line is gentle all the way on.
+  let xs = xe;
+  for (let x = xe - 16; x >= x0; x -= 8) {
+    if (along(offset, x, x + 16) > ZONES.PORT_GRADE) break;
+    xs = x;
+  }
+  const xj = Math.max(x0 + 40, xs + ZONES.PORT_OVERSHOOT);
+  const across = (d0: number, x: number): number => {
+    let worst = 0;
+    for (let d = d0; d + 8 <= offset + 0.001; d += 8) worst = Math.max(worst, Math.abs(groundAt(ground, x, zOf(site, bank, d + 8)) - groundAt(ground, x, zOf(site, bank, d))) / 8);
+    return worst;
+  };
+  let pick: number | null = null;
+  let bestGrade = Infinity;
+  let bestD = offset - 24;
+  const dMin = waterD(site, bank, Math.max(x0, est.x0)) + ZONES.PORT_SHORE;
+  for (let d = offset - 24; d >= dMin; d -= 8) {
+    const g = Math.max(along(d, x0 - 24, xj + 8), across(d, xj));
+    if (g < bestGrade) {
+      bestGrade = g;
+      bestD = d;
+    }
+    if (g <= ZONES.PORT_GRADE) {
+      pick = d;
+      break;
+    }
+  }
+  const d = pick ?? bestD;
+  const zA = zOf(site, bank, d);
+  return {
+    segments: [
+      { a: { x: hw(zA), z: zA }, b: line(d, xj + ZONES.PORT_OVERSHOOT) },
+      { a: line(d, xj), b: line(offset, xj) },
+      { a: line(offset, xj - ZONES.PORT_OVERSHOOT), b: line(offset, x1) },
+    ],
+    dogleg: { x: xj, d },
+  };
+}
 
 /** The x of the highway's eastern bed edge on a bank near the funnel's start: the furthest inland of the highway's centre at a few distances from the axis there, plus the bed's half width. */
 function highwayEast(site: TownSite, bank: 1 | -1): number {
@@ -341,7 +418,8 @@ function placeEstuaryTerminal(site: TownSite, bank: 1 | -1, roadHere: boolean, c
     waterDepth: depthMin === Infinity ? undefined : depthMin,
     yard: { x0, x1, z0: Math.min(zA, zB), z1: Math.max(zA, zB), area, nodes: best.nodes, good: best.good },
     gate: { x: x0 + 20, z: zOf(site, bank, yardFar) },
-    siding: { a: { x: x0 - 40, z: zOf(site, bank, yardFar - 14) }, b: { x: x1, z: zOf(site, bank, yardFar - 14) } },
+    // (The siding runs along the transit sheds' landward side: past the row of sheds, which stand within 50 m of the berth's line.)
+    siding: { a: { x: x0 - 40, z: zOf(site, bank, lineQ + Z.SIDING_AT) }, b: { x: x1, z: zOf(site, bank, lineQ + Z.SIDING_AT) } },
     valid: problems.length === 0,
     problems,
   };
@@ -632,6 +710,13 @@ export function estuaryZones(site: TownSite, history: ZoneHistory, options: Zone
   }
   const portD = yardFar + Z.PORT_GAP + Z.PORT_ROAD / 2;
   const iBack: Edge = inRoadHere ? { line: "road", offset: -ROAD_CLEAR } : { line: "axis", offset: portD - Z.PORT_ROAD / 2 };
+  // The port road's segments (the straight line where the coast's ground allows it, else a start on the flats and a crossing to the line).
+  const roadStartX0 = iHwE;
+  const pathOf = (x1: number): { segments: { a: Vec; b: Vec }[]; dogleg: { x: number; d: number } | null } => (inRoadHere ? { segments: [], dogleg: null } : portPathOf(site, industrialBank, portD, roadStartX0 - ZONES.HIGHWAY_HALF, x1));
+  const pathProbe = pathOf(roadStartX0 + 900);
+  const pathD = (x: number): number => (pathProbe.dogleg !== null && x < pathProbe.dogleg.x ? pathProbe.dogleg.d : portD);
+  /** The zones between the water and the port road, where the road runs nearer the water than the port line: their far edge is the road's near edge at the zone's nearest end to the highway where it is short (the tank farm's) or at its landward end where the water's edge runs away from the road (the marina's shore: its far edge is a constant, and the road rises across it). */
+  const iBackAt = (x: number): Edge => (inRoadHere ? iBack : { line: "axis", offset: Math.min(portD, pathD(x)) - Z.PORT_ROAD / 2 - 12 });
   const iBehind: Edge = inRoadHere ? { line: "road", offset: ROAD_CLEAR } : { line: "axis", offset: portD + Z.PORT_ROAD / 2 };
   const tx0 = terminalOption === "estuary" ? terminal.yard.x0 : iRun.x0;
   const tx1 = terminalOption === "estuary" ? terminal.yard.x1 : iRun.x0;
@@ -659,9 +744,9 @@ export function estuaryZones(site: TownSite, history: ZoneHistory, options: Zone
     zones[lastIdx] = { ...c, id: `${iId}.cove.terminal`, edge: "quay", x0: terminal.yard.x0 - QUAY_APRON, x1: terminal.yard.x1, near: { line: "axis", offset: Math.min(da, db) }, far: { line: "axis", offset: Math.max(da, db) } };
   }
   const tankEnd = Math.min(iHwE + Z.TANK_FARM, iRun.x0);
-  add({ id: `${iId}.tanks`, bank: industrialBank, use: "tank farm", holds: ["tank farm or fuel distributor"], edge: "land", x0: iHwE, x1: tankEnd, near: { line: "waterline", offset: 0 }, far: iBack });
+  add({ id: `${iId}.tanks`, bank: industrialBank, use: "tank farm", holds: ["tank farm or fuel distributor"], edge: "land", x0: iHwE, x1: tankEnd, near: { line: "waterline", offset: 0 }, far: iBackAt(iHwE) });
   const marinaStart = Math.max(firstWideStation(site, industrialBank, Z.BASIN_MIN_HALF, tx0 - 16), tankEnd);
-  if (tx0 > tankEnd) add({ id: `${iId}.marina.shore`, bank: industrialBank, use: "marina shore", holds: ["marina services", "boat storage"], edge: "land", x0: tankEnd, x1: tx0, near: { line: "waterline", offset: 0 }, far: iBack });
+  if (tx0 > tankEnd) add({ id: `${iId}.marina.shore`, bank: industrialBank, use: "marina shore", holds: ["marina services", "boat storage"], edge: "land", x0: tankEnd, x1: tx0, near: { line: "waterline", offset: 0 }, far: iBackAt(tx0) });
   add({ id: `${iId}.marina`, bank: industrialBank, use: "marina", holds: ["marina for pleasure boats", "floats"], edge: "water", x0: marinaStart, x1: Math.max(marinaStart, tx0 - 16), near: { line: "axis", offset: Z.FLOAT_KEEP }, far: { line: "waterline", offset: 0 } });
   if (terminalOption === "estuary") {
     add({ id: zoneId, bank: industrialBank, use: "terminal", holds: ["berth", "transit shed", "yard of at least 2.5 ha", "siding", "gate", "port office"], edge: "quay", x0: tx0, x1: tx1, near: { line: "waterline", offset: -W.SETBACK }, far: { line: "axis", offset: yardFar + Z.PORT_GAP } });
@@ -695,12 +780,15 @@ export function estuaryZones(site: TownSite, history: ZoneHistory, options: Zone
     x0: roadStartX,
     x1: Math.max(roadStartX, roadEnd),
     junction: { x: roadStartX - ZONES.HIGHWAY_HALF, z: zOf(site, industrialBank, edgeD(site, industrialBank, portLine, roadStartX)) },
+    segments: [],
+    dogleg: null,
   };
+  portRoad = { ...portRoad, ...pathOf(portRoad.x1) };
 
   // The town bridge's place (clear of the mill's zone and the log pond); the port road reaches its landing where the industrial bank has one.
   const keep = mill === null ? [] : [{ x0: millX0, x1: millX1 }, { x0: mill.pondX0, x1: mill.pondX1 }];
   const tb = townBridgeOf(site, downtownBank, industrialBank, keep);
-  if (tb.bridge !== null && !inRoadHere) portRoad = { ...portRoad, x1: Math.max(portRoad.x1, tb.bridge.x) };
+  if (tb.bridge !== null && !inRoadHere) portRoad = { ...portRoad, x1: Math.max(portRoad.x1, tb.bridge.x), ...pathOf(Math.max(portRoad.x1, tb.bridge.x)) };
 
   const order = (z: Zone): number => z.bank * -1e6 + z.x0;
   const sorted = [...zones].sort((p, q) => order(p) - order(q) || (p.id < q.id ? -1 : p.id > q.id ? 1 : 0));
