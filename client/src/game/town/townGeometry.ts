@@ -61,20 +61,21 @@ export type TownBatch = {
 export const HEIGHT_MEMO_CAP = 32768;
 
 /**
- * A height of the ground remembered by the point read to the millimetre, up to `cap` points; when the table is full it is emptied. The height is a pure
- * function of the point, so what is forgotten is read again and is the same number.
+ * A height of the ground remembered by its point, up to `cap` points; when the table is full it is emptied. The height is a pure function of the point, so what is forgotten is read again and is
+ * the same number, and so is what is kept: a bucket of a millimetre holds ONE point's height, and is used only for that very point (its x and z to the last bit), never for a neighbour within the
+ * millimetre. (It once served any point of the bucket the height of the first one asked, so that what a build read depended on which points had been asked before it: two builds of one ground, the
+ * second with the table the first left, differed in the last digits of a few coordinates, and a table emptied at another moment gave another town.)
  */
 export function heightMemo(read: (x: number, z: number) => number, cap: number = HEIGHT_MEMO_CAP): { at: (x: number, z: number) => number; size: () => number } {
-  const memo = new Map<number, number>();
+  const memo = new Map<number, { x: number; z: number; h: number }>();
   return {
     at(x, z) {
       const key = Math.round(x * 1000) * 4000003 + Math.round(z * 1000);
-      let h = memo.get(key);
-      if (h === undefined) {
-        h = read(x, z);
-        if (memo.size >= cap) memo.clear();
-        memo.set(key, h);
-      }
+      const hit = memo.get(key);
+      if (hit !== undefined && hit.x === x && hit.z === z) return hit.h;
+      const h = read(x, z);
+      if (hit === undefined && memo.size >= cap) memo.clear();
+      memo.set(key, { x, z, h });
       return h;
     },
     size: () => memo.size,

@@ -129,13 +129,14 @@ describe("the town's arrays, every batch of three worlds", () => {
     expect(townFor(GAME_SEED).length).toBeLessThanOrEqual(170);
   });
 
+  // (Every number of every array is read: a build that kept state from the one before it showed only in the last digits of a few coordinates, which a hash of every seventh would miss.)
   it("is the same arrays every time it is built", () => {
     const hashOf = (batches: ReturnType<typeof makeTown>): string => {
       let h = 0x811c9dc5;
       for (const b of batches) {
         for (const arr of [b.arrays.positions, b.arrays.colors]) {
           const u = new Uint32Array(arr.buffer, arr.byteOffset, arr.length);
-          for (let i = 0; i < u.length; i += 7) h = Math.imul(h ^ (u[i] as number), 0x01000193);
+          for (let i = 0; i < u.length; i++) h = Math.imul(h ^ (u[i] as number), 0x01000193);
         }
         h = Math.imul(h ^ b.arrays.indices.length, 0x01000193);
       }
