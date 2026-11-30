@@ -5,7 +5,8 @@ import "../../src/terrain.js";
 import { COMFORT, checkPath } from "@csarkosh/engine/game/film/cameraPath";
 import { filmGroundAt } from "@csarkosh/engine/game/film/filmMode";
 import { ENGINE_VERSION, TITLE_FILM, TITLE_GAME, filmOf, titleLookDigest, tunedOf } from "../../src/film/titleFilm.js";
-import { TITLE_LOOK, TITLE_WINDOWS } from "../../src/film/titleLook.js";
+import { TITLE_LIGHTNING, TITLE_LOOK, TITLE_WINDOWS } from "../../src/film/titleLook.js";
+import { FLASH_SECONDS } from "@csarkosh/engine/game/lightning";
 import { TITLE_SEED, TITLE_SHAPE, TITLE_TOKEN } from "../../src/film/titlePath.js";
 import { TOWN_GEN } from "../../src/sim/town/version.js";
 import engine from "@csarkosh/engine/package.json" with { type: "json" };
@@ -29,7 +30,7 @@ describe("TITLE_FILM", () => {
   });
 
   it("lays an address's tune over the film's look and windows, and is the film's own without one", () => {
-    expect(tunedOf("")).toEqual({ look: TITLE_LOOK, windows: TITLE_WINDOWS, shape: TITLE_SHAPE, token: TITLE_TOKEN, wind: 1 });
+    expect(tunedOf("")).toEqual({ look: TITLE_LOOK, windows: TITLE_WINDOWS, shape: TITLE_SHAPE, token: TITLE_TOKEN, wind: 1, lightning: TITLE_LIGHTNING });
     expect(TITLE_FILM.wind).toBe(1);
     const tune = { look: { exposure: 0.6, weather: { mist: 0.1 }, finish: { line: 0 } }, windows: { gain: 5 } };
     const { look, windows } = tunedOf(`?tune=${encodeURIComponent(JSON.stringify(tune))}`);
@@ -114,5 +115,35 @@ describe("the film's hour", () => {
 
   it("is still moved by play's side (the clock is play's)", () => {
     expect(run(EMPTY_GAME, 40 * 60).length).toBeGreaterThan(0);
+  });
+});
+
+describe("the title film's lightning", () => {
+  it("carries TITLE_LIGHTNING, one flash at 14 s", () => {
+    expect(TITLE_FILM.lightning).toEqual(TITLE_LIGHTNING);
+    expect(TITLE_LIGHTNING.at).toEqual([14]);
+    expect(TITLE_LIGHTNING.strength).toBe(0.75);
+  });
+
+  it("keeps every flash off the still (frame 0) and off the seam's blend, and flashes at least 1 s apart", () => {
+    const { seconds, loop } = TITLE_FILM;
+    for (const at of TITLE_LIGHTNING.at) {
+      expect(at).toBeGreaterThan(FLASH_SECONDS);
+      expect(at).toBeLessThan(seconds - (loop?.blend ?? 0) - FLASH_SECONDS);
+    }
+    // Photosensitivity: at most a few flashes a second, so starts are a second or more apart.
+    const starts = [...TITLE_LIGHTNING.at].sort((a, b) => a - b);
+    for (let i = 1; i < starts.length; i++) expect(starts[i]! - starts[i - 1]!).toBeGreaterThanOrEqual(1);
+  });
+
+  it("is tuned by the address's lightning key, merged over the film's own", () => {
+    const { lightning } = tunedOf(`?tune=${encodeURIComponent(JSON.stringify({ lightning: { strength: 2 } }))}`);
+    expect(lightning).toEqual({ at: [14], strength: 2 });
+  });
+
+  it("is told apart by the look digest", () => {
+    const other = filmOf(TITLE_LOOK, TITLE_WINDOWS, undefined, undefined, undefined, { ...TITLE_LIGHTNING, strength: TITLE_LIGHTNING.strength + 1 });
+    expect(other.lookDigest).not.toBe(TITLE_FILM.lookDigest);
+    expect(other.lightning?.strength).toBe(TITLE_LIGHTNING.strength + 1);
   });
 });

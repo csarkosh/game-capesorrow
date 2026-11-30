@@ -1151,12 +1151,16 @@ settings that make it, and none of them changes play.
   changes. `client/test/film/titlePath.test.ts` checks it on three seeds against the engine's speed and clearance limits.
 - **The hour is held.** The film's game has a side whose clock does not run (`walkSide(host, true)`), so every frame is
   drawn at the look's hour; the day clock would otherwise push later hours into a sequential take.
+- **One flash of lightning.** `TITLE_LIGHTNING` in `client/src/film/titleLook.ts` puts one sheet-lightning flash at 14 s, at
+  strength 0.75. It is the engine's `FilmDefinition.lightning`: a double flicker of about 0.35 s that lifts the fill light
+  and the grade toward a cold white-blue, while the red windows stay red. It is placed clear of frame 0 (the still) and of
+  the loop's blend, and tuned with `?tune={"lightning":{...}}`. A test requires that flashes start at least a second apart.
 - **The page is in film mode only.** `client/title.html` is an input of the build only under `vite build --mode film`.
   Nothing under `client/src/film/` is imported by `main.ts`, so production's bundle holds none of it. The deploy refuses
   `--mode` without a preview channel and refuses the channel `live`, and `deploy:verify` checks that production's
   `/portashton/title.html` is not the film's page.
 - **One command records it.** `npm run recording:take` publishes the film's channel, records the page and encodes the
-  frames. The film's digest covers the look, the windows, `TOWN_GEN` and the engine's version, so a new town or engine
+  frames. The film's digest covers the look, the windows, the lightning, `TOWN_GEN` and the engine's version, so a new town or engine
   refuses frames recorded under the old one.
 - **The loop behind the title page.** `createPortAshtonPage` (`client/src/page.ts`) makes the engine's title loop over the
   still and the video (`client/src/game/titleAssets.ts` finds them by glob; with no files it adds nothing). The video is
