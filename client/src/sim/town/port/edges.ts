@@ -136,9 +136,9 @@ export function planEdges(inp: EdgeInput): StreetEdge[] {
   for (const st of streets) {
     const len = dist(st.a, st.b);
     const none = (): SideEdge => ({ walk: 0, curb: false, runs: [], verge: 0, ditch: false });
-    const grid = st.kind === "street" || st.kind === "main" || st.kind === "avenue";
+    const grid = st.kind === "street" || st.kind === "main" || st.kind === "avenue" || st.kind === "route";
     if (!grid || !(len > 1)) {
-      out.push({ street: st.id, sides: [none(), none()], paving: [{ s0: 0, s1: Math.max(len, 1), decade: 1990, curb: 0, wear: 0.5 }], use: st.kind === "highway" ? 1 : 0.05, era: "edge" });
+      out.push({ street: st.id, sides: [none(), none()], paving: [{ s0: 0, s1: Math.max(len, 1), decade: 1990, curb: 0, wear: 0.5 }], use: st.kind === "highway" || st.kind === "route" ? 1 : 0.05, era: "edge" });
       continue;
     }
     const tx = (st.b.x - st.a.x) / len;
@@ -302,7 +302,7 @@ function addShopWalks(edges: StreetEdge[], inp: EdgeInput, platYear: (id: string
     let best: Street | null = null;
     let bestD = FRONT_REACH;
     for (const st of streets) {
-      if (st.kind !== "street" && st.kind !== "main" && st.kind !== "avenue") continue;
+      if (st.kind !== "street" && st.kind !== "main" && st.kind !== "avenue" && st.kind !== "route") continue;
       const d = segDist(mid, st.a, st.b) - st.width / 2;
       if (d < bestD) {
         bestD = d;
@@ -330,7 +330,7 @@ function addShopWalks(edges: StreetEdge[], inp: EdgeInput, platYear: (id: string
   }
   const out = edges.slice();
   for (const street of streets) {
-    if (street.kind !== "street" && street.kind !== "main" && street.kind !== "avenue") continue;
+    if (street.kind !== "street" && street.kind !== "main" && street.kind !== "avenue" && street.kind !== "route") continue;
     const mine = needs.filter((n) => n.street === street.id);
     if (mine.length === 0) continue;
     const at = out.findIndex((e) => e.street === street.id);

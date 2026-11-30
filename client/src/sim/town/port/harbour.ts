@@ -208,7 +208,9 @@ export function planHarbour(input: HarbourInput, rng: Rng): HarbourOut {
       if (spot === undefined || deck === undefined) continue;
       const alongLong = b.halfAlong >= b.halfAcross;
       const long = alongLong ? { x: deck.axis.x, z: deck.axis.z } : { x: deck.axis.z, z: -deck.axis.x };
-      const dir = long.x <= 0 ? long : { x: -long.x, z: -long.z };
+      // The pier runs out from the land: seaward of the quay it stands on, or west from the shore at the mill and the terminal.
+      const out = spot.kind === "quay" ? S : { x: -1, z: 0 };
+      const dir = long.x * out.x + long.z * out.z >= 0 ? long : { x: -long.x, z: -long.z };
       const halfLong = alongLong ? b.halfAlong : b.halfAcross;
       const halfWide = alongLong ? b.halfAcross : b.halfAlong;
       const site2 = layout.meta[spot.block]?.site ?? null;

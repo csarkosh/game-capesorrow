@@ -110,7 +110,7 @@ export function planTown(site: TownSite, kind: TownKind): TownPlan {
     const res = lmPlan.reservations.filter((r) => r.block === block.id);
     const rule = recipe.lotRule(block, meta, layout);
     // An alley only runs through a plain four-cornered block: where a block is cut oblique its alley would end on no street.
-    const cut = cutBlock(block.polygon, meta.frame, rule, block.polygon.length === 4 ? plat.alley : null, streams.lots, res);
+    const cut = cutBlock(block.polygon, meta.frame, rule, block.polygon.length === 4 ? plat.alley : null, streams.lots, res, meta.along);
     for (const d of cut.lots) {
       // A lot of the downtown that no building can stand on is not cut (a block holds lots it can build on, so that 85 percent of them stand built): where not even the smallest building the buildings stage tries fits it
       // clear of the railroad's track.
@@ -188,7 +188,7 @@ export function planTown(site: TownSite, kind: TownKind): TownPlan {
   }
   // What is in the buildings, from the finished plan and the business stream alone: nothing above it changes.
   const uses = recipe.uses({ history: fullHistory, townName, names, buildings, lots, blocks, streets, landmarks, harbour: harbourOut.harbour, downtown: layout.downtown }, stageRng(seed, "business"));
-  const places = placesOf(downSet, lots, buildings, uses, landmarks);
+  const places = placesOf(downSet, lots, buildings, uses, landmarks, site.estuary === undefined ? undefined : layout.quay.seaward);
   const crossings = railCrossings(site, streets, roads);
   // What stands beside each street's roadway (sidewalks, curbs, repaving), then the junctions that follow it, then each lot's yard.
   const edges = planEdges({ streets, blocks, lots, buildings, history, rng: stageRng(seed, "edges"), uses });
@@ -225,6 +225,7 @@ export function planTown(site: TownSite, kind: TownKind): TownPlan {
     harbour: harbourOut.harbour,
     fill: layout.fill,
     quay: layout.quay,
+    quays: layout.quays,
     bounds: bb,
     counts: { plats: layout.plats.length, streets: streets.length, blocks: blocks.length - edge.blocks.length, outskirts: edge.outskirts.length, lots: lots.length, buildings: buildings.length, open, vacant, ruin },
   };

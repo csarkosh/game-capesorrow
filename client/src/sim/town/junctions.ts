@@ -87,7 +87,7 @@ const MIN_LEG = 3;
 /** Two streets whose directions' cosine exceeds this lie nearly one along the other (about 26 degrees). */
 const PARALLEL_COS = 0.9;
 
-const GRID: readonly StreetKind[] = ["street", "avenue", "main"];
+const GRID: readonly StreetKind[] = ["street", "avenue", "main", "route"];
 
 type Pt = { x: number; z: number };
 
@@ -99,6 +99,7 @@ function isGrid(k: StreetKind): boolean {
 function weight(kind: StreetKind | "road"): number {
   switch (kind) {
     case "highway":
+    case "route":
       return 5;
     case "main":
       return 4;

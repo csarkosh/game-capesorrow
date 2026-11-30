@@ -1,0 +1,571 @@
+/**
+ * The large port laid on a river's estuary (`port/estuary/layout.ts`), on the 41 real estuaries and the synthetic one with its fallbacks: the downtown is the waterfront plat's blocks on the
+ * water (zoning rules Z1 to Z3), dense (Z2), houses stand beyond the road or behind the industrial flats (Z13) and nothing stands in the water (Z14); the owner's ask is pinned directly (the downtown
+ * is no emptier than `origin/main`'s was on the same seed, and its box is smaller on most), and the streets are one network with the road inland, as a `route` street, whole in it.
+ */
+import { describe, expect, it } from "vitest";
+import { bearingU, bearingV } from "../../src/sim/town/bearings.js";
+import { contains, orientedRect, segDist, type Poly, type Vec } from "../../src/sim/town/geom.js";
+import { fillWindowD } from "../../src/sim/town/fill.js";
+import { inChannel, inEstuaryWater, onEstuaryWater } from "../../src/sim/town/land.js";
+import { walkAt } from "../../src/sim/town/port/edges.js";
+import { ROAD_CLEAR, lineD } from "../../src/sim/town/port/estuary/bank.js";
+import { planTown } from "../../src/sim/town/plan.js";
+import { estuaryEnd, estuaryLineAt, roadAt } from "../../src/sim/town/shore.js";
+import { segSegDist } from "../../src/sim/town/geom.js";
+import type { TownSite } from "../../src/sim/town/site.js";
+import type { Building, BuildingKind, Street, TownPlan } from "../../src/sim/town/types.js";
+import { estuaryZones } from "../../src/sim/town/port/estuary/zones.js";
+import { onTracks } from "./trackClearance.js";
+import { CASES, ESTUARY_SEEDS, estuaryFor } from "./estuarySite.js";
+import { ALL_SEEDS, historyOf, realZones } from "./estuaryZones.js";
+import { townFor } from "./sites.js";
+
+const SHOPS: readonly BuildingKind[] = ["storefront", "tavern", "office"];
+
+/** What `origin/main` (a4b8d28, generator 26) gave each seed's downtown: the box around its blocks (m2), its shop units and open shop units (the units of its storefronts, taverns and offices), its storefronts, and all its units and open units. Taken once by a throwaway script. */
+const MAIN: Record<number, readonly [number, number, number, number, number, number]> = {
+  1: [85462, 59, 46, 48, 71, 58],
+  2: [121963, 48, 38, 38, 57, 45],
+  3: [46538, 48, 35, 38, 57, 44],
+  4: [37300, 35, 27, 26, 43, 34],
+  5: [129841, 80, 62, 72, 98, 79],
+  6: [138533, 78, 64, 69, 99, 79],
+  7: [122160, 75, 58, 64, 93, 73],
+  8: [113179, 67, 52, 56, 82, 65],
+  9: [102303, 49, 38, 41, 60, 45],
+  10: [108140, 84, 62, 72, 100, 78],
+  11: [82055, 59, 48, 52, 73, 58],
+  12: [100107, 71, 60, 61, 85, 73],
+  13: [85937, 62, 58, 55, 79, 70],
+  14: [67827, 55, 46, 39, 65, 54],
+  15: [56684, 64, 49, 49, 80, 64],
+  16: [95359, 78, 64, 64, 95, 80],
+  17: [117036, 71, 56, 60, 89, 72],
+  18: [114062, 75, 63, 60, 93, 77],
+  19: [89097, 50, 40, 41, 65, 53],
+  20: [112037, 50, 42, 37, 63, 55],
+  21: [80077, 46, 40, 37, 53, 47],
+  22: [60463, 62, 51, 47, 73, 62],
+  23: [102947, 87, 71, 70, 113, 97],
+  24: [69400, 57, 43, 45, 68, 53],
+  25: [124303, 79, 61, 62, 92, 76],
+  26: [100115, 82, 65, 69, 100, 81],
+  27: [112632, 83, 66, 73, 98, 82],
+  28: [82741, 67, 55, 54, 85, 69],
+  29: [54133, 62, 46, 52, 73, 57],
+  30: [145279, 69, 54, 56, 84, 67],
+  31: [120410, 80, 56, 64, 91, 68],
+  32: [121734, 69, 56, 60, 77, 66],
+  33: [89814, 76, 63, 62, 97, 83],
+  34: [96886, 50, 41, 45, 65, 55],
+  35: [110538, 122, 92, 97, 134, 104],
+  36: [73970, 64, 49, 48, 73, 56],
+  99: [73735, 66, 54, 58, 84, 67],
+  123: [174160, 100, 77, 80, 112, 88],
+  424242: [120959, 75, 59, 55, 87, 70],
+  20261121: [105495, 61, 44, 54, 73, 53],
+  2234311469: [111007, 98, 78, 78, 113, 91],
+};
+
+const blockOf = (plan: TownPlan, b: Building): number => (b.lot < 0 ? -1 : plan.lots[b.lot]!.block);
+const downtownBuildings = (plan: TownPlan): Building[] => plan.buildings.filter((b) => b.lot >= 0 && plan.downtown.includes(blockOf(plan, b)));
+const footOf = (b: Building): Poly => orientedRect(b.centre, b.halfAlong, b.halfAcross, bearingU(b.bearing), bearingV(b.bearing));
+/** The distance from a point to the quay's wet stretches (its line). */
+const quayDist = (plan: TownPlan, p: Vec): number => Math.min(...plan.quay.wet.map((w) => segDist(p, w.a, w.b)));
+/** The doors of a building's units: each on its wall, and 1.6 m out from it. */
+function doors(plan: TownPlan, b: Building): { on: Vec; out: Vec }[] {
+  const u = plan.uses[b.id]!;
+  const f = u.frame;
+  if (f === null) return [];
+  return u.units.map((unit) => {
+    const on = { x: f.origin.x + f.t.x * unit.door.s, z: f.origin.z + f.t.z * unit.door.s };
+    return { on, out: { x: on.x + f.n.x * 1.6, z: on.z + f.n.z * 1.6 } };
+  });
+}
+/** The plan's front street: a street of the old plat that runs along the quay's line, 7 m behind it. */
+function frontStreet(plan: TownPlan): Street {
+  const q = plan.quay;
+  const st = plan.streets.find((s) => s.kind === "street" && s.plat === "old" && Math.abs(segDist(s.a, q.a, q.b) - 7) < 0.6 && Math.abs(segDist(s.b, q.a, q.b) - 7) < 0.6);
+  if (st === undefined) throw new Error("no front street");
+  return st;
+}
+/** The street a front looks onto: the nearest of the plan's streets (not the highway or a stair) to the point 1.5 m out from its middle. */
+function frontedStreet(plan: TownPlan, b: Building): Street | null {
+  const f = plan.uses[b.id]!.frame;
+  if (f === null) return null;
+  const mid = { x: f.origin.x + f.t.x * (f.width / 2) + f.n.x * 1.5, z: f.origin.z + f.t.z * (f.width / 2) + f.n.z * 1.5 };
+  let best: Street | null = null;
+  let bestD = Infinity;
+  for (const s of plan.streets) {
+    if (s.kind === "highway" || s.kind === "rail" || s.kind === "stair" || s.kind === "alley" || s.kind === "wharf") continue;
+    const d = segDist(mid, s.a, s.b) - s.width / 2;
+    if (d < bestD) {
+      bestD = d;
+      best = s;
+    }
+  }
+  return bestD < 12 ? best : null;
+}
+const isTavern = (plan: TownPlan, b: Building): boolean => b.kind === "tavern" || plan.uses[b.id]!.units.some((u) => u.tenant !== null && u.tenant.trade === "tavern");
+
+describe("Z1: the downtown is on the water", () => {
+  it("has every block on the downtown's bank, inside the record's quay, and none nearer the water than the front street's far edge", () => {
+    for (const seed of ALL_SEEDS) {
+      const { plan, site } = townFor(seed);
+      const { zones } = realZones(seed);
+      const bank = zones.downtownBank;
+      const axis = site.estuary!.axisZ;
+      const dt = zones.downtown;
+      expect(plan.downtown.length, `seed ${seed}`).toBeGreaterThanOrEqual(10);
+      expect(plan.downtown.length, `seed ${seed}`).toBeLessThanOrEqual(12);
+      for (const id of plan.downtown) {
+        const bl = plan.blocks[id]!;
+        expect(bl.plat, `seed ${seed} block ${id}`).toBe("old");
+        for (const p of bl.polygon) {
+          expect((p.z - axis) * bank, `seed ${seed} block ${id} is on the downtown's bank`).toBeGreaterThan(0);
+          expect(p.x, `seed ${seed} block ${id} is inside the quay's x range`).toBeGreaterThanOrEqual(dt.span.x0 - 0.01);
+          expect(p.x, `seed ${seed} block ${id} is inside the quay's x range`).toBeLessThanOrEqual(dt.span.x1 + 0.01);
+          // The front street lies between the quay's line and the first row.
+          expect(quayDist(plan, p), `seed ${seed} block ${id}: ${quayDist(plan, p).toFixed(1)} m from the quay`).toBeGreaterThanOrEqual(dt.widths.front - 0.05);
+        }
+      }
+    }
+  });
+
+  it("holds at least 85 percent of its units' doors within 120 m of the quay's line", () => {
+    const rows: string[] = [];
+    for (const seed of ALL_SEEDS) {
+      const { plan } = townFor(seed);
+      let all = 0;
+      let near = 0;
+      for (const b of downtownBuildings(plan)) {
+        for (const d of doors(plan, b)) {
+          all++;
+          if (quayDist(plan, d.on) <= 120) near++;
+        }
+      }
+      rows.push(`${seed}: ${near} of ${all}`);
+      expect(near / all, `seed ${seed}: ${near} of ${all} doors within 120 m`).toBeGreaterThanOrEqual(0.85);
+    }
+    if (process.env.ESTUARY_LAYOUT_LOG !== undefined) process.stderr.write(`doors within 120 m of the quay\n${rows.join("\n")}\n`);
+  });
+});
+
+describe("Z2: the downtown is dense", () => {
+  it("spans at most 650 m along the quay and 260 m back from it, with every block at least 85 percent built", () => {
+    for (const seed of ALL_SEEDS) {
+      const { plan } = townFor(seed);
+      const pts = plan.downtown.flatMap((id) => plan.blocks[id]!.polygon);
+      const xs = pts.map((p) => p.x);
+      expect(Math.max(...xs) - Math.min(...xs), `seed ${seed} along the quay`).toBeLessThanOrEqual(650);
+      expect(Math.max(...pts.map((p) => quayDist(plan, p))), `seed ${seed} back from the quay`).toBeLessThanOrEqual(260);
+      for (const id of plan.downtown) {
+        const lots = plan.lots.filter((l) => l.block === id).length;
+        const built = plan.buildings.filter((b) => b.lot >= 0 && plan.lots[b.lot]!.block === id).length;
+        expect(built / Math.max(1, lots), `seed ${seed} block ${id}: ${built} of ${lots} lots`).toBeGreaterThanOrEqual(0.85);
+      }
+    }
+  });
+
+  it("makes a wall of at least 70 percent of the front street's land side, with no gap over 15 m but the wharf street's", () => {
+    const rows: string[] = [];
+    for (const seed of ALL_SEEDS) {
+      const { plan, site } = townFor(seed);
+      const bank = realZones(seed).zones.downtownBank;
+      const front = frontStreet(plan);
+      // The land side's line: 1 m inside the first row's lots, along the whole length between the end cross streets.
+      const x0 = Math.min(front.a.x, front.b.x);
+      const x1 = Math.max(front.a.x, front.b.x);
+      const z = front.a.z + bank * (front.width / 2 + 1);
+      const feet = downtownBuildings(plan).filter((b) => Math.abs(b.centre.z - z) < 45).map(footOf);
+      let wall = 0;
+      let gap = 0;
+      let worst = 0;
+      let worstAt = 0;
+      const wharfX = plan.streets.find((s) => s.kind === "wharf")!.a.x;
+      for (let x = x0; x <= x1 + 1e-6; x += 0.5) {
+        if (feet.some((f) => contains(f, { x, z }))) {
+          wall += 0.5;
+          gap = 0;
+        } else {
+          gap += 0.5;
+          // The wharf street's own gap is no failure.
+          if (!(Math.abs(x - wharfX) <= 16 && gap <= 16) && gap > worst) {
+            worst = gap;
+            worstAt = x;
+          }
+        }
+      }
+      const share = wall / (x1 - x0);
+      rows.push(`${seed}: wall ${(share * 100).toFixed(1)} percent, widest gap ${worst.toFixed(1)} m`);
+      expect(share, `seed ${seed}: the wall is ${(share * 100).toFixed(1)} percent of the front street's land side`).toBeGreaterThanOrEqual(0.7);
+      expect(worst, `seed ${seed}: a gap of ${worst.toFixed(1)} m at x ${worstAt.toFixed(0)}`).toBeLessThanOrEqual(15);
+      void site;
+    }
+    if (process.env.ESTUARY_LAYOUT_LOG !== undefined) process.stderr.write(`the front street's wall\n${rows.join("\n")}\n`);
+  });
+});
+
+describe("Z3: the nightlife is on the water", () => {
+  it("has the bar, every tavern and every bar in the downtown, at least 60 percent of them facing the front street or a cross street within 60 m of it, the cafe and the lodging in it too", () => {
+    const rows: string[] = [];
+    let taverns = 0;
+    let facing = 0;
+    for (const seed of ALL_SEEDS) {
+      const { plan } = townFor(seed);
+      const front = frontStreet(plan);
+      const all = plan.buildings.filter((b) => b.lot >= 0 && isTavern(plan, b));
+      let here = 0;
+      let seedFacing = 0;
+      for (const b of all) {
+        expect(plan.downtown, `seed ${seed}: a tavern outside the downtown`).toContain(blockOf(plan, b));
+        const s = frontedStreet(plan, b);
+        const onFront = s !== null && s.id === front.id;
+        const onCross = s !== null && s.kind === "street" && s.plat === "old" && Math.abs(s.a.x - s.b.x) < 1 && quayDist(plan, b.centre) <= 60;
+        here++;
+        if (onFront || onCross) seedFacing++;
+      }
+      taverns += here;
+      facing += seedFacing;
+      rows.push(`${seed}: ${seedFacing} of ${here} taverns face the front street or a cross street near it; the bar faces ${frontedStreet(plan, plan.buildings[plan.places.bar.building]!)?.name}`);
+      expect(here, `seed ${seed}`).toBeGreaterThanOrEqual(1);
+      expect(seedFacing / here, `seed ${seed}: ${seedFacing} of ${here}`).toBeGreaterThanOrEqual(0.6);
+      // The bar the player finds is one of them, on the front street.
+      const bar = plan.buildings[plan.places.bar.building]!;
+      expect(plan.downtown, `seed ${seed} bar`).toContain(blockOf(plan, bar));
+      expect(frontedStreet(plan, bar)?.id, `seed ${seed}: the bar faces the front street`).toBe(front.id);
+      for (const name of ["cafe", "lodging"] as const) expect(plan.downtown, `seed ${seed} ${name}`).toContain(blockOf(plan, plan.buildings[plan.places[name].building]!));
+    }
+    expect(facing / taverns).toBeGreaterThanOrEqual(0.6);
+    if (process.env.ESTUARY_LAYOUT_LOG !== undefined) process.stderr.write(`nightlife\n${rows.join("\n")}\n`);
+  });
+
+  it("puts the municipal building on a core block of the downtown, facing the main street or the front street, nearer the wharf street than the downtown's ends", () => {
+    const rows: string[] = [];
+    for (const seed of ALL_SEEDS) {
+      const { plan } = townFor(seed);
+      const hall = plan.buildings[plan.landmarks.find((l) => l.role === "municipal building")!.building]!;
+      const bl = plan.blocks[blockOf(plan, hall)]!;
+      expect(bl.district, `seed ${seed}`).toBe("core");
+      expect(plan.downtown, `seed ${seed}`).toContain(bl.id);
+      const s = frontedStreet(plan, hall)!;
+      const wharfX = plan.streets.find((x) => x.kind === "wharf")!.a.x;
+      const xs = plan.downtown.flatMap((id) => plan.blocks[id]!.polygon.map((p) => p.x));
+      const half = (Math.max(...xs) - Math.min(...xs)) / 2;
+      rows.push(`${seed}: on ${s.name} (${s.kind}), block row ${plan.blocks[bl.id]!.cell?.row}, ${Math.abs(hall.centre.x - wharfX).toFixed(0)} m from the wharf street`);
+      expect(s.kind === "main" || s.id === frontStreet(plan).id, `seed ${seed}: the hall fronts ${s.name} (${s.kind})`).toBe(true);
+      expect(Math.abs(hall.centre.x - wharfX), `seed ${seed}: ${Math.abs(hall.centre.x - wharfX).toFixed(0)} m from the wharf street`).toBeLessThanOrEqual(half);
+    }
+    if (process.env.ESTUARY_LAYOUT_LOG !== undefined) process.stderr.write(`municipal building\n${rows.join("\n")}\n`);
+  });
+});
+
+describe("Z13: houses stand beyond the road or behind the industrial flats", () => {
+  it("has at least 80 percent of the houses beyond the road inland (the downtown's bank) or behind the port road (the other bank), none in the terminal's or the mill's block", () => {
+    for (const seed of ALL_SEEDS) {
+      const { plan, site } = townFor(seed);
+      const { zones } = realZones(seed);
+      const est = site.estuary!;
+      const houses = plan.buildings.filter((b) => b.kind === "house" && b.lot >= 0);
+      let right = 0;
+      for (const h of houses) {
+        const bank: 1 | -1 = h.centre.z > est.axisZ ? 1 : -1;
+        const d = (h.centre.z - est.axisZ) * bank;
+        const behind =
+          bank === zones.downtownBank
+            ? zones.downtownBank === zones.roadBank
+              ? d >= lineD(site, bank, "road", h.centre.x)
+              : d >= zones.downtown.backEdge.offset
+            : zones.portRoad.bank === bank && zones.portRoad.line.line === "axis"
+              ? d >= zones.portRoad.line.offset
+              : d >= lineD(site, bank, "road", h.centre.x);
+        if (behind) right++;
+        const dis = plan.lots[h.lot]!.district;
+        expect(["waterfront", "mill"], `seed ${seed} house ${h.id}`).not.toContain(dis);
+      }
+      expect(houses.length, `seed ${seed}`).toBeGreaterThan(60);
+      expect(right / houses.length, `seed ${seed}: ${right} of ${houses.length} houses`).toBeGreaterThanOrEqual(0.8);
+    }
+  });
+});
+
+describe("Z14: nothing stands in the water", () => {
+  it("has no block on the estuary's water or the channel, and no lot with more than 2 percent of its area on them", () => {
+    let lots = 0;
+    for (const seed of ALL_SEEDS) {
+      const { site, plan } = townFor(seed);
+      for (const b of plan.blocks) expect(onEstuaryWater(site, b.polygon), `seed ${seed} block ${b.id}`).toBe(false);
+      for (const lot of plan.lots) {
+        const poly = lot.polygon;
+        let x0 = Infinity;
+        let x1 = -Infinity;
+        let z0 = Infinity;
+        let z1 = -Infinity;
+        for (const p of poly) {
+          x0 = Math.min(x0, p.x);
+          x1 = Math.max(x1, p.x);
+          z0 = Math.min(z0, p.z);
+          z1 = Math.max(z1, p.z);
+        }
+        let n = 0;
+        let wet = 0;
+        for (let x = x0 + 1; x < x1; x += 2) {
+          for (let z = z0 + 1; z < z1; z += 2) {
+            if (!contains(poly, { x, z })) continue;
+            n++;
+            if (inEstuaryWater(site, { x, z }) || inChannel(site, { x, z })) wet++;
+          }
+        }
+        expect(n === 0 ? 0 : wet / n, `seed ${seed} lot ${lot.id}`).toBeLessThanOrEqual(0.02);
+        lots++;
+      }
+    }
+    expect(lots).toBeGreaterThan(40 * 250);
+  });
+
+  it("makes no fill within 75 m of the axis, and keeps every deck, float and anchored boat 40 m clear of it", () => {
+    for (const seed of ALL_SEEDS) {
+      const { site, plan } = townFor(seed);
+      const axis = site.estuary!.axisZ;
+      for (let x = -460; x <= 1800; x += 6) for (let z = -75; z <= 75; z += 5) expect(fillWindowD(plan.fill, x, axis + z).v, `seed ${seed} fill at ${x}, ${z}`).toBe(0);
+      for (const d of plan.decks) {
+        for (const su of [-1, 1]) {
+          for (const sv of [-1, 1]) {
+            const pz = d.centre.z + d.axis.z * d.halfAlong * su + d.axis.x * d.halfAcross * sv;
+            expect(Math.abs(pz - axis), `seed ${seed} deck ${d.id} (${d.kind})`).toBeGreaterThanOrEqual(40);
+          }
+        }
+      }
+    }
+  });
+});
+
+describe("the owner's ask: a more concentrated and denser downtown, pinned against what origin/main gave each seed", () => {
+  it("is no emptier on any seed: its shop units, open shop units, storefronts, units and open units are none below main's, and its box is smaller on at least 35 of the 41", () => {
+    let smaller = 0;
+    const rows: string[] = ["seed\tbox (main)\tshop units (main)\topen shop units (main)\tstorefronts (main)\tunits (main)\topen units (main)"];
+    for (const seed of ALL_SEEDS) {
+      const { plan } = townFor(seed);
+      const [box0, shopU0, shopO0, sf0, units0, open0] = MAIN[seed]!;
+      const inDt = downtownBuildings(plan);
+      const shopB = inDt.filter((b) => SHOPS.includes(b.kind));
+      const shopU = shopB.reduce((n, b) => n + plan.uses[b.id]!.units.length, 0);
+      const shopO = shopB.reduce((n, b) => n + plan.uses[b.id]!.units.filter((u) => u.state === "open").length, 0);
+      const sf = inDt.filter((b) => b.kind === "storefront").length;
+      const units = inDt.reduce((n, b) => n + plan.uses[b.id]!.units.length, 0);
+      const open = inDt.reduce((n, b) => n + plan.uses[b.id]!.units.filter((u) => u.state === "open").length, 0);
+      const pts = plan.downtown.flatMap((id) => plan.blocks[id]!.polygon);
+      const box = Math.round((Math.max(...pts.map((p) => p.x)) - Math.min(...pts.map((p) => p.x))) * (Math.max(...pts.map((p) => p.z)) - Math.min(...pts.map((p) => p.z))));
+      if (box < box0) smaller++;
+      rows.push(`${seed}\t${box} (${box0})\t${shopU} (${shopU0})\t${shopO} (${shopO0})\t${sf} (${sf0})\t${units} (${units0})\t${open} (${open0})`);
+      expect(shopU, `seed ${seed} shop units`).toBeGreaterThanOrEqual(shopU0);
+      expect(shopO, `seed ${seed} open shop units`).toBeGreaterThanOrEqual(shopO0);
+      expect(sf, `seed ${seed} storefronts`).toBeGreaterThanOrEqual(sf0);
+      expect(units, `seed ${seed} units`).toBeGreaterThanOrEqual(units0);
+      expect(open, `seed ${seed} open units`).toBeGreaterThanOrEqual(open0);
+    }
+    if (process.env.ESTUARY_LAYOUT_LOG !== undefined) process.stderr.write(`${rows.join("\n")}\nbox smaller on ${smaller} of ${ALL_SEEDS.length}\n`);
+    expect(smaller, `the downtown's box is smaller than main's on ${smaller} of ${ALL_SEEDS.length}`).toBeGreaterThanOrEqual(35);
+  });
+});
+
+describe("the streets", () => {
+  it("are one network, the downtown's, the hill's, the port road's and the road inland's, joined to the coast highway", () => {
+    for (const seed of ALL_SEEDS) {
+      const { plan } = townFor(seed);
+      const st = plan.streets;
+      const parent = st.map((_, i) => i);
+      const find = (i: number): number => {
+        let r = i;
+        while (parent[r] !== r) r = parent[r]!;
+        return r;
+      };
+      for (let i = 0; i < st.length; i++) for (let j = i + 1; j < st.length; j++) if (segSegDist(st[i]!.a, st[i]!.b, st[j]!.a, st[j]!.b) <= (st[i]!.width + st[j]!.width) / 2 + 0.5) parent[find(i)] = find(j);
+      const roots = new Set(st.map((_, i) => find(i)));
+      expect(roots.size, `seed ${seed}: ${roots.size} separate networks`).toBe(1);
+    }
+  });
+
+  it("has the road inland as a `route` street, whole: a chain from the highway's bed to past the last block of its bank, on the engine's centre line, with no town street cutting it", () => {
+    for (const seed of ALL_SEEDS) {
+      const { plan, site } = townFor(seed);
+      const est = site.estuary!;
+      const route = plan.streets.filter((s) => s.kind === "route");
+      expect(route.length, `seed ${seed}`).toBeGreaterThan(20);
+      // One chain, end to end.
+      const sorted = route.slice().sort((p, q) => p.a.x - q.a.x);
+      for (let i = 0; i + 1 < sorted.length; i++) expect(segDist(sorted[i]!.b, sorted[i + 1]!.a, sorted[i + 1]!.a), `seed ${seed} the route's joint ${i}`).toBeLessThan(0.01);
+      for (const s of sorted) {
+        expect(s.width, `seed ${seed}`).toBe(2 * ROAD_CLEAR);
+        expect(s.roadway, `seed ${seed}`).toBe(11);
+        // On the engine's own line at both ends and the middle (the stations are 16 m apart; a segment may cut across a street's crossing).
+        for (const p of [s.a, { x: (s.a.x + s.b.x) / 2, z: (s.a.z + s.b.z) / 2 }, s.b]) {
+          const z = estuaryLineAt(est, est.road.z, p.x);
+          if (z === undefined) continue;
+          expect(Math.abs(p.z - z), `seed ${seed} route at ${p.x.toFixed(0)}`).toBeLessThanOrEqual(1.5);
+        }
+      }
+      // It leaves the coast highway's bed at its start, and runs on past the last block of its bank.
+      const first = sorted[0]!.a;
+      expect(Math.abs(first.x - roadAt(site, first.z)), `seed ${seed}`).toBeLessThanOrEqual(6);
+      const bank = est.road.side;
+      const lastBlock = Math.max(...plan.blocks.slice(0, plan.counts.blocks).filter((b) => (b.polygon[0]!.z - est.axisZ) * bank > 0).flatMap((b) => b.polygon.map((p) => p.x)));
+      expect(sorted[sorted.length - 1]!.b.x, `seed ${seed}`).toBeGreaterThanOrEqual(lastBlock);
+      expect(sorted[sorted.length - 1]!.b.x, `seed ${seed}`).toBeLessThanOrEqual(estuaryEnd(est));
+      // No other street lies along it: whatever meets it crosses it.
+      for (const o of plan.streets) {
+        if (o.kind === "route" || o.kind === "highway") continue;
+        for (const s of route) {
+          const dx = s.b.x - s.a.x;
+          const dz = s.b.z - s.a.z;
+          const ox = o.b.x - o.a.x;
+          const oz = o.b.z - o.a.z;
+          if (segSegDist(o.a, o.b, s.a, s.b) > 0.5) continue;
+          const sin = Math.abs(dx * oz - dz * ox) / Math.sqrt((dx * dx + dz * dz) * (ox * ox + oz * oz));
+          expect(sin, `seed ${seed}: ${o.name} lies along the road inland`).toBeGreaterThan(0.25);
+        }
+      }
+    }
+  });
+
+  it("meets the road inland in ordinary junctions where the town's streets stop for it", () => {
+    let junctions = 0;
+    for (const seed of ALL_SEEDS) {
+      const { plan } = townFor(seed);
+      for (const j of plan.junctions) {
+        if (!j.legs.some((l) => l.kind === "route")) continue;
+        junctions++;
+        const town = j.legs.filter((l) => l.kind !== "route" && !l.engine && l.kind !== "road");
+        for (const l of town) expect(l.stops, `seed ${seed}: ${l.name} stops at ${j.x.toFixed(0)}, ${j.z.toFixed(0)}`).toBe(true);
+        // The road inland has the way except at a skew meeting (every leg stops) and where it ends on the highway (it stops there).
+        if (j.kind === "highway" || j.kind === "skew") continue;
+        if (town.length > 0) for (const l of j.legs.filter((q) => q.kind === "route")) expect(l.stops, `seed ${seed}: the road inland stops at ${j.x.toFixed(0)}, ${j.z.toFixed(0)}`).toBe(false);
+      }
+    }
+    expect(junctions).toBeGreaterThan(41 * 5);
+  });
+
+  it("has every business door on a sidewalk", () => {
+    let n = 0;
+    for (const seed of ALL_SEEDS) {
+      const { plan } = townFor(seed);
+      const walks = (s: Street, p: Vec): boolean => {
+        const len = Math.sqrt((s.b.x - s.a.x) ** 2 + (s.b.z - s.a.z) ** 2);
+        const tx = (s.b.x - s.a.x) / len;
+        const tz = (s.b.z - s.a.z) / len;
+        const along = (p.x - s.a.x) * tx + (p.z - s.a.z) * tz;
+        const side: 0 | 1 = -(p.x - s.a.x) * tz + (p.z - s.a.z) * tx >= 0 ? 0 : 1;
+        const e = plan.edges[s.id]!.sides[side]!;
+        return e.walk > 0 && walkAt(e, along) !== null;
+      };
+      for (const b of downtownBuildings(plan)) {
+        for (const d of doors(plan, b)) {
+          let best: Street | null = null;
+          let bestD = Infinity;
+          for (const s of plan.streets) {
+            if (s.kind !== "street" && s.kind !== "main" && s.kind !== "avenue" && s.kind !== "route") continue;
+            const dd = segDist(d.out, s.a, s.b) - s.width / 2;
+            if (dd < bestD) {
+              bestD = dd;
+              best = s;
+            }
+          }
+          if (best === null || bestD > 8) continue;
+          n++;
+          expect(walks(best, d.out), `seed ${seed}: a door of building ${b.id} (${b.kind}) on ${best.name} has no sidewalk`).toBe(true);
+        }
+      }
+    }
+    expect(n).toBeGreaterThan(41 * 100);
+  });
+
+  it("has nothing on the tracks: the main line has no building, prop or yard within its clearance", () => {
+    for (const seed of ALL_SEEDS) {
+      const { plan, site } = townFor(seed);
+      expect(onTracks(plan, site), `seed ${seed}`).toEqual([]);
+    }
+  });
+});
+
+describe("the quays and the working waterfront this stage keeps", () => {
+  it("records the downtown's quay first (and as `quay`), then the terminal's berth, and lays the terminal's yard and the mill's site as blocks on the industrial bank", () => {
+    for (const seed of ALL_SEEDS) {
+      const { plan, site } = townFor(seed);
+      const { zones } = realZones(seed);
+      expect(plan.quays[0], `seed ${seed}`).toBe(plan.quay);
+      const axis = site.estuary!.axisZ;
+      const term = plan.blocks.filter((b) => b.district === "waterfront");
+      const mill = plan.blocks.filter((b) => b.district === "mill");
+      expect(term.length, `seed ${seed} terminal`).toBe(zones.terminalOption === "estuary" && zones.terminal.valid ? 1 : 0);
+      expect(mill.length, `seed ${seed} mill`).toBe(zones.mill === null ? 0 : 1);
+      for (const b of [...term, ...mill]) for (const p of b.polygon) expect((p.z - axis) * zones.industrialBank, `seed ${seed} block ${b.id}`).toBeGreaterThan(0);
+      if (term.length === 1) {
+        expect(plan.quays.length, `seed ${seed}`).toBe(2);
+        expect(plan.quays[1]!.a, `seed ${seed}`).toEqual(zones.terminal.berth.a);
+      }
+      expect(plan.rail.spurs, `seed ${seed}: the spur is the rail stage's`).toHaveLength(0);
+    }
+  });
+});
+
+describe("the layout on the synthetic estuary and its fallbacks", () => {
+  const plans: { seed: number; which: (typeof CASES)[number]; site: TownSite; plan: TownPlan }[] = [];
+  const planOf = (seed: number, which: (typeof CASES)[number]): { site: TownSite; plan: TownPlan } => {
+    const hit = plans.find((p) => p.seed === seed && p.which === which);
+    if (hit) return hit;
+    const site = estuaryFor(seed, which);
+    const plan = planTown(site, "port");
+    plans.push({ seed, which, site, plan });
+    return { site, plan };
+  };
+
+  it("plans a town on every case: the downtown on the zones' bank, on the water, nothing in the water, one network with its road inland", () => {
+    for (const seed of ESTUARY_SEEDS) {
+      for (const which of CASES) {
+        const { site, plan } = planOf(seed, which);
+        const zones = estuaryZones(site, historyOf(site));
+        const est = site.estuary!;
+        const tag = `seed ${seed} ${which}`;
+        expect(plan.downtown.length, tag).toBeGreaterThanOrEqual(8);
+        for (const id of plan.downtown) {
+          for (const p of plan.blocks[id]!.polygon) expect((p.z - est.axisZ) * zones.downtownBank, `${tag} block ${id}`).toBeGreaterThan(0);
+          expect(onEstuaryWater(site, plan.blocks[id]!.polygon), `${tag} block ${id}`).toBe(false);
+        }
+        for (const b of plan.blocks) expect(onEstuaryWater(site, b.polygon), `${tag} block ${b.id}`).toBe(false);
+        // The fallbacks: the bank, and the quay's two segments.
+        expect(plan.quay.wet.length, tag).toBe(zones.quaySegments);
+        expect(zones.fallback === "bank", tag).toBe(which === "roadShort" || which === "roadNear");
+        if (zones.fallback === "bank") expect(zones.downtownBank, tag).not.toBe(zones.roadBank);
+        // Everything is joined: the highway's network, the road inland's and the town's.
+        const st = plan.streets;
+        const parent = st.map((_, i) => i);
+        const find = (i: number): number => {
+          let r = i;
+          while (parent[r] !== r) r = parent[r]!;
+          return r;
+        };
+        for (let i = 0; i < st.length; i++) for (let j = i + 1; j < st.length; j++) if (segSegDist(st[i]!.a, st[i]!.b, st[j]!.a, st[j]!.b) <= (st[i]!.width + st[j]!.width) / 2 + 0.5) parent[find(i)] = find(j);
+        expect(new Set(st.map((_, i) => find(i))).size, tag).toBe(1);
+        expect(st.filter((s) => s.kind === "route").length, tag).toBeGreaterThan(5);
+        // The downtown still holds every business and its four places.
+        for (const k of ["office", "lodging", "bar", "cafe"] as const) expect(plan.downtown, `${tag} ${k}`).toContain(blockOf(plan, plan.buildings[plan.places[k].building]!));
+        // No lot has more than 2 percent of its area on the water.
+        for (const lot of plan.lots) {
+          let n = 0;
+          let wet = 0;
+          const xs = lot.polygon.map((p) => p.x);
+          const zs = lot.polygon.map((p) => p.z);
+          for (let x = Math.min(...xs) + 1; x < Math.max(...xs); x += 2) {
+            for (let z = Math.min(...zs) + 1; z < Math.max(...zs); z += 2) {
+              if (!contains(lot.polygon, { x, z })) continue;
+              n++;
+              if (inEstuaryWater(site, { x, z }) || inChannel(site, { x, z })) wet++;
+            }
+          }
+          expect(n === 0 ? 0 : wet / n, `${tag} lot ${lot.id}`).toBeLessThanOrEqual(0.02);
+        }
+      }
+    }
+  });
+});

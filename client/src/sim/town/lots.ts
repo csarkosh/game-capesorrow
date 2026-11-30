@@ -75,10 +75,12 @@ export function cutBlock(
   alleyWidth: number | null,
   rng: Rng,
   reservations: readonly Reservation[],
+  along?: "u",
 ): { lots: LotDraft[]; alley: { a: Vec; b: Vec; width: number } | null } {
   const loc = poly.map((p) => toLocal(frame, p));
   const bb = bbox(loc.map((l) => ({ x: l.u, z: l.v })));
-  const swap = bb.x1 - bb.x0 < bb.z1 - bb.z0; // long side along v: s = v, t = u
+  // The long side runs along u unless it is along v (s = v, t = u); a block of the downtown on a river's estuary always has its lots along its street (`along`: s = u), whatever its shape.
+  const swap = along === "u" ? false : bb.x1 - bb.x0 < bb.z1 - bb.z0;
   const toST = (l: { u: number; v: number }): Vec => (swap ? { x: l.v, z: l.u } : { x: l.u, z: l.v });
   const fromST = (q: Vec): Vec => (swap ? toWorld(frame, q.z, q.x) : toWorld(frame, q.x, q.z));
   const st = poly.length > 0 ? loc.map(toST) : [];

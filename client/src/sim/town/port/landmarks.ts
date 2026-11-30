@@ -58,7 +58,8 @@ function nearest(blocks: readonly Block[], ids: readonly number[], target: Vec):
 export function planLandmarks(site: TownSite, layout: Layout, history: History, rng: Rng): LandmarkPlan {
   const { blocks, meta, old } = layout;
   /** The rows of each block already reserved. */
-  const taken: { lo: boolean; hi: boolean }[] = blocks.map(() => ({ lo: false, hi: false }));
+  // (A single-loaded block has one row, the low one: its high row is taken from the start.)
+  const taken: { lo: boolean; hi: boolean }[] = blocks.map((b) => ({ lo: false, hi: meta[b.id]!.single === true }));
   const reservations: Reservation[] = [];
   const isOld = (id: number): boolean => meta[id]!.tag === "old";
   const inDowntown = layout.downtown;
@@ -163,7 +164,8 @@ export function planLandmarks(site: TownSite, layout: Layout, history: History, 
   }
 
   // The depot stands beside the railroad's main line (`rail.ts`), which runs seaward of the highway: the block beside it, on its seaward side, nearest the core.
-  if (history.railroad) {
+  // (On a river's estuary the depot is the rail stage's: it stands on the cove strip by the main line, and no block of the downtown is its place.)
+  if (history.railroad && site.estuary === undefined) {
     const railX = (z: number): number => roadAt(site, z) - RAIL_OFFSET;
     const beside = (b: Block): number => {
       let d = Infinity;

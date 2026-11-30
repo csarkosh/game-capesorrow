@@ -1,0 +1,620 @@
+/**
+ * The large port laid on a river's estuary: `layoutEstuaryPort`, chosen by the recipe whenever the site has an estuary (`site.estuary`), returning the same `Layout` the rest of the plan reads.
+ *
+ * It is made from the records of `zones.ts` and `waterfront.ts`, and draws nothing of its own about where things stand:
+ *
+ * - **The old plat IS the downtown's waterfront plat**: from the quay's apron the FRONT STREET (named for the water), row 0 (double-loaded, so that the quay's face is a wall of shops and bars), the MAIN
+ *   STREET along it, row 1 to the road inland (double-loaded or single-loaded by the column's room, as the record says) or, where fewer than two rows fit, a row ACROSS the road; cross streets stand every 72 to
+ *   104 m from the front street and run on across the road up the hill; the wharf street carries the public pier. Every block of it is the downtown: one connected set that holds every business, its core
+ *   the front-street and main-street blocks (row 0, and the row behind the main street near the wharf street), the rough waterfront the one block of the quay's row two columns from the wharf street.
+ * - **The road inland is a plan street of a kind of its own, `route`**: its polyline is the engine's stations, cut where no street crosses (a street meets one segment, never the joint of two), never trimmed or
+ *   pruned, its grade the engine's (the ground is not cut for it). Town streets meet it as ordinary junctions and stop for it.
+ * - **The company plat is the compass grid** laid over the hill beyond the road on the downtown's bank and behind the industrial flats on the other, within the bands the zones give those uses (`hill`,
+ *   `industrial blocks`, `mill housing`); its north-south lines are the downtown's cross streets carried on. `growth.ts` spends the history's block and lot budgets on it, the downtown's lots counted first.
+ * - **The working waterfront stands where its zone is**: the terminal's yard as a block of the industrial bank's straight run, the mill's site as a block upriver of it (their harbour stage runs on them; the
+ *   boat basin, the log pond, the fish dock, the spur and the depot are the next stages' and are left out).
+ *
+ * Nothing stands in the water or within the channel: the downtown's quay line is 3 m seaward of the natural waterline and its first lot is 14 m behind it.
+ * Simulation code: `+ - * /`, `floor`, `round`, `abs`, `min`, `max`, `sqrt` only; every draw is from the plat's or the streets' stream.
+ */
+import { COMPASS, type Bearing } from "../../bearings.js";
+import { area, centroid, contains, convexHull, dist, frameOf, lerpVec, localRect, orient, segSegDist, type Frame, type Poly, type Vec } from "../../geom.js";
+import { gradedHeight, groundUnder, landOf, onEstuaryWater } from "../../land.js";
+import { ordinal, type TownNames } from "../../names.js";
+import { chance, int, pick, range, type Rng } from "../../rng.js";
+import { roadAt } from "../../shore.js";
+import type { TownSite } from "../../site.js";
+import { ALLEY_WIDTH, wayOf } from "../../ways.js";
+import type { Block, District, History, Plat, Quay, Street, StreetKind, Woods } from "../../types.js";
+import { pruneStreets } from "../ends.js";
+import { blockBudget, eligible, grow, lotBudget, neighbours, type GrowCell } from "../growth.js";
+import { HIGHWAY_WIDTH, type BlockMeta, type Layout } from "../layout.js";
+import { SIZING } from "../sizing.js";
+import { splitAtStairs } from "../stairs.js";
+import { ROAD_CLEAR, lineD, waterD, zOf } from "./bank.js";
+import { RUN_BEARING, WATERFRONT, backAt as backAtRecord, type QuaySegment } from "./waterfront.js";
+import { estuaryZones, zoneBand, type Zone, type ZoneUse } from "./zones.js";
+
+
+const FT = 0.3048;
+
+/** Every authored number of this layout, metres. */
+export const ESTUARY_LAYOUT = {
+  /** The route's stations within this far of a street that crosses it are left out, so that a street meets one segment of the route, never the joint of two. */
+  CROSS_CLEAR: 24,
+  /** The route runs on this far past the last block that stands on its bank. */
+  ROUTE_PAST: 90,
+  /** A candidate block of the company's plat is at least this deep in its band, and a band is read every this many metres. */
+  BAND_LEAST: 16,
+  SAMPLE: 8,
+  /** The compass grid's rows (their depth along z) are this many feet times five. */
+  ROW_FEET: [60, 92] as readonly [number, number],
+  /** The fill's landward edge stands this far beyond the bank's top (or at the front street's back edge, if that is further). */
+  FILL_BEYOND_TOP: 4,
+  /** The mill's block keeps this far from the waterline, is at most this deep, and at least this long and deep. */
+  MILL_SHORE: 8,
+  MILL_DEEP: 140,
+  MILL_LEAST: 40,
+  MILL_LONG: 80,
+  /** The route's name. */
+  ROUTE_NAMES: ["River Road", "Valley Road", "Estuary Road", "Bayview Road"] as readonly string[],
+  /** The front street's name, for the water. */
+  FRONT_NAMES: ["Water", "Bay", "Harbor", "Front"] as readonly string[],
+} as const;
+
+/** A street under construction. */
+type RawStreet = { a: Vec; b: Vec; width: number; kind: StreetKind; plat: string | null; name: string; seam?: boolean };
+
+const HILL_USES: readonly ZoneUse[] = ["hill", "industrial blocks", "mill housing"];
+
+/** The point at `s` along a segment's line and `v` away from the water. */
+function at(sg: Pick<QuaySegment, "a" | "u" | "v">, s: number, v: number): Vec {
+  return { x: sg.a.x + sg.u.x * s + sg.v.x * v, z: sg.a.z + sg.u.z * s + sg.v.z * v };
+}
+
+/** A quad of a plat's frame from two edges (each a pair of v at s0 and s1): the block's seaward edge and its landward edge. */
+function quadOf(sg: Pick<QuaySegment, "a" | "u" | "v">, s0: number, s1: number, va0: number, va1: number, vb0: number, vb1: number): Poly {
+  return orient([at(sg, s0, va0), at(sg, s1, va1), at(sg, s1, vb1), at(sg, s0, vb0)]);
+}
+
+type Cand = { poly: Poly; i: number; j: number; bank: 1 | -1; district: District };
+
+export function layoutEstuaryPort(site: TownSite, history: History, names: TownNames, rngP: Rng, rngS: Rng, rngStrip: Rng): Layout {
+  const est = site.estuary;
+  if (est === undefined) throw new Error("layoutEstuaryPort: the site has no estuary");
+  const E = ESTUARY_LAYOUT;
+  const zn = estuaryZones(site, history);
+  const D = zn.downtownBank;
+  const I = zn.industrialBank;
+  const roadBank = zn.roadBank;
+  const dt = zn.downtown;
+  const WF = dt.widths;
+  const axis = est.axisZ;
+  const land = landOf(site);
+  const fire = history.fire;
+
+  // ---- The draws: the alley, the front street's name, the compass grid's depth along z and its offset, the streets' width, the route's name.
+  const oldAlley = chance(rngP, 0.5) ? ALLEY_WIDTH : null;
+  const frontName = `${pick(rngP, E.FRONT_NAMES)} Street`;
+  const wCo = pick(rngP, [14, 15, 15, 16]);
+  const pUc = FT * 5 * int(rngP, E.ROW_FEET[0], E.ROW_FEET[1]);
+  const zOff = range(rngP, 0, pUc);
+  const routeName = pick(rngS, E.ROUTE_NAMES);
+  const dockDir: -1 | 1 = -1;
+
+  // ---- The downtown's frames and blocks.
+  const segs = dt.segments;
+  const run = segs[segs.length - 1] as QuaySegment;
+  const frameOfSeg = (sg: QuaySegment): Frame => ({ o: sg.a, U: sg.u, V: sg.v });
+  const oldFrame = frameOfSeg(run);
+  const pitch = run.columns.length > 0 ? run.length / run.columns.length : run.length;
+  const v0a = WF.front;
+  const v0b = v0a + WF.row0;
+  const v1a = v0b + WF.main;
+  const rowW = dt.back === "road" ? 2 * ROAD_CLEAR : ROAD_CLEAR;
+  /** The distance along `v` from a segment's line to the back limit at `s`: exact on the run (the record's own lines), the column's own on a chord. */
+  const backV = (sg: QuaySegment, s: number, col: QuaySegment["columns"][number]): number => {
+    if (sg.kind === "funnel") return col.depth;
+    const x = sg.a.x + sg.u.x * s;
+    return backAtRecord(site, D, dt.back, dt.backEdge, x) - Math.abs(sg.a.z - axis);
+  };
+
+  const blocks: Block[] = [];
+  const meta: BlockMeta[] = [];
+  const baseMeta = { site: null, shoreFront: false } as const;
+  // The wharf street's column index: the number of columns before it.
+  let wharfCol = 0;
+  {
+    let before = 0;
+    let found = false;
+    for (let si = 0; si < segs.length && !found; si++) {
+      const sg = segs[si] as QuaySegment;
+      // On a run that follows a chord the cross streets exclude the shared first, so the unsliced index is one more.
+      const off = si > 0 ? 1 : 0;
+      for (let k = 0; k < sg.cross.length; k++) {
+        if ((sg.cross[k] as { wharf: boolean }).wharf) {
+          wharfCol = before + k + off;
+          found = true;
+          break;
+        }
+      }
+      before += sg.columns.length;
+    }
+    if (!found) wharfCol = Math.floor(segs.reduce((n, sg) => n + sg.columns.length, 0) / 2);
+  }
+  let gi = 0;
+  let C = 0;
+  for (let si = 0; si < segs.length; si++) {
+    const sg = segs[si] as QuaySegment;
+    const frame = si === segs.length - 1 ? oldFrame : frameOfSeg(sg);
+    const bearing: Bearing = sg.kind === "run" ? RUN_BEARING : sg.bearing;
+    for (let ci = 0; ci < sg.columns.length; ci++, gi++) {
+      const col = sg.columns[ci] as QuaySegment["columns"][number];
+      const d = (gi + 0.5 - wharfCol) * dockDir;
+      const push = (poly: Poly, row: number, district: District, single: boolean, edge: boolean): void => {
+        blocks.push({ id: blocks.length, plat: "old", polygon: poly, district, cell: { col: gi, row } });
+        meta.push({ frame, bearing, tag: "old", col: gi, row, d, ...baseMeta, edge, along: "u", single, front: row === 0 });
+      };
+      // The rough waterfront: the one block of the quay's row whose distance from the wharf street is in the dock's band.
+      const dockHere = d >= SIZING.DOCK_FROM && d < SIZING.DOCK_TO;
+      const near = Math.abs(d) <= 1.5;
+      push(quadOf(sg, col.s0, col.s1, v0a, v0a, v0b, v0b), 0, dockHere ? "dock" : "core", false, false);
+      if (col.rows === 2) {
+        const single = col.row1 === "single";
+        const cap = single ? WATERFRONT.ROW1_SINGLE_MAX : WATERFRONT.ROW1_DOUBLE;
+        const vb0 = Math.min(v1a + cap, backV(sg, col.s0, col));
+        const vb1 = Math.min(v1a + cap, backV(sg, col.s1, col));
+        push(quadOf(sg, col.s0, col.s1, v1a, v1a, vb0, vb1), 1, "core", single, !near);
+      } else if (col.across) {
+        const va0 = backV(sg, col.s0, col) + rowW;
+        const va1 = backV(sg, col.s1, col) + rowW;
+        push(quadOf(sg, col.s0, col.s1, va0, va1, va0 + WATERFRONT.ACROSS, va1 + WATERFRONT.ACROSS), 2, "core", true, true);
+      }
+    }
+    C += sg.columns.length;
+  }
+  const downtownIds = blocks.map((b) => b.id);
+  // The core is what the landmarks and the vacancy rules read: the districts already say it.
+
+  // ---- Bands of the company's plat: the zones' hill, industrial blocks and mill housing, read at x.
+  const bandZones = (bank: 1 | -1): Zone[] => zn.zones.filter((z) => z.bank === bank && HILL_USES.includes(z.use));
+  const bandsOf: Record<string, Zone[]> = { "1": bandZones(1), "-1": bandZones(-1) };
+  type Band = { readonly near: number; readonly far: number; readonly use: ZoneUse };
+  const bandAt = (bank: 1 | -1, x: number): Band | null => {
+    let best: Band | null = null;
+    for (const z of bandsOf[String(bank)] as Zone[]) {
+      if (x < z.x0 || x > z.x1) continue;
+      const b = zoneBand(site, z, x);
+      if (b.far - b.near < E.BAND_LEAST) continue;
+      if (best === null || b.near > best.near) best = { near: b.near, far: b.far, use: z.use };
+    }
+    return best;
+  };
+  /** The band over [xa, xb]: its nearest near and farthest far, or null where any sample has none. */
+  const bandOver = (bank: 1 | -1, xa: number, xb: number): Band | null => {
+    let near = -Infinity;
+    let far = Infinity;
+    let use: ZoneUse | null = null;
+    const n = Math.max(2, Math.ceil((xb - xa) / E.SAMPLE));
+    for (let k = 0; k <= n; k++) {
+      const x = xa + ((xb - xa) * k) / n;
+      const b = bandAt(bank, x);
+      if (b === null) return null;
+      near = Math.max(near, b.near);
+      far = Math.min(far, b.far);
+      if (k === Math.floor(n / 2)) use = b.use;
+    }
+    return far - near >= E.BAND_LEAST && use !== null ? { near, far, use } : null;
+  };
+
+  // ---- The compass grid's lines: north-south lines on the downtown's cross streets carried on, east-west lines `pUc` apart.
+  const gx = (segs[segs.length - 1] as QuaySegment).cross.length > 0 ? ((segs[segs.length - 1] as QuaySegment).cross[0] as { at: Vec }).at.x : run.a.x;
+  const xLo = Math.max(est.x0 + 60, Math.min(...zn.zones.filter((z) => z.reach === "estuary").map((z) => z.x0)));
+  const xHi = Math.min(est.headX + 40, Math.max(...zn.zones.filter((z) => z.reach === "estuary").map((z) => z.x1)));
+  const j0 = Math.floor((xLo - gx) / pitch);
+  const j1 = Math.ceil((xHi - gx) / pitch);
+  const lineX = (j: number): number => gx + j * pitch;
+  const zo = axis - 640 - zOff;
+  const NZ = Math.ceil((2 * 640 + zOff) / pUc);
+  const coXo = lineX(j0);
+  const coFrame = frameOf({ x: coXo, z: zo }, COMPASS);
+
+  // ---- Candidate blocks of the company's plat: each grid cell clipped by the band it stands in.
+  const cands: Cand[] = [];
+  for (const bank of [1, -1] as const) {
+    if (bandsOf[String(bank)]!.length === 0) continue;
+    for (let i = 0; i < NZ; i++) {
+      const zc0 = zo + i * pUc + wCo / 2;
+      const zc1 = zo + (i + 1) * pUc - wCo / 2;
+      // Only cells on this bank's side of the axis.
+      if (bank === 1 ? zc1 <= axis : zc0 >= axis) continue;
+      for (let j = j0; j < j1; j++) {
+        const xa = lineX(j) + wCo / 2;
+        const xb = lineX(j + 1) - wCo / 2;
+        const band = bandOver(bank, xa, xb);
+        if (band === null) continue;
+        const zlo = bank === 1 ? Math.max(zc0, axis + band.near) : Math.max(zc0, axis - band.far);
+        const zhi = bank === 1 ? Math.min(zc1, axis + band.far) : Math.min(zc1, axis - band.near);
+        if (zhi - zlo < E.BAND_LEAST || xb - xa < E.BAND_LEAST) continue;
+        const poly = localRect(coFrame, zlo - zo, zhi - zo, xa - coXo, xb - coXo);
+        if (Math.abs(area(poly)) < 900) continue;
+        const district: District = band.use === "industrial blocks" ? "industrial" : band.use === "mill housing" ? "mill housing" : "residential";
+        cands.push({ poly, i, j, bank, district });
+      }
+    }
+  }
+
+  // ---- The town grows from the downtown over the land (`growth.ts`): the history's budgets, the downtown's lots counted first.
+  const woods: Woods[] = [];
+  const wharfCross = ((): { at: Vec; s: number } => {
+    for (const sg of segs) for (const c of sg.cross) if (c.wharf) return { at: c.at, s: c.s };
+    const sg = run;
+    const c = sg.cross[Math.floor(sg.cross.length / 2)] as { at: Vec; s: number };
+    return { at: c.at, s: c.s };
+  })();
+  const coreCentre = at({ a: wharfCross.at, u: run.u, v: run.v }, 0, v0b + WF.main / 2);
+  const wharfFoot = wharfCross.at;
+  const nearOf = (poly: Poly, bank: 1 | -1): { hw: number; shore: number } => {
+    let hw = Infinity;
+    let sh = Infinity;
+    for (let k = 0; k < poly.length; k++) {
+      const a = poly[k] as Vec;
+      const b = poly[(k + 1) % poly.length] as Vec;
+      for (const q of [a, lerpVec(a, b, 0.5)]) {
+        hw = Math.min(hw, Math.abs(q.x - roadAt(site, q.z)));
+        sh = Math.min(sh, (q.z - axis) * bank - waterD(site, bank, q.x));
+      }
+    }
+    return { hw, shore: Math.max(0, sh) };
+  };
+  const cellOf = (poly: Poly, bank: 1 | -1, lots: number, downtown: boolean): GrowCell => {
+    const centre = centroid(poly);
+    const n = nearOf(poly, bank);
+    if (downtown) return { poly, centre, share: 1, slope: 0, fit: 0, hwGap: n.hw, shoreGap: n.shore, lots };
+    const g = groundUnder(land, poly);
+    return { poly, centre, share: onEstuaryWater(site, poly) ? 0 : g.share, slope: g.slope, fit: g.hMean - gradedHeight(site, land, centre.x, centre.z), hwGap: n.hw, shoreGap: n.shore, lots };
+  };
+  const cells: GrowCell[] = [
+    ...blocks.map((b) => cellOf(b.polygon, D, Math.max(1, Math.floor(Math.abs(area(b.polygon)) / SIZING.DT_LOT)), true)),
+    ...cands.map((c) => cellOf(c.poly, c.bank, Math.floor(Math.abs(area(c.poly)) / SIZING.LOT_AREA), false)),
+  ];
+  const taken = blocks.map((_, k) => k);
+  const { order } = grow(cells, neighbours(cells), taken, coreCentre, blockBudget(history), lotBudget(history));
+  const chosen: boolean[] = cands.map(() => false);
+  for (const idx of order) chosen[idx - blocks.length] = true;
+  for (let k = 0; k < cands.length; k++) {
+    if (chosen[k]) continue;
+    const c = cells[blocks.length + k] as GrowCell;
+    let nearTown = false;
+    for (const idx of [...taken, ...order]) if (dist((cells[idx] as GrowCell).centre, c.centre) < 260) nearTown = true;
+    if (nearTown) woods.push({ polygon: c.poly, why: eligible(c) ? "budget" : "land" });
+  }
+  const pieces = cands.filter((_, k) => chosen[k]);
+  for (const c of pieces) {
+    blocks.push({ id: blocks.length, plat: "company", polygon: c.poly, district: c.district, cell: { col: c.i, row: c.j } });
+    meta.push({ frame: coFrame, bearing: COMPASS, tag: "compass", col: c.i, row: c.j, d: 0, ...baseMeta, edge: false });
+  }
+
+  // ---- The terminal's yard and the mill's site: blocks of the industrial bank where their zones are.
+  const terminalIds: number[] = [];
+  const millIds: number[] = [];
+  const frameI = (o: Vec): Frame => ({ o, U: { x: 1, z: 0 }, V: { x: 0, z: I } });
+  const tm = zn.terminal;
+  if (zn.terminalOption === "estuary" && tm.valid) {
+    const tz = zn.zones.find((z) => z.id === tm.zone);
+    if (tz !== undefined) {
+      const x0 = tm.yard.x0;
+      const x1 = tm.yard.x1;
+      const near = Math.abs((I === 1 ? tm.yard.z0 : tm.yard.z1) - axis);
+      const far = zoneBand(site, tz, x0).far;
+      if (far - near >= 30) {
+        const f = frameI({ x: x0, z: zOf(site, I, near) });
+        terminalIds.push(blocks.length);
+        blocks.push({ id: blocks.length, plat: "company", polygon: localRect(f, 0, x1 - x0, 0, far - near), district: "waterfront", cell: null });
+        meta.push({ frame: f, bearing: RUN_BEARING, tag: "compass", col: 0, row: 0, d: 0, site: "terminal", shoreFront: true, edge: false, along: "u" });
+      }
+    }
+  }
+  const mill = zn.mill;
+  if (mill !== null) {
+    const mz = zn.zones.find((z) => z.id === mill.zone);
+    if (mz !== undefined) {
+      let near = -Infinity;
+      let far = Infinity;
+      for (let x = mz.x0; x <= mz.x1 + 0.001; x += E.SAMPLE) {
+        const b = zoneBand(site, mz, x);
+        near = Math.max(near, b.near + E.MILL_SHORE);
+        far = Math.min(far, b.far);
+      }
+      far = Math.min(far, near + E.MILL_DEEP);
+      if (far - near >= E.MILL_LEAST && mz.x1 - mz.x0 >= E.MILL_LONG) {
+        const f = frameI({ x: mz.x0, z: zOf(site, I, near) });
+        millIds.push(blocks.length);
+        blocks.push({ id: blocks.length, plat: "company", polygon: localRect(f, 0, mz.x1 - mz.x0, 0, far - near), district: "mill", cell: null });
+        meta.push({ frame: f, bearing: RUN_BEARING, tag: "compass", col: 0, row: 0, d: 0, site: "mill", shoreFront: true, edge: false, along: "u" });
+      }
+    }
+  }
+  const centreOfIds = (ids: readonly number[], fallback: Vec): Vec => {
+    if (ids.length === 0) return fallback;
+    let x = 0;
+    let z = 0;
+    for (const id of ids) {
+      const c = centroid((blocks[id] as Block).polygon);
+      x += c.x;
+      z += c.z;
+    }
+    return { x: x / ids.length, z: z / ids.length };
+  };
+  const terminalCentre = centreOfIds(terminalIds, { x: coreCentre.x - 300, z: zOf(site, I, 200) });
+  const millCentre = centreOfIds(millIds, { x: coreCentre.x + 500, z: zOf(site, I, 150) });
+
+  // ---- Streets.
+  const raw: RawStreet[] = [];
+  // The highway, as given.
+  for (let i = 0; i < site.roadX.length - 1; i++) {
+    const z0 = site.z0 + i * site.step;
+    raw.push({ a: { x: site.roadX[i]!, z: z0 }, b: { x: site.roadX[i + 1]!, z: z0 + site.step }, width: HIGHWAY_WIDTH, kind: "highway", plat: null, name: names.highway });
+  }
+  // The downtown's streets: the front street and the main street along each segment, the cross streets from the front street on up the hill, the wharf street, and the back street of a bank with no road.
+  const routeAt = (x: number): Vec => ({ x, z: zOf(site, roadBank, lineD(site, roadBank, "road", x)) });
+  const farAt = (x: number, fallback: Vec): Vec => {
+    const b = bandAt(D, x);
+    return b === null ? fallback : { x, z: zOf(site, D, b.far - 3) };
+  };
+  const hillStart = (bank: 1 | -1, x: number): Vec => {
+    if (bank === roadBank) return routeAt(x);
+    // The industrial bank: the port road, where it runs; else the band's own near edge.
+    const b = bandAt(bank, x);
+    const pr = zn.portRoad;
+    if (pr.bank === bank && pr.line.line === "axis" && x >= pr.x0 && x <= pr.x1) return { x, z: zOf(site, bank, pr.line.offset) };
+    return b === null ? { x, z: zOf(site, bank, 200) } : { x, z: zOf(site, bank, b.near) };
+  };
+  const mainName = `${names.along[1]!} Street`;
+  const downtownCrossX: number[] = [];
+  let crossNo = 0;
+  for (let si = 0; si < segs.length; si++) {
+    const sg = segs[si] as QuaySegment;
+    raw.push({ a: at(sg, 0, WF.front / 2), b: at(sg, sg.length, WF.front / 2), width: WF.front, kind: "street", plat: "old", name: frontName });
+    raw.push({ a: at(sg, 0, v0b + WF.main / 2), b: at(sg, sg.length, v0b + WF.main / 2), width: WF.main, kind: "main", plat: "old", name: mainName });
+    for (const c of sg.cross) {
+      const a0 = at(sg, c.s, WF.front / 2);
+      let b0: Vec;
+      if (sg.kind === "run") {
+        downtownCrossX.push(c.at.x);
+        const centre = dt.back === "road" ? routeAt(c.at.x) : { x: c.at.x, z: zOf(site, D, Math.abs(c.back.z - axis) + ROAD_CLEAR / 2) };
+        b0 = farAt(c.at.x, { x: centre.x, z: centre.z + D * 30 });
+      } else b0 = { x: c.back.x + sg.v.x * (ROAD_CLEAR / 2), z: c.back.z + sg.v.z * (ROAD_CLEAR / 2) };
+      raw.push({ a: a0, b: b0, width: c.width, kind: "street", plat: "old", name: `${names.cross[crossNo % names.cross.length]!} Street` });
+      crossNo++;
+    }
+  }
+  // The wharf street and its public pier.
+  {
+    const w = dt.wharf;
+    raw.push({ a: wharfFoot, b: w.pier.b, width: w.pier.width, kind: "wharf", plat: "old", name: names.wharf });
+  }
+  // A bank with no road inland behind the downtown has a back street laid, 14 m wide, at the record's back edge.
+  if (dt.back === "street") {
+    const dBack = dt.backEdge.offset + ROAD_CLEAR / 2;
+    raw.push({ a: { x: run.a.x, z: zOf(site, D, dBack) }, b: { x: run.b.x, z: zOf(site, D, dBack) }, width: ROAD_CLEAR, kind: "street", plat: "old", name: `${names.along[2]!} Street` });
+  }
+  // The company's north-south lines (the downtown's own cross streets carry on up the hill) and east-west lines.
+  const dtx0 = Math.min(...downtownCrossX);
+  const dtx1 = Math.max(...downtownCrossX);
+  for (const bank of [1, -1] as const) {
+    if (bandsOf[String(bank)]!.length === 0) continue;
+    for (let j = j0; j <= j1; j++) {
+      const x = lineX(j);
+      const b = bandAt(bank, x);
+      if (b === null) continue;
+      if (bank === D && x >= dtx0 - 0.5 && x <= dtx1 + 0.5) continue;
+      raw.push({ a: hillStart(bank, x), b: { x, z: zOf(site, bank, b.far - 3) }, width: wCo, kind: "street", plat: "company", name: `${names.named[(j - j0) % names.named.length]!} Street` });
+    }
+    for (let i = 0; i <= NZ; i++) {
+      const z = zo + i * pUc;
+      const d = (z - axis) * bank;
+      if (d <= 0) continue;
+      // The runs of the line in the band: every sample has the line between the band's near and far edges (less the street's half width).
+      let start = NaN;
+      const flush = (end: number): void => {
+        if (Number.isNaN(start)) return;
+        if (end - start >= 24) raw.push({ a: { x: start, z }, b: { x: end, z }, width: wCo, kind: "street", plat: "company", name: `${ordinal(names.numberedFrom + i)} Street` });
+        start = NaN;
+      };
+      let last = NaN;
+      for (let x = lineX(j0); x <= lineX(j1) + 0.001; x += E.SAMPLE) {
+        const b = bandAt(bank, x);
+        const ok = b !== null && d >= b.near + wCo / 2 && d <= b.far - wCo / 2;
+        if (ok && Number.isNaN(start)) start = x;
+        if (!ok) flush(last);
+        last = x;
+      }
+      flush(last);
+    }
+  }
+  // The port road, where the industrial bank is not the road's: from the highway along the port line to the mill's inland end. It is not cut back to what it serves (it is the way to them from the highway).
+  const portRoad: RawStreet[] = [];
+  if (zn.portRoad.bank !== roadBank && zn.portRoad.line.line === "axis") {
+    const pr = zn.portRoad;
+    const z = zOf(site, pr.bank, pr.line.offset);
+    portRoad.push({ a: { x: roadAt(site, z), z }, b: { x: pr.x1, z }, width: pr.width, kind: "avenue", plat: "company", name: names.avenue });
+  }
+
+  // The route: the engine's stations, left out within `CROSS_CLEAR` of every line a street crosses it on.
+  {
+    let xEnd = 0;
+    for (const b of blocks) if (meta[b.id]!.tag !== "old" || b.plat === "old") for (const p of b.polygon) xEnd = Math.max(xEnd, p.x);
+    xEnd = Math.min(est.x0 + (est.road.z.length - 1) * est.step, xEnd + E.ROUTE_PAST);
+    const crossings: number[] = [];
+    for (let j = j0 - 2; j <= j1 + 2; j++) crossings.push(lineX(j));
+    const pts: Vec[] = [{ x: est.road.startX, z: est.road.startZ }];
+    for (let i = 0; i < est.road.z.length; i++) {
+      const x = est.x0 + i * est.step;
+      if (x <= est.road.startX + 4 || x > xEnd) continue;
+      if (crossings.some((c) => Math.abs(x - c) <= E.CROSS_CLEAR)) continue;
+      pts.push({ x, z: est.road.z[i] as number });
+    }
+    for (let k = 0; k + 1 < pts.length; k++) raw.push({ a: pts[k] as Vec, b: pts[k + 1] as Vec, width: 2 * ROAD_CLEAR, kind: "route", plat: "old", name: routeName });
+  }
+
+  // The made ground behind the downtown's quay: from the quay's line to a little past the bank's top (and at least the front street's back edge), one convex piece for each segment.
+  const fill: { polygon: Poly }[] = [];
+  for (const sg of segs) {
+    const pts: { u: number; v: number }[] = [];
+    const n = Math.max(2, Math.ceil(sg.length / 16));
+    for (let k = 0; k <= n; k++) {
+      const s = (sg.length * k) / n;
+      let v = WF.front;
+      if (sg.kind === "run") {
+        const x = sg.a.x + sg.u.x * s;
+        v = Math.max(v, topDistance(site, D, x) + E.FILL_BEYOND_TOP - Math.abs(sg.a.z - axis));
+      }
+      pts.push({ u: s, v: 0 }, { u: s, v });
+    }
+    const hull = convexHull(pts);
+    fill.push({ polygon: orient(hull.map((q) => at(sg, q.u, q.v))) });
+  }
+
+  // A street that would climb more than 15 percent is a public stair there.
+  const levelAt = (p: Vec): boolean => fill.some((f) => contains(f.polygon, p, 10));
+  const pruned = [...pruneStreets(raw, blocks.map((b) => b.polygon)), ...portRoad];
+  const cut: RawStreet[] = [];
+  for (const st of pruned) {
+    if (site.ground !== undefined && (st.kind === "street" || st.kind === "avenue")) cut.push(...splitAtStairs(st, site.ground, levelAt));
+    else cut.push(st);
+  }
+  // Streets cut off from the rest are dropped.
+  {
+    const parent = cut.map((_, i) => i);
+    const find = (i: number): number => {
+      let r = i;
+      while (parent[r] !== r) r = parent[r]!;
+      return r;
+    };
+    for (let i = 0; i < cut.length; i++) {
+      for (let j = i + 1; j < cut.length; j++) {
+        const a = cut[i]!;
+        const b = cut[j]!;
+        if (segSegDist(a.a, a.b, b.a, b.b) <= (a.width + b.width) / 2 + 0.5) parent[find(i)] = find(j);
+      }
+    }
+    const root = find(0);
+    const keptRaw = cut.filter((s2, i) => find(i) === root || s2.kind === "highway");
+    cut.length = 0;
+    cut.push(...keptRaw);
+  }
+  const streets: Street[] = cut.map((s2, id) => ({ id, a: s2.a, b: s2.b, width: s2.width, ...wayOf(s2.kind, s2.width), kind: s2.kind, plat: s2.plat, name: s2.name, ...(s2.seam ? { seam: true } : {}) }));
+  const touchesStreet = (poly: Poly): boolean => {
+    for (const st of streets) {
+      let d = Infinity;
+      for (let k = 0; k < poly.length; k++) d = Math.min(d, segSegDist(poly[k]!, poly[(k + 1) % poly.length]!, st.a, st.b));
+      if (contains(orient(poly), st.a) || contains(orient(poly), st.b)) d = 0;
+      if (d - st.width / 2 <= 0.6) return true;
+    }
+    return false;
+  };
+  // A block that touches none of the streets left goes with them (the downtown's never does).
+  const keepBlock = blocks.map((b) => downtownIds.includes(b.id) || touchesStreet(b.polygon));
+  const remap: number[] = [];
+  const blocksOut: Block[] = [];
+  const metaOut: BlockMeta[] = [];
+  for (let k = 0; k < blocks.length; k++) {
+    if (!keepBlock[k]) {
+      remap.push(-1);
+      continue;
+    }
+    remap.push(blocksOut.length);
+    blocksOut.push({ ...(blocks[k] as Block), id: blocksOut.length });
+    metaOut.push(meta[k] as BlockMeta);
+  }
+  const downtown = downtownIds.map((id) => remap[id] as number);
+
+  // The highway's own strip is `planStrip`'s: one or two blocks of the company's plat beside the highway at the town's end, outside the downtown.
+  // (The strip on the junction's pad is the next stage's: here it takes what the old rule would.)
+  void rngStrip;
+
+  // A street that runs between shops, yards or the strip has its sidewalk where a street of houses has its verge.
+  const SHOPS: readonly District[] = ["core", "dock", "waterfront", "mill", "industrial", "highway strip"];
+  const edgeDist = (poly: Poly, a: Vec, b: Vec): number => {
+    let d = Infinity;
+    for (let k = 0; k < poly.length; k++) d = Math.min(d, segSegDist(poly[k]!, poly[(k + 1) % poly.length]!, a, b));
+    return d;
+  };
+  const streetsOut: Street[] = streets.map((st) => {
+    if (st.kind !== "street" && st.kind !== "route") return st;
+    const shops = blocksOut.some((bl) => SHOPS.includes(bl.district) && edgeDist(bl.polygon, st.a, st.b) <= st.width / 2 + 1);
+    return shops ? { ...st, ...wayOf(st.kind, st.width, true) } : st;
+  });
+
+  // ---- The plats as records.
+  const lastBack = Math.max(...segs.flatMap((sg) => sg.columns.map((c) => v1a + (c.rows === 2 ? (c.row1 === "single" ? WATERFRONT.ROW1_SINGLE_MAX : WATERFRONT.ROW1_DOUBLE) : 0))));
+  const platOld: Plat = {
+    id: "old",
+    name: `${names.claimant}'s plat`,
+    origin: oldFrame.o,
+    bearing: RUN_BEARING,
+    block: { along: pitch, across: WF.row0 },
+    streetWidth: WF.cross,
+    alley: oldAlley,
+    columns: C,
+    rows: 2,
+    polygon: localRect(oldFrame, -WF.cross / 2, run.length + WF.cross / 2, 0, lastBack),
+    by: history.firstPlat.by,
+    year: history.firstPlat.year,
+    avenue: null,
+  };
+  const platCompany: Plat = {
+    id: "company",
+    name: `${history.secondPlat.company}'s addition`,
+    origin: coFrame.o,
+    bearing: COMPASS,
+    block: { along: pUc, across: pitch },
+    streetWidth: wCo,
+    alley: ALLEY_WIDTH,
+    columns: NZ,
+    rows: j1 - j0,
+    polygon: localRect(coFrame, 0, NZ * pUc, 0, (j1 - j0) * pitch),
+    by: history.secondPlat.company,
+    year: history.secondPlat.year,
+    avenue: null,
+  };
+
+  // ---- The quay: the downtown's line from its seaward end to its landward end, wet all along; and the terminal's berth, a record.
+  const wall: Quay["wall"] = fire !== null && fire.burned === "both" && fire.year >= 1922 ? "sheet" : "timber";
+  const seaward = { x: -run.v.x, z: -run.v.z };
+  const quay: Quay = { a: (segs[0] as QuaySegment).a, b: run.b, wet: segs.map((sg) => ({ a: sg.a, b: sg.b })), seaward, wall };
+  const quays: Quay[] = [quay];
+  if (terminalIds.length > 0) quays.push({ a: tm.berth.a, b: tm.berth.b, wet: [], seaward: { x: 0, z: -I }, wall });
+
+  return {
+    plats: [platOld, platCompany],
+    seams: [],
+    streets: streetsOut,
+    blocks: blocksOut,
+    meta: metaOut,
+    old: { frame: oldFrame, bearing: RUN_BEARING, columns: C, rows: 2, pU: pitch, pV: WF.row0, wharfCol, dockDir, mainLine: 1, coreRows: [0, 1], roadBasis: true, railPresent: history.railroad !== null, mainWidth: WF.main, streetWidth: WF.front, quayV: 0 },
+    company: { frame: coFrame, pU: pUc, pV: pitch, streetWidth: wCo },
+    fill,
+    quay,
+    quays,
+    pierSpots: [],
+    spurs: [],
+    woods,
+    downtown,
+    coreCentre,
+    millCentre,
+    terminalCentre,
+    wharfFoot,
+  };
+}
+
+/** The distance from the axis of a bank's top at x. */
+function topDistance(site: TownSite, bank: 1 | -1, x: number): number {
+  const est = site.estuary as NonNullable<TownSite["estuary"]>;
+  const arr = bank === 1 ? est.topN : est.topS;
+  const f = Math.max(0, Math.min(arr.length - 1, (x - est.x0) / est.step));
+  const i = Math.min(arr.length - 2, Math.floor(f));
+  const z = (arr[i] as number) + ((arr[i + 1] as number) - (arr[i] as number)) * (f - i);
+  return (z - est.axisZ) * bank;
+}

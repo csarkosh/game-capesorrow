@@ -43,7 +43,7 @@ import {
 } from "../geom.js";
 import { ordinal, type TownNames } from "../names.js";
 import { chance, int, pick, range, type Rng } from "../rng.js";
-import { groundUnder, gradedHeight, landOf, buildableAt, onEstuaryWater, LAND_FIT, type Land } from "../land.js";
+import { groundUnder, gradedHeight, landOf, buildableAt, LAND_FIT, type Land } from "../land.js";
 import { RAIL_CORRIDOR_HALF, RAIL_OFFSET } from "../rail.js";
 import { RAIL_BENCH_HALF, bankWidthD } from "../railBank.js";
 import { QUAY_HEIGHT } from "../levels.js";
@@ -66,34 +66,11 @@ const RAIL_WIDTH = 8;
 const SPUR_END_CLEAR = 6.5;
 /** The old plat's quay stands within this far north and south of the anchor (the made ground's footprint is 480 m). */
 const Z_HALF_MAX = 480;
-/**
- * On a coast with an estuary the old plat's quay window keeps clear of the river's mouth: no part of its footprint stands within this far of the axis (north or south, metres),
- * where the channel runs through the beach under the bridge.
- */
-export const MOUTH_CLEAR = 105;
-/** ... and a little more, for the bank of the fill behind the quay (`QUAY_BANK`) and the fill's own corners, so that no fill comes within 75 m of the axis. */
-const ESTUARY_FILL_BANK = 20;
-/** ... and no fill comes within this far of the axis: the fill is cut by the line this far from it (its bank is 6 m, and no fill stands within 75 m). */
-const ESTUARY_FILL_CLIP = 100;
-/** With the mouth kept clear the quay window stands on one side of it, and may stand further along the shore (the compass plat's reach) and further off the cove's middle, in whole and half columns. */
-const ESTUARY_Z_HALF_MAX = 600;
-/** ... and may be as few as this many columns. */
-const ESTUARY_LEAST_COLUMNS = 2;
-/** ... and the shore stands at least this far from the highway all along it, metres. */
-const ESTUARY_ROOM = 70;
-/** ... but its quay is at least this long, metres (a harbour's quay: the tests' own 300 m). */
-const ESTUARY_LEAST_QUAY = 301;
-const WINDOW_OFFSETS: readonly number[] = [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2, 3, -3];
-const ESTUARY_WINDOW_OFFSETS: readonly number[] = [...WINDOW_OFFSETS, 3.5, -3.5, 4, -4, 4.5, -4.5, 5, -5];
 /** The compass plat is laid over the land this far north and south of the anchor, and the town takes only the blocks the land and the budget allow. */
 const Z_REACH = 600;
 /** Blocks keep this far clear of the highway's centre line on its seaward side: the rail's offset and half its corridor, and 3 m of margin. */
 /** The spur leaves the main line where it stands no higher than this over the sea, metres. */
 const JUNCTION_HEIGHT = 4.5;
-/** The tightest bend the town's own track may have, metres (the spur's own relaxation aims at `SPUR_MIN_RADIUS`). */
-const SPUR_LEAST_RADIUS = 60;
-/** The spur's lead-in along the main line before its junction, metres: on a coast with an estuary the junction stands this much beyond the clear stretch of the mouth, so the lead-in does not enter it. */
-const SPUR_LEAD = 60;
 /** The spur's points are at most this far apart, metres. */
 const SPUR_POINT_STEP = 8;
 /** ... and where the main line stands higher than this at both ends within 800 m of the town (it climbs a headland there), the town has no spur: a train cannot come down to the shore strip. */
@@ -137,6 +114,12 @@ export type BlockMeta = {
   readonly shoreFront: boolean;
   /** An outer block of the downtown: it has a street to a block outside it, and is built thinner (`downtown.ts`). */
   readonly edge: boolean;
+  /** The block's lots are cut along its u axis whatever its shape (`cutBlock`'s `along`): the blocks of the downtown on a river's estuary face their streets. */
+  readonly along?: "u";
+  /** One row of lots only, facing the street at the block's low-v side (a single-loaded row 1 and a row across the road on an estuary). */
+  readonly single?: boolean;
+  /** A row-0 block of the downtown on an estuary: its low row faces the front street along the water, where the nightlife stands. */
+  readonly front?: boolean;
 };
 
 /** Where a pier may go: its landward end, the way it runs, its width and how far it can run over water. */
@@ -180,6 +163,8 @@ export type Layout = {
   company: { frame: Frame; pU: number; pV: number; streetWidth: number };
   fill: { polygon: Poly }[];
   quay: Quay;
+  /** Every quay: the downtown's first (it is `quay`), then the terminal's berth where there is one (a record: nothing of the harbour stands on it yet). */
+  quays: Quay[];
   pierSpots: PierSpot[];
   /** The town's own track, from the main line along the waterfront (none where the history has no railroad). */
   spurs: Spur[];
@@ -416,7 +401,6 @@ type CompassPiece = { poly: Poly; i: number; j: number; front: boolean };
 
 export function layoutPort(site: TownSite, history: History, names: TownNames, rngP: Rng, rngS: Rng, rngStrip: Rng): Layout {
   const facts = analyseShore(site);
-  const estuary = site.estuary !== undefined;
   const bearing = history.firstPlat.bearing;
   const roadBasis = history.firstPlat.basis === "road";
   const prov = frameOf({ x: 0, z: 0 }, bearing);
@@ -440,15 +424,7 @@ export function layoutPort(site: TownSite, history: History, names: TownNames, r
   const hwyP = { x: roadAt(site, facts.coveZ), z: facts.coveZ };
   const hwyV = toLocal(prov, hwyP).v;
   // The window of columns along the quay: as many as the draw gives, as far as keeps the fill shallow (the quay is straight and the shore is not).
-  // On a coast with an estuary the shore the old plat's fill is made from does not run into the river's mouth: across the stretch kept clear it is the beach at the stretch's edge, as straight as the shore there.
-  const shoreKept = (): Vec[] =>
-    shoreLine(site).map((p) => {
-      if (site.estuary === undefined) return p;
-      const d = p.z - site.estuary.axisZ;
-      if ((d < 0 ? -d : d) >= MOUTH_CLEAR) return p;
-      return { x: shoreAt(site, site.estuary.axisZ + (d < 0 ? -MOUTH_CLEAR : MOUTH_CLEAR)), z: p.z };
-    });
-  const shoreProv = shoreKept().map((p) => toLocal(prov, p));
+  const shoreProv = shoreLine(site).map((p) => toLocal(prov, p));
   const vReach = (pts: readonly { u: number; v: number }[], ua: number, ub: number): number => {
     let m = -Infinity;
     for (let k = 0; k < pts.length - 1; k++) {
@@ -484,41 +460,24 @@ export function layoutPort(site: TownSite, history: History, names: TownNames, r
    * of the places along the cove such a window can stand, the one with the most buildable land behind it (a window set off the cove's middle costs three cells a column).
    */
   const bestWindow = (oV: number): { C: number; us: number; depth: number; found: boolean } => {
-    const cLeast = estuary ? Math.max(ESTUARY_LEAST_COLUMNS, ceilOf((ESTUARY_LEAST_QUAY - wOld) / pU)) : 4;
-    let best = { C: cLeast, us: coveL.u - (cLeast * pU) / 2, depth: Infinity, found: false };
-    for (let c = C0; c >= cLeast; c--) {
+    let best = { C: 4, us: coveL.u - 2 * pU, depth: Infinity, found: false };
+    for (let c = C0; c >= 4; c--) {
       let pick: { C: number; us: number; depth: number; found: boolean } | null = null;
       let pickScore = -Infinity;
-      // On a coast with an estuary a window that keeps `ESTUARY_FILL_BANK` more clear of the mouth is looked for first, and then one that keeps clear of it alone.
-      for (const margin of estuary ? [ESTUARY_FILL_BANK, 0] : [0]) {
-        for (const k of estuary ? ESTUARY_WINDOW_OFFSETS : WINDOW_OFFSETS) {
-          const us = coveL.u - (c * pU) / 2 + k * pU;
-          let roomy = true;
-          const zs = [toWorld(prov, us, oV).z, toWorld(prov, us + c * pU, oV).z, toWorld(prov, us, oV + 3 * pV).z, toWorld(prov, us + c * pU, oV + 3 * pV).z];
-          if (Math.max(...zs.map((z) => Math.abs(z))) > (estuary ? ESTUARY_Z_HALF_MAX : Z_HALF_MAX) - 20) continue;
-          // The river's mouth is not for the old plat: a window whose footprint reaches within `MOUTH_CLEAR` of the axis is refused.
-          if (estuary) {
-            // The footprint with its streets' half widths and the rail's corridor on the quay.
-            const edge = [toWorld(prov, us - hwQ, oV - RAIL_CORRIDOR).z, toWorld(prov, us + c * pU + hwQ, oV - RAIL_CORRIDOR).z, toWorld(prov, us - hwQ, oV + 3 * pV).z, toWorld(prov, us + c * pU + hwQ, oV + 3 * pV).z];
-            if (Math.min(...edge) < site.estuary!.axisZ + MOUTH_CLEAR + margin && Math.max(...edge) > site.estuary!.axisZ - MOUTH_CLEAR - margin) continue;
-            // And it has room: the shore stands `ESTUARY_ROOM` m or more from the highway all along it (where the cove's face runs up to the highway beside the river's mouth the made ground's plane would be a wall).
-            let gap = Infinity;
-            for (let z = Math.min(...edge); z <= Math.max(...edge); z += 16) gap = Math.min(gap, roadAt(site, z) - shoreAt(site, z));
-            roomy = gap >= ESTUARY_ROOM;
+      for (const k of [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2, 3, -3]) {
+        const us = coveL.u - (c * pU) / 2 + k * pU;
+        const zs = [toWorld(prov, us, oV).z, toWorld(prov, us + c * pU, oV).z, toWorld(prov, us, oV + 3 * pV).z, toWorld(prov, us + c * pU, oV + 3 * pV).z];
+        if (Math.max(...zs.map((z) => Math.abs(z))) > Z_HALF_MAX - 20) continue;
+        const depth = vReach(shoreProv, us - hwQ, us + c * pU + hwQ) - oV;
+        if (depth <= FILL_LIMIT) {
+          // A landing with no water beyond its quay has no harbour: a window with under `MIN_FILL` metres of fill is chosen only where there is none better.
+          const score = windowLand(us, c, oV) - 60 * Math.abs(k) - (depth < MIN_FILL ? 100000 : 0);
+          if (score > pickScore) {
+            pickScore = score;
+            pick = { C: c, us, depth, found: true };
           }
-          const depth = vReach(shoreProv, us - hwQ, us + c * pU + hwQ) - oV;
-          if (depth <= FILL_LIMIT && roomy) {
-            // A landing with no water beyond its quay has no harbour: a window with under `MIN_FILL` metres of fill is chosen only where there is none better.
-            const score = windowLand(us, c, oV) - 60 * Math.abs(k) - (depth < MIN_FILL ? 100000 : 0);
-            if (score > pickScore) {
-              pickScore = score;
-              pick = { C: c, us, depth, found: true };
-            }
-          }
-          if (c === cLeast && depth < best.depth) best = { C: cLeast, us, depth, found: false };
         }
-
-        if (pick !== null) break;
+        if (c === 4 && depth < best.depth) best = { C: 4, us, depth, found: false };
       }
       if (pick !== null) return pick;
     }
@@ -593,15 +552,14 @@ export function layoutPort(site: TownSite, history: History, names: TownNames, r
   const madeGround = (p: Vec): boolean => p.x < shoreAt(site, p.z);
   {
     const stats = oldPieces.map((p) => groundUnder(land, p.poly, madeGround));
-    const dry = oldPieces.map((p) => !onEstuaryWater(site, p.poly));
     const fit = (k: number): boolean => {
       const c = centroid(oldPieces[k]!.poly);
-      return dry[k]! && stats[k]!.share >= GROW_MIN_SHARE && stats[k]!.slope <= GROW_MAX_SLOPE && Math.abs(stats[k]!.hMean - gradedHeight(site, land, c.x, c.z)) <= LAND_FIT;
+      return stats[k]!.share >= GROW_MIN_SHARE && stats[k]!.slope <= GROW_MAX_SLOPE && Math.abs(stats[k]!.hMean - gradedHeight(site, land, c.x, c.z)) <= LAND_FIT;
     };
     let kept = oldPieces.filter((_, k) => fit(k));
     // However steep the cove's back, a town needs a core: where the land takes fewer than four blocks of the old plat, the four best stand.
     if (kept.length < 4) {
-      const best = oldPieces.map((_, k) => k).filter((k) => dry[k]!).sort((a, b) => stats[b]!.share * (1 - stats[b]!.slope) - stats[a]!.share * (1 - stats[a]!.slope) || a - b).slice(0, 4);
+      const best = oldPieces.map((_, k) => k).sort((a, b) => stats[b]!.share * (1 - stats[b]!.slope) - stats[a]!.share * (1 - stats[a]!.slope) || a - b).slice(0, 4);
       kept = oldPieces.filter((_, k) => best.includes(k));
     }
     for (let k = 0; k < oldPieces.length; k++) if (!kept.includes(oldPieces[k]!)) woods.push({ polygon: oldPieces[k]!.poly, why: "land" });
@@ -609,7 +567,7 @@ export function layoutPort(site: TownSite, history: History, names: TownNames, r
   }
 
   // ---- The fill: the water between the quay and the natural shore, in columns across the plat.
-  const shoreOld = shoreKept().map((p) => toLocal(oldFrame, p));
+  const shoreOld = shoreLine(site).map((p) => toLocal(oldFrame, p));
   /** The furthest landward v the shoreline reaches between u = ua and ub: each segment clipped to the range, so a steep flank is not missed. */
   const vShoreIn = (ua: number, ub: number): number => {
     let m = -Infinity;
@@ -643,18 +601,7 @@ export function layoutPort(site: TownSite, history: History, names: TownNames, r
       const ua = uLo + start * step;
       const ub = Math.min(uHi, uLo + end * step);
       const hull = convexHull([{ u: ua, v: quayV }, { u: ub, v: quayV }, ...reach]);
-      let polygon = orient(hull.map((q) => toWorld(oldFrame, q.u, q.v)));
-      // On a coast with an estuary no fill comes within `ESTUARY_FILL_CLIP` of the river's axis (the plat is slanted, and its back reaches nearer the mouth than its quay does).
-      if (site.estuary !== undefined) {
-        const sg = O((ua + ub) / 2, quayV).z < site.estuary.axisZ ? -1 : 1;
-        polygon = clipHalfPlane(polygon, { x: 0, z: sg }, sg * site.estuary.axisZ + ESTUARY_FILL_CLIP);
-        if (polygon.length < 3) {
-          start = -1;
-          reach = [];
-          return;
-        }
-      }
-      fill.push({ polygon });
+      fill.push({ polygon: orient(hull.map((q) => toWorld(oldFrame, q.u, q.v))) });
       quayWet.push({ a: O(ua, quayV), b: O(ub, quayV) });
       start = -1;
       reach = [];
@@ -778,8 +725,7 @@ export function layoutPort(site: TownSite, history: History, names: TownNames, r
       const g = groundUnder(land, poly, also);
       const n = nearOf(poly);
       const centre = centroid(poly);
-      // A block never stands on the river's water: a cell that reaches it is not taken.
-      return { poly, centre, share: onEstuaryWater(site, poly) ? 0 : g.share, slope: g.slope, fit: also !== undefined ? 0 : g.hMean - gradedHeight(site, land, centre.x, centre.z), hwGap: n.hw, shoreGap: n.shore, lots: Math.floor(Math.abs(area(poly)) / LOT_AREA) };
+      return { poly, centre, share: g.share, slope: g.slope, fit: also !== undefined ? 0 : g.hMean - gradedHeight(site, land, centre.x, centre.z), hwGap: n.hw, shoreGap: n.shore, lots: Math.floor(Math.abs(area(poly)) / LOT_AREA) };
     };
     const cells: GrowCell[] = [...oldPieces.map((p) => cellOf(p.poly, madeGround)), ...comp.pieces.map((p) => cellOf(p.poly))];
     const taken = oldPieces.map((_, k) => k);
@@ -1033,9 +979,6 @@ export function layoutPort(site: TownSite, history: History, names: TownNames, r
 
   // ---- The mill's site and the terminal on the flats' shore: runs of blocks that front the water, north and south of the old plat.
   const zc = facts.coveZ;
-  // On a coast with an estuary the town is on one bank of it, and what it builds along the shore (the mill, the terminal, the spur) stays on that bank: the plat's side of the axis, beyond the mouth's clear stretch.
-  const bankSg: 1 | -1 = estuary && O((C * pU) / 2, (R * pV) / 2).z < site.estuary!.axisZ ? -1 : 1;
-  const onBank = (z: number): boolean => !estuary || (z - site.estuary!.axisZ) * bankSg > MOUTH_CLEAR;
   const siteOf: ("mill" | "terminal" | null)[] = comp.pieces.map(() => null);
   const gapOf = (poly: Poly): number => {
     let g = Infinity;
@@ -1043,7 +986,7 @@ export function layoutPort(site: TownSite, history: History, names: TownNames, r
     return g;
   };
   const pickRun = (north: boolean, taken: readonly boolean[]): number[] => {
-    const side = comp.pieces.map((p, k) => ({ p, k })).filter(({ p, k }) => !taken[k] && (centroid(p.poly).z > zc) === north && onBank(centroid(p.poly).z));
+    const side = comp.pieces.map((p, k) => ({ p, k })).filter(({ p, k }) => !taken[k] && (centroid(p.poly).z > zc) === north);
     // The best stretch first (blocks that front the water, big enough), then smaller ones, then whatever is nearest the shore.
     const tiers = [
       side.filter(({ p }) => p.front && Math.abs(area(p.poly)) >= 1500),
@@ -1163,7 +1106,6 @@ export function layoutPort(site: TownSite, history: History, names: TownNames, r
     let zHi = -Infinity;
     for (const bl of blocks) {
       for (const q of bl.polygon) {
-        if (!onBank(q.z)) continue;
         zLo = Math.min(zLo, q.z);
         zHi = Math.max(zHi, q.z);
       }
@@ -1172,15 +1114,14 @@ export function layoutPort(site: TownSite, history: History, names: TownNames, r
     const qb = O(uHi, quayV / 2);
     const [qLow, qHigh] = qa.z <= qb.z ? [qa, qb] : [qb, qa];
     const front: Vec[] = [];
-    for (const k of knots) if (k.z < qLow.z - 25 && k.z > zLo - 40 && onBank(k.z)) front.push({ x: k.x - shoreMargin / 2, z: k.z });
+    for (const k of knots) if (k.z < qLow.z - 25 && k.z > zLo - 40) front.push({ x: k.x - shoreMargin / 2, z: k.z });
     const back: Vec[] = [];
-    for (const k of knots) if (k.z > qHigh.z + 25 && k.z < zHi + 40 && onBank(k.z)) back.push({ x: k.x - shoreMargin / 2, z: k.z });
+    for (const k of knots) if (k.z > qHigh.z + 25 && k.z < zHi + 40) back.push({ x: k.x - shoreMargin / 2, z: k.z });
     const line: Vec[] = [...front, qLow, qHigh, ...back];
     // The spur leaves the main line where the line stands low enough to come down to the shore strip at a railroad's grade: beyond the end of the town on the mill's side if
     // the line is no higher than `JUNCTION_HEIGHT` there within reach, else on the other side's (and then it serves the terminal first).
-    // The spur keeps to the town's bank: it never crosses the mouth.
-    const zMax = estuary && bankSg < 0 ? site.estuary!.axisZ - MOUTH_CLEAR - SPUR_LEAD : site.z0 + (site.shoreX.length - 1) * site.step - 40;
-    const zMin = estuary && bankSg > 0 ? site.estuary!.axisZ + MOUTH_CLEAR + SPUR_LEAD : site.z0 + 40;
+    const zMax = site.z0 + (site.shoreX.length - 1) * site.step - 40;
+    const zMin = site.z0 + 40;
     const lineHeight = (z: number): number => {
       if (site.grade === undefined) return 0;
       const f = Math.max(0, Math.min(site.grade.length - 1, (z - site.z0) / site.step));
@@ -1201,43 +1142,29 @@ export function layoutPort(site: TownSite, history: History, names: TownNames, r
     };
     const ordered0 = (north: boolean): Vec => (north ? (line[line.length - 1] as Vec) : (line[0] as Vec));
     const millNorth = history.millSide === "north";
-    // On a coast with an estuary the spur comes in from the side of the town away from the mouth, where it has room to curve out of the main line, and from the mouth's side only where that side's
-    // line is lower or the curve there is the gentler.
-    let fromNorth = estuary ? bankSg > 0 : millNorth;
+    let fromNorth = millNorth;
     let pick = bestJunction(fromNorth);
-    if (pick.h > (estuary ? JUNCTION_HEIGHT_MAX : JUNCTION_HEIGHT)) {
+    if (pick.h > JUNCTION_HEIGHT) {
       const other = bestJunction(!fromNorth);
       if (other.h < pick.h) {
         fromNorth = !fromNorth;
         pick = other;
       }
     }
-    /** The spur that comes in from one side, junction at `at`. */
-    const spurFrom = (north: boolean, at: { z: number; h: number }): Spur => {
-      const ordered = north ? line.slice().reverse() : line;
-      const sign = north ? 1 : -1;
-      const mainAt = (z: number): Vec => ({ x: roadAt(site, z) - RAIL_OFFSET, z });
-      const junction = mainAt(at.z);
-      const beyond = mainAt(clamp(at.z + sign * 60, site.z0 + 8, site.z0 + (site.shoreX.length - 1) * site.step - 8));
-      const way: Vec[] = [beyond, junction, ...ordered];
-      const points = relaxed(densify(roundedPath(way), SPUR_POINT_STEP), SPUR_MIN_RADIUS, 4);
-      // The spur starts on the main line: its first point is the junction.
-      const trimmed = points.slice(1);
-      // It serves first what lies on the side it comes in from: the mill if that is the mill's side, else the terminal.
-      const serves: ("mill" | "quay" | "terminal")[] = north === millNorth ? ["mill", "quay", "terminal"] : ["terminal", "quay", "mill"];
-      return { id: 0, name: `${names.railroad} spur`, points: trimmed, radius: leastRadius(trimmed), serves, wet: [] };
-    };
     if (pick.h <= JUNCTION_HEIGHT_MAX) {
-      let spur = spurFrom(fromNorth, pick);
-      if (estuary && spur.radius < SPUR_LEAST_RADIUS) {
-        // The other side's junction, if the line stands low enough there and the curve is gentler.
-        const other = bestJunction(!fromNorth);
-        if (other.h <= JUNCTION_HEIGHT_MAX) {
-          const alt = spurFrom(!fromNorth, other);
-          if (alt.radius > spur.radius) spur = alt;
-        }
-      }
-      spurs.push(spur);
+    const ordered = fromNorth ? line.slice().reverse() : line;
+    const sign = fromNorth ? 1 : -1;
+    const zJ = pick.z;
+    const mainAt = (z: number): Vec => ({ x: roadAt(site, z) - RAIL_OFFSET, z });
+    const junction = mainAt(zJ);
+    const beyond = mainAt(clamp(zJ + sign * 60, site.z0 + 8, site.z0 + (site.shoreX.length - 1) * site.step - 8));
+    const way: Vec[] = [beyond, junction, ...ordered];
+    const points = relaxed(densify(roundedPath(way), SPUR_POINT_STEP), SPUR_MIN_RADIUS, 4);
+    // The spur starts on the main line: its first point is the junction.
+    const trimmed = points.slice(1);
+    // It serves first what lies on the side it comes in from: the mill if that is the mill's side, else the terminal.
+    const serves: ("mill" | "quay" | "terminal")[] = fromNorth === millNorth ? ["mill", "quay", "terminal"] : ["terminal", "quay", "mill"];
+    spurs.push({ id: 0, name: `${names.railroad} spur`, points: trimmed, radius: leastRadius(trimmed), serves, wet: [] });
     }
   }
 
@@ -1414,6 +1341,7 @@ export function layoutPort(site: TownSite, history: History, names: TownNames, r
     company: { frame: coFrame, pU: pUc, pV: pVc, streetWidth: wCo },
     fill,
     quay,
+    quays: [quay],
     pierSpots: clearSpots,
     spurs,
     woods,

@@ -95,71 +95,26 @@ export function roadSlope(site: TownSite, zlo: number, zhi: number): number {
   return n < 2 || den === 0 ? 0 : (n * szx - sz * sx) / den;
 }
 
-/** On a coast with an estuary the old plat's cove is on one side of the mouth: its search starts this far from the axis (the mouth is kept clear to `MOUTH_CLEAR`) and reaches this much further, metres. */
+/** Where a bank's cove strip begins, metres from the axis: the beach between the highway and the shore seaward of the narrows (`port/estuary/zones.ts`). */
 export const ESTUARY_COVE_FROM = 105;
-export const ESTUARY_COVE_REACH = 360;
 
-/** The slope and height a grid node must stand within to count as room for the old plat (the land's own rule, `land.ts`: `LAND_SLOPE`, `LAND_MIN_HEIGHT`). */
-const ROOM_SLOPE = 0.14;
-const ROOM_HEIGHT = 0.5;
-
-/** How much buildable ground a side of the river's mouth has to take the old plat: grid nodes (8 m) between the shore and the made ground's reach inland of the highway, within the cove's search band. */
-function coveRoom(site: TownSite, sg: 1 | -1): number {
-  const g = site.ground;
-  const est = site.estuary;
-  if (g === undefined || est === undefined) return 0;
-  let n = 0;
-  for (let iz = 1; iz < g.nz - 1; iz++) {
-    const z = g.z0 + iz * g.step;
-    const d = (z - est.axisZ) * sg;
-    if (d < ESTUARY_COVE_FROM || d > ESTUARY_COVE_FROM + ESTUARY_COVE_REACH + 120) continue;
-    const reach = roadAt(site, z) + site.inland;
-    for (let ix = 1; ix < g.nx - 1; ix++) {
-      const x = g.x0 + ix * g.step;
-      if (x > reach) break;
-      const h = g.h[ix * g.nz + iz] as number;
-      if (h < ROOM_HEIGHT) continue;
-      const dx = ((g.h[(ix + 1) * g.nz + iz] as number) - (g.h[(ix - 1) * g.nz + iz] as number)) / (2 * g.step);
-      const dz = ((g.h[ix * g.nz + iz + 1] as number) - (g.h[ix * g.nz + iz - 1] as number)) / (2 * g.step);
-      if (Math.sqrt(dx * dx + dz * dz) <= ROOM_SLOPE) n++;
-    }
-  }
-  return n;
-}
-
-/**
- * What the history is built on: the highway's own line at the cove, and where the cove's middle is. The cove is where the shore stands furthest inland near the anchor; on a coast with an estuary
- * the anchor is the river's mouth, which the old plat keeps clear of, so the cove is looked for on the side of it (north or south) with the more buildable ground between the shore and the made ground's reach, from
- * `ESTUARY_COVE_FROM` to `ESTUARY_COVE_FROM + ESTUARY_COVE_REACH` metres from the axis, and the highway's line is its own there.
- */
+/** What the history is built on: the highway's own line at the anchor, and where the cove's middle is. */
 export function analyseShore(site: TownSite): ShoreFacts {
-  let zLo = -220;
-  let zHi = 220;
-  if (site.estuary !== undefined) {
-    // The side with the more buildable land between the shore and a little past the highway.
-    const sg: 1 | -1 = coveRoom(site, -1) > coveRoom(site, 1) ? -1 : 1;
-    const a = site.estuary.axisZ + sg * ESTUARY_COVE_FROM;
-    const b = site.estuary.axisZ + sg * (ESTUARY_COVE_FROM + ESTUARY_COVE_REACH);
-    zLo = Math.min(a, b);
-    zHi = Math.max(a, b);
-  }
   let best = -Infinity;
   for (let i = 0; i < site.shoreX.length; i++) {
     const z = site.z0 + i * site.step;
-    if (z >= zLo && z <= zHi && site.shoreX[i]! > best) best = site.shoreX[i]!;
+    if (Math.abs(z) <= 220 && site.shoreX[i]! > best) best = site.shoreX[i]!;
   }
   let lo = Infinity;
   let hi = -Infinity;
   for (let i = 0; i < site.shoreX.length; i++) {
     const z = site.z0 + i * site.step;
-    if (z >= zLo && z <= zHi && site.shoreX[i]! >= best - 25) {
+    if (Math.abs(z) <= 220 && site.shoreX[i]! >= best - 25) {
       lo = Math.min(lo, z);
       hi = Math.max(hi, z);
     }
   }
-  const coveZ = (lo + hi) / 2;
-  const roadZ = site.estuary === undefined ? 0 : coveZ;
-  return { roadBearing: nearestBearing(roadSlope(site, roadZ - 150, roadZ + 150), 1), coveZ };
+  return { roadBearing: nearestBearing(roadSlope(site, -150, 150), 1), coveZ: (lo + hi) / 2 };
 }
 
 /** Does a point stand on land, at least `margin` m inland of the shoreline? */

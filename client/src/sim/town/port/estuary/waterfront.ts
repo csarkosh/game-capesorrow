@@ -46,7 +46,7 @@ export const WATERFRONT = {
   LENGTH_MIN: 450,
   LENGTH_MAX: 600,
   LENGTH_HARD: 650,
-  LENGTH_WANT: 528,
+  LENGTH_WANT: 480,
   /** A bank's run shorter than this cannot hold the downtown's quay. */
   SHORT_RUN: 380,
   /** The road inland nearer the water's edge than this leaves the downtown too little room. */
@@ -164,7 +164,7 @@ export function backEdgeOf(site: TownSite, bank: 1 | -1, back: "road" | "street"
 }
 
 /** The distance of a back limit from the axis at x (a street behind the bank is also held inside the floor's foot). */
-function backAt(site: TownSite, bank: 1 | -1, back: "road" | "street", edge: Edge, x: number): number {
+export function backAt(site: TownSite, bank: 1 | -1, back: "road" | "street", edge: Edge, x: number): number {
   if (back === "road") return lineD(site, bank, "road", x) + edge.offset;
   return Math.min(edge.offset, lineD(site, bank, "foot", x) - 20);
 }

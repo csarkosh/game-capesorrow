@@ -33,6 +33,17 @@ export const SIZING = {
   /** The weight of a tavern among the core's and the dock's building kinds (it was 6 and 25 of about 100 each), and of a tavern's trade in the dock's bays (it was 1.5). */
   TAVERN_CORE: 1.2,
   TAVERN_DOCK: 7,
+  /** On an estuary the downtown's nightlife stands on the front street along the water: the weight of a tavern among the kinds of a lot that faces it, and of one that does not (the dock's keeps its own). */
+  TAVERN_FRONT: 16,
+  TAVERN_BACK: 0.3,
+  /**
+   * The lots of the downtown on an estuary that face the road inland (the rear row of a double-loaded row behind the main street, and a row across the road) are mostly flats: the weights of their kinds, so that
+   * the business doors of the downtown stand near the water (at least 85 percent of them within 120 m of the quay's line) and the nightlife's front street is not matched by a second shopping street at the back.
+   */
+  REAR_APARTMENT: 70,
+  REAR_BOARDING: 10,
+  REAR_SHOP: 12,
+  REAR_OFFICE: 4,
   TAVERN_TRADE_DOCK: 0.7,
   /** The highway strip's weights of a motel and a gas station among the kinds of a strip lot (they were 26 and 24). */
   STRIP_MOTEL: 16,

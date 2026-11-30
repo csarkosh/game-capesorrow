@@ -30,6 +30,9 @@ export const AVENUE_ROADWAY = 12;
 export const AVENUE_WALK = 2;
 /** The highway's roadway, the engine's road bed. */
 export const HIGHWAY_ROADWAY = 11;
+/** The road inland's roadway, the engine's road bed: 11 m, the highway's, in a right of way of the corridor's width. Where shops front it the town lays a sidewalk of `ROUTE_WALK` down each side. */
+export const ROUTE_ROADWAY = 11;
+export const ROUTE_WALK = 3;
 /** The width of a flight of public steps, metres. */
 export const STAIR_WIDTH = 3.5;
 /** An alley's width, all of it gravel. */
@@ -50,6 +53,8 @@ export function wayOf(kind: StreetKind, width: number, shops = false): { roadway
     }
     case "stair":
       return { roadway: Math.min(STAIR_WIDTH, width), walk: 0 };
+    case "route":
+      return { roadway: ROUTE_ROADWAY, walk: shops ? ROUTE_WALK : 0 };
     case "alley":
     case "wharf":
     case "rail":

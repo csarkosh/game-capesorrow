@@ -39,6 +39,8 @@ export type SvgOptions = {
   readonly props?: boolean;
   /** Draw the estuary's zones and the downtown's waterfront record over the estuary (the page's `&zones=1`). */
   readonly zones?: EstuaryZones;
+  /** Show only this box of the plan's frame (a close crop), `metresPerPixel` to a pixel (the width follows); with it the drawing is made for a picture beside another at the same scale. */
+  readonly crop?: { readonly x0: number; readonly z0: number; readonly x1: number; readonly z1: number; readonly metresPerPixel: number };
 };
 
 /** How a unit's frontage is drawn, by its state. */
@@ -138,6 +140,7 @@ export const DISTRICT_FILL: Record<District, string> = {
 
 export const STREET_STROKE: Record<StreetKind, string> = {
   highway: "#9a8d72",
+  route: "#9a8d72",
   avenue: "#6d7378",
   main: "#7d8084",
   street: "#4a4e52",
@@ -410,8 +413,11 @@ export function planSvg(plan: TownPlan, site: TownSite, options: SvgOptions = {}
   const poly = (ps: readonly { x: number; z: number }[]): string => ps.map(pt).join(" ");
   const out: string[] = [];
   const M = Math.max(W, H);
-  const box = options.square ? `${f((W - M) / 2)} ${f((H - M) / 2)} ${f(M)} ${f(M)}` : `0 0 ${f(W)} ${f(H)}`;
-  out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" width="${px}" height="${options.square ? px : pxH}" font-family="ui-monospace, monospace">`);
+  const cr = options.crop;
+  const box = cr !== undefined ? `${f(X(cr.x0))} ${f(Y(cr.z1))} ${f(cr.x1 - cr.x0)} ${f(cr.z1 - cr.z0)}` : options.square ? `${f((W - M) / 2)} ${f((H - M) / 2)} ${f(M)} ${f(M)}` : `0 0 ${f(W)} ${f(H)}`;
+  const outW = cr !== undefined ? Math.round((cr.x1 - cr.x0) / cr.metresPerPixel) : px;
+  const outH = cr !== undefined ? Math.round((cr.z1 - cr.z0) / cr.metresPerPixel) : options.square ? px : pxH;
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" width="${outW}" height="${outH}" font-family="ui-monospace, monospace">`);
   out.push(`<title>${esc(plan.name)}</title>`);
   out.push(
     `<defs><pattern id="vacant" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="3" fill="#2a2a2e"/><line x1="0" y1="0" x2="0" y2="3" stroke="#e8c050" stroke-width="1.2"/></pattern>` +

@@ -26,7 +26,7 @@ export function ensureMunicipal(downtown: readonly number[], lots: Lot[], buildi
 const LODGING: readonly Trade[] = ["hotel", "motel", "inn"];
 
 /** Finds the four places in the finished plan: the first open unit of the trade in the downtown (the landmark hotel first, then a hotel, then a motel or the inn; a tavern building for the bar), the municipal building as the office. */
-export function placesOf(downtown: readonly number[], lots: readonly Lot[], buildings: readonly Building[], uses: readonly BuildingUse[], landmarks: readonly Landmark[]): Places {
+export function placesOf(downtown: readonly number[], lots: readonly Lot[], buildings: readonly Building[], uses: readonly BuildingUse[], landmarks: readonly Landmark[], seaward?: { readonly x: number; readonly z: number }): Places {
   const find = (trades: readonly Trade[], prefer: (b: Building) => number): Place => {
     let best: { place: Place; score: number } | null = null;
     for (const use of uses) {
@@ -47,7 +47,8 @@ export function placesOf(downtown: readonly number[], lots: readonly Lot[], buil
   return {
     office: { building: hall.building, unit: null, door: { s: Math.round(((uses[hall.building]!.frame?.width ?? 0) / 2) * 100) / 100, width: MUNICIPAL_DOOR_WIDTH } },
     lodging: find(LODGING, (b) => (hotel.includes(b.id) ? 2 : b.kind === "hotel" ? 1 : 0)),
-    bar: find(["tavern"], (b) => (b.kind === "tavern" ? 1 : 0)),
+    // On an estuary the bar is one of the front street's: a tavern whose front looks toward the water is preferred.
+    bar: find(["tavern"], (b) => (b.kind === "tavern" ? 1 : 0) + (seaward !== undefined && b.front !== null && b.front.x * seaward.x + b.front.z * seaward.z > 0.5 ? 2 : 0)),
     cafe: find(["cafe"], () => 0),
   };
 }

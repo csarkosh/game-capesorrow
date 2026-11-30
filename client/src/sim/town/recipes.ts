@@ -14,6 +14,7 @@ import type { Block, Building, BuildingUse, Deck, District, Gap, Harbour, Histor
 import type { BlockMeta, Layout } from "./port/layout.js";
 import { makeHistory } from "./port/history.js";
 import { layoutPort } from "./port/layout.js";
+import { layoutEstuaryPort } from "./port/estuary/layout.js";
 import { buildPort } from "./port/buildings.js";
 import { portDecks } from "./port/decks.js";
 import { planHarbour, type HarbourOut } from "./port/harbour.js";
@@ -21,6 +22,9 @@ import { bindLandmarks, planLandmarks, spawnAt } from "./port/landmarks.js";
 import { LOT_RULES } from "./port/rules.js";
 import { planUses } from "./port/business/index.js";
 import type { BizInput } from "./port/business/ctx.js";
+
+/** The lot widths of a downtown on an estuary, metres: 25, 30 and 40 ft. */
+const DOWNTOWN_WIDTHS: readonly number[] = [7.62, 7.62, 9.14, 9.14, 12.19];
 
 export type Streams = {
   readonly history: Rng;
@@ -56,12 +60,18 @@ export type Recipe = {
 
 const PORT: Recipe = {
   history: makeHistory,
-  layout: (site, history, names, s) => layoutPort(site, history, names, s.plats, s.streets, s.strip),
+  layout: (site, history, names, s) => (site.estuary === undefined ? layoutPort(site, history, names, s.plats, s.streets, s.strip) : layoutEstuaryPort(site, history, names, s.plats, s.streets, s.strip)),
   landmarkPlan: (site, layout, history, rng) => {
     const p = planLandmarks(site, layout, history, rng);
     return { reservations: p.reservations };
   },
-  lotRule: (block) => LOT_RULES[block.district],
+  lotRule: (block, meta) => {
+    const rule0 = LOT_RULES[block.district];
+    // The downtown of an estuary is built on 25 and 30 ft lots (a 40 ft one now and then, the 50 ft held to 40): its fronts are many and narrow.
+    const rule = meta.along === "u" && (block.district === "core" || block.district === "dock") ? { ...rule0, widths: DOWNTOWN_WIDTHS } : rule0;
+    // A single-loaded row of the downtown on an estuary: one row of lots, facing the street at its low side (the main street, or the road inland).
+    return meta.single === true ? { ...rule, rows: 1, alley: false, face: "lo" } : rule;
+  },
   buildings: buildPort,
   bindLandmarks,
   spawn: spawnAt,

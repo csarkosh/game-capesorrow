@@ -195,12 +195,19 @@ export const CLEARING_TUNABLES: Readonly<Record<string, number>> = {
 export function townKeepD(u: number, uDz: number, z: number, seed: number): { v: number; dx: number; dz: number } {
   if (readingSite()) return townKeepDFull(u, uDz, z, seed);
   reachFor(seed);
-  const box = reachBox;
   // Outside the town's reach the bands are all kept: the along-shore coordinate first, which needs no second coast frame.
   const zr = z - COVE_Z;
-  if (zr < box.z0 || zr > box.z1) return UNIT_KEEP;
+  const boxes = reachBoxes;
+  let near = false;
+  for (let i = 0; i < boxes.length && !near; i++) near = !(zr < (boxes[i] as TownReach).z0 || zr > (boxes[i] as TownReach).z1);
+  if (!near) return UNIT_KEEP;
   const xf = roadCentreX(seed, z) + u - reachAx;
-  if (xf < box.x0 || xf > box.x1) return UNIT_KEEP;
+  let inside = false;
+  for (let i = 0; i < boxes.length && !inside; i++) {
+    const box = boxes[i] as TownReach;
+    inside = !(zr < box.z0 || zr > box.z1 || xf < box.x0 || xf > box.x1);
+  }
+  if (!inside) return UNIT_KEEP;
   return townKeepDFull(u, uDz, z, seed);
 }
 
@@ -356,9 +363,16 @@ export type TownReach = { readonly x0: number; readonly z0: number; readonly x1:
 export const REACH_SLACK = 1;
 
 const REACHES = new WeakMap<TownPlan, TownReach>();
+const REACH_BOXES = new WeakMap<TownPlan, readonly TownReach[]>();
 
 /** A reach that holds every point: the early answer never given. */
 const EVERYWHERE: TownReach = Object.freeze({ x0: -Infinity, z0: -Infinity, x1: Infinity, z1: Infinity });
+
+/**
+ * The farthest any stage of the overlay says anything from the plan's own things, metres: the cover's window (blocks, the quay and the spur hold `COVER_HOLD` and fade over `COVER_FADE`) and a cell of its grid.
+ * Every other stage's margin (the fill's bank, the street field's trough, the clearing's `REACH` and the roads' keep) is less.
+ */
+export const REACH_MARGIN = COVER_HOLD + COVER_FADE + 24;
 
 /**
  * The rectangle of the plan's frame outside which no stage of the town's overlay has anything to say, found once per plan from the
@@ -367,6 +381,9 @@ const EVERYWHERE: TownReach = Object.freeze({ x0: -Infinity, z0: -Infinity, x1: 
  * aprons, buildings, streets, roads out and their destinations, with `REACH`) and the roads' boxes for the cliff bands, grown by
  * `REACH_SLACK`. Outside it every stage reaches its "nothing here" by the tests it makes today: no grid cell, the quay out of reach,
  * outside the fill's box, no road's box. A quay of no length (whose window is not a number anywhere) gives a reach of everywhere.
+ *
+ * This is the bounding box of `townReachBoxesOf`, which is what the hooks ask: a town on both banks of a river's estuary is two clusters a valley's width apart, and the
+ * box round both would be most of a square kilometre of nothing.
  */
 export function townReachOf(plan: TownPlan): TownReach {
   const hit = REACHES.get(plan);
@@ -402,30 +419,99 @@ export function townReachOf(plan: TownPlan): TownReach {
   return reach;
 }
 
+/**
+ * The town's reach as a union of boxes: the plan's own things (blocks, fill, streets other than the highway, roads out, each quay, the spur) in boxes of their own, boxes less than `REACH_MARGIN` apart
+ * joined into one, each cluster's box grown by `REACH_MARGIN` and `REACH_SLACK` (no stage says anything farther than `REACH_MARGIN` from what it is made of). Every box lies within `townReachOf`'s.
+ * A town on a coast that is one piece is one box; a town on both banks of an estuary is the cove strip and each bank's, a valley's width apart.
+ */
+export function townReachBoxesOf(plan: TownPlan): readonly TownReach[] {
+  const hit = REACH_BOXES.get(plan);
+  if (hit !== undefined) return hit;
+  const whole = townReachOf(plan);
+  if (!(Number.isFinite(whole.x0) && Number.isFinite(whole.x1) && Number.isFinite(whole.z0) && Number.isFinite(whole.z1))) {
+    const one: readonly TownReach[] = [whole];
+    REACH_BOXES.set(plan, one);
+    return one;
+  }
+  type Box = { x0: number; z0: number; x1: number; z1: number };
+  const items: Box[] = [];
+  const poly = (pts: readonly { x: number; z: number }[], pad: number): void => {
+    if (pts.length === 0) return;
+    let x0 = Infinity;
+    let z0 = Infinity;
+    let x1 = -Infinity;
+    let z1 = -Infinity;
+    for (const p of pts) {
+      x0 = Math.min(x0, p.x);
+      z0 = Math.min(z0, p.z);
+      x1 = Math.max(x1, p.x);
+      z1 = Math.max(z1, p.z);
+    }
+    items.push({ x0: x0 - pad, z0: z0 - pad, x1: x1 + pad, z1: z1 + pad });
+  };
+  for (const bl of plan.blocks) poly(bl.polygon, 0);
+  for (const f of plan.fill) poly(f.polygon, QUAY_BANK);
+  for (const st of plan.streets) if (st.kind !== "highway") poly([st.a, st.b], st.width / 2);
+  for (const q of plan.quays) poly([q.a, q.b], 0);
+  poly(plan.quay.wet.flatMap((w) => [w.a, w.b]), 0);
+  for (const sp of plan.rail.spurs) poly(sp.points, 0);
+  const roads = roadBoxesOf(plan);
+  for (let k = 0; k < roads.length; k++) items.push(roads[k] as RoadBox);
+  // Joined while two boxes are within `REACH_MARGIN` of each other.
+  let boxes: Box[] = items;
+  for (let again = true; again; ) {
+    again = false;
+    const out: Box[] = [];
+    for (const b of boxes) {
+      let merged = false;
+      for (let i = 0; i < out.length && !merged; i++) {
+        const o = out[i] as Box;
+        if (b.x0 > o.x1 + REACH_MARGIN || o.x0 > b.x1 + REACH_MARGIN || b.z0 > o.z1 + REACH_MARGIN || o.z0 > b.z1 + REACH_MARGIN) continue;
+        out[i] = { x0: Math.min(o.x0, b.x0), z0: Math.min(o.z0, b.z0), x1: Math.max(o.x1, b.x1), z1: Math.max(o.z1, b.z1) };
+        merged = true;
+        again = true;
+      }
+      if (!merged) out.push(b);
+    }
+    boxes = out;
+  }
+  const reach: TownReach[] = boxes.map((b) => ({
+    x0: Math.max(whole.x0, b.x0 - REACH_MARGIN - REACH_SLACK),
+    z0: Math.max(whole.z0, b.z0 - REACH_MARGIN - REACH_SLACK),
+    x1: Math.min(whole.x1, b.x1 + REACH_MARGIN + REACH_SLACK),
+    z1: Math.min(whole.z1, b.z1 + REACH_MARGIN + REACH_SLACK),
+  }));
+  REACH_BOXES.set(plan, reach);
+  return reach;
+}
+
 /** The seed last asked about, with its plan's anchor and reach: one world is asked millions of times in a row. */
 let reachSeed = Number.NaN;
 let reachPlan: TownPlan | null = null;
 let reachAx = 0;
-let reachBox: TownReach = EVERYWHERE;
+let reachBoxes: readonly TownReach[] = [EVERYWHERE];
 
-/** Sets `reachAx` and `reachBox` for a seed. */
+/** Sets `reachAx` and `reachBoxes` for a seed. */
 function reachFor(seed: number): void {
   if (seed !== reachSeed || reachPlan === null) {
     const plan = planFor(seed);
     reachAx = siteFor(seed).anchor.x;
-    reachBox = townReachOf(plan);
+    reachBoxes = townReachBoxesOf(plan);
     reachPlan = plan;
     reachSeed = seed;
   }
 }
 
-/** Whether a world point lies outside the town's reach (`townReachOf`), where every stage of the overlay but the railroad's says nothing. */
+/** Whether a world point lies outside the town's reach (`townReachBoxesOf`), where every stage of the overlay but the railroad's says nothing. */
 export function beyondTown(seed: number, x: number, z: number): boolean {
   reachFor(seed);
-  const box = reachBox;
   const xf = x - reachAx;
   const zr = z - COVE_Z;
-  return xf < box.x0 || xf > box.x1 || zr < box.z0 || zr > box.z1;
+  for (let i = 0; i < reachBoxes.length; i++) {
+    const box = reachBoxes[i] as TownReach;
+    if (!(xf < box.x0 || xf > box.x1 || zr < box.z0 || zr > box.z1)) return false;
+  }
+  return true;
 }
 
 /** How much the town covers a world point, 0 to 1: the plan's cover (its blocks and the quay) united with the plan's fill, its bank included. */

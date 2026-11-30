@@ -186,18 +186,19 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
     return { era: dec(y), material: y < 1895 && chance(rng, 0.5) ? "wood" : "brick" };
   };
 
-  const kindFor = (district: string, m: BlockMeta, lotW: number): BuildingKind => {
+  const kindFor = (district: string, m: BlockMeta, lotW: number, faceFront: boolean, faceRear: boolean): BuildingKind => {
     const cannery = history.founding.purpose === "cannery";
     switch (district) {
       case "core": {
         // The downtown's blocks: shops, offices and taverns, and a few apartments; in an outer block (`m.edge`) more apartments and boarding houses, and no house, garage or gas station anywhere in it.
         const room = lotW >= 12;
+        if (faceRear) return weighted<BuildingKind>(rng, [["apartment", lotW >= 8 ? SIZING.REAR_APARTMENT : 0], ["boarding house", SIZING.REAR_BOARDING], ["storefront", SIZING.REAR_SHOP], ["office", SIZING.REAR_OFFICE]]);
         return m.edge
           ? weighted<BuildingKind>(rng, [["storefront", SIZING.DT_EDGE_SHOP], ["tavern", SIZING.TAVERN_CORE], ["office", 3], ["boarding house", SIZING.DT_EDGE_BOARDING], ["apartment", room ? SIZING.DT_EDGE_APARTMENT : 0]])
-          : weighted<BuildingKind>(rng, [["storefront", 78], ["tavern", SIZING.TAVERN_CORE], ["office", 4], ["storefront", 8], ["boarding house", SIZING.DT_BOARDING], ["apartment", room ? SIZING.DT_CORE_APARTMENT : 0]]);
+          : weighted<BuildingKind>(rng, [["storefront", 78], ["tavern", m.front === undefined ? SIZING.TAVERN_CORE : faceFront ? SIZING.TAVERN_FRONT : SIZING.TAVERN_BACK], ["office", 4], ["storefront", 8], ["boarding house", SIZING.DT_BOARDING], ["apartment", room ? SIZING.DT_CORE_APARTMENT : 0]]);
       }
       case "dock":
-        return weighted<BuildingKind>(rng, [["tavern", SIZING.TAVERN_DOCK], ["boarding house", 9], ["storefront", 25], ["warehouse", 2], ["cannery", cannery ? 14 : 1]]);
+        return weighted<BuildingKind>(rng, [["tavern", m.front === undefined || faceFront ? SIZING.TAVERN_DOCK : SIZING.TAVERN_BACK], ["boarding house", 9], ["storefront", 25], ["warehouse", 2], ["cannery", cannery ? 14 : 1]]);
       case "waterfront":
         return weighted<BuildingKind>(rng, [["port terminal shed", 55], ["warehouse", 30], ["silo", history.port.handles === "grain" ? 25 : 0]]);
       case "mill":
@@ -445,7 +446,9 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
     largestMillLot = best;
   }
 
-  const occupancy = (district: string, kind: string, m: BlockMeta): number => {
+  const occupancy = (district: string, kind: string, m: BlockMeta, faceFront: boolean): number => {
+    // The quay's face on an estuary is a wall of fronts: every lot that faces the front street is built.
+    if (faceFront && (district === "core" || district === "dock")) return 1.5;
     // The public port's terminal is mostly yard: about half its lots are open ground for the cargo (`harbour.ts` fills them).
     if (m.site === "terminal" && district !== "civic") return 0.42;
     switch (district) {
@@ -484,14 +487,18 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
     const D = ext.tb - ext.ta;
     const role = lot.role;
     const district = block.district;
-    const kind: BuildingKind = role ? ROLE_KIND[role]! : lot.id === largestMillLot ? "mill shed" : kindFor(district, m, W);
+    // A lot of the downtown on an estuary faces the front street where its front looks toward the water.
+    const front0 = { x: draft.T.x * draft.frontSign, z: draft.T.z * draft.frontSign };
+    const faceFront = m.front === true && front0.x * layout.quay.seaward.x + front0.z * layout.quay.seaward.z > 0.5;
+    // ... and faces the road inland (the rear row of a double-loaded row 1, or the row across the road) where its front looks away from the water, or it is the row across.
+    const faceRear = m.front !== undefined && ((m.row === 1 && m.single !== true && draft.frontSign === 1) || m.row === 2);
+    const kind: BuildingKind = role ? ROLE_KIND[role]! : lot.id === largestMillLot ? "mill shed" : kindFor(district, m, W, faceFront, faceRear);
     const forced = role !== null || lot.id === largestMillLot;
-    const occ = occupancy(district, kind, m);
+    const occ = occupancy(district, kind, m, faceFront);
     const u = next(rng);
     const alleyPlat = layout.plats.find((p) => p.id === block.plat)?.alley ?? null;
     const want = wantFor(kind, W, D, alleyPlat !== null);
     // A rectangle is refused where the building, with the porch and the addition a house grows, comes within the clearance of a track.
-    const front0 = { x: draft.T.x * draft.frontSign, z: draft.T.z * draft.frontSign };
     const clear = (f: { centre: Vec; halfS: number; halfT: number }): boolean =>
       buildingClear(tracks, footprint(f.centre, draft.swap ? f.halfT : f.halfS, draft.swap ? f.halfS : f.halfT, m.bearing, front0, kind));
     let fit = fitRect(draft, want, clear);
@@ -667,7 +674,8 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
       if (had.length > 0) had[0]!.state = "open";
       else {
         // The dock's shops first (the rough waterfront is where a tavern stands), then the core's.
-        const shop = shopToConvert((d) => (blocks[lots[d.lot]!.block]!.district === "dock" ? 2 : 0) + (d.kind === "storefront" ? 1 : 0));
+        const onFront = (d: Draft): boolean => layout.meta[lots[d.lot]!.block]!.front === true && d.front !== null && d.front.x * layout.quay.seaward.x + d.front.z * layout.quay.seaward.z > 0.5;
+        const shop = shopToConvert((d) => (onFront(d) ? 3 : 0) + (blocks[lots[d.lot]!.block]!.district === "dock" ? 2 : 0) + (d.kind === "storefront" ? 1 : 0));
         if (shop) convert(shop, "tavern", 1);
       }
     }

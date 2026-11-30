@@ -99,7 +99,11 @@ export type Plat = {
   readonly avenue: { readonly line: number; readonly width: number } | null;
 };
 
-export type StreetKind = "highway" | "avenue" | "main" | "street" | "alley" | "wharf" | "rail" | "stair";
+/**
+ * What a street is. `route` is the road inland of a river's estuary, the engine's own road laid in the plan as the downtown's back street: its polyline is the engine's stations, it is never cut back
+ * (`ends.ts`, `trim.ts`), its grade is the engine's (the ground is not cut for it) and town streets meet it as ordinary junctions that stop for it.
+ */
+export type StreetKind = "highway" | "avenue" | "main" | "street" | "alley" | "wharf" | "rail" | "stair" | "route";
 
 export type Street = {
   readonly id: number;
@@ -1066,8 +1070,10 @@ export type TownPlan = {
   readonly props: PlanProps;
   /** The made ground the old plat stands on: convex counter-clockwise polygons between the quay and the natural shore. */
   readonly fill: readonly { readonly polygon: Poly }[];
-  /** The quay: the straight edge of the made ground along the old plat, seaward of it the harbour. */
+  /** The quay: the straight edge of the made ground along the old plat, seaward of it the harbour. It is `quays[0]`. */
   readonly quay: Quay;
+  /** Every quay: the downtown's first, then (on a river's estuary) the terminal's berth as a record. */
+  readonly quays: readonly Quay[];
   /** Every deck a person can walk on over the water: aprons, piers, the wharf, sheds' platforms, floats and gangways. */
   readonly decks: readonly Deck[];
   /** The boat basin, boats, pilings, the mill's water, the terminal's yard and barge, and the lights. */

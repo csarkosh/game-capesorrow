@@ -97,7 +97,7 @@ export function cellKey(cx: number, cz: number): number {
   return (cx + 4096) * 8192 + (cz + 4096);
 }
 
-const CLASS_OF: Record<StreetKind, number> = { highway: HIGHWAY, avenue: AVENUE, main: MAIN, street: STREET, alley: ALLEY, wharf: WHARF, rail: RAIL, stair: STAIR };
+const CLASS_OF: Record<StreetKind, number> = { highway: HIGHWAY, avenue: AVENUE, main: MAIN, street: STREET, alley: ALLEY, wharf: WHARF, rail: RAIL, stair: STAIR, route: HIGHWAY };
 
 const DATA = new Map<number, MapData>();
 
