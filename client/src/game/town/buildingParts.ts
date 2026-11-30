@@ -28,6 +28,7 @@ import type { Surface } from "./townSurface.js";
 import type { Detail, TownGround } from "./townTypes.js";
 import { footprintPoints, footprintTaken, noteHouse, takeSpots, type HouseSeam } from "./houseSeam.js";
 import { hasPorch } from "./windowNight.js";
+import { worksParts } from "./buildingWorks.js";
 
 export type PartsIn = {
   readonly g: TownGround;
@@ -609,6 +610,8 @@ export function porticoAt(b: Building, role: LandmarkRole | null, hasXf: boolean
 
 function kindParts(i: PartsIn, full: boolean, role: LandmarkRole | null): void {
   const { b, out, refs, frontAt } = i;
+  // The working port's own (an ice house's tower and chute, a net shed's racks, a transit shed's doors): what a trade puts on its building.
+  worksParts(i, full);
   const front = refs[frontAt] as WallRef;
   switch (b.kind) {
     case "gas station": gasStation(i); break;

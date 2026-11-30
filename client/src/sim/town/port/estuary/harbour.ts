@@ -25,12 +25,10 @@ import { groundAt } from "../../site.js";
 import type {
   Barge, Boat, BoatKind, BoatState, Burner, CargoKind, Deck, FloatingLog, Harbour, HistoryEvent, Jetty, Light, LogPond, Pad, Piling, PilingField, Ship, SiteMark, Slip, Terminal, TravelLift, YardItem,
 } from "../../types.js";
-import { BEAM_OF, BOAT_NAMES, DRAFT_OF, FINGER_WIDTH, FLOAT_DEPTH, FLOAT_OFFSET, FLOAT_WIDTH, GANGWAY_WIDTH, KEEL_CLEARANCE, LENGTH_OF, SLIP_CLASSES, harbourBoats, type HarbourInput, type HarbourOut, type SlipClass } from "../harbour.js";
+import { FINGER_WIDTH, FLOAT_DEPTH, FLOAT_OFFSET, FLOAT_WIDTH, GANGWAY_WIDTH, KEEL_CLEARANCE, SLIP_CLASSES, harbourBoats, type HarbourInput, type HarbourOut, type SlipClass } from "../harbour.js";
 import { waterD, zOf } from "./bank.js";
 import { waterDepthAt, type Dock, type FloatReach } from "./docks.js";
 import { ZONES, portRoadD } from "./zones.js";
-
-void BOAT_NAMES;
 
 /** A pose in the water. */
 type Pose = { x: number; z: number; heading: Vec };
@@ -219,7 +217,6 @@ export function planEstuaryHarbour(input: HarbourInput, rng: Rng): HarbourOut {
     const bank = reach.bank;
     const marina = reach.use === "marina";
     const { T, S, origin, len, err } = lineOf(bank, xa, xb);
-    if (process.env.DBG_H) process.stderr.write(`chunk ${reach.use} ${xa.toFixed(0)}-${xb.toFixed(0)} err ${err.toFixed(2)}\n`);
     if (err > E.EDGE_ERR) continue;
     const at = (s: number, off: number): Vec => ({ x: origin.x + T.x * s + S.x * off, z: origin.z + T.z * s + S.z * off });
     // The apron: a boardwalk on piles along the bank, the landing of the gangway.
@@ -326,7 +323,6 @@ export function planEstuaryHarbour(input: HarbourInput, rng: Rng): HarbourOut {
       const fx = pc.x + side * (hp.halfWide - 0.2 + E.FUEL_GANGWAY - 0.5 + E.FUEL_WIDTH / 2);
       const gPoly = rectOf({ x: gx, z: pc.z }, { x: 1, z: 0 }, E.FUEL_GANGWAY / 2, GANGWAY_WIDTH / 2);
       const fPoly = rectOf({ x: fx, z: pc.z }, { x: 0, z: 1 }, E.FUEL_LENGTH / 2, E.FUEL_WIDTH / 2);
-      if (false) process.stderr.write(`fuel: pc ${pc.x.toFixed(0)},${pc.z.toFixed(0)} f ${waterOk(fPoly, FLOAT_DEPTH, 0.5)} (off ${offAxis(fPoly)} wet ${wet(fPoly, FLOAT_DEPTH)} clear ${clear(fPoly, 0.5)}) g wet ${wet(gPoly, 0.3)} off ${offAxis(gPoly)} clear ${clear(gPoly, 0.3)}\n`);
       // (The gangway lies against the pier's own deck, so it is not tested against the decks.)
       if (waterOk(fPoly, FLOAT_DEPTH, 0.5) && wet(gPoly, 0.3) && offAxis(gPoly)) {
         // A gangway runs from its high end at `-halfAlong` along its axis: the axis points from the pier to the float.
@@ -417,7 +413,8 @@ export function planEstuaryHarbour(input: HarbourInput, rng: Rng): HarbourOut {
   // ---- The terminal: its berth's apron is the quay's; the yard, the elevator and the spout, the ship, the barge and the tug.
   const tm = zones.terminal;
   const berthQuay = layout.quays.length > 1 ? layout.quays[1]! : null;
-  const idle = chance(rng, 0.12 + vacant * 0.6);
+  // (The main port of the world is mostly busy: a terminal stands idle now and then, more likely where the history left the town emptier (its vacancy capped at a quarter: the downtown is kept busy).)
+  const idle = chance(rng, 0.03 + Math.min(vacant, 0.25) * 0.3);
   const yard: YardItem[] = [];
   const yardTaken: Poly[] = [];
   let barge: Barge | null = null;
@@ -944,6 +941,3 @@ export function planEstuaryHarbour(input: HarbourInput, rng: Rng): HarbourOut {
 }
 
 export type { BoatKind, BoatState, Pose };
-void BEAM_OF;
-void DRAFT_OF;
-void LENGTH_OF;

@@ -21,7 +21,7 @@ import { propsGeometry } from "./props/index.js";
 import { endsGeometry } from "./endsGeometry.js";
 import { groundGeometry } from "./groundGeometry.js";
 import { yardGeometry } from "./yardGeometry.js";
-import { boatsGeometry, lightGeometry, millGeometry, pilingGeometry, terminalGeometry } from "./harbourGeometry.js";
+import { boatsGeometry, fixturesGeometry, lightGeometry, millGeometry, pilingGeometry, terminalGeometry } from "./harbourGeometry.js";
 import { MeshBuilder, type MeshArrays } from "./meshBuilder.js";
 import { deckGeometryAll, railGeometry, wharfGeometry } from "./pileGeometry.js";
 import { quayGeometry } from "./quayGeometry.js";
@@ -134,6 +134,7 @@ export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; 
   yield;
   millGeometry(g, sinks.solid);
   terminalGeometry(g, sinks.solid);
+  fixturesGeometry(g, sinks.solid);
   lightGeometry(g, sinks.solid);
   yield;
 

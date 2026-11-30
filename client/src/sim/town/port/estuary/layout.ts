@@ -54,8 +54,8 @@ export const ESTUARY_LAYOUT = {
   NEAR_EXTRA: 0.5,
   /** The fill along the quay runs on this far past the ends of its streets, metres. */
   FILL_END: 8,
-  /** The way to a dock's landing: its width, and the shortest worth laying. */
-  DOCK_ROAD_WIDTH: 12,
+  /** The way to a dock's landing: it stops this far short of the pier's foot (its made end is clear of the deck), and the shortest worth laying. */
+  DOCK_ROAD_STOP: 9,
   DOCK_ROAD_LEAST: 24,
   /** The industrial blocks behind the terminal: how many, and how far from the yard's rectangle the farthest corner of one may stand. */
   INDUSTRIAL_BLOCKS: 3,
@@ -608,10 +608,10 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     if (dk.use === "coast guard") continue;
     if (dk.bank === roadBank) {
       const from = routeAt(dk.x);
-      if (dist(from, dk.landing) >= E.DOCK_ROAD_LEAST) portRoad.push({ a: from, b: dk.landing, width: E.DOCK_ROAD_WIDTH, kind: "street", plat: "old", name: DOCK_ROAD[dk.use], whole: true });
+      if (dist(from, dk.landing) >= E.DOCK_ROAD_LEAST) portRoad.push({ a: from, b: lerpVec(dk.landing, from, E.DOCK_ROAD_STOP / dist(from, dk.landing)), width: WF.cross, kind: "street", plat: "old", name: DOCK_ROAD[dk.use], whole: true });
     } else if (zn.portRoad.bank === dk.bank && zn.portRoad.line.line === "axis") {
       const from = { x: dk.x, z: zOf(site, dk.bank, portRoadD(site, zn.portRoad, dk.x)) };
-      if (dist(from, dk.landing) >= E.DOCK_ROAD_LEAST) portRoad.push({ a: from, b: dk.landing, width: E.DOCK_ROAD_WIDTH, kind: "street", plat: "company", name: DOCK_ROAD[dk.use], whole: true });
+      if (dist(from, dk.landing) >= E.DOCK_ROAD_LEAST) portRoad.push({ a: from, b: lerpVec(dk.landing, from, E.DOCK_ROAD_STOP / dist(from, dk.landing)), width: WF.cross, kind: "street", plat: "company", name: DOCK_ROAD[dk.use], whole: true });
     }
   }
   // The town bridge's landings: on each bank a street runs to the landing from the road inland (or, on the industrial bank, the port road; on a downtown bank with no road, the back street, run on), with no block, lot or house in its right of way. The span is not built.

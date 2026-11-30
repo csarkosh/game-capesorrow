@@ -112,8 +112,8 @@ describe("the town's buildings as walls", () => {
       const plan = planFor(seed);
       const ids = new Set(townSolids(seed).ids);
       for (const b of plan.buildings) expect(ids.has(b.id), `${seed} building ${b.id} ${b.kind}`).toBe(b.kind !== "pier");
-      // What stands on piles is only the piers and the terminal's and cannery's sheds.
-      for (const b of plan.buildings.filter((q) => q.lot === -1)) expect(["pier", "port terminal shed", "cannery"]).toContain(b.kind);
+      // What stands on piles is the piers and the sheds of the docks (the fish plant, ice house, net sheds, boat shed, harbour office, and the terminal's).
+      for (const b of plan.buildings.filter((q) => q.lot === -1)) expect(["pier", "port terminal shed", "cannery", "ice house", "net shed", "boat shed", "harbour office"]).toContain(b.kind);
     }
   });
 

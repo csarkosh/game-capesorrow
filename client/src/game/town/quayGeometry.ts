@@ -34,14 +34,14 @@ export const BOLLARD_STEP = 15;
 const UP: Vec3 = [0, 1, 0];
 
 /** The pieces of a wet stretch that are not under a deck leaving the quay, as intervals along the stretch (metres from its `a`). */
-export function freePieces(g: TownGround, a: { x: number; z: number }, b: { x: number; z: number }): [number, number][] {
+export function freePieces(g: TownGround, a: { x: number; z: number }, b: { x: number; z: number }, seaward = g.plan.quay.seaward): [number, number][] {
   const ax = g.anchor.x + a.x;
   const az = g.anchor.z + a.z;
   const len = Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z));
   const tx = (b.x - a.x) / len;
   const tz = (b.z - a.z) / len;
-  const sx = g.plan.quay.seaward.x;
-  const sz = g.plan.quay.seaward.z;
+  const sx = seaward.x;
+  const sz = seaward.z;
   let pieces: [number, number][] = [[0, len]];
   for (const d of g.plan.decks) {
     if (d.kind !== "pier" && d.kind !== "wharf" && d.kind !== "gangway") continue;
@@ -75,7 +75,11 @@ export function freePieces(g: TownGround, a: { x: number; z: number }, b: { x: n
 
 /** The quay: the apron, the wall and what stands on and against it, along each wet stretch. */
 export function quayGeometry(g: TownGround, solid: Sink, flat: Sink): void {
-  const { quay } = g.plan;
+  // The downtown's quay and, on an estuary, the terminal's berth: each its own wet stretches, seaward and wall.
+  for (const quay of g.plan.quays) oneQuay(g, solid, flat, quay);
+}
+
+function oneQuay(g: TownGround, solid: Sink, flat: Sink, quay: TownGround["plan"]["quay"]): void {
   const sx = quay.seaward.x;
   const sz = quay.seaward.z;
   const apron = g.plan.decks.find((d) => d.kind === "apron");
@@ -94,7 +98,7 @@ export function quayGeometry(g: TownGround, solid: Sink, flat: Sink): void {
     const tz = (w.b.z - w.a.z) / len;
     const at = (s: number, off: number): [number, number] => [ax + tx * s + sx * off, az + tz * s + sz * off];
     const out: Vec3 = [sx, 0, sz];
-    const pieces = freePieces(g, w.a, w.b);
+    const pieces = freePieces(g, w.a, w.b, quay.seaward);
     for (const [p0, p1] of pieces) {
       const n = Math.max(1, Math.ceil((p1 - p0) / 4));
       for (let i = 0; i < n; i++) {

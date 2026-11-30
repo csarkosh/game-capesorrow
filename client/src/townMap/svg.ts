@@ -172,6 +172,14 @@ const KIND_FILL: Partial<Record<BuildingKind, string>> & { default: string } = {
   "fire hall": "#e05050",
   "shake mill": "#c09060",
   junkyard: "#8a8078",
+  "ice house": "#bfe8ff",
+  "net shed": "#4ac8a0",
+  "boat shed": "#4a90d0",
+  "harbour office": "#ffd060",
+  "freight depot": "#d0a060",
+  "machine shop": "#c8704a",
+  "marine supply": "#60d0c0",
+  substation: "#f0e040",
   "big-box store": "#c05088",
   church: "#f4f4f4",
   school: "#78a8f0",
@@ -357,8 +365,59 @@ function harbourSvg(plan: TownPlan, out: string[], X: (x: number) => number, Y: 
     const fill = b.state === "working" ? (BOAT_FILL[b.kind] ?? "#cccccc") : b.state === "derelict" ? "#7a7066" : "#2a2a2a";
     out.push(`<polygon points="${rect(b, b.heading, b.length / 2, b.beam / 2)}" fill="${fill}" stroke="${b.state === "working" ? "#101010" : "#d04040"}" stroke-width="0.4"/>`);
   }
+  // The working port: the ship, the elevator's gallery, the tanks, the pads and sites kept for the ground and the later stages, the jetties, the fuel float and the travel lifts, each labelled.
+  portSvg(plan, out, X, Y, rect);
   // Lights.
   for (const l of h.lights) out.push(`<circle cx="${X(l.x)}" cy="${Y(l.z)}" r="3" fill="${l.kind === "harbour light" ? "#ffffff" : l.kind === "day beacon" ? "#e04040" : "#ffe070"}" stroke="#101010" stroke-width="0.6"/>`);
+}
+
+/** The parts of the working port drawn over the harbour, and the labels that say what each is. */
+function portSvg(plan: TownPlan, out: string[], X: (x: number) => number, Y: (z: number) => number, rect: (c: { x: number; z: number }, ax: { x: number; z: number }, hA: number, hB: number) => string): void {
+  const h = plan.harbour;
+  const say = (x: number, z: number, text: string, size = 9, fill = "#f4f0e0", anchor = "middle"): void => {
+    out.push(`<text x="${X(x)}" y="${Y(z)}" font-size="${size}" fill="${fill}" stroke="#0c1014" stroke-width="2.2" paint-order="stroke" text-anchor="${anchor}" font-family="sans-serif">${text}</text>`);
+  };
+  // Pads: a level site for the ground, dashed.
+  for (const p of h.pads) {
+    out.push(`<rect x="${X(p.x0)}" y="${Y(p.z1)}" width="${f(p.x1 - p.x0)}" height="${f(p.z1 - p.z0)}" fill="none" stroke="#f0c040" stroke-width="0.9" stroke-dasharray="6 3"/>`);
+    say((p.x0 + p.x1) / 2, p.z0 + (p.z1 - p.z0) * 0.5, `${p.use} pad ${p.level} m`, 8, "#f0c040");
+  }
+  for (const s of h.sites) {
+    out.push(`<rect x="${X(s.x0)}" y="${Y(s.z1)}" width="${f(s.x1 - s.x0)}" height="${f(s.z1 - s.z0)}" fill="#e0a0ff" fill-opacity="0.25" stroke="#e0a0ff" stroke-width="0.8"/>`);
+    say((s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2, `${s.use} site`, 8, "#e8c0ff");
+  }
+  for (const j of h.jetties) out.push(`<line x1="${X(j.root.x)}" y1="${Y(j.root.z)}" x2="${X(j.tip.x)}" y2="${Y(j.tip.z)}" stroke="#b0a090" stroke-width="3" stroke-dasharray="1 2"/>`);
+  for (const t of h.tanks) out.push(`<circle cx="${X(t.x)}" cy="${Y(t.z)}" r="${f(t.halfX)}" fill="#c8c8c0" fill-opacity="0.8" stroke="#202020" stroke-width="0.5"/>`);
+  if (h.tanks.length > 0) {
+    const t = h.tanks[0]!;
+    say(t.x, t.z - 14, "tank farm", 8);
+  }
+  const term = h.terminal;
+  if (term !== null) {
+    if (term.ship !== null) {
+      const sp = term.ship;
+      out.push(`<polygon points="${rect(sp, sp.heading, sp.length / 2, sp.beam / 2)}" fill="#3a4a66" stroke="#f0f0f0" stroke-width="0.8"/>`);
+      say(sp.x, sp.z + 3, sp.kind, 9);
+    }
+    const el = term.yard.find((y) => y.kind === "elevator");
+    if (el !== undefined) {
+      out.push(`<rect x="${X(el.x - el.halfX)}" y="${Y(el.z + el.halfZ)}" width="${f(el.halfX * 2)}" height="${f(el.halfZ * 2)}" fill="#d8d8d0" stroke="#101010" stroke-width="0.8"/>`);
+      if (term.spout !== null) out.push(`<line x1="${X(el.x)}" y1="${Y(el.z)}" x2="${X(term.spout.x)}" y2="${Y(term.spout.z)}" stroke="#f0c040" stroke-width="2.5"/>`);
+      say(el.x, el.z, "elevator", 8, "#101010");
+    }
+    if (term.siding !== null) out.push(`<line x1="${X(term.siding.a.x)}" y1="${Y(term.siding.a.z)}" x2="${X(term.siding.b.x)}" y2="${Y(term.siding.b.z)}" stroke="#ff8040" stroke-width="1.2" stroke-dasharray="8 3"/>`);
+    if (term.berth !== null) say((term.berth.a.x + term.berth.b.x) / 2, term.berth.a.z + (term.berth.a.z > 0 ? 36 : -30), `terminal: ${term.cargo}${term.idle ? " (idle)" : ""}, berth ${Math.round(Math.abs(term.berth.b.x - term.berth.a.x))} m`, 10, "#a8d8ff");
+  }
+  for (const l of h.travelLifts) say(l.x, l.z + 6, "travel lift", 8, "#ffd060");
+  if (h.fuelFloat !== null) say(h.fuelFloat.tank.x, h.fuelFloat.tank.z, "fuel float", 8, "#ff9080");
+  if (h.logPond !== null) say(h.logPond.centre.x, h.logPond.centre.z, h.logPond.working ? "log pond" : "log pond (empty boom)", 9, "#c8a060");
+  // The docks' buildings on piles, by name.
+  const NAMES: Partial<Record<string, string>> = { cannery: "fish plant", "ice house": "ice house", "net shed": "net shed", "boat shed": "boat shed", "harbour office": "office" };
+  for (const b of plan.buildings) {
+    if (b.lot !== -1 || NAMES[b.kind] === undefined) continue;
+    say(b.centre.x + (b.centre.z > 0 ? 0 : 0), b.centre.z + (b.centre.z > 0 ? -12 : 14), NAMES[b.kind] as string, 7, "#ffffff");
+  }
+  for (const d of plan.decks) if (d.kind === "float" && d.halfAlong > 12) say(d.centre.x, d.centre.z + (d.centre.z > 0 ? 6 : -4), "floats", 7, "#e0d0a0");
 }
 
 /** The land's cells as runs along z, by class (buildable, held out, steep, very steep), clipped to the view. */
