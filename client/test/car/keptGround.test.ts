@@ -4,6 +4,7 @@ import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import "../../src/coast.js";
 import { walkGround } from "../../src/sim/car/start.js";
+import { withBridges } from "../../src/sim/town/bridgeDeck.js";
 import { withDecks } from "../../src/sim/town/decks.js";
 import { withTrestles } from "../../src/sim/town/railDeck.js";
 import { townStart } from "../../src/sim/town/start.js";
@@ -28,7 +29,8 @@ function asks(ground: GroundField, x: number, z: number, out: Vec): number[] {
 describe("the walked ground over the engine's kept answers", () => {
   it("answers as the walked ground over a field that keeps none, to the bit, along a drive through the town and out of it", () => {
     const kept = walkGround(SEED);
-    const bare = withTrestles(withDecks(withStreets(createGroundField(SEED, null, true, false), SEED), SEED), SEED);
+    // (The walked ground has the highway's bridge outermost since the bridge is ground: the bare field is wrapped as it is.)
+    const bare = withBridges(withTrestles(withDecks(withStreets(createGroundField(SEED, null, true, false), SEED), SEED), SEED), SEED);
     const start = townStart(SEED);
     const a: Vec = { x: 0, y: 0, z: 0 };
     const b: Vec = { x: 0, y: 0, z: 0 };

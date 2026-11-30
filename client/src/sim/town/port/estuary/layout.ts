@@ -50,6 +50,8 @@ export const ESTUARY_LAYOUT = {
   ROUTE_SLANT: 0.6,
   /** The company's blocks keep this much more clear of their band's near edge, metres. */
   NEAR_EXTRA: 0.5,
+  /** The fill along the quay runs on this far past the ends of its streets, metres. */
+  FILL_END: 8,
   /** The industrial bank's housing (mill housing and the flats behind the terminal) grows from the yard and the mill on a budget of this many blocks and lots. */
   MILL_HOUSING_BLOCKS: 3,
   MILL_HOUSING_LOTS: 30,
@@ -582,6 +584,8 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
         v = Math.max(v, topDistance(site, D, x) + E.FILL_BEYOND_TOP - Math.abs(sg.a.z - axis));
       }
       pts.push({ u: s, v: 0 }, { u: s, v });
+      // The fill runs on past the ends of the quay's streets by `FILL_END`, so that the bank down to the water (the fill's own 6 m edge) begins beyond the front street's end and no street surface is drawn on it.
+      if (sg.kind === "run" && (k === 0 || k === n)) pts.push({ u: k === 0 ? -E.FILL_END : sg.length + E.FILL_END, v: 0 }, { u: k === 0 ? -E.FILL_END : sg.length + E.FILL_END, v });
     }
     const hull = convexHull(pts);
     fill.push({ polygon: orient(hull.map((q) => at(sg, q.u, q.v))) });

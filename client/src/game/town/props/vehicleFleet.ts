@@ -81,20 +81,30 @@ export function placeVehicle(g: TownGround, v: Vehicle, entry: ManifestVehicle):
   // No wheel in the ground: raised by the deepest it sinks under the plane.
   let raise = 0;
   for (const p of pts) raise = Math.max(raise, p.h - (y0 + pitch * p.a + roll * p.c));
-  const oy = y0 + raise;
   const ex = normalize(fx, pitch, fz);
   const ec0 = normalize(lx, roll, lz);
   const ey = normalize(...cross(ec0, ex));
   const ec = cross(ex, ey);
+  // The wheels' contacts at a height of the model's origin: where each wheel is once the model is tilted, and the ground under it there (the tilt moves the wheel off the point the plane was fitted at, which on a steep bank is worth a few millimetres).
+  const contactsAt = (oy: number): { x: number; y: number; z: number; ground: number; i: number }[] =>
+    entry.wheels.map((w, i) => {
+      const a = w.x;
+      const c = -w.z;
+      const px = wx + ex[0] * a + ey[0] * w.y + ec[0] * c;
+      const py = oy + ex[1] * a + ey[1] * w.y + ec[1] * c;
+      const pz = wz + ex[2] * a + ey[2] * w.y + ec[2] * c;
+      return { x: px, y: py, z: pz, ground: groundAt(g, px, pz), i };
+    });
+  let oy = y0 + raise;
+  let contacts = contactsAt(oy);
+  // No wheel in the ground at the tilted places either: raised by the deepest, and read again.
+  let sink = 0;
+  for (const c of contacts) sink = Math.max(sink, c.ground - c.y);
+  if (sink > 0) {
+    oy += sink + 0.001;
+    contacts = contactsAt(oy);
+  }
   const matrix = new Float32Array([ex[0], ex[1], ex[2], 0, ey[0], ey[1], ey[2], 0, ec[0], ec[1], ec[2], 0, wx, oy, wz, 1]);
-  const contacts = entry.wheels.map((w, i) => {
-    const a = w.x;
-    const c = -w.z;
-    const px = wx + ex[0] * a + ey[0] * w.y + ec[0] * c;
-    const py = oy + ex[1] * a + ey[1] * w.y + ec[1] * c;
-    const pz = wz + ex[2] * a + ey[2] * w.y + ec[2] * c;
-    return { x: px, y: py, z: pz, ground: groundAt(g, px, pz), i };
-  });
   const look = vehicleLook(v);
   const data = new Float32Array([look.paint[0], look.paint[1], look.paint[2], look.grime, look.dust, look.moss, look.seed, look.fade, look.rust, look.primer, look.lamp, look.mud]);
   const f = entry.footprint;

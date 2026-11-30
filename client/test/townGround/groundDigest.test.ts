@@ -213,19 +213,19 @@ function digests(): Record<string, string> {
 }
 
 const PINNED: Record<string, string> = {
-  "hooks:1": "413c3262fa913f4f/360000",
-  "hooks:20261121": "62a04fd9ddae22ec/360000",
-  "hooks:6": "29864e759cd4bf1c/360000",
-  "town:1": "6c8c928f1eb77ce0/1876578",
-  "town:20261121": "3659e58813081265/1877358",
-  "town:6": "5fa3a84196f60e5d/1876628",
-  "walked:1": "fdef341552c2fcd0/180000",
-  "walked:20261121": "d20009b186175c00/180000",
-  "walked:6": "ca4260c964ccf932/180000",
+  "hooks:1": "49393da650267768/360000",
+  "hooks:20261121": "995e2decd765bf37/360000",
+  "hooks:6": "ab38fd9ff08ea724/360000",
+  "town:1": "fe4b2b5c69628021/1876578",
+  "town:20261121": "8798be7b6d72e5b6/1877358",
+  "town:6": "d3351d07b3d0262e/1876628",
+  "walked:1": "a5341a0cdb506cbe/180000",
+  "walked:20261121": "805e1beba450b765/180000",
+  "walked:6": "1518c8bd24e65641/180000",
   windows: "89b5a4c96dc02509/800000",
-  "world:1": "5af2168860096609/240000",
-  "world:20261121": "c397fe3141bd0be5/240000",
-  "world:6": "2c3456ac198b2382/240000",
+  "world:1": "680be5afd1d28f56/240000",
+  "world:20261121": "2651ef4bdf46ee84/240000",
+  "world:6": "b6e906bcf4d2135b/240000",
 };
 
 describe("the town's ground", () => {

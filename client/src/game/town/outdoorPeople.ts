@@ -1152,7 +1152,8 @@ export function outdoorPeopleFor(plan: TownPlan, anchor: { readonly x: number; r
   }
 
   // --- Corners.
-  const corners = plan.junctions.filter((j) => j.corners.length > 0 && (j.kind === "four-way" || j.kind === "tee" || j.kind === "skew" || j.kind === "bend"));
+  // (Not at the road inland's junctions: it is the town's back road, 28 m of right of way with no curb return the corner's ramp could stand at.)
+  const corners = plan.junctions.filter((j) => j.corners.length > 0 && (j.kind === "four-way" || j.kind === "tee" || j.kind === "skew" || j.kind === "bend") && !j.legs.some((l) => l.kind === "route"));
   for (const j of corners) {
     const near = blockNear(plan, j.x, j.z, 22);
     if (near === null || !isDowntown(near.block.district)) continue;
