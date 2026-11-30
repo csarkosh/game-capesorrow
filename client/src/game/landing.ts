@@ -209,6 +209,50 @@ export const LANDING_STYLE = `
   }
 `;
 
+/**
+ * The opening's stylesheet (`opening/opening.ts`): the footage over the page, and the readout as style A, film
+ * captions: typewritten lines at the bottom left in the title's cream, the current step marked by a small light in
+ * the title's red, one 2 px bar under them for the whole load. The opening carries it in its own overlay, which
+ * outlives the title page's stylesheet. Opacity is all the opening animates (its fades are transitions set inline),
+ * and the bar moves by a scale, never by its width, so neither costs a layout while the world is built.
+ */
+export const OPENING_STYLE = `
+  .opening {
+    position: fixed; inset: 0; z-index: 40; overflow: hidden; background: #000;
+  }
+  .opening .opening-layer { position: absolute; inset: 0; opacity: 0; }
+  .opening .opening-layer > video, .opening .opening-layer > img {
+    position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0;
+    object-fit: cover; object-position: center; pointer-events: none;
+  }
+  .opening-readout {
+    position: absolute; left: clamp(16px, 4vw, 3rem); bottom: clamp(16px, 7vh, 4.5rem);
+    max-width: calc(100% - 32px); opacity: 0;
+    font-family: "Courier New", Courier, "Nimbus Mono PS", ui-monospace, monospace;
+    font-size: 0.95rem; letter-spacing: 0.04em; color: ${TITLE_CREAM};
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
+  }
+  .opening-line {
+    display: grid; grid-template-columns: 1.1rem minmax(0, 15rem) auto; align-items: center;
+    column-gap: 0.75rem; line-height: 1.75; white-space: nowrap;
+  }
+  .opening-line .light { width: 6px; height: 6px; border-radius: 50%; background: transparent; }
+  .opening-line.now .light { background: ${TITLE_RED}; box-shadow: 0 0 6px rgba(188, 7, 8, 0.85); }
+  .opening-line.done { opacity: 0.7; }
+  .opening-line.waiting { opacity: 0.5; }
+  .opening-line .label, .opening-line .detail { overflow: hidden; text-overflow: ellipsis; }
+  .opening-line .detail { font-variant-numeric: tabular-nums; }
+  .opening-bar { margin-top: 0.7rem; height: 2px; background: rgba(237, 228, 204, 0.2); }
+  .opening-fill {
+    height: 100%; background: ${TITLE_CREAM};
+    transform-origin: left center; transform: scaleX(0); transition: transform 0.3s linear;
+  }
+  @media (max-width: 480px) {
+    .opening-readout { font-size: 0.8rem; right: 16px; }
+    .opening-line { grid-template-columns: 1rem minmax(0, 1fr) auto; column-gap: 0.5rem; }
+  }
+`;
+
 import { renderCredits } from "@csarkosh/engine/game/credits";
 import { openerOf, renderSettings, type Opener } from "@csarkosh/engine/game/settings";
 import type { TierChoice } from "@csarkosh/engine/game/tierChoice";

@@ -100,9 +100,15 @@ describe("the empty game as the page's shell is handed it", () => {
     expect(typeof PORTASHTON_PAGE.scene({ canvas: undefined as never, container: undefined as never, tier: "low" }, { t: null, step: null }, "intro").dispose).toBe("function");
   });
 
-  it("plays nothing before a session and carries nothing into it", () => {
+  it("plays the opening from Play, carrying the title film's frame into the session", () => {
     const page = code("page.ts");
-    for (const line of ["played: () => titleLoop?.stop(),", "carriesToGame: () => false,", "keepOpening: () => undefined,", "openingFor: () => null,", "muteChanged: () => undefined,"]) {
+    for (const line of [
+      "    played() {\n      const from = titleLoop?.handOver() ?? null;\n      opening?.end();\n      opening = makeOpening();\n      opening.play(from);\n    },",
+      "carriesToGame: () => opening !== null && opening.live(),",
+      "keepOpening: () => undefined,",
+      "    openingFor() {\n      if (opening === null || !opening.live()) {\n        opening = makeOpening();\n        opening.play(null, false);\n      }\n      return opening;\n    },",
+      "muteChanged: () => undefined,",
+    ]) {
       expect(page, line).toContain(line);
     }
   });
@@ -112,7 +118,7 @@ describe("the empty game as the page's shell is handed it", () => {
     expect(PORTASHTON_PAGE.away.still()).toBeNull();
     expect(PORTASHTON_PAGE.away.credits()).toEqual(creditsEntries());
     const page = code("page.ts");
-    expect(page).toContain("    turnedAway() {\n      landing = null;\n      titleLoop?.stop();\n    },");
+    expect(page).toContain("    turnedAway() {\n      landing = null;\n      titleLoop?.stop();\n      opening?.end();\n      opening = null;\n      footage?.stop();\n      footage = null;\n    },");
     expect(page).not.toMatch(/\bh\.(renderToken|running|game|paused|roster|shownPage|mute|veil|signals)\b/);
     expect(page).not.toContain("replaceChildren");
     expect(page).not.toMatch(/empty-away|cannot draw the world/);

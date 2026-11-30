@@ -1,14 +1,16 @@
 /**
  * Port Ashton as the page's shell is handed it (`pageGame.ts`): its definition on a page, and its
- * own of the page. Until the game has a world of its own, what Play starts is the engine's empty
- * game (a walkable yard); the page around it is Port Ashton's: a title page with Play, Settings
- * and Credits, and nothing played before a session starts.
+ * own of the page: a title page with Play, Settings and Credits, and the opening Play starts
+ * (`game/opening/opening.ts`), which carries the title film into the game under a readout of the load.
  */
+import { registerGameWorker } from "@csarkosh/engine/game/gameWorkerLink";
+import { loadManifestUrl, readLoadManifest } from "@csarkosh/engine/game/loadManifest";
 import { isMode, createModeKeeper } from "@csarkosh/engine/game/modeList";
 import type { LandingShell, PageGame, PageHost, PageSide } from "@csarkosh/engine/game/pageGame";
 import type { Route } from "@csarkosh/engine/game/router";
 import { pageStorage, parseTierOverride } from "@csarkosh/engine/game/tierChoice";
 import { createTitleLoop, titleLoopEnv, type TitleLoop } from "@csarkosh/engine/game/titleLoop";
+import { slowConnection } from "@csarkosh/engine/game/titleLoopModel";
 import type { AmbientAudio } from "@csarkosh/engine/game/ambientAudio";
 import type { GameSoundApi } from "./game/sound.js";
 import { EMPTY_GAME, WALK_MODES, type WalkClient, type WalkHost, type WalkRenderer } from "./game.js";
@@ -16,6 +18,9 @@ import { creditsEntries } from "./game/credits.js";
 import { renderLanding, type LandingHandle, type LandingPanel } from "./game/landing.js";
 import { titleStillUrl, titleVideoUrl } from "./game/titleAssets.js";
 import { landingModel, type LandingInput } from "./game/landingModel.js";
+import { createFootage, openingFootageUrls, type Footage } from "./game/opening/footage.js";
+import { createOpening, domPointer, pageResources, startLoadCheck, type LoadCheck, type PortAshtonOpening, type ResourceFeed } from "./game/opening/opening.js";
+import { OPENING_WORDS } from "./game/opening/openingWords.js";
 import { createStatusLine, type WalkHud } from "./hud.js";
 import { PORTASHTON_IDENTITY } from "./identity.js";
 import { WALK_PROTOCOL } from "./net.js";
@@ -25,8 +30,16 @@ import { createWalkWorld, type WalkState, type WalkWorld, type Walker } from "./
 /** Port Ashton's own of the page: made once by the shell, called at the page's own points. */
 export function createPortAshtonPage(h: PageHost): PageSide {
   let landing: LandingHandle | null = null;
-  /** The film behind the title page, made with the page and stopped at Play. */
+  /** The film behind the title page, made with the page and handed to the opening at Play. */
   let titleLoop: TitleLoop | null = null;
+  /** The load list and the game's service worker, and the page's record of what it fetched: started once, as the first page loads. */
+  let loadCheck: LoadCheck | null = null;
+  let resources: ResourceFeed | null = null;
+  /** The opening's footage, made with the title page so it is fetched before Play; and the opening Play started. */
+  let footage: Footage | null = null;
+  let opening: PortAshtonOpening | null = null;
+  /** The build's base, which the worker is scoped to and the load list's names are under. */
+  const base = import.meta.env.BASE_URL;
   // The mode (`WALK_MODES`), kept the same way as the graphics choice.
   const modeChoice = createModeKeeper(WALK_MODES, pageStorage);
   const currentMode = (): string => modeChoice.mode();
@@ -52,6 +65,46 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     };
   }
 
+  /** Reads the load list, then registers the worker unless the list retires it (`startLoadCheck`). */
+  function check(): LoadCheck {
+    resources ??= pageResources();
+    loadCheck ??= startLoadCheck({
+      manifestUrl: () => loadManifestUrl(document),
+      read: (url) => readLoadManifest(url),
+      register: () => registerGameWorker(base),
+    });
+    return loadCheck;
+  }
+
+  /** Whether this visitor gets the still in place of moving footage, as the title film decides it (`titleLoopEnv`). */
+  function stillOnly(): boolean {
+    try {
+      const env = titleLoopEnv();
+      return env.reducedMotion || slowConnection(env);
+    } catch {
+      return false;
+    }
+  }
+
+  /** The opening, mounted over the page: in the document's body, so the shell's emptying of its container never takes it (or its playing film) out of the page. */
+  function makeOpening(): PortAshtonOpening {
+    const made = createOpening(document.body, {
+      words: OPENING_WORDS,
+      check: check(),
+      footage,
+      stillOnly: stillOnly(),
+      base,
+      page: location.href,
+      storage: pageStorage(),
+      resources: resources ?? pageResources(),
+      pointer: domPointer(document),
+      now: () => performance.now(),
+    });
+    // The footage is the opening's now: the next title page makes its own.
+    footage = null;
+    return made;
+  }
+
   function repaintLanding(): void {
     landing?.setView(landingModel(landingInput()));
   }
@@ -65,9 +118,16 @@ export function createPortAshtonPage(h: PageHost): PageSide {
 
   return {
     showLanding(container: HTMLDivElement, route, shell: LandingShell) {
+      // Back on the title page during a load: the opening it started goes with the session.
+      opening?.end();
+      opening = null;
       // The still goes in first so the page paints above it; the film behind it fetches nothing
       // until the page has loaded, and never on save-data, a slow connection or reduced motion.
       titleLoop = createTitleLoop(container, titleStillUrl(), titleVideoUrl(), titleLoopEnv());
+      // What the opening needs before Play: the load list and the worker, and its footage, fetched once the page has loaded.
+      check();
+      footage?.stop();
+      footage = createFootage(openingFootageUrls(), stillOnly());
       const handle = renderLanding(
         container,
         landingModel(landingInput()),
@@ -107,16 +167,35 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     left() {
       landing = null;
     },
-    // Play was pressed: the film gives its bandwidth up. Nothing else plays before a session starts.
-    played: () => titleLoop?.stop(),
-    carriesToGame: () => false,
+    // Play was pressed, inside its click: the title film hands its frame to the opening, which takes the mouse and
+    // carries the page into the game.
+    played() {
+      const from = titleLoop?.handOver() ?? null;
+      opening?.end();
+      opening = makeOpening();
+      opening.play(from);
+    },
+    carriesToGame: () => opening !== null && opening.live(),
+    // The opening is in the document's body, out of the container the shell empties.
     keepOpening: () => undefined,
-    openingFor: () => null,
+    // The opening Play started; a session no Play on this page started (a follower, a game's own address) gets one too,
+    // which asks for the mouse at its first click.
+    openingFor() {
+      if (opening === null || !opening.live()) {
+        opening = makeOpening();
+        opening.play(null, false);
+      }
+      return opening;
+    },
     muteChanged: () => undefined,
     // A visitor turned away is shown the engine's page; the landing page held goes first.
     turnedAway() {
       landing = null;
       titleLoop?.stop();
+      opening?.end();
+      opening = null;
+      footage?.stop();
+      footage = null;
     },
     mode: currentMode,
     saveMode(next) {

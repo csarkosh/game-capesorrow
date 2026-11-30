@@ -60,9 +60,28 @@ describe("the page side before a title page is up", () => {
     expect(side.mode()).toBe("walk");
   });
 
-  it("plays nothing before a session and carries nothing into it", () => {
+  it("carries nothing into a session before Play, and opens every session with the opening", () => {
+    const doc = installStandInDom();
+    vi.stubGlobal("location", { href: "http://localhost:5174/case/abc", search: "" });
     const side = createPortAshtonPage(fakeHost().host);
-    expect([side.carriesToGame(), side.openingFor(undefined as never, false), side.openingFor(undefined as never, true)]).toEqual([false, null, null]);
+    expect(side.carriesToGame()).toBe(false);
+    // A session no Play on this page started (a follower, a game's own address) is opened all the same, over the page.
+    const container = asHtml(doc.createElement("div"));
+    const opening = side.openingFor(container, true);
+    expect(opening).not.toBeNull();
+    expect(typeof opening?.launched).toBe("function");
+    expect(typeof opening?.readout).toBe("function");
+    expect(typeof opening?.tierDecided).toBe("function");
+    expect(typeof opening?.told).toBe("function");
+    expect(doc.body.querySelector("div.opening")).not.toBeNull();
+    // Asked again for the same start, it is the same opening, and it carries the page into the game.
+    expect(side.openingFor(container, false)).toBe(opening);
+    expect(side.carriesToGame()).toBe(true);
+    // Its start failed: it is gone, and nothing is carried.
+    opening?.failed();
+    expect(doc.body.querySelector("div.opening")).toBeNull();
+    expect(side.carriesToGame()).toBe(false);
+    vi.unstubAllGlobals();
   });
 });
 
@@ -80,7 +99,7 @@ describe("the film behind the title page", () => {
     FILM.url = video;
     FILM.still = still;
     vi.doMock("../src/game/titleAssets.js", () => ({ titleVideoUrl: () => FILM.url, titleStillUrl: () => FILM.still }));
-    vi.doMock("../src/game/landing.js", () => ({ renderLanding: () => ({ dispose: () => undefined, setView: () => undefined, setPanel: () => undefined }) }));
+    vi.doMock("../src/game/landing.js", () => ({ OPENING_STYLE: "", renderLanding: () => ({ dispose: () => undefined, setView: () => undefined, setPanel: () => undefined }) }));
     const { createPortAshtonPage: make } = await import("../src/page.js");
     const host = {
       telemetry: { event: () => undefined }, lobby: null, launching: false,
@@ -117,7 +136,7 @@ describe("the film behind the title page", () => {
     vi.stubGlobal("matchMedia", () => ({ matches: false }));
     vi.stubGlobal("location", { search: "" });
     vi.doMock("../src/game/titleAssets.js", () => ({ titleVideoUrl: () => "/title-Ab12.mp4", titleStillUrl: () => "/s.webp" }));
-    vi.doMock("../src/game/landing.js", () => ({ renderLanding: () => ({ dispose: () => undefined, setView: () => undefined, setPanel: () => undefined }) }));
+    vi.doMock("../src/game/landing.js", () => ({ OPENING_STYLE: "", renderLanding: () => ({ dispose: () => undefined, setView: () => undefined, setPanel: () => undefined }) }));
     const { createPortAshtonPage: make } = await import("../src/page.js");
     const side = make({ telemetry: { event: () => undefined }, lobby: null, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false } as never);
     const container = doc.createElement("div");
