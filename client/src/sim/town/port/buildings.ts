@@ -254,7 +254,8 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
         // (On an estuary a warehouse is no deeper than 46 m: the terminal's siding runs behind its row.)
         return { width: W - 3, depth: Math.min(D * r(0.55, 0.9), site.estuary !== undefined ? 46 : Infinity), setback: r(2, 4) };
       case "mill shed":
-        return { width: Math.min(W - 6, 70), depth: Math.min(D * r(0.6, 0.85), 45), setback: r(6, 12) };
+        // (On an estuary the mill's sheds stand at the water: the pond's boom is before them.)
+        return { width: Math.min(W - 6, 70), depth: Math.min(D * r(0.6, 0.85), 45), setback: site.estuary !== undefined ? r(2, 6) : r(6, 12) };
       case "cannery":
       case "port terminal shed":
         return { width: Math.min(W - 4, 70), depth: Math.min(D * 0.8, 40), setback: r(2, 5) };

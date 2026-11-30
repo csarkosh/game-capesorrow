@@ -28,7 +28,7 @@ import type {
 import { BEAM_OF, BOAT_NAMES, DRAFT_OF, FINGER_WIDTH, FLOAT_DEPTH, FLOAT_OFFSET, FLOAT_WIDTH, GANGWAY_WIDTH, KEEL_CLEARANCE, LENGTH_OF, SLIP_CLASSES, harbourBoats, type HarbourInput, type HarbourOut, type SlipClass } from "../harbour.js";
 import { waterD, zOf } from "./bank.js";
 import { waterDepthAt, type Dock, type FloatReach } from "./docks.js";
-import { ZONES } from "./zones.js";
+import { ZONES, portRoadD } from "./zones.js";
 
 void BOAT_NAMES;
 
@@ -41,9 +41,11 @@ export const ESTUARY_HARBOUR = {
   AXIS_KEEP: ZONES.FLOAT_KEEP + 0.6,
   /** A basin's chunk of bank (one apron, one main float): the longest, the shortest. */
   CHUNK_MAX: 96,
-  CHUNK_MIN: 26,
-  /** The apron's landward edge stands this far behind the most landward point of the waterline of its chunk. */
-  APRON_BACK: 3,
+  CHUNK_MIN: 20,
+  CHUNK_DEV: 3,
+  /** The ground's height at which the apron's landward edge stands (a deck's), and how far from it the ground along the edge may be at worst. */
+  CONTOUR: 2.6,
+  EDGE_ERR: 0.66,
   /** The main float's offsets from the apron's landward edge, nearest the shore last: a gangway is no steeper than one in five. */
   FLOAT_BACK: [0, 2, 4] as readonly number[],
   /** The fuel float: its length along the pier, its width, the gangway's length to it, and how far from the pier's head it lies. */
@@ -143,19 +145,23 @@ export function planEstuaryHarbour(input: HarbourInput, rng: Rng): HarbourOut {
   const slipSlots: { slip: number; cls: SlipClass; pose: Pose; marina: boolean }[] = [];
   const floatRuns: { at: (s: number, off: number) => Vec; sg: number; s0: number; s1: number }[] = [];
   const reachChunks: { reach: FloatReach; xa: number; xb: number }[] = [];
-  for (const reach of working.reaches) {
-    const total = reach.x1 - reach.x0;
-    const n = Math.max(1, Math.floor(total / E.CHUNK_MAX + 0.999));
-    for (let k = 0; k < n; k++) reachChunks.push({ reach, xa: reach.x0 + (total * k) / n, xb: reach.x0 + (total * (k + 1)) / n });
-  }
-  const maxLen = Math.floor(range(rng, 40, 120));
-  for (const { reach, xa: xa0, xb: xb0 } of reachChunks) {
-    // (A chunk keeps 3 m off each end: the apron's corners lean with the chord.)
-    const xa = xa0 + 3;
-    const xb = xb0 - 3;
-    if (xb - xa < E.CHUNK_MIN) continue;
-    const bank = reach.bank;
-    const marina = reach.use === "marina";
+  // A reach is cut into chunks, each a straight line along the bank: no longer than `CHUNK_MAX`, and cut again where the waterline strays more than `CHUNK_DEV` from the chord (the funnel's mouth turns a corner).
+  const strayOf = (bank: 1 | -1, xa: number, xb: number): number => {
+    const za = zOf(site, bank, waterD(site, bank, xa));
+    const zb = zOf(site, bank, waterD(site, bank, xb));
+    const L = Math.sqrt((xb - xa) * (xb - xa) + (zb - za) * (zb - za));
+    let worst = 0;
+    for (let q = 1; q < 8; q++) {
+      const x = xa + ((xb - xa) * q) / 8;
+      const z = zOf(site, bank, waterD(site, bank, x));
+      worst = Math.max(worst, Math.abs(((x - xa) * (zb - za) - (z - za) * (xb - xa)) / L));
+    }
+    return worst;
+  };
+  // The line of a chunk: the chord of the waterline between its ends, moved seaward or landward until its landward edge stands where the bank's ground is a deck's height (the contour at `CONTOUR`, on average), so that the edge
+  // joins the ground (an edge is railed where the ground there is more than 0.6 m off the deck), and the apron's seaward edge 5 m on stands over water and ground well below the deck, where the gangway starts. `err` is how far
+  // the ground at the line's samples is from the deck's height at worst.
+  const lineOf = (bank: 1 | -1, xa: number, xb: number): { A: Vec; B: Vec; T: Vec; S: Vec; origin: Vec; len: number; err: number } => {
     const wl = (x: number): Vec => ({ x, z: zOf(site, bank, waterD(site, bank, x)) });
     const A = wl(xa);
     const B = wl(xb);
@@ -163,15 +169,58 @@ export function planEstuaryHarbour(input: HarbourInput, rng: Rng): HarbourOut {
     const toAxis = { x: 0, z: -bank };
     const n0 = { x: -T.z, z: T.x };
     const S = n0.x * toAxis.x + n0.z * toAxis.z >= 0 ? n0 : { x: -n0.x, z: -n0.z };
-    // The chunk's line, a little landward of the most landward point of the waterline along it.
-    let low = 0;
     const samples = 8;
+    let sum = 0;
     for (let q = 0; q <= samples; q++) {
-      const P = wl(xa + ((xb - xa) * q) / samples);
-      low = Math.min(low, (P.x - A.x) * S.x + (P.z - A.z) * S.z);
+      const P = { x: A.x + ((B.x - A.x) * q) / samples, z: A.z + ((B.z - A.z) * q) / samples };
+      let o = -12;
+      if (site.ground !== undefined) while (o < 12 && groundAt(site.ground, P.x + S.x * o, P.z + S.z * o) > E.CONTOUR) o += 0.25;
+      else o = -3;
+      sum += o;
     }
-    const origin = { x: A.x + S.x * (low - E.APRON_BACK), z: A.z + S.z * (low - E.APRON_BACK) };
-    const len = sd(A, B);
+    // The shift that leaves the ground along the line nearest a deck's height at worst, near the mean contour.
+    const mean = sum / (samples + 1);
+    let shift = mean;
+    let err = Infinity;
+    for (let t = -3; t <= 3.001; t += 0.25) {
+      const sh = mean + t;
+      let worst = 0;
+      if (site.ground !== undefined) {
+        for (let q = 0; q <= samples; q++) {
+          // (An edge is open where the ground half a metre outside it, landward, is within 0.6 m of the deck's top.)
+          const g = groundAt(site.ground, A.x + S.x * (sh - 0.5) + ((B.x - A.x) * q) / samples, A.z + S.z * (sh - 0.5) + ((B.z - A.z) * q) / samples);
+          worst = Math.max(worst, Math.abs(g - DECK_TOP));
+        }
+      }
+      if (worst < err - 1e-9) {
+        err = worst;
+        shift = sh;
+      }
+    }
+    const origin = { x: A.x + S.x * shift, z: A.z + S.z * shift };
+    return { A, B, T, S, origin, len: sd(A, B), err };
+  };
+  const cut = (reach: FloatReach, xa: number, xb: number): void => {
+    const mid = (xa + xb) / 2;
+    if (xb - xa > E.CHUNK_MAX || ((strayOf(reach.bank, xa, xb) > E.CHUNK_DEV || lineOf(reach.bank, xa + 2, xb - 2).err > E.EDGE_ERR) && xb - xa >= 2 * (E.CHUNK_MIN + 4))) {
+      cut(reach, xa, mid);
+      cut(reach, mid, xb);
+    } else reachChunks.push({ reach, xa, xb });
+  };
+  // The marina by the highway junction has floats in six towns of ten (a town of fewer boats has none: its office stands over empty water).
+  const marinaOpen = chance(rng, fishing ? 0.5 : 0.62);
+  for (const reach of working.reaches) if (reach.use !== "marina" || marinaOpen) cut(reach, reach.x0, reach.x1);
+  const maxLen = Math.floor(range(rng, 40, 120));
+  for (const { reach, xa: xa0, xb: xb0 } of reachChunks) {
+    // (A chunk keeps 2 m off each end: the apron's corners lean with the chord.)
+    const xa = xa0 + 2;
+    const xb = xb0 - 2;
+    if (xb - xa < E.CHUNK_MIN) continue;
+    const bank = reach.bank;
+    const marina = reach.use === "marina";
+    const { T, S, origin, len, err } = lineOf(bank, xa, xb);
+    if (process.env.DBG_H) process.stderr.write(`chunk ${reach.use} ${xa.toFixed(0)}-${xb.toFixed(0)} err ${err.toFixed(2)}\n`);
+    if (err > E.EDGE_ERR) continue;
     const at = (s: number, off: number): Vec => ({ x: origin.x + T.x * s + S.x * off, z: origin.z + T.z * s + S.z * off });
     // The apron: a boardwalk on piles along the bank, the landing of the gangway.
     const apronPoly = rectOf(at(len / 2, QUAY_APRON / 2), T, len / 2, QUAY_APRON / 2);
@@ -185,9 +234,9 @@ export function planEstuaryHarbour(input: HarbourInput, rng: Rng): HarbourOut {
     let centre: Vec = { x: 0, z: 0 };
     const draw = next(rng);
     for (const share of [1, 0.75, 0.55]) {
-      const lTry = Math.min(maxLen, len - 12) * share;
-      if (lTry < 14) break;
-      const s0Try = 6 + (len - 12 - lTry) * draw;
+      const lTry = Math.min(maxLen, len - 10) * share;
+      if (lTry < 10) break;
+      const s0Try = 5 + (len - 10 - lTry) * draw;
       for (const back of E.FLOAT_BACK) {
         const o = FLOAT_OFFSET - back;
         const c = at(s0Try + lTry / 2, o);
@@ -271,8 +320,10 @@ export function planEstuaryHarbour(input: HarbourInput, rng: Rng): HarbourOut {
       const pc = { x: dk.landing.x + dk.dir.x * s, z: dk.landing.z + dk.dir.z * s };
       // Across the pier (x for a pier along z), on the side toward the sea of the basin (-x), so that the float lies clear of the fish dock.
       const side = -1;
-      const gx = pc.x + side * (hp.halfWide + E.FUEL_GANGWAY / 2);
-      const fx = pc.x + side * (hp.halfWide + E.FUEL_GANGWAY + 0.5 + E.FUEL_WIDTH / 2);
+      // (The gangway's head lies 0.2 m over the pier's edge, as the basin's lies over the apron.)
+      const gx = pc.x + side * (hp.halfWide - 0.2 + E.FUEL_GANGWAY / 2);
+      // (The gangway's foot lies 0.5 m over the float's edge, as the basin's do.)
+      const fx = pc.x + side * (hp.halfWide - 0.2 + E.FUEL_GANGWAY - 0.5 + E.FUEL_WIDTH / 2);
       const gPoly = rectOf({ x: gx, z: pc.z }, { x: 1, z: 0 }, E.FUEL_GANGWAY / 2, GANGWAY_WIDTH / 2);
       const fPoly = rectOf({ x: fx, z: pc.z }, { x: 0, z: 1 }, E.FUEL_LENGTH / 2, E.FUEL_WIDTH / 2);
       if (false) process.stderr.write(`fuel: pc ${pc.x.toFixed(0)},${pc.z.toFixed(0)} f ${waterOk(fPoly, FLOAT_DEPTH, 0.5)} (off ${offAxis(fPoly)} wet ${wet(fPoly, FLOAT_DEPTH)} clear ${clear(fPoly, 0.5)}) g wet ${wet(gPoly, 0.3)} off ${offAxis(gPoly)} clear ${clear(gPoly, 0.3)}\n`);
@@ -291,7 +342,7 @@ export function planEstuaryHarbour(input: HarbourInput, rng: Rng): HarbourOut {
 
   // ---- The boats.
   const boats: Boat[] = [];
-  const fill = Math.max(0.25, (fishing ? 0.95 : history.founding.purpose === "sawmill" ? 0.7 : 0.62) - vacant * 0.7);
+  const fill = Math.max(0.15, (fishing ? 0.95 : history.founding.purpose === "sawmill" ? 0.62 : 0.5) - vacant * 0.9);
   const pDerelict = Math.min(0.5, vacant * 0.35 + (millClosed ? 0.04 : 0) - 0.02);
   const boating = harbourBoats(rng, fishing, fill, pDerelict, boats, taken, {
     berthOk: (c, h, spec, gap) => {
@@ -608,38 +659,40 @@ export function planEstuaryHarbour(input: HarbourInput, rng: Rng): HarbourOut {
     const year = (history.mill.closedYear ?? 1990) + int(rng, 0, 4);
     const zone = zones.zones.find((q) => q.use === "mill pilings");
     let field: PilingField | null = null;
-    const tryField = (bank: 1 | -1, xc: number, dOut: number, dIn: number): PilingField | null => {
+    // A field of dead piles in rows along the bank, `reach` m of water wide from the bank's waterline (less the room kept off the axis): the most piles that stand in water, clear of everything.
+    const tryField = (bank: 1 | -1, xc: number, reach: number): PilingField | null => {
       const dxp = 3.2;
       const dzp = 3.6;
-      const cols = Math.max(4, Math.min(28, Math.floor(160 / dxp / 2)));
-      const rows = Math.max(2, Math.min(6, Math.floor((dIn - dOut) / dzp)));
-      const piles: Piling[] = [];
-      const poly = rectOf({ x: xc, z: zOf(site, bank, (dIn + dOut) / 2) }, { x: 0, z: 1 }, ((rows - 1) * dzp) / 2 + 1, ((cols - 1) * dxp) / 2 + 1);
-      if (!wet(poly, 0.3) || !offAxis(poly) || !clear(poly, 2)) return null;
-      for (let r = 0; r < rows; r++) {
-        for (let k = 0; k < cols; k++) {
-          if (chance(rng, 0.22)) continue;
-          const x = xc + (k - (cols - 1) / 2) * dxp + range(rng, -0.35, 0.35);
-          const d = dOut + (r + 0.5) * ((dIn - dOut) / rows) + range(rng, -0.3, 0.3);
-          const roll = next(rng);
-          const top = roll < 0.12 ? range(rng, 0.2, 0.6) : roll < 0.4 ? range(rng, 0.8, 1.6) : range(rng, 1.8, 3.8);
-          piles.push(pileAt(x, zOf(site, bank, d), Math.round(top * 100) / 100, "dead"));
+      for (const cols of [25, 18, 12, 8]) {
+        const half = ((cols - 1) * dxp) / 2;
+        let wlMin = Infinity;
+        for (let x = xc - half - 1; x <= xc + half + 1.001; x += 4) wlMin = Math.min(wlMin, waterD(site, bank, x));
+        const dIn = wlMin - 5;
+        const dOut = Math.max(ZONES.FLOAT_KEEP + 4, dIn - reach);
+        const rows = Math.min(6, Math.floor((dIn - dOut) / dzp) + 1);
+        if (rows < 2) continue;
+        const dMid = (dIn + dOut) / 2;
+        const poly = rectOf({ x: xc, z: zOf(site, bank, dMid) }, { x: 0, z: 1 }, ((rows - 1) * dzp) / 2 + 1, half + 1);
+        if (!wet(poly, 0.3) || !offAxis(poly) || !clear(poly, 2)) continue;
+        const piles: Piling[] = [];
+        for (let r = 0; r < rows; r++) {
+          for (let k = 0; k < cols; k++) {
+            if (chance(rng, 0.22)) continue;
+            const x = xc + (k - (cols - 1) / 2) * dxp + range(rng, -0.35, 0.35);
+            const d = dMid + (r - (rows - 1) / 2) * dzp + range(rng, -0.3, 0.3);
+            const roll = next(rng);
+            const top = roll < 0.12 ? range(rng, 0.2, 0.6) : roll < 0.4 ? range(rng, 0.8, 1.6) : range(rng, 1.8, 3.8);
+            piles.push(pileAt(x, zOf(site, bank, d), Math.round(top * 100) / 100, "dead"));
+          }
         }
+        taken.push(poly);
+        return { origin: "mill", year, piles };
       }
-      taken.push(poly);
-      return { origin: "mill", year, piles };
+      return null;
     };
-    if (zone !== undefined) {
-      const xc = (zone.x0 + zone.x1) / 2;
-      const wl = waterD(site, zone.bank, xc);
-      field = tryField(zone.bank, xc, Math.max(ZONES.FLOAT_KEEP + 4, wl - ZONES.PILINGS_REACH), wl - 4);
-    }
-    if (field === null && pondBox !== null) field = tryField(I, pondBox.xb + 40, pondBox.dOut + 2, pondBox.dIn - 2);
-    if (field === null && mill !== null) {
-      const xc = (mill.pondX0 + mill.pondX1) / 2;
-      const wl = waterD(site, I, xc);
-      field = tryField(I, xc, Math.max(ZONES.FLOAT_KEEP + 4, wl - 26), wl - 4);
-    }
+    if (zone !== undefined) field = tryField(zone.bank, (zone.x0 + zone.x1) / 2, ZONES.PILINGS_REACH);
+    if (field === null && pondBox !== null) field = tryField(I, pondBox.xb + 50, 26);
+    if (field === null && mill !== null) field = tryField(I, (mill.pondX0 + mill.pondX1) / 2, 26);
     if (field !== null) pilings.push(field);
   }
 
@@ -651,7 +704,7 @@ export function planEstuaryHarbour(input: HarbourInput, rng: Rng): HarbourOut {
       const radius = [6.5, 8, 9.5];
       const rows = chance(rng, 0.5) ? 2 : 3;
       const near = Math.max(...[zone.x0, zone.x1].map((x) => waterD(site, I, x))) + 22;
-      const far = zones.portRoad.line.offset - zones.portRoad.width / 2 - 14;
+      const far = portRoadD(site, zones.portRoad, zone.x1) - zones.portRoad.width / 2 - 14;
       let x = zone.x0 + 20;
       let placed = 0;
       const colour = int(rng, 0, 3);

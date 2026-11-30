@@ -32,13 +32,14 @@ export const DOCKS = {
   /** The room between two docks' platforms, and from the zone's seaward end. */
   GAP: 10,
   END_GAP: 8,
+  FILL_CLEAR: 24,
   /** The Coast Guard's pier: the longest it runs out from the beach. */
   CG_LENGTH: 44,
   /** The net dock is built where the stretch between the zone's ends is at least this long. */
   NET_DOCK_MIN: 226,
   /** The boat basin's floats need at least this much bank after the docks, and the optional docks leave them at least `BASIN_ROOM`. */
   BASIN_MIN: 36,
-  BASIN_ROOM: 44,
+  BASIN_ROOM: 64,
 } as const;
 
 export type DockUse = "harbour dock" | "fish dock" | "net dock" | "boatyard" | "marina" | "coast guard";
@@ -130,7 +131,8 @@ export function planWorking(site: TownSite, zones: EstuaryZones, history: Pick<H
   const basin = zoneOf(zones, D, "basin");
   if (basin !== undefined) {
     const xa = basin.x0 + DOCKS.END_GAP;
-    const xb = Math.min(basin.x1, DOCKS.END_X) - DOCKS.END_GAP;
+    // (The downtown's made ground begins `FILL_END` before its quay and its bank is a skirt 6 m wide: the docks keep clear of that too.)
+    const xb = Math.min(basin.x1 - DOCKS.FILL_CLEAR, DOCKS.END_X) - DOCKS.END_GAP;
     // `hiOff` is how far the pier's line stands from the platform's inland (+x) edge. The harbour master's has room on its seaward side for the fuel float's gangway and the float (11.6 + 0.5 + 3 m).
     const wanted: { use: DockUse; platform: number; hiOff: number }[] = [
       { use: "harbour dock", platform: 36, hiOff: 8 },
