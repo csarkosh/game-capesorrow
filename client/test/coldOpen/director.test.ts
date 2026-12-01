@@ -807,26 +807,60 @@ describe("out of the murk: the far rungs", () => {
     }
   });
 
-  it("brings the next after a withdrawal once 28 s are up, nearer than the last was seen: walked at in turn, the 80 m rung stands inside 58 m and the 60 m one is passed", () => {
-    // Walking up the open street at play's walk, looking ahead.
+  it("after a withdrawal, brings the next at its own rung once 28 s are up, nearer only than the withdrawn one stood as it arrived: walked at in turn, 110, then 80, then 60", () => {
+    // Walking up the open street at play's walk, looking ahead: each one is watched down to its withdrawal distance.
     const walk = { x: 320, z: 0, vx: 0, vz: WALK, yaw: 0 };
     const r = run(fixtureTown(skylineOf([])), walk, gameView);
-    const a = r.until("appearance", 40);
-    if (a?.kind !== "appearance") throw new Error("no appearance");
-    while (r.d.stage.creature !== null && r.t < 200) r.go(DT);
-    expect(r.d.state().withdrew).toBe(true);
-    const seen1 = r.d.state().lastSeen!;
-    expect(seen1).toBeLessThan(DIRECTOR.withdrawWithin[0]!);
-    const b = r.until("appearance", 40);
-    if (b?.kind !== "appearance") throw new Error("no second appearance");
-    expect(b.n).toBe(2);
-    expect(b.at - a.at).toBeGreaterThanOrEqual(DIRECTOR.between - DT);
-    expect(b.distance).toBeLessThan(seen1);
-    while (r.d.stage.creature !== null && r.t < 200) r.go(DT);
-    expect(r.d.state().withdrew).toBe(true);
-    // The second seen down to 45 m: the 60 m rung has nothing left between its floor (its own 40 m and a margin) and that sighting.
-    r.go(DIRECTOR.between + 5);
-    expect(appearances(r).map((x) => x.n)).not.toContain(3);
+    let a = r.until("appearance", 40);
+    for (let k = 0; k < DIRECTOR.farRungs; k++) {
+      if (a?.kind !== "appearance") throw new Error(`no appearance ${k + 1}`);
+      expect(a.n).toBe(k + 1);
+      while (r.d.stage.creature !== null && r.t < 200) r.go(DT);
+      const s = r.d.state();
+      expect(s.withdrew, `appearance ${k + 1}`).toBe(true);
+      expect(s.lastSeen!, `appearance ${k + 1}`).toBeLessThan(DIRECTOR.withdrawWithin[k]!);
+      // The limit the next stands nearer than: where this one stood as it arrived, not where it was last seen.
+      expect(s.nearerThan, `appearance ${k + 1}`).toBeCloseTo(a.distance, 6);
+      if (k + 1 >= DIRECTOR.farRungs) break;
+      const b = r.until("appearance", 40);
+      if (b?.kind !== "appearance") throw new Error(`no appearance ${k + 2}`);
+      // The next rung, at its own rung's tolerance: the 80 m one at 68 to 92 m, not squeezed under the 60 m the first was watched to.
+      const rung = DIRECTOR.ladder[k + 1] as number;
+      expect(b.n).toBe(k + 2);
+      expect(b.at - a.at).toBeGreaterThanOrEqual(DIRECTOR.between - DT);
+      expect(b.distance, `appearance ${k + 2}`).toBeGreaterThanOrEqual(rung * (1 - DIRECTOR.tolerance));
+      expect(b.distance, `appearance ${k + 2}`).toBeLessThanOrEqual(rung * (1 + DIRECTOR.tolerance));
+      expect(b.distance, `appearance ${k + 2}`).toBeLessThan(a.distance - 2);
+      a = b;
+    }
+  });
+
+  it("after one is lost any other way (looked away from), brings the next nearer than it was last seen", () => {
+    for (const lostAt of [94, 75]) {
+      // Standing on the open street looking at the first; walked toward it to `lostAt`, then turned away until it is lost.
+      const walk = { x: 320, z: 0, vx: 0, vz: 0, yaw: 0 };
+      const r = run(fixtureTown(skylineOf([])), walk, gameView);
+      const a = r.until("appearance", 40);
+      if (a?.kind !== "appearance") throw new Error("no appearance");
+      r.go(1.5);
+      expect(r.d.state().seen).toBe(true);
+      walk.vz = WALK;
+      while (Math.hypot(a.x - walk.x, a.z - walk.z) > lostAt) r.go(DT);
+      walk.vz = 0;
+      walk.yaw = Math.PI;
+      r.go(DIRECTOR.loseAfter + 0.2);
+      expect(r.d.stage.creature).toBeNull();
+      const s = r.d.state();
+      expect(s.withdrew).toBe(false);
+      expect(s.lastSeen!).toBeCloseTo(lostAt, 0);
+      expect(s.nearerThan).toBe(s.lastSeen);
+      // Turned back up the street: the next, nearer than it was last seen.
+      walk.yaw = 0;
+      const b = r.until("appearance", 40);
+      if (b?.kind !== "appearance") throw new Error("no second appearance");
+      expect(b.n).toBe(2);
+      expect(b.distance, `lost at ${lostAt} m`).toBeLessThan(s.lastSeen! - 2 + 1e-9);
+    }
   });
 
   it("does not withdraw with the switch off: walked at, a far rung stands, to the near catch", () => {

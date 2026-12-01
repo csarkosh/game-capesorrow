@@ -242,17 +242,19 @@ describe("the scene on the game's town, at play's pace", () => {
       const shown = w.met.filter((a) => !a.moved);
       expect(shown[0]?.at, name).toBeCloseTo(DIRECTOR.omenAt + DIRECTOR.firstAfterOmen, 0);
       for (let k = 1; k < shown.length; k++) expect(shown[k]!.at - shown[k - 1]!.at, `${name}, appearance ${shown[k]!.n}`).toBeGreaterThanOrEqual(DIRECTOR.between - 0.05);
-      // Each first sighting at its rung's 0.65 or more, less what a walker closes on one out of the murk while it fades to half (the 80 m
-      // rung, after the 110 m one was watched down to 60 m, must stand inside 58 m, and is first seen near 49 m); no further than its
-      // widest and a lookout's spacing (out of sight, it may show a step early); and nearer than the last sighting of the one before;
+      // Each first sighting at its rung's 0.65 or more; no further than its widest and a lookout's spacing (out of sight, it may show a
+      // step early); and nearer than the last sighting of the one before, or, where that one withdrew, than it stood as it arrived;
       // never under 30 m.
       for (const [n, dist] of w.first) {
         const rung = DIRECTOR.ladder[n - 1] as number;
-        const fading = n <= DIRECTOR.farRungs ? (WALK_SPEED * DIRECTOR.fadeIn) / 2 : 0;
-        expect(dist, `${name}, appearance ${n} first seen`).toBeGreaterThanOrEqual(rung * (1 - DIRECTOR.wideTolerance) - fading);
+        expect(dist, `${name}, appearance ${n} first seen`).toBeGreaterThanOrEqual(rung * (1 - DIRECTOR.wideTolerance));
         expect(dist, `${name}, appearance ${n} first seen`).toBeLessThanOrEqual((n === DIRECTOR.ladder.length ? DIRECTOR.lastWidest : rung * (1 + DIRECTOR.wideTolerance)) + LOOKOUT_STEP);
         const before = [...w.last.keys()].filter((k) => k < n).sort((a, b) => b - a)[0];
-        if (before !== undefined) expect(dist, `${name}, appearance ${n} against ${before}`).toBeLessThan(w.last.get(before)!);
+        if (before !== undefined) {
+          const placing = w.met.filter((a) => a.n === before).at(-1)!;
+          const bound = placing.ended?.how === "withdrew" ? placing.distance : w.last.get(before)!;
+          expect(dist, `${name}, appearance ${n} against ${before}`).toBeLessThan(bound);
+        }
       }
       expect(w.tooNear, name).toEqual([]);
       // Never behind: none not yet sighted stood more than the hold's 100 degrees off the way the walker went.
@@ -274,11 +276,11 @@ describe("the scene on the game's town, at play's pace", () => {
       // One placing's lines of sight stay bounded.
       expect(w.mostCalls, name).toBeLessThanOrEqual(DIRECTOR.sights + 2 * 9);
     }
-    // Sightings, as this town gives them. One who walks home, or walks at each one, watches the 110 m rung down to 60 m and the 80 m one
-    // (inside 58 m, nearer than that) down to 45 m: the 60 m rung has nothing left between its floor (its own 40 m and a margin) and
-    // that last sighting, so it is passed, and at the porch (1:12) nothing nearer can stand out of sight: two. The runner, who loses
-    // each one far off, sights three. One who stands at the start looking up the street sights the first, out of the murk, and never
-    // loses it: it never moves while seen, and is gone only once lost (unseen 1.5 s), so it stands under their eyes to the hard cap.
+    // Sightings, as this town gives them. One who walks home, or walks at each one, sights the 110 m rung at 0:26 and the 80 m one at its
+    // own rung at 0:54 (a withdrawal does not hold the next to where it was last seen), and then stands at the porch from 1:12 facing
+    // the house: at 1:21 nothing ahead has a clear line and nothing can be placed out of sight for a player who stands, so two. The
+    // runner sights three. One who stands at the start looking up the street sights the first, out of the murk, and never loses it: it
+    // never moves while seen, and is gone only once lost (unseen 1.5 s), so it stands under their eyes to the hard cap.
     const floor: Record<Walker, number> = { stare: 2, glance: 2, run: 3, stand: 1, charge: 2 };
     for (const { who, w } of walks) expect(w.first.size, `${WHO[who]} sights`).toBeGreaterThanOrEqual(floor[who]);
   }, timeLimit(240_000));

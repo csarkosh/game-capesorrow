@@ -21,7 +21,9 @@
  *   they end in the "near" catch.
  * - **The ladder follows what is seen**: each appearance stands nearer than the last stood when it was last seen, so one walked up on in
  *   sight has the rungs it passed taken off the ladder (the next comes at the first rung still nearer), and where not even the last rung is
- *   nearer, the ladder is done. A new appearance never stands within `SPOT_APART` of where the last stood.
+ *   nearer, the ladder is done. One that **withdrew** (walked at) is the exception: the next stands nearer only than it stood as it
+ *   arrived (`nearerThan`), so after the 110 m one is watched down to 60 m the 80 m one still comes at its rung. A new appearance never
+ *   stands within `SPOT_APART` of where the last stood.
  * - **The trigger**: the fifth appearance (or the ladder done, `"ladder"`), or `capAt` (1:50) whatever happened. Then, the next time it is unseen (once it has been seen,
  *   or at once past the cap), **the lull**; at the latest at `hardCapAt` (1:56, so a catch by 2:00), even under the player's eyes. As the lull begins it leaves
  *   the stage (one in sight at the hard cap stands until it is out of sight, and then leaves).
@@ -262,6 +264,11 @@ export type DirectorState = {
   ahead: "moving" | "facing";
   /** How far off the last appearance seen stood when it was last seen, metres (the next stands nearer), or null before any is seen. */
   lastSeen: number | null;
+  /**
+   * The distance the next appearance must stand nearer than (less a 2 m margin), or null before any is seen: where the last was last
+   * seen, but, after one withdrew, where that one stood as it arrived.
+   */
+  nearerThan: number | null;
   /** Off the stage with an appearance owed: the time played from which it may come (the same one again, unseen, at once), else null. */
   due: number | null;
   /** The lookout the creature on the stage was placed for (its rung is measured from there), and whether it is held for it; null off the stage. */
@@ -378,6 +385,10 @@ export function createDirector(
   let owed: "next" | "again" | null = null;
   /** How far off the latest appearance seen stood when it was last seen: each later one stands nearer. */
   let lastSeen = Infinity;
+  /** What the next stands nearer than: `lastSeen`, or after a withdrawal, the withdrawn one's distance as it arrived (`arrivedFrom`). */
+  let nearerThan = Infinity;
+  /** How far from the player the creature on the stage stood as it was placed. */
+  let arrivedFrom = Infinity;
   /** Where it last stood, on the stage or since gone from it. */
   let lastSpot: { x: number; z: number } | null = null;
   /** How far behind the creature its glow stands, metres (null until it is first placed for an appearance). */
@@ -425,7 +436,7 @@ export function createDirector(
     const want = tuning.ladder[r] as number;
     const tol = wide ? tuning.wideTolerance : tuning.tolerance;
     const low = r === last ? want : Math.max(want * (1 - tol), floorOf(r) + 2 * KEEP_MARGIN);
-    const high = Math.min(wide ? widestOf(r) : want * (1 + tol), lastSeen - 2 * KEEP_MARGIN);
+    const high = Math.min(wide ? widestOf(r) : want * (1 + tol), nearerThan - 2 * KEEP_MARGIN);
     return [low, high];
   };
 
@@ -469,7 +480,7 @@ export function createDirector(
    * "astray" past its rung's widest, to be moved but left standing if nothing is free; else "in".
    */
   const where = (c: Placed, d: number): "in" | "astray" | "off" | "out" => {
-    if (d < floorOf(rung) + KEEP_MARGIN || d > lastSeen - KEEP_MARGIN) return "out";
+    if (d < floorOf(rung) + KEEP_MARGIN || d > nearerThan - KEEP_MARGIN) return "out";
     const w = ahead();
     const cos = ((c.x - px) * w.x + (c.z - pz) * w.z) / d;
     if (holding(cos, w)) return "in";
@@ -494,7 +505,7 @@ export function createDirector(
     const [low, high] = band(r, wide);
     if (!(high > low)) return null;
     const nearest = floorOf(r) + 2 * KEEP_MARGIN;
-    const furthest = lastSeen - 2 * KEEP_MARGIN;
+    const furthest = nearerThan - 2 * KEEP_MARGIN;
     const w = ahead();
     const wx = w.x;
     const wz = w.z;
@@ -674,6 +685,7 @@ export function createDirector(
     const c = chosen.placed;
     failingSince = null;
     stage.creature = c;
+    arrivedFrom = Math.hypot(c.x - px, c.z - pz);
     // Out of the murk it fades in from nothing; out of sight it stands at full.
     stage.fade = chosen.inView ? 0 : 1;
     arrivedInView = chosen.inView;
@@ -833,7 +845,11 @@ export function createDirector(
     if (stage.creature === null || !(dt > 0)) return;
     if (withdrawing) {
       stage.fade = Math.max(0, stage.fade - dt / tuning.fadeOut);
-      if (stage.fade <= 0) leave(phase === "stalk" || phase === "armed" ? "next" : null);
+      if (stage.fade <= 0) {
+        // Walked at and withdrawn, it does not hold the ladder to where it was last seen: the next stands nearer than it stood as it came.
+        nearerThan = arrivedFrom;
+        leave(phase === "stalk" || phase === "armed" ? "next" : null);
+      }
     } else if (stage.fade < 1) {
       stage.fade = Math.min(1, stage.fade + dt / tuning.fadeIn);
     }
@@ -883,6 +899,7 @@ export function createDirector(
           sighted = true;
           unseenFor = 0;
           lastSeen = distance;
+          nearerThan = distance;
         } else if (shows) {
           // In sight but faint: not yet seen, and not lost.
           unseenFor = 0;
@@ -978,6 +995,7 @@ export function createDirector(
         cardBehind: stage.card === null ? null : cardBehind,
         ahead: ahead().moving ? "moving" : "facing",
         lastSeen: Number.isFinite(lastSeen) ? lastSeen : null,
+        nearerThan: Number.isFinite(nearerThan) ? nearerThan : null,
         due: c !== null || owed === null || phase === "lull" || phase === "caught" ? null : owed === "again" ? played : cameAt + tuning.between,
         lookout: c === null || seenFrom === null ? null : { ...seenFrom, held: hold !== null && !sighted },
         fade: c === null ? 0 : stage.fade,

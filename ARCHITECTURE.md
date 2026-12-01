@@ -1275,11 +1275,13 @@ the same town. The code is `client/src/game/coldOpen/`.
     full. **Walked at, it withdraws:** when the player comes within its own distance of one seen or in view (60 m of the
     110 m rung, 45 of the 80, 40 of the 60: `withdrawWithin`, never under 30 m), it fades back into the murk where it stands
     over a second, the figure and its glow, and leaves the stage, as lost: the next comes at the next rung still open once its
-    28 s are up, nearer than this one was last seen (so one watched down to 60 m has the 80 m rung inside 58 m, and one watched
-    down to 45 m has the 60 m rung passed). One not yet seen is kept no nearer than its withdrawal distance. The director's
+    28 s are up, at its own rung: a withdrawal does not hold the ladder to where it was last seen, and the next need only stand
+    nearer than the withdrawn one stood as it arrived (`nearerThan` in the director's state). One lost any other way holds the
+    next nearer than it was last seen, as below. One not yet seen is kept no nearer than its withdrawal distance. The director's
     `withdraw` turns this off. The near rungs (45 and 32 m) always arrive out of sight, at full, and never withdraw: walked at,
     they end in the "near" catch at 30 m.
-  - **The ladder is what the player sees:** each appearance stands nearer than the last stood when it was last seen. One
+  - **The ladder is what the player sees:** each appearance stands nearer than the last stood when it was last seen (after a
+    withdrawal, than the withdrawn one stood as it arrived). One
     not yet seen is kept between its floor (its rung less 35 %, never under 30 m, from the player) and that last sighting:
     walked up on, it is moved unseen before it can be first seen nearer, or leaves the stage until it can be placed again.
     While it is held for its lookout (below) that is all; once not held, past its widest (its rung plus 35 %, the fifth's
