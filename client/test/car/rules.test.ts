@@ -837,6 +837,11 @@ describe("getting out and in at a deck's edge", () => {
     car.hz = e.nx;
     car.speed = 0;
     groundCar(world.ground, car);
+    // A car parked over a prop (a bollard, a crate on the apron) is pushed clear of it by the first step of the world: the spot is not one where a car stands.
+    const x0 = car.x;
+    const z0 = car.z;
+    tick(1);
+    if (car.x !== x0 || car.z !== z0) return null;
     const d = { x: 0, z: 0 };
     doorPlace(car, 0, d);
     const low = ground.heightAt(d.x, d.z);
