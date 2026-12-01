@@ -29,6 +29,8 @@ import { streetChannelD, streetLiftD, streetLowerD, withStreets } from "../../sr
  * change to any file of the ground's arithmetic, the worlds whose plan moved are pinned again. (Plan 24 opened the
  * streets that were shut at the highway: world 20261121's three were taken again, worlds 1 and 6 stood.)
  *
+ * `TOWN_GROUND` 16 (no change to the made ground's arithmetic: the mill's yard pad, `plan.harbour.pads`, which the ground reads, is 8 m shorter of the port road at generator 33, so its level and its bank moved the `hooks:`, `town:`, `walked:` and `world:` keys of all three worlds (the `windows:` key stood).
+ *
  * `TOWN_GROUND` 15 (on a river's estuary the made ground's fill pieces are lifted seaward under the apron's deck by the sea of the quay each faces, `liftedFill` in `ground.ts`: the terminal's berth, across the river from the downtown, was lifted by the downtown's sea, which moved its landward corners and left its outline hollow, so that the fill's weight fell short of 1 at its ends and the ramp there was 0.3 where it is 0.15) moved the `hooks:`, `town:`, `walked:` and `world:` keys of all three worlds (the terminal's fill lies in each); `windows` stood. Plan 32 (the road inland's cut spans) moved none of them but seed 7's, which is not pinned here.
  *
  * `TOWN_GROUND` 13 (the estuary plane `estuaryPlane.ts` and the level pads `estuaryPads.ts`, the valley window and the dry window's envelope, the fill's lip under the apron and its sag, no own relief in the valley) moved the `hooks:`, `town:`, `walked:` and `world:` keys of all three worlds (the made ground's heights moved, so the streets cut into it, the engine's world and what the place's strip and mask read); the `windows` key (the made ground's own smooth steps) stood. The old values were: hooks 49393da650267768, 995e2decd765bf37, ab38fd9ff08ea724; town fe4b2b5c69628021, 8798be7b6d72e5b6, d3351d07b3d0262e; walked a5341a0cdb506cbe, 805e1beba450b765, 1518c8bd24e65641; world 680be5afd1d28f56, 2651ef4bdf46ee84, b6e906bcf4d2135b.
@@ -217,19 +219,19 @@ function digests(): Record<string, string> {
 }
 
 const PINNED: Record<string, string> = {
-  "hooks:1": "348bbb5d8fdaa465/360000",
-  "hooks:20261121": "097570e8b9bce79d/360000",
-  "hooks:6": "18d19ade9f486d34/360000",
-  "town:1": "3d5491879162f6a3/1876578",
-  "town:20261121": "508e5d406b0562d5/1877358",
-  "town:6": "4c9c9b7183216a38/1876628",
-  "walked:1": "b252435b6fee2938/180000",
-  "walked:20261121": "21af6bf8cc8a7b6f/180000",
-  "walked:6": "760b6879a005ea48/180000",
+  "hooks:1": "398dfec66566882d/360000",
+  "hooks:20261121": "7868112915e5b851/360000",
+  "hooks:6": "bbbc387c13a1ee71/360000",
+  "town:1": "953017f1d07ffba8/1876578",
+  "town:20261121": "bcd9d264cf3a661d/1877358",
+  "town:6": "07d68efb2466faa6/1876628",
+  "walked:1": "034edd5a0b001d9a/180000",
+  "walked:20261121": "d96abeb6937e47d2/180000",
+  "walked:6": "3839932a203303fb/180000",
   windows: "89b5a4c96dc02509/800000",
-  "world:1": "80c72ae78bb490ea/240000",
-  "world:20261121": "2f94fc97502e41e1/240000",
-  "world:6": "278d10617a282b7d/240000",
+  "world:1": "c0dfe190fcb19a47/240000",
+  "world:20261121": "ac81d655417baedd/240000",
+  "world:6": "55247df8c1fba4e2/240000",
 };
 
 describe("the town's ground", () => {

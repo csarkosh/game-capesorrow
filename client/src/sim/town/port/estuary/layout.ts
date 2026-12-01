@@ -787,7 +787,8 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     return false;
   };
   // A block that touches none of the streets left goes with them (the downtown's never does).
-  const keepBlock = blocks.map((b) => downtownIds.includes(b.id) || touchesStreet(b.polygon));
+  // (The mill's site is its own: it stands `MILL_BACK` clear of the port road for the bank of its pad, and its yard faces the water.)
+  const keepBlock = blocks.map((b) => downtownIds.includes(b.id) || millIds.includes(b.id) || touchesStreet(b.polygon));
   const remap: number[] = [];
   const blocksOut: Block[] = [];
   const metaOut: BlockMeta[] = [];
