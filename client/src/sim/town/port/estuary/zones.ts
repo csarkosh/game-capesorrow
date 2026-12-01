@@ -54,8 +54,6 @@ export const ZONES = {
   PORT_GRADE: 0.1,
   PORT_OVERSHOOT: 0,
   PORT_SHORE: 34,
-  /** The mill's zone stops this far short of the road's near edge: its yard is a level pad cut into the flats that rise inland (the pad's level is the mean of the ground over it, up to 3.5 m under the road's side), and the bank of that cut (`PAD_BANK`, 6 m) and a metre or two of shoulder lie between the pad and the road, not under its roadway. */
-  MILL_BACK: 8,
   /** Water 20 m off the berth must be at least this deep (read from the site's grid, which holds the valley's ground under the water). */
   BERTH_DEPTH: 4.5,
   /** The mill: the log pond's water must be at least this half width, the mill's length and the pond's shortest, the room off the terminal. */
@@ -757,7 +755,7 @@ export function estuaryZones(site: TownSite, history: ZoneHistory, options: Zone
   const frontEnd = mill === null ? xe : millX0;
   if (frontEnd > afterTerminal) add({ id: `${iId}.frontage`, bank: industrialBank, use: "industrial frontage", holds: ["warehouses", "freight depot"], edge: "land", x0: afterTerminal, x1: frontEnd, near: { line: "waterline", offset: 0 }, far: iBack });
   if (mill !== null) {
-    add({ id: mill.zone, bank: industrialBank, use: "mill", holds: ["mill", "works yard", "junkyard"], edge: "land", x0: millX0, x1: millX1, near: { line: "waterline", offset: 0 }, far: inRoadHere ? { line: "road", offset: -ROAD_CLEAR - Z.MILL_BACK } : { line: "axis", offset: portD - Z.PORT_ROAD / 2 - Z.MILL_BACK } });
+    add({ id: mill.zone, bank: industrialBank, use: "mill", holds: ["mill", "works yard", "junkyard"], edge: "land", x0: millX0, x1: millX1, near: { line: "waterline", offset: 0 }, far: iBack });
     add({ id: mill.pond, bank: industrialBank, use: "log pond", holds: ["log pond"], edge: "water", x0: mill.pondX0, x1: mill.pondX1, near: { line: "axis", offset: Z.FLOAT_KEEP }, far: { line: "waterline", offset: 0 } });
     if (millX1 < xe) add({ id: `${iId}.upriver`, bank: industrialBank, use: "upriver", holds: ["woods", "river bank"], edge: "land", x0: millX1, x1: xe, near: { line: "waterline", offset: 0 }, far: iBack });
   }

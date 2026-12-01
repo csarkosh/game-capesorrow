@@ -34,9 +34,9 @@
  * 32: the road inland's segments that span crossings are cut where their straight chord would stand more than `ROUTE_OFF` (1.5 m) from the engine's centre line, at the middle of the widest gap between two crossings that leaves
  * `JOINT_LEAST` (12 m) clear of each (`port/estuary/layout.ts`): seeds 25 and 29 had a 75 m and a 77 m chord 2.06 and 2.10 m off the line, and the road is the engine's line to within 2 m everywhere.
  *
- * 33: the mill's zone stops `MILL_BACK` (8 m) short of the road's near edge (`port/estuary/zones.ts`, and the mill's block, which then touches no street, is kept: `port/estuary/layout.ts`): the mill's yard is a level pad cut into the rising flats, up to 3.5 m under the road's side, and the bank of that cut (`PAD_BANK`, 6 m) lay
- * across the port road's roadway along the mill's whole length (a 180 m scarp at 0.4 to 0.9 m of fall to the metre under the roadway's outer band in every one of 41 worlds); and a spill of litter keeps a piece 0.3 m past the kerb's edge, so that
- * none straddles it (`port/props/street.ts`).
+ * 33: the mill yard's pad ends `PAD_ROAD` (8 m) short of the road its zone stands against (`port/estuary/harbour.ts`): the pad is a level yard cut into the rising flats, up to 3.5 m under the road's side, and the bank of that cut
+ * (`PAD_BANK`, 6 m) lay across the port road's roadway along the mill's whole length (a 180 m scarp at 0.4 to 0.9 m of fall to the metre under the roadway's outer band, in every one of 41 worlds), so the pad's level and its bank, which the ground reads
+ * from `plan.harbour.pads`, moved; and a spill of litter keeps a piece 0.3 m past the kerb's edge, so that none straddles it (`port/props/street.ts`).
  *
  * and the working port on the estuary (`port/estuary/docks.ts`, `port/estuary/harbour.ts`): the docks of the mouth funnel on the downtown's bank (the harbour master's with its fuel float, the fish dock with its ice house and fish plant,
  * the net dock, the boatyard with its boat shed and travel lift) and the boat basin's floats and gangways off an apron on piles, a small marina and the Coast Guard's boathouse on the other bank's cove strip; the terminal's block runs

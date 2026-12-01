@@ -28,7 +28,7 @@ import type {
 import { FINGER_WIDTH, FLOAT_DEPTH, FLOAT_OFFSET, FLOAT_WIDTH, GANGWAY_WIDTH, KEEL_CLEARANCE, SLIP_CLASSES, harbourBoats, type HarbourInput, type HarbourOut, type SlipClass } from "../harbour.js";
 import { waterD, zOf } from "./bank.js";
 import { waterDepthAt, type Dock, type FloatReach } from "./docks.js";
-import { ZONES, portRoadD } from "./zones.js";
+import { ZONES, portRoadD, zoneBand } from "./zones.js";
 
 /** A pose in the water. */
 type Pose = { x: number; z: number; heading: Vec };
@@ -66,6 +66,8 @@ export const ESTUARY_HARBOUR = {
   BERTH_STRIP: 14,
   /** The terminal yard's pad begins this far landward of the berth's line, so that its bank (the ground's `PAD_BANK`, the fill's own 6 m) ends at the berth and never lies on the water: the berth's own fill holds the level (the quay's) from the line to this far. */
   PAD_KEEP: 6,
+  /** The mill's yard pad ends this far short of the road its zone stands against: the pad is cut into the flats that rise inland (its level is the mean of the ground over it, up to 3.5 m under the road's side), and the bank of that cut (the ground's `PAD_BANK`, 6 m) and a shoulder lie between the pad and the road, not under its roadway. */
+  PAD_ROAD: 8,
   SIDING_KEEP: 6,
 } as const;
 
@@ -639,6 +641,15 @@ export function planEstuaryHarbour(input: HarbourInput, rng: Rng): HarbourOut {
       x1 = Math.max(x1, p.x);
       z0 = Math.min(z0, p.z);
       z1 = Math.max(z1, p.z);
+    }
+    // Held `PAD_ROAD` short of the road the mill's zone stands against (the block itself still touches it).
+    const mz = zones.zones.find((q) => q.id === mill.zone);
+    if (mz !== undefined) {
+      let roadD = Infinity;
+      for (let x = x0; x <= x1 + 0.001; x += 16) roadD = Math.min(roadD, zoneBand(site, mz, x).far);
+      const edge = zOf(site, I, roadD - E.PAD_ROAD);
+      if (I > 0) z1 = Math.min(z1, edge);
+      else z0 = Math.max(z0, edge);
     }
     let sum = 0;
     let cnt = 0;

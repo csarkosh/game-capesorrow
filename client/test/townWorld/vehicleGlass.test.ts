@@ -109,7 +109,7 @@ describe("the glass of the code-built vehicles", () => {
       }
     }
     expect(parts.length).toBeGreaterThan(400);
-    // (Re-pinned at generator 29 (1583537520 before): the houses came back and the plan's vehicles are others again, and a tail lamp's boxes stand clear of the bar. Re-pinned at generator 28 (1476513948 before): the blocks are laid on the river's banks, so the plan's vehicles are others. At 27 (3582509822 before): the town beside a river's mouth has other vehicles. At 26: the vehicles are the plan's, and the plan moved: 3497635788 first, then 1078172874 before the town was held to 408 buildings in all.)
-    expect(fnv(parts.join("|")) >>> 0).toBe(2454822104);
+    // (Re-pinned at generator 33 (2454822104 before, taken at 30): no vehicle's builder changed since (`git diff` of the vehicle builders and their styles is empty), the plan's vehicles are the plan's, and the plan moved at 31, 32 and 33 (the working port, the road inland's cut, the mill's zone), so the cars stand in other places and are others. Re-pinned at generator 29 (1583537520 before): the houses came back and the plan's vehicles are others again, and a tail lamp's boxes stand clear of the bar. Re-pinned at generator 28 (1476513948 before): the blocks are laid on the river's banks, so the plan's vehicles are others. At 27 (3582509822 before): the town beside a river's mouth has other vehicles. At 26: the vehicles are the plan's, and the plan moved: 3497635788 first, then 1078172874 before the town was held to 408 buildings in all.)
+    expect(fnv(parts.join("|")) >>> 0).toBe(744023347);
   });
 });
