@@ -65,19 +65,16 @@ export function glowPlugin(gain: number): MaterialPlugin {
  * Home's light: the one warm light in the town (`creatureParts.ts` stands it at the porch). In the title's look the tone map pales a bright
  * amber toward white before the palette, which keeps a colour out of its teal pull only while red stands well over green and blue
  * (`keepWarm`): so the old amber card (1, 0.6, 0.26) came out of the grade as the shops' teal, and a pure red as the windows' red. A
- * deep orange light (`tint`) made bright (`gain`, linear, before the fog) comes out of the tone map as a warm white, which the palette's
- * highlights leave nearly alone and its midtones no longer pull to teal: a warm yellow-white core that stays warm through the air at
- * 250 to 500 m, and a halo that falls through gold and amber to a dark orange, never teal and never the windows' red
- * (`client/test/coldOpen/home.test.ts`, through the engine's reference of the grade). `gain` is the lowest, to a quarter, at which the
- * core still holds that colour through a quarter of the air's light: no hotter. `core`: the core's width, metres, about a dozen pixels
- * at 250 m on 1080 lines, a lit window's worth of light and not a point; `halo`: the card's width, three times the core's; `haloPeak`:
- * the halo's light at the core's edge, as a share of the core's; `rings` and `sides`: its mesh. Even at this gain the core is far over
- * the title look's glow threshold, so the grade's halation takes it (orange, through a blur whose taps stand 24 px apart): these are its
- * sizes near the house, and further off the card is scaled so that its glow's halation is one halo, not a lattice (`homeScale`).
+ * deep orange light (`tint`) made bright (`gain`, linear, before the fog) comes out of the tone map as a pale warm yellow, which the
+ * palette leaves warm: red at least green, green well over blue, neither the windows' red nor a teal, and a halo that falls through gold
+ * and amber to a dark orange (`client/test/coldOpen/home.test.ts`, through the engine's reference of the grade). Its `gain` stands
+ * between `HOME_GAIN_LEAST` and `HOME_GAIN_MOST`. `core`: the core's width, metres, about a dozen pixels at 250 m on 1080 lines, a lit
+ * window's worth of light and not a point; `halo`: the card's width, three times the core's; `haloPeak`: the halo's light at the core's
+ * edge, as a share of the core's; `rings` and `sides`: its mesh.
  */
 export const HOME_LAMP = Object.freeze({
   tint: Object.freeze([1, 0.4, 0]) as unknown as Rgb,
-  gain: 12,
+  gain: 3,
   core: 4.8,
   halo: 14.4,
   haloPeak: 0.14,
@@ -85,39 +82,21 @@ export const HOME_LAMP = Object.freeze({
   sides: 24,
 });
 
+/** The least gain home's light is lit at: under it the light greens and cools in the air, and reads as a faint teal dot, not home. */
+export const HOME_GAIN_LEAST = 2;
 /**
- * Home's light's least span on the screen, as a lamp blooms in mist with distance. The title look's glow draws the grade's halation from
- * a quarter-size frame through a 33-tap blur whose taps stand a texel pair apart, stepped by the glow's radius (3): 23.8 px apart on the
- * frame the engine draws, at any height. A light whose part over the glow's threshold is narrower than that comes out of the blur as a
- * lattice of separate orange copies; wider, they run together into one halo. So the card is scaled each frame (`homeScale`) so that
- * part never spans less than `HOME_MIN_SPAN`: 1.3 times the taps' step on a 720-line frame drawn at the render scale's first step down
- * (626 lines; the GPU's still showed its copies 25 to 30 px apart), through the game's lens (1.4 rad): 0.0832 rad. `HOME_HOT` is that
- * part's share of the card's width through half the air's light (about 250 m), from `homeFalloff`, the gain and the look's threshold.
- * Near the house the plain card already spans more, and the scale is 1. `client/test/coldOpen/home.test.ts` works both out from the
- * engine's numbers.
+ * The most: the title look's glow takes anything over its threshold (for this colour, a gain of about 0.76) through a blur of widely
+ * spaced taps, and over this gain that throws separate orange copies of a source as small as this light around it.
  */
-export const HOME_MIN_SPAN = 0.0832;
-export const HOME_HOT = 0.417;
-/** The scale per metre of distance that holds the hot part to `HOME_MIN_SPAN`: worked out once, so a frame's scale is a multiply. */
-export const HOME_SCALE_PER_M = HOME_MIN_SPAN / (HOME_HOT * HOME_LAMP.halo);
-
-/** How much home's card is scaled, across and up, at `distance` metres from the eye: 1 where its plain hot part spans `HOME_MIN_SPAN` or more, else enough that it does. */
-export function homeScale(distance: number): number {
-  return homeScaleAt(distance, HOME_SCALE_PER_M);
-}
-
-/** The same at a scale per metre of its own (0 for no floor). */
-export function homeScaleAt(distance: number, perMetre: number): number {
-  return Math.max(1, distance * perMetre);
-}
+export const HOME_GAIN_MOST = 4;
 
 /**
  * Home's light as the measuring call reads and sets it (`homeLight` in `creatureParts.ts`): its colour before the grade (`r`, `g`, `b`),
- * its gain, its core's and halo's widths in metres, and its least span in radians (0 for none).
+ * its gain, and its core's and halo's widths in metres.
  */
-export type HomeLightValues = { r: number; g: number; b: number; gain: number; core: number; halo: number; minSpan: number };
+export type HomeLightValues = { r: number; g: number; b: number; gain: number; core: number; halo: number };
 
-/** Home's light as the scene draws it: `HOME_LAMP` and `HOME_MIN_SPAN`. */
+/** Home's light as the scene draws it: `HOME_LAMP`. */
 export const HOME_LIGHT: Readonly<HomeLightValues> = Object.freeze({
   r: HOME_LAMP.tint[0],
   g: HOME_LAMP.tint[1],
@@ -125,20 +104,7 @@ export const HOME_LIGHT: Readonly<HomeLightValues> = Object.freeze({
   gain: HOME_LAMP.gain,
   core: HOME_LAMP.core,
   halo: HOME_LAMP.halo,
-  minSpan: HOME_MIN_SPAN,
 });
-
-/**
- * The share of a light's card's width over the glow's threshold through `through` of the air's light: where its gain times the falloff
- * passes `thresholdGain`, the threshold as a gain of its colour. Measured once on a setting, never in a frame.
- */
-export function homeHotShare(v: Pick<HomeLightValues, "gain" | "core" | "halo">, thresholdGain: number, through = 0.5): number {
-  const least = thresholdGain / (v.gain * through);
-  const edge = v.core / v.halo;
-  let q = 0;
-  while (q < 1 && homeFalloffAt(q + 1e-4, edge) > least) q += 1e-4;
-  return q;
-}
 
 /**
  * How much of home's light is left at `q`, its distance from the middle as a fraction of the way to the card's rim: the core, level to

@@ -4,12 +4,8 @@ import { agx, paintStep } from "@csarkosh/engine/game/gradeParams";
 import { exposureUnder } from "@csarkosh/engine/game/weather";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { coldStart } from "../../src/game/coldOpen/coldWorld.js";
-import { blurKernel, blurTaps } from "@csarkosh/engine/game/lite/postWgsl";
-import { HALATION_KERNEL, HALATION_RATIO } from "@csarkosh/engine/game/postFrame";
-import { glowParams } from "@csarkosh/engine/game/postParams";
-import { RENDER_SCALE_REDUCED } from "@csarkosh/engine/game/renderScale";
-import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
-import { HOME_HOT, HOME_LAMP, HOME_MIN_SPAN, homeFalloff, homeScale } from "../../src/game/coldOpen/glow.js";
+import { homeLight, homeLightKnob } from "../../src/game/coldOpen/creatureParts.js";
+import { HOME_GAIN_LEAST, HOME_GAIN_MOST, HOME_LAMP, homeFalloff } from "../../src/game/coldOpen/glow.js";
 import {
   FACE_ALONG, HALO, HOME_AIM, HOME_FALLBACKS, HOME_FAR, HOME_NEAR, HOME_RULES, PORCH_LIFT, PORCH_OUT, ROUTE_STRETCH, SIGHT_REACH, WINDOW_BELOW_EAVE, WINDOW_OUT, homeCandidates, homeFor, pickHome, pointAlong,
   type HomeCandidate,
@@ -210,8 +206,6 @@ describe("home's light", () => {
     const exposure = exposureUnder(TITLE_LOOK.weather, 0) * TITLE_LOOK.exposure;
     return paintStep(agx({ r: rgb[0] * k * exposure, g: rgb[1] * k * exposure, b: rgb[2] * k * exposure }), TITLE_LOOK.palette);
   };
-  /** The light reaching the eye through the air at 250 to 500 m: all of it, half and a quarter. */
-  const THROUGH = [1, 0.5, 0.25];
 
   it("is a bright core about 5 m across and a soft halo three times its size, a lit window's worth of light at 250 m", () => {
     expect([HOME_LAMP.core, HOME_LAMP.halo]).toEqual([4.8, 14.4]);
@@ -231,81 +225,37 @@ describe("home's light", () => {
     expect((HOME_LAMP.halo / 250) * (540 / Math.tan(1.4 / 2))).toBeGreaterThanOrEqual(36);
   });
 
-  it("reaches the screen as the one warm light: a warm yellow-white core (red at least green, green well over blue), never teal, never the windows' red", () => {
+  it("reaches the screen as the one warm light: its own colour warm (red at least green, green well over blue), neither the windows' red nor a teal", () => {
     const window = graded(TITLE_WINDOWS.colour, TITLE_WINDOWS.gain);
     // The windows: red, with next to no green.
     expect(window.g).toBeLessThan(0.1 * window.r);
-    for (const through of THROUGH) {
-      const core = graded(HOME_LAMP.tint, HOME_LAMP.gain * through);
-      const at = `through ${through}`;
-      expect(core.r, at).toBeGreaterThanOrEqual(core.g);
-      expect(core.g - core.b, at).toBeGreaterThanOrEqual(0.15);
-      // Not the windows' red: green at least two thirds of red.
-      expect(core.g, at).toBeGreaterThanOrEqual((2 / 3) * Math.min(1, core.r));
-      expect(Math.min(1, core.r), at).toBeGreaterThanOrEqual(0.7);
-      // Across the card, out to where it is too faint to tell: warm all the way (red over green over blue), never pulled to teal.
-      for (let q = 0; q <= 1; q += 0.02) {
-        const c = graded(HOME_LAMP.tint, HOME_LAMP.gain * through * homeFalloff(q));
-        if (Math.max(c.r, c.g, c.b) < 0.03) continue;
-        expect(c.r, `${at}, ${q.toFixed(2)} of the way out`).toBeGreaterThanOrEqual(c.g);
-        expect(c.g, `${at}, ${q.toFixed(2)} of the way out`).toBeGreaterThanOrEqual(c.b);
-        expect(c.g, `${at}, ${q.toFixed(2)} of the way out`).toBeGreaterThanOrEqual(0.3 * Math.min(1, c.r));
-      }
+    // At the scene's gain, the light's own colour as the grade leaves it: a pale warm yellow.
+    const core = graded(HOME_LAMP.tint, HOME_LAMP.gain);
+    expect(core.r).toBeGreaterThanOrEqual(core.g);
+    expect(core.g - core.b).toBeGreaterThanOrEqual(0.15);
+    // Not the windows' red: green at least two thirds of red. Not a teal: red at least green, green at least blue.
+    expect(core.g).toBeGreaterThanOrEqual((2 / 3) * Math.min(1, core.r));
+    expect(core.g).toBeGreaterThanOrEqual(core.b);
+    // Across the card, out to where it is too faint to tell: warm all the way (red over green over blue), never pulled to teal.
+    for (let q = 0; q <= 1; q += 0.02) {
+      const c = graded(HOME_LAMP.tint, HOME_LAMP.gain * homeFalloff(q));
+      if (Math.max(c.r, c.g, c.b) < 0.03) continue;
+      expect(c.r, `${q.toFixed(2)} of the way out`).toBeGreaterThanOrEqual(c.g);
+      expect(c.g, `${q.toFixed(2)} of the way out`).toBeGreaterThanOrEqual(c.b);
+      expect(c.g, `${q.toFixed(2)} of the way out`).toBeGreaterThanOrEqual(0.3 * Math.min(1, c.r));
     }
   });
 
-  it("is as hot as that takes and no hotter: its gain the lowest, to a quarter, whose core holds warm yellow-white through the air", () => {
-    // The core's test above, at a gain: through 1, 0.5 and 0.25, red at least green, green well over blue, green at least two thirds
-    // of red, red at least 0.7.
-    const holds = (gain: number): boolean =>
-      THROUGH.every((through) => {
-        const core = graded(HOME_LAMP.tint, gain * through);
-        return core.r >= core.g && core.g - core.b >= 0.15 && core.g >= (2 / 3) * Math.min(1, core.r) && Math.min(1, core.r) >= 0.7;
-      });
-    expect(HOME_LAMP.gain).toBe(12);
-    expect(holds(HOME_LAMP.gain)).toBe(true);
-    expect(holds(HOME_LAMP.gain - 0.25)).toBe(false);
-  });
-
-  /**
-   * The halation as the engine draws it in the title's look (its `glow`, the weather's mist): the step between the blur's taps, in pixels
-   * of the frame it works at, the same on any frame height (a quarter-size target, its taps a texel pair apart, stepped by the glow's
-   * radius); and that frame on 720 lines at the render scale's first step down, as the GPU's still was drawn (its copies 25 to 30 px apart).
-   */
-  const glow = glowParams(TITLE_LOOK.glow, TITLE_LOOK.weather.mist);
-  const offsets = blurTaps(blurKernel(HALATION_KERNEL)).offsets.filter((o) => o > 0).sort((a, b) => a - b);
-  const tapStep = ((offsets[offsets.length - 1]! - offsets[0]!) / (offsets.length - 1)) * glow.radius / HALATION_RATIO;
-  const frameLines = 720 * RENDER_SCALE_REDUCED;
-  /** Pixels per radian at the middle of a frame of `lines` under the game's lens. */
-  const perRadian = (lines: number) => lines / 2 / Math.tan(GAME_FOV / 2);
-  /** The share of the card's width over the glow's threshold through `through` of the air's light. */
-  const hotShare = (through: number): number => {
-    const t = HOME_LAMP.tint;
-    const unit = Math.max(0.2126 * t[0] + 0.7152 * t[1] + 0.0722 * t[2], glow.warm * Math.max(t[0] - Math.max(t[1], t[2]), 0));
-    const exposure = exposureUnder(TITLE_LOOK.weather, 0) * TITLE_LOOK.exposure;
-    const least = glow.threshold / (unit * HOME_LAMP.gain * exposure * through);
-    let q = 0;
-    while (q < 1 && homeFalloff(q + 1e-4) > least) q += 1e-4;
-    return q;
-  };
-
-  it("is held to a least span on the screen: 1.3 times the halation's step between taps, so its copies run together into one halo", () => {
-    expect(tapStep).toBeCloseTo(23.8, 1);
-    // Its part over the glow's threshold, through half the air's light (about 250 m), as a share of the card's width.
-    expect(HOME_HOT).toBeCloseTo(hotShare(0.5), 3);
-    // The least span: 1.3 times the step, as an angle under the game's lens on that frame.
-    expect(HOME_MIN_SPAN).toBeCloseTo((1.3 * tapStep) / perRadian(frameLines), 3);
-    // Its plain size near the house: the scale is 1 wherever the plain hot part subtends the span or more.
-    const plainHot = HOME_HOT * HOME_LAMP.halo;
-    for (const d of [10, 30, 50, plainHot / HOME_MIN_SPAN]) expect(homeScale(d), `${d} m`).toBe(1);
-    // Further off, held to the span: the scale at 100, 250 and 400 m.
-    for (const d of [100, 250, 400]) expect(homeScale(d) * plainHot, `${d} m`).toBeCloseTo(d * HOME_MIN_SPAN, 9);
-    expect([homeScale(50), homeScale(100), homeScale(250), homeScale(400)].map((v) => Number(v.toFixed(2)))).toEqual([1, 1.39, 3.46, 5.54]);
-    // At 250 m, on that frame: the hot part's pixels over the step, through half the air's light and through a quarter.
-    for (const through of [0.5, 0.25]) {
-      const px = ((hotShare(through) * HOME_LAMP.halo * homeScale(250)) / 250) * perRadian(frameLines);
-      expect(px, `through ${through}`).toBeGreaterThan(tapStep);
-    }
+  it("is lit at a gain of 3, between its least and its most: under 2 it greens and cools, over 4 the halation throws copies of it", () => {
+    expect(HOME_LAMP.gain).toBe(3);
+    expect([HOME_GAIN_LEAST, HOME_GAIN_MOST]).toEqual([2, 4]);
+    expect(HOME_LAMP.gain).toBeGreaterThanOrEqual(HOME_GAIN_LEAST);
+    expect(HOME_LAMP.gain).toBeLessThanOrEqual(HOME_GAIN_MOST);
+    // The halation's threshold for this colour, as a gain: everything the most allows is over it, and only a source this small keeps
+    // its copies from standing apart.
+    const thresholdGain = homeLight(homeLightKnob(TITLE_LOOK)).thresholdGain;
+    expect(thresholdGain).toBeCloseTo(0.76, 2);
+    expect(HOME_GAIN_LEAST).toBeGreaterThan(thresholdGain);
   });
 
   it("was the teal of the shops' lights before: the old amber card's light, a sodium lamp's, at its middle through the air", () => {

@@ -1350,19 +1350,14 @@ the same town. The code is `client/src/game/coldOpen/`.
   from half its fade), its glow (the street film's card built in its own frame, turned to
   the eye, its opacity the director's fade) and home's light (a card at the porch, turned to the eye: `HOME_LAMP` in
   `glow.ts`, a bright core 4.8 m across, a dozen pixels at 250 m on a 1080-line screen, in a soft halo three times as wide:
-  a lit window's worth of light, not a point). The light is a deep orange (1, 0.4, 0) at a gain of 12, the lowest (to a
-  quarter) at which its core holds the colour below through a quarter of the air's light: the tone map pales it to a warm
-  white, which the title's palette
-  leaves warm, so the screen has a yellow-white core in a gold to amber halo, the town's one warm light, neither a window's
-  red nor a shop's teal (a sodium amber, as it was, came out of the tone map too pale for `keepWarm` to hold and was pulled to
-  the shops' teal; `home.test.ts` holds the colour through the engine's reference of the grade, through the air at a half and a
-  quarter of its light too). Its core is far over the title look's glow threshold, so the grade's halation takes it
-  (orange, through a 33-tap blur of a quarter-size frame whose taps stand 23.8 px apart on the frame drawn); a light whose
-  part over the threshold is narrower than that comes out of the blur as a lattice of separate copies. So the card, turned
-  to the eye each frame, is also scaled by its distance (`homeScale`), as a lamp blooms in mist: that part never spans less
-  than 0.0832 rad (`HOME_MIN_SPAN`: 1.3 times the taps' step on a 720-line frame at the render scale's first step down,
-  626 lines, under the game's 1.4 rad lens), which at 250 m is 20.8 m and 31 px of that frame, the card 3.46 times its
-  plain size; within about 72 m the plain card already spans more and is drawn as it is. They read
+  a lit window's worth of light, not a point). The light is a deep orange (1, 0.4, 0) at a gain of 3: the tone map pales
+  it to a pale warm yellow, which the title's palette leaves warm, so the screen has a pale yellow core in a gold to
+  amber halo, the town's one warm light, neither a window's red nor a shop's teal (a sodium amber, as it was, came out
+  of the tone map too pale for `keepWarm` to hold and was pulled to the shops' teal; `home.test.ts` holds the colour
+  through the engine's reference of the grade). Its gain stands between 2 (`HOME_GAIN_LEAST`: under it the light greens
+  and cools in the air) and 4 (`HOME_GAIN_MOST`): the title look's glow takes anything over its threshold, for this
+  colour a gain of about 0.76, through a 33-tap blur of a quarter-size frame whose taps stand 23.8 px apart on the frame
+  drawn, and over that gain it throws separate orange copies of a source as small as this light around it. They read
   the stage the director writes, one record for the game's life. Play's renderer part has none of them.
 - **The beats heard** (`coldCues.ts`): every beat (the omen, each appearance, the lull, the catch, and the catch's sting) is
   handed to the scene's listeners. The motif's cues are one: the omen softly, each appearance its own phrase (`a0` to `a4`,
@@ -1390,11 +1385,10 @@ the same town. The code is `client/src/game/coldOpen/`.
   (`homeFor`'s route), points `{x, z}` in walking order from the bar's door to the porch, a copy, or none where there is no
   home; and `light(values?)`, home's light to tune on the screen (`homeLight` in `creatureParts.ts`, a knob made once per
   game in `coldGame.ts` as the stage is): with nothing, its values in force; with an object, any of `r`, `g`, `b` (its
-  colour before the grade), `gain`, `core`, `halo` (metres) and `minSpan` (radians, 0 for none) set, drawn from the next
-  frame, and the values then in force; with them `thresholdGain` (the look's halation threshold as a gain of that colour),
-  `tapStep` (the halation blur's step, drawn pixels), `frameHeight` (the drawn frame's, pixels) and `hot` (the card's share
-  over the threshold). A colour, a gain or a size makes the card again (its corners hold the colour and the falloff, its
-  width the halo, its material's shader the gain); a span is the frame's scale at once. None of them shows anything else,
+  colour before the grade), `gain`, `core` and `halo` (metres) set, drawn from the next frame, and the values then in
+  force; with them `thresholdGain` (the look's halation threshold as a gain of that colour), `tapStep` (the halation blur's
+  step, drawn pixels) and `frameHeight` (the drawn frame's, pixels). A colour, a gain or a size makes the card again (its
+  corners hold the colour and the falloff, its width the halo, its material's shader the gain). None of them shows anything else,
   and the scene's light is as `HOME_LAMP` has it until `light` is handed values.
 - **The console's `coldopen`** plays it again, alone, whether or not it was seen, in a development build or under
   `?cmd=debug` (`coldOpenCommand.ts`, answered by `walkSide` in every session). It is never written to the address, and

@@ -11,11 +11,10 @@
  * - `route()`: the way home on foot from the scene's start, as the scene plans it (`homeFor`'s route, `planRoute` on the map's street
  *   graph): points in walking order, the bar's door first and the porch last, a copy each time; none where there is no home.
  * - `light(values?)`: home's light, to tune it on the screen. With nothing, its values in force; with an object, any of `r`, `g`, `b`
- *   (its colour before the grade), `gain`, `core` and `halo` (metres) and `minSpan` (its least span, radians, 0 for none) set on the live
- *   light from the next frame, and the values then in force. With them, read against: `thresholdGain` (the look's halation threshold
- *   as a gain of the present colour), `tapStep` (the halation blur's step between taps, drawn pixels), `frameHeight` (the drawn frame's
- *   height, pixels) and `hot` (the card's share over the threshold through half the air's light). A copy each time; null where the
- *   scene has no light to tune (`homeLight` in `creatureParts.ts`, which says what makes the card again).
+ *   (its colour before the grade), `gain`, `core` and `halo` (metres) set on the live light from the next frame, and the values then in
+ *   force. With them, read against: `thresholdGain` (the look's halation threshold as a gain of the present colour), `tapStep` (the
+ *   halation blur's step between taps, drawn pixels) and `frameHeight` (the drawn frame's height, pixels). A copy each time; null where
+ *   the scene has no light to tune (`homeLight` in `creatureParts.ts`, which says what makes the card again).
  */
 import type { HomeLightRead } from "./creatureParts.js";
 import type { HomeLightValues } from "./glow.js";

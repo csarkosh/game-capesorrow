@@ -106,7 +106,8 @@ describe("the cold open's measuring hook", () => {
     const hook = coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null, light: (v) => homeLight(knob, v) });
     const read = hook.light()!;
     expect(read).toMatchObject(HOME_LIGHT);
-    expect(HOME_LIGHT).toEqual({ r: 1, g: 0.4, b: 0, gain: 12, core: 4.8, halo: 14.4, minSpan: 0.0832 });
+    expect(HOME_LIGHT).toEqual({ r: 1, g: 0.4, b: 0, gain: 3, core: 4.8, halo: 14.4 });
+    expect(Object.keys(read).sort()).toEqual(["b", "core", "frameHeight", "g", "gain", "halo", "r", "tapStep", "thresholdGain"]);
     // The look's glow threshold (0.5) over this colour's glow measure (red over the rest, 0.6) and the exposure (1.0906).
     expect(read.thresholdGain).toBeCloseTo(0.5 / (0.6 * 1.090625), 6);
     expect(read.tapStep).toBeCloseTo(23.8, 1);
@@ -115,8 +116,8 @@ describe("the cold open's measuring hook", () => {
     expect(hook.light()!.frameHeight).toBe(626);
     // Set: any of the seven, the rest kept; what is not a finite number of its kind is not taken.
     const set = hook.light({ gain: 8, minSpan: 0, core: -1, halo: Number.NaN, bogus: 3 } as never)!;
-    expect(set).toMatchObject({ ...HOME_LIGHT, gain: 8, minSpan: 0 });
-    expect("bogus" in set).toBe(false);
+    expect(set).toMatchObject({ ...HOME_LIGHT, gain: 8 });
+    expect("bogus" in set || "minSpan" in set).toBe(false);
     // A copy: what a tool does to it reaches nothing.
     set.gain = 99;
     expect(hook.light()!.gain).toBe(8);

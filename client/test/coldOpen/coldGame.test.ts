@@ -352,7 +352,7 @@ describe("the cold-open side", () => {
       expect(hook.next()).toBe("The omen, now.");
       // The light's knob, the scene's own: its values as they stand.
       expect(typeof hook.light).toBe("function");
-      expect(hook.light()).toMatchObject({ gain: 12, core: 4.8, halo: 14.4 });
+      expect(hook.light()).toMatchObject({ gain: 3, core: 4.8, halo: 14.4 });
       // Nothing on the screen, nothing in the console.
       expect(named("flash")).toEqual([]);
       expect(info).not.toHaveBeenCalled();

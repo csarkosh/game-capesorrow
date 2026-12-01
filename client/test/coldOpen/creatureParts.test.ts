@@ -55,7 +55,7 @@ const { COLD_TOWN } = await import("../../src/game/coldOpen/coldGame.js");
 const { COLD_CREATURE_MESH, COLD_GLOW_MESH, COLD_HOME_MESH, creaturePartsWith, yawQuaternion } = await import("../../src/game/coldOpen/creatureParts.js");
 const { emptyStage } = await import("../../src/game/coldOpen/director.js");
 const { homeFor } = await import("../../src/game/coldOpen/home.js");
-const { HOME_HOT, HOME_LAMP, HOME_LIGHT, homeFalloffAt, homeHotShare, homeScale } = await import("../../src/game/coldOpen/glow.js");
+const { HOME_LAMP, HOME_LIGHT, homeFalloffAt } = await import("../../src/game/coldOpen/glow.js");
 const { homeLight, homeLightKnob } = await import("../../src/game/coldOpen/creatureParts.js");
 const { TITLE_LOOK } = await import("../../src/titleLook.js");
 const { creatureGeometry, placeCreature } = await import("../../src/game/coldOpen/creature.js");
@@ -151,30 +151,21 @@ describe("the cold open's part of the renderer", () => {
     side.releaseBodies();
   }, timeLimit(120_000));
 
-  it("scales home's light each frame by its distance from the eye: its plain size near the house, held to its least span further off", () => {
+  it("draws home's light at its own size from any distance: turned to the eye, never scaled", () => {
     const stage = emptyStage();
     const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage)(fakeHost());
     side.late(fakeMake);
     const home = homeFor(SEED)!;
     const light = named(COLD_HOME_MESH);
-    // A fixture eye out from the porch along its front, at 1.6 m over the light's own height so the distance is the level one's.
-    const out = { x: home.front.x, z: home.front.z };
-    const scales: number[] = [];
     for (const d of [50, 100, 250, 400]) {
-      stage.eye = { x: home.porch.x + out.x * d, y: home.porch.y, z: home.porch.z + out.z * d };
+      stage.eye = { x: home.porch.x + home.front.x * d, y: home.porch.y, z: home.porch.z + home.front.z * d };
       side.begin(frame, 1, 0, 1 / 60);
-      expect(light.scaling.x, `${d} m`).toBeCloseTo(homeScale(d), 9);
-      expect([light.scaling.y, light.scaling.z], `${d} m`).toEqual([light.scaling.x, 1]);
-      scales.push(light.scaling.x);
+      expect([light.scaling.x, light.scaling.y, light.scaling.z], `${d} m`).toEqual([1, 1, 1]);
     }
-    // Its plain size at 50 m; larger with the distance beyond, in proportion.
-    expect(scales[0]).toBe(1);
-    expect(scales[1]).toBeGreaterThan(1);
-    expect(scales[3]! / scales[2]!).toBeCloseTo(400 / 250, 9);
     side.releaseBodies();
   }, timeLimit(120_000));
 
-  it("takes the measuring call's values on the live light: colour, size and gain by a new card, the span at once; the defaults untouched until called", () => {
+  it("takes the measuring call's values on the live light: colour, size and gain by a new card; the defaults untouched until called", () => {
     const home = homeFor(SEED)!;
     const at = (d: number) => ({ x: home.porch.x + home.front.x * d, y: home.porch.y, z: home.porch.z + home.front.z * d });
     const latest = (): FakeMesh => lite.made.filter((m) => m.name === COLD_HOME_MESH).at(-1)!;
@@ -184,7 +175,7 @@ describe("the cold open's part of the renderer", () => {
       return 2 * most;
     };
     const gainOf = (m: FakeMesh): string => m.material!.plugins[0]!.getCustomCode("fragment")!.CUSTOM_FRAGMENT_BEFORE_LIGHTS;
-    // Without a knob, and with one never called: the same card, colours, gain and scale.
+    // Without a knob, and with one never called: the same card, colours and gain.
     const plain = creaturePartsWith(townPartsWith(COLD_TOWN), { ...emptyStage(), eye: at(250) })(fakeHost());
     plain.side.late(fakeMake);
     plain.side.begin(frame, 1, 0, 1 / 60);
@@ -200,19 +191,14 @@ describe("the cold open's part of the renderer", () => {
     expect(Array.from(first.colors)).toEqual(Array.from(before.colors));
     expect(gainOf(first)).toBe(gainOf(before));
     expect(gainOf(first)).toContain(`baseColor*${HOME_LAMP.gain}.0`);
-    expect(first.scaling.x).toBeCloseTo(homeScale(250), 9);
-    expect(first.scaling.x).toBe(before.scaling.x);
+    expect([first.scaling.x, before.scaling.x]).toEqual([1, 1]);
     expect(homeLight(knob)).toMatchObject(HOME_LIGHT);
     plain.side.releaseBodies();
 
-    // The span alone: no new card, the scale at once (0 for none).
-    homeLight(knob, { minSpan: 0 });
+    // The same values again: no new card.
+    homeLight(knob, { gain: HOME_LAMP.gain });
     side.begin(frame, 1, 0, 1 / 60);
     expect(latest()).toBe(first);
-    expect(first.scaling.x).toBe(1);
-    homeLight(knob, { minSpan: 0.12 });
-    side.begin(frame, 1, 0, 1 / 60);
-    expect(first.scaling.x).toBeCloseTo((250 * 0.12) / (HOME_HOT * HOME_LAMP.halo), 6);
 
     // The colour: a new card whose corners carry it, the old one gone, at the same place.
     const made = lite.made.length;
@@ -230,8 +216,7 @@ describe("the cold open's part of the renderer", () => {
     side.begin(frame, 1, 0, 1 / 60);
     expect(gainOf(latest())).toContain("baseColor*7.5;");
 
-    // The core and the halo: a card the halo's width across, its core's edge where the falloff puts it; the span's scale from the new
-    // hot part (`homeHotShare` of the values now in force).
+    // The core and the halo: a card the halo's width across, its core's edge where the falloff puts it.
     homeLight(knob, { core: 3, halo: 12 });
     side.begin(frame, 1, 0, 1 / 60);
     const sized = latest();
@@ -239,9 +224,8 @@ describe("the cold open's part of the renderer", () => {
     // The first ring's corners, a ring's share of the way out (`HOME_LAMP.rings`): the falloff at that core's edge.
     const ring = 1 / HOME_LAMP.rings;
     expect(sized.colors[4 * 1 + 3]).toBeCloseTo(homeFalloffAt(ring, 3 / 12), 6);
-    const v = homeLight(knob);
-    expect(v).toMatchObject({ r: 1, g: 0.8, b: 0.3, gain: 7.5, core: 3, halo: 12, minSpan: 0.12 });
-    expect(sized.scaling.x).toBeCloseTo(Math.max(1, (250 * 0.12) / (homeHotShare(v, v.thresholdGain) * 12)), 6);
+    expect(homeLight(knob)).toMatchObject({ r: 1, g: 0.8, b: 0.3, gain: 7.5, core: 3, halo: 12 });
+    expect([sized.scaling.x, sized.scaling.y, sized.scaling.z]).toEqual([1, 1, 1]);
     side.releaseBodies();
   }, timeLimit(120_000));
 
