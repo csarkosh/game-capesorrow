@@ -27,6 +27,10 @@ import type { WalkState, Walker } from "../../src/sim.js";
 import { TITLE_LOOK, TITLE_WINDOWS } from "../../src/titleLook.js";
 import { townStart } from "../../src/sim/town/start.js";
 import { worldFor } from "../townWorld/world.js";
+import { coldSoundCues } from "../../src/game/coldOpen/coldCues.js";
+import { COLD_MIX, dbGain, setMix, type ColdMix } from "../../src/game/coldOpen/coldMix.js";
+import { COLD_RENDERS } from "../../src/game/coldOpen/coldQueue.js";
+import { gutterPlace, type ColdFeed } from "../../src/game/coldOpen/coldSound.js";
 
 /** The cold-open game's settings: its look, its start, its empty streets, its world with no car and no doors, and its side with the detective's keys off. */
 
@@ -256,7 +260,7 @@ describe("the cold-open side", () => {
     expect(code("game/coldOpen/coldGame.ts")).toMatch(/createDirector\(directorTown\(host\.seed, walkGround\(host\.seed\)\), DIRECTOR, stage, homeFor\(host\.seed\)\?\.porch \?\? null\)/);
   });
 
-  it("hands every beat to the scene's listeners, and on the director's catch: the flag first, the player held, then on the sting black and its sound, then the end", () => {
+  it("hands every beat to the scene's listeners, and on the director's catch: the flag first, the player held, then on the sting black and its beat, then the end", () => {
     vi.useFakeTimers();
     try {
       const h = hooks();
@@ -286,11 +290,11 @@ describe("the cold-open side", () => {
       expect(s.inputs).toHaveLength(6);
       expect(named("setDark").map((c) => c.args[0])).not.toContain(true);
       expect(named("thud")).toEqual([]);
-      // The motif's strike, then the sting: black, its sound, and the sting's beat.
+      // The motif's strike, then the sting: black and the sting's beat, whose sound is the scene's hit (no placeholder thud).
       vi.advanceTimersByTime(CATCH_STRIKE_MS);
       frame(7);
       expect(named("setDark").map((c) => c.args[0])).toContain(true);
-      expect(named("thud").length).toBe(1);
+      expect(named("thud")).toEqual([]);
       expect(s.heard.map((b) => b.kind)).toEqual(["omen", "lull", "catch", "sting"]);
       vi.advanceTimersByTime(CATCH_BLACK_MS - 1);
       expect(h.end).not.toHaveBeenCalled();
@@ -568,4 +572,165 @@ describe("the cold-open side", () => {
     expect(code("game.ts")).not.toContain("coldOpen/coldGame");
     expect(code("game.ts")).not.toContain("coldOpen/coldSide");
   });
+});
+
+/** The ambient of a session whose bus wears the scene's sound (`coldSound.ts`), written down: what the side asks of it. */
+function soundBus() {
+  const log: string[] = [];
+  const frames: ColdFeed[] = [];
+  const mix = { ...COLD_MIX };
+  const master = { tag: "master" };
+  let unlocked = false;
+  const fn = (name: string) => (...args: unknown[]) => void log.push(`${name}${args.length > 0 && typeof args[0] !== "object" ? ` ${String(args[0])}` : ""}`);
+  const ambient = {
+    thud: fn("thud"), car: fn("car"), indoor: fn("indoor"), setHush: fn("setHush"), prepareMotif: fn("prepareMotif"), motif: fn("motif"), cutMotif: fn("cutMotif"),
+    motifReady: () => true,
+    unlock: () => {
+      unlocked = true;
+      log.push("unlock");
+    },
+    fadeWorld: fn("fadeWorld"),
+    coldStart: fn("coldStart"),
+    coldUnlocked: () => unlocked,
+    coldPrepare: (job: string) => (log.push(`coldPrepare ${job}`), true),
+    coldReady: () => true,
+    coldGutterAt: (x: number, z: number) => void log.push(`coldGutterAt ${x} ${z}`),
+    coldFrame: (f: ColdFeed) => void frames.push({ ...f }),
+    coldBeat: (b: ColdBeat) => void log.push(`coldBeat ${b.kind}`),
+    coldMix: (v?: Partial<ColdMix>) => {
+      if (v !== undefined) setMix(mix, v);
+      return { ...mix };
+    },
+    coldMaster: () => master,
+    coldEnd: fn("coldEnd"),
+  };
+  const page = {
+    open: fn("page.open"),
+    prepareFall: () => (log.push("page.prepareFall"), true),
+    playFall: (after: number, level: number, fade: number) => void log.push(`page.playFall ${after} ${level} ${fade}`),
+    fadeFall: fn("page.fadeFall"),
+    setMuted: fn("page.setMuted"),
+    release: fn("page.release"),
+  };
+  return { ambient, page, log, frames, mix };
+}
+
+describe("the scene's sound in its session", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    delete (globalThis as { __portAshtonCold?: unknown }).__portAshtonCold;
+  });
+
+  it("is made only by the cold open's game: play's bus, side and game are as on main, and only the scene's side starts it", () => {
+    // Play's sound is the engine's bus with the game's sound, as on main; the scene's is worn by it, inert until the scene starts it.
+    expect(code("game.ts")).toContain("audio: () => createAmbientAudio(gameSound),");
+    const users = ["game.ts", "game/car/side.ts", "page.ts", "game/coldOpen/coldGame.ts", "game/coldOpen/coldOpen.ts", "game/sound.ts"];
+    for (const name of users) expect(code(name), name).not.toMatch(/\.coldStart\(/);
+    expect(code("game/coldOpen/coldSide.ts")).toMatch(/\.coldStart\(\)/);
+    // A play session's side, on a bus that wears the scene's sound, never starts it nor unlocks the bus itself.
+    const { ambient, log } = soundBus();
+    const { host } = fakeHost();
+    host.ambient = ambient as never;
+    const play = EMPTY_GAME.side(host as never);
+    play.beforeSync(undefined as never, state(1, new Map([[1, walker()]])), 1, 1 / 60);
+    play.afterSync(undefined as never, state(1, new Map([[1, walker()]])), 1, walker(), null);
+    expect(log.filter((l) => l.startsWith("cold") || l === "unlock")).toEqual([]);
+    play.dispose();
+  });
+
+  it("starts the scene's sound and unlocks the bus at the first frame, places the gutter, and renders one job a frame from the one queue", () => {
+    const { ambient, page, log } = soundBus();
+    const { host } = fakeHost(false);
+    host.ambient = ambient as never;
+    const s = scripted();
+    const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), { ...s.scene, page, gutter: () => ({ x: 4, z: -2 }) });
+    expect(log).toEqual([]);
+    for (let i = 0; i < COLD_RENDERS.length + 3; i++) side.beforeSync(undefined as never, state(i), 1, 1 / 60);
+    expect(log.slice(0, 4)).toEqual(["coldStart", "unlock", "page.open", "coldGutterAt 4 -2"]);
+    const jobs = log.filter((l) => l.startsWith("coldPrepare") || l.startsWith("prepareMotif") || l === "page.prepareFall");
+    expect(jobs).toEqual(COLD_RENDERS.map((r) => (r.kind === "scene" ? `coldPrepare ${r.job}` : r.kind === "motif" ? `prepareMotif ${r.variant}` : "page.prepareFall")));
+    expect(log.filter((l) => l === "coldStart" || l === "unlock").length).toBe(2);
+    side.dispose();
+    expect(log.slice(-2)).toEqual(["coldEnd", "page.release"]);
+  });
+
+  it("feeds the scene's sound each frame from the player's own movement, and whether the scene is played", () => {
+    for (const engaged of [true, false]) {
+      const { ambient, frames } = soundBus();
+      const { host } = fakeHost(engaged);
+      host.ambient = ambient as never;
+      const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), scripted().scene);
+      const me = { ...walker(), pos: { x: 3, y: 1, z: 9 }, yaw: 0.4, grounded: false };
+      side.beforeSync(undefined as never, state(1, new Map([[1, me]])), 1, 1 / 30);
+      side.afterSync(undefined as never, state(1, new Map([[1, me]])), 1, me, null);
+      expect(frames.at(-1)).toEqual({ dt: 1 / 30, playing: engaged, x: 3, z: 9, yaw: 0.4, grounded: false });
+      // A frame with no player standing is not played.
+      side.beforeSync(undefined as never, state(2), 1, 1 / 30);
+      side.afterSync(undefined as never, state(2), 1, undefined, null);
+      expect(frames.at(-1)!.playing).toBe(false);
+      side.dispose();
+    }
+  });
+
+  it("on the sting: the scene's beat to its sound, the world out within the cut, and the fall a second after black at its level", () => {
+    vi.useFakeTimers();
+    const { ambient, page, log } = soundBus();
+    const { host } = fakeHost();
+    host.ambient = ambient as never;
+    const s = scripted({ 1: [{ kind: "catch", why: "turned", x: 0, z: 0 }] });
+    const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), { ...s.scene, listeners: [coldSoundCues(ambient as never, page)], page });
+    const players = new Map([[1, walker()]]);
+    for (let i = 0; i < 3; i++) {
+      side.beforeSync(undefined as never, state(i, players), 1, 1 / 60);
+      side.afterSync(undefined as never, state(i, players), 1, walker(), null);
+    }
+    expect(log).toContain("coldBeat catch");
+    vi.advanceTimersByTime(CATCH_STRIKE_MS);
+    const after = log.slice(log.indexOf("coldBeat catch") + 1).filter((l) => !l.startsWith("coldPrepare") && !l.startsWith("prepareMotif") && l !== "page.prepareFall");
+    expect(after).toEqual(["coldBeat sting", `fadeWorld ${COLD_MIX.cut}`, `page.playFall ${COLD_MIX.fallAfter} ${dbGain(COLD_MIX.motifFall)} ${COLD_MIX.fallFade}`]);
+    expect(log).not.toContain("thud");
+    side.dispose();
+  });
+
+  it("hears nothing of the scene's sound where the bus does not wear it", () => {
+    const { host } = fakeHost();
+    const cue = coldSoundCues(host.ambient as never, null);
+    cue({ kind: "sting" });
+    cue({ kind: "omen", x: 0, z: 0 });
+  });
+
+  it("puts mix() on the measuring hook under its rule: the live mix", () => {
+    const g = globalThis as { __portAshtonCold?: { mix(v?: object): Record<string, number> | null } };
+    const { ambient, page } = soundBus();
+    const { host } = fakeHost();
+    host.ambient = ambient as never;
+    const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), { ...scripted().scene, page });
+    const hook = g.__portAshtonCold!;
+    expect(hook.mix()).toEqual(COLD_MIX);
+    expect(hook.mix({ breathSettled: -9 })!.breathSettled).toBe(-9);
+    expect(ambient.coldMix().breathSettled).toBe(-9);
+    side.dispose();
+    // A public build without ?cmd=debug has no hook at all.
+    vi.stubEnv("DEV", false);
+    try {
+      const other = createColdOpenSide(host as never, WALK_SIDE, hooks(), { ...scripted().scene, page });
+      expect(g.__portAshtonCold).toBeUndefined();
+      other.dispose();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("places the gutter at the downpipe of the bar's building, a few metres along its front from the door", () => {
+    const room = bar();
+    const at = gutterPlace(room);
+    const door = arriveOut(room);
+    const along = (at.x - room.ox) * room.tx + (at.z - room.oz) * room.tz;
+    const out = (at.x - room.ox) * room.nx + (at.z - room.oz) * room.nz;
+    expect(Math.abs(along - room.doorS)).toBeGreaterThanOrEqual(2);
+    expect(Math.abs(along - room.doorS)).toBeLessThanOrEqual(8);
+    expect(out).toBeGreaterThan(0);
+    expect(out).toBeLessThan(1);
+    expect(Math.hypot(at.x - door.x, at.z - door.z)).toBeLessThan(10);
+  }, timeLimit(60_000));
 });

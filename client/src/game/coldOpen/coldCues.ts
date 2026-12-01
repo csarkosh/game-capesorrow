@@ -10,8 +10,18 @@
  * - **The lull**: silent; whatever of it still sounds goes over `LULL_FADE`.
  * - **The catch**: its top chord, struck as the player turns, and cut by the sting (`cutMotif`'s own quick cut).
  *
- * Every variant it plays is rendered while the scene loads (`MOTIF_PLAYED`, one a frame: `coldSide.ts`).
+ * Every variant it plays is rendered while the scene loads (`MOTIF_PLAYED`, in the scene's render queue: `coldQueue.ts`); one whose beat
+ * comes before it is rendered is skipped (where the bus says, `motifReady`), never rendered on the beat. Each plays at the scene's mix's
+ * level for it (`COLD_MIX`'s `motif*`) where the scene gives one.
+ *
+ * **The scene's own sounds' cues** (`coldSoundCues`): every beat to the scene's sound (`coldSound.ts`), and on the sting the world taken
+ * out with the black (the bus's `fadeWorld`, over the mix's `cut`; the hit is on the master, which it does not take) and the motif's fall
+ * started under the title card a second on (`coldPageAudio.ts`: the page's own audio, which outlives the session).
  */
+import type { AmbientAudio } from "@csarkosh/engine/game/ambientAudio";
+import { dbGain } from "./coldMix.js";
+import type { ColdPageAudio } from "./coldPageAudio.js";
+import { coldSoundOf } from "./coldSound.js";
 import type { Beat } from "./director.js";
 import type { MotifVariant } from "./motif.js";
 import type { MotifSoundApi } from "./motifSound.js";
@@ -26,17 +36,27 @@ export const MOTIF_PLAYED: readonly MotifVariant[] = ["omen", "a0", "a1", "a2", 
 export const APPEARANCE_CUT = 0.8;
 export const LULL_FADE = 1.5;
 
-/** The motif's cues on a sound bus that plays it. */
-export function motifCues(sound: Pick<MotifSoundApi, "motif" | "cutMotif">): ColdBeatListener {
+/**
+ * The motif's cues on a sound bus that plays it: at `levelOf`'s level for each variant where given (the scene's mix), else the variant's
+ * own; a variant the bus says is not rendered is skipped.
+ */
+export function motifCues(
+  sound: Pick<MotifSoundApi, "motif" | "cutMotif"> & Partial<Pick<MotifSoundApi, "motifReady">>,
+  levelOf?: (variant: MotifVariant) => number,
+): ColdBeatListener {
+  const play = (variant: MotifVariant): void => {
+    if (sound.motifReady !== undefined && !sound.motifReady(variant)) return;
+    if (levelOf === undefined) sound.motif(variant);
+    else sound.motif(variant, levelOf(variant));
+  };
   return (beat) => {
     switch (beat.kind) {
       case "omen":
-        sound.motif("omen");
+        play("omen");
         return;
       case "appearance": {
         if (beat.n > 1) sound.cutMotif(APPEARANCE_CUT);
-        const variant = MOTIF_PLAYED[Math.min(beat.n, 5)] as MotifVariant;
-        sound.motif(variant);
+        play(MOTIF_PLAYED[Math.min(beat.n, 5)] as MotifVariant);
         return;
       }
       case "lull":
@@ -44,11 +64,24 @@ export function motifCues(sound: Pick<MotifSoundApi, "motif" | "cutMotif">): Col
         return;
       case "catch":
         sound.cutMotif(LULL_FADE);
-        sound.motif("catch");
+        play("catch");
         return;
       case "sting":
         sound.cutMotif();
         return;
     }
+  };
+}
+
+/** The scene's own sounds' cues on the session's bus, and the fall on the page's audio; nothing where the bus does not wear them. */
+export function coldSoundCues(ambient: Pick<AmbientAudio, "fadeWorld">, page: ColdPageAudio | null): ColdBeatListener {
+  const sound = coldSoundOf(ambient);
+  if (sound === null) return () => undefined;
+  return (beat) => {
+    sound.coldBeat(beat);
+    if (beat.kind !== "sting") return;
+    const mix = sound.coldMix();
+    ambient.fadeWorld(mix.cut);
+    page?.playFall(mix.fallAfter, dbGain(mix.motifFall), mix.fallFade);
   };
 }

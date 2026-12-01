@@ -6,7 +6,7 @@
  *   the card (a page that holds the lock may move it without a click), so the canvas going with its session does not lose it.
  * - **`launched`** covers the new session under the card until it is ready.
  * - **At ready** the session's controls take the mouse (`engage`, which moves the lock from the card to the new canvas); the cover lifts and
- *   the card fades off the live game.
+ *   the card fades off the live game, and what plays under it is told it is going (`going`: the motif's fall, which fades with it).
  * - **A lost lock** (Escape, a refused move, a tab switch) puts "Click to begin" on the card. A click asks for the lock again, inside its
  *   gesture, for the card before ready, or straight for the session's controls after it.
  */
@@ -33,6 +33,8 @@ export type HandOffDeps = {
   pointer: PointerHold;
   /** Told once, as it ends by any road. */
   ended?: () => void;
+  /** Told as the card begins to go off the live game, and again as it leaves by any road: what plays under it goes with it (the fall). */
+  going?: () => void;
   /** The film the cover reads; with none, one that does not play, so the covered load runs at full pace. */
   probe?: FilmFramesProbe;
   /** Calls `fn` after `ms` (the card leaves the page once its fade is done). */
@@ -65,6 +67,7 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
   const finish = (): void => {
     if (ended) return;
     ended = true;
+    deps.going?.();
     for (const off of unsubs.splice(0)) off();
     if (pointer.held(card.root)) pointer.release(card.root);
     lift();
@@ -79,6 +82,7 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
     fading = true;
     for (const off of unsubs.splice(0)) off();
     lift();
+    deps.going?.();
     card.fadeOut();
     (deps.later ?? ((ms, fn) => void setTimeout(fn, ms)))(CARD_FADE_MS, finish);
   };

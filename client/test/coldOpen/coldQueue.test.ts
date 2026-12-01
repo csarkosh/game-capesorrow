@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import { MOTIF_PLAYED } from "../../src/game/coldOpen/coldCues.js";
+import { COLD_RENDERS, createRenderQueue, renderName, type ColdRender } from "../../src/game/coldOpen/coldQueue.js";
+import { COLD_JOBS } from "../../src/game/coldOpen/coldSound.js";
+
+/** The one queue every buffer of the scene is rendered from while the scene loads, one a frame, what is needed first first. */
+
+const names = COLD_RENDERS.map(renderName);
+const at = (name: string): number => names.indexOf(name);
+
+describe("the scene's render queue", () => {
+  it("holds every sound of the scene once, every motif variant the scene plays once, and the title card's fall last", () => {
+    expect(names.filter((n) => n.startsWith("scene:")).sort()).toEqual(COLD_JOBS.map((j) => `scene:${j}`).sort());
+    expect(names.filter((n) => n.startsWith("motif:"))).toEqual(MOTIF_PLAYED.map((v) => `motif:${v}`));
+    expect(new Set(names).size).toBe(names.length);
+    expect(names.at(-1)).toBe("fall");
+  });
+
+  it("puts what the walk needs first first: the echo, the steps, the settled breath, the gutter, then the omen's creak and the omen", () => {
+    expect(names.slice(0, 6)).toEqual(["scene:echo", "scene:stepsWalk", "scene:stepsSprint", "scene:breathSettled", "scene:gutter", "scene:creak0"]);
+    expect(names[6]).toBe("motif:omen");
+    // Each beat's own sounds before the next beat's, and each appearance's creak before its phrase.
+    expect(at("motif:omen")).toBeLessThan(at("scene:breathFrightened"));
+    expect(at("scene:breathFrightened")).toBeLessThan(at("motif:a0"));
+    expect(at("scene:creak1")).toBeLessThan(at("motif:a0"));
+    expect(at("motif:a0")).toBeLessThan(at("scene:creak2"));
+    expect(at("scene:creak2")).toBeLessThan(at("motif:a1"));
+    expect(at("scene:creak3")).toBeLessThan(at("motif:a2"));
+    expect(at("scene:creak4")).toBeLessThan(at("motif:a3"));
+    expect(at("scene:creak5")).toBeLessThan(at("motif:a4"));
+    expect(at("scene:riser")).toBeLessThan(at("motif:catch"));
+    expect(at("scene:hit")).toBeLessThan(at("motif:catch"));
+    expect(at("motif:catch")).toBeLessThan(at("fall"));
+  });
+
+  it("runs one job a frame, none before the bus is ready, and a job with nothing to do costs no frame", () => {
+    let ready = false;
+    const ran: string[] = [];
+    const queue = createRenderQueue({
+      ready: () => ready,
+      // The scene's sounds absent, as on a bus that is not the scene's: only the motif's and the fall's do work.
+      run: (r: ColdRender) => {
+        if (r.kind === "scene") return false;
+        ran.push(renderName(r));
+        return true;
+      },
+    });
+    expect(queue.step()).toBeNull();
+    expect(ran).toEqual([]);
+    ready = true;
+    const frames: (string | null)[] = [];
+    for (let i = 0; i < 12; i++) {
+      const r = queue.step();
+      frames.push(r === null ? null : renderName(r));
+    }
+    expect(frames).toEqual([...MOTIF_PLAYED.map((v) => `motif:${v}`), "fall", null, null, null, null]);
+    expect(ran.length).toBe(8);
+    expect(queue.done()).toBe(true);
+  });
+});

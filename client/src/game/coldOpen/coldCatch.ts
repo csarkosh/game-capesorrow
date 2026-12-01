@@ -1,6 +1,7 @@
 /**
  * The cold open's catch, as a placeholder until the clip exists: the director's catch (`director.ts`) begins it; the motif's top chord is
- * struck (`coldCues.ts`) and the player is held; a moment on, on the sting, a second of black and a short sound; then the scene's end (the
+ * struck (`coldCues.ts`) and the player is held; a moment on, on the sting, a second of black (the scene's hit sounds on the sting's beat,
+ * `coldSound.ts`); then the scene's end (the
  * hand-off to the detective, `coldOpen.ts`). The catch clip takes the black's place when it exists.
  *
  * **Reduced motion.** The design: "the scene plays the same, but without the flash at the cut". The catch is told, as it begins, whether the
@@ -36,7 +37,7 @@ export type CatchDeps = {
   hold(): void;
   /** The screen goes black. */
   dark(): void;
-  /** The short sound on the cut. */
+  /** The cut: the sting's beat, which the scene's sound hears (the hit). */
   sting(): void;
   /** Calls `fn` after `ms`; returns what cancels it. */
   later(ms: number, fn: () => void): () => void;

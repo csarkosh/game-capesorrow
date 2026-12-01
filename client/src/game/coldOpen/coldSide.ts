@@ -7,12 +7,18 @@
  *
  * - **Time** is the director's own: it counts only frames played (the controls engaged and the player standing), each at most
  *   `FRAME_MAX` (a stall, a shader's compile or a render, is not a second played).
- * - **The motif's variants** are rendered while the scene loads, one a frame from the first frame (most of it under the opening's cover),
- *   so that playing one costs nothing; a bus not yet unlocked renders nothing, and the next round asks again.
+ * - **The scene's sound** (`coldSound.ts`, worn by the session's bus) is started at the first frame, and the bus unlocked then by the
+ *   side itself: the Play click that took the mouse came before the session's bus was made, and the engine unlocks it only at a click in
+ *   the session, which a player who walks with the keys may never make. The gutter is placed by the bar (`gutterPlace`), the page's own
+ *   audio opened (`coldPageAudio.ts`, the title card's fall), and each frame the sound is fed the player's place, facing, footing and
+ *   whether the scene is played.
+ * - **Every buffer the scene plays** is rendered while the scene loads, one job a frame from the first frame, from the one render queue
+ *   (`coldQueue.ts`: the scene's sounds, the motif's variants and the fall, what is needed first first), so that playing one costs
+ *   nothing; nothing runs before the bus is unlocked.
  * - **A party** is never played in: on the first frame played once a lobby is there (an Invite from the pause screen; the host is shown the
  *   link while paused, so the end waits for play to resume) the scene ends with no catch, so the flag is not written.
  * - **The console's `coldstate` and `coldnext`** (a development build, or `?cmd=debug`) show the director's state and bring the next beat.
- *   Under the same rule a measuring tool has the cold open's hook while the session runs (`coldDebug.ts`).
+ *   Under the same rule a measuring tool has the cold open's hook while the session runs (`coldDebug.ts`), with the scene's mix (`mix`).
  */
 import type { AmbientAudio } from "@csarkosh/engine/game/ambientAudio";
 import type { SessionHost, SessionSide } from "@csarkosh/engine/game/sessionGame";
@@ -26,9 +32,13 @@ import { resetWatch } from "../hand/watchSeen.js";
 import type { GameSoundApi } from "../sound.js";
 import { createCatch, prefersReducedMotion } from "./coldCatch.js";
 import { coldDebug, installColdDebug } from "./coldDebug.js";
-import { MOTIF_PLAYED, type ColdBeat, type ColdBeatListener } from "./coldCues.js";
+import type { ColdBeat, ColdBeatListener } from "./coldCues.js";
+import type { ColdPageAudio } from "./coldPageAudio.js";
+import { createRenderQueue } from "./coldQueue.js";
+import { coldSoundOf, type ColdFeed } from "./coldSound.js";
 import { homeLight, type HomeLightKnob } from "./creatureParts.js";
 import type { HomeLightValues } from "./glow.js";
+import type { ColdMix } from "./coldMix.js";
 import { COLD_NEXT_COMMAND, COLD_STATE_COMMAND } from "./coldOpenCommand.js";
 import type { ColdOpenHooks } from "./coldOpen.js";
 import { stateLine, type Director, type DirectorView } from "./director.js";
@@ -39,9 +49,6 @@ type ColdHost = SessionHost<WalkWorld, WalkRenderer, AmbientAudio & GameSoundApi
 
 /** The interact and lamp bits, which nothing in the cold open answers. */
 const PRESSES = INTERACT_BIT | LAMP_BIT;
-
-/** How loud the placeholder's sound on the cut is, 0 to 1 (the car's thud, at full). */
-const STING = 1;
 
 /** How long a console line stands, ms. */
 const FLASH_MS = 4000;
@@ -58,6 +65,10 @@ export type ColdScene = {
   listeners: readonly ColdBeatListener[];
   /** Home's light's knob, shared with the renderer part (`creatureParts.ts`), for the measuring hook's `light`. */
   light?: HomeLightKnob;
+  /** The page's own audio, which outlives the session: the title card's fall, and the measuring hook's stream. */
+  page?: ColdPageAudio | null;
+  /** Where the gutter runs (the bar's downpipe), or null where the town has no bar. */
+  gutter?: () => { x: number; z: number } | null;
 };
 
 /** The way home on foot the scene plans for world `seed` (`homeFor`), as the route's flat list of x and z, or null where there is no home: what the measuring hook reads. */
@@ -115,7 +126,20 @@ export function createColdOpenSide(
   let director: Director | null = null;
   /** This frame's seconds, as the frame's first point was handed them. */
   let frameDt = 0;
-  let prepared = 0;
+  /** The scene's sound, where the session's bus wears it, and what it is fed each frame (one record, written in place). */
+  const sound = coldSoundOf(host.ambient);
+  const page = scene.page ?? null;
+  const feed: ColdFeed = { dt: 0, playing: false, x: 0, z: 0, yaw: 0, grounded: false };
+  let soundOn = false;
+  const queue = createRenderQueue({
+    ready: () => sound === null || sound.coldUnlocked(),
+    run: (r) => {
+      if (r.kind === "scene") return sound?.coldPrepare(r.job) ?? false;
+      if (r.kind === "fall") return page?.prepareFall() ?? false;
+      host.ambient.prepareMotif(r.variant);
+      return true;
+    },
+  });
   /** The player and the eye as the last frame stepped the director with them, for a measuring tool. */
   let player: { x: number; y: number; z: number; yaw: number } | null = null;
   let eye = { x: 0, y: 0, z: 0 };
@@ -127,10 +151,7 @@ export function createColdOpenSide(
     reducedMotion: prefersReducedMotion,
     hold: () => host.input.setSuppressed(true),
     dark: () => host.hud.setDark(true),
-    sting: () => {
-      host.ambient.thud(STING);
-      hear({ kind: "sting" });
-    },
+    sting: () => hear({ kind: "sting" }),
     later,
     end: () => hooks.end(),
   });
@@ -154,6 +175,7 @@ export function createColdOpenSide(
           home: () => homeFor(host.seed)?.porch ?? null,
           route: () => routeOf(host.seed),
           ...(scene.light === undefined ? {} : { light: (values?: Partial<HomeLightValues>) => homeLight(scene.light!, values) }),
+          ...(sound === null ? {} : { mix: (values?: Partial<ColdMix>) => sound.coldMix(values) }),
         }),
       )
     : () => undefined;
@@ -176,8 +198,16 @@ export function createColdOpenSide(
       base.beforeSync(world, state, localId, dt);
       framed = true;
       frameDt = Math.min(dt, FRAME_MAX);
-      // The motif's variants rendered while the scene loads, one a frame; a variant already rendered costs a look-up.
-      host.ambient.prepareMotif(MOTIF_PLAYED[prepared++ % MOTIF_PLAYED.length]!);
+      if (!soundOn && sound !== null) {
+        soundOn = true;
+        sound.coldStart();
+        host.ambient.unlock();
+        if (sound.coldUnlocked()) page?.open();
+        const at = scene.gutter?.() ?? null;
+        if (at !== null) sound.coldGutterAt(at.x, at.z);
+      }
+      // Every buffer the scene plays rendered while the scene loads, one job a frame.
+      queue.step();
       if (left || caught.begun) return;
       if (!hooks.party()) return;
       // A lobby is made from the pause screen (Invite), where the link is shown. The scene ends, with no catch and no flag, on the first of:
@@ -203,6 +233,17 @@ export function createColdOpenSide(
           if (beat.kind === "catch") caught.begin();
         }
       }
+      if (sound !== null) {
+        feed.dt = frameDt;
+        feed.playing = host.input.engaged && self !== undefined && !left;
+        if (self !== undefined) {
+          feed.x = self.pos.x;
+          feed.z = self.pos.z;
+          feed.yaw = self.yaw;
+          feed.grounded = self.grounded;
+        }
+        sound.coldFrame(feed);
+      }
       frameDt = 0;
       host.hud.setDark(caught.dark);
     },
@@ -226,6 +267,8 @@ export function createColdOpenSide(
     },
     dispose() {
       unhook();
+      sound?.coldEnd();
+      page?.release();
       partyWait?.();
       partyWait = null;
       hooks.stopped();

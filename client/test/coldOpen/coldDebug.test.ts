@@ -8,6 +8,7 @@ import { homeLight, homeLightKnob } from "../../src/game/coldOpen/creatureParts.
 import { HOME_LIGHT } from "../../src/game/coldOpen/glow.js";
 import { TITLE_LOOK } from "../../src/titleLook.js";
 import { routeOf } from "../../src/game/coldOpen/coldSide.js";
+import { COLD_MIX, setMix, type ColdMix } from "../../src/game/coldOpen/coldMix.js";
 import { fixtureTown } from "./fixtureTown.js";
 
 /** The world seed the scene's own tests walk. */
@@ -126,6 +127,29 @@ describe("the cold open's measuring hook", () => {
     expect(JSON.parse(JSON.stringify(hook.light()))).toEqual(hook.light());
     // Without a light to set (play's part, or none made yet), it answers null.
     expect(coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null }).light()).toBeNull();
+  });
+
+  it("reads the scene's mix by mix(), and sets any of its numbers on the live scene, a copy each time", () => {
+    const live: ColdMix = { ...COLD_MIX };
+    const handed: unknown[] = [];
+    const hook = coldDebug({
+      director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null,
+      mix: (v) => {
+        handed.push(v);
+        if (v !== undefined) setMix(live, v);
+        return { ...live };
+      },
+    });
+    const read = hook.mix()!;
+    expect(read).toEqual(COLD_MIX);
+    read.steps = 40;
+    expect(hook.mix()!.steps).toBe(COLD_MIX.steps);
+    expect(hook.mix({ steps: -2, lullDrop: -9 })).toMatchObject({ steps: -2, lullDrop: -9 });
+    expect(live.steps).toBe(-2);
+    expect(handed).toEqual([undefined, undefined, { steps: -2, lullDrop: -9 }]);
+    expect(JSON.parse(JSON.stringify(hook.mix()))).toEqual(hook.mix());
+    // Without the scene's sound (a bus not yet unlocked, or play's), it answers null.
+    expect(coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null }).mix()).toBeNull();
   });
 
   it("is put where a tool looks for it, and taken away only by the one that put it", () => {

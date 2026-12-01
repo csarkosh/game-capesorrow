@@ -15,7 +15,11 @@
  *   force. With them, read against: `thresholdGain` (the look's halation threshold as a gain of the present colour), `tapStep` (the
  *   halation blur's step between taps, drawn pixels) and `frameHeight` (the drawn frame's height, pixels). A copy each time; null where
  *   the scene has no light to tune (`homeLight` in `creatureParts.ts`, which says what makes the card again).
+ * - `mix(values?)`: the scene's mix (`COLD_MIX`, `coldMix.ts`), to tune it by ear. With nothing, its numbers in force; with an object, any of
+ *   them set on the live scene from the next frame (or the next sound), and the numbers then in force. A copy each time; null where the
+ *   scene's sound is not there to tune (a bus that does not wear it).
  */
+import type { ColdMix } from "./coldMix.js";
 import type { HomeLightRead } from "./creatureParts.js";
 import type { HomeLightValues } from "./glow.js";
 import { stateLine, type Director, type DirectorState } from "./director.js";
@@ -33,6 +37,7 @@ export type ColdDebug = {
   next(): string;
   route(): { x: number; z: number }[];
   light(values?: Partial<HomeLightValues>): HomeLightRead | null;
+  mix(values?: Partial<ColdMix>): ColdMix | null;
 };
 
 /** What the answers are built from: the side's director (null before its first frame with a player), the player and the eye as the last frame had them, and home's light. */
@@ -45,6 +50,8 @@ export type ColdDebugSource = {
   route(): readonly number[] | null;
   /** Home's light's knob, read or set (`homeLight`); absent where the scene has none. */
   light?(values?: Partial<HomeLightValues>): HomeLightRead;
+  /** The scene's mix, read or set (`coldSound.ts`'s `coldMix`); absent where the bus does not wear the scene's sound. */
+  mix?(values?: Partial<ColdMix>): ColdMix;
 };
 
 export function coldDebug(source: ColdDebugSource): ColdDebug {
@@ -70,6 +77,10 @@ export function coldDebug(source: ColdDebugSource): ColdDebug {
     light(values) {
       if (source.light === undefined) return null;
       return { ...source.light(values) };
+    },
+    mix(values) {
+      if (source.mix === undefined) return null;
+      return { ...source.mix(values) };
     },
   };
 }

@@ -1,0 +1,148 @@
+/**
+ * The cold open's audio that outlives its session, made with the page (`page.ts`).
+ *
+ * **Why the page's own.** The engine's sound bus is a session's (`app.ts` makes it with the session and closes its context as the session
+ * goes), and the scene's end starts the detective's session under the title card: the scene's bus is closed about as the card comes up,
+ * and the detective's is not unlocked until the player's first click in it. So the motif's fall, which the design has heard under the
+ * card, plays on a context of the page's own, outside both sessions.
+ *
+ * - **`open`**, at the scene's bus's unlock: the page's context, made once (where the browser holds a context made outside a gesture
+ *   suspended, it runs from the page's next key or click).
+ * - **`prepareFall`**, the scene's render queue's last job: the fall rendered once at this context's rate.
+ * - **`playFall`**, on the cut to black: the fall started `after` seconds on, on this context's own clock, so the load under the card (a
+ *   stalled main thread) does not move it; at its level, under the page's volume (the engine's default, as a session's bus starts) and
+ *   mute (read where the page keeps it as it starts, and every `MUTE_EVERY_MS` while it is owed: the shell tells the page of a change, but
+ *   the page leaves the mute to the shell, and the fall needs only to follow it). Once.
+ * - **`fadeFall`**, as the card goes (`handOff.ts`'s `going`) or leaves by any road: the fall faded out over its `fade`, so it is never
+ *   heard under the detective's play.
+ * - **`release`**, as the scene's session goes: the context let go where nothing of it is owed (no fall to come).
+ */
+import { DEFAULT_VOLUME } from "@csarkosh/engine/game/ambientAudio";
+import { motifScore } from "./motif.js";
+import { renderMotif } from "./motifVoice.js";
+import { resumeOnGesture } from "./coldSound.js";
+import type { Stereo } from "./sound/dsp.js";
+
+export type ColdPageAudio = {
+  open(): void;
+  prepareFall(): boolean;
+  playFall(after: number, level: number, fade: number): void;
+  fadeFall(): void;
+  setMuted(on: boolean): void;
+  release(): void;
+};
+
+/** How often the page's mute is read while the fall is owed (ms). */
+export const MUTE_EVERY_MS = 100;
+
+export type ColdPageAudioDeps = {
+  /** Whether the page is muted now. */
+  muted(): boolean;
+  /** Calls `fn` every `ms`; returns what stops it. */
+  every?: (ms: number, fn: () => void) => () => void;
+  createCtx?: () => AudioContext;
+  /** The fall's samples at a rate: the motif's `fall`. */
+  render?: (rate: number) => Stereo;
+};
+
+export function createColdPageAudio(deps: ColdPageAudioDeps): ColdPageAudio {
+  const createCtx = deps.createCtx ?? (() => new AudioContext());
+  const render = deps.render ?? ((rate: number) => renderMotif(motifScore("fall"), rate));
+  let ctx: AudioContext | null = null;
+  let out: GainNode | null = null;
+  let fall: AudioBuffer | null = null;
+  /** The fall once asked for: playing or still to start, and what fades it. */
+  let playing: { src: AudioBufferSourceNode; gain: GainNode; level: number; fade: number; faded: boolean } | null = null;
+  let played = false;
+  let unhook: () => void = () => undefined;
+  const every = deps.every ?? ((ms: number, fn: () => void) => {
+    const id = setInterval(fn, ms);
+    return () => clearInterval(id);
+  });
+  let unwatch: () => void = () => undefined;
+  let mutedNow = false;
+
+  const volume = (): number => (deps.muted() ? 0 : DEFAULT_VOLUME);
+  /** The page's mute on the fall: as the engine's master takes it, within a breath. */
+  const applyMute = (on: boolean): void => {
+    if (ctx === null || out === null) return;
+    out.gain.setTargetAtTime(on ? 0 : DEFAULT_VOLUME, ctx.currentTime, 0.05 / 3);
+  };
+
+  const letGo = (): void => {
+    if (playing === null) {
+      unwatch();
+      unwatch = () => undefined;
+    }
+    if (ctx === null || playing !== null) return;
+    unhook();
+    unhook = () => undefined;
+    void ctx.close();
+    ctx = null;
+    out = null;
+    fall = null;
+  };
+
+  return {
+    open() {
+      if (ctx !== null) return;
+      ctx = createCtx();
+      out = ctx.createGain();
+      out.gain.value = volume();
+      out.connect(ctx.destination);
+      played = false;
+      unhook = resumeOnGesture(ctx);
+    },
+    prepareFall() {
+      if (ctx === null || fall !== null) return false;
+      const s = render(ctx.sampleRate);
+      fall = ctx.createBuffer(2, s.left.length, s.sampleRate);
+      fall.copyToChannel(s.left, 0);
+      fall.copyToChannel(s.right, 1);
+      return true;
+    },
+    playFall(after, level, fade) {
+      if (ctx === null || out === null || fall === null || played) return;
+      played = true;
+      const src = ctx.createBufferSource();
+      src.buffer = fall;
+      const gain = ctx.createGain();
+      gain.gain.value = level;
+      src.connect(gain);
+      gain.connect(out);
+      const entry = { src, gain, level, fade, faded: false };
+      src.onended = () => {
+        src.disconnect();
+        gain.disconnect();
+        if (playing === entry) playing = null;
+        letGo();
+      };
+      src.start(ctx.currentTime + Math.max(0, after));
+      playing = entry;
+      mutedNow = deps.muted();
+      applyMute(mutedNow);
+      unwatch = every(MUTE_EVERY_MS, () => {
+        const on = deps.muted();
+        if (on !== mutedNow) {
+          mutedNow = on;
+          applyMute(on);
+        }
+      });
+    },
+    fadeFall() {
+      const p = playing;
+      if (p === null || ctx === null || p.faded) return;
+      // Faded once: a second call (the card leaving after its fade) changes nothing.
+      p.faded = true;
+      const now = ctx.currentTime;
+      p.gain.gain.cancelScheduledValues(now);
+      p.gain.gain.setValueAtTime(p.level, now);
+      p.gain.gain.linearRampToValueAtTime(0, now + p.fade);
+      p.src.stop(now + p.fade);
+    },
+    setMuted: applyMute,
+    release() {
+      letGo();
+    },
+  };
+}

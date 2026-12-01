@@ -302,6 +302,24 @@ describe("the hand-off: black, the title card, then the detective's session", ()
     expect(ended).not.toHaveBeenCalled();
   });
 
+  it("says the card is going as it fades off the live game, and again as it leaves by any road, so what plays under it goes with it", async () => {
+    const log: string[] = [];
+    const going = vi.fn(() => void log.push("going"));
+    const handOff = createHandOff({ card: fakeCard(log), pointer: fakePointer(true), going });
+    handOff.begin();
+    const { handle, ready } = fakeHandle(log, () => true);
+    handOff.launched(handle);
+    expect(going).not.toHaveBeenCalled();
+    ready();
+    await settle();
+    expect(log.slice(-2)).toEqual(["going", "fade"]);
+    const left = vi.fn();
+    const early = createHandOff({ card: fakeCard([]), pointer: fakePointer(true), going: left });
+    early.begin();
+    early.end();
+    expect(left).toHaveBeenCalledTimes(1);
+  });
+
   it("never asks for a click as the session's controls take the lock from it", async () => {
     const log: string[] = [];
     const card = fakeCard(log);

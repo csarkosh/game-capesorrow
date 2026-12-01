@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { APPEARANCE_CUT, LULL_FADE, MOTIF_PLAYED, motifCues, type ColdBeat } from "../../src/game/coldOpen/coldCues.js";
 import { MOTIF_CUT } from "../../src/game/coldOpen/motifSound.js";
+import { COLD_MIX, dbGain, motifLevel } from "../../src/game/coldOpen/coldMix.js";
 
 /** Where the motif plays in the scene: the omen softly, each appearance its own phrase, silent in the lull, the top chord cut by the sting. */
 
@@ -41,6 +42,29 @@ describe("the motif's cues", () => {
     cue({ kind: "catch", why: "turned", x: 0, z: 0 });
     cue({ kind: "sting" });
     expect(calls).toEqual([`cut ${LULL_FADE}`, `cut ${LULL_FADE}`, "play catch", `cut ${MOTIF_CUT}`]);
+  });
+
+  it("plays each variant at the scene's mix's level for it, where the scene gives one", () => {
+    const { calls, sound } = bus();
+    const levels: Record<string, number> = { omen: 0.5, a0: 0.25, catch: 1 };
+    const cue = motifCues(sound, (v) => levels[v] ?? 1);
+    cue({ kind: "omen", x: 0, z: 0 });
+    cue(appearance(1));
+    cue({ kind: "catch", why: "turned", x: 0, z: 0 });
+    expect(calls).toEqual(["play omen 0.5", "play a0 0.25", `cut ${LULL_FADE}`, "play catch 1"]);
+    expect(motifLevel(COLD_MIX, "omen")).toBe(dbGain(COLD_MIX.motifOmen));
+    expect(motifLevel({ ...COLD_MIX, motifA2: -6 }, "a2")).toBeCloseTo(0.501, 3);
+    expect(motifLevel(COLD_MIX, "fall")).toBe(dbGain(COLD_MIX.motifFall));
+  });
+
+  it("skips a phrase not yet rendered when its beat comes: it is never rendered on the beat", () => {
+    const { calls, sound } = bus();
+    const ready = new Set(["omen"]);
+    const cue = motifCues({ ...sound, motifReady: (v: string) => ready.has(v) });
+    cue({ kind: "omen", x: 0, z: 0 });
+    cue(appearance(1));
+    cue({ kind: "catch", why: "turned", x: 0, z: 0 });
+    expect(calls).toEqual(["play omen", `cut ${LULL_FADE}`]);
   });
 
   it("prepares every variant it plays, and no other", () => {

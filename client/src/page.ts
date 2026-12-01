@@ -7,6 +7,7 @@ import { registerGameWorker } from "@csarkosh/engine/game/gameWorkerLink";
 import { loadManifestUrl, readLoadManifest } from "@csarkosh/engine/game/loadManifest";
 import { afterNextPaint } from "@csarkosh/engine/game/paint";
 import { isMode, createModeKeeper } from "@csarkosh/engine/game/modeList";
+import { readMuted } from "@csarkosh/engine/game/muteButton";
 import type { LandingShell, PageGame, PageHost, PageSide } from "@csarkosh/engine/game/pageGame";
 import type { Route } from "@csarkosh/engine/game/router";
 import { pageStorage, parseTierOverride } from "@csarkosh/engine/game/tierChoice";
@@ -18,6 +19,7 @@ import { EMPTY_GAME, WALK_MODES, type WalkClient, type WalkHost, type WalkRender
 import { creditsEntries } from "./game/credits.js";
 import { createColdChrome } from "./game/coldOpen/coldChrome.js";
 import { createColdOpen, type ColdOpen } from "./game/coldOpen/coldOpen.js";
+import { createColdPageAudio } from "./game/coldOpen/coldPageAudio.js";
 import { coldOpenGame } from "./game/coldOpen/coldGame.js";
 import { answerColdOpen } from "./game/coldOpen/coldOpenCommand.js";
 import { createHandOff } from "./game/coldOpen/handOff.js";
@@ -67,14 +69,24 @@ export function createPortAshtonPage(h: PageHost): PageSide {
   };
 
   /** What the title page shows of the shell as it stands now: a follower waits for the host, and Play says so while it loads. */
+  // The cold open's audio that outlives its session: the title card's fall, and a recording's stream (`coldPageAudio.ts`). It reads the
+  // page's mute where the shell keeps it, while the fall plays.
+  const coldAudio = createColdPageAudio({ muted: () => readMuted(pageStorage()) });
   // The cold open: on a device's first Play, alone, the session is the cold open's; its end hands the page to the detective's.
   const cold = createColdOpen({
     flag: createSeenFlag(pageStorage()),
-    cold: coldOpenGame,
+    cold: (hooks) => coldOpenGame(hooks, coldAudio),
     detective: EMPTY_GAME,
     party: () => h.lobby !== null,
     chrome: createColdChrome(),
-    handOff: (ended) => createHandOff({ card: createTitleCard(document.body), pointer: domPointer(document), ended }),
+    handOff: (ended) =>
+      createHandOff({
+        card: createTitleCard(document.body),
+        pointer: domPointer(document),
+        ended,
+        // The fall under the card goes with it: never under the detective's play.
+        going: () => coldAudio.fadeFall(),
+      }),
     restart: renderAgain,
     later: afterNextPaint,
   });
