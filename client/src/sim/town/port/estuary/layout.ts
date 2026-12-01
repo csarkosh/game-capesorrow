@@ -48,6 +48,9 @@ export const ESTUARY_LAYOUT = {
   /** The route's station within this far of a street that crosses it is moved to `JOINT_AWAY` from the crossing, so that a street meets one segment of the route, never a joint. */
   CROSS_CLEAR: 7,
   JOINT_AWAY: 14,
+  /** A segment that spans crossings runs straight across the engine's line: where that chord would stand more than `ROUTE_OFF` from the line, it is cut between two crossings (at the middle of their gap, which is on the line too), if the gap leaves `JOINT_LEAST` clear on each side. */
+  ROUTE_OFF: 1.5,
+  JOINT_LEAST: 12,
   /** The blocks keep this much more clear of the road inland for the slant of its corridor. */
   ROUTE_SLANT: 0.6,
   /** The company's blocks keep this much more clear of their band's near edge, metres. */
@@ -168,16 +171,56 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     // A street meets one segment of the route, never a joint: the stations within `JOINT_AWAY` of a crossing are replaced by two points on the engine's line, that far from the crossing on each side.
     const sorted = [...crossings].sort((p, q) => p - q);
     // Crossings closer than twice `JOINT_AWAY` are one: a segment spans them all, its two ends `JOINT_AWAY` clear of the first and the last, so that no street meets the route a few metres from a joint (the town bridge's street and a company street 10 m beyond it did, and merged four junctions into one).
-    const groups: { lo: number; hi: number }[] = [];
+    const groups: { lo: number; hi: number; cs: number[] }[] = [];
     for (const c of sorted) {
       const last = groups[groups.length - 1];
-      if (last !== undefined && c - E.JOINT_AWAY <= last.hi + E.JOINT_AWAY) last.hi = c;
-      else groups.push({ lo: c, hi: c });
+      if (last !== undefined && c - E.JOINT_AWAY <= last.hi + E.JOINT_AWAY) {
+        last.hi = c;
+        last.cs.push(c);
+      } else groups.push({ lo: c, hi: c, cs: [c] });
     }
+    // The engine's line at x (linear between its stations), and how far a straight chord from `from` to `to` strays from it.
+    const lineZ = (x: number): number => {
+      const f = (x - est.x0) / est.step;
+      const i = Math.max(0, Math.min(est.road.z.length - 2, Math.floor(f)));
+      const q = est.road.z[i] as number;
+      return q + ((est.road.z[i + 1] as number) - q) * (f - i);
+    };
+    const strayOf = (from: number, to: number): number => {
+      const z0 = lineZ(from);
+      const z1 = lineZ(to);
+      let worst = 0;
+      for (let k = Math.floor((from - est.x0) / est.step) + 1; est.x0 + k * est.step < to; k++) {
+        const x = est.x0 + k * est.step;
+        worst = Math.max(worst, Math.abs(lineZ(x) - (z0 + ((z1 - z0) * (x - from)) / (to - from))));
+      }
+      return worst;
+    };
+    // The spans: a group's, cut where its chord strays and the crossings leave room for a joint.
+    const spans: { from: number; to: number }[] = [];
+    const cut = (from: number, to: number, cs: number[]): void => {
+      let at = -1;
+      let gap = 0;
+      for (let k = 0; k + 1 < cs.length; k++) {
+        const g = (cs[k + 1] as number) - (cs[k] as number);
+        if (g > gap) {
+          gap = g;
+          at = k;
+        }
+      }
+      if (at < 0 || gap < 2 * E.JOINT_LEAST || strayOf(from, to) <= E.ROUTE_OFF) {
+        spans.push({ from, to });
+        return;
+      }
+      const mid = ((cs[at] as number) + (cs[at + 1] as number)) / 2;
+      cut(from, mid, cs.slice(0, at + 1));
+      cut(mid, to, cs.slice(at + 1));
+    };
+    for (const grp of groups) cut(grp.lo - E.JOINT_AWAY, grp.hi + E.JOINT_AWAY, grp.cs);
     let route = pts.slice();
-    for (const grp of groups) {
-      const from = grp.lo - E.JOINT_AWAY;
-      const to = grp.hi + E.JOINT_AWAY;
+    for (const span of spans) {
+      const from = span.from;
+      const to = span.to;
       if (from <= (route[0] as Vec).x || to >= (route[route.length - 1] as Vec).x) continue;
       const here = route.slice();
       const at2 = (x: number): Vec => {
