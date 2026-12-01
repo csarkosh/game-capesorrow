@@ -1,6 +1,6 @@
 /**
  * The cold open's director: where the creature stands, when it moves, its glow, and the scene's beats, as pure logic with no renderer. The
- * session's side steps it once a frame with the eye as the camera has it (`coldScene.ts`), and the renderer's part draws what it says
+ * session's side steps it once a frame with the eye as the camera has it (`coldSide.ts`), and the renderer's part draws what it says
  * (`creatureParts.ts`).
  *
  * **The beats**, in time played (the controls engaged and the player standing; nothing counts under the opening's cover or paused):
@@ -8,23 +8,36 @@
  * - **The omen** at 0:35: a beat with the place the creature will first stand, as near as it can be chosen then (sound before sight).
  * - **The first sighting**, `firstAfterOmen` later (about 0:45): appearance 1, placed at the ladder's first rung, ahead and out of sight,
  *   chosen where it will be seen down a side street from a crossing on the player's way.
- * - **Wherever you run**: once it has been seen and then unseen for `loseAfter` (1.5 s), it is gone, and appears again at the next rung,
- *   ahead and out of sight. An appearance not yet seen that the player has turned or walked away from is moved, unseen, to the same rung
- *   ahead (no beat: it was never seen).
- * - **The trigger**: the fifth appearance, or `capAt` (1:50) whatever happened. Then, the next time it is unseen (once it has been seen,
- *   or at once past the cap), **the lull**; at the latest at `hardCapAt` (2:00), even under the player's eyes.
- * - **The catch**: in the lull, when the player turns toward where it stands, having faced away (`catchTurn`), or it is in sight again, or
- *   after `catchWait` (4 s).
- *   A player who comes within `nearest` (30 m) of it while it is seen is caught at once: it is never seen nearer.
+ * - **Wherever you run**: once it has been seen and then unseen for `loseAfter` (1.5 s), it is gone: it leaves the stage at once, whether
+ *   or not the next can be placed, and the second look finds nothing. The next appearance comes at the next rung, ahead and out of sight,
+ *   as soon as its rules allow and no sooner than `between` (10 s) after the last one came. An appearance not yet seen that the player has
+ *   turned or walked away from, or walked up on, is moved, unseen, to the same rung ahead (no beat: it was never seen), or leaves the stage
+ *   until it can be.
+ * - **The ladder follows what is seen**: each appearance stands nearer than the last stood when it was last seen, so one walked up on in
+ *   sight has the rungs it passed taken off the ladder (the next comes at the first rung still nearer), and where not even the last rung is
+ *   nearer, the ladder is done. A new appearance never stands within `SPOT_APART` of where the last stood.
+ * - **The trigger**: the fifth appearance (or the ladder done), or `capAt` (1:50) whatever happened. Then, the next time it is unseen (once it has been seen,
+ *   or at once past the cap), **the lull**; at the latest at `hardCapAt` (2:00), even under the player's eyes. As the lull begins it leaves
+ *   the stage (one in sight at the hard cap stands until it is out of sight, and then leaves).
+ * - **The catch**: in the lull, when the player turns toward where it last stood, having faced away (`catchTurn`), or after `catchWait`
+ *   (4 s). A player who comes within `nearest` (30 m) of it while it is seen is caught at once.
+ *
+ * **Never seen nearer than `nearest`:** a creature unseen and nearer than that leaves the stage, in every phase, and comes back by the
+ * placing's rules; at a catch, one nearer than that is taken off the stage, so it is not drawn through the strike.
  *
  * **Its rules:**
  * - **Placement** on a spot of the town's street graph (`spots`): its distance from the player within `tolerance` of the rung (never under
- *   `nearest`), its bearing within `cone` (40°) of the way the player moves, or faces when standing (so never behind), and out of sight as
- *   it arrives (`figureShows` with a margin: the frame widened and the figure fattened). Among those, the nearest to the rung and to the way
- *   ahead, a junction rather than a street's middle, and above all one in sight from one of the next crossings the player comes to. In a
- *   low town a ten-metre figure ahead is in sight from most of the street, so while nothing is free it waits for the player to look away;
- *   where nothing has been free for 3 s the distance may be `wideTolerance` off the rung, and for `wideAfter` (6 s) the bearing within
- *   `wideCone` (75°): to the side, down a side street, and still never behind and never in view.
+ *   `nearest`; the last rung's only upward), and nearer than the last appearance stood when it was last seen; its bearing within `cone`
+ *   (40°) of the way the player moves, or faces when standing or when they have just turned round (so never behind); and out
+ *   of sight as it arrives (`figureShows` with a margin: the frame widened and the figure fattened). Among those, the nearest to the rung
+ *   and to the way ahead, a junction rather than a street's middle, near the line from the player to home where home lies in the cone (so
+ *   the porch light is behind it), the last rung off the player's own line (down a side street, so it is lost before it is reached), and
+ *   above all one in sight from one of the next crossings the player comes to, at a distance from that crossing nearest the rung. In a low
+ *   town a ten-metre figure ahead is in sight from most of the street, so while nothing is free it waits for the player to look away; where
+ *   nothing has been free for 3 s the distance may be `wideTolerance` off the rung, and for `wideAfter` (6 s) the bearing within `wideCone`
+ *   (75°): to the side, down a side street, and still never behind and never in view. One placing tests at most `tests` spots for sight.
+ * - **An appearance not yet seen** is kept between `max(nearest, rung × (1 − wideTolerance))` and its rung's widest (and nearer than the
+ *   last sighting), within `wideCone` ahead: walked up on, it is moved before it can be first seen nearer than that.
  * - **Seen** is in the frame and not hidden by the buildings (the 2.5D test the town hands in, `blocked`), within `seenRange` of the eye:
  *   further, the fog takes it, and it counts as unseen. A handful of points over its body are tested (feet, legs, hips, shoulders, head,
  *   hands).
@@ -49,6 +62,8 @@ export const DIRECTOR = Object.freeze({
   wideCone: 75,
   wideAfter: 6,
   loseAfter: 1.5,
+  /** The least time from one appearance to the next: lost, it is gone at once, and back ahead when this is up. */
+  between: 10,
   cardFade: 1,
   capAt: 110,
   hardCapAt: 120,
@@ -60,10 +75,17 @@ export const DIRECTOR = Object.freeze({
   /** How far from a rung a spot may be, as a share of it; and as far as it may be when nothing nearer the rung is free. */
   tolerance: 0.15,
   wideTolerance: 0.35,
+  /** How much a spot is favoured for lying near the line from the player to home, where home lies in the cone: a score per cone's width off it. */
+  homePull: 1,
+  /** The last rung's spot is put back by `offLine` where it lies within `offLineBy` metres of the player's own line ahead. */
+  offLine: 1,
+  offLineBy: 8,
   /** A speed under this is standing: the facing decides "ahead". */
   moving: 0.8,
   /** The placing is tried again this often while no spot is free. */
   retry: 0.25,
+  /** The most spots one placing tests for sight. */
+  tests: 64,
   /** The eye's height over the ground, for the lookout's line of sight. */
   eye: 1.6,
 });
@@ -136,6 +158,10 @@ export type DirectorState = {
   creature: Placed | null;
   card: number;
   ahead: "moving" | "facing";
+  /** How far off the last appearance seen stood when it was last seen, metres (the next stands nearer), or null before any is seen. */
+  lastSeen: number | null;
+  /** Off the stage with an appearance owed: the time played from which it may come (the same one again, unseen, at once), else null. */
+  due: number | null;
 };
 
 export type Director = {
@@ -187,15 +213,33 @@ export function emptyStage(): Stage {
   return { creature: null, card: null, eye: { x: 0, y: 0, z: 0 } };
 }
 
-/** A director for `town`; it writes `stage` (emptied as it starts), which the renderer's part reads. */
-export function createDirector(town: DirectorTown, tuning: DirectorTuning = DIRECTOR, stage: Stage = emptyStage()): Director {
+/** A margin on the distances an appearance not yet seen is kept between, metres: more than a frame's sprint. */
+const KEEP_MARGIN = 1;
+/** How many spots in sight from a crossing ahead are weighed by their distance from it before the best of them is taken. */
+const FROM_CROSSING = 6;
+/** How many free spots in sight from no crossing ahead are looked through before the first of them is taken. */
+const UNSHOWN = 24;
+/** How far from where it last stood a new place must be, metres: the second look finds nothing there. */
+const SPOT_APART = 6;
+
+/**
+ * A director for `town`; it writes `stage` (emptied as it starts), which the renderer's part reads. `home` is where the walk heads (its
+ * porch light), or null: where it lies in the cone, placing favours the line from the player to it.
+ */
+export function createDirector(
+  town: DirectorTown,
+  tuning: DirectorTuning = DIRECTOR,
+  stage: Stage = emptyStage(),
+  home: { readonly x: number; readonly z: number } | null = null,
+): Director {
   stage.creature = null;
   stage.card = null;
   const beats: Beat[] = [];
+  const last = tuning.ladder.length - 1;
   let phase: Phase = "walk";
   let played = 0;
   let omenAt = 0;
-  /** The rung the creature stands at (an index of the ladder), -1 before the first. */
+  /** The rung of the latest appearance (an index of the ladder), -1 before the first. */
   let rung = -1;
   let seen = false;
   let sighted = false;
@@ -208,39 +252,91 @@ export function createDirector(town: DirectorTown, tuning: DirectorTuning = DIRE
   /** When the placing of the next appearance began to fail: past a few seconds, the wider tolerance. */
   let failingSince: number | null = null;
   let forced = false;
+  /** When the latest appearance came. */
+  let cameAt = 0;
+  /** Off the stage with an appearance owed: the next, with its beat, or the same one again, unseen and without one. */
+  let owed: "next" | "again" | null = null;
+  /** How far off the latest appearance seen stood when it was last seen: each later one stands nearer. */
+  let lastSeen = Infinity;
+  /** Where it last stood, on the stage or since gone from it. */
+  let lastSpot: { x: number; z: number } | null = null;
   let lastX = NaN;
   let lastZ = NaN;
   let velX = 0;
   let velZ = 0;
+  /** This frame's movement, unsmoothed (none for a put). */
+  let nowX = 0;
+  let nowZ = 0;
   let px = 0;
   let pz = 0;
   let yaw = 0;
+  const way = { x: 0, z: 1, moving: false };
 
-  const ahead = (): { x: number; z: number; moving: boolean } => {
+  /**
+   * The way ahead: the way the player moves (smoothed), or faces when standing; and the facing where the smoothed way and the facing are
+   * more than a quarter turn apart while this frame's movement goes the way they face (turned round, the smoothing still lags behind
+   * them). One who walks on looking back over the shoulder is still ahead by the way they walk.
+   */
+  const ahead = (): Readonly<typeof way> => {
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
     const s = Math.hypot(velX, velZ);
-    if (s >= tuning.moving) return { x: velX / s, z: velZ / s, moving: true };
-    return { x: Math.sin(yaw), z: Math.cos(yaw), moving: false };
+    const reversed = velX * fx + velZ * fz < 0 && Math.hypot(nowX, nowZ) >= tuning.moving && nowX * fx + nowZ * fz > 0;
+    way.moving = s >= tuning.moving && !reversed;
+    way.x = way.moving ? velX / s : fx;
+    way.z = way.moving ? velZ / s : fz;
+    return way;
   };
 
-  /** Whether the creature where it stands is still somewhere it may be: ahead, and between the nearest and the rung's widest. */
-  const stillAhead = (c: Placed): boolean => {
-    const dx = c.x - px;
-    const dz = c.z - pz;
-    const d = Math.hypot(dx, dz);
-    const way = ahead();
-    if (d < tuning.nearest || d > (tuning.ladder[rung] ?? 0) * (1 + tuning.wideTolerance)) return false;
-    return (dx * way.x + dz * way.z) / d >= Math.cos(tuning.cone * DEG);
+  /**
+   * The distances rung `r` is placed between: its tolerance each side (the last rung's upward only), never under `nearest` or near its
+   * floor, and nearer than the last sighting.
+   */
+  const band = (r: number, wide: boolean): readonly [number, number] => {
+    const want = tuning.ladder[r] as number;
+    const tol = wide ? tuning.wideTolerance : tuning.tolerance;
+    const low = r === last ? want : Math.max(want * (1 - tol), floorOf(r) + 2 * KEEP_MARGIN);
+    const high = Math.min(want * (1 + tol), lastSeen - 2 * KEEP_MARGIN);
+    return [low, high];
+  };
+
+  /** The nearest an appearance at rung `r` not yet seen is let stand. */
+  const floorOf = (r: number): number => Math.max(tuning.nearest, (tuning.ladder[r] as number) * (1 - tuning.wideTolerance));
+
+  /**
+   * Where an appearance not yet seen stands against its band: "out" where it may not be seen (nearer than its floor, or no nearer than
+   * the last sighting), "astray" where it should be moved but may stand if nothing is free (behind the wide cone, or past its rung's
+   * widest: as a side street's spot is, seen from the crossing it was chosen for), else "in".
+   */
+  const where = (c: Placed, d: number): "in" | "astray" | "out" => {
+    if (d < floorOf(rung) + KEEP_MARGIN || d > lastSeen - KEEP_MARGIN) return "out";
+    if (d > (tuning.ladder[rung] as number) * (1 + tuning.wideTolerance)) return "astray";
+    const w = ahead();
+    return ((c.x - px) * w.x + (c.z - pz) * w.z) / d >= Math.cos(tuning.wideCone * DEG) ? "in" : "astray";
   };
 
   /** The best free spot for rung `r`, or null: see the header. */
   const choose = (r: number, view: DirectorView, wide: boolean, wider = false): Placed | null => {
     const want = tuning.ladder[r] as number;
-    const tol = wide ? tuning.wideTolerance : tuning.tolerance;
-    const low = Math.max(tuning.nearest, want * (1 - tol));
-    const high = want * (1 + tol);
-    const way = ahead();
+    const [low, high] = band(r, wide);
+    if (!(high > low)) return null;
+    const w = ahead();
+    const wx = w.x;
+    const wz = w.z;
     const cone = wider ? tuning.wideCone : tuning.cone;
     const cosCone = Math.cos(cone * DEG);
+    // Home, where it lies in the cone: the line to it is favoured, so its light stands behind the creature.
+    let hx = 0;
+    let hz = 0;
+    let homeIn = false;
+    if (home !== null) {
+      const l = Math.hypot(home.x - px, home.z - pz);
+      if (l > 1e-6) {
+        hx = (home.x - px) / l;
+        hz = (home.z - pz) / l;
+        homeIn = hx * wx + hz * wz >= cosCone;
+      }
+    }
     const s = town.spots;
     const found: { i: number; d: number; score: number }[] = [];
     for (let i = 0; i < s.count; i++) {
@@ -248,34 +344,57 @@ export function createDirector(town: DirectorTown, tuning: DirectorTuning = DIRE
       const dz = (s.z[i] as number) - pz;
       const d = Math.hypot(dx, dz);
       if (d < low || d > high) continue;
-      const cos = (dx * way.x + dz * way.z) / d;
+      if (lastSpot !== null && Math.hypot((s.x[i] as number) - lastSpot.x, (s.z[i] as number) - lastSpot.z) < SPOT_APART) continue;
+      const cos = (dx * wx + dz * wz) / d;
       if (cos < cosCone) continue;
-      const angle = Math.acos(Math.min(1, cos)) / DEG;
-      found.push({ i, d, score: Math.abs(d - want) / want + (0.5 * angle) / cone - (s.junction[i] === 1 ? 0.15 : 0) });
+      let score = Math.abs(d - want) / want + (0.5 * Math.acos(Math.min(1, cos))) / DEG / cone - (s.junction[i] === 1 ? 0.15 : 0);
+      if (homeIn) score += (tuning.homePull * Math.acos(Math.min(1, (dx * hx + dz * hz) / d))) / DEG / cone;
+      if (r === last && Math.abs(dx * wz - dz * wx) < tuning.offLineBy) score += tuning.offLine;
+      found.push({ i, d, score });
     }
     found.sort((a, b) => a.score - b.score || a.i - b.i);
-    const looks = town.crossingsAhead(px, pz, way.x, way.z).map((c) => ({ x: c.x, y: town.groundAt(c.x, c.z) + tuning.eye, z: c.z }));
+    const looks = town.crossingsAhead(px, pz, wx, wz).map((c) => ({ x: c.x, y: town.groundAt(c.x, c.z) + tuning.eye, z: c.z }));
     let fallback: Placed | null = null;
-    let tried = 0;
+    let best: Placed | null = null;
+    let bestScore = Infinity;
+    let shown = 0;
+    let tested = 0;
+    let unshown = 0;
     for (const f of found) {
+      if (++tested > tuning.tests) break;
       const x = s.x[f.i] as number;
       const z = s.z[f.i] as number;
       const y = town.groundAt(x, z);
       if (figureShows(town, view, x, y, z, true, tuning.seenRange)) continue;
       const placed: Placed = { x, y, z, yaw: Math.atan2(px - x, pz - z) };
-      // In sight from where the player will soon stand: it will be found.
+      // In sight from where the player will soon stand: it will be found there, and is weighed by its distance from there.
+      let from = -1;
       for (const l of looks) {
-        if (Math.hypot(x - l.x, z - l.z) > tuning.seenRange) continue;
-        if (!town.blocked(l.x, l.y, l.z, x, y + 5.5, z) || !town.blocked(l.x, l.y, l.z, x, y + 9.6, z)) return placed;
+        const dl = Math.hypot(x - l.x, z - l.z);
+        if (dl > tuning.seenRange) continue;
+        if (!town.blocked(l.x, l.y, l.z, x, y + 5.5, z) || !town.blocked(l.x, l.y, l.z, x, y + 9.6, z)) {
+          from = dl;
+          break;
+        }
+      }
+      if (from >= 0) {
+        const score = f.score - Math.abs(f.d - want) / want + Math.abs(from - want) / want;
+        if (score < bestScore) {
+          bestScore = score;
+          best = placed;
+        }
+        if (++shown >= FROM_CROSSING) break;
+        continue;
       }
       fallback ??= placed;
-      if (++tried >= 24) break;
+      if (best === null && ++unshown >= UNSHOWN) break;
     }
-    return fallback;
+    return best ?? fallback;
   };
 
-  const place = (r: number, view: DirectorView): boolean => {
-    if (played < nextTry) return false;
+  /** Stands the creature for rung `r` (tried no more often than `retry`, unless `now`); whether it was. */
+  const place = (r: number, view: DirectorView, now = false): boolean => {
+    if (!now && played < nextTry) return false;
     nextTry = played + tuning.retry;
     failingSince ??= played;
     const failing = played - failingSince;
@@ -287,36 +406,105 @@ export function createDirector(town: DirectorTown, tuning: DirectorTuning = DIRE
     rung = r;
     sighted = false;
     unseenFor = 0;
+    owed = null;
+    lastSpot = { x: c.x, z: c.z };
     return true;
   };
 
   const appear = (r: number, view: DirectorView): boolean => {
     if (!place(r, view)) return false;
+    cameAt = played;
     const c = stage.creature as Placed;
     beats.push({ kind: "appearance", n: r + 1, x: c.x, y: c.y, z: c.z, distance: Math.hypot(c.x - px, c.z - pz) });
-    if (r === tuning.ladder.length - 1) {
+    if (r === last) {
       phase = "armed";
       trigger = "fifth";
     }
     return true;
   };
 
+  /** The creature and its glow leave the stage at once; `owe`: what is owed, the next appearance or the same one again. */
+  const leave = (owe: "next" | "again" | null): void => {
+    const c = stage.creature;
+    if (c !== null) lastSpot = { x: c.x, z: c.z };
+    stage.creature = null;
+    stage.card = null;
+    owed = owe;
+  };
+
+  /**
+   * The creature on the stage and unseen: lost (seen, then unseen for `loseAfter`), it leaves; not yet seen, walked up on to its floor (at
+   * once) or out of where it may stand (after `loseAfter`), it is moved, or leaves until it can be. `lose`: whether losing it ends it here
+   * (the stalk; in the trigger's wait, losing it brings the lull instead).
+   */
+  const tend = (view: DirectorView, force: boolean, lose: boolean): void => {
+    const c = stage.creature;
+    if (c === null || seen) return;
+    if (lose && (force || (sighted && unseenFor >= tuning.loseAfter))) {
+      leave("next");
+      return;
+    }
+    if (sighted) return;
+    const at = where(c, Math.hypot(c.x - px, c.z - pz));
+    if (at === "out") {
+      if (place(rung, view, true)) moved++;
+      else leave("again");
+    } else if (at === "astray" && unseenFor >= tuning.loseAfter && place(rung, view)) {
+      moved++;
+    }
+  };
+
+  /**
+   * Off the stage with an appearance owed: the same one again, unseen, as soon as a spot is free; the next once `between` is up, at the
+   * first rung that can still stand nearer than the last sighting (a player who walked up on one in sight has had the rungs between);
+   * where not even the last can, the ladder is done, and the trigger is armed.
+   */
+  const owe = (view: DirectorView, force: boolean): void => {
+    if (stage.creature !== null || owed === null) return;
+    if (owed === "again") {
+      if (place(rung, view)) moved++;
+      return;
+    }
+    if (rung >= last) return;
+    if (force) nextTry = 0;
+    else if (played < cameAt + tuning.between) return;
+    let next = rung + 1;
+    while (next <= last && !open(next)) next++;
+    if (next > last) {
+      phase = "armed";
+      trigger = "fifth";
+      return;
+    }
+    appear(next, view);
+  };
+
+  /** Whether rung `r` has any distance left to stand at, at its widest, nearer than the last sighting. */
+  const open = (r: number): boolean => {
+    const [low, high] = band(r, true);
+    return high > low;
+  };
+
   const caught = (why: "turned" | "waited" | "near"): void => {
     phase = "caught";
     const c = stage.creature;
-    beats.push({ kind: "catch", why, x: c?.x ?? px, z: c?.z ?? pz });
+    const at = c ?? lastSpot;
+    beats.push({ kind: "catch", why, x: at?.x ?? px, z: at?.z ?? pz });
+    // Nearer than it is ever seen: not drawn through the strike.
+    if (c !== null && Math.hypot(c.x - px, c.z - pz) < tuning.nearest) leave(null);
   };
 
   const startLull = (): void => {
     phase = "lull";
     lullFor = 0;
+    // It leaves as the lull begins (one in sight, at the hard cap, as soon as it is out of sight).
+    if (!seen) leave(null);
     turnedAway = !toward();
     beats.push({ kind: "lull" });
   };
 
-  /** Whether the player faces within `catchTurn` of where it stands. */
+  /** Whether the player faces within `catchTurn` of where it stands, or last stood. */
   const toward = (): boolean => {
-    const c = stage.creature;
+    const c = stage.creature ?? lastSpot;
     if (c === null) return false;
     const dx = c.x - px;
     const dz = c.z - pz;
@@ -365,7 +553,11 @@ export function createDirector(town: DirectorTown, tuning: DirectorTuning = DIRE
       if (Number.isFinite(lastX)) {
         const vx = (px - lastX) / dt;
         const vz = (pz - lastZ) / dt;
+        nowX = 0;
+        nowZ = 0;
         if (Math.hypot(vx, vz) < 20) {
+          nowX = vx;
+          nowZ = vz;
           const k = 1 - Math.exp(-dt / 0.5);
           velX += (vx - velX) * k;
           velZ += (vz - velZ) * k;
@@ -376,62 +568,74 @@ export function createDirector(town: DirectorTown, tuning: DirectorTuning = DIRE
 
       const c = stage.creature;
       seen = c !== null && figureShows(town, input.view, c.x, c.y, c.z, false, tuning.seenRange);
+      const distance = c === null ? Infinity : Math.hypot(c.x - px, c.z - pz);
       if (c !== null) {
         if (seen) {
           sighted = true;
           unseenFor = 0;
+          lastSeen = distance;
         } else {
           unseenFor += dt;
         }
       }
-      const distance = c === null ? Infinity : Math.hypot(c.x - px, c.z - pz);
       // A forced beat stands until it comes (a move still waits for a spot out of sight).
       const force = forced;
+      const view = input.view;
 
       if (c !== null && seen && distance < tuning.nearest && (phase === "stalk" || phase === "armed" || phase === "lull")) {
         caught("near");
-      } else if (phase === "walk") {
-        if (played >= tuning.omenAt || force) {
-          phase = "omen";
-          omenAt = played;
-          const probe = choose(0, input.view, true);
-          const way = ahead();
-          beats.push({ kind: "omen", x: probe?.x ?? px + way.x * 90, z: probe?.z ?? pz + way.z * 90 });
-        }
-      } else if (phase === "omen") {
-        if (played >= tuning.capAt) {
-          phase = "armed";
-          trigger = "time";
-        } else if (played >= omenAt + tuning.firstAfterOmen || force) {
-          if (force) nextTry = 0;
-          if (appear(0, input.view) && phase === "omen") phase = "stalk";
-        }
-      } else if (phase === "stalk") {
-        if (played >= tuning.capAt) {
-          phase = "armed";
-          trigger = "time";
-        } else if (!seen && c !== null && (unseenFor >= tuning.loseAfter || force)) {
-          if (sighted || force) {
-            if (force) nextTry = 0;
-            appear(rung + 1, input.view);
-          } else if (!stillAhead(c) && place(rung, input.view)) {
-            moved++;
+      } else {
+        // Never seen nearer than `nearest`: unseen and that near, in any phase, it leaves the stage (and comes back by the placing's rules).
+        if (c !== null && !seen && distance < tuning.nearest + KEEP_MARGIN) leave(sighted ? "next" : "again");
+        if (phase === "walk") {
+          if (played >= tuning.omenAt || force) {
+            phase = "omen";
+            omenAt = played;
+            const probe = choose(0, view, true);
+            const w = ahead();
+            beats.push({ kind: "omen", x: probe?.x ?? px + w.x * 90, z: probe?.z ?? pz + w.z * 90 });
           }
+        } else if (phase === "omen") {
+          if (played >= tuning.capAt) {
+            phase = "armed";
+            trigger = "time";
+          } else if (played >= omenAt + tuning.firstAfterOmen || force) {
+            if (force) nextTry = 0;
+            if (appear(0, view) && phase === "omen") phase = "stalk";
+          }
+        } else if (phase === "stalk") {
+          if (played >= tuning.capAt) {
+            phase = "armed";
+            trigger = "time";
+          } else {
+            tend(view, force, true);
+            owe(view, force);
+          }
+        } else if (phase === "armed") {
+          const now = stage.creature;
+          if (force || played >= tuning.hardCapAt) {
+            startLull();
+          } else if (now === null) {
+            // The fifth not yet seen and walked up on: stood again until the cap; any other way off the stage, the lull.
+            if (owed === "again" && !sighted && played < tuning.capAt) {
+              if (place(rung, view)) moved++;
+            } else {
+              startLull();
+            }
+          } else if (!seen && unseenFor >= tuning.lullAfterUnseen && (sighted || played >= tuning.capAt)) {
+            startLull();
+          } else {
+            tend(view, false, false);
+          }
+        } else if (phase === "lull") {
+          lullFor += dt;
+          if (stage.creature !== null && !seen) leave(null);
+          const facing = toward();
+          if (!facing) turnedAway = true;
+          if (force) caught("waited");
+          else if (facing && turnedAway) caught("turned");
+          else if (lullFor >= tuning.catchWait) caught("waited");
         }
-      } else if (phase === "armed") {
-        const lost = !seen && unseenFor >= tuning.lullAfterUnseen;
-        if (force || played >= tuning.hardCapAt || c === null || (lost && (sighted || played >= tuning.capAt))) {
-          startLull();
-        } else if (!seen && !sighted && unseenFor >= tuning.loseAfter && !stillAhead(c) && place(rung, input.view)) {
-          moved++;
-        }
-      } else if (phase === "lull") {
-        lullFor += dt;
-        const facing = toward();
-        if (!facing) turnedAway = true;
-        if (force) caught("waited");
-        else if (seen || (facing && turnedAway)) caught("turned");
-        else if (lullFor >= tuning.catchWait) caught("waited");
       }
       placeCard(dt);
       if (beats.length > 0) forced = false;
@@ -454,6 +658,8 @@ export function createDirector(town: DirectorTown, tuning: DirectorTuning = DIRE
         creature: c === null ? null : { ...c },
         card: stage.card?.alpha ?? 0,
         ahead: ahead().moving ? "moving" : "facing",
+        lastSeen: Number.isFinite(lastSeen) ? lastSeen : null,
+        due: c !== null || owed === null || phase === "lull" || phase === "caught" ? null : owed === "again" ? played : cameAt + tuning.between,
       };
     },
     force() {
@@ -508,6 +714,7 @@ export function stateLine(s: DirectorState | null): string {
   if (s === null) return "The opening has not begun: no player yet.";
   const parts = [`${s.phase} at ${s.played.toFixed(1)} s`, `${s.appearances}/5 appearances`];
   if (s.distance !== null) parts.push(`${Math.round(s.distance)} m off (rung ${s.rung} m)`, s.seen ? "seen" : `unseen ${s.unseenFor.toFixed(1)} s${s.sighted ? "" : ", not yet sighted"}`);
+  else if (s.appearances > 0 && s.phase !== "caught") parts.push(s.due === null ? "off the stage" : `off the stage, back from ${s.due.toFixed(1)} s`);
   if (s.trigger !== null) parts.push(`trigger: ${s.trigger}`);
   if (s.phase === "lull") parts.push(`lull ${s.lullFor.toFixed(1)} s`);
   parts.push(`ahead by ${s.ahead}`);

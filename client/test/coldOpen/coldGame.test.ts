@@ -127,7 +127,7 @@ function scripted(at: Record<number, Beat[]> = {}) {
       inputs.push({ ...input });
       return at[frame++] ?? [];
     },
-    state: () => ({ phase: "walk", played: 0, appearances: 0, rung: null, distance: null, seen: false, sighted: false, unseenFor: 0, moved: 0, trigger: null, lullFor: 0, creature: null, card: 0, ahead: "facing" }),
+    state: () => ({ phase: "walk", played: 0, appearances: 0, rung: null, distance: null, seen: false, sighted: false, unseenFor: 0, moved: 0, trigger: null, lullFor: 0, creature: null, card: 0, ahead: "facing", lastSeen: null, due: null }),
     force: () => "The omen, now.",
   };
   const heard: ColdBeat[] = [];
@@ -235,6 +235,23 @@ describe("the cold-open side", () => {
     }
   });
 
+  it("hands the director no more than a tenth of a second for a frame, however long the stall before it", () => {
+    const { host } = fakeHost();
+    const s = scripted();
+    const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), s.scene);
+    const players = new Map([[1, walker()]]);
+    for (const dt of [1 / 60, 2.5, 0.1, 0.25]) {
+      side.beforeSync(undefined as never, state(1, players), 1, dt);
+      side.afterSync(undefined as never, state(1, players), 1, walker(), null);
+    }
+    expect(s.inputs.map((i) => i.dt)).toEqual([1 / 60, 0.1, 0.1, 0.1]);
+    side.dispose();
+  });
+
+  it("tells the director where home is: the porch light the walk heads to", () => {
+    expect(code("game/coldOpen/coldGame.ts")).toMatch(/createDirector\(directorTown\(host\.seed, walkGround\(host\.seed\)\), DIRECTOR, stage, homeFor\(host\.seed\)\?\.porch \?\? null\)/);
+  });
+
   it("hands every beat to the scene's listeners, and on the director's catch: the flag first, the player held, then on the sting black and its sound, then the end", () => {
     vi.useFakeTimers();
     try {
@@ -312,6 +329,51 @@ describe("the cold-open side", () => {
       info.mockRestore();
     }
   });
+
+  it("puts __portAshtonCold up while its session runs, in a development build or under ?cmd=debug, and draws nothing with it", () => {
+    const g = globalThis as { __portAshtonCold?: { state(): Record<string, unknown> | null; next(): string } };
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    try {
+      const { host, named } = fakeHost();
+      const s = scripted();
+      const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), s.scene);
+      const hook = g.__portAshtonCold!;
+      expect(hook).toBeDefined();
+      expect(hook.state()).toBeNull();
+      const me = { ...walker(), pos: { x: 12, y: 1, z: -4 }, yaw: 0.7 };
+      side.beforeSync(undefined as never, state(1, new Map([[1, me]])), 1, 1 / 60);
+      side.afterSync(undefined as never, state(1, new Map([[1, me]])), 1, me, null);
+      expect(hook.state()).toMatchObject({ phase: "walk", played: 0, player: { x: 12, y: 1, z: -4, yaw: 0.7 }, eye: { x: 0, y: 1.6, z: 0 } });
+      expect(hook.state()!.home).toEqual(homeFor(SEED)!.porch);
+      expect(hook.next()).toBe("The omen, now.");
+      // Nothing on the screen, nothing in the console.
+      expect(named("flash")).toEqual([]);
+      expect(info).not.toHaveBeenCalled();
+      side.dispose();
+      expect(g.__portAshtonCold).toBeUndefined();
+    } finally {
+      info.mockRestore();
+    }
+    // A public build without ?cmd=debug has none; with it, it has one.
+    vi.stubEnv("DEV", false);
+    try {
+      for (const debugOn of [false, true]) {
+        const { host } = fakeHost();
+        host.debugOn = debugOn;
+        const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), scripted().scene);
+        expect(g.__portAshtonCold !== undefined, `debug ${debugOn}`).toBe(debugOn);
+        side.dispose();
+        expect(g.__portAshtonCold).toBeUndefined();
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    // Play's side puts none up.
+    const { host } = fakeHost();
+    const play = EMPTY_GAME.side(host as never);
+    expect(g.__portAshtonCold).toBeUndefined();
+    play.dispose();
+  }, timeLimit(120_000));
 
   it("says outside the opening that it is not playing; in a public build without ?cmd=debug, that the words are not for it", () => {
     vi.stubEnv("DEV", false);

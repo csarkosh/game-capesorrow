@@ -190,7 +190,7 @@ describe("the game's own pages and the film", () => {
       const reached = reach(join(src, play));
       expect(reached.length).toBeGreaterThan(10);
       expect(reached.filter((f) => f.includes("/src/film/"))).toEqual([]);
-      for (const own of [...CREATURE_FILES, "game/coldOpen/creatureParts.ts", "game/coldOpen/director.ts"]) expect(reached.some((f) => f.endsWith(own)), `${play} reaches ${own}`).toBe(false);
+      for (const own of [...CREATURE_FILES, "game/coldOpen/creatureParts.ts", "game/coldOpen/director.ts", "game/coldOpen/coldDebug.ts"]) expect(reached.some((f) => f.endsWith(own)), `${play} reaches ${own}`).toBe(false);
     }
     // What the page starts with reaches them only through the cold open's game: every file that imports one is the film's or the cold open's.
     const fromMain = reach(join(src, "main.ts"));
@@ -223,8 +223,9 @@ describe("the game's own pages and the film", () => {
       }
       expect(text.includes(CREATURE_MESH), file).toBe(false);
       expect(text.includes(GLOW_MESH), file).toBe(false);
-      // The cold open's meshes are named only by its own part.
+      // The cold open's meshes are named only by its own part, and its measuring hook only by its own file.
       if (!file.endsWith("game/coldOpen/creatureParts.ts")) for (const name of [COLD_CREATURE_MESH, COLD_GLOW_MESH, COLD_HOME_MESH]) expect(text.includes(name), file).toBe(false);
+      if (!file.endsWith("game/coldOpen/coldDebug.ts")) expect(text.includes("__portAshtonCold"), file).toBe(false);
     }
   });
 });

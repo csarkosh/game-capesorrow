@@ -1236,9 +1236,14 @@ the same town. The code is `client/src/game/coldOpen/`.
   windows and no people (`townPartsWith({ ..., people: false })`: nobody outside or in the rooms, no walkers, so no
   captions and no murmur), and a side whose clock is held (`walkSide(host, true)`).
 - **Home** (`home.ts`): the house the walk heads to, chosen from each town's plan: an open house 180 to 420 m from the
-  bar's door along the streets, preferring one whose light is in sight from the start (the 2.5D test below), whose way is
-  nearest straight and whose length is nearest 280 m. Its porch light stands a metre out from the middle of its front, 2.4 m
-  up; the route there on foot is the map's (`planRoute`).
+  bar's door along the streets. Those whose light is in sight from the start (the 2.5D test below, from the door or the
+  street's middle beside it) come first and are scored among themselves; where none in that span is, the span widens to
+  120 to 600 m before a hidden one is taken. Among them, the one whose way is nearest straight and whose length is nearest
+  280 m. Its porch light stands a metre out from the middle of its front, 2.4 m up; where the porch is hidden but an upper
+  window of a house of two storeys or more would show over the low fronts, the light stands at that window instead, 1.2 m
+  under the eave. The route there on foot is the map's (`planRoute`). Over the first 24 world seeds the light is in sight
+  from the start in 19 (`homeSight.test.ts` pins it); in the other five no house's porch or upper window is in sight from
+  the bar's door within 600 m, the downtown's fronts closing the view.
 - **The world and the wire** (`coldWorld.ts`): the walk's, with the walker started in the street at the bar's door, facing
   along the route home (toward its point 25 m on; a town with no house faces up the bar's street, the way the ground
   climbs); no car in the world; and no press acted on, so no car's door and no building's door opens. The renderer's first build is centred there too (`startOf`). The world's worker still prepares
@@ -1246,17 +1251,33 @@ the same town. The code is `client/src/game/coldOpen/`.
 - **The side** (`coldSide.ts`) has none of the detective's things: no hand, torch or watch (put down, and F and G not
   listened for), no map (so Tab opens none), no line at a door, no lamp, and the interact and lamp bits taken out of every command.
 - **The director** (`director.ts`), pure logic stepped by the side once a frame after the sync, with the player and the eye
-  as the camera has it (`cameraView`: the renderer's `project` on the canvas). Time is played time (the controls engaged).
-  - **The beats:** the omen at 0:35; the first appearance ten seconds on; each later appearance once it has been seen and
-    then unseen for 1.5 s, nearer each time (110, 80, 60, 45, 32 m, never under 30 m); the trigger at the fifth or at 1:50;
-    the lull the next time it is lost (at 2:00 at the latest); the catch when the player turns back toward it, or it is in
-    sight again, or after 4 s. A player who comes within 30 m of it while it is seen is caught at once.
+  as the camera has it (`cameraView`: the renderer's `project` on the canvas), and told where home's light is. Time is
+  played time (the controls engaged), at most a tenth of a second a frame.
+  - **The beats:** the omen at 0:35; the first appearance ten seconds on. Once it has been seen and then unseen for 1.5 s
+    it is gone: it leaves the stage at once, whether or not the next can be placed, so the second look finds nothing. The
+    next appearance comes at the next rung (110, 80, 60, 45, 32 m, never under 30 m) when its rules allow, and no sooner
+    than 10 s after the last came. The trigger at the fifth or at 1:50; the lull the next time it is lost (at 2:00 at the
+    latest), when it leaves the stage; the catch when the player turns toward where it last stood, having faced away, or
+    after 4 s. A player who comes within 30 m of it while it is seen is caught at once.
+  - **The ladder is what the player sees:** each appearance stands nearer than the last stood when it was last seen. One
+    not yet seen is kept between its floor (its rung less 35 %, never under 30 m) and that last sighting: walked up on, it
+    is moved unseen before it can be first seen nearer, or leaves the stage until it can be placed again. A player who
+    walked up on one in sight has the rungs they passed taken off the ladder (the next comes at the first rung still
+    nearer), and where not even the last rung is, the ladder is done and the trigger is armed. A new appearance never stands
+    on the spot the last one stood on.
+  - **Never seen nearer than 30 m:** unseen and nearer than that, it leaves the stage in every phase; at a catch, one
+    nearer than that is taken off the stage, so it is not drawn through the strike.
   - **Where it stands:** a spot of the street graph (`coldTown.ts`: nodes and points every 10 m on streets, roads and the
-    highway, never an alley or a stair), within 40 degrees of the way the player moves (faces, standing), never behind, out
-    of sight as it arrives (the frame widened, the figure fattened), and preferably in sight from one of the next crossings on
-    the player's way. In a low town a ten-metre figure ahead shows from most of the street, so it often waits for the player
-    to look away; after 3 s with nothing free the distance may be 35 % off its rung, after 6 s the bearing within 75 degrees.
-    An appearance never seen that the player has turned or walked away from is moved ahead, unseen, without a beat.
+    highway, never an alley or a stair), within 40 degrees of the way the player moves (faces, standing, or just turned round
+    and running back), never behind, out of sight as it arrives (the frame widened, the figure fattened), and preferably in
+    sight from one of the next crossings on the player's way, at a distance from that crossing nearest its rung. Where home's
+    bearing lies in the cone, spots near the line from the player to home are favoured, so that on the walk home the porch
+    light stands behind it; heading away from home, home plays no part. The fifth (32 to 37 m, only ever further than its
+    rung) is put off the player's own line where a spot allows, down a side street, so it must be lost before it is reached.
+    In a low town a ten-metre figure ahead shows from most of the street, so it often waits for the player to look away;
+    after 3 s with nothing free the distance may be 35 % off its rung (the fifth's only upward), after 6 s the bearing
+    within 75 degrees. One placing tests at most 64 spots for sight. An appearance never seen that the player has turned or
+    walked away from is moved ahead, unseen, without a beat.
   - **Seen** is in the frame and not hidden by the buildings, within 170 m: a 2.5D test (`skyline.ts`) of the line from the
     eye to points of its body against the plan's footprints raised to their eaves, so its head shows over low roofs.
   - **Its glow** stands 35 m behind it on the line from the eye, at the height the eye sees its middle against, facing the
@@ -1285,7 +1306,9 @@ the same town. The code is `client/src/game/coldOpen/`.
 - **The console's `coldstate` and `coldnext`** (a development build or `?cmd=debug`; answered once the session has had a
   frame): `coldstate` shows the director's state in a line and writes the whole of it to the browser's console as JSON;
   `coldnext` brings the next beat (an appearance still waits for the creature and a spot ahead to be out of sight). Outside
-  the opening they say it is not playing.
+  the opening they say it is not playing. Under the same rule, while the scene's session runs, a measuring tool has
+  `globalThis.__portAshtonCold` (`coldDebug.ts`): `state()`, the director's state with the player's place and facing, the
+  eye and home's light, as a plain copy, and `next()`, what `coldnext` does, returning its line; neither shows anything.
 - **The console's `coldopen`** plays it again, alone, whether or not it was seen, in a development build or under
   `?cmd=debug` (`coldOpenCommand.ts`, answered by `walkSide` in every session). It is never written to the address, and
   one written there by hand is ignored: it is answered only once the session has had a frame.

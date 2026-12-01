@@ -4,7 +4,7 @@ import { crossingsAhead, directorTownOf } from "../../src/game/coldOpen/coldTown
 import { STREET } from "../../src/game/map/mapData.js";
 import { buildGraph } from "../../src/game/map/mapRoute.js";
 import {
-  CARD_BEHIND, DIRECTOR, createDirector, figureShows, pinholeView, type Beat, type Director, type DirectorTown, type DirectorView,
+  CARD_BEHIND, DIRECTOR, createDirector, emptyStage, figureShows, pinholeView, type Beat, type Director, type DirectorTown, type DirectorView,
 } from "../../src/game/coldOpen/director.js";
 import { sightBlocked, skylineOf } from "../../src/game/coldOpen/skyline.js";
 import { FLAT, blocks, fixtureTown, gridGraph, spotView } from "./fixtureTown.js";
@@ -35,8 +35,8 @@ type Run = {
   until(kind: Beat["kind"], limit?: number): (Beat & { at: number }) | null;
 };
 
-function run(town: DirectorTown, walk: Walk, viewOf: (w: Walk) => DirectorView): Run {
-  const d = createDirector(town);
+function run(town: DirectorTown, walk: Walk, viewOf: (w: Walk) => DirectorView, home: { x: number; z: number } | null = null): Run {
+  const d = createDirector(town, DIRECTOR, emptyStage(), home);
   const r: Run = {
     d,
     walk,
@@ -96,6 +96,40 @@ function off(x: number, z: number, px: number, pz: number, dx: number, dz: numbe
 
 const appearances = (r: Run) => r.beats.filter((b): b is Extract<Beat, { kind: "appearance" }> & { at: number } => b.kind === "appearance");
 
+/** A town of the spots given and nothing else: no crossings, flat ground, and the buildings of `sky` (none by default). */
+function spotTown(points: readonly (readonly [number, number])[], sky = skylineOf([])): DirectorTown {
+  return {
+    spots: { x: Float64Array.from(points.map((p) => p[0])), z: Float64Array.from(points.map((p) => p[1])), junction: new Uint8Array(points.length), count: points.length },
+    groundAt: () => 0,
+    blocked: (ex, ey, ez, px, py, pz) => sightBlocked(sky, ex, ey, ez, px, py, pz),
+    crossingsAhead: () => [],
+  };
+}
+
+/** The game's own frame at the player's eye, facing their way. */
+const gameView = (w: Walk): DirectorView => pinholeView({ x: w.x, y: EYE, z: w.z }, w.yaw, 0, GAME_FOV, ASPECT);
+
+/** Steps a run a frame at a time, writing down for each appearance where the player first saw it and last saw it (distances). */
+function sightings(r: Run): { first: Map<number, number>; last: Map<number, number>; tooNear: number[]; step(seconds: number): void } {
+  const first = new Map<number, number>();
+  const last = new Map<number, number>();
+  const tooNear: number[] = [];
+  return {
+    first,
+    last,
+    tooNear,
+    step(seconds) {
+      r.go(seconds, () => {
+        const s = r.d.state();
+        if (!s.seen || s.distance === null) return;
+        if (!first.has(s.appearances)) first.set(s.appearances, s.distance);
+        last.set(s.appearances, s.distance);
+        if (s.distance < NEAREST) tooNear.push(s.distance);
+      });
+    },
+  };
+}
+
 describe("the director's beats in time", () => {
   it("counts only played time; gives the omen at 0:35 and the first appearance ten seconds on, at 110 m ahead", () => {
     const r = openRun({ x: 240, z: 0, vx: 0, vz: 1.4, yaw: 0 });
@@ -128,10 +162,29 @@ describe("where it stands", () => {
     const first = r.until("appearance", 60);
     if (first?.kind !== "appearance") throw new Error("no appearance");
     expect(off(r.walk.x, r.walk.z, first.x, first.z, 0, 1)).toBeLessThanOrEqual(CONE);
+    expect(r.d.state().ahead).toBe("moving");
+  });
+
+  it("takes the facing at once when a sprinting player turns round and runs back, before the smoothed movement has caught up", () => {
+    // Standing until just before the first appearance is due, then a sprint up the street, and back, the frame before it comes.
+    const due = DIRECTOR.omenAt + DIRECTOR.firstAfterOmen;
+    const r = openRun({ x: 240, z: 400, vx: 0, vz: 0, yaw: 0 });
+    r.go(due - 1.1);
+    r.walk.vz = 6;
+    r.go(1);
+    expect(r.d.state().ahead).toBe("moving");
+    r.walk.vz = -6;
+    r.walk.yaw = Math.PI;
+    const placed = r.until("appearance", 1);
+    expect(r.d.state().ahead).toBe("facing");
+    // The appearance due then is placed the way they now run, not behind them.
+    if (placed?.kind !== "appearance") throw new Error("no appearance");
+    expect(placed.at).toBeLessThan(due + 0.2);
+    expect(off(r.walk.x, r.walk.z, placed.x, placed.z, 0, -1)).toBeLessThanOrEqual(CONE);
   });
 
   it("is ahead along the way the player faces when they stand, at each rung of the ladder, never nearer than 30 m", () => {
-    const r = openRun({ x: 320, z: 320, vx: 0, vz: 0, yaw: Math.PI / 2 });
+    const r = openRun({ x: 318, z: 320, vx: 0, vz: 0, yaw: Math.PI / 2 });
     r.until("appearance", 60);
     // Forced on, unseen (this view sees nothing): every rung in turn.
     for (let k = 1; k < DIRECTOR.ladder.length; k++) {
@@ -144,19 +197,19 @@ describe("where it stands", () => {
       const rung = DIRECTOR.ladder[i] as number;
       expect(a.distance, `rung ${rung}`).toBeGreaterThanOrEqual(Math.max(NEAREST, rung * 0.85));
       expect(a.distance, `rung ${rung}`).toBeLessThanOrEqual(rung * 1.15);
-      expect(off(320, 320, a.x, a.z, 1, 0), `rung ${rung}`).toBeLessThanOrEqual(CONE);
+      expect(off(318, 320, a.x, a.z, 1, 0), `rung ${rung}`).toBeLessThanOrEqual(CONE);
     });
     expect(DIRECTOR.ladder).toEqual([110, 80, 60, 45, 32]);
     expect(DIRECTOR.nearest).toBe(30);
   });
 
-  it("is never nearer than 30 m, even where a nearer spot is closer to the last rung than any other", () => {
-    // One street straight ahead: spots every 10 m, so from 2 m along it they lie at 8, 18, 28, 38 ... m ahead. The last rung (32 m)
-    // has none within its tolerance; 28 m is the nearest to it, and too near; 38 m is in the wider tolerance it falls back on.
+  it("is never nearer than 30 m, and the fifth is 32 to 37 m off, never under its rung, even where a nearer spot is about as close to it", () => {
+    // One street straight ahead: spots every 10 m, so from 4 m along it they lie at 6, 16, 26, 36 ... m ahead. The last rung (32 m)
+    // takes only a spot from 32 to 37 m: 36 m, never the 26 m one.
     const g = buildGraph([{ x0: 0, z0: 0, x1: 0, z1: 200, w: 8, cls: STREET, name: "s", rw: 20 }]);
     const town = directorTownOf(g, skylineOf([]), FLAT);
-    const eye = { x: 0, y: EYE, z: 2 };
-    const r = run(town, { x: 0, z: 2, vx: 0, vz: 0, yaw: 0 }, () => spotView(eye));
+    const eye = { x: 0, y: EYE, z: 4 };
+    const r = run(town, { x: 0, z: 4, vx: 0, vz: 0, yaw: 0 }, () => spotView(eye));
     r.until("appearance", 60);
     for (let k = 1; k < 5; k++) {
       r.d.force();
@@ -165,7 +218,77 @@ describe("where it stands", () => {
     const all = appearances(r);
     expect(all.map((a) => a.n)).toEqual([1, 2, 3, 4, 5]);
     expect(all[4]!.distance).toBeGreaterThanOrEqual(NEAREST);
-    expect(all[4]!.distance).toBeCloseTo(38, 6);
+    expect(all[4]!.distance).toBeGreaterThanOrEqual(32);
+    expect(all[4]!.distance).toBeLessThanOrEqual(37);
+    expect(all[4]!.distance).toBeCloseTo(36, 6);
+  });
+
+  it("puts the fifth off the player's own line where a spot allows, down a side street, so it must be lost before it can be reached", () => {
+    // A street straight ahead with a side street across it 32 m on: the crossing itself is on the player's line, at the last rung.
+    const g = buildGraph([
+      { x0: 0, z0: -50, x1: 0, z1: 400, w: 8, cls: STREET, name: "main", rw: 20 },
+      { x0: -100, z0: 30, x1: 100, z1: 30, w: 8, cls: STREET, name: "side", rw: 20 },
+    ]);
+    const eye = { x: 0, y: EYE, z: -2 };
+    const r = run(directorTownOf(g, skylineOf([]), FLAT), { x: 0, z: -2, vx: 0, vz: 0, yaw: 0 }, () => spotView(eye));
+    r.until("appearance", 60);
+    for (let k = 1; k < 5; k++) {
+      r.d.force();
+      r.until("appearance", 10);
+    }
+    const fifth = appearances(r)[4]!;
+    expect(fifth.n).toBe(5);
+    expect(Math.abs(fifth.x), "off the player's line").toBeGreaterThanOrEqual(8);
+    expect(fifth.distance).toBeGreaterThanOrEqual(32);
+    expect(fifth.distance).toBeLessThanOrEqual(37);
+  });
+
+  it("favours the line from the player to home where home lies in the cone, so the porch light is behind it; ahead stays the rule", () => {
+    // Standing, facing +z: home 35 degrees to the right, far up the town.
+    const home = { x: 320 + 200, z: 285 };
+    const placedWith = (h: { x: number; z: number } | null, yaw: number, at: { x: number; z: number }) => {
+      const eye = { x: at.x, y: EYE, z: at.z };
+      const r = run(fixtureTown(skylineOf([])), { x: at.x, z: at.z, vx: 0, vz: 0, yaw }, () => spotView(eye), h);
+      const a = r.until("appearance", 60);
+      if (a?.kind !== "appearance") throw new Error("no appearance");
+      return a;
+    };
+    const toward = placedWith(home, 0, { x: 320, z: 0 });
+    const bearing = (a: { x: number; z: number }, from: { x: number; z: number }, to: { x: number; z: number }) => off(from.x, from.z, a.x, a.z, to.x - from.x, to.z - from.z);
+    expect(bearing(toward, { x: 320, z: 0 }, home)).toBeLessThanOrEqual(8);
+    expect(off(320, 0, toward.x, toward.z, 0, 1)).toBeLessThanOrEqual(CONE);
+    // With no home, the same player has it straight ahead: the pull is home's.
+    const plain = placedWith(null, 0, { x: 320, z: 0 });
+    expect(off(320, 0, plain.x, plain.z, 0, 1)).toBeLessThanOrEqual(8);
+    // Heading away from home (it lies behind them, to the right): placed ahead as with no home at all.
+    const from = { x: 320, z: 400 };
+    expect(off(from.x, from.z, home.x, home.z, 0, 1)).toBeGreaterThan(90);
+    const away = placedWith(home, 0, from);
+    const awayPlain = placedWith(null, 0, from);
+    expect(off(from.x, from.z, away.x, away.z, 0, 1)).toBeLessThanOrEqual(CONE);
+    expect([away.x, away.z]).toEqual([awayPlain.x, awayPlain.z]);
+  });
+
+  it("spends a bounded number of sight tests on one placing, however many spots show", () => {
+    // Three thousand spots in a ring 110 m ahead, every one in sight: each costs a sight test, and none is free.
+    const ring: [number, number][] = [];
+    for (let i = 0; i < 3000; i++) {
+      const a = ((i / 3000 - 0.5) * 80 * Math.PI) / 180;
+      ring.push([Math.sin(a) * 110, Math.cos(a) * 110]);
+    }
+    const base = spotTown(ring);
+    let calls = 0;
+    const town: DirectorTown = { ...base, blocked: () => (calls++, false) };
+    const seesAll: DirectorView = { eye: { x: 0, y: EYE, z: 0 }, inFrame: () => true };
+    const r = run(town, { x: 0, z: 0, vx: 0, vz: 0, yaw: 0 }, () => seesAll);
+    let most = 0;
+    r.go(DIRECTOR.omenAt + DIRECTOR.firstAfterOmen + 2, () => {
+      most = Math.max(most, calls);
+      calls = 0;
+    });
+    expect(appearances(r)).toEqual([]);
+    expect(most).toBeGreaterThan(0);
+    expect(most).toBeLessThanOrEqual(600);
   });
 
   it("widens to 75 degrees, never behind, only where nothing within 40 degrees has been free for six seconds", () => {
@@ -217,7 +340,7 @@ describe("where it stands", () => {
 
 describe("when it moves", () => {
   it("never while it is seen, and only after 1.5 s unseen; each time nearer, to the fifth; then the lull when it is lost, and the catch when the player turns back", () => {
-    const r = openRun({ x: 320, z: 40, vx: 0, vz: 0, yaw: 0 });
+    const r = openRun({ x: 320, z: 45, vx: 0, vz: 0, yaw: 0 });
     r.until("appearance", 60);
     let at = { ...r.d.stage.creature! };
     // Seen for half a minute: it stands.
@@ -226,14 +349,23 @@ describe("when it moves", () => {
     expect(r.d.stage.creature).toEqual(at);
     expect(appearances(r)).toHaveLength(1);
     for (let k = 1; k < DIRECTOR.ladder.length; k++) {
-      // Lost: not yet at 1.4 s, gone by 1.55 s, to the next rung.
+      // Lost: not yet at 1.4 s, gone by 1.55 s, and back at the next rung no sooner than ten seconds after it came: at once where those
+      // are up (the first time, after half a minute in sight), else off the stage until they are.
       r.lookAway();
       r.go(1.4);
       expect(r.d.stage.creature, `rung ${k}`).toEqual(at);
       r.go(0.15);
+      expect(r.d.stage.creature, `rung ${k}`).not.toEqual(at);
+      if (k === 1) expect(appearances(r), "the first lost after ten seconds: the next at once").toHaveLength(2);
+      if (appearances(r).length < k + 1) {
+        expect(r.d.stage.creature, `rung ${k}`).toBeNull();
+        expect(r.d.stage.card, `rung ${k}`).toBeNull();
+        r.until("appearance", 12);
+      }
       const now = appearances(r);
       expect(now, `rung ${k}`).toHaveLength(k + 1);
       const a = now[k]!;
+      expect(a.at - now[k - 1]!.at, `rung ${k}`).toBeGreaterThanOrEqual(DIRECTOR.between - DT);
       expect(a.distance).toBeLessThanOrEqual((DIRECTOR.ladder[k] as number) * 1.15);
       expect(a.distance).toBeLessThan(now[k - 1]!.distance);
       at = { ...r.d.stage.creature! };
@@ -272,19 +404,161 @@ describe("when it moves", () => {
     expect(off(r.walk.x, r.walk.z, c.x, c.z, 0, -1)).toBeLessThanOrEqual(CONE);
   });
 
-  it("catches at once a player who comes within 30 m of it while it is seen", () => {
+  it("catches at once a player who comes within 30 m of it while it is seen, and takes it off the stage for the strike", () => {
     const r = openRun({ x: 320, z: 40, vx: 0, vz: 0, yaw: 0 });
     r.until("appearance", 60);
     r.lookAtIt();
-    const c = r.d.stage.creature!;
+    const c = { ...r.d.stage.creature! };
     const d = Math.hypot(c.x - r.walk.x, c.z - r.walk.z);
     r.walk.vx = ((c.x - r.walk.x) / d) * 7;
     r.walk.vz = ((c.z - r.walk.z) / d) * 7;
     const caught = r.until("catch", 30);
-    expect(caught).toMatchObject({ kind: "catch", why: "near" });
+    expect(caught).toMatchObject({ kind: "catch", why: "near", x: c.x, z: c.z });
     const left = Math.hypot(c.x - r.walk.x, c.z - r.walk.z);
     expect(left).toBeLessThan(DIRECTOR.nearest);
     expect(left).toBeGreaterThan(DIRECTOR.nearest - 0.5);
+    // Nearer than 30 m, it is not drawn through the strike.
+    expect(r.d.stage.creature).toBeNull();
+    expect(r.d.stage.card).toBeNull();
+  });
+
+  it("is gone once it has been seen and then lost for 1.5 s, whether or not the next can be placed: looked back at, nothing stands there", () => {
+    // The open town through the game's own frame: a player who stands sees the whole cone ahead, so nothing in it is free.
+    const walk = { x: 320, z: 320, vx: 0, vz: 0, yaw: 0 };
+    const r = run(fixtureTown(skylineOf([])), walk, gameView);
+    r.until("appearance", 80);
+    const c = { ...r.d.stage.creature! };
+    // Turned to it: seen.
+    const toIt = Math.atan2(c.x - walk.x, c.z - walk.z);
+    walk.yaw = toIt;
+    r.go(1);
+    expect(r.d.state().seen).toBe(true);
+    // Turned the other way (its whole cone in the frame, so nothing ahead is free) for 1.6 s, then back.
+    walk.yaw = toIt + Math.PI;
+    r.go(1.6);
+    expect(r.d.stage.creature).toBeNull();
+    expect(r.d.stage.card).toBeNull();
+    walk.yaw = toIt;
+    r.go(2);
+    expect(r.d.stage.creature).toBeNull();
+    expect(r.d.state().seen).toBe(false);
+    expect(appearances(r)).toHaveLength(1);
+  });
+
+  it("comes back no sooner than ten seconds after the last came, and as soon as that is up where it was lost before", () => {
+    const r = openRun({ x: 320, z: 40, vx: 0, vz: 0, yaw: 0 });
+    const first = r.until("appearance", 60)!;
+    r.lookAtIt();
+    r.go(2);
+    r.lookAway();
+    r.go(1.55);
+    expect(r.d.stage.creature).toBeNull();
+    const second = r.until("appearance", 20)!;
+    expect(second.at - first.at).toBeGreaterThanOrEqual(DIRECTOR.between - DT);
+    expect(second.at - first.at).toBeLessThanOrEqual(DIRECTOR.between + DIRECTOR.retry + DT);
+    expect(DIRECTOR.between).toBe(10);
+  });
+
+  it("is first seen, walked up on round a corner, at 0.65 of its rung or more: moved unseen before it can be seen nearer", () => {
+    // A street straight on, and a side street across it 100 m on; a tall block fills the corner, so the side street is hidden
+    // until the player is almost at the crossing.
+    const g = buildGraph([
+      { x0: 0, z0: 0, x1: 0, z1: 400, w: 8, cls: STREET, name: "main", rw: 20 },
+      { x0: 0, z0: 100, x1: 200, z1: 100, w: 8, cls: STREET, name: "side", rw: 20 },
+    ]);
+    const sky = skylineOf([{ x: 50, z: 50, ux: 1, uz: 0, hu: 45, hv: 45, top: 15 }]);
+    const walk = { x: -1, z: 0, vx: 0, vz: 0, yaw: 0 };
+    const r = run(directorTownOf(g, sky, FLAT), walk, gameView);
+    const seen = sightings(r);
+    r.until("appearance", 60);
+    // Walking on, looking half right, toward where the side street opens.
+    walk.vz = 2;
+    walk.yaw = Math.PI / 4;
+    seen.step(50);
+    expect(seen.first.has(1), "sighted").toBe(true);
+    expect(seen.first.get(1)!).toBeGreaterThanOrEqual(110 * 0.65);
+    expect(seen.tooNear).toEqual([]);
+  });
+
+  it("stands nearer each time than the last one stood when it was last seen: the wide tolerance never puts a later rung further", () => {
+    // Two spots: one 100 m ahead for the first, and one 104 m off to the right, which only the wide tolerance lets the second take.
+    const walk = { x: 0, z: 0, vx: 0, vz: 0, yaw: 0 };
+    const eye = { x: 0, y: EYE, z: 0 };
+    const view = spotView(eye);
+    const r = run(spotTown([[0, 100], [100, 30]]), walk, () => view);
+    const first = r.until("appearance", 60);
+    if (first?.kind !== "appearance") throw new Error("no appearance");
+    expect(first.distance).toBeCloseTo(100, 6);
+    view.at = { x: 0, z: 100 };
+    r.go(2);
+    expect(r.d.state().seen).toBe(true);
+    // Turned to face the other spot, and the first lost.
+    walk.yaw = Math.PI / 2;
+    view.at = null;
+    r.go(20);
+    for (const a of appearances(r).slice(1)) expect(a.distance, `appearance ${a.n}`).toBeLessThan(100);
+  });
+
+  it("is never seen nearer than 30 m when walked up to unseen: off the stage first, in the stalk and in the lull", () => {
+    // In the stalk: seen at about 36 m, then lost round a corner while the player sprints at it, and looked for where it stood.
+    const r = openRun({ x: 320, z: 40, vx: 0, vz: 0, yaw: 0 });
+    const seen = sightings(r);
+    r.until("appearance", 60);
+    r.lookAtIt();
+    const c = { ...r.d.stage.creature! };
+    const toward = (speed: number) => {
+      const d = Math.hypot(c.x - r.walk.x, c.z - r.walk.z);
+      r.walk.vx = ((c.x - r.walk.x) / d) * speed;
+      r.walk.vz = ((c.z - r.walk.z) / d) * speed;
+    };
+    toward(7);
+    while (Math.hypot(c.x - r.walk.x, c.z - r.walk.z) > 36) seen.step(DT);
+    r.lookAway();
+    seen.step(1.4);
+    expect(Math.hypot(c.x - r.walk.x, c.z - r.walk.z)).toBeLessThan(NEAREST);
+    expect(r.d.stage.creature === null || Math.hypot(r.d.stage.creature.x - c.x, r.d.stage.creature.z - c.z) > 1).toBe(true);
+    r.view.at = { x: c.x, z: c.z };
+    r.walk.vx = 0;
+    r.walk.vz = 0;
+    seen.step(1);
+    expect(seen.tooNear).toEqual([]);
+    expect(r.beats.some((b) => b.kind === "catch")).toBe(false);
+  });
+
+  it("leaves the stage as the lull begins: a player who walks back to it unseen finds nothing, and is caught on turning to where it stood", () => {
+    const r = openRun({ x: 320, z: 45, vx: 0, vz: 0, yaw: 0 });
+    const seen = sightings(r);
+    r.until("appearance", 60);
+    for (let k = 1; k < DIRECTOR.ladder.length; k++) {
+      r.d.force();
+      r.go(DT);
+    }
+    expect(r.d.state()).toMatchObject({ phase: "armed", appearances: 5 });
+    const c = { ...r.d.stage.creature! };
+    r.lookAtIt();
+    seen.step(1);
+    // Turned away: the lull, and it is gone.
+    r.walk.yaw = Math.PI;
+    r.lookAway();
+    expect(r.until("lull", 1)).not.toBeNull();
+    expect(r.d.stage.creature).toBeNull();
+    expect(r.d.stage.card).toBeNull();
+    // Backing toward where it stood, unseen, to well inside 30 m.
+    const d = Math.hypot(c.x - r.walk.x, c.z - r.walk.z);
+    r.walk.vx = ((c.x - r.walk.x) / d) * 7;
+    r.walk.vz = ((c.z - r.walk.z) / d) * 7;
+    seen.step(2.5);
+    expect(Math.hypot(c.x - r.walk.x, c.z - r.walk.z)).toBeLessThan(20);
+    expect(r.beats.some((b) => b.kind === "catch")).toBe(false);
+    // Turned to where it stood, looking right at it: nothing there, and the catch.
+    r.walk.vx = 0;
+    r.walk.vz = 0;
+    r.walk.yaw = Math.atan2(c.x - r.walk.x, c.z - r.walk.z);
+    r.view.at = { x: c.x, z: c.z };
+    seen.step(DT);
+    expect(r.beats.find((b) => b.kind === "catch")).toMatchObject({ kind: "catch", why: "turned", x: c.x, z: c.z });
+    expect(r.d.stage.creature).toBeNull();
+    expect(seen.tooNear).toEqual([]);
   });
 });
 
@@ -308,13 +582,19 @@ describe("the trigger and the catch, whatever the player does", () => {
     expect(r.beats.map((b) => b.kind)).toEqual(["omen", "lull", "catch"]);
   });
 
-  it("comes at 2:00 at the latest for a player who stares at it: the lull and the catch under their eyes", () => {
+  it("comes at 2:00 at the latest for a player who stares at it: the lull under their eyes, where it stands until it is out of sight, and the catch four seconds on", () => {
     const r = openRun({ x: 320, z: 40, vx: 0, vz: 0, yaw: 0 });
     r.until("appearance", 60);
+    const c = { ...r.d.stage.creature! };
     r.lookAtIt();
-    const caught = r.until("catch", 200);
-    expect(caught!.at).toBeGreaterThanOrEqual(DIRECTOR.hardCapAt);
-    expect(caught!.at).toBeLessThan(DIRECTOR.hardCapAt + 0.1);
+    const lull = r.until("lull", 200)!;
+    expect(lull.at).toBeGreaterThanOrEqual(DIRECTOR.hardCapAt);
+    expect(lull.at).toBeLessThan(DIRECTOR.hardCapAt + 0.1);
+    // Seen as the lull begins, it does not vanish under the player's eyes.
+    expect(r.d.stage.creature).toEqual(c);
+    const caught = r.until("catch", 10);
+    expect(caught!.at).toBeGreaterThanOrEqual(DIRECTOR.hardCapAt + DIRECTOR.catchWait - 0.1);
+    expect(caught!.at).toBeLessThan(DIRECTOR.hardCapAt + DIRECTOR.catchWait + 0.1);
   });
 });
 
@@ -387,7 +667,7 @@ describe("its glow", () => {
 
 describe("the console's coldnext", () => {
   it("brings each beat in turn, and says what it brings", () => {
-    const r = openRun({ x: 320, z: 320, vx: 0, vz: 0, yaw: Math.PI / 2 });
+    const r = openRun({ x: 318, z: 320, vx: 0, vz: 0, yaw: Math.PI / 2 });
     const said: string[] = [];
     for (let i = 0; i < 9; i++) {
       said.push(r.d.force());

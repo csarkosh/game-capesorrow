@@ -2,8 +2,8 @@ import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { coldStart } from "../../src/game/coldOpen/coldWorld.js";
-import { FACE_ALONG, HALO, HOME_FAR, HOME_NEAR, PORCH_LIFT, PORCH_OUT, homeFor, pointAlong } from "../../src/game/coldOpen/home.js";
-import { sightBlocked, townSkyline } from "../../src/game/coldOpen/skyline.js";
+import { FACE_ALONG, HALO, HOME_FAR, HOME_NEAR, HOME_WIDE_FAR, HOME_WIDE_NEAR, PORCH_LIFT, PORCH_OUT, WINDOW_BELOW_EAVE, WINDOW_OUT, homeFor, pointAlong } from "../../src/game/coldOpen/home.js";
+import { eaveOf, sightBlocked, townSkyline } from "../../src/game/coldOpen/skyline.js";
 import { mapDataFor } from "../../src/game/map/mapData.js";
 import { graphFor, routeLengths, snapTo } from "../../src/game/map/mapRoute.js";
 import { walkGround } from "../../src/sim/car/start.js";
@@ -17,19 +17,28 @@ import { siteFor } from "../../src/sim/town/siteFor.js";
 const SEEDS = [20261121, 1, 6];
 
 describe("home", () => {
-  it("is an open house a few hundred metres from the bar's door along the streets, its light at its front door", () => {
+  it("is an open house a few hundred metres from the bar's door along the streets, its light at its front door or an upper window", () => {
     for (const seed of SEEDS) {
       const ground = walkGround(seed);
-      const home = homeFor(seed, ground)!;
+      const home = homeFor(seed)!;
       expect(home, `seed ${seed}`).not.toBeNull();
       const b = planFor(seed).buildings[home.building]!;
       expect([b.kind, b.state]).toEqual(["house", "open"]);
       const door = arriveOut(roomOf(seed, 1) as InsideRoom);
       const [length] = routeLengths(graphFor(mapDataFor(seed)), "foot", door.x, door.z, [home.porch]);
-      expect(length, `seed ${seed}`).toBeGreaterThanOrEqual(HOME_NEAR);
-      expect(length, `seed ${seed}`).toBeLessThanOrEqual(HOME_FAR);
-      // The light stands at the house's front, over the ground there.
-      expect(home.porch.y).toBeCloseTo(ground.heightAt(home.porch.x, home.porch.z) + PORCH_LIFT, 6);
+      // In the span; in the wider span only for a light in sight, where the span had none in sight.
+      const span = home.seen ? [HOME_WIDE_NEAR, HOME_WIDE_FAR] : [HOME_NEAR, HOME_FAR];
+      expect(length, `seed ${seed}`).toBeGreaterThanOrEqual(span[0]!);
+      expect(length, `seed ${seed}`).toBeLessThanOrEqual(span[1]!);
+      expect(HOME_WIDE_NEAR).toBeLessThan(HOME_NEAR);
+      expect(HOME_WIDE_FAR).toBeGreaterThan(HOME_FAR);
+      // The light stands at the house's front, over the ground there: at the porch, or under the eave at an upper window.
+      const out = home.light === "porch" ? PORCH_OUT : WINDOW_OUT;
+      if (home.light === "porch") expect(home.porch.y).toBeCloseTo(ground.heightAt(home.porch.x, home.porch.z) + PORCH_LIFT, 6);
+      else {
+        expect(b.storeys, `seed ${seed}`).toBeGreaterThanOrEqual(2);
+        expect(home.porch.y).toBeCloseTo(eaveOf(b, siteFor(seed).anchor, ground) - WINDOW_BELOW_EAVE, 6);
+      }
       // Just behind the light is the house; the light itself is out in front of its wall.
       const inside = (x: number, z: number): boolean => {
         const { anchor } = siteFor(seed);
@@ -39,7 +48,7 @@ describe("home", () => {
         return Math.abs(dx * u.x + dz * u.z) <= b.halfAlong && Math.abs(dx * u.z - dz * u.x) <= b.halfAcross;
       };
       expect(inside(home.porch.x, home.porch.z)).toBe(false);
-      expect(inside(home.porch.x - home.front.x * (PORCH_OUT + 0.5), home.porch.z - home.front.z * (PORCH_OUT + 0.5))).toBe(true);
+      expect(inside(home.porch.x - home.front.x * (out + 0.5), home.porch.z - home.front.z * (out + 0.5))).toBe(true);
       // The route goes from the door to the light.
       expect(home.route.pts[0]).toBeCloseTo(door.x, 6);
       expect(home.route.pts[1]).toBeCloseTo(door.z, 6);
@@ -51,7 +60,7 @@ describe("home", () => {
   it("is in sight from the start on the game's seed: the light up the street the player faces", () => {
     const seed = SEEDS[0]!;
     const ground = walkGround(seed);
-    const home = homeFor(seed, ground)!;
+    const home = homeFor(seed)!;
     const sky = townSkyline(seed, ground);
     const s = home.start;
     expect(home.seen).toBe(true);
@@ -69,7 +78,7 @@ describe("home", () => {
 describe("the start", () => {
   it("is at the bar's door, facing along the route home: toward its point 25 m on", () => {
     for (const seed of SEEDS) {
-      const home = homeFor(seed, walkGround(seed))!;
+      const home = homeFor(seed)!;
       const start = coldStart(seed);
       const door = arriveOut(roomOf(seed, 1) as InsideRoom);
       expect(Math.hypot(start.x - door.x, start.z - door.z)).toBeLessThan(0.01);

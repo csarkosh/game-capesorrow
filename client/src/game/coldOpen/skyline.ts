@@ -17,6 +17,7 @@
 import type { GroundField } from "@csarkosh/engine/sim/ground";
 import { bearingU, bearingV } from "../../sim/town/bearings.js";
 import { planFor } from "../../sim/town/planFor.js";
+import { siteFor } from "../../sim/town/siteFor.js";
 import { SOLID_CELL, STRIDE, gridOf, townSolids, type TownSolids } from "../../sim/town/solid.js";
 import type { Building } from "../../sim/town/types.js";
 
@@ -88,9 +89,8 @@ export function townSkyline(seed: number, ground: Pick<GroundField, "heightAt">)
   if (made === undefined) {
     const solids = townSolids(seed);
     const plan = planFor(seed);
-    // The solids' rectangles are the plan's in the world: the anchor is their centre less the plan's.
-    const first = solids.ids[0];
-    const anchor = first === undefined ? { x: 0, z: 0 } : { x: (solids.rects[0] as number) - (plan.buildings[first] as Building).centre.x, z: (solids.rects[1] as number) - (plan.buildings[first] as Building).centre.z };
+    // The plan's anchor in the world, as the solids are laid by it (`townSolids`).
+    const { anchor } = siteFor(seed);
     const tops = new Float64Array(solids.ids.length);
     solids.ids.forEach((id, i) => {
       tops[i] = eaveOf(plan.buildings[id] as Building, anchor, ground);

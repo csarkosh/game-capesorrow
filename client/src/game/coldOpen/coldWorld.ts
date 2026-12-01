@@ -30,7 +30,7 @@ function barOf(seed: number): InsideRoom | undefined {
 export function coldStart(seed: number, ground: GroundField = walkGround(seed)): { x: number; z: number; yaw: number } {
   const bar = barOf(seed);
   if (bar === undefined) return townStart(seed);
-  const home = homeFor(seed, ground);
+  const home = homeFor(seed);
   if (home !== null) return { ...home.start };
   const door = arriveOut(bar);
   const ahead = ground.heightAt(door.x + bar.tx * CLIMB_REACH, door.z + bar.tz * CLIMB_REACH);

@@ -3,7 +3,7 @@
  * 18:00 in rain with the clock held, its town drawing the title's red windows and no people, with the creature, its glow and home's light
  * added (`creatureParts.ts`), its world with no car, its wire acting on no press, its walker started at the bar's door facing along the way
  * home (`coldWorld.ts`), and its own half of a session (`coldSide.ts`), which has none of the detective's things and runs the scene: the
- * director (`director.ts`) on the town as it reads it (`coldTown.ts`), the beats heard by the motif's cues (`coldCues.ts`), and the catch.
+ * director (`director.ts`) on the town as it reads it (`coldTown.ts`) and told where home is (`home.ts`), the beats heard by the motif's cues (`coldCues.ts`), and the catch.
  *
  * The stage (where the creature and its glow stand) is one record for the game's life, which each session's director writes and every
  * renderer made for it reads, so a renderer swapped in mid-scene draws the creature where it was.
@@ -21,6 +21,7 @@ import { directorTown } from "./coldTown.js";
 import { COLD_WALK, coldStart, createColdWorld } from "./coldWorld.js";
 import { creaturePartsWith } from "./creatureParts.js";
 import { DIRECTOR, createDirector, emptyStage } from "./director.js";
+import { homeFor } from "./home.js";
 
 /** The town's part as the cold open asks for it: the title's windows and look, and no people outside or in the rooms. */
 export const COLD_TOWN: Parameters<typeof townPartsWith>[0] = { windowLight: TITLE_WINDOWS, look: TITLE_LOOK, people: false };
@@ -34,7 +35,7 @@ export function coldOpenGame(hooks: ColdOpenHooks): typeof EMPTY_GAME {
     renderer: walkRenderer(creaturePartsWith(townPartsWith(COLD_TOWN), stage)),
     side: (host) =>
       createColdOpenSide(host, walkSide(host, true), hooks, {
-        director: () => createDirector(directorTown(host.seed, walkGround(host.seed)), DIRECTOR, stage),
+        director: () => createDirector(directorTown(host.seed, walkGround(host.seed)), DIRECTOR, stage, homeFor(host.seed)?.porch ?? null),
         listeners: [motifCues(host.ambient)],
       }),
     host: (_level, _seed, clock, o) => createHostSession(COLD_WALK, createColdWorld(o.forest, true), clock, { levelId: o.forest.levelId, hostPeerId: o.hostPeerId }),
