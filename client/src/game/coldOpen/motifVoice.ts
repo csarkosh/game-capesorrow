@@ -3,26 +3,35 @@
  * and rate. No sample file and no Web Audio node: the game turns the result into an AudioBuffer (`motifSound.ts`), and a tool writes it to
  * a WAV file to be heard before it goes into a scene (`tools/audio/motif.mjs`).
  *
- * The voice is bowed glass, or an organ pipe of glass:
- *   - each note is its fundamental three times over, at -6, 0 and +5 cents and spread across the field, so the copies beat slowly against
- *     each other (about half a beat a second at D3) and the note never sits still;
- *   - over it the second, third and fourth harmonics, slightly out of tune, and one faintly inharmonic partial at 2.756 times the
- *     fundamental (a free bar's first overtone), the metallic edge;
- *   - the upper partials follow the square of the note's swell, so the note blooms brighter as the bow takes hold and darkens as it dies;
- *   - each partial is darkened by its own height (a gentle low-pass in the amplitudes) and higher notes are a little quieter, so the
- *     top of the rise pierces without shrilling;
- *   - the bow's pressure wavers slowly (a few percent at under a cycle a second), and a little noise rung at the note's own pitch and its
- *     octave (the bow's hair on the rim) is heard mostly as the note swells in;
- *   - under the lowest note of every chord, its octave below, slower still to swell in.
+ * The voice is bowed steel, plate and beam, drawn slowly:
+ *   - each note is its fundamental three times over, at -9, 0 and +8 cents and spread across the field, so the copies beat slowly against
+ *     each other, pairwise at about 0.68, 0.76 and 1.44 beats a second at D3, and the note never sits still;
+ *   - over it, in place of harmonics, a plate's and a bar's inharmonic modes: 1.506 and 2.756 times the fundamental, each in a pair a
+ *     fraction of a percent apart so the pair beats slowly (about 0.6 and 1 Hz at D3), then 3.42, 4.13 and 5.404, fainter (`PARTIALS`);
+ *   - the modes follow the square of the note's swell, so the note blooms brighter and more metallic as the bow bites and darkens as it
+ *     dies;
+ *   - each partial is darkened by its own height (its level divided by 1 + (f / `BRIGHT_HZ`)^2) and higher notes are a little quieter, so
+ *     the top of the rise clangs without shrilling;
+ *   - the bow's pressure wavers slowly (`WAVER_DEPTH`, at under a cycle a second); the bow's hair is a broad scrape of noise rung at the
+ *     note's pitch and its octave (`AIR_Q`, `AIR_Q2`), loudest as the note swells in and settling to `AIR_HELD` of that, low-passed twice at
+ *     `AIR_DARK_HZ` so its skirts do not hiss;
+ *   - the stick and slip: the note's level shaken by smooth noise (a fresh random value twice per cycle of `GRIT_HZ`, smoothstepped
+ *     between, so it adds no hiss of its own), by `GRIT_UPPER` in the modes and `GRIT_LOWER` in the fundamentals;
+ *   - under the lowest note of every chord, its octave below, slower still to swell in, shaken by the same grit.
  * A note swells in as a smoothstep over the chord's `swell` (slow at first, as a bow is drawn), holds with a slight easing, then dies
  * exponentially to exact silence over `release`, sinking by `sag` cents as it goes.
  *
+ * The voices' sum, straight and to the reverb, is driven into tanh(`DRIVE` x) / `DRIVE`, so the cluster's close notes grind against each
+ * other. The saturation is heavy: at the cluster's peaks the sum is driven to about 99.5 % of the curve's ceiling. It comes before the
+ * variant's level is applied, so the omen and the last appearance grind alike, the one soft and the other loud.
+ *
  * The reverb is long and dark, so the motif seems to come from the whole town and from nowhere in particular: a pre-delay, a few early
- * reflections as of far facades, three allpass diffusers a side, then an eight-line feedback delay network (Hadamard mixing, each line's
+ * reflections as of far facades, four allpass diffusers a side, then an eight-line feedback delay network (Hadamard mixing, each line's
  * length slowly wavering so its tail does not ring metallic) whose loop is damped by a one-pole low-pass, so the highs die first. About
  * 7.5 s to fall 60 dB in the lows. The octave below is sent to it only a little, so the tail does not boom.
  *
- * The mix's peak is held under `MOTIF_PEAK` by a soft knee above 0.7, and the last second of the tail fades to exact silence.
+ * The mix's peak is held under `MOTIF_PEAK` by a soft knee above 0.7, and the last second of the tail fades to exact silence. `MASTER` sets
+ * the loudness of the arc (the omen and the five appearances) at about -20.5 dB RMS over their phrases.
  */
 import type { MotifScore, ScoredChord } from "./motif.js";
 
@@ -37,34 +46,44 @@ export const MOTIF_TAIL = 6;
 /** No sample is louder than this. */
 export const MOTIF_PEAK = 0.98;
 
-/** The partials of a note: its ratio to the fundamental, its detune (cents), its level, its place in the field (-1 left to 1 right), and whether it blooms with the bow (the upper group). */
-const PARTIALS: readonly { ratio: number; cents: number; amp: number; pan: number; upper: boolean }[] = [
-  { ratio: 1, cents: -6, amp: 0.4, pan: -0.7, upper: false },
-  { ratio: 1, cents: 0, amp: 0.48, pan: 0, upper: false },
-  { ratio: 1, cents: 5, amp: 0.4, pan: 0.7, upper: false },
-  { ratio: 2, cents: 3, amp: 0.22, pan: 0.35, upper: true },
-  { ratio: 2, cents: -4, amp: 0.1, pan: -0.45, upper: true },
-  { ratio: 2.756, cents: 0, amp: 0.05, pan: -0.55, upper: true },
-  { ratio: 3, cents: -2, amp: 0.11, pan: -0.25, upper: true },
-  { ratio: 4, cents: 5, amp: 0.04, pan: 0.5, upper: true },
+type Overtone = { readonly ratio: number; readonly cents: number; readonly amp: number; readonly pan: number; readonly upper: boolean };
+
+/** The partials of a note: its ratio to the fundamental, its detune (cents), its level, its place in the field (-1 left to 1 right), and whether it blooms with the bow (the modes). */
+const PARTIALS: readonly Overtone[] = [
+  { ratio: 1, cents: -9, amp: 0.4, pan: -0.7, upper: false },
+  { ratio: 1, cents: 0, amp: 0.46, pan: 0, upper: false },
+  { ratio: 1, cents: 8, amp: 0.4, pan: 0.7, upper: false },
+  { ratio: 1.506, cents: 0, amp: 0.18, pan: 0.4, upper: true },
+  { ratio: 1.51, cents: 0, amp: 0.13, pan: -0.4, upper: true },
+  { ratio: 2.756, cents: 0, amp: 0.2, pan: -0.5, upper: true },
+  { ratio: 2.763, cents: 0, amp: 0.15, pan: 0.5, upper: true },
+  { ratio: 3.42, cents: 0, amp: 0.1, pan: 0.2, upper: true },
+  { ratio: 4.13, cents: 0, amp: 0.07, pan: -0.2, upper: true },
+  { ratio: 5.404, cents: 0, amp: 0.05, pan: 0.6, upper: true },
 ];
 /** The octave below the lowest note: two copies that beat once in several seconds. */
-const SUB_PARTIALS: readonly { ratio: number; cents: number; amp: number; pan: number; upper: boolean }[] = [
+const SUB_PARTIALS: readonly Overtone[] = [
   { ratio: 1, cents: 0, amp: 0.32, pan: -0.15, upper: false },
   { ratio: 1, cents: 3, amp: 0.26, pan: 0.15, upper: false },
 ];
 /** How much slower the octave below swells in than its chord. */
 const SUB_SWELL = 1.3;
 /** Above this a partial is darkened: its level is divided by 1 + (f / this)^2. */
-const BRIGHT_HZ = 2400;
+const BRIGHT_HZ = 2000;
 /** A note's level against its pitch: (f / 220 Hz) to this power, within the bounds below. */
 const NOTE_TILT = -0.3;
 /** How far the held note eases down over its hold, of full. */
 const HOLD_EASE = 0.06;
-/** The bow's pressure: how deep it wavers, and the slowest rate (Hz); each note wavers a little faster than the one below. */
-const WAVER_DEPTH = 0.04, WAVER_HZ = 0.45;
-/** The bow's hair: its level at the height of the swell against the note's, what is left of it once the note is held, and the resonance (Q) at the fundamental and at its octave. */
-const AIR_LEVEL = 0.06, AIR_HELD = 0.4, AIR_Q = 18, AIR_Q2 = 12;
+/** The bow's pressure: how deep it wavers, and the slowest rate (Hz); each note wavers `WAVER_STEP` Hz faster than the one below, the octave below at `SUB_WAVER` of the slowest. */
+const WAVER_DEPTH = 0.05, WAVER_HZ = 0.45, WAVER_STEP = 0.11, SUB_WAVER = 0.7;
+/** The bow's hair, a scrape: its level at the height of the swell against the note's, what is left of it once the note is held, the band's width (Q) at the fundamental and at its octave, and the two low-passes after it (Hz). */
+const AIR_LEVEL = 0.14, AIR_HELD = 0.55, AIR_Q = 5, AIR_Q2 = 3, AIR_DARK_HZ = 1800;
+/** The stick and slip: the fastest rate of its noise (Hz), and how deep it shakes the modes and the fundamentals (and the octave below). */
+const GRIT_HZ = 70, GRIT_UPPER = 0.6, GRIT_LOWER = 0.25;
+/** The grit's smooth noise: uniform values smoothstepped between have about half a unit's spread, so this brings it to about one. */
+const GRIT_SCALE = 2;
+/** The voices' sum through tanh(this x) / this. */
+const DRIVE = 0.9;
 /** How much of the voice goes to the reverb: the notes and the octave below. */
 const SEND = 1, SUB_SEND = 0.25;
 /** Each note's place in the field, from the chord's lowest (left of centre) to its highest. */
@@ -83,9 +102,9 @@ const DAMP_HZ = 2200;
 const WOBBLE_S = 0.0011, WOBBLE_HZ = 0.13;
 const SEND_HIGHPASS_HZ = 140, WET_LOWPASS_HZ = 3800;
 /** The mix: the voice as it is, and the town's ring. */
-const DRY = 0.45, WET = 0.27;
+const DRY = 0.5, WET = 0.25;
 /** The whole at a variant's level of 1, of full scale (the loudest appearance and the catch reach the knee). */
-const MASTER = 0.48;
+const MASTER = 0.592;
 /** Above this the peak is softened, never past `MOTIF_PEAK`. */
 const KNEE = 0.7;
 /** The fade at the end of the tail, seconds. */
@@ -137,6 +156,9 @@ function bandPass(f: number, q: number, rate: number): [number, number, number, 
   return [alpha / a0, 0, -alpha / a0, (-2 * Math.cos(w)) / a0, (1 - alpha) / a0];
 }
 
+/** A one-pole low-pass coefficient for a cutoff. */
+const onePole = (f: number, rate: number): number => 1 - Math.exp((-2 * Math.PI * f) / rate);
+
 type Voice = {
   readonly freq: number;
   readonly onset: number;
@@ -146,14 +168,14 @@ type Voice = {
   readonly sag: number;
   readonly level: number;
   readonly pan: number;
-  readonly partials: typeof PARTIALS;
+  readonly partials: readonly Overtone[];
   readonly air: boolean;
   readonly send: number;
   readonly waverHz: number;
 };
 
-/** Writes one voice into the buses. */
-function renderVoice(v: Voice, buses: Buses, rate: number, rand: () => number): void {
+/** Writes one voice into the buses, and returns the sample after its last. */
+function renderVoice(v: Voice, buses: Buses, rate: number, rand: () => number): number {
   const n = buses.dryL.length;
   const start = Math.max(0, Math.floor(v.onset * rate));
   const end = Math.min(n, Math.ceil((v.onset + v.swell + v.hold + v.release) * rate) + 1);
@@ -164,7 +186,7 @@ function renderVoice(v: Voice, buses: Buses, rate: number, rand: () => number): 
   const upper = new Uint8Array(count);
   const tilt = clamp((v.freq / 220) ** NOTE_TILT, 0.6, 1.3);
   for (let i = 0; i < count; i++) {
-    const p = v.partials[i] as (typeof PARTIALS)[number];
+    const p = v.partials[i] as Overtone;
     const f = v.freq * p.ratio * 2 ** (p.cents / 1200);
     const amp = (p.amp * tilt * v.level) / (1 + (f / BRIGHT_HZ) ** 2);
     const pan = clamp(v.pan + p.pan * 0.6, -1, 1);
@@ -178,13 +200,22 @@ function renderVoice(v: Voice, buses: Buses, rate: number, rand: () => number): 
     upper[i] = p.upper ? 1 : 0;
   }
   // The bow's hair: noise through band-passes at the fundamental and its octave, scaled so each comes out at about `AIR_LEVEL` of the note.
+  const air = v.air;
   const air1 = bandPass(v.freq, AIR_Q, rate), air2 = bandPass(v.freq * 2, AIR_Q2, rate);
-  const airGain1 = v.air ? (AIR_LEVEL * v.level * tilt) / (0.577 * Math.sqrt((Math.PI * v.freq) / (AIR_Q * rate))) : 0;
-  const airGain2 = v.air ? (0.5 * AIR_LEVEL * v.level * tilt) / (0.577 * Math.sqrt((Math.PI * 2 * v.freq) / (AIR_Q2 * rate))) : 0;
+  const airGain1 = air ? (AIR_LEVEL * v.level * tilt) / (0.577 * Math.sqrt((Math.PI * v.freq) / (AIR_Q * rate))) : 0;
+  const airGain2 = air ? (0.5 * AIR_LEVEL * v.level * tilt) / (0.577 * Math.sqrt((Math.PI * 2 * v.freq) / (AIR_Q2 * rate))) : 0;
   let a1x1 = 0, a1x2 = 0, a1y1 = 0, a1y2 = 0, a2x1 = 0, a2x2 = 0, a2y1 = 0, a2y2 = 0;
   const airL = Math.cos(((v.pan + 1) * Math.PI) / 4), airR = Math.sin(((v.pan + 1) * Math.PI) / 4);
+  const darkPole = onePole(AIR_DARK_HZ, rate);
+  let dark1 = 0, dark2 = 0;
   const waverPhase = 2 * Math.PI * rand();
   const releaseAt = v.onset + v.swell + v.hold;
+  // The stick and slip: a fresh random value twice per cycle of `GRIT_HZ`, smoothstepped between.
+  const gritStep = (2 * GRIT_HZ) / rate;
+  let gritAt = 1, gritFrom = 0, gritTo = 0;
+  // What the sample loop reads, as locals.
+  const onset = v.onset, swell = v.swell, hold = v.hold, release = v.release, send = v.send, waverHz = v.waverHz;
+  const dryL = buses.dryL, dryR = buses.dryR, sendL = buses.sendL, sendR = buses.sendR;
 
   for (let b = start; b < end; b += BLOCK) {
     // This block's pitch: the sag moves only through the release.
@@ -203,8 +234,8 @@ function renderVoice(v: Voice, buses: Buses, rate: number, rand: () => number): 
     }
     const stop = Math.min(b + BLOCK, end);
     for (let j = b; j < stop; j++) {
-      const t = j / rate - v.onset;
-      const env = envelope(t, v.swell, v.hold, v.release);
+      const t = j / rate - onset;
+      const env = envelope(t, swell, hold, release);
       if (env === 0) {
         // Still turn the phasors, so the note's phase does not depend on where its silence falls.
         for (let i = 0; i < count; i++) {
@@ -214,8 +245,18 @@ function renderVoice(v: Voice, buses: Buses, rate: number, rand: () => number): 
         }
         continue;
       }
-      const waver = 1 + WAVER_DEPTH * Math.sin(2 * Math.PI * v.waverHz * t + waverPhase);
-      const lowEnv = env * waver, highEnv = env * env * waver;
+      const waver = 1 + WAVER_DEPTH * Math.sin(2 * Math.PI * waverHz * t + waverPhase);
+      let lowEnv = env * waver, highEnv = env * env * waver;
+      if (gritAt >= 1) {
+        gritAt -= 1;
+        gritFrom = gritTo;
+        gritTo = 2 * rand() - 1;
+      }
+      const u = gritAt * gritAt * (3 - 2 * gritAt);
+      const grit = (gritFrom + (gritTo - gritFrom) * u) * GRIT_SCALE;
+      gritAt += gritStep;
+      lowEnv *= Math.max(0, 1 + GRIT_LOWER * grit);
+      highEnv *= Math.max(0, 1 + GRIT_UPPER * grit);
       let l = 0, rr = 0;
       for (let i = 0; i < count; i++) {
         const xi = x[i] as number, yi = y[i] as number, ci = c[i] as number, si = s[i] as number;
@@ -226,24 +267,27 @@ function renderVoice(v: Voice, buses: Buses, rate: number, rand: () => number): 
         l += ny * (gl[i] as number) * e;
         rr += ny * (gr[i] as number) * e;
       }
-      if (v.air) {
+      if (air) {
         const noise = 2 * rand() - 1;
         const o1 = air1[0] * noise + air1[1] * a1x1 + air1[2] * a1x2 - air1[3] * a1y1 - air1[4] * a1y2;
         a1x2 = a1x1; a1x1 = noise; a1y2 = a1y1; a1y1 = o1;
         const o2 = air2[0] * noise + air2[1] * a2x1 + air2[2] * a2x2 - air2[3] * a2y1 - air2[4] * a2y2;
         a2x2 = a2x1; a2x1 = noise; a2y2 = a2y1; a2y1 = o2;
-        // Strongest as the bow takes hold, then settling to `AIR_HELD` of that.
-        const settle = 1 - (1 - AIR_HELD) * clamp((t - 0.6 * v.swell) / (0.8 * v.swell), 0, 1);
+        // Strongest as the bow takes hold, then settling to `AIR_HELD` of that, then darkened.
+        const settle = 1 - (1 - AIR_HELD) * clamp((t - 0.6 * swell) / (0.8 * swell), 0, 1);
         const a = (o1 * airGain1 + o2 * airGain2) * env * settle;
-        l += a * airL;
-        rr += a * airR;
+        dark1 += darkPole * (a - dark1);
+        dark2 += darkPole * (dark1 - dark2);
+        l += dark2 * airL;
+        rr += dark2 * airR;
       }
-      buses.dryL[j] = (buses.dryL[j] as number) + l;
-      buses.dryR[j] = (buses.dryR[j] as number) + rr;
-      buses.sendL[j] = (buses.sendL[j] as number) + l * v.send;
-      buses.sendR[j] = (buses.sendR[j] as number) + rr * v.send;
+      dryL[j] = (dryL[j] as number) + l;
+      dryR[j] = (dryR[j] as number) + rr;
+      sendL[j] = (sendL[j] as number) + l * send;
+      sendR[j] = (sendR[j] as number) + rr * send;
     }
   }
+  return end;
 }
 
 /** A chord's voices: its notes, entering from the bottom (the rise) or the top (the fall), and the octave below its lowest. */
@@ -264,7 +308,7 @@ function chordVoices(chord: ScoredChord): Voice[] {
       partials: PARTIALS,
       air: true,
       send: SEND,
-      waverHz: WAVER_HZ + 0.11 * k,
+      waverHz: WAVER_HZ + WAVER_STEP * k,
     };
   });
   const low = voices[0] as Voice;
@@ -279,13 +323,10 @@ function chordVoices(chord: ScoredChord): Voice[] {
     air: false,
     send: SUB_SEND,
     pan: 0,
-    waverHz: WAVER_HZ * 0.7,
+    waverHz: WAVER_HZ * SUB_WAVER,
   });
   return voices;
 }
-
-/** A one-pole low-pass coefficient for a cutoff. */
-const onePole = (f: number, rate: number): number => 1 - Math.exp((-2 * Math.PI * f) / rate);
 
 /** The town's ring: the reverb of the send, written as the wet left and right. */
 function reverb(sendL: Float64Array, sendR: Float64Array, rate: number): { wetL: Float64Array; wetR: Float64Array } {
@@ -405,6 +446,11 @@ function knee(x: number): number {
   return Math.sign(x) * (KNEE + room * Math.tanh((a - KNEE) / room));
 }
 
+/** A bus through tanh(`DRIVE` x) / `DRIVE`, in place, up to `end` (past which nothing was written, and silence stays silence). */
+function saturate(bus: Float64Array, end: number): void {
+  for (let i = 0; i < end; i++) bus[i] = Math.tanh(DRIVE * (bus[i] as number)) / DRIVE;
+}
+
 /**
  * The motif's samples for a score at a rate: stereo, `motifLength` long, deterministic. `reverb: false` gives the dry voice alone (for
  * tests that listen for the pause).
@@ -413,8 +459,16 @@ export function renderMotif(score: MotifScore, rate: number, options: { reverb?:
   const n = motifLength(score, rate);
   const buses: Buses = { dryL: new Float64Array(n), dryR: new Float64Array(n), sendL: new Float64Array(n), sendR: new Float64Array(n) };
   const rand = seeded(SEED);
-  for (const chord of score.chords) for (const v of chordVoices(chord)) renderVoice(v, buses, rate, rand);
-  const wet = options.reverb === false ? null : reverb(buses.sendL, buses.sendR, rate);
+  let written = 0;
+  for (const chord of score.chords) for (const v of chordVoices(chord)) written = Math.max(written, renderVoice(v, buses, rate, rand));
+  const withReverb = options.reverb !== false;
+  saturate(buses.dryL, written);
+  saturate(buses.dryR, written);
+  if (withReverb) {
+    saturate(buses.sendL, written);
+    saturate(buses.sendR, written);
+  }
+  const wet = withReverb ? reverb(buses.sendL, buses.sendR, rate) : null;
   const left = new Float32Array(n), right = new Float32Array(n);
   const gain = MASTER * score.level;
   const fadeFrom = n - Math.round(FADE * rate);

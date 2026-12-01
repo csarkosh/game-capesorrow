@@ -23,6 +23,108 @@ const rms = (s: MotifSamples, from = 0, to = s.left.length): number => {
   return Math.sqrt(sum / (2 * Math.max(to - from, 1)));
 };
 
+/** An in-place radix-2 FFT of a power-of-two length. */
+function fft(re: Float64Array, im: Float64Array): void {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      [re[i], re[j]] = [re[j] as number, re[i] as number];
+      [im[i], im[j]] = [im[j] as number, im[i] as number];
+    }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const w = (-2 * Math.PI) / len;
+    for (let i = 0; i < n; i += len) {
+      for (let k = 0; k < len / 2; k++) {
+        const c = Math.cos(w * k), s = Math.sin(w * k);
+        const a = i + k, b = a + len / 2;
+        const xr = (re[b] as number) * c - (im[b] as number) * s, xi = (re[b] as number) * s + (im[b] as number) * c;
+        re[b] = (re[a] as number) - xr;
+        im[b] = (im[a] as number) - xi;
+        re[a] = (re[a] as number) + xr;
+        im[a] = (im[a] as number) + xi;
+      }
+    }
+  }
+}
+
+/** The render's average power spectrum (Hann windows of 8192, half overlapped, both channels): its centroid (Hz) and its share above 3 kHz (dB). */
+function spectrum(s: MotifSamples): { centroid: number; above3k: number } {
+  const N = 8192;
+  const power = new Float64Array(N / 2);
+  const re = new Float64Array(N), im = new Float64Array(N);
+  for (const ch of [s.left, s.right]) {
+    for (let at = 0; at + N <= ch.length; at += N / 2) {
+      for (let i = 0; i < N; i++) {
+        re[i] = (ch[at + i] as number) * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (N - 1)));
+        im[i] = 0;
+      }
+      fft(re, im);
+      for (let k = 0; k < N / 2; k++) power[k] = (power[k] as number) + (re[k] as number) ** 2 + (im[k] as number) ** 2;
+    }
+  }
+  let total = 0, weighted = 0, high = 0;
+  for (let k = 1; k < N / 2; k++) {
+    const f = (k * RATE) / N, p = power[k] as number;
+    total += p;
+    weighted += f * p;
+    if (f >= 3000) high += p;
+  }
+  return { centroid: weighted / total, above3k: 10 * Math.log10(high / total) };
+}
+
+/** The loudness of the whole arc (the omen and the five appearances), RMS over each phrase's sounding stretch, in dB. */
+const arcLoudness = (): number => {
+  let sum = 0, count = 0;
+  for (const v of ["omen", "a0", "a1", "a2", "a3", "a4"] as const) {
+    const s = render(v), r = rms(s, 0, Math.ceil(motifScore(v).end * RATE));
+    sum += r * r * Math.ceil(motifScore(v).end * RATE);
+    count += Math.ceil(motifScore(v).end * RATE);
+  }
+  return 10 * Math.log10(sum / count);
+};
+
+/** The arc's loudness the scene was mixed for, dB RMS over the phrases. */
+const ARC_LOUDNESS = -20.6;
+
+describe("the instrument as heard", () => {
+  it("has not changed by a single sample", () => {
+    // The bowed steel's samples: every variant at 48 kHz, the dry a0, and the catch at 44.1 kHz.
+    const PINNED: Record<MotifVariant, string> = {
+      omen: "c33a26a95164d2165697ca93161503b85d6e47133cd35b451a3be0e5af7b9282",
+      a0: "d3944cb5290606c6383a4ec337833f1ee5ef2a8f36cbf70c837c46947ef0e046",
+      a1: "2b88f5bd01683afeec9f7ab993c4e2a0bf08f4c110ae53be3d954ebd8cca6a9f",
+      a2: "27e66cd62456dae33c46d5ad439f9fee26aa369a303fffbd1a0b4c6a0f750ca1",
+      a3: "b974deb30e495ab3997d35e4053606dc22cda324a3e909ec3d5173fd1327f50a",
+      a4: "bd715e6ff85b5b137997b87cb35c30b1a55c2f8aadd3ed88e0126ddcff5e74e9",
+      fall: "a7c2c563cedba78cd1047c58a29bcb2b69b24ae53e2aa1aedd808d95b7a19ba6",
+      catch: "35742fa48851c4e61eea1bd6cdc1769ce76da2d8697ce3250bdd6815af4fa7e5",
+    };
+    for (const v of MOTIF_VARIANTS) expect(hash(render(v)), v).toBe(PINNED[v]);
+    expect(hash(renderMotif(motifScore("a0"), RATE, { reverb: false }))).toBe("95b4129c5de6834353ad31bc8f172fa2d977761ffebe2caf66fd2b31aec398d1");
+    expect(hash(renderMotif(motifScore("catch"), 44_100))).toBe("036c27553819d2bdcc20b0d29c5718508ccdba16c0167a2750aa6fd00e1e0b56");
+  });
+
+  it("is as loud over the arc as the scene was mixed for, within 1 dB", () => {
+    expect(Math.abs(arcLoudness() - ARC_LOUDNESS)).toBeLessThan(1);
+  });
+
+  it("is dark enough to sit under rain: centroid under 1 kHz, under a thousandth of the energy above 3 kHz", () => {
+    const a0 = spectrum(render("a0"));
+    expect(a0.centroid).toBeGreaterThan(250);
+    expect(a0.centroid).toBeLessThan(350);
+    expect(a0.above3k).toBeLessThan(-40);
+    for (const v of ["a0", "a4", "catch"] as const) {
+      const s = spectrum(render(v));
+      expect(s.centroid, v).toBeLessThan(1000);
+      expect(s.above3k, v).toBeLessThan(-30);
+    }
+  });
+});
+
 describe("the motif's instrument", () => {
   it("gives the same samples every time", () => {
     const a = render("a2");
@@ -44,6 +146,8 @@ describe("the motif's instrument", () => {
     }
     const at44 = renderMotif(motifScore("catch"), 44_100);
     expect(at44.left.length).toBe(Math.ceil((motifScore("catch").end + MOTIF_TAIL) * 44_100));
+    expect(at44.left[at44.left.length - 1]).toBe(0);
+    expect(at44.right[at44.right.length - 1]).toBe(0);
   });
 
   it("never clips, and none of it is silent", () => {

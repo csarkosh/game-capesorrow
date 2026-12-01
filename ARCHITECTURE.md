@@ -1126,9 +1126,11 @@ second and a tritone, with no major triad in it. It is all code and no sample, i
   higher and louder, the pause shortening 3, 2.5, 2, 1.6, 1.2 s), the fall alone for the title card, and the rise's top
   chord alone for the catch.
 - `motifVoice.ts`, the instrument as pure arithmetic from a score and a sample rate to stereo samples, the same every
-  time: bowed glass of three slightly detuned fundamentals, a few harmonics that bloom with the bow and one faintly
-  inharmonic partial, the octave below the lowest note, and a long dark reverb (an eight-line feedback delay network
-  damped in its loop). The header comment has the design and every number.
+  time: bowed steel, plate and beam, of three slightly detuned fundamentals under a plate's and a bar's inharmonic
+  modes in slowly beating pairs that bloom with the bow, a scraping bow hair, a stick-and-slip roughness shaking the
+  note's level, the octave below the lowest note, the voices' sum softly saturated so the close notes grind, and a long
+  dark reverb (an eight-line feedback delay network damped in its loop). The header comment has the design and every
+  number, and the tests pin its samples by hash.
 - `motifSound.ts`, the game's player: a variant rendered at the context's rate into an AudioBuffer once, then played
   through a gain into the bus's `scene`, beside the world, so the volume, the mute and `fadeWorld` reach it and no muffle
   or hush does. `gameSound` wears its `prepareMotif`, `motif` and `cutMotif`. A render takes a few hundred
