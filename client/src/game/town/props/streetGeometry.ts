@@ -179,6 +179,8 @@ export function litterGeometry(g: TownGround, sink: Sink, l: Litter): void {
   if (g.plan.props.furniture.some((f) => f.kind === "trash can" && f.state === 2 && Math.hypot(f.x - l.x, f.z - l.z) < 1.4)) return;
   const m = sink(l.x, l.z);
   const pl: Place = placeOn(g, l.x, l.z, l.hx, l.hz, 0.3, 0.3, 0.06);
+  // Nothing lies where the ground is steep: it would not stay (and a slab laid straight over a curved slope stands a few centimetres off the plane a piece is fitted to there, through its top).
+  if (pl.pitch * pl.pitch + pl.roll * pl.roll > 0.04) return;
   const r = (n: number): number => rnd(l.seed, n);
   switch (l.kind) {
     case "can": {

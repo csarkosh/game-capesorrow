@@ -166,7 +166,7 @@ export function worksParts(i: PartsIn, full: boolean): void {
     }
     case "port terminal shed": {
       // A transit shed: a long raised ridge monitor all along the roof, the doors in the front wall (the quay's side), a canopy over them.
-      if (i.roofKind === "gable") bx(0, 0, H - 0.1, L * 0.92, 1.5, 1.2, scaled(i.wall, 1.05), [0.3, 0.3, 0.32]);
+      if (i.roofKind === "gable") withMat("sheet", () => bx(0, 0, H - 0.1, L * 0.92, 1.5, 1.2, scaled(i.wall, 1.05), [0.3, 0.3, 0.32]));
       const w = front;
       if (full && w.length > 12) {
         for (let s = 2.5; s + 5.2 < w.length; s += 7.5) wquad(out, w, s, ground + 0.15, s + 5, ground + 4.6, 0.08, DARK_DOOR, "ribbed");

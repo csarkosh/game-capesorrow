@@ -423,29 +423,33 @@ export function buildingGeometry(g: TownGround, b: Building, role: LandmarkRole 
     }
   } else if (roofKind === "gable") {
     const Le = L + EAVE;
+    // An end whose wall another building stands against (within a pair of eaves) has no overhang: the two roofs' sheets, in one plane along one ridge, would overlap over it.
+    const LeLow = shutToward(-e1[0], -e1[1]) ? L : Le;
+    const LeHigh = shutToward(e1[0], e1[1]) ? L : Le;
     const Se = S + EAVE;
     const he = wallTop - 0.15;
     for (const side of [-1, 1]) {
-      const a = P(-Le, side * Se, he);
-      const fr = roofSurface(edgeFrame(a, P(Le, side * Se, he), P(-Le, 0, H)), e2[0] * side, e2[1] * side);
+      const a = P(-LeLow, side * Se, he);
+      const fr = roofSurface(edgeFrame(a, P(LeHigh, side * Se, he), P(-LeLow, 0, H)), e2[0] * side, e2[1] * side);
       if (b.era < 1925 && b.material === "wood") {
         // The ridge of a roof of a hundred years sags between its walls: an old frame's own settling.
         const sag = 0.08 + hash01(b.id, 65) * 0.14;
         const mid = P(0, 0, H - sag);
         const eaveMid = P(0, side * Se, he - sag * 0.35);
         const hint: Vec3 = [e2[0] * side * 0.6, 1, e2[1] * side * 0.6];
-        out.poly([a, eaveMid, mid, P(-Le, 0, H)], hint, roofColour, fr, under(fr));
-        out.poly([eaveMid, P(Le, side * Se, he), P(Le, 0, H), mid], hint, roofColour, fr, under(fr));
+        out.poly([a, eaveMid, mid, P(-LeLow, 0, H)], hint, roofColour, fr, under(fr));
+        out.poly([eaveMid, P(LeHigh, side * Se, he), P(LeHigh, 0, H), mid], hint, roofColour, fr, under(fr));
         edgeBoard(a, eaveMid, [e2[0] * side, 0, e2[1] * side]);
-        edgeBoard(eaveMid, P(Le, side * Se, he), [e2[0] * side, 0, e2[1] * side]);
+        edgeBoard(eaveMid, P(LeHigh, side * Se, he), [e2[0] * side, 0, e2[1] * side]);
       } else {
-        out.poly([a, P(Le, side * Se, he), P(Le, 0, H), P(-Le, 0, H)], [e2[0] * side * 0.6, 1, e2[1] * side * 0.6], roofColour, fr, under(fr));
-        edgeBoard(a, P(Le, side * Se, he), [e2[0] * side, 0, e2[1] * side]);
-        roofSlopeDecals(out, b, [a, P(Le, side * Se, he), P(Le, 0, H), P(-Le, 0, H)], fr, e2[0] * side, e2[1] * side, roofColour, side, detail === "low");
+        out.poly([a, P(LeHigh, side * Se, he), P(LeHigh, 0, H), P(-LeLow, 0, H)], [e2[0] * side * 0.6, 1, e2[1] * side * 0.6], roofColour, fr, under(fr));
+        edgeBoard(a, P(LeHigh, side * Se, he), [e2[0] * side, 0, e2[1] * side]);
+        roofSlopeDecals(out, b, [a, P(LeHigh, side * Se, he), P(LeHigh, 0, H), P(-LeLow, 0, H)], fr, e2[0] * side, e2[1] * side, roofColour, side, detail === "low");
       }
     }
     // The barge boards up each rake.
-    for (const end of [-1, 1]) for (const side of [-1, 1]) edgeBoard(P(end * Le, side * Se, he), P(end * Le, 0, H), [e1[0] * end, 0, e1[1] * end]);
+    // (None at an end with no overhang: its board would lie in the gable end's plane.)
+    for (const end of [-1, 1]) for (const side of [-1, 1]) if ((end < 0 ? LeLow : LeHigh) !== L) edgeBoard(P(end * Le, side * Se, he), P(end * Le, 0, H), [e1[0] * end, 0, e1[1] * end]);
     // The gable ends, on the short walls: the wall's own texture, carried up from the wall below.
     for (const end of [-1, 1]) {
       const i = walls.findIndex((w) => dot(w.nx, w.nz, e1[0] * end, e1[1] * end) > 0.9);

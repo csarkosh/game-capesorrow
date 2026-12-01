@@ -85,7 +85,8 @@ export function shipGeometry(g: TownGround, sink: Sink, ship: Ship): void {
   // A box lying along the ship at a station.
   const bx = (a: number, b: number, y0: number, hl: number, hw: number, h: number, c: Rgb, top: Rgb = c): void => {
     const p = P(a, b, y0);
-    m.box(p[0], p[2], y0, hx, hz, hl, hw, h, c, top);
+    // (A box that stands on the deck has no underside: the deck's own back is there, and a second face looking down in its plane is a pair for the depth buffer.)
+    m.box(p[0], p[2], y0, hx, hz, hl, hw, h, c, top, true, y0 === deck ? null : undefined);
   };
   const mast = (a: number, b: number, y0: number, h: number, r: number, c: Rgb): void => {
     const p = P(a, b, y0);
@@ -111,7 +112,8 @@ export function shipGeometry(g: TownGround, sink: Sink, ship: Ship): void {
       const funnel = P(aft - hl * 0.4, 0, deck + storeys * 2.8);
       m.cylinder(funnel[0], funnel[2], deck + storeys * 2.8, 1.6, 4, 8, scaled(hull, 1.1), STEEL, 1.4);
       const band = P(aft - hl * 0.4, 0, deck + storeys * 2.8 + 3.2);
-      m.cylinder(band[0], band[2], deck + storeys * 2.8 + 3.2, 1.45, 0.8, 8, [0.7, 0.55, 0.1], STEEL, 1.4);
+      // (The band stands 5 cm proud of the funnel it rings: flush with it, its side would be a face in plane with the funnel's.)
+      m.cylinder(band[0], band[2], deck + storeys * 2.8 + 3.2, 1.5, 0.8, 8, [0.7, 0.55, 0.1], STEEL, 1.45);
     });
   };
   switch (ship.kind) {
@@ -123,7 +125,7 @@ export function shipGeometry(g: TownGround, sink: Sink, ship: Ship): void {
         withMat("steel", () => bx(a, 0, deck, L * 0.045, B * 0.3, 1.2, [0.36, 0.38, 0.4], [0.3, 0.32, 0.34]));
       }
       for (let k = 0; k < 4; k++) for (const s of [-1, 1]) if (k % 2 === 0 || s === 1) crane(-L * 0.215 + k * L * 0.13, s, 11);
-      mast(L * 0.38, 0, deck, 5, 0.3, STEEL);
+      withMat("steel", () => mast(L * 0.38, 0, deck, 5, 0.3, STEEL));
       break;
     }
     case "log ship": {
@@ -213,7 +215,8 @@ export function elevatorGeometry(g: TownGround, sink: Sink, it: YardItem, spout:
       }
     }
     // The workhouse between the two pairs: a tall box, the headhouse above it taller still with its cap.
-    m.box(x, z, y0, 1, 0, 7, 8.4, it.height - 8, scaled(CONCRETE, 1.05), scaled(CONCRETE, 0.8));
+    // (Its base sits 4 cm into the ground, under the silos' feet: a base at their height would be a face looking down in plane with theirs where they overlap.)
+    m.box(x, z, y0 - 0.04, 1, 0, 7, 8.4, it.height - 8 + 0.04, scaled(CONCRETE, 1.05), scaled(CONCRETE, 0.8));
     m.box(x, z, y0 + it.height - 8, 1, 0, 4.4, 5, 8, scaled(CONCRETE, 1.1), ROOF_METAL);
   });
   withMat("steel", () => {
@@ -289,7 +292,7 @@ export function stackGeometry(g: TownGround, sink: Sink, it: YardItem, id: numbe
       withMat("boards", () => m.box(x, z, y0 + r * 1.15, 0, 1, it.halfX, it.halfZ, 1.15, c, scaled(c, 1.1)));
     }
     withMat("steel", () => {
-      for (let s = -0.7; s <= 0.71; s += 0.7) m.box(x, z + s * it.halfZ, y0, 0, 1, it.halfX + 0.03, 0.05, 4.8, [0.15, 0.15, 0.15], [0.15, 0.15, 0.15]);
+      for (let s = -0.7; s <= 0.71; s += 0.7) m.box(x, z + s * it.halfZ, y0, 0, 1, it.halfX + 0.03, 0.05, 4.8, [0.15, 0.15, 0.15], [0.15, 0.15, 0.15], true, null);
     });
     return;
   }

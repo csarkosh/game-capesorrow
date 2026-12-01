@@ -73,6 +73,9 @@ export function freePieces(g: TownGround, a: { x: number; z: number }, b: { x: n
   return pieces.filter(([p0, p1]) => p1 - p0 > 0.3);
 }
 
+/** How near a piece of gear's middle a bollard may stand: a stack of pallets is 1.2 m by 1 m, and a bollard is 0.26 m across. */
+const GEAR_CLEAR = 1.2;
+
 /** The quay: the apron, the wall and what stands on and against it, along each wet stretch. */
 export function quayGeometry(g: TownGround, solid: Sink, flat: Sink): void {
   // The downtown's quay and, on an estuary, the terminal's berth: each its own wet stretches, seaward and wall.
@@ -155,6 +158,8 @@ function oneQuay(g: TownGround, solid: Sink, flat: Sink, quay: TownGround["plan"
       // Bollards along the apron, set back from the edge.
       for (let s = p0 + BOLLARD_STEP / 2; s < p1 - 1; s += BOLLARD_STEP) {
         const [x, z] = at(s, QUAY_APRON - 1.3);
+        // A bollard is left out where gear is stacked on the apron: the plan does not know where the bollards stand, and a post inside a stack of pallets has its sides in plane with theirs.
+        if (g.plan.props.gear.some((o) => (g.anchor.x + o.x - x) * (g.anchor.x + o.x - x) + (g.anchor.z + o.z - z) * (g.anchor.z + o.z - z) < GEAR_CLEAR * GEAR_CLEAR)) continue;
         withMat("steel", () => {
           solid(x, z).cylinder(x, z, y, 0.2, 0.5, 8, BOLLARD, BOLLARD);
           solid(x, z).cylinder(x, z, y + 0.5, 0.26, 0.1, 8, BOLLARD, BOLLARD);

@@ -91,7 +91,7 @@ function destinationGeometry(g: TownGround, road: Road, flat: Sink, solid: Sink)
   const nz = -ox;
   const at = (s: number, t: number): [number, number] => [x + ox * s + nx * t, z + oz * s + nz * t];
   const h = (px: number, pz: number): number => g.heightAt(px, pz);
-  const disc = (cx: number, cz: number, r: number, colour: Rgb, lift: number): void => {
+  const disc = (cx: number, cz: number, r: number, colour: Rgb, lift: number, rank: number = RANK.base): void => {
     // A 12-gon as fans from its middle, so each tile follows the ground (corners from a table, no trigonometry).
     const ring = RING12.map(([c, s]): [number, number] => [cx + r * c, cz + r * s]);
     for (let k = 0; k < ring.length; k++) {
@@ -100,7 +100,7 @@ function destinationGeometry(g: TownGround, road: Road, flat: Sink, solid: Sink)
       const tri: [number, number][] = [[cx, cz], p, q];
       const pp = tri.map(([px, pz]): Vec3 => [px, h(px, pz) + lift, pz]);
       if (pp.every((v) => v[1] - lift < SEA + 0.1)) continue;
-      flat(cx, cz).poly(pp, UP, colour, flatSurfaceFor(colour, g.anchor) ?? "soil");
+      flat(cx, cz).poly(pp, UP, colour, flatSurfaceFor(colour, g.anchor) ?? "soil", rank === RANK.base ? undefined : { rank });
     }
   };
   const post = (px: number, pz: number, height: number, colour: Rgb): void => withMat(colour === TIMBER ? "wood" : "steel", () => solid(px, pz).box(px, pz, h(px, pz) - 0.05, 1, 0, 0.08, 0.08, height, colour, colour));
@@ -171,7 +171,8 @@ function destinationGeometry(g: TownGround, road: Road, flat: Sink, solid: Sink)
     case "gravel pit": {
       const [cx, cz] = at(d.radius * 0.5, 0);
       disc(cx, cz, d.radius * 0.8, GRAVEL, ROAD_LIFT);
-      disc(cx + ox * 2, cz + oz * 2, d.radius * 0.45, TRACK, ROAD_LIFT + 0.004);
+      // (The worn floor of the pit lies on its gravel, a rank over it: a few millimetres of lift is no distance to the depth buffer.)
+      disc(cx + ox * 2, cz + oz * 2, d.radius * 0.45, TRACK, ROAD_LIFT + 0.004, RANK.mark);
       break;
     }
     case "water tank": {
