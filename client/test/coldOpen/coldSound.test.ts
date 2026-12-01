@@ -2,11 +2,13 @@ import { WORLD_OPEN_HZ } from "@csarkosh/engine/game/ambientAudio";
 import { describe, expect, it } from "vitest";
 import { CATCH_STRIKE_MS } from "../../src/game/coldOpen/coldCatch.js";
 import { COLD_MIX, creakCutoff, creakDb, dbGain, gutterLevel } from "../../src/game/coldOpen/coldMix.js";
-import { COLD_JOBS, PAN_LAW, coldSound, coldSoundOf, resumeOnGesture, type ColdFeed } from "../../src/game/coldOpen/coldSound.js";
+import { COLD_JOBS, CREAK_RUNGS, OMEN_CREAK_AT, PAN_LAW, coldSound, coldSoundOf, resumeOnGesture, type ColdFeed } from "../../src/game/coldOpen/coldSound.js";
 import { renderBreath } from "../../src/game/coldOpen/sound/breath.js";
 import { RISER_LENGTH } from "../../src/game/coldOpen/sound/sting.js";
 import { stepLength } from "../../src/game/coldOpen/sound/steps.js";
 import { gameSound } from "../../src/game/sound.js";
+import { coldGameSound } from "../../src/game/coldOpen/coldBus.js";
+import { DIRECTOR } from "../../src/game/coldOpen/director.js";
 import { afterEach, vi } from "vitest";
 import { reaches } from "../car/fakeAudio.js";
 import { SceneContext, next, sceneHost, type SceneNode } from "./sceneAudio.js";
@@ -70,8 +72,13 @@ describe("the scene's sound", () => {
     expect(bus.ctx.buffers).toEqual([]);
   });
 
-  it("is worn by the game's bus, made only when the cold open's scene starts it", () => {
-    const whole = gameSound();
+  it("is worn by the cold open's bus beside the game's own sounds, made only when the scene starts it; play's bus does not wear it", () => {
+    // Play's sound is the car's, the room's and the motif's, as before the scene had a sound.
+    const play = gameSound();
+    expect(coldSoundOf(play.api)).toBeNull();
+    play.side.disposed();
+    const whole = coldGameSound();
+    for (const key of Object.keys(gameSound().api)) expect(typeof (whole.api as Record<string, unknown>)[key], key).toBe("function");
     const api = coldSoundOf(whole.api);
     expect(api).not.toBeNull();
     const bus = sceneHost();
@@ -87,6 +94,11 @@ describe("the scene's sound", () => {
     whole.side.disposed();
     // Something without it wears none.
     expect(coldSoundOf({ motif() {} })).toBeNull();
+  });
+
+  it("renders a creak for the omen and for each of the director's rungs, at its nearness", () => {
+    expect(CREAK_RUNGS.map((r) => r.at)).toEqual([OMEN_CREAK_AT, ...DIRECTOR.ladder]);
+    expect(CREAK_RUNGS.map((r) => r.variant)).toEqual([0, 1, 2, 3, 4, 0]);
   });
 
   it("renders each job once, at the context's rate, and only when asked", () => {

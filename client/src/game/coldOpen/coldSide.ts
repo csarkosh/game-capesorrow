@@ -7,7 +7,7 @@
  *
  * - **Time** is the director's own: it counts only frames played (the controls engaged and the player standing), each at most
  *   `FRAME_MAX` (a stall, a shader's compile or a render, is not a second played).
- * - **The scene's sound** (`coldSound.ts`, worn by the session's bus) is started at the first frame, and the bus unlocked then by the
+ * - **The scene's sound** (`coldSound.ts`, worn by the cold open's bus, `coldBus.ts`) is started at the first frame, and the bus unlocked then by the
  *   side itself: the Play click that took the mouse came before the session's bus was made, and the engine unlocks it only at a click in
  *   the session, which a player who walks with the keys may never make. The gutter is placed by the bar (`gutterPlace`), the page's own
  *   audio opened (`coldPageAudio.ts`, the title card's fall), and each frame the sound is fed the player's place, facing, footing and

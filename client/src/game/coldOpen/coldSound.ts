@@ -4,8 +4,8 @@
  * them at the context's rate, once, into AudioBuffers (`coldPrepare`, run one a frame from the scene's render queue, `coldQueue.ts`);
  * nothing is rendered on a beat, and a sound whose samples are not ready when its beat comes is skipped.
  *
- * The bus wears this for every session (`sound.ts`), but it makes nothing, not a node, until the cold open's side starts it
- * (`coldStart`): a play session's sound is the bus's and the car's and the room's, as it was.
+ * Only the cold open's bus wears this (`coldBus.ts`, made by `coldGame.ts`; play's game never loads it), and it makes nothing, not a node,
+ * until the cold open's side starts it (`coldStart`).
  *
  *     steps ─┬───────────────────────────────────────────────┐
  *            └─ send (mono) ─ convolver (street echo) ─ echo ─┤
@@ -39,7 +39,6 @@ import { CATCH_STRIKE_MS } from "./coldCatch.js";
 import type { ColdBeat } from "./coldCues.js";
 import { COLD_MIX, bearingPan, creakCutoff, creakDb, dbGain, gutterLevel, setMix, type ColdMix } from "./coldMix.js";
 import { createStride, type StepCue } from "./coldStride.js";
-import { DIRECTOR } from "./director.js";
 import { renderBreath } from "./sound/breath.js";
 import { CREAK_VARIANTS, creakNearness, renderCreak } from "./sound/creak.js";
 import type { Stereo } from "./sound/dsp.js";
@@ -58,10 +57,16 @@ export type ColdJob = (typeof COLD_JOBS)[number];
 /** How far off the omen's creak is rendered as heard (m): the mock's, far and dark, "unplaceable". */
 export const OMEN_CREAK_AT = 160;
 
+/**
+ * The director's ladder (`DIRECTOR.ladder`, m), as the creaks are rendered for it: a copy, so the sound does not load the director (and its
+ * glow); a test holds the two equal.
+ */
+const LADDER: readonly number[] = [110, 80, 60, 45, 32];
+
 /** The creaks rendered: the omen's, then one for each rung of the ladder (110, 80, 60, 45 and 32 m), each at its rung's nearness. */
 export const CREAK_RUNGS: readonly { readonly variant: number; readonly at: number }[] = [
   { variant: 0, at: OMEN_CREAK_AT },
-  ...DIRECTOR.ladder.map((at, i) => ({ variant: (i + 1) % CREAK_VARIANTS, at })),
+  ...LADDER.map((at, i) => ({ variant: (i + 1) % CREAK_VARIANTS, at })),
 ];
 
 /** What the side hands the sound each frame: one record, written in place. */

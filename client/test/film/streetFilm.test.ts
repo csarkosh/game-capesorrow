@@ -191,7 +191,16 @@ describe("the game's own pages and the film", () => {
       expect(reached.length).toBeGreaterThan(10);
       expect(reached.filter((f) => f.includes("/src/film/"))).toEqual([]);
       for (const own of [...CREATURE_FILES, "game/coldOpen/creatureParts.ts", "game/coldOpen/director.ts", "game/coldOpen/coldDebug.ts"]) expect(reached.some((f) => f.endsWith(own)), `${play} reaches ${own}`).toBe(false);
+      // Nor the scene's sound: its game, mix, steps, queue, page audio and bus, and its instruments (but `dsp.ts`, which the motif's own
+      // instrument shares with them and play's motif player has always reached).
+      for (const own of ["coldSound.ts", "coldMix.ts", "coldStride.ts", "coldQueue.ts", "coldPageAudio.ts", "coldBus.ts", "coldCues.ts", "coldCatch.ts"]) {
+        expect(reached.some((f) => f.endsWith(`game/coldOpen/${own}`)), `${play} reaches ${own}`).toBe(false);
+      }
+      expect(reached.filter((f) => f.includes("/game/coldOpen/sound/") && !f.endsWith("/sound/dsp.ts")), `${play} reaches the scene's instruments`).toEqual([]);
     }
+    // What play's game reaches of the cold open is what it reached before the scene had a sound: the console's words, and the motif's player.
+    const ofCold = reach(join(src, "game.ts")).filter((f) => f.includes("/game/coldOpen/")).map((f) => f.slice(f.indexOf("/game/coldOpen/") + "/game/coldOpen/".length)).sort();
+    expect(ofCold).toEqual(["coldOpenCommand.ts", "motif.ts", "motifSound.ts", "motifVoice.ts", "sound/dsp.ts"]);
     // What the page starts with reaches them only through the cold open's game: every file that imports one is the film's or the cold open's.
     const fromMain = reach(join(src, "main.ts"));
     expect(fromMain.some((f) => f.endsWith("game/coldOpen/creatureParts.ts"))).toBe(true);

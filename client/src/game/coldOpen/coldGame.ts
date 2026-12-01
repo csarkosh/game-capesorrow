@@ -5,8 +5,8 @@
  * home (`coldWorld.ts`), and its own half of a session (`coldSide.ts`), which has none of the detective's things and runs the scene: the
  * director (`director.ts`) on the town as it reads it (`coldTown.ts`) and told where home is (`home.ts`), the beats heard by the motif's cues and
  * the scene's own sounds' (`coldCues.ts`, `coldSound.ts`, with the motif at the scene's mix, `coldMix.ts`), the gutter at the bar's
- * downpipe, the page's own audio for the title card's fall (`coldPageAudio.ts`), and the catch. Its sound is the bus every session has
- * (`sound.ts`): the scene's own sounds are worn by it and made only when this game's side starts them.
+ * downpipe, the page's own audio for the title card's fall (`coldPageAudio.ts`), and the catch. Its sound is its own bus (`coldBus.ts`):
+ * the game's own sounds with the scene's beside them, made only by this game, and built only when its side starts them.
  *
  * The stage (where the creature and its glow stand) is one record for the game's life, which each session's director writes and every
  * renderer made for it reads, so a renderer swapped in mid-scene draws the creature where it was.
@@ -17,6 +17,8 @@ import { EMPTY_GAME, walkRenderer, walkSide } from "../../game.js";
 import { walkGround } from "../../sim/car/start.js";
 import { TITLE_LOOK, TITLE_WINDOWS } from "../../titleLook.js";
 import { townPartsWith } from "../town/townParts.js";
+import { createAmbientAudio } from "@csarkosh/engine/game/ambientAudio";
+import { coldGameSound } from "./coldBus.js";
 import { coldSoundCues, motifCues } from "./coldCues.js";
 import { COLD_MIX, motifLevel } from "./coldMix.js";
 import type { ColdPageAudio } from "./coldPageAudio.js";
@@ -48,6 +50,7 @@ export function coldOpenGame(hooks: ColdOpenHooks, page: ColdPageAudio | null = 
     look: TITLE_LOOK,
     startOf: (seed) => coldStart(seed),
     renderer: walkRenderer(creaturePartsWith(townPartsWith(COLD_TOWN), stage, light)),
+    audio: () => createAmbientAudio(coldGameSound),
     side: (host) =>
       createColdOpenSide(host, walkSide(host, true), hooks, {
         director: () => createDirector(directorTown(host.seed, walkGround(host.seed)), DIRECTOR, stage, homeFor(host.seed)?.porch ?? null),

@@ -1386,8 +1386,9 @@ the same town. The code is `client/src/game/coldOpen/`.
   (`coldSoundCues`): see "The cold open's sound", next.
 - **The cold open's sound** (`coldSound.ts`, `coldStride.ts`, `coldMix.ts`, `coldQueue.ts`, `coldPageAudio.ts`; the
   instruments, pure arithmetic from parameters and a rate to stereo samples, under `sound/`). The scene's own sounds are worn
-  by the bus every session has (`gameSound`), and make nothing, not a node, until the cold open's side starts them
-  (`coldStart`), so play's sound is as it was. At its first frame the side starts them and unlocks the session's bus itself
+  by the cold open's own bus (`coldBus.ts`: the game's sound with the scene's beside it, made only by `coldGame.ts`; play's
+  game loads none of it, which `test/film/streetFilm.test.ts` holds), and make nothing, not a node, until the cold open's
+  side starts them (`coldStart`). At its first frame the side starts them and unlocks the session's bus itself
   (the Play click that took the mouse came before the bus was made, and the engine unlocks it only at a click in the
   session; where the browser holds a context made outside a gesture suspended, every key, click and touch asks it to run
   until it does). The

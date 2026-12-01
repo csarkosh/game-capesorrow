@@ -30,7 +30,7 @@ import { worldFor } from "../townWorld/world.js";
 import { coldSoundCues } from "../../src/game/coldOpen/coldCues.js";
 import { COLD_MIX, dbGain, setMix, type ColdMix } from "../../src/game/coldOpen/coldMix.js";
 import { COLD_RENDERS } from "../../src/game/coldOpen/coldQueue.js";
-import { gutterPlace, type ColdFeed } from "../../src/game/coldOpen/coldSound.js";
+import { coldSoundOf, gutterPlace, type ColdFeed } from "../../src/game/coldOpen/coldSound.js";
 
 /** The cold-open game's settings: its look, its start, its empty streets, its world with no car and no doors, and its side with the detective's keys off. */
 
@@ -51,8 +51,16 @@ describe("the cold-open game", () => {
     // The town's part makes no people, outside or in the rooms, and no walkers, when asked for none; play's asks for them as before.
     expect(code("game/town/townParts.ts")).toContain("if (opts.people !== false) {");
     expect(code("game.ts")).toContain("renderer: walkRenderer(townParts),");
-    // The rest is the empty game's: the level, the modes, the actions, the HUD and the sound.
-    for (const key of ["level", "modes", "actions", "hud", "audio", "weatherIsOwn"] as const) expect(game[key]).toBe(EMPTY_GAME[key]);
+    // The rest is the empty game's: the level, the modes, the actions and the HUD. Its sound is the game's own with the scene's beside it
+    // (`coldBus.ts`): play's bus never wears the scene's sound.
+    for (const key of ["level", "modes", "actions", "hud", "weatherIsOwn"] as const) expect(game[key]).toBe(EMPTY_GAME[key]);
+    expect(game.audio).not.toBe(EMPTY_GAME.audio);
+    expect(code("game/coldOpen/coldGame.ts")).toContain("audio: () => createAmbientAudio(coldGameSound),");
+    expect(code("game.ts")).toContain("audio: () => createAmbientAudio(gameSound),");
+    expect(coldSoundOf(EMPTY_GAME.audio())).toBeNull();
+    const own = game.audio();
+    expect(coldSoundOf(own)).not.toBeNull();
+    for (const key of Object.keys(EMPTY_GAME.audio())) expect(typeof (own as unknown as Record<string, unknown>)[key], key).toBe(typeof (EMPTY_GAME.audio() as unknown as Record<string, unknown>)[key]);
   });
 
   it("starts at the bar's door, with the renderer's first build there", () => {
