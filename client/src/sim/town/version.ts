@@ -44,5 +44,9 @@
  * is alive (and a barge and tug), the mill's row of blocks follows the taper's waterline with its log pond, boom, jack ladder and burner (the pond in the taper), industrial blocks behind the port road
  * (warehouses, freight depot, machine shop, marine supply, substation), a tank farm by the highway junction, level pads recorded for the ground (`harbour.pads`), the sites reserved for the passenger depot and beach park
  * (`harbour.sites`), and jetties with the harbour's light and day beacon at their ends.
+ *
+ * 34: a crossing of the road inland whose segment is about as long as the pavement is a junction with the road's legs (`junctions.ts`): where both of the road's legs at a cluster were shorter than their mouths they were both dropped as stubs the
+ * pavement covers, leaving the crossing street with no junction at all, its roadway, curbs and sidewalks laid straight across the road's roadway (seeds 3, 7, 10, 17 and the played world's Vance Street over Valley Road among them). A route's one short leg is
+ * dropped as before. With `TOWN_GROUND` 17 (the streets' cut and lift leave the road inland's roadway to the engine: `streetField.ts`).
  */
-export const TOWN_GEN = 33;
+export const TOWN_GEN = 34;

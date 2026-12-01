@@ -726,7 +726,9 @@ function finish(b: Built, inp: JunctionInput, core: readonly (readonly Vec[])[],
   const cutLegs: JunctionLeg[] = b.cuts.map((c) => ({ ...legPlain(c.leg), mouth: c.mouth, bandLeft: c.mouth, bandRight: c.mouth, closed: true }));
   const legs: JunctionLeg[] = raw.map((l, i) => {
     const mouth = solved.mouth[i] as number;
-    return { ...legPlain(l), mouth, bandLeft: solved.bandLeft[i] as number, bandRight: solved.bandRight[i] as number, ...sidesOf(inp, l, mouth) };
+    // (A leg of the road inland that was kept as no stub, its segment ending inside the pavement, runs on into the road's next segment: it ends `MIN_STRIP` past its mouth.)
+    const to = l.kind === "route" && mouth > l.to - MIN_STRIP * 0.5 ? mouth + MIN_STRIP : l.to;
+    return { ...legPlain(l), to, mouth, bandLeft: solved.bandLeft[i] as number, bandRight: solved.bandRight[i] as number, ...sidesOf(inp, l, mouth) };
   });
   // A corner has its curb return and its sidewalk only where both legs it joins have them on the sides that meet there; else the pavement turns in a plain radius into gravel.
   const corners = solved.corners.map((k): JunctionCorner => {
