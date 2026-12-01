@@ -43,6 +43,20 @@ describe("the cold open's measuring hook", () => {
     expect(eye.y).toBe(2.6);
   });
 
+  it("reads what a rig needs to tell the figure drawn from not drawn: its visible flag, its opacity, its dissolve, the fallback", () => {
+    const director = createDirector(fixtureTown());
+    const figure = { visible: true, opacity: 1, dissolve: 0.5, fallback: false, listed: "opaque" as const, at: { x: 1, y: 2, z: 3 } };
+    const hook = coldDebug({ director: () => director, player: () => ({ x: 0, y: 0, z: 0, yaw: 0 }), eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null, figure: () => figure });
+    const seen = hook.state()!;
+    expect(seen.figure).toEqual(figure);
+    // A copy.
+    seen.figure!.at!.x = 99;
+    expect(figure.at.x).toBe(1);
+    // No renderer part yet (or none that draws a figure): null.
+    expect(coldDebug({ director: () => director, player: () => ({ x: 0, y: 0, z: 0, yaw: 0 }), eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null, figure: () => null }).state()!.figure).toBeNull();
+    expect(coldDebug({ director: () => director, player: () => ({ x: 0, y: 0, z: 0, yaw: 0 }), eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null }).state()!.figure).toBeNull();
+  });
+
   it("reads an appearance out of the murk as it fades in, and as it withdraws into it", () => {
     // The open fixture town, a player on the street at x = 320 facing up it, seen through a frame that sees everything.
     const director = createDirector(fixtureTown(skylineOf([])));

@@ -5,12 +5,16 @@
  * brings.
  *
  * - `state()`: the director's state as `coldstate` prints it (with the figure's fade, `fade`; whether the latest appearance arrived in view
- *   out of the murk, `inView`; and whether it withdrew, `withdrew`), with the player's place and facing, the eye, and home's light; every
- *   answer is a copy, so nothing a tool does reaches a record the scene moves. Null before the scene has a player.
+ *   out of the murk, `inView`; and whether it withdrew, `withdrew`), with the player's place and facing, the eye, and home's light; and
+ *   what the renderer holds of the figure (`figure`, `FigureState` in `creatureParts.ts`: its visible flag, its opacity, the dissolve last
+ *   written, whether the fallback is in use, whether a draw is held for it and in which pass, and where its world matrix stands it; null
+ *   with no renderer part drawing it), so a rig can tell it drawn from not drawn without a picture. Every answer is a copy, so nothing a
+ *   tool does reaches a record the scene moves. Null before the scene has a player.
  * - `next()`: what `coldnext` does (the next beat as soon as its rules let it), returning its line, with nothing shown on the screen.
  * - `route()`: the way home on foot from the scene's start, as the scene plans it (`homeFor`'s route, `planRoute` on the map's street
  *   graph): points in walking order, the bar's door first and the porch last, a copy each time; none where there is no home.
  */
+import type { FigureState } from "./creatureParts.js";
 import { stateLine, type Director, type DirectorState } from "./director.js";
 
 /** The global's name, the one place it is written. */
@@ -19,7 +23,7 @@ export const COLD_DEBUG_GLOBAL = "__portAshtonCold";
 type Point = { x: number; y: number; z: number };
 
 /** The cold open as a tool reads it. */
-export type ColdSeen = DirectorState & { player: Point & { yaw: number }; eye: Point; home: Point | null };
+export type ColdSeen = DirectorState & { player: Point & { yaw: number }; eye: Point; home: Point | null; figure: FigureState | null };
 
 export type ColdDebug = {
   state(): ColdSeen | null;
@@ -35,6 +39,8 @@ export type ColdDebugSource = {
   home(): Point | null;
   /** The way home on foot as the route's flat list of x and z, or null where there is no home. */
   route(): readonly number[] | null;
+  /** What the renderer holds of the figure, or null with no renderer part drawing it; absent, null. */
+  figure?(): FigureState | null;
 };
 
 export function coldDebug(source: ColdDebugSource): ColdDebug {
@@ -45,7 +51,9 @@ export function coldDebug(source: ColdDebugSource): ColdDebug {
       if (d === null || p === null) return null;
       const e = source.eye();
       const h = source.home();
-      return { ...d.state(), player: { x: p.x, y: p.y, z: p.z, yaw: p.yaw }, eye: { x: e.x, y: e.y, z: e.z }, home: h === null ? null : { x: h.x, y: h.y, z: h.z } };
+      const f = source.figure?.() ?? null;
+      const figure = f === null ? null : { ...f, at: f.at === null ? null : { x: f.at.x, y: f.at.y, z: f.at.z } };
+      return { ...d.state(), player: { x: p.x, y: p.y, z: p.z, yaw: p.yaw }, eye: { x: e.x, y: e.y, z: e.z }, home: h === null ? null : { x: h.x, y: h.y, z: h.z }, figure };
     },
     next() {
       const d = source.director();

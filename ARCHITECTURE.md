@@ -1333,10 +1333,13 @@ the same town. The code is `client/src/game/coldOpen/`.
     street film's card is unchanged.
   - Escapes end the same way: with no street ahead nothing is placed, and the cap brings the lull and the catch.
 - **The creature in play** (`creatureParts.ts`): the cold open's renderer part wraps its town's with the creature (one
-  mesh in its own frame, moved and turned each frame, its opacity the director's fade through Lite's `setMeshOpacity`,
-  which leaves its material as it is and below 1 draws it in the sorted blended pass without writing depth, after its
-  glow card, which stands further from the eye; not drawn at nothing; where the renderer refuses to fade it, shown whole
-  from half its fade), its glow (the street film's card built in its own frame, turned to
+  mesh in its own frame, moved and turned each frame, faded with the director's fade by its material's own dissolve,
+  `figureFade.ts`: a screen-door of its pixels, the engine's pattern for its trees' distance fade, keeping about the
+  fade's share of them, so it stays the opaque, depth-writing mesh in front of its glow at every fade and is drawn whole
+  at 1; never by Lite's `setMeshOpacity`, which below 1 moves an opaque mesh to the blended pass without its depth and
+  builds its draw again at each crossing of 1, and with which the figure was seen at no fade on a real GPU; not drawn
+  at nothing; where the dissolve cannot be written, shown whole from half its fade; the measuring hook's `figure` says
+  what the renderer holds of it), its glow (the street film's card built in its own frame, turned to
   the eye, its opacity the director's fade) and home's light (a card at the porch, turned to the eye: `HOME_LAMP` in
   `glow.ts`, a bright core 2.4 m across, three pixels at 500 m on a 1080-line screen, in a soft halo three times as wide).
   The light is a deep orange (1, 0.4, 0) at a gain of 16: the tone map pales it to a warm white, which the title's palette
