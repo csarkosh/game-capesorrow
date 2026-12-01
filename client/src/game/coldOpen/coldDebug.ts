@@ -18,6 +18,9 @@
  * - `mix(values?)`: the scene's mix (`COLD_MIX`, `coldMix.ts`), to tune it by ear. With nothing, its numbers in force; with an object, any of
  *   them set on the live scene from the next frame (or the next sound), and the numbers then in force. A copy each time; null where the
  *   scene's sound is not there to tune (a bus that does not wear it).
+ * - `audio()`: everything the page sends to its output, as a `MediaStream` for a recording made in the page (`coldPageAudio.ts`'s
+ *   `stream`: the session's bus after its master, and the title card's fall): made on the first call, the same stream after, kept for the
+ *   page's life; null before the bus is unlocked.
  */
 import type { ColdMix } from "./coldMix.js";
 import type { HomeLightRead } from "./creatureParts.js";
@@ -38,6 +41,7 @@ export type ColdDebug = {
   route(): { x: number; z: number }[];
   light(values?: Partial<HomeLightValues>): HomeLightRead | null;
   mix(values?: Partial<ColdMix>): ColdMix | null;
+  audio(): MediaStream | null;
 };
 
 /** What the answers are built from: the side's director (null before its first frame with a player), the player and the eye as the last frame had them, and home's light. */
@@ -52,6 +56,8 @@ export type ColdDebugSource = {
   light?(values?: Partial<HomeLightValues>): HomeLightRead;
   /** The scene's mix, read or set (`coldSound.ts`'s `coldMix`); absent where the bus does not wear the scene's sound. */
   mix?(values?: Partial<ColdMix>): ColdMix;
+  /** The page's sound as a stream, or null before there is one; absent where there is none to be had. */
+  audio?(): MediaStream | null;
 };
 
 export function coldDebug(source: ColdDebugSource): ColdDebug {
@@ -81,6 +87,9 @@ export function coldDebug(source: ColdDebugSource): ColdDebug {
     mix(values) {
       if (source.mix === undefined) return null;
       return { ...source.mix(values) };
+    },
+    audio() {
+      return source.audio?.() ?? null;
     },
   };
 }

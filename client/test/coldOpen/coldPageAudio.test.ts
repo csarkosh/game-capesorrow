@@ -2,11 +2,11 @@ import { DEFAULT_VOLUME } from "@csarkosh/engine/game/ambientAudio";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createColdPageAudio } from "../../src/game/coldOpen/coldPageAudio.js";
 import { reaches } from "../car/fakeAudio.js";
-import { SceneContext, type SceneNode } from "./sceneAudio.js";
+import { SceneContext, sceneHost, type SceneNode } from "./sceneAudio.js";
 
 /**
  * The scene's audio that outlives its session: the motif's fall under the title card, on the page's own context (the session's bus goes
- * with the session).
+ * with the session), and the measuring hook's stream of everything heard.
  */
 
 const tiny = (rate: number) => ({ left: new Float32Array(rate * 2).fill(0.1), right: new Float32Array(rate * 2).fill(0.1), sampleRate: rate });
@@ -180,5 +180,41 @@ describe("the title card's fall", () => {
     listeners.get("keydown")!();
     expect(made[0]!.resumed).toBe(1);
     expect(listeners.size).toBe(0);
+  });
+});
+
+describe("the measuring hook's stream", () => {
+  it("is null before the unlock, made once, the same stream after, and carries the session's master and the fall without changing what is heard", () => {
+    const { audio, ctx } = page();
+    const session = sceneHost();
+    expect(audio.stream(session.master as unknown as AudioNode)).toBeNull();
+    audio.open();
+    expect(audio.stream(null)).toBeNull();
+    const first = audio.stream(session.master as unknown as AudioNode);
+    expect(first).not.toBeNull();
+    expect(audio.stream(session.master as unknown as AudioNode)).toBe(first);
+    const c = ctx();
+    const tap = c.nodesOf("streamOut")[0]!;
+    expect(first).toBe(tap.stream);
+    expect(c.nodesOf("streamOut").length).toBe(1);
+    // The session's master into a stream of its own context, read into the page's and on to the tap: bridged once.
+    const bridge = session.ctx.nodesOf("streamOut");
+    expect(bridge.length).toBe(1);
+    expect(session.master.outputs.has(bridge[0]!)).toBe(true);
+    const into = c.nodesOf("streamIn");
+    expect(into.length).toBe(1);
+    expect(into[0]!.mediaStream).toBe(bridge[0]!.stream);
+    expect(reaches(into[0]!, tap)).toBe(true);
+    // The fall, after the page's volume and mute, is in it too; and still reaches the speakers.
+    const out = c.nodesOf("gain").find((g) => g.outputs.has(c.destination))!;
+    expect(out.outputs.has(tap)).toBe(true);
+    expect(reaches(into[0]!, c.destination)).toBe(false);
+    // A later session's master (the scene played again) is bridged into the same stream.
+    const again = sceneHost();
+    expect(audio.stream(again.master as unknown as AudioNode)).toBe(first);
+    expect(c.nodesOf("streamIn").length).toBe(2);
+    // Kept for the page's life: its context is not let go.
+    audio.release();
+    expect(c.closed).toBe(0);
   });
 });

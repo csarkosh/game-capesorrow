@@ -152,6 +152,17 @@ describe("the cold open's measuring hook", () => {
     expect(coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null }).mix()).toBeNull();
   });
 
+  it("hands a recording the page's sound as a stream by audio(): the same one each time, null before there is one", () => {
+    const stream = { id: "heard" } as unknown as MediaStream;
+    let made: MediaStream | null = null;
+    const hook = coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null, audio: () => made });
+    expect(hook.audio()).toBeNull();
+    made = stream;
+    expect(hook.audio()).toBe(stream);
+    expect(hook.audio()).toBe(hook.audio());
+    expect(coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null }).audio()).toBeNull();
+  });
+
   it("is put where a tool looks for it, and taken away only by the one that put it", () => {
     const a = coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null });
     const b = coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null });

@@ -18,7 +18,8 @@
  * - **A party** is never played in: on the first frame played once a lobby is there (an Invite from the pause screen; the host is shown the
  *   link while paused, so the end waits for play to resume) the scene ends with no catch, so the flag is not written.
  * - **The console's `coldstate` and `coldnext`** (a development build, or `?cmd=debug`) show the director's state and bring the next beat.
- *   Under the same rule a measuring tool has the cold open's hook while the session runs (`coldDebug.ts`), with the scene's mix (`mix`).
+ *   Under the same rule a measuring tool has the cold open's hook while the session runs (`coldDebug.ts`), with the scene's mix (`mix`)
+ *   and the page's sound as a stream (`audio`).
  */
 import type { AmbientAudio } from "@csarkosh/engine/game/ambientAudio";
 import type { SessionHost, SessionSide } from "@csarkosh/engine/game/sessionGame";
@@ -175,7 +176,7 @@ export function createColdOpenSide(
           home: () => homeFor(host.seed)?.porch ?? null,
           route: () => routeOf(host.seed),
           ...(scene.light === undefined ? {} : { light: (values?: Partial<HomeLightValues>) => homeLight(scene.light!, values) }),
-          ...(sound === null ? {} : { mix: (values?: Partial<ColdMix>) => sound.coldMix(values) }),
+          ...(sound === null ? {} : { mix: (values?: Partial<ColdMix>) => sound.coldMix(values), audio: () => page?.stream(sound.coldMaster()) ?? null }),
         }),
       )
     : () => undefined;

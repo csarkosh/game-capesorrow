@@ -1,5 +1,5 @@
 /**
- * The cold open's audio that outlives its session, made with the page (`page.ts`).
+ * The cold open's audio that outlives its session, made with the page (`page.ts`) and kept for its life.
  *
  * **Why the page's own.** The engine's sound bus is a session's (`app.ts` makes it with the session and closes its context as the session
  * goes), and the scene's end starts the detective's session under the title card: the scene's bus is closed about as the card comes up,
@@ -15,7 +15,13 @@
  *   the page leaves the mute to the shell, and the fall needs only to follow it). Once.
  * - **`fadeFall`**, as the card goes (`handOff.ts`'s `going`) or leaves by any road: the fall faded out over its `fade`, so it is never
  *   heard under the detective's play.
- * - **`release`**, as the scene's session goes: the context let go where nothing of it is owed (no fall to come).
+ * - **`stream`**, for the measuring hook (`coldDebug.ts`'s `audio()`, under its rule): a `MediaStream` of everything heard, made once and
+ *   the same stream after: a session bus's master (what the player hears of it: the world's beds through its limiter, the scene's bus,
+ *   after the volume and the mute) carried into this context through a stream of its own, and the fall after this context's volume and
+ *   mute. A later session's master (the scene played again) is carried into the same stream. Connecting a tap changes nothing heard. The
+ *   page's context is then kept for the page's life, so the stream goes on across the hand-off; what it carries of the scene's bus ends
+ *   with the scene's session, and nothing of the detective's session's bus is in it.
+ * - **`release`**, as the scene's session goes: the context let go where nothing of it is owed (no fall to come, no stream).
  */
 import { DEFAULT_VOLUME } from "@csarkosh/engine/game/ambientAudio";
 import { motifScore } from "./motif.js";
@@ -29,6 +35,7 @@ export type ColdPageAudio = {
   playFall(after: number, level: number, fade: number): void;
   fadeFall(): void;
   setMuted(on: boolean): void;
+  stream(master: AudioNode | null): MediaStream | null;
   release(): void;
 };
 
@@ -54,6 +61,8 @@ export function createColdPageAudio(deps: ColdPageAudioDeps): ColdPageAudio {
   /** The fall once asked for: playing or still to start, and what fades it. */
   let playing: { src: AudioBufferSourceNode; gain: GainNode; level: number; fade: number; faded: boolean } | null = null;
   let played = false;
+  let tap: MediaStreamAudioDestinationNode | null = null;
+  const bridged = new WeakSet<AudioNode>();
   let unhook: () => void = () => undefined;
   const every = deps.every ?? ((ms: number, fn: () => void) => {
     const id = setInterval(fn, ms);
@@ -74,7 +83,7 @@ export function createColdPageAudio(deps: ColdPageAudioDeps): ColdPageAudio {
       unwatch();
       unwatch = () => undefined;
     }
-    if (ctx === null || playing !== null) return;
+    if (ctx === null || playing !== null || tap !== null) return;
     unhook();
     unhook = () => undefined;
     void ctx.close();
@@ -141,6 +150,20 @@ export function createColdPageAudio(deps: ColdPageAudioDeps): ColdPageAudio {
       p.src.stop(now + p.fade);
     },
     setMuted: applyMute,
+    stream(master) {
+      if (ctx === null || out === null || master === null) return null;
+      if (tap === null) {
+        tap = ctx.createMediaStreamDestination();
+        out.connect(tap);
+      }
+      if (!bridged.has(master)) {
+        bridged.add(master);
+        const from = (master.context as AudioContext).createMediaStreamDestination();
+        master.connect(from);
+        ctx.createMediaStreamSource(from.stream).connect(tap);
+      }
+      return tap.stream;
+    },
     release() {
       letGo();
     },

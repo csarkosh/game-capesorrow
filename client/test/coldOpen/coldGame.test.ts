@@ -610,6 +610,7 @@ function soundBus() {
     playFall: (after: number, level: number, fade: number) => void log.push(`page.playFall ${after} ${level} ${fade}`),
     fadeFall: fn("page.fadeFall"),
     setMuted: fn("page.setMuted"),
+    stream: (from: unknown) => (from === master ? ({ id: "heard" } as unknown as MediaStream) : null),
     release: fn("page.release"),
   };
   return { ambient, page, log, frames, mix };
@@ -699,8 +700,8 @@ describe("the scene's sound in its session", () => {
     cue({ kind: "omen", x: 0, z: 0 });
   });
 
-  it("puts mix() on the measuring hook under its rule: the live mix", () => {
-    const g = globalThis as { __portAshtonCold?: { mix(v?: object): Record<string, number> | null } };
+  it("puts mix() and audio() on the measuring hook under its rule: the live mix, and the page's sound as a stream", () => {
+    const g = globalThis as { __portAshtonCold?: { mix(v?: object): Record<string, number> | null; audio(): MediaStream | null } };
     const { ambient, page } = soundBus();
     const { host } = fakeHost();
     host.ambient = ambient as never;
@@ -709,6 +710,8 @@ describe("the scene's sound in its session", () => {
     expect(hook.mix()).toEqual(COLD_MIX);
     expect(hook.mix({ breathSettled: -9 })!.breathSettled).toBe(-9);
     expect(ambient.coldMix().breathSettled).toBe(-9);
+    const stream = hook.audio();
+    expect(stream).toEqual({ id: "heard" });
     side.dispose();
     // A public build without ?cmd=debug has no hook at all.
     vi.stubEnv("DEV", false);
