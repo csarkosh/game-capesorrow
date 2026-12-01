@@ -27,11 +27,19 @@ import {
 } from "@babylonjs/lite";
 import { DRAW_ORDER, SEE_THROUGH_ORDER } from "@csarkosh/engine/game/lite/drawOrder";
 import { baseColourPlugin } from "@csarkosh/engine/game/lite/forestPlugins";
+import type { GameLook } from "@csarkosh/engine/game/gameLook";
 import type { NoPartsApi } from "@csarkosh/engine/game/lite/noParts";
-import type { RenderGame, RenderPlayer, RenderState } from "@csarkosh/engine/game/lite/renderGame";
+import { blurKernel, blurTaps } from "@csarkosh/engine/game/lite/postWgsl";
+import type { RenderGame, RenderMakeLate, RenderPlayer, RenderState } from "@csarkosh/engine/game/lite/renderGame";
+import { HALATION_KERNEL, HALATION_RATIO } from "@csarkosh/engine/game/postFrame";
+import { glowParams } from "@csarkosh/engine/game/postParams";
+import { exposureUnder } from "@csarkosh/engine/game/weather";
 import { creatureGeometry } from "./creature.js";
 import type { Placed, Stage } from "./director.js";
-import { CARD, HOME_LAMP, TINTS, glowPlugin, homeFalloff, homeScale, localCard, type CardShape } from "./glow.js";
+import {
+  CARD, HOME_HOT, HOME_LAMP, HOME_LIGHT, HOME_SCALE_PER_M, TINTS, glowPlugin, homeFalloffAt, homeHotShare, homeScaleAt, localCard, type CardShape,
+  type HomeLightValues,
+} from "./glow.js";
 import { homeFor } from "./home.js";
 
 /** The town's part of the renderer, as `townPartsWith` makes it. */
@@ -47,6 +55,78 @@ export const COLD_GLOW = Object.freeze({ glow: 0.7, tint: "cold" as const });
 
 /** Home's light's card: `HOME_LAMP`'s halo across, its rings and sides. */
 export const HOME_CARD: CardShape = Object.freeze({ width: HOME_LAMP.halo, height: HOME_LAMP.halo, rings: HOME_LAMP.rings, sides: HOME_LAMP.sides });
+
+/**
+ * The measuring call's hold on home's light (`homeLight`, read through the measuring hook's `light`, `coldDebug.ts`): the values in force, and a count that
+ * moves when they are set, which the renderer part reads once a frame and acts on only when it has moved. Colour, core and halo are in the
+ * card's corners (their colour, and the falloff's alpha) and its width, and the gain is in its material's shader, so setting any of them
+ * makes the card again; the least span is the frame's scale, taken at once. One per game, as the stage is (`coldGame.ts`).
+ */
+export type HomeLightKnob = {
+  values: HomeLightValues;
+  /** The share of the card over the halation's threshold through half the air's light (`HOME_HOT` until the light's shape is set), and the scale per metre of distance the least span gives with it (`HOME_SCALE_PER_M` until then). */
+  hot: number;
+  perMetre: number;
+  version: number;
+  /** The look's halation, as the light is weighed against it: its threshold, its warm term, the exposure and its taps' step in drawn pixels. */
+  readonly halation: { threshold: number; warm: number; exposure: number; tapStep: number };
+  /** The drawn frame's height, pixels, as the renderer part reads it from its engine's canvas; null before it is made. */
+  frameHeight: () => number | null;
+};
+
+/** What the measuring call answers: the values in force, the halation's threshold as a gain of their colour, its taps' step and the drawn frame's height in pixels, and the share of the card over the threshold through half the air's light. */
+export type HomeLightRead = HomeLightValues & { thresholdGain: number; tapStep: number; frameHeight: number | null; hot: number };
+
+/** A knob at the scene's own values, weighed against `look`'s halation as the engine draws it (`postChain.ts`, `postWgsl.ts`). */
+export function homeLightKnob(look: GameLook): HomeLightKnob {
+  const glow = glowParams(look.glow, look.weather.mist);
+  const reads = blurTaps(blurKernel(HALATION_KERNEL)).offsets.filter((o) => o > 0).sort((a, b) => a - b);
+  const tapStep = (((reads[reads.length - 1] as number) - (reads[0] as number)) / (reads.length - 1)) * (glow.radius / HALATION_RATIO);
+  return {
+    values: { ...HOME_LIGHT },
+    hot: HOME_HOT,
+    perMetre: HOME_SCALE_PER_M,
+    version: 0,
+    halation: { threshold: glow.threshold, warm: glow.warm, exposure: exposureUnder(look.weather, 0) * look.exposure, tapStep },
+    frameHeight: () => null,
+  };
+}
+
+/** The halation's threshold as a gain of a colour: its threshold over the colour's glow measure (its luminance, or its red over the rest by the warm term) times the exposure. */
+function thresholdGainOf(knob: HomeLightKnob, v: HomeLightValues): number {
+  const h = knob.halation;
+  const measure = Math.max(0.2126 * v.r + 0.7152 * v.g + 0.0722 * v.b, h.warm * Math.max(v.r - Math.max(v.g, v.b), 0));
+  return measure > 0 ? h.threshold / (measure * h.exposure) : Infinity;
+}
+
+/**
+ * The measuring call: with no `set`, the values in force; with one, any of its seven finite numbers taken (a colour channel and the gain
+ * 0 or more, the core and the halo over 0 and the core no wider than the halo, the span 0 or more; anything else left as it was), and the
+ * values then in force. The renderer part draws them on its next frame.
+ */
+export function homeLight(knob: HomeLightKnob, set?: Partial<HomeLightValues>): HomeLightRead {
+  if (set !== undefined && set !== null) {
+    const next = { ...knob.values };
+    const take = (key: keyof HomeLightValues, ok: (v: number) => boolean): void => {
+      const v = (set as Record<string, unknown>)[key];
+      if (typeof v === "number" && Number.isFinite(v) && ok(v)) next[key] = v;
+    };
+    take("r", (v) => v >= 0);
+    take("g", (v) => v >= 0);
+    take("b", (v) => v >= 0);
+    take("gain", (v) => v >= 0);
+    take("core", (v) => v > 0);
+    take("halo", (v) => v > 0);
+    take("minSpan", (v) => v >= 0);
+    if (next.core > next.halo) next.core = knob.values.core <= next.halo ? knob.values.core : next.halo;
+    if ((["r", "g", "b", "gain", "core", "halo"] as const).some((k) => next[k] !== knob.values[k])) knob.hot = homeHotShare(next, thresholdGainOf(knob, next));
+    knob.values = next;
+    knob.perMetre = knob.hot > 0 ? next.minSpan / (knob.hot * next.halo) : 0;
+    knob.version++;
+  }
+  const v = knob.values;
+  return { ...v, thresholdGain: thresholdGainOf(knob, v), tapStep: knob.halation.tapStep, frameHeight: knob.frameHeight(), hot: knob.hot };
+}
 
 /** The cards' place among the see-through draws: first of them, under the motes, since they lie beyond them all. */
 const GLOW_ORDER = SEE_THROUGH_ORDER.motes - 1;
@@ -67,7 +147,7 @@ export function placeMesh(mesh: Mesh, at: Placed): void {
 }
 
 /** `inner` (the town's part) with the creature, its glow and home's light added, placed each frame from `stage`. */
-export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>): TownPart {
+export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob: HomeLightKnob | null = null): TownPart {
   return (host) => {
     const town = inner(host);
     const made: Mesh[] = [];
@@ -76,6 +156,10 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>): Town
     let card: Mesh | null = null;
     let home: Mesh | null = null;
     let homeAt: Placed | null = null;
+    let maker: RenderMakeLate | null = null;
+    /** The knob's count the light was last drawn at, and the values its card was made with. */
+    let knobSeen = 0;
+    let homeMade: HomeLightValues = HOME_LIGHT;
     // What is shown, so a frame that changes nothing calls nothing.
     let creatureShown = false;
     let cardShown = false;
@@ -118,6 +202,39 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>): Town
       host.uploads.count("geometry", m.positions.byteLength + m.normals.byteLength + m.colors.byteLength + m.indices.byteLength, 4);
       host.uploads.made();
     };
+    const glowing = (make: RenderMakeLate, name: string, g: ReturnType<typeof localCard>, gain: number): Mesh => {
+      const mesh = createMeshFromData(make.engine, name, g.positions, g.normals, g.indices, undefined, undefined, undefined, g.colors);
+      const light = createPbrMaterial({
+        baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 1, alphaBlend: true, doubleSided: true, directIntensity: 0, environmentIntensity: 0,
+      });
+      light.plugins = [glowPlugin(gain), make.air()];
+      mesh.material = light;
+      mesh.renderOrder = GLOW_ORDER;
+      addToScene(make.scene, mesh);
+      made.push(mesh);
+      count(g);
+      return mesh;
+    };
+    /** Home's card for `v`: its halo across, its corners its colour and the falloff for its core, its material giving off its gain. */
+    const homeCard = (make: RenderMakeLate, v: HomeLightValues): Mesh => {
+      const edge = v.core / v.halo;
+      const shape: CardShape = v === HOME_LIGHT ? HOME_CARD : { width: v.halo, height: v.halo, rings: HOME_LAMP.rings, sides: HOME_LAMP.sides };
+      return glowing(make, COLD_HOME_MESH, localCard(shape, [v.r, v.g, v.b], 1, (q) => homeFalloffAt(q, edge)), v.gain);
+    };
+    /** The knob's values on the live light: a new card where its colour, size or gain moved, the old one gone. */
+    const retune = (k: HomeLightKnob): void => {
+      knobSeen = k.version;
+      const v = k.values;
+      if (home === null || maker === null || scene === null) return;
+      if ((["r", "g", "b", "gain", "core", "halo"] as const).every((key) => v[key] === homeMade[key])) return;
+      removeFromScene(scene, home);
+      disposeMeshGpu(home);
+      host.uploads.dropped();
+      made.splice(made.indexOf(home), 1);
+      homeMade = { ...v };
+      home = homeCard(maker, homeMade);
+      if (homeAt !== null) placeMesh(home, homeAt);
+    };
 
     const side: typeof town.side = {
       ...town.side,
@@ -139,27 +256,21 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>): Town
         made.push(body);
         count(c);
 
-        const glowing = (name: string, g: ReturnType<typeof localCard>, gain: number): Mesh => {
-          const mesh = createMeshFromData(make.engine, name, g.positions, g.normals, g.indices, undefined, undefined, undefined, g.colors);
-          const light = createPbrMaterial({
-            baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 1, alphaBlend: true, doubleSided: true, directIntensity: 0, environmentIntensity: 0,
-          });
-          light.plugins = [glowPlugin(gain), make.air()];
-          mesh.material = light;
-          mesh.renderOrder = GLOW_ORDER;
-          addToScene(make.scene, mesh);
-          made.push(mesh);
-          count(g);
-          return mesh;
-        };
-        card = glowing(COLD_GLOW_MESH, localCard(CARD, TINTS[COLD_GLOW.tint], COLD_GLOW.glow), CARD.brightness * Math.max(1, COLD_GLOW.glow));
+        maker = make;
+        card = glowing(make, COLD_GLOW_MESH, localCard(CARD, TINTS[COLD_GLOW.tint], COLD_GLOW.glow), CARD.brightness * Math.max(1, COLD_GLOW.glow));
         setMeshVisible(card, false);
 
         const h = homeFor(host.forest.seed);
         if (h !== null) {
-          home = glowing(COLD_HOME_MESH, localCard(HOME_CARD, HOME_LAMP.tint, 1, homeFalloff), HOME_LAMP.gain);
+          homeMade = knob === null ? HOME_LIGHT : knob.values;
+          home = homeCard(make, homeMade);
           homeAt = { x: h.porch.x, y: h.porch.y, z: h.porch.z, yaw: Math.atan2(h.front.x, h.front.z) };
           placeMesh(home, homeAt);
+        }
+        if (knob !== null) {
+          knobSeen = knob.version;
+          const canvas = (make.engine as { canvas?: { height?: number } }).canvas;
+          knob.frameHeight = () => (typeof canvas?.height === "number" ? canvas.height : null);
         }
         creatureShown = false;
         cardShown = false;
@@ -185,13 +296,15 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>): Town
           }
           cardShown = show(card, want, cardShown);
         }
+        // The measuring call's values, only on a frame after it was made.
+        if (knob !== null && knob.version !== knobSeen) retune(knob);
         if (home !== null && homeAt !== null) {
           // Turned to the eye, so it is a light from any side, and held to its least span on the screen (`homeScale`).
           const dx = stage.eye.x - homeAt.x;
           const dz = stage.eye.z - homeAt.z;
           homeAt.yaw = Math.atan2(dx, dz);
           placeMesh(home, homeAt);
-          const s = homeScale(Math.hypot(dx, dz));
+          const s = homeScaleAt(Math.hypot(dx, dz), knob === null ? HOME_SCALE_PER_M : knob.perMetre);
           if (home.scaling.x !== s) home.scaling.set(s, s, 1);
         }
       },
@@ -207,6 +320,9 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>): Town
         card = null;
         home = null;
         homeAt = null;
+        maker = null;
+        homeMade = HOME_LIGHT;
+        if (knob !== null) knob.frameHeight = () => null;
         scene = null;
         town.side.releaseBodies();
       },

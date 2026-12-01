@@ -14,6 +14,7 @@ import { CATCH_BLACK_MS, CATCH_STRIKE_MS } from "../../src/game/coldOpen/coldCat
 import type { ColdBeat } from "../../src/game/coldOpen/coldCues.js";
 import type { Beat, Director, DirectorInput } from "../../src/game/coldOpen/director.js";
 import { homeFor } from "../../src/game/coldOpen/home.js";
+import { homeLightKnob } from "../../src/game/coldOpen/creatureParts.js";
 import { COLD_DEBUG_DEV_ONLY, COLD_OPEN_NOT_PLAYING } from "../../src/game/words.js";
 import { answerColdOpen } from "../../src/game/coldOpen/coldOpenCommand.js";
 import { HAND_SWITCH } from "../../src/game/hand/handSwitch.js";
@@ -42,7 +43,7 @@ describe("the cold-open game", () => {
     expect(TITLE_LOOK.hour).toBe(18);
     expect(TITLE_LOOK.weather.rain).toBeGreaterThan(0);
     expect(COLD_TOWN).toEqual({ windowLight: TITLE_WINDOWS, look: TITLE_LOOK, people: false });
-    expect(code("game/coldOpen/coldGame.ts")).toContain("renderer: walkRenderer(creaturePartsWith(townPartsWith(COLD_TOWN), stage)),");
+    expect(code("game/coldOpen/coldGame.ts")).toContain("renderer: walkRenderer(creaturePartsWith(townPartsWith(COLD_TOWN), stage, light)),");
     // The town's part makes no people, outside or in the rooms, and no walkers, when asked for none; play's asks for them as before.
     expect(code("game/town/townParts.ts")).toContain("if (opts.people !== false) {");
     expect(code("game.ts")).toContain("renderer: walkRenderer(townParts),");
@@ -131,7 +132,7 @@ function scripted(at: Record<number, Beat[]> = {}) {
     force: () => "The omen, now.",
   };
   const heard: ColdBeat[] = [];
-  return { director, inputs, heard, scene: { director: () => director, listeners: [(b: ColdBeat) => void heard.push(b)] } };
+  return { director, inputs, heard, scene: { director: () => director, listeners: [(b: ColdBeat) => void heard.push(b)], light: homeLightKnob(TITLE_LOOK) } };
 }
 
 const state = (tick: number, players: Map<number, Walker> = new Map()): WalkState => ({ tick, players, nextEntityId: 1, rngSeed: 1, cars: [] });
@@ -334,7 +335,7 @@ describe("the cold-open side", () => {
   });
 
   it("puts __portAshtonCold up while its session runs, in a development build or under ?cmd=debug, and draws nothing with it", () => {
-    const g = globalThis as { __portAshtonCold?: { state(): Record<string, unknown> | null; next(): string } };
+    const g = globalThis as { __portAshtonCold?: { state(): Record<string, unknown> | null; next(): string; light(v?: object): Record<string, unknown> | null } };
     const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
     try {
       const { host, named } = fakeHost();
@@ -349,6 +350,9 @@ describe("the cold-open side", () => {
       expect(hook.state()).toMatchObject({ phase: "walk", played: 0, player: { x: 12, y: 1, z: -4, yaw: 0.7 }, eye: { x: 0, y: 1.6, z: 0 } });
       expect(hook.state()!.home).toEqual(homeFor(SEED)!.porch);
       expect(hook.next()).toBe("The omen, now.");
+      // The light's knob, the scene's own: its values as they stand.
+      expect(typeof hook.light).toBe("function");
+      expect(hook.light()).toMatchObject({ gain: 12, core: 4.8, halo: 14.4 });
       // Nothing on the screen, nothing in the console.
       expect(named("flash")).toEqual([]);
       expect(info).not.toHaveBeenCalled();

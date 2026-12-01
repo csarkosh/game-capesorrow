@@ -27,6 +27,8 @@ import type { GameSoundApi } from "../sound.js";
 import { createCatch } from "./coldCatch.js";
 import { coldDebug, installColdDebug } from "./coldDebug.js";
 import { MOTIF_PLAYED, type ColdBeat, type ColdBeatListener } from "./coldCues.js";
+import { homeLight, type HomeLightKnob } from "./creatureParts.js";
+import type { HomeLightValues } from "./glow.js";
 import { COLD_NEXT_COMMAND, COLD_STATE_COMMAND } from "./coldOpenCommand.js";
 import type { ColdOpenHooks } from "./coldOpen.js";
 import { stateLine, type Director, type DirectorView } from "./director.js";
@@ -51,6 +53,8 @@ export const FRAME_MAX = 0.1;
 export type ColdScene = {
   director(): Director;
   listeners: readonly ColdBeatListener[];
+  /** Home's light's knob, shared with the renderer part (`creatureParts.ts`), for the measuring hook's `light`. */
+  light?: HomeLightKnob;
 };
 
 /** The way home on foot the scene plans for world `seed` (`homeFor`), as the route's flat list of x and z, or null where there is no home: what the measuring hook reads. */
@@ -127,7 +131,16 @@ export function createColdOpenSide(
   };
   const debugOn = (): boolean => import.meta.env.DEV || host.debugOn;
   const unhook = debugOn()
-    ? installColdDebug(coldDebug({ director: () => director, player: () => player, eye: () => eye, home: () => homeFor(host.seed)?.porch ?? null, route: () => routeOf(host.seed) }))
+    ? installColdDebug(
+        coldDebug({
+          director: () => director,
+          player: () => player,
+          eye: () => eye,
+          home: () => homeFor(host.seed)?.porch ?? null,
+          route: () => routeOf(host.seed),
+          ...(scene.light === undefined ? {} : { light: (values?: Partial<HomeLightValues>) => homeLight(scene.light!, values) }),
+        }),
+      )
     : () => undefined;
   resetHand();
   resetWatch();

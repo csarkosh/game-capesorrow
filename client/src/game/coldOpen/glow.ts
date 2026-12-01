@@ -99,11 +99,45 @@ export const HOME_LAMP = Object.freeze({
 export const HOME_MIN_SPAN = 0.0832;
 export const HOME_HOT = 0.417;
 /** The scale per metre of distance that holds the hot part to `HOME_MIN_SPAN`: worked out once, so a frame's scale is a multiply. */
-const HOME_SCALE_PER_M = HOME_MIN_SPAN / (HOME_HOT * HOME_LAMP.halo);
+export const HOME_SCALE_PER_M = HOME_MIN_SPAN / (HOME_HOT * HOME_LAMP.halo);
 
 /** How much home's card is scaled, across and up, at `distance` metres from the eye: 1 where its plain hot part spans `HOME_MIN_SPAN` or more, else enough that it does. */
 export function homeScale(distance: number): number {
-  return Math.max(1, distance * HOME_SCALE_PER_M);
+  return homeScaleAt(distance, HOME_SCALE_PER_M);
+}
+
+/** The same at a scale per metre of its own (0 for no floor). */
+export function homeScaleAt(distance: number, perMetre: number): number {
+  return Math.max(1, distance * perMetre);
+}
+
+/**
+ * Home's light as the measuring call reads and sets it (`homeLight` in `creatureParts.ts`): its colour before the grade (`r`, `g`, `b`),
+ * its gain, its core's and halo's widths in metres, and its least span in radians (0 for none).
+ */
+export type HomeLightValues = { r: number; g: number; b: number; gain: number; core: number; halo: number; minSpan: number };
+
+/** Home's light as the scene draws it: `HOME_LAMP` and `HOME_MIN_SPAN`. */
+export const HOME_LIGHT: Readonly<HomeLightValues> = Object.freeze({
+  r: HOME_LAMP.tint[0],
+  g: HOME_LAMP.tint[1],
+  b: HOME_LAMP.tint[2],
+  gain: HOME_LAMP.gain,
+  core: HOME_LAMP.core,
+  halo: HOME_LAMP.halo,
+  minSpan: HOME_MIN_SPAN,
+});
+
+/**
+ * The share of a light's card's width over the glow's threshold through `through` of the air's light: where its gain times the falloff
+ * passes `thresholdGain`, the threshold as a gain of its colour. Measured once on a setting, never in a frame.
+ */
+export function homeHotShare(v: Pick<HomeLightValues, "gain" | "core" | "halo">, thresholdGain: number, through = 0.5): number {
+  const least = thresholdGain / (v.gain * through);
+  const edge = v.core / v.halo;
+  let q = 0;
+  while (q < 1 && homeFalloffAt(q + 1e-4, edge) > least) q += 1e-4;
+  return q;
 }
 
 /**
@@ -112,10 +146,14 @@ export function homeScale(distance: number): number {
  * nothing at the rim.
  */
 export function homeFalloff(q: number): number {
+  return homeFalloffAt(q, HOME_LAMP.core / HOME_LAMP.halo);
+}
+
+/** The same for a core whose edge is `edge` of the way to the card's rim (its core's width over its halo's). */
+export function homeFalloffAt(q: number, edge: number): number {
   const r = Math.min(1, Math.max(0, q));
   if (r >= 1) return 0;
   // The core: level to 0.7 of its edge, gone by 1.3 of it, a smooth step between.
-  const edge = HOME_LAMP.core / HOME_LAMP.halo;
   const t = Math.min(1, Math.max(0, (r - edge * 0.7) / (edge * 0.6)));
   const core = 1 - t * t * (3 - 2 * t);
   // The halo: a bell from the core's soft edge out, brought to nothing at the rim.

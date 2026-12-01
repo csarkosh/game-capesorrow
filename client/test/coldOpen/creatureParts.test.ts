@@ -12,20 +12,23 @@ import "../../src/terrain.js";
 
 type FakeMesh = {
   name: string;
+  colors: Float32Array;
+  material?: { plugins: { getCustomCode(stage: string): { CUSTOM_FRAGMENT_BEFORE_LIGHTS: string } | null }[] };
   position: { x: number; y: number; z: number; set(x: number, y: number, z: number): void };
   rotationQuaternion: { x: number; y: number; z: number; w: number };
   scaling: { x: number; y: number; z: number; set(x: number, y: number, z: number): void };
   positions: Float32Array;
 };
-const lite = vi.hoisted(() => ({ made: [] as FakeMesh[], visible: new Map<string, boolean>(), opacity: new Map<string, number>(), refuse: new Set<string>() }));
+const lite = vi.hoisted(() => ({ made: [] as FakeMesh[], visible: new Map<string, boolean>(), opacity: new Map<string, number>(), refuse: new Set<string>(), disposed: [] as unknown[] }));
 vi.mock("@babylonjs/lite", async (original) => {
   const real = await original<typeof import("@babylonjs/lite")>();
   return {
     ...real,
-    createMeshFromData: (_engine: unknown, name: string, positions: Float32Array) => {
+    createMeshFromData: (_engine: unknown, name: string, positions: Float32Array, _n: unknown, _i: unknown, _a: unknown, _b: unknown, _c: unknown, colors: Float32Array) => {
       const mesh: FakeMesh = {
         name,
         positions,
+        colors,
         position: { x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; } },
         rotationQuaternion: { x: 0, y: 0, z: 0, w: 1 },
         scaling: { x: 1, y: 1, z: 1, set(x: number, y: number, z: number) { this.x = x; this.y = y; this.z = z; } },
@@ -36,7 +39,7 @@ vi.mock("@babylonjs/lite", async (original) => {
     createPbrMaterial: () => ({ plugins: [] }),
     addToScene: () => undefined,
     removeFromScene: () => undefined,
-    disposeMeshGpu: () => undefined,
+    disposeMeshGpu: (mesh: unknown) => void lite.disposed.push(mesh),
     setMeshVisible: (mesh: FakeMesh, on: boolean) => void lite.visible.set(mesh.name, on),
     setMeshOpacity: (mesh: FakeMesh, a: number) => {
       // A material the renderer cannot fade, as Lite throws for one below 1.
@@ -52,7 +55,9 @@ const { COLD_TOWN } = await import("../../src/game/coldOpen/coldGame.js");
 const { COLD_CREATURE_MESH, COLD_GLOW_MESH, COLD_HOME_MESH, creaturePartsWith, yawQuaternion } = await import("../../src/game/coldOpen/creatureParts.js");
 const { emptyStage } = await import("../../src/game/coldOpen/director.js");
 const { homeFor } = await import("../../src/game/coldOpen/home.js");
-const { HOME_LAMP, homeScale } = await import("../../src/game/coldOpen/glow.js");
+const { HOME_HOT, HOME_LAMP, HOME_LIGHT, homeFalloffAt, homeHotShare, homeScale } = await import("../../src/game/coldOpen/glow.js");
+const { homeLight, homeLightKnob } = await import("../../src/game/coldOpen/creatureParts.js");
+const { TITLE_LOOK } = await import("../../src/titleLook.js");
 const { creatureGeometry, placeCreature } = await import("../../src/game/coldOpen/creature.js");
 
 const SEED = 20261121;
@@ -76,6 +81,7 @@ describe("the cold open's part of the renderer", () => {
     lite.made.length = 0;
     lite.visible.clear();
     lite.opacity.clear();
+    lite.disposed.length = 0;
   });
 
   it("makes the creature, its glow and home's light; play's town part makes none of them", () => {
@@ -165,6 +171,77 @@ describe("the cold open's part of the renderer", () => {
     expect(scales[0]).toBe(1);
     expect(scales[1]).toBeGreaterThan(1);
     expect(scales[3]! / scales[2]!).toBeCloseTo(400 / 250, 9);
+    side.releaseBodies();
+  }, timeLimit(120_000));
+
+  it("takes the measuring call's values on the live light: colour, size and gain by a new card, the span at once; the defaults untouched until called", () => {
+    const home = homeFor(SEED)!;
+    const at = (d: number) => ({ x: home.porch.x + home.front.x * d, y: home.porch.y, z: home.porch.z + home.front.z * d });
+    const latest = (): FakeMesh => lite.made.filter((m) => m.name === COLD_HOME_MESH).at(-1)!;
+    const across = (m: FakeMesh): number => {
+      let most = 0;
+      for (let i = 0; i < m.positions.length; i += 3) most = Math.max(most, Math.abs(m.positions[i] as number));
+      return 2 * most;
+    };
+    const gainOf = (m: FakeMesh): string => m.material!.plugins[0]!.getCustomCode("fragment")!.CUSTOM_FRAGMENT_BEFORE_LIGHTS;
+    // Without a knob, and with one never called: the same card, colours, gain and scale.
+    const plain = creaturePartsWith(townPartsWith(COLD_TOWN), { ...emptyStage(), eye: at(250) })(fakeHost());
+    plain.side.late(fakeMake);
+    plain.side.begin(frame, 1, 0, 1 / 60);
+    const before = latest();
+    const stage = { ...emptyStage(), eye: at(250) };
+    const knob = homeLightKnob(TITLE_LOOK);
+    const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage, knob)(fakeHost());
+    side.late(fakeMake);
+    side.begin(frame, 1, 0, 1 / 60);
+    const first = latest();
+    expect(first).not.toBe(before);
+    expect(Array.from(first.positions)).toEqual(Array.from(before.positions));
+    expect(Array.from(first.colors)).toEqual(Array.from(before.colors));
+    expect(gainOf(first)).toBe(gainOf(before));
+    expect(gainOf(first)).toContain(`baseColor*${HOME_LAMP.gain}.0`);
+    expect(first.scaling.x).toBeCloseTo(homeScale(250), 9);
+    expect(first.scaling.x).toBe(before.scaling.x);
+    expect(homeLight(knob)).toMatchObject(HOME_LIGHT);
+    plain.side.releaseBodies();
+
+    // The span alone: no new card, the scale at once (0 for none).
+    homeLight(knob, { minSpan: 0 });
+    side.begin(frame, 1, 0, 1 / 60);
+    expect(latest()).toBe(first);
+    expect(first.scaling.x).toBe(1);
+    homeLight(knob, { minSpan: 0.12 });
+    side.begin(frame, 1, 0, 1 / 60);
+    expect(first.scaling.x).toBeCloseTo((250 * 0.12) / (HOME_HOT * HOME_LAMP.halo), 6);
+
+    // The colour: a new card whose corners carry it, the old one gone, at the same place.
+    const made = lite.made.length;
+    homeLight(knob, { r: 1, g: 0.8, b: 0.3 });
+    side.begin(frame, 1, 0, 1 / 60);
+    expect(lite.made.length).toBe(made + 1);
+    const tinted = latest();
+    expect(lite.disposed).toContain(first);
+    expect(Array.from(tinted.colors.slice(0, 3)).map((v) => Number(v.toFixed(6)))).toEqual([1, 0.8, 0.3]);
+    expect([tinted.position.x, tinted.position.y, tinted.position.z]).toEqual([home.porch.x, home.porch.y, home.porch.z]);
+    expect(lite.visible.get(COLD_HOME_MESH)).not.toBe(false);
+
+    // The gain: a new card whose material gives off its colour times it.
+    homeLight(knob, { gain: 7.5 });
+    side.begin(frame, 1, 0, 1 / 60);
+    expect(gainOf(latest())).toContain("baseColor*7.5;");
+
+    // The core and the halo: a card the halo's width across, its core's edge where the falloff puts it; the span's scale from the new
+    // hot part (`homeHotShare` of the values now in force).
+    homeLight(knob, { core: 3, halo: 12 });
+    side.begin(frame, 1, 0, 1 / 60);
+    const sized = latest();
+    expect(across(sized)).toBeCloseTo(12, 5);
+    // The first ring's corners, a ring's share of the way out (`HOME_LAMP.rings`): the falloff at that core's edge.
+    const ring = 1 / HOME_LAMP.rings;
+    expect(sized.colors[4 * 1 + 3]).toBeCloseTo(homeFalloffAt(ring, 3 / 12), 6);
+    const v = homeLight(knob);
+    expect(v).toMatchObject({ r: 1, g: 0.8, b: 0.3, gain: 7.5, core: 3, halo: 12, minSpan: 0.12 });
+    expect(sized.scaling.x).toBeCloseTo(Math.max(1, (250 * 0.12) / (homeHotShare(v, v.thresholdGain) * 12)), 6);
     side.releaseBodies();
   }, timeLimit(120_000));
 

@@ -1388,7 +1388,14 @@ the same town. The code is `client/src/game/coldOpen/`.
   latest appearance arrived in view, and whether it withdrew) with the player's place and facing, the eye and home's
   light, as a plain copy; `next()`, what `coldnext` does, returning its line; and `route()`, the way home on foot from the scene's start as the scene plans it
   (`homeFor`'s route), points `{x, z}` in walking order from the bar's door to the porch, a copy, or none where there is no
-  home. None of them shows anything.
+  home; and `light(values?)`, home's light to tune on the screen (`homeLight` in `creatureParts.ts`, a knob made once per
+  game in `coldGame.ts` as the stage is): with nothing, its values in force; with an object, any of `r`, `g`, `b` (its
+  colour before the grade), `gain`, `core`, `halo` (metres) and `minSpan` (radians, 0 for none) set, drawn from the next
+  frame, and the values then in force; with them `thresholdGain` (the look's halation threshold as a gain of that colour),
+  `tapStep` (the halation blur's step, drawn pixels), `frameHeight` (the drawn frame's, pixels) and `hot` (the card's share
+  over the threshold). A colour, a gain or a size makes the card again (its corners hold the colour and the falloff, its
+  width the halo, its material's shader the gain); a span is the frame's scale at once. None of them shows anything else,
+  and the scene's light is as `HOME_LAMP` has it until `light` is handed values.
 - **The console's `coldopen`** plays it again, alone, whether or not it was seen, in a development build or under
   `?cmd=debug` (`coldOpenCommand.ts`, answered by `walkSide` in every session). It is never written to the address, and
   one written there by hand is ignored: it is answered only once the session has had a frame.

@@ -4,6 +4,9 @@ import { COLD_DEBUG_GLOBAL, coldDebug, installColdDebug } from "../../src/game/c
 import { DIRECTOR, createDirector, stateLine } from "../../src/game/coldOpen/director.js";
 import { skylineOf } from "../../src/game/coldOpen/skyline.js";
 import { homeFor } from "../../src/game/coldOpen/home.js";
+import { homeLight, homeLightKnob } from "../../src/game/coldOpen/creatureParts.js";
+import { HOME_LIGHT } from "../../src/game/coldOpen/glow.js";
+import { TITLE_LOOK } from "../../src/titleLook.js";
 import { routeOf } from "../../src/game/coldOpen/coldSide.js";
 import { fixtureTown } from "./fixtureTown.js";
 
@@ -94,6 +97,34 @@ describe("the cold open's measuring hook", () => {
     expect(route.flatMap((p) => [p.x, p.z])).toEqual(home.route.pts);
     expect(Math.hypot(route[0]!.x - home.start.x, route[0]!.z - home.start.z)).toBeLessThan(20);
     expect(Math.hypot(route.at(-1)!.x - home.porch.x, route.at(-1)!.z - home.porch.z)).toBeLessThan(20);
+  });
+
+  it("reads and sets home's light by light(): the values in force, and the halation's threshold as a gain, its taps' step and the drawn frame's height", () => {
+    const knob = homeLightKnob(TITLE_LOOK);
+    let height: number | null = null;
+    knob.frameHeight = () => height;
+    const hook = coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null, light: (v) => homeLight(knob, v) });
+    const read = hook.light()!;
+    expect(read).toMatchObject(HOME_LIGHT);
+    expect(HOME_LIGHT).toEqual({ r: 1, g: 0.4, b: 0, gain: 12, core: 4.8, halo: 14.4, minSpan: 0.0832 });
+    // The look's glow threshold (0.5) over this colour's glow measure (red over the rest, 0.6) and the exposure (1.0906).
+    expect(read.thresholdGain).toBeCloseTo(0.5 / (0.6 * 1.090625), 6);
+    expect(read.tapStep).toBeCloseTo(23.8, 1);
+    expect(read.frameHeight).toBeNull();
+    height = 626;
+    expect(hook.light()!.frameHeight).toBe(626);
+    // Set: any of the seven, the rest kept; what is not a finite number of its kind is not taken.
+    const set = hook.light({ gain: 8, minSpan: 0, core: -1, halo: Number.NaN, bogus: 3 } as never)!;
+    expect(set).toMatchObject({ ...HOME_LIGHT, gain: 8, minSpan: 0 });
+    expect("bogus" in set).toBe(false);
+    // A copy: what a tool does to it reaches nothing.
+    set.gain = 99;
+    expect(hook.light()!.gain).toBe(8);
+    // The threshold as a gain follows the colour.
+    expect(hook.light({ r: 1, g: 1, b: 1 })!.thresholdGain).toBeCloseTo(0.5 / 1.090625, 6);
+    expect(JSON.parse(JSON.stringify(hook.light()))).toEqual(hook.light());
+    // Without a light to set (play's part, or none made yet), it answers null.
+    expect(coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null }).light()).toBeNull();
   });
 
   it("is put where a tool looks for it, and taken away only by the one that put it", () => {

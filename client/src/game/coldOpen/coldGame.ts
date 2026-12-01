@@ -19,7 +19,7 @@ import type { ColdOpenHooks } from "./coldOpen.js";
 import { createColdOpenSide } from "./coldSide.js";
 import { directorTown } from "./coldTown.js";
 import { COLD_WALK, coldStart, createColdWorld } from "./coldWorld.js";
-import { creaturePartsWith } from "./creatureParts.js";
+import { creaturePartsWith, homeLightKnob } from "./creatureParts.js";
 import { DIRECTOR, createDirector, emptyStage } from "./director.js";
 import { homeFor } from "./home.js";
 
@@ -28,15 +28,18 @@ export const COLD_TOWN: Parameters<typeof townPartsWith>[0] = { windowLight: TIT
 
 export function coldOpenGame(hooks: ColdOpenHooks): typeof EMPTY_GAME {
   const stage = emptyStage();
+  /** Home's light's knob for the measuring hook, which the renderer part draws from: one for the game's life, as the stage is. */
+  const light = homeLightKnob(TITLE_LOOK);
   return {
     ...EMPTY_GAME,
     look: TITLE_LOOK,
     startOf: (seed) => coldStart(seed),
-    renderer: walkRenderer(creaturePartsWith(townPartsWith(COLD_TOWN), stage)),
+    renderer: walkRenderer(creaturePartsWith(townPartsWith(COLD_TOWN), stage, light)),
     side: (host) =>
       createColdOpenSide(host, walkSide(host, true), hooks, {
         director: () => createDirector(directorTown(host.seed, walkGround(host.seed)), DIRECTOR, stage, homeFor(host.seed)?.porch ?? null),
         listeners: [motifCues(host.ambient)],
+        light,
       }),
     host: (_level, _seed, clock, o) => createHostSession(COLD_WALK, createColdWorld(o.forest, true), clock, { levelId: o.forest.levelId, hostPeerId: o.hostPeerId }),
     join: (_level, _seed, transport, clock, o) => createClientSession(COLD_WALK, createColdWorld(o.forest, false), transport, clock, { expectedLevelId: o.expectedLevelId }),

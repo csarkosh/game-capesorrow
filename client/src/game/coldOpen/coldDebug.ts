@@ -1,8 +1,8 @@
 /**
- * What a measuring tool may read of the cold open, and the one thing it may do (`globalThis.__portAshtonCold`, as the car's
+ * What a measuring tool may read of the cold open, and the two things it may do (`globalThis.__portAshtonCold`, as the car's
  * `__portAshtonCar` and the map's `__capeMap` are): put up by the cold open's side while its session runs, and only where the console's
  * `coldstate` and `coldnext` are answered (a development build, or `?cmd=debug`). It draws nothing and changes nothing but what `next`
- * brings.
+ * brings and what `light` is handed.
  *
  * - `state()`: the director's state as `coldstate` prints it (with the figure's fade, `fade`; whether the latest appearance arrived in view
  *   out of the murk, `inView`; and whether it withdrew, `withdrew`), with the player's place and facing, the eye, and home's light; every
@@ -10,7 +10,15 @@
  * - `next()`: what `coldnext` does (the next beat as soon as its rules let it), returning its line, with nothing shown on the screen.
  * - `route()`: the way home on foot from the scene's start, as the scene plans it (`homeFor`'s route, `planRoute` on the map's street
  *   graph): points in walking order, the bar's door first and the porch last, a copy each time; none where there is no home.
+ * - `light(values?)`: home's light, to tune it on the screen. With nothing, its values in force; with an object, any of `r`, `g`, `b`
+ *   (its colour before the grade), `gain`, `core` and `halo` (metres) and `minSpan` (its least span, radians, 0 for none) set on the live
+ *   light from the next frame, and the values then in force. With them, read against: `thresholdGain` (the look's halation threshold
+ *   as a gain of the present colour), `tapStep` (the halation blur's step between taps, drawn pixels), `frameHeight` (the drawn frame's
+ *   height, pixels) and `hot` (the card's share over the threshold through half the air's light). A copy each time; null where the
+ *   scene has no light to tune (`homeLight` in `creatureParts.ts`, which says what makes the card again).
  */
+import type { HomeLightRead } from "./creatureParts.js";
+import type { HomeLightValues } from "./glow.js";
 import { stateLine, type Director, type DirectorState } from "./director.js";
 
 /** The global's name, the one place it is written. */
@@ -25,6 +33,7 @@ export type ColdDebug = {
   state(): ColdSeen | null;
   next(): string;
   route(): { x: number; z: number }[];
+  light(values?: Partial<HomeLightValues>): HomeLightRead | null;
 };
 
 /** What the answers are built from: the side's director (null before its first frame with a player), the player and the eye as the last frame had them, and home's light. */
@@ -35,6 +44,8 @@ export type ColdDebugSource = {
   home(): Point | null;
   /** The way home on foot as the route's flat list of x and z, or null where there is no home. */
   route(): readonly number[] | null;
+  /** Home's light's knob, read or set (`homeLight`); absent where the scene has none. */
+  light?(values?: Partial<HomeLightValues>): HomeLightRead;
 };
 
 export function coldDebug(source: ColdDebugSource): ColdDebug {
@@ -56,6 +67,10 @@ export function coldDebug(source: ColdDebugSource): ColdDebug {
       const out: { x: number; z: number }[] = [];
       if (pts !== null) for (let i = 0; i + 1 < pts.length; i += 2) out.push({ x: pts[i] as number, z: pts[i + 1] as number });
       return out;
+    },
+    light(values) {
+      if (source.light === undefined) return null;
+      return { ...source.light(values) };
     },
   };
 }
