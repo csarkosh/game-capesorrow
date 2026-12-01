@@ -388,7 +388,10 @@ describe("the car's half of a session", () => {
 
     it("thuds when a moving car comes to touch a thing that gives way, once, louder the faster it goes, and not for a car that stands on it", () => {
       // With no world handed in, the town is the state's own seed's (1, in these states).
-      const sign = knockablesFor(1).list.find((k) => k.kind === "stop") as Knockable;
+      // (A stop sign that stands alone: nothing else that gives way within 12 m of it, so that the car's path to it, over it and on past it touches it and nothing else. Where a street's corner has a trash can, a newspaper box or a second sign by it, a car that comes to the sign touches that as well and two thuds are right.)
+      const all = knockablesFor(1).list;
+      const sign = all.find((k) => k.kind === "stop" && all.every((o) => o === k || Math.hypot(o.x - k.x, o.z - k.z) > 12)) as Knockable;
+      expect(sign, "a stop sign that stands alone in the town of seed 1").toBeDefined();
       const { host, said } = pageHost(false);
       const side = createCapeSide(host, WALK_SIDE);
       const me = walker(sign.x, sign.z);
