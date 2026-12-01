@@ -6,7 +6,8 @@ import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { coldStart } from "../../src/game/coldOpen/coldWorld.js";
 import { HOME_LAMP, homeFalloff } from "../../src/game/coldOpen/glow.js";
 import {
-  FACE_ALONG, HALO, HOME_AIM, HOME_FALLBACKS, HOME_FAR, HOME_NEAR, PORCH_LIFT, PORCH_OUT, WINDOW_BELOW_EAVE, WINDOW_OUT, homeFor, pickHome, pointAlong, type HomeCandidate,
+  FACE_ALONG, HALO, HOME_AIM, HOME_FALLBACKS, HOME_FAR, HOME_NEAR, HOME_RULES, PORCH_LIFT, PORCH_OUT, SIGHT_REACH, WINDOW_BELOW_EAVE, WINDOW_OUT, homeFor, pickHome, pointAlong,
+  type HomeCandidate,
 } from "../../src/game/coldOpen/home.js";
 import { eaveOf, sightBlocked, townSkyline } from "../../src/game/coldOpen/skyline.js";
 import { mapDataFor } from "../../src/game/map/mapData.js";
@@ -23,7 +24,7 @@ import { TITLE_LOOK, TITLE_WINDOWS } from "../../src/titleLook.js";
 const SEEDS = [20261121, 1, 6];
 
 describe("home", () => {
-  it("is an open house a few hundred metres from the bar's door along the streets, its light at its front door or an upper window", () => {
+  it("is an open house whose light is in sight within the reach, else in sight beyond it, else hidden in the old span; its light at its front door or an upper window", () => {
     for (const seed of SEEDS) {
       const ground = walkGround(seed);
       const home = homeFor(seed)!;
@@ -32,9 +33,17 @@ describe("home", () => {
       expect([b.kind, b.state]).toEqual(["house", "open"]);
       const door = arriveOut(roomOf(seed, 1) as InsideRoom);
       const [length] = routeLengths(graphFor(mapDataFor(seed)), "foot", door.x, door.z, [home.porch]);
-      // In the span, or in one of the nearer spans it falls back to.
-      const spans = [[HOME_NEAR, HOME_FAR] as const, ...HOME_FALLBACKS];
-      expect(spans.some(([near, far]) => length! >= near && length! <= far), `seed ${seed}: ${length} m`).toBe(true);
+      const straight = Math.hypot(home.porch.x - door.x, home.porch.z - door.z);
+      // The rule that chose it holds of it: in sight and within the reach in a straight line; in sight and beyond it; or hidden, in the
+      // old span along the streets or one of the nearer spans.
+      expect(HOME_RULES, `seed ${seed}`).toContain(home.rule);
+      expect(home.seen, `seed ${seed}`).toBe(home.rule !== "hidden");
+      if (home.rule === "within") expect(straight, `seed ${seed}`).toBeLessThanOrEqual(SIGHT_REACH);
+      else if (home.rule === "beyond") expect(straight, `seed ${seed}`).toBeGreaterThan(SIGHT_REACH);
+      else {
+        const spans = [[HOME_NEAR, HOME_FAR] as const, ...HOME_FALLBACKS];
+        expect(spans.some(([near, far]) => length! >= near && length! <= far), `seed ${seed}: ${length} m`).toBe(true);
+      }
       // The light stands at the house's front, over the ground there: at the porch, or under the eave at an upper window.
       const out = home.light === "porch" ? PORCH_OUT : WINDOW_OUT;
       if (home.light === "porch") expect(home.porch.y).toBeCloseTo(ground.heightAt(home.porch.x, home.porch.z) + PORCH_LIFT, 6);
@@ -60,36 +69,47 @@ describe("home", () => {
     }
   }, timeLimit(240_000));
 
-  it("is 300 to 700 m off along the streets, nearest 500 m, with its light in sight first; nearer spans only where that span has none in sight", () => {
+  it("is the furthest in a straight line whose light is in sight within the reach; else the nearest in sight beyond it; else a hidden one in the old span; else none", () => {
+    expect(SIGHT_REACH).toBe(260);
+    // The fallbacks, in their order.
+    expect(HOME_RULES).toEqual(["within", "beyond", "hidden"]);
+    // The old span and its aim, read now only by the hidden fallback.
     expect([HOME_NEAR, HOME_FAR, HOME_AIM]).toEqual([300, 700, 500]);
     expect(HOME_FALLBACKS).toEqual([[180, 420], [120, 600]]);
-    const c = (length: number, seen: boolean, straight = length, window = false): HomeCandidate => ({ length, straight, seen, window });
-    // In sight first, whatever the length; among those in the span, the one nearest 500 m.
-    expect(pickHome([c(500, false), c(560, true), c(380, true)])).toBe(1);
-    expect(pickHome([c(320, true), c(480, true), c(690, true)])).toBe(1);
-    // Nearest 500 m along the streets, and most nearly straight: a 520 m way round a block loses to a straight 560 m one.
-    expect(pickHome([c(520, true, 300), c(560, true)])).toBe(1);
-    // A light at a window costs a little against one at the porch.
-    expect(pickHome([c(500, true, 500, true), c(540, true)])).toBe(1);
-    // None in sight in the span: the nearer spans, in sight, before any hidden one in the span.
-    expect(pickHome([c(500, false), c(250, true)])).toBe(1);
-    expect(pickHome([c(500, false), c(150, true)])).toBe(1);
-    expect(pickHome([c(500, false), c(250, false)])).toBe(0);
-    // Nothing in any span: no home.
-    expect(pickHome([c(90, true), c(900, true)])).toBe(-1);
-    expect(pickHome([])).toBe(-1);
+    const c = (straight: number, seen: boolean, length = straight): HomeCandidate => ({ length, straight, seen });
+    // In sight within the reach: the furthest in a straight line, the reach itself included.
+    expect(pickHome([c(120, true), c(241, true), c(200, true)])).toEqual({ index: 1, rule: "within" });
+    expect(pickHome([c(200, true), c(260, true)])).toEqual({ index: 1, rule: "within" });
+    // Before any in sight beyond the reach and any hidden one, however near.
+    expect(pickHome([c(360, true), c(500, false), c(150, true)])).toEqual({ index: 2, rule: "within" });
+    expect(pickHome([c(500, false), c(90, true)])).toEqual({ index: 1, rule: "within" });
+    // The way's length does not steer it: a long way round to the furthest still wins.
+    expect(pickHome([c(230, true, 240), c(240, true, 600)])).toEqual({ index: 1, rule: "within" });
+    // Ties in a straight line go to the shorter way, then to the first house.
+    expect(pickHome([c(200, true, 320), c(200, true, 250), c(200, true, 250)])).toEqual({ index: 1, rule: "within" });
+    // None in sight within the reach: the nearest in sight beyond it, however far, before any hidden one.
+    expect(pickHome([c(500, false), c(900, true), c(380, true)])).toEqual({ index: 2, rule: "beyond" });
+    expect(pickHome([c(500, false), c(1200, true)])).toEqual({ index: 1, rule: "beyond" });
+    expect(pickHome([c(261, true, 900), c(261, true, 400)])).toEqual({ index: 1, rule: "beyond" });
+    // None in sight: a hidden one in the old span, nearest 500 m along the streets and most nearly straight; then the nearer spans.
+    expect(pickHome([c(500, false), c(250, false)])).toEqual({ index: 0, rule: "hidden" });
+    expect(pickHome([c(320, false), c(480, false), c(690, false)])).toEqual({ index: 1, rule: "hidden" });
+    expect(pickHome([c(300, false, 520), c(560, false)])).toEqual({ index: 1, rule: "hidden" });
+    expect(pickHome([c(150, false, 250)])).toEqual({ index: 0, rule: "hidden" });
+    // Nothing in sight, and nothing hidden in any span: no home.
+    expect(pickHome([c(90, false), c(900, false)])).toBeNull();
+    expect(pickHome([])).toBeNull();
   });
 
-  it("is in sight from the start on the game's seed, 300 to 700 m off: the light up the street the player faces", () => {
+  it("is in sight from the start on the game's seed, within the reach: the light up the street the player faces", () => {
     const seed = SEEDS[0]!;
     const ground = walkGround(seed);
     const home = homeFor(seed)!;
     const sky = townSkyline(seed, ground);
     const s = home.start;
     expect(home.seen).toBe(true);
-    const [length] = routeLengths(graphFor(mapDataFor(seed)), "foot", s.x, s.z, [home.porch]);
-    expect(length).toBeGreaterThanOrEqual(HOME_NEAR);
-    expect(length).toBeLessThanOrEqual(HOME_FAR);
+    expect(home.rule).toBe("within");
+    expect(Math.hypot(home.porch.x - s.x, home.porch.z - s.z)).toBeLessThanOrEqual(SIGHT_REACH);
     // From the door or the middle of the street beside it, to the lamp or its glow over it.
     const mid = snapTo(graphFor(mapDataFor(seed)), "foot", s.x, s.z)!;
     const clear = [s, mid].some((e) => [0, HALO].some((up) => !sightBlocked(sky, e.x, ground.heightAt(e.x, e.z) + 1.6, e.z, home.porch.x, home.porch.y + up, home.porch.z)));

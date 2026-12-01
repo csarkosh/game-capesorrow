@@ -1,7 +1,7 @@
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
-import { HALO, HOME_FAR, HOME_NEAR, homeFor } from "../../src/game/coldOpen/home.js";
+import { HALO, SIGHT_REACH, homeFor } from "../../src/game/coldOpen/home.js";
 import { sightBlocked, townSkyline } from "../../src/game/coldOpen/skyline.js";
 import { mapDataFor } from "../../src/game/map/mapData.js";
 import { graphFor, routeLengths, snapTo } from "../../src/game/map/mapRoute.js";
@@ -9,33 +9,33 @@ import { walkGround } from "../../src/sim/car/start.js";
 
 /**
  * Home's light in sight from the start, counted over the first 24 world seeds (a Play draws a new town each time): the arrival is "far up
- * the street, a lit porch light", and with no words on the screen a light that cannot be seen gives the walk no goal. The count is pinned
- * as a floor, and how many of those are 300 to 700 m off along the streets; `HOME_SIGHT_TABLE=1` prints each town's line (in sight or
- * not, how far along the streets, where the light stands).
+ * the street, a lit porch light", and with no words on the screen a light that cannot be seen gives the walk no goal. The skyline's test
+ * knows the buildings only, not the trees, the ground or the fog, so a light further than `SIGHT_REACH` in a straight line may pass it and
+ * still not be seen. Pinned as floors: how many towns have a home in sight within the reach, and how many in sight at all;
+ * `HOME_SIGHT_TABLE=1` prints each town's line (the rule that chose it, in sight or not, how far in a straight line and along the
+ * streets, where the light stands).
  */
 
 const SEEDS = Array.from({ length: 24 }, (_, i) => i + 1);
 /**
- * The towns of the 24 whose light is in sight from the start, at least: what the choice reaches, pinned. The five that miss (5, 6, 8,
- * 16 and 22) have no house whose porch or upper window is in sight from the bar's door within 700 m along the streets: the downtown's
- * fronts close the view (seed 16's first houses in sight are over a kilometre off); each of them has a hidden home 460 to 540 m off.
+ * The towns of the 24 whose home's light is in sight from the start within the reach, at least: what the choice reaches, pinned. The five
+ * that miss: seed 1's nearest light in sight is 455 m off in a straight line, beyond the reach; seeds 5, 6, 8 and 22 have no house whose
+ * porch or upper window is in sight from the bar's door at all (the downtown's fronts close the view), and take a hidden one 460 to 540 m
+ * off along the streets.
  */
-const IN_SIGHT_FLOOR = 19;
-/**
- * Of those, the towns whose light in sight is in the span, 300 to 700 m along the streets, at least. The other six (3, 4, 10, 12, 17 and
- * 23) have none in sight in the span, and take one in sight 140 to 270 m off, in the nearer spans.
- */
-const IN_SPAN_FLOOR = 13;
+const WITHIN_FLOOR = 19;
+/** The towns of the 24 whose home's light is in sight from the start at all (within the reach or beyond it), at least: 19 and seed 1. */
+const IN_SIGHT_FLOOR = 20;
 
 describe("home's light from the start", () => {
-  it(`is in sight from the bar's door in ${IN_SIGHT_FLOOR} towns of 24 or more, ${IN_SPAN_FLOOR} or more of them 300 to 700 m off`, () => {
+  it(`is in sight from the bar's door within ${SIGHT_REACH} m in ${WITHIN_FLOOR} towns of 24 or more, and in sight at all in ${IN_SIGHT_FLOOR} or more`, () => {
     const lines: string[] = [];
     let inSight = 0;
-    let inSpan = 0;
+    let within = 0;
     for (const seed of SEEDS) {
       const home = homeFor(seed);
       if (home === null) {
-        lines.push(`${seed}: no home`);
+        lines.push(`| ${seed} | no home | | | | |`);
         continue;
       }
       const ground = walkGround(seed);
@@ -46,13 +46,17 @@ describe("home's light from the start", () => {
       const mid = snapTo(g, "foot", s.x, s.z)!;
       const clear = [s, mid].some((e) => [0, HALO].some((up) => !sightBlocked(sky, e.x, ground.heightAt(e.x, e.z) + 1.6, e.z, home.porch.x, home.porch.y + up, home.porch.z)));
       expect(home.seen, `seed ${seed}`).toBe(clear);
+      const straight = Math.hypot(home.porch.x - s.x, home.porch.z - s.z);
       if (clear) inSight++;
+      if (clear && straight <= SIGHT_REACH) within++;
+      expect(home.rule === "within", `seed ${seed}`).toBe(clear && straight <= SIGHT_REACH);
       const [along] = routeLengths(g, "foot", s.x, s.z, [home.porch]);
-      if (clear && along! >= HOME_NEAR && along! <= HOME_FAR) inSpan++;
-      lines.push(`${seed}: ${clear ? "in sight" : "hidden"}, ${Math.round(along!)} m along the streets (${Math.round(Math.hypot(home.porch.x - s.x, home.porch.z - s.z))} m straight), at the ${home.light} of house #${home.building}, ${(home.porch.y - ground.heightAt(home.porch.x, home.porch.z)).toFixed(1)} m up`);
+      lines.push(`| ${seed} | ${home.rule} | ${clear ? "in sight" : "hidden"} | ${Math.round(straight)} m | ${Math.round(along!)} m | ${home.light} of house #${home.building}, ${(home.porch.y - ground.heightAt(home.porch.x, home.porch.z)).toFixed(1)} m up |`);
     }
-    if (process.env.HOME_SIGHT_TABLE) console.info(`home in sight from the start: ${inSight} of ${SEEDS.length}, ${inSpan} of them in the span\n${lines.join("\n")}`);
+    if (process.env.HOME_SIGHT_TABLE) {
+      console.info(`home in sight from the start within ${SIGHT_REACH} m: ${within} of ${SEEDS.length}; in sight at all: ${inSight}\n| Seed | Rule | Light | Straight | Along the streets | Where |\n|---|---|---|---|---|---|\n${lines.join("\n")}`);
+    }
+    expect(within).toBeGreaterThanOrEqual(WITHIN_FLOOR);
     expect(inSight).toBeGreaterThanOrEqual(IN_SIGHT_FLOOR);
-    expect(inSpan).toBeGreaterThanOrEqual(IN_SPAN_FLOOR);
   }, timeLimit(600_000));
 });

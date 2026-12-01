@@ -295,11 +295,13 @@ describe("the scene on the game's town, at play's pace", () => {
       // One placing's lines of sight stay bounded.
       expect(w.mostCalls, name).toBeLessThanOrEqual(DIRECTOR.sights + 2 * 9);
     }
-    // Sightings, as this town gives them: three to every walker who moves (the third, at 1:21, sighted up the street by those who
-    // have turned round at the porch, or by the runner on his way back). One who stands at the start looking up the street sights the
-    // first, out of the murk, and never loses it: it never moves while seen, and is gone only once lost (unseen 1.5 s), so it stands
-    // under their eyes to the hard cap.
-    const floor: Record<Walker, number> = { stare: 3, glance: 3, run: 3, stand: 1, charge: 3 };
+    // Sightings, as this town gives them, home 273 m off along the streets (under a minute at the walk): three to the glancer, the
+    // runner and the one who walks at it (the third, at about 1:23, sighted up the street by those who have turned round at the porch,
+    // or by the runner on his way back). Two to the one who walks home never looking away: at the porch by 0:52, they turn round at
+    // 0:55 as the second arrives up the street in front of them, and, never looking away, never lose it, so it stands to the lull as the
+    // first does for one who stands. One who stands at the start looking up the street sights the first, out of the murk, and never
+    // loses it: it never moves while seen, and is gone only once lost (unseen 1.5 s), so it stands under their eyes to the hard cap.
+    const floor: Record<Walker, number> = { stare: 2, glance: 3, run: 3, stand: 1, charge: 3 };
     for (const { who, w } of walks) expect(w.first.size, `${WHO[who]} sights`).toBeGreaterThanOrEqual(floor[who]);
   }, timeLimit(240_000));
 });
