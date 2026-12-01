@@ -401,6 +401,37 @@ describe("the cold-open side", () => {
     play.dispose();
   });
 
+  it("tells its catch whether the player prefers reduced motion, and plays the same scene either way", () => {
+    expect(code("game/coldOpen/coldSide.ts")).toMatch(/reducedMotion: prefersReducedMotion/);
+    const playedWith = (reduced: boolean) => {
+      vi.useFakeTimers();
+      vi.stubGlobal("matchMedia", () => ({ matches: reduced }));
+      try {
+        const h = hooks();
+        const { host, calls } = fakeHost();
+        const s = scripted({ 1: [{ kind: "catch", why: "turned", x: 5, z: 6 }] });
+        const side = createColdOpenSide(host as never, WALK_SIDE, h, s.scene);
+        const players = new Map([[1, walker()]]);
+        side.atRest();
+        for (let i = 0; i < 3; i++) {
+          side.beforeSync(undefined as never, state(i, players), 1, 1 / 60);
+          side.afterSync(undefined as never, state(i, players), 1, walker(), null);
+        }
+        vi.advanceTimersByTime(CATCH_STRIKE_MS + CATCH_BLACK_MS);
+        const kinds = s.heard.map((b) => b.kind);
+        side.dispose();
+        return { kinds, calls: calls.map((c) => `${c.name}:${JSON.stringify(c.args)}`), end: h.end.mock.calls.length };
+      } finally {
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+      }
+    };
+    const on = playedWith(true);
+    expect(on.kinds).toEqual(["catch", "sting"]);
+    expect(on.end).toBe(1);
+    expect(on).toEqual(playedWith(false));
+  });
+
   it("ends the scene, with no catch and no flag, on the first frame a party is there", () => {
     const h = hooks();
     const { host, named } = fakeHost();

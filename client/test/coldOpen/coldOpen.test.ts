@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { asHtml, installStandInDom } from "@csarkosh/engine/testing/standInDom";
 import type { PointerHold } from "../../src/game/opening/opening.js";
-import { CATCH_BLACK_MS, CATCH_STRIKE_MS, createCatch } from "../../src/game/coldOpen/coldCatch.js";
+import { CATCH_BLACK_MS, CATCH_STRIKE_MS, createCatch, prefersReducedMotion } from "../../src/game/coldOpen/coldCatch.js";
 import { createColdOpen, type ColdOpenHooks } from "../../src/game/coldOpen/coldOpen.js";
 import { COLD_OPEN_COMMANDS, answerColdOpen, sayColdOpen } from "../../src/game/coldOpen/coldOpenCommand.js";
 import { createHandOff, type HandOffOpening } from "../../src/game/coldOpen/handOff.js";
@@ -130,6 +130,80 @@ describe("the catch (black and a sound, until the clip)", () => {
     d.dispose();
     timers.run();
     expect(log).toEqual([]);
+  });
+});
+
+describe("reduced motion at the catch", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** The catch run through to its end under a preference, with everything it did written down in order. */
+  function run(reduced: boolean | undefined) {
+    const log: string[] = [];
+    const timers = handTimers();
+    const c = createCatch({
+      markSeen: () => log.push("seen"),
+      hold: () => log.push("hold"),
+      dark: () => log.push("dark"),
+      sting: () => log.push("sting"),
+      later: timers.later,
+      end: () => log.push("end"),
+      ...(reduced === undefined ? {} : { reducedMotion: () => reduced }),
+    });
+    const before = c.reducedMotion;
+    c.begin();
+    const at = [c.reducedMotion];
+    const waits = [timers.pending()];
+    timers.run();
+    at.push(c.reducedMotion);
+    waits.push(timers.pending());
+    timers.run();
+    return { log, before, at, waits };
+  }
+
+  it("is told, as the catch begins, whether the player prefers it, and says so to whatever draws the cut", () => {
+    expect(run(true).at).toEqual([true, true]);
+    expect(run(false).at).toEqual([false, false]);
+    // Nothing is told where nothing is injected: the cut is drawn as it is.
+    expect(run(undefined).at).toEqual([false, false]);
+  });
+
+  it("is read at the catch, not before: a preference changed during the scene is the one the cut sees", () => {
+    let reduced = false;
+    const timers = handTimers();
+    const c = createCatch({ markSeen: () => undefined, hold: () => undefined, dark: () => undefined, sting: () => undefined, later: timers.later, end: () => undefined, reducedMotion: () => reduced });
+    reduced = true;
+    expect(c.reducedMotion).toBe(false);
+    c.begin();
+    expect(c.reducedMotion).toBe(true);
+    reduced = false;
+    expect(c.reducedMotion).toBe(true);
+  });
+
+  it("changes nothing else of the scene: the same steps in the same order at the same times", () => {
+    const on = run(true);
+    const off = run(false);
+    expect(on.log).toEqual(off.log);
+    expect(on.log).toEqual(["seen", "hold", "dark", "sting", "end"]);
+    expect(on.waits).toEqual(off.waits);
+    expect(on.waits).toEqual([[CATCH_STRIKE_MS], [CATCH_BLACK_MS]]);
+  });
+
+  it("reads the browser's preference through matchMedia, and none where there is no matchMedia or it throws", () => {
+    const asked: string[] = [];
+    vi.stubGlobal("matchMedia", (query: string) => {
+      asked.push(query);
+      return { matches: true };
+    });
+    expect(prefersReducedMotion()).toBe(true);
+    expect(asked).toEqual(["(prefers-reduced-motion: reduce)"]);
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    expect(prefersReducedMotion()).toBe(false);
+    vi.stubGlobal("matchMedia", () => {
+      throw new Error("no");
+    });
+    expect(prefersReducedMotion()).toBe(false);
+    vi.stubGlobal("matchMedia", undefined);
+    expect(prefersReducedMotion()).toBe(false);
   });
 });
 

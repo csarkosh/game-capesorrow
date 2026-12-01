@@ -1372,6 +1372,9 @@ the same town. The code is `client/src/game/coldOpen/`.
 - **The catch** (`coldCatch.ts`) begins when the director calls it. It writes the seen flag as it begins, so a player who
   quits before it sees the scene again, and holds the player; 0.35 s on, on the sting, it goes black with a short sound,
   and it ends the scene a second later. From the catch on the side holds the frame, so no renderer is swapped under it.
+  **Reduced motion:** the catch is told as it begins whether the player prefers it (`prefersReducedMotion`, the browser's
+  `(prefers-reduced-motion: reduce)` read then) and keeps it in its `reducedMotion` field, for what draws the cut to leave
+  out the flash; nothing else of the scene changes under it.
 - **The hand-off** (`handOff.ts`, `titleCard.ts`). The scene's end puts up a title card over black in the document's body:
   the title in the title page's type, and "Click to begin" when the pointer's lock was lost. The card asks for the lock as
   it goes up, which moves a held lock off the old canvas, so the session's going does not lose it. Once the card has been

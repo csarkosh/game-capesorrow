@@ -24,7 +24,7 @@ import { COLD_DEBUG_DEV_ONLY } from "../words.js";
 import { resetHand } from "../hand/handSwitch.js";
 import { resetWatch } from "../hand/watchSeen.js";
 import type { GameSoundApi } from "../sound.js";
-import { createCatch } from "./coldCatch.js";
+import { createCatch, prefersReducedMotion } from "./coldCatch.js";
 import { coldDebug, installColdDebug } from "./coldDebug.js";
 import { MOTIF_PLAYED, type ColdBeat, type ColdBeatListener } from "./coldCues.js";
 import { homeLight, type HomeLightKnob } from "./creatureParts.js";
@@ -110,6 +110,7 @@ export function createColdOpenSide(
   };
   const caught = createCatch({
     markSeen: () => hooks.catchBegun(),
+    reducedMotion: prefersReducedMotion,
     hold: () => host.input.setSuppressed(true),
     dark: () => host.hud.setDark(true),
     sting: () => {
