@@ -456,32 +456,37 @@ describe("where it will be seen from", () => {
     expect(seen.tooNear).toEqual([]);
   });
 
-  it("down a side street, to one who walks straight on: held until three seconds after the crossing, then moved ahead, never left behind", () => {
+  it("down a side street, to one who walks straight on: held until three seconds after the crossing or until it would stand behind them, then moved ahead, never left behind", () => {
     const walk = { x: 0, z: -3 * (DIRECTOR.omenAt + DIRECTOR.firstAfterOmen), vx: 0, vz: 3, yaw: 0 };
     const r = run(sideTown(), walk, gameView);
     const a = r.until("appearance", 60);
     if (a?.kind !== "appearance") throw new Error("no appearance");
-    /** The last time the player was within 8 m of the crossing, and when it left the spot it was placed on. */
+    /** The last time the player was within `holdNear` of the crossing, and when it left the spot it was placed on. */
     let near = -1;
     let left = -1;
     let sightedThere = false;
+    /** How far off the way it stood, degrees, the last frame it stood there. */
+    let lastOff = 0;
     while (r.t < 110 && left < 0) {
       r.go(DT);
-      if (Math.hypot(walk.x, walk.z - 60) < 8) near = r.t;
+      if (Math.hypot(walk.x, walk.z - 60) < DIRECTOR.holdNear) near = r.t;
       const s = r.d.state();
       const c = r.d.stage.creature;
       if (c !== null && c.x === a.x && c.z === a.z) {
         if (s.sighted) sightedThere = true;
+        lastOff = off(walk.x, walk.z, c.x, c.z, 0, 1);
         // Never behind: within 100 degrees of the way while it stands unsighted.
-        if (!s.sighted) expect(off(walk.x, walk.z, c.x, c.z, 0, 1), `at ${walk.z.toFixed(1)} m`).toBeLessThanOrEqual(100);
+        if (!s.sighted) expect(lastOff, `at ${walk.z.toFixed(1)} m`).toBeLessThanOrEqual(100);
       } else {
         left = r.t;
       }
     }
     expect(sightedThere).toBe(false);
     expect(near).toBeGreaterThan(0);
-    expect(walk.z).toBeGreaterThan(60 + 8);
-    expect(left - near).toBeGreaterThanOrEqual(DIRECTOR.holdAfter - DT);
+    expect(walk.z).toBeGreaterThan(60 + DIRECTOR.holdNear);
+    // Three seconds after the player was last within `holdNear` of the crossing; or sooner, where by then it would stand behind them
+    // (at 3 m/s, past 100 degrees off the way about 20 m past the crossing).
+    expect(left - near >= DIRECTOR.holdAfter - DT || lastOff >= DIRECTOR.sideCone - 1.5, `left ${(left - near).toFixed(2)} s on, ${lastOff.toFixed(1)} degrees off`).toBe(true);
     expect(left - near).toBeLessThanOrEqual(DIRECTOR.holdAfter + DIRECTOR.retry + 2 * DT);
     // Moved, unseen and without a beat, to a spot ahead of the player (off the stage until one is free: here, the next side street's,
     // once its crossing is within the walk's reach and the cone has widened).
@@ -517,6 +522,33 @@ describe("where it will be seen from", () => {
     expect(r.d.stage.creature).toMatchObject({ x: a.x, z: a.z });
     expect(seen.first.get(1)).toBeGreaterThanOrEqual(110 * 0.85);
     expect(seen.first.get(1)).toBeLessThanOrEqual(110 * 1.15);
+  });
+
+  it("down a side street, to one on the sidewalk who stops at the corner, 10 m from the crossing's middle, and turns to look down it: held for them too", () => {
+    // Walking north up the sidewalk 6 m left of the street's middle, at the origin's latitude as the first appearance is due.
+    const walk = { x: -6, z: -3 * (DIRECTOR.omenAt + DIRECTOR.firstAfterOmen), vx: 0, vz: 3, yaw: 0 };
+    const r = run(sideTown(), walk, gameView);
+    const seen = sightings(r);
+    const a = r.until("appearance", 60);
+    if (a?.kind !== "appearance") throw new Error("no appearance");
+    expect(r.d.state().lookout).toMatchObject({ x: 0, z: 60, side: true });
+    // On at a stroll, looking ahead, and stopped at the corner, 10 m from the crossing's middle (8 m short of it along the street).
+    walk.vz = 1.4;
+    while (walk.z < 52 && r.t < 110) seen.step(DT);
+    walk.vz = 0;
+    expect(Math.hypot(walk.x, walk.z - 60)).toBeCloseTo(10, 0);
+    seen.step(0.5);
+    // Turned to the side street over a second: it stands there, held, and is sighted at the rung.
+    const to = Math.sign(a.x) * (Math.PI / 2);
+    for (let k = 1; k <= 60 && !seen.first.has(1); k++) {
+      walk.yaw = (to * k) / 60;
+      seen.step(1 / 60);
+    }
+    seen.step(0.5);
+    expect(r.d.state().moved).toBe(0);
+    expect(r.d.stage.creature).toMatchObject({ x: a.x, z: a.z });
+    expect(seen.first.get(1)).toBeGreaterThanOrEqual(110 * 0.85);
+    expect(DIRECTOR.holdNear).toBe(14);
   });
 
   it("straight ahead from a lookout along the way: placed where a building hides it, and sighted from there at the rung by one who only looks ahead, never moved", () => {

@@ -48,8 +48,8 @@
  *     qualifies it waits, as when nothing is free.
  * - **Held until revealed.** An appearance not yet seen placed for a lookout ahead is held for it: not moved for leaving the cone or its
  *   widest while it stands within `sideCone` of the player's way and either they walk on with the lookout ahead, or it is less than
- *   `holdAfter` (3 s) since they were within `holdNear` (8 m) of it, walking (from the last moment) or standing (from the first): a player
- *   who stops at a crossing and turns to look down its side street finds it there. Once the hold ends (a player who stops short of the
+ *   `holdAfter` (3 s) since they were within `holdNear` (14 m) of it, walking (from the last moment) or standing (from the first): a
+ *   player who stops at a crossing, on its sidewalk's corner as in its middle, and turns to look down its side street finds it there. Once the hold ends (a player who stops short of the
  *   lookout is not coming), the rules below apply.
  * - **An appearance not yet seen** is kept no nearer than `max(nearest, rung × (1 − wideTolerance))` from the player and nearer than the
  *   last sighting (walked up on, it is moved before it can be first seen nearer), never behind (past `sideCone`: moved at once, or off
@@ -116,8 +116,11 @@ export const DIRECTOR = Object.freeze({
   lookCone: 40,
   /** Down a side street from a crossing ahead: within this of its way out (the player must look). Also how far off the way a held appearance may stand. */
   sideCone: 100,
-  /** An appearance not yet seen is held for its lookout while that lies ahead, and for `holdAfter` seconds after the player was last within `holdNear` metres of it. */
-  holdNear: 8,
+  /**
+   * An appearance not yet seen is held for its lookout while that lies ahead, and for `holdAfter` seconds after the player was last within
+   * `holdNear` metres of it: a crossing's lookout is its middle, and a sidewalk's corner about 10 m from it.
+   */
+  holdNear: 14,
   holdAfter: 3,
   /** The frame's half width, degrees: an appearance not yet seen and not held that stands further off the way than this is moved. */
   frameHalf: 56,

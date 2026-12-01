@@ -1295,8 +1295,9 @@ the same town. The code is `client/src/game/coldOpen/`.
     the player's own line where a spot allows, so it must be lost before it is reached. Where nothing qualifies it waits. One
     placing tests at most 64 spots of each rank and 512 lines of sight. **Held until revealed:** one not yet seen, placed for
     a lookout ahead, is not moved for leaving the cone or its widest while it stands within 100 degrees of the player's way
-    and either they walk on with the lookout ahead or it is under 3 s since they were within 8 m of it (walking, from the last
-    moment; standing, from the first), so one who stops at a crossing and turns to look down its side street finds it; a
+    and either they walk on with the lookout ahead or it is under 3 s since they were within 14 m of it (walking, from the last
+    moment; standing, from the first), so one who stops at a crossing, on a sidewalk's corner (about 10 m from its middle) as
+    in the street, and turns to look down its side street finds it; a
     player who stops short of the lookout ends the hold.
   - **Seen** is in the frame and not hidden by the buildings, within 170 m: a 2.5D test (`skyline.ts`) of the line from the
     eye to points of its body against the plan's footprints raised to their eaves, so its head shows over low roofs.
