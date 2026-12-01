@@ -363,42 +363,47 @@ export function renderLanding(
   }
   showPanel(panel);
 
+  // The buttons are made once and kept: the shell repaints the page while it stands (the GPU's signals coming in, about 2 s into a first
+  // visit), and a press begun on a button a repaint takes out of the page is never a click, so a Play pressed then did nothing.
+  const playButton = document.createElement("button");
+  playButton.id = "create";
+  playButton.type = "button";
+  playButton.addEventListener("click", () => handlers.onCreate());
+  const waiting = document.createElement("p");
+  waiting.className = "waiting";
+  // Beneath the primary action, set apart from it: Settings, then Credits.
+  const settingsButton = document.createElement("button");
+  settingsButton.type = "button";
+  settingsButton.className = "secondary settings";
+  settingsButton.addEventListener("click", (e) => {
+    settingsOpener = openerOf(e);
+    handlers.onSettings();
+  });
+  const creditsButton = document.createElement("button");
+  creditsButton.type = "button";
+  creditsButton.className = "secondary credits";
+  creditsButton.addEventListener("click", () => handlers.onCredits());
+
   function paint(v: LandingView): void {
     const parts: Node[] = [];
 
     if (v.play !== undefined) {
-      const button = document.createElement("button");
-      button.id = "create";
-      button.type = "button";
-      button.textContent = v.play.label;
-      button.disabled = v.play.busy === true;
-      button.addEventListener("click", handlers.onCreate);
-      parts.push(button);
+      if (playButton.textContent !== v.play.label) playButton.textContent = v.play.label;
+      playButton.disabled = v.play.busy === true;
+      parts.push(playButton);
     }
     if (v.waiting !== undefined) {
-      const waiting = document.createElement("p");
-      waiting.className = "waiting";
-      waiting.textContent = v.waiting;
+      if (waiting.textContent !== v.waiting) waiting.textContent = v.waiting;
       parts.push(waiting);
     }
-    // Beneath the primary action, set apart from it: Settings, then Credits.
-    const settingsButton = document.createElement("button");
-    settingsButton.type = "button";
-    settingsButton.className = "secondary settings";
-    settingsButton.textContent = v.settings.label;
-    settingsButton.addEventListener("click", (e) => {
-      settingsOpener = openerOf(e);
-      handlers.onSettings();
-    });
+    if (settingsButton.textContent !== v.settings.label) settingsButton.textContent = v.settings.label;
     parts.push(settingsButton);
-    const creditsButton = document.createElement("button");
-    creditsButton.type = "button";
-    creditsButton.className = "secondary credits";
-    creditsButton.textContent = v.credits.label;
-    creditsButton.addEventListener("click", handlers.onCredits);
+    if (creditsButton.textContent !== v.credits.label) creditsButton.textContent = v.credits.label;
     parts.push(creditsButton);
 
-    dynamic.replaceChildren(...parts);
+    // The page's nodes are moved only when what it shows changes: a node taken out and put back mid-press loses the press too.
+    const now = Array.from(dynamic.children as ArrayLike<Node>);
+    if (now.length !== parts.length || parts.some((node, i) => now[i] !== node)) dynamic.replaceChildren(...parts);
     settingsUi.setView(v.settingsPage);
   }
 
