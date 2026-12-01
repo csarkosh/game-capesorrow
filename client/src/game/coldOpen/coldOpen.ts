@@ -14,6 +14,7 @@
  *   stays over a page it does not belong to.
  * - **Settings.** The row "Play the opening again" (`again`) clears the seen flag, through `seenFlag.ts`, so the next Play on this device is the
  *   cold open, once; it is offered only where the opening has been seen (`offer`), and never in a party.
+ * - **Skipping.** For scripted pages, `coldskip` in the title page's address at Play (`deps.skip`) makes that Play the detective's, with no flag.
  * - **A party** never plays it. One rule: the getter answers a party with the detective's game and clears the cold open's due, so a party
  *   never consumes the scene (no flag is written) nor leaves it due behind it, and the next Play alone, once the party is left, is the one that
  *   decides. The scene's side ends a scene a lobby appears in (`party`) with no catch and no flag, once the host plays again.
@@ -43,6 +44,11 @@ export type ColdOpenDeps<G> = {
   detective: G;
   /** Whether this page is in a party (a host with followers, or a follower). */
   party(): boolean;
+  /**
+   * Whether the title page's address asks, at this Play, to skip the scene (`coldskip`, `coldSkipAsked`). It is read at Play and nowhere
+   * else: Play drops `cmd=` from the session's address. It writes nothing, so the next Play without it is as if it had never been there.
+   */
+  skip?(): boolean;
   /** The card and its opening, made at the scene's end; it calls `ended` once, as it ends by any road. */
   handOff(ended: () => void): HandOffOpening;
   /** The scene's bare screen (`coldChrome.ts`): the sound and pause buttons hidden on a mouse, for the session and its card. */
@@ -157,7 +163,9 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
     },
     played() {
       ending = false;
-      due = !deps.party() && !deps.flag.seen();
+      // `coldskip` wins over the Settings row's queued replay (the row's clear of the flag, and `asked`, stand: the next Play without the
+      // switch plays the opening), and does not touch `coldopen` typed in a session, which is `replay`.
+      due = !deps.party() && !deps.flag.seen() && deps.skip?.() !== true;
     },
     left() {
       due = false;

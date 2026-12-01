@@ -21,7 +21,7 @@ import { createColdChrome } from "./game/coldOpen/coldChrome.js";
 import { createColdOpen, type ColdOpen } from "./game/coldOpen/coldOpen.js";
 import { createColdPageAudio } from "./game/coldOpen/coldPageAudio.js";
 import { coldOpenGame } from "./game/coldOpen/coldGame.js";
-import { answerColdOpen } from "./game/coldOpen/coldOpenCommand.js";
+import { answerColdOpen, coldSkipAsked } from "./game/coldOpen/coldOpenCommand.js";
 import { createHandOff } from "./game/coldOpen/handOff.js";
 import { createSeenFlag } from "./game/coldOpen/seenFlag.js";
 import { createTitleCard } from "./game/coldOpen/titleCard.js";
@@ -78,6 +78,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     cold: (hooks) => coldOpenGame(hooks, coldAudio),
     detective: EMPTY_GAME,
     party: () => h.lobby !== null,
+    // The title page's address as Play is pressed, under the debug words' rule (a development build, or `debug` in the script).
+    skip: () => coldSkipAsked(location.search, import.meta.env.DEV),
     chrome: createColdChrome(),
     handOff: (ended) =>
       createHandOff({

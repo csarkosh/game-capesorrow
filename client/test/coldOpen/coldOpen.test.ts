@@ -5,11 +5,12 @@ import { asHtml, installStandInDom } from "@csarkosh/engine/testing/standInDom";
 import type { PointerHold } from "../../src/game/opening/opening.js";
 import { CATCH_BLACK_MS, CATCH_STRIKE_MS, createCatch, prefersReducedMotion } from "../../src/game/coldOpen/coldCatch.js";
 import { createColdOpen, type ColdOpenHooks } from "../../src/game/coldOpen/coldOpen.js";
-import { COLD_OPEN_COMMANDS, answerColdOpen, sayColdOpen } from "../../src/game/coldOpen/coldOpenCommand.js";
+import { EMPTY_GAME } from "../../src/game.js";
+import { COLD_OPEN_COMMANDS, answerColdOpen, coldSkipAsked, sayColdOpen } from "../../src/game/coldOpen/coldOpenCommand.js";
 import { createHandOff, type HandOffOpening } from "../../src/game/coldOpen/handOff.js";
 import { SEEN_NAME, createSeenFlag, seenKey } from "../../src/game/coldOpen/seenFlag.js";
 import { CARD_FADE_MS, createTitleCard, type TitleCard } from "../../src/game/coldOpen/titleCard.js";
-import { CLICK_TO_BEGIN, COLD_OPEN_DEV_ONLY, COLD_OPEN_NOT_IN_PARTY, TITLE_LEAD, TITLE_NAME } from "../../src/game/words.js";
+import { CLICK_TO_BEGIN, COLD_OPEN_DEV_ONLY, COLD_OPEN_NOT_IN_PARTY, COLD_SKIP_ON_ADDRESS, TITLE_LEAD, TITLE_NAME } from "../../src/game/words.js";
 
 /**
  * The cold open's page side: the flag that says it has been seen, the getter's choice of game, the catch, and the hand-off to
@@ -405,7 +406,7 @@ describe("the hand-off: black, the title card, then the detective's session", ()
 });
 
 /** The controller over two fake games, with its hand-off, its restart and its timers run by hand. */
-function controller(opts: { party?: boolean; storage?: Storage | null } = {}) {
+function controller(opts: { party?: boolean; storage?: Storage | null; skip?: { on: boolean } } = {}) {
   const log: string[] = [];
   const timers = handTimers();
   let hooks: ColdOpenHooks | null = null;
@@ -432,6 +433,7 @@ function controller(opts: { party?: boolean; storage?: Storage | null } = {}) {
     },
     detective: "detective",
     party: () => party.on,
+    skip: () => opts.skip?.on ?? false,
     handOff: (ended) => {
       const pointer = fakePointer(true);
       pointers.push(pointer);
@@ -910,11 +912,79 @@ describe("the scene's bare end for a party", () => {
   });
 });
 
+describe("coldskip, read from the title page's address at Play", () => {
+  it("makes a first Play alone the detective's, writes no flag, and leaves the next Play without it the scene", () => {
+    const storage = memoryStorage();
+    const skip = { on: true };
+    const { cold } = controller({ storage, skip });
+    cold.played();
+    expect(cold.game()).toBe("detective");
+    expect(createSeenFlag(storage).seen()).toBe(false);
+    cold.left();
+    skip.on = false;
+    cold.played();
+    expect(cold.game()).toBe("cold");
+  });
+
+  it("changes nothing for a party, which never plays the scene", () => {
+    const { cold } = controller({ party: true, skip: { on: true } });
+    cold.played();
+    expect(cold.game()).toBe("detective");
+    expect(cold.offer()).toBeNull();
+  });
+
+  it("wins over the Settings row's queued replay, which stays queued", () => {
+    const storage = memoryStorage();
+    createSeenFlag(storage).mark();
+    const skip = { on: true };
+    const { cold } = controller({ storage, skip });
+    cold.again();
+    cold.played();
+    expect(cold.game()).toBe("detective");
+    expect(cold.offer()).toBe("queued");
+    cold.left();
+    skip.on = false;
+    cold.played();
+    expect(cold.game()).toBe("cold");
+  });
+
+  it("does not stop the console's coldopen", () => {
+    const { cold } = controller({ skip: { on: true } });
+    cold.played();
+    cold.replay();
+    expect(cold.game()).toBe("cold");
+  });
+
+  it("is honoured under debug on any build, and in a development build without it; ignored in a production build without debug", () => {
+    expect(coldSkipAsked("?cmd=debug;coldskip", false)).toBe(true);
+    expect(coldSkipAsked("?cmd=coldskip;debug", false)).toBe(true);
+    expect(coldSkipAsked("?cmd=debug;seed%20x;coldskip", false)).toBe(true);
+    expect(coldSkipAsked("?cmd=debug;seed x;coldskip", false)).toBe(true);
+    expect(coldSkipAsked("?cmd=coldskip", true)).toBe(true);
+    expect(coldSkipAsked("?cmd=coldskip", false)).toBe(false);
+    expect(coldSkipAsked("?cmd=debug", false)).toBe(false);
+    expect(coldSkipAsked("?tier=low", true)).toBe(false);
+    expect(coldSkipAsked("", true)).toBe(false);
+  });
+
+  it("is answered in a session, once it has had a frame, with the line that says it belongs on the address", () => {
+    const flashed: string[] = [];
+    const host = { base: { hour: 12 }, appliedHour: 12, appliedWeather: {}, debugOn: false, renderer: { setView: () => undefined }, hud: { flash: (t: string) => flashed.push(t) } };
+    const side = EMPTY_GAME.side(host as never);
+    // Before its first frame (an address applied as the session starts) it says nothing.
+    expect(side.applyOwnView("coldskip", [])).toBe(true);
+    expect(flashed).toEqual([]);
+    side.beforeSync(undefined as never, { tick: 0, players: new Map(), nextEntityId: 1, rngSeed: 1, cars: [] }, 0, 0);
+    expect(side.applyOwnView("coldskip", [])).toBe(true);
+    expect(flashed).toEqual([COLD_SKIP_ON_ADDRESS]);
+  });
+});
+
 describe("the console's coldopen", () => {
   afterEach(() => answerColdOpen(null));
 
   it("is a view command with no argument, kept out of the address, as are coldstate and coldnext", () => {
-    expect(COLD_OPEN_COMMANDS.map((c) => c.name)).toEqual(["coldopen", "coldstate", "coldnext"]);
+    expect(COLD_OPEN_COMMANDS.map((c) => c.name)).toEqual(["coldopen", "coldstate", "coldnext", "coldskip"]);
     for (const spec of COLD_OPEN_COMMANDS) {
       expect(spec.kind).toBe("view");
       expect(spec.validate([])).toBeNull();

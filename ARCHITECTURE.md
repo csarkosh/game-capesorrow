@@ -1450,6 +1450,12 @@ the same town. The code is `client/src/game/coldOpen/`.
   covers the session until it is ready; the session's controls then take the mouse (or a click does), the cover lifts and
   the card fades off the live game. The page keeps the card until it ends by its own road, and ends it on every other road
   away: back to the title, `coldopen`, or any other session's start.
+- **`coldskip`, the switch for scripted pages** (`coldOpenCommand.ts`, `coldOpen.ts`, `page.ts`): on the **title page's** address,
+  `?cmd=debug;coldskip` (any build) or `?cmd=coldskip` (a development build only), a Play does not play the opening: it is the
+  detective's session. It is read when Play is pressed (Play drops `cmd=` from the session's address), writes no flag and changes
+  nothing in storage, so the next first Play without it plays the scene. Without the debug rule (a production build with
+  `?cmd=coldskip` and no `debug`) it is ignored. It changes nothing for a party, wins over a queued Settings replay (which stays
+  queued), and leaves the console's `coldopen` alone; typed into a session it answers that it belongs on the title page's address.
 - **The console's `coldstate` and `coldnext`** (a development build or `?cmd=debug`; answered once the session has had a
   frame): `coldstate` shows the director's state in a line and writes the whole of it to the browser's console as JSON;
   `coldnext` brings the next beat (an appearance still waits for the creature and a spot ahead to be out of sight). Outside
