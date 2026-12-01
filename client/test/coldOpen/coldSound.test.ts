@@ -2,11 +2,12 @@ import { WORLD_OPEN_HZ } from "@csarkosh/engine/game/ambientAudio";
 import { describe, expect, it } from "vitest";
 import { CATCH_STRIKE_MS } from "../../src/game/coldOpen/coldCatch.js";
 import { COLD_MIX, creakCutoff, creakDb, dbGain, gutterLevel } from "../../src/game/coldOpen/coldMix.js";
-import { COLD_JOBS, coldSound, coldSoundOf, type ColdFeed } from "../../src/game/coldOpen/coldSound.js";
+import { COLD_JOBS, PAN_LAW, coldSound, coldSoundOf, resumeOnGesture, type ColdFeed } from "../../src/game/coldOpen/coldSound.js";
 import { renderBreath } from "../../src/game/coldOpen/sound/breath.js";
 import { RISER_LENGTH } from "../../src/game/coldOpen/sound/sting.js";
 import { stepLength } from "../../src/game/coldOpen/sound/steps.js";
 import { gameSound } from "../../src/game/sound.js";
+import { afterEach, vi } from "vitest";
 import { reaches } from "../car/fakeAudio.js";
 import { SceneContext, next, sceneHost, type SceneNode } from "./sceneAudio.js";
 
@@ -41,6 +42,8 @@ const convolverOf = (ctx: SceneContext): SceneNode => ctx.nodesOf("convolver")[0
 const stepSources = (ctx: SceneContext): SceneNode[] => sources(ctx).filter((s) => reaches(s, convolverOf(ctx)));
 /** The creak's sources: through a low-pass of their own. */
 const creakSources = (ctx: SceneContext): SceneNode[] => sources(ctx).filter((s) => next(s, "filter") !== undefined);
+/** The panner after a level: through the mono downmix that feeds it. */
+const panAfter = (level: SceneNode): SceneNode => next(next(level, "gain")!, "panner")!;
 /** The loops' hold: the gain every loop goes through on the way to the scene's own out, and nothing else does. */
 const loopsOf = (ctx: SceneContext, scene: SceneNode): SceneNode =>
   ctx.nodesOf("gain").find((g) => g !== scene && !g.outputs.has(scene) && sources(ctx).some((s) => s.loop && reaches(s, g)) && !sources(ctx).some((s) => !s.loop && reaches(s, g)) && sources(ctx).filter((s) => s.loop).every((s) => reaches(s, g)))!;
@@ -196,7 +199,7 @@ describe("the scene's sound", () => {
     expect(reaches(creak!, scene)).toBe(true);
     const filter = next(creak!, "filter")!;
     const gain = next(filter, "gain")!;
-    const pan = next(gain, "panner")!;
+    const pan = panAfter(gain);
     const d = Math.hypot(60, 80 - 0.5 * 5.25 - 1 * 5.25 - 1.05 * 5.25);
     expect(pan.pan.target()).toBeGreaterThan(0.5);
     expect(gain.gain.target()).toBeCloseTo(dbGain(creakDb(d, COLD_MIX) + COLD_MIX.creakOmen), 2);
@@ -209,7 +212,7 @@ describe("the scene's sound", () => {
     api.coldBeat({ kind: "appearance", n: 1, x: -80, y: 0, z: 75, distance: 110 });
     run(DT);
     const first = creakSources(ctx)[0]!;
-    const pan = next(next(next(first, "filter")!, "gain")!, "panner")!;
+    const pan = panAfter(next(next(first, "filter")!, "gain")!);
     expect(pan.pan.target()).toBeLessThan(-0.5);
     // The player turns round: the creak goes to the other ear.
     feed.yaw = Math.PI;
@@ -241,7 +244,7 @@ describe("the scene's sound", () => {
     expect(gutter).toBeDefined();
     const gain = gainOf(gutter);
     expect(gain.gain.target()).toBeCloseTo(gutterLevel(Math.hypot(3, 2), COLD_MIX), 6);
-    expect(next(gain, "panner")!.pan.target()).toBeLessThan(0);
+    expect(panAfter(gain).pan.target()).toBeLessThan(0);
     run(2, 5.25);
     expect(gain.gain.target()).toBeCloseTo(gutterLevel(Math.hypot(3, feed.z + 2), COLD_MIX), 6);
     run(6, 5.25);
@@ -383,5 +386,166 @@ describe("the scene's sound", () => {
     s.side.disposed();
     for (const l of loops) expect(l.stopped).toBe(1);
     expect(api.coldMaster()).toBeNull();
+  });
+});
+
+describe("the scene's sound, placed", () => {
+  it("feeds each panner mono, at the pan law's 3 dB, so a sound at the side carries the same power as one ahead", () => {
+    const { ctx, api, run } = rig();
+    api.coldGutterAt(-3, -2);
+    api.coldBeat({ kind: "appearance", n: 1, x: 40, y: 0, z: 100, distance: 110 });
+    run(DT);
+    const panners = ctx.nodesOf("panner");
+    expect(panners.length).toBe(2);
+    for (const pan of panners) {
+      const before = ctx.nodes.filter((n) => n.outputs.has(pan)) as SceneNode[];
+      expect(before.length).toBe(1);
+      expect(before[0]!.kind).toBe("gain");
+      expect(before[0]!.channelCount).toBe(1);
+      expect(before[0]!.channelCountMode).toBe("explicit");
+      expect(before[0]!.gain.target()).toBeCloseTo(PAN_LAW, 9);
+    }
+    // The mono panner's equal-power law, made unity per ear at the centre as the levels were measured.
+    expect(PAN_LAW).toBeCloseTo(Math.SQRT2, 9);
+  });
+
+  it("writes the creak's level, darkness and side only when they move, and the gutter's side not at all while it is silent", () => {
+    const { ctx, api, feed, run } = rig();
+    api.coldGutterAt(0, -5);
+    api.coldBeat({ kind: "appearance", n: 1, x: 30, y: 0, z: 100, distance: 105 });
+    run(DT, 0);
+    const creak = creakSources(ctx)[0]!;
+    const filter = next(creak, "filter")!;
+    const level = next(filter, "gain")!;
+    const pan = panAfter(level);
+    const counts = () => [level.gain.calls.length, filter.frequency.calls.length, pan.pan.calls.length];
+    const still = counts();
+    run(1, 0);
+    expect(counts()).toEqual(still);
+    feed.yaw = 0.5;
+    run(DT, 0);
+    expect(pan.pan.calls.length).toBe(still[2]! + 1);
+    // The gutter out of hearing: its side is not written as the player turns.
+    const gutter = sources(ctx).find((s) => s.loop && reaches(s, ctx.nodesOf("panner")[0]!))!;
+    const gutterPan = panAfter(gainOf(gutter));
+    run(6, 7);
+    expect(gainOf(gutter).gain.target()).toBe(0);
+    const written = gutterPan.pan.calls.length;
+    for (const yaw of [1, 2, 3, -1]) {
+      feed.yaw = yaw;
+      run(DT, 0);
+    }
+    expect(gutterPan.pan.calls.length).toBe(written);
+  });
+});
+
+describe("letting a suspended context run on a gesture", () => {
+  const listeners = new Map<string, () => void>();
+  afterEach(() => {
+    listeners.clear();
+    vi.unstubAllGlobals();
+  });
+  const stub = (): void => {
+    vi.stubGlobal("addEventListener", (type: string, fn: () => void) => void listeners.set(type, fn));
+    vi.stubGlobal("removeEventListener", (type: string, fn: () => void) => {
+      if (listeners.get(type) === fn) listeners.delete(type);
+    });
+  };
+  /** A context held suspended, whose resumes answer as the test says, and which says when its state changes. */
+  const held = (answers: ("reject" | "stay" | "run")[]) => {
+    const ctx = new SceneContext();
+    ctx.state = "suspended";
+    const changes: (() => void)[] = [];
+    let asked = 0;
+    Object.assign(ctx, {
+      addEventListener: (type: string, fn: () => void) => void (type === "statechange" && changes.push(fn)),
+      removeEventListener: (type: string, fn: () => void) => {
+        const i = changes.indexOf(fn);
+        if (type === "statechange" && i >= 0) changes.splice(i, 1);
+      },
+      resume: () => {
+        const a = answers[asked++] ?? "stay";
+        if (a === "reject") return Promise.reject(new Error("not allowed"));
+        if (a === "run") ctx.state = "running";
+        return Promise.resolve();
+      },
+    });
+    return { ctx, changes, asked: () => asked };
+  };
+  const settle = async (): Promise<void> => {
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+  };
+
+  it("keeps listening on a key, a click and a touch until the context runs: a refused resume, then one that takes", async () => {
+    stub();
+    const unhandled: unknown[] = [];
+    const catcher = (e: unknown): void => void unhandled.push(e);
+    process.on("unhandledRejection", catcher);
+    try {
+      const { ctx, asked } = held(["reject", "run"]);
+      resumeOnGesture(ctx as unknown as BaseAudioContext);
+      expect([...listeners.keys()].sort()).toEqual(["keydown", "pointerdown", "touchend"]);
+      listeners.get("keydown")!();
+      await settle();
+      expect(asked()).toBe(1);
+      expect(ctx.state).toBe("suspended");
+      expect(listeners.size).toBe(3);
+      listeners.get("pointerdown")!();
+      await settle();
+      expect(ctx.state).toBe("running");
+      expect(listeners.size).toBe(0);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", catcher);
+    }
+  });
+
+  it("keeps listening where a resume resolves but leaves the context suspended", async () => {
+    stub();
+    const { ctx, asked } = held(["stay", "stay", "run"]);
+    resumeOnGesture(ctx as unknown as BaseAudioContext);
+    listeners.get("keydown")!();
+    await settle();
+    expect(listeners.size).toBe(3);
+    listeners.get("touchend")!();
+    await settle();
+    expect(listeners.size).toBe(3);
+    listeners.get("keydown")!();
+    await settle();
+    expect(asked()).toBe(3);
+    expect(listeners.size).toBe(0);
+  });
+
+  it("stops listening when the context comes to run by another road, or when it is let go", async () => {
+    stub();
+    const a = held([]);
+    resumeOnGesture(a.ctx as unknown as BaseAudioContext);
+    a.ctx.state = "running";
+    for (const fn of [...a.changes]) fn();
+    expect(listeners.size).toBe(0);
+    expect(a.changes).toEqual([]);
+    const b = held([]);
+    const off = resumeOnGesture(b.ctx as unknown as BaseAudioContext);
+    expect(listeners.size).toBe(3);
+    off();
+    expect(listeners.size).toBe(0);
+    expect(b.changes).toEqual([]);
+    // A context already running needs nothing.
+    const c = new SceneContext();
+    resumeOnGesture(c as unknown as BaseAudioContext);
+    expect(listeners.size).toBe(0);
+  });
+
+  it("takes its listeners away with the scene's sound when the bus goes", () => {
+    stub();
+    const bus = sceneHost();
+    bus.ctx.state = "suspended";
+    const s = coldSound();
+    s.side.unlocked(bus.host);
+    s.api.coldStart();
+    expect(listeners.size).toBe(3);
+    s.side.disposed();
+    expect(listeners.size).toBe(0);
   });
 });

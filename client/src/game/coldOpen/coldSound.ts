@@ -11,8 +11,8 @@
  *            └─ send (mono) ─ convolver (street echo) ─ echo ─┤
  *     breath settled ─┐                                        │
  *     breath frightened ┴─ breath ─┐                           ├─ out ─ the bus's scene (volume, mute, fadeWorld)
- *     gutter ─ level ─ pan ────────┴─ loops (held in pause) ───┤
- *     creak ─ low-pass ─ level ─ pan ──────────────────────────┤
+ *     gutter ─ level ─ mono ─ pan ─┴─ loops (held in pause) ───┤
+ *     creak ─ low-pass ─ level ─ mono ─ pan ───────────────────┤
  *     riser ─ level ───────────────────────────────────────────┘
  *     hit ─ level ─ the bus's master (volume, mute; not the scene's gain, which the cut to black takes away)
  *
@@ -20,9 +20,10 @@
  *   to its side), and through the street's echo: a convolver of the instrument's impulse response, unnormalised, fed by a mono send.
  * - **Breath**: the settled loop from the start, the frightened from the first appearance, equal-power over `breathFade`; a little louder
  *   and quicker at a sprint.
- * - **The creak** placed where the director says: panned by its bearing from the player's facing, levelled and darkened by its distance,
+ * - **The creak** placed where the director says: summed to mono and panned equal-power (`PAN_LAW`) by its bearing from the player's
+ *   facing, levelled and darkened by its distance,
  *   each frame while it sounds. The omen's `creakAfterOmen` seconds of play after the omen (the motif's omen first); each appearance's as
- *   it comes, rendered at that rung's nearness. Never two at once.
+ *   it comes, rendered at that rung's nearness. Never two at once: a new one takes the last away over `creakCut` (0.15 s).
  * - **The gutter** at the downpipe by the bar's door (`gutterPlace`), by distance to nothing at `gutterGone`.
  * - **The lull**: the rain down `lullDrop` through the bus's muffle of the world (it takes the world's every bed with it: the rain, the
  *   wind, the surf), and the echo's send closed, over `lullFade`; undone at the scene's end.
@@ -109,24 +110,60 @@ export function gutterPlace(room: Pick<InsideRoom, "ox" | "oz" | "nx" | "nz" | "
   return { x: room.ox + room.tx * s + room.nx * PIPE_OUT, z: room.oz + room.tz * s + room.nz * PIPE_OUT };
 }
 
+/** The page's gestures a browser may count as leave to start sound: any of them may be the one that is. */
+const GESTURES = ["keydown", "pointerdown", "touchend"] as const;
+
 /**
- * Lets a context run on the page's next key or click, where the browser made it suspended (a context made outside a gesture, as the scene
- * unlocks its bus at its first frame, is held so by some browsers); returns what takes the listeners away.
+ * Lets a context run on the page's next gesture, where the browser made it suspended (a context made outside a gesture, as the scene
+ * unlocks its bus at its first frame, is held so by some browsers; the engine's own click path does not resume a context it already
+ * has). Every key, click and touch asks again until the context runs: a key a browser does not count (Escape, a modifier) or a resume it
+ * refuses uses nothing up, and a refusal is caught. The listeners go once the context runs (seen after each ask and on its
+ * `statechange`), or is closed, or when the returned call takes them away.
  */
 export function resumeOnGesture(ctx: BaseAudioContext): () => void {
   const g = globalThis as { addEventListener?: (t: string, f: () => void) => void; removeEventListener?: (t: string, f: () => void) => void };
   if (ctx.state !== "suspended" || typeof g.addEventListener !== "function") return () => undefined;
+  const c = ctx as BaseAudioContext & { resume?: () => Promise<void>; addEventListener?: (t: string, f: () => void) => void; removeEventListener?: (t: string, f: () => void) => void };
+  let on = true;
   const off = (): void => {
-    g.removeEventListener?.("keydown", go);
-    g.removeEventListener?.("pointerdown", go);
+    if (!on) return;
+    on = false;
+    for (const type of GESTURES) g.removeEventListener?.(type, ask);
+    c.removeEventListener?.("statechange", check);
   };
-  function go(): void {
-    off();
-    void (ctx as AudioContext).resume?.();
+  function check(): void {
+    if (c.state !== "suspended") off();
   }
-  g.addEventListener("keydown", go);
-  g.addEventListener("pointerdown", go);
+  function ask(): void {
+    if (!on) return;
+    let asked: Promise<void> | undefined;
+    try {
+      asked = c.resume?.();
+    } catch {
+      return;
+    }
+    void Promise.resolve(asked).then(check, () => undefined);
+  }
+  for (const type of GESTURES) g.addEventListener(type, ask);
+  c.addEventListener?.("statechange", check);
   return off;
+}
+
+/**
+ * The pan law: a positioned sound is mixed to mono and panned by the panner's equal-power law, which puts each ear at -3 dB at the
+ * centre; this gain before it gives that back, so the mix's levels (measured with each channel at unity ahead) hold, and a sound at the
+ * side carries the same power as one ahead.
+ */
+export const PAN_LAW = Math.SQRT2;
+
+/** The mono downmix before a panner (`PAN_LAW`): a gain of one channel, explicitly, so a stereo render is summed before it is placed. */
+function mono(ctx: BaseAudioContext, to: AudioNode): GainNode {
+  const n = ctx.createGain();
+  n.channelCount = 1;
+  n.channelCountMode = "explicit";
+  n.gain.value = PAN_LAW;
+  n.connect(to);
+  return n;
 }
 
 /** A rendered sound as an AudioBuffer at its own rate. */
@@ -159,7 +196,7 @@ type Graph = {
   gutterPan: StereoPannerNode;
 };
 
-type Creak = { src: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode; pan: StereoPannerNode; x: number; z: number; trim: number };
+type Creak = { src: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode; mono: GainNode; pan: StereoPannerNode; x: number; z: number; trim: number };
 
 export const coldSound: SoundGame<ColdSoundApi> = () => {
   const mix: ColdMix = { ...COLD_MIX };
@@ -195,11 +232,14 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
   let omenIn: number | null = null;
   let omenX = 0, omenZ = 0;
   /** The last value written to each per-frame parameter, so a frame writes only what changed. */
-  const last = new Float64Array(8).fill(Number.NaN);
-  const S_SETTLED = 0, S_FRIGHT = 1, S_BREATH = 2, S_RATE = 3, S_GUTTER = 4, S_GUTTER_PAN = 5;
+  const last = new Float64Array(9).fill(Number.NaN);
+  const S_SETTLED = 0, S_FRIGHT = 1, S_BREATH = 2, S_RATE = 3, S_GUTTER = 4, S_GUTTER_PAN = 5, S_CREAK = 6, S_CREAK_HZ = 7, S_CREAK_PAN = 8;
 
-  const follow = (slot: number, p: AudioParam, v: number, now: number, tau: number): void => {
-    if (Math.abs(v - (last[slot] as number)) < 1e-5) return;
+  /** Writes a per-frame parameter only when it has moved more than `step` since it was last written. */
+  const follow = (slot: number, p: AudioParam, v: number, now: number, tau: number, step = 1e-5): void => {
+    const was = last[slot] as number;
+    // Silence is always written: a small step must not leave a sound a hair above it.
+    if (Math.abs(v - was) < step && !(v === 0 && was !== 0)) return;
     last[slot] = v;
     p.setTargetAtTime(v, now, tau);
   };
@@ -232,7 +272,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     const frightened = gain(0, breath);
     const gutterPan = ctx.createStereoPanner();
     gutterPan.connect(loops);
-    const gutter = gain(0, gutterPan);
+    const gutter = gain(0, mono(ctx, gutterPan));
     unhookResume = resumeOnGesture(ctx);
     return { out, loops, steps: stepsBus, send, convolver, echo, breath, settled, frightened, gutter, gutterPan };
   };
@@ -343,10 +383,14 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
       c.gain.gain.setValueAtTime(level, now);
       c.filter.frequency.setValueAtTime(cutoff, now);
       c.pan.pan.setValueAtTime(pan, now);
+      last[S_CREAK] = level;
+      last[S_CREAK_HZ] = cutoff;
+      last[S_CREAK_PAN] = pan;
     } else {
-      c.gain.gain.setTargetAtTime(level, now, FOLLOW);
-      c.filter.frequency.setTargetAtTime(cutoff, now, FOLLOW);
-      c.pan.pan.setTargetAtTime(pan, now, FOLLOW);
+      // Only what has moved: a level by a thousandth of itself, the low-pass by a hertz, the side by a thousandth.
+      follow(S_CREAK, c.gain.gain, level, now, FOLLOW, level * 1e-3);
+      follow(S_CREAK_HZ, c.filter.frequency, cutoff, now, FOLLOW, 1);
+      follow(S_CREAK_PAN, c.pan.pan, pan, now, FOLLOW, 1e-3);
     }
   };
 
@@ -372,17 +416,19 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     filter.Q.value = Math.SQRT1_2;
     const gain = ctx.createGain();
     const pan = ctx.createStereoPanner();
+    pan.connect(g.out);
+    const down = mono(ctx, pan);
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(pan);
-    pan.connect(g.out);
-    const c: Creak = { src, filter, gain, pan, x, z, trim };
+    gain.connect(down);
+    const c: Creak = { src, filter, gain, mono: down, pan, x, z, trim };
     placeCreak(c, now, true);
     src.onended = () => {
       if (creak === c) creak = null;
       src.disconnect();
       filter.disconnect();
       gain.disconnect();
+      down.disconnect();
       pan.disconnect();
     };
     src.start();
@@ -495,8 +541,10 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         if (gutterAt !== null) {
           const dx = gutterAt.x - px;
           const dz = gutterAt.z - pz;
-          follow(S_GUTTER, g.gutter.gain, gutterLevel(Math.hypot(dx, dz), mix), now, FOLLOW);
-          follow(S_GUTTER_PAN, g.gutterPan.pan, bearingPan(dx, dz, yaw), now, FOLLOW);
+          const level = gutterLevel(Math.hypot(dx, dz), mix);
+          follow(S_GUTTER, g.gutter.gain, level, now, FOLLOW);
+          // Out of hearing, its side is left as it was.
+          if (level > 0) follow(S_GUTTER_PAN, g.gutterPan.pan, bearingPan(dx, dz, yaw), now, FOLLOW, 1e-3);
         }
         // The breath: settled giving way to frightened from the first sighting, equal-power; a little up at a sprint.
         const u = frightAt === null ? 0 : Math.min(1, Math.max(0, (now - frightAt) / mix.breathFade));

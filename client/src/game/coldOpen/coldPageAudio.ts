@@ -19,9 +19,11 @@
  *   the same stream after: a session bus's master (what the player hears of it: the world's beds through its limiter, the scene's bus,
  *   after the volume and the mute) carried into this context through a stream of its own, and the fall after this context's volume and
  *   mute. A later session's master (the scene played again) is carried into the same stream. Connecting a tap changes nothing heard. The
- *   page's context is then kept for the page's life, so the stream goes on across the hand-off; what it carries of the scene's bus ends
+ *   page's context is then kept for the page's life, so the stream goes on across the hand-off (and a scene played again on the page has
+ *   its fall on it as the first had); what it carries of the scene's bus ends
  *   with the scene's session, and nothing of the detective's session's bus is in it.
- * - **`release`**, as the scene's session goes: the context let go where nothing of it is owed (no fall to come, no stream).
+ * - **`release`**, as the scene's session goes: the context let go where nothing of it is owed (no scene holds it, no fall to come, no
+ *   stream). While a scene holds it with nothing owed (the fall rendered, the cut not come, no stream) it waits suspended.
  */
 import { DEFAULT_VOLUME } from "@csarkosh/engine/game/ambientAudio";
 import { motifScore } from "./motif.js";
@@ -61,6 +63,10 @@ export function createColdPageAudio(deps: ColdPageAudioDeps): ColdPageAudio {
   /** The fall once asked for: playing or still to start, and what fades it. */
   let playing: { src: AudioBufferSourceNode; gain: GainNode; level: number; fade: number; faded: boolean } | null = null;
   let played = false;
+  /** A scene has it open (from its unlock until its session goes). */
+  let holding = false;
+  /** Suspended by this, while it waits with nothing owed. */
+  let parked = false;
   let tap: MediaStreamAudioDestinationNode | null = null;
   const bridged = new WeakSet<AudioNode>();
   let unhook: () => void = () => undefined;
@@ -83,7 +89,7 @@ export function createColdPageAudio(deps: ColdPageAudioDeps): ColdPageAudio {
       unwatch();
       unwatch = () => undefined;
     }
-    if (ctx === null || playing !== null || tap !== null) return;
+    if (ctx === null || holding || playing !== null || tap !== null) return;
     unhook();
     unhook = () => undefined;
     void ctx.close();
@@ -92,8 +98,18 @@ export function createColdPageAudio(deps: ColdPageAudioDeps): ColdPageAudio {
     fall = null;
   };
 
+  /** Runs again what this suspended. */
+  const wake = (): void => {
+    if (!parked || ctx === null) return;
+    parked = false;
+    void Promise.resolve(ctx.resume?.()).catch(() => undefined);
+  };
+
   return {
     open() {
+      holding = true;
+      // Each scene has its fall: a context kept for the page (a stream was taken) plays the next scene's as the first's.
+      played = false;
       if (ctx !== null) return;
       ctx = createCtx();
       out = ctx.createGain();
@@ -108,11 +124,18 @@ export function createColdPageAudio(deps: ColdPageAudioDeps): ColdPageAudio {
       fall = ctx.createBuffer(2, s.left.length, s.sampleRate);
       fall.copyToChannel(s.left, 0);
       fall.copyToChannel(s.right, 1);
+      // Nothing is owed until the cut: it waits suspended (no audio thread kept awake), unless a recording's stream runs through it.
+      if (ctx.state === "running" && tap === null && playing === null) {
+        parked = true;
+        void Promise.resolve(ctx.suspend?.()).catch(() => undefined);
+      }
       return true;
     },
     playFall(after, level, fade) {
       if (ctx === null || out === null || fall === null || played) return;
       played = true;
+      wake();
+      unwatch();
       const src = ctx.createBufferSource();
       src.buffer = fall;
       const gain = ctx.createGain();
@@ -152,6 +175,7 @@ export function createColdPageAudio(deps: ColdPageAudioDeps): ColdPageAudio {
     setMuted: applyMute,
     stream(master) {
       if (ctx === null || out === null || master === null) return null;
+      wake();
       if (tap === null) {
         tap = ctx.createMediaStreamDestination();
         out.connect(tap);
@@ -165,6 +189,7 @@ export function createColdPageAudio(deps: ColdPageAudioDeps): ColdPageAudio {
       return tap.stream;
     },
     release() {
+      holding = false;
       letGo();
     },
   };

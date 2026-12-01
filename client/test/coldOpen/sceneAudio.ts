@@ -92,6 +92,12 @@ export class SceneContext extends FakeContext {
     this.state = "running";
     return Promise.resolve();
   };
+  suspended = 0;
+  suspend = (): Promise<void> => {
+    this.suspended++;
+    this.state = "suspended";
+    return Promise.resolve();
+  };
   close = (): Promise<void> => {
     this.closed++;
     this.state = "closed";

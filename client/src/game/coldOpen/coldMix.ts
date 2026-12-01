@@ -64,7 +64,9 @@ export const COLD_MIX = Object.freeze({
   /** The hit on the cut: its samples' own, the loudest moment of the scene. */
   hit: 0,
 
-  // ---- The motif, at the levels motifCues plays it (its variants unchanged): each its own level, as rendered.
+  // ---- The motif, at the levels motifCues plays it (its variants unchanged): each its own level, as rendered. The motif is the
+  // reference the rest is mixed under: these are cuts only (0 dB or less); the motif's player never raises a variant over its own level,
+  // and `setMix` holds them there.
   motifOmen: 0,
   motifA0: 0,
   motifA1: 0,
@@ -151,15 +153,44 @@ export function motifLevel(mix: ColdMix, variant: MotifVariant): number {
   return dbGain(mix[MOTIF_KEYS[variant]]);
 }
 
-/** Sets the record's numbers given (finite ones, of its own names) on `live`; the names set, in the order given. */
+/** A time the frame loop divides by or schedules with is never under this (s). */
+const LEAST_TIME = 0.005;
+type Bound = readonly [number, number];
+const TIME: Bound = [LEAST_TIME, 60];
+const LEVEL: Bound = [-60, 12];
+const CUT_ONLY: Bound = [-60, 0];
+const HZ: Bound = [20, 20_000];
+const METRES: Bound = [0.1, 1000];
+
+/** What each number of the record may be set to, least and most: times positive, levels a sane range, the motif's cuts only. */
+const BOUNDS: Readonly<Record<keyof ColdMix, Bound>> = {
+  steps: LEVEL, echo: LEVEL, strideWalk: [0.3, 5], strideSprint: [0.3, 5],
+  breathSettled: LEVEL, breathFrightened: LEVEL, breathFade: TIME, breathSprint: LEVEL, breathPace: [0.5, 2],
+  creak160: LEVEL, creak110: LEVEL, creak80: LEVEL, creak60: LEVEL, creak45: LEVEL, creak32: LEVEL, creakOmen: LEVEL,
+  creakDarkHz: HZ, creakOpenHz: HZ, creakAfterOmen: TIME, creakCut: TIME,
+  gutter: LEVEL, gutterNear: METRES, gutterGone: METRES,
+  riser: LEVEL, hit: LEVEL,
+  motifOmen: CUT_ONLY, motifA0: CUT_ONLY, motifA1: CUT_ONLY, motifA2: CUT_ONLY, motifA3: CUT_ONLY, motifA4: CUT_ONLY, motifCatch: CUT_ONLY, motifFall: CUT_ONLY,
+  lullDrop: LEVEL, lullFade: TIME, cut: TIME, hold: TIME, fallAfter: TIME, fallFade: TIME,
+};
+
+/** Least distance between the gutter's full and its silence (m), so its fade never divides by nothing. */
+const GUTTER_SPAN = 0.5;
+
+/**
+ * Sets the record's numbers given on `live`, each held within its bounds (`BOUNDS`), and the gutter's silence kept beyond its full: only
+ * its own names, and only finite numbers (anything else is not taken). The names set, in the order given.
+ */
 export function setMix(live: ColdMix, values: Partial<ColdMix>): (keyof ColdMix)[] {
   const set: (keyof ColdMix)[] = [];
   for (const key of Object.keys(values) as (keyof ColdMix)[]) {
     if (!Object.prototype.hasOwnProperty.call(COLD_MIX, key)) continue;
     const v = values[key];
     if (typeof v !== "number" || !Number.isFinite(v)) continue;
-    live[key] = v;
+    const [lo, hi] = BOUNDS[key];
+    live[key] = Math.min(hi, Math.max(lo, v));
     set.push(key);
   }
+  if (live.gutterGone < live.gutterNear + GUTTER_SPAN) live.gutterGone = live.gutterNear + GUTTER_SPAN;
   return set;
 }

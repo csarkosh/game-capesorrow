@@ -160,7 +160,52 @@ describe("the title card's fall", () => {
     expect(ctx().closed).toBe(1);
   });
 
-  it("asks for the context to be let run on the next key or click where the browser holds it suspended", () => {
+  it("plays a second scene's fall on a context kept for the page, and an old fall's end does not close what a new scene holds", () => {
+    const { audio, ctx, made } = page();
+    const session = sceneHost();
+    audio.open();
+    audio.prepareFall();
+    audio.stream(session.master as unknown as AudioNode);
+    audio.playFall(1, 1, 0.5);
+    fallSource(ctx())!.onended?.();
+    audio.release();
+    // The scene played again (coldopen): the same context, the fall again.
+    audio.open();
+    expect(made.length).toBe(1);
+    expect(audio.prepareFall()).toBe(false);
+    audio.playFall(1, 1, 0.5);
+    expect(ctx().nodesOf("source").length).toBe(2);
+    // Without a stream: the first scene's fall still sounding as the second opens the same context.
+    const other = page();
+    other.audio.open();
+    other.audio.prepareFall();
+    other.audio.playFall(1, 1, 0.5);
+    other.audio.release();
+    other.audio.open();
+    fallSource(other.ctx())!.onended?.();
+    expect(other.ctx().closed).toBe(0);
+    other.audio.release();
+    expect(other.ctx().closed).toBe(1);
+  });
+
+  it("is suspended while it waits with nothing owed, and runs again for the fall", () => {
+    const { audio, ctx } = page();
+    audio.open();
+    expect(ctx().state).toBe("running");
+    audio.prepareFall();
+    expect(ctx().state).toBe("suspended");
+    audio.playFall(1, 1, 0.5);
+    expect(ctx().state).toBe("running");
+    expect(ctx().resumed).toBe(1);
+    // With a stream taken it is never suspended: the recording runs through the wait.
+    const taken = page();
+    taken.audio.open();
+    taken.audio.stream(sceneHost().master as unknown as AudioNode);
+    taken.audio.prepareFall();
+    expect(taken.ctx().state).toBe("running");
+  });
+
+  it("asks for the context to be let run on the next key or click where the browser holds it suspended", async () => {
     const listeners = new Map<string, () => void>();
     vi.stubGlobal("addEventListener", (type: string, fn: () => void) => void listeners.set(type, fn));
     vi.stubGlobal("removeEventListener", (type: string) => void listeners.delete(type));
@@ -176,9 +221,11 @@ describe("the title card's fall", () => {
       render: tiny,
     });
     audio.open();
-    expect([...listeners.keys()].sort()).toEqual(["keydown", "pointerdown"]);
+    expect([...listeners.keys()].sort()).toEqual(["keydown", "pointerdown", "touchend"]);
     listeners.get("keydown")!();
     expect(made[0]!.resumed).toBe(1);
+    await Promise.resolve();
+    await Promise.resolve();
     expect(listeners.size).toBe(0);
   });
 });

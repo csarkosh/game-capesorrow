@@ -6,6 +6,34 @@ import { STEP_VARIANTS } from "../../src/game/coldOpen/sound/steps.js";
 /** The scene's mix as one record of named numbers, and the laws it is read through: the creak's by distance, the gutter's fade, the stride. */
 
 describe("the scene's mix", () => {
+  it("holds what it is set to within sane bounds: every time a small positive least, every level a range, every rate and frequency their own", () => {
+    const live: ColdMix = { ...COLD_MIX };
+    const set = setMix(live, { breathFade: 0, hold: -1, cut: -0.5, lullFade: 0, creakCut: -2, fallFade: 0, fallAfter: -3, creakAfterOmen: -1, lullDrop: -1000, steps: 200, breathPace: 0, creakDarkHz: 1e6, creakOpenHz: 1, strideWalk: 0, gutterNear: 50, gutterGone: 10, breathSprint: Number.POSITIVE_INFINITY } as never);
+    expect(set).not.toContain("breathSprint");
+    for (const key of ["breathFade", "hold", "cut", "lullFade", "creakCut", "fallFade", "fallAfter", "creakAfterOmen"] as const) expect(live[key], key).toBeGreaterThan(0);
+    expect(live.lullDrop).toBeGreaterThanOrEqual(-60);
+    expect(live.steps).toBeLessThanOrEqual(12);
+    expect(live.breathPace).toBeGreaterThan(0.4);
+    expect(live.creakDarkHz).toBeLessThanOrEqual(20_000);
+    expect(live.creakOpenHz).toBeGreaterThanOrEqual(20);
+    expect(live.strideWalk).toBeGreaterThan(0.2);
+    expect(live.gutterGone).toBeGreaterThan(live.gutterNear);
+    // Every law reads a finite number through them.
+    for (const d of [0, 10, 45, 100, 400]) {
+      expect(Number.isFinite(creakDb(d, live)), `creak ${d}`).toBe(true);
+      expect(Number.isFinite(creakCutoff(d, live)), `cutoff ${d}`).toBe(true);
+      expect(Number.isFinite(gutterLevel(d, live)), `gutter ${d}`).toBe(true);
+    }
+    expect(Number.isFinite(strideOf(6, live))).toBe(true);
+  });
+
+  it("says the motif is the reference: its numbers are cuts only, the player never raising it over its own level", () => {
+    const live: ColdMix = { ...COLD_MIX };
+    setMix(live, { motifA4: 6, motifFall: -3 });
+    expect(live.motifA4).toBe(0);
+    expect(live.motifFall).toBe(-3);
+  });
+
   it("starts from the mock's levels", () => {
     expect(COLD_MIX).toMatchObject({ steps: -7, echo: 0, breathSettled: -5, breathFrightened: -5, gutter: -6, riser: -6, hit: 0, lullDrop: -6 });
     expect([COLD_MIX.creak160, COLD_MIX.creak110, COLD_MIX.creak80, COLD_MIX.creak60]).toEqual([-5.7, -5.2, -3.6, -1.2]);

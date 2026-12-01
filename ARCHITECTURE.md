@@ -1389,7 +1389,8 @@ the same town. The code is `client/src/game/coldOpen/`.
   by the bus every session has (`gameSound`), and make nothing, not a node, until the cold open's side starts them
   (`coldStart`), so play's sound is as it was. At its first frame the side starts them and unlocks the session's bus itself
   (the Play click that took the mouse came before the bus was made, and the engine unlocks it only at a click in the
-  session; where the browser holds a context made outside a gesture suspended, the next key or click lets it run). The
+  session; where the browser holds a context made outside a gesture suspended, every key, click and touch asks it to run
+  until it does). The
   graph, built once:
 
   ```
@@ -1397,8 +1398,8 @@ the same town. The code is `client/src/game/coldOpen/`.
          └─ send (mono) ─ convolver (street echo) ─ echo ──┤
   breath settled ─┐                                        │
   breath frightened ┴─ breath ─┐                           ├─ out ─ the bus's scene
-  gutter ─ level ─ pan ────────┴─ loops (held in pause) ───┤
-  creak ─ low-pass ─ level ─ pan ──────────────────────────┤
+  gutter ─ level ─ mono ─ pan ─┴─ loops (held in pause) ───┤
+  creak ─ low-pass ─ level ─ mono ─ pan ───────────────────┤
   riser ─ level ───────────────────────────────────────────┘
   hit ─ level ─ the bus's master
   ```
@@ -1415,11 +1416,12 @@ the same town. The code is `client/src/game/coldOpen/`.
   - **Breath**: the settled loop from the start, giving way to the frightened at the first appearance, equal-power over
     2 s; a little louder and quicker at a sprint.
   - **The creak**: the omen's 2 s of play after the omen, at the place the director gives; each appearance's as it comes,
-    rendered at its rung's nearness. Each frame it sounds it is panned (equal-power) by its bearing from the player's
-    facing, levelled by its distance through the mix's table, and darkened by a low-pass that opens as it nears. Never two
-    at once.
+    rendered at its rung's nearness. Each frame it sounds it is summed to mono and panned equal-power by its bearing
+    from the player's facing (3 dB given back before the panner, `PAN_LAW`, so the levels hold ahead and the side carries no
+    more power), levelled by its distance through the mix's table, and darkened by a low-pass that opens as it nears, each
+    written only when it moves. Never two at once: a new creak takes the last away over 0.15 s.
   - **The gutter** runs at the bar's downpipe (`gutterPlace`: the end of the bar's front nearer its door, 2 to 8 m from
-    it), fading with distance to nothing by 40 m.
+    it), mono and panned as the creak is, fading with distance to nothing by 40 m.
   - **The lull** takes the rain down 6 dB over 0.8 s through the bus's muffle of the world (the game's `SoundHost.muffle`,
     stepped each frame along the fade; it takes the world's every bed, the rain, the wind and the surf, and nothing on the
     scene's bus), and closes the echo's send over the same. The muffle is opened again as the scene ends.
@@ -1431,9 +1433,11 @@ the same town. The code is `client/src/game/coldOpen/`.
     within 100 ms; they come back with play.
   - **The title card's fall** plays on the page's own audio (`coldPageAudio.ts`, made with the page): the session's bus is
     closed as the scene's session goes, and the detective's is not unlocked until a click in it. The page's context is
-    opened at the scene's unlock; on the sting the fall is started a second on, on its own clock, under the page's volume
-    (the engine's default) and mute (read where the shell keeps it, while the fall is owed); as the card goes (`handOff.ts`'s
-    `going`) it fades out over half a second, so it is never heard under the detective's play.
+    opened at the scene's unlock, and waits suspended once the fall is rendered while nothing is owed; on the sting the fall
+    is started a second on, on its own clock, under the page's volume (the engine's default, which every session starts at)
+    and mute (read where the shell keeps it, while the fall is owed); as the card goes (`handOff.ts`'s `going`) it fades out
+    over half a second, so it is never heard under the detective's play. A scene played again on the same page has its fall
+    too. The mix's motif numbers are cuts only: the motif is the reference the rest is mixed under.
   - **The mix** is one record of named numbers (`COLD_MIX`, `coldMix.ts`), each with its reason, from the two-minute mock
     the instruments were first mixed at: tuning by ear is changing numbers there, or live through `mix()` (below).
 - **The catch** (`coldCatch.ts`) begins when the director calls it. It writes the seen flag as it begins, so a player who
