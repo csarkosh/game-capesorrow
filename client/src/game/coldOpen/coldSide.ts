@@ -26,7 +26,6 @@ import { resetWatch } from "../hand/watchSeen.js";
 import type { GameSoundApi } from "../sound.js";
 import { createCatch } from "./coldCatch.js";
 import { coldDebug, installColdDebug } from "./coldDebug.js";
-import type { FigureState } from "./creatureParts.js";
 import { MOTIF_PLAYED, type ColdBeat, type ColdBeatListener } from "./coldCues.js";
 import { COLD_NEXT_COMMAND, COLD_STATE_COMMAND } from "./coldOpenCommand.js";
 import type { ColdOpenHooks } from "./coldOpen.js";
@@ -48,11 +47,10 @@ const FLASH_MS = 4000;
 /** The most time one frame hands the director, seconds. */
 export const FRAME_MAX = 0.1;
 
-/** What the scene is made with: its director (made at the first frame with a player), who hears its beats, and what the renderer holds of the figure (for the measuring hook). */
+/** What the scene is made with: its director (made at the first frame with a player), and who hears its beats. */
 export type ColdScene = {
   director(): Director;
   listeners: readonly ColdBeatListener[];
-  figure?(): FigureState | null;
 };
 
 /** The way home on foot the scene plans for world `seed` (`homeFor`), as the route's flat list of x and z, or null where there is no home: what the measuring hook reads. */
@@ -129,7 +127,7 @@ export function createColdOpenSide(
   };
   const debugOn = (): boolean => import.meta.env.DEV || host.debugOn;
   const unhook = debugOn()
-    ? installColdDebug(coldDebug({ director: () => director, player: () => player, eye: () => eye, home: () => homeFor(host.seed)?.porch ?? null, route: () => routeOf(host.seed), figure: () => scene.figure?.() ?? null }))
+    ? installColdDebug(coldDebug({ director: () => director, player: () => player, eye: () => eye, home: () => homeFor(host.seed)?.porch ?? null, route: () => routeOf(host.seed) }))
     : () => undefined;
   resetHand();
   resetWatch();

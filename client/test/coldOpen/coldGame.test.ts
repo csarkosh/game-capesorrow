@@ -42,9 +42,7 @@ describe("the cold-open game", () => {
     expect(TITLE_LOOK.hour).toBe(18);
     expect(TITLE_LOOK.weather.rain).toBeGreaterThan(0);
     expect(COLD_TOWN).toEqual({ windowLight: TITLE_WINDOWS, look: TITLE_LOOK, people: false });
-    expect(code("game/coldOpen/coldGame.ts")).toContain("renderer: walkRenderer(creaturePartsWith(townPartsWith(COLD_TOWN), stage, watch)),");
-    // The renderer part's reading of the figure is the measuring hook's (`coldDebug.ts`).
-    expect(code("game/coldOpen/coldGame.ts")).toContain("figure: () => watch.read?.() ?? null,");
+    expect(code("game/coldOpen/coldGame.ts")).toContain("renderer: walkRenderer(creaturePartsWith(townPartsWith(COLD_TOWN), stage)),");
     // The town's part makes no people, outside or in the rooms, and no walkers, when asked for none; play's asks for them as before.
     expect(code("game/town/townParts.ts")).toContain("if (opts.people !== false) {");
     expect(code("game.ts")).toContain("renderer: walkRenderer(townParts),");
@@ -341,9 +339,7 @@ describe("the cold-open side", () => {
     try {
       const { host, named } = fakeHost();
       const s = scripted();
-      // What the renderer part holds of the figure, as the game hands it to the side: none until a renderer part draws it.
-      let figure: { visible: boolean; opacity: number; dissolve: number; fallback: boolean; listed: "opaque"; at: null } | null = null;
-      const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), { ...s.scene, figure: () => figure });
+      const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), s.scene);
       const hook = g.__portAshtonCold!;
       expect(hook).toBeDefined();
       expect(hook.state()).toBeNull();
@@ -352,9 +348,6 @@ describe("the cold-open side", () => {
       side.afterSync(undefined as never, state(1, new Map([[1, me]])), 1, me, null);
       expect(hook.state()).toMatchObject({ phase: "walk", played: 0, player: { x: 12, y: 1, z: -4, yaw: 0.7 }, eye: { x: 0, y: 1.6, z: 0 } });
       expect(hook.state()!.home).toEqual(homeFor(SEED)!.porch);
-      expect(hook.state()!.figure).toBeNull();
-      figure = { visible: true, opacity: 1, dissolve: 0.5, fallback: false, listed: "opaque", at: null };
-      expect(hook.state()!.figure).toEqual(figure);
       expect(hook.next()).toBe("The omen, now.");
       // Nothing on the screen, nothing in the console.
       expect(named("flash")).toEqual([]);
