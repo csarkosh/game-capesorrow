@@ -34,6 +34,7 @@
  * the loudness of the arc (the omen and the five appearances) at about -20.5 dB RMS over their phrases.
  */
 import type { MotifScore, ScoredChord } from "./motif.js";
+import { onePole, seeded } from "./sound/dsp.js";
 
 export type MotifSamples = {
   readonly left: Float32Array<ArrayBuffer>;
@@ -116,18 +117,6 @@ export function motifLength(score: MotifScore, rate: number): number {
   return Math.ceil((score.end + MOTIF_TAIL) * rate);
 }
 
-/** A small seeded generator (mulberry32), so the phases and the noise are the same every time. */
-function seeded(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 const hz = (midi: number): number => 440 * 2 ** ((midi - 69) / 12);
 const clamp = (x: number, lo: number, hi: number): number => (x < lo ? lo : x > hi ? hi : x);
 
@@ -155,9 +144,6 @@ function bandPass(f: number, q: number, rate: number): [number, number, number, 
   const a0 = 1 + alpha;
   return [alpha / a0, 0, -alpha / a0, (-2 * Math.cos(w)) / a0, (1 - alpha) / a0];
 }
-
-/** A one-pole low-pass coefficient for a cutoff. */
-const onePole = (f: number, rate: number): number => 1 - Math.exp((-2 * Math.PI * f) / rate);
 
 type Voice = {
   readonly freq: number;
