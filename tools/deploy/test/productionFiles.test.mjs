@@ -33,10 +33,13 @@ describe('tools/deploy/production.json', () => {
 describe('tools/deploy/site.rules.json', () => {
   const rules = JSON.parse(read('tools/deploy/site.rules.json'));
 
-  it("rewrites this game's path to its page, and caches what is under assets/ for good, and says nothing of any other path", () => {
+  it("rewrites this game's path to its page, and caches what is under assets/ for good, keeps the worker script from being kept without asking, and says nothing of any other path", () => {
     expect(rules).toEqual({
       rewrites: [{ source: '/portashton/**', destination: '/portashton/index.html' }],
-      headers: [{ source: '/portashton/assets/**', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] }],
+      headers: [
+        { source: '/portashton/assets/**', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },
+        { source: '/portashton/sw.js', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
+      ],
     });
     const sources = [...rules.rewrites, ...rules.headers].map((r) => r.source);
     for (const source of sources) expect(source.startsWith('/portashton/'), source).toBe(true);

@@ -13,9 +13,13 @@ export const TITLE = 'There’s something haunting Port Ashton';
 /** The title of the title film's page (`client/title.html`), a development page that production must never serve. */
 export const FILM_TITLE = 'Port Ashton title film';
 
-/** Whether `html` is the title film's page: its title, or its canvas. Production's `/title.html` is the game's own page by the site's rewrite, never this. */
+/** The titles of the film pages (`client/title.html`, `client/street.html`) and their paths: development pages that production must never serve. */
+export const FILM_TITLES = [FILM_TITLE, 'Port Ashton street film'];
+export const FILM_PAGES = ['title.html', 'street.html'];
+
+/** Whether `html` is a film's page: its title, or its canvas. Production's `/title.html` and `/street.html` are the game's own page by the site's rewrite, never this. */
 export function isFilmPage(html) {
-  return pageTitle(html) === FILM_TITLE || /<canvas\b[^>]*\bid=["']film["']/i.test(html);
+  return FILM_TITLES.includes(pageTitle(html)) || /<canvas\b[^>]*\bid=["']film["']/i.test(html);
 }
 
 export const VERIFY_USAGE = 'Usage: npm run deploy:verify [-- --base <url>] [-- --sha <build tag>]';
@@ -181,4 +185,33 @@ export function isBuildTag(tag) {
 export function locationOf(headers, from) {
   const value = headers.get('location');
   return value === null ? null : new URL(value, from).href;
+}
+
+/** The address the page's `engine-load-manifest` block names for its load list, or null where the block is missing or malformed. */
+export function loadListAddress(html) {
+  const found = /<script\b[^>]*\bid\s*=\s*"engine-load-manifest"[^>]*>([\s\S]*?)<\/script>/i.exec(html);
+  if (!found) return null;
+  try {
+    const url = JSON.parse(/** @type {string} */ (found[1])).url;
+    return typeof url === 'string' && url !== '' ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/** From a parsed load list, the first name of each kind present, in the list's order: one file per kind to fetch. */
+export function loadFileSample(list) {
+  const seen = new Set();
+  const names = [];
+  for (const [name, file] of Object.entries(list.files ?? {})) {
+    if (seen.has(file.kind)) continue;
+    seen.add(file.kind);
+    names.push(name);
+  }
+  return names;
+}
+
+/** Every name in a parsed load list's `files` that is not under `assets/`, where the site caches for good. */
+export function loadFileProblems(list) {
+  return Object.keys(list.files ?? {}).filter((name) => !name.startsWith('assets/'));
 }

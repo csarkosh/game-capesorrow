@@ -76,10 +76,11 @@ describe("TITLE_FILM", () => {
 });
 
 describe("the build's inputs", () => {
-  it("include the title page only in film mode", () => {
+  it("include the title page and the street page only in film mode", () => {
     expect(Object.keys(buildInputs("production"))).toEqual(["main"]);
-    expect(Object.keys(buildInputs("film"))).toEqual(["main", "title"]);
+    expect(Object.keys(buildInputs("film"))).toEqual(["main", "title", "street"]);
     expect(buildInputs("film").title).toMatch(/title\.html$/);
+    expect(buildInputs("film").street).toMatch(/street\.html$/);
   });
 });
 

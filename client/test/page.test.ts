@@ -60,9 +60,46 @@ describe("the page side before a title page is up", () => {
     expect(side.mode()).toBe("walk");
   });
 
-  it("plays nothing before a session and carries nothing into it", () => {
+  it("carries nothing into a session before Play, and opens every session with the opening", () => {
+    const doc = installStandInDom();
+    vi.stubGlobal("location", { href: "http://localhost:5174/case/abc", search: "" });
     const side = createPortAshtonPage(fakeHost().host);
-    expect([side.carriesToGame(), side.openingFor(undefined as never, false), side.openingFor(undefined as never, true)]).toEqual([false, null, null]);
+    expect(side.carriesToGame()).toBe(false);
+    // A session no Play on this page started (a follower, a game's own address) is opened all the same, over the page.
+    const container = asHtml(doc.createElement("div"));
+    const opening = side.openingFor(container, true);
+    expect(opening).not.toBeNull();
+    expect(typeof opening?.launched).toBe("function");
+    expect(typeof opening?.readout).toBe("function");
+    expect(typeof opening?.tierDecided).toBe("function");
+    expect(typeof opening?.told).toBe("function");
+    expect(doc.body.querySelector("div.opening")).not.toBeNull();
+    // Its start failed: it is gone, and nothing is carried.
+    opening?.failed();
+    expect(doc.body.querySelector("div.opening")).toBeNull();
+    expect(side.carriesToGame()).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it("carries the title page into the session Play starts, and never back out of it", () => {
+    installStandInDom();
+    vi.stubGlobal("location", { href: "http://localhost:5174/", search: "" });
+    const side = createPortAshtonPage(fakeHost().host);
+    side.played();
+    // From Play to the session's start the page changes with no veil: the opening carries it.
+    expect(side.carriesToGame()).toBe(true);
+    type Live = { live(): boolean; end(): void };
+    const first = side.openingFor(undefined as never, false) as unknown as Live | null;
+    expect(first?.live()).toBe(true);
+    // Handed to its session, it carries nothing more: Back to the title page goes behind the veil.
+    expect(side.carriesToGame()).toBe(false);
+    // Each session gets its own opening, with its own plan and counts: the one handed before is ended.
+    const second = side.openingFor(undefined as never, false) as unknown as Live | null;
+    expect(second).not.toBe(first);
+    expect(first?.live()).toBe(false);
+    expect(second?.live()).toBe(true);
+    second?.end();
+    vi.unstubAllGlobals();
   });
 });
 
@@ -80,7 +117,7 @@ describe("the film behind the title page", () => {
     FILM.url = video;
     FILM.still = still;
     vi.doMock("../src/game/titleAssets.js", () => ({ titleVideoUrl: () => FILM.url, titleStillUrl: () => FILM.still }));
-    vi.doMock("../src/game/landing.js", () => ({ renderLanding: () => ({ dispose: () => undefined, setView: () => undefined, setPanel: () => undefined }) }));
+    vi.doMock("../src/game/landing.js", () => ({ OPENING_STYLE: "", renderLanding: () => ({ dispose: () => undefined, setView: () => undefined, setPanel: () => undefined }) }));
     const { createPortAshtonPage: make } = await import("../src/page.js");
     const host = {
       telemetry: { event: () => undefined }, lobby: null, launching: false,
@@ -117,7 +154,7 @@ describe("the film behind the title page", () => {
     vi.stubGlobal("matchMedia", () => ({ matches: false }));
     vi.stubGlobal("location", { search: "" });
     vi.doMock("../src/game/titleAssets.js", () => ({ titleVideoUrl: () => "/title-Ab12.mp4", titleStillUrl: () => "/s.webp" }));
-    vi.doMock("../src/game/landing.js", () => ({ renderLanding: () => ({ dispose: () => undefined, setView: () => undefined, setPanel: () => undefined }) }));
+    vi.doMock("../src/game/landing.js", () => ({ OPENING_STYLE: "", renderLanding: () => ({ dispose: () => undefined, setView: () => undefined, setPanel: () => undefined }) }));
     const { createPortAshtonPage: make } = await import("../src/page.js");
     const side = make({ telemetry: { event: () => undefined }, lobby: null, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false } as never);
     const container = doc.createElement("div");
@@ -150,7 +187,26 @@ describe("the film behind the title page", () => {
     expect(video.getAttribute("src")).toBeNull();
   });
 
-  it("stops the film at Play, and removes both when the page is left", async () => {
+  it("hands a playing film to the opening at Play, which lets its media go when it ends", async () => {
+    const { side, container, doc } = await landingWith("/title-Ab12.mp4", "/s.webp");
+    const video = container.children.find((c) => c.tagName === "VIDEO") as StandInVideo;
+    // The film can play through: the loop shows it, playing.
+    video.dispatch("canplaythrough");
+    expect(video.paused).toBe(false);
+    side.played();
+    // Carried into the opening's overlay, still playing, and out of the title page.
+    expect(container.children.includes(video)).toBe(false);
+    expect(doc.body.querySelector("div.opening")?.descendants().includes(video)).toBe(true);
+    expect(video.getAttribute("src")).toBe("/title-Ab12.mp4");
+    expect(video.paused).toBe(false);
+    // The opening ends (here, the visitor is turned away): the film is stopped and its media let go.
+    side.turnedAway();
+    expect(video.paused).toBe(true);
+    expect(video.getAttribute("src")).toBeNull();
+    expect(video.loads).toBeGreaterThan(0);
+  });
+
+  it("drops the film's download at Play when it was not yet playing, and removes both when the page is left", async () => {
     const { side, container, handle } = await landingWith("/title-Ab12.mp4", "/s.webp");
     const video = container.children.find((c) => c.tagName === "VIDEO") as StandInVideo;
     expect(video.getAttribute("src")).toBe("/title-Ab12.mp4");

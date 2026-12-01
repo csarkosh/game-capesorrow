@@ -93,7 +93,7 @@ import { MAX_LAMPS, emptyLampList, fillLamps, type Lamp } from "./lampLight.js";
 import { lampSites } from "./props/lamps.js";
 import type { GameLook } from "@csarkosh/engine/game/gameLook";
 import { PORTASHTON_LOOK, daylightAt, litGainAt } from "../../look.js";
-import { createTownTextures, type TownTextures } from "./townTextures.js";
+import { createTownTextures, TOWN_IMAGES, type TownTextures } from "./townTextures.js";
 import { createPackedMesh, packedBytes } from "./vertexPack.js";
 
 /** A cell's mesh with what the view's test needs of it. */
@@ -212,6 +212,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   let disposed = false;
   let building = false;
   let left = 0;
+  // What the town makes in all, for a loading screen's count (`RenderSide.parts`): null until its batches are known.
+  let partsTotal: number | null = null;
   let hardCover: { add(mesh: Mesh): void; remove(mesh: Mesh): void } | undefined;
   let standing: SceneContext | null = null;
   let seed: Mesh | null = null;
@@ -768,6 +770,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
           }
         }
         left = batches.length;
+        // The count is known now: every batch, and the texture images the town waits for (`waiting` counts both down).
+        partsTotal = batches.length + (textures === null ? 0 : TOWN_IMAGES);
         for (const batch of batches) {
           if (disposed) return;
           const a = batch.arrays;
@@ -1000,6 +1004,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
     },
 
     waiting: () => (building ? Math.max(1, left) : 0) + (textures?.pending() ?? 0),
+
+    parts: () => partsTotal,
 
     release() {
       if (seed !== null && seedScene !== null) {

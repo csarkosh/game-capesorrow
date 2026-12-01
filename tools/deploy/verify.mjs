@@ -14,8 +14,8 @@ import { baseOf } from './lib/buildEnv.mjs';
 import { production } from './lib/preconditions.mjs';
 import { reach } from './lib/reach.mjs';
 import {
-  checkedBase, contentTypeFits, DAYHIKE_PAGE, DAYHIKE_TITLE, entryScript, findBuildTags, GAMES_INDEX, isBuildTag, isFilmPage, isImmutable,
-  isNoCache, locationOf, mp4Named, modulePreloads, pageTitle, parseVerifyArgs, referencedUrls, SITE_ROOT, TITLE, VERIFY_USAGE,
+  checkedBase, contentTypeFits, DAYHIKE_PAGE, DAYHIKE_TITLE, entryScript, findBuildTags, GAMES_INDEX, FILM_PAGES, isBuildTag, isFilmPage, isImmutable,
+  isNoCache, loadFileProblems, loadFileSample, loadListAddress, locationOf, mp4Named, modulePreloads, pageTitle, parseVerifyArgs, referencedUrls, SITE_ROOT, TITLE, VERIFY_USAGE,
 } from './lib/verifyChecks.mjs';
 
 const args = parseVerifyArgs(process.argv.slice(2));
@@ -56,11 +56,13 @@ async function verify() {
   const films = mp4Named(html);
   check(films.length === 0, 'the page names no .mp4', `the html names ${films.slice(0, 3).join(', ')}`);
 
-  // The title film's page is for a preview channel: on production, /title.html is the game's page by the rewrite (or absent), never the film's.
-  const filmUrl = `${siteUrl}/title.html`;
-  const filmPage = await reach(filmUrl);
-  const filmHtml = filmPage.status === 200 ? await filmPage.text() : '';
-  check(!isFilmPage(filmHtml), `${filmUrl} is not the title film's page`, `it answers ${filmPage.status} with the film page (title ${JSON.stringify(pageTitle(filmHtml))}): a film build reached this site`);
+  // The film pages are for a preview channel: on production, /title.html and /street.html are the game's page by the rewrite (or absent), never a film's.
+  for (const name of FILM_PAGES) {
+    const filmUrl = `${siteUrl}/${name}`;
+    const filmPage = await reach(filmUrl);
+    const filmHtml = filmPage.status === 200 ? await filmPage.text() : '';
+    check(!isFilmPage(filmHtml), `${filmUrl} is not a film's page`, `it answers ${filmPage.status} with a film page (title ${JSON.stringify(pageTitle(filmHtml))}): a film build reached this site`);
+  }
 
   // 2. Every file the page names under its base answers 200 with a type that fits it; the entry
   // script is JavaScript, not the page again.
@@ -112,6 +114,35 @@ async function verify() {
   } else if (entry !== null) {
     check(false, 'the bundle names its build', 'the entry script could not be read');
   }
+
+  // 7. The load list: the page names it, it answers as JSON, every file it lists is under assets/, one file of each kind
+  // is cached for good, and the worker script answers as JavaScript, not cached without asking.
+  const listAddress = loadListAddress(html);
+  check(listAddress !== null, 'the page names a load list', 'no engine-load-manifest block with an address in the page');
+  if (listAddress !== null) {
+    const listUrl = new URL(listAddress, pageUrl).href;
+    const res = await reach(listUrl);
+    check(res.status === 200 && /^application\/json\b/i.test(type(res) ?? ''), 'the load list answers 200 as JSON', `${listUrl} → ${res.status} ${type(res)}`);
+    let list = null;
+    try {
+      list = res.status === 200 ? await res.json() : null;
+    } catch {
+      list = null;
+    }
+    check(list !== null && typeof list.files === 'object' && list.files !== null, 'the load list is readable', `${listUrl} did not parse as a load list`);
+    if (list !== null && typeof list.files === 'object' && list.files !== null) {
+      const problems = loadFileProblems(list);
+      check(problems.length === 0, 'every file the load list names is under assets/', problems.slice(0, 5).join(', ') + (problems.length > 5 ? ` and ${problems.length - 5} more` : ''));
+      for (const name of loadFileSample(list)) {
+        const url = new URL(name, `${siteUrl}/`).href;
+        const file = await reach(url, { method: 'HEAD' });
+        check(file.status === 200 && isImmutable(file.headers.get('cache-control')), `${name} (${list.files[name].kind}) answers 200, cached as immutable`, `${url} → ${file.status}, cache-control ${file.headers.get('cache-control')}`);
+      }
+    }
+  }
+  const workerUrl = `${siteUrl}/sw.js`;
+  const worker = await reach(workerUrl);
+  check(worker.status === 200 && /javascript/i.test(type(worker) ?? '') && isNoCache(worker.headers.get('cache-control')), `${workerUrl} answers 200 as JavaScript, not cached without asking`, `status ${worker.status}, ${type(worker)}, cache-control ${worker.headers.get('cache-control')}`);
 
   // 6. Day Hike is untouched: its page still answers as itself, and the shared site's root still
   // redirects to the list of games.

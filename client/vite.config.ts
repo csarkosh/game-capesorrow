@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { mergeConfig } from "vite";
@@ -6,19 +7,24 @@ import { enginePreset } from "@csarkosh/engine/vite/preset";
 import { timeLimit } from "@csarkosh/engine/vite/timeLimit";
 
 /**
- * The pages the build makes. `title.html`, the title film's page (`src/film/titleFilm.ts`), is an input only of the film build
- * (`vite build --mode film`, `npm run recording:build`): production's has none, so it is never deployed to the site.
+ * The pages the build makes. `title.html` and `street.html`, the title and street films' pages (`src/film/titleFilm.ts`, `streetFilm.ts`), are inputs only of the film build
+ * (`vite build --mode film`, `npm run recording:build`): production's has neither, so they are never deployed to the site.
  */
 export function buildInputs(mode: string): Record<string, string> {
   const dir = dirname(fileURLToPath(import.meta.url));
   return {
     main: resolve(dir, "index.html"),
-    ...(mode === "film" ? { title: resolve(dir, "title.html") } : {}),
+    ...(mode === "film" ? { title: resolve(dir, "title.html"), street: resolve(dir, "street.html") } : {}),
   };
 }
 
+/** The files each tier's load also holds (names relative to the base), from the rig's recording; empty until one is made. */
+const loadSet = JSON.parse(
+  readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "src/load/loadSet.json"), "utf8"),
+) as { low: string[]; medium: string[]; high: string[] };
+
 export default defineConfig(({ mode }) => mergeConfig(
-  enginePreset(),
+  enginePreset({ loadManifest: { loadSet } }),
   defineConfig({
     // The web build lives under games.csarko.sh/portashton. The deploy script sets PORTASHTON_BASE
     // (`tools/deploy/lib/buildClient.mjs`) and the engine's router reads the result back from
