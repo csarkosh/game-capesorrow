@@ -1,0 +1,102 @@
+/**
+ * The motif heard in the game: a variant's samples (`motifVoice.ts`) rendered at the context's rate, made into an AudioBuffer once and
+ * kept, and played as a one-shot through a gain into the bus's `scene`, beside the world. So the page's volume, mute and `fadeWorld` reach
+ * it, and no muffle or hush does: it is the score, heard indoors as out and through the lull's drop in the rain.
+ *
+ *   buffer source (the variant, stereo) -- gain (the level, <= 1) -- the scene's bus
+ *
+ * Rendering takes a moment of the main thread (a variant is 12 to 17 s of stereo), so a scene calls `prepareMotif` while nothing is being
+ * drawn that matters (as it loads) for each variant it will play.
+ */
+import type { SoundGame, SoundHost } from "@csarkosh/engine/game/ambientAudio";
+import { motifScore, type MotifVariant } from "./motif.js";
+import { renderMotif } from "./motifVoice.js";
+
+export type MotifSoundApi = {
+  /** Renders a variant now, so that playing it later costs nothing. Inert before the unlock. */
+  prepareMotif(variant: MotifVariant): void;
+  /** Plays a variant once, at `level` (0 to 1) of its own loudness. Inert before the unlock. */
+  motif(variant: MotifVariant, level?: number): void;
+  /** Cuts whatever of the motif is playing, within `seconds` (the sting's cut by default). */
+  cutMotif(seconds?: number): void;
+};
+
+/** How quickly a cut takes the motif away by default, seconds. */
+export const MOTIF_CUT = 0.03;
+
+export const motifSound: SoundGame<MotifSoundApi> = () => {
+  let host: SoundHost | null = null;
+  const buffers = new Map<MotifVariant, AudioBuffer>();
+  const playing: { source: AudioBufferSourceNode; gain: GainNode }[] = [];
+
+  const bufferOf = (h: SoundHost, variant: MotifVariant): AudioBuffer => {
+    let buffer = buffers.get(variant);
+    if (!buffer) {
+      const rate = h.ctx.sampleRate;
+      const s = renderMotif(motifScore(variant), rate);
+      buffer = h.ctx.createBuffer(2, s.left.length, rate);
+      buffer.copyToChannel(s.left, 0);
+      buffer.copyToChannel(s.right, 1);
+      buffers.set(variant, buffer);
+    }
+    return buffer;
+  };
+
+  const forget = (entry: { source: AudioBufferSourceNode; gain: GainNode }): void => {
+    const i = playing.indexOf(entry);
+    if (i >= 0) playing.splice(i, 1);
+    entry.source.disconnect();
+    entry.gain.disconnect();
+  };
+
+  return {
+    side: {
+      unlocked(h) {
+        host = h;
+      },
+      disposed() {
+        for (const entry of [...playing]) {
+          entry.source.stop();
+          forget(entry);
+        }
+        buffers.clear();
+        host = null;
+      },
+    },
+    api: {
+      prepareMotif(variant) {
+        if (host) bufferOf(host, variant);
+      },
+      motif(variant, level = 1) {
+        if (!host) return;
+        const ctx = host.ctx;
+        const source = ctx.createBufferSource();
+        source.buffer = bufferOf(host, variant);
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(Number.isFinite(level) ? Math.min(Math.max(level, 0), 1) : 0, ctx.currentTime);
+        source.connect(gain);
+        gain.connect(host.scene);
+        const entry = { source, gain };
+        source.onended = () => forget(entry);
+        playing.push(entry);
+        source.start();
+      },
+      cutMotif(seconds = MOTIF_CUT) {
+        if (!host) return;
+        const now = host.ctx.currentTime;
+        const span = Math.max(seconds, 0.005);
+        for (const entry of [...playing]) {
+          entry.gain.gain.cancelScheduledValues(now);
+          entry.gain.gain.setTargetAtTime(0, now, span / 4);
+          entry.source.stop(now + span);
+          // Off the list now (a source is stopped once); let go of its nodes when it has.
+          playing.splice(playing.indexOf(entry), 1);
+          entry.source.onended = () => {
+            entry.source.disconnect();
+            entry.gain.disconnect();
+          };
+        }
+      },
+    },
+  };
+};
