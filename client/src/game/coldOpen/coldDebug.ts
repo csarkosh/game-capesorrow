@@ -7,12 +7,10 @@
  * - `state()`: the director's state as `coldstate` prints it, with the player's place and facing, the eye, and home's light; every answer is
  *   a copy, so nothing a tool does reaches a record the scene moves. Null before the scene has a player.
  * - `next()`: what `coldnext` does (the next beat as soon as its rules let it), returning its line, with nothing shown on the screen.
- * - `pace()`: the scene's pace (`COLD_PACES`); `pace(name)` sets it, as `coldpace` does, and returns the pace then (a name not a pace's
- *   changes nothing).
  * - `route()`: the way home on foot from the scene's start, as the scene plans it (`homeFor`'s route, `planRoute` on the map's street
  *   graph): points in walking order, the bar's door first and the porch last, a copy each time; none where there is no home.
  */
-import { COLD_PACES, stateLine, type ColdPace, type Director, type DirectorState } from "./director.js";
+import { stateLine, type Director, type DirectorState } from "./director.js";
 
 /** The global's name, the one place it is written. */
 export const COLD_DEBUG_GLOBAL = "__portAshtonCold";
@@ -20,12 +18,11 @@ export const COLD_DEBUG_GLOBAL = "__portAshtonCold";
 type Point = { x: number; y: number; z: number };
 
 /** The cold open as a tool reads it. */
-export type ColdSeen = DirectorState & { player: Point & { yaw: number }; eye: Point; home: Point | null; pace: ColdPace };
+export type ColdSeen = DirectorState & { player: Point & { yaw: number }; eye: Point; home: Point | null };
 
 export type ColdDebug = {
   state(): ColdSeen | null;
   next(): string;
-  pace(next?: string): ColdPace;
   route(): { x: number; z: number }[];
 };
 
@@ -35,8 +32,6 @@ export type ColdDebugSource = {
   player(): (Point & { yaw: number }) | null;
   eye(): Point;
   home(): Point | null;
-  pace(): ColdPace;
-  setPace(pace: ColdPace): void;
   /** The way home on foot as the route's flat list of x and z, or null where there is no home. */
   route(): readonly number[] | null;
 };
@@ -49,15 +44,11 @@ export function coldDebug(source: ColdDebugSource): ColdDebug {
       if (d === null || p === null) return null;
       const e = source.eye();
       const h = source.home();
-      return { ...d.state(), player: { x: p.x, y: p.y, z: p.z, yaw: p.yaw }, eye: { x: e.x, y: e.y, z: e.z }, home: h === null ? null : { x: h.x, y: h.y, z: h.z }, pace: source.pace() };
+      return { ...d.state(), player: { x: p.x, y: p.y, z: p.z, yaw: p.yaw }, eye: { x: e.x, y: e.y, z: e.z }, home: h === null ? null : { x: h.x, y: h.y, z: h.z } };
     },
     next() {
       const d = source.director();
       return d === null ? stateLine(null) : d.force();
-    },
-    pace(next) {
-      if (next !== undefined && Object.hasOwn(COLD_PACES, next)) source.setPace(next as ColdPace);
-      return source.pace();
     },
     route() {
       const pts = source.route();

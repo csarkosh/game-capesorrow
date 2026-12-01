@@ -68,7 +68,6 @@
  * Escapes end the same way: with no spot ahead (out at sea, off the map) nothing is placed, and the cap still brings the lull and the catch.
  */
 
-import { SPRINT_SPEED, WALK_SPEED } from "@csarkosh/engine/sim/constants";
 import { CARD } from "./glow.js";
 
 /** The director's numbers. Distances in metres, times in seconds of play, angles in degrees. */
@@ -133,17 +132,6 @@ export const DIRECTOR = Object.freeze({
 
 export type DirectorTuning = typeof DIRECTOR;
 
-/**
- * The paces the scene can be given, m/s: what W walks at and what Shift runs at. `play` is play's own (the engine's `WALK_SPEED` and
- * `SPRINT_SPEED`); `slow` walks at a walk and runs at play's walk. The cold side shapes each command to them (`pacedCommand`); the default
- * is `COLD_PACE_DEFAULT`, and `coldpace` (or the measuring hook) sets another under the console words' rule.
- */
-export const COLD_PACES = Object.freeze({
-  play: Object.freeze({ walk: WALK_SPEED, run: SPRINT_SPEED }),
-  slow: Object.freeze({ walk: 1.8, run: WALK_SPEED }),
-});
-export type ColdPace = keyof typeof COLD_PACES;
-export const COLD_PACE_DEFAULT: ColdPace = "play";
 
 /** The creature's height, metres (its crown over its soles: `creatureGeometry`). */
 export const CREATURE_HEIGHT = 9.9;

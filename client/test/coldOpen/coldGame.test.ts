@@ -3,19 +3,19 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
-import { PLAYER_HALF, SPRINT_SPEED, TICK_DT, WALK_SPEED } from "@csarkosh/engine/sim/constants";
-import { addPlayer, tickPlayers } from "@csarkosh/engine/sim/tick";
+import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
+import { addPlayer } from "@csarkosh/engine/sim/tick";
 import type { InputCommand } from "@csarkosh/engine/sim/core";
 import { EMPTY_GAME, WALK_SIDE } from "../../src/game.js";
 import { COLD_TOWN, coldOpenGame } from "../../src/game/coldOpen/coldGame.js";
-import { SPRINT_BUTTON, createColdOpenSide, pacedCommand } from "../../src/game/coldOpen/coldSide.js";
+import { createColdOpenSide } from "../../src/game/coldOpen/coldSide.js";
 import { COLD_RULES, COLD_WALK, coldStart, createColdWorld } from "../../src/game/coldOpen/coldWorld.js";
 import { CATCH_BLACK_MS, CATCH_STRIKE_MS } from "../../src/game/coldOpen/coldCatch.js";
 import type { ColdBeat } from "../../src/game/coldOpen/coldCues.js";
-import { COLD_PACES, COLD_PACE_DEFAULT, type Beat, type ColdPace, type Director, type DirectorInput } from "../../src/game/coldOpen/director.js";
+import type { Beat, Director, DirectorInput } from "../../src/game/coldOpen/director.js";
 import { homeFor } from "../../src/game/coldOpen/home.js";
-import { COLD_DEBUG_DEV_ONLY, COLD_OPEN_NOT_PLAYING, coldPaceLine } from "../../src/game/words.js";
-import { COLD_PACE_NAMES, COLD_PACE_SPEC, answerColdOpen } from "../../src/game/coldOpen/coldOpenCommand.js";
+import { COLD_DEBUG_DEV_ONLY, COLD_OPEN_NOT_PLAYING } from "../../src/game/words.js";
+import { answerColdOpen } from "../../src/game/coldOpen/coldOpenCommand.js";
 import { HAND_SWITCH } from "../../src/game/hand/handSwitch.js";
 import { WATCH_SEEN } from "../../src/game/hand/watchSeen.js";
 import { WALK } from "../../src/net.js";
@@ -206,12 +206,15 @@ describe("the cold-open side", () => {
     expect(out.buttons & (INTERACT_BIT | LAMP_BIT)).toBe(0);
     expect(out.buttons & 1024).toBe(1024);
     expect([out.moveX, out.moveZ, out.yaw, out.pitch, out.seq]).toEqual([1, -1, 0.2, 0.1, 4]);
+    // Play's own walk and sprint: the axes and Sprint (the engine's button 8) pass as they came, at no pace of the scene's own.
+    const sprint: InputCommand = { seq: 5, moveX: 0.4, moveZ: 1, yaw: 0, pitch: 0, buttons: 8 };
+    expect(side.command(sprint, walker(), undefined as never)).toEqual(sprint);
   });
 
   it("answers none of the detective's console words", () => {
     const { host } = fakeHost();
     const side = coldOpenGame(hooks()).side(host as never);
-    for (const name of ["hand", "watch", "map", "goin", "carhome", "anything"]) expect(side.applyOwnView(name, []), name).toBe(false);
+    for (const name of ["hand", "watch", "map", "goin", "carhome", "coldpace", "anything"]) expect(side.applyOwnView(name, []), name).toBe(false);
     expect(Object.keys(side).sort()).toEqual(Object.keys(WALK_SIDE).sort());
   });
 
@@ -422,123 +425,4 @@ describe("the cold-open side", () => {
     expect(code("game.ts")).not.toContain("coldOpen/coldGame");
     expect(code("game.ts")).not.toContain("coldOpen/coldSide");
   });
-});
-
-describe("the opening's pace", () => {
-  afterEach(() => vi.unstubAllEnvs());
-
-  /** A walker of the cold open's own world at its spawn, stepped by the scene's own rules with what the cold side makes of `sample`. */
-  function speedOf(side: ReturnType<typeof createColdOpenSide>, sample: Omit<InputCommand, "seq" | "yaw" | "pitch">): number {
-    const world = createColdWorld(worldFor(SEED).forest, true);
-    const p = addPlayer(world, COLD_RULES) as Walker;
-    const yaw = p.yaw;
-    // Down onto the ground, then three seconds of the command, its speed the last tick's.
-    for (let i = 0; i < Math.round(1 / TICK_DT); i++) tickPlayers(world, new Map(), COLD_RULES);
-    for (let i = 0; i < Math.round(3 / TICK_DT); i++) {
-      const cmd = side.command({ ...sample, seq: i + 1, yaw, pitch: 0 }, p, world);
-      tickPlayers(world, new Map([[p.id, cmd]]), COLD_RULES);
-    }
-    return Math.hypot(p.vel.x, p.vel.z);
-  }
-
-  it("has two paces in one record: play's own (the engine's walk and sprint) and a slow one (a walk of 1.8 m/s, Shift a run at play's walk)", () => {
-    expect(Object.keys(COLD_PACES)).toEqual([...COLD_PACE_NAMES]);
-    expect(COLD_PACES.play).toEqual({ walk: WALK_SPEED, run: SPRINT_SPEED });
-    expect(COLD_PACES.slow).toEqual({ walk: 1.8, run: WALK_SPEED });
-    expect(COLD_PACE_DEFAULT).toBe("play");
-  });
-
-  it("moves the scene's own walker at each pace's speeds, walking and running, straight and on the diagonal", () => {
-    for (const pace of COLD_PACE_NAMES) {
-      const { host } = fakeHost();
-      const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), scripted().scene);
-      expect(side.applyOwnView("coldpace", [pace])).toBe(true);
-      const want = COLD_PACES[pace];
-      expect(speedOf(side, { moveX: 0, moveZ: 1, buttons: 0 }), `${pace} walk`).toBeCloseTo(want.walk, 1);
-      expect(speedOf(side, { moveX: 0, moveZ: 1, buttons: SPRINT_BUTTON }), `${pace} run`).toBeCloseTo(want.run, 1);
-      // On the diagonal (W and D) the axes' length is held to one before they are scaled, so the wish is the pace's walk there too.
-      const diagonal = side.command({ seq: 1, moveX: 1, moveZ: 1, yaw: 0, pitch: 0, buttons: 0 }, walker(), undefined as never);
-      expect(Math.min(1, Math.hypot(diagonal.moveX, diagonal.moveZ)) * WALK_SPEED, `${pace} walk, diagonal`).toBeCloseTo(want.walk, 9);
-      side.dispose();
-    }
-  }, timeLimit(120_000));
-
-  it("is play's by default, which leaves every command as it was", () => {
-    const { host } = fakeHost();
-    const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), scripted().scene);
-    const sample: InputCommand = { seq: 3, moveX: 0.4, moveZ: 1, yaw: 0.3, pitch: 0, buttons: SPRINT_BUTTON };
-    expect(side.command(sample, walker(), undefined as never)).toEqual(sample);
-    expect(pacedCommand(sample, "play")).toBe(sample);
-    expect((globalThis as { __portAshtonCold?: { pace(): ColdPace } }).__portAshtonCold!.pace()).toBe("play");
-    side.dispose();
-  });
-
-  it("is set by coldpace in a development build or under ?cmd=debug, from the address before any frame too; outside that rule it stays play's", () => {
-    const run = (sideOf: () => ReturnType<typeof createColdOpenSide>): number => sideOf().command({ seq: 1, moveX: 0, moveZ: 1, yaw: 0, pitch: 0, buttons: 0 }, walker(), undefined as never).moveZ;
-    // A development build: from the address (no frame yet), and typed once framed, with its line.
-    const { host, named } = fakeHost();
-    const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), scripted().scene);
-    expect(side.applyOwnView("coldpace", ["slow"])).toBe(true);
-    expect(run(() => side)).toBeCloseTo(1.8 / WALK_SPEED, 9);
-    expect(named("flash")).toEqual([]);
-    side.beforeSync(undefined as never, state(1), 1, 1 / 60);
-    side.applyOwnView("coldpace", ["play"]);
-    expect(run(() => side)).toBe(1);
-    expect(named("flash").at(-1)!.args[0]).toBe(coldPaceLine("play"));
-    side.dispose();
-    // A public build: only with ?cmd=debug.
-    vi.stubEnv("DEV", false);
-    for (const debugOn of [false, true]) {
-      const { host: h, named: n } = fakeHost();
-      h.debugOn = debugOn;
-      const s = createColdOpenSide(h as never, WALK_SIDE, hooks(), scripted().scene);
-      s.applyOwnView("coldpace", ["slow"]);
-      expect(run(() => s), `debug ${debugOn}`).toBeCloseTo(debugOn ? 1.8 / WALK_SPEED : 1, 9);
-      s.beforeSync(undefined as never, state(1), 1, 1 / 60);
-      s.applyOwnView("coldpace", ["slow"]);
-      expect(n("flash").at(-1)!.args[0]).toBe(debugOn ? coldPaceLine("slow") : COLD_DEBUG_DEV_ONLY);
-      s.dispose();
-    }
-  });
-
-  it("is a view word with one argument, slow or play, left out of the address at play's", () => {
-    expect(COLD_PACE_SPEC).toMatchObject({ name: "coldpace", kind: "view", defaultValue: "play" });
-    expect(COLD_PACE_SPEC.validate(["slow"])).toBeNull();
-    expect(COLD_PACE_SPEC.validate(["play"])).toBeNull();
-    for (const bad of [[], ["fast"], ["slow", "play"]]) expect(COLD_PACE_SPEC.validate(bad)).not.toBeNull();
-    expect(COLD_PACE_SPEC.scriptValue?.(["slow"])).toBe("slow");
-    expect(code("game.ts")).toContain("COLD_PACE_SPEC");
-  });
-
-  it("is read and set by the measuring hook, and told in its state", () => {
-    const g = globalThis as { __portAshtonCold?: { pace(next?: string): string; state(): Record<string, unknown> | null } };
-    const { host } = fakeHost();
-    const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), scripted().scene);
-    expect(g.__portAshtonCold!.pace()).toBe("play");
-    expect(g.__portAshtonCold!.pace("slow")).toBe("slow");
-    expect(g.__portAshtonCold!.pace("fast")).toBe("slow");
-    expect(side.command({ seq: 1, moveX: 0, moveZ: 1, yaw: 0, pitch: 0, buttons: 0 }, walker(), undefined as never).moveZ).toBeCloseTo(1.8 / WALK_SPEED, 9);
-    side.afterSync(undefined as never, state(1, new Map([[1, walker()]])), 1, walker(), null);
-    expect(g.__portAshtonCold!.state()).toMatchObject({ pace: "slow" });
-    side.dispose();
-  }, timeLimit(120_000));
-
-  it("leaves the detective's play as it was: play's side takes coldpace as a word that is not its own, and moves as before", () => {
-    const { host, named } = fakeHost();
-    const play = EMPTY_GAME.side(host as never);
-    const sample: InputCommand = { seq: 1, moveX: 0, moveZ: 1, yaw: 0, pitch: 0, buttons: SPRINT_BUTTON };
-    const before = play.command(sample, walker(), undefined as never);
-    expect(play.applyOwnView("coldpace", ["slow"])).toBe(true);
-    expect(play.command(sample, walker(), undefined as never)).toEqual(before);
-    play.beforeSync(undefined as never, state(1), 1, 1 / 60);
-    play.applyOwnView("coldpace", ["slow"]);
-    expect(named("flash").at(-1)!.args[0]).toBe(COLD_OPEN_NOT_PLAYING);
-    play.dispose();
-    // And a walker stepped by play's rules (on the bar's street, clear ahead) with play's side's command sprints at the engine's sprint.
-    const world = createColdWorld(worldFor(SEED).forest, true);
-    const p = addPlayer(world, COLD_RULES) as Walker;
-    for (let i = 0; i < Math.round(1 / TICK_DT); i++) tickPlayers(world, new Map(), WALK.rules);
-    for (let i = 0; i < Math.round(3 / TICK_DT); i++) tickPlayers(world, new Map([[p.id, play.command({ ...sample, seq: i + 2, yaw: p.yaw }, p, world)]]), WALK.rules);
-    expect(Math.hypot(p.vel.x, p.vel.z)).toBeCloseTo(SPRINT_SPEED, 1);
-  }, timeLimit(120_000));
 });

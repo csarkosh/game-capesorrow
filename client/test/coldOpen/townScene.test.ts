@@ -1,10 +1,10 @@
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
-import { SPRINT_SPEED } from "@csarkosh/engine/sim/constants";
+import { SPRINT_SPEED, WALK_SPEED } from "@csarkosh/engine/sim/constants";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { LOOKOUT_STEP, directorTown } from "../../src/game/coldOpen/coldTown.js";
-import { COLD_PACES, DIRECTOR, createDirector, figureShows, pinholeView, type Beat, type DirectorTown } from "../../src/game/coldOpen/director.js";
+import { DIRECTOR, createDirector, figureShows, pinholeView, type Beat, type DirectorTown } from "../../src/game/coldOpen/director.js";
 import { homeFor, pointAlong } from "../../src/game/coldOpen/home.js";
 import { walkGround } from "../../src/sim/car/start.js";
 
@@ -14,19 +14,18 @@ import { walkGround } from "../../src/sim/car/start.js";
  * the catch by 2:00. Three walkers: one who looks back over the shoulder every eight seconds, one who never looks away, and one who, each
  * time the creature is sighted, turns right round and sprints the other way for six seconds, then walks on the way they then face.
  * The expectations are the design's shape (a catch by the cap, each appearance nearer, never seen under 30 m), not these walks' times;
- * `COLD_WALK_TIMES=1` prints the times: at a stroll, at play's pace, and at the scene's slow pace (`COLD_PACES`), each walker walking and
- * the runner running at the pace's own speeds.
+ * `COLD_WALK_TIMES=1` prints the times: at a stroll and at play's pace (the engine's walk and sprint), each walker walking and the runner
+ * running at the pace's own speeds.
  */
 
 const SEED = 20261121;
 const DT = 1 / 30;
-/** A stroll, as the walks were first measured; the paces' walks and runs are `COLD_PACES`. */
+/** A stroll, as the walks were first measured; play's pace is the engine's walk and sprint. */
 const STROLL = 1.4;
 /** The speeds each set of walks is made at: what W walks at and what Shift runs at. */
 const PACES = [
   { name: "a stroll", walk: STROLL, run: SPRINT_SPEED },
-  { name: "play's pace", ...COLD_PACES.play },
-  { name: "the slow pace", ...COLD_PACES.slow },
+  { name: "play's pace", walk: WALK_SPEED, run: SPRINT_SPEED },
 ] as const;
 /** How long the runner sprints back after each sighting, seconds. */
 const RUN_FOR = 6;
@@ -187,9 +186,8 @@ describe("the scene on the game's town", () => {
         expect(w.tooNear, name).toEqual([]);
         // Something to check: the glancer at a stroll sights at least three appearances; the walker who never looks away sights at
         // least one at a stroll (an appearance their own walk brings into the frame); and no appearance not yet sighted ever stands
-        // behind a walker (more than the hold's 100 degrees off the way they go). At the slow pace and at play's, this town gives a
-        // walker who never looks away nothing to sight: the slow walk reaches the first place a forward look shows one (about 210 m
-        // along) after the cap, and play's walk ends at the porch at 52 s, where a player who stands has nowhere to come to see it from.
+        // behind a walker (more than the hold's 100 degrees off the way they go). At play's pace, this town gives a walker who never looks
+        // away nothing to sight: play's walk ends at the porch at 52 s, where a player who stands has nowhere to come to see it from.
         if (who === "glance" && pace.walk === STROLL) expect(w.first.size, name).toBeGreaterThanOrEqual(3);
         if (who === "stare" && pace.walk === STROLL) expect(w.first.size, name).toBeGreaterThanOrEqual(1);
         expect(w.behind.most, `${name}, off the way at ${w.behind.at.toFixed(1)} s`).toBeLessThanOrEqual(DIRECTOR.sideCone);

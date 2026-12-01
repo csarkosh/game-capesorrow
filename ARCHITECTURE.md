@@ -1252,12 +1252,7 @@ the same town. The code is `client/src/game/coldOpen/`.
   the ground around the municipal building, which is downtown with the bar.
 - **The side** (`coldSide.ts`) has none of the detective's things: no hand, torch or watch (put down, and F and G not
   listened for), no map (so Tab opens none), no line at a door, no lamp, and the interact and lamp bits taken out of every command.
-  It also gives the scene its **pace** (`COLD_PACES` in `director.ts`): play's own by default (W walks at the engine's 5.25 m/s,
-  Shift sprints at 7), or a slow one (W walks at 1.8 m/s, Shift runs at 5.25). The engine's walking takes the move axes as an
-  analogue share of its walk or, with Sprint, its sprint, so the pace is the command the side lets through, its axes scaled and
-  Sprint set or cleared (`pacedCommand`). Nothing of `client/src/sim/` or of play's rules changes; the prediction and the host
-  step the same command. The view's bob follows by itself: it strides by the ground covered and swings by the speed over the
-  engine's walk, doubled while Shift is held.
+  The scene walks as play does: W walks at the engine's 5.25 m/s and Shift sprints at 7.
 - **The director** (`director.ts`), pure logic stepped by the side once a frame after the sync, with the player and the eye
   as the camera has it (`cameraView`: the renderer's `project` on the canvas), and told where home's light is. Time is
   played time (the controls engaged), at most a tenth of a second a frame.
@@ -1336,12 +1331,9 @@ the same town. The code is `client/src/game/coldOpen/`.
   `coldnext` brings the next beat (an appearance still waits for the creature and a spot ahead to be out of sight). Outside
   the opening they say it is not playing. Under the same rule, while the scene's session runs, a measuring tool has
   `globalThis.__portAshtonCold` (`coldDebug.ts`): `state()`, the director's state with the player's place and facing, the
-  eye and home's light and the pace, as a plain copy; `next()`, what `coldnext` does, returning its line; `pace()`, which
-  reads the pace, or with a name sets it; and `route()`, the way home on foot from the scene's start as the scene plans it
+  eye and home's light, as a plain copy; `next()`, what `coldnext` does, returning its line; and `route()`, the way home on foot from the scene's start as the scene plans it
   (`homeFor`'s route), points `{x, z}` in walking order from the bar's door to the porch, a copy, or none where there is no
-  home. None of them shows anything. `coldpace slow` or `coldpace play`, under the same rule,
-  sets the pace, from the address too before any frame (`?cmd=debug;coldpace slow`), so a run starts at it; the address
-  carries it only when it is not play's. In the detective's session it is nothing.
+  home. None of them shows anything.
 - **The console's `coldopen`** plays it again, alone, whether or not it was seen, in a development build or under
   `?cmd=debug` (`coldOpenCommand.ts`, answered by `walkSide` in every session). It is never written to the address, and
   one written there by hand is ignored: it is answered only once the session has had a frame.

@@ -70,7 +70,5 @@ export const COLD_OPEN_DEV_ONLY = "coldopen plays only in a development build, o
 export const COLD_OPEN_NOT_IN_PARTY = "The opening is never played in a party.";
 export const COLD_OPEN_NO_PAGE = "There is no opening to play here.";
 /** What `coldstate` and `coldnext` say where they do nothing: in a production build without `?cmd=debug`, and outside the opening. */
-export const COLD_DEBUG_DEV_ONLY = "coldstate, coldnext and coldpace work only in a development build, or with ?cmd=debug in the address.";
-/** What `coldpace` says it has set. */
-export const coldPaceLine = (pace: string): string => `The opening's pace: ${pace}.`;
+export const COLD_DEBUG_DEV_ONLY = "coldstate and coldnext work only in a development build, or with ?cmd=debug in the address.";
 export const COLD_OPEN_NOT_PLAYING = "The opening is not playing.";
