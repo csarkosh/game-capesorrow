@@ -30,7 +30,7 @@ export const TAPS: readonly Tap[] = [
   { time: 0.176, level: 0.07, side: 1, dark: 1800 },
 ];
 /** The first and last reflections, seconds. */
-export const ECHO_FIRST = 0.047, ECHO_LAST = 0.176;
+export const ECHO_FIRST = (TAPS[0] as Tap).time, ECHO_LAST = (TAPS[TAPS.length - 1] as Tap).time;
 /** How much longer a sound is with its echo, and the impulse response's length, seconds. */
 export const ECHO_TAIL = 0.25;
 /** The darkening low-pass's Q (gentler than a Butterworth's knee). */

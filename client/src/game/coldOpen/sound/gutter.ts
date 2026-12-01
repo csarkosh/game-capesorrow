@@ -29,8 +29,10 @@ const GUSH: readonly [number, number][] = [[2, 0.35], [5, 0.2], [13, 0.1]];
 const TRICKLE: readonly [number, number, number][] = [[900, 0.8, 0.1], [2300, 1, 0.07]];
 /** The downpipe's hollow note and its octave (Hz), how long they ring (s), their level; the glugs a second, their notes (Hz), decay (s) and level. */
 const PIPE_HZ = 180, PIPE_RING = 0.08, PIPE_LEVEL = 0.006, GLUGS = 1.6, GLUG_LOW_HZ = 270, GLUG_HIGH_HZ = 540, GLUG_DECAY = 0.03, GLUG_LEVEL = 0.12;
-/** A bubble is rung for this many of its decays (to -43 dB), its note retuned every this many samples. */
-const BUBBLE_SPAN = 5, RETUNE = 16;
+/** A bubble is rung for this many of its decays (to -43 dB), its note retuned every so often (s). */
+const BUBBLE_SPAN = 5, RETUNE_S = 0.00033;
+/** A bubble's onset, seconds. */
+const ONSET = 0.00017;
 /** The render runs this far past the loop and is laid over its head, seconds. */
 const OVERHANG = 0.3;
 /** The whole, of full scale. */
@@ -80,17 +82,18 @@ export function renderGutter(rate: number, seed = 0): Stereo {
     bubbles.push({ at: t, f, decay: GLUG_DECAY * (0.7 + 0.6 * rand()), l: level * Math.SQRT1_2, r: level * Math.SQRT1_2 });
   }
 
+  const retune = Math.max(1, Math.round(RETUNE_S * rate)), onset = Math.max(1, Math.round(ONSET * rate));
   const left = new Float64Array(total), right = new Float64Array(total);
   // Each bubble rung into its place: a note rising by `CHIRP` of itself as it dies, turned a sample at a time as a phasor whose step is
-  // retuned every `RETUNE` samples (so the rise is smooth and costs two sines a stretch, not one a sample).
+  // retuned every `RETUNE_S` seconds (so the rise is smooth and costs two sines a stretch, not one a sample).
   for (const b of bubbles) {
     const start = Math.round(b.at * rate), len = Math.min(total - start, Math.ceil(BUBBLE_SPAN * b.decay * rate));
     // The phasor's turn carries the decay (its step is k (cos w, sin w)), so the envelope costs nothing a sample.
-    const k = Math.exp(-1 / (b.decay * rate)), kStretch = k ** RETUNE;
+    const k = Math.exp(-1 / (b.decay * rate)), kStretch = k ** retune;
     let x = 1, y = 0, c = 1, sn = 0, env = 1;
     const bl = b.l, br = b.r;
     for (let i = 0; i < len; i++) {
-      if (i % RETUNE === 0) {
+      if (i % retune === 0) {
         const w = (2 * Math.PI * capHz(b.f * (1 + CHIRP * (1 - env)), rate)) / rate;
         c = k * Math.cos(w);
         sn = k * Math.sin(w);
@@ -99,7 +102,7 @@ export function renderGutter(rate: number, seed = 0): Stereo {
       const nx = x * c - y * sn;
       y = x * sn + y * c;
       x = nx;
-      const v = i < 8 ? (y * i) / 8 : y;
+      const v = i < onset ? (y * i) / onset : y;
       left[start + i] = (left[start + i] as number) + v * bl;
       right[start + i] = (right[start + i] as number) + v * br;
     }
@@ -112,8 +115,8 @@ export function renderGutter(rate: number, seed = 0): Stereo {
   const pipeIn = PIPE_LEVEL * Math.sqrt(48_000 / rate);
   let swell = 1;
   for (let i = 0; i < total; i++) {
-    // The swell is slow: worked out once every `RETUNE` samples.
-    if (i % RETUNE === 0) swell = gush((i < n ? i : i - n) / rate, phases2);
+    // The swell is slow: worked out once every `RETUNE_S` seconds.
+    if (i % retune === 0) swell = gush((i < n ? i : i - n) / rate, phases2);
     const x = 2 * rand() - 1;
     let m = (lowLevel * tick(low, x) + highLevel * tick(high, x)) * swell;
     m += ring(pipe[0]!, x * pipeIn) + ring(pipe[1]!, x * pipeIn);

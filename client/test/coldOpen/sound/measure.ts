@@ -3,6 +3,7 @@
  * loop's seam. Plain arithmetic over the samples, so a test can say how a sound will be heard without anyone listening.
  */
 import { createHash } from "node:crypto";
+import { seeded } from "../../../src/game/coldOpen/sound/dsp.js";
 
 export type Samples = { readonly left: Float32Array; readonly right: Float32Array; readonly sampleRate: number };
 
@@ -155,15 +156,17 @@ export function soundingFor(s: Samples, floorDb = -40): number {
 }
 
 /**
- * Voicing: the largest normalised autocorrelation at a lag of a voice's pitch (70 to 400 Hz) in 40 ms frames whose loudness is within
- * 30 dB of the loudest. A voiced sound (a hum, an "ah") is near 1; breath and noise stay low.
+ * Voicing: the largest normalised autocorrelation at a lag of a voice's pitch (`lowestHz`, 70 Hz by default, to 400 Hz) in 40 ms frames of
+ * [from, to) whose loudness is within 30 dB of the loudest. A voiced sound (a hum, an "ah", or at 30 Hz and up a creaky voice's fry) is
+ * near 1; breath and noise stay low.
  */
-export function voicing(ch: Float32Array, rate: number): number {
+export function voicing(ch: Float32Array, rate: number, lowestHz = 70, from = 0, to = ch.length): number {
+  if (from > 0 || to < ch.length) return voicing(ch.subarray(from, to), rate, lowestHz);
   const frame = Math.round(0.04 * rate);
   const env = envelope(ch, rate, 0.04);
   let top = 0;
   for (const v of env) top = Math.max(top, v);
-  const lo = Math.floor(rate / 400), hi = Math.ceil(rate / 70);
+  const lo = Math.floor(rate / 400), hi = Math.ceil(rate / lowestHz);
   let worst = 0;
   for (let k = 0; k < env.length; k++) {
     if (db((env[k] as number) / top) < -30) continue;
@@ -189,21 +192,6 @@ function quantile(values: Float64Array, q: number): number {
   return sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] as number;
 }
 
-/**
- * A loop's seam, played round: the step from its last sample to its first and the change of slope there, against the loop's own
- * 99.9th percentile of each (a click is a step or a bend far beyond what the sound does anywhere else).
- */
-export function seamOf(ch: Float32Array): { step: number; bend: number; typicalStep: number; typicalBend: number } {
-  const n = ch.length;
-  const d1 = new Float64Array(n - 1), d2 = new Float64Array(n - 2);
-  for (let i = 1; i < n; i++) d1[i - 1] = (ch[i] as number) - (ch[i - 1] as number);
-  for (let i = 2; i < n; i++) d2[i - 2] = (ch[i] as number) - 2 * (ch[i - 1] as number) + (ch[i - 2] as number);
-  const last = ch[n - 1] as number, prev = ch[n - 2] as number, first = ch[0] as number, second = ch[1] as number;
-  const step = Math.abs(first - last);
-  const bend = Math.max(Math.abs(first - 2 * last + prev), Math.abs(second - 2 * first + last));
-  return { step, bend, typicalStep: quantile(d1, 0.999), typicalBend: quantile(d2, 0.999) };
-}
-
 /** The power of the envelope's fluctuation in a band of modulation rates (Hz), as a share of the envelope's variance: roughness. */
 export function modulationShare(ch: Float32Array, rate: number, lo: number, hi: number, from = 0, to?: number): number {
   const end = to ?? ch.length;
@@ -222,4 +210,144 @@ export function modulationShare(ch: Float32Array, rate: number, lo: number, hi: 
   for (let k = 0; k < n; k++) env[k] = (env[k] as number) - mean;
   const sp = spectrumOf([env], 1000, 0, n, 1024);
   return bandShare(sp, lo, hi);
+}
+
+/** Linear prediction coefficients of a channel (autocorrelation method, Levinson-Durbin), a[0] = 1. */
+function lpcOf(ch: Float32Array, order: number): Float64Array {
+  const n = ch.length;
+  const r = new Float64Array(order + 1);
+  for (let k = 0; k <= order; k++) {
+    let sum = 0;
+    for (let i = k; i < n; i++) sum += (ch[i] as number) * (ch[i - k] as number);
+    r[k] = sum;
+  }
+  r[0] = (r[0] as number) * (1 + 1e-9);
+  let a = new Float64Array(order + 1);
+  a[0] = 1;
+  let e = r[0] as number;
+  for (let i = 1; i <= order; i++) {
+    let acc = r[i] as number;
+    for (let j = 1; j < i; j++) acc += (a[j] as number) * (r[i - j] as number);
+    const k = -acc / e;
+    const next = a.slice();
+    for (let j = 1; j < i; j++) next[j] = (a[j] as number) + k * (a[i - j] as number);
+    next[i] = k;
+    a = next;
+    e *= 1 - k * k;
+  }
+  return a;
+}
+
+const LPC_ORDER = 16, JOIN_SPAN = 8, JOIN_AROUND = 256;
+
+/**
+ * How unlike its surroundings a join is: the power of the sound's linear-prediction error over the `JOIN_SPAN` samples from `at`, over
+ * that error's power in the `JOIN_AROUND` samples either side. The prediction takes out what the sound itself does from sample to sample
+ * (its colour, its ringing), so what is left at a click or a splice stands out of what is left elsewhere.
+ */
+function joinScore(get: (i: number) => number, at: number, a: Float64Array): number {
+  const residual = (i: number): number => {
+    let sum = 0;
+    for (let j = 0; j <= LPC_ORDER; j++) sum += (a[j] as number) * get(i - j);
+    return sum;
+  };
+  let here = 0;
+  for (let k = 0; k < JOIN_SPAN; k++) here += residual(at + k) ** 2;
+  let around = 0, count = 0;
+  for (let k = -JOIN_AROUND; k < JOIN_AROUND; k++) {
+    if (k >= -LPC_ORDER - 1 && k < JOIN_SPAN + LPC_ORDER) continue;
+    around += residual(at + k) ** 2;
+    count++;
+  }
+  return here / JOIN_SPAN / (around / count + 1e-30);
+}
+
+/**
+ * A loop's seam, played round, against the loop's own body: the seam's join score and first difference (the step from the last sample
+ * to the first), each with the 99.9th percentile of the same over the body; and, as a control that the measure can tell, the share of
+ * splices (the loop cut at one loud place and joined to another, as a naive loop would be) that the join score catches.
+ */
+export function seamOf(ch: Float32Array): { score: number; typicalScore: number; step: number; typicalStep: number; caught: number } {
+  const n = ch.length;
+  const wrap = (i: number): number => ch[((i % n) + n) % n] as number;
+  const a = lpcOf(ch, LPC_ORDER);
+  const scores: number[] = [];
+  for (let i = JOIN_AROUND + LPC_ORDER; i < n - JOIN_AROUND - JOIN_SPAN; i += 97) scores.push(joinScore(wrap, i, a));
+  scores.sort((x, y) => x - y);
+  const typicalScore = scores[Math.floor(0.999 * scores.length)] as number;
+  const d1 = new Float64Array(n - 1);
+  for (let i = 1; i < n; i++) d1[i - 1] = (ch[i] as number) - (ch[i - 1] as number);
+  // The splices: between places at least as loud as the loop at large, a second apart or more.
+  let mean = 0;
+  for (let i = 0; i < n; i++) mean += (ch[i] as number) ** 2;
+  mean /= n;
+  const loud = (i: number): boolean => {
+    let sum = 0;
+    for (let k = -200; k < 200; k++) sum += wrap(i + k) ** 2;
+    return sum / 400 >= mean;
+  };
+  const rand = seeded(7);
+  let caught = 0, tries = 0;
+  for (let guard = 0; tries < 200 && guard < 100_000; guard++) {
+    const j = Math.floor(rand() * n), m = Math.floor(rand() * n);
+    if (Math.abs(j - m) < n / 20 || !loud(j) || !loud(m)) continue;
+    tries++;
+    if (joinScore((i) => (i < 0 ? wrap(j + 1 + i) : wrap(m + i)), 0, a) > typicalScore) caught++;
+  }
+  return { score: joinScore(wrap, 0, a), typicalScore, step: Math.abs((ch[0] as number) - (ch[n - 1] as number)), typicalStep: quantile(d1, 0.999), caught: caught / Math.max(tries, 1) };
+}
+
+/**
+ * Pulse regularity: how regularly a sound's envelope repeats at a voice's rates, from a creaky voice's fry (`lowestHz`, 30 Hz) to 400 Hz.
+ * The envelope (rectified, smoothed at 800 Hz, its swell under 15 Hz taken out) is taken at 4 kHz in 100 ms frames, half overlapped; in
+ * each frame within 20 dB of the loudest, the largest normalised autocorrelation over those lags; the median of those. A voice, or a
+ * pulse train through any body, repeats and reads near 1; a ringing that holds still has no pulses and noise has no repeat, so both read
+ * low. (Unlike `voicing`, a body's steady ringing modes do not read as a pitch.)
+ */
+export function pulseRegularity(ch: Float32Array, rate: number, lowestHz = 30, from = 0, to = ch.length): number {
+  const ER = 4000, step = Math.round(rate / ER);
+  const a = 1 - Math.exp((-2 * Math.PI * 800) / rate), hp = 1 - Math.exp((-2 * Math.PI * 15) / ER);
+  const env: number[] = [];
+  let z = 0, z2 = 0, slow = 0;
+  for (let i = from; i < to; i++) {
+    z += a * (Math.abs(ch[i] as number) - z);
+    z2 += a * (z - z2);
+    if ((i - from) % step === 0) {
+      slow += hp * (z2 - slow);
+      env.push(z2 - slow);
+    }
+  }
+  const F = Math.round(0.1 * ER), lo = Math.floor(ER / 400), hi = Math.ceil(ER / lowestHz);
+  const frames: [number, number][] = [];
+  let top = 0;
+  for (let k = 0; k + F + hi < env.length; k += F / 2) {
+    let e = 0;
+    for (let i = 0; i < F; i++) e += (env[k + i] as number) ** 2;
+    frames.push([k, e]);
+    top = Math.max(top, e);
+  }
+  const best: number[] = [];
+  for (const [k, e] of frames) {
+    if (e < top * 0.01) continue;
+    let ma = 0;
+    for (let i = 0; i < F; i++) ma += env[k + i] as number;
+    ma /= F;
+    let most = 0;
+    for (let lag = lo; lag <= hi; lag++) {
+      let mb = 0;
+      for (let i = 0; i < F; i++) mb += env[k + i + lag] as number;
+      mb /= F;
+      let c = 0, e0 = 0, e1 = 0;
+      for (let i = 0; i < F; i++) {
+        const x = (env[k + i] as number) - ma, y = (env[k + i + lag] as number) - mb;
+        c += x * y;
+        e0 += x * x;
+        e1 += y * y;
+      }
+      most = Math.max(most, c / Math.sqrt(e0 * e1 + 1e-30));
+    }
+    best.push(most);
+  }
+  best.sort((x, y) => x - y);
+  return best[Math.floor(best.length / 2)] ?? 0;
 }

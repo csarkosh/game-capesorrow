@@ -41,7 +41,9 @@ const RING_OUT = 0.5;
 /** The slips: a second at no tension and at full, how much each gap varies, the shortest gap (s). */
 const SLIP_LOW = 9, SLIP_HIGH = 40, SLIP_JITTER = 0.35, SLIP_FASTEST = 1 / 85;
 /** How the slips come in and go out, seconds; a hard slip's chance and strength. */
-const SLIP_IN = 0.3, SLIP_OUT = 0.35, POP_CHANCE = 0.05, POP = 2;
+const SLIP_IN = 0.3, SLIP_OUT = 0.35, POP_CHANCE = 0.05, POP = 1.4;
+/** A slip's strength, of what the tension gives it: from this, and up to this much more. */
+const SLIP_LEAST = 0.7, SLIP_MORE = 0.6;
 /** A slip's burst: its time constant (s) at no tension and how much shorter at full, the grid its noise is drawn on (Hz), and its strength into the body (over the rate). */
 const BURST = 0.0018, BURST_SHARPER = 0.0012, BURST_GRID_HZ = 16000, EXCITE = 3400;
 /** The body: frequency (Hz), the time to die 60 dB (s), level, place in the field. */
@@ -60,7 +62,7 @@ const EDGE_HZ = 1500, EDGE_FAR = 0.05, EDGE_NEAR = 2.7;
 const BREATH_DARK_HZ = 380, BREATH_FLOOR_HZ = 70, BREATH_FAR = 0.05, BREATH_NEAR = 0.3, BREATH_BODY = 0.01;
 const BREATH_FLUTTER_HZ = 14, BREATH_FLUTTER = 0.3;
 /** The whole, of full scale, and how much more of it far (the darkening takes about 10 dB away; this gives most of it back). */
-const GAIN = 0.24, FAR_LIFT = 1.5;
+const GAIN = 0.21, FAR_LIFT = 1.5;
 /** The fade at the end, seconds. */
 const END_FADE = 0.15;
 const CREAK_SEED = 0xc4ea_4b0d;
@@ -92,7 +94,7 @@ export function creakPlan(variant: number): CreakPlan {
     const shape = Math.min(1, t / SLIP_IN) * Math.min(1, (active - t) / SLIP_OUT);
     const pop = rand() < POP_CHANCE ? POP : 1;
     slips.push(t);
-    amps.push((0.35 + 0.65 * k) * (0.6 + 0.8 * rand()) * pop * shape * shape * (3 - 2 * shape));
+    amps.push((0.35 + 0.65 * k) * (SLIP_LEAST + SLIP_MORE * rand()) * pop * shape * shape * (3 - 2 * shape));
     sharp.push(k);
     const gap = (1 + SLIP_JITTER * (2 * rand() - 1)) / (SLIP_LOW + (SLIP_HIGH - SLIP_LOW) * k);
     t += Math.max(SLIP_FASTEST, gap);
@@ -139,7 +141,8 @@ export function renderCreak(c: Creak, rate: number): Stereo {
   const edge = EDGE_FAR + (EDGE_NEAR - EDGE_FAR) * near * near;
   const breathLp = lowPass(BREATH_DARK_HZ, 0.7, rate), breathHp = highPass(BREATH_FLOOR_HZ, 0.7, rate), breathNorm = lowNorm(BREATH_DARK_HZ, rate);
   const breathLevel = BREATH_FAR + (BREATH_NEAR - BREATH_FAR) * near;
-  const flutter = smoothNoise(rand, BREATH_FLUTTER_HZ * 2, rate);
+  // The flutter draws from its own stream, so it moves alike at any rate (the noise beside it draws a value a sample).
+  const flutter = smoothNoise(seeded(mixSeed(CREAK_SEED ^ 0xf17, v)), BREATH_FLUTTER_HZ * 2, rate);
   const outLp = onePole(LOW_FAR_HZ + (LOW_NEAR_HZ - LOW_FAR_HZ) * near ** 1.5, rate);
   // The slips' bursts, as sounds in time (noise drawn on a fixed grid of `BURST_GRID_HZ` and joined by straight lines, so a burst is the
   // same at any rate), and the excitation of the body made from them: a resonator rings a sampled input in proportion to the rate, so

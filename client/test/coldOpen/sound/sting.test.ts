@@ -54,7 +54,11 @@ describe("the sting's hit", () => {
     const body = spectrumOf([mono(s)], RATE, 0, Math.round(0.3 * RATE));
     expect(bandShare(body, 30, 200)).toBeGreaterThan(0.4);
     expect(bandShare(body, 500, 4000)).toBeGreaterThan(0.08);
-    expect(peakOf(s)).toBeGreaterThan(0.7);
+    // Loud by its weight (its driven low body and its length), not by the ceiling: its first 0.3 s are over -16 dBFS RMS, while its peak
+    // into the ceiling stays under the safety bound every instrument is held to (rules.test.ts). Until now this test asked for a peak
+    // over 0.7, the ceiling's own knee: the rule is now that the hit's loudness is its own.
+    const first = rmsOf(s, 0, Math.round(0.3 * RATE));
+    expect(db(first)).toBeGreaterThan(-16);
     expect(peakOf(s)).toBeLessThan(0.98);
   });
 

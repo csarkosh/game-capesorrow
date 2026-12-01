@@ -1,13 +1,13 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { renderBreath } from "../../../src/game/coldOpen/sound/breath.js";
-import { renderCreak } from "../../../src/game/coldOpen/sound/creak.js";
-import { capHz, knee, loopSeam, SOUND_PEAK, seeded } from "../../../src/game/coldOpen/sound/dsp.js";
+import { CREAK_VARIANTS, renderCreak } from "../../../src/game/coldOpen/sound/creak.js";
+import { capHz, knee, loopSeam, SOUND_PEAK, seeded, unknee } from "../../../src/game/coldOpen/sound/dsp.js";
 import { streetEcho, streetEchoIR } from "../../../src/game/coldOpen/sound/echo.js";
 import { renderGutter } from "../../../src/game/coldOpen/sound/gutter.js";
 import { renderHit, renderRiser } from "../../../src/game/coldOpen/sound/sting.js";
-import { renderStep } from "../../../src/game/coldOpen/sound/steps.js";
-import { bandShare, centroid, hashOf, peakOf, spectrumOf, type Samples } from "./measure.js";
+import { STEP_VARIANTS, renderStep } from "../../../src/game/coldOpen/sound/steps.js";
+import { bandShare, centroid, db, hashOf, peakOf, rmsOf, spectrumOf, type Samples } from "./measure.js";
 
 /** Every instrument, as one render at a rate, and whether it loops. */
 const INSTRUMENTS: readonly { name: string; render: (rate: number) => Samples; loops: boolean }[] = [
@@ -60,6 +60,43 @@ describe("every instrument of the scene", () => {
         const sp = spectrumOf([s.left, s.right], s.sampleRate);
         expect(10 * Math.log10(bandShare(sp, 0.45 * s.sampleRate, s.sampleRate) + 1e-30), inst.name).toBeLessThan(-40);
       }
+    }
+  });
+
+  it("meets the ceiling only as a safety: every variant goes into it at under 1.05, and it takes under 0.5 dB off", () => {
+    // The ceiling is a soft knee from 0.7; a peak into it of 1.05 would come out at about 0.94. (Until now only the output was bounded,
+    // and a sound could be driven deep into the knee and flattened there.)
+    const all: { name: string; s: Samples }[] = [];
+    for (const rate of [44_100, 48_000]) {
+      for (let v = 0; v < STEP_VARIANTS; v++) {
+        for (const foot of ["left", "right"] as const) {
+          for (const weight of [0, 0.5, 1]) {
+            const s = renderStep({ variant: v, foot, weight }, rate);
+            all.push({ name: `step ${v} ${foot} ${weight} ${rate}`, s });
+            if (weight === 1) all.push({ name: `echoed step ${v} ${foot} ${rate}`, s: streetEcho(s) });
+          }
+        }
+      }
+      for (let v = 0; v < CREAK_VARIANTS; v++) {
+        for (const nearness of [0, 0.25, 0.5, 0.75, 0.9, 1]) all.push({ name: `creak ${v} ${nearness} ${rate}`, s: renderCreak({ variant: v, nearness }, rate) });
+      }
+      for (const inst of INSTRUMENTS) if (!inst.name.startsWith("step") && !inst.name.startsWith("creak")) all.push({ name: `${inst.name} ${rate}`, s: render(inst.name, rate) });
+    }
+    for (const { name, s } of all) {
+      const out = peakOf(s), into = Math.abs(unknee(out));
+      expect(into, name).toBeLessThan(1.05);
+      expect(db(into / out), name).toBeLessThan(0.5);
+    }
+    // The measure reads the ceiling back: what went in at 0.9, 1 and 1.2 is read as that from what came out.
+    for (const x of [0.5, 0.9, 1, 1.2]) expect(unknee(knee(x))).toBeCloseTo(x, 9);
+  });
+
+  it("is as loud at 44.1 kHz as at 48 kHz, within 0.5 dB", () => {
+    // (Not the echo's impulse response itself: an impulse response's own level is per sample. What it does to a sound at either rate is
+    // the "echo" render's.)
+    for (const inst of INSTRUMENTS) {
+      if (inst.name === "echo IR") continue;
+      expect(Math.abs(db(rmsOf(render(inst.name, 48_000)) / rmsOf(render(inst.name, 44_100)))), inst.name).toBeLessThan(0.5);
     }
   });
 

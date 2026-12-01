@@ -70,7 +70,7 @@ export function highPass(f: number, q: number, rate: number): Biquad {
 }
 
 /**
- * RBJ band-pass with a peak of 1, its gain set so that white noise of unit RMS comes out at about unit RMS (`noiseNorm`): so a band's
+ * RBJ band-pass (the shape of one with a peak of 1), its gain raised so that white noise of unit RMS comes out at about unit RMS (`noiseNorm`): so a band's
  * level is the same at any rate and any width.
  */
 export function bandPass(f: number, q: number, rate: number): Biquad {
@@ -91,7 +91,7 @@ export function tune(bq: Biquad, f: number, q: number, rate: number): void {
   bq.a2 = (1 - alpha) / a0;
 }
 
-/** The gain that brings white noise through a peak-1 band-pass at `f`, `q` back to its own RMS: one over the root of its share of the band. */
+/** The gain that brings white noise through a band-pass of peak 1 at `f`, `q` back to its own RMS: one over the root of its share of the band. */
 export function noiseNorm(f: number, q: number, rate: number): number {
   return 1 / Math.sqrt(Math.min(1, (Math.PI * f) / (q * rate)));
 }
@@ -101,9 +101,17 @@ export function lowNorm(f: number, rate: number): number {
   return 1 / Math.sqrt(Math.min(1, (2.22 * capHz(f, rate)) / rate));
 }
 
-/** One sample through a biquad. */
+/**
+ * Under this a recursive filter's output is taken as zero. A filter's tail decaying on silence (the echo's taps after a step, the breath's
+ * roll-off through a rest) would otherwise sink into subnormal numbers, which some browsers' arithmetic handles hundreds of times slower;
+ * 1e-20 is some 400 dB under full scale, and a sample above about 1e-13 comes out the same to the last bit of a Float32Array.
+ */
+export const FLUSH = 1e-20;
+
+/** One sample through a biquad (its output flushed to zero under `FLUSH`). */
 export function tick(b: Biquad, x: number): number {
-  const y = b.b0 * x + b.b1 * b.x1 + b.b2 * b.x2 - b.a1 * b.y1 - b.a2 * b.y2;
+  let y = b.b0 * x + b.b1 * b.x1 + b.b2 * b.x2 - b.a1 * b.y1 - b.a2 * b.y2;
+  if (y < FLUSH && y > -FLUSH) y = 0;
   b.x2 = b.x1;
   b.x1 = x;
   b.y2 = b.y1;
@@ -111,7 +119,7 @@ export function tick(b: Biquad, x: number): number {
   return y;
 }
 
-/** A two-pole resonator: a unit impulse rings as `gain` r^n sin(w (n + 1)), falling 60 dB over `t60` seconds. */
+/** A two-pole resonator: a unit impulse rings as `gain` r^n sin(w (n + 1)), falling 60 dB over `t60` seconds (flushed under `FLUSH`). */
 export type Resonator = { c1: number; c2: number; g: number; y1: number; y2: number };
 
 export function resonator(f: number, t60: number, gain: number, rate: number): Resonator {
@@ -121,15 +129,16 @@ export function resonator(f: number, t60: number, gain: number, rate: number): R
 }
 
 export function ring(res: Resonator, x: number): number {
-  const y = res.g * x + res.c1 * res.y1 + res.c2 * res.y2;
+  let y = res.g * x + res.c1 * res.y1 + res.c2 * res.y2;
+  if (y < FLUSH && y > -FLUSH) y = 0;
   res.y2 = res.y1;
   res.y1 = y;
   return y;
 }
 
 /**
- * Smooth noise: a fresh uniform value `hz` times a second, smoothstepped between, scaled to a spread of about one (`GRIT_SCALE` as the
- * motif's grit). It shakes a level without adding a hiss of its own.
+ * Smooth noise: a fresh uniform value `hz` times a second, smoothstepped between, scaled to a spread of about one (as the motif's grit
+ * is). It shakes a level without adding a hiss of its own.
  */
 export function smoothNoise(rand: () => number, hz: number, rate: number): () => number {
   const step = hz / rate;
@@ -166,9 +175,6 @@ export function gridNoise(rand: () => number, hz: number, rate: number): () => n
   };
 }
 
-/** White noise, uniform in [-1, 1). */
-export const white = (rand: () => number): number => 2 * rand() - 1;
-
 /** The soft ceiling: unchanged up to `KNEE`, then bent toward `SOUND_PEAK` and never past it. */
 export function knee(x: number): number {
   const a = Math.abs(x);
@@ -176,6 +182,17 @@ export function knee(x: number): number {
   // A thousandth short of the peak, so no float rounding lands on it.
   const room = SOUND_PEAK - 0.001 - KNEE;
   return Math.sign(x) * (KNEE + room * Math.tanh((a - KNEE) / room));
+}
+
+/**
+ * What went into the ceiling for what came out of it (the inverse of `knee`), for measuring how hard a sound meets it: a sound's peak
+ * into the ceiling is `unknee` of its output's peak.
+ */
+export function unknee(y: number): number {
+  const a = Math.abs(y);
+  if (a <= KNEE) return y;
+  const room = SOUND_PEAK - 0.001 - KNEE;
+  return Math.sign(y) * (KNEE + room * Math.atanh(Math.min((a - KNEE) / room, 1 - 1e-12)));
 }
 
 /** Constant-power gains for a place in the field, -1 (left) to 1 (right). */

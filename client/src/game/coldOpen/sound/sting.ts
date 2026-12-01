@@ -24,10 +24,12 @@ export const RISER_LENGTH = 0.35, HIT_LENGTH = 1.1;
 const SWEEP_FROM = 400, SWEEP_TO = 6000, SWEEP_TOP_HZ = 8000, NOISE_GRID_HZ = 24_000, SWEEP_Q = 1.4, SWELL = 2.2, GLIDE_HZ = 55, FLUTTER_FROM = 12, FLUTTER_TO = 40, FLUTTER_DEPTH = 0.3;
 /** The riser's noise and tone against each other, and the whole riser, of full scale. */
 const RISER_NOISE = 0.5, RISER_TONE = 0.35, RISER_GAIN = 0.75;
+/** How often the sweep is retuned, seconds. */
+const RETUNE = 0.00067;
 /** The cut at the riser's end, seconds. */
 const CUT = 0.003;
 /** The hit's body: its pitch from and to (Hz), how fast it falls (s), its decay (s), its drive and level. */
-const BODY_FROM = 95, BODY_TO = 42, BODY_FALL = 0.05, BODY_DECAY = 0.12, DRIVE = 2.2, BODY_LEVEL = 0.55;
+const BODY_FROM = 95, BODY_TO = 42, BODY_FALL = 0.05, BODY_DECAY = 0.12, DRIVE = 3, BODY_LEVEL = 0.55;
 /** The slam's noise: its low-pass (Hz), decay (s) and level. */
 const SLAM_HZ = 900, SLAM_DECAY = 0.03, SLAM_LEVEL = 0.35;
 /** The steel: its lowest mode (Hz), the modes (ratio, level, place in the field), its decay (s) at the lowest mode, the beat between a pair (of the mode). */
@@ -37,27 +39,28 @@ const STEEL_DECAY = 0.12, STEEL_BEAT = 0.004;
 /** The click: its band (Hz), length (s), level. */
 const CLICK_HZ = 3500, CLICK = 0.002, CLICK_LEVEL = 0.5;
 /** The hit's attack (s), its fade to silence at the end (s), and the whole, of full scale. */
-const ATTACK = 0.0008, END_FADE = 0.15, HIT_GAIN = 0.75;
+const ATTACK = 0.0008, END_FADE = 0.15, HIT_GAIN = 0.5;
 const STING_SEED = 0x5719_6a11;
 
 /** The riser at a rate: `RISER_LENGTH` long, loudest and brightest at its end, ending in exact silence. */
 export function renderRiser(rate: number, seed = 0): Stereo {
   const n = Math.round(RISER_LENGTH * rate);
-  const rand = seeded(mixSeed(STING_SEED, seed));
   const bl = bandPass(SWEEP_FROM, SWEEP_Q, rate), br = bandPass(SWEEP_FROM, SWEEP_Q, rate);
   // The band's upper skirt bounded, so the noise over the sweep is the same at any rate.
   const tops = [lowPass(SWEEP_TOP_HZ, 0.7, rate), lowPass(SWEEP_TOP_HZ, 0.7, rate), lowPass(SWEEP_TOP_HZ, 0.7, rate), lowPass(SWEEP_TOP_HZ, 0.7, rate)];
-  const flutter = smoothNoise(rand, 2 * FLUTTER_TO, rate);
+  // The flutter draws from its own stream, so it moves alike at any rate.
+  const flutter = smoothNoise(seeded(mixSeed(STING_SEED ^ 0xf1, seed)), 2 * FLUTTER_TO, rate);
   // The noise on a fixed grid, so the riser is the same sound at any rate; the band-pass's own gain (`noiseNorm`, for noise of a draw a
   // sample) grows with the root of the rate, which `gridGain` takes back.
   const gridGain = Math.sqrt(48_000 / rate);
   const noiseL = gridNoise(seeded(mixSeed(STING_SEED ^ 0x1e, seed)), NOISE_GRID_HZ, rate), noiseR = gridNoise(seeded(mixSeed(STING_SEED ^ 0x41, seed)), NOISE_GRID_HZ, rate);
   const left = new Float64Array(n), right = new Float64Array(n);
+  const retune = Math.max(1, Math.round(RETUNE * rate));
   let phase = 0, flutterPhase = 0;
   for (let i = 0; i < n; i++) {
     const u = i / n;
-    // The sweep is retuned every 32 samples (its state kept): a slow glide, so no zipper.
-    if (i % 32 === 0) {
+    // The sweep is retuned every `RETUNE` seconds (its state kept): a slow glide, so no zipper.
+    if (i % retune === 0) {
       const f = SWEEP_FROM * (SWEEP_TO / SWEEP_FROM) ** u;
       tune(bl, f, SWEEP_Q, rate);
       tune(br, f, SWEEP_Q, rate);

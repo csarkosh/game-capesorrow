@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CREAK_VARIANTS, creakNearness, creakPlan, renderCreak } from "../../../src/game/coldOpen/sound/creak.js";
-import { seeded } from "../../../src/game/coldOpen/sound/dsp.js";
-import { bandShare, centroid, centroidOf, hashOf, modulationShare, mono, peakOf, spectrumOf, type Samples } from "./measure.js";
+import { resonator, ring, seeded } from "../../../src/game/coldOpen/sound/dsp.js";
+import { bandShare, centroid, centroidOf, hashOf, modulationShare, mono, peakOf, pulseRegularity, spectrumOf, type Samples } from "./measure.js";
 
 const RATE = 48_000;
 const cache = new Map<string, Samples>();
@@ -71,6 +71,25 @@ describe("the creature's creak", () => {
     // (Of the movement faster than its swell: the share from 6 to 70 Hz of that from 6 to 400 Hz.)
     const rasp = (ch: Float32Array): number => modulationShare(ch, RATE, 6, 70) / modulationShare(ch, RATE, 6, 400);
     for (let v = 0; v < CREAK_VARIANTS; v++) expect(rasp(mono(creak(v, 0.6))), `${v}`).toBeGreaterThan(1.5 * rasp(steady));
+  });
+
+  it("is never voiced: its slips never settle into the regular pulses of a creaky voice", () => {
+    // The measure tells a voice: pulses at 45 Hz (a fry) or 110 Hz (a buzz) rung through a body like the creak's read near 1.
+    const pulses = (hz: number): Float32Array => {
+      const body = [resonator(313, 0.1, 0.5, RATE), resonator(441, 0.1, 0.5, RATE), resonator(617, 0.5, 0.4, RATE)];
+      const every = Math.round(RATE / hz);
+      return Float32Array.from({ length: 2 * RATE }, (_, i) => body.reduce((sum, r) => sum + ring(r, i % every === 0 ? 1 : 0), 0));
+    };
+    expect(pulseRegularity(pulses(45), RATE)).toBeGreaterThan(0.9);
+    expect(pulseRegularity(pulses(110), RATE)).toBeGreaterThan(0.9);
+    // Over its sustained part (from 0.6 s before the load's peak to 0.3 s after), at every nearness, it stays low.
+    for (let v = 0; v < CREAK_VARIANTS; v++) {
+      const { peakAt } = creakPlan(v);
+      for (const nearness of [0, 0.5, 1]) {
+        const s = mono(creak(v, nearness));
+        expect(pulseRegularity(s, RATE, 30, Math.round((peakAt - 0.6) * RATE), Math.round((peakAt + 0.3) * RATE)), `${v} ${nearness}`).toBeLessThan(0.4);
+      }
+    }
   });
 
   it("is one animal: the five share a body", () => {

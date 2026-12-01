@@ -44,8 +44,11 @@ describe("the runner's breath", () => {
         const s = breath(kind, rate);
         for (const ch of [s.left, s.right]) {
           const seam = seamOf(ch);
-          expect(seam.step, `${kind} ${rate}`).toBeLessThanOrEqual(seam.typicalStep);
-          expect(seam.bend, `${kind} ${rate}`).toBeLessThanOrEqual(seam.typicalBend);
+          // The seam's join is no more unlike its surroundings than the body's joins are, and its step no larger than the body's steps.
+          expect(seam.score).toBeLessThanOrEqual(seam.typicalScore);
+          expect(seam.step).toBeLessThanOrEqual(seam.typicalStep);
+          // The control: the measure catches most splices of this very sound (a splice in its broadband noise is caught least, and heard least).
+          expect(seam.caught).toBeGreaterThan(0.9);
         }
       }
     }

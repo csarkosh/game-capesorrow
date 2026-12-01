@@ -182,7 +182,8 @@ export function renderBreath(kind: BreathKind, rate: number, seed = 0): BreathLo
   const inBank = bank(IN_LOW_HZ, IN_HIGH_HZ, IN_PEAKS, rate), outBank = bank(OUT_LOW_HZ, OUT_HIGH_HZ, OUT_PEAKS, rate);
   // Each cycle's wander of the peaks, drawn once so the overhang's first cycle is the loop's first.
   const wander = plan.cycles.map(() => [...IN_PEAKS, ...OUT_PEAKS].map(() => 1 + WANDER * (2 * rand() - 1)));
-  const flutter = smoothNoise(rand, shape.roughHz * 2, rate);
+  // The flutter draws from its own stream, so it moves alike at any rate (the noise beside it draws a value a sample).
+  const flutter = smoothNoise(seeded(mixSeed(BREATH_SEED ^ 0xf1, seed * 2 + (kind === "settled" ? 0 : 1))), shape.roughHz * 2, rate);
   const top = lowPass(TOP_HZ, 0.7, rate);
   const raw = new Float64Array(total);
   let k = -1;
@@ -208,7 +209,8 @@ export function renderBreath(kind: BreathKind, rate: number, seed = 0): BreathLo
     // The flutter is held within ±`rough` (its noise through tanh), so its crests add roughness, not spikes.
     const shake = 1 + shape.rough * Math.tanh(flutter());
     const x = 2 * rand() - 1;
-    // A bank is run only while its half of the breath sounds (each starts from nothing, so a held state is never heard).
+    // A bank is run only while its half of the breath sounds. Its state is held through the silence, not reset; that is never heard, since
+    // each half's envelope starts again from zero.
     const a = inEnv > 0 ? inEnv * bankTick(inBank, x) : 0, b = outEnv > 0 ? outEnv * bankTick(outBank, x) : 0;
     raw[i] = tick(top, (a + b) * shake);
   }
