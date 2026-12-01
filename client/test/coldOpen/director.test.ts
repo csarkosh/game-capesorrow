@@ -863,6 +863,79 @@ describe("out of the murk: the far rungs", () => {
     }
   });
 
+  it("is sighted before it withdraws, even by one who sprints straight at it from a placing in the widened band, at each far rung", () => {
+    const SPRINT = 7;
+    for (let k = 0; k < DIRECTOR.farRungs; k++) {
+      // The earlier rungs' spots straight ahead, and for this rung one spot only, a little outside its withdrawal distance: the
+      // widened band's lowest reach (nothing in its own band, so it widens after 3 s).
+      const near = (DIRECTOR.withdrawWithin[k] as number) + [14, 10, 5][k]!;
+      const points: [number, number][] = [];
+      for (let j = 0; j < k; j++) points.push([0, DIRECTOR.ladder[j] as number]);
+      points.push([0, near]);
+      const walk = { x: 0, z: 0, vx: 0, vz: 0, yaw: 0 };
+      const eye = { x: 0, y: EYE, z: 0 };
+      const view = spotView(eye);
+      const r = run(spotTown(points), walk, (w) => {
+        eye.x = w.x;
+        eye.z = w.z;
+        return view;
+      });
+      // Unseen (looking nowhere) to this rung.
+      let a = r.until("appearance", 60);
+      for (let f = 0; f < k; f++) {
+        r.d.force();
+        a = r.until("appearance", 10);
+      }
+      if (a?.kind !== "appearance") throw new Error(`no appearance ${k + 1}`);
+      expect(a.n, `rung ${k + 1}`).toBe(k + 1);
+      expect(a.z, `rung ${k + 1}`).toBeCloseTo(near, 6);
+      // Turned to it at once and sprinted straight at it: sighted before it withdraws.
+      view.at = { x: a.x, z: a.z };
+      walk.vz = SPRINT;
+      let sightedAt = -1;
+      let withdrewAt = -1;
+      for (let i = 0; i < 600 && withdrewAt < 0; i++) {
+        r.go(DT);
+        const s = r.d.state();
+        if (s.sighted && sightedAt < 0) sightedAt = i;
+        if (s.withdrew && withdrewAt < 0) withdrewAt = i;
+      }
+      expect(withdrewAt, `rung ${k + 1}`).toBeGreaterThanOrEqual(0);
+      expect(sightedAt, `rung ${k + 1}`).toBeGreaterThanOrEqual(0);
+      expect(sightedAt, `rung ${k + 1}`).toBeLessThan(withdrewAt);
+    }
+  });
+
+  it("keeps fading in through the lull's beginning, and is taken off the stage at a catch that comes mid-fade: nothing half-faded through the strike", () => {
+    // The caps brought to just after the first appearance, so the lull begins while it fades in under the player's eyes.
+    const EARLY: DirectorTuning = { ...DIRECTOR, capAt: 25.4, hardCapAt: 25.5 };
+    const walk = { x: 320, z: 0, vx: 0, vz: 0, yaw: 0 };
+    const r = run(fixtureTown(skylineOf([])), walk, gameView, null, EARLY);
+    r.until("appearance", 40);
+    const lull = r.until("lull", 2);
+    expect(lull).not.toBeNull();
+    // In sight as the lull begins: it stands, and its fade goes on, not frozen.
+    expect(r.d.stage.creature).not.toBeNull();
+    const at = r.d.stage.fade;
+    expect(at).toBeLessThan(1);
+    r.go(0.2);
+    expect(r.d.stage.fade).toBeGreaterThan(at);
+    expect(r.d.stage.fade).toBeLessThan(1);
+    // The catch comes mid-fade (coldnext in the lull): the figure and its glow leave the stage.
+    r.d.force();
+    r.go(DT);
+    expect(r.beats.some((b) => b.kind === "catch")).toBe(true);
+    expect(r.d.stage.creature).toBeNull();
+    expect(r.d.stage.card).toBeNull();
+    // And the lull beginning mid-fade with the player turned away: off the stage at once.
+    const away = { x: 320, z: 0, vx: 0, vz: 0, yaw: 0 };
+    const q = run(fixtureTown(skylineOf([])), away, gameView, null, EARLY);
+    q.until("appearance", 40);
+    away.yaw = Math.PI;
+    expect(q.until("lull", 2)).not.toBeNull();
+    expect(q.d.stage.creature).toBeNull();
+  });
+
   it("does not withdraw with the switch off: walked at, a far rung stands, to the near catch", () => {
     const walk = { x: 320, z: 0, vx: 0, vz: 0, yaw: 0 };
     const r = run(fixtureTown(skylineOf([])), walk, gameView, null, NO_WITHDRAW);

@@ -31,12 +31,14 @@
  *   (4 s). A player who comes within `nearest` (30 m) of it while it is seen is caught at once.
  *
  * **Never seen nearer than `nearest`:** a creature unseen and nearer than that leaves the stage, in every phase, and comes back by the
- * placing's rules; at a catch, one nearer than that is taken off the stage, so it is not drawn through the strike.
+ * placing's rules; at a catch, one nearer than that, or part faded in or out, is taken off the stage, so it is not drawn through the
+ * strike. A fade goes on through the lull, so one in sight as the lull begins finishes its fade; one out of sight then leaves at once.
  *
  * **Its rules:**
  * - **Out of the murk, in view** (a far rung): a spot ahead at the rung **from the player** (its tolerance as below), within `murkCone`
  *   (25 degrees) of the way they move (or face, standing), in the frame or near it, whose middle and head have a clear line from the eye
- *   (the 2.5D test); among those, nearest the rung (and the walk to half its fade further, so a player walking on first sees it at its
+ *   (the 2.5D test), and never nearer than its withdrawal distance, what a sprint covers while it fades to half and `MURK_MARGIN` (so
+ *   it is seen before it can withdraw); among those, nearest the rung (and the walk to half its fade further, so a player walking on first sees it at its
  *   rung) and the way ahead, a junction rather than a street's middle, and near the line to home where home lies in the cone (so its light
  *   is behind it). Where none has a clear line, it is placed as a near rung is, below. It is tested within half the lines of sight.
  * - **Placement: where it will be seen from** (a near rung, or a far one with no clear line ahead). Each appearance is placed for a **lookout**, a place from which the player will come to see
@@ -83,6 +85,7 @@
  * Escapes end the same way: with no spot ahead (out at sea, off the map) nothing is placed, and the cap still brings the lull and the catch.
  */
 
+import { SPRINT_SPEED } from "@csarkosh/engine/sim/constants";
 import { CARD } from "./glow.js";
 
 /** The director's numbers. Distances in metres, times in seconds of play, angles in degrees. */
@@ -332,6 +335,8 @@ export function emptyStage(): Stage {
 
 /** A figure counts as seen once it is at least this far faded in. */
 const SIGHTED_FADE = 0.5;
+/** How much further out than a sprinter closes while it fades to half an appearance out of the murk stands past its withdrawal, metres. */
+const MURK_MARGIN = 5;
 
 /** A margin on the distances an appearance not yet seen is kept between, metres: more than a frame's sprint. */
 const KEEP_MARGIN = 1;
@@ -579,6 +584,9 @@ export function createDirector(
       const cosMurk = Math.cos(tuning.murkCone * DEG);
       // Aimed so that it stands at its rung when first seen: a player walking on closes on it while it fades to half.
       const aim = want + (w.moving ? Math.hypot(velX, velZ) * tuning.fadeIn * SIGHTED_FADE : 0);
+      // Never so near its withdrawal that one sprinting at it could make it withdraw before it is half faded in, and so seen: its
+      // withdrawal distance, what a sprint covers in the fade to half, and a margin (72, 57 and 52 m with the present numbers).
+      const murkNearest = withdrawAt(r) > 0 ? withdrawAt(r) + Math.max(SPRINT_SPEED, Math.hypot(velX, velZ)) * tuning.fadeIn * SIGHTED_FADE + MURK_MARGIN : 0;
       const murk: Candidate[] = [];
       for (let i = 0; i < s.count; i++) {
         const sx = s.x[i] as number;
@@ -586,7 +594,7 @@ export function createDirector(
         const dx = sx - px;
         const dz = sz - pz;
         const d = Math.hypot(dx, dz);
-        if (d < Math.max(low, nearest) || d > Math.min(high, furthest) || d > tuning.seenRange) continue;
+        if (d < Math.max(low, nearest, murkNearest) || d > Math.min(high, furthest) || d > tuning.seenRange) continue;
         if (lastSpot !== null && Math.hypot(sx - lastSpot.x, sz - lastSpot.z) < SPOT_APART) continue;
         const cos = (dx * wx + dz * wz) / d;
         if (cos < cosMurk) continue;
@@ -785,8 +793,9 @@ export function createDirector(
     const c = stage.creature;
     const at = c ?? lastSpot;
     beats.push({ kind: "catch", why, x: at?.x ?? px, z: at?.z ?? pz });
-    // Nearer than it is ever seen: not drawn through the strike.
-    if (c !== null && Math.hypot(c.x - px, c.z - pz) < tuning.nearest) leave(null);
+    // Nearer than it is ever seen, or part faded in or out (the scene stops at the catch, so a fade would stand frozen): not drawn
+    // through the strike.
+    if (c !== null && (Math.hypot(c.x - px, c.z - pz) < tuning.nearest || stage.fade < 1)) leave(null);
   };
 
   const startLull = (): void => {

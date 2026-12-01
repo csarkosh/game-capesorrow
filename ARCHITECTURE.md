@@ -1268,7 +1268,9 @@ the same town. The code is `client/src/game/coldOpen/`.
   - **Out of the murk: the far rungs** (110, 80 and 60 m). Where a spot of the street graph ahead (within 25 degrees of
     the way the player moves, or faces standing, so in the frame or near it) at the rung from the player, within its
     tolerance, has a clear line from the eye to the figure's middle and head (the 2.5D test), the appearance arrives there
-    in view and fades in, the figure and its glow together, from nothing over 2 s, as if the rain gave it up. Among such
+    in view and fades in, the figure and its glow together, from nothing over 2 s, as if the rain gave it up. It never arrives
+    in view nearer than its withdrawal distance, what a sprint covers while it fades to half and 5 m (72, 57 and 52 m), so it is
+    seen before anyone can make it withdraw. Among such
     spots, the one nearest the rung (and the walk to half its fade further on, so a walker first sees it at its rung), the
     way ahead, a junction, and the line to home where home lies ahead. It counts as seen only once it is in sight and at least
     half faded in. Where no spot ahead has a clear line, it is placed out of sight as a near rung is (below), and comes at
@@ -1292,7 +1294,8 @@ the same town. The code is `client/src/game/coldOpen/`.
     `coldstate`, not the fifth's). A new appearance never stands
     on the spot the last one stood on.
   - **Never seen nearer than 30 m:** unseen and nearer than that, it leaves the stage in every phase; at a catch, one
-    nearer than that is taken off the stage, so it is not drawn through the strike.
+    nearer than that, or part faded in or out, is taken off the stage, so it is not drawn through the strike. Its fade goes
+    on through the lull.
   - **Where it stands out of sight: placed for where it will be seen from** (a near rung, or a far one with no clear line
     ahead). A spot of the street graph (`coldTown.ts`: nodes and
     points every 10 m on streets, roads and the highway, never an alley or a stair), placed for a **lookout**, a place the
