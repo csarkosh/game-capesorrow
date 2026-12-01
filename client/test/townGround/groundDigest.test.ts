@@ -29,6 +29,8 @@ import { streetChannelD, streetLiftD, streetLowerD, withStreets } from "../../sr
  * change to any file of the ground's arithmetic, the worlds whose plan moved are pinned again. (Plan 24 opened the
  * streets that were shut at the highway: world 20261121's three were taken again, worlds 1 and 6 stood.)
  *
+ * `TOWN_GROUND` 15 (on a river's estuary the made ground's fill pieces are lifted seaward under the apron's deck by the sea of the quay each faces, `liftedFill` in `ground.ts`: the terminal's berth, across the river from the downtown, was lifted by the downtown's sea, which moved its landward corners and left its outline hollow, so that the fill's weight fell short of 1 at its ends and the ramp there was 0.3 where it is 0.15) moved the `hooks:`, `town:`, `walked:` and `world:` keys of all three worlds (the terminal's fill lies in each); `windows` stood. Plan 32 (the road inland's cut spans) moved none of them but seed 7's, which is not pinned here.
+ *
  * `TOWN_GROUND` 13 (the estuary plane `estuaryPlane.ts` and the level pads `estuaryPads.ts`, the valley window and the dry window's envelope, the fill's lip under the apron and its sag, no own relief in the valley) moved the `hooks:`, `town:`, `walked:` and `world:` keys of all three worlds (the made ground's heights moved, so the streets cut into it, the engine's world and what the place's strip and mask read); the `windows` key (the made ground's own smooth steps) stood. The old values were: hooks 49393da650267768, 995e2decd765bf37, ab38fd9ff08ea724; town fe4b2b5c69628021, 8798be7b6d72e5b6, d3351d07b3d0262e; walked a5341a0cdb506cbe, 805e1beba450b765, 1518c8bd24e65641; world 680be5afd1d28f56, 2651ef4bdf46ee84, b6e906bcf4d2135b.
  *
  * Plan 29 (the houses back, `TOWN_GEN` 29, and `TOWN_GROUND` 12: on a river's estuary the fill along the quay is level at the quay's height and rises to the flats' over the front street, `ESTUARY_FILL_RISE` and `ESTUARY_FILL_OVER`, where it had been the coast's climbing plane, 45 to 80 m up along the waterfront) moved the `world:`, `hooks:`, `town:` and `walked:` keys of all three worlds (every world has the estuary), and the `windows` key stood. Retaken with the engine's valleys head 2fe6ae8 (the valley floor's kept relief beyond the head of tide is up to 2.95 m lower), which moves the ground under the town's far ends for that reason alone.
@@ -215,19 +217,19 @@ function digests(): Record<string, string> {
 }
 
 const PINNED: Record<string, string> = {
-  "hooks:1": "67502c4515c25473/360000",
-  "hooks:20261121": "0ba1b78de6773ec3/360000",
-  "hooks:6": "07fff0e1bc623037/360000",
-  "town:1": "90aa01977a84cdf8/1876578",
-  "town:20261121": "bbe196b0620f5d3c/1877358",
-  "town:6": "cf5b4a0e056784e6/1876628",
-  "walked:1": "128a4d83353ca3f6/180000",
-  "walked:20261121": "75f312f774d49023/180000",
-  "walked:6": "36030094311ca616/180000",
+  "hooks:1": "348bbb5d8fdaa465/360000",
+  "hooks:20261121": "097570e8b9bce79d/360000",
+  "hooks:6": "18d19ade9f486d34/360000",
+  "town:1": "3d5491879162f6a3/1876578",
+  "town:20261121": "508e5d406b0562d5/1877358",
+  "town:6": "4c9c9b7183216a38/1876628",
+  "walked:1": "b252435b6fee2938/180000",
+  "walked:20261121": "21af6bf8cc8a7b6f/180000",
+  "walked:6": "760b6879a005ea48/180000",
   windows: "89b5a4c96dc02509/800000",
-  "world:1": "21d9ad8d95b41fa1/240000",
-  "world:20261121": "198c818ae0886e37/240000",
-  "world:6": "22fbb3eeed552af9/240000",
+  "world:1": "80c72ae78bb490ea/240000",
+  "world:20261121": "2f94fc97502e41e1/240000",
+  "world:6": "278d10617a282b7d/240000",
 };
 
 describe("the town's ground", () => {
