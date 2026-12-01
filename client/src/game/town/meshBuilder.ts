@@ -612,7 +612,7 @@ export class MeshBuilder {
       this.nor.push3(hint[0], hint[1], hint[2]);
       this.col.push4(colour[0], colour[1], colour[2], knocking ? KNOCK_ALPHA : 1);
       this.uv.push2(uv[0], uv[1]);
-      this.srf.push12(NO_LAYER, fx.dirt ?? 0, fx.seed ?? 0, glow, 1, 1, 1, fx.clear ?? 0, fx.size?.[0] ?? 0, fx.size?.[1] ?? 0, fx.tilt?.[0] ?? 0, fx.rank ?? fx.tilt?.[1] ?? 0);
+      this.srf.push12(NO_LAYER, fx.dirt ?? 0, fx.seed ?? 0, glow, fx.tint?.[0] ?? 1, fx.tint?.[1] ?? 1, fx.tint?.[2] ?? 1, fx.clear ?? 0, fx.size?.[0] ?? 0, fx.size?.[1] ?? 0, fx.tilt?.[0] ?? 0, fx.rank ?? fx.tilt?.[1] ?? 0);
     });
     const iFrom = this.idx.length;
     for (let t = 0; t + 2 < tris.length; t += 3) {

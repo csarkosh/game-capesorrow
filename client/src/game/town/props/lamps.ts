@@ -4,7 +4,7 @@
  * arm (`Pole.light`, `props/poleGeometry.ts`); the harbour's lights are the plan's (`Light`, `harbourGeometry.ts`): the headlands' and the longest
  * pier's, and a working port's lamps along the piers and quay, on the floats and at the yards (`workLook`, `workLensAt`: about one in ten dead,
  * most the old orange-yellow, some white, the floods strong and long, the float lights dim and short). A lit boat's cabin and each open shop's
- * window throw a little light too (a shop's only while its unit is open: `Lamp.hours`). Nothing here is in the
+ * window throw a little light too (a shop's is not a lamp of the list: it is a pool on its sidewalk, `poolLight.ts`). Nothing here is in the
  * simulation: which lamp is dead or white is the drawing's, from the pole's own seed, so the plan is the same for every kind.
  *
  * About one lamp in twelve is dead (never lights) and one in five of the rest is white; each lamp's on-step is its own (a photocell
@@ -12,9 +12,8 @@
  */
 import { DECK_TOP, FLOAT_TOP } from "../../../sim/town/levels.js";
 import type { Light, Pole } from "../../../sim/town/types.js";
-import { UNTIL_DAWN, nightCode, unitHours, type Hours } from "../hours.js";
-import type { Trade } from "../../../sim/town/types.js";
-import type { Lamp } from "../lampLight.js";
+import { UNTIL_DAWN, nightCode } from "../hours.js";
+import type { Lamp, LampSource } from "../lampLight.js";
 import type { Rgb } from "../meshBuilder.js";
 import type { TownGround } from "../townTypes.js";
 import { boatCabin, CABIN_LIGHT } from "../boatGeometry.js";
@@ -63,16 +62,6 @@ export function lensAt(g: TownGround, p: Pole): { x: number; y: number; z: numbe
 export const HARBOUR_LAMP = { code: nightCode(6, UNTIL_DAWN), colour: [1, 0.95, 0.8] as Rgb, range: 40, strength: 1.2 };
 export const PIER_LAMP = { code: nightCode(8, UNTIL_DAWN), colour: [1, 0.8, 0.55] as Rgb, range: 16, strength: 0.8 };
 
-/** A shop's window light: out from the glass, above head height, reaching 8 m; on from dusk to dawn while the unit is open (`Lamp.hours`). Warm for the trades that light a room by lamps (a tavern, a restaurant, a lobby), a cool white for the rest. */
-export const SHOP_OUT = 0.5;
-export const SHOP_HEIGHT = 2.3;
-export const SHOP_RANGE = 8;
-export const SHOP_STRENGTH = 0.85;
-export const SHOP_CODE = nightCode(6, UNTIL_DAWN);
-const SHOP_WARM: readonly Trade[] = ["tavern", "restaurant", "hotel", "motel", "lodge", "rooming house", "inn"];
-const SHOP_WARM_COLOUR: Rgb = [1, 0.8, 0.52];
-const SHOP_COOL_COLOUR: Rgb = [0.84, 0.92, 1];
-
 /** The kinds of the plan's `Light` that are a working port's lamps (the other three are the headlands' and the longest pier's). */
 export type WorkKind = "pier lamp" | "quay lamp" | "float light" | "flood mast" | "yard light";
 export const isWorkKind = (k: Light["kind"]): k is WorkKind => k === "pier lamp" || k === "quay lamp" || k === "float light" || k === "flood mast" || k === "yard light";
@@ -96,6 +85,9 @@ export function workLook(l: Light): WorkLook {
   }
 }
 
+/** What hangs a working lamp, for the lamp list (`lampLight.ts`). */
+const WORK_SOURCE: Readonly<Record<WorkKind, LampSource>> = { "pier lamp": "pier", "quay lamp": "quay", "float light": "float", "flood mast": "flood", "yard light": "yard" };
+
 /** How far a working lamp's arm reaches from its post toward `dx, dz`, metres: the lens hangs at its end (a pier lamp's, a quay lamp's, a yard light's; a flood's heads are on a bar at the top). */
 export const WORK_ARM: Readonly<Record<WorkKind, number>> = { "pier lamp": 0.55, "quay lamp": 1, "float light": 0, "flood mast": 0.5, "yard light": 0.7 };
 
@@ -118,14 +110,14 @@ function harbourLamp(g: TownGround, l: Light): Lamp | null {
     const look = workLook(l);
     if (look.dead) return null;
     const at = workLensAt(g, l as Light & { kind: WorkKind });
-    return { x: at.x, y: at.y, z: at.z, r: look.colour[0], g: look.colour[1], b: look.colour[2], range: look.range, strength: look.strength, code: look.code };
+    return { x: at.x, y: at.y, z: at.z, r: look.colour[0], g: look.colour[1], b: look.colour[2], range: look.range, strength: look.strength, code: look.code, kind: WORK_SOURCE[l.kind] };
   }
   const x = g.anchor.x + l.x;
   const z = g.anchor.z + l.z;
   const y = l.kind === "pier light" ? 2.6 : Math.max(g.heightAt(x, z), 0.5) - 0.4;
   const top = l.kind === "pier light" ? y + l.height - 0.45 : y + l.height + 1.45;
   const k = l.kind === "pier light" ? PIER_LAMP : HARBOUR_LAMP;
-  return { x, y: top, z, r: k.colour[0], g: k.colour[1], b: k.colour[2], range: k.range, strength: k.strength, code: k.code };
+  return { x, y: top, z, r: k.colour[0], g: k.colour[1], b: k.colour[2], range: k.range, strength: k.strength, code: k.code, kind: l.kind === "pier light" ? "pier" : "harbour" };
 }
 
 /** Every lamp the town has, for the light they throw: the street lamps that are not dead, and the harbour's lights that shine. */
@@ -137,7 +129,7 @@ export function lampSites(g: TownGround): Lamp[] {
     const kind = lampKind(p.seed);
     if (kind === "dead") continue;
     const c = LAMP_COLOUR[kind];
-    out.push({ x: lens.x, y: lens.y, z: lens.z, r: c[0], g: c[1], b: c[2], range: STREET_RANGE, strength: kind === "white" ? 0.95 : 1, code: lampCode(p.seed) });
+    out.push({ x: lens.x, y: lens.y, z: lens.z, r: c[0], g: c[1], b: c[2], range: STREET_RANGE, strength: kind === "white" ? 0.95 : 1, code: lampCode(p.seed), kind: "street" });
   }
   for (const l of g.plan.harbour.lights) {
     const h = harbourLamp(g, l);
@@ -148,26 +140,7 @@ export function lampSites(g: TownGround): Lamp[] {
     const cabin = boatCabin(b);
     if (cabin === null) continue;
     const lx = (cabin.along - 0.5) * b.length;
-    out.push({ x: g.anchor.x + b.x + b.heading.x * lx, y: b.length * 0.05 * 0.74 + 0.4 * 0.74 + 1.5, z: g.anchor.z + b.z + b.heading.z * lx, r: CABIN_LIGHT[0], g: CABIN_LIGHT[1], b: CABIN_LIGHT[2], range: 7, strength: 0.5, code: cabin.code });
-  }
-  // An open shop throws light on its sidewalk: a lamp outside the glass at the middle of the window, on while the unit is open and it is dark.
-  for (const b of g.plan.buildings) {
-    const use = g.plan.uses[b.id];
-    if (use === undefined || use.units.length === 0 || b.front === null) continue;
-    const lit = use.units.filter((u) => u.state === "open" && u.interior.type !== undefined && unitHours(b, u) !== null && u.openings.some((o) => o.cover !== "bricked" && o.cover !== "boarded"));
-    if (lit.length === 0) continue;
-    const lv = buildingLevels(g, b);
-    if (lv.xf === null) continue;
-    for (const u of lit) {
-      const hours = unitHours(b, u) as Hours;
-      const glass = u.openings.filter((o) => o.cover !== "bricked" && o.cover !== "boarded");
-      const s = (Math.min(...glass.map((o) => Math.min(o.s0, o.s1))) + Math.max(...glass.map((o) => Math.max(o.s0, o.s1)))) / 2;
-      const c = SHOP_WARM.includes(u.tenant?.trade ?? "diner") ? SHOP_WARM_COLOUR : SHOP_COOL_COLOUR;
-      out.push({
-        x: lv.xf.ox + lv.xf.tx * s + lv.xf.nx * SHOP_OUT, y: lv.frontFloorY + SHOP_HEIGHT, z: lv.xf.oz + lv.xf.tz * s + lv.xf.nz * SHOP_OUT,
-        r: c[0], g: c[1], b: c[2], range: SHOP_RANGE, strength: SHOP_STRENGTH, code: SHOP_CODE, hours,
-      });
-    }
+    out.push({ x: g.anchor.x + b.x + b.heading.x * lx, y: b.length * 0.05 * 0.74 + 0.4 * 0.74 + 1.5, z: g.anchor.z + b.z + b.heading.z * lx, r: CABIN_LIGHT[0], g: CABIN_LIGHT[1], b: CABIN_LIGHT[2], range: 7, strength: 0.5, code: cabin.code, kind: "boat" });
   }
   for (const b of g.plan.buildings) {
     const use = g.plan.uses[b.id];
@@ -183,7 +156,7 @@ export function lampSites(g: TownGround): Lamp[] {
     const s = use.door.s + porch.side * sign * (use.door.width / 2 + PORCH.beside);
     out.push({
       x: lv.xf.ox + lv.xf.tx * s + lv.xf.nx * (PORCH.out / 2), y: lv.frontFloorY + PORCH.height - 0.04, z: lv.xf.oz + lv.xf.tz * s + lv.xf.nz * (PORCH.out / 2),
-      r: PORCH.colour[0], g: PORCH.colour[1], b: PORCH.colour[2], range: PORCH.range, strength: PORCH.strength, code: porch.code,
+      r: PORCH.colour[0], g: PORCH.colour[1], b: PORCH.colour[2], range: PORCH.range, strength: PORCH.strength, code: porch.code, kind: "porch",
     });
   }
   return out;

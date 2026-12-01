@@ -123,12 +123,13 @@ describe("the evening in the homes", () => {
     // The harbour's: the headland light, the pier light, and each working lamp that is not dead (a dead one throws nothing).
     const harbour = plan.harbour.lights.filter((l) => l.kind !== "day beacon" && !(isWorkKind(l.kind) && workLook(l).dead)).length;
     const cabins = plan.harbour.boats.filter((b) => boatCabin(b) !== null).length;
+    // A shop's window light is a pool on its sidewalk (`poolLight.ts`), not a lamp of the list: it takes no slot.
     const shops = sites.filter((l) => l.hours !== undefined).length;
     let porches = 0;
     for (const b of plan.buildings) if (porchCode(b, plan.uses[b.id]) !== null && plan.uses[b.id]?.door !== null) porches++;
     expect(sites.length).toBe(street + harbour + porches + cabins + shops);
     expect(harbour).toBeGreaterThan(2);
-    expect(shops).toBeGreaterThan(0);
+    expect(shops).toBe(0);
     const dead = plan.props.poles.filter((p) => p.light !== null && lampKind(p.seed) === "dead").length;
     expect(dead).toBeGreaterThanOrEqual(0);
     for (const l of sites) {

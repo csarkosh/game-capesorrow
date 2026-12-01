@@ -14,6 +14,10 @@
  *
  * A lit sign follows its unit's opening hours (`leftOn`): the face's vertices carry the hours code (`MeshBuilder.withHours`) and the sign layer's material decodes it.
  *
+ * **A venue's board at night.** The fascia and the blade of an open unit that no tube or box lights are lit in the dark as if by a gooseneck lamp over them (`NIGHT_GLOW`): the face glows by the
+ * unit's own hours in the dark alone (`signNightCode`, the third band of codes), and by day it is the unlit board it always was. A bar, a restaurant, a diner and a pizza place also hang a neon in
+ * the glass (`windowNeon`): tubes spelling a word, lit by the unit's hours in the dark. No brand's name, no trademark.
+ *
  * Authored, not researched: every size, the glow strengths, the sag and the loose corner of a banner, the colours (`signStyle.ts`).
  */
 import { withMat } from "./materials.js";
@@ -23,10 +27,10 @@ import { hash01, scaled, type MeshBuilder, type Rgb, type Vec3 } from "./meshBui
 import { coloursOf } from "./signStyle.js";
 import { blockOfLot, signColours } from "./accents.js";
 import { insideOther } from "./openingsGeometry.js";
-import { hoursCode, unitHours, wrapHour, type Hours } from "./hours.js";
+import { hoursCode, signNightCode, unitHours, wrapHour, type Hours } from "./hours.js";
 import { xp, type Xf } from "./roomGeometry.js";
 import { glassOffOf, isMasonry } from "./windowGeometry.js";
-import type { Building, BuildingUse, Sign, Unit } from "../../sim/town/types.js";
+import type { Building, BuildingUse, Sign, Trade, Unit } from "../../sim/town/types.js";
 import type { Detail, SignAtlasLike, SignSpec, TownGround } from "./townTypes.js";
 
 export type SignIn = {
@@ -121,9 +125,21 @@ export function signsGeometry(i: SignIn): void {
   use.units.forEach((u) => u.signs.forEach((s, k) => drawSign(i, s, u, k)));
   use.signs.forEach((s, k) => drawSign(i, s, null, k + 40));
   windowLife(i);
+  windowNeon(i);
 }
 
-function drawSign(i: SignIn, sign: Sign, unit: Unit | null, k: number): void {
+/** How bright a venue's board is lit at night, by its lettering's ground: a painted board's lamp is a softer one than a vinyl panel's. */
+export const NIGHT_GLOW = { painted: 0.7, vinyl: 0.9, blade: 0.8 } as const;
+
+/** The words a venue's neon spells, by trade: tubes spelling a word, and no brand's or business's name. */
+export const NEON_WORDS: Partial<Readonly<Record<Trade, readonly (readonly string[])[]>>> = {
+  "tavern": [["OPEN"], ["COCKTAILS"], ["OPEN"]],
+  "restaurant": [["OPEN"], ["DINNER"], ["OPEN"]],
+  "diner": [["OPEN"], ["EAT"], ["OPEN"]],
+  "pizza and burgers": [["OPEN"], ["PIZZA"], ["OPEN"]],
+};
+
+function drawSign(i: SignIn, sign: Sign, unit: Unit | null, k: number, neonWindow = false): void {
   const { solid, b, xf, atlas, g } = i;
   const pl = placeOf(xf, sign.place);
   const seed = (b.id * 131 + (unit?.id ?? 9) * 17 + k * 7 + sign.place.s * 3) | 0;
@@ -164,7 +180,7 @@ function drawSign(i: SignIn, sign: Sign, unit: Unit | null, k: number): void {
       break;
     }
     case "sandwich": w = 0.62; h = 0.92; break;
-    case "open": w = 0.5; h = 0.26; break;
+    case "open": w = neonWindow ? 1.1 : 0.5; h = neonWindow ? 0.5 : 0.26; break;
     case "lease": w = 0.4; h = 0.55; break;
     default: {
       if (hall) {
@@ -201,8 +217,10 @@ function drawSign(i: SignIn, sign: Sign, unit: Unit | null, k: number): void {
   const hours = unit === null ? null : unitHours(b, unit);
   const signHours = hours === null || sign.kind === "open" ? hours : leftOn(hours, seed);
   const dark = unit !== null && signHours === null;
-  const glow = !sign.lit || dark ? 0 : neon || sign.kind === "open" ? 2.1 : box ? 1.05 : 0;
-  const code = unit === null || glow === 0 ? 0 : hoursCode(signHours);
+  // A board or a blade that no tube or box lights is lit in the dark as if by a lamp over it, while its unit is open; a window's neon is lit in the dark as well.
+  const nightLit = unit !== null && hours !== null && !dark && (neonWindow || (!sign.lit && (sign.kind === "fascia" || sign.kind === "blade")));
+  const glow = nightLit && !neonWindow ? (sign.kind === "blade" ? NIGHT_GLOW.blade : old ? NIGHT_GLOW.painted : NIGHT_GLOW.vinyl) : !sign.lit || dark ? 0 : neon || sign.kind === "open" ? 2.1 : box ? 1.05 : 0;
+  const code = unit === null || glow === 0 ? 0 : nightLit ? signNightCode(hours) : hoursCode(signHours);
   const ink: Rgb = old ? [0.08, 0.07, 0.06] : [0.17, 0.17, 0.18];
 
   /** The face as a quad at `off` off the wall, centred `cx` along the viewer's right, its bottom `y0` up, facing out (or the other way when `back`). */
@@ -512,5 +530,35 @@ function windowLife(i: SignIn): void {
     const shut = u.state === "closed for the day";
     const lines = vacant ? [] : shut ? ["CLOSED", ...(r(32) < 0.5 ? ["Back at 1:30"] : hours.slice(0, 1))] : ["OPEN", ...hours];
     if (lines.length > 0) paint(cx, i.floorY + 1.18, plateW, plateH, leaf + 0.03, lines, seed + 91, r(33) < 0.5 ? [238, 238, 230] : [28, 28, 32], r(33) < 0.5 ? [160, 30, 30] : [235, 235, 225], 0.9, (r(34) - 0.5) * 0.04, 2.5);
+  }
+}
+
+/**
+ * A neon in the glass of a bar, a restaurant, a diner or a pizza place that is open some hours: tubes spelling a word (`NEON_WORDS`) hung in the widest of its windows, at the upper part of the
+ * pane, beside any OPEN sign the plan has put there. It is a sign of the unit (`kind: "open"`, neon and porcelain, lit) and follows its hours in the dark alone. Draw only: the plan has no such sign.
+ */
+function windowNeon(i: SignIn): void {
+  const { use, b } = i;
+  if (i.detail !== "full") return;
+  for (const u of use.units) {
+    const trade = u.tenant?.trade;
+    if (trade === undefined || u.state !== "open" || unitHours(b, u) === null) continue;
+    const words = NEON_WORDS[trade];
+    if (words === undefined) continue;
+    const glass = u.openings.filter((o) => o.cover !== "bricked" && o.cover !== "boarded");
+    if (glass.length === 0) continue;
+    const widest = glass.reduce((m, o) => (Math.abs(o.s1 - o.s0) > Math.abs(m.s1 - m.s0) ? o : m));
+    const lo = Math.min(widest.s0, widest.s1);
+    const hi = Math.max(widest.s0, widest.s1);
+    if (hi - lo < 1.3) continue;
+    // Beside an OPEN sign the plan hung in this glass, not over it.
+    let s = (lo + hi) / 2;
+    const taken = u.signs.find((q) => q.kind === "open" && Math.abs(q.place.s - s) < 0.9);
+    if (taken !== undefined) s = taken.place.s - s >= 0 ? s - 0.8 : s + 0.8;
+    if (s - 0.65 < lo || s + 0.65 > hi) continue;
+    const seed = b.id * 977 + u.id * 53;
+    const lines = words[Math.floor(hash01(seed, 940) * words.length) % words.length] as readonly string[];
+    const neon: Sign = { kind: "open", lines, style: "neon and porcelain", decade: 2020, condition: 1, lit: true, trade, mismatch: false, place: { wall: "front", s, h: widest.sill + (widest.head - widest.sill) * 0.64, out: 0, door: "none" } };
+    drawSign(i, neon, u, 60, true);
   }
 }

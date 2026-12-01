@@ -69,7 +69,7 @@
  * overlay's colour and roughness (no second normal), and its wear noise has two octaves.
  */
 import {
-  ALWAYS_CODE, CODE_BASE, CODE_STRIDE, DAWN_HOUR, DUSK_HOUR, FADE_HOURS, HOURS_PER_DAY, NIGHT_BASE, NIGHT_FADE_HOURS, NIGHT_LEAD_HOURS, OFF_FIRST_HOUR, OFF_STEPS, OFF_STEP_HOURS, ON_STEP_HOURS, UNTIL_DAWN,
+  ALWAYS_CODE, CODE_BASE, CODE_STRIDE, DAWN_HOUR, DUSK_HOUR, FADE_HOURS, HOURS_PER_DAY, NIGHT_BASE, NIGHT_FADE_HOURS, NIGHT_LEAD_HOURS, OFF_FIRST_HOUR, OFF_STEPS, OFF_STEP_HOURS, ON_STEP_HOURS, SIGN_NIGHT_BASE, SIGN_NIGHT_STRIDE, UNTIL_DAWN,
 } from "./hours.js";
 import { MAX_LAMPS, type LampList } from "./lampLight.js";
 import { GLOW_STEPS, HEIGHT_PER_UNIT, KIND_PER_UNIT, SEED_STEPS, SURFACE_PACKED_BYTES, TINT_ONE } from "./surfacePack.js";
@@ -239,7 +239,8 @@ function wearSlot(amountExpr: string, kindExpr: string, low: boolean, n: string)
  * a blind too fine to see is one evenly shaded panel and does not flicker as the player walks.
  */
 const BLIND_CODE = [
-  "if(tsLayer<0&&tsWearV.z>0.5){",
+  // Not a pool of light's sheet (`POOL_SEED`), whose float 10 is its unit's hours.
+  "if(tsLayer<0&&tsWearV.z>0.5&&tsSurf.z<9.5){",
   "let bpp=tsWearV.z*0.001;let by=input.worldPos.y/bpp;let bw=max(fwidth(by),0.0001);",
   "let ba=by-bw*0.5;let bb=by+bw*0.5;",
   "let bf=floor(bb)*0.62+min(fract(bb),0.62)-floor(ba)*0.62-min(fract(ba),0.62);",
@@ -298,36 +299,66 @@ export function otherLightUniform(w: WindowLight | undefined): [number, number, 
 }
 
 /**
+ * **A room's night gain.** A glow is shown at about 0.86 of its colour at night against 1 or more by day (`look.ts`, `litGainAt` against the grade's exposure), so a room whose lights are as bright
+ * as the day's reads dim from the street at night: the room of a unit that is open takes its glow `1 + ROOM_NIGHT_GAIN` times as bright in the dark, by how dark it is (`material.townDay`), and a
+ * shut room none of it (its share is 0). Set by eye (the bar of the downtown's front street, from the street, at 22:00).
+ */
+export const ROOM_NIGHT_GAIN = 0.5;
+
+/** The glow's multiplier on a room's surfaces, as the shader works it out: the unit's share (0 shut to 1 open) times the night's gain by how much of the day there is (`townDay`, 1 by day). */
+export function roomGlowGain(share: number, day: number): number {
+  return share * (1 + ROOM_NIGHT_GAIN * (1 - day));
+}
+
+/**
+ * The share a unit's hours code `code` (an expression) gives at the hour: the arithmetic of `openShare`, as WGSL statements that leave `hsh` (the distance to the nearer edge of the hours,
+ * which side of it the hour is on, a ramp over `FADE_HOURS` either side). Code `ALWAYS_CODE` is always 1.
+ */
+function hoursShareCode(code: string): string {
+  return [
+    `var hsh=1.0;if(${code}<${f(ALWAYS_CODE - 0.5)}){`,
+    `let hk=${code}-${f(CODE_BASE)};let ho=floor(hk/${f(CODE_STRIDE)});let hz=hk-ho*${f(CODE_STRIDE)};let hh=select(material.townHour,material.townOtherLight.y,material.townWindowLight.w>0.0&&material.townOtherLight.y>0.0);`,
+    "let hin=select((hh>=ho)||(hh<hz),(hh>=ho)&&(hh<hz),ho<hz);",
+    `let h1=abs(hh-ho);let h2=abs(hh-hz);let hd=min(min(h1,${f(HOURS_PER_DAY)}-h1),min(h2,${f(HOURS_PER_DAY)}-h2));`,
+    `hsh=clamp(0.5+select(-hd,hd,hin)/${f(2 * FADE_HOURS)},0.0,1.0);}`,
+  ].join("");
+}
+
+/**
  * A room's hours (`hours.ts`): a layered vertex whose spare float 10 is over a half carries its unit's hours code. The glow is kept by how
- * open the unit is at the hour, and the rest of it is lit by the scene (`SHUT_LIGHT`) (`material.townHour`): the arithmetic of `openShare`, written from `hours.ts`'s own constants (the distance to the
- * nearer edge of the hours, which side of it the hour is on, a ramp over `FADE_HOURS` either side). Code `ALWAYS_CODE` is never shut.
+ * open the unit is at the hour, and the rest of it is lit by the scene (`SHUT_LIGHT`) (`material.townHour`): the arithmetic of `openShare`, written from `hours.ts`'s own constants.
+ * A room's glow is also lifted at night (`ROOM_NIGHT_GAIN`). A lit sign's (`sign`: the flat vertices of the sign layer) has a band of its own above the night codes
+ * (`SIGN_NIGHT_BASE`): the unit's hours, in the dark alone, and by day the face is the unlit sign it always was (what is handed back to the scene is all of it, not `SHUT_LIGHT`'s share).
  */
 export function hoursCodeFor(sign: boolean): string {
+  const z = sign ? "hzc" : "tsWearV.z";
   return [
-  `if(${sign ? "" : "tsLayer>=0&&"}tsWearV.z>0.5){`,
-  // A night code (a lamp's lens, a lit window, a porch light): `nightShare` of `hours.ts`. With the share at 0 the surface is what the scene lights, with
-  // none of its own glow; a lens (a glow of 1 or more) is then dull grey glass, its colour kept for the night.
-  `if(tsWearV.z>${f(NIGHT_BASE - 0.5)}){`,
-  `let nk=tsWearV.z-${f(NIGHT_BASE)};let non=floor(nk/${f(OFF_STEPS)});let noff=nk-non*${f(OFF_STEPS)};let nh=select(material.townHour,material.townOtherLight.y,material.townWindowLight.w>0.0&&material.townOtherLight.y>0.0);`,
-  `let nt=select(nh+${f(HOURS_PER_DAY)},nh,nh>=12.0);`,
-  `let non_t=${f(DUSK_HOUR - NIGHT_LEAD_HOURS)}+non*${f(ON_STEP_HOURS)};`,
-  `let noff_t=select(${f(OFF_FIRST_HOUR)}+noff*${f(OFF_STEP_HOURS)},${f(DAWN_HOUR + HOURS_PER_DAY)},noff>${f(UNTIL_DAWN - 0.5)});`,
-  `let nin=(nt>=non_t)&&(nt<noff_t);let nd=min(abs(nt-non_t),abs(nt-noff_t));`,
-  `let nsh=clamp(0.5+select(-nd,nd,nin)/${f(2 * NIGHT_FADE_HOURS)},0.0,1.0)*select(0.0,1.0,noff_t>non_t);`,
-  "let nown=townGlowC;townGlowC=nown*nsh;",
-  WINDOW_LIGHT_CODE,
-  "let nbase=nown/max(tsSurf.w,1.0);",
-  "let ndull=mix(nbase,vec3<f32>(dot(nbase,vec3<f32>(0.2126,0.7152,0.0722))*0.6),step(1.0,tsSurf.w));",
-  "baseColor=baseColor+ndull*(1.0-nsh);",
-  "}else{",
-  `var hsh=1.0;if(tsWearV.z<${f(ALWAYS_CODE - 0.5)}){`,
-  `let hk=tsWearV.z-${f(CODE_BASE)};let ho=floor(hk/${f(CODE_STRIDE)});let hz=hk-ho*${f(CODE_STRIDE)};let hh=select(material.townHour,material.townOtherLight.y,material.townWindowLight.w>0.0&&material.townOtherLight.y>0.0);`,
-  "let hin=select((hh>=ho)||(hh<hz),(hh>=ho)&&(hh<hz),ho<hz);",
-  `let h1=abs(hh-ho);let h2=abs(hh-hz);let hd=min(min(h1,${f(HOURS_PER_DAY)}-h1),min(h2,${f(HOURS_PER_DAY)}-h2));`,
-  `hsh=clamp(0.5+select(-hd,hd,hin)/${f(2 * FADE_HOURS)},0.0,1.0);}`,
-  `let hown=townGlowC;townGlowC=hown*hsh;${sign ? "" : ROOM_LIGHT_CODE}baseColor=baseColor+hown*vec3<f32>(${SHUT_LIGHT.map(f).join(",")})*(1.0-hsh);}`,
-  "}",
-].join("");
+    `if(${sign ? "" : "tsLayer>=0&&"}tsWearV.z>0.5){`,
+    ...(sign ? [`var hzc=tsWearV.z;var hgate=1.0;if(hzc>${f(SIGN_NIGHT_BASE - 0.5)}){hzc=(hzc-${f(SIGN_NIGHT_BASE)})*${f(1 / SIGN_NIGHT_STRIDE)};hgate=1.0-material.townDay;}`] : []),
+    // A night code (a lamp's lens, a lit window, a porch light): `nightShare` of `hours.ts`. With the share at 0 the surface is what the scene lights, with
+    // none of its own glow; a lens (a glow of 1 or more) is then dull grey glass, its colour kept for the night.
+    `if(${z}>${f(NIGHT_BASE - 0.5)}){`,
+    `let nk=${z}-${f(NIGHT_BASE)};let non=floor(nk/${f(OFF_STEPS)});let noff=nk-non*${f(OFF_STEPS)};let nh=select(material.townHour,material.townOtherLight.y,material.townWindowLight.w>0.0&&material.townOtherLight.y>0.0);`,
+    `let nt=select(nh+${f(HOURS_PER_DAY)},nh,nh>=12.0);`,
+    `let non_t=${f(DUSK_HOUR - NIGHT_LEAD_HOURS)}+non*${f(ON_STEP_HOURS)};`,
+    `let noff_t=select(${f(OFF_FIRST_HOUR)}+noff*${f(OFF_STEP_HOURS)},${f(DAWN_HOUR + HOURS_PER_DAY)},noff>${f(UNTIL_DAWN - 0.5)});`,
+    `let nin=(nt>=non_t)&&(nt<noff_t);let nd=min(abs(nt-non_t),abs(nt-noff_t));`,
+    `let nsh=clamp(0.5+select(-nd,nd,nin)/${f(2 * NIGHT_FADE_HOURS)},0.0,1.0)*select(0.0,1.0,noff_t>non_t);`,
+    "let nown=townGlowC;townGlowC=nown*nsh;",
+    WINDOW_LIGHT_CODE,
+    "let nbase=nown/max(tsSurf.w,1.0);",
+    "let ndull=mix(nbase,vec3<f32>(dot(nbase,vec3<f32>(0.2126,0.7152,0.0722))*0.6),step(1.0,tsSurf.w));",
+    "baseColor=baseColor+ndull*(1.0-nsh);",
+    "}else{",
+    hoursShareCode(z),
+    ...(sign
+      ? [
+          `hsh=hsh*hgate;let hown=townGlowC;townGlowC=hown*hsh;baseColor=baseColor+hown*mix(vec3<f32>(${SHUT_LIGHT.map(f).join(",")}),vec3<f32>(1.0,1.0,1.0),material.townDay)*(1.0-hsh);`,
+        ]
+      : [`let hown=townGlowC;townGlowC=hown*hsh*(1.0+${f(ROOM_NIGHT_GAIN)}*(1.0-material.townDay));${ROOM_LIGHT_CODE}baseColor=baseColor+hown*vec3<f32>(${SHUT_LIGHT.map(f).join(",")})*(1.0-hsh);`]),
+    "}",
+    "}",
+  ].join("");
 }
 
 /** The hours decode of the layered surfaces (a lit sign's, on the flat vertices of the sign layer, is `hoursCodeFor(true)`). */
@@ -502,6 +533,23 @@ export const GLASS_FILM: readonly [number, number, number] = [0.032, 0.038, 0.04
 /** The mean of the air's far colour at an overcast noon, which the pane's reflected sky was authored at: the reflection is the sky's brightness over this. */
 export const NOON_SKY = 0.5;
 
+/**
+ * A shop's pool of light on its sidewalk (`poolLight.ts`, a sheet of the shade layer with the seed `POOL_SEED`): the unit's hours (its plain code, in the float a pane keeps its tilt in) in the dark
+ * alone, and a falloff from the middle of the sheet's edge at the wall (the sheet's UV: across it, -1 to 1, and out from the wall, 0 to 1). The sheet is black: what the pixel is is its glow, the
+ * light's colour (the sheet's tint) times the falloff, shown as bright as a glow is in the dark (`townGlow`), laid over the ground by an alpha of the same falloff.
+ */
+export const POOL_ALPHA = 0.55;
+export const POOL_GAIN = 0.75;
+export const POOL_FALLOFF = 1.5;
+function poolCode(): string {
+  return [
+    hoursShareCode(`input.${TOWN_WEAR_VARYING}.z`),
+    "let pq=vec2<f32>(input.uv.x*2.0-1.0,input.uv.y);let pr=clamp(length(pq),0.0,1.0);",
+    `let pk=pow(1.0-smoothstep(0.0,1.0,pr),${f(POOL_FALLOFF)})*hsh*(1.0-material.townDay);`,
+    `townGlowC=input.${TOWN_TINT_VARYING}.rgb*(pk*${f(POOL_GAIN)});townGlassC=vec3<f32>(0.0,0.0,0.0);townGlassA=1.0;alpha=pk*${f(POOL_ALPHA)};`,
+  ].join("");
+}
+
 export function townAlphaCode(low = false): string {
   const street = low
     ? "let tsSt=vec3<f32>(0.075,0.078,0.082);"
@@ -528,7 +576,7 @@ export function townAlphaCode(low = false): string {
     // A sheet of a room's haze (`roomHaze.ts`, marked by a seed of 2, where a pane's is 0 to 1): one colour, carried in the floats a pane's size and tilt use, and no reflection.
     // The dark at a wall's foot (`footShade.ts`, a seed of 3): one colour as a haze's, covering by the square of how near the wall the pixel is (the sheet's own v), times the building's own depth of it.
     // The opening of a door that swings (`PaneLook.open`, a seed of 6 to 7): no glass at all. It covers nothing and has no colour, so what the blur plugin makes of it is the room as read, with no film, no dirt and no reflection.
-    `if(tsSeed>5.5){townGlassC=vec3<f32>(0.0,0.0,0.0);townGlassA=1.0;alpha=0.0;}else if(tsSeed>2.5&&tsSeed<3.5){townGlassC=input.${TOWN_WEAR_VARYING}.xyz;townGlassA=1.0;alpha=input.${TOWN_WEAR_VARYING}.w*input.uv.y*input.uv.y;}else if(tsSeed>1.5&&tsSeed<2.5){townGlassC=input.${TOWN_WEAR_VARYING}.xyz;townGlassA=1.0;alpha=1.0-tsClear;}else{`,
+    `if(tsSeed>9.5&&tsSeed<10.5){${poolCode()}}else if(tsSeed>5.5){townGlassC=vec3<f32>(0.0,0.0,0.0);townGlassA=1.0;alpha=0.0;}else if(tsSeed>2.5&&tsSeed<3.5){townGlassC=input.${TOWN_WEAR_VARYING}.xyz;townGlassA=1.0;alpha=input.${TOWN_WEAR_VARYING}.w*input.uv.y*input.uv.y;}else if(tsSeed>1.5&&tsSeed<2.5){townGlassC=input.${TOWN_WEAR_VARYING}.xyz;townGlassA=1.0;alpha=1.0-tsClear;}else{`,
     "let tsVe=normalize(scene.vEyePosition.xyz-input.worldPos);",
     "var tsGn=N;",
     "let tsTg=normalize(vec3<f32>(-tsGn.z,0.0,tsGn.x));",

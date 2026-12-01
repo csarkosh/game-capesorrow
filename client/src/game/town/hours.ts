@@ -52,6 +52,18 @@ export const UNTIL_DAWN = OFF_STEPS - 1;
 /** How long a night lamp takes to come on or go out, hours each side of its time (two minutes). */
 export const NIGHT_FADE_HOURS = 1 / 30;
 
+/**
+ * **The signs' band.** A lit sign of an open venue is lit only in the dark (its lettering board is lit as if by a lamp over it, and a neon in a window is a neon): its hours code is
+ * `SIGN_NIGHT_BASE + 2 * hoursCode`, in the float 16-bit floats hold exactly in steps of two (2048 to 4096), and the sign layer's material decodes it as the unit's hours times how dark it is
+ * (`material.townDay`: `townMaterial.ts`, `hoursCodeFor`). A room's or a pane's float never holds one.
+ *
+ * **A pool's seed.** The sheet of a shop's light on its sidewalk (`poolLight.ts`) is a sheet of the shade layer with this seed (a pane's is 0 to 1, or 4 to 5 where the renderer reads its room through it, a room's haze 2, a wall's foot 3, an open doorway's 6 to 7); its float 10
+ * holds its unit's plain hours code and is lit by the same arithmetic, in the dark alone.
+ */
+export const SIGN_NIGHT_BASE = 2048;
+export const SIGN_NIGHT_STRIDE = 2;
+export const POOL_SEED = 10;
+
 /** How long the lights take to come up and to go down, hours: they change over this much either side of the hour (a sixth of an hour each way). */
 export const FADE_HOURS = 1 / 6;
 
@@ -190,4 +202,37 @@ export function nightShare(code: number, hour: number): number {
   const near = Math.min(Math.abs(n - on), Math.abs(n - off));
   const inside = n >= on && n < off;
   return Math.min(1, Math.max(0, 0.5 + ((inside ? 1 : -1) * near) / (2 * NIGHT_FADE_HOURS)));
+}
+
+/** The code of a lit sign that follows its unit's hours in the dark alone (0 for a unit with none). */
+export function signNightCode(hours: Hours | null): number {
+  const c = hoursCode(hours);
+  return c === 0 ? 0 : SIGN_NIGHT_BASE + SIGN_NIGHT_STRIDE * c;
+}
+
+/** Whether a code is a lit sign's night-gated hours. */
+export function isSignNightCode(code: number): boolean {
+  return code >= SIGN_NIGHT_BASE && code <= SIGN_NIGHT_BASE + SIGN_NIGHT_STRIDE * ALWAYS_CODE;
+}
+
+/** How open the unit a plain hours code stands for is at `hour`, 0 to 1 (0 for no code). */
+export function hoursShare(code: number, hour: number): number {
+  const h = hoursOfCode(code);
+  return h === null ? 0 : openShare(h, hour);
+}
+
+/**
+ * How lit a surface's float 10 is at `hour` when `day` of the day is up (`daylightAt`, 0 at night to 1): a plain hours code by the unit's hours alone, a night code by its own times, a lit
+ * sign's night-gated code by the unit's hours in the dark alone. (The shader's own text is the same arithmetic.)
+ */
+export function litShare(code: number, hour: number, day: number): number {
+  if (code <= 0) return 0;
+  if (isSignNightCode(code)) return hoursShare((code - SIGN_NIGHT_BASE) / SIGN_NIGHT_STRIDE, hour) * (1 - day);
+  if (isNightCode(code)) return nightShare(code, hour);
+  return hoursShare(code, hour);
+}
+
+/** How lit a shop's pool of light is: its unit's hours in the dark alone. */
+export function poolShare(code: number, hour: number, day: number): number {
+  return hoursShare(code, hour) * (1 - day);
 }

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { finish } from "@csarkosh/engine/game/syncJobs";
 import { sunAltitudeDeg } from "@csarkosh/engine/game/skyWait";
 import {
-  ALWAYS_CODE, DAWN_HOUR, DUSK_HOUR, FADE_HOURS, NIGHT_BASE, NIGHT_FADE_HOURS, ON_STEPS, OFF_STEPS, TRADES_WITH_HOURS, UNTIL_DAWN, hoursCode, hoursOf, hoursOfCode, isNightCode, isOpen, nightCode, nightShare, nightTimes, openShare, unitHours, type Hours,
+  ALWAYS_CODE, DAWN_HOUR, DUSK_HOUR, FADE_HOURS, NIGHT_BASE, NIGHT_FADE_HOURS, ON_STEPS, OFF_STEPS, TRADES_WITH_HOURS, UNTIL_DAWN, hoursCode, hoursOf, hoursOfCode, isNightCode, isOpen, isSignNightCode, nightCode, nightShare, nightTimes, openShare, unitHours, type Hours,
 } from "../../src/game/town/hours.js";
 import { SURFACE_FLOATS } from "../../src/game/town/meshBuilder.js";
 import { leftOn } from "../../src/game/town/shopSigns.js";
@@ -249,11 +249,11 @@ describe("opening hours", () => {
       for (let i = 0; i < a.positions.length / 3; i++) {
         const code = a.surface[i * SURFACE_FLOATS + 10] as number;
         const glow = a.surface[i * SURFACE_FLOATS + 3] as number;
-        // Only a pair or the always code (a sign has no night code), and only on a face that glows.
+        // Only a pair or the always code, or a venue's board lit in the dark alone (the third band: `signNightCode`); a sign has no night code of a lamp's; and only on a face that glows.
         if (code > 0) {
           expect(glow).toBeGreaterThan(0);
           expect(isNightCode(code)).toBe(false);
-          expect(code).toBeLessThanOrEqual(ALWAYS_CODE);
+          expect(code <= ALWAYS_CODE || isSignNightCode(code), `${code}`).toBe(true);
           coded++;
         }
       }
