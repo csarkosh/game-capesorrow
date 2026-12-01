@@ -16,7 +16,8 @@
  *   the eye, and its opacity is the director's fade.
  * - **Home's light** is a small card at the porch of the house the walk heads to (`home.ts`), turned to the eye each frame: a bright core
  *   about a dozen pixels wide at 250 m and a soft halo three times its size (`HOME_LAMP`, `homeFalloff` in `glow.ts`), coloured so that what the
- *   title's grade leaves of it is the town's one warm yellow-white light, not a window's red nor a shop's teal.
+ *   title's grade leaves of it is the town's one warm yellow-white light, not a window's red nor a shop's teal; scaled each frame by its
+ *   distance from the eye (`homeScale`), so that past about 70 m it blooms as a lamp in mist and its glow's halation is one halo.
  *
  * Nothing here is hard cover for the rain's map: at thirty metres and more no drop is seen to fall through the creature.
  */
@@ -30,7 +31,7 @@ import type { NoPartsApi } from "@csarkosh/engine/game/lite/noParts";
 import type { RenderGame, RenderPlayer, RenderState } from "@csarkosh/engine/game/lite/renderGame";
 import { creatureGeometry } from "./creature.js";
 import type { Placed, Stage } from "./director.js";
-import { CARD, HOME_LAMP, TINTS, glowPlugin, homeFalloff, localCard, type CardShape } from "./glow.js";
+import { CARD, HOME_LAMP, TINTS, glowPlugin, homeFalloff, homeScale, localCard, type CardShape } from "./glow.js";
 import { homeFor } from "./home.js";
 
 /** The town's part of the renderer, as `townPartsWith` makes it. */
@@ -185,9 +186,13 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>): Town
           cardShown = show(card, want, cardShown);
         }
         if (home !== null && homeAt !== null) {
-          // Turned to the eye, so it is a light from any side.
-          homeAt.yaw = Math.atan2(stage.eye.x - homeAt.x, stage.eye.z - homeAt.z);
+          // Turned to the eye, so it is a light from any side, and held to its least span on the screen (`homeScale`).
+          const dx = stage.eye.x - homeAt.x;
+          const dz = stage.eye.z - homeAt.z;
+          homeAt.yaw = Math.atan2(dx, dz);
           placeMesh(home, homeAt);
+          const s = homeScale(Math.hypot(dx, dz));
+          if (home.scaling.x !== s) home.scaling.set(s, s, 1);
         }
       },
 

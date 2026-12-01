@@ -52,7 +52,7 @@ const { COLD_TOWN } = await import("../../src/game/coldOpen/coldGame.js");
 const { COLD_CREATURE_MESH, COLD_GLOW_MESH, COLD_HOME_MESH, creaturePartsWith, yawQuaternion } = await import("../../src/game/coldOpen/creatureParts.js");
 const { emptyStage } = await import("../../src/game/coldOpen/director.js");
 const { homeFor } = await import("../../src/game/coldOpen/home.js");
-const { HOME_LAMP } = await import("../../src/game/coldOpen/glow.js");
+const { HOME_LAMP, homeScale } = await import("../../src/game/coldOpen/glow.js");
 const { creatureGeometry, placeCreature } = await import("../../src/game/coldOpen/creature.js");
 
 const SEED = 20261121;
@@ -142,6 +142,29 @@ describe("the cold open's part of the renderer", () => {
     side.begin(frame, 1, 0, 1 / 60);
     expect(lite.visible.get(COLD_CREATURE_MESH)).toBe(false);
     expect(lite.visible.get(COLD_GLOW_MESH)).toBe(false);
+    side.releaseBodies();
+  }, timeLimit(120_000));
+
+  it("scales home's light each frame by its distance from the eye: its plain size near the house, held to its least span further off", () => {
+    const stage = emptyStage();
+    const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage)(fakeHost());
+    side.late(fakeMake);
+    const home = homeFor(SEED)!;
+    const light = named(COLD_HOME_MESH);
+    // A fixture eye out from the porch along its front, at 1.6 m over the light's own height so the distance is the level one's.
+    const out = { x: home.front.x, z: home.front.z };
+    const scales: number[] = [];
+    for (const d of [50, 100, 250, 400]) {
+      stage.eye = { x: home.porch.x + out.x * d, y: home.porch.y, z: home.porch.z + out.z * d };
+      side.begin(frame, 1, 0, 1 / 60);
+      expect(light.scaling.x, `${d} m`).toBeCloseTo(homeScale(d), 9);
+      expect([light.scaling.y, light.scaling.z], `${d} m`).toEqual([light.scaling.x, 1]);
+      scales.push(light.scaling.x);
+    }
+    // Its plain size at 50 m; larger with the distance beyond, in proportion.
+    expect(scales[0]).toBe(1);
+    expect(scales[1]).toBeGreaterThan(1);
+    expect(scales[3]! / scales[2]!).toBeCloseTo(400 / 250, 9);
     side.releaseBodies();
   }, timeLimit(120_000));
 

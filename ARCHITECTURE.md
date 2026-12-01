@@ -1356,9 +1356,13 @@ the same town. The code is `client/src/game/coldOpen/`.
   leaves warm, so the screen has a yellow-white core in a gold to amber halo, the town's one warm light, neither a window's
   red nor a shop's teal (a sodium amber, as it was, came out of the tone map too pale for `keepWarm` to hold and was pulled to
   the shops' teal; `home.test.ts` holds the colour through the engine's reference of the grade, through the air at a half and a
-  quarter of its light too). Its core is still far over the title look's glow threshold, so the grade's halation takes it
-  (orange, through a blur whose taps stand 24 px apart on 1080 lines); at 250 m the part of it over the threshold is 14 to
-  21 px across, near the taps' spacing, so their copies come close to running together as one glow. They read
+  quarter of its light too). Its core is far over the title look's glow threshold, so the grade's halation takes it
+  (orange, through a 33-tap blur of a quarter-size frame whose taps stand 23.8 px apart on the frame drawn); a light whose
+  part over the threshold is narrower than that comes out of the blur as a lattice of separate copies. So the card, turned
+  to the eye each frame, is also scaled by its distance (`homeScale`), as a lamp blooms in mist: that part never spans less
+  than 0.0832 rad (`HOME_MIN_SPAN`: 1.3 times the taps' step on a 720-line frame at the render scale's first step down,
+  626 lines, under the game's 1.4 rad lens), which at 250 m is 20.8 m and 31 px of that frame, the card 3.46 times its
+  plain size; within about 72 m the plain card already spans more and is drawn as it is. They read
   the stage the director writes, one record for the game's life. Play's renderer part has none of them.
 - **The beats heard** (`coldCues.ts`): every beat (the omen, each appearance, the lull, the catch, and the catch's sting) is
   handed to the scene's listeners. The motif's cues are one: the omen softly, each appearance its own phrase (`a0` to `a4`,
