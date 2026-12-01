@@ -72,7 +72,10 @@ type Met = {
   off: number;
   shown: boolean;
   sighted: { at: number; distance: number } | null;
-  ended: { at: number; how: "withdrew" | "lost" | "left unseen" | "the lull" | "the catch" } | null;
+  /** How long it was in sight (seen), seconds. */
+  seenFor: number;
+  /** How it ended, when, and how far from the player then: where it began to withdraw, or where it was last seen before it was lost. */
+  ended: { at: number; how: "withdrew" | "lost" | "left unseen" | "the lull" | "the catch"; distance: number | null } | null;
 };
 
 function walk(who: Walker) {
@@ -107,6 +110,9 @@ function walk(who: Walker) {
   let inSight = 0;
   let stood = false;
   let standing: object | null = null;
+  /** The latest placing's distance when last seen, and where it began to withdraw. */
+  let lastSeenAt: number | null = null;
+  let withdrewAt: number | null = null;
   while (t < 130 && !beats.some((b) => b.kind === "catch")) {
     const c = d.stage.creature;
     const s0 = d.state();
@@ -148,30 +154,35 @@ function walk(who: Walker) {
     const before = met[met.length - 1];
     for (const b of stepped) {
       beats.push({ ...b, at: t });
-      if ((b.kind === "lull" || b.kind === "catch") && before !== undefined && before.ended === null && stood) before.ended = { at: t, how: b.kind === "lull" ? "the lull" : "the catch" };
+      if ((b.kind === "lull" || b.kind === "catch") && before !== undefined && before.ended === null && stood) before.ended = { at: t, how: b.kind === "lull" ? "the lull" : "the catch", distance: lastSeenAt };
     }
     // A new placing: an appearance, or one not yet seen moved (no beat).
     const cr = d.stage.creature;
     if (cr !== null && cr !== standing) {
       const prev = met[met.length - 1];
-      if (prev !== undefined && prev.ended === null) prev.ended = { at: t, how: "left unseen" };
+      if (prev !== undefined && prev.ended === null) prev.ended = { at: t, how: "left unseen", distance: null };
       const dist = Math.hypot(cr.x - p.x, cr.z - p.z);
       const off = (Math.acos(Math.max(-1, Math.min(1, ((cr.x - p.x) * Math.sin(way) + (cr.z - p.z) * Math.cos(way)) / dist))) * 180) / Math.PI;
       const moved = !stepped.some((b) => b.kind === "appearance");
-      met.push({ n: s.appearances, moved, at: t, distance: dist, inView: s.inView, off, shown: moved || figureShows(town, view, cr.x, cr.y, cr.z, true), sighted: null, ended: null });
+      met.push({ n: s.appearances, moved, at: t, distance: dist, inView: s.inView, off, shown: moved || figureShows(town, view, cr.x, cr.y, cr.z, true), sighted: null, seenFor: 0, ended: null });
+      lastSeenAt = null;
+      withdrewAt = null;
     }
     standing = cr;
     const cur = met[met.length - 1];
     if (stood && d.stage.creature === null && cur !== undefined && cur.ended === null) {
-      cur.ended = { at: t, how: s.withdrew ? "withdrew" : cur.sighted !== null ? "lost" : "left unseen" };
+      cur.ended = { at: t, how: s.withdrew ? "withdrew" : cur.sighted !== null ? "lost" : "left unseen", distance: s.withdrew ? withdrewAt : lastSeenAt };
     }
     stood = d.stage.creature !== null;
     if (cr !== null && !s.sighted && s.distance !== null) {
       const off = (Math.acos(Math.max(-1, Math.min(1, ((cr.x - p.x) * Math.sin(way) + (cr.z - p.z) * Math.cos(way)) / s.distance))) * 180) / Math.PI;
       if (off > behind.most) behind = { most: off, at: t };
     }
+    if (s.withdrew && withdrewAt === null && s.distance !== null) withdrewAt = s.distance;
     if (s.seen && s.distance !== null) {
       inSight += DT;
+      lastSeenAt = s.distance;
+      if (cur !== undefined) cur.seenFor += DT;
       if (cur !== undefined && cur.sighted === null) cur.sighted = { at: t, distance: s.distance };
       if (!first.has(s.appearances)) first.set(s.appearances, s.distance);
       last.set(s.appearances, s.distance);
@@ -202,13 +213,13 @@ function told(who: Walker, w: ReturnType<typeof walk>): string {
   const s = (v: number) => `${v.toFixed(1)} s`;
   const rows = w.met.map(
     (a) =>
-      `| ${a.n}${a.moved ? " (moved)" : ""} | ${s(a.at)} | ${m(a.distance)} | ${a.inView ? "in view" : "out of sight"} | ${a.sighted === null ? "never" : `${s(a.sighted.at)} at ${m(a.sighted.distance)}`} | ${a.ended === null ? "" : `${a.ended.how} at ${s(a.ended.at)}`} |`,
+      `| ${a.n}${a.moved ? " (moved)" : ""} | ${s(a.at)} | ${m(a.distance)} | ${a.inView ? "in view" : "out of sight"} | ${a.sighted === null ? "never" : `${s(a.sighted.at)} at ${m(a.sighted.distance)}`} | ${s(a.seenFor)} | ${a.ended === null ? "" : `${a.ended.how} at ${s(a.ended.at)}${a.ended.distance === null ? "" : `, ${m(a.ended.distance)}`}`} |`,
   );
   const c = w.caught;
   return [
     `${WHO[who]}:`,
-    "| Appearance | Came | From the player | Arrived | First sighted | Ended |",
-    "|---|---|---|---|---|---|",
+    "| Appearance | Came | From the player | Arrived | First sighted | In sight | Ended |",
+    "|---|---|---|---|---|---|---|",
     ...rows,
     `trigger ${w.trigger}; lull at ${w.beats.find((b) => b.kind === "lull")?.at.toFixed(1)} s; catch at ${c?.at.toFixed(1)} s (${c?.kind === "catch" ? c.why : "none"}); sighted ${w.first.size}; moved ${w.moved}; in sight ${w.inSight.toFixed(1)} s in all; at most ${w.mostCalls} lines of sight in a frame; most off the way unsighted ${w.behind.most.toFixed(0)} degrees at ${w.behind.at.toFixed(1)} s`,
   ].join("\n");
@@ -227,15 +238,18 @@ describe("the scene on the game's town, at play's pace", () => {
       expect(w.caught, name).toBeDefined();
       expect(w.caught!.at, name).toBeLessThanOrEqual(120.1);
       if (who !== "stand") expect(w.caught!.at, name).toBeGreaterThanOrEqual(80);
-      // The timetable: the first at 0:22, then no sooner than 20 s apart.
+      // The timetable: the first at 0:25, then no sooner than 28 s apart.
       const shown = w.met.filter((a) => !a.moved);
       expect(shown[0]?.at, name).toBeCloseTo(DIRECTOR.omenAt + DIRECTOR.firstAfterOmen, 0);
       for (let k = 1; k < shown.length; k++) expect(shown[k]!.at - shown[k - 1]!.at, `${name}, appearance ${shown[k]!.n}`).toBeGreaterThanOrEqual(DIRECTOR.between - 0.05);
-      // Each first sighting at its rung's 0.65 or more, no further than its widest and a lookout's spacing (out of sight, it may show a
-      // step early), and nearer than the last sighting of the one before; never under 30 m.
+      // Each first sighting at its rung's 0.65 or more, less what a walker closes on one out of the murk while it fades to half (the 80 m
+      // rung, after the 110 m one was watched down to 60 m, must stand inside 58 m, and is first seen near 49 m); no further than its
+      // widest and a lookout's spacing (out of sight, it may show a step early); and nearer than the last sighting of the one before;
+      // never under 30 m.
       for (const [n, dist] of w.first) {
         const rung = DIRECTOR.ladder[n - 1] as number;
-        expect(dist, `${name}, appearance ${n} first seen`).toBeGreaterThanOrEqual(rung * (1 - DIRECTOR.wideTolerance));
+        const fading = n <= DIRECTOR.farRungs ? (WALK_SPEED * DIRECTOR.fadeIn) / 2 : 0;
+        expect(dist, `${name}, appearance ${n} first seen`).toBeGreaterThanOrEqual(rung * (1 - DIRECTOR.wideTolerance) - fading);
         expect(dist, `${name}, appearance ${n} first seen`).toBeLessThanOrEqual((n === DIRECTOR.ladder.length ? DIRECTOR.lastWidest : rung * (1 + DIRECTOR.wideTolerance)) + LOOKOUT_STEP);
         const before = [...w.last.keys()].filter((k) => k < n).sort((a, b) => b - a)[0];
         if (before !== undefined) expect(dist, `${name}, appearance ${n} against ${before}`).toBeLessThan(w.last.get(before)!);
@@ -260,9 +274,12 @@ describe("the scene on the game's town, at play's pace", () => {
       // One placing's lines of sight stay bounded.
       expect(w.mostCalls, name).toBeLessThanOrEqual(DIRECTOR.sights + 2 * 9);
     }
-    // Sightings: every walker who moves sights at least three appearances. One who stands at the start looking up the street sights the
-    // first, out of the murk, and never loses it: it never moves while seen, and is gone only once lost (unseen 1.5 s), so it stands under
-    // their eyes to the hard cap, and the lull and the catch come by 2:00 with nothing more.
-    for (const { who, w } of walks) expect(w.first.size, `${WHO[who]} sights`).toBeGreaterThanOrEqual(who === "stand" ? 1 : 3);
+    // Sightings, as this town gives them. One who walks home, or walks at each one, watches the 110 m rung down to 60 m and the 80 m one
+    // (inside 58 m, nearer than that) down to 45 m: the 60 m rung has nothing left between its floor (its own 40 m and a margin) and
+    // that last sighting, so it is passed, and at the porch (1:12) nothing nearer can stand out of sight: two. The runner, who loses
+    // each one far off, sights three. One who stands at the start looking up the street sights the first, out of the murk, and never
+    // loses it: it never moves while seen, and is gone only once lost (unseen 1.5 s), so it stands under their eyes to the hard cap.
+    const floor: Record<Walker, number> = { stare: 2, glance: 2, run: 3, stand: 1, charge: 2 };
+    for (const { who, w } of walks) expect(w.first.size, `${WHO[who]} sights`).toBeGreaterThanOrEqual(floor[who]);
   }, timeLimit(240_000));
 });

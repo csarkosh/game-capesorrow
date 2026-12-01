@@ -1258,10 +1258,11 @@ the same town. The code is `client/src/game/coldOpen/`.
 - **The director** (`director.ts`), pure logic stepped by the side once a frame after the sync, with the player and the eye
   as the camera has it (`cameraView`: the renderer's `project` on the canvas), and told where home's light is. Time is
   played time (the controls engaged), at most a tenth of a second a frame.
-  - **The beats** (for play's walk, 5.25 m/s): the omen at 0:15; the first appearance seven seconds on, at 0:22. Once it
+  - **The beats** (for play's walk, 5.25 m/s): the omen at 0:15; the first appearance ten seconds on, at 0:25. Once it
     has been seen and then unseen for 1.5 s it is gone: it leaves the stage at once, whether or not the next can be placed,
     so the second look finds nothing. The next appearance comes at the next rung (110, 80, 60, 45, 32 m, never under 30 m)
-    when its rules allow, and no sooner than 20 s after the last came. The trigger at the fifth or at 1:50; the lull the next time it is lost (at 1:56 at the
+    when its rules allow, and no sooner than 28 s after the last came (so about 0:25, 0:53 and 1:21, and a fifth only
+    by `coldnext`: the cap comes first). The trigger at the fifth or at 1:50; the lull the next time it is lost (at 1:56 at the
     latest, even under the player's eyes, so that its 4 s wait ends by 2:00), when it leaves the stage; the catch when the player turns toward where it last stood, having faced away, or
     after 4 s. A player who comes within 30 m of it while it is seen is caught at once.
   - **Out of the murk: the far rungs** (110, 80 and 60 m). Where a spot of the street graph ahead (within 25 degrees of
@@ -1271,11 +1272,13 @@ the same town. The code is `client/src/game/coldOpen/`.
     spots, the one nearest the rung (and the walk to half its fade further on, so a walker first sees it at its rung), the
     way ahead, a junction, and the line to home where home lies ahead. It counts as seen only once it is in sight and at least
     half faded in. Where no spot ahead has a clear line, it is placed out of sight as a near rung is (below), and comes at
-    full. **Walked at, it withdraws:** when the player comes within the next rung's distance of one seen or in view (80 m of
-    the first, 60 of the second, 45 of the third), it fades back into the murk where it stands over a second, the figure and
-    its glow, and leaves the stage, as lost: the next comes at the next rung once its 20 s are up. One not yet seen is kept no
-    nearer than the next rung. The director's `withdraw` turns this off. The near rungs (45 and 32 m) always arrive out of
-    sight, at full, and never withdraw: walked at, they end in the "near" catch at 30 m.
+    full. **Walked at, it withdraws:** when the player comes within its own distance of one seen or in view (60 m of the
+    110 m rung, 45 of the 80, 40 of the 60: `withdrawWithin`, never under 30 m), it fades back into the murk where it stands
+    over a second, the figure and its glow, and leaves the stage, as lost: the next comes at the next rung still open once its
+    28 s are up, nearer than this one was last seen (so one watched down to 60 m has the 80 m rung inside 58 m, and one watched
+    down to 45 m has the 60 m rung passed). One not yet seen is kept no nearer than its withdrawal distance. The director's
+    `withdraw` turns this off. The near rungs (45 and 32 m) always arrive out of sight, at full, and never withdraw: walked at,
+    they end in the "near" catch at 30 m.
   - **The ladder is what the player sees:** each appearance stands nearer than the last stood when it was last seen. One
     not yet seen is kept between its floor (its rung less 35 %, never under 30 m, from the player) and that last sighting:
     walked up on, it is moved unseen before it can be first seen nearer, or leaves the stage until it can be placed again.

@@ -6,19 +6,19 @@
  * **The beats**, in time played (the controls engaged and the player standing; nothing counts under the opening's cover or paused):
  * - **The walk**, to `omenAt` (0:15): nothing. The scene walks at play's own pace (5.25 m/s, a sprint of 7).
  * - **The omen** at 0:15: a beat with the place the creature will first stand, as near as it can be chosen then (sound before sight).
- * - **The first sighting**, `firstAfterOmen` later (0:22): appearance 1, at the ladder's first rung ahead: out of the murk, in view, where
+ * - **The first sighting**, `firstAfterOmen` later (0:25): appearance 1, at the ladder's first rung ahead: out of the murk, in view, where
  *   a clear line allows (below), else out of sight where the player's own walk will show it.
  * - **Wherever you run**: once it has been seen and then unseen for `loseAfter` (1.5 s), it is gone: it leaves the stage at once, whether
  *   or not the next can be placed, and the second look finds nothing. The next appearance comes at the next rung, ahead, as soon as its
- *   rules allow and no sooner than `between` (20 s) after the last one came. An appearance not yet seen that the player has turned or
- *   walked away from, or walked up on, is moved, unseen, to the same rung ahead (no beat: it was never seen), or leaves the stage until it
- *   can be.
+ *   rules allow and no sooner than `between` (28 s) after the last one came: about 0:25, 0:53 and 1:21 for the far rungs, and so,
+ *   unless brought on by `coldnext`, the cap comes before a fifth. An appearance not yet seen that the player has turned or walked away
+ *   from, or walked up on, is moved, unseen, to the same rung ahead (no beat: it was never seen), or leaves the stage until it can be.
  * - **Out of the murk** (the first `farRungs` rungs, 110, 80 and 60 m): where a spot ahead has a clear line from the eye, the appearance
  *   arrives there in view and fades in, the figure and its glow together, over `fadeIn` (2 s), as if the rain gave it up; it counts as
- *   seen only once in sight and at least half faded in. Walked at, it **withdraws**: when the player comes within the next rung's distance
- *   of it, seen or in view, it fades back into the murk where it stands over `fadeOut` (1 s) and leaves the stage, as lost (`withdraw`
- *   turns this off). The near rungs (45 and 32 m) always arrive out of sight, at full, and never withdraw: walked at, they end in the
- *   "near" catch.
+ *   seen only once in sight and at least half faded in. Walked at, it **withdraws**: when the player comes within its `withdrawWithin`
+ *   (60, 45 and 40 m) of it, seen or in view, it fades back into the murk where it stands over `fadeOut` (1 s) and leaves the stage, as
+ *   lost (`withdraw` turns this off). The near rungs (45 and 32 m) always arrive out of sight, at full, and never withdraw: walked at,
+ *   they end in the "near" catch.
  * - **The ladder follows what is seen**: each appearance stands nearer than the last stood when it was last seen, so one walked up on in
  *   sight has the rungs it passed taken off the ladder (the next comes at the first rung still nearer), and where not even the last rung is
  *   nearer, the ladder is done. A new appearance never stands within `SPOT_APART` of where the last stood.
@@ -86,7 +86,7 @@ import { CARD } from "./glow.js";
 /** The director's numbers. Distances in metres, times in seconds of play, angles in degrees. */
 export const DIRECTOR = Object.freeze({
   omenAt: 15,
-  firstAfterOmen: 7,
+  firstAfterOmen: 10,
   /** The appearances' distances, in order: the fifth is the trigger. */
   ladder: Object.freeze([110, 80, 60, 45, 32]) as readonly number[],
   nearest: 30,
@@ -96,7 +96,7 @@ export const DIRECTOR = Object.freeze({
   wideAfter: 6,
   loseAfter: 1.5,
   /** The least time from one appearance to the next: lost, it is gone at once, and back ahead when this is up. */
-  between: 20,
+  between: 28,
   /** The far rungs: the first this many of the ladder may arrive in view out of the murk, and withdraw when walked at. */
   farRungs: 3,
   /** A far appearance arriving in view stands within this of the way ahead, degrees: in the frame, or near it. */
@@ -104,8 +104,10 @@ export const DIRECTOR = Object.freeze({
   /** How long a far appearance takes to fade in from nothing as it arrives in view, and to fade back into the murk as it withdraws, seconds. */
   fadeIn: 2,
   fadeOut: 1,
-  /** Whether a far appearance withdraws when the player comes within the next rung's distance of it. */
+  /** Whether a far appearance withdraws when the player comes within its distance in `withdrawWithin` of it. */
   withdraw: true,
+  /** How near the player may come to each far rung's appearance (110, 80 and 60 m) before it withdraws, metres: never under `nearest`. */
+  withdrawWithin: Object.freeze([60, 45, 40]) as readonly number[],
   cardFade: 1,
   capAt: 110,
   /** The lull under the player's eyes at the latest: with `catchWait`, caught by 2:00. */
@@ -433,12 +435,12 @@ export function createDirector(
     return r === last ? Math.min(want * (1 + tuning.wideTolerance), Math.max(want * (1 + tuning.tolerance), tuning.lastWidest)) : want * (1 + tuning.wideTolerance);
   };
 
-  /** Whether rung `r` is a far one, which may arrive in view and withdraws when walked at to the next rung's distance. */
+  /** Whether rung `r` is a far one, which may arrive in view and withdraws when walked at to its `withdrawWithin`. */
   const far = (r: number): boolean => r < tuning.farRungs && r < last;
-  /** The next rung's distance, within which a far appearance withdraws (0 where it does not). */
-  const withdrawAt = (r: number): number => (tuning.withdraw && far(r) ? (tuning.ladder[r + 1] as number) : 0);
+  /** The distance within which a far appearance withdraws, never under `nearest` (0 where it does not). */
+  const withdrawAt = (r: number): number => (tuning.withdraw && far(r) ? Math.max(tuning.nearest, tuning.withdrawWithin[r] ?? 0) : 0);
 
-  /** The nearest an appearance at rung `r` not yet seen is let stand: for a far rung that withdraws, no nearer than the next rung. */
+  /** The nearest an appearance at rung `r` not yet seen is let stand: for a far rung that withdraws, no nearer than where it withdraws. */
   const floorOf = (r: number): number => Math.max(tuning.nearest, (tuning.ladder[r] as number) * (1 - tuning.wideTolerance), withdrawAt(r));
 
   /**
@@ -895,7 +897,7 @@ export function createDirector(
       if (c !== null && seen && distance < tuning.nearest && (phase === "stalk" || phase === "armed" || phase === "lull")) {
         caught("near");
       } else {
-        // Walked at, a far appearance seen or in view withdraws into the murk where it stands once the player is within the next rung.
+        // Walked at, a far appearance seen or in view withdraws into the murk where it stands once the player is within its `withdrawWithin`.
         if (c !== null && !withdrawing && (phase === "stalk" || phase === "armed") && (sighted || shows) && distance < withdrawAt(rung)) {
           withdrawing = true;
           withdrew = true;

@@ -58,9 +58,9 @@ describe("the cold open's measuring hook", () => {
     expect(hook.state()!.fade).toBeLessThan(0.05);
     for (let i = 0; i < 60; i++) step(z);
     expect(hook.state()!.fade).toBeCloseTo(0.5, 1);
-    // Walked at, to within 80 m of it: withdrawing, its fade falling.
+    // Walked at, to within its withdrawal distance (60 m for the first): withdrawing, its fade falling.
     const c = director.stage.creature!;
-    while (Math.hypot(c.x - 320, c.z - z) >= 80) step((z += 5.25 / 60));
+    while (Math.hypot(c.x - 320, c.z - z) >= DIRECTOR.withdrawWithin[0]!) step((z += 5.25 / 60));
     step((z += 5.25 / 60));
     const s = hook.state()!;
     expect(s.withdrew).toBe(true);

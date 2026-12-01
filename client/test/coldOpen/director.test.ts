@@ -144,7 +144,7 @@ function sightings(r: Run): { first: Map<number, number>; last: Map<number, numb
 }
 
 describe("the director's beats in time", () => {
-  it("counts only played time; gives the omen at 0:15 and the first appearance seven seconds on, at 110 m ahead", () => {
+  it("counts only played time; gives the omen at 0:15 and the first appearance ten seconds on, at 110 m ahead", () => {
     const r = openRun({ x: 240, z: 0, vx: 0, vz: 1.4, yaw: 0 });
     // Under the opening's cover, or paused: nothing counts, nothing comes.
     r.go(100, undefined, false);
@@ -168,8 +168,11 @@ describe("the director's beats in time", () => {
     expect(r.beats.filter((b) => b.kind === "omen")).toHaveLength(1);
   });
 
-  it("keeps the timetable for play's pace: the omen at 15 s, the first appearance 7 s on, 20 s between, the cap at 110 s and the hard cap at 116 s", () => {
-    expect([DIRECTOR.omenAt, DIRECTOR.firstAfterOmen, DIRECTOR.between, DIRECTOR.capAt, DIRECTOR.hardCapAt]).toEqual([15, 7, 20, 110, 116]);
+  it("keeps the timetable for play's pace: the omen at 15 s, the first appearance 10 s on, 28 s between, the cap at 110 s and the hard cap at 116 s", () => {
+    expect([DIRECTOR.omenAt, DIRECTOR.firstAfterOmen, DIRECTOR.between, DIRECTOR.capAt, DIRECTOR.hardCapAt]).toEqual([15, 10, 28, 110, 116]);
+    // Each far rung withdraws within its own distance (110 m within 60, 80 within 45, 60 within 40), never under 30 m.
+    expect(DIRECTOR.withdrawWithin).toEqual([60, 45, 40]);
+    for (const d of DIRECTOR.withdrawWithin) expect(d).toBeGreaterThanOrEqual(DIRECTOR.nearest);
     // The lull and the catch as they were; the far rungs, their cone and their fades.
     expect([DIRECTOR.lullAfterUnseen, DIRECTOR.catchWait, DIRECTOR.loseAfter]).toEqual([0.5, 4, 1.5]);
     expect([DIRECTOR.farRungs, DIRECTOR.murkCone, DIRECTOR.fadeIn, DIRECTOR.fadeOut, DIRECTOR.withdraw]).toEqual([3, 25, 2, 1, true]);
@@ -742,9 +745,10 @@ describe("out of the murk: the far rungs", () => {
   });
 
   it("falls back to the placing out of sight where no spot ahead has a clear line: down the side street, at full", () => {
-    // The side streets' town with a wall across the street ahead, 98 to 110 m on: nothing within 25 degrees at 110 m has a clear line.
+    // The side streets' town with a wall across the street ahead, 68 to 110 m on: nothing within 25 degrees at the rung, even at its
+    // widest, has a clear line.
     const walk = { x: 0, z: -3 * (DIRECTOR.omenAt + DIRECTOR.firstAfterOmen), vx: 0, vz: 3, yaw: 0 };
-    const r = run(sideTown([{ x: 0, z: 104, ux: 1, uz: 0, hu: 30, hv: 6, top: 15 }]), walk, gameView);
+    const r = run(sideTown([{ x: 0, z: 89, ux: 1, uz: 0, hu: 30, hv: 21, top: 15 }]), walk, gameView);
     const a = r.until("appearance", 60);
     if (a?.kind !== "appearance") throw new Error("no appearance");
     const s = r.d.state();
@@ -754,31 +758,40 @@ describe("out of the murk: the far rungs", () => {
     expect(r.d.stage.fade).toBe(1);
   });
 
-  it("withdraws when walked at: each far rung at the next rung's distance, fading out where it stands over 1 s; the stage empty; the next at the next rung once 20 s are up", () => {
-    // Walking up the open street at play's walk, looking ahead.
-    const walk = { x: 320, z: 0, vx: 0, vz: WALK, yaw: 0 };
-    const town = fixtureTown(skylineOf([]));
-    const r = run(town, walk, gameView);
-    let a = r.until("appearance", 40);
+  it("withdraws when walked at: each far rung within its own distance (60, 45, 40 m), fading out where it stands over 1 s; then the stage is empty", () => {
     for (let k = 0; k < DIRECTOR.farRungs; k++) {
-      if (a?.kind !== "appearance") throw new Error(`no appearance ${k + 1}`);
-      expect(a.n).toBe(k + 1);
-      expect(r.d.state().inView, `appearance ${k + 1}`).toBe(true);
-      // Seen, then walked at to the next rung: it withdraws, the frame the player comes within it.
-      const at = { x: a.x, z: a.z };
-      const next = DIRECTOR.ladder[k + 1] as number;
-      while (!r.d.state().withdrew && r.t < 200) {
+      // On the open street, unseen (the view sees only where it is pointed) until the rung asked for is on the stage.
+      const r = openRun({ x: 320, z: 0, vx: 0, vz: 0, yaw: 0 });
+      // The time played (the run's own `t` is not carried by the copy `openRun` returns).
+      const played = () => r.d.state().played;
+      r.until("appearance", 60);
+      for (let f = 0; f < k; f++) {
+        r.d.force();
         r.go(DT);
-        if (!r.d.state().withdrew) expect(Math.hypot(at.x - walk.x, at.z - walk.z), `appearance ${k + 1}`).toBeGreaterThanOrEqual(next - WALK * DT - 1e-6);
       }
-      expect(r.d.state().sighted, `appearance ${k + 1}`).toBe(true);
-      expect(Math.hypot(at.x - walk.x, at.z - walk.z), `appearance ${k + 1}`).toBeLessThan(next);
-      // Fading out where it stands, the glow with it, over a second from full (from where its fade in had come to); then the stage is empty.
-      const from = r.t;
+      const a = appearances(r).at(-1)!;
+      expect(a.n).toBe(k + 1);
+      expect(r.d.state().inView, `rung ${k + 1}`).toBe(true);
+      // Looked at, then walked at: it withdraws the frame the player comes within its distance, never sooner.
+      r.lookAtIt();
+      const at = { x: a.x, z: a.z };
+      const within = DIRECTOR.withdrawWithin[k] as number;
+      const d0 = Math.hypot(at.x - r.walk.x, at.z - r.walk.z);
+      r.walk.vx = ((at.x - r.walk.x) / d0) * WALK;
+      r.walk.vz = ((at.z - r.walk.z) / d0) * WALK;
+      while (!r.d.state().withdrew && played() < 200) {
+        r.go(DT);
+        if (!r.d.state().withdrew) expect(Math.hypot(at.x - r.walk.x, at.z - r.walk.z), `rung ${k + 1}`).toBeGreaterThanOrEqual(within - WALK * DT - 1e-6);
+      }
+      expect(r.d.state().sighted, `rung ${k + 1}`).toBe(true);
+      expect(Math.hypot(at.x - r.walk.x, at.z - r.walk.z), `rung ${k + 1}`).toBeLessThan(within);
+      expect(within).toBeGreaterThanOrEqual(DIRECTOR.nearest);
+      // Fading out where it stands, the glow with it, over a second from where its fade had come to; then the stage is empty.
+      const from = played();
       let fade = r.d.stage.fade;
       const fadeFrom = fade + DT / DIRECTOR.fadeOut;
-      while (r.d.stage.creature !== null && r.t < from + 2) {
-        expect(r.d.stage.creature, `appearance ${k + 1}`).toMatchObject(at);
+      while (r.d.stage.creature !== null && played() < from + 2) {
+        expect(r.d.stage.creature, `rung ${k + 1}`).toMatchObject(at);
         r.go(DT);
         if (r.d.stage.creature !== null) {
           expect(r.d.stage.fade).toBeLessThan(fade);
@@ -786,21 +799,34 @@ describe("out of the murk: the far rungs", () => {
           fade = r.d.stage.fade;
         }
       }
-      expect(r.t - from, `appearance ${k + 1}`).toBeCloseTo(DIRECTOR.fadeOut * Math.min(1, fadeFrom), 1);
+      expect(played() - from, `rung ${k + 1}`).toBeCloseTo(DIRECTOR.fadeOut * Math.min(1, fadeFrom), 1);
       expect(r.d.stage.creature).toBeNull();
       expect(r.d.stage.card).toBeNull();
-      expect(r.d.state().withdrew).toBe(true);
-      expect(r.d.state().lastSeen!).toBeLessThan(next);
-      if (k + 1 >= DIRECTOR.farRungs) break;
-      // As lost: the next comes at the next rung, no sooner than 20 s after this one came, nearer than this one was last seen.
-      const b = r.until("appearance", 40);
-      if (b?.kind !== "appearance") throw new Error(`no appearance ${k + 2}`);
-      expect(b.n).toBe(k + 2);
-      expect(b.at - a.at).toBeGreaterThanOrEqual(DIRECTOR.between - DT);
-      expect(b.distance).toBeLessThan(r.d.state().lastSeen!);
-      expect(b.distance).toBeGreaterThanOrEqual(next * (1 - DIRECTOR.wideTolerance));
-      a = b;
+      expect(r.d.state()).toMatchObject({ withdrew: true, appearances: k + 1 });
+      expect(r.d.state().lastSeen!).toBeLessThan(within);
     }
+  });
+
+  it("brings the next after a withdrawal once 28 s are up, nearer than the last was seen: walked at in turn, the 80 m rung stands inside 58 m and the 60 m one is passed", () => {
+    // Walking up the open street at play's walk, looking ahead.
+    const walk = { x: 320, z: 0, vx: 0, vz: WALK, yaw: 0 };
+    const r = run(fixtureTown(skylineOf([])), walk, gameView);
+    const a = r.until("appearance", 40);
+    if (a?.kind !== "appearance") throw new Error("no appearance");
+    while (r.d.stage.creature !== null && r.t < 200) r.go(DT);
+    expect(r.d.state().withdrew).toBe(true);
+    const seen1 = r.d.state().lastSeen!;
+    expect(seen1).toBeLessThan(DIRECTOR.withdrawWithin[0]!);
+    const b = r.until("appearance", 40);
+    if (b?.kind !== "appearance") throw new Error("no second appearance");
+    expect(b.n).toBe(2);
+    expect(b.at - a.at).toBeGreaterThanOrEqual(DIRECTOR.between - DT);
+    expect(b.distance).toBeLessThan(seen1);
+    while (r.d.stage.creature !== null && r.t < 200) r.go(DT);
+    expect(r.d.state().withdrew).toBe(true);
+    // The second seen down to 45 m: the 60 m rung has nothing left between its floor (its own 40 m and a margin) and that sighting.
+    r.go(DIRECTOR.between + 5);
+    expect(appearances(r).map((x) => x.n)).not.toContain(3);
   });
 
   it("does not withdraw with the switch off: walked at, a far rung stands, to the near catch", () => {
@@ -838,12 +864,14 @@ describe("out of the murk: the far rungs", () => {
 
 describe("when it moves", () => {
   it("never while it is seen, and only after 1.5 s unseen; each time nearer, to the fifth; then the lull when it is lost, and the catch when the player turns back", () => {
-    const r = openRun({ x: 320, z: 45, vx: 0, vz: 0, yaw: 0 });
+    // At 28 s between appearances the fifth would come after the cap (25 s and four times 28): this walk up the ladder has 20.
+    const QUICK: DirectorTuning = { ...DIRECTOR, between: 20 };
+    const r = openRun({ x: 320, z: 45, vx: 0, vz: 0, yaw: 0 }, QUICK);
     r.until("appearance", 60);
     let at = { ...r.d.stage.creature! };
     // Seen for longer than the time between appearances: it stands.
     r.lookAtIt();
-    r.go(DIRECTOR.between + 1);
+    r.go(QUICK.between + 1);
     expect(r.d.stage.creature).toEqual(at);
     expect(appearances(r)).toHaveLength(1);
     for (let k = 1; k < DIRECTOR.ladder.length; k++) {
@@ -858,12 +886,12 @@ describe("when it moves", () => {
       if (appearances(r).length < k + 1) {
         expect(r.d.stage.creature, `rung ${k}`).toBeNull();
         expect(r.d.stage.card, `rung ${k}`).toBeNull();
-        r.until("appearance", DIRECTOR.between + 2);
+        r.until("appearance", QUICK.between + 2);
       }
       const now = appearances(r);
       expect(now, `rung ${k}`).toHaveLength(k + 1);
       const a = now[k]!;
-      expect(a.at - now[k - 1]!.at, `rung ${k}`).toBeGreaterThanOrEqual(DIRECTOR.between - DT);
+      expect(a.at - now[k - 1]!.at, `rung ${k}`).toBeGreaterThanOrEqual(QUICK.between - DT);
       expect(a.distance).toBeLessThanOrEqual((DIRECTOR.ladder[k] as number) * 1.15);
       expect(a.distance).toBeLessThan(now[k - 1]!.distance);
       at = { ...r.d.stage.creature! };
@@ -947,7 +975,7 @@ describe("when it moves", () => {
     expect(appearances(r)).toHaveLength(1);
   });
 
-  it("comes back no sooner than twenty seconds after the last came, and as soon as that is up where it was lost before", () => {
+  it("comes back no sooner than twenty-eight seconds after the last came, and as soon as that is up where it was lost before", () => {
     const r = openRun({ x: 320, z: 40, vx: 0, vz: 0, yaw: 0 });
     const first = r.until("appearance", 60)!;
     r.lookAtIt();
@@ -955,10 +983,10 @@ describe("when it moves", () => {
     r.lookAway();
     r.go(1.55);
     expect(r.d.stage.creature).toBeNull();
-    const second = r.until("appearance", 20)!;
+    const second = r.until("appearance", DIRECTOR.between + 2)!;
     expect(second.at - first.at).toBeGreaterThanOrEqual(DIRECTOR.between - DT);
     expect(second.at - first.at).toBeLessThanOrEqual(DIRECTOR.between + DIRECTOR.retry + DT);
-    expect(DIRECTOR.between).toBe(20);
+    expect(DIRECTOR.between).toBe(28);
   });
 
   it("is first seen, walked up on round a corner, at 0.65 of its rung or more: moved unseen before it can be seen nearer", () => {
@@ -1126,7 +1154,7 @@ describe("the trigger and the catch, whatever the player does", () => {
     walk.vz = 0;
     expect(r.d.state().seen).toBe(true);
     view.at = null;
-    r.until("lull", 20);
+    r.until("lull", DIRECTOR.between + 5);
     const s = r.d.state();
     expect(s).toMatchObject({ appearances: 4, trigger: "ladder" });
     expect(stateLine(s)).toContain("trigger: ladder");
