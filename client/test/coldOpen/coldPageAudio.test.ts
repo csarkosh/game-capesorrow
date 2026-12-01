@@ -205,6 +205,27 @@ describe("the title card's fall", () => {
     expect(taken.ctx().state).toBe("running");
   });
 
+  it("asks on the next gesture where the browser will not let the waiting context run again for the fall", async () => {
+    const listeners = new Map<string, () => void>();
+    vi.stubGlobal("addEventListener", (type: string, fn: () => void) => void listeners.set(type, fn));
+    vi.stubGlobal("removeEventListener", (type: string) => void listeners.delete(type));
+    const { audio, ctx } = page();
+    audio.open();
+    audio.prepareFall();
+    const c = ctx();
+    expect(c.state).toBe("suspended");
+    // A resume outside a gesture that does not take.
+    c.resume = () => Promise.reject(new Error("not allowed"));
+    audio.playFall(1, 1, 0.5);
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+    expect([...listeners.keys()].sort()).toEqual(["keydown", "pointerdown", "touchend"]);
+    c.resume = () => ((c.state = "running"), Promise.resolve());
+    listeners.get("pointerdown")!();
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+    expect(c.state).toBe("running");
+    expect(listeners.size).toBe(0);
+  });
+
   it("asks for the context to be let run on the next key or click where the browser holds it suspended", async () => {
     const listeners = new Map<string, () => void>();
     vi.stubGlobal("addEventListener", (type: string, fn: () => void) => void listeners.set(type, fn));

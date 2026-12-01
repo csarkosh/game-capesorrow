@@ -102,7 +102,14 @@ export function createColdPageAudio(deps: ColdPageAudioDeps): ColdPageAudio {
   const wake = (): void => {
     if (!parked || ctx === null) return;
     parked = false;
-    void Promise.resolve(ctx.resume?.()).catch(() => undefined);
+    const c = ctx;
+    // A browser that will not let it run again outside a gesture: the next key, click or touch asks.
+    const again = (): void => {
+      if (ctx !== c || c.state !== "suspended") return;
+      unhook();
+      unhook = resumeOnGesture(c);
+    };
+    void Promise.resolve(c.resume?.()).then(again, again);
   };
 
   return {
