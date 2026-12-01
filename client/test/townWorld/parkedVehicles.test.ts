@@ -1,5 +1,4 @@
-// The parked vehicles the ground holds (`sim/town/parked.ts`): the plan puts a few where the made ground is no plane (seed 6 parks curb
-// cars on a street of the old plat that runs along a bank), and every reader outside the plan leaves the same ones out: the drawn fleet,
+// The parked vehicles the ground holds (`sim/town/parked.ts`): the plan puts a few where the made ground is no plane (seed 1, on the river's estuary, has four of its 183 where the ground under them is no plane), and every reader outside the plan leaves the same ones out: the drawn fleet,
 // the code-built cars, the oil stains and the props' solids. The predicate reads the ground the town is drawn on.
 import { describe, expect, it } from "vitest";
 import { MeshBuilder } from "../../src/game/town/meshBuilder.js";
@@ -20,13 +19,13 @@ function stains(g: TownGround): number[] {
 }
 
 describe("the parked vehicles the ground holds", () => {
-  it("leaves out a vehicle of seed 6 on its bank, and most of every town's", () => {
+  it("leaves out a vehicle of seed 1 on its bank, and most of every town's", () => {
     for (const seed of WORLD_SEEDS) {
       const all = townGround(seed).plan.props.vehicles.length;
       const left = absentVehicles(seed).length;
       expect(standingVehicles(seed).length + left, `seed ${seed}`).toBe(all);
       expect(left, `seed ${seed}`).toBeLessThan(all * 0.15);
-      if (seed === 6) expect(left).toBeGreaterThan(0);
+      if (seed === 1) expect(left).toBeGreaterThan(0);
     }
   });
 
