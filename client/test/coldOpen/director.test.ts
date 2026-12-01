@@ -246,6 +246,35 @@ describe("where it stands", () => {
     expect(fifth.at - asked).toBeGreaterThanOrEqual(3);
   });
 
+  it("keeps a fifth not yet seen within 40 m: a player who backs slowly away from it, facing it, finds it moved nearer, not first seen past 40 m", () => {
+    // A street of spots every 2 m straight ahead; forced on to the fifth, then backing away at 0.7 m/s (standing pace: ahead is the facing).
+    const spots: [number, number][] = [];
+    for (let z = 2; z <= 200; z += 2) spots.push([0, z]);
+    const walk = { x: 0, z: 0, vx: 0, vz: 0, yaw: 0 };
+    const eye = { x: 0, y: EYE, z: 0 };
+    const view = spotView(eye);
+    const r = run(spotTown(spots), walk, (w) => {
+      eye.x = w.x;
+      eye.z = w.z;
+      return view;
+    });
+    r.until("appearance", 60);
+    for (let k = 1; k < 5; k++) {
+      r.d.force();
+      r.until("appearance", 10);
+    }
+    expect(appearances(r)).toHaveLength(5);
+    walk.vz = -0.7;
+    let most = 0;
+    r.go(15, () => {
+      const s = r.d.state();
+      if (s.distance !== null && !s.sighted) most = Math.max(most, s.distance);
+    });
+    expect(Math.hypot(walk.x, walk.z)).toBeGreaterThan(10);
+    expect(most).toBeGreaterThan(32);
+    expect(most).toBeLessThanOrEqual(DIRECTOR.lastWidest + 0.5);
+  });
+
   it("puts the fifth off the player's own line where a spot allows, down a side street, so it must be lost before it can be reached", () => {
     // A street straight ahead with a side street across it 32 m on: the crossing itself is on the player's line, at the last rung.
     const g = buildGraph([

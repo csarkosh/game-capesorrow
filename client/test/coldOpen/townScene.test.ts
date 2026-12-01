@@ -26,7 +26,11 @@ const RUN_FOR = 6;
 
 type Walker = "glance" | "stare" | "run";
 
-/** A point `along` metres along a route, carried on straight past its start for a negative `along` (back up the bar's street). */
+/**
+ * A point `along` metres along a route, carried on straight past its start for a negative `along` (back up the bar's street). The line is
+ * the route's first segment extended, not the street: past the bar's street's own end it may run through the buildings, which is near
+ * enough for the director (it reads the player's place, not where they could walk).
+ */
 function along(pts: readonly number[], at: number): { x: number; z: number } {
   if (at >= 0) return pointAlong(pts, at);
   const dx = (pts[2] as number) - (pts[0] as number);
@@ -46,6 +50,8 @@ function walk(who: Walker, forceEach = false, speed = STROLL) {
   /** The runner's way along the route (+1 toward home), and how long their sprint has left. */
   let dir = 1;
   let sprint = 0;
+  /** The heading last walked: kept once the route is done (at the porch the route gives none). */
+  let way = 0;
   const reacted = new Set<number>();
   /** Per appearance: the distance at its first sighting and at its last; every sighting nearer than 30 m; and the time it was in sight. */
   const first = new Map<number, number>();
@@ -57,7 +63,7 @@ function walk(who: Walker, forceEach = false, speed = STROLL) {
     sprint -= DT;
     const p = along(home.route.pts, at);
     const q = along(home.route.pts, at + 3 * dir);
-    const way = Math.atan2(q.x - p.x, q.z - p.z);
+    if (Math.hypot(q.x - p.x, q.z - p.z) > 1e-6) way = Math.atan2(q.x - p.x, q.z - p.z);
     // The glancer looks back over the shoulder for 2.5 s in every 8; the others look where they go.
     const yaw = way + (who === "glance" && t % 8 > 5.5 ? Math.PI : 0);
     const view = pinholeView({ x: p.x, y: ground.heightAt(p.x, p.z) + 1.6, z: p.z }, yaw, 0, GAME_FOV, 16 / 9);
@@ -121,6 +127,8 @@ describe("the scene on the game's town", () => {
           if (before !== undefined) expect(d, `${name}, appearance ${n} against ${before}`).toBeLessThan(w.last.get(before)!);
         }
         expect(w.tooNear, name).toEqual([]);
+        // Something to check: the glancer at a stroll sights at least three appearances.
+        if (who === "glance" && speed === STROLL) expect(w.first.size, name).toBeGreaterThanOrEqual(3);
       }
     }
     if (process.env.COLD_WALK_TIMES) console.info(lines.join("\n\n"));

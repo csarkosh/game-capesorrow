@@ -1263,7 +1263,8 @@ the same town. The code is `client/src/game/coldOpen/`.
     after 4 s. A player who comes within 30 m of it while it is seen is caught at once.
   - **The ladder is what the player sees:** each appearance stands nearer than the last stood when it was last seen. One
     not yet seen is kept between its floor (its rung less 35 %, never under 30 m) and that last sighting: walked up on, it
-    is moved unseen before it can be first seen nearer, or leaves the stage until it can be placed again. A player who
+    is moved unseen before it can be first seen nearer, or leaves the stage until it can be placed again; past its widest
+    (its rung plus 35 %, the fifth's 40 m, the widest each is placed at) it is moved back in where a spot is free. A player who
     walked up on one in sight has the rungs they passed taken off the ladder (the next comes at the first rung still
     nearer), and where not even the last rung is, the ladder is done and the trigger is armed (as the ladder's, `trigger: "ladder"` in
     `coldstate`, not the fifth's). A new appearance never stands

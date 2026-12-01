@@ -37,8 +37,9 @@
  *   nothing has been free for 3 s the distance may be `wideTolerance` off the rung (the last rung's upward to `lastWidest`, 40 m),
  *   and for `wideAfter` (6 s) the bearing within `wideCone` (75°): to the side, down a side street, and still never behind and never in
  *   view. One placing tests at most `tests` spots for sight.
- * - **An appearance not yet seen** is kept between `max(nearest, rung × (1 − wideTolerance))` and its rung's widest (and nearer than the
- *   last sighting), within `wideCone` ahead: walked up on, it is moved before it can be first seen nearer than that.
+ * - **An appearance not yet seen** is kept between `max(nearest, rung × (1 − wideTolerance))` and its rung's widest (`rung × (1 +
+ *   wideTolerance)`, the last rung's `lastWidest`, 40 m: the widest it is placed at), and nearer than the last sighting, within
+ *   `wideCone` ahead: walked up on, it is moved before it can be first seen nearer than that, and past its widest it is moved back in.
  * - **Seen** is in the frame and not hidden by the buildings (the 2.5D test the town hands in, `blocked`), within `seenRange` of the eye:
  *   further, the fog takes it, and it counts as unseen. A handful of points over its body are tested (feet, legs, hips, shoulders, head,
  *   hands).
@@ -95,6 +96,7 @@ export const DIRECTOR = Object.freeze({
 });
 
 export type DirectorTuning = typeof DIRECTOR;
+
 
 /** The creature's height, metres (its crown over its soles: `creatureGeometry`). */
 export const CREATURE_HEIGHT = 9.9;
@@ -301,8 +303,14 @@ export function createDirector(
     const want = tuning.ladder[r] as number;
     const tol = wide ? tuning.wideTolerance : tuning.tolerance;
     const low = r === last ? want : Math.max(want * (1 - tol), floorOf(r) + 2 * KEEP_MARGIN);
-    const high = Math.min(r === last ? Math.min(want * (1 + tol), Math.max(want * (1 + tuning.tolerance), tuning.lastWidest)) : want * (1 + tol), lastSeen - 2 * KEEP_MARGIN);
+    const high = Math.min(wide ? widestOf(r) : want * (1 + tol), lastSeen - 2 * KEEP_MARGIN);
     return [low, high];
+  };
+
+  /** The furthest rung `r` stands at its widest: its rung and the wide tolerance, the last rung's `lastWidest`. */
+  const widestOf = (r: number): number => {
+    const want = tuning.ladder[r] as number;
+    return r === last ? Math.min(want * (1 + tuning.wideTolerance), Math.max(want * (1 + tuning.tolerance), tuning.lastWidest)) : want * (1 + tuning.wideTolerance);
   };
 
   /** The nearest an appearance at rung `r` not yet seen is let stand. */
@@ -315,7 +323,7 @@ export function createDirector(
    */
   const where = (c: Placed, d: number): "in" | "astray" | "out" => {
     if (d < floorOf(rung) + KEEP_MARGIN || d > lastSeen - KEEP_MARGIN) return "out";
-    if (d > (tuning.ladder[rung] as number) * (1 + tuning.wideTolerance)) return "astray";
+    if (d > widestOf(rung)) return "astray";
     const w = ahead();
     return ((c.x - px) * w.x + (c.z - pz) * w.z) / d >= Math.cos(tuning.wideCone * DEG) ? "in" : "astray";
   };
