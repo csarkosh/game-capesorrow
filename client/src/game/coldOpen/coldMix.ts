@@ -77,8 +77,8 @@ export const COLD_MIX = Object.freeze({
   /** The fall under the title card: its own soft level, as the mock played it. */
   motifFall: 0,
 
-  // ---- The world's beds in the scene: the engine's rain and wind, levelled by the title's weather (rain 0.45), against a rain the
-  // title's look draws faint. Heard against the picture, the hiss was too loud for the rain seen.
+  // ---- The world's beds in the scene: the engine's rain and wind, levelled by the title's weather (rain 0.45), against the scene's
+  // rain (`COLD_RAIN`). Heard against the picture, the hiss was too loud for the rain seen.
   /** The share of the world's bus the scene stands it at, 0 to 1: about -6 dB, so the rain's hiss sits under what is seen of it. */
   worldShare: 0.5,
   /** The world's low-pass in the scene (Hz): less of the hiss, more of the rain's body; the steps, breath and creak are not under it. */

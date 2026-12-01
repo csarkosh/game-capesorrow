@@ -4,7 +4,8 @@ import { createPortAshtonPage, PORTASHTON_PAGE } from "../src/page.js";
 import { PORTASHTON_IDENTITY } from "../src/identity.js";
 import { creditsEntries } from "../src/game/credits.js";
 import { EMPTY_GAME, WALK_MODES } from "../src/game.js";
-import { COLD_LOOK } from "../src/game/coldOpen/coldGame.js";
+import { COLD_LOOK, COLD_LOOKS } from "../src/game/coldOpen/coldGame.js";
+import { COLD_LOOK_NAMES, sayColdOpen } from "../src/game/coldOpen/coldOpenCommand.js";
 
 /**
  * Port Ashton's page definition and its own of the page, as far as they can be held without a
@@ -129,6 +130,18 @@ describe("the session's game, as the shell reads it at each launch", () => {
     expect(game.look).toBe(COLD_LOOK);
     // The shell reads it again at the launch: the same game.
     expect(PORTASHTON_PAGE.game).toBe(game);
+  });
+
+  it("is the cold open in the look the console's coldopen asked for, and the built one when it asked for none", () => {
+    sideWith(null);
+    // The restart a replay asks for waits for a paint, which this page never has.
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    for (const name of COLD_LOOK_NAMES) {
+      expect(sayColdOpen(true, [name])).toBeNull();
+      expect(PORTASHTON_PAGE.game.look).toBe(COLD_LOOKS[name]);
+    }
+    expect(sayColdOpen(true)).toBeNull();
+    expect(PORTASHTON_PAGE.game.look).toBe(COLD_LOOK);
   });
 
   it("is the detective's in a party", () => {

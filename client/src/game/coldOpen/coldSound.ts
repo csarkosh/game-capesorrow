@@ -39,6 +39,7 @@ import type { InsideRoom } from "../../sim/inside/rooms.js";
 import { CATCH_STRIKE_MS } from "./coldCatch.js";
 import type { ColdBeat } from "./coldCues.js";
 import { COLD_MIX, bearingPan, creakCutoff, creakDb, dbGain, gutterLevel, setMix, type ColdMix } from "./coldMix.js";
+import { DIRECTOR } from "./director.js";
 import { createStride, type StepCue } from "./coldStride.js";
 import { renderBreath } from "./sound/breath.js";
 import { CREAK_VARIANTS, creakNearness, renderCreak } from "./sound/creak.js";
@@ -58,16 +59,10 @@ export type ColdJob = (typeof COLD_JOBS)[number];
 /** How far off the omen's creak is rendered as heard (m): the mock's, far and dark, "unplaceable". */
 export const OMEN_CREAK_AT = 160;
 
-/**
- * The director's ladder (`DIRECTOR.ladder`, m), as the creaks are rendered for it: a copy, so the sound does not load the director (and its
- * glow); a test holds the two equal.
- */
-const LADDER: readonly number[] = [110, 80, 60, 45, 32];
-
 /** The creaks rendered: the omen's, then one for each rung of the ladder (110, 80, 60, 45 and 32 m), each at its rung's nearness. */
 export const CREAK_RUNGS: readonly { readonly variant: number; readonly at: number }[] = [
   { variant: 0, at: OMEN_CREAK_AT },
-  ...LADDER.map((at, i) => ({ variant: (i + 1) % CREAK_VARIANTS, at })),
+  ...DIRECTOR.ladder.map((at, i) => ({ variant: (i + 1) % CREAK_VARIANTS, at })),
 ];
 
 /** What the side hands the sound each frame: one record, written in place. */

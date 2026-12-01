@@ -1059,6 +1059,9 @@ describe("the console's coldopen", () => {
     expect(cold.replay("plain")).toBeNull();
     expect(cold.game()).toBe("cold:plain");
     timers.run();
+    // The same look asked for again is the game already made.
+    expect(cold.replay("plain")).toBeNull();
+    expect(cold.game()).toBe("cold:plain");
     expect(cold.replay("dry")).toBeNull();
     expect(cold.game()).toBe("cold:dry");
     expect(cold.replay()).toBeNull();

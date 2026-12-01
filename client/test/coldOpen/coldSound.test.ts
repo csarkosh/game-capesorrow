@@ -309,7 +309,7 @@ describe("the scene's sound", () => {
     expect(mid[1]).toBeGreaterThan(COLD_MIX.worldShare * dbGain(COLD_MIX.lullDrop));
     run(COLD_MIX.lullFade);
     expect(muffles.at(-1)![0]).toBe(COLD_MIX.worldLowpassHz);
-    expect(muffles.at(-1)![1]).toBeCloseTo(COLD_MIX.worldShare * dbGain(-6), 12);
+    expect(muffles.at(-1)![1]).toBe(COLD_MIX.worldShare * dbGain(COLD_MIX.lullDrop));
     // Once there, it is asked no more.
     const asked = muffles.length;
     run(1);

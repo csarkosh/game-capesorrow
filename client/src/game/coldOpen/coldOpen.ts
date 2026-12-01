@@ -211,11 +211,11 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
       deps.flag.clear();
       asked = true;
     },
-    replay(asked) {
+    replay(named) {
       if (deps.party()) return COLD_OPEN_NOT_IN_PARTY;
       letGo();
       ending = false;
-      look = asked ?? null;
+      look = named ?? null;
       due = true;
       restart();
       return null;

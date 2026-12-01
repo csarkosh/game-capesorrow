@@ -4,10 +4,11 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
+import { lookRain, type LookRain } from "@csarkosh/engine/game/gameLook";
 import { addPlayer } from "@csarkosh/engine/sim/tick";
 import type { InputCommand } from "@csarkosh/engine/sim/core";
 import { EMPTY_GAME, WALK_SIDE } from "../../src/game.js";
-import { COLD_LOOK, COLD_LOOKS, COLD_RAIN, COLD_TOWN, coldOpenGame } from "../../src/game/coldOpen/coldGame.js";
+import { COLD_LOOK, COLD_LOOKS, COLD_RAIN, COLD_TOWN, coldLookNameOf, coldOpenGame } from "../../src/game/coldOpen/coldGame.js";
 import { PARTY_WAIT_MS, createColdOpenSide } from "../../src/game/coldOpen/coldSide.js";
 import { COLD_RULES, COLD_WALK, coldStart, createColdWorld } from "../../src/game/coldOpen/coldWorld.js";
 import { CATCH_BLACK_MS, CATCH_STRIKE_MS } from "../../src/game/coldOpen/coldCatch.js";
@@ -95,16 +96,32 @@ describe("the cold-open game", () => {
 });
 
 describe("the cold open's rain", () => {
-  it("is drawn plainer than the title's, so it is seen: its streaks brighter, wider and more opaque, half again as many splashes", () => {
+  it("is drawn plainer than the title's, so it is seen: its streaks brighter, wider and more opaque, and nothing else changed", () => {
     const title = TITLE_LOOK.rain!;
     expect(COLD_LOOK.rain).toBe(COLD_RAIN);
-    expect(COLD_RAIN).toEqual({ ...title, alpha: 0.7, width: 0.6, light: 0.4, splashes: title.splashes! * 1.5 });
-    expect(COLD_RAIN.splashes).toBe(225);
-    // Its fall, its length, the clear space before the lens and the lens's own numbers are the title's.
-    for (const key of ["speed", "length", "near", "lens", "lensFloor", "ripples", "splashLight", "splashFar"] as const) expect(COLD_RAIN[key], key).toBe(title[key]);
+    expect(COLD_RAIN).toEqual({ ...title, alpha: 0.7, width: 0.6, light: 0.4 });
+    // Its fall, its length, the clear space before the lens, the lens's own numbers and the splashes are the title's.
+    for (const key of ["speed", "length", "near", "lens", "lensFloor", "ripples", "splashes", "splashLight", "splashFar"] as const) expect(COLD_RAIN[key], key).toBe(title[key]);
     // The title's own rain, which the title film and the street film keep, is as it was.
     expect(title).toMatchObject({ alpha: 0.42, width: 0.4, light: 0.25, splashes: 150 });
     expect(code("titleLook.ts")).not.toContain("COLD_RAIN");
+  });
+
+  it("has every number inside the range the engine's comments give its field, so none is a number the engine would hold to another", () => {
+    // The ranges `LookRain`'s comments give (gameLook.ts); `splashes` is 0 or 12 to 150 metres of reach.
+    const ranges: Record<keyof LookRain, readonly [number, number]> = {
+      speed: [0.1, 3], light: [0, 1], near: [0, 8], lens: [0, 3], length: [1, 8], width: [0.1, 2], alpha: [0, 2],
+      ripples: [0, 3], splashes: [12, 150], lensFloor: [0, 1], splashLight: [0, 1], splashFar: [0.02, 1],
+    };
+    for (const key of Object.keys(COLD_RAIN) as (keyof LookRain)[]) {
+      const [low, high] = ranges[key];
+      const value = COLD_RAIN[key] as number;
+      expect(value, key).toBeGreaterThanOrEqual(low);
+      expect(value, key).toBeLessThanOrEqual(high);
+    }
+    // And the engine reads each as written: none is clamped.
+    const read = lookRain(COLD_RAIN) as unknown as Record<string, number>;
+    for (const key of Object.keys(COLD_RAIN) as (keyof LookRain)[]) expect(read[key], key).toBe(COLD_RAIN[key]);
   });
 });
 
@@ -217,10 +234,15 @@ describe("the named looks for looking", () => {
     for (const name of COLD_LOOK_NAMES) expect(coldOpenGame(hooks(), null, COLD_LOOKS[name]).look).toBe(COLD_LOOKS[name]);
   });
 
+  it("are named by the game they were made for: coldLookNameOf reads each, and the built look is built", () => {
+    for (const name of COLD_LOOK_NAMES) expect(coldLookNameOf(COLD_LOOKS[name])).toBe(name);
+    expect(coldLookNameOf(COLD_LOOK)).toBe("built");
+  });
+
   it("are reached by no other game: the title film and the street film keep the title's look, the detective's game has its own", () => {
-    expect(EMPTY_GAME.look).not.toBe(COLD_LOOKS.plain);
-    expect(code("film/titleFilm.ts")).not.toContain("COLD_LOOKS");
-    expect(code("game.ts")).not.toContain("COLD_LOOKS");
+    for (const file of ["film/titleFilm.ts", "film/streetFilm.ts", "game.ts"]) {
+      for (const name of ["COLD_LOOKS", "COLD_LOOK", "COLD_RAIN"]) expect(code(file), `${file} ${name}`).not.toMatch(new RegExp(`\\b${name}\\b`));
+    }
   });
 });
 

@@ -1427,8 +1427,8 @@ the same town. The code is `client/src/game/coldOpen/`.
     a 5 kHz low-pass (`worldShare`, `worldLowpassHz`), through the bus's muffle of the world (the game's `SoundHost.muffle`,
     which takes the world's every bed, the rain, the wind and the surf, and nothing on the scene's bus), so the rain's hiss
     sits under the rain the look draws. **The scene's rain** is drawn plainer than the title film's (`COLD_RAIN` in
-    `coldGame.ts`: the title's rain with its streaks at alpha 0.7, width 0.6 and light 0.4, and 225 splashes, its fall, length,
-    clear space and lens the title's), in the cold open's own look (`COLD_LOOK`: the title's with that rain); the title film
+    `coldGame.ts`: the title's rain with its streaks at alpha 0.7, width 0.6 and light 0.4, and everything else the title's: its fall, length,
+    clear space, lens and splashes), in the cold open's own look (`COLD_LOOK`: the title's with that rain); the title film
     and the street film keep the title's. The engine bakes a look's rain into the renderer as it is made, so it is not turned
     while a session runs. **The lull** takes them 6 dB under that over 0.8 s, the muffle asked each
     frame along the fade and at most once a frame, and closes the echo's send over the same. The muffle is opened fully as

@@ -35,10 +35,10 @@ import { DIRECTOR, createDirector, emptyStage } from "./director.js";
 import { homeFor } from "./home.js";
 
 /**
- * The scene's rain: the title's (`TITLE_LOOK.rain`, drawn faint on purpose for the title film) with its streaks plainer and more
- * splashes, so the rain the scene is heard in is seen. Heard against a recording of the scene, the rain's hiss was too loud for the
+ * The scene's rain: the title's (`TITLE_LOOK.rain`, drawn faint on purpose for the title film) with its streaks plainer, so the rain
+ * the scene is heard in is seen. Heard against a recording of the scene, the rain's hiss was too loud for the
  * rain on the screen; the hiss is taken down in the mix (`COLD_MIX.worldShare`) and the rain drawn up here. Its fall, its length, the
- * 3 m kept clear of the lens and the lens's drops are the title's. The title film and the street film keep the title's.
+ * 3 m kept clear of the lens, the lens's drops and the splashes (150 m of reach, the most the engine gives) are the title's. The title film and the street film keep the title's.
  */
 export const COLD_RAIN: LookRain = {
   ...(TITLE_LOOK.rain as LookRain),
@@ -46,8 +46,6 @@ export const COLD_RAIN: LookRain = {
   alpha: 0.7,
   width: 0.6,
   light: 0.4,
-  /** Half again as many splashes on the streets (the title's 150). */
-  splashes: (TITLE_LOOK.rain?.splashes ?? 150) * 1.5,
 };
 
 /** The look the cold open is played in: the title's, with the scene's rain. */
