@@ -13,7 +13,8 @@ import { walkGround } from "../../src/sim/car/start.js";
  * 5.25 m/s, and sprint, 7 m/s): five players from the bar's door. One walks home and never looks away; one walks home looking back over
  * the shoulder for 2.5 s in every 8; one, at each sighting, turns right round and sprints the other way for 6 s, then walks on the way
  * they then face; one stands at the start looking up the street; and one walks home but, whenever an appearance it has sighted stands,
- * walks straight at it without stopping. Every appearance is placed by the rules (the far rungs in view out of the murk where a clear line
+ * walks straight at it without stopping. A walker who comes to the porch, whose door does not open, waits 3 s and then turns right round
+ * to face the way they came, and stays there. Every appearance is placed by the rules (the far rungs in view out of the murk where a clear line
  * allows, the near ones out of sight), each nearer than the last was last seen, none seen under 30 m, none behind, and a catch by 2:00.
  * `COLD_WALK_TIMES=1` prints each walk's timetable: each appearance, when it came and how far off, in view or not, when it was first
  * sighted and how far, and when it withdrew or was lost; the catch's time and reason.
@@ -23,6 +24,8 @@ const SEED = 20261121;
 const DT = 1 / 30;
 /** How long the runner sprints back after each sighting, seconds. */
 const RUN_FOR = 6;
+/** How long a walker who has come to the porch waits at the door before turning round to face the way they came, seconds. */
+const PORCH_WAIT = 3;
 
 type Walker = "stare" | "glance" | "run" | "stand" | "charge";
 
@@ -109,6 +112,9 @@ function walk(who: Walker) {
   const tooNear: number[] = [];
   let inSight = 0;
   let stood = false;
+  /** When the walker came to the porch, and whether they have turned round there since. */
+  let porchSince: number | null = null;
+  let turnedRound = false;
   let standing: object | null = null;
   /** The latest placing's distance when last seen, and where it began to withdraw. */
   let lastSeenAt: number | null = null;
@@ -142,6 +148,19 @@ function walk(who: Walker) {
       p = along(pts, at);
       const q = along(pts, at + 3 * dir);
       if (Math.hypot(q.x - p.x, q.z - p.z) > 1e-6 && at < length) way = Math.atan2(q.x - p.x, q.z - p.z);
+    }
+    // At the porch, whose door will not open: 3 s, then right round to face the way they came, and there they stay.
+    const atPorch = who !== "stand" && Math.hypot(p.x - (pts[pts.length - 2] as number), p.z - (pts[pts.length - 1] as number)) < 0.5;
+    if (!atPorch) {
+      porchSince = null;
+      turnedRound = false;
+    } else if (porchSince === null) {
+      porchSince = t;
+    } else if (!turnedRound && t - porchSince >= PORCH_WAIT) {
+      // Toward where they came from up the street: the route's point 50 m back (its last metres cross the pavement to the door).
+      const back = pointAlong(pts, Math.max(0, length - 50));
+      way = Math.atan2(back.x - p.x, back.z - p.z);
+      turnedRound = true;
     }
     // The glancer looks back over the shoulder for 2.5 s in every 8; the others look where they go.
     const yaw = way + (who === "glance" && t % 8 > 5.5 ? Math.PI : 0);
@@ -276,12 +295,11 @@ describe("the scene on the game's town, at play's pace", () => {
       // One placing's lines of sight stay bounded.
       expect(w.mostCalls, name).toBeLessThanOrEqual(DIRECTOR.sights + 2 * 9);
     }
-    // Sightings, as this town gives them. One who walks home, or walks at each one, sights the 110 m rung at 0:26 and the 80 m one at its
-    // own rung at 0:54 (a withdrawal does not hold the next to where it was last seen), and then stands at the porch from 1:12 facing
-    // the house: at 1:21 nothing ahead has a clear line and nothing can be placed out of sight for a player who stands, so two. The
-    // runner sights three. One who stands at the start looking up the street sights the first, out of the murk, and never loses it: it
-    // never moves while seen, and is gone only once lost (unseen 1.5 s), so it stands under their eyes to the hard cap.
-    const floor: Record<Walker, number> = { stare: 2, glance: 2, run: 3, stand: 1, charge: 2 };
+    // Sightings, as this town gives them: three to every walker who moves (the third, at 1:21, sighted up the street by those who
+    // have turned round at the porch, or by the runner on his way back). One who stands at the start looking up the street sights the
+    // first, out of the murk, and never loses it: it never moves while seen, and is gone only once lost (unseen 1.5 s), so it stands
+    // under their eyes to the hard cap.
+    const floor: Record<Walker, number> = { stare: 3, glance: 3, run: 3, stand: 1, charge: 3 };
     for (const { who, w } of walks) expect(w.first.size, `${WHO[who]} sights`).toBeGreaterThanOrEqual(floor[who]);
   }, timeLimit(240_000));
 });
