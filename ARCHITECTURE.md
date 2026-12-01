@@ -1329,8 +1329,10 @@ the same town. The code is `client/src/game/coldOpen/`.
   `coldnext` brings the next beat (an appearance still waits for the creature and a spot ahead to be out of sight). Outside
   the opening they say it is not playing. Under the same rule, while the scene's session runs, a measuring tool has
   `globalThis.__portAshtonCold` (`coldDebug.ts`): `state()`, the director's state with the player's place and facing, the
-  eye and home's light and the pace, as a plain copy; `next()`, what `coldnext` does, returning its line; and `pace()`, which
-  reads the pace, or with a name sets it. None of them shows anything. `coldpace slow` or `coldpace play`, under the same rule,
+  eye and home's light and the pace, as a plain copy; `next()`, what `coldnext` does, returning its line; `pace()`, which
+  reads the pace, or with a name sets it; and `route()`, the way home on foot from the scene's start as the scene plans it
+  (`homeFor`'s route), points `{x, z}` in walking order from the bar's door to the porch, a copy, or none where there is no
+  home. None of them shows anything. `coldpace slow` or `coldpace play`, under the same rule,
   sets the pace, from the address too before any frame (`?cmd=debug;coldpace slow`), so a run starts at it; the address
   carries it only when it is not play's. In the detective's session it is nothing.
 - **The console's `coldopen`** plays it again, alone, whether or not it was seen, in a development build or under

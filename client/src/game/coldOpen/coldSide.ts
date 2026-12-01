@@ -79,6 +79,11 @@ export type ColdScene = {
   listeners: readonly ColdBeatListener[];
 };
 
+/** The way home on foot the scene plans for world `seed` (`homeFor`), as the route's flat list of x and z, or null where there is no home: what the measuring hook reads. */
+export function routeOf(seed: number): readonly number[] | null {
+  return homeFor(seed)?.route.pts ?? null;
+}
+
 /**
  * The eye as the camera has it after this frame's sync: its place, and whether a point is on the canvas (`margin`: that share of the
  * canvas's width and height more on each side). Nothing is in the frame of a canvas with no size.
@@ -149,7 +154,7 @@ export function createColdOpenSide(
   };
   const debugOn = (): boolean => import.meta.env.DEV || host.debugOn;
   const unhook = debugOn()
-    ? installColdDebug(coldDebug({ director: () => director, player: () => player, eye: () => eye, home: () => homeFor(host.seed)?.porch ?? null, pace: () => pace, setPace: (next) => (pace = next) }))
+    ? installColdDebug(coldDebug({ director: () => director, player: () => player, eye: () => eye, home: () => homeFor(host.seed)?.porch ?? null, pace: () => pace, setPace: (next) => (pace = next), route: () => routeOf(host.seed) }))
     : () => undefined;
   resetHand();
   resetWatch();

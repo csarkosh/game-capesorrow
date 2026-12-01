@@ -9,6 +9,8 @@
  * - `next()`: what `coldnext` does (the next beat as soon as its rules let it), returning its line, with nothing shown on the screen.
  * - `pace()`: the scene's pace (`COLD_PACES`); `pace(name)` sets it, as `coldpace` does, and returns the pace then (a name not a pace's
  *   changes nothing).
+ * - `route()`: the way home on foot from the scene's start, as the scene plans it (`homeFor`'s route, `planRoute` on the map's street
+ *   graph): points in walking order, the bar's door first and the porch last, a copy each time; none where there is no home.
  */
 import { COLD_PACES, stateLine, type ColdPace, type Director, type DirectorState } from "./director.js";
 
@@ -24,6 +26,7 @@ export type ColdDebug = {
   state(): ColdSeen | null;
   next(): string;
   pace(next?: string): ColdPace;
+  route(): { x: number; z: number }[];
 };
 
 /** What the answers are built from: the side's director (null before its first frame with a player), the player and the eye as the last frame had them, and home's light. */
@@ -34,6 +37,8 @@ export type ColdDebugSource = {
   home(): Point | null;
   pace(): ColdPace;
   setPace(pace: ColdPace): void;
+  /** The way home on foot as the route's flat list of x and z, or null where there is no home. */
+  route(): readonly number[] | null;
 };
 
 export function coldDebug(source: ColdDebugSource): ColdDebug {
@@ -53,6 +58,12 @@ export function coldDebug(source: ColdDebugSource): ColdDebug {
     pace(next) {
       if (next !== undefined && Object.hasOwn(COLD_PACES, next)) source.setPace(next as ColdPace);
       return source.pace();
+    },
+    route() {
+      const pts = source.route();
+      const out: { x: number; z: number }[] = [];
+      if (pts !== null) for (let i = 0; i + 1 < pts.length; i += 2) out.push({ x: pts[i] as number, z: pts[i + 1] as number });
+      return out;
     },
   };
 }
