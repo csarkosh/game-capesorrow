@@ -197,18 +197,20 @@ describe("the cover's flags and pruned lists give what the full lists give", () 
     out["flaggedSolid"] = flagged(index.wholeSolid);
     // Mean edge tests a point costs: with the lots 30432106 / 937728 = 32.45 before and 19848934 / 937728 = 21.17 after; without them 32.33 before and 21.16 after (generator 28: the blocks laid on the river's banks, a plan over both banks, so a larger cell grid (3710 cells) and more points inside the town's reach: 14.32 before and 10.57 after with the lots, 14.22 and 10.47 without; at 27: the plan of the town beside the river's mouth, which is smaller in its grid; at 26 they were 29.40 and 20.38, and 29.02 and 20.28).
     // (Generator 29, the houses back and the plan grown: 4,189 cells, 547 flagged; the mean edge tests a point costs 42,226,564 / 2,412,864 = 17.5 before and 31,900,100 / 2,412,864 = 13.2 after, without the lots 17.4 and 13.1: still a drop of a quarter.)
+    // (The figures above were taken at a generator 29 that stood on its own branch; at generator 30 here the working port's blocks (the terminal's, the mill's, the industrial ones behind the port road) and the quays laid anew moved the plan's extent and its blocks: 4,012 cells, 555 flagged; the mean edge tests a point costs
+    // 45,023,099 / 2,310,912 = 19.5 before and 34,501,417 / 2,310,912 = 14.9 after, without the lots 19.4 and 14.8: a drop of nearly a quarter again, and every flagged cell's points still ask no window. The generators after it, 31 and 32, moved neither.)
     expect(out).toEqual({
-      cells: 4189,
-      flagged: 547,
-      flaggedSolid: 539,
-      "with.points": 2412864,
-      "with.before": 42226564,
-      "with.after": 31900100,
-      "with.whole": 310992,
-      "without.points": 2412864,
-      "without.before": 41989257,
-      "without.after": 31690441,
-      "without.whole": 306384,
+      cells: 4012,
+      flagged: 555,
+      flaggedSolid: 547,
+      "with.points": 2310912,
+      "with.before": 45023099,
+      "with.after": 34501417,
+      "with.whole": 315600,
+      "without.points": 2310912,
+      "without.before": 44785792,
+      "without.after": 34291758,
+      "without.whole": 310992,
     });
   }, timeLimit(900_000));
 
