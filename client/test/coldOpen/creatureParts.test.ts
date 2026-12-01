@@ -48,6 +48,7 @@ const { COLD_TOWN } = await import("../../src/game/coldOpen/coldGame.js");
 const { COLD_CREATURE_MESH, COLD_GLOW_MESH, COLD_HOME_MESH, creaturePartsWith, yawQuaternion } = await import("../../src/game/coldOpen/creatureParts.js");
 const { emptyStage } = await import("../../src/game/coldOpen/director.js");
 const { homeFor } = await import("../../src/game/coldOpen/home.js");
+const { HOME_LAMP } = await import("../../src/game/coldOpen/glow.js");
 const { creatureGeometry, placeCreature } = await import("../../src/game/coldOpen/creature.js");
 
 const SEED = 20261121;
@@ -120,9 +121,12 @@ describe("the cold open's part of the renderer", () => {
     side.begin(frame, 1, 0, 1 / 60);
     expect([card.scaling.x, card.scaling.y, card.scaling.z]).toEqual([0.75, 0.75, 1]);
     expect(lite.opacity.get(COLD_GLOW_MESH)).toBeCloseTo(0.2, 9);
-    // Home's light at the porch, its face turned to the eye.
+    // Home's light at the porch, its face turned to the eye: a card its halo's width across.
     const home = homeFor(SEED)!;
     const light = named(COLD_HOME_MESH);
+    let across = 0;
+    for (let i = 0; i < light.positions.length; i += 3) across = Math.max(across, Math.abs(light.positions[i] as number));
+    expect(2 * across).toBeCloseTo(HOME_LAMP.halo, 5);
     expect([light.position.x, light.position.y, light.position.z]).toEqual([home.porch.x, home.porch.y, home.porch.z]);
     const r = light.rotationQuaternion;
     const facing = { x: 2 * r.y * r.w, z: 1 - 2 * r.y * r.y };

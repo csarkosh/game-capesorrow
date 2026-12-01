@@ -10,8 +10,9 @@
  * - **Its glow** is the street film's card built once in its own frame (`localCard`), lit only by itself (`glowPlugin`), blended first of
  *   the see-through draws; each frame it is placed where the director says (behind the creature, on the line from the eye) and turned to
  *   the eye, and its opacity is the director's fade.
- * - **Home's light** is a small warm card at the porch of the house the walk heads to (`home.ts`), turned to the eye each frame: bright at
- *   its core, so it reads up the street through the rain.
+ * - **Home's light** is a small card at the porch of the house the walk heads to (`home.ts`), turned to the eye each frame: a bright core a
+ *   few pixels wide at 500 m and a soft halo three times its size (`HOME_LAMP`, `homeFalloff` in `glow.ts`), coloured so that what the
+ *   title's grade leaves of it is the town's one warm yellow-white light, not a window's red nor a shop's teal.
  *
  * Nothing here is hard cover for the rain's map: at thirty metres and more no drop is seen to fall through the creature.
  */
@@ -25,7 +26,7 @@ import type { NoPartsApi } from "@csarkosh/engine/game/lite/noParts";
 import type { RenderGame, RenderPlayer, RenderState } from "@csarkosh/engine/game/lite/renderGame";
 import { creatureGeometry } from "./creature.js";
 import type { Placed, Stage } from "./director.js";
-import { CARD, TINTS, glowPlugin, localCard, type CardShape } from "./glow.js";
+import { CARD, HOME_LAMP, TINTS, glowPlugin, homeFalloff, localCard, type CardShape } from "./glow.js";
 import { homeFor } from "./home.js";
 
 /** The town's part of the renderer, as `townPartsWith` makes it. */
@@ -39,8 +40,8 @@ export const COLD_HOME_MESH = "coldopen.home";
 /** The glow as the owner picked it for the street film (2026-11-30): a glow of 0.7, cold. */
 export const COLD_GLOW = Object.freeze({ glow: 0.7, tint: "cold" as const });
 
-/** Home's light: a small card, warm, bright at its core (over the look's glow threshold, so it halos a little). Tuned by eye on the rig. */
-export const HOME_LIGHT: CardShape & { readonly brightness: number } = Object.freeze({ width: 6, height: 6, rings: 8, sides: 24, brightness: 3 });
+/** Home's light's card: `HOME_LAMP`'s halo across, its rings and sides. */
+export const HOME_CARD: CardShape = Object.freeze({ width: HOME_LAMP.halo, height: HOME_LAMP.halo, rings: HOME_LAMP.rings, sides: HOME_LAMP.sides });
 
 /** The cards' place among the see-through draws: first of them, under the motes, since they lie beyond them all. */
 const GLOW_ORDER = SEE_THROUGH_ORDER.motes - 1;
@@ -134,7 +135,7 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>): Town
 
         const h = homeFor(host.forest.seed);
         if (h !== null) {
-          home = glowing(COLD_HOME_MESH, localCard(HOME_LIGHT, TINTS.amber, 1), HOME_LIGHT.brightness);
+          home = glowing(COLD_HOME_MESH, localCard(HOME_CARD, HOME_LAMP.tint, 1, homeFalloff), HOME_LAMP.gain);
           homeAt = { x: h.porch.x, y: h.porch.y, z: h.porch.z, yaw: Math.atan2(h.front.x, h.front.z) };
           placeMesh(home, homeAt);
         }

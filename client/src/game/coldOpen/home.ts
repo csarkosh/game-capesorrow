@@ -3,11 +3,12 @@
  * arrival is "far up the street, a lit porch light", so a light in sight from the start is the rule, not a preference.
  *
  * - **Which house.** An open house with a front, whose porch is `HOME_NEAR` to `HOME_FAR` metres from the bar's door along the streets
- *   (`routeLengths` on the map's street graph, on foot). Those whose light is in sight from the start come first and are scored among
- *   themselves: in sight is the 2.5D skyline's clear line from the door or from the middle of the street beside it, to the light or to its
- *   glow `HALO` over it. Where the span has none in sight, it is widened (`HOME_WIDE_NEAR` to `HOME_WIDE_FAR`) before a hidden one is
- *   taken. Among them, the one whose way there is most nearly straight (so it lies up the street, not round a block) and whose length is
- *   nearest `HOME_AIM`. A town with no house at all has no home, and the walk faces up the bar's street (`coldWorld.ts`).
+ *   (`routeLengths` on the map's street graph, on foot): at play's walk, about a minute and a half. Those whose light is in sight from the
+ *   start come first and are scored among themselves: in sight is the 2.5D skyline's clear line from the door or from the middle of the
+ *   street beside it, to the light or to its glow `HALO` over it. Where the span has none in sight, the nearer spans (`HOME_FALLBACKS`,
+ *   in order) are looked in for one in sight, and only then is a hidden one taken (the span first, then the nearer ones). Among them, the
+ *   one whose way there is most nearly straight (so it lies up the street, not round a block) and whose length is nearest `HOME_AIM`
+ *   (`pickHome`). A town with no house in any span has no home, and the walk faces up the bar's street (`coldWorld.ts`).
  * - **The light** (`porch`) stands a metre out from the middle of the house's front wall and `PORCH_LIFT` over the ground there: its porch
  *   light. Where the porch is hidden but an upper window on that front would be in sight over the low fronts between, it stands at that
  *   window instead, `WINDOW_OUT` out from the wall and `WINDOW_BELOW_EAVE` under the eave (a warm lit window: houses of two storeys or more).
@@ -23,12 +24,12 @@ import { mapDataFor } from "../map/mapData.js";
 import { graphFor, planRoute, routeLengths, snapTo, type Route } from "../map/mapRoute.js";
 import { eaveOf, sightBlocked, townSkyline } from "./skyline.js";
 
-/** The span of the way home, metres along the streets, the length most wanted, and the span it is widened to for a light in sight. */
-export const HOME_NEAR = 180;
-export const HOME_FAR = 420;
-export const HOME_AIM = 280;
-export const HOME_WIDE_NEAR = 120;
-export const HOME_WIDE_FAR = 600;
+/** The span of the way home, metres along the streets, and the length most wanted. */
+export const HOME_NEAR = 300;
+export const HOME_FAR = 700;
+export const HOME_AIM = 500;
+/** The nearer spans looked in, in order, where the span has no light in sight from the start. */
+export const HOME_FALLBACKS: readonly (readonly [number, number])[] = Object.freeze([Object.freeze([180, 420] as const), Object.freeze([120, 600] as const)]);
 /** The porch light's height over the ground at the door, and how far out from the wall it stands, metres. */
 export const PORCH_LIFT = 2.4;
 export const PORCH_OUT = 1;
@@ -73,6 +74,38 @@ export function pointAlong(pts: readonly number[], along: number): { x: number; 
     left -= l;
   }
   return { x: pts[pts.length - 2] as number, z: pts[pts.length - 1] as number };
+}
+
+/** A house as the choice weighs it: its way's length along the streets, its straight distance, whether its light is in sight from the start, and whether that light is at a window. */
+export type HomeCandidate = { readonly length: number; readonly straight: number; readonly seen: boolean; readonly window: boolean };
+
+/**
+ * Which of `houses` is home (its index), or -1 for none: one whose light is in sight first, in the span and then in each nearer span in
+ * turn; then a hidden one, in the same order. Within a span, the lowest score: how far its length is from `HOME_AIM` as a share of it,
+ * how far round its way goes as a share of its length, and `WINDOW_COST` for a light at a window.
+ */
+export function pickHome(houses: readonly HomeCandidate[]): number {
+  const pick = (near: number, far: number, seenOnly: boolean): number => {
+    let best = -1;
+    let bestScore = Infinity;
+    houses.forEach((h, i) => {
+      if (!(h.length >= near && h.length <= far) || (seenOnly && !h.seen)) return;
+      const score = Math.abs(h.length - HOME_AIM) / HOME_AIM + (h.length - h.straight) / h.length + (h.window ? WINDOW_COST : 0);
+      if (score < bestScore - 1e-9) {
+        bestScore = score;
+        best = i;
+      }
+    });
+    return best;
+  };
+  const spans: readonly (readonly [number, number])[] = [[HOME_NEAR, HOME_FAR], ...HOME_FALLBACKS];
+  for (const seenOnly of [true, false]) {
+    for (const [near, far] of spans) {
+      const i = pick(near, far, seenOnly);
+      if (i >= 0) return i;
+    }
+  }
+  return -1;
 }
 
 const HOMES = new Map<number, Home | null>();
@@ -125,26 +158,7 @@ function chooseHome(seed: number): Home | null {
     if (h.window !== null && inSight(h.window)) return { light: h.window, at: "window", seen: true };
     return { light: h.porch, at: "porch", seen: false };
   });
-  const pick = (near: number, far: number, seenOnly: boolean): number => {
-    let best = -1;
-    let bestScore = Infinity;
-    houses.forEach((h, i) => {
-      const length = lengths[i] as number;
-      const l = lights[i]!;
-      if (!(length >= near && length <= far) || (seenOnly && !l.seen)) return;
-      const straight = Math.hypot(h.porch.x - door.x, h.porch.z - door.z);
-      const score = Math.abs(length - HOME_AIM) / HOME_AIM + (length - straight) / length + (l.at === "window" ? WINDOW_COST : 0);
-      if (score < bestScore - 1e-9) {
-        bestScore = score;
-        best = i;
-      }
-    });
-    return best;
-  };
-  let i = pick(HOME_NEAR, HOME_FAR, true);
-  if (i < 0) i = pick(HOME_WIDE_NEAR, HOME_WIDE_FAR, true);
-  if (i < 0) i = pick(HOME_NEAR, HOME_FAR, false);
-  if (i < 0) i = pick(HOME_WIDE_NEAR, HOME_WIDE_FAR, false);
+  const i = pickHome(houses.map((h, k) => ({ length: lengths[k] as number, straight: Math.hypot(h.porch.x - door.x, h.porch.z - door.z), seen: lights[k]!.seen, window: lights[k]!.at === "window" })));
   if (i < 0) return null;
   const h = houses[i]!;
   const l = lights[i]!;

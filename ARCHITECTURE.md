@@ -1237,15 +1237,17 @@ the same town. The code is `client/src/game/coldOpen/`.
 - **The game** (`coldGame.ts`) is the empty game in the title's look (18:00, rain), its town drawn with the title's red
   windows and no people (`townPartsWith({ ..., people: false })`: nobody outside or in the rooms, no walkers, so no
   captions and no murmur), and a side whose clock is held (`walkSide(host, true)`).
-- **Home** (`home.ts`): the house the walk heads to, chosen from each town's plan: an open house 180 to 420 m from the
-  bar's door along the streets. Those whose light is in sight from the start (the 2.5D test below, from the door or the
-  street's middle beside it) come first and are scored among themselves; where none in that span is, the span widens to
-  120 to 600 m before a hidden one is taken. Among them, the one whose way is nearest straight and whose length is nearest
-  280 m. Its porch light stands a metre out from the middle of its front, 2.4 m up; where the porch is hidden but an upper
-  window of a house of two storeys or more would show over the low fronts, the light stands at that window instead, 1.2 m
-  under the eave. The route there on foot is the map's (`planRoute`). Over the first 24 world seeds the light is in sight
-  from the start in 19 (`homeSight.test.ts` pins it); in the other five no house's porch or upper window is in sight from
-  the bar's door within 600 m, the downtown's fronts closing the view.
+- **Home** (`home.ts`): the house the walk heads to, chosen from each town's plan: an open house 300 to 700 m from the
+  bar's door along the streets (at play's walk, about a minute and a half). Those whose light is in sight from the start
+  (the 2.5D test below, from the door or the street's middle beside it) come first and are scored among themselves; where
+  none in that span is, the nearer spans (180 to 420 m, then 120 to 600 m) are looked in for one in sight before a hidden
+  one is taken (in the same order). Among them, the one whose way is nearest straight and whose length is nearest 500 m
+  (`pickHome`). Its porch light stands a metre out from the middle of its front, 2.4 m up; where the porch is hidden but an
+  upper window of a house of two storeys or more would show over the low fronts, the light stands at that window instead,
+  1.2 m under the eave. The route there on foot is the map's (`planRoute`). Over the first 24 world seeds the light is in
+  sight from the start in 19, 13 of them 300 to 700 m off (`homeSight.test.ts` pins both); in the other five no house's
+  porch or upper window is in sight from the bar's door within 700 m, the downtown's fronts closing the view. A player who
+  reaches the porch finds nothing opens (no press is acted on), and the scene goes on.
 - **The world and the wire** (`coldWorld.ts`): the walk's, with the walker started in the street at the bar's door, facing
   along the route home (toward its point 25 m on; a town with no house faces up the bar's street, the way the ground
   climbs); no car in the world; and no press acted on, so no car's door and no building's door opens. The renderer's first build is centred there too (`startOf`). The world's worker still prepares
@@ -1308,7 +1310,13 @@ the same town. The code is `client/src/game/coldOpen/`.
   - Escapes end the same way: with no street ahead nothing is placed, and the cap brings the lull and the catch.
 - **The creature in play** (`creatureParts.ts`): the cold open's renderer part wraps its town's with the creature (one
   mesh in its own frame, moved and turned each frame), its glow (the street film's card built in its own frame, turned to
-  the eye, its opacity the director's fade) and home's light (a small warm card at the porch, turned to the eye). They read
+  the eye, its opacity the director's fade) and home's light (a card at the porch, turned to the eye: `HOME_LAMP` in
+  `glow.ts`, a bright core 2.4 m across, three pixels at 500 m on a 1080-line screen, in a soft halo three times as wide).
+  The light is a deep orange (1, 0.4, 0) at a gain of 16: the tone map pales it to a warm white, which the title's palette
+  leaves warm, so the screen has a yellow-white core in a gold to amber halo, the town's one warm light, neither a window's
+  red nor a shop's teal (a sodium amber, as it was, came out of the tone map too pale for `keepWarm` to hold and was pulled to
+  the shops' teal; `home.test.ts` holds the colour through the engine's reference of the grade, through the air at a half and a
+  quarter of its light too). They read
   the stage the director writes, one record for the game's life. Play's renderer part has none of them.
 - **The beats heard** (`coldCues.ts`): every beat (the omen, each appearance, the lull, the catch, and the catch's sting) is
   handed to the scene's listeners. The motif's cues are one: the omen softly, each appearance its own phrase (`a0` to `a4`,
