@@ -102,7 +102,7 @@ function spotTown(points: readonly (readonly [number, number])[], sky = skylineO
     spots: { x: Float64Array.from(points.map((p) => p[0])), z: Float64Array.from(points.map((p) => p[1])), junction: new Uint8Array(points.length), count: points.length },
     groundAt: () => 0,
     blocked: (ex, ey, ez, px, py, pz) => sightBlocked(sky, ex, ey, ez, px, py, pz),
-    crossingsAhead: () => [],
+    lookoutsAhead: () => [],
   };
 }
 
@@ -344,19 +344,27 @@ describe("where it stands", () => {
   });
 
   it("widens to 75 degrees, never behind, only where nothing within 40 degrees has been free for six seconds", () => {
-    // Two streets from the player's corner: one 60 degrees off the way they face, one straight behind them.
+    // A street through the player's place, ahead and behind, in sight all along; and a side street from a crossing 60 m ahead,
+    // hidden from the player by a building, whose end stands 60 degrees off the way they face, 104 m down it. (An open street's
+    // spot 60 degrees off, hidden by the frame alone, is never taken: "the frame alone", below.)
     const g = buildGraph([
-      { x0: 0, z0: 0, x1: Math.sin(Math.PI / 3) * 200, z1: Math.cos(Math.PI / 3) * 200, w: 8, cls: STREET, name: "a", rw: 20 },
-      { x0: 0, z0: 0, x1: 0, z1: -200, w: 8, cls: STREET, name: "b", rw: 20 },
+      { x0: 0, z0: -200, x1: 0, z1: 400, w: 8, cls: STREET, name: "a", rw: 20 },
+      { x0: 0, z0: 60, x1: 60 * Math.sqrt(3), z1: 60, w: 8, cls: STREET, name: "b", rw: 20 },
     ]);
-    const eye = { x: 0, y: EYE, z: 0 };
-    const r = run(directorTownOf(g, skylineOf([]), FLAT), { x: 0, z: 0, vx: 0, vz: 0, yaw: 0 }, () => spotView(eye));
-    r.go(DIRECTOR.omenAt + DIRECTOR.firstAfterOmen + 5.5);
+    const sky = skylineOf([{ x: 40, z: 35, ux: 1, uz: 0, hu: 25, hv: 20, top: 15 }]);
+    // Walking north at 3 m/s (a lookout is where a walk takes the player), to stand at the origin as the cone widens.
+    const due = DIRECTOR.omenAt + DIRECTOR.firstAfterOmen;
+    const walk = { x: 0, z: -3 * (due + DIRECTOR.wideAfter + DIRECTOR.retry), vx: 0, vz: 3, yaw: 0 };
+    const r = run(directorTownOf(g, sky, FLAT), walk, gameView);
+    r.go(due + 5.5);
     expect(appearances(r)).toEqual([]);
     const first = r.until("appearance", 1);
     if (first?.kind !== "appearance") throw new Error("no appearance");
-    expect(first.at - (DIRECTOR.omenAt + DIRECTOR.firstAfterOmen)).toBeGreaterThanOrEqual(6);
-    expect(off(0, 0, first.x, first.z, 0, 1)).toBeCloseTo(60, 3);
+    expect(first.at - due).toBeGreaterThanOrEqual(6);
+    // The side street's end, 60 degrees off the way from where the player then is (the origin, within a frame's walk).
+    expect([first.x, first.z]).toEqual([60 * Math.sqrt(3), 60]);
+    expect(Math.abs(walk.z)).toBeLessThan(1);
+    expect(off(walk.x, walk.z, first.x, first.z, 0, 1)).toBeCloseTo(60, 0);
     expect(DIRECTOR.wideCone).toBe(75);
   });
 
@@ -369,7 +377,10 @@ describe("where it stands", () => {
         if (beat.kind !== "appearance") continue;
         const view = pinholeView({ x: r.walk.x, y: EYE, z: r.walk.z }, r.walk.yaw, 0, GAME_FOV, ASPECT);
         expect(figureShows(r.town, view, beat.x, beat.y, beat.z, false), `appearance ${beat.n}`).toBe(false);
-        expect(off(r.walk.x, r.walk.z, beat.x, beat.z, 0, 1), `appearance ${beat.n}`).toBeLessThanOrEqual(CONE);
+        // Within the cone ahead; a side street's spot, placed for its crossing (the rung from there), within the wide cone, never behind.
+        const look = r.d.state().lookout!;
+        expect(off(r.walk.x, r.walk.z, beat.x, beat.z, 0, 1), `appearance ${beat.n}`).toBeLessThanOrEqual(look.side ? DIRECTOR.wideCone : CONE);
+        if (off(r.walk.x, r.walk.z, beat.x, beat.z, 0, 1) > CONE) expect(look, `appearance ${beat.n}`).toMatchObject({ crossing: true, side: true });
         checked++;
         if (beat.n === 1) {
           // From a crossing on the player's way, its head or its middle is in sight down the side street.
@@ -387,6 +398,169 @@ describe("where it stands", () => {
     });
     expect(checked).toBeGreaterThanOrEqual(2);
     expect(r.beats.some((b) => b.kind === "catch")).toBe(true);
+  });
+});
+
+/** A street north through x = 0 and side streets across it at z = 60 and z = 160, with 15 m blocks between them, so a side street shows only from its crossing. */
+function sideTown(): DirectorTown {
+  const g = buildGraph([
+    { x0: 0, z0: -50, x1: 0, z1: 400, w: 8, cls: STREET, name: "main", rw: 20 },
+    { x0: -200, z0: 60, x1: 200, z1: 60, w: 8, cls: STREET, name: "first", rw: 20 },
+    { x0: -200, z0: 160, x1: 200, z1: 160, w: 8, cls: STREET, name: "second", rw: 20 },
+  ]);
+  const boxes = [-1, 1].flatMap((side) => [
+    { x: side * 105, z: 25, ux: 1, uz: 0, hu: 95, hv: 25, top: 15 },
+    { x: side * 105, z: 110, ux: 1, uz: 0, hu: 95, hv: 40, top: 15 },
+    { x: side * 105, z: 285, ux: 1, uz: 0, hu: 95, hv: 115, top: 15 },
+  ]);
+  return directorTownOf(g, skylineOf(boxes), FLAT);
+}
+
+describe("where it will be seen from", () => {
+  it("down a side street: placed for the crossing ahead, at the rung from there; one who looks down it at the crossing sights it at the rung, never moved", () => {
+    // Walking north at 3 m/s, at the origin as the first appearance is due.
+    const walk = { x: 0, z: -3 * (DIRECTOR.omenAt + DIRECTOR.firstAfterOmen), vx: 0, vz: 3, yaw: 0 };
+    const r = run(sideTown(), walk, gameView);
+    const seen = sightings(r);
+    const a = r.until("appearance", 60);
+    if (a?.kind !== "appearance") throw new Error("no appearance");
+    const s = r.d.state();
+    expect(s.lookout).toMatchObject({ x: 0, z: 60, side: true });
+    expect(s.lookout!.distance).toBeGreaterThanOrEqual(110 * 0.85);
+    expect(s.lookout!.distance).toBeLessThanOrEqual(110 * 1.15);
+    expect(a.z).toBeCloseTo(60, 6);
+    // Walking on at a stroll, looking ahead, and at the crossing down the side street, the way it stands.
+    expect(walk.z).toBeLessThan(60 - 30);
+    walk.vz = 1.4;
+    while (!seen.first.has(1) && r.t < 110) {
+      if (walk.z >= 60) walk.yaw = Math.sign(a.x) * (Math.PI / 2);
+      seen.step(DT);
+      if (!seen.first.has(1)) expect(r.d.state().moved, `at ${walk.z.toFixed(1)} m`).toBe(0);
+    }
+    expect(seen.first.get(1)).toBeGreaterThanOrEqual(110 * 0.85);
+    expect(seen.first.get(1)).toBeLessThanOrEqual(110 * 1.15);
+    expect(walk.z).toBeLessThan(60 + 1);
+    expect(r.d.state().moved).toBe(0);
+    expect(seen.tooNear).toEqual([]);
+  });
+
+  it("down a side street, to one who walks straight on: held until three seconds after the crossing, then moved ahead, never left behind", () => {
+    const walk = { x: 0, z: -3 * (DIRECTOR.omenAt + DIRECTOR.firstAfterOmen), vx: 0, vz: 3, yaw: 0 };
+    const r = run(sideTown(), walk, gameView);
+    const a = r.until("appearance", 60);
+    if (a?.kind !== "appearance") throw new Error("no appearance");
+    /** The last time the player was within 8 m of the crossing, and when it left the spot it was placed on. */
+    let near = -1;
+    let left = -1;
+    let sightedThere = false;
+    while (r.t < 110 && left < 0) {
+      r.go(DT);
+      if (Math.hypot(walk.x, walk.z - 60) < 8) near = r.t;
+      const s = r.d.state();
+      const c = r.d.stage.creature;
+      if (c !== null && c.x === a.x && c.z === a.z) {
+        if (s.sighted) sightedThere = true;
+        // Never behind: within 100 degrees of the way while it stands unsighted.
+        if (!s.sighted) expect(off(walk.x, walk.z, c.x, c.z, 0, 1), `at ${walk.z.toFixed(1)} m`).toBeLessThanOrEqual(100);
+      } else {
+        left = r.t;
+      }
+    }
+    expect(sightedThere).toBe(false);
+    expect(near).toBeGreaterThan(0);
+    expect(walk.z).toBeGreaterThan(60 + 8);
+    expect(left - near).toBeGreaterThanOrEqual(DIRECTOR.holdAfter - DT);
+    expect(left - near).toBeLessThanOrEqual(DIRECTOR.holdAfter + DIRECTOR.retry + 2 * DT);
+    // Moved, unseen and without a beat, to a spot ahead of the player (off the stage until one is free: here, the next side street's,
+    // once its crossing is within the walk's reach and the cone has widened).
+    while (r.d.stage.creature === null && r.t < 110) r.go(DT);
+    const s = r.d.state();
+    expect(s.moved).toBe(1);
+    expect(appearances(r)).toHaveLength(1);
+    const c = r.d.stage.creature!;
+    expect(off(walk.x, walk.z, c.x, c.z, 0, 1)).toBeLessThanOrEqual(DIRECTOR.wideCone);
+    expect(c.z).toBeGreaterThan(walk.z);
+  });
+
+  it("straight ahead from a lookout along the way: placed where a building hides it, and sighted from there at the rung by one who only looks ahead, never moved", () => {
+    // A street north, and a branch off it 40 m on at 30 degrees; a building beside the street hides the branch's far end until the
+    // player is about 30 m along.
+    const g = buildGraph([
+      { x0: 0, z0: -50, x1: 0, z1: 400, w: 8, cls: STREET, name: "main", rw: 20 },
+      { x0: 0, z0: 40, x1: 100, z1: 40 + 100 * Math.sqrt(3), w: 8, cls: STREET, name: "branch", rw: 20 },
+    ]);
+    const sky = skylineOf([{ x: 18, z: 25.5, ux: 1, uz: 0, hu: 12, hv: 10.5, top: 15 }]);
+    // Walking north at a stroll, at the origin as the first appearance is due.
+    const walk = { x: 0, z: -1.4 * (DIRECTOR.omenAt + DIRECTOR.firstAfterOmen), vx: 0, vz: 1.4, yaw: 0 };
+    const r = run(directorTownOf(g, sky, FLAT), walk, gameView);
+    const seen = sightings(r);
+    const a = r.until("appearance", 60);
+    if (a?.kind !== "appearance") throw new Error("no appearance");
+    const look = r.d.state().lookout!;
+    expect(look.side).toBe(false);
+    expect(look.along).toBeGreaterThan(0);
+    expect(look.distance).toBeGreaterThanOrEqual(110 * 0.85);
+    expect(look.distance).toBeLessThanOrEqual(110 * 1.15);
+    // In the lookout's cone ahead, and hidden from the player now by the building, not the frame.
+    expect(off(look.x, look.z, a.x, a.z, 0, 1)).toBeLessThanOrEqual(40);
+    expect(off(walk.x, walk.z, a.x, a.z, 0, 1)).toBeLessThanOrEqual(CONE);
+    while (!seen.first.has(1) && r.t < 110) {
+      seen.step(DT);
+      if (!seen.first.has(1)) expect(r.d.state().moved).toBe(0);
+    }
+    const first = seen.first.get(1)!;
+    expect(first).toBeGreaterThanOrEqual(110 * 0.85);
+    expect(first).toBeLessThanOrEqual(110 * 1.15);
+    expect(Math.abs(first - look.distance)).toBeLessThanOrEqual(12);
+    expect(Math.hypot(walk.x - look.x, walk.z - look.z)).toBeLessThanOrEqual(10);
+    expect(seen.tooNear).toEqual([]);
+  });
+
+  it("does not take a spot for a lookout it lies behind: a side street's spot 110 degrees off the crossing's way out is not one, at 95 degrees it is", () => {
+    // A street north, and from a crossing 80 m on a street running back at `deg` degrees off north; a building hides it from the player.
+    const placedFor = (deg: number) => {
+      const ux = Math.sin((deg * Math.PI) / 180);
+      const uz = Math.cos((deg * Math.PI) / 180);
+      const g = buildGraph([
+        { x0: 0, z0: -200, x1: 0, z1: 400, w: 8, cls: STREET, name: "main", rw: 20 },
+        { x0: 0, z0: 80, x1: ux * 200, z1: 80 + uz * 200, w: 8, cls: STREET, name: "back", rw: 20 },
+      ]);
+      const sky = skylineOf([{ x: 50, z: 24, ux: 1, uz: 0, hu: 40, hv: 16, top: 15 }]);
+      // Walking north at 3 m/s, at the origin as the first appearance is due.
+      const r = run(directorTownOf(g, sky, FLAT), { x: 0, z: -3 * (DIRECTOR.omenAt + DIRECTOR.firstAfterOmen), vx: 0, vz: 3, yaw: 0 }, gameView);
+      const a = r.until("appearance", DIRECTOR.omenAt + DIRECTOR.firstAfterOmen + 15);
+      return { a, lookout: r.d.state().lookout };
+    };
+    expect(placedFor(110).a).toBeNull();
+    const { a, lookout } = placedFor(95);
+    expect(a).not.toBeNull();
+    expect(lookout).toMatchObject({ x: 0, z: 80, side: true });
+    expect(lookout!.distance).toBeGreaterThanOrEqual(110 * 0.85);
+  });
+});
+
+describe("the frame alone", () => {
+  it("never takes a spot hidden by the frame alone past 40 degrees: an open street 66 degrees off the way, out of the frame, is never used", () => {
+    const g = buildGraph([
+      { x0: 0, z0: 0, x1: 0, z1: 300, w: 8, cls: STREET, name: "a", rw: 20 },
+      { x0: 0, z0: 0, x1: Math.sin((66 * Math.PI) / 180) * 200, z1: Math.cos((66 * Math.PI) / 180) * 200, w: 8, cls: STREET, name: "b", rw: 20 },
+    ]);
+    const r = run(directorTownOf(g, skylineOf([]), FLAT), { x: 0, z: 0, vx: 0, vz: 0, yaw: 0 }, gameView);
+    r.go(DIRECTOR.omenAt + DIRECTOR.firstAfterOmen + 20);
+    expect(appearances(r)).toEqual([]);
+    expect(DIRECTOR.frameHalf).toBe(56);
+  });
+
+  it("moves, or takes off the stage, one not yet seen that a standing player has turned 61 degrees from: a straight walk could never bring it into the frame", () => {
+    const r = openRun({ x: 320, z: 0, vx: 0, vz: 0, yaw: 0 });
+    r.until("appearance", 60);
+    const at = { ...r.d.stage.creature! };
+    expect(off(320, 0, at.x, at.z, 0, 1)).toBeLessThanOrEqual(CONE);
+    r.walk.yaw = Math.atan2(at.x - 320, at.z) - (61 * Math.PI) / 180;
+    r.go(DIRECTOR.loseAfter + DIRECTOR.retry + 0.1);
+    const c = r.d.stage.creature;
+    expect(c === null || c.x !== at.x || c.z !== at.z).toBe(true);
+    if (c !== null) expect(off(r.walk.x, r.walk.z, c.x, c.z, Math.sin(r.walk.yaw), Math.cos(r.walk.yaw))).toBeLessThanOrEqual(CONE);
   });
 });
 
@@ -475,10 +649,12 @@ describe("when it moves", () => {
   });
 
   it("is gone once it has been seen and then lost for 1.5 s, whether or not the next can be placed: looked back at, nothing stands there", () => {
-    // The open town through the game's own frame: a player who stands sees the whole cone ahead, so nothing in it is free.
-    const walk = { x: 320, z: 320, vx: 0, vz: 0, yaw: 0 };
+    // The open town through the game's own frame: a player who walks north looking back has it placed ahead of them, where a look
+    // ahead finds it (nothing hides anything here); then stands.
+    const walk = { x: 320, z: 0, vx: 0, vz: 1.4, yaw: Math.PI };
     const r = run(fixtureTown(skylineOf([])), walk, gameView);
     r.until("appearance", 80);
+    walk.vz = 0;
     const c = { ...r.d.stage.creature! };
     // Turned to it: seen.
     const toIt = Math.atan2(c.x - walk.x, c.z - walk.z);
@@ -519,12 +695,12 @@ describe("when it moves", () => {
       { x0: 0, z0: 100, x1: 200, z1: 100, w: 8, cls: STREET, name: "side", rw: 20 },
     ]);
     const sky = skylineOf([{ x: 50, z: 50, ux: 1, uz: 0, hu: 45, hv: 45, top: 15 }]);
-    const walk = { x: -1, z: 0, vx: 0, vz: 0, yaw: 0 };
+    // Walking north at 2 m/s from well back (a lookout is where a walk takes the player), looking ahead.
+    const walk = { x: -1, z: -90, vx: 0, vz: 2, yaw: 0 };
     const r = run(directorTownOf(g, sky, FLAT), walk, gameView);
     const seen = sightings(r);
-    r.until("appearance", 60);
+    r.until("appearance", 80);
     // Walking on, looking half right, toward where the side street opens.
-    walk.vz = 2;
     walk.yaw = Math.PI / 4;
     seen.step(50);
     expect(seen.first.has(1), "sighted").toBe(true);

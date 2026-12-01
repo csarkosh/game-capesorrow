@@ -6,8 +6,8 @@
  * **The beats**, in time played (the controls engaged and the player standing; nothing counts under the opening's cover or paused):
  * - **The walk**, to `omenAt` (0:35): nothing.
  * - **The omen** at 0:35: a beat with the place the creature will first stand, as near as it can be chosen then (sound before sight).
- * - **The first sighting**, `firstAfterOmen` later (about 0:45): appearance 1, placed at the ladder's first rung, ahead and out of sight,
- *   chosen where it will be seen down a side street from a crossing on the player's way.
+ * - **The first sighting**, `firstAfterOmen` later (about 0:45): appearance 1, placed at the ladder's first rung from a lookout ahead,
+ *   out of sight, where the player's own walk will show it.
  * - **Wherever you run**: once it has been seen and then unseen for `loseAfter` (1.5 s), it is gone: it leaves the stage at once, whether
  *   or not the next can be placed, and the second look finds nothing. The next appearance comes at the next rung, ahead and out of sight,
  *   as soon as its rules allow and no sooner than `between` (10 s) after the last one came. An appearance not yet seen that the player has
@@ -26,20 +26,34 @@
  * placing's rules; at a catch, one nearer than that is taken off the stage, so it is not drawn through the strike.
  *
  * **Its rules:**
- * - **Placement** on a spot of the town's street graph (`spots`): its distance from the player within `tolerance` of the rung (never under
- *   `nearest`; the last rung's only upward), and nearer than the last appearance stood when it was last seen; its bearing within `cone`
- *   (40°) of the way the player moves, or faces when standing or when they have just turned round (so never behind); and out
- *   of sight as it arrives (`figureShows` with a margin: the frame widened and the figure fattened). Among those, the nearest to the rung
- *   and to the way ahead, a junction rather than a street's middle, near the line from the player to home where home lies in the cone (so
- *   the porch light is behind it), the last rung off the player's own line (down a side street, so it is lost before it is reached), and
- *   above all one in sight from one of the next crossings the player comes to, at a distance from that crossing nearest the rung. In a low
- *   town a ten-metre figure ahead is in sight from most of the street, so while nothing is free it waits for the player to look away; where
- *   nothing has been free for 3 s the distance may be `wideTolerance` off the rung (the last rung's upward to `lastWidest`, 40 m),
- *   and for `wideAfter` (6 s) the bearing within `wideCone` (75°): to the side, down a side street, and still never behind and never in
- *   view. One placing tests at most `tests` spots for sight.
- * - **An appearance not yet seen** is kept between `max(nearest, rung × (1 − wideTolerance))` and its rung's widest (`rung × (1 +
- *   wideTolerance)`, the last rung's `lastWidest`, 40 m: the widest it is placed at), and nearer than the last sighting, within
- *   `wideCone` ahead: walked up on, it is moved before it can be first seen nearer than that, and past its widest it is moved back in.
+ * - **Placement: where it will be seen from.** Each appearance is placed for a **lookout**, a place from which the player will come to see
+ *   it: their own place (a look ahead from here), points every 10 m along the street ahead and the crossings ahead (`lookoutsAhead`),
+ *   as far as they walk in `revealWithin` (30 s) at their speed and before the cap, at most `lookReach` (150 m); a player who stands has
+ *   only their own place. A spot is shown from a lookout when it lies within `lookCone` (40°) of the way out of it and some point of its
+ *   body is not hidden by the buildings from an eye there (the "seen" test, with the whole view as the frame); a spot down a crossing's
+ *   side street, within `sideCone` (100°) of its way out, is a second rank, taken only where no spot ahead is (the player must look, which
+ *   the creature's sound asks of them). The lookout it is placed for is the first of its rank along the way that shows it, and no lookout
+ *   before that may show it within the frame's half width (`frameHalf`, 56°) of its way out (nor, down a side street, any crossing
+ *   before), so it is found first where it was placed for.
+ *   - **The rung is measured from that lookout**, within `tolerance` (15 %, `wideTolerance` 35 % where nothing has been free for 3 s; the
+ *     last rung's only upward, to `lastWidest`, 40 m). From the player's place only two bounds apply: no nearer than the floor (below) and
+ *     2 m, and nearer than the last sighting less 2 m, so each appearance is nearer than the last was last seen.
+ *   - **From the player**, its bearing within `cone` (40°) of the way they move (or face, standing or just turned round), within
+ *     `wideCone` (75°) where nothing has been free for `wideAfter` (6 s), never behind; out of sight as it arrives (`figureShows` with a
+ *     margin: the frame widened and the figure fattened, however far); and, where no building hides it (the frame alone does), only
+ *     within `cone`, where a look ahead finds it.
+ *   - **Among those**, the nearest to the rung and to the way ahead, from the nearer lookout (`soon`), a junction rather than a street's
+ *     middle, near the line from the player to home where home lies in the cone (so the porch light is behind it), and the last rung off
+ *     the player's own line. One placing tests at most `tests` spots of each rank and `sights` lines of sight in all; where nothing
+ *     qualifies it waits, as when nothing is free.
+ * - **Held until revealed.** An appearance not yet seen placed for a lookout ahead is held for it: not moved for leaving the cone or its
+ *   widest while the player moves, it stands within `sideCone` of their way, and the lookout lies ahead, or for `holdAfter` (3 s) after
+ *   they were last within `holdNear` (8 m) of it. Once the hold ends (a player who stops is not coming), the rules below apply.
+ * - **An appearance not yet seen** is kept no nearer than `max(nearest, rung × (1 − wideTolerance))` from the player and nearer than the
+ *   last sighting (walked up on, it is moved before it can be first seen nearer), never behind (past `sideCone`: moved at once, or off
+ *   the stage until it can be placed again); not held, past the frame's half width (`frameHalf`), where a straight walk cannot bring it
+ *   into the frame, it is moved or leaves the stage, and past its rung's widest (`rung × (1 + wideTolerance)`, the last rung's
+ *   `lastWidest`) it is moved back in where a spot is free.
  * - **Seen** is in the frame and not hidden by the buildings (the 2.5D test the town hands in, `blocked`), within `seenRange` of the eye:
  *   further, the fog takes it, and it counts as unseen. A handful of points over its body are tested (feet, legs, hips, shoulders, head,
  *   hands).
@@ -90,10 +104,27 @@ export const DIRECTOR = Object.freeze({
   moving: 0.8,
   /** The placing is tried again this often while no spot is free. */
   retry: 0.25,
-  /** The most spots one placing tests for sight. */
+  /** The most spots of each rank (ahead, a side street) one placing tests for sight, and the most lines of sight it tests (`blocked`) in all. */
   tests: 64,
+  sights: 512,
   /** The eye's height over the ground, for the lookout's line of sight. */
   eye: 1.6,
+  /** A spot shows from a lookout ahead when it lies within this of the way out of it (the player looking where they go). */
+  lookCone: 40,
+  /** Down a side street from a crossing ahead: within this of its way out (the player must look). Also how far off the way a held appearance may stand. */
+  sideCone: 100,
+  /** An appearance not yet seen is held for its lookout while that lies ahead, and for `holdAfter` seconds after the player was last within `holdNear` metres of it. */
+  holdNear: 8,
+  holdAfter: 3,
+  /** The frame's half width, degrees: an appearance not yet seen and not held that stands further off the way than this is moved. */
+  frameHalf: 56,
+  /**
+   * The lookouts ahead reach as far as the player walks in this many seconds at their speed (and before the cap), no further than
+   * `lookReach` metres; standing, none. Among spots alike, one shown from a nearer lookout is favoured by `soon` over the whole reach.
+   */
+  revealWithin: 30,
+  lookReach: 150,
+  soon: 0.5,
 });
 
 export type DirectorTuning = typeof DIRECTOR;
@@ -120,15 +151,21 @@ export const CARD_AIM = CARD.aim;
 /** The spots it may stand on: points of the street graph, x and z, and whether each is a junction. */
 export type Spots = { readonly x: Float64Array; readonly z: Float64Array; readonly junction: Uint8Array; readonly count: number };
 
+/** A place ahead the player will see from: where, the way they will be going there (a unit vector), how far along the way, and whether it is a crossing. */
+export type Lookout = { readonly x: number; readonly z: number; readonly dx: number; readonly dz: number; readonly along: number; readonly crossing: boolean };
+
 /** What the director reads of the town. */
 export type DirectorTown = {
   readonly spots: Spots;
   groundAt(x: number, z: number): number;
   /** Whether the buildings hide the point from the eye (`sightBlocked`). */
   blocked(ex: number, ey: number, ez: number, px: number, py: number, pz: number): boolean;
-  /** The crossings the player at (`x`, `z`) comes to going along (`dx`, `dz`), nearest first (none off the streets). */
-  crossingsAhead(x: number, z: number, dx: number, dz: number): readonly { x: number; z: number }[];
+  /** The lookouts within `reach` metres ahead of the player at (`x`, `z`) going along (`dx`, `dz`), in order along the way (`lookoutsAhead` in `coldTown.ts`). */
+  lookoutsAhead(x: number, z: number, dx: number, dz: number, reach: number): readonly Lookout[];
 };
+
+/** The lookout an appearance was placed for: where, how far along the way, whether a crossing and whether down its side street, and its distance from there. */
+export type SeenFrom = { x: number; z: number; along: number; crossing: boolean; side: boolean; distance: number };
 
 /** The eye as the camera has it this frame, and whether a point is in its frame (`margin`: the frame widened by that share each side). */
 export type DirectorView = { readonly eye: { readonly x: number; readonly y: number; readonly z: number }; inFrame(x: number, y: number, z: number, margin: number): boolean };
@@ -181,6 +218,8 @@ export type DirectorState = {
   lastSeen: number | null;
   /** Off the stage with an appearance owed: the time played from which it may come (the same one again, unseen, at once), else null. */
   due: number | null;
+  /** The lookout the creature on the stage was placed for (its rung is measured from there), and whether it is held for it; null off the stage. */
+  lookout: (SeenFrom & { held: boolean }) | null;
 };
 
 export type Director = {
@@ -234,10 +273,10 @@ export function emptyStage(): Stage {
 
 /** A margin on the distances an appearance not yet seen is kept between, metres: more than a frame's sprint. */
 const KEEP_MARGIN = 1;
-/** How many spots in sight from a crossing ahead are weighed by their distance from it before the best of them is taken. */
-const FROM_CROSSING = 6;
-/** How many free spots in sight from no crossing ahead are looked through before the first of them is taken. */
-const UNSHOWN = 24;
+/** How many free spots a lookout ahead will show are weighed before the best of them is taken. */
+const FROM_LOOKOUT = 6;
+/** A spot a placing weighs: its index, how far off the way ahead (a cosine), its score but for its distance, and the key it is tested in order of. */
+type Candidate = { i: number; cos: number; score: number; key: number };
 /** How far from where it last stood a new place must be, metres: the second look finds nothing there. */
 const SPOT_APART = 6;
 
@@ -279,6 +318,13 @@ export function createDirector(
   let lastSeen = Infinity;
   /** Where it last stood, on the stage or since gone from it. */
   let lastSpot: { x: number; z: number } | null = null;
+  /** The lookout the creature on the stage was placed for. */
+  let seenFrom: SeenFrom | null = null;
+  /**
+   * The hold for that lookout, while the appearance is not yet seen (null where there is none, or it has ended): its place, and, once the
+   * player has been within `holdNear` of it, the time the hold ends.
+   */
+  let hold: { x: number; z: number; until: number | null } | null = null;
   let lastX = NaN;
   let lastZ = NaN;
   let velX = 0;
@@ -329,27 +375,69 @@ export function createDirector(
   const floorOf = (r: number): number => Math.max(tuning.nearest, (tuning.ladder[r] as number) * (1 - tuning.wideTolerance));
 
   /**
-   * Where an appearance not yet seen stands against its band: "out" where it may not be seen (nearer than its floor, or no nearer than
-   * the last sighting), "astray" where it should be moved but may stand if nothing is free (behind the wide cone, or past its rung's
-   * widest: as a side street's spot is, seen from the crossing it was chosen for), else "in".
+   * Whether the appearance not yet seen, standing `cos` off the way `w`, is held for its lookout: while the player moves and it stands
+   * within `sideCone` of the way, while the lookout lies ahead, and for `holdAfter` after the player was last within `holdNear` of it.
+   * Once ended (a player who stops is not coming), it stays ended.
    */
-  const where = (c: Placed, d: number): "in" | "astray" | "out" => {
-    if (d < floorOf(rung) + KEEP_MARGIN || d > lastSeen - KEEP_MARGIN) return "out";
-    if (d > widestOf(rung)) return "astray";
-    const w = ahead();
-    return ((c.x - px) * w.x + (c.z - pz) * w.z) / d >= Math.cos(tuning.wideCone * DEG) ? "in" : "astray";
+  const holding = (cos: number, w: Readonly<typeof way>): boolean => {
+    if (hold === null) return false;
+    const lx = hold.x - px;
+    const lz = hold.z - pz;
+    if (w.moving && cos >= Math.cos(tuning.sideCone * DEG)) {
+      if (Math.hypot(lx, lz) < tuning.holdNear) hold.until = played + tuning.holdAfter;
+      if (hold.until === null ? lx * w.x + lz * w.z > 0 : played < hold.until) return true;
+    }
+    hold = null;
+    return false;
   };
 
-  /** The best free spot for rung `r`, or null: see the header. */
-  const choose = (r: number, view: DirectorView, wide: boolean, wider = false): Placed | null => {
+  /**
+   * Where an appearance not yet seen stands against its band: "out" where it may not be seen (nearer than its floor, or no nearer than
+   * the last sighting) or stand (behind: past `sideCone` off the way); while held for its lookout, "in"; else "off" past the frame's half
+   * width (`frameHalf`: a straight walk cannot bring it into the frame), to be moved or to leave the stage until it can be placed again;
+   * "astray" past its rung's widest, to be moved but left standing if nothing is free; else "in".
+   */
+  const where = (c: Placed, d: number): "in" | "astray" | "off" | "out" => {
+    if (d < floorOf(rung) + KEEP_MARGIN || d > lastSeen - KEEP_MARGIN) return "out";
+    const w = ahead();
+    const cos = ((c.x - px) * w.x + (c.z - pz) * w.z) / d;
+    if (holding(cos, w)) return "in";
+    if (cos < Math.cos(tuning.sideCone * DEG)) return "out";
+    if (cos < Math.cos(tuning.frameHalf * DEG)) return "off";
+    return d > widestOf(rung) ? "astray" : "in";
+  };
+
+  /** A view whose frame is everywhere, at a lookout's eye: whether the buildings alone hide a figure from there. */
+  const everywhere = { eye: { x: 0, y: 0, z: 0 }, inFrame: (): boolean => true };
+  const showsFrom = (sees: Pick<DirectorTown, "blocked">, ex: number, ey: number, ez: number, x: number, y: number, z: number, range: number): boolean => {
+    everywhere.eye.x = ex;
+    everywhere.eye.y = ey;
+    everywhere.eye.z = ez;
+    return figureShows(sees, everywhere, x, y, z, false, range);
+  };
+
+  /** The best free spot for rung `r` and the lookout that will show it, or null: see the header. */
+  const choose = (r: number, view: DirectorView, wide: boolean, wider = false): { placed: Placed; look: SeenFrom } | null => {
     const want = tuning.ladder[r] as number;
+    // The rung's band, from the lookout; from the player, only the floor and the last sighting bound it.
     const [low, high] = band(r, wide);
     if (!(high > low)) return null;
+    const nearest = floorOf(r) + 2 * KEEP_MARGIN;
+    const furthest = lastSeen - 2 * KEEP_MARGIN;
     const w = ahead();
     const wx = w.x;
     const wz = w.z;
     const cone = wider ? tuning.wideCone : tuning.cone;
     const cosCone = Math.cos(cone * DEG);
+    const cosAhead = Math.cos(tuning.cone * DEG);
+    const cosLook = Math.cos(tuning.lookCone * DEG);
+    const cosSide = Math.cos(tuning.sideCone * DEG);
+    // The lookouts: the player's own place (a look ahead from here), then those ahead along the way.
+    const e = view.eye;
+    const looks: (Lookout & { y: number })[] = [{ x: e.x, y: e.y, z: e.z, dx: wx, dz: wz, along: 0, crossing: false }];
+    const reach = w.moving ? Math.min(tuning.lookReach, Math.hypot(velX, velZ) * Math.min(tuning.revealWithin, tuning.capAt - played)) : 0;
+    const cosFrame = Math.cos(tuning.frameHalf * DEG);
+    if (reach > 0) for (const l of town.lookoutsAhead(px, pz, wx, wz, reach)) looks.push({ ...l, y: town.groundAt(l.x, l.z) + tuning.eye });
     // Home, where it lies in the cone: the line to it is favoured, so its light stands behind the creature.
     let hx = 0;
     let hz = 0;
@@ -363,58 +451,112 @@ export function createDirector(
       }
     }
     const s = town.spots;
-    const found: { i: number; d: number; score: number }[] = [];
+    /** The spots a lookout could make something of, before any sight is tested: ahead of one, and down a crossing's side street. */
+    const forward: Candidate[] = [];
+    const sides: Candidate[] = [];
     for (let i = 0; i < s.count; i++) {
-      const dx = (s.x[i] as number) - px;
-      const dz = (s.z[i] as number) - pz;
+      const sx = s.x[i] as number;
+      const sz = s.z[i] as number;
+      const dx = sx - px;
+      const dz = sz - pz;
       const d = Math.hypot(dx, dz);
-      if (d < low || d > high) continue;
-      if (lastSpot !== null && Math.hypot((s.x[i] as number) - lastSpot.x, (s.z[i] as number) - lastSpot.z) < SPOT_APART) continue;
+      if (d < nearest || d > furthest) continue;
+      if (lastSpot !== null && Math.hypot(sx - lastSpot.x, sz - lastSpot.z) < SPOT_APART) continue;
       const cos = (dx * wx + dz * wz) / d;
       if (cos < cosCone) continue;
-      let score = Math.abs(d - want) / want + (0.5 * Math.acos(Math.min(1, cos))) / DEG / cone - (s.junction[i] === 1 ? 0.15 : 0);
+      // The best a lookout could make of it at the rung: one it lies ahead of, or a crossing it lies down a side street of.
+      let fit = Infinity;
+      let sideFit = Infinity;
+      for (const l of looks) {
+        const dl = Math.hypot(sx - l.x, sz - l.z);
+        if (dl < low || dl > high || dl > tuning.seenRange) continue;
+        const c = ((sx - l.x) * l.dx + (sz - l.z) * l.dz) / dl;
+        if (c >= cosLook) fit = Math.min(fit, Math.abs(dl - want) / want);
+        else if (l.crossing && c >= cosSide) sideFit = Math.min(sideFit, Math.abs(dl - want) / want);
+      }
+      if (fit === Infinity && sideFit === Infinity) continue;
+      let score = (0.5 * Math.acos(Math.min(1, cos))) / DEG / cone - (s.junction[i] === 1 ? 0.15 : 0);
       if (homeIn) score += (tuning.homePull * Math.acos(Math.min(1, (dx * hx + dz * hz) / d))) / DEG / cone;
       if (r === last && Math.abs(dx * wz - dz * wx) < tuning.offLineBy) score += tuning.offLine;
-      found.push({ i, d, score });
+      if (fit < Infinity) forward.push({ i, cos, score, key: score + fit });
+      if (sideFit < Infinity) sides.push({ i, cos, score, key: score + sideFit });
     }
-    found.sort((a, b) => a.score - b.score || a.i - b.i);
-    const looks = town.crossingsAhead(px, pz, wx, wz).map((c) => ({ x: c.x, y: town.groundAt(c.x, c.z) + tuning.eye, z: c.z }));
-    let fallback: Placed | null = null;
-    let best: Placed | null = null;
-    let bestScore = Infinity;
-    let shown = 0;
-    let tested = 0;
-    let unshown = 0;
-    for (const f of found) {
-      if (++tested > tuning.tests) break;
-      const x = s.x[f.i] as number;
-      const z = s.z[f.i] as number;
-      const y = town.groundAt(x, z);
-      if (figureShows(town, view, x, y, z, true, tuning.seenRange)) continue;
-      const placed: Placed = { x, y, z, yaw: Math.atan2(px - x, pz - z) };
-      // In sight from where the player will soon stand: it will be found there, and is weighed by its distance from there.
-      let from = -1;
-      for (const l of looks) {
-        const dl = Math.hypot(x - l.x, z - l.z);
-        if (dl > tuning.seenRange) continue;
-        if (!town.blocked(l.x, l.y, l.z, x, y + 5.5, z) || !town.blocked(l.x, l.y, l.z, x, y + 9.6, z)) {
-          from = dl;
-          break;
+    const order = (a: Candidate, b: Candidate): number => a.key - b.key || a.i - b.i;
+    forward.sort(order);
+    sides.sort(order);
+    // The lines of sight this placing tests, counted against `sights`.
+    let spent = 0;
+    const sees: Pick<DirectorTown, "blocked"> = {
+      blocked: (ex, ey, ez, qx, qy, qz) => {
+        spent++;
+        return town.blocked(ex, ey, ez, qx, qy, qz);
+      },
+    };
+    const shows = (k: number, x: number, y: number, z: number): boolean => {
+      const l = looks[k] as (typeof looks)[number];
+      return showsFrom(sees, l.x, l.y, l.z, x, y, z, tuning.seenRange);
+    };
+    /** Where spot (`x`, `z`) lies from lookout `k`: its distance, and whether ahead of its way out, down a side street of it, or neither. */
+    const from = (k: number, x: number, z: number): { dl: number; cone: "ahead" | "side" | null } => {
+      const l = looks[k] as (typeof looks)[number];
+      const dl = Math.hypot(x - l.x, z - l.z);
+      if (dl > tuning.seenRange) return { dl, cone: null };
+      const c = ((x - l.x) * l.dx + (z - l.z) * l.dz) / dl;
+      return { dl, cone: c >= cosLook ? "ahead" : l.crossing && c >= cosSide ? "side" : null };
+    };
+    /**
+     * One pass over the candidates of one rank, until `budget` lines of sight or `count` spots are spent: each out of sight as it arrives,
+     * not hidden by the frame alone past the cone ahead, and shown first, from the lookout it is weighed for, at the rung.
+     */
+    const pass = (list: readonly Candidate[], bySide: boolean, budget: number, count: number): { placed: Placed; look: SeenFrom } | null => {
+      let best: { placed: Placed; look: SeenFrom } | null = null;
+      let bestScore = Infinity;
+      let shown = 0;
+      let tested = 0;
+      for (const f of list) {
+        if (++tested > count || spent >= budget) break;
+        const x = s.x[f.i] as number;
+        const z = s.z[f.i] as number;
+        const y = town.groundAt(x, z);
+        // The lookout it is weighed for: the first of its rank it lies at the rung from and shows from (tested first: it rules out most).
+        let at = -1;
+        for (let k = 0; k < looks.length && at < 0 && spent < budget; k++) {
+          const p = from(k, x, z);
+          if (p.cone === (bySide ? "side" : "ahead") && p.dl >= low && p.dl <= high && shows(k, x, y, z)) at = k;
         }
-      }
-      if (from >= 0) {
-        const score = f.score - Math.abs(f.d - want) / want + Math.abs(from - want) / want;
+        if (at < 0) continue;
+        // Out of sight as it arrives, however far (the fog is no hiding place for one the player walks toward).
+        if (figureShows(sees, view, x, y, z, true, Infinity)) continue;
+        // Hidden by the frame alone (no building hides it from the eye): taken only within the cone ahead, where a look ahead finds it.
+        if (f.cos < cosAhead && showsFrom(sees, e.x, e.y, e.z, x, y, z, Infinity)) continue;
+        // Shown first from there: from no lookout before it ahead (and, down a side street, from no crossing before it either), where
+        // it would be found off its rung.
+        let before = false;
+        for (let k = 0; k < at && !before; k++) {
+          const p = from(k, x, z);
+          const l = looks[k] as (typeof looks)[number];
+          // In the frame of a look ahead from there (its half width, wider than the lookout's own cone), or down a side street of it.
+          const framed = p.dl <= tuning.seenRange && ((x - l.x) * l.dx + (z - l.z) * l.dz) / p.dl >= cosFrame;
+          // Out of sight tests: not known to be shown first from there, so not taken.
+          if (spent >= budget) before = true;
+          else if (framed || (bySide && p.cone === "side")) before = shows(k, x, y, z);
+        }
+        if (before) continue;
+        const l = looks[at] as (typeof looks)[number];
+        const dl = Math.hypot(x - l.x, z - l.z);
+        const score = f.score + Math.abs(dl - want) / want + (reach > 0 ? (tuning.soon * l.along) / reach : 0);
         if (score < bestScore) {
           bestScore = score;
-          best = placed;
+          best = { placed: { x, y, z, yaw: Math.atan2(px - x, pz - z) }, look: { x: l.x, z: l.z, along: l.along, crossing: l.crossing, side: bySide, distance: dl } };
         }
-        if (++shown >= FROM_CROSSING) break;
-        continue;
+        if (++shown >= FROM_LOOKOUT) break;
       }
-      fallback ??= placed;
-      if (best === null && ++unshown >= UNSHOWN) break;
-    }
-    return best ?? fallback;
+      return best;
+    };
+    // Ahead first, and only where none is, down a side street: each rank tests up to `tests` spots, and ahead has half the lines of sight
+    // while side streets wait for the rest.
+    const both = forward.length > 0 && sides.length > 0;
+    return pass(forward, false, both ? tuning.sights / 2 : tuning.sights, tuning.tests) ?? pass(sides, true, tuning.sights, tuning.tests);
   };
 
   /** Stands the creature for rung `r` (tried no more often than `retry`, unless `now`); whether it was. */
@@ -423,8 +565,9 @@ export function createDirector(
     nextTry = played + tuning.retry;
     failingSince ??= played;
     const failing = played - failingSince;
-    const c = choose(r, view, failing > 3, failing > tuning.wideAfter);
-    if (c === null) return false;
+    const chosen = choose(r, view, failing > 3, failing > tuning.wideAfter);
+    if (chosen === null) return false;
+    const c = chosen.placed;
     failingSince = null;
     stage.creature = c;
     stage.card = { x: c.x, y: c.y, z: c.z, yaw: 0, alpha: 0 };
@@ -433,6 +576,9 @@ export function createDirector(
     unseenFor = 0;
     owed = null;
     lastSpot = { x: c.x, z: c.z };
+    seenFrom = chosen.look;
+    // Held for a lookout ahead; one a look from where the player stands shows has no need of it.
+    hold = chosen.look.along > 0 ? { x: chosen.look.x, z: chosen.look.z, until: null } : null;
     return true;
   };
 
@@ -474,8 +620,9 @@ export function createDirector(
     if (at === "out") {
       if (place(rung, view, true)) moved++;
       else leave("again");
-    } else if (at === "astray" && unseenFor >= tuning.loseAfter && place(rung, view)) {
-      moved++;
+    } else if (at !== "in" && unseenFor >= tuning.loseAfter && played >= nextTry) {
+      if (place(rung, view)) moved++;
+      else if (at === "off") leave("again");
     }
   };
 
@@ -618,7 +765,7 @@ export function createDirector(
             omenAt = played;
             const probe = choose(0, view, true);
             const w = ahead();
-            beats.push({ kind: "omen", x: probe?.x ?? px + w.x * 90, z: probe?.z ?? pz + w.z * 90 });
+            beats.push({ kind: "omen", x: probe?.placed.x ?? px + w.x * 90, z: probe?.placed.z ?? pz + w.z * 90 });
           }
         } else if (phase === "omen") {
           if (played >= tuning.capAt) {
@@ -685,6 +832,7 @@ export function createDirector(
         ahead: ahead().moving ? "moving" : "facing",
         lastSeen: Number.isFinite(lastSeen) ? lastSeen : null,
         due: c !== null || owed === null || phase === "lull" || phase === "caught" ? null : owed === "again" ? played : cameAt + tuning.between,
+        lookout: c === null || seenFrom === null ? null : { ...seenFrom, held: hold !== null && !sighted },
       };
     },
     force() {

@@ -1268,26 +1268,37 @@ the same town. The code is `client/src/game/coldOpen/`.
     latest, even under the player's eyes, so that its 4 s wait ends by 2:00), when it leaves the stage; the catch when the player turns toward where it last stood, having faced away, or
     after 4 s. A player who comes within 30 m of it while it is seen is caught at once.
   - **The ladder is what the player sees:** each appearance stands nearer than the last stood when it was last seen. One
-    not yet seen is kept between its floor (its rung less 35 %, never under 30 m) and that last sighting: walked up on, it
-    is moved unseen before it can be first seen nearer, or leaves the stage until it can be placed again; past its widest
-    (its rung plus 35 %, the fifth's 40 m, the widest each is placed at) it is moved back in where a spot is free. A player who
+    not yet seen is kept between its floor (its rung less 35 %, never under 30 m, from the player) and that last sighting:
+    walked up on, it is moved unseen before it can be first seen nearer, or leaves the stage until it can be placed again.
+    While it is held for its lookout (below) that is all; once not held, past its widest (its rung plus 35 %, the fifth's
+    40 m) it is moved back in where a spot is free, past the frame's half width (56 degrees off the way, where a straight
+    walk cannot bring it into the frame) it is moved or leaves the stage, and behind (past 100 degrees) at once. A player who
     walked up on one in sight has the rungs they passed taken off the ladder (the next comes at the first rung still
     nearer), and where not even the last rung is, the ladder is done and the trigger is armed (as the ladder's, `trigger: "ladder"` in
     `coldstate`, not the fifth's). A new appearance never stands
     on the spot the last one stood on.
   - **Never seen nearer than 30 m:** unseen and nearer than that, it leaves the stage in every phase; at a catch, one
     nearer than that is taken off the stage, so it is not drawn through the strike.
-  - **Where it stands:** a spot of the street graph (`coldTown.ts`: nodes and points every 10 m on streets, roads and the
-    highway, never an alley or a stair), within 40 degrees of the way the player moves (faces, standing, or just turned round
-    and running back), never behind, out of sight as it arrives (the frame widened, the figure fattened), and preferably in
-    sight from one of the next crossings on the player's way, at a distance from that crossing nearest its rung. Where home's
-    bearing lies in the cone, spots near the line from the player to home are favoured, so that on the walk home the porch
-    light stands behind it; heading away from home, home plays no part. The fifth (32 to 37 m, only ever further than its
-    rung) is put off the player's own line where a spot allows, down a side street, so it must be lost before it is reached.
-    In a low town a ten-metre figure ahead shows from most of the street, so it often waits for the player to look away;
-    after 3 s with nothing free the distance may be 35 % off its rung (the fifth's only upward, to 40 m), after 6 s the bearing
-    within 75 degrees. One placing tests at most 64 spots for sight. An appearance never seen that the player has turned or
-    walked away from is moved ahead, unseen, without a beat.
+  - **Where it stands: placed for where it will be seen from.** A spot of the street graph (`coldTown.ts`: nodes and
+    points every 10 m on streets, roads and the highway, never an alley or a stair), placed for a **lookout**, a place the
+    player will see it from: their own place (a look ahead from here), or points every 10 m along the street ahead and the
+    crossings ahead (`lookoutsAhead`: straight on at each junction, round a bend), as far as they walk in 30 s at their speed
+    and before the cap, at most 150 m; a player who stands has only their own place. It is shown from a lookout when it lies
+    within 40 degrees of the way out of it and some point of its body is not hidden from an eye there by the buildings; down a
+    crossing's side street (within 100 degrees of its way out) is a second rank, taken only where nothing ahead is, since the
+    player must look (its sound asks them to). The lookout is the first along the way that shows it, and none before it may
+    show it within the frame's 56 degrees, so it is found where it was placed for. **Its rung is measured from that lookout**
+    (15 %, after 3 s with nothing free 35 %; the fifth's 32 to 37 m, widening only upward to 40 m); from the player only its
+    floor and the last sighting bound it. From the player it stands within 40 degrees of the way they move (faces, standing, or
+    just turned round and running back), after 6 s with nothing free within 75 degrees, never behind, and out of sight as it
+    arrives (the frame widened, the figure fattened, however far it stands); one hidden by the frame alone (no building hides
+    it) is taken only within 40 degrees, where a look ahead finds it. Among those, nearest its rung and the way ahead, from the
+    nearer lookout, a junction rather than a street's middle, near the line to home where home's bearing lies in the cone (so
+    that on the walk home the porch light stands behind it; heading away from home, home plays no part), and the fifth put off
+    the player's own line where a spot allows, so it must be lost before it is reached. Where nothing qualifies it waits. One
+    placing tests at most 64 spots of each rank and 512 lines of sight. **Held until revealed:** one not yet seen, placed for
+    a lookout ahead, is not moved for leaving the cone or its widest while the player moves, it stands within 100 degrees of
+    their way and the lookout lies ahead, or for 3 s after they were last within 8 m of it; a player who stops ends the hold.
   - **Seen** is in the frame and not hidden by the buildings, within 170 m: a 2.5D test (`skyline.ts`) of the line from the
     eye to points of its body against the plan's footprints raised to their eaves, so its head shows over low roofs.
   - **Its glow** stands 35 m behind it on the line from the eye, at the height the eye sees its middle against, facing the

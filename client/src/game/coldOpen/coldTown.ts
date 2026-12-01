@@ -7,12 +7,15 @@
  *   alley), a stair or the railroad. A node where three or more such ways meet is a junction.
  * - **The crossings ahead** the player comes to: from where they are on the streets, along the street the way they go, the junctions
  *   (going straight on at each, and round a bend), the first few within `CROSSING_REACH`.
+ * - **The lookouts ahead**, the places the player will see from as they go: points every `LOOKOUT_STEP` metres along that same street, as
+ *   far as the director asks (how far the player walks in a few seconds, at most `CROSSING_REACH`), each with the street's way there, and
+ *   the crossings ahead within that, each with the way out of it straight on.
  * - **The ground** is the walk's (`walkGround`), and **what hides** is the 2.5D skyline.
  */
 import type { GroundField } from "@csarkosh/engine/sim/ground";
 import { ALLEY, RAIL, STAIR, mapDataFor } from "../map/mapData.js";
 import { graphFor, snapTo, type Graph } from "../map/mapRoute.js";
-import type { DirectorTown, Spots } from "./director.js";
+import type { DirectorTown, Lookout, Spots } from "./director.js";
 import { sightBlocked, townSkyline, type Skyline } from "./skyline.js";
 
 /** How far apart the spots along a way are, metres. */
@@ -20,6 +23,8 @@ export const SPOT_STEP = 10;
 /** How far along the streets the crossings ahead are looked for, metres, and how many are kept. */
 export const CROSSING_REACH = 150;
 export const CROSSINGS = 3;
+/** How far apart the lookouts along the way ahead are, metres. */
+export const LOOKOUT_STEP = 10;
 /** A player further than this from every street is on none of them: no crossing ahead, metres. */
 const ON_STREETS = 40;
 
@@ -60,37 +65,60 @@ export function spotsOf(g: Graph): Spots {
 
 /** The junctions along the street from (`x`, `z`) going along (`dx`, `dz`), nearest first: see the header. */
 export function crossingsAhead(g: Graph, x: number, z: number, dx: number, dz: number, reach = CROSSING_REACH, count = CROSSINGS): { x: number; z: number }[] {
-  const found: { x: number; z: number }[] = [];
+  return lookoutsAhead(g, x, z, dx, dz, reach, count)
+    .filter((l) => l.crossing)
+    .map((l) => ({ x: l.x, z: l.z }));
+}
+
+/**
+ * The places ahead the player will see from (see the header), in order along the way: points every `LOOKOUT_STEP` metres along the street
+ * from (`x`, `z`) going along (`dx`, `dz`) to `reach`, going straight on at each junction and round a bend, each with the street's way
+ * there; and the crossings within `reach` (the first `count`), each with the way out of it straight on (the way in where none goes on).
+ * Off the streets, or going across one, the points are straight along (`dx`, `dz`) and there is no crossing.
+ */
+export function lookoutsAhead(g: Graph, x: number, z: number, dx: number, dz: number, reach = CROSSING_REACH, count = CROSSINGS): Lookout[] {
+  const out: Lookout[] = [];
+  const dl = Math.hypot(dx, dz) || 1;
+  const ux = dx / dl;
+  const uz = dz / dl;
+  const straight = (): Lookout[] => {
+    for (let s = LOOKOUT_STEP; s <= reach; s += LOOKOUT_STEP) out.push({ x: x + ux * s, z: z + uz * s, dx: ux, dz: uz, along: s, crossing: false });
+    return out;
+  };
   const snap = snapTo(g, "foot", x, z);
-  if (snap === null || snap.dist > ON_STREETS) return found;
+  if (snap === null || snap.dist > ON_STREETS) return straight();
   const e = g.edges[snap.edge] as Graph["edges"][number];
   const toward = (n: number): number => {
     const ex = (g.nodeX[n] as number) - snap.x;
     const ez = (g.nodeZ[n] as number) - snap.z;
     const l = Math.hypot(ex, ez);
-    return l < 1e-6 ? 0 : (ex * dx + ez * dz) / l;
+    return l < 1e-6 ? 0 : (ex * ux + ez * uz) / l;
   };
   let node = toward(e.a) >= toward(e.b) ? e.a : e.b;
-  // Going across the street, not along it: no crossing ahead.
-  if (toward(node) < 0.5) return found;
+  // Going across the street, not along it.
+  if (toward(node) < 0.5) return straight();
   let via = snap.edge;
   let fromX = snap.x;
   let fromZ = snap.z;
-  let gone = Math.hypot((g.nodeX[node] as number) - fromX, (g.nodeZ[node] as number) - fromZ);
-  while (gone <= reach) {
+  /** How far along the way the leg being walked begins, and the next point's distance along. */
+  let start = 0;
+  let next = LOOKOUT_STEP;
+  let crossings = 0;
+  for (;;) {
     const nx = g.nodeX[node] as number;
     const nz = g.nodeZ[node] as number;
-    const around = g.around[node] as readonly number[];
-    let ways = 0;
-    for (const ei of around) if ((g.edges[ei] as Graph["edges"][number]).cls !== STAIR) ways++;
-    if (ways >= 3 && gone >= 6) {
-      found.push({ x: nx, z: nz });
-      if (found.length >= count) return found;
-    }
-    // Straight on: the way out most nearly along the way in.
     const inX = nx - fromX;
     const inZ = nz - fromZ;
-    const inL = Math.hypot(inX, inZ) || 1;
+    const inL = Math.hypot(inX, inZ);
+    const lx = inL > 1e-6 ? inX / inL : ux;
+    const lz = inL > 1e-6 ? inZ / inL : uz;
+    const end = start + inL;
+    for (; next <= reach && next <= end + 1e-9; next += LOOKOUT_STEP) {
+      out.push({ x: fromX + lx * (next - start), z: fromZ + lz * (next - start), dx: lx, dz: lz, along: next, crossing: false });
+    }
+    const crossingsDone = crossings >= count || end > reach;
+    // Straight on: the way out most nearly along the way in.
+    const around = g.around[node] as readonly number[];
     let best = -1;
     let bestCos = 0.3;
     for (const ei of around) {
@@ -99,21 +127,39 @@ export function crossingsAhead(g: Graph, x: number, z: number, dx: number, dz: n
       const other = o.a === node ? o.b : o.a;
       const ox = (g.nodeX[other] as number) - nx;
       const oz = (g.nodeZ[other] as number) - nz;
-      const cos = (ox * inX + oz * inZ) / ((Math.hypot(ox, oz) || 1) * inL);
+      const cos = (ox * lx + oz * lz) / (Math.hypot(ox, oz) || 1);
       if (cos > bestCos) {
         bestCos = cos;
         best = ei;
       }
     }
-    if (best < 0) return found;
+    if (!crossingsDone) {
+      let ways = 0;
+      for (const ei of around) if ((g.edges[ei] as Graph["edges"][number]).cls !== STAIR) ways++;
+      if (ways >= 3 && end >= 6) {
+        let ox = lx;
+        let oz = lz;
+        if (best >= 0) {
+          const o = g.edges[best] as Graph["edges"][number];
+          const other = o.a === node ? o.b : o.a;
+          const ol = Math.hypot((g.nodeX[other] as number) - nx, (g.nodeZ[other] as number) - nz) || 1;
+          ox = ((g.nodeX[other] as number) - nx) / ol;
+          oz = ((g.nodeZ[other] as number) - nz) / ol;
+        }
+        out.push({ x: nx, z: nz, dx: ox, dz: oz, along: end, crossing: true });
+        crossings++;
+      }
+    }
+    if (best < 0 || ((crossings >= count || end > reach) && next > reach)) break;
     const o = g.edges[best] as Graph["edges"][number];
     fromX = nx;
     fromZ = nz;
     via = best;
     node = o.a === node ? o.b : o.a;
-    gone += o.len;
+    start = end;
   }
-  return found;
+  // In order along the way; a crossing before the point at its place.
+  return out.sort((a, b) => a.along - b.along || (a.crossing === b.crossing ? 0 : a.crossing ? -1 : 1));
 }
 
 /** The director's town on a graph, a skyline and a ground (for a fixture as for a seed's town). */
@@ -123,7 +169,7 @@ export function directorTownOf(g: Graph, sky: Skyline, ground: Pick<GroundField,
     spots,
     groundAt: (x, z) => ground.heightAt(x, z),
     blocked: (ex, ey, ez, px, py, pz) => sightBlocked(sky, ex, ey, ez, px, py, pz),
-    crossingsAhead: (x, z, dx, dz) => crossingsAhead(g, x, z, dx, dz),
+    lookoutsAhead: (x, z, dx, dz, reach) => lookoutsAhead(g, x, z, dx, dz, reach),
   };
 }
 
