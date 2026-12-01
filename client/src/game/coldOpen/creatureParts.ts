@@ -155,7 +155,9 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>): Town
           const want = c !== null && g !== null && g.alpha > 0;
           if (want) {
             placeMesh(card, g);
-            fadeCard(card, g.alpha);
+            // Smaller and dimmer where something stands near behind the creature (the director's `CARD_NEAREST` to `CARD_BEHIND`).
+            if (card.scaling.x !== g.scale) card.scaling.set(g.scale, g.scale, 1);
+            fadeCard(card, g.alpha * g.light);
           }
           cardShown = show(card, want, cardShown);
         }

@@ -16,7 +16,7 @@ import type { GroundField } from "@csarkosh/engine/sim/ground";
 import { ALLEY, RAIL, STAIR, mapDataFor } from "../map/mapData.js";
 import { graphFor, snapTo, type Graph } from "../map/mapRoute.js";
 import type { DirectorTown, Lookout, Spots } from "./director.js";
-import { sightBlocked, townSkyline, type Skyline } from "./skyline.js";
+import { sightBlocked, sightClear, townSkyline, type Skyline } from "./skyline.js";
 
 /** How far apart the spots along a way are, metres. */
 export const SPOT_STEP = 10;
@@ -169,6 +169,7 @@ export function directorTownOf(g: Graph, sky: Skyline, ground: Pick<GroundField,
     spots,
     groundAt: (x, z) => ground.heightAt(x, z),
     blocked: (ex, ey, ez, px, py, pz) => sightBlocked(sky, ex, ey, ez, px, py, pz),
+    clearTo: (ex, ey, ez, px, py, pz) => sightClear(sky, ex, ey, ez, px, py, pz),
     lookoutsAhead: (x, z, dx, dz, reach) => lookoutsAhead(g, x, z, dx, dz, reach),
   };
 }

@@ -47,8 +47,10 @@
  *     the player's own line. One placing tests at most `tests` spots of each rank and `sights` lines of sight in all; where nothing
  *     qualifies it waits, as when nothing is free.
  * - **Held until revealed.** An appearance not yet seen placed for a lookout ahead is held for it: not moved for leaving the cone or its
- *   widest while the player moves, it stands within `sideCone` of their way, and the lookout lies ahead, or for `holdAfter` (3 s) after
- *   they were last within `holdNear` (8 m) of it. Once the hold ends (a player who stops is not coming), the rules below apply.
+ *   widest while it stands within `sideCone` of the player's way and either they walk on with the lookout ahead, or it is less than
+ *   `holdAfter` (3 s) since they were within `holdNear` (8 m) of it, walking (from the last moment) or standing (from the first): a player
+ *   who stops at a crossing and turns to look down its side street finds it there. Once the hold ends (a player who stops short of the
+ *   lookout is not coming), the rules below apply.
  * - **An appearance not yet seen** is kept no nearer than `max(nearest, rung × (1 − wideTolerance))` from the player and nearer than the
  *   last sighting (walked up on, it is moved before it can be first seen nearer), never behind (past `sideCone`: moved at once, or off
  *   the stage until it can be placed again); not held, past the frame's half width (`frameHalf`), where a straight walk cannot bring it
@@ -58,8 +60,10 @@
  *   further, the fog takes it, and it counts as unseen. A handful of points over its body are tested (feet, legs, hips, shoulders, head,
  *   hands).
  * - **It never moves while seen.**
- * - **Its glow** stands `CARD_BEHIND` metres behind it on the line from the eye through it, at the height the eye sees its middle against,
- *   facing the eye, and fades in over `cardFade` (1 s) at each appearance.
+ * - **Its glow** stands behind it on the line from the eye through it, at the height the eye sees its middle against, facing the eye, and
+ *   fades in over `cardFade` (1 s) at each appearance: `CARD_BEHIND` (35 m) behind where that line is clear, else `CARD_MARGIN` (1.5 m)
+ *   short of the first building on it, never nearer than `CARD_NEAREST` (3 m); nearer, smaller in proportion to its distance from the eye
+ *   (so it covers what it would at 35 m) and dimmer, to `CARD_DIM` (half) at its nearest. One line of sight a frame (`clearTo`).
  *
  * Escapes end the same way: with no spot ahead (out at sea, off the map) nothing is placed, and the cap still brings the lull and the catch.
  */
@@ -147,6 +151,19 @@ export const CREATURE_HEIGHT = 9.9;
 export const CARD_BEHIND = CARD.behind;
 /** The share of its height its glow's middle stands behind, as the eye sees it, as the street film's card. */
 export const CARD_AIM = CARD.aim;
+/**
+ * The glow against what stands behind the creature. The street film's card stands `CARD_BEHIND` past it down an open street; in the town a
+ * front often stands nearer than that on the eye's line, and a card inside or beyond it is hidden by it, leaving a dark figure on a dark
+ * wall. So the cold open's card stands where the line is clear: `CARD_MARGIN` short of the first building on the eye's line past the
+ * creature, never nearer than `CARD_NEAREST` and never further than `CARD_BEHIND`. Nearer, it is made smaller in proportion to its distance
+ * from the eye (so it covers what it did at `CARD_BEHIND`) and dimmer, down to `CARD_DIM` of its light at its nearest, so it reads as mist
+ * lit on the wall and not as a lamp. Moving further it eases out over `CARD_EASE` seconds; nearer it comes at once. Starting numbers, for
+ * the rig's stills to settle.
+ */
+export const CARD_MARGIN = 1.5;
+export const CARD_NEAREST = 3;
+export const CARD_DIM = 0.5;
+export const CARD_EASE = 0.5;
 
 /** The spots it may stand on: points of the street graph, x and z, and whether each is a junction. */
 export type Spots = { readonly x: Float64Array; readonly z: Float64Array; readonly junction: Uint8Array; readonly count: number };
@@ -160,6 +177,8 @@ export type DirectorTown = {
   groundAt(x: number, z: number): number;
   /** Whether the buildings hide the point from the eye (`sightBlocked`). */
   blocked(ex: number, ey: number, ez: number, px: number, py: number, pz: number): boolean;
+  /** How far along the line from the eye to the point it is clear of the buildings, as a share of it (`sightClear`): 1 where it is clear. */
+  clearTo(ex: number, ey: number, ez: number, px: number, py: number, pz: number): number;
   /** The lookouts within `reach` metres ahead of the player at (`x`, `z`) going along (`dx`, `dz`), in order along the way (`lookoutsAhead` in `coldTown.ts`). */
   lookoutsAhead(x: number, z: number, dx: number, dz: number, reach: number): readonly Lookout[];
 };
@@ -193,8 +212,11 @@ export type Phase = "walk" | "omen" | "stalk" | "armed" | "lull" | "caught";
 /** A thing stood in the world: its place and its facing (yaw, as the player's). */
 export type Placed = { x: number; y: number; z: number; yaw: number };
 
-/** What the renderer's part draws: the creature, its glow (with how far it has faded in) and the eye they were placed for. */
-export type Stage = { creature: Placed | null; card: (Placed & { alpha: number }) | null; eye: { x: number; y: number; z: number } };
+/**
+ * What the renderer's part draws: the creature; its glow, with how far it has faded in (`alpha`), its size as a share of its own (`scale`)
+ * and its light as a share of its own (`light`); and the eye they were placed for.
+ */
+export type Stage = { creature: Placed | null; card: (Placed & { alpha: number; scale: number; light: number }) | null; eye: { x: number; y: number; z: number } };
 
 /** The director's state, as the console prints it. */
 export type DirectorState = {
@@ -213,6 +235,8 @@ export type DirectorState = {
   lullFor: number;
   creature: Placed | null;
   card: number;
+  /** How far behind the creature its glow stands, metres (`CARD_MARGIN` short of the first building on the eye's line, 3 to 35 m), or null with none. */
+  cardBehind: number | null;
   ahead: "moving" | "facing";
   /** How far off the last appearance seen stood when it was last seen, metres (the next stands nearer), or null before any is seen. */
   lastSeen: number | null;
@@ -318,6 +342,8 @@ export function createDirector(
   let lastSeen = Infinity;
   /** Where it last stood, on the stage or since gone from it. */
   let lastSpot: { x: number; z: number } | null = null;
+  /** How far behind the creature its glow stands, metres (null until it is first placed for an appearance). */
+  let cardBehind: number | null = null;
   /** The lookout the creature on the stage was placed for. */
   let seenFrom: SeenFrom | null = null;
   /**
@@ -375,17 +401,19 @@ export function createDirector(
   const floorOf = (r: number): number => Math.max(tuning.nearest, (tuning.ladder[r] as number) * (1 - tuning.wideTolerance));
 
   /**
-   * Whether the appearance not yet seen, standing `cos` off the way `w`, is held for its lookout: while the player moves and it stands
-   * within `sideCone` of the way, while the lookout lies ahead, and for `holdAfter` after the player was last within `holdNear` of it.
-   * Once ended (a player who stops is not coming), it stays ended.
+   * Whether the appearance not yet seen, standing `cos` off the way `w`, is held for its lookout: while it stands within `sideCone` of the
+   * way, both while the player moves toward the lookout (it lies ahead) and for `holdAfter` after they were within `holdNear` of it, walking
+   * or standing there (so one who stops at a crossing and turns to look down its side street finds it). Walking, the grace counts from the
+   * last moment within `holdNear`; standing, from the first. Once ended (a player who stops short of the lookout is not coming), it stays
+   * ended.
    */
   const holding = (cos: number, w: Readonly<typeof way>): boolean => {
     if (hold === null) return false;
     const lx = hold.x - px;
     const lz = hold.z - pz;
-    if (w.moving && cos >= Math.cos(tuning.sideCone * DEG)) {
-      if (Math.hypot(lx, lz) < tuning.holdNear) hold.until = played + tuning.holdAfter;
-      if (hold.until === null ? lx * w.x + lz * w.z > 0 : played < hold.until) return true;
+    if (cos >= Math.cos(tuning.sideCone * DEG)) {
+      if (Math.hypot(lx, lz) < tuning.holdNear && (w.moving || hold.until === null)) hold.until = played + tuning.holdAfter;
+      if (hold.until !== null ? played < hold.until : w.moving && lx * w.x + lz * w.z > 0) return true;
     }
     hold = null;
     return false;
@@ -570,7 +598,8 @@ export function createDirector(
     const c = chosen.placed;
     failingSince = null;
     stage.creature = c;
-    stage.card = { x: c.x, y: c.y, z: c.z, yaw: 0, alpha: 0 };
+    stage.card = { x: c.x, y: c.y, z: c.z, yaw: 0, alpha: 0, scale: 1, light: 1 };
+    cardBehind = null;
     rung = r;
     sighted = false;
     unseenFor = 0;
@@ -696,11 +725,22 @@ export function createDirector(
     const d = Math.hypot(dx, dz);
     const ux = d > 1e-6 ? dx / d : Math.sin(c.yaw + Math.PI);
     const uz = d > 1e-6 ? dz / d : Math.cos(c.yaw + Math.PI);
-    card.x = c.x + ux * CARD_BEHIND;
-    card.z = c.z + uz * CARD_BEHIND;
     const aimY = c.y + CARD_AIM * CREATURE_HEIGHT;
-    card.y = d > 1e-6 ? e.y + ((aimY - e.y) * (d + CARD_BEHIND)) / d : aimY;
+    /** The height of the eye's line through its aim, `b` metres past the creature. */
+    const lineY = (b: number): number => (d > 1e-6 ? e.y + ((aimY - e.y) * (d + b)) / d : aimY);
+    // The one line of sight a frame: how far past the creature the eye's line is clear of the buildings, out to `CARD_BEHIND`.
+    const clear = town.clearTo(c.x, aimY, c.z, c.x + ux * CARD_BEHIND, lineY(CARD_BEHIND), c.z + uz * CARD_BEHIND);
+    const want = clear >= 1 ? CARD_BEHIND : Math.min(CARD_BEHIND, Math.max(CARD_NEAREST, clear * CARD_BEHIND - CARD_MARGIN));
+    if (cardBehind === null || want < cardBehind) cardBehind = want;
+    else if (dt > 0) cardBehind += (want - cardBehind) * (1 - Math.exp(-dt / CARD_EASE));
+    const b = cardBehind;
+    card.x = c.x + ux * b;
+    card.z = c.z + uz * b;
+    card.y = lineY(b);
     card.yaw = Math.atan2(e.x - card.x, e.z - card.z);
+    // As large to the eye as at `CARD_BEHIND`, and dimmer as it comes nearer.
+    card.scale = d > 1e-6 ? (d + b) / (d + CARD_BEHIND) : 1;
+    card.light = CARD_DIM + ((1 - CARD_DIM) * (b - CARD_NEAREST)) / (CARD_BEHIND - CARD_NEAREST);
     if (dt > 0) card.alpha = Math.min(1, card.alpha + dt / tuning.cardFade);
   };
 
@@ -829,6 +869,7 @@ export function createDirector(
         lullFor,
         creature: c === null ? null : { ...c },
         card: stage.card?.alpha ?? 0,
+        cardBehind: stage.card === null ? null : cardBehind,
         ahead: ahead().moving ? "moving" : "facing",
         lastSeen: Number.isFinite(lastSeen) ? lastSeen : null,
         due: c !== null || owed === null || phase === "lull" || phase === "caught" ? null : owed === "again" ? played : cameAt + tuning.between,

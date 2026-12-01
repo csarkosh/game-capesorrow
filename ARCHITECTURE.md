@@ -1297,12 +1297,19 @@ the same town. The code is `client/src/game/coldOpen/`.
     that on the walk home the porch light stands behind it; heading away from home, home plays no part), and the fifth put off
     the player's own line where a spot allows, so it must be lost before it is reached. Where nothing qualifies it waits. One
     placing tests at most 64 spots of each rank and 512 lines of sight. **Held until revealed:** one not yet seen, placed for
-    a lookout ahead, is not moved for leaving the cone or its widest while the player moves, it stands within 100 degrees of
-    their way and the lookout lies ahead, or for 3 s after they were last within 8 m of it; a player who stops ends the hold.
+    a lookout ahead, is not moved for leaving the cone or its widest while it stands within 100 degrees of the player's way
+    and either they walk on with the lookout ahead or it is under 3 s since they were within 8 m of it (walking, from the last
+    moment; standing, from the first), so one who stops at a crossing and turns to look down its side street finds it; a
+    player who stops short of the lookout ends the hold.
   - **Seen** is in the frame and not hidden by the buildings, within 170 m: a 2.5D test (`skyline.ts`) of the line from the
     eye to points of its body against the plan's footprints raised to their eaves, so its head shows over low roofs.
-  - **Its glow** stands 35 m behind it on the line from the eye, at the height the eye sees its middle against, facing the
-    eye, and fades in over a second at each appearance.
+  - **Its glow** stands behind it on the line from the eye, at the height the eye sees its middle against, facing the eye,
+    and fades in over a second at each appearance. It stands 35 m behind (the street film's card) where that line is clear;
+    where a building stands nearer on it, which would hide the card and leave a dark figure on a dark front, 1.5 m short of
+    the building's face (`sightClear`, one line of sight a frame), and never nearer than 3 m. Nearer, it is scaled to cover
+    on the screen what it would at 35 m, and dimmed to half its light at 3 m, so it reads as mist lit on the wall and not as a
+    lamp; it comes nearer at once and goes back out over about half a second. The director's state carries its distance
+    (`cardBehind`), as the console and the measuring hook show it. The street film's card is unchanged.
   - Escapes end the same way: with no street ahead nothing is placed, and the cap brings the lull and the catch.
 - **The creature in play** (`creatureParts.ts`): the cold open's renderer part wraps its town's with the creature (one
   mesh in its own frame, moved and turned each frame), its glow (the street film's card built in its own frame, turned to

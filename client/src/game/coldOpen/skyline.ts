@@ -157,6 +157,105 @@ export function sightBlocked(s: Skyline, ex: number, ey: number, ez: number, px:
   return false;
 }
 
+/**
+ * How far along the line from (`ex`, `ey`, `ez`) to (`px`, `py`, `pz`) it is clear of the buildings, as a share of it: where it first passes
+ * under a building's top, or 1 where it never does. One walk of the grid, as `sightBlocked`'s, going on past the first cell with a building
+ * in it only while a nearer entry could still be found.
+ */
+export function sightClear(s: Skyline, ex: number, ey: number, ez: number, px: number, py: number, pz: number): number {
+  if (s.count === 0 || s.cols === 0) return 1;
+  let mark = STAMPS.get(s);
+  if (mark === undefined) {
+    mark = { marks: new Int32Array(s.count), stamp: 0 };
+    STAMPS.set(s, mark);
+  }
+  mark.stamp++;
+  if (mark.stamp > 2_000_000_000) {
+    mark.marks.fill(0);
+    mark.stamp = 1;
+  }
+  const dx = px - ex;
+  const dz = pz - ez;
+  const fx = (ex - s.x0) / SOLID_CELL;
+  const fz = (ez - s.z0) / SOLID_CELL;
+  let cx = Math.floor(fx);
+  let cz = Math.floor(fz);
+  const endX = Math.floor((px - s.x0) / SOLID_CELL);
+  const endZ = Math.floor((pz - s.z0) / SOLID_CELL);
+  const stepX = dx > 0 ? 1 : dx < 0 ? -1 : 0;
+  const stepZ = dz > 0 ? 1 : dz < 0 ? -1 : 0;
+  const cellsX = Math.abs(dx) / SOLID_CELL;
+  const cellsZ = Math.abs(dz) / SOLID_CELL;
+  let tMaxX = stepX === 0 ? Infinity : ((stepX > 0 ? cx + 1 - fx : fx - cx) / cellsX);
+  let tMaxZ = stepZ === 0 ? Infinity : ((stepZ > 0 ? cz + 1 - fz : fz - cz) / cellsZ);
+  const tDeltaX = stepX === 0 ? Infinity : 1 / cellsX;
+  const tDeltaZ = stepZ === 0 ? Infinity : 1 / cellsZ;
+  const steps = Math.abs(endX - cx) + Math.abs(endZ - cz) + 1;
+  let best = 1;
+  /** Where along the line the cell being looked at begins. */
+  let enter = 0;
+  for (let k = 0; k < steps && enter < best; k++) {
+    if (cx >= 0 && cz >= 0 && cx < s.cols && cz < s.rows) {
+      const cell = cz * s.cols + cx;
+      for (let j = s.start[cell] as number; j < (s.start[cell + 1] as number); j++) {
+        const i = s.list[j] as number;
+        if (mark.marks[i] === mark.stamp) continue;
+        mark.marks[i] = mark.stamp;
+        best = Math.min(best, boxEntry(s, i, ex, ey, ez, dx, py - ey, dz));
+      }
+    }
+    if (tMaxX < tMaxZ) {
+      enter = tMaxX;
+      cx += stepX;
+      tMaxX += tDeltaX;
+    } else {
+      enter = tMaxZ;
+      cz += stepZ;
+      tMaxZ += tDeltaZ;
+    }
+  }
+  return best;
+}
+
+/** Where along the line from the eye along (`dx`, `dy`, `dz`), from 0 to 1, it is first under building `i`'s top inside its footprint, or 1. */
+function boxEntry(s: Skyline, i: number, ex: number, ey: number, ez: number, dx: number, dy: number, dz: number): number {
+  const span = clipBox(s, i, ex, ez, dx, dz);
+  if (span === null) return 1;
+  const [t0, t1] = span;
+  const top = s.tops[i] as number;
+  const h0 = ey + dy * t0;
+  const h1 = ey + dy * t1;
+  if (h0 < top) return t0;
+  if (h1 >= top) return 1;
+  // Coming down through its top inside the footprint.
+  return t0 + ((h0 - top) / (h0 - h1)) * (t1 - t0);
+}
+
+/** The part of the line from the eye along (`dx`, `dz`), from 0 to 1, over building `i`'s footprint, or null where it misses it. */
+function clipBox(s: Skyline, i: number, ex: number, ez: number, dx: number, dz: number): readonly [number, number] | null {
+  const r = s.rects;
+  const o = i * STRIDE;
+  const ux = r[o + 2] as number;
+  const uz = r[o + 3] as number;
+  const ox = ex - (r[o] as number);
+  const oz = ez - (r[o + 1] as number);
+  let t0 = 0;
+  let t1 = 1;
+  for (const [p0, d, h] of [[ox * ux + oz * uz, dx * ux + dz * uz, r[o + 4] as number], [ox * uz - oz * ux, dx * uz - dz * ux, r[o + 5] as number]] as const) {
+    if (Math.abs(d) < 1e-12) {
+      if (Math.abs(p0) > h) return null;
+      continue;
+    }
+    let a = (-h - p0) / d;
+    let b = (h - p0) / d;
+    if (a > b) [a, b] = [b, a];
+    t0 = Math.max(t0, a);
+    t1 = Math.min(t1, b);
+    if (t0 > t1) return null;
+  }
+  return [t0, t1];
+}
+
 /** Whether the line from the eye along (`dx`, `dy`, `dz`), from 0 to 1, crosses building `i`'s footprint under its top. */
 function throughBox(s: Skyline, i: number, ex: number, ey: number, ez: number, dx: number, dy: number, dz: number): boolean {
   const r = s.rects;

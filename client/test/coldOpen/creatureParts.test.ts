@@ -14,6 +14,7 @@ type FakeMesh = {
   name: string;
   position: { x: number; y: number; z: number; set(x: number, y: number, z: number): void };
   rotationQuaternion: { x: number; y: number; z: number; w: number };
+  scaling: { x: number; y: number; z: number; set(x: number, y: number, z: number): void };
   positions: Float32Array;
 };
 const lite = vi.hoisted(() => ({ made: [] as FakeMesh[], visible: new Map<string, boolean>(), opacity: new Map<string, number>() }));
@@ -27,6 +28,7 @@ vi.mock("@babylonjs/lite", async (original) => {
         positions,
         position: { x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; } },
         rotationQuaternion: { x: 0, y: 0, z: 0, w: 1 },
+        scaling: { x: 1, y: 1, z: 1, set(x: number, y: number, z: number) { this.x = x; this.y = y; this.z = z; } },
       };
       lite.made.push(mesh);
       return mesh;
@@ -99,7 +101,7 @@ describe("the cold open's part of the renderer", () => {
     side.begin(frame, 1, 0, 1 / 60);
     expect(lite.visible.get(COLD_CREATURE_MESH)).toBe(false);
     stage.creature = { x: 10, y: 2, z: 30, yaw: 1.2 };
-    stage.card = { x: 20, y: 6, z: 60, yaw: -2, alpha: 0.4 };
+    stage.card = { x: 20, y: 6, z: 60, yaw: -2, alpha: 0.4, scale: 1, light: 1 };
     stage.eye = { x: 0, y: 1.6, z: 0 };
     side.begin(frame, 1, 0, 1 / 60);
     const body = named(COLD_CREATURE_MESH);
@@ -111,6 +113,13 @@ describe("the cold open's part of the renderer", () => {
     expect([card.position.x, card.position.y, card.position.z]).toEqual([20, 6, 60]);
     expect(lite.visible.get(COLD_GLOW_MESH)).toBe(true);
     expect(lite.opacity.get(COLD_GLOW_MESH)).toBe(0.4);
+    expect([card.scaling.x, card.scaling.y, card.scaling.z]).toEqual([1, 1, 1]);
+    // Nearer a wall: smaller across and up (not in depth), and its fade times its light.
+    stage.card.scale = 0.75;
+    stage.card.light = 0.5;
+    side.begin(frame, 1, 0, 1 / 60);
+    expect([card.scaling.x, card.scaling.y, card.scaling.z]).toEqual([0.75, 0.75, 1]);
+    expect(lite.opacity.get(COLD_GLOW_MESH)).toBeCloseTo(0.2, 9);
     // Home's light at the porch, its face turned to the eye.
     const home = homeFor(SEED)!;
     const light = named(COLD_HOME_MESH);

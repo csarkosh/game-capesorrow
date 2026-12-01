@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eaveOf, roofRise, sightBlocked, skylineOf } from "../../src/game/coldOpen/skyline.js";
+import { eaveOf, roofRise, sightBlocked, sightClear, skylineOf } from "../../src/game/coldOpen/skyline.js";
 import type { Building } from "../../src/sim/town/types.js";
 
 /** What the buildings hide from an eye, in 2.5D: each building a box from the ground to its eave over its turned footprint. */
@@ -16,6 +16,25 @@ describe("a line of sight through the town's boxes", () => {
     expect(sightBlocked(sky, 0, EYE, 0, 35, 5, 0)).toBe(false);
     // Either way along the line.
     expect(sightBlocked(sky, 100, EYE, 0, 0, 5, 0)).toBe(true);
+  });
+
+  it("says how far along a line it is clear: to the nearest box it passes under the top of, whichever cell lists it, or the whole way", () => {
+    // Two boxes on the line, the nearer at 40 m, and a third beside it.
+    const sky = skylineOf([
+      { x: 80, z: 0, ux: 1, uz: 0, hu: 5, hv: 5, top: 12 },
+      { x: 45, z: 0, ux: 1, uz: 0, hu: 5, hv: 30, top: 12 },
+      { x: 20, z: 20, ux: 1, uz: 0, hu: 5, hv: 5, top: 12 },
+    ]);
+    expect(sightClear(sky, 0, EYE, 0, 100, 5, 0)).toBeCloseTo(0.4, 9);
+    // The other way, to the far box's far face.
+    expect(sightClear(sky, 100, EYE, 0, 0, 5, 0)).toBeCloseTo(0.15, 9);
+    // Over a low box: the line goes under its top only where it has come down to it.
+    const low = skylineOf([{ x: 50, z: 0, ux: 1, uz: 0, hu: 10, hv: 10, top: 6 }]);
+    expect(sightClear(low, 0, 10, 0, 100, 0, 0)).toBeCloseTo(0.4, 9);
+    // Clear all the way, and the same answer as the plain test.
+    expect(sightClear(sky, 0, EYE, 35, 100, 5, 35)).toBe(1);
+    expect(sightBlocked(sky, 0, EYE, 35, 100, 5, 35)).toBe(false);
+    expect(sightClear(skylineOf([]), 0, EYE, 0, 100, 5, 0)).toBe(1);
   });
 
   it("lets a ten-metre figure's head show over a low roof near it, while its feet are hidden", () => {

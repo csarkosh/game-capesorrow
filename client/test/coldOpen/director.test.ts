@@ -4,9 +4,9 @@ import { crossingsAhead, directorTownOf } from "../../src/game/coldOpen/coldTown
 import { STREET } from "../../src/game/map/mapData.js";
 import { buildGraph } from "../../src/game/map/mapRoute.js";
 import {
-  CARD_BEHIND, DIRECTOR, createDirector, emptyStage, figureShows, pinholeView, stateLine, type Beat, type Director, type DirectorTown, type DirectorView,
+  CARD_BEHIND, CARD_DIM, CARD_MARGIN, CARD_NEAREST, DIRECTOR, createDirector, emptyStage, figureShows, pinholeView, stateLine, type Beat, type Director, type DirectorTown, type DirectorView,
 } from "../../src/game/coldOpen/director.js";
-import { sightBlocked, skylineOf } from "../../src/game/coldOpen/skyline.js";
+import { sightBlocked, sightClear, skylineOf } from "../../src/game/coldOpen/skyline.js";
 import { FLAT, blocks, fixtureTown, gridGraph, spotView } from "./fixtureTown.js";
 
 /**
@@ -102,6 +102,7 @@ function spotTown(points: readonly (readonly [number, number])[], sky = skylineO
     spots: { x: Float64Array.from(points.map((p) => p[0])), z: Float64Array.from(points.map((p) => p[1])), junction: new Uint8Array(points.length), count: points.length },
     groundAt: () => 0,
     blocked: (ex, ey, ez, px, py, pz) => sightBlocked(sky, ex, ey, ez, px, py, pz),
+    clearTo: (ex, ey, ez, px, py, pz) => sightClear(sky, ex, ey, ez, px, py, pz),
     lookoutsAhead: () => [],
   };
 }
@@ -372,9 +373,17 @@ describe("where it stands", () => {
     const r = builtRun({ x: 240, z: 10, vx: 0, vz: 1.4, yaw: 0 });
     const g = gridGraph();
     let checked = 0;
+    /** When the appearance to come was asked for: the first's due time, then each forcing after the last came. */
+    let asked: number | null = DIRECTOR.omenAt + DIRECTOR.firstAfterOmen;
+    /** The time played (the run's own `t` is not carried by the copy `builtRun` returns). */
+    let now = 0;
     r.go(125, (b) => {
+      now += DT;
       for (const beat of b) {
         if (beat.kind !== "appearance") continue;
+        // Past the cone ahead only once nothing within it has been free for `wideAfter`.
+        if (off(r.walk.x, r.walk.z, beat.x, beat.z, 0, 1) > CONE) expect(now - asked!, `appearance ${beat.n}`).toBeGreaterThanOrEqual(DIRECTOR.wideAfter);
+        asked = null;
         const view = pinholeView({ x: r.walk.x, y: EYE, z: r.walk.z }, r.walk.yaw, 0, GAME_FOV, ASPECT);
         expect(figureShows(r.town, view, beat.x, beat.y, beat.z, false), `appearance ${beat.n}`).toBe(false);
         // Within the cone ahead; a side street's spot, placed for its crossing (the rung from there), within the wide cone, never behind.
@@ -394,7 +403,10 @@ describe("where it stands", () => {
       }
       // Each one is moved on as soon as it is out of sight.
       const s = r.d.state();
-      if ((s.phase === "stalk") && !s.seen) r.d.force();
+      if ((s.phase === "stalk") && !s.seen) {
+        asked ??= now;
+        r.d.force();
+      }
     });
     expect(checked).toBeGreaterThanOrEqual(2);
     expect(r.beats.some((b) => b.kind === "catch")).toBe(true);
@@ -482,6 +494,31 @@ describe("where it will be seen from", () => {
     expect(c.z).toBeGreaterThan(walk.z);
   });
 
+  it("down a side street, to one who stops at the crossing and then turns to look down it: held while they stand there, sighted at the rung, never moved", () => {
+    const walk = { x: 0, z: -3 * (DIRECTOR.omenAt + DIRECTOR.firstAfterOmen), vx: 0, vz: 3, yaw: 0 };
+    const r = run(sideTown(), walk, gameView);
+    const seen = sightings(r);
+    const a = r.until("appearance", 60);
+    if (a?.kind !== "appearance") throw new Error("no appearance");
+    // On to the crossing at a stroll, looking ahead, and stopped there.
+    walk.vz = 1.4;
+    while (walk.z < 60 && r.t < 110) seen.step(DT);
+    walk.vz = 0;
+    seen.step(0.5);
+    expect(r.d.state().ahead).toBe("facing");
+    // Turned to the side street over a second.
+    const to = Math.sign(a.x) * (Math.PI / 2);
+    for (let k = 1; k <= 60 && !seen.first.has(1); k++) {
+      walk.yaw = (to * k) / 60;
+      seen.step(1 / 60);
+    }
+    seen.step(0.5);
+    expect(r.d.state().moved).toBe(0);
+    expect(r.d.stage.creature).toMatchObject({ x: a.x, z: a.z });
+    expect(seen.first.get(1)).toBeGreaterThanOrEqual(110 * 0.85);
+    expect(seen.first.get(1)).toBeLessThanOrEqual(110 * 1.15);
+  });
+
   it("straight ahead from a lookout along the way: placed where a building hides it, and sighted from there at the rung by one who only looks ahead, never moved", () => {
     // A street north, and a branch off it 40 m on at 30 degrees; a building beside the street hides the branch's far end until the
     // player is about 30 m along.
@@ -540,12 +577,15 @@ describe("where it will be seen from", () => {
 });
 
 describe("the frame alone", () => {
-  it("never takes a spot hidden by the frame alone past 40 degrees: an open street 66 degrees off the way, out of the frame, is never used", () => {
+  it("never takes a spot hidden by the frame alone past 40 degrees: an open side street 45 to 75 degrees off the way, out of the frame, is never used", () => {
+    // A street north, in sight all along, and a side street east from a crossing 70 m on with nothing beside it: its spots are hidden from
+    // a player walking north only by the frame, and the crossing ahead shows them down it at the rung.
     const g = buildGraph([
-      { x0: 0, z0: 0, x1: 0, z1: 300, w: 8, cls: STREET, name: "a", rw: 20 },
-      { x0: 0, z0: 0, x1: Math.sin((66 * Math.PI) / 180) * 200, z1: Math.cos((66 * Math.PI) / 180) * 200, w: 8, cls: STREET, name: "b", rw: 20 },
+      { x0: 0, z0: -300, x1: 0, z1: 400, w: 8, cls: STREET, name: "a", rw: 20 },
+      { x0: 0, z0: 70, x1: 200, z1: 70, w: 8, cls: STREET, name: "b", rw: 20 },
     ]);
-    const r = run(directorTownOf(g, skylineOf([]), FLAT), { x: 0, z: 0, vx: 0, vz: 0, yaw: 0 }, gameView);
+    const walk = { x: 0, z: -3 * (DIRECTOR.omenAt + DIRECTOR.firstAfterOmen), vx: 0, vz: 3, yaw: 0 };
+    const r = run(directorTownOf(g, skylineOf([]), FLAT), walk, gameView);
     r.go(DIRECTOR.omenAt + DIRECTOR.firstAfterOmen + 20);
     expect(appearances(r)).toEqual([]);
     expect(DIRECTOR.frameHalf).toBe(56);
@@ -884,6 +924,57 @@ describe("seen", () => {
     const x = half + 2.5;
     expect(figureShows(town([]), view, x, 0, 50, false)).toBe(false);
     expect(figureShows(town([]), view, x, 0, 50, true)).toBe(true);
+  });
+});
+
+describe("its glow against what stands behind it", () => {
+  /** A player at the origin facing north, the creature 110 m ahead, and a wall across its line `wall` metres behind it (none if null). */
+  const glowWith = (wall: number | null) => {
+    const sky = skylineOf(wall === null ? [] : [{ x: 0, z: 110 + wall + 1, ux: 1, uz: 0, hu: 30, hv: 1, top: 15 }]);
+    const town = spotTown([[0, 110]], sky);
+    let lines = 0;
+    let most = 0;
+    const counted: DirectorTown = { ...town, clearTo: (ex, ey, ez, px, py, pz) => (lines++, town.clearTo(ex, ey, ez, px, py, pz)) };
+    const eye = { x: 0, y: EYE, z: 0 };
+    const r = run(counted, { x: 0, z: 0, vx: 0, vz: 0, yaw: 0 }, () => spotView(eye));
+    r.until("appearance", 60);
+    lines = 0;
+    r.go(2, () => {
+      most = Math.max(most, lines);
+      lines = 0;
+    });
+    const c = r.d.stage.creature!;
+    const card = r.d.stage.card!;
+    return { c, card, behind: Math.hypot(card.x - c.x, card.z - c.z), state: r.d.state(), most };
+  };
+
+  it("stands 35 m behind it where nothing stands nearer, at its full size and light", () => {
+    const { behind, card, state, most } = glowWith(null);
+    expect(behind).toBeCloseTo(CARD_BEHIND, 6);
+    expect(state.cardBehind).toBeCloseTo(CARD_BEHIND, 6);
+    expect(card.scale).toBeCloseTo(1, 9);
+    expect(card.light).toBeCloseTo(1, 9);
+    // One line of sight a frame.
+    expect(most).toBe(1);
+  });
+
+  it("stands in front of a wall 12 m behind it, smaller as the eye sees it no larger, and dimmer: mist on the wall", () => {
+    const { behind, card, state, c } = glowWith(12);
+    expect(behind).toBeCloseTo(12 - CARD_MARGIN, 1);
+    expect(behind).toBeLessThan(12);
+    expect(state.cardBehind).toBeCloseTo(behind, 6);
+    // As large to the eye as at 35 m: its size in proportion to its distance from the eye.
+    const d = Math.hypot(c.x, c.z);
+    expect(card.scale).toBeCloseTo((d + behind) / (d + CARD_BEHIND), 6);
+    expect(card.light).toBeLessThan(1);
+    expect(card.light).toBeGreaterThan(CARD_DIM);
+  });
+
+  it("stands at its nearest, 3 m behind it, before a wall 2 m behind it, at its dimmest", () => {
+    const { behind, card } = glowWith(2);
+    expect(CARD_NEAREST).toBe(3);
+    expect(behind).toBeCloseTo(CARD_NEAREST, 6);
+    expect(card.light).toBeCloseTo(CARD_DIM, 9);
   });
 });
 

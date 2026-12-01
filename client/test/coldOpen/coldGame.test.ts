@@ -127,7 +127,7 @@ function scripted(at: Record<number, Beat[]> = {}) {
       inputs.push({ ...input });
       return at[frame++] ?? [];
     },
-    state: () => ({ phase: "walk", played: 0, appearances: 0, rung: null, distance: null, seen: false, sighted: false, unseenFor: 0, moved: 0, trigger: null, lullFor: 0, creature: null, card: 0, ahead: "facing", lastSeen: null, due: null, lookout: null }),
+    state: () => ({ phase: "walk", played: 0, appearances: 0, rung: null, distance: null, seen: false, sighted: false, unseenFor: 0, moved: 0, trigger: null, lullFor: 0, creature: null, card: 0, ahead: "facing", lastSeen: null, due: null, lookout: null, cardBehind: null }),
     force: () => "The omen, now.",
   };
   const heard: ColdBeat[] = [];
