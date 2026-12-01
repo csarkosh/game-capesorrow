@@ -9,7 +9,11 @@ describe("the title look", () => {
     expect(TITLE_LOOK.grades.length).toBe(0);
     expect(TITLE_LOOK.palette.highlights.r).toBeLessThanOrEqual(TITLE_LOOK.palette.highlights.g);
   });
+  it("wears its palette on the low tier too, where no post chain would lay it on", () => {
+    expect(TITLE_LOOK.paletteOnLow).toBe(true);
+  });
   it("leaves the game's look alone", () => {
+    expect(PORTASHTON_LOOK.paletteOnLow).toBeUndefined();
     expect(PORTASHTON_LOOK.glow).toBeUndefined();
     expect(PORTASHTON_LOOK.grades!.length).toBeGreaterThan(0);
     expect(PORTASHTON_LOOK.palette?.keepWarm).toBeUndefined();

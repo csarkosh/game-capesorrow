@@ -70,6 +70,8 @@ export const TITLE_LOOK: GameLook = gameLook({
   weather: WEATHER,
   grades: [],
   palette: PALETTE,
+  // The low tier has no post chain to lay the palette on: there it is worn in the materials' grade, so the scene is the title's teal on every tier.
+  paletteOnLow: true,
   finish: FINISH,
   glow: GLOW,
   water: WATER,
