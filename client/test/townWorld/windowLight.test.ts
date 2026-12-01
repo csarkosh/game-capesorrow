@@ -85,7 +85,7 @@ describe("the film's window light", () => {
     expect(src).toContain("opts: { windowLight?: WindowLight; look?: Partial<GameLook> }");
     expect(src).toContain("opts.look ?? PORTASHTON_LOOK");
     expect(src).not.toMatch(/litGainAt\((hour|shownHour)\)/);
-    // The town's glow at the build and at each frame, the people's lamps and their arms' lamps, and the HUD's gain.
-    expect(src.match(/litGainAt\((hour|shownHour), look\)/g)).toHaveLength(5);
+    // The town's glow at the build and at each frame, the people's lamps and their arms' lamps, the HUD's gain, and the light laid on the water.
+    expect(src.match(/litGainAt\((hour|shownHour), look\)/g)).toHaveLength(6);
   });
 });

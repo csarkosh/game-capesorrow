@@ -51,7 +51,7 @@ const FADE_FROM = 200;
 /** A streak is not laid when the eye is nearer than this to its lamp, or when its length is under this. */
 const NEAR = 5;
 const SHORTEST = 1.5;
-const LONGEST = 70;
+const LONGEST = 160;
 /** How far from the quay a lamp may stand to throw a streak: the front street's and the quay's, not the town's. */
 const QUAY_REACH = 40;
 /** How wide a lamp's streak is, and how much wider a lit front's, at the bright end. */

@@ -3,7 +3,7 @@
    on the quad says its alpha: the sheet is a column of dashes, each its own width (a hash of its number along the column) and the column wider toward the lamp (the ripples spread it
    more where it is far), fading toward the foot. The two sections are spliced before the lights (the alpha) and before the composition (the colour, which is the lamp's, not a
    lit surface's), cut at the line of dashes below. */
-let stX=abs(input.vStreak.x)/(0.3+0.7*clamp(input.vStreak.y,0.0,1.0));
+let stX=abs(input.vStreak.x)/(0.2+0.8*clamp(input.vStreak.y,0.0,1.0));
 let stS=clamp(input.vStreak.y,0.0,1.0);
 let stU=stS*input.vStreak.z*0.9+input.vStreak.w*0.35;
 let stI=floor(stU);
