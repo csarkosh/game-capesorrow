@@ -6,11 +6,11 @@ import type { PointerHold } from "../../src/game/opening/opening.js";
 import { CATCH_BLACK_MS, CATCH_STRIKE_MS, createCatch, prefersReducedMotion } from "../../src/game/coldOpen/coldCatch.js";
 import { createColdOpen, type ColdOpenHooks } from "../../src/game/coldOpen/coldOpen.js";
 import { EMPTY_GAME } from "../../src/game.js";
-import { COLD_OPEN_COMMANDS, answerColdOpen, coldSkipAsked, sayColdOpen } from "../../src/game/coldOpen/coldOpenCommand.js";
+import { COLD_LOOK_NAMES, COLD_OPEN_COMMANDS, answerColdOpen, coldSkipAsked, sayColdOpen } from "../../src/game/coldOpen/coldOpenCommand.js";
 import { createHandOff, type HandOffOpening } from "../../src/game/coldOpen/handOff.js";
 import { SEEN_NAME, createSeenFlag, seenKey } from "../../src/game/coldOpen/seenFlag.js";
 import { CARD_FADE_MS, createTitleCard, type TitleCard } from "../../src/game/coldOpen/titleCard.js";
-import { CLICK_TO_BEGIN, COLD_OPEN_DEV_ONLY, COLD_OPEN_NOT_IN_PARTY, COLD_SKIP_ON_ADDRESS, TITLE_LEAD, TITLE_NAME } from "../../src/game/words.js";
+import { CLICK_TO_BEGIN, COLD_OPEN_BAD_LOOK, COLD_OPEN_DEV_ONLY, COLD_OPEN_NOT_IN_PARTY, COLD_SKIP_ON_ADDRESS, TITLE_LEAD, TITLE_NAME } from "../../src/game/words.js";
 
 /**
  * The cold open's page side: the flag that says it has been seen, the getter's choice of game, the catch, and the hand-off to
@@ -413,6 +413,8 @@ function controller(opts: { party?: boolean; storage?: Storage | null; skip?: { 
   const made: HandOffOpening[] = [];
   const pointers: ReturnType<typeof fakePointer>[] = [];
   const party = { on: opts.party ?? false };
+  /** The look each made game was asked for (undefined: none). */
+  const made_: (string | undefined)[] = [];
   /** Whether the scene's bare chrome (the corner buttons hidden) is on, and every change of it. */
   const bare = { on: false, changes: [] as boolean[] };
   const cold = createColdOpen<string>({
@@ -427,9 +429,10 @@ function controller(opts: { party?: boolean; storage?: Storage | null; skip?: { 
       },
     },
     flag: createSeenFlag(opts.storage ?? null),
-    cold: (h) => {
+    cold: (h, look) => {
       hooks = h;
-      return "cold";
+      made_.push(look);
+      return look === undefined ? "cold" : `cold:${look}`;
     },
     detective: "detective",
     party: () => party.on,
@@ -444,7 +447,7 @@ function controller(opts: { party?: boolean; storage?: Storage | null; skip?: { 
     restart: () => log.push("restart"),
     later: (fn) => void timers.later(0, fn),
   });
-  return { cold, log, timers, party, made, pointers, bare, hooks: () => hooks as ColdOpenHooks };
+  return { cold, log, timers, party, made, madeLooks: made_, pointers, bare, hooks: () => hooks as ColdOpenHooks };
 }
 
 describe("the getter's choice of game", () => {
@@ -1015,6 +1018,59 @@ describe("the console's coldopen", () => {
     const party = controller({ party: true });
     expect(party.cold.replay()).toBe(COLD_OPEN_NOT_IN_PARTY);
     expect(party.cold.game()).toBe("detective");
+  });
+
+  it("takes one optional argument, a named look: refused with the line that lists them for any other, accepted for each", () => {
+    const spec = COLD_OPEN_COMMANDS.find((c) => c.name === "coldopen")!;
+    expect(spec.validate([])).toBeNull();
+    for (const name of COLD_LOOK_NAMES) {
+      expect(spec.validate([name])).toBeNull();
+      expect(COLD_OPEN_BAD_LOOK).toContain(name);
+    }
+    expect(spec.validate(["wet"])).toBe(COLD_OPEN_BAD_LOOK);
+    expect(spec.validate(["plain", "dry"])).toBe(COLD_OPEN_BAD_LOOK);
+    expect(spec.scriptValue?.(["plain"])).toBe(spec.defaultValue);
+    // The other three words take none.
+    for (const name of ["coldstate", "coldnext", "coldskip"]) expect(COLD_OPEN_COMMANDS.find((c) => c.name === name)!.validate(["plain"])).not.toBeNull();
+  });
+
+  it("is answered with the look asked for, refused with the line for another, and never reaches the page's answer when not allowed", () => {
+    const asked = vi.fn<(look?: string) => string | null>(() => null);
+    answerColdOpen(asked);
+    expect(sayColdOpen(true)).toBeNull();
+    expect(asked).toHaveBeenLastCalledWith();
+    expect(sayColdOpen(true, [])).toBeNull();
+    expect(asked).toHaveBeenLastCalledWith();
+    expect(sayColdOpen(true, ["plaindry"])).toBeNull();
+    expect(asked).toHaveBeenLastCalledWith("plaindry");
+    asked.mockClear();
+    expect(sayColdOpen(true, ["wet"])).toBe(COLD_OPEN_BAD_LOOK);
+    expect(sayColdOpen(false, ["plain"])).toBe(COLD_OPEN_DEV_ONLY);
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it("replays with the look asked for, and with none it is today's: a first Play passes none, and a replay's look does not outlast it", () => {
+    const { cold, madeLooks, timers } = controller();
+    // The built game is made once, at the start, with no look.
+    expect(madeLooks).toEqual([undefined]);
+    cold.played();
+    expect(cold.game()).toBe("cold");
+    expect(madeLooks).toEqual([undefined]);
+    expect(cold.replay("plain")).toBeNull();
+    expect(cold.game()).toBe("cold:plain");
+    timers.run();
+    expect(cold.replay("dry")).toBeNull();
+    expect(cold.game()).toBe("cold:dry");
+    expect(cold.replay()).toBeNull();
+    expect(cold.game()).toBe("cold");
+    expect(cold.replay("plaindry")).toBeNull();
+    expect(cold.game()).toBe("cold:plaindry");
+    // A Play after it is a first Play of its own: the built look.
+    cold.left();
+    cold.played();
+    expect(cold.game()).toBe("cold");
+    // Each look's game is made once, with no more asking than that.
+    expect(madeLooks).toEqual([undefined, "plain", "dry", "plaindry"]);
   });
 
   it("says so where no page answers it", () => {

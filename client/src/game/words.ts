@@ -70,6 +70,8 @@ export const REPLAY_OPENING = "Play the opening again";
 export const REPLAY_OPENING_QUEUED = "The opening plays on your next Play.";
 /** What the console's `coldopen` says where it does nothing: a public build without `?cmd=debug`, a party, and a page with no cold open to play. */
 export const COLD_OPEN_DEV_ONLY = "coldopen plays only in a development build, or with ?cmd=debug in the address.";
+/** What `coldopen` says to an argument that is no look's name: the names it takes (`COLD_LOOK_NAMES`). */
+export const COLD_OPEN_BAD_LOOK = "coldopen takes one look or none: plain, dry or plaindry.";
 export const COLD_OPEN_NOT_IN_PARTY = "The opening is never played in a party.";
 export const COLD_OPEN_NO_PAGE = "There is no opening to play here.";
 /** What `coldstate` and `coldnext` say where they do nothing: in a production build without `?cmd=debug`, and outside the opening. */

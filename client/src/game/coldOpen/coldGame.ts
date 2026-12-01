@@ -26,6 +26,7 @@ import type { ColdPageAudio } from "./coldPageAudio.js";
 import { coldSoundOf, gutterPlace } from "./coldSound.js";
 import { insideRooms } from "../../sim/inside/rooms.js";
 import type { ColdOpenHooks } from "./coldOpen.js";
+import type { ColdLookName } from "./coldOpenCommand.js";
 import { createColdOpenSide } from "./coldSide.js";
 import { directorTown } from "./coldTown.js";
 import { COLD_WALK, coldStart, createColdWorld } from "./coldWorld.js";
@@ -52,6 +53,36 @@ export const COLD_RAIN: LookRain = {
 /** The look the cold open is played in: the title's, with the scene's rain. */
 export const COLD_LOOK: GameLook = { ...TITLE_LOOK, rain: COLD_RAIN };
 
+/**
+ * The named looks for looking only (the console's `coldopen plain`, `dry`, `plaindry`; development or `?cmd=debug`), each derived from
+ * `COLD_LOOK`, since the engine reads a game's look once, when the game is made.
+ *
+ * - `plain`: the finishing treatments off, so the picture can be judged for sharpness. The finish's grain, edge and bands at 0 (the line is
+ *   already 0); no `glow` (absent, the halation is the tier's own: high has the engine's, medium none: `GameLook.glow`), where the built
+ *   look's own halo round the lit windows is `COLD_LOOK.glow`; and no drops on the lens (`lens` 0, which multiplies the lens's strength by
+ *   nothing, and `lensFloor` 0, the engine's, which sets no least strength). The palette, the weather, the rain's streaks and splashes, the
+ *   water and the hour are `COLD_LOOK`'s.
+ * - `dry`: the weather's `rain` at 0 (the streets stay wet, the cloud stays), nothing else changed.
+ * - `plaindry`: both.
+ */
+const PLAIN_LOOK: GameLook = {
+  ...COLD_LOOK,
+  finish: { ...COLD_LOOK.finish, grain: 0, edge: 0, bands: 0 },
+  glow: undefined,
+  rain: { ...COLD_RAIN, lens: 0, lensFloor: 0 },
+};
+const DRY_WEATHER = { ...COLD_LOOK.weather, rain: 0 };
+export const COLD_LOOKS: Readonly<Record<ColdLookName, GameLook>> = {
+  plain: PLAIN_LOOK,
+  dry: { ...COLD_LOOK, weather: DRY_WEATHER },
+  plaindry: { ...PLAIN_LOOK, weather: DRY_WEATHER },
+};
+
+/** The name of the look a cold-open game was made with, for the measuring hook: `built` is `COLD_LOOK`. */
+export function coldLookNameOf(look: GameLook): ColdLookName | "built" {
+  return (Object.keys(COLD_LOOKS) as ColdLookName[]).find((name) => COLD_LOOKS[name] === look) ?? "built";
+}
+
 /** The town's part as the cold open asks for it: the title's windows and look, and no people outside or in the rooms. */
 export const COLD_TOWN: Parameters<typeof townPartsWith>[0] = { windowLight: TITLE_WINDOWS, look: TITLE_LOOK, people: false };
 
@@ -61,13 +92,14 @@ export function gutterOf(seed: number): { x: number; z: number } | null {
   return bar === undefined ? null : gutterPlace(bar);
 }
 
-export function coldOpenGame(hooks: ColdOpenHooks, page: ColdPageAudio | null = null): typeof EMPTY_GAME {
+/** The cold open's game, in `look` (`COLD_LOOK` unless the console's `coldopen` asked for a named one of `COLD_LOOKS`). */
+export function coldOpenGame(hooks: ColdOpenHooks, page: ColdPageAudio | null = null, look: GameLook = COLD_LOOK): typeof EMPTY_GAME {
   const stage = emptyStage();
   /** Home's light's knob for the measuring hook, which the renderer part draws from: one for the game's life, as the stage is. */
   const light = homeLightKnob(TITLE_LOOK);
   return {
     ...EMPTY_GAME,
-    look: COLD_LOOK,
+    look,
     startOf: (seed) => coldStart(seed),
     renderer: walkRenderer(creaturePartsWith(townPartsWith(COLD_TOWN), stage, light)),
     audio: () => createAmbientAudio(coldGameSound),
@@ -79,6 +111,7 @@ export function coldOpenGame(hooks: ColdOpenHooks, page: ColdPageAudio | null = 
           coldSoundCues(host.ambient, page),
         ],
         light,
+        look: coldLookNameOf(look),
         page,
         gutter: () => gutterOf(host.seed),
       }),

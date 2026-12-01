@@ -20,6 +20,7 @@
  *   decides. The scene's side ends a scene a lobby appears in (`party`) with no catch and no flag, once the host plays again.
  */
 import { COLD_OPEN_NOT_IN_PARTY } from "../words.js";
+import type { ColdLookName } from "./coldOpenCommand.js";
 import type { ColdChrome } from "./coldChrome.js";
 import type { HandOffOpening } from "./handOff.js";
 import type { SeenFlag } from "./seenFlag.js";
@@ -38,8 +39,8 @@ export type ColdOpenHooks = {
 
 export type ColdOpenDeps<G> = {
   flag: SeenFlag;
-  /** The cold open's game, made once with the page's hooks. */
-  cold(hooks: ColdOpenHooks): G;
+  /** The cold open's game with the page's hooks: made once with no look (the scene as it is), and once for each named look a replay asks for. */
+  cold(hooks: ColdOpenHooks, look?: ColdLookName): G;
   /** The detective's game: play's. */
   detective: G;
   /** Whether this page is in a party (a host with followers, or a follower). */
@@ -68,8 +69,8 @@ export type ColdOpen<G> = {
   left(): void;
   /** The opening of the session the scene's end started, once; null at any other launch. */
   opening(): HandOffOpening | null;
-  /** The console's `coldopen`: null where it plays, else the line that says why not. */
-  replay(): string | null;
+  /** The console's `coldopen`, with the named look it was given (none: the scene as it is): null where it plays, else the line that says why not. */
+  replay(look?: ColdLookName): string | null;
   /**
    * What the Settings row "Play the opening again" shows: "seen" where the opening has been seen on this device, "queued" once the row has been
    * pressed (the next Play plays it), and null for a first-timer (nothing to replay, no skipping it) and in a party (which never plays it).
@@ -138,7 +139,7 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
     restart();
   };
 
-  const cold = deps.cold({
+  const hooks: ColdOpenHooks = {
     catchBegun: () => {
       asked = false;
       deps.flag.mark();
@@ -152,17 +153,32 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
     },     end,
     endBare,
     party: () => deps.party(),
-  });
+  };
+  const cold = deps.cold(hooks);
+  /** The games made for the named looks, each once, as asked. */
+  const looked = new Map<ColdLookName, G>();
+  /** The look the next launch of the cold open is made with: only a replay sets one, and any other start of the scene clears it. */
+  let look: ColdLookName | null = null;
+  const coldGame = (): G => {
+    if (look === null) return cold;
+    let made = looked.get(look);
+    if (made === undefined) {
+      made = deps.cold(hooks, look);
+      looked.set(look, made);
+    }
+    return made;
+  };
 
   return {
     game() {
       // The rule: a party is answered with the detective's game and leaves the cold open owed to no one, so it never consumes the scene nor
       // triggers it later, and the next Play alone, once the party is left, is the one that decides whether it plays.
       if (due && deps.party()) due = false;
-      return due ? cold : deps.detective;
+      return due ? coldGame() : deps.detective;
     },
     played() {
       ending = false;
+      look = null;
       // `coldskip` wins over the Settings row's queued replay (the row's clear of the flag, and `asked`, stand: the next Play without the
       // switch plays the opening), and does not touch `coldopen` typed in a session, which is `replay`.
       due = !deps.party() && !deps.flag.seen() && deps.skip?.() !== true;
@@ -195,10 +211,11 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
       deps.flag.clear();
       asked = true;
     },
-    replay() {
+    replay(asked) {
       if (deps.party()) return COLD_OPEN_NOT_IN_PARTY;
       letGo();
       ending = false;
+      look = asked ?? null;
       due = true;
       restart();
       return null;

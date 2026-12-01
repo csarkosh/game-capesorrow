@@ -32,7 +32,7 @@ import { resetHand } from "../hand/handSwitch.js";
 import { resetWatch } from "../hand/watchSeen.js";
 import type { GameSoundApi } from "../sound.js";
 import { createCatch, prefersReducedMotion } from "./coldCatch.js";
-import { coldDebug, installColdDebug } from "./coldDebug.js";
+import { coldDebug, installColdDebug, type ColdSeenLook } from "./coldDebug.js";
 import type { ColdBeat, ColdBeatListener } from "./coldCues.js";
 import type { ColdPageAudio } from "./coldPageAudio.js";
 import { createRenderQueue } from "./coldQueue.js";
@@ -66,6 +66,8 @@ export type ColdScene = {
   listeners: readonly ColdBeatListener[];
   /** Home's light's knob, shared with the renderer part (`creatureParts.ts`), for the measuring hook's `light`. */
   light?: HomeLightKnob;
+  /** Which look the scene was made with, for the measuring hook (absent: the built one). */
+  look?: ColdSeenLook;
   /** The page's own audio, which outlives the session: the title card's fall, and the measuring hook's stream. */
   page?: ColdPageAudio | null;
   /** Where the gutter runs (the bar's downpipe), or null where the town has no bar. */
@@ -175,6 +177,7 @@ export function createColdOpenSide(
           eye: () => eye,
           home: () => homeFor(host.seed)?.porch ?? null,
           route: () => routeOf(host.seed),
+          look: () => scene.look ?? "built",
           ...(scene.light === undefined ? {} : { light: (values?: Partial<HomeLightValues>) => homeLight(scene.light!, values) }),
           ...(sound === null ? {} : { mix: (values?: Partial<ColdMix>) => sound.coldMix(values), audio: () => page?.stream(sound.coldMaster()) ?? null }),
         }),

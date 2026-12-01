@@ -72,6 +72,12 @@ describe("the cold open's measuring hook", () => {
     expect(stateLine(s)).toContain("withdrawing");
   });
 
+  it("says which look the running scene was made with: built unless the source says another", () => {
+    const base = { director: () => createDirector(fixtureTown(), DIRECTOR), player: () => ({ x: 0, y: 0, z: 0, yaw: 0 }), eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null };
+    expect(coldDebug(base).state()!.look).toBe("built");
+    for (const look of ["plain", "dry", "plaindry"] as const) expect(coldDebug({ ...base, look: () => look }).state()!.look).toBe(look);
+  });
+
   it("brings the next beat as coldnext does, returning its line", () => {
     const director = createDirector(fixtureTown(), DIRECTOR);
     const hook = coldDebug({ director: () => director, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null });

@@ -4,7 +4,7 @@
  * `coldstate` and `coldnext` are answered (a development build, or `?cmd=debug`). It draws nothing and changes nothing but what `next`
  * brings and what `light` is handed.
  *
- * - `state()`: the director's state as `coldstate` prints it (with the figure's fade, `fade`; whether the latest appearance arrived in view
+ * - `state()`: the director's state as `coldstate` prints it (with `look`, which look the scene was made with: `built`, `plain`, `dry` or `plaindry`; with the figure's fade, `fade`; whether the latest appearance arrived in view
  *   out of the murk, `inView`; and whether it withdrew, `withdrew`), with the player's place and facing, the eye, and home's light; every
  *   answer is a copy, so nothing a tool does reaches a record the scene moves. Null before the scene has a player.
  * - `next()`: what `coldnext` does (the next beat as soon as its rules let it), returning its line, with nothing shown on the screen.
@@ -23,6 +23,7 @@
  *   page's life; null before the bus is unlocked.
  */
 import type { ColdMix } from "./coldMix.js";
+import type { ColdLookName } from "./coldOpenCommand.js";
 import type { HomeLightRead } from "./creatureParts.js";
 import type { HomeLightValues } from "./glow.js";
 import { stateLine, type Director, type DirectorState } from "./director.js";
@@ -33,7 +34,10 @@ export const COLD_DEBUG_GLOBAL = "__portAshtonCold";
 type Point = { x: number; y: number; z: number };
 
 /** The cold open as a tool reads it. */
-export type ColdSeen = DirectorState & { player: Point & { yaw: number }; eye: Point; home: Point | null };
+/** Which look the running scene was made with: `built` is the scene's own (`COLD_LOOK`), the rest the console's named looks for looking. */
+export type ColdSeenLook = ColdLookName | "built";
+
+export type ColdSeen = DirectorState & { player: Point & { yaw: number }; eye: Point; home: Point | null; look: ColdSeenLook };
 
 export type ColdDebug = {
   state(): ColdSeen | null;
@@ -50,6 +54,8 @@ export type ColdDebugSource = {
   player(): (Point & { yaw: number }) | null;
   eye(): Point;
   home(): Point | null;
+  /** Which look the scene was made with (absent: the built one). */
+  look?(): ColdSeenLook;
   /** The way home on foot as the route's flat list of x and z, or null where there is no home. */
   route(): readonly number[] | null;
   /** Home's light's knob, read or set (`homeLight`); absent where the scene has none. */
@@ -68,7 +74,7 @@ export function coldDebug(source: ColdDebugSource): ColdDebug {
       if (d === null || p === null) return null;
       const e = source.eye();
       const h = source.home();
-      return { ...d.state(), player: { x: p.x, y: p.y, z: p.z, yaw: p.yaw }, eye: { x: e.x, y: e.y, z: e.z }, home: h === null ? null : { x: h.x, y: h.y, z: h.z } };
+      return { ...d.state(), player: { x: p.x, y: p.y, z: p.z, yaw: p.yaw }, eye: { x: e.x, y: e.y, z: e.z }, home: h === null ? null : { x: h.x, y: h.y, z: h.z }, look: source.look?.() ?? "built" };
     },
     next() {
       const d = source.director();

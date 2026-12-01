@@ -1492,7 +1492,11 @@ the same town. The code is `client/src/game/coldOpen/`.
   until `light` is handed values.
 - **The console's `coldopen`** plays it again, alone, whether or not it was seen, in a development build or under
   `?cmd=debug` (`coldOpenCommand.ts`, answered by `walkSide` in every session). It is never written to the address, and
-  one written there by hand is ignored: it is answered only once the session has had a frame.
+  one written there by hand is ignored: it is answered only once the session has had a frame. It takes one optional
+  argument, a named look for looking only (`coldopen plain`, `dry` or `plaindry`: `COLD_LOOKS` in `coldGame.ts`), since
+  the engine reads a game's look once, when the game is made: `plain` is the picture without its finish's grain, edge and
+  bands, its own glow and the drops on the lens, `dry` the weather's rain at 0, `plaindry` both. The replay's game is made
+  with that look, a first Play's and the Settings replay never are, and `__portAshtonCold.state().look` says which.
 
 ## Hosting
 

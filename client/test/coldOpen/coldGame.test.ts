@@ -7,7 +7,7 @@ import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import { addPlayer } from "@csarkosh/engine/sim/tick";
 import type { InputCommand } from "@csarkosh/engine/sim/core";
 import { EMPTY_GAME, WALK_SIDE } from "../../src/game.js";
-import { COLD_LOOK, COLD_RAIN, COLD_TOWN, coldOpenGame } from "../../src/game/coldOpen/coldGame.js";
+import { COLD_LOOK, COLD_LOOKS, COLD_RAIN, COLD_TOWN, coldOpenGame } from "../../src/game/coldOpen/coldGame.js";
 import { PARTY_WAIT_MS, createColdOpenSide } from "../../src/game/coldOpen/coldSide.js";
 import { COLD_RULES, COLD_WALK, coldStart, createColdWorld } from "../../src/game/coldOpen/coldWorld.js";
 import { CATCH_BLACK_MS, CATCH_STRIKE_MS } from "../../src/game/coldOpen/coldCatch.js";
@@ -16,7 +16,7 @@ import type { Beat, Director, DirectorInput } from "../../src/game/coldOpen/dire
 import { homeFor } from "../../src/game/coldOpen/home.js";
 import { homeLightKnob } from "../../src/game/coldOpen/creatureParts.js";
 import { COLD_DEBUG_DEV_ONLY, COLD_OPEN_NOT_PLAYING } from "../../src/game/words.js";
-import { answerColdOpen } from "../../src/game/coldOpen/coldOpenCommand.js";
+import { answerColdOpen, COLD_LOOK_NAMES } from "../../src/game/coldOpen/coldOpenCommand.js";
 import { HAND_SWITCH } from "../../src/game/hand/handSwitch.js";
 import { WATCH_SEEN } from "../../src/game/hand/watchSeen.js";
 import { WALK } from "../../src/net.js";
@@ -168,6 +168,62 @@ function scripted(at: Record<number, Beat[]> = {}) {
 const state = (tick: number, players: Map<number, Walker> = new Map()): WalkState => ({ tick, players, nextEntityId: 1, rngSeed: 1, cars: [] });
 const walker = (): Walker => ({ id: 1, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), inside: newInside() });
 
+describe("the named looks for looking", () => {
+  const differing = (look: typeof COLD_LOOK): string[] => (Object.keys(COLD_LOOK) as (keyof typeof COLD_LOOK)[]).filter((k) => look[k] !== COLD_LOOK[k]).sort();
+
+  it("are plain, dry and plaindry, each derived from the built look", () => {
+    expect(Object.keys(COLD_LOOKS).sort()).toEqual([...COLD_LOOK_NAMES].sort());
+    expect([...COLD_LOOK_NAMES].sort()).toEqual(["dry", "plain", "plaindry"]);
+  });
+
+  it("plain: finish grain, edge and bands at none (the line already none), no glow of its own, no drops on the lens; the rest the built look's", () => {
+    const plain = COLD_LOOKS.plain;
+    expect(differing(plain)).toEqual(["finish", "glow", "rain"]);
+    expect(COLD_LOOK.finish.line).toBe(0);
+    expect(plain.finish).toEqual({ ...COLD_LOOK.finish, grain: 0, edge: 0, bands: 0 });
+    expect(plain.glow).toBeUndefined();
+    expect(COLD_LOOK.glow).toBeDefined();
+    expect(plain.rain).toEqual({ ...COLD_LOOK.rain, lens: 0, lensFloor: 0 });
+    expect(plain.weather).toBe(COLD_LOOK.weather);
+    expect(plain.palette).toBe(COLD_LOOK.palette);
+    expect(plain.water).toBe(COLD_LOOK.water);
+    expect(plain.hour).toBe(COLD_LOOK.hour);
+    // The rain's streaks and splashes are the built look's.
+    expect(plain.rain?.splashes).toBe(COLD_RAIN.splashes);
+    expect(plain.rain?.alpha).toBe(COLD_RAIN.alpha);
+  });
+
+  it("dry: the weather's rain at 0, everything else the built look's (wet streets, the cloud)", () => {
+    const dry = COLD_LOOKS.dry;
+    expect(differing(dry)).toEqual(["weather"]);
+    expect(dry.weather).toEqual({ ...COLD_LOOK.weather, rain: 0 });
+    expect(COLD_LOOK.weather.rain).toBeGreaterThan(0);
+    expect(dry.weather.wetness).toBe(COLD_LOOK.weather.wetness);
+    expect(dry.weather.cloudCover).toBe(COLD_LOOK.weather.cloudCover);
+  });
+
+  it("plaindry: both", () => {
+    const both = COLD_LOOKS.plaindry;
+    expect(differing(both)).toEqual(["finish", "glow", "rain", "weather"]);
+    expect(both.finish).toEqual(COLD_LOOKS.plain.finish);
+    expect(both.glow).toBeUndefined();
+    expect(both.rain).toEqual(COLD_LOOKS.plain.rain);
+    expect(both.weather).toEqual(COLD_LOOKS.dry.weather);
+  });
+
+  it("are the game's look only when asked: coldOpenGame() has COLD_LOOK, and a look given is the one it has", () => {
+    expect(coldOpenGame(hooks()).look).toBe(COLD_LOOK);
+    expect(coldOpenGame(hooks(), null).look).toBe(COLD_LOOK);
+    for (const name of COLD_LOOK_NAMES) expect(coldOpenGame(hooks(), null, COLD_LOOKS[name]).look).toBe(COLD_LOOKS[name]);
+  });
+
+  it("are reached by no other game: the title film and the street film keep the title's look, the detective's game has its own", () => {
+    expect(EMPTY_GAME.look).not.toBe(COLD_LOOKS.plain);
+    expect(code("film/titleFilm.ts")).not.toContain("COLD_LOOKS");
+    expect(code("game.ts")).not.toContain("COLD_LOOKS");
+  });
+});
+
 describe("the console's coldopen in a session", () => {
   afterEach(() => answerColdOpen(null));
 
@@ -185,6 +241,19 @@ describe("the console's coldopen in a session", () => {
       expect(asked).toHaveBeenCalledTimes(1);
       side.dispose();
     }
+  });
+
+  it("hands the word's argument to the page's answer", () => {
+    const asked = vi.fn<(look?: string) => string | null>(() => null);
+    answerColdOpen(asked);
+    const { host } = fakeHost();
+    const side = EMPTY_GAME.side(host as never);
+    side.beforeSync(undefined as never, state(0), 0, 0);
+    expect(side.applyOwnView("coldopen", ["plain"])).toBe(true);
+    expect(asked).toHaveBeenLastCalledWith("plain");
+    expect(side.applyOwnView("coldopen", [])).toBe(true);
+    expect(asked).toHaveBeenLastCalledWith();
+    side.dispose();
   });
 });
 
