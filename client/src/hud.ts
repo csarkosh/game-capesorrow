@@ -41,7 +41,7 @@ const STYLE = `
   border: 1px solid rgba(255, 255, 255, 0.45); border-bottom-width: 2px; border-radius: 4px;
   font-family: ui-monospace, monospace; font-size: 12px; letter-spacing: 0.04em;
 }
-/* The map button, under the lamp's hint at the same gap as the Pause button is under the mute (10 px): the watch's switch, lit with the same yellow ring while the watch is on. It is a button on every screen: on a touch screen it stands over the touch layer's own lamp button. */
+/* The map button, under the lamp's hint at the same gap as the Pause button is under the mute (10 px): the watch's switch, lit with the same yellow ring while the watch is on. It is a button on every screen: on a touch screen (the class tap) it stands over the touch layer's own lamp button. */
 .walk-hud .mapbtn {
   position: absolute; left: calc(14px + env(safe-area-inset-left, 0px)); bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   display: none; align-items: center; gap: 8px; padding: 6px 10px 6px 8px; pointer-events: auto; cursor: pointer;
@@ -53,7 +53,17 @@ const STYLE = `
 .walk-hud .mapbtn:hover, .walk-hud .mapbtn:focus-visible { opacity: 1; }
 .walk-hud .mapbtn:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.7); outline-offset: 3px; }
 .walk-hud .mapbtn svg { width: 22px; height: 22px; display: block; }
-.walk-hud .mapbtn.touch { bottom: calc(208px + env(safe-area-inset-bottom, 0px)); }
+/* On a touch screen it is drawn as the touch layer's own buttons are (the engine's touchControls.ts: a 44 px round icon, no key) and stands over its lamp button (44 px tall at 154 px from the bottom) at the same 10 px gap. Never the class "touch": that is the touch layer's own full-screen root, and its rules would stretch the button over the screen. */
+.walk-hud .mapbtn.tap {
+  bottom: calc(208px + env(safe-area-inset-bottom, 0px));
+  justify-content: center; width: 44px; height: 44px; box-sizing: border-box; padding: 0; border-radius: 50%;
+  backdrop-filter: blur(4px); touch-action: manipulation; -webkit-user-select: none; user-select: none;
+  transition: opacity 120ms ease-out, transform 80ms ease-out, background 80ms ease-out, box-shadow 300ms ease-out;
+}
+.walk-hud .mapbtn.tap .key { display: none; }
+.walk-hud .mapbtn.tap:hover { opacity: 0.35; }
+.walk-hud .mapbtn.tap.lit, .walk-hud .mapbtn.tap.lit:hover { opacity: 1; }
+.walk-hud .mapbtn.tap:active { opacity: 1; transform: scale(0.92); background: rgba(255, 255, 255, 0.18); }
 /* The Pause button, for a keyboard: the bars and the key that pauses, at the top left corner where the touch layer's own Pause sits; the page's mute sits over it. As faint as the lamp's hint, up under the pointer and on focus, and pressed it pauses as the key does. Hidden by default. */
 .walk-hud .pause {
   /* Under the mute button, 44px tall at 14px from the corner. */
@@ -248,7 +258,7 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
         // The map button is there while there is a player to wear the watch; lit while the watch is on; on a touch screen it stands over the touch layer's lamp button.
         controls.mapBtn.classList.toggle("shown", frame !== null);
         controls.mapBtn.classList.toggle("lit", WATCH_SEEN.on);
-        controls.mapBtn.classList.toggle("touch", frame?.touch === true);
+        controls.mapBtn.classList.toggle("tap", frame?.touch === true);
       }
     },
     setDark(dark) {
