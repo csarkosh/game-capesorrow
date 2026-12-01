@@ -21,9 +21,9 @@ import {
   addAt,
   auditionPage,
   breathAt,
+  mixPeak,
   parseColdArgs,
   rainStandIn,
-  softCeiling,
   stepTimes,
 } from './lib/coldSoundsTool.mjs';
 import { centroidHz, peakDb, rmsDbOf } from './lib/measure.mjs';
@@ -61,7 +61,7 @@ const { MOTIF_CUT } = await load('motifSound.ts');
 const R = args.rate;
 const FEET = ['left', 'right'];
 /** The five creaks, far to near: the omen's and the ladder of appearances (110, 80, 60 and 45 m). */
-const CREAK_DISTANCES = [MOCK.omenDistance, 110, 80, 60, 45];
+const CREAK_DISTANCES = [MOCK.omenDistance, ...MOCK.distances, 45];
 
 // ---- What each instrument costs at 48 kHz: the first render (as a page pays it while the scene loads) and the best of three after.
 const timings = [];
@@ -77,8 +77,8 @@ function time(name, what, fn) {
   }
   timings.push({ name, what, first, best });
 }
-time('steps', `${STEP_VARIANTS} variants x 2 feet at one weight`, () => {
-  for (let v = 0; v < STEP_VARIANTS; v++) for (const foot of FEET) renderStep({ variant: v, foot, weight: 1 }, 48000);
+time('steps', `${STEP_VARIANTS} variants x 2 feet x the walk's and the sprint's weight`, () => {
+  for (let v = 0; v < STEP_VARIANTS; v++) for (const foot of FEET) for (const weight of [0, 1]) renderStep({ variant: v, foot, weight }, 48000);
 });
 time('echo', 'the impulse response', () => streetEchoIR(48000));
 time('breath settled', 'one loop', () => renderBreath('settled', 48000));
@@ -270,11 +270,16 @@ place(mix, hit, MOCK.cut, MOCK_LEVELS.hit);
 level('riser', riser, MOCK_LEVELS.riser);
 level('hit', hit, MOCK_LEVELS.hit);
 
-softCeiling(mix.left);
-softCeiling(mix.right);
+// No ceiling on the mix: every layer is under its own, and the sum must stay under 0.98 by its levels alone.
+const peak = mixPeak([mix.left, mix.right]);
+if (peak >= 0.98) {
+  console.error(`the mock's sum peaks at ${peak.toFixed(3)}: lower its levels (MOCK_LEVELS) rather than clip it`);
+  process.exit(1);
+}
 mix.left[mix.left.length - 1] = 0;
 mix.right[mix.right.length - 1] = 0;
 write('scene', mix);
+console.log(`  the mock has no ceiling of its own: its sum peaks at ${peak.toFixed(3)} (${(20 * Math.log10(peak)).toFixed(1)} dBFS)`);
 console.log('\nThe mock\'s levels (each over its own sounding stretch, at its gain in the mix):');
 for (const l of levels) console.log(`  ${l.what.padEnd(34)} RMS ${l.rms.toFixed(1).padStart(6)} dBFS, peak ${l.peak.toFixed(1).padStart(6)} dBFS`);
 

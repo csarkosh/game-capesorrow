@@ -82,10 +82,10 @@ export const MOCK_LEVELS = Object.freeze({
   gutter: fromDb(-6),
   steps: fromDb(-7),
   breath: fromDb(-5),
-  creak: Object.freeze([fromDb(-6.9), fromDb(-6.4), fromDb(-4.8), fromDb(-2.4)]),
+  creak: Object.freeze([fromDb(-5.7), fromDb(-5.2), fromDb(-3.6), fromDb(-1.2)]),
   motif: 1,
   riser: fromDb(-6),
-  hit: fromDb(-0.5),
+  hit: 1,
 });
 
 /** Step times from `from` to before `to` at `cadence` steps a second, the first at `from`. */
@@ -118,13 +118,11 @@ export function addAt(bus, clip, at, rate, gain) {
   }
 }
 
-/** The mix's ceiling: unchanged up to 0.7, then bent toward 0.98 and never past it (as the instruments' own). */
-export function softCeiling(ch) {
-  const knee = 0.7, room = 0.979 - knee;
-  for (let i = 0; i < ch.length; i++) {
-    const a = Math.abs(ch[i]);
-    if (a > knee) ch[i] = Math.sign(ch[i]) * (knee + room * Math.tanh((a - knee) / room));
-  }
+/** The largest sample of a mix's channels: the mock has no ceiling of its own, so the tool refuses a mix that would reach 0.98. */
+export function mixPeak(channels) {
+  let p = 0;
+  for (const ch of channels) for (let i = 0; i < ch.length; i++) p = Math.max(p, Math.abs(ch[i]));
+  return p;
 }
 
 /** A small seeded generator (mulberry32). */

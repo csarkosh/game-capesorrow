@@ -9,7 +9,7 @@ import {
   parseColdArgs,
   rainStandIn,
   stepTimes,
-  softCeiling,
+  mixPeak,
 } from '../lib/coldSoundsTool.mjs';
 import { centroidHz, peakDb, rmsDb } from '../lib/measure.mjs';
 
@@ -85,14 +85,9 @@ describe('addAt', () => {
   });
 });
 
-describe('softCeiling', () => {
-  it('leaves what is under 0.7 and never passes 0.98', () => {
-    const ch = Float32Array.from([0.5, -0.6, 3, -3]);
-    softCeiling(ch);
-    expect(ch[0]).toBe(0.5);
-    expect(ch[1]).toBeCloseTo(-0.6, 6);
-    expect(ch[2]).toBeLessThan(0.98);
-    expect(ch[3]).toBeGreaterThan(-0.98);
+describe('mixPeak', () => {
+  it('is the largest sample of any channel, either sign', () => {
+    expect(mixPeak([Float32Array.from([0.1, -0.5]), Float32Array.from([0.3, 0.2])])).toBeCloseTo(0.5, 6);
   });
 });
 
