@@ -68,6 +68,8 @@ export function createTitleCard(container: HTMLElement, doc: Document = document
   title.append(lead, " ", name);
   const click = doc.createElement("p");
   click.className = "cold-card-click";
+  // Hidden by its opacity as well as empty while the card does not ask, so what reads the page reads what it shows.
+  click.style.opacity = "0";
   root.append(style, title, click);
   return {
     root,
@@ -79,10 +81,12 @@ export function createTitleCard(container: HTMLElement, doc: Document = document
     },
     askClick(on) {
       click.textContent = on ? CLICK_TO_BEGIN : "";
+      click.style.opacity = on ? "1" : "0";
       root.classList.toggle("asking", on);
     },
     fadeOut() {
       click.textContent = "";
+      click.style.opacity = "0";
       root.classList.remove("asking");
       root.style.pointerEvents = "none";
       root.style.transition = `opacity ${CARD_FADE_MS}ms ease`;
