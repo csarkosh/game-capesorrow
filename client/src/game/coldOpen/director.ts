@@ -16,8 +16,8 @@
  * - **The ladder follows what is seen**: each appearance stands nearer than the last stood when it was last seen, so one walked up on in
  *   sight has the rungs it passed taken off the ladder (the next comes at the first rung still nearer), and where not even the last rung is
  *   nearer, the ladder is done. A new appearance never stands within `SPOT_APART` of where the last stood.
- * - **The trigger**: the fifth appearance (or the ladder done), or `capAt` (1:50) whatever happened. Then, the next time it is unseen (once it has been seen,
- *   or at once past the cap), **the lull**; at the latest at `hardCapAt` (2:00), even under the player's eyes. As the lull begins it leaves
+ * - **The trigger**: the fifth appearance (or the ladder done, `"ladder"`), or `capAt` (1:50) whatever happened. Then, the next time it is unseen (once it has been seen,
+ *   or at once past the cap), **the lull**; at the latest at `hardCapAt` (1:56, so a catch by 2:00), even under the player's eyes. As the lull begins it leaves
  *   the stage (one in sight at the hard cap stands until it is out of sight, and then leaves).
  * - **The catch**: in the lull, when the player turns toward where it last stood, having faced away (`catchTurn`), or after `catchWait`
  *   (4 s). A player who comes within `nearest` (30 m) of it while it is seen is caught at once.
@@ -34,8 +34,9 @@
  *   the porch light is behind it), the last rung off the player's own line (down a side street, so it is lost before it is reached), and
  *   above all one in sight from one of the next crossings the player comes to, at a distance from that crossing nearest the rung. In a low
  *   town a ten-metre figure ahead is in sight from most of the street, so while nothing is free it waits for the player to look away; where
- *   nothing has been free for 3 s the distance may be `wideTolerance` off the rung, and for `wideAfter` (6 s) the bearing within `wideCone`
- *   (75°): to the side, down a side street, and still never behind and never in view. One placing tests at most `tests` spots for sight.
+ *   nothing has been free for 3 s the distance may be `wideTolerance` off the rung (the last rung's upward to `lastWidest`, 40 m),
+ *   and for `wideAfter` (6 s) the bearing within `wideCone` (75°): to the side, down a side street, and still never behind and never in
+ *   view. One placing tests at most `tests` spots for sight.
  * - **An appearance not yet seen** is kept between `max(nearest, rung × (1 − wideTolerance))` and its rung's widest (and nearer than the
  *   last sighting), within `wideCone` ahead: walked up on, it is moved before it can be first seen nearer than that.
  * - **Seen** is in the frame and not hidden by the buildings (the 2.5D test the town hands in, `blocked`), within `seenRange` of the eye:
@@ -66,7 +67,8 @@ export const DIRECTOR = Object.freeze({
   between: 10,
   cardFade: 1,
   capAt: 110,
-  hardCapAt: 120,
+  /** The lull under the player's eyes at the latest: with `catchWait`, caught by 2:00. */
+  hardCapAt: 116,
   /** How long it is unseen before the lull is taken to begin: a turn away, not a flicker. */
   lullAfterUnseen: 0.5,
   catchWait: 4,
@@ -75,6 +77,8 @@ export const DIRECTOR = Object.freeze({
   /** How far from a rung a spot may be, as a share of it; and as far as it may be when nothing nearer the rung is free. */
   tolerance: 0.15,
   wideTolerance: 0.35,
+  /** The furthest the last rung is placed where it widens (upward only), metres: clear of the rung before it. */
+  lastWidest: 40,
   /** How much a spot is favoured for lying near the line from the player to home, where home lies in the cone: a score per cone's width off it. */
   homePull: 1,
   /** The last rung's spot is put back by `offLine` where it lies within `offLineBy` metres of the player's own line ahead. */
@@ -153,7 +157,8 @@ export type DirectorState = {
   sighted: boolean;
   unseenFor: number;
   moved: number;
-  trigger: "fifth" | "time" | null;
+  /** What armed the trigger: the fifth appearance, the ladder done with no rung left nearer than the last sighting, or the cap. */
+  trigger: "fifth" | "ladder" | "time" | null;
   lullFor: number;
   creature: Placed | null;
   card: number;
@@ -245,7 +250,7 @@ export function createDirector(
   let sighted = false;
   let unseenFor = 0;
   let moved = 0;
-  let trigger: "fifth" | "time" | null = null;
+  let trigger: "fifth" | "ladder" | "time" | null = null;
   let lullFor = 0;
   let turnedAway = false;
   let nextTry = 0;
@@ -296,7 +301,7 @@ export function createDirector(
     const want = tuning.ladder[r] as number;
     const tol = wide ? tuning.wideTolerance : tuning.tolerance;
     const low = r === last ? want : Math.max(want * (1 - tol), floorOf(r) + 2 * KEEP_MARGIN);
-    const high = Math.min(want * (1 + tol), lastSeen - 2 * KEEP_MARGIN);
+    const high = Math.min(r === last ? Math.min(want * (1 + tol), Math.max(want * (1 + tuning.tolerance), tuning.lastWidest)) : want * (1 + tol), lastSeen - 2 * KEEP_MARGIN);
     return [low, high];
   };
 
@@ -472,7 +477,7 @@ export function createDirector(
     while (next <= last && !open(next)) next++;
     if (next > last) {
       phase = "armed";
-      trigger = "fifth";
+      trigger = "ladder";
       return;
     }
     appear(next, view);

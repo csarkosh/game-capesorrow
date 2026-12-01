@@ -4,7 +4,7 @@ import { crossingsAhead, directorTownOf } from "../../src/game/coldOpen/coldTown
 import { STREET } from "../../src/game/map/mapData.js";
 import { buildGraph } from "../../src/game/map/mapRoute.js";
 import {
-  CARD_BEHIND, DIRECTOR, createDirector, emptyStage, figureShows, pinholeView, type Beat, type Director, type DirectorTown, type DirectorView,
+  CARD_BEHIND, DIRECTOR, createDirector, emptyStage, figureShows, pinholeView, stateLine, type Beat, type Director, type DirectorTown, type DirectorView,
 } from "../../src/game/coldOpen/director.js";
 import { sightBlocked, skylineOf } from "../../src/game/coldOpen/skyline.js";
 import { FLAT, blocks, fixtureTown, gridGraph, spotView } from "./fixtureTown.js";
@@ -221,6 +221,29 @@ describe("where it stands", () => {
     expect(all[4]!.distance).toBeGreaterThanOrEqual(32);
     expect(all[4]!.distance).toBeLessThanOrEqual(37);
     expect(all[4]!.distance).toBeCloseTo(36, 6);
+  });
+
+  it("widens the fifth, where nothing 32 to 37 m off has been free for three seconds, upward to 40 m and no further", () => {
+    // The first four rungs straight ahead; for the fifth only spots off the line, one 40.6 m off and, in the second town, one 39 m off.
+    const fifthOf = (extra: readonly (readonly [number, number])[]) => {
+      const eye = { x: 0, y: EYE, z: 0 };
+      const r = run(spotTown([[0, 110], [0, 80], [0, 60], [0, 45], ...extra]), { x: 0, z: 0, vx: 0, vz: 0, yaw: 0 }, () => spotView(eye));
+      r.until("appearance", 60);
+      for (let k = 1; k < 4; k++) {
+        r.d.force();
+        r.until("appearance", 10);
+      }
+      expect(appearances(r).map((a) => a.n)).toEqual([1, 2, 3, 4]);
+      r.d.force();
+      const asked = r.t;
+      return { fifth: r.until("appearance", 8), asked };
+    };
+    expect(fifthOf([[-25, 32]]).fifth).toBeNull();
+    const { fifth, asked } = fifthOf([[-25, 32], [25, 30]]);
+    if (fifth?.kind !== "appearance") throw new Error("no fifth");
+    expect([fifth.n, fifth.x, fifth.z]).toEqual([5, 25, 30]);
+    expect(fifth.distance).toBeLessThanOrEqual(40);
+    expect(fifth.at - asked).toBeGreaterThanOrEqual(3);
   });
 
   it("puts the fifth off the player's own line where a spot allows, down a side street, so it must be lost before it can be reached", () => {
@@ -582,7 +605,10 @@ describe("the trigger and the catch, whatever the player does", () => {
     expect(r.beats.map((b) => b.kind)).toEqual(["omen", "lull", "catch"]);
   });
 
-  it("comes at 2:00 at the latest for a player who stares at it: the lull under their eyes, where it stands until it is out of sight, and the catch four seconds on", () => {
+  it("comes at 2:00 at the latest for a player who stares at it: the lull at 1:56 under their eyes, where it stands until it is out of sight, and the catch four seconds on", () => {
+    // The hard cap and the lull's wait together end by 2:00.
+    expect(DIRECTOR.hardCapAt).toBe(116);
+    expect(DIRECTOR.hardCapAt + DIRECTOR.catchWait).toBeLessThanOrEqual(120);
     const r = openRun({ x: 320, z: 40, vx: 0, vz: 0, yaw: 0 });
     r.until("appearance", 60);
     const c = { ...r.d.stage.creature! };
@@ -595,6 +621,36 @@ describe("the trigger and the catch, whatever the player does", () => {
     const caught = r.until("catch", 10);
     expect(caught!.at).toBeGreaterThanOrEqual(DIRECTOR.hardCapAt + DIRECTOR.catchWait - 0.1);
     expect(caught!.at).toBeLessThan(DIRECTOR.hardCapAt + DIRECTOR.catchWait + 0.1);
+    expect(caught!.at).toBeLessThan(120 + 0.1);
+  });
+
+  it("arms the trigger as the ladder's own, not the fifth's, where a player walked up on the fourth in sight and no rung is left nearer", () => {
+    // One street of spots straight ahead, at the first four rungs: forced on to the fourth, which the player then walks up on to 33 m.
+    const walk = { x: 0, z: 0, vx: 0, vz: 0, yaw: 0 };
+    const eye = { x: 0, y: EYE, z: 0 };
+    const view = spotView(eye);
+    const r = run(spotTown([[0, 110], [0, 80], [0, 60], [0, 45]]), walk, (w) => {
+      eye.x = w.x;
+      eye.z = w.z;
+      return view;
+    });
+    r.until("appearance", 60);
+    for (let k = 1; k < 4; k++) {
+      r.d.force();
+      r.until("appearance", 10);
+    }
+    expect(appearances(r).map((a) => a.n)).toEqual([1, 2, 3, 4]);
+    view.at = { x: 0, z: 45 };
+    walk.vz = 3;
+    while (45 - walk.z > 33) r.go(DT);
+    walk.vz = 0;
+    expect(r.d.state().seen).toBe(true);
+    view.at = null;
+    r.until("lull", 20);
+    const s = r.d.state();
+    expect(s).toMatchObject({ appearances: 4, trigger: "ladder" });
+    expect(stateLine(s)).toContain("trigger: ladder");
+    expect(appearances(r)).toHaveLength(4);
   });
 });
 

@@ -1,6 +1,7 @@
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
+import { SPRINT_SPEED, WALK_SPEED } from "@csarkosh/engine/sim/constants";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { directorTown } from "../../src/game/coldOpen/coldTown.js";
 import { DIRECTOR, createDirector, figureShows, pinholeView, type Beat } from "../../src/game/coldOpen/director.js";
@@ -8,74 +9,125 @@ import { homeFor, pointAlong } from "../../src/game/coldOpen/home.js";
 import { walkGround } from "../../src/sim/car/start.js";
 
 /**
- * The director on the game's own town: a player walks home from the bar's door along the route at a walk, looking where they go but for a
- * look back over the shoulder every eight seconds, and every appearance is placed by the rules (its rung, ahead, out of sight as it
- * arrives); the omen comes at 0:35, and the catch by 2:04 at most.
+ * The director on the game's own town, told where home is as the game tells it (`coldGame.ts`): players walk from the bar's door along
+ * the route home, and every appearance is placed by the rules (its rung, ahead, out of sight as it arrives); the omen comes at 0:35, and
+ * the catch by 2:00. Three walkers: one who looks back over the shoulder every eight seconds, one who never looks away, and one who, each
+ * time the creature is sighted, turns right round and sprints the other way for six seconds, then walks on the way they then face.
+ * The expectations are the design's shape (a catch by the cap, each appearance nearer, never seen under 30 m), not these walks' times;
+ * `COLD_WALK_TIMES=1` prints the times, at a stroll and at the game's own walk.
  */
 
 const SEED = 20261121;
 const DT = 1 / 30;
-const WALK = 1.4;
+/** A stroll, as the walks were first measured; the game's own walk is `WALK_SPEED`. */
+const STROLL = 1.4;
+/** How long the runner sprints back after each sighting, seconds. */
+const RUN_FOR = 6;
 
-function walkHome(forceEach: boolean, glance = true) {
+type Walker = "glance" | "stare" | "run";
+
+/** A point `along` metres along a route, carried on straight past its start for a negative `along` (back up the bar's street). */
+function along(pts: readonly number[], at: number): { x: number; z: number } {
+  if (at >= 0) return pointAlong(pts, at);
+  const dx = (pts[2] as number) - (pts[0] as number);
+  const dz = (pts[3] as number) - (pts[1] as number);
+  const l = Math.hypot(dx, dz) || 1;
+  return { x: (pts[0] as number) + (dx / l) * at, z: (pts[1] as number) + (dz / l) * at };
+}
+
+function walk(who: Walker, forceEach = false, speed = STROLL) {
   const ground = walkGround(SEED);
   const town = directorTown(SEED, ground);
   const home = homeFor(SEED)!;
-  const d = createDirector(town);
+  const d = createDirector(town, DIRECTOR, undefined, home.porch);
   const beats: (Beat & { at: number; px: number; pz: number; way: number; ok: boolean })[] = [];
   let t = 0;
-  let along = 0;
-  /** Per appearance: the distance at its first sighting and at its last; and every sighting nearer than 30 m. */
+  let at = 0;
+  /** The runner's way along the route (+1 toward home), and how long their sprint has left. */
+  let dir = 1;
+  let sprint = 0;
+  const reacted = new Set<number>();
+  /** Per appearance: the distance at its first sighting and at its last; every sighting nearer than 30 m; and the time it was in sight. */
   const first = new Map<number, number>();
   const last = new Map<number, number>();
   const tooNear: number[] = [];
+  let inSight = 0;
   while (t < 130 && !beats.some((b) => b.kind === "catch")) {
-    along += WALK * DT;
-    const p = pointAlong(home.route.pts, along);
-    const q = pointAlong(home.route.pts, along + 3);
-    // A look back over the shoulder for 2.5 s in every 8.
-    const yaw = Math.atan2(q.x - p.x, q.z - p.z) + (glance && t % 8 > 5.5 ? Math.PI : 0);
+    at += dir * (sprint > 0 ? SPRINT_SPEED : speed) * DT;
+    sprint -= DT;
+    const p = along(home.route.pts, at);
+    const q = along(home.route.pts, at + 3 * dir);
+    const way = Math.atan2(q.x - p.x, q.z - p.z);
+    // The glancer looks back over the shoulder for 2.5 s in every 8; the others look where they go.
+    const yaw = way + (who === "glance" && t % 8 > 5.5 ? Math.PI : 0);
     const view = pinholeView({ x: p.x, y: ground.heightAt(p.x, p.z) + 1.6, z: p.z }, yaw, 0, GAME_FOV, 16 / 9);
     t += DT;
     for (const b of d.step({ dt: DT, playing: true, x: p.x, z: p.z, yaw, view })) {
       const ok = b.kind !== "appearance" || !figureShows(town, view, b.x, b.y, b.z, false);
-      beats.push({ ...b, at: t, px: p.x, pz: p.z, way: Math.atan2(q.x - p.x, q.z - p.z), ok });
+      beats.push({ ...b, at: t, px: p.x, pz: p.z, way, ok });
     }
     const s = d.state();
     if (s.seen && s.distance !== null) {
+      inSight += DT;
       if (!first.has(s.appearances)) first.set(s.appearances, s.distance);
       last.set(s.appearances, s.distance);
       if (s.distance < 30) tooNear.push(s.distance);
+      // The runner: sighted, right round and away at a sprint.
+      if (who === "run" && !reacted.has(s.appearances)) {
+        reacted.add(s.appearances);
+        dir = -dir;
+        sprint = RUN_FOR;
+      }
     }
     if (forceEach && s.phase === "stalk" && !s.seen) d.force();
   }
-  return { beats, home, first, last, tooNear };
+  return { beats, home, first, last, tooNear, inSight, trigger: d.state().trigger };
+}
+
+const WHO: Record<Walker, string> = { glance: "glancing back every 8 s", stare: "never looking away", run: "running from each sighting" };
+
+/** One walk as the report tells it: each appearance, the lull and the catch, and the time in sight. */
+function told(who: Walker, w: ReturnType<typeof walk>): string {
+  const shown = w.beats.filter((b): b is Extract<Beat, { kind: "appearance" }> & (typeof w.beats)[number] => b.kind === "appearance");
+  const caught = w.beats.find((b) => b.kind === "catch");
+  const rows = shown.map((a) => `| ${a.n} | ${a.at.toFixed(1)} s | ${Math.round(a.distance)} m | ${w.first.has(a.n) ? `${Math.round(w.first.get(a.n)!)} m` : "never sighted"} |`);
+  return [
+    `${WHO[who]}:`,
+    "| Appearance | Came at | Placed at | First sighted at |",
+    "|---|---|---|---|",
+    ...rows,
+    `trigger ${w.trigger}; lull at ${w.beats.find((b) => b.kind === "lull")?.at.toFixed(1)} s; catch at ${caught?.at.toFixed(1)} s (${caught?.kind === "catch" ? caught.why : "none"}); in sight ${w.inSight.toFixed(1)} s in all`,
+  ].join("\n");
 }
 
 describe("the scene on the game's town", () => {
-  it("paces two walks home, one glancing back every eight seconds and one never looking away: ten seconds or more between appearances, each first seen at its rung's 0.65 or more and nearer than the last, never under 30 m", () => {
-    const told: string[] = [];
-    for (const glance of [true, false]) {
-      const { beats, first, last, tooNear } = walkHome(false, glance);
-      const shown = beats.filter((b): b is Extract<Beat, { kind: "appearance" }> & (typeof beats)[number] => b.kind === "appearance");
-      const caught = beats.find((b) => b.kind === "catch");
-      const who = glance ? "glancing back" : "never looking away";
-      told.push(`${who}: appearances at ${shown.map((a) => `${a.at.toFixed(1)} s (${Math.round(a.distance)} m, first seen ${first.has(a.n) ? `${Math.round(first.get(a.n)!)} m` : "never"})`).join(", ")}; lull at ${beats.find((b) => b.kind === "lull")?.at.toFixed(1)} s; catch at ${caught?.at.toFixed(1)} s (${caught?.kind === "catch" ? caught.why : ""})`);
-      expect(caught, who).toBeDefined();
-      expect(caught!.at, who).toBeLessThanOrEqual(DIRECTOR.hardCapAt + DIRECTOR.catchWait + 0.1);
-      for (let k = 1; k < shown.length; k++) expect(shown[k]!.at - shown[k - 1]!.at, `${who}, appearance ${k + 1}`).toBeGreaterThanOrEqual(DIRECTOR.between - 0.05);
-      for (const [n, d] of first) {
-        expect(d, `${who}, appearance ${n} first seen`).toBeGreaterThanOrEqual((DIRECTOR.ladder[n - 1] as number) * 0.65);
-        const before = [...last.keys()].filter((m) => m < n).sort((a, b) => b - a)[0];
-        if (before !== undefined) expect(d, `${who}, appearance ${n} against ${before}`).toBeLessThan(last.get(before)!);
+  it("paces three walks home (a glancer, a starer and a runner) to the design's shape: ten seconds or more between appearances, each first seen at its rung's 0.65 or more and nearer than the last, never under 30 m, and a catch by 2:00", () => {
+    const lines: string[] = [];
+    for (const speed of [STROLL, WALK_SPEED]) {
+      lines.push(`### At ${speed} m/s`);
+      for (const who of ["glance", "stare", "run"] as const) {
+        const w = walk(who, false, speed);
+        lines.push(told(who, w));
+        const shown = w.beats.filter((b): b is Extract<Beat, { kind: "appearance" }> & (typeof w.beats)[number] => b.kind === "appearance");
+        const caught = w.beats.find((b) => b.kind === "catch");
+        const name = `${WHO[who]} at ${speed} m/s`;
+        expect(caught, name).toBeDefined();
+        expect(caught!.at, name).toBeLessThanOrEqual(DIRECTOR.hardCapAt + DIRECTOR.catchWait + 0.1);
+        expect(caught!.at, name).toBeLessThanOrEqual(120.1);
+        for (let k = 1; k < shown.length; k++) expect(shown[k]!.at - shown[k - 1]!.at, `${name}, appearance ${k + 1}`).toBeGreaterThanOrEqual(DIRECTOR.between - 0.05);
+        for (const [n, d] of w.first) {
+          expect(d, `${name}, appearance ${n} first seen`).toBeGreaterThanOrEqual((DIRECTOR.ladder[n - 1] as number) * 0.65);
+          const before = [...w.last.keys()].filter((m) => m < n).sort((a, b) => b - a)[0];
+          if (before !== undefined) expect(d, `${name}, appearance ${n} against ${before}`).toBeLessThan(w.last.get(before)!);
+        }
+        expect(w.tooNear, name).toEqual([]);
       }
-      expect(tooNear, who).toEqual([]);
     }
-    if (process.env.COLD_WALK_TIMES) console.info(told.join("\n"));
+    if (process.env.COLD_WALK_TIMES) console.info(lines.join("\n\n"));
   }, timeLimit(240_000));
 
-  it("brings the omen at 0:35, the first appearance by 0:52, and the catch by 2:04, to a player who walks home", () => {
-    const { beats } = walkHome(false);
+  it("brings the omen at 0:35, the first appearance by 0:52, and the catch by 2:00, to a player who walks home", () => {
+    const { beats } = walk("glance");
     const at = (kind: Beat["kind"]) => beats.find((b) => b.kind === kind)?.at ?? NaN;
     expect(at("omen")).toBeCloseTo(DIRECTOR.omenAt, 0);
     expect(at("appearance")).toBeLessThanOrEqual(DIRECTOR.omenAt + DIRECTOR.firstAfterOmen + DIRECTOR.wideAfter + 1);
@@ -83,7 +135,7 @@ describe("the scene on the game's town", () => {
   }, timeLimit(240_000));
 
   it("places every appearance by the rules: at its rung, ahead within 40 degrees, out of sight as it arrives", () => {
-    const { beats } = walkHome(true);
+    const { beats } = walk("glance", true);
     const shown = beats.filter((b): b is Extract<Beat, { kind: "appearance" }> & (typeof beats)[number] => b.kind === "appearance");
     expect(shown.length).toBeGreaterThanOrEqual(3);
     for (const a of shown) {

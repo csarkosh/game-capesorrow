@@ -1256,14 +1256,15 @@ the same town. The code is `client/src/game/coldOpen/`.
   - **The beats:** the omen at 0:35; the first appearance ten seconds on. Once it has been seen and then unseen for 1.5 s
     it is gone: it leaves the stage at once, whether or not the next can be placed, so the second look finds nothing. The
     next appearance comes at the next rung (110, 80, 60, 45, 32 m, never under 30 m) when its rules allow, and no sooner
-    than 10 s after the last came. The trigger at the fifth or at 1:50; the lull the next time it is lost (at 2:00 at the
-    latest), when it leaves the stage; the catch when the player turns toward where it last stood, having faced away, or
+    than 10 s after the last came. The trigger at the fifth or at 1:50; the lull the next time it is lost (at 1:56 at the
+    latest, even under the player's eyes, so that its 4 s wait ends by 2:00), when it leaves the stage; the catch when the player turns toward where it last stood, having faced away, or
     after 4 s. A player who comes within 30 m of it while it is seen is caught at once.
   - **The ladder is what the player sees:** each appearance stands nearer than the last stood when it was last seen. One
     not yet seen is kept between its floor (its rung less 35 %, never under 30 m) and that last sighting: walked up on, it
     is moved unseen before it can be first seen nearer, or leaves the stage until it can be placed again. A player who
     walked up on one in sight has the rungs they passed taken off the ladder (the next comes at the first rung still
-    nearer), and where not even the last rung is, the ladder is done and the trigger is armed. A new appearance never stands
+    nearer), and where not even the last rung is, the ladder is done and the trigger is armed (as the ladder's, `trigger: "ladder"` in
+    `coldstate`, not the fifth's). A new appearance never stands
     on the spot the last one stood on.
   - **Never seen nearer than 30 m:** unseen and nearer than that, it leaves the stage in every phase; at a catch, one
     nearer than that is taken off the stage, so it is not drawn through the strike.
@@ -1275,7 +1276,7 @@ the same town. The code is `client/src/game/coldOpen/`.
     light stands behind it; heading away from home, home plays no part. The fifth (32 to 37 m, only ever further than its
     rung) is put off the player's own line where a spot allows, down a side street, so it must be lost before it is reached.
     In a low town a ten-metre figure ahead shows from most of the street, so it often waits for the player to look away;
-    after 3 s with nothing free the distance may be 35 % off its rung (the fifth's only upward), after 6 s the bearing
+    after 3 s with nothing free the distance may be 35 % off its rung (the fifth's only upward, to 40 m), after 6 s the bearing
     within 75 degrees. One placing tests at most 64 spots for sight. An appearance never seen that the player has turned or
     walked away from is moved ahead, unseen, without a beat.
   - **Seen** is in the frame and not hidden by the buildings, within 170 m: a 2.5D test (`skyline.ts`) of the line from the
