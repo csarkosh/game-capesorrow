@@ -1132,7 +1132,8 @@ second and a tritone, with no major triad in it. It is all code and no sample, i
 - `motifSound.ts`, the game's player: a variant rendered at the context's rate into an AudioBuffer once, then played
   through a gain into the bus's `scene`, beside the world, so the volume, the mute and `fadeWorld` reach it and no muffle
   or hush does. `gameSound` wears its `prepareMotif`, `motif` and `cutMotif`. A render takes a few hundred
-  milliseconds, so a scene prepares the variants it plays while it loads. No scene plays it yet.
+  milliseconds, so a scene prepares the variants it plays while it loads. The cold open plays it ("The cold open", the
+  beats).
 
 `node tools/audio/motif.mjs` renders every variant to 48 kHz 16-bit WAV files on the lab disk (`ENGINE_LAB`'s
 `sound/motif`, or `--out`), with `motif-sequence.wav`, the omen and the five appearances about 10 s apart, to be heard
@@ -1192,12 +1193,12 @@ settings that make it, and none of them changes play.
   coast, at an hour from the address: `street.html?shot=<id>&hour=<h>` (shots `twelfth`, `frances`, `thirteenth`,
   `underhill`; defaults `twelfth` and 18, the title's dusk). Every key is the ground's height plus a 2.4 m eye, over the engine's 2 m
   clearance.
-- **The creature in the street film** stands still far down the street, facing the camera (`src/film/creature.ts`): an
+- **The creature in the street film** stands still far down the street, facing the camera (`src/game/coldOpen/creature.ts`, shared with the cold open): an
   original figure about 9.9 m tall, thin, with a stoop, a lower left shoulder, arms that hang past its knees, a small head
   pushed forward and two shoulder blades standing up beside it, built as a few hundred triangles of tubes lofted through
   rings, and broad enough (1.3 m at the shoulders, limbs 0.35 m and more) to read as a shape 100 to 150 m off at the film's
   lens. The light that leads the eye to it is the film's own, since at dusk there is no glow of the sun's inland
-  (`src/film/streetStage.ts`): a glow card 35 m behind it down the street, facing the camera, its middle low over the street
+  (`src/film/streetStage.ts`, its shape and light in `src/game/coldOpen/glow.ts`, shared with the cold open): a glow card 35 m behind it down the street, facing the camera, its middle low over the street
   where the eye sees it behind the creature, fogged by its distance. Its light is a bell with a long faint tail brought to
   nothing at its rim, so it fades into the air at its top and sides: the film's grade holds a light over about 0.25 level,
   and a flat-topped falloff read on the rig's stills as a lit patch with a hard top. Beside it, off by default (it showed no
@@ -1208,7 +1209,8 @@ settings that make it, and none of them changes play.
   fog; the card lit only by itself), to light the lamp each frame, and to hand the town each frame's state without its cars,
   so the player's car parked at the camera on 12th St is not drawn. The address tunes them: `?at=<x>` (the creature's world
   x along the street), `?glow=<0..2>` (the card's strength, 0 none), `?tint=cold|amber`, `?pool=0|1` (the lamp). Play's part is
-  `townParts`, which none of this is, and no file outside `src/film/` imports one under it (`client/test/film/streetFilm.test.ts`).
+  `townParts`, which none of this is, and no file outside `src/film/` imports one under it; the creature's and its glow's own
+  files are reached only by the film and the cold open, never by play's game or play's town part (`client/test/film/streetFilm.test.ts`).
   The look digest folds in the shot, the hour, the creature's geometry, its place, every light setting and the card's and
   the lamp's shapes.
 - **The street film's take.** `npm run recording:take -- --film street [--shot <id>]
@@ -1233,16 +1235,45 @@ the same town. The code is `client/src/game/coldOpen/`.
 - **The game** (`coldGame.ts`) is the empty game in the title's look (18:00, rain), its town drawn with the title's red
   windows and no people (`townPartsWith({ ..., people: false })`: nobody outside or in the rooms, no walkers, so no
   captions and no murmur), and a side whose clock is held (`walkSide(host, true)`).
+- **Home** (`home.ts`): the house the walk heads to, chosen from each town's plan: an open house 180 to 420 m from the
+  bar's door along the streets, preferring one whose light is in sight from the start (the 2.5D test below), whose way is
+  nearest straight and whose length is nearest 280 m. Its porch light stands a metre out from the middle of its front, 2.4 m
+  up; the route there on foot is the map's (`planRoute`).
 - **The world and the wire** (`coldWorld.ts`): the walk's, with the walker started in the street at the bar's door, facing
-  along the bar's street the way the ground climbs; no car in the world; and no press acted on, so no car's door and no
-  building's door opens. The renderer's first build is centred there too (`startOf`). The world's worker still prepares
+  along the route home (toward its point 25 m on; a town with no house faces up the bar's street, the way the ground
+  climbs); no car in the world; and no press acted on, so no car's door and no building's door opens. The renderer's first build is centred there too (`startOf`). The world's worker still prepares
   the ground around the municipal building, which is downtown with the bar.
 - **The side** (`coldSide.ts`) has none of the detective's things: no hand, torch or watch (put down, and F and G not
   listened for), no map (so Tab opens none), no line at a door, no lamp, and the interact and lamp bits taken out of every command.
-- **The catch** (`coldCatch.ts`) writes the seen flag as it begins, so a player who quits before it sees the scene again,
-  then holds the player, goes black with a short sound, and ends the scene a second later. Until the creature's director
-  exists it begins after a minute of play (`PLACEHOLDER_CATCH_AFTER_S`, counted only while the controls are engaged). From
-  the catch on the side holds the frame, so no renderer is swapped under the black.
+- **The director** (`director.ts`), pure logic stepped by the side once a frame after the sync, with the player and the eye
+  as the camera has it (`cameraView`: the renderer's `project` on the canvas). Time is played time (the controls engaged).
+  - **The beats:** the omen at 0:35; the first appearance ten seconds on; each later appearance once it has been seen and
+    then unseen for 1.5 s, nearer each time (110, 80, 60, 45, 32 m, never under 30 m); the trigger at the fifth or at 1:50;
+    the lull the next time it is lost (at 2:00 at the latest); the catch when the player turns back toward it, or it is in
+    sight again, or after 4 s. A player who comes within 30 m of it while it is seen is caught at once.
+  - **Where it stands:** a spot of the street graph (`coldTown.ts`: nodes and points every 10 m on streets, roads and the
+    highway, never an alley or a stair), within 40 degrees of the way the player moves (faces, standing), never behind, out
+    of sight as it arrives (the frame widened, the figure fattened), and preferably in sight from one of the next crossings on
+    the player's way. In a low town a ten-metre figure ahead shows from most of the street, so it often waits for the player
+    to look away; after 3 s with nothing free the distance may be 35 % off its rung, after 6 s the bearing within 75 degrees.
+    An appearance never seen that the player has turned or walked away from is moved ahead, unseen, without a beat.
+  - **Seen** is in the frame and not hidden by the buildings, within 170 m: a 2.5D test (`skyline.ts`) of the line from the
+    eye to points of its body against the plan's footprints raised to their eaves, so its head shows over low roofs.
+  - **Its glow** stands 35 m behind it on the line from the eye, at the height the eye sees its middle against, facing the
+    eye, and fades in over a second at each appearance.
+  - Escapes end the same way: with no street ahead nothing is placed, and the cap brings the lull and the catch.
+- **The creature in play** (`creatureParts.ts`): the cold open's renderer part wraps its town's with the creature (one
+  mesh in its own frame, moved and turned each frame), its glow (the street film's card built in its own frame, turned to
+  the eye, its opacity the director's fade) and home's light (a small warm card at the porch, turned to the eye). They read
+  the stage the director writes, one record for the game's life. Play's renderer part has none of them.
+- **The beats heard** (`coldCues.ts`): every beat (the omen, each appearance, the lull, the catch, and the catch's sting) is
+  handed to the scene's listeners. The motif's cues are one: the omen softly, each appearance its own phrase (`a0` to `a4`,
+  the last one's taken away under it), silence in the lull, the top chord struck at the catch and cut by the sting. The side
+  renders the motif's variants one a frame from its first frame, under the opening's cover. The scene's other sounds join
+  as listeners of their own.
+- **The catch** (`coldCatch.ts`) begins when the director calls it. It writes the seen flag as it begins, so a player who
+  quits before it sees the scene again, and holds the player; 0.35 s on, on the sting, it goes black with a short sound,
+  and it ends the scene a second later. From the catch on the side holds the frame, so no renderer is swapped under it.
 - **The hand-off** (`handOff.ts`, `titleCard.ts`). The scene's end puts up a title card over black in the document's body:
   the title in the title page's type, and "Click to begin" when the pointer's lock was lost. The card asks for the lock as
   it goes up, which moves a held lock off the old canvas, so the session's going does not lose it. Once the card has been
@@ -1251,6 +1282,10 @@ the same town. The code is `client/src/game/coldOpen/`.
   covers the session until it is ready; the session's controls then take the mouse (or a click does), the cover lifts and
   the card fades off the live game. The page keeps the card until it ends by its own road, and ends it on every other road
   away: back to the title, `coldopen`, or any other session's start.
+- **The console's `coldstate` and `coldnext`** (a development build or `?cmd=debug`; answered once the session has had a
+  frame): `coldstate` shows the director's state in a line and writes the whole of it to the browser's console as JSON;
+  `coldnext` brings the next beat (an appearance still waits for the creature and a spot ahead to be out of sight). Outside
+  the opening they say it is not playing.
 - **The console's `coldopen`** plays it again, alone, whether or not it was seen, in a development build or under
   `?cmd=debug` (`coldOpenCommand.ts`, answered by `walkSide` in every session). It is never written to the address, and
   one written there by hand is ignored: it is answered only once the session has had a frame.

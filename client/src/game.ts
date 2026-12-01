@@ -30,7 +30,8 @@ import { createWalkHud, type WalkHud } from "./hud.js";
 import { HAND_COMMANDS } from "./game/hand/handSwitch.js";
 import { WATCH_COMMANDS } from "./game/hand/watchCommand.js";
 import { MAP_COMMANDS } from "./game/map/mapCommand.js";
-import { COLD_OPEN_COMMAND, COLD_OPEN_COMMANDS, sayColdOpen } from "./game/coldOpen/coldOpenCommand.js";
+import { COLD_NEXT_COMMAND, COLD_OPEN_COMMAND, COLD_OPEN_COMMANDS, COLD_STATE_COMMAND, sayColdOpen } from "./game/coldOpen/coldOpenCommand.js";
+import { COLD_DEBUG_DEV_ONLY, COLD_OPEN_NOT_PLAYING } from "./game/words.js";
 import { PORTASHTON_LOOK } from "./look.js";
 import { WALK, type WalkSnapshot } from "./net.js";
 import { INTERACT_BIT, LAMP_BIT } from "./sim/car/tuning.js";
@@ -84,7 +85,7 @@ export const WALK_SIDE: SessionSide<WalkWorld, WalkState, Walker, WalkRenderer, 
 };
 
 /** How long the console's `coldopen` line stands when it does nothing (ms). */
-const COLD_OPEN_FLASH_MS = 2500;
+export const COLD_OPEN_FLASH_MS = 2500;
 
 /**
  * The game's half of a session: `WALK_SIDE`'s nothing at every point but two. Before each frame's sync it works out the hour of
@@ -121,6 +122,11 @@ export function walkSide(host: WalkSessionHost, held = false): SessionSide<WalkW
       host.renderer.setView(step.push, rain.weather());
     },
     applyOwnView: (name) => {
+      // The cold open's own console words, outside it: they say so (the cold open's side answers them itself).
+      if (name === COLD_STATE_COMMAND || name === COLD_NEXT_COMMAND) {
+        if (framed) host.hud.flash(import.meta.env.DEV || host.debugOn ? COLD_OPEN_NOT_PLAYING : COLD_DEBUG_DEV_ONLY, COLD_OPEN_FLASH_MS);
+        return true;
+      }
       if (name !== COLD_OPEN_COMMAND) return false;
       if (!framed) return true;
       const line = sayColdOpen(import.meta.env.DEV || host.debugOn);

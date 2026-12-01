@@ -1,7 +1,7 @@
 /**
- * The street film's creature, as plain arrays: an original figure that stands still far down the street, a shape against lit fog and never
- * a thing seen in detail. Film-only: nothing play draws reaches this file (`streetParts.ts` adds it to the film's town, and nothing
- * `main.ts` imports reaches `src/film/`).
+ * The creature, as plain arrays: an original figure that stands still far down the street, a shape against lit fog and never a thing seen
+ * in detail. Only the street film and the cold open draw it: the film's `streetParts.ts` adds it to the film's town, and the cold open's
+ * `creatureParts.ts` to the cold open's; the detective's play reaches neither (`client/test/film/streetFilm.test.ts` holds it).
  *
  * The design, about 10 m tall: long legs a little bent at the knee on narrow feet, a short narrow torso pinched at the waist that stoops forward
  * from the hips, the left shoulder carried lower than the right, arms so long the hands hang to the middle of the shins, and a small head on a
@@ -16,10 +16,10 @@
  * a few hundred triangles, since it is a silhouette in fog. The frame is the creature's own: y up from its soles at 0, +z the way it faces,
  * +x its right; `placeCreature` stands it in the world.
  */
-import { withMat } from "../game/town/materials.js";
-import { MeshBuilder, type MeshArrays, type Rgb, type Vec3 } from "../game/town/meshBuilder.js";
+import { withMat } from "../town/materials.js";
+import { MeshBuilder, type MeshArrays, type Rgb, type Vec3 } from "../town/meshBuilder.js";
 
-/** Its colour: near black, a little cold. Its material is rough and not metal (`streetParts.ts`), so the air makes it a darker shape of the fog. */
+/** Its colour: near black, a little cold. Its material is rough and not metal (`streetParts.ts`, `creatureParts.ts`), so the air makes it a darker shape of the fog. */
 export const CREATURE_COLOUR: Rgb = [0.02, 0.019, 0.023];
 
 /** A ring of a tube: its centre, its half widths across (`rx`, along the creature's right) and through (`rz`), a tilt that lifts its right side over its left (metres of rise a metre right), and a name for a joint. */

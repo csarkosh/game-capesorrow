@@ -12,8 +12,12 @@ import { TITLE_SEED, TITLE_TOKEN } from "../../src/film/titlePath.js";
 import { STREET_HOUR, STREET_FILM, STREET_GAME, filmOf, gameOf, streetLookDigest, streetStageOf, tunedOf } from "../../src/film/streetFilm.js";
 import { STREET_SHOTS } from "../../src/film/streetPath.js";
 import { DEFAULT_LIGHT, stagingOf } from "../../src/film/streetStage.js";
-import { creatureDigest } from "../../src/film/creature.js";
+import { creatureDigest } from "../../src/game/coldOpen/creature.js";
 import { CREATURE_MESH, GLOW_MESH, streetPartsWith, type TownPart } from "../../src/film/streetParts.js";
+import { COLD_CREATURE_MESH, COLD_GLOW_MESH, COLD_HOME_MESH } from "../../src/game/coldOpen/creatureParts.js";
+
+/** The creature's own files, which only the street film and the cold open reach. */
+const CREATURE_FILES = ["game/coldOpen/creature.ts", "game/coldOpen/glow.ts"];
 import { LAMP_DEFAULT } from "@csarkosh/engine/game/lampParams";
 import type { RenderHost, RenderLamp } from "@csarkosh/engine/game/lite/renderGame";
 
@@ -173,18 +177,31 @@ describe("the game's own pages and the film", () => {
     expect(reach(join(src, "film/streetFilmMain.ts")).some((f) => f.endsWith("film/streetPath.ts"))).toBe(true);
     expect(readdirSync(join(src, "film"))).toContain("streetFilm.ts");
     const street = reach(join(src, "film/streetFilmMain.ts"));
-    for (const own of ["creature.ts", "streetStage.ts", "streetParts.ts"]) {
+    for (const own of ["streetStage.ts", "streetParts.ts"]) {
       expect(readdirSync(join(src, "film"))).toContain(own);
       expect(street.some((f) => f.endsWith(`film/${own}`))).toBe(true);
     }
+    // The creature and its glow, which the film shares with the cold open.
+    for (const shared of CREATURE_FILES) expect(street.some((f) => f.endsWith(shared)), shared).toBe(true);
   });
-  it("keeps the creature and its light out of play: neither play's renderer part nor anything main.ts reaches gets to them", () => {
-    const fromMain = reach(join(src, "main.ts"));
-    for (const own of ["creature.ts", "streetStage.ts", "streetParts.ts"]) expect(fromMain.some((f) => f.endsWith(`film/${own}`))).toBe(false);
+  it("keeps the creature and its light out of the detective's play: only the street film and the cold open have them", () => {
+    // Play's game and play's town part reach none of the creature's files.
     for (const play of ["game.ts", "game/town/townParts.ts"]) {
       const reached = reach(join(src, play));
       expect(reached.length).toBeGreaterThan(10);
       expect(reached.filter((f) => f.includes("/src/film/"))).toEqual([]);
+      for (const own of [...CREATURE_FILES, "game/coldOpen/creatureParts.ts", "game/coldOpen/director.ts"]) expect(reached.some((f) => f.endsWith(own)), `${play} reaches ${own}`).toBe(false);
+    }
+    // What the page starts with reaches them only through the cold open's game: every file that imports one is the film's or the cold open's.
+    const fromMain = reach(join(src, "main.ts"));
+    expect(fromMain.some((f) => f.endsWith("game/coldOpen/creatureParts.ts"))).toBe(true);
+    for (const file of fromMain) {
+      const text = readFileSync(file, "utf8");
+      for (const m of text.matchAll(/(?:from|import)\s*\(?\s*["'](\.[^"']+)["']/g)) {
+        const to = resolve(dirname(file), m[1]!.replace(/\.js$/, ".ts"));
+        if (![...CREATURE_FILES, "game/coldOpen/creatureParts.ts"].some((own) => to.endsWith(own))) continue;
+        expect(file.includes("/src/game/coldOpen/"), `${file} imports ${m[1]}`).toBe(true);
+      }
     }
   });
   it("is imported by no file outside src/film/, and its meshes' names are named nowhere else", () => {
@@ -206,6 +223,8 @@ describe("the game's own pages and the film", () => {
       }
       expect(text.includes(CREATURE_MESH), file).toBe(false);
       expect(text.includes(GLOW_MESH), file).toBe(false);
+      // The cold open's meshes are named only by its own part.
+      if (!file.endsWith("game/coldOpen/creatureParts.ts")) for (const name of [COLD_CREATURE_MESH, COLD_GLOW_MESH, COLD_HOME_MESH]) expect(text.includes(name), file).toBe(false);
     }
   });
 });

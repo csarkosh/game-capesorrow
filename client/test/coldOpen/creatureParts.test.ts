@@ -1,0 +1,152 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { RenderHost, RenderMakeLate } from "@csarkosh/engine/game/lite/renderGame";
+import { createForest } from "@csarkosh/engine/sim/forest";
+import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
+import "../../src/terrain.js";
+
+/**
+ * The cold open's part of the renderer, on a host with no device and the renderer's mesh calls written down: it makes the creature, its
+ * glow and home's light, and play's town part makes none of them; it places them each frame from the director's stage, turned as the
+ * creature's own placement turns it.
+ */
+
+type FakeMesh = {
+  name: string;
+  position: { x: number; y: number; z: number; set(x: number, y: number, z: number): void };
+  rotationQuaternion: { x: number; y: number; z: number; w: number };
+  positions: Float32Array;
+};
+const lite = vi.hoisted(() => ({ made: [] as FakeMesh[], visible: new Map<string, boolean>(), opacity: new Map<string, number>() }));
+vi.mock("@babylonjs/lite", async (original) => {
+  const real = await original<typeof import("@babylonjs/lite")>();
+  return {
+    ...real,
+    createMeshFromData: (_engine: unknown, name: string, positions: Float32Array) => {
+      const mesh: FakeMesh = {
+        name,
+        positions,
+        position: { x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; } },
+        rotationQuaternion: { x: 0, y: 0, z: 0, w: 1 },
+      };
+      lite.made.push(mesh);
+      return mesh;
+    },
+    createPbrMaterial: () => ({ plugins: [] }),
+    addToScene: () => undefined,
+    removeFromScene: () => undefined,
+    disposeMeshGpu: () => undefined,
+    setMeshVisible: (mesh: FakeMesh, on: boolean) => void lite.visible.set(mesh.name, on),
+    setMeshOpacity: (mesh: FakeMesh, a: number) => void lite.opacity.set(mesh.name, a),
+  };
+});
+
+const { composeMat4 } = await import("@babylonjs/lite");
+const { townParts, townPartsWith } = await import("../../src/game/town/townParts.js");
+const { COLD_TOWN } = await import("../../src/game/coldOpen/coldGame.js");
+const { COLD_CREATURE_MESH, COLD_GLOW_MESH, COLD_HOME_MESH, creaturePartsWith, yawQuaternion } = await import("../../src/game/coldOpen/creatureParts.js");
+const { emptyStage } = await import("../../src/game/coldOpen/director.js");
+const { homeFor } = await import("../../src/game/coldOpen/home.js");
+const { creatureGeometry, placeCreature } = await import("../../src/game/coldOpen/creature.js");
+
+const SEED = 20261121;
+
+function fakeHost(): RenderHost {
+  return {
+    tier: "low",
+    chained: true,
+    forest: createForest(SEED),
+    jobs: { begin: () => undefined, cancel: () => undefined },
+    uploads: { count: () => undefined, made: () => undefined, dropped: () => undefined },
+  } as unknown as RenderHost;
+}
+
+const fakeMake = { engine: {}, scene: {}, shared: {}, air: () => ({ name: "air" }), wetAt: () => ({}), ahead: () => ({ name: "ahead" }), hardCover: undefined } as unknown as RenderMakeLate;
+const frame = { tick: 1, players: new Map(), cars: [] } as never;
+const named = (name: string): FakeMesh => lite.made.find((m) => m.name === name)!;
+
+describe("the cold open's part of the renderer", () => {
+  afterEach(() => {
+    lite.made.length = 0;
+    lite.visible.clear();
+    lite.opacity.clear();
+  });
+
+  it("makes the creature, its glow and home's light; play's town part makes none of them", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const play = townParts(fakeHost());
+      play.side.late(fakeMake);
+      const ours = [COLD_CREATURE_MESH, COLD_GLOW_MESH, COLD_HOME_MESH];
+      expect(lite.made.filter((m) => ours.includes(m.name) || m.name.includes("creature") || m.name.includes("glow"))).toEqual([]);
+      play.side.releaseBodies();
+      lite.made.length = 0;
+      const cold = creaturePartsWith(townPartsWith(COLD_TOWN), emptyStage())(fakeHost());
+      cold.side.late(fakeMake);
+      expect(lite.made.map((m) => m.name).filter((n) => ours.includes(n)).sort()).toEqual([...ours].sort());
+      // Nothing stands until the director stands it.
+      expect(lite.visible.get(COLD_CREATURE_MESH)).toBe(false);
+      expect(lite.visible.get(COLD_GLOW_MESH)).toBe(false);
+      cold.side.releaseBodies();
+    } finally {
+      warn.mockRestore();
+    }
+  }, timeLimit(120_000));
+
+  it("places them each frame from the stage: the creature where it stands, its glow at its fade, home's light turned to the eye", () => {
+    const stage = emptyStage();
+    const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage)(fakeHost());
+    side.late(fakeMake);
+    side.begin(frame, 1, 0, 1 / 60);
+    expect(lite.visible.get(COLD_CREATURE_MESH)).toBe(false);
+    stage.creature = { x: 10, y: 2, z: 30, yaw: 1.2 };
+    stage.card = { x: 20, y: 6, z: 60, yaw: -2, alpha: 0.4 };
+    stage.eye = { x: 0, y: 1.6, z: 0 };
+    side.begin(frame, 1, 0, 1 / 60);
+    const body = named(COLD_CREATURE_MESH);
+    expect([body.position.x, body.position.y, body.position.z]).toEqual([10, 2, 30]);
+    const q = yawQuaternion(1.2);
+    expect([body.rotationQuaternion.x, body.rotationQuaternion.y, body.rotationQuaternion.z, body.rotationQuaternion.w]).toEqual(q);
+    expect(lite.visible.get(COLD_CREATURE_MESH)).toBe(true);
+    const card = named(COLD_GLOW_MESH);
+    expect([card.position.x, card.position.y, card.position.z]).toEqual([20, 6, 60]);
+    expect(lite.visible.get(COLD_GLOW_MESH)).toBe(true);
+    expect(lite.opacity.get(COLD_GLOW_MESH)).toBe(0.4);
+    // Home's light at the porch, its face turned to the eye.
+    const home = homeFor(SEED)!;
+    const light = named(COLD_HOME_MESH);
+    expect([light.position.x, light.position.y, light.position.z]).toEqual([home.porch.x, home.porch.y, home.porch.z]);
+    const r = light.rotationQuaternion;
+    const facing = { x: 2 * r.y * r.w, z: 1 - 2 * r.y * r.y };
+    const to = { x: -home.porch.x, z: -home.porch.z };
+    expect((facing.x * to.x + facing.z * to.z) / Math.hypot(to.x, to.z)).toBeCloseTo(1, 6);
+    // Taken off the stage, it goes.
+    stage.creature = null;
+    stage.card = null;
+    side.begin(frame, 1, 0, 1 / 60);
+    expect(lite.visible.get(COLD_CREATURE_MESH)).toBe(false);
+    expect(lite.visible.get(COLD_GLOW_MESH)).toBe(false);
+    side.releaseBodies();
+  }, timeLimit(120_000));
+
+  it("turns the creature as its own placement does: its geometry under the renderer's matrix lands where placeCreature bakes it", () => {
+    const own = creatureGeometry();
+    for (const yaw of [0, 0.7, -2.4, Math.PI]) {
+      const at = { x: 5, y: 1, z: -8 };
+      const baked = placeCreature(own, at, { x: Math.sin(yaw), z: Math.cos(yaw) });
+      const [qx, qy, qz, qw] = yawQuaternion(yaw);
+      const m = composeMat4(at.x, at.y, at.z, qx, qy, qz, qw, 1, 1, 1) as unknown as ArrayLike<number>;
+      for (let i = 0; i < own.positions.length; i += 3 * 37) {
+        const x = own.positions[i] as number;
+        const y = own.positions[i + 1] as number;
+        const z = own.positions[i + 2] as number;
+        // A row vector times the matrix, as the renderer composes a mesh's world.
+        const wx = x * (m[0] as number) + y * (m[4] as number) + z * (m[8] as number) + (m[12] as number);
+        const wy = x * (m[1] as number) + y * (m[5] as number) + z * (m[9] as number) + (m[13] as number);
+        const wz = x * (m[2] as number) + y * (m[6] as number) + z * (m[10] as number) + (m[14] as number);
+        expect(wx, `yaw ${yaw}`).toBeCloseTo(baked.positions[i] as number, 3);
+        expect(wy, `yaw ${yaw}`).toBeCloseTo(baked.positions[i + 1] as number, 3);
+        expect(wz, `yaw ${yaw}`).toBeCloseTo(baked.positions[i + 2] as number, 3);
+      }
+    }
+  });
+});

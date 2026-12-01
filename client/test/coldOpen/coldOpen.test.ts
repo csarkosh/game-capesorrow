@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { asHtml, installStandInDom } from "@csarkosh/engine/testing/standInDom";
 import type { PointerHold } from "../../src/game/opening/opening.js";
-import { CATCH_BLACK_MS, PLACEHOLDER_CATCH_AFTER_S, createCatch, placeholderTrigger } from "../../src/game/coldOpen/coldCatch.js";
+import { CATCH_BLACK_MS, CATCH_STRIKE_MS, createCatch } from "../../src/game/coldOpen/coldCatch.js";
 import { createColdOpen, type ColdOpenHooks } from "../../src/game/coldOpen/coldOpen.js";
 import { COLD_OPEN_COMMANDS, answerColdOpen, sayColdOpen } from "../../src/game/coldOpen/coldOpenCommand.js";
 import { createHandOff, type HandOffOpening } from "../../src/game/coldOpen/handOff.js";
@@ -10,7 +10,7 @@ import { CARD_FADE_MS, createTitleCard, type TitleCard } from "../../src/game/co
 import { CLICK_TO_BEGIN, COLD_OPEN_DEV_ONLY, COLD_OPEN_NOT_IN_PARTY, TITLE_LEAD, TITLE_NAME } from "../../src/game/words.js";
 
 /**
- * The cold open's page side: the flag that says it has been seen, the getter's choice of game, the placeholder catch, and the hand-off to
+ * The cold open's page side: the flag that says it has been seen, the getter's choice of game, the catch, and the hand-off to
  * the detective's session behind black and the title card, each with fakes.
  */
 
@@ -66,29 +66,6 @@ describe("the flag that the cold open has been seen", () => {
   });
 });
 
-describe("the placeholder for the director: the catch after a minute of play", () => {
-  it("fires once, on the step that reaches the time, and counts only time played", () => {
-    expect(PLACEHOLDER_CATCH_AFTER_S).toBe(60);
-    const trigger = placeholderTrigger();
-    let fired = 0;
-    // Under the opening's cover, and paused, nothing is counted.
-    for (let i = 0; i < 6000; i++) if (trigger.step(1 / 60, false)) fired++;
-    expect(fired).toBe(0);
-    for (let i = 0; i < 59 * 60; i++) if (trigger.step(1 / 60, true)) fired++;
-    expect(fired).toBe(0);
-    let at = -1;
-    for (let i = 0; i < 200; i++) {
-      if (trigger.step(1 / 60, true)) {
-        fired++;
-        at = i;
-      }
-    }
-    expect(fired).toBe(1);
-    expect(at).toBeGreaterThan(55);
-    expect(at).toBeLessThan(62);
-  });
-});
-
 /** A clock of timers run by hand. */
 function handTimers() {
   const due: { ms: number; fn: () => void; off: boolean }[] = [];
@@ -105,8 +82,8 @@ function handTimers() {
   };
 }
 
-describe("the catch (a placeholder until the clip)", () => {
-  it("writes the flag first, then holds the player, goes black with a short sound, and ends after a second of black", () => {
+describe("the catch (black and a sound, until the clip)", () => {
+  it("writes the flag first and holds the player; on the sting, after the motif's strike, goes black with a short sound; ends after a second of black", () => {
     const log: string[] = [];
     const timers = handTimers();
     const c = createCatch({
@@ -120,12 +97,18 @@ describe("the catch (a placeholder until the clip)", () => {
     expect(c.begun).toBe(false);
     c.begin();
     expect(c.begun).toBe(true);
-    expect(log).toEqual(["seen", "hold", "dark", "sting"]);
-    expect(CATCH_BLACK_MS).toBe(1000);
-    expect(timers.pending()).toEqual([CATCH_BLACK_MS]);
+    expect(c.dark).toBe(false);
+    expect(log).toEqual(["seen", "hold"]);
+    expect(CATCH_STRIKE_MS).toBe(350);
+    expect(timers.pending()).toEqual([CATCH_STRIKE_MS]);
     // Once begun, it is not begun again.
     c.begin();
+    expect(log).toEqual(["seen", "hold"]);
+    timers.run();
     expect(log).toEqual(["seen", "hold", "dark", "sting"]);
+    expect(c.dark).toBe(true);
+    expect(CATCH_BLACK_MS).toBe(1000);
+    expect(timers.pending()).toEqual([CATCH_BLACK_MS]);
     timers.run();
     expect(log).toEqual(["seen", "hold", "dark", "sting", "end"]);
   });
@@ -136,6 +119,13 @@ describe("the catch (a placeholder until the clip)", () => {
     const c = createCatch({ markSeen: () => undefined, hold: () => undefined, dark: () => undefined, sting: () => undefined, later: timers.later, end: () => log.push("end") });
     c.begin();
     c.dispose();
+    timers.run();
+    expect(log).toEqual([]);
+    // Nor one that goes after the sting.
+    const d = createCatch({ markSeen: () => undefined, hold: () => undefined, dark: () => undefined, sting: () => undefined, later: timers.later, end: () => log.push("end") });
+    d.begin();
+    timers.run();
+    d.dispose();
     timers.run();
     expect(log).toEqual([]);
   });
@@ -415,8 +405,10 @@ describe("the hand-off's order", () => {
       end: () => hooks().end(),
     });
     c.begin();
+    expect(log).toEqual(["seen", "hold"]);
+    // The sting, a second of black, then the end: the card goes up first, and the session is started again behind it.
+    catchTimers.run();
     expect(log).toEqual(["seen", "hold", "dark", "sting"]);
-    // A second of black, then the end: the card goes up first, and the session is started again behind it.
     catchTimers.run();
     expect(log).toEqual(["seen", "hold", "dark", "sting", "card"]);
     expect(cold.game()).toBe("detective");
@@ -546,14 +538,15 @@ describe("a party that appears during the cold open", () => {
 describe("the console's coldopen", () => {
   afterEach(() => answerColdOpen(null));
 
-  it("is a view command with no argument, kept out of the address", () => {
-    expect(COLD_OPEN_COMMANDS.map((c) => c.name)).toEqual(["coldopen"]);
-    const spec = COLD_OPEN_COMMANDS[0]!;
-    expect(spec.kind).toBe("view");
-    expect(spec.validate([])).toBeNull();
-    expect(spec.validate(["now"])).not.toBeNull();
-    // Its value is its default, so the address never carries it (a page loaded from the address would play it again).
-    expect(spec.scriptValue?.([])).toBe(spec.defaultValue);
+  it("is a view command with no argument, kept out of the address, as are coldstate and coldnext", () => {
+    expect(COLD_OPEN_COMMANDS.map((c) => c.name)).toEqual(["coldopen", "coldstate", "coldnext"]);
+    for (const spec of COLD_OPEN_COMMANDS) {
+      expect(spec.kind).toBe("view");
+      expect(spec.validate([])).toBeNull();
+      expect(spec.validate(["now"])).not.toBeNull();
+      // Its value is its default, so the address never carries it (a page loaded from the address would play it again).
+      expect(spec.scriptValue?.([])).toBe(spec.defaultValue);
+    }
   });
 
   it("plays the scene again, alone, in a development build or under ?cmd=debug", () => {

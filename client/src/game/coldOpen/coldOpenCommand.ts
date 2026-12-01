@@ -2,22 +2,26 @@
  * The console's `coldopen`: plays the cold open again, from its arrival, on the same town, for looking at it (on a rig, by the owner). It plays
  * in a development build, or on a page whose address has `?cmd=debug`, and never in a party. The page answers it (`coldOpen.ts`): a session's
  * half hands the word on here, and this module names no page.
+ *
+ * `coldstate` and `coldnext`, under the same rule, are the cold open's own while it plays (`coldSide.ts`): `coldstate` shows the director's
+ * state in a line and writes the whole of it to the browser's console; `coldnext` brings the next beat (the omen, the next appearance as
+ * soon as the creature is out of sight, the lull, the catch). In any other session they say that no opening is playing.
  */
 import type { CommandSpec } from "@csarkosh/engine/game/commands";
 import { COLD_OPEN_DEV_ONLY, COLD_OPEN_NO_PAGE } from "../words.js";
 
 export const COLD_OPEN_COMMAND = "coldopen";
+export const COLD_STATE_COMMAND = "coldstate";
+export const COLD_NEXT_COMMAND = "coldnext";
 
 /** No argument; its value is its default, so the address never carries it (a page loaded from that address would play it again). */
-export const COLD_OPEN_COMMANDS: readonly CommandSpec[] = [
-  {
-    name: COLD_OPEN_COMMAND,
-    kind: "view",
-    validate: (args) => (args.length === 0 ? null : "coldopen takes no argument"),
-    scriptValue: () => true,
-    defaultValue: true,
-  },
-];
+export const COLD_OPEN_COMMANDS: readonly CommandSpec[] = [COLD_OPEN_COMMAND, COLD_STATE_COMMAND, COLD_NEXT_COMMAND].map((name) => ({
+  name,
+  kind: "view" as const,
+  validate: (args: readonly string[]) => (args.length === 0 ? null : `${name} takes no argument`),
+  scriptValue: () => true,
+  defaultValue: true,
+}));
 
 /** The page's answer: null where it plays the scene, else the line that says why not. */
 let answer: (() => string | null) | null = null;

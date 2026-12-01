@@ -10,7 +10,11 @@ import { EMPTY_GAME, WALK_SIDE } from "../../src/game.js";
 import { COLD_TOWN, coldOpenGame } from "../../src/game/coldOpen/coldGame.js";
 import { createColdOpenSide } from "../../src/game/coldOpen/coldSide.js";
 import { COLD_RULES, COLD_WALK, coldStart, createColdWorld } from "../../src/game/coldOpen/coldWorld.js";
-import { PLACEHOLDER_CATCH_AFTER_S } from "../../src/game/coldOpen/coldCatch.js";
+import { CATCH_BLACK_MS, CATCH_STRIKE_MS } from "../../src/game/coldOpen/coldCatch.js";
+import type { ColdBeat } from "../../src/game/coldOpen/coldCues.js";
+import type { Beat, Director, DirectorInput } from "../../src/game/coldOpen/director.js";
+import { homeFor } from "../../src/game/coldOpen/home.js";
+import { COLD_DEBUG_DEV_ONLY, COLD_OPEN_NOT_PLAYING } from "../../src/game/words.js";
 import { answerColdOpen } from "../../src/game/coldOpen/coldOpenCommand.js";
 import { HAND_SWITCH } from "../../src/game/hand/handSwitch.js";
 import { WATCH_SEEN } from "../../src/game/hand/watchSeen.js";
@@ -38,7 +42,7 @@ describe("the cold-open game", () => {
     expect(TITLE_LOOK.hour).toBe(18);
     expect(TITLE_LOOK.weather.rain).toBeGreaterThan(0);
     expect(COLD_TOWN).toEqual({ windowLight: TITLE_WINDOWS, look: TITLE_LOOK, people: false });
-    expect(code("game/coldOpen/coldGame.ts")).toContain("renderer: walkRenderer(townPartsWith(COLD_TOWN)),");
+    expect(code("game/coldOpen/coldGame.ts")).toContain("renderer: walkRenderer(creaturePartsWith(townPartsWith(COLD_TOWN), stage)),");
     // The town's part makes no people, outside or in the rooms, and no walkers, when asked for none; play's asks for them as before.
     expect(code("game/town/townParts.ts")).toContain("if (opts.people !== false) {");
     expect(code("game.ts")).toContain("renderer: walkRenderer(townParts),");
@@ -57,18 +61,10 @@ describe("the cold-open game", () => {
     expect(Math.hypot(start.x - office.x, start.z - office.z)).toBeGreaterThan(1);
   }, timeLimit(60_000));
 
-  it("faces along the bar's street, up it (the way the ground climbs)", () => {
-    const start = coldStart(SEED);
-    const fx = Math.sin(start.yaw);
-    const fz = Math.cos(start.yaw);
-    const r = bar();
-    // Along the front wall, not into it or out across the street.
-    expect(Math.abs(fx * r.nx + fz * r.nz)).toBeLessThan(1e-6);
-    const world = worldFor(SEED);
-    const ground = world.ground!;
-    const ahead = ground.heightAt(start.x + fx * 40, start.z + fz * 40);
-    const behind = ground.heightAt(start.x - fx * 40, start.z - fz * 40);
-    expect(ahead).toBeGreaterThanOrEqual(behind);
+  it("faces along the way home: the route from the bar's door to the porch light", () => {
+    const home = homeFor(SEED)!;
+    expect(home).not.toBeNull();
+    expect(coldStart(SEED)).toEqual(home.start);
   }, timeLimit(120_000));
 
   it("plays its own wire: the walk's, with its own spawn and no presses", () => {
@@ -111,12 +107,31 @@ function fakeHost(engaged = true) {
     appliedHour: 18,
     appliedWeather: TITLE_LOOK.weather,
     debugOn: false,
-    renderer: { setView: rec("setView") },
+    seed: SEED,
+    canvas: { clientWidth: 1280, clientHeight: 720 },
+    renderer: { setView: rec("setView"), project: () => null, cameraPosition: () => ({ x: 0, y: 1.6, z: 0 }) },
     hud: { setPrompt: rec("setPrompt"), setMap: rec("setMap"), setLampKind: rec("setLampKind"), setSpeech: rec("setSpeech"), setHeard: rec("setHeard"), setDark: rec("setDark"), flash: rec("flash") },
     input: { engaged, setSuppressed: rec("setSuppressed") },
-    ambient: { thud: rec("thud"), car: rec("car"), indoor: rec("indoor"), setHush: rec("setHush") },
+    ambient: { thud: rec("thud"), car: rec("car"), indoor: rec("indoor"), setHush: rec("setHush"), prepareMotif: rec("prepareMotif"), motif: rec("motif"), cutMotif: rec("cutMotif") },
   };
   return { host, calls, named: (name: string) => calls.filter((c) => c.name === name) };
+}
+
+/** A director that brings the beats it is given at the frames asked, and writes down what it was handed. */
+function scripted(at: Record<number, Beat[]> = {}) {
+  const inputs: DirectorInput[] = [];
+  let frame = 0;
+  const director: Director = {
+    stage: { creature: null, card: null, eye: { x: 0, y: 0, z: 0 } },
+    step: (input) => {
+      inputs.push({ ...input });
+      return at[frame++] ?? [];
+    },
+    state: () => ({ phase: "walk", played: 0, appearances: 0, rung: null, distance: null, seen: false, sighted: false, unseenFor: 0, moved: 0, trigger: null, lullFor: 0, creature: null, card: 0, ahead: "facing" }),
+    force: () => "The omen, now.",
+  };
+  const heard: ColdBeat[] = [];
+  return { director, inputs, heard, scene: { director: () => director, listeners: [(b: ColdBeat) => void heard.push(b)] } };
 }
 
 const state = (tick: number, players: Map<number, Walker> = new Map()): WalkState => ({ tick, players, nextEntityId: 1, rngSeed: 1, cars: [] });
@@ -200,7 +215,27 @@ describe("the cold-open side", () => {
     expect(Object.keys(side).sort()).toEqual(Object.keys(WALK_SIDE).sort());
   });
 
-  it("begins the catch after the placeholder's minute of play: the flag written first, the player held, the screen black, then the end", () => {
+  it("steps its director once a frame, after the sync, with the player and the eye; time counts only while the controls are engaged", () => {
+    for (const engaged of [true, false]) {
+      const { host } = fakeHost(engaged);
+      const s = scripted();
+      const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), s.scene);
+      const me = { ...walker(), pos: { x: 12, y: 1, z: -4 }, yaw: 0.7 };
+      const players = new Map([[1, me]]);
+      // Before the first frame with a player, nothing is stepped.
+      side.beforeSync(undefined as never, state(0), 1, 1 / 60);
+      side.afterSync(undefined as never, state(0), 1, undefined, null);
+      expect(s.inputs).toEqual([]);
+      side.beforeSync(undefined as never, state(1, players), 1, 1 / 60);
+      side.afterSync(undefined as never, state(1, players), 1, me, null);
+      expect(s.inputs).toHaveLength(1);
+      expect(s.inputs[0]).toMatchObject({ dt: 1 / 60, playing: engaged, x: 12, z: -4, yaw: 0.7 });
+      expect(s.inputs[0]!.view.eye).toEqual({ x: 0, y: 1.6, z: 0 });
+      side.dispose();
+    }
+  });
+
+  it("hands every beat to the scene's listeners, and on the director's catch: the flag first, the player held, then on the sting black and its sound, then the end", () => {
     vi.useFakeTimers();
     try {
       const h = hooks();
@@ -208,22 +243,35 @@ describe("the cold-open side", () => {
       h.catchBegun.mockImplementation(() => order.push("seen"));
       h.end.mockImplementation(() => order.push("end"));
       const { host, named } = fakeHost();
-      const side = createColdOpenSide(host as never, WALK_SIDE, h);
+      const s = scripted({ 1: [{ kind: "omen", x: 1, z: 2 }], 3: [{ kind: "lull" }], 5: [{ kind: "catch", why: "turned", x: 5, z: 6 }] });
+      const side = createColdOpenSide(host as never, WALK_SIDE, h, s.scene);
       const players = new Map([[1, walker()]]);
       side.atRest();
-      const frames = Math.round((PLACEHOLDER_CATCH_AFTER_S - 1) * 60);
-      for (let i = 0; i < frames; i++) side.beforeSync(undefined as never, state(i, players), 1, 1 / 60);
+      const frame = (i: number): void => {
+        side.beforeSync(undefined as never, state(i, players), 1, 1 / 60);
+        side.afterSync(undefined as never, state(i, players), 1, walker(), null);
+      };
+      for (let i = 0; i < 5; i++) frame(i);
+      expect(s.heard.map((b) => b.kind)).toEqual(["omen", "lull"]);
       expect(h.catchBegun).not.toHaveBeenCalled();
       expect(side.holdsFrame()).toBe(false);
-      for (let i = 0; i < 120; i++) side.beforeSync(undefined as never, state(i, players), 1, 1 / 60);
+      frame(5);
+      expect(s.heard.map((b) => b.kind)).toEqual(["omen", "lull", "catch"]);
       expect(order).toEqual(["seen"]);
       expect(named("setSuppressed").map((c) => c.args[0])).toEqual([true]);
-      expect(named("thud").length).toBe(1);
-      side.afterSync(undefined as never, state(1, players), 1, walker(), null);
-      expect(named("setDark").map((c) => c.args[0])).toContain(true);
-      // A renderer is not swapped under the black.
+      // A renderer is not swapped under it, and the director is stepped no more.
       expect(side.holdsFrame()).toBe(true);
-      vi.advanceTimersByTime(999);
+      frame(6);
+      expect(s.inputs).toHaveLength(6);
+      expect(named("setDark").map((c) => c.args[0])).not.toContain(true);
+      expect(named("thud")).toEqual([]);
+      // The motif's strike, then the sting: black, its sound, and the sting's beat.
+      vi.advanceTimersByTime(CATCH_STRIKE_MS);
+      frame(7);
+      expect(named("setDark").map((c) => c.args[0])).toContain(true);
+      expect(named("thud").length).toBe(1);
+      expect(s.heard.map((b) => b.kind)).toEqual(["omen", "lull", "catch", "sting"]);
+      vi.advanceTimersByTime(CATCH_BLACK_MS - 1);
       expect(h.end).not.toHaveBeenCalled();
       vi.advanceTimersByTime(1);
       expect(order).toEqual(["seen", "end"]);
@@ -233,22 +281,62 @@ describe("the cold-open side", () => {
     }
   });
 
-  it("counts no time while paused, and none before the first frame with a player", () => {
-    const h = hooks();
-    const { host } = fakeHost(false);
-    const side = createColdOpenSide(host as never, WALK_SIDE, h);
-    for (let i = 0; i < 120 * 60; i++) side.beforeSync(undefined as never, state(i, new Map([[1, walker()]])), 1, 1 / 60);
-    expect(h.catchBegun).not.toHaveBeenCalled();
-    const playing = fakeHost(true);
-    const alone = createColdOpenSide(playing.host as never, WALK_SIDE, h);
-    for (let i = 0; i < 120 * 60; i++) alone.beforeSync(undefined as never, state(i), 1, 1 / 60);
-    expect(h.catchBegun).not.toHaveBeenCalled();
+  it("renders the motif's variants while the scene loads, one a frame, before any frame is played", () => {
+    const { host, named } = fakeHost(false);
+    const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), scripted().scene);
+    for (let i = 0; i < 7; i++) side.beforeSync(undefined as never, state(i), 1, 1 / 60);
+    expect(named("prepareMotif").map((c) => c.args[0])).toEqual(["omen", "a0", "a1", "a2", "a3", "a4", "catch"]);
+  });
+
+  it("answers coldstate and coldnext in a development build or under ?cmd=debug, once it has had a frame", () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    try {
+      const { host, named } = fakeHost();
+      const s = scripted();
+      const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), s.scene);
+      // From the address, before any frame: nothing.
+      expect(side.applyOwnView("coldnext", [])).toBe(true);
+      expect(named("flash")).toEqual([]);
+      side.beforeSync(undefined as never, state(1, new Map([[1, walker()]])), 1, 1 / 60);
+      side.afterSync(undefined as never, state(1, new Map([[1, walker()]])), 1, walker(), null);
+      // Tests run as a development build.
+      expect(import.meta.env.DEV).toBe(true);
+      expect(side.applyOwnView("coldstate", [])).toBe(true);
+      expect(String(named("flash").at(-1)!.args[0])).toMatch(/^walk at 0\.0 s, 0\/5 appearances/);
+      expect(info).toHaveBeenCalledTimes(1);
+      expect(side.applyOwnView("coldnext", [])).toBe(true);
+      expect(named("flash").at(-1)!.args[0]).toBe("The omen, now.");
+      // Any other word is the base side's.
+      expect(side.applyOwnView("hand", [])).toBe(false);
+    } finally {
+      info.mockRestore();
+    }
+  });
+
+  it("says outside the opening that it is not playing; in a public build without ?cmd=debug, that the words are not for it", () => {
+    vi.stubEnv("DEV", false);
+    try {
+      const { host, named } = fakeHost();
+      const cold = createColdOpenSide(host as never, WALK_SIDE, hooks(), scripted().scene);
+      cold.beforeSync(undefined as never, state(1), 1, 1 / 60);
+      expect(cold.applyOwnView("coldstate", [])).toBe(true);
+      expect(named("flash").at(-1)!.args[0]).toBe(COLD_DEBUG_DEV_ONLY);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    const { host, named } = fakeHost();
+    const play = EMPTY_GAME.side(host as never);
+    play.beforeSync(undefined as never, state(1), 1, 1 / 60);
+    expect(play.applyOwnView("coldnext", [])).toBe(true);
+    expect(named("flash").at(-1)!.args[0]).toBe(COLD_OPEN_NOT_PLAYING);
+    play.dispose();
   });
 
   it("ends the scene, with no catch and no flag, on the first frame a party is there", () => {
     const h = hooks();
     const { host, named } = fakeHost();
-    const side = createColdOpenSide(host as never, WALK_SIDE, h);
+    const s = scripted({ 200: [{ kind: "catch", why: "waited", x: 0, z: 0 }] });
+    const side = createColdOpenSide(host as never, WALK_SIDE, h, s.scene);
     const players = new Map([[1, walker()]]);
     side.atRest();
     for (let i = 0; i < 30; i++) side.beforeSync(undefined as never, state(i, players), 1, 1 / 60);
@@ -259,8 +347,12 @@ describe("the cold-open side", () => {
     expect(h.end).toHaveBeenCalledTimes(1);
     expect(h.catchBegun).not.toHaveBeenCalled();
     expect(named("thud")).toEqual([]);
-    // Nor does the placeholder's catch begin after it.
-    for (let i = 0; i < 120 * 60; i++) side.beforeSync(undefined as never, state(i, players), 1, 1 / 60);
+    // Nor does the director run after it, or its catch begin.
+    for (let i = 0; i < 300; i++) {
+      side.beforeSync(undefined as never, state(i, players), 1, 1 / 60);
+      side.afterSync(undefined as never, state(i, players), 1, walker(), null);
+    }
+    expect(s.inputs).toEqual([]);
     expect(h.catchBegun).not.toHaveBeenCalled();
   });
 
