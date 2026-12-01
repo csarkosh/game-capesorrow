@@ -113,7 +113,8 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
       card.show();
       unsubs.push(
         pointer.onChange(() => {
-          if (ended || fading) return;
+          // After ready the session's controls are taking the lock from the card: their answer decides (a refusal asks for the click).
+          if (ended || fading || ready) return;
           card.askClick(!pointer.held(card.root));
         }),
         card.onClick(onClick),

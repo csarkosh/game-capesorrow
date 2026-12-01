@@ -1206,7 +1206,8 @@ the same town. The code is `client/src/game/coldOpen/`.
 - **Which game.** The shell reads the page definition's game at each launch, and `PORTASHTON_PAGE.game` is a getter
   (`page.ts`). `coldOpen.ts` decides: the cold open's game from a Play on a device whose `capesorrow.coldOpen.seen` is not
   set (`seenFlag.ts`; kept in memory where the page has no storage), with no party, until the scene ends or the page goes
-  back to the title; the detective's (`EMPTY_GAME`) at every other launch.
+  back to the title; the detective's (`EMPTY_GAME`) at every other launch. The party is read at each read, and a lobby that
+  appears during the scene (an Invite) ends it on the next frame with no catch, so the flag is not written.
 - **The game** (`coldGame.ts`) is the empty game in the title's look (18:00, rain), its town drawn with the title's red
   windows and no people (`townPartsWith({ ..., people: false })`: nobody outside or in the rooms, no walkers, so no
   captions and no murmur), and a side whose clock is held (`walkSide(host, true)`).
@@ -1226,9 +1227,11 @@ the same town. The code is `client/src/game/coldOpen/`.
   painted the page renders the game's address again (a `popstate`, the router's own path): the shell lets the cold open's
   session go and launches the detective's on the same token, asking the page for its opening, which is the card. The card
   covers the session until it is ready; the session's controls then take the mouse (or a click does), the cover lifts and
-  the card fades off the live game.
+  the card fades off the live game. The page keeps the card until it ends by its own road, and ends it on every other road
+  away: back to the title, `coldopen`, or any other session's start.
 - **The console's `coldopen`** plays it again, alone, whether or not it was seen, in a development build or under
-  `?cmd=debug` (`coldOpenCommand.ts`, answered by `walkSide` in every session). It is never written to the address.
+  `?cmd=debug` (`coldOpenCommand.ts`, answered by `walkSide` in every session). It is never written to the address, and
+  one written there by hand is ignored: it is answered only once the session has had a frame.
 
 ## Hosting
 

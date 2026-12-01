@@ -9,13 +9,18 @@
  *   path (`restart`: the game's address rendered again), once the card has been painted. The shell asks the page for that session's
  *   opening, and is handed the card (`opening`).
  * - **Again.** The console's `coldopen` plays it once more, alone, whether or not it was seen (`replay`).
+ * - **The card is let go by every road away.** Once handed to the detective's session it is kept until it ends by its own road (its
+ *   `ended`), and ended by the title page (`left`), by `coldopen` (`replay`) and by any other session's start (`opening`), so it never
+ *   stays over a page it does not belong to.
+ * - **A party** never plays it: the getter reads the party at each read, and the scene's side ends a scene a lobby appears in
+ *   (`party`), with no catch and no flag, so the next Play alone plays it.
  */
 import { COLD_OPEN_NOT_IN_PARTY } from "../words.js";
 import type { HandOffOpening } from "./handOff.js";
 import type { SeenFlag } from "./seenFlag.js";
 
-/** What the cold-open game's session calls on the page: the catch has begun, and the scene is over. */
-export type ColdOpenHooks = { catchBegun(): void; end(): void };
+/** What the cold-open game's session calls on the page: the catch has begun, and the scene is over; and whether the page is in a party now. */
+export type ColdOpenHooks = { catchBegun(): void; end(): void; party(): boolean };
 
 export type ColdOpenDeps<G> = {
   flag: SeenFlag;
@@ -25,8 +30,8 @@ export type ColdOpenDeps<G> = {
   detective: G;
   /** Whether this page is in a party (a host with followers, or a follower). */
   party(): boolean;
-  /** The card and its opening, made at the scene's end. */
-  handOff(): HandOffOpening;
+  /** The card and its opening, made at the scene's end; it calls `ended` once, as it ends by any road. */
+  handOff(ended: () => void): HandOffOpening;
   /** The game's address rendered again, as the router does it: the shell lets the session go and launches the next. */
   restart(): void;
   /** Calls `fn` once what has just been put on the page has been painted. */
@@ -51,43 +56,73 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
   let due = false;
   /** The scene's end has been called for the cold open now running. */
   let ending = false;
+  /** The card made at the end, until the next launch asks for it; and the card handed to that launch, until it ends. */
   let pending: HandOffOpening | null = null;
+  let shown: HandOffOpening | null = null;
+  /** A restart asked for and not yet run: one render a paint, however many ask. */
+  let queued = false;
+
+  const restart = (): void => {
+    if (queued) return;
+    queued = true;
+    deps.later(() => {
+      queued = false;
+      deps.restart();
+    });
+  };
+
+  /** Both cards off the page. */
+  const letGo = (): void => {
+    const cards = [pending, shown];
+    pending = null;
+    shown = null;
+    for (const card of cards) card?.end();
+  };
 
   const end = (): void => {
     // Only the cold open the page launched ends it, and only once.
     if (ending || !due) return;
     ending = true;
     due = false;
-    pending?.end();
-    const handOff = deps.handOff();
+    letGo();
+    const handOff = deps.handOff(() => {
+      if (pending === handOff) pending = null;
+      if (shown === handOff) shown = null;
+    });
     handOff.begin();
     pending = handOff;
-    deps.later(() => deps.restart());
+    restart();
   };
 
-  const cold = deps.cold({ catchBegun: () => deps.flag.mark(), end });
+  const cold = deps.cold({ catchBegun: () => deps.flag.mark(), end, party: () => deps.party() });
 
   return {
-    game: () => (due ? cold : deps.detective),
+    game: () => (due && !deps.party() ? cold : deps.detective),
     played() {
       ending = false;
       due = !deps.party() && !deps.flag.seen();
     },
     left() {
       due = false;
-      pending?.end();
-      pending = null;
+      letGo();
     },
     opening() {
       const handOff = pending;
       pending = null;
-      return handOff !== null && handOff.live() ? handOff : null;
+      // A card already handed to a session belongs to no other: a launch it was not made for lets it go.
+      const before = shown;
+      shown = null;
+      before?.end();
+      if (handOff === null || !handOff.live()) return null;
+      shown = handOff;
+      return handOff;
     },
     replay() {
       if (deps.party()) return COLD_OPEN_NOT_IN_PARTY;
+      letGo();
       ending = false;
       due = true;
-      deps.later(() => deps.restart());
+      restart();
       return null;
     },
   };

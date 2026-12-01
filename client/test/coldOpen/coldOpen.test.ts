@@ -164,16 +164,20 @@ function fakeCard(log: string[]): TitleCard & { click(): void; asked: boolean } 
 }
 
 /** A pointer whose lock is held or not as a test says. */
-function fakePointer(held: boolean): PointerHold & { set(on: boolean): void; requests: number } {
+function fakePointer(held: boolean): PointerHold & { set(on: boolean): void; requests: number; released: number } {
   let on = held;
   const fns: (() => void)[] = [];
   return {
     requests: 0,
+    released: 0,
     request(this: { requests: number }) {
       this.requests++;
     },
     held: () => on,
-    release: () => undefined,
+    release(this: { released: number }) {
+      this.released++;
+      on = false;
+    },
     onChange: (fn) => {
       fns.push(fn);
       return () => undefined;
@@ -230,6 +234,30 @@ describe("the hand-off: black, the title card, then the detective's session", ()
     expect(log).toEqual(["card", "cover", "engage", "uncover", "fade"]);
     expect(card.asked).toBe(false);
     expect(ended).not.toHaveBeenCalled();
+  });
+
+  it("never asks for a click as the session's controls take the lock from it", async () => {
+    const log: string[] = [];
+    const card = fakeCard(log);
+    const pointer = fakePointer(true);
+    const handOff = createHandOff({ card, pointer });
+    handOff.begin();
+    let ready!: () => void;
+    handOff.launched({
+      ready: new Promise<void>((resolve) => (ready = resolve)),
+      cover: () => () => undefined,
+      engage: () => {
+        // The lock moves from the card to the new canvas: the card hears it leave before the controls say they have it.
+        pointer.set(false);
+        return new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 50));
+      },
+    });
+    ready();
+    await settle();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    await settle();
+    expect(log).not.toContain("ask");
+    expect(log).toContain("fade");
   });
 
   it("asks for a click when the lock was lost, and begins on it", async () => {
@@ -298,6 +326,7 @@ function controller(opts: { party?: boolean; storage?: Storage | null } = {}) {
   const timers = handTimers();
   let hooks: ColdOpenHooks | null = null;
   const made: HandOffOpening[] = [];
+  const pointers: ReturnType<typeof fakePointer>[] = [];
   const party = { on: opts.party ?? false };
   const cold = createColdOpen<string>({
     flag: createSeenFlag(opts.storage ?? null),
@@ -307,15 +336,17 @@ function controller(opts: { party?: boolean; storage?: Storage | null } = {}) {
     },
     detective: "detective",
     party: () => party.on,
-    handOff: () => {
-      const handOff = createHandOff({ card: fakeCard(log), pointer: fakePointer(true) });
+    handOff: (ended) => {
+      const pointer = fakePointer(true);
+      pointers.push(pointer);
+      const handOff = createHandOff({ card: fakeCard(log), pointer, ended });
       made.push(handOff);
       return handOff;
     },
     restart: () => log.push("restart"),
     later: (fn) => void timers.later(0, fn),
   });
-  return { cold, log, timers, party, made, hooks: () => hooks as ColdOpenHooks };
+  return { cold, log, timers, party, made, pointers, hooks: () => hooks as ColdOpenHooks };
 }
 
 describe("the getter's choice of game", () => {
@@ -391,10 +422,9 @@ describe("the hand-off's order", () => {
     expect(cold.game()).toBe("detective");
     timers.run();
     expect(log).toEqual(["seen", "hold", "dark", "sting", "card", "restart"]);
-    // The shell asks for the new session's opening: the hand-off, once.
+    // The shell asks for the new session's opening: the hand-off. (A second launch would let it go: "the card after it is handed over".)
     const opening = cold.opening();
     expect(opening).toBe(made[0]);
-    expect(cold.opening()).toBeNull();
     let ready!: () => void;
     opening?.launched({
       ready: new Promise<void>((resolve) => (ready = resolve)),
@@ -429,6 +459,87 @@ describe("the hand-off's order", () => {
     cold.left();
     expect(made[0]?.live()).toBe(false);
     expect(cold.opening()).toBeNull();
+  });
+});
+
+describe("the card after it is handed over", () => {
+  /** The scene ended, the session restarted, and the card handed to the detective's session as its opening. */
+  function handedOver() {
+    const c = controller();
+    c.cold.played();
+    c.hooks().end();
+    c.timers.run();
+    const opening = c.cold.opening();
+    expect(opening).toBe(c.made[0]);
+    expect(opening?.live()).toBe(true);
+    return c;
+  }
+
+  it("goes, with the lock let go, when the page goes back to the title while the detective's session loads under it", () => {
+    const { cold, made, log, pointers } = handedOver();
+    cold.left();
+    expect(made[0]?.live()).toBe(false);
+    expect(log).toContain("removed");
+    expect(pointers[0]?.released).toBe(1);
+  });
+
+  it("goes when coldopen plays the scene again under it", () => {
+    const { cold, made, log } = handedOver();
+    expect(cold.replay()).toBeNull();
+    expect(made[0]?.live()).toBe(false);
+    expect(log).toContain("removed");
+  });
+
+  it("goes when another session is started instead of the one it was handed to", () => {
+    const { cold, made } = handedOver();
+    expect(cold.opening()).toBeNull();
+    expect(made[0]?.live()).toBe(false);
+  });
+
+  it("is let go by the page once it has ended by its own road, and a later Back ends nothing twice", () => {
+    const { cold, made, log } = handedOver();
+    made[0]?.failed();
+    expect(log.filter((l) => l === "removed")).toHaveLength(1);
+    cold.left();
+    expect(log.filter((l) => l === "removed")).toHaveLength(1);
+  });
+
+  it("coldopen in the paint between the end and the restart: one restart, the card gone, the cold open next", () => {
+    const { cold, hooks, timers, made, log } = controller();
+    cold.played();
+    hooks().end();
+    expect(cold.replay()).toBeNull();
+    timers.run();
+    expect(log.filter((l) => l === "restart")).toHaveLength(1);
+    expect(made[0]?.live()).toBe(false);
+    expect(cold.opening()).toBeNull();
+    expect(cold.game()).toBe("cold");
+  });
+});
+
+describe("a party that appears during the cold open", () => {
+  it("is never played in: the getter reads the party at each read", () => {
+    const { cold, party } = controller();
+    cold.played();
+    expect(cold.game()).toBe("cold");
+    party.on = true;
+    expect(cold.game()).toBe("detective");
+  });
+
+  it("ends the scene without writing the flag, so the next Play alone plays it", () => {
+    const storage = memoryStorage();
+    const { cold, party, hooks, timers, log } = controller({ storage });
+    cold.played();
+    party.on = true;
+    expect(hooks().party()).toBe(true);
+    hooks().end();
+    timers.run();
+    expect(log).toEqual(["card", "restart"]);
+    expect(storage.map.has("capesorrow.coldOpen.seen")).toBe(false);
+    cold.left();
+    party.on = false;
+    cold.played();
+    expect(cold.game()).toBe("cold");
   });
 });
 

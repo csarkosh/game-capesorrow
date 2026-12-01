@@ -11,6 +11,7 @@ import { COLD_TOWN, coldOpenGame } from "../../src/game/coldOpen/coldGame.js";
 import { createColdOpenSide } from "../../src/game/coldOpen/coldSide.js";
 import { COLD_RULES, COLD_WALK, coldStart, createColdWorld } from "../../src/game/coldOpen/coldWorld.js";
 import { PLACEHOLDER_CATCH_AFTER_S } from "../../src/game/coldOpen/coldCatch.js";
+import { answerColdOpen } from "../../src/game/coldOpen/coldOpenCommand.js";
 import { HAND_SWITCH } from "../../src/game/hand/handSwitch.js";
 import { WATCH_SEEN } from "../../src/game/hand/watchSeen.js";
 import { WALK } from "../../src/net.js";
@@ -27,7 +28,7 @@ import { worldFor } from "../townWorld/world.js";
 const SEED = 20261121;
 const SRC = fileURLToPath(new URL("../../src/", import.meta.url));
 const code = (name: string): string => readFileSync(SRC + name, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-const hooks = () => ({ catchBegun: vi.fn(), end: vi.fn() });
+const hooks = () => ({ catchBegun: vi.fn(), end: vi.fn(), party: vi.fn(() => false) });
 const bar = (): InsideRoom => roomOf(SEED, 1) as InsideRoom;
 
 describe("the cold-open game", () => {
@@ -121,6 +122,26 @@ function fakeHost(engaged = true) {
 const state = (tick: number, players: Map<number, Walker> = new Map()): WalkState => ({ tick, players, nextEntityId: 1, rngSeed: 1, cars: [] });
 const walker = (): Walker => ({ id: 1, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), inside: newInside() });
 
+describe("the console's coldopen in a session", () => {
+  afterEach(() => answerColdOpen(null));
+
+  it("is answered only once the session has had a frame: an address that carries it is not played again at every start", () => {
+    const asked = vi.fn(() => null);
+    answerColdOpen(asked);
+    const { host } = fakeHost();
+    for (const side of [EMPTY_GAME.side(host as never), coldOpenGame(hooks()).side(host as never)]) {
+      asked.mockClear();
+      // As the session starts, an address's view entries are applied before any frame.
+      expect(side.applyOwnView("coldopen", [])).toBe(true);
+      expect(asked).not.toHaveBeenCalled();
+      side.beforeSync(undefined as never, state(0), 0, 0);
+      expect(side.applyOwnView("coldopen", [])).toBe(true);
+      expect(asked).toHaveBeenCalledTimes(1);
+      side.dispose();
+    }
+  });
+});
+
 describe("the cold-open side", () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -157,8 +178,9 @@ describe("the cold-open side", () => {
       for (const c of named(name)) expect(c.args[0], name).toBeNull();
     }
     for (const c of named("setSpeech")) expect(c.args[0]).toEqual([]);
-    // No murmur of a room, and no car.
-    expect(named("indoor").every((c) => c.args[0] === 0)).toBe(true);
+    // Nothing of a room's murmur or of a car's voice is fed to the sound.
+    expect(named("indoor")).toEqual([]);
+    expect(named("car")).toEqual([]);
   });
 
   it("lets no press through: the interact and lamp bits are taken out of every command", () => {
@@ -220,6 +242,25 @@ describe("the cold-open side", () => {
     const playing = fakeHost(true);
     const alone = createColdOpenSide(playing.host as never, WALK_SIDE, h);
     for (let i = 0; i < 120 * 60; i++) alone.beforeSync(undefined as never, state(i), 1, 1 / 60);
+    expect(h.catchBegun).not.toHaveBeenCalled();
+  });
+
+  it("ends the scene, with no catch and no flag, on the first frame a party is there", () => {
+    const h = hooks();
+    const { host, named } = fakeHost();
+    const side = createColdOpenSide(host as never, WALK_SIDE, h);
+    const players = new Map([[1, walker()]]);
+    side.atRest();
+    for (let i = 0; i < 30; i++) side.beforeSync(undefined as never, state(i, players), 1, 1 / 60);
+    expect(h.end).not.toHaveBeenCalled();
+    h.party.mockImplementation(() => true);
+    side.beforeSync(undefined as never, state(31, players), 1, 1 / 60);
+    side.beforeSync(undefined as never, state(32, players), 1, 1 / 60);
+    expect(h.end).toHaveBeenCalledTimes(1);
+    expect(h.catchBegun).not.toHaveBeenCalled();
+    expect(named("thud")).toEqual([]);
+    // Nor does the placeholder's catch begin after it.
+    for (let i = 0; i < 120 * 60; i++) side.beforeSync(undefined as never, state(i, players), 1, 1 / 60);
     expect(h.catchBegun).not.toHaveBeenCalled();
   });
 

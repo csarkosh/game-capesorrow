@@ -72,7 +72,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     cold: coldOpenGame,
     detective: EMPTY_GAME,
     party: () => h.lobby !== null,
-    handOff: () => createHandOff({ card: createTitleCard(document.body), pointer: domPointer(document) }),
+    handOff: (ended) => createHandOff({ card: createTitleCard(document.body), pointer: domPointer(document), ended }),
     restart: renderAgain,
     later: afterNextPaint,
   });

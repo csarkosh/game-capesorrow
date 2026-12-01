@@ -92,10 +92,13 @@ const COLD_OPEN_FLASH_MS = 2500;
  * last pushed, pushes it to the renderer (which recomputes the sky). A new world starts the clock again from the console's hour.
  * With `held` the clock does not run: the hour stays what the renderer was last given (the title film's, a take drawn at one hour).
  * The console's `coldopen` is answered here, in every session (`game/coldOpen/coldOpenCommand.ts`): in a development build or under
- * `?cmd=debug` the page plays the cold open again, and otherwise the line says why not.
+ * `?cmd=debug` the page plays the cold open again, and otherwise the line says why not; read from the address as the session starts,
+ * before its first frame, it is ignored.
  */
 export function walkSide(host: WalkSessionHost, held = false): SessionSide<WalkWorld, WalkState, Walker, WalkRenderer, WalkHost, WalkClient> {
   let clock = startClock(host.base.hour);
+  // Whether the session has had a frame: `coldopen` is answered only then, so an address that carries it (applied as a session starts) does not play it again at every start.
+  let framed = false;
   // The local player in a room has the weather with no rain (`insideWeather.ts`).
   const rain = createIndoorWeather(host);
   const restart = (): void => {
@@ -108,6 +111,7 @@ export function walkSide(host: WalkSessionHost, held = false): SessionSide<WalkW
     /** A player on foot is held out of the town's people and thrown back by them (`game/town/playerPush.ts`); one in the car is not. */
     command: (sample, me) => (me === undefined || me.ride.phase !== FOOT ? sample : shapeCommand(sample, playerPush())),
     beforeSync: (_world, state, localId) => {
+      framed = true;
       rain.step(state.players.get(localId)?.inside);
       if (held) return;
       const step = stepClock(clock, host.base.hour, state.tick, host.appliedHour);
@@ -118,6 +122,7 @@ export function walkSide(host: WalkSessionHost, held = false): SessionSide<WalkW
     },
     applyOwnView: (name) => {
       if (name !== COLD_OPEN_COMMAND) return false;
+      if (!framed) return true;
       const line = sayColdOpen(import.meta.env.DEV || host.debugOn);
       if (line !== null) host.hud.flash(line, COLD_OPEN_FLASH_MS);
       return true;

@@ -1,7 +1,8 @@
 /**
  * The cold open's half of a session: the day's clock's half held at the title's hour (`walkSide(host, true)`), with none of the detective's:
  * no line at a door, no map and no watch, no hand or torch, none of their keys, no lamp, no captions, and no press let through. It runs the
- * catch: for now the placeholder's, after a minute of play (`coldCatch.ts`), until the director decides it.
+ * catch: for now the placeholder's, after a minute of play (`coldCatch.ts`), until the director decides it. A party is never played in: on
+ * the first frame a lobby is there (an Invite from the pause screen) the scene ends with no catch, so the flag is not written.
  */
 import type { AmbientAudio } from "@csarkosh/engine/game/ambientAudio";
 import type { SessionHost, SessionSide } from "@csarkosh/engine/game/sessionGame";
@@ -34,6 +35,8 @@ export function createColdOpenSide(
   },
 ): ColdSide {
   const trigger = placeholderTrigger();
+  /** The scene ended for a party, with no catch. */
+  let left = false;
   const caught = createCatch({
     markSeen: () => hooks.catchBegun(),
     hold: () => host.input.setSuppressed(true),
@@ -68,8 +71,14 @@ export function createColdOpenSide(
     command: (sample) => ({ ...sample, buttons: sample.buttons & ~PRESSES }),
     beforeSync(world, state, localId, dt) {
       base.beforeSync(world, state, localId, dt);
+      if (left || caught.begun) return;
+      if (hooks.party()) {
+        left = true;
+        hooks.end();
+        return;
+      }
       // Time is counted only while the player plays: not under the opening's cover, not paused, and not before the player stands.
-      if (!caught.begun && trigger.step(dt, host.input.engaged && state.players.has(localId))) caught.begin();
+      if (trigger.step(dt, host.input.engaged && state.players.has(localId))) caught.begin();
     },
     lampOn: () => false,
     afterSync(world, state, localId, self, cmd) {
