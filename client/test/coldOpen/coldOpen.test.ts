@@ -604,6 +604,21 @@ describe("the title card", () => {
     expect(doc.body.children.includes(card.root as never)).toBe(false);
   });
 
+  it("shows its click line only while it asks: hidden by its opacity otherwise, not only empty", () => {
+    const doc = installStandInDom();
+    const card = createTitleCard(asHtml(doc.body), doc as unknown as Document);
+    card.show();
+    const line = (card.root as unknown as { descendants(): { className: string; style: Record<string, string> }[] }).descendants().find((el) => el.className === "cold-card-click");
+    expect(line?.style.opacity).toBe("0");
+    card.askClick(true);
+    expect(line?.style.opacity).toBe("1");
+    card.askClick(false);
+    expect(line?.style.opacity).toBe("0");
+    card.askClick(true);
+    card.fadeOut();
+    expect(line?.style.opacity).toBe("0");
+  });
+
   it("says its words from the words module", () => {
     expect(CLICK_TO_BEGIN).toBe("Click to begin");
   });
