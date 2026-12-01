@@ -282,6 +282,8 @@ export function renderLanding(
   view: LandingView,
   handlers: {
     onCreate(): void;
+    /** "Play the opening again" in Settings: the cold open is due at the next Play. */
+    onReplay(): void;
     onSettings(): void;
     /** A choice picked on the Settings panel: kept at once, for the world Play starts. */
     onChooseTier(choice: TierChoice): void;
@@ -332,6 +334,25 @@ export function renderLanding(
     onChooseMode: handlers.onChooseMode,
     onBack: handlers.onBack,
   });
+
+  // The cold open's row, made once and kept as the buttons are: it stands after the mode's select and before Apply and Back, in the panel's keyboard order.
+  // Its wrapper is `display: contents` (as the engine's lines are) so the button and its line are the panel's own rows; shown by that style, hidden by `none`.
+  const replayRow = document.createElement("div");
+  const replayButton = document.createElement("button");
+  replayButton.type = "button";
+  replayButton.className = "secondary replay";
+  replayButton.addEventListener("click", () => handlers.onReplay());
+  const replayLine = document.createElement("p");
+  replayLine.className = "line replay-line";
+  // A live region from the start, as the engine's caution is, so the line is announced when it fills.
+  replayLine.setAttribute("aria-live", "polite");
+  replayRow.append(replayButton, replayLine);
+  replayRow.hidden = true;
+  replayRow.style.display = "none";
+  const inSettings = Array.from(settings.children as ArrayLike<Element>);
+  const beforeApply = inSettings.findIndex((el) => el.classList.contains("apply"));
+  if (beforeApply >= 0) settings.replaceChildren(...(inSettings.slice(0, beforeApply) as Element[]), replayRow, ...(inSettings.slice(beforeApply) as Element[]));
+  else settings.append(replayRow);
 
   root.append(home, settings, credits);
   // How the Settings button was last pressed, taken once by the panel's opening: the panel is
@@ -405,6 +426,12 @@ export function renderLanding(
     const now = Array.from(dynamic.children as ArrayLike<Node>);
     if (now.length !== parts.length || parts.some((node, i) => now[i] !== node)) dynamic.replaceChildren(...parts);
     settingsUi.setView(v.settingsPage);
+    const offered = v.replay !== undefined;
+    replayRow.hidden = !offered;
+    replayRow.style.display = offered ? "contents" : "none";
+    if (v.replay !== undefined && replayButton.textContent !== v.replay.label) replayButton.textContent = v.replay.label;
+    const line = v.replay?.line ?? "";
+    if (replayLine.textContent !== line) replayLine.textContent = line;
   }
 
   paint(view);

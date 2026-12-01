@@ -12,8 +12,11 @@
  * - **The card is let go by every road away.** Once handed to the detective's session it is kept until it ends by its own road (its
  *   `ended`), and ended by the title page (`left`), by `coldopen` (`replay`) and by any other session's start (`opening`), so it never
  *   stays over a page it does not belong to.
- * - **A party** never plays it: the getter reads the party at each read, and the scene's side ends a scene a lobby appears in
- *   (`party`), with no catch and no flag, so the next Play alone plays it.
+ * - **Settings.** The row "Play the opening again" (`again`) clears the seen flag, through `seenFlag.ts`, so the next Play on this device is the
+ *   cold open, once; it is offered only where the opening has been seen (`offer`), and never in a party.
+ * - **A party** never plays it. One rule: the getter answers a party with the detective's game and clears the cold open's due, so a party
+ *   never consumes the scene (no flag is written) nor leaves it due behind it, and the next Play alone, once the party is left, is the one that
+ *   decides. The scene's side ends a scene a lobby appears in (`party`) with no catch and no flag, once the host plays again.
  */
 import { COLD_OPEN_NOT_IN_PARTY } from "../words.js";
 import type { HandOffOpening } from "./handOff.js";
@@ -49,6 +52,13 @@ export type ColdOpen<G> = {
   opening(): HandOffOpening | null;
   /** The console's `coldopen`: null where it plays, else the line that says why not. */
   replay(): string | null;
+  /**
+   * What the Settings row "Play the opening again" shows: "seen" where the opening has been seen on this device, "queued" once the row has been
+   * pressed (the next Play plays it), and null for a first-timer (nothing to replay, no skipping it) and in a party (which never plays it).
+   */
+  offer(): "seen" | "queued" | null;
+  /** The Settings row was pressed: the seen flag is cleared, so the next Play alone is the cold open, once. A second press changes nothing. */
+  again(): void;
 };
 
 export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
@@ -59,6 +69,8 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
   /** The card made at the end, until the next launch asks for it; and the card handed to that launch, until it ends. */
   let pending: HandOffOpening | null = null;
   let shown: HandOffOpening | null = null;
+  /** The Settings row has been pressed and the opening not yet played since. */
+  let asked = false;
   /** A restart asked for and not yet run: one render a paint, however many ask. */
   let queued = false;
 
@@ -94,7 +106,13 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
     restart();
   };
 
-  const cold = deps.cold({ catchBegun: () => deps.flag.mark(), end, party: () => deps.party() });
+  const cold = deps.cold({
+    catchBegun: () => {
+      asked = false;
+      deps.flag.mark();
+    },     end,
+    party: () => deps.party(),
+  });
 
   return {
     game: () => (due && !deps.party() ? cold : deps.detective),
@@ -116,6 +134,15 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
       if (handOff === null || !handOff.live()) return null;
       shown = handOff;
       return handOff;
+    },
+    offer() {
+      if (deps.party()) return null;
+      if (deps.flag.seen()) return "seen";
+      return asked ? "queued" : null;
+    },
+    again() {
+      deps.flag.clear();
+      asked = true;
     },
     replay() {
       if (deps.party()) return COLD_OPEN_NOT_IN_PARTY;

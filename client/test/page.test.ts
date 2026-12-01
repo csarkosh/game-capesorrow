@@ -144,6 +144,64 @@ describe("the session's game, as the shell reads it at each launch", () => {
   });
 });
 
+describe("the Settings row that plays the opening again, as the page paints it", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.doUnmock("../src/game/landing.js");
+  });
+
+  /** A title page whose painter writes down what it is handed. */
+  async function paintedWith(stored: Record<string, string>, lobby: unknown = null) {
+    vi.resetModules();
+    const doc = installStandInDom();
+    vi.stubGlobal("navigator", { connection: { effectiveType: "4g", saveData: false } });
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    vi.stubGlobal("location", { href: "http://localhost:5174/", search: "" });
+    const map = new Map(Object.entries(stored));
+    vi.stubGlobal("localStorage", { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k) });
+    const seen: { replay?: { label: string; line?: string } }[] = [];
+    let handlers!: { onReplay(): void };
+    vi.doMock("../src/game/landing.js", () => ({
+      OPENING_STYLE: "",
+      renderLanding: (_c: unknown, view: (typeof seen)[number], h: typeof handlers) => {
+        seen.push(view);
+        handlers = h;
+        return { dispose: () => undefined, setView: (v: (typeof seen)[number]) => void seen.push(v), setPanel: () => undefined };
+      },
+    }));
+    // A fresh module graph has no identity yet, which the flag's key reads: set as the shell does.
+    (await import("@csarkosh/engine/identity")).setGameIdentity((await import("../src/identity.js")).PORTASHTON_IDENTITY);
+    const { createPortAshtonPage: make } = await import("../src/page.js");
+    const host = { telemetry: { event: () => undefined }, lobby, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
+    const side = make(host as never);
+    side.showLanding(asHtml(doc.createElement("div")) as HTMLDivElement, { kind: "home" } as never, { play: () => undefined, toPanel: () => undefined } as never);
+    return { side, seen, press: () => handlers.onReplay(), map };
+  }
+
+  it("is not on the page of a first-timer", async () => {
+    const { seen } = await paintedWith({});
+    expect(seen.at(-1)?.replay).toBeUndefined();
+  });
+
+  it("is on it once the opening has been seen, and a press clears the flag and repaints the page with the line under the row", async () => {
+    const { seen, press, map } = await paintedWith({ "capesorrow.coldOpen.seen": "1" });
+    expect(seen.at(-1)?.replay).toEqual({ label: "Play the opening again" });
+    press();
+    expect(map.has("capesorrow.coldOpen.seen")).toBe(false);
+    expect(seen.at(-1)?.replay).toEqual({ label: "Play the opening again", line: "The opening plays on your next Play." });
+    // Pressed again: the same.
+    press();
+    expect(seen.at(-1)?.replay?.line).toBe("The opening plays on your next Play.");
+  });
+
+  it("is not on the page of a party's host or follower", async () => {
+    for (const role of ["host", "client"]) {
+      const { seen } = await paintedWith({ "capesorrow.coldOpen.seen": "1" }, { state: { role, members: [1, 2] } });
+      expect(seen.at(-1)?.replay).toBeUndefined();
+    }
+  });
+});
+
 describe("the film behind the title page", () => {
   const FILM = { url: null as string | null, still: null as string | null };
   const fast = { effectiveType: "4g", saveData: false };

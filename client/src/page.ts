@@ -83,6 +83,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     return {
       follower: h.lobby !== null && h.lobby.state.role === "client",
       launching: h.launching,
+      // The Settings row that plays the opening again: where it has been seen, and never in a party (`coldOpen.ts`).
+      ...(cold.offer() === null ? {} : { opening: cold.offer()! }),
       quality: {
         choice: h.currentChoice(),
         auto: h.autoSummary(),
@@ -168,6 +170,10 @@ export function createPortAshtonPage(h: PageHost): PageSide {
         landingModel(landingInput()),
         {
           onCreate: shell.play,
+          onReplay: () => {
+            cold.again();
+            repaintLanding();
+          },
           onSettings: () => shell.toPanel("settings"),
           onChooseTier: (choice) => {
             shell.chooseTier(choice);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { WALK_MODES } from "../../src/game.js";
 import { landingModel, landingPanelFocus } from "../../src/game/landingModel.js";
-import { CREDITS, LOADING, PLAY, SETTINGS, WAITING_FOR_HOST } from "../../src/game/words.js";
+import { CREDITS, LOADING, PLAY, REPLAY_OPENING, REPLAY_OPENING_QUEUED, SETTINGS, WAITING_FOR_HOST } from "../../src/game/words.js";
 
 describe("landingModel", () => {
   it("offers Play, then Settings and Credits, and says nothing of the game being in development", () => {
@@ -58,6 +58,28 @@ describe("the Settings entry", () => {
       quality: { choice: "auto", auto: { tier: "medium", probePending: true }, override: null, stored: true, modes: WALK_MODES },
     });
     expect(pending.settingsPage.lines).toEqual(["Auto tests this computer when your next case starts."]);
+  });
+});
+
+describe("the Settings row that plays the opening again", () => {
+  it("says what it is in the game's words, and what pressing it does", () => {
+    expect(REPLAY_OPENING).toBe("Play the opening again");
+    expect(REPLAY_OPENING_QUEUED).toBe("The opening plays on your next Play.");
+  });
+
+  it("is not there for a first-timer, who has nothing to replay and cannot skip", () => {
+    expect(landingModel({}).replay).toBeUndefined();
+    expect("replay" in landingModel({})).toBe(false);
+  });
+
+  it("is offered where the opening has been seen, and says it is set once pressed", () => {
+    expect(landingModel({ opening: "seen" }).replay).toEqual({ label: REPLAY_OPENING });
+    expect(landingModel({ opening: "queued" }).replay).toEqual({ label: REPLAY_OPENING, line: REPLAY_OPENING_QUEUED });
+  });
+
+  it("is not offered to a follower, whose party never plays it", () => {
+    expect(landingModel({ opening: "seen", follower: true }).replay).toBeUndefined();
+    expect(landingModel({ opening: "queued", follower: true }).replay).toBeUndefined();
   });
 });
 

@@ -65,6 +65,9 @@ export const MAP_SEARCH = "Search places";
 
 /** The title card after the cold open, under the title, when the mouse must be taken again before the game begins. */
 export const CLICK_TO_BEGIN = "Click to begin";
+/** The Settings row that plays the cold open on the next Play, and the line under it once it is set. */
+export const REPLAY_OPENING = "Play the opening again";
+export const REPLAY_OPENING_QUEUED = "The opening plays on your next Play.";
 /** What the console's `coldopen` says where it does nothing: a public build without `?cmd=debug`, a party, and a page with no cold open to play. */
 export const COLD_OPEN_DEV_ONLY = "coldopen plays only in a development build, or with ?cmd=debug in the address.";
 export const COLD_OPEN_NOT_IN_PARTY = "The opening is never played in a party.";

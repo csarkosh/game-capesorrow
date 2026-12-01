@@ -1,6 +1,6 @@
 import { settingsModel, type SettingsInput, type SettingsView } from "@csarkosh/engine/game/settings";
 import { WALK_MODES } from "../game.js";
-import { CREDITS, LOADING, PLAY, SETTINGS, WAITING_FOR_HOST } from "./words.js";
+import { CREDITS, LOADING, PLAY, REPLAY_OPENING, REPLAY_OPENING_QUEUED, SETTINGS, WAITING_FOR_HOST } from "./words.js";
 
 export type LandingInput = {
   /** In a lobby someone else hosts. Followers do not start games; the host's navigation carries them. */
@@ -9,6 +9,9 @@ export type LandingInput = {
   launching?: boolean;
   /** The graphics setting for the Settings panel: the player's choice, Auto's pick once the GPU's signals are in, `?tier=`, and
    * whether the browser keeps the choice. Auto, with nothing known, when absent. */
+  /** The cold open's row in Settings: "seen" where it has been seen and may be played again, "queued" once pressed (the next Play plays it), absent where
+   * there is nothing to replay (a first-timer cannot skip it) and in a party (which never plays it: the page leaves it out for a host as well). */
+  opening?: "seen" | "queued";
   quality?: Omit<SettingsInput, "context" | "running" | "selectionTier" | "applying" | "error">;
 };
 
@@ -45,6 +48,8 @@ export type LandingView = {
   settings: { label: string };
   /** Always present: the credit the licences ask for has to be reachable from every build. */
   credits: { label: string };
+  /** The Settings panel's row that plays the opening on the next Play, with the line under it once it is set; absent where it is not offered. */
+  replay?: { label: string; line?: string };
   /** The Settings panel's content. */
   settingsPage: SettingsView;
 };
@@ -63,5 +68,8 @@ export function landingModel(input: LandingInput): LandingView {
   };
   if (input.follower) view.waiting = WAITING_FOR_HOST;
   else view.play = input.launching ? { label: LOADING, busy: true } : { label: PLAY };
+  if (input.opening !== undefined && !input.follower) {
+    view.replay = input.opening === "queued" ? { label: REPLAY_OPENING, line: REPLAY_OPENING_QUEUED } : { label: REPLAY_OPENING };
+  }
   return view;
 }

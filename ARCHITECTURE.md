@@ -1234,6 +1234,11 @@ the same town. The code is `client/src/game/coldOpen/`.
   set (`seenFlag.ts`; kept in memory where the page has no storage), with no party, until the scene ends or the page goes
   back to the title; the detective's (`EMPTY_GAME`) at every other launch. The party is read at each read, and a lobby that
   appears during the scene (an Invite) ends it on the next frame with no catch, so the flag is not written.
+- **Playing it again.** The Settings panel on the title page has one row of the game's own, "Play the opening again"
+  (`landingModel.ts` builds it, `landing.ts` paints it between the mode's select and Apply and Back). It is shown only on a
+  device that has seen the opening and not in a party. Pressing it clears the seen flag through `seenFlag.ts`
+  (`coldOpen.ts`, `again`), the line under it says "The opening plays on your next Play.", and the next Play alone is the
+  cold open, once; pressing it again changes nothing. A first-timer has no row and cannot skip the scene.
 - **The game** (`coldGame.ts`) is the empty game in the title's look (18:00, rain), its town drawn with the title's red
   windows and no people (`townPartsWith({ ..., people: false })`: nobody outside or in the rooms, no walkers, so no
   captions and no murmur), and a side whose clock is held (`walkSide(host, true)`).

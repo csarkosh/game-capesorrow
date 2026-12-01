@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { asHtml, installStandInDom, type StandInElement } from "@csarkosh/engine/testing/standInDom";
 import { renderLanding } from "../../src/game/landing.js";
 import { landingModel } from "../../src/game/landingModel.js";
-import { LOADING, PLAY } from "../../src/game/words.js";
+import { LOADING, PLAY, REPLAY_OPENING, REPLAY_OPENING_QUEUED } from "../../src/game/words.js";
 
 /**
  * The title page's buttons across a repaint. The shell repaints the page while it stands (the GPU's signals coming in, about 2 s into a
@@ -14,7 +14,7 @@ function landing() {
   const doc = installStandInDom();
   const container = doc.createElement("div");
   doc.body.append(container);
-  const handlers = { onCreate: vi.fn(), onSettings: vi.fn(), onChooseTier: vi.fn(), onChooseMode: vi.fn(), onCredits: vi.fn(), onBack: vi.fn() };
+  const handlers = { onCreate: vi.fn(), onReplay: vi.fn(), onSettings: vi.fn(), onChooseTier: vi.fn(), onChooseMode: vi.fn(), onCredits: vi.fn(), onBack: vi.fn() };
   const handle = renderLanding(asHtml(container), landingModel({}), handlers, "home");
   const play = (): StandInElement | undefined => container.descendants().find((el) => el.tagName === "BUTTON" && el.id === "create");
   const secondary = (name: string): StandInElement | undefined => container.descendants().find((el) => el.tagName === "BUTTON" && el.classList.contains(name));
@@ -66,5 +66,73 @@ describe("the title page's buttons across a repaint", () => {
     expect(secondary("credits")).toBe(credits);
     credits?.click();
     expect(handlers.onCredits).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the Settings panel's row that plays the opening again", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const replay = (container: StandInElement): StandInElement | undefined => container.descendants().find((el) => el.tagName === "BUTTON" && el.classList.contains("replay"));
+  const settingsPanel = (container: StandInElement): StandInElement => container.descendants().find((el) => el.classList.contains("panel") && el.classList.contains("settings"))!;
+  /** The panel's controls in keyboard order. */
+  const order = (container: StandInElement): string[] =>
+    settingsPanel(container)
+      .descendants()
+      .filter((el) => el.tagName === "SELECT" || el.tagName === "BUTTON")
+      .map((el) => (el.tagName === "SELECT" ? `select.${el.name}` : el.classList.contains("replay") ? "replay" : el.className.split(" ")[0]!));
+  const shown = (el: StandInElement | undefined): boolean => el !== undefined && el.ancestry().every((n) => !n.hidden && n.style.display !== "none");
+
+  it("is not shown for a first-timer", () => {
+    const { container } = landing();
+    expect(shown(replay(container))).toBe(false);
+  });
+
+  it("is a button with the row's words, shown where the opening has been seen, and a press is the page's to answer", () => {
+    const { container, handle, handlers } = landing();
+    handle.setPanel("settings");
+    handle.setView(landingModel({ opening: "seen" }));
+    const button = replay(container);
+    expect(shown(button)).toBe(true);
+    expect(button?.textContent).toBe(REPLAY_OPENING);
+    button?.click();
+    expect(handlers.onReplay).toHaveBeenCalledTimes(1);
+  });
+
+  it("says under the button that the opening plays at the next Play, once pressed, and stays the same element", () => {
+    const { container, handle } = landing();
+    handle.setPanel("settings");
+    handle.setView(landingModel({ opening: "seen" }));
+    const button = replay(container);
+    const line = (): string => settingsPanel(container).descendants().find((el) => el.classList.contains("replay-line"))?.textContent ?? "none";
+    expect(line()).toBe("");
+    handle.setView(landingModel({ opening: "queued" }));
+    expect(replay(container)).toBe(button);
+    expect(line()).toBe(REPLAY_OPENING_QUEUED);
+    // The line stands under the button.
+    const kids = settingsPanel(container).descendants();
+    expect(kids.indexOf(kids.find((el) => el.classList.contains("replay-line"))!)).toBe(kids.indexOf(button!) + 1);
+    // Pressed again, nothing more is asked of the page than a press: the row stays as it was.
+    button?.click();
+    expect(line()).toBe(REPLAY_OPENING_QUEUED);
+  });
+
+  it("goes again where a party forms, and comes back as the same element", () => {
+    const { container, handle } = landing();
+    handle.setView(landingModel({ opening: "seen" }));
+    const button = replay(container);
+    handle.setView(landingModel({ opening: "seen", follower: true }));
+    expect(shown(replay(container))).toBe(false);
+    handle.setView(landingModel({ opening: "seen" }));
+    expect(replay(container)).toBe(button);
+    expect(shown(button)).toBe(true);
+  });
+
+  it("stands in the panel's keyboard order after the mode and before Apply and Back", () => {
+    const { container, handle } = landing();
+    handle.setView(landingModel({ opening: "seen" }));
+    const keys = order(container);
+    expect(keys.indexOf("replay")).toBeGreaterThan(keys.indexOf("select.mode"));
+    expect(keys.indexOf("replay")).toBeLessThan(keys.indexOf("back"));
+    expect(keys.indexOf("replay")).toBeLessThan(keys.indexOf("apply"));
   });
 });

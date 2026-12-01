@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { asHtml, installStandInDom } from "@csarkosh/engine/testing/standInDom";
 import type { PointerHold } from "../../src/game/opening/opening.js";
@@ -532,6 +534,70 @@ describe("a party that appears during the cold open", () => {
     party.on = false;
     cold.played();
     expect(cold.game()).toBe("cold");
+  });
+});
+
+describe("the Settings row that plays the opening again", () => {
+  /** A device that has seen the opening: its catch has begun and the page is back at the title. */
+  function seenDevice(opts: { party?: boolean } = {}) {
+    const storage = memoryStorage();
+    const first = controller({ storage });
+    first.cold.played();
+    first.hooks().catchBegun();
+    first.cold.left();
+    return { ...controller({ storage, party: opts.party }), storage };
+  }
+
+  it("is not offered to a first-timer, who cannot skip it", () => {
+    const { cold } = controller();
+    expect(cold.offer()).toBeNull();
+  });
+
+  it("is offered once it has been seen, and a press clears the flag so the next Play is the cold open", () => {
+    const { cold, storage } = seenDevice();
+    expect(cold.offer()).toBe("seen");
+    cold.played();
+    expect(cold.game()).toBe("detective");
+    cold.again();
+    expect(storage.map.has("capesorrow.coldOpen.seen")).toBe(false);
+    cold.played();
+    expect(cold.game()).toBe("cold");
+  });
+
+  it("says it is set once pressed, and a second press changes nothing", () => {
+    const { cold, storage } = seenDevice();
+    cold.again();
+    expect(cold.offer()).toBe("queued");
+    cold.again();
+    expect(cold.offer()).toBe("queued");
+    expect(storage.map.has("capesorrow.coldOpen.seen")).toBe(false);
+    cold.played();
+    expect(cold.game()).toBe("cold");
+  });
+
+  it("is spent by the Play that plays it: the catch writes the flag, and the row offers it again, not as set", () => {
+    const { cold, hooks } = seenDevice();
+    cold.again();
+    cold.played();
+    hooks().catchBegun();
+    expect(cold.offer()).toBe("seen");
+    cold.left();
+    cold.played();
+    expect(cold.game()).toBe("detective");
+  });
+
+  it("is not offered in a party, host or follower, set or not", () => {
+    const { cold, party } = seenDevice();
+    party.on = true;
+    expect(cold.offer()).toBeNull();
+    party.on = false;
+    cold.again();
+    party.on = true;
+    expect(cold.offer()).toBeNull();
+  });
+
+  it("goes through the seen flag and never the storage itself", () => {
+    expect(readFileSync(fileURLToPath(new URL("../../src/game/coldOpen/coldOpen.ts", import.meta.url)), "utf8")).not.toMatch(/localStorage|sessionStorage/);
   });
 });
 
