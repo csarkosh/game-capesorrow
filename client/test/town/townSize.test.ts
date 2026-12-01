@@ -189,8 +189,8 @@ describe("a shop's door opens onto a sidewalk", () => {
 
 describe("the town's size", () => {
   it("reports the extent of the town's buildings on each bank of the estuary, outskirts included and left out: no bank's box past 10 percent over the largest of the 41 seeds' (the town stands on two banks, so the one box round all of it, 594 by 772 m on the cove, no longer says anything)", () => {
-    // (The north bank's depth, 561 m, is 566 m with the working port's industrial blocks along the port road.) The largest of the 41 seeds, taken with a throwaway script (buildings' centres; north is z above the estuary's axis): grid 1,411 x 561 m on the north bank and 1,409 x 572 on the south; with the outskirts 1,602 x 707 and 1,686 x 738.
-    const BOUND = { grid: { N: { w: 1411 * 1.1, h: 566 * 1.1 }, S: { w: 1409 * 1.1, h: 572 * 1.1 } }, all: { N: { w: 1602 * 1.1, h: 707 * 1.1 }, S: { w: 1686 * 1.1, h: 738 * 1.1 } } };
+    // The largest of the 41 seeds, taken with a throwaway script (buildings' centres; north is z above the estuary's axis). At generator 29 the depth was 561 m north and 572 south (grid, from the downtown's first row, 150 to 170 m from the axis, to the farthest house) and 707 and 738 with the outskirts. The working port (generator 30) built its dock buildings (a cannery, a net shed: buildings of no lot, on the docks) 72 to 86 m from the axis, nearer than the downtown's row, and the far end is the same houses as before: depth now 640 m north and 637 south (grid), 795 and 803 with the outskirts. The widths' pins are as they were (1,411 and 1,409 grid; 1,602 and 1,686 with the outskirts), and still hold.
+    const BOUND = { grid: { N: { w: 1411 * 1.1, h: 640 * 1.1 }, S: { w: 1409 * 1.1, h: 637 * 1.1 } }, all: { N: { w: 1602 * 1.1, h: 796 * 1.1 }, S: { w: 1686 * 1.1, h: 803 * 1.1 } } };
     for (const seed of SEEDS) {
       const { plan, site } = townFor(seed);
       const axis = site.estuary!.axisZ;
