@@ -265,6 +265,14 @@ describe("walking the harbour", () => {
           const z = ez + r.nz * back;
           const top = deckTopAt(seed, x, z);
           if (top === null || !(top > base.heightAt(x, z) + 0.5)) continue;
+          // The walker is put at the ground's height and the deck's field lifts it on to the deck, which it can only do from inside: a start within a hull's radius of a deck's edge is a hull below the deck's level at a rail, and that is held outside it
+          // (as a swimmer is), so the start must stand a hull's radius and a little more inside some deck that holds it. (A finger float is 1.2 m across: the point 2 to 5 m in from a rail of the next may fall on the very edge of this one.)
+          const settles = townDecks(seed).decks.some((d) => {
+            const dx = x - d.cx;
+            const dz = z - d.cz;
+            return Math.min(d.hu - Math.abs(dx * d.ux + dz * d.uz), d.hv - Math.abs(dx * d.uz - dz * d.ux)) >= HULL_RADIUS + 0.05;
+          });
+          if (!settles) continue;
           // Not beside a building's wall or another rail's end: the deck's own middle of that edge.
           const player = place(world, x, z);
           if (townDecks(seed).rails.some((o) => o !== r && Math.hypot((o.ax + o.bx) / 2 - ex, (o.az + o.bz) / 2 - ez) < 1.5 && o.deck !== r.deck)) {
