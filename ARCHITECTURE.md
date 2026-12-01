@@ -1349,12 +1349,16 @@ the same town. The code is `client/src/game/coldOpen/`.
   glow card, which stands further from the eye; not drawn at nothing; where the renderer refuses to fade it, shown whole
   from half its fade), its glow (the street film's card built in its own frame, turned to
   the eye, its opacity the director's fade) and home's light (a card at the porch, turned to the eye: `HOME_LAMP` in
-  `glow.ts`, a bright core 2.4 m across, three pixels at 500 m on a 1080-line screen, in a soft halo three times as wide).
-  The light is a deep orange (1, 0.4, 0) at a gain of 16: the tone map pales it to a warm white, which the title's palette
+  `glow.ts`, a bright core 4.8 m across, a dozen pixels at 250 m on a 1080-line screen, in a soft halo three times as wide:
+  a lit window's worth of light, not a point). The light is a deep orange (1, 0.4, 0) at a gain of 12, the lowest (to a
+  quarter) at which its core holds the colour below through a quarter of the air's light: the tone map pales it to a warm
+  white, which the title's palette
   leaves warm, so the screen has a yellow-white core in a gold to amber halo, the town's one warm light, neither a window's
   red nor a shop's teal (a sodium amber, as it was, came out of the tone map too pale for `keepWarm` to hold and was pulled to
   the shops' teal; `home.test.ts` holds the colour through the engine's reference of the grade, through the air at a half and a
-  quarter of its light too). They read
+  quarter of its light too). Its core is still far over the title look's glow threshold, so the grade's halation takes it
+  (orange, through a blur whose taps stand 24 px apart on 1080 lines); at 250 m the part of it over the threshold is 14 to
+  21 px across, near the taps' spacing, so their copies come close to running together as one glow. They read
   the stage the director writes, one record for the game's life. Play's renderer part has none of them.
 - **The beats heard** (`coldCues.ts`): every beat (the omen, each appearance, the lull, the catch, and the catch's sting) is
   handed to the scene's listeners. The motif's cues are one: the omen softly, each appearance its own phrase (`a0` to `a4`,

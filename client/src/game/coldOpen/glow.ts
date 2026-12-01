@@ -68,15 +68,19 @@ export function glowPlugin(gain: number): MaterialPlugin {
  * deep orange light (`tint`) made bright (`gain`, linear, before the fog) comes out of the tone map as a warm white, which the palette's
  * highlights leave nearly alone and its midtones no longer pull to teal: a warm yellow-white core that stays warm through the air at
  * 250 to 500 m, and a halo that falls through gold and amber to a dark orange, never teal and never the windows' red
- * (`client/test/coldOpen/home.test.ts`, through the engine's reference of the grade). `core`: the core's width, metres, a few pixels at
- * 500 m; `halo`: the card's width, three times the core's; `haloPeak`: the halo's light at the core's edge, as a share of the core's;
- * `rings` and `sides`: its mesh. Starting numbers, for a rig's stills to settle.
+ * (`client/test/coldOpen/home.test.ts`, through the engine's reference of the grade). `gain` is the lowest, to a quarter, at which the
+ * core still holds that colour through a quarter of the air's light: no hotter. `core`: the core's width, metres, about a dozen pixels
+ * at 250 m on 1080 lines, a lit window's worth of light and not a point; `halo`: the card's width, three times the core's; `haloPeak`:
+ * the halo's light at the core's edge, as a share of the core's; `rings` and `sides`: its mesh. Even at this gain the core is far over
+ * the title look's glow threshold, so the grade's halation takes it (orange, through a blur whose taps stand 24 px apart on 1080 lines):
+ * at 250 m the part of this light over the threshold is 14 to 21 px across, near enough that spacing for the copies to come close to
+ * running together, where the old 2.4 m light's were separate blotches; a still settles it.
  */
 export const HOME_LAMP = Object.freeze({
   tint: Object.freeze([1, 0.4, 0]) as unknown as Rgb,
-  gain: 16,
-  core: 2.4,
-  halo: 7.2,
+  gain: 12,
+  core: 4.8,
+  halo: 14.4,
   haloPeak: 0.14,
   rings: 18,
   sides: 24,

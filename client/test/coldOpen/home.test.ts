@@ -6,7 +6,7 @@ import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { coldStart } from "../../src/game/coldOpen/coldWorld.js";
 import { HOME_LAMP, homeFalloff } from "../../src/game/coldOpen/glow.js";
 import {
-  FACE_ALONG, HALO, HOME_AIM, HOME_FALLBACKS, HOME_FAR, HOME_NEAR, HOME_RULES, PORCH_LIFT, PORCH_OUT, ROUTE_STRETCH, SIGHT_REACH, WINDOW_BELOW_EAVE, WINDOW_OUT, homeFor, pickHome, pointAlong,
+  FACE_ALONG, HALO, HOME_AIM, HOME_FALLBACKS, HOME_FAR, HOME_NEAR, HOME_RULES, PORCH_LIFT, PORCH_OUT, ROUTE_STRETCH, SIGHT_REACH, WINDOW_BELOW_EAVE, WINDOW_OUT, homeCandidates, homeFor, pickHome, pointAlong,
   type HomeCandidate,
 } from "../../src/game/coldOpen/home.js";
 import { eaveOf, sightBlocked, townSkyline } from "../../src/game/coldOpen/skyline.js";
@@ -111,6 +111,8 @@ describe("home", () => {
     expect(pickHome([c(150, false, 250)])).toEqual({ index: 0, rule: "hidden" });
     // Nothing in sight, and nothing hidden in any span: no home.
     expect(pickHome([c(90, false), c(900, false)])).toBeNull();
+    // Lights in sight only the long way about, and no hidden house: no home (a seen house is never the hidden fallback's).
+    expect(pickHome([c(250, true, 1300), c(300, true, 900)])).toBeNull();
     expect(pickHome([])).toBeNull();
   });
 
@@ -132,6 +134,22 @@ describe("home", () => {
     const bz = home.porch.z - s.z;
     expect((bx * Math.sin(s.yaw) + bz * Math.cos(s.yaw)) / Math.hypot(bx, bz)).toBeGreaterThan(Math.cos((40 * Math.PI) / 180));
   }, timeLimit(120_000));
+});
+
+describe("the houses weighed", () => {
+  it("are measured to the light as it would stand, its way along the streets and its straight line both: the porch, or an upper window", () => {
+    // Seeds 7 and 13 have homes lit at an upper window, so some of their houses' lights stand at a window.
+    for (const seed of [7, 13]) {
+      const all = homeCandidates(seed)!;
+      expect(all.some((h) => h.at === "window"), `seed ${seed}`).toBe(true);
+      const door = arriveOut(roomOf(seed, 1) as InsideRoom);
+      const lengths = routeLengths(graphFor(mapDataFor(seed)), "foot", door.x, door.z, all.map((h) => h.light));
+      all.forEach((h, k) => {
+        expect(h.length, `seed ${seed}, house #${h.building}`).toBeCloseTo(lengths[k] as number, 6);
+        expect(h.straight, `seed ${seed}, house #${h.building}`).toBeCloseTo(Math.hypot(h.light.x - door.x, h.light.z - door.z), 6);
+      });
+    }
+  }, timeLimit(240_000));
 });
 
 describe("home on seeds 16 and 21", () => {
@@ -190,7 +208,8 @@ describe("home's light", () => {
   /** The light reaching the eye through the air at 250 to 500 m: all of it, half and a quarter. */
   const THROUGH = [1, 0.5, 0.25];
 
-  it("is a small bright core and a soft halo three times its size, its core a few pixels wide at 500 m", () => {
+  it("is a bright core about 5 m across and a soft halo three times its size, a lit window's worth of light at 250 m", () => {
+    expect([HOME_LAMP.core, HOME_LAMP.halo]).toEqual([4.8, 14.4]);
     expect(HOME_LAMP.halo).toBeCloseTo(3 * HOME_LAMP.core, 9);
     // The core holds level to about its edge and the halo falls to nothing at the card's rim.
     const coreEdge = HOME_LAMP.core / HOME_LAMP.halo;
@@ -202,6 +221,9 @@ describe("home's light", () => {
     // At 500 m, 1080 lines under the game's lens: at least two and a half pixels of core.
     const pixels = (HOME_LAMP.core / 500) * (540 / Math.tan(1.4 / 2));
     expect(pixels).toBeGreaterThanOrEqual(2.5);
+    // At 250 m, a dozen pixels of core and a halo of three dozen: a light seen, not a point found.
+    expect((HOME_LAMP.core / 250) * (540 / Math.tan(1.4 / 2))).toBeGreaterThanOrEqual(12);
+    expect((HOME_LAMP.halo / 250) * (540 / Math.tan(1.4 / 2))).toBeGreaterThanOrEqual(36);
   });
 
   it("reaches the screen as the one warm light: a warm yellow-white core (red at least green, green well over blue), never teal, never the windows' red", () => {
@@ -225,6 +247,19 @@ describe("home's light", () => {
         expect(c.g, `${at}, ${q.toFixed(2)} of the way out`).toBeGreaterThanOrEqual(0.3 * Math.min(1, c.r));
       }
     }
+  });
+
+  it("is as hot as that takes and no hotter: its gain the lowest, to a quarter, whose core holds warm yellow-white through the air", () => {
+    // The core's test above, at a gain: through 1, 0.5 and 0.25, red at least green, green well over blue, green at least two thirds
+    // of red, red at least 0.7.
+    const holds = (gain: number): boolean =>
+      THROUGH.every((through) => {
+        const core = graded(HOME_LAMP.tint, gain * through);
+        return core.r >= core.g && core.g - core.b >= 0.15 && core.g >= (2 / 3) * Math.min(1, core.r) && Math.min(1, core.r) >= 0.7;
+      });
+    expect(HOME_LAMP.gain).toBe(12);
+    expect(holds(HOME_LAMP.gain)).toBe(true);
+    expect(holds(HOME_LAMP.gain - 0.25)).toBe(false);
   });
 
   it("was the teal of the shops' lights before: the old amber card's light, a sodium lamp's, at its middle through the air", () => {

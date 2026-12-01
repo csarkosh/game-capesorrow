@@ -14,11 +14,12 @@
  *   3. `hidden`: where none is in sight with an honest way, a hidden one `HOME_NEAR` to `HOME_FAR` metres off along the streets, then
  *      in the nearer spans (`HOME_FALLBACKS`, in order): in a span, the one whose way is most
  *      nearly straight and whose length is nearest `HOME_AIM`.
- *   A town with none of these has no home, and the walk faces up the bar's street (`coldWorld.ts`).
+ *   A town with none of these has no home, and the walk faces up the bar's street (`coldWorld.ts`); so does one whose only lights in
+ *   sight are the long way about and which has no hidden house in any span, since a house in sight is never the hidden fallback's.
  * - **The light** (`porch`) stands a metre out from the middle of the house's front wall and `PORCH_LIFT` over the ground there: its porch
  *   light. Where the porch is hidden but an upper window on that front would be in sight over the low fronts between, it stands at that
  *   window instead, `WINDOW_OUT` out from the wall and `WINDOW_BELOW_EAVE` under the eave (a warm lit window: houses of two storeys or more).
- *   The straight distance the choice weighs is the light's own, from the bar's door.
+ *   The way and the straight line the choice weighs are both to the light as it stands, from the bar's door (`homeCandidates`).
  * - **The route** is the way there on foot (`planRoute`), and the start faces along it: toward its point `FACE_ALONG` metres on.
  *
  * Pure but for the town's caches: the plan, the map's data and graph, the skyline, all on the walk's ground (`walkGround`).
@@ -153,7 +154,25 @@ export function homeFor(seed: number): Home | null {
 type Light = { x: number; y: number; z: number };
 type House = { building: number; porch: Light; window: Light | null; nx: number; nz: number };
 
-function chooseHome(seed: number): Home | null {
+/** A house as weighed, with its light as it would stand (`at` its porch or an upper window) and its way and straight line to that light. */
+export type HouseWeighed = HomeCandidate & { readonly building: number; readonly light: Light; readonly at: "porch" | "window"; readonly nx: number; readonly nz: number };
+
+type Weighed = { door: { x: number; z: number }; g: ReturnType<typeof graphFor>; houses: HouseWeighed[] };
+const WEIGHED = new Map<number, Weighed | null>();
+
+/** The houses a world seed's home is chosen from, in the plan's order, each measured to its light from the bar's door; null where the town has no bar or no house. */
+export function homeCandidates(seed: number): readonly HouseWeighed[] | null {
+  return weigh(seed)?.houses ?? null;
+}
+
+function weigh(seed: number): Weighed | null {
+  if (WEIGHED.has(seed)) return WEIGHED.get(seed) ?? null;
+  const w = weighHouses(seed);
+  WEIGHED.set(seed, w);
+  return w;
+}
+
+function weighHouses(seed: number): Weighed | null {
   const bar = insideRooms(seed).find((room) => room.name === "bar");
   if (bar === undefined) return null;
   const ground = walkGround(seed);
@@ -179,7 +198,6 @@ function chooseHome(seed: number): Home | null {
   }
   if (houses.length === 0) return null;
   const g = graphFor(mapDataFor(seed));
-  const lengths = routeLengths(g, "foot", door.x, door.z, houses.map((h) => h.porch));
   const sky = townSkyline(seed, ground);
   const mid = snapTo(g, "foot", door.x, door.z);
   const eyes = [door, ...(mid === null ? [] : [mid])].map((e) => ({ x: e.x, y: ground.heightAt(e.x, e.z) + EYE, z: e.z }));
@@ -190,21 +208,35 @@ function chooseHome(seed: number): Home | null {
     if (h.window !== null && inSight(h.window)) return { light: h.window, at: "window", seen: true };
     return { light: h.porch, at: "porch", seen: false };
   });
-  const pick = pickHome(houses.map((_, k) => ({ length: lengths[k] as number, straight: Math.hypot(lights[k]!.light.x - door.x, lights[k]!.light.z - door.z), seen: lights[k]!.seen })));
+  // The way and the straight line, both to that light.
+  const lengths = routeLengths(g, "foot", door.x, door.z, lights.map((l) => l.light));
+  return {
+    door: { x: door.x, z: door.z },
+    g,
+    houses: houses.map((h, k) => {
+      const l = lights[k]!;
+      return { building: h.building, light: l.light, at: l.at, nx: h.nx, nz: h.nz, seen: l.seen, length: lengths[k] as number, straight: Math.hypot(l.light.x - door.x, l.light.z - door.z) };
+    }),
+  };
+}
+
+function chooseHome(seed: number): Home | null {
+  const w = weigh(seed);
+  if (w === null) return null;
+  const { door, g, houses } = w;
+  const pick = pickHome(houses);
   if (pick === null) return null;
-  const i = pick.index;
-  const h = houses[i]!;
-  const l = lights[i]!;
-  const route = planRoute(g, "foot", door.x, door.z, l.light.x, l.light.z);
+  const h = houses[pick.index]!;
+  const route = planRoute(g, "foot", door.x, door.z, h.light.x, h.light.z);
   const ahead = pointAlong(route.pts, FACE_ALONG);
   return {
     building: h.building,
-    porch: { x: l.light.x, y: l.light.y, z: l.light.z },
-    light: l.at,
+    porch: { x: h.light.x, y: h.light.y, z: h.light.z },
+    light: h.at,
     front: { x: h.nx, z: h.nz },
     start: { x: door.x, z: door.z, yaw: Math.atan2(ahead.x - door.x, ahead.z - door.z) },
     route,
-    seen: l.seen,
+    seen: h.seen,
     rule: pick.rule,
   };
 }
