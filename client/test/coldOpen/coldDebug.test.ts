@@ -17,11 +17,11 @@ describe("the cold open's measuring hook", () => {
     const player = { x: 3, y: 1, z: 4, yaw: 0.5 };
     const eye = { x: 3, y: 2.6, z: 4 };
     let ready = false;
-    const hook = coldDebug({ director: () => (ready ? director : null), player: () => (ready ? player : null), eye: () => eye, home: () => ({ x: 9, y: 2, z: 8 }) });
+    const hook = coldDebug({ director: () => (ready ? director : null), player: () => (ready ? player : null), eye: () => eye, home: () => ({ x: 9, y: 2, z: 8 }), pace: () => "slow" as const, setPace: () => undefined });
     expect(hook.state()).toBeNull();
     ready = true;
     const seen = hook.state()!;
-    expect(seen).toMatchObject({ ...director.state(), player: { x: 3, y: 1, z: 4, yaw: 0.5 }, eye: { x: 3, y: 2.6, z: 4 }, home: { x: 9, y: 2, z: 8 } });
+    expect(seen).toMatchObject({ ...director.state(), player: { x: 3, y: 1, z: 4, yaw: 0.5 }, eye: { x: 3, y: 2.6, z: 4 }, home: { x: 9, y: 2, z: 8 }, pace: "slow" });
     expect(seen.played).toBe(0);
     expect(JSON.parse(JSON.stringify(seen))).toEqual(seen);
     // Copies: what a tool does to them reaches nothing the scene holds.
@@ -33,14 +33,14 @@ describe("the cold open's measuring hook", () => {
 
   it("brings the next beat as coldnext does, returning its line", () => {
     const director = createDirector(fixtureTown(), DIRECTOR);
-    const hook = coldDebug({ director: () => director, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null });
+    const hook = coldDebug({ director: () => director, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, pace: () => "play" as const, setPace: () => undefined });
     expect(hook.next()).toBe("The omen, now.");
-    expect(coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null }).next()).toBe("The opening has not begun: no player yet.");
+    expect(coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, pace: () => "play" as const, setPace: () => undefined }).next()).toBe("The opening has not begun: no player yet.");
   });
 
   it("is put where a tool looks for it, and taken away only by the one that put it", () => {
-    const a = coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null });
-    const b = coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null });
+    const a = coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, pace: () => "play" as const, setPace: () => undefined });
+    const b = coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, pace: () => "play" as const, setPace: () => undefined });
     expect(COLD_DEBUG_GLOBAL).toBe("__portAshtonCold");
     const offA = installColdDebug(a);
     expect(g.__portAshtonCold).toBe(a);

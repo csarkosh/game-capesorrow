@@ -1,10 +1,10 @@
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
-import { SPRINT_SPEED, WALK_SPEED } from "@csarkosh/engine/sim/constants";
+import { SPRINT_SPEED } from "@csarkosh/engine/sim/constants";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { directorTown } from "../../src/game/coldOpen/coldTown.js";
-import { DIRECTOR, createDirector, figureShows, pinholeView, type Beat } from "../../src/game/coldOpen/director.js";
+import { COLD_PACES, DIRECTOR, createDirector, figureShows, pinholeView, type Beat } from "../../src/game/coldOpen/director.js";
 import { homeFor, pointAlong } from "../../src/game/coldOpen/home.js";
 import { walkGround } from "../../src/sim/car/start.js";
 
@@ -14,13 +14,20 @@ import { walkGround } from "../../src/sim/car/start.js";
  * the catch by 2:00. Three walkers: one who looks back over the shoulder every eight seconds, one who never looks away, and one who, each
  * time the creature is sighted, turns right round and sprints the other way for six seconds, then walks on the way they then face.
  * The expectations are the design's shape (a catch by the cap, each appearance nearer, never seen under 30 m), not these walks' times;
- * `COLD_WALK_TIMES=1` prints the times, at a stroll and at the game's own walk.
+ * `COLD_WALK_TIMES=1` prints the times: at a stroll, at play's pace, and at the scene's slow pace (`COLD_PACES`), each walker walking and
+ * the runner running at the pace's own speeds.
  */
 
 const SEED = 20261121;
 const DT = 1 / 30;
-/** A stroll, as the walks were first measured; the game's own walk is `WALK_SPEED`. */
+/** A stroll, as the walks were first measured; the paces' walks and runs are `COLD_PACES`. */
 const STROLL = 1.4;
+/** The speeds each set of walks is made at: what W walks at and what Shift runs at. */
+const PACES = [
+  { name: "a stroll", walk: STROLL, run: SPRINT_SPEED },
+  { name: "play's pace", ...COLD_PACES.play },
+  { name: "the slow pace", ...COLD_PACES.slow },
+] as const;
 /** How long the runner sprints back after each sighting, seconds. */
 const RUN_FOR = 6;
 
@@ -39,7 +46,7 @@ function along(pts: readonly number[], at: number): { x: number; z: number } {
   return { x: (pts[0] as number) + (dx / l) * at, z: (pts[1] as number) + (dz / l) * at };
 }
 
-function walk(who: Walker, forceEach = false, speed = STROLL) {
+function walk(who: Walker, forceEach = false, speed = STROLL, run = SPRINT_SPEED) {
   const ground = walkGround(SEED);
   const town = directorTown(SEED, ground);
   const home = homeFor(SEED)!;
@@ -59,7 +66,7 @@ function walk(who: Walker, forceEach = false, speed = STROLL) {
   const tooNear: number[] = [];
   let inSight = 0;
   while (t < 130 && !beats.some((b) => b.kind === "catch")) {
-    at += dir * (sprint > 0 ? SPRINT_SPEED : speed) * DT;
+    at += dir * (sprint > 0 ? run : speed) * DT;
     sprint -= DT;
     const p = along(home.route.pts, at);
     const q = along(home.route.pts, at + 3 * dir);
@@ -107,16 +114,16 @@ function told(who: Walker, w: ReturnType<typeof walk>): string {
 }
 
 describe("the scene on the game's town", () => {
-  it("paces three walks home (a glancer, a starer and a runner) to the design's shape: ten seconds or more between appearances, each first seen at its rung's 0.65 or more and nearer than the last, never under 30 m, and a catch by 2:00", () => {
+  it("paces three walks home (a glancer, a starer and a runner), at a stroll and at each pace, to the design's shape: ten seconds or more between appearances, each first seen at its rung's 0.65 or more and nearer than the last, never under 30 m, and a catch by 2:00", () => {
     const lines: string[] = [];
-    for (const speed of [STROLL, WALK_SPEED]) {
-      lines.push(`### At ${speed} m/s`);
+    for (const pace of PACES) {
+      lines.push(`### At ${pace.name}: a walk of ${pace.walk} m/s, a run of ${pace.run} m/s`);
       for (const who of ["glance", "stare", "run"] as const) {
-        const w = walk(who, false, speed);
+        const w = walk(who, false, pace.walk, pace.run);
         lines.push(told(who, w));
         const shown = w.beats.filter((b): b is Extract<Beat, { kind: "appearance" }> & (typeof w.beats)[number] => b.kind === "appearance");
         const caught = w.beats.find((b) => b.kind === "catch");
-        const name = `${WHO[who]} at ${speed} m/s`;
+        const name = `${WHO[who]} at ${pace.name}`;
         expect(caught, name).toBeDefined();
         expect(caught!.at, name).toBeLessThanOrEqual(DIRECTOR.hardCapAt + DIRECTOR.catchWait + 0.1);
         expect(caught!.at, name).toBeLessThanOrEqual(120.1);
@@ -128,7 +135,7 @@ describe("the scene on the game's town", () => {
         }
         expect(w.tooNear, name).toEqual([]);
         // Something to check: the glancer at a stroll sights at least three appearances.
-        if (who === "glance" && speed === STROLL) expect(w.first.size, name).toBeGreaterThanOrEqual(3);
+        if (who === "glance" && pace.walk === STROLL) expect(w.first.size, name).toBeGreaterThanOrEqual(3);
       }
     }
     if (process.env.COLD_WALK_TIMES) console.info(lines.join("\n\n"));

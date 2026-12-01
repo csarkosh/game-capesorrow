@@ -6,6 +6,9 @@
  * `coldstate` and `coldnext`, under the same rule, are the cold open's own while it plays (`coldSide.ts`): `coldstate` shows the director's
  * state in a line and writes the whole of it to the browser's console; `coldnext` brings the next beat (the omen, the next appearance as
  * soon as the creature is out of sight, the lull, the catch). In any other session they say that no opening is playing.
+ *
+ * `coldpace slow` and `coldpace play`, under the same rule, give the scene its pace (`COLD_PACES` in `director.ts`, applied by `coldSide.ts`).
+ * It may stand in the address (`?cmd=debug;coldpace slow`), so a run starts in it; at play's it is left out of the address.
  */
 import type { CommandSpec } from "@csarkosh/engine/game/commands";
 import { COLD_OPEN_DEV_ONLY, COLD_OPEN_NO_PAGE } from "../words.js";
@@ -22,6 +25,19 @@ export const COLD_OPEN_COMMANDS: readonly CommandSpec[] = [COLD_OPEN_COMMAND, CO
   scriptValue: () => true,
   defaultValue: true,
 }));
+
+export const COLD_PACE_COMMAND = "coldpace";
+/** The paces' names, as the director's `COLD_PACES` has them (this module reaches nothing of the cold open's scene, so it names them itself). */
+export const COLD_PACE_NAMES = ["play", "slow"] as const;
+
+/** One argument, a pace's name; play's is its default, so the address carries only another. */
+export const COLD_PACE_SPEC: CommandSpec = {
+  name: COLD_PACE_COMMAND,
+  kind: "view",
+  validate: (args) => (args.length === 1 && (COLD_PACE_NAMES as readonly string[]).includes(args[0] as string) ? null : `${COLD_PACE_COMMAND} takes one argument: ${COLD_PACE_NAMES.join(" or ")}`),
+  scriptValue: (args) => args[0] ?? COLD_PACE_NAMES[0],
+  defaultValue: COLD_PACE_NAMES[0],
+};
 
 /** The page's answer: null where it plays the scene, else the line that says why not. */
 let answer: (() => string | null) | null = null;

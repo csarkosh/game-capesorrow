@@ -30,7 +30,7 @@ import { createWalkHud, type WalkHud } from "./hud.js";
 import { HAND_COMMANDS } from "./game/hand/handSwitch.js";
 import { WATCH_COMMANDS } from "./game/hand/watchCommand.js";
 import { MAP_COMMANDS } from "./game/map/mapCommand.js";
-import { COLD_NEXT_COMMAND, COLD_OPEN_COMMAND, COLD_OPEN_COMMANDS, COLD_STATE_COMMAND, sayColdOpen } from "./game/coldOpen/coldOpenCommand.js";
+import { COLD_NEXT_COMMAND, COLD_OPEN_COMMAND, COLD_OPEN_COMMANDS, COLD_PACE_COMMAND, COLD_PACE_SPEC, COLD_STATE_COMMAND, sayColdOpen } from "./game/coldOpen/coldOpenCommand.js";
 import { COLD_DEBUG_DEV_ONLY, COLD_OPEN_NOT_PLAYING } from "./game/words.js";
 import { PORTASHTON_LOOK } from "./look.js";
 import { WALK, type WalkSnapshot } from "./net.js";
@@ -40,7 +40,7 @@ import { townStart } from "./sim/town/start.js";
 import { createWalkWorld, WALK_RULES, type WalkState, type WalkWorld, type Walker } from "./sim.js";
 
 // The console's own commands, `carhome`, `goin`, `hand` and `coldopen`, are the game's: known to the bar and to an address before any world stands.
-registerCommands([...CAR_COMMANDS, ...INSIDE_COMMANDS, ...HAND_COMMANDS, ...WATCH_COMMANDS, ...MAP_COMMANDS, ...COLD_OPEN_COMMANDS]);
+registerCommands([...CAR_COMMANDS, ...INSIDE_COMMANDS, ...HAND_COMMANDS, ...WATCH_COMMANDS, ...MAP_COMMANDS, ...COLD_OPEN_COMMANDS, COLD_PACE_SPEC]);
 
 export type WalkRenderer = WorldRenderer<WalkState> & NoPartsApi;
 export type WalkHost = HostSession<WalkWorld, never>;
@@ -122,8 +122,9 @@ export function walkSide(host: WalkSessionHost, held = false): SessionSide<WalkW
       host.renderer.setView(step.push, rain.weather());
     },
     applyOwnView: (name) => {
-      // The cold open's own console words, outside it: they say so (the cold open's side answers them itself).
-      if (name === COLD_STATE_COMMAND || name === COLD_NEXT_COMMAND) {
+      // The cold open's own console words, outside it: they say so and change nothing (the cold open's side answers them itself). A
+      // `coldpace` left in the address reaches the detective's session too, and is nothing to it.
+      if (name === COLD_STATE_COMMAND || name === COLD_NEXT_COMMAND || name === COLD_PACE_COMMAND) {
         if (framed) host.hud.flash(import.meta.env.DEV || host.debugOn ? COLD_OPEN_NOT_PLAYING : COLD_DEBUG_DEV_ONLY, COLD_OPEN_FLASH_MS);
         return true;
       }

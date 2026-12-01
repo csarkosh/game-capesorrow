@@ -11,25 +11,33 @@
  *   so that playing one costs nothing; a bus not yet unlocked renders nothing, and the next round asks again.
  * - **A party** is never played in: on the first frame a lobby is there (an Invite from the pause screen) the scene ends with no catch, so
  *   the flag is not written.
+ * - **The pace** (`COLD_PACES`): play's by default; `coldpace slow` (under the console words' rule, from the address before any frame too)
+ *   gives the slow one. The engine's walking takes the move axes as an analogue magnitude of its walk or, with Sprint, its sprint
+ *   (`@csarkosh/engine/sim/movement`), so the pace is the command this side lets through, scaled (`pacedCommand`): nothing of the
+ *   simulation or of play's rules changes, and the prediction and the host step the same command. What follows the walk on the screen
+ *   follows the pace by itself: the view's bob strides by the ground covered and swings by the speed over the engine's walk, doubled
+ *   while Shift is held (so the slow pace's walk bobs gently and its run as a run).
  * - **The console's `coldstate` and `coldnext`** (a development build, or `?cmd=debug`) show the director's state and bring the next beat.
  *   Under the same rule a measuring tool has the cold open's hook while the session runs (`coldDebug.ts`).
  */
 import type { AmbientAudio } from "@csarkosh/engine/game/ambientAudio";
+import { SPRINT_SPEED, WALK_SPEED } from "@csarkosh/engine/sim/constants";
+import type { InputCommand } from "@csarkosh/engine/sim/core";
 import type { SessionHost, SessionSide } from "@csarkosh/engine/game/sessionGame";
 import type { WalkClient, WalkHost, WalkRenderer } from "../../game.js";
 import type { WalkHud } from "../../hud.js";
 import { INTERACT_BIT, LAMP_BIT } from "../../sim/car/tuning.js";
 import type { WalkState, WalkWorld, Walker } from "../../sim.js";
-import { COLD_DEBUG_DEV_ONLY } from "../words.js";
+import { COLD_DEBUG_DEV_ONLY, coldPaceLine } from "../words.js";
 import { resetHand } from "../hand/handSwitch.js";
 import { resetWatch } from "../hand/watchSeen.js";
 import type { GameSoundApi } from "../sound.js";
 import { createCatch } from "./coldCatch.js";
 import { coldDebug, installColdDebug } from "./coldDebug.js";
 import { MOTIF_PLAYED, type ColdBeat, type ColdBeatListener } from "./coldCues.js";
-import { COLD_NEXT_COMMAND, COLD_STATE_COMMAND } from "./coldOpenCommand.js";
+import { COLD_NEXT_COMMAND, COLD_PACE_COMMAND, COLD_STATE_COMMAND } from "./coldOpenCommand.js";
 import type { ColdOpenHooks } from "./coldOpen.js";
-import { stateLine, type Director, type DirectorView } from "./director.js";
+import { COLD_PACES, COLD_PACE_DEFAULT, stateLine, type ColdPace, type Director, type DirectorView } from "./director.js";
 import { homeFor } from "./home.js";
 
 type ColdSide = SessionSide<WalkWorld, WalkState, Walker, WalkRenderer, WalkHost, WalkClient>;
@@ -46,6 +54,24 @@ const FLASH_MS = 4000;
 
 /** The most time one frame hands the director, seconds. */
 export const FRAME_MAX = 0.1;
+
+/** The engine's Sprint button (`MoveButton.Sprint`, a const enum this build cannot import): the movement test holds the value. */
+export const SPRINT_BUTTON = 8;
+
+/**
+ * A command at `pace`: W's walk and Shift's run made the pace's speeds by the engine's own walking, which caps the wish at its walk, or
+ * with Sprint at its sprint, times the axes' length (no more than one). The axes are scaled, and Sprint set or cleared, so the cap times
+ * the length is the pace's speed. Play's pace is the command as it was.
+ */
+export function pacedCommand(cmd: InputCommand, pace: ColdPace): InputCommand {
+  if (pace === "play") return cmd;
+  const speeds = COLD_PACES[pace];
+  const want = (cmd.buttons & SPRINT_BUTTON) !== 0 ? speeds.run : speeds.walk;
+  const sprint = want > WALK_SPEED;
+  const length = Math.hypot(cmd.moveX, cmd.moveZ);
+  const k = (want / (sprint ? SPRINT_SPEED : WALK_SPEED)) * (length > 1 ? 1 / length : 1);
+  return { ...cmd, moveX: cmd.moveX * k, moveZ: cmd.moveZ * k, buttons: sprint ? cmd.buttons | SPRINT_BUTTON : cmd.buttons & ~SPRINT_BUTTON };
+}
 
 /** What the scene is made with: its director (made at the first frame with a player), and who hears its beats. */
 export type ColdScene = {
@@ -96,6 +122,7 @@ export function createColdOpenSide(
   /** The player and the eye as the last frame stepped the director with them, for a measuring tool. */
   let player: { x: number; y: number; z: number; yaw: number } | null = null;
   let eye = { x: 0, y: 0, z: 0 };
+  let pace: ColdPace = COLD_PACE_DEFAULT;
   const hear = (beat: ColdBeat): void => {
     for (const listen of scene.listeners) listen(beat);
   };
@@ -122,7 +149,7 @@ export function createColdOpenSide(
   };
   const debugOn = (): boolean => import.meta.env.DEV || host.debugOn;
   const unhook = debugOn()
-    ? installColdDebug(coldDebug({ director: () => director, player: () => player, eye: () => eye, home: () => homeFor(host.seed)?.porch ?? null }))
+    ? installColdDebug(coldDebug({ director: () => director, player: () => player, eye: () => eye, home: () => homeFor(host.seed)?.porch ?? null, pace: () => pace, setPace: (next) => (pace = next) }))
     : () => undefined;
   resetHand();
   resetWatch();
@@ -137,7 +164,7 @@ export function createColdOpenSide(
       bare();
     },
     // No press is let through, and nobody pushes the player: the streets are empty.
-    command: (sample) => ({ ...sample, buttons: sample.buttons & ~PRESSES }),
+    command: (sample) => pacedCommand({ ...sample, buttons: sample.buttons & ~PRESSES }, pace),
     beforeSync(world, state, localId, dt) {
       base.beforeSync(world, state, localId, dt);
       framed = true;
@@ -171,6 +198,17 @@ export function createColdOpenSide(
     // From the catch on, the frame is the scene's: no renderer is swapped under it.
     holdsFrame: () => caught.begun || base.holdsFrame(),
     applyOwnView(name, args) {
+      if (name === COLD_PACE_COMMAND) {
+        // From the address too, before any frame, so a run starts at the pace it was given.
+        if (!debugOn()) {
+          if (framed) host.hud.flash(COLD_DEBUG_DEV_ONLY, FLASH_MS);
+          return true;
+        }
+        const next = args[0];
+        if (next !== undefined && Object.hasOwn(COLD_PACES, next)) pace = next as ColdPace;
+        if (framed) host.hud.flash(coldPaceLine(pace), FLASH_MS);
+        return true;
+      }
       if (name !== COLD_STATE_COMMAND && name !== COLD_NEXT_COMMAND) return base.applyOwnView(name, args);
       if (!framed) return true;
       if (!debugOn()) {
