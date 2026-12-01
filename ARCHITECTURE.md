@@ -1381,12 +1381,64 @@ the same town. The code is `client/src/game/coldOpen/`.
   the stage the director writes, one record for the game's life. Play's renderer part has none of them.
 - **The beats heard** (`coldCues.ts`): every beat (the omen, each appearance, the lull, the catch, and the catch's sting) is
   handed to the scene's listeners. The motif's cues are one: the omen softly, each appearance its own phrase (`a0` to `a4`,
-  the last one's taken away under it), silence in the lull, the top chord struck at the catch and cut by the sting. The side
-  renders the motif's variants one a frame from its first frame, under the opening's cover. The scene's other sounds join
-  as listeners of their own.
+  the last one's taken away under it), silence in the lull, the top chord struck at the catch and cut by the sting, each at
+  the scene's mix's level for it and skipped where it is not yet rendered. The scene's own sounds are the other
+  (`coldSoundCues`): see "The cold open's sound", next.
+- **The cold open's sound** (`coldSound.ts`, `coldStride.ts`, `coldMix.ts`, `coldQueue.ts`, `coldPageAudio.ts`; the
+  instruments, pure arithmetic from parameters and a rate to stereo samples, under `sound/`). The scene's own sounds are worn
+  by the bus every session has (`gameSound`), and make nothing, not a node, until the cold open's side starts them
+  (`coldStart`), so play's sound is as it was. At its first frame the side starts them and unlocks the session's bus itself
+  (the Play click that took the mouse came before the bus was made, and the engine unlocks it only at a click in the
+  session; where the browser holds a context made outside a gesture suspended, the next key or click lets it run). The
+  graph, built once:
+
+  ```
+  steps ─┬────────────────────────────────────────────────┐
+         └─ send (mono) ─ convolver (street echo) ─ echo ──┤
+  breath settled ─┐                                        │
+  breath frightened ┴─ breath ─┐                           ├─ out ─ the bus's scene
+  gutter ─ level ─ pan ────────┴─ loops (held in pause) ───┤
+  creak ─ low-pass ─ level ─ pan ──────────────────────────┤
+  riser ─ level ───────────────────────────────────────────┘
+  hit ─ level ─ the bus's master
+  ```
+
+  - **Rendering.** Every buffer the scene plays is rendered once at its context's rate while the scene loads, one job a
+    frame from the first frame, from one queue (`COLD_RENDERS`): the street's echo, the steps at the walk's and the
+    sprint's weight, the settled breath, the gutter, the omen's creak, the motif's omen, the frightened breath, then each
+    appearance's creak before its phrase, the riser and the hit, the catch's chord, and the title card's fall. A sound
+    whose samples are not ready when its beat comes is skipped, never rendered on the beat.
+  - **Steps** from the player's own movement (`coldStride.ts`): a step each time the ground covered passes the stride
+    (1.25 m at the walk's speed to 1.45 m at a sprint's, by the speed), the feet in turn, never the same variant twice
+    running, the sprint's samples at a sprint's speed; none standing, paused or in the air. Dry on the scene's bus, and
+    through the street's echo (a convolver of the instrument's response, unnormalised, fed a mono send).
+  - **Breath**: the settled loop from the start, giving way to the frightened at the first appearance, equal-power over
+    2 s; a little louder and quicker at a sprint.
+  - **The creak**: the omen's 2 s of play after the omen, at the place the director gives; each appearance's as it comes,
+    rendered at its rung's nearness. Each frame it sounds it is panned (equal-power) by its bearing from the player's
+    facing, levelled by its distance through the mix's table, and darkened by a low-pass that opens as it nears. Never two
+    at once.
+  - **The gutter** runs at the bar's downpipe (`gutterPlace`: the end of the bar's front nearer its door, 2 to 8 m from
+    it), fading with distance to nothing by 40 m.
+  - **The lull** takes the rain down 6 dB over 0.8 s through the bus's muffle of the world (the game's `SoundHost.muffle`,
+    stepped each frame along the fade; it takes the world's every bed, the rain, the wind and the surf, and nothing on the
+    scene's bus), and closes the echo's send over the same. The muffle is opened again as the scene ends.
+  - **The catch**: the riser starts with the catch so that it ends on the strike (`CATCH_STRIKE_MS`). **The sting**: the
+    hit at once on the bus's master; the scene's own bus down and every source of it stopped within 30 ms; and the world
+    taken out with the black (`fadeWorld`, which takes the scene's gain and so the rain, the wind and the motif's chord,
+    and not the master the hit is on).
+  - **Paused** (the controls let go), and under the opening's cover, nothing is triggered and the loops are held down
+    within 100 ms; they come back with play.
+  - **The title card's fall** plays on the page's own audio (`coldPageAudio.ts`, made with the page): the session's bus is
+    closed as the scene's session goes, and the detective's is not unlocked until a click in it. The page's context is
+    opened at the scene's unlock; on the sting the fall is started a second on, on its own clock, under the page's volume
+    (the engine's default) and mute (read where the shell keeps it, while the fall is owed); as the card goes (`handOff.ts`'s
+    `going`) it fades out over half a second, so it is never heard under the detective's play.
+  - **The mix** is one record of named numbers (`COLD_MIX`, `coldMix.ts`), each with its reason, from the two-minute mock
+    the instruments were first mixed at: tuning by ear is changing numbers there, or live through `mix()` (below).
 - **The catch** (`coldCatch.ts`) begins when the director calls it. It writes the seen flag as it begins, so a player who
-  quits before it sees the scene again, and holds the player; 0.35 s on, on the sting, it goes black with a short sound,
-  and it ends the scene a second later. From the catch on the side holds the frame, so no renderer is swapped under it.
+  quits before it sees the scene again, and holds the player; 0.35 s on, on the sting, it goes black and the scene's hit
+  sounds, and it ends the scene a second later. From the catch on the side holds the frame, so no renderer is swapped under it.
   **Reduced motion:** the catch is told as it begins whether the player prefers it (`prefersReducedMotion`, the browser's
   `(prefers-reduced-motion: reduce)` read then) and keeps it in its `reducedMotion` field, for what draws the cut to leave
   out the flash; nothing else of the scene changes under it.
@@ -1411,8 +1463,15 @@ the same town. The code is `client/src/game/coldOpen/`.
   colour before the grade), `gain`, `core` and `halo` (metres) set, drawn from the next frame, and the values then in
   force; with them `thresholdGain` (the look's halation threshold as a gain of that colour), `tapStep` (the halation blur's
   step, drawn pixels) and `frameHeight` (the drawn frame's, pixels). A colour, a gain or a size makes the card again (its
-  corners hold the colour and the falloff, its width the halo, its material's shader the gain). None of them shows anything else,
-  and the scene's light is as `HOME_LAMP` has it until `light` is handed values.
+  corners hold the colour and the falloff, its width the halo, its material's shader the gain); `mix(values?)`, the scene's
+  mix (`COLD_MIX`): with nothing, its numbers in force; with an object, any of them set on the live scene and the numbers
+  then in force; and `audio()`, a `MediaStream` of everything the page's sound sends to its output, for a recording made in
+  the page: the session's bus tapped after its master (the world's beds through their limiter and the scene's bus, after
+  the volume and the mute) and carried into the page's own context, with the title card's fall; made on the first call and
+  the same stream after, null before the bus is unlocked. The page's context is then kept for the page's life, so the
+  stream goes on across the hand-off with the fall in it; the scene's bus in it ends with the scene's session, and the
+  detective's session's bus is not in it. None of them shows anything else, and the scene's light is as `HOME_LAMP` has it
+  until `light` is handed values.
 - **The console's `coldopen`** plays it again, alone, whether or not it was seen, in a development build or under
   `?cmd=debug` (`coldOpenCommand.ts`, answered by `walkSide` in every session). It is never written to the address, and
   one written there by hand is ignored: it is answered only once the session has had a frame.
