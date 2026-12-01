@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { APPEARANCES, MOTIF_VARIANTS, motifScore, type MotifVariant } from "../../src/game/coldOpen/motif.js";
+import { pinsOf } from "./fingerprint.js";
 import { MOTIF_PEAK, MOTIF_TAIL, motifLength, renderMotif, type MotifSamples } from "../../src/game/coldOpen/motifVoice.js";
 
 const RATE = 48_000;
@@ -91,21 +92,16 @@ const arcLoudness = (): number => {
 const ARC_LOUDNESS = -20.6;
 
 describe("the instrument as heard", () => {
-  it("has not changed by a single sample", () => {
-    // The bowed steel's samples: every variant at 48 kHz, the dry a0, and the catch at 44.1 kHz.
-    const PINNED: Record<MotifVariant, string> = {
-      omen: "c33a26a95164d2165697ca93161503b85d6e47133cd35b451a3be0e5af7b9282",
-      a0: "d3944cb5290606c6383a4ec337833f1ee5ef2a8f36cbf70c837c46947ef0e046",
-      a1: "2b88f5bd01683afeec9f7ab993c4e2a0bf08f4c110ae53be3d954ebd8cca6a9f",
-      a2: "27e66cd62456dae33c46d5ad439f9fee26aa369a303fffbd1a0b4c6a0f750ca1",
-      a3: "b974deb30e495ab3997d35e4053606dc22cda324a3e909ec3d5173fd1327f50a",
-      a4: "bd715e6ff85b5b137997b87cb35c30b1a55c2f8aadd3ed88e0126ddcff5e74e9",
-      fall: "a7c2c563cedba78cd1047c58a29bcb2b69b24ae53e2aa1aedd808d95b7a19ba6",
-      catch: "35742fa48851c4e61eea1bd6cdc1769ce76da2d8697ce3250bdd6815af4fa7e5",
-    };
-    for (const v of MOTIF_VARIANTS) expect(hash(render(v)), v).toBe(PINNED[v]);
-    expect(hash(renderMotif(motifScore("a0"), RATE, { reverb: false }))).toBe("95b4129c5de6834353ad31bc8f172fa2d977761ffebe2caf66fd2b31aec398d1");
-    expect(hash(renderMotif(motifScore("catch"), 44_100))).toBe("036c27553819d2bdcc20b0d29c5718508ccdba16c0167a2750aa6fd00e1e0b56");
+  it("has not changed beyond rounding", () => {
+    // The bowed steel's fingerprints (length, peak, RMS and 64 window RMSs a channel; see fingerprint.ts), not hashes: the instrument's
+    // arithmetic rounds differently on another machine. Every variant at 48 kHz, the dry a0, and the catch at 44.1 kHz.
+    // Write the pins on purpose, when the sound is meant to change: UPDATE_SOUND_PINS=1 npx vitest run test/coldOpen/motifVoice.test.ts
+    const pins = pinsOf("motif.json");
+    const problems: string[] = [];
+    for (const v of MOTIF_VARIANTS) problems.push(...pins.check(`${v} 48000`, render(v)));
+    problems.push(...pins.check("a0 dry 48000", renderMotif(motifScore("a0"), RATE, { reverb: false })));
+    problems.push(...pins.check("catch 44100", renderMotif(motifScore("catch"), 44_100)));
+    expect(problems).toEqual([]);
   });
 
   it("is as loud over the arc as the scene was mixed for, within 1 dB", () => {

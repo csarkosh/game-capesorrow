@@ -1130,7 +1130,7 @@ second and a tritone, with no major triad in it. It is all code and no sample, i
   modes in slowly beating pairs that bloom with the bow, a scraping bow hair, a stick-and-slip roughness shaking the
   note's level, the octave below the lowest note, the voices' sum softly saturated so the close notes grind, and a long
   dark reverb (an eight-line feedback delay network damped in its loop). The header comment has the design and every
-  number, and the tests pin its samples by hash.
+  number, and the tests pin its sound by a portable fingerprint (length, peak, RMS and 64 window RMSs a channel, within 1e-6 of the render's RMS: `client/test/coldOpen/fingerprint.ts`, the pins in `client/test/coldOpen/pins/`), not by hash, since the arithmetic's rounding differs across machines.
 - `motifSound.ts`, the game's player: a variant rendered at the context's rate into an AudioBuffer once, then played
   through a gain into the bus's `scene`, beside the world, so the volume, the mute and `fadeWorld` reach it and no muffle
   or hush does. `gameSound` wears its `prepareMotif`, `motif` and `cutMotif`. A render takes a few hundred
