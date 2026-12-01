@@ -64,11 +64,11 @@ type Shape = {
 const SHAPES: Record<BreathKind, Shape> = {
   settled: {
     period: 1.45, jitter: 0.08, inhale: 0.4, exhale: 0.48, rest: 0.12, inLevel: 0.5, outLevel: 0.8, levelJitter: 0.1, push: 0.12,
-    rough: 0.1, roughHz: 20, catchChance: 0, cycles: 4, gain: 0.35,
+    rough: 0.1, roughHz: 20, catchChance: 0, cycles: 4, gain: 0.11,
   },
   frightened: {
-    period: 0.9, jitter: 0.14, inhale: 0.4, exhale: 0.5, rest: 0.1, inLevel: 0.8, outLevel: 1, levelJitter: 0.15, push: 0.06,
-    rough: 0.5, roughHz: 32, catchChance: 0.35, cycles: 6, gain: 0.45,
+    period: 0.9, jitter: 0.14, inhale: 0.4, exhale: 0.5, rest: 0.1, inLevel: 0.65, outLevel: 1, levelJitter: 0.15, push: 0.06,
+    rough: 0.5, roughHz: 32, catchChance: 0.35, cycles: 6, gain: 0.12,
   },
 };
 
@@ -205,10 +205,12 @@ export function renderBreath(kind: BreathKind, rate: number, seed = 0): BreathLo
       const u = (tau - c.inhale) / c.exhale;
       outEnv = shape.outLevel * c.level * (1 - Math.exp(-u / shape.push)) * (1 - u) ** 1.3 * 1.35;
     }
-    const shake = Math.max(0, 1 + shape.rough * flutter());
+    // The flutter is held within ±`rough` (its noise through tanh), so its crests add roughness, not spikes.
+    const shake = 1 + shape.rough * Math.tanh(flutter());
     const x = 2 * rand() - 1;
-    const a = bankTick(inBank, x), b = bankTick(outBank, x);
-    raw[i] = tick(top, (inEnv * a + outEnv * b) * shake);
+    // A bank is run only while its half of the breath sounds (each starts from nothing, so a held state is never heard).
+    const a = inEnv > 0 ? inEnv * bankTick(inBank, x) : 0, b = outEnv > 0 ? outEnv * bankTick(outBank, x) : 0;
+    raw[i] = tick(top, (a + b) * shake);
   }
   const loop = loopSeam(raw, n);
   const s = finish(loop, loop, shape.gain, rate);

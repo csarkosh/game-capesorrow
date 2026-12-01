@@ -63,9 +63,30 @@ export function fft(re: Float64Array, im: Float64Array): void {
 
 export type Spectrum = { readonly power: Float64Array; readonly binHz: number };
 
-/** The average power spectrum of channels over [from, to) samples: Hann windows of `size`, half overlapped, a short stretch zero-padded. */
+/**
+ * The average power spectrum of channels over [from, to) samples: Hann windows of `size`, half overlapped. A stretch shorter than two
+ * windows is taken whole, unwindowed and zero-padded to a power of two (a one-shot starts and ends in silence, and a taper would hide its
+ * first moments), and its bins are then folded to `size` so every spectrum has the same bins.
+ */
 export function spectrumOf(chs: readonly Float32Array[], rate: number, from = 0, to?: number, size = 4096): Spectrum {
   const end = to ?? (chs[0] as Float32Array).length;
+  if (end - from < 2 * size) {
+    let big = size;
+    while (big < end - from) big *= 2;
+    const re = new Float64Array(big), im = new Float64Array(big);
+    const fine = new Float64Array(big / 2);
+    for (const ch of chs) {
+      re.fill(0);
+      im.fill(0);
+      for (let i = from; i < end; i++) re[i - from] = ch[i] as number;
+      fft(re, im);
+      for (let k = 0; k < big / 2; k++) fine[k] = (fine[k] as number) + (re[k] as number) ** 2 + (im[k] as number) ** 2;
+    }
+    const fold = big / size;
+    const power = new Float64Array(size / 2);
+    for (let k = 0; k < big / 2; k++) power[Math.floor(k / fold)] = (power[Math.floor(k / fold)] as number) + (fine[k] as number);
+    return { power, binHz: rate / size };
+  }
   const power = new Float64Array(size / 2);
   const re = new Float64Array(size), im = new Float64Array(size);
   for (const ch of chs) {

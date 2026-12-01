@@ -15,7 +15,7 @@
  * Mono-compatible: the trickle and the pipe are in the middle and each bubble is placed within `BUBBLE_SPREAD` of it by level alone (no
  * delay between the sides), so the sum loses nothing to cancellation; the bubbles' scatter gives it a little width.
  */
-import { bandPass, capHz, finish, loopSeam, mixSeed, panGains, resonator, ring, seeded, tick, type Stereo } from "./dsp.js";
+import { bandPass, capHz, finish, loopSeam, mixSeed, panGains, resonator, ring, seeded, tick, type Biquad, type Stereo } from "./dsp.js";
 
 /** The loop, seconds. */
 export const GUTTER_LOOP = 10;
@@ -40,9 +40,10 @@ const GUTTER_SEED = 0x6077_e2a1;
 /** The water's slow swell at `t` seconds, about 1, periodic over the loop. */
 function gush(t: number, phases: readonly number[]): number {
   let g = 1;
-  GUSH.forEach(([cycles, depth], k) => {
+  for (let k = 0; k < GUSH.length; k++) {
+    const [cycles, depth] = GUSH[k] as [number, number];
     g += depth * Math.sin((2 * Math.PI * cycles * t) / GUTTER_LOOP + (phases[k] as number));
-  });
+  }
   return g;
 }
 
@@ -84,36 +85,37 @@ export function renderGutter(rate: number, seed = 0): Stereo {
   // retuned every `RETUNE` samples (so the rise is smooth and costs two sines a stretch, not one a sample).
   for (const b of bubbles) {
     const start = Math.round(b.at * rate), len = Math.min(total - start, Math.ceil(BUBBLE_SPAN * b.decay * rate));
-    const k = Math.exp(-1 / (b.decay * rate));
+    // The phasor's turn carries the decay (its step is k (cos w, sin w)), so the envelope costs nothing a sample.
+    const k = Math.exp(-1 / (b.decay * rate)), kStretch = k ** RETUNE;
     let x = 1, y = 0, c = 1, sn = 0, env = 1;
+    const bl = b.l, br = b.r;
     for (let i = 0; i < len; i++) {
       if (i % RETUNE === 0) {
         const w = (2 * Math.PI * capHz(b.f * (1 + CHIRP * (1 - env)), rate)) / rate;
-        c = Math.cos(w);
-        sn = Math.sin(w);
+        c = k * Math.cos(w);
+        sn = k * Math.sin(w);
+        env *= kStretch;
       }
       const nx = x * c - y * sn;
       y = x * sn + y * c;
       x = nx;
-      const v = y * env * (i < 8 ? i / 8 : 1);
-      left[start + i] = (left[start + i] as number) + v * b.l;
-      right[start + i] = (right[start + i] as number) + v * b.r;
-      env *= k;
+      const v = i < 8 ? (y * i) / 8 : y;
+      left[start + i] = (left[start + i] as number) + v * bl;
+      right[start + i] = (right[start + i] as number) + v * br;
     }
   }
   // The trickle and the pipe's hollow, in the middle.
-  const bands = TRICKLE.map(([f, q]) => bandPass(f, q, rate));
+  const [low, high] = TRICKLE.map(([f, q]) => bandPass(f, q, rate)) as [Biquad, Biquad];
+  const lowLevel = (TRICKLE[0] as [number, number, number])[2], highLevel = (TRICKLE[1] as [number, number, number])[2];
   const pipe = [resonator(PIPE_HZ, PIPE_RING, 1, rate), resonator(2 * PIPE_HZ, PIPE_RING, 0.6, rate)];
   // A resonator rings white noise of one draw a sample louder the higher the rate (by its root): held to the same loudness at any rate.
   const pipeIn = PIPE_LEVEL * Math.sqrt(48_000 / rate);
+  let swell = 1;
   for (let i = 0; i < total; i++) {
-    const t = (i < n ? i : i - n) / rate;
+    // The swell is slow: worked out once every `RETUNE` samples.
+    if (i % RETUNE === 0) swell = gush((i < n ? i : i - n) / rate, phases2);
     const x = 2 * rand() - 1;
-    let m = 0;
-    TRICKLE.forEach(([, , level], k) => {
-      m += level * tick(bands[k]!, x);
-    });
-    m *= gush(t, phases2);
+    let m = (lowLevel * tick(low, x) + highLevel * tick(high, x)) * swell;
     m += ring(pipe[0]!, x * pipeIn) + ring(pipe[1]!, x * pipeIn);
     left[i] = (left[i] as number) + m;
     right[i] = (right[i] as number) + m;

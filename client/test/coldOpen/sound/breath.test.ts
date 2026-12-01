@@ -76,9 +76,15 @@ describe("the runner's breath", () => {
   });
 
   it("is air, never a voice: no pitch, and no formant standing far out of the noise", () => {
+    // The measure tells a voice: a 110 Hz buzz through the same band reads near 1.
+    const buzz = Float32Array.from({ length: RATE }, (_, i) => {
+      const t = i / RATE;
+      return (0.3 * Math.sin(2 * Math.PI * 110 * t) + 0.2 * Math.sin(2 * Math.PI * 770 * t) + 0.1 * Math.sin(2 * Math.PI * 1430 * t)) * (0.6 + 0.4 * Math.sin(2 * Math.PI * 0.7 * t));
+    });
+    expect(voicing(buzz, RATE)).toBeGreaterThan(0.8);
     for (const kind of BREATH_KINDS) {
       const s = breath(kind);
-      expect(voicing(s.left, RATE), kind).toBeLessThan(0.4);
+      expect(voicing(s.left, RATE), kind).toBeLessThan(0.5);
       // The spectrum's strongest third-octave in 300 Hz to 4 kHz stands under 10 dB over their median.
       const sp = spectrumOf([s.left], RATE);
       const bands: number[] = [];

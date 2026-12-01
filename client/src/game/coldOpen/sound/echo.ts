@@ -22,12 +22,12 @@ type Tap = { readonly time: number; readonly level: number; readonly side: -1 | 
 
 /** The facades' reflections, first to last. */
 export const TAPS: readonly Tap[] = [
-  { time: 0.047, level: 0.36, side: -1, dark: 3200 },
-  { time: 0.068, level: 0.3, side: 1, dark: 2700 },
-  { time: 0.106, level: 0.2, side: -1, dark: 2200 },
-  { time: 0.129, level: 0.15, side: 1, dark: 1800 },
-  { time: 0.153, level: 0.1, side: -1, dark: 1500 },
-  { time: 0.176, level: 0.07, side: 1, dark: 1200 },
+  { time: 0.047, level: 0.36, side: -1, dark: 5000 },
+  { time: 0.068, level: 0.3, side: 1, dark: 4200 },
+  { time: 0.106, level: 0.2, side: -1, dark: 3500 },
+  { time: 0.129, level: 0.15, side: 1, dark: 2800 },
+  { time: 0.153, level: 0.1, side: -1, dark: 2300 },
+  { time: 0.176, level: 0.07, side: 1, dark: 1800 },
 ];
 /** The first and last reflections, seconds. */
 export const ECHO_FIRST = 0.047, ECHO_LAST = 0.176;
