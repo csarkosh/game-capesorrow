@@ -35,7 +35,7 @@ describe("the scene's mix", () => {
   });
 
   it("starts from the mock's levels", () => {
-    expect(COLD_MIX).toMatchObject({ steps: -7, echo: 0, breathSettled: -5, breathFrightened: -5, gutter: -6, riser: -6, hit: 0, lullDrop: -6 });
+    expect(COLD_MIX).toMatchObject({ worldShare: 0.5, worldLowpassHz: 5000, steps: -7, echo: 0, breathSettled: -5, breathFrightened: -5, gutter: -6, riser: -6, hit: 0, lullDrop: -6 });
     expect([COLD_MIX.creak160, COLD_MIX.creak110, COLD_MIX.creak80, COLD_MIX.creak60]).toEqual([-5.7, -5.2, -3.6, -1.2]);
     // The motif at the levels motifCues has always played it: its variants' own.
     for (const key of ["motifOmen", "motifA0", "motifA1", "motifA2", "motifA3", "motifA4", "motifCatch", "motifFall"] as const) expect(COLD_MIX[key], key).toBe(0);

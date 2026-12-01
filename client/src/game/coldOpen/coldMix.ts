@@ -77,8 +77,15 @@ export const COLD_MIX = Object.freeze({
   /** The fall under the title card: its own soft level, as the mock played it. */
   motifFall: 0,
 
+  // ---- The world's beds in the scene: the engine's rain and wind, levelled by the title's weather (rain 0.45), against a rain the
+  // title's look draws faint. Heard against the picture, the hiss was too loud for the rain seen.
+  /** The share of the world's bus the scene stands it at, 0 to 1: about -6 dB, so the rain's hiss sits under what is seen of it. */
+  worldShare: 0.5,
+  /** The world's low-pass in the scene (Hz): less of the hiss, more of the rain's body; the steps, breath and creak are not under it. */
+  worldLowpassHz: 5000,
+
   // ---- The lull, the cut and the card.
-  /** The rain in the lull (dB) and how long it and the steps' echo take to go (s): the design's "the rain thins in the mix and the footsteps stop echoing". */
+  /** The rain in the lull, under its standing level (dB), and how long it and the steps' echo take to go (s): the design's "the rain thins in the mix and the footsteps stop echoing". */
   lullDrop: -6,
   lullFade: 0.8,
   /** How quickly everything but the hit goes on the cut to black (s): the motif's own cut. */
@@ -171,6 +178,7 @@ const BOUNDS: Readonly<Record<keyof ColdMix, Bound>> = {
   gutter: LEVEL, gutterNear: METRES, gutterGone: METRES,
   riser: LEVEL, hit: LEVEL,
   motifOmen: CUT_ONLY, motifA0: CUT_ONLY, motifA1: CUT_ONLY, motifA2: CUT_ONLY, motifA3: CUT_ONLY, motifA4: CUT_ONLY, motifCatch: CUT_ONLY, motifFall: CUT_ONLY,
+  worldShare: [0.01, 1], worldLowpassHz: HZ,
   lullDrop: LEVEL, lullFade: TIME, cut: TIME, hold: TIME, fallAfter: TIME, fallFade: TIME,
 };
 

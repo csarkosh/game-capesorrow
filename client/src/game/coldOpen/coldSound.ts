@@ -25,8 +25,9 @@
  *   each frame while it sounds. The omen's `creakAfterOmen` seconds of play after the omen (the motif's omen first); each appearance's as
  *   it comes, rendered at that rung's nearness. Never two at once: a new one takes the last away over `creakCut` (0.15 s).
  * - **The gutter** at the downpipe by the bar's door (`gutterPlace`), by distance to nothing at `gutterGone`.
- * - **The lull**: the rain down `lullDrop` through the bus's muffle of the world (it takes the world's every bed with it: the rain, the
- *   wind, the surf), and the echo's send closed, over `lullFade`; undone at the scene's end.
+ * - **The world's beds** (the rain, the wind, the surf) stand lower and duller in the scene from its first frame (`worldShare`,
+ *   `worldLowpassHz`), through the bus's muffle of the world, the one ask of it a frame. **The lull** takes them `lullDrop` under that
+ *   over `lullFade`, and closes the echo's send over the same; the scene's end opens the world fully.
  * - **The catch**: the riser started so that it ends on the strike's cut (`CATCH_STRIKE_MS`). **The sting**: the hit at once, on the master,
  *   and everything else of the scene's cut within `cut` (the side takes the world out with it: `fadeWorld`).
  * - **Paused** (the controls let go), nothing is triggered and the loops are held down within 100 ms; under the opening's cover too.
@@ -233,7 +234,9 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
   let ended = false;
   let frightAt: number | null = null;
   let lullAt: number | null = null;
-  let lullDone = false;
+  /** The world's share and low-pass as last asked of the bus's muffle (NaN before the scene's first frame asks). */
+  let worldShare = Number.NaN;
+  let worldHz = Number.NaN;
   let omenIn: number | null = null;
   let omenX = 0, omenZ = 0;
   /** The last value written to each per-frame parameter, so a frame writes only what changed. */
@@ -524,11 +527,19 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
           held = feed.playing;
           g.loops.gain.setTargetAtTime(held ? 1 : 0, now, mix.hold);
         }
-        if (lullAt !== null && !lullDone) {
+        // The world's beds where the scene stands them (lower and duller), and in the lull its drop under that: the one ask of the
+        // muffle, made only when either moves.
+        let lull = 1;
+        if (lullAt !== null) {
           const u = (now - lullAt) / mix.lullFade;
           const drop = dbGain(mix.lullDrop);
-          lullDone = u >= 1;
-          host.muffle(WORLD_OPEN_HZ, lullDone ? drop : 1 + (drop - 1) * Math.max(0, u));
+          lull = u >= 1 ? drop : 1 + (drop - 1) * Math.max(0, u);
+        }
+        const share = mix.worldShare * lull;
+        if (share !== worldShare || mix.worldLowpassHz !== worldHz) {
+          worldShare = share;
+          worldHz = mix.worldLowpassHz;
+          host.muffle(worldHz, worldShare);
         }
         const cue = stride.step(feed.dt, feed.x, feed.z, feed.grounded, feed.playing, mix);
         px = feed.x;
@@ -617,7 +628,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
       coldMaster: () => host?.master ?? null,
       coldEnd() {
         if (g === null || host === null) return;
-        if (lullAt !== null) host.muffle(WORLD_OPEN_HZ, 1);
+        if (!Number.isNaN(worldShare)) host.muffle(WORLD_OPEN_HZ, 1);
         if (!ended) stopAll(host.ctx.currentTime);
         ended = true;
       },

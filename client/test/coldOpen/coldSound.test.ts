@@ -288,23 +288,28 @@ describe("the scene's sound", () => {
     expect(loops.gain.target()).toBe(0);
   });
 
-  it("takes the rain down 6 dB and the steps' echo off over about 0.8 s in the lull, leaves the breath, and undoes the drop at the scene's end", () => {
+  it("takes the rain down 6 dB from its standing level and the steps' echo off over about 0.8 s in the lull, leaves the breath, and opens the world at the scene's end", () => {
     const { ctx, api, muffles, run } = rig();
     run(1);
     const conv = convolverOf(ctx);
     const send = ctx.nodesOf("gain").find((g) => g.outputs.has(conv))!;
     const breathLoop = sources(ctx).find((s) => s.loop && !reaches(s, ctx.nodesOf("panner")[0]!))!;
     const breathBefore = gainOf(breathLoop).gain.target();
-    expect(muffles).toEqual([]);
+    // The world stands where the scene holds it: asked once, at the first frame.
+    expect(muffles).toEqual([[COLD_MIX.worldLowpassHz, COLD_MIX.worldShare]]);
     api.coldBeat({ kind: "lull" });
     const at = ctx.now;
+    const frames = muffles.length;
     run(COLD_MIX.lullFade / 2);
+    // One ask a frame at most, never two fighting.
+    expect(muffles.length - frames).toBeLessThanOrEqual(Math.round(COLD_MIX.lullFade / 2 / DT));
     const mid = muffles.at(-1)!;
-    expect(mid[0]).toBe(WORLD_OPEN_HZ);
-    expect(mid[1]).toBeLessThan(1);
-    expect(mid[1]).toBeGreaterThan(dbGain(COLD_MIX.lullDrop));
+    expect(mid[0]).toBe(COLD_MIX.worldLowpassHz);
+    expect(mid[1]).toBeLessThan(COLD_MIX.worldShare);
+    expect(mid[1]).toBeGreaterThan(COLD_MIX.worldShare * dbGain(COLD_MIX.lullDrop));
     run(COLD_MIX.lullFade);
-    expect(muffles.at(-1)).toEqual([WORLD_OPEN_HZ, dbGain(-6)]);
+    expect(muffles.at(-1)![0]).toBe(COLD_MIX.worldLowpassHz);
+    expect(muffles.at(-1)![1]).toBeCloseTo(COLD_MIX.worldShare * dbGain(-6), 12);
     // Once there, it is asked no more.
     const asked = muffles.length;
     run(1);
@@ -315,6 +320,33 @@ describe("the scene's sound", () => {
     expect(gainOf(breathLoop).gain.target()).toBeCloseTo(breathBefore, 6);
     api.coldEnd();
     expect(muffles.at(-1)).toEqual([WORLD_OPEN_HZ, 1]);
+  });
+
+  it("stands the world's beds lower and duller from the scene's first frame, and opens them fully at its end", () => {
+    const { api, muffles, run } = rig();
+    expect(muffles).toEqual([]);
+    run(DT, 0, false);
+    expect(muffles).toEqual([[COLD_MIX.worldLowpassHz, COLD_MIX.worldShare]]);
+    expect(COLD_MIX.worldShare).toBe(0.5);
+    expect(COLD_MIX.worldLowpassHz).toBe(5000);
+    run(2);
+    expect(muffles.length).toBe(1);
+    api.coldEnd();
+    expect(muffles.at(-1)).toEqual([WORLD_OPEN_HZ, 1]);
+  });
+
+  it("sets the world's standing level and low-pass from the knob, and the lull falls from the new level", () => {
+    const { api, muffles, run } = rig();
+    run(DT);
+    api.coldMix({ worldShare: 0.3, worldLowpassHz: 3000 });
+    run(DT);
+    expect(muffles.at(-1)).toEqual([3000, 0.3]);
+    api.coldBeat({ kind: "lull" });
+    run(COLD_MIX.lullFade + 0.1);
+    expect(muffles.at(-1)![0]).toBe(3000);
+    expect(muffles.at(-1)![1]).toBeCloseTo(0.3 * dbGain(COLD_MIX.lullDrop), 12);
+    // A share out of reason is held to one: the world never louder than it stands outside the scene.
+    expect(api.coldMix({ worldShare: 4 }).worldShare).toBe(1);
   });
 
   it("starts the riser with the catch so that it ends on the strike's cut", () => {

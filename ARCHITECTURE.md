@@ -1423,9 +1423,12 @@ the same town. The code is `client/src/game/coldOpen/`.
     written only when it moves. Never two at once: a new creak takes the last away over 0.15 s.
   - **The gutter** runs at the bar's downpipe (`gutterPlace`: the end of the bar's front nearer its door, 2 to 8 m from
     it), mono and panned as the creak is, fading with distance to nothing by 40 m.
-  - **The lull** takes the rain down 6 dB over 0.8 s through the bus's muffle of the world (the game's `SoundHost.muffle`,
-    stepped each frame along the fade; it takes the world's every bed, the rain, the wind and the surf, and nothing on the
-    scene's bus), and closes the echo's send over the same. The muffle is opened again as the scene ends.
+  - **The world's beds** stand lower and duller in the scene from its first frame: half the world's bus (about -6 dB) under
+    a 5 kHz low-pass (`worldShare`, `worldLowpassHz`), through the bus's muffle of the world (the game's `SoundHost.muffle`,
+    which takes the world's every bed, the rain, the wind and the surf, and nothing on the scene's bus), so the rain's hiss
+    sits under the faint rain the look draws. **The lull** takes them 6 dB under that over 0.8 s, the muffle asked each
+    frame along the fade and at most once a frame, and closes the echo's send over the same. The muffle is opened fully as
+    the scene ends.
   - **The catch**: the riser starts with the catch so that it ends on the strike (`CATCH_STRIKE_MS`). **The sting**: the
     hit at once on the bus's master; the scene's own bus down and every source of it stopped within 30 ms; and the world
     taken out with the black (`fadeWorld`, which takes the scene's gain and so the rain, the wind and the motif's chord,
