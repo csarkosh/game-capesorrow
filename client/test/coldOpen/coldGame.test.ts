@@ -456,6 +456,28 @@ describe("the cold-open side", () => {
     expect(h.catchBegun).not.toHaveBeenCalled();
   });
 
+  it("waits for the host to play again before it ends for a party: an invite made from the pause screen is not covered", () => {
+    const h = hooks();
+    const live = { engaged: false };
+    const { host } = fakeHost();
+    (host as { input: { engaged: boolean } }).input = new Proxy({ setSuppressed: () => undefined }, { get: (t, k) => (k === "engaged" ? live.engaged : (t as never)[k]) }) as never;
+    const s = scripted();
+    const side = createColdOpenSide(host as never, WALK_SIDE, h, s.scene);
+    const players = new Map([[1, walker()]]);
+    side.atRest();
+    h.party.mockImplementation(() => true);
+    // Paused, with the invite on the screen: nothing ends, and the director takes no time.
+    for (let i = 0; i < 30; i++) side.beforeSync(undefined as never, state(i, players), 1, 1 / 60);
+    expect(h.end).not.toHaveBeenCalled();
+    // The host plays again: the scene ends, with no catch and no flag.
+    live.engaged = true;
+    side.beforeSync(undefined as never, state(31, players), 1, 1 / 60);
+    side.beforeSync(undefined as never, state(32, players), 1, 1 / 60);
+    expect(h.end).toHaveBeenCalledTimes(1);
+    expect(h.catchBegun).not.toHaveBeenCalled();
+    side.dispose();
+  });
+
   it("is a session no other game makes: play's side and play's renderer have none of it", () => {
     expect(code("game.ts")).not.toContain("coldOpen/coldGame");
     expect(code("game.ts")).not.toContain("coldOpen/coldSide");

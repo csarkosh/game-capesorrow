@@ -9,8 +9,8 @@
  *   `FRAME_MAX` (a stall, a shader's compile or a render, is not a second played).
  * - **The motif's variants** are rendered while the scene loads, one a frame from the first frame (most of it under the opening's cover),
  *   so that playing one costs nothing; a bus not yet unlocked renders nothing, and the next round asks again.
- * - **A party** is never played in: on the first frame a lobby is there (an Invite from the pause screen) the scene ends with no catch, so
- *   the flag is not written.
+ * - **A party** is never played in: on the first frame played once a lobby is there (an Invite from the pause screen; the host is shown the
+ *   link while paused, so the end waits for play to resume) the scene ends with no catch, so the flag is not written.
  * - **The console's `coldstate` and `coldnext`** (a development build, or `?cmd=debug`) show the director's state and bring the next beat.
  *   Under the same rule a measuring tool has the cold open's hook while the session runs (`coldDebug.ts`).
  */
@@ -164,7 +164,8 @@ export function createColdOpenSide(
       // The motif's variants rendered while the scene loads, one a frame; a variant already rendered costs a look-up.
       host.ambient.prepareMotif(MOTIF_PLAYED[prepared++ % MOTIF_PLAYED.length]!);
       if (left || caught.begun) return;
-      if (hooks.party()) {
+      // A lobby is made from the pause screen (Invite), where the link is shown: the scene ends once the host plays again, not under it.
+      if (hooks.party() && host.input.engaged) {
         left = true;
         hooks.end();
       }

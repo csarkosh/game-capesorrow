@@ -227,7 +227,12 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     // mouse at its first click.
     openingFor() {
       const handOff = cold.opening();
-      if (handOff !== null) return handOff;
+      if (handOff !== null) {
+        // The card is the new session's opening: the street opening Play made, if it is still on the page, ends as on every other road.
+        opening?.end();
+        opening = null;
+        return handOff;
+      }
       if (opening !== null && opening.live() && !handed) {
         handed = true;
         return opening;

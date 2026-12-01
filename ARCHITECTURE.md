@@ -1232,8 +1232,12 @@ the same town. The code is `client/src/game/coldOpen/`.
 - **Which game.** The shell reads the page definition's game at each launch, and `PORTASHTON_PAGE.game` is a getter
   (`page.ts`). `coldOpen.ts` decides: the cold open's game from a Play on a device whose `capesorrow.coldOpen.seen` is not
   set (`seenFlag.ts`; kept in memory where the page has no storage), with no party, until the scene ends or the page goes
-  back to the title; the detective's (`EMPTY_GAME`) at every other launch. The party is read at each read, and a lobby that
-  appears during the scene (an Invite) ends it on the next frame with no catch, so the flag is not written.
+  back to the title; the detective's (`EMPTY_GAME`) at every other launch. The party is read at each read, and the rule is
+  one: a party is answered with the detective's game and clears the cold open's due, so a party never consumes the scene
+  (no flag is written) nor leaves it due behind it, and the next Play alone, once the party is left, decides. A lobby that
+  appears during the scene (an Invite, made from the pause screen where the host is shown the link) ends it on the first
+  frame played after, once the host resumes, with no catch, and the title card is then handed over with the street
+  opening ended as on every other road. A party cannot form in production, which has no signaling address.
 - **Playing it again.** The Settings panel on the title page has one row of the game's own, "Play the opening again"
   (`landingModel.ts` builds it, `landing.ts` paints it between the mode's select and Apply and Back). It is shown only on a
   device that has seen the opening and not in a party. Pressing it clears the seen flag through `seenFlag.ts`

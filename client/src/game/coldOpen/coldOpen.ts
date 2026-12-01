@@ -115,7 +115,12 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
   });
 
   return {
-    game: () => (due && !deps.party() ? cold : deps.detective),
+    game() {
+      // The rule: a party is answered with the detective's game and leaves the cold open owed to no one, so it never consumes the scene nor
+      // triggers it later, and the next Play alone, once the party is left, is the one that decides whether it plays.
+      if (due && deps.party()) due = false;
+      return due ? cold : deps.detective;
+    },
     played() {
       ending = false;
       due = !deps.party() && !deps.flag.seen();

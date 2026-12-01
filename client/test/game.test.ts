@@ -106,7 +106,7 @@ describe("the empty game as the page's shell is handed it", () => {
       "    played() {\n      cold.played();\n      const from = titleLoop?.handOver() ?? null;\n      opening?.end();\n      opening = makeOpening();\n      handed = false;\n      opening.play(from);\n    },",
       "carriesToGame: () => opening !== null && opening.live() && !handed,",
       "keepOpening: () => undefined,",
-      "    openingFor() {\n      const handOff = cold.opening();\n      if (handOff !== null) return handOff;\n      if (opening !== null && opening.live() && !handed) {\n        handed = true;\n        return opening;\n      }\n      opening?.end();\n      const fresh = makeOpening();\n      opening = fresh;\n      handed = true;\n      fresh.play(null, false);\n      return fresh;\n    },",
+      "    openingFor() {\n      const handOff = cold.opening();\n      if (handOff !== null) {\n\n        opening?.end();\n        opening = null;\n        return handOff;\n      }\n      if (opening !== null && opening.live() && !handed) {\n        handed = true;\n        return opening;\n      }\n      opening?.end();\n      const fresh = makeOpening();\n      opening = fresh;\n      handed = true;\n      fresh.play(null, false);\n      return fresh;\n    },",
       "muteChanged: () => undefined,",
     ]) {
       expect(page, line).toContain(line);

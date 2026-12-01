@@ -675,6 +675,104 @@ describe("the Settings row that plays the opening again", () => {
   });
 });
 
+describe("a party never plays the opening, and never spends it", () => {
+  /** The scene played to its catch and back to the title: seen. */
+  const play = (c: ReturnType<typeof controller>) => {
+    c.cold.played();
+    expect(c.cold.game()).toBe("cold");
+    c.hooks().catchBegun();
+    c.hooks().end();
+    c.timers.run();
+    c.cold.left();
+  };
+
+  it("alone, a first Play is the cold open, once", () => {
+    const storage = memoryStorage();
+    const c = controller({ storage });
+    play(c);
+    c.cold.played();
+    expect(c.cold.game()).toBe("detective");
+  });
+
+  it("a party's host gets the detective's game, writes no flag, and leaves the opening for the next Play alone", () => {
+    const storage = memoryStorage();
+    const c = controller({ storage, party: true });
+    c.cold.played();
+    expect(c.cold.game()).toBe("detective");
+    expect(storage.map.has("capesorrow.coldOpen.seen")).toBe(false);
+    c.cold.left();
+    c.party.on = false;
+    play(c);
+    c.cold.played();
+    expect(c.cold.game()).toBe("detective");
+  });
+
+  it("a party's follower gets the detective's game: the host's navigation carries it, and the opening is for no follower", () => {
+    const c = controller({ party: true });
+    // A follower presses nothing; the shell launches it on the host's address, which asks for the game with no Play of its own.
+    expect(c.cold.game()).toBe("detective");
+    c.cold.played();
+    expect(c.cold.game()).toBe("detective");
+    expect(c.cold.offer()).toBeNull();
+  });
+
+  it("a lobby after a Play alone is answered with the detective's game and leaves the cold open owed to no one", () => {
+    const c = controller();
+    c.cold.played();
+    c.party.on = true;
+    expect(c.cold.game()).toBe("detective");
+    // The host leaves the party and the same route is rendered again (a mode change, a world command): still the detective's.
+    c.party.on = false;
+    expect(c.cold.game()).toBe("detective");
+    // Only a Play alone makes the opening due again.
+    c.cold.played();
+    expect(c.cold.game()).toBe("cold");
+  });
+
+  it("alone again after a party: the opening, once", () => {
+    const storage = memoryStorage();
+    const c = controller({ storage, party: true });
+    c.cold.played();
+    expect(c.cold.game()).toBe("detective");
+    c.cold.left();
+    c.party.on = false;
+    c.cold.played();
+    expect(c.cold.game()).toBe("cold");
+    c.hooks().catchBegun();
+    c.hooks().end();
+    c.timers.run();
+    c.cold.left();
+    c.cold.played();
+    expect(c.cold.game()).toBe("detective");
+  });
+
+  it("the Settings replay, then a party, then alone: the party neither plays nor spends it, and the Play alone does", () => {
+    const storage = memoryStorage();
+    const first = controller({ storage });
+    first.cold.played();
+    first.hooks().catchBegun();
+    first.cold.left();
+    const c = controller({ storage });
+    c.cold.again();
+    expect(c.cold.offer()).toBe("queued");
+    c.party.on = true;
+    c.cold.played();
+    expect(c.cold.game()).toBe("detective");
+    expect(storage.map.has("capesorrow.coldOpen.seen")).toBe(false);
+    c.cold.left();
+    c.party.on = false;
+    expect(c.cold.offer()).toBe("queued");
+    c.cold.played();
+    expect(c.cold.game()).toBe("cold");
+    c.hooks().catchBegun();
+    c.hooks().end();
+    c.timers.run();
+    c.cold.left();
+    c.cold.played();
+    expect(c.cold.game()).toBe("detective");
+  });
+});
+
 describe("the console's coldopen", () => {
   afterEach(() => answerColdOpen(null));
 
