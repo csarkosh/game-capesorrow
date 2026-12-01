@@ -381,7 +381,12 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   const temperWorld = { blocked: standBlocked as (x: number, z: number) => boolean, run: RUN === null ? null : RUN.stride / RUN.cycle, contact: SHOVE_LANDS };
   /** The people drawn answer the cars and the local player: a jump from a car, a step back from a shove, a greeting, a word between two. */
   const answer = (state: { readonly players: ReadonlyMap<number, unknown> }, localId: number, dt: number): void => {
-    if (people === null) return;
+    if (people === null) {
+      // No one here (not yet made, or a town with none): nobody pushes the player and no room is heard, whatever a town before this one left.
+      setPlayerPush(null);
+      setIndoorLife(null);
+      return;
+    }
     seen.length = 0;
     people.each((p) => seen.push(p));
     const me = state.players.get(localId) as { pos: { x: number; y: number; z: number }; vel: { x: number; y: number; z: number }; ride?: Ride } | undefined;
