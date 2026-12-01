@@ -1,7 +1,7 @@
 /**
  * The cold-open game: the session a device's first Play starts (`coldOpen.ts` chooses it). It is the empty game in the title's look, at
- * 18:00 in rain with the clock held, its town drawing the title's red windows and no people, with the creature, its glow and home's light
- * added (`creatureParts.ts`), its world with no car, its wire acting on no press, its walker started at the bar's door facing along the way
+ * 18:00 in rain with the clock held (its rain drawn plainer: `COLD_RAIN`), its town drawing the title's red windows and no people, with
+ * the creature, its glow and home's light added (`creatureParts.ts`), its world with no car, its wire acting on no press, its walker started at the bar's door facing along the way
  * home (`coldWorld.ts`), and its own half of a session (`coldSide.ts`), which has none of the detective's things and runs the scene: the
  * director (`director.ts`) on the town as it reads it (`coldTown.ts`) and told where home is (`home.ts`), the beats heard by the motif's cues and
  * the scene's own sounds' (`coldCues.ts`, `coldSound.ts`, with the motif at the scene's mix, `coldMix.ts`), the gutter at the bar's
@@ -15,6 +15,7 @@ import { createClientSession } from "@csarkosh/engine/net/client";
 import { createHostSession } from "@csarkosh/engine/net/host";
 import { EMPTY_GAME, walkRenderer, walkSide } from "../../game.js";
 import { walkGround } from "../../sim/car/start.js";
+import type { GameLook, LookRain } from "@csarkosh/engine/game/gameLook";
 import { TITLE_LOOK, TITLE_WINDOWS } from "../../titleLook.js";
 import { townPartsWith } from "../town/townParts.js";
 import { createAmbientAudio } from "@csarkosh/engine/game/ambientAudio";
@@ -32,6 +33,25 @@ import { creaturePartsWith, homeLightKnob } from "./creatureParts.js";
 import { DIRECTOR, createDirector, emptyStage } from "./director.js";
 import { homeFor } from "./home.js";
 
+/**
+ * The scene's rain: the title's (`TITLE_LOOK.rain`, drawn faint on purpose for the title film) with its streaks plainer and more
+ * splashes, so the rain the scene is heard in is seen. Heard against a recording of the scene, the rain's hiss was too loud for the
+ * rain on the screen; the hiss is taken down in the mix (`COLD_MIX.worldShare`) and the rain drawn up here. Its fall, its length, the
+ * 3 m kept clear of the lens and the lens's drops are the title's. The title film and the street film keep the title's.
+ */
+export const COLD_RAIN: LookRain = {
+  ...(TITLE_LOOK.rain as LookRain),
+  /** More opaque (the title's 0.42), wider (0.4) and paler (0.25): a streak that reads against the teal at a glance. */
+  alpha: 0.7,
+  width: 0.6,
+  light: 0.4,
+  /** Half again as many splashes on the streets (the title's 150). */
+  splashes: (TITLE_LOOK.rain?.splashes ?? 150) * 1.5,
+};
+
+/** The look the cold open is played in: the title's, with the scene's rain. */
+export const COLD_LOOK: GameLook = { ...TITLE_LOOK, rain: COLD_RAIN };
+
 /** The town's part as the cold open asks for it: the title's windows and look, and no people outside or in the rooms. */
 export const COLD_TOWN: Parameters<typeof townPartsWith>[0] = { windowLight: TITLE_WINDOWS, look: TITLE_LOOK, people: false };
 
@@ -47,7 +67,7 @@ export function coldOpenGame(hooks: ColdOpenHooks, page: ColdPageAudio | null = 
   const light = homeLightKnob(TITLE_LOOK);
   return {
     ...EMPTY_GAME,
-    look: TITLE_LOOK,
+    look: COLD_LOOK,
     startOf: (seed) => coldStart(seed),
     renderer: walkRenderer(creaturePartsWith(townPartsWith(COLD_TOWN), stage, light)),
     audio: () => createAmbientAudio(coldGameSound),

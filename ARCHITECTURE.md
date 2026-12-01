@@ -1165,7 +1165,7 @@ The title page plays a 30 second loop of the town seen from the sea at dusk, rec
 rented GPU machine and committed as `client/assets/video/title.mp4` with a still, `title.still.webp`. The game holds the
 settings that make it, and none of them changes play.
 
-- **The look and the windows are settings.** `client/src/titleLook.ts` (the title's, which the cold open is played in too;
+- **The look and the windows are settings.** `client/src/titleLook.ts` (the title's, which the cold open is played in too, with its own plainer rain;
   `client/src/film/titleLook.ts` hands it on to the films) is Port Ashton's look held at one hour a little
   after sunset (the sun at -0.07), with one palette and no grades, a glow, and teal ridges that grow paler with distance.
   `TITLE_WINDOWS` is the lit windows' light: red, and the only warm colour in the frame. The town draws it through
@@ -1426,7 +1426,11 @@ the same town. The code is `client/src/game/coldOpen/`.
   - **The world's beds** stand lower and duller in the scene from its first frame: half the world's bus (about -6 dB) under
     a 5 kHz low-pass (`worldShare`, `worldLowpassHz`), through the bus's muffle of the world (the game's `SoundHost.muffle`,
     which takes the world's every bed, the rain, the wind and the surf, and nothing on the scene's bus), so the rain's hiss
-    sits under the faint rain the look draws. **The lull** takes them 6 dB under that over 0.8 s, the muffle asked each
+    sits under the rain the look draws. **The scene's rain** is drawn plainer than the title film's (`COLD_RAIN` in
+    `coldGame.ts`: the title's rain with its streaks at alpha 0.7, width 0.6 and light 0.4, and 225 splashes, its fall, length,
+    clear space and lens the title's), in the cold open's own look (`COLD_LOOK`: the title's with that rain); the title film
+    and the street film keep the title's. The engine bakes a look's rain into the renderer as it is made, so it is not turned
+    while a session runs. **The lull** takes them 6 dB under that over 0.8 s, the muffle asked each
     frame along the fade and at most once a frame, and closes the echo's send over the same. The muffle is opened fully as
     the scene ends.
   - **The catch**: the riser starts with the catch so that it ends on the strike (`CATCH_STRIKE_MS`). **The sting**: the

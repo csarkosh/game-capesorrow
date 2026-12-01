@@ -4,7 +4,7 @@ import { createPortAshtonPage, PORTASHTON_PAGE } from "../src/page.js";
 import { PORTASHTON_IDENTITY } from "../src/identity.js";
 import { creditsEntries } from "../src/game/credits.js";
 import { EMPTY_GAME, WALK_MODES } from "../src/game.js";
-import { TITLE_LOOK } from "../src/titleLook.js";
+import { COLD_LOOK } from "../src/game/coldOpen/coldGame.js";
 
 /**
  * Port Ashton's page definition and its own of the page, as far as they can be held without a
@@ -126,7 +126,7 @@ describe("the session's game, as the shell reads it at each launch", () => {
     side.played();
     const game = PORTASHTON_PAGE.game;
     expect(game).not.toBe(EMPTY_GAME);
-    expect(game.look).toBe(TITLE_LOOK);
+    expect(game.look).toBe(COLD_LOOK);
     // The shell reads it again at the launch: the same game.
     expect(PORTASHTON_PAGE.game).toBe(game);
   });

@@ -7,7 +7,7 @@ import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import { addPlayer } from "@csarkosh/engine/sim/tick";
 import type { InputCommand } from "@csarkosh/engine/sim/core";
 import { EMPTY_GAME, WALK_SIDE } from "../../src/game.js";
-import { COLD_TOWN, coldOpenGame } from "../../src/game/coldOpen/coldGame.js";
+import { COLD_LOOK, COLD_RAIN, COLD_TOWN, coldOpenGame } from "../../src/game/coldOpen/coldGame.js";
 import { PARTY_WAIT_MS, createColdOpenSide } from "../../src/game/coldOpen/coldSide.js";
 import { COLD_RULES, COLD_WALK, coldStart, createColdWorld } from "../../src/game/coldOpen/coldWorld.js";
 import { CATCH_BLACK_MS, CATCH_STRIKE_MS } from "../../src/game/coldOpen/coldCatch.js";
@@ -43,7 +43,11 @@ const bar = (): InsideRoom => roomOf(SEED, 1) as InsideRoom;
 describe("the cold-open game", () => {
   it("is the empty game in the title's look at 18:00 in rain, its town in the title's windows with no people", () => {
     const game = coldOpenGame(hooks());
-    expect(game.look).toBe(TITLE_LOOK);
+    // The title's look with the scene's own rain (below): everything else of it the title's own.
+    expect(game.look).toBe(COLD_LOOK);
+    for (const key of Object.keys(TITLE_LOOK) as (keyof typeof TITLE_LOOK)[]) if (key !== "rain") expect(COLD_LOOK[key], key).toBe(TITLE_LOOK[key]);
+    expect(Object.keys(COLD_LOOK).sort()).toEqual(Object.keys(TITLE_LOOK).sort());
+    expect(COLD_LOOK.paletteOnLow).toBe(true);
     expect(TITLE_LOOK.hour).toBe(18);
     expect(TITLE_LOOK.weather.rain).toBeGreaterThan(0);
     expect(COLD_TOWN).toEqual({ windowLight: TITLE_WINDOWS, look: TITLE_LOOK, people: false });
@@ -87,6 +91,20 @@ describe("the cold-open game", () => {
     expect(COLD_RULES.spawn).not.toBe(WALK.rules.spawn);
     expect(code("game/coldOpen/coldGame.ts")).toMatch(/createHostSession\(COLD_WALK, createColdWorld\(/);
     expect(code("game/coldOpen/coldGame.ts")).toMatch(/createClientSession\(COLD_WALK, createColdWorld\(/);
+  });
+});
+
+describe("the cold open's rain", () => {
+  it("is drawn plainer than the title's, so it is seen: its streaks brighter, wider and more opaque, half again as many splashes", () => {
+    const title = TITLE_LOOK.rain!;
+    expect(COLD_LOOK.rain).toBe(COLD_RAIN);
+    expect(COLD_RAIN).toEqual({ ...title, alpha: 0.7, width: 0.6, light: 0.4, splashes: title.splashes! * 1.5 });
+    expect(COLD_RAIN.splashes).toBe(225);
+    // Its fall, its length, the clear space before the lens and the lens's own numbers are the title's.
+    for (const key of ["speed", "length", "near", "lens", "lensFloor", "ripples", "splashLight", "splashFar"] as const) expect(COLD_RAIN[key], key).toBe(title[key]);
+    // The title's own rain, which the title film and the street film keep, is as it was.
+    expect(title).toMatchObject({ alpha: 0.42, width: 0.4, light: 0.25, splashes: 150 });
+    expect(code("titleLook.ts")).not.toContain("COLD_RAIN");
   });
 });
 

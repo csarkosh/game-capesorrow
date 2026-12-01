@@ -6,6 +6,7 @@ import { newInside } from "../../src/sim/inside/rooms.js";
 import { newRide } from "../../src/sim/car/rules.js";
 import type { WalkState, Walker } from "../../src/sim.js";
 import { TITLE_LOOK } from "../../src/titleLook.js";
+import { COLD_LOOK } from "../../src/game/coldOpen/coldGame.js";
 
 /**
  * A party that forms during the opening, as the page sees it: the scene ends on the host's next played frame with no catch, the card is
@@ -46,7 +47,7 @@ describe("a party that forms during the opening, on the page", () => {
     // The street opening Play made is on the page, and the game is the cold open's.
     expect(doc.body.querySelector("div.opening")).not.toBeNull();
     const game = PORTASHTON_PAGE.game;
-    expect(game.look).toBe(TITLE_LOOK);
+    expect(game.look).toBe(COLD_LOOK);
     const session = game.side(fakeHost() as never);
     // The scene is bare: the engine's corner buttons are hidden for its session and its card.
     expect(doc.body.classList.contains("cold-open-bare")).toBe(true);
