@@ -177,6 +177,12 @@ export function cafeDesign(site: CafeSite): Design {
     const picY = min(1.75, H - 1.9);
     b.decorate({ kind: "picture", s: at.s, d: at.d, y: picY, face: at.face, w: cm(pw), h: cm(pw * 0.62) });
     b.decorate({ kind: "ac_unit", s: at.s, d: at.d, y: min(H - 0.35, picY + pw * 0.31 + 0.45), face: at.face, w: 0.9, h: 0.3 });
+    // A small brass lamp each side of the picture, as the booths have over their panels: where the room is long and the booths and their lamps stop a long way short of the back wall, it is what keeps that wall from being one even wash.
+    for (const sx of [(at.s - pw / 2) / 2, (at.s + pw / 2 + W) / 2]) {
+      const lp = onWall("back", cm(sx), W, D);
+      b.decorate({ kind: "wall_lamp", s: lp.s, d: lp.d, y: min(1.6, H - 0.9), face: lp.face, w: 0.12, h: 0.2 });
+      b.light({ s: cm(sx), d: cm(D - 0.2), y: min(1.6, H - 0.9), kind: "lamp", power: 0.8, reach: 1.2, tone: [1, 0.8, 0.5] });
+    }
   }
 
   // ---- more of the room: the pastry case and till at the door end of the counter, cups along it, a chalk menu over the back counter, a sideboard at the back, a bench under the front window, plants,

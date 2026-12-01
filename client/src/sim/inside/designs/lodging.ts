@@ -400,7 +400,7 @@ function layout(site: LodgingSite, strip: { slabs: Slab[]; surfaces: Surface[] }
   const downlights = (s0: number, s1: number, d0: number, d1: number, step: number): void => {
     for (let s = s0; s <= s1; s += step) for (let dd = d0; dd <= d1; dd += step) {
       b.item("downlight", cm(s), cm(dd), TOWARD_RIGHT, [], { anywhere: true });
-      b.light({ s: cm(s), d: cm(dd), y: cm(H - 0.05), kind: "tube", beam: 80, power: 1.4, reach: 2.2, tone: [1, 0.93, 0.8] });
+      b.light({ s: cm(s), d: cm(dd), y: cm(H - 0.05), kind: "tube", beam: 80, power: 2.0, reach: 2.2, tone: [1, 0.93, 0.8] });
     }
   };
   if (!small) {
@@ -452,6 +452,8 @@ function layout(site: LodgingSite, strip: { slabs: Slab[]; surfaces: Surface[] }
       placed++;
       sx = cm(sx - 5.2);
     }
+    // Where a street door stands at the lounge's own end (a wide hall whose door is a long way in from the left) the lounge goes to the door's left instead, the room's own front windows over it: the front of such a hall is not left bare.
+    if (placed === 0) for (let sx = cm(Ss - 3.2); sx >= 3.8 && placed < 1; sx = cm(sx - 0.5)) if (group(sx, false, true)) placed++;
     // ---- (c) the dining zone: a long table with stools, tables with shell chairs, a coffee station against the back wall.
     // (The table's near end keeps over 0.9 m from the waiting armchair's sitter, who faces away from it: the long table stands no nearer the front than 7.1 m where the hall has the room.)
     const mid = cm(max(min(Ss * 0.55, Ss - 4.5), min(7.1, Ss - 4.5)));
@@ -484,10 +486,10 @@ function layout(site: LodgingSite, strip: { slabs: Slab[]; surfaces: Surface[] }
     const coffeeLen = cm(min(4.2, Ss * 0.2));
     const coffeeS = cm(min(Ss - 3.0, mid + 4.2));
     b.item("coffee_station", coffeeS, cm(D - 0.38), TOWARD_FRONT, [coffeeLen], { gap: 0.05 });
-    b.light({ s: coffeeS, d: cm(D - 0.9), y: 2.4, kind: "strip", power: 0.8, reach: 1.6, tone: [1, 0.9, 0.7] });
+    b.light({ s: coffeeS, d: cm(D - 0.9), y: 2.4, kind: "strip", power: 0.15, reach: 1.6, tone: [1, 0.9, 0.7] });
     // ---- (d) the media wall: shelving 4.6 m wide filled with a television, books, vases and plants, lit niches.
     b.item("shelf_wall", cm(max(6.2, mid - 5.2)), cm(D - 0.24), TOWARD_FRONT, [4.6], { gap: 0.05 });
-    b.light({ s: cm(max(6.2, mid - 5.2)), d: cm(D - 0.7), y: 1.4, kind: "strip", power: 0.7, reach: 1.8, tone: [1, 0.9, 0.7] });
+    b.light({ s: cm(max(6.2, mid - 5.2)), d: cm(D - 0.7), y: 1.4, kind: "strip", power: 0.15, reach: 1.8, tone: [1, 0.9, 0.7] });
     // ---- (e) the stair hall: a bench and a plant, and a notice by the foot of the stair.
     b.item("window_bench", cm(Ss + 1.8), cm(D - 0.35), TOWARD_FRONT, [1.8], { gap: 0.05 });
     b.item("plant", cm(Ss + 0.5), cm(D - 0.5), TOWARD_FRONT, [], { gap: 0.05 });
