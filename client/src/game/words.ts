@@ -75,3 +75,5 @@ export const COLD_OPEN_NO_PAGE = "There is no opening to play here.";
 /** What `coldstate` and `coldnext` say where they do nothing: in a production build without `?cmd=debug`, and outside the opening. */
 export const COLD_DEBUG_DEV_ONLY = "coldstate and coldnext work only in a development build, or with ?cmd=debug in the address.";
 export const COLD_OPEN_NOT_PLAYING = "The opening is not playing.";
+/** What the console's `coldskip` says in a session, where it does nothing: it is read from the title page's address at Play. */
+export const COLD_SKIP_ON_ADDRESS = "coldskip belongs on the title page's address (?cmd=debug;coldskip), where it skips the opening at Play.";

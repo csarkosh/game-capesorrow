@@ -144,6 +144,63 @@ describe("the session's game, as the shell reads it at each launch", () => {
   });
 });
 
+describe("coldskip on the title page's address, as Play reads it", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+  const sideAt = (search: string, stored: Record<string, string> = {}, lobby: unknown = null) => {
+    installStandInDom();
+    vi.stubGlobal("location", { href: "http://localhost:5174/", search });
+    const map = new Map(Object.entries(stored));
+    vi.stubGlobal("localStorage", { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k) });
+    return { side: createPortAshtonPage({ telemetry: { event: () => undefined }, lobby } as never), map };
+  };
+
+  it("gives a first Play the detective's game under ?cmd=debug;coldskip, writes no flag, and the next Play without it is the scene", () => {
+    vi.stubEnv("DEV", false);
+    const { side, map } = sideAt("?cmd=debug;coldskip");
+    side.played();
+    expect(PORTASHTON_PAGE.game).toBe(EMPTY_GAME);
+    expect(map.size).toBe(0);
+    vi.stubGlobal("location", { href: "http://localhost:5174/", search: "" });
+    side.played();
+    expect(PORTASHTON_PAGE.game).not.toBe(EMPTY_GAME);
+  });
+
+  it("is ignored in a production build without debug: the scene plays", () => {
+    vi.stubEnv("DEV", false);
+    const { side } = sideAt("?cmd=coldskip");
+    side.played();
+    expect(PORTASHTON_PAGE.game).not.toBe(EMPTY_GAME);
+  });
+
+  it("is honoured in a development build without debug", () => {
+    vi.stubEnv("DEV", true);
+    const { side } = sideAt("?cmd=coldskip");
+    side.played();
+    expect(PORTASHTON_PAGE.game).toBe(EMPTY_GAME);
+  });
+
+  it("is honoured with other entries around it", () => {
+    vi.stubEnv("DEV", false);
+    const { side } = sideAt("?cmd=debug;seed%20x;coldskip&tier=low");
+    side.played();
+    expect(PORTASHTON_PAGE.game).toBe(EMPTY_GAME);
+  });
+
+  it("leaves a party the detective's, and a seen flag as it was", () => {
+    vi.stubEnv("DEV", false);
+    const party = sideAt("?cmd=debug;coldskip", {}, { state: { role: "host", members: [1, 2] } });
+    party.side.played();
+    expect(PORTASHTON_PAGE.game).toBe(EMPTY_GAME);
+    const seen = sideAt("?cmd=debug;coldskip", { "capesorrow.coldOpen.seen": "1" });
+    seen.side.played();
+    expect(PORTASHTON_PAGE.game).toBe(EMPTY_GAME);
+    expect(seen.map.get("capesorrow.coldOpen.seen")).toBe("1");
+  });
+});
+
 describe("the Settings row that plays the opening again, as the page paints it", () => {
   afterEach(() => {
     vi.unstubAllGlobals();

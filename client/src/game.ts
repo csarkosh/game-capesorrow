@@ -30,8 +30,8 @@ import { createWalkHud, type WalkHud } from "./hud.js";
 import { HAND_COMMANDS } from "./game/hand/handSwitch.js";
 import { WATCH_COMMANDS } from "./game/hand/watchCommand.js";
 import { MAP_COMMANDS } from "./game/map/mapCommand.js";
-import { COLD_NEXT_COMMAND, COLD_OPEN_COMMAND, COLD_OPEN_COMMANDS, COLD_STATE_COMMAND, sayColdOpen } from "./game/coldOpen/coldOpenCommand.js";
-import { COLD_DEBUG_DEV_ONLY, COLD_OPEN_NOT_PLAYING } from "./game/words.js";
+import { COLD_NEXT_COMMAND, COLD_OPEN_COMMAND, COLD_OPEN_COMMANDS, COLD_SKIP_COMMAND, COLD_STATE_COMMAND, sayColdOpen } from "./game/coldOpen/coldOpenCommand.js";
+import { COLD_DEBUG_DEV_ONLY, COLD_OPEN_NOT_PLAYING, COLD_SKIP_ON_ADDRESS } from "./game/words.js";
 import { PORTASHTON_LOOK } from "./look.js";
 import { WALK, type WalkSnapshot } from "./net.js";
 import { INTERACT_BIT, LAMP_BIT } from "./sim/car/tuning.js";
@@ -125,6 +125,11 @@ export function walkSide(host: WalkSessionHost, held = false): SessionSide<WalkW
       // The cold open's own console words, outside it: they say so (the cold open's side answers them itself).
       if (name === COLD_STATE_COMMAND || name === COLD_NEXT_COMMAND) {
         if (framed) host.hud.flash(import.meta.env.DEV || host.debugOn ? COLD_OPEN_NOT_PLAYING : COLD_DEBUG_DEV_ONLY, COLD_OPEN_FLASH_MS);
+        return true;
+      }
+      // `coldskip` is read from the title page's address at Play (`coldOpen.ts`); typed here the session is already running.
+      if (name === COLD_SKIP_COMMAND) {
+        if (framed) host.hud.flash(COLD_SKIP_ON_ADDRESS, COLD_OPEN_FLASH_MS);
         return true;
       }
       if (name !== COLD_OPEN_COMMAND) return false;
