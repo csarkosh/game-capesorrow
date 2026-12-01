@@ -157,6 +157,7 @@ describe("the town's arrays, every batch of three worlds", () => {
   // Generator 33 and the drawing's fixes for faces the depth buffer cannot tell apart (the port's ships, silos and stacks, the roofs of buildings that touch, fences at a corner, litter) moved them: 260 meshes (69 flat), 2,496,298 vertices, 1,322,095 triangles; they were 2,502,494 and 1,325,365 before (a deck's boxes with no underside, no litter on a steep slope).
   // Version 29 (the houses back, the downtown of ten blocks on the waterfront, the fill along the quay level, the mill housing) moved them: 251 meshes (71 flat), 2,379,595 vertices, 1,263,183 triangles; they were 231 (66), 1,963,030 and 1,058,101 at version 28 (the houses at 125), and 157 (37), 1,714,035 and 920,657 on origin/main. The town's batches are over their budgets (170 meshes, 1,750,000 vertices) and `has no more than a hundred and seventy meshes` stays red until the owner decides the levers.
   // Version 27 (the town beside a river's mouth: the old plat off the mouth, no block on the water, fewer blocks and buildings) moved them: 136 meshes (33 flat), 1,536,281 vertices, 826,928 triangles; they were 157 (37), 1,714,035 and 920,657 (the cap is 1,750,000).
+  // The light at night (strings of bulbs on the quay and the public pier, a pool of light on each open shop's sidewalk, a neon in the glass of each bar, restaurant, diner and pizza place) moved them to 2,501,834 vertices and 1,325,329 triangles, the meshes as they were (260, 69 flat): 212 bulbs and 11 wires, 4 corners for each of 136 pools, and 20 or so neon signs; they were 2,496,370 and 1,322,219.
   it("has stable counts for world seed 20261121", () => {
     let vertices = 0;
     let triangles = 0;
@@ -167,7 +168,7 @@ describe("the town's arrays, every batch of three worlds", () => {
       if (b.layer === "flat") flat++;
     }
     console.log(`town ${GAME_SEED}: ${townFor(GAME_SEED).length} meshes (${flat} flat), ${vertices} vertices, ${triangles} triangles`);
-    expect({ meshes: townFor(GAME_SEED).length, flat, vertices, triangles }).toEqual({ meshes: 260, flat: 69, vertices: 2496370, triangles: 1322219 });
+    expect({ meshes: townFor(GAME_SEED).length, flat, vertices, triangles }).toEqual({ meshes: 260, flat: 69, vertices: 2501834, triangles: 1325329 });
   });
 });
 
