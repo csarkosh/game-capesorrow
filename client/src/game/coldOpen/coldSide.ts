@@ -46,6 +46,9 @@ const STING = 1;
 /** How long a console line stands, ms. */
 const FLASH_MS = 4000;
 
+/** How long after a party is first seen the scene waits for the host to play again, before it ends for the party without the card (ms). */
+export const PARTY_WAIT_MS = 20_000;
+
 /** The most time one frame hands the director, seconds. */
 export const FRAME_MAX = 0.1;
 
@@ -96,6 +99,17 @@ export function createColdOpenSide(
 ): ColdSide {
   /** The scene ended for a party, with no catch. */
   let left = false;
+  /** What cancels the wait for the host to play again, once a party has been seen. */
+  let partyWait: (() => void) | null = null;
+  /** The scene ends for a party: with the title card where the host has played again, and straight to the detective's session otherwise. */
+  const endFor = (card: boolean): void => {
+    if (left || caught.begun) return;
+    left = true;
+    partyWait?.();
+    partyWait = null;
+    if (card) hooks.end();
+    else hooks.endBare();
+  };
   /** Whether the session has had a frame: the console's words are answered only then (an address that carries them is not acted on). */
   let framed = false;
   let director: Director | null = null;
@@ -165,11 +179,14 @@ export function createColdOpenSide(
       // The motif's variants rendered while the scene loads, one a frame; a variant already rendered costs a look-up.
       host.ambient.prepareMotif(MOTIF_PLAYED[prepared++ % MOTIF_PLAYED.length]!);
       if (left || caught.begun) return;
-      // A lobby is made from the pause screen (Invite), where the link is shown: the scene ends once the host plays again, not under it.
-      if (hooks.party() && host.input.engaged) {
-        left = true;
-        hooks.end();
-      }
+      if (!hooks.party()) return;
+      // A lobby is made from the pause screen (Invite), where the link is shown. The scene ends, with no catch and no flag, on the first of:
+      // the host plays again (the card goes up over a screen the host has left); a peer in the session, which is the session's own record of
+      // the players (not the lobby alone); or `PARTY_WAIT_MS` after the party was first seen. The last two end it with no card and no black,
+      // under the pause screen the host is looking at: the detective's session's own opening covers its load.
+      if (host.input.engaged) return endFor(true);
+      if (state.players.size > 1) return endFor(false);
+      partyWait ??= later(PARTY_WAIT_MS, () => endFor(false));
     },
     lampOn: () => false,
     afterSync(world, state, localId, self, cmd) {
@@ -209,6 +226,8 @@ export function createColdOpenSide(
     },
     dispose() {
       unhook();
+      partyWait?.();
+      partyWait = null;
       hooks.stopped();
       caught.dispose();
       base.dispose();

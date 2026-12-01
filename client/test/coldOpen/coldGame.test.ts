@@ -8,7 +8,7 @@ import { addPlayer } from "@csarkosh/engine/sim/tick";
 import type { InputCommand } from "@csarkosh/engine/sim/core";
 import { EMPTY_GAME, WALK_SIDE } from "../../src/game.js";
 import { COLD_TOWN, coldOpenGame } from "../../src/game/coldOpen/coldGame.js";
-import { createColdOpenSide } from "../../src/game/coldOpen/coldSide.js";
+import { PARTY_WAIT_MS, createColdOpenSide } from "../../src/game/coldOpen/coldSide.js";
 import { COLD_RULES, COLD_WALK, coldStart, createColdWorld } from "../../src/game/coldOpen/coldWorld.js";
 import { CATCH_BLACK_MS, CATCH_STRIKE_MS } from "../../src/game/coldOpen/coldCatch.js";
 import type { ColdBeat } from "../../src/game/coldOpen/coldCues.js";
@@ -33,7 +33,7 @@ import { worldFor } from "../townWorld/world.js";
 const SEED = 20261121;
 const SRC = fileURLToPath(new URL("../../src/", import.meta.url));
 const code = (name: string): string => readFileSync(SRC + name, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-const hooks = () => ({ catchBegun: vi.fn(), end: vi.fn(), party: vi.fn(() => false), started: vi.fn(), stopped: vi.fn() });
+const hooks = () => ({ catchBegun: vi.fn(), end: vi.fn(), endBare: vi.fn(), party: vi.fn(() => false), started: vi.fn(), stopped: vi.fn() });
 const bar = (): InsideRoom => roomOf(SEED, 1) as InsideRoom;
 
 describe("the cold-open game", () => {
@@ -476,6 +476,92 @@ describe("the cold-open side", () => {
     expect(h.end).toHaveBeenCalledTimes(1);
     expect(h.catchBegun).not.toHaveBeenCalled();
     side.dispose();
+  });
+
+  it("ends bare, with no card and no catch, when a peer is in the session while the host is still paused", () => {
+    const h = hooks();
+    const { host } = fakeHost(false);
+    const side = createColdOpenSide(host as never, WALK_SIDE, h, scripted().scene);
+    const alone = new Map([[1, walker()]]);
+    const two = new Map([[1, walker()], [2, { ...walker(), id: 2 }]]);
+    side.atRest();
+    h.party.mockImplementation(() => true);
+    // A lobby alone is not a peer.
+    side.beforeSync(undefined as never, state(1, alone), 1, 1 / 60);
+    expect(h.endBare).not.toHaveBeenCalled();
+    side.beforeSync(undefined as never, state(2, two), 1, 1 / 60);
+    side.beforeSync(undefined as never, state(3, two), 1, 1 / 60);
+    expect(h.endBare).toHaveBeenCalledTimes(1);
+    expect(h.end).not.toHaveBeenCalled();
+    expect(h.catchBegun).not.toHaveBeenCalled();
+    side.dispose();
+  });
+
+  it("ends bare PARTY_WAIT_MS after the party was first seen, if the host has not played again and no peer came", () => {
+    expect(PARTY_WAIT_MS).toBe(20_000);
+    vi.useFakeTimers();
+    try {
+      const h = hooks();
+      const { host } = fakeHost(false);
+      const side = createColdOpenSide(host as never, WALK_SIDE, h, scripted().scene);
+      const players = new Map([[1, walker()]]);
+      side.atRest();
+      // Before a party there is nothing to wait for.
+      side.beforeSync(undefined as never, state(0, players), 1, 1 / 60);
+      vi.advanceTimersByTime(PARTY_WAIT_MS * 2);
+      expect(h.endBare).not.toHaveBeenCalled();
+      h.party.mockImplementation(() => true);
+      for (let i = 1; i < 30; i++) side.beforeSync(undefined as never, state(i, players), 1, 1 / 60);
+      vi.advanceTimersByTime(PARTY_WAIT_MS - 1);
+      expect(h.endBare).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(h.endBare).toHaveBeenCalledTimes(1);
+      expect(h.end).not.toHaveBeenCalled();
+      expect(h.catchBegun).not.toHaveBeenCalled();
+      side.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ends with the card when the host plays again first, and the wait is let go", () => {
+    vi.useFakeTimers();
+    try {
+      const h = hooks();
+      const live = { engaged: false };
+      const { host } = fakeHost();
+      (host as { input: unknown }).input = new Proxy({ setSuppressed: () => undefined }, { get: (t, k) => (k === "engaged" ? live.engaged : (t as never)[k]) });
+      const side = createColdOpenSide(host as never, WALK_SIDE, h, scripted().scene);
+      const players = new Map([[1, walker()]]);
+      side.atRest();
+      h.party.mockImplementation(() => true);
+      side.beforeSync(undefined as never, state(1, players), 1, 1 / 60);
+      live.engaged = true;
+      side.beforeSync(undefined as never, state(2, players), 1, 1 / 60);
+      expect(h.end).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(PARTY_WAIT_MS * 2);
+      expect(h.endBare).not.toHaveBeenCalled();
+      side.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not end for the wait once the session has gone", () => {
+    vi.useFakeTimers();
+    try {
+      const h = hooks();
+      const { host } = fakeHost(false);
+      const side = createColdOpenSide(host as never, WALK_SIDE, h, scripted().scene);
+      side.atRest();
+      h.party.mockImplementation(() => true);
+      side.beforeSync(undefined as never, state(1, new Map([[1, walker()]])), 1, 1 / 60);
+      side.dispose();
+      vi.advanceTimersByTime(PARTY_WAIT_MS * 2);
+      expect(h.endBare).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("is a session no other game makes: play's side and play's renderer have none of it", () => {

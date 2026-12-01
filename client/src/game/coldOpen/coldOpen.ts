@@ -27,6 +27,8 @@ import type { SeenFlag } from "./seenFlag.js";
 export type ColdOpenHooks = {
   catchBegun(): void;
   end(): void;
+  /** The scene ends for a party the host is still looking at (the invite shown): straight to the detective's session, with no title card. */
+  endBare(): void;
   party(): boolean;
   /** The cold open's session has started (its side is made), and has gone (disposed, whatever the road). */
   started(): void;
@@ -43,7 +45,7 @@ export type ColdOpenDeps<G> = {
   party(): boolean;
   /** The card and its opening, made at the scene's end; it calls `ended` once, as it ends by any road. */
   handOff(ended: () => void): HandOffOpening;
-  /** The scene's bare screen (`coldChrome.ts`): the engine's corner buttons hidden on a mouse, for the session and its card. */
+  /** The scene's bare screen (`coldChrome.ts`): the sound and pause buttons hidden on a mouse, for the session and its card. */
   chrome: ColdChrome;
   /** The game's address rendered again, as the router does it: the shell lets the session go and launches the next. */
   restart(): void;
@@ -121,6 +123,15 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
     restart();
   };
 
+  /** The scene's end with no card: the next launch is the detective's, and nothing of the scene is left on the page. */
+  const endBare = (): void => {
+    if (ending || !due) return;
+    ending = true;
+    due = false;
+    letGo();
+    restart();
+  };
+
   const cold = deps.cold({
     catchBegun: () => {
       asked = false;
@@ -133,6 +144,7 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
       // A session that goes with the scene not ended (Back, coldopen, a failed start) leaves nothing bare; one that ends it leaves the card, which does.
       if (!ending) deps.chrome.off();
     },     end,
+    endBare,
     party: () => deps.party(),
   });
 

@@ -1235,22 +1235,25 @@ the same town. The code is `client/src/game/coldOpen/`.
   back to the title; the detective's (`EMPTY_GAME`) at every other launch. The party is read at each read, and the rule is
   one: a party is answered with the detective's game and clears the cold open's due, so a party never consumes the scene
   (no flag is written) nor leaves it due behind it, and the next Play alone, once the party is left, decides. A lobby that
-  appears during the scene (an Invite, made from the pause screen where the host is shown the link) ends it on the first
-  frame played after, once the host resumes, with no catch, and the title card is then handed over with the street
-  opening ended as on every other road. A party cannot form in production, which has no signaling address.
+  appears during the scene (an Invite, made from the pause screen where the host is shown the link) ends it, with no
+  catch and no flag, on the first of: the host plays again (the title card goes up, the street opening ended as on every
+  other road); a peer in the session (the session's own players); or 20 seconds after the party was first seen
+  (`PARTY_WAIT_MS`). The last two end it with no card and no black, so the host's screen is not covered while the invite
+  is shown: the detective's session starts and its own opening covers its load, as on an ordinary Play. A party cannot form in production, which has no signaling address.
 - **Playing it again.** The Settings panel on the title page has one row of the game's own, "Play the opening again"
   (`landingModel.ts` builds it, `landing.ts` paints it between the mode's select and Apply and Back). It is shown only on a
   device that has seen the opening and not in a party. Pressing it clears the seen flag through `seenFlag.ts`
   (`coldOpen.ts`, `again`), the line under it says "The opening plays on your next Play.", and the next Play alone is the
   cold open, once; pressing it again changes nothing. A first-timer has no row and cannot skip the scene.
-- **No interface in the scene** (`coldChrome.ts`). The engine draws two corner buttons over every session: the sound button
-  (`.mute`, with its "M" key cap) and, for a keyboard, the Pause button (`.walk-hud .pause`, with "Esc"). While the cold
-  open's session or its title card is up the body carries `cold-open-bare`, and a style rule under it hides both on a
-  device with `(hover: hover) and (pointer: fine)`: a mouse and a keyboard. The keys still work (M mutes, Escape pauses,
-  and the pause panel is the engine's); on a touch device the buttons stay, since the pause button is the only way to
-  pause there. The page puts the class on when the scene's session starts (`started`) and takes it off when the card
-  lets go, on Back, on a turned-away visitor, on a failed start, on `coldopen` and when another session starts in the
-  card's place, so the detective's play shows the buttons as it always has. The engine is not edited.
+- **No interface in the scene** (`coldChrome.ts`). Two corner buttons show over every session: the sound button, which
+  is the engine's (`.mute`, with its "M" key cap), and, for a keyboard, the Pause button, which is the game's own HUD's
+  (`.walk-hud .pause` in `hud.ts`, with "Esc"). While the cold open's session or its title card is up the body carries
+  `cold-open-bare`, and a style rule under it hides both on a device with `(hover: hover) and (pointer: fine)`: a mouse
+  and a keyboard. The keys still work (M mutes, Escape pauses, and the pause panel is the engine's); on a touch device the
+  buttons stay, since the pause button is the only way to pause there. The page puts the class on when the scene's
+  session starts (`started`) and takes it off when the card lets go, on Back, on a turned-away visitor, on a failed
+  start, on `coldopen` and when another session starts in the card's place, so the detective's play shows the buttons as
+  it always has. The engine is not edited; tests read its source for `.mute` and the game's `hud.ts` for `.pause`.
 - **The game** (`coldGame.ts`) is the empty game in the title's look (18:00, rain), its town drawn with the title's red
   windows and no people (`townPartsWith({ ..., people: false })`: nobody outside or in the rooms, no walkers, so no
   captions and no murmur), and a side whose clock is held (`walkSide(host, true)`).

@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { engineFile } from "@csarkosh/engine/testing/engineFiles";
 import { asHtml, installStandInDom } from "@csarkosh/engine/testing/standInDom";
 import { COLD_BARE_CLASS, COLD_BARE_STYLE, createColdChrome } from "../../src/game/coldOpen/coldChrome.js";
 
@@ -19,8 +22,37 @@ describe("the cold open's style rule", () => {
     }
   });
 
-  it("is the engine's own class names, which it is the scene's to read and never to edit", () => {
+  it("names the body's class, which is the scene's own", () => {
     expect(COLD_BARE_CLASS).toBe("cold-open-bare");
+  });
+
+});
+
+/** The source of one of the engine's files, from the installed package. */
+const engineSource = (path: string): string => readFileSync(engineFile(path), "utf8");
+const gameSource = (path: string): string => readFileSync(fileURLToPath(new URL(`../../src/${path}`, import.meta.url)), "utf8");
+
+describe("the buttons the rule names, each by whose it is", () => {
+  it("the sound button is the engine's: it still has the class `mute`, and the rule names it", () => {
+    const engine = engineSource("src/game/muteButton.ts");
+    expect(engine).toContain('button.className = "mute"');
+    expect(engine).toMatch(/\n  \.mute \{/);
+    expect(COLD_BARE_STYLE).toContain(`body.${COLD_BARE_CLASS} .mute`);
+    // The key still presses it from the window, so hiding it leaves M working.
+    expect(engine).toContain('window.addEventListener("keydown", onKeyDown)');
+  });
+
+  it("the pause button is the game's own (`hud.ts`): it still has the class `pause` under `walk-hud`, and the rule names it", () => {
+    const hud = gameSource("hud.ts");
+    expect(hud).toContain('pause.className = "pause"');
+    expect(hud).toContain('root.className = "walk-hud"');
+    expect(hud).toContain(".walk-hud .pause {");
+    expect(COLD_BARE_STYLE).toContain(`body.${COLD_BARE_CLASS} .walk-hud .pause`);
+  });
+
+  it("the touch layer's own pause is the engine's, and the rule leaves it: it is the only way to pause on a touch screen", () => {
+    expect(engineSource("src/game/touchControls.ts")).toContain('pause.className = "pause"');
+    expect(COLD_BARE_STYLE).not.toContain(".touch");
   });
 });
 

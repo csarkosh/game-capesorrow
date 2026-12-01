@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installStandInDom } from "@csarkosh/engine/testing/standInDom";
+import { PARTY_WAIT_MS } from "../../src/game/coldOpen/coldSide.js";
 import { createPortAshtonPage, PORTASHTON_PAGE } from "../../src/page.js";
 import { newInside } from "../../src/sim/inside/rooms.js";
 import { newRide } from "../../src/sim/car/rules.js";
@@ -67,5 +68,78 @@ describe("a party that forms during the opening, on the page", () => {
     expect(doc.body.classList.contains("cold-open-bare")).toBe(true);
     handed.end();
     expect(doc.body.classList.contains("cold-open-bare")).toBe(false);
+  });
+
+  /** The page with a cold session running, the host paused (not engaged), a lobby formed, and the router's re-render counted. */
+  function paused() {
+    vi.useFakeTimers();
+    const doc = installStandInDom();
+    vi.stubGlobal("location", { href: "http://localhost:5174/", search: "" });
+    vi.stubGlobal("requestAnimationFrame", (fn: () => void) => fn());
+    const map = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k) });
+    const renders: number[] = [];
+    vi.stubGlobal("PopStateEvent", class {});
+    (doc.window as unknown as { dispatchEvent: () => boolean }).dispatchEvent = () => (renders.push(1), true);
+    const page = { telemetry: { event: () => undefined }, lobby: null as unknown };
+    const side = createPortAshtonPage(page as never);
+    side.played();
+    const host = fakeHost();
+    host.input.engaged = false;
+    const session = PORTASHTON_PAGE.game.side(host as never);
+    session.atRest();
+    page.lobby = { state: { role: "host", members: [1] } };
+    const frame = (tick: number, peers = 0): void => {
+      const st = state(tick);
+      for (let i = 0; i < peers; i++) st.players.set(2 + i, { ...walker(), id: 2 + i });
+      session.beforeSync(undefined as never, st, 1, 1 / 60);
+    };
+    return { doc, map, renders, side, session, host, frame };
+  }
+
+  afterEach(() => vi.useRealTimers());
+
+  it("case 1, the host plays again: the title card goes up over black over the screen the host has come back to, and the flag stays unwritten", () => {
+    const { doc, map, host, frame, session, renders } = paused();
+    frame(1);
+    expect(doc.body.querySelector("div.cold-card")).toBeNull();
+    host.input.engaged = true;
+    frame(2);
+    expect(doc.body.querySelector("div.cold-card")).not.toBeNull();
+    vi.advanceTimersByTime(10);
+    expect(renders).toHaveLength(1);
+    expect(map.has("capesorrow.coldOpen.seen")).toBe(false);
+    session.dispose();
+  });
+
+  it("case 2, a peer is in the session: no card and no black, one render into the detective's session, the flag unwritten", () => {
+    const { doc, map, frame, session, renders, side } = paused();
+    frame(1);
+    expect(renders).toHaveLength(0);
+    frame(2, 1);
+    vi.advanceTimersByTime(10);
+    expect(doc.body.querySelector("div.cold-card")).toBeNull();
+    expect(renders).toHaveLength(1);
+    expect(PORTASHTON_PAGE.game.look).toBeDefined();
+    expect(map.has("capesorrow.coldOpen.seen")).toBe(false);
+    // The shell's launch of the detective's session is given an opening of its own, never a card.
+    const opening = side.openingFor(undefined as never, false) as unknown as { live(): boolean; end(): void };
+    expect(opening.live()).toBe(true);
+    expect(doc.body.querySelector("div.cold-card")).toBeNull();
+    opening.end();
+    session.dispose();
+  });
+
+  it("case 3, PARTY_WAIT_MS pass with the host paused: no card and no black, one render, the flag unwritten", () => {
+    const { doc, map, frame, session, renders } = paused();
+    frame(1);
+    vi.advanceTimersByTime(PARTY_WAIT_MS - 1);
+    expect(renders).toHaveLength(0);
+    vi.advanceTimersByTime(1);
+    vi.advanceTimersByTime(10);
+    expect(doc.body.querySelector("div.cold-card")).toBeNull();
+    expect(renders).toHaveLength(1);
+    expect(map.has("capesorrow.coldOpen.seen")).toBe(false);
+    session.dispose();
   });
 });

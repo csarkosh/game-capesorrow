@@ -866,6 +866,32 @@ describe("no interface in the scene: the corner buttons are hidden for the cold 
   });
 });
 
+describe("the scene's bare end for a party", () => {
+  it("goes straight to the detective's session: no card, one restart, the flag unwritten, the buttons back, and once", () => {
+    const storage = memoryStorage();
+    const c = controller({ storage });
+    c.cold.played();
+    c.hooks().started();
+    expect(c.bare.on).toBe(true);
+    c.party.on = true;
+    c.hooks().endBare();
+    c.hooks().endBare();
+    c.hooks().end();
+    expect(c.made).toHaveLength(0);
+    expect(c.bare.on).toBe(false);
+    c.timers.run();
+    expect(c.log).toEqual(["restart"]);
+    expect(storage.map.has("capesorrow.coldOpen.seen")).toBe(false);
+    expect(c.cold.game()).toBe("detective");
+    expect(c.cold.opening()).toBeNull();
+    // The next Play alone, once the party is left, is the opening.
+    c.cold.left();
+    c.party.on = false;
+    c.cold.played();
+    expect(c.cold.game()).toBe("cold");
+  });
+});
+
 describe("the console's coldopen", () => {
   afterEach(() => answerColdOpen(null));
 
