@@ -442,8 +442,10 @@ export function findJunctions(inp: JunctionInput): Junction[] {
       }
       if (legs.length < 2) return null;
       solved = solveWith(legs, false);
-      // A leg shorter than its mouth is a stub the pavement covers.
-      const short = legs.findIndex((l, i) => !l.engine && (solved as Solved).mouth[i]! > l.to - MIN_STRIP * 0.5 && l.to - l.from < (solved as Solved).mouth[i]! + MIN_STRIP);
+      // A leg shorter than its mouth is a stub the pavement covers. (Not the two legs of the road inland when both are: a short segment of the road is no stub, the road runs on
+      // into the next, and a street that crosses it without them has nothing to meet: it was laid straight over the road's roadway, its curbs and sidewalks across it.)
+      const isShort = (l: RawLeg, i: number): boolean => !l.engine && (solved as Solved).mouth[i]! > l.to - MIN_STRIP * 0.5 && l.to - l.from < (solved as Solved).mouth[i]! + MIN_STRIP;
+      const short = legs.findIndex((l, i) => isShort(l, i) && !(l.kind === "route" && legs.filter((o) => o.street === l.street).length === 2 && legs.every((o, k) => o.street !== l.street || isShort(o, k))));
       if (short >= 0 && legs.length > 2) {
         const drop = legs[short] as RawLeg;
         legs = legs.filter((l) => l !== drop);

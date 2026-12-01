@@ -207,6 +207,57 @@ describe("the ground under the streets (the roadway lies a curb's height under t
   });
 });
 
+describe("the road inland's roadway is the engine's ground", () => {
+  it("takes no cut and no lift from the streets that cross it or end on it (a lift there stands over the road's own surface), and what it holds falls off exactly beyond its edge", () => {
+    let inside = 0;
+    let underStreet = 0;
+    let fading = 0;
+    for (const seed of SEEDS) {
+      const plan = planFor(seed);
+      const { anchor } = siteFor(seed);
+      for (const st of plan.streets) {
+        if (st.kind !== "route") continue;
+        const len = Math.hypot(st.b.x - st.a.x, st.b.z - st.a.z);
+        const tx = (st.b.x - st.a.x) / len;
+        const tz = (st.b.z - st.a.z) / len;
+        const cw = st.roadway / 2;
+        const world = (s: number, t: number): [number, number] => [anchor.x + st.a.x + tx * s - tz * t, anchor.z + st.a.z + tz * s + tx * t];
+        for (let s = 0; s <= len; s += 1.5) {
+          for (const t of [-cw + 0.05, -cw / 2, 0, cw / 2, cw - 0.05]) {
+            const [x, z] = world(s, t);
+            const lift = streetLiftD(seed, x, z);
+            const lower = streetLowerD(seed, x, z);
+            expect(lift.v, `seed ${seed} route ${st.id} s ${s} t ${t}: a lift over the road's roadway`).toBe(0);
+            expect(lower.v, `seed ${seed} route ${st.id} s ${s} t ${t}: a lowering over the road's roadway`).toBe(0);
+            inside++;
+            // Where a street of the town lies over it (its crossing, or the end of a street that meets it), the ground would have been cut and lifted.
+            const px = x - anchor.x;
+            const pz = z - anchor.z;
+            if (plan.streets.some((o) => (o.kind === "street" || o.kind === "main" || o.kind === "avenue") && segDist({ x: px, z: pz }, o.a, o.b) < o.width / 2)) underStreet++;
+          }
+          // Beyond the edge the road holds less and less, and the lift's partials are the exact ones.
+          for (const side of [-1, 1]) {
+            for (const over of [0.2, 0.5, 0.9, 1.3]) {
+              const [x, z] = world(s, side * (cw + over));
+              const v = streetLiftD(seed, x, z);
+              if (!(v.v > 0.002 && v.v < 0.19)) continue;
+              const h = 1e-4;
+              const dx = (streetLiftD(seed, x + h, z).v - streetLiftD(seed, x - h, z).v) / (2 * h);
+              const dz = (streetLiftD(seed, x, z + h).v - streetLiftD(seed, x, z - h).v) / (2 * h);
+              expect(Math.abs(dx - v.dx), `seed ${seed} route ${st.id} s ${s}: the lift's x slope`).toBeLessThan(2e-3);
+              expect(Math.abs(dz - v.dz), `seed ${seed} route ${st.id} s ${s}: the lift's z slope`).toBeLessThan(2e-3);
+              fading++;
+            }
+          }
+        }
+      }
+    }
+    expect(inside).toBeGreaterThan(500);
+    expect(underStreet).toBeGreaterThan(0);
+    expect(fading).toBeGreaterThan(0);
+  });
+});
+
 describe("the junctions follow the sidewalks and the curbs", () => {
   it("cuts no ramp where the side has no sidewalk or no curb, and gives a corner a curb return and a sidewalk only where both its legs have them", () => {
     let corners = 0;

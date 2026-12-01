@@ -348,6 +348,23 @@ describe("junctions: the plan's records", () => {
     expect(reached + along + stubs + lost + closed).toBe(ends);
   });
 
+  it("meets a street that crosses the road inland in a junction that has the road's legs: a segment of the road about as long as the pavement is no stub, whose crossing leaves the street laid over the road", () => {
+    let crossings = 0;
+    for (const seed of SEEDS) {
+      const plan = townFor(seed).plan;
+      for (const j of plan.junctions) {
+        // (The highway's junctions are the highway's own: the road's segment there is a street's end on the highway.)
+        if (j.kind === "highway" || j.kind === "alley") continue;
+        const routes = j.streets.filter((id) => plan.streets[id]?.kind === "route");
+        if (routes.length === 0 || routes.length === j.streets.length) continue;
+        // (A cluster may take in the short segments on either side of the one the street crosses: one of them has the legs.)
+        expect(j.legs.some((l) => routes.includes(l.street)) || j.closed.some((l) => routes.includes(l.street)), `seed ${seed} junction ${j.id} (${j.kind}) names the road inland's segments ${routes.join(",")} and has no leg of any`).toBe(true);
+        crossings++;
+      }
+    }
+    expect(crossings).toBeGreaterThan(10);
+  });
+
   it("gives each junction with a pavement name blades that carry two different streets' own names", () => {
     for (const seed of SEEDS) {
       const { plan } = townFor(seed);

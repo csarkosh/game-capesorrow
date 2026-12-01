@@ -21,6 +21,13 @@
  *   over it), and what is walked and drawn is the terrain plus that: `streetLiftD`. Nothing grows or is seen in the trough: the
  *   mask (`clearing.ts`) is shut there.
  *
+ * - **The road inland's roadway is the engine's.** The road inland (the plan's `route` streets) is the engine's own ground: its bed is graded flat at the road's
+ *   grade and the road's stage is laid over whatever the town made there, so a cut the streets make under it is not in the terrain, and a lift that restored it would stand
+ *   over the road (a strip of another street's sidewalk, or a crossing street's whole roadway, 12 to 20 cm over the road's own surface). Over the road's roadway
+ *   (`cw` each side of its centre, and `cw` past each end of a segment, so that the segments of a bending road leave no wedge) every street's cut and lift is scaled by
+ *   what the road does not hold: 1 over the roadway, falling to 0 over `HIDDEN_FADE` beyond its edge (`vetoAt`). The scale is applied to the lowering, the trough and the ditch alike, with the product
+ *   rule for the partials, so the ground stays exact in its derivatives.
+ *
  * `withStreets` is the walking's side of it. Both are exact in their derivatives, as the made ground is. Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only.
  */
 import type { Vec3 } from "@csarkosh/engine/sim/core";
@@ -72,8 +79,18 @@ type Rect = {
   readonly hw: number;
   readonly edge: StreetEdge;
 };
+/** A road the engine owns the ground of (the road inland): no street cuts or lifts the ground over its roadway. */
+type Veto = {
+  readonly kind: 2;
+  readonly ax: number;
+  readonly az: number;
+  readonly tx: number;
+  readonly tz: number;
+  readonly len: number;
+  readonly cw: number;
+};
 type Poly = { readonly kind: 1; readonly paved?: boolean; readonly pts: readonly Vec[]; readonly depth: number; readonly x0: number; readonly z0: number; readonly x1: number; readonly z1: number };
-type Item = Rect | Poly;
+type Item = Rect | Poly | Veto;
 
 type Field = { readonly items: readonly Item[]; readonly x0: number; readonly z0: number; readonly nx: number; readonly nz: number; readonly cells: readonly (readonly number[])[] };
 
@@ -144,6 +161,17 @@ function fieldOf(plan: TownPlan): Field {
     const reach = Math.max(cw + DITCH_OFFSET + DITCH_WIDTH + 0.5, st.width / 2 + WALK_FADE + 1);
     items.push({ kind: 0, ax: st.a.x, az: st.a.z, tx: (st.b.x - st.a.x) / len, tz: (st.b.z - st.a.z) / len, len, cw, hw: st.width / 2, edge });
     boxes.push([Math.min(st.a.x, st.b.x) - reach, Math.min(st.a.z, st.b.z) - reach, Math.max(st.a.x, st.b.x) + reach, Math.max(st.a.z, st.b.z) + reach]);
+  }
+  // The road inland's roadway: the engine's own ground (its bed is graded flat, and the road's stage is laid over whatever the town made there), so it takes none of the streets' cut or lift.
+  for (const st of plan.streets) {
+    if (st.kind !== "route") continue;
+    const len = Math.sqrt((st.b.x - st.a.x) * (st.b.x - st.a.x) + (st.b.z - st.a.z) * (st.b.z - st.a.z));
+    if (!(len > 0.1)) continue;
+    const cw = st.roadway / 2;
+    const reach = cw + HIDDEN_FADE + END_FADE + 1;
+    items.push({ kind: 2, ax: st.a.x, az: st.a.z, tx: (st.b.x - st.a.x) / len, tz: (st.b.z - st.a.z) / len, len, cw });
+    // (Its window runs on past each end by its own half-width, so that the segments of a bending road leave no wedge between them.)
+    boxes.push([Math.min(st.a.x, st.b.x) - reach - cw, Math.min(st.a.z, st.b.z) - reach - cw, Math.max(st.a.x, st.b.x) + reach + cw, Math.max(st.a.z, st.b.z) + reach + cw]);
   }
   for (const j of plan.junctions) {
     if (!hasPavement(j) || j.legs.length < 2) continue;
@@ -230,7 +258,7 @@ function mul3Into(a0: number, a1: number, a2: number, b0: number, b1: number, b2
 }
 
 /** What a street channel does at a point: the roadway's lowering and the trough's extra cut, each with its partials in the plan's x and z, and the roadway window's greatest value (for the ditch). */
-type Out = { lv: number; ldx: number; ldz: number; hv: number; hdx: number; hdz: number; road: number; dv: number; ddx: number; ddz: number };
+type Out = { lv: number; ldx: number; ldz: number; hv: number; hdx: number; hdz: number; road: number; dv: number; ddx: number; ddz: number; vv: number; vdx: number; vdz: number };
 
 /** The trough under a roadway's curb and beyond it, fading out over `HIDDEN_FADE`: raises `o.hv` if this cut is deeper. */
 function roadTrough(r: Rect, o: Out, at: number, sign: number, ws0: number, ws1: number, ws2: number): void {
@@ -387,6 +415,36 @@ function rectAt(r: Rect, x: number, z: number, o: Out): void {
   }
 }
 
+/** How much of the ground at a point is the road inland's roadway: 1 over it, falling to 0 over `HIDDEN_FADE` beyond its edge, and ending `cw` past each end of the segment (over `END_FADE`). Raises `o.vv` if it holds more. */
+function vetoAt(r: Veto, x: number, z: number, o: Out): void {
+  const dx = x - r.ax;
+  const dz = z - r.az;
+  const s = dx * r.tx + dz * r.tz;
+  const t = -dx * r.tz + dz * r.tx;
+  const at = t < 0 ? -t : t;
+  if (at > r.cw + HIDDEN_FADE || s < -r.cw - END_FADE || s > r.len + r.cw + END_FADE) return;
+  const sign = t < 0 ? -1 : 1;
+  smootherstepInto(r.cw, r.cw + HIDDEN_FADE, at);
+  const across = 1 - STEP.v;
+  const acrossT = -STEP.d * sign;
+  smootherstepInto(-r.cw - END_FADE, -r.cw, s);
+  const aV = STEP.v;
+  const aD = STEP.d;
+  smootherstepInto(-r.cw - END_FADE, -r.cw, r.len - s);
+  const bV = STEP.v;
+  const bD = STEP.d;
+  const along = aV * bV;
+  const alongS = aD * bV - aV * bD;
+  const v = across * along;
+  if (v > o.vv) {
+    const ds = across * alongS;
+    const dt = acrossT * along;
+    o.vv = v;
+    o.vdx = ds * r.tx + dt * -r.tz;
+    o.vdz = ds * r.tz + dt * r.tx;
+  }
+}
+
 function polyAt(p: Poly, x: number, z: number, o: Out): void {
   if (x < p.x0 - HIDDEN_FADE - 0.5 || x > p.x1 + HIDDEN_FADE + 0.5 || z < p.z0 - HIDDEN_FADE - 0.5 || z > p.z1 + HIDDEN_FADE + 0.5) return;
   const pts = p.pts;
@@ -447,7 +505,7 @@ function polyAt(p: Poly, x: number, z: number, o: Out): void {
 }
 
 /** The one record every channel lookup writes into (the simulation is single-threaded and each caller reads it at once): no allocation on the ground's hot path. */
-const SCRATCH: Out = { lv: 0, ldx: 0, ldz: 0, hv: 0, hdx: 0, hdz: 0, road: 0, dv: 0, ddx: 0, ddz: 0 };
+const SCRATCH: Out = { lv: 0, ldx: 0, ldz: 0, hv: 0, hdx: 0, hdz: 0, road: 0, dv: 0, ddx: 0, ddz: 0, vv: 0, vdx: 0, vdz: 0 };
 
 /** The channel at a point of the plan's frame, left in `SCRATCH`. */
 function channelInto(plan: TownPlan, x: number, z: number): void {
@@ -462,6 +520,9 @@ function channelInto(plan: TownPlan, x: number, z: number): void {
   o.ddx = 0;
   o.ddz = 0;
   o.road = 0;
+  o.vv = 0;
+  o.vdx = 0;
+  o.vdz = 0;
   const f = fieldOf(plan);
   if (f.nx === 0) return;
   const i = Math.floor((x - f.x0) / CELL);
@@ -471,7 +532,21 @@ function channelInto(plan: TownPlan, x: number, z: number): void {
   for (let k = 0; k < list.length; k++) {
     const it = f.items[list[k] as number] as Item;
     if (it.kind === 0) rectAt(it, x, z, o);
-    else polyAt(it, x, z, o);
+    else if (it.kind === 1) polyAt(it, x, z, o);
+    else vetoAt(it, x, z, o);
+  }
+  // Over the road inland's roadway the streets leave the ground to the engine: every cut and lift is scaled by what the road does not hold (the product rule for the partials).
+  if (o.vv > 0) {
+    const k = 1 - o.vv;
+    o.ldx = o.ldx * k - o.lv * o.vdx;
+    o.ldz = o.ldz * k - o.lv * o.vdz;
+    o.lv *= k;
+    o.hdx = o.hdx * k - o.hv * o.vdx;
+    o.hdz = o.hdz * k - o.hv * o.vdz;
+    o.hv *= k;
+    o.ddx = o.ddx * k - o.dv * o.vdx;
+    o.ddz = o.ddz * k - o.dv * o.vdz;
+    o.dv *= k;
   }
 }
 
