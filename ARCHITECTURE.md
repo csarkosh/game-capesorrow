@@ -1237,24 +1237,28 @@ the same town. The code is `client/src/game/coldOpen/`.
 - **The game** (`coldGame.ts`) is the empty game in the title's look (18:00, rain), its town drawn with the title's red
   windows and no people (`townPartsWith({ ..., people: false })`: nobody outside or in the rooms, no walkers, so no
   captions and no murmur), and a side whose clock is held (`walkSide(host, true)`).
-- **Home** (`home.ts`): the house the walk heads to, chosen from each town's plan: an open house whose light can be seen
-  from the start. In sight is the 2.5D test below, from the door or the street's middle beside it, to the light or its
-  glow; that test knows the buildings only, not the trees, the ground or the fog, so it is trusted only within 260 m in a
-  straight line (`SIGHT_REACH`): a light the test passes 360 m off was the tree line in the fog on the screen, one 241 m
-  off a visible point. The rules, in order (`HOME_RULES`, `pickHome`): of the houses whose light is in sight within the
-  reach, the one furthest off in a straight line (ties to the shorter way along the streets, then to the first in the
-  plan); where none is, the nearest in sight beyond the reach; where none is in sight at all, a hidden one 300 to 700 m
-  off along the streets, then 180 to 420 m, then 120 to 600 m, the one whose way is nearest straight and whose length is
-  nearest 500 m; and where none of these is, no home. The way's length does not steer the choice: at play's walk such a
-  home is under a minute off, and the scene goes on at the porch. Its porch light stands a metre out from the middle of
-  its front, 2.4 m up; where the porch is hidden but an upper window of a house of two storeys or more would show over the
-  low fronts, the light stands at that window instead, 1.2 m under the eave. The route there on foot is the map's
-  (`planRoute`). Over the first 24 world seeds the light is in sight within the reach in 19 and in sight at all in 20
-  (`homeSight.test.ts` pins both); the game's own seed's is 254 m off in a straight line, 273 m along the streets. Seed
-  1's nearest light in sight is 455 m off; in seeds 5, 6, 8 and 22 no house's porch or upper window is in sight from the
-  bar's door, the downtown's fronts closing the view. The way can be long where the light is near: seed 16's home is 253 m
-  off in a straight line and 1316 m along the streets. A player who reaches the porch finds nothing opens (no press is
-  acted on), and the scene goes on.
+- **Home** (`home.ts`): the house the walk heads to, chosen from each town's plan: an open house whose light can be
+  seen from the start. In sight is the 2.5D test below, from the door or the street's middle beside it, to the light
+  or its glow; that test knows the buildings only, not the trees, the ground or the fog, so it is trusted only within
+  260 m in a straight line (`SIGHT_REACH`): a light the test passes 360 m off was the tree line in the fog on the
+  screen, one 241 m off a visible point. A light in sight counts only with an honest way to it: no longer along the
+  streets than 1.6 times its straight distance (`ROUTE_STRETCH`), so that the goal the player sees is one they can
+  walk to, not a light across water or a hill with the streets going far round. The rules, in order (`HOME_RULES`,
+  `pickHome`): of the houses whose light is in sight within the reach with an honest way, the one furthest off in a
+  straight line (ties to the shorter way along the streets, then to the first in the plan); where none is, the nearest
+  in sight beyond the reach with an honest way; where no light in sight has one, a hidden one 300 to 700 m off along
+  the streets, then 180 to 420 m, then 120 to 600 m, the one whose way is nearest straight and whose length is nearest
+  500 m; and where none of these is, no home. Within its bound the way's length does not steer the choice: at play's
+  walk such a home is under a minute off, and the scene goes on at the porch. Its porch light stands a metre out from
+  the middle of its front, 2.4 m up; where the porch is hidden but an upper window of a house of two storeys or more
+  would show over the low fronts, the light stands at that window instead, 1.2 m under the eave. The route there on
+  foot is the map's (`planRoute`). Over the first 24 world seeds the light is in sight within the reach with an honest
+  way in 16 and in sight at all in 19 (`homeSight.test.ts` pins both); the game's own seed's is 254 m off in a
+  straight line, 273 m along the streets. Seeds 1, 7 and 20 take a light beyond the reach (455, 288 and 266 m off).
+  Seed 16's lights in sight are all a long way round (the furthest 253 m off and 1316 m along the streets), and in
+  seeds 5, 6, 8 and 22 no house's porch or upper window is in sight from the bar's door, the downtown's fronts closing
+  the view: those five take a hidden home. A player who reaches the porch finds nothing opens (no press is acted on),
+  and the scene goes on.
 - **The world and the wire** (`coldWorld.ts`): the walk's, with the walker started in the street at the bar's door, facing
   along the route home (toward its point 25 m on; a town with no house faces up the bar's street, the way the ground
   climbs); no car in the world; and no press acted on, so no car's door and no building's door opens. The renderer's first build is centred there too (`startOf`). The world's worker still prepares

@@ -5,12 +5,14 @@
  * - **Which house** (`pickHome`, its rules in order, `HOME_RULES`). An open house with a front. In sight is the 2.5D skyline's clear line
  *   from the door or from the middle of the street beside it, to the light or to its glow `HALO` over it; it knows the buildings only, not
  *   the trees, the ground or the fog, so it is trusted only within `SIGHT_REACH` in a straight line from the start.
- *   1. `within`: of those whose light is in sight and no further than `SIGHT_REACH` in a straight line, the one furthest off in a straight
- *      line (ties to the shorter way along the streets, then to the first in the plan). The way's length does not steer it: at play's
- *      pace such a home is under a minute off, and the scene goes on at the porch.
- *   2. `beyond`: where none is, the nearest in a straight line of those in sight beyond the reach (the same ties).
- *   3. `hidden`: where none is in sight at all, a hidden one `HOME_NEAR` to `HOME_FAR` metres off along the streets (`routeLengths` on
- *      the map's street graph, on foot), then in the nearer spans (`HOME_FALLBACKS`, in order): in a span, the one whose way is most
+ *   1. `within`: of those whose light is in sight and no further than `SIGHT_REACH` in a straight line, and whose way along the streets
+ *      (`routeLengths` on the map's street graph, on foot) is no longer than `ROUTE_STRETCH` times that (an honest way: not a light
+ *      seen across water or a hill with the streets going far round), the one furthest off in a straight line (ties to the shorter way,
+ *      then to the first in the plan). Within that bound the way's length does not steer it: at play's pace such a home is under a
+ *      minute off, and the scene goes on at the porch.
+ *   2. `beyond`: where none is, the nearest in a straight line of those in sight beyond the reach with an honest way (the same ties).
+ *   3. `hidden`: where none is in sight with an honest way, a hidden one `HOME_NEAR` to `HOME_FAR` metres off along the streets, then
+ *      in the nearer spans (`HOME_FALLBACKS`, in order): in a span, the one whose way is most
  *      nearly straight and whose length is nearest `HOME_AIM`.
  *   A town with none of these has no home, and the walk faces up the bar's street (`coldWorld.ts`).
  * - **The light** (`porch`) stands a metre out from the middle of the house's front wall and `PORCH_LIFT` over the ground there: its porch
@@ -31,6 +33,8 @@ import { eaveOf, sightBlocked, townSkyline } from "./skyline.js";
 
 /** How far from the start in a straight line a light the skyline finds in sight is taken to be seen, metres. */
 export const SIGHT_REACH = 260;
+/** How much longer than a seen light's straight distance its way along the streets may be, at most: past it, a goal in sight that cannot be walked to. */
+export const ROUTE_STRETCH = 1.6;
 /** The hidden fallback's span of the way home, metres along the streets, and the length most wanted in it. */
 export const HOME_NEAR = 300;
 export const HOME_FAR = 700;
@@ -83,7 +87,7 @@ export function pointAlong(pts: readonly number[], along: number): { x: number; 
   return { x: pts[pts.length - 2] as number, z: pts[pts.length - 1] as number };
 }
 
-/** The rules that choose home, in the order they are tried: in sight within `SIGHT_REACH`, in sight beyond it, hidden. */
+/** The rules that choose home, in the order they are tried: in sight within `SIGHT_REACH`, in sight beyond it (both with an honest way), hidden. */
 export const HOME_RULES = Object.freeze(["within", "beyond", "hidden"] as const);
 export type HomeRule = (typeof HOME_RULES)[number];
 
@@ -99,13 +103,13 @@ export function pickHome(houses: readonly HomeCandidate[]): { index: number; rul
   return null;
 }
 
-/** In sight within the reach, the furthest in a straight line; beyond it, the nearest. Ties to the shorter way, then the first. */
+/** In sight with a way no longer than `ROUTE_STRETCH` times the straight distance: within the reach, the furthest in a straight line; beyond it, the nearest. Ties to the shorter way, then the first. */
 function pickSeen(houses: readonly HomeCandidate[], rule: "within" | "beyond"): number {
   const far = rule === "within";
   let best = -1;
   for (let i = 0; i < houses.length; i++) {
     const h = houses[i]!;
-    if (!h.seen || (h.straight <= SIGHT_REACH) !== far) continue;
+    if (!h.seen || (h.straight <= SIGHT_REACH) !== far || h.length > ROUTE_STRETCH * h.straight) continue;
     if (best < 0) {
       best = i;
       continue;

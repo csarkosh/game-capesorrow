@@ -6,7 +6,7 @@ import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { coldStart } from "../../src/game/coldOpen/coldWorld.js";
 import { HOME_LAMP, homeFalloff } from "../../src/game/coldOpen/glow.js";
 import {
-  FACE_ALONG, HALO, HOME_AIM, HOME_FALLBACKS, HOME_FAR, HOME_NEAR, HOME_RULES, PORCH_LIFT, PORCH_OUT, SIGHT_REACH, WINDOW_BELOW_EAVE, WINDOW_OUT, homeFor, pickHome, pointAlong,
+  FACE_ALONG, HALO, HOME_AIM, HOME_FALLBACKS, HOME_FAR, HOME_NEAR, HOME_RULES, PORCH_LIFT, PORCH_OUT, ROUTE_STRETCH, SIGHT_REACH, WINDOW_BELOW_EAVE, WINDOW_OUT, homeFor, pickHome, pointAlong,
   type HomeCandidate,
 } from "../../src/game/coldOpen/home.js";
 import { eaveOf, sightBlocked, townSkyline } from "../../src/game/coldOpen/skyline.js";
@@ -40,6 +40,8 @@ describe("home", () => {
       expect(home.seen, `seed ${seed}`).toBe(home.rule !== "hidden");
       if (home.rule === "within") expect(straight, `seed ${seed}`).toBeLessThanOrEqual(SIGHT_REACH);
       else if (home.rule === "beyond") expect(straight, `seed ${seed}`).toBeGreaterThan(SIGHT_REACH);
+      // A light in sight has an honest way to it: no longer along the streets than `ROUTE_STRETCH` times its straight distance.
+      if (home.rule !== "hidden") expect(length!, `seed ${seed}`).toBeLessThanOrEqual(ROUTE_STRETCH * straight);
       else {
         const spans = [[HOME_NEAR, HOME_FAR] as const, ...HOME_FALLBACKS];
         expect(spans.some(([near, far]) => length! >= near && length! <= far), `seed ${seed}: ${length} m`).toBe(true);
@@ -71,6 +73,7 @@ describe("home", () => {
 
   it("is the furthest in a straight line whose light is in sight within the reach; else the nearest in sight beyond it; else a hidden one in the old span; else none", () => {
     expect(SIGHT_REACH).toBe(260);
+    expect(ROUTE_STRETCH).toBe(1.6);
     // The fallbacks, in their order.
     expect(HOME_RULES).toEqual(["within", "beyond", "hidden"]);
     // The old span and its aim, read now only by the hidden fallback.
@@ -83,14 +86,24 @@ describe("home", () => {
     // Before any in sight beyond the reach and any hidden one, however near.
     expect(pickHome([c(360, true), c(500, false), c(150, true)])).toEqual({ index: 2, rule: "within" });
     expect(pickHome([c(500, false), c(90, true)])).toEqual({ index: 1, rule: "within" });
-    // The way's length does not steer it: a long way round to the furthest still wins.
-    expect(pickHome([c(230, true, 240), c(240, true, 600)])).toEqual({ index: 1, rule: "within" });
+    // The way's length does not steer it, within its bound: a longer way to the furthest still wins.
+    expect(pickHome([c(230, true, 240), c(240, true, 380)])).toEqual({ index: 1, rule: "within" });
+    // A light across a long way round does not qualify: a slightly nearer one with a straight way is taken; the bound itself qualifies.
+    expect(pickHome([c(250, true, 1300), c(240, true, 250)])).toEqual({ index: 1, rule: "within" });
+    expect(pickHome([c(250, true, 400), c(240, true, 250)])).toEqual({ index: 0, rule: "within" });
+    expect(pickHome([c(250, true, 400.1), c(240, true, 250)])).toEqual({ index: 1, rule: "within" });
     // Ties in a straight line go to the shorter way, then to the first house.
     expect(pickHome([c(200, true, 320), c(200, true, 250), c(200, true, 250)])).toEqual({ index: 1, rule: "within" });
     // None in sight within the reach: the nearest in sight beyond it, however far, before any hidden one.
     expect(pickHome([c(500, false), c(900, true), c(380, true)])).toEqual({ index: 2, rule: "beyond" });
     expect(pickHome([c(500, false), c(1200, true)])).toEqual({ index: 1, rule: "beyond" });
-    expect(pickHome([c(261, true, 900), c(261, true, 400)])).toEqual({ index: 1, rule: "beyond" });
+    expect(pickHome([c(261, true, 410), c(261, true, 400)])).toEqual({ index: 1, rule: "beyond" });
+    // The same bound beyond the reach: the nearest with an honest way.
+    expect(pickHome([c(300, true, 900), c(400, true, 420)])).toEqual({ index: 1, rule: "beyond" });
+    // In sight within the reach only by a long way round: the fallback beyond the reach.
+    expect(pickHome([c(250, true, 1300), c(400, true, 420)])).toEqual({ index: 1, rule: "beyond" });
+    // No light in sight with an honest way: a hidden one.
+    expect(pickHome([c(250, true, 1300), c(300, true, 900), c(500, false)])).toEqual({ index: 2, rule: "hidden" });
     // None in sight: a hidden one in the old span, nearest 500 m along the streets and most nearly straight; then the nearer spans.
     expect(pickHome([c(500, false), c(250, false)])).toEqual({ index: 0, rule: "hidden" });
     expect(pickHome([c(320, false), c(480, false), c(690, false)])).toEqual({ index: 1, rule: "hidden" });
@@ -119,6 +132,26 @@ describe("home", () => {
     const bz = home.porch.z - s.z;
     expect((bx * Math.sin(s.yaw) + bz * Math.cos(s.yaw)) / Math.hypot(bx, bz)).toBeGreaterThan(Math.cos((40 * Math.PI) / 180));
   }, timeLimit(120_000));
+});
+
+describe("home on seeds 16 and 21", () => {
+  it("is not a light in sight across a long way round: seed 16 falls back to a hidden one, seed 21 takes a nearer light with an honest way", () => {
+    // Seed 16's furthest light in sight within the reach is 253 m off and 1316 m along the streets, and no light in sight, within the
+    // reach or beyond it, has an honest way: it takes a hidden one. Seed 21's is 249 m off and 832 m along; a light 243 m off with a
+    // way of 285 m is taken instead.
+    const pinned: Record<number, { rule: string; straight: number; along: number }> = {
+      16: { rule: "hidden", straight: 317, along: 487 },
+      21: { rule: "within", straight: 243, along: 285 },
+    };
+    for (const seed of [16, 21]) {
+      const home = homeFor(seed)!;
+      const s = home.start;
+      const [length] = routeLengths(graphFor(mapDataFor(seed)), "foot", s.x, s.z, [home.porch]);
+      const straight = Math.hypot(home.porch.x - s.x, home.porch.z - s.z);
+      expect({ rule: home.rule, straight: Math.round(straight), along: Math.round(length!) }, `seed ${seed}`).toEqual(pinned[seed]);
+      if (home.seen) expect(length!, `seed ${seed}`).toBeLessThanOrEqual(ROUTE_STRETCH * straight);
+    }
+  }, timeLimit(240_000));
 });
 
 describe("the start", () => {

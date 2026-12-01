@@ -1,7 +1,7 @@
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
-import { HALO, SIGHT_REACH, homeFor } from "../../src/game/coldOpen/home.js";
+import { HALO, ROUTE_STRETCH, SIGHT_REACH, homeFor } from "../../src/game/coldOpen/home.js";
 import { sightBlocked, townSkyline } from "../../src/game/coldOpen/skyline.js";
 import { mapDataFor } from "../../src/game/map/mapData.js";
 import { graphFor, routeLengths, snapTo } from "../../src/game/map/mapRoute.js";
@@ -18,14 +18,16 @@ import { walkGround } from "../../src/sim/car/start.js";
 
 const SEEDS = Array.from({ length: 24 }, (_, i) => i + 1);
 /**
- * The towns of the 24 whose home's light is in sight from the start within the reach, at least: what the choice reaches, pinned. The five
- * that miss: seed 1's nearest light in sight is 455 m off in a straight line, beyond the reach; seeds 5, 6, 8 and 22 have no house whose
- * porch or upper window is in sight from the bar's door at all (the downtown's fronts close the view), and take a hidden one 460 to 540 m
- * off along the streets.
+ * The towns of the 24 whose home's light is in sight from the start within the reach with an honest way (along the streets no more than
+ * `ROUTE_STRETCH` times its straight distance), at least: what the choice reaches, pinned. The eight that miss: seeds 1, 7 and 20 take
+ * the nearest light in sight beyond the reach with an honest way (455, 288 and 266 m off); seed 16's lights in sight within the reach are
+ * all a long way round (the furthest 253 m off and 1316 m along the streets), and seeds 5, 6, 8 and 22 have no house whose porch or upper
+ * window is in sight from the bar's door at all (the downtown's fronts close the view): those five take a hidden one 463 to 541 m off
+ * along the streets.
  */
-const WITHIN_FLOOR = 19;
-/** The towns of the 24 whose home's light is in sight from the start at all (within the reach or beyond it), at least: 19 and seed 1. */
-const IN_SIGHT_FLOOR = 20;
+const WITHIN_FLOOR = 16;
+/** The towns of the 24 whose home's light is in sight from the start at all (within the reach or beyond it, with an honest way), at least. */
+const IN_SIGHT_FLOOR = 19;
 
 describe("home's light from the start", () => {
   it(`is in sight from the bar's door within ${SIGHT_REACH} m in ${WITHIN_FLOOR} towns of 24 or more, and in sight at all in ${IN_SIGHT_FLOOR} or more`, () => {
@@ -49,8 +51,10 @@ describe("home's light from the start", () => {
       const straight = Math.hypot(home.porch.x - s.x, home.porch.z - s.z);
       if (clear) inSight++;
       if (clear && straight <= SIGHT_REACH) within++;
-      expect(home.rule === "within", `seed ${seed}`).toBe(clear && straight <= SIGHT_REACH);
       const [along] = routeLengths(g, "foot", s.x, s.z, [home.porch]);
+      expect(home.rule === "within", `seed ${seed}`).toBe(clear && straight <= SIGHT_REACH);
+      // A light in sight has an honest way to it.
+      if (clear) expect(along!, `seed ${seed}`).toBeLessThanOrEqual(ROUTE_STRETCH * straight);
       lines.push(`| ${seed} | ${home.rule} | ${clear ? "in sight" : "hidden"} | ${Math.round(straight)} m | ${Math.round(along!)} m | ${home.light} of house #${home.building}, ${(home.porch.y - ground.heightAt(home.porch.x, home.porch.z)).toFixed(1)} m up |`);
     }
     if (process.env.HOME_SIGHT_TABLE) {
