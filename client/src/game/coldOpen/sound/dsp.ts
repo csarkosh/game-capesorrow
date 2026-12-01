@@ -1,0 +1,218 @@
+/**
+ * What the cold open's synthesized sounds share, and only that: a seeded generator, the stereo type they return, the filters and
+ * resonators more than one of them runs, the soft ceiling they are held under, and the two ways a sound is ended (a fade to exact silence,
+ * or a loop's overhang joined onto its head). Pure arithmetic, the same samples every time; no Web Audio.
+ *
+ * Every frequency handed to a filter or an oscillator here is first held under `TOP_OF_RATE` of the sample rate (`capHz`), so a sound
+ * is the same sound at 44.1 kHz and at 48 kHz and nothing is set near the top of either.
+ */
+
+/** A rendered sound: stereo, at its rate. */
+export type Stereo = {
+  readonly left: Float32Array<ArrayBuffer>;
+  readonly right: Float32Array<ArrayBuffer>;
+  readonly sampleRate: number;
+};
+
+/** No sample is louder than this. */
+export const SOUND_PEAK = 0.98;
+/** Above this the peak is bent toward `SOUND_PEAK` (`knee`). */
+export const KNEE = 0.7;
+/** Nothing is pitched or tuned above this share of the rate. */
+export const TOP_OF_RATE = 0.45;
+
+/** A small seeded generator (mulberry32): uniform in [0, 1), the same numbers every time for the same seed. */
+export function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Two numbers mixed into one seed, so a variant's draws are its own and another variant's are not moved by them. */
+export function mixSeed(a: number, b: number): number {
+  let h = Math.imul((a ^ 0x85ebca6b) >>> 0, 0xc2b2ae35) ^ Math.imul((b + 0x27d4eb2f) >>> 0, 0x165667b1);
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x2c1b3c6d);
+  h ^= h >>> 12;
+  return h >>> 0;
+}
+
+/** A one-pole low-pass coefficient for a cutoff. */
+export const onePole = (f: number, rate: number): number => 1 - Math.exp((-2 * Math.PI * f) / rate);
+
+/** A frequency held under `TOP_OF_RATE` of the rate. */
+export const capHz = (f: number, rate: number): number => Math.min(f, TOP_OF_RATE * rate);
+
+export const clamp = (x: number, lo: number, hi: number): number => (x < lo ? lo : x > hi ? hi : x);
+
+/** A biquad and its state (direct form I). */
+export type Biquad = { b0: number; b1: number; b2: number; a1: number; a2: number; x1: number; x2: number; y1: number; y2: number };
+
+function biquad(b0: number, b1: number, b2: number, a0: number, a1: number, a2: number): Biquad {
+  return { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0, x1: 0, x2: 0, y1: 0, y2: 0 };
+}
+
+/** RBJ low-pass. */
+export function lowPass(f: number, q: number, rate: number): Biquad {
+  const w = (2 * Math.PI * capHz(f, rate)) / rate, c = Math.cos(w), alpha = Math.sin(w) / (2 * q);
+  return biquad((1 - c) / 2, 1 - c, (1 - c) / 2, 1 + alpha, -2 * c, 1 - alpha);
+}
+
+/** RBJ high-pass. */
+export function highPass(f: number, q: number, rate: number): Biquad {
+  const w = (2 * Math.PI * capHz(f, rate)) / rate, c = Math.cos(w), alpha = Math.sin(w) / (2 * q);
+  return biquad((1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + alpha, -2 * c, 1 - alpha);
+}
+
+/**
+ * RBJ band-pass with a peak of 1, its gain set so that white noise of unit RMS comes out at about unit RMS (`noiseNorm`): so a band's
+ * level is the same at any rate and any width.
+ */
+export function bandPass(f: number, q: number, rate: number): Biquad {
+  const bq = biquad(0, 0, 0, 1, 0, 0);
+  tune(bq, f, q, rate);
+  return bq;
+}
+
+/** Retunes a band-pass in place (its state kept), as `bandPass` makes it. */
+export function tune(bq: Biquad, f: number, q: number, rate: number): void {
+  const fc = capHz(f, rate);
+  const w = (2 * Math.PI * fc) / rate, alpha = Math.sin(w) / (2 * q), a0 = 1 + alpha;
+  const g = noiseNorm(fc, q, rate);
+  bq.b0 = (g * alpha) / a0;
+  bq.b1 = 0;
+  bq.b2 = (-g * alpha) / a0;
+  bq.a1 = (-2 * Math.cos(w)) / a0;
+  bq.a2 = (1 - alpha) / a0;
+}
+
+/** The gain that brings white noise through a peak-1 band-pass at `f`, `q` back to its own RMS: one over the root of its share of the band. */
+export function noiseNorm(f: number, q: number, rate: number): number {
+  return 1 / Math.sqrt(Math.min(1, (Math.PI * f) / (q * rate)));
+}
+
+/** The gain that brings white noise through a Butterworth low-pass at `f` back to its own RMS (its noise bandwidth is about 1.11 f). */
+export function lowNorm(f: number, rate: number): number {
+  return 1 / Math.sqrt(Math.min(1, (2.22 * capHz(f, rate)) / rate));
+}
+
+/** One sample through a biquad. */
+export function tick(b: Biquad, x: number): number {
+  const y = b.b0 * x + b.b1 * b.x1 + b.b2 * b.x2 - b.a1 * b.y1 - b.a2 * b.y2;
+  b.x2 = b.x1;
+  b.x1 = x;
+  b.y2 = b.y1;
+  b.y1 = y;
+  return y;
+}
+
+/** A two-pole resonator: a unit impulse rings as `gain` r^n sin(w (n + 1)), falling 60 dB over `t60` seconds. */
+export type Resonator = { c1: number; c2: number; g: number; y1: number; y2: number };
+
+export function resonator(f: number, t60: number, gain: number, rate: number): Resonator {
+  const w = (2 * Math.PI * capHz(f, rate)) / rate;
+  const r = Math.exp(-6.907755 / (t60 * rate));
+  return { c1: 2 * r * Math.cos(w), c2: -r * r, g: gain * Math.sin(w), y1: 0, y2: 0 };
+}
+
+export function ring(res: Resonator, x: number): number {
+  const y = res.g * x + res.c1 * res.y1 + res.c2 * res.y2;
+  res.y2 = res.y1;
+  res.y1 = y;
+  return y;
+}
+
+/**
+ * Smooth noise: a fresh uniform value `hz` times a second, smoothstepped between, scaled to a spread of about one (`GRIT_SCALE` as the
+ * motif's grit). It shakes a level without adding a hiss of its own.
+ */
+export function smoothNoise(rand: () => number, hz: number, rate: number): () => number {
+  const step = hz / rate;
+  let at = 1, from = 0, to = 0;
+  return () => {
+    if (at >= 1) {
+      at -= 1;
+      from = to;
+      to = 2 * rand() - 1;
+    }
+    const u = at * at * (3 - 2 * at);
+    at += step;
+    return 2 * (from + (to - from) * u);
+  };
+}
+
+/**
+ * Noise as a sound in time rather than a draw a sample: uniform values drawn `hz` times a second and joined by straight lines, so the
+ * same seed gives the same waveform at any rate (a short burst of it sounds alike at 44.1 and 48 kHz). Its spectrum falls away toward
+ * `hz` / 2 and above.
+ */
+export function gridNoise(rand: () => number, hz: number, rate: number): () => number {
+  const step = hz / rate;
+  let at = 1, from = 0, to = 2 * rand() - 1;
+  return () => {
+    while (at >= 1) {
+      at -= 1;
+      from = to;
+      to = 2 * rand() - 1;
+    }
+    const v = from + (to - from) * at;
+    at += step;
+    return v;
+  };
+}
+
+/** White noise, uniform in [-1, 1). */
+export const white = (rand: () => number): number => 2 * rand() - 1;
+
+/** The soft ceiling: unchanged up to `KNEE`, then bent toward `SOUND_PEAK` and never past it. */
+export function knee(x: number): number {
+  const a = Math.abs(x);
+  if (a <= KNEE) return x;
+  // A thousandth short of the peak, so no float rounding lands on it.
+  const room = SOUND_PEAK - 0.001 - KNEE;
+  return Math.sign(x) * (KNEE + room * Math.tanh((a - KNEE) / room));
+}
+
+/** Constant-power gains for a place in the field, -1 (left) to 1 (right). */
+export function panGains(pan: number): [number, number] {
+  const angle = ((clamp(pan, -1, 1) + 1) * Math.PI) / 4;
+  return [Math.cos(angle), Math.sin(angle)];
+}
+
+/** A raised-cosine fade over the last `samples`, in place, to exact silence at the last sample. */
+export function fadeTail(ch: Float64Array, samples: number): void {
+  const n = ch.length, m = Math.min(samples, n);
+  for (let k = 0; k < m; k++) {
+    const i = n - m + k;
+    ch[i] = (ch[i] as number) * (m === 1 ? 0 : 0.5 + 0.5 * Math.cos((Math.PI * k) / (m - 1)));
+  }
+  if (n > 0) ch[n - 1] = 0;
+}
+
+/**
+ * A loop from a render that ran `raw.length - length` samples past it: that overhang is laid over the loop's head with an equal-power
+ * crossfade (the head fading in from nothing, the overhang fading out from all of it), so the loop's first sample is the one that followed
+ * its last, and the seam continues the sound in value and slope.
+ */
+export function loopSeam(raw: Float64Array, length: number): Float64Array {
+  const out = raw.slice(0, length);
+  const cross = Math.min(raw.length - length, length);
+  for (let i = 0; i < cross; i++) {
+    const u = (0.5 * Math.PI * i) / cross;
+    out[i] = (raw[i] as number) * Math.sin(u) + (raw[length + i] as number) * Math.cos(u);
+  }
+  return out;
+}
+
+/** Two channels at a gain, held under the ceiling, as a `Stereo`. */
+export function finish(left: Float64Array, right: Float64Array, gain: number, rate: number): Stereo {
+  const l = new Float32Array(left.length), r = new Float32Array(right.length);
+  for (let i = 0; i < l.length; i++) l[i] = knee((left[i] as number) * gain);
+  for (let i = 0; i < r.length; i++) r[i] = knee((right[i] as number) * gain);
+  return { left: l, right: r, sampleRate: rate };
+}
