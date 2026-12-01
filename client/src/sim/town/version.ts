@@ -31,6 +31,9 @@
  *
  * 31: the two stages' work together (both were 30 on their own branches): the road inland's segments join a company street's crossing and the town bridge's street in one, a segment spanning crossings closer than twice `JOINT_AWAY`, and no company street runs within `BRIDGE_CLEAR` (12 m) of the town bridge's street (`port/estuary/layout.ts`): a street that met the road 4 m from a joint, beside another 10 m off, merged four junctions into one.
  *
+ * 32: the road inland's segments that span crossings are cut where their straight chord would stand more than `ROUTE_OFF` (1.5 m) from the engine's centre line, at the middle of the widest gap between two crossings that leaves
+ * `JOINT_LEAST` (12 m) clear of each (`port/estuary/layout.ts`): seeds 25 and 29 had a 75 m and a 77 m chord 2.06 and 2.10 m off the line, and the road is the engine's line to within 2 m everywhere.
+ *
  * and the working port on the estuary (`port/estuary/docks.ts`, `port/estuary/harbour.ts`): the docks of the mouth funnel on the downtown's bank (the harbour master's with its fuel float, the fish dock with its ice house and fish plant,
  * the net dock, the boatyard with its boat shed and travel lift) and the boat basin's floats and gangways off an apron on piles, a small marina and the Coast Guard's boathouse on the other bank's cove strip; the terminal's block runs
  * from the berth's apron (a quay of its own, `plan.quays[1]`, with its apron deck) and its row of transit sheds faces the quay, the siding's line behind them, a grain port's elevator with its spout at the berth, a ship at the berth where the port
@@ -38,4 +41,4 @@
  * (warehouses, freight depot, machine shop, marine supply, substation), a tank farm by the highway junction, level pads recorded for the ground (`harbour.pads`), the sites reserved for the passenger depot and beach park
  * (`harbour.sites`), and jetties with the harbour's light and day beacon at their ends.
  */
-export const TOWN_GEN = 31;
+export const TOWN_GEN = 32;
