@@ -1243,6 +1243,14 @@ the same town. The code is `client/src/game/coldOpen/`.
   device that has seen the opening and not in a party. Pressing it clears the seen flag through `seenFlag.ts`
   (`coldOpen.ts`, `again`), the line under it says "The opening plays on your next Play.", and the next Play alone is the
   cold open, once; pressing it again changes nothing. A first-timer has no row and cannot skip the scene.
+- **No interface in the scene** (`coldChrome.ts`). The engine draws two corner buttons over every session: the sound button
+  (`.mute`, with its "M" key cap) and, for a keyboard, the Pause button (`.walk-hud .pause`, with "Esc"). While the cold
+  open's session or its title card is up the body carries `cold-open-bare`, and a style rule under it hides both on a
+  device with `(hover: hover) and (pointer: fine)`: a mouse and a keyboard. The keys still work (M mutes, Escape pauses,
+  and the pause panel is the engine's); on a touch device the buttons stay, since the pause button is the only way to
+  pause there. The page puts the class on when the scene's session starts (`started`) and takes it off when the card
+  lets go, on Back, on a turned-away visitor, on a failed start, on `coldopen` and when another session starts in the
+  card's place, so the detective's play shows the buttons as it always has. The engine is not edited.
 - **The game** (`coldGame.ts`) is the empty game in the title's look (18:00, rain), its town drawn with the title's red
   windows and no people (`townPartsWith({ ..., people: false })`: nobody outside or in the rooms, no walkers, so no
   captions and no murmur), and a side whose clock is held (`walkSide(host, true)`).

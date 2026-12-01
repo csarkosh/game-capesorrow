@@ -47,6 +47,8 @@ describe("a party that forms during the opening, on the page", () => {
     const game = PORTASHTON_PAGE.game;
     expect(game.look).toBe(TITLE_LOOK);
     const session = game.side(fakeHost() as never);
+    // The scene is bare: the engine's corner buttons are hidden for its session and its card.
+    expect(doc.body.classList.contains("cold-open-bare")).toBe(true);
     session.atRest();
     session.beforeSync(undefined as never, state(1), 1, 1 / 60);
     expect(doc.body.querySelector("div.cold-card")).toBeNull();
@@ -60,7 +62,10 @@ describe("a party that forms during the opening, on the page", () => {
     expect(handed.live()).toBe(true);
     expect(doc.body.querySelector("div.cold-card")).not.toBeNull();
     expect(doc.body.querySelector("div.opening")).toBeNull();
-    handed.end();
+    // The cold session goes as the shell launches the detective's: the card keeps the screen bare until it lets go.
     session.dispose();
+    expect(doc.body.classList.contains("cold-open-bare")).toBe(true);
+    handed.end();
+    expect(doc.body.classList.contains("cold-open-bare")).toBe(false);
   });
 });

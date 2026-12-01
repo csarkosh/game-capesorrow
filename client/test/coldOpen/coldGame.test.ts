@@ -33,7 +33,7 @@ import { worldFor } from "../townWorld/world.js";
 const SEED = 20261121;
 const SRC = fileURLToPath(new URL("../../src/", import.meta.url));
 const code = (name: string): string => readFileSync(SRC + name, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-const hooks = () => ({ catchBegun: vi.fn(), end: vi.fn(), party: vi.fn(() => false) });
+const hooks = () => ({ catchBegun: vi.fn(), end: vi.fn(), party: vi.fn(() => false), started: vi.fn(), stopped: vi.fn() });
 const bar = (): InsideRoom => roomOf(SEED, 1) as InsideRoom;
 
 describe("the cold-open game", () => {

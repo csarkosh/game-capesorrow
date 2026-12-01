@@ -16,6 +16,7 @@ import type { AmbientAudio } from "@csarkosh/engine/game/ambientAudio";
 import type { GameSoundApi } from "./game/sound.js";
 import { EMPTY_GAME, WALK_MODES, type WalkClient, type WalkHost, type WalkRenderer } from "./game.js";
 import { creditsEntries } from "./game/credits.js";
+import { createColdChrome } from "./game/coldOpen/coldChrome.js";
 import { createColdOpen, type ColdOpen } from "./game/coldOpen/coldOpen.js";
 import { coldOpenGame } from "./game/coldOpen/coldGame.js";
 import { answerColdOpen } from "./game/coldOpen/coldOpenCommand.js";
@@ -72,6 +73,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     cold: coldOpenGame,
     detective: EMPTY_GAME,
     party: () => h.lobby !== null,
+    chrome: createColdChrome(),
     handOff: (ended) => createHandOff({ card: createTitleCard(document.body), pointer: domPointer(document), ended }),
     restart: renderAgain,
     later: afterNextPaint,

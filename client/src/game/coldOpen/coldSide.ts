@@ -145,6 +145,7 @@ export function createColdOpenSide(
     : () => undefined;
   resetHand();
   resetWatch();
+  hooks.started();
   return {
     ...base,
     atRest() {
@@ -208,6 +209,7 @@ export function createColdOpenSide(
     },
     dispose() {
       unhook();
+      hooks.stopped();
       caught.dispose();
       base.dispose();
       resetHand();

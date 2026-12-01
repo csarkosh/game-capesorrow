@@ -394,7 +394,19 @@ function controller(opts: { party?: boolean; storage?: Storage | null } = {}) {
   const made: HandOffOpening[] = [];
   const pointers: ReturnType<typeof fakePointer>[] = [];
   const party = { on: opts.party ?? false };
+  /** Whether the scene's bare chrome (the corner buttons hidden) is on, and every change of it. */
+  const bare = { on: false, changes: [] as boolean[] };
   const cold = createColdOpen<string>({
+    chrome: {
+      on: () => {
+        bare.on = true;
+        bare.changes.push(true);
+      },
+      off: () => {
+        bare.on = false;
+        bare.changes.push(false);
+      },
+    },
     flag: createSeenFlag(opts.storage ?? null),
     cold: (h) => {
       hooks = h;
@@ -412,7 +424,7 @@ function controller(opts: { party?: boolean; storage?: Storage | null } = {}) {
     restart: () => log.push("restart"),
     later: (fn) => void timers.later(0, fn),
   });
-  return { cold, log, timers, party, made, pointers, hooks: () => hooks as ColdOpenHooks };
+  return { cold, log, timers, party, made, pointers, bare, hooks: () => hooks as ColdOpenHooks };
 }
 
 describe("the getter's choice of game", () => {
@@ -770,6 +782,87 @@ describe("a party never plays the opening, and never spends it", () => {
     c.cold.left();
     c.cold.played();
     expect(c.cold.game()).toBe("detective");
+  });
+});
+
+describe("no interface in the scene: the corner buttons are hidden for the cold open's session and its card, and for nothing else", () => {
+  /** The cold open's session up: due, and started. */
+  function running(opts: { party?: boolean } = {}) {
+    const c = controller(opts);
+    c.cold.played();
+    expect(c.cold.game()).toBe("cold");
+    expect(c.bare.on).toBe(false);
+    c.hooks().started();
+    return c;
+  }
+
+  it("is on once the cold open's session has started, and not before Play or in the detective's game", () => {
+    const c = controller();
+    expect(c.bare.on).toBe(false);
+    // A session that starts with the opening not due (a second Play) hides nothing.
+    c.hooks().started();
+    expect(c.bare.on).toBe(false);
+    const d = running();
+    expect(d.bare.on).toBe(true);
+  });
+
+  it("stays on through the scene's end and the card, and goes when the card is let go once the detective's session has the screen", async () => {
+    const c = running();
+    c.hooks().catchBegun();
+    c.hooks().end();
+    // The cold session is disposed as the shell launches the detective's: the card is still up.
+    c.hooks().stopped();
+    c.timers.run();
+    expect(c.bare.on).toBe(true);
+    const opening = c.cold.opening();
+    expect(c.bare.on).toBe(true);
+    let ready!: () => void;
+    opening?.launched({ ready: new Promise<void>((resolve) => (ready = resolve)), cover: () => () => undefined, engage: () => Promise.resolve(true) });
+    ready();
+    await settle();
+    // The card is fading off the live game: it leaves the page once its fade is done.
+    expect(c.bare.on).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, CARD_FADE_MS + 100));
+    expect(c.bare.on).toBe(false);
+  }, 5000);
+
+  it("goes on each way out: the title page, a turned-away visitor, a start that failed, the panel, another session's start, and coldopen", () => {
+    const ways: [string, (c: ReturnType<typeof running>) => void][] = [
+      ["Back to the title (before the catch)", (c) => c.cold.left()],
+      ["Back to the title (under the card)", (c) => { c.hooks().end(); c.hooks().stopped(); c.timers.run(); c.cold.opening(); c.cold.left(); }],
+      ["the card's start failed", (c) => { c.hooks().end(); c.timers.run(); c.cold.opening(); c.made[0]!.failed(); }],
+      ["the card's panel connected", (c) => { c.hooks().end(); c.timers.run(); c.cold.opening(); c.made[0]!.connectPanel(); }],
+      ["the card ended by its own hand", (c) => { c.hooks().end(); c.made[0]!.end(); }],
+      ["another session started in the card's place", (c) => { c.hooks().end(); c.timers.run(); c.cold.opening(); c.cold.opening(); }],
+      ["the session went with no scene's end", (c) => c.hooks().stopped()],
+      ["a party ended the scene, and the card was let go", (c) => { c.party.on = true; c.hooks().end(); c.timers.run(); c.cold.opening(); c.made[0]!.end(); }],
+    ];
+    for (const [way, go] of ways) {
+      const c = running();
+      expect(c.bare.on, way).toBe(true);
+      go(c);
+      expect(c.bare.on, way).toBe(false);
+    }
+  });
+
+  it("is on again for coldopen's scene, and off while its card is let go in between", () => {
+    const c = running();
+    c.hooks().end();
+    c.timers.run();
+    c.cold.opening();
+    expect(c.cold.replay()).toBeNull();
+    // The card is gone and the cold open is due: the new session turns it on as it starts.
+    expect(c.bare.on).toBe(false);
+    c.hooks().started();
+    expect(c.bare.on).toBe(true);
+  });
+
+  it("is never on in the detective's session, however the page reached it", () => {
+    const c = controller({ party: true });
+    c.cold.played();
+    c.hooks().started();
+    expect(c.cold.game()).toBe("detective");
+    expect(c.bare.on).toBe(false);
   });
 });
 

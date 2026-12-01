@@ -19,11 +19,19 @@
  *   decides. The scene's side ends a scene a lobby appears in (`party`) with no catch and no flag, once the host plays again.
  */
 import { COLD_OPEN_NOT_IN_PARTY } from "../words.js";
+import type { ColdChrome } from "./coldChrome.js";
 import type { HandOffOpening } from "./handOff.js";
 import type { SeenFlag } from "./seenFlag.js";
 
-/** What the cold-open game's session calls on the page: the catch has begun, and the scene is over; and whether the page is in a party now. */
-export type ColdOpenHooks = { catchBegun(): void; end(): void; party(): boolean };
+/** What the cold-open game's session calls on the page: the catch has begun, and the scene is over; whether the page is in a party now; and where the session is. */
+export type ColdOpenHooks = {
+  catchBegun(): void;
+  end(): void;
+  party(): boolean;
+  /** The cold open's session has started (its side is made), and has gone (disposed, whatever the road). */
+  started(): void;
+  stopped(): void;
+};
 
 export type ColdOpenDeps<G> = {
   flag: SeenFlag;
@@ -35,6 +43,8 @@ export type ColdOpenDeps<G> = {
   party(): boolean;
   /** The card and its opening, made at the scene's end; it calls `ended` once, as it ends by any road. */
   handOff(ended: () => void): HandOffOpening;
+  /** The scene's bare screen (`coldChrome.ts`): the engine's corner buttons hidden on a mouse, for the session and its card. */
+  chrome: ColdChrome;
   /** The game's address rendered again, as the router does it: the shell lets the session go and launches the next. */
   restart(): void;
   /** Calls `fn` once what has just been put on the page has been painted. */
@@ -83,12 +93,13 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
     });
   };
 
-  /** Both cards off the page. */
+  /** Both cards off the page, and the bare screen with them: whoever goes on to show the cold open puts it on again. */
   const letGo = (): void => {
     const cards = [pending, shown];
     pending = null;
     shown = null;
     for (const card of cards) card?.end();
+    deps.chrome.off();
   };
 
   const end = (): void => {
@@ -98,11 +109,15 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
     due = false;
     letGo();
     const handOff = deps.handOff(() => {
+      // The card leaving the page, as the one the page holds, is the end of the bare screen.
+      if (pending === handOff || shown === handOff) deps.chrome.off();
       if (pending === handOff) pending = null;
       if (shown === handOff) shown = null;
     });
     handOff.begin();
     pending = handOff;
+    // The card is up over the cold open's screen: the bare screen stays until the card lets go.
+    deps.chrome.on();
     restart();
   };
 
@@ -110,6 +125,13 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
     catchBegun: () => {
       asked = false;
       deps.flag.mark();
+    },
+    started() {
+      if (due) deps.chrome.on();
+    },
+    stopped() {
+      // A session that goes with the scene not ended (Back, coldopen, a failed start) leaves nothing bare; one that ends it leaves the card, which does.
+      if (!ending) deps.chrome.off();
     },     end,
     party: () => deps.party(),
   });
@@ -136,7 +158,11 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
       const before = shown;
       shown = null;
       before?.end();
-      if (handOff === null || !handOff.live()) return null;
+      if (handOff === null || !handOff.live()) {
+        // A launch the card was not made for: the detective's play shows its buttons.
+        if (before !== null) deps.chrome.off();
+        return null;
+      }
       shown = handOff;
       return handOff;
     },
