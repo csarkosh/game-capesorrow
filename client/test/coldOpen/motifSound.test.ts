@@ -84,6 +84,19 @@ describe("the motif played in the game", () => {
     expect(ctx.buffers.length).toBe(2);
   });
 
+  it("says whether a variant is rendered, without rendering it", () => {
+    const m = motifSound();
+    expect(m.api.motifReady("a0")).toBe(false);
+    const ctx = new BufferContext();
+    const { host } = hostOn(ctx);
+    m.side.unlocked(host);
+    expect(m.api.motifReady("a0")).toBe(false);
+    expect(ctx.buffers.length).toBe(0);
+    m.api.prepareMotif("a0");
+    expect(m.api.motifReady("a0")).toBe(true);
+    expect(m.api.motifReady("a1")).toBe(false);
+  });
+
   it("is part of the game's sound", () => {
     const whole = gameSound();
     expect(typeof whole.api.motif).toBe("function");

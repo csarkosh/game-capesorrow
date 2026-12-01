@@ -15,6 +15,8 @@ import { renderMotif } from "./motifVoice.js";
 export type MotifSoundApi = {
   /** Renders a variant now, so that playing it later costs nothing. Inert before the unlock. */
   prepareMotif(variant: MotifVariant): void;
+  /** Whether a variant is rendered (so that playing it costs nothing), without rendering it. */
+  motifReady(variant: MotifVariant): boolean;
   /** Plays a variant once, at `level` (0 to 1) of its own loudness. Inert before the unlock. */
   motif(variant: MotifVariant, level?: number): void;
   /** Cuts whatever of the motif is playing, within `seconds` (the sting's cut by default). */
@@ -67,6 +69,7 @@ export const motifSound: SoundGame<MotifSoundApi> = () => {
       prepareMotif(variant) {
         if (host) bufferOf(host, variant);
       },
+      motifReady: (variant) => host !== null && buffers.has(variant),
       motif(variant, level = 1) {
         if (!host) return;
         const ctx = host.ctx;
