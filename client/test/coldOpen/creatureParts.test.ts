@@ -17,7 +17,7 @@ type FakeMesh = {
   scaling: { x: number; y: number; z: number; set(x: number, y: number, z: number): void };
   positions: Float32Array;
 };
-const lite = vi.hoisted(() => ({ made: [] as FakeMesh[], visible: new Map<string, boolean>(), opacity: new Map<string, number>() }));
+const lite = vi.hoisted(() => ({ made: [] as FakeMesh[], visible: new Map<string, boolean>(), opacity: new Map<string, number>(), refuse: new Set<string>() }));
 vi.mock("@babylonjs/lite", async (original) => {
   const real = await original<typeof import("@babylonjs/lite")>();
   return {
@@ -38,7 +38,11 @@ vi.mock("@babylonjs/lite", async (original) => {
     removeFromScene: () => undefined,
     disposeMeshGpu: () => undefined,
     setMeshVisible: (mesh: FakeMesh, on: boolean) => void lite.visible.set(mesh.name, on),
-    setMeshOpacity: (mesh: FakeMesh, a: number) => void lite.opacity.set(mesh.name, a),
+    setMeshOpacity: (mesh: FakeMesh, a: number) => {
+      // A material the renderer cannot fade, as Lite throws for one below 1.
+      if (a < 1 && lite.refuse.has(mesh.name)) throw new Error(`${mesh.name}: unsupported material below 1`);
+      lite.opacity.set(mesh.name, a);
+    },
   };
 });
 
@@ -139,6 +143,60 @@ describe("the cold open's part of the renderer", () => {
     expect(lite.visible.get(COLD_CREATURE_MESH)).toBe(false);
     expect(lite.visible.get(COLD_GLOW_MESH)).toBe(false);
     side.releaseBodies();
+  }, timeLimit(120_000));
+
+  it("fades the figure in and out with the stage's fade, as one with its glow; hidden at nothing, whole at full", () => {
+    const stage = emptyStage();
+    const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage)(fakeHost());
+    side.late(fakeMake);
+    stage.creature = { x: 10, y: 2, z: 30, yaw: 0 };
+    stage.card = { x: 20, y: 6, z: 60, yaw: 0, alpha: 0, scale: 1, light: 1 };
+    stage.fade = 0;
+    side.begin(frame, 1, 0, 1 / 60);
+    // Out of the murk, from nothing: not drawn at all.
+    expect(lite.visible.get(COLD_CREATURE_MESH)).toBe(false);
+    for (const f of [0.25, 0.5, 1]) {
+      stage.fade = f;
+      stage.card.alpha = f;
+      side.begin(frame, 1, 0, 1 / 60);
+      expect(lite.visible.get(COLD_CREATURE_MESH), `fade ${f}`).toBe(true);
+      expect(lite.opacity.get(COLD_CREATURE_MESH), `fade ${f}`).toBe(f);
+      expect(lite.opacity.get(COLD_GLOW_MESH), `fade ${f}`).toBe(f);
+    }
+    // Withdrawing into the murk: down again, and gone at nothing.
+    stage.fade = 0.4;
+    side.begin(frame, 1, 0, 1 / 60);
+    expect(lite.opacity.get(COLD_CREATURE_MESH)).toBe(0.4);
+    stage.fade = 0;
+    side.begin(frame, 1, 0, 1 / 60);
+    expect(lite.visible.get(COLD_CREATURE_MESH)).toBe(false);
+    side.releaseBodies();
+  }, timeLimit(120_000));
+
+  it("where the renderer cannot fade the figure, brings it in whole under the glow's fade from half, and says so once", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    lite.refuse.add(COLD_CREATURE_MESH);
+    try {
+      const stage = emptyStage();
+      const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage)(fakeHost());
+      side.late(fakeMake);
+      stage.creature = { x: 10, y: 2, z: 30, yaw: 0 };
+      stage.card = { x: 20, y: 6, z: 60, yaw: 0, alpha: 0.3, scale: 1, light: 1 };
+      stage.fade = 0.3;
+      side.begin(frame, 1, 0, 1 / 60);
+      expect(lite.visible.get(COLD_CREATURE_MESH)).toBe(false);
+      stage.fade = 0.6;
+      side.begin(frame, 1, 0, 1 / 60);
+      expect(lite.visible.get(COLD_CREATURE_MESH)).toBe(true);
+      stage.fade = 0.2;
+      side.begin(frame, 1, 0, 1 / 60);
+      expect(lite.visible.get(COLD_CREATURE_MESH)).toBe(false);
+      expect(warn.mock.calls.filter((c) => String(c[0]).includes("figure"))).toHaveLength(1);
+      side.releaseBodies();
+    } finally {
+      lite.refuse.clear();
+      warn.mockRestore();
+    }
   }, timeLimit(120_000));
 
   it("turns the creature as its own placement does: its geometry under the renderer's matrix lands where placeCreature bakes it", () => {

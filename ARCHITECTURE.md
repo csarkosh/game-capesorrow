@@ -1258,12 +1258,24 @@ the same town. The code is `client/src/game/coldOpen/`.
 - **The director** (`director.ts`), pure logic stepped by the side once a frame after the sync, with the player and the eye
   as the camera has it (`cameraView`: the renderer's `project` on the canvas), and told where home's light is. Time is
   played time (the controls engaged), at most a tenth of a second a frame.
-  - **The beats:** the omen at 0:35; the first appearance ten seconds on. Once it has been seen and then unseen for 1.5 s
-    it is gone: it leaves the stage at once, whether or not the next can be placed, so the second look finds nothing. The
-    next appearance comes at the next rung (110, 80, 60, 45, 32 m, never under 30 m) when its rules allow, and no sooner
-    than 10 s after the last came. The trigger at the fifth or at 1:50; the lull the next time it is lost (at 1:56 at the
+  - **The beats** (for play's walk, 5.25 m/s): the omen at 0:15; the first appearance seven seconds on, at 0:22. Once it
+    has been seen and then unseen for 1.5 s it is gone: it leaves the stage at once, whether or not the next can be placed,
+    so the second look finds nothing. The next appearance comes at the next rung (110, 80, 60, 45, 32 m, never under 30 m)
+    when its rules allow, and no sooner than 20 s after the last came. The trigger at the fifth or at 1:50; the lull the next time it is lost (at 1:56 at the
     latest, even under the player's eyes, so that its 4 s wait ends by 2:00), when it leaves the stage; the catch when the player turns toward where it last stood, having faced away, or
     after 4 s. A player who comes within 30 m of it while it is seen is caught at once.
+  - **Out of the murk: the far rungs** (110, 80 and 60 m). Where a spot of the street graph ahead (within 25 degrees of
+    the way the player moves, or faces standing, so in the frame or near it) at the rung from the player, within its
+    tolerance, has a clear line from the eye to the figure's middle and head (the 2.5D test), the appearance arrives there
+    in view and fades in, the figure and its glow together, from nothing over 2 s, as if the rain gave it up. Among such
+    spots, the one nearest the rung (and the walk to half its fade further on, so a walker first sees it at its rung), the
+    way ahead, a junction, and the line to home where home lies ahead. It counts as seen only once it is in sight and at least
+    half faded in. Where no spot ahead has a clear line, it is placed out of sight as a near rung is (below), and comes at
+    full. **Walked at, it withdraws:** when the player comes within the next rung's distance of one seen or in view (80 m of
+    the first, 60 of the second, 45 of the third), it fades back into the murk where it stands over a second, the figure and
+    its glow, and leaves the stage, as lost: the next comes at the next rung once its 20 s are up. One not yet seen is kept no
+    nearer than the next rung. The director's `withdraw` turns this off. The near rungs (45 and 32 m) always arrive out of
+    sight, at full, and never withdraw: walked at, they end in the "near" catch at 30 m.
   - **The ladder is what the player sees:** each appearance stands nearer than the last stood when it was last seen. One
     not yet seen is kept between its floor (its rung less 35 %, never under 30 m, from the player) and that last sighting:
     walked up on, it is moved unseen before it can be first seen nearer, or leaves the stage until it can be placed again.
@@ -1276,7 +1288,8 @@ the same town. The code is `client/src/game/coldOpen/`.
     on the spot the last one stood on.
   - **Never seen nearer than 30 m:** unseen and nearer than that, it leaves the stage in every phase; at a catch, one
     nearer than that is taken off the stage, so it is not drawn through the strike.
-  - **Where it stands: placed for where it will be seen from.** A spot of the street graph (`coldTown.ts`: nodes and
+  - **Where it stands out of sight: placed for where it will be seen from** (a near rung, or a far one with no clear line
+    ahead). A spot of the street graph (`coldTown.ts`: nodes and
     points every 10 m on streets, roads and the highway, never an alley or a stair), placed for a **lookout**, a place the
     player will see it from: their own place (a look ahead from here), or points every 10 m along the street ahead and the
     crossings ahead (`lookoutsAhead`: straight on at each junction, round a bend), as far as they walk in 30 s at their speed
@@ -1299,18 +1312,23 @@ the same town. The code is `client/src/game/coldOpen/`.
     moment; standing, from the first), so one who stops at a crossing, on a sidewalk's corner (about 10 m from its middle) as
     in the street, and turns to look down its side street finds it; a
     player who stops short of the lookout ends the hold.
-  - **Seen** is in the frame and not hidden by the buildings, within 170 m: a 2.5D test (`skyline.ts`) of the line from the
-    eye to points of its body against the plan's footprints raised to their eaves, so its head shows over low roofs.
+  - **Seen** is in the frame and not hidden by the buildings, within 170 m, and at least half faded in: a 2.5D test
+    (`skyline.ts`) of the line from the eye to points of its body against the plan's footprints raised to their eaves, so its
+    head shows over low roofs. It is never moved while it shows at all, however faint.
   - **Its glow** stands behind it on the line from the eye, at the height the eye sees its middle against, facing the eye,
     and fades in over a second at each appearance. It stands 35 m behind (the street film's card) where that line is clear;
     where a building stands nearer on it, which would hide the card and leave a dark figure on a dark front, 1.5 m short of
     the building's face (`sightClear`, one line of sight a frame), and never nearer than 3 m. Nearer, it is scaled to cover
     on the screen what it would at 35 m, and dimmed to half its light at 3 m, so it reads as mist lit on the wall and not as a
     lamp; it comes nearer at once and goes back out over about half a second. The director's state carries its distance
-    (`cardBehind`), as the console and the measuring hook show it. The street film's card is unchanged.
+    (`cardBehind`), as the console and the measuring hook show it. Out of the murk it fades in and out with the figure. The
+    street film's card is unchanged.
   - Escapes end the same way: with no street ahead nothing is placed, and the cap brings the lull and the catch.
 - **The creature in play** (`creatureParts.ts`): the cold open's renderer part wraps its town's with the creature (one
-  mesh in its own frame, moved and turned each frame), its glow (the street film's card built in its own frame, turned to
+  mesh in its own frame, moved and turned each frame, its opacity the director's fade through Lite's `setMeshOpacity`,
+  which leaves its material as it is and below 1 draws it in the sorted blended pass without writing depth, after its
+  glow card, which stands further from the eye; not drawn at nothing; where the renderer refuses to fade it, shown whole
+  from half its fade), its glow (the street film's card built in its own frame, turned to
   the eye, its opacity the director's fade) and home's light (a card at the porch, turned to the eye: `HOME_LAMP` in
   `glow.ts`, a bright core 2.4 m across, three pixels at 500 m on a 1080-line screen, in a soft halo three times as wide).
   The light is a deep orange (1, 0.4, 0) at a gain of 16: the tone map pales it to a warm white, which the title's palette
@@ -1339,8 +1357,9 @@ the same town. The code is `client/src/game/coldOpen/`.
   frame): `coldstate` shows the director's state in a line and writes the whole of it to the browser's console as JSON;
   `coldnext` brings the next beat (an appearance still waits for the creature and a spot ahead to be out of sight). Outside
   the opening they say it is not playing. Under the same rule, while the scene's session runs, a measuring tool has
-  `globalThis.__portAshtonCold` (`coldDebug.ts`): `state()`, the director's state with the player's place and facing, the
-  eye and home's light, as a plain copy; `next()`, what `coldnext` does, returning its line; and `route()`, the way home on foot from the scene's start as the scene plans it
+  `globalThis.__portAshtonCold` (`coldDebug.ts`): `state()`, the director's state (with the figure's fade, whether the
+  latest appearance arrived in view, and whether it withdrew) with the player's place and facing, the eye and home's
+  light, as a plain copy; `next()`, what `coldnext` does, returning its line; and `route()`, the way home on foot from the scene's start as the scene plans it
   (`homeFor`'s route), points `{x, z}` in walking order from the bar's door to the porch, a copy, or none where there is no
   home. None of them shows anything.
 - **The console's `coldopen`** plays it again, alone, whether or not it was seen, in a development build or under

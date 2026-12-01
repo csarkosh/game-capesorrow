@@ -4,15 +4,21 @@
  * (`creatureParts.ts`).
  *
  * **The beats**, in time played (the controls engaged and the player standing; nothing counts under the opening's cover or paused):
- * - **The walk**, to `omenAt` (0:35): nothing.
- * - **The omen** at 0:35: a beat with the place the creature will first stand, as near as it can be chosen then (sound before sight).
- * - **The first sighting**, `firstAfterOmen` later (about 0:45): appearance 1, placed at the ladder's first rung from a lookout ahead,
- *   out of sight, where the player's own walk will show it.
+ * - **The walk**, to `omenAt` (0:15): nothing. The scene walks at play's own pace (5.25 m/s, a sprint of 7).
+ * - **The omen** at 0:15: a beat with the place the creature will first stand, as near as it can be chosen then (sound before sight).
+ * - **The first sighting**, `firstAfterOmen` later (0:22): appearance 1, at the ladder's first rung ahead: out of the murk, in view, where
+ *   a clear line allows (below), else out of sight where the player's own walk will show it.
  * - **Wherever you run**: once it has been seen and then unseen for `loseAfter` (1.5 s), it is gone: it leaves the stage at once, whether
- *   or not the next can be placed, and the second look finds nothing. The next appearance comes at the next rung, ahead and out of sight,
- *   as soon as its rules allow and no sooner than `between` (10 s) after the last one came. An appearance not yet seen that the player has
- *   turned or walked away from, or walked up on, is moved, unseen, to the same rung ahead (no beat: it was never seen), or leaves the stage
- *   until it can be.
+ *   or not the next can be placed, and the second look finds nothing. The next appearance comes at the next rung, ahead, as soon as its
+ *   rules allow and no sooner than `between` (20 s) after the last one came. An appearance not yet seen that the player has turned or
+ *   walked away from, or walked up on, is moved, unseen, to the same rung ahead (no beat: it was never seen), or leaves the stage until it
+ *   can be.
+ * - **Out of the murk** (the first `farRungs` rungs, 110, 80 and 60 m): where a spot ahead has a clear line from the eye, the appearance
+ *   arrives there in view and fades in, the figure and its glow together, over `fadeIn` (2 s), as if the rain gave it up; it counts as
+ *   seen only once in sight and at least half faded in. Walked at, it **withdraws**: when the player comes within the next rung's distance
+ *   of it, seen or in view, it fades back into the murk where it stands over `fadeOut` (1 s) and leaves the stage, as lost (`withdraw`
+ *   turns this off). The near rungs (45 and 32 m) always arrive out of sight, at full, and never withdraw: walked at, they end in the
+ *   "near" catch.
  * - **The ladder follows what is seen**: each appearance stands nearer than the last stood when it was last seen, so one walked up on in
  *   sight has the rungs it passed taken off the ladder (the next comes at the first rung still nearer), and where not even the last rung is
  *   nearer, the ladder is done. A new appearance never stands within `SPOT_APART` of where the last stood.
@@ -26,7 +32,12 @@
  * placing's rules; at a catch, one nearer than that is taken off the stage, so it is not drawn through the strike.
  *
  * **Its rules:**
- * - **Placement: where it will be seen from.** Each appearance is placed for a **lookout**, a place from which the player will come to see
+ * - **Out of the murk, in view** (a far rung): a spot ahead at the rung **from the player** (its tolerance as below), within `murkCone`
+ *   (25 degrees) of the way they move (or face, standing), in the frame or near it, whose middle and head have a clear line from the eye
+ *   (the 2.5D test); among those, nearest the rung (and the walk to half its fade further, so a player walking on first sees it at its
+ *   rung) and the way ahead, a junction rather than a street's middle, and near the line to home where home lies in the cone (so its light
+ *   is behind it). Where none has a clear line, it is placed as a near rung is, below. It is tested within half the lines of sight.
+ * - **Placement: where it will be seen from** (a near rung, or a far one with no clear line ahead). Each appearance is placed for a **lookout**, a place from which the player will come to see
  *   it: their own place (a look ahead from here), points every 10 m along the street ahead and the crossings ahead (`lookoutsAhead`),
  *   as far as they walk in `revealWithin` (30 s) at their speed and before the cap, at most `lookReach` (150 m); a player who stands has
  *   only their own place. A spot is shown from a lookout when it lies within `lookCone` (40°) of the way out of it and some point of its
@@ -59,11 +70,13 @@
  * - **Seen** is in the frame and not hidden by the buildings (the 2.5D test the town hands in, `blocked`), within `seenRange` of the eye:
  *   further, the fog takes it, and it counts as unseen. A handful of points over its body are tested (feet, legs, hips, shoulders, head,
  *   hands).
- * - **It never moves while seen.**
+ * - **It never moves while seen**, nor while it shows faintly as it fades in; fading back into the murk where it stands is the one way a
+ *   far appearance leaves in sight.
  * - **Its glow** stands behind it on the line from the eye through it, at the height the eye sees its middle against, facing the eye, and
  *   fades in over `cardFade` (1 s) at each appearance: `CARD_BEHIND` (35 m) behind where that line is clear, else `CARD_MARGIN` (1.5 m)
  *   short of the first building on it, never nearer than `CARD_NEAREST` (3 m); nearer, smaller in proportion to its distance from the eye
- *   (so it covers what it would at 35 m) and dimmer, to `CARD_DIM` (half) at its nearest. One line of sight a frame (`clearTo`).
+ *   (so it covers what it would at 35 m) and dimmer, to `CARD_DIM` (half) at its nearest. One line of sight a frame (`clearTo`). An
+ *   appearance out of the murk brings its glow in with the figure over `fadeIn`, and one withdrawing takes it out with the figure.
  *
  * Escapes end the same way: with no spot ahead (out at sea, off the map) nothing is placed, and the cap still brings the lull and the catch.
  */
@@ -72,8 +85,8 @@ import { CARD } from "./glow.js";
 
 /** The director's numbers. Distances in metres, times in seconds of play, angles in degrees. */
 export const DIRECTOR = Object.freeze({
-  omenAt: 35,
-  firstAfterOmen: 10,
+  omenAt: 15,
+  firstAfterOmen: 7,
   /** The appearances' distances, in order: the fifth is the trigger. */
   ladder: Object.freeze([110, 80, 60, 45, 32]) as readonly number[],
   nearest: 30,
@@ -83,7 +96,16 @@ export const DIRECTOR = Object.freeze({
   wideAfter: 6,
   loseAfter: 1.5,
   /** The least time from one appearance to the next: lost, it is gone at once, and back ahead when this is up. */
-  between: 10,
+  between: 20,
+  /** The far rungs: the first this many of the ladder may arrive in view out of the murk, and withdraw when walked at. */
+  farRungs: 3,
+  /** A far appearance arriving in view stands within this of the way ahead, degrees: in the frame, or near it. */
+  murkCone: 25,
+  /** How long a far appearance takes to fade in from nothing as it arrives in view, and to fade back into the murk as it withdraws, seconds. */
+  fadeIn: 2,
+  fadeOut: 1,
+  /** Whether a far appearance withdraws when the player comes within the next rung's distance of it. */
+  withdraw: true,
   cardFade: 1,
   capAt: 110,
   /** The lull under the player's eyes at the latest: with `catchWait`, caught by 2:00. */
@@ -133,7 +155,8 @@ export const DIRECTOR = Object.freeze({
   soon: 0.5,
 });
 
-export type DirectorTuning = typeof DIRECTOR;
+/** The director's numbers as a record of their kinds: `DIRECTOR`, or another set of them (a test's, with a rule turned off). */
+export type DirectorTuning = { readonly [K in keyof typeof DIRECTOR]: (typeof DIRECTOR)[K] extends number ? number : (typeof DIRECTOR)[K] extends boolean ? boolean : (typeof DIRECTOR)[K] };
 
 
 /** The creature's height, metres (its crown over its soles: `creatureGeometry`). */
@@ -207,7 +230,13 @@ export type Placed = { x: number; y: number; z: number; yaw: number };
  * What the renderer's part draws: the creature; its glow, with how far it has faded in (`alpha`), its size as a share of its own (`scale`)
  * and its light as a share of its own (`light`); and the eye they were placed for.
  */
-export type Stage = { creature: Placed | null; card: (Placed & { alpha: number; scale: number; light: number }) | null; eye: { x: number; y: number; z: number } };
+export type Stage = {
+  creature: Placed | null;
+  /** How far the figure has faded in, 0 to 1: 1 for one that arrived out of sight; rising over `fadeIn` out of the murk, falling as it withdraws. */
+  fade: number;
+  card: (Placed & { alpha: number; scale: number; light: number }) | null;
+  eye: { x: number; y: number; z: number };
+};
 
 /** The director's state, as the console prints it. */
 export type DirectorState = {
@@ -235,6 +264,12 @@ export type DirectorState = {
   due: number | null;
   /** The lookout the creature on the stage was placed for (its rung is measured from there), and whether it is held for it; null off the stage. */
   lookout: (SeenFrom & { held: boolean }) | null;
+  /** How far the figure on the stage has faded in, 0 to 1 (0 off the stage). */
+  fade: number;
+  /** Whether the latest appearance (or its latest placing) arrived in view, out of the murk; false before the first. */
+  inView: boolean;
+  /** Whether the latest appearance withdrew into the murk when walked at, or is withdrawing. */
+  withdrew: boolean;
 };
 
 export type Director = {
@@ -283,8 +318,11 @@ export function figureShows(town: Pick<DirectorTown, "blocked">, view: DirectorV
 
 /** A stage with nothing on it. */
 export function emptyStage(): Stage {
-  return { creature: null, card: null, eye: { x: 0, y: 0, z: 0 } };
+  return { creature: null, fade: 1, card: null, eye: { x: 0, y: 0, z: 0 } };
 }
+
+/** A figure counts as seen once it is at least this far faded in. */
+const SIGHTED_FADE = 0.5;
 
 /** A margin on the distances an appearance not yet seen is kept between, metres: more than a frame's sprint. */
 const KEEP_MARGIN = 1;
@@ -307,6 +345,7 @@ export function createDirector(
 ): Director {
   stage.creature = null;
   stage.card = null;
+  stage.fade = 1;
   const beats: Beat[] = [];
   const last = tuning.ladder.length - 1;
   let phase: Phase = "walk";
@@ -315,6 +354,12 @@ export function createDirector(
   /** The rung of the latest appearance (an index of the ladder), -1 before the first. */
   let rung = -1;
   let seen = false;
+  /** Whether the figure shows to the eye at all this frame (in the frame, not hidden), however faint: it is never moved while it does. */
+  let shows = false;
+  /** Whether the latest placing arrived in view, out of the murk; whether the latest appearance is withdrawing, or withdrew. */
+  let arrivedInView = false;
+  let withdrawing = false;
+  let withdrew = false;
   let sighted = false;
   let unseenFor = 0;
   let moved = 0;
@@ -388,8 +433,13 @@ export function createDirector(
     return r === last ? Math.min(want * (1 + tuning.wideTolerance), Math.max(want * (1 + tuning.tolerance), tuning.lastWidest)) : want * (1 + tuning.wideTolerance);
   };
 
-  /** The nearest an appearance at rung `r` not yet seen is let stand. */
-  const floorOf = (r: number): number => Math.max(tuning.nearest, (tuning.ladder[r] as number) * (1 - tuning.wideTolerance));
+  /** Whether rung `r` is a far one, which may arrive in view and withdraws when walked at to the next rung's distance. */
+  const far = (r: number): boolean => r < tuning.farRungs && r < last;
+  /** The next rung's distance, within which a far appearance withdraws (0 where it does not). */
+  const withdrawAt = (r: number): number => (tuning.withdraw && far(r) ? (tuning.ladder[r + 1] as number) : 0);
+
+  /** The nearest an appearance at rung `r` not yet seen is let stand: for a far rung that withdraws, no nearer than the next rung. */
+  const floorOf = (r: number): number => Math.max(tuning.nearest, (tuning.ladder[r] as number) * (1 - tuning.wideTolerance), withdrawAt(r));
 
   /**
    * Whether the appearance not yet seen, standing `cos` off the way `w`, is held for its lookout: while it stands within `sideCone` of the
@@ -435,8 +485,8 @@ export function createDirector(
     return figureShows(sees, everywhere, x, y, z, false, range);
   };
 
-  /** The best free spot for rung `r` and the lookout that will show it, or null: see the header. */
-  const choose = (r: number, view: DirectorView, wide: boolean, wider = false): { placed: Placed; look: SeenFrom } | null => {
+  /** The best free spot for rung `r` and the lookout that will show it (the player's own place for one out of the murk), or null: see the header. */
+  const choose = (r: number, view: DirectorView, wide: boolean, wider = false): { placed: Placed; look: SeenFrom; inView: boolean } | null => {
     const want = tuning.ladder[r] as number;
     // The rung's band, from the lookout; from the player, only the floor and the last sighting bound it.
     const [low, high] = band(r, wide);
@@ -511,6 +561,39 @@ export function createDirector(
         return town.blocked(ex, ey, ez, qx, qy, qz);
       },
     };
+    // Out of the murk: a far rung, in view ahead at the rung from the player, on a clear line from the eye (with half the lines of sight).
+    if (far(r)) {
+      const cosMurk = Math.cos(tuning.murkCone * DEG);
+      // Aimed so that it stands at its rung when first seen: a player walking on closes on it while it fades to half.
+      const aim = want + (w.moving ? Math.hypot(velX, velZ) * tuning.fadeIn * SIGHTED_FADE : 0);
+      const murk: Candidate[] = [];
+      for (let i = 0; i < s.count; i++) {
+        const sx = s.x[i] as number;
+        const sz = s.z[i] as number;
+        const dx = sx - px;
+        const dz = sz - pz;
+        const d = Math.hypot(dx, dz);
+        if (d < Math.max(low, nearest) || d > Math.min(high, furthest) || d > tuning.seenRange) continue;
+        if (lastSpot !== null && Math.hypot(sx - lastSpot.x, sz - lastSpot.z) < SPOT_APART) continue;
+        const cos = (dx * wx + dz * wz) / d;
+        if (cos < cosMurk) continue;
+        let score = (0.5 * Math.acos(Math.min(1, cos))) / DEG / tuning.murkCone - (s.junction[i] === 1 ? 0.15 : 0);
+        if (homeIn) score += (tuning.homePull * Math.acos(Math.min(1, (dx * hx + dz * hz) / d))) / DEG / tuning.murkCone;
+        murk.push({ i, cos, score, key: score + Math.abs(d - aim) / want });
+      }
+      murk.sort(order);
+      let tested = 0;
+      for (const f of murk) {
+        if (++tested > tuning.tests || spent >= tuning.sights / 2) break;
+        const x = s.x[f.i] as number;
+        const z = s.z[f.i] as number;
+        const y = town.groundAt(x, z);
+        // Its middle and its head on a clear line from the eye: a figure the rain can give up whole.
+        if (sees.blocked(e.x, e.y, e.z, x, y + 5.5, z) || sees.blocked(e.x, e.y, e.z, x, y + 9.6, z)) continue;
+        const d = Math.hypot(x - px, z - pz);
+        return { placed: { x, y, z, yaw: Math.atan2(px - x, pz - z) }, look: { x: px, z: pz, along: 0, crossing: false, side: false, distance: d }, inView: true };
+      }
+    }
     const shows = (k: number, x: number, y: number, z: number): boolean => {
       const l = looks[k] as (typeof looks)[number];
       return showsFrom(sees, l.x, l.y, l.z, x, y, z, tuning.seenRange);
@@ -527,8 +610,8 @@ export function createDirector(
      * One pass over the candidates of one rank, until `budget` lines of sight or `count` spots are spent: each out of sight as it arrives,
      * not hidden by the frame alone past the cone ahead, and shown first, from the lookout it is weighed for, at the rung.
      */
-    const pass = (list: readonly Candidate[], bySide: boolean, budget: number, count: number): { placed: Placed; look: SeenFrom } | null => {
-      let best: { placed: Placed; look: SeenFrom } | null = null;
+    const pass = (list: readonly Candidate[], bySide: boolean, budget: number, count: number): { placed: Placed; look: SeenFrom; inView: boolean } | null => {
+      let best: { placed: Placed; look: SeenFrom; inView: boolean } | null = null;
       let bestScore = Infinity;
       let shown = 0;
       let tested = 0;
@@ -566,16 +649,16 @@ export function createDirector(
         const score = f.score + Math.abs(dl - want) / want + (reach > 0 ? (tuning.soon * l.along) / reach : 0);
         if (score < bestScore) {
           bestScore = score;
-          best = { placed: { x, y, z, yaw: Math.atan2(px - x, pz - z) }, look: { x: l.x, z: l.z, along: l.along, crossing: l.crossing, side: bySide, distance: dl } };
+          best = { placed: { x, y, z, yaw: Math.atan2(px - x, pz - z) }, look: { x: l.x, z: l.z, along: l.along, crossing: l.crossing, side: bySide, distance: dl }, inView: false };
         }
         if (++shown >= FROM_LOOKOUT) break;
       }
       return best;
     };
     // Ahead first, and only where none is, down a side street: each rank tests up to `tests` spots, and ahead has half the lines of sight
-    // while side streets wait for the rest.
+    // left while side streets wait for the rest.
     const both = forward.length > 0 && sides.length > 0;
-    return pass(forward, false, both ? tuning.sights / 2 : tuning.sights, tuning.tests) ?? pass(sides, true, tuning.sights, tuning.tests);
+    return pass(forward, false, both ? (spent + tuning.sights) / 2 : tuning.sights, tuning.tests) ?? pass(sides, true, tuning.sights, tuning.tests);
   };
 
   /** Stands the creature for rung `r` (tried no more often than `retry`, unless `now`); whether it was. */
@@ -589,6 +672,11 @@ export function createDirector(
     const c = chosen.placed;
     failingSince = null;
     stage.creature = c;
+    // Out of the murk it fades in from nothing; out of sight it stands at full.
+    stage.fade = chosen.inView ? 0 : 1;
+    arrivedInView = chosen.inView;
+    withdrawing = false;
+    withdrew = false;
     stage.card = { x: c.x, y: c.y, z: c.z, yaw: 0, alpha: 0, scale: 1, light: 1 };
     cardBehind = null;
     rung = r;
@@ -620,6 +708,7 @@ export function createDirector(
     if (c !== null) lastSpot = { x: c.x, z: c.z };
     stage.creature = null;
     stage.card = null;
+    stage.fade = 1;
     owed = owe;
   };
 
@@ -630,7 +719,8 @@ export function createDirector(
    */
   const tend = (view: DirectorView, force: boolean, lose: boolean): void => {
     const c = stage.creature;
-    if (c === null || seen) return;
+    // Never moved while it shows, however faint; one withdrawing fades out where it stands.
+    if (c === null || shows || withdrawing) return;
     if (lose && (force || (sighted && unseenFor >= tuning.loseAfter))) {
       leave("next");
       return;
@@ -689,7 +779,7 @@ export function createDirector(
     phase = "lull";
     lullFor = 0;
     // It leaves as the lull begins (one in sight, at the hard cap, as soon as it is out of sight).
-    if (!seen) leave(null);
+    if (!shows) leave(null);
     turnedAway = !toward();
     beats.push({ kind: "lull" });
   };
@@ -732,7 +822,19 @@ export function createDirector(
     // As large to the eye as at `CARD_BEHIND`, and dimmer as it comes nearer.
     card.scale = d > 1e-6 ? (d + b) / (d + CARD_BEHIND) : 1;
     card.light = CARD_DIM + ((1 - CARD_DIM) * (b - CARD_NEAREST)) / (CARD_BEHIND - CARD_NEAREST);
-    if (dt > 0) card.alpha = Math.min(1, card.alpha + dt / tuning.cardFade);
+    // Out of the murk, the glow comes and goes with the figure; out of sight it fades in over `cardFade`, and out with a withdrawal.
+    if (dt > 0) card.alpha = arrivedInView ? stage.fade : Math.min(1, card.alpha + dt / tuning.cardFade, stage.fade);
+  };
+
+  /** The figure's fade: in over `fadeIn` out of the murk; out over `fadeOut` as it withdraws, after which it leaves the stage, lost. */
+  const fadeStep = (dt: number): void => {
+    if (stage.creature === null || !(dt > 0)) return;
+    if (withdrawing) {
+      stage.fade = Math.max(0, stage.fade - dt / tuning.fadeOut);
+      if (stage.fade <= 0) leave(phase === "stalk" || phase === "armed" ? "next" : null);
+    } else if (stage.fade < 1) {
+      stage.fade = Math.min(1, stage.fade + dt / tuning.fadeIn);
+    }
   };
 
   return {
@@ -770,13 +872,18 @@ export function createDirector(
       lastZ = pz;
 
       const c = stage.creature;
-      seen = c !== null && figureShows(town, input.view, c.x, c.y, c.z, false, tuning.seenRange);
+      shows = c !== null && stage.fade > 0 && figureShows(town, input.view, c.x, c.y, c.z, false, tuning.seenRange);
+      // Seen once in sight and at least half faded in (to within a rounding of the frames' fade).
+      seen = shows && stage.fade >= SIGHTED_FADE - 1e-9;
       const distance = c === null ? Infinity : Math.hypot(c.x - px, c.z - pz);
       if (c !== null) {
         if (seen) {
           sighted = true;
           unseenFor = 0;
           lastSeen = distance;
+        } else if (shows) {
+          // In sight but faint: not yet seen, and not lost.
+          unseenFor = 0;
         } else {
           unseenFor += dt;
         }
@@ -788,6 +895,11 @@ export function createDirector(
       if (c !== null && seen && distance < tuning.nearest && (phase === "stalk" || phase === "armed" || phase === "lull")) {
         caught("near");
       } else {
+        // Walked at, a far appearance seen or in view withdraws into the murk where it stands once the player is within the next rung.
+        if (c !== null && !withdrawing && (phase === "stalk" || phase === "armed") && (sighted || shows) && distance < withdrawAt(rung)) {
+          withdrawing = true;
+          withdrew = true;
+        }
         // Never seen nearer than `nearest`: unseen and that near, in any phase, it leaves the stage (and comes back by the placing's rules).
         if (c !== null && !seen && distance < tuning.nearest + KEEP_MARGIN) leave(sighted ? "next" : "again");
         if (phase === "walk") {
@@ -832,7 +944,7 @@ export function createDirector(
           }
         } else if (phase === "lull") {
           lullFor += dt;
-          if (stage.creature !== null && !seen) leave(null);
+          if (stage.creature !== null && !shows) leave(null);
           const facing = toward();
           if (!facing) turnedAway = true;
           if (force) caught("waited");
@@ -840,6 +952,7 @@ export function createDirector(
           else if (lullFor >= tuning.catchWait) caught("waited");
         }
       }
+      fadeStep(dt);
       placeCard(dt);
       if (beats.length > 0) forced = false;
       return beats;
@@ -865,6 +978,9 @@ export function createDirector(
         lastSeen: Number.isFinite(lastSeen) ? lastSeen : null,
         due: c !== null || owed === null || phase === "lull" || phase === "caught" ? null : owed === "again" ? played : cameAt + tuning.between,
         lookout: c === null || seenFrom === null ? null : { ...seenFrom, held: hold !== null && !sighted },
+        fade: c === null ? 0 : stage.fade,
+        inView: rung >= 0 && arrivedInView,
+        withdrew,
       };
     },
     force() {
@@ -918,7 +1034,11 @@ export function pinholeView(eye: { x: number; y: number; z: number }, yaw: numbe
 export function stateLine(s: DirectorState | null): string {
   if (s === null) return "The opening has not begun: no player yet.";
   const parts = [`${s.phase} at ${s.played.toFixed(1)} s`, `${s.appearances}/5 appearances`];
-  if (s.distance !== null) parts.push(`${Math.round(s.distance)} m off (rung ${s.rung} m)`, s.seen ? "seen" : `unseen ${s.unseenFor.toFixed(1)} s${s.sighted ? "" : ", not yet sighted"}`);
+  if (s.distance !== null) {
+    parts.push(`${Math.round(s.distance)} m off (rung ${s.rung} m)`, s.seen ? "seen" : `unseen ${s.unseenFor.toFixed(1)} s${s.sighted ? "" : ", not yet sighted"}`);
+    if (s.withdrew) parts.push(`withdrawing, ${Math.round(s.fade * 100)} %`);
+    else if (s.fade < 1) parts.push(`fading in, ${Math.round(s.fade * 100)} %`);
+  }
   else if (s.appearances > 0 && s.phase !== "caught") parts.push(s.due === null ? "off the stage" : `off the stage, back from ${s.due.toFixed(1)} s`);
   if (s.trigger !== null) parts.push(`trigger: ${s.trigger}`);
   if (s.phase === "lull") parts.push(`lull ${s.lullFor.toFixed(1)} s`);

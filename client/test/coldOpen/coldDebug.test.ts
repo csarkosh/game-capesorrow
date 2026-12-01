@@ -1,7 +1,8 @@
 import "../../src/terrain.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { COLD_DEBUG_GLOBAL, coldDebug, installColdDebug } from "../../src/game/coldOpen/coldDebug.js";
-import { DIRECTOR, createDirector } from "../../src/game/coldOpen/director.js";
+import { DIRECTOR, createDirector, stateLine } from "../../src/game/coldOpen/director.js";
+import { skylineOf } from "../../src/game/coldOpen/skyline.js";
 import { homeFor } from "../../src/game/coldOpen/home.js";
 import { routeOf } from "../../src/game/coldOpen/coldSide.js";
 import { fixtureTown } from "./fixtureTown.js";
@@ -29,6 +30,8 @@ describe("the cold open's measuring hook", () => {
     const seen = hook.state()!;
     expect(seen).toMatchObject({ ...director.state(), player: { x: 3, y: 1, z: 4, yaw: 0.5 }, eye: { x: 3, y: 2.6, z: 4 }, home: { x: 9, y: 2, z: 8 } });
     expect(seen.played).toBe(0);
+    // What a rig needs of an appearance out of the murk: the figure's fade, whether it arrived in view, and whether it withdrew.
+    expect(seen).toMatchObject({ fade: 0, inView: false, withdrew: false });
     // The scene walks at play's pace: the hook has no pace to read or set.
     expect("pace" in seen).toBe(false);
     expect("pace" in hook).toBe(false);
@@ -38,6 +41,31 @@ describe("the cold open's measuring hook", () => {
     seen.eye.y = 99;
     expect(player.x).toBe(3);
     expect(eye.y).toBe(2.6);
+  });
+
+  it("reads an appearance out of the murk as it fades in, and as it withdraws into it", () => {
+    // The open fixture town, a player on the street at x = 320 facing up it, seen through a frame that sees everything.
+    const director = createDirector(fixtureTown(skylineOf([])));
+    const view = { eye: { x: 320, y: 1.6, z: 0 }, inFrame: () => true };
+    const hook = coldDebug({ director: () => director, player: () => ({ x: 320, y: 0, z: 0, yaw: 0 }), eye: () => view.eye, home: () => null, route: () => null });
+    const step = (z: number) => {
+      view.eye.z = z;
+      director.step({ dt: 1 / 60, playing: true, x: 320, z, yaw: 0, view });
+    };
+    let z = 0;
+    while (director.state().appearances === 0) step(z);
+    expect(hook.state()).toMatchObject({ inView: true, withdrew: false });
+    expect(hook.state()!.fade).toBeLessThan(0.05);
+    for (let i = 0; i < 60; i++) step(z);
+    expect(hook.state()!.fade).toBeCloseTo(0.5, 1);
+    // Walked at, to within 80 m of it: withdrawing, its fade falling.
+    const c = director.stage.creature!;
+    while (Math.hypot(c.x - 320, c.z - z) >= 80) step((z += 5.25 / 60));
+    step((z += 5.25 / 60));
+    const s = hook.state()!;
+    expect(s.withdrew).toBe(true);
+    expect(s.fade).toBeLessThan(1);
+    expect(stateLine(s)).toContain("withdrawing");
   });
 
   it("brings the next beat as coldnext does, returning its line", () => {

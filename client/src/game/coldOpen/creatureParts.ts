@@ -6,7 +6,11 @@
  *
  * - **The creature** is one mesh built once in its own frame (`creatureGeometry`: soles at 0, facing +z), placed by its position and a turn
  *   about y, near black, rough and not metal, wearing the air's plugin so the fog and the rain lie over it. Hidden until the director stands
- *   it somewhere.
+ *   it somewhere. Its opacity is the director's fade (`stage.fade`: out of the murk it fades in over two seconds, and out as it
+ *   withdraws), through the renderer's own mesh opacity (`setMeshOpacity`), which leaves the material as it is and, below 1, draws the
+ *   mesh in the sorted blended pass without writing depth: its glow card, further from the eye, is drawn before it, so the figure darkens
+ *   over its mist as it fades. At nothing it is not drawn; at 1 it is the opaque mesh it always was. Where the renderer refuses to fade it,
+ *   it is shown whole from half its fade (when the director counts it seen) and hidden under that, coming in under its glow's fade.
  * - **Its glow** is the street film's card built once in its own frame (`localCard`), lit only by itself (`glowPlugin`), blended first of
  *   the see-through draws; each frame it is placed where the director says (behind the creature, on the line from the eye) and turned to
  *   the eye, and its opacity is the director's fade.
@@ -75,8 +79,10 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>): Town
     let creatureShown = false;
     let cardShown = false;
     let cardOpacity = -1;
-    // Where the renderer cannot fade a mesh, the card is shown whole or not at all.
+    // Where the renderer cannot fade a mesh, the card is shown whole or not at all; the figure, whole from half its fade.
     let fades = true;
+    let figureFades = true;
+    let figureOpacity = -1;
 
     const show = (mesh: Mesh, want: boolean, was: boolean): boolean => {
       if (want !== was) setMeshVisible(mesh, want);
@@ -90,6 +96,21 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>): Town
       } catch (e) {
         fades = false;
         console.warn("the cold open's glow cannot be faded; it is shown whole", e);
+      }
+    };
+    /** The figure at `fade`: its opacity, or where that cannot be, whether it shows at all. Whether it is to be drawn. */
+    const fadeFigure = (mesh: Mesh, fade: number): boolean => {
+      if (fade <= 0) return false;
+      if (!figureFades) return fade >= 0.5;
+      if (fade === figureOpacity) return true;
+      try {
+        setMeshOpacity(mesh, fade);
+        figureOpacity = fade;
+        return true;
+      } catch (e) {
+        figureFades = false;
+        console.warn("the cold open's figure cannot be faded; it is shown whole from half its fade", e);
+        return fade >= 0.5;
       }
     };
     const count = (m: { positions: Float32Array; normals: Float32Array; colors: Float32Array; indices: Uint32Array }): void => {
@@ -142,6 +163,7 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>): Town
         creatureShown = false;
         cardShown = false;
         cardOpacity = -1;
+        figureOpacity = -1;
       },
 
       begin(state, localId, alpha, dt) {
@@ -149,7 +171,7 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>): Town
         const c = stage.creature;
         if (creature !== null) {
           if (c !== null) placeMesh(creature, c);
-          creatureShown = show(creature, c !== null, creatureShown);
+          creatureShown = show(creature, c !== null && fadeFigure(creature, stage.fade), creatureShown);
         }
         const g = stage.card;
         if (card !== null) {

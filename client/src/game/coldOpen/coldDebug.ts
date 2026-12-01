@@ -4,8 +4,9 @@
  * `coldstate` and `coldnext` are answered (a development build, or `?cmd=debug`). It draws nothing and changes nothing but what `next`
  * brings.
  *
- * - `state()`: the director's state as `coldstate` prints it, with the player's place and facing, the eye, and home's light; every answer is
- *   a copy, so nothing a tool does reaches a record the scene moves. Null before the scene has a player.
+ * - `state()`: the director's state as `coldstate` prints it (with the figure's fade, `fade`; whether the latest appearance arrived in view
+ *   out of the murk, `inView`; and whether it withdrew, `withdrew`), with the player's place and facing, the eye, and home's light; every
+ *   answer is a copy, so nothing a tool does reaches a record the scene moves. Null before the scene has a player.
  * - `next()`: what `coldnext` does (the next beat as soon as its rules let it), returning its line, with nothing shown on the screen.
  * - `route()`: the way home on foot from the scene's start, as the scene plans it (`homeFor`'s route, `planRoute` on the map's street
  *   graph): points in walking order, the bar's door first and the porch last, a copy each time; none where there is no home.

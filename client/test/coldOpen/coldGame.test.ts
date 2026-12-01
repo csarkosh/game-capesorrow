@@ -122,12 +122,12 @@ function scripted(at: Record<number, Beat[]> = {}) {
   const inputs: DirectorInput[] = [];
   let frame = 0;
   const director: Director = {
-    stage: { creature: null, card: null, eye: { x: 0, y: 0, z: 0 } },
+    stage: { creature: null, fade: 1, card: null, eye: { x: 0, y: 0, z: 0 } },
     step: (input) => {
       inputs.push({ ...input });
       return at[frame++] ?? [];
     },
-    state: () => ({ phase: "walk", played: 0, appearances: 0, rung: null, distance: null, seen: false, sighted: false, unseenFor: 0, moved: 0, trigger: null, lullFor: 0, creature: null, card: 0, ahead: "facing", lastSeen: null, due: null, lookout: null, cardBehind: null }),
+    state: () => ({ phase: "walk", played: 0, appearances: 0, rung: null, distance: null, seen: false, sighted: false, unseenFor: 0, moved: 0, trigger: null, lullFor: 0, creature: null, card: 0, ahead: "facing", lastSeen: null, due: null, lookout: null, cardBehind: null, fade: 0, inView: false, withdrew: false }),
     force: () => "The omen, now.",
   };
   const heard: ColdBeat[] = [];
