@@ -90,11 +90,16 @@ export function createPortAshtonPage(h: PageHost): PageSide {
 
   /** The opening, mounted over the page: in the document's body, so the shell's emptying of its container never takes it (or its playing film) out of the page. */
   function makeOpening(): PortAshtonOpening {
+    // The footage the title page fetched for Play; a session no Play on this page started (a game's own address, a
+    // follower's invite, a second session) never had a title page up, so it fetches its own now, or the opening would
+    // stand on black with nothing to play.
+    const still = stillOnly();
+    footage ??= createFootage(openingFootageUrls(), still);
     const made = createOpening(document.body, {
       words: OPENING_WORDS,
       check: check(),
       footage,
-      stillOnly: stillOnly(),
+      stillOnly: still,
       base,
       page: location.href,
       storage: pageStorage(),
