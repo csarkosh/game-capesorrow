@@ -91,6 +91,7 @@ import type { Vehicle } from "../../sim/town/types.js";
 import { knockablesFor } from "../../sim/town/knockables.js";
 import { MAX_LAMPS, emptyLampList, fillLamps, type Lamp } from "./lampLight.js";
 import { lampSites } from "./props/lamps.js";
+import { createWaterStreaks, type WaterStreaks } from "./waterStreaks.js";
 import type { GameLook } from "@csarkosh/engine/game/gameLook";
 import { PORTASHTON_LOOK, daylightAt, litGainAt } from "../../look.js";
 import { createTownTextures, TOWN_IMAGES, type TownTextures } from "./townTextures.js";
@@ -294,6 +295,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   let townHidden = false;
   // The people standing in the open shops (`peopleParts.ts`): loaded with the vehicles, once the town is made, and drawn when near.
   let people: PeopleParts | null = null;
+  // The light of the lamps and the lit fronts on the water (`waterStreaks.ts`): one draw, laid each frame toward the eye.
+  let streaks: WaterStreaks | null = null;
   // The people who walk are made a few milliseconds at a time once the town stands, and shown when they are done (`walkerJob`).
   let walkerList: readonly Walker[] | null = null;
   // The doors the walkers open (`openDoors.ts`), made with the walkers, and whether any was written moving last frame.
@@ -460,7 +463,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
           }
           people?.setHour(hour);
         }
-        // The lamps' light: the nearest lit lamps to the eye, written when the eye or the hour has moved (and not at all through the day, when no lamp is lit).
+        streaks?.frame(x, y, z, hour, litGainAt(hour, look) * otherGain, performance.now() / 1000);
+        // The lamps' light: the lamps that reach the eye most, written when the eye or the hour has moved (and not at all through the day, when no lamp is lit).
         if (ready !== null && lamps.length > 0) {
           const near = (x - lampEye.x) * (x - lampEye.x) + (z - lampEye.z) * (z - lampEye.z) + (y - lampEye.y) * (y - lampEye.y) < LAMP_EYE_STEP * LAMP_EYE_STEP;
           if (!near || Math.abs(hour - lampHour) > HOUR_STEP) {
@@ -718,6 +722,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
           still: (w) => walkerStill(walkerTimes, w.id),
         },
       );
+      streaks = createWaterStreaks({ engine, scene, air, ahead, aheadUnits: SHADE_AHEAD_UNITS, low }, ground);
       people.setHour(shownHour);
       people.setInside(whereNow);
       people.setNudge((key, yaw, out) => nudgeOf(react, key, yaw, out));
@@ -1072,6 +1077,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       setIndoorLife(null);
       people?.dispose();
       people = null;
+      streaks?.dispose();
+      streaks = null;
       inside?.dispose();
       inside = null;
       whereNow = 0;

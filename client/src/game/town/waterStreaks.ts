@@ -1,0 +1,266 @@
+/**
+ * The light on the water, as the game's own. The engine's water takes no light of the town's lamps, so the town lays its own: one streak sheet for each quay, pier and
+ * front street lamp and for each lit venue front on the front street, drawn on the water toward the eye, each frame.
+ *
+ * Where a lamp's light reaches the eye over still water is the mirror image of the lamp: the line from the eye to the lamp's reflection (the lamp as far under the water as
+ * it stands over it) crosses the water at `e / (e + H)` of the way from the eye to the lamp, `e` the eye's height and `H` the lamp's over the water. The ripples spread it
+ * toward the lamp's foot, so the streak is the stretch of water from that point to the foot, widest for a front (a lit wall is a long lamp). Wind and chop break it into
+ * dashes, which the pixel does (`shaders/waterStreak.wgsl`); this file lays the sheets.
+ *
+ * - **Pure side.** `streakSources` says what throws a streak (from the town's lamps and its shops' pools); `streakFloats` writes the instances of the lit ones for an eye
+ *   at an hour: sixteen floats of a matrix and eight of the instance's own data each.
+ * - **One draw.** `createWaterStreaks` is one quad's worth of thin instances, blended over the water: the capacity is the most it ever draws, and what goes to the card each frame is
+ *   the instances shown (96 bytes each).
+ * - **The low tier** draws the lamps' alone, fewer.
+ *
+ * Authored, not researched: the widths, the fade, the ripples.
+ */
+import { addToScene, createMeshFromData, createPbrMaterial, disposeMeshGpu, flushThinInstances, markThinInstancePluginData, removeFromScene, setMeshVisible, setThinInstanceCount, setThinInstances, type EngineContext, type MaterialPlugin, type Mesh, type PbrMaterialProps, type SceneContext } from "@babylonjs/lite";
+import { SEE_THROUGH_ORDER } from "@csarkosh/engine/game/lite/drawOrder";
+import { daylightAt } from "../../look.js";
+import { litShare } from "./hours.js";
+import { poolSites } from "./poolLight.js";
+import { lampSites } from "./props/lamps.js";
+import { SEA, type TownGround } from "./townTypes.js";
+import streakSource from "./shaders/waterStreak.wgsl?raw";
+
+/** What throws a streak: a lamp's lens, or a lit front (a unit's windows). `y` is the height over the water (the sea's level), `code` the lamp's night code or the front's pool code. */
+export type StreakSource = {
+  readonly kind: "lamp" | "front";
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
+  readonly strength: number;
+  readonly code: number;
+  /** Half the sheet's width at its bright end, metres. */
+  readonly half: number;
+};
+
+/** The most sheets drawn at once, and the floats of one: a matrix, then two vec4 of the instance's own (colour and strength; phase, length, half width, a spare). */
+export const STREAK_CAPACITY = 80;
+export const STREAK_DATA = 8;
+export const STREAK_FLOATS = 16 + STREAK_DATA;
+/** The sheet lies this far over the water, metres, and is drawn ahead of it in depth besides. */
+export const STREAK_RISE = 0.05;
+/** The farthest lamp whose streak is laid, metres from the eye, and where it starts to fade. */
+const REACH = 300;
+const FADE_FROM = 200;
+/** A streak is not laid when the eye is nearer than this to its lamp, or when its length is under this. */
+const NEAR = 5;
+const SHORTEST = 1.5;
+const LONGEST = 70;
+/** How far from the quay a lamp may stand to throw a streak: the front street's and the quay's, not the town's. */
+const QUAY_REACH = 40;
+/** How wide a lamp's streak is, and how much wider a lit front's, at the bright end. */
+const LAMP_HALF = 0.7;
+const FRONT_HALF_MAX = 5;
+/** The light of a front, against a lamp's. */
+const FRONT_STRENGTH = 0.55;
+const FRONT_COLOUR: readonly [number, number, number] = [1, 0.8, 0.52];
+
+const cache = new WeakMap<TownGround, readonly StreakSource[]>();
+
+/** How far (x, z) is from the quay's line, metres, or infinity where the town has none. */
+function quayDistance(g: TownGround, x: number, z: number): number {
+  const q = g.plan.quays[0];
+  if (q === undefined) return Infinity;
+  const ax = g.anchor.x + q.a.x;
+  const az = g.anchor.z + q.a.z;
+  const bx = g.anchor.x + q.b.x;
+  const bz = g.anchor.z + q.b.z;
+  const dx = bx - ax;
+  const dz = bz - az;
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / Math.max(1e-9, dx * dx + dz * dz)));
+  return Math.sqrt((x - ax - dx * t) * (x - ax - dx * t) + (z - az - dz * t) * (z - az - dz * t));
+}
+
+/** Every lamp of the quay, the piers and the front street, and every lit front on it: the town's, once. */
+export function streakSources(g: TownGround): readonly StreakSource[] {
+  const hit = cache.get(g);
+  if (hit !== undefined) return hit;
+  const out: StreakSource[] = [];
+  for (const l of lampSites(g)) {
+    if (l.kind !== "quay" && l.kind !== "pier" && l.kind !== "street") continue;
+    if (l.kind === "street" && quayDistance(g, l.x, l.z) > QUAY_REACH) continue;
+    if (l.kind !== "street" && quayDistance(g, l.x, l.z) > 260) continue;
+    out.push({ kind: "lamp", x: l.x, y: l.y - SEA, z: l.z, r: l.r, g: l.g, b: l.b, strength: l.strength, code: l.code, half: LAMP_HALF });
+  }
+  for (const p of poolSites(g)) {
+    // The venues on the front street: the units whose front stands within the quay's reach.
+    if (quayDistance(g, p.x, p.z) > QUAY_REACH) continue;
+    out.push({ kind: "front", x: p.x, y: p.y + p.windowHeight - SEA, z: p.z, r: FRONT_COLOUR[0], g: FRONT_COLOUR[1], b: FRONT_COLOUR[2], strength: FRONT_STRENGTH, code: p.code, half: Math.min(FRONT_HALF_MAX, p.halfAlong + 0.6) });
+  }
+  cache.set(g, out);
+  return out;
+}
+
+const smooth = (a: number, b: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * Writes the instances of the lit sources for an eye at (`eye`) at `hour` into `matrices` and `data`, at most `max`, nearest first, and returns how many. A sheet is the stretch of
+ * water from the lamp's mirror image's crossing to the lamp's foot; `gain` is what a glow is multiplied by to show as bright as it is to the eye in the grade (`look.ts`, `litGainAt`).
+ */
+export function streakFloats(sources: readonly StreakSource[], eye: { readonly x: number; readonly y: number; readonly z: number }, hour: number, matrices: Float32Array, data: Float32Array, max: number, gain = 1, seconds = 0): number {
+  const day = daylightAt(hour);
+  if (day >= 1) return 0;
+  const cap = Math.min(max, Math.floor(matrices.length / 16), Math.floor(data.length / STREAK_DATA));
+  type Lit = { s: StreakSource; d: number; share: number };
+  const lit: Lit[] = [];
+  for (const s of sources) {
+    const dx = eye.x - s.x;
+    const dz = eye.z - s.z;
+    const d = Math.sqrt(dx * dx + dz * dz);
+    if (d < NEAR || d >= REACH) continue;
+    const share = litShare(s.code, hour, day);
+    if (share <= 0.01) continue;
+    lit.push({ s, d, share });
+  }
+  lit.sort((a, b) => a.d - b.d);
+  const e = Math.max(0.3, eye.y - SEA);
+  let n = 0;
+  for (const { s, d, share } of lit) {
+    if (n >= cap) break;
+    const length = Math.min(LONGEST, (d * s.y) / (e + s.y));
+    if (length < SHORTEST) continue;
+    const ux = (eye.x - s.x) / d;
+    const uz = (eye.z - s.z) / d;
+    // Across the sheet: the eye's right. The bright end is the mirror image's crossing, `length` from the foot toward the eye; the sheet runs from it to the foot.
+    const px = s.x + ux * length;
+    const pz = s.z + uz * length;
+    // A mirror seen low is brighter than one seen steeply, and a far one fades out.
+    const grazing = 1 / (1 + (10 * e) / d);
+    const intensity = s.strength * share * (0.3 + 0.7 * grazing) * (1 - smooth(FADE_FROM, REACH, d)) * gain;
+    const half = s.half * (1 + 0.5 * Math.min(1, length / 40));
+    const m = n * 16;
+    matrices[m] = -uz * half;
+    matrices[m + 1] = 0;
+    matrices[m + 2] = ux * half;
+    matrices[m + 3] = 0;
+    matrices[m + 4] = 0;
+    matrices[m + 5] = 1;
+    matrices[m + 6] = 0;
+    matrices[m + 7] = 0;
+    matrices[m + 8] = -ux * length;
+    matrices[m + 9] = 0;
+    matrices[m + 10] = -uz * length;
+    matrices[m + 11] = 0;
+    matrices[m + 12] = px;
+    matrices[m + 13] = SEA + STREAK_RISE;
+    matrices[m + 14] = pz;
+    matrices[m + 15] = 1;
+    const k = n * STREAK_DATA;
+    data[k] = s.r * intensity;
+    data[k + 1] = s.g * intensity;
+    data[k + 2] = s.b * intensity;
+    data[k + 3] = Math.max(1e-4, Math.min(1, 0.9 * Math.min(1, intensity)));
+    data[k + 4] = seconds * 1.3 + s.x * 0.37;
+    data[k + 5] = length;
+    data[k + 6] = half;
+    data[k + 7] = (Math.abs(s.x * 13 + s.z * 7) % 97) + 1;
+    n++;
+  }
+  return n;
+}
+
+const SECTIONS = streakSource.replace(/\/\*[\s\S]*?\*\//g, "").split("-----");
+const ALPHA_CODE = (SECTIONS[0] as string).replace(/\s*\n\s*/g, "").trim();
+const COLOUR_CODE = (SECTIONS[1] as string).replace(/\s*\n\s*/g, "").trim();
+
+/** The plugin: the alpha from where the pixel is on the sheet (`shaders/waterStreak.wgsl`), the colour the instance's own. */
+export function waterStreakPlugin(): MaterialPlugin {
+  return {
+    name: "WaterStreak",
+    priority: 200,
+    getCustomCode: (stage) =>
+      stage === "fragment"
+        ? { CUSTOM_FRAGMENT_BEFORE_LIGHTS: ALPHA_CODE, CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION: COLOUR_CODE }
+        : { CUSTOM_VERTEX_MAIN_END: "out.vStreak=vec4<f32>(position.x,position.z,streakB.y,streakB.x);out.vStreakA=streakA;out.vStreakB=streakB;" },
+    getInstanceAttributes: () => [
+      { name: "streakA", type: "vec4<f32>", format: "float32x4" as const, stride: STREAK_DATA * 4, offset: 0 },
+      { name: "streakB", type: "vec4<f32>", format: "float32x4" as const, stride: STREAK_DATA * 4, offset: 16 },
+    ],
+    getVaryings: () => [{ name: "vStreak", type: "vec4<f32>" }, { name: "vStreakA", type: "vec4<f32>" }, { name: "vStreakB", type: "vec4<f32>" }],
+  };
+}
+
+export type WaterStreaksHost = {
+  readonly engine: EngineContext;
+  readonly scene: SceneContext;
+  readonly air: () => MaterialPlugin;
+  /** The depth plugin that draws a mesh a little ahead of where it stands, and how far. */
+  readonly ahead: (units: number, slope?: number) => MaterialPlugin;
+  readonly aheadUnits: number;
+  readonly low: boolean;
+};
+
+export type WaterStreaks = {
+  /** Lays the streaks for an eye at `hour`; `gain` is `litGainAt`'s, `seconds` the clock the ripples move by. */
+  frame(x: number, y: number, z: number, hour: number, gain: number, seconds: number): void;
+  /** How many sheets are drawn now. */
+  readonly shown: number;
+  dispose(): void;
+};
+
+/** The draw's place among the see-through ones: over the estuary's ribbon (`RIVER_ORDER` of the engine, one past the water's), never written to depth. */
+export const STREAK_ORDER = SEE_THROUGH_ORDER.water + 1.25;
+/** The low tier's sheets: the lamps' alone, the nearest of them. */
+export const LOW_STREAKS = 16;
+
+/** The one draw for every streak, made when the first is shown. */
+export function createWaterStreaks(host: WaterStreaksHost, ground: TownGround): WaterStreaks {
+  const all = streakSources(ground);
+  const sources = host.low ? all.filter((s) => s.kind === "lamp") : all;
+  const capacity = host.low ? LOW_STREAKS : STREAK_CAPACITY;
+  const matrices = new Float32Array(capacity * 16);
+  const data = new Float32Array(capacity * STREAK_DATA);
+  let mesh: Mesh | null = null;
+  let shown = 0;
+  let disposed = false;
+  const made = (): Mesh => {
+    if (mesh !== null) return mesh;
+    // A unit quad on the water: across -1 to 1, along 0 to 1.
+    const m: Mesh = createMeshFromData(host.engine, "water_streaks", new Float32Array([-1, 0, 0, 1, 0, 0, 1, 0, 1, -1, 0, 1]), new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0]), new Uint32Array([0, 2, 1, 0, 3, 2]), new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]));
+    const material: PbrMaterialProps = createPbrMaterial({ baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 1, alphaBlend: true, doubleSided: true, usePhysicalLightFalloff: true });
+    material.plugins = [waterStreakPlugin(), host.ahead(host.aheadUnits, 0), host.air()];
+    m.material = material;
+    m.renderOrder = STREAK_ORDER;
+    setThinInstances(m, matrices, capacity);
+    if (m.thinInstances !== undefined && m.thinInstances !== null) m.thinInstances.pluginData = data;
+    setThinInstanceCount(m, 0);
+    setMeshVisible(m, false);
+    addToScene(host.scene, m);
+    mesh = m;
+    return m;
+  };
+  return {
+    frame(x, y, z, hour, gain, seconds) {
+      if (disposed || sources.length === 0) return;
+      const n = streakFloats(sources, { x, y, z }, hour, matrices, data, capacity, gain, seconds);
+      if (n === 0 && shown === 0) return;
+      const m = made();
+      if (n > 0) {
+        flushThinInstances(m, 0, n);
+        markThinInstancePluginData(m, 0, n * STREAK_DATA);
+      }
+      if (n !== shown) setThinInstanceCount(m, n);
+      if ((n > 0) !== (shown > 0)) setMeshVisible(m, n > 0);
+      shown = n;
+    },
+    get shown() {
+      return shown;
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      if (mesh === null) return;
+      removeFromScene(host.scene, mesh);
+      disposeMeshGpu(mesh);
+    },
+  };
+}

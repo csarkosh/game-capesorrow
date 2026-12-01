@@ -25,6 +25,8 @@ import { boatsGeometry, fixturesGeometry, lightGeometry, millGeometry, pilingGeo
 import { MeshBuilder, type MeshArrays } from "./meshBuilder.js";
 import { deckGeometryAll, railGeometry, wharfGeometry } from "./pileGeometry.js";
 import { quayGeometry } from "./quayGeometry.js";
+import { festoonGeometry } from "./festoonGeometry.js";
+import { poolGeometry } from "./poolLight.js";
 import { roadGeometry } from "./roadGeometry.js";
 import { spurGeometry } from "./spurGeometry.js";
 import { stairGeometry } from "./stairGeometry.js";
@@ -137,6 +139,8 @@ export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; 
   terminalGeometry(g, sinks.solid);
   fixturesGeometry(g, sinks.solid);
   lightGeometry(g, sinks.solid);
+  // The strings of bulbs between the quay's lamp posts and the public pier's (`festoonGeometry.ts`).
+  festoonGeometry(g, sinks.solid, detail);
   yield;
 
   yield* propsGeometry(g, { solid: sinks.solid, glass: sinks.glass, flat: sinks.flat, ...(detail === "low" ? {} : { shade: sinks.shade }) }, detail, sliceDue);
@@ -152,6 +156,9 @@ export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; 
     buildingGeometry(g, b, roles.get(b.id) ?? null, sinks.solid, detail, extras);
     if (sliceDue()) yield;
   }
+  yield;
+  // The light of each open shop on its sidewalk, after the dark at the walls' feet in the same layer, which each pool lies over (`poolLight.ts`).
+  poolGeometry(g, sinks.shade, detail);
   yield;
   // The tufts that grow in the street's seams and at the feet of walls and posts (`growth.ts`); after the houses, whose doors and walls it reads (`houseSeam.ts`).
   seamGround(g, sinks.flat, detail);
