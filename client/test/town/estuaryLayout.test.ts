@@ -633,7 +633,10 @@ describe("the quays and the working waterfront this stage keeps", () => {
       const { zones } = realZones(seed);
       expect.soft(plan.quays[0], `seed ${seed}`).toBe(plan.quay);
       const axis = site.estuary!.axisZ;
-      const term = plan.blocks.filter((b) => b.district === "waterfront");
+      // (The passenger depot's block, on the cove strip beside the main line, is a block of the same district: it is the depot's lot alone, and is not the terminal's.)
+      const depot = plan.landmarks.find((l) => l.role === "depot");
+      const depotBlock = depot === undefined ? -1 : plan.lots[plan.buildings[depot.building]!.lot]!.block;
+      const term = plan.blocks.filter((b) => b.district === "waterfront" && b.id !== depotBlock);
       const mill = plan.blocks.filter((b) => b.district === "mill");
       expect.soft(term.length, `seed ${seed} terminal`).toBe(zones.terminalOption === "estuary" && zones.terminal.valid ? 1 : 0);
       expect.soft(mill.length, `seed ${seed} mill`).toBe(zones.mill === null ? 0 : 1);
@@ -642,7 +645,7 @@ describe("the quays and the working waterfront this stage keeps", () => {
         expect.soft(plan.quays.length, `seed ${seed}`).toBe(2);
         expect.soft(plan.quays[1]!.a, `seed ${seed}`).toEqual(zones.terminal.berth.a);
       }
-      expect.soft(plan.rail.spurs, `seed ${seed}: the spur is the rail stage's`).toHaveLength(0);
+      expect.soft(plan.rail.spurs.length === 1, `seed ${seed}: the spur is there where the history has a railroad`).toBe(plan.history.railroad !== null);
     }
   });
 });

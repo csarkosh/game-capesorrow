@@ -36,7 +36,7 @@ import { roofGear, roofSlopeDecals } from "./roofTone.js";
 import { lotDepthOut, partsGeometry, porticoAt, wallMatOf } from "./buildingParts.js";
 import { signsGeometry } from "./shopSigns.js";
 import {
-  FLAG_POLE, FLAG_RED, ROOF_METAL, ROOF_SHINGLE, ROOF_TAR, STONE_TRIM, vary, wallColour,
+  FLAG_POLE, FLAG_RED, ROOF_METAL, ROOF_SHINGLE, ROOF_TAR, STONE_TRIM, TIMBER_WEATHERED, vary, wallColour,
 } from "./palette.js";
 import type { BuildingExtras, Detail, Sink, TownGround } from "./townTypes.js";
 
@@ -550,6 +550,27 @@ function landmarkTouch(
       // The spire's underside, which its eave shows.
       out.poly(ring, [0, -1, 0], scaled(ROOF_SHINGLE, 0.6), "painted");
     });
+  } else if (role === "depot") {
+    // A platform along the front (the track's side) and a wide eave over it on posts, which the depot's roof carries out: the passenger depot of a railroad that came to a small town. The platform's edge stands 3.3 m from the track's centre.
+    const len = w.length;
+    const out2 = 3.0;
+    const pcx = mid[0] + w.nx * (out2 / 2 + 0.05);
+    const pcz = mid[1] + w.nz * (out2 / 2 + 0.05);
+    let base = Infinity;
+    for (const s of [-len / 2, len / 2]) for (const d of [0, out2]) base = Math.min(base, g.heightAt(mid[0] + tx * s + w.nx * d, mid[1] + tz * s + w.nz * d));
+    const deck = floorY - 0.12;
+    withMat("wood", () => out.box(pcx, pcz, base - 0.2, tx, tz, len / 2 + 0.9, out2 / 2 + 0.05, deck - base + 0.2, TIMBER_WEATHERED, scaled(TIMBER_WEATHERED, 0.7)));
+    const eaveY = floorY + 3.3;
+    const ecx = mid[0] + w.nx * 1.7;
+    const ecz = mid[1] + w.nz * 1.7;
+    withMat("painted", () => out.box(ecx, ecz, eaveY, tx, tz, len / 2 + 0.9, 1.75, 0.16, scaled(ROOF_SHINGLE, 1.3), scaled(ROOF_SHINGLE, 0.9)));
+    const posts = Math.max(2, Math.round(len / 5.2));
+    for (let k = 0; k <= posts; k++) {
+      const s = -len / 2 + 0.6 + ((len - 1.2) * k) / posts;
+      const px = mid[0] + tx * s + w.nx * 3.15;
+      const pz = mid[1] + tz * s + w.nz * 3.15;
+      withMat("wood", () => out.box(px, pz, deck, tx, tz, 0.07, 0.07, eaveY - deck, TIMBER_WEATHERED, TIMBER_WEATHERED));
+    }
   } else if (role === "mill") {
     // A smokestack at one end.
     const x = f.cx + e1[0] * L * 0.6;

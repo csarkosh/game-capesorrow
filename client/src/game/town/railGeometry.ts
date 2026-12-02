@@ -24,6 +24,7 @@ import { alongSurface, bedGrid, railSpecs, spill, stretchAt, texBox, tieAt, weed
 import { groundFrame, type Surface, type WearKind } from "./townSurface.js";
 import { RAIL_BED_HALF, RAIL_GAUGE } from "../../sim/town/rail.js";
 import { RAIL_BENCH_HALF } from "../../sim/town/railGround.js";
+import { inSwing, swingSpan, type Swing } from "./swingGeometry.js";
 import type { RailCrossing } from "../../sim/town/railCrossings.js";
 import { RAIL_CROSSBUCK, RAIL_STOP_LINE } from "../../sim/town/junctions.js";
 import { TRESTLE_END, TRESTLE_HALF } from "../../sim/town/railDeck.js";
@@ -83,6 +84,8 @@ export type RailWorld = {
   spans(z0: number, z1: number): readonly RailSpan[];
   /** The poles with z in [z0, z1). */
   poles(z0: number, z1: number): readonly Pole[];
+  /** The swing span of the trestle over the estuary's channel, or none (`swingGeometry.ts`). */
+  readonly swing?: Swing | null;
 };
 
 /** The line's frame at a z: its centre, the grade there, and the unit normal across it (toward +x). */
@@ -284,6 +287,7 @@ export function* railCell(w: RailWorld, k: number, lod: RailLod): Slices<RailCel
     if (lod !== 2) railPair(solid, tf, look, lod);
     trestle(w, solid, tf, lod);
   }
+  swingSpan(w, frameAt, solid, z0, z1, lod);
   yield;
 
   // Ties, every `TIE_PITCH` m: near cells only, off the crossings' panels.
@@ -327,7 +331,7 @@ export function* railCell(w: RailWorld, k: number, lod: RailLod): Slices<RailCel
  * A trestle over a run of frames (the main line's, or the spur's): its bents of piles every `TRESTLE_BENT` m, the planked deck, the stringers,
  * its ties and its guard rails. `heightAt` is the ground the piles stand on.
  */
-export function trestleOver(heightAt: (x: number, z: number) => number, b: MeshBuilder, frames: readonly Frame[], lod: RailLod, firstBent = 0, look: Look = { seed: 0, spur: false }): void {
+export function trestleOver(heightAt: (x: number, z: number) => number, b: MeshBuilder, frames: readonly Frame[], lod: RailLod, firstBent = 0, look: Look = { seed: 0, spur: false }, skipBent?: (z: number) => boolean): void {
   if (frames.length < 2) return;
   const timber = (tint: Rgb, wear: number | ((p: Vec3) => number), kind: WearKind = "grime", streaks = false): SurfaceSpec => ({ layer: "planks_weathered", tint, wear, wearKind: kind, streaks, wear2: 0.12, wearKind2: "moss" });
   // The planked deck and the stringers under it, swept along the frames: boards that run along the deck, worn grey in the wheel-less middle and dark at the edges.
@@ -357,6 +361,8 @@ export function trestleOver(heightAt: (x: number, z: number) => number, b: MeshB
   const nb = Math.max(1, Math.floor(length / TRESTLE_BENT));
   for (let i = firstBent; i <= nb; i++) {
     const f = frameAlong(frames, (length * i) / nb);
+    // (Under a swing span there are no bents: it rests on its pivot pier and the rest piers.)
+    if (skipBent !== undefined && skipBent(f.z)) continue;
     const capBottom = f.g - 0.55;
     const stain = (p: Vec3): number => 0.2 + 0.7 * clamp01(1 - (capBottom - p[1]) / 0.6) + (p[1] > capBottom ? 0.2 : 0);
     withMat("wood", () => texBox(b, f.x, f.z, capBottom, f.nx, f.nz, 1.55, 0.14, 0.25, timber([0.95, 0.85, 0.75], 0.45, "grime", true), false, PILE, true));
@@ -377,19 +383,29 @@ export function trestleOver(heightAt: (x: number, z: number) => number, b: MeshB
 }
 
 function trestle(w: RailWorld, b: MeshBuilder, frames: readonly Frame[], lod: RailLod): void {
-  trestleOver(w.heightAt, b, frames, lod, 0, { seed: w.seed, spur: false });
+  trestleOver(w.heightAt, b, frames, lod, 0, { seed: w.seed, spur: false }, w.swing === null || w.swing === undefined ? undefined : (z) => inSwing(w.swing, z));
 }
 
 /** A crossing: the roadway carried over the rails on a panel flush with their heads, crossbucks on posts each side, and a stop line on the highway side. */
 function crossing(w: RailWorld, solid: MeshBuilder, flat: MeshBuilder, c: RailCrossing, lod: RailLod): void {
-  const f = frameAt(w, c.z);
+  crossingOn({ gradeAt: (_x, z) => w.gradeAt(z), heightAt: w.heightAt }, frameAt(w, c.z), solid, flat, c, lod, {});
+}
+
+/** The ground a crossing is laid on: the bed's height under a point of the street (the grade line, or the spur's graded bench) and the ground's own. */
+export type CrossingEnv = { gradeAt(x: number, z: number): number; heightAt(x: number, z: number): number };
+/** A crossing of a street with the town's spur or of the coast highway with it: `flush` carries the rails in the paving (the panels lie between and beside them, with a flangeway), `flashers` puts a pair of red lamps over each crossbuck. */
+export type CrossingOptions = { readonly flush?: boolean; readonly flashers?: boolean };
+
+/** A crossing laid on a frame of the line: the main line's, or the spur's. */
+export function crossingOn(env: CrossingEnv, f: Frame, solid: MeshBuilder, flat: MeshBuilder, c: RailCrossing, lod: RailLod, opt: CrossingOptions): void {
   const D: [number, number] = [c.dx, c.dz];
   const L: [number, number] = [-c.dz, c.dx];
   const N: [number, number] = [f.nx, f.nz];
   const DN = D[0] * N[0] + D[1] * N[1];
   const LN = L[0] * N[0] + L[1] * N[1];
   if (Math.abs(DN) < 0.15) return;
-  const hw = c.width / 2;
+  // (A flush crossing is of the coast highway, whose paved bed is 11 m wide whatever the right of way the plan keeps.)
+  const hw = opt.flush ? 5.6 : c.width / 2;
   // A point of the street at a lateral `lat` from its middle and at the distance `n` across the line.
   const at = (lat: number, n: number): [number, number] => {
     const s = (n - lat * LN) / DN;
@@ -408,49 +424,88 @@ function crossing(w: RailWorld, solid: MeshBuilder, flat: MeshBuilder, c: RailCr
   const spec: SurfaceSpec = c.paved
     ? { layer: "asphalt", tint: [1.1, 1.08, 1.05], wear: worn, wearKind: "grime", wear2: 0.18, wearKind2: "grime" }
     : { layer: "planks_weathered", tint: [1.05, 0.95, 0.85], wear: worn, wearKind: "grime", wear2: 0.12, wearKind2: "moss" };
-  // The panel: a grid of the roadway's width in five columns and four rows (the ramps, the flat, the ramps), so the wear can be said at its edges.
   const lats = [-hw, -hw * 0.6, 0, hw * 0.6, hw];
-  const grid: Vec3[][] = rails.map((n, i) => lats.map((lat): Vec3 => {
-    const p = at(lat, n);
-    return [p[0], w.gradeAt(p[1]) + (rises[i] as number), p[1]];
-  }));
-  solid.grid(grid, [c.x, f.g - 3, c.z], {
-    colour: (_i, j) => (j === 0 || j === 4 ? scaled(plank, 0.8) : plank),
-    layer: spec.layer,
-    tint: () => spec.tint as Rgb,
-    uv: (i, j) => {
-      const p = (grid[i] as Vec3[])[j] as Vec3;
-      return [p[0] * along[0] + p[2] * along[2], p[0] * f.nx + p[2] * f.nz];
-    },
-    wear: (i, j) => [worn((grid[i] as Vec3[])[j] as Vec3) + (i === 0 || i === 3 ? 0.1 : 0), "grime"],
-    wear2: () => [spec.wear2 as number, spec.wearKind2 as WearKind],
-  });
-  // The panel's two edges: a skirt down to the bench, so no light shows under a ramp.
-  for (const lat of [-hw, hw]) {
-    const a = at(lat, -PANEL_RAMP);
-    const m1 = at(lat, -PANEL_FLAT);
-    const m2 = at(lat, PANEL_FLAT);
-    const bz = at(lat, PANEL_RAMP);
-    const pts = [a, m1, m2, bz];
-    const hs = [PANEL_FOOT, PANEL_TOP, PANEL_TOP, PANEL_FOOT];
-    for (let i = 0; i < 3; i++) {
-      const p = pts[i] as [number, number];
-      const q = pts[i + 1] as [number, number];
-      const gp = w.gradeAt(p[1]);
-      const gq = w.gradeAt(q[1]);
-      const corners: Vec3[] = [[p[0], gp - 0.05, p[1]], [q[0], gq - 0.05, q[1]], [q[0], gq + (hs[i + 1] as number), q[1]], [p[0], gp + (hs[i] as number), p[1]]];
-      solid.poly(corners, [L[0] * Math.sign(lat), 0, L[1] * Math.sign(lat)], colour, alongSurface({ layer: c.paved ? "asphalt" : "planks_weathered", tint: [0.8, 0.78, 0.74], wear: 0.3, wearKind: "grime" }, corners[0] as Vec3, corners[1] as Vec3, corners[3] as Vec3));
+  if (opt.flush) {
+    // Flush: the rails lie in the paving. Between them and a rail's width beyond each lies a panel (rubber or timber, as the street is paved or not) a hand's width from the rail's head, so that the flange's way stays open; the way is a dark strip
+    // a hand wide beside each head. The panels end at the street's edge, across the track.
+    const half = RAIL_GAUGE / 2;
+    const HEAD = 0.035;
+    const FLANGE = 0.055;
+    const strips: [number, number][] = [[-half - 0.62, -half - FLANGE], [-half + FLANGE + 0.07, half - FLANGE - 0.07], [half + FLANGE, half + 0.62]];
+    const top = (p: [number, number]): number => env.gradeAt(p[0], p[1]) + HEAD - 0.006;
+    for (const [n0, n1] of strips) {
+      const g2: Vec3[][] = [n0, n1].map((n) => lats.map((lat): Vec3 => {
+        const p = at(lat, n);
+        return [p[0], top(p), p[1]];
+      }));
+      solid.grid(g2, [c.x, f.g - 3, c.z], {
+        colour: (_i, j) => (j === 0 || j === 4 ? scaled(plank, 0.8) : plank),
+        layer: spec.layer,
+        tint: () => spec.tint as Rgb,
+        uv: (i, j) => {
+          const q = (g2[i] as Vec3[])[j] as Vec3;
+          return [q[0] * along[0] + q[2] * along[2], q[0] * f.nx + q[2] * f.nz];
+        },
+        wear: (i, j) => [worn((g2[i] as Vec3[])[j] as Vec3), "grime"],
+        wear2: () => [spec.wear2 as number, spec.wearKind2 as WearKind],
+      });
+    }
+    // The flangeways: dark, a finger under the panels.
+    for (const side of [-1, 1]) {
+      const n0 = side * (half + 0.035 + 0.004);
+      const n1 = side * (half + FLANGE - 0.004);
+      const q = (lat: number, n: number): Vec3 => {
+        const p = at(lat, n);
+        return [p[0], env.gradeAt(p[0], p[1]) + HEAD - 0.03, p[1]];
+      };
+      const nn0 = Math.min(n0, n1);
+      const nn1 = Math.max(n0, n1);
+      solid.quad(q(-hw, nn0), q(hw, nn0), q(hw, nn1), q(-hw, nn1), [0, 1, 0], [0.04, 0.04, 0.04], "painted");
+    }
+  } else {
+    // The panel: a grid of the roadway's width in five columns and four rows (the ramps, the flat, the ramps), so the wear can be said at its edges.
+    const grid: Vec3[][] = rails.map((n, i) => lats.map((lat): Vec3 => {
+      const p = at(lat, n);
+      return [p[0], env.gradeAt(p[0], p[1]) + (rises[i] as number), p[1]];
+    }));
+    solid.grid(grid, [c.x, f.g - 3, c.z], {
+      colour: (_i, j) => (j === 0 || j === 4 ? scaled(plank, 0.8) : plank),
+      layer: spec.layer,
+      tint: () => spec.tint as Rgb,
+      uv: (i, j) => {
+        const p = (grid[i] as Vec3[])[j] as Vec3;
+        return [p[0] * along[0] + p[2] * along[2], p[0] * f.nx + p[2] * f.nz];
+      },
+      wear: (i, j) => [worn((grid[i] as Vec3[])[j] as Vec3) + (i === 0 || i === 3 ? 0.1 : 0), "grime"],
+      wear2: () => [spec.wear2 as number, spec.wearKind2 as WearKind],
+    });
+    // The panel's two edges: a skirt down to the bench, so no light shows under a ramp.
+    for (const lat of [-hw, hw]) {
+      const a = at(lat, -PANEL_RAMP);
+      const m1 = at(lat, -PANEL_FLAT);
+      const m2 = at(lat, PANEL_FLAT);
+      const bz = at(lat, PANEL_RAMP);
+      const pts = [a, m1, m2, bz];
+      const hs = [PANEL_FOOT, PANEL_TOP, PANEL_TOP, PANEL_FOOT];
+      for (let i = 0; i < 3; i++) {
+        const p = pts[i] as [number, number];
+        const q = pts[i + 1] as [number, number];
+        const gp = env.gradeAt(p[0], p[1]);
+        const gq = env.gradeAt(q[0], q[1]);
+        const corners: Vec3[] = [[p[0], gp - 0.05, p[1]], [q[0], gq - 0.05, q[1]], [q[0], gq + (hs[i + 1] as number), q[1]], [p[0], gp + (hs[i] as number), p[1]]];
+        solid.poly(corners, [L[0] * Math.sign(lat), 0, L[1] * Math.sign(lat)], colour, alongSurface({ layer: c.paved ? "asphalt" : "planks_weathered", tint: [0.8, 0.78, 0.74], wear: 0.3, wearKind: "grime" }, corners[0] as Vec3, corners[1] as Vec3, corners[3] as Vec3));
+      }
     }
   }
   if (lod === 2) return;
   // Crossbucks on posts, on the right of each approach, facing the traffic that comes to them.
   for (const side of [1, -1]) {
     // `side` 1: the highway's side (larger x across the line), whose traffic travels along `D` (seaward); -1 the sea's, travelling the other way.
-    const travel: [number, number] = side === 1 ? D : [-D[0], -D[1]];
+    const travel: [number, number] = (side === 1) === (DN < 0) ? D : [-D[0], -D[1]];
     const rightOf: [number, number] = [travel[1], -travel[0]];
     const lat = (c.roadway / 2 + 0.9) * (rightOf[0] * L[0] + rightOf[1] * L[1]);
     const [px, pz] = at(lat, side * CROSSBUCK_DISTANCE);
-    const foot = w.heightAt(px, pz);
+    const foot = env.heightAt(px, pz);
     withMat("steel", () => solid.box(px, pz, foot - 0.1, 1, 0, 0.05, 0.05, CROSSBUCK_POST + 0.1, PAINT_WHITE, PAINT_WHITE));
     // Two boards crossed, in the plane across the street, facing back along the approach.
     const top = foot + CROSSBUCK_AT;
@@ -466,19 +521,44 @@ function crossing(w: RailWorld, solid: MeshBuilder, flat: MeshBuilder, c: RailCr
       const corner2 = (a: number, bq: number): Vec3 => [px + dir[0] * a + cross[0] * bq + back[0], top + dir[1] * a + cross[1] * bq, pz + dir[2] * a + cross[2] * bq + back[2]];
       solid.quad(corner2(-0.55, -0.07), corner2(0.55, -0.07), corner2(0.55, 0.07), corner2(-0.55, 0.07), [-face[0], 0, -face[2]], scaled(WHITE_SIGN, 0.8), "painted");
     }
+    if (opt.flashers === true) {
+      // Two flasher heads on a bar over the crossbuck, side by side across the street, facing the approach: a dark housing with a red lens (dark, not animated).
+      const barY = top + 0.72;
+      withMat("steel", () => solid.box(px, pz, barY, L[0], L[1], 0.52, 0.02, 0.04, [0.12, 0.12, 0.13], [0.12, 0.12, 0.13]));
+      for (const k of [-1, 1]) {
+        const hx = px + L[0] * 0.3 * k;
+        const hz = pz + L[1] * 0.3 * k;
+        withMat("steel", () => solid.box(hx, hz, barY - 0.13, L[0], L[1], 0.12, 0.09, 0.26, [0.1, 0.1, 0.11], [0.1, 0.1, 0.11]));
+        const lens = (a: number, bq: number): Vec3 => [hx + L[0] * a + face[0] * 0.095, barY + 0.0 + bq, hz + L[1] * a + face[2] * 0.095];
+        solid.quad(lens(-0.075, -0.075), lens(0.075, -0.075), lens(0.075, 0.075), lens(-0.075, 0.075), face, [0.62, 0.05, 0.05], "painted");
+      }
+    }
   }
   // The stop lines, one on each approach, across the lane that comes to the line: at least 15 ft (4.6 m) from the nearest rail (the
   // distances are the junction's own, `sim/town/junctions.ts`, so they agree with the street's markings).
   for (const side of [1, -1]) {
     const rightL = D[1] * L[0] + -D[0] * L[1];
-    const lane = (rightL >= 0 ? 1 : -1) * side;
+    const lane = (rightL >= 0 ? 1 : -1) * side * (DN < 0 ? 1 : -1);
+    const edge = opt.flush ? 3.4 : c.roadway / 2 - 0.1;
+    const up = (p: [number, number]): Vec3 => [p[0], env.heightAt(p[0], p[1]) + 0.135, p[1]];
+    if (opt.flush) {
+      // A skew crossing: the line is square to the street and stands far enough along it that its nearer end is the stop line's distance from the track across it (the junction's own distance, which the plan holds).
+      const s0 = (STOP_LINE_DISTANCE + 0.72 + edge * Math.abs(LN)) / Math.abs(DN);
+      const at2 = (lat: number, s: number): [number, number] => [c.x + L[0] * lat + D[0] * s, c.z + L[1] * lat + D[1] * s];
+      const sg = side * (DN >= 0 ? 1 : -1);
+      const a = at2(lane * 0.15, sg * s0);
+      const bb = at2(lane * edge, sg * s0);
+      const cc = at2(lane * edge, sg * (s0 + 0.6));
+      const d = at2(lane * 0.15, sg * (s0 + 0.6));
+      flat.quad(up(a), up(bb), up(cc), up(d), [0, 1, 0], PAINT_WHITE, "painted");
+      continue;
+    }
     const n0 = side * STOP_LINE_DISTANCE;
     const n1 = n0 + side * 0.6;
     const a = at(lane * 0.15, n0);
-    const bb = at(lane * (c.roadway / 2 - 0.1), n0);
-    const cc = at(lane * (c.roadway / 2 - 0.1), n1);
+    const bb = at(lane * edge, n0);
+    const cc = at(lane * edge, n1);
     const d = at(lane * 0.15, n1);
-    const up = (p: [number, number]): Vec3 => [p[0], w.heightAt(p[0], p[1]) + 0.135, p[1]];
     flat.quad(up(a), up(bb), up(cc), up(d), [0, 1, 0], PAINT_WHITE, "painted");
   }
 }

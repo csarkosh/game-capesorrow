@@ -14,7 +14,7 @@
  */
 import { roadCenterX, roadGradeAt } from "@csarkosh/engine/sim/olympic";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
-import { bedOf, RAIL_HEAD, type BedPin } from "./spurBed.js";
+import { bedOf, RAIL_HEAD, SPUR_FLUSH_HALF, SPUR_PAVING_LIFT, type BedPin } from "./spurBed.js";
 import { railCenterX } from "./rail.js";
 import { DECK_TOP } from "./levels.js";
 import { planFor } from "./planFor.js";
@@ -22,10 +22,7 @@ import { siteFor } from "./siteFor.js";
 
 export { SPUR_CUT, SPUR_EASE, SPUR_EASE_PER_M, SPUR_GRADE, SPUR_SMOOTH } from "./spurBed.js";
 
-/** Where the spur crosses the highway its rails lie in the paving: a point of the track within this far of the highway's centre is held flush (the bed is `RAIL_HEAD` under the paving). The highway's bed is 5.5 m a side, and the shoulder 1 m more. */
-export const SPUR_FLUSH_HALF = 6.5;
-/** The paving's own lift over the grade line, which the rails' heads meet, metres. */
-export const SPUR_PAVING_LIFT = 0.012;
+export { SPUR_FLUSH_HALF, SPUR_PAVING_LIFT } from "./spurBed.js";
 
 export type SpurPoint = { readonly x: number; readonly z: number; readonly s: number; readonly h: number; readonly wet: boolean };
 

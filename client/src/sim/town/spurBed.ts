@@ -28,6 +28,10 @@ export const SPUR_FREE = 100;
 export const SPUR_SMOOTH = 4;
 /** A rail's head stands this far over its bed (`RAIL_TOP` of the drawing): the bed under a flush crossing is this much under the paving. */
 export const RAIL_HEAD = 0.36;
+/** Where the spur crosses the highway its rails lie in the paving: a point of the track within this far of the highway's centre is held (the bed is `RAIL_HEAD` under the paving, less `SPUR_PAVING_LIFT`), metres. The highway's bed is 5.5 m a side and the shoulder 1 m more. */
+export const SPUR_FLUSH_HALF = 6.5;
+/** The rails' heads stand this far over the highway's grade line (a finger over the paving, which lies 1.2 cm over it, so the two are no face in one plane), metres. */
+export const SPUR_PAVING_LIFT = 0.035;
 
 /** A point of the bed held at a height (a crossing of the highway): its index and height. */
 export type BedPin = { readonly i: number; readonly h: number };

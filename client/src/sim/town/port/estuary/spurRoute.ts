@@ -18,7 +18,7 @@ import { DECK_TOP } from "../../levels.js";
 import { RAIL_OFFSET } from "../../rail.js";
 import { roadAt } from "../../shore.js";
 import type { TownSite } from "../../site.js";
-import { RAIL_HEAD, SPUR_GRADE, bedOf, steepest, type BedPin } from "../../spurBed.js";
+import { RAIL_HEAD, SPUR_FLUSH_HALF, SPUR_GRADE, SPUR_PAVING_LIFT, bedOf, steepest, type BedPin } from "../../spurBed.js";
 import type { Block, Spur, Street } from "../../types.js";
 import { densify, leastRadius, relaxed, roundedPath, SPUR_MIN_RADIUS } from "../spur.js";
 import { zoneBand, type EstuaryZones } from "./zones.js";
@@ -187,9 +187,9 @@ function check(inp: SpurRouteIn, pts: readonly Pt[], serves: SpurMode, end: Pt):
   const pins: BedPin[] = [];
   for (let i = 1; i < n; i++) {
     const p = pts[i] as Pt;
-    if (Math.abs(p.x - roadAt(site, p.z)) <= 6.5) {
+    if (Math.abs(p.x - roadAt(site, p.z)) <= SPUR_FLUSH_HALF) {
       const gl = gradeLine(site, p.z);
-      if (gl !== undefined) pins.push({ i, h: gl - RAIL_HEAD + 0.012 });
+      if (gl !== undefined) pins.push({ i, h: gl - RAIL_HEAD + SPUR_PAVING_LIFT });
     }
   }
   const bed = bedOf({ s: ss, wet: pts.map(() => false), ground, g0, deck: DECK_TOP, pins });

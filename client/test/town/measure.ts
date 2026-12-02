@@ -219,7 +219,8 @@ export function extentOfBank(plan: TownPlan, axisZ: number, bank: 1 | -1, grid =
   let z1 = -Infinity;
   let n = 0;
   for (const b of plan.buildings) {
-    if (b.kind === "pier" || (b.centre.z - axisZ) * bank <= 0) continue;
+    // (The passenger depot stands on the cove strip across the highway, beside the main line: not the town's grid.)
+    if (b.kind === "pier" || b.kind === "depot" || (b.centre.z - axisZ) * bank <= 0) continue;
     if (grid && b.lot >= 0 && plan.blocks[plan.lots[b.lot]!.block]!.district === "outskirts") continue;
     n++;
     x0 = Math.min(x0, b.centre.x);

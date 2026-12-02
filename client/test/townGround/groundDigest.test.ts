@@ -234,19 +234,20 @@ function digests(): Record<string, string> {
   return out;
 }
 
+// Taken again at generator 38, made ground 18: the spur's bench and banks are laid on the ground of the worlds that have a spur (1 and 20261121; world 6 has none, and its keys stand), and the plan the town's ground reads has the spur's windows. VERGE_GEN stands at 3 (the strip's and the mask's arithmetic are as they were).
 const PINNED: Record<string, string> = {
-  "hooks:1": "49c07dc2aacb51a9/360000",
-  "hooks:20261121": "a1a5d05fd6aae25a/360000",
+  "hooks:1": "b60d7309b666115f/360000",
+  "hooks:20261121": "7cb756c530449771/360000",
   "hooks:6": "370da5616e6b87fc/360000",
-  "town:1": "66a4650697e056eb/1876578",
-  "town:20261121": "db31fe0fd31fa605/1877358",
+  "town:1": "68f81eeb17549ac1/1876578",
+  "town:20261121": "d1ea4383ccc71c21/1877358",
   "town:6": "43345bb376d4fdae/1876628",
-  "walked:1": "2f9d2fd90c442622/180000",
-  "walked:20261121": "4afb5c1d418f546d/180000",
+  "walked:1": "42a42e0a002fd787/180000",
+  "walked:20261121": "d1b3dc453f4ccbe8/180000",
   "walked:6": "5e291d5a94e97676/180000",
   windows: "89b5a4c96dc02509/800000",
-  "world:1": "d8809fba0fbc073e/240000",
-  "world:20261121": "8b35709a308ad0db/240000",
+  "world:1": "e394f6fba8312af7/240000",
+  "world:20261121": "c244fde085700d77/240000",
   "world:6": "022326009163ed07/240000",
 };
 

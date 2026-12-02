@@ -54,6 +54,7 @@ export const ESTUARY_LAYOUT = {
   DEPOT_DEEP_MIN: 12,
   DEPOT_CLEAR: 5.3,
   DEPOT_SHORE: 12,
+  DEPOT_STREET: 28,
   DEPOT_BUILDABLE: 0.7,
   DEPOT_SLOPE: 0.11,
   CROSS_CLEAR: 7,
@@ -1098,6 +1099,8 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
         const poly = localRect({ o, U, V }, 0, E.DEPOT_LONG, 0, depth);
         const gu = groundUnder(land, poly);
         if (gu.share < E.DEPOT_BUILDABLE || gu.slope > E.DEPOT_SLOPE) continue;
+        // Not a front on a street of the grid (a shop's door opens onto a sidewalk: the strip's streets that cross the highway to the cove are such): it keeps `DEPOT_STREET` m from every street's edge.
+        if (streetsOut.some((st) => (st.kind === "street" || st.kind === "main" || st.kind === "avenue" || st.kind === "route") && edgeDist(poly, st.a, st.b) - st.width / 2 < E.DEPOT_STREET)) continue;
         const cost = over + (d - cs.d0) * 0.002;
         if (best === null || cost < best.cost) best = { z: zlo, cost, depth, f: { o, U, V } };
       }

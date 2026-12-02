@@ -55,12 +55,13 @@ describe("the plan is deterministic", () => {
   // Taken again at 35 (3be8073d, 874d9eeb and 12b4244a were 34's): the downtown's night life moved `uses` (the trade mix of the front street's bays, its units' `onFront`, a fascia on every open unit's front) and `props` (the front street's lamp poles and the thinner parked cars); the plan's own part below stood.
   // Taken again at 36 (967bb496, 3a2f8993 and 45cc7884 were 35's; the second pin below, 8cbc94bf, c1adf398 and 05f4a949): the town is named "Port Ashford" (`TOWN_NAME`), and the history's events, the landmarks named after the town, the signs and the tenants named after it carry the name, the version is part of the plan, and a tenant's name is hashed into its room's furnishing.
   // Taken again at 37 (245678b8, 3f561d63 and f5a85724 were 36's, and the played world's was 83d82f6e before the second pass over a wide room's bare stretches; the second pin below, a250ac6b, c03a3ab0 and 3092972f): the highway strip stands on the junction's pad (its blocks, the company lines that run from the highway to them, the crosswalks across the highway at their junctions, the lamps of the downtown's cross streets), the company's streets keep 26 m from a street that is never cut back, a dock's road is laid from 36 m, and an enclosed budget wood is a block.
+  // Taken again at 38 (98190de3, 2f7050dc and 7cedf5ce were 37's; the second pin below, 24cce3d3, 7ffcd371 and 1043f37c): the town's own track on the estuary (its route, bed and crossings, the highway's among them, the passenger depot's block and lot, the outlying lots kept off the track, and the history's railroad that says how far the spur reached).
   it("pins three plans by digest (a change means raising TOWN_GEN)", () => {
-    expect(TOWN_GEN).toBe(37);
+    expect(TOWN_GEN).toBe(38);
     expect({ 20261121: digest(townFor(20261121).plan), 1: digest(townFor(1).plan), 7: digest(townFor(7).plan) }).toEqual({
-      20261121: "98190de3",
-      1: "2f7050dc",
-      7: "7cedf5ce",
+      20261121: "0cbae4d6",
+      1: "acddd266",
+      7: "3b959622",
     });
   });
 
@@ -71,7 +72,7 @@ describe("the plan is deterministic", () => {
   // themselves, so what they pin now is the plan's own part at 13, and the stages above it still add nothing to it. They were taken again at 28 (a45591cf, 356d199a, e3b7649f were version 27's: the blocks were laid on the river's banks, so the layout, lots and buildings themselves moved; the stages above still add nothing to them). They were taken again at 25 (1ff43796, 81eb4d1e, 1dfcfc61 were version 13's through 24's): the downtown moved the districts, the lots and the buildings, and `places`, which the business stage makes, is taken out with the rest of what it makes. And again at 27 (c59aaf37, 65087d2b, d77b8c21 were version 26's): the town's own place, its blocks, lots and buildings, moved with the site and the old plat's window (the river's mouth is at the cove). And at 26 (337ecf0f, af840590, c66962aa were version 25's; the downtown of 26 keeps the blocks the old plan's shops and dock needed, minus the strip's, and holds more shops): the downtown shrank to what it holds, the highway's strip moved to the town's end, the school and the hospital to the hill, and the buildings are built up; `plan.downtownEdge` is the layout's.
   // Taken again at 34 for worlds 20261121 and 7 (6c931791 and 56c886b7 were 33's; world 1's stood): a crossing of the road inland whose segment is about as long as the pavement has the road's legs, so those worlds' junctions (the played world's 14, Vance Street over Valley Road) have legs they had not, and what the layout made and the junctions are is what these pin.
   it("changes nothing earlier in the plan: with its new fields removed it is what the layout, lots and buildings made", () => {
-    const BEFORE: Record<number, string> = { 20261121: "24cce3d3", 1: "7ffcd371", 7: "1043f37c" };
+    const BEFORE: Record<number, string> = { 20261121: "e443e998", 1: "061a6f5a", 7: "c4ec6ac8" };
     for (const seed of [20261121, 1, 7]) {
       const rest: Record<string, unknown> = { ...townFor(seed).plan };
       delete rest.version;

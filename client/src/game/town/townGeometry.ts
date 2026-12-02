@@ -132,7 +132,7 @@ export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; 
   for (const street of g.plan.streets) if (street.kind === "wharf") wharfGeometry(g, street, sinks.solid);
   deckGeometryAll(g, sinks.solid);
   railGeometry(g, sinks.solid);
-  spurGeometry(g, sinks.solid, detail);
+  spurGeometry(g, sinks.solid, detail, sinks.flat);
   yield;
   boatsGeometry(g, sinks.solid);
   pilingGeometry(g, sinks.solid);

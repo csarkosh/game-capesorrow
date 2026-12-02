@@ -13,7 +13,9 @@
  */
 import { CELL } from "./townGeometry.js";
 import { BALLAST_TOP, BALLAST_TOP_HALF, TIE_PITCH, frameAlong, resample, runLength, type Frame } from "./railConstants.js";
-import { railPair, trestleOver } from "./railGeometry.js";
+import { crossingOn, railPair, trestleOver } from "./railGeometry.js";
+import { crossingsFor } from "../../sim/town/railCrossings.js";
+import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { dipAt, JOINT, bedGrid, jointBars, spill, tieAt, weedsAt, type Look } from "./trackLook.js";
 import { MeshBuilder, scaled, type Rgb } from "./meshBuilder.js";
 import { withMat } from "./materials.js";
@@ -27,6 +29,8 @@ export const STEP = 4;
 export const TURNOUT_LENGTH = 28;
 export const SWITCH_AT = 6;
 export const SWITCH_BESIDE = 2.4;
+/** Within this far of the highway's centre the spur's rails lie in the paving (`railSpur.ts`'s `SPUR_FLUSH_HALF` and the bed's shoulder), metres. */
+const HIGHWAY_WINDOW = 7.5;
 /** How deep the spur's ballast skirt goes under its bed, metres. */
 export const SPUR_SKIRT = 1.6;
 
@@ -100,7 +104,7 @@ function byCell(frames: readonly Frame[]): Frame[][] {
   return out;
 }
 
-export function spurGeometry(g: TownGround, solid: Sink, detail: Detail): void {
+export function spurGeometry(g: TownGround, solid: Sink, detail: Detail, flat?: Sink): void {
   const track = spurOf(g.seed);
   if (track === null) return;
   const { frames: bed, at } = spurFrames(track);
@@ -108,6 +112,8 @@ export function spurGeometry(g: TownGround, solid: Sink, detail: Detail): void {
   // a face a few millimetres from theirs: the bed is lifted so that its top stands `BALLAST_OVER` over the highest flat ground there.
   const frames = bed.map((f, i): Frame => {
     if (onTrestleAt(track, at[i] as number)) return f;
+    // In the highway's bed the rails are flush with the paving: the bed is not lifted over it (`railSpur.ts` pins its height there).
+    if (Math.abs(f.x - roadCenterX(g.seed, f.z)) <= HIGHWAY_WINDOW) return f;
     let need = f.g;
     for (const side of [-BALLAST_TOP_HALF, 0, BALLAST_TOP_HALF]) {
       const ground = g.heightAt(f.x + f.nx * side, f.z + f.nz * side);
@@ -176,6 +182,7 @@ export function spurGeometry(g: TownGround, solid: Sink, detail: Detail): void {
       const n = Math.floor(len / TIE_PITCH);
       for (let j = 0; j < n; j++) {
         const f = frameAlong(part, (j + 0.5) * TIE_PITCH);
+        if (Math.abs(f.x - roadCenterX(g.seed, f.z)) <= HIGHWAY_WINDOW) continue;
         tieAt(b, look, f, true);
         weedsAt(b, look, f, j, true);
         if (j % 8 === 0) spill(b, look, f, j, g.heightAt);
@@ -193,6 +200,29 @@ export function spurGeometry(g: TownGround, solid: Sink, detail: Detail): void {
     });
   }
   turnout(frames, solid);
+  if (flat !== undefined) crossings(g, frames, at, solid, flat, low);
+}
+
+/** The ways that cross the spur, drawn on its frames: each street's panel and crossbucks, and the coast highway's flush crossing with its flashers. */
+function crossings(g: TownGround, frames: readonly Frame[], at: readonly number[], solid: Sink, flat: Sink, low: boolean): void {
+  const env = { gradeAt: (x: number, z: number): number => g.heightAt(x, z), heightAt: (x: number, z: number): number => g.heightAt(x, z) };
+  for (const c of crossingsFor(g.plan, g.seed, g.anchor)) {
+    if (c.line !== "spur") continue;
+    let k = 0;
+    let best = Infinity;
+    for (let i = 0; i < frames.length; i++) {
+      const f = frames[i] as Frame;
+      const d = (f.x - c.x) * (f.x - c.x) + (f.z - c.z) * (f.z - c.z);
+      if (d < best) {
+        best = d;
+        k = i;
+      }
+    }
+    const f = frameAlong(frames, at[k] as number);
+    const onHighway = !c.road && g.plan.streets[c.way]?.kind === "highway";
+    const b = solid(c.x, c.z);
+    crossingOn(env, { ...f, x: c.x, z: c.z }, b, flat(c.x, c.z), c, low ? 1 : 0, onHighway ? { flush: true, flashers: true } : {});
+  }
 }
 
 /** The switch stand at the turnout's heel: a low post with a lever and a target, beside the track on the side away from the spur's curve. */
