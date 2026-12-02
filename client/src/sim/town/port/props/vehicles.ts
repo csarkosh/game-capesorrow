@@ -181,6 +181,7 @@ function curbVehicles(ctx: Context, out: Out): void {
   doorCars(ctx, out);
   curbRows(ctx, out);
   limitRuns(ctx, out);
+  limitQuaySide(ctx, out);
 }
 
 function curbRows(ctx: Context, out: Out): void {
@@ -213,8 +214,6 @@ function curbRows(ctx: Context, out: Out): void {
       const onQuay = isFront && side === quaySide;
       const attract = attraction(ctx, f, side);
       const spans = curbSpans(out, f, side);
-      // The land side's cars, which a car on the quay side keeps clear of along the street (so that a car can pass between the two rows).
-      const across = onQuay ? curbSpans(out, f, (1 - side) as 0 | 1) : [];
       let s = range(rng, 1, 4);
       while (s < f.length - 3) {
         let w = 0;
@@ -253,8 +252,8 @@ function curbRows(ctx: Context, out: Out): void {
           s += range(rng, 4, 8);
           continue;
         }
-        // Not across from the end of a street that comes down to the water, and not alongside a car on the land side.
-        if (onQuay && (ends.some((e) => s < e.s + e.half && s + length > e.s - e.half) || across.some((q) => s < q.s1 + T.QUAY_ACROSS && s + length > q.s0 - T.QUAY_ACROSS))) {
+        // Not across from the end of a street that comes down to the water.
+        if (onQuay && ends.some((e) => s < e.s + e.half && s + length > e.s - e.half)) {
           s += range(rng, 2, 4);
           continue;
         }
@@ -276,6 +275,39 @@ function curbRows(ctx: Context, out: Out): void {
         s += (ok ? length : 0) + (ok ? (chance(rng, T.CLUSTER) ? range(rng, 0.6, 2.4) : range(rng, T.RUN_GAP_AFTER.min, T.RUN_GAP_AFTER.max)) : 2.5);
       }
     }
+  }
+}
+
+/** The quay side of the front street holds at most `T.QUAY_SHARE_MOST` of the land side's cars: where it holds more, every other car of its row is taken away (the chance of a stall already made it a fraction of the land side's). */
+function limitQuaySide(ctx: Context, out: Out): void {
+  const front = frontStreetOf(ctx.plan);
+  if (front === null) return;
+  const f = ctx.frames[front.id];
+  if (f === undefined) return;
+  const qs = quaySideOf(front, ctx.plan.quay.seaward);
+  for (let guard = 0; guard < 60; guard++) {
+    const land = curbSpans(out, f, (1 - qs) as 0 | 1).length;
+    const quay = curbSpans(out, f, qs);
+    if (quay.length <= Math.floor(land * T.QUAY_SHARE_MOST)) return;
+    // The car whose stretch is the one in the middle of the row's densest part goes: the one with the nearest neighbour.
+    let at = 0;
+    let best = Infinity;
+    for (let k = 0; k < quay.length; k++) {
+      const q = quay[k] as { s0: number; s1: number };
+      const prev = k > 0 ? q.s0 - (quay[k - 1] as { s1: number }).s1 : 99;
+      const nextGap = k + 1 < quay.length ? (quay[k + 1] as { s0: number }).s0 - q.s1 : 99;
+      if (Math.min(prev, nextGap) < best) {
+        best = Math.min(prev, nextGap);
+        at = k;
+      }
+    }
+    const target = quay[at] as { s0: number; s1: number };
+    const mid = (target.s0 + target.s1) / 2;
+    const victim = out.vehicles.find((v) => v.spot === "curb" && Math.abs((v.x - f.ax) * f.tx + (v.z - f.az) * f.tz - mid) < 0.05 && (((v.x - f.ax) * f.nx + (v.z - f.az) * f.nz > 0 ? 0 : 1) === qs));
+    if (victim === undefined) return;
+    out.vehicles.splice(out.vehicles.indexOf(victim), 1);
+    const at0 = out.solids.findIndex((b) => Math.abs(b.cx - victim.x) < 1e-9 && Math.abs(b.cz - victim.z) < 1e-9);
+    if (at0 >= 0) out.solids.splice(at0, 1);
   }
 }
 

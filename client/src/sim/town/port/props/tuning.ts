@@ -22,15 +22,16 @@ export const VACANT_FRONT = 0.1;
 export const STALL = { min: 5.6, max: 8.8 };
 /** The most a stall's chance of a car is (it was 0.88: both curbs of every long street nose to tail), the share of that the quay side of the front street has, and the cars in a row (under `RUN_GAP` metres between each) a curb may have at most. */
 export const CURB_CAP = 0.55;
-export const QUAY_SIDE = 0.3;
+export const QUAY_SIDE = 0.6;
+/** The most the quay side of the front street holds, as a share of the land side's cars. */
+export const QUAY_SHARE_MOST = 0.35;
 export const RUN_MAX = 3;
 export const RUN_GAP = 3;
 /** After a car: the share that have another right behind them (a pair or a trio), and where there is none, the gap before the next, and after a run, metres. */
 export const CLUSTER = 0.35;
 export const RUN_GAP_AFTER = { min: 8, max: 20 };
-/** On the quay side of the front street: how far past the roadway of a street that ends on it no car stands, how far along the street from a car on the land side, and the clear width one lane keeps where both sides park, metres. */
+/** On the quay side of the front street: how far past the roadway of a street that ends on it no car stands, and the clear width one lane keeps where both sides park, metres. */
 export const QUAY_END_CLEAR = 3;
-export const QUAY_ACROSS = 6;
 export const TRAFFIC_WIDTH_BOTH = 2.8;
 /** A parked car's gap from the curb's face (the wheels are rarely right at it), metres. */
 export const CURB_GAP = { min: 0.12, max: 0.62 };
