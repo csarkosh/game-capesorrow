@@ -220,7 +220,7 @@ describe("the scene's sound: the tear and the duck", () => {
     expect(r.sources().length).toBe(n);
   });
 
-  it("holds the scene's whole bus (the bus's scene: its own sounds, the motif and the world) at a duck's share at once, gives it back whole, and leaves the sting's cut alone", () => {
+  it("holds the scene's whole bus (the bus's scene: its own sounds, the motif and the world) at a duck's share, its edge eased, gives it back whole, and leaves the sting's cut alone", () => {
     const r = rig();
     r.ctx.now = 2;
     r.api.coldDuck(0.3);
