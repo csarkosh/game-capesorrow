@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { PLAYER_HALF, TICK_DT } from "@csarkosh/engine/sim/constants";
 import { MoveButton, type InputCommand } from "@csarkosh/engine/sim/core";
 import { addPlayer, tickPlayers } from "@csarkosh/engine/sim/tick";
-import { WALK_RULES, type Walker, type WalkWorld } from "../../src/sim.js";
+import { WALK_RULES, createWalkWorld, type Walker, type WalkWorld } from "../../src/sim.js";
 import { townGeometry, townGround } from "../../src/game/town/townGeometry.js";
 import { HULL_RADIUS } from "../../src/sim/town/hull.js";
 import { townConstrain } from "../../src/sim/town/solid.js";
@@ -260,5 +260,23 @@ describe("the town's steps", () => {
     }
     expect(higher).toBeGreaterThan(50);
     expect(planFor(1).buildings.length).toBeGreaterThan(0);
+  });
+
+  it("is the same on every machine, whatever was asked first: a joined player's prediction is the host's own move", () => {
+    const g = stepGround(1);
+    const forward = g.plan.buildings.map((b) => buildingSteps(g, b));
+    const backward = [...g.plan.buildings].reverse().map((b) => buildingSteps(stepGround(1), b)).reverse();
+    expect(backward).toEqual(forward);
+    // The host's world and a client's, walked by the same commands up the same flight.
+    const host = worldFor(1);
+    const client = createWalkWorld(host.forest, false);
+    const st = standsOf(1).filter((q) => q.kind === "porch steps")[0] as Stand;
+    const from = at(st, (st.s0 + st.s1) / 2, endsOf(st)[1] + 0.5);
+    const ends = [host, client].map((world) => {
+      const p = stand(world, from.x, from.z);
+      walk(world, p, -st.w.nx, -st.w.nz, 60);
+      return [p.pos, p.vel, p.grounded];
+    });
+    expect(ends[1]).toEqual(ends[0]);
   });
 });

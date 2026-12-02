@@ -443,6 +443,23 @@ eight passes for two walls meeting. A grid of 16 m cells, built once per world s
 building is a column from the ground to the sky; nothing reads the player's height. Buildings of no lot (the piers and the sheds
 on piles) are not solid.
 
+### How the steps are walked
+
+The steps at the buildings' doors, the houses' porches, the loading docks and the public stairs are sized and placed by the simulation
+(`sim/town/steps/entries.ts`, with the heights a building stands at in `levels.ts` and the plan of a wall's openings by its `profile.ts`), and the
+drawing lays what it answers: what is seen is what is walked on, and a change to a flight is one change. `steps/field.ts` makes them ground for a
+person on foot. Each is a **stand**, a rectangle on a wall's frame whose top is a line out from the wall: level on a landing, a deck or a dock, and
+down a flight a slope along the treads' lips, so a walker neither hops nor catches at a riser and stands within a riser of the tread that is drawn;
+past the lowest tread it runs on into the ground. Beside a side no more than 0.25 m high a skirt runs down to the land; a higher side is a wall to a
+hull whose feet are under it (`constrainSteps`, which `sim.ts` calls before `townConstrain`, so the buildings have the last word), and a hull over a
+stand may walk off its edge and fall. A porch's rail, a closed-in porch, a church's steeple and a public stair's handrails are walls of their own (no
+handrail where it lies over another street). `world.ground` is the ground with the steps (`sim/footGround.ts`); **the car's is without them**
+(`world.carGround`, which `sim.ts` hands the car's rules), so no car climbs a house's steps, and a car still passes over what it passed over.
+The stands of a building are worked out when a walker first comes within a cell of 8 m of them and kept; they are a pure function of the seed, so
+every peer has the same, and `STEP_TUNABLES` is in the level id. A public stair's treads follow the land, each as long as the ground under it keeps
+within a step's rise. Not walked on: fire escapes, and the tsunami refuge's stair (a single steep slab to a platform railed all round), which is solid.
+The town's people walk on the ground without the steps. `test/townWorld/steps.test.ts` walks every flight of three towns with the game's own rules.
+
 ### Where the player starts
 
 The plan's `spawn` is on the street side of the municipal building's door, 2 m out, facing away from the building (`port/landmarks.ts`).
