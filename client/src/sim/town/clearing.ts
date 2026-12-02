@@ -68,9 +68,13 @@ export const CLUTTER_STREET_CLEAR = 0.5;
 export const CLUTTER_RAMP = 2;
 /** The farthest a piece of ground cover stands from its cell's centre (the engine's jitter of its largest cell on the town), metres: the mask is shut over that much more than the clearance. */
 export const CLUTTER_JITTER = 2;
-/** Round a building whose lot is a yard, the mask is shut to this far from the wall (the blades' own half width and lean), and opens over `WALL_RAMP` more. */
+/**
+ * Round a building whose lot is a yard, the mask is shut to this far from the wall (the blades' own half width and lean), and opens over
+ * `WALL_RAMP` more: slowly, so the grass thins toward the wall over most of a metre, where the dark at the wall's foot lies (`footShade.ts`),
+ * and a wall does not stand in a lawn cut square to it.
+ */
 export const WALL_CLEAR = 0.3;
-export const WALL_RAMP = 0.35;
+export const WALL_RAMP = 0.9;
 /** Round what is laid over the ground (a deck, a street end's gravel, a junction's pavement and corners), the mask is shut to this far past its edge and opens over `SLAB_RAMP` more: nothing grows through it. */
 export const SLAB_CLEAR = 0.3;
 export const SLAB_RAMP = 0.35;

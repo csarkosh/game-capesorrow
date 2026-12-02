@@ -10,7 +10,7 @@
  * was before surfaces existed: its vertices carry no layer (`NO_LAYER`) and the renderer draws them as flat colour.
  */
 import { NO_LAYER, layerIndex, townLayer, type LayerName } from "./townLayers.js";
-import { WEAR_KIND_NUMBER, basisOf, tintOf, uvAt, type Cut, type Fx, type Surface, type WearKind } from "./townSurface.js";
+import { WEAR_KIND_NUMBER, basisOf, tintOf, uvAt, type Cut, type Fx, type Shade, type Surface, type WearKind } from "./townSurface.js";
 import { DOOR_ALPHA, KNOCK_ALPHA, paintAlpha } from "./paint.js";
 
 /** True while a thing a car knocks down is being laid (`withKnock`), in whichever builders its pieces land. */
@@ -387,6 +387,18 @@ export class MeshBuilder {
       this.hoursCode = before;
     }
   }
+  /** The shade (`skyShade.ts`) every polygon laid now takes when its surface carries none: what stands in a nook (`withShade`). */
+  private shadeOver: Shade | null = null;
+  /** Runs `fn` with `shade` as the shade of every polygon it lays whose surface has none of its own (a door's leaf and its parts at the back of a recess), and puts back the one before. */
+  withShade<T>(shade: Shade, fn: () => T): T {
+    const before = this.shadeOver;
+    this.shadeOver = shade;
+    try {
+      return fn();
+    } finally {
+      this.shadeOver = before;
+    }
+  }
   /** True while the leaf of a door that can open is being laid (`withLeaf`): its corners carry `DOOR_ALPHA` as their colour's alpha, which the town's vertex stage reads as "turns with the door". */
   private leaf = false;
   /**
@@ -531,6 +543,7 @@ export class MeshBuilder {
       if (mat === null) unnamed.polygons++;
       surface = matSurface(mat ?? FALLBACK, points, [nx, ny, nz], typeof (colour as readonly unknown[])[0] === "number" ? (colour as Rgb) : null);
     }
+    if (this.shadeOver !== null && surface !== undefined && surface.shade === undefined) surface = { ...surface, shade: this.shadeOver };
     // A surface that carries a shade (`skyShade.ts`) is cut along the planes its codes bend at, and each piece laid as a polygon of its own, of the
     // whole polygon's surface (a material's grain runs along the polygon's longest edge, not a piece's). Not a polygon coloured or mapped by
     // the corner: a piece's corners are not the polygon's.
