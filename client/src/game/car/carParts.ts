@@ -37,7 +37,7 @@ import { vehiclePlugin, type VehicleGeom } from "../town/props/vehicleMaterial.j
 import { geometryOf, type VehiclePartsHost } from "../town/props/vehicleParts.js";
 import { ROUGH, SWAY_GROUND, newSway, stepSway, swayMatrix, type Sway } from "./bodySway.js";
 import { surfaceAt } from "../../sim/car/surface.js";
-import { newWheelTrail, stampWheels, type MarkCar, type MarkSink, type WheelTrail } from "./wheelMarks.js";
+import { newWheelTrail, pushBody, stampWheels, type MarkCar, type MarkSink, type WheelTrail } from "./wheelMarks.js";
 import { carPose, halfTurnAboutY, newCarPose, rollAfter, splitWheels, wheelMatrix, type CarPose, type WheelPart } from "./carPose.js";
 
 export const CAR_MODEL = "vehicle.sedan_a";
@@ -346,6 +346,8 @@ export function createCarParts(host: VehiclePartsHost & { groundAt(x: number, z:
     drawn.length = 0;
     posed.length = 0;
     posedIds.length = 0;
+    // The circles the cars' bodies push what grows aside with are set again each frame, for the cars there are.
+    host.marks?.pushNone?.();
     for (const c of cars) {
       let e = entries.get(c.id);
       if (e === undefined) {
@@ -391,6 +393,7 @@ export function createCarParts(host: VehiclePartsHost & { groundAt(x: number, z:
         MARKER.gear = c.gear;
         MARKER.controls = c.controls;
         stampWheels(host.marks, SWAY_GROUND.seed, MARKER, e.trail);
+        pushBody(host.marks, posed.length, MARKER);
       }
       // Every car is posed, whatever the count, for the camera's sake.
       posed.push(e);

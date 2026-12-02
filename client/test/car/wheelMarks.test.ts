@@ -4,7 +4,7 @@ import { surfaceAt } from "../../src/sim/car/surface.js";
 import { WORLD_SEEDS, siteFor } from "../townWorld/world.js";
 import { GRAVEL, OPEN, PAVED, TRACKS } from "../../src/sim/car/types.js";
 import {
-  MARK_JUMP, PRESS_MOST, PRESS_SLOW, TORN_BRAKE, TORN_LOCKED, TORN_SLIDE, TORN_SPIN, TYRE_HALF, newWheelTrail, stampWheels, wheelMark, type MarkCar,
+  BODY_PUSH, BODY_PUSH_REACH, MARK_JUMP, PRESS_MOST, PRESS_SLOW, TORN_BRAKE, TORN_LOCKED, TORN_SLIDE, TORN_SPIN, TYRE_HALF, newWheelTrail, pushBody, stampWheels, wheelMark, type MarkCar,
 } from "../../src/game/car/wheelMarks.js";
 
 const car = (over: Partial<MarkCar> & { throttle?: number; handbrake?: boolean; boost?: boolean } = {}): MarkCar => ({
@@ -107,5 +107,32 @@ describe("a car's wheels stamped on the world", () => {
     stampWheels(sink, seed, car({ x: cx, z, slip: 6 }), trail);
     stampWheels(sink, seed, car({ x: cx, z: z + 0.3, slip: 6 }), trail);
     expect(stamps.length).toBe(0);
+  });
+});
+
+describe("the body pushing what grows aside", () => {
+  it("sets three circles along the car's length for each car, the second car's after the first's, and none past the renderer's count", () => {
+    const set: number[][] = [];
+    const sink = { stamp: (): void => undefined, push: (...a: number[]): void => { set.push(a); }, pushNone: (): void => undefined, pushers: 8 };
+    pushBody(sink, 0, { x: 10, z: 20, hx: 0, hz: 1 });
+    expect(set.map((p) => p[0])).toEqual([0, 1, 2]);
+    // Along the heading, about the car's middle.
+    expect(set.map((p) => p[1])).toEqual([10, 10, 10]);
+    expect((set[0] as number[])[2]).toBeLessThan(20);
+    expect((set[1] as number[])[2]).toBe(20);
+    expect((set[2] as number[])[2]).toBeGreaterThan(20);
+    for (const p of set) {
+      expect(p[3]).toBe(BODY_PUSH_REACH);
+      expect(p[4]).toBe(BODY_PUSH);
+    }
+    pushBody(sink, 1, { x: 0, z: 0, hx: 1, hz: 0 });
+    expect(set.slice(3).map((p) => p[0])).toEqual([3, 4, 5]);
+    // A third car would need circles 6 to 8 of 8: left out.
+    pushBody(sink, 2, { x: 0, z: 0, hx: 1, hz: 0 });
+    expect(set.length).toBe(6);
+  });
+
+  it("does nothing where the renderer keeps no such circles", () => {
+    pushBody({ stamp: (): void => undefined }, 0, { x: 0, z: 0, hx: 0, hz: 1 });
   });
 });
