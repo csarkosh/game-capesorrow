@@ -77,7 +77,8 @@ things, and a scare's sound needs all four:
   0.7 ms after the other, and a swell that moves from right to left before the silence, give it (ours 0.70 to 0.75).
 - **A real silence before it.** It had three one-frame holes of 33 ms at -24 dB where the target cuts everything off at
   the end of a bright swell and holds half a second (0.45 s) of silence, about 38 dB under the scene (-61 dBFS RMS), then
-  the hit: the jump is out of nothing. A swell cut off is itself part of the scare.
+  the hit: the jump is out of nothing. A swell cut off is itself part of the scare: in the target it is the bright swell
+  over the low one (-22.5 dBFS RMS), no riser and no loud chord in it (the chord low, 14 dB under its own level).
 
 ## 3. Building one
 

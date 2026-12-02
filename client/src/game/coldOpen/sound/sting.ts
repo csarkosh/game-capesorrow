@@ -2,7 +2,7 @@
  * The sting on the catch's cut, as plain arithmetic, in two parts so the scene can time the hit on the cut: a riser under the motif's
  * catch chord, and the hit itself. The same samples every time.
  *
- * **The riser** (`RISER_LENGTH`, 0.35 s from the catch; the scene cuts it at the silence, 0.32 s in): a band of noise sweeping up from `SWEEP_FROM`
+ * **The riser** (`RISER_LENGTH`, 0.35 s; the scene no longer plays it: the catch's bright swell is its riser): a band of noise sweeping up from `SWEEP_FROM`
  * to `SWEEP_TO` Hz, swelling as u^`SWELL` (u from 0 to 1 over the riser), under a low tone gliding up an octave from `GLIDE_HZ`, shaken by
  * a flutter that quickens from `FLUTTER_FROM` to `FLUTTER_TO` Hz. It is at its loudest and brightest at its last moment and stops dead on
  * the cut (a `CUT` fade to exact silence: the hit covers it).

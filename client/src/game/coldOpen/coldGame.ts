@@ -111,7 +111,11 @@ export function coldOpenGame(hooks: ColdOpenHooks, page: ColdPageAudio | null = 
       createColdOpenSide(host, walkSide(host, true), hooks, {
         director: () => createDirector(directorTown(host.seed, walkGround(host.seed)), DIRECTOR, stage, homeFor(host.seed)?.porch ?? null),
         listeners: [
-          motifCues(host.ambient, (variant) => motifLevel(coldSoundOf(host.ambient)?.coldMix() ?? COLD_MIX, variant)),
+          motifCues(
+            host.ambient,
+            (variant) => motifLevel(coldSoundOf(host.ambient)?.coldMix() ?? COLD_MIX, variant),
+            () => (coldSoundOf(host.ambient)?.coldMix() ?? COLD_MIX).silenceEdge,
+          ),
           coldSoundCues(host.ambient, page),
         ],
         light,

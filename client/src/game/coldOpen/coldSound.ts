@@ -1,6 +1,6 @@
 /**
  * The cold open's own sounds on the engine's bus (`SoundGame`, as the motif's player is): the steps and the street's echo, the two
- * breaths, the creature's creak, the gutter, the riser and the hit. The instruments under `sound/` are pure: each job here renders one of
+ * breaths, the creature's creak, the gutter and the hit. The instruments under `sound/` are pure: each job here renders one of
  * them at the context's rate, once, into AudioBuffers (`coldPrepare`, run one a frame from the scene's render queue, `coldQueue.ts`);
  * nothing is rendered on a beat, and a sound whose samples are not ready when its beat comes is skipped.
  *
@@ -14,7 +14,6 @@
  *     gutter ─ level ─ mono ─ pan ─┴─ loops (held in pause) ───┤
  *     creak ─ low-pass ─ level ─ mono ─ pan ───────────────────┤
  *     swell ─ level (from the lull's clock; cut at the silence) ─ loops ┤
- *     riser ─ level (cut at the silence) ──────────────────────┤
  *     zip ─ level (the catch's bright swell, ending at the silence) ┤
  *     tear, crackle ─ level (the scare's state's, times the mix's) ┘   (the bus's scene: held at `silence` from the swell's end to the sting)
  *     hit (no finish) ─ level ─ the bus's master (volume, mute; not the scene's gain, which the cut to black takes away)
@@ -38,9 +37,10 @@
  *   `worldLowpassHz`), through the bus's muffle of the world, the one ask of it a frame. **The lull** takes them `lullDrop` under that
  *   over `lullFade`, and closes the echo's send over the same; the scene's end opens the world fully.
  * - **The catch** (`CATCH_STRIKE_MS`: its swell, `CATCH_SWELL_MS`, then its silence, `CATCH_SILENCE_MS`): the sting's time and the
- *   silence's taken on the audio clock. **The swell**: the riser from the catch, the motif's top chord (its own cue), the low swell at its
+ *   silence's taken on the audio clock. **The swell**: the motif's top chord at `chord` under its level (its own cue), the low swell at its
  *   last rise, and, where the scare plays its full variant, the bright swell (`coldZip`, `sound/zip.ts`: right to left, ending exactly
- *   where the silence begins); the riser, the low swell and the chord each cut there on their own, over `silenceEdge`. **The silence**:
+ *   where the silence begins: it is the riser now, and no other plays); the low swell and the chord each cut there on their own, over
+ *   `silenceEdge`. **The silence**:
  *   the bus's whole scene (the scene's own bus and every scare sound, the motif, the rain) held at `silence` (about -38 dB) from the
  *   swell's end, reached within `silenceEdge`, to the sting: nothing raises it once begun (a duck's giving back, a whole frame, the
  *   scare's let-go), and only the scene's being let go (`coldEnd`, `disposed`) gives it back. **The sting**: the hit, at once or, where
@@ -97,7 +97,7 @@ import { CREAK_VARIANTS, creakNearness, renderCreak } from "./sound/creak.js";
 import type { Stereo } from "./sound/dsp.js";
 import { streetEchoIR } from "./sound/echo.js";
 import { renderGutter } from "./sound/gutter.js";
-import { RISER_LENGTH, renderHit, renderRiser } from "./sound/sting.js";
+import { renderHit } from "./sound/sting.js";
 import { renderTear } from "./sound/tear.js";
 import { renderCrackle } from "./sound/crackle.js";
 import { renderRoar } from "./sound/roar.js";
@@ -111,7 +111,7 @@ import { STEP_VARIANTS, renderStep, stepWeight, type Foot } from "./sound/steps.
 /** What renders the scene's buffers, one job at a time: in the order the render queue runs them (`coldQueue.ts`). */
 export const COLD_JOBS = [
   "echo", "stepsWalk", "stepsSprint", "breathSettled", "gutter", "creak0", "breathFrightened",
-  "creak1", "creak2", "creak3", "creak4", "creak5", "tear", "crackle", "swell", "riser", "hit", "roar", "zip", "crack", "air", "shriek",
+  "creak1", "creak2", "creak3", "creak4", "creak5", "tear", "crackle", "swell", "hit", "roar", "zip", "crack", "air", "shriek",
 ] as const;
 export type ColdJob = (typeof COLD_JOBS)[number];
 
@@ -325,7 +325,6 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
   let breaths: { settled: AudioBuffer | null; frightened: AudioBuffer | null } = { settled: null, frightened: null };
   let gutterBuf: AudioBuffer | null = null;
   let creaks: (AudioBuffer | null)[] = CREAK_RUNGS.map(() => null);
-  let riserBuf: AudioBuffer | null = null;
   let hitBuf: AudioBuffer | null = null;
   let tearBuf: AudioBuffer | null = null;
   let crackleBuf: AudioBuffer | null = null;
@@ -340,7 +339,6 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
   let gutterSrc: AudioBufferSourceNode | null = null;
   let gutterAt: { x: number; z: number } | null = null;
   let creak: Creak | null = null;
-  let riserSrc: (AudioBufferSourceNode & { gainNode: GainNode }) | null = null;
   /** The swell: its source and level, its clock (s of play since the lull) and the catch's time on it. */
   let swell: { src: AudioBufferSourceNode; gain: GainNode; t: number; caught: number | null; last: number } | null = null;
   /**
@@ -490,9 +488,6 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         gutterBuf = bufferOf(ctx, renderGutter(rate));
         startGutter();
         return;
-      case "riser":
-        riserBuf = bufferOf(ctx, renderRiser(rate));
-        return;
       case "hit":
         hitBuf = bufferOf(ctx, renderHit(rate));
         return;
@@ -548,8 +543,6 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         return breaths.frightened !== null;
       case "gutter":
         return gutterBuf !== null;
-      case "riser":
-        return riserBuf !== null;
       case "hit":
         return hitBuf !== null;
       case "tear":
@@ -680,10 +673,6 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     for (const slot of ring) {
       if (slot.src !== null && slot.ends > now) slot.src.stop(at);
       slot.src = null;
-    }
-    if (riserSrc !== null) {
-      riserSrc.stop(at);
-      riserSrc = null;
     }
     if (swell !== null) {
       swell.src.stop(at);
@@ -892,7 +881,6 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     breaths = { settled: null, frightened: null };
     gutterBuf = null;
     creaks = CREAK_RUNGS.map(() => null);
-    riserBuf = null;
     hitBuf = null;
     tearBuf = null;
     crackleBuf = null;
@@ -1039,14 +1027,9 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
             silenceAt = now + CATCH_SWELL_MS / 1000;
             zipped = false;
             sceneTo(now);
-            // The swell's body cut at the silence, each on its own (so the sting's sum is free of them): the riser, started with the
-            // catch, and the low swell at its peak. (The motif's top chord is cut by its own cue, `coldCues.ts`.)
-            const tau = mix.silenceEdge / EDGE_TAUS;
-            if (riserBuf !== null) {
-              riserSrc = oneShot(riserBuf, dbGain(mix.riser), g.out, now + Math.max(0, CATCH_SWELL_MS / 1000 - RISER_LENGTH));
-              riserSrc.gainNode.gain.setTargetAtTime(0, silenceAt, tau);
-            }
-            swell?.gain.gain.setTargetAtTime(0, silenceAt, tau);
+            // The low swell at its peak cut at the silence on its own (so the sting's sum is free of it); the motif's top chord is cut by
+            // its own cue (`coldCues.ts`). No riser: the bright swell (`coldZip`) is the riser now.
+            swell?.gain.gain.setTargetAtTime(0, silenceAt, mix.silenceEdge / EDGE_TAUS);
             return;
           }
           case "sting": {

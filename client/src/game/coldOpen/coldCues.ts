@@ -9,7 +9,8 @@
  *   time); a phrase still sounding from the last appearance is taken away over `APPEARANCE_CUT` first.
  * - **The lull**: silent; whatever of it still sounds goes over `LULL_FADE`.
  * - **The catch**: its top chord, struck as the player turns, and cut at the end of the catch's swell (`CATCH_SWELL_MS`), where the
- *   silence before the sting begins, over the silence's edge (`COLD_MIX.silenceEdge`); the sting cuts whatever is left at once.
+ *   silence before the sting begins, over the silence's edge as the scene's mix has it then (`silenceEdge`); the sting cuts whatever is
+ *   left at once. Its level in the swell is the mix's `chord` under its own (`motifLevel`).
  *
  * Every variant it plays is rendered while the scene loads (`MOTIF_PLAYED`, in the scene's render queue: `coldQueue.ts`); one whose beat
  * comes before it is rendered is skipped (where the bus says, `motifReady`), never rendered on the beat. Each plays at the scene's mix's
@@ -49,6 +50,7 @@ export const LULL_FADE = 1.5;
 export function motifCues(
   sound: Pick<MotifSoundApi, "motif" | "cutMotif"> & Partial<Pick<MotifSoundApi, "motifReady">>,
   levelOf?: (variant: MotifVariant) => number,
+  silenceEdge: () => number = () => COLD_MIX.silenceEdge,
 ): ColdBeatListener {
   const play = (variant: MotifVariant): void => {
     if (sound.motifReady !== undefined && !sound.motifReady(variant)) return;
@@ -72,7 +74,7 @@ export function motifCues(
         sound.cutMotif(LULL_FADE);
         play("catch");
         // The chord is the catch's swell's body: cut with it where the silence begins.
-        sound.cutMotif(COLD_MIX.silenceEdge, CATCH_SWELL_MS / 1000);
+        sound.cutMotif(silenceEdge(), CATCH_SWELL_MS / 1000);
         return;
       case "sting":
         sound.cutMotif();

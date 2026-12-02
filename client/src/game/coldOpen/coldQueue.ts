@@ -6,7 +6,7 @@
  * **The order** is what the scene needs first, first, and the cheap before the dear where they are needed together: the street's echo, the
  * steps at both weights, the settled breath and the gutter (all heard from the first step), the omen's creak and the omen's phrase (0:15),
  * the frightened breath, the first appearance's creak and phrase (0:25), then each later appearance's creak before its phrase, the scare's
- * tear, crackle and swell (heard from the lull), the riser, the hit and the scare's roar, the catch's chord, and last the fall. The
+ * tear, crackle and swell (heard from the lull), the hit and the scare's roar and its finish's sounds, the catch's chord, and last the fall. The
  * scene's own sounds are some tens of milliseconds each (the creaks, the breaths, the swell's four-second drone and the roar the
  * dearest); a motif's variant is some hundreds (12 to 17 s of stereo through a long reverb).
  *
@@ -45,7 +45,6 @@ export const COLD_RENDERS: readonly ColdRender[] = Object.freeze([
   scene("tear"),
   scene("crackle"),
   scene("swell"),
-  scene("riser"),
   scene("hit"),
   scene("roar"),
   scene("zip"),

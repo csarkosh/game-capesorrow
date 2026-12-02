@@ -17,7 +17,7 @@
  */
 
 /**
- * The catch's swell (ms): from the catch's beginning (the player's turn), the bright swell rises with the riser and the motif's top chord
+ * The catch's swell (ms): from the catch's beginning (the player's turn), the bright swell rises with the motif's top chord (low in it)
  * over the low swell's last rise, and all of it is cut off at its end, where the silence begins.
  */
 export const CATCH_SWELL_MS = 320;

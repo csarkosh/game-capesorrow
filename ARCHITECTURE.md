@@ -1441,19 +1441,22 @@ the same town. The code is `client/src/game/coldOpen/`.
   breath frightened ┴─ breath ─┐                           ├─ out ─ the bus's scene
   gutter ─ level ─ mono ─ pan ─┴─ loops (held in pause) ───┤
   creak ─ low-pass ─ level ─ mono ─ pan ───────────────────┤
-  swell ─ level (the lull's clock) ─ loops ─────────────────┤
-  riser ─ level ───────────────────────────────────────────┤
-  tear, crackle ─ level (the scare's frame's) ─────────────┘
+  swell ─ level (the lull's clock; cut at the silence) ─ loops ┤
+  zip ─ level (the catch's bright swell, to the silence) ──┤
+  tear, crackle ─ level (the scare's frame's) ─────────────┘   (the bus's scene held at `silence` before the sting)
   hit (no finish) ─ level ─ the bus's master
   hit (the finish's) ─ level (under the roar) ─┐
-  roar ─ hold (pause) ─────────────────────────┴─ drive ─ shaper (the finish's curve) ─ level (the finish's frame's) ─ the bus's master
+  crack ─ level ───────────────────────────────┤
+  roar ─ hold (pause) ─ level ─────────────────┤
+  air ─ hold (pause) ─ level ──────────────────┤
+  shriek ─ hold (pause) ─ level ───────────────┴─ drive ─ shaper (the finish's curve) ─ level (the finish's frame's) ─ the bus's master
   ```
 
   - **Rendering.** Every buffer the scene plays is rendered once at its context's rate while the scene loads, one job a
     frame from the first frame, from one queue (`COLD_RENDERS`): the street's echo, the steps at the walk's and the
     sprint's weight, the settled breath, the gutter, the omen's creak, the motif's omen, the frightened breath, then each
-    appearance's creak before its phrase, the scare's tear, crackle and swell, the riser, the hit and the scare's roar, the
-    catch's chord, and the title card's fall. A sound
+    appearance's creak before its phrase, the scare's tear, crackle and swell, the hit and the scare's roar, its bright
+    swell, crack, air and shriek, the catch's chord, and the title card's fall. A sound
     whose samples are not ready when its beat comes is skipped, never rendered on the beat.
   - **Steps** from the player's own movement (`coldStride.ts`): a step each time the ground covered passes the stride
     (1.25 m at the walk's speed to 1.45 m at a sprint's, by the speed), the feet in turn, never the same variant twice
@@ -1478,7 +1481,7 @@ the same town. The code is `client/src/game/coldOpen/`.
     while a session runs. **The lull** takes them 6 dB under that over 0.8 s, the muffle asked each
     frame along the fade and at most once a frame, and closes the echo's send over the same. The muffle is opened fully as
     the scene ends.
-  - **The catch**: the riser starts with the catch so that it ends on the strike (`CATCH_STRIKE_MS`). **The sting**: the
+  - **The catch**: its swell and its silence (`CATCH_STRIKE_MS`; below, "The cold open's scare's sound"). **The sting**: the
     hit at once on the bus's master; the scene's own bus down and every source of it stopped within 30 ms; and the world
     taken out with the black (`fadeWorld`, which takes the scene's gain and so the rain, the wind and the motif's chord,
     and not the master the hit is on).
@@ -1696,7 +1699,7 @@ from 60 Hz to 16 kHz, its ears' correlation and its peak (the table below).
 | Build 0 to 59 (the lull's first 2 s) | red frame 0, glimpse 34 | the tear on each red frame; the lull's thinned rain; no swell |
 | Build 60 on | the third burst on | the swell from silence (over 0.25 s) at its floor, rising along u^1.5 to the catch |
 | A glimpse (a red frame with the clip) | the clip screened over red | its tear and a crackle at its level (0.3 rising to 1) |
-| The catch, its first 0.32 s | the player turned | the riser, the motif's top chord, the low swell to its peak, and the bright swell rising right to left: all cut off at once at its end |
+| The catch, its first 0.32 s | the player turned | the bright swell rising right to left over the low swell to its peak, the motif's top chord low in it: all cut off at once at its end |
 | The last 0.45 s before the sting | build or nothing; black on -10, -6, -3 | the silence: the bus's whole scene 38 dB under itself, reached within 12 ms |
 | Finish 0 (the sting) | static and the clip dark | the hit, the crack, the roar, the air and the shriek through the finish's shaper on the master; everything else of the scene cut in 30 ms |
 | 0 to 4 / 5 to 10 / 11 to 17 | static / black / the cut-up clip | the finish full / nothing, the hit's tail too / full again (no fade) |
@@ -1725,13 +1728,19 @@ from 60 Hz to 16 kHz, its ears' correlation and its peak (the table below).
   volume), 14 dB under the finish's peak (-1.9 at either rate): the build's ticks are never as
   loud as the sting, and no batch of passed frames reaches over one loud frame. A glimpse's pair is levelled from about
   level 0.55 up (by 5.4 dB at level 1); a red frame's tear alone is never levelled.
-- **The catch's swell** (`CATCH_SWELL_MS`, 0.32 s from the catch): the riser and the motif's top chord start on the catch,
-  the low swell takes its last rise, and, where the scare plays its full variant (the side asks, `coldZip`, as the catch
-  begins), **the bright swell** (`sound/zip.ts`: noise from 4 to 11 kHz rising on a 70 ms time constant, moving from the
-  right to the left, equal-power, 0.8 to -0.8) at `zip` (-2 dB: peak -7.4 dBFS, its 4 to 8 and 8 to 16 kHz bands -32.7 and
-  -35.8, the target's -33 and -37), ending exactly where the silence begins (asked a little late, it starts part way into its samples so it still
-  ends there), with no tail. The riser and the low swell are cut there on the audio clock within `silenceEdge`, and the
-  chord by its own cue (`coldCues.ts`, `cutMotif` with a time to come): all of the swell is cut off at once.
+- **The catch's swell** (`CATCH_SWELL_MS`, 0.32 s from the catch): the low swell takes its last rise, the motif's top chord
+  starts on the catch at `chord` (-14 dB) under its own level, and, where the scare plays its full variant (the side asks,
+  `coldZip`, as the catch begins), **the bright swell** (`sound/zip.ts`: noise from 4 to 11 kHz rising on a 70 ms time
+  constant, moving from the right to the left, equal-power, 0.8 to -0.8) at `zip` (-1 dB: peak -6.4 dBFS), ending exactly
+  where the silence begins (asked a little late, it starts part way into its samples so it still ends there), with no
+  tail. The bright swell is the riser now: no other riser plays (the riser's instrument stays, unrendered). The low swell is
+  cut there on the audio clock within `silenceEdge`, and the chord by its own cue (`coldCues.ts`, `cutMotif` with a time to
+  come, over the live `silenceEdge`): all of the swell is cut off at once. Measured as the target is (the low swell along its
+  law from a full lull's catch, the bright swell, the chord and the frightened breath; the engine's rain is not in it), the
+  stage is -23.0 dBFS RMS (target -22.5) with its bands -26.0, -32.5, -37.9, -36.1, -40.4, -36.0, -34.1, -31.8, -39.4 at 48
+  kHz (target -25, -31, -37, -38, -37, -35, -33, -34, -37): each within 2.5 dB but 500 Hz to 1 kHz, 3.4 dB under (5.2 at
+  44.1 kHz), where the chord's own spectrum leaves it once its 250 to 500 Hz band is in. At -14 dB the chord is a colour
+  under the swells, some 13 dB under the stage's RMS, standing out of it only in its own octave.
 - **The silence** (`CATCH_SILENCE_MS`, the last 0.45 s before the sting): the bus's whole scene (the engine's gain beside
   the world: the scene's own bus with every scare sound, the motif and the rain) held at `silence` (-38.4 dB, 0.012) from
   the swell's end, reached within `silenceEdge` (12 ms), to the sting. What can go on under it (the lull's rain, the
@@ -1795,8 +1804,8 @@ from 60 Hz to 16 kHz, its ears' correlation and its peak (the table below).
   still sound under the silence, at its peak in its worst phase, all at once (the beds outside the lull with the world's
   bus at full scale, the one-shots at the burst's ceiling, the breaths at a sprint, the loudest step and its echo, the
   gutter and the nearest creak at the pan law's lift, an earlier phrase of the motif at its loudest, a second creak in the
-  last one's cut, and three more steps and echoes: 7.05 of full scale in all at 48 kHz, 6.52 at 44.1 kHz; the low swell,
-  the riser and the chord are cut to nothing at the silence's start, and the bright swell's samples end there) under the
+  last one's cut, and three more steps and echoes: 7.05 of full scale in all at 48 kHz, 6.52 at 44.1 kHz; the low swell
+  and the chord are cut to nothing at the silence's start, and the bright swell's samples end there) under the
   silence (0.012): **0.888, -1.03 dBFS** at 48 kHz and **0.882, -1.09 dBFS** at 44.1 kHz by construction; sample by sample
   over the first 50 ms, 0.882 (-1.09) and 0.870 (-1.21). Through the hook every level into the shaper is held by its
   ceiling, and the silence can be set no shallower than -38.2 dB (0.890 at 48 kHz). The master has no limiter (the

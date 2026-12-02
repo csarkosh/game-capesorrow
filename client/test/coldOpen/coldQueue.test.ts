@@ -28,7 +28,6 @@ describe("the scene's render queue", () => {
     expect(at("scene:creak3")).toBeLessThan(at("motif:a2"));
     expect(at("scene:creak4")).toBeLessThan(at("motif:a3"));
     expect(at("scene:creak5")).toBeLessThan(at("motif:a4"));
-    expect(at("scene:riser")).toBeLessThan(at("motif:catch"));
     expect(at("scene:hit")).toBeLessThan(at("motif:catch"));
     expect(at("motif:catch")).toBeLessThan(at("fall"));
   });
@@ -63,15 +62,17 @@ describe("the scene's render queue: the scare's sounds", () => {
   it("renders the swell's drone and the crackle with the tear, ahead of the lull, and the roar with the hit, ahead of the catch: three frames more", () => {
     expect(at("scene:crackle")).toBe(at("scene:tear") + 1);
     expect(at("scene:swell")).toBe(at("scene:tear") + 2);
-    expect(at("scene:swell")).toBeLessThan(at("scene:riser"));
+    expect(at("scene:swell")).toBeLessThan(at("scene:hit"));
+    // No riser: the bright swell is the riser now.
+    expect(names).not.toContain("scene:riser");
     expect(at("scene:roar")).toBe(at("scene:hit") + 1);
     expect(at("scene:roar")).toBeLessThan(at("motif:catch"));
     // The finish's own after the roar, ahead of the catch: the bright swell, the crack, the air and the shriek.
     expect(["scene:zip", "scene:crack", "scene:air", "scene:shriek"].map(at)).toEqual([1, 2, 3, 4].map((k) => at("scene:roar") + k));
     expect(at("scene:shriek")).toBeLessThan(at("motif:catch"));
-    // The scene's own sounds: the walk's, six creaks, the breaths, the tear, the riser and the hit, the three of the scare and the four
-    // of its finish.
-    expect(names.filter((n) => n.startsWith("scene:")).length).toBe(15 + 3 + 4);
-    expect(COLD_RENDERS.length).toBe(15 + 3 + 4 + 7 + 1);
+    // The scene's own sounds: the walk's, six creaks, the breaths, the tear and the hit, the three of the scare and the four of its
+    // finish.
+    expect(names.filter((n) => n.startsWith("scene:")).length).toBe(14 + 3 + 4);
+    expect(COLD_RENDERS.length).toBe(14 + 3 + 4 + 7 + 1);
   });
 });

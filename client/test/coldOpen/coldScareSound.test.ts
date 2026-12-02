@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { CATCH_SILENCE_MS, CATCH_STRIKE_MS, CATCH_SWELL_MS } from "../../src/game/coldOpen/coldCatch.js";
 import { coldDebug } from "../../src/game/coldOpen/coldDebug.js";
-import { COLD_MIX, FINISH_CEILING_DB, FINISH_SPAN, dbGain, finishCurve, swellLevel } from "../../src/game/coldOpen/coldMix.js";
+import { COLD_MIX, FINISH_CEILING_DB, FINISH_SPAN, dbGain, finishCurve, motifLevel, swellLevel } from "../../src/game/coldOpen/coldMix.js";
 import { ROAR_NOTCH, coldScore } from "../../src/game/coldOpen/coldScore.js";
 import { COLD_JOBS, EDGE_TAUS, PAN_LAW, coldSound, type ColdFeed } from "../../src/game/coldOpen/coldSound.js";
 import { motifScore, type MotifVariant } from "../../src/game/coldOpen/motif.js";
+import { DIRECTOR } from "../../src/game/coldOpen/director.js";
 import { renderMotif } from "../../src/game/coldOpen/motifVoice.js";
 import { CRACKLE_LENGTH, renderCrackle } from "../../src/game/coldOpen/sound/crackle.js";
 import { ROAR_LENGTH, renderRoar } from "../../src/game/coldOpen/sound/roar.js";
@@ -12,7 +13,7 @@ import { ZIP_LENGTH, renderZip } from "../../src/game/coldOpen/sound/zip.js";
 import { CRACK_LENGTH } from "../../src/game/coldOpen/sound/crack.js";
 import { renderAir } from "../../src/game/coldOpen/sound/air.js";
 import { renderShriek } from "../../src/game/coldOpen/sound/shriek.js";
-import { RISER_LENGTH, renderHit, renderRiser } from "../../src/game/coldOpen/sound/sting.js";
+import { RISER_LENGTH, renderHit } from "../../src/game/coldOpen/sound/sting.js";
 import { SWELL_LOOP, renderSwell } from "../../src/game/coldOpen/sound/swell.js";
 import { renderTear } from "../../src/game/coldOpen/sound/tear.js";
 import { renderBreath } from "../../src/game/coldOpen/sound/breath.js";
@@ -363,7 +364,7 @@ describe("the silence", () => {
     expect([CATCH_SWELL_MS, CATCH_SILENCE_MS]).toEqual([320, 450]);
     // What can sound under it, by RMS, added in power as unrelated sounds add: the lull's beds (the rain, measured in the scene's mix at
     // -38.4 dBFS RMS), the frightened breath (the player held: no sprint), the build's tear and crackle at their loudest one after the
-    // other, and the gutter at its downpipe; the low swell, the riser, the motif's chord and the bright swell are cut at its start. At
+    // other, and the gutter at its downpipe; the low swell, the motif's chord and the bright swell are cut at its start (there is no riser). At
     // most -60 dBFS. And with all of the scene at once (both breaths at a sprint, a creak at 32 m still ringing): about -58.
     const rate = 48_000;
     const power = (...dbs: number[]): number => 10 * Math.log10(dbs.reduce((a, x) => a + Math.pow(10, x / 10), 0));
@@ -462,19 +463,16 @@ describe("the catch's swell, cut off", () => {
     void at;
   });
 
-  it("cuts the riser and the low swell at the silence, on the audio clock, within its edge", () => {
+  it("plays no riser (the bright swell is the riser now), and cuts the low swell at the silence, on the audio clock, within its edge", () => {
     const r = rig();
     r.lull();
     r.frames(3);
     r.catchBegins();
     const at = r.ctx.now, silenceAt = at + SWELL;
-    const riser = r.ofLength(RISER_LENGTH)[0]!;
-    expect(riser.startedAt).toBe(at);
-    const level = next(riser, "gain")!;
-    const cut = level.gain.calls.find((c) => c.value === 0)!;
-    expect([cut.at, cut.kind, cut.constant! * EDGE_TAUS <= COLD_MIX.silenceEdge + 1e-12]).toEqual([silenceAt, "target", true]);
+    expect((COLD_JOBS as readonly string[]).includes("riser")).toBe(false);
+    expect(r.ofLength(RISER_LENGTH)).toEqual([]);
     r.frames(STRIKE);
-    expect(level.gain.target(silenceAt)).toBe(0);
+    expect(r.ofLength(RISER_LENGTH)).toEqual([]);
     const swell = next(swellOf(r)!, "gain")!;
     for (let t = silenceAt; t < at + STRIKE; t += 0.001) expect(swell.gain.target(t)).toBe(0);
   });
@@ -784,8 +782,8 @@ describe("the finish's layers", () => {
     expect(chainOf(air!).level.gain.target()).toBeCloseTo(dbGain(-20), 12);
     expect(chainOf(shrieksOf(r)[0]!).level.gain.target()).toBeCloseTo(dbGain(-21), 12);
     expect(chainOf(roarsOf(r)[0]!).level.gain.target()).toBeCloseTo(dbGain(-3), 12);
-    // At the sting only the one-shots' own gains are made (the riser's and the bright swell's at the catch, the crack's and the hit's at the sting).
-    expect(r.ctx.nodesOf("gain").length).toBe(gains + 4);
+    // At the sting only the one-shots' own gains are made (the bright swell's at the catch, the crack's and the hit's at the sting).
+    expect(r.ctx.nodesOf("gain").length).toBe(gains + 3);
   });
 });
 
@@ -820,12 +818,18 @@ describe("the scare's mix", () => {
     }
   });
 
-  it("brings the swell at its peak between the riser and the catch's chord, under the chord", () => {
+  it("plays the catch's chord at its own level in the swell, a cut only, on the hook and bounded", () => {
+    expect(COLD_MIX.chord).toBe(-14);
+    expect(motifLevel(COLD_MIX, "catch")).toBeCloseTo(dbGain(COLD_MIX.motifCatch + COLD_MIX.chord), 12);
+    const r = rig();
+    const hook = coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null, mix: (v) => r.api.coldMix(v) });
+    expect(hook.mix()!.chord).toBe(COLD_MIX.chord);
+    expect(hook.mix({ chord: 20 })!.chord).toBe(0);
+    expect(hook.mix({ chord: -200 })!.chord).toBe(-60);
+    // Under the low swell at its peak, by RMS: the swell is the stage's body, the chord a colour in it.
     const swell = rmsOf(renderSwell(48_000)) * dbGain(COLD_MIX.swellPeak);
-    const riser = rmsOf(renderRiser(48_000)) * dbGain(COLD_MIX.riser);
-    const chord = rmsOf(renderMotif(motifScore("catch"), 48_000)) * dbGain(COLD_MIX.motifCatch);
-    expect(swell).toBeGreaterThan(riser);
-    expect(swell).toBeLessThan(chord);
+    const chord = rmsOf(renderMotif(motifScore("catch"), 48_000)) * motifLevel(COLD_MIX, "catch");
+    expect(chord).toBeLessThan(swell);
   });
 
   it("caps the build's one-shots together at least 12 dB under the finish's peak, the hit and the roar", () => {
@@ -855,7 +859,7 @@ describe("the scare's mix", () => {
  * batch cannot pass, the breaths at a sprint, the loudest step and its echo, the gutter at its downpipe and the nearest creak, each placed
  * one at the pan law's lift, an earlier appearance's motif phrase still in its fade, a second creak in the last one's cut, and three more
  * steps and their echoes at their loudest), all of it under the silence's depth, where the scene has been held since the swell's end.
- * Not in it: the low swell, the riser and the motif's top chord, each cut to nothing on its own at the silence's start (0.45 s before the
+ * Not in it: the low swell and the motif's top chord, each cut to nothing on its own at the silence's start (0.45 s before the
  * sting, on a time constant of a 4.6th of 12 ms: e^-172 of themselves by then), and the bright swell, whose samples end there.
  */
 function worstCase(rate: number) {
@@ -907,8 +911,7 @@ function worstCase(rate: number) {
   // What is out of the sum, at its own peak and mix level: cut to nothing at the silence's start.
   const cut = {
     swell: peakOf(renderSwell(rate)) * dbGain(COLD_MIX.swellPeak),
-    chord: peakOf(chordSamples) * dbGain(COLD_MIX.motifCatch),
-    riser: peakOf(renderRiser(rate)) * dbGain(COLD_MIX.riser),
+    chord: peakOf(chordSamples) * motifLevel(COLD_MIX, "catch"),
   };
   return {
     top,
@@ -920,7 +923,7 @@ function worstCase(rate: number) {
     cut,
     roarRms: dbGain(body),
     hitRms: Math.sqrt(hitSq / (2 * rate)),
-    chordRms: rmsOf(chordSamples) * dbGain(COLD_MIX.motifCatch),
+    chordRms: rmsOf(chordSamples) * motifLevel(COLD_MIX, "catch"),
   };
 }
 
@@ -951,6 +954,28 @@ const TARGET = {
 /** The target's notch (0.61 to 0.69 s), and its bright swell's top two bands (from 0.77 to 0.45 s before the sting). */
 const TARGET_NOTCH = -20.0;
 const TARGET_SWELL_TOP = [-33, -37] as const;
+/** The target's swell stage (0.77 to 0.45 s before the sting): RMS and nine bands. */
+const TARGET_SWELL = { rms: -22.5, bands: [-25, -31, -37, -38, -37, -35, -33, -34, -37] } as const;
+
+/**
+ * The catch's swell as the scene plays it, from the catch of a full lull (4 s) to the silence, at full volume: the low swell along its
+ * law, the bright swell, the motif's top chord at its level, and the frightened breath under them (the world's rain, the engine's, is not
+ * rendered here). No riser.
+ */
+function swellStage(rate: number): { left: Float32Array; right: Float32Array; sampleRate: number } {
+  const n = Math.round(SWELL * rate);
+  const swell = renderSwell(rate), chord = renderMotif(motifScore("catch"), rate), zip = renderZip(rate, SWELL), breath = renderBreath("frightened", rate);
+  const left = new Float32Array(n), right = new Float32Array(n);
+  const ck = motifLevel(COLD_MIX, "catch"), zk = dbGain(COLD_MIX.zip), bk = dbGain(COLD_MIX.breathFrightened);
+  const at = Math.round(DIRECTOR.catchWait * rate);
+  for (let i = 0; i < n; i++) {
+    const sw = swellLevel(DIRECTOR.catchWait + i / rate, DIRECTOR.catchWait, COLD_MIX);
+    for (const [out, s, c, z, b] of [[left, swell.left, chord.left, zip.left, breath.left], [right, swell.right, chord.right, zip.right, breath.right]] as const) {
+      out[i] = (s[(at + i) % s.length] as number) * sw + (c[i] as number) * ck + (z[i] as number) * zk + (b[i % b.length] as number) * bk;
+    }
+  }
+  return { left, right, sampleRate: rate };
+}
 
 describe("the finish against the measured target", () => {
   for (const rate of [48_000, 44_100]) {
@@ -981,6 +1006,18 @@ describe("the finish against the measured target", () => {
       expect((m.bands[8] as number) - (b.bands[8] as number), `${rate}`).toBeGreaterThan(15);
     }
   });
+
+  for (const rate of [48_000, 44_100]) {
+    it(`measures as the target's swell stage at ${rate / 1000} kHz: its RMS within 2 dB, each of its nine bands within 3 dB but 500 Hz to 1 kHz (within 5.5 dB, under)`, () => {
+      const s = swellStage(rate);
+      const m = stageOf(s, 0, s.left.length);
+      const say = `${rate}: RMS ${m.rms.toFixed(1)}, bands ${m.bands.map((b) => b.toFixed(1)).join(" ")}`;
+      expect(Math.abs(m.rms - TARGET_SWELL.rms), say).toBeLessThanOrEqual(2);
+      // The chord's own spectrum: with its 250 to 500 Hz band in, its 500 Hz to 1 kHz band falls 3.4 (48 kHz) and 5.2 dB (44.1 kHz)
+      // under the target's, where the target's bed filled it.
+      for (let b = 0; b < 9; b++) expect(Math.abs((m.bands[b] as number) - (TARGET_SWELL.bands[b] as number)), `${say}: band ${b}`).toBeLessThanOrEqual(b === 4 ? 5.5 : 3);
+    });
+  }
 
   it("is a bright swell at the target's top before the silence: its top two bands within 3 dB of the target's, under -6 dBFS", () => {
     for (const rate of [48_000, 44_100]) {
