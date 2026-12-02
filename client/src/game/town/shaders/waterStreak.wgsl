@@ -38,7 +38,7 @@ let stG01=fract(sin(dot(stI2+vec2<f32>(0.0,1.0),vec2<f32>(12.9898,78.233)))*4375
 let stG11=fract(sin(dot(stI2+vec2<f32>(1.0,1.0),vec2<f32>(12.9898,78.233)))*43758.5453);
 let stN2=mix(mix(stG00,stG10,stW2.x),mix(stG01,stG11,stW2.x),stW2.y);
 let stN=stN1*0.62+stN2*0.38;
-let stBreak=mix(0.12,1.0,smoothstep(0.3,0.75,stN))+0.4*smoothstep(0.8,0.95,stN2);
+let stBreak=mix(0.3,1.0,smoothstep(0.3,0.75,stN))+0.35*smoothstep(0.8,0.95,stN2);
 alpha=clamp(input.vStreakA.w*stAcross*stAlong*stBreak,0.0,0.9);
 -----
 color=input.vStreakA.xyz;

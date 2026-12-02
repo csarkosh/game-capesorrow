@@ -71,7 +71,7 @@ const FRONT_STRENGTH = 0.22;
 export const LAMP_ANGLE = { min: 0.002, max: 0.004 } as const;
 const FRONT_ANGLE_SHARE = 0.7;
 /** What a streak's light is scaled by: a lamp's column on rippled water is dimmer than its source. */
-const STREAK_BRIGHTNESS = 0.76;
+const STREAK_BRIGHTNESS = 0.66;
 /** How much wider than at its foot a column is at the eye's end (the shader's own number: `waterStreak.wgsl`). */
 export const STREAK_SPREAD = 0.35;
 const FRONT_COLOUR: readonly [number, number, number] = [1, 0.8, 0.52];
