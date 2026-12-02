@@ -199,10 +199,10 @@ export const LANDING_STYLE = `
        last credit) above it however big the party. */
     .landing .panel { padding: 1rem 1rem calc(var(--roster-height, 0px) + 1.5rem + 1.0625rem + 0.5rem); gap: 0.6rem; }
     /* The title keeps its size on a narrow screen: the home panel's sides are half the other panels', and the name runs nearly
-       from edge to edge (its width is about 7.6 of its size: 12.5vw leaves about 5 % of the width spare). */
+       from edge to edge (its width is about 8.4 of its size: 11.25vw leaves about 5 % of the width spare). */
     .landing .panel.home { padding-left: 0.5rem; padding-right: 0.5rem; }
     .landing h1 .title-lead { font-size: clamp(0.9rem, 5.3vw, 1.5rem); }
-    .landing h1 .title-name { font-size: clamp(2rem, 12.5vw, 3.6rem); }
+    .landing h1 .title-name { font-size: clamp(2rem, 11.25vw, 3.6rem); }
     .landing p { font-size: 0.85rem; max-width: 100%; }
     .landing button { width: 100%; max-width: 20rem; margin-top: 0.75rem; }
     .landing button.secondary { width: auto; }

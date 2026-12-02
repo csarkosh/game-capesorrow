@@ -23,7 +23,7 @@
     "gate": "node node_modules/@csarkosh/engine/tools/gate.mjs",
     "deploy:client": "node tools/deploy/client.mjs",
     "deploy:verify": "node tools/deploy/verify.mjs",
-    "recording:build": "PORTASHTON_BASE=/portashton/ npm run build -w client -- --mode film",
+    "recording:build": "PORTASHTON_BASE=/portashford/ npm run build -w client -- --mode film",
     "recording:channel": "node tools/deploy/client.mjs --channel film --mode film",
     "recording:take": "node tools/recording/take.mjs"
   },
