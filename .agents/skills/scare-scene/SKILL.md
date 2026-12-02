@@ -9,6 +9,10 @@ A scare here is the creature's own footage laid over the game's live picture: a 
 black. It is not a cut to a film of a place. The game's picture stays under it (red, torn, dimmed) until the finish
 takes it away.
 
+**Read first, before designing anything:** `ARCHITECTURE.md`, "The scare" and its two subsections on the cold open's scare
+and its sound; then `client/src/game/coldOpen/coldScore.ts`, `coldScare.ts`, `coldSide.ts` and `coldCatch.ts`, and
+`client/src/game/scare/score.ts`.
+
 The system is `client/src/game/scare/` (a score of timed cues, a player, DOM layers). It knows no scene. The cold open's
 catch (`client/src/game/coldOpen/`) is its first and so far only use, and is the worked example throughout. Read
 `ARCHITECTURE.md`, "The scare", for the full description of what is built; this file says how to use it and how to judge
@@ -62,38 +66,77 @@ warning frames at -10, -6 and -3 before the sting; finish 30 frames; black held 
 
 ## 3. Building one
 
-### The score
+### The score: exact shapes
 
 `client/src/game/scare/score.ts` defines it; `client/src/game/coldOpen/coldScore.ts` is the worked example (read it, do
-not copy it whole). A score is plain data:
+not copy it whole).
 
-- `sections`: each has a `name`, an `anchor` (an event of the scene, by name) and `cues`. List sections in the order
-  their anchors come. When a later anchor's event comes, every earlier section is over; on a shared frame the later
-  section's state shows.
-- A cue: `at` (frames from the anchor, negative where the scene knows the anchor ahead, from -300 to 3600), `states` (one
-  per frame, at most 1800), and `held` on the last cue only (its last state stays from its frame; that frame is the
-  section's end). Cues are in order and never overlap.
-- A state is the picture for one frame. `{}` is the game's picture as it is. Fields:
-  - `tint` (`#rrggbb`): the picture turned to that colour, keeping its light (a hue blend).
-  - `clip` (0 to 1, a position in the clip) with `opacity`, `bright` (0 to 4), `scale` (0.25 to 4), `dx`, `dy` (shares of
-    the picture, -0.5 to 0.5) and `mirror`. These belong to the clip: a state with no `clip` may not carry them (`bright` alone is the picture's).
-  - `bright` with no clip: the picture's own light raised (1 or more).
-  - `tear`: a few bands shifted sideways, in the game's picture and the clip's. A tear needs a clip or a tint to tear.
-  - `black`: black alone, nothing else on the state.
-  - `solid`: the clip on black, the game not seen.
-  - `static` (0 to 1) with `dark`: a full-frame white television static, new every frame, the game not seen. The clip is
-    screened over it, or with `dark` drawn as darkness on it (the lit figure a dark one in the bright field).
-  - `sound`: a name and a level (0 to 1), or a list of up to 4, from the scene's table.
-  - `duck` (0 to 1): the scene's own sound held at that share for the frame.
-  - `gain`: a name and a level held from the frame until a frame without it (a cut that must hold at any frame rate).
-- `calm`: required. A score without it is refused. See "Reduced motion".
-- `checkScore` and `makeScore` validate once and refuse the whole score with a line for each fault. The anchors, sounds
-  and gains a scene has are passed in `known`, so a typo is a fault, not a silence.
+```ts
+type ScareScore   = { sections: ScareSection[]; calm: ScareSection[] };   // calm is a second list of sections, required
+type ScareSection = { name: string; anchor: string; cues: ScareCue[] };
+type ScareCue     = { at: number; states: ScareState[]; held?: boolean };
+```
 
-Writing one: put the build's first states on the hue-tinted picture (single red frames, then the clip screened over a red
-frame, then torn). Keep the picture untouched between. Put the finish on the sting's anchor with the warnings at negative
-frames. Mark every frame that makes a sound; give the swell's and the roar's levels by the clock and the state, not by a
-second timer.
+- `at` is a whole number of frames (thirtieths of a second, `SCARE_FPS`) from the section's anchor, from -300 to 3600.
+  `states` has one state per frame, 1 to 1800 of them. `held: true` on the last cue only: its last state stays on screen
+  from its frame on, and that frame is the section's end. Without `held` the section ends on the frame after its last state.
+- **Gaps are implied.** Cues need only be in order and not overlap (`at` at least the previous cue's `at` plus its state
+  count). A frame no cue covers has no look: nothing of the scare is on screen, the game's picture as it is. Never pad
+  with `{}` to make a gap; `{}` is a state that means the same, and is used only inside a run.
+- Sections are listed in the order their anchors come. Names are unique in a variant; each has at least one cue.
+- **Calm is a field of the score**, `calm`, a second list of sections written the same way. It must exist (a score without
+  it is refused). A scene may also require that it holds the section the scene waits on, on the same anchor, as the cold
+  open's own check does.
+
+A state (every field optional; `{}` is the game's picture as it is):
+
+| Field | Type and range | Meaning |
+|---|---|---|
+| `tint` | string `"#rrggbb"` | the picture turned to that colour, keeping its light (hue blend). Not with `static` or `solid` |
+| `clip` | number 0 to 1 | a position in the clip, as a share of its length |
+| `opacity` | number 0 to 1 | the clip's opacity. Needs `clip` |
+| `bright` | number 0 to 4 | with `clip`: the clip's light times this. Without `clip`: the picture's own light raised, so 1 to 4 (under 1 is refused), and not on `black`, `solid` or `static` |
+| `scale` | number 0.25 to 4 | the clip's scale. Needs `clip` |
+| `dx`, `dy` | number -0.5 to 0.5 | the clip shifted, shares of the width and height. Need `clip` |
+| `mirror` | boolean | the clip mirrored. Needs `clip` |
+| `tear` | boolean | a few bands shifted sideways (3 or 4, from a seed of the frame). Needs `clip` or `tint` |
+| `black` | boolean | black, alone: only `sound`, `duck` and `gain` may go with it |
+| `solid` | boolean | the clip on black, the game not seen. No `tint` |
+| `static` | number 0 to 1 | white static at that brightness, new every frame, the game not seen. No `tint`; with `clip` the clip is screened over it |
+| `dark` | boolean | the clip drawn as darkness on the static. Needs `clip` and a `static` over 0 |
+| `sound` | `{ name: string, level: number }` or a list of 1 to 4 of them | level 0 to 1; names from the scene's table |
+| `duck` | number 0 to 1 | the scene's own sound held at that share for this frame only |
+| `gain` | `{ name: string, level: number }` | level 0 to 1: a gain of the scene's held from this frame until a frame without it |
+
+**How `black`, `solid` and `static` combine.** They are three ways of not seeing the game. `black` is black and nothing
+else. `solid` is the clip on black. `static` is the static field with the clip screened over it (or dark on it). Use one
+of them on a frame: if `static` and `solid` are both given the static field is drawn, so `solid` adds nothing. Only
+`black` is refused with the others.
+
+`checkScore(score, known?)` returns a list of faults (empty when sound); `makeScore(score, known?)` returns the resolved
+score and throws, saying every fault, when there are any. `known` is `{ anchors?: string[]; sounds?: string[]; gains?:
+string[] }`: with it a name the scene does not have is a fault; without a list any name is taken. The cold open passes
+its three (`COLD_ANCHORS`, `COLD_SOUNDS`, `COLD_GAINS`) and adds a check that both variants wait on a finish on the sting.
+
+From the cold open's score (the roar helper and two states, then the finish's frame -10, its black gap and its held end):
+
+```ts
+const roar = (level: number) => ({ gain: { name: "roar", level } });
+const BLACK: ScareState = { black: true, ...roar(0) };
+const WARN: ScareState = { black: true, sound: { name: "tear", level: 1 }, duck: 0 };
+{ name: "finish", anchor: "sting", cues: [
+  { at: -10, states: [WARN] },
+  { at: 5, states: Array.from({ length: 6 }, () => BLACK) },
+  { at: 21, states: [0.76, 0.83, 0.96].map((clip): ScareState => ({ solid: true, clip, scale: 1.15, bright: 1.6, ...roar(1) })) },
+  { at: 30, states: [BLACK], held: true } ] }
+```
+
+The calm variant's finish is `{ name: "finish", anchor: "sting", cues: [{ at: 0, states: <15 x { solid: true, clip: 0.16,
+...roar(1) }> }, { at: 15, states: [BLACK], held: true }] }`. So `solid` is allowed in calm: a still of the clip on black
+is calm; flicker, tint, tear, static and warnings are not.
+
+**What eases and what does not.** Nothing in the picture eases: every cut is a cut. The duck's 5 ms edge (`duckEdge`)
+and the roar's (`roarEdge`) are a click guard on the sound only; they are not a fade anyone hears.
 
 ### The player and the layers
 
@@ -105,6 +148,28 @@ last eight in a screen frame) and shows the skipped frame that matters more in p
 `layers.ts` draws five fixed elements over the page, above the canvas and HUD and under the pause panel and the title
 card (z-index 17): the torn picture, the tint (a hue blend), the light (a dodge), the black, and the clip's canvas
 (screened, so its black is nothing). None takes a pointer or focus, and none is read by assistive technology.
+
+### The calls
+
+Made by `createScare(deps)` in `client/src/game/scare/scare.ts` (the scene hands `ScareDeps`: `url`, `doc`, `win`,
+`score(): ResolvedScore`, `calm(): boolean`, `sounds`, `gains`, `duck(share)`, `game`):
+
+```ts
+step(engaged: boolean): void                       // once a frame; engaged = the scene is being played (the clock runs)
+expect(anchor: string, ms: number): void          // the anchor's event comes in ms (milliseconds): its sections start now, ahead
+anchor(anchor: string): void                       // the event comes now: those sections start exactly now; every earlier section is over
+whenOver(section: string, done: () => void): boolean   // done once at the section's end; false if it cannot end; one wait at a time
+readout(): ScareReadout                            // { section, frame, ready, decoded, frames, pictureLit }
+picture(on: boolean): MediaStream | null
+dispose(): void
+readonly calm: boolean | null                      // which variant, once the first section has started
+```
+
+The player (`player.ts`) takes `expect(anchor, seconds)` (seconds there) and `anchor(anchor)`, and `endOf(section)`.
+
+**When a later section's anchor comes before an earlier section has finished,** the earlier section is over at once and
+what it was showing is replaced by the later's frames. This is how the cold open's early catch works: the build waits on
+`lull`, the finish on `sting`; a catch that comes before the build's 3.6 s cuts the build short with the finish.
 
 ### The clip
 
@@ -169,6 +234,64 @@ Follow `coldScare.ts`, `coldSide.ts` and `coldCatch.ts`.
    `decoded`, `frames`, `pictureLit`), `scare(score?)` (read the score in use, or hand a score: refused whole with
    `{ refused }` if unsound; it takes effect at the scare's first section), `mix(values?)` (the scene's mix, live), and
    `picture(on?)` (see "Judging"). Give a new scene the same, so tuning needs no rebuild.
+
+### A moment the player controls
+
+The cold open's hit is scripted (the director's catch). A new scene's trigger may not be: headlights reaching a rock, a
+door opened. Design it so:
+
+1. The scene picks the trigger (the event it can see) and anchors the build **forward from it**: `anchor("build")` when
+   the trigger fires.
+2. The scene decides the hit itself, a fixed time after the trigger (the build's length, which the score fixes), and
+   calls `expect("sting", ms)` ahead of it so the finish's warning frames (its negative frames) can play, then
+   `anchor("sting")` exactly on it. The cold open does this with `CATCH_STRIKE_MS` (350 ms) between the catch and the sting.
+3. Nothing is ever anchored backward from an event the scene cannot foresee. A score's negative frames are only for an
+   anchor the scene has `expect`ed.
+4. Say what the player does while it plays (the cold open holds the player still on the catch), and what the scene owes
+   after the finish. The cold open ends its session; another scene must say what the player returns to (the screen it
+   goes back to, the input given back, the light and sound as they were) and time that from `whenOver`'s `done`, never
+   from a guess. Where the clip does not ship the scene must be what it was without a scare.
+
+### A long sound gesture without a lull
+
+The cold open's swell is driven from `the lull's clock`: seconds played since its build's anchor, which stands still in
+pause. The general rule: a scene's long sound gesture (a swell, a drone's rise) is driven each frame from the time since
+its build's anchor, along a curve, with the strike at the finish taking it the rest of the way whenever the finish comes.
+Never from a timer of its own. Where the finish comes early, the gesture is cut with it.
+
+### Scale: "shorter", "longer"
+
+The cold open's baseline: the build 107 frames (3.6 s) on the lull's anchor, first red frame at 0; three warning frames at
+-10, -6 and -3 before the sting; the finish 30 frames (1 s) from the sting, black held from frame 30. A variation scales the
+gaps and the runs but **keeps the shape**: a first single frame, shrinking gaps, bursts that lengthen, peaks that
+brighten, then in the finish runs of at least 4 frames, black gaps, jumps in scale and light, and the cut. Do not
+shorten the finish below about one second or the warnings below three. Proposed numbers go to the owner in a mock
+(section 4), never in words.
+
+### A scare inside play
+
+The rule in `client/test/film/streetFilm.test.ts` ("play's game loads none of it", the scare reached only through the
+scene) protects two things: nothing of a scare is loaded before the scene that uses it begins, and play's start is not made
+heavier (no clip fetched, no instrument rendered, no layer made). It does not forbid a scare in the detective's own play.
+
+A later scene in play loads its scare when the scene begins, by a dynamic import, and the guard test is extended for it
+(play's start still reaches none of the scare's modules or the scene's clip). The `scare/` system itself names no scene.
+
+**What belongs to the cold open today:** the instruments (`coldOpen/sound/`), the mix record (`coldMix.ts`), the bus
+(`coldBus.ts`), the render queue (`coldQueue.ts`) and the hook (`coldDebug.ts`) are the cold open's. A second scene
+either gets its own or, better, first moves what it shares into `client/src/game/scare/`, with the cold open changed to use
+them from there, in a commit of its own that changes no behaviour.
+
+### What to reuse
+
+- **The clip: no.** Each scare gets its own clip of what that scene shows, in the clip's form above. The cold open's clip
+  shows the cold open's creature.
+- **The instruments: yes** (tear, crackle, swell, roar), by the move above; a scene with its own character adds its own
+  beside them.
+- **A new sound name** is added in four places: the scene's `known.sounds` (for the cold open, `COLD_SOUNDS` in
+  `coldScore.ts`), the table of sounds handed to the scare (in the cold open `coldSide.ts`, `sounds: { tear, crackle }`,
+  played by `coldSound.ts`), the render queue (`COLD_RENDERS` in `coldQueue.ts`) so it is ready before its beat, and the
+  mix (`COLD_MIX`) for its level. A new held gain is the same with `gains`.
 
 ## 4. Judging one
 
