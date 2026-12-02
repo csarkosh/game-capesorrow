@@ -737,8 +737,6 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
   };
   /** When a one-shot of the scene's own bus starts: now, or once a duck's edge is down where one holds the bus. */
   const startOf = (now: number): number => (ducked < 1 && now < duckUntil ? now + mix.duckEdge : now);
-  /** Whether a hole holds the bus's scene now (its frames, or the sounds started in it). */
-  const holed = (now: number): boolean => (ducked < 1 && now < duckUntil) || now < holeUntil;
   /**
    * A one-shot of the scare's (a tear, a crackle) at `at`: those started at the same moment (one screen frame's) are levelled together
    * so their peaks' sum stays under the mix's `burst`; past `BURST_MOST` of them, no more.
