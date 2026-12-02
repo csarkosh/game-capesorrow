@@ -60,7 +60,7 @@ function town(name: keyof typeof MAIN): { atlas: Recording; batches: TownBatch[]
   let t = built.get(name);
   if (t === undefined) {
     const [token, tier] = name.split(" ") as [string, "full" | "low"];
-    const atlas = tier === "low" ? new Recording(2048, 1024, 36) : new Recording(4096, 2048, 56);
+    const atlas = tier === "low" ? new Recording(2048, 1152, 36) : new Recording(4096, 2048, 56);
     const batches = finish(townGeometry(townGround(/^\d+$/.test(token as string) ? Number(token) : fnv(token as string)), tier, { x: 0, z: 0 }, atlas));
     t = { atlas, batches };
     built.set(name, t);

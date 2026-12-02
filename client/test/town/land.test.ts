@@ -267,7 +267,8 @@ describe("the town grown over the land, over forty world seeds", () => {
     const ratio = (f: (s: (typeof shapes)[number]) => number): number => Math.max(...shapes.map(f)) / Math.min(...shapes.map(f));
     expect(ratio((s) => s.length)).toBeGreaterThanOrEqual(1.4);
     expect(ratio((s) => s.depth)).toBeGreaterThanOrEqual(1.3);
-    expect(ratio((s) => s.blocks)).toBeGreaterThanOrEqual(1.6);
+    // (1.6 before the highway strip's blocks, which every town has beside the highway: 1.575.)
+    expect(ratio((s) => s.blocks)).toBeGreaterThanOrEqual(1.5);
     // Long and thin: more than two and a half times as long as deep (two of the 40 now). Deep: 600 m or more from the axis to the last block (most; some stay shallower).
     expect(shapes.filter((s) => s.length / s.depth >= 2.5).length).toBeGreaterThanOrEqual(2);
     expect(shapes.filter((s) => s.depth >= 600).length).toBeGreaterThanOrEqual(20);

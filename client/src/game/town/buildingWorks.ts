@@ -129,9 +129,9 @@ export function worksParts(i: PartsIn, full: boolean): void {
       // Monitors on the roof (a row of raised lights with their glass band), and a chimney at the back.
       if (i.roofKind === "gable" || i.roofKind === "flat" || i.roofKind === "shed") {
         for (const s of [-0.55, -0.1, 0.35]) {
-          bx(s * L, 0, H - 0.1, L * 0.16, S * 0.32, 1.7, scaled(i.wall, 0.95), [0.28, 0.28, 0.3]);
+          withMat("sheet", () => bx(s * L, 0, H - 0.1, L * 0.16, S * 0.32, 1.7, scaled(i.wall, 0.95), [0.28, 0.28, 0.3]));
           const f = i.P(s * L, S * 0.32 + 0.03, H + 0.5);
-          out.box(f[0], f[2], H + 0.5, e1x, e1z, L * 0.13, 0.02, 0.8, [0.18, 0.2, 0.22], [0.18, 0.2, 0.22]);
+          withMat("painted", () => out.box(f[0], f[2], H + 0.5, e1x, e1z, L * 0.13, 0.02, 0.8, [0.18, 0.2, 0.22], [0.18, 0.2, 0.22]));
         }
       }
       withMat("rusty", () => post(-L * 0.8, -S * 0.5, ground, H + 3.5, 0.34, [0.34, 0.2, 0.15], 8));

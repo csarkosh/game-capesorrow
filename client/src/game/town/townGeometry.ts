@@ -94,7 +94,7 @@ export function townGround(worldSeed: number): TownGround {
 }
 
 /** Everything of the town, as batches. `from` is where the player starts: the cells nearest it come first. */
-export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; z: number }, atlas: SignAtlas = new SignAtlas(detail === "low" ? 2048 : 4096, detail === "low" ? 1024 : 2048, detail === "low" ? 36 : 56), through = false): Slices<TownBatch[]> {
+export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; z: number }, atlas: SignAtlas = new SignAtlas(detail === "low" ? 2048 : 4096, detail === "low" ? 1152 : 2048, detail === "low" ? 36 : 56), through = false): Slices<TownBatch[]> {
   const cells = new Map<string, { cx: number; cz: number; flat: MeshBuilder; solid: MeshBuilder; shade: MeshBuilder; haze: MeshBuilder; through: MeshBuilder; glass: MeshBuilder; sign: MeshBuilder }>();
   const cell = (x: number, z: number): { flat: MeshBuilder; solid: MeshBuilder; shade: MeshBuilder; haze: MeshBuilder; through: MeshBuilder; glass: MeshBuilder; sign: MeshBuilder } => {
     const cx = Math.floor(x / CELL);

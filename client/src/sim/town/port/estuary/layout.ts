@@ -30,7 +30,7 @@ import { pruneStreets } from "../ends.js";
 import { BUDGET_MIN, blockBudget, eligible, grow, neighbours, type GrowCell } from "../growth.js";
 import { HIGHWAY_WIDTH, type BlockMeta, type Layout } from "../layout.js";
 import { SIZING } from "../sizing.js";
-import { splitAtStairs } from "../stairs.js";
+import { splitAtStairs, stairSpans } from "../stairs.js";
 import { ROAD_CLEAR, waterD, zOf } from "./bank.js";
 import { RUN_BEARING, WATERFRONT, backAt as backAtRecord, type QuaySegment } from "./waterfront.js";
 import { QUAY_APRON } from "../../levels.js";
@@ -530,6 +530,13 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
       const poly = localRect(coFrame, zlo - zo, zhi - zo, xa - coXo, xb - coXo);
       if (Math.abs(area(poly)) < E.STRIP_AREA) return null;
       if (!eligible(cellOf(poly, bank, 0, false)) || clashes(poly)) return null;
+      // Its two streets, from the highway to the company street, are laid whole (never cut back, so never a flight of steps): no stretch of either may climb over 15 percent.
+      if (site.ground !== undefined) {
+        for (const zl of [zo + i * pUc, zo + (i + 1) * pUc]) {
+          const hwx = roadAt(site, zl);
+          if (stairSpans(site.ground, { x: hwx, z: zl }, { x: lineX(js), z: zl }).length > 0) return null;
+        }
+      }
       return { poly, i, js, near, far, score: dist(centroid(poly), pad) };
     };
     // The road's bank first; where its land beside the highway is a headland (the valley's sides come down to the road) the strip stands on the other bank behind the port road.

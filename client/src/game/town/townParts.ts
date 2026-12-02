@@ -587,7 +587,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         return m;
       };
       // The lettering's atlas (`signAtlas.ts`): planned while the town is built, made at the height its rows reach once every sign is placed, and painted then.
-      const atlas = new SignAtlas(low ? 2048 : 4096, low ? 1024 : 2048, low ? 36 : 56);
+      const atlas = new SignAtlas(low ? 2048 : 4096, low ? 1152 : 2048, low ? 36 : 56);
       let atlasTexture: ReturnType<typeof createTexture2DArray> | null = null;
       const signMaterial = (tex: NonNullable<typeof atlasTexture>): PbrMaterialProps => {
         const m = createPbrMaterial({ baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 0.7, alphaBlend: true, usePhysicalLightFalloff: true });

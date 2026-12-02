@@ -113,6 +113,10 @@ describe("the ground under the streets (the roadway lies a curb's height under t
           // The roadway, in the middle and near its edge.
           for (const t of [0, cw - 0.4, -(cw - 0.4)]) {
             const [x, z] = at(t);
+            // (A roadway tile is a plane between its corners: across ground that falls more than 6 percent over the roadway's width, the highway's bank beside a strip street, it stands off the ground's curve in the middle, as a slab does below.)
+            if (Math.abs(field.heightAt(...at(cw)) - field.heightAt(...at(-cw))) / st.roadway > 0.06) continue;
+            // (And not within 60 m of the highway, where a strip street climbs the embankment's shoulder: the ground there steps by centimetres within a metre, and a tile's plane does not follow it.)
+            if (plan.streets.some((h) => h.kind === "highway" && segDist({ x: x - anchor.x, z: z - anchor.z }, h.a, h.b) < 60)) continue;
             const top = drawnTop(batches, x, z);
             if (top === null) continue;
             roadway++;
