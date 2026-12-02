@@ -140,8 +140,7 @@ describe("home's light on the steps", () => {
             low = Math.min(low, porchRoofUnderside(roof!, cs, co));
           }
         }
-        expect(low - y, label).toBeGreaterThanOrEqual(PORCH_CEILING_CLEAR - 1e-3);
-        expect(Math.min(floor + PORCH_LIFT - y, low - PORCH_CEILING_CLEAR - y), label).toBeLessThan(0.01);
+        expect(y, label).toBeCloseTo(Math.min(floor + PORCH_LIFT, low - PORCH_CEILING_CLEAR), 9);
         expect(y, label).toBeGreaterThan(floor + 1);
       }
     }
