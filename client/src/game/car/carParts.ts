@@ -111,7 +111,7 @@ function copyInto(to: Car, from: Car): void {
   to.id = from.id; to.x = from.x; to.y = from.y; to.z = from.z; to.hx = from.hx; to.hz = from.hz;
   to.speed = from.speed; to.slip = from.slip; to.steer = from.steer; to.lights = from.lights;
   to.yaw = from.yaw; to.gear = from.gear; to.rpm = from.rpm; to.shift = from.shift;
-  to.controls.throttle = from.controls.throttle; to.controls.turn = from.controls.turn; to.controls.handbrake = from.controls.handbrake; to.controls.boost = from.controls.boost;
+  to.controls.throttle = from.controls.throttle; to.controls.turn = from.controls.turn; to.controls.handbrake = from.controls.handbrake; to.controls.boost = from.controls.boost; to.controls.horn = from.controls.horn;
   for (let i = 0; i < 4; i++) to.seats[i] = from.seats[i] as number;
 }
 

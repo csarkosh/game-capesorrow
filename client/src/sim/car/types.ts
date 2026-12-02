@@ -13,7 +13,7 @@ export const PAVED = 0, GRAVEL = 1, TRACKS = 2, OPEN = 3;
  * the pedal to the floor: the whole of the throttle and each gear held to the red line, where without it the throttle is held to
  * `NORMAL_THROTTLE` of itself and the gearbox changes up early.
  */
-export type CarControls = { throttle: number; turn: number; handbrake: boolean; boost: boolean };
+export type CarControls = { throttle: number; turn: number; handbrake: boolean; boost: boolean; /** The horn is sounding; it moves nothing. */ horn: boolean };
 
 export type Car = {
   id: number;

@@ -33,7 +33,7 @@ const mover = (id: number, r: Ride, x = 0): WalkMover => ({
 });
 const aCar = (id: number, more: Partial<Car> = {}): Car => ({
   id, x: 100.25, y: 2.5, z: -300.5, hx: 0.6, hz: 0.8, speed: 27.3, slip: -1.5, steer: 0.31, yaw: 0, gear: 1, rpm: IDLE_RPM, shift: 0,
-  controls: { throttle: 1, turn: -0.5, handbrake: true, boost: false }, lights: true, owed: 0, seats: [3, 0, 4, 0], ...more,
+  controls: { throttle: 1, turn: -0.5, handbrake: true, boost: false, horn: false }, lights: true, owed: 0, seats: [3, 0, 4, 0], ...more,
 });
 
 const snap: WalkSnapshot = {
@@ -65,7 +65,7 @@ describe("the car on the wire", () => {
     const shot: WalkSnapshot = {
       ...snap,
       players: [mover(3, { car: 2, seat: -1, phase: FOOT, ticks: 9 })],
-      cars: [aCar(2, { speed: -6, controls: { throttle: -1, turn: 1, handbrake: false, boost: false }, lights: true }), aCar(3, { lights: false, controls: { throttle: 0, turn: 0, handbrake: true, boost: false } })],
+      cars: [aCar(2, { speed: -6, controls: { throttle: -1, turn: 1, handbrake: false, boost: false, horn: false }, lights: true }), aCar(3, { lights: false, controls: { throttle: 0, turn: 0, handbrake: true, boost: false, horn: false } })],
     };
     const back = decodeWalkSnapshot(encodeWalkSnapshot(shot));
     expect((back.players[0] as WalkMover).ride).toEqual({ car: 0, seat: 0, phase: FOOT, ticks: 0 });
@@ -93,7 +93,7 @@ describe("the car on the wire", () => {
     expect(v.getInt16(c + 21, true)).toBe(Math.round(0.31 * 32767));
     expect(v.getInt8(c + 23)).toBe(127);
     expect(v.getInt8(c + 24)).toBe(Math.round(-0.5 * 127));
-    // The flags: the handbrake, the lamps, the gear (bits 2 and 3) and the boost (bit 4).
+    // The flags: the handbrake, the lamps, the gear (bits 2 and 3), the boost (bit 4) and the horn (bit 5).
     expect(v.getUint8(c + 25)).toBe(1 | 2 | (1 << 2));
     expect([v.getUint16(c + 26, true), v.getUint16(c + 28, true), v.getUint16(c + 30, true), v.getUint16(c + 32, true)]).toEqual([3, 0, 4, 0]);
     // The steps owed to the driver's late commands, then the revs in steps of 25, the turn rate and the ticks left of a gear change.
@@ -102,12 +102,23 @@ describe("the car on the wire", () => {
     expect(v.getUint8(c + 35)).toBe(IDLE_RPM / 25);
     expect(v.getInt16(c + 36, true)).toBe(0);
     expect(v.getUint8(c + 38)).toBe(0);
-    const shifting = new DataView(encodeWalkSnapshot({ ...snap, cars: [aCar(1, { gear: 2, rpm: 3125, yaw: -0.5, shift: 7, controls: { throttle: 1, turn: 0, handbrake: false, boost: true } })] }));
+    const shifting = new DataView(encodeWalkSnapshot({ ...snap, cars: [aCar(1, { gear: 2, rpm: 3125, yaw: -0.5, shift: 7, controls: { throttle: 1, turn: 0, handbrake: false, boost: true, horn: false } })] }));
     expect(shifting.getUint8(c + 25)).toBe(2 | (2 << 2) | 16);
+    const honking = new DataView(encodeWalkSnapshot({ ...snap, cars: [aCar(1, { gear: 0, lights: false, controls: { throttle: 0, turn: 0, handbrake: false, boost: false, horn: true } })] }));
+    expect(honking.getUint8(c + 25)).toBe(32);
     expect(shifting.getUint8(c + 35)).toBe(125);
     expect(shifting.getInt16(c + 36, true)).toBe(-2048);
     expect(shifting.getUint8(c + 38)).toBe(7);
     expect(bytes.byteLength).toBe(countAt + 1 + CAR_BYTES);
+  }, timeLimit(60_000));
+
+  it("carries the horn, on and off, apart from the other flags", () => {
+    for (const horn of [true, false]) {
+      const sent = aCar(1, { lights: true, gear: 3, controls: { throttle: 0.5, turn: 0, handbrake: true, boost: true, horn } });
+      const car = decodeWalkSnapshot(encodeWalkSnapshot({ ...snap, cars: [sent] })).cars[0] as Car;
+      expect(car.controls.horn).toBe(horn);
+      expect([car.controls.handbrake, car.controls.boost, car.lights, car.gear]).toEqual([true, true, true, 3]);
+    }
   }, timeLimit(60_000));
 
   it("carries the steps owed, and refuses more than the most a car may owe", () => {
@@ -121,7 +132,7 @@ describe("the car on the wire", () => {
   }, timeLimit(60_000));
 
   it("carries the gear, the revs, the turn rate, the ticks left of a gear change and the boost", () => {
-    const sent = aCar(1, { gear: 2, rpm: 3125, yaw: -0.5, shift: 7, controls: { throttle: 1, turn: 0, handbrake: false, boost: true } });
+    const sent = aCar(1, { gear: 2, rpm: 3125, yaw: -0.5, shift: 7, controls: { throttle: 1, turn: 0, handbrake: false, boost: true, horn: false } });
     const car = decodeWalkSnapshot(encodeWalkSnapshot({ ...snap, cars: [sent] })).cars[0] as Car;
     expect(car.gear).toBe(2);
     expect(car.rpm).toBe(3125);

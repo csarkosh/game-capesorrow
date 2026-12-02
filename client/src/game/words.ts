@@ -71,3 +71,6 @@ export const GAUGE_KMH = "km/h";
 /** A touch driver's two buttons, for a screen reader: the pedal to the floor, and the handbrake. */
 export const PEDAL_LABEL = "Floor it";
 export const HANDBRAKE_LABEL = "Handbrake";
+
+/** The horn control's label for a screen reader. */
+export const HORN_LABEL = "Horn";

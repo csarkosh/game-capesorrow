@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { CAR_RETURNED, GET_IN, GET_OUT, HOST_RETURNS_CAR, NO_ROOM_TO_GET_OUT } from "../../src/game/words.js";
 import { CAR_COMMANDS, NO_ROOM_AFTER, NO_ROOM_SHOWN, createCapeSide, knockLoudness, lineFor, litBy, newClickWatch, promptFor, promptShown, watchClick } from "../../src/game/car/side.js";
@@ -7,6 +7,8 @@ import { showCaptions } from "../../src/game/town/speech.js";
 import { WALK_SIDE } from "../../src/game.js";
 import { MoveButton } from "@csarkosh/engine/sim/core";
 import { DRIVE_HELD } from "../../src/game/car/driveButtons.js";
+import { HORN_HELD } from "../../src/game/car/hornKey.js";
+import { earshot, HEARD_WITHIN } from "../../src/game/car/carSound.js";
 import { VIEW_SEEN } from "../../src/game/car/viewKeys.js";
 import { carVoice } from "../../src/game/car/carSound.js";
 import { voiceShown } from "../../src/game/car/side.js";
@@ -14,7 +16,7 @@ import type { WalkState, Walker } from "../../src/sim.js";
 import { newRide } from "../../src/sim/car/rules.js";
 import { newInside } from "../../src/sim/inside/rooms.js";
 import { doorPlace } from "../../src/sim/car/seats.js";
-import { INTERACT_BIT, LEAVE_SPEED } from "../../src/sim/car/tuning.js";
+import { HORN_BIT, INTERACT_BIT, LEAVE_SPEED } from "../../src/sim/car/tuning.js";
 import { newCar } from "../../src/sim/car/start.js";
 import { ENTERING, FOOT, LEAVING, SEATED, type Car, type Ride } from "../../src/sim/car/types.js";
 import { SWAY_INPUT } from "../../src/game/hand/armSway.js";
@@ -24,7 +26,7 @@ const seed = WORLD_SEEDS[0] as number;
 
 const car = (over: Partial<Car> = {}): Car => ({
   id: 1, x: 10, y: 0, z: 20, hx: 0, hz: 1, speed: 0, slip: 0, steer: 0, yaw: 0, gear: 1, rpm: 650, shift: 0,
-  controls: { throttle: 0, turn: 0, handbrake: false, boost: false }, lights: false, owed: 0, seats: [0, 0, 0, 0], ...over,
+  controls: { throttle: 0, turn: 0, handbrake: false, boost: false, horn: false }, lights: false, owed: 0, seats: [0, 0, 0, 0], ...over,
 });
 const walker = (x: number, z: number, ride: Ride = newRide()): Walker => ({ id: 7, pos: { x, y: 0, z }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride, inside: newInside() });
 const seated = (seat = 0, car_ = 1): Ride => ({ car: car_, seat, phase: SEATED, ticks: 0 });
@@ -121,19 +123,19 @@ describe("the click that changes nothing", () => {
   }, timeLimit(60_000));
 });
 
-type Said = { speech: string[]; prompt: [string | null, unknown][]; flash: string[]; down: number; up: number; voice: ({ speed: number; throttle: number; surface: number; distance: number; driven: boolean } | null)[]; thuds: number[]; doors: number; kind: (string | null)[]; maps: unknown[]; indoor: [number, number]; drive: ({ rpm: number; gear: number; speed: number; boost: boolean } | null)[]; away: boolean[]; heard: string | null };
+type Said = { speech: string[]; prompt: [string | null, unknown][]; flash: string[]; down: number; up: number; voice: ({ speed: number; throttle: number; surface: number; distance: number; driven: boolean } | null)[]; thuds: number[]; doors: number; kind: (string | null)[]; maps: unknown[]; indoor: [number, number]; drive: ({ rpm: number; gear: number; speed: number; boost: boolean } | null)[]; away: boolean[]; heard: string | null; horns: number[]; hornShown: [boolean, boolean, boolean][] };
 /** A page's host with the parts the car's side reads, and a record of what it was told. */
 const heard = { hz: 0, engine: 0, tyres: 0 };
 function pageHost(touch: boolean): { host: never; said: Said; world: { current: unknown } } {
-  const said: Said = { speech: [], prompt: [], flash: [], down: 0, up: 0, voice: [], thuds: [], doors: 0, kind: [], maps: [], indoor: [0, 0], drive: [], away: [], heard: null };
+  const said: Said = { speech: [], prompt: [], flash: [], down: 0, up: 0, voice: [], thuds: [], doors: 0, kind: [], maps: [], indoor: [0, 0], drive: [], away: [], heard: null, horns: [], hornShown: [] };
   const world = { current: null as unknown };
   const host = {
     base: { hour: 12 }, appliedHour: 12, appliedWeather: {}, renderer: { setView: () => undefined },
     touchStart: touch,
     touchModel: { interactDown: () => said.down++, interactUp: () => said.up++ },
-    ambient: { voice: () => heard, car: (s: { speed: number; throttle: number; surface: number; distance: number; driven: boolean } | null) => { if (s !== null) carVoice(s.speed, s.throttle, s.surface as 0, s.distance, s.driven, heard); said.voice.push(s === null ? null : { ...s }); }, thud: (v: number) => said.thuds.push(v), door: () => said.doors++, indoor: (level: number, voices: number) => { said.indoor = [level, voices]; }, indoorHeard: () => ({ level: said.indoor[0], voices: said.indoor[1] }) },
+    ambient: { voice: () => heard, car: (s: { speed: number; throttle: number; surface: number; distance: number; driven: boolean } | null) => { if (s !== null) carVoice(s.speed, s.throttle, s.surface as 0, s.distance, s.driven, heard); said.voice.push(s === null ? null : { ...s }); }, thud: (v: number) => said.thuds.push(v), door: () => said.doors++, horn: (v: number) => said.horns.push(v), indoor: (level: number, voices: number) => { said.indoor = [level, voices]; }, indoorHeard: () => ({ level: said.indoor[0], voices: said.indoor[1] }) },
     input: { engaged: true },
-    hud: { setDrive: (feed: { rpm: number; gear: number; speed: number; boost: boolean } | null, away: boolean) => { said.drive.push(feed === null ? null : { ...feed }); said.away.push(away); }, setMap: (f: unknown) => said.maps.push(f === null ? null : { ...(f as object) }), setLampKind: (k: string | null) => said.kind.push(k), setDark: () => undefined, setSpeech: (lines: readonly { text: string }[]) => { said.speech = lines.map((l) => l.text); }, setHeard: (line: string | null) => { said.heard = line; }, setPrompt: (line: string | null, press?: unknown) => said.prompt.push([line, press]), flash: (line: string) => said.flash.push(line) },
+    hud: { setHorn: (shown: boolean, touch: boolean, sounding: boolean) => said.hornShown.push([shown, touch, sounding]), setDrive: (feed: { rpm: number; gear: number; speed: number; boost: boolean } | null, away: boolean) => { said.drive.push(feed === null ? null : { ...feed }); said.away.push(away); }, setMap: (f: unknown) => said.maps.push(f === null ? null : { ...(f as object) }), setLampKind: (k: string | null) => said.kind.push(k), setDark: () => undefined, setSpeech: (lines: readonly { text: string }[]) => { said.speech = lines.map((l) => l.text); }, setHeard: (line: string | null) => { said.heard = line; }, setPrompt: (line: string | null, press?: unknown) => said.prompt.push([line, press]), flash: (line: string) => said.flash.push(line) },
     get activeWorld() { return world.current; },
   };
   return { host: host as never, said, world };
@@ -264,10 +266,10 @@ describe("the car's half of a session", () => {
     frame(walker(10, 20, seated(0)));
     expect(said.drive.at(-1)).toEqual({ rpm: 2300, gear: 2, speed: 21, boost: false });
     // The pedal to the floor shows on the selector, while the throttle is on.
-    c.controls = { throttle: 1, turn: 0, handbrake: false, boost: true };
+    c.controls = { throttle: 1, turn: 0, handbrake: false, boost: true, horn: false };
     frame(walker(10, 20, seated(0)));
     expect(said.drive.at(-1)?.boost).toBe(true);
-    c.controls = { throttle: 0, turn: 0, handbrake: false, boost: true };
+    c.controls = { throttle: 0, turn: 0, handbrake: false, boost: true, horn: false };
     frame(walker(10, 20, seated(0)));
     expect(said.drive.at(-1)?.boost).toBe(false);
     expect(said.away.at(-1)).toBe(false);
@@ -300,6 +302,88 @@ describe("the car's half of a session", () => {
     expect(side.command(sample() as never, me, undefined as never).buttons & MoveButton.Jump).toBe(MoveButton.Jump);
     expect(side.command(sample() as never, me, undefined as never).buttons & MoveButton.Sprint).toBe(0);
     DRIVE_HELD.handbrake = false;
+  }, timeLimit(60_000));
+
+  it("sends the horn bit for a seated driver holding the button or the key, and for nobody else", () => {
+    const { host } = pageHost(false);
+    const side = createCapeSide(host, WALK_SIDE);
+    const sample = (): { seq: number; moveX: number; moveZ: number; yaw: number; pitch: number; buttons: number } => ({ seq: 1, moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0 });
+    const bit = (me: Walker | undefined): number => side.command(sample() as never, me as never, undefined as never).buttons & HORN_BIT;
+    const driver = walker(10, 20, seated(0));
+    expect(bit(driver)).toBe(0);
+    HORN_HELD.button = true;
+    expect(bit(driver)).toBe(HORN_BIT);
+    expect(bit(walker(10, 20, seated(2)))).toBe(0);
+    expect(bit(walker(10, 20))).toBe(0);
+    expect(bit(walker(10, 20, { car: 1, seat: 0, phase: LEAVING, ticks: 3 }))).toBe(0);
+    expect(bit(undefined)).toBe(0);
+    HORN_HELD.button = false;
+    expect(bit(driver)).toBe(0);
+  }, timeLimit(60_000));
+
+  it("sends the horn bit for H while play has the controls, from the keyboard the side listens to", () => {
+    type Key = { code?: string; key?: string };
+    const listeners = new Map<string, ((e: Key) => void)[]>();
+    const win = {
+      addEventListener: (t: string, l: (e: Key) => void) => listeners.set(t, [...(listeners.get(t) ?? []), l]),
+      removeEventListener: (t: string, l: (e: Key) => void) => listeners.set(t, (listeners.get(t) ?? []).filter((x) => x !== l)),
+    };
+    const fire = (t: string, code: string): void => listeners.get(t)?.forEach((l) => l({ code, key: "h", ctrlKey: false, altKey: false, metaKey: false, repeat: false, target: null } as Key));
+    vi.stubGlobal("window", win);
+    vi.stubGlobal("document", { pointerLockElement: {} });
+    try {
+      const { host } = pageHost(false);
+      const side = createCapeSide(host, WALK_SIDE);
+      const sample = { seq: 1, moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0 };
+      const bit = (me: Walker): number => side.command({ ...sample } as never, me, undefined as never).buttons & HORN_BIT;
+      fire("keydown", "KeyH");
+      expect(bit(walker(10, 20, seated(0)))).toBe(HORN_BIT);
+      expect(bit(walker(10, 20, seated(1)))).toBe(0);
+      fire("keyup", "KeyH");
+      expect(bit(walker(10, 20, seated(0)))).toBe(0);
+      side.dispose();
+      expect([...listeners.values()].flat()).toHaveLength(0);
+    } finally {
+      vi.unstubAllGlobals();
+      HORN_HELD.key = false;
+    }
+  }, timeLimit(60_000));
+
+  it("tells the HUD to show the horn only while the local player drives, with the touch flag and whether their car's horn sounds", () => {
+    const { host, said } = pageHost(true);
+    const side = createCapeSide(host, WALK_SIDE);
+    const c = car({ seats: [7, 0, 0, 0] });
+    const frame = (me: Walker, cars: Car[] = [c]): void => side.afterSync(undefined as never, state(cars, [me]), 7, me, null);
+    frame(walker(50, 50));
+    expect(said.hornShown.at(-1)).toEqual([false, true, false]);
+    frame(walker(10, 20, seated(0)));
+    expect(said.hornShown.at(-1)).toEqual([true, true, false]);
+    frame(walker(10, 20, seated(0)), [car({ seats: [7, 0, 0, 0], controls: { throttle: 0, turn: 0, handbrake: false, boost: false, horn: true } })]);
+    expect(said.hornShown.at(-1)).toEqual([true, true, true]);
+    frame(walker(10, 20, seated(2)));
+    expect(said.hornShown.at(-1)).toEqual([false, true, false]);
+  }, timeLimit(60_000));
+
+  it("feeds the sound the nearest honking car's level, the local driver's own at full, and silence when none honks or none is near", () => {
+    const { host, said } = pageHost(false);
+    const side = createCapeSide(host, WALK_SIDE);
+    const honk = { throttle: 0, turn: 0, handbrake: false, boost: false, horn: true };
+    const me = walker(0, 0);
+    const frame = (cars: Car[], who: Walker = me): void => side.afterSync(undefined as never, state(cars, [who]), 7, who, null);
+    frame([car({ id: 1, x: 100, z: 0 })]);
+    expect(said.horns.at(-1)).toBe(0);
+    frame([car({ id: 1, x: 10, z: 0, controls: { ...honk, horn: false } })]);
+    expect(said.horns.at(-1)).toBe(0);
+    frame([car({ id: 1, x: 40, z: 0, controls: honk }), car({ id: 2, x: 0, z: 20, controls: honk })]);
+    expect(said.horns.at(-1)).toBeCloseTo(earshot(20), 9);
+    frame([car({ id: 1, x: HEARD_WITHIN + 5, z: 0, controls: honk })]);
+    expect(said.horns.at(-1)).toBe(0);
+    // The driver's own horn is beside them, whatever the car's place.
+    const driver = walker(300, 300, seated(0, 1));
+    frame([car({ id: 1, x: 303, z: 300, seats: [7, 0, 0, 0], controls: honk })], driver);
+    expect(said.horns.at(-1)).toBe(1);
+    side.afterSync(undefined as never, state([], []), 7, undefined, null);
+    expect(said.horns.at(-1)).toBe(0);
   }, timeLimit(60_000));
 
   it("answers the page's lamp button from the car", () => {
@@ -357,7 +441,7 @@ describe("the car's half of a session", () => {
       const { host, said } = pageHost(false);
       const side = createCapeSide(host, WALK_SIDE);
       const me = walker(0, 0);
-      const near = car({ id: 1, x: 12, z: 5, speed: 7, seats: [9, 0, 0, 0], controls: { throttle: 1, turn: 0, handbrake: false, boost: false } });
+      const near = car({ id: 1, x: 12, z: 5, speed: 7, seats: [9, 0, 0, 0], controls: { throttle: 1, turn: 0, handbrake: false, boost: false, horn: false } });
       const far = car({ id: 2, x: 60, z: 0, speed: 20, seats: [8, 0, 0, 0] });
       side.afterSync(undefined as never, at(1, [far, near], [me]), 7, me, null);
       const fed = said.voice.at(-1);

@@ -129,7 +129,7 @@ export function newCar(seed: number, id: number): Car {
   const at = carStart(seed);
   const car: Car = {
     id, x: at.x, y: 0, z: at.z, hx: at.hx, hz: at.hz, speed: 0, slip: 0, steer: 0,
-    yaw: 0, gear: 1, rpm: IDLE_RPM, shift: 0, controls: { throttle: 0, turn: 0, handbrake: false, boost: false }, lights: false, owed: 0, seats: [0, 0, 0, 0],
+    yaw: 0, gear: 1, rpm: IDLE_RPM, shift: 0, controls: { throttle: 0, turn: 0, handbrake: false, boost: false, horn: false }, lights: false, owed: 0, seats: [0, 0, 0, 0],
   };
   groundCar(walkGround(seed), car);
   return car;

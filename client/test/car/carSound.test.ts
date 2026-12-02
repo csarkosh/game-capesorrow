@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HEARD_WITHIN, SLIDE_FULL, THUD_DROP, carSound, carVoice, slideShare, thudStrength, tyreHz, type CarMark } from "../../src/game/car/carSound.js";
+import { HEARD_WITHIN, HORN_FALL, HORN_HIGH_HZ, HORN_LOW_HZ, HORN_PEAK, HORN_RISE, SLIDE_FULL, THUD_DROP, carSound, carVoice, slideShare, thudStrength, tyreHz, type CarMark } from "../../src/game/car/carSound.js";
 import { stepCar } from "../../src/sim/car/step.js";
 import { IDLE_RPM } from "../../src/sim/car/tuning.js";
 import { GRAVEL, OPEN, PAVED, TRACKS, type Car, type CarControls, type CarEnv } from "../../src/sim/car/types.js";
@@ -25,7 +25,7 @@ describe("the car's voice", () => {
 
   it("drops the note when the car changes gear", () => {
     const env: CarEnv = { grip: 7.6, front: 7.6, rear: 7.6, slope: 0, traction: 7.8, roll: 0.15, soft: 0, pull: 0 };
-    const controls: CarControls = { throttle: 1, turn: 0, handbrake: false, boost: true };
+    const controls: CarControls = { throttle: 1, turn: 0, handbrake: false, boost: true, horn: false };
     const car: Car = {
       id: 1, x: 0, y: 0, z: 0, hx: 0, hz: 1, speed: 0, slip: 0, steer: 0, yaw: 0, gear: 1, rpm: IDLE_RPM, shift: 0,
       controls: { ...controls }, lights: false, owed: 0, seats: [0, 0, 0, 0],
@@ -150,10 +150,10 @@ describe("the car's graph", () => {
     expect(() => side.disposed()).not.toThrow();
   });
 
-  it("builds on unlock: two saws and the looped noise, started once, all reaching the world's bus", () => {
+  it("builds on unlock: four saws (the engine's two, the horn's two) and the looped noise, started once, all reaching the world's bus", () => {
     const { ctx, bus, noise } = rig();
     const saws = ctx.of("oscillator");
-    expect(saws).toHaveLength(2);
+    expect(saws).toHaveLength(4);
     for (const s of saws) expect(s.type).toBe("sawtooth");
     const sources = ctx.of("source");
     expect(sources).toHaveLength(1);
@@ -165,7 +165,7 @@ describe("the car's graph", () => {
     }
     // Everything starts silent.
     const out = voices(ctx, bus);
-    expect(out).toHaveLength(2);
+    expect(out).toHaveLength(3);
     for (const g of out) expect(g.gain.target()).toBe(0);
   });
 
@@ -289,8 +289,95 @@ describe("the car's graph", () => {
     const bus = new FakeNode("world", ctx);
     side.unlocked({ ctx, noise: {}, world: bus, scene: bus, master: bus, ear: {}, random: () => 0.5, muffle: () => undefined } as never);
     const live = ctx.of("oscillator").filter((o) => o.stopped === 0);
-    expect(live).toHaveLength(2);
+    expect(live).toHaveLength(4);
     for (const o of live) expect(reaches(o, bus)).toBe(true);
+  });
+});
+
+describe("the horn", () => {
+  /** The horn's gain: the one gain that feeds the bus and is fed by the horn's oscillators. */
+  const hornGain = (ctx: FakeContext, bus: FakeNode): FakeNode => {
+    const horn = ctx.of("oscillator").filter((o) => o.frequency.value === HORN_LOW_HZ || o.frequency.value === HORN_HIGH_HZ);
+    const gain = voices(ctx, bus).find((g) => horn.every((o) => reaches(o, g)));
+    if (gain === undefined) throw new Error("no horn gain");
+    return gain;
+  };
+
+  it("has two sawtooth notes at 420 and 525 Hz, started once and silent until asked, reaching the bus through one gain", () => {
+    const { ctx, bus } = rig();
+    const horn = ctx.of("oscillator").filter((o) => o.frequency.value === HORN_LOW_HZ || o.frequency.value === HORN_HIGH_HZ);
+    expect(horn.map((o) => o.frequency.value).sort()).toEqual([420, 525]);
+    for (const o of horn) {
+      expect(o.type).toBe("sawtooth");
+      expect(o.started).toBe(1);
+      expect(reaches(o, bus)).toBe(true);
+    }
+    expect(hornGain(ctx, bus).gain.target()).toBe(0);
+    const filter = ctx.of("filter").find((f) => horn.every((o) => reaches(o, f)));
+    expect(filter?.type).toBe("lowpass");
+    expect(filter?.frequency.value).toBe(2200);
+  });
+
+  it("eases its gain toward the peak for the level, quickly up and slower down, and back to nothing on 0", () => {
+    const { ctx, api, bus } = rig();
+    const gain = hornGain(ctx, bus);
+    api.horn(0.5);
+    expect(gain.gain.target()).toBeCloseTo(HORN_PEAK * 0.5, 9);
+    expect(gain.gain.calls.find((c) => c.kind === "target" && c.value > 0)?.constant).toBe(HORN_RISE);
+    ctx.now += 0.016;
+    api.horn(1);
+    expect(gain.gain.target()).toBeCloseTo(HORN_PEAK, 9);
+    ctx.now += 0.016;
+    api.horn(0.4);
+    expect(gain.gain.target()).toBeCloseTo(HORN_PEAK * 0.4, 9);
+    expect(gain.gain.calls.find((c) => c.kind === "target" && c.value > 0 && c.at === ctx.now)?.constant).toBe(HORN_FALL);
+    ctx.now += 0.016;
+    api.horn(0);
+    expect(gain.gain.target()).toBe(0);
+    expect(HORN_PEAK).toBe(0.22);
+    expect(HORN_RISE).toBeLessThan(HORN_FALL);
+  });
+
+  it("is held to 0..1, makes no node per call and changes no running parameter bare", () => {
+    const { ctx, api, bus } = rig();
+    const made = ctx.nodes.length, started = ctx.starts;
+    const bare = ctx.nodes.map((n) => n.gain.bare);
+    api.horn(7);
+    expect(hornGain(ctx, bus).gain.target()).toBeCloseTo(HORN_PEAK, 9);
+    api.horn(-3);
+    expect(hornGain(ctx, bus).gain.target()).toBe(0);
+    api.horn(Number.NaN);
+    expect(hornGain(ctx, bus).gain.target()).toBe(0);
+    expect(ctx.nodes.length).toBe(made);
+    expect(ctx.starts).toBe(started);
+    expect(ctx.nodes.map((n) => n.gain.bare)).toEqual(bare);
+  });
+
+  it("falls silent when the page stops feeding it", () => {
+    const { ctx, api, bus } = rig();
+    api.horn(1);
+    expect(hornGain(ctx, bus).gain.target()).toBeGreaterThan(0);
+    ctx.now += 5;
+    expect(hornGain(ctx, bus).gain.target()).toBe(0);
+  });
+
+  it("peaks at 0.22 of full scale on its own, and is disposed with the rest", () => {
+    const { ctx, api, side, bus } = rig();
+    api.horn(1);
+    const best = (n: FakeNode): number => {
+      if (n === bus) return 1;
+      let top = 0;
+      for (const o of n.outputs) top = Math.max(top, best(o));
+      return top * (n.kind === "gain" ? n.gain.target() : 1);
+    };
+    const horn = ctx.of("oscillator").filter((o) => o.frequency.value === HORN_LOW_HZ || o.frequency.value === HORN_HIGH_HZ);
+    expect(horn.reduce((sum, o) => sum + best(o), 0)).toBeLessThanOrEqual(HORN_PEAK + 1e-9);
+    side.disposed();
+    for (const o of horn) expect(o.stopped).toBeGreaterThanOrEqual(1);
+    for (const n of ctx.nodes) expect(n.disconnected).toBeGreaterThan(0);
+    const made = ctx.nodes.length;
+    expect(() => api.horn(1)).not.toThrow();
+    expect(ctx.nodes.length).toBe(made);
   });
 });
 

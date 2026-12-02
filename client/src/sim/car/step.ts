@@ -232,5 +232,5 @@ export function stepCar(car: Car, controls: CarControls, env: CarEnv): void {
   car.x += (hx * u + hz * w) * dt;
   car.z += (hz * u - hx * w) * dt;
 
-  car.controls = { throttle: controls.throttle, turn: controls.turn, handbrake: controls.handbrake, boost: controls.boost };
+  car.controls = { throttle: controls.throttle, turn: controls.turn, handbrake: controls.handbrake, boost: controls.boost, horn: controls.horn };
 }
