@@ -1377,7 +1377,19 @@ the same town. The code is `client/src/game/coldOpen/`.
   through the engine's reference of the grade). Its gain stands between 2 (`HOME_GAIN_LEAST`: under it the light greens
   and cools in the air) and 4 (`HOME_GAIN_MOST`): the title look's glow takes anything over its threshold, for this
   colour a gain of about 0.76, through a 33-tap blur of a quarter-size frame whose taps stand 23.8 px apart on the frame
-  drawn, and over that gain it throws separate orange copies of a source as small as this light around it. They read
+  drawn, and over that gain it throws separate orange copies of a source as small as this light around it. That size and
+  gain are a beacon's, to be found from 250 m; at the porch, 19 m off, the same card was a ball 14 degrees across in a
+  halo of 41, wider than the house's front. So nearer than `HOME_LAMP.from` (200 m) the card's mesh is scaled across and
+  up each frame by the eye's distance over it (`homeScaleAt`), which holds the core to the 1.4 degrees and the halo to the
+  4.1 it has at 200 m, down to a floor where the core is `least` across (0.25 m, a porch lamp's globe; the halo 0.75 m),
+  reached at 10.4 m, nearer than which it is that lamp and grows on the screen as one does; and its gain eases with the
+  same distance from 3 at 200 m to `nearGain` (1.5) at the floor (`homeGainAt`), through a factor in its material's
+  buffer (`homeNearPlugin`, after the glow's own gain and before the air), so neither makes the card again: a source the
+  same size on the screen keeps the halation's blur, a fixed reach in pixels, which at the porch would otherwise lie over
+  the whole front. From 200 m out it is the card it was, to the number. At the near gain the grade leaves it a deeper
+  amber than the far light's pale yellow. It is drawn blended after the opaque draws and read against their depth (Lite's
+  blended pipeline tests depth and does not write it), so a wall, a fence or a post between it and the eye hides it; near
+  the porch the card, a metre out from the wall, never reaches the wall behind it. They read
   the stage the director writes, one record for the game's life. Play's renderer part has none of them.
 - **The beats heard** (`coldCues.ts`): every beat (the omen, each appearance, the lull, the catch, and the catch's sting) is
   handed to the scene's listeners. The motif's cues are one: the omen softly, each appearance its own phrase (`a0` to `a4`,
@@ -1478,10 +1490,13 @@ the same town. The code is `client/src/game/coldOpen/`.
   (`homeFor`'s route), points `{x, z}` in walking order from the bar's door to the porch, a copy, or none where there is no
   home; and `light(values?)`, home's light to tune on the screen (`homeLight` in `creatureParts.ts`, a knob made once per
   game in `coldGame.ts` as the stage is): with nothing, its values in force; with an object, any of `r`, `g`, `b` (its
-  colour before the grade), `gain`, `core` and `halo` (metres) set, drawn from the next frame, and the values then in
+  colour before the grade), `gain`, `core` and `halo` (metres), and `from` (metres, over 0), `least` (metres, over 0 and
+  no wider than the core) and `nearGain` (0 or more) set, drawn from the next frame, and the values then in
   force; with them `thresholdGain` (the look's halation threshold as a gain of that colour), `tapStep` (the halation blur's
-  step, drawn pixels) and `frameHeight` (the drawn frame's, pixels). A colour, a gain or a size makes the card again (its
-  corners hold the colour and the falloff, its width the halo, its material's shader the gain); `mix(values?)`, the scene's
+  step, drawn pixels), `frameHeight` (the drawn frame's, pixels), and `drawnScale` and `drawnGain` (the card's scale and
+  gain on the latest frame). A colour, a gain or a size makes the card again (its
+  corners hold the colour and the falloff, its width the halo, its material's shader the gain); `from`, `least` and
+  `nearGain` are read each frame and make nothing; `mix(values?)`, the scene's
   mix (`COLD_MIX`): with nothing, its numbers in force; with an object, any of them set on the live scene and the numbers
   then in force; and `audio()`, a `MediaStream` of everything the page's sound sends to its output, for a recording made in
   the page: the session's bus tapped after its master (the world's beds through their limiter and the scene's bus, after

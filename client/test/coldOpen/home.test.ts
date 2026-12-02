@@ -258,6 +258,25 @@ describe("home's light", () => {
     expect(HOME_GAIN_LEAST).toBeGreaterThan(thresholdGain);
   });
 
+  it("near, eased to its near gain, stays warm and still haloes: an amber, neither the windows' red nor a teal, over the halation's threshold", () => {
+    expect(HOME_LAMP.nearGain).toBe(1.5);
+    const thresholdGain = homeLight(homeLightKnob(TITLE_LOOK)).thresholdGain;
+    expect(HOME_LAMP.nearGain).toBeGreaterThan(thresholdGain);
+    expect(HOME_LAMP.nearGain).toBeLessThan(HOME_LAMP.gain);
+    for (const k of [HOME_LAMP.nearGain, (HOME_LAMP.nearGain + HOME_LAMP.gain) / 2]) {
+      const core = graded(HOME_LAMP.tint, k);
+      // Warm: red over green over blue, green well over blue.
+      expect(core.r, `gain ${k}`).toBeGreaterThanOrEqual(core.g);
+      expect(core.g, `gain ${k}`).toBeGreaterThanOrEqual(core.b);
+      expect(core.g - core.b, `gain ${k}`).toBeGreaterThanOrEqual(0.15);
+      // Not the windows' red (green under a tenth of red): green at least three fifths of red. At the near gain it is a deeper amber
+      // than the far light's pale yellow, under that light's two thirds (from a gain of about 1.6 down).
+      expect(core.g, `gain ${k}`).toBeGreaterThanOrEqual(0.6 * Math.min(1, core.r));
+    }
+    const near = graded(HOME_LAMP.tint, HOME_LAMP.nearGain);
+    expect(near.g / near.r).toBeCloseTo(0.644, 2);
+  });
+
   it("was the teal of the shops' lights before: the old amber card's light, a sodium lamp's, at its middle through the air", () => {
     // The card it replaces: amber (1, 0.6, 0.26) at a gain of 3. Tone-mapped it pales to a warm white the palette does not hold warm,
     // and its midtones are pulled to the sky's teal: green over red.

@@ -11,10 +11,11 @@
  * - `route()`: the way home on foot from the scene's start, as the scene plans it (`homeFor`'s route, `planRoute` on the map's street
  *   graph): points in walking order, the bar's door first and the porch last, a copy each time; none where there is no home.
  * - `light(values?)`: home's light, to tune it on the screen. With nothing, its values in force; with an object, any of `r`, `g`, `b`
- *   (its colour before the grade), `gain`, `core` and `halo` (metres) set on the live light from the next frame, and the values then in
- *   force. With them, read against: `thresholdGain` (the look's halation threshold as a gain of the present colour), `tapStep` (the
- *   halation blur's step between taps, drawn pixels) and `frameHeight` (the drawn frame's height, pixels). A copy each time; null where
- *   the scene has no light to tune (`homeLight` in `creatureParts.ts`, which says what makes the card again).
+ *   (its colour before the grade), `gain`, `core` and `halo` (metres), and how it is drawn near, `from` and `least` (metres) and
+ *   `nearGain`, set on the live light from the next frame, and the values then in force. With them, read against: `thresholdGain` (the
+ *   look's halation threshold as a gain of the present colour), `tapStep` (the halation blur's step between taps, drawn pixels),
+ *   `frameHeight` (the drawn frame's height, pixels), and `drawnScale` and `drawnGain` (the card's scale and gain on the latest frame).
+ *   A copy each time; null where the scene has no light to tune (`homeLight` in `creatureParts.ts`, which says what makes the card again).
  * - `mix(values?)`: the scene's mix (`COLD_MIX`, `coldMix.ts`), to tune it by ear. With nothing, its numbers in force; with an object, any of
  *   them set on the live scene from the next frame (or the next sound), and the numbers then in force. A copy each time; null where the
  *   scene's sound is not there to tune (a bus that does not wear it).

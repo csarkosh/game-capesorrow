@@ -113,8 +113,10 @@ describe("the cold open's measuring hook", () => {
     const hook = coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null, light: (v) => homeLight(knob, v) });
     const read = hook.light()!;
     expect(read).toMatchObject(HOME_LIGHT);
-    expect(HOME_LIGHT).toEqual({ r: 1, g: 0.4, b: 0, gain: 3, core: 4.8, halo: 14.4 });
-    expect(Object.keys(read).sort()).toEqual(["b", "core", "frameHeight", "g", "gain", "halo", "r", "tapStep", "thresholdGain"]);
+    expect(HOME_LIGHT).toEqual({ r: 1, g: 0.4, b: 0, gain: 3, core: 4.8, halo: 14.4, from: 200, least: 0.25, nearGain: 1.5 });
+    expect(Object.keys(read).sort()).toEqual(["b", "core", "drawnGain", "drawnScale", "frameHeight", "from", "g", "gain", "halo", "least", "nearGain", "r", "tapStep", "thresholdGain"]);
+    // Before a frame is drawn, the light as it is drawn from `from` out: unscaled, at its gain.
+    expect([read.drawnScale, read.drawnGain]).toEqual([1, HOME_LIGHT.gain]);
     // The look's glow threshold (0.5) over this colour's glow measure (red over the rest, 0.6) and the exposure (1.0906).
     expect(read.thresholdGain).toBeCloseTo(0.5 / (0.6 * 1.090625), 6);
     expect(read.tapStep).toBeCloseTo(23.8, 1);

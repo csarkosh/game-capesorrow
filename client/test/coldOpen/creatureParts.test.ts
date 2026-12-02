@@ -13,13 +13,22 @@ import "../../src/terrain.js";
 type FakeMesh = {
   name: string;
   colors: Float32Array;
-  material?: { plugins: { getCustomCode(stage: string): { CUSTOM_FRAGMENT_BEFORE_LIGHTS: string } | null }[] };
+  material?: FakeMaterial;
+  renderOrder?: number;
   position: { x: number; y: number; z: number; set(x: number, y: number, z: number): void };
   rotationQuaternion: { x: number; y: number; z: number; w: number };
   scaling: { x: number; y: number; z: number; set(x: number, y: number, z: number): void };
   positions: Float32Array;
 };
-const lite = vi.hoisted(() => ({ made: [] as FakeMesh[], visible: new Map<string, boolean>(), opacity: new Map<string, number>(), refuse: new Set<string>(), disposed: [] as unknown[] }));
+type FakePlugin = {
+  name: string;
+  priority?: number;
+  getCustomCode(stage: string): { CUSTOM_FRAGMENT_BEFORE_LIGHTS: string } | null;
+  getUniforms?(): { ubo?: { name: string; type: string }[] };
+  writeUbo?(data: Float32Array, offsets: ReadonlyMap<string, number>): void;
+};
+type FakeMaterial = { plugins: FakePlugin[]; props: Record<string, unknown> };
+const lite = vi.hoisted(() => ({ made: [] as FakeMesh[], visible: new Map<string, boolean>(), opacity: new Map<string, number>(), refuse: new Set<string>(), disposed: [] as unknown[], dirtied: [] as unknown[] }));
 vi.mock("@babylonjs/lite", async (original) => {
   const real = await original<typeof import("@babylonjs/lite")>();
   return {
@@ -36,7 +45,8 @@ vi.mock("@babylonjs/lite", async (original) => {
       lite.made.push(mesh);
       return mesh;
     },
-    createPbrMaterial: () => ({ plugins: [] }),
+    createPbrMaterial: (props: Record<string, unknown>) => ({ plugins: [], props }),
+    markMaterialUboDirty: (material: unknown) => void lite.dirtied.push(material),
     addToScene: () => undefined,
     removeFromScene: () => undefined,
     disposeMeshGpu: (mesh: unknown) => void lite.disposed.push(mesh),
@@ -55,7 +65,9 @@ const { COLD_TOWN } = await import("../../src/game/coldOpen/coldGame.js");
 const { COLD_CREATURE_MESH, COLD_GLOW_MESH, COLD_HOME_MESH, creaturePartsWith, yawQuaternion } = await import("../../src/game/coldOpen/creatureParts.js");
 const { emptyStage } = await import("../../src/game/coldOpen/director.js");
 const { homeFor } = await import("../../src/game/coldOpen/home.js");
-const { HOME_LAMP, HOME_LIGHT, homeFalloffAt } = await import("../../src/game/coldOpen/glow.js");
+const { HOME_LAMP, HOME_LIGHT, homeFalloffAt, homeGainAt, homeScaleAt } = await import("../../src/game/coldOpen/glow.js");
+const { PORCH_OUT, WINDOW_OUT } = await import("../../src/game/coldOpen/home.js");
+const { SEE_THROUGH_ORDER } = await import("@csarkosh/engine/game/lite/drawOrder");
 const { homeLight, homeLightKnob } = await import("../../src/game/coldOpen/creatureParts.js");
 const { TITLE_LOOK } = await import("../../src/titleLook.js");
 const { creatureGeometry, placeCreature } = await import("../../src/game/coldOpen/creature.js");
@@ -82,6 +94,7 @@ describe("the cold open's part of the renderer", () => {
     lite.visible.clear();
     lite.opacity.clear();
     lite.disposed.length = 0;
+    lite.dirtied.length = 0;
   });
 
   it("makes the creature, its glow and home's light; play's town part makes none of them", () => {
@@ -151,7 +164,7 @@ describe("the cold open's part of the renderer", () => {
     side.releaseBodies();
   }, timeLimit(120_000));
 
-  it("draws home's light at its own size from any distance: turned to the eye, never scaled", () => {
+  it("draws home's light at its own size from `from` (200 m) outward, and nearer scaled across and up by the eye's distance over it", () => {
     const stage = emptyStage();
     const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage)(fakeHost());
     side.late(fakeMake);
@@ -160,10 +173,211 @@ describe("the cold open's part of the renderer", () => {
     for (const d of [50, 100, 250, 400]) {
       stage.eye = { x: home.porch.x + home.front.x * d, y: home.porch.y, z: home.porch.z + home.front.z * d };
       side.begin(frame, 1, 0, 1 / 60);
-      expect([light.scaling.x, light.scaling.y, light.scaling.z], `${d} m`).toEqual([1, 1, 1]);
+      const s = d >= 200 ? 1 : d / 200;
+      expect(light.scaling.x, `${d} m`).toBeCloseTo(s, 9);
+      expect(light.scaling.y, `${d} m`).toBeCloseTo(s, 9);
+      expect(light.scaling.z, `${d} m`).toBe(1);
+      if (d >= 200) expect([light.scaling.x, light.scaling.y, light.scaling.z], `${d} m`).toEqual([1, 1, 1]);
     }
     side.releaseBodies();
   }, timeLimit(120_000));
+
+  describe("home's light near: a beacon far, a porch lamp near", () => {
+    const FLOOR = HOME_LAMP.least / HOME_LAMP.core;
+
+    it("keeps its starting numbers in the lamp's record: from 200 m, a 0.25 m globe at least, a gain of 1.5 near", () => {
+      expect([HOME_LAMP.from, HOME_LAMP.least, HOME_LAMP.nearGain]).toEqual([200, 0.25, 1.5]);
+      expect(HOME_LIGHT).toMatchObject({ from: 200, least: 0.25, nearGain: 1.5 });
+    });
+
+    it("scales by the eye's distance over `from` nearer than it, down to the floor where the core is `least` across", () => {
+      expect(homeScaleAt(300, HOME_LIGHT)).toBe(1);
+      expect(homeScaleAt(200, HOME_LIGHT)).toBe(1);
+      expect(homeScaleAt(100, HOME_LIGHT)).toBeCloseTo(0.5, 12);
+      expect(homeScaleAt(19, HOME_LIGHT)).toBeCloseTo(0.095, 12);
+      // The floor: the core a porch lamp's globe, the halo in proportion; reached at 200 * 0.25 / 4.8 = 10.42 m.
+      expect(homeScaleAt(5, HOME_LIGHT)).toBeCloseTo(FLOOR, 12);
+      expect(homeScaleAt(1, HOME_LIGHT)).toBeCloseTo(FLOOR, 12);
+      expect(homeScaleAt(5, HOME_LIGHT) * HOME_LAMP.core).toBeCloseTo(0.25, 12);
+      expect(homeScaleAt(1, HOME_LIGHT) * HOME_LAMP.halo).toBeCloseTo(0.75, 12);
+      expect(homeScaleAt(HOME_LAMP.from * FLOOR, HOME_LIGHT)).toBeCloseTo(FLOOR, 12);
+      // The core's width on the screen, metres over metres: the same from `from` to the floor, as at `from`.
+      for (const d of [200, 150, 100, 50, 19, 10.5]) expect((homeScaleAt(d, HOME_LIGHT) * HOME_LAMP.core) / d, `${d} m`).toBeCloseTo(HOME_LAMP.core / 200, 12);
+      // Nearer than the floor it is that lamp, and grows on the screen.
+      expect((homeScaleAt(5, HOME_LIGHT) * HOME_LAMP.core) / 5).toBeGreaterThan(HOME_LAMP.core / 200);
+      // Never larger than today's, and never smaller nearer.
+      for (let d = 0.5; d < 400; d += 0.5) {
+        expect(homeScaleAt(d, HOME_LIGHT)).toBeLessThanOrEqual(1);
+        expect(homeScaleAt(d + 0.5, HOME_LIGHT)).toBeGreaterThanOrEqual(homeScaleAt(d, HOME_LIGHT));
+      }
+      // A floor no smaller than the core is no scaling at all.
+      expect(homeScaleAt(19, { ...HOME_LIGHT, least: HOME_LAMP.core })).toBe(1);
+    });
+
+    it("eases its gain from today's at `from` to `nearGain` at the floor, with the same distance", () => {
+      expect(homeGainAt(300, HOME_LIGHT)).toBe(HOME_LAMP.gain);
+      expect(homeGainAt(200, HOME_LIGHT)).toBe(HOME_LAMP.gain);
+      const eased = (d: number) => HOME_LAMP.gain + (HOME_LAMP.nearGain - HOME_LAMP.gain) * ((1 - d / 200) / (1 - FLOOR));
+      expect(homeGainAt(100, HOME_LIGHT)).toBeCloseTo(eased(100), 12);
+      expect(homeGainAt(19, HOME_LIGHT)).toBeCloseTo(eased(19), 12);
+      expect(homeGainAt(HOME_LAMP.from * FLOOR, HOME_LIGHT)).toBeCloseTo(HOME_LAMP.nearGain, 12);
+      expect(homeGainAt(5, HOME_LIGHT)).toBeCloseTo(HOME_LAMP.nearGain, 12);
+      expect(homeGainAt(1, HOME_LIGHT)).toBeCloseTo(HOME_LAMP.nearGain, 12);
+      for (let d = 0.5; d < 400; d += 0.5) expect(homeGainAt(d + 0.5, HOME_LIGHT)).toBeGreaterThanOrEqual(homeGainAt(d, HOME_LIGHT) - 1e-12);
+      // `nearGain` at today's gain, or no floor below the core: no ease.
+      expect(homeGainAt(19, { ...HOME_LIGHT, nearGain: HOME_LAMP.gain })).toBeCloseTo(HOME_LAMP.gain, 12);
+      expect(homeGainAt(19, { ...HOME_LIGHT, least: HOME_LAMP.core })).toBe(HOME_LAMP.gain);
+    });
+
+    /** The home card's material's own near plugin, and the factor it writes into the material's buffer. */
+    const nearOf = (m: FakeMesh): FakePlugin => m.material!.plugins.find((p) => p.name === "HomeNear")!;
+    const dimOf = (m: FakeMesh): number => {
+      const data = new Float32Array(8);
+      nearOf(m).writeUbo!(data, new Map([["homeNear", 16]]));
+      return data[4] as number;
+    };
+
+    it("draws the eased gain through its material's buffer, after the glow's gain and before the air: today's to the number from `from` out", () => {
+      const home = homeFor(SEED)!;
+      const stage = emptyStage();
+      const knob = homeLightKnob(TITLE_LOOK);
+      const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage, knob)(fakeHost());
+      side.late(fakeMake);
+      const light = named(COLD_HOME_MESH);
+      const near = nearOf(light);
+      expect(near.getUniforms!().ubo).toEqual([{ name: "homeNear", type: "f32" }]);
+      expect(near.getCustomCode("fragment")!.CUSTOM_FRAGMENT_BEFORE_LIGHTS).toBe("emissive=emissive*material.homeNear;");
+      const order = light.material!.plugins.map((p) => p.name);
+      expect(order.indexOf("FilmGlow")).toBeLessThan(order.indexOf("HomeNear"));
+      expect(near.priority!).toBeGreaterThan(light.material!.plugins[0]!.priority!);
+      expect(near.priority!).toBeLessThan(900);
+      for (const d of [400, 300, 250, 200, 100, 50, 19, 5, 1]) {
+        stage.eye = { x: home.porch.x + home.front.x * d, y: home.porch.y, z: home.porch.z + home.front.z * d };
+        side.begin(frame, 1, 0, 1 / 60);
+        const read = homeLight(knob);
+        if (d >= 200) {
+          expect(dimOf(light), `${d} m`).toBe(1);
+          expect([read.drawnScale, read.drawnGain], `${d} m`).toEqual([1, HOME_LAMP.gain]);
+          expect([light.scaling.x, light.scaling.y, light.scaling.z], `${d} m`).toEqual([1, 1, 1]);
+        } else {
+          expect(dimOf(light), `${d} m`).toBeCloseTo(homeGainAt(d, HOME_LIGHT) / HOME_LAMP.gain, 6);
+          expect(read.drawnScale, `${d} m`).toBeCloseTo(homeScaleAt(d, HOME_LIGHT), 9);
+          expect(read.drawnGain, `${d} m`).toBeCloseTo(homeGainAt(d, HOME_LIGHT), 9);
+          expect(light.scaling.x, `${d} m`).toBeCloseTo(homeScaleAt(d, HOME_LIGHT), 9);
+        }
+      }
+      side.releaseBodies();
+    }, timeLimit(120_000));
+
+    it("allocates nothing per frame: no card made or dropped, the same scaling, material and read-out, the buffer marked only when the gain moves", () => {
+      const home = homeFor(SEED)!;
+      const stage = emptyStage();
+      const knob = homeLightKnob(TITLE_LOOK);
+      const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage, knob)(fakeHost());
+      side.late(fakeMake);
+      const light = named(COLD_HOME_MESH);
+      const scaling = light.scaling;
+      const material = light.material;
+      const drawn = knob.drawn;
+      const made = lite.made.length;
+      const ours = (): number => lite.dirtied.filter((m) => m === material).length;
+      // A walk in from 300 m to 1 m, then standing still.
+      for (let d = 300; d >= 1; d -= 1.5) {
+        stage.eye = { x: home.porch.x + home.front.x * d, y: home.porch.y - 0.8, z: home.porch.z + home.front.z * d };
+        side.begin(frame, 1, 0, 1 / 60);
+      }
+      expect(lite.made.length).toBe(made);
+      expect(lite.disposed).toEqual([]);
+      expect(light.scaling).toBe(scaling);
+      expect(light.material).toBe(material);
+      expect(knob.drawn).toBe(drawn);
+      const marks = ours();
+      expect(marks).toBeGreaterThan(0);
+      for (let i = 0; i < 30; i++) side.begin(frame, 1, 0, 1 / 60);
+      expect(ours()).toBe(marks);
+      // From `from` out, no mark at all.
+      lite.dirtied.length = 0;
+      const far = creaturePartsWith(townPartsWith(COLD_TOWN), { ...emptyStage(), eye: { x: home.porch.x + home.front.x * 250, y: home.porch.y, z: home.porch.z + home.front.z * 250 } })(fakeHost());
+      far.side.late(fakeMake);
+      for (let i = 0; i < 10; i++) far.side.begin(frame, 1, 0, 1 / 60);
+      const farMaterial = lite.made.filter((m) => m.name === COLD_HOME_MESH).at(-1)!.material;
+      expect(lite.dirtied.filter((m) => m === farMaterial)).toEqual([]);
+      far.side.releaseBodies();
+      side.releaseBodies();
+    }, timeLimit(120_000));
+
+    it("is drawn with the depth test among the see-through draws, and near the porch never reaches the wall behind it or the ground under it", () => {
+      const home = homeFor(SEED)!;
+      const stage = emptyStage();
+      const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage)(fakeHost());
+      side.late(fakeMake);
+      const light = named(COLD_HOME_MESH);
+      // Blended after the opaque walls, fences and posts, read against their depth (Lite's blended PBR pipeline tests depth and does not
+      // write it; nothing in the material turns the test off).
+      expect(light.renderOrder).toBe(SEE_THROUGH_ORDER.motes - 1);
+      expect(light.material!.props.alphaBlend).toBe(true);
+      expect(Object.keys(light.material!.props).filter((k) => /depth/i.test(k))).toEqual([]);
+      const out = home.light === "porch" ? PORCH_OUT : WINDOW_OUT;
+      // The wall's plane, `out` behind the light; the ground under the porch, the lamp's height under it.
+      const wall = { x: home.porch.x - home.front.x * out, z: home.porch.z - home.front.z * out };
+      for (const d of [19, 10, 5, 3]) {
+        for (let a = -80; a <= 80; a += 10) {
+          const t = (a * Math.PI) / 180;
+          // The front turned by `a` about y.
+          const fx = home.front.x * Math.cos(t) + home.front.z * Math.sin(t);
+          const fz = -home.front.x * Math.sin(t) + home.front.z * Math.cos(t);
+          stage.eye = { x: home.porch.x + fx * d, y: home.porch.y - 0.8, z: home.porch.z + fz * d };
+          side.begin(frame, 1, 0, 1 / 60);
+          const q = light.rotationQuaternion;
+          const yaw = Math.atan2(2 * q.y * q.w, 1 - 2 * q.y * q.y);
+          let nearest = Infinity;
+          let lowest = Infinity;
+          for (let i = 0; i < light.positions.length; i += 3) {
+            const u = (light.positions[i] as number) * light.scaling.x;
+            const v = (light.positions[i + 1] as number) * light.scaling.y;
+            const wx = light.position.x + u * Math.cos(yaw);
+            const wz = light.position.z - u * Math.sin(yaw);
+            nearest = Math.min(nearest, (wx - wall.x) * home.front.x + (wz - wall.z) * home.front.z);
+            lowest = Math.min(lowest, light.position.y + v);
+          }
+          expect(nearest, `${d} m at ${a} degrees`).toBeGreaterThan(0);
+          expect(lowest, `${d} m at ${a} degrees`).toBeGreaterThan(home.porch.y - (home.light === "porch" ? 2.4 : 1.2));
+        }
+      }
+      side.releaseBodies();
+    }, timeLimit(120_000));
+
+    it("takes `from`, `least` and `nearGain` on the measuring call, bounded, without making the card again", () => {
+      const home = homeFor(SEED)!;
+      const stage = { ...emptyStage(), eye: { x: home.porch.x + home.front.x * 19, y: home.porch.y, z: home.porch.z + home.front.z * 19 } };
+      const knob = homeLightKnob(TITLE_LOOK);
+      const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage, knob)(fakeHost());
+      side.late(fakeMake);
+      side.begin(frame, 1, 0, 1 / 60);
+      const card = lite.made.filter((m) => m.name === COLD_HOME_MESH).at(-1)!;
+      const made = lite.made.length;
+      // Out of bounds: none taken.
+      expect(homeLight(knob, { from: 0, least: 0, nearGain: -0.5 })).toMatchObject({ from: 200, least: 0.25, nearGain: 1.5 });
+      expect(homeLight(knob, { from: -3, least: -1, nearGain: Number.NaN })).toMatchObject({ from: 200, least: 0.25, nearGain: 1.5 });
+      expect(homeLight(knob, { from: Infinity })).toMatchObject({ from: 200 });
+      // `least` no larger than the core: refused over it, and dragged down to a core set under it.
+      expect(homeLight(knob, { least: 5 })).toMatchObject({ least: 0.25 });
+      expect(homeLight(knob, { least: HOME_LAMP.core })).toMatchObject({ least: HOME_LAMP.core });
+      expect(homeLight(knob, { core: 2 })).toMatchObject({ core: 2, least: 2 });
+      homeLight(knob, { core: HOME_LAMP.core, least: 0.25 });
+      // In bounds: taken, drawn from the next frame, the same card.
+      expect(homeLight(knob, { from: 100, least: 0.5, nearGain: 0 })).toMatchObject({ from: 100, least: 0.5, nearGain: 0 });
+      side.begin(frame, 1, 0, 1 / 60);
+      expect(lite.made.length).toBe(made);
+      expect(lite.made.filter((m) => m.name === COLD_HOME_MESH).at(-1)).toBe(card);
+      const v = { ...HOME_LIGHT, from: 100, least: 0.5, nearGain: 0 };
+      expect(card.scaling.x).toBeCloseTo(homeScaleAt(19, v), 9);
+      expect(card.scaling.x).toBeCloseTo(0.19, 9);
+      expect(homeLight(knob).drawnGain).toBeCloseTo(homeGainAt(19, v), 9);
+      expect(dimOf(card)).toBeCloseTo(homeGainAt(19, v) / HOME_LAMP.gain, 6);
+      side.releaseBodies();
+    }, timeLimit(120_000));
+  });
 
   it("takes the measuring call's values on the live light: colour, size and gain by a new card; the defaults untouched until called", () => {
     const home = homeFor(SEED)!;

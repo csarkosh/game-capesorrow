@@ -71,6 +71,13 @@ export function glowPlugin(gain: number): MaterialPlugin {
  * between `HOME_GAIN_LEAST` and `HOME_GAIN_MOST`. `core`: the core's width, metres, about a dozen pixels at 250 m on 1080 lines, a lit
  * window's worth of light and not a point; `halo`: the card's width, three times the core's; `haloPeak`: the halo's light at the core's
  * edge, as a share of the core's; `rings` and `sides`: its mesh.
+ *
+ * That size is a beacon's, to be found from 250 m; at the porch, 19 m off, it would be a ball of light 14 degrees across in a halo of 41,
+ * wider than the house's front. So nearer than `from` (metres) the card is scaled by the eye's distance over it, which holds the core and
+ * the halo to the size on the screen they have at `from`, down to a floor where the core is `least` across (metres: a porch lamp's
+ * globe), the halo in proportion; nearer than that it is that lamp, and grows on the screen as a lamp does (`homeScaleAt`). Its gain eases
+ * with the same distance from `gain` at `from` to `nearGain` at the floor (`homeGainAt`): a source the same size on the screen whose
+ * halation's blur, a fixed reach in pixels, would cover the house's whole front at the porch.
  */
 export const HOME_LAMP = Object.freeze({
   tint: Object.freeze([1, 0.4, 0]) as unknown as Rgb,
@@ -80,6 +87,9 @@ export const HOME_LAMP = Object.freeze({
   haloPeak: 0.14,
   rings: 18,
   sides: 24,
+  from: 200,
+  least: 0.25,
+  nearGain: 1.5,
 });
 
 /** The least gain home's light is lit at: under it the light greens and cools in the air, and reads as a faint teal dot, not home. */
@@ -92,9 +102,9 @@ export const HOME_GAIN_MOST = 4;
 
 /**
  * Home's light as the measuring call reads and sets it (`homeLight` in `creatureParts.ts`): its colour before the grade (`r`, `g`, `b`),
- * its gain, and its core's and halo's widths in metres.
+ * its gain, its core's and halo's widths in metres, and how it is drawn near: `from` (metres), `least` (metres) and `nearGain`.
  */
-export type HomeLightValues = { r: number; g: number; b: number; gain: number; core: number; halo: number };
+export type HomeLightValues = { r: number; g: number; b: number; gain: number; core: number; halo: number; from: number; least: number; nearGain: number };
 
 /** Home's light as the scene draws it: `HOME_LAMP`. */
 export const HOME_LIGHT: Readonly<HomeLightValues> = Object.freeze({
@@ -104,7 +114,54 @@ export const HOME_LIGHT: Readonly<HomeLightValues> = Object.freeze({
   gain: HOME_LAMP.gain,
   core: HOME_LAMP.core,
   halo: HOME_LAMP.halo,
+  from: HOME_LAMP.from,
+  least: HOME_LAMP.least,
+  nearGain: HOME_LAMP.nearGain,
 });
+
+/** What the near rule reads of the light's values. */
+type HomeNear = Pick<HomeLightValues, "gain" | "core" | "from" | "least" | "nearGain">;
+
+/** The floor of the card's scale: its core `least` across, never over its own size. */
+function homeFloor(v: HomeNear): number {
+  return Math.min(1, v.least / v.core);
+}
+
+/**
+ * The card's scale with the eye `distance` metres off: 1 from `from` out (today's card, to the number); nearer, the distance over `from`,
+ * which keeps the core's and the halo's size on the screen; never under the floor, where the core is `least` across.
+ */
+export function homeScaleAt(distance: number, v: HomeNear): number {
+  if (!(distance < v.from)) return 1;
+  return Math.max(homeFloor(v), distance / v.from);
+}
+
+/** The card's gain with the eye `distance` metres off: `gain` from `from` out, eased with the scale to `nearGain` at the floor and held there. */
+export function homeGainAt(distance: number, v: HomeNear): number {
+  const floor = homeFloor(v);
+  if (floor >= 1) return v.gain;
+  const s = homeScaleAt(distance, v);
+  if (s >= 1) return v.gain;
+  return v.gain + (v.nearGain - v.gain) * ((1 - s) / (1 - floor));
+}
+
+/**
+ * Home's card's gain drawn now, as a share of the gain its material was made with (`glowPlugin`'s): a factor on what it gives off,
+ * read from the material's buffer (`homeNear`, written from `held.dim`), so the gain moves each frame with no new card or shader. Its
+ * priority stands it after the glow's own (100) and before the air's (900), so the fog lies over the light as drawn.
+ */
+export function homeNearPlugin(held: { readonly dim: number }): MaterialPlugin {
+  return {
+    name: "HomeNear",
+    priority: 110,
+    getCustomCode: (stage) => (stage === "fragment" ? { CUSTOM_FRAGMENT_BEFORE_LIGHTS: "emissive=emissive*material.homeNear;" } : null),
+    getUniforms: () => ({ ubo: [{ name: "homeNear", type: "f32" }] }),
+    writeUbo(data, offsets) {
+      const at = offsets.get("homeNear");
+      if (at !== undefined) data[at / 4] = held.dim;
+    },
+  };
+}
 
 /**
  * How much of home's light is left at `q`, its distance from the middle as a fraction of the way to the card's rim: the core, level to
