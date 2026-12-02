@@ -6,6 +6,7 @@ import { streetEcho, streetEchoIR } from "../../../src/game/coldOpen/sound/echo.
 import { renderGutter } from "../../../src/game/coldOpen/sound/gutter.js";
 import { renderHit, renderRiser } from "../../../src/game/coldOpen/sound/sting.js";
 import { renderStep } from "../../../src/game/coldOpen/sound/steps.js";
+import { renderTear } from "../../../src/game/coldOpen/sound/tear.js";
 import { pinsOf } from "../fingerprint.js";
 
 /** One render of each instrument, for one variant and the default seed. */
@@ -19,6 +20,7 @@ const RENDERS: Record<string, (rate: number) => Stereo> = {
   gutter: (r) => renderGutter(r),
   riser: (r) => renderRiser(r),
   hit: (r) => renderHit(r),
+  tear: (r) => renderTear(r),
 };
 
 describe("the scene's sounds as heard", () => {

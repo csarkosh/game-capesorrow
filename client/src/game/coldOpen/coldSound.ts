@@ -13,7 +13,8 @@
  *     breath frightened ┴─ breath ─┐                           ├─ out ─ the bus's scene (volume, mute, fadeWorld)
  *     gutter ─ level ─ mono ─ pan ─┴─ loops (held in pause) ───┤
  *     creak ─ low-pass ─ level ─ mono ─ pan ───────────────────┤
- *     riser ─ level ───────────────────────────────────────────┘
+ *     riser ─ level ───────────────────────────────────────────┤
+ *     tear ─ level (the scare's state's, times the mix's) ──────┘
  *     hit ─ level ─ the bus's master (volume, mute; not the scene's gain, which the cut to black takes away)
  *
  * - **Steps** from the player's own movement (`coldStride.ts`), dry and close on the scene's bus (each foot's render is already a little
@@ -30,6 +31,9 @@
  *   over `lullFade`, and closes the echo's send over the same; the scene's end opens the world fully.
  * - **The catch**: the riser started so that it ends on the strike's cut (`CATCH_STRIKE_MS`). **The sting**: the hit at once, on the master,
  *   and everything else of the scene's cut within `cut` (the side takes the world out with it: `fadeWorld`).
+ * - **The scare** (`coldScare.ts`): its table of sounds is this sound's `coldTear`, the tear (`sound/tear.ts`) at a state's level times
+ *   the mix's `tear`, on the scene's own bus, as its frame comes (none after the sting); its `duck` is `coldDuck`, the scene's own bus
+ *   held at a share at once and given back whole (never after the sting, whose cut takes the bus away).
  * - **Paused** (the controls let go), nothing is triggered and the loops are held down within 100 ms; under the opening's cover too.
  *
  * Per frame (`coldFrame`) it does a handful of arithmetic and allocates nothing; the graph is built once.
@@ -47,12 +51,13 @@ import type { Stereo } from "./sound/dsp.js";
 import { streetEchoIR } from "./sound/echo.js";
 import { renderGutter } from "./sound/gutter.js";
 import { RISER_LENGTH, renderHit, renderRiser } from "./sound/sting.js";
+import { renderTear } from "./sound/tear.js";
 import { STEP_VARIANTS, renderStep, stepWeight, type Foot } from "./sound/steps.js";
 
 /** What renders the scene's buffers, one job at a time: in the order the render queue runs them (`coldQueue.ts`). */
 export const COLD_JOBS = [
   "echo", "stepsWalk", "stepsSprint", "breathSettled", "gutter", "creak0", "breathFrightened",
-  "creak1", "creak2", "creak3", "creak4", "creak5", "riser", "hit",
+  "creak1", "creak2", "creak3", "creak4", "creak5", "tear", "riser", "hit",
 ] as const;
 export type ColdJob = (typeof COLD_JOBS)[number];
 
@@ -88,6 +93,10 @@ export type ColdSoundApi = {
   coldMaster(): AudioNode | null;
   /** The scene's end: the world's sound whole again, and what plays stopped. */
   coldEnd(): void;
+  /** The tear once, at `level` (0 to 1) of the mix's: nothing where it is not rendered, or after the sting. */
+  coldTear(level: number): void;
+  /** The scene's own bus held at `share` (1: whole), at once; nothing after the sting. */
+  coldDuck(share: number): void;
 };
 
 /** The scene's sound where a bus wears it, else null (a bus that is not the game's, or a stand-in). */
@@ -214,6 +223,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
   let creaks: (AudioBuffer | null)[] = CREAK_RUNGS.map(() => null);
   let riserBuf: AudioBuffer | null = null;
   let hitBuf: AudioBuffer | null = null;
+  let tearBuf: AudioBuffer | null = null;
   // What plays.
   const loopSources: AudioBufferSourceNode[] = [];
   let gutterSrc: AudioBufferSourceNode | null = null;
@@ -329,6 +339,9 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
       case "hit":
         hitBuf = bufferOf(ctx, renderHit(rate));
         return;
+      case "tear":
+        tearBuf = bufferOf(ctx, renderTear(rate));
+        return;
       default: {
         const i = Number(job.slice(5));
         const rung = CREAK_RUNGS[i] as { variant: number; at: number };
@@ -355,6 +368,8 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         return riserBuf !== null;
       case "hit":
         return hitBuf !== null;
+      case "tear":
+        return tearBuf !== null;
       default:
         return creaks[Number(job.slice(5))] !== null;
     }
@@ -482,6 +497,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     creaks = CREAK_RUNGS.map(() => null);
     riserBuf = null;
     hitBuf = null;
+    tearBuf = null;
   };
 
   return {
@@ -621,6 +637,17 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         return { ...mix };
       },
       coldMaster: () => host?.master ?? null,
+      coldTear(level) {
+        if (g === null || host === null || ended || tearBuf === null) return;
+        oneShot(tearBuf, level * dbGain(mix.tear), g.out, host.ctx.currentTime);
+      },
+      coldDuck(share) {
+        if (g === null || host === null || ended) return;
+        const now = host.ctx.currentTime;
+        const p = g.out.gain;
+        p.cancelScheduledValues(now);
+        p.setValueAtTime(share, now);
+      },
       coldEnd() {
         if (g === null || host === null) return;
         if (!Number.isNaN(worldShare)) host.muffle(WORLD_OPEN_HZ, 1);

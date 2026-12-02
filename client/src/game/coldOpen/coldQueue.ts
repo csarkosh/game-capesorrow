@@ -5,8 +5,8 @@
  *
  * **The order** is what the scene needs first, first, and the cheap before the dear where they are needed together: the street's echo, the
  * steps at both weights, the settled breath and the gutter (all heard from the first step), the omen's creak and the omen's phrase (0:15),
- * the frightened breath, the first appearance's creak and phrase (0:25), then each later appearance's creak before its phrase, the riser
- * and the hit, the catch's chord, and last the fall. The scene's own sounds are some tens of milliseconds each (the creaks and the breaths
+ * the frightened breath, the first appearance's creak and phrase (0:25), then each later appearance's creak before its phrase, the scare's
+ * tear (heard from the lull), the riser and the hit, the catch's chord, and last the fall. The scene's own sounds are some tens of milliseconds each (the creaks and the breaths
  * the dearest); a motif's variant is some hundreds (12 to 17 s of stereo through a long reverb).
  *
  * A job runs only once the bus is unlocked; one with nothing to do (done, or a sound the bus does not wear) costs no frame.
@@ -41,6 +41,7 @@ export const COLD_RENDERS: readonly ColdRender[] = Object.freeze([
   motif("a3"),
   scene("creak5"),
   motif("a4"),
+  scene("tear"),
   scene("riser"),
   scene("hit"),
   motif("catch"),

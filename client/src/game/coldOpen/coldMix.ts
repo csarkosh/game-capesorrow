@@ -63,6 +63,12 @@ export const COLD_MIX = Object.freeze({
   riser: -6,
   /** The hit on the cut: its samples' own, the loudest moment of the scene. */
   hit: 0,
+  /**
+   * The tear (`sound/tear.ts`) on each red frame of the scare's build and each black warning before the sting, at the frame's own level
+   * (0 to 1, rising through the build) times this: at level 1 its samples' own, which is about 6 dB under the hit (their RMS against the
+   * hit's loudest 45 ms).
+   */
+  tear: 0,
 
   // ---- The motif, at the levels motifCues plays it (its variants unchanged): each its own level, as rendered. The motif is the
   // reference the rest is mixed under: these are cuts only (0 dB or less); the motif's player never raises a variant over its own level,
@@ -176,7 +182,7 @@ const BOUNDS: Readonly<Record<keyof ColdMix, Bound>> = {
   creak160: LEVEL, creak110: LEVEL, creak80: LEVEL, creak60: LEVEL, creak45: LEVEL, creak32: LEVEL, creakOmen: LEVEL,
   creakDarkHz: HZ, creakOpenHz: HZ, creakAfterOmen: TIME, creakCut: TIME,
   gutter: LEVEL, gutterNear: METRES, gutterGone: METRES,
-  riser: LEVEL, hit: LEVEL,
+  riser: LEVEL, hit: LEVEL, tear: LEVEL,
   motifOmen: CUT_ONLY, motifA0: CUT_ONLY, motifA1: CUT_ONLY, motifA2: CUT_ONLY, motifA3: CUT_ONLY, motifA4: CUT_ONLY, motifCatch: CUT_ONLY, motifFall: CUT_ONLY,
   worldShare: [0.01, 1], worldLowpassHz: HZ,
   lullDrop: LEVEL, lullFade: TIME, cut: TIME, hold: TIME, fallAfter: TIME, fallFade: TIME,
