@@ -114,7 +114,7 @@ describe("the empty game as the page's shell is handed it", () => {
   });
 
   it("leaves a visitor turned away to the engine's page, under its own name, over no still and with the credits the Credits screen shows", () => {
-    expect(PORTASHTON_PAGE.identity.title).toBe("There’s something haunting Port Ashton");
+    expect(PORTASHTON_PAGE.identity.title).toBe("There’s something haunting Port Ashford");
     expect(PORTASHTON_PAGE.away.still()).toBeNull();
     expect(PORTASHTON_PAGE.away.credits()).toEqual(creditsEntries());
     const page = code("page.ts");
@@ -124,13 +124,13 @@ describe("the empty game as the page's shell is handed it", () => {
     expect(page).not.toMatch(/empty-away|cannot draw the world/);
     // The page it is shown reads as that game's, and nothing of another's.
     const view = turnedAwayModel({ title: PORTASHTON_PAGE.identity.title, name: PORTASHTON_PAGE.identity.name, reason: "no-webgpu", short: null, desktop: false, device: "mac", host: "other", userAgent: "", renderer: null, latest: null });
-    expect([view.title, view.headline, view.browsers?.intro]).toEqual(["There’s something haunting Port Ashton", "This browser cannot run Port Ashton.", "Port Ashton runs in:"]);
+    expect([view.title, view.headline, view.browsers?.intro]).toEqual(["There’s something haunting Port Ashford", "This browser cannot run Port Ashford.", "Port Ashford runs in:"]);
     expect(JSON.stringify(view)).not.toMatch(/Day Hike|hike/i);
   });
 
   it("is started by an entry that registers the shipped files and the terrain first", () => {
     expect(code("main.ts").trim()).toBe(
-      ['import "./assets.js";', 'import "./terrain.js";', 'import { startShell } from "@csarkosh/engine/shell";', 'import { PORTASHTON_PAGE } from "./page.js";', "", "startShell(PORTASHTON_PAGE);"].join("\n"),
+      ['import "./assets.js";', 'import "./terrain.js";', 'import { startShell } from "@csarkosh/engine/shell";', 'import { forgetFormerPaths } from "./formerPath.js";', 'import { PORTASHTON_PAGE } from "./page.js";', "", "startShell(PORTASHTON_PAGE);", "void forgetFormerPaths({ origin: location.origin, caches: globalThis.caches, workers: navigator.serviceWorker });"].join("\n"),
     );
     // The worker registers the terrain for itself, before it serves the world's work.
     expect(code("world.worker.ts").trim().startsWith('import "./terrain.js";')).toBe(true);

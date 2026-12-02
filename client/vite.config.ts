@@ -26,7 +26,7 @@ const loadSet = JSON.parse(
 export default defineConfig(({ mode }) => mergeConfig(
   enginePreset({ loadManifest: { loadSet } }),
   defineConfig({
-    // The web build lives under games.csarko.sh/portashton. The deploy script sets PORTASHTON_BASE
+    // The web build lives under games.csarko.sh/portashford. The deploy script sets PORTASHTON_BASE
     // (`tools/deploy/lib/buildClient.mjs`) and the engine's router reads the result back from
     // import.meta.env.BASE_URL, so no route code spells the prefix. Development serves at the root,
     // so the dev URL is http://localhost:5174/.

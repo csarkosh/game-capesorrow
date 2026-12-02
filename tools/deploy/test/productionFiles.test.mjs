@@ -14,7 +14,7 @@ describe('tools/deploy/production.json', () => {
       '//': expect.stringContaining('Every value is public'),
       gcp_project_id: 'fps-csarko',
       hosting_site_id: 'fps-csarko',
-      site_url: 'https://games.csarko.sh/portashton',
+      site_url: 'https://games.csarko.sh/portashford',
     });
     // No signaling address until the game has a server: the build cannot play and says so.
     expect('signaling_url' in file).toBe(false);
@@ -35,19 +35,35 @@ describe('tools/deploy/site.rules.json', () => {
 
   it("rewrites this game's path to its page, and caches what is under assets/ for good, keeps the worker script from being kept without asking, and says nothing of any other path", () => {
     expect(rules).toEqual({
-      rewrites: [{ source: '/portashton/**', destination: '/portashton/index.html' }],
+      rewrites: [{ source: '/portashford/**', destination: '/portashford/index.html' }],
       headers: [
-        { source: '/portashton/assets/**', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },
-        { source: '/portashton/sw.js', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
+        { source: '/portashford/assets/**', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] },
+        { source: '/portashford/sw.js', headers: [{ key: 'Cache-Control', value: 'no-cache' }] },
       ],
     });
     const sources = [...rules.rewrites, ...rules.headers].map((r) => r.source);
-    for (const source of sources) expect(source.startsWith('/portashton/'), source).toBe(true);
+    for (const source of sources) expect(source.startsWith('/portashford/'), source).toBe(true);
   });
 
   it("matches where the client's build puts its hashed files: assets/ under the base (the hashed file names are Vite's default)", () => {
     const config = read('client/vite.config.ts');
     expect(config).toContain('process.env.PORTASHTON_BASE ?? "/"');
     expect(config).not.toMatch(/assetsDir|entryFileNames|chunkFileNames|assetFileNames/);
+  });
+});
+
+describe('tools/deploy/former-path', () => {
+  const redirects = (name) => JSON.parse(read(`tools/deploy/former-path/${name}.rules.json`)).redirects;
+
+  it("sends both former addresses straight to this game's, never to each other, and owns no other path", () => {
+    const base = `${new URL(JSON.parse(read('tools/deploy/production.json')).site_url).pathname}/`;
+    expect(redirects('capesorrow')).toEqual([
+      { source: '/capesorrow', destination: base, type: 301 },
+      { source: '/capesorrow/**', destination: base, type: 301 },
+    ]);
+    expect(redirects('portashton')).toEqual([
+      { source: '/portashton', destination: base, type: 301 },
+      { source: '/portashton/:path*', destination: `${base}:path`, type: 301 },
+    ]);
   });
 });

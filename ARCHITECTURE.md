@@ -1,6 +1,6 @@
 # Architecture
 
-Port Ashton is a game on [`@csarkosh/engine`](https://github.com/csarkosh/engine), which draws the world, runs the
+Port Ashford is a game on [`@csarkosh/engine`](https://github.com/csarkosh/engine), which draws the world, runs the
 netcode and the deterministic simulation, and owns the page. The game gives the engine's shell one page definition and
 one identity, and lays three things of its own over the engine's world: a generated port town, one car to drive in it,
 and the title page. The game's rules are the engine's walking and the car's. This file says what is true of the
@@ -1150,7 +1150,7 @@ The title page plays a 30 second loop of the town seen from the sea at dusk, rec
 rented GPU machine and committed as `client/assets/video/title.mp4` with a still, `title.still.webp`. The game holds the
 settings that make it, and none of them changes play.
 
-- **The look and the windows are settings.** `client/src/film/titleLook.ts` is Port Ashton's look held at one hour a little
+- **The look and the windows are settings.** `client/src/film/titleLook.ts` is Port Ashford's look held at one hour a little
   after sunset (the sun at -0.07), with one palette and no grades, a glow, and teal ridges that grow paler with distance.
   `TITLE_WINDOWS` is the lit windows' light: red, and the only warm colour in the frame. The town draws it through
   `townPartsWith({ windowLight, look })` (`client/src/game/town/townParts.ts`); `townParts`, which play uses, is
@@ -1170,7 +1170,7 @@ settings that make it, and none of them changes play.
 - **The page is in film mode only.** `client/title.html` is an input of the build only under `vite build --mode film`.
   Nothing under `client/src/film/` is imported by `main.ts`, so production's bundle holds none of it. The deploy refuses
   `--mode` without a preview channel and refuses the channel `live`, and `deploy:verify` checks that production's
-  `/portashton/title.html` is not the film's page.
+  `/portashford/title.html` is not the film's page.
 - **One command records it.** `npm run recording:take` publishes the film's channel, records the page and encodes the
   frames. The film's digest covers the look, the windows, the lightning, `TOWN_GEN` and the engine's version, so a new town or engine
   refuses frames recorded under the old one.
@@ -1200,7 +1200,7 @@ settings that make it, and none of them changes play.
   the lamp's shapes.
 - **The street film's take.** `npm run recording:take -- --film street [--shot <id>]
   [--hour <h>]` encodes it to `opening.drift.mp4` and `opening.still.webp`. `deploy:verify` checks that production's
-  `/portashton/street.html` is not a film's page either.
+  `/portashford/street.html` is not a film's page either.
 - **The loop behind the title page.** `createPortAshtonPage` (`client/src/page.ts`) makes the engine's title loop over the
   still and the video (`client/src/game/titleAssets.ts` finds them by glob; with no files it adds nothing). The video is
   fetched after the page has loaded, never on save-data, a slow connection or reduced motion, and it stops at Play and
@@ -1208,10 +1208,10 @@ settings that make it, and none of them changes play.
 
 ## Hosting
 
-The client is a static Vite build under the base `/portashton/` (`PORTASHTON_BASE`), published to its path on the shared
+The client is a static Vite build under the base `/portashford/` (`PORTASHTON_BASE`), published to its path on the shared
 Firebase Hosting site `games.csarko.sh`, which Day Hike's repository owns. The deploy (`tools/deploy/client.mjs`) uses the
 engine's shared-site tool, which merges this game's files and rules (`tools/deploy/site.rules.json`: a rewrite of every
-address under `/portashton/` to its page, and an immutable cache header on `/portashton/assets/`, where Vite puts the
+address under `/portashford/` to its page, and an immutable cache header on `/portashford/assets/`, where Vite puts the
 hashed files) into the live site without touching another game's. `tools/deploy/verify.mjs` checks the result from
 outside, including that Day Hike is as it was. The map page is not in the build. There is no server deployed and no
 infrastructure of this game's own, so the public page offers Play, played alone.
@@ -1223,7 +1223,7 @@ and are unchanged: the engine's shipped trees, cliffs and sounds (the game has n
 level a forest world must carry, with no brushes. `hud.ts` and `net.ts` are the scaffold's files with the car added:
 the HUD is a line of status, the line at a car's door, the Pause button and the lamp's hint (as Day Hike's are, at the top left and the bottom left) and the map, the snapshot is the players' places and the cars. The walking
 rules keep the engine's names (`WALK_*`, `EMPTY_GAME`), and `sim.ts`, `game.ts` and `world.worker.ts`, which now carry
-the town and the car, are still the scaffold's files in shape. They are to be replaced by Port Ashton's own rules and
+the town and the car, are still the scaffold's files in shape. They are to be replaced by Port Ashford's own rules and
 parts: there is no case and no people, the only sound of the game's own is the car's, and there is nothing to do in the
 town but walk and drive the one car. Likewise the favicon is a placeholder, and `CREDITS.md` has no entry because the
 game has no third-party work of its own yet.

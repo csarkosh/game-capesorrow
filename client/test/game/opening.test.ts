@@ -47,7 +47,7 @@ const MANIFEST: LoadManifest = {
     high: ["assets/a-1.js", "assets/b-2.glb", "assets/c-3.ktx2", "assets/d-4.glb", "assets/title-5.mp4", "assets/zstddec-6.wasm"],
   },
 };
-const PAGE = "https://games.csarko.sh/portashton/";
+const PAGE = "https://games.csarko.sh/portashford/";
 const URLS_FOR_PAGE = { move: "/opening.move-A1.mp4", drift: "/opening.drift-B2.mp4", still: "/opening.still-C3.webp" };
 const at = (path: string): string => `${PAGE}${path}`;
 
@@ -178,7 +178,7 @@ function setup(o: {
     check: { manifest: Promise.resolve(o.manifest === undefined ? MANIFEST : o.manifest), link: Promise.resolve(o.link ?? null) },
     footage: o.footage?.(doc) ?? null,
     stillOnly: o.stillOnly ?? false,
-    base: "/portashton/",
+    base: "/portashford/",
     page: PAGE,
     storage: { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => void storage.set(k, v) },
     resources: (fn) => {
@@ -278,7 +278,7 @@ describe("the opening's readout", () => {
     expect(lines(s.doc)).toEqual([
       ["Downloading the town", "0.0 of 40 MB"],
       ["Preparing the graphics", "0 prepared"],
-      ["Building Port Ashton", "waiting"],
+      ["Building Port Ashford", "waiting"],
     ]);
     w.post("assets/a-1.js", 5 * MB);
     w.post("assets/b-2.glb", 20 * MB);
@@ -334,7 +334,7 @@ describe("the opening's readout", () => {
     s.resources([
       { name: at("assets/c-3.ktx2"), transferSize: 0 },
       { name: "https://games.csarko.sh/dayhike/assets/b-2.glb", transferSize: 0 },
-      { name: "https://elsewhere.example/portashton/assets/d-4.glb", transferSize: 0 },
+      { name: "https://elsewhere.example/portashford/assets/d-4.glb", transferSize: 0 },
     ]);
     expect(lines(s.doc)[0]).toEqual(["Downloading the town", "40 of 100 MB"]);
     expect(s.opening.told?.()).toMatchObject({ dlBytes: 40 * MB, heldBytes: 0 });
@@ -345,10 +345,10 @@ describe("the opening's readout", () => {
     const s = setup({ link: w.link, stored: { [compileKey("0.2.51", "Test GPU")]: JSON.stringify({ count: 300, ms: 400 }) } });
     const { feed } = await start(s);
     // The building is the step running now; it shows no count until the engine fixes its total.
-    expect(lines(s.doc)).toEqual([["Building Port Ashton", ""]]);
+    expect(lines(s.doc)).toEqual([["Building Port Ashford", ""]]);
     feed.compile(12);
     feed.build(3, 14);
-    expect(lines(s.doc)).toEqual([["Building Port Ashton", "3 of 14"]]);
+    expect(lines(s.doc)).toEqual([["Building Port Ashford", "3 of 14"]]);
     expect(s.opening.told?.()).toEqual({ dlBytes: 0, heldBytes: 100 * MB, compiles: 12, compileSkipped: true });
   });
 
@@ -395,7 +395,7 @@ describe("the opening's readout", () => {
     expect(lines(s.doc)).toEqual([["Checking what's new", ""]]);
     w.answer();
     await flush();
-    expect(lines(s.doc).map(([label]) => label)).toEqual(["Checking what's new", "Downloading the town", "Preparing the graphics", "Building Port Ashton"]);
+    expect(lines(s.doc).map(([label]) => label)).toEqual(["Checking what's new", "Downloading the town", "Preparing the graphics", "Building Port Ashford"]);
   });
 });
 
@@ -417,8 +417,8 @@ describe("the page's record of what it fetched", () => {
     expect(heard).toEqual([at("assets/a-1.js"), at("assets/b-2.glb")]);
     observed({ getEntries: () => [{ name: at("assets/c-3.ktx2"), transferSize: 1 }] });
     expect(heard.at(-1)).toBe(at("assets/c-3.ktx2"));
-    expect(resourcePath(at("assets/c-3.ktx2"), "/portashton/", PAGE)).toBe("assets/c-3.ktx2");
-    expect(resourcePath("https://games.csarko.sh/portashton-old/assets/c-3.ktx2", "/portashton/", PAGE)).toBeNull();
+    expect(resourcePath(at("assets/c-3.ktx2"), "/portashford/", PAGE)).toBe("assets/c-3.ktx2");
+    expect(resourcePath("https://games.csarko.sh/portashford-old/assets/c-3.ktx2", "/portashford/", PAGE)).toBeNull();
     // With neither record nor observer, nothing is told and nothing throws.
     expect(() => pageResources(undefined, undefined)(() => undefined)).not.toThrow();
   });
@@ -452,7 +452,7 @@ describe("the opening's worker", () => {
     expect(await throwing.manifest).toBeNull();
     const s = setup({ manifest: null });
     await start(s);
-    expect(lines(s.doc).map(([label]) => label)).toEqual(["Preparing the graphics", "Building Port Ashton"]);
+    expect(lines(s.doc).map(([label]) => label)).toEqual(["Preparing the graphics", "Building Port Ashford"]);
   });
 });
 
