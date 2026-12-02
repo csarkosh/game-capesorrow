@@ -25,7 +25,7 @@ export type GameFeed = GameImage & { dispose(): void };
 const HAVE_CURRENT_DATA = 2;
 export const FEED_FPS = 30;
 
-/** The feed, or null where the canvas cannot be captured. */
+/** The feed, or null where the canvas cannot be captured or its stream cannot be played (its tracks then stopped). */
 export function createGameFeed(doc: Document, game: FeedSource): GameFeed | null {
   if (typeof game.captureStream !== "function") return null;
   let stream: MediaStream;
@@ -34,13 +34,20 @@ export function createGameFeed(doc: Document, game: FeedSource): GameFeed | null
   } catch {
     return null;
   }
-  const video = doc.createElement("video");
-  video.muted = true;
-  video.playsInline = true;
-  video.autoplay = true;
-  video.setAttribute("muted", "");
-  video.setAttribute("playsinline", "");
-  video.srcObject = stream;
+  // Anything after the capture that throws leaves no stream running: its tracks are stopped and there is no feed.
+  let video: HTMLVideoElement;
+  try {
+    video = doc.createElement("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.autoplay = true;
+    video.setAttribute("muted", "");
+    video.setAttribute("playsinline", "");
+    video.srcObject = stream;
+  } catch {
+    for (const track of stream.getTracks()) track.stop();
+    return null;
+  }
   try {
     void Promise.resolve(video.play()).catch(() => undefined);
   } catch {

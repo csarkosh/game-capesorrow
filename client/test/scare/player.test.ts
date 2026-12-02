@@ -436,4 +436,22 @@ describe("the scare's player: sounds together, held gains, and the frames passed
     calm.expect("sting", 0.3);
     expect(calm.calm).toBe(true);
   });
+
+  it("plays the sounds of the frames passed since the last screen frame before it re-anchors: no warning lost to a stall", () => {
+    const warn = { black: true, sound: { name: "tear", level: 1 }, duck: 0 };
+    const score = makeScore({ sections: [{ name: "finish", anchor: "sting", cues: [{ at: -10, states: [warn] }, { at: -6, states: [warn] }, { at: -3, states: [warn] }, { at: 0, states: [{ solid: true, clip: 0 }] }, { at: 1, states: [{ black: true }], held: true }] }], calm: [] });
+    let t = 0;
+    const { layers } = fakeLayers();
+    const sounds: string[] = [];
+    const player = createScarePlayer({ score: () => score, calm: () => false, clock: () => t, layers: layers as never, sounds: { tear: (l) => void sounds.push(`tear ${l}`) } });
+    player.expect("sting", 0.5);
+    // The last screen frame at 0.35 s, past the -10 and -6 warnings (from 0.167 and 0.3 s), then a stall over the -3 (0.4 s) to the sting.
+    t = 0.35;
+    player.frame();
+    expect(sounds).toEqual(["tear 1", "tear 1"]);
+    t = 0.5;
+    player.anchor("sting");
+    expect(sounds).toEqual(["tear 1", "tear 1", "tear 1"]);
+    expect([player.section, player.at]).toEqual(["finish", 0]);
+  });
 });

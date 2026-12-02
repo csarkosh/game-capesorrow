@@ -137,7 +137,12 @@ export function createScare(deps: ScareDeps): Scare {
 
   const startFeed = (): void => {
     if (feed !== null || game === null || gone) return;
-    feed = (deps.makeFeed ?? ((g: FeedSource) => createGameFeed(doc, g)))(game);
+    // A feed that cannot be made is none (the tear falls back to the tint's edge): never a throw into the scene's frame or its sting.
+    try {
+      feed = (deps.makeFeed ?? ((g: FeedSource) => createGameFeed(doc, g)))(game);
+    } catch {
+      feed = null;
+    }
   };
   const stopFeed = (): void => {
     feed?.dispose();

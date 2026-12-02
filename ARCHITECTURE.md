@@ -1566,7 +1566,10 @@ first use.
   and a skipped frame is shown in place of the one the screen frame lands on where it matters more (black, or the game
   not seen, over a tint, over the clip's glimpse, over nothing), or, where what lands looks as what is shown, where it
   looks otherwise (so red, nothing, red stays a flicker); what it puts off is owed to the next screen frame. So the
-  build's flicker and the three warnings before the hit are seen and heard at 15 and 20 frames a second.
+  build's flicker and the three warnings before the hit are seen and heard at 15 and 20 frames a second. An anchor's
+  event (which may come in a timer, between screen frames) first hears the frames passed since the last screen frame
+  under the old anchors, so a stall just before the sting, or under ten frames a second, loses none of the warnings'
+  sounds; a duck or gain it passed over is not held (the anchor's own frame sets them).
 - **The clock** (`clock.ts`) counts only time played: Escape stands it still, and the layers keep the frame they show.
 - **The frames** (`frames.ts`) are decoded once while the scene is young: the file in a `<video>` never put on the page,
   and one at a time, a frame a step, a seek to a frame's middle (the clip is all key frames), the frame drawn on a canvas
@@ -1629,8 +1632,11 @@ the score in use (`coldScore.ts`) and the scene's sounds, gain and duck. Play's 
   at its end and half a second of play.
 - **Calm** (reduced motion): no build, no static, no tear, no warning: one still of the clip on black for half a second on
   the sting, then black, and the end a second after that.
-- **The game's picture** is read (through its stream) from the lull, for the build's torn frames, until the sting, and
-  while the measuring hook's picture is asked for; never before the scene's scare starts and never on the detective's play.
+- **The game's picture** is read (through its stream) from the lull, for the build's torn frames, until the build's last
+  torn frame has passed (its end, 3.6 s into the lull, or the sting where that comes first; the finish has no torn frame),
+  and while the measuring hook's picture is asked for; never before the scene's scare starts and never on the detective's
+  play. Where its stream cannot be played the tracks are stopped and there is no feed (the tear falls back to the tint's
+  edge); nothing of making it throws into the scene's frame or the sting.
 - **A score handed to the hook** (`scare(score)`) takes effect when a scare's first section starts (the lull, or the
   catch where there is no lull): on this session's scare where that has not come yet, and otherwise on the next
   session's. A scare that has begun plays on with the score it began with.

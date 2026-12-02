@@ -652,3 +652,31 @@ describe("the cold-open game and its scare", () => {
     expect(factory).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("the cold open's scare and the game's picture", () => {
+  it("reads the game's picture from the lull until the build's last torn frame, and lets it go there, before the catch", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    const time = handTime();
+    const log: string[] = [];
+    const { doc } = fakeDoc();
+    const { win } = fakeWin();
+    const layers = { show: () => undefined, clear: () => undefined, size: () => undefined, warm: () => undefined, fit: () => undefined, composite: () => undefined, dispose: () => undefined };
+    const frames = { count: 52, decoded: 52, width: 640, height: 360, failed: false, step: () => undefined, image: () => null, dispose: () => undefined };
+    const feed = { image: () => null, width: 0, height: 0, dispose: () => void log.push(`let go ${time.now()}`) };
+    const scare = createScare({ url: "u", doc: doc as never, win: win as never, score: coldScore, calm: () => false, game: { width: 1280, height: 720 } as never, now: time.now, later: time.later, frames: frames as never, layers: layers as never, makeFeed: () => (log.push(`made ${time.now()}`), feed as never) });
+    scare.step(true);
+    scare.anchor("lull");
+    expect(log).toEqual(["made 0"]);
+    // The build's last torn frame is its 105th; it ends at 107 (3.6 s): let go on the first frame past it.
+    for (let k = 0; k < 6 * 60; k++) {
+      time.advance(1000 / 60);
+      scare.step(true);
+    }
+    expect(log.length).toBe(2);
+    const at = Number(log[1]!.split(" ")[2]);
+    expect(at).toBeGreaterThan((105 * 1000) / 30);
+    expect(at).toBeLessThanOrEqual((107 * 1000) / 30 + 1000 / 60 + 1e-6);
+    vi.unstubAllGlobals();
+    scare.dispose();
+  });
+});

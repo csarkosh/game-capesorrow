@@ -49,6 +49,11 @@ function rig(o: { calm?: boolean; prepare?: boolean } = {}) {
     api.coldFrame(feed);
     player.frame();
   };
+  /** Time passing with no screen frame (a stall). */
+  const stall = (seconds: number): void => {
+    bus.ctx.now += seconds;
+    t += seconds;
+  };
   const frames = (seconds: number, fps = 60, playing = true): void => {
     for (let k = 0; k < Math.round(seconds * fps); k++) frame(1 / fps, playing);
   };
@@ -69,7 +74,7 @@ function rig(o: { calm?: boolean; prepare?: boolean } = {}) {
   };
   const sources = (): SceneNode[] => bus.ctx.nodesOf("source");
   const ofLength = (seconds: number): SceneNode[] => sources().filter((x) => (x.buffer as { length: number } | null)?.length === Math.round(seconds * RATE));
-  return { ...bus, api, player, feed, frame, frames, lull, catchBegins, sting, sources, ofLength, clock: () => t, release: () => player.release(), dispose: () => s.side.disposed() };
+  return { ...bus, api, player, feed, frame, frames, stall, lull, catchBegins, sting, sources, ofLength, clock: () => t, release: () => player.release(), dispose: () => s.side.disposed() };
 }
 
 const swellOf = (r: ReturnType<typeof rig>): SceneNode | undefined => r.ofLength(SWELL_LOOP).find((x) => x.loop);
@@ -235,6 +240,18 @@ describe("the gap", () => {
     expect(r.scene.gain.target()).toBe(1);
     r.sting();
     r.api.coldDuck(0);
+    expect(r.scene.gain.target(r.ctx.now + 1)).toBe(1);
+  });
+
+  it("plays the warnings' sounds where no screen frame lands in them: a stall before the sting loses none", () => {
+    const r = rig();
+    r.catchBegins();
+    r.frame();
+    // A stall of 0.3 s, over all three warnings, to the sting.
+    r.stall(STRIKE - 1 / 60);
+    r.sting();
+    expect(r.ofLength(0.045).length).toBe(3);
+    // The bus is whole at the sting: nothing of a hole the stall passed over is held.
     expect(r.scene.gain.target(r.ctx.now + 1)).toBe(1);
   });
 

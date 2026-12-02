@@ -35,4 +35,13 @@ describe("the game's picture feed", () => {
     expect(video.paused).toBe(true);
     expect(feed.image()).toBeNull();
   });
+
+  it("stops the stream's tracks and is nothing where anything after the capture throws", () => {
+    const { doc } = fakeDoc();
+    const game = new FakeEl("canvas");
+    const refusing = { ...doc, createElement: () => { throw new Error("no video"); } };
+    expect(createGameFeed(refusing as never, game as never)).toBeNull();
+    expect(game.streams.length).toBe(1);
+    expect(game.streams[0]!.stopped).toBe(true);
+  });
 });

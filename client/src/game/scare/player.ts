@@ -19,7 +19,8 @@
  * - **Below thirty frames a second** (or with a frame late), the score frames the clock passes between two screen frames are not lost:
  *   their sounds are played, in order (at most `MOST_SOUNDS` a screen frame), and a skipped black or red frame is shown in place of a
  *   plainer one it would have landed on, so a flicker stays a flicker and a single black frame is seen (`frame`).
- * - **A section only expected** shows only its frames before the expected time; its frame 0 comes with its event.
+ * - **A section only expected** shows only its frames before the expected time; its frame 0 comes with its event. An anchor first
+ *   hears the frames passed since the last screen frame (under the old anchors), so none of their sounds is lost to the hand-off.
  * - **Per frame** it does a handful of arithmetic and allocates nothing: the looks are the score's table, and the layers are told only
  *   when the look or its image changes, the sound only as a frame with one comes.
  *
@@ -324,6 +325,27 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
     if (ends >= 0) deps.ended?.((ps[ends] as ScarePart).name);
   };
 
+  /**
+   * The score frames the clock has passed since the last screen frame, heard (their sounds played, in order, at most `MOST_SOUNDS`) and
+   * drawn nowhere: what an anchor reads before it moves its sections, so a frame passed under the old anchor (a warning before an
+   * expected sting, in a stall or under ten frames a second) is still heard. A duck or a gain it passed over is not held: a hole of no
+   * length is no hole, and the anchor's own frame sets them.
+   */
+  const hearPassed = (): void => {
+    const t = deps.clock();
+    const from = Math.max(readT, t - MOST_READS / SAMPLES);
+    const reads = !(t > from) ? 0 : Math.ceil((t - from) * SAMPLES - EDGE);
+    for (let k = 1; k <= reads; k++) {
+      lookAt(k === reads ? t : from + k / SAMPLES);
+      if (idSec === passedSec && idAt === passedAt) continue;
+      passedSec = idSec;
+      passedAt = idAt;
+      hear(wLook);
+    }
+    readT = t;
+    playHeard();
+  };
+
   return {
     expect(anchor, seconds) {
       const ps = begin();
@@ -332,6 +354,7 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
     },
     anchor(anchor) {
       const ps = begin();
+      hearPassed();
       const now = deps.clock();
       let first = -1;
       for (let i = 0; i < ps.length; i++) {

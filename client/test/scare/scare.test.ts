@@ -435,3 +435,18 @@ describe("the scare's held gains and variant", () => {
     expect(gains).toEqual([0.8, 0]);
   });
 });
+
+describe("the game's picture when making its feed throws", () => {
+  it("keeps the throw out of the anchor: no feed, and the scene's frame goes on", () => {
+    const score = makeScore({ sections: [{ name: "s", anchor: "a", cues: [{ at: 0, states: [{ tint: "#ff0000", tear: true }] }] }], calm: [] });
+    const { doc } = fakeDoc();
+    const { win } = fakeWin();
+    const layers = { show: () => undefined, clear: () => undefined, size: () => undefined, warm: () => undefined, fit: () => undefined, dispose: () => undefined, composite: () => undefined };
+    const frames = { count: 0, decoded: 0, width: 0, height: 0, failed: false, step: () => undefined, image: () => null, dispose: () => undefined };
+    const game = new FakeEl("canvas");
+    const scare = createScare({ url: "u", doc: doc as never, win: win as never, score: () => score, calm: () => false, game: game as never, frames: frames as never, layers: layers as never, makeFeed: () => { throw new Error("no video"); } });
+    expect(() => scare.anchor("a")).not.toThrow();
+    expect(() => scare.step(true)).not.toThrow();
+    scare.dispose();
+  });
+});
