@@ -11,6 +11,10 @@ import { renderTear } from "../../../src/game/coldOpen/sound/tear.js";
 import { renderSwell } from "../../../src/game/coldOpen/sound/swell.js";
 import { renderCrackle } from "../../../src/game/coldOpen/sound/crackle.js";
 import { renderRoar } from "../../../src/game/coldOpen/sound/roar.js";
+import { renderZip } from "../../../src/game/coldOpen/sound/zip.js";
+import { renderCrack } from "../../../src/game/coldOpen/sound/crack.js";
+import { renderAir } from "../../../src/game/coldOpen/sound/air.js";
+import { renderShriek } from "../../../src/game/coldOpen/sound/shriek.js";
 import { bandShare, centroid, db, hashOf, peakOf, rmsOf, spectrumOf, type Samples } from "./measure.js";
 
 /** Every instrument, as one render at a rate, and whether it loops. */
@@ -28,6 +32,10 @@ const INSTRUMENTS: readonly { name: string; render: (rate: number) => Samples; l
   { name: "swell", render: (r) => renderSwell(r), loops: true },
   { name: "crackle", render: (r) => renderCrackle(r), loops: false },
   { name: "roar", render: (r) => renderRoar(r), loops: false },
+  { name: "zip", render: (r) => renderZip(r), loops: false },
+  { name: "crack", render: (r) => renderCrack(r), loops: false },
+  { name: "air", render: (r) => renderAir(r), loops: false },
+  { name: "shriek", render: (r) => renderShriek(r), loops: false },
 ];
 
 describe("every instrument of the scene", () => {
@@ -122,7 +130,7 @@ describe("every instrument of the scene", () => {
   it("draws only from a seeded generator: no Math.random and no clock in the sources", () => {
     const dir = new URL("../../../src/game/coldOpen/sound/", import.meta.url);
     const files = readdirSync(dir).filter((f) => f.endsWith(".ts"));
-    expect(files.sort()).toEqual(["breath.ts", "crackle.ts", "creak.ts", "dsp.ts", "echo.ts", "gutter.ts", "roar.ts", "steps.ts", "sting.ts", "swell.ts", "tear.ts"]);
+    expect(files.sort()).toEqual(["air.ts", "breath.ts", "crack.ts", "crackle.ts", "creak.ts", "dsp.ts", "echo.ts", "gutter.ts", "roar.ts", "shriek.ts", "steps.ts", "sting.ts", "swell.ts", "tear.ts", "zip.ts"]);
     for (const f of files) {
       const src = readFileSync(new URL(f, dir), "utf8");
       expect(src, f).not.toMatch(/Math\.random|Date\b|performance\.now|AudioContext/);

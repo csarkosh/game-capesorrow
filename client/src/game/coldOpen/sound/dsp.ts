@@ -226,6 +226,38 @@ export function loopSeam(raw: Float64Array, length: number): Float64Array {
   return out;
 }
 
+/** How many high-passes and low-passes a band of noise is bounded by, each side (a steep skirt: about 48 dB an octave). */
+const BAND_POLES = 4;
+
+/**
+ * Noise in a band, `n` samples: drawn a sample from `rand`, bounded by `BAND_POLES` high-passes at `lo` and as many low-passes at `hi` Hz
+ * (each run ahead on the noise first, so its first sample is already in the band, not a filter's rise), and brought to an RMS of one over
+ * its length, so a band's level is the same at any rate and any width.
+ */
+export function bandNoise(rand: () => number, n: number, lo: number, hi: number, rate: number): Float64Array {
+  const chain = [
+    ...Array.from({ length: BAND_POLES }, () => highPass(lo, Math.SQRT1_2, rate)),
+    ...Array.from({ length: BAND_POLES }, () => lowPass(hi, Math.SQRT1_2, rate)),
+  ];
+  const through = (): number => {
+    let v = 2 * rand() - 1;
+    for (const f of chain) v = tick(f, v);
+    return v;
+  };
+  const lead = Math.round(0.01 * rate);
+  for (let i = 0; i < lead; i++) through();
+  const out = new Float64Array(n);
+  let sum = 0;
+  for (let i = 0; i < n; i++) {
+    const v = through();
+    out[i] = v;
+    sum += v * v;
+  }
+  const k = sum > 0 ? 1 / Math.sqrt(sum / n) : 0;
+  for (let i = 0; i < n; i++) out[i] = (out[i] as number) * k;
+  return out;
+}
+
 /** Two channels at a gain, held under the ceiling, as a `Stereo`. */
 export function finish(left: Float64Array, right: Float64Array, gain: number, rate: number): Stereo {
   const l = new Float32Array(left.length), r = new Float32Array(right.length);
