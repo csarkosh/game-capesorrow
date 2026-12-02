@@ -5,6 +5,9 @@ import { CAR_COMMANDS, NO_ROOM_AFTER, NO_ROOM_SHOWN, createCapeSide, knockLoudne
 import { knockablesFor, type Knockable } from "../../src/sim/town/knockables.js";
 import { showCaptions } from "../../src/game/town/speech.js";
 import { WALK_SIDE } from "../../src/game.js";
+import { MoveButton } from "@csarkosh/engine/sim/core";
+import { DRIVE_HELD } from "../../src/game/car/driveButtons.js";
+import { VIEW_SEEN } from "../../src/game/car/viewKeys.js";
 import { carVoice } from "../../src/game/car/carSound.js";
 import { voiceShown } from "../../src/game/car/side.js";
 import type { WalkState, Walker } from "../../src/sim.js";
@@ -118,11 +121,11 @@ describe("the click that changes nothing", () => {
   }, timeLimit(60_000));
 });
 
-type Said = { speech: string[]; prompt: [string | null, unknown][]; flash: string[]; down: number; up: number; voice: ({ speed: number; throttle: number; surface: number; distance: number; driven: boolean } | null)[]; thuds: number[]; doors: number; kind: (string | null)[]; maps: unknown[]; indoor: [number, number]; heard: string | null };
+type Said = { speech: string[]; prompt: [string | null, unknown][]; flash: string[]; down: number; up: number; voice: ({ speed: number; throttle: number; surface: number; distance: number; driven: boolean } | null)[]; thuds: number[]; doors: number; kind: (string | null)[]; maps: unknown[]; indoor: [number, number]; drive: ({ rpm: number; gear: number; speed: number } | null)[]; away: boolean[]; heard: string | null };
 /** A page's host with the parts the car's side reads, and a record of what it was told. */
 const heard = { hz: 0, engine: 0, tyres: 0 };
 function pageHost(touch: boolean): { host: never; said: Said; world: { current: unknown } } {
-  const said: Said = { speech: [], prompt: [], flash: [], down: 0, up: 0, voice: [], thuds: [], doors: 0, kind: [], maps: [], indoor: [0, 0], heard: null };
+  const said: Said = { speech: [], prompt: [], flash: [], down: 0, up: 0, voice: [], thuds: [], doors: 0, kind: [], maps: [], indoor: [0, 0], drive: [], away: [], heard: null };
   const world = { current: null as unknown };
   const host = {
     base: { hour: 12 }, appliedHour: 12, appliedWeather: {}, renderer: { setView: () => undefined },
@@ -130,7 +133,7 @@ function pageHost(touch: boolean): { host: never; said: Said; world: { current: 
     touchModel: { interactDown: () => said.down++, interactUp: () => said.up++ },
     ambient: { voice: () => heard, car: (s: { speed: number; throttle: number; surface: number; distance: number; driven: boolean } | null) => { if (s !== null) carVoice(s.speed, s.throttle, s.surface as 0, s.distance, s.driven, heard); said.voice.push(s === null ? null : { ...s }); }, thud: (v: number) => said.thuds.push(v), door: () => said.doors++, indoor: (level: number, voices: number) => { said.indoor = [level, voices]; }, indoorHeard: () => ({ level: said.indoor[0], voices: said.indoor[1] }) },
     input: { engaged: true },
-    hud: { setMap: (f: unknown) => said.maps.push(f === null ? null : { ...(f as object) }), setLampKind: (k: string | null) => said.kind.push(k), setDark: () => undefined, setSpeech: (lines: readonly { text: string }[]) => { said.speech = lines.map((l) => l.text); }, setHeard: (line: string | null) => { said.heard = line; }, setPrompt: (line: string | null, press?: unknown) => said.prompt.push([line, press]), flash: (line: string) => said.flash.push(line) },
+    hud: { setDrive: (feed: { rpm: number; gear: number; speed: number } | null, away: boolean) => { said.drive.push(feed === null ? null : { ...feed }); said.away.push(away); }, setMap: (f: unknown) => said.maps.push(f === null ? null : { ...(f as object) }), setLampKind: (k: string | null) => said.kind.push(k), setDark: () => undefined, setSpeech: (lines: readonly { text: string }[]) => { said.speech = lines.map((l) => l.text); }, setHeard: (line: string | null) => { said.heard = line; }, setPrompt: (line: string | null, press?: unknown) => said.prompt.push([line, press]), flash: (line: string) => said.flash.push(line) },
     get activeWorld() { return world.current; },
   };
   return { host: host as never, said, world };
@@ -248,6 +251,48 @@ describe("the car's half of a session", () => {
     now += 0.3;
     side.afterSync(undefined as never, s, 7, leaving, null);
     expect(said.prompt.at(-1)?.[0]).toBeNull();
+  }, timeLimit(60_000));
+
+  it("hands the HUD the driven car's revs, gear and speed for its gauges, and none to a passenger, a walker or a driver getting out", () => {
+    const { host, said } = pageHost(false);
+    const side = createCapeSide(host, WALK_SIDE);
+    const c = car({ seats: [7, 0, 0, 0], speed: 21, gear: 2, rpm: 2300 });
+    const other = car({ id: 2, seats: [0, 0, 0, 0], speed: 3, gear: 1, rpm: 900 });
+    const frame = (me: Walker): void => side.afterSync(undefined as never, state([other, c], [me]), 7, me, null);
+    frame(walker(50, 50));
+    expect(said.drive.at(-1)).toBeNull();
+    frame(walker(10, 20, seated(0)));
+    expect(said.drive.at(-1)).toEqual({ rpm: 2300, gear: 2, speed: 21 });
+    expect(said.away.at(-1)).toBe(false);
+    // The cinematic view puts them away, and its going brings them back.
+    VIEW_SEEN.cine = true;
+    frame(walker(10, 20, seated(0)));
+    expect(said.away.at(-1)).toBe(true);
+    VIEW_SEEN.cine = false;
+    frame(walker(10, 20, seated(0)));
+    expect(said.away.at(-1)).toBe(false);
+    frame(walker(10, 20, seated(2)));
+    expect(said.drive.at(-1)).toBeNull();
+    frame(walker(10, 20, { car: 1, seat: 0, phase: LEAVING, ticks: 10 }));
+    expect(said.drive.at(-1)).toBeNull();
+    side.afterSync(undefined as never, state([c], []), 7, undefined, null);
+    expect(said.drive.at(-1)).toBeNull();
+  }, timeLimit(60_000));
+
+  it("sends a touch driver's pedal as the sprint button and their handbrake as the jump button, and neither when not held", () => {
+    const { host } = pageHost(true);
+    const side = createCapeSide(host, WALK_SIDE);
+    const me = walker(10, 20, seated(0));
+    const sample = (): { seq: number; moveX: number; moveZ: number; yaw: number; pitch: number; buttons: number } => ({ seq: 1, moveX: 0, moveZ: 1, yaw: 0, pitch: 0, buttons: 0 });
+    expect(side.command(sample() as never, me, undefined as never).buttons & (MoveButton.Sprint | MoveButton.Jump)).toBe(0);
+    DRIVE_HELD.pedal = true;
+    expect(side.command(sample() as never, me, undefined as never).buttons & MoveButton.Sprint).toBe(MoveButton.Sprint);
+    expect(side.command(sample() as never, me, undefined as never).buttons & MoveButton.Jump).toBe(0);
+    DRIVE_HELD.pedal = false;
+    DRIVE_HELD.handbrake = true;
+    expect(side.command(sample() as never, me, undefined as never).buttons & MoveButton.Jump).toBe(MoveButton.Jump);
+    expect(side.command(sample() as never, me, undefined as never).buttons & MoveButton.Sprint).toBe(0);
+    DRIVE_HELD.handbrake = false;
   }, timeLimit(60_000));
 
   it("answers the page's lamp button from the car", () => {

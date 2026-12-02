@@ -9,6 +9,10 @@ import { lineIcon } from "@csarkosh/engine/game/icons";
 import type { PageHud } from "@csarkosh/engine/game/sessionGame";
 import { MAP_BUTTON_LABEL, PAUSE_LABEL } from "./game/words.js";
 import { WATCH_SEEN, toggleWatch } from "./game/hand/watchSeen.js";
+import { BUTTON_EDGE, BUTTON_GAP, DRIVE_BUTTONS_CSS, HAND_SIZE, PEDAL_SIZE, createDriveButtons } from "./game/car/driveButtons.js";
+import { MARGIN, dashBox, gaugeLayout, type GaugeFeed } from "./game/car/gauges.js";
+import { createGauges } from "./game/car/gaugesDraw.js";
+import { speedUnit } from "./game/units.js";
 import type { MapFrame } from "./game/map/mapFeed.js";
 import { createMinimap } from "./game/map/minimap.js";
 
@@ -20,6 +24,10 @@ const STYLE = `
 .walk-hud .flash { bottom: 12%; }
 /* On a narrow screen the map in the corner (148 px) stands where this line's text would run: the line goes over it. */
 @media (max-width: 519px) { .walk-hud .flash { bottom: 176px; } }
+/* While the local player drives, the gauges stand at the foot of the view (their top is --gauge-top from it): this line and the heard caption go over them. */
+.walk-hud.driving .flash { bottom: max(12%, var(--gauge-top, 0px)); }
+.walk-hud.driving .heard { bottom: max(13%, var(--gauge-top, 0px)); }
+@media (max-width: 519px) { .walk-hud.driving .flash { bottom: max(176px, var(--gauge-top, 0px)); } }
 .walk-hud .prompt { top: 56%; }
 .walk-hud .prompt.pressable { pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; padding: 10px 0; }
 .walk-hud .say { position: absolute; transform: translate(-50%, -100%); max-width: 22em; padding: 3px 8px; border-radius: 6px; background: #0b0d10b8; color: #f0efe9; font: 13px/1.3 ui-sans-serif, system-ui, sans-serif; text-align: center; white-space: normal; text-shadow: 0 1px 1px #000; will-change: transform, opacity; }
@@ -101,6 +109,11 @@ export type WalkHud = PageHud & {
   setSpeech(lines: readonly { readonly x: number; readonly y: number; readonly text: string; readonly alpha: number; readonly depth: number; readonly mean: boolean }[]): void;
   /** The closed caption of a sound with no speaker to hang it on (a room's murmur through its wall), at the foot of the view; null for none. */
   setHeard(line: string | null): void;
+  /**
+   * The driver's gauges (`game/car/gauges.ts`): the driven car's revs, gear and speed each frame, or null while the local player is not
+   * driving. `away` puts them away while driving (the cinematic view), and `touch` shows a touch driver's pedal and handbrake buttons.
+   */
+  setDrive(feed: GaugeFeed | null, away: boolean, touch: boolean): void;
 };
 
 /** What the lamp's hint draws: the hand torch, or the car's headlights. */
@@ -210,9 +223,16 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   // The lamp's hint and the Pause button: the game's own HUD has them (a status line alone has none).
   const controls = hooks === null ? null : makeControls(hooks);
   root.append(cover, speech, heard, status, flash, prompt, ...(controls === null ? [] : [controls.lamp, controls.mapBtn, controls.pause]));
+  style.textContent += DRIVE_BUTTONS_CSS;
   container.append(style, root);
   // The map in the corner: only the game's own HUD has one (a status line alone has none), and only where there is a page to put it on.
   const map = hooks === null || typeof window === "undefined" ? null : createMinimap(container, hooks);
+  // The driver's gauges and a touch driver's two buttons: the game's own HUD has them, where there is a page to draw them on.
+  const drive = hooks === null || typeof window === "undefined" ? null : {
+    gauges: createGauges(root, speedUnit(typeof navigator === "undefined" ? [] : (navigator.languages ?? [navigator.language]))),
+    buttons: createDriveButtons(root),
+    at: -1,
+  };
   let flashTimer: ReturnType<typeof setTimeout> | null = null;
   // The shell says whether a lamp's hint is wanted, with its key and whether the lamp is on; the game says which lamp it is. The hint shows when both do.
   let wanted: { key: string; on: boolean } | null = null;
@@ -290,6 +310,25 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       // The words stay while the caption fades out, and change only for another caption.
       if (line !== null && heard.textContent !== line) heard.textContent = line;
       heard.style.opacity = line === null ? "0" : "1";
+    },
+    setDrive(feed, away, touch) {
+      if (drive === null) return;
+      const now = performance.now() / 1000;
+      const dt = drive.at < 0 ? 0 : Math.min(now - drive.at, 0.1);
+      drive.at = now;
+      const viewW = root.clientWidth || window.innerWidth;
+      const viewH = root.clientHeight || window.innerHeight;
+      // In a car the dash unit is up while the watch is on (`game/map/minimap.ts`).
+      const dashShown = WATCH_SEEN.on;
+      drive.gauges.frame(feed, dt, viewW, viewH, dashShown, away);
+      const shown = feed !== null && !away;
+      root.classList.toggle("driving", shown);
+      const at = gaugeLayout(viewW, viewH, dashShown);
+      if (shown) root.style.setProperty("--gauge-top", `calc(${Math.round(at.bottom + at.h + 8)}px + env(safe-area-inset-bottom, 0px))`);
+      // The buttons stand at the right of the foot, over the dash unit when it is up, and over the gauges where the screen is too narrow for both.
+      const held = PEDAL_SIZE + BUTTON_GAP + HAND_SIZE + BUTTON_EDGE;
+      const clash = viewW - held < at.left + at.w + 8;
+      drive.buttons.show(touch && feed !== null, Math.max(dashShown ? dashBox(viewW).h + MARGIN : BUTTON_EDGE, clash ? at.bottom + at.h + MARGIN : 0));
     },
     setLamp(state) {
       wanted = state;

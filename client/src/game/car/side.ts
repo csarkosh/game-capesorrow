@@ -31,6 +31,10 @@ import { resetWatch } from "../hand/watchSeen.js";
 import { askMap } from "../map/mapCommand.js";
 import { SWAY_INPUT } from "../hand/armSway.js";
 import { mapFrameFor } from "../map/mapFeed.js";
+import { MoveButton } from "@csarkosh/engine/sim/core";
+import { DRIVE_HELD } from "./driveButtons.js";
+import type { GaugeFeed } from "./gauges.js";
+import { VIEW_SEEN } from "./viewKeys.js";
 
 type CapeSide = SessionSide<WalkWorld, WalkState, Walker, WalkRenderer, WalkHost, WalkClient>;
 type CapeHost = SessionHost<WalkWorld, WalkRenderer, AmbientAudio & GameSoundApi, WalkHud>;
@@ -163,6 +167,7 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
   const lifeCaption = newLifeCaption();
   let lifeAt = -1;
   const feed = { speed: 0, throttle: 0, surface: 0 as Surface, distance: 0, driven: false, slip: 0, rpm: IDLE_RPM, boost: false };
+  const gaugeFeed: GaugeFeed = { rpm: IDLE_RPM, gear: 1, speed: 0 };
   const now_: CarMark = { tick: 0, x: 0, z: 0, speed: 0 };
   // The things that give way (`sim/town/knockables.ts`) that some car's body touched at the last frame, and at this one: one newly touched by a moving car is a hit, and is heard.
   let touched = new Set<number>();
@@ -301,6 +306,9 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       const out = base.command(sample, me, world);
       // A touch player's lamp button arrives as the lamp bit; a keyboard's F is read from the keyboard (`torchKey.ts`), so the bit does not flip it.
       if (host.touchStart) pressLamp(out.buttons, LAMP_BIT, me === undefined || me.ride.phase === FOOT);
+      // A touch driver's pedal and handbrake buttons (`driveButtons.ts`) are the keyboard's Shift and Space.
+      if (DRIVE_HELD.pedal) out.buttons |= MoveButton.Sprint;
+      if (DRIVE_HELD.handbrake) out.buttons |= MoveButton.Jump;
       return out;
     },
     afterSync(world, state, localId, self, cmd) {
@@ -323,6 +331,14 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       host.hud.setDark(darkFor(self));
       // The lamp's hint is the car's headlights while the local player drives (F switches them: `carPressed`); on foot it is the hand torch's (`../hand/handSwitch.ts`).
       host.hud.setLampKind(self === undefined ? null : self.ride.phase === FOOT ? "lamp" : self.ride.phase === SEATED && self.ride.seat === 0 ? "headlights" : null);
+      // The gauges, while the local player drives: the driven car's own revs, gear and speed, put away in the cinematic view.
+      const driven = self !== undefined && self.ride.phase === SEATED && self.ride.seat === 0 ? state.cars.find((c) => c.id === self.ride.car) : undefined;
+      if (driven !== undefined) {
+        gaugeFeed.rpm = driven.rpm;
+        gaugeFeed.gear = driven.gear;
+        gaugeFeed.speed = driven.speed;
+      }
+      host.hud.setDrive(driven === undefined ? null : gaugeFeed, VIEW_SEEN.cine, host.touchStart);
       // The arms' sway follows the bob's scale and holds still while the game is paused: the scale is seen as the engine sets it on the renderer, and the pause is the controls being let go.
       SWAY_INPUT.paused = !host.input.engaged;
       const renderer = host.renderer as { setBobScale?: (scale: number) => void } | undefined;

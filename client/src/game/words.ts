@@ -62,3 +62,12 @@ export const MAP_BUTTON_LABEL = "Map";
 
 /** The phone's search field when there is no destination. */
 export const MAP_SEARCH = "Search places";
+
+/** The gauges' lettering: what each dial is of. The numbers round them are numerals, and the selector's P R N D are the car's own letters. */
+export const GAUGE_REVS = "rpm x1000";
+export const GAUGE_MPH = "mph";
+export const GAUGE_KMH = "km/h";
+
+/** A touch driver's two buttons, for a screen reader: the pedal to the floor, and the handbrake. */
+export const PEDAL_LABEL = "Floor it";
+export const HANDBRAKE_LABEL = "Handbrake";
