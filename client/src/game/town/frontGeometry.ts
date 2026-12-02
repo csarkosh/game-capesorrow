@@ -15,7 +15,7 @@
 import { withMat } from "./materials.js";
 import { accentOf, QUIET_FADE } from "./accents.js";
 import { greyed, hash01, scaled, type MeshBuilder, type Rgb } from "./meshBuilder.js";
-import { doorIn, doorSteps, glazed, glazedLeaf, joinSpans, leafSlab, STEP_WIDER, TRIM_WHITE, frameBars, OPEN_BEHIND, pane, pickOf, reveal, wat, wbox, wquad, type Hole, type WallRef } from "./buildingKit.js";
+import { doorIn, doorSteps, glazed, glazedLeaf, joinSpans, leafNook, leafSlab, STEP_WIDER, TRIM_WHITE, frameBars, OPEN_BEHIND, pane, pickOf, reveal, wat, wbox, wquad, type Hole, type WallRef } from "./buildingKit.js";
 import { unitHours } from "./hours.js";
 import { roomGeometry, xp, type Xf } from "./roomGeometry.js";
 import { drawWindow, frameColour, glassOffOf, isMasonry, SILL_OUT, type WinCtx } from "./windowGeometry.js";
@@ -202,7 +202,7 @@ export function planFront(i: FrontIn): FrontPlan {
       // An aluminium door of the modern fronts, a painted timber one of the old.
       const leafMat = modern ? "sheet" : "boards";
       if (boardedUnit) {
-        reveal(out, w, da, db, floorY, dHead, depth, scaled(i.wall, 0.8), [0.35, 0.34, 0.32]);
+        reveal(out, w, da, db, floorY, dHead, depth, scaled(i.wall, 0.8), [0.35, 0.34, 0.32], undefined, undefined, true);
         wquad(out, w, da, floorY, db, dHead, 0.03, scaled([0.6, 0.45, 0.28], 0.9), { layer: "plywood", frame: i.surface(w).frame, tint: [2.2, 2.2, 2.2], wear: 0.2, wearKind: "peel" });
         return;
       }
@@ -211,6 +211,9 @@ export function planFront(i: FrontIn): FrontPlan {
       // through the glass and through nothing else.
       // The door's glass shows the room as the windows do.
       const doorLook = i.through === true && u.interior.type !== undefined ? { through: true } : {};
+      // A recessed door stands in its nook (`skyShade.ts`): the leaf and all that is on it take what light reaches the back of the recess.
+      const nook = rec > 0 ? leafNook(depth, dw, dHead - floorY) : null;
+      const inNook = (fn: () => void): void => (nook === null ? fn() : out.withShade(nook, fn));
       if (full && u.state === "open" && u.tenant !== null) {
         // A door a walker goes through opens (`openDoors.ts`): its leaf has a thickness and an inner face, everything on it is tagged as the leaf's, and the vertex
         // stage turns it about its hinge. A door of one leaf has its hinge on the frame's left or right by a roll and the pull on the other side; a pair of doors
@@ -235,27 +238,32 @@ export function planFront(i: FrontIn): FrontPlan {
           });
           return o1;
         };
-        let o: number;
-        if (isPair(u.door.width)) {
-          // The leaf that opens is the right-hand half as you go in: the frame's higher stations. The other stands shut beside it.
-          const [fa, fb] = ends(u.door.s - u.door.width / 2, u.door.s);
-          o = leaf(oa, ob, true, !hingeAtLow);
-          leaf(fa, fb, false, hingeAtLow);
-        } else o = leaf(da, db, true, !hingeAtLow);
-        reveal(out, w, da, db, floorY, dHead, -o, scaled(i.wall, 0.8), [0.35, 0.34, 0.32], rec > 0 ? i.surface(w) : undefined, "concrete");
+        let o = 0;
+        inNook(() => {
+          if (isPair(u.door.width)) {
+            // The leaf that opens is the right-hand half as you go in: the frame's higher stations. The other stands shut beside it.
+            const [fa, fb] = ends(u.door.s - u.door.width / 2, u.door.s);
+            o = leaf(oa, ob, true, !hingeAtLow);
+            leaf(fa, fb, false, hingeAtLow);
+          } else o = leaf(da, db, true, !hingeAtLow);
+        });
+        reveal(out, w, da, db, floorY, dHead, -o, scaled(i.wall, 0.8), [0.35, 0.34, 0.32], rec > 0 ? i.surface(w) : undefined, "concrete", true);
         // The doorway's own pane, where the rooms are read through their glass: the room seen through the opening of the leaf as it is seen through the window, out of focus by how far
         // behind it each place is, with none of the glass's look (`PaneLook.open`). It stands fixed to the opening, just behind the shut leaf's inner face (so a shut leaf, its glass,
         // its lettering and its plates are all in front of it and it is hidden), and is not tagged as the leaf's: the leaf swings through it and goes behind it.
         if (i.through === true && u.interior.type !== undefined) pane(glass, w, da, floorY, db, dHead, o - T - OPEN_BEHIND, 1, undefined, { through: true, open: true });
         return;
       }
-      const o = wquad(out, w, da, floorY, db, floorY + 0.8, -depth, scaled(timber, 0.9), leafMat);
-      glazed(out, glass, w, da, floorY + 0.8, db, leafTop, o, 0.1, timber, leafMat, doorLook);
-      if (dHead > floorY + 2.3) glazed(out, glass, w, da, leafTop, db, dHead, o, 0.06, timber, leafMat, doorLook);
-      else wquad(out, w, da, leafTop, db, dHead, o, timber, leafMat);
-      reveal(out, w, da, db, floorY, dHead, -o, scaled(i.wall, 0.8), [0.35, 0.34, 0.32], rec > 0 ? i.surface(w) : undefined, "concrete");
-      // The pull, a plate of brass.
-      wquad(out, w, db - 0.18, floorY + 0.95, db - 0.14, floorY + 1.1, o + 0.03, [0.6, 0.5, 0.2], "steel");
+      let o = 0;
+      inNook(() => {
+        o = wquad(out, w, da, floorY, db, floorY + 0.8, -depth, scaled(timber, 0.9), leafMat);
+        glazed(out, glass, w, da, floorY + 0.8, db, leafTop, o, 0.1, timber, leafMat, doorLook);
+        if (dHead > floorY + 2.3) glazed(out, glass, w, da, leafTop, db, dHead, o, 0.06, timber, leafMat, doorLook);
+        else wquad(out, w, da, leafTop, db, dHead, o, timber, leafMat);
+        // The pull, a plate of brass.
+        wquad(out, w, db - 0.18, floorY + 0.95, db - 0.14, floorY + 1.1, o + 0.03, [0.6, 0.5, 0.2], "steel");
+      });
+      reveal(out, w, da, db, floorY, dHead, -o, scaled(i.wall, 0.8), [0.35, 0.34, 0.32], rec > 0 ? i.surface(w) : undefined, "concrete", true);
     });
     // The room behind the glass, for a unit the street can look into (a boarded one is shut up, and has none).
     if (!boardedUnit && u.interior.type !== undefined) {

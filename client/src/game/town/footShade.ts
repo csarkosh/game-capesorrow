@@ -15,11 +15,14 @@
  * - A building on piles stands on its deck: the strip lies on the deck, and there is none where the deck ends.
  * - How far the dark reaches and how deep it is are the building's own (a roll by its id), so no two are alike.
  *
+ * Its cover is a contact's (`contactShade.ts`): a tight dark core at the wall and a long faint tail, so the dark fades out with no edge.
+ *
  * The same dark lies under parked vehicles (`props/vehicleShade.ts`, in this layer) and under people (`peopleShade.ts`, thin instances of its own).
  *
  * Full tier only: the low tier has none.
  */
 import { penetration, solidsNear } from "../../sim/town/solid.js";
+import { CONTACT_SEED } from "./contactShade.js";
 import type { Building } from "../../sim/town/types.js";
 import { hash01, type MeshBuilder, type Rgb, type Vec3 } from "./meshBuilder.js";
 import type { TownGround } from "./townTypes.js";
@@ -27,8 +30,8 @@ import type { TownGround } from "./townTypes.js";
 /** What marks a foot's sheet in the float a pane keeps its seed in (a pane's is 0 to 1, a room's haze is 2). */
 export const FOOT_SEED = 3;
 /** How much of the ground the dark covers at the wall itself, and how far from the wall it reaches, metres: each moved by the building's roll. */
-export const FOOT_DARK = 0.5;
-export const FOOT_OUT = 0.75;
+export const FOOT_DARK = 0.6;
+export const FOOT_OUT = 1.1;
 /** The dark's colour: the cold near-black of an unlit crevice out of doors. */
 export const FOOT_COLOUR: Rgb = [0.012, 0.013, 0.017];
 /** The sheet lies this much over the ground, metres: over the yard's patches and the marks (0.04). */
@@ -58,7 +61,8 @@ function open(g: TownGround, b: Building, x: number, z: number): boolean {
  */
 export function footShade(g: TownGround, sheet: MeshBuilder, b: Building, walls: readonly FootWall[], onPiles: boolean, deckY: number): void {
   const { reach, dark } = footLook(b.id);
-  const fx = { clear: 0.5, seed: FOOT_SEED, size: [FOOT_COLOUR[0], FOOT_COLOUR[1]] as const, tilt: [FOOT_COLOUR[2], dark] as const };
+  // A contact's cover (`contactShade.ts`): a tight core at the wall and a long faint tail.
+  const fx = { clear: 0.5, seed: CONTACT_SEED, size: [FOOT_COLOUR[0], FOOT_COLOUR[1]] as const, tilt: [FOOT_COLOUR[2], dark] as const };
   const up: Vec3 = [0, 1, 0];
   // The ground's height at a place, or null where there is none to lie on (past the edge of a pile building's deck).
   const groundAt = (x: number, z: number): number | null => {

@@ -1,6 +1,7 @@
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
-import { FOOT_DARK, FOOT_OUT, FOOT_SEED, footLook, footShade, type FootWall } from "../../src/game/town/footShade.js";
+import { FOOT_DARK, FOOT_OUT, footLook, footShade, type FootWall } from "../../src/game/town/footShade.js";
+import { CONTACT_SEED } from "../../src/game/town/contactShade.js";
 import { MeshBuilder } from "../../src/game/town/meshBuilder.js";
 import type { TownGround } from "../../src/game/town/townTypes.js";
 import type { Building } from "../../src/sim/town/types.js";
@@ -57,7 +58,7 @@ describe("the dark on the ground at a wall's foot", () => {
       const dz = Math.max(-z, 0, z - 6);
       const out = Math.sqrt(dx * dx + dz * dz);
       expect(y).toBeCloseTo(2.06, 3);
-      expect(a.surface[i * 12 + 2]).toBe(FOOT_SEED);
+      expect(a.surface[i * 12 + 2]).toBe(CONTACT_SEED);
       expect(a.surface[i * 12 + 11]).toBeCloseTo(dark, 5);
       if (v === 1) {
         expect(out).toBeLessThan(1e-3);

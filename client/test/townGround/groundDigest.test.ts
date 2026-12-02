@@ -37,6 +37,9 @@ import { streetChannelD, streetLiftD, streetLowerD, withStreets } from "../../sr
  * a few streets beside shops take the sidewalk-and-curb style (`wayOf`'s `shops`), the outskirts' lots changed (no gas station, motel, tavern or garage out there), and the cover and the
  * clearing follow the lots. `windows` did not move.
  *
+ * `WALL_RAMP` 0.35 to 0.9 m (`clearing.ts`: the grass round a yard's building thins over most of a metre toward its walls, a tunable of the
+ * clearing's and so of the level id) moved the `hooks:` and `town:` keys of all three worlds on purpose, and no other, as `VERGE_GEN` 2 did.
+ *
  * `VERGE_GEN` 2 (nothing grows through what is laid over the ground: the decks, the quay's apron among them, the street ends' gravel and the
  * junctions' pavement and corners, `clearing.ts`) moved the `hooks:` and `town:` keys of all three worlds on purpose, and no other: they fold the
  * town's mask and the place's; the heights did not move.
@@ -207,12 +210,12 @@ function digests(): Record<string, string> {
 }
 
 const PINNED: Record<string, string> = {
-  "hooks:1": "4d2542d939065ba1/360000",
-  "hooks:20261121": "c18bba041278f022/360000",
-  "hooks:6": "a2523ce848145a9a/360000",
-  "town:1": "236651ade064cdac/1880000",
-  "town:20261121": "78db0b3839ea1b24/1880000",
-  "town:6": "1edeb02259249c08/1880000",
+  "hooks:1": "309ebd0c8d5bcce0/360000",
+  "hooks:20261121": "cb01c821ebf20db3/360000",
+  "hooks:6": "a5d6c1568cc9c16e/360000",
+  "town:1": "8b889da193344f08/1880000",
+  "town:20261121": "57ea404c4d47975e/1880000",
+  "town:6": "7ac6f17ab93f1992/1880000",
   "walked:1": "024ca18204ceff3d/180000",
   "walked:20261121": "5a60a85c019dcbdc/180000",
   "walked:6": "fcfceb8e5906a4dc/180000",

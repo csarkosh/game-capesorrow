@@ -85,7 +85,7 @@ import roomLightSource from "./shaders/townRoomLight.wgsl?raw";
 import darkWindowsSource from "./shaders/townDarkWindows.wgsl?raw";
 import { INTERIOR_LAYERS } from "./interiorLayers.js";
 import { PAINT_GAIN, TOWN_LAYERS, WEAR_OVERLAY, layerIndex } from "./townLayers.js";
-import { EAVE_CODE, EAVE_REACH, EAVE_SHADE, FOOT_CODE, FOOT_REACH, FOOT_SHADE, FOOT_UNIT } from "./skyShade.js";
+import { EAVE_CODE, EAVE_REACH, EAVE_SHADE, FOOT_CODE, FOOT_REACH, FOOT_SHADE, FOOT_UNIT, NOOK_CODE } from "./skyShade.js";
 
 /** The names the vertex stage unpacks the record into (`TOWN_UNPACK`), and the varyings it is handed to the fragment stage by. */
 export const TOWN_ATTRIBUTE = "townSurface";
@@ -179,6 +179,8 @@ export function townDefinitions(low: boolean, set: LayerSet = TOWN_SET): string 
     "var<private> townGlassA:f32=0.0;",
     // How much of the sky's light the pixel takes (`SKY_CODE`), and the lights' sum before the light at hand (`TOWN_LIGHT_CODE`).
     "var<private> townSky:f32=1.0;",
+    // How much of the sun's light the pixel takes: all of it but in a nook (`NOOK_CODE`).
+    "var<private> townSun:f32=1.0;",
     "var<private> townDd:vec3<f32>=vec3<f32>(0.0,0.0,0.0);",
     "var<private> townGlassC:vec3<f32>=vec3<f32>(0.0,0.0,0.0);",
     "var<private> townSignA:f32=1.0;",
@@ -395,15 +397,18 @@ function skyCode(ranked: boolean): string {
     `if(${has}){let tsT=clamp((${code}-${f(base)})/${f(reach)},0.0,1.0);tsSk=tsSk*mix(${f(shade)},1.0,tsT*tsT*(3.0-2.0*tsT));}`;
   const foot = ramp(`tsWearV.z>${(0.25 * FOOT_UNIT).toExponential(4)}&&tsWearV.z<0.5`, `tsWearV.z*${f(1 / FOOT_UNIT)}`, FOOT_CODE, FOOT_REACH, FOOT_SHADE);
   const eave = ramp("tsWearV.w>0.25", "tsWearV.w", EAVE_CODE, EAVE_REACH, EAVE_SHADE);
-  return `if(tsLayer>=0){var tsSk=1.0;${foot}${ranked ? "" : eave}townSky=tsSk;}`;
+  // A nook (`NOOK_CODE`, a negative second code): the share of the light it takes, the sky's and the sun's alike.
+  const nook = `if(tsWearV.w<${f(-(NOOK_CODE - 0.5))}){let tsK=clamp(-tsWearV.w-${f(NOOK_CODE)},0.0,1.0);tsSk=tsSk*tsK;townSun=tsK;}`;
+  return `if(tsLayer>=0){var tsSk=1.0;${foot}${ranked ? "" : eave + nook}townSky=tsSk;}`;
 }
 
 /**
  * The WGSL at `CUSTOM_FRAGMENT_LIGHT`, inside the light loop after a light's diffuse term is added: the sky's fill (every light but the sun, which
- * is the directional one) is scaled by `townSky`. The sun's light is left whole: a wall's foot in the sun is lit by it.
+ * is the directional one) is scaled by `townSky`. The sun's light is left whole (a wall's foot in the sun is lit by it), but in a nook, which
+ * takes `townSun` of it (`skyShade.ts`, `NOOK_CODE`).
  */
 export const TOWN_LIGHT_CODE =
-  "{let tsLd=directDiffuse-townDd;if(u32(lights.lights[lightIndex].vLightData.w)!=1u){directDiffuse=townDd+tsLd*townSky;}townDd=directDiffuse;}";
+  "{let tsLd=directDiffuse-townDd;if(u32(lights.lights[lightIndex].vLightData.w)!=1u){directDiffuse=townDd+tsLd*townSky;}else{directDiffuse=townDd+tsLd*townSun;}townDd=directDiffuse;}";
 
 /**
  * A glow with no hours of its own is the day's: paper in a vacant shop's glass, an office's blinds, a sticker on a pane glow a little as daylight
@@ -527,6 +532,9 @@ function chainLinkCode(): string {
   ].join("");
 }
 
+/** How much of a contact's cover (`contactShade.ts`) is its tight core at the crease; the rest is the long tail. */
+export const CONTACT_CORE = 0.25;
+
 /** The mean of the air's far colour at an overcast noon, which the pane's reflected sky was authored at: the reflection is the sky's brightness over this. */
 export const NOON_SKY = 0.5;
 
@@ -558,8 +566,9 @@ export function townAlphaCode(low = false): string {
     chainLinkCode(),
     // A sheet of a room's haze (`roomHaze.ts`, marked by a seed of 2, where a pane's is 0 to 1): one colour, carried in the floats a pane's size and tilt use, and no reflection.
     // The dark at a wall's foot (`footShade.ts`, a seed of 3): one colour as a haze's, covering by the square of how near the wall the pixel is (the sheet's own v), times the building's own depth of it.
+    // A contact's (`contactShade.ts`, a seed of 3.25): a tight core and a long tail instead of the square, and its two ends faded over the share of its length its dirt says.
     // The opening of a door that swings (`PaneLook.open`, a seed of 6 to 7): no glass at all. It covers nothing and has no colour, so what the blur plugin makes of it is the room as read, with no film, no dirt and no reflection.
-    `else if(tsSeed>5.5){townGlassC=vec3<f32>(0.0,0.0,0.0);townGlassA=1.0;alpha=0.0;}else if(tsSeed>2.5&&tsSeed<3.5){townGlassC=input.${TOWN_WEAR_VARYING}.xyz;townGlassA=1.0;alpha=input.${TOWN_WEAR_VARYING}.w*input.uv.y*input.uv.y;}else if(tsSeed>1.5&&tsSeed<2.5){townGlassC=input.${TOWN_WEAR_VARYING}.xyz;townGlassA=1.0;alpha=1.0-tsClear;}else{`,
+    `else if(tsSeed>5.5){townGlassC=vec3<f32>(0.0,0.0,0.0);townGlassA=1.0;alpha=0.0;}else if(tsSeed>2.5&&tsSeed<3.5){townGlassC=input.${TOWN_WEAR_VARYING}.xyz;townGlassA=1.0;let tsV=clamp(input.uv.y,0.0,1.0);var tsCov=tsV*tsV;if(tsSeed>3.1){tsCov=${f(CONTACT_CORE)}*pow(tsV,5.0)+${f(1 - CONTACT_CORE)}*tsV*tsV;if(tsDirt>0.003){let tsU=clamp(input.uv.x,0.0,1.0);tsCov=tsCov*smoothstep(0.0,tsDirt,tsU)*smoothstep(0.0,tsDirt,1.0-tsU);}}alpha=input.${TOWN_WEAR_VARYING}.w*tsCov;}else if(tsSeed>1.5&&tsSeed<2.5){townGlassC=input.${TOWN_WEAR_VARYING}.xyz;townGlassA=1.0;alpha=1.0-tsClear;}else{`,
     "let tsVe=normalize(scene.vEyePosition.xyz-input.worldPos);",
     "var tsGn=N;",
     "let tsTg=normalize(vec3<f32>(-tsGn.z,0.0,tsGn.x));",
