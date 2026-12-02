@@ -31,6 +31,10 @@
  * - `mix(values?)`: the scene's mix (`COLD_MIX`, `coldMix.ts`), to tune it by ear. With nothing, its numbers in force; with an object, any of
  *   them set on the live scene from the next frame (or the next sound), and the numbers then in force. A copy each time; null where the
  *   scene's sound is not there to tune (a bus that does not wear it).
+ * - `sounds(on?)`: a log of the scare's sound, one entry a screen frame (`ColdSoundEntry`: the time played and the audio clock's, the
+ *   score frame, how many frames it passed, each sound played and its level, the duck, the swell's and the roar's gains), the last 300.
+ *   Kept only while asked: `sounds(true)` starts it (empty), `sounds()` reads it, `sounds(false)` stops it and gives what it kept;
+ *   nothing is made or kept otherwise. Null where there is no scare.
  * - `audio()`: everything the page sends to its output, as a `MediaStream` for a recording made in the page (`coldPageAudio.ts`'s
  *   `stream`: the session's bus after its master, and the title card's fall): made on the first call, the same stream after, kept for the
  *   page's life; null before the bus is unlocked.
@@ -67,6 +71,24 @@ export type ColdDebug = {
   audio(): MediaStream | null;
   scare(score?: unknown): ScareScore | { refused: string[] };
   picture(on?: boolean): MediaStream | null;
+  sounds(on?: boolean): ColdSoundEntry[] | null;
+};
+
+/** One screen frame of the scare's sound, as the hook's `sounds()` logs it. */
+export type ColdSoundEntry = {
+  /** Seconds played on the scare's clock, and the audio clock's time (s). */
+  t: number;
+  audio: number;
+  /** The section and frame the clock is on (null for none), and how many score frames the screen frame passed. */
+  section: string | null;
+  frame: number | null;
+  passed: number;
+  /** The sounds it played (one of a name, at its level, before the burst's ceiling). */
+  sounds: { name: string; level: number }[];
+  /** The duck's share after it (1: whole), and the swell's and the roar's gains as last asked. */
+  duck: number;
+  swell: number;
+  roar: number;
 };
 
 /** What the answers are built from: the side's director (null before its first frame with a player), the player and the eye as the last frame had them, and home's light. */
@@ -88,6 +110,8 @@ export type ColdDebugSource = {
   /** The scare's readout, and its picture asked for or stopped; absent where the scene has no scare. */
   scare?(): ScareReadout;
   picture?(on: boolean): MediaStream | null;
+  /** The scare's sound log: started, stopped, read; absent where the scene has no scare. */
+  sounds?(on?: boolean): ColdSoundEntry[];
 };
 
 /** A plain copy of a score, so nothing a tool does reaches the one in use. */
@@ -138,6 +162,9 @@ export function coldDebug(source: ColdDebugSource): ColdDebug {
     },
     picture(on = true) {
       return source.picture?.(on) ?? null;
+    },
+    sounds(on) {
+      return source.sounds?.(on) ?? null;
     },
   };
 }

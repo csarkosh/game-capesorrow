@@ -39,7 +39,7 @@ import { resetHand } from "../hand/handSwitch.js";
 import { resetWatch } from "../hand/watchSeen.js";
 import type { GameSoundApi } from "../sound.js";
 import { createCatch, prefersReducedMotion } from "./coldCatch.js";
-import { coldDebug, installColdDebug, type ColdSeenLook } from "./coldDebug.js";
+import { coldDebug, installColdDebug, type ColdSeenLook, type ColdSoundEntry } from "./coldDebug.js";
 import type { ColdBeat, ColdBeatListener } from "./coldCues.js";
 import type { ColdPageAudio } from "./coldPageAudio.js";
 import { createRenderQueue } from "./coldQueue.js";
@@ -64,6 +64,9 @@ const FLASH_MS = 4000;
 
 /** How long after a party is first seen the scene waits for the host to play again, before it ends for the party without the card (ms). */
 export const PARTY_WAIT_MS = 20_000;
+
+/** How many screen frames the measuring hook's log of the scare's sound keeps. */
+const SOUND_LOG = 300;
 
 /** The most time one frame hands the director, seconds. */
 export const FRAME_MAX = 0.1;
@@ -151,7 +154,7 @@ export function createColdOpenSide(
     scene.scare?.({
       sounds: { tear: (level) => sound?.coldTear(level), crackle: (level) => sound?.coldCrackle(level) },
       gains: { roar: (level) => sound?.coldRoar(level) },
-      duck: (share) => sound?.coldDuck(share),
+      duck: (share, holdFor) => sound?.coldDuck(share, holdFor),
       game: host.canvas,
     }) ?? null;
   const queue = createRenderQueue({
@@ -191,6 +194,33 @@ export function createColdOpenSide(
     host.hud.setHeard(null);
   };
   const debugOn = (): boolean => import.meta.env.DEV || host.debugOn;
+  /** The scare's sound log, while a measuring tool asks for it: the last `SOUND_LOG` screen frames, oldest first once full. */
+  let soundLog: ColdSoundEntry[] | null = null;
+  let soundAt = 0;
+  const logged = (): ColdSoundEntry[] => (soundLog === null ? [] : [...soundLog.slice(soundAt), ...soundLog.slice(0, soundAt)].map((e) => ({ ...e, sounds: e.sounds.map((x) => ({ ...x })) })));
+  const sounds = (on?: boolean): ColdSoundEntry[] => {
+    if (on === true && soundLog === null && scare !== null) {
+      soundLog = [];
+      soundAt = 0;
+      scare.trace((f) => {
+        if (soundLog === null) return;
+        const levels = sound?.coldLevels?.() ?? { audio: 0, swell: 0, roar: 0 };
+        const entry: ColdSoundEntry = { t: f.t, audio: levels.audio, section: f.section, frame: f.frame, passed: f.passed, sounds: f.sounds.map((x) => ({ name: x.name, level: x.level })), duck: f.duck, swell: levels.swell, roar: levels.roar };
+        if (soundLog.length < SOUND_LOG) soundLog.push(entry);
+        else {
+          soundLog[soundAt] = entry;
+          soundAt = (soundAt + 1) % SOUND_LOG;
+        }
+      });
+      return [];
+    }
+    const kept = logged();
+    if (on === false) {
+      scare?.trace(null);
+      soundLog = null;
+    }
+    return kept;
+  };
   const unhook = debugOn()
     ? installColdDebug(
         coldDebug({
@@ -202,7 +232,7 @@ export function createColdOpenSide(
           look: () => scene.look ?? "built",
           ...(scene.light === undefined ? {} : { light: (values?: Partial<HomeLightValues>) => homeLight(scene.light!, values) }),
           ...(sound === null ? {} : { mix: (values?: Partial<ColdMix>) => sound.coldMix(values), audio: () => page?.stream(sound.coldMaster()) ?? null }),
-          ...(scare === null ? {} : { scare: () => scare.readout(), picture: (on: boolean) => scare.picture(on) }),
+          ...(scare === null ? {} : { scare: () => scare.readout(), picture: (on: boolean) => scare.picture(on), sounds }),
         }),
       )
     : () => undefined;

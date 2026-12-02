@@ -498,3 +498,63 @@ describe("the scare's player: sounds together, held gains, and the frames passed
     expect(sounds).toEqual(["tear 0.5", "crackle 0.4"]);
   });
 });
+
+describe("the scare's player: a duck never held past its frames, and its trace", () => {
+  it("tells a duck with how long its run of frames lasts from now, a carried hole a frame, and a held state's for ever", () => {
+    const c = frameClock();
+    const { layers } = fakeLayers();
+    const ducks: [number, number | undefined][] = [];
+    const score = makeScore({ sections: [{ name: "s", anchor: "a", cues: [{ at: 0, states: [{ duck: 0.5 }, { duck: 0.5 }, { duck: 0.2 }, {}] }, { at: 6, states: [{ duck: 0 }], held: true }] }], calm: [] });
+    const player = createScarePlayer({ score: () => score, calm: () => false, clock: c.clock, layers: layers as never, duck: (share, holdFor) => void ducks.push([share, holdFor]) });
+    player.anchor("a");
+    c.to(1.5);
+    player.frame();
+    c.to(2.5);
+    player.frame();
+    c.to(3);
+    player.frame();
+    c.to(6.5);
+    player.frame();
+    expect(ducks.map(([s]) => s)).toEqual([0.5, 0.2, 1, 0]);
+    // The run of 0.5 is frames 0 and 1: two frames from the anchor; 0.2 is frame 2, landed half through it; a frame of nothing gives
+    // it back; the held state holds.
+    expect(ducks[0]![1]).toBeCloseTo(2 / 30, 9);
+    expect(ducks[1]![1]).toBeCloseTo(0.5 / 30, 9);
+    expect(ducks[2]![1]).toBeUndefined();
+    expect(ducks[3]![1]).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it("tells a hole again where a later hole of the same depth follows on the next screen frame, so neither ends early", () => {
+    const warn = { black: true, duck: 0 };
+    const score = makeScore({ sections: [{ name: "s", anchor: "a", cues: [{ at: 4, states: [warn] }, { at: 7, states: [warn] }] }], calm: [] });
+    let t = 0;
+    const { layers } = fakeLayers();
+    const ducks: [number, number | undefined][] = [];
+    const player = createScarePlayer({ score: () => score, calm: () => false, clock: () => t, layers: layers as never, duck: (share, holdFor) => void ducks.push([share, holdFor]) });
+    player.anchor("a");
+    // 15 frames a second: frame 4 passed (carried, a frame long), frame 7 landed on the next screen frame, half through.
+    for (const at of [3.5 / 30, 5.5 / 30, 7.5 / 30]) {
+      t = at;
+      player.frame();
+    }
+    expect(ducks.filter(([s]) => s === 0).length).toBe(2);
+    expect(ducks[0]![1]).toBeCloseTo(1 / 30, 9);
+    expect(ducks.at(-1)![1]).toBeCloseTo(0.5 / 30, 9);
+  });
+
+  it("traces each screen frame only while asked: the frame, how many it passed, the sounds it played and the duck", () => {
+    const c = frameClock();
+    const { layers } = fakeLayers();
+    const score = makeScore({ sections: [{ name: "s", anchor: "a", cues: [{ at: 0, states: [{ black: true, sound: { name: "tear", level: 0.5 }, duck: 0 }, { tint: "#ff0000", sound: { name: "tear", level: 0.7 } }, {}, { tint: "#ff0000", sound: [{ name: "tear", level: 0.9 }, { name: "crackle", level: 0.9 }] }] }] }], calm: [] });
+    const player = createScarePlayer({ score: () => score, calm: () => false, clock: c.clock, layers: layers as never, sounds: { tear: () => undefined, crackle: () => undefined }, duck: () => undefined });
+    const traced: unknown[] = [];
+    player.anchor("a");
+    player.trace((t) => void traced.push(JSON.parse(JSON.stringify(t))));
+    c.to(3);
+    player.frame();
+    player.trace(null);
+    c.to(4);
+    player.frame();
+    expect(traced).toEqual([{ t: 0.1, section: "s", frame: 3, passed: 3, sounds: [{ name: "tear", level: 0.9 }, { name: "crackle", level: 0.9 }], duck: 1 }]);
+  });
+});

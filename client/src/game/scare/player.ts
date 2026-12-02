@@ -51,12 +51,25 @@ export type ScarePlayerDeps = {
   images?: ScareImages | null;
   /** The scene's sounds by name, each played at a state's level as its frame comes. */
   sounds?: Readonly<Record<string, (level: number) => void>>;
-  /** The scene's own sound held at a share (1: whole). */
-  duck?(share: number): void;
+  /**
+   * The scene's own sound held at a share (1: whole), for `holdFor` seconds of the scene's clock from now (the rest of its run of
+   * frames; infinite for a held state), after which it is to be given back even where no screen frame comes to say so.
+   */
+  duck?(share: number, holdFor?: number): void;
   /** The scene's gains by name, each held at a state's level (0: nothing). */
   gains?: Readonly<Record<string, (level: number) => void>>;
   /** A section's end, once. */
   ended?(section: string): void;
+};
+
+/** What one screen frame did, for a measuring tool: the clock, the frame landed on, how many frames it passed, what it played, the duck. */
+export type ScareTrace = {
+  readonly t: number;
+  readonly section: string | null;
+  readonly frame: number | null;
+  readonly passed: number;
+  readonly sounds: readonly { readonly name: string; readonly level: number }[];
+  readonly duck: number;
 };
 
 export type ScarePlayer = {
@@ -79,6 +92,8 @@ export type ScarePlayer = {
   readonly calm: boolean | null;
   /** Whether a torn frame may still come: a section with one, not over and not past its end. False before the first section. */
   readonly tornAhead: boolean;
+  /** Each screen frame told to `fn` (a record made only while one is set); null stops it. */
+  trace(fn: ((frame: ScareTrace) => void) | null): void;
 };
 
 /** A thousandth of a frame, so a time on a frame's edge counts as that frame. */
@@ -121,13 +136,17 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
   const ringName: (string | null)[] = new Array<string | null>(MOST_SOUNDS).fill(null);
   const ringLevel = new Float64Array(MOST_SOUNDS);
   let ringCount = 0;
-  /** The share the scene's sound is held at. */
+  /** The share the scene's sound is held at, and until when on the clock (a hole is never held past its frames). */
   let ducked = 1;
-  const duckTo = (share: number): void => {
-    if (share === ducked) return;
+  let duckUntil = 0;
+  const duckTo = (share: number, until = 0, t = 0): void => {
+    if (share === ducked && (share === 1 || !(until > duckUntil + EDGE / SCARE_FPS))) return;
     ducked = share;
-    deps.duck?.(share);
+    duckUntil = until;
+    if (share === 1) deps.duck?.(1);
+    else deps.duck?.(share, until - t);
   };
+  let traceFn: ((frame: ScareTrace) => void) | null = null;
   /** The gain held and its level (none: null). */
   let heldGain: string | null = null;
   let heldLevel = 0;
@@ -232,6 +251,23 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
       ringCount++;
     }
   };
+  /** When, on the clock, the run of frames from (`sec`, `f`) whose duck is `share` ends: infinite where the section's held state carries it. */
+  const runEnd = (sec: number, f: number, share: number): number => {
+    const p = (parts as readonly ScarePart[])[sec] as ScarePart;
+    if (f >= p.end) return Number.POSITIVE_INFINITY;
+    let k = f;
+    while (k < p.end && (p.looks[k - p.from]?.duck ?? -1) === share) k++;
+    if (k >= p.end && p.held !== null && p.held.duck === share) return Number.POSITIVE_INFINITY;
+    return (anchorAt[sec] as number) + Math.max(k, f + 1) / SCARE_FPS;
+  };
+  /** The trace of this screen frame (the frame the clock is on): made only while a trace is asked for. */
+  const traced = (t: number, sec: number, at: number, passed: number): ScareTrace => {
+    const from = ringCount > MOST_SOUNDS ? ringCount - MOST_SOUNDS : 0;
+    const sounds: { name: string; level: number }[] = [];
+    for (let k = from; k < ringCount; k++) sounds.push({ name: ringName[k % MOST_SOUNDS] as string, level: ringLevel[k % MOST_SOUNDS] as number });
+    const named = sec >= 0 && parts !== null;
+    return { t, section: named ? (parts![sec] as ScarePart).name : null, frame: named ? at : null, passed, sounds, duck: ducked };
+  };
   const playHeard = (): void => {
     const sounds = deps.sounds;
     const from = ringCount > MOST_SOUNDS ? ringCount - MOST_SOUNDS : 0;
@@ -279,11 +315,13 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
     const reads = exact || !(t > from) ? 0 : Math.ceil((t - from) * SAMPLES - EDGE);
     /** The deepest duck of a frame passed and not landed on: carried to this screen frame, so its hole is heard. */
     let carried = -1;
+    let passedNow = 0;
     for (let k = 1; k <= reads; k++) {
       lookAt(k === reads ? t : from + k / SAMPLES);
       if (idSec === passedSec && idAt === passedAt) continue;
       passedSec = idSec;
       passedAt = idAt;
+      passedNow++;
       hear(wLook);
       if (k === reads) break;
       if (wLook !== null && wLook.duck >= 0 && (carried < 0 || wLook.duck < carried)) carried = wLook.duck;
@@ -306,6 +344,7 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
       if (idSec !== passedSec || idAt !== passedAt) {
         passedSec = idSec;
         passedAt = idAt;
+        passedNow++;
         hear(wLook);
       }
     }
@@ -337,10 +376,13 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
     shownSec = look === null ? -1 : sec;
     shownAt = at;
     shownWeight = weight(look);
-    // The landed frame's duck, or a passed frame's, carried here for one screen frame: the deeper.
+    // The landed frame's duck, held to the end of its run of frames; or a passed frame's, carried here for one frame: the deeper.
     const own = wLook === null ? -1 : wLook.duck;
-    duckTo(own < 0 ? (carried < 0 ? 1 : carried) : carried < 0 ? own : Math.min(own, carried));
+    if (own >= 0 && (carried < 0 || own <= carried)) duckTo(own, runEnd(wSec, wAt, own), t);
+    else if (carried >= 0) duckTo(carried, t + 1 / SCARE_FPS, t);
+    else duckTo(1);
     gainTo(wLook === null ? null : wLook.gain, wLook === null ? 0 : wLook.gainLevel);
+    if (traceFn !== null) traceFn(traced(t, wSec, wAt, passedNow));
     playHeard();
     if (ends >= 0) deps.ended?.((ps[ends] as ScarePart).name);
   };
@@ -412,6 +454,9 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
     },
     get calm() {
       return calm;
+    },
+    trace(fn) {
+      traceFn = fn;
     },
     get tornAhead() {
       if (parts === null) return false;

@@ -24,7 +24,7 @@ export const FINISH = COLD_FINISH;
 export type ColdScareDeps = {
   sounds: Readonly<Record<string, (level: number) => void>>;
   gains: Readonly<Record<string, (level: number) => void>>;
-  duck(share: number): void;
+  duck(share: number, holdFor?: number): void;
   game: ScareDeps["game"];
 };
 

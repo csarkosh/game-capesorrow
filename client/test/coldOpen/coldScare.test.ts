@@ -605,6 +605,42 @@ describe("the cold open's side with its scare", () => {
     n.side.dispose();
   });
 
+  it("keeps a log of the scare's sound on the hook only while asked: each screen frame's time, frame, frames passed, sounds, duck, swell and roar", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    const time = handTime();
+    const r = realScare(time);
+    const g = globalThis as { __portAshtonCold?: { sounds(on?: boolean): unknown[] | null } };
+    const s = sideWith(r.maker, time, { lullAt: 2, catchAt: 500 });
+    (s.host.ambient as Record<string, unknown>).coldLevels = () => ({ audio: 7, swell: 0.25, roar: 0 });
+    s.frames(3);
+    // Not asked: nothing kept.
+    expect(g.__portAshtonCold!.sounds()).toEqual([]);
+    expect(g.__portAshtonCold!.sounds(true)).toEqual([]);
+    s.frames(80);
+    const log = g.__portAshtonCold!.sounds() as { t: number; audio: number; section: string | null; frame: number | null; passed: number; sounds: { name: string; level: number }[]; duck: number; swell: number; roar: number }[];
+    expect(log.length).toBe(80);
+    expect(log[0]).toMatchObject({ audio: 7, section: "build", duck: 1, swell: 0.25, roar: 0 });
+    // Sixty screen frames a second: a score frame passed every other one.
+    expect(log.reduce((n, e) => n + e.passed, 0)).toBe(40);
+    // The glimpse at the build's frame 34: its tear and crackle, in the entry for the screen frame that played them.
+    const glimpse = log.find((e) => e.sounds.some((x) => x.name === "crackle"))!;
+    expect(glimpse.frame).toBe(34);
+    expect(glimpse.sounds.map((x) => x.name)).toEqual(["tear", "crackle"]);
+    // The last 300 at most.
+    s.frames(400);
+    expect(g.__portAshtonCold!.sounds()!.length).toBe(300);
+    // Stopped: what was kept is given, and nothing more is kept.
+    expect(g.__portAshtonCold!.sounds(false)!.length).toBe(300);
+    s.frames(5);
+    expect(g.__portAshtonCold!.sounds()).toEqual([]);
+    s.side.dispose();
+    // With no scare: none.
+    const n = sideWith(null, time);
+    n.frames(1);
+    expect(g.__portAshtonCold!.sounds(true)).toBeNull();
+    n.side.dispose();
+  });
+
   it("plays a score handed to the hook before the lull on this session's scare, and one handed after it on the next session's", () => {
     vi.stubGlobal("matchMedia", () => ({ matches: false }));
     const time = handTime();

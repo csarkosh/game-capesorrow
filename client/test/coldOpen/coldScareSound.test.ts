@@ -3,13 +3,14 @@ import { CATCH_STRIKE_MS } from "../../src/game/coldOpen/coldCatch.js";
 import { coldDebug } from "../../src/game/coldOpen/coldDebug.js";
 import { COLD_MIX, dbGain, swellLevel } from "../../src/game/coldOpen/coldMix.js";
 import { ROAR_NOTCH, coldScore } from "../../src/game/coldOpen/coldScore.js";
-import { COLD_JOBS, coldSound, type ColdFeed } from "../../src/game/coldOpen/coldSound.js";
+import { COLD_JOBS, EDGE_TAUS, coldSound, type ColdFeed } from "../../src/game/coldOpen/coldSound.js";
+import { motifScore } from "../../src/game/coldOpen/motif.js";
+import { renderMotif } from "../../src/game/coldOpen/motifVoice.js";
 import { CRACKLE_LENGTH, renderCrackle } from "../../src/game/coldOpen/sound/crackle.js";
 import { ROAR_LENGTH, renderRoar } from "../../src/game/coldOpen/sound/roar.js";
 import { renderHit, renderRiser } from "../../src/game/coldOpen/sound/sting.js";
 import { SWELL_LOOP, renderSwell } from "../../src/game/coldOpen/sound/swell.js";
 import { renderTear } from "../../src/game/coldOpen/sound/tear.js";
-import { SOUND_PEAK } from "../../src/game/coldOpen/sound/dsp.js";
 import { createScarePlayer } from "../../src/game/scare/player.js";
 import { SCARE_FPS } from "../../src/game/scare/score.js";
 import { reaches } from "../car/fakeAudio.js";
@@ -38,9 +39,9 @@ function rig(o: { calm?: boolean; prepare?: boolean } = {}) {
     clock: () => t,
     layers: { show: () => undefined, clear: () => undefined },
     sounds: { tear: (l) => api.coldTear(l), crackle: (l) => api.coldCrackle(l) },
-    duck: (d) => {
+    duck: (d, holdFor) => {
       ducks.push(d);
-      api.coldDuck(d);
+      api.coldDuck(d, holdFor);
     },
     gains: { roar: (l) => api.coldRoar(l) },
   });
@@ -204,8 +205,10 @@ describe("the crackle", () => {
         // Started on the screen frame that passed its frame.
         expect(c.startedAt!, `${f}`).toBeGreaterThanOrEqual(lullAt + f / SCARE_FPS - 1e-9);
         expect(c.startedAt!, `${f}`).toBeLessThanOrEqual(lullAt + (f + 1) / SCARE_FPS + 1 / fps + 1e-9);
+        // At the frame's level times the mix's, or less where the burst's ceiling levels it with its tear.
         const level = build.looks[f]!.sounds[1]!.level;
-        expect(next(c, "gain")!.gain.value, `${f}`).toBeCloseTo(level * dbGain(COLD_MIX.crackle), 12);
+        expect(next(c, "gain")!.gain.value, `${f}`).toBeLessThanOrEqual(level * dbGain(COLD_MIX.crackle) + 1e-12);
+        expect(next(c, "gain")!.gain.value, `${f}`).toBeGreaterThan(0.5 * level * dbGain(COLD_MIX.crackle));
         expect(reaches(c, r.scene)).toBe(true);
       });
       // Every red frame its tear: 19; at 15 frames a second two red frames passed by one screen frame are one tear, never two at once.
@@ -428,11 +431,12 @@ describe("the calm variant", () => {
     r.catchBegins();
     r.frames(STRIKE);
     expect(r.ofLength(CRACKLE_LENGTH)).toEqual([]);
-    expect(r.scene.gain.calls).toEqual([]);
+    // No hole: the bus's scene is only made whole and, before the sting, cleared.
+    expect(r.scene.gain.calls.every((c) => c.value === 1 || c.value === 0)).toBe(true);
     const stingT = r.clock();
     r.sting();
     const hit = r.sources().at(-1)!;
-    expect(next(hit, "gain")!.gain.value).toBeCloseTo(dbGain(COLD_MIX.hit + COLD_MIX.calmDrop), 12);
+    expect(next(hit, "gain")!.gain.value).toBeCloseTo(dbGain(COLD_MIX.hit + COLD_MIX.hitUnderRoar + COLD_MIX.calmDrop), 12);
     const { level } = roarChain(r);
     const less = dbGain(COLD_MIX.roar + COLD_MIX.calmDrop);
     expect(level.gain.target()).toBeCloseTo(less, 12);
@@ -448,7 +452,7 @@ describe("the scare's mix", () => {
   it("is on the measuring hook with the rest of the scene's numbers, and a number set there reaches the live scene", () => {
     const r = rig();
     const hook = coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null, mix: (v) => r.api.coldMix(v) });
-    expect(hook.mix()).toMatchObject({ swellFrom: COLD_MIX.swellFrom, swellIn: COLD_MIX.swellIn, swellFloor: COLD_MIX.swellFloor, swellPeak: COLD_MIX.swellPeak, crackle: COLD_MIX.crackle, tear: COLD_MIX.tear, roar: COLD_MIX.roar, calmDrop: COLD_MIX.calmDrop, duck: COLD_MIX.duck, duckEdge: COLD_MIX.duckEdge, roarEdge: COLD_MIX.roarEdge });
+    expect(hook.mix()).toMatchObject({ swellFrom: COLD_MIX.swellFrom, swellIn: COLD_MIX.swellIn, swellFloor: COLD_MIX.swellFloor, swellPeak: COLD_MIX.swellPeak, crackle: COLD_MIX.crackle, tear: COLD_MIX.tear, roar: COLD_MIX.roar, hitUnderRoar: COLD_MIX.hitUnderRoar, calmDrop: COLD_MIX.calmDrop, duck: COLD_MIX.duck, duckEdge: COLD_MIX.duckEdge, roarEdge: COLD_MIX.roarEdge, stingClear: COLD_MIX.stingClear, burst: COLD_MIX.burst });
     r.catchBegins();
     r.frames(STRIKE);
     r.sting();
@@ -456,35 +460,231 @@ describe("the scare's mix", () => {
     expect(roarChain(r).level.gain.target()).toBeCloseTo(dbGain(-3), 12);
   });
 
-  it("puts the scare's loudest moment, the hit and the roar together, under the ceiling, the roar within 3 dB of the hit's first 0.3 s", () => {
+  it("holds everything that can sound at the sting under -1 dBFS at full volume, sample by sample over its first 50 ms, at both rates", () => {
     for (const rate of [48_000, 44_100]) {
-      const hit = renderHit(rate), roar = renderRoar(rate);
-      const n = Math.max(hit.left.length, roar.left.length);
-      let top = 0;
-      for (let i = 0; i < n; i++) {
-        for (const [h, x] of [[hit.left, roar.left], [hit.right, roar.right]] as const) {
-          const v = (h[i] ?? 0) * dbGain(COLD_MIX.hit) + (x[i] ?? 0) * dbGain(COLD_MIX.roar);
-          top = Math.max(top, Math.abs(v));
-        }
-      }
-      // Under the ceiling every one of the scene's sounds is held to, with no limiter on the master.
-      expect(top, `${rate}`).toBeLessThan(SOUND_PEAK);
-      const roarRms = rmsOf(roar) * dbGain(COLD_MIX.roar), hitFirst = rmsOf(hit, 0, Math.round(0.3 * rate)) * dbGain(COLD_MIX.hit);
-      expect(Math.abs(db(roarRms / hitFirst)), `${rate}`).toBeLessThan(3);
+      const w = worstCase(rate);
+      expect(w.top, `${rate}: ${JSON.stringify(w)}`).toBeLessThanOrEqual(dbGain(-1));
+      // The roar the loudest thing the scene makes: over its second, louder than the hit's first second and the catch's chord.
+      expect(w.roarRms, `${rate}`).toBeGreaterThan(w.hitRms);
+      expect(w.roarRms, `${rate}`).toBeGreaterThan(w.chordRms);
     }
   });
 
-  it("brings the swell at its peak to about the riser's level, under the catch's chord, and its floor 20 dB under that", () => {
+  it("brings the swell at its peak between the riser and the catch's chord, under the chord", () => {
     const swell = rmsOf(renderSwell(48_000)) * dbGain(COLD_MIX.swellPeak);
     const riser = rmsOf(renderRiser(48_000)) * dbGain(COLD_MIX.riser);
-    expect(Math.abs(db(swell / riser))).toBeLessThan(3);
+    const chord = rmsOf(renderMotif(motifScore("catch"), 48_000)) * dbGain(COLD_MIX.motifCatch);
+    expect(swell).toBeGreaterThan(riser);
+    expect(swell).toBeLessThan(chord);
   });
 
-  it("puts the crackle at its loudest a few dB under the tear at its loudest", () => {
+  it("puts the crackle at its loudest some dB under the tear (RMS), and a glimpse's tear and crackle together under the burst's ceiling", () => {
     const crackle = rmsOf(renderCrackle(48_000)) * dbGain(COLD_MIX.crackle);
     const tear = rmsOf(renderTear(48_000)) * dbGain(COLD_MIX.tear);
-    expect(db(crackle / tear)).toBeLessThan(0);
-    expect(db(crackle / tear)).toBeGreaterThan(-6);
-    expect(peakOf(renderCrackle(48_000)) * dbGain(COLD_MIX.crackle)).toBeLessThan(1);
+    expect(db(crackle / tear)).toBeLessThan(-3);
+    expect(db(crackle / tear)).toBeGreaterThan(-15);
+    expect(COLD_MIX.burst).toBeLessThanOrEqual(-3);
+  });
+});
+
+/**
+ * The worst case at the sting, at full volume, from the real instruments and the real mix: the hit and the roar (both started at the
+ * sting, sample by sample as they align), and everything of the bus's scene at its peak in its worst phase (the swell at its peak, the
+ * catch's chord, the riser, the beds at their lull level with the world's bus held at full scale, and the scare's one-shots at the
+ * burst's ceiling, which a passed frame's batch cannot pass) under the clear that has taken the scene down by the sting.
+ */
+function worstCase(rate: number) {
+  const hit = renderHit(rate), roar = renderRoar(rate);
+  const chordSamples = renderMotif(motifScore("catch"), rate);
+  const sources = {
+    swell: peakOf(renderSwell(rate)) * dbGain(COLD_MIX.swellPeak),
+    chord: peakOf(chordSamples) * dbGain(COLD_MIX.motifCatch),
+    riser: peakOf(renderRiser(rate)) * dbGain(COLD_MIX.riser),
+    beds: COLD_MIX.worldShare * dbGain(COLD_MIX.lullDrop),
+    oneShots: dbGain(COLD_MIX.burst),
+  };
+  const scene = Object.values(sources).reduce((a, b) => a + b, 0);
+  // The clear runs `stingClear` on a time constant of a 4.6th of it before the sting: the scene is at e^-4.6 of itself, or less, from it.
+  const cleared = Math.exp(-EDGE_TAUS);
+  const h = dbGain(COLD_MIX.hit + COLD_MIX.hitUnderRoar), r = dbGain(COLD_MIX.roar);
+  let top = 0;
+  for (let i = 0; i < Math.round(0.05 * rate); i++) {
+    for (const [a, b] of [[hit.left, roar.left], [hit.right, roar.right]] as const) top = Math.max(top, Math.abs((a[i] as number) * h + (b[i] as number) * r) + cleared * scene);
+  }
+  return {
+    top,
+    hitAndRoar: top - cleared * scene,
+    scene,
+    sceneAtSting: cleared * scene,
+    sources,
+    roarRms: rmsOf(roar) * r,
+    hitRms: rmsOf(hit, 0, rate) * h,
+    chordRms: rmsOf(chordSamples) * dbGain(COLD_MIX.motifCatch),
+  };
+}
+
+describe("the sting, cleared", () => {
+  it("takes the bus's whole scene down over the strike's last moments, through the warnings' holes, so nothing of it is under the hit", () => {
+    const r = rig();
+    r.lull();
+    r.frames(3);
+    r.catchBegins();
+    const stingAt = r.ctx.now + STRIKE;
+    r.frames(STRIKE - 1 / 60);
+    const clear = r.scene.gain.calls.filter((c) => c.value === 0);
+    expect(clear.length).toBeGreaterThan(0);
+    // Down from two clears before the sting, on a time constant that has it at a hundredth of itself one clear before it.
+    for (const c of clear) {
+      expect(c.at).toBeCloseTo(stingAt - 2 * COLD_MIX.stingClear, 9);
+      expect(c.constant!).toBeCloseTo(COLD_MIX.stingClear / EDGE_TAUS, 12);
+    }
+    expect(r.scene.gain.target(stingAt - COLD_MIX.stingClear)).toBe(0);
+    expect(COLD_MIX.stingClear).toBeLessThanOrEqual(0.015);
+  });
+
+  it("never starts the hit or the roar before the clear is done: a sting a little early waits for it, a late one is at once", () => {
+    for (const early of [0.015, 0.005, 0, -0.02]) {
+      const r = rig();
+      r.catchBegins();
+      const stingAt = r.ctx.now + STRIKE;
+      r.frames(0.2);
+      r.ctx.now = stingAt - early;
+      r.sting();
+      const hit = r.sources().at(-1)!;
+      const roar = roarsOf(r)[0]!;
+      expect(hit.startedAt, `${early}`).toBeCloseTo(Math.max(stingAt - COLD_MIX.stingClear, stingAt - early), 12);
+      expect(roar.startedAt, `${early}`).toBe(hit.startedAt);
+      expect(next(hit, "gain")!.gain.value).toBeCloseTo(dbGain(COLD_MIX.hit + COLD_MIX.hitUnderRoar), 12);
+    }
+  });
+});
+
+describe("a hole never held past its frames", () => {
+  it("gives the bus back on the audio clock at its frame's end, though no screen frame comes (a stall on a warning)", () => {
+    const r = rig();
+    r.catchBegins();
+    const stingAt = r.ctx.now + STRIKE;
+    // Land on the -3 warning, a third of the way through it, then stall.
+    while (r.ctx.now + 1 / 60 <= stingAt - 3 / SCARE_FPS + 0.011) r.frame();
+    r.frame(stingAt - 3 / SCARE_FPS + 0.011 - r.ctx.now);
+    const landed = r.ctx.now;
+    expect(r.scene.gain.target(landed)).toBe(dbGain(COLD_MIX.duck));
+    r.stall(0.6);
+    const back = r.scene.gain.calls.find((c) => c.value === 1 && c.at > landed)!;
+    expect(back).toBeDefined();
+    expect(back.at).toBeCloseTo(stingAt - 2 / SCARE_FPS, 6);
+    expect(r.scene.gain.target(stingAt - 2 / SCARE_FPS + 0.001)).toBe(1);
+  });
+});
+
+describe("the scare's one-shots in one screen frame", () => {
+  for (const fps of [60, 15]) {
+    it(`never start more together than the burst's ceiling, peak on peak, in the build or after a stall in it (${fps} frames a second)`, () => {
+      const r = rig();
+      r.lull();
+      r.frames(2.6, fps);
+      // A stall of 0.6 s over the build's densest frames (84 to 106), then on.
+      r.stall(0.6);
+      r.frames(0.6, fps);
+      const tearPeak = peakOf(renderTear(RATE)), cracklePeak = peakOf(renderCrackle(RATE));
+      const shots = [...r.ofLength(0.045).map((x) => ({ x, peak: tearPeak })), ...r.ofLength(CRACKLE_LENGTH).map((x) => ({ x, peak: cracklePeak }))];
+      const at = new Map<number, number>();
+      for (const { x, peak } of shots) at.set(x.startedAt!, (at.get(x.startedAt!) ?? 0) + next(x, "gain")!.gain.value * peak);
+      for (const [time, sum] of at) expect(sum, `${time}`).toBeLessThanOrEqual(dbGain(COLD_MIX.burst) + 1e-9);
+      // And no two of one sound start together.
+      const tearStarts = r.ofLength(0.045).map((x) => x.startedAt);
+      expect(new Set(tearStarts).size).toBe(tearStarts.length);
+    });
+  }
+});
+
+describe("the swell, driven and heard", () => {
+  // The lull's beds as the mix stands them (the scene's mix measured the rain in the lull at -38.4 dBFS RMS): the swell at least that
+  // (within 2 dB) from its fade's end, so it is heard over them.
+  const BEDS_IN_THE_LULL = -38.4;
+  for (const fps of [60, 30, 20, 15]) {
+    for (const stall of [0, 0.4]) {
+      it(`follows the lull's clock at ${fps} frames a second${stall > 0 ? ", across a stall of 0.4 s" : ""}, heard from its fade's end to the strike`, () => {
+        const r = rig();
+        r.lull();
+        const gain = next(swellOf(r)!, "gain")!;
+        const drone = rmsOf(renderSwell(RATE));
+        let lullT = 0;
+        const step = (dt: number): void => {
+          r.frame(dt);
+          lullT += dt;
+          expect(gain.gain.target(), `${fps}: ${lullT.toFixed(3)} s`).toBeCloseTo(swellLevel(lullT, null, COLD_MIX), 9);
+          if (lullT >= COLD_MIX.swellFrom + COLD_MIX.swellIn) expect(db(drone * gain.gain.target()), `${fps}: ${lullT.toFixed(3)} s`).toBeGreaterThan(BEDS_IN_THE_LULL - 2);
+        };
+        while (lullT < 2.5) step(1 / fps);
+        if (stall > 0) {
+          r.stall(stall);
+          lullT += stall;
+        }
+        while (lullT < 4 - 1 / fps) step(1 / fps);
+        r.catchBegins();
+        const caught = lullT;
+        for (let k = 0; k < Math.round(STRIKE * fps); k++) {
+          r.frame(1 / fps);
+          lullT += 1 / fps;
+          expect(gain.gain.target()).toBeCloseTo(swellLevel(lullT, caught, COLD_MIX), 9);
+        }
+      });
+    }
+  }
+});
+
+describe("the roar and the swell at the edges", () => {
+  it("does not sound two roars where play comes back within the hold's time: the held one is stopped as the new one starts", () => {
+    const r = rig();
+    r.catchBegins();
+    r.frames(STRIKE);
+    r.sting();
+    r.frames(0.1);
+    r.frame(1 / 60, false);
+    r.frame(1 / 60, true);
+    const [held, again] = roarsOf(r);
+    expect(again).toBeDefined();
+    expect(held!.stoppedAt).toBe(r.ctx.now);
+  });
+
+  it("lets the roar go once its samples have run out, so a pause after it leaves its hold whole", () => {
+    const r = rig();
+    r.catchBegins();
+    r.frames(STRIKE);
+    r.sting();
+    r.frames(1.2);
+    r.frames(0.3, 60, false);
+    r.frames(0.1);
+    expect(roarsOf(r).length).toBe(1);
+    expect(roarChain(r).hold.gain.target()).toBe(1);
+  });
+
+  it("takes the swell away over a few milliseconds on a way out, not at once", () => {
+    for (const out of ["end", "disposed"] as const) {
+      const r = rig();
+      r.lull();
+      r.frames(3.5);
+      const swell = swellOf(r)!;
+      const gain = next(swell, "gain")!;
+      const now = r.ctx.now;
+      if (out === "end") r.api.coldEnd();
+      else r.dispose();
+      expect(gain.gain.calls.at(-1)!.value, out).toBe(0);
+      expect(gain.gain.calls.at(-1)!.constant! * EDGE_TAUS, out).toBeLessThanOrEqual(COLD_MIX.roarEdge + 1e-12);
+      expect(swell.stoppedAt!, out).toBeCloseTo(now + 2 * COLD_MIX.roarEdge, 12);
+    }
+  });
+
+  it("sets the roar to nothing within its edge where the scare is let go in the finish", () => {
+    const r = rig();
+    r.catchBegins();
+    r.frames(STRIKE);
+    r.sting();
+    r.frames(0.1);
+    r.release();
+    const last = roarChain(r).level.gain.calls.at(-1)!;
+    expect([last.value, last.at]).toEqual([0, r.ctx.now]);
+    expect(last.constant! * EDGE_TAUS).toBeLessThanOrEqual(COLD_MIX.roarEdge + 1e-12);
   });
 });

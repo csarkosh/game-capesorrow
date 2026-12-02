@@ -28,7 +28,7 @@ import { createGameFeed, type FeedSource, type GameFeed, type GameImage } from "
 import { createClipFrames, type ClipFrames } from "./frames.js";
 import { SCARE_SIZE, SCARE_Z, createScareLayers, type ScareSurface } from "./layers.js";
 import { createScarePicture, type ScarePicture } from "./picture.js";
-import { createScarePlayer } from "./player.js";
+import { createScarePlayer, type ScareTrace } from "./player.js";
 import type { ResolvedScore } from "./score.js";
 
 /** How long past a section's end, of play, it is waited on where frames stop coming (ms). */
@@ -44,7 +44,7 @@ export type ScareDeps = {
   score(): ResolvedScore;
   calm(): boolean;
   sounds?: Readonly<Record<string, (level: number) => void>>;
-  duck?(share: number): void;
+  duck?(share: number, holdFor?: number): void;
   gains?: Readonly<Record<string, (level: number) => void>>;
   /** The game's canvas: its picture is read (through its own stream) for a torn frame and for the measuring hook's picture. */
   game?: (FeedSource & { readonly width: number; readonly height: number }) | null;
@@ -68,6 +68,8 @@ export type Scare = {
   picture(on: boolean): MediaStream | null;
   /** Whether it plays the calm variant: read as its first section starts; null before (and where never begun). */
   readonly calm: boolean | null;
+  /** Each screen frame's sound told to `fn` while it is set (`player.ts`'s trace, for a measuring tool); null stops it. */
+  trace(fn: ((frame: ScareTrace) => void) | null): void;
   dispose(): void;
 };
 
@@ -251,6 +253,9 @@ export function createScare(deps: ScareDeps): Scare {
     },
     get calm() {
       return player.calm;
+    },
+    trace(fn) {
+      player.trace(gone ? null : fn);
     },
     dispose: letGo,
   };

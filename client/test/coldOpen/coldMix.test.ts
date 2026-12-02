@@ -217,7 +217,7 @@ describe("the swell's level, from the lull's clock", () => {
     const slopes = [2250, 2750, 3250, 3750].map((ms) => dbAt(ms + 250) - dbAt(ms));
     for (let k = 1; k < slopes.length; k++) expect(slopes[k]!).toBeGreaterThan(slopes[k - 1]!);
     expect((dbAt(c.length - 1) - dbAt(c.length - 101)) * 10).toBeGreaterThan(slopes.at(-1)! * 4);
-    expect(dbAt(c.length - 1) - dbAt(2000 + Math.round(COLD_MIX.swellIn * 1000))).toBeGreaterThan(18);
+    expect(dbAt(c.length - 1) - dbAt(2000 + Math.round(COLD_MIX.swellIn * 1000))).toBeGreaterThan(COLD_MIX.swellPeak - COLD_MIX.swellFloor - 0.5);
     // No step of a millisecond moves it by more than 1 % of its peak: no click.
     for (let i = 1; i < c.length; i++) expect(Math.abs(c[i]! - c[i - 1]!), `${i} ms`).toBeLessThan(0.01 * peak);
   });
@@ -232,5 +232,18 @@ describe("the swell's level, from the lull's clock", () => {
     }
     // Held at its peak after the strike, until the sting cuts it.
     expect(swellLevel(5, 3, COLD_MIX)).toBeCloseTo(peak, 9);
+  });
+});
+
+describe("the swell's law at the edges", () => {
+  it("is continuous through a catch at exactly two seconds: the strike's rise from the floor", () => {
+    expect(swellLevel(2, 2, COLD_MIX)).toBe(0);
+    let was = 0;
+    for (let ms = 1; ms <= 350; ms++) {
+      const v = swellLevel(2 + ms / 1000, 2, COLD_MIX);
+      expect(Math.abs(v - was), `${ms}`).toBeLessThan(0.01 * dbGain(COLD_MIX.swellPeak));
+      was = v;
+    }
+    expect(was).toBeCloseTo(dbGain(COLD_MIX.swellPeak), 9);
   });
 });
