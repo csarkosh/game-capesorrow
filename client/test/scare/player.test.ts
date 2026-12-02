@@ -557,4 +557,36 @@ describe("the scare's player: a duck never held past its frames, and its trace",
     player.frame();
     expect(traced).toEqual([{ t: 0.1, section: "s", frame: 3, passed: 3, sounds: [{ name: "tear", level: 0.9 }, { name: "crackle", level: 0.9 }], duck: 1 }]);
   });
+
+  for (const fps of [60, 30, 20, 15]) {
+    it(`at ${fps} frames a second shows the patterned static on the frame the clock is on: nothing of a frame passed over is owed`, () => {
+      const pattern = (k: number, n: number): ScareScore["sections"][number]["cues"][number]["states"][number] => ({ pattern: k / (n - 1), turn: k });
+      const score = makeScore({
+        sections: [{
+          name: "finish", anchor: "sting", cues: [
+            { at: 0, states: Array.from({ length: 5 }, () => ({ static: 0.85 })) },
+            { at: 5, states: Array.from({ length: 6 }, (_, k) => pattern(20 + 5 + k, 60)) },
+            { at: 11, states: Array.from({ length: 19 }, () => ({ solid: true, clip: 0.5 })) },
+            { at: 30, states: Array.from({ length: 27 }, (_, k) => pattern(k, 27)) },
+            { at: 57, states: [{ black: true }], held: true },
+          ],
+        }],
+        calm: [],
+      });
+      let t = 0;
+      const shown: (number | null)[] = [];
+      const player = createScarePlayer({ score: () => score, calm: () => false, clock: () => t, layers: { show: () => undefined, clear: () => undefined } });
+      player.anchor("sting");
+      for (let k = 1; k <= Math.ceil((60 / 30) * fps); k++) {
+        t = k / fps;
+        player.frame();
+        const f = Math.floor(t * 30 + 1e-6);
+        if (f >= 30 && f < 57) shown.push(player.at === f ? null : player.at);
+        // The held black from its frame on.
+        if (f >= 57) expect(player.at).toBe(57);
+      }
+      expect(shown.length).toBeGreaterThan(0);
+      expect(shown.filter((x) => x !== null)).toEqual([]);
+    });
+  }
 });

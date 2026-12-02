@@ -15,7 +15,10 @@
  *   `tear` (a few bands of the picture shifted sideways: the game's, and the clip's where it shows); `black`; `solid` (the clip on black, the game not seen);
  *   `static` (0 to 1: a full-frame field of white television static at that brightness, a new pattern every frame, the game not seen),
  *   with the clip screened over it, or, with `dark`, drawn as darkness on it (the static times the clip's inverse: the lit figure a dark
- *   one in the bright field, the clip's black letting the static through); `sound` (a name and a level, 0 to 1, or a list of up to
+ *   one in the bright field, the clip's black letting the static through); `pattern` (0 to 1: a position through the patterned
+ *   static, `pattern.ts`: mirrored white static through two turning gratings, coarse to fine, flipped on some frames, shut like a picture
+ *   tube at its end; drawn alone, over black, the game not seen, new every frame) with its `turn` (the pattern's own frame count, which
+ *   turns its gratings and sets its flip); `sound` (a name and a level, 0 to 1, or a list of up to
  *   `SOUNDS_MOST` of them: the scene's table of sounds plays each, in order, as the frame comes); `duck` (0 to 1: the scene's own sound
  *   held at that share for the frame, whole again on the next frame without it); and `gain` (a name and a level, 0 to 1: a gain of the
  *   scene's own held at that level from the frame, set to nothing on the next frame without it: a cut that must hold, whatever frames
@@ -46,6 +49,8 @@ export type ScareState = {
   readonly solid?: boolean;
   readonly static?: number;
   readonly dark?: boolean;
+  readonly pattern?: number;
+  readonly turn?: number;
   readonly sound?: ScareSound | readonly ScareSound[];
   readonly duck?: number;
   readonly gain?: ScareSound;
@@ -77,7 +82,10 @@ export type ScareLook = {
   /** The static's brightness, 0 for none; and whether the clip is drawn dark on it. */
   readonly static: number;
   readonly dark: boolean;
-  /** Which of the static's patterns, and where: the frame's own, so the static is new every frame. */
+  /** The patterned static's position through it, 0 to 1 (-1 for none), and its turn. */
+  readonly pattern: number;
+  readonly turn: number;
+  /** Which of the static's patterns, and where: the frame's own, so the static is new every frame (the patterned static's too). */
   readonly grain: number;
   /** The first of the frame's sounds and its level (null and 0 for none), and all of them, in order (frozen). */
   readonly sound: string | null;
@@ -127,6 +135,8 @@ const NUMBERS: Readonly<Record<string, Bound>> = {
   dx: [-0.5, 0.5],
   dy: [-0.5, 0.5],
   static: [0, 1],
+  pattern: [0, 1],
+  turn: [0, 3600],
   duck: [0, 1],
 };
 const FLAGS = ["mirror", "tear", "black", "solid", "dark"] as const;
@@ -156,6 +166,13 @@ function checkState(s: unknown, where: string, known: ScareKnown, out: string[])
   const noise = typeof s.static === "number" && s.static > 0;
   if (s.dark === true && !noise) out.push(`${where}: dark draws the clip as darkness on the static, and there is no static`);
   if (s.static !== undefined && s.tint !== undefined) out.push(`${where}: static hides the picture, so it has no tint`);
+  if (typeof s.turn === "number" && !Number.isInteger(s.turn)) out.push(`${where}: turn is a whole number`);
+  if (s.turn !== undefined && s.pattern === undefined) out.push(`${where}: turn is the pattern's, and there is no pattern`);
+  if (s.pattern !== undefined) {
+    for (const k of ["clip", "static", "tint", "black", "solid", "tear", "bright"] as const) {
+      if (s[k] !== undefined) out.push(`${where}: the pattern is a picture of its own, drawn alone over black: no ${k} with it`);
+    }
+  }
   if (s.bright !== undefined && !hasClip) {
     if (s.black === true || s.solid === true || noise) out.push(`${where}: bright with no clip is the picture's, and there is no picture`);
     else if (typeof s.bright === "number" && s.bright < 1) out.push(`${where}: bright with no clip raises the picture's light: 1 or more`);
@@ -298,6 +315,8 @@ function lookOf(s: ScareState, seed: number): ScareLook {
     solid: s.solid === true,
     static: s.static ?? 0,
     dark: s.dark === true,
+    pattern: s.pattern ?? -1,
+    turn: s.pattern === undefined ? 0 : (s.turn ?? 0),
     grain: seed >>> 0,
     sound: sounds[0]?.name ?? null,
     level: sounds[0]?.level ?? 0,
@@ -329,8 +348,8 @@ function resolve(sections: readonly ScareSection[], variant: number): ScarePart[
     for (const cue of sec.cues) {
       cue.states.forEach((s, k) => {
         const f = cue.at + k;
-        // A torn state's bands, and the static's pattern, are their own frame's.
-        const key = s.tear === true || (s.static ?? 0) > 0 ? `${f}:${JSON.stringify(s)}` : JSON.stringify(s);
+        // A torn state's bands, and the static's pattern (and the patterned static's), are their own frame's.
+        const key = s.tear === true || (s.static ?? 0) > 0 || s.pattern !== undefined ? `${f}:${JSON.stringify(s)}` : JSON.stringify(s);
         let l = same.get(key);
         if (l === undefined) {
           l = lookOf(s, variant * 1_000_003 + si * 10_007 + f);

@@ -180,4 +180,24 @@ describe("a scare's score: sounds together, and a held level", () => {
     expect(state({ gain: { name: "", level: 1 } }).join()).toMatch(/gain/);
     expect(state({ gain: [{ name: "roar", level: 1 }] }).join()).toMatch(/gain/);
   });
+
+  it("draws a frame of the patterned static (`pattern`, a position through it, 0 to 1; `turn`, its own frame count), over black, each frame its own", () => {
+    const score = { sections: [{ name: "s", anchor: "a", cues: [{ at: 0, states: [{ pattern: 0.25, turn: 4, gain: { name: "roar", level: 1 } }, { pattern: 0.25, turn: 4 }, { pattern: 1 }, { black: true }] }] }], calm: [] };
+    expect(checkScore(score)).toEqual([]);
+    const [a, b, c, d] = makeScore(score).full[0]!.looks;
+    expect(a).toMatchObject({ pattern: 0.25, turn: 4, clip: -1, static: 0, black: false, gain: "roar", gainLevel: 1 });
+    // Its static is its frame's own, as the static's is.
+    expect(a).not.toBe(b);
+    expect(a!.grain).not.toBe(b!.grain);
+    expect(c).toMatchObject({ pattern: 1, turn: 0 });
+    expect(d).toMatchObject({ pattern: -1, turn: 0 });
+    const state = (s: unknown): string[] => checkScore({ sections: [{ name: "s", anchor: "a", cues: [{ at: 0, states: [s] }] }], calm: [] });
+    for (const bad of [-0.1, 1.5, Number.NaN, "0.5"]) expect(state({ pattern: bad }).join()).toMatch(/pattern/);
+    for (const bad of [-1, 1.5, 4000]) expect(state({ pattern: 0.5, turn: bad }).join()).toMatch(/turn/);
+    expect(state({ turn: 3 }).join()).toMatch(/turn is the pattern's/);
+    // It hides the picture and is a picture of its own: nothing of the clip, the static, the tint, the black or the tear with it.
+    for (const other of [{ clip: 0.5 }, { static: 0.5 }, { tint: "#ff0000" }, { black: true }, { solid: true, clip: 0.2 }, { tear: true }, { bright: 2 }]) {
+      expect(state({ pattern: 0.5, ...other }).join(), JSON.stringify(other)).toMatch(/pattern/);
+    }
+  });
 });

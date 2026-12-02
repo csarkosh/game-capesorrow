@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { SCARE_SIZE, SCARE_Z, STATIC_TILES, createScareLayers } from "../../src/game/scare/layers.js";
 import { makeScore, type ScareLook, type ScareState } from "../../src/game/scare/score.js";
-import { FakeEl, fakeDoc } from "./fakeDom.js";
+import { createPatternPainter, PATTERN_H, PATTERN_W } from "../../src/game/scare/pattern.js";
+import { FakeCtx, FakeEl, fakeDoc } from "./fakeDom.js";
 
 /** The layers over the game's canvas: the torn picture, the tint, the light, the black and the clip's canvas, told what to show by the player. */
 
@@ -380,6 +381,59 @@ describe("the scare's layers", () => {
     // 640x360 covering 1000x1000: 1000 high, 1777.8 wide, centred.
     expect(d2[4]).toBeCloseTo((1000 * 640) / 360, 6);
     expect(d2[2]).toBeCloseTo((1000 - (1000 * 640) / 360) / 2, 6);
+  });
+
+  it("draws the patterned static over black on the clip's canvas: painted on a picture of its own off the page, scaled up to cover it without smoothing", () => {
+    const s = setUp();
+    s.layers.show(look({ pattern: 0.3, turn: 5 }), null);
+    // The game not seen: the black under it, the canvas screened over the black.
+    expect(s.shown()).toEqual(["black", "canvas"]);
+    const own = s.made.filter((e) => e.tag === "canvas" && e.width === PATTERN_W && e.height === PATTERN_H && e.parent === null && e !== s.scratch());
+    expect(own.length).toBe(1);
+    const pctx = own[0]!.getContext("2d")!;
+    const put = pctx.named("putImageData");
+    expect(put.length).toBe(1);
+    // The frame painted as the pattern's painter paints it, its static the frame's own.
+    const image = put[0]![1] as { data: Uint8ClampedArray };
+    const want = new Uint8ClampedArray(PATTERN_W * PATTERN_H * 4);
+    createPatternPainter().paint(want, 0.3, 5, look({ pattern: 0.3, turn: 5 }).grain);
+    expect(image.data).toEqual(want);
+    const draw = s.ctx.named("drawImage").at(-1)!;
+    expect(draw.slice(1)).toEqual([own[0], 0, 0, 640, 360]);
+    const i = s.ctx.calls.lastIndexOf(draw);
+    expect(s.ctx.calls.slice(0, i).filter((c) => c[0] === "imageSmoothingEnabled=").at(-1)).toEqual(["imageSmoothingEnabled=", false]);
+    // Smoothing given back for the clip after it.
+    expect(s.ctx.calls.slice(i).filter((c) => c[0] === "imageSmoothingEnabled=").at(-1)).toEqual(["imageSmoothingEnabled=", true]);
+  });
+
+  it("draws the patterned static the same in what it composites as on the screen", () => {
+    const s = setUp();
+    const ctx = new FakeCtx();
+    s.layers.show(look({ pattern: 0.6, turn: 16 }), null);
+    s.layers.composite(ctx as never, 1280, 720);
+    const ops = ctx.calls.filter((c) => c[0] === "globalCompositeOperation=" || c[0] === "fillRect" || c[0] === "drawImage").map((c) => (c[0] === "globalCompositeOperation=" ? String(c[1]) : c[0]));
+    expect(ops).toEqual(["source-over", "fillRect", "screen", "drawImage"]);
+    expect(ctx.named("drawImage")[0]!.slice(1)).toEqual([s.canvas, 0, 0, 1280, 720]);
+  });
+
+  it("makes nothing as it draws the patterned static: its picture and its pixels made once, every frame after painted into them", () => {
+    const s = setUp();
+    s.layers.warm(true);
+    s.layers.warm(false);
+    const made = s.made.length;
+    const own = s.made.find((e) => e.tag === "canvas" && e.width === PATTERN_W && e.height === PATTERN_H && e !== s.scratch() && e !== s.canvas)!;
+    expect(own).toBeDefined();
+    const pctx = own.getContext("2d")!;
+    const images = pctx.named("createImageData").length;
+    expect(images).toBe(1);
+    const score = makeScore({ sections: [{ name: "s", anchor: "a", cues: [{ at: 0, states: Array.from({ length: 27 }, (_, k): ScareState => ({ pattern: k / 26, turn: k })) }] }], calm: [] });
+    for (const l of score.full[0]!.looks) s.layers.show(l!, null);
+    expect(s.made.length).toBe(made);
+    expect(pctx.named("createImageData").length).toBe(images);
+    const puts = pctx.named("putImageData");
+    // Warmed once, then each frame, into the same pixels.
+    expect(puts.length).toBe(28);
+    for (const p of puts) expect(p[1]).toBe(puts[0]![1]);
   });
 
   it("puts nothing on the page where there is no 2D canvas to draw on, and says so", () => {

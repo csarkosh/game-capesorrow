@@ -173,6 +173,23 @@ describe("the scare", () => {
     expect(shownOf(s.log)).toBe("show R null");
   });
 
+  it("says how long from now a section ends on its clock, once its anchor has come, so the scene can time the sound after it", () => {
+    const s = setUp();
+    s.frame(16);
+    expect(s.scare.endsIn("finish")).toBeNull();
+    s.scare.anchor("sting");
+    expect(s.scare.endsIn("finish")).toBeCloseTo(30 / 30, 12);
+    s.frame(F * 3);
+    expect(s.scare.endsIn("finish")).toBeCloseTo(27 / 30, 9);
+    expect(s.scare.endsIn("nothing")).toBeNull();
+    const c = setUp({ calm: true });
+    c.frame(16);
+    c.scare.anchor("sting");
+    expect(c.scare.endsIn("finish")).toBeCloseTo(15 / 30, 12);
+    c.scare.dispose();
+    expect(c.scare.endsIn("finish")).toBeNull();
+  });
+
   it("says a section's end at its last frame, and is bounded where frames stop coming: its end and a grace of play, never counted in pause", () => {
     const s = setUp();
     s.frame(16);

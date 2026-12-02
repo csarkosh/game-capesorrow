@@ -110,10 +110,13 @@ const SAMPLES = 2 * SCARE_FPS;
 const MOST_READS = 32;
 export const MOST_SOUNDS = 8;
 
-/** How much a look matters if it is skipped: black (or the game not seen) over a tint, over the clip's glimpse, over nothing. */
+/**
+ * How much a look matters if it is skipped: black (or the game not seen: the patterned static too, so a frame of it passed over is never
+ * shown late, nor one shown late in its place) over a tint, over the clip's glimpse, over nothing.
+ */
 function weight(look: ScareLook | null): number {
   if (look === null) return 0;
-  if (look.black || look.solid || look.static > 0) return 3;
+  if (look.black || look.solid || look.static > 0 || look.pattern >= 0) return 3;
   if (look.tint !== null) return 2;
   return look.clip >= 0 ? 1 : 0;
 }

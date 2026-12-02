@@ -21,7 +21,10 @@
  *   mirrored about the middle, its light times `bright` (drawn again with `lighter` for each whole step past one), and torn (each band
  *   cut out and drawn again shifted); or the static, a field of white television static from `STATIC_TILES` patterns made once and
  *   picked and shifted by the frame's own number, never made on the beat, with the clip screened over it or drawn dark on it (the
- *   static multiplied by the clip's inverse, which is made on a second canvas off the page, `scratch`).
+ *   static multiplied by the clip's inverse, which is made on a second canvas off the page, `scratch`); or the patterned static
+ *   (`pattern.ts`), painted into the pixels of a third canvas off the page, half the frame's size, and drawn from it scaled up to the
+ *   canvas without smoothing (the grain is coarse): the canvas, its pixels and the painter are made once, with the static's patterns,
+ *   and a frame of it paints into them, allocating nothing.
  *
  * None of them takes a pointer or focus (`pointer-events: none`, `inert`, no `tabindex`) or is read by assistive technology
  * (`aria-hidden`). Hidden ones are `visibility: hidden`, so showing one is no new layer; `warm` shows every layer (the torn picture, the
@@ -32,6 +35,7 @@
  * nothing is put on the page and making them throws.
  */
 import type { GameImage } from "./feed.js";
+import { PATTERN_H, PATTERN_W, createPatternPainter } from "./pattern.js";
 import type { ScareLayers } from "./player.js";
 import type { ScareLook } from "./score.js";
 
@@ -50,9 +54,14 @@ const STATIC_FLOOR = 0.45;
 /** The looks the layers are warmed with: static with the clip dark on it, and static with it screened, mirrored and brightened over. */
 const WARM_BASE: ScareLook = {
   tint: null, clip: 0, opacity: 1, bright: 1, scale: 1.3, dx: 0.02, dy: 0, mirror: false, bands: null, tintPath: null, light: null,
-  black: false, solid: false, static: 0.85, dark: true, grain: 1, sound: null, level: 0, sounds: [], duck: -1, gain: null, gainLevel: 0,
+  black: false, solid: false, static: 0.85, dark: true, pattern: -1, turn: 0, grain: 1, sound: null, level: 0, sounds: [], duck: -1, gain: null, gainLevel: 0,
 };
-const WARM_LOOKS: readonly ScareLook[] = [WARM_BASE, { ...WARM_BASE, static: 0.4, dark: false, mirror: true, opacity: 0.7, bright: 2, grain: 2 }];
+const WARM_LOOKS: readonly ScareLook[] = [
+  WARM_BASE,
+  { ...WARM_BASE, static: 0.4, dark: false, mirror: true, opacity: 0.7, bright: 2, grain: 2 },
+  // The patterned static, so its picture is first drawn and scaled up here.
+  { ...WARM_BASE, clip: -1, static: 0, dark: false, pattern: 0.5, turn: 3, grain: 3 },
+];
 
 
 export type ScareSurface = ScareLayers & {
@@ -120,6 +129,8 @@ export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | 
   if (ctx === null || sctx === null || tctx === null) throw new Error("the scare's layers need a 2D canvas");
   doc.body.append(torn, tint, light, black, canvas);
   let patterns: CanvasPattern[] = [];
+  /** The patterned static's own canvas off the page, its pixels and its painter: made once, with the static's patterns. */
+  let patternPic: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; image: ImageData; painter: ReturnType<typeof createPatternPainter> } | null = null;
 
   // What is shown, as written to the page.
   let tornOn = false, tintOn = false, lightOn = false, blackOn = false, canvasOn = false;
@@ -168,6 +179,13 @@ export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | 
 
   /** The static's patterns: grey noise from `STATIC_FLOOR` to white, made once. */
   const makePatterns = (): void => {
+    if (patternPic === null) {
+      const pc = doc.createElement("canvas");
+      pc.width = PATTERN_W;
+      pc.height = PATTERN_H;
+      const pctx = pc.getContext("2d");
+      if (pctx !== null) patternPic = { canvas: pc, ctx: pctx, image: pctx.createImageData(PATTERN_W, PATTERN_H), painter: createPatternPainter() };
+    }
     if (patterns.length > 0) return;
     let seed = 0x5ca7;
     for (let i = 0; i < STATIC_TILES; i++) {
@@ -237,6 +255,18 @@ export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | 
     ctx.globalAlpha = 1;
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, W, H);
+    if (look.pattern >= 0) {
+      // The patterned static: painted into its own pixels, put on its canvas, scaled up to this one without smoothing.
+      makePatterns();
+      const p = patternPic;
+      if (p === null) return;
+      p.painter.paint(p.image.data, look.pattern, look.turn, look.grain);
+      p.ctx.putImageData(p.image, 0, 0);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(p.canvas, 0, 0, W, H);
+      ctx.imageSmoothingEnabled = true;
+      return;
+    }
     if (look.static <= 0) {
       if (img !== null) paintClip(ctx, look, img, W, H);
       return;
@@ -306,8 +336,8 @@ export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | 
       tintOn = vis(tint, on, tintOn);
       if (look.light !== null) setLight(look.light);
       lightOn = vis(light, look.light !== null, lightOn);
-      blackOn = vis(black, look.black || look.solid || look.static > 0, blackOn);
-      const drawn = !look.black && (look.static > 0 || img !== null);
+      blackOn = vis(black, look.black || look.solid || look.static > 0 || look.pattern >= 0, blackOn);
+      const drawn = !look.black && (look.static > 0 || look.pattern >= 0 || img !== null);
       if (drawn) draw(look, img);
       canvasOn = vis(canvas, drawn, canvasOn);
     },
@@ -415,6 +445,11 @@ export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | 
       scratch.width = 0;
       scratch.height = 0;
       patterns = [];
+      if (patternPic !== null) {
+        patternPic.canvas.width = 0;
+        patternPic.canvas.height = 0;
+        patternPic = null;
+      }
     },
   };
 }

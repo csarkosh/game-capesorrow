@@ -10,6 +10,7 @@
  * - **Each frame** (`step`, told whether the scene is played): the clock runs or stands still, one frame of the clip is decoded where one
  *   is due, the canvas sized once the frames know their size, and the player draws. On its first frames under the scene's opening cover
  *   (not yet played), the layers are warmed for a frame; never once the scene has been played.
+ * - **`endsIn(section)`**: how long from now, on its clock, a section ends, once its anchor has come (the scene times its sound after it).
  * - **`whenOver(section, done)`**: `done` once, at the section's end (the player's), or at its bound where frames stop coming (its end
  *   and `SCARE_GRACE_MS` on the clock, which counts only play), or as it is let go; false where the section will not end (no such
  *   section, its anchor not come, or let go).
@@ -65,6 +66,8 @@ export type Scare = {
   expect(anchor: string, ms: number): void;
   anchor(anchor: string): void;
   whenOver(section: string, done: () => void): boolean;
+  /** How long from now, on its clock (s), a section ends: once its anchor has come; null before, for no such section, or once let go. */
+  endsIn(section: string): number | null;
   readout(): ScareReadout;
   picture(on: boolean): MediaStream | null;
   /** Whether it plays the calm variant: read as its first section starts; null before (and where never begun). */
@@ -236,6 +239,11 @@ export function createScare(deps: ScareDeps): Scare {
       waiting = { section, done };
       arm(end);
       return true;
+    },
+    endsIn(section) {
+      if (gone) return null;
+      const end = player.endOf(section);
+      return end === null ? null : end - clock.seconds();
     },
     readout() {
       const n = frames.count;
