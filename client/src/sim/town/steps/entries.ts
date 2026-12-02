@@ -76,6 +76,10 @@ export function doorFlight(length: number, from: number, to: number, sill: numbe
     }
     if (near > -Infinity) tops[0] = min(near + STEP_CLEAR + 0.01, (n > 1 ? (tops[1] as number) : sill) - 0.06);
   }
+  // Nor is it under the ground at its outer edge (where the land climbs a kerb's height at the flight's foot, a step sunk under it would be walked down
+  // into with a hop): it stands as high as that ground, not past the step above, or the landing's own height less a hand.
+  const edge = (n > 1 ? (tops[1] as number) : sill) - 0.06;
+  if ((tops[0] as number) < min(foot, edge)) tops[0] = min(foot, edge);
   const steps: { top: number; reach: number }[] = [];
   for (let k = 0; k < n; k++) steps.push({ top: tops[k] as number, reach: STEP_LANDING + STEP_TREAD * (n - 1 - k) });
   return { s0, s1, under: min(foot, lowest(0.05), lowest(reach / 2)) - 0.1, steps };
