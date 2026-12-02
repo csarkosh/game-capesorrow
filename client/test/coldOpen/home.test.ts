@@ -14,6 +14,9 @@ import { eaveOf, sightBlocked, townSkyline } from "../../src/game/coldOpen/skyli
 import { mapDataFor } from "../../src/game/map/mapData.js";
 import { graphFor, routeLengths, snapTo } from "../../src/game/map/mapRoute.js";
 import { walkGround } from "../../src/sim/car/start.js";
+import { footGround } from "../../src/sim/footGround.js";
+import { HULL_RADIUS } from "../../src/sim/town/hull.js";
+import { buildingSteps, stepGround } from "../../src/sim/town/steps/field.js";
 import { arriveOut, roomOf, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { bearingU } from "../../src/sim/town/bearings.js";
 import { planFor } from "../../src/sim/town/planFor.js";
@@ -47,10 +50,13 @@ describe("home", () => {
         const spans = [[HOME_NEAR, HOME_FAR] as const, ...HOME_FALLBACKS];
         expect(spans.some(([near, far]) => length! >= near && length! <= far), `seed ${seed}: ${length} m`).toBe(true);
       }
-      // The light stands at the house's front, over the ground there: at the porch, or under the eave at an upper window.
+      // The light stands at the house's front, over the floor there (a porch's roof may hold it lower): at the porch, or under the eave at an upper window.
       const out = home.light === "porch" ? PORCH_OUT : WINDOW_OUT;
-      if (home.light === "porch") expect(home.porch.y).toBeCloseTo(ground.heightAt(home.porch.x, home.porch.z) + PORCH_LIFT, 6);
-      else {
+      if (home.light === "porch") {
+        const floor = footGround(seed).heightAt(home.porch.x, home.porch.z);
+        expect(home.porch.y).toBeLessThanOrEqual(floor + PORCH_LIFT + 1e-9);
+        expect(home.porch.y).toBeGreaterThan(floor + 1);
+      } else {
         expect(b.storeys, `seed ${seed}`).toBeGreaterThanOrEqual(2);
         expect(home.porch.y).toBeCloseTo(eaveOf(b, siteFor(seed).anchor, ground) - WINDOW_BELOW_EAVE, 6);
       }
@@ -62,8 +68,13 @@ describe("home", () => {
         const dz = z - (anchor.z + b.centre.z);
         return Math.abs(dx * u.x + dz * u.z) <= b.halfAlong && Math.abs(dx * u.z - dz * u.x) <= b.halfAcross;
       };
-      expect(inside(home.porch.x, home.porch.z)).toBe(false);
-      expect(inside(home.porch.x - home.front.x * (out + 0.5), home.porch.z - home.front.z * (out + 0.5))).toBe(true);
+      // (Or the porch it was closed in to: then the light stands out in front of that.)
+      const closed = buildingSteps(stepGround(seed), b).bars.filter((q) => q.radius === HULL_RADIUS);
+      const inPorch = (x: number, z: number): boolean => closed.some((q) => Math.abs((x - q.cx) * q.ux + (z - q.cz) * q.uz) <= q.hu && Math.abs((x - q.cx) * q.uz - (z - q.cz) * q.ux) <= q.hv);
+      expect(inside(home.porch.x, home.porch.z) || inPorch(home.porch.x, home.porch.z)).toBe(false);
+      const bx = home.porch.x - home.front.x * (out + 0.5);
+      const bz = home.porch.z - home.front.z * (out + 0.5);
+      expect(inside(bx, bz) || inPorch(bx, bz)).toBe(true);
       // The route goes from the door to the light.
       expect(home.route.pts[0]).toBeCloseTo(door.x, 6);
       expect(home.route.pts[1]).toBeCloseTo(door.z, 6);
@@ -128,7 +139,8 @@ describe("home", () => {
     expect(Math.hypot(home.porch.x - s.x, home.porch.z - s.z)).toBeLessThanOrEqual(SIGHT_REACH);
     // From the door or the middle of the street beside it, to the lamp or its glow over it.
     const mid = snapTo(graphFor(mapDataFor(seed)), "foot", s.x, s.z)!;
-    const clear = [s, mid].some((e) => [0, HALO].some((up) => !sightBlocked(sky, e.x, ground.heightAt(e.x, e.z) + 1.6, e.z, home.porch.x, home.porch.y + up, home.porch.z)));
+    const foot = footGround(seed);
+    const clear = [s, mid].some((e) => [0, HALO].some((up) => !sightBlocked(sky, e.x, foot.heightAt(e.x, e.z) + 1.6, e.z, home.porch.x, home.porch.y + up, home.porch.z)));
     expect(clear).toBe(true);
     // Ahead of the player as they start, within the frame's half width.
     const bx = home.porch.x - s.x;

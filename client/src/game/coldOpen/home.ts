@@ -16,18 +16,28 @@
  *      nearly straight and whose length is nearest `HOME_AIM`.
  *   A town with none of these has no home, and the walk faces up the bar's street (`coldWorld.ts`); so does one whose only lights in
  *   sight are the long way about and which has no hidden house in any span, since a house in sight is never the hidden fallback's.
- * - **The light** (`porch`) stands a metre out from the middle of the house's front wall and `PORCH_LIFT` over the ground there: its porch
- *   light. Where the porch is hidden but an upper window on that front would be in sight over the low fronts between, it stands at that
- *   window instead, `WINDOW_OUT` out from the wall and `WINDOW_BELOW_EAVE` under the eave (a warm lit window: houses of two storeys or more).
- *   The way and the straight line the choice weighs are both to the light as it stands, from the bar's door (`homeCandidates`).
- * - **The route** is the way there on foot (`planRoute`), and the start faces along it: toward its point `FACE_ALONG` metres on.
+ * - **The light** (`porch`) stands a metre out from the middle of the house's front wall and `PORCH_LIFT` over the floor a person stands on
+ *   there (`footGround`: a step, a porch's deck, or the ground): its porch light (`porchLight`). Under a porch's roof it hangs
+ *   `PORCH_CEILING_CLEAR` under the roof's boards, as `buildingParts.ts` draws them; where the porch was closed in, it stands a metre out
+ *   from the porch's own front instead, not inside it nor against its side. Where the porch light is hidden but an upper window on that front would be in sight
+ *   over the low fronts between, it stands at that window instead, `WINDOW_OUT` out from the wall and `WINDOW_BELOW_EAVE` under the eave (a
+ *   warm lit window: houses of two storeys or more). The way and the straight line the choice weighs are both to the light as it stands,
+ *   from the bar's door (`homeCandidates`), seen with the eye over the floor there.
+ * - **The route** is the way there on foot (`planRoute`), and the start faces along it: toward its point `FACE_ALONG` metres on. A light
+ *   on a porch's deck is come to up the porch's steps: the route's last legs go to their foot, up them and across the deck (`wayIn`),
+ *   since a porch higher than a step holds a walker off its sides and its rails (`sim/town/steps/field.ts`).
  *
- * Pure but for the town's caches: the plan, the map's data and graph, the skyline, all on the walk's ground (`walkGround`).
+ * Pure but for the town's caches: the plan, the map's data and graph, the skyline, all on the walk's ground (`walkGround`), and the steps.
  */
 import { walkGround } from "../../sim/car/start.js";
+import { footGround } from "../../sim/footGround.js";
 import { arriveOut, insideRooms } from "../../sim/inside/rooms.js";
 import { planFor } from "../../sim/town/planFor.js";
 import { siteFor } from "../../sim/town/siteFor.js";
+import { houseEntry, type Porch } from "../../sim/town/steps/entries.js";
+import { stepGround } from "../../sim/town/steps/field.js";
+import { buildingLevels, roofHeights, wallsOf, type WallRef } from "../../sim/town/steps/levels.js";
+import type { Building } from "../../sim/town/types.js";
 import { mapDataFor } from "../map/mapData.js";
 import { graphFor, planRoute, routeLengths, snapTo, type Route } from "../map/mapRoute.js";
 import { eaveOf, sightBlocked, townSkyline } from "./skyline.js";
@@ -42,9 +52,11 @@ export const HOME_FAR = 700;
 export const HOME_AIM = 500;
 /** The nearer spans the hidden fallback looks in, in order, where the span has no house. */
 export const HOME_FALLBACKS: readonly (readonly [number, number])[] = Object.freeze([Object.freeze([180, 420] as const), Object.freeze([120, 600] as const)]);
-/** The porch light's height over the ground at the door, and how far out from the wall it stands, metres. */
+/** The porch light's height over the floor under it (a step, a porch's deck, the ground), and how far out from the wall it stands, metres. */
 export const PORCH_LIFT = 2.4;
 export const PORCH_OUT = 1;
+/** Under a porch's roof, how far under its boards the light hangs at most, metres: its core near is a quarter of a metre across (`HOME_LAMP.least`). */
+export const PORCH_CEILING_CLEAR = 0.2;
 /** An upper window's light: how far out from the wall, and how far under the eave, metres. */
 export const WINDOW_OUT = 0.3;
 export const WINDOW_BELOW_EAVE = 1.2;
@@ -141,6 +153,72 @@ function pickHidden(houses: readonly HomeCandidate[]): number {
   return -1;
 }
 
+/** A house's porch as drawn and walked (`houseEntry`, as `buildingSteps` and `buildingParts.ts` make it), with its front wall and the floor and roof it is built to; null for a house with none. */
+type PorchAt = { readonly front: WallRef; readonly porch: Porch; readonly floorY: number; readonly wallTop: number; readonly steps: number };
+
+function porchAt(seed: number, b: Building): PorchAt | null {
+  const g = stepGround(seed);
+  const use = g.plan.uses[b.id];
+  const lv = buildingLevels(g, b);
+  if (lv.onPiles || lv.xf === null || use === undefined || use.door === null) return null;
+  const front = wallsOf(lv)[lv.frontAt] as WallRef;
+  const e = houseEntry(g, b, front, lv.xf, use.door.s, lv.frontFloorY);
+  if (e.porch === null) return null;
+  return { front, porch: e.porch, floorY: lv.frontFloorY, wallTop: roofHeights(b, lv).wallTop, steps: e.flight.steps.length };
+}
+
+/** How far a porch's roof runs past its ends and out past its deck, and how much lower it is at its front than at the wall, metres (`buildingParts.ts`). */
+const ROOF_PAST_ENDS = 0.15;
+const ROOF_PAST_FRONT = 0.2;
+const ROOF_FALL = 0.35;
+
+/**
+ * Where a house's porch light stands, from the middle of its front wall (`mx`, `mz`) and the way out of it (`nx`, `nz`): `PORCH_OUT` out from
+ * the wall, or from the front of a porch closed in where it would stand in it or under its roof, `PORCH_LIFT` over the floor a person stands on there
+ * (`footGround`), and under a porch's roof `PORCH_CEILING_CLEAR` under its boards at most. `wayIn` is the way up to it where it stands over a
+ * porch's deck: the foot of the porch's steps and the deck at their top, in order; empty where the light is come to on the ground or a step.
+ */
+export function porchLight(seed: number, b: Building, mx: number, mz: number, nx: number, nz: number): { x: number; y: number; z: number; wayIn: { x: number; z: number }[] } {
+  let x = mx + nx * PORCH_OUT;
+  let z = mz + nz * PORCH_OUT;
+  const at = b.kind === "house" ? porchAt(seed, b) : null;
+  const floor = (): number => footGround(seed).heightAt(x, z);
+  if (at === null) return { x, y: floor() + PORCH_LIFT, z, wayIn: [] };
+  const { front: w, porch: p } = at;
+  const sOf = (): number => (x - w.ax) * w.tx + (z - w.az) * w.tz;
+  const oOf = (): number => (x - w.ax) * w.nx + (z - w.az) * w.nz;
+  const onDeck = (): boolean => sOf() >= p.s0 && sOf() <= p.s1 && oOf() < p.depth;
+  const underRoof = (): boolean => sOf() >= p.s0 - ROOF_PAST_ENDS && sOf() <= p.s1 + ROOF_PAST_ENDS && oOf() <= p.depth + ROOF_PAST_FRONT;
+  // Closed in: out in front of the porch's own front, where it is seen and come to, not in it nor against its side.
+  if (p.closed && underRoof()) {
+    const more = p.depth + PORCH_OUT - oOf();
+    x += w.nx * more;
+    z += w.nz * more;
+  }
+  let y = floor() + PORCH_LIFT;
+  if (underRoof()) {
+    const top = Math.min(at.wallTop - 0.3, at.floorY + 2.5);
+    y = Math.min(y, top - (ROOF_FALL * Math.max(0, oOf())) / (p.depth + ROOF_PAST_FRONT) - PORCH_CEILING_CLEAR);
+  }
+  const wayIn: { x: number; z: number }[] = [];
+  if (!p.closed && onDeck()) {
+    const put = (o2: number): { x: number; z: number } => ({ x: w.ax + w.tx * p.gapAt + w.nx * o2, z: w.az + w.tz * p.gapAt + w.nz * o2 });
+    wayIn.push(put(p.depth + 0.3 * at.steps + 0.6), put(p.depth - 0.4));
+  }
+  return { x, y, z, wayIn };
+}
+
+/** A route with the way in (`porchLight`) laid before its end: to the foot of the porch's steps, up them and across the deck to the light. */
+export function routeIn(route: Route, wayIn: readonly { x: number; z: number }[], to: { x: number; z: number }): Route {
+  if (wayIn.length === 0) return route;
+  const pts = route.pts.slice(0, -2);
+  for (const q of wayIn) pts.push(q.x, q.z);
+  pts.push(to.x, to.z);
+  let length = 0;
+  for (let i = 2; i < pts.length; i += 2) length += Math.hypot((pts[i] as number) - (pts[i - 2] as number), (pts[i + 1] as number) - (pts[i - 1] as number));
+  return { ...route, pts, length };
+}
+
 const HOMES = new Map<number, Home | null>();
 
 /** A world seed's home, chosen once on the walk's ground; null where the town has no bar or no house. */
@@ -152,10 +230,10 @@ export function homeFor(seed: number): Home | null {
 }
 
 type Light = { x: number; y: number; z: number };
-type House = { building: number; porch: Light; window: Light | null; nx: number; nz: number };
+type House = { building: number; porch: Light; wayIn: { x: number; z: number }[]; window: Light | null; nx: number; nz: number };
 
 /** A house as weighed, with its light as it would stand (`at` its porch or an upper window) and its way and straight line to that light. */
-export type HouseWeighed = HomeCandidate & { readonly building: number; readonly light: Light; readonly at: "porch" | "window"; readonly nx: number; readonly nz: number };
+export type HouseWeighed = HomeCandidate & { readonly building: number; readonly light: Light; readonly at: "porch" | "window"; readonly wayIn: readonly { x: number; z: number }[]; readonly nx: number; readonly nz: number };
 
 type Weighed = { door: { x: number; z: number }; g: ReturnType<typeof graphFor>; houses: HouseWeighed[] };
 const WEIGHED = new Map<number, Weighed | null>();
@@ -176,6 +254,7 @@ function weighHouses(seed: number): Weighed | null {
   const bar = insideRooms(seed).find((room) => room.name === "bar");
   if (bar === undefined) return null;
   const ground = walkGround(seed);
+  const foot = footGround(seed);
   const door = arriveOut(bar);
   const plan = planFor(seed);
   const { anchor } = siteFor(seed);
@@ -186,21 +265,20 @@ function weighHouses(seed: number): Weighed | null {
     if (f === null) continue;
     const mx = anchor.x + f.origin.x + f.t.x * (f.width / 2);
     const mz = anchor.z + f.origin.z + f.t.z * (f.width / 2);
-    const px = mx + f.n.x * PORCH_OUT;
-    const pz = mz + f.n.z * PORCH_OUT;
-    const porch = { x: px, y: ground.heightAt(px, pz) + PORCH_LIFT, z: pz };
+    const { wayIn, ...porch } = porchLight(seed, b, mx, mz, f.n.x, f.n.z);
     let window: Light | null = null;
     if (b.storeys >= 2) {
       const wy = eaveOf(b, anchor, ground) - WINDOW_BELOW_EAVE;
       if (wy > porch.y + 1) window = { x: mx + f.n.x * WINDOW_OUT, y: wy, z: mz + f.n.z * WINDOW_OUT };
     }
-    houses.push({ building: b.id, porch, window, nx: f.n.x, nz: f.n.z });
+    houses.push({ building: b.id, porch, wayIn, window, nx: f.n.x, nz: f.n.z });
   }
   if (houses.length === 0) return null;
   const g = graphFor(mapDataFor(seed));
   const sky = townSkyline(seed, ground);
   const mid = snapTo(g, "foot", door.x, door.z);
-  const eyes = [door, ...(mid === null ? [] : [mid])].map((e) => ({ x: e.x, y: ground.heightAt(e.x, e.z) + EYE, z: e.z }));
+  // The eye over what the player stands on there: the bar's door may open on to its steps.
+  const eyes = [door, ...(mid === null ? [] : [mid])].map((e) => ({ x: e.x, y: foot.heightAt(e.x, e.z) + EYE, z: e.z }));
   const inSight = (l: Light): boolean => eyes.some((e) => [0, HALO].some((up) => !sightBlocked(sky, e.x, e.y, e.z, l.x, l.y + up, l.z)));
   // Each house's light as it would stand: the porch where it is in sight, else a window in sight, else the porch, hidden.
   const lights = houses.map((h): { light: Light; at: "porch" | "window"; seen: boolean } => {
@@ -208,6 +286,7 @@ function weighHouses(seed: number): Weighed | null {
     if (h.window !== null && inSight(h.window)) return { light: h.window, at: "window", seen: true };
     return { light: h.porch, at: "porch", seen: false };
   });
+  // The way along the streets is measured to the light itself: a porch's steps add a few metres at most.
   // The way and the straight line, both to that light.
   const lengths = routeLengths(g, "foot", door.x, door.z, lights.map((l) => l.light));
   return {
@@ -215,7 +294,7 @@ function weighHouses(seed: number): Weighed | null {
     g,
     houses: houses.map((h, k) => {
       const l = lights[k]!;
-      return { building: h.building, light: l.light, at: l.at, nx: h.nx, nz: h.nz, seen: l.seen, length: lengths[k] as number, straight: Math.hypot(l.light.x - door.x, l.light.z - door.z) };
+      return { building: h.building, light: l.light, at: l.at, wayIn: l.at === "porch" ? h.wayIn : [], nx: h.nx, nz: h.nz, seen: l.seen, length: lengths[k] as number, straight: Math.hypot(l.light.x - door.x, l.light.z - door.z) };
     }),
   };
 }
@@ -227,7 +306,8 @@ function chooseHome(seed: number): Home | null {
   const pick = pickHome(houses);
   if (pick === null) return null;
   const h = houses[pick.index]!;
-  const route = planRoute(g, "foot", door.x, door.z, h.light.x, h.light.z);
+  const first = h.wayIn[0];
+  const route = routeIn(planRoute(g, "foot", door.x, door.z, first?.x ?? h.light.x, first?.z ?? h.light.z), h.wayIn, h.light);
   const ahead = pointAlong(route.pts, FACE_ALONG);
   return {
     building: h.building,
