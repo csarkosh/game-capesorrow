@@ -424,19 +424,39 @@ export const HOURS_CODE = hoursCodeFor(false);
 export const LAMP_FULL = 0.25;
 export const LAMP_GAIN = 1.2;
 export const LAMP_WRAP = 0.3;
+/**
+ * **The pool under a lamp.** The lamps' light on the ground is each lamp's range-long fall-off times the ground's own colour, and the street's ground is dark (asphalt returns about a tenth of what falls on it) while the
+ * lamps of a street overlap (a pole every 40 m, a quay lamp every 33 m, each throwing 22 to 24 m from 9 or 10 m up), so what they gave a roadway was an even, faint lift with no pool under any lamp: a lit pole read as a
+ * head and no light. A lamp over the ground also throws a pool of its own, on ground that faces up and lies under it: `LAMP_POOL_REACH` of its range out from its foot (9.6 m for a street lamp), full under it and gone smoothly
+ * at the edge, in its colour and strength, and on the ground's colour lifted by `LAMP_POOL_LIFT` (a pool on dark asphalt is still a pool). Added to the same glow, so the night's grade keeps it, and only for the lamps in the
+ * list, in range.
+ */
+export const LAMP_POOL_REACH = 0.4;
+export const LAMP_POOL_LIFT = 0.16;
+export const LAMP_POOL_GAIN = 2;
+/** How much of a lamp's pool lies `horizontal` metres from its foot, 0 to 1: the shader's own arithmetic. */
+export function lampPoolShare(horizontal: number, range: number): number {
+  const reach = range * LAMP_POOL_REACH;
+  if (!(horizontal < reach)) return 0;
+  const t = 1 - horizontal / reach;
+  return t * t * (3 - 2 * t);
+}
 export const LAMP_CODE = [
   "if(material.townLamps>0.5&&tsLayer>=0){",
   `var tsLP:array<vec4<f32>,${MAX_LAMPS}>;var tsLC:array<vec4<f32>,${MAX_LAMPS}>;`,
   ...Array.from({ length: MAX_LAMPS }, (_, i) => `tsLP[${i}]=material.lampP${i};tsLC[${i}]=material.lampC${i};`),
-  "var tsLamp=vec3<f32>(0.0);",
+  "var tsLamp=vec3<f32>(0.0);var tsPool=vec3<f32>(0.0);",
   "for(var li:i32=0;li<i32(material.townLamps+0.5);li=li+1){",
   "let lp=tsLP[li];let lc=tsLC[li];let ld=lp.xyz-input.worldPos;let lr=length(ld);",
   "if(lr<lp.w){",
   `let lq=clamp((lr-lp.w*${f(LAMP_FULL)})/(lp.w*${f(1 - LAMP_FULL)}),0.0,1.0);let lf=1.0-lq*lq*(3.0-2.0*lq);`,
   `let lw=clamp((dot(N,ld/max(lr,0.001))+${f(LAMP_WRAP)})/${f(1 + LAMP_WRAP)},0.0,1.0);`,
-  `tsLamp=tsLamp+lc.rgb*(lc.w*lf*lw*lw);}`,
+  `tsLamp=tsLamp+lc.rgb*(lc.w*lf*lw*lw);`,
+  // The pool: on ground that faces up, under a lamp that hangs over it, out from its foot by a share of its range.
+  `let lh=length(ld.xz);let lpr=lp.w*${f(LAMP_POOL_REACH)};`,
+  `if(lh<lpr&&ld.y>0.5){let lt=1.0-lh/lpr;tsPool=tsPool+lc.rgb*(lc.w*lt*lt*(3.0-2.0*lt)*clamp(N.y,0.0,1.0));}}`,
   "}",
-  `townGlowC=townGlowC+tsBase0*tsLamp*${f(LAMP_GAIN)};`,
+  `townGlowC=townGlowC+tsBase0*tsLamp*${f(LAMP_GAIN)}+(tsBase0+vec3<f32>(${f(LAMP_POOL_LIFT)}))*tsPool*${f(LAMP_POOL_GAIN)};`,
   "}",
 ].join("");
 
@@ -513,6 +533,24 @@ export const ROOM_NIGHT_CODE = [
   "}",
 ].join("");
 
+/**
+ * **No black holes in the road at night.** Oil, a patch of new asphalt, a puddle, a manhole's cover, a crack's seam and the dark under a car are darker marks laid on the roadway, each by day as dark as its cause makes
+ * it (a soaked patch of the mud layer at 0.32 returns about a fortieth of what falls on it where the road returns a tenth). At night the road is lit by a faint moon and the lamps, and a mark a tenth of the road's own
+ * brightness is a hole: nothing in the dark is that black but what is not there. So the flat ground's colour, in the dark, is lifted to `NIGHT_GROUND_FLOOR` in luminance (0.9 of the roadway's own mean, 0.125), by the
+ * colour's own hue and by how dark it is (`material.townDay`, 1 by day: nothing changes then), with a limit on the gain so that a black is not given a hue it has not. Marks stay the darker for it, and no more than a
+ * shade. The pure form is `nightGroundColour`.
+ */
+export const NIGHT_GROUND_FLOOR = 0.115;
+export const NIGHT_GROUND_GAIN_MAX = 12;
+export function nightGroundColour(rgb: readonly [number, number, number], day: number): [number, number, number] {
+  const lum = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+  const floor = NIGHT_GROUND_FLOOR * (1 - day);
+  if (!(lum < floor)) return [rgb[0], rgb[1], rgb[2]];
+  const k = Math.min(floor / Math.max(lum, 0.002), NIGHT_GROUND_GAIN_MAX);
+  return [rgb[0] * k, rgb[1] * k, rgb[2] * k];
+}
+const NIGHT_GROUND_CODE = `{let ngl=dot(baseColor,vec3<f32>(0.2126,0.7152,0.0722));let ngf=${f(NIGHT_GROUND_FLOOR)}*(1.0-material.townDay);if(ngl<ngf){baseColor=baseColor*min(ngf/max(ngl,0.002),${f(NIGHT_GROUND_GAIN_MAX)});}}`;
+
 /** The WGSL at `CUSTOM_FRAGMENT_UPDATE_DIFFUSE`: the surface, as the header says. */
 export function townSurfaceCode(low: boolean, sign = false, ranked = false, set: LayerSet = TOWN_SET, night = set !== TOWN_SET): string {
   return [
@@ -539,6 +577,8 @@ export function townSurfaceCode(low: boolean, sign = false, ranked = false, set:
     "N=normalize(tsT*tsInv*tsN.x+tsB*tsInv*tsN.y+N*tsNz);",
     `baseColor=tsRgb*mix(1.0,tsAo,${f(AO_STRENGTH)});`,
     "roughness=clamp(tsRough,0.05,1.0);",
+    // The flat ground's dark marks are not black holes at night.
+    ...(ranked ? [NIGHT_GROUND_CODE] : []),
     // Bare metal is metal: sheet that is not rusted or painted over shines as the conductor it is, and the wear takes it away.
     ...(set.metal.length === 0 ? [] : [`if(${set.metal.map((i) => `tsLayer==${i}`).join("||")}){metallic=${f(METAL_AMOUNT)}*(1.0-clamp(tsWm*1.6,0.0,1.0));}`]),
     "}",

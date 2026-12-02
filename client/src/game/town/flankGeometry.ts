@@ -133,11 +133,9 @@ export function flankWalls(i: FlankIn): readonly (FlankWall | null)[] {
     byBuilding = new Map();
     cache.set(plan, byBuilding);
   }
-  const none = walls.map(() => null);
-  // (A measuring tool's switch, to look at the town without its flanks' fronts: `globalThis.__noFlank`.)
-  if ((globalThis as { __noFlank?: boolean }).__noFlank === true) return none;
   const hit = byBuilding.get(b.id);
   if (hit !== undefined) return hit;
+  const none = walls.map(() => null);
   let result: readonly (FlankWall | null)[] = none;
   if (b.lot >= 0 && b.state !== "ruin" && inDowntown(plan, b)) {
     const xf = use?.frame ?? null;
