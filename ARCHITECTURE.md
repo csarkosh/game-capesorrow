@@ -1444,7 +1444,7 @@ the same town. The code is `client/src/game/coldOpen/`.
   swell ─ level (the lull's clock; cut at the silence) ─ loops ┤
   zip ─ level (the catch's bright swell, to the silence) ──┤
   tear, crackle ─ level (the scare's frame's) ─────────────┘   (the bus's scene held at `silence` before the sting)
-  hit (no finish) ─ level ─ the bus's master
+  hit (no finish) ─ level (its own) ─ the same shaper, its level after it whole ─ the bus's master
   hit (the finish's) ─ level (under the roar) ─┐
   crack ─ level ───────────────────────────────┤
   roar ─ hold (pause) ─ level ─────────────────┤
@@ -1735,7 +1735,9 @@ from 60 Hz to 16 kHz, its ears' correlation and its peak (the table below).
   where the silence begins (asked a little late, it starts part way into its samples so it still ends there), with no
   tail. The bright swell is the riser now: no other riser plays (the riser's instrument stays, unrendered). The low swell is
   cut there on the audio clock within `silenceEdge`, and the chord by its own cue (`coldCues.ts`, `cutMotif` with a time to
-  come, over the live `silenceEdge`): all of the swell is cut off at once. Measured as the target is (the low swell along its
+  come, over the live `silenceEdge`): all of the swell is cut off at once. On every way out inside it the bright swell is
+  taken away over 5 ms and stopped. Alone it measures -29.9 dBFS RMS, its top bands -31.7 and -34.8 (the target's own bright
+  swell: -28.8, -31.2 and -32.4). Measured as the target is (the low swell along its
   law from a full lull's catch, the bright swell, the chord and the frightened breath; the engine's rain is not in it), the
   stage is -23.0 dBFS RMS (target -22.5) with its bands -26.0, -32.5, -37.9, -36.1, -40.4, -36.0, -34.1, -31.8, -39.4 at 48
   kHz (target -25, -31, -37, -38, -37, -35, -33, -34, -37): each within 2.5 dB but 500 Hz to 1 kHz, 3.4 dB under (5.2 at
@@ -1743,9 +1745,12 @@ from 60 Hz to 16 kHz, its ears' correlation and its peak (the table below).
   under the swells, some 13 dB under the stage's RMS, standing out of it only in its own octave.
 - **The silence** (`CATCH_SILENCE_MS`, the last 0.45 s before the sting): the bus's whole scene (the engine's gain beside
   the world: the scene's own bus with every scare sound, the motif and the rain) held at `silence` (-38.4 dB, 0.012) from
-  the swell's end, reached within `silenceEdge` (12 ms), to the sting. What can go on under it (the lull's rain, the
-  frightened breath, the build's ticks where the catch comes early, the gutter) adds up, in power, to under -60 dBFS RMS
-  at full volume; with all of the scene at once (both breaths at a sprint, a creak still ringing) about -58. Nothing
+  the swell's end, reached within `silenceEdge` (12 ms), to the sting. A creak still ringing is cut there on its own, as the
+  low swell and the chord are (its tail, -17.6 dBFS RMS over 0.39 s at 32 m, would have put the silence at about -54), and
+  no creak starts after the catch, the omen's neither. What can still sound under it, each by its loudest 0.39 s (the
+  stretch the silence is measured over) and added in power: the lull's rain, both breaths at a sprint's lift, the build's
+  tear and crackle every two frames, the gutter at its downpipe and a step begun just before: -57.9 dBFS RMS at full volume
+  at most; usually the rain and the breath, about -64. Nothing
   raises it once it has begun: a duck's giving back or a whole frame that would come within two edges of it is not written
   (a hole running into it holds its own depth), and the scare's own let-go leaves it; only the scene's being let go
   (`coldEnd`, the bus going) gives the bus back whole. The tests hold it at 60, 30, 20 and 15 frames a second, a catch at
@@ -1762,7 +1767,7 @@ from 60 Hz to 16 kHz, its ears' correlation and its peak (the table below).
   last sample. It carries the finish's density, into the shaper at `roarIn` (-1.75 dB: about 1.5 dB under where it stood
   alone, out of the shaper).
 - **The crack** (`sound/crack.ts`): a 1.5 ms click and a 45 ms burst of noise from 1.5 to 16 kHz dying on a 9 ms time
-  constant, the same in both ears, with the hit at `crack` (-4 dB), under calm too.
+  constant, the same in both ears, with the hit at `crack` (4 dB), under calm too: the strike's top.
 - **The air** (`sound/air.ts`): a second of noise from 3 to 10 kHz, made rough by a gate 73 times a second and fluttering
   slowly (40 levels over the second), the same in both ears, with the roar at `air` (-10.5 dB): the top the finish lacked.
 - **The shriek** (`sound/shriek.ts`): an inharmonic cluster (930, 1170, 1490, 1880 and 2370 Hz, four partials each falling
@@ -1797,19 +1802,24 @@ from 60 Hz to 16 kHz, its ears' correlation and its peak (the table below).
 
   (48 kHz; at 44.1 kHz each run's RMS within 0.1 dB of these, and every band within 3 dB of the target's there too.) Every
   band from 60 Hz to 16 kHz is within 3 dB of the target's, where before the top two were 23 and 43 dB under it (-50 and
-  -80). Within its first 10 ms it is at its body, the hit's transient first; over 150 Hz alone, as a small speaker plays
-  it, -13.5. Under calm its still is -16.0.
+  -80). **The strike**: the finish's level is set whole at the sting (not eased up from nothing: nothing reaches the shaper
+  before the hit and the curve maps nothing to nothing), so the crack's click is whole from the hit's first sample: its
+  first 1 ms -1.95 dBFS peak, -6.3 RMS, -12.6 over 4 kHz, and its first 3 ms -1.95, -8.1, -12.5 (target -1.0, -4.75,
+  -14.1 and -1.0, -6.6, -15.1; 44.1 kHz within 0.4 dB of these), the peak as near the target's as the shaper's ceiling
+  lets it. Over 150 Hz alone, as a small speaker plays it, -13.5. Under calm its still is -16.0.
 - **The loudest moment**, the sting, at full volume, as the test sums it from the real instruments and mix: the finish,
   which nothing can raise over the shaper's ceiling (0.804 of full scale), plus everything of the bus's scene that can
   still sound under the silence, at its peak in its worst phase, all at once (the beds outside the lull with the world's
   bus at full scale, the one-shots at the burst's ceiling, the breaths at a sprint, the loudest step and its echo, the
-  gutter and the nearest creak at the pan law's lift, an earlier phrase of the motif at its loudest, a second creak in the
-  last one's cut, and three more steps and echoes: 7.05 of full scale in all at 48 kHz, 6.52 at 44.1 kHz; the low swell
-  and the chord are cut to nothing at the silence's start, and the bright swell's samples end there) under the
-  silence (0.012): **0.888, -1.03 dBFS** at 48 kHz and **0.882, -1.09 dBFS** at 44.1 kHz by construction; sample by sample
-  over the first 50 ms, 0.882 (-1.09) and 0.870 (-1.21). Through the hook every level into the shaper is held by its
-  ceiling, and the silence can be set no shallower than -38.2 dB (0.890 at 48 kHz). The master has no limiter (the
-  engine's limiter, -3 dBFS at 20 to 1, is on the world's bus alone), so this is held by the silence and the shaper.
+  gutter at the pan law's lift, an earlier phrase of the motif at its loudest, and three more steps and echoes: 5.24 of
+  full scale in all at 48 kHz, 4.65 at 44.1 kHz; the low swell, the chord and any creak still ringing are cut to nothing
+  at the silence's start, none starts after the catch, and the bright swell's samples end there) under the silence
+  (0.012): **0.866, -1.24 dBFS** at 48 kHz and **0.859, -1.32 dBFS** at 44.1 kHz by construction; sample by sample over the
+  first 50 ms, -1.26 and -1.33. Through the hook every level into the shaper is held by its ceiling, and the silence can be
+  set no shallower than -38.2 dB (0.868 at 48 kHz). **With no finish** (no clip, or the scare not ready) the hit alone goes
+  through the same shaper at its own level, whole after it: -2.39 dBFS peak, -1.70 with the silenced scene (-1.81 at 44.1
+  kHz; straight to the master it was over -1). The master has no limiter (the engine's limiter, -3 dBFS at 20 to 1, is on
+  the world's bus alone), so this is held by the silence and the shaper.
 - **Calm** (reduced motion): no swell, crackle or bright swell; the silence, then on the sting (whose beat says `calm`) the
   hit, the crack and the roar through the shaper and `calmDrop` (6 dB) less after it, held for the still's half second
   and then nothing; no air and no shriek.

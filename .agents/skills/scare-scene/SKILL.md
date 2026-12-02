@@ -216,8 +216,14 @@ it), played by `coldSound.ts`, levelled by named numbers in `COLD_MIX` (`coldMix
   early catch and the audio clock ahead of the scene's).
 - The swell is the scene's, not a state: driven from the lull's clock so it rises along a curve no matter the frame rate.
 - The finish's layers (the hit, the crack, the roar, the air, the shriek) go through one shaper whose ceiling holds them,
-  and the sting's worst case is that ceiling plus the scene under the silence: -1.03 dBFS at 48 kHz, no limiter on the
-  scene's master. Leave headroom when raising anything that can sound under the silence.
+  and the sting's worst case is that ceiling plus the scene under the silence: -1.24 dBFS at 48 kHz, no limiter on the
+  scene's master. Leave headroom when raising anything that can sound under the silence. A hit with no finish goes through
+  the same shaper.
+- **The attack is the scare.** Test the first 1 and 3 ms after the hit (peak, RMS, energy over 4 kHz) against the target, and
+  test that they fail without the transient layer: a whole-second table cannot see a missing click (run 1 moved 0.1 dB with
+  the crack gone). Nothing may ease the finish's level up from nothing under the hit: set it whole there.
+- **A silence is measured over its own stretch**, each sound by its loudest window, not averaged over its length; a sound that
+  can still be ringing into it (a creak) is cut at its start with the swell's body.
 
 ### Reduced motion (required)
 
