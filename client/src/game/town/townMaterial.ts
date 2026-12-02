@@ -441,22 +441,78 @@ export function lampPoolShare(horizontal: number, range: number): number {
   const t = 1 - horizontal / reach;
   return t * t * (3 - 2 * t);
 }
+/**
+ * **What a lamp on a pole does on a wall.** A street lamp hangs 9 to 12 m up and throws down: it lights the ground under it and the wall near it and low, and what it gives a wall falls off along the street and up the wall.
+ * The range-long fall-off alone lit both walls of a cross street to their tops for 40 m, brighter than the same brick in shade at noon. A lamp that is on a pole (`LAMP_POLE_FROM` to `LAMP_POLE_TO` m of range, which are the
+ * street, quay and pier lamps, the yards' posts and the harbour's lights, and not a porch light, a float's or a cabin's) throws a downward lobe: on a surface that does not face up, its term is multiplied by the
+ * share of the way down from the horizontal that the surface lies from the lens (`ld.y` over the distance), to the power `LAMP_DOWN_POWER`, times `LAMP_WALL_GAIN`. A wall at the lamp's own height or above it is lit by nothing, and the ground, which
+ * faces up, takes no lobe at all (the share is blended by `1 - N.y`), so what the ground gets is as it was (`lampDownShare` is the pure form).
+ */
+export const LAMP_DOWN_POWER = 5;
+/** What the lobe is multiplied by on a wall (1 on the ground): a lamp lights the lower wall near it only faintly (the unlit wall's own night level is already about half its noon shade). */
+export const LAMP_WALL_GAIN = 0.25;
+export const LAMP_POLE_FROM = 10;
+export const LAMP_POLE_TO = 16;
+/** The shader's smoothstep, pure. */
+const smoothstep01 = (a: number, b: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+/** The range-long fall-off of a lamp's light at `distance` m: full to `LAMP_FULL` of the range, then smooth to nothing at it. */
+export function lampFall(distance: number, range: number): number {
+  return 1 - smoothstep01(range * LAMP_FULL, range, distance);
+}
+/** How much a surface whose normal makes `facing` (the cosine of the angle to the direction to the lamp, -1 to 1) takes of a lamp: the soft wrap, squared. */
+export function lampWrapShare(facing: number): number {
+  const w = Math.min(1, Math.max(0, (facing + LAMP_WRAP) / (1 + LAMP_WRAP)));
+  return w * w;
+}
+/**
+ * The lobe of a lamp on a pole, 0 to 1, for a surface `elevation` below the lens (the sine of its angle under the horizontal, `ld.y / distance`, 0 where level or above and 1 straight below) whose normal's
+ * height is `normalY`, for a lamp of `range` m: 1 for the ground (`normalY` 1) and for a lamp that is not on a pole.
+ */
+export function lampDownShare(elevation: number, normalY: number, range: number): number {
+  const pole = smoothstep01(LAMP_POLE_FROM, LAMP_POLE_TO, range);
+  const wall = 1 - Math.min(1, Math.max(0, normalY));
+  const e = Math.min(1, Math.max(0, elevation));
+  return 1 + ((e ** LAMP_DOWN_POWER) * LAMP_WALL_GAIN - 1) * pole * wall;
+}
+/**
+ * **A pale ground under a lamp is lit and not blown.** The ground's lamp light is its own colour times the lamps' (and the pool lifts a dark ground by `LAMP_POOL_LIFT`), so asphalt gets a pool and a pale concrete apron, five times as
+ * bright a colour, got five times the light and went white under the quay's lamps. The ground's lamp light is a soft shoulder in luminance, which the colour is scaled by (the lamp's hue is kept): the identity up to
+ * `LAMP_SHOULDER_KNEE` (what a roadway's pool reaches), then bending to an asymptote `LAMP_SHOULDER_SPAN` above it. On a surface that faces up only (blended by `N.y`); a wall takes none.
+ */
+export const LAMP_SHOULDER_KNEE = 0.28;
+export const LAMP_SHOULDER_SPAN = 0.16;
+export function lampGroundShoulder(luminance: number): number {
+  if (luminance <= LAMP_SHOULDER_KNEE) return luminance;
+  const over = luminance - LAMP_SHOULDER_KNEE;
+  return LAMP_SHOULDER_KNEE + over / (1 + over / LAMP_SHOULDER_SPAN);
+}
 export const LAMP_CODE = [
   "if(material.townLamps>0.5&&tsLayer>=0){",
   `var tsLP:array<vec4<f32>,${MAX_LAMPS}>;var tsLC:array<vec4<f32>,${MAX_LAMPS}>;`,
   ...Array.from({ length: MAX_LAMPS }, (_, i) => `tsLP[${i}]=material.lampP${i};tsLC[${i}]=material.lampC${i};`),
   "var tsLamp=vec3<f32>(0.0);var tsPool=vec3<f32>(0.0);",
+  `let tsLwall=1.0-clamp(N.y,0.0,1.0);`,
   "for(var li:i32=0;li<i32(material.townLamps+0.5);li=li+1){",
   "let lp=tsLP[li];let lc=tsLC[li];let ld=lp.xyz-input.worldPos;let lr=length(ld);",
   "if(lr<lp.w){",
   `let lq=clamp((lr-lp.w*${f(LAMP_FULL)})/(lp.w*${f(1 - LAMP_FULL)}),0.0,1.0);let lf=1.0-lq*lq*(3.0-2.0*lq);`,
   `let lw=clamp((dot(N,ld/max(lr,0.001))+${f(LAMP_WRAP)})/${f(1 + LAMP_WRAP)},0.0,1.0);`,
-  `tsLamp=tsLamp+lc.rgb*(lc.w*lf*lw*lw);`,
+  // A lamp on a pole throws down: a wall is lit by the share of the way down it lies from the lens, to a power; the ground is not touched.
+  `let lpt=clamp((lp.w-${f(LAMP_POLE_FROM)})/${f(LAMP_POLE_TO - LAMP_POLE_FROM)},0.0,1.0);let tsLelev=clamp(ld.y/max(lr,0.001),0.0,1.0);`,
+  `let tsLdown=1.0+(pow(max(tsLelev,0.0001),${f(LAMP_DOWN_POWER)})*${f(LAMP_WALL_GAIN)}-1.0)*(lpt*lpt*(3.0-2.0*lpt))*tsLwall;`,
+  `tsLamp=tsLamp+lc.rgb*(lc.w*lf*lw*lw*tsLdown);`,
   // The pool: on ground that faces up, under a lamp that hangs over it, out from its foot by a share of its range.
   `let lh=length(ld.xz);let lpr=lp.w*${f(LAMP_POOL_REACH)};`,
   `if(lh<lpr&&ld.y>0.5){let lt=1.0-lh/lpr;tsPool=tsPool+lc.rgb*(lc.w*lt*lt*(3.0-2.0*lt)*clamp(N.y,0.0,1.0));}}`,
   "}",
-  `townGlowC=townGlowC+tsBase0*tsLamp*${f(LAMP_GAIN)}+(tsBase0+vec3<f32>(${f(LAMP_POOL_LIFT)}))*tsPool*${f(LAMP_POOL_GAIN)};`,
+  // The ground's lamp light takes a soft shoulder in luminance, its hue kept; a wall takes none.
+  `var tsLgl=tsBase0*tsLamp*${f(LAMP_GAIN)}+(tsBase0+vec3<f32>(${f(LAMP_POOL_LIFT)}))*tsPool*${f(LAMP_POOL_GAIN)};`,
+  `let tsLgn=max(dot(tsLgl,vec3<f32>(0.2126,0.7152,0.0722)),0.00001);let tsLov=max(tsLgn-${f(LAMP_SHOULDER_KNEE)},0.0);`,
+  `tsLgl=tsLgl*mix(1.0,(tsLgn-tsLov+tsLov/(1.0+tsLov/${f(LAMP_SHOULDER_SPAN)}))/tsLgn,clamp(N.y,0.0,1.0));`,
+  "townGlowC=townGlowC+tsLgl;",
   "}",
 ].join("");
 
