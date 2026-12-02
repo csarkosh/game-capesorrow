@@ -21,6 +21,13 @@
  *   yard's grass.
  * - **Beyond the outermost blocks the forest is whole**, right up to the back fences: where the town's own windows
  *   fall away the mask is 1.
+ * - **What is laid over the ground** (`Slab`): nothing grows through it. The decks (the quay's apron lies a hand over the made ground,
+ *   and a pier's, the wharf's or a gangway's end may reach over land) and the gravel beyond each street's end (`endShapes.ts`, as the
+ *   drawing lays it) and each junction's pavement and its corners' sidewalks (`junctionShape.ts`: where a sidewalk's run stops for a
+ *   crossing street, or a street's end reaches past the curb of the one it meets, the street's own rule would let the verge's grass in).
+ *   The mask is shut within `SLAB_CLEAR` of its edge and opens over `SLAB_RAMP` beyond (the grass comes to the edge,
+ *   as to a wall), trees keep back as from a street, and `clutterStands` keeps each larger piece of ground cover `standClear` of it by
+ *   where it stands.
  * - **Loose rock and driftwood** stay off the town, returning over its cover's fade.
  *
  * The cliff bands are still kept off the old rectangle (the engine hands `cliffKeepD` no seed, so no plan): see `townKeepD`.
@@ -34,6 +41,9 @@ import { COVER, COVER_FADE, COVER_HOLD, coverExtentOf, coverInto } from "./cover
 import { FILL, QUAY_BANK, STEP, fillWindowInto, smootherstepInto, type FillArea } from "./fill.js";
 import { isPaved as isPavedDistrict, pavedGround } from "./pavedGround.js";
 import { orient } from "./geom.js";
+import { END_BULB_EXTRA, END_GRAVEL_LENGTH, END_LANDING_LENGTH, endStripLength } from "./endShapes.js";
+import { hasPavement } from "./junctions.js";
+import { cornerPolygon, pavementPolygon } from "./junctionShape.js";
 import { lotIdAt } from "./lotIndex.js";
 import { walkAt } from "./port/edges.js";
 import { inYardRect, yardShape, type YardRect } from "./yardShapes.js";
@@ -61,6 +71,9 @@ export const CLUTTER_JITTER = 2;
 /** Round a building whose lot is a yard, the mask is shut to this far from the wall (the blades' own half width and lean), and opens over `WALL_RAMP` more. */
 export const WALL_CLEAR = 0.3;
 export const WALL_RAMP = 0.35;
+/** Round what is laid over the ground (a deck, a street end's gravel, a junction's pavement and corners), the mask is shut to this far past its edge and opens over `SLAB_RAMP` more: nothing grows through it. */
+export const SLAB_CLEAR = 0.3;
+export const SLAB_RAMP = 0.35;
 /**
  * How far from such a building's wall a piece of ground cover must stand, by its class, metres: its own half width, so that it does not
  * stand in the wall. The carpet and the leaf litter lie flat and small; a clump of grass, a flower and a fern are a few decimetres
@@ -157,6 +170,11 @@ export const CLEARING_TUNABLES: Readonly<Record<string, number>> = {
   CLUTTER_JITTER,
   WALL_CLEAR,
   WALL_RAMP,
+  SLAB_CLEAR,
+  SLAB_RAMP,
+  END_GRAVEL_LENGTH,
+  END_LANDING_LENGTH,
+  END_BULB_EXTRA,
   STAND_CLEAR_CARPET,
   STAND_CLEAR_CLUMP,
   STAND_CLEAR_FERN,
@@ -364,7 +382,7 @@ const EVERYWHERE: TownReach = Object.freeze({ x0: -Infinity, z0: -Infinity, x1: 
  * The rectangle of the plan's frame outside which no stage of the town's overlay has anything to say, found once per plan from the
  * plan's own numbers: the union of the cover's grid (its blocks, outlying lots and spur, each with its fade), the quay's window (its
  * line grown by `COVER_HOLD + COVER_FADE`), the fill's box with its bank, the street field's grid, the clearing's grid (its blocks,
- * aprons, buildings, streets, roads out and their destinations, with `REACH`) and the roads' boxes for the cliff bands, grown by
+ * aprons, buildings, streets, roads out and their destinations, decks, street ends and junctions, with `REACH`) and the roads' boxes for the cliff bands, grown by
  * `REACH_SLACK`. Outside it every stage reaches its "nothing here" by the tests it makes today: no grid cell, the quay out of reach,
  * outside the fill's box, no road's box. A quay of no length (whose window is not a number anywhere) gives a reach of everywhere.
  */
@@ -445,6 +463,10 @@ type Edge = { readonly nx: number; readonly nz: number; readonly c: number };
 type Footprint = { readonly cx: number; readonly cz: number; readonly ux: number; readonly uz: number; readonly vx: number; readonly vz: number; readonly hu: number; readonly hv: number; readonly yard: boolean; readonly stoop: YardRect | null };
 /** A cleared place: a destination's, and whether its ground cover is cleared too. */
 type Disc = { readonly x: number; readonly z: number; readonly r: number; readonly bare: boolean };
+/** Something laid over the ground that nothing grows through: an oriented rectangle, grown by `r` (a disc is a rectangle of no size grown by its radius), or a polygon (not always convex) with its box. */
+type Slab =
+  | { readonly f: Footprint; readonly r: number }
+  | { readonly f: null; readonly xs: readonly number[]; readonly zs: readonly number[]; readonly x0: number; readonly z0: number; readonly x1: number; readonly z1: number };
 type Streetway = { readonly ax: number; readonly az: number; readonly bx: number; readonly bz: number; readonly half: number; readonly kind: "grid" | "alley" | "other"; readonly id: number; readonly cw: number };
 
 const CELL = 16;
@@ -460,11 +482,14 @@ type Index = {
   readonly buildings: readonly Footprint[];
   readonly streets: readonly Streetway[];
   readonly discs: readonly Disc[];
+  /** What is laid over the ground: the decks, the street ends' gravel and the junctions' pavement and corners. */
+  readonly slabs: readonly Slab[];
   /** Per cell: the blocks, buildings and streets within reach. */
   readonly cellBlocks: readonly (readonly number[])[];
   readonly cellBuildings: readonly (readonly number[])[];
   readonly cellStreets: readonly (readonly number[])[];
   readonly cellDiscs: readonly (readonly number[])[];
+  readonly cellSlabs: readonly (readonly number[])[];
 };
 
 const INDEX = new WeakMap<TownPlan, Index>();
@@ -554,11 +579,62 @@ function indexOf(plan: TownPlan): Index {
   // And the destinations: a cleared place about each, of ground cover too where it was worked (a landing, a pit, the tank's pad, the gate).
   const discs: Disc[] = plan.roads.map((r) => ({ x: r.destination.x, z: r.destination.z, r: r.destination.radius, bare: r.destination.kind !== "cemetery" }));
   const discBox = discs.map((d) => ({ x0: d.x - d.r, z0: d.z - d.r, x1: d.x + d.r, z1: d.z + d.r }));
+  // What is laid over the ground, which nothing grows through: the decks (the quay's apron lies a hand over the made ground), the junctions' pavement and corners, and the gravel beyond each street's end.
+  const slabs: Slab[] = [];
+  const slabBox: { x0: number; z0: number; x1: number; z1: number }[] = [];
+  const slab = (cx: number, cz: number, ux: number, uz: number, hu: number, hv: number, grow: number): void => {
+    const r = Math.abs(ux) * hu + Math.abs(uz) * hv + grow;
+    const s = Math.abs(uz) * hu + Math.abs(ux) * hv + grow;
+    slabs.push({ f: { cx, cz, ux, uz, vx: -uz, vz: ux, hu, hv, yard: false, stoop: null }, r: grow });
+    slabBox.push({ x0: cx - r, z0: cz - s, x1: cx + r, z1: cz + s });
+  };
+  const polygon = (pts: readonly { x: number; z: number }[]): void => {
+    if (pts.length < 3) return;
+    let x0 = Infinity;
+    let z0 = Infinity;
+    let x1 = -Infinity;
+    let z1 = -Infinity;
+    for (const p of pts) {
+      x0 = Math.min(x0, p.x);
+      z0 = Math.min(z0, p.z);
+      x1 = Math.max(x1, p.x);
+      z1 = Math.max(z1, p.z);
+    }
+    slabs.push({ f: null, xs: pts.map((p) => p.x), zs: pts.map((p) => p.z), x0, z0, x1, z1 });
+    slabBox.push({ x0, z0, x1, z1 });
+  };
+  for (const d of plan.decks) slab(d.centre.x, d.centre.z, d.axis.x, d.axis.z, d.halfAlong, d.halfAcross, 0);
+  // Each junction's pavement, and each corner's sidewalk (from the curb's line out to the lot's corner) where both legs have one.
+  for (const j of plan.junctions) {
+    if (!hasPavement(j) || j.legs.length < 2) continue;
+    polygon(pavementPolygon(j.legs, j.corners));
+    for (let i = 0; i < j.corners.length; i++) {
+      const k = j.corners[i];
+      const a = j.legs[i];
+      const b = j.legs[(i + 1) % j.legs.length];
+      if (k === undefined || a === undefined || b === undefined || !k.walk || k.lot === null) continue;
+      polygon(cornerPolygon(a, b, k));
+    }
+  }
+  for (const e of plan.ends) {
+    const st = plan.streets[e.street];
+    if (st === undefined) continue;
+    const cw = st.roadway / 2;
+    if (e.kind === "turnaround") {
+      // The bulb, and the strip that joins it to the pavement's square end.
+      const r = cw + END_BULB_EXTRA;
+      slab(e.x + e.dx * r, e.z + e.dz * r, e.dx, e.dz, 0, 0, r);
+      slab(e.x + e.dx * r * 0.5, e.z + e.dz * r * 0.5, e.dx, e.dz, r * 0.5, cw, 0);
+    } else {
+      const len = endStripLength(e.kind);
+      slab(e.x + e.dx * len * 0.5, e.z + e.dz * len * 0.5, e.dx, e.dz, len * 0.5, cw, 0);
+    }
+  }
   let bx0 = Infinity;
   let bz0 = Infinity;
   let bx1 = -Infinity;
   let bz1 = -Infinity;
-  for (const bb of [...blockBox, ...bldBox, ...stBox, ...discBox]) {
+  for (const bb of [...blockBox, ...bldBox, ...stBox, ...discBox, ...slabBox]) {
     bx0 = Math.min(bx0, bb.x0 - REACH);
     bz0 = Math.min(bz0, bb.z0 - REACH);
     bx1 = Math.max(bx1, bb.x1 + REACH);
@@ -570,11 +646,13 @@ function indexOf(plan: TownPlan): Index {
   const cellBuildings: number[][] = [];
   const cellStreets: number[][] = [];
   const cellDiscs: number[][] = [];
+  const cellSlabs: number[][] = [];
   for (let i = 0; i < nx * nz; i++) {
     cellBlocks.push([]);
     cellBuildings.push([]);
     cellStreets.push([]);
     cellDiscs.push([]);
+    cellSlabs.push([]);
   }
   const put = (cells: number[][], box: { x0: number; z0: number; x1: number; z1: number }, k: number, reach: number): void => {
     const i0 = Math.floor((box.x0 - reach - bx0) / CELL);
@@ -587,7 +665,8 @@ function indexOf(plan: TownPlan): Index {
   for (let k = 0; k < buildings.length; k++) put(cellBuildings, bldBox[k] as (typeof bldBox)[number], k, TREE_BUILDING_CLEAR + TREE_JITTER + TREE_RAMP);
   for (let k = 0; k < streets.length; k++) put(cellStreets, stBox[k] as (typeof stBox)[number], k, TREE_STREET_CLEAR + TREE_JITTER + TREE_RAMP);
   for (let k = 0; k < discs.length; k++) put(cellDiscs, discBox[k] as (typeof discBox)[number], k, TREE_STREET_CLEAR + TREE_JITTER + TREE_RAMP);
-  const index: Index = { x0: bx0, z0: bz0, nx, nz, blocks, buildings, streets, discs, cellBlocks, cellBuildings, cellStreets, cellDiscs };
+  for (let k = 0; k < slabs.length; k++) put(cellSlabs, slabBox[k] as (typeof slabBox)[number], k, TREE_STREET_CLEAR + TREE_JITTER + TREE_RAMP);
+  const index: Index = { x0: bx0, z0: bz0, nx, nz, blocks, buildings, streets, discs, slabs, cellBlocks, cellBuildings, cellStreets, cellDiscs, cellSlabs };
   INDEX.set(plan, index);
   return index;
 }
@@ -641,6 +720,37 @@ function footprintDistance(f: Footprint, x: number, z: number): number {
   const a = lu > 0 ? lu : 0;
   const b = lv > 0 ? lv : 0;
   return Math.sqrt(a * a + b * b);
+}
+
+/** The distance from a point to a slab, 0 on it; for a polygon, any distance over `far` may be answered as `far`. */
+function slabDistance(s: Slab, x: number, z: number, far = Infinity): number {
+  if (s.f !== null) {
+    const d = footprintDistance(s.f, x, z) - s.r;
+    return d > 0 ? d : 0;
+  }
+  if (x < s.x0 - far || x > s.x1 + far || z < s.z0 - far || z > s.z1 + far) return far;
+  const xs = s.xs;
+  const zs = s.zs;
+  const n = xs.length;
+  let inside = false;
+  let best = Infinity;
+  for (let i = 0, k = n - 1; i < n; k = i++) {
+    const ax = xs[k] as number;
+    const az = zs[k] as number;
+    const bx = xs[i] as number;
+    const bz = zs[i] as number;
+    if (bz > z !== az > z && x < ax + ((z - az) * (bx - ax)) / (bz - az)) inside = !inside;
+    const ex = bx - ax;
+    const ez = bz - az;
+    const l2 = ex * ex + ez * ez;
+    let t = l2 === 0 ? 0 : ((x - ax) * ex + (z - az) * ez) / l2;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const dx = x - (ax + ex * t);
+    const dz = z - (az + ez * t);
+    const d2 = dx * dx + dz * dz;
+    if (d2 < best) best = d2;
+  }
+  return inside ? 0 : Math.sqrt(best);
 }
 
 /** The distance from a point to a street's surface (its right of way), 0 on it. */
@@ -914,6 +1024,20 @@ export function clearIntoFull(plan: TownPlan, xf: number, zr: number): void {
       }
     }
   }
+  const slabs = index.cellSlabs[cell] as readonly number[];
+  for (let k = 0; k < slabs.length; k++) {
+    const d = slabDistance(index.slabs[slabs[k] as number] as Slab, xf, zr, TREE_STREET_CLEAR + TREE_JITTER + TREE_RAMP);
+    const shut = TREE_STREET_CLEAR + TREE_JITTER;
+    if (d < shut + TREE_RAMP) {
+      smootherstepInto(shut, shut + TREE_RAMP, d);
+      tree *= STEP.v;
+    }
+    if (d < SLAB_CLEAR + SLAB_RAMP) {
+      smootherstepInto(SLAB_CLEAR, SLAB_CLEAR + SLAB_RAMP, d);
+      clutter *= STEP.v;
+      meadow *= STEP.v;
+    }
+  }
   if (pavedTree > 0) tree *= 1 - pavedTree;
   if (pavedClutter > 0) {
     clutter *= 1 - pavedClutter;
@@ -974,7 +1098,8 @@ export function standClear(cls: number): number {
 /**
  * The place's `clutterStands` (`CoastOverlay.clutterStands`): whether a piece of ground cover of a class may stand where it does. The
  * mask is read at the middle of the piece's cell, which may be metres from the piece; round a yard's building the mask is open to the
- * wall, so here each piece is kept `standClear` of such a wall, off the step at the end of the front walk, and off the lot's drive and walk.
+ * wall, so here each piece is kept `standClear` of such a wall, off the step at the end of the front walk, and off the lot's drive and walk;
+ * and every piece is kept `standClear` of what is laid over the ground (a deck, a street end's gravel, a junction's pavement or corner).
  */
 export function townClutterStands(seed: number, cls: number, x: number, z: number): boolean {
   if (beyondTown(seed, x, z)) return true;
@@ -991,9 +1116,12 @@ export function townClutterStandsFull(seed: number, cls: number, x: number, z: n
   const i = Math.floor((xf - index.x0) / CELL);
   const j = Math.floor((zr - index.z0) / CELL);
   if (i < 0 || j < 0 || i >= index.nx || j >= index.nz) return true;
+  const clear = standClear(cls);
+  // Off what is laid over the ground: the mask shuts it, but only by the middle of the piece's cell.
+  const slabs = index.cellSlabs[i * index.nz + j] as readonly number[];
+  for (let k = 0; k < slabs.length; k++) if (slabDistance(index.slabs[slabs[k] as number] as Slab, xf, zr, clear) < clear) return false;
   const buildings = index.cellBuildings[i * index.nz + j] as readonly number[];
   if (buildings.length === 0) return true;
-  const clear = standClear(cls);
   let near = false;
   for (let k = 0; k < buildings.length; k++) {
     const f = index.buildings[buildings[k] as number] as Footprint;

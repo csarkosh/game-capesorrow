@@ -17,12 +17,12 @@ import { endMarker } from "./signGeometry.js";
 import { ROADWAY_LIFT, STREET_LIFT } from "./streetGeometry.js";
 import { lineDist } from "../../sim/town/railKeepOut.js";
 import { RAIL_BED_HALF } from "../../sim/town/rail.js";
+import { END_BULB_EXTRA, END_GRAVEL_LENGTH, endStripLength } from "../../sim/town/endShapes.js";
 import { SEA, type Sink, type TownGround } from "./townTypes.js";
 
-/** How far the gravel runs beyond the pavement's end, metres. */
-export const GRAVEL_LENGTH = 6;
-/** A turnaround's bulb: its radius beyond the roadway's half width, metres. */
-export const BULB_EXTRA = 3.5;
+/** How far the gravel runs beyond the pavement's end, and a turnaround's bulb's radius beyond the roadway's half width, metres (`sim/town/endShapes.ts`, which the clearing shuts the grass by). */
+export const GRAVEL_LENGTH = END_GRAVEL_LENGTH;
+export const BULB_EXTRA = END_BULB_EXTRA;
 /** The gravel's lift over the ground, metres. */
 export const END_LIFT = STREET_LIFT + 0.005;
 
@@ -76,7 +76,7 @@ export function endsGeometry(g: TownGround, flat: Sink, solid: Sink): void {
     }
     // The strip (and the bumper or boards past it) stops short of the spur's bed where the track runs by the end: its whole width keeps `RAIL_BED_HALF` and a margin off the track's centre.
     const spur = g.plan.rail.spurs[0]?.points ?? [];
-    const want = e.kind === "landing" ? 3 : GRAVEL_LENGTH;
+    const want = endStripLength(e.kind);
     let length = want;
     const clear = (len: number): boolean => spur.length < 2 || [-cw, 0, cw].every((t) => lineDist(spur, { x: e.x + ox * (len + 0.4) + nx * t, z: e.z + oz * (len + 0.4) + nz * t }) >= RAIL_BED_HALF + 0.3);
     while (length > 0.3 && !clear(length)) length -= 0.25;
