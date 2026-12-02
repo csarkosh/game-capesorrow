@@ -8,7 +8,7 @@
  * floor a height taken from the walked ground at its street door, and its solids the plan's furnishings as rectangles.
  */
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
-import { walkGround } from "../car/start.js";
+import { footGround } from "../footGround.js";
 import { HULL_RADIUS } from "../town/hull.js";
 import { planFor } from "../town/planFor.js";
 import { siteFor } from "../town/siteFor.js";
@@ -100,7 +100,7 @@ export function roomOf(seed: number, id: number): InsideRoom | undefined {
 function make(seed: number): readonly InsideRoom[] {
   const plan = planFor(seed);
   const { anchor } = siteFor(seed);
-  const ground = walkGround(seed);
+  const ground = footGround(seed);
   const places: readonly (readonly [InsideRoom["name"], Place])[] = [["bar", plan.places.bar], ["cafe", plan.places.cafe], ["lodging", plan.places.lodging]];
   const rooms: InsideRoom[] = [];
   for (let i = 0; i < places.length; i++) {

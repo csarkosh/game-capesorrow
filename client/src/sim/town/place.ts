@@ -20,6 +20,7 @@ import { SHORE_BISECT_STEPS, SHORE_SCAN_REACH, SHORE_SCAN_STEP, TOWN_ONE, TOWN_S
 import { townClearingX } from "./start.js";
 import { CHANNEL, STREET_TUNABLES, streetChannelInto } from "./streetField.js";
 import { TOWN_GEN } from "./version.js";
+import { STEP_TUNABLES } from "./steps/field.js";
 import { townWildlifeGround } from "./wildlifeGround.js";
 
 /**
@@ -70,6 +71,7 @@ export const PORTASHTON_PLACE: CoastOverlay = {
     ...RAIL_CLEARING_TUNABLES,
     ...VERGE_TUNABLES,
     ...STREET_TUNABLES,
+    ...STEP_TUNABLES,
     SHORE_SCAN_STEP,
     SHORE_SCAN_REACH,
     SHORE_BISECT_STEPS,

@@ -5,13 +5,13 @@
  *
  * Simulation code: `+ - * /`, `floor`, `round`, `abs`, `min`, `max`, `sqrt` only.
  */
-import { hash01 } from "../../inside/design.js";
+import { hash01 } from "../hash.js";
 import { MUNICIPAL_DOOR_WIDTH } from "../port/places.js";
 import type { Building, BuildingUse, LandmarkRole, Street } from "../types.js";
 import type { BuildingLevels, FrontXf, StepGround, WallRef } from "./levels.js";
 import type { Profile } from "./profile.js";
 
-const { abs, floor, max, min, round, sqrt } = Math;
+const { floor, max, min, round, sqrt } = Math;
 
 /** A step of the flight up to a door: how high one rises at most, how deep its tread is, the landing's depth at the top, and the most a flight has. */
 export const STEP_RISE = 0.18;
@@ -261,18 +261,24 @@ export function steepleOf(g: StepGround, lv: Pick<BuildingLevels, "baseY" | "flo
   return { cx, cz, half, sill, doorHalf, w, flight: { s0: half - doorHalf - 0.35, s1: half + doorHalf + 0.35, under: min(ground, sill) - 0.15, steps } };
 }
 
-/** A public stair's treads, from `a` to `b` of its street in the world: the unit direction, the flight's half width, the run of one, and each one's top. */
-export type PublicStair = { readonly ax: number; readonly az: number; readonly ux: number; readonly uz: number; readonly length: number; readonly half: number; readonly run: number; readonly rise: number; readonly tops: readonly number[] };
+/** One tread of a public stair: from where to where along it, its top, and where its box starts. */
+export type Tread = { readonly from: number; readonly to: number; readonly top: number; readonly under: number };
+/** A public stair, from `a` to `b` of its street in the world: the unit direction, its half width, and its treads in order. */
+export type PublicStair = { readonly ax: number; readonly az: number; readonly ux: number; readonly uz: number; readonly length: number; readonly half: number; readonly treads: readonly Tread[] };
 
 /** A public stair's step: its rise, and the least run of a tread, metres. */
 export const STAIR_RISE = 0.17;
 export const STAIR_RUN = 0.3;
-/** The middle of the heights flat ground lies at over the ground, and how near it a tread's top may not come, metres. */
-const FLAT_MID = 0.02;
-const FLAT_TOP = 0.03;
-const FLAT_CLEAR = 0.05;
+/** How far a tread's top stands over the highest ground under it, metres: clear of the flat ground laid 1 to 3 cm over the land (a junction's pavement, a sidewalk), whose faces it would fight. */
+const STAIR_CLEAR = 0.08;
+/** How deep a tread's box is at least, metres, and how far it stands in the lowest ground under it. */
+const STAIR_FOOTING = 0.6;
+const STAIR_SUNK = 0.1;
 
-/** The treads of a stair street, or null where it is too short to be one. */
+/**
+ * The treads of a stair street, or null where it is too short to be one. They follow the land: each runs on until the ground under it has changed by
+ * a step's rise, so a stair over a hump climbs it and comes down, and none is buried in the hill or stands off it.
+ */
 export function publicStair(g: { readonly anchor: StepGround["anchor"]; heightAt(x: number, z: number): number }, st: Street): PublicStair | null {
   const ax = g.anchor.x + st.a.x;
   const az = g.anchor.z + st.a.z;
@@ -282,32 +288,43 @@ export function publicStair(g: { readonly anchor: StepGround["anchor"]; heightAt
   if (!(length > 1)) return null;
   const ux = (bx - ax) / length;
   const uz = (bz - az) / length;
-  const ha = g.heightAt(ax, az);
-  const rise = g.heightAt(bx, bz) - ha;
-  // Treads: as many risers as the rise needs, never a run shorter than `STAIR_RUN`.
-  const risers = abs(rise) / STAIR_RISE;
-  const n = max(2, min(floor(length / STAIR_RUN), floor(risers) === risers ? risers : floor(risers) + 1));
   const half = st.roadway / 2;
-  const run = length / n;
-  const tops: number[] = [];
-  for (let i = 0; i < n; i++) {
-    const s = (i + 0.5) * run;
-    const cx = ax + ux * s;
-    const cz = az + uz * s;
-    // The tread's top: its step of the climb, from the flight's foot to its head.
-    let top = ha + (rise * (i + 1)) / n;
-    // A tread whose top lies within a few centimetres of the flat ground anywhere over its footprint (a junction's pavement, a sidewalk laid 1 to 3 cm over the ground) is a face against it: it stands that much over the highest of it.
-    let lo = Infinity;
+  const n = floor(length / STAIR_RUN);
+  // The highest and the lowest ground across the stair at each of the least treads' edges.
+  const high: number[] = [];
+  const low: number[] = [];
+  for (let i = 0; i <= n; i++) {
+    const s = (length * i) / n;
     let hi = -Infinity;
-    for (const [a, c] of [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
-      const h = g.heightAt(cx + ux * (run / 2) * a - uz * half * c, cz + uz * (run / 2) * a + ux * half * c);
-      lo = min(lo, h);
+    let lo = Infinity;
+    for (const c of [-1, -0.5, 0, 0.5, 1]) {
+      const h = g.heightAt(ax + ux * s - uz * half * c, az + uz * s + ux * half * c);
       hi = max(hi, h);
+      lo = min(lo, h);
     }
-    if (top > lo + FLAT_MID - FLAT_CLEAR && top < hi + FLAT_TOP + FLAT_CLEAR) top = hi + FLAT_TOP + FLAT_CLEAR;
-    tops.push(top);
+    high.push(hi);
+    low.push(lo);
   }
-  return { ax, az, ux, uz, length, half, run, rise, tops };
+  const treads: Tread[] = [];
+  let i = 0;
+  while (i < n) {
+    let hi = max(high[i] as number, high[i + 1] as number);
+    let least = min(high[i] as number, high[i + 1] as number);
+    let lo = min(low[i] as number, low[i + 1] as number);
+    let j = i + 1;
+    while (j < n) {
+      const next = high[j + 1] as number;
+      if (max(hi, next) - min(least, next) > STAIR_RISE) break;
+      hi = max(hi, next);
+      least = min(least, next);
+      lo = min(lo, low[j + 1] as number);
+      j++;
+    }
+    const top = hi + STAIR_CLEAR;
+    treads.push({ from: (length * i) / n, to: (length * j) / n, top, under: min(top - STAIR_FOOTING, lo - STAIR_SUNK) });
+    i = j;
+  }
+  return { ax, az, ux, uz, length, half, treads };
 }
 
 /** Which landmark a building is, or null. */
