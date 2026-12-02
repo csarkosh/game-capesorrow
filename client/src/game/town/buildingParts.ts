@@ -16,7 +16,9 @@
  */
 import type { Building, BuildingUse, LandmarkRole, Material } from "../../sim/town/types.js";
 import { hash01, scaled, type MeshBuilder, type Rgb, type Vec3 } from "./meshBuilder.js";
-import { CASING_HEAD_OUT, flightContacts, pane, pickOf, wat, wbox, wquad, type WallRef } from "./buildingKit.js";
+import { CASING_HEAD_OUT, flightContacts, pane, pickOf, wat, wbox, wquad, type Hole, type WallRef } from "./buildingKit.js";
+import { contactOn, contactStrip, contactWall } from "./contactShade.js";
+import { nookAt, nookCode } from "./skyShade.js";
 import { isClear, noteFace, standOff } from "./faceLedger.js";
 import { paintOff } from "./paint.js";
 import { agingOf } from "./buildingWear.js";
@@ -24,7 +26,7 @@ import { withMat, type MatName, type MatRef } from "./materials.js";
 import { attachmentsGeometry, nearFence } from "./buildingAttach.js";
 import { insideOther } from "./openingsGeometry.js";
 import type { Xf } from "./roomGeometry.js";
-import type { Surface } from "./townSurface.js";
+import type { Shade, Surface } from "./townSurface.js";
 import type { Detail, TownGround } from "./townTypes.js";
 import { footprintPoints, footprintTaken, noteHouse, takeSpots, type HouseSeam } from "./houseSeam.js";
 import { hasPorch } from "./windowNight.js";
@@ -54,6 +56,8 @@ export type PartsIn = {
   readonly e2: readonly [number, number];
   readonly wall: Rgb;
   readonly blocked: readonly boolean[];
+  /** The openings cut in each wall, by the walls' order (none for a ruin, whose walls are broken). */
+  readonly holes: readonly (readonly Hole[])[];
   readonly vacant: boolean;
   readonly wallSurface: (i: number) => Surface;
   readonly lotOut: number;
@@ -585,6 +589,47 @@ function fireEscape(i: PartsIn): void {
   const s0 = 1.5 + hash01(b.id, 567) * (w.length - 4.5);
   const fh = (i.wallTop - i.floorY) / b.storeys;
   const iron: Rgb = [0.1, 0.1, 0.1];
+  i.out.withShade(escapeNook(w), () => fireEscapeIron(i, w, s0, fh, iron));
+  fireEscapeShade(w, i.holes[k] ?? [], s0, fh, i.floorY, b.storeys);
+}
+
+/** How much of the light a fire escape's iron takes: less against the wall, all of it at the rail. */
+const ESCAPE_NOOK = 0.65;
+function escapeNook(w: WallRef): Shade {
+  return { at: (p) => [0, nookCode(nookAt((1 - ((p[0] - w.ax) * w.nx + (p[2] - w.az) * w.nz)), 1.2, ESCAPE_NOOK))], cuts: [] };
+}
+
+/** How deep the dark of a landing is on the wall under it and on its own top at the wall, and behind a stringer; how far each is soft round it, metres. */
+const LANDING_DARK = 0.88;
+const LANDING_REACH = 0.9;
+const LANDING_TOP_DARK = 0.85;
+const STRINGER_DARK = 0.65;
+const STRINGER_REACH = 0.28;
+/** How far down the wall a landing's dark is full, metres: the sky is over it, so its dark hangs under it. */
+const LANDING_DROP = 0.45;
+
+/** The soft dark where a fire escape meets its wall: under each landing, on it along the wall, and behind the stringer that runs a hand from the bricks. None over a window. */
+function fireEscapeShade(w: WallRef, holes: readonly Hole[], s0: number, fh: number, floorY: number, storeys: number): void {
+  if (!contactOn()) return;
+  const n: Vec3 = [w.nx, 0, w.nz];
+  const at = (s: number, y: number): Vec3 => wat(w, s, y, 0);
+  for (let st = 1; st < storeys; st++) {
+    const y = floorY + st * fh + 0.2;
+    contactWall({ s0: s0 + 0.05, s1: s0 + 2.15, y0: y - LANDING_DROP, y1: y }, at, n, holes, 0.2, LANDING_REACH, LANDING_DARK);
+    contactStrip(wat(w, s0, y, 0), wat(w, s0 + 2.2, y, 0), n, [0, 1, 0], 0.6, LANDING_TOP_DARK, 0.2);
+    // The stringer at 15 cm from the wall: a strip each way from its line, left out where a window is behind it.
+    const a: readonly [number, number] = [s0 + 0.2, y];
+    const b: readonly [number, number] = [s0 + 1.8, Math.max(y - fh, floorY + 2.5)];
+    const r = { s0: a[0] - STRINGER_REACH, s1: b[0] + STRINGER_REACH, y0: b[1] - STRINGER_REACH, y1: a[1] + STRINGER_REACH };
+    if (holes.some((h) => h.s0 < r.s1 && h.s1 > r.s0 && h.y0 < r.y1 && h.y1 > r.y0)) continue;
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const side: readonly [number, number] = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+    for (const sg of [1, -1]) contactStrip(at(...a), at(...b), [w.tx * side[0] * sg, side[1] * sg, w.tz * side[0] * sg], n, STRINGER_REACH, STRINGER_DARK, 0.4);
+  }
+}
+
+function fireEscapeIron(i: PartsIn, w: WallRef, s0: number, fh: number, iron: Rgb): void {
+  const { b } = i;
   for (let st = 1; st < b.storeys; st++) {
     const y = i.floorY + st * fh + 0.2;
     wbox(i.out, w, s0, s0 + 2.2, y - 0.05, y, 0, 1.0, iron, [0.12, 0.12, 0.12]);

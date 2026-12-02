@@ -24,6 +24,8 @@ import { GLYPH_H, textPixels, textRuns } from "./signFont.js";
 import { WALK_LIFT } from "./streetGeometry.js";
 import type { WJunction } from "./junctionWorld.js";
 import type { Surface } from "./surface.js";
+import { contactOn, withContact } from "./contactShade.js";
+import { standing, stick } from "./props/propShade.js";
 import type { Detail, Sink, TownGround } from "./townTypes.js";
 
 /** A STOP sign: its width across the flats, the height of its bottom over the curb's top, and the width of its post, metres. */
@@ -72,6 +74,8 @@ function words(solid: Sink, c: Plane, text: string, pixel: number, top: number, 
 function post(solid: Sink, g: TownGround, x: number, z: number, top: number): void {
   const base = g.heightAt(x, z);
   withMat("steel", () => solid(x, z).cylinder(x, z, base - 0.1, POST_RADIUS, top - base + 0.1, 6, FLAG_POLE, FLAG_POLE));
+  // The dark at its foot, into the sheet `signGeometry` set (it falls with the sign: the post's place is the knocked thing's).
+  if (contactOn()) standing(g, solid(x, z), x, z, 1, 0, base, stick(POST_RADIUS, 2.4), () => undefined);
 }
 
 /** An octagon of the given width across its flats, as corners round the sign's centre. */
@@ -159,18 +163,18 @@ function blade(solid: Sink, g: TownGround, x: number, z: number, y: number, ax: 
   if (full) words(solid, c, text, pixel, (GLYPH_H * pixel) / 2, SIGN_WHITE, true);
 }
 
-export function signGeometry(g: TownGround, surf: Surface, solid: Sink, junctions: readonly WJunction[], detail: Detail = "full"): void {
+export function signGeometry(g: TownGround, surf: Surface, solid: Sink, junctions: readonly WJunction[], detail: Detail = "full", shade?: Sink): void {
   void surf;
   const full = detail === "full";
   // Where each sign stands is the simulation's (`junctionSigns.ts`): what a car knocks down is read from the same list. Every sign but the
   // planter's is laid tagged as a thing that falls (`withKnock`).
-  for (const s of junctionSigns(junctions, g.anchor.x, g.anchor.z)) {
+  for (const s of junctionSigns(junctions, g.anchor.x, g.anchor.z)) withContact(shade?.(s.x, s.z), () => {
     if (s.kind === "stop") withKnock(() => stopSign(solid, g, s.x, s.z, s.nx, s.nz, full));
     else if (s.kind === "dead end") withKnock(() => rectSign(solid, g, s.x, s.z, s.nx, s.nz, "DEAD END", 0.76, 0.4, 0.014, full));
     else if (s.kind === "planter") rectSign(solid, g, s.x, s.z, s.nx, s.nz, "DEAD END", 0.76, 0.4, 0.014, full);
     else if (s.kind === "blades") withKnock(() => bladesAt(solid, g, junctions[s.junction] as WJunction, full));
     else withKnock(() => diamondSign(solid, g, s.x, s.z, s.nx, s.nz, ["PAVEMENT", "ENDS"], full));
-  }
+  });
 }
 
 /** The two blades of a junction on a post of their own at a corner, the upper naming the first leg's street. */

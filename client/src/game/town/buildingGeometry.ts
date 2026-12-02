@@ -356,10 +356,12 @@ function buildingDrawn(g: TownGround, b: Building, role: LandmarkRole | null, si
   };
   let drawSigns = (): void => {};
   let laterTone = (): void => {};
+  let wallHoles: readonly (readonly Hole[])[] = [];
   if (ruin) {
     for (const w of walls) brokenWall(out, w, baseY, floorY, H, wall, inner, b.id, wallSurface(walls.indexOf(w)));
   } else {
     const plans = planWalls(planCtx);
+    wallHoles = plans.map((p) => p.holes);
     const tops = walls.map((w): [number, number] => [w.topA, w.topB]);
     cutWalls(planCtx, plans, tops, baseY);
     laterTone = () => wallTone({ out, b, walls: refs, holes: plans.map((p) => p.holes), tops, baseY, colour: wall, surfaceOf: (w, band) => wallSurface(refs.indexOf(w), band), frontAt, low: detail === "low", paint: style.paint });
@@ -490,7 +492,7 @@ function buildingDrawn(g: TownGround, b: Building, role: LandmarkRole | null, si
   if (!ruin && !onPiles) {
     partsGeometry({
       g, b, role, out, glass, detail, refs, frontAt, use, xf, floorY, frontFloorY: planCtx.frontFloorY, baseY, wallTop, H,
-      roofKind: roofKind as "flat" | "gable" | "hip" | "shed", rise, P, L, S, e2, wall, blocked: blockedWalls(planCtx), vacant, wallSurface,
+      roofKind: roofKind as "flat" | "gable" | "hip" | "shed", rise, P, L, S, e2, wall, blocked: blockedWalls(planCtx), holes: wallHoles, vacant, wallSurface,
       lotOut: xf === null ? 0 : lotDepthOut(g, b, xf),
     });
   }

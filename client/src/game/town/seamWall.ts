@@ -15,6 +15,8 @@
 import { bearingU, bearingV } from "../../sim/town/bearings.js";
 import { isClear } from "./faceLedger.js";
 import { paintOff } from "./paint.js";
+import { withContact } from "./contactShade.js";
+import { block, disc, standing, type Feet } from "./props/propShade.js";
 import { wat, type WallRef } from "./buildingKit.js";
 import { footprintPoints, footprintTaken, neglectOf, seamHouses, takeSpots, type HouseSeam } from "./houseSeam.js";
 import type { MeshBuilder, Rgb, Vec3 } from "./meshBuilder.js";
@@ -42,7 +44,7 @@ function foundationOf(h: HouseSeam): Kind {
   return r < 0.5 ? "concrete" : r < 0.9 ? "block" : "pier";
 }
 
-export function seamWall(g: TownGround, solid: Sink): void {
+export function seamWall(g: TownGround, solid: Sink, shade?: Sink): void {
   for (const h of seamHouses()) {
     const b = h.b;
     if (b.kind !== "house") continue;
@@ -51,7 +53,7 @@ export function seamWall(g: TownGround, solid: Sink): void {
     const out = solid(g.anchor.x + b.centre.x, g.anchor.z + b.centre.z);
     const neg = neglectOf(g.plan, b);
     foundation(g, h, out, neg);
-    things(g, h, out, neg);
+    withContact(shade?.(g.anchor.x + b.centre.x, g.anchor.z + b.centre.z), () => things(g, h, out, neg));
     doorstep(h, out, neg);
   }
 }
@@ -386,12 +388,15 @@ function place(g: TownGround, h: HouseSeam, out: MeshBuilder, kind: string, at: 
     return g.heightAt(p[0], p[2]);
   };
   const ctr = (sx: number, off: number): Vec3 => wat(w, sx, gy(sx, off), off);
+  // What stands on the ground here stands in its own soft dark (`propShade.ts`), which stops at the wall.
+  const behind = (x: number, z: number): boolean => (x - w.ax) * w.nx + (z - w.az) * w.nz < 0.02;
+  const stand = (c: Vec3, feet: Feet, fn: () => void): void => standing(g, out, c[0], c[2], w.tx, w.tz, c[1], feet, fn, behind);
   if (kind === "hose") {
     // A bib on the foundation and a hose coiled under it, its end trailing across the grass.
     const bib = wat(w, s + 0.15, gy(s + 0.15, 0.2) + 0.4, 0.2);
     withMat("steel", () => out.box(bib[0], bib[2], bib[1], w.tx, w.tz, 0.03, 0.05, 0.07, [0.45, 0.38, 0.22], [0.5, 0.42, 0.25]));
     const c = ctr(s + 0.6, 0.45);
-    withMat("rubber", () => out.cylinder(c[0], c[2], c[1], 0.2, 0.1, 8, [0.06, 0.2, 0.1], [0.05, 0.16, 0.08], 0.17));
+    stand(c, disc(0.2, 0.1), () => withMat("rubber", () => out.cylinder(c[0], c[2], c[1], 0.2, 0.1, 8, [0.06, 0.2, 0.1], [0.05, 0.16, 0.08], 0.17)));
     withMat("rubber", () => out.prism([bib[0] + w.nx * 0.05, bib[1] - 0.02, bib[2] + w.nz * 0.05], [c[0] - w.tx * 0.1, c[1] + 0.1, c[2] - w.tz * 0.1], 0.014, 4, [0.06, 0.2, 0.1], [0.06, 0.2, 0.1]));
     const e = ctr(s + 0.9 + 1.4 * hs(1), 0.9 + 1.6 * hs(2));
     withMat("rubber", () => out.prism([c[0] + w.tx * 0.15, c[1] + 0.04, c[2] + w.tz * 0.15], [e[0], e[1] + 0.03, e[2]], 0.014, 4, [0.06, 0.2, 0.1], [0.06, 0.2, 0.1]));
@@ -399,7 +404,7 @@ function place(g: TownGround, h: HouseSeam, out: MeshBuilder, kind: string, at: 
     // A splash block under the downspout, or a pipe that leads the water off across the lawn.
     const c = ctr(s + 0.3, 0.38);
     if (hs(3) < 0.5) {
-      withMat("concrete", () => out.box(c[0], c[2], c[1], w.tx, w.tz, 0.28, 0.14, 0.07, [0.5, 0.5, 0.48], [0.55, 0.55, 0.52]));
+      stand(c, block(0.28, 0.14, 0.07), () => withMat("concrete", () => out.box(c[0], c[2], c[1], w.tx, w.tz, 0.28, 0.14, 0.07, [0.5, 0.5, 0.48], [0.55, 0.55, 0.52])));
     } else {
       const e = ctr(s + 0.3 + (hs(4) - 0.5) * 1.5, 2.2 + 2 * hs(5));
       withMat("plastic", () => out.prism([c[0], c[1] + 0.06, c[2]], [e[0], e[1] + 0.05, e[2]], 0.055, 6, [0.07, 0.07, 0.08], [0.07, 0.07, 0.08]));
@@ -408,7 +413,7 @@ function place(g: TownGround, h: HouseSeam, out: MeshBuilder, kind: string, at: 
     // A stack of split firewood against the wall, under a tarp on a house that is let go.
     const c = ctr(s + 0.85, 0.5);
     const hgt = 0.6 + 0.3 * hs(6);
-    withMat("wood", () => out.box(c[0], c[2], c[1], w.tx, w.tz, 0.72, 0.25, hgt, [0.27, 0.18, 0.1], [0.3, 0.21, 0.12]));
+    stand(c, block(0.72, 0.25, hgt), () => withMat("wood", () => out.box(c[0], c[2], c[1], w.tx, w.tz, 0.72, 0.25, hgt, [0.27, 0.18, 0.1], [0.3, 0.21, 0.12])));
     if (neg > 0.3 || hs(7) < 0.35) withMat("cloth", () => out.box(c[0], c[2], c[1] + hgt, w.tx, w.tz, 0.8, 0.38, 0.05, [0.1, 0.22, 0.45], [0.12, 0.25, 0.5]));
   } else if (kind === "ladder") {
     // A ladder leaning against the wall.
@@ -427,19 +432,19 @@ function place(g: TownGround, h: HouseSeam, out: MeshBuilder, kind: string, at: 
     // A wheelbarrow tipped against the wall, wheel to the wall: its tray, its wheel and its two handles.
     const c = ctr(s + 0.5, 0.65);
     const col: Rgb = hs(9) < 0.5 ? [0.1, 0.28, 0.12] : [0.35, 0.12, 0.08];
-    withMat("steel", () => out.box(c[0], c[2], c[1] + 0.3, w.tx, w.tz, 0.22, 0.4, 0.2, col, [0.06, 0.05, 0.04]));
+    stand(c, block(0.22, 0.45, 0.5, 0.6), () => withMat("steel", () => out.box(c[0], c[2], c[1] + 0.3, w.tx, w.tz, 0.22, 0.4, 0.2, col, [0.06, 0.05, 0.04])));
     const wheel = wat(w, s + 0.5, c[1], 0.3);
     withMat("rubber", () => out.box(wheel[0], wheel[2], wheel[1], w.tx, w.tz, 0.04, 0.14, 0.3, [0.05, 0.05, 0.05], [0.08, 0.08, 0.08]));
     for (const sd of [-0.18, 0.18]) withMat("wood", () => out.prism([c[0] + w.tx * sd + w.nx * 0.35, c[1] + 0.32, c[2] + w.tz * sd + w.nz * 0.35], [c[0] + w.tx * sd + w.nx * 0.95, c[1] + 0.02, c[2] + w.tz * sd + w.nz * 0.95], 0.022, 4, [0.4, 0.3, 0.18], [0.4, 0.3, 0.18]));
   } else if (kind === "bucket") {
     const c = ctr(s + 0.2, 0.4);
-    withMat("plastic", () => out.cylinder(c[0], c[2], c[1], 0.15, 0.34, 8, hs(10) < 0.5 ? [0.82, 0.78, 0.7] : [0.7, 0.3, 0.08], [0.06, 0.06, 0.06], 0.17));
+    stand(c, disc(0.16, 0.34), () => withMat("plastic", () => out.cylinder(c[0], c[2], c[1], 0.15, 0.34, 8, hs(10) < 0.5 ? [0.82, 0.78, 0.7] : [0.7, 0.3, 0.08], [0.06, 0.06, 0.06], 0.17)));
   } else {
     // A pile of old boards, lying about, each at its own turn.
     const c = ctr(s + 0.9, 0.45);
     // A stack of boards: a thick pile and a few loose ones on it, each at its own turn (none lies in the plane of the drip band's 4 cm).
     const n = 2 + Math.floor(hs(11) * 3);
-    withMat("wood", () => out.box(c[0], c[2], c[1], w.tx, w.tz, 0.85, 0.2, 0.17, [0.34, 0.28, 0.2], [0.36, 0.3, 0.22]));
+    stand(c, block(0.85, 0.2, 0.17), () => withMat("wood", () => out.box(c[0], c[2], c[1], w.tx, w.tz, 0.85, 0.2, 0.17, [0.34, 0.28, 0.2], [0.36, 0.3, 0.22])));
     for (let i = 0; i < n; i++) {
       const turn = (hs(20 + i) - 0.5) * 0.5;
       const ux = w.tx * Math.cos(turn) + w.nx * Math.sin(turn);
