@@ -17,15 +17,18 @@ describe("the roar", () => {
     }
   });
 
-  it("jumps in at once, is held the whole second, loudest in its middle, and stops dead", () => {
+  it("jumps in at once, is held flat the whole second, its three runs alike, and stops dead", () => {
     const env = envelope(mono(at48), RATE, 0.05);
     const top = Math.max(...env);
-    // Within 6 dB of its loudest from its first 50 ms to its last.
-    for (let k = 0; k < env.length; k++) expect(db((env[k] as number) / top), `${k * 50} ms`).toBeGreaterThan(-6);
-    const third = Math.round(RATE / 3);
-    const first = rmsOf(at48, 0, third), middle = rmsOf(at48, third, 2 * third), last = rmsOf(at48, 2 * third, 3 * third);
-    expect(middle).toBeGreaterThan(first);
-    expect(middle).toBeGreaterThan(last);
+    // Within 3 dB of its loudest from its first 50 ms to its last (a sustained body, not a struck one: the hit is the strike).
+    for (let k = 0; k < env.length; k++) expect(db((env[k] as number) / top), `${k * 50} ms`).toBeGreaterThan(-3);
+    // The finish's three runs at full (frames 0 to 4, 11 to 17 and 21 to 29) within 2 dB of each other, at either rate.
+    for (const rate of [48_000, 44_100]) {
+      const s = rate === RATE ? at48 : renderRoar(rate);
+      const run = (from: number, to: number): number => db(rmsOf(s, Math.round((from / 30) * rate), Math.round((to / 30) * rate)));
+      const runs = [run(0, 5), run(11, 18), run(21, 30)];
+      expect(Math.max(...runs) - Math.min(...runs), `${rate}: ${runs.map((x) => x.toFixed(2)).join(" ")}`).toBeLessThanOrEqual(2);
+    }
     // Its first 10 ms already near full, its last 5 ms going to nothing.
     expect(db(rmsOf(at48, 0, 480) / top)).toBeGreaterThan(-9);
     expect(rmsOf(at48, RATE - 48, RATE)).toBeLessThan(0.2 * rmsOf(at48, RATE - 960, RATE - 480));

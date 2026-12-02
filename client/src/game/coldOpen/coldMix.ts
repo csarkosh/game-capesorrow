@@ -67,10 +67,10 @@ export const COLD_MIX = Object.freeze({
   hit: 0,
   /**
    * The tear (`sound/tear.ts`) on each red frame of the scare's build and each black warning before the sting, at the frame's own level
-   * (0 to 1, rising through the build) times this: at level 1 its samples' own, which is about 6 dB under the hit (their RMS against the
-   * hit's loudest 45 ms).
+   * (0 to 1, rising through the build) times this: at level 1 it peaks at about -16.8 dBFS at full volume, 13 dB or more under the
+   * finish's hit and roar together, so the sting is a jump; its RMS (about -28 dBFS over its 45 ms) stands over the lull's rain (-38.4).
    */
-  tear: 0,
+  tear: -12,
 
   // ---- The scare's sound (`coldScore.ts` drives the crackle, the duck and the roar by frame; the swell is driven from the lull's clock).
   /** How far into the lull the swell begins (s of play): the build's third burst, after two flickers heard as the lull's own thinned rain. */
@@ -78,37 +78,41 @@ export const COLD_MIX = Object.freeze({
   /** How long the swell's drone takes to come in from silence at its start (s), so it begins with no edge. */
   swellIn: 0.25,
   /**
-   * The swell's drone (`sound/swell.ts`, its samples about -13.6 dBFS RMS) at its start and at the strike's end (dB): its floor at the
-   * lull's beds (about -39.6 dBFS RMS against the rain's -38.4 in the lull), so it is heard from its start; its peak (about -21.6) over
-   * the riser and under the catch's top chord, which stays on top; the rise 18 dB, the build's "about 20 dB over the last seconds",
-   * steepest at the end (`swellLevel`).
+   * The swell's drone (`sound/swell.ts`, its samples about -13.6 dBFS RMS) at its start and at the strike's end (dB): its floor under
+   * the lull's rain (about -43.6 dBFS RMS against the rain's -38.4), over it by 3.0 s of the lull; its peak (about -21.6) over the
+   * riser, under the catch's top chord, and within 6 dB of the roar's RMS; the rise 22 dB, the build's "about 20 dB over the last
+   * seconds", along a power of `swellCurve`, steepest at the end (`swellLevel`). The clear before the sting takes it out of the way of
+   * the hit, so its level is free of the sting's sum (it is a hundredth of itself there).
    */
-  swellFloor: -26,
+  swellFloor: -30,
   swellPeak: -8,
+  /** The power of the swell's rise over the lull (1: even in dB; more: steeper at the end). */
+  swellCurve: 1.5,
   /**
-   * The crackle on each glimpse (`sound/crackle.ts`), at the frame's level (rising through the build) times this: at level 1 about 10 dB
-   * under the tear at level 1 (RMS), its bright edge; its clicks' peaks (0.84 of full scale in its samples) taken down with it, so a
-   * glimpse's tear and crackle together stay near the burst's ceiling.
+   * The crackle on each glimpse (`sound/crackle.ts`), at the frame's level (rising through the build) times this: at level 1 about 7 dB
+   * under the tear at level 1 (RMS), its bright edge, peaking at about -16.5 dBFS (its clicks); a glimpse's pair is levelled under
+   * `burst` from about level 0.55 up (at level 1, 5.4 dB).
    */
-  crackle: -6,
+  crackle: -15,
   /**
    * The most the scare's one-shots (the tears and the crackles) started in one screen frame may reach together, peak on peak (dBFS at
    * full volume): those of one frame, or of every frame a screen frame passed (one of each name, `player.ts`), levelled together under
-   * it. So a batch of passed frames can never reach over a single loud frame.
+   * it. 12 dB or more under the finish's peak (the hit and the roar), so the build's ticks are never as loud as the sting, and no batch
+   * of passed frames can reach over one loud frame.
    */
-  burst: -3,
+  burst: -16,
   /**
-   * The roar on the sting (`sound/roar.ts`, on the master beside the hit), at the finish's frame's level times this: 3 dB under its
-   * samples (about -17.7 dBFS RMS over its second, over the hit's first second and the catch's chord as the strike plays it), so the
+   * The roar on the sting (`sound/roar.ts`, on the master beside the hit), at the finish's frame's level times this: 4 dB under its
+   * samples (about -18 dBFS RMS over its second, held flat, over the hit's first second, -21.6, and the catch's chord, -19.3), so the
    * second of the finish is the scene's loudest. The master has no limiter (the engine's limiter is the world's alone), so the sting is
    * held under -1 dBFS by its levels and by the clear (`stingClear`): see `hitUnderRoar`.
    */
-  roar: -3,
+  roar: -4,
   /**
    * Where the finish plays, the hit is this much under its own level (dB), so the hit and the roar together, sample by sample, peak at
-   * about -1.8 dBFS at 48 kHz (-2.7 at 44.1 kHz), and with all that the cleared scene can still hold at the sting, at or under -1 dBFS.
+   * about -1.8 dBFS at 48 kHz (-3.2 at 44.1 kHz), and with all that the cleared scene can still hold at the sting, at or under -1 dBFS.
    */
-  hitUnderRoar: -1.5,
+  hitUnderRoar: -2,
   /**
    * The bus's whole scene (the scene's own sounds, the motif's top chord, the rain) taken down over this (s) before the sting, timed
    * from the catch on the audio clock, so nothing of it is under the hit and the roar; the hit and the roar never start before it is done.
@@ -225,9 +229,9 @@ const STRIKE = CATCH_STRIKE_MS / 1000;
 /**
  * The swell's level (a gain) at `t` seconds of play into the lull, the catch having come at `caught` seconds of it (null before).
  *
- * - Nothing before `swellFrom`; from there its level in dB rises from `swellFloor` along a square (steepest at the end) that would reach
+ * - Nothing before `swellFrom`; from there its level in dB rises from `swellFloor` along u^`swellCurve` (steepest at the end) to reach
  *   `swellPeak` at the end of a full lull's strike (`catchWait` + the strike's 350 ms).
- * - When the catch comes, the strike takes it the rest of the way to `swellPeak` in its 350 ms, along u(1 + u)/2 (steeper as it goes),
+ * - When the catch comes, the strike takes it the rest of the way to `swellPeak` in its 350 ms, along u(2 + u)/3 (steeper as it goes),
  *   whenever the catch comes; one before `swellFrom` begins it there, and it is the
  *   strike's rise alone. It holds at its peak until the sting cuts it.
  * - It comes in from silence over `swellIn` from wherever it begins, so it starts with no edge.
@@ -240,7 +244,7 @@ export function swellLevel(t: number, caught: number | null, mix: ColdMix): numb
   else {
     const from = lullDb(caught, mix);
     const v = Math.min(1, Math.max(0, (t - caught) / STRIKE));
-    level = from + (mix.swellPeak - from) * ((v * (1 + v)) / 2);
+    level = from + (mix.swellPeak - from) * ((v * (2 + v)) / 3);
   }
   return Math.min(1, (t - start) / mix.swellIn) * dbGain(level);
 }
@@ -249,7 +253,7 @@ export function swellLevel(t: number, caught: number | null, mix: ColdMix): numb
 function lullDb(x: number, mix: ColdMix): number {
   const span = Math.max(LEAST_TIME, LULL_LONGEST + STRIKE - mix.swellFrom);
   const u = Math.min(1, Math.max(0, (x - mix.swellFrom) / span));
-  return mix.swellFloor + (mix.swellPeak - mix.swellFloor) * u * u;
+  return mix.swellFloor + (mix.swellPeak - mix.swellFloor) * Math.pow(u, mix.swellCurve);
 }
 
 /** A time the frame loop divides by or schedules with is never under this (s). */
@@ -270,7 +274,7 @@ const BOUNDS: Readonly<Record<keyof ColdMix, Bound>> = {
   gutter: LEVEL, gutterNear: METRES, gutterGone: METRES,
   riser: LEVEL, hit: LEVEL, tear: LEVEL,
   swellFrom: [0, 60], swellIn: TIME, swellFloor: LEVEL, swellPeak: LEVEL, crackle: LEVEL, roar: LEVEL, calmDrop: CUT_ONLY, duck: CUT_ONLY,
-  duckEdge: TIME, roarEdge: TIME, hitUnderRoar: CUT_ONLY, stingClear: [LEAST_TIME, 0.05], burst: CUT_ONLY,
+  duckEdge: TIME, roarEdge: TIME, hitUnderRoar: CUT_ONLY, stingClear: [LEAST_TIME, 0.05], burst: CUT_ONLY, swellCurve: [1, 4],
   motifOmen: CUT_ONLY, motifA0: CUT_ONLY, motifA1: CUT_ONLY, motifA2: CUT_ONLY, motifA3: CUT_ONLY, motifA4: CUT_ONLY, motifCatch: CUT_ONLY, motifFall: CUT_ONLY,
   worldShare: [0.01, 1], worldLowpassHz: HZ,
   lullDrop: LEVEL, lullFade: TIME, cut: TIME, hold: TIME, fallAfter: TIME, fallFade: TIME,

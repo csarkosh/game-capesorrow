@@ -9,9 +9,8 @@
  * - **The grit**: noise between `GRIT_FROM` and `GRIT_TO` Hz, gated by the same pulse: the rasp at its edge.
  * - The sum driven into tanh (`DRIVE`) so it is heavy, and low-passed at `TOP_HZ`.
  * - **Its shape**: its own level levelled out (followed at `LEVEL_HZ`, slow beside the growl), then up within `ATTACK` (a jump, not a
- *   swell), held the whole length, loudest in its middle (`HOLD` at its ends, 1 in the middle), and gone to exact silence over its last
- *   `END` seconds, so it is dead at its own end even where the frame that cuts it
- *   lands late.
+ *   swell), held flat the whole length (a sustained body: the hit is the strike, and the finish's last run is as loud as its first), and
+ *   gone to exact silence over its last `END` seconds, so it is dead at its own end even where the frame that cuts it lands late.
  *
  * Each ear its own grit, the body shared, so it is wide but centred. The same samples every time for a seed.
  */
@@ -31,7 +30,7 @@ const GROWL_HZ = 31, GROWL_SWAY = 0.25, SWAY_HZ = 6, GROWL_FLOOR = 0.3;
 /** The grit: its band (Hz), its noise's grid (Hz) and its level against the body. */
 const GRIT_FROM = 300, GRIT_TO = 2200, GRIT_GRID_HZ = 24_000, GRIT_LEVEL = 0.35;
 /** The drive, the low-pass over it all (Hz), the attack (s), the level at its ends against its middle, the end's fade (s), and the whole. */
-const DRIVE = 2.6, TOP_HZ = 3000, ATTACK = 0.006, HOLD = 0.8, END = 0.005, GAIN = 0.2;
+const DRIVE = 2.6, TOP_HZ = 3000, ATTACK = 0.006, END = 0.005, GAIN = 0.2;
 /** How quickly the levelling follows the sound's own level (Hz): slow beside the growl, so the growl stays and the partials' beating goes. */
 const LEVEL_HZ = 5;
 const ROAR_SEED = 0x70a2_c0de;
@@ -89,7 +88,7 @@ export function renderRoar(rate: number, seed = 0): Stereo {
   for (let i = n - 1; i >= 0; i--) level[i] = z += a * ((level[i] as number) - z);
   for (let i = 0; i < n; i++) {
     const t = i / rate;
-    const shape = clamp(t / ATTACK, 0, 1) * (HOLD + (1 - HOLD) * Math.sin((Math.PI * t) / ROAR_LENGTH));
+    const shape = clamp(t / ATTACK, 0, 1);
     const g = shape / Math.sqrt(Math.max(level[i] as number, 1e-6));
     left[i] = (left[i] as number) * g;
     right[i] = (right[i] as number) * g;

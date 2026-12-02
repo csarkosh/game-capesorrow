@@ -180,6 +180,8 @@ describe("the scare's numbers in the mix", () => {
     expect(COLD_MIX.swellPeak - COLD_MIX.swellFloor).toBeGreaterThanOrEqual(18);
     expect(COLD_MIX.swellPeak - COLD_MIX.swellFloor).toBeLessThanOrEqual(22);
     expect(COLD_MIX.swellFrom).toBe(2);
+    // A true swell: 20 dB or more from under the lull's rain.
+    expect(COLD_MIX.swellPeak - COLD_MIX.swellFloor).toBeGreaterThanOrEqual(20);
     expect(COLD_MIX.duck).toBeLessThanOrEqual(-20);
     expect(COLD_MIX.calmDrop).toBe(-6);
     // Each edge within 5 ms.
@@ -217,7 +219,9 @@ describe("the swell's level, from the lull's clock", () => {
     const slopes = [2250, 2750, 3250, 3750].map((ms) => dbAt(ms + 250) - dbAt(ms));
     for (let k = 1; k < slopes.length; k++) expect(slopes[k]!).toBeGreaterThan(slopes[k - 1]!);
     expect((dbAt(c.length - 1) - dbAt(c.length - 101)) * 10).toBeGreaterThan(slopes.at(-1)! * 4);
-    expect(dbAt(c.length - 1) - dbAt(2000 + Math.round(COLD_MIX.swellIn * 1000))).toBeGreaterThan(COLD_MIX.swellPeak - COLD_MIX.swellFloor - 0.5);
+    // From within a decibel of its floor, as its fade ends, to its peak.
+    expect(dbAt(2000 + Math.round(COLD_MIX.swellIn * 1000))).toBeLessThan(COLD_MIX.swellFloor + 1);
+    expect(dbAt(c.length - 1)).toBeCloseTo(COLD_MIX.swellPeak, 9);
     // No step of a millisecond moves it by more than 1 % of its peak: no click.
     for (let i = 1; i < c.length; i++) expect(Math.abs(c[i]! - c[i - 1]!), `${i} ms`).toBeLessThan(0.01 * peak);
   });

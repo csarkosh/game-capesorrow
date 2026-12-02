@@ -18,8 +18,8 @@
  *   so a sound on a ducked frame is under the duck from its start.
  * - **Below thirty frames a second** (or with a frame late), the score frames the clock passes between two screen frames are not lost:
  *   their sounds are played, in order, a name once a screen frame at the loudest of its levels (so copies of a sound never add; at
- *   most `MOST_SOUNDS` names), a passed frame's duck is carried to the screen frame that passed it (its hole is heard, one screen frame
- *   long, and its sounds under it), and a skipped black or red frame is shown in place of a plainer one it would have landed on, so a
+ *   most `MOST_SOUNDS` names), a passed frame's duck is carried to the screen frame that passed it (told for one score frame, a thirtieth of a
+ *   second, from that screen frame: the scene holds it on its own clock, and on until the sounds started in it end), and a skipped black or red frame is shown in place of a plainer one it would have landed on, so a
  *   flicker stays a flicker and a single black frame is seen (`frame`).
  * - **A section only expected** shows only its frames before the expected time; its frame 0 comes with its event. An anchor first
  *   hears the frames passed since the last screen frame (under the old anchors), so none of their sounds is lost to the hand-off; as
@@ -144,8 +144,13 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
     ducked = share;
     duckUntil = until;
     if (share === 1) deps.duck?.(1);
-    else deps.duck?.(share, until - t);
+    else {
+      everDucked = true;
+      deps.duck?.(share, until - t);
+    }
   };
+  /** Whether a duck has been told since the scene's sound was last given back by `release`. */
+  let everDucked = false;
   let traceFn: ((frame: ScareTrace) => void) | null = null;
   /** The gain held and its level (none: null). */
   let heldGain: string | null = null;
@@ -449,7 +454,11 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
       return null;
     },
     release() {
-      duckTo(1);
+      // Whole at once (`holdFor` 0): a way out gives the bus back, whatever a hole still holds for its sounds.
+      if (everDucked) deps.duck?.(1, 0);
+      everDucked = false;
+      ducked = 1;
+      duckUntil = 0;
       gainTo(null, 0);
     },
     get calm() {

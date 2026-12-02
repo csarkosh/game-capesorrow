@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { COLD_MIX, dbGain } from "../../../src/game/coldOpen/coldMix.js";
 import { renderHit } from "../../../src/game/coldOpen/sound/sting.js";
+import { renderRoar } from "../../../src/game/coldOpen/sound/roar.js";
 import { TEAR_HZ, TEAR_LENGTH, renderTear } from "../../../src/game/coldOpen/sound/tear.js";
 import { bandShare, db, envelope, hashOf, mono, peakOf, rmsOf, spectrumOf, type Samples } from "./measure.js";
 
@@ -56,13 +57,17 @@ describe("the tear", () => {
     expect(hashOf(renderTear(RATE, 3))).not.toBe(hashOf(renderTear(RATE)));
   });
 
-  it("is mixed so the loudest (level 1) is about 6 dB under the hit", () => {
+  it("is mixed so the loudest (level 1) is at least 12 dB under the finish's hit and roar (peak), and heard over the lull's rain", () => {
+    // The finish's peak: the hit (under the roar) and the roar together, sample by sample (-1.8 dBFS at 48 kHz).
+    const hit = renderHit(RATE), roar = renderRoar(RATE);
+    let finish = 0;
+    for (let i = 0; i < hit.left.length; i++) {
+      for (const [a, b] of [[hit.left, roar.left], [hit.right, roar.right]] as const) finish = Math.max(finish, Math.abs((a[i] as number) * dbGain(COLD_MIX.hit + COLD_MIX.hitUnderRoar) + (b[i] ?? 0) * dbGain(COLD_MIX.roar)));
+    }
     const tear = renderTear(RATE);
-    const hit = renderHit(RATE);
-    const n = tear.left.length;
-    const loudestTear = rmsOf(tear) * dbGain(COLD_MIX.tear);
-    const hitAtItsLoudest = loudestWindow(hit, n) * dbGain(COLD_MIX.hit);
-    expect(db(loudestTear / hitAtItsLoudest)).toBeGreaterThan(-7);
-    expect(db(loudestTear / hitAtItsLoudest)).toBeLessThan(-5);
+    expect(db((peakOf(tear) * dbGain(COLD_MIX.tear)) / finish)).toBeLessThanOrEqual(-12);
+    // Its RMS over its length over the lull's rain (-38.4 dBFS RMS in the scene's mix).
+    expect(db(rmsOf(tear) * dbGain(COLD_MIX.tear))).toBeGreaterThan(-38.4);
+    void loudestWindow;
   });
 });

@@ -42,9 +42,11 @@
  *     on the scene's own bus, as its frame comes (none after the sting); those one screen frame starts together are levelled so their
  *     peaks' sum stays under the mix's `burst` (the player plays a name once a screen frame, so a batch of passed frames is no louder);
  *   - its duck, `coldDuck`: the bus's whole scene held at a share, never deeper than the mix's `duck`, its edges eased over `duckEdge`,
- *     and given back whole at the end of its frames on the audio clock (so a stall can never hold a hole), and on every way out (never
- *     after the sting, whose cut takes the bus away); a sound asked for on a held frame starts once the edge is down, so it is under the
- *     hole from its first sample. The duck and the clear write the engine's own `scene` gain, which only `fadeWorld` otherwise writes,
+ *     and given back whole on the audio clock at the end of its frames or of the sounds started in it, whichever is later (so a stall
+ *     can never hold a hole, and a warning's 45 ms tear is under its hole to its last sample), and on every way out (never after the
+ *     sting, whose cut takes the bus away); a sound asked for on a held frame starts once the edge is down, so it is under the hole from
+ *     its first sample. A give-back that would come within two edges of the clear before the sting, or after it, is not written: the
+ *     clear is the give-back, and nothing raises the scene once the clear has begun. The duck and the clear write the engine's own `scene` gain, which only `fadeWorld` otherwise writes,
  *     and only from the sting on, after which neither does: a coupling to the engine's bus that its contract does not promise;
  *   - **the swell** (`coldSwell`, asked for at the lull where the scare plays its full variant): its drone (`sound/swell.ts`) looped
  *     under the loops' hold from the lull, its level `swellLevel` from its own clock, the audio clock's time while the scene is played
@@ -297,6 +299,9 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
   /** The share the duck holds the bus at (1: whole), and until when on the audio clock. */
   let ducked = 1;
   let duckUntil = Number.POSITIVE_INFINITY;
+  /** Until when the one-shots started under a hole sound (audio clock), and the hole's depth then: the hole holds until they end. */
+  let holeUntil = 0;
+  let holeDepth = 1;
   /** The sting as the catch times it, on the audio clock (null before the catch): the scene is cleared before it. */
   let stingAt: number | null = null;
   /** The peaks of the tear's and the crackle's samples, for the burst's ceiling. */
@@ -623,7 +628,8 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     if (!playing && !r.held) {
       r.held = true;
       if (r.src !== null) {
-        r.offset += now - r.at;
+        // Never a negative place: a roar whose start is still to come (a sting a little early) is held from its start.
+        r.offset += Math.max(0, now - r.at);
         g.roarHold.gain.setTargetAtTime(0, now, mix.hold);
         r.src.stop(now + HOLD_OUT * mix.hold);
         r.fading = r.src;
@@ -671,17 +677,27 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
       return;
     }
     const edge = mix.duckEdge / EDGE_TAUS;
-    p.setTargetAtTime(Math.max(ducked, dbGain(mix.duck)), now, edge);
-    if (ducked < 1 && duckUntil < clearAt) p.setTargetAtTime(1, Math.max(duckUntil, now + 2 * mix.duckEdge), edge);
+    const ducking = ducked < 1 && now < duckUntil;
+    if (ducking || now < holeUntil) {
+      // The hole: held for its frames and for the sounds started in it, whichever ends later; given back on the audio clock then, but
+      // only where that comes two edges or more before the clear: past it, the clear is the giving back (nothing raises the scene
+      // once the clear has begun).
+      p.setTargetAtTime(Math.max(ducking ? Math.min(ducked, holeDepth) : holeDepth, dbGain(mix.duck)), now, edge);
+      const back = Math.max(ducking ? duckUntil : 0, holeUntil, now + 2 * mix.duckEdge);
+      if (back + 2 * mix.duckEdge <= clearAt) p.setTargetAtTime(1, back, edge);
+    } else p.setTargetAtTime(1, now, edge);
     if (stingAt !== null) p.setTargetAtTime(0, clearAt, clearTau);
   };
   const duckTo = (share: number, now: number, holdFor = Number.POSITIVE_INFINITY): void => {
     ducked = share;
     duckUntil = share < 1 ? now + holdFor : Number.POSITIVE_INFINITY;
+    if (share < 1 && !(now < holeUntil)) holeDepth = share;
     sceneTo(now);
   };
   /** When a one-shot of the scene's own bus starts: now, or once a duck's edge is down where one holds the bus. */
   const startOf = (now: number): number => (ducked < 1 && now < duckUntil ? now + mix.duckEdge : now);
+  /** Whether a hole holds the bus's scene now (its frames, or the sounds started in it). */
+  const holed = (now: number): boolean => (ducked < 1 && now < duckUntil) || now < holeUntil;
   /**
    * A one-shot of the scare's (a tear, a crackle) at `at`: those started at the same moment (one screen frame's) are levelled together
    * so their peaks' sum stays under the mix's `burst`; past `BURST_MOST` of them, no more.
@@ -693,6 +709,13 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     }
     if (burstN >= BURST_MOST) return;
     const src = oneShot(buffer, level, (g as Graph).out, at);
+    // Started under a hole: the hole holds until it ends.
+    const now = (host as SoundHost).ctx.currentTime;
+    if (holed(now)) {
+      if (ducked < 1 && now < duckUntil) holeDepth = Math.min(holeDepth < 1 && now < holeUntil ? holeDepth : 1, ducked);
+      holeUntil = Math.max(holeUntil, at + buffer.length / buffer.sampleRate);
+      sceneTo(now);
+    }
     burstGains[burstN] = src.gainNode;
     burstLevels[burstN] = level;
     burstPeaks[burstN] = level * peak;
@@ -740,6 +763,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
           stopRoar(now);
           if (!ended) {
             stingAt = null;
+            holeUntil = 0;
             duckTo(1, now);
           }
         }
@@ -908,6 +932,8 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
       },
       coldDuck(share, holdFor) {
         if (g === null || host === null || ended) return;
+        // Whole at once (a way out of the scare): no hole held for its sounds either.
+        if (share >= 1 && holdFor === 0) holeUntil = 0;
         duckTo(share, host.ctx.currentTime, holdFor === undefined || !(holdFor > 0) ? Number.POSITIVE_INFINITY : holdFor);
       },
       coldSwell() {
@@ -943,6 +969,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         // The bus's scene whole again: no hole, and no clear for a sting that will not come.
         if (!ended) {
           stingAt = null;
+          holeUntil = 0;
           duckTo(1, now);
         }
         fadeSwell(now);
