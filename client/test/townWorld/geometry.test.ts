@@ -156,6 +156,7 @@ describe("the town's arrays, every batch of three worlds", () => {
   // and 928,773 triangles (from 157, 1,716,007 and 921,643).
   // The same dark under and round every bin, crate, pallet, can, hydrant, sign post and piece of litter, along the fences and where the fire escapes meet
   // their walls moved them to 159 meshes, 1,736,255 vertices and 934,075 triangles: 4 vertices a thing and 4 and more a run of fence, less 3,288 that the poles' rings gave back by sharing their corners.
+  // The public stairs' treads follow the land: 1,736,555 vertices and 934,225 triangles.
   it("has stable counts for world seed 20261121", () => {
     let vertices = 0;
     let triangles = 0;
@@ -166,7 +167,7 @@ describe("the town's arrays, every batch of three worlds", () => {
       if (b.layer === "flat") flat++;
     }
     console.log(`town ${GAME_SEED}: ${townFor(GAME_SEED).length} meshes (${flat} flat), ${vertices} vertices, ${triangles} triangles`);
-    expect({ meshes: townFor(GAME_SEED).length, flat, vertices, triangles }).toEqual({ meshes: 159, flat: 37, vertices: 1736255, triangles: 934075 });
+    expect({ meshes: townFor(GAME_SEED).length, flat, vertices, triangles }).toEqual({ meshes: 159, flat: 37, vertices: 1736555, triangles: 934225 });
   });
 });
 

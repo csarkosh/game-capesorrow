@@ -6,22 +6,34 @@
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import { cloneVec3 } from "@csarkosh/engine/sim/core";
 import type { Forest } from "@csarkosh/engine/sim/forest";
+import type { GroundField } from "@csarkosh/engine/sim/ground";
 import { spiralSpawn } from "@csarkosh/engine/sim/spawnGround";
 import { activeTerrainVariant } from "@csarkosh/engine/sim/terrain";
 import type { Rules, SimState, SimWorld } from "@csarkosh/engine/sim/tick";
 import { carHeld, carHostStep, carMove, constrainByCars, newRide, type CarState, type Rider } from "./sim/car/rules.js";
 import { newCar, walkGround } from "./sim/car/start.js";
+import { footGround } from "./sim/footGround.js";
 import { newInside, type Inside } from "./sim/inside/rooms.js";
 import { insideHeld, insideMove, insideStep } from "./sim/inside/rules.js";
 import { townConstrain } from "./sim/town/solid.js";
+import { constrainSteps } from "./sim/town/steps/field.js";
 import { townStart } from "./sim/town/start.js";
 
 /** A player: what the engine moves, where it is in a car, and where it is by the rooms that can be walked into (`sim/inside/rooms.ts`). */
 export type Walker = Rider & { inside: Inside };
 /** The state: the tick, the players, the two counters every state carries, and the cars. */
 export type WalkState = SimState<Walker> & CarState;
-/** The world: the state, the ground and the forest it is walked on. */
-export type WalkWorld = SimWorld<Walker> & { forest: Forest; state: WalkState };
+/** The world: the state, the ground and the forest it is walked on, and the ground the car drives on, which has no steps. */
+export type WalkWorld = SimWorld<Walker> & { forest: Forest; state: WalkState; carGround: GroundField };
+
+/** Does a thing of the car's with the car's own ground as the world's: a car is not driven up a house's steps. */
+function onCarGround<R>(world: WalkWorld, act: () => R): R {
+  const foot = world.ground;
+  world.ground = world.carGround;
+  const made = act();
+  world.ground = foot;
+  return made;
+}
 
 /**
  * Where the search for a first place to stand begins: the town's start (`townStart`), on the made ground
@@ -45,25 +57,27 @@ export const WALK_RULES: Rules<WalkWorld, Walker> = {
    */
   floatsInWater: true,
   /** A seated player's move is the car's (`sim/car/rules.ts`), one in a room's is the room's (`sim/inside/rules.ts`); a player on foot in the street walks. */
-  move: (world, p, cmd) => carMove(world, p, cmd) || insideMove(world, p, cmd),
-  /** The town's buildings are walls: a hull is moved out of them and slides along them (`sim/town/solid.ts`). */
+  move: (world, p, cmd) => onCarGround(world, () => carMove(world, p, cmd)) || insideMove(world, p, cmd),
+  /** The town's buildings are walls: a hull is moved out of them and slides along them (`sim/town/solid.ts`), after the sides of the steps at their doors (`sim/town/steps/field.ts`). */
   constrain: (world, pos, vel) => {
     constrainByCars(world, pos, vel);
+    constrainSteps(world.forest.seed, world.ground, pos, vel);
     townConstrain(world, pos, vel);
   },
   /** The cars' step, then each player's door. */
   hostStep: (world) => {
-    carHostStep(world);
+    onCarGround(world, () => carHostStep(world));
     for (const p of world.state.players.values()) insideStep(world, p);
   },
 };
 
-/** A world on `forest`: the host's own, or a client's predicted copy. Its ground is the engine's with the streets' trough filled (`streetField.ts`), the harbour's decks and the railroad's trestles laid over it (`sim/town/decks.ts`, `railDeck.ts`), the same on every peer. */
+/** A world on `forest`: the host's own, or a client's predicted copy. Its ground is the engine's with the streets' trough filled (`streetField.ts`), the harbour's decks, the railroad's trestles and the steps at the doors laid over it (`sim/town/decks.ts`, `railDeck.ts`, `steps/field.ts`), the same on every peer. */
 export function createWalkWorld(forest: Forest, authoritative: boolean): WalkWorld {
   return {
     state: { tick: 0, players: new Map(), nextEntityId: 1, rngSeed: forest.seed | 0, cars: [newCar(forest.seed, 1)] },
     boxes: forest.grid,
-    ground: walkGround(forest.seed),
+    ground: footGround(forest.seed),
+    carGround: walkGround(forest.seed),
     forest,
     authoritative,
     waterLevel: activeTerrainVariant().waterLevel ?? null,
