@@ -71,7 +71,7 @@ describe("the cold open's score", () => {
     }
   });
 
-  it("carries a tear on every red frame of the build, its level rising, and on each black warning, and none on the picture's own frames", () => {
+  it("carries a tear on every red frame of the build, its level rising, and none on the picture's own frames; the black warnings are silent", () => {
     const { full } = coldScore();
     const build = part(full, "build");
     const levels: number[] = [];
@@ -87,13 +87,10 @@ describe("the cold open's score", () => {
     for (let i = 1; i < levels.length; i++) expect(levels[i]!).toBeGreaterThan(levels[i - 1]!);
     expect(levels[0]!).toBeGreaterThan(0);
     const finish = part(full, "finish");
-    for (const f of [-10, -6, -3]) {
-      expect(at(finish, f)!.sound).toBe("tear");
-      expect(at(finish, f)!.level).toBeGreaterThanOrEqual(levels.at(-1)!);
-      expect(at(finish, f)!.level).toBeLessThanOrEqual(1);
-    }
-    // Nothing else of the finish makes a sound of its own: the hit is the sting's.
-    for (let f = -2; f <= 30; f++) expect(at(finish, f)?.sound ?? null, `frame ${f}`).toBeNull();
+    // The warnings fall in the silence before the sting: black frames with no sound of their own.
+    for (const f of [-10, -6, -3]) expect([at(finish, f)!.black, at(finish, f)!.sound, at(finish, f)!.sounds], `frame ${f}`).toEqual([true, null, []]);
+    // Nothing of the finish makes a sound of its own: the hit is the sting's.
+    for (let f = -10; f <= 30; f++) expect(at(finish, f)?.sound ?? null, `frame ${f}`).toBeNull();
   });
 
   it("finishes on the sting as its table says: warnings, the clip dark on bright static, black, the cut-up clip, then black held", () => {
@@ -199,10 +196,10 @@ describe("the cold open's score: its sound", () => {
     }
   });
 
-  it("ducks the scene's whole bus to the mix's depth on the three black warnings, and on nothing else", () => {
+  it("ducks the scene's bus on no frame: the silence before the sting is the scene's own, from the catch", () => {
     const finish = part(coldScore().full, "finish");
-    for (const f of [-10, -6, -3]) expect(at(finish, f)!.duck, `${f}`).toBe(0);
-    for (let f = -2; f <= 31; f++) expect(at(finish, f)?.duck ?? -1, `${f}`).toBe(-1);
+    for (let f = -10; f <= 31; f++) expect(at(finish, f)?.duck ?? -1, `${f}`).toBe(-1);
+    for (const l of part(coldScore().full, "build").looks) expect(l?.duck ?? -1).toBe(-1);
     for (const l of coldScore().calm[0]!.looks) expect(l?.duck ?? -1).toBe(-1);
   });
 

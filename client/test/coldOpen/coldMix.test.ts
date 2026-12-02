@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CATCH_STRIKE_MS } from "../../src/game/coldOpen/coldCatch.js";
+import { CATCH_SWELL_MS } from "../../src/game/coldOpen/coldCatch.js";
 import { COLD_MIX, bearingPan, creakCutoff, creakDb, dbGain, gutterLevel, setMix, strideOf, swellLevel, type ColdMix } from "../../src/game/coldOpen/coldMix.js";
 import { DIRECTOR } from "../../src/game/coldOpen/director.js";
 import { createStride, type StepCue } from "../../src/game/coldOpen/coldStride.js";
@@ -198,7 +198,8 @@ describe("the scare's numbers in the mix", () => {
 
 describe("the swell's level, from the lull's clock", () => {
   const peak = dbGain(COLD_MIX.swellPeak);
-  const strike = CATCH_STRIKE_MS / 1000;
+  /** The catch's swell: the low swell's last rise, cut at its end where the silence begins. */
+  const strike = CATCH_SWELL_MS / 1000;
   /** The level each millisecond from 0 to `to` seconds of the lull, the catch at `caught`. */
   const curve = (to: number, caught: number | null): number[] => Array.from({ length: Math.round(to * 1000) + 1 }, (_, i) => swellLevel(i / 1000, caught !== null && i / 1000 >= caught ? caught : null, COLD_MIX));
 

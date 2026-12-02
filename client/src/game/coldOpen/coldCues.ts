@@ -8,7 +8,8 @@
  * - **Each appearance**: as the creature appears, the phrase of that appearance (`a0` to `a4`: higher, louder, the pause shorter each
  *   time); a phrase still sounding from the last appearance is taken away over `APPEARANCE_CUT` first.
  * - **The lull**: silent; whatever of it still sounds goes over `LULL_FADE`.
- * - **The catch**: its top chord, struck as the player turns, and cut by the sting (`cutMotif`'s own quick cut).
+ * - **The catch**: its top chord, struck as the player turns, and cut at the end of the catch's swell (`CATCH_SWELL_MS`), where the
+ *   silence before the sting begins, over the silence's edge (`COLD_MIX.silenceEdge`); the sting cuts whatever is left at once.
  *
  * Every variant it plays is rendered while the scene loads (`MOTIF_PLAYED`, in the scene's render queue: `coldQueue.ts`); one whose beat
  * comes before it is rendered is skipped (where the bus says, `motifReady`), never rendered on the beat. Each plays at the scene's mix's
@@ -20,7 +21,8 @@
  * sting, or, where the scare's finish plays (`coldScare.ts`), a second after its end (the `black` beat), so the fall never comes over it.
  */
 import type { AmbientAudio } from "@csarkosh/engine/game/ambientAudio";
-import { dbGain } from "./coldMix.js";
+import { CATCH_SWELL_MS } from "./coldCatch.js";
+import { COLD_MIX, dbGain } from "./coldMix.js";
 import type { ColdPageAudio } from "./coldPageAudio.js";
 import { coldSoundOf } from "./coldSound.js";
 import type { Beat } from "./director.js";
@@ -69,6 +71,8 @@ export function motifCues(
       case "catch":
         sound.cutMotif(LULL_FADE);
         play("catch");
+        // The chord is the catch's swell's body: cut with it where the silence begins.
+        sound.cutMotif(COLD_MIX.silenceEdge, CATCH_SWELL_MS / 1000);
         return;
       case "sting":
         sound.cutMotif();

@@ -66,8 +66,12 @@ describe("the scene's render queue: the scare's sounds", () => {
     expect(at("scene:swell")).toBeLessThan(at("scene:riser"));
     expect(at("scene:roar")).toBe(at("scene:hit") + 1);
     expect(at("scene:roar")).toBeLessThan(at("motif:catch"));
-    // The scene's own sounds: the walk's, six creaks, the breaths, the tear, the riser and the hit, and the three of the scare.
-    expect(names.filter((n) => n.startsWith("scene:")).length).toBe(15 + 3);
-    expect(COLD_RENDERS.length).toBe(15 + 3 + 7 + 1);
+    // The finish's own after the roar, ahead of the catch: the bright swell, the crack, the air and the shriek.
+    expect(["scene:zip", "scene:crack", "scene:air", "scene:shriek"].map(at)).toEqual([1, 2, 3, 4].map((k) => at("scene:roar") + k));
+    expect(at("scene:shriek")).toBeLessThan(at("motif:catch"));
+    // The scene's own sounds: the walk's, six creaks, the breaths, the tear, the riser and the hit, the three of the scare and the four
+    // of its finish.
+    expect(names.filter((n) => n.startsWith("scene:")).length).toBe(15 + 3 + 4);
+    expect(COLD_RENDERS.length).toBe(15 + 3 + 4 + 7 + 1);
   });
 });

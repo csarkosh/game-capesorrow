@@ -297,7 +297,12 @@ export function createColdOpenSide(
             if (scare?.calm === false) sound?.coldSwell();
           }
           hear(beat);
-          if (beat.kind === "catch") caught.begin();
+          if (beat.kind === "catch") {
+            caught.begin();
+            // The bright swell from the catch to the silence, where the scare plays its full variant (read as its first section starts:
+            // the lull, or the catch's expectation of the sting just now).
+            if (scare?.calm === false) sound?.coldZip();
+          }
         }
       }
       if (sound !== null) {

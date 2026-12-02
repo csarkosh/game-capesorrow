@@ -84,6 +84,40 @@ describe("the motif played in the game", () => {
     expect(ctx.buffers.length).toBe(2);
   });
 
+  it("cuts what plays at a time to come where asked: whole until then, down within the span from it; a sooner cut and the bus's going still reach it", () => {
+    const ctx = new BufferContext();
+    const { host } = hostOn(ctx);
+    const m = motifSound();
+    m.side.unlocked(host);
+    ctx.now = 2;
+    m.api.motif("catch");
+    const source = ctx.of("source")[0]!;
+    const stops: number[] = [];
+    source.stop = (at?: number) => void stops.push(at ?? ctx.now);
+    const gain = ctx.of("gain").find((g) => source.outputs.has(g))!;
+    m.api.cutMotif(0.012, 0.32);
+    expect(gain.gain.target(2.3199)).toBe(1);
+    const cut = gain.gain.calls.at(-1)!;
+    expect([cut.value, cut.at, cut.kind, cut.constant]).toEqual([0, 2.32, "target", 0.012 / 4]);
+    expect(stops).toEqual([2.32 + 0.012]);
+    // Asked again later for the same time or after it: nothing more.
+    m.api.cutMotif(0.012, 0.32);
+    expect(stops.length).toBe(1);
+    // A cut now, before it: it is taken down now, and stopped sooner.
+    ctx.now = 2.1;
+    m.api.cutMotif();
+    expect(gain.gain.calls.filter((c) => c.at > 2.1 + 1e-9)).toEqual([]);
+    expect(gain.gain.target(2.1)).toBe(0);
+    expect(stops.at(-1)).toBeCloseTo(2.1 + 0.03, 12);
+    // A cut to come, then the bus's going: stopped at once.
+    ctx.now = 3;
+    m.api.motif("catch");
+    const again = ctx.of("source")[1]!;
+    m.api.cutMotif(0.012, 0.32);
+    m.side.disposed();
+    expect(again.stopped).toBeGreaterThanOrEqual(2);
+  });
+
   it("says whether a variant is rendered, without rendering it", () => {
     const m = motifSound();
     expect(m.api.motifReady("a0")).toBe(false);

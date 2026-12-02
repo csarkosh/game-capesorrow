@@ -19,8 +19,11 @@ export type MotifSoundApi = {
   motifReady(variant: MotifVariant): boolean;
   /** Plays a variant once, at `level` (0 to 1) of its own loudness. Inert before the unlock. */
   motif(variant: MotifVariant, level?: number): void;
-  /** Cuts whatever of the motif is playing, within `seconds` (the sting's cut by default). */
-  cutMotif(seconds?: number): void;
+  /**
+   * Cuts whatever of the motif is playing, within `seconds` (the sting's cut by default), from now or `after` seconds from now: a cut to
+   * come holds it whole until then; a sooner cut, or the bus's going, still reaches it.
+   */
+  cutMotif(seconds?: number, after?: number): void;
 };
 
 /** How quickly a cut takes the motif away by default, seconds. */
@@ -29,7 +32,8 @@ export const MOTIF_CUT = 0.03;
 export const motifSound: SoundGame<MotifSoundApi> = () => {
   let host: SoundHost | null = null;
   const buffers = new Map<MotifVariant, AudioBuffer>();
-  const playing: { source: AudioBufferSourceNode; gain: GainNode }[] = [];
+  /** What plays, and when a cut to come has it stopped by (none: no cut asked). */
+  const playing: { source: AudioBufferSourceNode; gain: GainNode; cutBy?: number }[] = [];
 
   const bufferOf = (h: SoundHost, variant: MotifVariant): AudioBuffer => {
     let buffer = buffers.get(variant);
@@ -84,14 +88,22 @@ export const motifSound: SoundGame<MotifSoundApi> = () => {
         playing.push(entry);
         source.start();
       },
-      cutMotif(seconds = MOTIF_CUT) {
+      cutMotif(seconds = MOTIF_CUT, after = 0) {
         if (!host) return;
         const now = host.ctx.currentTime;
+        const at = now + (Number.isFinite(after) ? Math.max(after, 0) : 0);
         const span = Math.max(seconds, 0.005);
         for (const entry of [...playing]) {
-          entry.gain.gain.cancelScheduledValues(now);
-          entry.gain.gain.setTargetAtTime(0, now, span / 4);
-          entry.source.stop(now + span);
+          // Already cut by then: nothing to add.
+          if (entry.cutBy !== undefined && entry.cutBy <= at + span) continue;
+          entry.gain.gain.cancelScheduledValues(at);
+          entry.gain.gain.setTargetAtTime(0, at, span / 4);
+          entry.source.stop(at + span);
+          // A cut to come: kept on the list, so a sooner cut or the bus's going still reaches it (its source is let go as it ends).
+          if (at > now) {
+            entry.cutBy = at + span;
+            continue;
+          }
           // Off the list now (a source is stopped once); let go of its nodes when it has.
           playing.splice(playing.indexOf(entry), 1);
           entry.source.onended = () => {

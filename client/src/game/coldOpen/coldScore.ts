@@ -8,8 +8,9 @@
  *   the build's last red frame (`tearLevel`), and each glimpse (a red frame with the clip) a crackle with it at the same level
  *   (`sound/crackle.ts`). The swell under it is the scene's, driven from the lull's clock (`coldSound.ts`). It runs to frame 107 (3.6 s); the lull is at most 4 s, and a catch that comes sooner cuts it
  *   short with the finish.
- * - **The finish** (anchor `sting`, which the catch's strike gives 350 ms of warning of, so its frames from -10 are reached): three black
- *   frames with a tear each before the sting, each holding the scene's whole bus down (`duck` 0: as deep as the mix's duck goes); then the clip drawn dark on bright white static, a frame of it screened on dim static;
+ * - **The finish** (anchor `sting`, which the catch's strike gives 770 ms of warning of, `CATCH_STRIKE_MS`, so its frames from -10 are
+ *   reached): three silent black frames before the sting, which fall in the scene's silence (the last 450 ms before the sting, the
+ *   scene's own, from the catch: `coldSound.ts`); then the clip drawn dark on bright white static, a frame of it screened on dim static;
  *   black; the clip dark on static, cut up and shifted, a frame of it on black; mirrored and screened on dim static; the clip on black
  *   through the mouth's opening; and black held from frame 30, where the scene's own black takes over (the held black and the end are
  *   timed from there: `coldCatch.ts`). The roar (`sound/roar.ts`, started with the hit) is held by a level on every frame of it (`gain`):
@@ -64,7 +65,8 @@ const TORN: ScareState = { tear: true };
 /** The roar held at a level for a frame. */
 const roar = (level: number): Pick<ScareState, "gain"> => ({ gain: { name: "roar", level } });
 const BLACK: ScareState = { black: true, ...roar(0) };
-const WARN: ScareState = { black: true, sound: { name: "tear", level: 1 }, duck: 0 };
+/** A black warning: silent (it falls in the silence before the sting, which is the scene's own: `coldSound.ts`). */
+const WARN: ScareState = { black: true };
 
 /** The 11 run's shifts, by frame of it (shares of the width and height: some tens of pixels of the 1280 frame). */
 const SHIFT: readonly (readonly [number, number])[] = [[0, 0], [0.025, 0], [0, 0], [0, 0], [-0.03, 0.02], [0, 0], [0.02, -0.015]];

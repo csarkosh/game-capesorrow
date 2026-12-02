@@ -16,8 +16,18 @@
  * and one who quits before it does.
  */
 
-/** How long from the catch's beginning (the player's turn) to the sting, ms: the motif's top chord is struck over 0.3 s and cut by it. */
-export const CATCH_STRIKE_MS = 350;
+/**
+ * The catch's swell (ms): from the catch's beginning (the player's turn), the bright swell rises with the riser and the motif's top chord
+ * over the low swell's last rise, and all of it is cut off at its end, where the silence begins.
+ */
+export const CATCH_SWELL_MS = 320;
+/** The silence before the sting (ms): the scene's whole bus held far down, so the sting comes out of nothing. */
+export const CATCH_SILENCE_MS = 450;
+/**
+ * How long from the catch's beginning to the sting (ms): the swell, then the silence. The player is held through it, and the scare's
+ * finish is told it ahead (its black warnings fall in the silence).
+ */
+export const CATCH_STRIKE_MS = CATCH_SWELL_MS + CATCH_SILENCE_MS;
 
 /** How long the screen is held black after the sting (after the scare's finish, where it plays), before the scene ends (ms). */
 export const CATCH_BLACK_MS = 1000;

@@ -1,7 +1,8 @@
 /**
  * The finish's sound as the scene's graph plays it (`coldSound.ts`), from the real instruments and the real mix, at full volume: the hit
- * (at `hit + hitUnderRoar`) and the roar (its pause hold whole) summed into the finish's input, driven by `finishDrive` over the curve's
- * span, through the shaper's curve as a `WaveShaperNode` with no oversampling maps it (Web Audio: the input's place along the curve,
+ * (at `hit + hitUnderRoar`) and the crack (at `crack`) from the sting, the roar (at `roarIn`, its pause hold whole) and, where the full
+ * finish plays, the air and the shriek (at `air` and `shriek`, their holds whole) summed into the finish's input, driven by `finishDrive`
+ * over the curve's span, through the shaper's curve as a `WaveShaperNode` with no oversampling maps it (Web Audio: the input's place along the curve,
  * linear between its points, its ends held beyond them), then the finish's level after the shaper: the roar's course as the score in
  * use has it (`coldScore()`'s finish, full or calm: its held gain frame by frame, and its held look after), times `roar` and the calm
  * variant's drop, each change eased over `roarEdge` as `setTargetAtTime` eases it, from nothing at the sting.
@@ -9,9 +10,13 @@
 import { COLD_MIX, FINISH_SPAN, dbGain, finishCurve, type ColdMix } from "../../src/game/coldOpen/coldMix.js";
 import { COLD_FINISH, coldScore } from "../../src/game/coldOpen/coldScore.js";
 import { EDGE_TAUS } from "../../src/game/coldOpen/coldSound.js";
+import { renderAir } from "../../src/game/coldOpen/sound/air.js";
+import { renderCrack } from "../../src/game/coldOpen/sound/crack.js";
 import { renderRoar } from "../../src/game/coldOpen/sound/roar.js";
+import { renderShriek } from "../../src/game/coldOpen/sound/shriek.js";
 import { renderHit } from "../../src/game/coldOpen/sound/sting.js";
 import { SCARE_FPS, type ScareLook, type ScarePart } from "../../src/game/scare/score.js";
+import { fft } from "./sound/measure.js";
 
 /** The roar's level by frame (0 on, from the sting) of a finish section: its looks' held gain, and its held look's after its end. */
 function courseOf(part: ScarePart): (f: number) => number {
@@ -42,29 +47,38 @@ export type Finish = {
   readonly left: Float32Array;
   readonly right: Float32Array;
   readonly sampleRate: number;
-  /** What went into the shaper (after the drive, before the curve's span), each part alone: the hit's and the roar's. */
+  /** What went into the shaper (after the drive, before the curve's span), each part alone, the left ear's: the hit's, the roar's, and the rest's (the crack, the air and the shriek). */
   readonly hitIn: Float32Array;
   readonly roarIn: Float32Array;
+  readonly layersIn: Float32Array;
   /** The level after the shaper, sample by sample. */
   readonly level: Float32Array;
 };
 
-const renders = new Map<number, { hit: ReturnType<typeof renderHit>; roar: ReturnType<typeof renderRoar> }>();
+type Rendered = { left: Float32Array; right: Float32Array };
+const renders = new Map<number, { hit: Rendered; roar: Rendered; crack: Rendered; air: Rendered; shriek: Rendered }>();
 const rendered = (rate: number) => {
   let r = renders.get(rate);
-  if (!r) renders.set(rate, (r = { hit: renderHit(rate), roar: renderRoar(rate) }));
+  if (!r) renders.set(rate, (r = { hit: renderHit(rate), roar: renderRoar(rate), crack: renderCrack(rate), air: renderAir(rate), shriek: renderShriek(rate) }));
   return r;
 };
+const sample = (s: Rendered, ear: 0 | 1, i: number): number => (i < s.left.length ? ((ear === 0 ? s.left : s.right)[i] as number) : 0);
 
-/** The finish at a rate, as heard at full volume, from the sting (its first sample) to the hit's end. */
-export function finishOf(rate: number, o: { calm?: boolean; mix?: ColdMix } = {}): Finish {
+/**
+ * The finish at a rate, as heard at full volume, from the sting (its first sample) to the hit's end. Under calm the air and the shriek do
+ * not sound, and the whole is `calmDrop` less after the shaper; `layers: false` leaves the air and the shriek out of the full finish too.
+ */
+export function finishOf(rate: number, o: { calm?: boolean; mix?: ColdMix; layers?: boolean } = {}): Finish {
   const mix = o.mix ?? COLD_MIX;
-  const { hit, roar } = rendered(rate);
+  const { hit, roar, crack, air, shriek } = rendered(rate);
   const curve = finishCurve();
   const n = hit.left.length;
-  const left = new Float32Array(n), right = new Float32Array(n), hitIn = new Float32Array(n), roarIn = new Float32Array(n), level = new Float32Array(n);
+  const left = new Float32Array(n), right = new Float32Array(n), hitIn = new Float32Array(n), roarIn = new Float32Array(n), layersIn = new Float32Array(n), level = new Float32Array(n);
   const drive = dbGain(mix.finishDrive);
   const hk = dbGain(mix.hit + mix.hitUnderRoar);
+  const ck = dbGain(mix.crack), rk = dbGain(mix.roarIn);
+  const highs = o.calm !== true && o.layers !== false;
+  const ak = highs ? dbGain(mix.air) : 0, sk = highs ? dbGain(mix.shriek) : 0;
   const course = courseOf(finishOfScore(o.calm === true));
   const k = Math.min(1, dbGain(mix.roar)) * (o.calm === true ? dbGain(mix.calmDrop) : 1);
   const ease = 1 - Math.exp(-1 / (rate * (mix.roarEdge / EDGE_TAUS)));
@@ -73,18 +87,59 @@ export function finishOf(rate: number, o: { calm?: boolean; mix?: ColdMix } = {}
     const f = Math.floor((i / rate) * SCARE_FPS + 1e-9);
     v += (course(f) * k - v) * ease;
     level[i] = v;
-    for (const [out, h, r] of [[left, hit.left, roar.left], [right, hit.right, roar.right]] as const) {
-      const a = (h[i] as number) * hk * drive, b = (i < r.length ? (r[i] as number) : 0) * drive;
-      if (out === left) {
+    for (const ear of [0, 1] as const) {
+      const a = sample(hit, ear, i) * hk * drive, b = sample(roar, ear, i) * rk * drive;
+      const c = (sample(crack, ear, i) * ck + sample(air, ear, i) * ak + sample(shriek, ear, i) * sk) * drive;
+      if (ear === 0) {
         hitIn[i] = a;
         roarIn[i] = b;
+        layersIn[i] = c;
       }
-      out[i] = shapeBy(curve, (a + b) / FINISH_SPAN) * v;
+      (ear === 0 ? left : right)[i] = shapeBy(curve, (a + b + c) / FINISH_SPAN) * v;
     }
   }
-  return { left, right, sampleRate: rate, hitIn, roarIn, level };
+  return { left, right, sampleRate: rate, hitIn, roarIn, layersIn, level };
 }
 
 /** The finish's three runs at full (frames 0 to 4, 11 to 17, 21 to 29), as sample ranges. */
 export const RUNS: readonly (readonly [number, number])[] = [[0, 5], [11, 18], [21, 30]];
 export const frameAt = (f: number, rate: number): number => Math.round((f / SCARE_FPS) * rate);
+
+/** The bands the finish is measured in (Hz): nine, each from the last's end. */
+export const BAND_EDGES: readonly number[] = [0, 60, 120, 250, 500, 1000, 2000, 4000, 8000, 16_000];
+
+/**
+ * A stretch of a stereo sound measured as the target's table measures it: the RMS of its mono sum ((L + R) / 2), its peak, the
+ * correlation of its two ears, and the power of the mono sum in each of `BAND_EDGES`' bands (one Hann window over the whole stretch,
+ * zero-padded), each as dBFS (the band's share of the mono sum's power on its RMS).
+ */
+export function stageOf(s: { left: Float32Array; right: Float32Array; sampleRate: number }, from: number, to: number): { rms: number; peak: number; corr: number; bands: number[] } {
+  const n = to - from;
+  let size = 1;
+  while (size < 2 * n) size *= 2;
+  const re = new Float64Array(size), im = new Float64Array(size);
+  let sum = 0, peak = 0, lr = 0, ll = 0, rr = 0;
+  for (let i = 0; i < n; i++) {
+    const l = s.left[from + i] as number, r = s.right[from + i] as number;
+    const m = 0.5 * (l + r);
+    sum += m * m;
+    peak = Math.max(peak, Math.abs(l), Math.abs(r));
+    lr += l * r;
+    ll += l * l;
+    rr += r * r;
+    re[i] = m * (n > 1 ? 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1)) : 1);
+  }
+  fft(re, im);
+  const binHz = s.sampleRate / size;
+  const power = new Float64Array(size / 2 + 1);
+  let total = 0;
+  for (let k = 0; k <= size / 2; k++) total += power[k] = (re[k] as number) ** 2 + (im[k] as number) ** 2;
+  const rms = 10 * Math.log10(Math.max(sum / n, 1e-30));
+  const bands = BAND_EDGES.slice(1).map((hi, b) => {
+    const lo = BAND_EDGES[b] as number;
+    let p = 0;
+    for (let k = 0; k <= size / 2; k++) if (k * binHz >= lo && k * binHz < hi) p += power[k] as number;
+    return rms + 10 * Math.log10(Math.max(p / total, 1e-30));
+  });
+  return { rms, peak: 20 * Math.log10(Math.max(peak, 1e-15)), corr: lr / Math.sqrt(ll * rr + 1e-30), bands };
+}

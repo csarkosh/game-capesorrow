@@ -103,7 +103,7 @@ describe("the catch (black and a sound, until the clip)", () => {
     expect(c.begun).toBe(true);
     expect(c.dark).toBe(false);
     expect(log).toEqual(["seen", "hold"]);
-    expect(CATCH_STRIKE_MS).toBe(350);
+    expect(CATCH_STRIKE_MS).toBe(320 + 450);
     expect(timers.pending()).toEqual([CATCH_STRIKE_MS]);
     // Once begun, it is not begun again.
     c.begin();

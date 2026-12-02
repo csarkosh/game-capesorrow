@@ -1,8 +1,8 @@
 import { WORLD_OPEN_HZ } from "@csarkosh/engine/game/ambientAudio";
 import { describe, expect, it } from "vitest";
-import { CATCH_STRIKE_MS } from "../../src/game/coldOpen/coldCatch.js";
+import { CATCH_SWELL_MS } from "../../src/game/coldOpen/coldCatch.js";
 import { COLD_MIX, creakCutoff, creakDb, dbGain, gutterLevel } from "../../src/game/coldOpen/coldMix.js";
-import { COLD_JOBS, CREAK_RUNGS, OMEN_CREAK_AT, PAN_LAW, coldSound, coldSoundOf, resumeOnGesture, type ColdFeed } from "../../src/game/coldOpen/coldSound.js";
+import { COLD_JOBS, CREAK_RUNGS, EDGE_TAUS, OMEN_CREAK_AT, PAN_LAW, coldSound, coldSoundOf, resumeOnGesture, type ColdFeed } from "../../src/game/coldOpen/coldSound.js";
 import { renderBreath } from "../../src/game/coldOpen/sound/breath.js";
 import { RISER_LENGTH } from "../../src/game/coldOpen/sound/sting.js";
 import { stepLength } from "../../src/game/coldOpen/sound/steps.js";
@@ -112,8 +112,8 @@ describe("the scene's sound", () => {
     expect(api.coldReady("stepsWalk")).toBe(true);
     for (const job of COLD_JOBS) api.coldPrepare(job);
     // 16 walk + 16 sprint steps, the echo's response, two breaths, the gutter, six creaks, the riser and the hit, and the scare's tear,
-    // crackle, swell and roar.
-    expect(ctx.buffers.length).toBe(16 + 16 + 1 + 2 + 1 + 6 + 2 + 1 + 3);
+    // crackle, swell and roar, and its bright swell, crack, air and shriek.
+    expect(ctx.buffers.length).toBe(16 + 16 + 1 + 2 + 1 + 6 + 2 + 1 + 3 + 4);
     s.side.disposed();
   });
 
@@ -350,14 +350,17 @@ describe("the scene's sound", () => {
     expect(api.coldMix({ worldShare: 4 }).worldShare).toBe(1);
   });
 
-  it("starts the riser with the catch so that it ends on the strike's cut", () => {
+  it("starts the riser with the catch and cuts it at the swell's end, where the silence begins", () => {
     const { ctx, scene, api } = rig();
     ctx.now = 50;
     api.coldBeat({ kind: "catch", why: "turned", x: 0, z: 0 });
     const riser = sources(ctx).find((s) => s.startedAt !== null && !s.loop)!;
     expect(riser).toBeDefined();
-    expect(riser.startedAt! + (riser.buffer as { length: number }).length / 8_000).toBeCloseTo(50 + CATCH_STRIKE_MS / 1000, 3);
-    expect(riser.startedAt! + RISER_LENGTH).toBeCloseTo(50 + CATCH_STRIKE_MS / 1000, 9);
+    expect(riser.startedAt).toBe(50);
+    expect((riser.buffer as { length: number }).length / 8_000).toBeCloseTo(RISER_LENGTH, 3);
+    const level = next(riser, "gain")!;
+    expect(level.gain.calls.map((c) => [c.value, c.at])).toEqual([[0, 50 + CATCH_SWELL_MS / 1000]]);
+    expect(level.gain.calls[0]!.constant! * EDGE_TAUS).toBeLessThanOrEqual(COLD_MIX.silenceEdge + 1e-12);
     expect(reaches(riser, scene)).toBe(true);
   });
 

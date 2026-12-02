@@ -5,7 +5,7 @@
  * `MOCK_LEVELS`); the owner tunes it by ear from a recording, which is changing numbers here, or live through the measuring hook's
  * `mix()` (`coldDebug.ts`), which sets them on the scene's own copy.
  */
-import { CATCH_STRIKE_MS } from "./coldCatch.js";
+import { CATCH_SWELL_MS } from "./coldCatch.js";
 import { DIRECTOR } from "./director.js";
 import type { MotifVariant } from "./motif.js";
 import { stepWeight } from "./sound/steps.js";
@@ -66,7 +66,7 @@ export const COLD_MIX = Object.freeze({
   /** The hit on the cut: its samples' own, the loudest moment of the scene. */
   hit: 0,
   /**
-   * The tear (`sound/tear.ts`) on each red frame of the scare's build and each black warning before the sting, at the frame's own level
+   * The tear (`sound/tear.ts`) on each red frame of the scare's build (the black warnings before the sting are silent), at the frame's own level
    * (0 to 1, rising through the build) times this: at level 1 it peaks at about -16.8 dBFS at full volume, 13 dB or more under the
    * finish's hit and roar together, so the sting is a jump; its RMS (about -28 dBFS over its 45 ms) stands over the lull's rain (-38.4).
    * Over the rain is claimed by peak at every level the build plays (the first flicker, 0.3, peaks 11 dB over the rain's RMS); by RMS
@@ -80,11 +80,11 @@ export const COLD_MIX = Object.freeze({
   /** How long the swell's drone takes to come in from silence at its start (s), so it begins with no edge. */
   swellIn: 0.25,
   /**
-   * The swell's drone (`sound/swell.ts`, its samples about -13.6 dBFS RMS) at its start and at the strike's end (dB): its floor under
+   * The swell's drone (`sound/swell.ts`, its samples about -13.6 dBFS RMS) at its start and at the catch's swell's end (dB): its floor under
    * the lull's rain (about -43.6 dBFS RMS against the rain's -38.4), over it by 3.0 s of the lull; its peak (about -21.6) over the
    * riser, under the catch's top chord, and some 13 dB under the finish's body, the jump; the rise 22 dB, the build's "about 20 dB over the last
-   * seconds", along a power of `swellCurve`, steepest at the end (`swellLevel`). The clear before the sting takes it out of the way of
-   * the hit, so its level is free of the sting's sum (it is a hundredth of itself there).
+   * seconds", along a power of `swellCurve`, steepest at the end (`swellLevel`). It is cut to nothing at the silence before the sting,
+   * so its level is free of the sting's sum.
    */
   swellFloor: -30,
   swellPeak: -8,
@@ -116,27 +116,43 @@ export const COLD_MIX = Object.freeze({
    */
   hitUnderRoar: -12,
   /**
-   * **The finish's body, one number for the ear**: the drive (dB) into the finish's shaper (`finishCurve`), which the hit and the roar
-   * pass through together on the master. The roar's render carries the density (its own saturation and levelling); the shaper holds the
-   * ceiling, capping the hit's transient and taking the roar's highest peaks (they reach about 1.1 of the ceiling, bent by up to 1.5 dB).
-   * At 6.25 the roar's runs measure -7.8, -8.2 and -8.1 dBFS RMS at the page's full volume (-14 at its default 0.5), each run's own
-   * crest about 5.8 to 6.0 dB with its 10 ms block peaks at -2 to -2.3 several times a run, every 60 ms within 1 dB of -8, the finish's
-   * peak -2.0 (a crest of 6.1 dB over its body): the scare it is held to measured -11 RMS in its body, block peaks -1 to -5, a crest of
-   * 6 to 8 dB, 11 dB over what came before it.
-   * **For small turns only**: every target holds from about 6.2 to 6.3. Raised, the finish's crest goes under 6 dB first (6.35), then
-   * the first run's own crest under 5.5 (6.65); lowered, the second run's block peaks reach -2.5 fewer than three times (6.15), then the
-   * second and third runs fall under -8.5 dBFS RMS (5.9). Whatever it is set to, nothing passes the shaper's ceiling
-   * (`FINISH_CEILING_DB`), so the sting's worst case holds.
+   * **The finish's body, one number for the ear**: the drive (dB) into the finish's shaper (`finishCurve`), which the hit, the crack, the
+   * roar, the air and the shriek pass through together on the master. The roar's render carries the density (its own saturation and
+   * levelling), the crack, the air and the shriek the top; the shaper holds the ceiling, capping the transients and taking the highest
+   * peaks. At 6.25, with the layers' levels below, the finish measures against the target (mono RMS, dBFS at the page's full volume):
+   * its runs -9.2, -9.9 and -9.8 (the target's -9.9, -10.2, -10.3), every band from 60 Hz to 16 kHz within 3 dB of the target's, the
+   * ears' correlation 0.70 to 0.75, its peak -1.9. Whatever it is set to, nothing passes the shaper's ceiling (`FINISH_CEILING_DB`), so
+   * the sting's worst case holds; turned, the runs move with it and the table's bands with them.
    */
   finishDrive: 6.25,
   /**
-   * The bus's whole scene (the scene's own sounds, the motif's top chord, the rain) taken down over this (s) before the sting, timed
-   * from the catch on the audio clock, so nothing of it is under the hit and the roar; the hit and the roar never start before it is done.
+   * **The silence before the sting** (`CATCH_SILENCE_MS`, from the end of the catch's swell): the bus's whole scene (the scene's own
+   * sounds and every scare sound, the motif, the rain) held this far under itself (dB: the measured target's 0.012), reached within
+   * `silenceEdge` (s) and held to the sting, so the sting comes out of nothing: with the low swell, the riser, the motif's top chord and
+   * the bright swell cut there, what is left under it measures about -58 dBFS RMS at full volume at most. It may be set deeper, never
+   * shallower than this bound (the sting's worst case: the scene under it and the finish's ceiling held under -1 dBFS).
    */
-  stingClear: 0.01,
+  silence: -38.4,
+  silenceEdge: 0.012,
+  /**
+   * **The bright swell** the catch cuts off (`sound/zip.ts`, from the catch to the silence, right to left), at this (dB of its samples):
+   * peaking about -7.4 dBFS, its 4 to 8 and 8 to 16 kHz bands at the measured target's (-33 and -37 dBFS).
+   */
+  zip: -2,
+  /**
+   * The finish's own layers into its shaper beside the hit and the roar (dB of their samples; anything here is held under the shaper's
+   * ceiling): **the crack** (`sound/crack.ts`) with the hit, and **the air** (`sound/air.ts`) and **the shriek** (`sound/shriek.ts`) with
+   * the roar, cut with it by the finish's course (not under calm). Set together against the measured target: each run within a dB of its
+   * RMS (mono), every band from 60 Hz to 16 kHz within 3 dB, the ears' correlation 0.69 to 0.75.
+   */
+  crack: -4,
+  air: -10.5,
+  shriek: -9,
+  /** The roar into the shaper (dB of its samples): 1.75 under them, so out of the shaper, alone, about 1.5 dB under where it stood. */
+  roarIn: -1.75,
   /** Under reduced motion the finish is this much less (dB), after its shaper (the same sound), for the half second the still is held. */
   calmDrop: -6,
-  /** How far the warnings' duck takes the scene's whole bus down (dB): "near nothing", a little under the 20 dB the finish's silence measured, since each hole is one frame. */
+  /** How far a score's duck takes the scene's whole bus down at most (dB): "near nothing" (the scene's score ducks no frame now: its warnings fall in the silence). */
   duck: -24,
   /** The duck's edges, and the roar's cuts, 99 % there within this (s): no click, and no fade heard. */
   duckEdge: 0.005,
@@ -238,18 +254,22 @@ export function motifLevel(mix: ColdMix, variant: MotifVariant): number {
   return dbGain(mix[MOTIF_KEYS[variant]]);
 }
 
-/** The longest the lull runs before its catch (s), and the strike from the catch to the sting (s): the swell's whole span runs to their sum. */
+/**
+ * The longest the lull runs before its catch (s), and the catch's swell (s: from the catch to the silence, where the low swell is cut):
+ * the swell's whole span runs to their sum.
+ */
 const LULL_LONGEST = DIRECTOR.catchWait;
-const STRIKE = CATCH_STRIKE_MS / 1000;
+const STRIKE = CATCH_SWELL_MS / 1000;
 
 /**
  * The swell's level (a gain) at `t` seconds of play into the lull, the catch having come at `caught` seconds of it (null before).
  *
  * - Nothing before `swellFrom`; from there its level in dB rises from `swellFloor` along u^`swellCurve` (steepest at the end) to reach
- *   `swellPeak` at the end of a full lull's strike (`catchWait` + the strike's 350 ms).
- * - When the catch comes, the strike takes it the rest of the way to `swellPeak` in its 350 ms, along u(2 + u)/3 (steeper as it goes),
+ *   `swellPeak` at the end of a full lull's catch's swell (`catchWait` + `CATCH_SWELL_MS`).
+ * - When the catch comes, its swell takes it the rest of the way to `swellPeak` in its 320 ms, along u(4 + u)/5 (steeper as it goes, in
+ *   dB; no millisecond's step over 1 % of the peak even from the floor),
  *   whenever the catch comes; one before `swellFrom` begins it there, and it is the
- *   strike's rise alone. It holds at its peak until the sting cuts it.
+ *   catch's rise alone. It is at its peak at the silence, where the scene cuts it (`coldSound.ts`).
  * - It comes in from silence over `swellIn` from wherever it begins, so it starts with no edge.
  */
 export function swellLevel(t: number, caught: number | null, mix: ColdMix): number {
@@ -260,12 +280,12 @@ export function swellLevel(t: number, caught: number | null, mix: ColdMix): numb
   else {
     const from = lullDb(caught, mix);
     const v = Math.min(1, Math.max(0, (t - caught) / STRIKE));
-    level = from + (mix.swellPeak - from) * ((v * (2 + v)) / 3);
+    level = from + (mix.swellPeak - from) * ((v * (4 + v)) / 5);
   }
   return Math.min(1, (t - start) / mix.swellIn) * dbGain(level);
 }
 
-/** The swell's lull curve in dB at `x` s into the lull: the floor rising on a square to the peak at a full lull's strike's end. */
+/** The swell's lull curve in dB at `x` s into the lull: the floor rising on a power to the peak at the end of a full lull's catch's swell. */
 function lullDb(x: number, mix: ColdMix): number {
   const span = Math.max(LEAST_TIME, LULL_LONGEST + STRIKE - mix.swellFrom);
   const u = Math.min(1, Math.max(0, (x - mix.swellFrom) / span));
@@ -274,10 +294,12 @@ function lullDb(x: number, mix: ColdMix): number {
 
 /**
  * The finish's shaper's ceiling (dBFS at the page's full volume): the most the hit and the roar together can reach, by construction,
- * whatever `finishDrive`, `hit`, `hitUnderRoar` and the roar's level are set to (after the shaper only levels of at most whole). The
- * sting's worst case is this plus everything of the scene at its loudest under the clear (about 0.085 at 48 kHz, 0.080 at 44.1 kHz,
- * the motif's earlier phrase, a second creak and three more steps and echoes counted in): 0.888 and 0.883 of full scale, under -1 dBFS.
- * The two share 0.003 of headroom at 48 kHz: any level of the scene's mix raised, or a source added at the sting, needs this lowered.
+ * whatever `finishDrive`, `hit`, `hitUnderRoar`, `roarIn`, the crack's, the air's and the shriek's levels are set to (after the shaper
+ * only levels of at most whole). The sting's worst case is this plus everything of the scene that can still sound in the silence, at its
+ * loudest, under the silence's depth (7.05 of full scale at 48 kHz, 6.52 at 44.1 kHz, times 0.012: 0.085 and 0.078; the low swell, the
+ * riser and the motif's top chord are cut to nothing at the silence's start): 0.888 and 0.882 of full scale, under -1 dBFS. The two share
+ * about 0.003 of headroom at 48 kHz: any level of the scene's mix raised, a shallower silence, or a source added at the sting, needs this
+ * lowered.
  */
 export const FINISH_CEILING_DB = -1.9;
 /** The input the finish's curve spans either way (its last point is this, as a share of full scale, times the shaper's input). */
@@ -311,6 +333,13 @@ type Bound = readonly [number, number];
 const TIME: Bound = [LEAST_TIME, 60];
 const LEVEL: Bound = [-60, 12];
 const CUT_ONLY: Bound = [-60, 0];
+/** What goes into the finish's shaper: any level is held under its ceiling. */
+const INTO_SHAPER: Bound = [-60, 24];
+/**
+ * The silence's depth (dB): as deep as wished, never shallower than keeps the sting's worst case under -1 dBFS (the scene under it,
+ * 7.05 of full scale at 48 kHz at its loudest, and the shaper's ceiling: -38.2 dB gives 0.890).
+ */
+const SILENCE: Bound = [-90, -38.2];
 const HZ: Bound = [20, 20_000];
 const METRES: Bound = [0.1, 1000];
 
@@ -323,7 +352,8 @@ const BOUNDS: Readonly<Record<keyof ColdMix, Bound>> = {
   gutter: LEVEL, gutterNear: METRES, gutterGone: METRES,
   riser: LEVEL, hit: LEVEL, tear: LEVEL,
   swellFrom: [0, 60], swellIn: TIME, swellFloor: LEVEL, swellPeak: LEVEL, crackle: LEVEL, roar: CUT_ONLY, finishDrive: [-24, 24], calmDrop: CUT_ONLY, duck: CUT_ONLY,
-  duckEdge: TIME, roarEdge: TIME, hitUnderRoar: CUT_ONLY, stingClear: [LEAST_TIME, 0.05], burst: CUT_ONLY, swellCurve: [1, 4],
+  duckEdge: TIME, roarEdge: TIME, hitUnderRoar: CUT_ONLY, burst: CUT_ONLY, swellCurve: [1, 4],
+  silence: SILENCE, silenceEdge: [LEAST_TIME, 0.05], zip: LEVEL, crack: INTO_SHAPER, air: INTO_SHAPER, shriek: INTO_SHAPER, roarIn: INTO_SHAPER,
   motifOmen: CUT_ONLY, motifA0: CUT_ONLY, motifA1: CUT_ONLY, motifA2: CUT_ONLY, motifA3: CUT_ONLY, motifA4: CUT_ONLY, motifCatch: CUT_ONLY, motifFall: CUT_ONLY,
   worldShare: [0.01, 1], worldLowpassHz: HZ,
   lullDrop: LEVEL, lullFade: TIME, cut: TIME, hold: TIME, fallAfter: TIME, fallFade: TIME,

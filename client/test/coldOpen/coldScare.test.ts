@@ -280,6 +280,7 @@ function fakeHost() {
       coldCrackle: (l: number) => void (sound.includes("end") || sound.push(`crackle ${l}`)),
       coldRoar: (l: number) => void (sound.includes("end") || sound.push(`roar ${l}`)),
       coldSwell: () => void swells.push("swell"),
+      coldZip: () => void swells.push("zip"),
       coldRoarPlan: () => undefined,
     },
   };
@@ -433,7 +434,7 @@ describe("the cold open's side with its scare", () => {
     s.side.dispose();
   });
 
-  it("asks for the swell at the lull where the scare plays its full variant, and says the sting is calm where it plays its calm one", () => {
+  it("asks for the swell at the lull and the bright swell at the catch where the scare plays its full variant, and says the sting is calm where it plays its calm one", () => {
     for (const calm of [false, true]) {
       vi.stubGlobal("matchMedia", () => ({ matches: calm }));
       const time = handTime();
@@ -441,7 +442,10 @@ describe("the cold open's side with its scare", () => {
       const s = sideWith(r.maker, time, { lullAt: 2, catchAt: 60 });
       s.frames(3);
       expect(s.swells, `${calm}`).toEqual(calm ? [] : ["swell"]);
+      while (!s.heard.some((b) => b.kind === "catch")) s.frames(1);
+      expect(s.swells, `${calm}`).toEqual(calm ? [] : ["swell", "zip"]);
       while (!s.heard.some((b) => b.kind === "sting")) s.frames(1);
+      expect(s.swells, `${calm}`).toEqual(calm ? [] : ["swell", "zip"]);
       expect(s.heard.at(-1), `${calm}`).toEqual(calm ? { kind: "sting", finish: true, calm: true } : { kind: "sting", finish: true });
       // The roar held at full on the finish's first frame.
       expect(s.sound, `${calm}`).toContain("roar 1");
@@ -451,6 +455,8 @@ describe("the cold open's side with its scare", () => {
     const time = handTime();
     const none = sideWith(() => null, time, { lullAt: 2, catchAt: 60 });
     none.frames(3);
+    expect(none.swells).toEqual([]);
+    while (!none.heard.some((b) => b.kind === "catch")) none.frames(1);
     expect(none.swells).toEqual([]);
     none.side.dispose();
   });
