@@ -9,7 +9,7 @@
 import { hash01, scaled, type MeshBuilder, type Rgb, type Vec3 } from "./meshBuilder.js";
 import type { Fx, Surface } from "./townSurface.js";
 import { currentMat, isMat, surfaceOn, type MatRef } from "./materials.js";
-import { noteFace, standOff } from "./faceLedger.js";
+import { noteFace, noteStanding, standOff } from "./faceLedger.js";
 import { REVEAL_HEAD, REVEAL_JAMB, REVEAL_SILL } from "./skyShade.js";
 
 export type WallRef = {
@@ -77,6 +77,77 @@ export function wbox(out: MeshBuilder, w: WallRef, s0: number, s1: number, y0: n
   noteFace(w.tx, w.tz, e1[0], e1[2], e1b[0], e1b[2], y0, y1);
   if (!buttStart) side([wat(w, s0, y0, off0), wat(w, s0, y0, off1), wat(w, s0, y1, off1), wat(w, s0, y1, off0)], [-w.tx, 0, -w.tz], scaled(colour, 0.85));
   side([wat(w, s1, y0, off0), wat(w, s1, y0, off1), wat(w, s1, y1, off1), wat(w, s1, y1, off0)], [w.tx, 0, w.tz], scaled(colour, 0.85));
+}
+
+/** A step of the flight up to a door: how high one rises at most, how deep its tread is, the landing's depth at the top, and the most a flight has. */
+export const STEP_RISE = 0.18;
+export const STEP_TREAD = 0.3;
+export const STEP_LANDING = 0.4;
+export const STEP_MOST = 8;
+/** A sill this little over the ground before it is stepped over, as a kerb is: no flight. */
+export const STEP_NONE = 0.22;
+/** How far a flight runs past its door's jambs on either side. */
+export const STEP_WIDER = 0.1;
+/** How far inside its wall's ends a flight stops. */
+export const STEP_END_CLEAR = 0.15;
+const STEP_FACE: Rgb = [0.46, 0.45, 0.42];
+const STEP_TOP: Rgb = [0.5, 0.49, 0.46];
+
+/**
+ * The flight of steps up to a door whose sill stands over the ground before it: a front on a slope keeps its floor level and is entered
+ * from the sidewalk, so the sill can stand a metre and more over it. From `s0` to `s1` along the wall, boxes of concrete standing out of the
+ * wall's foot, each on the one below, the top one a landing level with the sill and the lowest down into the ground wherever its footprint
+ * is lowest (the ground can fall along the wall as well as away from it). As many as the rise needs at `STEP_RISE` each (at least `least`),
+ * and at most `STEP_MOST`. `groundAt(s, off)` is the ground's height `off` metres out from the wall at station `s`. None where the sill
+ * is within `STEP_NONE` of the ground and `least` is 0. Returns how far out the flight reaches (0 where none is laid).
+ */
+export function doorSteps(out: MeshBuilder, w: WallRef, from: number, to: number, sill: number, groundAt: (s: number, off: number) => number, least = 0): number {
+  // Inside the wall's ends, so that the flight's ends never lie in the plane of what stands at the corner: the side wall's own face, the next
+  // building's, a fence run out from the corner along the lot line.
+  const s0 = Math.max(from, STEP_END_CLEAR);
+  const s1 = Math.min(to, w.length - STEP_END_CLEAR);
+  if (s1 - s0 < 0.3) return 0;
+  const along = [s0, (s0 + s1) / 2, s1];
+  const lowest = (off: number): number => Math.min(sill, ...along.map((s) => groundAt(s, off)));
+  const reachOf = (n: number): number => STEP_LANDING + STEP_TREAD * (n - 1);
+  if (sill - lowest(reachOf(1)) < STEP_NONE && least === 0) return 0;
+  // As many steps as the rise to the ground at the flight's outer edge needs: where the ground falls away from the wall, more steps reach
+  // further out, to lower ground, so the count is found by stepping out until it holds.
+  let n = Math.max(1, least);
+  for (let k = 0; k < STEP_MOST; k++) {
+    const want = Math.max(1, least, Math.min(STEP_MOST, Math.round((sill - lowest(reachOf(n))) / STEP_RISE)));
+    if (want <= n) break;
+    n = want;
+  }
+  const foot = lowest(reachOf(n));
+  const each = Math.max(sill - foot, 0.12 * n) / n;
+  const reach = reachOf(n);
+  const under = Math.min(foot, lowest(0.05), lowest(reach / 2)) - 0.1;
+  let below = under;
+  for (let k = 0; k < n; k++) {
+    const top = sill - (n - 1 - k) * each;
+    wbox(out, w, s0, s1, below, top, 0, STEP_LANDING + STEP_TREAD * (n - 1 - k), STEP_FACE, STEP_TOP, false, "concrete");
+    below = top;
+  }
+  // Its footprint is taken: nothing kept at the wall's foot (a stack of crates, a bin) is laid on it (`buildingAttach.ts`).
+  const r = reach / 2 + 0.05;
+  for (let s = s0 + r * 0.5; s < s1 + r * 0.5; s += r) {
+    const p = wat(w, Math.min(s, s1), 0, reach / 2);
+    noteStanding(p[0], p[2], r);
+  }
+  return reach;
+}
+
+/** The stations `[s0, s1]` of what stands before doors on one wall, joined where two meet or overlap, in order along it: one flight for two doors side by side. */
+export function joinSpans(spans: readonly (readonly [number, number])[]): [number, number][] {
+  const sorted = [...spans].sort((p, q) => p[0] - q[0]);
+  const joined: [number, number][] = [];
+  for (const [a, b] of sorted) {
+    const last = joined[joined.length - 1];
+    if (last !== undefined && a <= last[1] + 0.05) last[1] = Math.max(last[1], b);
+    else joined.push([a, b]);
+  }
+  return joined;
 }
 
 /** A hole in a wall: between two stations and two heights. Holes of one wall never overlap (`cutWall` drops the later of two that do). */

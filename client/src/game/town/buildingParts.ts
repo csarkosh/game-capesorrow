@@ -642,7 +642,11 @@ function kindParts(i: PartsIn, full: boolean, role: LandmarkRole | null): void {
         const s = w.length / 2;
         const top = i.frontFloorY + Math.min(3.4, i.wallTop - i.frontFloorY - 0.4);
         wbox(out, w, s - 2.0, s + 2.0, top, top + 0.3, 0, 1.6, [0.5, 0.48, 0.44], [0.55, 0.53, 0.5], true, "concrete", true);
-        for (const sg of [-1.7, 1.7]) wbox(out, w, s + sg - 0.15, s + sg + 0.15, i.frontFloorY, top, 1.3, 1.6, [0.52, 0.5, 0.46], [0.52, 0.5, 0.46], undefined, "concrete");
+        // Each column stands on the ground at its own foot, which on a slope is below the door's sill and lower at one column than the other.
+        for (const sg of [-1.7, 1.7]) {
+          const foot = Math.min(i.frontFloorY, ...[s + sg - 0.15, s + sg + 0.15].flatMap((t) => [1.3, 1.6].map((off) => i.g.heightAt(w.ax + w.tx * t + w.nx * off, w.az + w.tz * t + w.nz * off)))) - 0.1;
+          wbox(out, w, s + sg - 0.15, s + sg + 0.15, foot, top, 1.3, 1.6, [0.52, 0.5, 0.46], [0.52, 0.5, 0.46], undefined, "concrete");
+        }
       }
       break;
     case "warehouse":
