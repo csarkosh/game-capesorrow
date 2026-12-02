@@ -632,6 +632,12 @@ export const POOL_GAIN = 1.5;
 export const POOL_FALLOFF = 2.3;
 /** The share of a pool's width, from its middle, over which it is as bright as at the glass. */
 export const POOL_PLATEAU = 0.3;
+/**
+ * The pool's lift over its first metre from the wall: the dark at a wall's foot (`footShade.ts`, 1.1 m out) is laid over the pool in the same layer and would dim the pool's brightest part,
+ * so the pool's own light is raised by up to this share at the wall, falling by the square to nothing `POOL_FOOT_REACH` metres out (the sheet's size float carries its depth in metres).
+ */
+export const POOL_FOOT = 0.5;
+export const POOL_FOOT_REACH = 1.1;
 export const WASH_ALPHA = 0.4;
 export const WASH_GAIN = 1.3;
 export const WASH_FALLOFF = 1.2;
@@ -656,7 +662,8 @@ function poolCode(): string {
     "let pq=vec2<f32>(input.uv.x*2.0-1.0,input.uv.y);",
     `let pa=max(abs(pq.x)-${f(POOL_PLATEAU)},0.0)/${f(1 - POOL_PLATEAU)};let pr=clamp(length(vec2<f32>(pa,pq.y)),0.0,1.0);`,
     `let pk=pow(1.0-smoothstep(0.0,1.0,pr),${f(POOL_FALLOFF)})*hsh*(1.0-material.townDay)*(0.93+0.14*townValue(vec3<f32>(input.worldPos.x*16.0,0.0,input.worldPos.z*16.0)));`,
-    `townGlowC=input.${TOWN_TINT_VARYING}.rgb*(pk*${f(POOL_GAIN)});townGlassC=vec3<f32>(0.0,0.0,0.0);townGlassA=1.0;alpha=pk*${f(POOL_ALPHA)};`,
+    `let pf=1.0+${f(POOL_FOOT)}*pow(1.0-clamp(input.${TOWN_WEAR_VARYING}.x*pq.y/${f(POOL_FOOT_REACH)},0.0,1.0),2.0);`,
+    `townGlowC=input.${TOWN_TINT_VARYING}.rgb*(pk*${f(POOL_GAIN)}*pf);townGlassC=vec3<f32>(0.0,0.0,0.0);townGlassA=1.0;alpha=pk*${f(POOL_ALPHA)};`,
   ].join("");
 }
 function washCode(): string {

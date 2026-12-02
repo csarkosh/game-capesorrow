@@ -282,6 +282,29 @@ describe("a shop's spill", () => {
     expect(sheets).toBeGreaterThanOrEqual(pools.length * 4);
     for (const c of want) expect(seen.has(c), `${c}`).toBe(true);
   });
+
+  it("is laid before the dark at the walls' feet, the steps and the vehicles in every shade batch, so that their dark falls over a pool's light, and carries its depth in its size float", () => {
+    let batches = 0;
+    for (const batch of town()) {
+      if (batch.layer !== "shade") continue;
+      const a = batch.arrays;
+      let lastPool = -1;
+      let firstDark = Infinity;
+      for (let k = 0; k < a.indices.length; k += 3) {
+        const v = a.indices[k] as number;
+        const seed = a.surface[v * SURFACE_FLOATS + 2] as number;
+        if (seed === POOL_SEED) {
+          lastPool = k;
+          // The pool's depth, in metres, rides in the float a pane keeps the width of its size in: the shader lifts the pool's first metre by it.
+          expect(a.surface[v * SURFACE_FLOATS + 8] as number).toBeGreaterThan(PAST_CURB);
+        } else if (seed > 2.5 && seed < 3.5 && k < firstDark) firstDark = k;
+      }
+      if (lastPool < 0) continue;
+      batches++;
+      expect(lastPool, "a pool's triangle is laid after a dark's").toBeLessThan(firstDark);
+    }
+    expect(batches).toBeGreaterThan(5);
+  });
 });
 
 describe("the festoons", () => {

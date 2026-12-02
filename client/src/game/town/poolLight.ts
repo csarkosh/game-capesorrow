@@ -155,7 +155,7 @@ export function poolGeometry(g: TownGround, shade: Sink, detail: Detail = "full"
     }
     // The corners' own coordinates (across, 0 to 1; out from the wall, 0 to 1) are the sheet's UV, which the pixel's falloff is worked out from.
     // The colour rides in the tint; the sheet's own colour is black, so that what the pixel adds is the glow alone.
-    m.sheet(points, uvs, tris, up, [0, 0, 0], { clear: 0.5, seed: POOL_SEED, tilt: [p.code, 0], tint: [p.r, p.g, p.b] });
+    m.sheet(points, uvs, tris, up, [0, 0, 0], { clear: 0.5, seed: POOL_SEED, tilt: [p.code, 0], tint: [p.r, p.g, p.b], size: [p.depth, 0] });
   }
 }
 
