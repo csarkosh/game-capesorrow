@@ -1391,7 +1391,8 @@ the same town. The code is `client/src/game/coldOpen/`.
   blended pipeline tests depth and does not write it), so a wall, a fence or a post between it and the eye hides it; near
   the porch the card, a metre out from the wall, never reaches the wall behind it. They read
   the stage the director writes, one record for the game's life. Play's renderer part has none of them.
-- **The beats heard** (`coldCues.ts`): every beat (the omen, each appearance, the lull, the catch, and the catch's sting) is
+- **The beats heard** (`coldCues.ts`): every beat (the omen, each appearance, the lull, the catch, the catch's sting, which
+  says whether the scare's finish plays from it, and, only where it played, the `black` at the finish's end) is
   handed to the scene's listeners. The motif's cues are one: the omen softly, each appearance its own phrase (`a0` to `a4`,
   the last one's taken away under it), silence in the lull, the top chord struck at the catch and cut by the sting, each at
   the scene's mix's level for it and skipped where it is not yet rendered. The scene's own sounds are the other
@@ -1420,7 +1421,7 @@ the same town. The code is `client/src/game/coldOpen/`.
   - **Rendering.** Every buffer the scene plays is rendered once at its context's rate while the scene loads, one job a
     frame from the first frame, from one queue (`COLD_RENDERS`): the street's echo, the steps at the walk's and the
     sprint's weight, the settled breath, the gutter, the omen's creak, the motif's omen, the frightened breath, then each
-    appearance's creak before its phrase, the riser and the hit, the catch's chord, and the title card's fall. A sound
+    appearance's creak before its phrase, the scare's tear, the riser and the hit, the catch's chord, and the title card's fall. A sound
     whose samples are not ready when its beat comes is skipped, never rendered on the beat.
   - **Steps** from the player's own movement (`coldStride.ts`): a step each time the ground covered passes the stride
     (1.25 m at the walk's speed to 1.45 m at a sprint's, by the speed), the feet in turn, never the same variant twice
@@ -1449,23 +1450,32 @@ the same town. The code is `client/src/game/coldOpen/`.
     hit at once on the bus's master; the scene's own bus down and every source of it stopped within 30 ms; and the world
     taken out with the black (`fadeWorld`, which takes the scene's gain and so the rain, the wind and the motif's chord,
     and not the master the hit is on).
+  - **The scare's sounds** (see "The scare"): its table of sounds is the **tear** (`sound/tear.ts`: 45 ms of noise twice
+    low-passed at 1.4 kHz, struck at full on its first sample and dying on a straight line to exact silence), played on the
+    scene's own bus by `coldTear` at a state's level times the mix's `tear` (0 dB: at level 1 about 6 dB under the hit, their
+    RMS against the hit's loudest 45 ms), as the state's frame comes; and its **duck**, `coldDuck`, the scene's own bus held
+    at a state's share at once and given back whole on the next frame without one (no cue uses it yet). Neither does anything
+    after the sting, whose cut takes the bus away.
   - **Paused** (the controls let go), and under the opening's cover, nothing is triggered and the loops are held down
     within 100 ms; they come back with play.
   - **The title card's fall** plays on the page's own audio (`coldPageAudio.ts`, made with the page): the session's bus is
     closed as the scene's session goes, and the detective's is not unlocked until a click in it. The page's context is
-    opened at the scene's unlock, and waits suspended once the fall is rendered while nothing is owed; on the sting the fall
-    is started a second on, on its own clock, under the page's volume (the engine's default, which every session starts at)
+    opened at the scene's unlock, and waits suspended once the fall is rendered while nothing is owed; on the sting (or, where
+    the scare's finish plays, on the `black` at its end) the fall is started a second on, on its own clock, under the page's volume (the engine's default, which every session starts at)
     and mute (read where the shell keeps it, while the fall is owed); as the card goes (`handOff.ts`'s `going`) it fades out
     over half a second, so it is never heard under the detective's play. A scene played again on the same page has its fall
     too. The mix's motif numbers are cuts only: the motif is the reference the rest is mixed under.
   - **The mix** is one record of named numbers (`COLD_MIX`, `coldMix.ts`), each with its reason, from the two-minute mock
     the instruments were first mixed at: tuning by ear is changing numbers there, or live through `mix()` (below).
 - **The catch** (`coldCatch.ts`) begins when the director calls it. It writes the seen flag as it begins, so a player who
-  quits before it sees the scene again, and holds the player; 0.35 s on, on the sting, it goes black and the scene's hit
-  sounds, and it ends the scene a second later. From the catch on the side holds the frame, so no renderer is swapped under it.
-  **Reduced motion:** the catch is told as it begins whether the player prefers it (`prefersReducedMotion`, the browser's
-  `(prefers-reduced-motion: reduce)` read then) and keeps it in its `reducedMotion` field, for what draws the cut to leave
-  out the flash; nothing else of the scene changes under it.
+  quits before it sees the scene again, holds the player, and tells the scare the sting comes in 0.35 s; on the sting, in one
+  callback, it goes black, the scare's finish draws its first frame and the scene's hit sounds. Where the finish plays it
+  waits on the finish's end (frame 30, a second after the sting; half a second under reduced motion), hears the `black`
+  there, and ends the scene a second later; with no scare (the clip does not ship, or the page cannot draw it) it ends the
+  scene a second after the sting, as it always did. From the catch on the side holds the frame, so no renderer is swapped
+  under it. **Reduced motion:** the browser's `(prefers-reduced-motion: reduce)` (`prefersReducedMotion`) is read by the
+  catch as it begins (its `reducedMotion` field) and by the scare as its first section starts (the lull), which then plays
+  its calm variant.
 - **The hand-off** (`handOff.ts`, `titleCard.ts`). The scene's end puts up a title card over black in the document's body:
   the title in the title page's type, and "Click to begin" when the pointer's lock was lost. The card asks for the lock as
   it goes up, which moves a held lock off the old canvas, so the session's going does not lose it. Once the card has been
@@ -1503,7 +1513,14 @@ the same town. The code is `client/src/game/coldOpen/`.
   the volume and the mute) and carried into the page's own context, with the title card's fall; made on the first call and
   the same stream after, null before the bus is unlocked. The page's context is then kept for the page's life, so the
   stream goes on across the hand-off with the fall in it; the scene's bus in it ends with the scene's session, and the
-  detective's session's bus is not in it. None of them shows anything else, and the scene's light is as `HOME_LAMP` has it
+  detective's session's bus is not in it. With them, the scare's: `state().scare`, its section and frame on screen (null
+  when nothing is), whether the clip's frames are all decoded (`ready`), how many are (`decoded`) and of how many
+  (`frames`), and whether the game's picture in `picture` was lit when last read (`pictureLit`); `scare(score?)`, the
+  score in use as a copy, or a score taken (validated, and refused whole, `{ refused }` with what is wrong, where it is not
+  sound for the scene), which takes effect at a scare's first section (see "The cold open's scare"); and `picture(on?)`,
+  a `MediaStream` (30 a second) of a canvas the game's picture (through its canvas's own stream) and the scare's layers
+  are drawn on each frame as the screen blends them, made only when asked for and freed by `picture(false)`: the measuring machine records the game's canvas only, so these are
+  how the scare is checked there. None of them shows anything else, and the scene's light is as `HOME_LAMP` has it
   until `light` is handed values.
 - **The console's `coldopen`** plays it again, alone, whether or not it was seen, in a development build or under
   `?cmd=debug` (`coldOpenCommand.ts`, answered by `walkSide` in every session). It is never written to the address, and
@@ -1512,6 +1529,108 @@ the same town. The code is `client/src/game/coldOpen/`.
   the engine reads a game's look once, when the game is made: `plain` is the picture without its finish's grain, edge and
   bands, its own glow and the drops on the lens, `dry` the weather's rain at 0, `plaindry` both. The replay's game is made
   with that look, a first Play's and the Settings replay never are, and `__portAshtonCold.state().look` says which.
+
+## The scare
+
+A small system for a scene's scare (`client/src/game/scare/`): a score of timed cues, a player, and the DOM layers that
+draw it over the game's canvas. It knows nothing of any scene: a scene hands it its clip, its score, whether to play it
+calm, its table of sounds and its duck, and tells it its anchors as they come. The cold open's catch is its first use.
+
+    scene ── step(engaged) each frame ─┬─ clock (stands still in pause) ─ frames (one decoded a frame) ─ player ─ layers
+          ── anchor / expect ──────────┘                                     └─ sounds, duck ─ whenOver (the end)
+
+- **The score** (`score.ts`) is plain records: named **sections**, each with an **anchor** (an event of the scene, by
+  name) and its **cues**; a cue is a start in frames of a thirtieth of a second from its anchor (negative where the scene
+  knows the anchor ahead) and a run of **states**, one a frame. A state is the game's picture as it is (`{}`), or any
+  of: `tint` (the picture turned to a colour, keeping its light: the hue blend); `clip` (a position in the clip, 0 to 1)
+  with `opacity`, `bright`, `scale`, `dx`, `dy` and `mirror`; `bright` with no clip, the picture's own light raised;
+  `tear` (a few bands of the picture shifted sideways: the game's, and the clip's where it shows); `black`; `solid` (the clip on black); `static` (a full-frame field of white
+  television static at a brightness, a new pattern every frame), with the clip screened over it or, with `dark`, drawn as
+  darkness on it (the static times the clip's inverse); `sound` (a name and a level); and `duck` (the scene's own sound
+  held at a share for the frame). The last cue of a section may be `held`: its state stays from its frame, which is the
+  section's end. Every score has a `calm` variant for reduced motion. It is validated once (`checkScore`; `makeScore`
+  refuses the whole of it) and resolved to a table: for each section a look for each frame, a run of the same state one
+  look (a torn or static frame its own).
+- **The player** (`player.ts`) starts a section when its anchor's event comes, or ahead of it where the scene expects
+  it; when a later section's event comes every earlier one is over; on a frame where two have a state the later's is
+  shown. It reads the score and the variant once, as the first section starts. Each frame it reads its table, tells the
+  layers only when the look or its image changes, plays a state's sound from the scene's table as its frame comes, holds
+  the duck, and says a section's end once: a handful of arithmetic and no allocation. A clip's frame is the state's
+  position times the clip's last frame; one not ready is left out and the rest of the state shown. A section only
+  expected shows only its frames before the expected time: its frame 0 comes with its event. **Below thirty frames a
+  second** (or with a late frame), no score frame the clock passes is lost: the clock is read twice a score frame back to
+  the last screen frame, every passed frame's sound is played in order (at most eight a screen frame, the last eight),
+  and a skipped frame is shown in place of the one the screen frame lands on where it matters more (black, or the game
+  not seen, over a tint, over the clip's glimpse, over nothing), or, where what lands looks as what is shown, where it
+  looks otherwise (so red, nothing, red stays a flicker); what it puts off is owed to the next screen frame. So the
+  build's flicker and the three warnings before the hit are seen and heard at 15 and 20 frames a second.
+- **The clock** (`clock.ts`) counts only time played: Escape stands it still, and the layers keep the frame they show.
+- **The frames** (`frames.ts`) are decoded once while the scene is young: the file in a `<video>` never put on the page,
+  and one at a time, a frame a step, a seek to a frame's middle (the clip is all key frames), the frame drawn on a canvas
+  at the budget's size and kept as a bitmap. The size is the file's own or the first of three quarters, two thirds, a
+  half and so on that keeps the clip under 60 MB at four bytes a pixel (the catch clip's 52 frames of 1280x720 at
+  640x360, 48 MB). A cue never seeks.
+- **The game's picture** (`feed.ts`): a WebGPU canvas keeps its picture only until the task that drew it ends, so a
+  `drawImage` of it from the scene's frame reads black. The scare reads it instead through the canvas's own captured
+  stream (`captureStream(30)`), played in a muted `<video>` never put on the page, whose current frame is drawn, a frame
+  or so late. While it runs the browser copies each new frame of the canvas into the stream (on the GPU, 30 a second)
+  and keeps a frame or two for the element. It runs only while a torn frame lies ahead (from the first section where the
+  variant has one) or the picture is asked for, and is let go with the scare.
+- **The layers** (`layers.ts`) are five elements fixed over the page in its body, over the canvas, the HUD and the touch
+  layer and under the pause panel and the title card (z-index 17), none taking a pointer or focus (`pointer-events:
+  none`, `inert`, no `tabindex`) or read by assistive technology: the **torn picture**, 2D, the game's picture's size, laid
+  as the game's canvas is, shown on a torn frame only: a few bands of the game's picture drawn back shifted sideways over
+  a black sliver where each was, under the tint, so the bands are tinted with the rest (nothing of the game's picture is
+  read on any other frame; where it cannot be read, the tint's own edge is cut in the bands instead); the **tint**, a
+  colour with `mix-blend-mode: hue` (the compositor's own hue blend, with nothing read back from the game's canvas; an SVG
+  colour matrix would be a filter on the canvas itself, which the browser runs over the whole canvas each frame it is set
+  and which cannot keep the picture's own saturation as the hue blend does); the **light**, a grey dodged over the
+  picture (`color-dodge`: the picture times 1/(1 - grey)); the **black**; and the **clip's canvas**, 2D, the frames'
+  size, laid as `object-fit: cover` and screened over everything (`mix-blend-mode: screen`), so its black is nothing: on
+  it the clip's frame scaled, shifted, mirrored, brightened (drawn again with `lighter`) and torn, or the static (four
+  patterns of noise made once, picked and shifted by the frame's own number) with the clip screened over it or made dark
+  on it through a second canvas off the page. Hidden layers are `visibility: hidden`; they are shown once under the
+  scene's opening cover (`warm`), so their first use is no hitch. The clip's canvas is sized, and the static's patterns
+  made, on the scare's first frame (at 640x360 until the clip's own size is known), never on the beat. Nothing is
+  allocated per drawn frame.
+- **The scare** (`scare.ts`) holds them together. `whenOver(section, done)` says a section's end once: at its last frame,
+  or, where frames stop coming, at its end and half a second more of play (`SCARE_GRACE_MS`), or as the scare is let go.
+  Every way out lets it go: the scene's session going by any road, the page left (`pagehide`), the page hidden once a
+  section has begun; let go, its layers are off the page, its frames' bitmaps closed and its file let go, the duck given
+  back, its listeners and its timer off, the game's picture let go, and nothing it does reaches a later session. Where the
+  page has no 2D canvas nothing is made, and where its frames cannot be made its layers are taken off the page again. It
+  waits on one section at a time: a second `whenOver` while one waits throws.
+- **The picture** (`picture.ts`), for a measuring machine that records the game's canvas only: a canvas off the page, the
+  game's picture's size, and its stream (30 a second); each frame while it is asked for, the game's picture (through its
+  stream, as above; black until it has a frame) is drawn on it and then the layers as they are shown, with the same
+  blends (`composite`). Once a second it reads five pixels of the game's picture as drawn and says whether any was lit
+  (`pictureLit` in the readout), so a measurement can tell at once whether its recording holds the game. Nothing is made
+  or drawn until it is asked for.
+
+### The cold open's scare
+
+`coldScare.ts` makes the scare as each cold open's session starts (`makeColdScare`, handed uncalled by the page to the
+game and called by the side, so nothing of it is fetched before), on the catch clip (`catchClipFile.ts`, the file by an
+exact glob, imported by `coldScare.ts` alone; with no file nothing is made and the catch is the black it always was), with
+the score in use (`coldScore.ts`) and the scene's tear and duck. Play's game and the title page reach none of it
+(`client/test/film/streetFilm.test.ts`).
+
+- **The build** (section `build`, anchor `lull`, the director's lull's start): single red frames, then glimpses of the
+  creature screened over red frames, coming faster, longer and brighter, some torn, the picture untouched between, to its
+  frame 107 (3.6 s), every red frame with a tear rising from 0.3 to 1. A catch before then cuts it short.
+- **The finish** (section `finish`, anchor `sting`, expected 0.35 s ahead as the catch begins): three black frames with a
+  tear before the sting; then the clip dark on bright static, a frame of it screened on dim static; black; the clip dark on
+  static, cut up and shifted, a frame of it on black; mirrored on dim static; the clip on black through the mouth's
+  opening; and black held from frame 30. The held black and the end, the title card and the fall are timed from there: the
+  end a second after it, two seconds after the sting (one second later than without the scare), bounded where frames stop
+  at its end and half a second of play.
+- **Calm** (reduced motion): no build, no static, no tear, no warning: one still of the clip on black for half a second on
+  the sting, then black, and the end a second after that.
+- **The game's picture** is read (through its stream) from the lull, for the build's torn frames, until the sting, and
+  while the measuring hook's picture is asked for; never before the scene's scare starts and never on the detective's play.
+- **A score handed to the hook** (`scare(score)`) takes effect when a scare's first section starts (the lull, or the
+  catch where there is no lull): on this session's scare where that has not come yet, and otherwise on the next
+  session's. A scare that has begun plays on with the score it began with.
 
 ## Hosting
 
