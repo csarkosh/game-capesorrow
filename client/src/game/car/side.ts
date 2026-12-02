@@ -168,7 +168,7 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
   const lifeCaption = newLifeCaption();
   let lifeAt = -1;
   const feed = { speed: 0, throttle: 0, surface: 0 as Surface, distance: 0, driven: false, slip: 0, rpm: IDLE_RPM, boost: false };
-  const gaugeFeed: GaugeFeed = { rpm: IDLE_RPM, gear: 1, speed: 0 };
+  const gaugeFeed: GaugeFeed = { rpm: IDLE_RPM, gear: 1, speed: 0, boost: false };
   const now_: CarMark = { tick: 0, x: 0, z: 0, speed: 0 };
   // The things that give way (`sim/town/knockables.ts`) that some car's body touched at the last frame, and at this one: one newly touched by a moving car is a hit, and is heard.
   let touched = new Set<number>();
@@ -340,6 +340,7 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
         gaugeFeed.rpm = driven.rpm;
         gaugeFeed.gear = driven.gear;
         gaugeFeed.speed = driven.speed;
+        gaugeFeed.boost = driven.controls.boost && driven.controls.throttle > 0;
       }
       host.hud.setDrive(driven === undefined ? null : gaugeFeed, VIEW_SEEN.cine, host.touchStart);
       // The arms' sway follows the bob's scale and holds still while the game is paused: the scale is seen as the engine sets it on the renderer, and the pause is the controls being let go.
