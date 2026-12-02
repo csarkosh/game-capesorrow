@@ -481,7 +481,8 @@ handrail where it lies over another street). `world.ground` is the ground with t
 The stands of a building are worked out when a walker first comes within a cell of 8 m of them and kept; they are a pure function of the seed, so
 every peer has the same, and `STEP_TUNABLES` is in the level id. A public stair's treads follow the land, each as long as the ground under it keeps
 within a step's rise. Not walked on: fire escapes, and the tsunami refuge's stair (a single steep slab to a platform railed all round), which is solid.
-The town's people walk on the ground without the steps. `test/townWorld/steps.test.ts` walks every flight of three towns with the game's own rules.
+The town's people walk on the ground without the steps. `test/townWorld/steps.test.ts` walks every flight of three towns with the game's own rules, and the public stairs of four others (the estuary's town has a stair street only in worlds 28, 47, 53 and 60, and the one in 47 begins in the water and is left out).
+On the estuary town: the door steps' ground is the land or the deck over the water, whichever is higher (`withDecks` and the town bridge's `withBridges` are under the steps in both `world.ground` and `world.carGround`, which is `walkGround(seed)`); a flight's lowest step is raised clear of the land's own plane over its footprint (`STEP_CLEAR`) and never left under the land at its foot (where the land climbs a kerb's height there, as beside the highway strip); the loading platform of a back dock is not laid where a fence stands within 2.4 m of it (`fenceWithin`, `entries.ts`); and `profile.ts` holds the estuary's building kinds (an ice house, a net shed, a boat shed, a harbour office, a freight depot, a machine shop, a marine supply, a substation).
 
 ### Where the player starts
 
