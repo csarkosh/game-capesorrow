@@ -448,6 +448,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
     ...base.side,
     // The shops' glass reads the frame the opaque draws left, to show each room out of focus (`townBlur.ts`): the medium and low tiers keep it too (the low tier's scene pass is broken by the engine's renderer, `lite/renderer.ts`).
     keepsFrame: true,
+    // The ground keeps the marks the cars' wheels leave off the road (`../car/wheelMarks.ts`).
+    marksGround: true,
 
     // The renderer hands the hour of day with the view each frame (the console's `time`): the town's shaders and its people follow it.
     wildlife: {
@@ -501,7 +503,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       seedScene = scene;
     },
 
-    late({ engine, scene, shared, air, wetAt, ahead, skinClock, hardCover: cover, behind }) {
+    late({ engine, scene, shared, air, wetAt, ahead, skinClock, hardCover: cover, behind, marks }) {
       const forest = host.forest;
       if (forest === null) return;
       hardCover = cover;
@@ -612,7 +614,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         }, fleet);
       }
 
-      car = createCarParts({ engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4), groundAt: (x, z) => groundAt(ground, x, z), ahead });
+      car = createCarParts({ engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4), groundAt: (x, z) => groundAt(ground, x, z), ahead, marks });
       damage = createDamageParts({ engine, scene, air, ahead });
       (globalThis as { __portAshtonCar?: CarDebug }).__portAshtonCar = carDebug({ state: () => (holding ? held : null), pose: (id) => car?.pose(id) ?? null, camera: () => (chasing ? chaseSeen : null), prompt: promptShown, sound: voiceShown, lamp: () => (lampWritten ? lampSeen : null), knocked: () => knocked.list.map((d) => ({ id: d.id, kind: d.kind, x: d.x, z: d.z, angle: fallenBy(d), age: d.age })), struck: () => ({ hits: struck.hits, marks: struck.marks.map((m) => ({ solid: m.solid, x: m.x, y: m.y, z: m.z, size: m.size, age: m.age })), shoves: struck.shoves.map((q) => ({ solid: q.solid, kind: struckSolids(worldSeed)[q.solid]?.kind ?? "", sx: q.sx, sz: q.sz, angle: rockOf(q), since: q.since })) }) });
       // What a measuring tool may read of the people: who is drawn (where their schedule has them), what is being said, and how far a person is moved off their schedule. Copies.
