@@ -30,8 +30,8 @@ export const CONTACT_SEED = 3.25;
 /** A box's and a fence ribbon's: what each corner carries is under `contactBox` and `contactRibbon`. Both are sheets of `FOOT_COLOUR`, which the material knows. */
 export const BOX_SEED = 3.35;
 export const FENCE_SEED = 3.45;
-/** The radius of a fence post's foot as the ribbon draws it, metres. */
-export const FENCE_POST = 0.05;
+/** The radius round a fence post that the ribbon draws whole, metres: a hand more than the post, which covers its own middle. */
+export const FENCE_POST = 0.09;
 /**
  * What a ribbon's count of panels is divided by to be carried: the float it rides in is read as the pitch of a window's blinds when it is over a half
  * (`townMaterial.ts`, `BLIND_CODE`, which cuts stripes out of it), so a sheet's own number there stays under that. A run has at most half as many panels.
@@ -43,10 +43,14 @@ const LIFT = 0.012;
 /** A sheet laid on the ground's height lies this far over it, metres: over the yards' patches, the marks (0.04) and a sidewalk laid a few centimetres over the ground, as the walls' feet do (`footShade.ts`). */
 export const GROUND_LIFT = 0.06;
 
-let current: MeshBuilder | null = null;
+/** A sheet, or the sheets by place: for a builder whose things stand in many cells. */
+export type Sheets = MeshBuilder | ((x: number, z: number) => MeshBuilder);
+let current: Sheets | null = null;
+/** The sheet for what lies at the world's (x, z). */
+const sheetAt = (x: number, z: number): MeshBuilder | null => (typeof current === "function" ? current(x, z) : current);
 
 /** Runs `fn` with `sheet` as the sheet every contact it lays goes to (none: none is laid), and puts back the one before. */
-export function withContact<T>(sheet: MeshBuilder | undefined, fn: () => T): T {
+export function withContact<T>(sheet: Sheets | undefined, fn: () => T): T {
   const before = current;
   current = sheet ?? null;
   try {
@@ -70,7 +74,7 @@ function fxOf(dark: number, ends: number) {
  * crease out), `dark` deep at the crease. `n` is the face's normal, which it lies off by a centimetre. `ends`: metres each end fades over (0, none).
  */
 export function contactStrip(a: Vec3, b: Vec3, away: Vec3, n: Vec3, reach: number, dark: number, ends = 0): void {
-  const sheet = current;
+  const sheet = sheetAt(a[0], a[2]);
   if (sheet === null || reach <= 0 || dark <= 0) return;
   const len = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
   if (len < 0.05) return;
@@ -83,7 +87,7 @@ export function contactStrip(a: Vec3, b: Vec3, away: Vec3, n: Vec3, reach: numbe
  * that lies on uneven ground, whose corners the caller has stood on it. `n` is the face's normal.
  */
 export function contactQuad(a: Vec3, b: Vec3, c: Vec3, d: Vec3, n: Vec3, dark: number, ends = 0): void {
-  const sheet = current;
+  const sheet = sheetAt(a[0], a[2]);
   if (sheet === null || dark <= 0) return;
   const len = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
   if (len < 0.05) return;
@@ -99,7 +103,7 @@ const RING = 12;
  * out. `groundAt` gives the ground's height at a place, so the ring lies on a slope or a sidewalk's crown. Its segments share their corners.
  */
 export function contactRing(c: Vec3, radius: number, reach: number, dark: number, groundAt: (x: number, z: number) => number): void {
-  const sheet = current;
+  const sheet = sheetAt(c[0], c[2]);
   if (sheet === null || reach <= 0 || dark <= 0) return;
   const points: Vec3[] = [];
   const uvs: [number, number][] = [];
@@ -122,7 +126,9 @@ export function contactRing(c: Vec3, radius: number, reach: number, dark: number
 /** How a thing stands, for `contactBox`: its middle, the way it looks (a unit vector; its left is a quarter turn from it), and the ground under its feet. */
 export type ContactPlace = { readonly x: number; readonly z: number; readonly fx: number; readonly fz: number; /** The plane under its feet, at a place along and to the left. */ readonly planeAt: (a: number, c: number) => number };
 /** The ground a sheet may lie on: its height, and whether a building stands on the place. */
-export type ContactGround = { readonly heightAt: (x: number, z: number) => number; readonly inside: (x: number, z: number) => boolean };
+export type ContactGround = { readonly heightAt: (x: number, z: number) => number; readonly inside: (x: number, z: number) => boolean; /** How far over it the sheet lies, metres (`GROUND_LIFT` when none is given): a deck or a tread is a plain face, and a sheet lies just off it. */ readonly lift?: number; /** The thing runs down into the ground (a deck, a lean-to): any ground round it is its own, however it slopes, and no curb is looked for. */ readonly any?: boolean };
+/** The lift over a plain face laid by a builder: a deck, a tread, a slab. */
+export const DECK_LIFT = 0.012;
 
 /** Ground this far off the plane under a thing's feet is not the ground it stands on (over a curb, past a deck's end): the sheet stops short of it. */
 const STEP_OFF = 0.1;
@@ -140,7 +146,7 @@ const SMALL = 0.2;
  * dark; `Fx.dirt`, the reach); its normal leans the way the thing looks (nothing lights a sheet), from which the vertex stage finds the middle when a car has moved the thing (`KNOCK_VERTEX`).
  */
 export function contactBox(p: ContactPlace, ground: ContactGround, half: readonly [number, number], round: number, reach: number, dark: number, at: readonly [number, number] = [0, 0]): void {
-  const sheet = current;
+  const sheet = sheetAt(p.x, p.z);
   if (sheet === null || reach <= 0 || dark <= 0) return;
   const [ha, hc] = half;
   const place = (a: number, c: number): [number, number] => [p.x + p.fx * (at[0] + a) - p.fz * (at[1] + c), p.z + p.fz * (at[0] + a) + p.fx * (at[1] + c)];
@@ -149,7 +155,7 @@ export function contactBox(p: ContactPlace, ground: ContactGround, half: readonl
   const onGround = (a: number, c: number): number | null => {
     const [x, z] = place(a, c);
     const h = ground.heightAt(x, z);
-    return Math.abs(h - plane(a, c)) < STEP_OFF && !ground.inside(x, z) ? h : null;
+    return (ground.any === true || Math.abs(h - plane(a, c)) < STEP_OFF) && !ground.inside(x, z) ? h : null;
   };
   let a0 = -ha - reach;
   let a1 = ha + reach;
@@ -162,7 +168,8 @@ export function contactBox(p: ContactPlace, ground: ContactGround, half: readonl
   if (h.includes(null)) {
     // How far past each side the sheet may go: as much of the reach as has open ground along the side.
     const far = (a: number, c: number): number => {
-      const open = (r: number): boolean => [-1, 0, 1].every((t) => onGround(a !== 0 ? a * (ha + r) : t * ha, a !== 0 ? t * hc : c * (hc + r)) !== null);
+      // A little inside the side's two ends: one that stands against a wall ends in it.
+      const open = (r: number): boolean => [-0.85, 0, 0.85].every((t) => onGround(a !== 0 ? a * (ha + r) : t * ha, a !== 0 ? t * hc : c * (hc + r)) !== null);
       if (open(reach)) return reach;
       // To a thirty-second of the reach, a couple of centimetres: a sheet that stops short of the curb's edge leaves a light line there.
       let lo = 0.01;
@@ -195,7 +202,7 @@ export function contactBox(p: ContactPlace, ground: ContactGround, half: readonl
   cs.forEach((c, j) => as.forEach((a, i) => {
     const [x, z] = place(a, c);
     const step = bends ? 1 : 2;
-    points.push([x, (y[3 * j * step + i * step] as number) + GROUND_LIFT, z]);
+    points.push([x, (y[3 * j * step + i * step] as number) + (ground.lift ?? GROUND_LIFT), z]);
     uvs.push([a, c]);
   }));
   for (let j = 0; j + 1 < n; j++) for (let i = 0; i + 1 < n; i++) {
@@ -236,7 +243,8 @@ export function lessHoles(r: WallRect, holes: readonly WallRect[]): WallRect[] {
  * point of the wall, `n` is its normal, and the sheet is cut round `holes` (its windows and doors: a room behind one is not in the thing's dark).
  */
 export function contactWall(rect: WallRect, at: (s: number, y: number) => Vec3, n: Vec3, holes: readonly WallRect[], round: number, reach: number, dark: number): void {
-  const sheet = current;
+  const foot = at(rect.s0, rect.y0);
+  const sheet = sheetAt(foot[0], foot[2]);
   if (sheet === null || reach <= 0 || dark <= 0) return;
   const sm = (rect.s0 + rect.s1) / 2;
   const ym = (rect.y0 + rect.y1) / 2;
@@ -257,7 +265,7 @@ export function contactWall(rect: WallRect, at: (s: number, y: number) => Vec3, 
  * A corner carries its place (its uv: panels from the run's start, and metres across), and `Fx.size` the line's share and the panel's length, `Fx.tilt` how many panels (over `PANELS_MOST`) and the dark, `Fx.dirt` the reach.
  */
 export function contactRibbon(a: readonly [number, number], dx: number, dz: number, panel: number, panels: number, reach: number, wide: readonly [number, number], line: number, dark: number, heightAt: (x: number, z: number) => number, bend = 0.03): void {
-  const sheet = current;
+  const sheet = sheetAt(a[0], a[1]);
   if (sheet === null || panels < 1 || reach <= 0 || dark <= 0) return;
   const sides = [-wide[0], wide[1]] as const;
   const row = (u: number): Vec3[] => sides.map((off): Vec3 => {

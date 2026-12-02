@@ -51,6 +51,24 @@ describe("a box's dark", () => {
     expect(Math.min(...a.positions.filter((_, i) => i % 3 === 1))).toBeGreaterThan(0);
   });
 
+  it("reaches out from the sides of what is built against a wall, and stops at the wall", () => {
+    const wall: ContactGround = { heightAt: () => 0, inside: (_, z) => z < -0.5 + 0.02 };
+    const a = laid(() => contactBox(origin, wall, [1, 0.5], 0.05, 0.7, 0.9));
+    const xs = a.positions.filter((_, i) => i % 3 === 0);
+    const zs = a.positions.filter((_, i) => i % 3 === 2);
+    expect(Math.max(...xs)).toBeGreaterThan(1.65);
+    expect(Math.min(...xs)).toBeLessThan(-1.65);
+    expect(Math.max(...zs)).toBeCloseTo(1.2);
+    expect(Math.min(...zs)).toBeGreaterThan(-0.55);
+  });
+
+  it("follows any ground round what runs down into it", () => {
+    const slope: ContactGround = { heightAt: (x) => 0.3 * x, inside: () => false, any: true };
+    const xs = laid(() => contactBox(origin, slope, [1, 0.5], 0.05, 0.7, 0.9)).positions.filter((_, i) => i % 3 === 0);
+    expect(Math.max(...xs)).toBeCloseTo(1.7);
+    expect(Math.min(...xs)).toBeCloseTo(-1.7);
+  });
+
   it("reaches as far as the thing is tall: little from litter, no further than a pole's from anything", () => {
     expect(propReach(0.07)).toBeLessThan(0.2);
     expect(propReach(0.45)).toBeGreaterThan(0.5);
