@@ -64,6 +64,21 @@ theirs (footage, sound, music, creatures) is used.** Do not copy any more of the
 The cold open's numbers (frames are thirtieths of a second): build 107 frames (3.6 s) over the director's lull; three
 warning frames at -10, -6 and -3 before the sting; finish 30 frames; black held from frame 30.
 
+**What its sound needs, learned on the cold open** (2026-12-02, measured at the page's full volume, the mono sum's RMS and
+nine bands to 60, 120, 250, 500 Hz, 1, 2, 4, 8 and 16 kHz). A finish that was only loud and low was heard as "bland", not
+"multi-dimensional", neither a jump nor disorienting. Measured against the target the owner then chose, it lacked four
+things, and a scare's sound needs all four:
+- **A top end.** It had next to nothing over 4 kHz (its 4 to 8 and 8 to 16 kHz bands at -50 and -80 dBFS against -27 and
+  -37 in the target). A crack on the hit (a click and a wide burst, 1.5 to 16 kHz) and a rough high layer (3 to 10 kHz)
+  give it; the run's bands then sit within 3 dB of the target's all the way up.
+- **Change over its length.** It had the same spectrum in every 50 ms of its second. A layer that moves (an inharmonic
+  cluster that wavers, is rough, and falls an octave over the last run; a high layer that flutters) gives it.
+- **Stereo that is not constant.** Its ears agreed at 0.83 throughout. The target sits at 0.65: one ear hearing a layer
+  0.7 ms after the other, and a swell that moves from right to left before the silence, give it (ours 0.70 to 0.75).
+- **A real silence before it.** It had three one-frame holes of 33 ms at -24 dB where the target cuts everything off at
+  the end of a bright swell and holds half a second (0.45 s) of silence, about 38 dB under the scene (-61 dBFS RMS), then
+  the hit: the jump is out of nothing. A swell cut off is itself part of the scare.
+
 ## 3. Building one
 
 ### The score: exact shapes
@@ -123,7 +138,7 @@ From the cold open's score (the roar helper and two states, then the finish's fr
 ```ts
 const roar = (level: number) => ({ gain: { name: "roar", level } });
 const BLACK: ScareState = { black: true, ...roar(0) };
-const WARN: ScareState = { black: true, sound: { name: "tear", level: 1 }, duck: 0 };
+const WARN: ScareState = { black: true }; // silent: it falls in the silence before the sting
 { name: "finish", anchor: "sting", cues: [
   { at: -10, states: [WARN] },
   { at: 5, states: Array.from({ length: 6 }, () => BLACK) },
@@ -188,16 +203,20 @@ owner's private film repository holds the method). What the game needs of it:
 
 ### The sound
 
-Synthesised and pure, under `client/src/game/coldOpen/sound/` (`tear.ts`, `crackle.ts`, `swell.ts`, `roar.ts` serve the
-scare), rendered in the scene's queue before they are wanted (a sound not ready on its beat is skipped, never rendered on
+Synthesised and pure, under `client/src/game/coldOpen/sound/` (`tear.ts`, `crackle.ts`, `swell.ts`, `roar.ts`, `zip.ts`,
+`crack.ts`, `air.ts`, `shriek.ts` serve the scare), rendered in the scene's queue before they are wanted (a sound not ready on its beat is skipped, never rendered on
 it), played by `coldSound.ts`, levelled by named numbers in `COLD_MIX` (`coldMix.ts`, dB of each sound's own samples).
 
 - Table of sounds (`sound`): short one-shots at a state's level times the mix's (the tear, the crackle).
 - Table of gains (`gain`): a level held per state (the roar). Because it is a state, retiming the picture retimes it.
-- `duck`: the bus's whole scene held down for single frames, with eased edges (`duckEdge`, 5 ms) so there is no click.
+- `duck`: the bus's whole scene held down for single frames, with eased edges (`duckEdge`, 5 ms) so there is no click. The
+  cold open no longer ducks a frame: its silence is the scene's own, scheduled from the catch on the audio clock (from the
+  swell's end to the sting, nothing may raise it: test it at 60, 30, 20 and 15 frames a second, with pauses, stalls, an
+  early catch and the audio clock ahead of the scene's).
 - The swell is the scene's, not a state: driven from the lull's clock so it rises along a curve no matter the frame rate.
-- Measure the loudest moment on the master: the hit and the roar together peak near -0.4 dBFS and no limiter guards the
-  scene's master. Leave headroom when raising any of them.
+- The finish's layers (the hit, the crack, the roar, the air, the shriek) go through one shaper whose ceiling holds them,
+  and the sting's worst case is that ceiling plus the scene under the silence: -1.03 dBFS at 48 kHz, no limiter on the
+  scene's master. Leave headroom when raising anything that can sound under the silence.
 
 ### Reduced motion (required)
 
@@ -244,7 +263,8 @@ door opened. Design it so:
    the trigger fires.
 2. The scene decides the hit itself, a fixed time after the trigger (the build's length, which the score fixes), and
    calls `expect("sting", ms)` ahead of it so the finish's warning frames (its negative frames) can play, then
-   `anchor("sting")` exactly on it. The cold open does this with `CATCH_STRIKE_MS` (350 ms) between the catch and the sting.
+   `anchor("sting")` exactly on it. The cold open does this with `CATCH_STRIKE_MS` (770 ms: its swell, `CATCH_SWELL_MS`
+   320 ms, then its silence, `CATCH_SILENCE_MS` 450 ms) between the catch and the sting.
 3. Nothing is ever anchored backward from an event the scene cannot foresee. A score's negative frames are only for an
    anchor the scene has `expect`ed.
 4. Say what the player does while it plays (the cold open holds the player still on the catch), and what the scene owes

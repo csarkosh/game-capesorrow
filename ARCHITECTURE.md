@@ -1495,7 +1495,8 @@ the same town. The code is `client/src/game/coldOpen/`.
   - **The mix** is one record of named numbers (`COLD_MIX`, `coldMix.ts`), each with its reason, from the two-minute mock
     the instruments were first mixed at: tuning by ear is changing numbers there, or live through `mix()` (below).
 - **The catch** (`coldCatch.ts`) begins when the director calls it. It writes the seen flag as it begins, so a player who
-  quits before it sees the scene again, holds the player, and tells the scare the sting comes in 0.35 s; on the sting, in one
+  quits before it sees the scene again, holds the player, and tells the scare the sting comes in 0.77 s (`CATCH_STRIKE_MS`:
+  the catch's swell, `CATCH_SWELL_MS`, 0.32 s, then its silence, `CATCH_SILENCE_MS`, 0.45 s); on the sting, in one
   callback, it goes black, the scare's finish draws its first frame and the scene's hit sounds. Where the finish plays it
   waits on the finish's end (frame 30, a second after the sting; half a second under reduced motion), hears the `black`
   there, and ends the scene a second later; with no scare (the clip does not ship, or the page cannot draw it) it ends the
@@ -1663,8 +1664,8 @@ the score in use (`coldScore.ts`) and the scene's sounds, gain and duck. Play's 
 - **The build** (section `build`, anchor `lull`, the director's lull's start): single red frames, then glimpses of the
   creature screened over red frames, coming faster, longer and brighter, some torn, the picture untouched between, to its
   frame 107 (3.6 s), every red frame with a tear rising from 0.3 to 1. A catch before then cuts it short.
-- **The finish** (section `finish`, anchor `sting`, expected 0.35 s ahead as the catch begins): three black frames with a
-  tear before the sting; then the clip dark on bright static, a frame of it screened on dim static; black; the clip dark on
+- **The finish** (section `finish`, anchor `sting`, expected 0.77 s ahead as the catch begins): three silent black frames
+  before the sting (10, 6 and 3 frames before it: in the scene's silence); then the clip dark on bright static, a frame of it screened on dim static; black; the clip dark on
   static, cut up and shifted, a frame of it on black; mirrored on dim static; the clip on black through the mouth's
   opening; and black held from frame 30. The held black and the end, the title card and the fall are timed from there: the
   end a second after it, two seconds after the sting (one second later than without the scare), bounded where frames stop
@@ -1682,23 +1683,25 @@ the score in use (`coldScore.ts`) and the scene's sounds, gain and duck. Play's 
 
 ### The cold open's scare's sound
 
-All of it synthesized and pure (`sound/swell.ts`, `sound/crackle.ts`, `sound/roar.ts`, beside the tear), rendered in the
-scene's queue (the crackle and the swell after the tear, the roar after the hit: three frames more, each some tens of
-milliseconds), played by `coldSound.ts` and levelled by named numbers in `COLD_MIX`. Where it comes from: the score's
-states for what is a frame's (the crackle, the tear, the duck, the roar's level), the scene's beats for what is one long
-gesture (the swell, the roar's start).
+All of it synthesized and pure (`sound/swell.ts`, `sound/crackle.ts`, `sound/roar.ts`, `sound/zip.ts`, `sound/crack.ts`,
+`sound/air.ts`, `sound/shriek.ts`, beside the tear), rendered in the scene's queue (the crackle and the swell after the tear,
+the roar after the hit, then the bright swell, the crack, the air and the shriek: one frame each, each some tens of
+milliseconds), played by `coldSound.ts` and levelled by named numbers in `COLD_MIX`. Where it comes from: the score's states
+for what is a frame's (the crackle, the tear, the roar's level), the scene's beats for what is one long gesture (the swell,
+the catch's swell and silence, the finish's start). Its finish is held to a measured target: each run's RMS, its nine bands
+from 60 Hz to 16 kHz, its ears' correlation and its peak (the table below).
 
 | When (frames of a thirtieth) | Picture | Sound |
 |---|---|---|
 | Build 0 to 59 (the lull's first 2 s) | red frame 0, glimpse 34 | the tear on each red frame; the lull's thinned rain; no swell |
-| Build 60 on | the third burst on | the swell from silence (over 0.25 s) at its floor, rising along a square to the catch |
+| Build 60 on | the third burst on | the swell from silence (over 0.25 s) at its floor, rising along u^1.5 to the catch |
 | A glimpse (a red frame with the clip) | the clip screened over red | its tear and a crackle at its level (0.3 rising to 1) |
-| The catch | the player turned | the riser and the motif's top chord; the strike takes the swell to its peak in 350 ms |
-| Finish -10, -6, -3 | black | the bus's whole scene held at the mix's duck (-24 dB), edges eased over 5 ms; the frame's tear under it |
-| Finish 0 (the sting) | static and the clip dark | the hit and the roar through the finish's shaper on the master; everything else of the scene cut in 30 ms |
+| The catch, its first 0.32 s | the player turned | the riser, the motif's top chord, the low swell to its peak, and the bright swell rising right to left: all cut off at once at its end |
+| The last 0.45 s before the sting | build or nothing; black on -10, -6, -3 | the silence: the bus's whole scene 38 dB under itself, reached within 12 ms |
+| Finish 0 (the sting) | static and the clip dark | the hit, the crack, the roar, the air and the shriek through the finish's shaper on the master; everything else of the scene cut in 30 ms |
 | 0 to 4 / 5 to 10 / 11 to 17 | static / black / the cut-up clip | the finish full / nothing, the hit's tail too / full again (no fade) |
-| 18 to 20 / 21 to 29 | mirrored / the mouth | a notch (0.3) / full |
-| 30 on | black held | the finish dead within 5 ms (the roar's own samples end there too); nothing of the scare sounds into the black |
+| 18 to 20 / 21 to 29 | mirrored / the mouth | a notch (0.3) / full, the shriek falling an octave |
+| 30 on | black held | the finish dead within 5 ms (the roar's, the air's and the shriek's own samples end there too); nothing of the scare sounds into the black |
 
 - **The swell** (`sound/swell.ts`): a four-second loop, every frequency a whole number of its cycles, so it has no seam: B
   flat 1, the E a tritone over it and B flat 0 under, each a pair of tones a fraction of a hertz apart that beats slowly,
@@ -1706,81 +1709,107 @@ gesture (the swell, the roar's start).
   its full variant (`coldSwell`, read as the build starts), runs under the loops' hold, and its level is `swellLevel` of
   its own clock, the audio clock's time while the scene is played (a stall's time counts, as the picture's build's does):
   nothing for `swellFrom` (2 s), then from `swellFloor` (-30 dB) along u^`swellCurve` (1.5, steepest at the end) to
-  `swellPeak` (-8 dB) at the end of a full lull's strike; the catch's strike takes it the rest of the way in its 350 ms
-  along u(2 + u)/3 whenever the catch comes, and alone where the catch comes before 2 s. At full volume its RMS is -42.8
-  dBFS as it comes in (2.25 s), under the lull's rain (-38.4), -37.5 at 3.0 s, -26.3 at 4.0 s and -21.6 at the strike's
-  end, about 13 dB under the finish's body: a rise of 22 dB, and then the jump. It comes in from silence over `swellIn`, is eased a frame at a time
-  (20 ms), is cleared with the bus's scene before the sting (so its level is free of the sting's sum), and is taken away
-  over 5 ms on a way out.
+  `swellPeak` (-8 dB) at the end of a full lull's catch's swell; the catch's swell takes it the rest of the way in its 0.32
+  s along u(4 + u)/5 whenever the catch comes (no millisecond's step over 1 % of its peak, even from its floor), and alone
+  where the catch comes before 2 s. At full volume its RMS is -42.8 dBFS as it comes in (2.25 s), under the lull's rain
+  (-38.4), -37.5 at 3.0 s, -26.3 at 4.0 s and -21.6 at its peak. It comes in from silence over `swellIn`, is eased a frame at
+  a time (20 ms), is cut to nothing at the silence (scheduled at the catch on the audio clock, and not written again), and
+  is taken away over 5 ms on a way out.
 - **The tear and the crackle**: the tear at `tear` (-12 dB: at level 1 it peaks at -16.8 dBFS at full volume, RMS -28.1;
   over the lull's rain by peak at every level the build plays, by RMS from about level 0.31: the first flickers are barely
   there, by design); the crackle (`sound/crackle.ts`: 80 ms of noise held on a 7 kHz grid and cut to seven levels, in
   bursts, band-passed at 3.2 kHz, with four clicks in it) on each glimpse beside its tear at `crackle` (-15 dB: peak -16.5,
-  RMS -35, 7 dB under the tear).
+  RMS -35, 7 dB under the tear). The black warnings before the sting carry neither: they fall in the silence.
 - **The burst's ceiling**: the scare's one-shots one screen frame starts together (a frame's tear and crackle, or those
   of every frame it passed: one of each name) are levelled so their peaks' sum stays under `burst` (-16 dBFS at full
-  volume), 14 dB under the finish's peak (-2.0 at either rate): the build's ticks are never as
+  volume), 14 dB under the finish's peak (-1.9 at either rate): the build's ticks are never as
   loud as the sting, and no batch of passed frames reaches over one loud frame. A glimpse's pair is levelled from about
   level 0.55 up (by 5.4 dB at level 1); a red frame's tear alone is never levelled.
-- **The gap**: the warnings' `duck` holds the bus's whole scene (the engine's gain beside the world: the scene's own bus,
-  the motif and the rain) at the share, never deeper than `duck`, both edges eased over `duckEdge` (5 ms), so a single
-  frame's hole does not click; a sound asked for on a held frame starts once the edge is down. It is given back on the
-  audio clock at the end of its frames or of the sounds started on them, whichever is later (so the warning's tear is
-  under its hole to its last sample, at any frame rate; a build's tick that starts in a hole's tail, with a catch during
-  the build, plays under the tail and does not extend it), on the next frame, and on every way out. A warning passed
-  between two screen frames has its hole carried to the screen frame that passed it. A give-back that would come within
-  two edges of the clear before the sting is not written, whether scheduled or asked by a whole frame: the clear is the
-  give-back, so nothing raises the scene once the clear has begun. The duck and the clear write the engine's `scene` gain, which the engine otherwise writes only in `fadeWorld` (from
-  the sting on, when neither does): a coupling its contract does not promise.
-- **The clear and the sting**: the catch takes the sting's time on the audio clock and clears the bus's whole scene over
-  `stingClear` (10 ms) ending 10 ms before it, so everything of it is at a hundredth of itself, or less, under the hit;
-  the hit and the roar start at the sting, or at the clear's end where the sting comes a little early on the audio clock,
-  never before.
+- **The catch's swell** (`CATCH_SWELL_MS`, 0.32 s from the catch): the riser and the motif's top chord start on the catch,
+  the low swell takes its last rise, and, where the scare plays its full variant (the side asks, `coldZip`, as the catch
+  begins), **the bright swell** (`sound/zip.ts`: noise from 4 to 11 kHz rising on a 70 ms time constant, moving from the
+  right to the left, equal-power, 0.8 to -0.8) at `zip` (-2 dB: peak -7.4 dBFS, its 4 to 8 and 8 to 16 kHz bands -32.7 and
+  -35.8, the target's -33 and -37), ending exactly where the silence begins (asked a little late, it starts part way into its samples so it still
+  ends there), with no tail. The riser and the low swell are cut there on the audio clock within `silenceEdge`, and the
+  chord by its own cue (`coldCues.ts`, `cutMotif` with a time to come): all of the swell is cut off at once.
+- **The silence** (`CATCH_SILENCE_MS`, the last 0.45 s before the sting): the bus's whole scene (the engine's gain beside
+  the world: the scene's own bus with every scare sound, the motif and the rain) held at `silence` (-38.4 dB, 0.012) from
+  the swell's end, reached within `silenceEdge` (12 ms), to the sting. What can go on under it (the lull's rain, the
+  frightened breath, the build's ticks where the catch comes early, the gutter) adds up, in power, to under -60 dBFS RMS
+  at full volume; with all of the scene at once (both breaths at a sprint, a creak still ringing) about -58. Nothing
+  raises it once it has begun: a duck's giving back or a whole frame that would come within two edges of it is not written
+  (a hole running into it holds its own depth), and the scare's own let-go leaves it; only the scene's being let go
+  (`coldEnd`, the bus going) gives the bus back whole. The tests hold it at 60, 30, 20 and 15 frames a second, a catch at
+  1.0, 2.0, 2.6, 3.3 and 4.0 s of the lull at three phases, steady, paused across its start, stalled across it, with the
+  audio clock ahead of the scene's, and the scare let go inside it. The duck (a score's, through the hook: the scene's own
+  score ducks no frame) and the silence write the engine's `scene` gain, which the engine otherwise writes only in
+  `fadeWorld` (from the sting on, when neither does): a coupling its contract does not promise.
+- **The sting**: the hit and the finish's layers start at the sting, or a silence's edge before its time where the sting
+  comes very early on the audio clock, never before.
 - **The roar** (`sound/roar.ts`): a second of inharmonic low partials pulsed about 31 times a second (the floor between
   pulses 0.4: the body moves, its peaks some 6 dB over its level, and a trough is one 10 ms dip, never a thin stretch), with
   grit (the edge a small speaker still gives), driven into tanh (saturated), then levelled flat at 15 Hz (a sustained body,
   no stretch thinner than a growl's beat: the hit is the strike), jumping in over 6 ms and ending in exact silence at its own
-  last sample. It carries the finish's density.
-- **The finish** (the hit and the roar, nothing else): where the finish plays, the hit (`hitUnderRoar`, 12 dB under the
-  roar) and the roar go together into one static shaper of their own on the master, under the page's volume and mute: a
-  `WaveShaperNode` whose curve (`finishCurve`) is made once with the graph, driven by `finishDrive` (6.25 dB, the one number
-  for the ear, for small turns: every target holds from about 6.2 to 6.3) over the curve's span (`FINISH_SPAN`, 8). The
-  shaper holds the ceiling: it caps the hit's transient and takes the roar's highest peaks (they reach about 1.1 of the
-  ceiling and are bent by up to 1.5 dB). The curve is a soft clip, y = x / (1 + |x / c|^8)^(1/8): straight
-  up to about 0.6 of its ceiling c, bent over the top toward it and never past it (`FINISH_CEILING_DB`, -1.9 dBFS), odd,
-  so silence stays silence. It has no oversampling: the ceiling is then a bound sample by sample (an oversampler's filters
-  ring over a clipped peak, measured up to 0.6 dB over it driven hard), and what the shaper folds back here is far under
-  audibility, about 90 dB down at the default drive. After the shaper only the finish's level: the finish's course times `roar` (0 dB,
-  a cut only), less `calmDrop` under calm, at most whole, each change eased over `roarEdge` (5 ms); so the black frames
-  are silent (the hit's tail too), the notch is the scored cut of the whole finish, and calm is the same sound 6 dB
-  less. The course is the scare's held gain through the finish's states, told by the player as the sting's anchor comes
-  (`gainPlans`: each step's time from the sting and its level, from the score in use), and scheduled whole on the audio
-  clock as the roar starts, so no missing screen frame (a stall, a hidden page) holds or delays any of it. A pause cancels
-  what is scheduled and holds the level where the plan has it; play schedules the rest again from the roar's place in its
-  samples, which is where the picture's clock stands. Once scheduled, a screen frame's word for the roar is not taken, but
-  for the scare's let-go, which cuts it at once. At full volume its body (the roar's three runs at full) is -8.1 dBFS RMS:
-  -7.8 over frames 0 to 4 (with the hit), -8.2 over 11 to 17, -8.1 over the mouth (21 to 29), -18.6 on the notch (18 to
-  20); each run's own crest 5.8 to 6.0 dB, its 10 ms block peaks reaching -2 to -2.3 dBFS several times a run; every 60 ms
-  within 1 dB of -8, a single 10 ms growl trough down to -14; its peak -2.0 (a crest of 6.1 dB over the body); under 250 Hz
-  most of it (-9.0), 250 Hz to 2 kHz 6.9 dB under that, over 2 kHz 17 dB under; over 150 Hz alone, as a small speaker
-  plays it, -14.1. Within its first 10 ms it is at its body, the hit's transient first. The scene's loudest second by far:
-  about 7 dB over the strike's end, 13 over the swell at its peak, some 16 over the walk. Under calm its still is -14.1.
+  last sample. It carries the finish's density, into the shaper at `roarIn` (-1.75 dB: about 1.5 dB under where it stood
+  alone, out of the shaper).
+- **The crack** (`sound/crack.ts`): a 1.5 ms click and a 45 ms burst of noise from 1.5 to 16 kHz dying on a 9 ms time
+  constant, the same in both ears, with the hit at `crack` (-4 dB), under calm too.
+- **The air** (`sound/air.ts`): a second of noise from 3 to 10 kHz, made rough by a gate 73 times a second and fluttering
+  slowly (40 levels over the second), the same in both ears, with the roar at `air` (-10.5 dB): the top the finish lacked.
+- **The shriek** (`sound/shriek.ts`): an inharmonic cluster (930, 1170, 1490, 1880 and 2370 Hz, four partials each falling
+  as 1/k), each tone wavering 3 % at 9 to 14 Hz, the whole made rough at 88 Hz, bounded to 0.7 to 6 kHz, falling an octave
+  over the last run (frames 21 to 29), the right ear 0.7 ms after the left (so it stands off the middle and the ears
+  disagree), with the roar at `shriek` (-9 dB). It is not a voice: no vowel, no word (its voicing under 0.8).
+- **The finish** (the hit, the crack, the roar, the air and the shriek, nothing else): where the finish plays they go
+  together into one static shaper of their own on the master, under the page's volume and mute: the hit at `hitUnderRoar`
+  (12 dB under the roar's samples), the crack at its level, the roar, the air and the shriek each under a hold of its own
+  (the pause's) then its level. The shaper is a `WaveShaperNode` whose curve (`finishCurve`) is made once with the graph,
+  driven by `finishDrive` (6.25 dB, the one number for the ear) over the curve's span (`FINISH_SPAN`, 8). The curve is a
+  soft clip, y = x / (1 + |x / c|^8)^(1/8): straight up to about 0.6 of its ceiling c, bent over the top toward it and
+  never past it (`FINISH_CEILING_DB`, -1.9 dBFS), odd, so silence stays silence. It has no oversampling: the ceiling is then
+  a bound sample by sample (an oversampler's filters ring over a clipped peak, measured up to 0.6 dB over it driven hard).
+  After the shaper only the finish's level: the finish's course times `roar` (0 dB, a cut only), less `calmDrop` under calm,
+  at most whole, each change eased over `roarEdge` (5 ms); so the black frames are silent (the hit's tail too), the notch
+  is the scored cut of the whole finish (the air and the shriek with it), and calm is the same sound 6 dB less. The course
+  is the scare's held gain through the finish's states, told by the player as the sting's anchor comes (`gainPlans`: each
+  step's time from the sting and its level, from the score in use), and scheduled whole on the audio clock as the roar
+  starts, so no missing screen frame (a stall, a hidden page) holds or delays any of it. A pause cancels what is scheduled
+  and holds the level where the plan has it; play schedules the rest again from the roar's place in its samples, which is
+  where the picture's clock stands. Once scheduled, a screen frame's word for the roar is not taken, but for the scare's
+  let-go, which cuts it at once. At full volume, measured as the target is (the mono sum's RMS, one Hann window a stage),
+  against it:
+
+  | Stage (s from the sting) | RMS | Peak | L/R correlation | Bands to 60, 120, 250, 500 Hz, 1, 2, 4, 8, 16 kHz |
+  |---|---|---|---|---|
+  | run 1 (0 to 0.16) | -9.2 (target -9.9) | -1.9 | 0.73 | -12, -18, -21, -25, -24, -19, -25, -27, -38 |
+  | run 2 (0.38 to 0.59) | -9.9 (-10.2) | -2.1 | 0.70 | -13, -17, -21, -27, -25, -20, -25, -26, -36 |
+  | run 3 (0.72 to 0.99) | -9.8 (-10.3) | -2.1 | 0.75 | -12, -18, -21, -31, -27, -20, -27, -27, -38 |
+  | the notch (0.61 to 0.69) | -20.4 (-20.0) | -12.4 | 0.65 | |
+
+  (48 kHz; at 44.1 kHz each run's RMS within 0.1 dB of these, and every band within 3 dB of the target's there too.) Every
+  band from 60 Hz to 16 kHz is within 3 dB of the target's, where before the top two were 23 and 43 dB under it (-50 and
+  -80). Within its first 10 ms it is at its body, the hit's transient first; over 150 Hz alone, as a small speaker plays
+  it, -13.5. Under calm its still is -16.0.
 - **The loudest moment**, the sting, at full volume, as the test sums it from the real instruments and mix: the finish,
-  which nothing can raise over the shaper's ceiling (0.804 of full scale), plus everything of the bus's scene at its peak
-  in its worst phase, all at once (the swell, the chord, the riser, the beds outside the lull with the world's bus at full
-  scale, the one-shots at the burst's ceiling, the breaths at a sprint, the loudest step and its echo, the gutter and the
-  nearest creak at the pan law's lift, and, counted in too, an earlier phrase of the motif at its loudest, a second creak
-  in the last one's cut, and three more steps and echoes: 8.40 of full scale in all at 48 kHz, 7.91 at 44.1 kHz) under
-  the clear (a hundredth): **0.888, -1.03 dBFS** at 48 kHz and **0.883, -1.08 dBFS** at 44.1 kHz by construction, whatever
-  the hook sets; sample by sample over the first 50 ms, 0.877 (-1.14) and 0.873 (-1.18). The master has no limiter (the
-  engine's limiter, -3 dBFS at 20 to 1, is on the world's bus alone), so this is held by the clear and the shaper.
-- **Calm** (reduced motion): no swell, crackle or gap; on the sting (whose beat says `calm`) the finish `calmDrop` (6 dB)
-  less after its shaper, held for the still's half second and then nothing.
-- **Pause**: the swell's clock stands still and the loops' hold takes it down within 100 ms; the roar is held within 100
-  ms and started again with play at the place in its samples it had reached (never a negative one), as the picture's clock
-  is (the held source stopped then, so two never sound), and let go once its samples end. **Every way out** (`coldEnd`,
-  the bus going) takes the swell and the roar away over 5 ms and gives the bus's scene back whole (no hole and no clear);
-  the scare's own way out gives the duck back at once, whatever its sounds held, and sets the roar's level to nothing.
+  which nothing can raise over the shaper's ceiling (0.804 of full scale), plus everything of the bus's scene that can
+  still sound under the silence, at its peak in its worst phase, all at once (the beds outside the lull with the world's
+  bus at full scale, the one-shots at the burst's ceiling, the breaths at a sprint, the loudest step and its echo, the
+  gutter and the nearest creak at the pan law's lift, an earlier phrase of the motif at its loudest, a second creak in the
+  last one's cut, and three more steps and echoes: 7.05 of full scale in all at 48 kHz, 6.52 at 44.1 kHz; the low swell,
+  the riser and the chord are cut to nothing at the silence's start, and the bright swell's samples end there) under the
+  silence (0.012): **0.888, -1.03 dBFS** at 48 kHz and **0.882, -1.09 dBFS** at 44.1 kHz by construction; sample by sample
+  over the first 50 ms, 0.882 (-1.09) and 0.870 (-1.21). Through the hook every level into the shaper is held by its
+  ceiling, and the silence can be set no shallower than -38.2 dB (0.890 at 48 kHz). The master has no limiter (the
+  engine's limiter, -3 dBFS at 20 to 1, is on the world's bus alone), so this is held by the silence and the shaper.
+- **Calm** (reduced motion): no swell, crackle or bright swell; the silence, then on the sting (whose beat says `calm`) the
+  hit, the crack and the roar through the shaper and `calmDrop` (6 dB) less after it, held for the still's half second
+  and then nothing; no air and no shriek.
+- **Pause**: the swell's clock stands still and the loops' hold takes it down within 100 ms; the roar, the air and the
+  shriek are held within 100 ms and started again with play at the place in their samples the roar had reached (never a
+  negative one), as the picture's clock is (the held sources stopped then, so two never sound), and let go once their
+  samples end. **Every way out** (`coldEnd`, the bus going) takes the swell, the roar, the air and the shriek away over 5 ms
+  and gives the bus's scene back whole (no hole and no silence); the scare's own way out gives a duck back at once (but
+  never raises the silence) and sets the roar's level to nothing.
 
 ## Hosting
 
