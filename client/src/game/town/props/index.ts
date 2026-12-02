@@ -2,6 +2,7 @@
  * The props, drawn: everything `plan.props` holds, as geometry in the town's cells. Each builder takes the ground and the sinks it draws into (the
  * standing layer and, for glass, the blended one) and the tier. A generator, so the engine's scheduler can slice it between props.
  */
+import { withContact } from "../contactShade.js";
 import type { Detail, TownGround } from "../townTypes.js";
 import { withKnock, type MeshBuilder } from "../meshBuilder.js";
 import { binKnock, furnitureKnock, mailboxKnock } from "../../../sim/town/knockables.js";
@@ -40,7 +41,7 @@ export function* propsGeometry(g: TownGround, sinks: PropSinks, detail: Detail, 
   }
   for (const pole of p.poles) {
     const next = pole.next >= 0 ? (p.poles[pole.next] ?? null) : null;
-    poleGeometry(g, world.solid, pole, next, detail);
+    withContact(world.shade?.(pole.x, pole.z), () => poleGeometry(g, world.solid, pole, next, detail));
     if (next !== null) wireGeometry(g, world.solid, pole, next, detail);
     if (slice()) yield;
   }

@@ -5,7 +5,8 @@
  * a post at each tread's end with a rail along its top. The flight runs from one end of the stair street to the other, at the world's
  * heights (the ground's own, as the street's strips are), so it rises with the hill whatever the town's grading did.
  */
-import type { Rgb } from "./meshBuilder.js";
+import { contactStrip, withContact } from "./contactShade.js";
+import type { Rgb, Vec3 } from "./meshBuilder.js";
 import { withMat } from "./materials.js";
 import { CURB, SIDEWALK, FLAG_POLE } from "./palette.js";
 import type { Sink, TownGround } from "./townTypes.js";
@@ -27,7 +28,11 @@ const FLAT_CLEAR = 0.05;
 const TREAD: Rgb = SIDEWALK;
 const RISER: Rgb = CURB;
 
-export function stairGeometry(g: TownGround, sink: Sink): void {
+/** How deep the dark is on a tread where it meets the riser of the next one up, and at that riser's foot (`contactShade.ts`). */
+const TREAD_DARK = 0.8;
+const RISER_DARK = 0.6;
+
+export function stairGeometry(g: TownGround, sink: Sink, shade?: Sink): void {
   const { plan, anchor } = g;
   for (const st of plan.streets) {
     if (st.kind !== "stair") continue;
@@ -46,6 +51,7 @@ export function stairGeometry(g: TownGround, sink: Sink): void {
     const n = Math.max(2, Math.min(Math.floor(len / STEP_RUN), Math.ceil(Math.abs(rise) / STEP_RISE)));
     const half = st.roadway / 2;
     const run = len / n;
+    const tops: number[] = [];
     for (let i = 0; i < n; i++) {
       const s = (i + 0.5) * run;
       const cx = ax + ux * s;
@@ -63,6 +69,24 @@ export function stairGeometry(g: TownGround, sink: Sink): void {
       if (top > lo + FLAT_MID - FLAT_CLEAR && top < hi + FLAT_TOP + FLAT_CLEAR) top = hi + FLAT_TOP + FLAT_CLEAR;
       const sinkAt = sink(cx, cz);
       withMat("concrete", () => sinkAt.box(cx, cz, top - FOOTING, ux, uz, run / 2, half, FOOTING, RISER, TREAD));
+      tops.push(top);
+    }
+    // The dark where each tread meets the riser of the next one up: on the lower tread along the crease, and up the foot of the riser.
+    const up: Vec3 = [0, 1, 0];
+    for (let i = 0; i + 1 < n; i++) {
+      const lo = tops[i] as number;
+      const hi = tops[i + 1] as number;
+      if (Math.abs(hi - lo) < 0.03) continue;
+      // The crease is at the treads' shared edge; the lower tread lies toward a (the flight climbs to b) or toward b.
+      const s = (i + 1) * run;
+      const sgn = hi > lo ? -1 : 1;
+      const y = Math.min(lo, hi);
+      const p = (side: number): Vec3 => [ax + ux * s - uz * half * side, y, az + uz * s + ux * half * side];
+      const away: Vec3 = [ux * sgn, 0, uz * sgn];
+      withContact(shade?.(ax + ux * s, az + uz * s), () => {
+        contactStrip(p(-1), p(1), away, up, Math.min(0.24, run * 0.7), TREAD_DARK, 0.2);
+        contactStrip(p(-1), p(1), up, away, Math.min(0.12, Math.abs(hi - lo) * 0.7), RISER_DARK, 0.2);
+      });
     }
     // The handrails, one down each side: a post every few treads and a rail along their tops.
     const side = { x: -uz, z: ux };
