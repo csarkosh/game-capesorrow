@@ -1680,8 +1680,9 @@ gesture (the swell, the roar's start).
   end, 3.6 dB under the roar's: a rise of 22 dB. It comes in from silence over `swellIn`, is eased a frame at a time
   (20 ms), is cleared with the bus's scene before the sting (so its level is free of the sting's sum), and is taken away
   over 5 ms on a way out.
-- **The tear and the crackle**: the tear at `tear` (-12 dB: at level 1 it peaks at -16.8 dBFS at full volume, RMS -28.1,
-  over the lull's rain); the crackle (`sound/crackle.ts`: 80 ms of noise held on a 7 kHz grid and cut to seven levels, in
+- **The tear and the crackle**: the tear at `tear` (-12 dB: at level 1 it peaks at -16.8 dBFS at full volume, RMS -28.1;
+  over the lull's rain by peak at every level the build plays, by RMS from about level 0.31: the first flickers are barely
+  there, by design); the crackle (`sound/crackle.ts`: 80 ms of noise held on a 7 kHz grid and cut to seven levels, in
   bursts, band-passed at 3.2 kHz, with four clicks in it) on each glimpse beside its tear at `crackle` (-15 dB: peak -16.5,
   RMS -35, 7 dB under the tear).
 - **The burst's ceiling**: the scare's one-shots one screen frame starts together (a frame's tear and crackle, or those
@@ -1692,11 +1693,12 @@ gesture (the swell, the roar's start).
 - **The gap**: the warnings' `duck` holds the bus's whole scene (the engine's gain beside the world: the scene's own bus,
   the motif and the rain) at the share, never deeper than `duck`, both edges eased over `duckEdge` (5 ms), so a single
   frame's hole does not click; a sound asked for on a held frame starts once the edge is down. It is given back on the
-  audio clock at the end of its frames or of the sounds started in it, whichever is later (so the warning's tear is under
-  its hole to its last sample, at any frame rate), on the next frame, and on every way out. A warning passed between two
-  screen frames has its hole carried to the screen frame that passed it. A give-back that would come within two edges of
-  the clear before the sting is not written: the clear is the give-back, so nothing raises the scene once the clear has
-  begun. The duck and the clear write the engine's `scene` gain, which the engine otherwise writes only in `fadeWorld` (from
+  audio clock at the end of its frames or of the sounds started on them, whichever is later (so the warning's tear is
+  under its hole to its last sample, at any frame rate; a build's tick that starts in a hole's tail, with a catch during
+  the build, plays under the tail and does not extend it), on the next frame, and on every way out. A warning passed
+  between two screen frames has its hole carried to the screen frame that passed it. A give-back that would come within
+  two edges of the clear before the sting is not written, whether scheduled or asked by a whole frame: the clear is the
+  give-back, so nothing raises the scene once the clear has begun. The duck and the clear write the engine's `scene` gain, which the engine otherwise writes only in `fadeWorld` (from
   the sting on, when neither does): a coupling its contract does not promise.
 - **The clear and the sting**: the catch takes the sting's time on the audio clock and clears the bus's whole scene over
   `stingClear` (10 ms) ending 10 ms before it, so everything of it is at a hundredth of itself, or less, under the hit;
@@ -1704,8 +1706,13 @@ gesture (the swell, the roar's start).
   never before.
 - **The roar** (`sound/roar.ts`): a second of inharmonic low partials pulsed about 31 times a second, with grit, driven,
   then levelled flat (a sustained body: the hit is the strike), jumping in over 6 ms and ending in exact silence at its own
-  last sample. Started with the hit where the finish plays, on the master; its level is the finish's state's (the scare's
-  held gain, `coldRoar`) times `roar` (-4 dB), each change eased over `roarEdge` (5 ms). At full volume its RMS is -17.7
+  last sample. Started with the hit where the finish plays, on the master; its level is the finish's course times `roar`
+  (-4 dB), each change eased over `roarEdge` (5 ms). The course is the scare's held gain through the finish's states, told by
+  the player as the sting's anchor comes (`gainPlans`: each step's time from the sting and its level, from the score in
+  use), and scheduled whole on the audio clock as the roar starts, so no missing screen frame (a stall, a hidden page)
+  holds or delays any of it. A pause cancels what is scheduled and holds the level where the plan has it; play schedules
+  the rest again from the roar's place in its samples, which is where the picture's clock stands. Once scheduled, a screen
+  frame's word for the roar is not taken, but for the scare's let-go, which cuts it at once. At full volume its RMS is -17.7
   dBFS over frames 0 to 4, -18.1 over 11 to 17, -29.0 on the notch (18 to 20) and -18.1 over the mouth (21 to 29): the
   scene's loudest second, over the hit's first second (-21.6) and the catch's chord (-19.3). Where the finish plays the hit
   is `hitUnderRoar` (2 dB) under its own level.
@@ -1714,7 +1721,9 @@ gesture (the swell, the roar's start).
   once (the swell, the chord, the riser, the beds outside the lull with the world's bus at full scale, the one-shots at the
   burst's ceiling, the breaths at a sprint, the loudest step and its echo, the gutter and the nearest creak at the pan law's
   lift: 4.48 of full scale in all at 48 kHz) under the clear (a hundredth): **0.855, -1.36 dBFS** at 48 kHz (the hit and
-  the roar 0.810) and **0.739, -2.63 dBFS** at 44.1 kHz. The master has no limiter (the engine's limiter, -3 dBFS at 20 to
+  the roar 0.810) and **0.739, -2.63 dBFS** at 44.1 kHz. Each kind is counted at its loudest, not its overlaps: an earlier
+  phrase of the motif still fading, a creak cut under the next, and overlapping steps and echo tails add at most about
+  0.02 under the clear, well within the 0.036 (48 kHz) and 0.152 (44.1 kHz) left to -1 dBFS. The master has no limiter (the engine's limiter, -3 dBFS at 20 to
   1, is on the world's bus alone), so this is held by the clear and the levels.
 - **Calm** (reduced motion): no swell, crackle or gap; on the sting (whose beat says `calm`) the hit and the roar
   `calmDrop` (6 dB) less, the roar held for the still's half second and then nothing.
