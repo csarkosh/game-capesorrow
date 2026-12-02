@@ -756,10 +756,12 @@ export const POOL_FALLOFF = 2.3;
 /** The share of a pool's width, from its middle, over which it is as bright as at the glass. */
 export const POOL_PLATEAU = 0.3;
 /**
- * The pool's lift over its first metre from the wall: the dark at a wall's foot (`footShade.ts`, 1.1 m out) is laid over the pool in the same layer and would dim the pool's brightest part,
- * so the pool's own light is raised by up to this share at the wall, falling by the square to nothing `POOL_FOOT_REACH` metres out (the sheet's size float carries its depth in units of `POOL_DEPTH_UNIT` metres).
+ * The pool's change over its first metre from the wall, a share of its light at the wall falling by the square to nothing `POOL_FOOT_REACH` metres out (the sheet's size float carries its depth in
+ * units of `POOL_DEPTH_UNIT` metres). The dark at a wall's foot (`footShade.ts`: 0.88 whole for 12 cm, gone at about 1.1 m) is laid over the pool in the same layer. The pool's own fall from the glass leaves the
+ * pavement 0.6 to 1 m out about 1.35 times as bright as at 1.5 to 2 m whatever this is, so it is not a lift now: at -0.4 the pavement from 0.3 to 1 m out still lies at 0.8 of the pool's level at 1.5 to 2 m or more
+ * (with +0.5, 0.98 or more), a little less pale, and the dark's core is whole (a dark line at a lit shopfront's foot is wanted).
  */
-export const POOL_FOOT = 0.5;
+export const POOL_FOOT = -0.4;
 export const POOL_FOOT_REACH = 1.1;
 export const WASH_ALPHA = 0.4;
 export const WASH_GAIN = 1.3;
