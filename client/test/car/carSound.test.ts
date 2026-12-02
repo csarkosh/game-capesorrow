@@ -1,22 +1,51 @@
 import { describe, expect, it } from "vitest";
-import { GEAR_SPEEDS, HEARD_WITHIN, SLIDE_FULL, THUD_DROP, carSound, carVoice, slideShare, thudStrength, tyreHz, type CarMark } from "../../src/game/car/carSound.js";
-import { GRAVEL, OPEN, PAVED, TRACKS } from "../../src/sim/car/types.js";
+import { HEARD_WITHIN, SLIDE_FULL, THUD_DROP, carSound, carVoice, slideShare, thudStrength, tyreHz, type CarMark } from "../../src/game/car/carSound.js";
+import { stepCar } from "../../src/sim/car/step.js";
+import { IDLE_RPM } from "../../src/sim/car/tuning.js";
+import { GRAVEL, OPEN, PAVED, TRACKS, type Car, type CarControls, type CarEnv } from "../../src/sim/car/types.js";
 import { FakeContext, FakeNode, reaches } from "./fakeAudio.js";
 
 describe("the car's voice", () => {
-  it("idles near 40 Hz and the note rises with speed within a gear", () => {
-    expect(carVoice(0, 0, PAVED, 0).hz).toBeCloseTo(40, 0);
-    expect(carVoice(8, 1, PAVED, 0).hz).toBeGreaterThan(carVoice(4, 1, PAVED, 0).hz);
-    expect(carVoice(18, 1, PAVED, 0).hz).toBeGreaterThan(carVoice(12, 1, PAVED, 0).hz);
-    expect(carVoice(29, 1, PAVED, 0).hz).toBeGreaterThan(carVoice(21, 1, PAVED, 0).hz);
+  it("idles at 40 Hz, and the note rises with the revs", () => {
+    expect(carVoice(0, 0, PAVED, 0).hz).toBeCloseTo(40, 6);
+    expect(carVoice(0, 0, PAVED, 0, true, undefined, 0, IDLE_RPM).hz).toBeCloseTo(40, 6);
+    expect(carVoice(10, 1, PAVED, 0, true, undefined, 0, 4700).hz).toBeGreaterThan(carVoice(10, 1, PAVED, 0, true, undefined, 0, 2700).hz);
   });
 
-  it("drops the note at each gear change, and never past the top of the range", () => {
-    for (const g of GEAR_SPEEDS) {
-      expect(carVoice(g + 0.01, 1, PAVED, 0).hz).toBeLessThan(carVoice(g - 0.01, 1, PAVED, 0).hz);
+  it("caps the note at 5,000 rpm, and does not read the sign of the speed", () => {
+    expect(carVoice(30, 1, PAVED, 0, true, undefined, 0, 5600).hz).toBe(carVoice(30, 1, PAVED, 0, true, undefined, 0, 5000).hz);
+    expect(carVoice(30, 1, PAVED, 0, true, undefined, 0, 5000).hz).toBeCloseTo(110, 6);
+    expect(carVoice(-12, 1, PAVED, 0, true, undefined, 0, 3000).hz).toBe(carVoice(12, 1, PAVED, 0, true, undefined, 0, 3000).hz);
+  });
+
+  it("is louder with boost than without at full throttle, and louder under throttle than with none", () => {
+    expect(carVoice(10, 1, PAVED, 0, true, undefined, 0, 3000, true).engine).toBeGreaterThan(carVoice(10, 1, PAVED, 0, true, undefined, 0, 3000, false).engine);
+    expect(carVoice(10, 1, PAVED, 0, true, undefined, 0, 3000, false).engine).toBeGreaterThan(carVoice(10, 0, PAVED, 0, true, undefined, 0, 3000, false).engine);
+  });
+
+  it("drops the note when the car changes gear", () => {
+    const env: CarEnv = { grip: 8.3, slope: 0, traction: 7.8, roll: 0.15, soft: 0 };
+    const controls: CarControls = { throttle: 1, turn: 0, handbrake: false, boost: true };
+    const car: Car = {
+      id: 1, x: 0, y: 0, z: 0, hx: 0, hz: 1, speed: 0, slip: 0, steer: 0, yaw: 0, gear: 1, rpm: IDLE_RPM, shift: 0,
+      controls: { ...controls }, lights: false, owed: 0, seats: [0, 0, 0, 0],
+    };
+    const note = (): number => carVoice(car.speed, 1, PAVED, 0, true, undefined, 0, car.rpm, true).hz;
+    let before = 0;
+    let began = false;
+    let after = 0;
+    for (let i = 0; i < 2000 && after === 0; i++) {
+      const hz = note();
+      stepCar(car, controls, env);
+      if (!began && car.gear === 2) {
+        began = true;
+        before = hz;
+      }
+      if (began && car.shift === 0) after = note();
     }
-    expect(carVoice(60, 1, PAVED, 0).hz).toBe(carVoice(30, 1, PAVED, 0).hz);
-    expect(carVoice(-12, 1, PAVED, 0).hz).toBe(carVoice(12, 1, PAVED, 0).hz);
+    expect(began).toBe(true);
+    expect(after).toBeGreaterThan(0);
+    expect(after).toBeLessThan(before);
   });
 
   it("is louder under throttle than coasting at the same speed", () => {

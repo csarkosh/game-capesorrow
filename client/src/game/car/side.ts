@@ -12,7 +12,7 @@ import { KNOCK_FROM, touching } from "../../sim/car/knock.js";
 import { surfaceAt } from "../../sim/car/surface.js";
 import { knockablesFor } from "../../sim/town/knockables.js";
 import { boardSeat, slowForDoors } from "../../sim/car/seats.js";
-import { INTERACT_BIT, LAMP_BIT } from "../../sim/car/tuning.js";
+import { IDLE_RPM, INTERACT_BIT, LAMP_BIT } from "../../sim/car/tuning.js";
 import { SEATED, FOOT, type Car, type Ride, type Surface } from "../../sim/car/types.js";
 import type { WalkState, WalkWorld, Walker } from "../../sim.js";
 import { HEARD_WITHIN, earshot, thudStrength, type CarMark } from "./carSound.js";
@@ -162,7 +162,7 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
   // The closed caption of a room's murmur, and when (the clock's seconds) it was last stepped.
   const lifeCaption = newLifeCaption();
   let lifeAt = -1;
-  const feed = { speed: 0, throttle: 0, surface: 0 as Surface, distance: 0, driven: false, slip: 0 };
+  const feed = { speed: 0, throttle: 0, surface: 0 as Surface, distance: 0, driven: false, slip: 0, rpm: IDLE_RPM, boost: false };
   const now_: CarMark = { tick: 0, x: 0, z: 0, speed: 0 };
   // The things that give way (`sim/town/knockables.ts`) that some car's body touched at the last frame, and at this one: one newly touched by a moving car is a hit, and is heard.
   let touched = new Set<number>();
@@ -247,6 +247,8 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       feed.distance = best;
       feed.driven = nearest.seats[0] !== 0;
       feed.slip = nearest.slip;
+      feed.rpm = nearest.rpm;
+      feed.boost = nearest.controls.boost;
       audio.car(feed);
       const v = audio.voice();
       voice.hz = v.hz;

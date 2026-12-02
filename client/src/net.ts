@@ -14,13 +14,13 @@ import { cloneVec3 } from "@csarkosh/engine/sim/core";
 import { carPressed, newRide } from "./sim/car/rules.js";
 import { insidePressed } from "./sim/inside/rules.js";
 import { seatPlace } from "./sim/car/seats.js";
-import { OWED_MAX } from "./sim/car/tuning.js";
+import { OWED_MAX, SHIFT_TICKS } from "./sim/car/tuning.js";
 import { ENTERING, FOOT, LEAVING, SEATED, type Car, type Ride } from "./sim/car/types.js";
 import { GOING_IN, GOING_OUT, INSIDE, newInside, OUTSIDE, type Inside } from "./sim/inside/rooms.js";
 import { WALK_RULES, type WalkState, type WalkWorld, type Walker } from "./sim.js";
 
-/** What two ends must share to drive and walk together: the wire's layout and the rules the step runs by (the car's speed limit by place is one), so an end with other rules is refused at the welcome. */
-export const WALK_PROTOCOL = 6;
+/** What two ends must share to drive and walk together: the wire's layout and the rules the step runs by (the car has a drivetrain, and no speed limit by place), so an end with other rules is refused at the welcome. */
+export const WALK_PROTOCOL = 7;
 
 export type WalkMover = SnapshotMover & { pitch: number; ride: Ride; inside: Inside };
 export type WalkSnapshot = { tick: number; lastProcessedInput: number; players: WalkMover[]; cars: Car[] };
@@ -35,13 +35,17 @@ export const MOVER_BYTES = 2 + 12 + 6 + 2 + 1 + 1 + 4 + 3;
 /**
  * A car, at the offsets from its start: the id (0), the place (1 to 12), the heading (13 to 16), the speed and the slip
  * (17 to 20), the steer (21 to 22), the throttle (23) and the turn (24), a flags byte (25), four seats (26 to 33), and the
- * steps owed to the driver's late commands (34), 0 to `OWED_MAX`.
+ * steps owed to the driver's late commands (34), 0 to `OWED_MAX`, the engine's revolutions a minute in steps of `REV_STEP` (35),
+ * the turn rate (36 to 37, a signed 16 bits scaled by `YAW_SCALE`) and the ticks left of a gear change (38), 0 to `SHIFT_TICKS`.
+ * The flags byte holds the handbrake (bit 0), the lamps (bit 1), the gear (bits 2 and 3) and the boost (bit 4).
  */
-export const CAR_BYTES = 1 + 12 + 4 + 4 + 2 + 2 + 1 + 8 + 1;
+export const CAR_BYTES = 1 + 12 + 4 + 4 + 2 + 2 + 1 + 8 + 1 + 1 + 2 + 1;
 
 const HEADING_SCALE = 32767;
 const SPEED_SCALE = 256;
 const CONTROL_SCALE = 127;
+const REV_STEP = 25;
+const YAW_SCALE = 4096;
 
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
@@ -126,9 +130,12 @@ export function encodeWalkSnapshot(snapshot: WalkSnapshot): ArrayBuffer {
     view.setInt16(o + 21, int16(c.steer, HEADING_SCALE), true);
     view.setInt8(o + 23, Math.round(clamp(c.controls.throttle * CONTROL_SCALE, -127, 127)));
     view.setInt8(o + 24, Math.round(clamp(c.controls.turn * CONTROL_SCALE, -127, 127)));
-    view.setUint8(o + 25, (c.controls.handbrake ? 1 : 0) | (c.lights ? 2 : 0));
+    view.setUint8(o + 25, (c.controls.handbrake ? 1 : 0) | (c.lights ? 2 : 0) | ((c.gear & 3) << 2) | (c.controls.boost ? 16 : 0));
     for (let s = 0; s < 4; s++) view.setUint16(o + 26 + s * 2, c.seats[s] as number, true);
     view.setUint8(o + 34, c.owed);
+    view.setUint8(o + 35, Math.round(clamp(c.rpm / REV_STEP, 0, 255)));
+    view.setInt16(o + 36, int16(c.yaw, YAW_SCALE), true);
+    view.setUint8(o + 38, c.shift);
     o += CAR_BYTES;
   }
   return buffer;
@@ -173,6 +180,8 @@ export function decodeWalkSnapshot(buffer: ArrayBuffer): WalkSnapshot {
     hz /= length;
     const owed = view.getUint8(o + 34);
     if (owed > OWED_MAX) throw new Error("a snapshot of the game with a car owed more than it may be");
+    const shift = view.getUint8(o + 38);
+    if (shift > SHIFT_TICKS) throw new Error("a snapshot of the game with a car shifting longer than it may");
     const flags = view.getUint8(o + 25);
     cars.push({
       id: view.getUint8(o),
@@ -184,7 +193,11 @@ export function decodeWalkSnapshot(buffer: ArrayBuffer): WalkSnapshot {
       speed: view.getInt16(o + 17, true) / SPEED_SCALE,
       slip: view.getInt16(o + 19, true) / SPEED_SCALE,
       steer: view.getInt16(o + 21, true) / HEADING_SCALE,
-      controls: { throttle: view.getInt8(o + 23) / CONTROL_SCALE, turn: view.getInt8(o + 24) / CONTROL_SCALE, handbrake: (flags & 1) !== 0 },
+      yaw: view.getInt16(o + 36, true) / YAW_SCALE,
+      gear: (flags >> 2) & 3,
+      rpm: view.getUint8(o + 35) * REV_STEP,
+      shift,
+      controls: { throttle: view.getInt8(o + 23) / CONTROL_SCALE, turn: view.getInt8(o + 24) / CONTROL_SCALE, handbrake: (flags & 1) !== 0, boost: (flags & 16) !== 0 },
       lights: (flags & 2) !== 0,
       owed,
       seats: [view.getUint16(o + 26, true), view.getUint16(o + 28, true), view.getUint16(o + 30, true), view.getUint16(o + 32, true)],

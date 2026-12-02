@@ -20,8 +20,8 @@ import { WORLD_SEEDS, worldFor } from "../townWorld/world.js";
 const seed = WORLD_SEEDS[0] as number;
 
 const car = (over: Partial<Car> = {}): Car => ({
-  id: 1, x: 10, y: 0, z: 20, hx: 0, hz: 1, speed: 0, slip: 0, steer: 0,
-  controls: { throttle: 0, turn: 0, handbrake: false }, lights: false, owed: 0, seats: [0, 0, 0, 0], ...over,
+  id: 1, x: 10, y: 0, z: 20, hx: 0, hz: 1, speed: 0, slip: 0, steer: 0, yaw: 0, gear: 1, rpm: 650, shift: 0,
+  controls: { throttle: 0, turn: 0, handbrake: false, boost: false }, lights: false, owed: 0, seats: [0, 0, 0, 0], ...over,
 });
 const walker = (x: number, z: number, ride: Ride = newRide()): Walker => ({ id: 7, pos: { x, y: 0, z }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride, inside: newInside() });
 const seated = (seat = 0, car_ = 1): Ride => ({ car: car_, seat, phase: SEATED, ticks: 0 });
@@ -305,7 +305,7 @@ describe("the car's half of a session", () => {
       const { host, said } = pageHost(false);
       const side = createCapeSide(host, WALK_SIDE);
       const me = walker(0, 0);
-      const near = car({ id: 1, x: 12, z: 5, speed: 7, seats: [9, 0, 0, 0], controls: { throttle: 1, turn: 0, handbrake: false } });
+      const near = car({ id: 1, x: 12, z: 5, speed: 7, seats: [9, 0, 0, 0], controls: { throttle: 1, turn: 0, handbrake: false, boost: false } });
       const far = car({ id: 2, x: 60, z: 0, speed: 20, seats: [8, 0, 0, 0] });
       side.afterSync(undefined as never, at(1, [far, near], [me]), 7, me, null);
       const fed = said.voice.at(-1);

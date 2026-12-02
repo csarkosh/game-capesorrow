@@ -13,7 +13,7 @@ import { constrainCircle } from "../town/solid.js";
 import { withStreets } from "../town/streetField.js";
 import { CAR_CIRCLES, CAR_RADIUS, wheelPoints } from "./body.js";
 import { HULL_RADIUS } from "../town/hull.js";
-import { CAR_LENGTH, CAR_WIDTH } from "./tuning.js";
+import { CAR_LENGTH, CAR_WIDTH, IDLE_RPM } from "./tuning.js";
 import type { Car } from "./types.js";
 
 const abs = Math.abs;
@@ -129,7 +129,7 @@ export function newCar(seed: number, id: number): Car {
   const at = carStart(seed);
   const car: Car = {
     id, x: at.x, y: 0, z: at.z, hx: at.hx, hz: at.hz, speed: 0, slip: 0, steer: 0,
-    controls: { throttle: 0, turn: 0, handbrake: false }, lights: false, owed: 0, seats: [0, 0, 0, 0],
+    yaw: 0, gear: 1, rpm: IDLE_RPM, shift: 0, controls: { throttle: 0, turn: 0, handbrake: false, boost: false }, lights: false, owed: 0, seats: [0, 0, 0, 0],
   };
   groundCar(walkGround(seed), car);
   return car;

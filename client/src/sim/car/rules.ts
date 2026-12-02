@@ -20,7 +20,7 @@ import { constrainCircle, pushOut, STRIDE, type TownSolids } from "../town/solid
 import { driveCar } from "./body.js";
 import { boardSeat, doorPlace, seatPlace, slowForDoors } from "./seats.js";
 import { carStart, groundCar } from "./start.js";
-import { CAR_LENGTH, CAR_WIDTH, ENTER_TICKS, INTERACT_BIT, LAMP_BIT, LEAVE_TICKS, OWED_MAX, WADE } from "./tuning.js";
+import { CAR_LENGTH, CAR_WIDTH, ENTER_TICKS, IDLE_RPM, INTERACT_BIT, LAMP_BIT, LEAVE_TICKS, OWED_MAX, WADE } from "./tuning.js";
 import { ENTERING, FOOT, LEAVING, SEATED, type Car, type CarControls, type Ride } from "./types.js";
 
 const abs = Math.abs;
@@ -42,7 +42,7 @@ export function carHeld(p: Rider): boolean {
   return p.ride.phase === ENTERING || p.ride.phase === LEAVING;
 }
 
-const STILL: CarControls = { throttle: 0, turn: 0, handbrake: true };
+const STILL: CarControls = { throttle: 0, turn: 0, handbrake: true, boost: false };
 const SPOT = { x: 0, y: 0, z: 0 };
 const DOOR = { x: 0, z: 0 };
 const VEL = { x: 0, y: 0, z: 0 };
@@ -98,9 +98,9 @@ export function carMove(world: RiderWorld, p: Rider, cmd: InputCommand): boolean
     } else if (car.owed > 0) {
       // Stepped in advance, on a tick that had no command: the controls are taken and the step is not.
       car.owed--;
-      car.controls = { throttle: cmd.moveZ, turn: cmd.moveX, handbrake: (cmd.buttons & MoveButton.Jump) !== 0 };
+      car.controls = { throttle: cmd.moveZ, turn: cmd.moveX, handbrake: (cmd.buttons & MoveButton.Jump) !== 0, boost: (cmd.buttons & MoveButton.Sprint) !== 0 };
     } else {
-      driveCar(world, car, { throttle: cmd.moveZ, turn: cmd.moveX, handbrake: (cmd.buttons & MoveButton.Jump) !== 0 });
+      driveCar(world, car, { throttle: cmd.moveZ, turn: cmd.moveX, handbrake: (cmd.buttons & MoveButton.Jump) !== 0, boost: (cmd.buttons & MoveButton.Sprint) !== 0 });
     }
     seatRiders(world, car);
   }
@@ -252,7 +252,11 @@ export function returnCar(world: RiderWorld, id: number): void {
   car.speed = 0;
   car.slip = 0;
   car.steer = 0;
-  car.controls = { throttle: 0, turn: 0, handbrake: false };
+  car.yaw = 0;
+  car.gear = 1;
+  car.rpm = IDLE_RPM;
+  car.shift = 0;
+  car.controls = { throttle: 0, turn: 0, handbrake: false, boost: false };
   car.lights = false;
   car.owed = 0;
   groundCar(world.ground, car);

@@ -1,7 +1,9 @@
 /**
  * Every number the car's motion and its riding are tuned by. The body's are the sedan's
- * (`vehicle.sedan_a` in `client/assets/models/vehicles.json`); the rest are chosen so the car gathers speed in
- * about 8 s to 25 m/s, stops from 30 m/s in about 50 m, and turns in a circle of about 4.3 m at a crawl.
+ * (`vehicle.sedan_a` in `client/assets/models/vehicles.json`); the drivetrain's are a 1980 full-size American sedan's
+ * (the Chevrolet Caprice with the 5.0 litre V8 and the three-speed automatic: `docs/car/2026-11-27-driving-feel.md`), so
+ * the car reaches 60 mph in about 11 s with the pedal down and 17 s without; it stops from 30 m/s in about 50 m, and
+ * turns in a circle of about 4.3 m at a crawl.
  *
  * Simulation code: constants only.
  */
@@ -10,16 +12,60 @@
 export const CAR_LENGTH = 5.001, CAR_WIDTH = 1.834, CAR_HEIGHT = 1.349;
 export const AXLE_FRONT = 1.434, AXLE_REAR = -1.218, WHEELBASE = 2.652, TRACK = 1.464, WHEEL_RADIUS = 0.303;
 
-/** Top speed (m/s) and sideways grip (m/s²), each by `Surface`. */
-export const TOP_SPEED: readonly number[] = [30, 20, 12, 6];
+/** Sideways grip (m/s²), by `Surface`. */
 export const GRIP: readonly number[] = [8.3, 5.4, 4.9, 3.9];
-/** The most speed (m/s) the car is let reach, by place (`limit.ts`): `TOWN_SPEED` where the town covers the ground, `FULL_SPEED` past the town's last blocks, with the cover's own fade between; and `FULL_SPEED` on the highway's bed all the way through the town, easing down to the place's own over `HIGHWAY_SPEED_FADE` metres beside it. `FULL_SPEED` is the pavement's designed top speed, so past the town and on the highway only the surface holds the car; the limit by place holds the town's streets to `TOWN_SPEED`. */
-export const TOWN_SPEED = 10;
+/**
+ * The most speed the car is let reach, anywhere: the world is not yet drawn fast enough for more. The engine's pull fades to
+ * nothing over the last `SPEED_EASE` m/s under it, so the car eases into it, and a car over it (down a hill) is brought back at
+ * `GOVERNOR` m/s², which is more than gravity gives on the steepest ground the car may be on.
+ */
 export const FULL_SPEED = 30;
-export const HIGHWAY_SPEED_FADE = 12;
+export const SPEED_EASE = 2, GOVERNOR = 6;
 
-/** Along the heading, m/s²: the engine at full throttle from rest, the brake, rolling resistance, the handbrake's addition, and the drag on a car over its surface's top speed. */
-export const ACCEL = 6.7, BRAKE = 9, COAST = 1.2, HANDBRAKE = 4.5, OVERSPEED_DRAG = 4;
+/**
+ * The drivetrain. The car's mass with a driver (kg); the driven tyres' rolling radius (m, a 205/75R15's); the gears, reverse first
+ * then first to third; the axle; the share of the engine's torque that reaches the road.
+ */
+export const MASS = 1751, DRIVE_RADIUS = 0.33, AXLE = 2.41, DRIVE_EFF = 0.92;
+export const GEARS: readonly number[] = [1.93, 2.52, 1.52, 1];
+/** The engine's torque at full throttle (N m) by its revolutions a minute: 240 lb-ft at 1,600, 155 hp at 4,000, nothing by 6,000. */
+export const TORQUE_RPM: readonly number[] = [600, 800, 1200, 1600, 2000, 2400, 2800, 3200, 3600, 4000, 4400, 4800, 5200, 5600, 6000];
+export const TORQUE_NM: readonly number[] = [271.2, 291.5, 314.5, 325.4, 322.7, 317.3, 307.8, 296.9, 286.1, 275.9, 244, 203.4, 155.9, 108.5, 0];
+/**
+ * The torque converter: the engine idles at `IDLE_RPM` and at full throttle against a car at rest turns at `STALL_RPM`; while the
+ * gearbox turns slower than `CONVERTER_COUPLED` of the engine the torque is multiplied, by `CONVERTER_GAIN` more at rest; once it has
+ * caught up the engine turns `CONVERTER_SLIP` faster than the gearbox.
+ */
+export const IDLE_RPM = 650, STALL_RPM = 1900, CONVERTER_GAIN = 0.8, CONVERTER_COUPLED = 0.85, CONVERTER_SLIP = 0.95;
+/** Where the tachometer's red zone begins, and the most the engine is shown to turn. */
+export const RED_RPM = 4500, MOST_RPM = 5600;
+/**
+ * The gear changes, by the revolutions the gearbox would turn the engine at. Without `boost` the box changes up at `SHIFT_UP_LIGHT`
+ * with no throttle rising to `SHIFT_UP_FULL` at all of it, and down below `SHIFT_DOWN_LIGHT` rising to `SHIFT_DOWN_FULL`. With it
+ * each gear is held to `SHIFT_UP_BOOST`, in the red, and the box kicks down to the lowest gear that would turn under `KICK_RPM`.
+ * A change takes `SHIFT_TICKS`, with `SHIFT_PULL` of the pull while it lasts.
+ */
+export const SHIFT_UP_LIGHT = 1800, SHIFT_UP_FULL = 2700, SHIFT_DOWN_LIGHT = 900, SHIFT_DOWN_FULL = 1900;
+export const SHIFT_UP_BOOST = 4700, KICK_RPM = 3800, SHIFT_TICKS = 21, SHIFT_PULL = 0.3;
+/** The share of the throttle a driver gives without `boost`, and the share of the wheelspin such a driver lets happen. */
+export const NORMAL_THROTTLE = 0.85, NORMAL_SPIN = 0.4;
+/** The air's drag for each (m/s)² (m/s² : half the air's density, a drag area of 1.1 m², over the mass), and the engine's braking in first gear with the throttle shut (m/s²; less in a higher gear, by its ratio). */
+export const AIR_DRAG = 0.000377, ENGINE_BRAKE = 0.7;
+/**
+ * The ground along the heading, each by `Surface`: what the driven tyres can put down for each unit of the car's weight on them
+ * (m/s²), the rolling resistance (m/s²), and the drag of soft ground for each m/s (per second). With the engine's pull these, not a
+ * cap, are what set how fast the car goes off the road.
+ */
+export const TRACTION: readonly number[] = [7.8, 5.4, 4.9, 3.9];
+export const ROLL: readonly number[] = [0.15, 0.3, 0.5, 0.8];
+export const SOFT: readonly number[] = [0, 0.004, 0.037, 0.041];
+/** The share of the car's weight on the driven rear wheels at rest, and the height of its centre of mass (m): under power the weight moves back by the pull times this over the wheelbase. */
+export const REAR_SHARE = 0.45, CG_HEIGHT = 0.55;
+/** What spinning tyres put down of what gripping ones would, and the share of the rear's sideways hold that all of the pull lost to wheelspin takes. */
+export const SPIN_HOLD = 0.9, SPIN_SLIP = 0.5;
+
+/** Along the heading, m/s²: the brake and the handbrake's addition. */
+export const BRAKE = 9, HANDBRAKE = 4.5;
 /** Reverse: its top speed (m/s) and its acceleration (m/s²). The acceleration must stay above `GRAVITY * CLIMB_MAX` (4.41), so that reversing always frees a car from any ground the climb limit lets it be on. */
 export const REVERSE_TOP = 6, REVERSE_ACCEL = 5;
 

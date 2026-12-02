@@ -13,7 +13,7 @@ import { SEAT_HEIGHT, doorNear, doorPlace, seatFor, seatPlace } from "../../src/
 import { carStart, groundCar, newCar } from "../../src/sim/car/start.js";
 import { surfaceAt } from "../../src/sim/car/surface.js";
 import {
-  CAR_LENGTH, CAR_WIDTH, COAST, DOOR_REACH, ENTER_TICKS, HANDBRAKE, INTERACT_BIT, LAMP_BIT, LEAVE_SPEED, LEAVE_TICKS, OWED_MAX, WADE,
+  CAR_LENGTH, CAR_WIDTH, DOOR_REACH, ENGINE_BRAKE, ENTER_TICKS, HANDBRAKE, INTERACT_BIT, LAMP_BIT, LEAVE_SPEED, LEAVE_TICKS, OWED_MAX, ROLL, WADE,
 } from "../../src/sim/car/tuning.js";
 import { ENTERING, FOOT, LEAVING, PAVED, SEATED, type Car } from "../../src/sim/car/types.js";
 import { HULL_RADIUS } from "../../src/sim/town/hull.js";
@@ -24,6 +24,9 @@ import { townStart } from "../../src/sim/town/start.js";
 import { WALK_RULES, type Walker } from "../../src/sim.js";
 import { promptFor } from "../../src/game/car/side.js";
 import { WORLD_SEEDS, groundOf, planFor, siteFor, worldFor } from "../townWorld/world.js";
+
+/** What holds a car back at a crawl on pavement with the throttle shut (m/s²): the tyres' rolling and the engine's braking in first gear (the air is nothing at a walking pace). */
+const COAST = (ROLL[PAVED] as number) + ENGINE_BRAKE;
 
 const seed = WORLD_SEEDS[0] as number;
 const world = worldFor(seed);
@@ -53,7 +56,7 @@ function onHighway(car: Car): void {
 
 /** Another car, at rest, `lateral` metres to the right of `car` (a negative one to its left). */
 function parkedBeside(car: Car, id: number, lateral: number): Car {
-  const other: Car = { ...car, id, x: car.x + car.hz * lateral, z: car.z - car.hx * lateral, controls: { throttle: 0, turn: 0, handbrake: false }, seats: [0, 0, 0, 0] };
+  const other: Car = { ...car, id, x: car.x + car.hz * lateral, z: car.z - car.hx * lateral, controls: { throttle: 0, turn: 0, handbrake: false, boost: false }, seats: [0, 0, 0, 0] };
   groundCar(world.ground, other);
   world.state.cars.push(other);
   return other;
@@ -594,7 +597,7 @@ describe("the car with no driver", () => {
     const v = car.speed;
     removePlayer(world, p.id);
     // At rest within the handbrake's stopping time: the speed over what the handbrake and rolling resistance take off a tick, and a few ticks
-    // for the slope. Rolling resistance alone would take v / COAST seconds, four to five times as long.
+    // for the slope. Coasting alone would take v / COAST seconds, four to five times as long.
     const brakeTicks = Math.ceil(v / ((HANDBRAKE + COAST) * TICK_DT));
     expect(v / (COAST * TICK_DT)).toBeGreaterThan(brakeTicks * 4);
     tick(brakeTicks + 5);
@@ -610,11 +613,11 @@ describe("the car with no driver", () => {
     onHighway(car);
     car.speed = 6;
     tick(30);
-    // Half a second: the handbrake and rolling resistance together take (HANDBRAKE + COAST) * 0.5 = 2.85 m/s off; rolling resistance alone 0.6.
+    // Half a second: the handbrake and coasting together take (HANDBRAKE + COAST) * 0.5 = 2.6 m/s off; coasting alone 0.3.
     // The road's grade moves the speed a little either way.
     expect(Math.abs(car.speed - (6 - (HANDBRAKE + COAST) * 30 * TICK_DT))).toBeLessThan(0.3);
     expect(car.speed).toBeLessThan(6 - COAST * 30 * TICK_DT - 2);
-    // At rest within another second: 6 m/s at 5.7 m/s² is 1.05 s.
+    // At rest within another second: 6 m/s at 5.2 m/s² is 1.15 s.
     tick(60);
     expect(car.speed).toBe(0);
   }, timeLimit(60_000));
@@ -675,7 +678,7 @@ describe("putting the car back", () => {
     const at = carStart(seed);
     expect([car.x, car.z, car.hx, car.hz]).toEqual([at.x, at.z, at.hx, at.hz]);
     expect([car.speed, car.slip, car.steer, car.lights, car.seats]).toEqual([0, 0, 0, false, [0, 0, 0, 0]]);
-    expect(car.controls).toEqual({ throttle: 0, turn: 0, handbrake: false });
+    expect(car.controls).toEqual({ throttle: 0, turn: 0, handbrake: false, boost: false });
     expect(car.y).toBeCloseTo(newCar(seed, 1).y, 9);
     for (const p of [driver, passenger]) {
       expect(p.ride).toEqual(newRide());

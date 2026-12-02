@@ -1,18 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
-import { TICK_DT } from "@csarkosh/engine/sim/constants";
 import { boxesNear } from "@csarkosh/engine/sim/boxSource";
 import type { Aabb } from "@csarkosh/engine/sim/level";
 import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { waterLevelAt } from "@csarkosh/engine/sim/waters";
-import { speedLimitAt } from "../../src/sim/car/limit.js";
 import { surfaceAt } from "../../src/sim/car/surface.js";
 import { CAR_CIRCLES, CAR_RADIUS, carEnv, driveCar, wheelPoints, type CarWorld } from "../../src/sim/car/body.js";
 import { touches } from "../../src/sim/car/knock.js";
 import { KNOCK_LOSS, knockablesFor, type KnockKind, type Knockable } from "../../src/sim/town/knockables.js";
-import { AXLE_FRONT, AXLE_REAR, CLIMB_MAX, FULL_SPEED, GRIP, HIGHWAY_SPEED_FADE, OVERSPEED_DRAG, TOWN_SPEED, TOP_SPEED, TRACK, WADE, WHEELBASE } from "../../src/sim/car/tuning.js";
-import { GRAVEL, PAVED, type Car, type CarControls } from "../../src/sim/car/types.js";
+import { AXLE_FRONT, AXLE_REAR, CLIMB_MAX, GRIP, ROLL, SOFT, TRACK, TRACTION, WADE, WHEELBASE } from "../../src/sim/car/tuning.js";
+import { GRAVEL, PAVED, type Car, type CarControls, type Surface } from "../../src/sim/car/types.js";
 import { bearingU } from "../../src/sim/town/bearings.js";
 import { deckTopAt } from "../../src/sim/town/decks.js";
 import { constrainCircle, solidsNear } from "../../src/sim/town/solid.js";
@@ -23,14 +21,14 @@ const world: CarWorld = worldFor(seed);
 const plan = planFor(seed);
 const { anchor } = siteFor(seed);
 
-const none: CarControls = { throttle: 0, turn: 0, handbrake: false };
-const full: CarControls = { throttle: 1, turn: 0, handbrake: false };
-const back: CarControls = { throttle: -1, turn: 0, handbrake: false };
+const none: CarControls = { throttle: 0, turn: 0, handbrake: false, boost: false };
+const full: CarControls = { throttle: 1, turn: 0, handbrake: false, boost: false };
+const back: CarControls = { throttle: -1, turn: 0, handbrake: false, boost: false };
 
 /** A car at (x, z) heading (hx, hz), on the ground there. */
 function carAt(x: number, z: number, hx: number, hz: number, speed = 0): Car {
   return {
-    id: 1, x, y: groundOf(worldFor(seed)).heightAt(x, z), z, hx, hz, speed, slip: 0, steer: 0,
+    id: 1, x, y: groundOf(worldFor(seed)).heightAt(x, z), z, hx, hz, speed, slip: 0, steer: 0, yaw: 0, gear: 1, rpm: 650, shift: 0,
     controls: { ...none }, lights: false, owed: 0, seats: [0, 0, 0, 0],
   };
 }
@@ -38,6 +36,8 @@ function carAt(x: number, z: number, hx: number, hz: number, speed = 0): Car {
 function drive(c: Car, controls: CarControls, seconds: number): void {
   for (let i = 0; i < Math.round(seconds * 60); i++) driveCar(world, c, controls);
 }
+
+const wheels = new Float64Array(8);
 
 /** An oriented rectangle in the world: its centre, its along axis, and its half extents. */
 type Rect = { cx: number; cz: number; ux: number; uz: number; hu: number; hv: number };
@@ -163,29 +163,46 @@ describe("the car's wheels and the ground under them", () => {
       const len = Math.hypot(st.b.x - st.a.x, st.b.z - st.a.z);
       const c = carAt(anchor.x + (st.a.x + st.b.x) / 2, anchor.z + (st.a.z + st.b.z) / 2, (st.b.x - st.a.x) / len, (st.b.z - st.a.z) / len);
       const env = carEnv(world, c);
-      expect(env.top).toBe(Math.min(TOP_SPEED[surface]!, speedLimitAt(seed, c.x, c.z)));
       expect(env.grip).toBe(GRIP[surface]);
     }
   }, timeLimit(300_000));
 
-  it("holds the top speed to TOWN_SPEED in the town, on pavement and on gravel", () => {
-    for (const kind of ["street", "alley"] as const) {
-      const st = plan.streets.find((s) => s.kind === kind) as NonNullable<(typeof plan.streets)[number]>;
-      const c = carAt(anchor.x + (st.a.x + st.b.x) / 2, anchor.z + (st.a.z + st.b.z) / 2, 0, 1);
-      expect(speedLimitAt(seed, c.x, c.z)).toBe(TOWN_SPEED);
-      expect(carEnv(world, c).top).toBe(TOWN_SPEED);
-    }
+  it("gives a car on a paved town street the pavement's grip, traction, rolling resistance and soft drag", () => {
+    const st = plan.streets.find((s) => s.kind === "street") as NonNullable<(typeof plan.streets)[number]>;
+    const len = Math.hypot(st.b.x - st.a.x, st.b.z - st.a.z);
+    const c = carAt(anchor.x + (st.a.x + st.b.x) / 2, anchor.z + (st.a.z + st.b.z) / 2, (st.b.x - st.a.x) / len, (st.b.z - st.a.z) / len);
+    const env = carEnv(world, c);
+    expect({ grip: env.grip, traction: env.traction, roll: env.roll, soft: env.soft }).toEqual({ grip: GRIP[0], traction: TRACTION[0], roll: ROLL[0], soft: SOFT[0] });
   }, timeLimit(300_000));
 
-  it("lets pavement reach FULL_SPEED beyond the town's fade", () => {
+  it("gives a car with two wheels on open ground and two on pavement the mean of each of the four", () => {
     const z = anchor.z + 5000;
-    const c = carAt(roadCenterX(seed, z), z, 0, 1);
-    expect(surfaceAt(seed, c.x, c.z)).toBe(PAVED);
-    expect(carEnv(world, c).top).toBe(FULL_SPEED);
-    // Open ground off the road is still held to its own speed.
-    const off = carAt(roadCenterX(seed, z) + 60, z, 0, 1);
-    expect(carEnv(world, off).top).toBe(Math.min(TOP_SPEED[surfaceAt(seed, off.x, off.z)]!, FULL_SPEED));
-    expect(carEnv(world, off).top).toBeLessThan(FULL_SPEED);
+    const centre = roadCenterX(seed, z);
+    let found: Car | null = null;
+    // Walk across the road's edge until the car's left pair of wheels is off the pavement and its right pair on it.
+    for (let dx = -ROAD_BED_HALF - 4; dx <= ROAD_BED_HALF + 4 && found === null; dx += 0.02) {
+      const c = carAt(centre + dx, z, 0, 1);
+      wheelPoints(c, wheels);
+      const on = [0, 2, 4, 6].map((i) => surfaceAt(seed, wheels[i] as number, wheels[i + 1] as number));
+      if (on.filter((u) => u === PAVED).length === 2 && on.filter((u) => u !== PAVED).length === 2) found = c;
+    }
+    expect(found).not.toBeNull();
+    const c = found as Car;
+    wheelPoints(c, wheels);
+    const under: Surface[] = [0, 2, 4, 6].map((i) => surfaceAt(seed, wheels[i] as number, wheels[i + 1] as number));
+    const mean = (table: readonly number[]): number => {
+      let sum = 0;
+      for (const u of under) sum += table[u] as number;
+      return sum / 4;
+    };
+    const env = carEnv(world, c);
+    expect(env.grip).toBeCloseTo(mean(GRIP), 12);
+    expect(env.traction).toBeCloseTo(mean(TRACTION), 12);
+    expect(env.roll).toBeCloseTo(mean(ROLL), 12);
+    expect(env.soft).toBeCloseTo(mean(SOFT), 12);
+    // Not the pavement's, and not the other ground's: between them.
+    expect(env.grip).toBeLessThan(GRIP[PAVED] as number);
+    expect(env.roll).toBeGreaterThan(ROLL[PAVED] as number);
   }, timeLimit(300_000));
 
   it("reads the rise along its heading between its axles", () => {
@@ -313,7 +330,7 @@ describe("the car among the town's solids", () => {
       ground: { heightAt: () => 0, normalAt: (_x: number, _z: number, out: { x: number; y: number; z: number }) => { out.x = 0; out.y = 1; out.z = 0; } },
       waterLevel: null,
     };
-    for (let i = 0; i < 60 * 3; i++) driveCar(flat, c, full);
+    for (let i = 0; i < 60 * 8; i++) driveCar(flat, c, full);
     expect(c.x).toBeGreaterThan(12);
     // And a box 0.5 m high is a wall.
     const wall = { min: { x: 3, y: -5, z: -1 }, max: { x: 4, y: 0.5, z: 1 } };
@@ -513,7 +530,7 @@ describe("the car on the ground, the rails and the water", () => {
     expect(Math.hypot(c.x - sx, c.z - sz)).toBeGreaterThan(8);
     expect(c.speed).toBe(0);
     const stopped = { x: c.x, z: c.z };
-    drive(c, full, 2);
+    drive(c, full, 4);
     expect(Math.hypot(c.x - stopped.x, c.z - stopped.z)).toBeGreaterThanOrEqual(2);
   }, timeLimit(300_000));
 
@@ -557,7 +574,7 @@ describe("the car on the ground, the rails and the water", () => {
       const c = carAt(bx, bz, -dz * side, dx * side, 8);
       expect(Math.abs(slopeAt(c))).toBeLessThanOrEqual(CLIMB_MAX);
       for (let i = 0; i < 60 * 8; i++) {
-        driveCar(world, c, { throttle: 1, turn: side, handbrake: false });
+        driveCar(world, c, { throttle: 1, turn: side, handbrake: false, boost: false });
         expect(Math.abs(slopeAt(c)), `side ${side} tick ${i}`).toBeLessThanOrEqual(CLIMB_MAX + 1e-9);
         expect(wettestWheel(c)).toBeLessThanOrEqual(WADE);
       }
@@ -587,7 +604,7 @@ describe("the car on the ground, the rails and the water", () => {
           // Downhill is to the right when the ground falls along (hz, -hx), that is when `across` is negative.
           const turn = across < 0 ? 1 : -1;
           for (let i = 0; i < 60 * 6; i++) {
-            driveCar(world, c, { throttle: 1, turn, handbrake: false });
+            driveCar(world, c, { throttle: 1, turn, handbrake: false, boost: false });
             expect(Math.abs(slopeAt(c)), `at ${ix},${iz} tick ${i}`).toBeLessThanOrEqual(CLIMB_MAX + 1e-9);
           }
           break;
@@ -672,7 +689,7 @@ describe("the car on the ground, the rails and the water", () => {
       const c = carAt(anchor.x + st.a.x + 5, anchor.z + st.a.z + 5, 1, 0, 3);
       const other = carAt(anchor.x - 100, 30, 0, 1, 10);
       for (let i = 0; i < 60 * 20; i++) {
-        driveCar(world, c, { throttle: 1, turn: Math.sin(i / 40), handbrake: i % 300 > 280 });
+        driveCar(world, c, { throttle: 1, turn: Math.sin(i / 40), handbrake: i % 300 > 280, boost: false });
         if (withOther) driveCar(world, other, i % 90 < 45 ? full : back);
       }
       return c;
@@ -695,50 +712,8 @@ describe("the car on the ground, the rails and the water", () => {
     expect(c.x).toBeCloseTo(roadCenterX(seed, z), 3);
   }, timeLimit(300_000));
 
-  /** The steering that keeps a car heading south on the highway: toward the road's centre 20 m ahead (the highway bends, so no straight line stays on it). */
-  function followHighway(c: Car): number {
-    const dx = roadCenterX(seed, c.z - 20) - c.x;
-    const dz = -20;
-    const len = Math.sqrt(dx * dx + dz * dz);
-    // The car's right is (hz, -hx).
-    const side = (dx * c.hz - dz * c.hx) / len;
-    return Math.max(-1, Math.min(1, side * 3));
-  }
-
-  it("a car entering the town on the highway keeps its full speed", () => {
-    // The town's last block to the north, then the highway 400 m beyond it, driven at full throttle toward the town.
-    let last = -Infinity;
-    for (const b of plan.blocks) if (b.district !== "outskirts") for (const p of b.polygon) last = Math.max(last, p.z);
-    const z0 = last + 400;
-    const c = carAt(roadCenterX(seed, z0), z0, 0, -1, FULL_SPEED);
-    expect(speedLimitAt(seed, c.x, c.z)).toBe(FULL_SPEED);
-    // Beside the highway, past the fade of its own limit, the town's limit is the place's own.
-    const beside = ROAD_BED_HALF + HIGHWAY_SPEED_FADE + 1;
-    const speeds = [c.speed];
-    let inside = -1;
-    for (let i = 0; i < 3200 && (inside < 0 || i < inside + 120); i++) {
-      driveCar(world, c, { throttle: 1, turn: followHighway(c), handbrake: false });
-      speeds.push(c.speed);
-      // It stays on the highway's bed, where the limit is the full speed whatever the town beside it.
-      const centre = roadCenterX(seed, c.z);
-      expect(Math.abs(c.x - centre)).toBeLessThan(ROAD_BED_HALF);
-      expect(speedLimitAt(seed, c.x, c.z)).toBe(FULL_SPEED);
-      if (inside < 0 && (speedLimitAt(seed, centre + beside, c.z) === TOWN_SPEED || speedLimitAt(seed, centre - beside, c.z) === TOWN_SPEED)) inside = i;
-    }
-    // It did come beside a block of the town, and ran on past it.
-    expect(inside).toBeGreaterThan(0);
-    expect(speeds.length).toBeGreaterThan(inside + 120);
-    for (let i = 1; i < speeds.length; i++) {
-      // Never slowed and never faster: the hill under it moves it by a few hundredths of a m/s either way, and no more.
-      // (0.01 before generator 26: the highway north of the town now runs down a 10 percent grade a tick, which gives 0.0113 m/s; the car never gains more than the hill gives, and 0.02 holds a 15 percent one.)
-      expect(speeds[i] as number).toBeLessThanOrEqual((speeds[i - 1] as number) + 0.02);
-      expect(Math.abs((speeds[i] as number) - FULL_SPEED)).toBeLessThanOrEqual(0.2);
-    }
-    expect(speeds[0]).toBe(FULL_SPEED);
-  }, timeLimit(300_000));
-
-  it("a car over the town's speed on a street, as one that has turned off the highway, is slowed, never stopped", () => {
-    // A clear, paved stretch of a street in the town, out of reach of the highway's own limit: 20 m in from its end, STRETCH long (the drag over the top speed takes (FULL_SPEED - TOWN_SPEED) / OVERSPEED_DRAG seconds, 5 s, to bring the car down, over about 100 m).
+  it("passes 20 m/s along a long straight paved town street with the pedal down, which a limit of 10 forbade", () => {
+    // A clear, paved, level stretch of a street in the town, 20 m in from its end, STRETCH long.
     const STRETCH = 150;
     let from: { x: number; z: number; dx: number; dz: number } | null = null;
     for (const st of plan.streets) {
@@ -752,42 +727,22 @@ describe("the car on the ground, the rails and the water", () => {
       const x = anchor.x + st.a.x + dx * 20;
       const z = anchor.z + st.a.z + dz * 20;
       let fits = lineClear(x, z, dx, dz, STRETCH, 2.5, null);
-      for (let s = 0; fits && s <= STRETCH; s += 1) {
-        fits = speedLimitAt(seed, x + dx * s, z + dz * s) === TOWN_SPEED && surfaceAt(seed, x + dx * s, z + dz * s) === PAVED;
-      }
-      // Level, within 3 m of its start along the whole stretch: the grade adds or takes a little speed a tick, and over so long a run it would add up.
+      for (let s = 0; fits && s <= STRETCH; s += 1) fits = surfaceAt(seed, x + dx * s, z + dz * s) === PAVED;
       const h0 = groundOf(worldFor(seed)).heightAt(x, z);
       for (let s = 0; fits && s <= STRETCH; s += 5) fits = Math.abs(groundOf(worldFor(seed)).heightAt(x + dx * s, z + dz * s) - h0) <= 3;
       if (fits) from = { x, z, dx, dz };
     }
     expect(from).not.toBeNull();
     const start = from as NonNullable<typeof from>;
-    const c = carAt(start.x, start.z, start.dx, start.dz, FULL_SPEED);
-    const speeds = [c.speed];
-    // Long enough to be brought down to the town's speed, and a second and a quarter more at it.
-    for (let i = 0; i < 380; i++) {
-      driveCar(world, c, full);
-      speeds.push(c.speed);
+    const c = carAt(start.x, start.z, start.dx, start.dz);
+    let most = 0;
+    for (let i = 0; i < 60 * 12; i++) {
+      driveCar(world, c, { throttle: 1, turn: 0, handbrake: false, boost: true });
+      most = Math.max(most, c.speed);
+      if (most > 20) break;
     }
-    // Taken half a second apart it only falls while it is between the two speeds.
-    for (let i = 30; i < speeds.length; i += 30) {
-      if ((speeds[i - 30] as number) > TOWN_SPEED + 0.2 && (speeds[i - 30] as number) < FULL_SPEED - 0.1) expect(speeds[i] as number).toBeLessThan(speeds[i - 30] as number);
-    }
-    for (let i = 1; i < speeds.length; i++) {
-      const was = speeds[i - 1] as number;
-      const now = speeds[i] as number;
-      // Never faster than a tick before, never slower than the drag over the top speed takes in a tick, and never below the town's speed.
-      // A street has a grade the highway's bed has not: it adds or takes a few thousandths of a m/s a tick, and no more.
-      expect(now).toBeLessThanOrEqual(was + 0.01);
-      expect(was - now).toBeLessThanOrEqual(OVERSPEED_DRAG * TICK_DT + 0.01);
-      expect(now).toBeGreaterThanOrEqual(TOWN_SPEED - 0.2);
-    }
-    // Held to the town's speed, and it went on along the street: it was slowed, not stopped.
-    expect(Math.abs((speeds[speeds.length - 1] as number) - TOWN_SPEED)).toBeLessThanOrEqual(0.2);
-    expect(speeds[0]).toBe(FULL_SPEED);
-    const gone = (c.x - start.x) * start.dx + (c.z - start.z) * start.dz;
-    expect(gone).toBeGreaterThan(100);
-    expect(gone).toBeLessThan(STRETCH);
+    expect(most).toBeGreaterThan(20);
+    expect((c.x - start.x) * start.dx + (c.z - start.z) * start.dz).toBeLessThan(STRETCH);
   }, timeLimit(300_000));
 });
 
@@ -836,6 +791,8 @@ describe("the car and what gives way, in the town", () => {
           before = was;
         }
         worst = Math.max(worst, lost);
+        // The run was looked over for 7 m past it and no further.
+        if ((c.x - k.x) * hx + (c.z - k.z) * hz > 6) break;
       }
       // Past it, on the line it came in on.
       const along = (c.x - k.x) * hx + (c.z - k.z) * hz;

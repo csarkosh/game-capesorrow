@@ -13,11 +13,12 @@
  */
 import type { SoundGame, SoundHost } from "@csarkosh/engine/game/ambientAudio";
 import { TICK_DT } from "@csarkosh/engine/sim/constants";
+import { IDLE_RPM, NORMAL_THROTTLE } from "../../sim/car/tuning.js";
 import { PAVED, type Surface } from "../../sim/car/types.js";
 
 export type CarSoundApi = {
   /** The nearest car as it sounds now (every frame), or null when there is none within earshot. */
-  car(s: { speed: number; throttle: number; surface: Surface; distance: number; driven: boolean; /** Sideways, m/s: a slide is heard. */ slip?: number } | null): void;
+  car(s: { speed: number; throttle: number; surface: Surface; distance: number; driven: boolean; /** Sideways, m/s: a slide is heard. */ slip?: number; /** The engine's revolutions a minute. */ rpm?: number; /** Whether the driver has the pedal to the floor. */ boost?: boolean } | null): void;
   /** A hard stop, 0 to 1. */
   thud(strength: number): void;
   /** A door. */
@@ -31,11 +32,8 @@ export type VoiceRecord = { hz: number; engine: number; tyres: number };
 
 /** How far a car is heard, metres. */
 export const HEARD_WITHIN = 80;
-/** The speeds (m/s) at which the gears change: three gears over 0 to 30. */
-export const GEAR_SPEEDS: readonly number[] = [10, 20];
-export const IDLE_HZ = 40, TOP_HZ = 110, TOP_SPEED = 30;
-/** How far into its range the note starts in the second and third gears, 0 to 1. */
-const GEAR_START = 0.35;
+/** The note's pitch (Hz) at idle and at `TOP_RPM`, the revolutions a minute at which it stops rising. */
+export const IDLE_HZ = 40, TOP_HZ = 110, TOP_RPM = 5000;
 /** How much a surface lets the tyres be heard, by `Surface`. */
 const TYRE_SURFACE: readonly number[] = [0.5, 1, 0.85, 0.9];
 /** The tyres' band-pass centre, Hz, by `Surface`: duller on pavement, brighter on gravel. */
@@ -74,18 +72,15 @@ export function earshot(distance: number): number {
 
 /**
  * The engine note's pitch (Hz) and the levels of the engine and the tyres, 0 to 1, for a moment of driving. A car with nobody at the wheel
- * (`driven` false) has no engine running; its tyres sound while it rolls. Written into `out` when given (so a frame allocates nothing).
+ * (`driven` false) has no engine running; its tyres sound while it rolls. The note follows the engine's `rpm`, and the engine is louder
+ * for the throttle the driver gives: all of it with `boost`, `NORMAL_THROTTLE` of it without. Written into `out` when given (so a frame allocates nothing).
  */
-export function carVoice(speed: number, throttle: number, surface: Surface, distance: number, driven = true, out: VoiceRecord = { hz: 0, engine: 0, tyres: 0 }, slip = 0): VoiceRecord {
+export function carVoice(speed: number, throttle: number, surface: Surface, distance: number, driven = true, out: VoiceRecord = { hz: 0, engine: 0, tyres: 0 }, slip = 0, rpm = IDLE_RPM, boost = false): VoiceRecord {
   const v = Math.abs(speed);
-  const gear = v >= (GEAR_SPEEDS[1] as number) ? 2 : v >= (GEAR_SPEEDS[0] as number) ? 1 : 0;
-  const lo = gear === 0 ? 0 : (GEAR_SPEEDS[gear - 1] as number);
-  const hi = gear === 2 ? TOP_SPEED : (GEAR_SPEEDS[gear] as number);
-  const r = Math.min((v - lo) / (hi - lo), 1);
-  const f = gear === 0 ? r : GEAR_START + (1 - GEAR_START) * r;
+  const f = Math.min(Math.max((rpm - IDLE_RPM) / (TOP_RPM - IDLE_RPM), 0), 1);
   const hz = IDLE_HZ + (TOP_HZ - IDLE_HZ) * f;
   const near = earshot(distance);
-  const load = Math.min(Math.abs(throttle), 1);
+  const load = Math.min(Math.abs(throttle), 1) * (boost ? 1 : NORMAL_THROTTLE);
   const engine = driven ? (0.3 + 0.7 * load) * (0.6 + 0.4 * f) * near : 0;
   // The tyres roll, and slide: a slide is as loud as the tyres get, on any surface.
   const tyres = Math.min(Math.max(Math.min(v / TYRE_FULL, 1) * (TYRE_SURFACE[surface] as number), slideShare(slip)), 1) * near;
@@ -249,7 +244,7 @@ export const carSound: SoundGame<CarSoundApi> = () => {
         heard.engine = 0;
         heard.tyres = 0;
       } else {
-        carVoice(s.speed, s.throttle, s.surface, s.distance, s.driven, heard, s.slip ?? 0);
+        carVoice(s.speed, s.throttle, s.surface, s.distance, s.driven, heard, s.slip ?? 0, s.rpm ?? IDLE_RPM, s.boost ?? false);
       }
       if (g === null) return;
       const now = g.host.ctx.currentTime;

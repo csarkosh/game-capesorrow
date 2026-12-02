@@ -1,7 +1,12 @@
 /**
  * One tick of the car on its own: what its controls and the ground under it do to its speed, its steering, its
- * heading and its place. It reads no world; the ground arrives as a `CarEnv` (the surface's top speed and grip,
- * and the slope along the heading).
+ * heading and its place. It reads no world; the ground arrives as a `CarEnv` (the surface's grip, traction and
+ * resistance, and the slope along the heading).
+ *
+ * Along the heading the car is pulled by its drivetrain (`engine.ts`: an engine, a torque converter and a three-speed
+ * automatic) and held back by the air, the rolling of its tyres, the drag of soft ground and, with the throttle shut, the
+ * engine. Nothing caps its speed by the ground it is on: off the road it goes as fast as that pull and that resistance
+ * leave it. `FULL_SPEED` is the one limit, and the pull fades toward it.
  *
  * The car is a bicycle: the front wheels' angle (`steer`, as a tangent) and the speed give a turn rate. The car's
  * velocity is its own (the `speed` along the heading and the `slip` across it): a turn of the heading leaves the
@@ -16,10 +21,11 @@
  */
 import { TICK_DT } from "@csarkosh/engine/sim/constants";
 import type { Car, CarControls, CarEnv } from "./types.js";
+import { drivetrain, reverseRpm, type Pull } from "./engine.js";
 import {
-  ACCEL, BRAKE, CLIMB_MAX, COAST, COUNTER_FROM, COUNTER_MOST, COUNTER_STEER, GRAVITY, GRIP, HANDBRAKE, HANDBRAKE_GRIP,
-  HAND_PIVOT, OVERSPEED_DRAG, POWER_SLIDE, REVERSE_ACCEL, REVERSE_TOP, SLIDE_FULL, SLIDE_GRIP, STEER_FADE, STEER_LOCK, STEER_RATE,
-  STEER_RETURN, WHEELBASE, YAW_FOLLOW, YAW_FOLLOW_HAND,
+  AIR_DRAG, BRAKE, CLIMB_MAX, COUNTER_FROM, COUNTER_MOST, COUNTER_STEER, ENGINE_BRAKE, FULL_SPEED, GEARS, GOVERNOR, GRAVITY, GRIP,
+  HANDBRAKE, HANDBRAKE_GRIP, HAND_PIVOT, POWER_SLIDE, REVERSE_ACCEL, REVERSE_TOP, SLIDE_FULL, SLIDE_GRIP, SPEED_EASE, SPIN_SLIP,
+  STEER_FADE, STEER_LOCK, STEER_RATE, STEER_RETURN, WHEELBASE, YAW_FOLLOW, YAW_FOLLOW_HAND,
 } from "./tuning.js";
 import { PAVED } from "./types.js";
 
@@ -27,6 +33,16 @@ const abs = Math.abs;
 const min = Math.min;
 const max = Math.max;
 const sqrt = Math.sqrt;
+
+/** The drivetrain's answer for the tick, reused. */
+const PULL: Pull = { accel: 0, rpm: 0, spin: 0 };
+
+/** The car put in reverse, its engine turning as the wheels and the throttle's size `t` have it. */
+function inReverse(car: Car, t: number): void {
+  car.gear = 0;
+  car.shift = 0;
+  car.rpm = reverseRpm(car.speed, t);
+}
 
 /** `value` moved toward zero by `amount`, stopping at zero. */
 function toZero(value: number, amount: number): number {
@@ -40,7 +56,7 @@ function toward(value: number, target: number, amount: number): number {
 
 /**
  * One tick of the car on its own: controls, speed, steering, heading, place. Mutates `car`. Reads no world.
- * Precondition: `env.top` is above 0 (the smallest top is the reverse's or the surfaces' own, never 0), and the heading is a unit vector.
+ * Precondition: the heading is a unit vector.
  */
 export function stepCar(car: Car, controls: CarControls, env: CarEnv): void {
   const dt = TICK_DT;
@@ -60,35 +76,54 @@ export function stepCar(car: Car, controls: CarControls, env: CarEnv): void {
   const rate = abs(target) < abs(car.steer) ? STEER_RETURN : STEER_RATE;
   car.steer = toward(car.steer, target, rate * dt);
 
-  // Along the heading.
+  // Along the heading. The air, the tyres' rolling and soft ground hold the car back whatever it is doing.
   const before = car.speed;
   let speed = before;
+  let spin = 0;
+  const resist = AIR_DRAG * speed * speed + env.roll + env.soft * abs(speed);
   if (t > 0 && speed > -0.5) {
-    speed += max(ACCEL * t * (1 - speed / env.top), 0) * dt;
+    // The engine's pull, which fades to nothing over the last of the way to the full speed.
+    drivetrain(car, controls, env, PULL);
+    car.rpm = PULL.rpm;
+    spin = PULL.spin;
+    const net = PULL.accel - resist;
+    if (net > 0) speed += net * min(max((FULL_SPEED - speed) / SPEED_EASE, 0), 1) * dt;
+    else if (speed > 0) speed = max(speed + net * dt, 0);
   } else if (t < 0 && speed > 0.5) {
+    drivetrain(car, controls, env, PULL);
+    car.rpm = PULL.rpm;
     speed = max(speed - BRAKE * -t * dt, 0);
   } else if (t < 0) {
+    inReverse(car, -t);
     speed = min(speed, max(speed - REVERSE_ACCEL * -t * dt, -REVERSE_TOP));
   } else if (t > 0) {
+    inReverse(car, 0);
     speed = min(speed + BRAKE * t * dt, 0);
+  } else if (speed > 0 || (speed === 0 && car.gear > 0)) {
+    // The throttle shut, going forward: the gearbox follows the speed down and the engine holds the car back, the more the lower the gear.
+    drivetrain(car, controls, env, PULL);
+    car.rpm = PULL.rpm;
+    speed = toZero(speed, (resist + ENGINE_BRAKE * (GEARS[car.gear] as number) / (GEARS[1] as number)) * dt);
   } else {
-    speed = toZero(speed, COAST * dt);
+    inReverse(car, 0);
+    speed = toZero(speed, (resist + ENGINE_BRAKE) * dt);
   }
   if (controls.handbrake) speed = toZero(speed, HANDBRAKE * dt);
-  if (speed > env.top) speed = max(speed - OVERSPEED_DRAG * dt, env.top);
 
   // The slope. A car at rest with no throttle stays at rest; a slope too steep to climb only slows a car moving forward.
   if (!(speed === 0 && t === 0)) {
     speed -= GRAVITY * env.slope * dt;
     if (env.slope > CLIMB_MAX && before >= 0 && speed > before) speed = before;
   }
+  // The one limit: a car over the full speed, which only a hill can have made it, is brought back to it.
+  if (speed > FULL_SPEED) speed = max(speed - GOVERNOR * dt, FULL_SPEED);
   car.speed = speed;
 
-  // What the tyres hold. Sliding tyres hold less than gripping ones, the driven rear less again under power, and the handbrake lets the rear go.
+  // What the tyres hold. Sliding tyres hold less than gripping ones, the driven rear less again under power and less again while it spins, and the handbrake lets the rear go.
   const sliding = min(abs(car.slip) / SLIDE_FULL, 1);
   const front = env.grip * (1 - (1 - SLIDE_GRIP) * sliding);
   let rear = front;
-  if (t > 0) rear *= 1 - POWER_SLIDE * t * sliding;
+  if (t > 0) rear *= (1 - POWER_SLIDE * t * sliding) * (1 - SPIN_SLIP * spin);
   if (controls.handbrake) rear *= HANDBRAKE_GRIP;
 
   // Turning. The front wheels turn the nose by what they hold of the turn asked for, and by a share of the excess; with the handbrake
@@ -128,5 +163,5 @@ export function stepCar(car: Car, controls: CarControls, env: CarEnv): void {
   car.x += (hx * car.speed + hz * slip) * dt;
   car.z += (hz * car.speed - hx * slip) * dt;
 
-  car.controls = { throttle: controls.throttle, turn: controls.turn, handbrake: controls.handbrake };
+  car.controls = { throttle: controls.throttle, turn: controls.turn, handbrake: controls.handbrake, boost: controls.boost };
 }

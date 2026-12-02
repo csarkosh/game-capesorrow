@@ -4,7 +4,7 @@ import type { Car } from "../../src/sim/car/types.js";
 import { carPose, halfTurnAboutY, newCarPose, rollAfter, wheelMatrix, type CarPose } from "../../src/game/car/carPose.js";
 
 function car(over: Partial<Car> = {}): Car {
-  return { id: 1, x: 10, y: 0, z: 20, hx: 1, hz: 0, speed: 0, slip: 0, steer: 0, controls: { throttle: 0, turn: 0, handbrake: false }, lights: false, owed: 0, seats: [0, 0, 0, 0], ...over };
+  return { id: 1, x: 10, y: 0, z: 20, hx: 1, hz: 0, speed: 0, slip: 0, steer: 0, yaw: 0, gear: 1, rpm: 650, shift: 0, controls: { throttle: 0, turn: 0, handbrake: false, boost: false }, lights: false, owed: 0, seats: [0, 0, 0, 0], ...over };
 }
 
 const flat = (h: number) => (): number => h;
