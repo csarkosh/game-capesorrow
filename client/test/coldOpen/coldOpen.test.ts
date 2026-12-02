@@ -9,7 +9,8 @@ import { EMPTY_GAME } from "../../src/game.js";
 import { COLD_LOOK_NAMES, COLD_OPEN_COMMANDS, answerColdOpen, coldSkipAsked, sayColdOpen } from "../../src/game/coldOpen/coldOpenCommand.js";
 import { createHandOff, type HandOffOpening } from "../../src/game/coldOpen/handOff.js";
 import { SEEN_NAME, createSeenFlag, seenKey } from "../../src/game/coldOpen/seenFlag.js";
-import { CARD_FADE_MS, createTitleCard, type TitleCard } from "../../src/game/coldOpen/titleCard.js";
+import { CARD_FADE_MS, CARD_STYLE, createTitleCard, type TitleCard } from "../../src/game/coldOpen/titleCard.js";
+import { LANDING_STYLE } from "../../src/game/landing.js";
 import { CLICK_TO_BEGIN, COLD_OPEN_BAD_LOOK, COLD_OPEN_DEV_ONLY, COLD_OPEN_NOT_IN_PARTY, COLD_SKIP_ON_ADDRESS, TITLE_LEAD, TITLE_NAME } from "../../src/game/words.js";
 
 /**
@@ -1125,5 +1126,25 @@ describe("the title card", () => {
 
   it("says its words from the words module", () => {
     expect(CLICK_TO_BEGIN).toBe("Click to begin");
+  });
+
+  it("holds the name on one line on a phone, at the title page's size and with its home panel's sides", () => {
+    /** The declarations of the first rule whose selector is exactly `selector`, within `css`. */
+    const rule = (css: string, selector: string): string => {
+      const at = css.indexOf(`${selector} {`);
+      return at < 0 ? "" : css.slice(at, css.indexOf("}", at));
+    };
+    const phone = CARD_STYLE.slice(CARD_STYLE.indexOf("max-width: 480px"));
+    const landingPhone = LANDING_STYLE.slice(LANDING_STYLE.indexOf("max-width: 480px"));
+    expect(rule(phone, "    .cold-card h1 .cold-card-name")).toContain("font-size: clamp(2rem, 11.25vw, 3.6rem)");
+    expect(rule(landingPhone, "    .landing h1 .title-name")).toContain("font-size: clamp(2rem, 11.25vw, 3.6rem)");
+    expect(rule(phone, "    .cold-card h1 .cold-card-lead")).toContain("font-size: clamp(0.9rem, 5.3vw, 1.5rem)");
+    expect(rule(phone, "    .cold-card")).toContain("padding-left: 0.5rem; padding-right: 0.5rem");
+    expect(rule(landingPhone, "    .landing .panel.home")).toContain("padding-left: 0.5rem; padding-right: 0.5rem");
+    // The name's width is about 8.4 of its size (the title page's measure): at 11.25vw, held to 2rem and 3.6rem, it fits between the sides.
+    for (const width of [320, 375, 480]) {
+      const size = Math.min(57.6, Math.max(32, 0.1125 * width));
+      expect(8.4 * size).toBeLessThanOrEqual(width - 16);
+    }
   });
 });

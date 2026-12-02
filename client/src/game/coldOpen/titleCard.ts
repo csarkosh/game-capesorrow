@@ -10,8 +10,12 @@ import { CLICK_TO_BEGIN, TITLE_LEAD, TITLE_NAME } from "../words.js";
 /** How long the card takes to fade off the live game (ms). */
 export const CARD_FADE_MS = 1200;
 
-/** The card's style: the title page's heading (`landing.ts`), on black. No font is fetched: the faces are the machine's own. */
-const CARD_STYLE = `
+/**
+ * The card's style: the title page's heading (`landing.ts`), on black. No font is fetched: the faces are the machine's own. On a phone the
+ * name is the title page's size and the card's sides are the title page's home panel's: the name's width is about 8.4 of its size, so
+ * 11.25vw holds it on one line from 320 px wide up, as on the title page.
+ */
+export const CARD_STYLE = `
   .cold-card {
     position: fixed; inset: 0; z-index: 45; background: #000; opacity: 0;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2.5rem;
@@ -34,8 +38,9 @@ const CARD_STYLE = `
     font-size: 0.95rem; letter-spacing: 0.04em; color: ${TITLE_CREAM};
   }
   @media (max-width: 480px) {
+    .cold-card { padding-left: 0.5rem; padding-right: 0.5rem; }
     .cold-card h1 .cold-card-lead { font-size: clamp(0.9rem, 5.3vw, 1.5rem); }
-    .cold-card h1 .cold-card-name { font-size: clamp(2rem, 12.5vw, 3.6rem); }
+    .cold-card h1 .cold-card-name { font-size: clamp(2rem, 11.25vw, 3.6rem); }
   }
 `;
 
