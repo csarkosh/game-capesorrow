@@ -1150,8 +1150,8 @@ falling to a chord that is not the one it began on, so it never comes home. Ever
 second and a tritone, with no major triad in it. It is all code and no sample, in `client/src/game/coldOpen/`:
 
 - `motif.ts`, the notes and times as data, and its variants: the omen (very soft), five appearances (each a semitone
-  higher and louder, the pause shortening 3, 2.5, 2, 1.6, 1.2 s), the fall alone for the title card, and the rise's top
-  chord alone for the catch.
+  higher and louder, the pause shortening 3, 2.5, 2, 1.6, 1.2 s), and the rise's top chord alone for the catch. (The title
+  card has music of its own: "The title card's music", below.)
 - `motifVoice.ts`, the instrument as pure arithmetic from a score and a sample rate to stereo samples, the same every
   time: bowed steel, plate and beam, of three slightly detuned fundamentals under a plate's and a bar's inharmonic
   modes in slowly beating pairs that bloom with the bow, a scraping bow hair, a stick-and-slip roughness shaking the
@@ -1488,33 +1488,52 @@ the same town. The code is `client/src/game/coldOpen/`.
   - **The scare's sound**: see "The cold open's scare's sound", under "The scare".
   - **Paused** (the controls let go), and under the opening's cover, nothing is triggered and the loops are held down
     within 100 ms; they come back with play.
-  - **The title card's fall** plays on the page's own audio (`coldPageAudio.ts`, made with the page): the session's bus is
-    closed as the scene's session goes, and the detective's is not unlocked until a click in it. The page's context is
-    opened at the scene's unlock, and waits suspended once the fall is rendered while nothing is owed; on the sting (or, where
-    the scare's finish plays, on the `black` at its end) the fall is started a second on, on its own clock, under the page's volume (the engine's default, which every session starts at)
-    and mute (read where the shell keeps it, while the fall is owed); as the card goes (`handOff.ts`'s `going`) it fades out
-    over half a second, so it is never heard under the detective's play. A scene played again on the same page has its fall
-    too. The mix's motif numbers are cuts only: the motif is the reference the rest is mixed under.
+  - **The title card's music** (`sound/strings.ts`) plays on the page's own audio (`coldPageAudio.ts`, made with the page):
+    the session's bus is closed as the scene's session goes, and the detective's is not unlocked until a click in it. It is a
+    loud, screeching mass of strings that slams on with the title: fourteen high bowed voices in the motif's key (B flat, B,
+    E, F and their neighbours) over three octaves, bright, with a wide uneven vibrato, the bow shivering 11 to 17 times a
+    second, grit and a quick scoop up into the note, some sliding up five semitones and some down two over four seconds;
+    five low bowed voices; low strings struck hard at 0 and 2.35 s and left to ring (stiff strings' partials, a thud, a
+    scrape); the voices leaving raggedly about five seconds in, leaving four high, airy, shivering tones over a beating low
+    ring; the strings' body (bumps near 2.9 and 4.6 kHz) and a small room of combs and all-passes. No melody, no rhythm but
+    its two strikes. One render, 6.8 s long (the card's 6.3 s and the half second after its cut), held under a soft ceiling
+    at -1.9 dBFS: measured at full volume, its first second -12.5 dBFS RMS and 1 to 4 s -12.5 (the measured target's -12.3
+    and -12.8), each band from 250 Hz to 8 kHz within 2.1 dB of the target's, its peak -2.1 dBFS, its first 5 ms peaking at
+    -5.3 (it slams: no fade in). It is about 0.4 s of arithmetic at 48 kHz, so it is the scene's render queue's last job and
+    is rendered a slice a frame (about a millisecond or two of a frame, the first slices smaller), long before the card;
+    nothing of the scene waits on it, and where it is not ready on the card's beat the card is silent rather than late. The
+    page's context is opened at the scene's unlock and waits suspended once the music is rendered while nothing is owed; the
+    sting runs it again (`cardAhead`, with the mix's `card` level); the card's first frame starts it (`handOff.ts`), under
+    the page's volume (the engine's default, which every session starts at) and mute (read where the shell keeps it, while it
+    plays); from the card's cut (6.3 s on) it is scaled to silence over half a second and stopped, all on the context's own
+    clock; every way out of the card stops it at once. A scene played again on the same page has its music too. The mix's
+    motif numbers are cuts only: the motif is the reference the rest is mixed under.
   - **The mix** is one record of named numbers (`COLD_MIX`, `coldMix.ts`), each with its reason, from the two-minute mock
     the instruments were first mixed at: tuning by ear is changing numbers there, or live through `mix()` (below).
 - **The catch** (`coldCatch.ts`) begins when the director calls it. It writes the seen flag as it begins, so a player who
   quits before it sees the scene again, holds the player, and tells the scare the sting comes in 0.77 s (`CATCH_STRIKE_MS`:
   the catch's swell, `CATCH_SWELL_MS`, 0.32 s, then its silence, `CATCH_SILENCE_MS`, 0.45 s); on the sting, in one
   callback, it goes black, the scare's finish draws its first frame and the scene's hit sounds. Where the finish plays it
-  waits on the finish's end (frame 30, a second after the sting; half a second under reduced motion), hears the `black`
-  there, and ends the scene a second later; with no scare (the clip does not ship, or the page cannot draw it) it ends the
-  scene a second after the sting, as it always did. From the catch on the side holds the frame, so no renderer is swapped
+  waits on the finish's end (frame 57, 1.9 s after the sting, after the patterned stretch; half a second under reduced
+  motion), hears the `black` there, and ends the scene 1.6 s later (`CATCH_BLACK_MS`), as the blast's fade over the black
+  ends; with no scare (the clip does not ship, or the page cannot draw it) it ends the scene 1.6 s after the sting. From the catch on the side holds the frame, so no renderer is swapped
   under it. **Reduced motion:** the browser's `(prefers-reduced-motion: reduce)` (`prefersReducedMotion`) is read by the
   catch as it begins (its `reducedMotion` field) and by the scare as its first section starts (the lull), which then plays
   its calm variant.
 - **The hand-off** (`handOff.ts`, `titleCard.ts`). The scene's end puts up a title card over black in the document's body:
-  the title in the title page's type, and "Click to begin" when the pointer's lock was lost. The card asks for the lock as
-  it goes up, which moves a held lock off the old canvas, so the session's going does not lose it. Once the card has been
-  painted the page renders the game's address again (a `popstate`, the router's own path): the shell lets the cold open's
-  session go and launches the detective's on the same token, asking the page for its opening, which is the card. The card
-  covers the session until it is ready; the session's controls then take the mouse (or a click does), the cover lifts and
-  the card fades off the live game. The page keeps the card until it ends by its own road, and ends it on every other road
-  away: back to the title, `coldopen`, or any other session's start.
+  the title in the title page's type, up at once at full on the scene's end with its music, and "Click to begin" when the
+  pointer's lock was lost. The card is a fixed length: its title is cut to black `CARD_MS` (6.3 s) after its first frame,
+  the music scaled to silence over half a second from there, and the screen held black and silent for `CARD_BLACK_MS`
+  (1.5 s) at the least. The card asks for the lock as it goes up, which moves a held lock off the old canvas, so the
+  session's going does not lose it. Once the card has been painted the page renders the game's address again (a
+  `popstate`, the router's own path): the shell lets the cold open's session go and launches the detective's on the same
+  token, asking the page for its opening, which is the card. The card covers the session until it is ready; once the
+  black's time is up and the session is ready (the black held, silent, until it is) the session's controls take the mouse
+  (or, where the lock was lost, a click on the card or the black does, "Click to begin" showing on either), and then at once
+  the cover lifts and the card leaves the page: a cut, no fade, made by one call (`cutTo`, which a scene put between them
+  would take the place of). Reduced motion has the same card, cut, black and cut to the game. The page keeps the card until
+  it ends by its own road, and ends it on every other road away, its music with it: back to the title, `coldopen`, or any
+  other session's start.
 - **`coldskip`, the switch for scripted pages** (`coldOpenCommand.ts`, `coldOpen.ts`, `page.ts`): on the **title page's** address,
   `?cmd=debug;coldskip` (any build) or `?cmd=coldskip` (a development build only), a Play does not play the opening: it is the
   detective's session. It is read when Play is pressed (Play drops `cmd=` from the session's address), writes no flag and changes
@@ -1541,9 +1560,9 @@ the same town. The code is `client/src/game/coldOpen/`.
   mix (`COLD_MIX`): with nothing, its numbers in force; with an object, any of them set on the live scene and the numbers
   then in force; and `audio()`, a `MediaStream` of everything the page's sound sends to its output, for a recording made in
   the page: the session's bus tapped after its master (the world's beds through their limiter and the scene's bus, after
-  the volume and the mute) and carried into the page's own context, with the title card's fall; made on the first call and
+  the volume and the mute) and carried into the page's own context, with the title card's music; made on the first call and
   the same stream after, null before the bus is unlocked. The page's context is then kept for the page's life, so the
-  stream goes on across the hand-off with the fall in it; the scene's bus in it ends with the scene's session, and the
+  stream goes on across the hand-off with the card's music in it; the scene's bus in it ends with the scene's session, and the
   detective's session's bus is not in it. With them, the scare's: `state().scare`, its section and frame on screen (null
   when nothing is), whether the clip's frames are all decoded (`ready`), how many are (`decoded`) and of how many
   (`frames`), and whether the game's picture in `picture` was lit when last read (`pictureLit`); `scare(score?)`, the
@@ -1581,12 +1600,13 @@ first use.
   with `opacity`, `bright`, `scale`, `dx`, `dy` and `mirror`; `bright` with no clip, the picture's own light raised;
   `tear` (a few bands of the picture shifted sideways: the game's, and the clip's where it shows); `black`; `solid` (the clip on black); `static` (a full-frame field of white
   television static at a brightness, a new pattern every frame), with the clip screened over it or, with `dark`, drawn as
-  darkness on it (the static times the clip's inverse); `sound` (a name and a level, or a list of up to four, played in
+  darkness on it (the static times the clip's inverse); `pattern` (a position through the patterned static, 0 to 1, with its
+  `turn`, the pattern's own frame count: `pattern.ts`, below), drawn alone over black; `sound` (a name and a level, or a list of up to four, played in
   order); `duck` (the scene's own sound held at a share for the frame); and `gain` (a name and a level: a gain of the
   scene's own held at that level from the frame, and set to nothing on the next frame without one). The last cue of a section may be `held`: its state stays from its frame, which is the
   section's end. Every score has a `calm` variant for reduced motion. It is validated once (`checkScore`; `makeScore`
   refuses the whole of it) and resolved to a table: for each section a look for each frame, a run of the same state one
-  look (a torn or static frame its own).
+  look (a torn, static or patterned frame its own).
 - **The player** (`player.ts`) starts a section when its anchor's event comes, or ahead of it where the scene expects
   it; when a later section's event comes every earlier one is over; on a frame where two have a state the later's is
   shown. It reads the score and the variant once, as the first section starts (and says the variant, `calm`). Each frame it
@@ -1600,7 +1620,7 @@ first use.
   the last screen frame, every passed frame's sound is played in order, a name once a screen frame at the loudest of its
   levels (copies of one sound started together would add), a passed frame's duck is carried to the screen frame that
   passed it (its hole told for a score frame from there, its sounds under it), and a skipped frame is shown in place of the one the screen frame lands on where it matters more (black, or the game
-  not seen, over a tint, over the clip's glimpse, over nothing), or, where what lands looks as what is shown, where it
+  not seen (the patterned static too, so a frame of it passed over is never owed), over a tint, over the clip's glimpse, over nothing), or, where what lands looks as what is shown, where it
   looks otherwise (so red, nothing, red stays a flicker); what it puts off is owed to the next screen frame. So the
   build's flicker and the three warnings before the hit are seen and heard at 15 and 20 frames a second. An anchor's
   event (which may come in a timer, between screen frames) first hears the frames passed since the last screen frame
@@ -1634,13 +1654,23 @@ first use.
   size, laid as `object-fit: cover` and screened over everything (`mix-blend-mode: screen`), so its black is nothing: on
   it the clip's frame scaled, shifted, mirrored, brightened (drawn again with `lighter`) and torn, or the static (four
   patterns of noise made once, picked and shifted by the frame's own number) with the clip screened over it or made dark
-  on it through a second canvas off the page. Hidden layers are `visibility: hidden`; every one, the black too, is
+  on it through a second canvas off the page; or **the patterned static** (`pattern.ts`): white static mirrored four ways
+  about the frame's middle (the top-left quarter's blocks turned over into the other three), its blocks coarse at first
+  and finer as its position grows (10, 8, 6, 5, 4 and 3 px of a 1280-wide frame, by sixths), shown only where the product
+  of two line gratings is positive (their angles turning with its `turn`, their pitches shrinking as it goes, both measured
+  by the distance from the middle in x and y, so they are mirrored too) and dark elsewhere; flipped (static where it was
+  dark) on every third pair of turns; and over its last seven frames' worth of position squeezed, as a picture tube
+  shuts, to a band of the middle rows' brightened average across the middle, thinner each frame, then nothing. It is
+  painted as plain arithmetic into the pixels of a canvas off the page half the frame's size (640x360: its finest grain is
+  still whole pixels), made once with the static's patterns, and drawn from there scaled up over the clip's canvas
+  without smoothing, over the black; a frame of it allocates nothing, and `composite` draws it as the screen does. Hidden layers are `visibility: hidden`; every one, the black too, is
   shown once under the scene's opening cover (`warm`), and the finish's costliest frames (the static with the clip dark
-  on it, and screened, mirrored and brightened over it) are drawn once then, so no first use of a layer or a blend falls
+  on it, and screened, mirrored and brightened over it, and a frame of the patterned static) are drawn once then, so no first use of a layer or a blend falls
   on the sting. The clip's canvas is sized, and the static's patterns
   made, on the scare's first frame (at 640x360 until the clip's own size is known), never on the beat. Nothing is
   allocated per drawn frame.
-- **The scare** (`scare.ts`) holds them together. `whenOver(section, done)` says a section's end once: at its last frame,
+- **The scare** (`scare.ts`) holds them together. `endsIn(section)` says how long from now on its clock a section ends
+  (once its anchor has come), so a scene can time sound after it. `whenOver(section, done)` says a section's end once: at its last frame,
   or, where frames stop coming, at its end and half a second more of play (`SCARE_GRACE_MS`), or as the scare is let go.
   Every way out lets it go: the scene's session going by any road, the page left (`pagehide`), the page hidden once a
   section has begun; let go, its layers are off the page, its frames' bitmaps closed and its file let go, the duck given
@@ -1671,13 +1701,15 @@ the score in use (`coldScore.ts`) and the scene's sounds, gain and duck. Play's 
   creature screened over red frames, coming faster, longer and brighter, some torn, the picture untouched between, to its
   frame 107 (3.6 s), every red frame with a tear rising from 0.3 to 1. A catch before then cuts it short.
 - **The finish** (section `finish`, anchor `sting`, expected 0.77 s ahead as the catch begins): three silent black frames
-  before the sting (10, 6 and 3 frames before it: in the scene's silence); then the clip dark on bright static, a frame of it screened on dim static; black; the clip dark on
+  before the sting (10, 6 and 3 frames before it: in the scene's silence); then the clip dark on bright static, a frame of it screened on dim static; the
+  patterned static on frames 5 to 10 (the pattern's frames 25 to 30 of a pattern of 60); the clip dark on
   static, cut up and shifted, a frame of it on black; mirrored on dim static; the clip on black through the mouth's
-  opening; and black held from frame 30. The held black and the end, the title card and the fall are timed from there: the
-  end a second after it, two seconds after the sting (one second later than without the scare), bounded where frames stop
-  at its end and half a second of play.
-- **Calm** (reduced motion): no build, no static, no tear, no warning: one still of the clip on black for half a second on
-  the sting, then black, and the end a second after that.
+  opening; the patterned stretch on frames 30 to 56 (27 frames, 0.9 s: a whole pattern, its last seven frames shutting
+  like a picture tube); and black held from frame 57. The held black and the end, and the title card after it, are timed
+  from there: the end 1.6 s after it, 3.5 s after the sting, bounded where frames stop at its end and half a second of play.
+  The pattern is more rapid full-frame flicker, and is never in the calm variant.
+- **Calm** (reduced motion): no build, no static, no pattern, no tear, no warning: one still of the clip on black for half a
+  second on the sting, then black, and the end 1.6 s after that.
 - **The game's picture** is read (through its stream) from the lull, for the build's torn frames, until the build's last
   torn frame has passed (its end, 3.6 s into the lull, or the sting where that comes first; the finish has no torn frame),
   and while the measuring hook's picture is asked for; never before the scene's scare starts and never on the detective's
@@ -1695,7 +1727,8 @@ the roar after the hit, then the bright swell, the crack, the air and the shriek
 milliseconds), played by `coldSound.ts` and levelled by named numbers in `COLD_MIX`. Where it comes from: the score's states
 for what is a frame's (the crackle, the tear, the roar's level), the scene's beats for what is one long gesture (the swell,
 the catch's swell and silence, the finish's start). Its finish is held to a measured target: each run's RMS, its nine bands
-from 60 Hz to 16 kHz, its ears' correlation and its peak (the table below).
+from 60 Hz to 16 kHz, its ears' correlation and its peak (the table below), and its ending (the blast held through the
+pattern and faded over the black, and the card's music) to the ending's own measured target.
 
 | When (frames of a thirtieth) | Picture | Sound |
 |---|---|---|
@@ -1705,9 +1738,11 @@ from 60 Hz to 16 kHz, its ears' correlation and its peak (the table below).
 | The catch, its first 0.32 s | the player turned | the bright swell rising right to left over the low swell to its peak, the motif's top chord low in it: all cut off at once at its end |
 | The last 0.45 s before the sting | build or nothing; black on -10, -6, -3 | the silence: the bus's whole scene 38 dB under itself, reached within 12 ms |
 | Finish 0 (the sting) | static and the clip dark | the hit, the crack, the roar, the air and the shriek through the finish's shaper on the master; everything else of the scene cut in 30 ms |
-| 0 to 4 / 5 to 10 / 11 to 17 | static / black / the cut-up clip | the finish full / nothing, the hit's tail too / full again (no fade) |
+| 0 to 4 / 5 to 10 / 11 to 17 | static / the pattern / the cut-up clip | the finish full / full: the roar, the air and the shriek held through the patterned black / full |
 | 18 to 20 / 21 to 29 | mirrored / the mouth | a notch (0.3) / full, the shriek falling an octave |
-| 30 on | black held | the finish dead within 5 ms (the roar's, the air's and the shriek's own samples end there too); nothing of the scare sounds into the black |
+| 30 to 56 | the patterned stretch | the blast held: joined to the last run over 8 ms as the roar's, the air's and the shriek's samples end, at the last run's level |
+| 57 to 104 (1.6 s) | black held | the blast's fade, about 57 dB, closing from the top (12 kHz down to 200 Hz), to exact silence on the card's beat, where the finish's level is cut too |
+| The card (6.3 s) | the title, cut in at full | the card's music slamming on with it (page's own audio, above); from the card's cut, scaled to silence over 0.5 s; then 1.5 s of black and silence, and the cut to the game |
 
 - **The swell** (`sound/swell.ts`): a four-second loop, every frequency a whole number of its cycles, so it has no seam: B
   flat 1, the E a tritone over it and B flat 0 under, each a pair of tones a fraction of a hertz apart that beats slowly,
@@ -1777,7 +1812,41 @@ from 60 Hz to 16 kHz, its ears' correlation and its peak (the table below).
   as 1/k), each tone wavering 3 % at 9 to 14 Hz, the whole made rough at 88 Hz, bounded to 0.7 to 6 kHz, falling an octave
   over the last run (frames 21 to 29), the right ear 0.7 ms after the left (so it stands off the middle and the ears
   disagree), with the roar at `shriek` (-9 dB). It is not a voice: no vowel, no word (its voicing under 0.8).
-- **The finish** (the hit, the crack, the roar, the air and the shriek, nothing else): where the finish plays they go
+- **The blast held** (`sound/blast.ts`): one render, 2.508 s: an 8 ms join, the patterned stretch's 0.9 s held, and the
+  black's 1.6 s of fade. A body of noise with the last run's spectrum (its nine bands, made as windowed frames of random
+  phase) and width (the right ear's phases drawn a little off the left's), rough at 73 Hz as the run is; the shriek's
+  cluster an octave down where the last run left it (465, 585, 745, 940 and 1185 Hz), each tone in three copies an octave
+  apart, each copy falling three octaves in 7.2 s and fading in and out as it goes, so it falls on and on (each tone
+  replaced from above as it leaves the bottom), wavering, rough at 88 Hz, 9 dB under the body, the right ear 0.7 ms late;
+  a comb sweeping from 0.8 to 3.4 ms of delay 0.9 times a second; the two ears beating against each other (one up as the
+  other goes down, by 0.45) at a rate rising from 4 to 11 Hz over 1.8 s; the whole driven into a soft clip at its own level,
+  so it is dense and heavy and its fade keeps that colour; then over the fade 57 dB down along u^0.85 in dB (times the root
+  of what is left of it), closing from the top through an eight-pole low-pass falling from 12 kHz to 200 Hz, to exact
+  silence. About 70 ms to render at 48 kHz, one job of the queue after the shriek. It goes into the finish's shaper at
+  `blast` (-8.9 dB; the shaper hardly touches it there, its peak about -7 dBFS), under a hold of its own, and the finish's
+  course after the shaper stays whole through the pattern and the black (the score's held gain), so the shaper's ceiling
+  bounds it as it bounds the rest. **Its course** is timed from the finish's end (the sting's beat carries it, `end`, as
+  the scare's score has it): the roar, the air and the shriek sound to their own end (frame 30) or the finish's, whichever
+  is first; the blast starts a join before that, its fade beginning on the finish's end and ending 1.6 s later, on the
+  card's beat, where the finish's level is cut to nothing as well. Where the finish ends before the roar's samples do
+  (calm's half second), the roar is taken out over the join on its hold and the blast comes in over the same join on
+  its own, part way into its samples, at its fade: no held stretch. All of it is scheduled on the audio clock as the roar
+  starts, held in a pause with the roar and started again from where the course is, so the fade keeps its time from the
+  sting; every way out takes it away with the roar over 5 ms. Measured at full volume (RMS of both ears; the bands the mono
+  sum's), against the ending's target:
+
+  | Stage (s from the sting) | RMS | Peak | L/R correlation | Bands to 60, 120, 250, 500 Hz, 1, 2, 4, 8, 16 kHz |
+  |---|---|---|---|---|
+  | the patterned black (0.19 to 0.35) | -9.4 (target -9.1) | -2.0 | 0.70 | -13, -17, -22, -30, -28, -21, -25, -26, -37 |
+  | the patterned stretch (1.05 to 1.85) | -10.0 (-10.0) | -7.1 | 0.60 (0.59) | -14, -18, -26, -24, -26, -21, -26, -29, -39 (target -13, -19, -26, -26, -25, -22, -27, -30, -41) |
+  | the black, 0 to 0.4 s | -17.1 (-16.4) | -5.7 | | top band -59 (-54) |
+  | 0.4 to 0.8 s | -34.6 (-34.1) | | | nothing above 4 kHz |
+  | 0.8 to 1.2 s | -51.1 (-50.8) | | | nothing above 2 kHz |
+  | 1.2 to 1.6 s | -68.2 (-69.2) | | | |
+
+  (48 kHz; at 44.1 kHz each within 0.3 dB of these, and every band of the stretch within 3 dB of the target's there too.)
+  Under calm its fade is the same, from the still's end, 6 dB less (-23.1, -40.6, -57.1, -74.2).
+- **The finish** (the hit, the crack, the roar, the air and the shriek, and the blast held after them): where the finish plays they go
   together into one static shaper of their own on the master, under the page's volume and mute: the hit at `hitUnderRoar`
   (12 dB under the roar's samples), the crack at its level, the roar, the air and the shriek each under a hold of its own
   (the pause's) then its level. The shaper is a `WaveShaperNode` whose curve (`finishCurve`) is made once with the graph,
@@ -1786,8 +1855,8 @@ from 60 Hz to 16 kHz, its ears' correlation and its peak (the table below).
   never past it (`FINISH_CEILING_DB`, -1.9 dBFS), odd, so silence stays silence. It has no oversampling: the ceiling is then
   a bound sample by sample (an oversampler's filters ring over a clipped peak, measured up to 0.6 dB over it driven hard).
   After the shaper only the finish's level: the finish's course times `roar` (0 dB, a cut only), less `calmDrop` under calm,
-  at most whole, each change eased over `roarEdge` (5 ms); so the black frames are silent (the hit's tail too), the notch
-  is the scored cut of the whole finish (the air and the shriek with it), and calm is the same sound 6 dB less. The course
+  at most whole, each change eased over `roarEdge` (5 ms); so the notch is the scored cut of the whole finish (the air and
+  the shriek with it), and calm is the same sound 6 dB less. The course
   is the scare's held gain through the finish's states, told by the player as the sting's anchor comes (`gainPlans`: each
   step's time from the sting and its level, from the score in use), and scheduled whole on the audio clock as the roar
   starts, so no missing screen frame (a stall, a hidden page) holds or delays any of it. A pause cancels what is scheduled
@@ -1810,6 +1879,10 @@ from 60 Hz to 16 kHz, its ears' correlation and its peak (the table below).
   first 1 ms -1.95 dBFS peak, -6.3 RMS, -12.6 over 4 kHz, and its first 3 ms -1.95, -8.1, -12.5 (target -1.0, -4.75,
   -14.1 and -1.0, -6.6, -15.1; 44.1 kHz within 0.4 dB of these), the peak as near the target's as the shaper's ceiling
   lets it. Over 150 Hz alone, as a small speaker plays it, -13.5. Under calm its still is -16.0.
+- **The card's beat**, at full volume: the card's music's peak (-2.1 dBFS at 48 kHz) and all the blast can still hold over its
+  last 0.4 s (-57 dBFS), added sample by sample, under -1 dBFS at both rates: the card's music is on the page's own context,
+  the blast on the scene's master, and they meet only there. The held blast adds nothing to the sting's sum: it starts 0.99 s
+  after it.
 - **The loudest moment**, the sting, at full volume, as the test sums it from the real instruments and mix: the finish,
   which nothing can raise over the shaper's ceiling (0.804 of full scale), plus everything of the bus's scene that can
   still sound under the silence, at its peak in its worst phase, all at once (the beds outside the lull with the world's
@@ -1824,12 +1897,13 @@ from 60 Hz to 16 kHz, its ears' correlation and its peak (the table below).
   kHz; straight to the master it was over -1). The master has no limiter (the engine's limiter, -3 dBFS at 20 to 1, is on
   the world's bus alone), so this is held by the silence and the shaper.
 - **Calm** (reduced motion): no swell, crackle or bright swell; the silence, then on the sting (whose beat says `calm`) the
-  hit, the crack and the roar through the shaper and `calmDrop` (6 dB) less after it, held for the still's half second
-  and then nothing; no air and no shriek.
-- **Pause**: the swell's clock stands still and the loops' hold takes it down within 100 ms; the roar, the air and the
-  shriek are held within 100 ms and started again with play at the place in their samples the roar had reached (never a
-  negative one), as the picture's clock is (the held sources stopped then, so two never sound), and let go once their
-  samples end. **Every way out** (`coldEnd`, the bus going) takes the swell, the roar, the air and the shriek away over 5 ms
+  hit, the crack and the roar through the shaper and `calmDrop` (6 dB) less after it, held for the still's half second,
+  the roar then taken out over the join and the blast's fade in over it for the 1.6 s of black, 6 dB less; no air, no shriek
+  and no held stretch.
+- **Pause**: the swell's clock stands still and the loops' hold takes it down within 100 ms; the roar, the air, the
+  shriek and the blast are held within 100 ms and started again with play from where the finish's course had reached
+  (never a negative place), as the picture's clock is (the held sources stopped then, so two never sound), and let go once
+  the last of them ends. **Every way out** (`coldEnd`, the bus going) takes the swell, the roar, the air, the shriek and the blast away over 5 ms
   and gives the bus's scene back whole (no hole and no silence); the scare's own way out gives a duck back at once (but
   never raises the silence) and sets the roar's level to nothing.
 

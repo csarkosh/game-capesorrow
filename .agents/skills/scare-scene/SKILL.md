@@ -32,6 +32,13 @@ His words, so a new scare is not argued from scratch:
 - 2026-12-01, on the build and finish as mocked: "Perfect. This game will have more scenes like this."
 - 2026-12-01, on the static: "add a white static like pattern filling the whole background so it feels more sudden."
 - 2026-12-01, on judging: "The sounds are meaningless to me. I need to see it with the video to assess it correctly."
+- 2026-12-02, on the ending: "After the 11 second mark when the monster disappears, I want more white noise, but in a
+  trippy pattern. The final audio blast should continue through it. When the screen turns black, fade-out the audio until
+  the game's title is revealed. When it's revealed, play ominous music until the scene completes." Shown two versions, he
+  chose the mirrored, patterned static, also inside the finish's black, with the patterned stretch half as long and the
+  title's music a loud screeching mass of strings that slams on with it; then, having heard it: the title card cut to
+  black once its music goes quiet (6.3 s), the music scaled to silence, a silent black of 1 to 2 s, then the cut to what
+  comes next.
 
 So: overlay, never a place. Close and detailed, never a flat shape. Nothing eases. Picture and sound are one thing.
 
@@ -61,8 +68,27 @@ theirs (footage, sound, music, creatures) is used.** Do not copy any more of the
 - Sound: a near-silent gap of about 0.3 s straight before the scare (-31 to -39 dB), then a jump of about 25 dB to a low,
   heavy sound held the whole second (loudest in the middle), then cut dead (about 20 dB down within a tenth of a second).
 
+**The aftermath** (the cold open's own, chosen after the finish was built): the scare does not just stop.
+- **A patterned stretch** after the last run: patterned static (white static mirrored four ways, shown through two turning
+  line gratings, coarse to fine, flipped on some frames) for 0.9 s, its last seven frames squeezed to a line as a picture
+  tube shuts; the same pattern for the six frames inside the finish that were black. The finish's sound is held through
+  both: the last run's body, width and roughness carried on, the shriek's cluster an octave down falling on and on, a
+  sweeping comb and the two ears beating against each other faster and faster.
+- **A fade over black**: 1.6 s of black, the held sound fading about 60 dB and closing from the top (a low-pass from 12 kHz
+  to 200 Hz), to nothing on the title's beat.
+- **A card that slams on with music**: the title cut in at full on that beat with a loud, screeching mass of high bowed
+  strings over struck low strings (no tune), thinning after about five seconds; at 6.3 s the title cut to black and the
+  music scaled to silence over half a second; 1.5 s of black and silence; then a cut to what comes next.
+
 The cold open's numbers (frames are thirtieths of a second): build 107 frames (3.6 s) over the director's lull; three
-warning frames at -10, -6 and -3 before the sting; finish 30 frames; black held from frame 30.
+warning frames at -10, -6 and -3 before the sting; finish 57 frames (1.9 s): the runs and their pattern to frame 29, the
+patterned stretch 30 to 56; black held from frame 57 for 1.6 s; the card 6.3 s, then 1.5 s of black.
+
+**The ending as measured** (at the page's full volume; RMS of both ears, as its target states it): the patterned black
+inside the finish -9.4 dBFS (target -9.1); the patterned stretch -10.0 (-10.0), its bands within 2 dB of the target's,
+its ears' correlation 0.60 (0.59); the black's quarters -17.1, -34.6, -51.1, -68.2 (-16.4, -34.1, -50.8, -69.2); the card's
+first second -12.5 (-12.3) and 1 to 4 s -12.5 (-12.8), its bands from 250 Hz to 8 kHz within 2.1 dB, its first 5 ms
+peaking at -5.3 dBFS (it slams: nothing eases in), never over -2.1.
 
 **What its sound needs, learned on the cold open** (2026-12-02, measured at the page's full volume, the mono sum's RMS and
 nine bands to 60, 120, 250, 500 Hz, 1, 2, 4, 8 and 16 kHz). A finish that was only loud and low was heard as "bland", not
@@ -120,6 +146,8 @@ A state (every field optional; `{}` is the game's picture as it is):
 | `solid` | boolean | the clip on black, the game not seen. No `tint` |
 | `static` | number 0 to 1 | white static at that brightness, new every frame, the game not seen. No `tint`; with `clip` the clip is screened over it |
 | `dark` | boolean | the clip drawn as darkness on the static. Needs `clip` and a `static` over 0 |
+| `pattern` | number 0 to 1 | a position through the patterned static (`scare/pattern.ts`), drawn alone over black, the game not seen, new every frame. No `clip`, `static`, `tint`, `black`, `solid`, `tear` or `bright` with it |
+| `turn` | whole number 0 to 3600 | the pattern's own frame count: it turns the gratings, sways the first's pitch and sets the flip. Needs `pattern` |
 | `sound` | `{ name: string, level: number }` or a list of 1 to 4 of them | level 0 to 1; names from the scene's table |
 | `duck` | number 0 to 1 | the scene's own sound held at that share for this frame only |
 | `gain` | `{ name: string, level: number }` | level 0 to 1: a gain of the scene's held from this frame until a frame without it |
@@ -134,22 +162,25 @@ score and throws, saying every fault, when there are any. `known` is `{ anchors?
 string[] }`: with it a name the scene does not have is a fault; without a list any name is taken. The cold open passes
 its three (`COLD_ANCHORS`, `COLD_SOUNDS`, `COLD_GAINS`) and adds a check that both variants wait on a finish on the sting.
 
-From the cold open's score (the roar helper and two states, then the finish's frame -10, its black gap and its held end):
+From the cold open's score (the roar helper and three states, then the finish's frame -10, its patterned black, the mouth,
+the patterned stretch and its held end):
 
 ```ts
 const roar = (level: number) => ({ gain: { name: "roar", level } });
-const BLACK: ScareState = { black: true, ...roar(0) };
+const HELD: ScareState = { black: true, ...roar(1) }; // the finish's level whole: the blast's fade sounds under it
+const pattern = (k: number, n: number): ScareState => ({ pattern: k / (n - 1), turn: k, ...roar(1) });
 const WARN: ScareState = { black: true }; // silent: it falls in the silence before the sting
 { name: "finish", anchor: "sting", cues: [
   { at: -10, states: [WARN] },
-  { at: 5, states: Array.from({ length: 6 }, () => BLACK) },
+  { at: 5, states: Array.from({ length: 6 }, (_, k) => pattern(25 + k, 60)) },
   { at: 21, states: [0.76, 0.83, 0.96].map((clip): ScareState => ({ solid: true, clip, scale: 1.15, bright: 1.6, ...roar(1) })) },
-  { at: 30, states: [BLACK], held: true } ] }
+  { at: 30, states: Array.from({ length: 27 }, (_, k) => pattern(k, 27)) },
+  { at: 57, states: [HELD], held: true } ] }
 ```
 
 The calm variant's finish is `{ name: "finish", anchor: "sting", cues: [{ at: 0, states: <15 x { solid: true, clip: 0.16,
-...roar(1) }> }, { at: 15, states: [BLACK], held: true }] }`. So `solid` is allowed in calm: a still of the clip on black
-is calm; flicker, tint, tear, static and warnings are not.
+...roar(1) }> }, { at: 15, states: [HELD], held: true }] }`. So `solid` is allowed in calm: a still of the clip on black
+is calm; flicker, tint, tear, static, the pattern and warnings are not.
 
 **What eases and what does not.** Nothing in the picture eases: every cut is a cut. The duck's 5 ms edge (`duckEdge`)
 and the roar's (`roarEdge`) are a click guard on the sound only; they are not a fade anyone hears.
@@ -215,7 +246,13 @@ it), played by `coldSound.ts`, levelled by named numbers in `COLD_MIX` (`coldMix
   swell's end to the sting, nothing may raise it: test it at 60, 30, 20 and 15 frames a second, with pauses, stalls, an
   early catch and the audio clock ahead of the scene's).
 - The swell is the scene's, not a state: driven from the lull's clock so it rises along a curve no matter the frame rate.
-- The finish's layers (the hit, the crack, the roar, the air, the shriek) go through one shaper whose ceiling holds them,
+- **The aftermath's sound** is one rendered instrument (`blast.ts`: a join, the held stretch, the fade), started with the
+  roar on the audio clock and timed from the finish's end (the sting's beat carries it, from the scare's `endsIn`), through
+  the same shaper, held through pause with the roar, its fade ending on the card's beat where the finish's level is cut
+  too. The card's music (`strings.ts`) is too long to render in a frame: it is the queue's last job and renders a slice a
+  frame (`"again"`), plays on the page's own audio (the scene's bus has gone by then), starts on the card's first frame, is
+  scaled to silence on the audio clock from the card's cut, and is stopped at once by every way out of the card.
+- The finish's layers (the hit, the crack, the roar, the air, the shriek, the blast held) go through one shaper whose ceiling holds them,
   and the sting's worst case is that ceiling plus the scene under the silence: -1.24 dBFS at 48 kHz, no limiter on the
   scene's master. Leave headroom when raising anything that can sound under the silence. A hit with no finish goes through
   the same shaper.
@@ -227,10 +264,11 @@ it), played by `coldSound.ts`, levelled by named numbers in `COLD_MIX` (`coldMix
 
 ### Reduced motion (required)
 
-Every score has a `calm` variant. The cold open's: no build, no static, no tear, no warning, one still of the clip on
-black for half a second on the sting, then black. The sound takes the same cut: no swell, no crackle, no gap, the hit and
-roar `calmDrop` (6 dB) lower. A new scene says what it does instead of its flicker, and its test proves the calm score has
-none of: `tint`, `tear`, `static`, a warning.
+Every score has a `calm` variant. The cold open's: no build, no static, no pattern, no tear, no warning, one still of the
+clip on black for half a second on the sting, then black for 1.6 s, then the same card. The sound takes the same cut: no
+swell, no crackle, no held stretch, the hit and roar `calmDrop` (6 dB) lower, then the same fade over the black, 6 dB lower;
+the card's music as in the full. A new scene says what it does instead of its flicker, and its test proves the calm score
+has none of: `tint`, `tear`, `static`, `pattern`, a warning.
 
 ### What a new scene must wire
 
@@ -289,7 +327,8 @@ Never from a timer of its own. Where the finish comes early, the gesture is cut 
 ### Scale: "shorter", "longer"
 
 The cold open's baseline: the build 107 frames (3.6 s) on the lull's anchor, first red frame at 0; three warning frames at
--10, -6 and -3 before the sting; the finish 30 frames (1 s) from the sting, black held from frame 30. A variation scales the
+-10, -6 and -3 before the sting; the finish 57 frames (1.9 s) from the sting (its runs to frame 29, the patterned stretch
+30 to 56), black held from frame 57 for 1.6 s. A variation scales the
 gaps and the runs but **keeps the shape**: a first single frame, shrinking gaps, bursts that lengthen, peaks that
 brighten, then in the finish runs of at least 4 frames, black gaps, jumps in scale and light, and the cut. Do not
 shorten the finish below about one second or the warnings below three. Proposed numbers go to the owner in a mock
@@ -358,6 +397,8 @@ The owner judges only with picture and sound together, as a recording. A page of
 ## 6. Safety and rules that bind
 
 - **Photosensitivity.** Rapid flicker, saturated red and bright static are what photosensitivity guidance warns about.
+  **The patterned static is more of it**: rapid full-frame flicker (a new pattern of bright static every frame, flipping
+  between light and dark every two frames, over 0.9 s and inside the finish's black), and it is never in the calm variant.
   The calm variant under reduced motion is required, never optional. Whether to show a flashing-images warning before a
   first Play is the owner's decision: ask him when he has seen the real thing; do not add or skip one.
 - **The creature is the game's own design** and must not resemble any known creature, film or series. Look at it against
