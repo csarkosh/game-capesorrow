@@ -417,3 +417,21 @@ describe("the scare", () => {
     expect(s.scare.whenOver("finish", () => ends.push("third"))).toBe(true);
   });
 });
+
+describe("the scare's held gains and variant", () => {
+  it("hands the scene's gains to its player, says its variant, and sets every held gain to nothing as it is let go", () => {
+    const score = makeScore({ sections: [{ name: "s", anchor: "a", cues: [{ at: 0, states: [{ black: true, gain: { name: "roar", level: 0.8 } }], held: true }] }], calm: [] });
+    const { doc } = fakeDoc();
+    const { win } = fakeWin();
+    const gains: number[] = [];
+    const layers = { show: () => undefined, clear: () => undefined, size: () => undefined, warm: () => undefined, dispose: () => undefined, composite: () => undefined };
+    const frames = { count: 0, decoded: 0, width: 0, height: 0, failed: false, step: () => undefined, image: () => null, dispose: () => undefined };
+    const scare = createScare({ url: "u", doc: doc as never, win: win as never, score: () => score, calm: () => false, gains: { roar: (l) => void gains.push(l) }, frames: frames as never, layers: layers as never });
+    expect(scare.calm).toBeNull();
+    scare.anchor("a");
+    expect(scare.calm).toBe(false);
+    expect(gains).toEqual([0.8]);
+    scare.dispose();
+    expect(gains).toEqual([0.8, 0]);
+  });
+});

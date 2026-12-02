@@ -368,3 +368,72 @@ describe("the scare's player below thirty frames a second", () => {
     expect(r.sounds.slice(2)).toEqual(Array.from({ length: 8 }, (_, i) => `tear ${(2 * (13 + i) + 2) / 100}`));
   });
 });
+
+describe("the scare's player: sounds together, held gains, and the frames passed before an anchor", () => {
+  const RED = { tint: "#ff0000" };
+  it("plays every sound of a frame in order, after the frame's duck", () => {
+    const c = frameClock();
+    const { layers } = fakeLayers();
+    const log: string[] = [];
+    const score = makeScore({ sections: [{ name: "s", anchor: "a", cues: [{ at: 0, states: [{ ...RED, duck: 0.5, sound: [{ name: "tear", level: 0.4 }, { name: "crackle", level: 0.6 }] }, {}] }] }], calm: [] });
+    const player = createScarePlayer({
+      score: () => score, calm: () => false, clock: c.clock, layers: layers as never,
+      sounds: { tear: (l) => void log.push(`tear ${l}`), crackle: (l) => void log.push(`crackle ${l}`) },
+      duck: (d) => void log.push(`duck ${d}`),
+    });
+    player.anchor("a");
+    expect(log).toEqual(["duck 0.5", "tear 0.4", "crackle 0.6"]);
+    c.to(1);
+    player.frame();
+    expect(log.slice(3)).toEqual(["duck 1"]);
+  });
+
+  it("holds a named gain at each landed frame's level, sets it to nothing on a frame without one, and lets it go with the scare", () => {
+    const c = frameClock();
+    const { layers } = fakeLayers();
+    const gains: string[] = [];
+    const roar = (level: number) => ({ black: true, gain: { name: "roar", level } });
+    const score = makeScore({ sections: [{ name: "s", anchor: "a", cues: [{ at: 0, states: [roar(1), roar(1), roar(0), roar(0.3), roar(1), { black: true }] }, { at: 6, states: [roar(0.5)], held: true }] }], calm: [] });
+    const player = createScarePlayer({ score: () => score, calm: () => false, clock: c.clock, layers: layers as never, gains: { roar: (l) => void gains.push(`roar ${l}`) } });
+    player.anchor("a");
+    for (let f = 1; f <= 8; f++) {
+      c.to(f);
+      player.frame();
+    }
+    // Told only as the level changes; the held state's level holds.
+    expect(gains).toEqual(["roar 1", "roar 0", "roar 0.3", "roar 1", "roar 0", "roar 0.5"]);
+    player.release();
+    player.release();
+    expect(gains.slice(6)).toEqual(["roar 0"]);
+  });
+
+  for (const fps of [20, 15, 10]) {
+    it(`at ${fps} frames a second holds the gain at the level of the frame the clock is on, so a cut holds`, () => {
+      let t = 0;
+      const { layers } = fakeLayers();
+      let level = -1;
+      const levels = [1, 1, 1, 0, 0, 0, 0, 1, 1, 0.3, 0.3, 1, 1];
+      const score = makeScore({ sections: [{ name: "s", anchor: "a", cues: [{ at: 0, states: levels.map((l) => ({ black: true, gain: { name: "roar", level: l } })) }, { at: levels.length, states: [{ black: true }], held: true }] }], calm: [] });
+      const player = createScarePlayer({ score: () => score, calm: () => false, clock: () => t, layers: layers as never, gains: { roar: (l) => void (level = l) } });
+      player.anchor("a");
+      for (let k = 1; k <= Math.ceil((levels.length + 2) / 30 * fps); k++) {
+        t = k / fps;
+        player.frame();
+        const f = Math.floor(t * 30 + 1e-6);
+        expect(level, `${fps} fps at ${t.toFixed(3)} s`).toBe(levels[f] ?? 0);
+      }
+    });
+  }
+
+  it("says which variant it plays once a section has begun", () => {
+    const c = frameClock();
+    const { layers } = fakeLayers();
+    const full = createScarePlayer({ score: () => RESOLVED, calm: () => false, clock: c.clock, layers: layers as never });
+    expect(full.calm).toBeNull();
+    full.anchor("lull");
+    expect(full.calm).toBe(false);
+    const calm = createScarePlayer({ score: () => RESOLVED, calm: () => true, clock: c.clock, layers: layers as never });
+    calm.expect("sting", 0.3);
+    expect(calm.calm).toBe(true);
+  });
+});

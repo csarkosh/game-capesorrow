@@ -15,9 +15,11 @@
  *   `tear` (a few bands of the picture shifted sideways: the game's, and the clip's where it shows); `black`; `solid` (the clip on black, the game not seen);
  *   `static` (0 to 1: a full-frame field of white television static at that brightness, a new pattern every frame, the game not seen),
  *   with the clip screened over it, or, with `dark`, drawn as darkness on it (the static times the clip's inverse: the lit figure a dark
- *   one in the bright field, the clip's black letting the static through); `sound` (a name and a level, 0 to 1: the scene's table of
- *   sounds plays it as the frame comes); and `duck` (0 to 1: the scene's own sound held at that share for the frame, whole again on the
- *   next frame without it).
+ *   one in the bright field, the clip's black letting the static through); `sound` (a name and a level, 0 to 1, or a list of up to
+ *   `SOUNDS_MOST` of them: the scene's table of sounds plays each, in order, as the frame comes); `duck` (0 to 1: the scene's own sound
+ *   held at that share for the frame, whole again on the next frame without it); and `gain` (a name and a level, 0 to 1: a gain of the
+ *   scene's own held at that level from the frame, set to nothing on the next frame without it: a cut that must hold, whatever frames
+ *   the screen skips).
  * - **`calm`**: the score again for a player who prefers reduced motion, chosen by the player's caller. Every score has one: a scene that
  *   flickers must say what it does instead.
  *
@@ -44,8 +46,9 @@ export type ScareState = {
   readonly solid?: boolean;
   readonly static?: number;
   readonly dark?: boolean;
-  readonly sound?: ScareSound;
+  readonly sound?: ScareSound | readonly ScareSound[];
   readonly duck?: number;
+  readonly gain?: ScareSound;
 };
 
 export type ScareCue = { readonly at: number; readonly states: readonly ScareState[]; readonly held?: boolean };
@@ -76,10 +79,15 @@ export type ScareLook = {
   readonly dark: boolean;
   /** Which of the static's patterns, and where: the frame's own, so the static is new every frame. */
   readonly grain: number;
+  /** The first of the frame's sounds and its level (null and 0 for none), and all of them, in order (frozen). */
   readonly sound: string | null;
   readonly level: number;
+  readonly sounds: readonly ScareSound[];
   /** The share the scene's sound is held at for the frame; -1 for none. */
   readonly duck: number;
+  /** The scene's gain held for the frame and its level; null and 0 for none. */
+  readonly gain: string | null;
+  readonly gainLevel: number;
 };
 
 /** A section resolved: its looks from frame `from` (`looks[f - from]`, null for a frame with none) to `end`, and the look held from `end` on. */
@@ -101,8 +109,11 @@ export type ResolvedScore = {
   readonly calm: readonly ScarePart[];
 };
 
-/** What a scene has: the anchors it says and the sounds it plays (absent: any name is taken). */
-export type ScareKnown = { readonly anchors?: readonly string[]; readonly sounds?: readonly string[] };
+/** What a scene has: the anchors it says, the sounds it plays and the gains it holds (absent: any name is taken). */
+export type ScareKnown = { readonly anchors?: readonly string[]; readonly sounds?: readonly string[]; readonly gains?: readonly string[] };
+
+/** The most sounds one frame plays together. */
+export const SOUNDS_MOST = 4;
 
 /** The bounds a cue's frame and a run are held to: about ten seconds before an anchor to about two minutes after, and a minute a cue. */
 const AT_LEAST = -300, AT_MOST = 3600, RUN_MOST = 1800;
@@ -119,7 +130,7 @@ const NUMBERS: Readonly<Record<string, Bound>> = {
   duck: [0, 1],
 };
 const FLAGS = ["mirror", "tear", "black", "solid", "dark"] as const;
-const KEYS = new Set<string>(["tint", "sound", ...Object.keys(NUMBERS), ...FLAGS]);
+const KEYS = new Set<string>(["tint", "sound", "gain", ...Object.keys(NUMBERS), ...FLAGS]);
 /** What only a clip has. */
 const OF_CLIP = ["opacity", "scale", "dx", "dy", "mirror", "dark"] as const;
 const COLOUR = /^#[0-9a-fA-F]{6}$/;
@@ -153,11 +164,22 @@ function checkState(s: unknown, where: string, known: ScareKnown, out: string[])
   if (s.solid === true && s.tint !== undefined) out.push(`${where}: solid hides the picture, so it has no tint`);
   if (s.tear === true && !hasClip && s.tint === undefined) out.push(`${where}: a tear tears the clip or the tint, and there is neither`);
   if (s.sound !== undefined) {
-    const snd = s.sound;
-    if (!isRecord(snd) || typeof snd.name !== "string" || snd.name === "" || typeof snd.level !== "number" || !Number.isFinite(snd.level) || snd.level < 0 || snd.level > 1) {
-      out.push(`${where}: a sound is a name and a level from 0 to 1`);
-    } else if (known.sounds !== undefined && !known.sounds.includes(snd.name)) out.push(`${where}: no sound named "${snd.name}"`);
+    const list: unknown[] = Array.isArray(s.sound) ? s.sound : [s.sound];
+    if (list.length === 0 || list.length > SOUNDS_MOST) out.push(`${where}: a sound, or a list of 1 to ${SOUNDS_MOST} sounds`);
+    for (const snd of list) {
+      if (!isNamedLevel(snd)) out.push(`${where}: a sound is a name and a level from 0 to 1`);
+      else if (known.sounds !== undefined && !known.sounds.includes(snd.name)) out.push(`${where}: no sound named "${snd.name}"`);
+    }
   }
+  if (s.gain !== undefined) {
+    if (!isNamedLevel(s.gain)) out.push(`${where}: a gain is a name and a level from 0 to 1`);
+    else if (known.gains !== undefined && !known.gains.includes(s.gain.name)) out.push(`${where}: no gain named "${s.gain.name}"`);
+  }
+}
+
+/** A sound or a gain: a name and a level from 0 to 1. */
+function isNamedLevel(v: unknown): v is ScareSound {
+  return isRecord(v) && typeof v.name === "string" && v.name !== "" && typeof v.level === "number" && Number.isFinite(v.level) && v.level >= 0 && v.level <= 1;
 }
 
 function checkSections(list: unknown, variant: string, known: ScareKnown, out: string[]): void {
@@ -259,6 +281,7 @@ function lightOf(bright: number): string {
 
 function lookOf(s: ScareState, seed: number): ScareLook {
   const bands = s.tear === true ? tearBands(seed) : null;
+  const sounds: readonly ScareSound[] = s.sound === undefined ? [] : Array.isArray(s.sound) ? (s.sound as readonly ScareSound[]) : [s.sound as ScareSound];
   return Object.freeze({
     tint: s.tint ?? null,
     clip: s.clip ?? -1,
@@ -276,9 +299,12 @@ function lookOf(s: ScareState, seed: number): ScareLook {
     static: s.static ?? 0,
     dark: s.dark === true,
     grain: seed >>> 0,
-    sound: s.sound?.name ?? null,
-    level: s.sound?.level ?? 0,
+    sound: sounds[0]?.name ?? null,
+    level: sounds[0]?.level ?? 0,
+    sounds: Object.freeze(sounds.map((x) => Object.freeze({ name: x.name, level: x.level }))),
     duck: s.duck ?? -1,
+    gain: s.gain?.name ?? null,
+    gainLevel: s.gain?.level ?? 0,
   });
 }
 

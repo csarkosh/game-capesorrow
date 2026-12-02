@@ -147,3 +147,37 @@ describe("a scare's score", () => {
     }
   });
 });
+
+describe("a scare's score: sounds together, and a held level", () => {
+  it("takes a few sounds on one frame, played in the order given; its first is the frame's `sound`", () => {
+    const score = { sections: [{ name: "s", anchor: "a", cues: [{ at: 0, states: [{ tint: "#ff0000", sound: [{ name: "tear", level: 0.4 }, { name: "crackle", level: 0.6 }] }, { tint: "#ff0000", sound: { name: "tear", level: 0.2 } }] }] }], calm: [] };
+    expect(checkScore(score, { sounds: ["tear", "crackle"] })).toEqual([]);
+    expect(checkScore(score, { sounds: ["tear"] }).join()).toMatch(/crackle/);
+    const [two, one] = makeScore(score).full[0]!.looks;
+    expect([two!.sound, two!.level]).toEqual(["tear", 0.4]);
+    expect(two!.sounds).toEqual([{ name: "tear", level: 0.4 }, { name: "crackle", level: 0.6 }]);
+    expect(Object.isFrozen(two!.sounds)).toBe(true);
+    expect(one!.sounds).toEqual([{ name: "tear", level: 0.2 }]);
+    const none = makeScore({ sections: [{ name: "s", anchor: "a", cues: [{ at: 0, states: [{}] }] }], calm: [] }).full[0]!.looks[0]!;
+    expect([none.sound, none.sounds]).toEqual([null, []]);
+  });
+
+  it("refuses a list of sounds that is empty, too long or holds a bad sound", () => {
+    const state = (s: unknown): string[] => checkScore({ sections: [{ name: "s", anchor: "a", cues: [{ at: 0, states: [s] }] }], calm: [] });
+    expect(state({ sound: [] }).join()).toMatch(/sound/);
+    expect(state({ sound: Array.from({ length: 5 }, () => ({ name: "tear", level: 1 })) }).join()).toMatch(/sound/);
+    expect(state({ sound: [{ name: "tear", level: 1 }, { name: "tear", level: 3 }] }).join()).toMatch(/sound/);
+  });
+
+  it("holds a named gain at a level for the frame (`gain`), checked against the gains a scene has", () => {
+    const score = { sections: [{ name: "s", anchor: "a", cues: [{ at: 0, states: [{ solid: true, clip: 0.5, gain: { name: "roar", level: 1 } }, { black: true, gain: { name: "roar", level: 0 } }, { black: true }] }] }], calm: [] };
+    expect(checkScore(score, { gains: ["roar"] })).toEqual([]);
+    expect(checkScore(score, { gains: ["hum"] }).join()).toMatch(/roar/);
+    const [a, b, c] = makeScore(score).full[0]!.looks;
+    expect([a!.gain, a!.gainLevel, b!.gain, b!.gainLevel, c!.gain]).toEqual(["roar", 1, "roar", 0, null]);
+    const state = (s: unknown): string[] => checkScore({ sections: [{ name: "s", anchor: "a", cues: [{ at: 0, states: [s] }] }], calm: [] });
+    expect(state({ gain: { name: "roar", level: 1.5 } }).join()).toMatch(/gain/);
+    expect(state({ gain: { name: "", level: 1 } }).join()).toMatch(/gain/);
+    expect(state({ gain: [{ name: "roar", level: 1 }] }).join()).toMatch(/gain/);
+  });
+});

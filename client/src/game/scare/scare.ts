@@ -1,11 +1,11 @@
 /**
  * A scare as a scene holds it: the clip's frames (`frames.ts`), the layers (`layers.ts`), the clock that stands still in pause
  * (`clock.ts`) and the player (`player.ts`), made together as the scene's session starts and let go together by every way out. It knows
- * nothing of any scene: the scene hands it its clip, its score (`score.ts`), whether to play it calm, its table of sounds and its duck, and
- * tells it its anchors as they come.
+ * nothing of any scene: the scene hands it its clip, its score (`score.ts`), whether to play it calm, its tables of sounds and gains and
+ * its duck, and tells it its anchors as they come.
  *
  *     scene ── step(engaged) each frame ─┬─ clock.run ─ frames.step (one a frame) ─ player.frame ─ layers ─ (picture)
- *           ── anchor / expect ──────────┘                                         └─ sounds, duck, ended ─ whenOver
+ *           ── anchor / expect ──────────┘                                         └─ sounds, gains, duck, ended ─ whenOver
  *
  * - **Each frame** (`step`, told whether the scene is played): the clock runs or stands still, one frame of the clip is decoded where one
  *   is due, the canvas sized once the frames know their size, and the player draws. On its first frames under the scene's opening cover
@@ -15,7 +15,7 @@
  *   section, its anchor not come, or let go).
  * - **Every way out** lets it go: `dispose` (the scene's session going by any road), the page left (`pagehide`), and the page hidden once a
  *   section has begun (before, a hidden page changes nothing: the frames go on decoding). Let go: the layers off the page, the frames
- *   freed, the picture stopped, the duck given back, its listeners and timer off, a wait said; after, nothing it does reaches anything.
+ *   freed, the picture stopped, the duck given back and a held gain set to nothing, its listeners and timer off, a wait said; after, nothing it does reaches anything.
  * - **`picture(on)`**: a stream of the picture as the player sees it (`picture.ts`), made only when asked for, drawn each frame while it
  *   is, stopped with `picture(false)`; the readout says whether the game's picture in it was lit (`pictureLit`).
  * - **The game's picture** (`feed.ts`: its canvas's own captured stream in a video off the page) is read only while it is needed: from
@@ -45,6 +45,7 @@ export type ScareDeps = {
   calm(): boolean;
   sounds?: Readonly<Record<string, (level: number) => void>>;
   duck?(share: number): void;
+  gains?: Readonly<Record<string, (level: number) => void>>;
   /** The game's canvas: its picture is read (through its own stream) for a torn frame and for the measuring hook's picture. */
   game?: (FeedSource & { readonly width: number; readonly height: number }) | null;
   now?: () => number;
@@ -65,6 +66,8 @@ export type Scare = {
   whenOver(section: string, done: () => void): boolean;
   readout(): ScareReadout;
   picture(on: boolean): MediaStream | null;
+  /** Whether it plays the calm variant: read as its first section starts; null before (and where never begun). */
+  readonly calm: boolean | null;
   dispose(): void;
 };
 
@@ -126,6 +129,7 @@ export function createScare(deps: ScareDeps): Scare {
     images: frames,
     ...(deps.sounds === undefined ? {} : { sounds: deps.sounds }),
     ...(deps.duck === undefined ? {} : { duck: deps.duck }),
+    ...(deps.gains === undefined ? {} : { gains: deps.gains }),
     ended: (name) => {
       if (waiting !== null && waiting.section === name) say();
     },
@@ -239,6 +243,9 @@ export function createScare(deps: ScareDeps): Scare {
         picture = createScarePicture(doc, gameImage, game, layers, now);
       }
       return picture?.stream ?? null;
+    },
+    get calm() {
+      return player.calm;
     },
     dispose: letGo,
   };

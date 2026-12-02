@@ -10,9 +10,12 @@
  * - **A section's end** (its held state's frame, or the frame after its last) is said once (`ended`), for a section whose event has come
  *   and that is not over; a held state stays on screen after it.
  * - **A clip's frame** is the state's position times the clip's last frame, rounded; where it is not ready the look is shown without it.
- * - **A state's sound** is looked up by its name in the table the scene hands it (`sounds`) and played as its frame comes; a name the table
- *   lacks is nothing. **A state's duck** holds the scene's sound at its share (`duck`) from its frame, and the first frame without one
- *   (or `release`, as the scare is let go) gives it back whole.
+ * - **A state's sounds** are looked up by name in the table the scene hands it (`sounds`) and played, in order, as its frame comes; a
+ *   name the table lacks is nothing. **A state's duck** holds the scene's sound at its share (`duck`) from its frame, and the first frame
+ *   without one (or `release`, as the scare is let go) gives it back whole. **A state's gain** holds a gain of the scene's (`gains`, by
+ *   name) at its level from its frame, and the first frame without it (or `release`) sets it to nothing: both are told for the frame the
+ *   clock is on, whatever the screen shows in its place, so a cut lands and holds at any frame rate; and both before the frame's sounds,
+ *   so a sound on a ducked frame is under the duck from its start.
  * - **Below thirty frames a second** (or with a frame late), the score frames the clock passes between two screen frames are not lost:
  *   their sounds are played, in order (at most `MOST_SOUNDS` a screen frame), and a skipped black or red frame is shown in place of a
  *   plainer one it would have landed on, so a flicker stays a flicker and a single black frame is seen (`frame`).
@@ -46,6 +49,8 @@ export type ScarePlayerDeps = {
   sounds?: Readonly<Record<string, (level: number) => void>>;
   /** The scene's own sound held at a share (1: whole). */
   duck?(share: number): void;
+  /** The scene's gains by name, each held at a state's level (0: nothing). */
+  gains?: Readonly<Record<string, (level: number) => void>>;
   /** A section's end, once. */
   ended?(section: string): void;
 };
@@ -64,8 +69,10 @@ export type ScarePlayer = {
   readonly at: number | null;
   /** When a section ends on the clock (s), once its event has come; null before, or for no such section. */
   endOf(section: string): number | null;
-  /** The scene's sound given back whole, where a duck holds it. */
+  /** The scene's sound given back whole, where a duck holds it, and a held gain set to nothing. */
   release(): void;
+  /** Whether it plays the calm variant: read as its first section starts; null before. */
+  readonly calm: boolean | null;
   /** Whether a torn frame may still come: a section with one, not over and not past its end. False before the first section. */
   readonly tornAhead: boolean;
 };
@@ -117,11 +124,27 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
     ducked = share;
     deps.duck?.(share);
   };
+  /** The gain held and its level (none: null). */
+  let heldGain: string | null = null;
+  let heldLevel = 0;
+  const gainOf = (name: string): ((level: number) => void) | undefined => {
+    const gains = deps.gains;
+    return gains !== undefined && Object.prototype.hasOwnProperty.call(gains, name) ? gains[name] : undefined;
+  };
+  const gainTo = (name: string | null, level: number): void => {
+    if (name === heldGain && (name === null || level === heldLevel)) return;
+    if (heldGain !== null && heldGain !== name) gainOf(heldGain)?.(0);
+    heldGain = name;
+    heldLevel = level;
+    if (name !== null) gainOf(name)?.(level);
+  };
+  let calm: boolean | null = null;
 
   const begin = (): readonly ScarePart[] => {
     if (parts !== null) return parts;
     const score = deps.score();
-    parts = deps.calm() ? score.calm : score.full;
+    calm = deps.calm();
+    parts = calm ? score.calm : score.full;
     const n = parts.length;
     anchorAt = new Float64Array(n).fill(Number.NaN);
     came = new Uint8Array(n);
@@ -184,10 +207,14 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
   };
 
   const hear = (look: ScareLook | null): void => {
-    if (look === null || look.sound === null) return;
-    ringName[ringCount % MOST_SOUNDS] = look.sound;
-    ringLevel[ringCount % MOST_SOUNDS] = look.level;
-    ringCount++;
+    if (look === null) return;
+    const list = look.sounds;
+    for (let k = 0; k < list.length; k++) {
+      const snd = list[k] as { name: string; level: number };
+      ringName[ringCount % MOST_SOUNDS] = snd.name;
+      ringLevel[ringCount % MOST_SOUNDS] = snd.level;
+      ringCount++;
+    }
   };
   const playHeard = (): void => {
     const sounds = deps.sounds;
@@ -291,8 +318,9 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
     shownSec = look === null ? -1 : sec;
     shownAt = at;
     shownWeight = weight(look);
-    playHeard();
     duckTo(wLook === null || wLook.duck < 0 ? 1 : wLook.duck);
+    gainTo(wLook === null ? null : wLook.gain, wLook === null ? 0 : wLook.gainLevel);
+    playHeard();
     if (ends >= 0) deps.ended?.((ps[ends] as ScarePart).name);
   };
 
@@ -334,7 +362,13 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
       }
       return null;
     },
-    release: () => duckTo(1),
+    release() {
+      duckTo(1);
+      gainTo(null, 0);
+    },
+    get calm() {
+      return calm;
+    },
     get tornAhead() {
       if (parts === null) return false;
       const t = deps.clock();
