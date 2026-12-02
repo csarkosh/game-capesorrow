@@ -452,8 +452,9 @@ export function stepReact(set: ReactSet, people: readonly Seen[], cars: readonly
       const rz = pz - player.z;
       if (Math.abs(p.y - player.y) > 1.6) continue;
       const d = Math.hypot(rx, rz);
-      // Walked into: knocked back a step the way the player is going, and annoyed.
-      if (d < BUMP_NEAR && speed > 0) {
+      // Walked into: knocked back a step the way the player is going, and annoyed. Not through a wall: one in a building is not walked into from
+      // the street (they would be turned to face the glass and leant through it).
+      if (d < BUMP_NEAR && speed > 0 && !behindWall(p)) {
         const closing = d > 1e-6 ? (player.vx * rx + player.vz * rz) / d : speed;
         if (closing >= BUMP_FROM) {
           const m = mindOf(set, p.key);

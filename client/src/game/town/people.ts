@@ -22,7 +22,7 @@ import { hashN } from "./groundNoise.js";
 import { buildingLevels } from "./buildingGeometry.js";
 import { feetOf, roomSeats, styleOf, type Seat, type SeatCtx } from "./roomFill.js";
 import { BACKDROP_AT } from "./roomLight.js";
-import { xd, xp } from "./roomKit.js";
+import { FACE_D, xd, xp } from "./roomKit.js";
 import type { Xf } from "./roomKit.js";
 import type { TownGround } from "./townTypes.js";
 import type { Building, Furnishing, FurnishingKind, InteriorType, TownPlan, Unit } from "../../sim/town/types.js";
@@ -93,6 +93,63 @@ export const GLASS_ARC = 60;
 const STAFF_OFF = 0.45;
 /** A hair more than the least distances above, so that a spot is clear by the tests' own arithmetic too. */
 const SLACK = 0.01;
+
+/**
+ * How far a body reaches from the point it is placed at (its feet's middle, or the floor under a sitter's seat), metres, at the tallest scale:
+ * behind it (the back, a hood, a lean), ahead of it (the arms, a cup, a phone or a paper held out; a sitter's knees and feet) and to each side
+ * (shoulders and elbows). The models are 0.33 to 0.35 m deep behind their origin at rest (`people.json`'s files, scaled to their height), and their
+ * clips bend and reach; these are that with room to spare. A person's body is held inside the room by this, not their feet alone: a spot 0.35 m
+ * from the street face of the front wall put the back of someone facing into the room through the glass, which stands 0.15 m in.
+ */
+export const BODY_REACH = { back: 0.4, ahead: 0.5, side: 0.35 } as const;
+export const SEATED_REACH = { back: 0.35, ahead: 0.6, side: 0.3 } as const;
+/** How far inside the room's inner faces (and clear of the door's recess) a whole body keeps, metres. */
+export const BODY_CLEAR = 0.05;
+
+/** The room a unit's people stand in, in the building's frame: from the inside faces of its side walls (as the room is drawn, 4 cm in from the unit's line) and of its front wall (`FACE_D`, where its glass also stands) to its back wall; and the door's recess, which the room is drawn round. */
+export type RoomInner = { readonly s0: number; readonly s1: number; readonly d0: number; readonly d1: number; readonly recess: { readonly s0: number; readonly s1: number; readonly d1: number } | null };
+
+export function roomInner(unit: Unit): RoomInner {
+  const r = unit.door.recess;
+  return {
+    s0: unit.s0 + 0.04, s1: unit.s1 - 0.04, d0: FACE_D, d1: unit.interior.depth,
+    // The recess's returns are a wall's thickness either side of the door's opening, and its back is the leaf with its frame.
+    recess: r > 0 ? { s0: unit.door.s - unit.door.width / 2 - 0.1, s1: unit.door.s + unit.door.width / 2 + 0.1, d1: r + 0.1 } : null,
+  };
+}
+
+/** The four corners (s, d) of the rectangle a body at (s, d), facing `face`, covers on the floor (`BODY_REACH`, or `SEATED_REACH` for a sitter). */
+export function bodyFootprint(s: number, d: number, face: { readonly s: number; readonly d: number }, seated: boolean): [number, number][] {
+  const r = seated ? SEATED_REACH : BODY_REACH;
+  const fs = face.s;
+  const fd = face.d;
+  // The side axis is the facing turned a quarter.
+  const ss = -fd;
+  const sd = fs;
+  const out: [number, number][] = [];
+  for (const a of [r.ahead, -r.back]) for (const b of [r.side, -r.side]) out.push([s + fs * a + ss * b, d + fd * a + sd * b]);
+  return out;
+}
+
+/** Whether a body's whole footprint is inside the room by `BODY_CLEAR`: off every wall, the glass included, and out of the door's recess. */
+export function bodyInside(room: RoomInner, s: number, d: number, face: { readonly s: number; readonly d: number }, seated: boolean): boolean {
+  const corners = bodyFootprint(s, d, face, seated);
+  let s0 = Infinity;
+  let s1 = -Infinity;
+  let d0 = Infinity;
+  let d1 = -Infinity;
+  for (const [cs, cd] of corners) {
+    if (cs < room.s0 + BODY_CLEAR || cs > room.s1 - BODY_CLEAR || cd < room.d0 + BODY_CLEAR || cd > room.d1 - BODY_CLEAR) return false;
+    s0 = Math.min(s0, cs);
+    s1 = Math.max(s1, cs);
+    d0 = Math.min(d0, cd);
+    d1 = Math.max(d1, cd);
+  }
+  // The recess is a box at the front: its bounds against the footprint's own (a little more than the rectangle, never less).
+  const rc = room.recess;
+  if (rc !== null && s1 > rc.s0 - BODY_CLEAR && s0 < rc.s1 + BODY_CLEAR && d0 < rc.d1 + BODY_CLEAR) return false;
+  return true;
+}
 
 /** Most customers a room of each kind has, and the fewest (a bar is never empty). Seated ones in rooms that serve food and drink are more. */
 const CUSTOMERS: Record<InteriorType, readonly [number, number]> = {
@@ -217,6 +274,7 @@ function unitPeople(b: Building, unit: Unit, zone: number = FRONT_ZONE): Person[
   const top = Math.min(room.depth - WALL_MARGIN, zone);
   const inner = { s0: unit.s0 + 0.04, s1: unit.s1 - 0.04 };
   const bounds = { s0: inner.s0, s1: inner.s1, depth: room.depth };
+  const body = roomInner(unit);
   const doorS0 = unit.door.s - unit.door.width / 2 - DOOR_SIDE;
   const doorS1 = unit.door.s + unit.door.width / 2 + DOOR_SIDE;
   const seatsBy = unitSeats(b, unit);
@@ -236,6 +294,7 @@ function unitPeople(b: Building, unit: Unit, zone: number = FRONT_ZONE): Person[
     if (facesGlass(face) && !inWindow) return false;
     if (t.s < inner.s0 + WALL_MARGIN || t.s > inner.s1 - WALL_MARGIN || t.d < WALL_MARGIN || t.d > top) return false;
     if (t.s > doorS0 - SLACK && t.s < doorS1 + SLACK && t.d < DOOR_DEEP + SLACK) return false;
+    if (!bodyInside(body, t.s, t.d, face, false)) return false;
     for (const f of furn) if (distanceToFootprint(f, t.s, t.d) < FURNITURE_CLEAR + SLACK) return false;
     for (const q of chairObstacles) if (Math.hypot(q.s - t.s, q.d - t.d) < CHAIR_CLEAR + SLACK) return false;
     for (const p of drafts) if (Math.hypot(p.s - t.s, p.d - t.d) < (p.sitting ? SEATED_APART : PEOPLE_APART) + SLACK) return false;
@@ -244,6 +303,7 @@ function unitPeople(b: Building, unit: Unit, zone: number = FRONT_ZONE): Person[
   /** Whether a seat may be sat on: free, in the front zone, inside the room and no other furnishing's, apart from the people there. */
   const seatClear = (q: Seat): boolean => {
     if (taken.has(seatKey(q)) || q.d > top || q.d < 0.2 || q.s < inner.s0 + 0.2 || q.s > inner.s1 - 0.2) return false;
+    if (!bodyInside(body, q.s, q.d, { s: q.fs, d: q.fd }, true)) return false;
     for (const [k, f] of furn.entries()) if (k !== q.furnishing && distanceToFootprint(f, q.s, q.d) < 0.05) return false;
     for (const p of drafts) if (Math.hypot(p.s - q.s, p.d - q.d) < SEATED_APART + SLACK) return false;
     return true;
@@ -470,7 +530,9 @@ function unitPeople(b: Building, unit: Unit, zone: number = FRONT_ZONE): Person[
         case "wall": {
           // By a side wall looking at a phone, turned toward the room.
           const left = roll(id, uid, index, 22) < 0.5;
-          const wallS = left ? inner.s0 + WALL_MARGIN : inner.s1 - WALL_MARGIN;
+          // Their back to the wall, the whole of them off it.
+          const off = Math.max(WALL_MARGIN, BODY_REACH.back + BODY_CLEAR + SLACK);
+          const wallS = left ? inner.s0 + off : inner.s1 - off;
           const tasks: Task[] = [];
           for (const dd of [2.2, 3.0, 3.7, 2.6, 3.4]) for (const inset of [0.02, 0.5]) tasks.push({ s: wallS + (left ? inset : -inset), d: dd, fs: left ? 1 : -1, fd: 0, activity: "phone", target: null, seat: null });
           done = firstTask(tasks, index, "customer");
