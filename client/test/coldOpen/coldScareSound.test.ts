@@ -422,6 +422,10 @@ describe("the silence", () => {
     const under = power(-38.4, breaths, ticks, gutter, step) + COLD_MIX.silence;
     const say = `breaths ${breaths.toFixed(1)}, ticks ${ticks.toFixed(1)}, gutter ${gutter.toFixed(1)}, step ${step.toFixed(1)}: ${under.toFixed(1)} under the silence`;
     expect(under, say).toBeLessThanOrEqual(SILENCE_HONEST);
+    // Held as the catch holds the player (no sprint's lift, no step): the rain, the frightened breath, the ticks and the gutter, at most
+    // -60.
+    const held = power(-38.4, loudest(renderBreath("frightened", rate), COLD_MIX.breathFrightened), ticks, gutter) + COLD_MIX.silence;
+    expect(held, `held: ${held.toFixed(1)}`).toBeLessThanOrEqual(-60);
     // A single sound still ringing that could put it over about -55 is cut at the silence's start: the creak (the test below).
     const creak = Math.max(...Array.from({ length: CREAK_VARIANTS }, (_, v) => loudest(renderCreak({ variant: v, nearness: 1 }, rate), COLD_MIX.creak32))) + db(PAN_LAW);
     expect(creak + COLD_MIX.silence, `a creak at 32 m ${creak.toFixed(1)}`).toBeGreaterThan(-58);
@@ -1176,7 +1180,7 @@ describe("the finish against the measured target", () => {
     });
   }
 
-  it("is the target's bright swell alone, alone: its RMS within 2 dB of it, its top two bands within 3 dB, its peak under -5 dBFS", () => {
+  it("is the target's bright swell alone, alone: its RMS within 2 dB of it, its top two bands within 3 dB, its peak under -6 dBFS", () => {
     for (const rate of [48_000, 44_100]) {
       const z = renderZip(rate, SWELL);
       const k = dbGain(COLD_MIX.zip);
@@ -1186,7 +1190,7 @@ describe("the finish against the measured target", () => {
       expect(Math.abs(m.rms - TARGET_ZIP.rms), say).toBeLessThanOrEqual(2);
       expect(Math.abs((m.bands[7] as number) - TARGET_ZIP.top[0]), say).toBeLessThanOrEqual(3);
       expect(Math.abs((m.bands[8] as number) - TARGET_ZIP.top[1]), say).toBeLessThanOrEqual(3);
-      expect(m.peak, say).toBeLessThanOrEqual(-5);
+      expect(m.peak, say).toBeLessThanOrEqual(-6);
     }
   });
 
