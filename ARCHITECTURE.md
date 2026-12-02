@@ -1602,8 +1602,10 @@ first use.
   size, laid as `object-fit: cover` and screened over everything (`mix-blend-mode: screen`), so its black is nothing: on
   it the clip's frame scaled, shifted, mirrored, brightened (drawn again with `lighter`) and torn, or the static (four
   patterns of noise made once, picked and shifted by the frame's own number) with the clip screened over it or made dark
-  on it through a second canvas off the page. Hidden layers are `visibility: hidden`; they are shown once under the
-  scene's opening cover (`warm`), so their first use is no hitch. The clip's canvas is sized, and the static's patterns
+  on it through a second canvas off the page. Hidden layers are `visibility: hidden`; every one, the black too, is
+  shown once under the scene's opening cover (`warm`), and the finish's costliest frames (the static with the clip dark
+  on it, and screened, mirrored and brightened over it) are drawn once then, so no first use of a layer or a blend falls
+  on the sting. The clip's canvas is sized, and the static's patterns
   made, on the scare's first frame (at 640x360 until the clip's own size is known), never on the beat. Nothing is
   allocated per drawn frame.
 - **The scare** (`scare.ts`) holds them together. `whenOver(section, done)` says a section's end once: at its last frame,
@@ -1614,9 +1616,11 @@ first use.
   page has no 2D canvas nothing is made, and where its frames cannot be made its layers are taken off the page again. It
   waits on one section at a time: a second `whenOver` while one waits throws.
 - **The picture** (`picture.ts`), for a measuring machine that records the game's canvas only: a canvas off the page, the
-  game's picture's size, and its stream (30 a second); each frame while it is asked for, the game's picture (through its
-  stream, as above; black until it has a frame) is drawn on it and then the layers as they are shown, with the same
-  blends (`composite`). Once a second it reads five pixels of the game's picture as drawn and says whether any was lit
+  game's picture's size, and its stream, which sends nothing on its own: each frame while it is asked for, the game's
+  picture (through its stream, as above; black until it has a frame) is drawn on it and then the layers as they are
+  shown, with the same blends (`composite`), the held black after the finish too, and a frame is sent to the stream
+  (`requestFrame`) once a thirtieth of a second has passed since the last, changed or not: at most 30 a second, however
+  fast the page draws (where a track cannot be asked, the browser's own capture at 30 a second). Once a second it reads five pixels of the game's picture as drawn and says whether any was lit
   (`pictureLit` in the readout), so a measurement can tell at once whether its recording holds the game. Nothing is made
   or drawn until it is asked for.
 

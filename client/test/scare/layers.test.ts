@@ -290,10 +290,30 @@ describe("the scare's layers", () => {
   it("is warmed once, shown with its blends while the scene's opening covers it, then hidden", () => {
     const s = setUp();
     s.layers.warm(true);
-    expect(s.shown()).toEqual(["torn", "tint", "light", "canvas"]);
+    // Every layer the finish's first frame shows, the black too: none is shown for the first time on the sting.
+    expect(s.shown()).toEqual(["torn", "tint", "light", "black", "canvas"]);
     // Warming reads nothing of the game's canvas.
     expect(s.reads()).toEqual([]);
     expect(s.tint.style.background).toBe("#f00");
+    s.layers.warm(false);
+    expect(s.shown()).toEqual([]);
+  });
+
+  it("draws the finish's costliest frames once as it is warmed, under the opening's cover: the static with the clip dark on it and screened bright over it", () => {
+    const s = setUp();
+    const scratchCtx = s.scratch().getContext("2d")!;
+    const before = s.ctx.calls.length, beforeScratch = scratchCtx.calls.length;
+    s.layers.warm(true);
+    const drawn = s.ctx.calls.slice(before), scratchDrawn = scratchCtx.calls.slice(beforeScratch);
+    // Every way the finish blends, used once now so none is first used on the sting.
+    for (const op of ["multiply", "screen"]) expect(drawn.some((c) => c[0] === "globalCompositeOperation=" && c[1] === op), op).toBe(true);
+    for (const op of ["difference", "lighter"]) expect(scratchDrawn.some((c) => c[0] === "globalCompositeOperation=" && c[1] === op), op).toBe(true);
+    // The static's pattern filled.
+    expect(drawn.some((c) => c[0] === "fillStyle=" && typeof c[1] === "object" && c[1] !== null)).toBe(true);
+    // And the canvas left black.
+    const last = drawn.filter((c) => c[0] === "fillRect").at(-1)!;
+    expect(last.slice(1)).toEqual([0, 0, s.canvas.width, s.canvas.height]);
+    expect(drawn.filter((c) => c[0] === "fillStyle=").at(-1)![1]).toBe("#000");
     s.layers.warm(false);
     expect(s.shown()).toEqual([]);
   });

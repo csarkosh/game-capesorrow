@@ -24,8 +24,10 @@
  *   static multiplied by the clip's inverse, which is made on a second canvas off the page, `scratch`).
  *
  * None of them takes a pointer or focus (`pointer-events: none`, `inert`, no `tabindex`) or is read by assistive technology
- * (`aria-hidden`). Hidden ones are `visibility: hidden`, so showing one is no new layer; `warm` shows the torn picture, the tint, the light and the canvas
- * once under the scene's opening cover, so their first use is no hitch. `composite` draws what is shown onto another canvas with the same
+ * (`aria-hidden`). Hidden ones are `visibility: hidden`, so showing one is no new layer; `warm` shows every layer (the torn picture, the
+ * tint, the light, the black and the canvas) once under the scene's opening cover, and draws the finish's costliest frames once on the
+ * canvas (static with the clip dark on it, and screened, mirrored and brightened over it, so every blend is first used then), so no
+ * first use falls on the sting. `composite` draws what is shown onto another canvas with the same
  * blends (a recording of the picture, `picture.ts`). `dispose` takes them off the page and frees the canvases. Where there is no 2D canvas
  * nothing is put on the page and making them throws.
  */
@@ -44,6 +46,13 @@ export const STATIC_TILES = 4;
 export const STATIC_SIDE = 128;
 /** The static's grey: from this to white, so a full field is a bright grainy grey-white. */
 const STATIC_FLOOR = 0.45;
+
+/** The looks the layers are warmed with: static with the clip dark on it, and static with it screened, mirrored and brightened over. */
+const WARM_BASE: ScareLook = {
+  tint: null, clip: 0, opacity: 1, bright: 1, scale: 1.3, dx: 0.02, dy: 0, mirror: false, bands: null, tintPath: null, light: null,
+  black: false, solid: false, static: 0.85, dark: true, grain: 1, sound: null, level: 0, sounds: [], duck: -1, gain: null, gainLevel: 0,
+};
+const WARM_LOOKS: readonly ScareLook[] = [WARM_BASE, { ...WARM_BASE, static: 0.4, dark: false, mirror: true, opacity: 0.7, bright: 2, grain: 2 }];
 
 
 export type ScareSurface = ScareLayers & {
@@ -337,6 +346,9 @@ export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | 
         setTint("#f00", "none");
         tintBands = null;
         setLight("rgb(85, 85, 85)");
+        // The finish's costliest frames drawn once now (the static with the clip dark on it, then screened bright over it), the
+        // clip's canvas standing in for the clip: every blend it uses is first used here, not on the sting. Then left black.
+        for (const look of WARM_LOOKS) draw(look, canvas);
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalCompositeOperation = "source-over";
         ctx.globalAlpha = 1;
@@ -346,7 +358,7 @@ export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | 
       tornOn = vis(torn, on && game !== null, tornOn);
       tintOn = vis(tint, on, tintOn);
       lightOn = vis(light, on, lightOn);
-      blackOn = vis(black, false, blackOn);
+      blackOn = vis(black, on, blackOn);
       canvasOn = vis(canvas, on, canvasOn);
     },
     composite(c, w, h) {
