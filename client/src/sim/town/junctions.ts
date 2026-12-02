@@ -408,6 +408,10 @@ export function findJunctions(inp: JunctionInput): Junction[] {
         if (a === undefined || b === undefined) continue;
         const dot = Math.abs(a.dx * b.dx + a.dz * b.dz);
         if (dot <= PARALLEL_COS) continue;
+        // Two streets that end where they meet, in one line (one street laid in two pieces: the highway strip's stretch from the highway to the company street, and the rest of its line), do not cross: neither lies along the other.
+        const ua = la.filter((l) => l.to - l.from > 1e-6);
+        const ub = lb.filter((l) => l.to - l.from > 1e-6);
+        if (a.kind !== "route" && b.kind !== "route" && ua.length === 1 && ub.length === 1 && (ua[0] as RawLeg).dx * (ub[0] as RawLeg).dx + (ua[0] as RawLeg).dz * (ub[0] as RawLeg).dz < -PARALLEL_COS) continue;
         const total = (x: RawLeg[]): number => x.reduce((sum, l) => sum + Math.max(0, l.to - l.from), 0);
         const lesser = weight(a.kind) !== weight(b.kind) ? (weight(a.kind) < weight(b.kind) ? la : lb) : total(la) <= total(lb) ? la : lb;
         const other = lesser === la ? a : b;
@@ -629,13 +633,14 @@ export function findJunctions(inp: JunctionInput): Junction[] {
 
   // ---- Records.
   const core = coreOf(inp);
+  const strip = stripOf(inp);
   const civic = civicSpots(inp);
   const out: Junction[] = [];
   type Pre = { x: number; z: number; legs: JunctionLeg[]; corners: JunctionCorner[]; closed: JunctionLeg[]; streets: number[]; kind: JunctionKind; stem: number; skew: number; legacy: "planter" | null; core: boolean; civic: boolean; weight: number; hasEngine: boolean; tight: boolean };
   const pres: Pre[] = [];
   for (const b of built) {
     if (b === null) continue;
-    pres.push(finish(b, inp, core, civic));
+    pres.push(finish(b, inp, core, civic, strip));
   }
 
   // Decide control, marks, ramps; all-way stops at the busiest corners of the core.
@@ -666,6 +671,17 @@ function dist2(p: Pt, q: Pt): number {
 /** Where the core of the town is, as polygons: the blocks of the core and the civic blocks. */
 function coreOf(inp: JunctionInput): readonly (readonly Vec[])[] {
   return inp.blocks.filter((b) => b.district === "core" || b.district === "civic").map((b) => b.polygon);
+}
+
+/** How near a highway strip's block a junction stands to be the strip's: a strip block keeps its distance from the highway's centre line, where its streets meet it. */
+const STRIP_REACH = 26;
+
+/**
+ * The highway strip's blocks, as polygons: its motels, restaurants and gas stations stand either side of the road a guest crosses on foot, so its streets' meetings with the highway are marked
+ * crosswalks, as the core's were on the cove's highway.
+ */
+function stripOf(inp: JunctionInput): readonly (readonly Vec[])[] {
+  return inp.blocks.filter((b) => b.district === "highway strip").map((b) => b.polygon);
 }
 
 function coreMiddle(inp: JunctionInput): Pt {
@@ -700,7 +716,7 @@ function civicSpots(inp: JunctionInput): Vec[] {
 }
 
 /** A cluster's records: the shaped legs, the corners, the kind and the angle. */
-function finish(b: Built, inp: JunctionInput, core: readonly (readonly Vec[])[], civic: readonly Vec[]): {
+function finish(b: Built, inp: JunctionInput, core: readonly (readonly Vec[])[], civic: readonly Vec[], strip: readonly (readonly Vec[])[]): {
   x: number; z: number; legs: JunctionLeg[]; corners: JunctionCorner[]; closed: JunctionLeg[]; streets: number[]; kind: JunctionKind; stem: number; skew: number; legacy: "planter" | null; core: boolean; civic: boolean; weight: number; hasEngine: boolean; tight: boolean;
 } {
   const raw = b.raw;
@@ -751,7 +767,7 @@ function finish(b: Built, inp: JunctionInput, core: readonly (readonly Vec[])[],
       }
     }
   }
-  const inCore = core.some((p) => nearPoly(p, { x, z }, 14));
+  const inCore = core.some((p) => nearPoly(p, { x, z }, 14)) || (b.hasEngine && strip.some((p) => nearPoly(p, { x, z }, STRIP_REACH)));
   const near = civic.some((c) => dist2(c, { x, z }) < 45 * 45);
   const weightSum = raw.reduce((s, l) => s + (l.engine ? 0 : weight(l.kind)), 0);
   const streetsIds = b.streets.slice();

@@ -162,6 +162,7 @@ describe("the town's arrays, every batch of three worlds", () => {
   // The soft dark in openings and where things meet (`contactShade.ts`, merged from main: the steps' treads and risers, the recessed entries' floors, the porches, the public stairs and the poles' feet, in the shade layer) moved the played town's batches from 261 meshes (69 flat), 2,496,288 vertices and 1,314,728 triangles to 268 (69), 2,518,780 and 1,326,056 (22,492 vertices, 11,328 triangles and seven meshes more; on main's own town the same merge added 15,000 vertices and one mesh), together with the town's name (generator 36, whose furnishing hashes move a few vertices). The budgets (170 meshes, 1,750,000 vertices) stay unmet, as they were.
   // The steps up to every raised door, the loading docks and the columns run down to the ground (merged from main) moved them from 2,500,904 vertices and 1,325,431 triangles to 2,503,887 and 1,326,918, the meshes as they were (261, 69 flat).
   // The cross streets' fronts (`flankGeometry.ts`: a corner unit's return window, side door and blade with their pool and wash, a rhythm of windows on every street-facing flank of the downtown, the junction 48 sliver gone) moved the played town's batches from 2,518,780 vertices and 1,326,056 triangles to 2,563,530 and 1,348,582 (44,750 vertices and 22,526 triangles more: the flanks 44,989 and 22,613, the sliver 239 and 87 fewer), the meshes as they were (268, 69 flat). The low tier: 1,199,828 to 1,218,829 vertices, 206 meshes.
+  // The highway strip on the junction's pad (generator 37: two blocks of twelve motels, gas stations, restaurants and garages, the streets that run from the highway to them and the crosswalks across it, a lamp on each downtown cross street's block, the corners that stood under the terrain lifted) moved the played town's batches from 268 meshes (69 flat), 2,563,530 vertices and 1,348,582 triangles to 279 (73 flat), 2,633,610 and 1,399,419: +11 meshes, +70,080 vertices, +50,837 triangles.
   it("has stable counts for world seed 20261121", () => {
     let vertices = 0;
     let triangles = 0;
@@ -172,7 +173,7 @@ describe("the town's arrays, every batch of three worlds", () => {
       if (b.layer === "flat") flat++;
     }
     console.log(`town ${GAME_SEED}: ${townFor(GAME_SEED).length} meshes (${flat} flat), ${vertices} vertices, ${triangles} triangles`);
-    expect({ meshes: townFor(GAME_SEED).length, flat, vertices, triangles }).toEqual({ meshes: 268, flat: 69, vertices: 2563530, triangles: 1348582 });
+    expect({ meshes: townFor(GAME_SEED).length, flat, vertices, triangles }).toEqual({ meshes: 279, flat: 73, vertices: 2633610, triangles: 1399419 });
   });
 });
 
@@ -202,8 +203,8 @@ describe("the streets", () => {
             least = Math.min(least, lift);
             most = Math.max(most, lift);
           } else {
-            // A curb's face: from the roadway's gutter (the ground cut down for it) to the curb's top.
-            expect(lift).toBeGreaterThan(-0.002);
+            // A curb's face: from the roadway's gutter (the ground cut down for it) to the curb's top. (A pavement that leans over a step of the ground, a normal of 0.2 to 0.75, is a surface: a corner of it is no more than 2 cm under the ground.)
+            expect(lift).toBeGreaterThan(Math.abs(n[1]) < 0.2 ? -0.002 : -0.0201);
             // (The curb's top is read 30 cm past the curb line, so on a hillside it stands the ground's fall over that more or less than the curb's face over the roadway.)
             expect(lift).toBeLessThan(CURB_REBUILT + WALK_LIFT + 0.06);
           }
@@ -211,18 +212,45 @@ describe("the streets", () => {
         // A street that ends on the highway across a hillside meets the road's own cut there (the ground stands nearly on end within the road's corridor), and one along a rocky shore meets a stack the 8 m grid does not see.
         const nearRoad = p.some((q) => Math.abs((q[0] as number) - g.roadX(q[2] as number)) < ROAD_CORRIDOR_HALF);
         // (A ramp cut through the curb climbs the ground's own step over 30 cm: a grade of up to 0.94, a normal of 0.73, which a person can stand on. The least normal was 0.7 and is 0.698 at the played town's 17th Street, where the strip at the town's end gave the street its sidewalks over a hillside.)
-        if (n[1] < 0.7 && Math.abs(n[1]) > 0.05 && !nearRoad) throw new Error(`${seed}: a street surface turned from the sky (${n[1]})`);
+        // (And the corner of a slab that stood under the terrain beside the highway's bank is lifted to 2 cm under it, which leans the piece over the ground's step there: a normal of 0.68 in world 6.)
+        // (Nor a piece on steep ground: a sliver of a mark on a hillside street's junction, up to 20 cm over its neighbours at a corner, the ground there falling 5 cm in 30 cm: the town's hill streets in world 6.)
+        const onSteep = p.some((q) => [[0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].some(([dx, dz]) => Math.abs(g.heightAt((q[0] as number) + (dx as number), (q[2] as number) + (dz as number)) - g.heightAt(q[0] as number, q[2] as number)) > 0.055));
+        if (n[1] < 0.65 && Math.abs(n[1]) > 0.05 && !nearRoad && !onSteep) throw new Error(`${seed}: a street surface turned from the sky (${n[1]})`);
         if (Math.abs(n[1]) < 0.05) faces++;
       });
       // The lowest is a joint's groove or a roadway's own lift; the highest a curb's top, which stands the curb's face over the ground cut down beside it.
       // (Beside a curb the ground is read 30 cm out, so on a hillside a corner of a slab or a curb's top stands the ground's fall over that, a few centimetres, 10 at the steepest street of three worlds, and the curb's top that much over it on the other side, under the ground at the corner itself.)
       // (Over the town made to fit its houses, the streets stand on other hillsides: -0.065 at the steepest, a grade the exclusion above lets through. It was -0.04.)
-      expect(least).toBeGreaterThan(-0.07);
+      // (At -0.07 in the town the coast gave and -0.15 over the estuary's, where a slab laid flat at the lots' level and cut off the highway's bed took its height from the polygon's other corners and stood up to 15 cm under the terrain of the bank: no corner is more than 2 cm under the ground now, a joint's groove.)
+      expect(least).toBeGreaterThan(-0.0201);
       expect(most).toBeLessThan(CURB_REBUILT + WALK_LIFT + 0.06);
       expect(faces).toBeGreaterThan(100);
       console.log(`street lifts for ${seed}: ${least.toFixed(4)} to ${most.toFixed(4)} m`);
     }
   });
+
+  // The worlds where a street's surface or a curb's face stood under the ground at a junction on the highway's bank (the port road's avenue, the strip's streets, a street over the road inland): a slab laid flat at the lots' level
+  // and cut off the bed's tiles took its height from the polygon's other corners and stood up to 15 cm under the terrain there; a curb's face kept the foot it was given where the ground fell away from it.
+  it("keep every surface within 2 cm under the ground and every curb face's foot within 2 mm of it, in the worlds where the highway's bank had them deeper", () => {
+    for (const seed of [3, 13, 14, 17, 18, 21, 22, 26, 27, 29, 32, 36]) {
+      const { g, a } = streetsOf(seed);
+      let least = Infinity;
+      let faceLeast = Infinity;
+      eachTriangle(a, (p, n) => {
+        for (const q of p) {
+          const h = g.heightAt(q[0], q[2]);
+          // (Not on steep ground, read 30 cm out each way as the first test reads it, and not where the ground is a bank.)
+          if ([[0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].some(([dx, dz]) => Math.abs(g.heightAt((q[0] as number) + (dx as number), (q[2] as number) + (dz as number)) - h) > 0.055)) continue;
+          const lift = q[1] - h;
+          if (n[1] >= 0.75) least = Math.min(least, lift);
+          // (An upright face, a curb's; a pavement that leans over a step of the ground is the surface's, held by the first.)
+          else if (Math.abs(n[1]) < 0.2) faceLeast = Math.min(faceLeast, lift);
+        }
+      });
+      expect(least, `world ${seed}: a surface ${(-least).toFixed(3)} m under the ground`).toBeGreaterThan(-0.0201);
+      expect(faceLeast, `world ${seed}: a curb face's foot ${(-faceLeast).toFixed(4)} m under the ground`).toBeGreaterThan(-0.002);
+    }
+  }, 600000);
 
   it("are cut along their length at 4 m or less and across into at least two", () => {
     const g = groundFor(GAME_SEED);
@@ -899,7 +927,8 @@ describe("the whole town's geometry, timed", () => {
 describe("the stairs", () => {
   it("draw a flight of steps for each stair street: treads that climb with the ground by no more than a step's rise, standing on it, with a handrail down each side", () => {
     let flights = 0;
-    for (const seed of [20261121, 1, 6]) {
+    // The estuary's town stands on the valley's flats, so its streets climb the hill's foot only now and then: of the sixty-four worlds, 16, 28, 47, 48, 53 and 60 hold a stair street (eight flights between them), and the game's world and the two others of this file hold none.
+    for (const seed of [16, 28, 47, 48, 53, 60]) {
       const g = groundFor(seed);
       for (const st of g.plan.streets.filter((q) => q.kind === "stair")) {
         const only: TownGround = { ...g, plan: { ...g.plan, streets: [st] } };

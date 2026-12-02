@@ -36,9 +36,11 @@ const BUSINESS: readonly BuildingKind[] = ["storefront", "office", "bank", "tave
  */
 const GROUPS: { name: string; kinds: readonly BuildingKind[]; before: number; min: number; max: number }[] = [
   // The estuary's downtown (ten blocks along the quay, built up, its rear row flats) holds about 2.6 times the businesses the cove's old one did: the owner accepted that as the form he asked for (2026-11-30).
-  { name: "businesses", kinds: ["storefront", "office", "bank", "big-box store", "restaurant", "gas station", "garage", "tavern"], before: 1765, min: 0.85, max: 2.7 },
+  // (The highway strip is back, with its restaurants, gas stations and garages: 2.8 times.)
+  { name: "businesses", kinds: ["storefront", "office", "bank", "big-box store", "restaurant", "gas station", "garage", "tavern"], before: 1765, min: 0.85, max: 2.95 },
   // The hotels, boarding houses and flats of the waterfront's ten blocks (the rear row is flats): lodging about 2 times the old town's, flats about 3 times.
-  { name: "lodging", kinds: ["hotel", "motel", "boarding house"], before: 229, min: 1, max: 2.1 },
+  // (The highway strip is back with its motels: 2.4 times.)
+  { name: "lodging", kinds: ["hotel", "motel", "boarding house"], before: 229, min: 1, max: 2.55 },
   { name: "civic and institutions", kinds: ["municipal building", "courthouse", "customs house", "depot", "fire hall", "lodge hall", "hospital", "school", "church"], before: 279, min: 0.85, max: 1.15 },
   { name: "apartments", kinds: ["apartment"], before: 268, min: 1, max: 3.2 },
   // The houses are back: at least what origin/main held on the forty seeds (9,169 of the 8,640 this count began from: main's own figure, taken by the same count, over the same seeds, is in `mainFigures.ts`), and not past 1.55 times (13,057 is 1.51: the hill's houses and the mill housing).

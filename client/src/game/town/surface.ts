@@ -21,6 +21,10 @@ const UP: Vec3 = [0, 1, 0];
 
 /** A polygon this far clear of the bed's edge (the most the tiles' chords stray from the centre line's curve, and more) is not looked at against the tiles, metres. */
 const BED_CLEAR = 0.02;
+/** The most a corner laid at a height of its own may stand under the ground at its place, metres. */
+const UNDER_GROUND = 0.01;
+/** ... and a corner laid at a lift over the ground (a slab's, from the height it was laid flat at) the same, but for a joint's groove: 2 cm. */
+const UNDER_LIFT = 0.02;
 
 /** A mark that has been laid, for the marks laid after it to find what lies under them: its outline (a convex polygon in x, z), its box and its rank. */
 type Laid = { readonly pts: readonly P2[]; readonly x0: number; readonly x1: number; readonly z0: number; readonly z1: number; stamp: number; /** The height of each corner as laid (set when the piece is drawn), for the pieces laid after it to meet its edge at the height it has there. */ ys?: readonly number[] };
@@ -365,7 +369,8 @@ export class Surface {
       const parts: (readonly P2[])[] = piece.length > 3 ? triangulate(piece).map(([i, j, k]) => [piece[i] as P2, piece[j] as P2, piece[k] as P2]) : [piece];
       // A corner of the piece that lies on the edge of a mark laid before it (the cut's own edge) takes the height of that edge there, so that the two meet along it: the ground's own height there would stand a few millimetres off the other's chord, which on a bank is a sliver of overlap.
       const heightOf = (q: P2): number => this.meetEdge(cells, own, q) ?? onPoly(pts, q) ?? this.g.heightAt(q[0], q[1]) + lift;
-      const ys = piece.map((q) => heightOf(q));
+      // (No corner of a piece stands more than `UNDER_LIFT` under the ground at its place, the height it took from the edge of the mark or the polygon it was cut from notwithstanding.)
+      const ys = piece.map((q) => Math.max(heightOf(q), this.g.heightAt(q[0], q[1]) - UNDER_LIFT));
       const laidAs = laids.find((l) => l.pts === piece);
       if (laidAs !== undefined) laidAs.ys = ys;
       for (const part of parts) {
@@ -445,7 +450,8 @@ export class Surface {
       }
       if (Math.abs(twice) < 4e-4) continue;
       const ground = piece.map((q) => this.g.heightAt(q.x, q.z));
-      const pts: Vec3[] = piece.map((q, i) => [q.x, q.y ?? (ground[i] as number) + q.lift, q.z]);
+      // (A corner is no lower than a centimetre (a lift, 2 cm: a joint's groove) under the ground at its place: a slab laid flat at the lots' level and cut off the bed's tiles beside the highway's bank took its height from the polygon's others and stood up to 10 cm under the terrain there.)
+      const pts: Vec3[] = piece.map((q, i) => [q.x, q.y === undefined ? (ground[i] as number) + Math.max(q.lift, -UNDER_LIFT) : Math.max(q.y, (ground[i] as number) - UNDER_GROUND), q.z]);
       if (ground.every((h) => h < SEA + 0.1)) continue;
       let cx = 0;
       let cz = 0;
@@ -565,15 +571,23 @@ export class Surface {
   }
 
   /** A vertical face with its own absolute heights at each end: from `ya0` up to `ya1` at `a`, `yb0` to `yb1` at `b`. */
-  faceY(a: P2, b: P2, ya0: number, ya1_: number, yb0: number, yb1_: number, n: P2, colour: Rgb, over?: Over): void {
+  faceY(a: P2, b: P2, ya0_: number, ya1_: number, yb0_: number, yb1_: number, n: P2, colour: Rgb, over?: Over): void {
     const bed = ROAD_BED_HALF + (nearDeck(this.g, Math.min(a[1], b[1]), Math.max(a[1], b[1])) ? BRIDGE_SIDEWALK : 0);
+    let ya0 = ya0_;
+    let yb0 = yb0_;
     let ya1 = ya1_;
     let yb1 = yb1_;
     if (Math.abs(a[0] - this.g.roadX(a[1])) < bed + 0.3 || Math.abs(b[0] - this.g.roadX(b[1])) < bed + 0.3) return;
     if (this.g.heightAt(a[0], a[1]) < SEA + 0.1 && this.g.heightAt(b[0], b[1]) < SEA + 0.1) return;
+    // A face's foot is no lower than a millimetre under the ground at its place (beside the highway's bank the ground falls away from the foot a face was given).
+    ya0 = Math.max(ya0, this.g.heightAt(a[0], a[1]) - 0.001);
+    yb0 = Math.max(yb0, this.g.heightAt(b[0], b[1]) - 0.001);
     // A face is never turned over (its top under its foot where the curb is buried to nothing) nor flat: at least 2 mm high at each end.
     ya1 = Math.max(ya1, ya0 + 0.002);
     yb1 = Math.max(yb1, yb0 + 0.002);
+    // ... nor its top (the lots' level, read past the curb line) under the ground at its place, where the ground rises beside it.
+    ya1 = Math.max(ya1, this.g.heightAt(a[0], a[1]) - 0.001);
+    yb1 = Math.max(yb1, this.g.heightAt(b[0], b[1]) - 0.001);
     this.sink((a[0] + b[0]) / 2, (a[1] + b[1]) / 2).poly([[a[0], ya0, a[1]], [b[0], yb0, b[1]], [b[0], yb1, b[1]], [a[0], ya1, a[1]]], [n[0], 0, n[1]], colour, withOver(faceSurfaceFor(colour, a[0], a[1], b[0], b[1]), colour, this.g.anchor, over, true, [a[0], a[1], b[0], b[1]]));
   }
 }

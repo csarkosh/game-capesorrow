@@ -207,6 +207,7 @@ export function planPoles(ctx: Context, out: Out): void {
     }
   }
   frontStreetLamps(ctx, out, armOf);
+  crossStreetLamps(ctx, out, armOf, byStreet, lineSide);
   // Service drops: each building that has power, from the nearest pole of the street it fronts.
   for (const info of ctx.lots) {
     const b = info.building;
@@ -243,6 +244,84 @@ export function planPoles(ctx: Context, out: Out): void {
     if (d > T.DROP_REACH) continue;
     const drop: Drop = { pole: bestP, building: b.id, x: ax, z: az, y: Math.max(2.4, Math.min(b.height - 0.5, 6.2)) };
     out.drops.push(drop);
+  }
+}
+
+/**
+ * A lamp at about the middle of each downtown cross street's block (its stretch between two of its junctions) of `CROSS_LAMP_LEAST` m or more: the plan's pole rule lights the avenues, the main streets and the front street,
+ * and a cross street between two lit corners is dark along its 60 to 100 m. A lit pole already within `CROSS_LAMP_NEAR` of the middle serves it; else the nearest unlit pole of the street's line within `CROSS_LAMP_POLE` of the middle
+ * takes the lamp; else a pole of its own is set there, on the line's side, where it has room. (A cross street is a street of the old plat, a downtown block beside it, that runs across the front street's line.)
+ */
+function crossStreetLamps(ctx: Context, out: Out, armOf: (p: MutablePole) => void, byStreet: number[][], line: (ctx: Context, f: StreetFrame) => { side: 0 | 1; t: number } | null): void {
+  const plan = ctx.plan;
+  const front = frontStreetOf(plan);
+  if (front === null || plan.downtown.length === 0) return;
+  const fl = Math.sqrt((front.b.x - front.a.x) * (front.b.x - front.a.x) + (front.b.z - front.a.z) * (front.b.z - front.a.z));
+  const fx = (front.b.x - front.a.x) / fl;
+  const fz = (front.b.z - front.a.z) / fl;
+  for (const f of ctx.frames) {
+    if (f === undefined) continue;
+    const st = f.street;
+    if (st.kind !== "street" || st.plat !== "old" || st.id === front.id) continue;
+    // Across the front street's line, with a block of the downtown beside it.
+    if (Math.abs(f.tx * fx + f.tz * fz) > 0.4) continue;
+    // Whether a block of the downtown stands beside the stretch of the street from `lo` to `hi` along it.
+    const besideStretch = (lo: number, hi: number): boolean =>
+      plan.downtown.some((id) => (plan.blocks[id] as { polygon: readonly { x: number; z: number }[] }).polygon.some((q) => {
+        const lat = Math.abs((q.x - f.ax) * f.nx + (q.z - f.az) * f.nz);
+        const sp = (q.x - f.ax) * f.tx + (q.z - f.az) * f.tz;
+        return lat <= st.width / 2 + 2 && sp >= lo - 2 && sp <= hi + 2;
+      }));
+    // Its blocks: from end to end, cut at each junction that it is in.
+    const marks: number[] = [0, f.length];
+    for (const j of plan.junctions) {
+      if (j.legs.length < 3 || !j.streets.includes(st.id)) continue;
+      const sj = (j.x - f.ax) * f.tx + (j.z - f.az) * f.tz;
+      if (sj > 0 && sj < f.length) marks.push(sj);
+    }
+    marks.sort((p, q) => p - q);
+    const along = (p: Pole): number => (p.x - f.ax) * f.tx + (p.z - f.az) * f.tz;
+    const lat = (p: Pole): number => Math.abs((p.x - f.ax) * f.nx + (p.z - f.az) * f.nz);
+    for (let i = 1; i < marks.length; i++) {
+      const lo = marks[i - 1] as number;
+      const hi = marks[i] as number;
+      if (hi - lo < T.CROSS_LAMP_LEAST || !besideStretch(lo, hi)) continue;
+      const mid = (lo + hi) / 2;
+      if (out.poles.some((p) => p.light !== null && lat(p) < T.LIGHT_REACH_ACROSS && Math.abs(along(p) - mid) < T.CROSS_LAMP_NEAR)) continue;
+      let pick: MutablePole | null = null;
+      let pd = Infinity;
+      for (const pid of byStreet[st.id] ?? []) {
+        const p = out.poles[pid] as MutablePole;
+        if (p.light !== null) continue;
+        const d = Math.abs(along(p) - mid);
+        if (d <= T.CROSS_LAMP_POLE && d < pd) {
+          pd = d;
+          pick = p;
+        }
+      }
+      if (pick !== null) {
+        armOf(pick);
+        continue;
+      }
+      // A pole of its own: on the line's side where the street has one, at the middle or a little off it.
+      const ln = line(ctx, f);
+      if (ln === null) continue;
+      const rng = sub(ctx.seed0, TAG.pole, 400000 + st.id * 64 + i);
+      for (const off of [0, 3, -3, 6, -6, 9, -9]) {
+        const ss = mid + off;
+        if (ss < 3 || ss > f.length - 3) continue;
+        const p = at(f, ss, ln.t);
+        if (!put(ctx, out, boxAt(p.x, p.z, f.tx, f.tz, 0.42, 0.42), "pole", { margin: 0.5 })) continue;
+        const id = out.poles.length;
+        const pole: MutablePole = {
+          id, street: st.id, x: p.x, z: p.z, height: range(rng, T.POLE_HEIGHT.min, T.POLE_HEIGHT.max), lx: 0, lz: 0, arm: 0, transformer: false, light: null, stub: false, next: -1, seed: Math.floor(next(rng) * 0x7fffffff),
+        };
+        out.poles.push(pole);
+        (byStreet[st.id] as number[]).push(id);
+        armOf(pole);
+        break;
+      }
+    }
   }
 }
 

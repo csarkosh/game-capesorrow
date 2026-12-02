@@ -37,6 +37,8 @@ import { streetChannelD, streetLiftD, streetLowerD, withStreets } from "../../sr
  *
  * `TOWN_GROUND` 13 (the estuary plane `estuaryPlane.ts` and the level pads `estuaryPads.ts`, the valley window and the dry window's envelope, the fill's lip under the apron and its sag, no own relief in the valley) moved the `hooks:`, `town:`, `walked:` and `world:` keys of all three worlds (the made ground's heights moved, so the streets cut into it, the engine's world and what the place's strip and mask read); the `windows` key (the made ground's own smooth steps) stood. The old values were: hooks 49393da650267768, 995e2decd765bf37, ab38fd9ff08ea724; town fe4b2b5c69628021, 8798be7b6d72e5b6, d3351d07b3d0262e; walked a5341a0cdb506cbe, 805e1beba450b765, 1518c8bd24e65641; world 680be5afd1d28f56, 2651ef4bdf46ee84, b6e906bcf4d2135b.
  *
+ * Plan 37 (the highway strip on the junction's pad, the company streets' clearance of the streets that are never cut back, `TOWN_GEN` 37; no file of the ground's arithmetic changed, `TOWN_GROUND` stays 17) moved the `hooks:`, `town:`, `walked:` and `world:` keys of all three worlds (the streets and blocks the ground and the mask read), and no `windows:` key.
+ *
  * Plan 29 (the houses back, `TOWN_GEN` 29, and `TOWN_GROUND` 12: on a river's estuary the fill along the quay is level at the quay's height and rises to the flats' over the front street, `ESTUARY_FILL_RISE` and `ESTUARY_FILL_OVER`, where it had been the coast's climbing plane, 45 to 80 m up along the waterfront) moved the `world:`, `hooks:`, `town:` and `walked:` keys of all three worlds (every world has the estuary), and the `windows` key stood. Retaken with the engine's valleys head 2fe6ae8 (the valley floor's kept relief beyond the head of tide is up to 2.95 m lower), which moves the ground under the town's far ends for that reason alone.
  *
  * Plan 28 (the blocks on the river's banks, `TOWN_GEN` 28; no file of the ground's arithmetic changed) moved the `hooks:`, `town:`, `walked:` and `world:` keys of all three worlds and the `windows` key stood: the plan moved (a new layout, so every block, street and quay), and the streets are cut into the ground, the cover and the clearing follow the blocks, and the pavement under the road inland and the streets of the downtown's bank moved the walked and the world's samples.
@@ -233,19 +235,19 @@ function digests(): Record<string, string> {
 }
 
 const PINNED: Record<string, string> = {
-  "hooks:1": "bddb778d70a03317/360000",
-  "hooks:20261121": "d1caaa74798ec907/360000",
-  "hooks:6": "5db408887811d215/360000",
-  "town:1": "d178481d1757970e/1876578",
-  "town:20261121": "088f069c816195fe/1877358",
-  "town:6": "907d442bef19f7c1/1876628",
-  "walked:1": "73fa43aaad32d006/180000",
-  "walked:20261121": "ace0c65d80589518/180000",
-  "walked:6": "ed72ff8099169927/180000",
+  "hooks:1": "49c07dc2aacb51a9/360000",
+  "hooks:20261121": "a1a5d05fd6aae25a/360000",
+  "hooks:6": "370da5616e6b87fc/360000",
+  "town:1": "66a4650697e056eb/1876578",
+  "town:20261121": "db31fe0fd31fa605/1877358",
+  "town:6": "43345bb376d4fdae/1876628",
+  "walked:1": "2f9d2fd90c442622/180000",
+  "walked:20261121": "4afb5c1d418f546d/180000",
+  "walked:6": "5e291d5a94e97676/180000",
   windows: "89b5a4c96dc02509/800000",
-  "world:1": "c8561233c3dc73fc/240000",
-  "world:20261121": "0fb5e6fdc9e74df5/240000",
-  "world:6": "074b269a42795ab6/240000",
+  "world:1": "d8809fba0fbc073e/240000",
+  "world:20261121": "8b35709a308ad0db/240000",
+  "world:6": "022326009163ed07/240000",
 };
 
 describe("the town's ground", () => {

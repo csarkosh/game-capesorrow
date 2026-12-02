@@ -77,7 +77,8 @@ describe("junctions: the plan's records", () => {
       // No street is in two junctions that share its length: each street's junctions are in order and leave a strip between.
     }
     expect(pairs).toBeGreaterThan(500);
-    expect(ends).toBeGreaterThan(200);
+    // (The estuary town's streets that end on the highway are the road inland, the port road and the highway strip's streets: about two a world, 85 in the forty; the cove's town's grid ended on it five a world.)
+    expect(ends).toBeGreaterThan(70);
   });
 
   it("keeps each leg's parts in order and no finite number out of range: legs counter-clockwise, mouths at least the bands, no NaN", () => {
@@ -289,7 +290,8 @@ describe("junctions: the plan's records", () => {
       }
     }
     expect(legacy).toBeGreaterThan(0);
-    expect(atHighway).toBeGreaterThan(300);
+    // (About three a world on the estuary's highway: 138 in the forty; 300 on the cove's.)
+    expect(atHighway).toBeGreaterThan(100);
     console.log(`highway junctions: ${atHighway}, of them with a closed leg: ${shut}`);
     // Rare: two streets meeting each other a few metres from the highway, each at a sharp angle to it.
     expect(shut / atHighway).toBeLessThan(0.02);
@@ -344,8 +346,28 @@ describe("junctions: the plan's records", () => {
       }
     }
     console.log(`street ends on the highway: ${ends}; reach the edge ${reached}; lie along it (within 26 degrees) ${along}; stubs ${stubs}; lost to a street beside it ${lost}; closed at a compound junction ${closed}`);
-    expect(reached).toBeGreaterThan(200);
+    // (As the first test counts them: the estuary's streets that end on the highway number 85 in the forty.)
+    expect(reached).toBeGreaterThan(70);
     expect(reached + along + stubs + lost + closed).toBe(ends);
+  });
+
+  it("keeps a leg for every grid street in each junction it is in (a leg a cluster dropped leaves the street's strips beginning inside the other street's roadway: a company street 16 m from the town bridge's street, one 6 m from a dock's road, a dock's road under 20 m long), over forty seeds", () => {
+    let checked = 0;
+    for (const seed of SEEDS) {
+      const { plan } = townFor(seed);
+      for (const j of plan.junctions) {
+        if (j.kind === "alley" || j.kind === "rail" || j.kind === "stair" || j.kind === "road end") continue;
+        const have = [...j.legs, ...j.closed].map((l) => l.street);
+        for (const id of j.streets) {
+          const st = plan.streets[id] as { kind: string; name: string };
+          // (A short segment of the road inland is carried by the next: its junction's legs are the longer segments'.)
+          if (!GRID.includes(st.kind as never)) continue;
+          expect(have, `seed ${seed} junction ${j.id} (${j.kind}): the leg of street ${id} (${st.name}) is dropped`).toContain(id);
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(1500);
   });
 
   it("meets a street that crosses the road inland in a junction that has the road's legs: a segment of the road about as long as the pavement is no stub, whose crossing leaves the street laid over the road", () => {

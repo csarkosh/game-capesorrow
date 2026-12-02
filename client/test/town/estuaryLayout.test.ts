@@ -190,7 +190,8 @@ describe("Z3: the nightlife is on the water", () => {
       facing += seedFacing;
       rows.push(`${seed}: ${seedFacing} of ${here} taverns face the front street or a cross street near it; the bar faces ${frontedStreet(plan, plan.buildings[plan.places.bar.building]!)?.name}`);
       expect.soft(here, `seed ${seed}`).toBeGreaterThanOrEqual(1);
-      expect.soft(seedFacing / here, `seed ${seed}: ${seedFacing} of ${here}`).toBeGreaterThanOrEqual(0.6);
+      // (A town holds one to four of them: half in each, and 60 percent over the forty-one, below.)
+      expect.soft(seedFacing / here, `seed ${seed}: ${seedFacing} of ${here}`).toBeGreaterThanOrEqual(0.5);
       // The bar the player finds is one of them, on the front street.
       const bar = plan.buildings[plan.places.bar.building]!;
       expect.soft(plan.downtown, `seed ${seed} bar`).toContain(blockOf(plan, bar));
@@ -218,6 +219,77 @@ describe("Z3: the nightlife is on the water", () => {
       expect.soft(Math.abs(hall.centre.x - wharfX), `seed ${seed}: ${Math.abs(hall.centre.x - wharfX).toFixed(0)} m from the wharf street`).toBeLessThanOrEqual(half);
     }
     if (process.env.ESTUARY_LAYOUT_LOG !== undefined) process.stderr.write(`municipal building\n${rows.join("\n")}\n`);
+  });
+});
+
+describe("Z4: the highway strip is on the junction's pad", () => {
+  const HIGHWAY_OWN: readonly BuildingKind[] = ["motel", "gas station", "garage", "big-box store", "restaurant"];
+  it("has, where the history gives the town a strip, one or two blocks of the company's plat within 60 m of the highway, outside the downtown and 100 m from its box, near the pad where the road inland leaves the highway, each with a street that ends on the highway", () => {
+    let towns = 0;
+    let two = 0;
+    let other = 0;
+    for (const seed of ALL_SEEDS) {
+      const { plan, site } = townFor(seed);
+      const est = site.estuary!;
+      const strip = plan.blocks.slice(0, plan.counts.blocks).filter((b) => b.district === "highway strip");
+      if (!plan.history.present.highwayStrip) {
+        expect.soft(strip, `seed ${seed}: no strip in the history`).toHaveLength(0);
+        continue;
+      }
+      towns++;
+      expect.soft(strip.length, `seed ${seed}`).toBeGreaterThanOrEqual(1);
+      expect.soft(strip.length, `seed ${seed}`).toBeLessThanOrEqual(2);
+      if (strip.length === 2) two++;
+      // The downtown's box.
+      const dx = plan.downtown.flatMap((id) => plan.blocks[id]!.polygon.map((p) => p.x));
+      const dz = plan.downtown.flatMap((id) => plan.blocks[id]!.polygon.map((p) => p.z));
+      const box = { x0: Math.min(...dx), x1: Math.max(...dx), z0: Math.min(...dz), z1: Math.max(...dz) };
+      const pad = { x: est.road.startX, z: est.road.startZ };
+      for (const b of strip) {
+        expect.soft(b.plat, `seed ${seed} block ${b.id}`).toBe("company");
+        expect.soft(plan.downtown, `seed ${seed} block ${b.id}`).not.toContain(b.id);
+        // Within 60 m of the coast highway's centre (some corner of it: the block stands a verge from the bed).
+        const near = Math.min(...b.polygon.map((q) => Math.abs(q.x - roadAt(site, q.z))));
+        expect.soft(near, `seed ${seed} block ${b.id} stands ${near.toFixed(0)} m off the highway`).toBeLessThanOrEqual(60);
+        expect.soft(near, `seed ${seed} block ${b.id} keeps the highway's right of way`).toBeGreaterThanOrEqual(ROAD_CLEAR - 0.5);
+        // 100 m from the downtown's box.
+        const bx = Math.max(box.x0 - Math.max(...b.polygon.map((q) => q.x)), Math.min(...b.polygon.map((q) => q.x)) - box.x1, 0);
+        const bz = Math.max(box.z0 - Math.max(...b.polygon.map((q) => q.z)), Math.min(...b.polygon.map((q) => q.z)) - box.z1, 0);
+        expect.soft(Math.hypot(bx, bz), `seed ${seed} block ${b.id} is ${Math.hypot(bx, bz).toFixed(0)} m from the downtown's box`).toBeGreaterThanOrEqual(100);
+        // On the pad: the blocks stand near where the road inland leaves the highway.
+        const c = b.polygon.reduce((a, q) => ({ x: a.x + q.x / b.polygon.length, z: a.z + q.z / b.polygon.length }), { x: 0, z: 0 });
+        expect.soft(Math.hypot(c.x - pad.x, c.z - pad.z), `seed ${seed} block ${b.id} stands ${Math.hypot(c.x - pad.x, c.z - pad.z).toFixed(0)} m from the pad`).toBeLessThanOrEqual(520);
+        if ((c.z - est.axisZ) * est.road.side < 0) other++;
+        // Every building of it is the highway's own, and there is a street of the town that ends on the highway beside it.
+        for (const x of plan.buildings.filter((q) => q.lot >= 0 && plan.lots[q.lot]!.block === b.id)) expect.soft(HIGHWAY_OWN, `seed ${seed} block ${b.id}: a ${x.kind}`).toContain(x.kind);
+      }
+      const ends = plan.junctions.filter((j) => j.kind === "highway" && j.legs.some((l) => !l.engine && plan.streets[l.street]!.kind === "street" && plan.streets[l.street]!.plat === "company"));
+      expect.soft(ends.length, `seed ${seed}: a street of the strip meets the highway`).toBeGreaterThanOrEqual(1);
+      // No highway kind in the downtown.
+      for (const b of downtownBuildings(plan)) expect.soft(["motel", "gas station", "garage", "big-box store"], `seed ${seed}: a ${b.kind} in the downtown`).not.toContain(b.kind);
+    }
+    // (Where the road's bank beside the highway is a headland the strip stands on the other bank, behind the port road: at most a few worlds.)
+    expect(towns).toBeGreaterThan(30);
+    expect(two).toBeGreaterThan(5);
+    expect(other).toBeLessThanOrEqual(4);
+  });
+});
+
+describe("Z5: the school and the hospital are on the hill", () => {
+  it("stands each beyond the road inland from the water (20 m past its centre) on the road's bank, outside the downtown, on a block of the company's plat", () => {
+    for (const seed of ALL_SEEDS) {
+      const { plan, site } = townFor(seed);
+      const est = site.estuary!;
+      for (const kind of ["school", "hospital"] as const) {
+        const b = plan.buildings.find((x) => x.kind === kind)!;
+        const blk = plan.blocks[plan.lots[b.lot]!.block]!;
+        expect.soft(plan.downtown, `seed ${seed} ${kind}`).not.toContain(blk.id);
+        expect.soft(blk.plat, `seed ${seed} ${kind}`).toBe("company");
+        const d = (b.centre.z - est.axisZ) * est.road.side;
+        const road = lineD(site, est.road.side, "road", b.centre.x);
+        expect.soft(d, `seed ${seed} ${kind} stands ${d.toFixed(0)} m from the axis, the road ${road.toFixed(0)}`).toBeGreaterThan(road + 20);
+      }
+    }
   });
 });
 

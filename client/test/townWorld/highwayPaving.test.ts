@@ -10,6 +10,7 @@ import { seedFromToken } from "@csarkosh/engine/game/seed";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { HIGHWAY_LEAD, LANE_HALF, highwayGeometry, highwayStrip, type HighwayStrip } from "../../src/game/town/highwayGeometry.js";
 import { segDist } from "../../src/sim/town/geom.js";
+import { worldSpans } from "../../src/sim/town/bridgeDeck.js";
 import { RAIL_BED_HALF } from "../../src/sim/town/rail.js";
 import { spurOf } from "../../src/sim/town/railSpur.js";
 import { worldJunctions } from "../../src/game/town/junctionWorld.js";
@@ -22,8 +23,8 @@ import type { Detail, TownGround } from "../../src/game/town/townTypes.js";
 
 const GAME_SEED = 20261121;
 const SEEDS: readonly number[] = [GAME_SEED, seedFromToken("wall-shade")];
-/** Worlds whose plans mark a crosswalk across the highway (the junctions of the core lie on it): neither of the two above does. */
-const CROSSWALK_SEEDS: readonly number[] = [1, 7];
+/** Worlds whose plans mark a crosswalk across the highway (the streets of the highway strip meet it, and a guest crosses on foot between the motel and the diner): neither of the two above does. */
+const CROSSWALK_SEEDS: readonly number[] = [1, 424242];
 
 /** The widest crack in a pavement's tessellation the test looks across, metres. */
 const CRACK = 0.006;
@@ -35,7 +36,8 @@ function trianglesOf(a: MeshArrays): Tri[] {
   const pos = (i: number): [number, number, number] => [a.positions[i * 3] as number, a.positions[i * 3 + 1] as number, a.positions[i * 3 + 2] as number];
   for (let t = 0; t < a.indices.length; t += 3) {
     const i0 = a.indices[t] as number;
-    if ((a.normals[i0 * 3 + 1] as number) < 0.9) continue;
+    // (Up-facing: the town's pavement leans where the ground steps along the bed's edge at the road inland's junction, up to 35 degrees over a sliver; its curbs' faces stand upright.)
+    if ((a.normals[i0 * 3 + 1] as number) < 0.7) continue;
     out.push({ p: [pos(i0), pos(a.indices[t + 1] as number), pos(a.indices[t + 2] as number)], c: [a.colors[i0 * 4] as number, a.colors[i0 * 4 + 1] as number, a.colors[i0 * 4 + 2] as number] });
   }
   return out;
@@ -163,6 +165,8 @@ function meetings(seed: number, only?: readonly number[]): { checked: number; co
         const x = c.a[0] + tx * s + nx * d;
         const z = c.a[1] + tz * s + nz * d;
         if (onTrack(seed, x, z)) continue;
+        // (The road inland leaves the highway at the bridge's end: where its pavement lies beside the span the deck is the bridge's.)
+        if (worldSpans(seed).some((b) => z > b.zA - 0.02 && z < b.zB + 0.02)) continue;
         expect(covers(x, z), `seed ${seed} junction ${c.junction}: ${d} m across the edge, ${s.toFixed(2)} m along it, at ${x.toFixed(2)}, ${z.toFixed(2)}`).toEqual({ covered: true, twice: false });
         checked++;
       }
@@ -190,7 +194,10 @@ describe("the highway's paving", () => {
       const z0 = Math.max(strip.start.left[1], strip.start.right[1]) + 0.05;
       const z1 = Math.min(strip.end.left[1], strip.end.right[1]) - 0.05;
       let samples = 0;
+      // (Over the bridge's span the paving is the bridge's own, laid from its first end to its second: `bridgeGeometry.ts`, and the estuary's highway crosses the river's mouth in every world.)
+      const spans = worldSpans(seed);
       for (let z = z0; z < z1; z += 0.5) {
+        if (spans.some((b) => z > b.zA - 0.02 && z < b.zB + 0.02)) continue;
         for (let u = -5.49; u <= 5.49; u += 0.61) {
           // Once over the bed: exactly one face of the paving there.
           const over = asphalt(g.roadX(z) + u, z);
@@ -253,26 +260,27 @@ describe("the highway's paving", () => {
   it("meets every street that ends on it: the pavement of each junction on the highway abuts the paving with no gap and no overlap", () => {
     for (const seed of SEEDS) {
       const { checked, contacts } = meetings(seed);
-      expect(contacts).toBeGreaterThan(8);
-      expect(checked).toBeGreaterThan(1000);
+      // (The estuary's highway meets two to four streets in a world: the road inland, the port road where it leaves the highway, and the strip's one or two; the cove's town met a dozen.)
+      expect(contacts).toBeGreaterThanOrEqual(2);
+      expect(checked).toBeGreaterThan(300);
     }
   });
 
-  it("meets the streets that the plan once shut at the highway, in the game's own world: School Street (junction 36) and the two beyond it (junction 46: one junction more stands before them than at generator 24), each by a mouth that fills its edge, no gap and nothing drawn twice", () => {
+  it("meets the streets of the highway strip, in the game's own world: the town's streets that end on the highway (the strip's blocks stand between two of them), each by a mouth that fills its edge, open, no gap and nothing drawn twice", () => {
     const g = groundFor(GAME_SEED);
-    const joined = g.plan.junctions.filter((j) => j.kind === "highway" && (j.id === 36 || j.id === 46));
-    expect(joined.map((j) => j.id)).toEqual([36, 46]);
+    // (The estuary town's streets that meet the highway are the strip's: the road inland and the port road are the plan's own kinds, a route and an avenue.)
+    const joined = g.plan.junctions.filter((j) => j.kind === "highway" && j.legs.some((l) => !l.engine && g.plan.streets[l.street]?.kind === "street"));
+    expect(joined.length).toBeGreaterThanOrEqual(2);
     for (const j of joined) {
       // Open: a street leg that stops, and no leg closed.
       expect(j.closed, `junction ${j.id}`).toHaveLength(0);
       expect(j.legs.filter((l) => !l.engine && l.stops).length, `junction ${j.id}`).toBeGreaterThanOrEqual(1);
     }
-    expect(joined.flatMap((j) => j.legs.filter((l) => !l.engine).map((l) => l.street)).sort((p, q) => p - q)).toEqual([130, 131, 144]);
-    const { checked, contacts } = meetings(GAME_SEED, [36, 46]);
-    // Each junction's pavement meets the edge by a stretch of its own at least (the two streets of junction 46 share one when no corner of lot is left between them).
-    expect(contacts).toBeGreaterThanOrEqual(2);
+    const ids = joined.map((j) => j.id);
+    const { checked, contacts } = meetings(GAME_SEED, ids);
+    expect(contacts).toBeGreaterThanOrEqual(joined.length);
     const strip = highwayStrip(g) as HighwayStrip;
-    for (const id of [36, 46]) expect(strip.contacts.some((c) => c.junction === id), `junction ${id} meets the edge`).toBe(true);
+    for (const id of ids) expect(strip.contacts.some((c) => c.junction === id), `junction ${id} meets the edge`).toBe(true);
     expect(checked).toBeGreaterThan(300);
   });
 

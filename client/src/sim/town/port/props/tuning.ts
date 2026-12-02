@@ -168,6 +168,10 @@ export const JUNCTION_POLE_REACH = 22;
 export const JUNCTION_POLE_REACH_MAJOR = 40;
 export const LIGHT_GAP = 70;
 export const LIGHT_REACH_ACROSS = 14;
+/** A downtown cross street's block (its stretch between two junctions) of this length or more has a lamp at about its middle: one already within `CROSS_LAMP_NEAR` of the middle serves it, and a pole of the line within `CROSS_LAMP_POLE` of it carries the lamp (else a pole of its own is set there). */
+export const CROSS_LAMP_LEAST = 60;
+export const CROSS_LAMP_NEAR = 16;
+export const CROSS_LAMP_POLE = 14;
 /** The front street's lamp poles (`poles.ts`, `frontStreetLamps`): the first within these metres of its start, the spacing between two, and the least a pole stands from a lamp of the quay along the street. */
 export const FRONT_LAMP_FIRST: readonly [number, number] = [14, 26];
 export const FRONT_LAMP_SPACING: readonly [number, number] = [35, 45];

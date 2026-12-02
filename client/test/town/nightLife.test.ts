@@ -61,6 +61,8 @@ describe("evening venues on the front street", () => {
           expect(openAt(pu, 22), `${seed}: ${trade} on the front street at 22:00`).toBe(true);
           expect(openAt(pu, 0.5), `${seed}: ${trade} on the front street at 00:30`).toBe(true);
         } else {
+          // (A unit of a building that never shuts is always open, a hotel's dining room among them: `hours.ts`.)
+          if (["hotel", "motel", "boarding house", "gas station"].includes(pu.b.kind)) continue;
           off++;
           expect(openAt(pu, 3), `${seed}: ${trade} off the front street at 03:00`).toBe(false);
         }

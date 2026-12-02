@@ -55,5 +55,10 @@
  * across from the end of a street that comes down to the water, never more than three in a row, a gap of 8 to 20 m after a run: `props/vehicles.ts`).
  *
  * 36: the town's name is "Port Ashford" (`TOWN_NAME`): its landmarks, signs and map labels, the port's boards (`portOf`), and every tenant named after the town, whose name is hashed into its room's furnishing.
+ *
+ * 37: the highway strip stands on the junction's pad (`port/estuary/layout.ts`): where the history has one, one or two blocks of the company's plat on the road's bank between the highway and the first company street that clears it, nearest where
+ * the road inland leaves the highway (the other bank, behind the port road, where the road's bank beside the highway is a headland), on buildable land, with the company's lines that bound it run as streets from the highway (never cut back) and the
+ * strip's blocks counted as the core for the crosswalks across the highway (`junctions.ts`); no company street within 26 m of a street that is never cut back (the town bridge's, a dock's road) and a dock's road laid only from 36 m; two streets that end
+ * where they meet in one line are no crossing at a sharp angle (`junctions.ts`); a budget wood the streets wrap on every side is a block of houses; and a lamp at the middle of each downtown cross street's block of 60 m or more (`port/props/poles.ts`).
  */
-export const TOWN_GEN = 36;
+export const TOWN_GEN = 37;

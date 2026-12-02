@@ -35,7 +35,7 @@ import { ROAD_CLEAR, waterD, zOf } from "./bank.js";
 import { RUN_BEARING, WATERFRONT, backAt as backAtRecord, type QuaySegment } from "./waterfront.js";
 import { QUAY_APRON } from "../../levels.js";
 import { planWorking, type DockUse } from "./docks.js";
-import { estuaryZones, portRoadD, zoneBand, type Zone, type ZoneUse } from "./zones.js";
+import { ZONES, estuaryZones, portRoadD, zoneBand, type Zone, type ZoneUse } from "./zones.js";
 
 
 const FT = 0.3048;
@@ -59,7 +59,7 @@ export const ESTUARY_LAYOUT = {
   FILL_END: 8,
   /** The way to a dock's landing: it stops this far short of the pier's foot (its made end is clear of the deck), and the shortest worth laying. */
   DOCK_ROAD_STOP: 9,
-  DOCK_ROAD_LEAST: 24,
+  DOCK_ROAD_LEAST: 36,
   /** The industrial blocks behind the terminal: how many, and how far from the yard's rectangle the farthest corner of one may stand. */
   INDUSTRIAL_BLOCKS: 3,
   INDUSTRIAL_REACH: 135,
@@ -68,6 +68,16 @@ export const ESTUARY_LAYOUT = {
   MILL_HOUSING_LOTS: 30,
   /** The route runs on this far past the last block that stands on its bank. */
   ROUTE_PAST: 90,
+  /** The highway strip's blocks (the history's): a block stands this far from the highway's centre line (the highway's right of way is half `HIGHWAY_WIDTH` and a verge), is at least this deep from there to the first company street, this long along the highway, and holds this much ground. */
+  STRIP_SETBACK: 17,
+  STRIP_DEEP: 30,
+  STRIP_LONG: 44,
+  STRIP_AREA: 1500,
+  /** The strip's blocks are looked for from `STRIP_FROM` to `STRIP_TO` m of the axis along the road's bank, nearest the junction pad first. */
+  STRIP_TO: 760,
+  STRIP_FROM: 44,
+  /** On the other bank the strip stands this far beyond the port road's corridor. */
+  STRIP_PORT_GAP: 6,
   /** A candidate block of the company's plat is at least this deep in its band, and a band is read every this many metres. */
   BAND_LEAST: 16,
   SAMPLE: 8,
@@ -82,6 +92,8 @@ export const ESTUARY_LAYOUT = {
   MILL_LONG: 80,
   /** No company street runs within this far of the town bridge's street (closer than a company street is wide, so that their rights of way overlap), metres. */
   BRIDGE_CLEAR: 12,
+  /** ... and no company street runs within this far of a street that is never cut back (the town bridge's, a dock's road): two streets this close meet the road in one junction that has no room for both (a 4-way cluster drops a leg, and its strips begin inside the road's roadway), metres. */
+  WHOLE_CLEAR: 26,
   /** The mill's block is no longer than this: its near edge is a line from end to end, and a longer one would stand off the taper's waterline. */
   MILL_SITE: 200,
   /** The route's name. */
@@ -150,6 +162,11 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
   const j0 = Math.floor((xLo - gx) / pitch);
   const j1 = ceilOf((xHi - gx) / pitch);
   const lineX = (j: number): number => gx + j * pitch;
+  // The highway strip (where the history has one) stands between the highway and the first company street that clears it: the grid's lines run from there on, and the road inland is cut at each of them.
+  const stripOn = history.present.highwayStrip;
+  let xHwMin = Infinity;
+  if (stripOn) for (let d = 40; d <= E.STRIP_TO; d += 16) xHwMin = Math.min(xHwMin, roadAt(site, zOf(site, roadBank, d)));
+  const jS0 = stripOn ? Math.min(j0, Math.floor((xHwMin - gx) / pitch) - 1) : j0;
   // ---- The road inland: the engine's stations from where it leaves the highway to past the last block of the plan (and the town bridge's landing), a station within `CROSS_CLEAR` of a street's crossing
   // moved clear of it. Made first: the downtown's back limit is read from this polyline (the blocks keep the corridor's half width clear of the street as it is laid, not of the engine's line).
   const downtownCrossX: number[] = [];
@@ -158,7 +175,8 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
   {
     const xEnd = Math.min(est.x0 + (est.road.z.length - 1) * est.step, Math.max(xHi, bridge === null ? 0 : bridge.x + E.JOINT_AWAY * 3) + E.ROUTE_PAST);
     const crossings: number[] = [];
-    for (let j = j0 - 2; j <= j1 + 2; j++) crossings.push(lineX(j));
+    // (A line of the grid between the highway and the hill is a crossing only where a strip's street could stand on it: not within `STRIP_FROM` of the road's start, which would leave its first segment a stub.)
+    for (let j = jS0 - 2; j <= j1 + 2; j++) if (j >= j0 - 2 || lineX(j) >= est.road.startX + E.STRIP_FROM) crossings.push(lineX(j));
     for (const x of downtownCrossX) crossings.push(x);
     if (bridge !== null) crossings.push(bridge.x);
     for (const dk of working.docks) if (dk.bank === roadBank) crossings.push(dk.x);
@@ -362,7 +380,7 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
 
   const zo = axis - 640 - zOff;
   const NZ = ceilOf((2 * 640 + zOff) / pUc);
-  const coXo = lineX(j0);
+  const coXo = lineX(jS0);
   const coFrame = frameOf({ x: coXo, z: zo }, COMPASS);
 
   // ---- Candidate blocks of the company's plat: each grid cell clipped by the band it stands in.
@@ -394,6 +412,8 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
 
   // ---- The town grows from the downtown over the land (`growth.ts`): the history's budgets, the downtown's lots counted first.
   const woods: Woods[] = [];
+  /** The candidate cell each of the woods is (the same order). */
+  const woodCands: Cand[] = [];
   const wharfCross = ((): { at: Vec; s: number } => {
     for (const sg of segs) for (const c of sg.cross) if (c.wharf) return { at: c.at, s: c.s };
     const sg = run;
@@ -438,12 +458,111 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     const c = cells[blocks.length + k] as GrowCell;
     let nearTown = false;
     for (const idx of [...taken, ...order]) if (dist((cells[idx] as GrowCell).centre, c.centre) < 260) nearTown = true;
-    if (nearTown) woods.push({ polygon: c.poly, why: eligible(c) ? "budget" : "land" });
+    if (nearTown) {
+      woods.push({ polygon: c.poly, why: eligible(c) ? "budget" : "land" });
+      woodCands.push(cands[k] as Cand);
+    }
   }
   const pieces = cands.filter((_, k) => chosen[k]);
   for (const c of pieces) {
     blocks.push({ id: blocks.length, plat: "company", polygon: c.poly, district: c.district, cell: { col: c.i, row: c.j } });
     meta.push({ frame: coFrame, bearing: COMPASS, tag: "compass", col: c.i, row: c.j, d: 0, ...baseMeta, edge: false });
+  }
+
+  // ---- The highway strip (where the history has one): one or two blocks of the company's plat on the road's bank, between the highway and the first company street that clears it, nearest the junction pad
+  // where the road inland leaves the highway (the engine cuts the hill there level); each stands `STRIP_SETBACK` from the highway's centre, behind the harbour's land and the road's corridor, on buildable land.
+  // The draw (one block or two) is the strip's own stream's, made in every town.
+  type StripPick = { readonly poly: Poly; readonly i: number; readonly js: number; readonly near: number; readonly far: number; readonly score: number };
+  const stripPicks: StripPick[] = [];
+  let stripBank: 1 | -1 = roadBank;
+  const stripBoth = chance(rngStrip, SIZING.STRIP_BOTH);
+  if (stripOn) {
+    const pad: Vec = { x: est.road.startX, z: est.road.startZ };
+    const clashes = (poly: Poly): boolean => {
+      for (const bl of blocks) {
+        const q = bl.polygon;
+        for (let k = 0; k < poly.length; k++) {
+          const a = poly[k] as Vec;
+          const b = poly[(k + 1) % poly.length] as Vec;
+          if (contains(orient(q), a) || contains(orient(poly), q[0] as Vec)) return true;
+          for (let m = 0; m < q.length; m++) if (segSegDist(a, b, q[m] as Vec, q[(m + 1) % q.length] as Vec) < 1) return true;
+        }
+      }
+      return false;
+    };
+    const stripRow = (bank: 1 | -1, i: number, jsWant: number | null): StripPick | null => {
+      const zc0 = zo + i * pUc + wCo / 2;
+      const zc1 = zo + (i + 1) * pUc - wCo / 2;
+      if (bank === 1 ? zc1 <= axis : zc0 >= axis) return null;
+      const hwOver = (za: number, zb: number): number => {
+        let m = -Infinity;
+        for (let k = 0; k <= 8; k++) m = Math.max(m, roadAt(site, za + ((zb - za) * k) / 8));
+        return m + E.STRIP_SETBACK;
+      };
+      const xa0 = Math.max(hwOver(zc0, zc1), coXo);
+      const js = jsWant ?? ceilOf((xa0 + E.STRIP_DEEP + wCo / 2 - gx) / pitch);
+      const xb = lineX(js) - wCo / 2;
+      if (js > j1 || xb - xa0 < E.STRIP_DEEP) return null;
+      // Its near edge: behind the road inland's corridor and the harbour's land across it (the road's bank), or behind the port road (the other bank).
+      let near = -Infinity;
+      const far = E.STRIP_TO;
+      for (let k = 0; k <= 8; k++) {
+        const x = xa0 + ((xb - xa0) * k) / 8;
+        near = Math.max(near, bank === roadBank ? routeD(x) + ROAD_CLEAR + slantAt(x) + ZONES.HARBOUR_BEHIND + E.NEAR_EXTRA : portRoadD(site, zn.portRoad, x) + zn.portRoad.width / 2 + wCo / 2 + E.STRIP_PORT_GAP);
+      }
+      const lo = Math.max(bank === 1 ? zc0 - axis : axis - zc1, near);
+      const hi = Math.min(bank === 1 ? zc1 - axis : axis - zc0, far);
+      // The block is as long as the highway's bend lets it be and still stand within reach of it: from the near end, the longest stretch whose far corner is within `STRIP_REACH` of the highway.
+      let hiUse = hi;
+      let zlo = 0;
+      let zhi = 0;
+      let xa = 0;
+      for (; ; hiUse -= 8) {
+        if (hiUse - lo < E.STRIP_LONG) return null;
+        zlo = bank === 1 ? axis + lo : axis - hiUse;
+        zhi = bank === 1 ? axis + hiUse : axis - lo;
+        xa = Math.max(hwOver(zlo, zhi), coXo);
+        let spread = 0;
+        for (let k = 0; k <= 8; k++) spread = Math.max(spread, xa - roadAt(site, zlo + ((zhi - zlo) * k) / 8));
+        if (spread <= SIZING.DT_STRIP_NEAR - 2) break;
+      }
+      if (xb - xa < E.STRIP_DEEP) return null;
+      const poly = localRect(coFrame, zlo - zo, zhi - zo, xa - coXo, xb - coXo);
+      if (Math.abs(area(poly)) < E.STRIP_AREA) return null;
+      if (!eligible(cellOf(poly, bank, 0, false)) || clashes(poly)) return null;
+      return { poly, i, js, near, far, score: dist(centroid(poly), pad) };
+    };
+    // The road's bank first; where its land beside the highway is a headland (the valley's sides come down to the road) the strip stands on the other bank behind the port road.
+    for (const bank of [roadBank, roadBank === 1 ? -1 : 1] as const) {
+      let first: StripPick | null = null;
+      for (let i = 0; i < NZ; i++) {
+        const row = stripRow(bank, i, null);
+        if (row !== null && (first === null || row.score < first.score)) first = row;
+      }
+      if (first === null) continue;
+      stripPicks.push(first);
+      if (stripBoth) {
+        const a = stripRow(bank, first.i - 1, first.js);
+        const b = stripRow(bank, first.i + 1, first.js);
+        const next = a !== null && (b === null || a.score <= b.score) ? a : b;
+        if (next !== null) stripPicks.push(next);
+      }
+      stripBank = bank;
+      break;
+    }
+    // (The candidate cells of the company's plat the strip stands on are no woods.)
+    for (let k = woods.length - 1; k >= 0; k--) {
+      const w = (woods[k] as Woods).polygon;
+      const c = centroid(w);
+      if (stripPicks.some((q) => contains(orient(q.poly), c) || w.some((v) => contains(orient(q.poly), v)))) {
+        woods.splice(k, 1);
+        woodCands.splice(k, 1);
+      }
+    }
+    for (const pick2 of stripPicks) {
+      blocks.push({ id: blocks.length, plat: "company", polygon: pick2.poly, district: "highway strip", cell: { col: pick2.i, row: pick2.js - 1 } });
+      meta.push({ frame: coFrame, bearing: COMPASS, tag: "compass", col: pick2.i, row: pick2.js - 1, d: 0, ...baseMeta, edge: false });
+    }
   }
 
   // ---- The terminal's yard and the mill's site: blocks of the industrial bank where their zones are.
@@ -613,6 +732,8 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     raw.push({ a: { x: roadAt(site, zBack), z: zBack }, b: { x: bridge !== null ? Math.max(run.b.x, bridge.x) : run.b.x, z: zBack }, width: ROAD_CLEAR, kind: "street", plat: "old", name: `${names.along[2]!} Street`, whole: true });
   }
   // The company's north-south lines (the downtown's own cross streets carry on up the hill) and east-west lines.
+  /** The x of every street that is never cut back and meets the road or the port road: the town bridge's two landing streets and each dock's road (a dock's road runs on from a road to a pier's foot). */
+  const wholeX: number[] = [...(bridge === null ? [] : [bridge.x]), ...working.docks.map((dk) => dk.x)];
   const dtx0 = Math.min(...downtownCrossX);
   const dtx1 = Math.max(...downtownCrossX);
   for (const bank of [1, -1] as const) {
@@ -624,24 +745,55 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
       if (bank === D && x >= dtx0 - 0.5 && x <= dtx1 + 0.5) continue;
       // A company line within `BRIDGE_CLEAR` of the town bridge's street would run beside it, two streets 10 m apart that no junction can tell apart (it is the bridge's own landing street that serves there).
       if (bridge !== null && Math.abs(x - bridge.x) < E.BRIDGE_CLEAR) continue;
+      if (wholeX.some((wx) => Math.abs(x - wx) < E.WHOLE_CLEAR)) continue;
       raw.push({ a: hillStart(bank, x), b: { x, z: zOf(site, bank, b.far - 3) }, width: wCo, kind: "street", plat: "company", name: `${names.named[(j - j0) % names.named.length]!} Street` });
+    }
+    // The highway strip's column: the company street east of it, where the grid's own line does not stand in a band (it stands between the highway and the hill's).
+    const stripJs = bank === stripBank && stripPicks.length > 0 ? (stripPicks[0] as StripPick).js : null;
+    if (stripJs !== null && (stripJs < j0 || bandAt(bank, lineX(stripJs)) === null)) {
+      const x = lineX(stripJs);
+      const far = Math.max(...stripPicks.flatMap((q) => q.poly.map((v) => (v.z - axis) * bank)));
+      raw.push({ a: hillStart(bank, x), b: { x, z: zOf(site, bank, far) }, width: wCo, kind: "street", plat: "company", name: `${names.named[(((stripJs - jS0) % names.named.length) + names.named.length) % names.named.length]!} Street` });
     }
     for (let i = 0; i <= NZ; i++) {
       const z = zo + i * pUc;
       const d = (z - axis) * bank;
       if (d <= 0) continue;
+      // A line that bounds a strip block runs from the highway: it is a street that ends on it.
+      const stripLine = bank === stripBank ? stripPicks.find((q) => i === q.i || i === q.i + 1) : undefined;
+      const hwx = roadAt(site, z);
+      let xBand = -Infinity;
+      if (stripLine !== undefined) {
+        const xs = lineX(stripLine.js);
+        xBand = xs;
+        for (let x = lineX(jS0); x <= lineX(j1) + 0.001; x += E.SAMPLE) {
+          if (x < xs) continue;
+          const b = bandAt(bank, x);
+          if (b !== null && d >= b.near + wCo / 2 && d <= b.far - wCo / 2) {
+            xBand = x;
+            break;
+          }
+        }
+      }
       // The runs of the line in the band: every sample has the line between the band's near and far edges (less the street's half width).
       let start = NaN;
       const flush = (end: number): void => {
         if (Number.isNaN(start)) return;
-        if (end - start >= 24) raw.push({ a: { x: start, z }, b: { x: end, z }, width: wCo, kind: "street", plat: "company", name: `${ordinal(names.numberedFrom + i)} Street` });
+        const name = `${ordinal(names.numberedFrom + i)} Street`;
+        if (stripLine !== undefined && start === hwx && end > hwx) {
+          // The strip's own stretch, from the highway to the company street east of its blocks, is never cut back (it is the strip's way to the highway); the line runs on from there as any other.
+          const xs = lineX(stripLine.js);
+          if (end - hwx >= 24) raw.push({ a: { x: hwx, z }, b: { x: Math.min(xs, end), z }, width: wCo, kind: "street", plat: "company", name, whole: true });
+          if (end - xs >= 24) raw.push({ a: { x: xs, z }, b: { x: end, z }, width: wCo, kind: "street", plat: "company", name });
+        } else if (end - start >= 24) raw.push({ a: { x: start, z }, b: { x: end, z }, width: wCo, kind: "street", plat: "company", name });
         start = NaN;
       };
       let last = NaN;
-      for (let x = lineX(j0); x <= lineX(j1) + 0.001; x += E.SAMPLE) {
+      for (let x = lineX(stripLine !== undefined ? jS0 : j0); x <= lineX(j1) + 0.001; x += E.SAMPLE) {
         const b = bandAt(bank, x);
-        const ok = b !== null && d >= b.near + wCo / 2 && d <= b.far - wCo / 2;
-        if (ok && Number.isNaN(start)) start = x;
+        const inStrip = stripLine !== undefined && x >= hwx && x <= xBand && d >= stripLine.near + wCo / 2 && d <= stripLine.far - wCo / 2;
+        const ok = (b !== null && d >= b.near + wCo / 2 && d <= b.far - wCo / 2) || inStrip;
+        if (ok && Number.isNaN(start)) start = inStrip && x <= xBand ? hwx : x;
         if (!ok) flush(last);
         last = x;
       }
@@ -802,9 +954,33 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
   }
   const downtown = downtownIds.map((id) => remap[id] as number);
 
-  // The highway's own strip is `planStrip`'s: one or two blocks of the company's plat beside the highway at the town's end, outside the downtown.
-  // (The strip on the junction's pad is the next stage's: here it takes what the old rule would.)
-  void rngStrip;
+  // A budget wood that the streets wrap on every side (the strip's streets keep alive the streets round the cells beside it, which nothing else would) is a block of the plat: a hole in the town is made no hole.
+  {
+    const along = (a: Vec, b: Vec): boolean => {
+      const len = dist(a, b);
+      if (len < 15) return true;
+      const dx = (b.x - a.x) / len;
+      const dz = (b.z - a.z) / len;
+      const mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
+      for (const st of streets) {
+        if (st.kind === "alley" || st.kind === "wharf" || st.kind === "rail") continue;
+        const sl = dist(st.a, st.b);
+        if (sl < 1) continue;
+        if (Math.abs(((st.b.x - st.a.x) * dx + (st.b.z - st.a.z) * dz) / sl) < 0.97) continue;
+        if (segSegDist(mid, mid, st.a, st.b) <= st.width / 2 + 3) return true;
+      }
+      return false;
+    };
+    for (let k = woods.length - 1; k >= 0; k--) {
+      const w = woods[k] as Woods;
+      if (w.why !== "budget" || !w.polygon.every((q, i) => along(q, w.polygon[(i + 1) % w.polygon.length] as Vec))) continue;
+      const cd = woodCands[k] as Cand;
+      woods.splice(k, 1);
+      woodCands.splice(k, 1);
+      blocksOut.push({ id: blocksOut.length, plat: "company", polygon: cd.poly, district: cd.district, cell: { col: cd.i, row: cd.j } });
+      metaOut.push({ frame: coFrame, bearing: COMPASS, tag: "compass", col: cd.i, row: cd.j, d: 0, ...baseMeta, edge: false });
+    }
+  }
 
   // A street that runs between shops, yards or the strip has its sidewalk where a street of houses has its verge.
   const SHOPS: readonly District[] = ["core", "dock", "waterfront", "mill", "industrial", "highway strip"];
@@ -846,8 +1022,8 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     streetWidth: wCo,
     alley: ALLEY_WIDTH,
     columns: NZ,
-    rows: j1 - j0,
-    polygon: localRect(coFrame, 0, NZ * pUc, 0, (j1 - j0) * pitch),
+    rows: j1 - jS0,
+    polygon: localRect(coFrame, 0, NZ * pUc, 0, (j1 - jS0) * pitch),
     by: history.secondPlat.company,
     year: history.secondPlat.year,
     avenue: null,

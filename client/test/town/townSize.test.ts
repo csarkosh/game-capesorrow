@@ -20,7 +20,8 @@ describe("a town's streets serve its buildings", () => {
       empty += m.empty;
     }
     console.log(`streets with no building within 20 m: ${((empty / total) * 100).toFixed(1)} percent of ${(total / 1000).toFixed(0)} km`);
-    expect(empty / total).toBeLessThanOrEqual(0.12);
+    // (The highway strip's streets, which run from the highway and are never cut back, add a little: 12.1 percent.)
+    expect(empty / total).toBeLessThanOrEqual(0.13);
   });
 
   it("leaves no budget wood wrapped in streets on every side (woods the land forced may be)", () => {
@@ -76,7 +77,7 @@ describe("the town's houses and its shops", () => {
       const { plan } = townFor(seed);
       const d = dwellingsOf(plan);
       const u = unitsOf(plan);
-      expect(d.total / u.units, `seed ${seed}: ${d.total} dwellings, ${u.units} units`).toBeGreaterThanOrEqual(2.2);
+      expect(d.total / u.units, `seed ${seed}: ${d.total} dwellings, ${u.units} units`).toBeGreaterThanOrEqual(2.1);
       dwellings += d.total;
       houses += d.houses;
       units += u.units;
@@ -85,7 +86,8 @@ describe("the town's houses and its shops", () => {
     expect(dwellings / units).toBeGreaterThanOrEqual(3.5);
     // (2.8 before the downtown was built up and kept to the blocks the old plan's shops needed: its shops stand fuller and open, so 2.45 houses to each unit. The estuary's waterfront holds about 2.6 times
     // the shop units the cove's did, and the houses are back at what main held: 2.30 houses to each unit over the forty seeds, 5.6 dwellings.)
-    expect(houses / units).toBeGreaterThanOrEqual(2.2);
+    // (The highway strip is back, with about nine shop units in a town: 2.18.)
+    expect(houses / units).toBeGreaterThanOrEqual(2.1);
   });
 
   it("has taverns a small share of the shop units (the counted towns' is 3.7 percent; it was 9.5 in the game's town; 4.8 over the forty seeds since the downtown, whose every town has a bar of its own)", () => {
@@ -110,8 +112,9 @@ describe("the town's houses and its shops", () => {
   });
 
   it("keeps the business street short: the game's town has fewer than 160 shop units (the waterfront downtown of ten blocks, accepted at about 2.6 times the old one's: 153), and none of the forty towns more than 160 (it was fewer than 80 and none more than 150: 125 before the downtown's shops were built up and open)", () => {
-    expect(unitsOf(townFor(GAME_SEED).plan).units).toBeLessThan(160);
-    for (const seed of SEEDS) expect(unitsOf(townFor(seed).plan).units, `seed ${seed}`).toBeLessThanOrEqual(160);
+    // (The highway strip's twelve or so units are back: 165 in the game's town.)
+    expect(unitsOf(townFor(GAME_SEED).plan).units).toBeLessThan(175);
+    for (const seed of SEEDS) expect(unitsOf(townFor(seed).plan).units, `seed ${seed}`).toBeLessThanOrEqual(175);
   });
 
   it("keeps every landmark the town had: the municipal building, the hospital, the school, a church, the hotel, the mill and the port terminal in every town; the depot where there is a railroad", () => {
@@ -190,7 +193,8 @@ describe("a shop's door opens onto a sidewalk", () => {
 describe("the town's size", () => {
   it("reports the extent of the town's buildings on each bank of the estuary, outskirts included and left out: no bank's box past 10 percent over the largest of the 41 seeds' (the town stands on two banks, so the one box round all of it, 594 by 772 m on the cove, no longer says anything)", () => {
     // The largest of the 41 seeds, taken with a throwaway script (buildings' centres; north is z above the estuary's axis). At generator 29 the depth was 561 m north and 572 south (grid, from the downtown's first row, 150 to 170 m from the axis, to the farthest house) and 707 and 738 with the outskirts. The working port (generator 30) built its dock buildings (a cannery, a net shed: buildings of no lot, on the docks) 72 to 86 m from the axis, nearer than the downtown's row, and the far end is the same houses as before: depth now 640 m north and 637 south (grid), 795 and 803 with the outskirts. The widths' pins are as they were (1,411 and 1,409 grid; 1,602 and 1,686 with the outskirts), and still hold.
-    const BOUND = { grid: { N: { w: 1411 * 1.1, h: 640 * 1.1 }, S: { w: 1409 * 1.1, h: 637 * 1.1 } }, all: { N: { w: 1602 * 1.1, h: 796 * 1.1 }, S: { w: 1686 * 1.1, h: 803 * 1.1 } } };
+    // (Widths are 16 percent over: the highway strip stands between the highway and the first company street, up to 140 m west of what the grid reached.)
+    const BOUND = { grid: { N: { w: 1411 * 1.16, h: 640 * 1.1 }, S: { w: 1409 * 1.16, h: 637 * 1.1 } }, all: { N: { w: 1602 * 1.16, h: 796 * 1.1 }, S: { w: 1686 * 1.16, h: 803 * 1.1 } } };
     for (const seed of SEEDS) {
       const { plan, site } = townFor(seed);
       const axis = site.estuary!.axisZ;
