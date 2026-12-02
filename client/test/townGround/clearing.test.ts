@@ -11,11 +11,14 @@ import { shoreStrip } from "@csarkosh/engine/sim/terrain";
 import { bearingU, bearingV } from "../../src/sim/town/bearings.js";
 import { CLUTTER_BUILDING_CLEAR, CLUTTER_STREET_CLEAR, STOOP_OUT, TREE_BUILDING_CLEAR, TREE_STREET_CLEAR, WALL_CLEAR, WALL_RAMP, YARD_LIFT, YARD_MASK, YARD_TREE, clearAt, isPaved, standClear, standsInYard, townCover, townFeatureMask, townKeepD, townYardWeight } from "../../src/sim/town/clearing.js";
 import { TOWN_INLAND, TOWN_Z_HALF } from "../../src/sim/town/ground.js";
-import { contains, segDist } from "../../src/sim/town/geom.js";
+import { contains, orient, segDist } from "../../src/sim/town/geom.js";
 import { planFor } from "../../src/sim/town/planFor.js";
 import { APRON_BEHIND, APRON_FRONT, APRON_SIDE, pavedGround } from "../../src/sim/town/pavedGround.js";
 import { siteFor } from "../../src/sim/town/siteFor.js";
-import type { TownPlan } from "../../src/sim/town/types.js";
+import { END_BULB_EXTRA, endStripLength } from "../../src/sim/town/endShapes.js";
+import { hasPavement } from "../../src/sim/town/junctions.js";
+import { cornerPolygon, pavementPolygon } from "../../src/sim/town/junctionShape.js";
+import type { TownPlan, Vec } from "../../src/sim/town/types.js";
 
 const SEEDS = [20261121, 1, 424242];
 /** A seed whose town leaves a few hectares of the old rectangle unbuilt. */
@@ -381,5 +384,85 @@ describe("the forest by the lot", () => {
     expect(aprons).toBeGreaterThan(0);
         expect(APRON_FRONT).toBeLessThan(APRON_SIDE);
     expect(APRON_BEHIND).toBeGreaterThan(0);
+  }, 600_000);
+
+  it("keeps every kind of ground cover and every tree off what is laid over the ground: the decks (the quay's apron a hand over the made ground), the gravel beyond each street's end, and each junction's pavement and corners", () => {
+    // What is laid, each as a polygon of the plan's frame: a deck's rectangle, an end's strip or bulb (a 32-gon inside the circle), a junction's pavement and its corners' sidewalks.
+    const laidOf = (plan: TownPlan): { kind: string; poly: Vec[] }[] => {
+      const out: { kind: string; poly: Vec[] }[] = [];
+      const rect = (cx: number, cz: number, ux: number, uz: number, hu: number, hv: number): Vec[] => [
+        { x: cx - ux * hu + uz * hv, z: cz - uz * hu - ux * hv },
+        { x: cx + ux * hu + uz * hv, z: cz + uz * hu - ux * hv },
+        { x: cx + ux * hu - uz * hv, z: cz + uz * hu + ux * hv },
+        { x: cx - ux * hu - uz * hv, z: cz - uz * hu + ux * hv },
+      ];
+      for (const d of plan.decks) out.push({ kind: `deck:${d.kind}`, poly: rect(d.centre.x, d.centre.z, d.axis.x, d.axis.z, d.halfAlong, d.halfAcross) });
+      for (const e of plan.ends) {
+        const st = plan.streets[e.street];
+        if (st === undefined) continue;
+        const cw = st.roadway / 2;
+        if (e.kind === "turnaround") {
+          const r = cw + END_BULB_EXTRA;
+          const poly: Vec[] = [];
+          for (let i = 0; i < 32; i++) poly.push({ x: e.x + e.dx * r + Math.cos((i * Math.PI) / 16) * r, z: e.z + e.dz * r + Math.sin((i * Math.PI) / 16) * r });
+          out.push({ kind: "end:bulb", poly });
+        } else {
+          const len = endStripLength(e.kind);
+          out.push({ kind: `end:${e.kind}`, poly: rect(e.x + e.dx * len * 0.5, e.z + e.dz * len * 0.5, e.dx, e.dz, len * 0.5, cw) });
+        }
+      }
+      for (const j of plan.junctions) {
+        if (!hasPavement(j) || j.legs.length < 2) continue;
+        out.push({ kind: "junction", poly: pavementPolygon(j.legs, j.corners) });
+        j.corners.forEach((k, i) => {
+          const a = j.legs[i];
+          const b = j.legs[(i + 1) % j.legs.length];
+          if (a !== undefined && b !== undefined && k.walk && k.lot !== null) out.push({ kind: "corner", poly: orient(cornerPolygon(a, b, k)) });
+        });
+      }
+      return out.filter((l) => l.poly.length >= 3);
+    };
+    for (const seed of [20261121, 1, 153173845]) {
+      const plan = planFor(seed);
+      const site = siteFor(seed);
+      const counts = new Map<string, { laid: number; lattice: number; gated: number; instances: number; trees: number }>();
+      for (const l of laidOf(plan)) {
+        const c = counts.get(l.kind) ?? { laid: 0, lattice: 0, gated: 0, instances: 0, trees: 0 };
+        c.laid++;
+        const xs = l.poly.map((q) => q.x);
+        const zs = l.poly.map((q) => q.z);
+        const x0 = Math.min(...xs);
+        const x1 = Math.max(...xs);
+        const z0 = Math.min(...zs);
+        const z1 = Math.max(...zs);
+        for (let cls = 0; cls < CLUTTER_CLASS_COUNT; cls++) {
+          for (const p of clutterInRect(seed, cls, site.anchor.x + x0, site.anchor.z + z0, site.anchor.x + x1, site.anchor.z + z1)) {
+            if (contains(l.poly, { x: p.x - site.anchor.x, z: p.z - site.anchor.z }, 0)) c.instances++;
+          }
+        }
+        for (let x = x0; x < x1; x += 0.5) {
+          for (let z = z0; z < z1; z += 0.5) {
+            if (!contains(l.poly, { x, z }, 0)) continue;
+            const wx = site.anchor.x + x;
+            const wz = site.anchor.z + z;
+            c.lattice++;
+            const sample = elevationSampleAt(seed, wx, wz);
+            if (groundCover(seed, wx, wz, sample).grass > 0.05) c.gated++;
+            // A pier's head over open water may lie past the clearing's grid, where the mask is open: no tree stands in the sea.
+            if (sample.h > 0 && townFeatureMask(seed, wx, wz).tree > 0) c.trees++;
+          }
+        }
+        counts.set(l.kind, c);
+      }
+      for (const [kind, c] of counts) {
+        process.stderr.write(`seed ${seed} ${kind}: ${c.laid} laid, ${c.lattice} lattice points, ${c.gated} over the blade gate, ${c.instances} instances, ${c.trees} with trees\n`);
+        expect(c.gated, `seed ${seed} ${kind}: blade gate`).toBe(0);
+        expect(c.instances, `seed ${seed} ${kind}: ground cover`).toBe(0);
+        expect(c.trees, `seed ${seed} ${kind}: trees`).toBe(0);
+      }
+      // The quay's apron and the street ends are there to be looked at.
+      expect([...counts.keys()].some((k) => k === "deck:apron")).toBe(true);
+      expect([...counts.keys()].some((k) => k.startsWith("end:"))).toBe(true);
+    }
   }, 600_000);
 });

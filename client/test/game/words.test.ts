@@ -11,8 +11,8 @@ const code = (name: string): string => readFileSync(SRC + name, "utf8").replace(
 
 describe("the title page's words", () => {
   it("are the game's name, in two parts, and the lines that stand in Play's place", () => {
-    expect(words.TITLE).toBe("There’s something haunting Port Ashton");
-    expect([words.TITLE_LEAD, words.TITLE_NAME]).toEqual(["There’s something haunting", "Port Ashton"]);
+    expect(words.TITLE).toBe("There’s something haunting Port Ashford");
+    expect([words.TITLE_LEAD, words.TITLE_NAME]).toEqual(["There’s something haunting", "Port Ashford"]);
     expect(`${words.TITLE_LEAD} ${words.TITLE_NAME}`).toBe(words.TITLE);
     expect(Object.keys(words).filter((name) => name.startsWith("BLURB_"))).toEqual([]);
     expect("IN_DEVELOPMENT" in words).toBe(false);
@@ -30,7 +30,7 @@ describe("the title page's words", () => {
     for (const name of ["game/landing.ts", "game/landingModel.ts", "page.ts"]) {
       const text = code(name);
       for (const word of spoken) expect(text, `${name}: ${word}`).not.toContain(`"${word}"`);
-      expect(text, name).not.toContain("Port Ashton");
+      expect(text, name).not.toContain("Port Ashford");
     }
   });
 

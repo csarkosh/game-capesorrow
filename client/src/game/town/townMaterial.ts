@@ -79,13 +79,14 @@ import type { MaterialPlugin, Texture2DArray } from "@babylonjs/lite";
 import { uniformFields, writeUniforms, type UniformField } from "@csarkosh/engine/game/lite/pluginUniforms";
 import { FRAME_BLOCK } from "@csarkosh/engine/game/lite/frameBlock";
 import { NIGHT_BIAS } from "./meshBuilder.js";
+import { CHAIN_GAP, CHAIN_SEED, CHAIN_WIRE } from "./buildingKit.js";
 import { NEVER_CODE, WINDOW_GLOW_MAX } from "./windowNight.js";
 import windowLightSource from "./shaders/townWindowLight.wgsl?raw";
 import roomLightSource from "./shaders/townRoomLight.wgsl?raw";
 import darkWindowsSource from "./shaders/townDarkWindows.wgsl?raw";
 import { INTERIOR_LAYERS } from "./interiorLayers.js";
 import { PAINT_GAIN, TOWN_LAYERS, WEAR_OVERLAY, layerIndex } from "./townLayers.js";
-import { EAVE_CODE, EAVE_REACH, EAVE_SHADE, FOOT_CODE, FOOT_REACH, FOOT_SHADE, FOOT_UNIT } from "./skyShade.js";
+import { EAVE_CODE, EAVE_REACH, EAVE_SHADE, FOOT_CODE, FOOT_REACH, FOOT_SHADE, FOOT_UNIT, NOOK_CODE } from "./skyShade.js";
 
 /** The names the vertex stage unpacks the record into (`TOWN_UNPACK`), and the varyings it is handed to the fragment stage by. */
 export const TOWN_ATTRIBUTE = "townSurface";
@@ -179,6 +180,8 @@ export function townDefinitions(low: boolean, set: LayerSet = TOWN_SET): string 
     "var<private> townGlassA:f32=0.0;",
     // How much of the sky's light the pixel takes (`SKY_CODE`), and the lights' sum before the light at hand (`TOWN_LIGHT_CODE`).
     "var<private> townSky:f32=1.0;",
+    // How much of the sun's light the pixel takes: all of it but in a nook (`NOOK_CODE`).
+    "var<private> townSun:f32=1.0;",
     "var<private> townDd:vec3<f32>=vec3<f32>(0.0,0.0,0.0);",
     "var<private> townGlassC:vec3<f32>=vec3<f32>(0.0,0.0,0.0);",
     "var<private> townSignA:f32=1.0;",
@@ -472,15 +475,18 @@ function skyCode(ranked: boolean): string {
     `if(${has}){let tsT=clamp((${code}-${f(base)})/${f(reach)},0.0,1.0);tsSk=tsSk*mix(${f(shade)},1.0,tsT*tsT*(3.0-2.0*tsT));}`;
   const foot = ramp(`tsWearV.z>${(0.25 * FOOT_UNIT).toExponential(4)}&&tsWearV.z<0.5`, `tsWearV.z*${f(1 / FOOT_UNIT)}`, FOOT_CODE, FOOT_REACH, FOOT_SHADE);
   const eave = ramp("tsWearV.w>0.25", "tsWearV.w", EAVE_CODE, EAVE_REACH, EAVE_SHADE);
-  return `if(tsLayer>=0){var tsSk=1.0;${foot}${ranked ? "" : eave}townSky=tsSk;}`;
+  // A nook (`NOOK_CODE`, a negative second code): the share of the light it takes, the sky's and the sun's alike.
+  const nook = `if(tsWearV.w<${f(-(NOOK_CODE - 0.5))}){let tsK=clamp(-tsWearV.w-${f(NOOK_CODE)},0.0,1.0);tsSk=tsSk*tsK;townSun=tsK;}`;
+  return `if(tsLayer>=0){var tsSk=1.0;${foot}${ranked ? "" : eave + nook}townSky=tsSk;}`;
 }
 
 /**
  * The WGSL at `CUSTOM_FRAGMENT_LIGHT`, inside the light loop after a light's diffuse term is added: the sky's fill (every light but the sun, which
- * is the directional one) is scaled by `townSky`. The sun's light is left whole: a wall's foot in the sun is lit by it.
+ * is the directional one) is scaled by `townSky`. The sun's light is left whole (a wall's foot in the sun is lit by it), but in a nook, which
+ * takes `townSun` of it (`skyShade.ts`, `NOOK_CODE`).
  */
 export const TOWN_LIGHT_CODE =
-  "{let tsLd=directDiffuse-townDd;if(u32(lights.lights[lightIndex].vLightData.w)!=1u){directDiffuse=townDd+tsLd*townSky;}townDd=directDiffuse;}";
+  "{let tsLd=directDiffuse-townDd;if(u32(lights.lights[lightIndex].vLightData.w)!=1u){directDiffuse=townDd+tsLd*townSky;}else{directDiffuse=townDd+tsLd*townSun;}townDd=directDiffuse;}";
 
 /**
  * A glow with no hours of its own is the day's: paper in a vacant shop's glass, an office's blinds, a sticker on a pane glow a little as daylight
@@ -580,6 +586,36 @@ export const GLASS_FILM: readonly [number, number, number] = [0.032, 0.038, 0.04
 /** How much of its film a pane keeps in the dark, 0 to 1 (1 by day: the day is as it was). */
 export const GLASS_NIGHT_FILM = 0.35;
 
+/**
+ * A chain-link fence's mesh (`fenceGeometry.ts`, a sheet of seed `CHAIN_SEED`): two families of diagonal wires, `CHAIN_GAP` metres apart square
+ * to their run and `CHAIN_WIRE` thick, from the sheet's own UV in metres (along the fence, and up). Each wire is filtered by the pixel's own width
+ * (how far the UV runs across it), and where the gap between wires is under about two pixels the wires give way to what they cover on average, so the
+ * mesh never shimmers as the player moves: up close it is wires and diamonds, further off a grey haze. The colour (the sheet's own, in the floats a
+ * pane's size and tilt use: red, green, blue, then the share of the mesh's cover drawn) is lit by the sky's brightness at the hour, as a pane's film is.
+ */
+
+function chainLinkCode(): string {
+  // a = (u + v) * k: one whole step from wire to wire of a family, square to its run CHAIN_GAP metres.
+  const k = 1 / (CHAIN_GAP * Math.SQRT2);
+  const hw = CHAIN_WIRE / 2 / CHAIN_GAP;
+  const wire = (d: string, out: string): string => `let ${out}=mix(clamp(0.5+(${f(hw)}-${d})/tsCf,0.0,1.0),${f(2 * hw)},tsCfar);`;
+  return [
+    `if(tsSeed>${f(CHAIN_SEED - 0.5)}&&tsSeed<${f(CHAIN_SEED + 0.5)}){`,
+    `let tsCa=(input.uv.x+input.uv.y)*${f(k)};let tsCb=(input.uv.x-input.uv.y)*${f(k)};`,
+    `let tsCf=max((tsFw.x+tsFw.y)*${f(k)},0.00001);`,
+    "let tsCfar=smoothstep(0.25,0.6,tsCf);",
+    wire("(0.5-abs(fract(tsCa)-0.5))", "tsCwa"),
+    wire("(0.5-abs(fract(tsCb)-0.5))", "tsCwb"),
+    `let tsCday=dot(${FRAME_BLOCK}.atmFarColour,vec3<f32>(0.3333))/${f(NOON_SKY)};`,
+    `townGlassC=input.${TOWN_WEAR_VARYING}.xyz*tsCday;townGlassA=1.0;`,
+    `alpha=(1.0-(1.0-tsCwa)*(1.0-tsCwb))*input.${TOWN_WEAR_VARYING}.w;`,
+    "}",
+  ].join("");
+}
+
+/** How much of a contact's cover (`contactShade.ts`) is its tight core at the crease; the rest is the long tail. */
+export const CONTACT_CORE = 0.25;
+
 /** The mean of the air's far colour at an overcast noon, which the pane's reflected sky was authored at: the reflection is the sky's brightness over this. */
 export const NOON_SKY = 0.5;
 
@@ -666,13 +702,17 @@ export function townAlphaCode(low = false): string {
         "let tsGk=clamp((tsBand*0.85+tsCorner*0.8+tsStreak*0.3*exp(-tsFromBottom/0.9))*tsDirt*1.5,0.0,0.85);",
       ].join("");
   return [
+    // How far the sheet's own metres run across a pixel, taken where every pixel of the quad is (a derivative in a branch is not allowed): a chain-link sheet's wires read it.
+    "let tsFw=fwidth(input.uv);",
     `let tsClear=input.${TOWN_TINT_VARYING}.w;`,
     "if(tsClear>0.001){",
     `let tsSeed=input.${TOWN_VARYING}.z;let tsDirt=input.${TOWN_VARYING}.y;`,
+    chainLinkCode(),
     // A sheet of a room's haze (`roomHaze.ts`, marked by a seed of 2, where a pane's is 0 to 1): one colour, carried in the floats a pane's size and tilt use, and no reflection.
     // The dark at a wall's foot (`footShade.ts`, a seed of 3): one colour as a haze's, covering by the square of how near the wall the pixel is (the sheet's own v), times the building's own depth of it.
+    // A contact's (`contactShade.ts`, a seed of 3.25): a tight core and a long tail instead of the square, and its two ends faded over the share of its length its dirt says.
     // The opening of a door that swings (`PaneLook.open`, a seed of 6 to 7): no glass at all. It covers nothing and has no colour, so what the blur plugin makes of it is the room as read, with no film, no dirt and no reflection.
-    `if(tsSeed>9.5&&tsSeed<10.5){${poolCode()}}else if(tsSeed>${f(WASH_SEED - 0.5)}&&tsSeed<${f(WASH_SEED + 0.5)}){${washCode()}}else if(tsSeed>${f(BULB_SEED - 0.5)}&&tsSeed<${f(BULB_SEED + 0.5)}){${bulbCode()}}else if(tsSeed>5.5){townGlassC=vec3<f32>(0.0,0.0,0.0);townGlassA=1.0;alpha=0.0;}else if(tsSeed>2.5&&tsSeed<3.5){townGlassC=input.${TOWN_WEAR_VARYING}.xyz;townGlassA=1.0;alpha=input.${TOWN_WEAR_VARYING}.w*input.uv.y*input.uv.y;}else if(tsSeed>1.5&&tsSeed<2.5){townGlassC=input.${TOWN_WEAR_VARYING}.xyz;townGlassA=1.0;alpha=1.0-tsClear;}else{`,
+    `else if(tsSeed>9.5&&tsSeed<10.5){${poolCode()}}else if(tsSeed>${f(WASH_SEED - 0.5)}&&tsSeed<${f(WASH_SEED + 0.5)}){${washCode()}}else if(tsSeed>${f(BULB_SEED - 0.5)}&&tsSeed<${f(BULB_SEED + 0.5)}){${bulbCode()}}else if(tsSeed>5.5){townGlassC=vec3<f32>(0.0,0.0,0.0);townGlassA=1.0;alpha=0.0;}else if(tsSeed>2.5&&tsSeed<3.5){townGlassC=input.${TOWN_WEAR_VARYING}.xyz;townGlassA=1.0;let tsV=clamp(input.uv.y,0.0,1.0);var tsCov=tsV*tsV;if(tsSeed>3.1){tsCov=${f(CONTACT_CORE)}*pow(tsV,5.0)+${f(1 - CONTACT_CORE)}*tsV*tsV;if(tsDirt>0.003){let tsU=clamp(input.uv.x,0.0,1.0);tsCov=tsCov*smoothstep(0.0,tsDirt,tsU)*smoothstep(0.0,tsDirt,1.0-tsU);}}alpha=input.${TOWN_WEAR_VARYING}.w*tsCov;}else if(tsSeed>1.5&&tsSeed<2.5){townGlassC=input.${TOWN_WEAR_VARYING}.xyz;townGlassA=1.0;alpha=1.0-tsClear;}else{`,
     "let tsVe=normalize(scene.vEyePosition.xyz-input.worldPos);",
     "var tsGn=N;",
     "let tsTg=normalize(vec3<f32>(-tsGn.z,0.0,tsGn.x));",

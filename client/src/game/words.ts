@@ -1,11 +1,11 @@
 /**
- * Every word the title page says that is Port Ashton's own, in one place, so a line is changed
+ * Every word the title page says that is Port Ashford's own, in one place, so a line is changed
  * here and nowhere else. (The engine's screens, Settings and Credits, say their own.)
  */
 
 /** The game's name in its two parts: the heading sets the lead small on its own line above the name. */
 export const TITLE_LEAD = "There’s something haunting";
-export const TITLE_NAME = "Port Ashton";
+export const TITLE_NAME = "Port Ashford";
 /** The game's name, as the browser's tab and the page's heading (read whole) carry it. */
 export const TITLE = `${TITLE_LEAD} ${TITLE_NAME}`;
 

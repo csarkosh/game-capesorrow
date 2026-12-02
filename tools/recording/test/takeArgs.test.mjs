@@ -33,8 +33,8 @@ describe('parseTakeArgs', () => {
 
 describe('the film page from the channel deploy', () => {
   it("is title.html under the last address the deploy printed", () => {
-    const out = 'released 1 to channel film\n3 new, 0 changed\nhttps://fps-csarko--film-abc.web.app/portashton\n';
-    expect(filmUrlFrom(out)).toBe('https://fps-csarko--film-abc.web.app/portashton/title.html');
+    const out = 'released 1 to channel film\n3 new, 0 changed\nhttps://fps-csarko--film-abc.web.app/portashford\n';
+    expect(filmUrlFrom(out)).toBe('https://fps-csarko--film-abc.web.app/portashford/title.html');
     expect(filmUrlFrom('https://a.example.invalid/x/\n')).toBe('https://a.example.invalid/x/title.html');
   });
   it('is street.html with the shot and hour in its address for the street film', () => {

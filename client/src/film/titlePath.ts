@@ -8,7 +8,8 @@ import { planFor } from "../sim/town/planFor.js";
 import { siteFor } from "../sim/town/siteFor.js";
 
 /** The film's world: the game mints a token per session, the film plays one fixed token. World 8 of the names tried: deep water lies right off
- * a long quay, with the downtown about 150 m behind it, where the first name's quay faced a tidal flat. */
+ * a long quay, with the downtown about 150 m behind it, where the first name's quay faced a tidal flat.
+ * It keeps the game's former name on purpose: the world is made from this token, so another token is another town. */
 export const TITLE_TOKEN = "portashton-title-8";
 export const TITLE_SEED = seedFromToken(TITLE_TOKEN);
 

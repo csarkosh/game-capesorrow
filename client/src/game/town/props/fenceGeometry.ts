@@ -2,10 +2,13 @@
  * Fences, drawn along the lot lines the plan gave them, following the ground (every post stands on the ground at its own place, so a panel steps with
  * the slope). A **picket** fence has posts, two rails and a picket every hand's width, some missing or leaning, the paint (painted-siding layer, peeling by wear) in one of
  * six colours; a **board** fence is vertical weathered boards (the weathered-boards layer, with moss and grime, a panel leaning or down); **post-and-wire**
- * has timber posts and three thin strands; **chain-link** is galvanized posts and a top rail with the mesh as a faint see-through sheet in the town's
- * glass layer (a mesh of real wires would shimmer: the sheet cannot, and the rail and posts say what it is). A gate hangs in the gap the plan left, shut or swung.
+ * has timber posts and three thin strands; **chain-link** is galvanized posts and a top rail with the mesh as a sheet in the town's glass layer whose
+ * diamonds of wire the shader draws (`CHAIN_SEED`, `townMaterial.ts`: filtered by the pixel, so they fade to a haze far off and never shimmer; a mesh of
+ * real wires would). A gate hangs in the gap the plan left, shut or swung.
  */
 import { withMat } from "../materials.js";
+import { CHAIN_SEED } from "../buildingKit.js";
+import type { Fx } from "../townSurface.js";
 import type { MeshBuilder, Rgb, Vec3 } from "../meshBuilder.js";
 import type { Surface } from "../townSurface.js";
 import type { Detail, TownGround } from "../townTypes.js";
@@ -17,6 +20,9 @@ type Sink = (x: number, z: number) => MeshBuilder;
 const PICKET_PAINT: readonly Rgb[] = [[0.55, 0.55, 0.52], [0.5, 0.46, 0.34], [0.22, 0.32, 0.4], [0.2, 0.3, 0.2], [0.3, 0.3, 0.3], [0.3, 0.26, 0.2]];
 const GALV: Rgb = [0.3, 0.31, 0.32];
 const TIMBER: Rgb = [0.2, 0.17, 0.13];
+/** The chain-link's wire, new and rusted: bright zinc greys, and the brown an old fence goes. */
+const WIRE_NEW: Rgb = [0.5, 0.51, 0.52];
+const WIRE_RUST: Rgb = [0.3, 0.2, 0.13];
 const PANEL = 2.4;
 /** How far behind the posts' plane the pickets and the mesh stand, and how far in front of it the top rail: the posts' broad faces lie in that plane. */
 const BEHIND = 0.03;
@@ -92,6 +98,9 @@ export function fenceGeometry(g: TownGround, sinks: { solid: Sink; glass: Sink }
   const surfPicket = (o: Vec3): Surface => ({ layer: "siding_painted", frame: { origin: o, u: [dx, 0, dz], v: [0, 1, 0] }, tint: paint, wear: old * 0.75, wearKind: "peel", wear2: 0.1, wearKind2: "grime" });
   // The posts' material: steel for chain link, painted boards for pickets, bare timber for the rest.
   const postMat = f.kind === "chain" ? "steel" : f.kind === "picket" ? "boards" : "wood";
+  // The chain-link's mesh, as its sheet carries it (`CHAIN_SEED`): its wire's colour, and its corners' places in metres along the fence and up, for the diamonds.
+  const wireC = mixC(WIRE_NEW, WIRE_RUST, old * 0.6);
+  const mesh = (uvs: readonly (readonly [number, number])[]): Fx => ({ clear: 0.5, seed: CHAIN_SEED, size: [wireC[0], wireC[1]], tilt: [wireC[2], 1], uvs });
   // A post is two crossed quads, upright (a leaning one tilts); the low tier leaves the posts of a wire and chain fence out.
   const postBox = (s: number, h: number, w: number, c: Rgb, lean = 0): void => {
     const p = at(s);
@@ -226,7 +235,9 @@ export function fenceGeometry(g: TownGround, sinks: { solid: Sink; glass: Sink }
       const back = (p: Vec3): Vec3 => [p[0] - nx * BEHIND, p[1], p[2] - nz * BEHIND];
       const pa: Vec3 = back([a.x, a.y + 0.06, a.z]);
       const pb: Vec3 = back([b.x, b.y + 0.06, b.z]);
-      gl.poly([pa, pb, back(top(b, 1)), back(top(a, 0))], [nx, 0, nz], [0.45, 0.46, 0.48], undefined, { clear: 0.8 });
+      const ta = back(top(a, 0));
+      const tb = back(top(b, 1));
+      gl.poly([pa, pb, tb, ta], [nx, 0, nz], wireC, undefined, mesh([[s0, pa[1]], [s1, pb[1]], [s1, tb[1]], [s0, ta[1]]]));
       // The top rail stands in front of the posts' plane, so its faces are not within 2 cm of theirs.
       if (!low) withMat("steel", () => tube(m, [[a.x + nx * RAIL_OUT, a.y + H, a.z + nz * RAIL_OUT], [b.x + nx * RAIL_OUT, b.y + H, b.z + nz * RAIL_OUT]], 0.022, GALV, 3));
     }
@@ -252,8 +263,9 @@ export function fenceGeometry(g: TownGround, sinks: { solid: Sink; glass: Sink }
     const sh = (p: Vec3, d: number): Vec3 => [p[0] + (gx / gl2) * d, p[1], p[2] + (gz / gl2) * d];
     const q: Vec3[] = [sh([hinge.x, hinge.y + 0.15, hinge.z], 0.03), sh([tipX, tipY + 0.15, tipZ], 0.03), sh([tipX, tipY + hh, tipZ], 0.03), sh([hinge.x, hinge.y + hh, hinge.z], 0.03)];
     if (f.kind === "chain") {
-      gl.poly(q, [gx / gl2, 0, gz / gl2], [0.45, 0.46, 0.48], undefined, { clear: 0.8 });
-      gl.poly([q[1] as Vec3, q[0] as Vec3, q[3] as Vec3, q[2] as Vec3], [-gx / gl2, 0, -gz / gl2], [0.45, 0.46, 0.48], undefined, { clear: 0.8 });
+      const uq: [number, number][] = [[0, (q[0] as Vec3)[1]], [gate.width, (q[1] as Vec3)[1]], [gate.width, (q[2] as Vec3)[1]], [0, (q[3] as Vec3)[1]]];
+      gl.poly(q, [gx / gl2, 0, gz / gl2], wireC, undefined, mesh(uq));
+      gl.poly([q[1] as Vec3, q[0] as Vec3, q[3] as Vec3, q[2] as Vec3], [-gx / gl2, 0, -gz / gl2], wireC, undefined, mesh([uq[1], uq[0], uq[3], uq[2]] as [number, number][]));
       withMat("steel", () => tube(m, [sh(q[3] as Vec3, 0.01), sh(q[2] as Vec3, 0.01)], 0.022, GALV, 3));
     } else if (f.kind === "wire") {
       for (const y of [0.4, 0.78, 1.1]) tube(m, [sh([hinge.x, hinge.y + y, hinge.z], 0.04), sh([tipX, tipY + y, tipZ], 0.04)], 0.02, [0.3, 0.26, 0.2], 3, true);

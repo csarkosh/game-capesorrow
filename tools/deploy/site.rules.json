@@ -1,12 +1,12 @@
 {
-  "rewrites": [{ "source": "/portashton/**", "destination": "/portashton/index.html" }],
+  "rewrites": [{ "source": "/portashford/**", "destination": "/portashford/index.html" }],
   "headers": [
     {
-      "source": "/portashton/assets/**",
+      "source": "/portashford/assets/**",
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
     },
     {
-      "source": "/portashton/sw.js",
+      "source": "/portashford/sw.js",
       "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
     }
   ]

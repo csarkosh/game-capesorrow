@@ -72,6 +72,7 @@ import { TORCH_ANGLE } from "../hand/handLight.js";
 import { ACT_SPECS, DIVE, RUN, SHOVE_LANDS } from "./dive.js";
 import { newReact, nudgeOf, pairUp, stepReact, venueOfReason, venueOfTrade, type Nudge, type ReactPlayer, type Seen } from "./peopleReact.js";
 import { newTemper, provoke as provokeTemper, stepTemper, temperState } from "./peopleTemper.js";
+import { createSplashParts, type SplashParts } from "./splashParts.js";
 import { newWalkerTimes, stepWalkerTimes, walkerDone, walkerHour, walkerStill } from "./walkerTime.js";
 import { setPlayerPush } from "./playerPush.js";
 import { indoorLife, noLife, setIndoorLife } from "./indoorLife.js";
@@ -137,13 +138,17 @@ export type PeopleDebug = {
   moved(key: number): { dx: number; dy: number; dz: number; yaw: number; lx: number; lz: number; lean: number } | null;
   /**
    * Makes a person react as if a car came at them from behind (`car`), someone walked into their back (`walker`), someone ran into them at a
-   * sprint from in front, behind or their right (`tackle`, `tackle-back`, `tackle-side`: `peopleTemper.ts`), or they had had enough (`angry`),
+   * sprint from in front, behind or their right (`tackle`, `tackle-back`, `tackle-side`: `peopleTemper.ts`; at the harbour's edge, into the water), or they had had enough (`angry`),
    * by the frame's own rules: for looking at a reaction without driving or running at anyone. Answers whether they did.
    */
   provoke(key: number, what: "car" | "walker" | "tackle" | "tackle-back" | "tackle-side" | "angry"): boolean;
   /** The state a person is in by `peopleTemper.ts`, and what holds and throws the local player now. */
   temper(key: number): string;
   push(): { holds: number; left: number };
+  /** Slows what the people's records step by (1 as they are, 0 held still), for looking at a moment of a reaction: their clips play on at their own speed. */
+  slow(scale: number): void;
+  /** The splashes of people going into the harbour, with how old each is (s). */
+  splashes(): { x: number; z: number; at: number; size: number; age: number }[];
 };
 
 /** How far the hour moves before the materials are written again (a hundredth of an hour). */
@@ -387,7 +392,12 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
     return room !== undefined && !fitsInRoom(room, { x, z });
   };
   const blockedNow = (): ((x: number, z: number) => boolean) => (whereNow === 0 ? standBlocked : roomBlocked);
-  const temperWorld = { blocked: standBlocked as (x: number, z: number) => boolean, run: RUN === null ? null : RUN.stride / RUN.cycle, contact: SHOVE_LANDS };
+  // What one outside stands on (the made ground, or a deck over it), once the town is made: where it is at the sea's level or under, it is the
+  // harbour's water, and one knocked over the edge goes into it (`peopleOverboard.ts`). And the splashes drawn (`splashParts.ts`).
+  let surfaceNow: ((x: number, z: number) => number) | null = null;
+  let peopleSlow = 1;
+  let splashes: SplashParts | null = null;
+  const temperWorld: { blocked: (x: number, z: number) => boolean; run: number | null; contact: number | null; surface: ((x: number, z: number) => number) | null } = { blocked: standBlocked, run: RUN === null ? null : RUN.stride / RUN.cycle, contact: SHOVE_LANDS, surface: null };
   /** The people drawn answer the cars and the local player: a jump from a car, a step back from a shove, a greeting, a word between two. */
   const answer = (state: { readonly players: ReadonlyMap<number, unknown> }, localId: number, dt: number): void => {
     if (people === null) return;
@@ -404,10 +414,14 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       reactPlayer.onFoot = me.ride === undefined || me.ride.phase === FOOT;
       player = reactPlayer;
     }
-    // In a room the walls are the room's own, and what its design holds.
+    // In a room the walls are the room's own, and what its design holds; and there is no water.
     temperWorld.blocked = blockedNow();
-    stepTemper(temper, react, seen, player, dt, temperWorld);
-    stepReact(react, seen, whereNow === 0 ? knockCars : NO_POSES, player, dt, shownHour, blockedNow());
+    temperWorld.surface = whereNow === 0 ? surfaceNow : null;
+    // (A measuring tool may slow the people down: `__portAshtonPeople.slow`.)
+    const peopleDt = dt * peopleSlow;
+    stepTemper(temper, react, seen, player, peopleDt, temperWorld);
+    splashes?.frame(temper.splashes, temper.clock);
+    stepReact(react, seen, whereNow === 0 ? knockCars : NO_POSES, player, peopleDt, shownHour, blockedNow());
     // What holds and throws the local player, for the commands the game sends (`playerPush.ts`).
     setPlayerPush(player !== null && player.onFoot ? temper.push : null);
     // What the street hears of the rooms (`indoorLife.ts`): only from the street, and only by a player on foot (a car's own noise is in the way).
@@ -636,6 +650,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
           if (tackle !== null) {
             const [fx, fz] = tackle as [number, number];
             temperWorld.blocked = blockedNow();
+            temperWorld.surface = whereNow === 0 ? surfaceNow : null;
             // (From where they are now, which may be off their schedule.)
             const off: Nudge = { dx: 0, dy: 0, dz: 0, yaw: 0, lx: 1, lz: 0, lean: 0, dive: -1, act: "dive", run: false };
             nudgeOf(react, key, 0, off);
@@ -648,6 +663,10 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         },
         temper: (key) => temperState(temper, key),
         push: () => ({ holds: temper.push.holds.length, left: temper.push.left }),
+        slow(scale) {
+          peopleSlow = Number.isFinite(scale) ? Math.max(0, Math.min(1, scale)) : 1;
+        },
+        splashes: () => temper.splashes.map((q) => ({ ...q, age: temper.clock - q.at })),
       };
       const plan = ground.plan;
       // The rooms' own textures are not made here: `insideParts.ts` asks for them (and so for this material, which reads them) when a player first walks into a designed room.
@@ -702,6 +721,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       // The ground one outside stands on, as `outdoorWorld` has it: one moved off their place is stood on it where they now are, and what they say is over their head there.
       const standAt = (x: number, z: number): number => Math.max(ground.heightAt(x, z), ground.deckAt(x, z));
       react.ground = standAt;
+      surfaceNow = standAt;
+      splashes = createSplashParts({ engine, scene, air, order: SEE_THROUGH_ORDER.spray + 0.5 });
       people = createPeopleParts(
         { engine, scene, air, clock: skinClock, uploads: host.uploads, eye: host.pose, low, groundAt: standAt, ...(shade === undefined ? {} : { shade }) },
         placed,
@@ -1076,6 +1097,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       setPlayerPush(null);
       setIndoorLife(null);
       people?.dispose();
+      splashes?.dispose();
       people = null;
       streaks?.dispose();
       streaks = null;

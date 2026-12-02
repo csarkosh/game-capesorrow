@@ -23,6 +23,7 @@ import { roofStyle, roofTint, wallStyle, wallTint } from "./buildingSurfaces.js"
 import { edgeFrame, groundFrame, wallFrame, type Cut, type Fx, type Shade, type Surface } from "./townSurface.js";
 import { SOFFIT_SHADE, flatShade, wallShade, type GroundLine, type RoofPlane } from "./skyShade.js";
 import { footShade } from "./footShade.js";
+import { withContact } from "./contactShade.js";
 import { cutWall, doorIn, pairedDoors, wallRef, wbox, wquad, type Hole, type WallRef } from "./buildingKit.js";
 import { withMat } from "./materials.js";
 import { FOOT, roofWear, wallWear, type WallWear } from "./buildingWear.js";
@@ -260,6 +261,11 @@ export function roofOver(b: Building, levels: BuildingLevels): RoofShape {
 
 export function buildingGeometry(g: TownGround, b: Building, role: LandmarkRole | null, sink: Sink, detail: Detail, extra?: BuildingExtras): void {
   const levels = buildingLevels(g, b);
+  // What meets what in the building (a step and its riser, a recessed entry's floor) is darkened on the cell's shade sheet (`contactShade.ts`).
+  withContact(extra?.shade?.(levels.f.cx, levels.f.cz), () => buildingDrawn(g, b, role, sink, detail, levels, extra));
+}
+
+function buildingDrawn(g: TownGround, b: Building, role: LandmarkRole | null, sink: Sink, detail: Detail, levels: BuildingLevels, extra?: BuildingExtras): void {
   const { f, onPiles, baseY, floorY, frontAt, sides, corner, xf, frontFloorY } = levels;
   const out = sink(f.cx, f.cz);
   const glass = extra === undefined ? out : extra.glass(f.cx, f.cz);

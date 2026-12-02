@@ -11,6 +11,8 @@
  * - What one who has been pushed too far says (`town/peopleTemper.ts`): `TACKLED` as they are knocked down, `FLEEING` as they run from the
  *   detective, `STANDING` as they stand their ground, `SHOVING` as they push the detective off, `FED_UP` when they have been walked into once
  *   too often, `FRIEND_ANGRY` from the one they are with, and `STAFF_ANGRY` from whoever works there, who wants the detective out.
+ * - Over the harbour's edge (`town/peopleOverboard.ts`): `OVERBOARD` as one goes over it, `IN_WATER` from the water, and `SCARED` from those
+ *   who saw it, or saw someone all but run down, as they run.
  */
 
 /** The kind of place two people are talking at, which says what they talk about. */
@@ -99,6 +101,32 @@ export const FLEEING: readonly string[] = [
   "This one's lost it!",
   "Don't touch me!",
   "I'm calling the sheriff!",
+];
+
+export const OVERBOARD: readonly string[] = [
+  "Whoa, whoa, WHOA!",
+  "No, no, no!",
+  "Aaagh!",
+  "Not the water!",
+  "Help, I'm going over!",
+];
+
+export const IN_WATER: readonly string[] = [
+  "Help! It's freezing!",
+  "Somebody throw me something!",
+  "I can't feel my legs!",
+  "Get me out of here!",
+  "Help!",
+];
+
+export const SCARED: readonly string[] = [
+  "Oh my God!",
+  "Run!",
+  "That detective is crazy, get away!",
+  "Somebody call the sheriff!",
+  "Did you see that?!",
+  "Get out of here!",
+  "Move, move!",
 ];
 
 export const STANDING: readonly string[] = [
