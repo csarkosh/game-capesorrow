@@ -1,5 +1,5 @@
 /**
- * Port Ashton's opening (`Opening`, `pageGame.ts`): what plays between Play and the live game.
+ * Port Ashford's opening (`Opening`, `pageGame.ts`): what plays between Play and the live game.
  *
  * At Play the title film's frame (handed over by the title loop) crossfades into a recorded camera move into town,
  * which dissolves into a drift down a street that loops for as long as the load takes; when the game is ready all of
@@ -179,7 +179,7 @@ export type OpeningDeps = {
   footage: Footage | null;
   /** The still in place of moving footage: reduced motion, save-data or a slow connection (`titleLoopEnv`). */
   stillOnly: boolean;
-  /** The build's base (`/portashton/`), which the load list's names are under, and the page's address it is resolved against. */
+  /** The build's base (`/portashford/`), which the load list's names are under, and the page's address it is resolved against. */
   base: string;
   page: string;
   /** Where an earlier visit's compile is remembered; null where there is none. */

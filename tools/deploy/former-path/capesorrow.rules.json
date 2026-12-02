@@ -1,0 +1,6 @@
+{
+  "redirects": [
+    { "source": "/capesorrow", "destination": "/portashford/", "type": 301 },
+    { "source": "/capesorrow/**", "destination": "/portashford/", "type": 301 }
+  ]
+}

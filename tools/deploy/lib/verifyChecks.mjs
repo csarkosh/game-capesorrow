@@ -8,13 +8,13 @@ export const SITE_ROOT = 'https://games.csarko.sh/';
 export const GAMES_INDEX = 'https://csarko.sh/games';
 
 /** The title this game's page carries. */
-export const TITLE = 'There’s something haunting Port Ashton';
+export const TITLE = 'There’s something haunting Port Ashford';
 
 /** The title of the title film's page (`client/title.html`), a development page that production must never serve. */
-export const FILM_TITLE = 'Port Ashton title film';
+export const FILM_TITLE = 'Port Ashford title film';
 
 /** The titles of the film pages (`client/title.html`, `client/street.html`) and their paths: development pages that production must never serve. */
-export const FILM_TITLES = [FILM_TITLE, 'Port Ashton street film'];
+export const FILM_TITLES = [FILM_TITLE, 'Port Ashford street film'];
 export const FILM_PAGES = ['title.html', 'street.html'];
 
 /** Whether `html` is a film's page: its title, or its canvas. Production's `/title.html` and `/street.html` are the game's own page by the site's rewrite, never this. */
@@ -83,7 +83,7 @@ function attributes(html, tagNames, name) {
  *
  * @param {string} html
  * @param {string} pageUrl the address the page was fetched from, ending in `/`
- * @param {string} basePath the game's path on the site, with a trailing slash (`/portashton/`)
+ * @param {string} basePath the game's path on the site, with a trailing slash (`/portashford/`)
  */
 export function referencedUrls(html, pageUrl, basePath) {
   const page = new URL(pageUrl);

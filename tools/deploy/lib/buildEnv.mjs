@@ -2,12 +2,12 @@
 // the site (invites are built on it), the commit it is of and, once the game has a server, the
 // address of its signaling. Pure: `preconditions.mjs` reads the files and git, this decides.
 
-/** Vite's `base` for a site URL: its path with a trailing slash (`https://games.csarko.sh/portashton` is `/portashton/`). */
+/** Vite's `base` for a site URL: its path with a trailing slash (`https://games.csarko.sh/portashford` is `/portashford/`). */
 export function baseOf(siteUrl) {
   return `${new URL(siteUrl).pathname.replace(/\/+$/, '')}/`;
 }
 
-/** The path the game owns on the shared site, without a trailing slash (`/portashton`). */
+/** The path the game owns on the shared site, without a trailing slash (`/portashford`). */
 export function sitePathOf(siteUrl) {
   return new URL(siteUrl).pathname.replace(/\/+$/, '');
 }
