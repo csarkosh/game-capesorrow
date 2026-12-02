@@ -1414,14 +1414,18 @@ the same town. The code is `client/src/game/coldOpen/`.
   breath frightened ┴─ breath ─┐                           ├─ out ─ the bus's scene
   gutter ─ level ─ mono ─ pan ─┴─ loops (held in pause) ───┤
   creak ─ low-pass ─ level ─ mono ─ pan ───────────────────┤
-  riser ─ level ───────────────────────────────────────────┘
+  swell ─ level (the lull's clock) ─ loops ─────────────────┤
+  riser ─ level ───────────────────────────────────────────┤
+  tear, crackle ─ level (the scare's frame's) ─────────────┘
   hit ─ level ─ the bus's master
+  roar ─ level (the finish's frame's) ─ hold (pause) ─ the bus's master
   ```
 
   - **Rendering.** Every buffer the scene plays is rendered once at its context's rate while the scene loads, one job a
     frame from the first frame, from one queue (`COLD_RENDERS`): the street's echo, the steps at the walk's and the
     sprint's weight, the settled breath, the gutter, the omen's creak, the motif's omen, the frightened breath, then each
-    appearance's creak before its phrase, the scare's tear, the riser and the hit, the catch's chord, and the title card's fall. A sound
+    appearance's creak before its phrase, the scare's tear, crackle and swell, the riser, the hit and the scare's roar, the
+    catch's chord, and the title card's fall. A sound
     whose samples are not ready when its beat comes is skipped, never rendered on the beat.
   - **Steps** from the player's own movement (`coldStride.ts`): a step each time the ground covered passes the stride
     (1.25 m at the walk's speed to 1.45 m at a sprint's, by the speed), the feet in turn, never the same variant twice
@@ -1450,12 +1454,7 @@ the same town. The code is `client/src/game/coldOpen/`.
     hit at once on the bus's master; the scene's own bus down and every source of it stopped within 30 ms; and the world
     taken out with the black (`fadeWorld`, which takes the scene's gain and so the rain, the wind and the motif's chord,
     and not the master the hit is on).
-  - **The scare's sounds** (see "The scare"): its table of sounds is the **tear** (`sound/tear.ts`: 45 ms of noise twice
-    low-passed at 1.4 kHz, struck at full on its first sample and dying on a straight line to exact silence), played on the
-    scene's own bus by `coldTear` at a state's level times the mix's `tear` (0 dB: at level 1 about 6 dB under the hit, their
-    RMS against the hit's loudest 45 ms), as the state's frame comes; and its **duck**, `coldDuck`, the scene's own bus held
-    at a state's share at once and given back whole on the next frame without one (no cue uses it yet). Neither does anything
-    after the sting, whose cut takes the bus away.
+  - **The scare's sound**: see "The cold open's scare's sound", under "The scare".
   - **Paused** (the controls let go), and under the opening's cover, nothing is triggered and the loops are held down
     within 100 ms; they come back with play.
   - **The title card's fall** plays on the page's own audio (`coldPageAudio.ts`, made with the page): the session's bus is
@@ -1534,10 +1533,11 @@ the same town. The code is `client/src/game/coldOpen/`.
 
 A small system for a scene's scare (`client/src/game/scare/`): a score of timed cues, a player, and the DOM layers that
 draw it over the game's canvas. It knows nothing of any scene: a scene hands it its clip, its score, whether to play it
-calm, its table of sounds and its duck, and tells it its anchors as they come. The cold open's catch is its first use.
+calm, its tables of sounds and gains and its duck, and tells it its anchors as they come. The cold open's catch is its
+first use.
 
     scene ── step(engaged) each frame ─┬─ clock (stands still in pause) ─ frames (one decoded a frame) ─ player ─ layers
-          ── anchor / expect ──────────┘                                     └─ sounds, duck ─ whenOver (the end)
+          ── anchor / expect ──────────┘                                     └─ sounds, gains, duck ─ whenOver (the end)
 
 - **The score** (`score.ts`) is plain records: named **sections**, each with an **anchor** (an event of the scene, by
   name) and its **cues**; a cue is a start in frames of a thirtieth of a second from its anchor (negative where the scene
@@ -1546,16 +1546,19 @@ calm, its table of sounds and its duck, and tells it its anchors as they come. T
   with `opacity`, `bright`, `scale`, `dx`, `dy` and `mirror`; `bright` with no clip, the picture's own light raised;
   `tear` (a few bands of the picture shifted sideways: the game's, and the clip's where it shows); `black`; `solid` (the clip on black); `static` (a full-frame field of white
   television static at a brightness, a new pattern every frame), with the clip screened over it or, with `dark`, drawn as
-  darkness on it (the static times the clip's inverse); `sound` (a name and a level); and `duck` (the scene's own sound
-  held at a share for the frame). The last cue of a section may be `held`: its state stays from its frame, which is the
+  darkness on it (the static times the clip's inverse); `sound` (a name and a level, or a list of up to four, played in
+  order); `duck` (the scene's own sound held at a share for the frame); and `gain` (a name and a level: a gain of the
+  scene's own held at that level from the frame, and set to nothing on the next frame without one). The last cue of a section may be `held`: its state stays from its frame, which is the
   section's end. Every score has a `calm` variant for reduced motion. It is validated once (`checkScore`; `makeScore`
   refuses the whole of it) and resolved to a table: for each section a look for each frame, a run of the same state one
   look (a torn or static frame its own).
 - **The player** (`player.ts`) starts a section when its anchor's event comes, or ahead of it where the scene expects
   it; when a later section's event comes every earlier one is over; on a frame where two have a state the later's is
-  shown. It reads the score and the variant once, as the first section starts. Each frame it reads its table, tells the
-  layers only when the look or its image changes, plays a state's sound from the scene's table as its frame comes, holds
-  the duck, and says a section's end once: a handful of arithmetic and no allocation. A clip's frame is the state's
+  shown. It reads the score and the variant once, as the first section starts (and says the variant, `calm`). Each frame it
+  reads its table, tells the layers only when the look or its image changes, holds the duck and the gain at the frame the
+  clock is on (whatever the screen shows in its place, so a cut written as a level per state lands and holds at any frame
+  rate), then plays the frame's sounds from the scene's table as it comes (after the duck, so a sound on a ducked frame is
+  under it from its start), and says a section's end once: a handful of arithmetic and no allocation. A clip's frame is the state's
   position times the clip's last frame; one not ready is left out and the rest of the state shown. A section only
   expected shows only its frames before the expected time: its frame 0 comes with its event. **Below thirty frames a
   second** (or with a late frame), no score frame the clock passes is lost: the clock is read twice a score frame back to
@@ -1612,7 +1615,7 @@ calm, its table of sounds and its duck, and tells it its anchors as they come. T
 `coldScare.ts` makes the scare as each cold open's session starts (`makeColdScare`, handed uncalled by the page to the
 game and called by the side, so nothing of it is fetched before), on the catch clip (`catchClipFile.ts`, the file by an
 exact glob, imported by `coldScare.ts` alone; with no file nothing is made and the catch is the black it always was), with
-the score in use (`coldScore.ts`) and the scene's tear and duck. Play's game and the title page reach none of it
+the score in use (`coldScore.ts`) and the scene's sounds, gain and duck. Play's game and the title page reach none of it
 (`client/test/film/streetFilm.test.ts`).
 
 - **The build** (section `build`, anchor `lull`, the director's lull's start): single red frames, then glimpses of the
@@ -1631,6 +1634,55 @@ the score in use (`coldScore.ts`) and the scene's tear and duck. Play's game and
 - **A score handed to the hook** (`scare(score)`) takes effect when a scare's first section starts (the lull, or the
   catch where there is no lull): on this session's scare where that has not come yet, and otherwise on the next
   session's. A scare that has begun plays on with the score it began with.
+
+### The cold open's scare's sound
+
+All of it synthesized and pure (`sound/swell.ts`, `sound/crackle.ts`, `sound/roar.ts`, beside the tear), rendered in the
+scene's queue (the crackle and the swell after the tear, the roar after the hit: three frames more, each some tens of
+milliseconds), played by `coldSound.ts` and levelled by named numbers in `COLD_MIX`. Where it comes from: the score's
+states for what is a frame's (the crackle, the tear, the duck, the roar's level), the scene's beats for what is one long
+gesture (the swell, the roar's start).
+
+| When (frames of a thirtieth) | Picture | Sound |
+|---|---|---|
+| Build 0 to 59 (the lull's first 2 s) | red frame 0, glimpse 34 | the tear on each red frame; the lull's thinned rain; no swell |
+| Build 60 on | the third burst on | the swell from silence (over 0.25 s) at its floor, rising along a square to the catch |
+| A glimpse (a red frame with the clip) | the clip screened over red | its tear and a crackle at its level (0.3 rising to 1) |
+| The catch | the player turned | the riser and the motif's top chord; the strike takes the swell to its peak in 350 ms |
+| Finish -10, -6, -3 | black | the bus's whole scene held at the mix's duck (-24 dB), edges eased over 5 ms; the frame's tear under it |
+| Finish 0 (the sting) | static and the clip dark | the hit and the roar on the master; everything else of the scene cut in 30 ms |
+| 0 to 4 / 5 to 10 / 11 to 17 | static / black / the cut-up clip | the roar full / nothing / full again (no fade) |
+| 18 to 20 / 21 to 29 | mirrored / the mouth | a notch (0.3) / full |
+| 30 on | black held | the roar dead within 5 ms (its own samples end there too); nothing of the scare sounds into the black |
+
+- **The swell** (`sound/swell.ts`): a four-second loop, every frequency a whole number of its cycles, so it has no seam: B
+  flat 1, the E a tritone over it and B flat 0 under, each a pair of tones a fraction of a hertz apart that beats slowly,
+  over a low rumble; under the catch's chord (B flat 4, B 4, E 5, F 5). It is asked for at the lull where the scare plays
+  its full variant (`coldSwell`, read as the build starts), runs under the loops' hold, and its level is `swellLevel`:
+  nothing for `swellFrom` (2 s) of the lull's clock (seconds played), then from `swellFloor` (-30 dB) along a square that
+  would reach `swellPeak` (-10 dB, about the riser's level) at the end of a full lull's strike; the catch's strike takes it
+  the rest of the way in its 350 ms along u(1 + u)/2 whenever the catch comes, and alone where the catch comes before 2 s.
+  It comes in from silence over `swellIn`, is eased a frame at a time (20 ms), and is cut with the scene's bus on the sting.
+- **The crackle** (`sound/crackle.ts`): 80 ms of noise held on a 7 kHz grid and cut to seven levels, in bursts, band-passed
+  at 3.2 kHz, with four clicks in it; on each glimpse beside its tear, at its level times `crackle` (at level 1 about 4 dB
+  under the tear).
+- **The gap**: the warnings' `duck` holds the bus's whole scene (the engine's gain beside the world: the scene's own bus,
+  the motif and the rain) at the share, never deeper than `duck`, both edges eased over `duckEdge` (5 ms), so a single
+  frame's hole does not click; a sound asked for on a held frame starts once the edge is down. It is given back whole on
+  the next frame and on every way out.
+- **The roar** (`sound/roar.ts`): a second of inharmonic low partials pulsed about 31 times a second, with grit, driven,
+  then levelled to a shape that jumps in, holds and is loudest in its middle, and ends in exact silence at its own last
+  sample. Started with the hit where the finish plays, on the master; its level is the finish's state's (the scare's held
+  gain, `coldRoar`) times `roar` (-2 dB: about -16.7 dBFS RMS over its second, 2.3 dB under the hit's first 0.3 s), each
+  change eased over `roarEdge` (5 ms). **The loudest moment** is the hit and the roar together: about -0.4 dBFS, 5 ms in, on
+  the master, which no limiter guards (the engine's limiter is the world's alone); at 0 dB the roar would take them over
+  full scale.
+- **Calm** (reduced motion): no swell, crackle or gap; on the sting (whose beat says `calm`) the hit and the roar
+  `calmDrop` (6 dB) less, the roar held for the still's half second and then nothing.
+- **Pause**: the swell's clock stands still and the loops' hold takes it down within 100 ms; the roar is held within 100
+  ms and started again with play at the place in its samples it had reached, as the picture's clock is. **Every way out**
+  (`coldEnd`, the bus going) stops the swell and the roar and gives the bus's scene back whole; the scare's own way out
+  gives the duck back and sets the roar's level to nothing.
 
 ## Hosting
 
