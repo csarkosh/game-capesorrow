@@ -7,10 +7,11 @@
  * "Off" is metres off the wall's face: positive is out into the street, negative is in, into the building.
  */
 import { hash01, scaled, type MeshBuilder, type Rgb, type Vec3 } from "./meshBuilder.js";
-import type { Fx, Surface } from "./townSurface.js";
+import type { Fx, Shade, Surface } from "./townSurface.js";
 import { currentMat, isMat, surfaceOn, type MatRef } from "./materials.js";
 import { noteFace, noteStanding, standOff } from "./faceLedger.js";
-import { REVEAL_HEAD, REVEAL_JAMB, REVEAL_SILL } from "./skyShade.js";
+import { NOOK_HEAD, NOOK_JAMB, NOOK_SILL, NOOK_BACK, REVEAL_HEAD, REVEAL_JAMB, REVEAL_SILL, flatNook, nookAt, nookShade } from "./skyShade.js";
+import { GROUND_LIFT, contactOn, contactQuad, contactStrip } from "./contactShade.js";
 
 export type WallRef = {
   readonly ax: number;
@@ -79,6 +80,47 @@ export function wbox(out: MeshBuilder, w: WallRef, s0: number, s1: number, y0: n
   side([wat(w, s1, y0, off0), wat(w, s1, y0, off1), wat(w, s1, y1, off1), wat(w, s1, y1, off0)], [w.tx, 0, w.tz], scaled(colour, 0.85));
 }
 
+/** How deep the dark is where a tread meets the riser over it, where a riser meets the tread under it, and where the flight stands on the ground. */
+const TREAD_DARK = 0.8;
+const RISER_DARK = 0.6;
+const FLIGHT_FOOT_DARK = 0.7;
+
+/**
+ * The dark of a flight of steps against wall `w` from station `s0` to `s1` (`contactShade.ts`): `steps` from the lowest, each the top of its tread
+ * and how far out from the wall it reaches (the boxes stand from the wall out). On each tread along the foot of the riser over it, on the
+ * top step along what stands behind it (`topBack`: its offset from the wall, the wall itself at 0 or a porch's deck), at the foot of each riser, and on the ground along the bottom riser and the flight's two ends.
+ * `groundAt` gives the ground's height at a station and an offset out from the wall.
+ */
+export function flightContacts(w: WallRef, s0: number, s1: number, steps: readonly { readonly top: number; readonly reach: number }[], topBack: number | null, groundAt: (s: number, off: number) => number): void {
+  if (!contactOn() || steps.length === 0) return;
+  const out: Vec3 = [w.nx, 0, w.nz];
+  const up: Vec3 = [0, 1, 0];
+  const ends = Math.min(0.3, (s1 - s0) * 0.25);
+  for (let k = 0; k < steps.length; k++) {
+    const st = steps[k] as { top: number; reach: number };
+    const next = steps[k + 1];
+    // The crease at the back of this tread: the riser of the step over it, or the wall at the top.
+    const back = next !== undefined ? next.reach : topBack;
+    if (back !== null) {
+      const deep = Math.max(0.05, st.reach - back);
+      contactStrip(wat(w, s0, st.top, back), wat(w, s1, st.top, back), out, up, Math.min(0.24, deep * 0.8), TREAD_DARK, ends);
+    }
+    // The foot of this step's own riser, on the tread under it (the lowest's is on the ground, below).
+    const below = steps[k - 1];
+    if (below !== undefined) contactStrip(wat(w, s1, below.top, st.reach), wat(w, s0, below.top, st.reach), up, out, Math.min(0.12, (st.top - below.top) * 0.7), RISER_DARK, ends);
+  }
+  // The ground round the flight's foot: along the bottom riser, and out from each of the flight's two ends as far as the lowest step reaches.
+  const first = steps[0] as { top: number; reach: number };
+  const g = (s: number, off: number): Vec3 => wat(w, s, groundAt(s, off) + GROUND_LIFT, off);
+  const r = 0.4;
+  contactQuad(g(s0, first.reach), g(s1, first.reach), g(s1, first.reach + r), g(s0, first.reach + r), up, FLIGHT_FOOT_DARK, ends);
+  for (const [s, dir] of [[s0, -1], [s1, 1]] as const) {
+    const e = (off: number, d: number): Vec3 => g(s + dir * d, off);
+    const along = Math.max(0.1, first.reach - 0.05);
+    contactQuad(e(0.05, 0), e(along, 0), e(along, r * 0.8), e(0.05, r * 0.8), up, FLIGHT_FOOT_DARK * 0.8, 0.15);
+  }
+}
+
 /** A step of the flight up to a door: how high one rises at most, how deep its tread is, the landing's depth at the top, and the most a flight has. */
 export const STEP_RISE = 0.18;
 export const STEP_TREAD = 0.3;
@@ -129,6 +171,7 @@ export function doorSteps(out: MeshBuilder, w: WallRef, from: number, to: number
     wbox(out, w, s0, s1, below, top, 0, STEP_LANDING + STEP_TREAD * (n - 1 - k), STEP_FACE, STEP_TOP, false, "concrete");
     below = top;
   }
+  flightContacts(w, s0, s1, Array.from({ length: n }, (_, k) => ({ top: sill - (n - 1 - k) * each, reach: STEP_LANDING + STEP_TREAD * (n - 1 - k) })), 0, groundAt);
   // Its footprint is taken: nothing kept at the wall's foot (a stack of crates, a bin) is laid on it (`buildingAttach.ts`).
   const r = reach / 2 + 0.05;
   for (let s = s0 + r * 0.5; s < s1 + r * 0.5; s += r) {
@@ -267,23 +310,53 @@ export function pane(glass: MeshBuilder, w: WallRef, s0: number, y0: number, s1:
 
 /**
  * The four faces of a hole's reveal, `depth` deep (into the building), the hole running from station `sa` to `sb` (sa < sb) and from `y0` to `y1`.
- * Of the material its builder is working in, or `mat`, or painted (a jamb is painted wood or the wall's own render).
+ * Of the material its builder is working in, or `mat`, or painted (a jamb is painted wood or the wall's own render). `floor`: the hole's sill is a
+ * floor walked over (a door's threshold, a recessed entry's floor), whose corners with the jambs are dark, and a deep one has the dark of a
+ * contact along its returns and its back (`contactShade.ts`).
  */
-export function reveal(out: MeshBuilder, w: WallRef, sa: number, sb: number, y0: number, y1: number, depth: number, colour: Rgb, sillColour: Rgb = colour, mat?: Surface | MatRef, sillMat?: Surface | MatRef): void {
+export function reveal(out: MeshBuilder, w: WallRef, sa: number, sb: number, y0: number, y1: number, depth: number, colour: Rgb, sillColour: Rgb = colour, mat?: Surface | MatRef, sillMat?: Surface | MatRef, floor = false): void {
   const t: Vec3 = [w.tx, 0, w.tz];
   const nt: Vec3 = [-w.tx, 0, -w.tz];
   // A surface given for the wall's own plane (a deep recess's returns are the wall's) is laid on each face by that face's own lie.
   const given = mat ?? currentMat() ?? "painted";
-  // Inside the opening less of the sky is seen (`skyShade.ts`): the colour is darkened, and a surface's own tint with it.
-  const face = (pts: readonly Vec3[], n: Vec3, c: Rgb, sky: number, of: Surface | MatRef = given): void => {
-    if (isMat(of)) return out.poly(pts, n, scaled(c, sky), of);
+  // Inside the opening less of the sky and the sun is seen (`skyShade.ts`): a face is darker the deeper into the opening a point of it is, by
+  // its own lie (a jamb sees half of what is left, a head none of the sky, a sill most of it), and a door's jambs at their foot.
+  const side = Math.min(sb - sa, y1 - y0);
+  const inOf = (p: Vec3): number => -((p[0] - w.ax) * w.nx + (p[2] - w.az) * w.nz);
+  const face = (pts: readonly Vec3[], n: Vec3, c: Rgb, sky: number, most: number, of: Surface | MatRef = given): void => {
+    const k = (p: Vec3): number => nookAt(inOf(p), side, most);
+    if (isMat(of)) {
+      const spec = typeof of === "string" ? { mat: of } : of;
+      return out.poly(pts, n, scaled(c, sky), { ...spec, shade: nookShade(k, spec.shade, floor ? y0 : undefined) });
+    }
     const on = surfaceOn(of, pts, n);
-    out.poly(pts, n, scaled(c, sky), on.tint === undefined ? on : { ...on, tint: scaled(on.tint, sky) });
+    out.poly(pts, n, scaled(c, sky), { ...(on.tint === undefined ? on : { ...on, tint: scaled(on.tint, sky) }), shade: nookShade(k, on.shade, floor ? y0 : undefined) });
   };
-  face([wat(w, sa, y0, 0), wat(w, sa, y0, -depth), wat(w, sa, y1, -depth), wat(w, sa, y1, 0)], t, colour, REVEAL_JAMB);
-  face([wat(w, sb, y0, 0), wat(w, sb, y0, -depth), wat(w, sb, y1, -depth), wat(w, sb, y1, 0)], nt, colour, REVEAL_JAMB);
-  face([wat(w, sa, y0, 0), wat(w, sb, y0, 0), wat(w, sb, y0, -depth), wat(w, sa, y0, -depth)], [0, 1, 0], sillColour, REVEAL_SILL, sillMat ?? given);
-  face([wat(w, sa, y1, 0), wat(w, sb, y1, 0), wat(w, sb, y1, -depth), wat(w, sa, y1, -depth)], [0, -1, 0], colour, REVEAL_HEAD);
+  face([wat(w, sa, y0, 0), wat(w, sa, y0, -depth), wat(w, sa, y1, -depth), wat(w, sa, y1, 0)], t, colour, REVEAL_JAMB, NOOK_JAMB);
+  face([wat(w, sb, y0, 0), wat(w, sb, y0, -depth), wat(w, sb, y1, -depth), wat(w, sb, y1, 0)], nt, colour, REVEAL_JAMB, NOOK_JAMB);
+  face([wat(w, sa, y0, 0), wat(w, sb, y0, 0), wat(w, sb, y0, -depth), wat(w, sa, y0, -depth)], [0, 1, 0], sillColour, REVEAL_SILL, NOOK_SILL, sillMat ?? given);
+  face([wat(w, sa, y1, 0), wat(w, sb, y1, 0), wat(w, sb, y1, -depth), wat(w, sa, y1, -depth)], [0, -1, 0], colour, REVEAL_HEAD, NOOK_HEAD);
+  // A recessed entry's floor: dark along the foot of each return and of what stands at its back, fading out toward the street.
+  if (floor && depth >= RECESS_CONTACT) {
+    const up: Vec3 = [0, 1, 0];
+    const reach = Math.min(0.45, (sb - sa) * 0.4);
+    const y = y0 + 0.002;
+    contactStrip(wat(w, sa, y, 0), wat(w, sa, y, -depth), t, up, reach, RECESS_DARK, 0.25);
+    contactStrip(wat(w, sb, y, -depth), wat(w, sb, y, 0), nt, up, reach, RECESS_DARK, 0.25);
+    contactStrip(wat(w, sa, y, -depth), wat(w, sb, y, -depth), [w.nx, 0, w.nz], up, Math.min(reach, depth * 0.6), RECESS_DARK, 0);
+  }
+}
+
+/** A recess this deep (metres) has the dark of a contact along its floor's edges, and this deep a one at the crease. */
+const RECESS_CONTACT = 0.3;
+const RECESS_DARK = 0.8;
+
+/**
+ * The share of the light a door's leaf at `depth` in a hole `width` by `height` takes (`NOOK_BACK`): `doorIn` and a front's door lay the leaf and
+ * all that is on it in its nook (`MeshBuilder.withShade`).
+ */
+export function leafNook(depth: number, width: number, height: number): Shade {
+  return flatNook(nookAt(depth, Math.min(width, height), NOOK_BACK));
 }
 
 /** How far a door's casing stands out of the wall: the boards up each side (6 cm) and the one across the head (7 cm). */
@@ -300,7 +373,7 @@ const CASING_HEAD_OUT_LOW = 0.04;
  */
 export function doorIn(out: MeshBuilder, w: WallRef, h: Hole, depth: number, leaf: Rgb, leafMat: Surface | MatRef, jamb: Rgb, sill: Rgb = jamb, jambMat?: Surface | MatRef, casing?: Rgb, full = false): number {
   const o = wquad(out, w, h.s0, h.y0, h.s1, h.y1, -depth, leaf, leafMat);
-  reveal(out, w, h.s0, h.s1, h.y0, h.y1, -o, jamb, sill, jambMat, "concrete");
+  reveal(out, w, h.s0, h.s1, h.y0, h.y1, -o, jamb, sill, jambMat, "concrete", true);
   if (casing !== undefined) {
     // The casing: a board up each side of the hole and one across its head, standing out of the wall with its edges.
     const bar = 0.09;
