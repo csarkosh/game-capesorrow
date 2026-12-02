@@ -290,6 +290,25 @@ describe("one who dives out of a car's way", () => {
     expect(temperState(temper2, p.key)).toBe("overboard");
   });
 
+  it("who leaves for the day in the middle of it is calm, where their day has them, the next time they are drawn", () => {
+    const temper = newTemper();
+    const react = newReact(DIVE, ACTS);
+    const p = person(7, 0.4, -20);
+    const by = person(22, 5, -21);
+    const w = world(open, () => 0.5);
+    const c = car(0, -14);
+    frame(temper, react, [p, by], driver(c.x, c.z), w, [c]);
+    run(0.5, temper, react, [p, by], driver(0, -60), w);
+    expect(temperState(temper, p.key)).toBe("diving");
+    // Nobody is drawn for a while; then both are, with nothing near.
+    run(1, temper, react, [], driver(0, -60), w);
+    run(1.5, temper, react, [p, by], driver(0, -60), w);
+    for (const q of [p, by]) {
+      expect(temperState(temper, q.key)).toBe("calm");
+      expect(Math.hypot(where(react, q).x - q.x, where(react, q).z - q.z)).toBeLessThan(1e-9);
+    }
+  });
+
   it("goes over the edge into the water where the dive would end in it", () => {
     const temper = newTemper();
     const react = newReact(DIVE, ACTS);

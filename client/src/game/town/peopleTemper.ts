@@ -354,7 +354,7 @@ function overboard(set: TemperSet, react: ReactSet, p: Seen, py: number, px: num
   t.warned = set.clock;
 }
 
-/** Back where their day has them: one who went into the water and is no longer drawn. */
+/** Back where their day has them: one who went into the water, was scared or ran, and is no longer drawn. */
 function restore(t: Temper, m: Mind | undefined): void {
   t.state = "calm";
   t.over = null;
@@ -703,8 +703,11 @@ export function stepTemper(set: TemperSet, react: ReactSet, people: readonly See
     }
   }
 
-  // One who went into the water is back where their day has them once they are no longer drawn.
-  for (const [key, t] of set.people) if (t.state === "overboard" && t.stamp !== set.stamp) restore(t, react.minds.get(key));
+  // One in the water, scared, or getting or running away is back where their day has them once they are no longer drawn: what is left of it would
+  // otherwise be played when they are next seen, with nothing near to have caused it.
+  for (const [key, t] of set.people) {
+    if (t.stamp !== set.stamp && (t.state === "overboard" || t.state === "scared" || t.state === "diving" || t.state === "fleeing")) restore(t, react.minds.get(key));
+  }
 
   // One who has been out of sight a while and is calm is forgotten.
   if (set.stamp % 240 === 0) {
