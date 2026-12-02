@@ -13,7 +13,7 @@
  *
  * `poolSites` is the pure list, which the water's streaks (`waterStreaks.ts`) and the tests read as well; `poolGeometry` lays the sheets.
  */
-import { unitHours, hoursCode, POOL_SEED, WASH_SEED, type Hours } from "./hours.js";
+import { unitHours, hoursCode, POOL_DEPTH_UNIT, POOL_SEED, WASH_SEED, type Hours } from "./hours.js";
 import { buildingLevels } from "./buildingGeometry.js";
 import type { Rgb, MeshBuilder, Vec3 } from "./meshBuilder.js";
 import type { Detail, Sink, TownGround } from "./townTypes.js";
@@ -155,7 +155,7 @@ export function poolGeometry(g: TownGround, shade: Sink, detail: Detail = "full"
     }
     // The corners' own coordinates (across, 0 to 1; out from the wall, 0 to 1) are the sheet's UV, which the pixel's falloff is worked out from.
     // The colour rides in the tint; the sheet's own colour is black, so that what the pixel adds is the glow alone.
-    m.sheet(points, uvs, tris, up, [0, 0, 0], { clear: 0.5, seed: POOL_SEED, tilt: [p.code, 0], tint: [p.r, p.g, p.b], size: [p.depth, 0] });
+    m.sheet(points, uvs, tris, up, [0, 0, 0], { clear: 0.5, seed: POOL_SEED, tilt: [p.code, 0], tint: [p.r, p.g, p.b], size: [p.depth / POOL_DEPTH_UNIT, 0] });
   }
 }
 

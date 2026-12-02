@@ -63,6 +63,8 @@ export const NIGHT_FADE_HOURS = 1 / 30;
 export const SIGN_NIGHT_BASE = 2048;
 export const SIGN_NIGHT_STRIDE = 2;
 export const POOL_SEED = 10;
+/** A pool's depth rides in the float a pane keeps the width of its size in, in units of this many metres (that float is packed to 0 to 4, so a depth of 11 m is a 2.8). */
+export const POOL_DEPTH_UNIT = 4;
 /** The seeds of the other two lit sheets of the glass layer: a wash of light on the wall over an open front (`poolLight.ts`) and a festoon's bulb (`festoonGeometry.ts`). */
 export const WASH_SEED = 11;
 export const BULB_SEED = 12;

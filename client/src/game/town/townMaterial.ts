@@ -72,7 +72,7 @@ import {
   ALWAYS_CODE, CODE_BASE, CODE_STRIDE, DAWN_HOUR, DUSK_HOUR, FADE_HOURS, HOURS_PER_DAY, NIGHT_BASE, NIGHT_FADE_HOURS, NIGHT_LEAD_HOURS, OFF_FIRST_HOUR, OFF_STEPS, OFF_STEP_HOURS, ON_STEP_HOURS, SIGN_NIGHT_BASE, SIGN_NIGHT_STRIDE, UNTIL_DAWN,
 } from "./hours.js";
 import { MAX_LAMPS, type LampList } from "./lampLight.js";
-import { BULB_SEED, WASH_SEED } from "./hours.js";
+import { BULB_SEED, POOL_DEPTH_UNIT, WASH_SEED } from "./hours.js";
 import { GLOW_STEPS, HEIGHT_PER_UNIT, KIND_PER_UNIT, SEED_STEPS, SURFACE_PACKED_BYTES, TINT_ONE } from "./surfacePack.js";
 import { KNOCK_OVER, KNOCK_UNDER, PAINT_RANKS } from "./paint.js";
 import type { MaterialPlugin, Texture2DArray } from "@babylonjs/lite";
@@ -634,7 +634,7 @@ export const POOL_FALLOFF = 2.3;
 export const POOL_PLATEAU = 0.3;
 /**
  * The pool's lift over its first metre from the wall: the dark at a wall's foot (`footShade.ts`, 1.1 m out) is laid over the pool in the same layer and would dim the pool's brightest part,
- * so the pool's own light is raised by up to this share at the wall, falling by the square to nothing `POOL_FOOT_REACH` metres out (the sheet's size float carries its depth in metres).
+ * so the pool's own light is raised by up to this share at the wall, falling by the square to nothing `POOL_FOOT_REACH` metres out (the sheet's size float carries its depth in units of `POOL_DEPTH_UNIT` metres).
  */
 export const POOL_FOOT = 0.5;
 export const POOL_FOOT_REACH = 1.1;
@@ -662,7 +662,7 @@ function poolCode(): string {
     "let pq=vec2<f32>(input.uv.x*2.0-1.0,input.uv.y);",
     `let pa=max(abs(pq.x)-${f(POOL_PLATEAU)},0.0)/${f(1 - POOL_PLATEAU)};let pr=clamp(length(vec2<f32>(pa,pq.y)),0.0,1.0);`,
     `let pk=pow(1.0-smoothstep(0.0,1.0,pr),${f(POOL_FALLOFF)})*hsh*(1.0-material.townDay)*(0.93+0.14*townValue(vec3<f32>(input.worldPos.x*16.0,0.0,input.worldPos.z*16.0)));`,
-    `let pf=1.0+${f(POOL_FOOT)}*pow(1.0-clamp(input.${TOWN_WEAR_VARYING}.x*pq.y/${f(POOL_FOOT_REACH)},0.0,1.0),2.0);`,
+    `let pf=1.0+${f(POOL_FOOT)}*pow(1.0-clamp(input.${TOWN_WEAR_VARYING}.x*${f(POOL_DEPTH_UNIT)}*pq.y/${f(POOL_FOOT_REACH)},0.0,1.0),2.0);`,
     `townGlowC=input.${TOWN_TINT_VARYING}.rgb*(pk*${f(POOL_GAIN)}*pf);townGlassC=vec3<f32>(0.0,0.0,0.0);townGlassA=1.0;alpha=pk*${f(POOL_ALPHA)};`,
   ].join("");
 }

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { finish } from "@csarkosh/engine/game/syncJobs";
 import { daylightAt } from "../../src/look.js";
 import {
-  ALWAYS_CODE, BULB_SEED, NIGHT_BASE, POOL_SEED, SIGN_NIGHT_BASE, WASH_SEED, hoursCode, isNightCode, litShare, nightCode, nightShare, poolShare, signNightCode, unitHours, UNTIL_DAWN, openShare,
+  ALWAYS_CODE, BULB_SEED, NIGHT_BASE, POOL_DEPTH_UNIT, POOL_SEED, SIGN_NIGHT_BASE, WASH_SEED, hoursCode, isNightCode, litShare, nightCode, nightShare, poolShare, signNightCode, unitHours, UNTIL_DAWN, openShare,
 } from "../../src/game/town/hours.js";
 import { emptyLampList, fillLamps, MAX_LAMPS, LAMP_REACH, type Lamp } from "../../src/game/town/lampLight.js";
 import { SURFACE_FLOATS } from "../../src/game/town/meshBuilder.js";
@@ -296,7 +296,7 @@ describe("a shop's spill", () => {
         if (seed === POOL_SEED) {
           lastPool = k;
           // The pool's depth, in metres, rides in the float a pane keeps the width of its size in: the shader lifts the pool's first metre by it.
-          expect(a.surface[v * SURFACE_FLOATS + 8] as number).toBeGreaterThan(PAST_CURB);
+          expect((a.surface[v * SURFACE_FLOATS + 8] as number) * POOL_DEPTH_UNIT).toBeGreaterThan(PAST_CURB);
         } else if (seed > 2.5 && seed < 3.5 && k < firstDark) firstDark = k;
       }
       if (lastPool < 0) continue;
