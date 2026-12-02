@@ -9,7 +9,7 @@
 import { withMat } from "../materials.js";
 import { CHAIN_SEED } from "../buildingKit.js";
 import type { Fx } from "../townSurface.js";
-import type { MeshBuilder, Rgb, Vec3 } from "../meshBuilder.js";
+import { withKnock, type MeshBuilder, type Rgb, type Vec3 } from "../meshBuilder.js";
 import type { Surface } from "../townSurface.js";
 import type { Detail, TownGround } from "../townTypes.js";
 import type { Fence } from "../../../sim/town/types.js";
@@ -112,7 +112,7 @@ export function fenceGeometry(g: TownGround, sinks: { solid: Sink; glass: Sink; 
     const k = Math.min(n - 1, Math.floor(t));
     return p[1] - ((feet[k] as number) + ((feet[k + 1] as number) - (feet[k] as number)) * (t - k));
   };
-  sinks.solid(ax, az).withShade(footShadeOf(over, FENCE_SHADE[f.kind].rise), () => fenceDrawn(g, sinks, f, detail, book, atWall));
+  sinks.solid(ax, az).withShade(footShadeOf(over, FENCE_SHADE[f.kind].rise), () => withKnock(() => fenceDrawn(g, sinks, f, detail, book, atWall)));
   withContact(sinks.shade?.(ax, az), () => fenceFoot(g, f, book, atWall, ax, az, dx, dz, len, n));
 }
 

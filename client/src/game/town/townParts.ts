@@ -66,6 +66,7 @@ import { createInsideParts, hidesTown, insidePeople, whereOf, type InsideParts }
 import { fitsInRoom, roomOf, type Inside } from "../../sim/inside/rooms.js";
 import { WALKER_KEY, createPeopleParts, type PeopleParts, type PlacedPerson } from "./peopleParts.js";
 import { newDazzle, shieldOf, stepDazzle, type DazzleSet } from "./peopleDazzle.js";
+import { coverOf, hornHolds, newHorn, stepHorn } from "./peopleHorn.js";
 import { TORCH_ANGLE } from "../hand/handLight.js";
 import { ACT_SPECS, DIVE, RUN, SHOVE_LANDS } from "./dive.js";
 import { newReact, nudgeOf, pairUp, stepReact, venueOfReason, venueOfTrade, type Nudge, type ReactPlayer, type Seen } from "./peopleReact.js";
@@ -363,6 +364,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   const heardLife = noLife();
   // Who has a torch in their face (`peopleDazzle.ts`).
   const dazzle: DazzleSet = newDazzle();
+  // Who has a car's horn sounded at them (`peopleHorn.ts`).
+  const horn = newHorn();
   // The walkers the player has stopped, each with a clock of their own (`walkerTime.ts`).
   const walkerTimes = newWalkerTimes();
   const heldWalkers: { id: number; held: boolean; still: boolean }[] = [];
@@ -419,6 +422,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
     setIndoorLife(whereNow === 0 && player !== null && player.onFoot ? indoorLife(seen, player, heardLife) : null);
     // (One with the torch in their face once too often has had enough, as one walked into once too often has: `peopleTemper.ts`. One already angry, down or running is left as they are.)
     stepDazzle(dazzle, react, seen, hand === null ? null : hand.torch, TORCH_ANGLE / 2, player, dt, whereNow !== 0, blockedNow(), hadEnough);
+    stepHorn(horn, react, temper, seen, whereNow === 0 ? knockCars : NO_POSES, player, peopleDt);
     // The walkers' own clocks (`walkerTime.ts`): one who is off their path for any of the above (moved, down, angry, dazzled, on their way back) is
     // held, and their trip waits for them; one who is held and is not being moved stands.
     if (people !== null) {
@@ -429,7 +433,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         const lit = dazzle.people.get(p.key);
         const moving = m !== undefined && (m.dur > 0 || m.dive >= 0);
         const off = m !== undefined && (m.ox !== 0 || m.oz !== 0);
-        const kept = temperState(temper, p.key) !== "calm" || (lit !== undefined && (lit.anchored || lit.weight > 0));
+        const kept = temperState(temper, p.key) !== "calm" || (lit !== undefined && (lit.anchored || lit.weight > 0)) || hornHolds(horn, p.key);
         heldWalkers.push({ id: p.key - WALKER_KEY, held: moving || off || kept, still: !moving && (off || kept) });
       }
       stepWalkerTimes(walkerTimes, heldWalkers, people.hourNow());
@@ -737,6 +741,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       people.setInside(whereNow);
       people.setNudge((key, yaw, out) => nudgeOf(react, key, yaw, out));
       people.setShield((key) => shieldOf(dazzle, key));
+      people.setCover((key) => coverOf(horn, key));
       {
         const job = walkerJob(plan, ground.anchor);
         const slice = (): void => {

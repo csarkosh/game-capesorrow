@@ -115,5 +115,8 @@ export const OWED_MAX = 6;
 /** How far the walker's feet may be from the car's wheel plane for a door to be used, metres. */
 export const DOOR_HEIGHT = 1;
 
-/** The bits of a player's input that ask to use the car and to switch its lamps. */
-export const INTERACT_BIT = 16, LAMP_BIT = 32;
+/** The bits of a player's input that ask to use the car, to switch its lamps and to sound its horn. */
+export const INTERACT_BIT = 16, LAMP_BIT = 32, HORN_BIT = 64;
+
+/** The speed over the ground (m/s) at which a car goes through a fence instead of being stopped by it (`body.ts`, `knock.ts`). */
+export const FENCE_BREAK = 7;

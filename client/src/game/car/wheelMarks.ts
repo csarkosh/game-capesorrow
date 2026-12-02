@@ -8,8 +8,12 @@
  * The weight alone presses grass, deeper the faster the car goes; the earth is torn by the driven wheels spinning (the
  * pedal to the floor in first gear), by brakes hard on, by the handbrake's locked rear wheels, and by any wheel going
  * sideways in a slide.
+ *
+ * The car's body pushes what grows aside as well: bushes, ferns and tall grass bend away from it and are pressed down
+ * under it while it is there, and stand again as it leaves (`pushBody`: three circles along the body, where the
+ * renderer takes them). What the wheels ran over stays down by their marks.
  */
-import { wheelPoints } from "../../sim/car/body.js";
+import { CAR_CIRCLES, wheelPoints } from "../../sim/car/body.js";
 import { surfaceAt } from "../../sim/car/surface.js";
 import { OPEN, TRACKS, type Car, type Surface } from "../../sim/car/types.js";
 
@@ -24,8 +28,21 @@ export const MARKS_FROM = 0.3, SPIN_UNDER = 14, BRAKE_TEARS_FROM = 3;
 /** Further than this between two frames (m) a wheel was put somewhere, not driven: no mark joins the two places. */
 export const MARK_JUMP = 4;
 
-/** What stamps the marks: the engine's, or a test's. */
-export type MarkSink = { stamp(x0: number, z0: number, x1: number, z1: number, half: number, pressed: number, torn: number): void };
+/** How far from each of the body's three circles a plant is pushed (m), and how far the top of one right under it is pushed aside (m). */
+export const BODY_PUSH_REACH = 1.5, BODY_PUSH = 0.85;
+/** The circles of the body that push, a car. */
+export const BODY_PUSHERS = CAR_CIRCLES.length;
+
+/**
+ * What stamps the marks: the engine's, or a test's. `push` sets one of the renderer's circles that push what grows aside (its place,
+ * its reach and how far it pushes, metres) and `pushNone` takes them all away; a renderer that keeps marks and no such circles has neither.
+ */
+export type MarkSink = {
+  stamp(x0: number, z0: number, x1: number, z1: number, half: number, pressed: number, torn: number): void;
+  push?(index: number, x: number, z: number, radius: number, strength: number): void;
+  pushNone?(): void;
+  readonly pushers?: number;
+};
 
 /** What of a car the marks are worked out from. */
 export type MarkCar = Pick<Car, "x" | "z" | "hx" | "hz" | "speed" | "slip" | "gear"> & { readonly controls: Pick<Car["controls"], "throttle" | "handbrake" | "boost"> };
@@ -77,4 +94,18 @@ export function stampWheels(sink: MarkSink, seed: number, car: MarkCar, trail: W
   }
   trail.at.set(NOW);
   trail.seen = true;
+}
+
+/**
+ * Sets the circles `car`'s body pushes what grows aside with: three along its length, the `nth` car drawn taking the `nth` three of
+ * the renderer's. A car past the renderer's count is left out. The caller takes every circle away first (`pushNone`) each frame.
+ */
+export function pushBody(sink: MarkSink, nth: number, car: Pick<MarkCar, "x" | "z" | "hx" | "hz">): void {
+  if (sink.push === undefined) return;
+  const first = nth * BODY_PUSHERS;
+  if (nth < 0 || first + BODY_PUSHERS > (sink.pushers ?? 0)) return;
+  for (let i = 0; i < BODY_PUSHERS; i++) {
+    const along = CAR_CIRCLES[i] as number;
+    sink.push(first + i, car.x + car.hx * along, car.z + car.hz * along, BODY_PUSH_REACH, BODY_PUSH);
+  }
 }

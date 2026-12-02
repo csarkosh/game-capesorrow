@@ -22,10 +22,11 @@ import { waterLevelAt } from "@csarkosh/engine/sim/waters";
 import { constrainRails } from "../town/decks.js";
 import { constrainTrestle } from "../town/railDeck.js";
 import { constrainCircle } from "../town/solid.js";
+import { constrainFences, insideFences } from "../town/propSolid.js";
 import { knockCar } from "./knock.js";
 import { stepCar } from "./step.js";
 import { surfaceAt } from "./surface.js";
-import { AXLE_FRONT, AXLE_REAR, CAR_HEIGHT, CLIMB_MAX, GRIP, ROLL, SOFT, TRACK, TRACTION, WADE, WHEELBASE } from "./tuning.js";
+import { AXLE_FRONT, AXLE_REAR, CAR_HEIGHT, CLIMB_MAX, FENCE_BREAK, GRIP, ROLL, SOFT, TRACK, TRACTION, WADE, WHEELBASE } from "./tuning.js";
 import type { Car, CarControls, CarEnv } from "./types.js";
 
 const abs = Math.abs;
@@ -166,7 +167,7 @@ function pushBox(world: CarWorld, b: Aabb, roof: number): boolean {
 }
 
 /** Runs the circle at `POS` through everything that keeps it out. Returns whether it moved. */
-function settleCircle(world: CarWorld, seed: number, roof: number): boolean {
+function settleCircle(world: CarWorld, seed: number, roof: number, breaking: boolean): boolean {
   let moved = constrainCircle(seed, POS, VEL, CAR_RADIUS, true);
   LOW.x = POS.x - CAR_RADIUS;
   LOW.y = POS.y - PLAYER_HALF.y - 1;
@@ -180,6 +181,7 @@ function settleCircle(world: CarWorld, seed: number, roof: number): boolean {
   }
   if (constrainRails(seed, POS, VEL, CAR_RADIUS)) moved = true;
   if (constrainTrestle(seed, POS, VEL, undefined, CAR_RADIUS)) moved = true;
+  if (!breaking && constrainFences(seed, POS, VEL, CAR_RADIUS)) moved = true;
   return moved;
 }
 
@@ -204,6 +206,14 @@ export function driveCar(world: CarWorld, car: Car, controls: CarControls): void
   const startHz = car.hz;
   const startSteer = car.steer;
   const startDepth = deepestWheel(world, car);
+  // A fence is no wall to a car that goes through it: one fast enough, or one of whose circles already stands in a panel where the tick begins (it broke
+  // in, and is let out whatever its speed). A car held by a fence has no circle in it, so it stays held; a corner of its body past its circles can lie
+  // across a fence's end, as it can across any wall's.
+  let breaking = car.speed * car.speed + car.slip * car.slip >= FENCE_BREAK * FENCE_BREAK;
+  for (let i = 0; i < 3 && !breaking; i++) {
+    const along = CAR_CIRCLES[i] as number;
+    breaking = insideFences(seed, startX + startHx * along, startZ + startHz * along, CAR_RADIUS);
+  }
   const env = carEnv(world, car);
   stepCar(car, controls, env);
 
@@ -228,7 +238,7 @@ export function driveCar(world: CarWorld, car: Car, controls: CarControls): void
       // A hull's centre stands the player's half height over its feet.
       POS.y = feet + PLAYER_HALF.y;
       POS.z = cz;
-      if (settleCircle(world, seed, roof)) {
+      if (settleCircle(world, seed, roof, breaking)) {
         car.x += POS.x - cx;
         car.z += POS.z - cz;
         moved = true;

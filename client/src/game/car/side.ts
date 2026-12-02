@@ -12,7 +12,7 @@ import { KNOCK_FROM, touching } from "../../sim/car/knock.js";
 import { surfaceAt } from "../../sim/car/surface.js";
 import { knockablesFor } from "../../sim/town/knockables.js";
 import { boardSeat, slowForDoors } from "../../sim/car/seats.js";
-import { IDLE_RPM, INTERACT_BIT, LAMP_BIT } from "../../sim/car/tuning.js";
+import { HORN_BIT, IDLE_RPM, INTERACT_BIT, LAMP_BIT } from "../../sim/car/tuning.js";
 import { SEATED, FOOT, type Car, type Ride, type Surface } from "../../sim/car/types.js";
 import type { WalkState, WalkWorld, Walker } from "../../sim.js";
 import { HEARD_WITHIN, earshot, thudStrength, type CarMark } from "./carSound.js";
@@ -36,6 +36,7 @@ import { SWAY_GROUND } from "./bodySway.js";
 import { DRIVE_HELD } from "./driveButtons.js";
 import type { GaugeFeed } from "./gauges.js";
 import { VIEW_SEEN } from "./viewKeys.js";
+import { HORN_HELD, createHornKey, type HornKeyTarget } from "./hornKey.js";
 
 type CapeSide = SessionSide<WalkWorld, WalkState, Walker, WalkRenderer, WalkHost, WalkClient>;
 type CapeHost = SessionHost<WalkWorld, WalkRenderer, AmbientAudio & GameSoundApi, WalkHud>;
@@ -168,7 +169,7 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
   const lifeCaption = newLifeCaption();
   let lifeAt = -1;
   const feed = { speed: 0, throttle: 0, surface: 0 as Surface, distance: 0, driven: false, slip: 0, rpm: IDLE_RPM, boost: false };
-  const gaugeFeed: GaugeFeed = { rpm: IDLE_RPM, gear: 1, speed: 0 };
+  const gaugeFeed: GaugeFeed = { rpm: IDLE_RPM, gear: 1, speed: 0, boost: false };
   const now_: CarMark = { tick: 0, x: 0, z: 0, speed: 0 };
   // The things that give way (`sim/town/knockables.ts`) that some car's body touched at the last frame, and at this one: one newly touched by a moving car is a hit, and is heard.
   let touched = new Set<number>();
@@ -178,6 +179,8 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
   const undoTorchKey = createTorchKey(typeof window === "undefined" ? null : (window as unknown as TorchKeyTarget), () => typeof document !== "undefined" && document.pointerLockElement !== null, () => onFootNow);
   // G flips the watch (`../hand/watchKey.ts`); M stays the engine's mute.
   const undoWatchKeys = createWatchKey(typeof window === "undefined" ? null : (window as unknown as WatchKeyTarget), () => typeof document !== "undefined" && document.pointerLockElement !== null);
+  // H sounds the horn while it is held (`hornKey.ts`); the command carries it only for the seated driver.
+  const hornKey = createHornKey(typeof window === "undefined" ? null : (window as unknown as HornKeyTarget), () => typeof document !== "undefined" && document.pointerLockElement !== null);
   const forget = (): void => {
     touched.clear();
     marks.clear();
@@ -198,6 +201,8 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
     const list = state.cars;
     let nearest: Car | null = null;
     let best = HEARD_WITHIN;
+    // The nearest car whose horn sounds, and how far: the local driver's own is beside them.
+    let hornAt = HEARD_WITHIN;
     // The town's knockables are read only where there is a car to touch them.
     const knockables = list.length === 0 ? null : knockablesFor(world === undefined ? state.rngSeed : world.forest.seed);
     touchedNow.clear();
@@ -218,6 +223,10 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
           best = d;
           nearest = c;
         }
+      }
+      if (self !== undefined && c.controls.horn) {
+        const d = self.ride.phase === SEATED && self.ride.car === c.id ? 0 : Math.hypot(c.x - self.pos.x, c.z - self.pos.z);
+        if (d < hornAt) hornAt = d;
       }
       const m = marks.get(c.id);
       if (m === undefined) {
@@ -264,6 +273,7 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       voice.distance = best;
       voiceOn = true;
     }
+    audio.horn(hornAt < HEARD_WITHIN ? earshot(hornAt) : 0);
     const phase = self === undefined ? -1 : self.ride.phase;
     if (lastPhase >= 0 && phase >= 0 && (phase === FOOT) !== (lastPhase === FOOT)) audio.door();
     lastPhase = phase;
@@ -296,6 +306,8 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       forget();
       undoTorchKey();
       undoWatchKeys();
+      hornKey.dispose();
+      HORN_HELD.button = false;
       resetHand();
       resetWatch();
       host.ambient.car(null);
@@ -310,6 +322,8 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       // A touch driver's pedal and handbrake buttons (`driveButtons.ts`) are the keyboard's Shift and Space.
       if (DRIVE_HELD.pedal) out.buttons |= MoveButton.Sprint;
       if (DRIVE_HELD.handbrake) out.buttons |= MoveButton.Jump;
+      // The horn is the seated driver's, from H or the HUD's button (`hornKey.ts`, `hud.ts`).
+      if (me !== undefined && me.ride.phase === SEATED && me.ride.seat === 0 && (hornKey.held() || HORN_HELD.button)) out.buttons |= HORN_BIT;
       return out;
     },
     afterSync(world, state, localId, self, cmd) {
@@ -340,8 +354,11 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
         gaugeFeed.rpm = driven.rpm;
         gaugeFeed.gear = driven.gear;
         gaugeFeed.speed = driven.speed;
+        gaugeFeed.boost = driven.controls.boost && driven.controls.throttle > 0;
       }
       host.hud.setDrive(driven === undefined ? null : gaugeFeed, VIEW_SEEN.cine, host.touchStart);
+      // The horn's control, while the local player drives; lit while their car's horn sounds.
+      host.hud.setHorn(driven !== undefined, host.touchStart, driven?.controls.horn === true);
       // The arms' sway follows the bob's scale and holds still while the game is paused: the scale is seen as the engine sets it on the renderer, and the pause is the controls being let go.
       SWAY_INPUT.paused = !host.input.engaged;
       const renderer = host.renderer as { setBobScale?: (scale: number) => void } | undefined;

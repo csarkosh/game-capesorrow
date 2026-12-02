@@ -15,9 +15,9 @@ const gravel = ground(1);
 const tracks = ground(2);
 const open = ground(3);
 /** The pedal to the floor. */
-const floored: CarControls = { throttle: 1, turn: 0, handbrake: false, boost: true };
-const none: CarControls = { throttle: 0, turn: 0, handbrake: false, boost: false };
-const full: CarControls = { throttle: 1, turn: 0, handbrake: false, boost: false };
+const floored: CarControls = { throttle: 1, turn: 0, handbrake: false, boost: true, horn: false };
+const none: CarControls = { throttle: 0, turn: 0, handbrake: false, boost: false, horn: false };
+const full: CarControls = { throttle: 1, turn: 0, handbrake: false, boost: false, horn: false };
 
 function car(): Car {
   return {
@@ -168,13 +168,13 @@ describe("the drivetrain in the step", () => {
   }, timeLimit(30_000));
 
   it("pulls away on a part throttle", () => {
-    const light: CarControls = { throttle: 0.3, turn: 0, handbrake: false, boost: false };
+    const light: CarControls = { throttle: 0.3, turn: 0, handbrake: false, boost: false, horn: false };
     expect(secondsTo(10, light, flat)).toBeLessThan(30);
   }, timeLimit(30_000));
 
   it("shows reverse and its engine's turning while it backs, and first gear again when driven forward", () => {
     const c = car();
-    for (let i = 0; i < 60; i++) stepCar(c, { throttle: -1, turn: 0, handbrake: false, boost: false }, flat);
+    for (let i = 0; i < 60; i++) stepCar(c, { throttle: -1, turn: 0, handbrake: false, boost: false, horn: false }, flat);
     expect(c.gear).toBe(0);
     expect(c.rpm).toBeGreaterThan(IDLE_RPM);
     for (let i = 0; i < 120; i++) stepCar(c, full, flat);
@@ -202,7 +202,7 @@ describe("stepCar", () => {
       const c = car();
       c.speed = 30;
       c.gear = 3;
-      const brake: CarControls = { throttle: -1, turn: 0, handbrake: false, boost: false };
+      const brake: CarControls = { throttle: -1, turn: 0, handbrake: false, boost: false, horn: false };
       while (c.speed > 0.5) stepCar(c, brake, env);
       for (let i = 0; i < 120; i++) stepCar(c, none, env);
       expect(c.speed).toBe(0);
@@ -223,7 +223,7 @@ describe("stepCar", () => {
 
   it("reverses to 6 m/s and no faster", () => {
     const c = car();
-    const back: CarControls = { throttle: -1, turn: 0, handbrake: false, boost: false };
+    const back: CarControls = { throttle: -1, turn: 0, handbrake: false, boost: false, horn: false };
     for (let i = 0; i < 20 * 60; i++) stepCar(c, back, flat);
     expect(c.speed).toBeCloseTo(-6, 1);
     expect(c.speed).toBeGreaterThanOrEqual(-6);
@@ -231,7 +231,7 @@ describe("stepCar", () => {
 
   it("turns right with a positive turn, in a circle of about 4.3 m at a crawl", () => {
     const c = car();
-    const lock: CarControls = { throttle: 0, turn: 1, handbrake: false, boost: false };
+    const lock: CarControls = { throttle: 0, turn: 1, handbrake: false, boost: false, horn: false };
     c.speed = 2;
     let minX = 0, maxX = 0, minZ = 0, maxZ = 0;
     let hxAfterFirstSecond = 0;
@@ -253,7 +253,7 @@ describe("stepCar", () => {
   it("keeps its heading a unit vector", () => {
     const c = car();
     for (let i = 0; i < 20 * 60; i++) {
-      stepCar(c, { throttle: 1, turn: i % 200 < 100 ? 1 : -1, handbrake: i % 300 > 250, boost: false }, flat);
+      stepCar(c, { throttle: 1, turn: i % 200 < 100 ? 1 : -1, handbrake: i % 300 > 250, boost: false, horn: false }, flat);
     }
     expect(Math.abs(c.hx * c.hx + c.hz * c.hz - 1)).toBeLessThan(1e-12);
   }, timeLimit(30_000));
@@ -262,7 +262,7 @@ describe("stepCar", () => {
     const run = (env: CarEnv): Car => {
       const c = car();
       c.speed = 18;
-      for (let i = 0; i < 60; i++) stepCar(c, { throttle: 1, turn: 1, handbrake: false, boost: false }, env);
+      for (let i = 0; i < 60; i++) stepCar(c, { throttle: 1, turn: 1, handbrake: false, boost: false, horn: false }, env);
       return c;
     };
     const onGravel = run(gravel);
@@ -274,7 +274,7 @@ describe("stepCar", () => {
     const runOnce = (): Car => {
       const c = car();
       for (let i = 0; i < 1000; i++) {
-        stepCar(c, { throttle: i % 400 < 300 ? 1 : -1, turn: i % 170 < 85 ? 0.7 : -0.3, handbrake: i % 500 > 450, boost: false }, i % 2 ? flat : gravel);
+        stepCar(c, { throttle: i % 400 < 300 ? 1 : -1, turn: i % 170 < 85 ? 0.7 : -0.3, handbrake: i % 500 > 450, boost: false, horn: false }, i % 2 ? flat : gravel);
       }
       return c;
     };
@@ -292,14 +292,14 @@ describe("stepCar", () => {
 
   it("records the controls it took", () => {
     const c = car();
-    const taken: CarControls = { throttle: 0.5, turn: -0.5, handbrake: true, boost: false };
+    const taken: CarControls = { throttle: 0.5, turn: -0.5, handbrake: true, boost: false, horn: false };
     stepCar(c, taken, flat);
     expect(c.controls).toEqual(taken);
   }, timeLimit(30_000));
 
   it("does not hold a reversing car at rest on a steep slope", () => {
     const steep = { ...flat, slope: 0.5 };
-    for (const controls of [{ throttle: 1, turn: 0, handbrake: false, boost: false }, { throttle: 0, turn: 0, handbrake: true, boost: false }]) {
+    for (const controls of [{ throttle: 1, turn: 0, handbrake: false, boost: false, horn: false }, { throttle: 0, turn: 0, handbrake: true, boost: false, horn: false }]) {
       const c = car();
       c.speed = -5;
       stepCar(c, controls, steep);
@@ -314,7 +314,7 @@ describe("stepCar", () => {
       const c = car();
       c.speed = 25;
       c.gear = 2;
-      for (let i = 0; i < 60; i++) stepCar(c, { throttle: 1, turn, handbrake: false, boost: false }, flat);
+      for (let i = 0; i < 60; i++) stepCar(c, { throttle: 1, turn, handbrake: false, boost: false, horn: false }, flat);
       return c;
     };
     expect(slide(1).slip).toBeLessThan(-0.5);
@@ -329,7 +329,7 @@ describe("stepCar", () => {
     const c = car();
     c.speed = 10;
     for (let i = 0; i < 180; i++) {
-      stepCar(c, { throttle: holding(c, 10), turn: 0.4, handbrake: false, boost: false }, flat);
+      stepCar(c, { throttle: holding(c, 10), turn: 0.4, handbrake: false, boost: false, horn: false }, flat);
       expect(Math.abs(angle(c))).toBeLessThan(4);
     }
     expect(c.speed).toBeGreaterThan(9.7);
@@ -343,7 +343,7 @@ describe("stepCar", () => {
       c.gear = 2;
       let earlier = 0;
       for (let i = 0; i < 6 * 60; i++) {
-        stepCar(c, { throttle: holding(c, v), turn: 1, handbrake: false, boost: false }, env);
+        stepCar(c, { throttle: holding(c, v), turn: 1, handbrake: false, boost: false, horn: false }, env);
         if (i === 5 * 60) earlier = c.yaw;
       }
       const over = Math.hypot(c.speed, c.slip);
@@ -378,8 +378,8 @@ describe("stepCar", () => {
       plain.speed = 15;
       plain.gear = 2;
       for (let i = 0; i < 42; i++) {
-        stepCar(c, { throttle: 0, turn: 1, handbrake: true, boost: false }, env);
-        stepCar(plain, { throttle: 0, turn: 1, handbrake: false, boost: false }, env);
+        stepCar(c, { throttle: 0, turn: 1, handbrake: true, boost: false, horn: false }, env);
+        stepCar(plain, { throttle: 0, turn: 1, handbrake: false, boost: false, horn: false }, env);
       }
       // Sideways already where the plain turn is not.
       expect(angle(c)).toBeGreaterThan(angle(plain) + 5);
@@ -405,7 +405,7 @@ describe("stepCar", () => {
       const c = car();
       c.speed = 15;
       c.gear = 2;
-      for (let i = 0; i < 90; i++) stepCar(c, { throttle: 0, turn: 1, handbrake: true, boost: false }, env);
+      for (let i = 0; i < 90; i++) stepCar(c, { throttle: 0, turn: 1, handbrake: true, boost: false, horn: false }, env);
       for (let i = 0; i < 180; i++) stepCar(c, none, env);
       // It began heading +z.
       expect(c.hz).toBeLessThan(-0.5);
@@ -419,7 +419,7 @@ describe("stepCar", () => {
       c.gear = boost ? 1 : 2;
       const angles: number[] = [];
       for (let i = 1; i <= 180; i++) {
-        stepCar(c, { throttle: 1, turn: 1, handbrake: false, boost }, env);
+        stepCar(c, { throttle: 1, turn: 1, handbrake: false, boost, horn: false }, env);
         if (i % 60 === 0) angles.push(angle(c));
       }
       return angles;
@@ -438,7 +438,7 @@ describe("stepCar", () => {
       const c = car();
       c.speed = 25;
       c.gear = 2;
-      for (let i = 0; i < 60; i++) stepCar(c, { throttle: brake ? -1 : 0, turn: 1, handbrake: false, boost: false }, flat);
+      for (let i = 0; i < 60; i++) stepCar(c, { throttle: brake ? -1 : 0, turn: 1, handbrake: false, boost: false, horn: false }, flat);
       expect(Math.abs(angle(c))).toBeLessThan(6);
       return Math.atan2(c.hx, c.hz);
     };
@@ -447,9 +447,9 @@ describe("stepCar", () => {
     const c = car();
     c.speed = 25;
     c.gear = 2;
-    for (let i = 0; i < 30; i++) stepCar(c, { throttle: -1, turn: 1, handbrake: false, boost: false }, flat);
+    for (let i = 0; i < 30; i++) stepCar(c, { throttle: -1, turn: 1, handbrake: false, boost: false, horn: false }, flat);
     const locked = c.yaw;
-    for (let i = 0; i < 30; i++) stepCar(c, { throttle: 0, turn: 1, handbrake: false, boost: false }, flat);
+    for (let i = 0; i < 30; i++) stepCar(c, { throttle: 0, turn: 1, handbrake: false, boost: false, horn: false }, flat);
     expect(c.yaw).toBeGreaterThan(locked * 1.3);
   }, timeLimit(30_000));
 
@@ -464,7 +464,7 @@ describe("stepCar", () => {
       const c = car();
       c.speed = 15;
       c.gear = 2;
-      for (let i = 0; i < 180; i++) stepCar(c, { throttle: holding(c, 15), turn: 0, handbrake: false, boost: false }, env);
+      for (let i = 0; i < 180; i++) stepCar(c, { throttle: holding(c, 15), turn: 0, handbrake: false, boost: false, horn: false }, env);
       return c;
     };
     const pulled = drift(split);
@@ -510,7 +510,7 @@ describe("stepCar", () => {
       c.gear = 2;
       let before = energy(c);
       for (let i = 0; i < 240; i++) {
-        stepCar(c, { throttle: 0, turn: i < 60 ? 1 : -1, handbrake: i % 90 < 45, boost: false }, env);
+        stepCar(c, { throttle: 0, turn: i < 60 ? 1 : -1, handbrake: i % 90 < 45, boost: false, horn: false }, env);
         const now = energy(c);
         expect(now).toBeLessThanOrEqual(before + 1e-9);
         before = now;
@@ -526,8 +526,8 @@ describe("stepCar", () => {
     sliding.speed = 16;
     sliding.slip = -12;
     for (let i = 0; i < 12; i++) {
-      stepCar(straight, { throttle: 0, turn: 1, handbrake: true, boost: false }, { ...flat, grip: 0, front: 0, rear: 0 });
-      stepCar(sliding, { throttle: 0, turn: 1, handbrake: true, boost: false }, { ...flat, grip: 0, front: 0, rear: 0 });
+      stepCar(straight, { throttle: 0, turn: 1, handbrake: true, boost: false, horn: false }, { ...flat, grip: 0, front: 0, rear: 0 });
+      stepCar(sliding, { throttle: 0, turn: 1, handbrake: true, boost: false, horn: false }, { ...flat, grip: 0, front: 0, rear: 0 });
     }
     // At 16 m/s along the heading alone the lock would be 0.27; at 20 over the ground it is 0.21.
     expect(Math.abs(sliding.steer - straight.steer)).toBeLessThan(0.02);
@@ -536,7 +536,7 @@ describe("stepCar", () => {
 
   it("backs with the nose swinging away from the lock", () => {
     const c = car();
-    for (let i = 0; i < 120; i++) stepCar(c, { throttle: -1, turn: 1, handbrake: false, boost: false }, flat);
+    for (let i = 0; i < 120; i++) stepCar(c, { throttle: -1, turn: 1, handbrake: false, boost: false, horn: false }, flat);
     expect(c.speed).toBeLessThan(0);
     expect(c.hx).toBeLessThan(0);
   }, timeLimit(30_000));

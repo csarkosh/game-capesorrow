@@ -8,6 +8,7 @@
  * - `GREETINGS`: to the detective, in passing, by the time of day; `GREET_ANY` at any hour.
  * - `CHATTER`: between two who stand or walk together, by the kind of place they are at. Overheard, and no part of any case. Never from
  *   inside a building to a player in the street: what the street gets of a room is its murmur, and `LIFE_CAPTIONS` says what that is.
+ * - `HONKED`: to a driver who sounds the horn from close in front of the car, from the people it is pointed at.
  * - What one who has been pushed too far says (`town/peopleTemper.ts`): `TACKLED` as they are knocked down, `FLEEING` as they run from the
  *   detective, `STANDING` as they stand their ground, `SHOVING` as they push the detective off, `FED_UP` when they have been walked into once
  *   too often, `FRIEND_ANGRY` from the one they are with, and `STAFF_ANGRY` from whoever works there, who wants the detective out.
@@ -156,6 +157,20 @@ export const FED_UP: readonly string[] = [
   "Do that again and see what happens.",
   "All right, that's it.",
   "What is your problem?!",
+];
+
+/** To a driver who sounds the horn at them from close in front of the car. */
+export const HONKED: readonly string[] = [
+  "Hey! Lay off the horn!",
+  "My ears! Are you out of your mind?!",
+  "I heard you the first time!",
+  "Do you mind?!",
+  "Quit leaning on that thing!",
+  "Was that really necessary?!",
+  "Keep your hand off the horn, pal!",
+  "That's loud! What is wrong with you?!",
+  "Take it easy on the horn!",
+  "Honk at me again. See what happens.",
 ];
 
 export const FRIEND_ANGRY: readonly string[] = [

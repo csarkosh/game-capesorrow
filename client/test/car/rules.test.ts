@@ -13,7 +13,7 @@ import { SEAT_HEIGHT, doorNear, doorPlace, seatFor, seatPlace } from "../../src/
 import { carStart, groundCar, newCar } from "../../src/sim/car/start.js";
 import { surfaceAt } from "../../src/sim/car/surface.js";
 import {
-  CAR_LENGTH, CAR_WIDTH, DOOR_REACH, ENGINE_BRAKE, ENTER_TICKS, INTERACT_BIT, LAMP_BIT, LEAVE_SPEED, LEAVE_TICKS, OWED_MAX, REAR_SHARE, ROLL, TRACTION, WADE,
+  CAR_LENGTH, CAR_WIDTH, DOOR_REACH, ENGINE_BRAKE, ENTER_TICKS, HORN_BIT, INTERACT_BIT, LAMP_BIT, LEAVE_SPEED, LEAVE_TICKS, OWED_MAX, REAR_SHARE, ROLL, TRACTION, WADE,
 } from "../../src/sim/car/tuning.js";
 import { ENTERING, FOOT, LEAVING, PAVED, SEATED, type Car } from "../../src/sim/car/types.js";
 import { HULL_RADIUS } from "../../src/sim/town/hull.js";
@@ -60,7 +60,7 @@ function onHighway(car: Car): void {
 
 /** Another car, at rest, `lateral` metres to the right of `car` (a negative one to its left). */
 function parkedBeside(car: Car, id: number, lateral: number): Car {
-  const other: Car = { ...car, id, x: car.x + car.hz * lateral, z: car.z - car.hx * lateral, controls: { throttle: 0, turn: 0, handbrake: false, boost: false }, seats: [0, 0, 0, 0] };
+  const other: Car = { ...car, id, x: car.x + car.hz * lateral, z: car.z - car.hx * lateral, controls: { throttle: 0, turn: 0, handbrake: false, boost: false, horn: false }, seats: [0, 0, 0, 0] };
   groundCar(world.ground, other);
   world.state.cars.push(other);
   return other;
@@ -491,6 +491,21 @@ describe("riding", () => {
     }
   }, timeLimit(60_000));
 
+  it("sounds the horn while the driver's command carries the horn bit, and moves nothing for it", () => {
+    const car = reset();
+    onHighway(car);
+    const p = getIn(car, 0);
+    tickWith(10, p, { moveZ: 1 });
+    expect(car.controls.horn).toBe(false);
+    tickWith(1, p, { moveZ: 1, buttons: HORN_BIT });
+    expect(car.controls.horn).toBe(true);
+    // The same drive with and without it: the horn changes no number of the car's.
+    const speed = car.speed;
+    tickWith(1, p, { moveZ: 1 });
+    expect(car.controls.horn).toBe(false);
+    expect(car.speed).toBeGreaterThan(speed);
+  }, timeLimit(60_000));
+
   it("repeats the last controls on a tick with no command", () => {
     const car = reset();
     onHighway(car);
@@ -683,7 +698,7 @@ describe("putting the car back", () => {
     const at = carStart(seed);
     expect([car.x, car.z, car.hx, car.hz]).toEqual([at.x, at.z, at.hx, at.hz]);
     expect([car.speed, car.slip, car.steer, car.lights, car.seats]).toEqual([0, 0, 0, false, [0, 0, 0, 0]]);
-    expect(car.controls).toEqual({ throttle: 0, turn: 0, handbrake: false, boost: false });
+    expect(car.controls).toEqual({ throttle: 0, turn: 0, handbrake: false, boost: false, horn: false });
     expect(car.y).toBeCloseTo(newCar(seed, 1).y, 9);
     for (const p of [driver, passenger]) {
       expect(p.ride).toEqual(newRide());

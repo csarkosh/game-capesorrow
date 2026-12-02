@@ -188,7 +188,7 @@ function shoveOff(push: PlayerPush, x: number, z: number, seconds: number): void
 }
 
 /** Makes a person angry at the player, to stand their ground: from now, held where they are. */
-function anger(set: TemperSet, react: ReactSet, p: Seen, why: Temper["why"], table: readonly string[] | null): void {
+export function anger(set: TemperSet, react: ReactSet, p: Seen, why: Temper["why"], table: readonly string[] | null): void {
   const t = temperOf(set, p.key);
   // (In the water, scared or running from a car: nobody turns angry then.)
   if (t.state === "overboard" || t.state === "scared" || t.state === "diving") return;

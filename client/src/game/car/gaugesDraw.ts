@@ -7,7 +7,7 @@
  * Its look is the dash unit's (`mapCss.ts`): a dark bezel, pale numbers, and the orange of a 1980 dash's needles.
  */
 import {
-  DIAL_R, DIAL_Y, PANEL_H, PANEL_W, RED_SHARE, SPEED_X, TACH_MOST, TACH_X, dialPoint, eased, gaugeLayout, gearShown, rpmShare, speedMarks,
+  DIAL_R, DIAL_Y, PANEL_H, PANEL_W, RED_SHARE, SELECTOR, SPEED_X, TACH_MOST, TACH_X, dialPoint, eased, gaugeLayout, gearShown, rpmShare, speedMarks,
   speedShare, type GaugeFeed,
 } from "./gauges.js";
 import type { SpeedUnit } from "../units.js";
@@ -18,7 +18,7 @@ const NEEDLE = "#f08a24", RED = "#d2382c", HUB = "#2a2c30";
 const FONT = "ui-monospace, Menlo, monospace";
 
 /** Where the selector's letters stand in the panel's frame, and the gear's number over them. */
-const LETTERS: readonly (readonly [string, number])[] = [["P", 196], ["R", 212], ["N", 228], ["D", 244]];
+const LETTERS: readonly (readonly [string, number])[] = SELECTOR.map((letter, i) => [letter, 220 + (i - (SELECTOR.length - 1) / 2) * 16] as const);
 const LETTER_Y = 124, GEAR_X = 220, GEAR_Y = 84;
 /** Seconds the panel takes to come and go, and the needles' time constant. */
 const FADE = 0.25, NEEDLE_TAU = 0.08;
@@ -200,7 +200,7 @@ export function createGauges(container: HTMLElement, unit: SpeedUnit): Gauges {
       needle(ctx, TACH_X, rpm);
       needle(ctx, SPEED_X, speed);
       if (feed !== null) {
-        const gear = gearShown(feed.gear);
+        const gear = gearShown(feed.gear, feed.boost);
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillStyle = NUMBER;

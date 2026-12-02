@@ -21,9 +21,9 @@ const world: CarWorld = worldFor(seed);
 const plan = planFor(seed);
 const { anchor } = siteFor(seed);
 
-const none: CarControls = { throttle: 0, turn: 0, handbrake: false, boost: false };
-const full: CarControls = { throttle: 1, turn: 0, handbrake: false, boost: false };
-const back: CarControls = { throttle: -1, turn: 0, handbrake: false, boost: false };
+const none: CarControls = { throttle: 0, turn: 0, handbrake: false, boost: false, horn: false };
+const full: CarControls = { throttle: 1, turn: 0, handbrake: false, boost: false, horn: false };
+const back: CarControls = { throttle: -1, turn: 0, handbrake: false, boost: false, horn: false };
 
 /** A car at (x, z) heading (hx, hz), on the ground there. */
 function carAt(x: number, z: number, hx: number, hz: number, speed = 0): Car {
@@ -589,7 +589,7 @@ describe("the car on the ground, the rails and the water", () => {
       const c = carAt(bx, bz, -dz * side, dx * side, 8);
       expect(Math.abs(slopeAt(c))).toBeLessThanOrEqual(CLIMB_MAX);
       for (let i = 0; i < 60 * 8; i++) {
-        driveCar(world, c, { throttle: 1, turn: side, handbrake: false, boost: false });
+        driveCar(world, c, { throttle: 1, turn: side, handbrake: false, boost: false, horn: false });
         expect(Math.abs(slopeAt(c)), `side ${side} tick ${i}`).toBeLessThanOrEqual(CLIMB_MAX + 1e-9);
         expect(wettestWheel(c)).toBeLessThanOrEqual(WADE);
       }
@@ -619,7 +619,7 @@ describe("the car on the ground, the rails and the water", () => {
           // Downhill is to the right when the ground falls along (hz, -hx), that is when `across` is negative.
           const turn = across < 0 ? 1 : -1;
           for (let i = 0; i < 60 * 6; i++) {
-            driveCar(world, c, { throttle: 1, turn, handbrake: false, boost: false });
+            driveCar(world, c, { throttle: 1, turn, handbrake: false, boost: false, horn: false });
             expect(Math.abs(slopeAt(c)), `at ${ix},${iz} tick ${i}`).toBeLessThanOrEqual(CLIMB_MAX + 1e-9);
           }
           break;
@@ -704,7 +704,7 @@ describe("the car on the ground, the rails and the water", () => {
       const c = carAt(anchor.x + st.a.x + 5, anchor.z + st.a.z + 5, 1, 0, 3);
       const other = carAt(anchor.x - 100, 30, 0, 1, 10);
       for (let i = 0; i < 60 * 20; i++) {
-        driveCar(world, c, { throttle: 1, turn: Math.sin(i / 40), handbrake: i % 300 > 280, boost: false });
+        driveCar(world, c, { throttle: 1, turn: Math.sin(i / 40), handbrake: i % 300 > 280, boost: false, horn: false });
         if (withOther) driveCar(world, other, i % 90 < 45 ? full : back);
       }
       return c;
@@ -752,7 +752,7 @@ describe("the car on the ground, the rails and the water", () => {
     const c = carAt(start.x, start.z, start.dx, start.dz);
     let most = 0;
     for (let i = 0; i < 60 * 12; i++) {
-      driveCar(world, c, { throttle: 1, turn: 0, handbrake: false, boost: true });
+      driveCar(world, c, { throttle: 1, turn: 0, handbrake: false, boost: true, horn: false });
       most = Math.max(most, c.speed);
       if (most > 20) break;
     }

@@ -16,11 +16,11 @@ const open = ground(3);
 function car(speed = 0, gear = 1): Car {
   return {
     id: 1, x: 0, y: 0, z: 0, hx: 0, hz: 1, speed, slip: 0, steer: 0, yaw: 0, gear, rpm: IDLE_RPM, shift: 0,
-    controls: { throttle: 0, turn: 0, handbrake: false, boost: false }, lights: false, owed: 0, seats: [0, 0, 0, 0],
+    controls: { throttle: 0, turn: 0, handbrake: false, boost: false, horn: false }, lights: false, owed: 0, seats: [0, 0, 0, 0],
   };
 }
 function pedal(throttle: number, boost: boolean): CarControls {
-  return { throttle, turn: 0, handbrake: false, boost };
+  return { throttle, turn: 0, handbrake: false, boost, horn: false };
 }
 function pull(c: Car, controls: CarControls, env: CarEnv): Pull {
   const out: Pull = { accel: 0, rpm: 0, spin: 0 };

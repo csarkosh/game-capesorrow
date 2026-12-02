@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import {
-  dashBox, dialPoint, eased, gaugeLayout, gearShown, LEFT_HELD, needleAngle, PANEL_H, PANEL_W, RED_SHARE, rpmShare, shownSpeed, speedMarks, speedShare, STICK_TOP, TACH_X,
+  dashBox, dialPoint, eased, gaugeLayout, gearShown, LEFT_HELD, SELECTOR, needleAngle, PANEL_H, PANEL_W, RED_SHARE, rpmShare, shownSpeed, speedMarks, speedShare, STICK_TOP, TACH_X,
 } from "../../src/game/car/gauges.js";
 
 /** The screens the panel must fit: a phone upright and on its side, a small and a large window. */
@@ -56,10 +56,15 @@ describe("the gauges", () => {
     expect(km.ticks[km.ticks.length - 1]).toBe(140);
   }, timeLimit(30_000));
 
-  it("lights R in reverse and D with the gear's number going forward", () => {
+  it("lights R in reverse, D with the gear's number going forward, and S while the pedal is to the floor", () => {
     expect(gearShown(0)).toEqual({ letter: "R", number: "" });
     expect(gearShown(1)).toEqual({ letter: "D", number: "1" });
     expect(gearShown(3)).toEqual({ letter: "D", number: "3" });
+    // The pedal to the floor is S, going forward only.
+    expect(gearShown(1, true)).toEqual({ letter: "S", number: "1" });
+    expect(gearShown(2, true)).toEqual({ letter: "S", number: "2" });
+    expect(gearShown(0, true)).toEqual({ letter: "R", number: "" });
+    expect(SELECTOR).toEqual(["P", "R", "N", "D", "S"]);
   }, timeLimit(30_000));
 
   it("stands inside every screen, clear of the stick and of the dash unit, shown or not", () => {

@@ -37,7 +37,7 @@ export const MOVER_BYTES = 2 + 12 + 6 + 2 + 1 + 1 + 4 + 3;
  * (17 to 20), the steer (21 to 22), the throttle (23) and the turn (24), a flags byte (25), four seats (26 to 33), and the
  * steps owed to the driver's late commands (34), 0 to `OWED_MAX`, the engine's revolutions a minute in steps of `REV_STEP` (35),
  * the turn rate (36 to 37, a signed 16 bits scaled by `YAW_SCALE`) and the ticks left of a gear change (38), 0 to `SHIFT_TICKS`.
- * The flags byte holds the handbrake (bit 0), the lamps (bit 1), the gear (bits 2 and 3) and the boost (bit 4).
+ * The flags byte holds the handbrake (bit 0), the lamps (bit 1), the gear (bits 2 and 3), the boost (bit 4) and the horn (bit 5).
  */
 export const CAR_BYTES = 1 + 12 + 4 + 4 + 2 + 2 + 1 + 8 + 1 + 1 + 2 + 1;
 
@@ -130,7 +130,7 @@ export function encodeWalkSnapshot(snapshot: WalkSnapshot): ArrayBuffer {
     view.setInt16(o + 21, int16(c.steer, HEADING_SCALE), true);
     view.setInt8(o + 23, Math.round(clamp(c.controls.throttle * CONTROL_SCALE, -127, 127)));
     view.setInt8(o + 24, Math.round(clamp(c.controls.turn * CONTROL_SCALE, -127, 127)));
-    view.setUint8(o + 25, (c.controls.handbrake ? 1 : 0) | (c.lights ? 2 : 0) | ((c.gear & 3) << 2) | (c.controls.boost ? 16 : 0));
+    view.setUint8(o + 25, (c.controls.handbrake ? 1 : 0) | (c.lights ? 2 : 0) | ((c.gear & 3) << 2) | (c.controls.boost ? 16 : 0) | (c.controls.horn ? 32 : 0));
     for (let s = 0; s < 4; s++) view.setUint16(o + 26 + s * 2, c.seats[s] as number, true);
     view.setUint8(o + 34, c.owed);
     view.setUint8(o + 35, Math.round(clamp(c.rpm / REV_STEP, 0, 255)));
@@ -197,7 +197,7 @@ export function decodeWalkSnapshot(buffer: ArrayBuffer): WalkSnapshot {
       gear: (flags >> 2) & 3,
       rpm: view.getUint8(o + 35) * REV_STEP,
       shift,
-      controls: { throttle: view.getInt8(o + 23) / CONTROL_SCALE, turn: view.getInt8(o + 24) / CONTROL_SCALE, handbrake: (flags & 1) !== 0, boost: (flags & 16) !== 0 },
+      controls: { throttle: view.getInt8(o + 23) / CONTROL_SCALE, turn: view.getInt8(o + 24) / CONTROL_SCALE, handbrake: (flags & 1) !== 0, boost: (flags & 16) !== 0, horn: (flags & 32) !== 0 },
       lights: (flags & 2) !== 0,
       owed,
       seats: [view.getUint16(o + 26, true), view.getUint16(o + 28, true), view.getUint16(o + 30, true), view.getUint16(o + 32, true)],

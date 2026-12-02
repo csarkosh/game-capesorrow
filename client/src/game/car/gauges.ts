@@ -4,7 +4,8 @@
  *
  * The panel is drawn in a frame of `PANEL_W` by `PANEL_H` units and scaled to its width on the screen. Each dial sweeps
  * three quarters of a turn, clockwise from its lower left to its lower right. The tachometer shows the simulated engine's
- * revolutions (`car.rpm`) with a red zone from `RED_RPM`; the speedometer shows the car's real speed, in miles an hour on
+ * revolutions (`car.rpm`) with a red zone from `RED_RPM`; between them the gear stands over the selector's letters, P R N D S,
+ * with S lit while the pedal is to the floor; the speedometer shows the car's real speed, in miles an hour on
  * a dial to 85 (as an American car of 1980 had, with its mark at 55) or in kilometres an hour on a dial to 140.
  */
 import { RED_RPM } from "../../sim/car/tuning.js";
@@ -17,7 +18,7 @@ export const TACH_X = 110, SPEED_X = 330, DIAL_Y = 95, DIAL_R = 72;
 export const TACH_MOST = 6000, MPH_MOST = 85, KMH_MOST = 140;
 
 /** What the gauges are told each frame. */
-export type GaugeFeed = { rpm: number; gear: number; speed: number };
+export type GaugeFeed = { rpm: number; gear: number; speed: number; /** Whether the pedal is to the floor (Shift): the selector shows S. */ boost: boolean };
 /** Where the panel stands, CSS pixels: its size, its left edge, and how far its foot is from the foot of the screen. */
 export type GaugeLayout = { w: number; h: number; left: number; bottom: number };
 
@@ -86,9 +87,12 @@ export function speedMarks(unit: SpeedUnit): { most: number; numbers: number[]; 
   return { most, numbers, ticks, mark: unit === "mph" ? 55 : null };
 }
 
-/** The letter lit on the selector, and the gear shown over it: "R" and nothing in reverse, "D" and the gear going forward. */
-export function gearShown(gear: number): { letter: "R" | "D"; number: string } {
-  return gear < 1 ? { letter: "R", number: "" } : { letter: "D", number: String(gear) };
+/** The selector's letters, in the order they stand: the car's own, with S for the pedal to the floor (each gear held to the red line). */
+export const SELECTOR: readonly string[] = ["P", "R", "N", "D", "S"];
+
+/** The letter lit on the selector, and the gear shown over it: "R" and nothing in reverse; going forward the gear, with "D", or "S" while the pedal is to the floor. */
+export function gearShown(gear: number, boost = false): { letter: "R" | "D" | "S"; number: string } {
+  return gear < 1 ? { letter: "R", number: "" } : { letter: boost ? "S" : "D", number: String(gear) };
 }
 
 /** A value eased toward `target` over `dt` seconds with the time constant `tau`. */
