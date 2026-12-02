@@ -7,8 +7,8 @@
  * - **The growl**: the body and the grit pulsed `GROWL_HZ` times a second, the rate itself unsteady (`GROWL_SWAY`), so it is rough and
  *   never settles into a pitch.
  * - **The grit**: noise between `GRIT_FROM` and `GRIT_TO` Hz, gated by the same pulse: the rasp at its edge.
- * - The sum driven into tanh (`DRIVE`) so it is heavy, and low-passed at `TOP_HZ`.
- * - **Its shape**: its own level levelled out (followed at `LEVEL_HZ`, slow beside the growl), then up within `ATTACK` (a jump, not a
+ * - The sum driven hard into tanh (`DRIVE`) so it is heavy and saturated, and low-passed at `TOP_HZ`.
+ * - **Its shape**: its own level levelled out (followed at `LEVEL_HZ`, under the growl's rate), then up within `ATTACK` (a jump, not a
  *   swell), held flat the whole length (a sustained body: the hit is the strike, and the finish's last run is as loud as its first), and
  *   gone to exact silence over its last `END` seconds, so it is dead at its own end even where the frame that cuts it lands late.
  *
@@ -25,17 +25,23 @@ const RATIOS: readonly number[] = [1, 1.41, 1.87, 2.46, 3.13, 3.94, 5.02, 6.37];
 const ROLL = 1.1;
 /** The pitch's lift to the middle, its slow wander (share, Hz) and each partial's own shake (share, Hz). */
 const CONTOUR = 0.07, WANDER = 0.04, WANDER_HZ = 3, JITTER = 0.025, JITTER_HZ = 11;
-/** The growl: its rate (Hz), how much that rate sways (share, Hz), and how deep it pulses (the floor between pulses). */
-const GROWL_HZ = 31, GROWL_SWAY = 0.25, SWAY_HZ = 6, GROWL_FLOOR = 0.3;
-/** The grit: its band (Hz), its noise's grid (Hz) and its level against the body. */
-const GRIT_FROM = 300, GRIT_TO = 2200, GRIT_GRID_HZ = 24_000, GRIT_LEVEL = 0.35;
-/** The drive, the low-pass over it all (Hz), the attack (s), the level at its ends against its middle, the end's fade (s), and the whole. */
-const DRIVE = 2.6, TOP_HZ = 3000, ATTACK = 0.006, END = 0.005, GAIN = 0.2;
-/** How quickly the levelling follows the sound's own level (Hz): slow beside the growl, so the growl stays and the partials' beating goes. */
-const LEVEL_HZ = 5;
+/**
+ * The growl: its rate (Hz), how much that rate sways (share, Hz), and how deep it pulses (the floor between pulses: shallow enough that
+ * no 10 ms of it falls into a trough, so it is dense, deep enough that it still shakes).
+ */
+const GROWL_HZ = 31, GROWL_SWAY = 0.25, SWAY_HZ = 6, GROWL_FLOOR = 0.6;
+/** The grit: its band (Hz), its noise's grid (Hz) and its level against the body: the edge a small speaker, which loses the body, still gives. */
+const GRIT_FROM = 300, GRIT_TO = 2200, GRIT_GRID_HZ = 24_000, GRIT_LEVEL = 0.65;
+/** The drive (hard: saturated), the low-pass over it all (Hz), the attack (s), the end's fade (s), and the whole. */
+const DRIVE = 6, TOP_HZ = 3500, ATTACK = 0.006, END = 0.005, GAIN = 0.2;
+/**
+ * How quickly the levelling follows the sound's own level (Hz): under the growl, so the growl stays and the partials' beating, the slow
+ * and the quicker, goes: no thin stretch longer than a growl's beat.
+ */
+const LEVEL_HZ = 20;
 const ROAR_SEED = 0x70a2_c0de;
 
-/** The roar at a rate: `ROAR_LENGTH` long, loudest in its middle, ending in exact silence. */
+/** The roar at a rate: `ROAR_LENGTH` long, held flat after its jump, ending in exact silence. */
 export function renderRoar(rate: number, seed = 0): Stereo {
   const n = Math.round(ROAR_LENGTH * rate);
   const shared = seeded(mixSeed(ROAR_SEED ^ 0x5a, seed));
@@ -78,7 +84,7 @@ export function renderRoar(rate: number, seed = 0): Stereo {
     }
   }
   // Levelled to its shape: its own level (the power of both ears, followed forward and back at `LEVEL_HZ`) taken out, and the shape put
-  // in, so the partials' slow beating does not sink it anywhere in the second; the growl, much quicker, is left.
+  // in, so the partials' beating does not sink it anywhere in the second; the growl, quicker, is left.
   const [left, right] = out as [Float64Array, Float64Array];
   const level = new Float64Array(n);
   const a = onePole(LEVEL_HZ, rate);

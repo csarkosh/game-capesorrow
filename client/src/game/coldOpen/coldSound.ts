@@ -16,8 +16,10 @@
  *     swell ─ level (from the lull's clock) ─ loops ──────────────┤
  *     riser ─ level ───────────────────────────────────────────┤
  *     tear, crackle ─ level (the scare's state's, times the mix's) ┘
- *     hit ─ level ─ the bus's master (volume, mute; not the scene's gain, which the cut to black takes away)
- *     roar ─ level (the finish's state's) ─ hold (pause) ─ the bus's master
+ *     hit (no finish) ─ level ─ the bus's master (volume, mute; not the scene's gain, which the cut to black takes away)
+ *     hit (the finish's) ─ level (under the roar) ──────┐
+ *     roar ─ hold (pause) ────────────────────────────────┴─ drive (`finishDrive`) ─ shaper (`finishCurve`) ─ level (the finish's
+ *                                                            course, times `roar`, less under calm) ─ the bus's master (volume, mute)
  *
  * - **Steps** from the player's own movement (`coldStride.ts`), dry and close on the scene's bus (each foot's render is already a little
  *   to its side), and through the street's echo: a convolver of the instrument's impulse response, unnormalised, fed by a mono send.
@@ -33,10 +35,14 @@
  *   over `lullFade`, and closes the echo's send over the same; the scene's end opens the world fully.
  * - **The catch**: the riser started so that it ends on the strike's cut (`CATCH_STRIKE_MS`), and the sting's time taken on the audio
  *   clock: the bus's whole scene (the scene's own bus, the motif's top chord, the rain) is cleared over `stingClear` ending `stingClear`
- *   before it, so nothing of it is under the hit and the roar. **The sting**: the hit on the master, at once or, where the sting comes a
+ *   before it, so nothing of it is under the hit and the roar. **The sting**: the hit, at once or, where the sting comes a
  *   little early on the audio clock, once the clear is done (never before); everything else of the scene's cut within `cut` (the side
  *   takes the world out with it: `fadeWorld`). The master has no limiter (the engine's limiter is the world's bus's alone): the sting is
- *   held under -1 dBFS at full volume by the clear and by the levels (`hitUnderRoar`, `roar`).
+ *   held under -1 dBFS at full volume by the clear and by the finish's shaper: where the finish plays, the hit and the roar go into one
+ *   static shaper of their own (a `WaveShaperNode`, its curve `finishCurve` made once, no oversampling: the curve's ceiling is then a
+ *   bound sample by sample, where an oversampler's filters would ring over it, and our sounds are low enough that what it folds back is
+ *   some 120 dB down), driven by `finishDrive`, so the finish is dense and saturated and never louder than `FINISH_CEILING_DB`; after it
+ *   only the finish's level, at most whole.
  * - **The scare** (`coldScare.ts`) plays its sound here, by its score's states and the scene's beats:
  *   - its sounds: `coldTear` (the tear, `sound/tear.ts`) and `coldCrackle` (`sound/crackle.ts`), each at a state's level times the mix's,
  *     on the scene's own bus, as its frame comes (none after the sting); those one screen frame starts together are levelled so their
@@ -53,13 +59,16 @@
  *     under the loops' hold from the lull, its level `swellLevel` from its own clock, the audio clock's time while the scene is played
  *     (so a stall's time counts, as the picture's build's does), and the catch, eased a frame at a time; taken down with the bus's scene
  *     before the sting, and over the roar's edge on a way out;
- *   - **the roar** (`sound/roar.ts`): started with the hit where the finish plays, on the master; its level is the finish's course
- *     (`coldRoarPlan`, the scare's held gain through the finish as its anchor comes: full, nothing, a notch, nothing from frame 30)
- *     times the mix's, the whole of it scheduled on the audio clock as it starts, each cut eased over `roarEdge`, so no missing
- *     screen frame holds or delays any of it; a pause cancels what is scheduled and holds the level, play schedules the rest again
- *     from where the roar (and the picture's clock) stood; a screen frame's word (`coldRoar`) is not taken once the course is
- *     scheduled, but for the scare's let-go, which cuts it at once; under reduced motion it and the hit are `calmDrop` less. In a pause it is held within 100 ms and started again, with
- *     play, where it was, as the picture's clock is (the held source stopped then, so two never sound); let go once its samples end.
+ *   - **the roar** (`sound/roar.ts`): started with the hit where the finish plays, the two into the finish's shaper on the master;
+ *     the finish's level after the shaper (the roar's and the hit's) is the finish's course (`coldRoarPlan`, the scare's held gain
+ *     through the finish as its anchor comes: full, nothing, a notch, nothing from frame 30) times the mix's, the whole of it scheduled
+ *     on the audio clock as it starts, each cut eased over `roarEdge`, so no missing screen frame holds or delays any of it, and the
+ *     black frames and the notch are the whole finish's, cut after the shaper (a cut before it would be bent back up by it); a pause
+ *     cancels what is scheduled and holds the level, play schedules the rest again from where the roar (and the picture's clock)
+ *     stood; a screen frame's word (`coldRoar`) is not taken once the course is scheduled, but for the scare's let-go, which cuts it at
+ *     once; under reduced motion the finish is `calmDrop` less, after the shaper, so it is the same sound. In a pause the roar is held
+ *     within 100 ms (its hold, before the shaper) and started again, with play, where it was, as the picture's clock is (the held
+ *     source stopped then, so two never sound); let go once its samples end. The hit is not held in a pause, as before.
  * - **Paused** (the controls let go), nothing is triggered and the loops are held down within 100 ms; under the opening's cover too.
  *
  * Per frame (`coldFrame`) it does a handful of arithmetic and allocates nothing; the graph is built once.
@@ -68,7 +77,7 @@ import { WORLD_OPEN_HZ, type SoundGame, type SoundHost } from "@csarkosh/engine/
 import type { InsideRoom } from "../../sim/inside/rooms.js";
 import { CATCH_STRIKE_MS } from "./coldCatch.js";
 import type { ColdBeat } from "./coldCues.js";
-import { COLD_MIX, bearingPan, creakCutoff, creakDb, dbGain, gutterLevel, setMix, swellLevel, type ColdMix } from "./coldMix.js";
+import { COLD_MIX, FINISH_SPAN, bearingPan, creakCutoff, creakDb, dbGain, finishCurve, gutterLevel, setMix, swellLevel, type ColdMix } from "./coldMix.js";
 import { DIRECTOR } from "./director.js";
 import { createStride, type StepCue } from "./coldStride.js";
 import { renderBreath } from "./sound/breath.js";
@@ -264,9 +273,13 @@ type Graph = {
   frightened: GainNode;
   gutter: GainNode;
   gutterPan: StereoPannerNode;
-  /** The roar's level (the finish's state's) and its hold (the pause's), on the master. */
-  roarLevel: GainNode;
+  /**
+   * The finish: the roar's hold (the pause's), the drive into the shaper (where the finish's hit joins it), and the finish's level after
+   * the shaper (the finish's course, the roar's and the hit's both), on the master.
+   */
   roarHold: GainNode;
+  finishIn: GainNode;
+  roarLevel: GainNode;
 };
 
 type Creak = { src: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode; mono: GainNode; pan: StereoPannerNode; x: number; z: number; trim: number };
@@ -379,10 +392,16 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     const gutterPan = ctx.createStereoPanner();
     gutterPan.connect(loops);
     const gutter = gain(0, mono(ctx, gutterPan));
-    const roarHold = gain(1, h.master);
-    const roarLevel = gain(0, roarHold);
+    // The finish, on the master (so under the page's volume and mute): the shaper's curve made once, here.
+    const roarLevel = gain(0, h.master);
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = finishCurve();
+    shaper.oversample = "none";
+    shaper.connect(roarLevel);
+    const finishIn = gain(dbGain(mix.finishDrive) / FINISH_SPAN, shaper);
+    const roarHold = gain(1, finishIn);
     unhookResume = resumeOnGesture(ctx);
-    return { out, loops, steps: stepsBus, send, convolver, echo, breath, settled, frightened, gutter, gutterPan, roarLevel, roarHold };
+    return { out, loops, steps: stepsBus, send, convolver, echo, breath, settled, frightened, gutter, gutterPan, roarHold, finishIn, roarLevel };
   };
 
   const loopOn = (buffer: AudioBuffer, to: AudioNode): AudioBufferSourceNode => {
@@ -609,10 +628,15 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     }
   };
 
+  /**
+   * The finish's level after its shaper for a level of its course: never over whole (the course's 0 to 1, `roar` a cut, calm's a cut),
+   * so nothing after the shaper can raise it over the curve's ceiling.
+   */
+  const finishLevel = (level: number): number => Math.min(1, Math.max(0, level)) * Math.min(1, dbGain(mix.roar)) * Math.min(1, roarTrim);
   /** The roar's level as the finish asks it, times the mix's and the calm variant's, eased over the mix's edge. */
   const writeRoar = (now: number): void => {
     if (g === null) return;
-    g.roarLevel.gain.setTargetAtTime(roarAsked * dbGain(mix.roar) * roarTrim, now, mix.roarEdge / EDGE_TAUS);
+    g.roarLevel.gain.setTargetAtTime(finishLevel(roarAsked), now, mix.roarEdge / EDGE_TAUS);
   };
   /** The plan's level at `o` seconds into the finish. */
   const planAt = (o: number): number => {
@@ -627,25 +651,25 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
   const scheduleRoar = (now: number, base: number): void => {
     if (g === null || roarPlan === null) return;
     const p = g.roarLevel.gain;
-    const k = dbGain(mix.roar) * roarTrim, tau = mix.roarEdge / EDGE_TAUS;
+    const tau = mix.roarEdge / EDGE_TAUS;
     const o = Math.max(0, now - base);
     p.cancelScheduledValues(now);
-    p.setTargetAtTime(planAt(o) * k, now, tau);
-    for (const step of roarPlan) if (step.at > o + 1e-9) p.setTargetAtTime(step.level * k, base + step.at, tau);
+    p.setTargetAtTime(finishLevel(planAt(o)), now, tau);
+    for (const step of roarPlan) if (step.at > o + 1e-9) p.setTargetAtTime(finishLevel(step.level), base + step.at, tau);
   };
   /** The roar's level held where its plan has it at `o` (a pause): nothing of the schedule left after now. */
   const holdPlan = (now: number, o: number): void => {
     if (g === null || roarPlan === null) return;
     const p = g.roarLevel.gain;
     p.cancelScheduledValues(now);
-    p.setTargetAtTime(planAt(o) * dbGain(mix.roar) * roarTrim, now, mix.roarEdge / EDGE_TAUS);
+    p.setTargetAtTime(finishLevel(planAt(o)), now, mix.roarEdge / EDGE_TAUS);
   };
   /** The roar's samples from `offset` (s) on, now, under its hold. */
   const sounding = (r: NonNullable<typeof roar>, offset: number, now: number): void => {
     const ctx = (host as SoundHost).ctx;
     const src = ctx.createBufferSource();
     src.buffer = roarBuf;
-    src.connect((g as Graph).roarLevel);
+    src.connect((g as Graph).roarHold);
     src.onended = () => src.disconnect();
     src.start(now, offset);
     r.src = src;
@@ -934,18 +958,23 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
             const calm = finish && beat.calm === true;
             // Never before the clear is done: a sting that comes a little early on the audio clock waits the few milliseconds.
             const at = stingAt === null ? now : Math.max(now, stingAt - mix.stingClear);
-            // The roar, where the finish plays, at its state's level (already asked by the finish's first frame), less under calm;
-            // held from its start where the scene is paused.
-            if (finish && roarBuf !== null) {
+            // Where the finish plays: its level at its state's (already asked by the finish's first frame), less under calm; the roar
+            // into the shaper, held from its start where the scene is paused; and the hit into the shaper with it, under the roar.
+            if (finish) {
               roarTrim = calm ? dbGain(mix.calmDrop) : 1;
               writeRoar(now);
-              roar = { src: null, offset: 0, at, held: !held, fading: null, fadesBy: 0 };
-              if (held) {
-                sounding(roar, 0, at);
-                scheduleRoar(now, at);
+              if (roarBuf !== null) {
+                roar = { src: null, offset: 0, at, held: !held, fading: null, fadesBy: 0 };
+                if (held) {
+                  sounding(roar, 0, at);
+                  scheduleRoar(now, at);
+                }
               }
             }
-            if (hitBuf !== null) oneShot(hitBuf, dbGain(mix.hit + (finish ? mix.hitUnderRoar : 0) + (calm ? mix.calmDrop : 0)), host.master, at);
+            if (hitBuf !== null) {
+              if (finish) oneShot(hitBuf, dbGain(mix.hit + mix.hitUnderRoar), g.finishIn, at);
+              else oneShot(hitBuf, dbGain(mix.hit), host.master, at);
+            }
             return;
           }
         }
@@ -957,6 +986,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
             const now = host.ctx.currentTime;
             g.steps.gain.setTargetAtTime(dbGain(mix.steps), now, FOLLOW / 2);
             g.echo.gain.setTargetAtTime(dbGain(mix.echo), now, FOLLOW / 2);
+            g.finishIn.gain.setTargetAtTime(dbGain(mix.finishDrive) / FINISH_SPAN, now, FOLLOW / 2);
             // The per-frame levels are written again on the next frame; the roar's now.
             last.fill(Number.NaN);
             if (roar !== null && roarPlan !== null) {
@@ -1023,7 +1053,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         const now = host?.ctx.currentTime ?? 0;
         const r = roar;
         const asked = r !== null && roarPlan !== null ? planAt(r.held || r.src === null ? r.offset : r.offset + Math.max(0, now - r.at)) : roarAsked;
-        return { audio: now, swell: swell === null ? 0 : (last[S_SWELL] as number), roar: asked * dbGain(mix.roar) * roarTrim };
+        return { audio: now, swell: swell === null ? 0 : (last[S_SWELL] as number), roar: finishLevel(asked) };
       },
       coldEnd() {
         if (g === null || host === null) return;

@@ -82,7 +82,7 @@ export const COLD_MIX = Object.freeze({
   /**
    * The swell's drone (`sound/swell.ts`, its samples about -13.6 dBFS RMS) at its start and at the strike's end (dB): its floor under
    * the lull's rain (about -43.6 dBFS RMS against the rain's -38.4), over it by 3.0 s of the lull; its peak (about -21.6) over the
-   * riser, under the catch's top chord, and within 6 dB of the roar's RMS; the rise 22 dB, the build's "about 20 dB over the last
+   * riser, under the catch's top chord, and some 13 dB under the finish's body, the jump; the rise 22 dB, the build's "about 20 dB over the last
    * seconds", along a power of `swellCurve`, steepest at the end (`swellLevel`). The clear before the sting takes it out of the way of
    * the hit, so its level is free of the sting's sum (it is a hundredth of itself there).
    */
@@ -105,23 +105,31 @@ export const COLD_MIX = Object.freeze({
    */
   burst: -16,
   /**
-   * The roar on the sting (`sound/roar.ts`, on the master beside the hit), at the finish's frame's level times this: 4 dB under its
-   * samples (about -18 dBFS RMS over its second, held flat, over the hit's first second, -21.6, and the catch's chord, -19.3), so the
-   * second of the finish is the scene's loudest. The master has no limiter (the engine's limiter is the world's alone), so the sting is
-   * held under -1 dBFS by its levels and by the clear (`stingClear`): see `hitUnderRoar`.
+   * The finish's level after its shaper (dB, a cut only: the shaper's ceiling is the finish's loudest): the roar's course through the
+   * finish (`coldScore.ts`: full, nothing on the black, full, the notch, full, nothing from frame 30) times this, and the hit with it,
+   * so the black frames are silent and the notch is the scored cut of the whole finish. 0: the finish as the shaper makes it.
    */
-  roar: -4,
+  roar: 0,
   /**
-   * Where the finish plays, the hit is this much under its own level (dB), so the hit and the roar together, sample by sample, peak at
-   * about -1.8 dBFS at 48 kHz (-3.2 at 44.1 kHz), and with all that the cleared scene can still hold at the sting, at or under -1 dBFS.
+   * Where the finish plays, the hit goes into the finish's shaper this much under the roar (dB): its transient leads the finish and
+   * meets the ceiling, and the roar's first run (frames 0 to 4, where the hit is) stays within about 1 dB of the other two.
    */
-  hitUnderRoar: -2,
+  hitUnderRoar: -8,
+  /**
+   * **The finish's body, one number for the ear**: the drive (dB) into the finish's shaper (`finishCurve`), which the hit and the roar
+   * pass through together on the master. At 5.5 the body of the roar's three runs measures about -8.3 dBFS RMS at the page's full
+   * volume (-14.3 at its default 0.5), each 10 ms block within 4 dB of -8, the peak at about -2.1 (a crest of about 6.3 dB): the scare
+   * it is held to measured -11 RMS in its body, block peaks -1 to -5, a crest of 6 to 8 dB, dense, 11 dB over what came before it.
+   * Raised, the body grows denser and louder and the crest smaller; whatever it is set to, nothing passes the shaper's ceiling
+   * (`FINISH_CEILING_DB`), so the sting's worst case holds.
+   */
+  finishDrive: 5.5,
   /**
    * The bus's whole scene (the scene's own sounds, the motif's top chord, the rain) taken down over this (s) before the sting, timed
    * from the catch on the audio clock, so nothing of it is under the hit and the roar; the hit and the roar never start before it is done.
    */
   stingClear: 0.01,
-  /** Under reduced motion the hit and the roar are this much less (dB), for the half second the still is held. */
+  /** Under reduced motion the finish is this much less (dB), after its shaper (the same sound), for the half second the still is held. */
   calmDrop: -6,
   /** How far the warnings' duck takes the scene's whole bus down (dB): "near nothing", a little under the 20 dB the finish's silence measured, since each hole is one frame. */
   duck: -24,
@@ -259,6 +267,38 @@ function lullDb(x: number, mix: ColdMix): number {
   return mix.swellFloor + (mix.swellPeak - mix.swellFloor) * Math.pow(u, mix.swellCurve);
 }
 
+/**
+ * The finish's shaper's ceiling (dBFS at the page's full volume): the most the hit and the roar together can reach, by construction,
+ * whatever `finishDrive`, `hit`, `hitUnderRoar` and the roar's level are set to (after the shaper only levels of at most whole). The
+ * sting's worst case is this plus everything of the scene at its loudest under the clear (about 0.085 at 48 kHz, 0.080 at 44.1 kHz,
+ * the motif's earlier phrase, a second creak and three more steps and echoes counted in): 0.888 and 0.883 of full scale, under -1 dBFS.
+ */
+export const FINISH_CEILING_DB = -1.9;
+/** The input the finish's curve spans either way (its last point is this, as a share of full scale, times the shaper's input). */
+export const FINISH_SPAN = 8;
+/** How hard the curve's knee is: the power of its soft clip (2 is gentle; higher keeps it straighter, then bends it later and harder). */
+const FINISH_ORDER = 8;
+/** The curve's points: odd, so silence falls on its middle point, exact nothing. */
+const FINISH_POINTS = 4097;
+
+/**
+ * The finish's shaper's curve, as a `WaveShaperNode` takes it (its input from -1 to 1 along it, linear between points): a soft clip of
+ * `FINISH_SPAN` times the input, y = x / (1 + |x / c|^`FINISH_ORDER`)^(1 / `FINISH_ORDER`) with c the ceiling, straight (unity) up to
+ * about 0.6 of the ceiling, bent over the top toward it, never past it (each point held a hair under it in single precision). Odd, so
+ * silence stays silence and a cut stays dead. Made once, where the scene's graph is built.
+ */
+export function finishCurve(): Float32Array<ArrayBuffer> {
+  const c = dbGain(FINISH_CEILING_DB);
+  const top = Math.fround(c * (1 - 1e-7));
+  const curve = new Float32Array(FINISH_POINTS);
+  for (let i = 0; i < FINISH_POINTS; i++) {
+    const x = FINISH_SPAN * ((2 * i) / (FINISH_POINTS - 1) - 1);
+    const y = x / Math.pow(1 + Math.pow(Math.abs(x) / c, FINISH_ORDER), 1 / FINISH_ORDER);
+    curve[i] = Math.sign(y) * Math.min(Math.abs(y), top);
+  }
+  return curve;
+}
+
 /** A time the frame loop divides by or schedules with is never under this (s). */
 const LEAST_TIME = 0.005;
 type Bound = readonly [number, number];
@@ -276,7 +316,7 @@ const BOUNDS: Readonly<Record<keyof ColdMix, Bound>> = {
   creakDarkHz: HZ, creakOpenHz: HZ, creakAfterOmen: TIME, creakCut: TIME,
   gutter: LEVEL, gutterNear: METRES, gutterGone: METRES,
   riser: LEVEL, hit: LEVEL, tear: LEVEL,
-  swellFrom: [0, 60], swellIn: TIME, swellFloor: LEVEL, swellPeak: LEVEL, crackle: LEVEL, roar: LEVEL, calmDrop: CUT_ONLY, duck: CUT_ONLY,
+  swellFrom: [0, 60], swellIn: TIME, swellFloor: LEVEL, swellPeak: LEVEL, crackle: LEVEL, roar: CUT_ONLY, finishDrive: [-24, 24], calmDrop: CUT_ONLY, duck: CUT_ONLY,
   duckEdge: TIME, roarEdge: TIME, hitUnderRoar: CUT_ONLY, stingClear: [LEAST_TIME, 0.05], burst: CUT_ONLY, swellCurve: [1, 4],
   motifOmen: CUT_ONLY, motifA0: CUT_ONLY, motifA1: CUT_ONLY, motifA2: CUT_ONLY, motifA3: CUT_ONLY, motifA4: CUT_ONLY, motifCatch: CUT_ONLY, motifFall: CUT_ONLY,
   worldShare: [0.01, 1], worldLowpassHz: HZ,

@@ -1427,8 +1427,9 @@ the same town. The code is `client/src/game/coldOpen/`.
   swell ─ level (the lull's clock) ─ loops ─────────────────┤
   riser ─ level ───────────────────────────────────────────┤
   tear, crackle ─ level (the scare's frame's) ─────────────┘
-  hit ─ level ─ the bus's master
-  roar ─ level (the finish's frame's) ─ hold (pause) ─ the bus's master
+  hit (no finish) ─ level ─ the bus's master
+  hit (the finish's) ─ level (under the roar) ─┐
+  roar ─ hold (pause) ─────────────────────────┴─ drive ─ shaper (the finish's curve) ─ level (the finish's frame's) ─ the bus's master
   ```
 
   - **Rendering.** Every buffer the scene plays is rendered once at its context's rate while the scene loads, one job a
@@ -1677,10 +1678,10 @@ gesture (the swell, the roar's start).
 | A glimpse (a red frame with the clip) | the clip screened over red | its tear and a crackle at its level (0.3 rising to 1) |
 | The catch | the player turned | the riser and the motif's top chord; the strike takes the swell to its peak in 350 ms |
 | Finish -10, -6, -3 | black | the bus's whole scene held at the mix's duck (-24 dB), edges eased over 5 ms; the frame's tear under it |
-| Finish 0 (the sting) | static and the clip dark | the hit and the roar on the master; everything else of the scene cut in 30 ms |
-| 0 to 4 / 5 to 10 / 11 to 17 | static / black / the cut-up clip | the roar full / nothing / full again (no fade) |
+| Finish 0 (the sting) | static and the clip dark | the hit and the roar through the finish's shaper on the master; everything else of the scene cut in 30 ms |
+| 0 to 4 / 5 to 10 / 11 to 17 | static / black / the cut-up clip | the finish full / nothing, the hit's tail too / full again (no fade) |
 | 18 to 20 / 21 to 29 | mirrored / the mouth | a notch (0.3) / full |
-| 30 on | black held | the roar dead within 5 ms (its own samples end there too); nothing of the scare sounds into the black |
+| 30 on | black held | the finish dead within 5 ms (the roar's own samples end there too); nothing of the scare sounds into the black |
 
 - **The swell** (`sound/swell.ts`): a four-second loop, every frequency a whole number of its cycles, so it has no seam: B
   flat 1, the E a tritone over it and B flat 0 under, each a pair of tones a fraction of a hertz apart that beats slowly,
@@ -1691,7 +1692,7 @@ gesture (the swell, the roar's start).
   `swellPeak` (-8 dB) at the end of a full lull's strike; the catch's strike takes it the rest of the way in its 350 ms
   along u(2 + u)/3 whenever the catch comes, and alone where the catch comes before 2 s. At full volume its RMS is -42.8
   dBFS as it comes in (2.25 s), under the lull's rain (-38.4), -37.5 at 3.0 s, -26.3 at 4.0 s and -21.6 at the strike's
-  end, 3.6 dB under the roar's: a rise of 22 dB. It comes in from silence over `swellIn`, is eased a frame at a time
+  end, about 13 dB under the finish's body: a rise of 22 dB, and then the jump. It comes in from silence over `swellIn`, is eased a frame at a time
   (20 ms), is cleared with the bus's scene before the sting (so its level is free of the sting's sum), and is taken away
   over 5 ms on a way out.
 - **The tear and the crackle**: the tear at `tear` (-12 dB: at level 1 it peaks at -16.8 dBFS at full volume, RMS -28.1;
@@ -1701,7 +1702,7 @@ gesture (the swell, the roar's start).
   RMS -35, 7 dB under the tear).
 - **The burst's ceiling**: the scare's one-shots one screen frame starts together (a frame's tear and crackle, or those
   of every frame it passed: one of each name) are levelled so their peaks' sum stays under `burst` (-16 dBFS at full
-  volume), 14 dB under the finish's peak at 48 kHz (-1.8) and 12.8 dB at 44.1 kHz (-3.2): the build's ticks are never as
+  volume), 14 dB under the finish's peak (-2.1 at either rate): the build's ticks are never as
   loud as the sting, and no batch of passed frames reaches over one loud frame. A glimpse's pair is levelled from about
   level 0.55 up (by 5.4 dB at level 1); a red frame's tear alone is never levelled.
 - **The gap**: the warnings' `duck` holds the bus's whole scene (the engine's gain beside the world: the scene's own bus,
@@ -1718,29 +1719,42 @@ gesture (the swell, the roar's start).
   `stingClear` (10 ms) ending 10 ms before it, so everything of it is at a hundredth of itself, or less, under the hit;
   the hit and the roar start at the sting, or at the clear's end where the sting comes a little early on the audio clock,
   never before.
-- **The roar** (`sound/roar.ts`): a second of inharmonic low partials pulsed about 31 times a second, with grit, driven,
-  then levelled flat (a sustained body: the hit is the strike), jumping in over 6 ms and ending in exact silence at its own
-  last sample. Started with the hit where the finish plays, on the master; its level is the finish's course times `roar`
-  (-4 dB), each change eased over `roarEdge` (5 ms). The course is the scare's held gain through the finish's states, told by
-  the player as the sting's anchor comes (`gainPlans`: each step's time from the sting and its level, from the score in
-  use), and scheduled whole on the audio clock as the roar starts, so no missing screen frame (a stall, a hidden page)
-  holds or delays any of it. A pause cancels what is scheduled and holds the level where the plan has it; play schedules
-  the rest again from the roar's place in its samples, which is where the picture's clock stands. Once scheduled, a screen
-  frame's word for the roar is not taken, but for the scare's let-go, which cuts it at once. At full volume its RMS is -17.7
-  dBFS over frames 0 to 4, -18.1 over 11 to 17, -29.0 on the notch (18 to 20) and -18.1 over the mouth (21 to 29): the
-  scene's loudest second, over the hit's first second (-21.6) and the catch's chord (-19.3). Where the finish plays the hit
-  is `hitUnderRoar` (2 dB) under its own level.
-- **The loudest moment**, the sting, at full volume, as the test sums it from the real instruments and mix over its first
-  50 ms: the hit and the roar sample by sample, plus everything of the bus's scene at its peak in its worst phase, all at
-  once (the swell, the chord, the riser, the beds outside the lull with the world's bus at full scale, the one-shots at the
-  burst's ceiling, the breaths at a sprint, the loudest step and its echo, the gutter and the nearest creak at the pan law's
-  lift: 4.48 of full scale in all at 48 kHz) under the clear (a hundredth): **0.855, -1.36 dBFS** at 48 kHz (the hit and
-  the roar 0.810) and **0.739, -2.63 dBFS** at 44.1 kHz. Each kind is counted at its loudest, not its overlaps: an earlier
-  phrase of the motif still fading, a creak cut under the next, and overlapping steps and echo tails add at most about
-  0.02 under the clear, well within the 0.036 (48 kHz) and 0.152 (44.1 kHz) left to -1 dBFS. The master has no limiter (the engine's limiter, -3 dBFS at 20 to
-  1, is on the world's bus alone), so this is held by the clear and the levels.
-- **Calm** (reduced motion): no swell, crackle or gap; on the sting (whose beat says `calm`) the hit and the roar
-  `calmDrop` (6 dB) less, the roar held for the still's half second and then nothing.
+- **The roar** (`sound/roar.ts`): a second of inharmonic low partials pulsed about 31 times a second (shallowly: the floor
+  between pulses 0.6, so no 10 ms of it falls into a trough), with grit (the edge a small speaker still gives), driven hard
+  into tanh (saturated), then levelled flat at 20 Hz (a sustained body, no thin stretch longer than a growl's beat: the hit
+  is the strike), jumping in over 6 ms and ending in exact silence at its own last sample.
+- **The finish** (the hit and the roar, nothing else): where the finish plays, the hit (`hitUnderRoar`, 8 dB under the
+  roar) and the roar go together into one static shaper of their own on the master, under the page's volume and mute: a
+  `WaveShaperNode` whose curve (`finishCurve`) is made once with the graph, driven by `finishDrive` (5.5 dB, the one number
+  for the ear) over the curve's span (`FINISH_SPAN`, 8). The curve is a soft clip, y = x / (1 + |x / c|^8)^(1/8): straight
+  up to about 0.6 of its ceiling c, bent over the top toward it and never past it (`FINISH_CEILING_DB`, -1.9 dBFS), odd,
+  so silence stays silence. It has no oversampling: the ceiling is then a bound sample by sample (an oversampler's filters
+  ring over a clipped peak), and these sounds are low enough that what a shaper folds back is some 120 dB under what an
+  ideal four-times oversampling gives. After the shaper only the finish's level: the finish's course times `roar` (0 dB,
+  a cut only), less `calmDrop` under calm, at most whole, each change eased over `roarEdge` (5 ms); so the black frames
+  are silent (the hit's tail too), the notch is the scored cut of the whole finish, and calm is the same sound 6 dB
+  less. The course is the scare's held gain through the finish's states, told by the player as the sting's anchor comes
+  (`gainPlans`: each step's time from the sting and its level, from the score in use), and scheduled whole on the audio
+  clock as the roar starts, so no missing screen frame (a stall, a hidden page) holds or delays any of it. A pause cancels
+  what is scheduled and holds the level where the plan has it; play schedules the rest again from the roar's place in its
+  samples, which is where the picture's clock stands. Once scheduled, a screen frame's word for the roar is not taken, but
+  for the scare's let-go, which cuts it at once. At full volume its body (the roar's three runs at full) is -8.4 dBFS RMS:
+  -7.6 over frames 0 to 4 (with the hit), -8.6 over 11 to 17 and over the mouth (21 to 29), -19.1 on the notch (18 to
+  20); every 10 ms block of the runs between -11.2 and -5.6; its peak -2.1 (a crest of 6.3 dB); under 250 Hz most of it
+  (-9.3), 250 Hz to 2 kHz 6.5 dB under that, over 2 kHz 16.3 dB under; over 150 Hz alone, as a small speaker plays it,
+  -14.1. Within its first 10 ms it is at its body, the hit's transient first. The scene's loudest second by far: about 7
+  dB over the strike's end, 13 over the swell at its peak, some 16 over the walk. Under calm its still is -14.3.
+- **The loudest moment**, the sting, at full volume, as the test sums it from the real instruments and mix: the finish,
+  which nothing can raise over the shaper's ceiling (0.804 of full scale), plus everything of the bus's scene at its peak
+  in its worst phase, all at once (the swell, the chord, the riser, the beds outside the lull with the world's bus at full
+  scale, the one-shots at the burst's ceiling, the breaths at a sprint, the loudest step and its echo, the gutter and the
+  nearest creak at the pan law's lift, and, counted in too, an earlier phrase of the motif at its loudest, a second creak
+  in the last one's cut, and three more steps and echoes: 8.40 of full scale in all at 48 kHz, 7.91 at 44.1 kHz) under
+  the clear (a hundredth): **0.888, -1.03 dBFS** at 48 kHz and **0.883, -1.08 dBFS** at 44.1 kHz by construction, whatever
+  the hook sets; sample by sample over the first 50 ms, 0.872 (-1.19) and 0.868 (-1.23). The master has no limiter (the
+  engine's limiter, -3 dBFS at 20 to 1, is on the world's bus alone), so this is held by the clear and the shaper.
+- **Calm** (reduced motion): no swell, crackle or gap; on the sting (whose beat says `calm`) the finish `calmDrop` (6 dB)
+  less after its shaper, held for the still's half second and then nothing.
 - **Pause**: the swell's clock stands still and the loops' hold takes it down within 100 ms; the roar is held within 100
   ms and started again with play at the place in its samples it had reached (never a negative one), as the picture's clock
   is (the held source stopped then, so two never sound), and let go once its samples end. **Every way out** (`coldEnd`,

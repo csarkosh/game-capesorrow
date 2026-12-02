@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { CATCH_STRIKE_MS } from "../../src/game/coldOpen/coldCatch.js";
 import { coldDebug } from "../../src/game/coldOpen/coldDebug.js";
-import { COLD_MIX, dbGain, swellLevel } from "../../src/game/coldOpen/coldMix.js";
+import { COLD_MIX, FINISH_CEILING_DB, FINISH_SPAN, dbGain, finishCurve, swellLevel } from "../../src/game/coldOpen/coldMix.js";
 import { ROAR_NOTCH, coldScore } from "../../src/game/coldOpen/coldScore.js";
 import { COLD_JOBS, EDGE_TAUS, PAN_LAW, coldSound, type ColdFeed } from "../../src/game/coldOpen/coldSound.js";
-import { motifScore } from "../../src/game/coldOpen/motif.js";
+import { motifScore, type MotifVariant } from "../../src/game/coldOpen/motif.js";
 import { renderMotif } from "../../src/game/coldOpen/motifVoice.js";
 import { CRACKLE_LENGTH, renderCrackle } from "../../src/game/coldOpen/sound/crackle.js";
-import { ROAR_LENGTH, renderRoar } from "../../src/game/coldOpen/sound/roar.js";
+import { ROAR_LENGTH } from "../../src/game/coldOpen/sound/roar.js";
 import { renderHit, renderRiser } from "../../src/game/coldOpen/sound/sting.js";
 import { SWELL_LOOP, renderSwell } from "../../src/game/coldOpen/sound/swell.js";
 import { renderTear } from "../../src/game/coldOpen/sound/tear.js";
@@ -19,7 +19,9 @@ import { STEP_VARIANTS, renderStep } from "../../src/game/coldOpen/sound/steps.j
 import { createScarePlayer } from "../../src/game/scare/player.js";
 import { SCARE_FPS } from "../../src/game/scare/score.js";
 import { reaches } from "../car/fakeAudio.js";
-import { db, peakOf, rmsOf } from "./sound/measure.js";
+import { highPass, tick } from "../../src/game/coldOpen/sound/dsp.js";
+import { bandShare, db, mono, peakOf, rmsOf, spectrumOf, voicing } from "./sound/measure.js";
+import { RUNS, finishOf, frameAt, shapeBy, type Finish } from "./finish.js";
 import { next, sceneHost, type SceneNode } from "./sceneAudio.js";
 
 /** The scare's sound in the scene: the swell, the crackle, the duck, the roar, driven by the real player on the cold open's score. */
@@ -91,10 +93,14 @@ function rig(o: { calm?: boolean; prepare?: boolean } = {}) {
 
 const swellOf = (r: ReturnType<typeof rig>): SceneNode | undefined => r.ofLength(SWELL_LOOP).find((x) => x.loop);
 const roarsOf = (r: ReturnType<typeof rig>): SceneNode[] => r.ofLength(ROAR_LENGTH);
-/** The roar's level and its hold for pause, in that order, between its source and the master. */
+/**
+ * The roar's hold for pause (between its source and the finish's shaper) and the finish's level (after the shaper, before the master):
+ * the roar's source, its hold, the shaper's input, the shaper, the level.
+ */
 const roarChain = (r: ReturnType<typeof rig>): { level: SceneNode; hold: SceneNode } => {
-  const level = next(roarsOf(r)[0]!, "gain")!;
-  return { level, hold: next(level, "gain")! };
+  const hold = next(roarsOf(r)[0]!, "gain")!;
+  const shaper = r.ctx.nodesOf("shaper")[0]!;
+  return { level: next(shaper, "gain")!, hold };
 };
 
 describe("the swell", () => {
@@ -581,7 +587,8 @@ describe("the roar", () => {
     expect(again.startedAt).toBe(r.ctx.now);
     // From where it was held: the second of the picture it had played.
     expect(again.startOffset).toBeCloseTo(played + 1 / 60, 9);
-    expect(next(again, "gain")).toBe(roarChain(r).level);
+    // Into the same chain: its hold, the shaper, the finish's level.
+    expect(next(again, "gain")).toBe(roarChain(r).hold);
     expect(hold.gain.target()).toBe(1);
   });
 
@@ -637,7 +644,9 @@ describe("the calm variant", () => {
     const stingT = r.clock();
     r.sting();
     const hit = r.sources().at(-1)!;
-    expect(next(hit, "gain")!.gain.value).toBeCloseTo(dbGain(COLD_MIX.hit + COLD_MIX.hitUnderRoar + COLD_MIX.calmDrop), 12);
+    // Into the shaper as the full finish's (the same sound); the 6 dB off after it, on the finish's level, with the roar's.
+    expect(next(hit, "gain")!.gain.value).toBeCloseTo(dbGain(COLD_MIX.hit + COLD_MIX.hitUnderRoar), 12);
+    expect(reaches(hit, r.ctx.nodesOf("shaper")[0]!)).toBe(true);
     const { level } = roarChain(r);
     const less = dbGain(COLD_MIX.roar + COLD_MIX.calmDrop);
     expect(level.gain.target()).toBeCloseTo(less, 12);
@@ -653,7 +662,7 @@ describe("the scare's mix", () => {
   it("is on the measuring hook with the rest of the scene's numbers, and a number set there reaches the live scene", () => {
     const r = rig();
     const hook = coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null, mix: (v) => r.api.coldMix(v) });
-    expect(hook.mix()).toMatchObject({ swellFrom: COLD_MIX.swellFrom, swellIn: COLD_MIX.swellIn, swellFloor: COLD_MIX.swellFloor, swellPeak: COLD_MIX.swellPeak, crackle: COLD_MIX.crackle, tear: COLD_MIX.tear, roar: COLD_MIX.roar, hitUnderRoar: COLD_MIX.hitUnderRoar, calmDrop: COLD_MIX.calmDrop, duck: COLD_MIX.duck, duckEdge: COLD_MIX.duckEdge, roarEdge: COLD_MIX.roarEdge, stingClear: COLD_MIX.stingClear, burst: COLD_MIX.burst });
+    expect(hook.mix()).toMatchObject({ swellFrom: COLD_MIX.swellFrom, swellIn: COLD_MIX.swellIn, swellFloor: COLD_MIX.swellFloor, swellPeak: COLD_MIX.swellPeak, crackle: COLD_MIX.crackle, tear: COLD_MIX.tear, roar: COLD_MIX.roar, hitUnderRoar: COLD_MIX.hitUnderRoar, finishDrive: COLD_MIX.finishDrive, calmDrop: COLD_MIX.calmDrop, duck: COLD_MIX.duck, duckEdge: COLD_MIX.duckEdge, roarEdge: COLD_MIX.roarEdge, stingClear: COLD_MIX.stingClear, burst: COLD_MIX.burst });
     r.catchBegins();
     r.frames(STRIKE);
     r.sting();
@@ -665,7 +674,11 @@ describe("the scare's mix", () => {
     for (const rate of [48_000, 44_100]) {
       const w = worstCase(rate);
       expect(w.top, `${rate}: ${JSON.stringify(w)}`).toBeLessThanOrEqual(dbGain(-1));
-      // The roar the loudest thing the scene makes: over its second, louder than the hit's first second and the catch's chord.
+      // By construction: the shaper's ceiling (nothing after it but levels of at most whole) and all of the cleared scene at once.
+      expect(w.ceiling + w.sceneAtSting, `${rate}`).toBeLessThanOrEqual(dbGain(-1));
+      expect(w.hitAndRoar, `${rate}`).toBeLessThanOrEqual(w.ceiling);
+      // The finish the loudest thing the scene makes: its body over the hit's own first second through the shaper, and over the
+      // catch's chord.
       expect(w.roarRms, `${rate}`).toBeGreaterThan(w.hitRms);
       expect(w.roarRms, `${rate}`).toBeGreaterThan(w.chordRms);
     }
@@ -699,21 +712,20 @@ describe("the scare's mix", () => {
 });
 
 /**
- * The worst case at the sting, at full volume, from the real instruments and the real mix: the hit and the roar (both started at the
- * sting, sample by sample as they align), and everything of the bus's scene at its peak in its worst phase, all at once (the swell at
- * its peak, the catch's chord, the riser, the beds outside the lull with the world's bus held at full scale, the scare's one-shots at
- * the burst's ceiling, which a passed frame's batch cannot pass, the breaths at a sprint, the loudest step and its echo, the gutter at
- * its downpipe and the nearest creak, each placed one at the pan law's lift) under the clear that has taken the scene down by the sting.
- * Outside the sum, each the loudest of its kind is counted and not its overlaps: an earlier appearance's motif phrase still in its
- * 1.5 s fade (a catch with no lull, or within 1.15 s of it: a4 peaks at 0.81), a second creak during the last one's 0.15 s cut, and
- * overlapping steps (four at most) with their echoes' tails. Together under the clear they add at most about 0.02; the headroom left
- * to -1 dBFS is 0.036 at 48 kHz and 0.152 at 44.1 kHz (a scene of 8.06 and 19.5 of full scale against the 4.48 and 4.37 counted).
+ * The worst case at the sting, at full volume, from the real instruments and the real mix: the finish (the hit and the roar through the
+ * shaper, which nothing after it but levels of at most whole can raise: at most the curve's ceiling, by construction), and everything of
+ * the bus's scene at its peak in its worst phase, all at once (the swell at its peak, the catch's chord, the riser, the beds outside the
+ * lull with the world's bus held at full scale, the scare's one-shots at the burst's ceiling, which a passed frame's batch cannot pass,
+ * the breaths at a sprint, the loudest step and its echo, the gutter at its downpipe and the nearest creak, each placed one at the pan
+ * law's lift), and what was once left out of the sum as counted at its loudest: an earlier appearance's motif phrase still in its fade
+ * (the loudest of them at full), a second creak in the last one's cut, and three more steps and their echoes at their loudest; all of
+ * it under the clear that has taken the scene down by the sting (`e^-4.6`, the most it can be when the hit starts).
  */
 function worstCase(rate: number) {
-  const hit = renderHit(rate), roar = renderRoar(rate);
+  const hit = renderHit(rate);
   const chordSamples = renderMotif(motifScore("catch"), rate);
   // The loudest step and its echo, at a sprint; the nearest creak of each variant; panned sounds at the pan law's lift.
-  let step = 0, echo = 0, creak = 0;
+  let step = 0, echo = 0, creak = 0, phrase = 0;
   for (let v = 0; v < STEP_VARIANTS; v++) {
     for (const foot of ["left", "right"] as const) {
       const s = renderStep({ variant: v, foot, weight: 1 }, rate);
@@ -722,6 +734,7 @@ function worstCase(rate: number) {
     }
   }
   for (let v = 0; v < CREAK_VARIANTS; v++) creak = Math.max(creak, peakOf(renderCreak({ variant: v, nearness: 1 }, rate)));
+  for (const v of ["omen", "a0", "a1", "a2", "a3", "a4"] as const satisfies readonly MotifVariant[]) phrase = Math.max(phrase, peakOf(renderMotif(motifScore(v), rate)));
   const sources = {
     swell: peakOf(renderSwell(rate)) * dbGain(COLD_MIX.swellPeak),
     chord: peakOf(chordSamples) * dbGain(COLD_MIX.motifCatch),
@@ -735,26 +748,221 @@ function worstCase(rate: number) {
     echo: echo * dbGain(COLD_MIX.steps) * dbGain(COLD_MIX.echo),
     gutter: peakOf(renderGutter(rate)) * dbGain(COLD_MIX.gutter) * PAN_LAW,
     creak: creak * dbGain(COLD_MIX.creak32) * PAN_LAW,
+    // What was left out before, now counted: an earlier phrase in its fade, a second creak in the last one's cut, three more steps
+    // and their echoes.
+    phrase: phrase * dbGain(Math.max(COLD_MIX.motifA4, COLD_MIX.motifA3, COLD_MIX.motifA2, COLD_MIX.motifA1, COLD_MIX.motifA0, COLD_MIX.motifOmen)),
+    secondCreak: creak * dbGain(COLD_MIX.creak32) * PAN_LAW,
+    moreSteps: 3 * step * dbGain(COLD_MIX.steps),
+    moreEchoes: 3 * echo * dbGain(COLD_MIX.steps) * dbGain(COLD_MIX.echo),
   };
   const scene = Object.values(sources).reduce((a, b) => a + b, 0);
   // The clear runs `stingClear` on a time constant of a 4.6th of it before the sting: the scene is at e^-4.6 of itself, or less, from it.
   const cleared = Math.exp(-EDGE_TAUS);
-  const h = dbGain(COLD_MIX.hit + COLD_MIX.hitUnderRoar), r = dbGain(COLD_MIX.roar);
-  let top = 0;
-  for (let i = 0; i < Math.round(0.05 * rate); i++) {
-    for (const [a, b] of [[hit.left, roar.left], [hit.right, roar.right]] as const) top = Math.max(top, Math.abs((a[i] as number) * h + (b[i] as number) * r) + cleared * scene);
-  }
+  const curve = finishCurve();
+  let ceiling = 0;
+  for (const v of curve) ceiling = Math.max(ceiling, Math.abs(v));
+  const f = finishOf(rate);
+  let top = 0, finishPeak = 0;
+  for (let i = 0; i < Math.round(0.05 * rate); i++) top = Math.max(top, Math.max(Math.abs(f.left[i] as number), Math.abs(f.right[i] as number)) + cleared * scene);
+  finishPeak = peakOf(f);
+  // The hit alone through the shaper, at its level into it, for its first second.
+  let hitSq = 0;
+  const drive = dbGain(COLD_MIX.finishDrive) * dbGain(COLD_MIX.hit + COLD_MIX.hitUnderRoar) / FINISH_SPAN;
+  for (const ch of [hit.left, hit.right]) for (let i = 0; i < rate; i++) hitSq += shapeBy(curve, (ch[i] as number) * drive) ** 2;
+  const { body } = bodyOf(f);
   return {
     top,
-    hitAndRoar: top - cleared * scene,
+    ceiling,
+    hitAndRoar: finishPeak,
     scene,
     sceneAtSting: cleared * scene,
     sources,
-    roarRms: rmsOf(roar) * r,
-    hitRms: rmsOf(hit, 0, rate) * h,
+    roarRms: dbGain(body),
+    hitRms: Math.sqrt(hitSq / (2 * rate)),
     chordRms: rmsOf(chordSamples) * dbGain(COLD_MIX.motifCatch),
   };
 }
+
+/** The finish's body: its three runs at full, joined (the RMS of all of them), and each alone, in dBFS at full volume. */
+function bodyOf(f: Finish): { body: number; runs: number[]; joined: { left: Float32Array; right: Float32Array; sampleRate: number } } {
+  const rate = f.sampleRate;
+  const parts = (ch: Float32Array): Float32Array => Float32Array.from(RUNS.flatMap(([a, b]) => Array.from(ch.subarray(frameAt(a, rate), frameAt(b, rate)))));
+  const joined = { left: parts(f.left), right: parts(f.right), sampleRate: rate };
+  return { body: db(rmsOf(joined)), runs: RUNS.map(([a, b]) => db(rmsOf(f, frameAt(a, rate), frameAt(b, rate)))), joined };
+}
+/** Every whole 10 ms block of each run at full, from its edge's end (`roarEdge` after the run begins) to the run's end, in dBFS. */
+function blocksOf(f: Finish): { at: number; db: number }[] {
+  const rate = f.sampleRate, w = Math.round(0.01 * rate), edge = Math.round(COLD_MIX.roarEdge * rate);
+  const out: { at: number; db: number }[] = [];
+  for (const [a, b] of RUNS) for (let i = frameAt(a, rate) + edge; i + w <= frameAt(b, rate); i += w) out.push({ at: i / rate, db: db(rmsOf(f, i, i + w)) });
+  return out;
+}
+
+describe("the finish, dense and sudden", () => {
+  // The measured scare it is held to (10 ms blocks, dBFS): its body 0.85 s at -8 to -13 a block, mean -11 RMS, block peaks -1 to -5 (a
+  // crest of 6 to 8 dB); under 250 Hz as loud as the whole, 250 Hz to 2 kHz 7 dB under that, over 2 kHz 16 under; from silence to
+  // within a few dB of its body in 30 to 70 ms; cut to -47 within 50 ms. Ours at the page's full volume: the body at -8.
+  const BODY = -8;
+  const RATES = [48_000, 44_100] as const;
+
+  it("is -8 dBFS RMS within 1 dB on each of the roar's three runs, the runs within 1.5 dB, every 10 ms block within 4 dB of it", () => {
+    for (const rate of RATES) {
+      const f = finishOf(rate);
+      const { runs } = bodyOf(f);
+      for (const [k, run] of runs.entries()) expect(Math.abs(run - BODY), `${rate}: run ${k} at ${run.toFixed(2)}`).toBeLessThanOrEqual(1);
+      expect(Math.max(...runs) - Math.min(...runs), `${rate}: ${runs.map((x) => x.toFixed(2)).join(" ")}`).toBeLessThanOrEqual(1.5);
+      // Dense: no thin stretch, and nothing of it standing out of the body.
+      for (const b of blocksOf(f)) expect(Math.abs(b.db - BODY), `${rate}: the block at ${(b.at * 1000).toFixed(0)} ms, ${b.db.toFixed(1)}`).toBeLessThanOrEqual(4);
+    }
+  });
+
+  it("has a crest of 6 to 8 dB: its peak at or under -1.5 dBFS, the body 6 to 8 dB under it", () => {
+    for (const rate of RATES) {
+      const f = finishOf(rate);
+      const peak = db(peakOf(f));
+      const crest = peak - bodyOf(f).body;
+      expect(peak, `${rate}`).toBeLessThanOrEqual(-1.5);
+      expect(crest, `${rate}: ${crest.toFixed(2)}`).toBeGreaterThanOrEqual(6);
+      expect(crest, `${rate}: ${crest.toFixed(2)}`).toBeLessThanOrEqual(8);
+    }
+  });
+
+  it("is low-dominant: under 250 Hz most of it, 250 Hz to 2 kHz 6 to 8 dB under that, over 2 kHz 14 to 18 dB under; over the walk on a speaker with nothing under 150 Hz", () => {
+    for (const rate of RATES) {
+      const f = finishOf(rate);
+      const { body, joined } = bodyOf(f);
+      const sp = spectrumOf([joined.left, joined.right], rate, 0, joined.left.length, 4096);
+      const band = (lo: number, hi: number): number => body + 10 * Math.log10(bandShare(sp, lo, hi));
+      const low = band(0, 250), mid = band(250, 2000), high = band(2000, rate / 2);
+      expect(body - low, `${rate}: low ${low.toFixed(1)} of ${body.toFixed(1)}`).toBeLessThanOrEqual(1.5);
+      expect(low - mid, `${rate}: mid ${(mid - low).toFixed(1)}`).toBeGreaterThanOrEqual(6);
+      expect(low - mid, `${rate}: mid ${(mid - low).toFixed(1)}`).toBeLessThanOrEqual(8);
+      expect(low - high, `${rate}: high ${(high - low).toFixed(1)}`).toBeGreaterThanOrEqual(14);
+      expect(low - high, `${rate}: high ${(high - low).toFixed(1)}`).toBeLessThanOrEqual(18);
+      // A small speaker that plays nothing under 150 Hz still gives it well over the walk before it (about -24 dBFS RMS).
+      const hp = [highPass(150, Math.SQRT1_2, rate), highPass(150, Math.SQRT1_2, rate)] as const;
+      const small = db(rmsOf({ left: joined.left.map((x) => tick(hp[0], x)), right: joined.right.map((x) => tick(hp[1], x)), sampleRate: rate }));
+      expect(small, `${rate}: over 150 Hz ${small.toFixed(1)}`).toBeGreaterThanOrEqual(-16);
+    }
+  });
+
+  it("comes from silence to within 3 dB of its body in 60 ms or less, the hit's transient first; back at full within the roar's edge after the black and the notch", () => {
+    for (const rate of RATES) {
+      const f = finishOf(rate);
+      const { body } = bodyOf(f);
+      const w = Math.round(0.01 * rate);
+      let reached = Number.POSITIVE_INFINITY;
+      for (let k = 0; k < 10; k++) if (db(rmsOf(f, k * w, (k + 1) * w)) >= body - 3) {
+        reached = (k + 1) * 10;
+        break;
+      }
+      expect(reached, `${rate}`).toBeLessThanOrEqual(60);
+      // The hit's transient leads: over the first 3 ms more of what goes into the shaper is the hit's than the roar's, and the first
+      // sample over a tenth of full scale is within its first 2 ms.
+      const ms3 = Math.round(0.003 * rate);
+      expect(rmsOf(f.hitIn, 0, ms3), `${rate}`).toBeGreaterThan(rmsOf(f.roarIn, 0, ms3));
+      let first = -1;
+      for (let i = 0; i < f.left.length && first < 0; i++) if (Math.abs(f.left[i] as number) > 0.1 || Math.abs(f.right[i] as number) > 0.1) first = i;
+      expect(first / rate, `${rate}`).toBeLessThanOrEqual(0.002);
+      // After the black (11) and after the notch (21): the first 10 ms block from the roar's edge within 3 dB of the body.
+      for (const at of [11, 21]) {
+        const i = frameAt(at, rate) + Math.round(COLD_MIX.roarEdge * rate);
+        expect(db(rmsOf(f, i, i + w)), `${rate}: frame ${at}`).toBeGreaterThanOrEqual(body - 3);
+      }
+    }
+  });
+
+  it("keeps the notch and the black as scored, and is dead within 5 ms of frame 30 with nothing ringing after", () => {
+    for (const rate of RATES) {
+      const f = finishOf(rate);
+      const { body } = bodyOf(f);
+      const edge = Math.round(COLD_MIX.roarEdge * rate);
+      // The black (5 to 10): nothing, the hit's tail too, from the edge on.
+      expect(peakOf({ left: f.left.subarray(frameAt(5, rate) + edge, frameAt(11, rate)), right: f.right.subarray(frameAt(5, rate) + edge, frameAt(11, rate)), sampleRate: rate }), `${rate}`).toBeLessThan(0.01 * peakOf(f));
+      // The notch (18 to 20): the scored level's own cut of the body, within 1 dB.
+      const notch = db(rmsOf(f, frameAt(18, rate) + edge, frameAt(21, rate)));
+      expect(Math.abs(notch - (body + db(ROAR_NOTCH))), `${rate}: ${notch.toFixed(1)}`).toBeLessThanOrEqual(1);
+      // Frame 30: under a hundredth of its peak within the edge, under -80 dBFS by two, and nothing after the roar's own samples end.
+      const cut = frameAt(30, rate);
+      for (let i = cut + edge; i < f.left.length; i++) {
+        const v = Math.max(Math.abs(f.left[i] as number), Math.abs(f.right[i] as number));
+        expect(v, `${rate}: ${((i - cut) / rate * 1000).toFixed(2)} ms after frame 30`).toBeLessThan(i < cut + 2 * edge ? 0.01 * peakOf(f) : 1e-4);
+      }
+    }
+  });
+
+  it("is 6 dB less under calm, its body about -14 dBFS RMS, the same sound", () => {
+    for (const rate of RATES) {
+      const full = finishOf(rate), calm = finishOf(rate, { calm: true });
+      const edge = Math.round(COLD_MIX.roarEdge * rate);
+      const a = db(rmsOf(full, edge, frameAt(5, rate))), b = db(rmsOf(calm, edge, frameAt(5, rate)));
+      expect(b - a, `${rate}`).toBeCloseTo(COLD_MIX.calmDrop, 2);
+      const still = db(rmsOf(calm, edge, frameAt(15, rate)));
+      expect(Math.abs(still - (BODY + COLD_MIX.calmDrop)), `${rate}: ${still.toFixed(2)}`).toBeLessThanOrEqual(1);
+      // The same samples into the shaper: only the level after it differs.
+      expect(Array.from(calm.hitIn.subarray(0, 4800))).toEqual(Array.from(full.hitIn.subarray(0, 4800)));
+    }
+  });
+
+  it("is still a mass, not a voice, now saturated: no steady pitch in it", () => {
+    const f = finishOf(48_000);
+    const { joined } = bodyOf(f);
+    expect(voicing(mono(joined), 48_000)).toBeLessThan(0.8);
+  });
+
+  it("passes the hit and the roar through one shaper of its own, built once, on the master's path under the page's volume and mute", () => {
+    const r = rig();
+    const shapers = r.ctx.nodesOf("shaper");
+    expect(shapers.length).toBe(1);
+    const shaper = shapers[0]!;
+    expect(shaper.oversample).toBe("none");
+    expect(Array.from(shaper.curve!)).toEqual(Array.from(finishCurve()));
+    expect(reaches(shaper, r.master)).toBe(true);
+    expect(reaches(shaper, r.scene)).toBe(false);
+    r.catchBegins();
+    r.frames(STRIKE);
+    r.sting();
+    const [roar] = roarsOf(r);
+    const hit = r.sources().at(-1)!;
+    expect(reaches(roar!, shaper)).toBe(true);
+    expect(reaches(hit, shaper)).toBe(true);
+    // Into it: the hit at its level under the roar, the roar whole, both driven by `finishDrive` over the curve's span.
+    expect(next(hit, "gain")!.gain.value).toBeCloseTo(dbGain(COLD_MIX.hit + COLD_MIX.hitUnderRoar), 12);
+    const input = r.ctx.nodesOf("gain").find((g) => g.outputs.has(shaper))!;
+    expect(input.gain.value).toBeCloseTo(dbGain(COLD_MIX.finishDrive) / FINISH_SPAN, 12);
+    // After it, only the finish's level (at most whole), then the master.
+    expect(next(shaper, "gain")).toBe(roarChain(r).level);
+    expect(roarChain(r).level.outputs.has(r.master)).toBe(true);
+    r.frames(1.2);
+    expect(r.ctx.nodesOf("shaper").length).toBe(1);
+    // A sting with no finish is the hit alone, on the master, not through it.
+    const alone = rig();
+    alone.api.coldBeat({ kind: "sting" });
+    const lone = alone.sources().at(-1)!;
+    expect(reaches(lone, alone.master)).toBe(true);
+    expect(reaches(lone, alone.ctx.nodesOf("shaper")[0]!)).toBe(false);
+  });
+
+  it("names its body on the hook as one number, the drive into the shaper, bounded: nothing set there passes the shaper's ceiling", () => {
+    const r = rig();
+    const hook = coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null, mix: (v) => r.api.coldMix(v) });
+    expect(hook.mix()!.finishDrive).toBe(COLD_MIX.finishDrive);
+    const input = r.ctx.nodesOf("gain").find((g) => g.outputs.has(r.ctx.nodesOf("shaper")[0]!))!;
+    hook.mix({ finishDrive: 3 });
+    expect(input.gain.target()).toBeCloseTo(dbGain(3) / FINISH_SPAN, 12);
+    // The most anything can be set to: the drive, the hit and the roar into the shaper as loud as they go, the roar's level after it
+    // held to whole.
+    const most = hook.mix({ finishDrive: 100, hit: 100, hitUnderRoar: 100, roar: 100, calmDrop: 100 })!;
+    expect(most.finishDrive).toBeLessThanOrEqual(24);
+    expect(most.roar).toBeLessThanOrEqual(0);
+    expect(most.calmDrop).toBeLessThanOrEqual(0);
+    r.catchBegins();
+    r.frames(STRIKE);
+    r.sting();
+    expect(roarChain(r).level.gain.target()).toBeLessThanOrEqual(1);
+    for (const rate of RATES) expect(peakOf(finishOf(rate, { mix: most })), `${rate}`).toBeLessThanOrEqual(dbGain(FINISH_CEILING_DB));
+  });
+});
 
 describe("the sting, cleared", () => {
   it("takes the bus's whole scene down over the strike's last moments, through the warnings' holes, so nothing of it is under the hit", () => {
@@ -867,8 +1075,11 @@ describe("the swell, driven and heard", () => {
           lullT += 1 / fps;
           expect(gain.gain.target()).toBeCloseTo(swellLevel(lullT, caught, COLD_MIX), 9);
         }
-        // By the strike's end, within 6 dB of the roar's RMS.
-        expect(db(drone * gain.gain.target()) - db(rmsOf(renderRoar(RATE)) * dbGain(COLD_MIX.roar))).toBeGreaterThan(-6);
+        // By the strike's end the scene's loudest held sound short of the finish, and the finish a jump over it: its body 10 to 16 dB
+        // over the swell at its peak (the measured scare stands 11 dB over what came before it).
+        const jump = bodyOf(finishOf(48_000)).body - db(drone * gain.gain.target());
+        expect(jump, `${fps}`).toBeGreaterThanOrEqual(10);
+        expect(jump, `${fps}`).toBeLessThanOrEqual(16);
       });
     }
   }

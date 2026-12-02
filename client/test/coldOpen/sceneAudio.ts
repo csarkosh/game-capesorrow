@@ -1,6 +1,6 @@
 /**
  * The fake audio context the scene's sound runs on (`coldSound.ts`, `coldPageAudio.ts`): the car's (`../car/fakeAudio.ts`) with buffers
- * that keep their channels, a convolver, a stereo panner, a source's playback rate and the times it was started and stopped at, a
+ * that keep their channels, a convolver, a stereo panner, a wave shaper (its curve and oversampling), a source's playback rate and the times it was started and stopped at, a
  * destination, the media-stream nodes and a context's state and close.
  */
 import type { SoundHost } from "@csarkosh/engine/game/ambientAudio";
@@ -21,6 +21,9 @@ export type SceneNode = FakeNode & {
   channelCountMode: string;
   stream: { id: string } | null;
   mediaStream: { id: string } | null;
+  /** A wave shaper's curve and oversampling. */
+  curve: Float32Array | null;
+  oversample: string;
   context: SceneContext;
 };
 
@@ -48,6 +51,8 @@ export class SceneContext extends FakeContext {
     n.channelCountMode = "max";
     n.stream = null;
     n.mediaStream = null;
+    n.curve = null;
+    n.oversample = "none";
     n.context = this;
     n.start = (at?: number, offset?: number) => {
       n.started++;
@@ -68,6 +73,7 @@ export class SceneContext extends FakeContext {
   override createBufferSource = (): SceneNode => this.node("source");
   createConvolver = (): SceneNode => this.node("convolver");
   createStereoPanner = (): SceneNode => this.node("panner");
+  createWaveShaper = (): SceneNode => this.node("shaper");
   createMediaStreamDestination = (): SceneNode => {
     const n = this.node("streamOut");
     n.stream = { id: `stream-${++this.streams}` };
