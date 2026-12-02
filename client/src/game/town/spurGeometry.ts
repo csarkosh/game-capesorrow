@@ -34,6 +34,11 @@ const HIGHWAY_WINDOW = 7.5;
 /** How deep the spur's ballast skirt goes under its bed, metres. */
 export const SPUR_SKIRT = 1.6;
 
+/** The full tier draws the track in full within this far of a crossing and for this far from the main line, metres; the stage's budget at the full tier, vertices of the town's batches. */
+export const FULL_REACH = 22;
+export const FULL_START = 36;
+export const SPUR_FULL_BUDGET = 40000;
+
 /** The cut of the spur's bed grid at the full tier, metres. */
 const BED_STEP_SPUR = 1.6;
 
@@ -132,40 +137,70 @@ export function spurGeometry(g: TownGround, solid: Sink, detail: Detail, flat?: 
     }
     return false;
   };
-  const land: Frame[][] = [];
+  // The full tier draws the track in full (every tie an individual, the rails' heads and webs, plates, weeds) only where it is looked at close: within `FULL_REACH` metres of a crossing and for the first `FULL_START` metres from the main line.
+  // The rest of it is the low tier's textured, crowned bed with plain rails, so that a spur of a kilometre and a half is no more than the stage's budget of the town's batches (`SPUR_FULL_BUDGET`).
+  const crossAt: number[] = [];
+  for (const c of crossingsFor(g.plan, g.seed, g.anchor)) {
+    if (c.line !== "spur") continue;
+    let k = 0;
+    let best = Infinity;
+    for (let i = 0; i < frames.length; i++) {
+      const f = frames[i] as Frame;
+      const d = (f.x - c.x) * (f.x - c.x) + (f.z - c.z) * (f.z - c.z);
+      if (d < best) {
+        best = d;
+        k = i;
+      }
+    }
+    crossAt.push(at[k] as number);
+  }
+  const near = (d: number): boolean => detail === "full" && (d < FULL_START || crossAt.some((q) => Math.abs(q - d) < FULL_REACH));
+  type Run = { frames: Frame[]; near: boolean };
+  const land: Run[] = [];
   const wet: Frame[][] = [];
   let run: Frame[] = [];
   let isWet = false;
+  let isNear = false;
   for (let i = 0; i < frames.length; i++) {
-    const w = onTrestle(at[i] as number);
-    if (i > 0 && w !== isWet) {
+    const d = at[i] as number;
+    const w = onTrestle(d);
+    const n = near(d);
+    if (i > 0 && (w !== isWet || (!w && n !== isNear))) {
       // The change's frame ends one run and begins the next.
       run.push(frames[i] as Frame);
-      (isWet ? wet : land).push(run);
+      if (isWet) wet.push(run);
+      else land.push({ frames: run, near: isNear });
       run = [];
     }
     isWet = w;
+    isNear = n;
     run.push(frames[i] as Frame);
   }
-  if (run.length > 1) (isWet ? wet : land).push(run);
+  if (run.length > 1) {
+    if (isWet) wet.push(run);
+    else land.push({ frames: run, near: isNear });
+  }
 
   const look: Look = { seed: g.seed, spur: true };
   const low = detail === "low";
-  for (const r of land) {
+  for (const rr of land) {
+    const r = rr.frames;
+    // (The plain rails and the bed alone where the track is not looked at close; the whole of it at the low tier.)
+    const plain = low || !rr.near;
     for (const part of byCell(r)) {
       if (part.length < 2) continue;
       const mid = frameAlong(part, runLength(part) / 2);
       const b = solid(mid.x, mid.z);
       // The bed, one crowned grid: displaced at the full tier, coarse (the same outline and tone) at the low.
-      const dense = resample(part, low ? STEP : BED_STEP_SPUR);
-      bedGrid(b, dense, look, low ? 1 : 0, SPUR_SKIRT);
+      const dense = resample(part, plain ? STEP : BED_STEP_SPUR);
+      bedGrid(b, dense, look, plain ? 1 : 0, SPUR_SKIRT);
       // The rails: jointed every `JOINT` m, a few millimetres low at some joints, with fish plates at the full tier.
       const railFrames = part;
       const start = Math.round((mid.x + mid.z) * 3);
       const marks = railFrames.map((_, i) => runAt(railFrames, i));
       const dips = marks.map((s) => dipAt(look, s, start));
-      railPair(b, railFrames, look, low ? 1 : 0, (i) => dips[i] as number);
-      if (low) continue;
+      railPair(b, railFrames, look, plain ? 1 : 0, (i) => dips[i] as number);
+      if (plain) continue;
       const len = runLength(part);
       // Fish plates at each joint, at the height the rail has there (its dips are laid at the frames, the rail between them straight).
       for (let k = 1; k * JOINT < len - 0.4; k++) {

@@ -28,18 +28,13 @@ function carAt(seed: number, z: number, speed: number, u: number): Car {
   return { id: 1, x, y: groundOf(worldFor(seed)).heightAt(x, z), z, hx, hz, speed, slip: 0, steer: 0, controls: { ...none }, lights: false, owed: 0, seats: [0, 0, 0, 0] };
 }
 
-function steer(seed: number, c: Car, u: number): CarControls {
+function steer(seed: number, c: Car, u: number, target: number): CarControls {
   const ahead = c.z + 12 * c.hz;
   const tx = roadCenterX(seed, ahead) + u - c.x;
   const tz = ahead - c.z;
   const len = Math.sqrt(tx * tx + tz * tz);
   const cross = (tx * c.hz - tz * c.hx) / len;
-  return { throttle: speedKept(c), turn: Math.max(-1, Math.min(1, cross * 2.5)), handbrake: false };
-}
-
-/** The throttle that holds the speed it started at (the car is started at it and the test asks for no more than it holds). */
-function speedKept(c: Car): number {
-  return c.speed >= 29 ? 1 : c.speed < 16 ? 0.35 : 1;
+  return { throttle: c.speed < target ? 1 : 0, turn: Math.max(-1, Math.min(1, cross * 2.5)), handbrake: false };
 }
 
 describe("the car over the spur's crossing of the highway", () => {
@@ -62,7 +57,7 @@ describe("the car over the spur's crossing of the highway", () => {
         let slowest = Infinity;
         for (let t = 0; t < 1400 && car.z < zc + 40; t++) {
           const before = { x: car.x, z: car.z };
-          driveCar(world, car, steer(seed, car, 1.8));
+          driveCar(world, car, steer(seed, car, 1.8, speed));
           if (car.x === before.x && car.z === before.z) undone++;
           wheelPoints(car, w);
           for (let i = 0; i < 4; i++) {
@@ -80,6 +75,7 @@ describe("the car over the spur's crossing of the highway", () => {
           }
           if (Math.abs(car.z - zc) < 14) slowest = Math.min(slowest, car.speed);
         }
+        if (process.env.CAR_MEASURE) console.info(`seed ${seed} speed ${speed}: worst wheel ground change per tick ${(worst * 100).toFixed(2)} cm, slowest ${slowest.toFixed(1)} m/s`);
         expect(near).toBeGreaterThan(20);
         expect(worst, "the wheels' ground across the rails").toBeLessThanOrEqual(0.03);
         expect(undone).toBe(0);
