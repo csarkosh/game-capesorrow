@@ -16,7 +16,7 @@
  *     swell ─ level (from the lull's clock; cut at the silence) ─ loops ┤
  *     zip ─ level (the catch's bright swell, ending at the silence) ┤
  *     tear, crackle ─ level (the scare's state's, times the mix's) ┘   (the bus's scene: held at `silence` from the swell's end to the sting)
- *     hit (no finish) ─ level ─ the bus's master (volume, mute; not the scene's gain, which the cut to black takes away)
+ *     hit (no finish) ─ level (its own, the drive taken back) ─ into the same shaper, its level after it whole (the bound is the finish's)
  *     hit (the finish's) ─ level (under the roar) ──────────┐
  *     crack ─ level (`crack`) ──────────────────────────────┤
  *     roar ─ hold (pause) ─ level (`roarIn`) ─────────────────┤
@@ -39,11 +39,14 @@
  * - **The catch** (`CATCH_STRIKE_MS`: its swell, `CATCH_SWELL_MS`, then its silence, `CATCH_SILENCE_MS`): the sting's time and the
  *   silence's taken on the audio clock. **The swell**: the motif's top chord at `chord` under its level (its own cue), the low swell at its
  *   last rise, and, where the scare plays its full variant, the bright swell (`coldZip`, `sound/zip.ts`: right to left, ending exactly
- *   where the silence begins: it is the riser now, and no other plays); the low swell and the chord each cut there on their own, over
- *   `silenceEdge`. **The silence**:
+ *   where the silence begins: it is the riser now, and no other plays; stopped over the roar's edge on a way out); the low swell, the
+ *   chord and any creak still ringing each cut there on their own, over `silenceEdge` (no creak starts after the catch, the omen's
+ *   neither). **The silence**:
  *   the bus's whole scene (the scene's own bus and every scare sound, the motif, the rain) held at `silence` (about -38 dB) from the
  *   swell's end, reached within `silenceEdge`, to the sting: nothing raises it once begun (a duck's giving back, a whole frame, the
- *   scare's let-go), and only the scene's being let go (`coldEnd`, `disposed`) gives it back. **The sting**: the hit, at once or, where
+ *   scare's let-go), and only the scene's being let go (`coldEnd`, `disposed`) gives it back. **The sting**: the finish's level set
+ *   whole at once (not eased up: nothing reaches the shaper before the hit, and the curve maps nothing to nothing, so the crack's click
+ *   is heard whole from the hit's first sample); the hit, at once or, where
  *   the sting comes very early on the audio clock, a silence's edge before its time (never before); everything else of the scene's cut
  *   within `cut` (the side takes the world out with it: `fadeWorld`). The master has no limiter (the engine's limiter is the world's
  *   bus's alone): the sting is held under -1 dBFS at full volume by the silence and by the finish's shaper: where the finish plays, the
@@ -349,6 +352,8 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
   let roar: { srcs: AudioBufferSourceNode[]; layers: boolean; offset: number; at: number; held: boolean; fading: AudioBufferSourceNode[]; fadesBy: number } | null = null;
   let roarAsked = 0;
   let roarTrim = 1;
+  /** Whether the sting came with no finish: the hit alone through the shaper, its level whole after it. */
+  let bare = false;
   /** The finish's course of the roar's level, as the scare told it at the sting (null before, and after a cut). */
   let roarPlan: { at: number; level: number }[] | null = null;
   /** The share the duck holds the bus at (1: whole), and until when on the audio clock. */
@@ -362,8 +367,9 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
   let silenceAt = Number.POSITIVE_INFINITY;
   /** The depth the silence was last scheduled at (a hole deeper than it, run on into it, is held at its own). */
   let silenceInto = 1;
-  /** Whether the bright swell has been asked for at this catch. */
+  /** Whether the bright swell has been asked for at this catch, and it while it sounds (to be stopped on a way out). */
   let zipped = false;
+  let zipSrc: { src: AudioBufferSourceNode; gain: GainNode; ends: number } | null = null;
   /** The peaks of the tear's and the crackle's samples, for the burst's ceiling. */
   let tearPeak = 0, cracklePeak = 0;
   /** The scare's one-shots started together (one screen frame's), levelled under the burst's ceiling: made once, reused. */
@@ -614,7 +620,8 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
 
   const playCreak = (i: number, x: number, z: number, trim: number): void => {
     const buffer = creaks[i];
-    if (buffer === null || buffer === undefined || g === null || host === null || ended) return;
+    // None after the catch: the silence before the sting holds nothing new.
+    if (buffer === null || buffer === undefined || g === null || host === null || ended || stingAt !== null) return;
     const ctx = host.ctx;
     const now = ctx.currentTime;
     cutCreak(now, mix.creakCut);
@@ -706,7 +713,10 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     const tau = mix.roarEdge / EDGE_TAUS;
     const o = Math.max(0, now - base);
     p.cancelScheduledValues(now);
-    p.setTargetAtTime(finishLevel(planAt(o)), now, tau);
+    // Before or at the finish's start it is set whole at once, not eased: nothing reaches the shaper before the hit and the crack, and
+    // the curve maps nothing to nothing, so the hit's first sample is under the finish's whole level.
+    if (now <= base) p.setValueAtTime(finishLevel(planAt(0)), now);
+    else p.setTargetAtTime(finishLevel(planAt(o)), now, tau);
     for (const step of roarPlan) if (step.at > o + 1e-9) p.setTargetAtTime(finishLevel(step.level), base + step.at, tau);
   };
   /** The roar's level held where its plan has it at `o` (a pause): nothing of the schedule left after now. */
@@ -865,6 +875,15 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     const k = sum > 0 ? Math.min(1, dbGain(mix.burst) / sum) : 1;
     for (let i = 0; i < burstN; i++) (burstGains[i] as GainNode).gain.value = (burstLevels[i] as number) * k;
   };
+  /** The bright swell taken away over the roar's edge and stopped after it, where it still sounds (a way out: no click). */
+  const fadeZip = (now: number): void => {
+    const z = zipSrc;
+    zipSrc = null;
+    if (z === null || now >= z.ends) return;
+    z.gain.gain.cancelScheduledValues(now);
+    z.gain.gain.setTargetAtTime(0, now, mix.roarEdge / EDGE_TAUS);
+    z.src.stop(now + 2 * mix.roarEdge);
+  };
   /** The swell taken away over the roar's edge and stopped after it (a way out: no click). */
   const fadeSwell = (now: number): void => {
     const sw = swell;
@@ -902,6 +921,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         if (g !== null && host !== null) {
           const now = host.ctx.currentTime;
           fadeSwell(now);
+          fadeZip(now);
           stopAll(now);
           stopRoar(now);
           if (!ended) {
@@ -969,7 +989,8 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
             playCreak(0, omenX, omenZ, mix.creakOmen);
           }
         }
-        if (creak !== null) placeCreak(creak, now, false);
+        // A creak still ringing is cut at the silence (scheduled at the catch): not placed again from there.
+        if (creak !== null && now < silenceAt) placeCreak(creak, now, false);
         // The swell: its level from the lull's clock, which runs only while the scene is played.
         // Its clock is the audio clock's while played (the picture's build runs on time played too), so a stall's time is counted.
         // From the silence on it is cut (scheduled at the catch), and nothing writes it again.
@@ -1030,6 +1051,13 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
             // The low swell at its peak cut at the silence on its own (so the sting's sum is free of it); the motif's top chord is cut by
             // its own cue (`coldCues.ts`). No riser: the bright swell (`coldZip`) is the riser now.
             swell?.gain.gain.setTargetAtTime(0, silenceAt, mix.silenceEdge / EDGE_TAUS);
+            // A creak still ringing is cut there too, on its own (its tail would be the loudest thing in the silence), and the omen's
+            // creak still to come never comes.
+            omenIn = null;
+            if (creak !== null) {
+              creak.gain.gain.setTargetAtTime(0, silenceAt, mix.silenceEdge / EDGE_TAUS);
+              creak.src.stop(silenceAt + 2 * mix.silenceEdge);
+            }
             return;
           }
           case "sting": {
@@ -1048,9 +1076,12 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
             // Where the finish plays: its level at its state's (already asked by the finish's first frame), less under calm; the roar
             // into the shaper, with the air and the shriek where the full finish plays, held from their start where the scene is
             // paused; and the crack and the hit into the shaper with them, the hit under the roar.
+            const level = g.roarLevel.gain;
             if (finish) {
               roarTrim = calm ? dbGain(mix.calmDrop) : 1;
-              writeRoar(now);
+              // Whole from the hit's first sample (set, not eased up from nothing under the crack): nothing reaches the shaper before.
+              level.cancelScheduledValues(now);
+              level.setValueAtTime(finishLevel(roarAsked), now);
               if (roarBuf !== null) {
                 roar = { srcs: [], layers: !calm, offset: 0, at, held: !held, fading: [], fadesBy: 0 };
                 if (held) {
@@ -1062,7 +1093,14 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
             }
             if (hitBuf !== null) {
               if (finish) oneShot(hitBuf, dbGain(mix.hit + mix.hitUnderRoar), g.finishIn, at);
-              else oneShot(hitBuf, dbGain(mix.hit), host.master, at);
+              else {
+                // With no finish (no clip, or the scare not ready), the hit alone through the same shaper at its own level (the drive
+                // taken back), whole after it: under the same ceiling, so under the same bound.
+                bare = true;
+                level.cancelScheduledValues(now);
+                level.setValueAtTime(finishLevel(1), now);
+                oneShot(hitBuf, dbGain(mix.hit) / dbGain(mix.finishDrive), g.finishIn, at);
+              }
             }
             return;
           }
@@ -1086,7 +1124,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
             if (roar !== null && roarPlan !== null) {
               if (roar.held) holdPlan(now, roar.offset);
               else scheduleRoar(now, roar.at - roar.offset);
-            } else writeRoar(now);
+            } else if (!bare) writeRoar(now);
           }
         }
         return { ...mix };
@@ -1145,6 +1183,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         };
         if (from >= now) src.start(from);
         else src.start(now, now - from);
+        zipSrc = { src, gain, ends: silenceAt };
       },
       coldRoar(level, cut) {
         if (g === null || host === null) return;
@@ -1183,6 +1222,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
           duckTo(1, now);
         }
         fadeSwell(now);
+        fadeZip(now);
         if (!ended) stopAll(now);
         stopRoar(now);
         ended = true;

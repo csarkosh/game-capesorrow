@@ -5,7 +5,8 @@
  * over the curve's span, through the shaper's curve as a `WaveShaperNode` with no oversampling maps it (Web Audio: the input's place along the curve,
  * linear between its points, its ends held beyond them), then the finish's level after the shaper: the roar's course as the score in
  * use has it (`coldScore()`'s finish, full or calm: its held gain frame by frame, and its held look after), times `roar` and the calm
- * variant's drop, each change eased over `roarEdge` as `setTargetAtTime` eases it, from nothing at the sting.
+ * variant's drop, whole at the sting's first sample (set there, as the scene sets it), each later change eased over `roarEdge` as
+ * `setTargetAtTime` eases it.
  */
 import { COLD_MIX, FINISH_SPAN, dbGain, finishCurve, type ColdMix } from "../../src/game/coldOpen/coldMix.js";
 import { COLD_FINISH, coldScore } from "../../src/game/coldOpen/coldScore.js";
@@ -82,7 +83,7 @@ export function finishOf(rate: number, o: { calm?: boolean; mix?: ColdMix; layer
   const course = courseOf(finishOfScore(o.calm === true));
   const k = Math.min(1, dbGain(mix.roar)) * (o.calm === true ? dbGain(mix.calmDrop) : 1);
   const ease = 1 - Math.exp(-1 / (rate * (mix.roarEdge / EDGE_TAUS)));
-  let v = 0;
+  let v = course(0) * k;
   for (let i = 0; i < n; i++) {
     const f = Math.floor((i / rate) * SCARE_FPS + 1e-9);
     v += (course(f) * k - v) * ease;
@@ -142,4 +143,30 @@ export function stageOf(s: { left: Float32Array; right: Float32Array; sampleRate
     return rms + 10 * Math.log10(Math.max(p / total, 1e-30));
   });
   return { rms, peak: 20 * Math.log10(Math.max(peak, 1e-15)), corr: lr / Math.sqrt(ll * rr + 1e-30), bands };
+}
+
+/**
+ * A sound's first `n` samples, as the hit's onset is measured: the peak of either ear, the RMS of the mono sum, and the mono sum's power
+ * over 4 kHz as dBFS (its share of the whole, by one rectangular window zero-padded, so the first sample counts in full, on its RMS).
+ */
+export function onsetOf(s: { left: Float32Array; right: Float32Array; sampleRate: number }, n: number): { peak: number; rms: number; over4k: number } {
+  let size = 4096;
+  while (size < 4 * n) size *= 2;
+  const re = new Float64Array(size), im = new Float64Array(size);
+  let sum = 0, peak = 0;
+  for (let i = 0; i < n; i++) {
+    const l = s.left[i] as number, r = s.right[i] as number, m = 0.5 * (l + r);
+    sum += m * m;
+    peak = Math.max(peak, Math.abs(l), Math.abs(r));
+    re[i] = m;
+  }
+  fft(re, im);
+  let total = 0, high = 0;
+  for (let k = 0; k <= size / 2; k++) {
+    const p = (re[k] as number) ** 2 + (im[k] as number) ** 2;
+    total += p;
+    if ((k * s.sampleRate) / size >= 4000) high += p;
+  }
+  const rms = 10 * Math.log10(Math.max(sum / n, 1e-30));
+  return { peak: 20 * Math.log10(Math.max(peak, 1e-15)), rms, over4k: rms + 10 * Math.log10(Math.max(high / total, 1e-30)) };
 }

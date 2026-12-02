@@ -237,16 +237,16 @@ describe("the swell's level, from the lull's clock", () => {
       // Nothing before the catch where it comes before the swell would have begun.
       if (caught < COLD_MIX.swellFrom) expect(swellLevel(caught, null, COLD_MIX)).toBe(0);
     }
-    // Held at its peak after the strike, until the sting cuts it.
+    // Held at its peak after the catch's swell by its law (the scene cuts it there, at the silence).
     expect(swellLevel(5, 3, COLD_MIX)).toBeCloseTo(peak, 9);
   });
 });
 
 describe("the swell's law at the edges", () => {
-  it("is continuous through a catch at exactly two seconds: the strike's rise from the floor", () => {
+  it("is continuous through a catch at exactly two seconds: the catch's swell's rise from the floor", () => {
     expect(swellLevel(2, 2, COLD_MIX)).toBe(0);
     let was = 0;
-    for (let ms = 1; ms <= 350; ms++) {
+    for (let ms = 1; ms <= CATCH_SWELL_MS; ms++) {
       const v = swellLevel(2 + ms / 1000, 2, COLD_MIX);
       expect(Math.abs(v - was), `${ms}`).toBeLessThan(0.01 * dbGain(COLD_MIX.swellPeak));
       was = v;

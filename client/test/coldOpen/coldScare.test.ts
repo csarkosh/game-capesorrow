@@ -155,10 +155,10 @@ describe("the catch with its finish", () => {
       whenOver: (sec: string) => (calls.push(`whenOver ${sec}`), true),
     } as unknown as Scare;
     const f = catchFinish(scare);
-    f.expect(350);
+    f.expect(CATCH_STRIKE_MS);
     expect(f.sting(() => undefined)).toBe(true);
     expect(FINISH).toBe("finish");
-    expect(calls).toEqual(["expect sting 350", "anchor sting", "whenOver finish"]);
+    expect(calls).toEqual([`expect sting ${CATCH_STRIKE_MS}`, "anchor sting", "whenOver finish"]);
   });
 });
 

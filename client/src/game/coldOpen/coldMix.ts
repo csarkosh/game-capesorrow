@@ -132,9 +132,10 @@ export const COLD_MIX = Object.freeze({
   /**
    * **The silence before the sting** (`CATCH_SILENCE_MS`, from the end of the catch's swell): the bus's whole scene (the scene's own
    * sounds and every scare sound, the motif, the rain) held this far under itself (dB: the measured target's 0.012), reached within
-   * `silenceEdge` (s) and held to the sting, so the sting comes out of nothing: with the low swell, the motif's top chord and the bright
-   * swell cut there, what is left under it measures about -58 dBFS RMS at full volume at most. It may be set deeper, never
-   * shallower than this bound (the sting's worst case: the scene under it and the finish's ceiling held under -1 dBFS).
+   * `silenceEdge` (s) and held to the sting, so the sting comes out of nothing: with the low swell, the motif's top chord, the bright
+   * swell and any creak still ringing cut there, what can still sound under it (the beds, the breaths, the build's ticks, the gutter, a
+   * step begun just before), each by its loudest 0.39 s, adds up to -57.9 dBFS RMS at full volume at most; usually the rain and the
+   * breath, about -64. It may be set deeper, never shallower than its bound (the sting's worst case).
    */
   silence: -38.4,
   silenceEdge: 0.012,
@@ -146,11 +147,12 @@ export const COLD_MIX = Object.freeze({
   zip: -1,
   /**
    * The finish's own layers into its shaper beside the hit and the roar (dB of their samples; anything here is held under the shaper's
-   * ceiling): **the crack** (`sound/crack.ts`) with the hit, and **the air** (`sound/air.ts`) and **the shriek** (`sound/shriek.ts`) with
+   * ceiling): **the crack** (`sound/crack.ts`) with the hit (its click, at 4, puts the finish's first millisecond at -1.95 dBFS peak and
+   * -6.3 RMS against the target's -1.0 and -4.75: as near as the shaper's ceiling lets it), and **the air** (`sound/air.ts`) and **the shriek** (`sound/shriek.ts`) with
    * the roar, cut with it by the finish's course (not under calm). Set together against the measured target: each run within a dB of its
    * RMS (mono), every band from 60 Hz to 16 kHz within 3 dB, the ears' correlation 0.69 to 0.75.
    */
-  crack: -4,
+  crack: 4,
   air: -10.5,
   shriek: -9,
   /** The roar into the shaper (dB of its samples): 1.75 under them, so out of the shaper, alone, about 1.5 dB under where it stood. */
@@ -301,10 +303,10 @@ function lullDb(x: number, mix: ColdMix): number {
  * The finish's shaper's ceiling (dBFS at the page's full volume): the most the hit and the roar together can reach, by construction,
  * whatever `finishDrive`, `hit`, `hitUnderRoar`, `roarIn`, the crack's, the air's and the shriek's levels are set to (after the shaper
  * only levels of at most whole). The sting's worst case is this plus everything of the scene that can still sound in the silence, at its
- * loudest, under the silence's depth (7.05 of full scale at 48 kHz, 6.52 at 44.1 kHz, times 0.012: 0.085 and 0.078; the low swell and
- * the motif's top chord are cut to nothing at the silence's start): 0.888 and 0.882 of full scale, under -1 dBFS. The two share
- * about 0.003 of headroom at 48 kHz: any level of the scene's mix raised, a shallower silence, or a source added at the sting, needs this
- * lowered.
+ * loudest, under the silence's depth (5.24 of full scale at 48 kHz, 4.65 at 44.1 kHz, times 0.012: 0.063 and 0.056; the low swell, the
+ * motif's top chord and any creak still ringing are cut to nothing at the silence's start): 0.866 and 0.859 of full scale, -1.24 and
+ * -1.32 dBFS. The hit with no finish passes the same shaper. Any level of the scene's mix raised, a shallower silence, or a source added
+ * at the sting, eats into the 0.025 left at 48 kHz.
  */
 export const FINISH_CEILING_DB = -1.9;
 /** The input the finish's curve spans either way (its last point is this, as a share of full scale, times the shaper's input). */
@@ -341,8 +343,8 @@ const CUT_ONLY: Bound = [-60, 0];
 /** What goes into the finish's shaper: any level is held under its ceiling. */
 const INTO_SHAPER: Bound = [-60, 24];
 /**
- * The silence's depth (dB): as deep as wished, never shallower than keeps the sting's worst case under -1 dBFS (the scene under it,
- * 7.05 of full scale at 48 kHz at its loudest, and the shaper's ceiling: -38.2 dB gives 0.890).
+ * The silence's depth (dB): as deep as wished, never shallower than -38.2 (the sting's worst case: the scene under it, 5.24 of full
+ * scale at 48 kHz at its loudest, and the shaper's ceiling: -38.2 dB gives 0.868, -1.23 dBFS).
  */
 const SILENCE: Bound = [-90, -38.2];
 const HZ: Bound = [20, 20_000];
