@@ -316,37 +316,44 @@ function limitQuaySide(ctx: Context, out: Out): void {
  * too long is taken away, the fourth of the run, and the curb is looked at again.
  */
 function limitRuns(ctx: Context, out: Out): void {
+  const curb = out.vehicles.filter((v) => v.spot === "curb");
   for (const f of ctx.frames) {
     if (f === undefined || (f.street.kind !== "main" && f.street.kind !== "avenue" && f.street.kind !== "street")) continue;
+    // The curb's cars beside this street, once; a side with no more than `RUN_MAX` of them has no run to cut.
+    const beside = curb.filter((v) => {
+      const dx = v.x - f.ax;
+      const dz = v.z - f.az;
+      const along = dx * f.tx + dz * f.tz;
+      return along > -8 && along < f.length + 8 && Math.abs(dx * f.nx + dz * f.nz) <= f.hw + 0.5;
+    });
+    if (beside.length <= T.RUN_MAX) continue;
     for (const side of [0, 1] as const) {
-      for (let guard = 0; guard < 40; guard++) {
-        const mine = out.vehicles
-          .filter((v) => v.spot === "curb")
+      let mine = beside.filter((v) => (((v.x - f.ax) * f.nx + (v.z - f.az) * f.nz > 0 ? 0 : 1) as 0 | 1) === side);
+      for (let guard = 0; guard < 40 && mine.length > T.RUN_MAX; guard++) {
+        const row = mine
           .map((v) => {
-            const dx = v.x - f.ax;
-            const dz = v.z - f.az;
-            const along = dx * f.tx + dz * f.tz;
-            const lat = dx * f.nx + dz * f.nz;
+            const along = (v.x - f.ax) * f.tx + (v.z - f.az) * f.tz;
             const ext = (Math.abs(v.hx * f.tx + v.hz * f.tz) * v.length + Math.abs(-v.hx * f.tz + v.hz * f.tx) * v.width) / 2;
-            return { v, along, lat, s0: along - ext, s1: along + ext };
+            return { v, s0: along - ext, s1: along + ext };
           })
-          .filter((c) => c.along > -8 && c.along < f.length + 8 && Math.abs(c.lat) <= f.hw + 0.5 && (c.lat > 0 ? 0 : 1) === side)
           .sort((a, b) => a.s0 - b.s0);
         let run = 1;
         let drop: Vehicle | null = null;
-        for (let k = 1; k < mine.length && drop === null; k++) {
-          run = (mine[k] as { s0: number }).s0 - (mine[k - 1] as { s1: number }).s1 < T.RUN_GAP ? run + 1 : 1;
-          if (run > T.RUN_MAX) drop = (mine[k] as { v: Vehicle }).v;
+        for (let k = 1; k < row.length && drop === null; k++) {
+          run = (row[k] as { s0: number }).s0 - (row[k - 1] as { s1: number }).s1 < T.RUN_GAP ? run + 1 : 1;
+          if (run > T.RUN_MAX) drop = (row[k] as { v: Vehicle }).v;
         }
         if (drop === null) break;
         const gone = drop;
         out.vehicles.splice(out.vehicles.indexOf(gone), 1);
         const at0 = out.solids.findIndex((b) => Math.abs(b.cx - gone.x) < 1e-9 && Math.abs(b.cz - gone.z) < 1e-9);
         if (at0 >= 0) out.solids.splice(at0, 1);
+        mine = mine.filter((v) => v !== gone);
       }
     }
   }
 }
+
 
 // ---- A lot's own ---------------------------------------------------------------------------------------------------------------
 
