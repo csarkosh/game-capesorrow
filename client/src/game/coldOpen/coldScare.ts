@@ -23,7 +23,8 @@ export const FINISH = COLD_FINISH;
 /** What the scene hands its scare as its session starts. */
 export type ColdScareDeps = {
   sounds: Readonly<Record<string, (level: number) => void>>;
-  gains: Readonly<Record<string, (level: number) => void>>;
+  gains: Readonly<Record<string, (level: number, cut?: boolean) => void>>;
+  gainPlans?: Readonly<Record<string, (steps: readonly { readonly at: number; readonly level: number }[]) => void>>;
   duck(share: number, holdFor?: number): void;
   game: ScareDeps["game"];
 };
@@ -36,7 +37,7 @@ export const makeColdScare: ColdScareMaker = (deps) => {
   const url = catchClipUrl();
   if (url === null) return null;
   try {
-    return createScare({ url, doc: document, win: window, score: coldScore, calm: prefersReducedMotion, sounds: deps.sounds, gains: deps.gains, duck: deps.duck, game: deps.game });
+    return createScare({ url, doc: document, win: window, score: coldScore, calm: prefersReducedMotion, sounds: deps.sounds, gains: deps.gains, ...(deps.gainPlans === undefined ? {} : { gainPlans: deps.gainPlans }), duck: deps.duck, game: deps.game });
   } catch {
     return null;
   }

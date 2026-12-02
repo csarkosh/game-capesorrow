@@ -69,6 +69,8 @@ export const COLD_MIX = Object.freeze({
    * The tear (`sound/tear.ts`) on each red frame of the scare's build and each black warning before the sting, at the frame's own level
    * (0 to 1, rising through the build) times this: at level 1 it peaks at about -16.8 dBFS at full volume, 13 dB or more under the
    * finish's hit and roar together, so the sting is a jump; its RMS (about -28 dBFS over its 45 ms) stands over the lull's rain (-38.4).
+   * Over the rain is claimed by peak at every level the build plays (the first flicker, 0.3, peaks 11 dB over the rain's RMS); by RMS
+   * the first flickers sit at the rain's own level: barely there as the build begins, by design.
    */
   tear: -12,
 
@@ -90,7 +92,8 @@ export const COLD_MIX = Object.freeze({
   swellCurve: 1.5,
   /**
    * The crackle on each glimpse (`sound/crackle.ts`), at the frame's level (rising through the build) times this: at level 1 about 7 dB
-   * under the tear at level 1 (RMS), its bright edge, peaking at about -16.5 dBFS (its clicks); a glimpse's pair is levelled under
+   * under the tear at level 1 (RMS), its bright edge, peaking at about -16.5 dBFS (its clicks), over the rain by peak at every level
+   * the build plays it at (by RMS its first glimpses sit at the rain's level); a glimpse's pair is levelled under
    * `burst` from about level 0.55 up (at level 1, 5.4 dB).
    */
   crackle: -15,

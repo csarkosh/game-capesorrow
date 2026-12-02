@@ -57,7 +57,13 @@ export type ScarePlayerDeps = {
    */
   duck?(share: number, holdFor?: number): void;
   /** The scene's gains by name, each held at a state's level (0: nothing). */
-  gains?: Readonly<Record<string, (level: number) => void>>;
+  gains?: Readonly<Record<string, (level: number, cut?: boolean) => void>>;
+  /**
+   * The scene's gains' whole course through a section, told as its anchor comes, so the scene can schedule it on its own clock and no
+   * missing screen frame holds or delays any of it: each step a time from the anchor (s) and the level from then (the last, the
+   * section's end, its held state's level or nothing).
+   */
+  gainPlans?: Readonly<Record<string, (steps: readonly { readonly at: number; readonly level: number }[]) => void>>;
   /** A section's end, once. */
   ended?(section: string): void;
 };
@@ -155,7 +161,7 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
   /** The gain held and its level (none: null). */
   let heldGain: string | null = null;
   let heldLevel = 0;
-  const gainOf = (name: string): ((level: number) => void) | undefined => {
+  const gainOf = (name: string): ((level: number, cut?: boolean) => void) | undefined => {
     const gains = deps.gains;
     return gains !== undefined && Object.prototype.hasOwnProperty.call(gains, name) ? gains[name] : undefined;
   };
@@ -434,6 +440,27 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
       for (let j = 0; j < first; j++) over[j] = 1;
       owedLook = null;
       frame(true);
+      // Each gain's course through the sections this anchor starts, for the scene to schedule (made once, as the anchor comes).
+      const plans = deps.gainPlans;
+      if (plans !== undefined) {
+        for (let i = 0; i < ps.length; i++) {
+          const p = ps[i] as ScarePart;
+          if (p.anchor !== anchor || anchorAt[i] !== now) continue;
+          for (const name of Object.keys(plans)) {
+            const of = (l: ScareLook | null): number => (l !== null && l.gain === name ? l.gainLevel : 0);
+            const steps: { at: number; level: number }[] = [];
+            let was = Number.NaN;
+            for (let f = Math.max(0, p.from); f < p.end; f++) {
+              const level = of(p.looks[f - p.from] ?? null);
+              if (level !== was) steps.push({ at: f / SCARE_FPS, level });
+              was = level;
+            }
+            const last = of(p.held);
+            if (last !== was) steps.push({ at: Math.max(0, p.end) / SCARE_FPS, level: last });
+            if (steps.some((x) => x.level > 0)) plans[name]?.(steps);
+          }
+        }
+      }
     },
     frame: () => frame(),
     get begun() {
@@ -459,7 +486,10 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
       everDucked = false;
       ducked = 1;
       duckUntil = 0;
-      gainTo(null, 0);
+      // Cut at once (`cut`): whatever the scene has scheduled of it.
+      if (heldGain !== null) gainOf(heldGain)?.(0, true);
+      heldGain = null;
+      heldLevel = 0;
     },
     get calm() {
       return calm;

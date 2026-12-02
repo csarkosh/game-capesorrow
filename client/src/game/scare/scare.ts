@@ -45,7 +45,8 @@ export type ScareDeps = {
   calm(): boolean;
   sounds?: Readonly<Record<string, (level: number) => void>>;
   duck?(share: number, holdFor?: number): void;
-  gains?: Readonly<Record<string, (level: number) => void>>;
+  gains?: Readonly<Record<string, (level: number, cut?: boolean) => void>>;
+  gainPlans?: Readonly<Record<string, (steps: readonly { readonly at: number; readonly level: number }[]) => void>>;
   /** The game's canvas: its picture is read (through its own stream) for a torn frame and for the measuring hook's picture. */
   game?: (FeedSource & { readonly width: number; readonly height: number }) | null;
   now?: () => number;
@@ -132,6 +133,7 @@ export function createScare(deps: ScareDeps): Scare {
     ...(deps.sounds === undefined ? {} : { sounds: deps.sounds }),
     ...(deps.duck === undefined ? {} : { duck: deps.duck }),
     ...(deps.gains === undefined ? {} : { gains: deps.gains }),
+    ...(deps.gainPlans === undefined ? {} : { gainPlans: deps.gainPlans }),
     ended: (name) => {
       if (waiting !== null && waiting.section === name) say();
     },

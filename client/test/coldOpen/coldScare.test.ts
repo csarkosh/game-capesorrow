@@ -280,6 +280,7 @@ function fakeHost() {
       coldCrackle: (l: number) => void (sound.includes("end") || sound.push(`crackle ${l}`)),
       coldRoar: (l: number) => void (sound.includes("end") || sound.push(`roar ${l}`)),
       coldSwell: () => void swells.push("swell"),
+      coldRoarPlan: () => undefined,
     },
   };
   return { host, live, sound, swells };
@@ -319,7 +320,7 @@ function realScare(time: ReturnType<typeof handTime>, decoded = 52) {
     handed.push(d);
     const { doc } = fakeDoc();
     const { win } = fakeWin();
-    made = createScare({ url: "clip.mp4", doc: doc as never, win: win as never, score: coldScore, calm: () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true, sounds: d.sounds, gains: d.gains, duck: d.duck, game: d.game, now: time.now, later: time.later, frames: frames as never, layers: layers as never });
+    made = createScare({ url: "clip.mp4", doc: doc as never, win: win as never, score: coldScore, calm: () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true, sounds: d.sounds, gains: d.gains, ...(d.gainPlans === undefined ? {} : { gainPlans: d.gainPlans }), duck: d.duck, game: d.game, now: time.now, later: time.later, frames: frames as never, layers: layers as never });
     return made;
   };
   return { maker, shown, disposed, handed, scare: () => made };

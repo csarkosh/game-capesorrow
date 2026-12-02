@@ -48,7 +48,8 @@ function rig(o: { calm?: boolean; prepare?: boolean } = {}) {
       ducks.push(d);
       api.coldDuck(d, holdFor);
     },
-    gains: { roar: (l) => api.coldRoar(l) },
+    gains: { roar: (l, cut) => api.coldRoar(l, cut) },
+    gainPlans: { roar: (steps) => api.coldRoarPlan(steps) },
   });
   const feed: ColdFeed = { dt: 1 / 60, playing: true, x: 0, z: 0, yaw: 0, grounded: true };
   /** One screen frame of `dt` seconds, as the side runs it: the scene's sound fed, then the scare's frame. */
@@ -318,6 +319,65 @@ describe("the gap", () => {
     }
   }
 
+  for (const catchAt of [2.0, 2.6, 3.1, 3.3]) {
+    for (const fps of [60, 30]) {
+      it(`holds the bus down only in the three holes, though the build sounds between the warnings (a catch at ${catchAt} s of the lull, ${fps} frames a second)`, () => {
+        const r = rig();
+        r.lull();
+        r.frames(catchAt, fps);
+        r.catchBegins();
+        const catchTime = r.ctx.now;
+        const stingAt = catchTime + STRIKE;
+        const clearAt = stingAt - 2 * COLD_MIX.stingClear;
+        const frameTimes: number[] = [];
+        while (r.ctx.now + 1 / fps < stingAt - 1e-9) {
+          r.frame(1 / fps);
+          frameTimes.push(r.ctx.now);
+        }
+        const warnings = [-10, -6, -3].map((w) => stingAt + w / SCARE_FPS);
+        // The warnings' tears: started a duck's edge after a screen frame (under the hole), inside a warning's window; the build's
+        // ticks start on the screen frame itself.
+        const delayed = (t: number): boolean => frameTimes.some((f) => Math.abs(t - COLD_MIX.duckEdge - f) < 1e-9);
+        const tears = r.ofLength(TEAR).map((x) => x.startedAt!).filter((t) => t > catchTime && delayed(t)).sort((a, b) => a - b);
+        expect(tears.length).toBe(3);
+        const downs = duckCalls(r).filter((c) => c.value === floor && c.at >= catchTime - 1e-9);
+        const windows = warnings.map((w, k) => {
+          const down = downs.filter((c) => c.at >= w - 1e-9 && c.at < w + 1 / SCARE_FPS + 1 / fps + 1e-9)[0]!.at;
+          const end = Math.max(w + 1 / SCARE_FPS, tears[k]! + TEAR);
+          return [down, end + 2 * COLD_MIX.duckEdge > clearAt ? clearAt : end] as const;
+        });
+        // Over the whole strike before the clear, every half millisecond: the floor in a hole, whole outside them.
+        let down = 0;
+        for (let t = catchTime + 0.0005; t < clearAt - 0.0005; t += 0.0005) {
+          const inHole = windows.some(([a, b]) => t >= a + 1e-6 && t < b - 1e-6);
+          const near = windows.some(([a, b]) => Math.abs(t - a) < 1e-6 || Math.abs(t - b) < 1e-6);
+          if (near) continue;
+          const v = r.scene.gain.target(t);
+          if (inHole) expect(v, `in a hole at ${(t - stingAt).toFixed(4)}`).toBeLessThanOrEqual(floor);
+          else expect(v, `outside the holes at ${(t - stingAt).toFixed(4)}`).toBe(1);
+          if (v < 1) down += 0.0005;
+        }
+        // At most the three holes' time.
+        expect(down).toBeLessThanOrEqual(windows.reduce((n, [a, b]) => n + (b - a), 0) + 0.002);
+      });
+    }
+  }
+
+  for (const fps of [20, 15]) {
+    it(`never writes the scene whole within two edges of the clear, at ${fps} frames a second, at any phase`, () => {
+      for (let k = 0; k < 100; k++) {
+        const r = rig();
+        r.frames(0.2);
+        r.catchBegins();
+        const stingAt = r.ctx.now + STRIKE;
+        const clearAt = stingAt - 2 * COLD_MIX.stingClear;
+        r.frame(k / 100 / fps);
+        while (r.ctx.now + 1 / fps < stingAt - 1e-9) r.frame(1 / fps);
+        for (const c of r.scene.gain.calls) if (c.value === 1) expect(c.at, `phase ${k / 100}`).toBeLessThanOrEqual(clearAt - 2 * COLD_MIX.duckEdge + 1e-9);
+      }
+    });
+  }
+
   for (const [ahead, w] of [[0.04, -3], [0.14, -6], [0.24, -10]] as const) {
     for (const late of [0.001, 0.002, 0.003, 0.008]) {
       it(`never raises the scene once the clear has begun: the audio clock ${ahead * 1000} ms ahead, a frame ${late * 1000} ms before the ${w} warning ends`, () => {
@@ -382,6 +442,72 @@ describe("the gap", () => {
   });
 });
 
+describe("the roar's gain on the audio clock", () => {
+  const full = dbGain(COLD_MIX.roar);
+  const scored = (f: number): number => (f < 5 ? 1 : f < 11 ? 0 : f < 18 ? 1 : f < 21 ? ROAR_NOTCH : f < 30 ? 1 : 0);
+  /** The roar's gain, frame by frame of the finish from `from` on, as the audio clock has it (half a frame into each), from `at`. */
+  const asScored = (r: ReturnType<typeof rig>, at: number, from: number, label: string): void => {
+    const { level } = roarChain(r);
+    for (let f = from; f <= 36; f++) expect(level.gain.target(at + (f - from + 0.5) / SCARE_FPS), `${label}: frame ${f}`).toBeCloseTo(scored(f) * full, 12);
+  };
+  const toSting = (r: ReturnType<typeof rig>): number => {
+    r.catchBegins();
+    r.frames(STRIKE);
+    const at = r.ctx.now;
+    r.sting();
+    return at;
+  };
+
+  for (const fps of [60, 30, 20, 15]) {
+    it(`is scheduled for the whole finish at the sting, each run at its frame's time (${fps} frames a second)`, () => {
+      const r = rig();
+      const stingAt = toSting(r);
+      asScored(r, stingAt, 0, "at the sting");
+      r.frames(1.3, fps);
+      asScored(r, stingAt, 0, `after ${fps} fps`);
+      for (const c of roarChain(r).level.gain.calls) {
+        expect(c.kind).toBe("target");
+        expect(c.constant! * EDGE_TAUS).toBeLessThanOrEqual(COLD_MIX.roarEdge + 1e-12);
+      }
+    });
+  }
+
+  for (const at of [4, 10, 17, 18, 19, 20, 28]) {
+    it(`holds its scored levels through a stall of 300 ms begun on frame ${at}`, () => {
+      const r = rig();
+      const stingAt = toSting(r);
+      while (r.ctx.now + 1 / 60 < stingAt + at / SCARE_FPS + 0.004) r.frame();
+      r.frame(stingAt + at / SCARE_FPS + 0.004 - r.ctx.now);
+      r.stall(0.3);
+      // On the audio clock, through the stall and after it, every frame as scored.
+      asScored(r, stingAt, 0, `stall on ${at}`);
+      r.frames(0.5);
+      asScored(r, stingAt, 0, `after the stall on ${at}`);
+    });
+  }
+
+  for (const at of [3, 9, 19]) {
+    it(`is held in a pause on frame ${at} and scheduled again, with play, from the frame the scare's clock is on`, () => {
+      const r = rig();
+      const stingAt = toSting(r);
+      while (r.ctx.now + 1 / 60 < stingAt + (at + 0.5) / SCARE_FPS) r.frame();
+      r.frame(stingAt + (at + 0.5) / SCARE_FPS - r.ctx.now);
+      const played = r.ctx.now - stingAt;
+      r.frame(1 / 60, false);
+      const pausedAt = r.ctx.now;
+      // Nothing of the schedule left past the pause: the level held where it was.
+      const { level } = roarChain(r);
+      expect(level.gain.calls.filter((c) => c.at > pausedAt + 1e-9)).toEqual([]);
+      r.frames(1, 60, false);
+      r.frame(1 / 60, true);
+      const resumed = r.ctx.now;
+      // Played on from where it was held: the frame `played + 1/60` into the finish, now.
+      const o = played + 1 / 60;
+      for (let f = Math.ceil(o * SCARE_FPS); f <= 36; f++) expect(level.gain.target(resumed + (f + 0.5) / SCARE_FPS - o), `frame ${f}`).toBeCloseTo(scored(f) * full, 12);
+    });
+  }
+});
+
 describe("the roar", () => {
   for (const fps of [60, 20, 15]) {
     it(`is cut by the picture: full, silent on the black, full, a notch on the mirrored frames, full, dead on frame 30 (${fps} frames a second)`, () => {
@@ -403,7 +529,8 @@ describe("the roar", () => {
       for (let k = 0; k < Math.round(1.2 * fps); k++) {
         r.frame(1 / fps);
         const f = Math.floor((r.clock() - stingT) * SCARE_FPS + 1e-6);
-        expect(level.gain.target(), `frame ${f}`).toBeCloseTo(want(f) * full, 12);
+        // On the audio clock, a microsecond in (a screen frame on a frame's edge reads the frame it begins: the schedule's step there).
+        expect(level.gain.target(r.ctx.now + 1e-6), `frame ${f}`).toBeCloseTo(want(f) * full, 12);
       }
       for (const c of level.gain.calls) {
         expect(c.kind).toBe("target");
@@ -517,7 +644,7 @@ describe("the calm variant", () => {
     for (let k = 0; k < 40; k++) {
       r.frame();
       const f = Math.floor((r.clock() - stingT) * SCARE_FPS + 1e-6);
-      expect(level.gain.target(), `${f}`).toBeCloseTo(f < 15 ? less : 0, 12);
+      expect(level.gain.target(r.ctx.now + 1e-6), `${f}`).toBeCloseTo(f < 15 ? less : 0, 12);
     }
   });
 });
@@ -577,6 +704,10 @@ describe("the scare's mix", () => {
  * its peak, the catch's chord, the riser, the beds outside the lull with the world's bus held at full scale, the scare's one-shots at
  * the burst's ceiling, which a passed frame's batch cannot pass, the breaths at a sprint, the loudest step and its echo, the gutter at
  * its downpipe and the nearest creak, each placed one at the pan law's lift) under the clear that has taken the scene down by the sting.
+ * Outside the sum, each the loudest of its kind is counted and not its overlaps: an earlier appearance's motif phrase still in its
+ * 1.5 s fade (a catch with no lull, or within 1.15 s of it: a4 peaks at 0.81), a second creak during the last one's 0.15 s cut, and
+ * overlapping steps (four at most) with their echoes' tails. Together under the clear they add at most about 0.02; the headroom left
+ * to -1 dBFS is 0.036 at 48 kHz and 0.152 at 44.1 kHz (a scene of 8.06 and 19.5 of full scale against the 4.48 and 4.37 counted).
  */
 function worstCase(rate: number) {
   const hit = renderHit(rate), roar = renderRoar(rate);

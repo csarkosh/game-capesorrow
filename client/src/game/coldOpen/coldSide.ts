@@ -153,7 +153,8 @@ export function createColdOpenSide(
   const scare =
     scene.scare?.({
       sounds: { tear: (level) => sound?.coldTear(level), crackle: (level) => sound?.coldCrackle(level) },
-      gains: { roar: (level) => sound?.coldRoar(level) },
+      gains: { roar: (level, cut) => sound?.coldRoar(level, cut) },
+      gainPlans: { roar: (steps) => sound?.coldRoarPlan(steps) },
       duck: (share, holdFor) => sound?.coldDuck(share, holdFor),
       game: host.canvas,
     }) ?? null;

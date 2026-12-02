@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { CRACKLE_CLICKS, CRACKLE_LENGTH, renderCrackle } from "../../../src/game/coldOpen/sound/crackle.js";
-import { bandShare, centroid, envelope, hashOf, mono, peakOf, rmsOf, spectrumOf } from "./measure.js";
+import { COLD_MIX, dbGain } from "../../../src/game/coldOpen/coldMix.js";
+import { coldScore } from "../../../src/game/coldOpen/coldScore.js";
+import { bandShare, centroid, db, envelope, hashOf, mono, peakOf, rmsOf, spectrumOf } from "./measure.js";
 
 const RATE = 48_000;
 
@@ -49,5 +51,13 @@ describe("the crackle", () => {
   it("is the same every time", () => {
     expect(hashOf(renderCrackle(RATE))).toBe(hashOf(renderCrackle(RATE)));
     expect(hashOf(renderCrackle(RATE, 3))).not.toBe(hashOf(renderCrackle(RATE)));
+  });
+});
+
+describe("the crackle in the scene's mix", () => {
+  it("is over the lull's rain by its peak at every level the build plays it at (by RMS its first glimpses sit at the rain's level)", () => {
+    const levels = coldScore().full[0]!.looks.flatMap((l) => (l === null ? [] : l.sounds.filter((x) => x.name === "crackle").map((x) => x.level)));
+    expect(levels.length).toBe(12);
+    for (const level of levels) expect(db(peakOf(renderCrackle(RATE)) * dbGain(COLD_MIX.crackle) * level), `${level}`).toBeGreaterThan(-38.4 + 10);
   });
 });

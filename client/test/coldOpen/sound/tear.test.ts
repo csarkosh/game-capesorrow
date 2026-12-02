@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { COLD_MIX, dbGain } from "../../../src/game/coldOpen/coldMix.js";
 import { renderHit } from "../../../src/game/coldOpen/sound/sting.js";
 import { renderRoar } from "../../../src/game/coldOpen/sound/roar.js";
+import { coldScore } from "../../../src/game/coldOpen/coldScore.js";
 import { TEAR_HZ, TEAR_LENGTH, renderTear } from "../../../src/game/coldOpen/sound/tear.js";
 import { bandShare, db, envelope, hashOf, mono, peakOf, rmsOf, spectrumOf, type Samples } from "./measure.js";
 
@@ -66,8 +67,14 @@ describe("the tear", () => {
     }
     const tear = renderTear(RATE);
     expect(db((peakOf(tear) * dbGain(COLD_MIX.tear)) / finish)).toBeLessThanOrEqual(-12);
-    // Its RMS over its length over the lull's rain (-38.4 dBFS RMS in the scene's mix).
-    expect(db(rmsOf(tear) * dbGain(COLD_MIX.tear))).toBeGreaterThan(-38.4);
+    // Pinned from both sides: 14 to 16 dB under the finish at 48 kHz (its peak), and its RMS at level 1 -28.1 dBFS within 1.5 dB.
+    expect(db((peakOf(tear) * dbGain(COLD_MIX.tear)) / finish)).toBeGreaterThanOrEqual(-16);
+    expect(Math.abs(db(rmsOf(tear) * dbGain(COLD_MIX.tear)) + 28.1)).toBeLessThanOrEqual(1.5);
+    // Over the lull's rain (-38.4 dBFS RMS in the scene's mix) by its peak at every level the build plays it at, from its first
+    // flicker (0.3), by 10 dB or more; by RMS the first flickers sit at the rain's own level: barely there, as the build begins.
+    const levels = coldScore().full[0]!.looks.flatMap((l) => (l === null ? [] : l.sounds.filter((x) => x.name === "tear").map((x) => x.level)));
+    expect(Math.min(...levels)).toBe(0.3);
+    for (const level of levels) expect(db(peakOf(tear) * dbGain(COLD_MIX.tear) * level), `${level}`).toBeGreaterThan(-38.4 + 10);
     void loudestWindow;
   });
 });
