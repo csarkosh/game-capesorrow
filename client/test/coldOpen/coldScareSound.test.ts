@@ -1217,6 +1217,25 @@ describe("the sting, out of the silence", () => {
   });
 });
 
+describe("a duck never held past its frames", () => {
+  it("gives the bus back on the audio clock at the end of its frames or of the tear started in it, whichever is later, though no screen frame comes (a score's duck, through the hook)", () => {
+    const r = rig();
+    r.frames(0.2);
+    const landed = r.ctx.now;
+    r.api.coldDuck(0, 1 / SCARE_FPS);
+    r.api.coldTear(1);
+    expect(r.scene.gain.target(landed)).toBe(dbGain(COLD_MIX.duck));
+    r.stall(0.6);
+    const back = r.scene.gain.calls.find((c) => c.value === 1 && c.at > landed)!;
+    expect(back).toBeDefined();
+    const tear = r.ofLength(0.045).at(-1)!;
+    const end = Math.max(landed + 1 / SCARE_FPS, tear.startedAt! + 0.045);
+    expect(back.at).toBeCloseTo(end, 6);
+    for (let at = landed; at < end; at += 0.001) expect(r.scene.gain.target(at)).toBe(dbGain(COLD_MIX.duck));
+    expect(r.scene.gain.target(end + 0.001)).toBe(1);
+  });
+});
+
 describe("the scare's one-shots in one screen frame", () => {
   for (const fps of [60, 15]) {
     it(`never start more together than the burst's ceiling, peak on peak, in the build or after a stall in it (${fps} frames a second)`, () => {
