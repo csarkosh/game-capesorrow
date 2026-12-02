@@ -927,8 +927,8 @@ describe("the whole town's geometry, timed", () => {
 describe("the stairs", () => {
   it("draw a flight of steps for each stair street: treads that climb with the ground by no more than a step's rise, standing on it, with a handrail down each side", () => {
     let flights = 0;
-    // The estuary's town stands on the valley's flats, so its streets climb the hill's foot only now and then: of the sixty-four worlds, 16, 28, 47, 48, 53 and 60 hold a stair street (eight flights between them), and the game's world and the two others of this file hold none.
-    for (const seed of [16, 28, 47, 48, 53, 60]) {
+    // The estuary's town stands on the valley's flats, so its streets climb the hill's foot only now and then: of the sixty-four worlds, 28, 47, 53 and 60 hold a stair street (five flights between them: the highway strip took the streets that climbed in 16 and 48 onto the flats), and the game's world and the two others of this file hold none.
+    for (const seed of [28, 47, 53, 60]) {
       const g = groundFor(seed);
       for (const st of g.plan.streets.filter((q) => q.kind === "stair")) {
         const only: TownGround = { ...g, plan: { ...g.plan, streets: [st] } };
@@ -948,6 +948,6 @@ describe("the stairs", () => {
         flights++;
       }
     }
-    expect(flights).toBeGreaterThan(5);
+    expect(flights).toBeGreaterThanOrEqual(5);
   });
 });
