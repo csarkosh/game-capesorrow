@@ -1567,7 +1567,7 @@ first use.
   second** (or with a late frame), no score frame the clock passes is lost: the clock is read twice a score frame back to
   the last screen frame, every passed frame's sound is played in order, a name once a screen frame at the loudest of its
   levels (copies of one sound started together would add), a passed frame's duck is carried to the screen frame that
-  passed it (its hole heard for a frame, its sounds under it), and a skipped frame is shown in place of the one the screen frame lands on where it matters more (black, or the game
+  passed it (its hole told for a score frame from there, its sounds under it), and a skipped frame is shown in place of the one the screen frame lands on where it matters more (black, or the game
   not seen, over a tint, over the clip's glimpse, over nothing), or, where what lands looks as what is shown, where it
   looks otherwise (so red, nothing, red stays a flicker); what it puts off is owed to the next screen frame. So the
   build's flicker and the three warnings before the hit are seen and heard at 15 and 20 frames a second. An anchor's
@@ -1575,7 +1575,8 @@ first use.
   under the old anchors, so a stall just before the sting, or under ten frames a second, loses none of the warnings'
   sounds; as a duck it passed over is not held there (the anchor's own frame sets it), each is heard at its duck's level,
   so a warning passed in a stall adds nothing to the sting. A duck is told with how long its run of frames lasts, and the
-  scene gives the bus back at that time on its own clock, so no stall holds a hole.
+  scene gives the bus back on its own clock at that time or when the sounds started in the hole end, whichever is later, so
+  no stall holds a hole and no tear outlasts its hole.
 - **The clock** (`clock.ts`) counts only time played: Escape stands it still, and the layers keep the frame they show.
 - **The frames** (`frames.ts`) are decoded once while the scene is young: the file in a `<video>` never put on the page,
   and one at a time, a frame a step, a seek to a frame's middle (the clip is all key frames), the frame drawn on a canvas
@@ -1672,48 +1673,56 @@ gesture (the swell, the roar's start).
   over a low rumble; under the catch's chord (B flat 4, B 4, E 5, F 5). It is asked for at the lull where the scare plays
   its full variant (`coldSwell`, read as the build starts), runs under the loops' hold, and its level is `swellLevel` of
   its own clock, the audio clock's time while the scene is played (a stall's time counts, as the picture's build's does):
-  nothing for `swellFrom` (2 s), then from `swellFloor` (-26 dB: about -39.6 dBFS RMS, the lull's beds' level, so it is
-  heard from its start) along a square that would reach `swellPeak` (-8 dB: about -21.6 dBFS RMS, over the riser and
-  under the catch's chord) at the end of a full lull's strike; the catch's strike takes it the rest of the way in its
-  350 ms along u(1 + u)/2 whenever the catch comes, and alone where the catch comes before 2 s. It comes in from silence
-  over `swellIn`, is eased a frame at a time (20 ms), is cleared with the bus's scene before the sting, and is taken away
+  nothing for `swellFrom` (2 s), then from `swellFloor` (-30 dB) along u^`swellCurve` (1.5, steepest at the end) to
+  `swellPeak` (-8 dB) at the end of a full lull's strike; the catch's strike takes it the rest of the way in its 350 ms
+  along u(2 + u)/3 whenever the catch comes, and alone where the catch comes before 2 s. At full volume its RMS is -42.8
+  dBFS as it comes in (2.25 s), under the lull's rain (-38.4), -37.5 at 3.0 s, -26.3 at 4.0 s and -21.6 at the strike's
+  end, 3.6 dB under the roar's: a rise of 22 dB. It comes in from silence over `swellIn`, is eased a frame at a time
+  (20 ms), is cleared with the bus's scene before the sting (so its level is free of the sting's sum), and is taken away
   over 5 ms on a way out.
-- **The crackle** (`sound/crackle.ts`): 80 ms of noise held on a 7 kHz grid and cut to seven levels, in bursts, band-passed
-  at 3.2 kHz, with four clicks in it; on each glimpse beside its tear, at its level times `crackle` (-6 dB: at level 1
-  about 10 dB under the tear, RMS).
+- **The tear and the crackle**: the tear at `tear` (-12 dB: at level 1 it peaks at -16.8 dBFS at full volume, RMS -28.1,
+  over the lull's rain); the crackle (`sound/crackle.ts`: 80 ms of noise held on a 7 kHz grid and cut to seven levels, in
+  bursts, band-passed at 3.2 kHz, with four clicks in it) on each glimpse beside its tear at `crackle` (-15 dB: peak -16.5,
+  RMS -35, 7 dB under the tear).
 - **The burst's ceiling**: the scare's one-shots one screen frame starts together (a frame's tear and crackle, or those
-  of every frame it passed: one of each name) are levelled so their peaks' sum stays under `burst` (-3 dBFS at full
-  volume). No batch of passed frames, in the build or on the warnings, reaches over one loud frame.
+  of every frame it passed: one of each name) are levelled so their peaks' sum stays under `burst` (-16 dBFS at full
+  volume), 14 dB under the finish's peak at 48 kHz (-1.8) and 12.8 dB at 44.1 kHz (-3.2): the build's ticks are never as
+  loud as the sting, and no batch of passed frames reaches over one loud frame. A glimpse's pair is levelled from about
+  level 0.55 up (by 5.4 dB at level 1); a red frame's tear alone is never levelled.
 - **The gap**: the warnings' `duck` holds the bus's whole scene (the engine's gain beside the world: the scene's own bus,
   the motif and the rain) at the share, never deeper than `duck`, both edges eased over `duckEdge` (5 ms), so a single
-  frame's hole does not click; a sound asked for on a held frame starts once the edge is down. It is given back at the end
-  of its frames on the audio clock (whatever the screen does), on the next frame, and on every way out. A warning passed
-  between two screen frames has its hole carried to the screen frame that passed it. The duck and the clear write the
-  engine's `scene` gain, which the engine otherwise writes only in `fadeWorld` (from the sting on, when neither does): a
-  coupling its contract does not promise.
+  frame's hole does not click; a sound asked for on a held frame starts once the edge is down. It is given back on the
+  audio clock at the end of its frames or of the sounds started in it, whichever is later (so the warning's tear is under
+  its hole to its last sample, at any frame rate), on the next frame, and on every way out. A warning passed between two
+  screen frames has its hole carried to the screen frame that passed it. A give-back that would come within two edges of
+  the clear before the sting is not written: the clear is the give-back, so nothing raises the scene once the clear has
+  begun. The duck and the clear write the engine's `scene` gain, which the engine otherwise writes only in `fadeWorld` (from
+  the sting on, when neither does): a coupling its contract does not promise.
 - **The clear and the sting**: the catch takes the sting's time on the audio clock and clears the bus's whole scene over
-  `stingClear` (10 ms) ending 10 ms before it, so the swell, the riser, the motif's top chord and the rain are at a
-  hundredth of themselves, or less, under the hit; the hit and the roar start at the sting, or at the clear's end where
-  the sting comes a little early on the audio clock, never before.
+  `stingClear` (10 ms) ending 10 ms before it, so everything of it is at a hundredth of itself, or less, under the hit;
+  the hit and the roar start at the sting, or at the clear's end where the sting comes a little early on the audio clock,
+  never before.
 - **The roar** (`sound/roar.ts`): a second of inharmonic low partials pulsed about 31 times a second, with grit, driven,
-  then levelled to a shape that jumps in, holds and is loudest in its middle, and ends in exact silence at its own last
-  sample. Started with the hit where the finish plays, on the master; its level is the finish's state's (the scare's held
-  gain, `coldRoar`) times `roar` (-3 dB: about -17.7 dBFS RMS over its second, over the hit's first second, -21.1, and the
-  catch's chord over its whole, -19.3: the scene's loudest second), each change eased over `roarEdge` (5 ms). Where the
-  finish plays the hit is `hitUnderRoar` (1.5 dB) under its own level.
+  then levelled flat (a sustained body: the hit is the strike), jumping in over 6 ms and ending in exact silence at its own
+  last sample. Started with the hit where the finish plays, on the master; its level is the finish's state's (the scare's
+  held gain, `coldRoar`) times `roar` (-4 dB), each change eased over `roarEdge` (5 ms). At full volume its RMS is -17.7
+  dBFS over frames 0 to 4, -18.1 over 11 to 17, -29.0 on the notch (18 to 20) and -18.1 over the mouth (21 to 29): the
+  scene's loudest second, over the hit's first second (-21.6) and the catch's chord (-19.3). Where the finish plays the hit
+  is `hitUnderRoar` (2 dB) under its own level.
 - **The loudest moment**, the sting, at full volume, as the test sums it from the real instruments and mix over its first
-  50 ms: the hit and the roar sample by sample, plus everything of the bus's scene at its peak in its worst phase (the
-  swell at its peak, the chord, the riser, the beds at their lull level with the world's bus at full scale, the one-shots
-  at the burst's ceiling: 2.31 of full scale in all, at 48 kHz) under the clear (a hundredth): **0.840, -1.52 dBFS** at
-  48 kHz (the hit and the roar 0.816 at 4.9 ms) and **0.757, -2.42 dBFS** at 44.1 kHz. The master has no limiter (the
-  engine's limiter, -3 dBFS at 20 to 1, is on the world's bus alone), so this is held by the clear and the levels.
+  50 ms: the hit and the roar sample by sample, plus everything of the bus's scene at its peak in its worst phase, all at
+  once (the swell, the chord, the riser, the beds outside the lull with the world's bus at full scale, the one-shots at the
+  burst's ceiling, the breaths at a sprint, the loudest step and its echo, the gutter and the nearest creak at the pan law's
+  lift: 4.48 of full scale in all at 48 kHz) under the clear (a hundredth): **0.855, -1.36 dBFS** at 48 kHz (the hit and
+  the roar 0.810) and **0.739, -2.63 dBFS** at 44.1 kHz. The master has no limiter (the engine's limiter, -3 dBFS at 20 to
+  1, is on the world's bus alone), so this is held by the clear and the levels.
 - **Calm** (reduced motion): no swell, crackle or gap; on the sting (whose beat says `calm`) the hit and the roar
   `calmDrop` (6 dB) less, the roar held for the still's half second and then nothing.
 - **Pause**: the swell's clock stands still and the loops' hold takes it down within 100 ms; the roar is held within 100
-  ms and started again with play at the place in its samples it had reached, as the picture's clock is (the held source
-  stopped then, so two never sound), and let go once its samples end. **Every way out** (`coldEnd`, the bus going) takes
-  the swell and the roar away over 5 ms and gives the bus's scene back whole (no hole and no clear); the scare's own way
-  out gives the duck back and sets the roar's level to nothing.
+  ms and started again with play at the place in its samples it had reached (never a negative one), as the picture's clock
+  is (the held source stopped then, so two never sound), and let go once its samples end. **Every way out** (`coldEnd`,
+  the bus going) takes the swell and the roar away over 5 ms and gives the bus's scene back whole (no hole and no clear);
+  the scare's own way out gives the duck back at once, whatever its sounds held, and sets the roar's level to nothing.
 
 ## Hosting
 
