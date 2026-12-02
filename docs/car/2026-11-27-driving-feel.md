@@ -112,7 +112,7 @@ revolutions up (the pedal to the floor, Shift). Those are vehicle dynamics and t
 | Look behind | C, held |
 | A cinematic view | V: roadside, wheel, nose, high, orbit and tail shots (`cineCamera.ts`) |
 | Tyres and an engine that are heard | The tyre noise rises and brightens with the slide; the engine's note follows the simulated revolutions |
-| Gauges | A tachometer, the gear and a speedometer in miles or kilometres an hour by the browser's region (`gauges.ts`, `units.ts`) |
+| Gauges | A tachometer, the gear on a selector reading P R N D S (S lit in D's place while Shift holds the pedal to the floor) and a speedometer in miles or kilometres an hour by the browser's region (`gauges.ts`, `units.ts`) |
 | Marks on the ground | The wheels' marks on open ground (below) |
 
 What it comes to at the wheel (`client/test/car/step.test.ts` and `engine.test.ts` hold each of these, with bounds):
@@ -174,6 +174,20 @@ All are in `client/src/sim/car/tuning.ts`, unless said.
 | `TRACTION` | What the driven tyres can put down, by surface | up for faster getting off |
 | `GRIP` | The sideways grip, by surface | up for tighter turns |
 | `ROUGH`, `ROUGH_FULL` in `bodySway.ts` | How rough each surface is to ride over | |
+
+## The horn, the fences and what grows
+
+| Number | Where | What it does |
+|---|---|---|
+| `HORN_PEAK` | `game/car/carSound.ts` | The horn's greatest gain (0.22 of full scale; the notes are 420 and 525 Hz) |
+| `HORN_HEARD` | `game/town/peopleHorn.ts` | How far (28 m) a person stops and looks |
+| `HORN_NEAR`, `HORN_CONE` | `game/town/peopleHorn.ts` | How near the nose (9 m) and how wide about the heading (35 degrees) a person puts a hand to the ear and is angered |
+| `HORN_LOOK` | `game/town/peopleHorn.ts` | How long (2.2 s) they keep looking after the horn stops |
+| `HORN_AGAIN` | `game/town/peopleHorn.ts` | How soon (6 s) the same person can be angered again |
+| `FENCE_BREAK` | `sim/car/tuning.ts` | The speed over the ground (7 m/s) at which the car goes through a fence |
+| `KNOCK_LOSS.fence` | `sim/town/knockables.ts` | The share (0.25) of the speed and the flat loss (1.2 m/s) on the tick the body first touches a panel |
+| the fence's lie | `LIE_SECONDS` in `game/town/knocked.ts` | How long (45 s) a felled panel lies |
+| `BODY_PUSH_REACH`, `BODY_PUSH` | `game/car/wheelMarks.ts` | How far (1.5 m) from each of the body's three circles a plant is pushed, and how far (0.85 m) |
 
 ## The ground's marks
 

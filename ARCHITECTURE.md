@@ -485,7 +485,7 @@ The railroad's main line runs the whole coast, beside the highway on its seaward
 - One kind of town (the large port) and one site, at the engine's cove. The recipe structure is there for others; none is written.
 - The names (the town's, the streets', the founder's, the hotel's, the mill's) are authored placeholders in ordinary English, Scots, Scandinavian and Spanish-looking words, not sourced. The building mixes and their shares are authored, and so is the order of uses along the working waterfront (lumber docks and warehouses, the terminal, the wharf street and depot, warehouses, then the canneries and the rough dock end): the research found no source for either. The history's dates and shares follow the research on Washington ports; the rest of the numbers are authored.
 - The harbour is plan data and structures: boats do not move or bob, no lamp is lit, bollards, fenders, ladders and boats are not solid, a gangway is not a ramp the rules know beyond its floor, and the depth under a boat is estimated from the shore alone, so a sea stack can stand under one now and then. The mill's pond sits on the coast's shallow flats, where the logs lie near the bottom. The boat names, colours, slip classes, the yard's items and the share of terminals idle are authored, not sourced.
-- No lamps and no interiors: buildings are shells, and a door is drawn, not opened. Barricades, bumpers, fences, headstones and tanks are drawn, not walls.
+- No lamps and no interiors: buildings are shells, and a door is drawn, not opened. Barricades, bumpers, headstones and tanks are drawn, not walls; a fence holds a walker and a slow car and gives way to a fast one ("What gives way").
 - The made ground holds the highway's grade line and the quay's height, so its relief is modest on the flats and rolls on the hill; its edge, where it meets the coast's own hill, fades over 160 m. A building 60 m wide on the hill's grade spans up to 4.5 m of height. The ground is still graded to a plane (4 to 8 percent on the hill) under the town: the land decides where the blocks are, within 4.5 m of the plane, and not the ground's shape under them.
 - Between the highway's edge and the main line's bench the ground dips by up to half a metre (the ditch of a real line) where the highway's grade line stands over the made ground; inside the town a street crossing the line has its roadway carried over it on the crossing's panel, and the strips drape over the dip. Where the grade line stands tens of metres over the ground (a highway on a headland) the bank is steep and blocks keep 50 m off.
 - A stair is judged on the coast's own ground, and the made ground under the town is graded to a plane, so in the world a stair stands on gentler ground than it was judged on (its flight is drawn at the world's heights, between its ends, and is short where the grading has flattened the slope); none is judged on the quay's fill. A few street tiles beside a rocky shore are steeper than the 8 m grid shows.
@@ -543,7 +543,7 @@ and then the car answers. A new driver, or none, owes nothing.
 A `Car` (`sim/car/types.ts`) holds its place on the wheels' plane (`x`, `y`, `z`), its heading as a unit vector (`hx`,
 `hz`), its velocity as its speed along the heading and its slip to the right of it, its turn rate (`yaw`, radians a
 second, positive to the right), the steering as a tangent, the controls last taken (`throttle`, `turn`, `handbrake` and
-`boost`), its drivetrain's record (the gear, 0 for reverse and 1 to 3; `rpm`, the engine's revolutions a minute; and
+`boost` and `horn`), its drivetrain's record (the gear, 0 for reverse and 1 to 3; `rpm`, the engine's revolutions a minute; and
 `shift`, the ticks left of a gear change), its lights, the steps it owes (`owed`, above) and four seats holding a
 player's id or 0. Seat 0 is the driver's (front left), 1 the front right, 2 and 3 the rear. The turn rate is the one
 thing about the heading's motion the car keeps besides its velocity: the step reads it back each tick. The gear and the
@@ -552,7 +552,8 @@ the controls and nothing reads it back but the gauges and the sound, but it is o
 another driver's car shows the engine as the host has it.
 
 The command's controls are the keyboard's: `moveZ` is the throttle (W forward, S brake and reverse), `moveX` the turn,
-the jump bit (Space) the handbrake, and the sprint bit (Shift) `boost`, the pedal to the floor.
+the jump bit (Space) the handbrake, the sprint bit (Shift) `boost`, the pedal to the floor, and bit 64 (`HORN_BIT`) `horn`, the
+horn held. Like the lamp bit, the horn bit comes from a seated driver only. `CarControls` holds the five.
 
 A player carries a `Ride` beside the engine's record (`Walker` is the engine's `PlayerCore` with a `ride`): the car's
 id, a seat and a phase, which is on foot, getting in, seated or getting out, with the ticks that phase has left. A
@@ -701,18 +702,18 @@ stopped by a walker.
 
 ### What gives way
 
-Some of what stands in the town is not a wall to the car: the signs at the junctions (STOP, DEAD END, PAVEMENT ENDS and
+Some of what stands in the town is not a wall to the car: a fence's panels, at speed (below), the signs at the junctions (STOP, DEAD END, PAVEMENT ENDS and
 the street-name blades, but not the sign on a planter), a sidewalk's trash cans that stand, its newspaper boxes, its
 sign posts and its benches, the wheeled carts that stand, the drums, the stacks of pallets, and the mailboxes, on a
 post or in a cluster. `knockablesFor(seed)` (`sim/town/knockables.ts`) lists them for a town, each a point in the world
 with a radius (0.1 to 0.34 m) or, for the long ones (a bench, a stack of pallets, a cluster of mailboxes), the oriented
 box the props' solids hold of it, and a place in the list that is its id, in a fixed order (the signs, then the
-furniture, the bins and the mailboxes, each in the plan's order), with a grid of 16 m cells over them. Where the
+furniture, the bins and the mailboxes, each in the plan's order, then the fences' panels after every other), with a grid of 16 m cells over them. Where the
 junctions' signs stand is one list, `junctionSigns` (`sim/town/junctionSigns.ts`), that the drawing builds each sign
 from and the knockables are read from, so the two cannot disagree. A hydrant, a planter, a dumpster, a parked vehicle,
-a utility pole and everything larger stop the car as before.
+a utility pole and everything larger stop the car as before, and so does a fence under 7 m/s.
 
-The car is not pushed out of one. The carts, drums, pallets, benches and mailboxes are boxes of the props' solids, which
+The car is not pushed out of one. The carts, drums, pallets, benches, mailboxes and fence panels are boxes of the props' solids, which
 a walker is still held out of; the car's own grid of solids (`carPropSolids`, `propSolid.ts`) leaves them out. On the
 tick the car's body (its rectangle, against a round thing's circle or a long thing's box) comes to touch one it did not
 touch as the tick began, and the car is going 0.5 m/s or more over the ground, it is slowed (`knockCar`,
@@ -729,16 +730,19 @@ speed and loses a little more, along its heading and across it alike, so a hit t
 | a mailbox on a post | 0.08 | 0.4 |
 | a trash can | 0.06 | 0.3 |
 | a wheeled cart | 0.05 | 0.25 |
+| a panel of fence | 0.25 | 1.2 |
 
 The rule keeps nothing. The hit is read from the car as the tick found it and as the tick leaves it, so `driveCar` is
 still a pure function of the world's seed and the car, the same on the host, in a client's prediction and in its
 replay, and nothing was added to the wire. What it does not keep is whether the thing still stands: a car that comes
 back over what it knocked down is slowed again.
 
+**Fences.** A fence's panel is a knockable of kind `fence` (`fencePanels` in `knockables.ts`: one for each panel of the mesh's own division of a run, 2.4 m, 3 m for wire). At `FENCE_BREAK` (7 m/s) or more over the ground, or while one of the car's circles already stands in a panel, the car goes through: `breaking` in `settleCircle` (`sim/car/body.ts`) skips `constrainFences` and the car is slowed by a quarter of its speed and 1.2 m/s on the tick its body first touches the panel. Under that speed and outside a panel the panel is a wall (`constrainFences`, `insideFences` in `sim/town/propSolid.ts`). The rule keeps nothing: whether a panel stands is not in the world, so a car that comes back over a felled panel's line at speed is slowed again, and a slow car meets a wall there. The panel is drawn falling across its own line, away from the car, and lies 45 s (`LIE_SECONDS`, `knocked.ts`) before it stands again. The dark at a fence's foot is not laid over and stays where a felled panel stood. A person on foot is held by a fence, felled or not. Tagged vertices that stand outside their panel's box (the top of a leaning board fence, a wire's ends, a gate) stay standing when the panel falls.
+
 That the thing lies down is the drawing's (`game/town/knocked.ts`), worked out each frame on each screen from the cars
 as they are drawn: a thing a moving car's body touches goes down away from the car (along its velocity, turned outward
 by the side of the car it was met on), tipping over its own edge in 0.42 s (a long thing over whichever of its edges is
-toward the fall), lies for 12 s, and stands back up over 0.9 s, but not while a car is on it. No more than eight are
+toward the fall), lies for 12 s (a fence panel 45 s), and stands back up over 0.9 s, but not while a car is on it. No more than eight are
 down at once; one more, and the one that has lain longest stands at once. A hit is heard as a thud, louder the faster
 the car (`side.ts`).
 
@@ -797,7 +801,7 @@ the last input taken and the count of players, 10 bytes), the players (31 bytes 
 look and grounded flag, then the ride: a car's id, a seat, a phase and its ticks, then the room: its id, a phase and its ticks, see "Walking into a building"), a count of cars and the cars (39
 bytes each, at these offsets: the id 0, the place 1 to 12, the heading as two 16-bit integers 13 to 16, the speed and the
 slip 17 to 20, the steer 21 to 22, the throttle 23 and the turn 24 as bytes, a flags byte 25 (the handbrake in bit 0, the
-lights in bit 1, the gear in bits 2 and 3 and `boost` in bit 4), the four seats 26 to 33, the steps the car owes 34, the engine's
+lights in bit 1, the gear in bits 2 and 3, `boost` in bit 4 and `horn` in bit 5), the four seats 26 to 33, the steps the car owes 34, the engine's
 revolutions in steps of 25 in one byte 35, the turn rate as a signed 16-bit integer scaled by 4,096 at 36 to 37, and the
 ticks left of a gear change 38). Headings are made unit vectors again after they are read.
 
@@ -966,7 +970,7 @@ within 80 m that has a driver or is moving is the one heard; a car with nobody a
 While the local player drives, a panel stands at the foot of the screen (`gauges.ts` places it and points its needles,
 pure; `gaugesDraw.ts` paints it on a canvas that `hud.ts` makes, `setDrive`): a tachometer of the engine's revolutions to
 6,000 with a red zone from `RED_RPM`, a speedometer of the car's speed over the ground, and the gear selector with its
-letter lit (R in reverse, D going forward) and the gear's number. The dials' faces are painted once for each size and
+letter lit and the gear's number. The selector reads P R N D S: R is lit in reverse, D going forward and S in D's place while Shift holds the pedal to the floor (`GaugeFeed.boost`, `SELECTOR`, `gearShown`). The dials' faces are painted once for each size and
 unit and kept; a frame lays the kept face down and draws the needles, which ease toward their targets. The panel is
 moved aside for the stick on the left and for the dash unit on the right, is smaller on a phone, and is put away in the
 cinematic view and when the player does not drive. The tachometer shows `car.rpm` and the speedometer the car's speed
@@ -978,6 +982,14 @@ be the likeliest one ("en" is the United States), and the regions whose road sig
 its territories, the United Kingdom and those that follow it, Liberia, Myanmar and a few of the Caribbean and Pacific
 states) read miles; every other region, and a browser that names no language, reads kilometres. The simulation's own
 units do not change: it works in metres and seconds everywhere.
+
+### The horn
+
+H sounds the horn while it is held (`game/car/hornKey.ts`: read from the keyboard, only while play has the controls and the key is not being typed into a field; `HORN_HELD` holds the key's state and the HUD button's). `side.ts` makes the command's horn bit from it for a seated driver and for nobody else. Space remains the handbrake. A control stands above the lights button in both HUD styles (`hud.ts`): beside a keyboard a pill with the horn's icon and its key, 106 px from the foot of the screen; on a touch screen a round button at 208 px, with the map's button moved up to 262 px while the local player drives. Either is a hint and a button, and is lit while the horn sounds.
+
+The sound (`carSound.ts`) is two sawtooth notes at 420 and 525 Hz through one low-pass at 2,200 Hz, silent until a horn sounds and peaking at `HORN_PEAK` (0.22) of full scale. The nearest honking car within earshot is the one heard (`side.ts`), by its distance, so a joined player's horn is heard by the others from the car's flags byte.
+
+The town's people hear it (`game/town/peopleHorn.ts`, the screen's own, from the cars as drawn). Everyone outside in the street within `HORN_HEARD` (28 m) of a honking car, and within `HORN_LEVEL` of its level, stops and looks at it while it sounds and for `HORN_LOOK` (2.2 s) after; one who stands turns to face it, one who walks is held where they stand and walks home to their path afterwards. One within `HORN_NEAR` (9 m) of the car's nose, ahead of it, in a cone of 35 degrees about its heading (`HORN_CONE`) raises a hand to the ear: the models have no clip of covering the ears, so the `call` clip is mixed over their own through `setCover` in `peopleParts.ts`, easing in and out and held a little after the horn stops. That person is also angered once, at the horn's start, with a line of `HONKED` (`peopleWords.ts`), not again within `HORN_AGAIN` (6 s) and not while already angry. The limits: a raised hand is the one clip; those who are with the angry person only look; a person who arrives in the cone while the horn is already sounding is not angered; one who is diving, falling, running, scared, in the water, seated or in a room is left alone; and nothing here sets a dive, so no one is frightened.
 
 ### The touch driver's buttons
 
@@ -999,6 +1011,8 @@ crawl to 0.85 at 15 m/s and over; earth is torn by the driven wheels spinning (t
 14 m/s), by the brakes hard on (over 3 m/s), by the handbrake's locked rear wheels and by any wheel going sideways in a
 slide (most at 5 m/s sideways). A wheel moved further than 4 m between two frames was put somewhere, not driven, and joins
 no mark to its last place. A car seen for the first time only has its wheels' places noted.
+
+The car's body pushes what grows aside as well (`pushBody` in `wheelMarks.ts`, set each frame in `carParts.ts` after the circles are taken away): three circles along the body (`CAR_CIRCLES`), each with a reach of `BODY_PUSH_REACH` (1.5 m) and a push of `BODY_PUSH` (0.85 m), where the renderer keeps ground marks and takes such circles; a renderer that takes none gets none, and a car past the renderer's count is left out. Bushes, ferns, tall grass and the rest of the understory bend away from the body and are pressed down under it while it is there, and stand again as it leaves; they also lie down in the wheels' marks there. Like the marks, the push is drawn only.
 
 ### The words and the command
 
@@ -1028,12 +1042,14 @@ While the town's part lives, `globalThis.__portAshtonCar` (`carDebug.ts`) answer
   alone; the sedan's real mass is not placed.
 - The differential is open in life and is not modelled: the two driven wheels are taken as one, so a wheel on soft ground
   does not spin alone; the car is pulled to the softer side by the ground's resistance only.
+- A fence is a wall to a car under 7 m/s and to a person on foot at any speed. A felled panel is not in the world's state: a car that crosses where one lay, slowly, meets a wall again, and a panel's vertices that stand outside its box stay up.
+- The body's push on the understory exists only where the renderer keeps ground marks and takes circles; the push is not a collision and the car goes through what it bends.
 - The wheels' marks are drawn only and each screen makes them from what it sees: a player who joins later sees the ground
   without the marks that were made before, and a renderer made again (a window resized) clears them.
 - The drivetrain's and the tyres' numbers (the torque curve's shape, the shift points, the converter's stall speed, the braking distances, the
   skidpad grip and the drag) are this game's estimates, checked only by the model reaching the real car's road test
   (`docs/car/2026-11-27-driving-feel.md`).
-- The view's keys (C and V) are the keyboard's: a touch player has no look behind and no cinematic view.
+- The view's keys (C and V) are the keyboard's: a touch player has no look behind and no cinematic view; the horn has a button on a touch screen.
 - What a car knocks down, shoves or marks is drawn by each screen from what it sees: it is not in the world's state, so
   a player who joins later sees it as it was built, a walker is not stopped by a fallen sign or can (and is still
   stopped by a fallen cart, bench or mailbox, as by a standing one), and the car is slowed again by a thing it runs
