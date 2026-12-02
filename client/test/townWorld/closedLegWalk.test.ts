@@ -48,8 +48,8 @@ describe("the played town's closed legs", () => {
   it("have no sidewalk drawn in the roadway of the street they meet", () => {
     const g = townGround(PLAYED);
     const closed = g.plan.junctions.filter((j) => j.closed.length > 0);
-    // Junction 48 (Garrick Street closed where it meets Valley Road at a sharp angle) is the case.
-    expect(closed.map((j) => j.id)).toContain(48);
+    // A junction with a closed leg is the case (junction 48, Garrick Street closed where it meets Valley Road at a sharp angle, before the strip's streets moved the town's draws; now junction 59, Boatyard Road).
+    expect(closed.length).toBeGreaterThan(0);
     const run = townGeometry(g, "full", { x: 0, z: 0 });
     let r = run.next();
     while (r.done !== true) r = run.next();

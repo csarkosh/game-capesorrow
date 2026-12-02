@@ -199,18 +199,19 @@ describe("the cover's flags and pruned lists give what the full lists give", () 
     // (Generator 29, the houses back and the plan grown: 4,189 cells, 547 flagged; the mean edge tests a point costs 42,226,564 / 2,412,864 = 17.5 before and 31,900,100 / 2,412,864 = 13.2 after, without the lots 17.4 and 13.1: still a drop of a quarter.)
     // (The figures above were taken at a generator 29 that stood on its own branch; at generator 30 here the working port's blocks (the terminal's, the mill's, the industrial ones behind the port road) and the quays laid anew moved the plan's extent and its blocks: 4,012 cells, 555 flagged; the mean edge tests a point costs
     // 45,023,099 / 2,310,912 = 19.5 before and 34,501,417 / 2,310,912 = 14.9 after, without the lots 19.4 and 14.8: a drop of nearly a quarter again, and every flagged cell's points still ask no window. The generators after it, 31 and 32, moved neither.)
+    // (Generator 37, the highway strip's streets and blocks and the houses beside it: 4,366 cells, 540 flagged; the mean edge tests a point costs 46,648,555 / 2,514,816 = 18.5 before and 36,925,732 / 2,514,816 = 14.7 after.)
     expect(out).toEqual({
-      cells: 4012,
-      flagged: 555,
-      flaggedSolid: 547,
-      "with.points": 2310912,
-      "with.before": 45023099,
-      "with.after": 34501417,
-      "with.whole": 315600,
-      "without.points": 2310912,
-      "without.before": 44785792,
-      "without.after": 34291758,
-      "without.whole": 310992,
+      cells: 4366,
+      flagged: 540,
+      flaggedSolid: 530,
+      "with.points": 2514816,
+      "with.before": 46648555,
+      "with.after": 36925732,
+      "with.whole": 306722,
+      "without.points": 2514816,
+      "without.before": 46397942,
+      "without.after": 36711983,
+      "without.whole": 300962,
     });
   }, timeLimit(900_000));
 

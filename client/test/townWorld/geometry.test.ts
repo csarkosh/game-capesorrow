@@ -162,7 +162,7 @@ describe("the town's arrays, every batch of three worlds", () => {
   // The soft dark in openings and where things meet (`contactShade.ts`, merged from main: the steps' treads and risers, the recessed entries' floors, the porches, the public stairs and the poles' feet, in the shade layer) moved the played town's batches from 261 meshes (69 flat), 2,496,288 vertices and 1,314,728 triangles to 268 (69), 2,518,780 and 1,326,056 (22,492 vertices, 11,328 triangles and seven meshes more; on main's own town the same merge added 15,000 vertices and one mesh), together with the town's name (generator 36, whose furnishing hashes move a few vertices). The budgets (170 meshes, 1,750,000 vertices) stay unmet, as they were.
   // The steps up to every raised door, the loading docks and the columns run down to the ground (merged from main) moved them from 2,500,904 vertices and 1,325,431 triangles to 2,503,887 and 1,326,918, the meshes as they were (261, 69 flat).
   // The cross streets' fronts (`flankGeometry.ts`: a corner unit's return window, side door and blade with their pool and wash, a rhythm of windows on every street-facing flank of the downtown, the junction 48 sliver gone) moved the played town's batches from 2,518,780 vertices and 1,326,056 triangles to 2,563,530 and 1,348,582 (44,750 vertices and 22,526 triangles more: the flanks 44,989 and 22,613, the sliver 239 and 87 fewer), the meshes as they were (268, 69 flat). The low tier: 1,199,828 to 1,218,829 vertices, 206 meshes.
-  // The highway strip on the junction's pad (generator 37: two blocks of twelve motels, gas stations, restaurants and garages, the streets that run from the highway to them and the crosswalks across it, a lamp on each downtown cross street's block, the corners that stood under the terrain lifted) moved the played town's batches from 268 meshes (69 flat), 2,563,530 vertices and 1,348,582 triangles to 279 (73 flat), 2,633,610 and 1,399,419: +11 meshes, +70,080 vertices, +50,837 triangles.
+  // The highway strip on the junction's pad (generator 37: two blocks of twelve motels, gas stations, restaurants and garages, the streets that run from the highway to them and the crosswalks across it, a lamp on each downtown cross street's block, the corners that stood under the terrain lifted) moved the played town's batches from 268 meshes (69 flat), 2,563,530 vertices and 1,348,582 triangles to 279 (73 flat), 2,633,834 and 1,399,531: +11 meshes, +70,304 vertices, +50,949 triangles.
   it("has stable counts for world seed 20261121", () => {
     let vertices = 0;
     let triangles = 0;
@@ -173,7 +173,7 @@ describe("the town's arrays, every batch of three worlds", () => {
       if (b.layer === "flat") flat++;
     }
     console.log(`town ${GAME_SEED}: ${townFor(GAME_SEED).length} meshes (${flat} flat), ${vertices} vertices, ${triangles} triangles`);
-    expect({ meshes: townFor(GAME_SEED).length, flat, vertices, triangles }).toEqual({ meshes: 279, flat: 73, vertices: 2633610, triangles: 1399419 });
+    expect({ meshes: townFor(GAME_SEED).length, flat, vertices, triangles }).toEqual({ meshes: 279, flat: 73, vertices: 2633834, triangles: 1399531 });
   });
 });
 

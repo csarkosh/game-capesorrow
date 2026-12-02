@@ -571,7 +571,13 @@ export function furnish(i: RoomInput): Room {
     };
     const goal = thin ? 0.22 + h01(i.sig, 602) * 0.2 : 0.86 + h01(i.sig, 603) * 0.12;
     const tried: number[] = [];
-    for (let round = 0; round < 14 && share() < goal && makers.length > 0; round++) {
+    // (A wide stretch no maker could be set in is tried again, with other draws, if the room is still under half furnished: a second pass.)
+    for (let pass = 0; pass < 2; pass++) {
+    if (pass === 1) {
+      if (thin || share() >= 0.5) break;
+      tried.length = 0;
+    }
+    for (let round = pass * 20; round < pass * 20 + 14 && share() < goal && makers.length > 0; round++) {
       const g = gaps().find((q) => !tried.includes(Math.round(q.a * 100)));
       if (g === undefined) break;
       const gw = g.b - g.a - 0.08;
@@ -591,6 +597,7 @@ export function furnish(i: RoomInput): Room {
         placed = putRank(spec.kind, Math.min(g.b - 0.04 - across / 2, Math.max(g.a + 0.04 + across / 2, cs)), spec.sx, spec.sd, spec.h, spec.dir, spec.deep ?? h01(i.sig, 680 + round));
       }
       if (!placed) tried.push(Math.round(g.a * 100));
+    }
     }
     // Something that shows over a sill, if nothing yet does: a plant on the floor where there is room.
     if (!boxes.some((b) => b.f.kind !== "partition" && b.f.d < BAND && b.f.h >= 0.9)) {
