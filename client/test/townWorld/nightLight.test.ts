@@ -16,7 +16,7 @@ import { townGeometry, townGround } from "../../src/game/town/townGeometry.js";
 import { BOARD_COLOUR, BOARD_FALL, BULB_CORE_COLOUR, BULB_HALO_COLOUR, HOURS_CODE, ROOM_AMBER, ROOM_NIGHT_GAIN, SIGN_SHUT_NIGHT, WINDOW_AMBER, roomGlowGain, hoursCodeFor, townAlphaCode, townSurfaceCode } from "../../src/game/town/townMaterial.js";
 import { fromHalf, toHalf } from "../../src/game/town/surfacePack.js";
 import { lampSites } from "../../src/game/town/props/lamps.js";
-import { PAST_CURB, WASH_FROM, WASH_RISE, poolSites } from "../../src/game/town/poolLight.js";
+import { PAST_CURB, WASH_FROM, WASH_RISE, flankPoolSites, poolSites } from "../../src/game/town/poolLight.js";
 import { inDowntown, isHome, upperCodes, upperLit, windowLight } from "../../src/game/town/windowNight.js";
 import { festoonsFor } from "../../src/game/town/festoonGeometry.js";
 import { STREAK_CAPACITY, STREAK_DATA, STREAK_SPREAD, streakSources, streakFloats, STREAK_FLOATS } from "../../src/game/town/waterStreaks.js";
@@ -375,7 +375,8 @@ describe("the second pass: what reads as lit", () => {
   };
 
   it("lays a wash of light on the wall over every open front, with its unit's hours, rising 2.5 to 4.5 m from over the door's head", () => {
-    const sites = poolSites(ground);
+    // The fronts' washes and the washes of the corner units' return windows on their flanks (`flankPoolSites`): one quad each.
+    const sites = [...poolSites(ground), ...flankPoolSites(ground)];
     const washes = glassVerts().filter((v) => v.seed === WASH_SEED);
     expect(washes.length).toBe(sites.length * 4);
     const codes = new Map<number, number>();
