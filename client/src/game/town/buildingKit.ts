@@ -242,6 +242,14 @@ export const THROUGH_SEED = 4;
  * it nothing of its own). Its seed is 6 to 7, over a glazed pane's 4 to 5.
  */
 export const OPEN_SEED = 6;
+
+/**
+ * The seed of a chain-link fence's mesh (`props/fenceGeometry.ts`), over an open doorway's 6 to 7: `townAlphaCode` draws its diamonds of wire, `CHAIN_GAP`
+ * metres apart square to their run and `CHAIN_WIRE` thick, from the sheet's UV in metres.
+ */
+export const CHAIN_SEED = 8;
+export const CHAIN_GAP = 0.05;
+export const CHAIN_WIRE = 0.005;
 /** How far behind the inner face of a door's shut leaf (metres) the pane of its doorway stands: behind the inner plate of the pull (3 cm), so the whole leaf is in front of it. */
 export const OPEN_BEHIND = 0.05;
 

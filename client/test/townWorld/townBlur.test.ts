@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { finish } from "@csarkosh/engine/game/syncJobs";
 import { FRAME_BLOCK, FRAME_PROJECTION_NAME } from "@csarkosh/engine/game/lite/frameBlock";
-import { OPEN_BEHIND, OPEN_SEED, THROUGH_SEED, pane } from "../../src/game/town/buildingKit.js";
+import { CHAIN_SEED, OPEN_BEHIND, OPEN_SEED, THROUGH_SEED, pane } from "../../src/game/town/buildingKit.js";
 import { buildingGeometry } from "../../src/game/town/buildingGeometry.js";
 import { resetLedger } from "../../src/game/town/faceLedger.js";
 import { LEAF_THICK } from "../../src/game/town/openDoors.js";
@@ -29,8 +29,10 @@ const vertices = (town: readonly TownBatch[], layer: TownBatch["layer"]): number
 const seedsIn = (town: readonly TownBatch[], layer: TownBatch["layer"]): number[] => town.filter((b) => b.layer === layer).flatMap((b) => Array.from({ length: b.arrays.positions.length / 3 }, (_, i) => b.arrays.surface[i * SURFACE_FLOATS + 2] as number));
 /** The seed of a pane that is not glass but the opening of a door that swings: `OPEN_SEED` and a pane's own 0 to 1. */
 const isOpen = (seed: number): boolean => seed >= OPEN_SEED - 0.5;
-/** The seeds of every pane, in whichever layer it is. */
-const seeds = (town: readonly TownBatch[]): number[] => [...seedsIn(town, "glass"), ...seedsIn(town, "through")];
+/** The seed of a chain-link fence's mesh: a sheet in the glass layer that is no pane (`CHAIN_SEED`, `props/fenceGeometry.ts`). */
+const isChain = (seed: number): boolean => seed > CHAIN_SEED - 0.5 && seed < CHAIN_SEED + 0.5;
+/** The seeds of every pane, in whichever layer it is: a chain-link fence's mesh is none. */
+const seeds = (town: readonly TownBatch[]): number[] => [...seedsIn(town, "glass"), ...seedsIn(town, "through")].filter((s) => !isChain(s));
 
 describe("the town's geometry where the rooms are read through their glass", () => {
   it("has no haze and no painted sheet: the rooms are drawn whole, so the standing layer holds more", () => {
@@ -54,6 +56,13 @@ describe("the town's geometry where the rooms are read through their glass", () 
     expect(seeds(sheet).every((s) => s < HAZE_SEED - 0.5)).toBe(true);
   });
 
+  it("lays the chain-link fences' mesh in the glass layer alone, alike on both tiers", () => {
+    const meshes = (town: readonly TownBatch[], layer: TownBatch["layer"]): number => seedsIn(town, layer).filter(isChain).length;
+    expect(meshes(through, "glass")).toBeGreaterThan(0);
+    expect(meshes(through, "glass")).toBe(meshes(sheet, "glass"));
+    expect(meshes(through, "through")).toBe(0);
+  });
+
   it("is the same glass, pane for pane, as the tier with sheets", () => {
     // (Bar the panes of the open doorways, which are not glass: four vertices each, `OPEN_SEED`.)
     expect(vertices(through, "glass") + vertices(through, "through") - seedsIn(through, "through").filter(isOpen).length).toBe(vertices(sheet, "glass"));
@@ -63,7 +72,8 @@ describe("the town's geometry where the rooms are read through their glass", () 
     // The tier with sheets has no such layer: every pane is in the glass.
     expect(vertices(sheet, "through")).toBe(0);
     const own = seedsIn(through, "through");
-    const rest = seedsIn(through, "glass");
+    // (The chain-link fences' mesh is in the blended layer too, and is no pane.)
+    const rest = seedsIn(through, "glass").filter((s) => !isChain(s));
     expect(own.length).toBeGreaterThan(400);
     for (const s of own) {
       expect(s).toBeGreaterThanOrEqual(THROUGH_SEED - 0.5);
