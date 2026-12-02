@@ -1,6 +1,6 @@
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
-import { FOOT_DARK, FOOT_OUT, footLook, footShade, type FootWall } from "../../src/game/town/footShade.js";
+import { FOOT_CORE, FOOT_DARK, FOOT_OUT, footLook, footShade, type FootWall } from "../../src/game/town/footShade.js";
 import { CONTACT_SEED } from "../../src/game/town/contactShade.js";
 import { MeshBuilder } from "../../src/game/town/meshBuilder.js";
 import type { TownGround } from "../../src/game/town/townTypes.js";
@@ -34,6 +34,7 @@ describe("the dark on the ground at a wall's foot", () => {
       expect(l.reach).toBeLessThanOrEqual(FOOT_OUT * 1.25);
       expect(l.dark).toBeGreaterThanOrEqual(FOOT_DARK * 0.8);
       expect(l.dark).toBeLessThanOrEqual(FOOT_DARK * 1.1);
+      expect(l.dark).toBeLessThan(1);
     }
     expect(new Set(looks.map((l) => l.reach.toFixed(4))).size).toBeGreaterThan(3);
     expect(footLook(41)).toEqual(footLook(41));
@@ -60,7 +61,9 @@ describe("the dark on the ground at a wall's foot", () => {
       expect(y).toBeCloseTo(2.06, 3);
       expect(a.surface[i * 12 + 2]).toBe(CONTACT_SEED);
       expect(a.surface[i * 12 + 11]).toBeCloseTo(dark, 5);
-      if (v === 1) {
+      // At the wall the v is over 1, so that it comes down to 1, where the fade starts, FOOT_CORE out.
+      if (v > 0) {
+        expect(v * (1 - FOOT_CORE / reach)).toBeCloseTo(1, 5);
         expect(out).toBeLessThan(1e-3);
         atWall++;
       } else {
