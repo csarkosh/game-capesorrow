@@ -61,8 +61,8 @@ export function venueOfTrade(trade: Trade | null): Venue {
 export const LEAP_LEAD = 0.8, LEAP_SECONDS = 0.36, LEAP_HOP = 0.24;
 /** A person's own radius (m), how far clear of the car's strip a jump lands (m), and the slowest car (m/s over the ground) anyone jumps from. */
 export const BODY = 0.3, LEAP_CLEAR = 0.7, LEAP_FROM = 1.2;
-/** How far a car's threat is looked for (m), and how long a person stays out of the road after the last car near them (s). */
-export const LEAP_REACH = 16, LEAP_STAY = 2.2;
+/** How far a car's threat is looked for (m: further than a car at its full speed goes in `LEAP_LEAD`, with its nose), and how long a person stays out of the road after the last car near them (s). */
+export const LEAP_REACH = 30, LEAP_STAY = 2.2;
 /** A bump: how near the player's middle is to a person's (m), how fast the player must be closing (m/s), how far the person is knocked back (m), in how long (s), and the most they are pushed in all (m). */
 export const BUMP_NEAR = 0.78, BUMP_FROM = 0.5, BUMP_BACK = 0.55, BUMP_SECONDS = 0.32, SHOVE_MOST = 1.7;
 /** How long a knocked-back person stays there (s), how long anyone takes to walk back (s), and the lean of a jump and of a stumble (rad). */
