@@ -13,6 +13,7 @@ import { dropGeometry, poleGeometry, wireGeometry } from "./poleGeometry.js";
 import { trailerGeometry } from "./trailerGeometry.js";
 import { vehicleGeometry } from "./vehicleGeometry.js";
 import { furnitureGeometry, litterGeometry } from "./streetGeometry.js";
+import { binFeet, contactGround, feetPlace, feetShade, furnitureFeet, gearFeet, litterFeet, mailboxFeet, withFoot, type Feet } from "./propShade.js";
 import { binGeometry, gearGeometry, mailboxGeometry } from "./yardPropGeometry.js";
 
 type Sink = (x: number, z: number) => MeshBuilder;
@@ -64,12 +65,25 @@ export function* propsGeometry(g: TownGround, sinks: PropSinks, detail: Detail, 
     fenceGeometry(g, sinks, f, detail, posts, atWall);
     if (slice()) yield;
   }
-  // What a car knocks down (`sim/town/knockables.ts`) is laid tagged, so the vertex stage can lay it over.
+  const ground = contactGround(g, atWall);
+  // A thing on the ground: its sides darker at their foot, and the soft dark under and round it (`propShade.ts`).
+  // What a car knocks down (`sim/town/knockables.ts`) is laid tagged, so the vertex stage can lay it over, and its dark goes with it.
   // A dumpster is tagged too: it is not knocked down, but a car that strikes it shoves it (`struck.ts`), by the same stage.
-  for (const b of p.bins) tagged(binKnock(b) !== null || b.kind === "dumpster", () => binGeometry(g, world.solid, b, detail));
-  for (const mb of p.mailboxes) tagged(mailboxKnock(mb) !== null, () => mailboxGeometry(g, world.solid, mb, detail));
-  for (const o of p.gear) gearGeometry(g, world.solid, o, detail);
-  for (const o of p.furniture) tagged(furnitureKnock(o) !== null, () => furnitureGeometry(g, world.solid, o, detail));
+  const stand = (o: { readonly x: number; readonly z: number; readonly hx: number; readonly hz: number }, feet: Feet, knocks: boolean, draw: () => void): void => tagged(knocks, () => {
+    const place = feetPlace(g, o, feet);
+    withFoot(world.solid(o.x, o.z), place, feet, draw);
+    withContact(world.shade?.(o.x, o.z), () => feetShade(ground, place, feet));
+  });
+  for (const b of p.bins) stand(b, binFeet(b), binKnock(b) !== null || b.kind === "dumpster", () => binGeometry(g, world.solid, b, detail));
+  for (const mb of p.mailboxes) stand(mb, mailboxFeet(mb), mailboxKnock(mb) !== null, () => mailboxGeometry(g, world.solid, mb, detail));
+  for (const o of p.gear) stand(o, gearFeet(o), false, () => gearGeometry(g, world.solid, o, detail));
+  for (const o of p.furniture) stand(o, furnitureFeet(o), furnitureKnock(o) !== null, () => furnitureGeometry(g, world.solid, o, detail));
   yield;
-  if (detail !== "low") for (const o of p.litter) litterGeometry(g, world.solid, o);
+  if (detail !== "low") {
+    for (const o of p.litter) {
+      litterGeometry(g, world.solid, o);
+      const feet = litterFeet(o);
+      if (feet !== null) withContact(world.shade?.(o.x, o.z), () => feetShade(ground, feetPlace(g, o, feet), feet));
+    }
+  }
 }

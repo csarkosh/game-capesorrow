@@ -13,7 +13,9 @@ import type { MeshBuilder, Rgb, Vec3 } from "../meshBuilder.js";
 import type { Surface } from "../townSurface.js";
 import type { Detail, TownGround } from "../townTypes.js";
 import type { Fence } from "../../../sim/town/types.js";
+import { contactRibbon, contactBox, withContact } from "../contactShade.js";
 import { groundAt, mixC, rnd, tube } from "./kit.js";
+import { POST_DARK, POST_REACH, contactGround, footShadeOf } from "./propShade.js";
 
 type Sink = (x: number, z: number) => MeshBuilder;
 
@@ -68,13 +70,102 @@ function lay(book: PostBook, p: Plane): void {
 /** Whether a place is at a building's wall or under it (a run of fence laid along a wall lies in the wall's plane: its faces are the wall's, drawn twice). */
 export type AtWall = (x: number, z: number) => boolean;
 
-export function fenceGeometry(g: TownGround, sinks: { solid: Sink; glass: Sink }, f: Fence, detail: Detail, book: PostBook = new Map(), atWall: AtWall = () => false): void {
+/**
+ * The dark on the ground along a fence's foot (`contactRibbon`): how far it reaches on either side, how deep it is at a post's foot, and the share of that along the
+ * line between. Boards shut the sky out as a low wall does; pickets half do; a chain-link's mesh and three strands of wire do not, and only their posts (and, under the mesh, a trace of a line) are seen to stand in the ground.
+ * `rise`: how far up the fence its own foot is darker.
+ */
+export const FENCE_SHADE: { readonly [K in Fence["kind"]]: { readonly reach: number; readonly line: number; readonly dark: number; readonly rise: number } } = {
+  board: { reach: 0.85, line: 1, dark: 0.92, rise: 0.8 },
+  picket: { reach: 0.55, line: 0.85, dark: 0.9, rise: 0.5 },
+  chain: { reach: 0.45, line: 0.55, dark: POST_DARK, rise: 0.45 },
+  wire: { reach: POST_REACH, line: 0, dark: POST_DARK, rise: 0.4 },
+};
+/** Where a building stands within a fence's reach the sheet stops this far out on that side, so that none of it lies in the building. */
+const NARROW = 0.15;
+
+/** The runs of fence that have their dark on the ground: two lots' fences along one line have one. */
+const RIBBONS = new WeakMap<PostBook, [number, number, number, number][]>();
+
+function ribboned(book: PostBook, x: number, z: number, dx: number, dz: number): boolean {
+  return (RIBBONS.get(book) ?? []).some(([ax, az, bx, bz]) => {
+    const l = Math.hypot(bx - ax, bz - az);
+    const ux = (bx - ax) / l;
+    const uz = (bz - az) / l;
+    const s = (x - ax) * ux + (z - az) * uz;
+    return s > 0 && s < l && Math.abs((x - ax) * uz - (z - az) * ux) < 0.3 && Math.abs(ux * dx + uz * dz) > 0.95;
+  });
+}
+
+export function fenceGeometry(g: TownGround, sinks: { solid: Sink; glass: Sink; shade?: Sink }, f: Fence, detail: Detail, book: PostBook = new Map(), atWall: AtWall = () => false): void {
+  const len = Math.hypot(f.bx - f.ax, f.bz - f.az);
+  if (len < 0.5) return;
+  const ax = g.anchor.x + f.ax;
+  const az = g.anchor.z + f.az;
+  const dx = (f.bx - f.ax) / len;
+  const dz = (f.bz - f.az) / len;
+  const n = panelsOf(f, len);
+  // The ground along the fence, as the posts' feet have it: a corner's height over it is its height over the line between the two posts it stands between.
+  const feet = Array.from({ length: n + 1 }, (_, k) => groundAt(g, ax + (dx * len * k) / n, az + (dz * len * k) / n));
+  const over = (p: readonly [number, number, number]): number => {
+    const t = Math.min(n, Math.max(0, (((p[0] - ax) * dx + (p[2] - az) * dz) * n) / len));
+    const k = Math.min(n - 1, Math.floor(t));
+    return p[1] - ((feet[k] as number) + ((feet[k + 1] as number) - (feet[k] as number)) * (t - k));
+  };
+  sinks.solid(ax, az).withShade(footShadeOf(over, FENCE_SHADE[f.kind].rise), () => fenceDrawn(g, sinks, f, detail, book, atWall));
+  withContact(sinks.shade?.(ax, az), () => fenceFoot(g, f, book, atWall, ax, az, dx, dz, len, n));
+}
+
+/** How many panels a fence `len` metres long has: a post at every panel's end. */
+function panelsOf(f: Fence, len: number): number {
+  return Math.max(1, Math.round(len / (f.kind === "wire" || f.kind === "chain" ? 3 : PANEL)));
+}
+
+/** The dark on the ground along a fence: a ribbon a run of panels that stand, and a spot at each post of its gate. */
+function fenceFoot(g: TownGround, f: Fence, book: PostBook, atWall: AtWall, ax: number, az: number, dx: number, dz: number, len: number, n: number): void {
+  const look = FENCE_SHADE[f.kind];
+  const ground = contactGround(g, atWall);
+  const panel = len / n;
+  const gate = f.gate;
+  // How far the sheet goes on either side of each panel: null where the panel has none.
+  const wide = Array.from({ length: n }, (_, k): readonly [number, number] | null => {
+    const s = (k + 0.5) * panel;
+    if (gate !== null && Math.abs(s - gate.at) < gate.width / 2 - 0.01) return null;
+    const x = ax + dx * s;
+    const z = az + dz * s;
+    if (atWall(x, z) || ribboned(book, x, z, dx, dz)) return null;
+    const side = (sd: number): number => ([1, 0.6].some((q) => atWall(x - dz * sd * look.reach * q, z + dx * sd * look.reach * q)) ? NARROW : look.reach);
+    return [side(-1), side(1)];
+  });
+  const runs: [number, number, number, number][] = [];
+  for (let k = 0; k < n; ) {
+    const w = wide[k] as readonly [number, number] | null;
+    let e = k + 1;
+    while (e < n && w !== null && wide[e]?.[0] === w[0] && wide[e]?.[1] === w[1]) e++;
+    if (w !== null) {
+      const at: [number, number] = [ax + dx * k * panel, az + dz * k * panel];
+      contactRibbon(at, dx, dz, panel, e - k, look.reach, w, look.line, look.dark, ground.heightAt);
+      runs.push([at[0], at[1], ax + dx * e * panel, az + dz * e * panel]);
+    }
+    k = e;
+  }
+  RIBBONS.set(book, [...(RIBBONS.get(book) ?? []), ...runs]);
+  if (gate === null) return;
+  for (const s of [gate.at - gate.width / 2, gate.at + gate.width / 2]) {
+    const x = ax + dx * s;
+    const z = az + dz * s;
+    if (atWall(x, z)) continue;
+    const y = ground.heightAt(x, z);
+    contactBox({ x, z, fx: dx, fz: dz, planeAt: () => y }, ground, [0.06, 0.06], 0.02, POST_REACH, POST_DARK);
+  }
+}
+
+function fenceDrawn(g: TownGround, sinks: { solid: Sink; glass: Sink }, f: Fence, detail: Detail, book: PostBook, atWall: AtWall): void {
   const ax = g.anchor.x + f.ax;
   const az = g.anchor.z + f.az;
   const bx = g.anchor.x + f.bx;
   const bz = g.anchor.z + f.bz;
   const len = Math.sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
-  if (len < 0.5) return;
   const dx = (bx - ax) / len;
   const dz = (bz - az) / len;
   const nx = -dz;
@@ -82,8 +173,7 @@ export function fenceGeometry(g: TownGround, sinks: { solid: Sink; glass: Sink }
   const m = sinks.solid(ax, az);
   const gl = sinks.glass(ax, az);
   const low = detail === "low";
-  const step = f.kind === "wire" || f.kind === "chain" ? 3 : PANEL;
-  const n = Math.max(1, Math.round(len / step));
+  const n = panelsOf(f, len);
   const gate = f.gate;
   const inGate = (s: number): boolean => gate !== null && s > gate.at - gate.width / 2 + 0.01 && s < gate.at + gate.width / 2 - 0.01;
   const at = (s: number): { x: number; z: number; y: number } => {

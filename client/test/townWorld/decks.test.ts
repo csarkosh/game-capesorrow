@@ -95,7 +95,7 @@ describe("decks as ground", () => {
     const rand = stream(5);
     for (const seed of WORLD_SEEDS) {
       const { anchor } = siteFor(seed);
-      const field = groundOf(worldFor(seed));
+      const field = worldFor(seed).carGround; // A person’s ground has the steps at the doors over it (`steps.test.ts`).
       const base = withStreets(baseGround(seed), seed);
       let off = 0;
       for (let k = 0; k < 3000; k++) {

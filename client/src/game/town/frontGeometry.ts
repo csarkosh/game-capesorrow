@@ -15,11 +15,12 @@
 import { withMat } from "./materials.js";
 import { accentOf, QUIET_FADE } from "./accents.js";
 import { greyed, hash01, scaled, type MeshBuilder, type Rgb } from "./meshBuilder.js";
-import { doorIn, doorSteps, glazed, glazedLeaf, joinSpans, leafNook, leafSlab, STEP_WIDER, TRIM_WHITE, frameBars, OPEN_BEHIND, pane, pickOf, reveal, wat, wbox, wquad, type Hole, type WallRef } from "./buildingKit.js";
+import { doorIn, doorSteps, glazed, glazedLeaf, leafNook, leafSlab, TRIM_WHITE, frameBars, OPEN_BEHIND, pane, pickOf, reveal, wat, wbox, wquad, type Hole, type WallRef } from "./buildingKit.js";
 import { unitHours } from "./hours.js";
 import { roomGeometry, xp, type Xf } from "./roomGeometry.js";
 import { drawWindow, frameColour, glassOffOf, isMasonry, SILL_OUT, type WinCtx } from "./windowGeometry.js";
 import { slatBlinds, slatColour, verticalBlinds } from "./windowDressing.js";
+import { unitDoorSpans } from "../../sim/town/steps/entries.js";
 import type { Building, BuildingUse, Unit } from "../../sim/town/types.js";
 import type { Detail, FillReport } from "./townTypes.js";
 import type { Surface } from "./townSurface.js";
@@ -358,9 +359,7 @@ export function planFront(i: FrontIn): FrontPlan {
       }
     }
     // The steps up to every door whose sill stands over the sidewalk (a front on a slope keeps its floor level): one flight to two doors side by side.
-    const doors: [number, number][] = use.units.map((u): [number, number] => ends(u.door.s - u.door.width / 2, u.door.s + u.door.width / 2));
-    if (use.stair !== null) doors.push(ends(use.stair.s - use.stair.width / 2, use.stair.s + use.stair.width / 2));
-    for (const [da, db] of joinSpans(doors.map(([a, c]): [number, number] => [a - STEP_WIDER, c + STEP_WIDER]))) doorSteps(out, w, da, db, floorY, i.groundAt);
+    for (const [da, db] of unitDoorSpans(use, w, xf)) doorSteps(out, w, da, db, floorY, i.groundAt);
     // Pilasters on the line between two units, on the old brick fronts: the pier the plan leaves is as wide as it says.
     if (brick && b.era < 1940 && full) {
       for (const u of use.units) {

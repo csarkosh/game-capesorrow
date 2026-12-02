@@ -116,7 +116,7 @@ export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; 
   resetSeam();
   resetBoxes();
   resetBoards();
-  streetGeometry(g, sinks.flat, sinks.solid, detail);
+  streetGeometry(g, sinks.flat, sinks.solid, detail, detail === "low" ? undefined : sinks.shade);
   stairGeometry(g, sinks.solid, detail === "low" ? undefined : sinks.shade);
   endsGeometry(g, sinks.flat, sinks.solid);
   groundGeometry(g, sinks.flat);
@@ -153,7 +153,7 @@ export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; 
   yield;
   // The tufts that grow in the street's seams and at the feet of walls and posts (`growth.ts`); after the houses, whose doors and walls it reads (`houseSeam.ts`).
   seamGround(g, sinks.flat, detail);
-  if (detail !== "low") seamWall(g, sinks.solid);
+  if (detail !== "low") seamWall(g, sinks.solid, sinks.shade);
   growthGeometry(g, sinks.solid, detail);
   yield;
 
