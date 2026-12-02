@@ -16,8 +16,10 @@
  * - **A landmark** carries one touch: the municipal building a flagpole, a portico and a cornice; a church a steeple; the tsunami
  *   refuge is an open platform on legs with stairs; the mill a smokestack.
  */
-import { bearingU, bearingV } from "../../sim/town/bearings.js";
-import type { Building, BuildingKind, LandmarkRole } from "../../sim/town/types.js";
+import { steepleOf } from "../../sim/town/steps/entries.js";
+import { PROFILE } from "../../sim/town/steps/profile.js";
+import { buildingLevels, roofHeights, type BuildingLevels, type Frame } from "../../sim/town/steps/levels.js";
+import type { Building, LandmarkRole } from "../../sim/town/types.js";
 import { hash01, greyed, scaled, type MeshBuilder, type Rgb, type Vec3 } from "./meshBuilder.js";
 import { roofStyle, roofTint, wallStyle, wallTint } from "./buildingSurfaces.js";
 import { edgeFrame, groundFrame, wallFrame, type Cut, type Fx, type Shade, type Surface } from "./townSurface.js";
@@ -31,7 +33,6 @@ import { blockedWalls, cutWalls, planWalls, type PlanCtx } from "./openingsGeome
 import { wallTone } from "./wallTone.js";
 import { roofGear, roofSlopeDecals } from "./roofTone.js";
 import { lotDepthOut, partsGeometry, porticoAt, wallMatOf } from "./buildingParts.js";
-import type { Xf } from "./roomGeometry.js";
 import { signsGeometry } from "./shopSigns.js";
 import {
   FLAG_POLE, FLAG_RED, ROOF_METAL, ROOF_SHINGLE, ROOF_TAR, STONE_TRIM, vary, wallColour,
@@ -46,42 +47,6 @@ export const ROOF_EDGE = 0.16;
 /** The underside of a roof's overhang: bare boards, which see the ground and none of the sky (`skyShade.ts`). */
 const SOFFIT: Rgb = [0.3, 0.27, 0.22];
 const SOFFIT_SKY = flatShade(SOFFIT_SHADE);
-
-type Profile = "shop" | "house" | "civic" | "industrial" | "church";
-
-const PROFILE: Record<BuildingKind, Profile> = {
-  storefront: "shop",
-  hotel: "civic",
-  bank: "civic",
-  "lodge hall": "civic",
-  church: "church",
-  house: "house",
-  apartment: "house",
-  warehouse: "industrial",
-  "mill shed": "industrial",
-  cannery: "industrial",
-  "port terminal shed": "industrial",
-  "gas station": "shop",
-  motel: "house",
-  "big-box store": "industrial",
-  school: "civic",
-  hospital: "civic",
-  office: "civic",
-  "municipal building": "civic",
-  courthouse: "civic",
-  "tsunami refuge": "civic",
-  tavern: "shop",
-  "boarding house": "house",
-  depot: "industrial",
-  "customs house": "civic",
-  silo: "industrial",
-  garage: "industrial",
-  restaurant: "shop",
-  "fire hall": "industrial",
-  "shake mill": "industrial",
-  junkyard: "industrial",
-  pier: "industrial",
-};
 
 type Wall = {
   /** The wall's two ends (world x, z), looking at it from outside from left to right, and its outward normal. */
@@ -98,99 +63,9 @@ type Wall = {
   topB: number;
 };
 
-/** The few numbers every part of one building is built from. */
-export type Frame = {
-  cx: number;
-  cz: number;
-  ux: number;
-  uz: number;
-  vx: number;
-  vz: number;
-  hu: number;
-  hv: number;
-};
-
 const dot = (ax: number, az: number, bx: number, bz: number): number => ax * bx + az * bz;
 
-/** Where a building stands and at what heights: its frame, the ground under it, its floor, the floor at the street door and its front wall's frame. */
-export type BuildingLevels = {
-  readonly f: Frame;
-  readonly onPiles: boolean;
-  readonly baseY: number;
-  readonly floorY: number;
-  /** The floor at the street door: the room of a shop on the front is at this height (`openingsGeometry.ts`). */
-  readonly frontFloorY: number;
-  readonly frontAt: number;
-  readonly fr: { readonly x: number; readonly z: number };
-  /** The four walls' ends and outward normals: su, sv of the two ends, then the normal. */
-  readonly sides: readonly (readonly [number, number, number, number, number, number])[];
-  readonly corner: (su: number, sv: number) => [number, number];
-  /** The building's front wall frame in the world (`BuildingUse.frame` plus the anchor), or null for a pier. */
-  readonly xf: Xf | null;
-};
-
-/**
- * The heights a building is drawn at, from the ground under it: the walls' base, the floor, the floor at the street door. One place, so
- * that what is put in a room later (a person) stands on the floor that is drawn.
- */
-export function buildingLevels(g: TownGround, b: Building): BuildingLevels {
-  const u = bearingU(b.bearing);
-  const v = bearingV(b.bearing);
-  const f: Frame = { cx: g.anchor.x + b.centre.x, cz: g.anchor.z + b.centre.z, ux: u.x, uz: u.z, vx: v.x, vz: v.z, hu: b.halfAlong, hv: b.halfAcross };
-  const onPiles = b.lot === -1;
-  const corner = (su: number, sv: number): [number, number] => [f.cx + f.ux * f.hu * su + f.vx * f.hv * sv, f.cz + f.uz * f.hu * su + f.vz * f.hv * sv];
-
-  // The ground under the footprint: the lowest point sets the walls' base, the highest the floor (on sloping ground a
-  // building stands on the highest ground under it, its walls running down to the lowest).
-  let low = Infinity;
-  let high = -Infinity;
-  for (const su of [-1, -0.5, 0, 0.5, 1]) {
-    for (const sv of [-1, -0.5, 0, 0.5, 1]) {
-      const [x, z] = corner(su, sv);
-      const h = g.heightAt(x, z);
-      low = Math.min(low, h);
-      high = Math.max(high, h);
-    }
-  }
-  const deck = onPiles ? g.deckAt(f.cx, f.cz) : 0;
-  const baseY = onPiles ? deck : low - 0.3;
-
-  // Which wall is the front: the one whose normal is nearest the lot's front direction.
-  const fr = b.front ?? { x: -v.x, z: -v.z };
-  const sides: [number, number, number, number, number, number][] = [
-    // su, sv of the two ends, and the outward normal
-    [1, -1, 1, 1, u.x, u.z],
-    [-1, 1, -1, -1, -u.x, -u.z],
-    [1, 1, -1, 1, v.x, v.z],
-    [-1, -1, 1, -1, -v.x, -v.z],
-  ];
-  let frontAt = 0;
-  let best = -Infinity;
-  sides.forEach((s, i) => {
-    const d = dot(s[4], s[5], fr.x, fr.z);
-    if (d > best) {
-      best = d;
-      frontAt = i;
-    }
-  });
-
-  // The floor: the highest ground under the footprint (never under the base). A building's height is above its floor.
-  const floorY = onPiles ? deck + 0.1 : Math.max(baseY + 0.3, high + 0.1);
-
-  // The floor at the street door: the building stands on the highest ground under it, but a front on a slope is entered from the sidewalk.
-  const fs = sides[frontAt] as (typeof sides)[number];
-  const [ax, az] = corner(fs[0], fs[1]);
-  const [bx, bz] = corner(fs[2], fs[3]);
-  const fw = wallRef(ax, az, bx, bz, fs[4], fs[5]);
-  let frontGround = -Infinity;
-  for (let k = 0; k <= 6; k++) frontGround = Math.max(frontGround, g.heightAt(fw.ax + fw.tx * fw.length * (k / 6) + fw.nx * 1.2, fw.az + fw.tz * fw.length * (k / 6) + fw.nz * 1.2));
-  const frontFloorY = onPiles ? floorY : Math.max(baseY + 0.3, Math.min(floorY, frontGround + 0.12));
-
-  const use = g.plan.uses[b.id];
-  const uf = use?.frame ?? null;
-  const xf: Xf | null = uf === null ? null : { ox: g.anchor.x + uf.origin.x, oz: g.anchor.z + uf.origin.z, nx: uf.n.x, nz: uf.n.z, tx: uf.t.x, tz: uf.t.z, width: uf.width, depth: uf.depth };
-  return { f, onPiles, baseY, floorY, frontFloorY, frontAt, fr, sides, corner, xf };
-}
+export { buildingLevels, type BuildingLevels, type Frame };
 
 /** A building's roof: its kind (a ruin has none), its own frame (e1 the long axis, e2 the short, `L` and `S` the half lengths along them), its heights, and the roof as planes. */
 export type RoofShape = {
@@ -215,19 +90,16 @@ export type RoofShape = {
 
 /** The roof over a building that stands at `levels`: one place, so that what is drawn and the sky a wall sees under it (`skyShade.ts`) agree. */
 export function roofOver(b: Building, levels: BuildingLevels): RoofShape {
-  const { f, floorY, fr } = levels;
+  const { f, fr } = levels;
   const ruin = b.state === "ruin";
   const long = f.hu >= f.hv;
   const e1: [number, number] = long ? [f.ux, f.uz] : [f.vx, f.vz];
   const e2: [number, number] = long ? [f.vx, f.vz] : [f.ux, f.uz];
   const L = long ? f.hu : f.hv;
   const S = long ? f.hv : f.hu;
-  const H = floorY + (ruin ? Math.max(2.6, b.height * 0.6) : b.height);
+  const { H, rise, wallTop } = roofHeights(b, levels);
   const roofKind = ruin ? "ruin" : b.roof;
-  let rise = 0;
-  if (roofKind === "gable" || roofKind === "hip") rise = Math.min(Math.max(S * 0.55, 1.2), 4, Math.max(0.8, H - 2.5));
   const shedDrop = roofKind === "shed" ? Math.min(1.5, Math.max(0.6, H * 0.2)) : 0;
-  const wallTop = H - rise;
   // The shed's high side is the one away from the front.
   const shedSign = dot(e2[0], e2[1], fr.x, fr.z) < 0 ? 1 : -1;
   const planes: RoofPlane[] = [];
@@ -612,9 +484,8 @@ function landmarkTouch(
     });
   } else if (role === "church") {
     // A steeple over the front: a square tower of the church's own walls, entered at its foot by a pair of doors, with louvres at the bells and a shingled spire.
-    const half = Math.min(1.7, w.length / 2 - 0.3);
-    const cx = mid[0] + w.nx * 0.2;
-    const cz = mid[1] + w.nz * 0.2;
+    // Where it stands and its stoop are the simulation's (`sim/town/steps/entries.ts`), which walks on the stoop and not through the tower.
+    const { cx, cz, half, sill, doorHalf: dw, flight } = steepleOf(g, { baseY, floorY }, wallRef(w.ax, w.az, w.bx, w.bz, w.nx, w.nz));
     const tower = H + 3.5;
     const colour = scaled(wallColour(b.material, b.id), 0.95);
     const style = wallStyle(b);
@@ -622,10 +493,6 @@ function landmarkTouch(
     // The four walls round, each looking out: the front first.
     const faces: [number, number, number, number, number, number][] = [[-1, 1, 1, 1, w.nx, w.nz], [1, 1, 1, -1, tx, tz], [1, -1, -1, -1, -w.nx, -w.nz], [-1, -1, -1, 1, -tx, -tz]];
     let along = 0;
-    // The sill of the doors: a step over the ground before the tower, as the building's own street door is.
-    let before = -Infinity;
-    for (let k = 0; k <= 4; k++) before = Math.max(before, g.heightAt(cx + tx * half * (k / 2 - 1) + w.nx * (half + 1), cz + tz * half * (k / 2 - 1) + w.nz * (half + 1)));
-    const sill = Math.max(baseY + 0.3, Math.min(floorY, before + 0.12));
     faces.forEach(([sa, va, sb, vb, nx, nz], k) => {
       const [ax, az] = at(sa, va);
       const [bx, bz] = at(sb, vb);
@@ -638,7 +505,6 @@ function landmarkTouch(
       const lw = Math.min(0.5, half * 0.4);
       const louvre: Hole = { s0: m - lw, s1: m + lw, y0: tower - 2.0, y1: tower - 0.7 };
       holes.push(louvre);
-      const dw = Math.min(0.85, half - 0.35);
       const door: Hole = { s0: m - dw, s1: m + dw, y0: sill, y1: sill + 2.5 };
       if (k === 0) holes.push(door);
       cutWall(out, r, baseY, tower, tower, holes, colour, () => surface);
@@ -652,9 +518,10 @@ function landmarkTouch(
         pairedDoors(out, r, door, 0.16, [0.3, 0.1, 0.08], scaled(colour, 0.8), [0.4, 0.4, 0.38]);
         // The head over the doors, and the stoop before them: a slab of concrete and, where the ground is lower, a step down from it.
         wbox(out, r, door.s0 - 0.12, door.s1 + 0.12, door.y1, door.y1 + 0.14, 0, 0.07, [0.6, 0.59, 0.55], [0.6, 0.59, 0.55], true, "painted");
-        const ground = g.heightAt(cx + w.nx * (half + 0.6), cz + w.nz * (half + 0.6));
-        wbox(out, r, door.s0 - 0.35, door.s1 + 0.35, Math.min(ground, sill) - 0.15, sill, 0, 1.0, [0.4, 0.4, 0.38], [0.45, 0.45, 0.43], false, "concrete");
-        if (sill - ground > 0.24) wbox(out, r, door.s0 - 0.35, door.s1 + 0.35, ground - 0.15, sill - (sill - ground) / 2, 1.0, 1.35, [0.4, 0.4, 0.38], [0.45, 0.45, 0.43], false, "concrete");
+        const slab = flight.steps[flight.steps.length - 1] as (typeof flight.steps)[number];
+        const low = flight.steps[0] as (typeof flight.steps)[number];
+        wbox(out, r, flight.s0, flight.s1, flight.under, slab.top, 0, slab.reach, [0.4, 0.4, 0.38], [0.45, 0.45, 0.43], false, "concrete");
+        if (low !== slab) wbox(out, r, flight.s0, flight.s1, flight.under, low.top, slab.reach, low.reach, [0.4, 0.4, 0.38], [0.45, 0.45, 0.43], false, "concrete");
       }
     });
     withMat("shingle", () => {

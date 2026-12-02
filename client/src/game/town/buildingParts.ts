@@ -14,6 +14,7 @@
  *   (a landmark church has its steeple); a fire hall's hose tower; a portico on a bank, courthouse, lodge hall or school; a warehouse's ridge vent.
  * - What is authored, not researched: every dimension, colour and chance below.
  */
+import { houseEntry } from "../../sim/town/steps/entries.js";
 import type { Building, BuildingUse, LandmarkRole, Material } from "../../sim/town/types.js";
 import { hash01, scaled, type MeshBuilder, type Rgb, type Vec3 } from "./meshBuilder.js";
 import { CASING_HEAD_OUT, flightContacts, pane, pickOf, wat, wbox, wquad, type WallRef } from "./buildingKit.js";
@@ -27,7 +28,6 @@ import type { Xf } from "./roomGeometry.js";
 import type { Surface } from "./townSurface.js";
 import type { Detail, TownGround } from "./townTypes.js";
 import { footprintPoints, footprintTaken, noteHouse, takeSpots, type HouseSeam } from "./houseSeam.js";
-import { hasPorch } from "./windowNight.js";
 
 export type PartsIn = {
   readonly g: TownGround;
@@ -132,40 +132,23 @@ function housePart(i: PartsIn, full: boolean): void {
   const door = i.use?.door ?? null;
   let seamDoor: { s: number; floorY: number; half: number; out: number; porch: { s0: number; s1: number } | null } | null = null;
   if (i.xf !== null && door !== null) {
-    const sw = stationOf(front, i.xf, door.s);
-    // A porch is not built where a pile of the yard's gear stands in its place (a stack of pallets would stand through its deck): the house has steps only.
-    const gearOnPorch = (): boolean => {
-      const pw0 = Math.min(front.length - 0.6, 3.6);
-      const p0 = Math.max(0.2, sw - pw0 / 2) - 0.8;
-      const p1 = Math.min(front.length - 0.2, Math.max(0.2, sw - pw0 / 2) + pw0) + 0.8;
-      return i.g.plan.props.gear.some((o) => {
-        const gx = o.x + i.g.anchor.x - front.ax;
-        const gz = o.z + i.g.anchor.z - front.az;
-        const gs = gx * front.tx + gz * front.tz;
-        const go = gx * front.nx + gz * front.nz;
-        return gs > p0 && gs < p1 && go > -0.8 && go < 1.7 + 0.8;
-      });
-    };
-    const porch = hasPorch(b) && !gearOnPorch();
-    const rise = Math.max(0, i.frontFloorY - i.g.heightAt(front.ax + front.tx * sw + front.nx * 1.0, front.az + front.tz * sw + front.nz * 1.0));
-    if (porch) {
+    // Where they stand and their sizes are the simulation's, which walks on them (`sim/town/steps/entries.ts`).
+    const entry = houseEntry(i.g, b, front, i.xf, door.s, i.frontFloorY);
+    const sw = entry.s;
+    const porch = entry.porch;
+    const footAt = (s: number, off: number): number => i.g.heightAt(front.ax + front.tx * s + front.nx * off, front.az + front.tz * s + front.nz * off);
+    if (porch !== null) {
       // A porch: a deck at the floor's height, two posts and a roof of its own sloping to the front, a rail. One in six was closed in, in another siding.
-      const pw = Math.min(front.length - 0.6, 3.6);
-      const pd = 1.7;
-      const s0 = Math.max(0.2, sw - pw / 2);
-      const s1 = Math.min(front.length - 0.2, s0 + pw);
+      const { s0, s1, depth: pd, closed, gapAt: gs, gapHalf: gap } = porch;
       seamDoor = { s: (s0 + s1) / 2, floorY: i.frontFloorY + 0.05, half: (s1 - s0) / 2, out: pd, porch: { s0, s1 } };
-      const closed = hash01(b.id, 502) < 0.17;
       const floor = i.frontFloorY;
       // The deck: boards on a skirt of boards, a step lower than the door's sill is high.
       wbox(out, front, s0, s1, Math.max(baseY, floor - 0.9), floor + 0.05, 0, pd, [0.3, 0.27, 0.22], [0.34, 0.26, 0.18], undefined, "wood");
       // The dark where the deck meets the house and where it stands on the ground (`contactShade.ts`): a deck is a step as wide as the porch.
-      flightContacts(front, s0, s1, [{ top: floor + 0.05, reach: pd }], 0, (s, off) => i.g.heightAt(front.ax + front.tx * s + front.nx * off, front.az + front.tz * s + front.nz * off));
+      flightContacts(front, s0, s1, [{ top: floor + 0.05, reach: pd }], 0, footAt);
       const top = Math.min(i.wallTop - 0.3, floor + 2.5);
       const roof = pickOf(SIDINGS, b.id, 503);
       // The way in: a gap before the door, as near the door's station as the porch's posts leave room for. Steps come up to it, and nothing lies across it.
-      const gs = s1 - s0 > 1.7 ? Math.max(s0 + 0.8, Math.min(s1 - 0.8, sw)) : (s0 + s1) / 2;
-      const gap = Math.min(0.55, (s1 - s0) / 2 - 0.2);
       if (closed) {
         // (Its walls stand clear of the house door's casing behind them: on the full tier, 3 cm out from the casing's deepest board, the head.)
         wbox(out, front, s0, s1, floor + 0.05, top - 0.05, CASING_HEAD_OUT + 0.03, pd, scaled(roof, 0.9), scaled(roof, 0.9), undefined, "boards");
@@ -196,19 +179,14 @@ function housePart(i: PartsIn, full: boolean): void {
       }
       // The steps up to the deck, at the gap: as many as the ground before the porch needs (it may fall away from the house), each a slab on the
       // one below, the lowest down into the ground at its lower edge.
-      const footAt = (off: number): number => i.g.heightAt(front.ax + front.tx * gs + front.nx * off, front.az + front.tz * gs + front.nz * off);
-      const up = Math.max(0, floor + 0.05 - footAt(pd + 0.5));
-      const steps = Math.max(0, Math.min(6, Math.round(up / 0.18) - 1));
-      for (let k = 0; k < steps; k++) {
-        const each = up / (steps + 1);
-        const stepTop = floor + 0.05 - (steps - k) * each;
-        const reach = pd + 0.3 * (steps - k);
-        const under = k === 0 ? Math.min(stepTop - each, footAt(pd), footAt(reach)) - 0.08 : stepTop - each;
-        wbox(out, front, gs - gap - 0.05, gs + gap + 0.05, under, stepTop, pd, reach, [0.34, 0.25, 0.16], [0.4, 0.3, 0.2], false, "wood");
+      const { s0: f0, s1: f1, under, steps } = entry.flight;
+      let below = under;
+      for (const { top: stepTop, reach } of steps) {
+        wbox(out, front, f0, f1, below, stepTop, pd, reach, [0.34, 0.25, 0.16], [0.4, 0.3, 0.2], false, "wood");
+        below = stepTop;
       }
       // The dark where the steps meet each other, the deck's edge and the ground (`contactShade.ts`).
-      const flight = Array.from({ length: steps }, (_, k) => ({ top: floor + 0.05 - (steps - k) * (up / (steps + 1)), reach: pd + 0.3 * (steps - k) }));
-      if (steps > 0) flightContacts(front, gs - gap - 0.05, gs + gap + 0.05, flight, pd, (s, off) => i.g.heightAt(front.ax + front.tx * s + front.nx * off, front.az + front.tz * s + front.nz * off));
+      if (steps.length > 0) flightContacts(front, f0, f1, steps, pd, footAt);
       // The roof of an old porch sags a few centimetres at one end, where the post has settled (a roll of the house's id).
       const sag = (hash01(b.id, 532) < 0.7 ? 0.02 + 0.04 * hash01(b.id, 533) : 0) * (b.era < 1920 ? 1.4 : 1);
       out.poly([wat(front, s0 - 0.15, top, 0), wat(front, s1 + 0.15, top - sag * 0.4, 0), wat(front, s1 + 0.15, top - 0.35 - sag, pd + 0.2), wat(front, s0 - 0.15, top - 0.35, pd + 0.2)], [front.nx * 0.5, 1, front.nz * 0.5], i.vacant ? [0.12, 0.11, 0.1] : [0.13, 0.12, 0.12], "shingle");
@@ -217,11 +195,15 @@ function housePart(i: PartsIn, full: boolean): void {
       out.poly([wat(front, s0 - 0.15, top, 0), wat(front, s0 - 0.15, top - 0.35, pd + 0.2), wat(front, s0 - 0.15, top - 0.35, 0)], [-front.tx, 0, -front.tz], scaled(i.wall, 0.8), "painted");
     } else {
       // Steps: as many as the ground needs, in concrete or timber, with a stoop at the top.
-      const n = Math.max(1, Math.min(6, Math.round((rise + 0.1) / 0.18)));
+      const { s0, s1, under, steps } = entry.flight;
       const timber = hash01(b.id, 504) < 0.4;
-      seamDoor = { s: sw, floorY: i.frontFloorY, half: 0.6, out: 0.3 * n + 0.1, porch: null };
-      for (let k = 0; k < n; k++) wbox(out, front, sw - 0.6, sw + 0.6, k === 0 ? i.frontFloorY - n * (rise / n) - 0.02 : i.frontFloorY - (n - k) * (rise / n), i.frontFloorY - (n - k - 1) * (rise / n), 0, 0.3 * (n - k) + 0.1, timber ? [0.34, 0.25, 0.16] : CONCRETE, timber ? [0.4, 0.3, 0.2] : [0.45, 0.45, 0.43], undefined, timber ? "wood" : "concrete");
-      flightContacts(front, sw - 0.6, sw + 0.6, Array.from({ length: n }, (_, k) => ({ top: i.frontFloorY - (n - k - 1) * (rise / n), reach: 0.3 * (n - k) + 0.1 })), 0, (s, off) => i.g.heightAt(front.ax + front.tx * s + front.nx * off, front.az + front.tz * s + front.nz * off));
+      seamDoor = { s: sw, floorY: i.frontFloorY, half: 0.6, out: 0.3 * steps.length + 0.1, porch: null };
+      let below = under;
+      for (const { top, reach } of steps) {
+        wbox(out, front, s0, s1, below, top, 0, reach, timber ? [0.34, 0.25, 0.16] : CONCRETE, timber ? [0.4, 0.3, 0.2] : [0.45, 0.45, 0.43], undefined, timber ? "wood" : "concrete");
+        below = top;
+      }
+      flightContacts(front, s0, s1, steps, 0, footAt);
     }
   }
   // The foundation itself: a course of concrete standing out of the wall's foot, with its top, round every wall. It stops at the front door,

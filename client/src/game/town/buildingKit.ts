@@ -11,22 +11,11 @@ import type { Fx, Shade, Surface } from "./townSurface.js";
 import { currentMat, isMat, surfaceOn, type MatRef } from "./materials.js";
 import { noteFace, noteStanding, standOff } from "./faceLedger.js";
 import { NOOK_HEAD, NOOK_JAMB, NOOK_SILL, NOOK_BACK, REVEAL_HEAD, REVEAL_JAMB, REVEAL_SILL, flatNook, nookAt, nookShade } from "./skyShade.js";
+import { doorFlight } from "../../sim/town/steps/entries.js";
+import { wallRef, type WallRef } from "../../sim/town/steps/levels.js";
 import { GROUND_LIFT, contactOn, contactQuad, contactStrip } from "./contactShade.js";
 
-export type WallRef = {
-  readonly ax: number;
-  readonly az: number;
-  readonly tx: number;
-  readonly tz: number;
-  readonly nx: number;
-  readonly nz: number;
-  readonly length: number;
-};
-
-export const wallRef = (ax: number, az: number, bx: number, bz: number, nx: number, nz: number): WallRef => {
-  const length = Math.sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
-  return { ax, az, tx: (bx - ax) / length, tz: (bz - az) / length, nx, nz, length };
-};
+export { wallRef, type WallRef };
 
 /** The point `s` metres along the wall, at height `y` and `off` metres off its face. */
 export const wat = (w: WallRef, s: number, y: number, off: number): Vec3 => [w.ax + w.tx * s + w.nx * off, y, w.az + w.tz * s + w.nz * off];
@@ -121,17 +110,8 @@ export function flightContacts(w: WallRef, s0: number, s1: number, steps: readon
   }
 }
 
-/** A step of the flight up to a door: how high one rises at most, how deep its tread is, the landing's depth at the top, and the most a flight has. */
-export const STEP_RISE = 0.18;
-export const STEP_TREAD = 0.3;
-export const STEP_LANDING = 0.4;
-export const STEP_MOST = 8;
-/** A sill this little over the ground before it is stepped over, as a kerb is: no flight. */
-export const STEP_NONE = 0.22;
-/** How far a flight runs past its door's jambs on either side. */
-export const STEP_WIDER = 0.1;
-/** How far inside its wall's ends a flight stops. */
-export const STEP_END_CLEAR = 0.15;
+/** A flight's measures are the simulation's, which walks on what is laid here (`sim/town/steps/`). */
+export { STEP_END_CLEAR, STEP_LANDING, STEP_MOST, STEP_NONE, STEP_RISE, STEP_TREAD, STEP_WIDER, joinSpans } from "../../sim/town/steps/entries.js";
 const STEP_FACE: Rgb = [0.46, 0.45, 0.42];
 const STEP_TOP: Rgb = [0.5, 0.49, 0.46];
 
@@ -144,34 +124,16 @@ const STEP_TOP: Rgb = [0.5, 0.49, 0.46];
  * is within `STEP_NONE` of the ground and `least` is 0. Returns how far out the flight reaches (0 where none is laid).
  */
 export function doorSteps(out: MeshBuilder, w: WallRef, from: number, to: number, sill: number, groundAt: (s: number, off: number) => number, least = 0): number {
-  // Inside the wall's ends, so that the flight's ends never lie in the plane of what stands at the corner: the side wall's own face, the next
-  // building's, a fence run out from the corner along the lot line.
-  const s0 = Math.max(from, STEP_END_CLEAR);
-  const s1 = Math.min(to, w.length - STEP_END_CLEAR);
-  if (s1 - s0 < 0.3) return 0;
-  const along = [s0, (s0 + s1) / 2, s1];
-  const lowest = (off: number): number => Math.min(sill, ...along.map((s) => groundAt(s, off)));
-  const reachOf = (n: number): number => STEP_LANDING + STEP_TREAD * (n - 1);
-  if (sill - lowest(reachOf(1)) < STEP_NONE && least === 0) return 0;
-  // As many steps as the rise to the ground at the flight's outer edge needs: where the ground falls away from the wall, more steps reach
-  // further out, to lower ground, so the count is found by stepping out until it holds.
-  let n = Math.max(1, least);
-  for (let k = 0; k < STEP_MOST; k++) {
-    const want = Math.max(1, least, Math.min(STEP_MOST, Math.round((sill - lowest(reachOf(n))) / STEP_RISE)));
-    if (want <= n) break;
-    n = want;
-  }
-  const foot = lowest(reachOf(n));
-  const each = Math.max(sill - foot, 0.12 * n) / n;
-  const reach = reachOf(n);
-  const under = Math.min(foot, lowest(0.05), lowest(reach / 2)) - 0.1;
-  let below = under;
-  for (let k = 0; k < n; k++) {
-    const top = sill - (n - 1 - k) * each;
-    wbox(out, w, s0, s1, below, top, 0, STEP_LANDING + STEP_TREAD * (n - 1 - k), STEP_FACE, STEP_TOP, false, "concrete");
+  const flight = doorFlight(w.length, from, to, sill, groundAt, least);
+  if (flight === null) return 0;
+  const { s0, s1, steps } = flight;
+  const reach = (steps[0] as (typeof steps)[number]).reach;
+  let below = flight.under;
+  for (const { top, reach: to } of steps) {
+    wbox(out, w, s0, s1, below, top, 0, to, STEP_FACE, STEP_TOP, false, "concrete");
     below = top;
   }
-  flightContacts(w, s0, s1, Array.from({ length: n }, (_, k) => ({ top: sill - (n - 1 - k) * each, reach: STEP_LANDING + STEP_TREAD * (n - 1 - k) })), 0, groundAt);
+  flightContacts(w, s0, s1, steps, 0, groundAt);
   // Its footprint is taken: nothing kept at the wall's foot (a stack of crates, a bin) is laid on it (`buildingAttach.ts`).
   const r = reach / 2 + 0.05;
   for (let s = s0 + r * 0.5; s < s1 + r * 0.5; s += r) {
@@ -181,17 +143,6 @@ export function doorSteps(out: MeshBuilder, w: WallRef, from: number, to: number
   return reach;
 }
 
-/** The stations `[s0, s1]` of what stands before doors on one wall, joined where two meet or overlap, in order along it: one flight for two doors side by side. */
-export function joinSpans(spans: readonly (readonly [number, number])[]): [number, number][] {
-  const sorted = [...spans].sort((p, q) => p[0] - q[0]);
-  const joined: [number, number][] = [];
-  for (const [a, b] of sorted) {
-    const last = joined[joined.length - 1];
-    if (last !== undefined && a <= last[1] + 0.05) last[1] = Math.max(last[1], b);
-    else joined.push([a, b]);
-  }
-  return joined;
-}
 
 /** A hole in a wall: between two stations and two heights. Holes of one wall never overlap (`cutWall` drops the later of two that do). */
 export type Hole = { readonly s0: number; readonly s1: number; readonly y0: number; readonly y1: number };
