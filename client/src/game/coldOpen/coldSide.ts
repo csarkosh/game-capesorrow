@@ -51,7 +51,7 @@ import type { ColdMix } from "./coldMix.js";
 import { COLD_NEXT_COMMAND, COLD_STATE_COMMAND } from "./coldOpenCommand.js";
 import type { ColdOpenHooks } from "./coldOpen.js";
 import { stateLine, type Director, type DirectorView } from "./director.js";
-import { homeFor } from "./home.js";
+import { homeFor, measuringRoute } from "./home.js";
 
 type ColdSide = SessionSide<WalkWorld, WalkState, Walker, WalkRenderer, WalkHost, WalkClient>;
 type ColdHost = SessionHost<WalkWorld, WalkRenderer, AmbientAudio & GameSoundApi, WalkHud>;
@@ -87,9 +87,13 @@ export type ColdScene = {
   scare?: ColdScareMaker | null;
 };
 
-/** The way home on foot the scene plans for world `seed` (`homeFor`), as the route's flat list of x and z, or null where there is no home: what the measuring hook reads. */
+/**
+ * The way home on foot the scene plans for world `seed` (`homeFor`), as the route's flat list of x and z, or null where there is no home:
+ * what the measuring hook reads. Its start goes round what stands on the first leg (`measuringRoute`), so a walker steered along it from
+ * its first point is not stopped by a car parked before the bar's door.
+ */
 export function routeOf(seed: number): readonly number[] | null {
-  return homeFor(seed)?.route.pts ?? null;
+  return measuringRoute(seed);
 }
 
 /**

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { COLD_DEBUG_GLOBAL, coldDebug, installColdDebug } from "../../src/game/coldOpen/coldDebug.js";
 import { DIRECTOR, createDirector, stateLine } from "../../src/game/coldOpen/director.js";
 import { skylineOf } from "../../src/game/coldOpen/skyline.js";
-import { homeFor } from "../../src/game/coldOpen/home.js";
+import { homeFor, measuringRoute } from "../../src/game/coldOpen/home.js";
 import { homeLight, homeLightKnob } from "../../src/game/coldOpen/creatureParts.js";
 import { HOME_LIGHT } from "../../src/game/coldOpen/glow.js";
 import { TITLE_LOOK } from "../../src/titleLook.js";
@@ -97,11 +97,13 @@ describe("the cold open's measuring hook", () => {
     expect(coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null }).route()).toEqual([]);
   });
 
-  it("reads the route the scene's home plans, from the bar's door to the porch", () => {
+  it("reads the route the scene's home plans, from the bar's door to the porch, its start going round what stands on its first leg", () => {
     const home = homeFor(SEED)!;
     const hook = coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => home.porch, route: () => routeOf(SEED) });
     const route = hook.route();
-    expect(route.flatMap((p) => [p.x, p.z])).toEqual(home.route.pts);
+    expect(route.flatMap((p) => [p.x, p.z])).toEqual(measuringRoute(SEED));
+    // The planned route from its first street point on (on the game's seed a car stands before the bar's door: `steppedGround.test.ts`).
+    expect(route.flatMap((p) => [p.x, p.z]).slice(-(home.route.pts.length - 2))).toEqual(home.route.pts.slice(2));
     expect(Math.hypot(route[0]!.x - home.start.x, route[0]!.z - home.start.z)).toBeLessThan(20);
     expect(Math.hypot(route.at(-1)!.x - home.porch.x, route.at(-1)!.z - home.porch.z)).toBeLessThan(20);
   });

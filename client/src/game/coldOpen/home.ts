@@ -30,13 +30,15 @@
  *
  * Pure but for the town's caches: the plan, the map's data and graph, the skyline, all on the walk's ground (`walkGround`), and the steps.
  */
+import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import { walkGround } from "../../sim/car/start.js";
 import { footGround } from "../../sim/footGround.js";
 import { arriveOut, insideRooms } from "../../sim/inside/rooms.js";
 import { planFor } from "../../sim/town/planFor.js";
 import { siteFor } from "../../sim/town/siteFor.js";
 import { houseEntry, type Porch } from "../../sim/town/steps/entries.js";
-import { stepGround } from "../../sim/town/steps/field.js";
+import { constrainSteps, stepGround } from "../../sim/town/steps/field.js";
+import { townConstrain } from "../../sim/town/solid.js";
 import { buildingLevels, roofHeights, wallsOf, type WallRef } from "../../sim/town/steps/levels.js";
 import type { Building } from "../../sim/town/types.js";
 import { porchRoof, porchRoofUnderside } from "../town/porchRoof.js";
@@ -237,6 +239,55 @@ export function routeIn(route: Route, wayIn: readonly { x: number; z: number }[]
   const names = [...route.names];
   for (let k = 0; k < wayIn.length; k++) names.push("");
   return { ...route, pts, names, length };
+}
+
+/** Whether a hull standing at (x, z) is pushed by nothing a walker is held by: the steps' sides, the props (a parked car), the walls. */
+function standsClear(seed: number, x: number, z: number): boolean {
+  const foot = footGround(seed);
+  const pos = { x, y: foot.heightAt(x, z) + PLAYER_HALF.y, z };
+  const vel = { x: 0, y: 0, z: 0 };
+  constrainSteps(seed, foot, pos, vel);
+  townConstrain({ forest: { seed } }, pos, vel);
+  return Math.hypot(pos.x - x, pos.z - z) < 1e-3;
+}
+
+/** Whether a hull walks from (ax, az) to (bx, bz) in a straight line with nothing in its way, tested every `CLEAR_STEP` metres. */
+function legClear(seed: number, ax: number, az: number, bx: number, bz: number): boolean {
+  const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / CLEAR_STEP));
+  for (let k = 0; k <= n; k++) if (!standsClear(seed, ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n)) return false;
+  return true;
+}
+const CLEAR_STEP = 0.1;
+/** How far along the bar's front a measuring walk looks for a way round, metres, and in what steps. */
+const ROUND_REACH = 15;
+const ROUND_STEP = 0.5;
+
+/**
+ * The way home a measuring walker can walk from its first point (the measuring hook's `route()`; never the scene's start, facing or
+ * director, which read `homeFor`). The route's first leg runs from the bar's door straight across the sidewalk to the street, and a car
+ * parked at the curb before the door may stand on it: then the walk goes along the sidewalk, past it, out to the street there, and along the
+ * street to the route's own point. The nearest such way round, either way along the front, whose legs are all clear; the route as planned
+ * where its first leg is clear, or where there is no way round within `ROUND_REACH`.
+ */
+export function measuringRoute(seed: number): readonly number[] | null {
+  const home = homeFor(seed);
+  if (home === null) return null;
+  const pts = home.route.pts;
+  const bar = insideRooms(seed).find((room) => room.name === "bar");
+  if (bar === undefined || pts.length < 4) return pts;
+  const [sx, sz, px, pz] = pts as [number, number, number, number];
+  if (legClear(seed, sx, sz, px, pz)) return pts;
+  const out = (px - sx) * bar.nx + (pz - sz) * bar.nz;
+  for (let d = ROUND_STEP; d <= ROUND_REACH; d += ROUND_STEP) {
+    for (const way of [1, -1]) {
+      const wx = sx + bar.tx * d * way;
+      const wz = sz + bar.tz * d * way;
+      const ox = wx + bar.nx * out;
+      const oz = wz + bar.nz * out;
+      if (legClear(seed, sx, sz, wx, wz) && legClear(seed, wx, wz, ox, oz) && legClear(seed, ox, oz, px, pz)) return [sx, sz, wx, wz, ox, oz, ...pts.slice(2)];
+    }
+  }
+  return pts;
 }
 
 const HOMES = new Map<number, Home | null>();

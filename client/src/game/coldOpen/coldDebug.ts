@@ -20,8 +20,10 @@
  *   screen blends them (`../scare/picture.ts`), drawn each frame while it is asked for; `picture(false)` stops it and frees its canvas;
  *   null where there is no scare. Nothing is made until it is asked for.
  * - `next()`: what `coldnext` does (the next beat as soon as its rules let it), returning its line, with nothing shown on the screen.
- * - `route()`: the way home on foot from the scene's start, as the scene plans it (`homeFor`'s route, `planRoute` on the map's street
- *   graph): points in walking order, the bar's door first and the porch last, a copy each time; none where there is no home.
+ * - `route()`: the way home on foot from the scene's start, as the scene plans it (`homeFor`'s route: `planRoute` on the map's street
+ *   graph, then up a porch's steps where the light stands over its deck, `routeIn`), with its start going round what stands on its
+ *   first leg, a car parked before the bar's door (`measuringRoute`), so a measuring walker steered along it is not stopped there:
+ *   points in walking order, the bar's door first and the light last, a copy each time; none where there is no home.
  * - `light(values?)`: home's light, to tune it on the screen. With nothing, its values in force; with an object, any of `r`, `g`, `b`
  *   (its colour before the grade), `gain`, `core` and `halo` (metres), and how it is drawn near, `from` and `least` (metres) and
  *   `nearGain`, set on the live light from the next frame, and the values then in force. With them, read against: `thresholdGain` (the

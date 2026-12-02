@@ -8,8 +8,8 @@ import { addPlayer, tickPlayers } from "@csarkosh/engine/sim/tick";
 import { directorTown, spotsOf } from "../../src/game/coldOpen/coldTown.js";
 import { mapDataFor } from "../../src/game/map/mapData.js";
 import { graphFor } from "../../src/game/map/mapRoute.js";
-import { COLD_RULES, createColdWorld } from "../../src/game/coldOpen/coldWorld.js";
-import { LIGHT_HALF, PORCH_CEILING_CLEAR, PORCH_LIFT, homeCandidates, homeFor } from "../../src/game/coldOpen/home.js";
+import { COLD_RULES, coldStart, createColdWorld } from "../../src/game/coldOpen/coldWorld.js";
+import { LIGHT_HALF, PORCH_CEILING_CLEAR, PORCH_LIFT, homeCandidates, homeFor, measuringRoute } from "../../src/game/coldOpen/home.js";
 import { buildingGeometry } from "../../src/game/town/buildingGeometry.js";
 import { wat } from "../../src/game/town/buildingKit.js";
 import { resetLedger } from "../../src/game/town/faceLedger.js";
@@ -22,13 +22,14 @@ import { walkGround } from "../../src/sim/car/start.js";
 import { footGround } from "../../src/sim/footGround.js";
 import { arriveOut, roomOf, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { houseEntry } from "../../src/sim/town/steps/entries.js";
-import { buildingSteps, stepGround, stepsNear } from "../../src/sim/town/steps/field.js";
+import { buildingSteps, constrainSteps, stepGround, stepsNear } from "../../src/sim/town/steps/field.js";
+import { townConstrain } from "../../src/sim/town/solid.js";
 import { buildingLevels, roofHeights, wallsOf } from "../../src/sim/town/steps/levels.js";
 
 /**
  * The cold open on the town's steps, porches, docks and public stairs: its walker stands on them and is held by their sides as play's is,
  * home's light hangs over the floor a person stands on and never inside a porch, its route comes up a porch's steps, the creature's
- * places are none of them.
+ * places are none of them, and the measuring hook's route goes round a car parked before the bar's door.
  */
 
 const SEED = 20261121;
@@ -216,3 +217,62 @@ describe("the creature's places", () => {
   }, timeLimit(120_000));
 });
 
+describe("the measuring hook's route", () => {
+  /** Whether a hull standing at (x, z) is pushed by nothing a walker is held by. */
+  const clearAt = (seed: number, x: number, z: number): boolean => {
+    const foot = footGround(seed);
+    const pos = { x, y: foot.heightAt(x, z) + PLAYER_HALF.y, z };
+    const vel = { x: 0, y: 0, z: 0 };
+    constrainSteps(seed, foot, pos, vel);
+    townConstrain({ forest: { seed } }, pos, vel);
+    return Math.hypot(pos.x - x, pos.z - z) < 1e-3;
+  };
+  const legClear = (seed: number, ax: number, az: number, bx: number, bz: number): boolean => {
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.05));
+    for (let k = 0; k <= n; k++) if (!clearAt(seed, ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n)) return false;
+    return true;
+  };
+
+  for (const seed of [SEED, 3, 4, 14, 20]) {
+    it(`goes round the car parked before the bar's door on seed ${seed}, and the scene's own route, start and facing are as planned`, () => {
+      const home = homeFor(seed)!;
+      const planned = [...home.route.pts];
+      const pts = measuringRoute(seed)!;
+      // The planned first leg, from the bar's door straight to the street, is stood on by something (a car at the curb).
+      expect(legClear(seed, planned[0]!, planned[1]!, planned[2]!, planned[3]!)).toBe(false);
+      // The measuring route starts where the scene does and joins the planned route at its first street point, every leg before clear.
+      expect(pts.slice(0, 2)).toEqual(planned.slice(0, 2));
+      expect(pts.slice(-(planned.length - 2))).toEqual(planned.slice(2));
+      const join = pts.length - (planned.length - 2);
+      expect(join).toBeGreaterThan(2);
+      for (let k = 2; k <= join; k += 2) expect(legClear(seed, pts[k - 2]!, pts[k - 1]!, pts[k]!, pts[k + 1]!), `leg to point ${k / 2}`).toBe(true);
+      // A walker steered along it from its first point comes to the street.
+      const world = createColdWorld(createForest(seed), true);
+      const p = addPlayer(world, COLD_RULES) as Walker;
+      let k = 2;
+      for (let t = 0; t < 900 && k <= join; t++) {
+        const dx = pts[k]! - p.pos.x;
+        const dz = pts[k + 1]! - p.pos.z;
+        if (Math.hypot(dx, dz) < 0.5) {
+          k += 2;
+          continue;
+        }
+        tickPlayers(world, new Map([[p.id, { seq: t + 1, moveX: 0, moveZ: 1, yaw: Math.atan2(dx, dz), pitch: 0, buttons: 0 } as InputCommand]]), COLD_RULES);
+      }
+      expect(k, `seed ${seed}`).toBeGreaterThan(join);
+      // The scene's own: its route untouched, its start and facing as planned.
+      expect(home.route.pts).toEqual(planned);
+      expect(coldStart(seed)).toEqual(home.start);
+      expect(home.start.x).toBe(planned[0]);
+      expect(home.start.z).toBe(planned[1]);
+    }, timeLimit(120_000));
+  }
+
+  it("is the planned route where its first leg is clear (seeds 1, 6 and 24)", () => {
+    for (const seed of [1, 6, 24]) {
+      const home = homeFor(seed)!;
+      expect(legClear(seed, home.route.pts[0]!, home.route.pts[1]!, home.route.pts[2]!, home.route.pts[3]!), `seed ${seed}`).toBe(true);
+      expect(measuringRoute(seed)).toEqual(home.route.pts);
+    }
+  }, timeLimit(120_000));
+});
