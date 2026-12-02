@@ -17,10 +17,13 @@
  *   clock is on, whatever the screen shows in its place, so a cut lands and holds at any frame rate; and both before the frame's sounds,
  *   so a sound on a ducked frame is under the duck from its start.
  * - **Below thirty frames a second** (or with a frame late), the score frames the clock passes between two screen frames are not lost:
- *   their sounds are played, in order (at most `MOST_SOUNDS` a screen frame), and a skipped black or red frame is shown in place of a
- *   plainer one it would have landed on, so a flicker stays a flicker and a single black frame is seen (`frame`).
+ *   their sounds are played, in order, a name once a screen frame at the loudest of its levels (so copies of a sound never add; at
+ *   most `MOST_SOUNDS` names), a passed frame's duck is carried to the screen frame that passed it (its hole is heard, one screen frame
+ *   long, and its sounds under it), and a skipped black or red frame is shown in place of a plainer one it would have landed on, so a
+ *   flicker stays a flicker and a single black frame is seen (`frame`).
  * - **A section only expected** shows only its frames before the expected time; its frame 0 comes with its event. An anchor first
- *   hears the frames passed since the last screen frame (under the old anchors), so none of their sounds is lost to the hand-off.
+ *   hears the frames passed since the last screen frame (under the old anchors), so none of their sounds is lost to the hand-off; as
+ *   nothing is held there, each is heard at its frame's duck's level (under a hole of nothing, not at all).
  * - **Per frame** it does a handful of arithmetic and allocates nothing: the looks are the score's table, and the layers are told only
  *   when the look or its image changes, the sound only as a frame with one comes.
  *
@@ -207,13 +210,25 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
     }
   };
 
-  const hear = (look: ScareLook | null): void => {
+  /**
+   * A frame's sounds into this screen frame's batch, each at its level times `scale`: a sound whose name the batch already holds is not
+   * added again, its level raised to the louder (copies of one sound started together would add, so a batch plays a name once).
+   */
+  const hear = (look: ScareLook | null, scale = 1): void => {
     if (look === null) return;
     const list = look.sounds;
     for (let k = 0; k < list.length; k++) {
       const snd = list[k] as { name: string; level: number };
+      const level = snd.level * scale;
+      if (!(level > 0) && snd.level > 0) continue;
+      let at = -1;
+      for (let j = ringCount > MOST_SOUNDS ? ringCount - MOST_SOUNDS : 0; j < ringCount; j++) if (ringName[j % MOST_SOUNDS] === snd.name) at = j;
+      if (at >= 0) {
+        if (level > (ringLevel[at % MOST_SOUNDS] as number)) ringLevel[at % MOST_SOUNDS] = level;
+        continue;
+      }
       ringName[ringCount % MOST_SOUNDS] = snd.name;
-      ringLevel[ringCount % MOST_SOUNDS] = snd.level;
+      ringLevel[ringCount % MOST_SOUNDS] = level;
       ringCount++;
     }
   };
@@ -262,6 +277,8 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
     owedLook = null;
     const from = Math.max(readT, t - MOST_READS / SAMPLES);
     const reads = exact || !(t > from) ? 0 : Math.ceil((t - from) * SAMPLES - EDGE);
+    /** The deepest duck of a frame passed and not landed on: carried to this screen frame, so its hole is heard. */
+    let carried = -1;
     for (let k = 1; k <= reads; k++) {
       lookAt(k === reads ? t : from + k / SAMPLES);
       if (idSec === passedSec && idAt === passedAt) continue;
@@ -269,6 +286,7 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
       passedAt = idAt;
       hear(wLook);
       if (k === reads) break;
+      if (wLook !== null && wLook.duck >= 0 && (carried < 0 || wLook.duck < carried)) carried = wLook.duck;
       const w = weight(wLook);
       if (w >= bestW) {
         best = wLook;
@@ -319,7 +337,9 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
     shownSec = look === null ? -1 : sec;
     shownAt = at;
     shownWeight = weight(look);
-    duckTo(wLook === null || wLook.duck < 0 ? 1 : wLook.duck);
+    // The landed frame's duck, or a passed frame's, carried here for one screen frame: the deeper.
+    const own = wLook === null ? -1 : wLook.duck;
+    duckTo(own < 0 ? (carried < 0 ? 1 : carried) : carried < 0 ? own : Math.min(own, carried));
     gainTo(wLook === null ? null : wLook.gain, wLook === null ? 0 : wLook.gainLevel);
     playHeard();
     if (ends >= 0) deps.ended?.((ps[ends] as ScarePart).name);
@@ -328,8 +348,8 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
   /**
    * The score frames the clock has passed since the last screen frame, heard (their sounds played, in order, at most `MOST_SOUNDS`) and
    * drawn nowhere: what an anchor reads before it moves its sections, so a frame passed under the old anchor (a warning before an
-   * expected sting, in a stall or under ten frames a second) is still heard. A duck or a gain it passed over is not held: a hole of no
-   * length is no hole, and the anchor's own frame sets them.
+   * expected sting, in a stall or under ten frames a second) is still heard. A duck or a gain it passed over is not held (the anchor's
+   * own frame sets them), so a frame's sounds are heard at its duck's level: a sound in a hole of nothing is not played.
    */
   const hearPassed = (): void => {
     const t = deps.clock();
@@ -340,7 +360,8 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
       if (idSec === passedSec && idAt === passedAt) continue;
       passedSec = idSec;
       passedAt = idAt;
-      hear(wLook);
+      // Nothing is held here, so a frame's sounds are heard at its duck's level: under a hole of nothing, not at all.
+      hear(wLook, wLook !== null && wLook.duck >= 0 ? wLook.duck : 1);
     }
     readT = t;
     playHeard();

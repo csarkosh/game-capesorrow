@@ -361,11 +361,11 @@ describe("the scare's player below thirty frames a second", () => {
     });
   }
 
-  it("plays at most eight skipped sounds on one screen frame after a long stall", () => {
+  it("plays one sound of a name for all the frames one screen frame passes, at the loudest of them, after a long stall", () => {
     const r = screens(ALTERNATE(41), (p) => p.anchor("lull"), [2 / 30, 41 / 30]);
-    // Frame 0 at the anchor, frame 2 on the first screen frame, then a stall over the rest: eight more, the last eight, in order.
-    expect(r.sounds.length).toBe(2 + 8);
-    expect(r.sounds.slice(2)).toEqual(Array.from({ length: 8 }, (_, i) => `tear ${(2 * (13 + i) + 2) / 100}`));
+    // Frame 0 at the anchor, frame 2 on the first screen frame, then a stall over the rest (read back 16 frames, 25 to 41): their
+    // tears are one tear, at the loudest passed (frame 40's), never eight copies of one sound summed.
+    expect(r.sounds).toEqual(["tear 0.02", "tear 0.04", "tear 0.42"]);
   });
 });
 
@@ -448,10 +448,53 @@ describe("the scare's player: sounds together, held gains, and the frames passed
     // The last screen frame at 0.35 s, past the -10 and -6 warnings (from 0.167 and 0.3 s), then a stall over the -3 (0.4 s) to the sting.
     t = 0.35;
     player.frame();
-    expect(sounds).toEqual(["tear 1", "tear 1"]);
+    // One tear for the two (one name, one batch), under the hole carried to this frame.
+    expect(sounds).toEqual(["tear 1"]);
     t = 0.5;
     player.anchor("sting");
-    expect(sounds).toEqual(["tear 1", "tear 1", "tear 1"]);
+    // The -3 warning, passed in the stall, is heard at its hole's level: its duck is 0, so it adds nothing to the sting.
+    expect(sounds).toEqual(["tear 1"]);
     expect([player.section, player.at]).toEqual(["finish", 0]);
+  });
+
+  it("carries a passed frame's duck to the screen frame that passed it, so the hole is heard, at 30, 20 and 15 frames a second", () => {
+    const warn = { black: true, sound: { name: "tear", level: 1 }, duck: 0 };
+    const score = makeScore({ sections: [{ name: "finish", anchor: "sting", cues: [{ at: -10, states: [warn] }, { at: -6, states: [warn] }, { at: -3, states: [warn] }, { at: 0, states: [{ solid: true, clip: 0 }] }, { at: 1, states: [{ black: true }], held: true }] }], calm: [] });
+    for (const fps of [30, 20, 15]) {
+      for (const phase of [0, 0.3, 0.6]) {
+        let t = 0;
+        const { layers } = fakeLayers();
+        const log: string[] = [];
+        const player = createScarePlayer({ score: () => score, calm: () => false, clock: () => t, layers: layers as never, sounds: { tear: (l) => void log.push(`tear ${l}`) }, duck: (d) => void log.push(`duck ${d}`) });
+        player.expect("sting", 0.5);
+        for (let k = 1; (k + phase) / fps < 0.5; k++) {
+          t = (k + phase) / fps;
+          player.frame();
+        }
+        // Three holes, each opened before its tear, and given back between them; at 15 frames a second the -6 and -3 holes can fall on
+        // two screen frames in a row, one hole of two screen frames, with nothing between to give the bus back.
+        const holes = log.filter((l) => l === "duck 0").length;
+        if (fps === 15) expect(holes, `${fps} fps, ${phase}`).toBeGreaterThanOrEqual(2);
+        else expect(holes, `${fps} fps, ${phase}`).toBe(3);
+        expect(log.filter((l) => l === "duck 1").length, `${fps} fps, ${phase}`).toBeGreaterThanOrEqual(holes - 1);
+        expect(log.filter((l) => l === "tear 1").length, `${fps} fps, ${phase}`).toBe(3);
+        for (let i = 0; i < log.length; i++) if (log[i] === "tear 1") expect(log.slice(0, i).filter((l) => l.startsWith("duck")).at(-1), `${fps} fps, ${phase}`).toBe("duck 0");
+      }
+    }
+  });
+
+  it("plays a frame passed in the stall before an anchor at its duck's level: under a hole of nothing it adds nothing", () => {
+    const half = { black: true, sound: [{ name: "tear", level: 1 }, { name: "crackle", level: 0.8 }], duck: 0.5 };
+    const score = makeScore({ sections: [{ name: "finish", anchor: "sting", cues: [{ at: -3, states: [half] }, { at: 0, states: [{ solid: true, clip: 0 }] }] }], calm: [] });
+    let t = 0;
+    const { layers } = fakeLayers();
+    const sounds: string[] = [];
+    const player = createScarePlayer({ score: () => score, calm: () => false, clock: () => t, layers: layers as never, sounds: { tear: (l) => void sounds.push(`tear ${l}`), crackle: (l) => void sounds.push(`crackle ${l}`) } });
+    player.expect("sting", 0.5);
+    t = 0.3;
+    player.frame();
+    t = 0.5;
+    player.anchor("sting");
+    expect(sounds).toEqual(["tear 0.5", "crackle 0.4"]);
   });
 });

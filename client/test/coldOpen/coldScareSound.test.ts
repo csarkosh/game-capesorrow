@@ -30,13 +30,18 @@ function rig(o: { calm?: boolean; prepare?: boolean } = {}) {
   const api = s.api;
   /** The scare's clock: seconds played. */
   let t = 0;
+  /** Every duck the player told, in order. */
+  const ducks: number[] = [];
   const player = createScarePlayer({
     score: coldScore,
     calm: () => o.calm === true,
     clock: () => t,
     layers: { show: () => undefined, clear: () => undefined },
     sounds: { tear: (l) => api.coldTear(l), crackle: (l) => api.coldCrackle(l) },
-    duck: (d) => api.coldDuck(d),
+    duck: (d) => {
+      ducks.push(d);
+      api.coldDuck(d);
+    },
     gains: { roar: (l) => api.coldRoar(l) },
   });
   const feed: ColdFeed = { dt: 1 / 60, playing: true, x: 0, z: 0, yaw: 0, grounded: true };
@@ -74,7 +79,7 @@ function rig(o: { calm?: boolean; prepare?: boolean } = {}) {
   };
   const sources = (): SceneNode[] => bus.ctx.nodesOf("source");
   const ofLength = (seconds: number): SceneNode[] => sources().filter((x) => (x.buffer as { length: number } | null)?.length === Math.round(seconds * RATE));
-  return { ...bus, api, player, feed, frame, frames, stall, lull, catchBegins, sting, sources, ofLength, clock: () => t, release: () => player.release(), dispose: () => s.side.disposed() };
+  return { ...bus, api, player, feed, frame, frames, stall, ducks, lull, catchBegins, sting, sources, ofLength, clock: () => t, release: () => player.release(), dispose: () => s.side.disposed() };
 }
 
 const swellOf = (r: ReturnType<typeof rig>): SceneNode | undefined => r.ofLength(SWELL_LOOP).find((x) => x.loop);
@@ -203,57 +208,91 @@ describe("the crackle", () => {
         expect(next(c, "gain")!.gain.value, `${f}`).toBeCloseTo(level * dbGain(COLD_MIX.crackle), 12);
         expect(reaches(c, r.scene)).toBe(true);
       });
-      // Every red frame its tear: 19.
-      expect(r.ofLength(0.045).length).toBe(19);
+      // Every red frame its tear: 19; at 15 frames a second two red frames passed by one screen frame are one tear, never two at once.
+      if (fps === 60) expect(r.ofLength(0.045).length).toBe(19);
+      else {
+        expect(r.ofLength(0.045).length).toBeGreaterThanOrEqual(15);
+        expect(r.ofLength(0.045).length).toBeLessThanOrEqual(19);
+        const starts = r.ofLength(0.045).map((x) => x.startedAt!);
+        expect(new Set(starts).size).toBe(starts.length);
+      }
     });
   }
 });
 
 describe("the gap", () => {
-  it("ducks the scene's whole bus to near nothing on each of the three warnings, with edges of a few milliseconds, and gives it back whole after", () => {
-    const r = rig();
-    r.frames(0.2);
-    r.catchBegins();
-    const stingAt = r.ctx.now + STRIKE;
-    const floor = dbGain(COLD_MIX.duck);
-    const holes: number[] = [];
-    while (r.ctx.now + 1 / 60 < stingAt - 1e-9) {
-      r.frame();
-      const f = Math.floor((r.ctx.now - stingAt) * SCARE_FPS + 1e-6);
-      const target = r.scene.gain.target();
-      if (target < 1) holes.push(f);
-      expect(target, `frame ${f}`).toBe([-10, -6, -3].includes(f) ? floor : 1);
+  const floor = dbGain(COLD_MIX.duck);
+  /** The scene's gain events that are the duck's (not the clear before the sting). */
+  const duckCalls = (r: ReturnType<typeof rig>) => r.scene.gain.calls.filter((c) => c.value !== 0);
+  /**
+   * Every warning's tear sounds inside a hole: it starts once a duck's edge is down, the bus held at the duck's floor then; none is
+   * louder than the hole lets it be.
+   */
+  const tearsInHoles = (r: ReturnType<typeof rig>, label: string): void => {
+    for (const tear of r.ofLength(0.045)) {
+      const level = next(tear, "gain")!.gain.value;
+      expect(level, label).toBeGreaterThan(0);
+      expect(r.scene.gain.target(tear.startedAt!), `${label}: a tear at ${tear.startedAt!.toFixed(4)} s`).toBe(floor);
+      // The hole's edge was down a duck's edge or more before it started.
+      const down = duckCalls(r).filter((c) => c.at <= tear.startedAt! + 1e-9).at(-1)!;
+      expect([down.value, tear.startedAt! - down.at >= COLD_MIX.duckEdge - 1e-9], label).toEqual([floor, true]);
     }
-    expect([...new Set(holes)]).toEqual([-10, -6, -3]);
-    for (const c of r.scene.gain.calls) {
-      expect(c.kind).toBe("target");
-      expect(c.constant! * 4.6).toBeLessThanOrEqual(COLD_MIX.duckEdge + 1e-12);
-    }
-    // A warning's tear is under the hole from its first sample: started once the duck's edge is down.
-    const tears = r.ofLength(0.045);
-    expect(tears.length).toBe(3);
-    for (const tear of tears) {
-      const at = r.scene.gain.calls.filter((c) => c.value === floor).map((c) => c.at).find((a) => Math.abs(tear.startedAt! - COLD_MIX.duckEdge - a) < 1e-9);
-      expect(at, `${tear.startedAt}`).toBeDefined();
-    }
-    // The bus whole by the sting, and the duck no more after it.
-    expect(r.scene.gain.target()).toBe(1);
-    r.sting();
-    r.api.coldDuck(0);
-    expect(r.scene.gain.target(r.ctx.now + 1)).toBe(1);
-  });
+  };
 
-  it("plays the warnings' sounds where no screen frame lands in them: a stall before the sting loses none", () => {
-    const r = rig();
-    r.catchBegins();
-    r.frame();
-    // A stall of 0.3 s, over all three warnings, to the sting.
-    r.stall(STRIKE - 1 / 60);
-    r.sting();
-    expect(r.ofLength(0.045).length).toBe(3);
-    // The bus is whole at the sting: nothing of a hole the stall passed over is held.
-    expect(r.scene.gain.target(r.ctx.now + 1)).toBe(1);
-  });
+  for (const fps of [60, 30, 20, 15]) {
+    for (const phase of [0, 0.37, 0.71]) {
+      it(`holes the scene's whole bus on each warning, its tear inside, edges of a few milliseconds, whole after (${fps} frames a second, phase ${phase})`, () => {
+        const r = rig();
+        r.frames(0.2);
+        // The catch on a screen frame, then the screen frames at `fps`, offset by `phase` of a frame.
+        r.catchBegins();
+        const stingAt = r.ctx.now + STRIKE;
+        r.frame(phase / fps);
+        while (r.ctx.now + 1 / fps < stingAt - 1e-9) r.frame(1 / fps);
+        // Three holes (two, where two fall on screen frames in a row at 15 frames a second), each a screen frame or more.
+        const downs = duckCalls(r).filter((c) => c.value === floor).length;
+        if (fps === 15) expect(downs).toBeGreaterThanOrEqual(2);
+        else expect(downs).toBe(3);
+        const ups = duckCalls(r).filter((c) => c.value === 1).length;
+        expect(ups).toBeGreaterThanOrEqual(downs - 1);
+        for (const c of duckCalls(r)) {
+          expect(c.kind).toBe("target");
+          expect(c.constant! * 4.6).toBeLessThanOrEqual(COLD_MIX.duckEdge + 1e-12);
+        }
+        // All three tears, one each, every one under its hole.
+        expect(r.ofLength(0.045).length).toBe(3);
+        tearsInHoles(r, `${fps} fps`);
+        // Given back by the sting; the duck no more after it.
+        r.sting();
+        expect(r.ducks.at(-1)).toBe(1);
+        const events = r.scene.gain.calls.length;
+        r.api.coldDuck(0);
+        expect(r.scene.gain.calls.length).toBe(events);
+      });
+    }
+  }
+
+  for (const stall of [
+    { name: "a stall of 0.33 s over all three warnings to the sting", from: STRIKE - 1 / 60, length: STRIKE - 1 / 60 },
+    { name: "a stall of 120 ms over the -6 and into the -3 warning", from: 0.215, length: 0.12 },
+    { name: "a stall of 120 ms over the -3 warning to the sting", from: 0.12, length: 0.12 },
+  ]) {
+    it(`never plays a warning's tear outside its hole: ${stall.name}`, () => {
+      const r = rig();
+      r.catchBegins();
+      const stingAt = r.ctx.now + STRIKE;
+      while (r.ctx.now + 1 / 60 <= stingAt - stall.from + 1e-9) r.frame();
+      r.stall(stall.length);
+      while (r.ctx.now + 1 / 60 < stingAt - 1e-9) r.frame();
+      r.stall(Math.max(0, stingAt - r.ctx.now));
+      r.sting();
+      // Each tear heard is inside a hole; a warning passed in the stall to the sting is heard at its hole's level (nothing).
+      tearsInHoles(r, stall.name);
+      expect(r.ofLength(0.045).length).toBeLessThanOrEqual(3);
+      // The duck given back at the sting.
+      expect(r.ducks.at(-1)).toBe(1);
+    });
+  }
 
   it("gives the bus back whole on every way out while a hole holds it", () => {
     for (const out of ["release", "end", "disposed"] as const) {
