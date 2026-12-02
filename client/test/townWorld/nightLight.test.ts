@@ -7,19 +7,21 @@ import { describe, expect, it } from "vitest";
 import { finish } from "@csarkosh/engine/game/syncJobs";
 import { daylightAt } from "../../src/look.js";
 import {
-  ALWAYS_CODE, NIGHT_BASE, POOL_SEED, SIGN_NIGHT_BASE, hoursCode, isNightCode, litShare, nightCode, nightShare, poolShare, signNightCode, unitHours, UNTIL_DAWN, openShare,
+  ALWAYS_CODE, BULB_SEED, NIGHT_BASE, POOL_SEED, SIGN_NIGHT_BASE, WASH_SEED, hoursCode, isNightCode, litShare, nightCode, nightShare, poolShare, signNightCode, unitHours, UNTIL_DAWN, openShare,
 } from "../../src/game/town/hours.js";
 import { emptyLampList, fillLamps, MAX_LAMPS, LAMP_REACH, type Lamp } from "../../src/game/town/lampLight.js";
 import { SURFACE_FLOATS } from "../../src/game/town/meshBuilder.js";
 import { SignAtlas } from "../../src/game/town/signAtlas.js";
 import { townGeometry, townGround } from "../../src/game/town/townGeometry.js";
-import { HOURS_CODE, ROOM_NIGHT_GAIN, roomGlowGain, hoursCodeFor, townAlphaCode, townSurfaceCode } from "../../src/game/town/townMaterial.js";
+import { BOARD_COLOUR, BOARD_FALL, BULB_CORE_COLOUR, BULB_HALO_COLOUR, HOURS_CODE, ROOM_AMBER, ROOM_NIGHT_GAIN, SIGN_SHUT_NIGHT, roomGlowGain, hoursCodeFor, townAlphaCode, townSurfaceCode } from "../../src/game/town/townMaterial.js";
 import { fromHalf, toHalf } from "../../src/game/town/surfacePack.js";
 import { lampSites } from "../../src/game/town/props/lamps.js";
-import { poolSites } from "../../src/game/town/poolLight.js";
-import { inDowntown, isHome, upperCodes, upperLit } from "../../src/game/town/windowNight.js";
+import { PAST_CURB, WASH_FROM, WASH_RISE, poolSites } from "../../src/game/town/poolLight.js";
+import { inDowntown, isHome, upperCodes, upperLit, windowLight } from "../../src/game/town/windowNight.js";
 import { festoonsFor } from "../../src/game/town/festoonGeometry.js";
 import { STREAK_CAPACITY, STREAK_DATA, streakSources, streakFloats, STREAK_FLOATS } from "../../src/game/town/waterStreaks.js";
+import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
+import { SEA } from "../../src/game/town/townTypes.js";
 import type { Building, BuildingUse, TownPlan, Unit } from "../../src/sim/town/types.js";
 
 const SEED = 20261121;
@@ -331,6 +333,155 @@ describe("the light on the water", () => {
       expect(y).toBeGreaterThan(-0.2);
       expect(y).toBeLessThan(0.3);
       expect(data[k * STREAK_DATA + 3] as number).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("the second pass: what reads as lit", () => {
+  const glassVerts = (): { x: number; y: number; z: number; seed: number; code: number; u: number }[] => {
+    const out: { x: number; y: number; z: number; seed: number; code: number; u: number }[] = [];
+    for (const batch of town()) {
+      if (batch.layer !== "glass") continue;
+      const a = batch.arrays;
+      for (let i = 0; i < a.positions.length / 3; i++) {
+        const seed = a.surface[i * SURFACE_FLOATS + 2] as number;
+        if (seed === WASH_SEED || seed === BULB_SEED) out.push({ x: a.positions[i * 3] as number, y: a.positions[i * 3 + 1] as number, z: a.positions[i * 3 + 2] as number, seed, code: a.surface[i * SURFACE_FLOATS + 10] as number, u: a.uvs[i * 2] as number });
+      }
+    }
+    return out;
+  };
+
+  it("lays a wash of light on the wall over every open front, with its unit's hours, rising 2.5 to 4.5 m from over the door's head", () => {
+    const sites = poolSites(ground);
+    const washes = glassVerts().filter((v) => v.seed === WASH_SEED);
+    expect(washes.length).toBe(sites.length * 4);
+    const codes = new Map<number, number>();
+    for (const v of washes) codes.set(v.code, (codes.get(v.code) ?? 0) + 1);
+    for (const p of sites) expect(codes.has(p.code), `${p.building}:${p.unit}`).toBe(true);
+    // Each wash's four corners: a bottom pair and a top pair, the rise between 2.5 and 4.5 m, its bottom over the door's head.
+    for (let i = 0; i < washes.length; i += 4) {
+      const q = washes.slice(i, i + 4);
+      const lo = Math.min(...q.map((v) => v.y));
+      const hi = Math.max(...q.map((v) => v.y));
+      expect(hi - lo).toBeGreaterThanOrEqual(2.5);
+      expect(hi - lo).toBeLessThanOrEqual(4.5);
+      expect(WASH_RISE).toBeGreaterThanOrEqual(2.5);
+      expect(lo).toBeGreaterThan(WASH_FROM);
+    }
+    // The shader lights it by its unit's hours in the dark alone, and fades it to nothing at its edges.
+    expect(townAlphaCode(false)).toContain(`tsSeed>${WASH_SEED - 0.5}`);
+  });
+
+  it("reaches every pool at least 1.5 m past the curb, onto the roadway, and is as wide as the front's glass", () => {
+    expect(PAST_CURB).toBeGreaterThanOrEqual(1.5);
+    const verts: { x: number; z: number }[] = [];
+    for (const batch of town()) {
+      if (batch.layer !== "shade") continue;
+      const a = batch.arrays;
+      for (let i = 0; i < a.positions.length / 3; i++) if (a.surface[i * SURFACE_FLOATS + 2] === POOL_SEED) verts.push({ x: a.positions[i * 3] as number, z: a.positions[i * 3 + 2] as number });
+    }
+    let found = 0;
+    for (const p of poolSites(ground)) {
+      expect(p.depth, `${p.building}`).toBeGreaterThanOrEqual(p.curb + 1.5);
+      let far = 0;
+      let wide = 0;
+      for (const v of verts) {
+        const out = (v.x - p.x) * p.nx + (v.z - p.z) * p.nz;
+        const along = Math.abs((v.x - p.x) * p.tx + (v.z - p.z) * p.tz);
+        if (out > -0.1 && out < p.depth + 0.1 && along < p.halfAlong + 0.1) {
+          far = Math.max(far, out);
+          wide = Math.max(wide, along);
+        }
+      }
+      if (far >= p.curb + 1.5 - 0.05 && wide >= p.halfAlong - 0.1) found++;
+    }
+    expect(found).toBe(poolSites(ground).length);
+  });
+
+  it("lights a board by its own albedo under a warm light that is strongest at its top, and a shut sign hands back next to nothing in the dark", () => {
+    const code = hoursCodeFor(true);
+    expect(code).toContain("tsBase0");
+    expect(code).toContain("tsWearV.x");
+    expect(BOARD_COLOUR[0]).toBeGreaterThan(BOARD_COLOUR[2] * 1.5);
+    expect(BOARD_FALL).toBeGreaterThan(0.3);
+    expect(SIGN_SHUT_NIGHT).toBeLessThanOrEqual(0.1);
+    // A lit face carries, at each of its four corners, how far down it each is: 0 at the top edge, 1 at the foot.
+    let tops = 0;
+    let feet = 0;
+    for (const batch of town()) {
+      if (batch.layer !== "sign") continue;
+      const a = batch.arrays;
+      for (let i = 0; i < a.positions.length / 3; i++) {
+        if ((a.surface[i * SURFACE_FLOATS + 3] as number) <= 0.3) continue;
+        const t = a.surface[i * SURFACE_FLOATS + 8] as number;
+        if (t === 0) tops++;
+        else if (t === 1) feet++;
+        else expect(t).toBe(0);
+      }
+    }
+    expect(tops).toBeGreaterThan(100);
+    expect(feet).toBe(tops);
+  });
+
+  it("makes an open room amber, never dark: a warm multiplier and a warm fill, and the glass keeps back less of it at night", () => {
+    expect(ROOM_AMBER[0]).toBeGreaterThan(ROOM_AMBER[2] * 3);
+    expect(HOURS_CODE).toContain(`${ROOM_AMBER[0]}`);
+    expect(roomGlowGain(1, 0)).toBeGreaterThanOrEqual(4);
+    expect(townAlphaCode(false)).toContain("smoothstep(0.25,0.7,tsDay)");
+  });
+
+  it("hangs each festoon bulb as a round warm point: two small squares back to back at one place in the glass layer, a warm core and halo, fewer vertices than the boxes were", () => {
+    expect(BULB_CORE_COLOUR[0] / BULB_CORE_COLOUR[2]).toBeGreaterThan(2);
+    expect(BULB_HALO_COLOUR[0] / BULB_HALO_COLOUR[2]).toBeGreaterThan(3);
+    const f = festoonsFor(ground);
+    const bulbs = glassVerts().filter((v) => v.seed === BULB_SEED);
+    expect(bulbs.length).toBe(f.bulbs.length * 8);
+    for (let i = 0; i < bulbs.length; i += 8) {
+      const q = bulbs.slice(i, i + 8);
+      for (const v of q) {
+        expect(Math.abs(v.x - (q[0] as { x: number }).x)).toBeLessThan(0.03);
+        expect(v.y).toBe((q[0] as { y: number }).y);
+        expect(isNightCode(v.code)).toBe(true);
+      }
+    }
+    // The first pass hung a box of 24 corners on each bulb.
+    expect(bulbs.length).toBeLessThan(f.bulbs.length * 24);
+  });
+
+  it("lights most of the flats' windows warm, a minority cool, and a television's blue now and then", () => {
+    let warm = 0;
+    let cool = 0;
+    let blue = 0;
+    const n = 4000;
+    for (let id = 0; id < n; id++) {
+      const c = windowLight(id, id % 9).colour;
+      if (c[0] >= c[2] * 1.5) warm++;
+      else if (c[2] < c[0] * 1.5) cool++;
+      else blue++;
+    }
+    expect(warm / n).toBeGreaterThan(0.75);
+    expect(cool / n).toBeLessThan(0.2);
+    expect(blue / n).toBeLessThan(0.08);
+    expect(blue / n).toBeGreaterThan(0.01);
+  });
+
+  it("lays a quay lamp's streak out toward the eye, as long on the screen as a third of the water's height from a boat 110 m out", () => {
+    const eyeX = 483.3;
+    const eyeZ = -38;
+    const eyeY = SEA + 1.5;
+    const src = streakSources(ground).filter((q) => q.kind === "lamp" && Math.hypot(q.x - eyeX, q.z - eyeZ) > 100 && Math.hypot(q.x - eyeX, q.z - eyeZ) < 130);
+    expect(src.length).toBeGreaterThan(2);
+    const matrices = new Float32Array(STREAK_CAPACITY * 16);
+    const data = new Float32Array(STREAK_CAPACITY * STREAK_DATA);
+    const n = streakFloats(src, { x: eyeX, y: eyeY, z: eyeZ }, 22, matrices, data, STREAK_CAPACITY);
+    expect(n).toBe(src.length);
+    // The water below the horizon fills half the frame; a point on the water r metres off is atan(e / r) under the horizon, which the lens's tangent turns into a share of that half.
+    const half = Math.tan(GAME_FOV / 2);
+    for (let k = 0; k < n; k++) {
+      const length = data[k * STREAK_DATA + 5] as number;
+      const eyeEnd = data[k * STREAK_DATA + 6] as number;
+      expect(length).toBeGreaterThan(80);
+      expect(1.5 / eyeEnd / half, `${k}`).toBeGreaterThanOrEqual(1 / 3);
     }
   });
 });

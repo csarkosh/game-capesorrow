@@ -63,6 +63,9 @@ export const NIGHT_FADE_HOURS = 1 / 30;
 export const SIGN_NIGHT_BASE = 2048;
 export const SIGN_NIGHT_STRIDE = 2;
 export const POOL_SEED = 10;
+/** The seeds of the other two lit sheets of the glass layer: a wash of light on the wall over an open front (`poolLight.ts`) and a festoon's bulb (`festoonGeometry.ts`). */
+export const WASH_SEED = 11;
+export const BULB_SEED = 12;
 
 /** How long the lights take to come up and to go down, hours: they change over this much either side of the hour (a sixth of an hour each way). */
 export const FADE_HOURS = 1 / 6;

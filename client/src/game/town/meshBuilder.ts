@@ -610,7 +610,7 @@ export class MeshBuilder {
       const uv = uvs[i] as readonly [number, number];
       this.pos.push3(p[0], p[1], p[2]);
       this.nor.push3(hint[0], hint[1], hint[2]);
-      this.col.push4(colour[0], colour[1], colour[2], knocking ? KNOCK_ALPHA : 1);
+      this.col.push4(colour[0], colour[1], colour[2], knocking ? KNOCK_ALPHA : fx.paint === undefined ? 1 : paintAlpha(fx.paint));
       this.uv.push2(uv[0], uv[1]);
       this.srf.push12(NO_LAYER, fx.dirt ?? 0, fx.seed ?? 0, glow, fx.tint?.[0] ?? 1, fx.tint?.[1] ?? 1, fx.tint?.[2] ?? 1, fx.clear ?? 0, fx.size?.[0] ?? 0, fx.size?.[1] ?? 0, fx.tilt?.[0] ?? 0, fx.rank ?? fx.tilt?.[1] ?? 0);
     });
@@ -677,7 +677,8 @@ export class MeshBuilder {
       this.col.push4(tint[0], tint[1], tint[2], this.leaf ? DOOR_ALPHA : knocking ? KNOCK_ALPHA : fx?.paint === undefined ? 1 : paintAlpha(fx.paint));
       const uv = uvs[i] as readonly [number, number];
       this.uv.push2(uv[0], uv[1]);
-      this.srf.push12(NO_LAYER, 0, 0, fx?.glow ?? this.glowBase, tint[0], tint[1], tint[2], fx?.clear ?? 0, 0, 0, (fx?.glow ?? this.glowBase) > 0 ? this.hoursCode : 0, 0);
+      // A lit face of four corners (a sign's) carries how far down it each corner is, 0 at the top edge to 1 at the foot, in the float a flat corner keeps its second wear's amount in: a board lit from above is lit by it (`townMaterial.ts`, `BOARD_FALL`).
+      this.srf.push12(NO_LAYER, 0, 0, fx?.glow ?? this.glowBase, tint[0], tint[1], tint[2], fx?.clear ?? 0, n === 4 && (fx?.glow ?? this.glowBase) > 0 ? (i < 2 ? 0 : 1) : 0, 0, (fx?.glow ?? this.glowBase) > 0 ? this.hoursCode : 0, 0);
     });
     const iFrom = this.idx.length;
     for (let i = 1; i < n - 1; i++) {

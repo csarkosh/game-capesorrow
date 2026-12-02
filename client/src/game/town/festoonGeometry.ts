@@ -3,13 +3,14 @@
  * as a harbour town strings its waterfront for the evening. Derived here, in the drawing, from the plan's own lamps (`plan.harbour.lights`: a quay
  * lamp or a pier lamp is a post), so the plan is as it was.
  *
- * A span is a wire between two posts of one run, hung under the lamps' heads with a sag, and the bulbs hang along it a stride apart, each a small box that glows by
- * its own night code (`hours.ts`: on from dusk by a step of its own, off between 23:00 and 02:30 or at dawn for one in ten), the glow of a lens. Nothing
- * of it is lit by day; nothing lights from it (the bulbs are glows, as a window is).
+ * A span is a thin dark wire between two posts of one run, hung under the lamps' heads with a sag, and the bulbs hang along it a stride apart, each a round warm
+ * bulb (about 2700 K) with a halo: four corners at one point in the glass layer, which the vertex stage unfolds into a square that faces the eye (`townMaterial.ts`, `BILLBOARD_VERTEX`) and the
+ * pixel makes a small bright core and a soft halo of (`bulbCode`), by its own night code (`hours.ts`: on from dusk by a step of its own, off between 23:00 and 02:30 or at dawn for one in
+ * ten). Nothing of it is lit by day; nothing lights from it (the bulbs are glows, as a window is).
  *
  * `festoonsFor` is the pure list (the spans and the bulbs), which `festoonGeometry` draws and a test reads. Authored, not researched: the stride, the sag, the heights.
  */
-import { UNTIL_DAWN, nightCode } from "./hours.js";
+import { BULB_SEED, UNTIL_DAWN, nightCode } from "./hours.js";
 import { withMat } from "./materials.js";
 import type { MeshBuilder, Rgb, Vec3 } from "./meshBuilder.js";
 import { isWorkKind, workLensAt, type WorkKind } from "./props/lamps.js";
@@ -24,12 +25,12 @@ const HUNG_UNDER: Readonly<Record<"quay" | "pier", number>> = { quay: 2.6, pier:
 const SAG_SHARE: Readonly<Record<"quay" | "pier", number>> = { quay: 0.04, pier: 0.035 };
 /** The distance between bulbs along the wire, metres, on the full tier (the low tier hangs every other one). */
 export const BULB_STRIDE = 1.7;
-/** The glow of a bulb (a little over 1: a lit thing, not a lamp's lens), its size, how far it hangs under the wire, and its colour. */
-export const BULB_GLOW = 1.1;
-const BULB_HALF = 0.04;
-const BULB_HANG = 0.16;
-const BULB_COLOUR: Rgb = [1, 0.68, 0.36];
-const WIRE_COLOUR: Rgb = [0.03, 0.03, 0.035];
+/** How far a bulb hangs under the wire, metres, and the wire's radius and colour: thin and dark. */
+const BULB_HANG = 0.14;
+const WIRE_RADIUS = 0.007;
+/** Half the side of a bulb's square as it is laid (the vertex stage unfolds it to the bulb's own size), metres. */
+const BULB_SQUARE = 0.01;
+const WIRE_COLOUR: Rgb = [0.02, 0.02, 0.024];
 
 export type FestoonSpan = {
   readonly kind: "quay" | "pier";
@@ -118,8 +119,8 @@ export function festoonsFor(g: TownGround): Festoons {
   return out;
 }
 
-/** The wires and the bulbs, into the standing layer's cells. */
-export function festoonGeometry(g: TownGround, sink: Sink, detail: Detail = "full"): void {
+/** The wires into the standing layer's cells and the bulbs into the glass layer's (each four corners at one point: the vertex stage unfolds them toward the eye). */
+export function festoonGeometry(g: TownGround, sink: Sink, detail: Detail = "full", glass?: Sink): void {
   const { spans, bulbs } = festoonsFor(g);
   const at = (x: number, z: number): MeshBuilder => sink(x, z);
   for (const s of spans) {
@@ -129,11 +130,18 @@ export function festoonGeometry(g: TownGround, sink: Sink, detail: Detail = "ful
       const t = i / segs;
       pts.push([s.a[0] + (s.b[0] - s.a[0]) * t, s.a[1] + (s.b[1] - s.a[1]) * t - 4 * s.sag * t * (1 - t), s.a[2] + (s.b[2] - s.a[2]) * t]);
     }
-    withMat("steel", () => tube(at(s.a[0], s.a[2]), pts, 0.016, WIRE_COLOUR, 3, true));
+    withMat("steel", () => tube(at(s.a[0], s.a[2]), pts, WIRE_RADIUS, WIRE_COLOUR, 3, true));
   }
+  if (glass === undefined) return;
   for (const b of bulbs) {
     if (detail === "low" && b.k % 2 === 1) continue;
-    const m = at(b.x, b.z);
-    withMat("painted", () => m.withHours(b.code, () => m.withGlow(BULB_GLOW, () => m.box(b.x, b.z, b.y - BULB_HALF, 1, 0, BULB_HALF, BULB_HALF, BULB_HALF * 2.2, BULB_COLOUR, BULB_COLOUR, true, null))));
+    const m = glass(b.x, b.z);
+    // Two small squares (a centimetre each way), back to back: the vertex stage unfolds each into a square that faces the eye, and whichever the eye is on the front of is drawn.
+    const c = (dx: number, dz: number): Vec3 => [b.x + dx, b.y, b.z + dz];
+    const look = { clear: 0.5, seed: BULB_SEED, tilt: [b.code, 0] } as const;
+    const corners = [c(-BULB_SQUARE, -BULB_SQUARE), c(BULB_SQUARE, -BULB_SQUARE), c(BULB_SQUARE, BULB_SQUARE), c(-BULB_SQUARE, BULB_SQUARE)];
+    const uv: [number, number][] = [[0, 0], [1, 0], [1, 1], [0, 1]];
+    m.sheet(corners, uv, [0, 1, 2, 0, 2, 3], [0, 1, 0], [0, 0, 0], look);
+    m.sheet(corners, uv, [0, 1, 2, 0, 2, 3], [0, -1, 0], [0, 0, 0], look);
   }
 }

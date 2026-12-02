@@ -20,13 +20,14 @@ import { SEE_THROUGH_ORDER } from "@csarkosh/engine/game/lite/drawOrder";
 import { daylightAt } from "../../look.js";
 import { litShare } from "./hours.js";
 import { poolSites } from "./poolLight.js";
+import { festoonsFor } from "./festoonGeometry.js";
 import { lampSites } from "./props/lamps.js";
 import { SEA, type TownGround } from "./townTypes.js";
 import streakSource from "./shaders/waterStreak.wgsl?raw";
 
 /** What throws a streak: a lamp's lens, or a lit front (a unit's windows). `y` is the height over the water (the sea's level), `code` the lamp's night code or the front's pool code. */
 export type StreakSource = {
-  readonly kind: "lamp" | "front";
+  readonly kind: "lamp" | "front" | "band";
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -40,7 +41,7 @@ export type StreakSource = {
 };
 
 /** The most sheets drawn at once, and the floats of one: a matrix, then two vec4 of the instance's own (colour and strength; phase, length, half width, a spare). */
-export const STREAK_CAPACITY = 80;
+export const STREAK_CAPACITY = 96;
 export const STREAK_DATA = 8;
 export const STREAK_FLOATS = 16 + STREAK_DATA;
 /** The sheet lies this far over the water, metres, and is drawn ahead of it in depth besides. */
@@ -51,14 +52,23 @@ const FADE_FROM = 200;
 /** A streak is not laid when the eye is nearer than this to its lamp, or when its length is under this. */
 const NEAR = 5;
 const SHORTEST = 1.5;
-const LONGEST = 160;
+const LONGEST = 200;
+/** The ripples spread a lamp's mirror image from the point on the water where an eye sees it (`e / (e + H)` of the way from the eye to the lamp's foot) toward the eye: the streak's eye end is this share of that, and no nearer the eye than `EYE_END_LEAST`. */
+export const EYE_END_SHARE = 0.3;
+export const EYE_END_LEAST = 3;
+/** A festoon's band under the quay is no longer than this, metres, from the quay toward the eye, and is as faint as this share of a lamp's light. */
+export const BAND_LENGTH = 45;
+const BAND_STRENGTH = 0.05;
+const BAND_COLOUR: readonly [number, number, number] = [1, 0.62, 0.3];
 /** How far from the quay a lamp may stand to throw a streak: the front street's and the quay's, not the town's. */
 const QUAY_REACH = 40;
 /** How wide a lamp's streak is, and how much wider a lit front's, at the bright end. */
-const LAMP_HALF = 0.7;
+const LAMP_HALF = 0.25;
 const FRONT_HALF_MAX = 5;
 /** The light of a front, against a lamp's. */
 const FRONT_STRENGTH = 0.55;
+/** The sheet's half width, as the shader works it out, is the source's own half width and this much of the distance from the eye to the farthest point of it (the quad's own, `waterStreak.wgsl`). */
+export const STREAK_ANGLE = 0.012;
 const FRONT_COLOUR: readonly [number, number, number] = [1, 0.8, 0.52];
 
 const cache = new WeakMap<TownGround, readonly StreakSource[]>();
@@ -91,7 +101,17 @@ export function streakSources(g: TownGround): readonly StreakSource[] {
   for (const p of poolSites(g)) {
     // The venues on the front street: the units whose front stands within the quay's reach.
     if (quayDistance(g, p.x, p.z) > QUAY_REACH) continue;
-    out.push({ kind: "front", x: p.x, y: p.y + p.windowHeight - SEA, z: p.z, r: FRONT_COLOUR[0], g: FRONT_COLOUR[1], b: FRONT_COLOUR[2], strength: FRONT_STRENGTH, code: p.code, half: Math.min(FRONT_HALF_MAX, p.halfAlong + 0.6) });
+    out.push({ kind: "front", x: p.x, y: p.y + p.windowHeight - SEA, z: p.z, r: FRONT_COLOUR[0], g: FRONT_COLOUR[1], b: FRONT_COLOUR[2], strength: FRONT_STRENGTH, code: p.code, half: Math.min(FRONT_HALF_MAX, p.halfAlong * 0.35) });
+  }
+  // The festoon's string, a faint shimmering band on the water under the quay: one for each span of the quay's, at the middle of its wire, as wide as the span.
+  for (const sp of festoonsFor(g).spans) {
+    if (sp.kind !== "quay") continue;
+    const mx = (sp.a[0] + sp.b[0]) / 2;
+    const mz = (sp.a[2] + sp.b[2]) / 2;
+    const mid = festoonsFor(g).bulbs.filter((b) => b.span === festoonsFor(g).spans.indexOf(sp));
+    const code = mid.length === 0 ? 0 : (mid[Math.floor(mid.length / 2)] as { code: number }).code;
+    if (code === 0) continue;
+    out.push({ kind: "band", x: mx, y: (sp.a[1] + sp.b[1]) / 2 - SEA, z: mz, r: BAND_COLOUR[0], g: BAND_COLOUR[1], b: BAND_COLOUR[2], strength: BAND_STRENGTH, code, half: sp.length / 2 });
   }
   cache.set(g, out);
   return out;
@@ -126,17 +146,21 @@ export function streakFloats(sources: readonly StreakSource[], eye: { readonly x
   let n = 0;
   for (const { s, d, share } of lit) {
     if (n >= cap) break;
-    const length = Math.min(LONGEST, (d * s.y) / (e + s.y));
+    // The mirror image's crossing is `e / (e + H)` of the way from the eye to the foot; the ripples carry the streak from it toward the eye.
+    const end = Math.max(EYE_END_LEAST, (d * e * EYE_END_SHARE) / (e + s.y));
+    let length = Math.min(LONGEST, d - end);
+    if (s.kind === "band") length = Math.min(BAND_LENGTH, length);
     if (length < SHORTEST) continue;
     const ux = (eye.x - s.x) / d;
     const uz = (eye.z - s.z) / d;
-    // Across the sheet: the eye's right. The bright end is the mirror image's crossing, `length` from the foot toward the eye; the sheet runs from it to the foot.
+    // Across the sheet: the eye's right. The eye's end is `length` from the foot toward the eye; the sheet runs from it to the foot.
     const px = s.x + ux * length;
     const pz = s.z + uz * length;
     // A mirror seen low is brighter than one seen steeply, and a far one fades out.
     const grazing = 1 / (1 + (10 * e) / d);
     const intensity = s.strength * share * (0.3 + 0.7 * grazing) * (1 - smooth(FADE_FROM, REACH, d)) * gain;
-    const half = s.half * (1 + 0.5 * Math.min(1, length / 40));
+    const de0 = d - length;
+    const half = s.half + (s.kind === "band" ? 0 : STREAK_ANGLE * (de0 + length));
     const m = n * 16;
     matrices[m] = -uz * half;
     matrices[m + 1] = 0;
@@ -161,8 +185,8 @@ export function streakFloats(sources: readonly StreakSource[], eye: { readonly x
     data[k + 3] = Math.max(1e-4, Math.min(1, 0.9 * Math.min(1, intensity)));
     data[k + 4] = seconds * 1.3 + s.x * 0.37;
     data[k + 5] = length;
-    data[k + 6] = half;
-    data[k + 7] = (Math.abs(s.x * 13 + s.z * 7) % 97) + 1;
+    data[k + 6] = de0;
+    data[k + 7] = s.kind === "band" ? -s.half : s.half;
     n++;
   }
   return n;

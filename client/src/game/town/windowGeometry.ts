@@ -158,8 +158,8 @@ export function drawWindow(c: WinCtx, w: WallRef, sa: number, sb: number, y0: nu
   const lamp = !shop && code !== NEVER_CODE ? windowLight(c.id, salt) : null;
   // What closes the opening of a home: curtains drawn right across (most), blinds fully down, or a dark window by day (a lit one is behind a curtain).
   const closer: "curtain" | "blind" | "dark" = shop ? "dark" : state === "blinds" ? "blind" : state === "dark" ? (lamp === null && (look.vacant === true || hash01(seed, 660) < 0.55) ? "dark" : "curtain") : "curtain";
-  // The cloth takes the light's colour (the glow is the cloth's own colour lit): a little of it by day, which is all the cloth keeps of it.
-  const warmed = (col: Rgb): Rgb => (lamp === null ? col : [col[0] * (0.4 + 0.6 * lamp.colour[0]), col[1] * (0.4 + 0.6 * lamp.colour[1]), col[2] * (0.4 + 0.6 * lamp.colour[2])]);
+  // The cloth takes the light's colour (the glow is the cloth's own colour lit): almost all of it (a little by day is all it keeps).
+  const warmed = (col: Rgb): Rgb => (lamp === null ? col : [col[0] * (0.15 + 0.85 * lamp.colour[0]), col[1] * (0.15 + 0.85 * lamp.colour[1]), col[2] * (0.15 + 0.85 * lamp.colour[2])]);
   const curtainCol = warmed(state === "dark" ? scaled(pickOf(CURTAINS, seed, 417), 0.6) : pickOf(CURTAINS, seed, state === "lit" ? 415 : 407));
   const lampOn = roomLit || look.lit === true || lamp !== null;
   const glowC = lamp?.glow ?? 0;

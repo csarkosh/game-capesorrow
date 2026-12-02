@@ -1,17 +1,45 @@
 /* The light on the water (`waterStreaks.ts`): one quad a streak, thin-instanced and laid on the water toward the eye. The quad's own coordinates ride to the pixel: across it, -1 to 1,
-   and along it, 0 at the bright end (where a lamp's mirror image stands) to 1 at the lamp's foot, with its length in metres and a phase that moves the ripples. Where the pixel is
-   on the quad says its alpha: the sheet is a column of dashes, each its own width (a hash of its number along the column) and the column wider toward the lamp (the ripples spread it
-   more where it is far), fading toward the foot. The two sections are spliced before the lights (the alpha) and before the composition (the colour, which is the lamp's, not a
+   and along it, 0 at the eye's end to 1 at the source's foot, with the sheet's length in metres and a phase that moves the ripples (vStreak: x, y, length, phase); the instance's own numbers ride
+   as vStreakA (the light's colour times its strength, and its alpha) and vStreakB (the phase, the length, the distance from the eye to the eye's end, the source's own half width: negative for a band, whose width is its own and does not spread).
+   The pixel's place on the sheet says its alpha: a column that is wide where the source is wide and as wide on the screen at every distance, a little wider toward the viewer (the ripples spread a
+   mirror image more where it is near), continuous from the foot to the eye's end and fading at both, broken by slow ripples (smooth noise in screen-like coordinates, drifting with the
+   phase) and not cut into even dashes, with a few glints in it. The two sections are spliced before the lights (the alpha) and before the composition (the colour, which is the source's, not a
    lit surface's), cut at the line of dashes below. */
-let stX=abs(input.vStreak.x)/(0.2+0.8*clamp(input.vStreak.y,0.0,1.0));
 let stS=clamp(input.vStreak.y,0.0,1.0);
-let stU=stS*input.vStreak.z*0.9+input.vStreak.w*0.35;
-let stI=floor(stU);
-let stF=fract(stU);
-let stH=fract(sin(stI*12.9898+input.vStreakB.w*7.233)*43758.5453);
-let stDash=smoothstep(0.0,0.25,stF)*(1.0-smoothstep(0.5,0.95,stF));
-let stAcross=1.0-smoothstep(0.0,0.25+0.75*stH,stX);
-let stAlong=smoothstep(0.0,0.05,stS)*pow(1.0-stS,1.1);
-alpha=clamp(input.vStreakA.w*stAcross*stDash*stAlong*(0.55+0.9*stH),0.0,0.85);
+let stD=input.vStreakB.z+input.vStreak.z;
+let stR=max(input.vStreakB.z+stS*input.vStreak.z,1.0);
+let stBand=step(input.vStreakB.w,-0.001);
+let stW0=abs(input.vStreakB.w);
+let stQ=stW0+(1.0-stBand)*0.012*stD;
+let stXw=input.vStreak.x*stQ;
+let stHalf=max(stW0+(1.0-stBand)*0.0075*(1.0+1.3*(1.0-stS))*stR,0.05);
+let stXn=abs(stXw)/stHalf;
+let stAcross=mix((1.0-smoothstep(0.0,1.0,stXn))*(0.4+0.6*exp(-stXn*stXn*5.0)),1.0-smoothstep(0.6,1.0,stXn),stBand);
+let stNear=smoothstep(input.vStreakB.z,input.vStreakB.z*1.4+1.5,stR);
+let stAlong=stNear*mix(1.0,0.4,stS)*(1.0-smoothstep(0.9,1.0,stS));
+let stUa=stXw/stR*60.0;
+let stVa=120.0/stR;
+let stT=input.vStreakB.x*0.35;
+let stP=vec2<f32>(stUa+17.0*sin(stT*0.21),stVa+stT);
+let stI=floor(stP);
+let stF=fract(stP);
+let stW=stF*stF*(3.0-2.0*stF);
+let stH00=fract(sin(dot(stI,vec2<f32>(12.9898,78.233)))*43758.5453);
+let stH10=fract(sin(dot(stI+vec2<f32>(1.0,0.0),vec2<f32>(12.9898,78.233)))*43758.5453);
+let stH01=fract(sin(dot(stI+vec2<f32>(0.0,1.0),vec2<f32>(12.9898,78.233)))*43758.5453);
+let stH11=fract(sin(dot(stI+vec2<f32>(1.0,1.0),vec2<f32>(12.9898,78.233)))*43758.5453);
+let stN1=mix(mix(stH00,stH10,stW.x),mix(stH01,stH11,stW.x),stW.y);
+let stQ2=vec2<f32>(stUa*2.3+7.0,stVa*2.1-stT*1.3);
+let stI2=floor(stQ2);
+let stF2=fract(stQ2);
+let stW2=stF2*stF2*(3.0-2.0*stF2);
+let stG00=fract(sin(dot(stI2,vec2<f32>(12.9898,78.233)))*43758.5453);
+let stG10=fract(sin(dot(stI2+vec2<f32>(1.0,0.0),vec2<f32>(12.9898,78.233)))*43758.5453);
+let stG01=fract(sin(dot(stI2+vec2<f32>(0.0,1.0),vec2<f32>(12.9898,78.233)))*43758.5453);
+let stG11=fract(sin(dot(stI2+vec2<f32>(1.0,1.0),vec2<f32>(12.9898,78.233)))*43758.5453);
+let stN2=mix(mix(stG00,stG10,stW2.x),mix(stG01,stG11,stW2.x),stW2.y);
+let stN=stN1*0.62+stN2*0.38;
+let stBreak=mix(0.3,1.0,smoothstep(0.22,0.78,stN))+0.5*smoothstep(0.8,0.95,stN2);
+alpha=clamp(input.vStreakA.w*stAcross*stAlong*stBreak,0.0,0.9);
 -----
 color=input.vStreakA.xyz;
