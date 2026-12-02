@@ -40,9 +40,10 @@
  *   takes the world out with it: `fadeWorld`). The master has no limiter (the engine's limiter is the world's bus's alone): the sting is
  *   held under -1 dBFS at full volume by the clear and by the finish's shaper: where the finish plays, the hit and the roar go into one
  *   static shaper of their own (a `WaveShaperNode`, its curve `finishCurve` made once, no oversampling: the curve's ceiling is then a
- *   bound sample by sample, where an oversampler's filters would ring over it, and our sounds are low enough that what it folds back is
- *   some 120 dB down), driven by `finishDrive`, so the finish is dense and saturated and never louder than `FINISH_CEILING_DB`; after it
- *   only the finish's level, at most whole.
+ *   bound sample by sample, where an oversampler's filters ring over a clipped peak, measured up to 0.6 dB over it driven hard, and
+ *   what the shaper folds back here is far under audibility, about 90 dB down at the default drive), driven by `finishDrive`. The
+ *   roar's render carries the finish's density; the shaper holds it under `FINISH_CEILING_DB`, capping the hit's transient and taking
+ *   the roar's highest peaks. After it only the finish's level, at most whole.
  * - **The scare** (`coldScare.ts`) plays its sound here, by its score's states and the scene's beats:
  *   - its sounds: `coldTear` (the tear, `sound/tear.ts`) and `coldCrackle` (`sound/crackle.ts`), each at a state's level times the mix's,
  *     on the scene's own bus, as its frame comes (none after the sting); those one screen frame starts together are levelled so their

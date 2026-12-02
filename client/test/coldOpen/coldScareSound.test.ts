@@ -805,14 +805,47 @@ describe("the finish, dense and sudden", () => {
   const BODY = -8;
   const RATES = [48_000, 44_100] as const;
 
-  it("is -8 dBFS RMS within 1 dB on each of the roar's three runs, the runs within 1.5 dB, every 10 ms block within 4 dB of it", () => {
+  it("is -8 dBFS RMS within 1 dB on each of the roar's three runs, each -8.5 or louder, the runs within 1.5 dB; dense: no thin stretch", () => {
     for (const rate of RATES) {
       const f = finishOf(rate);
       const { runs } = bodyOf(f);
-      for (const [k, run] of runs.entries()) expect(Math.abs(run - BODY), `${rate}: run ${k} at ${run.toFixed(2)}`).toBeLessThanOrEqual(1);
+      for (const [k, run] of runs.entries()) {
+        expect(Math.abs(run - BODY), `${rate}: run ${k} at ${run.toFixed(2)}`).toBeLessThanOrEqual(1);
+        expect(run, `${rate}: run ${k}`).toBeGreaterThanOrEqual(-8.5);
+      }
       expect(Math.max(...runs) - Math.min(...runs), `${rate}: ${runs.map((x) => x.toFixed(2)).join(" ")}`).toBeLessThanOrEqual(1.5);
-      // Dense: no thin stretch, and nothing of it standing out of the body.
-      for (const b of blocksOf(f)) expect(Math.abs(b.db - BODY), `${rate}: the block at ${(b.at * 1000).toFixed(0)} ms, ${b.db.toFixed(1)}`).toBeLessThanOrEqual(4);
+      // Dense, and moving: every 60 ms (the measured scare's dips were 60 ms long) within 1.5 dB of the body's -8; every 10 ms block
+      // within 4 dB over it and nine in ten within 4 dB under, the rest single growl troughs (never two blocks in a row) no deeper
+      // than 6.5 dB under.
+      const rateW = Math.round(0.01 * rate), edge = Math.round(COLD_MIX.roarEdge * rate);
+      for (const [a, b] of RUNS) {
+        for (let i = frameAt(a, rate) + edge; i + 6 * rateW <= frameAt(b, rate); i += rateW) expect(Math.abs(db(rmsOf(f, i, i + 6 * rateW)) - BODY), `${rate}: 60 ms from ${((i / rate) * 1000).toFixed(0)} ms`).toBeLessThanOrEqual(1.5);
+      }
+      const blocks = blocksOf(f);
+      let inRow = 0;
+      for (const b of blocks) {
+        expect(b.db - BODY, `${rate}: the block at ${(b.at * 1000).toFixed(0)} ms, ${b.db.toFixed(1)}`).toBeLessThanOrEqual(4);
+        expect(b.db - BODY, `${rate}: the block at ${(b.at * 1000).toFixed(0)} ms, ${b.db.toFixed(1)}`).toBeGreaterThanOrEqual(-6.5);
+        inRow = b.db - BODY < -4 ? inRow + 1 : 0;
+        expect(inRow, `${rate}: two thin blocks in a row at ${(b.at * 1000).toFixed(0)} ms`).toBeLessThanOrEqual(1);
+      }
+      expect(blocks.filter((b) => b.db - BODY >= -4).length / blocks.length, `${rate}`).toBeGreaterThanOrEqual(0.9);
+    }
+  });
+
+  it("moves on each run by itself: each run's own crest 5.5 dB or more, its 10 ms block peaks reaching -2.5 dBFS three times or more", () => {
+    for (const rate of RATES) {
+      const f = finishOf(rate);
+      const w = Math.round(0.01 * rate), edge = Math.round(COLD_MIX.roarEdge * rate);
+      for (const [k, [a, b]] of RUNS.entries()) {
+        const from = frameAt(a, rate), to = frameAt(b, rate);
+        const run = { left: f.left.subarray(from, to), right: f.right.subarray(from, to), sampleRate: rate };
+        const crest = db(peakOf(run)) - db(rmsOf(run));
+        expect(crest, `${rate}: run ${k}, ${crest.toFixed(2)}`).toBeGreaterThanOrEqual(5.5);
+        let reaching = 0;
+        for (let i = from + (a > 0 ? edge : 0); i + w <= to; i += w) if (db(peakOf({ left: f.left.subarray(i, i + w), right: f.right.subarray(i, i + w), sampleRate: rate })) >= -2.5) reaching++;
+        expect(reaching, `${rate}: run ${k}`).toBeGreaterThanOrEqual(3);
+      }
     }
   });
 
@@ -899,9 +932,22 @@ describe("the finish, dense and sudden", () => {
       expect(b - a, `${rate}`).toBeCloseTo(COLD_MIX.calmDrop, 2);
       const still = db(rmsOf(calm, edge, frameAt(15, rate)));
       expect(Math.abs(still - (BODY + COLD_MIX.calmDrop)), `${rate}: ${still.toFixed(2)}`).toBeLessThanOrEqual(1);
-      // The same samples into the shaper: only the level after it differs.
-      expect(Array.from(calm.hitIn.subarray(0, 4800))).toEqual(Array.from(full.hitIn.subarray(0, 4800)));
     }
+    // The same sound into the shaper on the scene's own graph: the calm sting's hit and roar go in at the full sting's levels, by the
+    // same drive; only the finish's level after the shaper differs, by the drop.
+    const chainOf = (calmly: boolean) => {
+      const r = rig({ calm: calmly });
+      r.catchBegins();
+      r.frames(STRIKE);
+      r.sting();
+      const hit = r.sources().at(-1)!;
+      const shaper = r.ctx.nodesOf("shaper")[0]!;
+      const input = r.ctx.nodesOf("gain").find((g) => g.outputs.has(shaper))!;
+      return { hit: next(hit, "gain")!.gain.value, hold: roarChain(r).hold.gain.target(), drive: input.gain.target(), level: roarChain(r).level.gain.target(), into: reaches(hit, shaper) };
+    };
+    const a = chainOf(false), b = chainOf(true);
+    expect([b.hit, b.hold, b.drive, b.into]).toEqual([a.hit, a.hold, a.drive, true]);
+    expect(b.level / a.level).toBeCloseTo(dbGain(COLD_MIX.calmDrop), 12);
   });
 
   it("is still a mass, not a voice, now saturated: no steady pitch in it", () => {

@@ -43,7 +43,9 @@ describe("the roar", () => {
   });
 
   it("is rough, not a voice: its level shaken tens of times a second, and no steady pitch in it", () => {
-    expect(modulationShare(mono(at48), RATE, 15, 60)).toBeGreaterThan(0.2);
+    // Its growl, given back after the finish was made dense: 0.32 at 48 kHz, 0.35 at 44.1.
+    expect(modulationShare(mono(at48), RATE, 15, 60)).toBeGreaterThan(0.3);
+    expect(modulationShare(mono(renderRoar(44_100)), 44_100, 15, 60)).toBeGreaterThan(0.3);
     expect(voicing(mono(at48), RATE)).toBeLessThan(0.8);
   });
 

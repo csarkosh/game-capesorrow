@@ -58,7 +58,7 @@ describe("the tear", () => {
   });
 
   it("is mixed so the loudest (level 1) is at least 12 dB under the finish's hit and roar (peak), and heard over the lull's rain", () => {
-    // The finish's peak: the hit and the roar through the finish's shaper and its level, as played (about -2.1 dBFS at 48 kHz).
+    // The finish's peak: the hit and the roar through the finish's shaper and its level, as played (about -2.0 dBFS at 48 kHz).
     const finish = peakOf(finishOf(RATE));
     const tear = renderTear(RATE);
     expect(db((peakOf(tear) * dbGain(COLD_MIX.tear)) / finish)).toBeLessThanOrEqual(-12);

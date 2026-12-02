@@ -112,18 +112,23 @@ export const COLD_MIX = Object.freeze({
   roar: 0,
   /**
    * Where the finish plays, the hit goes into the finish's shaper this much under the roar (dB): its transient leads the finish and
-   * meets the ceiling, and the roar's first run (frames 0 to 4, where the hit is) stays within about 1 dB of the other two.
+   * meets the ceiling, and the roar's first run (frames 0 to 4, where the hit is) stays within about half a dB of the other two.
    */
-  hitUnderRoar: -8,
+  hitUnderRoar: -12,
   /**
    * **The finish's body, one number for the ear**: the drive (dB) into the finish's shaper (`finishCurve`), which the hit and the roar
-   * pass through together on the master. At 5.5 the body of the roar's three runs measures about -8.3 dBFS RMS at the page's full
-   * volume (-14.3 at its default 0.5), each 10 ms block within 4 dB of -8, the peak at about -2.1 (a crest of about 6.3 dB): the scare
-   * it is held to measured -11 RMS in its body, block peaks -1 to -5, a crest of 6 to 8 dB, dense, 11 dB over what came before it.
-   * Raised, the body grows denser and louder and the crest smaller; whatever it is set to, nothing passes the shaper's ceiling
+   * pass through together on the master. The roar's render carries the density (its own saturation and levelling); the shaper holds the
+   * ceiling, capping the hit's transient and taking the roar's highest peaks (they reach about 1.1 of the ceiling, bent by up to 1.5 dB).
+   * At 6.25 the roar's runs measure -7.8, -8.2 and -8.1 dBFS RMS at the page's full volume (-14 at its default 0.5), each run's own
+   * crest about 5.8 to 6.0 dB with its 10 ms block peaks at -2 to -2.3 several times a run, every 60 ms within 1 dB of -8, the finish's
+   * peak -2.0 (a crest of 6.1 dB over its body): the scare it is held to measured -11 RMS in its body, block peaks -1 to -5, a crest of
+   * 6 to 8 dB, 11 dB over what came before it.
+   * **For small turns only**: every target holds from about 6.2 to 6.3. Raised, the finish's crest goes under 6 dB first (6.35), then
+   * the first run's own crest under 5.5 (6.65); lowered, the second run's block peaks reach -2.5 fewer than three times (6.15), then the
+   * second and third runs fall under -8.5 dBFS RMS (5.9). Whatever it is set to, nothing passes the shaper's ceiling
    * (`FINISH_CEILING_DB`), so the sting's worst case holds.
    */
-  finishDrive: 5.5,
+  finishDrive: 6.25,
   /**
    * The bus's whole scene (the scene's own sounds, the motif's top chord, the rain) taken down over this (s) before the sting, timed
    * from the catch on the audio clock, so nothing of it is under the hit and the roar; the hit and the roar never start before it is done.
@@ -272,6 +277,7 @@ function lullDb(x: number, mix: ColdMix): number {
  * whatever `finishDrive`, `hit`, `hitUnderRoar` and the roar's level are set to (after the shaper only levels of at most whole). The
  * sting's worst case is this plus everything of the scene at its loudest under the clear (about 0.085 at 48 kHz, 0.080 at 44.1 kHz,
  * the motif's earlier phrase, a second creak and three more steps and echoes counted in): 0.888 and 0.883 of full scale, under -1 dBFS.
+ * The two share 0.003 of headroom at 48 kHz: any level of the scene's mix raised, or a source added at the sting, needs this lowered.
  */
 export const FINISH_CEILING_DB = -1.9;
 /** The input the finish's curve spans either way (its last point is this, as a share of full scale, times the shaper's input). */

@@ -2,20 +2,31 @@
  * The finish's sound as the scene's graph plays it (`coldSound.ts`), from the real instruments and the real mix, at full volume: the hit
  * (at `hit + hitUnderRoar`) and the roar (its pause hold whole) summed into the finish's input, driven by `finishDrive` over the curve's
  * span, through the shaper's curve as a `WaveShaperNode` with no oversampling maps it (Web Audio: the input's place along the curve,
- * linear between its points, its ends held beyond them), then the finish's level after the shaper: the scored course (full, nothing on
- * the black, full, the notch, full, nothing from frame 30), or calm's (full for the still, then nothing), times `roar` and the calm
+ * linear between its points, its ends held beyond them), then the finish's level after the shaper: the roar's course as the score in
+ * use has it (`coldScore()`'s finish, full or calm: its held gain frame by frame, and its held look after), times `roar` and the calm
  * variant's drop, each change eased over `roarEdge` as `setTargetAtTime` eases it, from nothing at the sting.
  */
 import { COLD_MIX, FINISH_SPAN, dbGain, finishCurve, type ColdMix } from "../../src/game/coldOpen/coldMix.js";
-import { ROAR_NOTCH } from "../../src/game/coldOpen/coldScore.js";
+import { COLD_FINISH, coldScore } from "../../src/game/coldOpen/coldScore.js";
 import { EDGE_TAUS } from "../../src/game/coldOpen/coldSound.js";
 import { renderRoar } from "../../src/game/coldOpen/sound/roar.js";
 import { renderHit } from "../../src/game/coldOpen/sound/sting.js";
-import { SCARE_FPS } from "../../src/game/scare/score.js";
+import { SCARE_FPS, type ScareLook, type ScarePart } from "../../src/game/scare/score.js";
 
-/** The roar's level by frame of the finish, as scored; and calm's. */
-export const scoredRoar = (f: number): number => (f < 5 ? 1 : f < 11 ? 0 : f < 18 ? 1 : f < 21 ? ROAR_NOTCH : f < 30 ? 1 : 0);
-export const scoredCalm = (f: number): number => (f < 15 ? 1 : 0);
+/** The roar's level by frame (0 on, from the sting) of a finish section: its looks' held gain, and its held look's after its end. */
+function courseOf(part: ScarePart): (f: number) => number {
+  const of = (l: ScareLook | null | undefined): number => (l !== null && l !== undefined && l.gain === "roar" ? l.gainLevel : 0);
+  return (f) => (f < part.end ? of(part.looks[f - part.from]) : of(part.held));
+}
+const finishOfScore = (calm: boolean): ScarePart => {
+  const parts = calm ? coldScore().calm : coldScore().full;
+  const part = parts.find((p) => p.name === COLD_FINISH);
+  if (part === undefined) throw new Error("the score has no finish");
+  return part;
+};
+/** The roar's level by frame of the finish, as the score in use has it; and calm's. */
+export const scoredRoar = (f: number): number => courseOf(finishOfScore(false))(f);
+export const scoredCalm = (f: number): number => courseOf(finishOfScore(true))(f);
 
 /** A `WaveShaperNode`'s mapping with no oversampling: where the input falls along the curve, linear between its two nearest points. */
 export function shapeBy(curve: Float32Array, x: number): number {
@@ -54,7 +65,7 @@ export function finishOf(rate: number, o: { calm?: boolean; mix?: ColdMix } = {}
   const left = new Float32Array(n), right = new Float32Array(n), hitIn = new Float32Array(n), roarIn = new Float32Array(n), level = new Float32Array(n);
   const drive = dbGain(mix.finishDrive);
   const hk = dbGain(mix.hit + mix.hitUnderRoar);
-  const course = o.calm === true ? scoredCalm : scoredRoar;
+  const course = courseOf(finishOfScore(o.calm === true));
   const k = Math.min(1, dbGain(mix.roar)) * (o.calm === true ? dbGain(mix.calmDrop) : 1);
   const ease = 1 - Math.exp(-1 / (rate * (mix.roarEdge / EDGE_TAUS)));
   let v = 0;
