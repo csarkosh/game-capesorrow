@@ -32,6 +32,7 @@ import { askMap } from "../map/mapCommand.js";
 import { SWAY_INPUT } from "../hand/armSway.js";
 import { mapFrameFor } from "../map/mapFeed.js";
 import { MoveButton } from "@csarkosh/engine/sim/core";
+import { SWAY_GROUND } from "./bodySway.js";
 import { DRIVE_HELD } from "./driveButtons.js";
 import type { GaugeFeed } from "./gauges.js";
 import { VIEW_SEEN } from "./viewKeys.js";
@@ -320,6 +321,8 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       const down = cmd !== null && (cmd.buttons & INTERACT_BIT) !== 0;
       watchClick(watch, now, down, ride, ride !== undefined && slowEnough(ride, cars));
       const seed = world === undefined ? null : (world as WalkWorld).forest.seed;
+      // The ground the cars' bodies are shaken by (`bodySway.ts`) is this world's.
+      SWAY_GROUND.seed = seed;
       set(lineFor(watch, now, promptFor(self, cars, seed)));
       // What the town's people are saying this frame, over their heads (`town/speech.ts`: the renderer's part leaves it there).
       host.hud.setSpeech(captionsShown());

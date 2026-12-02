@@ -35,7 +35,8 @@ import { MODEL_PAINT } from "../town/props/vehicleLook.js";
 import { manifestOf } from "../town/props/vehicleManifest.js";
 import { vehiclePlugin, type VehicleGeom } from "../town/props/vehicleMaterial.js";
 import { geometryOf, type VehiclePartsHost } from "../town/props/vehicleParts.js";
-import { newSway, stepSway, swayMatrix, type Sway } from "./bodySway.js";
+import { ROUGH, SWAY_GROUND, newSway, stepSway, swayMatrix, type Sway } from "./bodySway.js";
+import { surfaceAt } from "../../sim/car/surface.js";
 import { carPose, halfTurnAboutY, newCarPose, rollAfter, splitWheels, wheelMatrix, type CarPose, type WheelPart } from "./carPose.js";
 
 export const CAR_MODEL = "vehicle.sedan_a";
@@ -372,7 +373,7 @@ export function createCarParts(host: VehiclePartsHost & { groundAt(x: number, z:
       }
       carPose(before, c, a, host.groundAt, e.pose, e.span * TICK_DT);
       e.roll = rollAfter(e.roll, e.pose.speed, dt);
-      stepSway(e.sway, e.pose, dt);
+      stepSway(e.sway, e.pose, dt, SWAY_GROUND.seed === null ? 0 : (ROUGH[surfaceAt(SWAY_GROUND.seed, e.pose.x, e.pose.z)] as number));
       // Every car is posed, whatever the count, for the camera's sake.
       posed.push(e);
       posedIds.push(c.id);
