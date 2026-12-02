@@ -81,9 +81,9 @@ export function wbox(out: MeshBuilder, w: WallRef, s0: number, s1: number, y0: n
 }
 
 /** How deep the dark is where a tread meets the riser over it, where a riser meets the tread under it, and where the flight stands on the ground. */
-const TREAD_DARK = 0.8;
+const TREAD_DARK = 0.9;
 const RISER_DARK = 0.6;
-const FLIGHT_FOOT_DARK = 0.7;
+const FLIGHT_FOOT_DARK = 0.8;
 
 /**
  * The dark of a flight of steps against wall `w` from station `s0` to `s1` (`contactShade.ts`): `steps` from the lowest, each the top of its tread
@@ -103,11 +103,11 @@ export function flightContacts(w: WallRef, s0: number, s1: number, steps: readon
     const back = next !== undefined ? next.reach : topBack;
     if (back !== null) {
       const deep = Math.max(0.05, st.reach - back);
-      contactStrip(wat(w, s0, st.top, back), wat(w, s1, st.top, back), out, up, Math.min(0.24, deep * 0.8), TREAD_DARK, ends);
+      contactStrip(wat(w, s0, st.top, back), wat(w, s1, st.top, back), out, up, Math.min(0.5, deep * 0.95), TREAD_DARK, ends);
     }
     // The foot of this step's own riser, on the tread under it (the lowest's is on the ground, below).
     const below = steps[k - 1];
-    if (below !== undefined) contactStrip(wat(w, s1, below.top, st.reach), wat(w, s0, below.top, st.reach), up, out, Math.min(0.12, (st.top - below.top) * 0.7), RISER_DARK, ends);
+    if (below !== undefined) contactStrip(wat(w, s1, below.top, st.reach), wat(w, s0, below.top, st.reach), up, out, (st.top - below.top) * 0.9, RISER_DARK, ends);
   }
   // The ground round the flight's foot: along the bottom riser, and out from each of the flight's two ends as far as the lowest step reaches.
   const first = steps[0] as { top: number; reach: number };

@@ -58,8 +58,8 @@ export function attachments(g: TownGround, p: Pole, next: Pole | null): Vec3[] {
 
 /** The dark on the ground round a pole's foot: from its own radius (a little inside the butt's), how far out it reaches, how deep it is at the pole. */
 const POLE_FOOT_RADIUS = 0.15;
-const POLE_FOOT_REACH = 0.6;
-const POLE_FOOT_DARK = 0.75;
+const POLE_FOOT_REACH = 0.8;
+const POLE_FOOT_DARK = 0.9;
 
 export function poleGeometry(g: TownGround, solid: Sink, p: Pole, next: Pole | null, detail: Detail): void {
   const m = solid(p.x, p.z);

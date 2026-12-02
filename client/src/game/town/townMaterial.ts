@@ -533,7 +533,7 @@ function chainLinkCode(): string {
 }
 
 /** How much of a contact's cover (`contactShade.ts`) is its tight core at the crease; the rest is the long tail. */
-export const CONTACT_CORE = 0.55;
+export const CONTACT_CORE = 0.25;
 
 /** The mean of the air's far colour at an overcast noon, which the pane's reflected sky was authored at: the reflection is the sky's brightness over this. */
 export const NOON_SKY = 0.5;

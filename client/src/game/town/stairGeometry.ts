@@ -29,7 +29,7 @@ const TREAD: Rgb = SIDEWALK;
 const RISER: Rgb = CURB;
 
 /** How deep the dark is on a tread where it meets the riser of the next one up, and at that riser's foot (`contactShade.ts`). */
-const TREAD_DARK = 0.8;
+const TREAD_DARK = 0.9;
 const RISER_DARK = 0.6;
 
 export function stairGeometry(g: TownGround, sink: Sink, shade?: Sink): void {
@@ -84,8 +84,8 @@ export function stairGeometry(g: TownGround, sink: Sink, shade?: Sink): void {
       const p = (side: number): Vec3 => [ax + ux * s - uz * half * side, y, az + uz * s + ux * half * side];
       const away: Vec3 = [ux * sgn, 0, uz * sgn];
       withContact(shade?.(ax + ux * s, az + uz * s), () => {
-        contactStrip(p(-1), p(1), away, up, Math.min(0.24, run * 0.7), TREAD_DARK, 0.2);
-        contactStrip(p(-1), p(1), up, away, Math.min(0.12, Math.abs(hi - lo) * 0.7), RISER_DARK, 0.2);
+        contactStrip(p(-1), p(1), away, up, Math.min(0.55, run * 0.9), TREAD_DARK, 0.2);
+        contactStrip(p(-1), p(1), up, away, Math.abs(hi - lo) * 0.9, RISER_DARK, 0.2);
       });
     }
     // The handrails, one down each side: a post every few treads and a rail along their tops.
