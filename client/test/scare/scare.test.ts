@@ -299,7 +299,8 @@ describe("the scare", () => {
     const canvas = s.made.filter((e) => e.tag === "canvas")[0]!;
     expect(canvas.streams.length).toBe(1);
     expect(stream).toBe(canvas.streams[0]);
-    expect(stream.fps).toBe(30);
+    // Made to send nothing on its own (0): the picture sends each frame itself, at most 30 a second.
+    expect(stream.fps).toBe(0);
     expect([canvas.width, canvas.height]).toEqual([1280, 720]);
     // The same stream while it is asked for.
     expect(s.scare.picture(true)).toBe(stream as never);
@@ -491,6 +492,43 @@ describe("the recordable picture after the finish", () => {
     const asked = stream.frames;
     scare.step(true);
     expect(stream.frames).toBe(asked);
+    scare.dispose();
+  });
+});
+
+describe("the recordable picture's rate", () => {
+  it("sends at most 30 frames a second however often it is drawn, an unchanged canvas at that rate too, and nothing unless asked", () => {
+    const score = makeScore({ sections: [{ name: "finish", anchor: "sting", cues: [{ at: 0, states: [{ black: true }], held: true }] }], calm: [] });
+    let ms = 0;
+    const { doc, made } = fakeDoc();
+    const { win } = fakeWin();
+    const game = new FakeEl("canvas");
+    game.width = 1280;
+    game.height = 720;
+    const frames = { count: 0, decoded: 0, width: 0, height: 0, failed: false, step: () => undefined, image: () => null, dispose: () => undefined };
+    const feed = { image: () => "the game's frame", width: 1280, height: 720, dispose: () => undefined };
+    const scare = createScare({ url: "u", doc: doc as never, win: win as never, score: () => score, calm: () => false, game: game as never, now: () => ms, frames: frames as never, makeFeed: () => feed as never });
+    scare.step(true);
+    scare.anchor("sting");
+    // Not asked: no canvas, nothing sent.
+    for (let k = 0; k < 10; k++) scare.step(true);
+    expect(made.filter((e) => e.tag === "canvas" && e.streams.length > 0)).toEqual([]);
+    scare.picture(true);
+    const stream = made.filter((e) => e.tag === "canvas").at(-1)!.streams[0]!;
+    // 124 draws a second, for a second, of a canvas that does not change (the held black): 30 sent.
+    const from = ms;
+    for (let k = 0; k < 124; k++) {
+      ms = from + (k * 1000) / 124;
+      scare.step(true);
+    }
+    expect(stream.frames).toBe(30);
+    // And on at that rate for a second more.
+    for (let k = 124; k < 248; k++) {
+      ms = from + (k * 1000) / 124;
+      scare.step(true);
+    }
+    expect(stream.frames).toBe(60);
+    scare.picture(false);
     scare.dispose();
   });
 });
