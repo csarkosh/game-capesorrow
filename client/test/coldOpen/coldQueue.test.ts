@@ -9,11 +9,12 @@ const names = COLD_RENDERS.map(renderName);
 const at = (name: string): number => names.indexOf(name);
 
 describe("the scene's render queue", () => {
-  it("holds every sound of the scene once, every motif variant the scene plays once, and the title card's fall last", () => {
+  it("holds every sound of the scene once, every motif variant the scene plays once, and the title card's music last", () => {
     expect(names.filter((n) => n.startsWith("scene:")).sort()).toEqual(COLD_JOBS.map((j) => `scene:${j}`).sort());
     expect(names.filter((n) => n.startsWith("motif:"))).toEqual(MOTIF_PLAYED.map((v) => `motif:${v}`));
     expect(new Set(names).size).toBe(names.length);
-    expect(names.at(-1)).toBe("fall");
+    expect(names.at(-1)).toBe("card");
+    expect(names).not.toContain("fall");
   });
 
   it("puts what the walk needs first first: the echo, the steps, the settled breath, the gutter, then the omen's creak and the omen", () => {
@@ -29,7 +30,7 @@ describe("the scene's render queue", () => {
     expect(at("scene:creak4")).toBeLessThan(at("motif:a3"));
     expect(at("scene:creak5")).toBeLessThan(at("motif:a4"));
     expect(at("scene:hit")).toBeLessThan(at("motif:catch"));
-    expect(at("motif:catch")).toBeLessThan(at("fall"));
+    expect(at("motif:catch")).toBeLessThan(at("card"));
     // The blast held after the finish's own layers.
     expect(at("scene:shriek")).toBeLessThan(at("scene:blast"));
   });
@@ -39,7 +40,7 @@ describe("the scene's render queue", () => {
     const ran: string[] = [];
     const queue = createRenderQueue({
       ready: () => ready,
-      // The scene's sounds absent, as on a bus that is not the scene's: only the motif's and the fall's do work.
+      // The scene's sounds absent, as on a bus that is not the scene's: only the motif's and the card's music do work.
       run: (r: ColdRender) => {
         if (r.kind === "scene") return false;
         ran.push(renderName(r));
@@ -54,7 +55,7 @@ describe("the scene's render queue", () => {
       const r = queue.step();
       frames.push(r === null ? null : renderName(r));
     }
-    expect(frames).toEqual([...MOTIF_PLAYED.map((v) => `motif:${v}`), "fall", null, null, null, null]);
+    expect(frames).toEqual([...MOTIF_PLAYED.map((v) => `motif:${v}`), "card", null, null, null, null]);
     expect(ran.length).toBe(8);
     expect(queue.done()).toBe(true);
   });
@@ -79,5 +80,20 @@ describe("the scene's render queue: the scare's sounds", () => {
     // finish and the blast held.
     expect(names.filter((n) => n.startsWith("scene:")).length).toBe(14 + 3 + 4 + 1);
     expect(COLD_RENDERS.length).toBe(14 + 3 + 4 + 1 + 7 + 1);
+  });
+
+  it("stays on a job rendered in slices, a slice a frame, until it is done, and nothing of the scene waits on it", () => {
+    let slices = 0;
+    const list: ColdRender[] = [{ kind: "motif", variant: "catch" }, { kind: "card" }];
+    const queue = createRenderQueue({ ready: () => true, run: (r) => (r.kind === "card" ? (++slices < 4 ? "again" : true) : true) }, list);
+    const frames: (string | null)[] = [];
+    for (let i = 0; i < 7; i++) {
+      const r = queue.step();
+      frames.push(r === null ? null : renderName(r));
+    }
+    // One slice a frame: the card's music the last four frames of it, and the queue done once it says so.
+    expect(frames).toEqual(["motif:catch", "card", "card", "card", "card", null, null]);
+    expect(slices).toBe(4);
+    expect(queue.done()).toBe(true);
   });
 });

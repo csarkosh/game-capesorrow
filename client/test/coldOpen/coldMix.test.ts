@@ -10,9 +10,9 @@ import { STEP_VARIANTS } from "../../src/game/coldOpen/sound/steps.js";
 describe("the scene's mix", () => {
   it("holds what it is set to within sane bounds: every time a small positive least, every level a range, every rate and frequency their own", () => {
     const live: ColdMix = { ...COLD_MIX };
-    const set = setMix(live, { breathFade: 0, hold: -1, cut: -0.5, lullFade: 0, creakCut: -2, fallFade: 0, fallAfter: -3, creakAfterOmen: -1, lullDrop: -1000, steps: 200, breathPace: 0, creakDarkHz: 1e6, creakOpenHz: 1, strideWalk: 0, gutterNear: 50, gutterGone: 10, breathSprint: Number.POSITIVE_INFINITY } as never);
+    const set = setMix(live, { breathFade: 0, hold: -1, cut: -0.5, lullFade: 0, creakCut: -2, creakAfterOmen: -1, lullDrop: -1000, steps: 200, breathPace: 0, creakDarkHz: 1e6, creakOpenHz: 1, strideWalk: 0, gutterNear: 50, gutterGone: 10, breathSprint: Number.POSITIVE_INFINITY } as never);
     expect(set).not.toContain("breathSprint");
-    for (const key of ["breathFade", "hold", "cut", "lullFade", "creakCut", "fallFade", "fallAfter", "creakAfterOmen"] as const) expect(live[key], key).toBeGreaterThan(0);
+    for (const key of ["breathFade", "hold", "cut", "lullFade", "creakCut", "creakAfterOmen"] as const) expect(live[key], key).toBeGreaterThan(0);
     expect(live.lullDrop).toBeGreaterThanOrEqual(-60);
     expect(live.steps).toBeLessThanOrEqual(12);
     expect(live.breathPace).toBeGreaterThan(0.4);
@@ -29,11 +29,16 @@ describe("the scene's mix", () => {
     expect(Number.isFinite(strideOf(6, live))).toBe(true);
   });
 
-  it("says the motif is the reference: its numbers are cuts only, the player never raising it over its own level", () => {
+  it("says the motif is the reference: its numbers are cuts only, the player never raising it over its own level; the card's music a cut only too", () => {
     const live: ColdMix = { ...COLD_MIX };
-    setMix(live, { motifA4: 6, motifFall: -3 });
+    setMix(live, { motifA4: 6, motifCatch: -3, card: 4 });
     expect(live.motifA4).toBe(0);
-    expect(live.motifFall).toBe(-3);
+    expect(live.motifCatch).toBe(-3);
+    expect(live.card).toBe(0);
+    setMix(live, { card: -6 });
+    expect(live.card).toBe(-6);
+    // No fall under the card any more: the card's music has its place.
+    for (const gone of ["motifFall", "fallAfter", "fallFade"]) expect(gone in COLD_MIX, gone).toBe(false);
   });
 
   it("starts from the mock's levels", () => {
@@ -42,7 +47,8 @@ describe("the scene's mix", () => {
     expect("riser" in COLD_MIX).toBe(false);
     expect([COLD_MIX.creak160, COLD_MIX.creak110, COLD_MIX.creak80, COLD_MIX.creak60]).toEqual([-5.7, -5.2, -3.6, -1.2]);
     // The motif at the levels motifCues has always played it: its variants' own.
-    for (const key of ["motifOmen", "motifA0", "motifA1", "motifA2", "motifA3", "motifA4", "motifCatch", "motifFall"] as const) expect(COLD_MIX[key], key).toBe(0);
+    for (const key of ["motifOmen", "motifA0", "motifA1", "motifA2", "motifA3", "motifA4", "motifCatch"] as const) expect(COLD_MIX[key], key).toBe(0);
+    expect(COLD_MIX.card).toBe(0);
     expect(Object.isFrozen(COLD_MIX)).toBe(true);
     for (const [k, v] of Object.entries(COLD_MIX)) expect(Number.isFinite(v), k).toBe(true);
   });

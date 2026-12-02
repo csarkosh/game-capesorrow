@@ -39,7 +39,7 @@
  *   nothing is made or kept otherwise. Null where there is no scare. Read it after the scare, not during it: a read copies all 300
  *   entries on the page's main thread (about half a second on a slow machine, measured), which stalls the scene it is measuring.
  * - `audio()`: everything the page sends to its output, as a `MediaStream` for a recording made in the page (`coldPageAudio.ts`'s
- *   `stream`: the session's bus after its master, and the title card's fall): made on the first call, the same stream after, kept for the
+ *   `stream`: the session's bus after its master, and the title card's music): made on the first call, the same stream after, kept for the
  *   page's life; null before the bus is unlocked.
  */
 import type { ScareReadout } from "../scare/scare.js";

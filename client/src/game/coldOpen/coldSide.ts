@@ -10,18 +10,18 @@
  * - **The scene's sound** (`coldSound.ts`, worn by the cold open's bus, `coldBus.ts`) is started at the first frame, and the bus unlocked then by the
  *   side itself: the Play click that took the mouse came before the session's bus was made, and the engine unlocks it only at a click in
  *   the session, which a player who walks with the keys may never make. The gutter is placed by the bar (`gutterPlace`), the page's own
- *   audio opened (`coldPageAudio.ts`, the title card's fall), and each frame the sound is fed the player's place, facing, footing and
+ *   audio opened (`coldPageAudio.ts`, the title card's music), and each frame the sound is fed the player's place, facing, footing and
  *   whether the scene is played.
  * - **Every buffer the scene plays** is rendered while the scene loads, one job a frame from the first frame, from the one render queue
- *   (`coldQueue.ts`: the scene's sounds, the motif's variants and the fall, what is needed first first), so that playing one costs
+ *   (`coldQueue.ts`: the scene's sounds, the motif's variants and the card's music, what is needed first first), so that playing one costs
  *   nothing; nothing runs before the bus is unlocked.
  * - **The scare** (`coldScare.ts`, where the clip ships: `scene.scare`, called as the side is made, so its frames are decoded while the
  *   scene is young) is handed the scene's sounds (the tear and the crackle), its held gain (the roar's level), its duck and the game's
  *   canvas; it is told the lull as it begins (the build, and the swell under it where it plays its full variant), and each frame
  *   whether the scene is played (its clock stands still in pause, the layers keep their frame); the catch tells it the sting ahead and
  *   as it comes (the finish), and times its end from the finish's; it is let go as the session goes by any road, and at once where the
- *   scene ends for a party; the sting's beat says whether the finish plays (and whether calm), and its end is heard as the `black` beat
- *   (the fall is started on it).
+ *   scene ends for a party; the sting's beat says whether the finish plays (and whether calm) and when its section ends (the blast's fade
+ *   is timed from it), and its end is heard as the `black` beat.
  * - **A party** is never played in: on the first frame played once a lobby is there (an Invite from the pause screen; the host is shown the
  *   link while paused, so the end waits for play to resume) the scene ends with no catch, so the flag is not written.
  * - **The console's `coldstate` and `coldnext`** (a development build, or `?cmd=debug`) show the director's state and bring the next beat.
@@ -79,7 +79,7 @@ export type ColdScene = {
   light?: HomeLightKnob;
   /** Which look the scene was made with, for the measuring hook (absent: the built one). */
   look?: ColdSeenLook;
-  /** The page's own audio, which outlives the session: the title card's fall, and the measuring hook's stream. */
+  /** The page's own audio, which outlives the session: the title card's music, and the measuring hook's stream. */
   page?: ColdPageAudio | null;
   /** Where the gutter runs (the bar's downpipe), or null where the town has no bar. */
   gutter?: () => { x: number; z: number } | null;
@@ -166,7 +166,7 @@ export function createColdOpenSide(
     ready: () => sound === null || sound.coldUnlocked(),
     run: (r) => {
       if (r.kind === "scene") return sound?.coldPrepare(r.job) ?? false;
-      if (r.kind === "fall") return page?.prepareFall() ?? false;
+      if (r.kind === "card") return page?.prepareCard() ?? false;
       host.ambient.prepareMotif(r.variant);
       return true;
     },
@@ -345,7 +345,7 @@ export function createColdOpenSide(
     },
     dispose() {
       unhook();
-      // The catch first, so the scare's last word starts no fall and ends no scene; the scare before the scene's sound ends, so a duck it
+      // The catch first, so the scare's last word ends no scene; the scare before the scene's sound ends, so a duck it
       // holds is given back.
       caught.dispose();
       scare?.dispose();

@@ -5,7 +5,7 @@
  * home (`coldWorld.ts`), and its own half of a session (`coldSide.ts`), which has none of the detective's things and runs the scene: the
  * director (`director.ts`) on the town as it reads it (`coldTown.ts`) and told where home is (`home.ts`), the beats heard by the motif's cues and
  * the scene's own sounds' (`coldCues.ts`, `coldSound.ts`, with the motif at the scene's mix, `coldMix.ts`), the gutter at the bar's
- * downpipe, the page's own audio for the title card's fall (`coldPageAudio.ts`), and the catch, with the scare over the lull and the sting
+ * downpipe, the page's own audio for the title card's music (`coldPageAudio.ts`), and the catch, with the scare over the lull and the sting
  * where the page hands a way to make it (`coldScare.ts`'s `makeColdScare`, called as each session's side starts, so the clip is fetched
  * and decoded only then). Its sound is its own bus (`coldBus.ts`):
  * the game's own sounds with the scene's beside them, made only by this game, and built only when its side starts them.

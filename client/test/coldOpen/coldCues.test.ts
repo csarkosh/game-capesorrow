@@ -65,7 +65,6 @@ describe("the motif's cues", () => {
     expect(calls).toEqual(["play omen 0.5", "play a0 0.25", `cut ${LULL_FADE}`, "play catch 1", `cut ${COLD_MIX.silenceEdge} in ${CATCH_SWELL_MS / 1000}`]);
     expect(motifLevel(COLD_MIX, "omen")).toBe(dbGain(COLD_MIX.motifOmen));
     expect(motifLevel({ ...COLD_MIX, motifA2: -6 }, "a2")).toBeCloseTo(0.501, 3);
-    expect(motifLevel(COLD_MIX, "fall")).toBe(dbGain(COLD_MIX.motifFall));
     // The catch's chord at its own level in the swell, under the motif's.
     expect(motifLevel(COLD_MIX, "catch")).toBeCloseTo(dbGain(COLD_MIX.motifCatch + COLD_MIX.chord), 12);
   });

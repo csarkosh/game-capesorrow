@@ -182,8 +182,6 @@ export const COLD_MIX = Object.freeze({
   motifA3: 0,
   motifA4: 0,
   motifCatch: 0,
-  /** The fall under the title card: its own soft level, as the mock played it. */
-  motifFall: 0,
 
   // ---- The world's beds in the scene: the engine's rain and wind, levelled by the title's weather (rain 0.45), against the scene's
   // rain (`COLD_RAIN`). Heard against the picture, the hiss was too loud for the rain seen.
@@ -200,9 +198,11 @@ export const COLD_MIX = Object.freeze({
   cut: 0.03,
   /** The time constant the loops are held down by when the scene is paused, and come back by (s): 99 % within 100 ms. */
   hold: 0.02,
-  /** The fall: this long after the cut to black (s), and how long it takes to go if the card goes before it ends. */
-  fallAfter: 1,
-  fallFade: 0.5,
+  /**
+   * **The title card's music** (`sound/strings.ts`, on the page's own audio: `coldPageAudio.ts`), a cut only (dB of its samples: its first
+   * second -12.5 dBFS RMS at full volume, 1 to 4 s -12.5, the measured target's -12.3 and -12.8).
+   */
+  card: 0,
 });
 
 export type ColdMix = { -readonly [K in keyof typeof COLD_MIX]: number };
@@ -260,7 +260,7 @@ export function bearingPan(dx: number, dz: number, yaw: number): number {
 }
 
 const MOTIF_KEYS: Readonly<Record<MotifVariant, keyof ColdMix>> = {
-  omen: "motifOmen", a0: "motifA0", a1: "motifA1", a2: "motifA2", a3: "motifA3", a4: "motifA4", catch: "motifCatch", fall: "motifFall",
+  omen: "motifOmen", a0: "motifA0", a1: "motifA1", a2: "motifA2", a3: "motifA3", a4: "motifA4", catch: "motifCatch",
 };
 
 /** The level (0 to 1) a motif variant is played at in the mix: the catch's chord at `chord` under its own. */
@@ -368,9 +368,9 @@ const BOUNDS: Readonly<Record<keyof ColdMix, Bound>> = {
   swellFrom: [0, 60], swellIn: TIME, swellFloor: LEVEL, swellPeak: LEVEL, crackle: LEVEL, roar: CUT_ONLY, finishDrive: [-24, 24], calmDrop: CUT_ONLY, duck: CUT_ONLY,
   duckEdge: TIME, roarEdge: TIME, hitUnderRoar: CUT_ONLY, burst: CUT_ONLY, swellCurve: [1, 4],
   silence: SILENCE, silenceEdge: [LEAST_TIME, 0.05], zip: LEVEL, crack: INTO_SHAPER, air: INTO_SHAPER, shriek: INTO_SHAPER, roarIn: INTO_SHAPER, blast: INTO_SHAPER,
-  motifOmen: CUT_ONLY, motifA0: CUT_ONLY, motifA1: CUT_ONLY, motifA2: CUT_ONLY, motifA3: CUT_ONLY, motifA4: CUT_ONLY, motifCatch: CUT_ONLY, motifFall: CUT_ONLY,
+  motifOmen: CUT_ONLY, motifA0: CUT_ONLY, motifA1: CUT_ONLY, motifA2: CUT_ONLY, motifA3: CUT_ONLY, motifA4: CUT_ONLY, motifCatch: CUT_ONLY, card: CUT_ONLY,
   worldShare: [0.01, 1], worldLowpassHz: HZ,
-  lullDrop: LEVEL, lullFade: TIME, cut: TIME, hold: TIME, fallAfter: TIME, fallFade: TIME,
+  lullDrop: LEVEL, lullFade: TIME, cut: TIME, hold: TIME,
 };
 
 /** Least distance between the gutter's full and its silence (m), so its fade never divides by nothing. */

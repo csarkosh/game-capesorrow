@@ -1,15 +1,24 @@
 import { DEFAULT_VOLUME } from "@csarkosh/engine/game/ambientAudio";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createColdPageAudio } from "../../src/game/coldOpen/coldPageAudio.js";
+import { CARD_OUT_S, STOP_S, createColdPageAudio } from "../../src/game/coldOpen/coldPageAudio.js";
+import { STRINGS_LENGTH } from "../../src/game/coldOpen/sound/strings.js";
+import { CARD_MS } from "../../src/game/coldOpen/titleCard.js";
 import { reaches } from "../car/fakeAudio.js";
 import { SceneContext, sceneHost, type SceneNode } from "./sceneAudio.js";
 
 /**
- * The scene's audio that outlives its session: the motif's fall under the title card, on the page's own context (the session's bus goes
- * with the session), and the measuring hook's stream of everything heard.
+ * The scene's audio that outlives its session: the title card's music, on the page's own context (the session's bus goes with the
+ * session), and the measuring hook's stream of everything heard.
  */
 
-const tiny = (rate: number) => ({ left: new Float32Array(rate * 2).fill(0.1), right: new Float32Array(rate * 2).fill(0.1), sampleRate: rate });
+/** A stand-in for the strings: two seconds of a steady level, rendered in three slices. */
+const tiny = (rate: number) => {
+  let steps = 0;
+  return {
+    step: () => ++steps >= 3,
+    result: () => ({ left: new Float32Array(rate * 2).fill(0.1), right: new Float32Array(rate * 2).fill(0.1), sampleRate: rate }),
+  };
+};
 
 function page(muted = false) {
   const made: SceneContext[] = [];
@@ -27,39 +36,53 @@ function page(muted = false) {
   return { audio, made, ctx: () => made.at(-1)!, setMute: (on: boolean) => ((mute = on), audio.setMuted(on)) };
 }
 
-const fallSource = (ctx: SceneContext): SceneNode | undefined => ctx.nodesOf("source")[0];
+/** Renders the music whole, as the queue does a slice a frame. */
+const prepare = (audio: ReturnType<typeof page>["audio"]): void => {
+  while (audio.prepareCard() === "again");
+};
+const musicSource = (ctx: SceneContext): SceneNode | undefined => ctx.nodesOf("source")[0];
 
-describe("the title card's fall", () => {
+describe("the title card's music", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("is made on the page's own context, once, at the scene's unlock; nothing before", () => {
+  it("is the strings, the card's 6.3 s and its half second to silence long", () => {
+    expect(STRINGS_LENGTH).toBeCloseTo(CARD_MS / 1000 + CARD_OUT_S, 12);
+    expect(CARD_OUT_S).toBe(0.5);
+  });
+
+  it("is rendered on the page's own context, once, from the scene's unlock, a slice a call; nothing before", () => {
     const { audio, made } = page();
-    expect(audio.prepareFall()).toBe(false);
-    audio.playFall(1, 1, 0.5);
+    expect(audio.prepareCard()).toBe(false);
+    audio.playCard();
     expect(made).toEqual([]);
     audio.open();
     audio.open();
     expect(made.length).toBe(1);
-    expect(audio.prepareFall()).toBe(true);
-    expect(audio.prepareFall()).toBe(false);
+    expect(audio.prepareCard()).toBe("again");
+    expect(audio.prepareCard()).toBe("again");
+    expect(made[0]!.buffers).toEqual([]);
+    expect(audio.prepareCard()).toBe(true);
+    expect(audio.prepareCard()).toBe(false);
     expect(made[0]!.buffers.length).toBe(1);
     expect(made[0]!.buffers[0]!.sampleRate).toBe(8_000);
   });
 
-  it("plays once, about a second after black, at its level, under the page's volume and mute, whatever becomes of the session", () => {
+  it("starts at once on the card's first frame at its level, under the page's volume and mute, once", () => {
     const { audio, ctx, setMute } = page();
     audio.open();
-    audio.prepareFall();
+    prepare(audio);
     const c = ctx();
+    audio.cardAhead(0.8);
     c.now = 10;
-    audio.playFall(1, 0.8, 0.5);
-    audio.playFall(1, 0.8, 0.5);
+    audio.playCard();
+    audio.playCard();
     const sources = c.nodesOf("source");
     expect(sources.length).toBe(1);
-    expect(sources[0]!.startedAt).toBe(11);
+    expect(sources[0]!.startedAt).toBe(10);
+    expect(sources[0]!.startOffset).toBe(0);
     expect(reaches(sources[0]!, c.destination)).toBe(true);
     const level = [...sources[0]!.outputs][0]!;
-    expect(level.gain.target()).toBeCloseTo(0.8, 9);
+    expect(level.gain.target(10)).toBeCloseTo(0.8, 9);
     const out = c.nodesOf("gain").find((g) => g.outputs.has(c.destination))!;
     expect(out.gain.target()).toBeCloseTo(DEFAULT_VOLUME, 9);
     setMute(true);
@@ -68,7 +91,45 @@ describe("the title card's fall", () => {
     expect(out.gain.target()).toBeCloseTo(DEFAULT_VOLUME, 9);
   });
 
-  it("follows the page's mute while the fall is owed, reading it where the page keeps it", () => {
+  it("is scaled to silence over half a second from the card's cut, on the audio clock, and stopped there: nothing of it after", () => {
+    const { audio, ctx } = page();
+    audio.open();
+    prepare(audio);
+    const c = ctx();
+    audio.cardAhead(1);
+    c.now = 4;
+    audio.playCard();
+    const src = musicSource(c)!;
+    const gain = [...src.outputs][0]!.gain;
+    const cut = 4 + CARD_MS / 1000;
+    expect(gain.target(cut - 0.01)).toBe(1);
+    expect(gain.calls.filter((x) => x.kind === "set" || x.kind === "ramp").map((x) => [x.kind, x.at, x.value])).toEqual([["set", cut, 1], ["ramp", cut + 0.5, 0]]);
+    expect(src.stoppedAt).toBeCloseTo(cut + 0.5, 9);
+    // All of it written as it starts: a stalled page under the card moves none of it.
+    expect(gain.target(cut + 1)).toBe(0);
+  });
+
+  it("is taken away at once by every way out of the card, and only once", () => {
+    const { audio, ctx } = page();
+    audio.open();
+    prepare(audio);
+    const c = ctx();
+    audio.cardAhead(1);
+    c.now = 2;
+    audio.playCard();
+    c.now = 3;
+    audio.stopCard();
+    const src = musicSource(c)!;
+    const gain = [...src.outputs][0]!.gain;
+    expect(gain.target(3)).toBe(0);
+    expect(gain.calls.at(-1)!.constant! * 4.6).toBeLessThanOrEqual(STOP_S + 1e-12);
+    expect(src.stoppedAt).toBeCloseTo(3 + 2 * STOP_S, 9);
+    c.now = 4;
+    audio.stopCard();
+    expect(src.stoppedAt).toBeCloseTo(3 + 2 * STOP_S, 9);
+  });
+
+  it("follows the page's mute while it plays, reading it where the page keeps it", () => {
     let muted = false;
     const ticks: (() => void)[] = [];
     let stopped = 0;
@@ -88,9 +149,9 @@ describe("the title card's fall", () => {
       render: tiny,
     });
     audio.open();
-    audio.prepareFall();
+    while (audio.prepareCard() === "again");
     expect(ticks).toEqual([]);
-    audio.playFall(1, 1, 0.5);
+    audio.playCard();
     expect(ticks.length).toBe(1);
     const c = made[0]!;
     const out = c.nodesOf("gain").find((g) => g.outputs.has(c.destination))!;
@@ -100,7 +161,7 @@ describe("the title card's fall", () => {
     muted = false;
     ticks[0]!();
     expect(out.gain.target()).toBeCloseTo(DEFAULT_VOLUME, 9);
-    // Watched no longer once the fall has ended.
+    // Watched no longer once it has ended.
     c.nodesOf("source")[0]!.onended?.();
     expect(stopped).toBe(1);
   });
@@ -112,111 +173,87 @@ describe("the title card's fall", () => {
     expect(out.gain.target()).toBe(0);
   });
 
-  it("fades over half a second as the card goes, and never plays under the detective's play", () => {
+  it("is silent where it was not rendered by the card's beat: the card is never late for it", () => {
     const { audio, ctx } = page();
     audio.open();
-    audio.prepareFall();
-    const c = ctx();
-    c.now = 5;
-    audio.playFall(1, 1, 0.5);
-    c.now = 7;
-    audio.fadeFall();
-    const src = fallSource(c)!;
-    const level = [...src.outputs][0]!;
-    expect(level.gain.target(7)).toBe(1);
-    expect(level.gain.target(7.5)).toBe(0);
-    expect(src.stoppedAt).toBeCloseTo(7.5, 9);
-    // A card that goes before the fall begins: it never begins.
-    const early = page();
-    early.audio.open();
-    early.audio.prepareFall();
-    early.ctx().now = 5;
-    early.audio.playFall(1, 1, 0.5);
-    early.ctx().now = 5.2;
-    early.audio.fadeFall();
-    expect(fallSource(early.ctx())!.stoppedAt).toBeLessThanOrEqual(6);
-  });
-
-  it("is skipped where it was not rendered in time", () => {
-    const { audio, ctx } = page();
-    audio.open();
-    audio.playFall(1, 1, 0.5);
+    expect(audio.prepareCard()).toBe("again");
+    audio.cardAhead(1);
+    audio.playCard();
     expect(ctx().nodesOf("source")).toEqual([]);
     expect(ctx().buffers).toEqual([]);
   });
 
-  it("lets its context go once nothing of it is owed: at once without a fall, after the fall otherwise", () => {
+  it("lets its context go once nothing of it is owed: at once without the music, after it otherwise", () => {
     const { audio, ctx, made } = page();
     audio.open();
     audio.release();
     expect(ctx().closed).toBe(1);
     audio.open();
     expect(made.length).toBe(2);
-    audio.prepareFall();
-    audio.playFall(1, 1, 0.5);
+    prepare(audio);
+    audio.playCard();
     audio.release();
     expect(ctx().closed).toBe(0);
-    fallSource(ctx())!.onended?.();
+    musicSource(ctx())!.onended?.();
     expect(ctx().closed).toBe(1);
   });
 
-  it("plays a second scene's fall on a context kept for the page, and an old fall's end does not close what a new scene holds", () => {
+  it("plays a second scene's music on a context kept for the page, and an old one's end does not close what a new scene holds", () => {
     const { audio, ctx, made } = page();
     const session = sceneHost();
     audio.open();
-    audio.prepareFall();
+    prepare(audio);
     audio.stream(session.master as unknown as AudioNode);
-    audio.playFall(1, 1, 0.5);
-    fallSource(ctx())!.onended?.();
+    audio.playCard();
+    musicSource(ctx())!.onended?.();
     audio.release();
-    // The scene played again (coldopen): the same context, the fall again.
     audio.open();
     expect(made.length).toBe(1);
-    expect(audio.prepareFall()).toBe(false);
-    audio.playFall(1, 1, 0.5);
+    expect(audio.prepareCard()).toBe(false);
+    audio.playCard();
     expect(ctx().nodesOf("source").length).toBe(2);
-    // Without a stream: the first scene's fall still sounding as the second opens the same context.
     const other = page();
     other.audio.open();
-    other.audio.prepareFall();
-    other.audio.playFall(1, 1, 0.5);
+    prepare(other.audio);
+    other.audio.playCard();
     other.audio.release();
     other.audio.open();
-    fallSource(other.ctx())!.onended?.();
+    musicSource(other.ctx())!.onended?.();
     expect(other.ctx().closed).toBe(0);
     other.audio.release();
     expect(other.ctx().closed).toBe(1);
   });
 
-  it("is suspended while it waits with nothing owed, and runs again for the fall", () => {
+  it("is suspended while it waits with nothing owed, and runs again on the sting, ahead of the card", () => {
     const { audio, ctx } = page();
     audio.open();
     expect(ctx().state).toBe("running");
-    audio.prepareFall();
+    prepare(audio);
     expect(ctx().state).toBe("suspended");
-    audio.playFall(1, 1, 0.5);
+    audio.cardAhead(1);
     expect(ctx().state).toBe("running");
+    expect(ctx().resumed).toBe(1);
+    audio.playCard();
     expect(ctx().resumed).toBe(1);
     // With a stream taken it is never suspended: the recording runs through the wait.
     const taken = page();
     taken.audio.open();
     taken.audio.stream(sceneHost().master as unknown as AudioNode);
-    taken.audio.prepareFall();
+    prepare(taken.audio);
     expect(taken.ctx().state).toBe("running");
   });
 
-  it("asks on the next gesture where the browser will not let the waiting context run again for the fall", async () => {
+  it("asks on the next gesture where the browser will not let the waiting context run again for the card", async () => {
     const listeners = new Map<string, () => void>();
     vi.stubGlobal("addEventListener", (type: string, fn: () => void) => void listeners.set(type, fn));
     vi.stubGlobal("removeEventListener", (type: string) => void listeners.delete(type));
     const { audio, ctx } = page();
     audio.open();
-    audio.prepareFall();
+    prepare(audio);
     const c = ctx();
     expect(c.state).toBe("suspended");
-    // A resume outside a gesture that does not take.
     c.resume = () => Promise.reject(new Error("not allowed"));
-    audio.playFall(1, 1, 0.5);
+    audio.cardAhead(1);
     for (let i = 0; i < 6; i++) await Promise.resolve();
     expect([...listeners.keys()].sort()).toEqual(["keydown", "pointerdown", "touchend"]);
     c.resume = () => ((c.state = "running"), Promise.resolve());
@@ -252,7 +289,7 @@ describe("the title card's fall", () => {
 });
 
 describe("the measuring hook's stream", () => {
-  it("is null before the unlock, made once, the same stream after, and carries the session's master and the fall without changing what is heard", () => {
+  it("is null before the unlock, made once, the same stream after, and carries the session's master and the card's music without changing what is heard", () => {
     const { audio, ctx } = page();
     const session = sceneHost();
     expect(audio.stream(session.master as unknown as AudioNode)).toBeNull();
@@ -273,7 +310,7 @@ describe("the measuring hook's stream", () => {
     expect(into.length).toBe(1);
     expect(into[0]!.mediaStream).toBe(bridge[0]!.stream);
     expect(reaches(into[0]!, tap)).toBe(true);
-    // The fall, after the page's volume and mute, is in it too; and still reaches the speakers.
+    // The card's music, after the page's volume and mute, is in it too; and still reaches the speakers.
     const out = c.nodesOf("gain").find((g) => g.outputs.has(c.destination))!;
     expect(out.outputs.has(tap)).toBe(true);
     expect(reaches(into[0]!, c.destination)).toBe(false);

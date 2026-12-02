@@ -9,7 +9,7 @@ import { EMPTY_GAME } from "../../src/game.js";
 import { COLD_LOOK_NAMES, COLD_OPEN_COMMANDS, answerColdOpen, coldSkipAsked, sayColdOpen } from "../../src/game/coldOpen/coldOpenCommand.js";
 import { createHandOff, type HandOffOpening } from "../../src/game/coldOpen/handOff.js";
 import { SEEN_NAME, createSeenFlag, seenKey } from "../../src/game/coldOpen/seenFlag.js";
-import { CARD_FADE_MS, CARD_STYLE, createTitleCard, type TitleCard } from "../../src/game/coldOpen/titleCard.js";
+import { CARD_BLACK_MS, CARD_MS, CARD_STYLE, createTitleCard, type TitleCard } from "../../src/game/coldOpen/titleCard.js";
 import { LANDING_STYLE } from "../../src/game/landing.js";
 import { CLICK_TO_BEGIN, COLD_OPEN_BAD_LOOK, COLD_OPEN_DEV_ONLY, COLD_OPEN_NOT_IN_PARTY, COLD_SKIP_ON_ADDRESS, TITLE_LEAD, TITLE_NAME } from "../../src/game/words.js";
 
@@ -220,7 +220,7 @@ function fakeCard(log: string[]): TitleCard & { click(): void; asked: boolean } 
       card.asked = on;
       log.push(on ? "ask" : "unask");
     },
-    fadeOut: () => void log.push("fade"),
+    cut: () => void log.push("cut"),
     remove: () => void log.push("removed"),
     onClick: (fn: () => void) => {
       onClick = fn;
@@ -278,55 +278,94 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 6; i++) await Promise.resolve();
 };
 
+/** Timers by the clock: `advance(ms)` runs those due, in order. */
+function clockTimers() {
+  let now = 0;
+  const due: { at: number; fn: () => void; off: boolean }[] = [];
+  return {
+    later: (ms: number, fn: () => void) => {
+      const t = { at: now + ms, fn, off: false };
+      due.push(t);
+      return () => void (t.off = true);
+    },
+    advance(ms: number): void {
+      const until = now + ms;
+      for (;;) {
+        const next = due.filter((d) => !d.off && d.at <= until).sort((a, b) => a.at - b.at)[0];
+        if (next === undefined) break;
+        now = next.at;
+        next.off = true;
+        next.fn();
+      }
+      now = until;
+    },
+    pending: () => due.filter((d) => !d.off).map((d) => d.at - now),
+  };
+}
+
+/** The card's music, as the hand-off tells it, written down. */
+const fakeMusic = (log: string[]) => ({ play: () => void log.push("music"), stop: () => void log.push("music stop") });
+
 describe("the hand-off: black, the title card, then the detective's session", () => {
-  it("covers the session under the card, and lets the card go once the session is ready and the controls have the mouse", async () => {
+  it("is a card of a fixed length: up at once with its music, its title cut 6.3 s on, black 1.5 s, then the game cut to at once once ready and the controls have the mouse", async () => {
+    expect([CARD_MS, CARD_BLACK_MS]).toEqual([6300, 1500]);
     const log: string[] = [];
     const card = fakeCard(log);
     const pointer = fakePointer(true);
     const ended = vi.fn();
-    const handOff = createHandOff({ card, pointer, ended });
+    const time = clockTimers();
+    const handOff = createHandOff({ card, pointer, ended, music: fakeMusic(log), later: time.later });
     handOff.begin();
-    expect(log).toEqual(["card"]);
+    // The card and its music on the same first frame.
+    expect(log).toEqual(["card", "music"]);
     expect(handOff.live()).toBe(true);
     // The lock is still held across the swap: the card takes it so the old canvas's going does not lose it.
     expect(pointer.requests).toBe(1);
     expect(handOff.deferClipmap).toBe(false);
     const { handle, ready } = fakeHandle(log, () => true);
     handOff.launched(handle);
-    expect(log).toEqual(["card", "cover"]);
-    await settle();
-    // Nothing more until the session is ready.
-    expect(log).toEqual(["card", "cover"]);
     ready();
     await settle();
-    expect(log).toEqual(["card", "cover", "engage", "uncover", "fade"]);
+    // Ready long before: nothing until the card's time is up.
+    expect(log).toEqual(["card", "music", "cover"]);
+    time.advance(CARD_MS - 1);
+    expect(log).toEqual(["card", "music", "cover"]);
+    time.advance(1);
+    expect(log).toEqual(["card", "music", "cover", "cut"]);
+    time.advance(CARD_BLACK_MS - 1);
+    await settle();
+    expect(log).toEqual(["card", "music", "cover", "cut"]);
+    time.advance(1);
+    await settle();
+    // The cut to the game: the controls take the mouse, then at once the cover lifts and the card leaves the page, its music with it.
+    expect(log).toEqual(["card", "music", "cover", "cut", "engage", "music stop", "uncover", "removed"]);
     expect(card.asked).toBe(false);
-    expect(ended).not.toHaveBeenCalled();
+    expect(ended).toHaveBeenCalledTimes(1);
+    expect(handOff.live()).toBe(false);
   });
 
-  it("says the card is going as it fades off the live game, and again as it leaves by any road, so what plays under it goes with it", async () => {
+  it("holds the black, silent, where the game is not ready when its time is up, and cuts to it when it is", async () => {
     const log: string[] = [];
-    const going = vi.fn(() => void log.push("going"));
-    const handOff = createHandOff({ card: fakeCard(log), pointer: fakePointer(true), going });
+    const time = clockTimers();
+    const handOff = createHandOff({ card: fakeCard(log), pointer: fakePointer(true), music: fakeMusic(log), later: time.later });
     handOff.begin();
     const { handle, ready } = fakeHandle(log, () => true);
     handOff.launched(handle);
-    expect(going).not.toHaveBeenCalled();
+    time.advance(CARD_MS + CARD_BLACK_MS + 20_000);
+    await settle();
+    expect(log).toEqual(["card", "music", "cover", "cut"]);
+    expect(handOff.live()).toBe(true);
     ready();
     await settle();
-    expect(log.slice(-2)).toEqual(["going", "fade"]);
-    const left = vi.fn();
-    const early = createHandOff({ card: fakeCard([]), pointer: fakePointer(true), going: left });
-    early.begin();
-    early.end();
-    expect(left).toHaveBeenCalledTimes(1);
+    expect(log).toEqual(["card", "music", "cover", "cut", "engage", "music stop", "uncover", "removed"]);
   });
 
   it("never asks for a click as the session's controls take the lock from it", async () => {
     const log: string[] = [];
     const card = fakeCard(log);
     const pointer = fakePointer(true);
-    const handOff = createHandOff({ card, pointer });
+    const time = clockTimers();
+    const handOff = createHandOff({ card, pointer, later: time.later });
     handOff.begin();
     let ready!: () => void;
     handOff.launched({
@@ -339,18 +378,20 @@ describe("the hand-off: black, the title card, then the detective's session", ()
       },
     });
     ready();
+    time.advance(CARD_MS + CARD_BLACK_MS);
     await settle();
     await new Promise((resolve) => setTimeout(resolve, 60));
     await settle();
     expect(log).not.toContain("ask");
-    expect(log).toContain("fade");
+    expect(log).toContain("removed");
   });
 
-  it("asks for a click when the lock was lost, and begins on it", async () => {
+  it("asks for a click when the lock was lost, on the card and on the black after its title is cut, and the cut to the game waits for it", async () => {
     const log: string[] = [];
     const card = fakeCard(log);
     const pointer = fakePointer(true);
-    const handOff = createHandOff({ card, pointer });
+    const time = clockTimers();
+    const handOff = createHandOff({ card, pointer, later: time.later });
     handOff.begin();
     // Escape (or the swap) lets the lock go while the card is up.
     pointer.set(false);
@@ -359,21 +400,30 @@ describe("the hand-off: black, the title card, then the detective's session", ()
     const { handle, ready } = fakeHandle(log, () => lockedNow);
     handOff.launched(handle);
     ready();
-    await settle();
-    // Ready, but the controls could not take the mouse: the card stays, asking.
-    expect(log.includes("fade")).toBe(false);
+    time.advance(CARD_MS);
+    // The title cut, the line still there on the black.
+    expect(log.at(-1)).toBe("cut");
     expect(card.asked).toBe(true);
+    time.advance(CARD_BLACK_MS);
+    await settle();
+    // Due and ready, but the controls could not take the mouse: the black stays, asking.
+    expect(log.includes("removed")).toBe(false);
+    expect(card.asked).toBe(true);
+    time.advance(10_000);
+    await settle();
+    expect(log.includes("removed")).toBe(false);
     lockedNow = true;
     card.click();
     await settle();
-    expect(log.slice(-3)).toEqual(["engage", "uncover", "fade"]);
+    expect(log.slice(-3)).toEqual(["engage", "uncover", "removed"]);
   });
 
-  it("a click before the session is ready takes the mouse for the card, and the session begins at ready", async () => {
+  it("a click before the cut is due takes the mouse for the card, and the game is cut to when it is due", async () => {
     const log: string[] = [];
     const card = fakeCard(log);
     const pointer = fakePointer(false);
-    const handOff = createHandOff({ card, pointer });
+    const time = clockTimers();
+    const handOff = createHandOff({ card, pointer, later: time.later });
     handOff.begin();
     // The card asks for the lock as it goes up; a lock that was not held to move is refused, and only then is the click asked for.
     expect(card.asked).toBe(false);
@@ -381,27 +431,37 @@ describe("the hand-off: black, the title card, then the detective's session", ()
     expect(card.asked).toBe(true);
     const { handle, ready } = fakeHandle(log, () => true);
     handOff.launched(handle);
+    ready();
+    await settle();
     const before = pointer.requests;
     card.click();
     expect(pointer.requests).toBe(before + 1);
+    expect(log).not.toContain("engage");
     pointer.set(true);
     expect(card.asked).toBe(false);
-    ready();
+    time.advance(CARD_MS + CARD_BLACK_MS);
     await settle();
-    expect(log.slice(-3)).toEqual(["engage", "uncover", "fade"]);
+    expect(log.slice(-3)).toEqual(["engage", "uncover", "removed"]);
   });
 
-  it("goes at once when the start fails or the page is left, and is told once", () => {
+  it("goes at once by every way out, before or after the title's cut, its music stopped at once and its timers with it, and is told once", () => {
     for (const how of ["failed", "end", "connectPanel"] as const) {
-      const log: string[] = [];
-      const ended = vi.fn();
-      const handOff = createHandOff({ card: fakeCard(log), pointer: fakePointer(true), ended });
-      handOff.begin();
-      handOff[how]();
-      expect(handOff.live()).toBe(false);
-      expect(log.includes("removed")).toBe(true);
-      handOff.end();
-      expect(ended).toHaveBeenCalledTimes(1);
+      for (const at of [1000, CARD_MS + 200]) {
+        const log: string[] = [];
+        const ended = vi.fn();
+        const time = clockTimers();
+        const handOff = createHandOff({ card: fakeCard(log), pointer: fakePointer(true), ended, music: fakeMusic(log), later: time.later });
+        handOff.begin();
+        time.advance(at);
+        handOff[how]();
+        expect(handOff.live()).toBe(false);
+        expect(log.includes("removed")).toBe(true);
+        expect(log.filter((l) => l === "music stop")).toEqual(["music stop"]);
+        expect(time.pending()).toEqual([]);
+        handOff.end();
+        expect(ended).toHaveBeenCalledTimes(1);
+        expect(log.filter((l) => l === "music stop").length).toBe(1);
+      }
     }
   });
 });
@@ -410,6 +470,8 @@ describe("the hand-off: black, the title card, then the detective's session", ()
 function controller(opts: { party?: boolean; storage?: Storage | null; skip?: { on: boolean } } = {}) {
   const log: string[] = [];
   const timers = handTimers();
+  /** The card's own time (its length, its black). */
+  const cardTime = clockTimers();
   let hooks: ColdOpenHooks | null = null;
   const made: HandOffOpening[] = [];
   const pointers: ReturnType<typeof fakePointer>[] = [];
@@ -441,14 +503,14 @@ function controller(opts: { party?: boolean; storage?: Storage | null; skip?: { 
     handOff: (ended) => {
       const pointer = fakePointer(true);
       pointers.push(pointer);
-      const handOff = createHandOff({ card: fakeCard(log), pointer, ended });
+      const handOff = createHandOff({ card: fakeCard(log), pointer, ended, later: cardTime.later });
       made.push(handOff);
       return handOff;
     },
     restart: () => log.push("restart"),
     later: (fn) => void timers.later(0, fn),
   });
-  return { cold, log, timers, party, made, madeLooks: made_, pointers, bare, hooks: () => hooks as ColdOpenHooks };
+  return { cold, log, timers, cardTime, party, made, madeLooks: made_, pointers, bare, hooks: () => hooks as ColdOpenHooks };
 }
 
 describe("the getter's choice of game", () => {
@@ -501,7 +563,7 @@ describe("the getter's choice of game", () => {
 
 describe("the hand-off's order", () => {
   it("is the catch, then black, then the card, then the new session through the router, which gets the detective's game under the card", async () => {
-    const { cold, log, timers, hooks, made } = controller();
+    const { cold, log, timers, cardTime, hooks, made } = controller();
     cold.played();
     expect(cold.game()).toBe("cold");
     const catchTimers = handTimers();
@@ -543,7 +605,11 @@ describe("the hand-off's order", () => {
     });
     ready();
     await settle();
-    expect(log).toEqual(["seen", "hold", "dark", "sting", "card", "restart", "cover", "engage", "uncover", "fade"]);
+    // The card's title stands its 6.3 s and the black its 1.5 s; then the game, cut to.
+    expect(log).toEqual(["seen", "hold", "dark", "sting", "card", "restart", "cover"]);
+    cardTime.advance(CARD_MS + CARD_BLACK_MS);
+    await settle();
+    expect(log).toEqual(["seen", "hold", "dark", "sting", "card", "restart", "cover", "cut", "engage", "uncover", "removed"]);
   });
 
   it("ends once, whatever calls it again", () => {
@@ -844,11 +910,15 @@ describe("no interface in the scene: the corner buttons are hidden for the cold 
     opening?.launched({ ready: new Promise<void>((resolve) => (ready = resolve)), cover: () => () => undefined, engage: () => Promise.resolve(true) });
     ready();
     await settle();
-    // The card is fading off the live game: it leaves the page once its fade is done.
+    // Ready: the card stands its time, then the game is cut to and the card leaves the page.
     expect(c.bare.on).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, CARD_FADE_MS + 100));
+    c.cardTime.advance(CARD_MS + CARD_BLACK_MS - 1);
+    await settle();
+    expect(c.bare.on).toBe(true);
+    c.cardTime.advance(1);
+    await settle();
     expect(c.bare.on).toBe(false);
-  }, 5000);
+  });
 
   it("goes on each way out: the title page, a turned-away visitor, a start that failed, the panel, another session's start, and coldopen", () => {
     const ways: [string, (c: ReturnType<typeof running>) => void][] = [
@@ -1086,7 +1156,7 @@ describe("the console's coldopen", () => {
 describe("the title card", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("is black, over everything, with the title in its two parts, and asks for a click only when told", () => {
+  it("is black, over everything, at full at once, with the title in its two parts, cut from it at once, and asks for a click only when told", () => {
     const doc = installStandInDom();
     const card = createTitleCard(asHtml(doc.body), doc as unknown as Document);
     expect(doc.body.children.includes(card.root as never)).toBe(false);
@@ -1102,9 +1172,15 @@ describe("the title card", () => {
     expect(root.textContent).toContain(CLICK_TO_BEGIN);
     card.askClick(false);
     expect(root.textContent).not.toContain(CLICK_TO_BEGIN);
-    card.fadeOut();
-    expect(root.style.opacity).toBe("0");
-    expect(root.style.transition).toContain(`${CARD_FADE_MS}ms`);
+    // Up at once, at full: no fade in.
+    expect(root.style.transition).toBe("none");
+    // Its title cut at once, the black kept, no fade.
+    const h1 = (card.root as unknown as { descendants(): { tag?: string; tagName?: string; style: Record<string, string> }[] }).descendants().find((el) => (el.tag ?? el.tagName ?? "").toLowerCase() === "h1")!;
+    expect(h1.style.visibility).toBe("visible");
+    card.cut();
+    expect(h1.style.visibility).toBe("hidden");
+    expect(root.style.opacity).toBe("1");
+    expect(root.style.transition).toBe("none");
     card.remove();
     expect(doc.body.children.includes(card.root as never)).toBe(false);
   });
@@ -1119,9 +1195,10 @@ describe("the title card", () => {
     expect(line?.style.opacity).toBe("1");
     card.askClick(false);
     expect(line?.style.opacity).toBe("0");
+    // On the black after the title's cut, the line as it was.
     card.askClick(true);
-    card.fadeOut();
-    expect(line?.style.opacity).toBe("0");
+    card.cut();
+    expect(line?.style.opacity).toBe("1");
   });
 
   it("says its words from the words module", () => {

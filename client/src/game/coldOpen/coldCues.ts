@@ -17,9 +17,9 @@
  * level for it (`COLD_MIX`'s `motif*`) where the scene gives one.
  *
  * **The scene's own sounds' cues** (`coldSoundCues`): every beat to the scene's sound (`coldSound.ts`), and on the sting the world taken
- * out with the black (the bus's `fadeWorld`, over the mix's `cut`; the hit is on the master, which it does not take) and the motif's fall
- * started under the title card a second on (`coldPageAudio.ts`: the page's own audio, which outlives the session): a second after the
- * sting, or, where the scare's finish plays (`coldScare.ts`), a second after its end (the `black` beat), so the fall never comes over it.
+ * out with the black (the bus's `fadeWorld`, over the mix's `cut`; the hit is on the master, which it does not take) and the title card's
+ * music made ready on the page's own audio (`coldPageAudio.ts`, which outlives the session): its context run again ahead of the card's
+ * beat, at the mix's `card` level. The music itself starts on the card's first frame (`handOff.ts`).
  */
 import type { AmbientAudio } from "@csarkosh/engine/game/ambientAudio";
 import { CATCH_SWELL_MS } from "./coldCatch.js";
@@ -83,20 +83,16 @@ export function motifCues(
   };
 }
 
-/** The scene's own sounds' cues on the session's bus, and the fall on the page's audio; nothing where the bus does not wear them. */
+/** The scene's own sounds' cues on the session's bus, and the card's music made ready on the page's audio; nothing where the bus does not wear them. */
 export function coldSoundCues(ambient: Pick<AmbientAudio, "fadeWorld">, page: ColdPageAudio | null): ColdBeatListener {
   const sound = coldSoundOf(ambient);
   if (sound === null) return () => undefined;
-  const fall = (): void => {
-    const mix = sound.coldMix();
-    page?.playFall(mix.fallAfter, dbGain(mix.motifFall), mix.fallFade);
-  };
   return (beat) => {
     sound.coldBeat(beat);
-    if (beat.kind === "black") return fall();
     if (beat.kind !== "sting") return;
-    ambient.fadeWorld(sound.coldMix().cut);
-    // Under the scare's finish the fall waits for its end (the black); with none it is timed from the sting, as the black is.
-    if (beat.finish !== true) fall();
+    const mix = sound.coldMix();
+    ambient.fadeWorld(mix.cut);
+    // The card's music: the page's context run again ahead of the card's beat, and its level as the scene's mix has it now.
+    page?.cardAhead(dbGain(mix.card));
   };
 }

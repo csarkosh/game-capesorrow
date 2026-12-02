@@ -1,26 +1,32 @@
 /**
  * The hand-off from the cold open to the detective: the opening (`Opening`, `pageGame.ts`) of the session the page starts after the scene's
- * end, which plays nothing but the title card over black (`titleCard.ts`).
+ * end, which plays nothing but the title card over black (`titleCard.ts`) and its music.
  *
- * - **`begin`**, at the scene's end, puts the card up and asks for the pointer's lock on it: a lock the old session's canvas holds moves to
- *   the card (a page that holds the lock may move it without a click), so the canvas going with its session does not lose it.
+ * - **`begin`**, at the scene's end, puts the card up at once, starts its music on that first frame (`music.play`: it is scaled to silence
+ *   from the card's cut on its own clock, `coldPageAudio.ts`), and asks for the pointer's lock on it: a lock the old session's canvas holds
+ *   moves to the card (a page that holds the lock may move it without a click), so the canvas going with its session does not lose it.
+ * - **The card's length is fixed**: its title is cut `CARD_MS` after its first frame, and the screen held black and silent from there for
+ *   `CARD_BLACK_MS` at the least.
  * - **`launched`** covers the new session under the card until it is ready.
- * - **At ready** the session's controls take the mouse (`engage`, which moves the lock from the card to the new canvas); the cover lifts and
- *   the card fades off the live game, and what plays under it is told it is going (`going`: the motif's fall, which fades with it).
- * - **A lost lock** (Escape, a refused move, a tab switch) puts "Click to begin" on the card. A click asks for the lock again, inside its
- *   gesture, for the card before ready, or straight for the session's controls after it.
+ * - **The cut to the game** comes once the black's time is up and the session is ready (the black held, silent, until it is): the
+ *   session's controls take the mouse (`engage`, which moves the lock from the card to the new canvas), and then, at once, the cover lifts
+ *   and the card leaves the page (`cutTo`: the one call a scene put between them would take the place of). No fade.
+ * - **A lost lock** (Escape, a refused move, a tab switch) puts "Click to begin" on the card, or on the black after its title is cut. A click
+ *   asks for the lock again, inside its gesture, for the card before the cut is due, or straight for the session's controls after it, and
+ *   the cut waits for it.
+ * - **Every way out** (the start failed, the page left, the panel) takes it all off the page at once, the music with it (`music.stop`).
  */
 import type { FilmFramesProbe } from "@csarkosh/engine/game/filmFrames";
 import { createLoadProgress } from "@csarkosh/engine/game/loadProgress";
 import type { Opening } from "@csarkosh/engine/game/pageGame";
 import { notPlaying } from "../opening/footage.js";
 import type { PointerHold } from "../opening/opening.js";
-import { CARD_FADE_MS, type TitleCard } from "./titleCard.js";
+import { CARD_BLACK_MS, CARD_MS, type TitleCard } from "./titleCard.js";
 
 export type HandOffOpening = Opening & {
   /** The new session's world is built at once, as under the game's opening: in slices it waits behind every other task of the load. */
   readonly deferClipmap: false;
-  /** The scene's end: the card is up, black, and takes the lock. */
+  /** The scene's end: the card is up, at full, its music on, and it takes the lock. */
   begin(): void;
   /** Ends it at once, leaving nothing of it on the page. */
   end(): void;
@@ -28,28 +34,46 @@ export type HandOffOpening = Opening & {
   live(): boolean;
 };
 
+/** The card's music, as the hand-off tells it. */
+export type CardMusic = {
+  /** On the card's first frame. */
+  play(): void;
+  /** On every way out: at once. */
+  stop(): void;
+};
+
 export type HandOffDeps = {
   card: TitleCard;
   pointer: PointerHold;
   /** Told once, as it ends by any road. */
   ended?: () => void;
-  /** Told as the card begins to go off the live game, and again as it leaves by any road: what plays under it goes with it (the fall). */
-  going?: () => void;
+  /** The card's music. */
+  music?: CardMusic;
   /** The film the cover reads; with none, one that does not play, so the covered load runs at full pace. */
   probe?: FilmFramesProbe;
-  /** Calls `fn` after `ms` (the card leaves the page once its fade is done). */
-  later?: (ms: number, fn: () => void) => void;
+  /** Calls `fn` after `ms`; returns what cancels it. */
+  later?: (ms: number, fn: () => void) => () => void;
 };
 
 type Launched = Parameters<Opening["launched"]>[0];
 
 export function createHandOff(deps: HandOffDeps): HandOffOpening {
   const { card, pointer } = deps;
+  const later =
+    deps.later ??
+    ((ms: number, fn: () => void) => {
+      const id = setTimeout(fn, ms);
+      return () => clearTimeout(id);
+    });
   const progress = createLoadProgress();
   let begun = false;
   let ended = false;
   let handle: Launched | null = null;
   let ready = false;
+  /** The black's time is up: the cut to the game is due. */
+  let due = false;
+  /** The session's controls are asking for the mouse: their answer decides. */
+  let engaging = false;
   let release: (() => void) | null = null;
   const unsubs: (() => void)[] = [];
 
@@ -63,11 +87,11 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
     }
   };
 
-  /** Out of the page, by any road. */
+  /** Out of the page at once, by any road, the music with it. */
   const finish = (): void => {
     if (ended) return;
     ended = true;
-    deps.going?.();
+    deps.music?.stop();
     for (const off of unsubs.splice(0)) off();
     if (pointer.held(card.root)) pointer.release(card.root);
     lift();
@@ -75,36 +99,36 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
     deps.ended?.();
   };
 
-  /** The session has the mouse: the cover lifts and the card fades off it, then leaves the page. */
-  let fading = false;
-  const letGo = (): void => {
-    if (ended || fading) return;
-    fading = true;
-    for (const off of unsubs.splice(0)) off();
-    lift();
-    deps.going?.();
-    card.fadeOut();
-    (deps.later ?? ((ms, fn) => void setTimeout(fn, ms)))(CARD_FADE_MS, finish);
-  };
+  /** The cut to the game: the cover lifted and the card gone, at once. */
+  const cutTo = finish;
 
-  /** The session's controls asked for the mouse: begun if they took it, else the card asks for a click. */
+  /** The session's controls asked for the mouse: the cut if they took it, else the click is asked for. */
   const engage = (h: Launched): void => {
+    engaging = true;
     void h.engage().then(
       (took) => {
-        if (ended || fading) return;
-        if (took) letGo();
+        engaging = false;
+        if (ended) return;
+        if (took) cutTo();
         else card.askClick(true);
       },
       () => {
-        if (!ended && !fading) card.askClick(true);
+        engaging = false;
+        if (!ended) card.askClick(true);
       },
     );
   };
 
+  /** The cut, where both its time is up and the session is ready. */
+  const go = (): void => {
+    if (ended || engaging || !due || !ready || handle === null) return;
+    engage(handle);
+  };
+
   const onClick = (): void => {
-    if (ended || fading) return;
-    // Inside the click's gesture: the lock for the card while the session builds, or the session's controls once it is ready.
-    if (ready && handle !== null) engage(handle);
+    if (ended || engaging) return;
+    // Inside the click's gesture: the lock for the card while the cut is not due, or the session's controls once it is.
+    if (due && ready && handle !== null) engage(handle);
     else pointer.request(card.root);
   };
 
@@ -115,13 +139,19 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
       if (begun || ended) return;
       begun = true;
       card.show();
+      deps.music?.play();
       unsubs.push(
         pointer.onChange(() => {
-          // After ready the session's controls are taking the lock from the card: their answer decides (a refusal asks for the click).
-          if (ended || fading || ready) return;
+          // While the session's controls take the lock from the card, their answer decides (a refusal asks for the click).
+          if (ended || engaging) return;
           card.askClick(!pointer.held(card.root));
         }),
         card.onClick(onClick),
+        later(CARD_MS, () => card.cut()),
+        later(CARD_MS + CARD_BLACK_MS, () => {
+          due = true;
+          go();
+        }),
       );
       pointer.request(card.root);
     },
@@ -137,7 +167,7 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
         () => {
           if (ended) return;
           ready = true;
-          engage(h);
+          go();
         },
         () => undefined,
       );

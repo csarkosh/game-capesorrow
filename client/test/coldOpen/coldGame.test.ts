@@ -723,9 +723,10 @@ function soundBus() {
   };
   const page = {
     open: fn("page.open"),
-    prepareFall: () => (log.push("page.prepareFall"), true),
-    playFall: (after: number, level: number, fade: number) => void log.push(`page.playFall ${after} ${level} ${fade}`),
-    fadeFall: fn("page.fadeFall"),
+    prepareCard: () => (log.push("page.prepareCard"), true),
+    cardAhead: (level: number) => void log.push(`page.cardAhead ${level}`),
+    playCard: fn("page.playCard"),
+    stopCard: fn("page.stopCard"),
     setMuted: fn("page.setMuted"),
     stream: (from: unknown) => (from === master ? ({ id: "heard" } as unknown as MediaStream) : null),
     release: fn("page.release"),
@@ -765,8 +766,8 @@ describe("the scene's sound in its session", () => {
     expect(log).toEqual([]);
     for (let i = 0; i < COLD_RENDERS.length + 3; i++) side.beforeSync(undefined as never, state(i), 1, 1 / 60);
     expect(log.slice(0, 4)).toEqual(["coldStart", "unlock", "page.open", "coldGutterAt 4 -2"]);
-    const jobs = log.filter((l) => l.startsWith("coldPrepare") || l.startsWith("prepareMotif") || l === "page.prepareFall");
-    expect(jobs).toEqual(COLD_RENDERS.map((r) => (r.kind === "scene" ? `coldPrepare ${r.job}` : r.kind === "motif" ? `prepareMotif ${r.variant}` : "page.prepareFall")));
+    const jobs = log.filter((l) => l.startsWith("coldPrepare") || l.startsWith("prepareMotif") || l === "page.prepareCard");
+    expect(jobs).toEqual(COLD_RENDERS.map((r) => (r.kind === "scene" ? `coldPrepare ${r.job}` : r.kind === "motif" ? `prepareMotif ${r.variant}` : "page.prepareCard")));
     expect(log.filter((l) => l === "coldStart" || l === "unlock").length).toBe(2);
     side.dispose();
     expect(log.slice(-2)).toEqual(["coldEnd", "page.release"]);
@@ -790,7 +791,7 @@ describe("the scene's sound in its session", () => {
     }
   });
 
-  it("on the sting: the scene's beat to its sound, the world out within the cut, and the fall a second after black at its level", () => {
+  it("on the sting: the scene's beat to its sound, the world out within the cut, and the card's music made ready at its level", () => {
     vi.useFakeTimers();
     const { ambient, page, log } = soundBus();
     const { host } = fakeHost();
@@ -804,8 +805,8 @@ describe("the scene's sound in its session", () => {
     }
     expect(log).toContain("coldBeat catch");
     vi.advanceTimersByTime(CATCH_STRIKE_MS);
-    const after = log.slice(log.indexOf("coldBeat catch") + 1).filter((l) => !l.startsWith("coldPrepare") && !l.startsWith("prepareMotif") && l !== "page.prepareFall");
-    expect(after).toEqual(["coldBeat sting", `fadeWorld ${COLD_MIX.cut}`, `page.playFall ${COLD_MIX.fallAfter} ${dbGain(COLD_MIX.motifFall)} ${COLD_MIX.fallFade}`]);
+    const after = log.slice(log.indexOf("coldBeat catch") + 1).filter((l) => !l.startsWith("coldPrepare") && !l.startsWith("prepareMotif") && l !== "page.prepareCard");
+    expect(after).toEqual(["coldBeat sting", `fadeWorld ${COLD_MIX.cut}`, `page.cardAhead ${dbGain(COLD_MIX.card)}`]);
     expect(log).not.toContain("thud");
     side.dispose();
   });

@@ -70,8 +70,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
   };
 
   /** What the title page shows of the shell as it stands now: a follower waits for the host, and Play says so while it loads. */
-  // The cold open's audio that outlives its session: the title card's fall, and a recording's stream (`coldPageAudio.ts`). It reads the
-  // page's mute where the shell keeps it, while the fall plays.
+  // The cold open's audio that outlives its session: the title card's music, and a recording's stream (`coldPageAudio.ts`). It reads the
+  // page's mute where the shell keeps it, while the music plays.
   const coldAudio = createColdPageAudio({ muted: () => readMuted(pageStorage()) });
   // The cold open: on a device's first Play, alone, the session is the cold open's; its end hands the page to the detective's.
   const cold = createColdOpen({
@@ -88,8 +88,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
         card: createTitleCard(document.body),
         pointer: domPointer(document),
         ended,
-        // The fall under the card goes with it: never under the detective's play.
-        going: () => coldAudio.fadeFall(),
+        // The card's music: on its first frame, scaled to silence from its cut on its own clock, and gone with it by every way out.
+        music: { play: () => coldAudio.playCard(), stop: () => coldAudio.stopCard() },
       }),
     restart: renderAgain,
     later: afterNextPaint,

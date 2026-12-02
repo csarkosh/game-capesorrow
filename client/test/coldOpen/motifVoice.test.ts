@@ -157,11 +157,10 @@ describe("the motif's instrument", () => {
     }
   });
 
-  it("grows louder with each appearance, the omen and the title card's fall the softest", () => {
+  it("grows louder with each appearance, the omen the softest", () => {
     const levels = APPEARANCES.map((_, i) => rms(render(`a${i}` as MotifVariant)));
     for (let i = 1; i < levels.length; i++) expect(levels[i]).toBeGreaterThan(levels[i - 1] as number);
     expect(rms(render("omen"))).toBeLessThan(levels[0] as number);
-    expect(peak(render("fall"))).toBeLessThan(peak(render("a0")));
     expect(peak(render("a4"))).toBeGreaterThan(peak(render("a0")) * 1.5);
   });
 

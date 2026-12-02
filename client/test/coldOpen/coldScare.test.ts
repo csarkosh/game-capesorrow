@@ -166,21 +166,21 @@ describe("the scene's sound with the finish", () => {
   function bus() {
     const log: string[] = [];
     const ambient = { coldStart: () => undefined, coldBeat: (b: ColdBeat) => void log.push(`coldBeat ${b.kind}`), coldMix: () => ({ ...COLD_MIX }), fadeWorld: (s: number) => void log.push(`fadeWorld ${s}`) };
-    const page = { playFall: (after: number, level: number, fade: number) => void log.push(`playFall ${after} ${level} ${fade}`) };
+    const page = { cardAhead: (level: number) => void log.push(`cardAhead ${level}`) };
     return { ambient, page, log };
   }
-  const fall = `playFall ${COLD_MIX.fallAfter} ${dbGain(COLD_MIX.motifFall)} ${COLD_MIX.fallFade}`;
+  const ahead = `cardAhead ${dbGain(COLD_MIX.card)}`;
 
-  it("takes the world out on the sting either way; the fall at the sting with no finish, at the finish's end (the black) with one", () => {
+  it("takes the world out on the sting either way, and makes the card's music ready then at the mix's level; nothing more on the black", () => {
     const plain = bus();
     coldSoundCues(plain.ambient as never, plain.page as never)({ kind: "sting" });
-    expect(plain.log).toEqual(["coldBeat sting", `fadeWorld ${COLD_MIX.cut}`, fall]);
+    expect(plain.log).toEqual(["coldBeat sting", `fadeWorld ${COLD_MIX.cut}`, ahead]);
     const b = bus();
     const cue = coldSoundCues(b.ambient as never, b.page as never);
-    cue({ kind: "sting", finish: true });
-    expect(b.log).toEqual(["coldBeat sting", `fadeWorld ${COLD_MIX.cut}`]);
+    cue({ kind: "sting", finish: true, end: 1.9 });
+    expect(b.log).toEqual(["coldBeat sting", `fadeWorld ${COLD_MIX.cut}`, ahead]);
     cue({ kind: "black" });
-    expect(b.log).toEqual(["coldBeat sting", `fadeWorld ${COLD_MIX.cut}`, "coldBeat black", fall]);
+    expect(b.log).toEqual(["coldBeat sting", `fadeWorld ${COLD_MIX.cut}`, ahead, "coldBeat black"]);
   });
 
   it("plays and cuts no motif on the black", () => {

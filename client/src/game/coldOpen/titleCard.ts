@@ -1,14 +1,17 @@
 /**
  * The title card after the cold open: black over the whole page, the game's title in the title page's type ("There’s something haunting
  * Port Ashford", its two parts as the title page sets them), and, while the mouse must be taken again, "Click to begin" under it. It stands
- * in the document's body, over the canvas, the HUD and the pause menu, from the scene's end until the detective's session is ready, and
- * fades out as that session begins.
+ * in the document's body, over the canvas, the HUD and the pause menu, from the scene's end: up at once at full (it slams on with its
+ * music), the title cut from it `CARD_MS` later (the black and the click line stay), and the whole of it cut away when the detective's
+ * game is cut to (`handOff.ts`): no fade either way.
  */
 import { TITLE_CREAM, TITLE_RED } from "../titleColours.js";
 import { CLICK_TO_BEGIN, TITLE_LEAD, TITLE_NAME } from "../words.js";
 
-/** How long the card takes to fade off the live game (ms). */
-export const CARD_FADE_MS = 1200;
+/** How long the title stands on the card from its first frame (ms); then it is cut to black. */
+export const CARD_MS = 6300;
+/** How long the screen is held black and silent after the title's cut before the detective's game is cut to, at the least (ms). */
+export const CARD_BLACK_MS = 1500;
 
 /**
  * The card's style: the title page's heading (`landing.ts`), on black. No font is fetched: the faces are the machine's own. On a phone the
@@ -46,12 +49,12 @@ export const CARD_STYLE = `
 
 export type TitleCard = {
   readonly root: HTMLElement;
-  /** Up at once, black, over everything. */
+  /** Up at once, at full, black, over everything, the title on it. */
   show(): void;
-  /** "Click to begin" under the title, or not. */
+  /** "Click to begin" under the title (or on the black after it), or not. */
   askClick(on: boolean): void;
-  /** Fades off the live game, letting clicks through to it. */
-  fadeOut(): void;
+  /** The title cut from it at once: black, the click line as it was. */
+  cut(): void;
   /** Out of the page. */
   remove(): void;
   /** Calls `fn` on a click on the card; returns what stops it. */
@@ -81,6 +84,7 @@ export function createTitleCard(container: HTMLElement, doc: Document = document
     show() {
       root.style.transition = "none";
       root.style.opacity = "1";
+      title.style.visibility = "visible";
       root.style.pointerEvents = "auto";
       if (!root.isConnected) container.append(root);
     },
@@ -89,13 +93,8 @@ export function createTitleCard(container: HTMLElement, doc: Document = document
       click.style.opacity = on ? "1" : "0";
       root.classList.toggle("asking", on);
     },
-    fadeOut() {
-      click.textContent = "";
-      click.style.opacity = "0";
-      root.classList.remove("asking");
-      root.style.pointerEvents = "none";
-      root.style.transition = `opacity ${CARD_FADE_MS}ms ease`;
-      root.style.opacity = "0";
+    cut() {
+      title.style.visibility = "hidden";
     },
     remove() {
       root.remove();

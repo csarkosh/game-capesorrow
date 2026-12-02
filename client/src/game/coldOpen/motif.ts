@@ -63,14 +63,12 @@ export const APPEARANCES: readonly Appearance[] = [
 
 /** The omen on the walk, before anything is seen: the first appearance's phrase, very soft. */
 export const OMEN: Appearance = { transpose: 0, level: 0.16, pause: 3 };
-/** The fall alone under the title card after the death, very soft. */
-export const TITLE_FALL_LEVEL = 0.15;
 /** The catch: the rise's top chord alone at the last appearance's height, at full, struck sooner and held for the sting to cut. */
 export const CATCH_LEVEL = 1;
 const CATCH_SHAPE = { swell: 0.3, hold: 2.4, release: 1.2 };
 
-export type MotifVariant = "omen" | "a0" | "a1" | "a2" | "a3" | "a4" | "fall" | "catch";
-export const MOTIF_VARIANTS: readonly MotifVariant[] = ["omen", "a0", "a1", "a2", "a3", "a4", "fall", "catch"];
+export type MotifVariant = "omen" | "a0" | "a1" | "a2" | "a3" | "a4" | "catch";
+export const MOTIF_VARIANTS: readonly MotifVariant[] = ["omen", "a0", "a1", "a2", "a3", "a4", "catch"];
 
 /** A variant laid out in time: its chords (transposed, at their times in the phrase), its level and where its halves fall. */
 export type MotifScore = {
@@ -116,10 +114,6 @@ export function motifScore(variant: MotifVariant): MotifScore {
   switch (variant) {
     case "omen":
       return phrase(variant, OMEN);
-    case "fall": {
-      const chords = FALL.map((c) => moved(c, "fall", 0, 0));
-      return { variant, chords, level: TITLE_FALL_LEVEL, transpose: 0, pause: null, riseEnd: 0, fallStart: 0, end: Math.max(...chords.map(chordEnd)) };
-    }
     case "catch": {
       const last = APPEARANCES[APPEARANCES.length - 1] as Appearance;
       const top = { ...(RISE[RISE.length - 1] as MotifChord), ...CATCH_SHAPE, at: 0 };

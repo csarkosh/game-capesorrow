@@ -108,17 +108,12 @@ describe("the motif's appearances", () => {
     }
   });
 
-  it("has an omen softer than the first appearance, a fall alone for the title card and the top chord alone for the catch", () => {
+  it("has an omen softer than the first appearance and the top chord alone for the catch, and no fall alone (the title card has its own music)", () => {
     expect(OMEN.level).toBeLessThan(APPEARANCES[0]!.level);
     const omen = motifScore("omen");
     expect(omen.level).toBe(OMEN.level);
 
-    const fall = motifScore("fall");
-    expect(fall.chords.every((c) => c.half === "fall")).toBe(true);
-    expect(fall.chords.map((c) => c.notes)).toEqual(FALL.map((c) => c.notes));
-    expect(fall.chords[0]!.at).toBe(0);
-    expect(fall.pause).toBeNull();
-    expect(fall.level).toBeLessThan(APPEARANCES[0]!.level);
+    expect(MOTIF_VARIANTS).not.toContain("fall");
 
     const caught = motifScore("catch");
     expect(caught.chords.length).toBe(1);

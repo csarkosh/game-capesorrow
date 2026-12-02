@@ -14,6 +14,7 @@ import { CRACK_LENGTH } from "../../src/game/coldOpen/sound/crack.js";
 import { renderAir } from "../../src/game/coldOpen/sound/air.js";
 import { renderShriek } from "../../src/game/coldOpen/sound/shriek.js";
 import { BLAST_FADES_AT, BLAST_JOIN, BLAST_LENGTH } from "../../src/game/coldOpen/sound/blast.js";
+import { renderStrings } from "../../src/game/coldOpen/sound/strings.js";
 import { RISER_LENGTH, renderHit } from "../../src/game/coldOpen/sound/sting.js";
 import { SWELL_LOOP, renderSwell } from "../../src/game/coldOpen/sound/swell.js";
 import { renderTear } from "../../src/game/coldOpen/sound/tear.js";
@@ -1314,6 +1315,25 @@ describe("the ending against the measured target", () => {
       // The roar out over the join before the still's end, nothing of it after.
       for (let i = Math.round(0.5 * rate); i < Math.round(0.6 * rate); i++) expect(Math.abs(calm.roarIn[i]!), `${i}`).toBe(0);
       for (let i = Math.round(calm.blastEnd * rate); i < calm.left.length; i++) expect(Math.abs(calm.left[i]!), `${i}`).toBe(0);
+    });
+  }
+});
+
+describe("the card's beat", () => {
+  for (const rate of [48_000, 44_100]) {
+    it(`is under -1 dBFS at full volume at ${rate / 1000} kHz, sample by sample: the card's music slamming on, and all the blast can still hold over its last 0.4 s`, () => {
+      const f = finishOf(rate, { through: true });
+      // Whatever of the blast the card's beat may find still sounding (its last quarter, where the page's clock runs ahead of the audio's).
+      let tail = 0;
+      for (let i = Math.round((f.blastEnd - 0.4) * rate); i < f.left.length; i++) tail = Math.max(tail, Math.abs(f.left[i]!), Math.abs(f.right[i]!));
+      const music = renderStrings(rate);
+      let worst = 0;
+      for (let i = 0; i < music.left.length; i++) worst = Math.max(worst, Math.abs(music.left[i]! * dbGain(COLD_MIX.card)) + tail, Math.abs(music.right[i]! * dbGain(COLD_MIX.card)) + tail);
+      expect(db(worst), `${rate}: music ${db(peakOf(music)).toFixed(2)}, blast's tail ${db(tail).toFixed(1)}`).toBeLessThanOrEqual(-1);
+      // The first 5 ms at or over -6 dBFS: it slams on.
+      let first = 0;
+      for (let i = 0; i < Math.round(0.005 * rate); i++) first = Math.max(first, Math.abs(music.left[i]!), Math.abs(music.right[i]!));
+      expect(db(first * dbGain(COLD_MIX.card))).toBeGreaterThanOrEqual(-6);
     });
   }
 });
