@@ -1,0 +1,419 @@
+import { describe, expect, it } from "vitest";
+import { createPlayClock } from "../../src/game/scare/clock.js";
+import { SCARE_GRACE_MS, createScare } from "../../src/game/scare/scare.js";
+import { makeScore, type ScareLook } from "../../src/game/scare/score.js";
+import { FakeEl, fakeDoc, fakeWin } from "./fakeDom.js";
+
+/** The scare as a scene holds it: its clock, its frames, its layers and its player, and every way out. */
+
+const SCORE = makeScore({
+  sections: [
+    { name: "build", anchor: "lull", cues: [{ at: 0, states: [{ tint: "#ff0000", sound: { name: "tear", level: 0.3 } }] }, { at: 5, states: [{ tint: "#ff0000", clip: 0.5, opacity: 0.4 }] }, { at: 8, states: [{ tint: "#ff0000", tear: true }] }] },
+    { name: "finish", anchor: "sting", cues: [{ at: -2, states: [{ black: true }] }, { at: 0, states: [{ solid: true, clip: 0 }, { solid: true, clip: 1 }] }, { at: 30, states: [{ black: true }], held: true }] },
+  ],
+  calm: [{ name: "finish", anchor: "sting", cues: [{ at: 0, states: Array.from({ length: 15 }, () => ({ solid: true, clip: 0 })) }, { at: 15, states: [{ black: true }], held: true }] }],
+});
+
+/** Time and timers by hand: `now` in ms, timers run as it is advanced. */
+function handTime() {
+  let t = 0;
+  const due: { at: number; fn: () => void; off: boolean }[] = [];
+  return {
+    now: () => t,
+    later: (ms: number, fn: () => void) => {
+      const e = { at: t + ms, fn, off: false };
+      due.push(e);
+      return () => void (e.off = true);
+    },
+    advance(ms: number): void {
+      const until = t + ms;
+      for (;;) {
+        const next = due.filter((d) => !d.off && d.at <= until).sort((a, b) => a.at - b.at)[0];
+        if (next === undefined) break;
+        t = next.at;
+        next.off = true;
+        next.fn();
+      }
+      t = until;
+    },
+    pending: () => due.filter((d) => !d.off).length,
+  };
+}
+
+function setUp(o: { calm?: boolean } = {}) {
+  const time = handTime();
+  const { doc, made } = fakeDoc();
+  const game = new FakeEl("canvas");
+  game.width = 1280;
+  game.height = 720;
+  const { win, el: winEl } = fakeWin();
+  const log: string[] = [];
+  const frames = {
+    count: 0,
+    decoded: 0,
+    width: 0,
+    height: 0,
+    failed: false,
+    steps: 0,
+    step() {
+      frames.steps++;
+    },
+    image: (i: number) => (i < frames.decoded ? `img${i}` : null),
+    dispose: () => void log.push("frames.dispose"),
+  };
+  const layers = {
+    composite: (_ctx: unknown, w: number, h: number) => void log.push(`composite ${w}x${h}`),
+    show: (l: ScareLook, img: unknown) => void log.push(`show ${l.black ? "black" : l.solid ? "solid" : l.tint !== null ? "R" : "T"}${l.clip >= 0 ? ` ${String(img)}` : ""}`),
+    clear: () => void log.push("clear"),
+    size: (w: number, h: number) => void log.push(`size ${w}x${h}`),
+    warm: (on: boolean) => void log.push(`warm ${on}`),
+    fit: () => void log.push("fit"),
+    dispose: () => void log.push("layers.dispose"),
+  };
+  /** The game's picture as read from its canvas's stream: made when asked (`makeFeed`), its frame set by a test. */
+  const feed = {
+    img: null as unknown,
+    width: 1280,
+    height: 720,
+    image: () => feed.img,
+    dispose: () => void log.push("feed.dispose"),
+  };
+  const sounds: string[] = [];
+  const scare = createScare({
+    url: "clip.mp4",
+    doc: doc as never,
+    win: win as never,
+    score: () => SCORE,
+    calm: () => o.calm === true,
+    sounds: { tear: (l: number) => void sounds.push(`tear ${l}`) },
+    duck: (d: number) => void log.push(`duck ${d}`),
+    game: game as never,
+    now: time.now,
+    later: time.later,
+    frames: frames as never,
+    layers: layers as never,
+    makeFeed: (g) => (log.push(`feed ${g === (game as never) ? "of the game" : "?"}`), feed as never),
+  });
+  /** One frame of the screen: `ms` of time, then the scene's step. */
+  const frame = (ms: number, engaged = true): void => {
+    time.advance(ms);
+    scare.step(engaged);
+  };
+  return { scare, time, doc, made, game, feed, winEl, frames, log, sounds, frame };
+}
+const F = 1000 / 30;
+/** What the layers were last told to show (or to clear). */
+const shownOf = (log: readonly string[]): string | undefined => log.filter((l) => l.startsWith("show") || l === "clear").at(-1);
+
+describe("the clock that stands still while the scene is paused", () => {
+  it("counts only the time it runs, in seconds", () => {
+    let now = 0;
+    const c = createPlayClock(() => now);
+    now = 500;
+    expect(c.seconds()).toBe(0);
+    c.run(true);
+    now = 1500;
+    expect(c.seconds()).toBeCloseTo(1, 9);
+    c.run(false);
+    now = 9000;
+    expect(c.seconds()).toBeCloseTo(1, 9);
+    c.run(true);
+    c.run(true);
+    now = 9250;
+    expect(c.seconds()).toBeCloseTo(1.25, 9);
+  });
+});
+
+describe("the scare", () => {
+  it("decodes its frames a step a frame, sizes its canvas once they know their size, and shows nothing before an anchor", () => {
+    const s = setUp();
+    s.frame(16);
+    s.frame(16);
+    expect(s.frames.steps).toBe(2);
+    Object.assign(s.frames, { count: 52, width: 640, height: 360 });
+    s.frame(16);
+    s.frame(16);
+    expect(s.log.filter((l) => l.startsWith("size"))).toEqual(["size 640x360"]);
+    expect(s.log.filter((l) => l.startsWith("show") || l === "clear")).toEqual([]);
+  });
+
+  it("warms its layers once, on its first frame under the opening's cover, and hides them on the next", () => {
+    const s = setUp();
+    s.frame(16, false);
+    s.frame(16, false);
+    s.frame(16, true);
+    s.frame(16, false);
+    expect(s.log.filter((l) => l.startsWith("warm"))).toEqual(["warm true", "warm false"]);
+    // Never where the scene is played from its first frame: a warm would be seen.
+    const t = setUp();
+    t.frame(16, true);
+    t.frame(16, false);
+    expect(t.log.filter((l) => l.startsWith("warm"))).toEqual([]);
+  });
+
+  it("plays a section from its anchor on the clock that stands still in pause, with its sounds", () => {
+    const s = setUp();
+    s.frame(16);
+    s.scare.anchor("lull");
+    expect(shownOf(s.log)).toBe("show R");
+    expect(s.sounds).toEqual(["tear 0.3"]);
+    expect(s.scare.readout()).toMatchObject({ section: "build", frame: 0 });
+    // Paused: however long, the frame stays.
+    s.frame(0, false);
+    for (let i = 0; i < 100; i++) s.frame(F, false);
+    expect(s.scare.readout()).toMatchObject({ section: "build", frame: 0 });
+    // Played again: five frames on, the glimpse, without its clip until its frame is decoded.
+    s.frame(0, true);
+    for (let f = 0; f < 4; f++) s.frame(F);
+    s.frame(F + 1);
+    expect(s.scare.readout()).toMatchObject({ section: "build", frame: 5 });
+    expect(shownOf(s.log)).toBe("show R null");
+  });
+
+  it("says a section's end at its last frame, and is bounded where frames stop coming: its end and a grace of play, never counted in pause", () => {
+    const s = setUp();
+    s.frame(16);
+    s.scare.anchor("sting");
+    const ends: string[] = [];
+    expect(s.scare.whenOver("finish", () => ends.push("over"))).toBe(true);
+    expect(s.scare.whenOver("nothing", () => ends.push("never"))).toBe(false);
+    for (let f = 1; f < 30; f++) s.frame(F);
+    expect(ends).toEqual([]);
+    s.frame(F + 1);
+    expect(ends).toEqual(["over"]);
+    s.time.advance(60_000);
+    expect(ends).toEqual(["over"]);
+    expect(s.time.pending()).toBe(0);
+
+    // No frames after the sting: the bound.
+    const t = setUp();
+    t.frame(16);
+    t.scare.anchor("sting");
+    const got: string[] = [];
+    t.scare.whenOver("finish", () => got.push("over"));
+    // Paused (the clock stands still) a long time: not over.
+    t.frame(1, false);
+    t.time.advance(60_000);
+    expect(got).toEqual([]);
+    t.frame(1, true);
+    t.time.advance(1000 + SCARE_GRACE_MS - 10);
+    expect(got).toEqual([]);
+    t.time.advance(20);
+    expect(got).toEqual(["over"]);
+    t.time.advance(60_000);
+    expect(got).toEqual(["over"]);
+  });
+
+  it("starts a section ahead of its anchor where the anchor is expected, and plays the calm variant where its caller says", () => {
+    const s = setUp();
+    s.frame(16);
+    s.scare.expect("sting", 100);
+    s.frame(F + 1);
+    expect(shownOf(s.log)).toBe("show black");
+    const c = setUp({ calm: true });
+    c.frame(16);
+    c.scare.expect("sting", 100);
+    c.frame(F + 1);
+    c.scare.anchor("lull");
+    expect(c.log.filter((l) => l.startsWith("show"))).toEqual([]);
+    c.scare.anchor("sting");
+    expect(shownOf(c.log)).toBe("show solid null");
+  });
+
+  it("says how far it is and whether its frames are ready, cheaply", () => {
+    const s = setUp();
+    expect(s.scare.readout()).toEqual({ section: null, frame: null, ready: false, decoded: 0, frames: 0, pictureLit: null });
+    Object.assign(s.frames, { count: 3, decoded: 2 });
+    expect(s.scare.readout()).toEqual({ section: null, frame: null, ready: false, decoded: 2, frames: 3, pictureLit: null });
+    s.frames.decoded = 3;
+    expect(s.scare.readout().ready).toBe(true);
+  });
+
+  it("is let go on dispose: its layers removed, its frames freed, its listeners off, a wait said once, and nothing after", () => {
+    const s = setUp();
+    s.frame(16);
+    expect(s.winEl.count()).toBe(1);
+    expect(s.doc.listeners.count()).toBe(1);
+    s.scare.anchor("sting");
+    const ends: string[] = [];
+    s.scare.whenOver("finish", () => ends.push("over"));
+    s.scare.dispose();
+    expect(ends).toEqual(["over"]);
+    expect(s.log.filter((l) => l.endsWith("dispose"))).toEqual(["frames.dispose", "layers.dispose"]);
+    expect(s.winEl.count()).toBe(0);
+    expect(s.doc.listeners.count()).toBe(0);
+    expect(s.time.pending()).toBe(0);
+    const n = s.log.length;
+    s.scare.dispose();
+    s.frame(F);
+    s.scare.anchor("lull");
+    s.scare.expect("sting", 10);
+    expect(s.scare.whenOver("finish", () => ends.push("again"))).toBe(false);
+    s.time.advance(60_000);
+    expect(s.log.length).toBe(n);
+    expect(ends).toEqual(["over"]);
+    expect(s.frames.steps).toBe(1);
+  });
+
+  it("is let go when the page is left, at any time", () => {
+    const s = setUp();
+    s.winEl.fire("pagehide");
+    expect(s.log.filter((l) => l.endsWith("dispose"))).toEqual(["frames.dispose", "layers.dispose"]);
+  });
+
+  it("is let go when the page is hidden once it has begun, and keeps decoding when hidden before", () => {
+    const s = setUp();
+    s.doc.visibilityState = "hidden";
+    s.doc.listeners.fire("visibilitychange");
+    expect(s.log.filter((l) => l.endsWith("dispose"))).toEqual([]);
+    s.doc.visibilityState = "visible";
+    s.doc.listeners.fire("visibilitychange");
+    s.scare.anchor("lull");
+    s.doc.visibilityState = "hidden";
+    s.doc.listeners.fire("visibilitychange");
+    expect(s.log.filter((l) => l.endsWith("dispose"))).toEqual(["feed.dispose", "frames.dispose", "layers.dispose"]);
+  });
+
+  it("gives the scene's sound back whole as it is let go, where a duck held it", () => {
+    const score = makeScore({ sections: [{ name: "s", anchor: "a", cues: [{ at: 0, states: [{ duck: 0.3 }], held: true }] }], calm: [] });
+    const { doc } = fakeDoc();
+    const { win } = fakeWin();
+    const ducks: number[] = [];
+    const layers = { show: () => undefined, clear: () => undefined, size: () => undefined, warm: () => undefined, dispose: () => undefined, composite: () => undefined };
+    const frames = { count: 0, decoded: 0, width: 0, height: 0, failed: false, step: () => undefined, image: () => null, dispose: () => undefined };
+    const scare = createScare({ url: "u", doc: doc as never, win: win as never, score: () => score, calm: () => false, duck: (d) => void ducks.push(d), frames: frames as never, layers: layers as never });
+    scare.anchor("a");
+    expect(ducks).toEqual([0.3]);
+    scare.dispose();
+    expect(ducks).toEqual([0.3, 1]);
+  });
+
+  it("makes no picture until asked; asked, a stream of a canvas the game's size at 30 a second, drawn each frame: the game's picture (its stream's frame), then the layers as shown", () => {
+    const s = setUp();
+    s.frame(16);
+    s.scare.anchor("lull");
+    s.frame(16);
+    expect(s.made.filter((e) => e.tag === "canvas")).toEqual([]);
+    expect(s.log.filter((l) => l.startsWith("composite"))).toEqual([]);
+    const stream = s.scare.picture(true) as unknown as { fps: number; stopped: boolean };
+    const canvas = s.made.filter((e) => e.tag === "canvas")[0]!;
+    expect(canvas.streams.length).toBe(1);
+    expect(stream).toBe(canvas.streams[0]);
+    expect(stream.fps).toBe(30);
+    expect([canvas.width, canvas.height]).toEqual([1280, 720]);
+    // The same stream while it is asked for.
+    expect(s.scare.picture(true)).toBe(stream as never);
+    s.feed.img = "the game's frame";
+    s.log.length = 0;
+    for (let f = 0; f < 5; f++) s.frame(F);
+    // Each frame the layers are told first, then the picture is drawn from them.
+    expect(s.log.filter((l) => l !== "fit").slice(-2)).toEqual(["show R null", "composite 1280x720"]);
+    expect(s.log.filter((l) => l.startsWith("composite")).length).toBe(5);
+    const ctx = canvas.getContext("2d")!;
+    // Never the game's canvas itself (black, read from the scene's frame): its stream's frame.
+    expect(ctx.named("drawImage").every((c) => c[1] === "the game's frame")).toBe(true);
+    expect(ctx.named("drawImage")[0]!.slice(2)).toEqual([0, 0, 1280, 720]);
+    expect(s.scare.picture(false)).toBeNull();
+    expect(stream.stopped).toBe(true);
+    expect([canvas.width, canvas.height]).toEqual([0, 0]);
+    s.log.length = 0;
+    s.frame(F);
+    expect(s.log.filter((l) => l.startsWith("composite"))).toEqual([]);
+  });
+
+  it("says, once a second while the picture runs, whether the game's picture in it was lit or black", () => {
+    const s = setUp();
+    s.frame(16);
+    s.scare.picture(true);
+    const ctx = s.made.filter((e) => e.tag === "canvas")[0]!.getContext("2d")!;
+    // No frame of the game's yet: black drawn, and said.
+    s.frame(F);
+    expect(s.scare.readout().pictureLit).toBe(false);
+    s.feed.img = "frame";
+    ctx.pixel = [90, 40, 30, 255];
+    s.frame(F);
+    // Not asked again within the second.
+    expect(s.scare.readout().pictureLit).toBe(false);
+    for (let i = 0; i < 30; i++) s.frame(F);
+    expect(s.scare.readout().pictureLit).toBe(true);
+    const asked = ctx.named("getImageData").length;
+    expect(asked).toBeLessThanOrEqual(2 * 5);
+    s.scare.picture(false);
+    expect(s.scare.readout().pictureLit).toBeNull();
+  });
+
+  it("reads the game's picture only while a torn frame lies ahead, or the picture is asked for: from the first section, never before, freed with the scare", () => {
+    const s = setUp();
+    for (let i = 0; i < 5; i++) s.frame(F);
+    expect(s.log.filter((l) => l.startsWith("feed"))).toEqual([]);
+    s.scare.anchor("lull");
+    expect(s.log.filter((l) => l.startsWith("feed"))).toEqual(["feed of the game"]);
+    s.frame(F);
+    expect(s.log).toContain("fit");
+    // The sting: the build (the only torn frames) is over, so the picture is let go.
+    s.scare.anchor("sting");
+    s.frame(F);
+    expect(s.log.filter((l) => l.startsWith("feed"))).toEqual(["feed of the game", "feed.dispose"]);
+    s.log.length = 0;
+    s.frame(F);
+    expect(s.log).not.toContain("fit");
+    s.scare.dispose();
+    expect(s.log.filter((l) => l.startsWith("feed"))).toEqual([]);
+    // The calm variant tears nothing: no picture read at all.
+    const c = setUp({ calm: true });
+    c.frame(F);
+    c.scare.anchor("lull");
+    c.scare.anchor("sting");
+    c.scare.dispose();
+    expect(c.log.filter((l) => l.startsWith("feed"))).toEqual([]);
+    // Asked for the picture: kept while it is, freed as the scare goes.
+    const p = setUp();
+    p.frame(F);
+    p.scare.picture(true);
+    p.scare.anchor("lull");
+    p.scare.anchor("sting");
+    p.frame(F);
+    expect(p.log.filter((l) => l.startsWith("feed"))).toEqual(["feed of the game"]);
+    p.scare.dispose();
+    expect(p.log.filter((l) => l.startsWith("feed"))).toEqual(["feed of the game", "feed.dispose"]);
+  });
+
+  it("sizes its layers on its first frame, at the default size where the clip's is not known, so static is never made on the beat", () => {
+    const s = setUp();
+    Object.assign(s.frames, { failed: true });
+    s.frame(F, true);
+    expect(s.log.filter((l) => l.startsWith("size"))).toEqual(["size 640x360"]);
+    Object.assign(s.frames, { width: 854, height: 480 });
+    s.frame(F);
+    s.frame(F);
+    expect(s.log.filter((l) => l.startsWith("size"))).toEqual(["size 640x360", "size 854x480"]);
+  });
+
+  it("takes its layers off the page where making its frames throws", () => {
+    const { doc } = fakeDoc();
+    const make = doc.createElement.bind(doc);
+    doc.createElement = (tag: string) => {
+      if (tag === "video") throw new Error("no video");
+      return make(tag);
+    };
+    const { win, el } = fakeWin();
+    const log: string[] = [];
+    const layers = { show: () => undefined, clear: () => undefined, size: () => undefined, warm: () => undefined, composite: () => undefined, fit: () => undefined, dispose: () => void log.push("layers.dispose") };
+    expect(() => createScare({ url: "u", doc: doc as never, win: win as never, score: () => SCORE, calm: () => false, layers: layers as never })).toThrow();
+    expect(log).toEqual(["layers.dispose"]);
+    expect(el.count()).toBe(0);
+  });
+
+  it("waits on one section at a time: a second wait while one is waiting is refused aloud, and the first still ends", () => {
+    const s = setUp();
+    s.frame(16);
+    s.scare.anchor("sting");
+    const ends: string[] = [];
+    expect(s.scare.whenOver("finish", () => ends.push("first"))).toBe(true);
+    expect(() => s.scare.whenOver("finish", () => ends.push("second"))).toThrow(/one/);
+    for (let f = 0; f < 31; f++) s.frame(F);
+    expect(ends).toEqual(["first"]);
+    // Once it is said, another may wait.
+    expect(s.scare.whenOver("finish", () => ends.push("third"))).toBe(true);
+  });
+});

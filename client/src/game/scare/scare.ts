@@ -1,0 +1,245 @@
+/**
+ * A scare as a scene holds it: the clip's frames (`frames.ts`), the layers (`layers.ts`), the clock that stands still in pause
+ * (`clock.ts`) and the player (`player.ts`), made together as the scene's session starts and let go together by every way out. It knows
+ * nothing of any scene: the scene hands it its clip, its score (`score.ts`), whether to play it calm, its table of sounds and its duck, and
+ * tells it its anchors as they come.
+ *
+ *     scene ── step(engaged) each frame ─┬─ clock.run ─ frames.step (one a frame) ─ player.frame ─ layers ─ (picture)
+ *           ── anchor / expect ──────────┘                                         └─ sounds, duck, ended ─ whenOver
+ *
+ * - **Each frame** (`step`, told whether the scene is played): the clock runs or stands still, one frame of the clip is decoded where one
+ *   is due, the canvas sized once the frames know their size, and the player draws. On its first frames under the scene's opening cover
+ *   (not yet played), the layers are warmed for a frame; never once the scene has been played.
+ * - **`whenOver(section, done)`**: `done` once, at the section's end (the player's), or at its bound where frames stop coming (its end
+ *   and `SCARE_GRACE_MS` on the clock, which counts only play), or as it is let go; false where the section will not end (no such
+ *   section, its anchor not come, or let go).
+ * - **Every way out** lets it go: `dispose` (the scene's session going by any road), the page left (`pagehide`), and the page hidden once a
+ *   section has begun (before, a hidden page changes nothing: the frames go on decoding). Let go: the layers off the page, the frames
+ *   freed, the picture stopped, the duck given back, its listeners and timer off, a wait said; after, nothing it does reaches anything.
+ * - **`picture(on)`**: a stream of the picture as the player sees it (`picture.ts`), made only when asked for, drawn each frame while it
+ *   is, stopped with `picture(false)`; the readout says whether the game's picture in it was lit (`pictureLit`).
+ * - **The game's picture** (`feed.ts`: its canvas's own captured stream in a video off the page) is read only while it is needed: from
+ *   the first section where the variant has a torn frame ahead, or while the picture is asked for; let go once neither holds, and with
+ *   the scare. Never before the scene's scare starts, never after it goes.
+ * - **One wait at a time**: a second `whenOver` while one waits throws (a scene waits on one section).
+ */
+import { createPlayClock } from "./clock.js";
+import { createGameFeed, type FeedSource, type GameFeed, type GameImage } from "./feed.js";
+import { createClipFrames, type ClipFrames } from "./frames.js";
+import { SCARE_SIZE, SCARE_Z, createScareLayers, type ScareSurface } from "./layers.js";
+import { createScarePicture, type ScarePicture } from "./picture.js";
+import { createScarePlayer } from "./player.js";
+import type { ResolvedScore } from "./score.js";
+
+/** How long past a section's end, of play, it is waited on where frames stop coming (ms). */
+export const SCARE_GRACE_MS = 500;
+
+/** How often a clock that stands still (the scene paused) is asked again for the bound, at most (ms). */
+const LEAST_WAIT_MS = 50;
+
+export type ScareDeps = {
+  url: string;
+  doc: Document;
+  win: Pick<Window, "addEventListener" | "removeEventListener">;
+  score(): ResolvedScore;
+  calm(): boolean;
+  sounds?: Readonly<Record<string, (level: number) => void>>;
+  duck?(share: number): void;
+  /** The game's canvas: its picture is read (through its own stream) for a torn frame and for the measuring hook's picture. */
+  game?: (FeedSource & { readonly width: number; readonly height: number }) | null;
+  now?: () => number;
+  later?: (ms: number, fn: () => void) => () => void;
+  /** Stand-ins, for a test: made from `url`, `doc` and `game` otherwise. */
+  frames?: ClipFrames;
+  layers?: ScareSurface;
+  makeFeed?: (game: FeedSource) => GameFeed | null;
+};
+
+/** What the measuring hook says of it. */
+export type ScareReadout = { section: string | null; frame: number | null; ready: boolean; decoded: number; frames: number; pictureLit: boolean | null };
+
+export type Scare = {
+  step(engaged: boolean): void;
+  expect(anchor: string, ms: number): void;
+  anchor(anchor: string): void;
+  whenOver(section: string, done: () => void): boolean;
+  readout(): ScareReadout;
+  picture(on: boolean): MediaStream | null;
+  dispose(): void;
+};
+
+export function createScare(deps: ScareDeps): Scare {
+  const { doc, win } = deps;
+  const now = deps.now ?? (() => performance.now());
+  const later =
+    deps.later ??
+    ((ms: number, fn: () => void) => {
+      const id = setTimeout(fn, ms);
+      return () => clearTimeout(id);
+    });
+  const clock = createPlayClock(now);
+  const game = deps.game ?? null;
+  /** The game's picture while it is read; none otherwise. */
+  let feed: GameFeed | null = null;
+  const gameImage: GameImage | null =
+    game === null
+      ? null
+      : {
+          image: () => feed?.image() ?? null,
+          get width() {
+            return feed?.width ?? 0;
+          },
+          get height() {
+            return feed?.height ?? 0;
+          },
+        };
+  // The layers first: where they cannot be made (no 2D canvas) this throws before the clip is fetched; and where the frames cannot be
+  // made, the layers are taken off the page again.
+  const layers = deps.layers ?? createScareLayers(doc, SCARE_Z, gameImage);
+  let frames: ClipFrames;
+  try {
+    frames = deps.frames ?? createClipFrames(deps.url, { doc });
+  } catch (e) {
+    layers.dispose();
+    throw e;
+  }
+  let gone = false;
+  let sizedW = 0, sizedH = 0;
+  /** 0: not warmed; 1: shown this frame; 2: done (or never, once played). */
+  let warm = 0;
+  let waiting: { section: string; done: () => void } | null = null;
+  let unbound: (() => void) | null = null;
+  let picture: ScarePicture | null = null;
+
+  const say = (): void => {
+    unbound?.();
+    unbound = null;
+    const w = waiting;
+    waiting = null;
+    w?.done();
+  };
+  const player = createScarePlayer({
+    score: deps.score,
+    calm: deps.calm,
+    clock: clock.seconds,
+    layers,
+    images: frames,
+    ...(deps.sounds === undefined ? {} : { sounds: deps.sounds }),
+    ...(deps.duck === undefined ? {} : { duck: deps.duck }),
+    ended: (name) => {
+      if (waiting !== null && waiting.section === name) say();
+    },
+  });
+
+  const startFeed = (): void => {
+    if (feed !== null || game === null || gone) return;
+    feed = (deps.makeFeed ?? ((g: FeedSource) => createGameFeed(doc, g)))(game);
+  };
+  const stopFeed = (): void => {
+    feed?.dispose();
+    feed = null;
+  };
+
+  const letGo = (): void => {
+    if (gone) return;
+    gone = true;
+    win.removeEventListener("pagehide", letGo);
+    doc.removeEventListener("visibilitychange", onVisibility);
+    player.release();
+    picture?.dispose();
+    picture = null;
+    stopFeed();
+    frames.dispose();
+    layers.dispose();
+    say();
+  };
+  function onVisibility(): void {
+    if (doc.visibilityState === "hidden" && player.begun) letGo();
+  }
+  win.addEventListener("pagehide", letGo);
+  doc.addEventListener("visibilitychange", onVisibility);
+
+  /** The bound: asked again until the clock passes the section's end and the grace. */
+  const arm = (end: number): void => {
+    const left = (end + SCARE_GRACE_MS / 1000 - clock.seconds()) * 1000;
+    // Within a millisecond is there (the clock's arithmetic is not exact).
+    if (left <= 1) return void say();
+    unbound = later(clock.running ? left : Math.max(LEAST_WAIT_MS, left), () => {
+      unbound = null;
+      if (!gone && waiting !== null) arm(end);
+    });
+  };
+
+  return {
+    step(engaged) {
+      if (gone) return;
+      clock.run(engaged);
+      frames.step();
+      // The canvas sized (and the static made) on the first frame, at the default size until the clip's own is known.
+      const w = frames.width > 0 && frames.height > 0 ? frames.width : SCARE_SIZE.width;
+      const h = frames.width > 0 && frames.height > 0 ? frames.height : SCARE_SIZE.height;
+      if (w !== sizedW || h !== sizedH) {
+        sizedW = w;
+        sizedH = h;
+        layers.size(w, h);
+      }
+      if (warm === 1) {
+        layers.warm(false);
+        warm = 2;
+      } else if (warm === 0) {
+        if (engaged || player.begun) warm = 2;
+        else {
+          layers.warm(true);
+          warm = 1;
+        }
+      }
+      player.frame();
+      picture?.draw();
+      // The game's picture let go once no torn frame lies ahead and the picture is not asked for.
+      if (feed !== null) {
+        if (picture === null && !player.tornAhead) stopFeed();
+        else layers.fit();
+      }
+    },
+    expect(anchor, ms) {
+      if (gone) return;
+      player.expect(anchor, ms / 1000);
+      if (player.tornAhead) startFeed();
+    },
+    anchor(anchor) {
+      if (gone) return;
+      if (warm === 1) {
+        layers.warm(false);
+        warm = 2;
+      }
+      player.anchor(anchor);
+      if (player.tornAhead) startFeed();
+    },
+    whenOver(section, done) {
+      if (gone) return false;
+      const end = player.endOf(section);
+      if (end === null) return false;
+      if (waiting !== null) throw new Error("the scare waits on one section at a time");
+      waiting = { section, done };
+      arm(end);
+      return true;
+    },
+    readout() {
+      const n = frames.count;
+      return { section: player.section, frame: player.at, ready: n > 0 && frames.decoded >= n, decoded: frames.decoded, frames: n, pictureLit: picture?.lit ?? null };
+    },
+    picture(on) {
+      if (gone || !on) {
+        picture?.dispose();
+        picture = null;
+        return null;
+      }
+      if (picture === null && game !== null && gameImage !== null) {
+        startFeed();
+        picture = createScarePicture(doc, gameImage, game, layers, now);
+      }
+      return picture?.stream ?? null;
+    },
+    dispose: letGo,
+  };
+}

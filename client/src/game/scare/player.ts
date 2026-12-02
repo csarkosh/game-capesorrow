@@ -1,0 +1,349 @@
+/**
+ * A scare's player: given a score (`score.ts`), the clip's frames and a clock that stands still while the scene is paused, it tells the
+ * layers each frame which look is on screen, and nothing when none is.
+ *
+ * - **A section starts** when its anchor's event comes (`anchor`), or ahead of it where the scene knows when it will come (`expect`:
+ *   its negative frames are reachable then); the event itself sets it again, exactly. When a later section's event comes, every earlier
+ *   section is over. On a frame where two sections both have a state, the later's is shown; where the later has none, the earlier's.
+ * - **The variant** (`calm` or not) and the score are read once, as the first section starts, and kept: a score handed in later is for the
+ *   next play.
+ * - **A section's end** (its held state's frame, or the frame after its last) is said once (`ended`), for a section whose event has come
+ *   and that is not over; a held state stays on screen after it.
+ * - **A clip's frame** is the state's position times the clip's last frame, rounded; where it is not ready the look is shown without it.
+ * - **A state's sound** is looked up by its name in the table the scene hands it (`sounds`) and played as its frame comes; a name the table
+ *   lacks is nothing. **A state's duck** holds the scene's sound at its share (`duck`) from its frame, and the first frame without one
+ *   (or `release`, as the scare is let go) gives it back whole.
+ * - **Below thirty frames a second** (or with a frame late), the score frames the clock passes between two screen frames are not lost:
+ *   their sounds are played, in order (at most `MOST_SOUNDS` a screen frame), and a skipped black or red frame is shown in place of a
+ *   plainer one it would have landed on, so a flicker stays a flicker and a single black frame is seen (`frame`).
+ * - **A section only expected** shows only its frames before the expected time; its frame 0 comes with its event.
+ * - **Per frame** it does a handful of arithmetic and allocates nothing: the looks are the score's table, and the layers are told only
+ *   when the look or its image changes, the sound only as a frame with one comes.
+ *
+ * Pure but for the layers and the sound it is handed.
+ */
+import { SCARE_FPS, type ResolvedScore, type ScareLook, type ScarePart } from "./score.js";
+
+/** The clip's frames as the player reads them: how many (0 until known), and each, or null until it is ready. */
+export type ScareImages = { readonly count: number; image(i: number): CanvasImageSource | null };
+
+/** What draws a look over the game (`layers.ts`). */
+export type ScareLayers = {
+  show(look: ScareLook, image: CanvasImageSource | null): void;
+  clear(): void;
+};
+
+export type ScarePlayerDeps = {
+  /** The score in use, read as the first section starts. */
+  score(): ResolvedScore;
+  /** Whether to play the calm variant, read as the first section starts. */
+  calm(): boolean;
+  /** Seconds, standing still while the scene is paused. */
+  clock(): number;
+  layers: ScareLayers;
+  images?: ScareImages | null;
+  /** The scene's sounds by name, each played at a state's level as its frame comes. */
+  sounds?: Readonly<Record<string, (level: number) => void>>;
+  /** The scene's own sound held at a share (1: whole). */
+  duck?(share: number): void;
+  /** A section's end, once. */
+  ended?(section: string): void;
+};
+
+export type ScarePlayer = {
+  /** The anchor's event will come in `seconds`: its sections start now, ahead of it. */
+  expect(anchor: string, seconds: number): void;
+  /** The anchor's event comes now: its sections start (again, exactly), every earlier section is over, and the frame is drawn at once. */
+  anchor(anchor: string): void;
+  /** Each frame of the screen. */
+  frame(): void;
+  /** Whether a section has started. */
+  readonly begun: boolean;
+  /** The section and frame on screen; null when nothing is. */
+  readonly section: string | null;
+  readonly at: number | null;
+  /** When a section ends on the clock (s), once its event has come; null before, or for no such section. */
+  endOf(section: string): number | null;
+  /** The scene's sound given back whole, where a duck holds it. */
+  release(): void;
+  /** Whether a torn frame may still come: a section with one, not over and not past its end. False before the first section. */
+  readonly tornAhead: boolean;
+};
+
+/** A thousandth of a frame, so a time on a frame's edge counts as that frame. */
+const EDGE = 1e-6;
+/** The clock is read between screen frames this often (a second's parts): twice a score frame, so no frame falls between two reads. */
+const SAMPLES = 2 * SCARE_FPS;
+/** The most of the past one screen frame looks back over (reads), and the most sounds it plays: a stall's resume is not a burst. */
+const MOST_READS = 32;
+export const MOST_SOUNDS = 8;
+
+/** How much a look matters if it is skipped: black (or the game not seen) over a tint, over the clip's glimpse, over nothing. */
+function weight(look: ScareLook | null): number {
+  if (look === null) return 0;
+  if (look.black || look.solid || look.static > 0) return 3;
+  if (look.tint !== null) return 2;
+  return look.clip >= 0 ? 1 : 0;
+}
+
+export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
+  let parts: readonly ScarePart[] | null = null;
+  let anchorAt = new Float64Array(0);
+  let came = new Uint8Array(0);
+  let over = new Uint8Array(0);
+  let said = new Uint8Array(0);
+  // What is on screen: the section, its frame, the look and its image (as drawn), and its weight.
+  let shownSec = -1;
+  let shownAt = 0;
+  let shownLook: ScareLook | null = null;
+  let shownImage: CanvasImageSource | null = null;
+  let shownWeight = 0;
+  /** The clock as the last screen frame read it, and the score frame (section, frame) last passed over. */
+  let readT = 0;
+  let passedSec = -2;
+  let passedAt = 0;
+  /** A frame put off by a skipped one: shown on the next screen frame where it matters more than what lands there. */
+  let owedLook: ScareLook | null = null;
+  let owedSec = -1;
+  let owedAt = 0;
+  /** The sounds of the frames one screen frame passes, the last `MOST_SOUNDS`, in order (a ring, made once). */
+  const ringName: (string | null)[] = new Array<string | null>(MOST_SOUNDS).fill(null);
+  const ringLevel = new Float64Array(MOST_SOUNDS);
+  let ringCount = 0;
+  /** The share the scene's sound is held at. */
+  let ducked = 1;
+  const duckTo = (share: number): void => {
+    if (share === ducked) return;
+    ducked = share;
+    deps.duck?.(share);
+  };
+
+  const begin = (): readonly ScarePart[] => {
+    if (parts !== null) return parts;
+    const score = deps.score();
+    parts = deps.calm() ? score.calm : score.full;
+    const n = parts.length;
+    anchorAt = new Float64Array(n).fill(Number.NaN);
+    came = new Uint8Array(n);
+    over = new Uint8Array(n);
+    said = new Uint8Array(n);
+    readT = deps.clock();
+    return parts;
+  };
+
+  const imageOf = (look: ScareLook): CanvasImageSource | null => {
+    const images = deps.images;
+    if (look.clip < 0 || images === null || images === undefined || images.count <= 0) return null;
+    return images.image(Math.round(look.clip * (images.count - 1)));
+  };
+
+  // The look at a moment, written here (no record made): the latest section with a state then. A section only expected shows only its
+  // frames before the expected time.
+  // Which score frame it is (`idSec`, `idAt`): the look's section and frame, or, for nothing, the latest started section's frame (so
+  // each frame of nothing is a frame of its own).
+  let wSec = -1;
+  let wAt = 0;
+  let wLook: ScareLook | null = null;
+  let idSec = -1;
+  let idAt = 0;
+  const lookAt = (t: number): void => {
+    wSec = -1;
+    wAt = 0;
+    wLook = null;
+    idSec = -1;
+    idAt = 0;
+    const ps = parts as readonly ScarePart[];
+    for (let i = ps.length - 1; i >= 0; i--) {
+      if (over[i] === 1) continue;
+      const a = anchorAt[i] as number;
+      if (Number.isNaN(a)) continue;
+      const p = ps[i] as ScarePart;
+      const f = Math.floor((t - a) * SCARE_FPS + EDGE);
+      if (idSec === -1) {
+        idSec = -2 - i;
+        idAt = f;
+      }
+      if (came[i] === 0 && f >= 0) continue;
+      if (f >= p.end) {
+        if (p.held !== null) {
+          wLook = p.held;
+          wSec = idSec = i;
+          wAt = idAt = p.end;
+          return;
+        }
+      } else if (f >= p.from) {
+        const l = p.looks[f - p.from] ?? null;
+        if (l !== null) {
+          wLook = l;
+          wSec = idSec = i;
+          wAt = idAt = f;
+          return;
+        }
+      }
+    }
+  };
+
+  const hear = (look: ScareLook | null): void => {
+    if (look === null || look.sound === null) return;
+    ringName[ringCount % MOST_SOUNDS] = look.sound;
+    ringLevel[ringCount % MOST_SOUNDS] = look.level;
+    ringCount++;
+  };
+  const playHeard = (): void => {
+    const sounds = deps.sounds;
+    const from = ringCount > MOST_SOUNDS ? ringCount - MOST_SOUNDS : 0;
+    for (let k = from; k < ringCount; k++) {
+      const name = ringName[k % MOST_SOUNDS] as string;
+      const play = sounds !== undefined && Object.prototype.hasOwnProperty.call(sounds, name) ? sounds[name] : undefined;
+      play?.(ringLevel[k % MOST_SOUNDS] as number);
+    }
+    ringCount = 0;
+  };
+
+  /**
+   * One screen frame. Every score frame the clock has passed since the last is read (twice a frame, `SAMPLES`): each one's sound is
+   * played, in order; and where one was skipped (never on screen), the screen frame may show it instead of the one it lands on: a
+   * skipped frame that matters more (`weight`), or, where what lands looks as what is shown, a skipped one that looks otherwise (so a
+   * red, nothing, red stays a flicker). What it puts off is owed to the next screen frame. `exact`: the anchor's own frame, as it lands.
+   */
+  const frame = (exact = false): void => {
+    const ps = parts;
+    if (ps === null) return;
+    const t = deps.clock();
+    let ends = -1;
+    for (let i = ps.length - 1; i >= 0; i--) {
+      if (over[i] === 1 || came[i] === 0) continue;
+      const p = ps[i] as ScarePart;
+      if (said[i] === 0 && Math.floor((t - (anchorAt[i] as number)) * SCARE_FPS + EDGE) >= p.end) {
+        said[i] = 1;
+        ends = i;
+      }
+    }
+    // The skipped frames that matter most, and that differ most from what is shown: the owed one first, as the earliest.
+    if (owedSec >= 0 && over[owedSec] === 1) owedLook = null;
+    let best: ScareLook | null = exact ? null : owedLook;
+    let bestSec = owedSec, bestAt = owedAt, bestW = exact || owedLook === null ? -1 : weight(owedLook);
+    let other: ScareLook | null = null;
+    let otherSec = -1, otherAt = 0, otherW = -1;
+    if (!exact && owedLook !== null && weight(owedLook) !== shownWeight) {
+      other = owedLook;
+      otherSec = owedSec;
+      otherAt = owedAt;
+      otherW = weight(owedLook);
+    }
+    owedLook = null;
+    const from = Math.max(readT, t - MOST_READS / SAMPLES);
+    const reads = exact || !(t > from) ? 0 : Math.ceil((t - from) * SAMPLES - EDGE);
+    for (let k = 1; k <= reads; k++) {
+      lookAt(k === reads ? t : from + k / SAMPLES);
+      if (idSec === passedSec && idAt === passedAt) continue;
+      passedSec = idSec;
+      passedAt = idAt;
+      hear(wLook);
+      if (k === reads) break;
+      const w = weight(wLook);
+      if (w >= bestW) {
+        best = wLook;
+        bestSec = wSec;
+        bestAt = wAt;
+        bestW = w;
+      }
+      if (w !== shownWeight && w >= otherW) {
+        other = wLook;
+        otherSec = wSec;
+        otherAt = wAt;
+        otherW = w;
+      }
+    }
+    if (reads === 0) {
+      lookAt(t);
+      if (idSec !== passedSec || idAt !== passedAt) {
+        passedSec = idSec;
+        passedAt = idAt;
+        hear(wLook);
+      }
+    }
+    readT = t;
+    // What lands, or what is shown in its place.
+    let look = wLook, sec = wSec, at = wAt;
+    const landed = weight(wLook);
+    if (bestW > landed) {
+      look = best;
+      sec = bestSec;
+      at = bestAt;
+    } else if (otherW >= 0 && landed === shownWeight) {
+      look = other;
+      sec = otherSec;
+      at = otherAt;
+    }
+    if (look !== wLook && landed > 0) {
+      owedLook = wLook;
+      owedSec = wSec;
+      owedAt = wAt;
+    }
+    const image = look === null ? null : imageOf(look);
+    if (look !== shownLook || image !== shownImage) {
+      shownLook = look;
+      shownImage = image;
+      if (look === null) deps.layers.clear();
+      else deps.layers.show(look, image);
+    }
+    shownSec = look === null ? -1 : sec;
+    shownAt = at;
+    shownWeight = weight(look);
+    playHeard();
+    duckTo(wLook === null || wLook.duck < 0 ? 1 : wLook.duck);
+    if (ends >= 0) deps.ended?.((ps[ends] as ScarePart).name);
+  };
+
+  return {
+    expect(anchor, seconds) {
+      const ps = begin();
+      const at = deps.clock() + seconds;
+      for (let i = 0; i < ps.length; i++) if ((ps[i] as ScarePart).anchor === anchor && came[i] === 0 && over[i] === 0) anchorAt[i] = at;
+    },
+    anchor(anchor) {
+      const ps = begin();
+      const now = deps.clock();
+      let first = -1;
+      for (let i = 0; i < ps.length; i++) {
+        if ((ps[i] as ScarePart).anchor !== anchor || came[i] === 1 || over[i] === 1) continue;
+        if (first < 0) first = i;
+        anchorAt[i] = now;
+        came[i] = 1;
+      }
+      for (let j = 0; j < first; j++) over[j] = 1;
+      owedLook = null;
+      frame(true);
+    },
+    frame: () => frame(),
+    get begun() {
+      return parts !== null;
+    },
+    get section() {
+      return shownSec < 0 || parts === null ? null : (parts[shownSec] as ScarePart).name;
+    },
+    get at() {
+      return shownSec < 0 ? null : shownAt;
+    },
+    endOf(section) {
+      if (parts === null) return null;
+      for (let i = 0; i < parts.length; i++) {
+        const p = parts[i] as ScarePart;
+        if (p.name === section) return came[i] === 1 ? (anchorAt[i] as number) + p.end / SCARE_FPS : null;
+      }
+      return null;
+    },
+    release: () => duckTo(1),
+    get tornAhead() {
+      if (parts === null) return false;
+      const t = deps.clock();
+      for (let i = 0; i < parts.length; i++) {
+        const p = parts[i] as ScarePart;
+        if (!p.torn || over[i] === 1) continue;
+        if (came[i] === 0 || Math.floor((t - (anchorAt[i] as number)) * SCARE_FPS + EDGE) < p.end) return true;
+      }
+      return false;
+    },
+  };
+}

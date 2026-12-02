@@ -1,0 +1,376 @@
+import { describe, expect, it } from "vitest";
+import { SCARE_SIZE, SCARE_Z, STATIC_TILES, createScareLayers } from "../../src/game/scare/layers.js";
+import { makeScore, type ScareLook, type ScareState } from "../../src/game/scare/score.js";
+import { FakeEl, fakeDoc } from "./fakeDom.js";
+
+/** The layers over the game's canvas: the torn picture, the tint, the light, the black and the clip's canvas, told what to show by the player. */
+
+/** One state resolved as the score resolves it. */
+function look(state: ScareState): ScareLook {
+  return makeScore({ sections: [{ name: "s", anchor: "a", cues: [{ at: 0, states: [state] }] }], calm: [] }).full[0]!.looks[0]!;
+}
+const IMG = { width: 640, height: 360, name: "frame" };
+
+function setUp(withGame = true) {
+  const { doc, body, made } = fakeDoc();
+  /** The game's canvas, as the torn picture reads it: its drawing buffer's size. */
+  const game = new FakeEl("canvas");
+  game.width = 1280;
+  game.height = 720;
+  /** The game's picture as the layers are handed it (the feed's): its frame, or none yet. */
+  const picture = { live: true, image: () => (picture.live ? game : null), width: 1280, height: 720 };
+  const layers = createScareLayers(doc as never, SCARE_Z, withGame ? (picture as never) : null);
+  const [torn, tint, light, black, canvas] = body.children as [FakeEl, FakeEl, FakeEl, FakeEl, FakeEl];
+  layers.size(640, 360);
+  const ctx = canvas.getContext("2d")!;
+  const tornCtx = torn.getContext("2d")!;
+  /** The torn picture's reads of the game's canvas. */
+  const reads = (): unknown[][] => tornCtx.named("drawImage").filter((c) => c[1] === game);
+  const shown = (): string[] => [torn, tint, light, black, canvas].filter((e) => e.style.visibility === "visible").map((e) => (e === torn ? "torn" : e === tint ? "tint" : e === light ? "light" : e === black ? "black" : "canvas"));
+  /** The canvas the clip is drawn on off the page, for its darkness and its screen over the static. */
+  const scratch = (): FakeEl => made.filter((e) => e.tag === "canvas" && e !== canvas && e.parent === null && e.width === canvas.width)[0]!;
+  return { doc, body, made, game, picture, layers, torn, tornCtx, reads, tint, light, black, canvas, ctx, shown, scratch };
+}
+
+describe("the scare's layers", () => {
+  it("are five elements over the game's canvas, under the pause panel, that never take a pointer or focus and are hidden from assistive technology", () => {
+    const s = setUp();
+    expect(s.body.children.map((e) => e.tag)).toEqual(["canvas", "div", "div", "div", "canvas"]);
+    expect(SCARE_Z).toBe(17);
+    for (const el of [s.torn, s.tint, s.light, s.black, s.canvas]) {
+      expect(el.style.position).toBe("fixed");
+      expect(el.style.zIndex).toBe(String(SCARE_Z));
+      expect(el.style.pointerEvents).toBe("none");
+      expect(el.getAttribute("aria-hidden")).toBe("true");
+      expect(el.hasAttribute("inert")).toBe(true);
+      expect(el.hasAttribute("tabindex")).toBe(false);
+      expect(el.style.visibility).toBe("hidden");
+    }
+    // The tint takes the game's picture's light with its own hue; the clip is screened over what is under it, so its black is nothing.
+    expect(s.tint.style.mixBlendMode).toBe("hue");
+    // The torn picture lies over the game's as it is, under the tint, laid as the game's canvas is: the whole page.
+    expect(s.torn.style.mixBlendMode).toBe("normal");
+    expect(s.torn.style.objectFit).toBe("fill");
+    expect([s.torn.width, s.torn.height]).toEqual([1280, 720]);
+    // The picture's own light raised by a grey dodged over it: a picture times 1 / (1 - grey).
+    expect(s.light.style.mixBlendMode).toBe("color-dodge");
+    expect(s.canvas.style.mixBlendMode).toBe("screen");
+    expect(s.canvas.style.objectFit).toBe("cover");
+    expect(s.black.style.background).toBe("#000");
+    expect([s.canvas.width, s.canvas.height]).toEqual([640, 360]);
+  });
+
+  it("turns the picture to the tint's colour for a frame, and nothing else", () => {
+    const s = setUp();
+    s.layers.show(look({ tint: "#ff0000" }), null);
+    expect(s.shown()).toEqual(["tint"]);
+    expect(s.tint.style.background).toBe("#ff0000");
+    expect(s.tint.style.clipPath).toBe("none");
+    expect(s.ctx.named("drawImage")).toEqual([]);
+  });
+
+  it("brightens the game's picture under the tint where a state with no clip is brighter: a grey dodged over it", () => {
+    const s = setUp();
+    s.layers.show(look({ tint: "#ff0000", bright: 1.5 }), null);
+    expect(s.shown()).toEqual(["tint", "light"]);
+    // 1 / (1 - 85/255) = 1.5.
+    expect(s.light.style.background).toBe("rgb(85, 85, 85)");
+    s.layers.show(look({ tint: "#ff0000" }), null);
+    expect(s.shown()).toEqual(["tint"]);
+  });
+
+  it("lays a glimpse of the clip over the tinted picture at its opacity, on black that the screen makes nothing", () => {
+    const s = setUp();
+    s.layers.show(look({ tint: "#ff0000", clip: 0.1, opacity: 0.25 }), IMG as never);
+    expect(s.shown()).toEqual(["tint", "canvas"]);
+    const fills = s.ctx.named("fillRect");
+    expect(fills[0]).toEqual(["fillRect", 0, 0, 640, 360]);
+    const draws = s.ctx.named("drawImage");
+    expect(draws).toEqual([["drawImage", IMG, -320, -180, 640, 360]]);
+    // Drawn at the state's opacity, over the black, in the frame's middle.
+    const i = s.ctx.calls.findIndex((c) => c[0] === "drawImage");
+    const before = s.ctx.calls.slice(0, i);
+    expect(before.filter((c) => c[0] === "globalAlpha=").at(-1)).toEqual(["globalAlpha=", 0.25]);
+    expect(before.filter((c) => c[0] === "globalCompositeOperation=").at(-1)).toEqual(["globalCompositeOperation=", "source-over"]);
+    expect(before.filter((c) => c[0] === "setTransform").at(-1)).toEqual(["setTransform", 1, 0, 0, 1, 320, 180]);
+  });
+
+  it("brightens a clip past its own light by adding it again, and scales, shifts and mirrors it about the frame's middle", () => {
+    const s = setUp();
+    s.layers.show(look({ solid: true, clip: 0.5, bright: 2.1, scale: 1.3, dx: 0.05, dy: -0.1, mirror: true }), IMG as never);
+    expect(s.shown()).toEqual(["black", "canvas"]);
+    const draws = s.ctx.calls.filter((c) => c[0] === "drawImage" || c[0] === "globalAlpha=" || c[0] === "globalCompositeOperation=");
+    // Once at full, once added at full, once added at a tenth: 2.1 times its light.
+    const passes: [unknown, unknown][] = [];
+    let alpha: unknown = null, op: unknown = null;
+    for (const c of draws) {
+      if (c[0] === "globalAlpha=") alpha = c[1];
+      else if (c[0] === "globalCompositeOperation=") op = c[1];
+      else passes.push([op, alpha]);
+    }
+    expect(passes.length).toBe(3);
+    expect(passes[0]).toEqual(["source-over", 1]);
+    expect(passes[1]).toEqual(["lighter", 1]);
+    expect(passes[2]![0]).toBe("lighter");
+    expect(passes[2]![1] as number).toBeCloseTo(0.1, 9);
+    const t = s.ctx.named("setTransform").at(-1)!;
+    expect(t[1]).toBeCloseTo(-1.3, 9);
+    expect(t[4]).toBeCloseTo(1.3, 9);
+    expect(t[5]).toBeCloseTo(320 + 0.05 * 640, 9);
+    expect(t[6]).toBeCloseTo(180 - 0.1 * 360, 9);
+  });
+
+  it("dims a clip under its own light by its opacity and brightness together", () => {
+    const s = setUp();
+    s.layers.show(look({ solid: true, clip: 0.78, opacity: 0.7, bright: 0.9, mirror: true }), IMG as never);
+    const alphas = s.ctx.named("globalAlpha=").map((c) => c[1] as number);
+    expect(alphas.at(-1)).toBeCloseTo(0.63, 9);
+    expect(s.ctx.named("drawImage").length).toBe(1);
+  });
+
+  it("fills the frame with white static at the state's brightness, from patterns made once, a new one each frame, the game not seen", () => {
+    const s = setUp();
+    // The patterns are made once, as the layers are sized.
+    const patterns = s.ctx.named("createPattern").map((c) => c[3]);
+    expect(patterns.length).toBe(STATIC_TILES);
+    const onPage = s.body.children.length;
+    const made = s.made.length;
+    const seen = new Set<string>();
+    for (let f = 0; f < 8; f++) {
+      const l = makeScore({ sections: [{ name: "s", anchor: "a", cues: [{ at: f, states: [{ static: 0.85 }] }] }], calm: [] }).full[0]!.looks[0]!;
+      s.ctx.calls.length = 0;
+      s.layers.show(l, null);
+      expect(s.shown()).toEqual(["black", "canvas"]);
+      const fill = s.ctx.named("fillStyle=").find((c) => typeof c[1] === "object")!;
+      const tile = patterns.indexOf(fill[1]);
+      expect(tile).toBeGreaterThan(-1);
+      expect(s.ctx.named("globalAlpha=").map((c) => c[1])).toContain(0.85);
+      const t = s.ctx.named("setTransform").at(-1)!;
+      seen.add(`${tile} ${t[5]} ${t[6]}`);
+    }
+    // A new pattern every frame: another tile, or the same shifted; nothing new made, and nothing added to the page.
+    expect(seen.size).toBe(8);
+    expect(s.ctx.named("createPattern").length).toBe(0);
+    expect(s.made.length).toBe(made);
+    expect(s.body.children.length).toBe(onPage);
+  });
+
+  it("draws the clip as darkness on the static: the static multiplied by the clip's inverse", () => {
+    const s = setUp();
+    s.layers.show(look({ static: 0.9, clip: 0.5, dark: true, scale: 1.3 }), IMG as never);
+    expect(s.shown()).toEqual(["black", "canvas"]);
+    const main = s.ctx.calls.filter((c) => c[0] === "globalCompositeOperation=" || c[0] === "drawImage").map((c) => (c[0] === "drawImage" ? `draw ${c[1] === IMG ? "img" : "scratch"}` : String(c[1])));
+    // On the canvas: the static, then the clip's inverse (made on the scratch canvas) multiplied in.
+    expect(main.slice(-2)).toEqual(["multiply", "draw scratch"]);
+    const scratch = s.scratch().getContext("2d")!;
+    const seq = scratch.calls.filter((c) => ["globalCompositeOperation=", "drawImage", "fillStyle="].includes(c[0])).map((c) => (c[0] === "drawImage" ? "draw img" : String(c[1])));
+    // The clip's light on black, then taken from white: its inverse.
+    const drawn = seq.indexOf("draw img");
+    expect(drawn).toBeGreaterThan(-1);
+    expect(seq.slice(drawn)).toEqual(["draw img", "difference", "#fff"]);
+  });
+
+  it("screens the clip over the static where it is not dark", () => {
+    const s = setUp();
+    s.layers.show(look({ static: 0.4, clip: 0.78, opacity: 0.7, mirror: true }), IMG as never);
+    const main = s.ctx.calls.filter((c) => c[0] === "globalCompositeOperation=" || c[0] === "drawImage").map((c) => (c[0] === "drawImage" ? "draw" : String(c[1])));
+    expect(main.slice(-2)).toEqual(["screen", "draw"]);
+    const scratch = s.scratch().getContext("2d")!;
+    expect(scratch.named("globalCompositeOperation=").map((c) => c[1])).not.toContain("difference");
+    expect(scratch.named("globalAlpha=").map((c) => c[1] as number).some((a) => Math.abs(a - 0.7) < 1e-9)).toBe(true);
+  });
+
+  it("tears the game's picture on a torn frame: its bands drawn shifted, over a black sliver, under the tint, which stays whole", () => {
+    const s = setUp();
+    const l = look({ tint: "#ff0000", tear: true });
+    const bands = l.bands!;
+    const n = bands.length / 3;
+    s.layers.show(l, null);
+    expect(s.shown()).toEqual(["torn", "tint"]);
+    expect(s.tint.style.clipPath ?? "none").toBe("none");
+    // Cleared, then for each band: black where it was, and the game's band drawn back shifted by its share of the width.
+    expect(s.tornCtx.named("clearRect")).toEqual([["clearRect", 0, 0, 1280, 720]]);
+    const reads = s.reads();
+    expect(reads.length).toBe(n);
+    for (let i = 0; i < n; i++) {
+      const y0 = bands[3 * i]! * 720, h = (bands[3 * i + 1]! - bands[3 * i]!) * 720, shift = bands[3 * i + 2]! * 1280;
+      const r = reads[i]!;
+      expect(r.slice(2)).toEqual([0, y0, 1280, h, shift, y0, 1280, h]);
+    }
+    expect(s.tornCtx.named("fillRect").length).toBe(n);
+    // The next frame, untorn: the torn picture hidden, and nothing more read from the game's canvas.
+    s.layers.show(look({ tint: "#ff0000" }), null);
+    s.layers.show(look({ tint: "#ff0000", clip: 0.2 }), IMG as never);
+    s.layers.show(look({ black: true }), null);
+    s.layers.show(look({}), null);
+    expect(s.shown()).toEqual([]);
+    expect(s.reads().length).toBe(n);
+  });
+
+  it("reads nothing of the game's canvas on any frame that is not torn", () => {
+    const s = setUp();
+    for (const st of [{ tint: "#ff0000" }, { tint: "#ff0000", clip: 0.3, opacity: 0.5 }, { black: true }, { solid: true, clip: 0.5 }, { static: 0.9, clip: 0.5, dark: true }, {}] as ScareState[]) s.layers.show(look(st), IMG as never);
+    s.layers.clear();
+    expect(s.reads()).toEqual([]);
+    expect(s.torn.style.visibility).toBe("hidden");
+  });
+
+  it("tears the clip's own bands too where a torn frame shows the clip, as well as the picture under it", () => {
+    const s = setUp();
+    const l = look({ tint: "#ff0000", clip: 0.3, opacity: 0.6, tear: true });
+    const bands = l.bands!;
+    s.layers.show(l, IMG as never);
+    expect(s.shown()).toEqual(["torn", "tint", "canvas"]);
+    // The whole clip once, then each band cut out and drawn again shifted by its share of the width.
+    const n = bands.length / 3;
+    expect(s.ctx.named("clip").length).toBe(n);
+    expect(s.ctx.named("drawImage").length).toBe(1 + n);
+    const shifts = s.ctx.named("setTransform").filter((t) => t[1] !== 1 || t[5] !== 0).map((t) => (t[5] as number) - 320);
+    for (let i = 0; i < n; i++) expect(shifts.some((x) => Math.abs(x - bands[3 * i + 2]! * 640) < 1e-6)).toBe(true);
+    expect(s.reads().length).toBe(n);
+  });
+
+  it("tears only its own layers where it has no game picture: the tint's edge cut in the bands, as the clip's are", () => {
+    for (const s of [setUp(false), (() => {
+      const t = setUp();
+      t.picture.live = false;
+      return t;
+    })()]) {
+      const l = look({ tint: "#ff0000", tear: true });
+      s.layers.show(l, null);
+      expect(s.shown()).toEqual(["tint"]);
+      expect(s.tornCtx.named("drawImage")).toEqual([]);
+      expect(s.tint.style.clipPath).toBe(l.tintPath);
+      expect(s.tint.style.clipPath).toMatch(/^polygon\(/);
+      // Drawn so in a recording too.
+      const out = new FakeEl("canvas");
+      const ctx = out.getContext("2d")!;
+      s.layers.composite(ctx as never, 1280, 720);
+      expect(ctx.named("clip").length).toBe(1);
+      // A frame that is not torn puts the tint whole again.
+      s.layers.show(look({ tint: "#ff0000" }), null);
+      expect(s.tint.style.clipPath).toBe("none");
+    }
+  });
+
+  it("sizes the torn picture to the game's picture when it is known, before a torn frame", () => {
+    const { doc, body } = fakeDoc();
+    const picture = { width: 0, height: 0, image: () => null };
+    const layers = createScareLayers(doc as never, SCARE_Z, picture as never);
+    const torn = body.children[0]!;
+    expect([torn.width, torn.height]).toEqual([2, 2]);
+    layers.fit();
+    expect([torn.width, torn.height]).toEqual([2, 2]);
+    Object.assign(picture, { width: 1920, height: 1080 });
+    layers.fit();
+    expect([torn.width, torn.height]).toEqual([1920, 1080]);
+  });
+
+  it("is black alone for black, and for a solid state whose clip has no frame ready", () => {
+    const s = setUp();
+    s.layers.show(look({ black: true }), null);
+    expect(s.shown()).toEqual(["black"]);
+    s.layers.show(look({ solid: true, clip: 0.16 }), null);
+    expect(s.shown()).toEqual(["black"]);
+    // A glimpse with no frame ready: the tint alone.
+    s.layers.show(look({ tint: "#ff0000", clip: 0.2, opacity: 0.4 }), null);
+    expect(s.shown()).toEqual(["tint"]);
+  });
+
+  it("shows the game's picture untouched for an empty state, and for nothing", () => {
+    const s = setUp();
+    s.layers.show(look({ tint: "#ff0000" }), null);
+    s.layers.show(look({}), null);
+    expect(s.shown()).toEqual([]);
+    s.layers.show(look({ black: true }), null);
+    s.layers.clear();
+    expect(s.shown()).toEqual([]);
+  });
+
+  it("is warmed once, shown with its blends while the scene's opening covers it, then hidden", () => {
+    const s = setUp();
+    s.layers.warm(true);
+    expect(s.shown()).toEqual(["torn", "tint", "light", "canvas"]);
+    // Warming reads nothing of the game's canvas.
+    expect(s.reads()).toEqual([]);
+    expect(s.tint.style.background).toBe("#f00");
+    s.layers.warm(false);
+    expect(s.shown()).toEqual([]);
+  });
+
+  it("makes its canvas the default size and the static's patterns as it is warmed, before the clip's size is known", () => {
+    const { doc, body } = fakeDoc();
+    const layers = createScareLayers(doc as never);
+    const canvas = body.children[4]!;
+    const ctx = canvas.getContext("2d")!;
+    expect([canvas.width, canvas.height]).toEqual([2, 2]);
+    layers.warm(true);
+    expect([canvas.width, canvas.height]).toEqual([SCARE_SIZE.width, SCARE_SIZE.height]);
+    expect(ctx.named("createPattern").length).toBe(STATIC_TILES);
+    layers.warm(false);
+    // The clip's own size later: the canvas resized, the patterns not made again.
+    layers.size(854, 480);
+    expect([canvas.width, canvas.height]).toEqual([854, 480]);
+    expect(ctx.named("createPattern").length).toBe(STATIC_TILES);
+  });
+
+  it("is taken off the page with its canvas's memory on dispose, and does nothing after", () => {
+    const s = setUp();
+    s.layers.show(look({ solid: true, clip: 0.2 }), IMG as never);
+    s.layers.dispose();
+    expect(s.body.children).toEqual([]);
+    expect([s.canvas.width, s.canvas.height]).toEqual([0, 0]);
+    expect([s.torn.width, s.torn.height]).toEqual([0, 0]);
+    const calls = s.ctx.calls.length;
+    s.layers.show(look({ solid: true, clip: 0.2 }), IMG as never);
+    s.layers.warm(true);
+    s.layers.size(10, 10);
+    expect(s.ctx.calls.length).toBe(calls);
+    expect(s.body.children).toEqual([]);
+    expect([s.canvas.width, s.canvas.height]).toEqual([0, 0]);
+  });
+
+  it("draws what it shows onto another canvas with the screen's own blends, for a recording of the picture", () => {
+    const s = setUp();
+    const out = new FakeEl("canvas");
+    const ctx = out.getContext("2d")!;
+    // Nothing shown: nothing drawn.
+    s.layers.composite(ctx as never, 1280, 720);
+    expect(ctx.named("fillRect")).toEqual([]);
+    const opsOf = (): string[] => ctx.calls.filter((c) => c[0] === "globalCompositeOperation=" || c[0] === "fillRect" || c[0] === "drawImage" || c[0] === "clip").map((c) => (c[0] === "globalCompositeOperation=" ? String(c[1]) : c[0]));
+    s.layers.show(look({ tint: "#ff0000", bright: 1.5, tear: true }), null);
+    s.layers.composite(ctx as never, 1280, 720);
+    // The torn picture first, as it lies (over the game's, which the picture drew), then the tint over it, whole, and the light.
+    expect(opsOf()).toEqual(["source-over", "drawImage", "hue", "fillRect", "color-dodge", "fillRect"]);
+    expect(ctx.named("drawImage")[0]!.slice(1)).toEqual([s.torn, 0, 0, 1280, 720]);
+    expect(ctx.named("fillStyle=").map((c) => c[1])).toEqual(["#ff0000", "rgb(85, 85, 85)"]);
+    ctx.calls.length = 0;
+    s.layers.show(look({ tint: "#ff0000", clip: 0.2, opacity: 0.5 }), IMG as never);
+    s.layers.composite(ctx as never, 1280, 720);
+    expect(opsOf()).toEqual(["hue", "fillRect", "screen", "drawImage"]);
+    // The clip's canvas laid as the page lays it: covering the picture, its middle in the middle.
+    const draw = ctx.named("drawImage")[0]!;
+    expect(draw.slice(1)).toEqual([s.canvas, 0, 0, 1280, 720]);
+    ctx.calls.length = 0;
+    s.layers.show(look({ solid: true, clip: 0.2 }), IMG as never);
+    s.layers.composite(ctx as never, 1000, 1000);
+    const ops2 = ctx.calls.filter((c) => c[0] === "globalCompositeOperation=" || c[0] === "fillRect" || c[0] === "drawImage").map((c) => (c[0] === "globalCompositeOperation=" ? String(c[1]) : c[0]));
+    expect(ops2).toEqual(["source-over", "fillRect", "screen", "drawImage"]);
+    const d2 = ctx.named("drawImage")[0]!;
+    // 640x360 covering 1000x1000: 1000 high, 1777.8 wide, centred.
+    expect(d2[4]).toBeCloseTo((1000 * 640) / 360, 6);
+    expect(d2[2]).toBeCloseTo((1000 - (1000 * 640) / 360) / 2, 6);
+  });
+
+  it("puts nothing on the page where there is no 2D canvas to draw on, and says so", () => {
+    const { doc, body } = fakeDoc();
+    const make = doc.createElement.bind(doc);
+    doc.createElement = (tag: string) => {
+      const el = make(tag);
+      if (tag === "canvas") el.getContext = () => null;
+      return el;
+    };
+    expect(() => createScareLayers(doc as never)).toThrow();
+    expect(body.children).toEqual([]);
+  });
+});
