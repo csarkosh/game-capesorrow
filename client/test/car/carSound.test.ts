@@ -24,7 +24,7 @@ describe("the car's voice", () => {
   });
 
   it("drops the note when the car changes gear", () => {
-    const env: CarEnv = { grip: 8.3, slope: 0, traction: 7.8, roll: 0.15, soft: 0 };
+    const env: CarEnv = { grip: 7.6, front: 7.6, rear: 7.6, slope: 0, traction: 7.8, roll: 0.15, soft: 0, pull: 0 };
     const controls: CarControls = { throttle: 1, turn: 0, handbrake: false, boost: true };
     const car: Car = {
       id: 1, x: 0, y: 0, z: 0, hx: 0, hz: 1, speed: 0, slip: 0, steer: 0, yaw: 0, gear: 1, rpm: IDLE_RPM, shift: 0,

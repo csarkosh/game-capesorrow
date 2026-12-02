@@ -7,7 +7,8 @@ import {
 import type { Car, CarControls, CarEnv } from "../../src/sim/car/types.js";
 
 function ground(surface: number): CarEnv {
-  return { grip: GRIP[surface] as number, slope: 0, traction: TRACTION[surface] as number, roll: ROLL[surface] as number, soft: SOFT[surface] as number };
+  const grip = GRIP[surface] as number;
+  return { grip, front: grip, rear: grip, slope: 0, traction: TRACTION[surface] as number, roll: ROLL[surface] as number, soft: SOFT[surface] as number, pull: 0 };
 }
 const paved = ground(0);
 const open = ground(3);

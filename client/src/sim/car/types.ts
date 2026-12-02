@@ -45,11 +45,13 @@ export type Car = {
 };
 
 /**
- * What the ground under the car gives it: the sideways grip (m/s²), the slope along the heading (rise over run), what the driven
- * wheels can put down for each unit of the car's weight on them (`traction`, m/s²), the rolling resistance (`roll`, m/s²) and the
- * drag of soft ground, which grows with the speed (`soft`, per second).
+ * What the ground under the car gives it: the sideways grip (m/s²) as the four wheels' mean and under each axle (`front`, `rear`),
+ * the slope along the heading (rise over run), what the driven wheels can put down for each unit of the car's weight on them
+ * (`traction`, m/s²), the rolling resistance (`roll`, m/s²), the drag of soft ground, which grows with the speed (`soft`, per
+ * second), and how much more the ground holds back the right wheels than the left at the car's speed (`pull`, m/s²), which turns
+ * the car toward the softer side.
  */
-export type CarEnv = { grip: number; slope: number; traction: number; roll: number; soft: number };
+export type CarEnv = { grip: number; front: number; rear: number; slope: number; traction: number; roll: number; soft: number; pull: number };
 
 /** Where a player is in relation to a car: on foot, getting in, seated, getting out. */
 export const FOOT = 0, ENTERING = 1, SEATED = 2, LEAVING = 3;

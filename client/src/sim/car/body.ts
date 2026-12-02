@@ -83,22 +83,34 @@ export function wheelPoints(car: Car, out: Float64Array): void {
   out[7] = bz + rz * half;
 }
 
-/** What the car's step needs of the ground under it: the four wheels' mean grip, traction and resistance, and the rise along its heading between its axles. */
+/**
+ * What the car's step needs of the ground under it: the grip under each axle and the four wheels' mean of it, of the traction and
+ * of the resistance, how much more the right wheels are held back than the left at the car's speed, and the rise along its heading
+ * between its axles. The wheels are front left, front right, rear left, rear right.
+ */
 export function carEnv(world: CarWorld, car: Car): CarEnv {
   wheelPoints(car, WHEELS);
   const seed = world.forest.seed;
-  let grip = 0;
+  const v = abs(car.speed);
+  let front = 0;
+  let rear = 0;
   let traction = 0;
   let roll = 0;
   let soft = 0;
-  for (let i = 0; i < 8; i += 2) {
-    const surface = surfaceAt(seed, WHEELS[i] as number, WHEELS[i + 1] as number);
-    grip += GRIP[surface] as number;
+  let pull = 0;
+  for (let i = 0; i < 4; i++) {
+    const surface = surfaceAt(seed, WHEELS[i * 2] as number, WHEELS[i * 2 + 1] as number);
+    const grip = GRIP[surface] as number;
+    if (i < 2) front += grip;
+    else rear += grip;
     traction += TRACTION[surface] as number;
     roll += ROLL[surface] as number;
     soft += SOFT[surface] as number;
+    const held = (ROLL[surface] as number) + (SOFT[surface] as number) * v;
+    // The odd wheels are the right ones.
+    pull += i % 2 === 1 ? held : -held;
   }
-  return { grip: grip / 4, slope: slopeAlong(world, car), traction: traction / 4, roll: roll / 4, soft: soft / 4 };
+  return { grip: (front + rear) / 4, front: front / 2, rear: rear / 2, slope: slopeAlong(world, car), traction: traction / 4, roll: roll / 4, soft: soft / 4, pull: pull / 2 };
 }
 
 /** The rise along the car's heading between its axles, over the wheelbase. */
@@ -228,6 +240,8 @@ export function driveCar(world: CarWorld, car: Car, controls: CarControls): void
   if (pushed) {
     car.speed = VEL.x * car.hx + VEL.z * car.hz;
     car.slip = VEL.x * car.hz - VEL.z * car.hx;
+    // A car held against a wall is not left turning: what holds it takes half its turn rate each tick.
+    car.yaw /= 2;
   }
 
   // Out of the water: a move that leaves a wheel in over `WADE`, and deeper than the deepest wheel was where the tick began, is undone.
@@ -246,6 +260,7 @@ export function driveCar(world: CarWorld, car: Car, controls: CarControls): void
     car.steer = startSteer;
     car.speed = 0;
     car.slip = 0;
+    car.yaw = 0;
   }
   // What gives way: a sign, a can, a mailbox the body has come to touch this tick takes some of the car's speed (`knock.ts`). A tick that
   // was undone left the car where it began, touching nothing new.

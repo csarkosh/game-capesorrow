@@ -203,6 +203,21 @@ describe("the car's wheels and the ground under them", () => {
     // Not the pavement's, and not the other ground's: between them.
     expect(env.grip).toBeLessThan(GRIP[PAVED] as number);
     expect(env.roll).toBeGreaterThan(ROLL[PAVED] as number);
+    // Each axle has one wheel on each (the wheels are front left, front right, rear left, rear right), so each has the mean grip; and the
+    // side off the pavement is held back more, which pulls the car toward it: to the left here, the more so the faster it goes.
+    expect(under[0]).toBe(under[2]);
+    expect(under[1]).toBe(under[3]);
+    expect(env.front).toBeCloseTo(mean(GRIP), 12);
+    expect(env.rear).toBeCloseTo(mean(GRIP), 12);
+    const side = (u: Surface, v: number): number => (ROLL[u] as number) + (SOFT[u] as number) * v;
+    expect(env.pull).toBeCloseTo(side(under[1] as Surface, 0) - side(under[0] as Surface, 0), 12);
+    expect(Math.sign(env.pull)).toBe(under[1] === PAVED ? -1 : 1);
+    c.speed = 20;
+    const moving = carEnv(world, c);
+    expect(moving.pull).toBeCloseTo(side(under[1] as Surface, 20) - side(under[0] as Surface, 20), 12);
+    expect(Math.abs(moving.pull)).toBeGreaterThan(Math.abs(env.pull));
+    // On even ground nothing pulls.
+    expect(carEnv(world, carAt(centre, z, 0, 1)).pull).toBe(0);
   }, timeLimit(300_000));
 
   it("reads the rise along its heading between its axles", () => {

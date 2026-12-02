@@ -13,7 +13,7 @@ import { SEAT_HEIGHT, doorNear, doorPlace, seatFor, seatPlace } from "../../src/
 import { carStart, groundCar, newCar } from "../../src/sim/car/start.js";
 import { surfaceAt } from "../../src/sim/car/surface.js";
 import {
-  CAR_LENGTH, CAR_WIDTH, DOOR_REACH, ENGINE_BRAKE, ENTER_TICKS, HANDBRAKE, INTERACT_BIT, LAMP_BIT, LEAVE_SPEED, LEAVE_TICKS, OWED_MAX, ROLL, WADE,
+  CAR_LENGTH, CAR_WIDTH, DOOR_REACH, ENGINE_BRAKE, ENTER_TICKS, INTERACT_BIT, LAMP_BIT, LEAVE_SPEED, LEAVE_TICKS, OWED_MAX, REAR_SHARE, ROLL, TRACTION, WADE,
 } from "../../src/sim/car/tuning.js";
 import { ENTERING, FOOT, LEAVING, PAVED, SEATED, type Car } from "../../src/sim/car/types.js";
 import { HULL_RADIUS } from "../../src/sim/town/hull.js";
@@ -27,6 +27,10 @@ import { WORLD_SEEDS, groundOf, planFor, siteFor, worldFor } from "../townWorld/
 
 /** What holds a car back at a crawl on pavement with the throttle shut (m/s²): the tyres' rolling and the engine's braking in first gear (the air is nothing at a walking pace). */
 const COAST = (ROLL[PAVED] as number) + ENGINE_BRAKE;
+/** What the handbrake slows the car by on pavement, m/s²: the locked rear wheels' share of the weight on the ground's traction. */
+const HANDBRAKE = (TRACTION[PAVED] as number) * REAR_SHARE;
+/** The least a car with the handbrake on is slowed by, m/s²: the handbrake and the tyres' rolling, with the engine in a high gear holding back next to nothing. */
+const HELD = HANDBRAKE + (ROLL[PAVED] as number);
 
 const seed = WORLD_SEEDS[0] as number;
 const world = worldFor(seed);
@@ -597,9 +601,9 @@ describe("the car with no driver", () => {
     const v = car.speed;
     removePlayer(world, p.id);
     // At rest within the handbrake's stopping time: the speed over what the handbrake and rolling resistance take off a tick, and a few ticks
-    // for the slope. Coasting alone would take v / COAST seconds, four to five times as long.
-    const brakeTicks = Math.ceil(v / ((HANDBRAKE + COAST) * TICK_DT));
-    expect(v / (COAST * TICK_DT)).toBeGreaterThan(brakeTicks * 4);
+    // for the slope. Coasting alone would take v / COAST seconds, over three and a half times as long.
+    const brakeTicks = Math.ceil(v / (HELD * TICK_DT));
+    expect(v / (COAST * TICK_DT)).toBeGreaterThan(brakeTicks * 3.5);
     tick(brakeTicks + 5);
     expect(car.seats[0]).toBe(0);
     expect(car.speed).toBe(0);
@@ -613,10 +617,10 @@ describe("the car with no driver", () => {
     onHighway(car);
     car.speed = 6;
     tick(30);
-    // Half a second: the handbrake and coasting together take (HANDBRAKE + COAST) * 0.5 = 2.6 m/s off; coasting alone 0.3.
+    // Half a second: the handbrake and coasting together take (HANDBRAKE + COAST) * 0.5 = 2.2 m/s off; coasting alone 0.4.
     // The road's grade moves the speed a little either way.
     expect(Math.abs(car.speed - (6 - (HANDBRAKE + COAST) * 30 * TICK_DT))).toBeLessThan(0.3);
-    expect(car.speed).toBeLessThan(6 - COAST * 30 * TICK_DT - 2);
+    expect(car.speed).toBeLessThan(6 - COAST * 30 * TICK_DT - 1.5);
     // At rest within another second: 6 m/s at 5.2 m/s² is 1.15 s.
     tick(60);
     expect(car.speed).toBe(0);
@@ -625,7 +629,8 @@ describe("the car with no driver", () => {
   it("holds a car that is being got into at rest, until the driver is seated", () => {
     const car = reset();
     onHighway(car);
-    car.speed = 5;
+    // As fast as the handbrake can stop it in the time getting in takes.
+    car.speed = 3.5;
     const p = atDoor(car, 0);
     carPressed(world, p, INTERACT_BIT);
     tick(ENTER_TICKS - 1);
@@ -749,7 +754,7 @@ describe("the driver's late commands", () => {
     // The first `OWED_MAX` ticks drove on; the car is owed as much as it may be.
     expect(car.owed).toBe(OWED_MAX);
     expect(car.speed).toBeGreaterThan(v);
-    const stopTicks = Math.ceil(car.speed / ((HANDBRAKE + COAST) * TICK_DT));
+    const stopTicks = Math.ceil(car.speed / (HELD * TICK_DT));
     tick(stopTicks + 5);
     expect(car.speed).toBe(0);
     expect(car.controls.throttle).toBe(0);
