@@ -17,6 +17,10 @@ import { walkGround } from "../../src/sim/car/start.js";
 import { footGround } from "../../src/sim/footGround.js";
 import { HULL_RADIUS } from "../../src/sim/town/hull.js";
 import { buildingSteps, stepGround } from "../../src/sim/town/steps/field.js";
+import { houseEntry } from "../../src/sim/town/steps/entries.js";
+import { buildingLevels, roofHeights, wallsOf } from "../../src/sim/town/steps/levels.js";
+import type { Building } from "../../src/sim/town/types.js";
+import { porchRoof, underPorchRoof } from "../../src/game/town/porchRoof.js";
 import { arriveOut, roomOf, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { bearingU } from "../../src/sim/town/bearings.js";
 import { planFor } from "../../src/sim/town/planFor.js";
@@ -26,6 +30,19 @@ import { TITLE_LOOK, TITLE_WINDOWS } from "../../src/titleLook.js";
 /** Home: the house the walk heads to, its light, the way there, and the start that faces along it, on the game's seed and two others. */
 
 const SEEDS = [20261121, 1, 6];
+
+/** Whether (x, z) is under a house's porch roof as it is drawn (`porchRoof.ts`). */
+function underAPorch(seed: number, b: Building, x: number, z: number): boolean {
+  const g = stepGround(seed);
+  const lv = buildingLevels(g, b);
+  const use = g.plan.uses[b.id];
+  if (lv.onPiles || lv.xf === null || use === undefined || use.door === null) return false;
+  const w = wallsOf(lv)[lv.frontAt]!;
+  const p = houseEntry(g, b, w, lv.xf, use.door.s, lv.frontFloorY).porch;
+  if (p === null) return false;
+  const roof = porchRoof(b, p, roofHeights(b, lv).wallTop, lv.frontFloorY);
+  return underPorchRoof(roof, (x - w.ax) * w.tx + (z - w.az) * w.tz, (x - w.ax) * w.nx + (z - w.az) * w.nz);
+}
 
 describe("home", () => {
   it("is an open house whose light is in sight within the reach, else in sight beyond it, else hidden in the old span; its light at its front door or an upper window", () => {
@@ -50,12 +67,13 @@ describe("home", () => {
         const spans = [[HOME_NEAR, HOME_FAR] as const, ...HOME_FALLBACKS];
         expect(spans.some(([near, far]) => length! >= near && length! <= far), `seed ${seed}: ${length} m`).toBe(true);
       }
-      // The light stands at the house's front, over the floor there (a porch's roof may hold it lower): at the porch, or under the eave at an upper window.
+      // The light stands at the house's front, over the floor there: at the porch, or under the eave at an upper window. These homes'
+      // porch lights stand in the open, under no porch's roof (the rule under a roof is held on every porch light of 25 seeds in
+      // `steppedGround.test.ts`).
       const out = home.light === "porch" ? PORCH_OUT : WINDOW_OUT;
       if (home.light === "porch") {
-        const floor = footGround(seed).heightAt(home.porch.x, home.porch.z);
-        expect(home.porch.y).toBeLessThanOrEqual(floor + PORCH_LIFT + 1e-9);
-        expect(home.porch.y).toBeGreaterThan(floor + 1);
+        expect(underAPorch(seed, b, home.porch.x, home.porch.z), `seed ${seed}`).toBe(false);
+        expect(home.porch.y).toBeCloseTo(footGround(seed).heightAt(home.porch.x, home.porch.z) + PORCH_LIFT, 6);
       } else {
         expect(b.storeys, `seed ${seed}`).toBeGreaterThanOrEqual(2);
         expect(home.porch.y).toBeCloseTo(eaveOf(b, siteFor(seed).anchor, ground) - WINDOW_BELOW_EAVE, 6);
@@ -168,11 +186,11 @@ describe("the houses weighed", () => {
 describe("home on seeds 16 and 21", () => {
   it("is not a light in sight across a long way round: seed 16 falls back to a hidden one, seed 21 takes a nearer light with an honest way", () => {
     // Seed 16's furthest light in sight within the reach is 253 m off and 1316 m along the streets, and no light in sight, within the
-    // reach or beyond it, has an honest way: it takes a hidden one. Seed 21's is 249 m off and 832 m along; a light 243 m off with a
-    // way of 285 m is taken instead.
+    // reach or beyond it, has an honest way: it takes a hidden one. Seed 21's is 249 m off and 832 m along; a light 242 m off with a
+    // way of 285 m is taken instead (house #278's, along its wall clear of its porch roof's end).
     const pinned: Record<number, { rule: string; straight: number; along: number }> = {
       16: { rule: "hidden", straight: 317, along: 487 },
-      21: { rule: "within", straight: 243, along: 285 },
+      21: { rule: "within", straight: 242, along: 285 },
     };
     for (const seed of [16, 21]) {
       const home = homeFor(seed)!;

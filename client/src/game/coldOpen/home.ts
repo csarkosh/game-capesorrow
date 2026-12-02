@@ -18,8 +18,9 @@
  *   sight are the long way about and which has no hidden house in any span, since a house in sight is never the hidden fallback's.
  * - **The light** (`porch`) stands a metre out from the middle of the house's front wall and `PORCH_LIFT` over the floor a person stands on
  *   there (`footGround`: a step, a porch's deck, or the ground): its porch light (`porchLight`). Under a porch's roof it hangs
- *   `PORCH_CEILING_CLEAR` under the roof's boards, as `buildingParts.ts` draws them; where the porch was closed in, it stands a metre out
- *   from the porch's own front instead, not inside it nor against its side. Where the porch light is hidden but an upper window on that front would be in sight
+ *   `PORCH_CEILING_CLEAR` under the roof's boards wherever its core reaches, as `porchRoof.ts` has them for the drawing; where the porch
+ *   was closed in, it stands a metre out from the porch's own front instead, not inside it nor against its side; beside an open porch's
+ *   deck, under the roof's end, it stands along the wall clear of the end. Where the porch light is hidden but an upper window on that front would be in sight
  *   over the low fronts between, it stands at that window instead, `WINDOW_OUT` out from the wall and `WINDOW_BELOW_EAVE` under the eave (a
  *   warm lit window: houses of two storeys or more). The way and the straight line the choice weighs are both to the light as it stands,
  *   from the bar's door (`homeCandidates`), seen with the eye over the floor there.
@@ -38,6 +39,7 @@ import { houseEntry, type Porch } from "../../sim/town/steps/entries.js";
 import { stepGround } from "../../sim/town/steps/field.js";
 import { buildingLevels, roofHeights, wallsOf, type WallRef } from "../../sim/town/steps/levels.js";
 import type { Building } from "../../sim/town/types.js";
+import { porchRoof, porchRoofUnderside } from "../town/porchRoof.js";
 import { mapDataFor } from "../map/mapData.js";
 import { graphFor, planRoute, routeLengths, snapTo, type Route } from "../map/mapRoute.js";
 import { eaveOf, sightBlocked, townSkyline } from "./skyline.js";
@@ -167,16 +169,16 @@ function porchAt(seed: number, b: Building): PorchAt | null {
   return { front, porch: e.porch, floorY: lv.frontFloorY, wallTop: roofHeights(b, lv).wallTop, steps: e.flight.steps.length };
 }
 
-/** How far a porch's roof runs past its ends and out past its deck, and how much lower it is at its front than at the wall, metres (`buildingParts.ts`). */
-const ROOF_PAST_ENDS = 0.15;
-const ROOF_PAST_FRONT = 0.2;
-const ROOF_FALL = 0.35;
+/** Half the light's core near, metres (`HOME_LAMP.least` of `glow.ts`, across): what it is held clear of the porch's roof by, beyond `PORCH_CEILING_CLEAR`. */
+export const LIGHT_HALF = 0.125;
 
 /**
  * Where a house's porch light stands, from the middle of its front wall (`mx`, `mz`) and the way out of it (`nx`, `nz`): `PORCH_OUT` out from
- * the wall, or from the front of a porch closed in where it would stand in it or under its roof, `PORCH_LIFT` over the floor a person stands on there
- * (`footGround`), and under a porch's roof `PORCH_CEILING_CLEAR` under its boards at most. `wayIn` is the way up to it where it stands over a
- * porch's deck: the foot of the porch's steps and the deck at their top, in order; empty where the light is come to on the ground or a step.
+ * the wall, `PORCH_LIFT` over the floor a person stands on there (`footGround`). Under a porch's roof (`porchRoof.ts`, as it is drawn) it
+ * hangs `PORCH_CEILING_CLEAR` under the boards at least, wherever its core reaches, sag and all. Where it would stand in a porch closed in
+ * or against its side, it stands `PORCH_OUT` out from the porch's own front instead; where it would stand beside a porch's deck, under or
+ * by the roof's end, it stands along the wall clear of the roof's end, in the open. `wayIn` is the way up to it where it stands over a porch's
+ * deck: the foot of the porch's steps and the deck at their top, in order; empty where the light is come to on the ground or a step.
  */
 export function porchLight(seed: number, b: Building, mx: number, mz: number, nx: number, nz: number): { x: number; y: number; z: number; wayIn: { x: number; z: number }[] } {
   let x = mx + nx * PORCH_OUT;
@@ -185,20 +187,35 @@ export function porchLight(seed: number, b: Building, mx: number, mz: number, nx
   const floor = (): number => footGround(seed).heightAt(x, z);
   if (at === null) return { x, y: floor() + PORCH_LIFT, z, wayIn: [] };
   const { front: w, porch: p } = at;
+  const roof = porchRoof(b, p, at.wallTop, at.floorY);
   const sOf = (): number => (x - w.ax) * w.tx + (z - w.az) * w.tz;
   const oOf = (): number => (x - w.ax) * w.nx + (z - w.az) * w.nz;
+  const move = (ds: number, dout: number): void => {
+    x += w.tx * ds + w.nx * dout;
+    z += w.tz * ds + w.nz * dout;
+  };
   const onDeck = (): boolean => sOf() >= p.s0 && sOf() <= p.s1 && oOf() < p.depth;
-  const underRoof = (): boolean => sOf() >= p.s0 - ROOF_PAST_ENDS && sOf() <= p.s1 + ROOF_PAST_ENDS && oOf() <= p.depth + ROOF_PAST_FRONT;
-  // Closed in: out in front of the porch's own front, where it is seen and come to, not in it nor against its side.
-  if (p.closed && underRoof()) {
-    const more = p.depth + PORCH_OUT - oOf();
-    x += w.nx * more;
-    z += w.nz * more;
+  // Near the roof: under it, or within the core's half of its footprint.
+  const nearRoof = (): boolean => sOf() >= roof.s0 - LIGHT_HALF && sOf() <= roof.s1 + LIGHT_HALF && oOf() <= roof.out + LIGHT_HALF;
+  // In a porch closed in, or against its side: out in front of the porch's own front, where it is seen and come to.
+  if (p.closed && nearRoof() && sOf() >= p.s0 - LIGHT_HALF && sOf() <= p.s1 + LIGHT_HALF) move(0, p.depth + PORCH_OUT - oOf());
+  // Beside a porch's deck, under or by its roof's end (where no one stands under it and its end board would cut it): along the wall, clear of the end.
+  else if (nearRoof() && !onDeck()) {
+    const past = 2 * LIGHT_HALF;
+    move(sOf() > p.s1 ? roof.s1 + past - sOf() : roof.s0 - past - sOf(), 0);
   }
   let y = floor() + PORCH_LIFT;
-  if (underRoof()) {
-    const top = Math.min(at.wallTop - 0.3, at.floorY + 2.5);
-    y = Math.min(y, top - (ROOF_FALL * Math.max(0, oOf())) / (p.depth + ROOF_PAST_FRONT) - PORCH_CEILING_CLEAR);
+  if (nearRoof()) {
+    // The lowest of the boards over the core's reach, held to the roof's footprint.
+    let low = Infinity;
+    for (const ds of [-LIGHT_HALF, 0, LIGHT_HALF]) {
+      for (const dout of [-LIGHT_HALF, 0, LIGHT_HALF]) {
+        const cs = Math.max(roof.s0, Math.min(roof.s1, sOf() + ds));
+        const co = Math.max(0, Math.min(roof.out, oOf() + dout));
+        low = Math.min(low, porchRoofUnderside(roof, cs, co));
+      }
+    }
+    y = Math.min(y, low - PORCH_CEILING_CLEAR);
   }
   const wayIn: { x: number; z: number }[] = [];
   if (!p.closed && onDeck()) {
@@ -216,7 +233,10 @@ export function routeIn(route: Route, wayIn: readonly { x: number; z: number }[]
   pts.push(to.x, to.z);
   let length = 0;
   for (let i = 2; i < pts.length; i += 2) length += Math.hypot((pts[i] as number) - (pts[i - 2] as number), (pts[i + 1] as number) - (pts[i - 1] as number));
-  return { ...route, pts, length };
+  // One name a leg, as `planRoute` gives them: the new legs are off the streets, unnamed.
+  const names = [...route.names];
+  for (let k = 0; k < wayIn.length; k++) names.push("");
+  return { ...route, pts, names, length };
 }
 
 const HOMES = new Map<number, Home | null>();

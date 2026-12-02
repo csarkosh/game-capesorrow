@@ -9,7 +9,14 @@ import { directorTown, spotsOf } from "../../src/game/coldOpen/coldTown.js";
 import { mapDataFor } from "../../src/game/map/mapData.js";
 import { graphFor } from "../../src/game/map/mapRoute.js";
 import { COLD_RULES, createColdWorld } from "../../src/game/coldOpen/coldWorld.js";
-import { PORCH_CEILING_CLEAR, PORCH_LIFT, homeCandidates, homeFor } from "../../src/game/coldOpen/home.js";
+import { LIGHT_HALF, PORCH_CEILING_CLEAR, PORCH_LIFT, homeCandidates, homeFor } from "../../src/game/coldOpen/home.js";
+import { buildingGeometry } from "../../src/game/town/buildingGeometry.js";
+import { wat } from "../../src/game/town/buildingKit.js";
+import { resetLedger } from "../../src/game/town/faceLedger.js";
+import { MeshBuilder } from "../../src/game/town/meshBuilder.js";
+import { porchRoof, porchRoofCorners, porchRoofUnderside } from "../../src/game/town/porchRoof.js";
+import { townGround } from "../../src/game/town/townGeometry.js";
+import { HOME_LAMP } from "../../src/game/coldOpen/glow.js";
 import { WALK_RULES, type Walker } from "../../src/sim.js";
 import { walkGround } from "../../src/sim/car/start.js";
 import { footGround } from "../../src/sim/footGround.js";
@@ -20,7 +27,7 @@ import { buildingLevels, roofHeights, wallsOf } from "../../src/sim/town/steps/l
 
 /**
  * The cold open on the town's steps, porches, docks and public stairs: its walker stands on them and is held by their sides as play's is,
- * home's light hangs over the floor a person stands on and never inside a porch, its route comes up a porch's steps, and the creature's
+ * home's light hangs over the floor a person stands on and never inside a porch, its route comes up a porch's steps, the creature's
  * places are none of them.
  */
 
@@ -81,9 +88,10 @@ describe("the cold open's walker", () => {
 });
 
 describe("home's light on the steps", () => {
-  it("hangs over the floor a person stands on, under a porch's roof, never in a porch closed in nor in a rail", () => {
+  it("hangs over the floor a person stands on, at least 0.2 m under a porch's roof wherever its core reaches, never in or beside a porch's end, nor in a rail", () => {
     let porches = 0;
     let closed = 0;
+    let roofed = 0;
     for (const seed of [SEED, ...Array.from({ length: 24 }, (_, i) => i + 1)]) {
       const g = stepGround(seed);
       const foot = footGround(seed);
@@ -98,38 +106,89 @@ describe("home's light on the steps", () => {
         for (const q of buildingSteps(g, b).bars) {
           const u = Math.abs((x - q.cx) * q.ux + (z - q.cz) * q.uz) - q.hu;
           const v = Math.abs((x - q.cx) * q.uz - (z - q.cz) * q.ux) - q.hv;
-          expect(Math.max(u, v), label).toBeGreaterThan(0.125);
+          expect(Math.max(u, v), label).toBeGreaterThan(LIGHT_HALF);
         }
-        // Under a porch's roof as `buildingParts.ts` draws it: its boards are at the wall `min(wallTop - 0.3, floor + 2.5)` high and
-        // 0.35 m lower 0.2 m past the deck's front, and run 0.15 m past its ends.
         const lv = buildingLevels(g, b);
         const use = g.plan.uses[b.id]!;
-        if (lv.onPiles || lv.xf === null || use.door === null) continue;
-        const w = wallsOf(lv)[lv.frontAt]!;
-        const p = houseEntry(g, b, w, lv.xf, use.door.s, lv.frontFloorY).porch;
-        const s = (x - w.ax) * w.tx + (z - w.az) * w.tz;
-        const o = (x - w.ax) * w.nx + (z - w.az) * w.nz;
+        const p = lv.onPiles || lv.xf === null || use.door === null ? null : houseEntry(g, b, wallsOf(lv)[lv.frontAt]!, lv.xf, use.door.s, lv.frontFloorY).porch;
         if (p !== null) {
           porches++;
           if (p.closed) closed++;
         }
-        if (p === null || s < p.s0 - 0.15 || s > p.s1 + 0.15 || o > p.depth + 0.2) {
+        const w = wallsOf(lv)[lv.frontAt]!;
+        const s = (x - w.ax) * w.tx + (z - w.az) * w.tz;
+        const o = (x - w.ax) * w.nx + (z - w.az) * w.nz;
+        // The roof as it is drawn (`porchRoof.ts`, which `buildingParts.ts` draws from: see the next test).
+        const roof = p === null ? null : porchRoof(b, p, roofHeights(b, lv).wallTop, lv.frontFloorY);
+        const near = roof !== null && s >= roof.s0 - LIGHT_HALF && s <= roof.s1 + LIGHT_HALF && o <= roof.out + LIGHT_HALF;
+        if (!near) {
           // In the open: the lamp's height over the floor.
           expect(y, label).toBeCloseTo(floor + PORCH_LIFT, 9);
           continue;
         }
-        // Under the roof: the lamp's height over the floor, or as near the boards as it may hang where they are lower (a low porch's roof
-        // may be under two metres over its deck).
-        const top = Math.min(roofHeights(b, lv).wallTop - 0.3, lv.frontFloorY + 2.5);
-        const under = top - (0.35 * o) / (p.depth + 0.2) - PORCH_CEILING_CLEAR;
-        expect(y, label).toBeCloseTo(Math.min(floor + PORCH_LIFT, under), 9);
+        roofed++;
+        // Near a roof only over an open porch's deck, where it is stood under: never beside its end, nor at a porch closed in.
+        expect(p!.closed, label).toBe(false);
+        expect(s >= p!.s0 && s <= p!.s1 && o < p!.depth, label).toBe(true);
+        // At least `PORCH_CEILING_CLEAR` under the boards wherever its core reaches (the sag in), and as high as that lets it.
+        let low = Infinity;
+        for (let i = -4; i <= 4; i++) {
+          for (let j = -4; j <= 4; j++) {
+            const cs = Math.max(roof!.s0, Math.min(roof!.s1, s + (LIGHT_HALF * i) / 4));
+            const co = Math.max(0, Math.min(roof!.out, o + (LIGHT_HALF * j) / 4));
+            low = Math.min(low, porchRoofUnderside(roof!, cs, co));
+          }
+        }
+        expect(low - y, label).toBeGreaterThanOrEqual(PORCH_CEILING_CLEAR - 1e-3);
+        expect(Math.min(floor + PORCH_LIFT - y, low - PORCH_CEILING_CLEAR - y), label).toBeLessThan(0.01);
         expect(y, label).toBeGreaterThan(floor + 1);
       }
     }
-    // The towns have porches, open and closed in, at the lights weighed.
+    // The towns have porches, open and closed in, at the lights weighed, and lights under their roofs.
     expect(porches).toBeGreaterThan(100);
     expect(closed).toBeGreaterThan(10);
+    expect(roofed).toBeGreaterThan(100);
   }, timeLimit(240_000));
+
+  it("reads the porch roof the drawing draws: its corners are the drawn roof's, and its underside never over the drawn boards", () => {
+    // The light's half is its core's near (`HOME_LAMP.least` across).
+    expect(LIGHT_HALF).toBe(HOME_LAMP.least / 2);
+    // A few porches of the game's seed, drawn as the town draws them.
+    const g = townGround(SEED);
+    const sg = stepGround(SEED);
+    let drawn = 0;
+    for (const b of g.plan.buildings) {
+      if (b.kind !== "house" || drawn >= 6) continue;
+      const lv = buildingLevels(sg, b);
+      const use = sg.plan.uses[b.id];
+      if (lv.onPiles || lv.xf === null || use === undefined || use.door === null) continue;
+      const w = wallsOf(lv)[lv.frontAt]!;
+      const p = houseEntry(sg, b, w, lv.xf, use.door.s, lv.frontFloorY).porch;
+      if (p === null) continue;
+      const roof = porchRoof(b, p, roofHeights(b, lv).wallTop, lv.frontFloorY);
+      const out = new MeshBuilder();
+      resetLedger();
+      buildingGeometry(g, b, null, () => out, "full");
+      const ps: [number, number, number][] = [];
+      out.forEachPosition(0, (px, py, pz) => ps.push([px, py, pz]));
+      // Each corner of the roof is a vertex the drawing laid.
+      for (const [cs, cy, co] of porchRoofCorners(roof)) {
+        const [cx, , cz] = wat(w, cs, cy, co);
+        // (The mesh keeps its positions in single precision: a millimetre.)
+        expect(ps.some((q) => Math.abs(q[0] - cx) < 1e-3 && Math.abs(q[1] - cy) < 1e-3 && Math.abs(q[2] - cz) < 1e-3), `house #${b.id}`).toBe(true);
+      }
+      // The underside meets the boards at their corners, and lies on or under both of the quad's cuts between them.
+      for (const [cs, cy, co] of porchRoofCorners(roof)) expect(porchRoofUnderside(roof, cs, co)).toBeCloseTo(cy, 9);
+      const [c0, c1, c2, c3] = porchRoofCorners(roof);
+      const mid = (a: readonly number[], c: readonly number[]): number => ((a[1] as number) + (c[1] as number)) / 2;
+      const sm = (roof.s0 + roof.s1) / 2;
+      expect(porchRoofUnderside(roof, sm, roof.out / 2)).toBeCloseTo(Math.min(mid(c0!, c2!), mid(c1!, c3!)), 9);
+      // The drawn sag is in it: the `s1` end at the front is the lowest corner.
+      expect(Math.min(...porchRoofCorners(roof).map((c) => c[1]))).toBe(roof.top - 0.35 - roof.sag);
+      drawn++;
+    }
+    expect(drawn).toBe(6);
+  }, timeLimit(120_000));
 });
 
 describe("the creature's places", () => {
@@ -156,3 +215,4 @@ describe("the creature's places", () => {
     }
   }, timeLimit(120_000));
 });
+
