@@ -383,6 +383,8 @@ export type TownReach = { readonly x0: number; readonly z0: number; readonly x1:
 
 /** The town's reach is grown by this much on every side, metres: far more than any rounding in the stages' own tests. */
 export const REACH_SLACK = 1;
+/** The longest run of the spur one box of the reach is made about, metres. */
+const SPUR_RUN = 60;
 
 const REACHES = new WeakMap<TownPlan, TownReach>();
 const REACH_BOXES = new WeakMap<TownPlan, readonly TownReach[]>();
@@ -476,7 +478,6 @@ export function townReachBoxesOf(plan: TownPlan): readonly TownReach[] {
   for (const st of plan.streets) if (st.kind !== "highway") poly([st.a, st.b], st.width / 2);
   for (const q of plan.quays) poly([q.a, q.b], 0);
   poly(plan.quay.wet.flatMap((w) => [w.a, w.b]), 0);
-  for (const sp of plan.rail.spurs) poly(sp.points, 0);
   const roads = roadBoxesOf(plan);
   for (let k = 0; k < roads.length; k++) items.push(roads[k] as RoadBox);
   // Joined while two boxes are within `REACH_MARGIN` of each other.
@@ -503,6 +504,36 @@ export function townReachBoxesOf(plan: TownPlan): readonly TownReach[] {
     x1: Math.min(whole.x1, b.x1 + REACH_MARGIN + REACH_SLACK),
     z1: Math.min(whole.z1, b.z1 + REACH_MARGIN + REACH_SLACK),
   }));
+  // The spur is a long thin line, and a box about all of it (or a cluster joined from boxes about its segments) is its whole bounding box, an area of hectares of ground it does not touch: it is a chain of boxes of its own, each about a run of at most
+  // `SPUR_RUN` metres of it, grown by the same margin and kept apart (a point is in the reach if it is in any box).
+  for (const sp of plan.rail.spurs) {
+    for (let i = 0; i < sp.points.length; ) {
+      let j = i + 1;
+      let run = 0;
+      let x0 = (sp.points[i] as { x: number; z: number }).x;
+      let z0 = (sp.points[i] as { x: number; z: number }).z;
+      let x1 = x0;
+      let z1 = z0;
+      while (j < sp.points.length && run < SPUR_RUN) {
+        const a = sp.points[j - 1] as { x: number; z: number };
+        const b = sp.points[j] as { x: number; z: number };
+        run += Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z));
+        x0 = Math.min(x0, b.x);
+        z0 = Math.min(z0, b.z);
+        x1 = Math.max(x1, b.x);
+        z1 = Math.max(z1, b.z);
+        j++;
+      }
+      reach.push({
+        x0: Math.max(whole.x0, x0 - REACH_MARGIN - REACH_SLACK),
+        z0: Math.max(whole.z0, z0 - REACH_MARGIN - REACH_SLACK),
+        x1: Math.min(whole.x1, x1 + REACH_MARGIN + REACH_SLACK),
+        z1: Math.min(whole.z1, z1 + REACH_MARGIN + REACH_SLACK),
+      });
+      if (j >= sp.points.length) break;
+      i = j - 1;
+    }
+  }
   REACH_BOXES.set(plan, reach);
   return reach;
 }
