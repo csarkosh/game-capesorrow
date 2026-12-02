@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { COLD_ANCHORS, COLD_GAINS, COLD_RED, COLD_SCORE, COLD_SOUNDS, ROAR_NOTCH, checkColdScore, coldScore, setColdScore } from "../../src/game/coldOpen/coldScore.js";
+import { COLD_ANCHORS, COLD_GAINS, COLD_RED, COLD_SCORE, COLD_SOUNDS, PATTERN_FRAMES, ROAR_NOTCH, checkColdScore, coldScore, finishEnd, setColdScore } from "../../src/game/coldOpen/coldScore.js";
 import { SCARE_FPS, type ScareLook, type ScarePart } from "../../src/game/scare/score.js";
 
 /** The cold open's scare: the build over the lull and the finish on the sting, frame by frame, as the tables have them. */
@@ -93,10 +93,10 @@ describe("the cold open's score", () => {
     for (let f = -10; f <= 30; f++) expect(at(finish, f)?.sound ?? null, `frame ${f}`).toBeNull();
   });
 
-  it("finishes on the sting as its table says: warnings, the clip dark on bright static, black, the cut-up clip, then black held", () => {
+  it("finishes on the sting as its table says: warnings, the clip dark on bright static, the pattern, the cut-up clip, the patterned stretch, then black held", () => {
     const finish = part(coldScore().full, "finish");
     expect(finish.from).toBe(-10);
-    expect(finish.end).toBe(30);
+    expect(finish.end).toBe(57);
     expect(finish.held).toMatchObject({ black: true });
     const black = (f: number): void => expect(at(finish, f), `frame ${f}`).toMatchObject({ black: true, clip: -1, static: 0, tint: null });
     for (const f of [-10, -6, -3]) black(f);
@@ -107,7 +107,8 @@ describe("the cold open's score", () => {
       if (k === 3) expect(l).toMatchObject({ static: 0.3, clip: 0.16, dark: false, bright: 1.6 });
       else expect(l).toMatchObject({ static: 0.85, clip: 0.16, dark: true, bright: 1 });
     }
-    for (let f = 5; f < 11; f++) black(f);
+    // 5 to 10: the pattern's frames 25 to 30 of 60 (its position k / 59, its turn k), over black.
+    for (let f = 5; f < 11; f++) expect(at(finish, f), `frame ${f}`).toMatchObject({ pattern: (20 + f) / 59, turn: 20 + f, black: false, clip: -1, static: 0, tint: null });
     // 11: static .9 with the clip dark, f.50 rising .02 a frame, scale 1.3, shifted on some frames; the fourth the clip on black at b2.0.
     let shifted = 0;
     for (let k = 0; k < 7; k++) {
@@ -131,9 +132,16 @@ describe("the cold open's score", () => {
     // 21: the clip on black, no static, scale 1.15, b1.6, through the mouth.
     const places = [0.76, 0.76, 0.83, 0.83, 0.9, 0.9, 0.96, 1, 1];
     places.forEach((p, k) => expect(at(finish, 21 + k), `${21 + k}`).toMatchObject({ solid: true, static: 0, clip: p, scale: 1.15, bright: 1.6 }));
-    black(30);
+    // 30 to 56: the patterned stretch, the pattern from its start to its end (k / 26, turn k), 0.9 s; black held from 57.
+    expect(PATTERN_FRAMES).toBe(27);
+    for (let k = 0; k < 27; k++) expect(at(finish, 30 + k), `frame ${30 + k}`).toMatchObject({ pattern: k / 26, turn: k, black: false, clip: -1, static: 0, tint: null });
+    black(57);
     black(200);
-    expect(finish.end / SCARE_FPS).toBe(1);
+    expect(finish.end / SCARE_FPS).toBe(1.9);
+    expect(finishEnd(false)).toBe(1.9);
+    expect(finishEnd(true)).toBe(0.5);
+    // Each frame of the pattern its own (its static new each frame).
+    expect(new Set([5, 6, 7, 30, 31, 32].map((f) => at(finish, f)!.grain)).size).toBe(6);
   });
 
   it("under reduced motion is one still of the clip on black for half a second, then black: no build, no static, no warnings, no sound", () => {
@@ -142,8 +150,8 @@ describe("the cold open's score", () => {
     const finish = calm[0]!;
     expect(finish.from).toBe(0);
     expect(finish.end).toBe(15);
-    for (let f = 0; f < 15; f++) expect(at(finish, f)).toMatchObject({ solid: true, clip: 0.16, static: 0, dark: false, bright: 1, scale: 1, dx: 0, dy: 0, mirror: false, bands: null, tint: null, sound: null, duck: -1 });
-    expect(finish.held).toMatchObject({ black: true, sound: null });
+    for (let f = 0; f < 15; f++) expect(at(finish, f)).toMatchObject({ solid: true, clip: 0.16, static: 0, pattern: -1, dark: false, bright: 1, scale: 1, dx: 0, dy: 0, mirror: false, bands: null, tint: null, sound: null, duck: -1 });
+    expect(finish.held).toMatchObject({ black: true, pattern: -1, sound: null });
   });
 
   it("under reduced motion changes the screen twice in all: the sting's own cut into the still, and black half a second on", () => {
@@ -203,10 +211,10 @@ describe("the cold open's score: its sound", () => {
     for (const l of coldScore().calm[0]!.looks) expect(l?.duck ?? -1).toBe(-1);
   });
 
-  it("holds the roar at full on the finish's frames, nothing on its black, a notch on the mirrored frames, and nothing from frame 30", () => {
+  it("holds the finish's level at full on every frame of it, through the pattern and the held black, but a notch on the mirrored frames", () => {
     const finish = part(coldScore().full, "finish");
-    const want = (f: number): number => (f < 0 ? -1 : f < 5 ? 1 : f < 11 ? 0 : f < 18 ? 1 : f < 21 ? ROAR_NOTCH : f < 30 ? 1 : 0);
-    for (let f = -10; f <= 40; f++) {
+    const want = (f: number): number => (f < 0 ? -1 : f >= 18 && f < 21 ? ROAR_NOTCH : 1);
+    for (let f = -10; f <= 120; f++) {
       const l = at(finish, f);
       const level = l === null || l.gain === null ? -1 : l.gainLevel;
       if (f < 0) expect(l?.gain ?? null, `${f}`).toBeNull();
@@ -217,10 +225,11 @@ describe("the cold open's score: its sound", () => {
     }
     expect(ROAR_NOTCH).toBeGreaterThan(0.1);
     expect(ROAR_NOTCH).toBeLessThan(0.5);
-    // Calm: the roar at full (the scene takes its 6 dB off) for the still's half second, then nothing.
+    // Calm: full (the scene takes its 6 dB off) for the still's half second and the black after it, where the blast's fade is.
     const calm = coldScore().calm[0]!;
     for (let f = 0; f < 15; f++) expect([at(calm, f)!.gain, at(calm, f)!.gainLevel], `${f}`).toEqual(["roar", 1]);
-    expect([calm.held!.gain, calm.held!.gainLevel]).toEqual(["roar", 0]);
+    expect([calm.held!.gain, calm.held!.gainLevel]).toEqual(["roar", 1]);
+    expect([finish.held!.gain, finish.held!.gainLevel]).toEqual(["roar", 1]);
   });
 
   it("refuses a score whose gain the scene does not hold", () => {

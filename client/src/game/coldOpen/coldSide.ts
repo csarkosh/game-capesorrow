@@ -43,7 +43,7 @@ import { coldDebug, installColdDebug, type ColdSeenLook, type ColdSoundEntry } f
 import type { ColdBeat, ColdBeatListener } from "./coldCues.js";
 import type { ColdPageAudio } from "./coldPageAudio.js";
 import { createRenderQueue } from "./coldQueue.js";
-import { catchFinish, type ColdScareMaker } from "./coldScare.js";
+import { FINISH, catchFinish, type ColdScareMaker } from "./coldScare.js";
 import { coldSoundOf, type ColdFeed } from "./coldSound.js";
 import { homeLight, type HomeLightKnob } from "./creatureParts.js";
 import type { HomeLightValues } from "./glow.js";
@@ -183,7 +183,11 @@ export function createColdOpenSide(
     hold: () => host.input.setSuppressed(true),
     dark: () => host.hud.setDark(true),
     finish: scare === null ? null : catchFinish(scare),
-    sting: (finish) => hear(finish ? { kind: "sting", finish: true, ...(scare?.calm === true ? { calm: true } : {}) } : { kind: "sting" }),
+    // The finish's end with it (how long after the sting its section ends, as the scare's score has it): the blast's fade is timed from it.
+    sting: (finish) => {
+      const end = scare?.endsIn(FINISH) ?? null;
+      hear(finish ? { kind: "sting", finish: true, ...(scare?.calm === true ? { calm: true } : {}), ...(end === null ? {} : { end }) } : { kind: "sting" });
+    },
     black: () => hear({ kind: "black" }),
     later,
     end: () => hooks.end(),

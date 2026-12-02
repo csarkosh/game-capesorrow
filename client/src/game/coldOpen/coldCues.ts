@@ -32,9 +32,9 @@ import type { MotifSoundApi } from "./motifSound.js";
 
 /**
  * A beat of the scene: the director's; the sting that cuts to black (`finish`: the scare's finish plays from it; `calm`: its calm
- * variant does); and, only where the finish played, the black at its end, where the held black begins (`coldCatch.ts`).
+ * variant does; `end`: how long after it the finish's section ends, s, as the scare's score has it, where the held black begins); and, only where the finish played, the black at its end, where the held black begins (`coldCatch.ts`).
  */
-export type ColdBeat = Beat | { readonly kind: "sting"; readonly finish?: true; readonly calm?: true } | { readonly kind: "black" };
+export type ColdBeat = Beat | { readonly kind: "sting"; readonly finish?: true; readonly calm?: true; readonly end?: number } | { readonly kind: "black" };
 export type ColdBeatListener = (beat: ColdBeat) => void;
 
 /** The variants the scene plays, in the order they are first played. */

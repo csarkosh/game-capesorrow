@@ -373,7 +373,7 @@ describe("the cold open's side with its scare", () => {
     s.side.dispose();
   });
 
-  it("plays the build from the lull, then on the sting black, the first frame and the hit together; the end two seconds after the sting", () => {
+  it("plays the build from the lull, then on the sting black, the first frame and the hit together, with the finish's end; the end 3.5 s after the sting", () => {
     vi.stubGlobal("matchMedia", () => ({ matches: false }));
     const time = handTime();
     const r = realScare(time);
@@ -388,20 +388,21 @@ describe("the cold open's side with its scare", () => {
     // The catch came at frame 200: the finish's warnings before the sting.
     expect(s.heard.map((b) => b.kind)).toEqual(["lull", "catch"]);
     while (!s.heard.some((b) => b.kind === "sting")) s.frames(1);
-    expect(s.heard.at(-1)).toEqual({ kind: "sting", finish: true });
+    // The finish's end with it: its section's 57 frames (1.9 s), as the scare's score has them.
+    expect(s.heard.at(-1)).toEqual({ kind: "sting", finish: true, end: expect.closeTo(1.9, 9) });
     expect(r.scare()!.readout()).toMatchObject({ section: "finish" });
     expect(r.shown).toContain("black");
     const sting = time.now();
-    // Played: the black beat at the finish's last frame, the end a second after it.
+    // Played: the black beat at the finish's last frame (after the patterned stretch), the end 1.6 s after it.
     while (!s.heard.some((b) => b.kind === "black")) s.frames(1);
-    expect(time.now() - sting).toBeGreaterThanOrEqual(1000 - 1000 / 60);
-    expect(time.now() - sting).toBeLessThanOrEqual(1000 + 2000 / 60);
+    expect(time.now() - sting).toBeGreaterThanOrEqual(1900 - 1000 / 60);
+    expect(time.now() - sting).toBeLessThanOrEqual(1900 + 2000 / 60);
     expect(s.h.end).not.toHaveBeenCalled();
     s.frames(Math.ceil(CATCH_BLACK_MS / (1000 / 60)) + 1);
     expect(s.h.end).toHaveBeenCalledTimes(1);
     const endAfter = time.now() - sting;
-    expect(endAfter).toBeGreaterThanOrEqual(2000 - 1000 / 60);
-    expect(endAfter).toBeLessThanOrEqual(2000 + 4000 / 60);
+    expect(endAfter).toBeGreaterThanOrEqual(3500 - 1000 / 60);
+    expect(endAfter).toBeLessThanOrEqual(3500 + 4000 / 60);
     // The scene's own black is under the held black: the layers keep it to the session's end.
     expect(r.shown.at(-1)).toBe("black");
     expect(r.disposed).toEqual([]);
@@ -446,7 +447,7 @@ describe("the cold open's side with its scare", () => {
       expect(s.swells, `${calm}`).toEqual(calm ? [] : ["swell", "zip"]);
       while (!s.heard.some((b) => b.kind === "sting")) s.frames(1);
       expect(s.swells, `${calm}`).toEqual(calm ? [] : ["swell", "zip"]);
-      expect(s.heard.at(-1), `${calm}`).toEqual(calm ? { kind: "sting", finish: true, calm: true } : { kind: "sting", finish: true });
+      expect(s.heard.at(-1), `${calm}`).toEqual(calm ? { kind: "sting", finish: true, calm: true, end: expect.closeTo(0.5, 9) } : { kind: "sting", finish: true, end: expect.closeTo(1.9, 9) });
       // The roar held at full on the finish's first frame.
       expect(s.sound, `${calm}`).toContain("roar 1");
       s.side.dispose();
@@ -476,12 +477,13 @@ describe("the cold open's side with its scare", () => {
     expect(s.heard.map((b) => b.kind)).not.toContain("black");
     expect(s.h.end).not.toHaveBeenCalled();
     s.live.engaged = true;
-    s.frames(120);
+    // The rest of the finish (to frame 57) and the held black's 1.6 s.
+    s.frames(240);
     expect(s.h.end).toHaveBeenCalledTimes(1);
     s.side.dispose();
   });
 
-  it("under reduced motion plays no build and ends a second and a half after the sting", () => {
+  it("under reduced motion plays no build and ends 2.1 s after the sting", () => {
     vi.stubGlobal("matchMedia", () => ({ matches: true }));
     const time = handTime();
     const r = realScare(time);
@@ -492,7 +494,7 @@ describe("the cold open's side with its scare", () => {
     const sting = time.now();
     expect(r.shown).toEqual(["solid"]);
     while (!s.heard.some((b) => b.kind === "black")) s.frames(1);
-    // The still for half a second, then black, and the end a second after.
+    // The still for half a second, then black, and the end 1.6 s after.
     expect(time.now() - sting).toBeGreaterThanOrEqual(500 - 1000 / 60);
     expect(time.now() - sting).toBeLessThanOrEqual(500 + 2000 / 60);
     s.frames(Math.ceil(CATCH_BLACK_MS / (1000 / 60)) + 1);
@@ -509,7 +511,7 @@ describe("the cold open's side with its scare", () => {
     s.frames(2);
     while (!s.heard.some((b) => b.kind === "sting")) s.frames(1);
     // No frame after the sting: a hidden page's frames stop, as a stall's.
-    time.advance(1000 + 500 - 20);
+    time.advance(1900 + 500 - 20);
     expect(s.heard.map((b) => b.kind)).not.toContain("black");
     time.advance(40);
     expect(s.heard.map((b) => b.kind)).toContain("black");
@@ -531,7 +533,7 @@ describe("the cold open's side with its scare", () => {
     expect(s.sound).toEqual(["duck 0.4", "duck 1", "end"]);
   });
 
-  it("with no file, is the old catch exactly: no scare, the end a second after the sting", () => {
+  it("with no file, is the old catch exactly: no scare, the end the held black's 1.6 s after the sting", () => {
     const time = handTime();
     const s = sideWith(() => null, time);
     s.frames(2);

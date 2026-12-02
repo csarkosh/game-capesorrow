@@ -30,6 +30,8 @@ describe("the scene's render queue", () => {
     expect(at("scene:creak5")).toBeLessThan(at("motif:a4"));
     expect(at("scene:hit")).toBeLessThan(at("motif:catch"));
     expect(at("motif:catch")).toBeLessThan(at("fall"));
+    // The blast held after the finish's own layers.
+    expect(at("scene:shriek")).toBeLessThan(at("scene:blast"));
   });
 
   it("runs one job a frame, none before the bus is ready, and a job with nothing to do costs no frame", () => {
@@ -70,9 +72,12 @@ describe("the scene's render queue: the scare's sounds", () => {
     // The finish's own after the roar, ahead of the catch: the bright swell, the crack, the air and the shriek.
     expect(["scene:zip", "scene:crack", "scene:air", "scene:shriek"].map(at)).toEqual([1, 2, 3, 4].map((k) => at("scene:roar") + k));
     expect(at("scene:shriek")).toBeLessThan(at("motif:catch"));
-    // The scene's own sounds: the walk's, six creaks, the breaths, the tear and the hit, the three of the scare and the four of its
-    // finish.
-    expect(names.filter((n) => n.startsWith("scene:")).length).toBe(14 + 3 + 4);
-    expect(COLD_RENDERS.length).toBe(14 + 3 + 4 + 7 + 1);
+    // The blast held right after them, ahead of the catch.
+    expect(at("scene:blast")).toBe(at("scene:shriek") + 1);
+    expect(at("scene:blast")).toBeLessThan(at("motif:catch"));
+    // The scene's own sounds: the walk's, six creaks, the breaths, the tear and the hit, the three of the scare, the four of its
+    // finish and the blast held.
+    expect(names.filter((n) => n.startsWith("scene:")).length).toBe(14 + 3 + 4 + 1);
+    expect(COLD_RENDERS.length).toBe(14 + 3 + 4 + 1 + 7 + 1);
   });
 });

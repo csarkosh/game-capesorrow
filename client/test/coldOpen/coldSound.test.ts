@@ -111,8 +111,8 @@ describe("the scene's sound", () => {
     expect(api.coldReady("stepsWalk")).toBe(true);
     for (const job of COLD_JOBS) api.coldPrepare(job);
     // 16 walk + 16 sprint steps, the echo's response, two breaths, the gutter, six creaks, the hit, and the scare's tear, crackle,
-    // swell and roar, and its bright swell, crack, air and shriek.
-    expect(ctx.buffers.length).toBe(16 + 16 + 1 + 2 + 1 + 6 + 1 + 1 + 3 + 4);
+    // swell and roar, and its bright swell, crack, air and shriek, and the blast held after it.
+    expect(ctx.buffers.length).toBe(16 + 16 + 1 + 2 + 1 + 6 + 1 + 1 + 3 + 4 + 1);
     s.side.disposed();
   });
 

@@ -111,7 +111,7 @@ describe("the catch (black and a sound, until the clip)", () => {
     timers.run();
     expect(log).toEqual(["seen", "hold", "dark", "sting"]);
     expect(c.dark).toBe(true);
-    expect(CATCH_BLACK_MS).toBe(1000);
+    expect(CATCH_BLACK_MS).toBe(1600);
     expect(timers.pending()).toEqual([CATCH_BLACK_MS]);
     timers.run();
     expect(log).toEqual(["seen", "hold", "dark", "sting", "end"]);

@@ -14,6 +14,7 @@ import { renderZip } from "../../../src/game/coldOpen/sound/zip.js";
 import { renderCrack } from "../../../src/game/coldOpen/sound/crack.js";
 import { renderAir } from "../../../src/game/coldOpen/sound/air.js";
 import { renderShriek } from "../../../src/game/coldOpen/sound/shriek.js";
+import { renderBlast } from "../../../src/game/coldOpen/sound/blast.js";
 import { pinsOf } from "../fingerprint.js";
 
 /** One render of each instrument, for one variant and the default seed. */
@@ -35,6 +36,7 @@ const RENDERS: Record<string, (rate: number) => Stereo> = {
   crack: (r) => renderCrack(r),
   air: (r) => renderAir(r),
   shriek: (r) => renderShriek(r),
+  blast: (r) => renderBlast(r),
 };
 
 describe("the scene's sounds as heard", () => {

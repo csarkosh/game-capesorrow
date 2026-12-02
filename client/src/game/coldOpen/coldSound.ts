@@ -21,8 +21,10 @@
  *     crack ─ level (`crack`) ──────────────────────────────┤
  *     roar ─ hold (pause) ─ level (`roarIn`) ─────────────────┤
  *     air ─ hold (pause) ─ level (`air`) ─────────────────────┤
- *     shriek ─ hold (pause) ─ level (`shriek`) ─────────────────┴─ drive (`finishDrive`) ─ shaper (`finishCurve`) ─ level (the finish's
- *                                                            course, times `roar`, less under calm) ─ the bus's master (volume, mute)
+ *     shriek ─ hold (pause) ─ level (`shriek`) ─────────────────┤
+ *     blast ─ hold (pause, its join) ─ level (`blast`) ─────────┴─ drive (`finishDrive`) ─ shaper (`finishCurve`) ─ level (the finish's
+ *                                                            course, times `roar`, less under calm; cut at the blast's end) ─ the bus's
+ *                                                            master (volume, mute)
  *
  * - **Steps** from the player's own movement (`coldStride.ts`), dry and close on the scene's bus (each foot's render is already a little
  *   to its side), and through the street's echo: a convolver of the instrument's impulse response, unnormalised, fed by a mono send.
@@ -73,6 +75,13 @@
  *     under the loops' hold from the lull, its level `swellLevel` from its own clock, the audio clock's time while the scene is played
  *     (so a stall's time counts, as the picture's build's does), and the catch, eased a frame at a time; cut at the silence (scheduled
  *     at the catch, and not written again), and over the roar's edge on a way out;
+ *   - **the blast held** (`sound/blast.ts`, one render: a join, the patterned stretch, the black's fade, closing from the top): the
+ *     finish's last layer, started with the roar on the audio clock to come in over the join (`BLAST_JOIN`) as the roar's, the air's and
+ *     the shriek's samples end (frame 30), its fade beginning on the finish's end (the sting beat's `end`: frame 57, where the held black
+ *     begins) and ending in exact silence 1.6 s on, on the card's beat, where the finish's level is cut too. Where the finish ends before
+ *     the roar's samples do (calm: the still's half second), the roar is taken out over the join before it on its own hold and the blast
+ *     comes in over the same join part way into its samples, at its fade: no held stretch. Held in a pause and started again with the
+ *     roar, from where the finish's course is, so its fade is kept; stopped with the roar on every way out;
  *   - **the roar** (`sound/roar.ts`): started with the hit where the finish plays, the two into the finish's shaper on the master, the
  *     air and the shriek started, held and started again with it (not under calm), each under a hold of its own;
  *     the finish's level after the shaper (the roar's and the hit's) is the finish's course (`coldRoarPlan`, the scare's held gain
@@ -92,6 +101,7 @@ import { WORLD_OPEN_HZ, type SoundGame, type SoundHost } from "@csarkosh/engine/
 import type { InsideRoom } from "../../sim/inside/rooms.js";
 import { CATCH_STRIKE_MS, CATCH_SWELL_MS } from "./coldCatch.js";
 import type { ColdBeat } from "./coldCues.js";
+import { finishEnd } from "./coldScore.js";
 import { COLD_MIX, FINISH_SPAN, bearingPan, creakCutoff, creakDb, dbGain, finishCurve, gutterLevel, setMix, swellLevel, type ColdMix } from "./coldMix.js";
 import { DIRECTOR } from "./director.js";
 import { createStride, type StepCue } from "./coldStride.js";
@@ -109,12 +119,13 @@ import { renderZip } from "./sound/zip.js";
 import { renderCrack } from "./sound/crack.js";
 import { renderAir } from "./sound/air.js";
 import { renderShriek } from "./sound/shriek.js";
+import { BLAST_FADES_AT, BLAST_JOIN, renderBlast } from "./sound/blast.js";
 import { STEP_VARIANTS, renderStep, stepWeight, type Foot } from "./sound/steps.js";
 
 /** What renders the scene's buffers, one job at a time: in the order the render queue runs them (`coldQueue.ts`). */
 export const COLD_JOBS = [
   "echo", "stepsWalk", "stepsSprint", "breathSettled", "gutter", "creak0", "breathFrightened",
-  "creak1", "creak2", "creak3", "creak4", "creak5", "tear", "crackle", "swell", "hit", "roar", "zip", "crack", "air", "shriek",
+  "creak1", "creak2", "creak3", "creak4", "creak5", "tear", "crackle", "swell", "hit", "roar", "zip", "crack", "air", "shriek", "blast",
 ] as const;
 export type ColdJob = (typeof COLD_JOBS)[number];
 
@@ -263,6 +274,9 @@ function bufferOf(ctx: BaseAudioContext, s: Stereo): AudioBuffer {
   return b;
 }
 
+/** A buffer's length (s). */
+const lengthOf = (b: AudioBuffer): number => b.length / b.sampleRate;
+
 /** The largest magnitude of a render's samples. */
 function peakOf(s: Stereo): number {
   let top = 0;
@@ -311,7 +325,17 @@ type Graph = {
   air: GainNode;
   shriekHold: GainNode;
   shriek: GainNode;
+  /** The blast held after the last run, and its fade over the black: its hold and its level into the shaper (`blast`). */
+  blastHold: GainNode;
+  blast: GainNode;
 };
+
+/**
+ * One of the finish's layers on its course from the sting (s): it sounds from `from` to `to`, `offset` seconds into its buffer at `from`;
+ * where `cut`, its hold takes it out over the join before `to` (it does not end there by itself); where `ramp`, its hold brings it in over
+ * the join from `from` (it starts part way into its samples).
+ */
+type FinishLayer = { buf: AudioBuffer; hold: GainNode; from: number; to: number; offset: number; cut: boolean; ramp: boolean };
 
 type Creak = { src: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode; mono: GainNode; pan: StereoPannerNode; x: number; z: number; trim: number };
 
@@ -337,6 +361,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
   let crackBuf: AudioBuffer | null = null;
   let airBuf: AudioBuffer | null = null;
   let shriekBuf: AudioBuffer | null = null;
+  let blastBuf: AudioBuffer | null = null;
   // What plays.
   const loopSources: AudioBufferSourceNode[] = [];
   let gutterSrc: AudioBufferSourceNode | null = null;
@@ -345,11 +370,12 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
   /** The swell: its source and level, its clock (s of play since the lull) and the catch's time on it. */
   let swell: { src: AudioBufferSourceNode; gain: GainNode; t: number; caught: number | null; last: number } | null = null;
   /**
-   * The roar, and with it the air and the shriek where the full finish plays (`layers`): their sources while they sound (none while held
-   * in a pause; the roar's first), where in their buffers they were started and when, and where they were held. `asked` is the finish's
-   * level, `trim` the calm variant's.
+   * The roar, and with it the air and the shriek where the full finish plays, and the blast held after them and faded over the black
+   * (`layers`, each on its own course from the sting); their sources while they sound (none while held in a pause; the roar's first), where
+   * the finish's course was (`offset`, s from the sting) at `at` on the audio clock, and where they were held; `end`, the last layer's
+   * end. The finish's level is `asked`, `trim` the calm variant's.
    */
-  let roar: { srcs: AudioBufferSourceNode[]; layers: boolean; offset: number; at: number; held: boolean; fading: AudioBufferSourceNode[]; fadesBy: number } | null = null;
+  let roar: { srcs: AudioBufferSourceNode[]; layers: FinishLayer[]; offset: number; at: number; held: boolean; fading: AudioBufferSourceNode[]; fadesBy: number; end: number } | null = null;
   let roarAsked = 0;
   let roarTrim = 1;
   /** Whether the sting came with no finish: the hit alone through the shaper, its level whole after it. */
@@ -447,8 +473,10 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     const airHold = gain(1, air);
     const shriek = gain(dbGain(mix.shriek), finishIn);
     const shriekHold = gain(1, shriek);
+    const blast = gain(dbGain(mix.blast), finishIn);
+    const blastHold = gain(1, blast);
     unhookResume = resumeOnGesture(ctx);
-    return { out, loops, steps: stepsBus, send, convolver, echo, breath, settled, frightened, gutter, gutterPan, roarHold, finishIn, roarLevel, roarIn, airHold, air, shriekHold, shriek };
+    return { out, loops, steps: stepsBus, send, convolver, echo, breath, settled, frightened, gutter, gutterPan, roarHold, finishIn, roarLevel, roarIn, airHold, air, shriekHold, shriek, blastHold, blast };
   };
 
   const loopOn = (buffer: AudioBuffer, to: AudioNode): AudioBufferSourceNode => {
@@ -527,6 +555,9 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
       case "shriek":
         shriekBuf = bufferOf(ctx, renderShriek(rate));
         return;
+      case "blast":
+        blastBuf = bufferOf(ctx, renderBlast(rate));
+        return;
       default: {
         const i = Number(job.slice(5));
         const rung = CREAK_RUNGS[i] as { variant: number; at: number };
@@ -567,6 +598,8 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         return airBuf !== null;
       case "shriek":
         return shriekBuf !== null;
+      case "blast":
+        return blastBuf !== null;
       default:
         return creaks[Number(job.slice(5))] !== null;
     }
@@ -718,6 +751,8 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     if (now <= base) p.setValueAtTime(finishLevel(planAt(0)), now);
     else p.setTargetAtTime(finishLevel(planAt(o)), now, tau);
     for (const step of roarPlan) if (step.at > o + 1e-9) p.setTargetAtTime(finishLevel(step.level), base + step.at, tau);
+    // Nothing of the finish after its last layer's end (the blast's fade, to exact silence on the card's beat): its level cut there.
+    if (roar !== null && roar.end > o) p.setTargetAtTime(0, base + roar.end, tau);
   };
   /** The roar's level held where its plan has it at `o` (a pause): nothing of the schedule left after now. */
   const holdPlan = (now: number, o: number): void => {
@@ -726,32 +761,68 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     p.cancelScheduledValues(now);
     p.setTargetAtTime(finishLevel(planAt(o)), now, mix.roarEdge / EDGE_TAUS);
   };
-  /** The roar's samples from `offset` (s) on, now, under its hold; and the air's and the shriek's with it, under theirs, where they play. */
+  /**
+   * The finish's layers from `offset` (s of its course) on, now: each that is not over started where its course has it (later, where it is
+   * still to come; part way into its samples, where it has begun), under its hold; and its hold's join scheduled where it comes in part way
+   * (`ramp`) or is cut (`cut`), over `BLAST_JOIN`, so a layer handing on to the next does so with no gap and no click.
+   */
   const sounding = (r: NonNullable<typeof roar>, offset: number, now: number): void => {
     const ctx = (host as SoundHost).ctx;
-    const graph = g as Graph;
     r.srcs.length = 0;
-    const start = (buffer: AudioBuffer | null, to: AudioNode): void => {
-      if (buffer === null) return;
+    for (const l of r.layers) {
+      if (l.to <= offset + 1e-9) continue;
       const src = ctx.createBufferSource();
-      src.buffer = buffer;
-      src.connect(to);
+      src.buffer = l.buf;
+      src.connect(l.hold);
       src.onended = () => src.disconnect();
-      src.start(now, offset);
+      const starts = now + Math.max(0, l.from - offset);
+      src.start(starts, l.offset + Math.max(0, offset - l.from));
+      const h = l.hold.gain;
+      if (l.ramp && l.from >= offset) {
+        h.setValueAtTime(0, starts);
+        h.linearRampToValueAtTime(1, starts + BLAST_JOIN);
+      }
+      if (l.cut) {
+        const ends = now + (l.to - offset);
+        if (l.to - BLAST_JOIN > offset) h.setValueAtTime(1, ends - BLAST_JOIN);
+        h.linearRampToValueAtTime(0, ends);
+        src.stop(ends);
+      }
       r.srcs.push(src);
-    };
-    start(roarBuf, graph.roarHold);
-    if (r.layers) {
-      start(airBuf, graph.airHold);
-      start(shriekBuf, graph.shriekHold);
     }
     r.offset = offset;
     r.at = now;
   };
+  /**
+   * The finish's layers for a finish whose section ends `end` seconds after the sting (its held black's start): the roar (the air and the
+   * shriek with it, where the full finish plays) to its own end or the finish's, whichever is first (cut there over the join where it is
+   * the finish's); and the blast from the join before that, its fade beginning on the finish's end (part way into it, where the finish
+   * leaves it less than its held stretch: the calm still's end), to its own end on the card's beat.
+   */
+  const layersOf = (end: number, highs: boolean): FinishLayer[] => {
+    const graph = g as Graph;
+    const out: FinishLayer[] = [];
+    const run = roarBuf === null ? end : Math.min(end, lengthOf(roarBuf));
+    const add = (buf: AudioBuffer | null, hold: GainNode): void => {
+      if (buf !== null) out.push({ buf, hold, from: 0, to: Math.min(run, lengthOf(buf)), offset: 0, cut: run < lengthOf(buf) - 1e-9, ramp: false });
+    };
+    add(roarBuf, graph.roarHold);
+    if (highs) {
+      add(airBuf, graph.airHold);
+      add(shriekBuf, graph.shriekHold);
+    }
+    if (blastBuf !== null) {
+      const from = Math.max(run - BLAST_JOIN, end - BLAST_FADES_AT);
+      // (Under a nanosecond is none: the finish that leaves it its whole held stretch starts it from its start.)
+      const into = BLAST_FADES_AT - (end - from), offset = into > 1e-9 ? into : 0;
+      out.push({ buf: blastBuf, hold: graph.blastHold, from, to: from + lengthOf(blastBuf) - offset, offset, cut: false, ramp: offset > 0 });
+    }
+    return out;
+  };
   /** The roar's hold, and the air's and the shriek's, eased to `level` from now over `tau`. */
   const holdsTo = (level: number, now: number, tau: number, cancel = false): void => {
     const graph = g as Graph;
-    for (const h of [graph.roarHold, graph.airHold, graph.shriekHold]) {
+    for (const h of [graph.roarHold, graph.airHold, graph.shriekHold, graph.blastHold]) {
       if (cancel) h.gain.cancelScheduledValues(now);
       h.gain.setTargetAtTime(level, now, tau);
     }
@@ -760,7 +831,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
   const holdRoar = (playing: boolean, now: number): void => {
     const r = roar;
     if (r === null || g === null || roarBuf === null) return;
-    const length = roarBuf.length / roarBuf.sampleRate;
+    const length = r.end;
     // Its samples run out: let go, so a pause after it leaves its hold whole.
     if (r.srcs.length > 0 && r.offset + (now - r.at) >= length) {
       roar = null;
@@ -772,7 +843,8 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         // Never a negative place: a roar whose start is still to come (a sting a little early) is held from its start.
         r.offset += Math.max(0, now - r.at);
         holdPlan(now, r.offset);
-        holdsTo(0, now, mix.hold);
+        // Nothing of the layers' joins left to come while it is held: they are scheduled again with play.
+        holdsTo(0, now, mix.hold, true);
         for (const src of r.srcs) src.stop(now + HOLD_OUT * mix.hold);
         r.fading = [...r.srcs];
         r.fadesBy = now + HOLD_OUT * mix.hold;
@@ -784,7 +856,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
       if (now < r.fadesBy) for (const src of r.fading) src.stop(now);
       r.fading = [];
       if (r.offset < length) {
-        holdsTo(1, now, mix.hold);
+        holdsTo(1, now, mix.hold, true);
         sounding(r, r.offset, now);
         // The rest of its course from where the picture's clock is.
         scheduleRoar(now, now - r.offset);
@@ -909,6 +981,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     crackBuf = null;
     airBuf = null;
     shriekBuf = null;
+    blastBuf = null;
   };
 
   return {
@@ -1083,7 +1156,8 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
               level.cancelScheduledValues(now);
               level.setValueAtTime(finishLevel(roarAsked), now);
               if (roarBuf !== null) {
-                roar = { srcs: [], layers: !calm, offset: 0, at, held: !held, fading: [], fadesBy: 0 };
+                const layers = layersOf(beat.end ?? finishEnd(calm), !calm);
+                roar = { srcs: [], layers, offset: 0, at, held: !held, fading: [], fadesBy: 0, end: Math.max(...layers.map((l) => l.to)) };
                 if (held) {
                   sounding(roar, 0, at);
                   scheduleRoar(now, at);
@@ -1117,6 +1191,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
             g.roarIn.gain.setTargetAtTime(dbGain(mix.roarIn), now, FOLLOW / 2);
             g.air.gain.setTargetAtTime(dbGain(mix.air), now, FOLLOW / 2);
             g.shriek.gain.setTargetAtTime(dbGain(mix.shriek), now, FOLLOW / 2);
+            g.blast.gain.setTargetAtTime(dbGain(mix.blast), now, FOLLOW / 2);
             // The silence and its edge as set (written again only before it has begun: once begun, nothing raises the scene).
             if (stingAt !== null && !ended && now < silenceAt) sceneTo(now);
             // The per-frame levels are written again on the next frame; the roar's now.

@@ -157,6 +157,13 @@ export const COLD_MIX = Object.freeze({
   shriek: -9,
   /** The roar into the shaper (dB of its samples): 1.75 under them, so out of the shaper, alone, about 1.5 dB under where it stood. */
   roarIn: -1.75,
+  /**
+   * **The blast held** (`sound/blast.ts`: the last run carried on through the patterned stretch, then faded over the black, closing from
+   * the top) into the finish's shaper (dB of its samples): the patterned stretch -10.0 dBFS RMS at full volume (the measured target's
+   * -10.0), its bands within 2 dB of the target's; the black's quarters -17.1, -34.6, -51.1 and -68.2 (the target's -16.4, -34.1, -50.8,
+   * -69.2). At this level the shaper hardly touches it (its peak about -7 dBFS); anything set here is held under the ceiling.
+   */
+  blast: -8.9,
   /** Under reduced motion the finish is this much less (dB), after its shaper (the same sound), for the half second the still is held. */
   calmDrop: -6,
   /** How far a score's duck takes the scene's whole bus down at most (dB): "near nothing" (the scene's score ducks no frame now: its warnings fall in the silence). */
@@ -360,7 +367,7 @@ const BOUNDS: Readonly<Record<keyof ColdMix, Bound>> = {
   chord: CUT_ONLY, hit: LEVEL, tear: LEVEL,
   swellFrom: [0, 60], swellIn: TIME, swellFloor: LEVEL, swellPeak: LEVEL, crackle: LEVEL, roar: CUT_ONLY, finishDrive: [-24, 24], calmDrop: CUT_ONLY, duck: CUT_ONLY,
   duckEdge: TIME, roarEdge: TIME, hitUnderRoar: CUT_ONLY, burst: CUT_ONLY, swellCurve: [1, 4],
-  silence: SILENCE, silenceEdge: [LEAST_TIME, 0.05], zip: LEVEL, crack: INTO_SHAPER, air: INTO_SHAPER, shriek: INTO_SHAPER, roarIn: INTO_SHAPER,
+  silence: SILENCE, silenceEdge: [LEAST_TIME, 0.05], zip: LEVEL, crack: INTO_SHAPER, air: INTO_SHAPER, shriek: INTO_SHAPER, roarIn: INTO_SHAPER, blast: INTO_SHAPER,
   motifOmen: CUT_ONLY, motifA0: CUT_ONLY, motifA1: CUT_ONLY, motifA2: CUT_ONLY, motifA3: CUT_ONLY, motifA4: CUT_ONLY, motifCatch: CUT_ONLY, motifFall: CUT_ONLY,
   worldShare: [0.01, 1], worldLowpassHz: HZ,
   lullDrop: LEVEL, lullFade: TIME, cut: TIME, hold: TIME, fallAfter: TIME, fallFade: TIME,

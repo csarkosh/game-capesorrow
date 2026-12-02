@@ -11,19 +11,24 @@
  * - **The finish** (anchor `sting`, which the catch's strike gives 770 ms of warning of, `CATCH_STRIKE_MS`, so its frames from -10 are
  *   reached): three silent black frames before the sting, which fall in the scene's silence (the last 450 ms before the sting, the
  *   scene's own, from the catch: `coldSound.ts`); then the clip drawn dark on bright white static, a frame of it screened on dim static;
- *   black; the clip dark on static, cut up and shifted, a frame of it on black; mirrored and screened on dim static; the clip on black
- *   through the mouth's opening; and black held from frame 30, where the scene's own black takes over (the held black and the end are
- *   timed from there: `coldCatch.ts`). The roar (`sound/roar.ts`, started with the hit) is held by a level on every frame of it (`gain`):
- *   full, nothing on the black (5 to 10), full again on 11, a notch (`ROAR_NOTCH`) on the mirrored frames (18 to 20), full through the
- *   mouth, and nothing from frame 30: a cut per state, so retiming the picture retimes the sound.
- * - **Calm** (reduced motion): nothing of the build, no static, no tear, no warning: on the sting one still of the clip on black for half
- *   a second, then black; the roar at full for the still (the scene takes the calm variant's 6 dB off the hit and the roar), then nothing.
+ *   the patterned static (`../scare/pattern.ts`) for six frames (5 to 10, the pattern's frames 25 to 30 of 60); the clip dark on static,
+ *   cut up and shifted, a frame of it on black; mirrored and screened on dim static; the clip on black through the mouth's opening; the
+ *   patterned stretch, frames 30 to 56 (27 frames, 0.9 s: the pattern from its start to its end, its last seven shutting like a picture
+ *   tube, `PATTERN_FRAMES`); and black held from frame 57, where the scene's own black takes over (the held black and the end are timed
+ *   from there: `coldCatch.ts`). The finish's level (`gain` "roar", the level after the finish's shaper: `coldSound.ts`) is held on every
+ *   frame of it: full, full through the patterned black (5 to 10: the roar, the high layer and the shriek go on through it), a notch
+ *   (`ROAR_NOTCH`) on the mirrored frames (18 to 20), full through the mouth, the patterned stretch and the black after it, where the
+ *   scene's blast held carries on from the last run and fades (its course timed from the finish's end, so retiming the picture retimes
+ *   the sound).
+ * - **Calm** (reduced motion): nothing of the build, no static, no pattern, no tear, no warning: on the sting one still of the clip on black
+ *   for half a second, then black; the finish's level full throughout (the scene takes the calm variant's 6 dB off all of it), the roar
+ *   cut at the still's end and the blast's fade from there over the black.
  *
  * The score in use (`coldScore`) is this one, or one a measuring tool has handed the hook (`setColdScore`, refused whole unless it is
  * sound for the scene: its anchors, its sounds, and a finish on the sting in both variants). It is read when a scare's first section
  * starts (the lull, or the catch where there is no lull): a score taken before then is this session's, after then the next session's.
  */
-import { checkScore, makeScore, type ResolvedScore, type ScareScore, type ScareState } from "../scare/score.js";
+import { SCARE_FPS, checkScore, makeScore, type ResolvedScore, type ScareScore, type ScareState } from "../scare/score.js";
 
 /** The scene's anchors, as the side tells them (`coldSide.ts`), and its sounds (`coldSound.ts`'s table). */
 export const COLD_ANCHORS: readonly string[] = ["lull", "sting"];
@@ -32,6 +37,9 @@ export const COLD_SOUNDS: readonly string[] = ["tear", "crackle"];
 export const COLD_GAINS: readonly string[] = ["roar"];
 /** The roar's level on the finish's mirrored frames (18 to 20): a notch, about 10 dB down, not a cut. */
 export const ROAR_NOTCH = 0.3;
+/** The patterned stretch after the mouth: its frames (from frame 30), and the pattern's frames inside the finish (frames 5 to 10: 25 to 30 of a pattern of 60). */
+export const PATTERN_FRAMES = 27;
+const INNER_FROM = 20, INNER_OF = 60;
 /** The section the catch waits on: the finish, on the sting. */
 export const COLD_FINISH = "finish";
 
@@ -64,7 +72,10 @@ const g = (opacity: number, clip: number, bright?: number, tear?: true): ScareSt
 const TORN: ScareState = { tear: true };
 /** The roar held at a level for a frame. */
 const roar = (level: number): Pick<ScareState, "gain"> => ({ gain: { name: "roar", level } });
-const BLACK: ScareState = { black: true, ...roar(0) };
+/** The black held after the finish: the finish's level full, under which the blast held fades (`coldSound.ts`). */
+const HELD: ScareState = { black: true, ...roar(1) };
+/** Frame `k` of a pattern of `n` frames: its position and turn, the finish's level full. */
+const pattern = (k: number, n: number): ScareState => ({ pattern: k / (n - 1), turn: k, ...roar(1) });
 /** A black warning: silent (it falls in the silence before the sting, which is the scene's own: `coldSound.ts`). */
 const WARN: ScareState = { black: true };
 
@@ -96,7 +107,7 @@ export const COLD_SCORE: ScareScore = {
           at: 0,
           states: [0, 1, 2, 3, 4].map((k): ScareState => (k === 3 ? { static: 0.3, clip: 0.16, bright: 1.6, ...roar(1) } : { static: 0.85, clip: 0.16, dark: true, ...roar(1) })),
         },
-        { at: 5, states: Array.from({ length: 6 }, () => BLACK) },
+        { at: 5, states: Array.from({ length: 6 }, (_, k) => pattern(INNER_FROM + 5 + k, INNER_OF)) },
         {
           at: 11,
           states: SHIFT.map(([dx, dy], k): ScareState => {
@@ -106,7 +117,8 @@ export const COLD_SCORE: ScareScore = {
         },
         { at: 18, states: Array.from({ length: 3 }, (): ScareState => ({ static: 0.4, clip: 0.78, mirror: true, opacity: 0.7, ...roar(ROAR_NOTCH) })) },
         { at: 21, states: [0.76, 0.76, 0.83, 0.83, 0.9, 0.9, 0.96, 1, 1].map((clip): ScareState => ({ solid: true, clip, scale: 1.15, bright: 1.6, ...roar(1) })) },
-        { at: 30, states: [BLACK], held: true },
+        { at: 30, states: Array.from({ length: PATTERN_FRAMES }, (_, k) => pattern(k, PATTERN_FRAMES)) },
+        { at: 30 + PATTERN_FRAMES, states: [HELD], held: true },
       ],
     },
   ],
@@ -116,7 +128,7 @@ export const COLD_SCORE: ScareScore = {
       anchor: "sting",
       cues: [
         { at: 0, states: Array.from({ length: 15 }, (): ScareState => ({ solid: true, clip: 0.16, ...roar(1) })) },
-        { at: 15, states: [BLACK], held: true },
+        { at: 15, states: [HELD], held: true },
       ],
     },
   ],
@@ -147,4 +159,10 @@ export function setColdScore(score: unknown): string[] {
   const problems = checkColdScore(score);
   if (problems.length === 0) inUse = makeScore(score, { anchors: COLD_ANCHORS, sounds: COLD_SOUNDS, gains: COLD_GAINS });
   return problems;
+}
+
+/** How long after the sting the finish's section ends (s), in the score in use, full or calm: where the held black begins. */
+export function finishEnd(calm: boolean): number {
+  const part = (calm ? inUse.calm : inUse.full).find((p) => p.name === COLD_FINISH);
+  return part === undefined ? 0 : part.end / SCARE_FPS;
 }

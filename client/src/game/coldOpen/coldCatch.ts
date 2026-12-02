@@ -2,12 +2,11 @@
  * The cold open's catch: the director's catch (`director.ts`) begins it; the motif's top chord is struck (`coldCues.ts`) and the player is
  * held, and the scare is told the sting comes in `CATCH_STRIKE_MS` (its warnings are frames before it); on the sting, in one callback, the
  * screen goes black, the scare's finish draws its first frame (`finish`, `coldScare.ts`), and the scene's hit sounds on the sting's beat
- * (`coldSound.ts`); then a second of held black and the scene's end (the hand-off to the detective, `coldOpen.ts`).
+ * (`coldSound.ts`); then 1.6 s of held black and the scene's end (the hand-off to the detective, `coldOpen.ts`).
  *
  * **The held black and the end are timed from the finish's end** where it plays (its last frame, its bound, or its being let go): the
- * sting's beat says it plays (`sting(true)`, which holds the fall back), and its end is the `black` the scene's sound starts the fall on.
- * Where there is no scare (the clip does not ship), the catch is exactly what it was without one: the second of black runs from the
- * sting, and there is no `black`.
+ * sting's beat says it plays (`sting(true)`), and its end is the `black` beat. Where there is no scare (the clip does not ship), the catch
+ * is exactly what it was without one: the held black runs from the sting, and there is no `black`.
  *
  * **Reduced motion.** The catch reads, as it begins, whether the player prefers it (`reducedMotion`, kept on its field); the scare reads
  * it too, as its first section starts, and plays its calm variant.
@@ -29,8 +28,11 @@ export const CATCH_SILENCE_MS = 450;
  */
 export const CATCH_STRIKE_MS = CATCH_SWELL_MS + CATCH_SILENCE_MS;
 
-/** How long the screen is held black after the sting (after the scare's finish, where it plays), before the scene ends (ms). */
-export const CATCH_BLACK_MS = 1000;
+/**
+ * How long the screen is held black after the sting (after the scare's finish, where it plays), before the scene ends (ms): the blast's
+ * fade over it (`coldSound.ts`) ends on the title card's beat.
+ */
+export const CATCH_BLACK_MS = 1600;
 
 /** Whether the browser says the player prefers reduced motion, read when asked; false where there is no `matchMedia` or it throws. */
 export function prefersReducedMotion(): boolean {

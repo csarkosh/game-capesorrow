@@ -51,6 +51,7 @@ export const COLD_RENDERS: readonly ColdRender[] = Object.freeze([
   scene("crack"),
   scene("air"),
   scene("shriek"),
+  scene("blast"),
   motif("catch"),
   { kind: "fall" },
 ]);
