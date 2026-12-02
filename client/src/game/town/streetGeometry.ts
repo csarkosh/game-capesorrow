@@ -142,6 +142,34 @@ export type PS = {
   walk: number;
 };
 
+/**
+ * How far from the junction's reference point the curb and sidewalk of one side of a closed leg's street begin, metres: its mouth (where its roadway's curbs leave the pavement left), or farther where that side's
+ * band (the curb and the sidewalk, `p.cw` to `p.hw` out from the street's centre) still lies in the roadway of a street that meets it. A leg that meets a wide street at a sharp angle is closed with a planter, and
+ * its roadway's edge clears the other roadway at the mouth, but the sidewalk beside it lies further out toward the other street and is under its roadway for some metres more: it began at the mouth and was drawn
+ * there, on the other roadway.
+ */
+export function walkStart(l: JunctionLeg, others: readonly JunctionLeg[], p: Pick<PS, "nx" | "nz" | "cw" | "hw">, sigma: number): number {
+  const inside = (s: number, lat: number): boolean => {
+    const x = l.x + l.dx * s + sigma * p.nx * lat;
+    const z = l.z + l.dz * s + sigma * p.nz * lat;
+    for (const o of others) {
+      if (o.street === l.street || o.engine || !(o.half > 0)) continue;
+      const rx = x - o.x;
+      const rz = z - o.z;
+      if (rx * o.dx + rz * o.dz < -o.half) continue;
+      if (Math.abs(rx * -o.dz + rz * o.dx) < o.half - WALK_CLEAR) return true;
+    }
+    return false;
+  };
+  let s = l.mouth;
+  for (let k = 0; k < WALK_SEARCH / WALK_STEP && (inside(s, p.cw) || inside(s, p.hw) || inside(s, (p.cw + p.hw) / 2)); k++) s += WALK_STEP;
+  return s;
+}
+/** A sidewalk's tile does not reach this much into another street's roadway, the step the search moves by, and the farthest it looks, metres. */
+const WALK_CLEAR = 0.02;
+const WALK_STEP = 0.1;
+const WALK_SEARCH = 30;
+
 type Rect = [number, number, number, number];
 type Span = { lo: number; hi: number; backCentre: number; backPark: number; fwdCentre: number; fwdPark: number };
 
@@ -272,7 +300,7 @@ export function streetGeometry(g: TownGround, flat: Sink, solid: Sink = flat, de
       for (const { leg: l, closed } of mine) {
         const so = (l.x - p.ax) * p.tx + (l.z - p.az) * p.tz;
         const fwd = l.dx * p.tx + l.dz * p.tz > 0;
-        const band = (sigma: number): number => (closed ? l.mouth : fwd === sigma > 0 ? l.bandLeft : l.bandRight);
+        const band = (sigma: number): number => (closed ? walkStart(l, j.legs, p, sigma) : fwd === sigma > 0 ? l.bandLeft : l.bandRight);
         if (fwd) {
           hasFwd = true;
           hi = Math.max(hi, so + l.mouth);

@@ -21,6 +21,7 @@ import { accentOf, blockOfLot } from "./accents.js";
 import { MUNICIPAL_DOOR_WIDTH } from "../../sim/town/port/places.js";
 import { cutWall, doorIn, doorSteps, pairedDoors, pane, pickOf, reveal, STEP_NONE, STEP_WIDER, wat, wbox, wquad, type Hole, type WallRef } from "./buildingKit.js";
 import { planFront } from "./frontGeometry.js";
+import { drawFlank, flankLayout, flankWalls, type FlankIn } from "./flankGeometry.js";
 import type { Xf } from "./roomGeometry.js";
 import { drawWindow, isMasonry, type WinCtx } from "./windowGeometry.js";
 import { NEVER_CODE, PORCH, PORCH_GLOW, inDowntown, isHome, looseWindowCode, porchCode, windowCodes } from "./windowNight.js";
@@ -56,6 +57,8 @@ export type PlanCtx = {
   readonly surfaceOf: (w: WallRef, band?: 0 | 1) => Surface;
   /** The height of the wall's foot band over its base, or undefined for no band. */
   readonly bandY?: number;
+  /** The lowest top of the walls (a flat roof's parapet, a shed's low side): the flanks' windows keep under it (`flankGeometry.ts`); none given is `wallTop`. */
+  readonly lowTop?: number;
 };
 
 // ---- Which walls stand against a neighbour (nothing is built there that could not be seen).
@@ -152,6 +155,9 @@ export function planWalls(c: PlanCtx): WallPlan[] {
   const { b, walls, out, glass, floorY, wallTop, detail, use } = c;
   const plans: WallPlan[] = walls.map(() => ({ holes: [], draws: [] }));
   const blocked = blockedWalls(c);
+  // The walls that look onto a street (`flankGeometry.ts`) have a front of their own, in the place of the few uneven openings of the rest.
+  const flankIn: FlankIn = { g: c.g, b, use, walls, frontAt: c.frontAt, frontFloorY: c.frontFloorY, top: c.lowTop ?? wallTop };
+  const flanks = flankWalls(flankIn);
   const storeys = Math.max(1, b.storeys);
   const fh = (wallTop - floorY) / storeys;
   const old = b.era < 1940;
@@ -166,7 +172,7 @@ export function planWalls(c: PlanCtx): WallPlan[] {
     p.holes.push(...f.holes);
     p.draws.push(() => f.draw());
   } else if (c.profile === "house" && use !== undefined && c.xf !== null && use.windows.length + (use.door ? 1 : 0) > 0) {
-    houseWindows({ ...c, floorY: c.frontFloorY }, plans, blocked, ctxW, fh);
+    houseWindows({ ...c, floorY: c.frontFloorY }, plans, blocked.map((x, k) => x || flanks[k] !== null), ctxW, fh);
   } else if (c.profile === "industrial") {
     industrialFront({ ...c, floorY: c.frontFloorY }, plans);
   } else {
@@ -176,6 +182,13 @@ export function planWalls(c: PlanCtx): WallPlan[] {
   // The other walls: few, uneven openings; a back door; a loading door. Never an even grid, and none against a neighbour.
   walls.forEach((w, i) => {
     if (i === c.frontAt && (plans[i] as WallPlan).holes.length > 0) return;
+    const fl = flanks[i];
+    if (fl !== null && fl !== undefined) {
+      const d = drawFlank(flankIn, fl, { out, glass, detail, through: c.through === true, wall: c.wall, surfaceOf: c.surfaceOf }, flankLayout(flankIn, fl));
+      (plans[i] as WallPlan).holes.push(...d.holes);
+      (plans[i] as WallPlan).draws.push(...d.draws);
+      return;
+    }
     if (blocked[i] || w.length < 2.4) return;
     const p = plans[i] as WallPlan;
     const isBack = front.nx * w.nx + front.nz * w.nz < -0.9;

@@ -60,6 +60,9 @@ import { streetChannelD, streetLiftD, streetLowerD, withStreets } from "../../sr
  * junctions' pavement and corners, `clearing.ts`) moved the `hooks:` and `town:` keys of all three worlds on purpose, and no other: they fold the
  * town's mask and the place's; the heights did not move.
  *
+ * `VERGE_GEN` 3 (the version had stood at 2 for two changes that met in a merge: the river mouth's strip and mask, and the grass that thins toward a wall's foot) moved no digest: the digests fold what the hooks answer and not the number, and the merge
+ * had already moved and pinned them. The number is raised so that the level id tells the two arithmetics from the one that carried 2 before them.
+ *
  * The three `hooks:` keys moved on purpose (the verge, `verge.ts`): they fold the place's shore strip and its feature mask, and the
  * strip now also covers the town's unclaimed made ground and the highway's corridor, and the mask adds weeds and no trees there.
  * No other key moved: the ground's heights, the town's own mask and strip, and the cover are the same arithmetic.

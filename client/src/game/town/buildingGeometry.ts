@@ -29,6 +29,7 @@ import { withMat } from "./materials.js";
 import { FOOT, roofWear, wallWear, type WallWear } from "./buildingWear.js";
 import { blockedWalls, cutWalls, planWalls, type PlanCtx } from "./openingsGeometry.js";
 import { wallTone } from "./wallTone.js";
+import { flankBlades, flankDropped, flankLayout, flankTone, flankWalls, type FlankIn } from "./flankGeometry.js";
 import { roofGear, roofSlopeDecals } from "./roofTone.js";
 import { lotDepthOut, partsGeometry, porticoAt, wallMatOf } from "./buildingParts.js";
 import type { Xf } from "./roomGeometry.js";
@@ -49,7 +50,7 @@ const SOFFIT_SKY = flatShade(SOFFIT_SHADE);
 
 type Profile = "shop" | "house" | "civic" | "industrial" | "church";
 
-const PROFILE: Record<BuildingKind, Profile> = {
+export const PROFILE: Record<BuildingKind, Profile> = {
   storefront: "shop",
   hotel: "civic",
   bank: "civic",
@@ -361,6 +362,7 @@ function buildingDrawn(g: TownGround, b: Building, role: LandmarkRole | null, si
   const planCtx: PlanCtx = {
     g, b, use, walls: refs, frontAt, xf, portico: porticoAt(b, role, xf !== null, refs[frontAt] as WallRef), floorY, frontFloorY, wallTop, out, glass, detail, wall, vacant, profile: PROFILE[b.kind], ...(extra?.report === undefined ? {} : { report: extra.report }), ...(haze === undefined ? {} : { haze }), ...(extra?.through === true ? { through: true } : {}),
     surfaceOf: (r, band) => wallSurface(refs.indexOf(r), band), bandY: baseY + FOOT,
+    lowTop: Math.min(...walls.map((w) => Math.min(w.topA, w.topB))),
   };
   let drawSigns = (): void => {};
   let laterTone = (): void => {};
@@ -370,11 +372,14 @@ function buildingDrawn(g: TownGround, b: Building, role: LandmarkRole | null, si
     const plans = planWalls(planCtx);
     const tops = walls.map((w): [number, number] => [w.topA, w.topB]);
     cutWalls(planCtx, plans, tops, baseY);
-    laterTone = () => wallTone({ out, b, walls: refs, holes: plans.map((p) => p.holes), tops, baseY, colour: wall, surfaceOf: (w, band) => wallSurface(refs.indexOf(w), band), frontAt, low: detail === "low", paint: style.paint });
+    // The walls that look onto a street (`flankGeometry.ts`): their tone is small, and their corner unit hangs a blade over the sidewalk.
+    const flankIn: FlankIn = { g, b, use, walls: refs, frontAt, frontFloorY, top: planCtx.lowTop ?? wallTop };
+    const flanks = flankWalls(flankIn);
+    laterTone = () => wallTone({ out, b, walls: refs, holes: plans.map((p) => p.holes), tops, baseY, colour: wall, surfaceOf: (w, band) => wallSurface(refs.indexOf(w), band), frontAt, low: detail === "low", paint: style.paint, flank: flanks.map((f) => (f === null ? null : flankTone(f, flankLayout(flankIn, f)))) });
     // The signs are drawn once the building's parts are (below), so each is put where no face of the wall's is within 2.45 cm of it (`faceLedger.ts`).
     if (extra !== undefined && use !== undefined && xf !== null) {
       const sign = extra.sign(f.cx, f.cz);
-      drawSigns = () => signsGeometry({ solid: out, face: sign, g, b, use, xf, atlas: extra.atlas, floorY: planCtx.frontFloorY, wallTop, detail, ...(extra.through === true ? { through: true } : {}) });
+      drawSigns = () => signsGeometry({ solid: out, face: sign, g, b, use, xf, atlas: extra.atlas, floorY: planCtx.frontFloorY, wallTop, detail, flank: flankBlades(flankIn), dropped: flankDropped(flankIn), ...(extra.through === true ? { through: true } : {}) });
     }
   }
 

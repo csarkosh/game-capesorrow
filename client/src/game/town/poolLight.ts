@@ -15,6 +15,8 @@
  */
 import { unitHours, hoursCode, POOL_DEPTH_UNIT, POOL_SEED, WASH_SEED, type Hours } from "./hours.js";
 import { buildingLevels } from "./buildingGeometry.js";
+import { flankPoolSpecs } from "./flankGeometry.js";
+import { flankInOf } from "./flankIn.js";
 import type { Rgb, MeshBuilder, Vec3 } from "./meshBuilder.js";
 import type { Detail, Sink, TownGround } from "./townTypes.js";
 import type { Trade } from "../../sim/town/types.js";
@@ -121,6 +123,33 @@ export function poolSites(g: TownGround): readonly PoolSite[] {
   return out;
 }
 
+const flankCache = new WeakMap<TownGround, readonly PoolSite[]>();
+
+/**
+ * The pool of every open corner unit's return window (`flankGeometry.ts`), on the sidewalk of the flank it looks onto and as the front's: the same hours, the same colours, the same reach past the curb. Not in `poolSites`, which is
+ * the fronts' (the water's streaks are laid for those): the flank lights its street and not the water.
+ */
+export function flankPoolSites(g: TownGround): readonly PoolSite[] {
+  const hit = flankCache.get(g);
+  if (hit !== undefined) return hit;
+  const out: PoolSite[] = [];
+  for (const b of g.plan.buildings) {
+    if (b.lot < 0) continue;
+    const i = flankInOf(g, b);
+    for (const f of flankPoolSpecs(i)) {
+      const c = WARM.includes(f.trade ?? "diner") ? WARM_COLOUR : COOL_COLOUR;
+      const curb = curbDistance(g, f.x, f.z, f.nx, f.nz);
+      out.push({
+        x: f.x, y: g.heightAt(f.x + f.nx * 0.4, f.z + f.nz * 0.4), z: f.z, tx: f.tx, tz: f.tz, nx: f.nx, nz: f.nz,
+        halfAlong: Math.max(POOL_HALF_LEAST, Math.min(POOL_HALF_MOST, f.halfGlass + POOL_HALF_MORE)), depth: curb + PAST_CURB, curb, r: c[0], g: c[1], b: c[2],
+        hours: f.hours, code: hoursCode(f.hours), windowHeight: POOL_WINDOW_HEIGHT, floorY: f.floorY, washHalf: Math.max(1.4, Math.min(5, f.halfGlass + 0.2 + WASH_MORE)), building: f.building, unit: f.unit,
+      });
+    }
+  }
+  flankCache.set(g, out);
+  return out;
+}
+
 /**
  * The pools into the shade layer's cells (a grid each). They are laid first in that layer, before the streets' stairs, the props and the buildings, so that the dark at a wall's foot, at a step and under a vehicle,
  * laid after them, falls over a pool's light: a bin that stands in a pool keeps its dark.
@@ -128,7 +157,7 @@ export function poolSites(g: TownGround): readonly PoolSite[] {
 export function poolGeometry(g: TownGround, shade: Sink, detail: Detail = "full"): void {
   if (detail === "low") return;
   const up: Vec3 = [0, 1, 0];
-  for (const p of poolSites(g)) {
+  for (const p of [...poolSites(g), ...flankPoolSites(g)]) {
     const m: MeshBuilder = shade(p.x, p.z);
     const rows = Math.max(3, Math.ceil(p.depth / POOL_ROW) + 1);
     const points: Vec3[] = [];
@@ -162,7 +191,7 @@ export function poolGeometry(g: TownGround, shade: Sink, detail: Detail = "full"
 /** The washes into the glass layer's cells (a quad each), laid after the panes: the glass layer's order is the panes', then the washes'. */
 export function washGeometry(g: TownGround, glass: Sink, detail: Detail = "full"): void {
   if (detail === "low") return;
-  for (const p of poolSites(g)) {
+  for (const p of [...poolSites(g), ...flankPoolSites(g)]) {
     const m: MeshBuilder = glass(p.x, p.z);
     const y0 = p.floorY + WASH_FROM;
     const at = (a: number, y: number): Vec3 => [p.x + p.tx * a + p.nx * WASH_OFF, y, p.z + p.tz * a + p.nz * WASH_OFF];

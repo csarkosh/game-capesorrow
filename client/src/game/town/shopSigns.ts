@@ -46,6 +46,10 @@ export type SignIn = {
   readonly detail: Detail;
   /** The renderer draws a shop's panes opaque with their own depth (`townBlur.ts`): what hangs in the glass is not behind the pane's plane, where it would not be seen. */
   readonly through?: boolean;
+  /** The corner blades of the building's flanks (`flankGeometry.ts`): each its corner unit's own name, hung over the cross street's sidewalk. */
+  readonly flank?: readonly { readonly unit: Unit; readonly sign: Sign }[];
+  /** The plan's signs that are not drawn: a flank keeps one ghost sign or mural a wall, and none where its windows stand (`flankGeometry.ts`). */
+  readonly dropped?: ReadonlySet<Sign>;
 };
 
 /** Where a shop window's glass stood before the deeper reveals of a masonry wall (7 cm in): the offsets below that hang in the window are set from it. */
@@ -122,8 +126,9 @@ const SIGN_RANK = 4;
 export function signsGeometry(i: SignIn): void {
   const { use } = i;
   // Every sign of the plan is drawn; faces that fall on one another are each a step in front of the last (`quad` in `drawSign`).
-  use.units.forEach((u) => u.signs.forEach((s, k) => drawSign(i, s, u, k)));
-  use.signs.forEach((s, k) => drawSign(i, s, null, k + 40));
+  use.units.forEach((u) => u.signs.forEach((s, k) => i.dropped?.has(s) !== true && drawSign(i, s, u, k)));
+  use.signs.forEach((s, k) => i.dropped?.has(s) !== true && drawSign(i, s, null, k + 40));
+  i.flank?.forEach((q, k) => drawSign(i, q.sign, q.unit, k + 60));
   windowLife(i);
   windowNeon(i);
 }
