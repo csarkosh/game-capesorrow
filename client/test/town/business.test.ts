@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OWNER_SURNAMES } from "../../src/sim/town/names.js";
+import { OWNER_SURNAMES, portOf } from "../../src/sim/town/names.js";
 import { GROUPS, MARINE, OSM_GROUP_COUNT, OSM_TOTAL, TRADES, tradeDef } from "../../src/sim/town/port/business/trades.js";
 import { STAGE } from "../../src/sim/town/rng.js";
 import type { BuildingUse, Furnishing, Trade, TownPlan, Unit } from "../../src/sim/town/types.js";
@@ -361,7 +361,7 @@ describe("signs", () => {
         if (b.kind === "fire hall") expect(use.signs.some((s) => /FIRE DISTRICT No\. \d+/.test(s.lines.join(" ")))).toBe(true);
         if (b.kind === "port terminal shed" && b.lot >= 0) {
           terminal++;
-          expect(use.signs.some((s) => s.lines.some((l) => l.startsWith("PORT OF")) && s.lines.some((l) => l.startsWith("TENANT:")))).toBe(true);
+          expect(use.signs.some((s) => s.lines.some((l) => l === portOf(plan.name).toUpperCase()) && s.lines.some((l) => l.startsWith("TENANT:")))).toBe(true);
         }
         if (b.kind === "gas station") {
           for (const u of use.units) {
