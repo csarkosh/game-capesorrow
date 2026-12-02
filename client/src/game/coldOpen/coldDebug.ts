@@ -34,7 +34,8 @@
  * - `sounds(on?)`: a log of the scare's sound, one entry a screen frame (`ColdSoundEntry`: the time played and the audio clock's, the
  *   score frame, how many frames it passed, each sound played and its level, the duck, the swell's and the roar's gains), the last 300.
  *   Kept only while asked: `sounds(true)` starts it (empty), `sounds()` reads it, `sounds(false)` stops it and gives what it kept;
- *   nothing is made or kept otherwise. Null where there is no scare.
+ *   nothing is made or kept otherwise. Null where there is no scare. Read it after the scare, not during it: a read copies all 300
+ *   entries on the page's main thread (about half a second on a slow machine, measured), which stalls the scene it is measuring.
  * - `audio()`: everything the page sends to its output, as a `MediaStream` for a recording made in the page (`coldPageAudio.ts`'s
  *   `stream`: the session's bus after its master, and the title card's fall): made on the first call, the same stream after, kept for the
  *   page's life; null before the bus is unlocked.
