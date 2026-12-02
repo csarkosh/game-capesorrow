@@ -13,7 +13,7 @@ import { emptyLampList, fillLamps, MAX_LAMPS, LAMP_REACH, type Lamp } from "../.
 import { SURFACE_FLOATS } from "../../src/game/town/meshBuilder.js";
 import { SignAtlas } from "../../src/game/town/signAtlas.js";
 import { townGeometry, townGround } from "../../src/game/town/townGeometry.js";
-import { BOARD_COLOUR, BOARD_FALL, BULB_CORE_COLOUR, BULB_HALO_COLOUR, HOURS_CODE, ROOM_AMBER, ROOM_NIGHT_GAIN, SIGN_SHUT_NIGHT, roomGlowGain, hoursCodeFor, townAlphaCode, townSurfaceCode } from "../../src/game/town/townMaterial.js";
+import { BOARD_COLOUR, BOARD_FALL, BULB_CORE_COLOUR, BULB_HALO_COLOUR, HOURS_CODE, ROOM_AMBER, ROOM_NIGHT_GAIN, SIGN_SHUT_NIGHT, WINDOW_AMBER, roomGlowGain, hoursCodeFor, townAlphaCode, townSurfaceCode } from "../../src/game/town/townMaterial.js";
 import { fromHalf, toHalf } from "../../src/game/town/surfacePack.js";
 import { lampSites } from "../../src/game/town/props/lamps.js";
 import { PAST_CURB, WASH_FROM, WASH_RISE, poolSites } from "../../src/game/town/poolLight.js";
@@ -448,7 +448,9 @@ describe("the second pass: what reads as lit", () => {
     expect(bulbs.length).toBeLessThan(f.bulbs.length * 24);
   });
 
-  it("lights most of the flats' windows warm, a minority cool, and a television's blue now and then", () => {
+  it("lights most of the flats' windows warm, a minority cool, and a television's blue now and then, amber in the dark", () => {
+    expect(WINDOW_AMBER[0]).toBeGreaterThan(WINDOW_AMBER[2] * 2);
+    expect(HOURS_CODE).toContain(`${WINDOW_AMBER[0]},${WINDOW_AMBER[1]},${WINDOW_AMBER[2]}`);
     let warm = 0;
     let cool = 0;
     let blue = 0;
@@ -459,8 +461,8 @@ describe("the second pass: what reads as lit", () => {
       else if (c[2] < c[0] * 1.5) cool++;
       else blue++;
     }
-    expect(warm / n).toBeGreaterThan(0.75);
-    expect(cool / n).toBeLessThan(0.2);
+    expect(warm / n).toBeGreaterThan(0.7);
+    expect(cool / n).toBeLessThan(0.22);
     expect(blue / n).toBeLessThan(0.08);
     expect(blue / n).toBeGreaterThan(0.01);
   });

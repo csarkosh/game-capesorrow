@@ -57,8 +57,8 @@ const LONGEST = 200;
 export const EYE_END_SHARE = 0.3;
 export const EYE_END_LEAST = 3;
 /** A festoon's band under the quay is no longer than this, metres, from the quay toward the eye, and is as faint as this share of a lamp's light. */
-export const BAND_LENGTH = 45;
-const BAND_STRENGTH = 0.05;
+export const BAND_LENGTH = 30;
+const BAND_STRENGTH = 0.02;
 const BAND_COLOUR: readonly [number, number, number] = [1, 0.62, 0.3];
 /** How far from the quay a lamp may stand to throw a streak: the front street's and the quay's, not the town's. */
 const QUAY_REACH = 40;
@@ -66,7 +66,7 @@ const QUAY_REACH = 40;
 const LAMP_HALF = 0.25;
 const FRONT_HALF_MAX = 5;
 /** The light of a front, against a lamp's. */
-const FRONT_STRENGTH = 0.55;
+const FRONT_STRENGTH = 0.4;
 /** The sheet's half width, as the shader works it out, is the source's own half width and this much of the distance from the eye to the farthest point of it (the quad's own, `waterStreak.wgsl`). */
 export const STREAK_ANGLE = 0.012;
 const FRONT_COLOUR: readonly [number, number, number] = [1, 0.8, 0.52];

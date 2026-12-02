@@ -34,7 +34,7 @@ export function isHome(b: Building): boolean {
 const LATE_FIRST = 8;
 const LATE_STEPS = 17;
 /** The share of a downtown household's eligible windows that are lit is no less than this: the evening is long there. */
-const LATE_SHARE = 0.6;
+const LATE_SHARE = 0.45;
 
 /** The step of the first light of the evening a home's window may have, up to about two hours after dusk (half an hour before it is step 0). */
 const ON_SPREAD = 30;
@@ -94,13 +94,12 @@ export function looseWindowCode(b: Building, k: number, state: WindowTreatment):
 export const WINDOW_GLOW_MAX = 0.85;
 
 /**
- * The colour and strength of a lit window's light: most of them warm, the tungsten of a bulb and the amber of one under a shade (a curtain glowing orange and gold), some of them a warm white, a
- * few cooler, and now and then the blue of a television. A pale colour in the dark reads cold once the night's grade has had it (its midtones are blue), so the warm ones are saturated.
+ * The colour and strength of a lit window's light: most a warm white, a few cooler, one now and then the blue of a television. It is the cloth's day colour too (`windowGeometry.ts`, `warmed`), so the
+ * colours are kept as they were and the night pushes the warm ones to amber (`WINDOW_AMBER` in `townMaterial.ts`): a pale colour in the dark reads cream or cold once the night's grade has had it.
  */
 export function windowLight(id: number, k: number): { colour: Rgb; glow: number } {
   const r = hash01(id * 17 + k, 707);
-  const colour: Rgb =
-    r < 0.05 ? [0.45, 0.6, 1] : r < 0.17 ? [0.88, 0.94, 1] : r < 0.35 ? [1, 0.82, 0.55] : r < 0.7 ? [1, 0.58, 0.26] : [1, 0.7, 0.35];
+  const colour: Rgb = r < 0.07 ? [0.5, 0.64, 1] : r < 0.27 ? [0.88, 0.94, 1] : [1, 0.82, 0.55];
   return { colour, glow: 0.45 + 0.4 * hash01(id * 17 + k, 708) };
 }
 

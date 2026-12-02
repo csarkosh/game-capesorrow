@@ -44,8 +44,8 @@ const WASH_MORE = 0.9;
 
 /** Warm for the trades that light a room by lamps (a tavern, a restaurant, a lobby), a cool white for the rest (the colours of the spill the sheet replaces). */
 const WARM: readonly Trade[] = ["tavern", "restaurant", "hotel", "motel", "lodge", "rooming house", "inn", "diner", "pizza and burgers"];
-const WARM_COLOUR: Rgb = [1, 0.6, 0.28];
-const COOL_COLOUR: Rgb = [1, 0.8, 0.52];
+const WARM_COLOUR: Rgb = [1, 0.52, 0.2];
+const COOL_COLOUR: Rgb = [1, 0.74, 0.42];
 
 export type PoolSite = {
   /** The middle of the pool at the wall: x and z in the world, y the ground's. */

@@ -275,6 +275,9 @@ export const ROOM_LIGHT_CODE = roomLightSource.replace(/\/\*[\s\S]*?\*\//g, "").
 export const DARK_WINDOWS_CODE = darkWindowsSource.replace(/\/\*[\s\S]*?\*\//g, "").replace("__NEVER_CODE__", f(NEVER_CODE)).replace("__TINT__", TOWN_TINT_VARYING).replace(/\s*\n\s*/g, "").trim();
 export const WINDOW_LIGHT_CODE = windowLightSource.replace(/\/\*[\s\S]*?\*\//g, "").replace("__WINDOW_GLOW_MAX__", f(WINDOW_GLOW_MAX)).replace(/\s*\n\s*/g, "").trim();
 
+/** The amber a warm lit window is pushed to in the dark (a pale warm white reads cream once the night's grade has it): times its own colour, by how warm it is. */
+export const WINDOW_AMBER: readonly [number, number, number] = [1.3, 0.85, 0.5];
+
 /** What a film asks of the lit windows: their light's colour (linear rgb) and its gain; none in play (`townWindowLight` stays `(0,0,0,0)`, and the branch is off). */
 export type WindowLight = {
   colour: readonly [number, number, number];
@@ -308,7 +311,7 @@ export const ROOM_NIGHT_GAIN = 4.0;
 /** The amber an open room's light takes in the dark, beside the colour its bake gave it (the bake's pale lights read pink and cold once the night's grade has them): its luminance is the gain's. */
 export const ROOM_AMBER: readonly [number, number, number] = [2.0, 0.72, 0.16];
 /** The warm fill every surface of an open room has in the dark, in glow units (the light of the room's other lamps and the bounce of its walls that the bake's few lights leave dark), times how open the unit is. */
-export const ROOM_FILL: readonly [number, number, number] = [0.3, 0.12, 0.03];
+export const ROOM_FILL: readonly [number, number, number] = [0.2, 0.08, 0.02];
 
 /** The glow's multiplier on a room's surfaces, as the shader works it out: the unit's share (0 shut to 1 open) times the night's gain by how much of the day there is (`townDay`, 1 by day). */
 export function roomGlowGain(share: number, day: number): number {
@@ -336,8 +339,8 @@ export function nightShareCode(code: string): string {
  * (the vertex's `t`, 0 at the top edge to 1 at the foot, `MeshBuilder.polyUv`). Added as a glow, so the night's grade keeps it as bright as it is.
  */
 export const BOARD_COLOUR: readonly [number, number, number] = [1, 0.74, 0.42];
-export const BOARD_GAIN = 5.5;
-export const BOARD_FALL = 0.7;
+export const BOARD_GAIN = 6.0;
+export const BOARD_FALL = 0.6;
 export const BOARD_FLOOR = 0.035;
 /** What a shut unit's sign hands back to the scene at night (of the glow it has by day): next to nothing, so a shut neon or board is dark glass and paint and never a dim light. */
 export const SIGN_SHUT_NIGHT = 0.05;
@@ -372,6 +375,8 @@ export function hoursCodeFor(sign: boolean): string {
     `if(${z}>${f(NIGHT_BASE - 0.5)}){`,
     nightShareCode(z),
     "let nown=townGlowC;townGlowC=nown*nsh;",
+    // A lit window (a glow of `WINDOW_GLOW_MAX` or less) that is warm is pushed to amber (`WINDOW_AMBER`) by how warm it is; a cool one (a television's blue, a cool white) is left as it is.
+    `if(tsSurf.w>0.001&&tsSurf.w<=${f(WINDOW_GLOW_MAX)}){let wwm=clamp((townGlowC.r-townGlowC.b)/(townGlowC.r+townGlowC.b+0.001)*3.0,0.0,1.0);townGlowC=townGlowC*mix(vec3<f32>(1.0,1.0,1.0),vec3<f32>(${WINDOW_AMBER.map(f).join(",")}),wwm);}`,
     WINDOW_LIGHT_CODE,
     "let nbase=nown/max(tsSurf.w,1.0);",
     "let ndull=mix(nbase,vec3<f32>(dot(nbase,vec3<f32>(0.2126,0.7152,0.0722))*0.6),step(1.0,tsSurf.w));",
@@ -380,8 +385,8 @@ export function hoursCodeFor(sign: boolean): string {
     hoursShareCode(z),
     ...(sign
       ? [
-          // A board in the night band (a glow under 1.5: not a tube) is lit by lamps over it: the board's albedo times a warm light that is strongest along its top.
-          `hsh=hsh*hgate;let hown=townGlowC;let hboard=select(0.0,1.0,hband>0.5&&tsSurf.w<1.5);`,
+          // A board in the night band, or a lit box sign (a glow of 0.9 to 1.5) in the dark, is lit by lamps over it (not a tube: those are 2.1): the board's albedo times a warm light that is strongest along its top.
+          `hsh=hsh*hgate;let hown=townGlowC;let hboard=select(0.0,1.0,(hband>0.5||(tsSurf.w>0.9&&material.townDay<0.5))&&tsSurf.w<1.5);`,
           `townGlowC=mix(hown,(tsBase0+vec3<f32>(${f(BOARD_FLOOR)}))*vec3<f32>(${BOARD_COLOUR.map(f).join(",")})*(${f(BOARD_GAIN)}*(1.0-${f(BOARD_FALL)}*clamp(tsWearV.x,0.0,1.0))),hboard)*hsh;`,
           `baseColor=baseColor+hown*mix(vec3<f32>(${f(SIGN_SHUT_NIGHT)}),vec3<f32>(1.0,1.0,1.0),material.townDay)*(1.0-hsh);`,
         ]
@@ -574,12 +579,12 @@ export const NOON_SKY = 0.5;
  * - **A wash of light on the wall over an open front** (`poolLight.ts`, the glass layer, seed `WASH_SEED`): the same, up the wall (UV: across 0 to 1, up 0 to 1 from where the lamps hang), brightest low and gone at the top.
  * - **A festoon's bulb** (`festoonGeometry.ts`, the glass layer, seed `BULB_SEED`): a night code, a round soft disc that the vertex stage turns to face the eye (`BILLBOARD_VERTEX`): a small bright core and a halo.
  */
-export const POOL_ALPHA = 0.4;
-export const POOL_GAIN = 1.1;
+export const POOL_ALPHA = 0.3;
+export const POOL_GAIN = 1.5;
 export const POOL_FALLOFF = 2.3;
 /** The share of a pool's width, from its middle, over which it is as bright as at the glass. */
 export const POOL_PLATEAU = 0.3;
-export const WASH_ALPHA = 0.32;
+export const WASH_ALPHA = 0.4;
 export const WASH_GAIN = 1.3;
 export const WASH_FALLOFF = 1.2;
 /** A bulb's core radius and its halo's least radius, metres, and the halo's share of the distance to the eye (the halo is as wide at 200 m as 0.9 m). */
@@ -602,7 +607,7 @@ function poolCode(): string {
     hoursShareCode(`input.${TOWN_WEAR_VARYING}.z`),
     "let pq=vec2<f32>(input.uv.x*2.0-1.0,input.uv.y);",
     `let pa=max(abs(pq.x)-${f(POOL_PLATEAU)},0.0)/${f(1 - POOL_PLATEAU)};let pr=clamp(length(vec2<f32>(pa,pq.y)),0.0,1.0);`,
-    `let pk=pow(1.0-smoothstep(0.0,1.0,pr),${f(POOL_FALLOFF)})*hsh*(1.0-material.townDay);`,
+    `let pk=pow(1.0-smoothstep(0.0,1.0,pr),${f(POOL_FALLOFF)})*hsh*(1.0-material.townDay)*(0.93+0.14*townValue(vec3<f32>(input.worldPos.x*16.0,0.0,input.worldPos.z*16.0)));`,
     `townGlowC=input.${TOWN_TINT_VARYING}.rgb*(pk*${f(POOL_GAIN)});townGlassC=vec3<f32>(0.0,0.0,0.0);townGlassA=1.0;alpha=pk*${f(POOL_ALPHA)};`,
   ].join("");
 }
@@ -625,7 +630,7 @@ function bulbCode(): string {
     "let bhalo=exp(-br*br*5.0)*(1.0-smoothstep(0.75,1.0,br));",
     "let bk=nsh*(1.0-material.townDay);",
     `townGlowC=mix(vec3<f32>(${BULB_HALO_COLOUR.map(f).join(",")})*(bhalo*${f(BULB_HALO_GAIN)}),vec3<f32>(${BULB_CORE_COLOUR.map(f).join(",")})*${f(BULB_CORE_GAIN)},bcore)*bk;`,
-    "townGlassC=vec3<f32>(0.0,0.0,0.0);townGlassA=1.0;alpha=clamp(max(bcore,bhalo*0.5),0.0,1.0)*bk;",
+    "townGlassC=vec3<f32>(0.0,0.0,0.0);townGlassA=1.0;alpha=clamp(max(bcore,bhalo*(0.5+0.3*smoothstep(30.0,150.0,bd))),0.0,1.0)*bk;",
   ].join("");
 }
 

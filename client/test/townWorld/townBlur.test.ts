@@ -14,6 +14,7 @@ import type { FillReport } from "../../src/game/town/townTypes.js";
 import { MeshBuilder, SURFACE_FLOATS } from "../../src/game/town/meshBuilder.js";
 import { DOOR_ALPHA } from "../../src/game/town/paint.js";
 import { HAZE_SEED } from "../../src/game/town/roomHaze.js";
+import { POOL_SEED } from "../../src/game/town/hours.js";
 import { BLUR_FROM, BLUR_FULL, BLUR_M, BLUR_M_LOW, BLUR_MAX_PX, BLUR_MAX_PX_LOW, LINE_EASE, LINE_FULL, ROOM_GAIN_LOW, ROOM_GAMMA_LOW, TAPS, TAPS_LOW, townBlurPlugin } from "../../src/game/town/townBlur.js";
 import { townGeometry, townGround, type TownBatch } from "../../src/game/town/townGeometry.js";
 
@@ -25,8 +26,12 @@ const lowSheet = finish(townGeometry(ground, "low", { x: 0, z: 0 }));
 const lowThrough = finish(townGeometry(ground, "low", { x: 0, z: 0 }, undefined, true));
 
 const vertices = (town: readonly TownBatch[], layer: TownBatch["layer"]): number => town.filter((b) => b.layer === layer).reduce((n, b) => n + b.arrays.positions.length / 3, 0);
-/** The seeds of a layer's vertices (a pane's own is 0 to 1; a marked pane's is `THROUGH_SEED` more, the pane of an open doorway's `OPEN_SEED` more). */
-const seedsIn = (town: readonly TownBatch[], layer: TownBatch["layer"]): number[] => town.filter((b) => b.layer === layer).flatMap((b) => Array.from({ length: b.arrays.positions.length / 3 }, (_, i) => b.arrays.surface[i * SURFACE_FLOATS + 2] as number));
+/**
+ * The seeds of a layer's vertices (a pane's own is 0 to 1; a marked pane's is `THROUGH_SEED` more, the pane of an open doorway's `OPEN_SEED` more). The glass layer also holds the lit sheets of the night (a wash of light
+ * on a wall over an open front, a festoon's bulb: `WASH_SEED` and `BULB_SEED`, from `POOL_SEED` up), which are no pane and are left out.
+ */
+const seedsIn = (town: readonly TownBatch[], layer: TownBatch["layer"]): number[] =>
+  town.filter((b) => b.layer === layer).flatMap((b) => Array.from({ length: b.arrays.positions.length / 3 }, (_, i) => b.arrays.surface[i * SURFACE_FLOATS + 2] as number)).filter((s) => s < POOL_SEED - 0.5);
 /** The seed of a pane that is not glass but the opening of a door that swings: `OPEN_SEED` and a pane's own 0 to 1. */
 const isOpen = (seed: number): boolean => seed >= OPEN_SEED - 0.5;
 /** The seeds of every pane, in whichever layer it is. */
