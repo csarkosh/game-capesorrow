@@ -305,13 +305,24 @@ export function otherLightUniform(w: WindowLight | undefined): [number, number, 
 /**
  * **A room's night gain.** A glow is shown at about 0.86 of its colour at night against 1 or more by day (`look.ts`, `litGainAt` against the grade's exposure), so a room whose lights are as bright
  * as the day's reads dim from the street at night: the room of a unit that is open takes its glow `1 + ROOM_NIGHT_GAIN` times as bright in the dark, by how dark it is (`material.townDay`), and a
- * shut room none of it (its share is 0). Set by eye (the bar of the downtown's front street, from the street, at 22:00).
+ * shut room none of it (its share is 0). But the gain keeps the bake's depth and does not flatten it: the baked light is first raised to `ROOM_CONTRAST` about `ROOM_REF` (the bright floor under a
+ * pendant rises, the dim corner beside it falls), and the fill below is for what the bake leaves unlit. Set by eye and by measure (the bar of the downtown's front street from 3 m, at 22:00: in each
+ * lit glass box the 90th percentile of luminance is 2 times the 10th or more, the mean 95 or more, red over blue 1.25 or more).
  */
-export const ROOM_NIGHT_GAIN = 4.0;
+export const ROOM_NIGHT_GAIN = 5.0;
+/** The power an open room's baked light is raised to in the dark, so that the bake's own depth is kept when the gain lifts it: 1 leaves it as it was. */
+export const ROOM_CONTRAST = 3.6;
+/** The tint the power leaves as it is (a surface at it keeps its light; brighter ones rise and dimmer ones fall) and the most it raises one to. */
+export const ROOM_REF = 0.3;
+export const ROOM_PEAK = 2.0;
 /** The amber an open room's light takes in the dark, beside the colour its bake gave it (the bake's pale lights read pink and cold once the night's grade has them): its luminance is the gain's. */
 export const ROOM_AMBER: readonly [number, number, number] = [2.0, 0.72, 0.16];
-/** The warm fill every surface of an open room has in the dark, in glow units (the light of the room's other lamps and the bounce of its walls that the bake's few lights leave dark), times how open the unit is. */
-export const ROOM_FILL: readonly [number, number, number] = [0.2, 0.08, 0.02];
+/** The warm fill a surface of an open room has in the dark where the bake leaves it unlit, in glow units (the light of the room's other lamps and the bounce of its walls that the bake's few lights miss), times how open the unit is. */
+export const ROOM_FILL: readonly [number, number, number] = [0.28, 0.112, 0.028];
+/** How much of the fill a surface the bake lights gives up (all of it, 1, where the bake's light is a tenth of a glow or more): the lit places keep their own depth and only the dark ones are filled. */
+export const ROOM_FILL_YIELD = 1.0;
+/** The fill is not flat: it is light and shade of the room's own, a soft mottle over a metre or so, `ROOM_MOTTLE[0]` of it at the darkest and that plus `ROOM_MOTTLE[1]` at the brightest (the mean is about 1), so that a wall the bake leaves unlit has depth and not a flat tone. */
+export const ROOM_MOTTLE: readonly [number, number] = [0.05, 1.9];
 
 /** The glow's multiplier on a room's surfaces, as the shader works it out: the unit's share (0 shut to 1 open) times the night's gain by how much of the day there is (`townDay`, 1 by day). */
 export function roomGlowGain(share: number, day: number): number {
@@ -336,10 +347,11 @@ export function nightShareCode(code: string): string {
 /**
  * **A lit board.** A fascia or a blade of an open unit is lit as if by gooseneck lamps over it: not its colour glowing (a dark ground times a glow is dark), but a warm light times the board's own
  * albedo (the ground and the lettering as the atlas paints them, with the few percent that black paint still returns), strongest along the top and falling to the foot of the board by `BOARD_FALL`
- * (the vertex's `t`, 0 at the top edge to 1 at the foot, `MeshBuilder.polyUv`). Added as a glow, so the night's grade keeps it as bright as it is.
+ * (the vertex's `t`, 0 at the top edge to 1 at the foot, `MeshBuilder.polyUv`). Added as a glow, so the night's grade keeps it as bright as it is. The gain is low enough that a board keeps its own paint
+ * (a red ground stays red and a dark one dark, with the lettering light against it: ground 150 or under in luminance, the lettering 1.6 times it either way round) and does not clip to a pale slab.
  */
 export const BOARD_COLOUR: readonly [number, number, number] = [1, 0.74, 0.42];
-export const BOARD_GAIN = 6.0;
+export const BOARD_GAIN = 1.5;
 export const BOARD_FALL = 0.6;
 export const BOARD_FLOOR = 0.035;
 /** What a shut unit's sign hands back to the scene at night (of the glow it has by day): next to nothing, so a shut neon or board is dark glass and paint and never a dim light. */
@@ -390,7 +402,7 @@ export function hoursCodeFor(sign: boolean): string {
           `townGlowC=mix(hown,(tsBase0+vec3<f32>(${f(BOARD_FLOOR)}))*vec3<f32>(${BOARD_COLOUR.map(f).join(",")})*(${f(BOARD_GAIN)}*(1.0-${f(BOARD_FALL)}*clamp(tsWearV.x,0.0,1.0))),hboard)*hsh;`,
           `baseColor=baseColor+hown*mix(vec3<f32>(${f(SIGN_SHUT_NIGHT)}),vec3<f32>(1.0,1.0,1.0),material.townDay)*(1.0-hsh);`,
         ]
-      : [`let hown=townGlowC;townGlowC=hown*hsh*(1.0+${f(ROOM_NIGHT_GAIN)}*(1.0-material.townDay))*mix(vec3<f32>(1.0,1.0,1.0),vec3<f32>(${ROOM_AMBER.map(f).join(",")}),1.0-material.townDay)+vec3<f32>(${ROOM_FILL.map(f).join(",")})*(hsh*(1.0-material.townDay)*step(0.001,tsSurf.w));${ROOM_LIGHT_CODE}baseColor=baseColor+hown*vec3<f32>(${SHUT_LIGHT.map(f).join(",")})*(1.0-hsh);`]),
+      : [`let hown=townGlowC;let hcon=mix(hown,min(vec3<f32>(${f(ROOM_PEAK)}),${f(ROOM_REF)}*pow(max(hown,vec3<f32>(0.0))/${f(ROOM_REF)},vec3<f32>(${f(ROOM_CONTRAST)}))),1.0-material.townDay);townGlowC=hcon*hsh*(1.0+${f(ROOM_NIGHT_GAIN)}*(1.0-material.townDay))*mix(vec3<f32>(1.0,1.0,1.0),vec3<f32>(${ROOM_AMBER.map(f).join(",")}),1.0-material.townDay)+vec3<f32>(${ROOM_FILL.map(f).join(",")})*(hsh*(1.0-material.townDay)*step(0.001,tsSurf.w)*(1.0-${f(ROOM_FILL_YIELD)}*smoothstep(0.004,0.1,dot(hown,vec3<f32>(0.2126,0.7152,0.0722))))*(${f(ROOM_MOTTLE[0])}+${f(ROOM_MOTTLE[1])}*smoothstep(0.3,0.7,townValue(input.worldPos.xyz*vec3<f32>(0.75,1.1,0.75)))));${ROOM_LIGHT_CODE}baseColor=baseColor+hown*vec3<f32>(${SHUT_LIGHT.map(f).join(",")})*(1.0-hsh);`]),
     "}",
     "}",
   ].join("");

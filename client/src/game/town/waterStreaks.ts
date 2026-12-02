@@ -57,8 +57,8 @@ const LONGEST = 200;
 export const EYE_END_SHARE = 0.3;
 export const EYE_END_LEAST = 3;
 /** A festoon's band under the quay is no longer than this, metres, from the quay toward the eye, and is as faint as this share of a lamp's light. */
-export const BAND_LENGTH = 30;
-const BAND_STRENGTH = 0.02;
+export const BAND_LENGTH = 20;
+const BAND_STRENGTH = 0.012;
 const BAND_COLOUR: readonly [number, number, number] = [1, 0.62, 0.3];
 /** How far from the quay a lamp may stand to throw a streak: the front street's and the quay's, not the town's. */
 const QUAY_REACH = 40;
@@ -66,9 +66,14 @@ const QUAY_REACH = 40;
 const LAMP_HALF = 0.25;
 const FRONT_HALF_MAX = 5;
 /** The light of a front, against a lamp's. */
-const FRONT_STRENGTH = 0.4;
-/** The sheet's half width, as the shader works it out, is the source's own half width and this much of the distance from the eye to the farthest point of it (the quad's own, `waterStreak.wgsl`). */
-export const STREAK_ANGLE = 0.012;
+const FRONT_STRENGTH = 0.22;
+/** The half angle a lamp's column has at its foot, over the eye, least and most (radians: a lamp's own size seen from far, kept from a hair and from a pillar), and the share of a front's own angle its column has. */
+export const LAMP_ANGLE = { min: 0.002, max: 0.004 } as const;
+const FRONT_ANGLE_SHARE = 0.7;
+/** What a streak's light is scaled by: a lamp's column on rippled water is dimmer than its source. */
+const STREAK_BRIGHTNESS = 0.76;
+/** How much wider than at its foot a column is at the eye's end (the shader's own number: `waterStreak.wgsl`). */
+export const STREAK_SPREAD = 0.35;
 const FRONT_COLOUR: readonly [number, number, number] = [1, 0.8, 0.52];
 
 const cache = new WeakMap<TownGround, readonly StreakSource[]>();
@@ -158,9 +163,13 @@ export function streakFloats(sources: readonly StreakSource[], eye: { readonly x
     const pz = s.z + uz * length;
     // A mirror seen low is brighter than one seen steeply, and a far one fades out.
     const grazing = 1 / (1 + (10 * e) / d);
-    const intensity = s.strength * share * (0.3 + 0.7 * grazing) * (1 - smooth(FADE_FROM, REACH, d)) * gain;
+    const intensity = s.strength * share * (0.3 + 0.7 * grazing) * (1 - smooth(FADE_FROM, REACH, d)) * gain * STREAK_BRIGHTNESS;
     const de0 = d - length;
-    const half = s.half + (s.kind === "band" ? 0 : STREAK_ANGLE * (de0 + length));
+    const band = s.kind === "band";
+    // A lamp's column keeps the angle it has at its foot on the screen (the source's half over its distance, kept between the least and the most a lamp's is) and a front's the angle of its own width, a little less; both widen toward the eye by `STREAK_SPREAD`
+    // of themselves (the ripples spread a nearer image more). The sheet is as wide as it is at its widest.
+    const theta = band ? 0 : s.kind === "front" ? FRONT_ANGLE_SHARE * (s.half / d) : Math.min(LAMP_ANGLE.max, Math.max(LAMP_ANGLE.min, s.half / d));
+    const half = band ? s.half : Math.max(theta * d, theta * (1 + STREAK_SPREAD) * de0, 1e-3) * 1.05;
     const m = n * 16;
     matrices[m] = -uz * half;
     matrices[m + 1] = 0;
@@ -186,7 +195,7 @@ export function streakFloats(sources: readonly StreakSource[], eye: { readonly x
     data[k + 4] = seconds * 1.3 + s.x * 0.37;
     data[k + 5] = length;
     data[k + 6] = de0;
-    data[k + 7] = s.kind === "band" ? -s.half : s.half;
+    data[k + 7] = band ? -s.half : theta;
     n++;
   }
   return n;
@@ -204,7 +213,7 @@ export function waterStreakPlugin(): MaterialPlugin {
     getCustomCode: (stage) =>
       stage === "fragment"
         ? { CUSTOM_FRAGMENT_BEFORE_LIGHTS: ALPHA_CODE, CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION: COLOUR_CODE }
-        : { CUSTOM_VERTEX_MAIN_END: "out.vStreak=vec4<f32>(position.x,position.z,streakB.y,streakB.x);out.vStreakA=streakA;out.vStreakB=streakB;" },
+        : { CUSTOM_VERTEX_MAIN_END: "out.vStreak=vec4<f32>(position.x,position.z,streakB.y,length(finalWorld[0].xyz));out.vStreakA=streakA;out.vStreakB=streakB;" },
     getInstanceAttributes: () => [
       { name: "streakA", type: "vec4<f32>", format: "float32x4" as const, stride: STREAK_DATA * 4, offset: 0 },
       { name: "streakB", type: "vec4<f32>", format: "float32x4" as const, stride: STREAK_DATA * 4, offset: 16 },

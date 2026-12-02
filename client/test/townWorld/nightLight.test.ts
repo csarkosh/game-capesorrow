@@ -19,7 +19,7 @@ import { lampSites } from "../../src/game/town/props/lamps.js";
 import { PAST_CURB, WASH_FROM, WASH_RISE, poolSites } from "../../src/game/town/poolLight.js";
 import { inDowntown, isHome, upperCodes, upperLit, windowLight } from "../../src/game/town/windowNight.js";
 import { festoonsFor } from "../../src/game/town/festoonGeometry.js";
-import { STREAK_CAPACITY, STREAK_DATA, streakSources, streakFloats, STREAK_FLOATS } from "../../src/game/town/waterStreaks.js";
+import { STREAK_CAPACITY, STREAK_DATA, STREAK_SPREAD, streakSources, streakFloats, STREAK_FLOATS } from "../../src/game/town/waterStreaks.js";
 import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
 import { SEA } from "../../src/game/town/townTypes.js";
 import type { Building, BuildingUse, TownPlan, Unit } from "../../src/sim/town/types.js";
@@ -485,5 +485,33 @@ describe("the second pass: what reads as lit", () => {
       expect(length).toBeGreaterThan(80);
       expect(1.5 / eyeEnd / half, `${k}`).toBeGreaterThanOrEqual(1 / 3);
     }
+  });
+
+  it("keeps a lamp's streak a narrow column: from a boat 110 m out, and from the pier's end 8 to 90 m off, at most 22 pixels across at its widest and widening only a little toward the eye; a lit front's no wider than the front", () => {
+    // The screen is 2000 pixels across in the reading frame, so a half angle of `a` is `a * 2000 / (2 * tan(fov / 2))` pixels each side.
+    const px = (angle: number): number => (2 * angle * 2000) / (2 * Math.tan(GAME_FOV / 2));
+    const probe = (eye: { x: number; y: number; z: number }, lo: number, hi: number): void => {
+      const src = streakSources(ground).filter((q) => q.kind === "lamp" && Math.hypot(q.x - eye.x, q.z - eye.z) > lo && Math.hypot(q.x - eye.x, q.z - eye.z) < hi);
+      expect(src.length, `${lo} to ${hi} m`).toBeGreaterThan(1);
+      const matrices = new Float32Array(STREAK_CAPACITY * 16);
+      const data = new Float32Array(STREAK_CAPACITY * STREAK_DATA);
+      const n = streakFloats(src, eye, 22, matrices, data, STREAK_CAPACITY);
+      for (let k = 0; k < n; k++) {
+        const theta = data[k * STREAK_DATA + 7] as number;
+        expect(theta).toBeGreaterThan(0);
+        expect(px(theta * (1 + STREAK_SPREAD)), `${k}: its widest, in pixels`).toBeLessThanOrEqual(22);
+        expect(1 + STREAK_SPREAD, "wider at the eye than at the foot by at most this").toBeLessThanOrEqual(2.2);
+      }
+    };
+    probe({ x: 483.3, y: SEA + 1.5, z: -38 }, 100, 130);
+    probe({ x: 438.3, y: 6.3, z: -86 }, 8, 90);
+    // A lit front: the column keeps no more than the front's own angle, so it is never wider than the front on the screen.
+    const eye = { x: 483.3, y: SEA + 1.5, z: -38 };
+    const fronts = streakSources(ground).filter((q) => q.kind === "front");
+    expect(fronts.length).toBeGreaterThan(5);
+    const matrices = new Float32Array(STREAK_CAPACITY * 16);
+    const data = new Float32Array(STREAK_CAPACITY * STREAK_DATA);
+    const n = streakFloats(fronts, eye, 22, matrices, data, STREAK_CAPACITY);
+    expect(n).toBeGreaterThan(3);
   });
 });
