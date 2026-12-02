@@ -8,6 +8,9 @@ import { renderGutter } from "../../../src/game/coldOpen/sound/gutter.js";
 import { renderHit, renderRiser } from "../../../src/game/coldOpen/sound/sting.js";
 import { STEP_VARIANTS, renderStep } from "../../../src/game/coldOpen/sound/steps.js";
 import { renderTear } from "../../../src/game/coldOpen/sound/tear.js";
+import { renderSwell } from "../../../src/game/coldOpen/sound/swell.js";
+import { renderCrackle } from "../../../src/game/coldOpen/sound/crackle.js";
+import { renderRoar } from "../../../src/game/coldOpen/sound/roar.js";
 import { bandShare, centroid, db, hashOf, peakOf, rmsOf, spectrumOf, type Samples } from "./measure.js";
 
 /** Every instrument, as one render at a rate, and whether it loops. */
@@ -22,6 +25,9 @@ const INSTRUMENTS: readonly { name: string; render: (rate: number) => Samples; l
   { name: "riser", render: (r) => renderRiser(r), loops: false },
   { name: "hit", render: (r) => renderHit(r), loops: false },
   { name: "tear", render: (r) => renderTear(r), loops: false },
+  { name: "swell", render: (r) => renderSwell(r), loops: true },
+  { name: "crackle", render: (r) => renderCrackle(r), loops: false },
+  { name: "roar", render: (r) => renderRoar(r), loops: false },
 ];
 
 describe("every instrument of the scene", () => {
@@ -116,7 +122,7 @@ describe("every instrument of the scene", () => {
   it("draws only from a seeded generator: no Math.random and no clock in the sources", () => {
     const dir = new URL("../../../src/game/coldOpen/sound/", import.meta.url);
     const files = readdirSync(dir).filter((f) => f.endsWith(".ts"));
-    expect(files.sort()).toEqual(["breath.ts", "creak.ts", "dsp.ts", "echo.ts", "gutter.ts", "steps.ts", "sting.ts", "tear.ts"]);
+    expect(files.sort()).toEqual(["breath.ts", "crackle.ts", "creak.ts", "dsp.ts", "echo.ts", "gutter.ts", "roar.ts", "steps.ts", "sting.ts", "swell.ts", "tear.ts"]);
     for (const f of files) {
       const src = readFileSync(new URL(f, dir), "utf8");
       expect(src, f).not.toMatch(/Math\.random|Date\b|performance\.now|AudioContext/);

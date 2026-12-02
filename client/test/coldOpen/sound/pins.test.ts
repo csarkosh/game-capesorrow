@@ -7,6 +7,9 @@ import { renderGutter } from "../../../src/game/coldOpen/sound/gutter.js";
 import { renderHit, renderRiser } from "../../../src/game/coldOpen/sound/sting.js";
 import { renderStep } from "../../../src/game/coldOpen/sound/steps.js";
 import { renderTear } from "../../../src/game/coldOpen/sound/tear.js";
+import { renderSwell } from "../../../src/game/coldOpen/sound/swell.js";
+import { renderCrackle } from "../../../src/game/coldOpen/sound/crackle.js";
+import { renderRoar } from "../../../src/game/coldOpen/sound/roar.js";
 import { pinsOf } from "../fingerprint.js";
 
 /** One render of each instrument, for one variant and the default seed. */
@@ -21,6 +24,9 @@ const RENDERS: Record<string, (rate: number) => Stereo> = {
   riser: (r) => renderRiser(r),
   hit: (r) => renderHit(r),
   tear: (r) => renderTear(r),
+  swell: (r) => renderSwell(r),
+  crackle: (r) => renderCrackle(r),
+  roar: (r) => renderRoar(r),
 };
 
 describe("the scene's sounds as heard", () => {
