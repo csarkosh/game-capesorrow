@@ -1,6 +1,6 @@
 ---
 name: scare-scene
-description: Use when designing, building, tuning or judging a scare in Port Ashton — "a jump scare", "a scary scene", "a monster flash", "the creature appears over the game", "a build-up and a sudden finish", "an overlay like Alan Wake 2", a flicker, static or glitch over the picture, or a new score for `client/src/game/scare/`. Also when adding a scare to a scene other than the cold open, or retiming the cold open's.
+description: Use when designing, building, tuning or judging a scare in Port Ashford — "a jump scare", "a scary scene", "a monster flash", "the creature appears over the game", "a build-up and a sudden finish", "an overlay like Alan Wake 2", a flicker, static or glitch over the picture, or a new score for `client/src/game/scare/`. Also when adding a scare to a scene other than the cold open, or retiming the cold open's.
 ---
 
 # A scare scene

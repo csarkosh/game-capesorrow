@@ -1,6 +1,6 @@
 /**
  * The title card after the cold open: black over the whole page, the game's title in the title page's type ("There’s something haunting
- * Port Ashton", its two parts as the title page sets them), and, while the mouse must be taken again, "Click to begin" under it. It stands
+ * Port Ashford", its two parts as the title page sets them), and, while the mouse must be taken again, "Click to begin" under it. It stands
  * in the document's body, over the canvas, the HUD and the pause menu, from the scene's end until the detective's session is ready, and
  * fades out as that session begins.
  */
