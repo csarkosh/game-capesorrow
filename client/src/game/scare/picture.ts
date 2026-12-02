@@ -7,6 +7,10 @@
  * changed, until it is stopped or the scare is let go. A `drawImage` of a WebGPU canvas
  * from the scene's frame reads black (its picture lasts only for the task that drew it), so the canvas itself is never drawn.
  *
+ * What is drawn on a canvas off the page is carried out only when something reads the canvas; with no read the work piles up and the
+ * recording's picture hangs, or its stream stops. So the context is kept in memory (`willReadFrequently`) and each draw ends with a
+ * read of one pixel (its result unused) before the frame is sent: the frame's drawing is carried out then, a frame at a time.
+ *
  * Once a second it reads a few pixels of the game's picture as drawn (before the layers) and says whether any was lit (`lit`): so a
  * measurement says at once whether its recording holds the game. Made only when asked for; `dispose` stops the stream and frees the canvas.
  */
@@ -25,6 +29,8 @@ export const PICTURE_FPS = 30;
 /** How often the game's picture is read for `lit` (ms), and the least of a channel that is lit (of 255). */
 const LOOK_EVERY_MS = 1000;
 const LIT = 16;
+/** The one pixel read after each draw, for nothing but to have the frame's drawing carried out before the frame is sent. */
+const FLUSH_AT = { x: 0, y: 0, size: 1 } as const;
 /** The time between two frames sent (ms). */
 const SEND_MS = 1000 / PICTURE_FPS;
 /** Where it is read, as shares of the width and height: the middle and four points about it. */
@@ -41,7 +47,7 @@ export function createScarePicture(
   const canvas = doc.createElement("canvas");
   canvas.width = Math.max(2, game.width || size.width);
   canvas.height = Math.max(2, game.height || size.height);
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
   const capture = (canvas as HTMLCanvasElement & { captureStream?: (fps: number) => MediaStream }).captureStream;
   if (ctx === null || typeof capture !== "function") {
     canvas.width = 0;
@@ -94,6 +100,7 @@ export function createScarePicture(
         lit = any;
       }
       layers.composite(ctx, w, h);
+      ctx.getImageData(FLUSH_AT.x, FLUSH_AT.y, FLUSH_AT.size, FLUSH_AT.size);
       // A frame sent once a thirtieth of a second has passed since the last, the same as the last or not: a browser may send a canvas's
       // frame only when it judges it changed, and a recording must never end on a frame (the mouth's last) the screen has left for
       // the held black. On a steady clock, each thirtieth after the last; after a gap, from now.

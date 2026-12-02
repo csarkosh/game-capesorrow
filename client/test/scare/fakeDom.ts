@@ -121,12 +121,23 @@ export class FakeEl {
       /** Frames asked of the stream (`requestFrame`). */
       frames: 0,
       getTracks: () => [{ stop: () => void (st.stopped = true) }],
-      getVideoTracks: () => [{ requestFrame: () => void (st.frames += st.stopped ? 0 : 1) }],
+      getVideoTracks: () => [
+        {
+          requestFrame: () => {
+            st.frames += st.stopped ? 0 : 1;
+            // Written into the canvas's context's calls, so a test can say what came before a frame was asked for.
+            this.ctx?.calls.push(["requestFrame"]);
+          },
+        },
+      ],
     };
     this.streams.push(st);
     return st;
   }
-  getContext(kind: string): FakeCtx | null {
+  /** The options each `getContext` was given, in order. */
+  contextOptions: unknown[] = [];
+  getContext(kind: string, options?: unknown): FakeCtx | null {
+    this.contextOptions.push(options);
     if (kind !== "2d") return null;
     this.ctx ??= new FakeCtx();
     return this.ctx;

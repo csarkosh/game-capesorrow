@@ -62,7 +62,10 @@ function setUp(o: { calm?: boolean } = {}) {
     dispose: () => void log.push("frames.dispose"),
   };
   const layers = {
-    composite: (_ctx: unknown, w: number, h: number) => void log.push(`composite ${w}x${h}`),
+    composite: (ctx: unknown, w: number, h: number) => {
+      log.push(`composite ${w}x${h}`);
+      (ctx as { calls?: unknown[] }).calls?.push(["composite", w, h]);
+    },
     show: (l: ScareLook, img: unknown) => void log.push(`show ${l.black ? "black" : l.solid ? "solid" : l.tint !== null ? "R" : "T"}${l.clip >= 0 ? ` ${String(img)}` : ""}`),
     clear: () => void log.push("clear"),
     size: (w: number, h: number) => void log.push(`size ${w}x${h}`),
@@ -337,8 +340,13 @@ describe("the scare", () => {
     expect(s.scare.readout().pictureLit).toBe(false);
     for (let i = 0; i < 30; i++) s.frame(F);
     expect(s.scare.readout().pictureLit).toBe(true);
-    const asked = ctx.named("getImageData").length;
-    expect(asked).toBeLessThanOrEqual(2 * 5);
+    // The look's reads (five pixels, none at the corner) are told from the per-frame read (one pixel at (0, 0)) by place; at most two looks.
+    const reads = ctx.named("getImageData");
+    const looks = reads.filter((c) => !(c[1] === 0 && c[2] === 0));
+    expect(looks.length % 5).toBe(0);
+    expect(looks.length).toBeLessThanOrEqual(2 * 5);
+    expect(looks.length).toBeGreaterThan(0);
+    expect(looks.every((c) => c[3] === 1 && c[4] === 1)).toBe(true);
     s.scare.picture(false);
     expect(s.scare.readout().pictureLit).toBeNull();
   });
@@ -449,6 +457,44 @@ describe("the game's picture when making its feed throws", () => {
     expect(() => scare.anchor("a")).not.toThrow();
     expect(() => scare.step(true)).not.toThrow();
     scare.dispose();
+  });
+});
+
+describe("the recordable picture's carried-out drawing", () => {
+  const make = () => {
+    const s = setUp();
+    s.frame(16);
+    s.scare.picture(true);
+    const canvas = s.made.filter((e) => e.tag === "canvas")[0]!;
+    return { s, canvas, ctx: canvas.getContext("2d")! };
+  };
+
+  it("asks for its 2D context kept in memory", () => {
+    const { canvas } = make();
+    expect(canvas.contextOptions[0]).toEqual({ willReadFrequently: true });
+  });
+
+  it("reads one pixel at (0, 0) on every draw, after the layers' composite and before the frame is asked for", () => {
+    const { s, ctx } = make();
+    ctx.calls.length = 0;
+    for (let k = 0; k < 6; k++) s.frame(F);
+    const names = ctx.calls.map((c) => c[0]);
+    const flush = ctx.calls.filter((c) => c[0] === "getImageData" && c[1] === 0 && c[2] === 0 && c[3] === 1 && c[4] === 1);
+    expect(flush.length).toBe(6);
+    // Each draw's corner read comes after its composite and before the frame it asks for.
+    let drawn = 0;
+    for (let i = 0; i < ctx.calls.length; i++) {
+      const c = ctx.calls[i]!;
+      if (c[0] !== "composite") continue;
+      drawn++;
+      const rest = names.slice(i + 1);
+      const read = rest.findIndex((n, j) => n === "getImageData" && ctx.calls[i + 1 + j]![1] === 0 && ctx.calls[i + 1 + j]![2] === 0);
+      expect(read, `draw ${drawn}`).toBeGreaterThanOrEqual(0);
+      const ask = rest.indexOf("requestFrame");
+      if (ask >= 0) expect(read).toBeLessThan(ask);
+    }
+    expect(drawn).toBe(6);
+    expect(names.includes("requestFrame")).toBe(true);
   });
 });
 

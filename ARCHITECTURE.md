@@ -1652,7 +1652,10 @@ first use.
   picture (through its stream, as above; black until it has a frame) is drawn on it and then the layers as they are
   shown, with the same blends (`composite`), the held black after the finish too, and a frame is sent to the stream
   (`requestFrame`) once a thirtieth of a second has passed since the last, changed or not: at most 30 a second, however
-  fast the page draws (where a track cannot be asked, the browser's own capture at 30 a second). Once a second it reads five pixels of the game's picture as drawn and says whether any was lit
+  fast the page draws (where a track cannot be asked, the browser's own capture at 30 a second). Drawing on a canvas off
+  the page is carried out only when the canvas is read, so its context is kept in memory (`willReadFrequently`) and each
+  draw ends with a read of one pixel, unused, before the frame is sent; without it the recording's picture hangs about
+  once a second or its stream stops. Once a second it reads five pixels of the game's picture as drawn and says whether any was lit
   (`pictureLit` in the readout), so a measurement can tell at once whether its recording holds the game. Nothing is made
   or drawn until it is asked for.
 
