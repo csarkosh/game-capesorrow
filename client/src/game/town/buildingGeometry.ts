@@ -554,12 +554,19 @@ function landmarkTouch(
     // A platform along the front (the track's side) and a wide eave over it on posts, which the depot's roof carries out: the passenger depot of a railroad that came to a small town. The platform's edge stands 3.3 m from the track's centre.
     const len = w.length;
     const out2 = 3.0;
-    const pcx = mid[0] + w.nx * (out2 / 2 + 0.05);
-    const pcz = mid[1] + w.nz * (out2 / 2 + 0.05);
     let base = Infinity;
     for (const s of [-len / 2, len / 2]) for (const d of [0, out2]) base = Math.min(base, g.heightAt(mid[0] + tx * s + w.nx * d, mid[1] + tz * s + w.nz * d));
     const deck = floorY - 0.12;
-    withMat("wood", () => out.box(pcx, pcz, base - 0.2, tx, tz, len / 2 + 0.9, out2 / 2 + 0.05, deck - base + 0.2, TIMBER_WEATHERED, scaled(TIMBER_WEATHERED, 0.7)));
+    // The platform is in lengths between the places the door's steps may stand (a quarter of the front from either end, where a building of no unit has its door), whose flights stand in the gaps between them.
+    const gapHalf = 3.1;
+    const cuts = [-len / 4, len / 4];
+    const spans: [number, number][] = [[-len / 2 - 0.9, (cuts[0] as number) - gapHalf], [(cuts[0] as number) + gapHalf, (cuts[1] as number) - gapHalf], [(cuts[1] as number) + gapHalf, len / 2 + 0.9]];
+    for (const [s0, s1] of spans) {
+      if (s1 - s0 < 0.5) continue;
+      const cx0 = mid[0] + tx * (s0 + s1) / 2 + w.nx * (out2 / 2 + 0.05);
+      const cz0 = mid[1] + tz * (s0 + s1) / 2 + w.nz * (out2 / 2 + 0.05);
+      withMat("wood", () => out.box(cx0, cz0, base - 0.2, tx, tz, (s1 - s0) / 2, out2 / 2 + 0.05, deck - base + 0.2, TIMBER_WEATHERED, scaled(TIMBER_WEATHERED, 0.7)));
+    }
     const eaveY = floorY + 3.3;
     const ecx = mid[0] + w.nx * 1.7;
     const ecz = mid[1] + w.nz * 1.7;

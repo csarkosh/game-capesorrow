@@ -37,6 +37,8 @@ function outline(plan: TownPlan, site: TownSite): { length: number; depth: numbe
   let depth = 0;
   for (const b of plan.blocks) {
     if (b.district === "outskirts") continue;
+    // (The passenger depot's block stands on the cove strip across the highway, beside the main line: it is not the town's grid.)
+    if (plan.landmarks.some((l) => l.role === "depot" && plan.lots[plan.buildings[l.building]!.lot]!.block === b.id)) continue;
     for (const q of b.polygon) {
       xLo = Math.min(xLo, q.x);
       xHi = Math.max(xHi, q.x);

@@ -180,7 +180,8 @@ describe("the town's arrays, every batch of three worlds", () => {
       if (b.layer === "flat") flat++;
     }
     console.log(`town ${GAME_SEED}: ${townFor(GAME_SEED).length} meshes (${flat} flat), ${vertices} vertices, ${triangles} triangles`);
-    expect({ meshes: townFor(GAME_SEED).length, flat, vertices, triangles }).toEqual({ meshes: 282, flat: 73, vertices: 2641083, triangles: 1406991 });
+    // (Generator 38: 282 meshes (73 flat), 2,641,083 vertices, 1,406,991 triangles before; the town's own track, its crossings, the depot's platform and eave added 2 meshes, 31,853 vertices and 28,381 triangles.)
+    expect({ meshes: townFor(GAME_SEED).length, flat, vertices, triangles }).toEqual({ meshes: 284, flat: 72, vertices: 2672936, triangles: 1435372 });
   });
 });
 

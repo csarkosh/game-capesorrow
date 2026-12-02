@@ -41,7 +41,7 @@ const INSET = 2.5;
 const EAST_EDGE = 14;
 const WEST_EDGE = RAIL_OFFSET + RAIL_CORRIDOR_HALF + 4;
 /** A lot keeps this far from the spur's centre line (the bed, its bench and a cut's bank), metres. */
-const OUT_TRACK_CLEAR = 16;
+const OUT_TRACK_CLEAR = 34;
 
 /** The places a lot is tried at when the ground does not take it: how far along the highway it is shifted, metres, and its size as a share of the draw. */
 const TRIES: readonly (readonly [number, number])[] = [[0, 1], [22, 1], [-22, 1], [0, 0.8], [30, 0.8], [-30, 0.8]];

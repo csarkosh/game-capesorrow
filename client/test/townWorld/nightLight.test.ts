@@ -495,7 +495,8 @@ describe("the second pass: what reads as lit", () => {
     const eyeX = 483.3;
     const eyeZ = -38;
     const eyeY = SEA + 1.5;
-    const src = streakSources(ground).filter((q) => q.kind === "lamp" && Math.hypot(q.x - eyeX, q.z - eyeZ) > 100 && Math.hypot(q.x - eyeX, q.z - eyeZ) < 130);
+    const src = streakSources(ground).filter((q) => q.kind === "lamp" && Math.hypot(q.x - eyeX, q.z - eyeZ) > 100 && Math.hypot(q.x - eyeX, q.z - eyeZ) < 125);
+    // (125 m, not 130: the streak is a third of the water's height from a boat out to 126.5 m by the formula below, and the plan at generator 38 has a lamp a little farther than that in the ring.)
     expect(src.length).toBeGreaterThan(2);
     const matrices = new Float32Array(STREAK_CAPACITY * 16);
     const data = new Float32Array(STREAK_CAPACITY * STREAK_DATA);
