@@ -167,10 +167,22 @@ describe("the HUD's map button", () => {
     expect(WATCH_SEEN.on).toBe(true);
     btn.click();
     expect(WATCH_SEEN.on).toBe(false);
-    expect(btn.classList.contains("touch")).toBe(false);
+    expect(btn.classList.contains("tap")).toBe(false);
     hud.setMap(frame({ touch: true }));
-    expect(btn.classList.contains("touch")).toBe(true);
-    expect((container.children[0] as StandInElement).textContent).toContain("bottom: calc(208px + env(safe-area-inset-bottom, 0px))");
+    expect(btn.classList.contains("tap")).toBe(true);
+    const css = (container.children[0] as StandInElement).textContent ?? "";
+    // As the touch layer's lamp button is drawn: 44 px round, no key, 10 px over it.
+    expect(css).toMatch(/\.walk-hud \.mapbtn\.tap \{[^}]*bottom: calc\(208px \+ env\(safe-area-inset-bottom, 0px\)\)[^}]*width: 44px; height: 44px;[^}]*border-radius: 50%/);
+    expect(css).toContain(".walk-hud .mapbtn.tap .key { display: none; }");
+    hud.dispose();
+  });
+
+  it("never wears the touch layer's root class, whose full-screen rules would stretch it over the screen", () => {
+    const { container, hud } = made({ onPause: () => undefined });
+    const btn = container.querySelector("button.mapbtn") as StandInElement;
+    hud.setMap(frame({ touch: true }));
+    expect(btn.classList.contains("touch")).toBe(false);
+    expect((container.children[0] as StandInElement).textContent).not.toMatch(/\.mapbtn\.touch\b/);
     hud.dispose();
   });
 

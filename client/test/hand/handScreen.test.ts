@@ -231,6 +231,22 @@ describe("the left arm and its watch: from the lower left, the face to the eye",
     });
   }
 
+  it("keeps the whole lit screen in the bottom left corner of a phone held upright, clear of the touch layer's lamp and map buttons (58 px from the left edge)", () => {
+    for (const [W, H] of [[375, 667], [375, 812], [390, 844], [430, 932], [360, 800], [768, 1024]] as const) {
+      const { quad } = both(W, H);
+      const xs = [0, 1, 2, 3].map((k) => quad[k * 2]! * W), ys = [0, 1, 2, 3].map((k) => quad[k * 2 + 1]! * H);
+      expect(lo(xs), `${W}x${H}`).toBeGreaterThan(58);
+      expect(hi(xs), `${W}x${H}`).toBeLessThan(W * 0.62);
+      expect(lo(ys), `${W}x${H}`).toBeGreaterThan(H * 0.7);
+      expect(hi(ys), `${W}x${H}`).toBeLessThan(H);
+    }
+  });
+
+  it("frames a view just narrower than square as a square one, with no jump at the turn", () => {
+    const a = both(999, 1000).quad, b = both(1000, 1000).quad;
+    for (let k = 0; k < 8; k++) expect(Math.abs(a[k]! - b[k]!)).toBeLessThan(0.005);
+  });
+
   it("keeps at least 4 percent of the width between the two hands at 16:10", () => {
     const { right, leftHand } = both(1248, 780);
     expect(lo(right.map((p) => p.x)) / 1248 - hi(leftHand.map((p) => p.x)) / 1248).toBeGreaterThanOrEqual(0.04);

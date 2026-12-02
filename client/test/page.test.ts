@@ -81,6 +81,23 @@ describe("the page side before a title page is up", () => {
     vi.unstubAllGlobals();
   });
 
+  it("plays the street's drift in the opening of a session joined by its own address, with no title page up before it", () => {
+    const doc = installStandInDom();
+    vi.stubGlobal("navigator", { connection: { effectiveType: "4g", saveData: false } });
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    vi.stubGlobal("location", { href: "http://localhost:5174/game/abc", search: "" });
+    const side = createPortAshtonPage(fakeHost().host);
+    // Straight to a game's address: the shell asks for the session's opening, and no title page was ever shown.
+    const opening = side.openingFor(asHtml(doc.createElement("div")), true);
+    const overlay = doc.body.querySelector("div.opening");
+    const drift = overlay?.descendants().filter((c) => c.tagName === "VIDEO" && c.getAttribute("src") !== null) ?? [];
+    // The drift is fetched for it (the same file Play's opening plays), so the load is not watched over black.
+    expect(drift.length).toBeGreaterThan(0);
+    expect(drift[0]!.getAttribute("src")).toMatch(/opening\.drift.*\.mp4/);
+    opening?.failed();
+    vi.unstubAllGlobals();
+  });
+
   it("carries the title page into the session Play starts, and never back out of it", () => {
     installStandInDom();
     vi.stubGlobal("location", { href: "http://localhost:5174/", search: "" });

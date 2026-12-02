@@ -19,7 +19,7 @@ import { noteStanding, standOff } from "./faceLedger.js";
 import { hash01, scaled, type MeshBuilder, type Rgb } from "./meshBuilder.js";
 import { accentOf, blockOfLot } from "./accents.js";
 import { MUNICIPAL_DOOR_WIDTH } from "../../sim/town/port/places.js";
-import { cutWall, doorIn, pairedDoors, pane, pickOf, reveal, wat, wbox, wquad, type Hole, type WallRef } from "./buildingKit.js";
+import { cutWall, doorIn, doorSteps, pairedDoors, pane, pickOf, reveal, STEP_NONE, STEP_WIDER, wat, wbox, wquad, type Hole, type WallRef } from "./buildingKit.js";
 import { planFront } from "./frontGeometry.js";
 import type { Xf } from "./roomGeometry.js";
 import { drawWindow, isMasonry, type WinCtx } from "./windowGeometry.js";
@@ -150,11 +150,11 @@ export function planWalls(c: PlanCtx): WallPlan[] {
   const old = b.era < 1940;
   const ctxW: WinCtx = { ...(c.report === undefined ? {} : { report: c.report }), out, glass, detail, id: b.id, era: b.era, surface: c.surfaceOf, trim: old ? [0.55, 0.52, 0.46] : [0.68, 0.68, 0.65], wall: c.wall, masonry: isMasonry(b.material) };
   const front = walls[c.frontAt] as WallRef;
-  const groundAt = (w: WallRef, s: number): number => c.g.heightAt(w.ax + w.tx * s, w.az + w.tz * s);
+  const groundAt = (w: WallRef, s: number, off = 0): number => c.g.heightAt(w.ax + w.tx * s + w.nx * off, w.az + w.tz * s + w.nz * off);
   const units = use !== undefined && use.units.length > 0 && c.xf !== null;
 
   if (units && use !== undefined && c.xf !== null) {
-    const f = planFront({ ...(c.portico === undefined || c.portico === null ? {} : { portico: c.portico }), ...(c.report === undefined ? {} : { report: c.report }), ...(c.haze === undefined ? {} : { haze: c.haze }), ...(c.through === true ? { through: true } : {}), out, glass, w: front, xf: c.xf, b, use, floorY: c.frontFloorY, wallTop, detail, wall: c.wall, surface: c.surfaceOf, groundAt: (s) => groundAt(front, s), block: blockOfLot(c.g.plan.lots, b.lot, b.id), late: inDowntown(c.g.plan, b) });
+    const f = planFront({ ...(c.portico === undefined || c.portico === null ? {} : { portico: c.portico }), ...(c.report === undefined ? {} : { report: c.report }), ...(c.haze === undefined ? {} : { haze: c.haze }), ...(c.through === true ? { through: true } : {}), out, glass, w: front, xf: c.xf, b, use, floorY: c.frontFloorY, wallTop, detail, wall: c.wall, surface: c.surfaceOf, groundAt: (s, off) => groundAt(front, s, off), block: blockOfLot(c.g.plan.lots, b.lot, b.id), late: inDowntown(c.g.plan, b) });
     const p = plans[c.frontAt] as WallPlan;
     p.holes.push(...f.holes);
     p.draws.push(() => f.draw());
@@ -200,7 +200,7 @@ export function planWalls(c: PlanCtx): WallPlan[] {
   return plans;
 }
 
-/** A back door of steel with a light over it and a step; and, on a warehouse, a loading door on its dock. */
+/** A back door of steel with a light over it and its steps; and, on a warehouse, a loading door on its dock. */
 function backDoor(c: PlanCtx, w: WallRef, p: WallPlan, seed: number, floorY: number): void {
   const { out, b } = c;
   const s = 1.2 + hash01(seed, 470) * (w.length - 2.4);
@@ -211,7 +211,8 @@ function backDoor(c: PlanCtx, w: WallRef, p: WallPlan, seed: number, floorY: num
   p.draws.push(() => {
     // A steel door, painted: the leaf fills its hole and the reveal runs to it.
     doorIn(out, w, hole, 0.1, c.vacant ? [0.42, 0.31, 0.18] : col, c.vacant ? "ply" : STEEL_DOOR, scaled(c.wall, 0.8), [0.4, 0.4, 0.38]);
-    wbox(out, w, hole.s0 - 0.1, hole.s1 + 0.1, hole.y0 - 0.12, hole.y0, 0, 0.5, [0.4, 0.4, 0.38], [0.44, 0.44, 0.42], false, "concrete");
+    // Its step, or the steps the ground below it needs (the floor is level over the highest ground the building stands on).
+    doorSteps(out, w, hole.s0 - STEP_WIDER, hole.s1 + STEP_WIDER, hole.y0, (t, off) => c.g.heightAt(w.ax + w.tx * t + w.nx * off, w.az + w.tz * t + w.nz * off), 1);
     // The light over it: a cage lamp, lit while the building is kept.
     wbox(out, w, s - 0.1, s + 0.1, hole.y1 + 0.2, hole.y1 + 0.4, 0, 0.18, [0.2, 0.2, 0.2], [0.9, 0.85, 0.7], undefined, "steel");
   });
@@ -272,20 +273,11 @@ function plainFront(c: PlanCtx, plans: WallPlan[], ctxW: WinCtx, fh: number): vo
       }
     }
   });
-  if (hall) {
-    // Two steps up to the door, each its own width and a little out of true, of worn concrete.
-    const j = (salt: number): number => hash01(b.id, salt) - 0.5;
-    const s0 = hole.s0 - 0.35 + j(490) * 0.3;
-    const s1 = hole.s1 + 0.35 + j(491) * 0.3;
-    p.draws.push(() => {
-      wbox(out, w, s0, s1, floorY - 0.42, floorY - 0.02, 0, 0.62 + j(492) * 0.12, [0.46, 0.45, 0.42], [0.5, 0.49, 0.46], undefined, "concrete");
-      // The lower step's top is not within a hand of the ground and its walk (a flat face at the ground's own plane): where the ground has risen to it, it is raised clear of it.
-      const gm = wat(w, (s0 + s1) / 2, 0, 0.9);
-      const g2 = c.g.heightAt(gm[0], gm[2]);
-      const top2 = Math.min(floorY - 0.2 > g2 + 0.1 ? floorY - 0.2 : Math.max(floorY - 0.2, g2 + 0.13), floorY - 0.06);
-      wbox(out, w, s0 - 0.3 + j(493) * 0.2, s1 + 0.3 + j(494) * 0.2, floorY - 0.42, top2, 0.62, 1.22 + j(495) * 0.14, [0.44, 0.43, 0.4], [0.48, 0.47, 0.44], undefined, "concrete");
-    });
-  }
+  // The steps up to the door, as many as the ground before it needs (a front on a slope keeps its floor level, so the sill can stand well
+  // over the sidewalk): the municipal building's are wide, a little out of true, and two at the least.
+  const j = (salt: number): number => hash01(b.id, salt) - 0.5;
+  const [s0, s1] = hall ? [hole.s0 - 0.35 + j(490) * 0.3, hole.s1 + 0.35 + j(491) * 0.3] : [hole.s0 - STEP_WIDER, hole.s1 + STEP_WIDER];
+  p.draws.push(() => doorSteps(out, w, s0, s1, floorY, (s, off) => c.g.heightAt(w.ax + w.tx * s + w.nx * off, w.az + w.tz * s + w.nz * off), hall ? 2 : 0));
   const spacing = church ? 3.6 : b.kind === "school" || b.kind === "hospital" ? 2.6 : 3.4;
   const n = Math.max(0, Math.floor((w.length - 1.6) / spacing) + 1);
   const ww = church ? 0.85 : 1.0;
@@ -318,6 +310,7 @@ function industrialFront(c: PlanCtx, plans: WallPlan[]): void {
   const hole: Hole = { s0: doorAt - dw / 2, s1: doorAt + dw / 2, y0: floorY, y1: floorY + Math.min(3.8, wallTop - floorY - 0.5) };
   p.holes.push(hole);
   const bays = b.kind === "fire hall" && w.length > 9 ? 2 : 1;
+  const groundOff = (s: number, off: number): number => c.g.heightAt(w.ax + w.tx * s + w.nx * off, w.az + w.tz * s + w.nz * off);
   p.draws.push(() => {
     // The doors fill the hole edge to edge (two leaves meet on a post), and the reveal runs to them: nothing is seen past a big door.
     let depth = 0.12;
@@ -336,6 +329,11 @@ function industrialFront(c: PlanCtx, plans: WallPlan[]): void {
       if (k > 0) wbox(out, w, a - 0.06, a + 0.06, hole.y0, hole.y1, -depth, -depth + 0.06, [0.3, 0.3, 0.3], [0.3, 0.3, 0.3], false, "steel");
     }
     reveal(out, w, hole.s0, hole.s1, hole.y0, hole.y1, depth, [0.3, 0.3, 0.3], [0.3, 0.3, 0.3], "steel", "concrete");
+    // Where the floor stands over the ground before the big door (a front on a slope keeps its floor level), a loading dock: a block of
+    // concrete at the floor's height out from the door, down into the ground wherever its footprint is lowest.
+    const reach = Math.min(1.8, Math.max(1.2, w.length * 0.1));
+    const lowest = Math.min(...[hole.s0 - 0.3, doorAt, hole.s1 + 0.3].flatMap((s) => [0.05, reach / 2, reach].map((off) => groundOff(s, off))));
+    if (floorY - lowest >= STEP_NONE) wbox(out, w, hole.s0 - 0.3, hole.s1 + 0.3, lowest - 0.1, floorY, 0, reach, [0.44, 0.43, 0.4], [0.5, 0.49, 0.46], false, "concrete");
   });
   // A man door beside it.
   const ms = doorAt + dw / 2 + 1.2;
@@ -344,6 +342,7 @@ function industrialFront(c: PlanCtx, plans: WallPlan[]): void {
     p.holes.push(md);
     p.draws.push(() => {
       doorIn(out, w, md, 0.1, vacant ? [0.42, 0.31, 0.18] : doorColour(c, b.id, 486), vacant ? "ply" : STEEL_DOOR, [0.3, 0.3, 0.3]);
+      doorSteps(out, w, md.s0 - STEP_WIDER, md.s1 + STEP_WIDER, floorY, groundOff);
     });
   }
 }

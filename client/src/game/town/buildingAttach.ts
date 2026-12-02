@@ -194,11 +194,13 @@ export function attachmentsGeometry(i: PartsIn): void {
       for (let c = 0; c < n; c++) {
         const s = slot0 + 0.8 + c * 1.6;
         const kind = hash01(b.id * 31 + k * 11 + c, 611);
-        // Clear of a back door's step (0.5 m out) by the piece's own half depth.
+        // Clear of a back door's landing (0.4 m out) by the piece's own half depth; a longer flight is kept off below.
         const hv = kind < 0.25 ? 0.4 : kind < 0.45 ? 0.17 : kind < 0.6 ? 0.2 : kind < 0.75 && cooks ? 0.35 : kind < 0.88 && smokes ? 0.07 : i.vacant ? 0.3 : 0.2;
         const d = 0.7 + hv + (lane - 0.5) * 0.4;
         const p = wat(w, s, 0, d);
         if (!placeOk(i, p[0], p[2], 0.5)) continue;
+        // Not on a door's flight of steps, nor through a piece already laid (`doorSteps`, `boxFree`).
+        if (!standClear(p[0], p[2], hv)) continue;
         // On the highest ground under the piece's footprint, so that a paved patch laid in plain triangles over the lumps of the ground is not over it; a sheet of plywood is two sheets thick, its top clear of the patch's plane by more than the rule.
         const y = Math.max(...[[0, 0], [hv, hv], [hv, -hv], [-hv, hv], [-hv, -hv]].map(([dx, dz]) => i.g.heightAt(p[0] + (dx as number), p[2] + (dz as number)))) + 0.04;
         const ux = w.tx;
