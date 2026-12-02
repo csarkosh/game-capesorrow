@@ -11,7 +11,7 @@ import { planFor } from "../../src/sim/town/planFor.js";
  * windows and without, as they were before it. They were taken again at generator 30 (350f0e25, 9247e518 and 8b46ae71 were generator 29's: the working port's blocks (the terminal's row along its berth, the mill's, the industrial blocks), the terminal's made ground and the docks moved every window; the arithmetic of the cover did not change). They were taken again at generator 29 (c164e1fd, d7654ccf and 3c167146 were generator 28's, over the window that began at x = -700: the houses came back and the company's plat moved, and the window now begins at x = 200, over the town; the arithmetic of the cover did not change). They were taken again at generator 28 (84f22fab, d33025a2 and 956c3921 were generator 27's: the blocks were laid on the river's banks, so every plan moved and every block's window did; the arithmetic of the cover was not touched).
  */
 // (Taken again at generator 37 for worlds 20261121 and 1, 13e97d51 and 979b9894 before: the highway strip's blocks and the houses beside it; world 6's stood.)
-const DIGESTS: readonly (readonly [number, string])[] = [[20261121, "f256b09d"], [1, "a6ae136"], [6, "42704c59"]];
+const DIGESTS: readonly (readonly [number, string])[] = [[20261121, "696ba3a1"], [1, "f0d0aa5a"], [6, "42704c59"]];
 
 describe("the town's cover", () => {
   it("is to the bit what it was, on three seeds", () => {

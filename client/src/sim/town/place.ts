@@ -55,17 +55,17 @@ export function shapeDFull(seed: number, x: number, z: number, u: number, uDz: n
     dz = CHANNEL.dz;
     changed = true;
   }
-  if (railGroundInto(seed, z, u, uDz, h, dx, dz)) {
-    h = RAIL_GROUND.h;
-    dx = RAIL_GROUND.dx;
-    dz = RAIL_GROUND.dz;
-    changed = true;
-  }
-  // The spur's bed, graded into the ground (a river's estuary only: elsewhere it follows the made ground).
+  // The spur's bed, graded into the ground (a river's estuary only: elsewhere it follows the made ground), under the main line's bench, which stays exactly the grade line where the two meet.
   if (spurGroundInto(seed, x, z, h, dx, dz)) {
     h = SPUR_GROUND.h;
     dx = SPUR_GROUND.dx;
     dz = SPUR_GROUND.dz;
+    changed = true;
+  }
+  if (railGroundInto(seed, z, u, uDz, h, dx, dz)) {
+    h = RAIL_GROUND.h;
+    dx = RAIL_GROUND.dx;
+    dz = RAIL_GROUND.dz;
     changed = true;
   }
   return changed ? { h, dx, dz } : base;

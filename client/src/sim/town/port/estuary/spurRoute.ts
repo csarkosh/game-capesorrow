@@ -133,7 +133,7 @@ function check(inp: SpurRouteIn, pts: readonly Pt[], serves: SpurMode, end: Pt):
   const est = site.estuary as NonNullable<TownSite["estuary"]>;
   const n = pts.length;
   if (n < 12) return bad("too short");
-  if (leastRadius(pts) < SPUR_MIN_RADIUS - 1) return bad("radius");
+  if (leastRadius(pts) < SPUR_MIN_RADIUS) return bad("radius");
   // Water, land, zones.
   const ss: number[] = [0];
   const ground: number[] = [];

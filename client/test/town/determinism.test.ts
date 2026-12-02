@@ -59,9 +59,9 @@ describe("the plan is deterministic", () => {
   it("pins three plans by digest (a change means raising TOWN_GEN)", () => {
     expect(TOWN_GEN).toBe(38);
     expect({ 20261121: digest(townFor(20261121).plan), 1: digest(townFor(1).plan), 7: digest(townFor(7).plan) }).toEqual({
-      20261121: "0cbae4d6",
-      1: "acddd266",
-      7: "3b959622",
+      20261121: "96242748",
+      1: "cf9dc209",
+      7: "e7f481a9",
     });
   });
 
@@ -72,7 +72,7 @@ describe("the plan is deterministic", () => {
   // themselves, so what they pin now is the plan's own part at 13, and the stages above it still add nothing to it. They were taken again at 28 (a45591cf, 356d199a, e3b7649f were version 27's: the blocks were laid on the river's banks, so the layout, lots and buildings themselves moved; the stages above still add nothing to them). They were taken again at 25 (1ff43796, 81eb4d1e, 1dfcfc61 were version 13's through 24's): the downtown moved the districts, the lots and the buildings, and `places`, which the business stage makes, is taken out with the rest of what it makes. And again at 27 (c59aaf37, 65087d2b, d77b8c21 were version 26's): the town's own place, its blocks, lots and buildings, moved with the site and the old plat's window (the river's mouth is at the cove). And at 26 (337ecf0f, af840590, c66962aa were version 25's; the downtown of 26 keeps the blocks the old plan's shops and dock needed, minus the strip's, and holds more shops): the downtown shrank to what it holds, the highway's strip moved to the town's end, the school and the hospital to the hill, and the buildings are built up; `plan.downtownEdge` is the layout's.
   // Taken again at 34 for worlds 20261121 and 7 (6c931791 and 56c886b7 were 33's; world 1's stood): a crossing of the road inland whose segment is about as long as the pavement has the road's legs, so those worlds' junctions (the played world's 14, Vance Street over Valley Road) have legs they had not, and what the layout made and the junctions are is what these pin.
   it("changes nothing earlier in the plan: with its new fields removed it is what the layout, lots and buildings made", () => {
-    const BEFORE: Record<number, string> = { 20261121: "e443e998", 1: "061a6f5a", 7: "c4ec6ac8" };
+    const BEFORE: Record<number, string> = { 20261121: "1a12ed6b", 1: "c81d0d13", 7: "a58d95ce" };
     for (const seed of [20261121, 1, 7]) {
       const rest: Record<string, unknown> = { ...townFor(seed).plan };
       delete rest.version;

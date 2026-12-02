@@ -222,6 +222,8 @@ export function highwayStrip(g: TownGround, junctions: readonly WJunction[] = wo
 export function spurGround(g: TownGround): P2[][] {
   const track = spurOf(g.seed);
   if (track === null) return [];
+  // On a river's estuary the spur crosses the highway flush, its rails in the paving: the highway keeps its paving and its marks there (`spurGeometry.ts` draws the crossing over them).
+  if (g.plan.rail.spurs[0]?.bed !== undefined) return [];
   const out: P2[][] = [];
   const pts = track.points;
   for (let i = 1; i < pts.length; i++) {
