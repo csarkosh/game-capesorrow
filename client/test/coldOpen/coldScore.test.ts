@@ -1,0 +1,178 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { COLD_ANCHORS, COLD_RED, COLD_SCORE, COLD_SOUNDS, checkColdScore, coldScore, setColdScore } from "../../src/game/coldOpen/coldScore.js";
+import { SCARE_FPS, type ScareLook, type ScarePart } from "../../src/game/scare/score.js";
+
+/** The cold open's scare: the build over the lull and the finish on the sting, frame by frame, as the tables have them. */
+
+afterEach(() => {
+  setColdScore(COLD_SCORE);
+});
+
+/** The build's table: from (frames from the lull's start) and its states, one a frame. R red, T the picture untouched, g opacity, f the clip's place, b brightness. */
+const BUILD: readonly [number, readonly string[]][] = [
+  [0, ["R"]],
+  [34, ["R g.25 f.04", "T", "R"]],
+  [60, ["R g.4 f.06", "T", "R g.45 f.08 b1.2", "R tear", "T", "R g.5 f.10 b1.4", "R b1.5", "T"]],
+  [74, ["R", "T", "R g.4 f.12", "T", "R"]],
+  [84, ["R g.6 f.14 b1.3 tear", "R g.6 f.16 b1.5", "T", "R g.7 f.18 b1.7", "R tear", "T"]],
+  [99, ["R g.7 f.20 b1.4", "T", "R g.7 f.22 b1.6 tear", "T", "R g.8 f.24 b1.8", "T", "R g.8 f.26 b1.8 tear", "T"]],
+];
+
+type Want = { tint: boolean; clip: number; opacity: number; bright: number; tear: boolean };
+function parse(s: string): Want {
+  const w: Want = { tint: false, clip: -1, opacity: 1, bright: 1, tear: false };
+  for (const tok of s.split(" ")) {
+    if (tok === "R") w.tint = true;
+    else if (tok === "T") continue;
+    else if (tok === "tear") w.tear = true;
+    else if (tok[0] === "g") w.opacity = Number(`0${tok.slice(1)}`);
+    else if (tok[0] === "f") w.clip = Number(`0${tok.slice(1)}`);
+    else if (tok[0] === "b") w.bright = Number(tok.slice(1));
+    else throw new Error(tok);
+  }
+  return w;
+}
+
+const part = (parts: readonly ScarePart[], name: string): ScarePart => parts.find((p) => p.name === name)!;
+/** The look at a frame of a section, the held one past its end. */
+const at = (p: ScarePart, f: number): ScareLook | null => (f >= p.end ? p.held : f < p.from ? null : (p.looks[f - p.from] ?? null));
+
+describe("the cold open's score", () => {
+  it("is sound, names only the scene's anchors and sounds, and is the score in use", () => {
+    expect(COLD_ANCHORS).toEqual(["lull", "sting"]);
+    expect(COLD_SOUNDS).toEqual(["tear"]);
+    expect(checkColdScore(COLD_SCORE)).toEqual([]);
+    expect(coldScore().score).toEqual(COLD_SCORE);
+    expect(coldScore().full.map((p) => [p.name, p.anchor])).toEqual([["build", "lull"], ["finish", "sting"]]);
+  });
+
+  it("builds over the lull as its table says: red frames, glimpses coming faster, longer and brighter, and the picture between", () => {
+    const build = part(coldScore().full, "build");
+    const want = new Map<number, Want>();
+    for (const [from, states] of BUILD) states.forEach((s, k) => want.set(from + k, parse(s)));
+    expect(build.from).toBe(0);
+    expect(build.end).toBe(107);
+    expect(build.held).toBeNull();
+    for (let f = 0; f < build.end; f++) {
+      const l = at(build, f);
+      const w = want.get(f);
+      if (w === undefined) {
+        expect(l, `frame ${f}`).toBeNull();
+        continue;
+      }
+      expect(l, `frame ${f}`).not.toBeNull();
+      expect(l!.tint === COLD_RED, `frame ${f} tint`).toBe(w.tint);
+      expect(l!.clip, `frame ${f} clip`).toBeCloseTo(w.clip, 9);
+      expect(l!.opacity, `frame ${f} opacity`).toBeCloseTo(w.opacity, 9);
+      expect(l!.bright, `frame ${f} bright`).toBeCloseTo(w.bright, 9);
+      expect(l!.bands !== null, `frame ${f} tear`).toBe(w.tear);
+      expect([l!.black, l!.solid, l!.static, l!.mirror, l!.duck]).toEqual([false, false, 0, false, -1]);
+    }
+  });
+
+  it("carries a tear on every red frame of the build, its level rising, and on each black warning, and none on the picture's own frames", () => {
+    const { full } = coldScore();
+    const build = part(full, "build");
+    const levels: number[] = [];
+    for (let f = 0; f < build.end; f++) {
+      const l = at(build, f);
+      if (l === null) continue;
+      if (l.tint !== null) {
+        expect(l.sound, `frame ${f}`).toBe("tear");
+        levels.push(l.level);
+      } else expect(l.sound, `frame ${f}`).toBeNull();
+    }
+    expect(levels.length).toBe(19);
+    for (let i = 1; i < levels.length; i++) expect(levels[i]!).toBeGreaterThan(levels[i - 1]!);
+    expect(levels[0]!).toBeGreaterThan(0);
+    const finish = part(full, "finish");
+    for (const f of [-10, -6, -3]) {
+      expect(at(finish, f)!.sound).toBe("tear");
+      expect(at(finish, f)!.level).toBeGreaterThanOrEqual(levels.at(-1)!);
+      expect(at(finish, f)!.level).toBeLessThanOrEqual(1);
+    }
+    // Nothing else of the finish makes a sound of its own: the hit is the sting's.
+    for (let f = -2; f <= 30; f++) expect(at(finish, f)?.sound ?? null, `frame ${f}`).toBeNull();
+  });
+
+  it("finishes on the sting as its table says: warnings, the clip dark on bright static, black, the cut-up clip, then black held", () => {
+    const finish = part(coldScore().full, "finish");
+    expect(finish.from).toBe(-10);
+    expect(finish.end).toBe(30);
+    expect(finish.held).toMatchObject({ black: true });
+    const black = (f: number): void => expect(at(finish, f), `frame ${f}`).toMatchObject({ black: true, clip: -1, static: 0, tint: null });
+    for (const f of [-10, -6, -3]) black(f);
+    for (const f of [-9, -8, -7, -5, -4, -2, -1]) expect(at(finish, f), `frame ${f}`).toBeNull();
+    // 0: static .85 with the clip dark at f.16, five frames; the fourth instead static .3 with the clip screened at b1.6.
+    for (let k = 0; k < 5; k++) {
+      const l = at(finish, k)!;
+      if (k === 3) expect(l).toMatchObject({ static: 0.3, clip: 0.16, dark: false, bright: 1.6 });
+      else expect(l).toMatchObject({ static: 0.85, clip: 0.16, dark: true, bright: 1 });
+    }
+    for (let f = 5; f < 11; f++) black(f);
+    // 11: static .9 with the clip dark, f.50 rising .02 a frame, scale 1.3, shifted on some frames; the fourth the clip on black at b2.0.
+    let shifted = 0;
+    for (let k = 0; k < 7; k++) {
+      const l = at(finish, 11 + k)!;
+      expect(l.clip, `${11 + k}`).toBeCloseTo(0.5 + 0.02 * k, 9);
+      expect(l.scale).toBe(1.3);
+      if (k === 3) expect(l).toMatchObject({ solid: true, static: 0, bright: 2 });
+      else expect(l).toMatchObject({ static: 0.9, dark: true });
+      if (l.dx !== 0 || l.dy !== 0) {
+        shifted++;
+        // A few tens of pixels of the 1280 frame.
+        const px = Math.hypot(l.dx * 1280, l.dy * 720);
+        expect(px).toBeGreaterThanOrEqual(10);
+        expect(px).toBeLessThanOrEqual(80);
+      }
+    }
+    expect(shifted).toBeGreaterThanOrEqual(2);
+    expect(shifted).toBeLessThan(7);
+    // 18: static .4 with the clip screened, mirrored, at .7, f.78, three frames.
+    for (let f = 18; f < 21; f++) expect(at(finish, f), `${f}`).toMatchObject({ static: 0.4, dark: false, clip: 0.78, mirror: true, opacity: 0.7 });
+    // 21: the clip on black, no static, scale 1.15, b1.6, through the mouth.
+    const places = [0.76, 0.76, 0.83, 0.83, 0.9, 0.9, 0.96, 1, 1];
+    places.forEach((p, k) => expect(at(finish, 21 + k), `${21 + k}`).toMatchObject({ solid: true, static: 0, clip: p, scale: 1.15, bright: 1.6 }));
+    black(30);
+    black(200);
+    expect(finish.end / SCARE_FPS).toBe(1);
+  });
+
+  it("under reduced motion is one still of the clip on black for half a second, then black: no build, no static, no warnings, no sound", () => {
+    const { calm } = coldScore();
+    expect(calm.map((p) => [p.name, p.anchor])).toEqual([["finish", "sting"]]);
+    const finish = calm[0]!;
+    expect(finish.from).toBe(0);
+    expect(finish.end).toBe(15);
+    for (let f = 0; f < 15; f++) expect(at(finish, f)).toMatchObject({ solid: true, clip: 0.16, static: 0, dark: false, bright: 1, scale: 1, dx: 0, dy: 0, mirror: false, bands: null, tint: null, sound: null, duck: -1 });
+    expect(finish.held).toMatchObject({ black: true, sound: null });
+  });
+
+  it("under reduced motion changes the screen twice in all: the sting's own cut into the still, and black half a second on", () => {
+    for (const p of coldScore().calm) {
+      // From the frame before the sting (the game, under the scene's black from the sting on) to three seconds past the end.
+      const shown: (ScareLook | null)[] = [];
+      for (let f = -1; f < p.end + 3 * SCARE_FPS; f++) shown.push(at(p, f));
+      const changes: number[] = [];
+      for (let i = 1; i < shown.length; i++) if (shown[i] !== shown[i - 1]) changes.push(i - 1);
+      // Frame 0 is the sting's cut (the brief's: the still on the sting); frame 15, half a second on, black; then nothing changes.
+      expect(changes, p.name).toEqual([0, 15]);
+      expect((changes[1]! - changes[0]!) / SCARE_FPS).toBe(0.5);
+      // Two changes in half a second, under three a second, and none in the seconds after.
+    }
+  });
+
+  it("takes a score for the next play only whole and sound for the scene: its anchors, its sounds, and a finish on the sting in both variants", () => {
+    const before = coldScore();
+    const bad = { sections: [{ name: "build", anchor: "door", cues: [{ at: 0, states: [{}] }] }], calm: [] };
+    const problems = setColdScore(bad);
+    expect(problems.join()).toMatch(/door/);
+    expect(problems.join()).toMatch(/finish/);
+    expect(coldScore()).toBe(before);
+    expect(setColdScore({ ...COLD_SCORE, sections: [{ name: "finish", anchor: "sting", cues: [{ at: 0, states: [{ sound: { name: "thud", level: 1 } }] }] }] }).join()).toMatch(/thud/);
+    expect(coldScore()).toBe(before);
+    const good = { sections: [{ name: "finish", anchor: "sting", cues: [{ at: 0, states: [{ black: true }], held: true }] }], calm: [{ name: "finish", anchor: "sting", cues: [{ at: 0, states: [{ black: true }], held: true }] }] };
+    expect(setColdScore(good)).toEqual([]);
+    expect(coldScore().score).toEqual(good);
+  });
+});

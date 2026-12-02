@@ -15,11 +15,17 @@
  * - **Every buffer the scene plays** is rendered while the scene loads, one job a frame from the first frame, from the one render queue
  *   (`coldQueue.ts`: the scene's sounds, the motif's variants and the fall, what is needed first first), so that playing one costs
  *   nothing; nothing runs before the bus is unlocked.
+ * - **The scare** (`coldScare.ts`, where the clip ships: `scene.scare`, called as the side is made, so its frames are decoded while the
+ *   scene is young) is handed the scene's sounds (the tear), its duck and the game's canvas; it is told the lull as it begins (the
+ *   build), and each frame whether the scene is played (its clock stands still in pause, the layers keep their frame); the catch tells
+ *   it the sting ahead and as it comes (the finish), and times its end from the finish's; it is let go as the session goes by any road,
+ *   and at once where the scene ends for a party; the sting's beat says whether the finish plays, and its end is heard as the `black` beat
+ *   (the fall is started on it).
  * - **A party** is never played in: on the first frame played once a lobby is there (an Invite from the pause screen; the host is shown the
  *   link while paused, so the end waits for play to resume) the scene ends with no catch, so the flag is not written.
  * - **The console's `coldstate` and `coldnext`** (a development build, or `?cmd=debug`) show the director's state and bring the next beat.
- *   Under the same rule a measuring tool has the cold open's hook while the session runs (`coldDebug.ts`), with the scene's mix (`mix`)
- *   and the page's sound as a stream (`audio`).
+ *   Under the same rule a measuring tool has the cold open's hook while the session runs (`coldDebug.ts`), with the scene's mix (`mix`),
+ *   the page's sound as a stream (`audio`), the scare's readout and score, and the picture as the player sees it (`picture`).
  */
 import type { AmbientAudio } from "@csarkosh/engine/game/ambientAudio";
 import type { SessionHost, SessionSide } from "@csarkosh/engine/game/sessionGame";
@@ -36,6 +42,7 @@ import { coldDebug, installColdDebug, type ColdSeenLook } from "./coldDebug.js";
 import type { ColdBeat, ColdBeatListener } from "./coldCues.js";
 import type { ColdPageAudio } from "./coldPageAudio.js";
 import { createRenderQueue } from "./coldQueue.js";
+import { catchFinish, type ColdScareMaker } from "./coldScare.js";
 import { coldSoundOf, type ColdFeed } from "./coldSound.js";
 import { homeLight, type HomeLightKnob } from "./creatureParts.js";
 import type { HomeLightValues } from "./glow.js";
@@ -72,6 +79,8 @@ export type ColdScene = {
   page?: ColdPageAudio | null;
   /** Where the gutter runs (the bar's downpipe), or null where the town has no bar. */
   gutter?: () => { x: number; z: number } | null;
+  /** Makes the session's scare as the side is made; none, or null made: the black alone. */
+  scare?: ColdScareMaker | null;
 };
 
 /** The way home on foot the scene plans for world `seed` (`homeFor`), as the route's flat list of x and z, or null where there is no home: what the measuring hook reads. */
@@ -121,6 +130,8 @@ export function createColdOpenSide(
     left = true;
     partyWait?.();
     partyWait = null;
+    // Never played now: its frames are freed and its layers taken off.
+    scare?.dispose();
     if (card) hooks.end();
     else hooks.endBare();
   };
@@ -134,6 +145,13 @@ export function createColdOpenSide(
   const page = scene.page ?? null;
   const feed: ColdFeed = { dt: 0, playing: false, x: 0, z: 0, yaw: 0, grounded: false };
   let soundOn = false;
+  /** The session's scare, where the clip ships. */
+  const scare =
+    scene.scare?.({
+      sounds: { tear: (level) => sound?.coldTear(level) },
+      duck: (share) => sound?.coldDuck(share),
+      game: host.canvas,
+    }) ?? null;
   const queue = createRenderQueue({
     ready: () => sound === null || sound.coldUnlocked(),
     run: (r) => {
@@ -154,7 +172,9 @@ export function createColdOpenSide(
     reducedMotion: prefersReducedMotion,
     hold: () => host.input.setSuppressed(true),
     dark: () => host.hud.setDark(true),
-    sting: () => hear({ kind: "sting" }),
+    finish: scare === null ? null : catchFinish(scare),
+    sting: (finish) => hear(finish ? { kind: "sting", finish: true } : { kind: "sting" }),
+    black: () => hear({ kind: "black" }),
     later,
     end: () => hooks.end(),
   });
@@ -180,6 +200,7 @@ export function createColdOpenSide(
           look: () => scene.look ?? "built",
           ...(scene.light === undefined ? {} : { light: (values?: Partial<HomeLightValues>) => homeLight(scene.light!, values) }),
           ...(sound === null ? {} : { mix: (values?: Partial<ColdMix>) => sound.coldMix(values), audio: () => page?.stream(sound.coldMaster()) ?? null }),
+          ...(scare === null ? {} : { scare: () => scare.readout(), picture: (on: boolean) => scare.picture(on) }),
         }),
       )
     : () => undefined;
@@ -233,6 +254,7 @@ export function createColdOpenSide(
         eye = view.eye;
         const beats = director.step({ dt: frameDt, playing: host.input.engaged, x: self.pos.x, z: self.pos.z, yaw: self.yaw, view });
         for (const beat of beats) {
+          if (beat.kind === "lull") scare?.anchor("lull");
           hear(beat);
           if (beat.kind === "catch") caught.begin();
         }
@@ -250,6 +272,8 @@ export function createColdOpenSide(
       }
       frameDt = 0;
       host.hud.setDark(caught.dark);
+      // The scare's frame: its clock stands still while the scene is paused.
+      scare?.step(host.input.engaged);
     },
     // From the catch on, the frame is the scene's: no renderer is swapped under it.
     holdsFrame: () => caught.begun || base.holdsFrame(),
@@ -271,12 +295,15 @@ export function createColdOpenSide(
     },
     dispose() {
       unhook();
+      // The catch first, so the scare's last word starts no fall and ends no scene; the scare before the scene's sound ends, so a duck it
+      // holds is given back.
+      caught.dispose();
+      scare?.dispose();
       sound?.coldEnd();
       page?.release();
       partyWait?.();
       partyWait = null;
       hooks.stopped();
-      caught.dispose();
       base.dispose();
       resetHand();
       resetWatch();

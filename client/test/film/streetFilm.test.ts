@@ -197,6 +197,14 @@ describe("the game's own pages and the film", () => {
         expect(reached.some((f) => f.endsWith(`game/coldOpen/${own}`)), `${play} reaches ${own}`).toBe(false);
       }
       expect(reached.filter((f) => f.includes("/game/coldOpen/sound/") && !f.endsWith("/sound/dsp.ts")), `${play} reaches the scene's instruments`).toEqual([]);
+      // Nor the scare: its system, the cold open's use of it, its score, and the catch clip's file.
+      expect(reached.filter((f) => f.includes("/game/scare/")), `${play} reaches the scare`).toEqual([]);
+      for (const own of ["coldScare.ts", "coldScore.ts", "catchClipFile.ts"]) expect(reached.some((f) => f.endsWith(`game/coldOpen/${own}`)), `${play} reaches ${own}`).toBe(false);
+    }
+    // The title page's modules reach none of it either.
+    for (const title of ["game/landing.ts", "game/landingModel.ts", "game/titleAssets.ts"]) {
+      const reached = reach(join(src, title));
+      expect(reached.filter((f) => f.includes("/game/scare/") || f.endsWith("coldScare.ts") || f.endsWith("catchClipFile.ts")), title).toEqual([]);
     }
     // What play's game reaches of the cold open is what it reached before the scene had a sound: the console's words, and the motif's player.
     const ofCold = reach(join(src, "game.ts")).filter((f) => f.includes("/game/coldOpen/")).map((f) => f.slice(f.indexOf("/game/coldOpen/") + "/game/coldOpen/".length)).sort();
@@ -212,6 +220,24 @@ describe("the game's own pages and the film", () => {
         expect(file.includes("/src/game/coldOpen/"), `${file} imports ${m[1]}`).toBe(true);
       }
     }
+  });
+  it("keeps the catch clip's file to the cold open's scare: one module names it, one imports that, and the page reaches it only through the cold open", () => {
+    const files: string[] = [];
+    const walk = (dir: string): void => {
+      for (const name of readdirSync(dir)) {
+        const path = join(dir, name);
+        if (statSync(path).isDirectory()) walk(path);
+        else if (path.endsWith(".ts")) files.push(path);
+      }
+    };
+    walk(src);
+    const naming = files.filter((f) => readFileSync(f, "utf8").includes("coldopen.catch.mp4"));
+    expect(naming.map((f) => f.slice(src.length + 1))).toEqual(["game/coldOpen/catchClipFile.ts"]);
+    const importing = files.filter((f) => /from\s+["']\.\/catchClipFile\.js["']/.test(readFileSync(f, "utf8")));
+    expect(importing.map((f) => f.slice(src.length + 1))).toEqual(["game/coldOpen/coldScare.ts"]);
+    // The scare system names no scene: nothing under game/scare/ imports the cold open.
+    for (const f of files.filter((x) => x.includes("/game/scare/"))) expect(readFileSync(f, "utf8").includes("coldOpen"), f).toBe(false);
+    expect(reach(join(src, "main.ts")).some((f) => f.endsWith("game/scare/scare.ts"))).toBe(true);
   });
   it("is imported by no file outside src/film/, and its meshes' names are named nowhere else", () => {
     const files: string[] = [];

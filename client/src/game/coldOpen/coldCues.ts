@@ -16,7 +16,8 @@
  *
  * **The scene's own sounds' cues** (`coldSoundCues`): every beat to the scene's sound (`coldSound.ts`), and on the sting the world taken
  * out with the black (the bus's `fadeWorld`, over the mix's `cut`; the hit is on the master, which it does not take) and the motif's fall
- * started under the title card a second on (`coldPageAudio.ts`: the page's own audio, which outlives the session).
+ * started under the title card a second on (`coldPageAudio.ts`: the page's own audio, which outlives the session): a second after the
+ * sting, or, where the scare's finish plays (`coldScare.ts`), a second after its end (the `black` beat), so the fall never comes over it.
  */
 import type { AmbientAudio } from "@csarkosh/engine/game/ambientAudio";
 import { dbGain } from "./coldMix.js";
@@ -26,8 +27,11 @@ import type { Beat } from "./director.js";
 import type { MotifVariant } from "./motif.js";
 import type { MotifSoundApi } from "./motifSound.js";
 
-/** A beat of the scene: the director's, or the sting that cuts to black. */
-export type ColdBeat = Beat | { readonly kind: "sting" };
+/**
+ * A beat of the scene: the director's; the sting that cuts to black (`finish`: the scare's finish plays from it); and, only where the
+ * finish played, the black at its end, where the held black begins (`coldCatch.ts`).
+ */
+export type ColdBeat = Beat | { readonly kind: "sting"; readonly finish?: true } | { readonly kind: "black" };
 export type ColdBeatListener = (beat: ColdBeat) => void;
 
 /** The variants the scene plays, in the order they are first played. */
@@ -77,11 +81,16 @@ export function motifCues(
 export function coldSoundCues(ambient: Pick<AmbientAudio, "fadeWorld">, page: ColdPageAudio | null): ColdBeatListener {
   const sound = coldSoundOf(ambient);
   if (sound === null) return () => undefined;
+  const fall = (): void => {
+    const mix = sound.coldMix();
+    page?.playFall(mix.fallAfter, dbGain(mix.motifFall), mix.fallFade);
+  };
   return (beat) => {
     sound.coldBeat(beat);
+    if (beat.kind === "black") return fall();
     if (beat.kind !== "sting") return;
-    const mix = sound.coldMix();
-    ambient.fadeWorld(mix.cut);
-    page?.playFall(mix.fallAfter, dbGain(mix.motifFall), mix.fallFade);
+    ambient.fadeWorld(sound.coldMix().cut);
+    // Under the scare's finish the fall waits for its end (the black); with none it is timed from the sting, as the black is.
+    if (beat.finish !== true) fall();
   };
 }

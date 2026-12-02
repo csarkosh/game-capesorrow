@@ -5,7 +5,9 @@
  * home (`coldWorld.ts`), and its own half of a session (`coldSide.ts`), which has none of the detective's things and runs the scene: the
  * director (`director.ts`) on the town as it reads it (`coldTown.ts`) and told where home is (`home.ts`), the beats heard by the motif's cues and
  * the scene's own sounds' (`coldCues.ts`, `coldSound.ts`, with the motif at the scene's mix, `coldMix.ts`), the gutter at the bar's
- * downpipe, the page's own audio for the title card's fall (`coldPageAudio.ts`), and the catch. Its sound is its own bus (`coldBus.ts`):
+ * downpipe, the page's own audio for the title card's fall (`coldPageAudio.ts`), and the catch, with the scare over the lull and the sting
+ * where the page hands a way to make it (`coldScare.ts`'s `makeColdScare`, called as each session's side starts, so the clip is fetched
+ * and decoded only then). Its sound is its own bus (`coldBus.ts`):
  * the game's own sounds with the scene's beside them, made only by this game, and built only when its side starts them.
  *
  * The stage (where the creature and its glow stand) is one record for the game's life, which each session's director writes and every
@@ -22,6 +24,7 @@ import { createAmbientAudio } from "@csarkosh/engine/game/ambientAudio";
 import { coldGameSound } from "./coldBus.js";
 import { coldSoundCues, motifCues } from "./coldCues.js";
 import { COLD_MIX, motifLevel } from "./coldMix.js";
+import type { ColdScareMaker } from "./coldScare.js";
 import type { ColdPageAudio } from "./coldPageAudio.js";
 import { coldSoundOf, gutterPlace } from "./coldSound.js";
 import { insideRooms } from "../../sim/inside/rooms.js";
@@ -90,8 +93,11 @@ export function gutterOf(seed: number): { x: number; z: number } | null {
   return bar === undefined ? null : gutterPlace(bar);
 }
 
-/** The cold open's game, in `look` (`COLD_LOOK` unless the console's `coldopen` asked for a named one of `COLD_LOOKS`). */
-export function coldOpenGame(hooks: ColdOpenHooks, page: ColdPageAudio | null = null, look: GameLook = COLD_LOOK): typeof EMPTY_GAME {
+/**
+ * The cold open's game, in `look` (`COLD_LOOK` unless the console's `coldopen` asked for a named one of `COLD_LOOKS`), with the scare
+ * `scare` makes as each session's side starts (none: the black alone, as where the clip does not ship).
+ */
+export function coldOpenGame(hooks: ColdOpenHooks, page: ColdPageAudio | null = null, look: GameLook = COLD_LOOK, scare: ColdScareMaker | null = null): typeof EMPTY_GAME {
   const stage = emptyStage();
   /** Home's light's knob for the measuring hook, which the renderer part draws from: one for the game's life, as the stage is. */
   const light = homeLightKnob(TITLE_LOOK);
@@ -112,6 +118,7 @@ export function coldOpenGame(hooks: ColdOpenHooks, page: ColdPageAudio | null = 
         look: coldLookNameOf(look),
         page,
         gutter: () => gutterOf(host.seed),
+        scare,
       }),
     host: (_level, _seed, clock, o) => createHostSession(COLD_WALK, createColdWorld(o.forest, true), clock, { levelId: o.forest.levelId, hostPeerId: o.hostPeerId }),
     join: (_level, _seed, transport, clock, o) => createClientSession(COLD_WALK, createColdWorld(o.forest, false), transport, clock, { expectedLevelId: o.expectedLevelId }),

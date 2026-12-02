@@ -1,13 +1,16 @@
 /**
- * The cold open's catch, as a placeholder until the clip exists: the director's catch (`director.ts`) begins it; the motif's top chord is
- * struck (`coldCues.ts`) and the player is held; a moment on, on the sting, a second of black (the scene's hit sounds on the sting's beat,
- * `coldSound.ts`); then the scene's end (the
- * hand-off to the detective, `coldOpen.ts`). The catch clip takes the black's place when it exists.
+ * The cold open's catch: the director's catch (`director.ts`) begins it; the motif's top chord is struck (`coldCues.ts`) and the player is
+ * held, and the scare is told the sting comes in `CATCH_STRIKE_MS` (its warnings are frames before it); on the sting, in one callback, the
+ * screen goes black, the scare's finish draws its first frame (`finish`, `coldScare.ts`), and the scene's hit sounds on the sting's beat
+ * (`coldSound.ts`); then a second of held black and the scene's end (the hand-off to the detective, `coldOpen.ts`).
  *
- * **Reduced motion.** The design: "the scene plays the same, but without the flash at the cut". The catch is told, as it begins, whether the
- * player prefers it (`reducedMotion`, read then and kept), and says so on its `reducedMotion` field, which whatever draws the cut reads (the
- * catch clip's overlay, a later part): on the catch, not on the `sting` beat, because the beat is what the scene's sound hears and the cut is
- * drawn from the catch's own state (`dark` is read there too). Nothing else of the scene differs.
+ * **The held black and the end are timed from the finish's end** where it plays (its last frame, its bound, or its being let go): the
+ * sting's beat says it plays (`sting(true)`, which holds the fall back), and its end is the `black` the scene's sound starts the fall on.
+ * Where there is no scare (the clip does not ship), the catch is exactly what it was without one: the second of black runs from the
+ * sting, and there is no `black`.
+ *
+ * **Reduced motion.** The catch reads, as it begins, whether the player prefers it (`reducedMotion`, kept on its field); the scare reads
+ * it too, as its first section starts, and plays its calm variant.
  *
  * The flag that the scene has been seen is written first, as the catch begins, so a player who quits after it does not see the scene again
  * and one who quits before it does.
@@ -16,7 +19,7 @@
 /** How long from the catch's beginning (the player's turn) to the sting, ms: the motif's top chord is struck over 0.3 s and cut by it. */
 export const CATCH_STRIKE_MS = 350;
 
-/** How long the screen is held black after the sting, before the scene ends (ms). */
+/** How long the screen is held black after the sting (after the scare's finish, where it plays), before the scene ends (ms). */
 export const CATCH_BLACK_MS = 1000;
 
 /** Whether the browser says the player prefers reduced motion, read when asked; false where there is no `matchMedia` or it throws. */
@@ -28,17 +31,32 @@ export function prefersReducedMotion(): boolean {
   }
 }
 
+/** The scare's finish as the catch sees it. */
+export type CatchFinish = {
+  /** As the catch begins: the sting comes in `ms`. */
+  expect(ms: number): void;
+  /**
+   * On the sting: its first frame drawn now. True where it plays, and then `done` is called once, later, at its end (its last frame, its
+   * bound, or its being let go); false where it will not, and `done` never.
+   */
+  sting(done: () => void): boolean;
+};
+
 export type CatchDeps = {
   /** Whether the player prefers reduced motion, read as the catch begins; none: not. */
   reducedMotion?(): boolean;
+  /** The scare's finish; none: the black alone. */
+  finish?: CatchFinish | null;
   /** Writes the flag that the cold open has been seen. */
   markSeen(): void;
   /** Holds the player still (the input suppressed). */
   hold(): void;
   /** The screen goes black. */
   dark(): void;
-  /** The cut: the sting's beat, which the scene's sound hears (the hit). */
-  sting(): void;
+  /** The sting's beat, which the scene's sound hears (the hit), and whether the finish plays. */
+  sting(finish: boolean): void;
+  /** The held black begins at the finish's end (only where it played). */
+  black?(): void;
   /** Calls `fn` after `ms`; returns what cancels it. */
   later(ms: number, fn: () => void): () => void;
   /** The scene's end: the hand-off. */
@@ -49,7 +67,7 @@ export type Catch = {
   /** The catch begins: once. */
   begin(): void;
   readonly begun: boolean;
-  /** Whether the player preferred reduced motion as the catch began, for what draws the cut: no flash then. False before the catch. */
+  /** Whether the player preferred reduced motion as the catch began. False before the catch. */
   readonly reducedMotion: boolean;
   /** Whether the screen has gone black (from the sting on). */
   readonly dark: boolean;
@@ -62,6 +80,14 @@ export function createCatch(deps: CatchDeps): Catch {
   let dark = false;
   let reduced = false;
   let cancel: (() => void) | null = null;
+  let gone = false;
+  /** The second of held black, then the end. */
+  const hold = (): void => {
+    cancel = deps.later(CATCH_BLACK_MS, () => {
+      cancel = null;
+      deps.end();
+    });
+  };
   return {
     begin() {
       if (begun) return;
@@ -69,14 +95,30 @@ export function createCatch(deps: CatchDeps): Catch {
       reduced = deps.reducedMotion?.() === true;
       deps.markSeen();
       deps.hold();
+      deps.finish?.expect(CATCH_STRIKE_MS);
       cancel = deps.later(CATCH_STRIKE_MS, () => {
+        cancel = null;
         dark = true;
         deps.dark();
-        deps.sting();
-        cancel = deps.later(CATCH_BLACK_MS, () => {
-          cancel = null;
-          deps.end();
-        });
+        // The finish's end, heard once, and never before the sting's beat (one that ends inside the callback is heard just after it).
+        let stung = false;
+        let heard = false;
+        let owed = false;
+        const after = (): void => {
+          deps.black?.();
+          hold();
+        };
+        const ended = (): void => {
+          if (gone || heard) return;
+          heard = true;
+          if (stung) after();
+          else owed = true;
+        };
+        const plays = deps.finish?.sting(ended) === true;
+        deps.sting(plays);
+        stung = true;
+        if (!plays) hold();
+        else if (owed) after();
       });
     },
     get begun() {
@@ -89,6 +131,7 @@ export function createCatch(deps: CatchDeps): Catch {
       return dark;
     },
     dispose() {
+      gone = true;
       cancel?.();
       cancel = null;
     },

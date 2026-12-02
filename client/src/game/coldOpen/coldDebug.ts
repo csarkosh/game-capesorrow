@@ -6,7 +6,19 @@
  *
  * - `state()`: the director's state as `coldstate` prints it (with `look`, which look the scene was made with: `built`, `plain`, `dry` or `plaindry`; with the figure's fade, `fade`; whether the latest appearance arrived in view
  *   out of the murk, `inView`; and whether it withdrew, `withdrew`), with the player's place and facing, the eye, and home's light; every
- *   answer is a copy, so nothing a tool does reaches a record the scene moves. Null before the scene has a player.
+ *   answer is a copy, so nothing a tool does reaches a record the scene moves. Null before the scene has a player. With them, the scare
+ *   (`coldScare.ts`): `scare`, its section and frame on screen (null when nothing is), whether the clip's frames are all decoded
+ *   (`ready`), how many are (`decoded`) and of how many (`frames`, 0 until known, and with no scare), and whether the game's picture in
+ *   `picture` was lit when last read (`pictureLit`, read once a second while it runs; null when it does not). A recording of the canvas
+ *   does not hold the scare, whose layers are DOM over it: this, and `picture`, are how it is checked.
+ * - `scare(score?)`: the scare's score in use (`coldScore.ts`), a copy; with a score, that score taken and returned, or, where it is not
+ *   sound for the scene, `{ refused }` with what is wrong, and nothing taken. A score taken takes effect when a scare's first section
+ *   starts (the lull, or the catch where there is no lull): on this session's scare where that has not come yet, and otherwise on the
+ *   next session's. A scare that has begun plays on with the score it began with.
+ * - `picture(on?)`: a `MediaStream` (30 a second) of the picture as the player sees it: the game's picture, read through its canvas's own
+ *   captured stream (a `drawImage` of the WebGPU canvas from the scene's frame reads black), with the scare's layers drawn over it as the
+ *   screen blends them (`../scare/picture.ts`), drawn each frame while it is asked for; `picture(false)` stops it and frees its canvas;
+ *   null where there is no scare. Nothing is made until it is asked for.
  * - `next()`: what `coldnext` does (the next beat as soon as its rules let it), returning its line, with nothing shown on the screen.
  * - `route()`: the way home on foot from the scene's start, as the scene plans it (`homeFor`'s route, `planRoute` on the map's street
  *   graph): points in walking order, the bar's door first and the porch last, a copy each time; none where there is no home.
@@ -23,7 +35,10 @@
  *   `stream`: the session's bus after its master, and the title card's fall): made on the first call, the same stream after, kept for the
  *   page's life; null before the bus is unlocked.
  */
+import type { ScareReadout } from "../scare/scare.js";
+import type { ScareScore } from "../scare/score.js";
 import type { ColdMix } from "./coldMix.js";
+import { coldScore, setColdScore } from "./coldScore.js";
 import type { ColdLookName } from "./coldOpenCommand.js";
 import type { HomeLightRead } from "./creatureParts.js";
 import type { HomeLightValues } from "./glow.js";
@@ -38,7 +53,10 @@ type Point = { x: number; y: number; z: number };
 /** Which look the running scene was made with: `built` is the scene's own (`COLD_LOOK`), the rest the console's named looks for looking. */
 export type ColdSeenLook = ColdLookName | "built";
 
-export type ColdSeen = DirectorState & { player: Point & { yaw: number }; eye: Point; home: Point | null; look: ColdSeenLook };
+export type ColdSeen = DirectorState & { player: Point & { yaw: number }; eye: Point; home: Point | null; look: ColdSeenLook; scare: ScareReadout };
+
+/** The readout with no scare. */
+const NO_SCARE: ScareReadout = { section: null, frame: null, ready: false, decoded: 0, frames: 0, pictureLit: null };
 
 export type ColdDebug = {
   state(): ColdSeen | null;
@@ -47,6 +65,8 @@ export type ColdDebug = {
   light(values?: Partial<HomeLightValues>): HomeLightRead | null;
   mix(values?: Partial<ColdMix>): ColdMix | null;
   audio(): MediaStream | null;
+  scare(score?: unknown): ScareScore | { refused: string[] };
+  picture(on?: boolean): MediaStream | null;
 };
 
 /** What the answers are built from: the side's director (null before its first frame with a player), the player and the eye as the last frame had them, and home's light. */
@@ -65,7 +85,13 @@ export type ColdDebugSource = {
   mix?(values?: Partial<ColdMix>): ColdMix;
   /** The page's sound as a stream, or null before there is one; absent where there is none to be had. */
   audio?(): MediaStream | null;
+  /** The scare's readout, and its picture asked for or stopped; absent where the scene has no scare. */
+  scare?(): ScareReadout;
+  picture?(on: boolean): MediaStream | null;
 };
+
+/** A plain copy of a score, so nothing a tool does reaches the one in use. */
+const copy = (score: ScareScore): ScareScore => JSON.parse(JSON.stringify(score)) as ScareScore;
 
 export function coldDebug(source: ColdDebugSource): ColdDebug {
   return {
@@ -75,7 +101,14 @@ export function coldDebug(source: ColdDebugSource): ColdDebug {
       if (d === null || p === null) return null;
       const e = source.eye();
       const h = source.home();
-      return { ...d.state(), player: { x: p.x, y: p.y, z: p.z, yaw: p.yaw }, eye: { x: e.x, y: e.y, z: e.z }, home: h === null ? null : { x: h.x, y: h.y, z: h.z }, look: source.look?.() ?? "built" };
+      return {
+        ...d.state(),
+        player: { x: p.x, y: p.y, z: p.z, yaw: p.yaw },
+        eye: { x: e.x, y: e.y, z: e.z },
+        home: h === null ? null : { x: h.x, y: h.y, z: h.z },
+        look: source.look?.() ?? "built",
+        scare: { ...(source.scare?.() ?? NO_SCARE) },
+      };
     },
     next() {
       const d = source.director();
@@ -97,6 +130,14 @@ export function coldDebug(source: ColdDebugSource): ColdDebug {
     },
     audio() {
       return source.audio?.() ?? null;
+    },
+    scare(score) {
+      if (score === undefined) return copy(coldScore().score);
+      const refused = setColdScore(score);
+      return refused.length > 0 ? { refused } : copy(coldScore().score);
+    },
+    picture(on = true) {
+      return source.picture?.(on) ?? null;
     },
   };
 }
