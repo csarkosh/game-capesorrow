@@ -4,13 +4,14 @@
  *
  * - **The spots** the creature may stand on: the graph's nodes and points every `SPOT_STEP` metres along its edges, on the streets, roads
  *   and the highway, never on an alley (it is ten metres tall and a metre and a third across the shoulders: it fits a junction, not an
- *   alley), a stair or the railroad. A node where three or more such ways meet is a junction.
+ *   alley), a stair or the railroad. A node where three or more such ways meet is a junction. A seed's town keeps none on any of the
+ *   town's steps (`spotsOff`: where a person's ground, `footGround`, is not the walk's, `walkGround`): the foot of a public stair, or a
+ *   door's steps, may reach a spot on a street or a lane.
  * - **The crossings ahead** the player comes to: from where they are on the streets, along the street the way they go, the junctions
  *   (going straight on at each, and round a bend), the first few within `CROSSING_REACH`.
  * - **The lookouts ahead**, the places the player will see from as they go: points every `LOOKOUT_STEP` metres along that same street, as
  *   far as the director asks (how far the player walks in a few seconds, at most `CROSSING_REACH`), each with the street's way there, and
  *   the crossings ahead within that, each with the way out of it straight on.
- *   A seed's town keeps none on the town's steps (`spotsOff`): where a public stair comes down to a street its foot reaches a spot or two.
  * - **The ground** is the walk's (`walkGround`), and **what hides** is the 2.5D skyline.
  */
 import type { GroundField } from "@csarkosh/engine/sim/ground";
@@ -191,7 +192,10 @@ export function directorTownOf(g: Graph, sky: Skyline, ground: Pick<GroundField,
 
 const TOWNS = new Map<number, DirectorTown>();
 
-/** A world seed's town for the director, made once: its street graph, its skyline over the walk's ground, and no spot on the steps (where a person's ground is not the walk's). */
+/**
+ * A world seed's town for the director, made once: its street graph, its skyline over `ground` (the walk's, as every caller hands it), and
+ * no spot on the steps: where `footGround` stands over the seed's own `walkGround`, whatever ground is handed in.
+ */
 export function directorTown(seed: number, ground: Pick<GroundField, "heightAt">): DirectorTown {
   let town = TOWNS.get(seed);
   if (town === undefined) {
