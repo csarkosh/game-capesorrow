@@ -10,9 +10,12 @@
  * - **The lookouts ahead**, the places the player will see from as they go: points every `LOOKOUT_STEP` metres along that same street, as
  *   far as the director asks (how far the player walks in a few seconds, at most `CROSSING_REACH`), each with the street's way there, and
  *   the crossings ahead within that, each with the way out of it straight on.
+ *   A seed's town keeps none on the town's steps (`spotsOff`): where a public stair comes down to a street its foot reaches a spot or two.
  * - **The ground** is the walk's (`walkGround`), and **what hides** is the 2.5D skyline.
  */
 import type { GroundField } from "@csarkosh/engine/sim/ground";
+import { walkGround } from "../../sim/car/start.js";
+import { footGround } from "../../sim/footGround.js";
 import { ALLEY, RAIL, STAIR, mapDataFor } from "../map/mapData.js";
 import { graphFor, snapTo, type Graph } from "../map/mapRoute.js";
 import type { DirectorTown, Lookout, Spots } from "./director.js";
@@ -61,6 +64,18 @@ export function spotsOf(g: Graph): Spots {
     }
   }
   return { x: Float64Array.from(xs), z: Float64Array.from(zs), junction: Uint8Array.from(junction), count: xs.length };
+}
+
+/** The spots for which `off` says no left out, in their order. */
+export function spotsOff(spots: Spots, off: (x: number, z: number) => boolean): Spots {
+  const keep: number[] = [];
+  for (let i = 0; i < spots.count; i++) if (!off(spots.x[i] as number, spots.z[i] as number)) keep.push(i);
+  return {
+    x: Float64Array.from(keep, (i) => spots.x[i] as number),
+    z: Float64Array.from(keep, (i) => spots.z[i] as number),
+    junction: Uint8Array.from(keep, (i) => spots.junction[i] as number),
+    count: keep.length,
+  };
 }
 
 /** The junctions along the street from (`x`, `z`) going along (`dx`, `dz`), nearest first: see the header. */
@@ -163,8 +178,8 @@ export function lookoutsAhead(g: Graph, x: number, z: number, dx: number, dz: nu
 }
 
 /** The director's town on a graph, a skyline and a ground (for a fixture as for a seed's town). */
-export function directorTownOf(g: Graph, sky: Skyline, ground: Pick<GroundField, "heightAt">): DirectorTown {
-  const spots = spotsOf(g);
+export function directorTownOf(g: Graph, sky: Skyline, ground: Pick<GroundField, "heightAt">, off?: (x: number, z: number) => boolean): DirectorTown {
+  const spots = off === undefined ? spotsOf(g) : spotsOff(spotsOf(g), off);
   return {
     spots,
     groundAt: (x, z) => ground.heightAt(x, z),
@@ -176,11 +191,13 @@ export function directorTownOf(g: Graph, sky: Skyline, ground: Pick<GroundField,
 
 const TOWNS = new Map<number, DirectorTown>();
 
-/** A world seed's town for the director, made once: its street graph, its skyline over the walk's ground. */
+/** A world seed's town for the director, made once: its street graph, its skyline over the walk's ground, and no spot on the steps (where a person's ground is not the walk's). */
 export function directorTown(seed: number, ground: Pick<GroundField, "heightAt">): DirectorTown {
   let town = TOWNS.get(seed);
   if (town === undefined) {
-    town = directorTownOf(graphFor(mapDataFor(seed)), townSkyline(seed, ground), ground);
+    const walk = walkGround(seed);
+    const foot = footGround(seed);
+    town = directorTownOf(graphFor(mapDataFor(seed)), townSkyline(seed, ground), ground, (x, z) => foot.heightAt(x, z) !== walk.heightAt(x, z));
     TOWNS.set(seed, town);
   }
   return town;

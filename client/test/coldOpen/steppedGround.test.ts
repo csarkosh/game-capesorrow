@@ -5,6 +5,9 @@ import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import type { InputCommand } from "@csarkosh/engine/sim/core";
 import { createForest } from "@csarkosh/engine/sim/forest";
 import { addPlayer, tickPlayers } from "@csarkosh/engine/sim/tick";
+import { directorTown, spotsOf } from "../../src/game/coldOpen/coldTown.js";
+import { mapDataFor } from "../../src/game/map/mapData.js";
+import { graphFor } from "../../src/game/map/mapRoute.js";
 import { COLD_RULES, createColdWorld } from "../../src/game/coldOpen/coldWorld.js";
 import { PORCH_CEILING_CLEAR, PORCH_LIFT, homeCandidates, homeFor } from "../../src/game/coldOpen/home.js";
 import { WALK_RULES, type Walker } from "../../src/sim.js";
@@ -12,12 +15,13 @@ import { walkGround } from "../../src/sim/car/start.js";
 import { footGround } from "../../src/sim/footGround.js";
 import { arriveOut, roomOf, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { houseEntry } from "../../src/sim/town/steps/entries.js";
-import { buildingSteps, stepGround } from "../../src/sim/town/steps/field.js";
+import { buildingSteps, stepGround, stepsNear } from "../../src/sim/town/steps/field.js";
 import { buildingLevels, roofHeights, wallsOf } from "../../src/sim/town/steps/levels.js";
 
 /**
  * The cold open on the town's steps, porches, docks and public stairs: its walker stands on them and is held by their sides as play's is,
- * home's light hangs over the floor a person stands on and never inside a porch, and its route comes up a porch's steps.
+ * home's light hangs over the floor a person stands on and never inside a porch, its route comes up a porch's steps, and the creature's
+ * places are none of them.
  */
 
 const SEED = 20261121;
@@ -128,3 +132,27 @@ describe("home's light on the steps", () => {
   }, timeLimit(240_000));
 });
 
+describe("the creature's places", () => {
+  it("are on none of the steps: the stepped ground is the walk's at every spot, and the foot of a public stair is left out", () => {
+    for (const seed of [SEED, 1, 6]) {
+      const walk = walkGround(seed);
+      const foot = footGround(seed);
+      const onSteps = (x: number, z: number): boolean => foot.heightAt(x, z) !== walk.heightAt(x, z);
+      const { spots } = directorTown(seed, walk);
+      let on = 0;
+      for (let i = 0; i < spots.count; i++) if (onSteps(spots.x[i]!, spots.z[i]!)) on++;
+      expect(spots.count, `seed ${seed}`).toBeGreaterThan(100);
+      expect(on, `seed ${seed}`).toBe(0);
+      // The streets' own spots, less those the steps stand on, in order.
+      const all = spotsOf(graphFor(mapDataFor(seed)));
+      let left = 0;
+      for (let i = 0; i < all.count; i++) if (onSteps(all.x[i]!, all.z[i]!)) left++;
+      expect(spots.count, `seed ${seed}`).toBe(all.count - left);
+      if (seed === SEED) {
+        // Four of the game's seed's stand at the foot of a public stair, under a riser over the street.
+        expect(left).toBe(4);
+        for (let i = 0; i < all.count; i++) if (onSteps(all.x[i]!, all.z[i]!)) expect(stepsNear(seed, all.x[i]!, all.z[i]!).stands.some((st) => st.kind === "public stair")).toBe(true);
+      }
+    }
+  }, timeLimit(120_000));
+});
