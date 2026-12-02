@@ -152,7 +152,7 @@ export function makeNames(rng: Rng): TownNames {
  * The main port town of every world is named this (the owner's ruling): the municipal building, the port and its terminal, the depot, the bank, the high school, the hospital, the cemetery, the refuge tower, the signs and the
  * map's labels follow it. Every other name (streets, businesses, churches, lodges, families) is still drawn from the seed. The town's own draw, `townNameFor`, is still made (by the history stage, which keeps its draws) and not used.
  */
-export const TOWN_NAME = "Port Ashton";
+export const TOWN_NAME = "Port Ashford";
 
 /** The port's name: the town's, where it begins with "Port", else "Port of" the town. */
 export function portOf(town: string): string {

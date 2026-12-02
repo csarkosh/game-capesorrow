@@ -26,7 +26,7 @@ import { MeshBuilder, type MeshArrays } from "./meshBuilder.js";
 import { deckGeometryAll, railGeometry, wharfGeometry } from "./pileGeometry.js";
 import { quayGeometry } from "./quayGeometry.js";
 import { festoonGeometry } from "./festoonGeometry.js";
-import { poolGeometry } from "./poolLight.js";
+import { poolGeometry, washGeometry } from "./poolLight.js";
 import { roadGeometry } from "./roadGeometry.js";
 import { spurGeometry } from "./spurGeometry.js";
 import { stairGeometry } from "./stairGeometry.js";
@@ -119,6 +119,8 @@ export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; 
   resetSeam();
   resetBoxes();
   resetBoards();
+  // The light of each open shop on its sidewalk comes first in the shade layer (`poolLight.ts`): the dark at the walls' feet, at the steps and under what stands there is laid over it.
+  poolGeometry(g, sinks.shade, detail);
   streetGeometry(g, sinks.flat, sinks.solid, detail);
   stairGeometry(g, sinks.solid, detail === "low" ? undefined : sinks.shade);
   endsGeometry(g, sinks.flat, sinks.solid);
@@ -157,8 +159,8 @@ export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; 
     if (sliceDue()) yield;
   }
   yield;
-  // The light of each open shop on its sidewalk, after the dark at the walls' feet in the same layer, which each pool lies over (`poolLight.ts`).
-  poolGeometry(g, sinks.shade, detail, sinks.glass);
+  // The wash of light on the wall over each open front, after the panes (the pools on the sidewalk were laid first in the shade layer).
+  washGeometry(g, sinks.glass, detail);
   yield;
   // The tufts that grow in the street's seams and at the feet of walls and posts (`growth.ts`); after the houses, whose doors and walls it reads (`houseSeam.ts`).
   seamGround(g, sinks.flat, detail);

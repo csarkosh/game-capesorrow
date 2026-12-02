@@ -193,7 +193,7 @@ describe("what a car knocks down, drawn", () => {
   }, timeLimit(120_000));
 
   it("sets a long street's name on a blade that its post's box holds: every blade's far end is within the post's reach, in the three worlds and over every name the estuary's roads have", () => {
-    const names = new Set<string>(["Estuary Road", "Valley Road", "Bayview Road", "River Road", "Port Ashton Terminal Road"]);
+    const names = new Set<string>(["Estuary Road", "Valley Road", "Bayview Road", "River Road", "Port Ashford Terminal Road"]);
     for (const w of WORLD_SEEDS) for (const j of planFor(w).junctions) for (const l of j.legs) if (l.name !== null && l.name !== undefined) names.add(l.name);
     expect(BLADE_REACH).toBeLessThan(KNOCK_SHAPE.blades.reach);
     for (const name of names) {

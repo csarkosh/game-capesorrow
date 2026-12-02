@@ -121,8 +121,11 @@ export function poolSites(g: TownGround): readonly PoolSite[] {
   return out;
 }
 
-/** The pools into the shade layer's cells (a grid each) and the washes into the glass layer's (a quad each). */
-export function poolGeometry(g: TownGround, shade: Sink, detail: Detail = "full", glass?: Sink): void {
+/**
+ * The pools into the shade layer's cells (a grid each). They are laid first in that layer, before the streets' stairs, the props and the buildings, so that the dark at a wall's foot, at a step and under a vehicle,
+ * laid after them, falls over a pool's light: a bin that stands in a pool keeps its dark.
+ */
+export function poolGeometry(g: TownGround, shade: Sink, detail: Detail = "full"): void {
   if (detail === "low") return;
   const up: Vec3 = [0, 1, 0];
   for (const p of poolSites(g)) {
@@ -154,7 +157,11 @@ export function poolGeometry(g: TownGround, shade: Sink, detail: Detail = "full"
     // The colour rides in the tint; the sheet's own colour is black, so that what the pixel adds is the glow alone.
     m.sheet(points, uvs, tris, up, [0, 0, 0], { clear: 0.5, seed: POOL_SEED, tilt: [p.code, 0], tint: [p.r, p.g, p.b] });
   }
-  if (glass === undefined) return;
+}
+
+/** The washes into the glass layer's cells (a quad each), laid after the panes: the glass layer's order is the panes', then the washes'. */
+export function washGeometry(g: TownGround, glass: Sink, detail: Detail = "full"): void {
+  if (detail === "low") return;
   for (const p of poolSites(g)) {
     const m: MeshBuilder = glass(p.x, p.z);
     const y0 = p.floorY + WASH_FROM;

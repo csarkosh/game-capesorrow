@@ -475,17 +475,17 @@ describe("the streets", () => {
 });
 
 describe("the town's name is pinned", () => {
-  it("is \"Port Ashton\" in all 41 plans, in every landmark the plan names after the town and in the map's labels, and no label holds a name drawn for the town", () => {
-    expect(TOWN_NAME).toBe("Port Ashton");
+  it("is \"Port Ashford\" in all 41 plans, in every landmark the plan names after the town and in the map's labels, and no label holds a name drawn for the town", () => {
+    expect(TOWN_NAME).toBe("Port Ashford");
     const NAMED = ["municipal building", "bank", "customs house", "depot", "port terminal", "high school", "hospital", "tsunami refuge", "cemetery"];
     for (const seed of ALL_SEEDS) {
       const { plan, site } = townFor(seed);
-      expect.soft(plan.name, `seed ${seed}`).toBe("Port Ashton");
-      for (const l of plan.landmarks) if (NAMED.includes(l.role)) expect.soft(l.name.startsWith("Port Ashton"), `seed ${seed}: ${l.role} is called ${l.name}`).toBe(true);
+      expect.soft(plan.name, `seed ${seed}`).toBe("Port Ashford");
+      for (const l of plan.landmarks) if (NAMED.includes(l.role)) expect.soft(l.name.startsWith("Port Ashford"), `seed ${seed}: ${l.role} is called ${l.name}`).toBe(true);
       const drawn = makeNames(stageRng(site.seed, "names")).town;
       const data = mapDataFor(seed);
       const labels = [...data.places.map((q) => q.name), ...data.landmarks.map((q) => q.name), ...[...data.cells.values()].flatMap((c) => c.labels.map((q) => q.text))];
-      expect.soft(labels.some((t) => t.includes("Port Ashton")), `seed ${seed}`).toBe(true);
+      expect.soft(labels.some((t) => t.includes("Port Ashford")), `seed ${seed}`).toBe(true);
       for (const name of [drawn.home, drawn.survey, drawn.descriptive]) {
         for (const t of labels) expect.soft(t.includes(name), `seed ${seed}: the label "${t}" holds the drawn town name "${name}"`).toBe(false);
       }

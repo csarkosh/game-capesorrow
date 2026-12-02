@@ -50,12 +50,12 @@ describe("towns that a person would see as different", () => {
     expect(set((p) => p.plan.plats[0]!.alley !== null)).toHaveLength(2);
   });
 
-  it("have one town name, the owner's decision (Port Ashton in every world), and streets and businesses that are named differently from town to town; block counts span a real range", () => {
+  it("have one town name, the owner's decision (Port Ashford in every world), and streets and businesses that are named differently from town to town; block counts span a real range", () => {
     const blocks = plans.map((p) => p.plan.counts.blocks);
     expect(Math.max(...blocks) - Math.min(...blocks)).toBeGreaterThanOrEqual(10);
     // The main port town's name is pinned (2026-11-30): every plan carries it.
     for (const p of plans) expect(p.plan.name, `seed ${p.seed}`).toBe(TOWN_NAME);
-    expect(TOWN_NAME).toBe("Port Ashton");
+    expect(TOWN_NAME).toBe("Port Ashford");
     // What still varies: the names of the streets (each town draws its own from the tables) and of the businesses.
     const streetSets = plans.map((p) => p.plan.streets.filter((s) => s.kind === "street").map((s) => s.name).sort().join("|"));
     expect(new Set(streetSets).size, "street names differ town to town").toBeGreaterThanOrEqual(30);

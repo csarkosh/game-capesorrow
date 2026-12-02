@@ -23,7 +23,7 @@
  * 28: the downtown is laid on the river's bank (`port/estuary/layout.ts`): a waterfront plat along the quay (the front street, row 0, the main street, row 1, cross streets and the wharf street's pier; a row across the road
  * where the road inland leaves too little room), the road inland a plan street of its own kind (`route`), the company's plat on the hill beyond it and behind the industrial flats, the terminal's yard and the mill's block
  * on the industrial bank, `plan.quays`, the town bridge's place and the streets to its landings (`plan.townBridge`); the downtown's lots are narrow fronts built to the street, its rear row flats; the main port town is
- * named "Port Ashton" in every world (`TOWN_NAME`).
+ * named in every world as `TOWN_NAME` says (from 36, "Port Ashford"; before it, "Port Ashton").
  *
  * 29: the houses are back (the downtown's ten blocks and their lots no longer take the company plat's budget: `port/estuary/layout.ts` grows the plat by the history's budgets on top of the waterfront plat, with an
  * estuary's own lot numbers `EST_LOTS_BASE` and `EST_LOTS_PER_BLOCK`; the caps on a town's size count the buildings outside the downtown, `port/buildings.ts`; and a band behind a bank whose floor pinches before
@@ -53,5 +53,7 @@
  * is the counted share of restaurants again), the units there are marked `onFront` (their eating places keep late hours, `game/town/hours.ts`) and every open unit has a fascia or a blade on its front, the board that is lit at night; the front street's
  * land side has a lamp pole every 35 to 45 m, staggered against the quay's lamps (`props/poles.ts`, `frontStreetLamps`); the parked cars are thinner (a stall's chance at most 0.55, the quay side of the front street a third of the land side's and none
  * across from the end of a street that comes down to the water, never more than three in a row, a gap of 8 to 20 m after a run: `props/vehicles.ts`).
+ *
+ * 36: the town's name is "Port Ashford" (`TOWN_NAME`): its landmarks, signs and map labels, the port's boards (`portOf`), and every tenant named after the town, whose name is hashed into its room's furnishing.
  */
-export const TOWN_GEN = 35;
+export const TOWN_GEN = 36;

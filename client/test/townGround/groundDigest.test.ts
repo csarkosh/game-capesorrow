@@ -64,6 +64,8 @@ import { streetChannelD, streetLiftD, streetLowerD, withStreets } from "../../sr
  * strip now also covers the town's unclaimed made ground and the highway's corridor, and the mask adds weeds and no trees there.
  * No other key moved: the ground's heights, the town's own mask and strip, and the cover are the same arithmetic.
  *
+ * The grass that thins toward a wall's foot over 0.9 m and keeps off the quay's apron, the street ends and the junctions (`clearing.ts`, `WALL_RAMP`, merged from `origin/main`) moved the `hooks:` and `town:` keys of the three worlds and no other (the heights and the walked ground stood); each was the same on a second sample in the same process, after the engine's 0.2.56 fix of the first sample of a fresh thread.
+ *
  * And the engine's own ground under the place: with the beach's shape asked for (`PORTASHTON_PLACE.beach`, engine v0.2.25: the storm
  * ridge, cusps, bars and hummocks), the coast's heights on the beach moved on purpose, so the `world`, `walked` and `hooks` keys of
  * all three worlds were taken again; with `beach: { shape: 0 }` every key stood as it was, and the `town` and `windows` keys (the
@@ -228,12 +230,12 @@ function digests(): Record<string, string> {
 }
 
 const PINNED: Record<string, string> = {
-  "hooks:1": "348bbb5d8fdaa465/360000",
-  "hooks:20261121": "097570e8b9bce79d/360000",
-  "hooks:6": "18d19ade9f486d34/360000",
-  "town:1": "bc448b35caaf0e59/1876578",
-  "town:20261121": "a3a1f4f08b2a62c5/1877358",
-  "town:6": "c840f993e75b1bab/1876628",
+  "hooks:1": "bddb778d70a03317/360000",
+  "hooks:20261121": "d1caaa74798ec907/360000",
+  "hooks:6": "5db408887811d215/360000",
+  "town:1": "d178481d1757970e/1876578",
+  "town:20261121": "088f069c816195fe/1877358",
+  "town:6": "907d442bef19f7c1/1876628",
   "walked:1": "73fa43aaad32d006/180000",
   "walked:20261121": "ace0c65d80589518/180000",
   "walked:6": "ed72ff8099169927/180000",

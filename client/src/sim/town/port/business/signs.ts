@@ -9,7 +9,7 @@
  * old brick, left on a side wall or above the second storey. Neon is lit only while the unit is open and the sign has not failed
  * (a tube out since a storm). A pole sign stands at the lot's edge only where the building sits well back from the street.
  */
-import { MASCOTS, SERVICE_TIMES, GAS_BRANDS, OWNER_SURNAMES } from "../../names.js";
+import { MASCOTS, SERVICE_TIMES, GAS_BRANDS, OWNER_SURNAMES, portOf } from "../../names.js";
 import { chance, int, pick, range, weighted, type Rng } from "../../rng.js";
 import type { Building, FrontFrame, PastTenant, Sign, SignKind, SignPlace, SignStyle, Trade, UnitState } from "../../types.js";
 import { NOW, dec, r2, type BizCtx } from "./ctx.js";
@@ -299,7 +299,7 @@ export function civicSigns(i: CivicInput): Sign[] {
       add("board", ["FIRE STATION", `${ctx.history.countySeat.county.toUpperCase()} FIRE DISTRICT No. ${int(rng, 1, 24)}`], dec(b.era), wall(W / 2, 3.6), "backlit box");
       break;
     case "port terminal shed":
-      add("board", [`PORT OF ${town.toUpperCase()}`, "TERMINAL", pick(rng, ["LOG EXPORT", "BULK CARGO", "AUTO IMPORT", "SEAFOOD LANDING"] as const), `TENANT: ${i.takeName("stevedore")}`, "NO ADMITTANCE"], 1990, lotEdge(range(rng, 0.1, 0.4) * W, 2.2, 1.5), "backlit box");
+      add("board", [portOf(town).toUpperCase(), "TERMINAL", pick(rng, ["LOG EXPORT", "BULK CARGO", "AUTO IMPORT", "SEAFOOD LANDING"] as const), `TENANT: ${i.takeName("stevedore")}`, "NO ADMITTANCE"], 1990, lotEdge(range(rng, 0.1, 0.4) * W, 2.2, 1.5), "backlit box");
       break;
     case "cannery":
       sideWall([`${town} Packing Co.`, "Salmon - Halibut - Crab"], dec(b.era));
@@ -311,7 +311,7 @@ export function civicSigns(i: CivicInput): Sign[] {
       sideWall([`${town} Boatworks`], dec(b.era));
       break;
     case "harbour office":
-      add("board", ["HARBOR MASTER", `PORT OF ${town.toUpperCase()}`], dec(b.era), wall(W / 2, 3.2), "hand-painted");
+      add("board", ["HARBOR MASTER", portOf(town).toUpperCase()], dec(b.era), wall(W / 2, 3.2), "hand-painted");
       break;
     case "freight depot":
       sideWall(["FREIGHT", "RECEIVING"], dec(b.era));
