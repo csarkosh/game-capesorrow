@@ -37,6 +37,7 @@ import { vehiclePlugin, type VehicleGeom } from "../town/props/vehicleMaterial.j
 import { geometryOf, type VehiclePartsHost } from "../town/props/vehicleParts.js";
 import { ROUGH, SWAY_GROUND, newSway, stepSway, swayMatrix, type Sway } from "./bodySway.js";
 import { surfaceAt } from "../../sim/car/surface.js";
+import { newWheelTrail, stampWheels, type MarkCar, type MarkSink, type WheelTrail } from "./wheelMarks.js";
 import { carPose, halfTurnAboutY, newCarPose, rollAfter, splitWheels, wheelMatrix, type CarPose, type WheelPart } from "./carPose.js";
 
 export const CAR_MODEL = "vehicle.sedan_a";
@@ -90,8 +91,13 @@ type Entry = {
   roll: number;
   /** The body on its springs (`bodySway.ts`). */
   sway: Sway;
+  /** Where its wheels were last frame, for the marks they leave (`wheelMarks.ts`). */
+  trail: WheelTrail;
   stamp: number;
 };
+
+/** The car handed to the wheels' marks, reused. */
+const MARKER: { -readonly [K in keyof MarkCar]: MarkCar[K] } = { x: 0, z: 0, hx: 0, hz: 1, speed: 0, slip: 0, gear: 1, controls: { throttle: 0, handbrake: false, boost: false } };
 
 type Wheel = { mesh: Mesh; centre: [number, number, number]; front: boolean; matrices: Float32Array };
 type Body = { mesh: Mesh; matrices: Float32Array };
@@ -159,7 +165,7 @@ export function drawnOf(ids: readonly number[], capacity: number, driven: number
   return n;
 }
 
-export function createCarParts(host: VehiclePartsHost & { groundAt(x: number, z: number): number; ahead(units: number, slope?: number): MaterialPlugin }): CarParts {
+export function createCarParts(host: VehiclePartsHost & { groundAt(x: number, z: number): number; ahead(units: number, slope?: number): MaterialPlugin; /** Where the wheels' marks are stamped: the engine's ground marks, where the renderer keeps them. */ marks?: MarkSink | undefined }): CarParts {
   const entries = new Map<number, Entry>();
   let stamp = 0;
   const loads = new AbortController();
@@ -343,7 +349,7 @@ export function createCarParts(host: VehiclePartsHost & { groundAt(x: number, z:
     for (const c of cars) {
       let e = entries.get(c.id);
       if (e === undefined) {
-        e = { id: c.id, pose: newCarPose(), prev: copyCar(c), cur: copyCar(c), has: false, blend: false, span: 1, tick, roll: 0, sway: newSway(), stamp };
+        e = { id: c.id, pose: newCarPose(), prev: copyCar(c), cur: copyCar(c), has: false, blend: false, span: 1, tick, roll: 0, sway: newSway(), trail: newWheelTrail(), stamp };
         entries.set(c.id, e);
       }
       e.stamp = stamp;
@@ -374,6 +380,18 @@ export function createCarParts(host: VehiclePartsHost & { groundAt(x: number, z:
       carPose(before, c, a, host.groundAt, e.pose, e.span * TICK_DT);
       e.roll = rollAfter(e.roll, e.pose.speed, dt);
       stepSway(e.sway, e.pose, dt, SWAY_GROUND.seed === null ? 0 : (ROUGH[surfaceAt(SWAY_GROUND.seed, e.pose.x, e.pose.z)] as number));
+      // What its wheels leave on the ground off the road, from the car as it is drawn and the controls it is under.
+      if (host.marks !== undefined && SWAY_GROUND.seed !== null) {
+        MARKER.x = e.pose.x;
+        MARKER.z = e.pose.z;
+        MARKER.hx = e.pose.hx;
+        MARKER.hz = e.pose.hz;
+        MARKER.speed = e.pose.speed;
+        MARKER.slip = e.pose.slip;
+        MARKER.gear = c.gear;
+        MARKER.controls = c.controls;
+        stampWheels(host.marks, SWAY_GROUND.seed, MARKER, e.trail);
+      }
       // Every car is posed, whatever the count, for the camera's sake.
       posed.push(e);
       posedIds.push(c.id);

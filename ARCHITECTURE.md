@@ -541,9 +541,18 @@ and then the car answers. A new driver, or none, owes nothing.
 ### The state and the ride
 
 A `Car` (`sim/car/types.ts`) holds its place on the wheels' plane (`x`, `y`, `z`), its heading as a unit vector (`hx`,
-`hz`), its velocity as its speed along the heading and its slip to the right of it, the steering as a tangent, the controls last taken,
-its lights, the steps it owes (`owed`, above) and four seats holding a player's id or 0. Seat 0 is the driver's (front left), 1 the front right, 2 and 3
-the rear.
+`hz`), its velocity as its speed along the heading and its slip to the right of it, its turn rate (`yaw`, radians a
+second, positive to the right), the steering as a tangent, the controls last taken (`throttle`, `turn`, `handbrake` and
+`boost`), its drivetrain's record (the gear, 0 for reverse and 1 to 3; `rpm`, the engine's revolutions a minute; and
+`shift`, the ticks left of a gear change), its lights, the steps it owes (`owed`, above) and four seats holding a
+player's id or 0. Seat 0 is the driver's (front left), 1 the front right, 2 and 3 the rear. The turn rate is the one
+thing about the heading's motion the car keeps besides its velocity: the step reads it back each tick. The gear and the
+change's ticks are read back by the next tick's gearbox. `rpm` is worked out afresh each tick from the speed, the gear and
+the controls and nothing reads it back but the gauges and the sound, but it is on the wire so that a screen that draws
+another driver's car shows the engine as the host has it.
+
+The command's controls are the keyboard's: `moveZ` is the throttle (W forward, S brake and reverse), `moveX` the turn,
+the jump bit (Space) the handbrake, and the sprint bit (Shift) `boost`, the pedal to the floor.
 
 A player carries a `Ride` beside the engine's record (`Walker` is the engine's `PlayerCore` with a `ride`): the car's
 id, a seat and a phase, which is on foot, getting in, seated or getting out, with the ticks that phase has left. A
@@ -552,57 +561,96 @@ the wheels' plane.
 
 ### The step
 
-`stepCar` (`sim/car/step.ts`) is one tick of the car on its own, reading no world: the ground arrives as a `CarEnv` (a
-top speed, a grip and the slope along the heading). The car is a single-track (bicycle) model. The heading is a unit
-vector turned by adding its right-hand perpendicular times the turn rate and making it a unit vector again, so there is
-no trigonometry and no angle is held; the front wheels' angle is the tangent `steer`, which the driver's turn input sets
-as a target (the lock, 0.625, falls to half at 14 m/s over the ground and the wheels turn to it at 2.2 per second and
-return at 3.5) and the turn rate is `speed * steer / WHEELBASE`.
+`stepCar` (`sim/car/step.ts`) is one tick of the car on its own, reading no world: the ground arrives as a `CarEnv` (the
+grip under each axle and their mean, the traction the driven wheels have, the rolling resistance, the drag of soft
+ground, how much more the right wheels are held back than the left, and the slope along the heading). The heading is a
+unit vector turned by adding its right-hand perpendicular times the turn rate and making it a unit vector again, so there
+is no trigonometry and no angle is held. The car's velocity is its own: a turn of the heading leaves it where it
+pointed, and it is taken apart again along the new heading and across it.
 
-The car's velocity is its own. A turn of the heading leaves the velocity where it pointed (it is taken apart again
-along the new heading and across it), and the tyres then take the sideways part away at the rate the grip allows. While
-the grip can take all of it the car goes where it points, keeps its speed, and `slip` is 0. A turn that asks for more
-sideways acceleration than the grip turns the nose by the grip's share and by 0.16 of the excess (`YAW_FOLLOW`), the
-rear cannot hold that, and the car slides with its nose inside its path: the slide a car is steered into. Four rules
-shape it:
+**Along the heading** the car is pulled by its drivetrain (`sim/car/engine.ts`) and held back by its brakes, the air
+(`AIR_DRAG` times the speed squared), the ground's rolling resistance and soft drag, and, with the throttle shut, the
+engine. Nothing caps the speed by the ground: off the road the car goes as fast as the pull and the resistance leave it.
+The drivetrain is a V8, a torque converter and a three-speed automatic, with the numbers of a 1980 Chevrolet Caprice with
+the 5.0 litre V8 (155 hp at 4,000 rpm, 240 lb-ft at 1,600, about 3,680 lb with a driver, gears 2.52, 1.52 and 1.00, an
+axle of 2.41). `drivetrain` is one tick of it:
 
-- **Sliding tyres hold less.** The grip falls to 0.8 of itself (`SLIDE_GRIP`) as the slide grows to 3 m/s
-  (`SLIDE_FULL`), and the rear's by a further quarter at full throttle (`POWER_SLIDE`), so a slide is easier to keep
-  than to start and the throttle holds it.
-- **The handbrake lets the rear go.** It leaves the rear 0.35 of its grip, the car pivots on its front wheels (the turn
-  rate is 1.2 times the bicycle's, and the nose follows 0.45 of the excess), and it brakes at 4.5 m/s^2: the car is
-  thrown round, tail out.
-- **The steering helps.** Above 3 m/s forward, and with the handbrake off, the front wheels are turned toward where the
-  car is going by 1.5 times the slide's tangent (the slip over the speed; `COUNTER_STEER`), by no more than a tangent of
-  0.25 and by as much as the ground's grip is of the pavement's. This is what holds a steered-into slide small (about 9
-  degrees at full lock at 10 m/s on pavement, 7 at 20 and 4 at 30), what brings a slide straight when the wheel is let
-  go (within a second and a half of a handbrake turn at any speed), and why the car is looser on gravel.
-- **A slide gives no speed.** The lock is narrowed by the speed over the ground, not along the heading, so a slide that
-  turns the car's speed sideways opens no lock; and with no throttle the speed over the ground only falls.
+- The engine's torque at full throttle is a table by revolutions (`TORQUE_RPM`, `TORQUE_NM`), straight between its
+  points. The engine's revolutions are not kept: they are the stall speed the pedal asks for (from `IDLE_RPM`, 650, to
+  `STALL_RPM`, 1,900) while the gearbox turns slower than that, and a little over the gearbox (`CONVERTER_SLIP`) once it
+  has caught up. While the gearbox is slower than 0.85 of the engine the converter multiplies the torque, by 0.8 more at
+  rest. The pull is the torque times the pedal, the gear and the axle, over the driven tyres' radius and the car's mass
+  (a little more in a low gear, for the wheels and shafts that are spun up too).
+- The pedal is the throttle. Without `boost` it is `NORMAL_THROTTLE`, 85 percent of it, and the gearbox changes up early:
+  at 1,800 revolutions of the gearbox with no throttle, rising to 2,700 at all of it, and down below 900 rising to 1,900.
+  With `boost` it is all of the throttle, each gear is held to 4,700 (in the red, which begins at `RED_RPM`, 4,500) and
+  the box kicks down to the lowest gear that would turn under 3,800.
+- The gearbox decides by the revolutions the wheels would turn it at, never by the engine's own, so spinning wheels change
+  no gear. A change takes `SHIFT_TICKS` (21) and the pull is `SHIFT_PULL`, 0.3, of itself while it lasts. The gear and the
+  ticks left are all the drivetrain keeps (`car.gear`, `car.shift`), so a client's replay needs nothing more than the
+  car's record.
+- The driven (rear) tyres put down no more than `tractionLimit`: the ground's traction for their share of the weight, and
+  what the pull itself moves back onto them. What the engine pulls beyond that is wheelspin: with `boost` the car keeps
+  `SPIN_HOLD` (0.9) of the limit and the engine runs up toward the red line; without it the driver eases off, the car
+  gets the whole limit and the engine shows 0.4 of the spin (`NORMAL_SPIN`). A climb is held on the engine's pull, not
+  the tyres', so ground the engine can climb is climbed whatever it is made of.
 
-Along the heading the engine gives up to `ACCEL` (6.7 m/s^2) times the throttle, falling to nothing at the surface's top
-speed; the brake takes 9, a car at rest in reverse gathers 5 m/s^2 to 6 m/s, and rolling resistance 1.2. Over a
-surface's top speed a car is dragged back at 4. The slope along the heading adds `GRAVITY * slope`; a slope steeper than
-the climb limit (0.45) only slows a car that is moving forward, and a car at rest with no throttle stays at rest.
+The pull is eased to nothing over the last `SPEED_EASE` (2 m/s) below `FULL_SPEED`, 30 m/s, which is the one limit on
+speed, everywhere; a car over it, which only a hill can make it, is brought back at `GOVERNOR` (6 m/s^2). The brake takes
+`BRAKE_HOLD` (0.975) of what the ground's traction allows, with 0.7 of it at the front wheels (`BRAKE_FRONT`) and no
+anti-lock; a car at rest in reverse gathers 5 m/s^2 to 6 m/s; with the throttle shut the engine holds the car back at
+0.7 m/s^2 in first gear and less in a higher one, by its ratio; the handbrake locks the rear wheels, which slow the car by
+the traction on their share of the weight. The slope along the heading adds `GRAVITY * slope`; a slope steeper than the
+climb limit (0.45) only slows a car that is moving forward, and a car at rest with no throttle stays at rest.
 
-The designed top speeds (`TOP_SPEED` in `tuning.ts`) and grips (`GRIP`) are by surface:
+With the pedal down on pavement the car reaches 30 mph in 4.4 s and 60 mph in 11.6 s (the real car's road test: 10.9 s,
+Car and Driver, 1980) and 29.5 m/s in 15 s, with one gear change at about 26.8 m/s, in the red at 4,700 rpm. Without it,
+5.1 s, 17.8 s and 25 s, with changes at about 15.4 and 25.5 m/s and 2,200 rpm in third at 30 m/s. From 30 m/s the
+car stops in about 59 m on pavement, 88 m on gravel and 118 m on open ground.
 
-| Surface | Top speed (m/s) | Grip (m/s^2) |
-|---|---|---|
-| paved | 30 | 8.3 |
-| gravel | 20 | 5.4 |
-| two wheel tracks | 12 | 4.9 |
-| open ground | 6 | 3.9 |
+**The steering.** The driver's turn input sets a target for the front wheels, the lock `STEER_LOCK` (a tangent, 0.625)
+divided by one plus the square of the speed over the ground (the slip counted in) over 14 m/s; the wheels turn to it at
+2.2 per second and return to centre at 3.5. The lock is narrowed by how fast the car travels, sliding or not, so a slide
+that turns the car's speed sideways opens no lock. The steering helps, as a keyboard driver's hands cannot: above 3 m/s
+forward, and with the handbrake off, the front wheels are turned toward where the car is going by 1.2 times the slide's
+tangent (the slip over the speed; `COUNTER_STEER`), less 0.3 of the car's turn rate once the slide is a fifth of a
+tangent (`COUNTER_YAW`, `COUNTER_SLIDE`), by no more than a tangent of 0.625, and the wheels turn at up to 6 per second
+while they have it (`COUNTER_RATE`). This is what lets go of a slide when the wheel is let go, and keeps one when the
+turn is held.
 
-The speed is also held to a limit by place (`speedLimitAt`, `sim/car/limit.ts`): `TOWN_SPEED`, 10 m/s, where the town's
-cover holds the ground, rising smoothly to `FULL_SPEED`, 30 m/s, over the cover's fade past the town's last blocks
-(`COVER_FADE`, 160 m), and 30 m/s beyond. On the highway's bed (within `ROAD_BED_HALF`, 5.5 m, of its centre) it is
-30 m/s all the way through the town, easing down to the place's own over `HIGHWAY_SPEED_FADE`, 12 m, beside it, so a car
-that turns off into a street is slowed over a few metres. It follows the blocks and the quay and not the single outlying lots, so a lone
-building by the highway does not slow the car, and it is a pure function of the seed and the place, so the host's step
-and a joined machine's prediction agree. `FULL_SPEED` is the pavement's designed top speed, so beyond the town only the
-surface holds the car. `carEnv` (`sim/car/body.ts`) takes the mean of the four wheels' surfaces and holds the top speed to the
-lesser of that and the place's limit. A car over the limit is slowed by the drag over the top speed, never stopped.
+**Sideways** the car has two axles and a turn rate. Each axle's tyres push against their own sideways slip: gently while
+they grip, most at a slip of about 7 degrees (`PEAK_SLIP`, a tangent, reached later on loose ground by up to `PEAK_LOOSE`
+more), and less once they slide, down to `SLIDE_GRIP`, 0.85, of the most, at the rate `SLIDE_FADE`. A slide, once begun,
+is easier to keep than it was to start. The front tyres' slip is measured from where the steered wheels point, which is
+what turns the car; the two axles' pushes, ahead of and behind the car's centre of mass, turn its nose. The weight on
+each axle is the front's and rear's share at rest (`REAR_SHARE`, 0.45 on the rear) moved by what the tyres do along the
+heading, by `CG_HEIGHT` over the wheelbase: the pull moves it back, the brakes forward, and neither axle is left with
+less than `LOAD_LEAST` (0.15) of it. Each axle holds the car by its share of the weight times the grip of the ground
+under its own wheels, less what its tyres are already spending along the heading. From that one rule come the things a
+driver can do:
+
+- **The car pushes wide.** The rear holds `REAR_BIAS` (1.2) of what its weight alone gives it, so the front gives way
+  first. At full lock the car pushes wide with a slide under 6 degrees and is steady, with a circle of about 18 m at
+  10 m/s, 59 m at 20 and 111 m at 30 on pavement (25, 78 and 149 m on gravel).
+- **Braking has no anti-lock.** Braked as hard as it goes, the front wheels lock and keep `FRONT_LOCKED` (0.25) of their
+  sideways hold, so the car pushes nearly straight on with the wheel turned and turns again when the brake is eased; the
+  braked rear keeps at least `REAR_BRAKED` (0.6). Lifting off the throttle in a turn steps the tail out very little.
+- **The handbrake locks the rear.** The rear holds `HANDBRAKE_GRIP` (0.4) of its sideways grip. Pulled for 0.7 s at full
+  lock and then everything let go, on pavement, at 15 m/s the slide peaks at about 30 degrees and the car is straight a
+  second later; at 25 m/s it peaks at about 60 degrees and takes nearly 3 s; at 30 m/s it spins. On gravel and open
+  ground the same pull gives 15 to 30 degrees at any speed and is caught. Held for 1.5 s it spins the car on any ground.
+  The throw grows with speed; at 8 m/s the pull is a tight turn with hardly any slide.
+- **Power spins the rear.** With the pedal down a spinning rear keeps `SPIN_SIDE` (0.55) of its hold, and a driver without
+  `boost` spends no more than `NORMAL_USE` (0.5) of the rear's grip on the pull, so without the pedal the car only
+  pushes wide on every surface. With the pedal down at full lock from 15 m/s the car holds a slide of 12 to 18 degrees
+  on gravel; on open ground it grows to about 45 degrees in 3 s; on pavement a 155 hp engine cannot break the rear loose
+  except from a near standstill.
+- **Uneven ground pulls the car.** Ground that holds the right wheels back more than the left (`env.pull`: the rolling
+  resistance and the soft drag at the car's speed, wheel by wheel) turns the car toward the softer side while it moves.
+
+Under `CRAWL` (3 m/s) a tyre's slip is taken over that speed, so the car is steady at a walk and at rest; a car at rest
+along its heading, with under `REST_SLIP` sideways and `REST_YAW` of turn, is at rest altogether. The sideways motion is
+worked out in two steps a tick.
 
 ### What is under a wheel
 
@@ -614,6 +662,23 @@ ground polygon it is gravel on the dock end, the mill's site and the industrial 
 is open ground. A grid of 16 m cells over the streets, roads and polygons, made once per world seed, names what is near
 a place, so a lookup reads one cell.
 
+What a surface gives the car (`tuning.ts`), each a number to turn:
+
+| Surface | Grip, sideways (m/s^2) | Traction, along (m/s^2) | Rolling resistance (m/s^2) | Soft drag (per second) |
+|---|---|---|---|---|
+| paved | 7.6 | 7.8 | 0.15 | 0 |
+| gravel | 5.4 | 5.4 | 0.3 | 0.004 |
+| two wheel tracks | 4.9 | 4.9 | 0.5 | 0.037 |
+| open ground | 3.9 | 3.9 | 0.8 | 0.041 |
+
+`carEnv` (`sim/car/body.ts`) reads the surface under each of the four wheels. The grip is the mean of the two front
+wheels' and of the two rear wheels' (`front`, `rear`: each axle holds with the ground under its own wheels) and of all
+four; the traction, the rolling resistance and the soft drag are the means of the four, and the difference between the
+right wheels' resistance and the left's, at the car's speed, is the pull to one side. These, with the engine's pull and
+the air, and not a cap, set how fast the car goes off the road: it settles, without and with the pedal down, at 30 and 30
+m/s on gravel, about 21 and 26 on wheel tracks and about 15 and 19 on open ground. The wheels' surfaces also drive the
+tyre noise and what is drawn of the ground's roughness and of the wheels' marks.
+
 ### What stops the car
 
 The footprint is three circles of 0.92 m along the car's axis, at -1.58, 0 and +1.58 m (`sim/car/body.ts`). `driveCar`
@@ -622,7 +687,7 @@ town's buildings and props are pushed out of by `constrainCircle` (`sim/town/sol
 circle reaches and so meets what a circle wider than a walker's hull overlaps; the forest's boxes that stand as walls
 (its trees) are pushed out of as boxes, and the harbour's rails and the railroad's trestle guard rails hold the car as
 they hold a walker, each circle at its own radius (`constrainRails` and `constrainTrestle` take the hull's radius, which is
-the walker's by default), so the body stops at a rail and the outer wheels stay on the deck. A push moves the whole car and takes the part of its velocity that points into the wall. A box whose
+the walker's by default), so the body stops at a rail and the outer wheels stay on the deck. A push moves the whole car, takes the part of its velocity that points into the wall and halves its turn rate (`yaw`), so a car held against a wall is not left turning. A box whose
 top is no more than 0.35 m over the ground at the circle is driven over, and so is one that begins above the car's roof.
 
 Two rules undo the tick whole: a move that leaves a wheel deeper in water than `WADE` (0.3 m) and deeper than the
@@ -727,19 +792,21 @@ to stand, they stay seated.
 
 ### The wire
 
-`net.ts` is the game's `NetGame`, at wire version `WALK_PROTOCOL` 6. A snapshot is a header (the message type, the tick,
+`net.ts` is the game's `NetGame`, at wire version `WALK_PROTOCOL` 7. A snapshot is a header (the message type, the tick,
 the last input taken and the count of players, 10 bytes), the players (31 bytes each: the engine's id, place, velocity,
-look and grounded flag, then the ride: a car's id, a seat, a phase and its ticks, then the room: its id, a phase and its ticks, see "Walking into a building"), a count of cars and the cars (35
+look and grounded flag, then the ride: a car's id, a seat, a phase and its ticks, then the room: its id, a phase and its ticks, see "Walking into a building"), a count of cars and the cars (39
 bytes each, at these offsets: the id 0, the place 1 to 12, the heading as two 16-bit integers 13 to 16, the speed and the
-slip 17 to 20, the steer 21 to 22, the throttle 23 and the turn 24 as bytes, a flags byte for the handbrake and the lights
-25, the four seats 26 to 33, and the steps the car owes 34). Headings are made unit vectors again after they are read.
+slip 17 to 20, the steer 21 to 22, the throttle 23 and the turn 24 as bytes, a flags byte 25 (the handbrake in bit 0, the
+lights in bit 1, the gear in bits 2 and 3 and `boost` in bit 4), the four seats 26 to 33, the steps the car owes 34, the engine's
+revolutions in steps of 25 in one byte 35, the turn rate as a signed 16-bit integer scaled by 4,096 at 36 to 37, and the
+ticks left of a gear change 38). Headings are made unit vectors again after they are read.
 
 The host's snapshot is the truth the client is corrected to: `correct` sets the local player's ride and replaces every
 car of the predicted world with the snapshot's, and the client's replay of its unacknowledged commands then drives the
 car as the host did. A snapshot comes from another machine, so a read checks what it takes in (`decodeWalkSnapshot`):
 the length must be exact, a ride's phase must be one of the four, a rider must name a car and one of four seats, and no
-two riders may hold one seat, a car's heading must not be zero and the steps it owes must not pass `OWED_MAX`; a snapshot
-that fails throws. A rider whose car the snapshot does not hold is on foot. For
+two riders may hold one seat, a car's heading must not be zero, the steps it owes must not pass `OWED_MAX` and the ticks
+of its gear change must not pass `SHIFT_TICKS`; a snapshot that fails throws. A rider whose car the snapshot does not hold is on foot. For
 drawing, `blend` blends the cars between two snapshots (the place, and the heading made a unit vector again), and `view`
 gives the car the local player drives from the predicted world, every other car from the blended pair, and puts a
 passenger at their seat in the car as it is drawn.
@@ -757,7 +824,10 @@ wheel is sunk under it. The simulation's car is rigid, and the body that is draw
 (`bodySway.ts`): how the car's velocity changed since the last frame is the acceleration the body felt, whose part
 along the heading pitches it (the nose dips under the brake, 2.3 degrees at 9 m/s^2, and lifts under the engine) and
 whose part across rolls it (out of a turn, 4.3 degrees at the pavement's grip), and the rise and fall of the wheels'
-height carries it up and down after them, slower back up than down. The roll and the pitch are underdamped, so a car
+height carries it up and down after them, slower back up than down. Off the pavement the body is shaken as well, by a nod,
+a rock and a ride that come from where the car is (so the same stretch shakes it the same way, and a faster car is shaken
+quicker), as large as the surface is rough (`ROUGH`: none on pavement, 0.3 on gravel, 0.7 on wheel tracks, 1 on open
+ground) and the car is quick, up to 8 m/s. The roll and the pitch are underdamped, so a car
 that stops short nods once; a change of velocity too sudden to be the tyres' (over 22 m/s^2) is a hit, and throws the
 body toward what it struck. Only the body's meshes are moved: the wheels and the dark patch stay on the ground, and
 nothing the rules read changes. The car the local player drives is drawn `alpha` of the way between the last two ticks, as the
@@ -883,11 +953,52 @@ The HUD's lamp hint and its Pause button are Day Hike's, to the pixel (their rul
 
 ### The sound
 
-`carSound.ts` is the game's part of the engine's audio bus: an engine note (three gears over 0 to 30 m/s), tyre noise
+`carSound.ts` is the game's part of the engine's audio bus: an engine note whose pitch follows the simulated engine's
+revolutions (`car.rpm`, from 40 Hz at idle to 110 Hz at 5,000, where it stops rising) and whose loudness follows the
+throttle the driver gives (all of it with `boost`, `NORMAL_THROTTLE` of it without), tyre noise
 whose colour follows the surface under the car and which rises to its loudest and brightest as the car slides (5 m/s
 sideways), a thud when a car's speed over the ground falls hard in one tick, and a door when a
 player gets in or out, all synthesised, on the bus the page's mute, hush and muffle already reach. The nearest car
 within 80 m that has a driver or is moving is the one heard; a car with nobody at the wheel has tyres and no engine.
+
+### The gauges and the units
+
+While the local player drives, a panel stands at the foot of the screen (`gauges.ts` places it and points its needles,
+pure; `gaugesDraw.ts` paints it on a canvas that `hud.ts` makes, `setDrive`): a tachometer of the engine's revolutions to
+6,000 with a red zone from `RED_RPM`, a speedometer of the car's speed over the ground, and the gear selector with its
+letter lit (R in reverse, D going forward) and the gear's number. The dials' faces are painted once for each size and
+unit and kept; a frame lays the kept face down and draws the needles, which ease toward their targets. The panel is
+moved aside for the stick on the left and for the dash unit on the right, is smaller on a phone, and is put away in the
+cinematic view and when the player does not drive. The tachometer shows `car.rpm` and the speedometer the car's speed
+over the ground, so a wheel that spins shows in the first and not the second.
+
+The speedometer reads miles an hour on a dial to 85, with a mark at 55, or kilometres an hour on a dial to 140. Which is
+decided by the browser's languages (`game/units.ts`, `speedUnit`): a language names a region ("en-GB") or leaves it to
+be the likeliest one ("en" is the United States), and the regions whose road signs are in miles (the United States and
+its territories, the United Kingdom and those that follow it, Liberia, Myanmar and a few of the Caribbean and Pacific
+states) read miles; every other region, and a browser that names no language, reads kilometres. The simulation's own
+units do not change: it works in metres and seconds everywhere.
+
+### The touch driver's buttons
+
+A touch screen has neither Shift nor Space, and the stick's double tap is a handbrake no longer than a tap.
+`driveButtons.ts` puts two buttons by the right thumb while the local player drives on a touch screen: the pedal (64 px)
+and the handbrake (52 px). What they hold is read when the command is made (`side.ts`) and goes to the simulation as the
+bits the keys would set: the pedal as the sprint bit, the handbrake as the jump bit. They stand over the dash unit's
+place when the unit is up.
+
+### The wheels' marks
+
+The wheels leave marks on the ground off the road (`game/car/wheelMarks.ts`). They are drawn only: nothing of the
+simulation reads them, and nothing of them is on the wire. Every screen works them out for every car it draws, from the
+car's own record (where each wheel was and where it is now, the speed and slip, the controls and the gear), and stamps
+them into where the renderer keeps ground marks: a grid on the CPU that follows the eye, uploaded only where it changes.
+Two things are kept for each mark, how pressed the ground is and how torn. Only open ground and wheel tracks take a mark;
+pavement, gravel and the decks take none, so a street stays a street. The weight alone presses grass, from 0.45 at a
+crawl to 0.85 at 15 m/s and over; earth is torn by the driven wheels spinning (the pedal down, in first gear, under
+14 m/s), by the brakes hard on (over 3 m/s), by the handbrake's locked rear wheels and by any wheel going sideways in a
+slide (most at 5 m/s sideways). A wheel moved further than 4 m between two frames was put somewhere, not driven, and joins
+no mark to its last place. A car seen for the first time only has its wheels' places noted.
 
 ### The words and the command
 
@@ -905,15 +1016,24 @@ While the town's part lives, `globalThis.__portAshtonCar` (`carDebug.ts`) answer
 
 ### The car's limits
 
-- The top speed is held to 10 m/s in the town's streets by place (`speedLimitAt`), and to 30 m/s (`FULL_SPEED`, the
-  pavement's designed top speed) on the highway and past the town.
+- The car has been made to go 30 m/s everywhere (`FULL_SPEED`, the one limit), the town's streets included. Its handling
+  is tuned and measured by `client/test/car/step.test.ts` and `engine.test.ts`, but the town drawn at 30 m/s on its
+  streets has not been measured for frame rate on a phone.
 - The car that is simulated is rigid: on a curb it tilts and a wheel can hang in the air. The suspension is drawn
-  only (the body leans and rides over wheels that stay where the rigid car has them), and the wheels do not travel in
-  their arches.
-- The handling was tuned by its numbers at 10, 20 and 30 m/s (`client/test/car/step.test.ts` holds the shape: the small
-  slide at full lock, the handbrake's throw, the recovery), and driven only at the 10 m/s the cap allows.
+  only (the body leans, rides over wheels that stay where the rigid car has them and is shaken by rough ground), and the
+  wheels do not travel in their arches.
+- No hit turns the car: a wall met at a steep angle stops the car until it is steered or reversed, and the push at a
+  corner of the car changes its heading by nothing.
+- The model takes the footprint's centre as the centre of mass, and gives each axle its weight's share by the wheelbase
+  alone; the sedan's real mass is not placed.
+- The differential is open in life and is not modelled: the two driven wheels are taken as one, so a wheel on soft ground
+  does not spin alone; the car is pulled to the softer side by the ground's resistance only.
+- The wheels' marks are drawn only and each screen makes them from what it sees: a player who joins later sees the ground
+  without the marks that were made before, and a renderer made again (a window resized) clears them.
+- The drivetrain's and the tyres' numbers (the torque curve's shape, the shift points, the converter's stall speed, the braking distances, the
+  skidpad grip and the drag) are this game's estimates, checked only by the model reaching the real car's road test
+  (`docs/car/2026-11-27-driving-feel.md`).
 - The view's keys (C and V) are the keyboard's: a touch player has no look behind and no cinematic view.
-- A wall met at a steep angle stops the car until it is steered or reversed; no hit turns the car.
 - What a car knocks down, shoves or marks is drawn by each screen from what it sees: it is not in the world's state, so
   a player who joins later sees it as it was built, a walker is not stopped by a fallen sign or can (and is still
   stopped by a fallen cart, bench or mailbox, as by a standing one), and the car is slowed again by a thing it runs
@@ -983,7 +1103,7 @@ in `GOING_IN` and `GOING_OUT`, never the click, so the screen is black before th
 ### On the wire
 
 Three bytes more for each player after the ride: the room's id, the phase and its ticks (`MOVER_BYTES` is 31, `WALK_PROTOCOL`
-6). A read refuses a phase outside the four and a room's id that is 0 unless the phase is `OUTSIDE`. The host's word
+7). A read refuses a phase outside the four and a room's id that is 0 unless the phase is `OUTSIDE`. The host's word
 corrects the local player's `inside` as it does the ride. `view` leaves out of the frame every other player who is not where
 the local player is (the room's id for `INSIDE` and `GOING_OUT`, else the street), since a player in a room is 60 m up and
 must not be drawn to someone in the street, nor the reverse. The console's `goin bar`, `goin cafe`, `goin lodging` and
@@ -1123,7 +1243,7 @@ On foot the map is the screen of a round watch on the player's left wrist. The h
 
 ### The car's unit
 
-In a car there is no arm (the hands are on the wheel), and the switch shows the corner tile instead, as a navigation unit stuck to the dash. `minimap.ts` makes the unit's frame once (`div.capedash`, drawn entirely by CSS in `mapCss.ts`, with no lettering, logo or maker's name): a dark moulded bezel round the screen (8 px at the sides and top, 14 px at the bottom, softly rounded, a faint top highlight), the screen inset behind a 1 px dark lip and a thin inner shadow, a dim 3 px green power light and three small flush buttons on the bottom bezel, and a stalk and a foot behind it that reach 28 px under the screen, inside the page's 12 px margin (`cornerRect` puts the screen up to leave room). By night the bezel is nearly black. The rest and active levels dim the canvas alone (`canvas.active`), never the bezel or the mount. The unit slides up from the bottom edge when the switch comes on and back down over a quarter of a second when it goes off.
+In a car there is no arm (the hands are on the wheel), and the switch shows the corner tile instead, as a navigation unit stuck to the dash. `minimap.ts` makes the unit's frame once (`div.capedash`, drawn entirely by CSS in `mapCss.ts`, with no lettering, logo or maker's name): a dark moulded bezel round the screen (8 px at the sides and top, 14 px at the bottom, softly rounded, a faint top highlight), the screen inset behind a 1 px dark lip and a thin inner shadow, a dim 3 px green power light and three small flush buttons on the bottom bezel, and a stalk and a foot behind it that reach 28 px under the screen, inside the page's 12 px margin (`cornerRect` puts the screen up to leave room). By night the bezel is nearly black. The rest and active levels dim the canvas alone (`canvas.active`), never the bezel or the mount. The unit slides up from the bottom edge when the switch comes on and back down over a quarter of a second when it goes off. The driver's gauges ("The gauges and the units") stand beside it at the foot of the screen, moved aside by the unit's box while it is up.
 
 ### The phone
 

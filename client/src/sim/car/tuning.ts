@@ -2,7 +2,7 @@
  * Every number the car's motion and its riding are tuned by. The body's are the sedan's
  * (`vehicle.sedan_a` in `client/assets/models/vehicles.json`); the drivetrain's are a 1980 full-size American sedan's
  * (the Chevrolet Caprice with the 5.0 litre V8 and the three-speed automatic: `docs/car/2026-11-27-driving-feel.md`), so
- * the car reaches 60 mph in about 11 s with the pedal down and 17 s without; it stops from 30 m/s in about 50 m, and
+ * the car reaches 60 mph in about 11 s with the pedal down and 17 s without; it stops from 30 m/s in about 59 m, and
  * turns in a circle of about 4.3 m at a crawl.
  *
  * Simulation code: constants only.
