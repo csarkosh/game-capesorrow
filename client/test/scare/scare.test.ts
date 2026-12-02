@@ -450,3 +450,47 @@ describe("the game's picture when making its feed throws", () => {
     scare.dispose();
   });
 });
+
+describe("the recordable picture after the finish", () => {
+  it("draws the held black from the finish's last cue on, and sends every drawn frame to its stream, though the state does not change", () => {
+    const score = makeScore({ sections: [{ name: "finish", anchor: "sting", cues: [{ at: 0, states: [{ solid: true, clip: 0 }, { solid: true, clip: 1 }] }, { at: 2, states: [{ black: true }], held: true }] }], calm: [] });
+    let t = 0;
+    const { doc, made } = fakeDoc();
+    const { win } = fakeWin();
+    const game = new FakeEl("canvas");
+    game.width = 1280;
+    game.height = 720;
+    const frames = { count: 2, decoded: 2, width: 640, height: 360, failed: false, step: () => undefined, image: (i: number) => `img${i}`, dispose: () => undefined };
+    const feed = { image: () => "the game's frame", width: 1280, height: 720, dispose: () => undefined };
+    const scare = createScare({ url: "u", doc: doc as never, win: win as never, score: () => score, calm: () => false, game: game as never, now: () => t * 1000, frames: frames as never, makeFeed: () => feed as never });
+    scare.step(true);
+    scare.anchor("sting");
+    scare.picture(true);
+    const canvas = made.filter((e) => e.tag === "canvas").at(-1)!;
+    const ctx = canvas.getContext("2d")!;
+    const stream = canvas.streams[0]!;
+    for (let k = 1; k <= 40; k++) {
+      t = k / 30;
+      const before = ctx.calls.length;
+      const asked = stream.frames;
+      scare.step(true);
+      const drawn = ctx.calls.slice(before);
+      // Drawn each frame, and each frame sent to the stream.
+      expect(drawn.length, `${k}`).toBeGreaterThan(0);
+      expect(stream.frames, `${k}`).toBe(asked + 1);
+      if (k >= 2) {
+        // From the held black on: the last thing drawn over the whole canvas is black, with the clip drawn after it never.
+        const lastFill = drawn.map((c, i) => [c, i] as const).filter(([c]) => c[0] === "fillRect" && c[3] === 1280 && c[4] === 720).at(-1);
+        expect(lastFill, `${k}`).toBeDefined();
+        const fill = drawn.slice(0, lastFill![1]).filter((c) => c[0] === "fillStyle=").at(-1);
+        expect(fill?.[1], `${k}`).toBe("#000");
+        expect(drawn.slice(lastFill![1] + 1).some((c) => c[0] === "drawImage"), `${k}`).toBe(false);
+      }
+    }
+    scare.picture(false);
+    const asked = stream.frames;
+    scare.step(true);
+    expect(stream.frames).toBe(asked);
+    scare.dispose();
+  });
+});

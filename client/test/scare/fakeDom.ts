@@ -113,9 +113,16 @@ export class FakeEl {
     this.parent = null;
   }
   /** A canvas's stream, as `captureStream` makes it: its tracks stopped by the test's look. */
-  streams: { fps: number; stopped: boolean; getTracks(): { stop(): void }[] }[] = [];
-  captureStream(fps: number): { fps: number; stopped: boolean; getTracks(): { stop(): void }[] } {
-    const st = { fps, stopped: false, getTracks: () => [{ stop: () => void (st.stopped = true) }] };
+  streams: { fps: number; stopped: boolean; frames: number; getTracks(): { stop(): void }[]; getVideoTracks(): { requestFrame(): void }[] }[] = [];
+  captureStream(fps: number): { fps: number; stopped: boolean; frames: number; getTracks(): { stop(): void }[]; getVideoTracks(): { requestFrame(): void }[] } {
+    const st = {
+      fps,
+      stopped: false,
+      /** Frames asked of the stream (`requestFrame`). */
+      frames: 0,
+      getTracks: () => [{ stop: () => void (st.stopped = true) }],
+      getVideoTracks: () => [{ requestFrame: () => void (st.frames += st.stopped ? 0 : 1) }],
+    };
     this.streams.push(st);
     return st;
   }

@@ -2,7 +2,8 @@
  * A recordable picture of what the player sees, for a measuring machine (which records the game's canvas only, and so would hold nothing
  * of the scare's layers): a canvas off the page, the game's picture's size, and its stream (`captureStream`, 30 a second). Each frame it
  * is drawn (`draw`): the game's picture as its canvas's own stream gives it (`feed.ts`, a frame or so late; black until it has a frame),
- * then the scare's layers as they are shown, with the screen's own blends (`layers.ts`'s `composite`). A `drawImage` of a WebGPU canvas
+ * then the scare's layers as they are shown, with the screen's own blends (`layers.ts`'s `composite`), the held black after the finish
+ * as well, and each drawn frame sent to the stream (`requestFrame`) until it is stopped or the scare is let go. A `drawImage` of a WebGPU canvas
  * from the scene's frame reads black (its picture lasts only for the task that drew it), so the canvas itself is never drawn.
  *
  * Once a second it reads a few pixels of the game's picture as drawn (before the layers) and says whether any was lit (`lit`): so a
@@ -45,6 +46,7 @@ export function createScarePicture(
     return null;
   }
   const stream = capture.call(canvas, PICTURE_FPS);
+  const frame = (stream.getVideoTracks?.()[0] ?? null) as (MediaStreamTrack & { requestFrame?: () => void }) | null;
   let gone = false;
   let lit: boolean | null = null;
   let lookedAt = Number.NEGATIVE_INFINITY;
@@ -79,6 +81,9 @@ export function createScarePicture(
         lit = any;
       }
       layers.composite(ctx, w, h);
+      // Each drawn frame sent to the stream, the same as the last or not: a browser may send a canvas's frame only when it judges it
+      // changed, and a recording must never end on a frame (the mouth's last) the screen has left for the held black.
+      frame?.requestFrame?.();
     },
     dispose() {
       if (gone) return;
