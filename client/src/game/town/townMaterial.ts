@@ -536,11 +536,11 @@ export const ROOM_NIGHT_CODE = [
 /**
  * **No black holes in the road at night.** Oil, a patch of new asphalt, a puddle, a manhole's cover, a crack's seam and the dark under a car are darker marks laid on the roadway, each by day as dark as its cause makes
  * it (a soaked patch of the mud layer at 0.32 returns about a fortieth of what falls on it where the road returns a tenth). At night the road is lit by a faint moon and the lamps, and a mark a tenth of the road's own
- * brightness is a hole: nothing in the dark is that black but what is not there. So the flat ground's colour, in the dark, is lifted to `NIGHT_GROUND_FLOOR` in luminance (0.9 of the roadway's own mean, 0.125), by the
+ * brightness is a hole: nothing in the dark is that black but what is not there. So the flat ground's colour, in the dark, is lifted to `NIGHT_GROUND_FLOOR` in luminance (0.7 of the roadway's own mean, 0.125), on marks only (a vertex of a rank over the base: `tsWearV.w`, the depth rank of `RANK_CODE`: the roadway's own tiles are rank 0 and keep their dark, so the street does not go flat), by the
  * colour's own hue and by how dark it is (`material.townDay`, 1 by day: nothing changes then), with a limit on the gain so that a black is not given a hue it has not. Marks stay the darker for it, and no more than a
  * shade. The pure form is `nightGroundColour`.
  */
-export const NIGHT_GROUND_FLOOR = 0.115;
+export const NIGHT_GROUND_FLOOR = 0.09;
 export const NIGHT_GROUND_GAIN_MAX = 12;
 export function nightGroundColour(rgb: readonly [number, number, number], day: number): [number, number, number] {
   const lum = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
@@ -549,7 +549,7 @@ export function nightGroundColour(rgb: readonly [number, number, number], day: n
   const k = Math.min(floor / Math.max(lum, 0.002), NIGHT_GROUND_GAIN_MAX);
   return [rgb[0] * k, rgb[1] * k, rgb[2] * k];
 }
-const NIGHT_GROUND_CODE = `{let ngl=dot(baseColor,vec3<f32>(0.2126,0.7152,0.0722));let ngf=${f(NIGHT_GROUND_FLOOR)}*(1.0-material.townDay);if(ngl<ngf){baseColor=baseColor*min(ngf/max(ngl,0.002),${f(NIGHT_GROUND_GAIN_MAX)});}}`;
+const NIGHT_GROUND_CODE = `{let ngl=dot(baseColor,vec3<f32>(0.2126,0.7152,0.0722));let ngf=${f(NIGHT_GROUND_FLOOR)}*(1.0-material.townDay);if(tsWearV.w>0.5&&ngl<ngf){baseColor=baseColor*min(ngf/max(ngl,0.002),${f(NIGHT_GROUND_GAIN_MAX)});}}`;
 
 /** The WGSL at `CUSTOM_FRAGMENT_UPDATE_DIFFUSE`: the surface, as the header says. */
 export function townSurfaceCode(low: boolean, sign = false, ranked = false, set: LayerSet = TOWN_SET, night = set !== TOWN_SET): string {
