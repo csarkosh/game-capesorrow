@@ -16,7 +16,7 @@
  */
 import type { Building, BuildingUse, LandmarkRole, Material } from "../../sim/town/types.js";
 import { hash01, scaled, type MeshBuilder, type Rgb, type Vec3 } from "./meshBuilder.js";
-import { CASING_HEAD_OUT, pane, pickOf, wat, wbox, wquad, type WallRef } from "./buildingKit.js";
+import { CASING_HEAD_OUT, flightContacts, pane, pickOf, wat, wbox, wquad, type WallRef } from "./buildingKit.js";
 import { isClear, noteFace, standOff } from "./faceLedger.js";
 import { paintOff } from "./paint.js";
 import { agingOf } from "./buildingWear.js";
@@ -159,6 +159,8 @@ function housePart(i: PartsIn, full: boolean): void {
       const floor = i.frontFloorY;
       // The deck: boards on a skirt of boards, a step lower than the door's sill is high.
       wbox(out, front, s0, s1, Math.max(baseY, floor - 0.9), floor + 0.05, 0, pd, [0.3, 0.27, 0.22], [0.34, 0.26, 0.18], undefined, "wood");
+      // The dark where the deck meets the house and where it stands on the ground (`contactShade.ts`): a deck is a step as wide as the porch.
+      flightContacts(front, s0, s1, [{ top: floor + 0.05, reach: pd }], 0, (s, off) => i.g.heightAt(front.ax + front.tx * s + front.nx * off, front.az + front.tz * s + front.nz * off));
       const top = Math.min(i.wallTop - 0.3, floor + 2.5);
       const roof = pickOf(SIDINGS, b.id, 503);
       // The way in: a gap before the door, as near the door's station as the porch's posts leave room for. Steps come up to it, and nothing lies across it.
@@ -204,6 +206,9 @@ function housePart(i: PartsIn, full: boolean): void {
         const under = k === 0 ? Math.min(stepTop - each, footAt(pd), footAt(reach)) - 0.08 : stepTop - each;
         wbox(out, front, gs - gap - 0.05, gs + gap + 0.05, under, stepTop, pd, reach, [0.34, 0.25, 0.16], [0.4, 0.3, 0.2], false, "wood");
       }
+      // The dark where the steps meet each other, the deck's edge and the ground (`contactShade.ts`).
+      const flight = Array.from({ length: steps }, (_, k) => ({ top: floor + 0.05 - (steps - k) * (up / (steps + 1)), reach: pd + 0.3 * (steps - k) }));
+      if (steps > 0) flightContacts(front, gs - gap - 0.05, gs + gap + 0.05, flight, pd, (s, off) => i.g.heightAt(front.ax + front.tx * s + front.nx * off, front.az + front.tz * s + front.nz * off));
       // The roof of an old porch sags a few centimetres at one end, where the post has settled (a roll of the house's id).
       const sag = (hash01(b.id, 532) < 0.7 ? 0.02 + 0.04 * hash01(b.id, 533) : 0) * (b.era < 1920 ? 1.4 : 1);
       out.poly([wat(front, s0 - 0.15, top, 0), wat(front, s1 + 0.15, top - sag * 0.4, 0), wat(front, s1 + 0.15, top - 0.35 - sag, pd + 0.2), wat(front, s0 - 0.15, top - 0.35, pd + 0.2)], [front.nx * 0.5, 1, front.nz * 0.5], i.vacant ? [0.12, 0.11, 0.1] : [0.13, 0.12, 0.12], "shingle");
@@ -216,6 +221,7 @@ function housePart(i: PartsIn, full: boolean): void {
       const timber = hash01(b.id, 504) < 0.4;
       seamDoor = { s: sw, floorY: i.frontFloorY, half: 0.6, out: 0.3 * n + 0.1, porch: null };
       for (let k = 0; k < n; k++) wbox(out, front, sw - 0.6, sw + 0.6, k === 0 ? i.frontFloorY - n * (rise / n) - 0.02 : i.frontFloorY - (n - k) * (rise / n), i.frontFloorY - (n - k - 1) * (rise / n), 0, 0.3 * (n - k) + 0.1, timber ? [0.34, 0.25, 0.16] : CONCRETE, timber ? [0.4, 0.3, 0.2] : [0.45, 0.45, 0.43], undefined, timber ? "wood" : "concrete");
+      flightContacts(front, sw - 0.6, sw + 0.6, Array.from({ length: n }, (_, k) => ({ top: i.frontFloorY - (n - k - 1) * (rise / n), reach: 0.3 * (n - k) + 0.1 })), 0, (s, off) => i.g.heightAt(front.ax + front.tx * s + front.nx * off, front.az + front.tz * s + front.nz * off));
     }
   }
   // The foundation itself: a course of concrete standing out of the wall's foot, with its top, round every wall. It stops at the front door,
@@ -642,7 +648,11 @@ function kindParts(i: PartsIn, full: boolean, role: LandmarkRole | null): void {
         const s = w.length / 2;
         const top = i.frontFloorY + Math.min(3.4, i.wallTop - i.frontFloorY - 0.4);
         wbox(out, w, s - 2.0, s + 2.0, top, top + 0.3, 0, 1.6, [0.5, 0.48, 0.44], [0.55, 0.53, 0.5], true, "concrete", true);
-        for (const sg of [-1.7, 1.7]) wbox(out, w, s + sg - 0.15, s + sg + 0.15, i.frontFloorY, top, 1.3, 1.6, [0.52, 0.5, 0.46], [0.52, 0.5, 0.46], undefined, "concrete");
+        // Each column stands on the ground at its own foot, which on a slope is below the door's sill and lower at one column than the other.
+        for (const sg of [-1.7, 1.7]) {
+          const foot = Math.min(i.frontFloorY, ...[s + sg - 0.15, s + sg + 0.15].flatMap((t) => [1.3, 1.6].map((off) => i.g.heightAt(w.ax + w.tx * t + w.nx * off, w.az + w.tz * t + w.nz * off)))) - 0.1;
+          wbox(out, w, s + sg - 0.15, s + sg + 0.15, foot, top, 1.3, 1.6, [0.52, 0.5, 0.46], [0.52, 0.5, 0.46], undefined, "concrete");
+        }
       }
       break;
     case "warehouse":

@@ -8,7 +8,9 @@
  */
 import { withMat } from "../materials.js";
 import type { MeshBuilder, Rgb, Vec3 } from "../meshBuilder.js";
-import type { Surface } from "../townSurface.js";
+import type { Shade, Surface } from "../townSurface.js";
+import { footCode } from "../skyShade.js";
+import { contactRing } from "../contactShade.js";
 import type { Detail, TownGround } from "../townTypes.js";
 import type { Drop, Pole } from "../../../sim/town/types.js";
 import { P, mixC, post, rnd, tube, lbox, placeOn } from "./kit.js";
@@ -54,6 +56,11 @@ export function attachments(g: TownGround, p: Pole, next: Pole | null): Vec3[] {
   return [at(top - 0.4, -0.5), at(top + 0.1, 0), at(top - 0.4, 0.5), at(top - 1.5, 0.4), at(top - 2.4, -0.15)];
 }
 
+/** The dark on the ground round a pole's foot: from its own radius (a little inside the butt's), how far out it reaches, how deep it is at the pole. */
+const POLE_FOOT_RADIUS = 0.15;
+const POLE_FOOT_REACH = 0.8;
+const POLE_FOOT_DARK = 0.9;
+
 export function poleGeometry(g: TownGround, solid: Sink, p: Pole, next: Pole | null, detail: Detail): void {
   const m = solid(p.x, p.z);
   const wx = g.anchor.x + p.x;
@@ -62,7 +69,10 @@ export function poleGeometry(g: TownGround, solid: Sink, p: Pole, next: Pole | n
   const { tx, tz, nx, nz } = lineAxes(g, p, next);
   const wood = mixC(WOOD, [0.28, 0.25, 0.22], rnd(p.seed, 1) * 0.6);
   const sides = detail === "low" ? 4 : 5;
-  const surf = (a: Vec3, tan: Vec3): Surface => ({ layer: "planks_weathered", frame: { origin: a, u: [0, 1, 0], v: tan }, tint: [0.75 + rnd(p.seed, 2) * 0.2, 0.72, 0.68], wear: 0.12 + rnd(p.seed, 3) * 0.3, wearKind: "algae", wear2: 0.2, wearKind2: "grime" });
+  // The post is darker at its foot, where it stands in the ground (`skyShade.ts`), and the ground round it is (`contactShade.ts`).
+  const foot: Shade = { at: (q) => [footCode(q[1] - gh - 0.1), 0], cuts: [] };
+  contactRing([wx, gh + 0.1, wz], POLE_FOOT_RADIUS, POLE_FOOT_REACH, POLE_FOOT_DARK, (x, z) => g.heightAt(x, z));
+  const surf = (a: Vec3, tan: Vec3): Surface => ({ shade: foot, layer: "planks_weathered", frame: { origin: a, u: [0, 1, 0], v: tan }, tint: [0.75 + rnd(p.seed, 2) * 0.2, 0.72, 0.68], wear: 0.12 + rnd(p.seed, 3) * 0.3, wearKind: "algae", wear2: 0.2, wearKind2: "grime" });
   withMat("wood", () => post(m, [wx, gh, wz], p.height + 0.1, 0.19, 0.12, p.lx, p.lz, sides, wood, detail === "low" ? undefined : surf));
   const top = p.height;
   const at = (h: number, lat: number): [number, number] => {

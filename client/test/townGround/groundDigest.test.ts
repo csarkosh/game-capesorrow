@@ -37,6 +37,13 @@ import { streetChannelD, streetLiftD, streetLowerD, withStreets } from "../../sr
  * a few streets beside shops take the sidewalk-and-curb style (`wayOf`'s `shops`), the outskirts' lots changed (no gas station, motel, tavern or garage out there), and the cover and the
  * clearing follow the lots. `windows` did not move.
  *
+ * `WALL_RAMP` 0.35 to 0.9 m (`clearing.ts`: the grass round a yard's building thins over most of a metre toward its walls, a tunable of the
+ * clearing's and so of the level id) moved the `hooks:` and `town:` keys of all three worlds on purpose, and no other, as `VERGE_GEN` 2 did.
+ *
+ * `VERGE_GEN` 2 (nothing grows through what is laid over the ground: the decks, the quay's apron among them, the street ends' gravel and the
+ * junctions' pavement and corners, `clearing.ts`) moved the `hooks:` and `town:` keys of all three worlds on purpose, and no other: they fold the
+ * town's mask and the place's; the heights did not move.
+ *
  * The three `hooks:` keys moved on purpose (the verge, `verge.ts`): they fold the place's shore strip and its feature mask, and the
  * strip now also covers the town's unclaimed made ground and the highway's corridor, and the mask adds weeds and no trees there.
  * No other key moved: the ground's heights, the town's own mask and strip, and the cover are the same arithmetic.
@@ -203,12 +210,12 @@ function digests(): Record<string, string> {
 }
 
 const PINNED: Record<string, string> = {
-  "hooks:1": "96ce56177010075d/360000",
-  "hooks:20261121": "9f15253376d81c25/360000",
-  "hooks:6": "f21fc83a3d4c5699/360000",
-  "town:1": "001745e94d057d8a/1880000",
-  "town:20261121": "7cda9150f8f73821/1880000",
-  "town:6": "9efaefae6cd4008b/1880000",
+  "hooks:1": "309ebd0c8d5bcce0/360000",
+  "hooks:20261121": "cb01c821ebf20db3/360000",
+  "hooks:6": "a5d6c1568cc9c16e/360000",
+  "town:1": "8b889da193344f08/1880000",
+  "town:20261121": "57ea404c4d47975e/1880000",
+  "town:6": "7ac6f17ab93f1992/1880000",
   "walked:1": "024ca18204ceff3d/180000",
   "walked:20261121": "5a60a85c019dcbdc/180000",
   "walked:6": "fcfceb8e5906a4dc/180000",

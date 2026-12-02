@@ -313,6 +313,8 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
   let nudge: ((key: number, yaw: number, out: Nudge) => boolean) | null = null;
   let shield: ((key: number) => number) | null = null;
   const moved: Nudge = { dx: 0, dy: 0, dz: 0, yaw: 0, lx: 1, lz: 0, lean: 0, dive: -1, act: "dive", run: false };
+  // The people whose bodies were last written in the water (`Nudge.wy`): no dark is laid under them.
+  const wetNow = new Set<PlacedPerson>();
   /** A sitter's body is on the floor under the middle of the seat, raised by the seat's height less the one the clip was made for. */
   const seatLift = (person: Body, sitting: boolean): number => (person.seat === null || !sitting ? 0 : person.seat.top - (person.seat.family === "stool" ? STOOL_CLIP_SEAT : CHAIR_CLIP_SEAT));
   const loads = new AbortController();
@@ -474,9 +476,11 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
   const RUNS = 100;
   /** And a walker who stands (`Walking.still`): the clip of one who waits, in place of the walk. */
   const STILL = 101;
+  /** And one of the clips played once, held still where it is (one lying in the water): this and up. */
+  const HELD = 200;
   const playing = (model: SkinnedModel, off: boolean, n: Nudge): number => {
     if (!off) return 0;
-    if (n.dive >= 0) return model.clips.has(n.act) ? 1 + ACTS.indexOf(n.act) : 0;
+    if (n.dive >= 0) return model.clips.has(n.act) ? (n.held === true ? HELD : 1) + ACTS.indexOf(n.act) : 0;
     return n.run && model.clips.has("run") ? RUNS : 0;
   };
   /** Writes the floats of what a body plays now, for any but its own clip: a clip played once from `n.dive` seconds in at the speed the file stores it, or the run from its start, looped, at its own stride. */
@@ -493,7 +497,8 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
     }
     const clip = model.clips.get(n.act) as BakedClip;
     const stored = actStored(batch.id, n.act);
-    writeClipParams(model.clipParams, k, clip, Math.min(n.dive * stored, clip.seconds), stored, host.clock.seconds, false);
+    // (Held: at that moment of it, played at no speed.)
+    writeClipParams(model.clipParams, k, clip, Math.min(n.dive * stored, clip.seconds), plays >= HELD ? 0 : stored, host.clock.seconds, false);
   }
 
   function step(dt: number): void {
@@ -658,9 +663,13 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           const { person, at } = batch.people[i] as PlacedPerson;
           const off = nudge !== null && nudge(keyOf.get(batch.people[i] as PlacedPerson) as number, at.yaw, moved);
           if (!off && batch.nudged[i] === 0) continue;
-          // One outside who is moved stands on the ground where they now are, not at the height of the place they left.
+          // One outside who is moved stands on the ground where they now are, not at the height of the place they left; one in the water is where it holds them.
           if (off && host.groundAt !== undefined && (batch.people[i] as PlacedPerson).outdoor) moved.dy += groundMoved(host.groundAt, at.x, at.y, at.z, moved.dx, moved.dz);
           const y = at.y + seatLift(person, model.clips.has(person.activity));
+          const wet = off && moved.wy !== undefined && Number.isFinite(moved.wy);
+          if (wet) moved.dy = (moved.wy as number) - y;
+          if (wet) wetNow.add(batch.people[i] as PlacedPerson);
+          else wetNow.delete(batch.people[i] as PlacedPerson);
           if (off) writeNudged(model.matrices, k, at.x, y, at.z, at.yaw, person.scale, moved);
           else writeBodyMatrix(model.matrices, k, at.x, y, at.z, at.yaw, person.scale);
           widen(model.matrices, k, batch.wide[i] as number);
@@ -681,6 +690,8 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           host.shade?.write(batch.id, batch.shown.map((i, k) => {
             const placedHere = batch.people[i] as PlacedPerson;
             if (batch.nudged[i] === 0) return personShade(placedHere);
+            // (Nothing is dark under one in the water.)
+            if (wetNow.has(placedHere)) return { ...personShade(placedHere), strength: 0 };
             const sx = model.matrices[k * 16 + 12] as number;
             const sz = model.matrices[k * 16 + 14] as number;
             // (On the ground where they now are: a hop does not lift the dark under them.)
@@ -699,10 +710,12 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
         const slot = batch.shown.length + q;
         const off = nudge !== null && nudge(WALKER_KEY + w.id, at.yaw, moved);
         if (off && host.groundAt !== undefined) moved.dy += groundMoved(host.groundAt, at.x, at.y, at.z, moved.dx, moved.dz);
+        const wwet = off && moved.wy !== undefined && Number.isFinite(moved.wy);
+        if (wwet) moved.dy = (moved.wy as number) - at.y;
         if (off) writeNudged(model.matrices, slot, at.x, at.y, at.z, at.yaw, w.scale, moved);
         else writeBodyMatrix(model.matrices, slot, at.x, at.y, at.z, at.yaw, w.scale);
         widen(model.matrices, slot, batch.wwide[i] as number);
-        walkShade.push(personShade({ at: off ? { x: at.x + moved.dx, y: host.groundAt === undefined ? at.y : at.y + groundMoved(host.groundAt, at.x, at.y, at.z, moved.dx, moved.dz), z: at.z + moved.dz, yaw: at.yaw } : at, person: { seat: null, scale: w.scale } }));
+        if (!wwet) walkShade.push(personShade({ at: off ? { x: at.x + moved.dx, y: host.groundAt === undefined ? at.y : at.y + groundMoved(host.groundAt, at.x, at.y, at.z, moved.dx, moved.dz), z: at.z + moved.dz, yaw: at.yaw } : at, person: { seat: null, scale: w.scale } }));
         // A walker who dives plays the dive (and one knocked down the fall, one who runs the run), and walks again from where in their stride they were when it is over.
         // One held where they stand does not walk on the spot: they stand as one who waits, until they are moved or let go.
         const acts = playing(model, off, moved);

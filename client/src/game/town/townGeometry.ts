@@ -117,7 +117,7 @@ export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; 
   resetBoxes();
   resetBoards();
   streetGeometry(g, sinks.flat, sinks.solid, detail);
-  stairGeometry(g, sinks.solid);
+  stairGeometry(g, sinks.solid, detail === "low" ? undefined : sinks.shade);
   endsGeometry(g, sinks.flat, sinks.solid);
   groundGeometry(g, sinks.flat);
   yardGeometry(g, sinks.flat);

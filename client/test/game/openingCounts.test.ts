@@ -13,7 +13,7 @@ import { OPENING_WORDS } from "../../src/game/opening/openingWords.js";
  * it), the page's resource records as whole addresses, and the load list's names as the build writes them.
  */
 const ORIGIN = "https://fps-csarko--loading-rnwh186y.web.app";
-const SCOPE = `${ORIGIN}/portashton/`;
+const SCOPE = `${ORIGIN}/portashford/`;
 const FIR = "assets/tree.giant_fir-Csq2UXmx.glb";
 const BARK = "assets/bark.pine.2k-B4xZAe4n.ktx2";
 const GRASS = "assets/ground.grass-CJtIW2PD.webp";
@@ -64,7 +64,7 @@ describe("a first visit's download line, with the browser's and the worker's rea
     vi.stubEnv("PROD", true);
     const doc = installStandInDom();
     const sw = container();
-    const link = await registerGameWorker("/portashton/", { serviceWorker: sw.c as unknown as ServiceWorkerContainer });
+    const link = await registerGameWorker("/portashford/", { serviceWorker: sw.c as unknown as ServiceWorkerContainer });
     expect(link).not.toBeNull();
     // The page's records from the title page's load: the code fetched ahead.
     let observed: ((list: { getEntries(): unknown[] }) => void) | null = null;
@@ -84,7 +84,7 @@ describe("a first visit's download line, with the browser's and the worker's rea
       check: { manifest: Promise.resolve(LIST), link: Promise.resolve(link) },
       footage: null,
       stillOnly: false,
-      base: "/portashton/",
+      base: "/portashford/",
       page: `${SCOPE}?tier=high`,
       storage: null,
       resources,

@@ -8,7 +8,7 @@ import { COLD_LOOK, COLD_LOOKS } from "../src/game/coldOpen/coldGame.js";
 import { COLD_LOOK_NAMES, sayColdOpen } from "../src/game/coldOpen/coldOpenCommand.js";
 
 /**
- * Port Ashton's page definition and its own of the page, as far as they can be held without a
+ * Port Ashford's page definition and its own of the page, as far as they can be held without a
  * DOM: what the shell reads of the definition, and what the page side does before a title page is
  * up. The title page's decisions are in `game/landingModel.test.ts`.
  */
@@ -20,10 +20,10 @@ function fakeHost() {
   return { host: host as never, events };
 }
 
-describe("Port Ashton's identity", () => {
+describe("Port Ashford's identity", () => {
   it("is the game's name, the word for a session, a nameless player, its storage prefix and its desktop token", () => {
     // `storage` keeps the game's former name on purpose: saved settings are stored in the browser under it.
-    expect(PORTASHTON_IDENTITY).toEqual({ title: "There’s something haunting Port Ashton", name: "Port Ashton", session: "case", player: "Detective", storage: "capesorrow", desktop: "PortAshton" });
+    expect(PORTASHTON_IDENTITY).toEqual({ title: "There’s something haunting Port Ashford", name: "Port Ashford", session: "case", player: "Detective", storage: "capesorrow", desktop: "PortAshford" });
     expect(PORTASHTON_PAGE.identity).toBe(PORTASHTON_IDENTITY);
   });
 });
@@ -80,6 +80,23 @@ describe("the page side before a title page is up", () => {
     opening?.failed();
     expect(doc.body.querySelector("div.opening")).toBeNull();
     expect(side.carriesToGame()).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it("plays the street's drift in the opening of a session joined by its own address, with no title page up before it", () => {
+    const doc = installStandInDom();
+    vi.stubGlobal("navigator", { connection: { effectiveType: "4g", saveData: false } });
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    vi.stubGlobal("location", { href: "http://localhost:5174/game/abc", search: "" });
+    const side = createPortAshtonPage(fakeHost().host);
+    // Straight to a game's address: the shell asks for the session's opening, and no title page was ever shown.
+    const opening = side.openingFor(asHtml(doc.createElement("div")), true);
+    const overlay = doc.body.querySelector("div.opening");
+    const drift = overlay?.descendants().filter((c) => c.tagName === "VIDEO" && c.getAttribute("src") !== null) ?? [];
+    // The drift is fetched for it (the same file Play's opening plays), so the load is not watched over black.
+    expect(drift.length).toBeGreaterThan(0);
+    expect(drift[0]!.getAttribute("src")).toMatch(/opening\.drift.*\.mp4/);
+    opening?.failed();
     vi.unstubAllGlobals();
   });
 

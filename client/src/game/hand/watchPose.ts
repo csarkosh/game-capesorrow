@@ -28,11 +28,27 @@ export const WATCH_ROLL = -0.97;
 /** How far straight below the hold the arm is when lowered, metres: past the bottom of the view at every shape. */
 export const WATCH_DROP = 0.6;
 
+/**
+ * On a view taller than it is wide (a phone held upright), where the screen's middle stands across the view, measured from its left edge in view heights (the face is about a
+ * fifth of the height across, whatever the shape, so a share of a narrow width would put most of it past the left edge): `x` at `aspect` and narrower, rising to the wide framing's
+ * (`WATCH_SCREEN.x` of a square view's width, which is its height) at a square view, so that the two meet. At `x` the face stands whole in the bottom left corner, its left edge
+ * clear of the touch layer's lamp and map buttons (58 px from the edge) on a phone from 667 px tall up.
+ */
+export const WATCH_TALL = { x: 0.18, aspect: 0.5 } as const;
+
 /** The screen's middle at the hold for a view of this aspect, in the camera's frame. */
 export function watchHoldFor(aspect: number): { x: number; y: number; z: number } {
-  const a = Math.min(ASPECT_MAX, Math.max(ASPECT_MIN, aspect));
   const half = Math.tan(FOV / 2);
-  return { x: (2 * WATCH_SCREEN.x - 1) * half * a * WATCH_DEPTH, y: -(2 * WATCH_SCREEN.y - 1) * half * WATCH_DEPTH, z: WATCH_DEPTH };
+  const y = -(2 * WATCH_SCREEN.y - 1) * half * WATCH_DEPTH;
+  if (aspect < ASPECT_MIN) {
+    const a = Math.max(0.3, aspect);
+    const t = Math.min(1, Math.max(0, (a - WATCH_TALL.aspect) / (ASPECT_MIN - WATCH_TALL.aspect)));
+    // In view heights from the left edge, and from there to the camera's frame: the view's left edge is `-a * half * depth`.
+    const across = WATCH_TALL.x + (WATCH_SCREEN.x * ASPECT_MIN - WATCH_TALL.x) * t;
+    return { x: (2 * across - a) * half * WATCH_DEPTH, y, z: WATCH_DEPTH };
+  }
+  const a = Math.min(ASPECT_MAX, aspect);
+  return { x: (2 * WATCH_SCREEN.x - 1) * half * a * WATCH_DEPTH, y, z: WATCH_DEPTH };
 }
 
 export function watchLoweredFor(aspect: number): { x: number; y: number; z: number } {

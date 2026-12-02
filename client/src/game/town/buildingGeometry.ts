@@ -23,6 +23,7 @@ import { roofStyle, roofTint, wallStyle, wallTint } from "./buildingSurfaces.js"
 import { edgeFrame, groundFrame, wallFrame, type Cut, type Fx, type Shade, type Surface } from "./townSurface.js";
 import { SOFFIT_SHADE, flatShade, wallShade, type GroundLine, type RoofPlane } from "./skyShade.js";
 import { footShade } from "./footShade.js";
+import { withContact } from "./contactShade.js";
 import { cutWall, doorIn, pairedDoors, wallRef, wbox, wquad, type Hole, type WallRef } from "./buildingKit.js";
 import { withMat } from "./materials.js";
 import { FOOT, roofWear, wallWear, type WallWear } from "./buildingWear.js";
@@ -252,6 +253,11 @@ export function roofOver(b: Building, levels: BuildingLevels): RoofShape {
 
 export function buildingGeometry(g: TownGround, b: Building, role: LandmarkRole | null, sink: Sink, detail: Detail, extra?: BuildingExtras): void {
   const levels = buildingLevels(g, b);
+  // What meets what in the building (a step and its riser, a recessed entry's floor) is darkened on the cell's shade sheet (`contactShade.ts`).
+  withContact(extra?.shade?.(levels.f.cx, levels.f.cz), () => buildingDrawn(g, b, role, sink, detail, levels, extra));
+}
+
+function buildingDrawn(g: TownGround, b: Building, role: LandmarkRole | null, sink: Sink, detail: Detail, levels: BuildingLevels, extra?: BuildingExtras): void {
   const { f, onPiles, baseY, floorY, frontAt, sides, corner, xf, frontFloorY } = levels;
   const out = sink(f.cx, f.cz);
   const glass = extra === undefined ? out : extra.glass(f.cx, f.cz);
@@ -546,6 +552,13 @@ function brokenWall(out: MeshBuilder, w: Wall, baseY: number, floorY: number, H:
   }
 }
 
+/** Where a square column `half` metres to a side, centred at (x, z) on a wall's frame, starts: a hand under the lowest ground at its four corners, so it stands in the ground on a slope. */
+function columnFoot(g: TownGround, x: number, z: number, tx: number, tz: number, nx: number, nz: number, half: number): number {
+  let low = Infinity;
+  for (const a of [-half, half]) for (const o of [-half, half]) low = Math.min(low, g.heightAt(x + tx * a + nx * o, z + tz * a + nz * o));
+  return low - 0.1;
+}
+
 /** The one distinguishing touch of a landmark's building. */
 function landmarkTouch(
   g: TownGround, role: LandmarkRole | null, f: Frame, b: Building, out: MeshBuilder, walls: readonly Wall[], frontAt: number,
@@ -570,7 +583,8 @@ function landmarkTouch(
         for (const s of [-1.7, 1.7]) {
           const cx = px + tx * s + w.nx * 0.7;
           const cz = pz + tz * s + w.nz * 0.7;
-          out.box(cx, cz, floorY, tx, tz, 0.17, 0.17, slab - floorY, STONE_TRIM, STONE_TRIM);
+          const foot = columnFoot(g, cx, cz, tx, tz, w.nx, w.nz, 0.17);
+          out.box(cx, cz, foot, tx, tz, 0.17, 0.17, slab - foot, STONE_TRIM, STONE_TRIM);
         }
       } else {
         // A canopy 3.4 m long ending a metre past the door (or at the corner), carried on one column at its far end: a column at the door's side would stand in the doorway.
@@ -581,7 +595,10 @@ function landmarkTouch(
         const pz = w.az + tz * c + w.nz * 1.2;
         out.box(px, pz, slab, tx, tz, 1.7, 1.3, 0.35, STONE_TRIM, STONE_TRIM);
         const lc = door < c ? 1.45 : -1.45;
-        out.box(px + tx * lc + w.nx * 0.7, pz + tz * lc + w.nz * 0.7, floorY, tx, tz, 0.17, 0.17, slab - floorY, STONE_TRIM, STONE_TRIM);
+        const cx = px + tx * lc + w.nx * 0.7;
+        const cz = pz + tz * lc + w.nz * 0.7;
+        const foot = columnFoot(g, cx, cz, tx, tz, w.nx, w.nz, 0.17);
+        out.box(cx, cz, foot, tx, tz, 0.17, 0.17, slab - foot, STONE_TRIM, STONE_TRIM);
       }
       const bx = w.ax + tx * 0.8 + w.nx * 2.2;
       const bz = w.az + tz * 0.8 + w.nz * 2.2;
