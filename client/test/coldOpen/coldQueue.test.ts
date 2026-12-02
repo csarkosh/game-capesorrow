@@ -58,3 +58,16 @@ describe("the scene's render queue", () => {
     expect(queue.done()).toBe(true);
   });
 });
+
+describe("the scene's render queue: the scare's sounds", () => {
+  it("renders the swell's drone and the crackle with the tear, ahead of the lull, and the roar with the hit, ahead of the catch: three frames more", () => {
+    expect(at("scene:crackle")).toBe(at("scene:tear") + 1);
+    expect(at("scene:swell")).toBe(at("scene:tear") + 2);
+    expect(at("scene:swell")).toBeLessThan(at("scene:riser"));
+    expect(at("scene:roar")).toBe(at("scene:hit") + 1);
+    expect(at("scene:roar")).toBeLessThan(at("motif:catch"));
+    // The scene's own sounds: the walk's, six creaks, the breaths, the tear, the riser and the hit, and the three of the scare.
+    expect(names.filter((n) => n.startsWith("scene:")).length).toBe(15 + 3);
+    expect(COLD_RENDERS.length).toBe(15 + 3 + 7 + 1);
+  });
+});

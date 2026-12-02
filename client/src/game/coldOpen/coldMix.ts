@@ -5,6 +5,8 @@
  * `MOCK_LEVELS`); the owner tunes it by ear from a recording, which is changing numbers here, or live through the measuring hook's
  * `mix()` (`coldDebug.ts`), which sets them on the scene's own copy.
  */
+import { CATCH_STRIKE_MS } from "./coldCatch.js";
+import { DIRECTOR } from "./director.js";
 import type { MotifVariant } from "./motif.js";
 import { stepWeight } from "./sound/steps.js";
 
@@ -69,6 +71,35 @@ export const COLD_MIX = Object.freeze({
    * hit's loudest 45 ms).
    */
   tear: 0,
+
+  // ---- The scare's sound (`coldScore.ts` drives the crackle, the duck and the roar by frame; the swell is driven from the lull's clock).
+  /** How far into the lull the swell begins (s of play): the build's third burst, after two flickers heard as the lull's own thinned rain. */
+  swellFrom: 2,
+  /** How long the swell's drone takes to come in from silence at its start (s), so it begins with no edge. */
+  swellIn: 0.25,
+  /**
+   * The swell's drone (`sound/swell.ts`, its samples about -13.6 dBFS RMS) at its start and at the strike's end (dB): its peak about the
+   * riser's level (under the catch's top chord, which stays on top), its floor 20 dB under, the rise the build's "about 20 dB over the
+   * last seconds", steepest at the end (`swellLevel`).
+   */
+  swellFloor: -30,
+  swellPeak: -10,
+  /** The crackle on each glimpse (`sound/crackle.ts`), at the frame's level (rising through the build) times this: at level 1 about 4 dB under the tear at level 1 (RMS), so the tear stays the red frame's sound and the crackle its bright edge. */
+  crackle: 0,
+  /**
+   * The roar on the sting (`sound/roar.ts`, on the master beside the hit), at the finish's frame's level times this: 2 dB under its
+   * samples (about -16.7 dBFS RMS over its second, 2.3 dB under the hit's first 0.3 s and some 5 dB over the motif's catch chord), so the
+   * second of the finish is the scene's loudest. It is held there by the hit: the two together peak at about -0.4 dBFS 5 ms in (at
+   * 0 dB they would pass full scale), on the master, which no limiter guards (the engine's limiter is the world's alone).
+   */
+  roar: -2,
+  /** Under reduced motion the hit and the roar are this much less (dB), for the half second the still is held. */
+  calmDrop: -6,
+  /** How far the warnings' duck takes the scene's whole bus down (dB): "near nothing", a little under the 20 dB the finish's silence measured, since each hole is one frame. */
+  duck: -24,
+  /** The duck's edges, and the roar's cuts, 99 % there within this (s): no click, and no fade heard. */
+  duckEdge: 0.005,
+  roarEdge: 0.005,
 
   // ---- The motif, at the levels motifCues plays it (its variants unchanged): each its own level, as rendered. The motif is the
   // reference the rest is mixed under: these are cuts only (0 dB or less); the motif's player never raises a variant over its own level,
@@ -166,6 +197,38 @@ export function motifLevel(mix: ColdMix, variant: MotifVariant): number {
   return dbGain(mix[MOTIF_KEYS[variant]]);
 }
 
+/** The longest the lull runs before its catch (s), and the strike from the catch to the sting (s): the swell's whole span runs to their sum. */
+const LULL_LONGEST = DIRECTOR.catchWait;
+const STRIKE = CATCH_STRIKE_MS / 1000;
+
+/**
+ * The swell's level (a gain) at `t` seconds of play into the lull, the catch having come at `caught` seconds of it (null before).
+ *
+ * - Nothing before `swellFrom`; from there its level in dB rises from `swellFloor` along a square (steepest at the end) that would reach
+ *   `swellPeak` at the end of a full lull's strike (`catchWait` + the strike's 350 ms).
+ * - When the catch comes, the strike takes it the rest of the way to `swellPeak` in its 350 ms, along u(1 + u)/2 (steeper as it goes),
+ *   whenever the catch comes; one before `swellFrom` begins it there, and it is the
+ *   strike's rise alone. It holds at its peak until the sting cuts it.
+ * - It comes in from silence over `swellIn` from wherever it begins, so it starts with no edge.
+ */
+export function swellLevel(t: number, caught: number | null, mix: ColdMix): number {
+  const start = caught === null ? mix.swellFrom : Math.min(mix.swellFrom, caught);
+  if (!(t > start)) return 0;
+  const span = Math.max(LEAST_TIME, LULL_LONGEST + STRIKE - mix.swellFrom);
+  const lullDb = (x: number): number => {
+    const u = Math.min(1, Math.max(0, (x - mix.swellFrom) / span));
+    return mix.swellFloor + (mix.swellPeak - mix.swellFloor) * u * u;
+  };
+  let level: number;
+  if (caught === null) level = lullDb(t);
+  else {
+    const from = lullDb(caught);
+    const v = Math.min(1, Math.max(0, (t - caught) / STRIKE));
+    level = from + (mix.swellPeak - from) * ((v * (1 + v)) / 2);
+  }
+  return Math.min(1, (t - start) / mix.swellIn) * dbGain(level);
+}
+
 /** A time the frame loop divides by or schedules with is never under this (s). */
 const LEAST_TIME = 0.005;
 type Bound = readonly [number, number];
@@ -183,6 +246,8 @@ const BOUNDS: Readonly<Record<keyof ColdMix, Bound>> = {
   creakDarkHz: HZ, creakOpenHz: HZ, creakAfterOmen: TIME, creakCut: TIME,
   gutter: LEVEL, gutterNear: METRES, gutterGone: METRES,
   riser: LEVEL, hit: LEVEL, tear: LEVEL,
+  swellFrom: [0, 60], swellIn: TIME, swellFloor: LEVEL, swellPeak: LEVEL, crackle: LEVEL, roar: LEVEL, calmDrop: CUT_ONLY, duck: CUT_ONLY,
+  duckEdge: TIME, roarEdge: TIME,
   motifOmen: CUT_ONLY, motifA0: CUT_ONLY, motifA1: CUT_ONLY, motifA2: CUT_ONLY, motifA3: CUT_ONLY, motifA4: CUT_ONLY, motifCatch: CUT_ONLY, motifFall: CUT_ONLY,
   worldShare: [0.01, 1], worldLowpassHz: HZ,
   lullDrop: LEVEL, lullFade: TIME, cut: TIME, hold: TIME, fallAfter: TIME, fallFade: TIME,

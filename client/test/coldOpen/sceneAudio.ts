@@ -13,6 +13,8 @@ export type SceneNode = FakeNode & {
   pan: FakeParam;
   playbackRate: FakeParam;
   startedAt: number | null;
+  /** Where in its buffer a source was started (s). */
+  startOffset: number;
   stoppedAt: number | null;
   normalize: boolean;
   channelCount: number;
@@ -39,6 +41,7 @@ export class SceneContext extends FakeContext {
     n.pan = new FakeParam(this, 0);
     n.playbackRate = new FakeParam(this, 1);
     n.startedAt = null;
+    n.startOffset = 0;
     n.stoppedAt = null;
     n.normalize = true;
     n.channelCount = 2;
@@ -46,10 +49,11 @@ export class SceneContext extends FakeContext {
     n.stream = null;
     n.mediaStream = null;
     n.context = this;
-    n.start = (at?: number) => {
+    n.start = (at?: number, offset?: number) => {
       n.started++;
       this.starts++;
       n.startedAt = at ?? this.now;
+      n.startOffset = offset ?? 0;
     };
     n.stop = (at?: number) => {
       n.stopped++;

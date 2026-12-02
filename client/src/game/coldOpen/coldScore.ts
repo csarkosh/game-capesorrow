@@ -5,15 +5,18 @@
  * - **The build** (anchor `lull`, from the lull's start): single frames of the game's picture turned red, then glimpses of the creature
  *   screened over them (a position in the clip, its opacity and brightness), coming faster, longer and brighter, some torn, with the
  *   picture untouched between. Every red frame carries a tear (`sound/tear.ts`), its level rising from 0.3 at the lull's start to 1 at
- *   the build's last red frame (`tearLevel`). It runs to frame 107 (3.6 s); the lull is at most 4 s, and a catch that comes sooner cuts it
+ *   the build's last red frame (`tearLevel`), and each glimpse (a red frame with the clip) a crackle with it at the same level
+ *   (`sound/crackle.ts`). The swell under it is the scene's, driven from the lull's clock (`coldSound.ts`). It runs to frame 107 (3.6 s); the lull is at most 4 s, and a catch that comes sooner cuts it
  *   short with the finish.
  * - **The finish** (anchor `sting`, which the catch's strike gives 350 ms of warning of, so its frames from -10 are reached): three black
- *   frames with a tear each before the sting; then the clip drawn dark on bright white static, a frame of it screened on dim static;
+ *   frames with a tear each before the sting, each holding the scene's whole bus down (`duck` 0: as deep as the mix's duck goes); then the clip drawn dark on bright white static, a frame of it screened on dim static;
  *   black; the clip dark on static, cut up and shifted, a frame of it on black; mirrored and screened on dim static; the clip on black
  *   through the mouth's opening; and black held from frame 30, where the scene's own black takes over (the held black and the end are
- *   timed from there: `coldCatch.ts`).
+ *   timed from there: `coldCatch.ts`). The roar (`sound/roar.ts`, started with the hit) is held by a level on every frame of it (`gain`):
+ *   full, nothing on the black (5 to 10), full again on 11, a notch (`ROAR_NOTCH`) on the mirrored frames (18 to 20), full through the
+ *   mouth, and nothing from frame 30: a cut per state, so retiming the picture retimes the sound.
  * - **Calm** (reduced motion): nothing of the build, no static, no tear, no warning: on the sting one still of the clip on black for half
- *   a second, then black.
+ *   a second, then black; the roar at full for the still (the scene takes the calm variant's 6 dB off the hit and the roar), then nothing.
  *
  * The score in use (`coldScore`) is this one, or one a measuring tool has handed the hook (`setColdScore`, refused whole unless it is
  * sound for the scene: its anchors, its sounds, and a finish on the sting in both variants). It is read when a scare's first section
@@ -23,7 +26,11 @@ import { checkScore, makeScore, type ResolvedScore, type ScareScore, type ScareS
 
 /** The scene's anchors, as the side tells them (`coldSide.ts`), and its sounds (`coldSound.ts`'s table). */
 export const COLD_ANCHORS: readonly string[] = ["lull", "sting"];
-export const COLD_SOUNDS: readonly string[] = ["tear"];
+export const COLD_SOUNDS: readonly string[] = ["tear", "crackle"];
+/** The scene's held gains (`coldSound.ts`'s table): the roar's level. */
+export const COLD_GAINS: readonly string[] = ["roar"];
+/** The roar's level on the finish's mirrored frames (18 to 20): a notch, about 10 dB down, not a cut. */
+export const ROAR_NOTCH = 0.3;
 /** The section the catch waits on: the finish, on the sting. */
 export const COLD_FINISH = "finish";
 
@@ -35,22 +42,29 @@ function tearLevel(frame: number): number {
   return Math.round((0.3 + (0.7 * frame) / 105) * 100) / 100;
 }
 
-/** A run of the build from frame `from`: `R` the picture red (with its tear), `{}` the picture untouched; a red frame's other fields given. */
+/**
+ * A run of the build from frame `from`: `R` the picture red (with its tear), `{}` the picture untouched; a red frame's other fields given,
+ * and a glimpse (one with the clip) with a crackle beside its tear, at its level.
+ */
 function build(from: number, states: readonly (ScareState | "R" | "T")[]): { at: number; states: ScareState[] } {
   return {
     at: from,
     states: states.map((s, k) => {
       if (s === "T") return {};
       const red = s === "R" ? {} : s;
-      return { tint: COLD_RED, ...red, sound: { name: "tear", level: tearLevel(from + k) } };
+      const level = tearLevel(from + k);
+      const tear = { name: "tear", level };
+      return { tint: COLD_RED, ...red, sound: red.clip === undefined ? tear : [tear, { name: "crackle", level }] };
     }),
   };
 }
 
 const g = (opacity: number, clip: number, bright?: number, tear?: true): ScareState => ({ clip, opacity, ...(bright === undefined ? {} : { bright }), ...(tear === undefined ? {} : { tear }) });
 const TORN: ScareState = { tear: true };
-const BLACK: ScareState = { black: true };
-const WARN: ScareState = { black: true, sound: { name: "tear", level: 1 } };
+/** The roar held at a level for a frame. */
+const roar = (level: number): Pick<ScareState, "gain"> => ({ gain: { name: "roar", level } });
+const BLACK: ScareState = { black: true, ...roar(0) };
+const WARN: ScareState = { black: true, sound: { name: "tear", level: 1 }, duck: 0 };
 
 /** The 11 run's shifts, by frame of it (shares of the width and height: some tens of pixels of the 1280 frame). */
 const SHIFT: readonly (readonly [number, number])[] = [[0, 0], [0.025, 0], [0, 0], [0, 0], [-0.03, 0.02], [0, 0], [0.02, -0.015]];
@@ -78,18 +92,18 @@ export const COLD_SCORE: ScareScore = {
         { at: -3, states: [WARN] },
         {
           at: 0,
-          states: [0, 1, 2, 3, 4].map((k): ScareState => (k === 3 ? { static: 0.3, clip: 0.16, bright: 1.6 } : { static: 0.85, clip: 0.16, dark: true })),
+          states: [0, 1, 2, 3, 4].map((k): ScareState => (k === 3 ? { static: 0.3, clip: 0.16, bright: 1.6, ...roar(1) } : { static: 0.85, clip: 0.16, dark: true, ...roar(1) })),
         },
         { at: 5, states: Array.from({ length: 6 }, () => BLACK) },
         {
           at: 11,
           states: SHIFT.map(([dx, dy], k): ScareState => {
             const at = { clip: Math.round((0.5 + 0.02 * k) * 100) / 100, scale: 1.3, ...(dx === 0 ? {} : { dx }), ...(dy === 0 ? {} : { dy }) };
-            return k === 3 ? { solid: true, ...at, bright: 2 } : { static: 0.9, dark: true, ...at };
+            return k === 3 ? { solid: true, ...at, bright: 2, ...roar(1) } : { static: 0.9, dark: true, ...at, ...roar(1) };
           }),
         },
-        { at: 18, states: Array.from({ length: 3 }, (): ScareState => ({ static: 0.4, clip: 0.78, mirror: true, opacity: 0.7 })) },
-        { at: 21, states: [0.76, 0.76, 0.83, 0.83, 0.9, 0.9, 0.96, 1, 1].map((clip): ScareState => ({ solid: true, clip, scale: 1.15, bright: 1.6 })) },
+        { at: 18, states: Array.from({ length: 3 }, (): ScareState => ({ static: 0.4, clip: 0.78, mirror: true, opacity: 0.7, ...roar(ROAR_NOTCH) })) },
+        { at: 21, states: [0.76, 0.76, 0.83, 0.83, 0.9, 0.9, 0.96, 1, 1].map((clip): ScareState => ({ solid: true, clip, scale: 1.15, bright: 1.6, ...roar(1) })) },
         { at: 30, states: [BLACK], held: true },
       ],
     },
@@ -99,7 +113,7 @@ export const COLD_SCORE: ScareScore = {
       name: COLD_FINISH,
       anchor: "sting",
       cues: [
-        { at: 0, states: Array.from({ length: 15 }, (): ScareState => ({ solid: true, clip: 0.16 })) },
+        { at: 0, states: Array.from({ length: 15 }, (): ScareState => ({ solid: true, clip: 0.16, ...roar(1) })) },
         { at: 15, states: [BLACK], held: true },
       ],
     },
@@ -108,7 +122,7 @@ export const COLD_SCORE: ScareScore = {
 
 /** What is wrong with a score for this scene: the scare's checks with its anchors and sounds, and a finish on the sting in each variant. */
 export function checkColdScore(score: unknown): string[] {
-  const out = checkScore(score, { anchors: COLD_ANCHORS, sounds: COLD_SOUNDS });
+  const out = checkScore(score, { anchors: COLD_ANCHORS, sounds: COLD_SOUNDS, gains: COLD_GAINS });
   const s = score as Partial<ScareScore> | null;
   for (const variant of ["sections", "calm"] as const) {
     const list = s?.[variant];
@@ -119,7 +133,7 @@ export function checkColdScore(score: unknown): string[] {
   return out;
 }
 
-let inUse: ResolvedScore = makeScore(COLD_SCORE, { anchors: COLD_ANCHORS, sounds: COLD_SOUNDS });
+let inUse: ResolvedScore = makeScore(COLD_SCORE, { anchors: COLD_ANCHORS, sounds: COLD_SOUNDS, gains: COLD_GAINS });
 
 /** The score in use, resolved: read by the scare as its first section starts. */
 export function coldScore(): ResolvedScore {
@@ -129,6 +143,6 @@ export function coldScore(): ResolvedScore {
 /** Takes `score` where it is sound for the scene (read by the next scare's first section); its problems otherwise (and the score in use stays). */
 export function setColdScore(score: unknown): string[] {
   const problems = checkColdScore(score);
-  if (problems.length === 0) inUse = makeScore(score, { anchors: COLD_ANCHORS, sounds: COLD_SOUNDS });
+  if (problems.length === 0) inUse = makeScore(score, { anchors: COLD_ANCHORS, sounds: COLD_SOUNDS, gains: COLD_GAINS });
   return problems;
 }

@@ -4,8 +4,8 @@
  * - **Made as a cold open's session starts** (`makeColdScare`, handed uncalled by the page to the cold open's game, which hands it to each
  *   session's side, `coldSide.ts`, which calls it as it is made): its frames are fetched and decoded only then. Where the file does not
  *   ship nothing is made, and the catch is exactly the black it was without one.
- * - **What the side hands it**: the scene's table of sounds (the tear: `coldSound.ts`'s `coldTear`), its duck (`coldDuck`) and the game's
- *   canvas, whose picture is read through its own stream from the lull (the build's torn frames) to the sting, and while the measuring
+ * - **What the side hands it**: the scene's table of sounds (the tear and the crackle: `coldSound.ts`'s `coldTear` and `coldCrackle`), its
+ *   table of held gains (the roar's level: `coldRoar`), its duck (`coldDuck`) and the game's canvas, whose picture is read through its own stream from the lull (the build's torn frames) to the sting, and while the measuring
  *   hook's picture is asked for. It reads the score in use and whether the player prefers reduced motion as its first
  *   section starts (the lull, or the catch where there is no lull). Where the page cannot draw it (no 2D canvas) nothing is made either.
  * - **The catch's finish** (`catchFinish`): the sting expected as the catch begins (its warnings are frames before it), its anchor in the
@@ -22,6 +22,7 @@ export const FINISH = COLD_FINISH;
 /** What the scene hands its scare as its session starts. */
 export type ColdScareDeps = {
   sounds: Readonly<Record<string, (level: number) => void>>;
+  gains: Readonly<Record<string, (level: number) => void>>;
   duck(share: number): void;
   game: ScareDeps["game"];
 };
@@ -34,7 +35,7 @@ export const makeColdScare: ColdScareMaker = (deps) => {
   const url = catchClipUrl();
   if (url === null) return null;
   try {
-    return createScare({ url, doc: document, win: window, score: coldScore, calm: prefersReducedMotion, sounds: deps.sounds, duck: deps.duck, game: deps.game });
+    return createScare({ url, doc: document, win: window, score: coldScore, calm: prefersReducedMotion, sounds: deps.sounds, gains: deps.gains, duck: deps.duck, game: deps.game });
   } catch {
     return null;
   }

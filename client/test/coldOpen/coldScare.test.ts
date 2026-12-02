@@ -220,17 +220,29 @@ describe("the scene's sound: the tear and the duck", () => {
     expect(r.sources().length).toBe(n);
   });
 
-  it("holds the scene's own bus at a duck's share at once, gives it back whole, and leaves the sting's cut alone", () => {
+  it("holds the scene's whole bus (the bus's scene: its own sounds, the motif and the world) at a duck's share at once, gives it back whole, and leaves the sting's cut alone", () => {
     const r = rig();
     r.ctx.now = 2;
     r.api.coldDuck(0.3);
-    expect(r.out().gain.target(2)).toBe(0.3);
+    expect(r.scene.gain.target(2)).toBe(0.3);
     r.ctx.now = 2.1;
     r.api.coldDuck(1);
-    expect(r.out().gain.target(2.1)).toBe(1);
+    expect(r.scene.gain.target(2.1)).toBe(1);
+    // Its own bus is not held twice.
+    expect(r.out().gain.calls).toEqual([]);
     r.api.coldBeat({ kind: "sting" });
     r.api.coldDuck(0.5);
     expect(r.out().gain.target(5)).toBe(0);
+    expect(r.scene.gain.target(5)).toBe(1);
+  });
+
+  it("never holds the bus deeper than the mix's duck", () => {
+    const r = rig();
+    r.api.coldDuck(0);
+    expect(r.scene.gain.target()).toBe(dbGain(COLD_MIX.duck));
+    r.api.coldMix({ duck: -40 });
+    r.api.coldDuck(0);
+    expect(r.scene.gain.target()).toBeCloseTo(dbGain(-40), 12);
   });
 });
 
@@ -240,6 +252,7 @@ const hooks = () => ({ catchBegun: vi.fn(), end: vi.fn(), endBare: vi.fn(), part
 function fakeHost() {
   const live = { engaged: true };
   const sound: string[] = [];
+  const swells: string[] = [];
   const host = {
     base: { hour: 18, weather: TITLE_LOOK.weather },
     appliedHour: 18,
@@ -264,9 +277,12 @@ function fakeHost() {
       coldEnd: () => void sound.push("end"),
       coldTear: (l: number) => void (sound.includes("end") || sound.push(`tear ${l}`)),
       coldDuck: (s: number) => void (sound.includes("end") || sound.push(`duck ${s}`)),
+      coldCrackle: (l: number) => void (sound.includes("end") || sound.push(`crackle ${l}`)),
+      coldRoar: (l: number) => void (sound.includes("end") || sound.push(`roar ${l}`)),
+      coldSwell: () => void swells.push("swell"),
     },
   };
-  return { host, live, sound };
+  return { host, live, sound, swells };
 }
 
 function scripted(at: Record<number, Beat[]> = {}) {
@@ -303,7 +319,7 @@ function realScare(time: ReturnType<typeof handTime>, decoded = 52) {
     handed.push(d);
     const { doc } = fakeDoc();
     const { win } = fakeWin();
-    made = createScare({ url: "clip.mp4", doc: doc as never, win: win as never, score: coldScore, calm: () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true, sounds: d.sounds, duck: d.duck, game: d.game, now: time.now, later: time.later, frames: frames as never, layers: layers as never });
+    made = createScare({ url: "clip.mp4", doc: doc as never, win: win as never, score: coldScore, calm: () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true, sounds: d.sounds, gains: d.gains, duck: d.duck, game: d.game, now: time.now, later: time.later, frames: frames as never, layers: layers as never });
     return made;
   };
   return { maker, shown, disposed, handed, scare: () => made };
@@ -318,7 +334,7 @@ describe("the cold open's side with its scare", () => {
 
   /** A side whose director brings the lull at `lullAt` and the catch at `catchAt` (frames), on hand time, a frame a sixtieth of a second. */
   function sideWith(maker: ((d: ColdScareDeps) => Scare | null) | null, time: ReturnType<typeof handTime>, o: { lullAt?: number; catchAt?: number; h?: ReturnType<typeof hooks> } = {}) {
-    const { host, live, sound } = fakeHost();
+    const { host, live, sound, swells } = fakeHost();
     const beats: Record<number, Beat[]> = {};
     if (o.lullAt !== undefined) beats[o.lullAt] = [{ kind: "lull" }];
     beats[o.catchAt ?? 1] = [...(beats[o.catchAt ?? 1] ?? []), { kind: "catch", why: "turned", x: 5, z: 6 }];
@@ -336,7 +352,7 @@ describe("the cold open's side with its scare", () => {
       }
     };
     side.atRest();
-    return { side, frames, heard: s.heard, h, live, host, sound };
+    return { side, frames, heard: s.heard, h, live, host, sound, swells };
   }
 
   it("makes the scare as its session starts, handing it the scene's sounds, its duck and the game's canvas", () => {
@@ -344,10 +360,13 @@ describe("the cold open's side with its scare", () => {
     const r = realScare(time);
     const s = sideWith(r.maker, time);
     expect(r.handed.length).toBe(1);
-    expect(Object.keys(r.handed[0]!.sounds)).toEqual(["tear"]);
+    expect(Object.keys(r.handed[0]!.sounds)).toEqual(["tear", "crackle"]);
+    expect(Object.keys(r.handed[0]!.gains)).toEqual(["roar"]);
     r.handed[0]!.sounds.tear!(0.5);
+    r.handed[0]!.sounds.crackle!(0.4);
+    r.handed[0]!.gains.roar!(1);
     r.handed[0]!.duck(0.25);
-    expect(s.sound).toEqual(["tear 0.5", "duck 0.25"]);
+    expect(s.sound).toEqual(["tear 0.5", "crackle 0.4", "roar 1", "duck 0.25"]);
     expect(r.handed[0]!.game).toBe(s.host.canvas);
     s.side.dispose();
   });
@@ -411,6 +430,28 @@ describe("the cold open's side with its scare", () => {
       expect(r.scare()!.readout().section).toBe("finish");
     }
     s.side.dispose();
+  });
+
+  it("asks for the swell at the lull where the scare plays its full variant, and says the sting is calm where it plays its calm one", () => {
+    for (const calm of [false, true]) {
+      vi.stubGlobal("matchMedia", () => ({ matches: calm }));
+      const time = handTime();
+      const r = realScare(time);
+      const s = sideWith(r.maker, time, { lullAt: 2, catchAt: 60 });
+      s.frames(3);
+      expect(s.swells, `${calm}`).toEqual(calm ? [] : ["swell"]);
+      while (!s.heard.some((b) => b.kind === "sting")) s.frames(1);
+      expect(s.heard.at(-1), `${calm}`).toEqual(calm ? { kind: "sting", finish: true, calm: true } : { kind: "sting", finish: true });
+      // The roar held at full on the finish's first frame.
+      expect(s.sound, `${calm}`).toContain("roar 1");
+      s.side.dispose();
+    }
+    // No scare, no swell.
+    const time = handTime();
+    const none = sideWith(() => null, time, { lullAt: 2, catchAt: 60 });
+    none.frames(3);
+    expect(none.swells).toEqual([]);
+    none.side.dispose();
   });
 
   it("holds the finish on Escape: the frame stays and the end waits for play", () => {

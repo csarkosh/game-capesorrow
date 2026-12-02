@@ -13,9 +13,11 @@
  *     breath frightened ┴─ breath ─┐                           ├─ out ─ the bus's scene (volume, mute, fadeWorld)
  *     gutter ─ level ─ mono ─ pan ─┴─ loops (held in pause) ───┤
  *     creak ─ low-pass ─ level ─ mono ─ pan ───────────────────┤
+ *     swell ─ level (from the lull's clock) ─ loops ──────────────┤
  *     riser ─ level ───────────────────────────────────────────┤
- *     tear ─ level (the scare's state's, times the mix's) ──────┘
+ *     tear, crackle ─ level (the scare's state's, times the mix's) ┘
  *     hit ─ level ─ the bus's master (volume, mute; not the scene's gain, which the cut to black takes away)
+ *     roar ─ level (the finish's state's) ─ hold (pause) ─ the bus's master
  *
  * - **Steps** from the player's own movement (`coldStride.ts`), dry and close on the scene's bus (each foot's render is already a little
  *   to its side), and through the street's echo: a convolver of the instrument's impulse response, unnormalised, fed by a mono send.
@@ -31,9 +33,19 @@
  *   over `lullFade`, and closes the echo's send over the same; the scene's end opens the world fully.
  * - **The catch**: the riser started so that it ends on the strike's cut (`CATCH_STRIKE_MS`). **The sting**: the hit at once, on the master,
  *   and everything else of the scene's cut within `cut` (the side takes the world out with it: `fadeWorld`).
- * - **The scare** (`coldScare.ts`): its table of sounds is this sound's `coldTear`, the tear (`sound/tear.ts`) at a state's level times
- *   the mix's `tear`, on the scene's own bus, as its frame comes (none after the sting); its `duck` is `coldDuck`, the scene's own bus
- *   held at a share at once and given back whole (never after the sting, whose cut takes the bus away).
+ * - **The scare** (`coldScare.ts`) plays its sound here, by its score's states and the scene's beats:
+ *   - its sounds: `coldTear` (the tear, `sound/tear.ts`) and `coldCrackle` (`sound/crackle.ts`), each at a state's level times the mix's,
+ *     on the scene's own bus, as its frame comes (none after the sting);
+ *   - its duck, `coldDuck`: the bus's whole scene (the scene's own bus, the motif and the world) held at a share, never deeper than the
+ *     mix's `duck`, its edges eased over `duckEdge`, and given back whole (never after the sting, whose cut takes the bus away); a sound
+ *     asked for on a held frame starts once the edge is down, so it is under the hole from its first sample;
+ *   - **the swell** (`coldSwell`, asked for at the lull where the scare plays its full variant): its drone (`sound/swell.ts`) looped
+ *     under the loops' hold from the lull, its level `swellLevel` from the lull's clock (seconds played) and the catch, eased a frame at
+ *     a time; cut with the rest on the sting;
+ *   - **the roar** (`sound/roar.ts`): started with the hit where the finish plays, on the master; its level is the finish's state's
+ *     (`coldRoar`, the scare's held gain: full, nothing, a notch, nothing from frame 30) times the mix's, each cut eased over
+ *     `roarEdge`; under reduced motion it and the hit are `calmDrop` less. In a pause it is held within 100 ms and started again, with
+ *     play, where it was, as the picture's clock is.
  * - **Paused** (the controls let go), nothing is triggered and the loops are held down within 100 ms; under the opening's cover too.
  *
  * Per frame (`coldFrame`) it does a handful of arithmetic and allocates nothing; the graph is built once.
@@ -42,7 +54,7 @@ import { WORLD_OPEN_HZ, type SoundGame, type SoundHost } from "@csarkosh/engine/
 import type { InsideRoom } from "../../sim/inside/rooms.js";
 import { CATCH_STRIKE_MS } from "./coldCatch.js";
 import type { ColdBeat } from "./coldCues.js";
-import { COLD_MIX, bearingPan, creakCutoff, creakDb, dbGain, gutterLevel, setMix, type ColdMix } from "./coldMix.js";
+import { COLD_MIX, bearingPan, creakCutoff, creakDb, dbGain, gutterLevel, setMix, swellLevel, type ColdMix } from "./coldMix.js";
 import { DIRECTOR } from "./director.js";
 import { createStride, type StepCue } from "./coldStride.js";
 import { renderBreath } from "./sound/breath.js";
@@ -52,12 +64,15 @@ import { streetEchoIR } from "./sound/echo.js";
 import { renderGutter } from "./sound/gutter.js";
 import { RISER_LENGTH, renderHit, renderRiser } from "./sound/sting.js";
 import { renderTear } from "./sound/tear.js";
+import { renderCrackle } from "./sound/crackle.js";
+import { renderRoar } from "./sound/roar.js";
+import { renderSwell } from "./sound/swell.js";
 import { STEP_VARIANTS, renderStep, stepWeight, type Foot } from "./sound/steps.js";
 
 /** What renders the scene's buffers, one job at a time: in the order the render queue runs them (`coldQueue.ts`). */
 export const COLD_JOBS = [
   "echo", "stepsWalk", "stepsSprint", "breathSettled", "gutter", "creak0", "breathFrightened",
-  "creak1", "creak2", "creak3", "creak4", "creak5", "tear", "riser", "hit",
+  "creak1", "creak2", "creak3", "creak4", "creak5", "tear", "crackle", "swell", "riser", "hit", "roar",
 ] as const;
 export type ColdJob = (typeof COLD_JOBS)[number];
 
@@ -95,8 +110,14 @@ export type ColdSoundApi = {
   coldEnd(): void;
   /** The tear once, at `level` (0 to 1) of the mix's: nothing where it is not rendered, or after the sting. */
   coldTear(level: number): void;
-  /** The scene's own bus held at `share` (1: whole), at once; nothing after the sting. */
+  /** The scene's whole bus held at `share` (1: whole; never deeper than the mix's duck), eased over its edge; nothing after the sting. */
   coldDuck(share: number): void;
+  /** The crackle once, at `level` (0 to 1) of the mix's: nothing where it is not rendered, or after the sting. */
+  coldCrackle(level: number): void;
+  /** The swell from now, the lull's start: where the scare plays its full variant. Nothing where it is not rendered, or after the sting. */
+  coldSwell(): void;
+  /** The roar's level, `level` (0 to 1) of the mix's, held from now: the finish's state's. */
+  coldRoar(level: number): void;
 };
 
 /** The scene's sound where a bus wears it, else null (a bus that is not the game's, or a stand-in). */
@@ -186,6 +207,12 @@ function bufferOf(ctx: BaseAudioContext, s: Stereo): AudioBuffer {
 
 /** The time constant a per-frame level, pan or filter follows by (s): smooth across frames, quick to the ear. */
 const FOLLOW = 0.05;
+/** The swell's level follows its law by this (s): a frame's step smoothed, and the strike's last rise not lagged. */
+const SWELL_EASE = 0.02;
+/** Time constants in an edge that is to be 99 % there by its end. */
+const EDGE_TAUS = 4.6;
+/** A held roar's source is stopped this many of the hold's time constants after its hold starts down (it is under 1 % by then). */
+const HOLD_OUT = 5;
 /** The breath's sprint lift and pace follow the speed by this (s). */
 const BREATH_EASE = 0.3;
 /** How many steps are kept to be cut on the sting: a step is under 0.15 s and come four a second. */
@@ -204,6 +231,9 @@ type Graph = {
   frightened: GainNode;
   gutter: GainNode;
   gutterPan: StereoPannerNode;
+  /** The roar's level (the finish's state's) and its hold (the pause's), on the master. */
+  roarLevel: GainNode;
+  roarHold: GainNode;
 };
 
 type Creak = { src: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode; mono: GainNode; pan: StereoPannerNode; x: number; z: number; trim: number };
@@ -224,12 +254,26 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
   let riserBuf: AudioBuffer | null = null;
   let hitBuf: AudioBuffer | null = null;
   let tearBuf: AudioBuffer | null = null;
+  let crackleBuf: AudioBuffer | null = null;
+  let swellBuf: AudioBuffer | null = null;
+  let roarBuf: AudioBuffer | null = null;
   // What plays.
   const loopSources: AudioBufferSourceNode[] = [];
   let gutterSrc: AudioBufferSourceNode | null = null;
   let gutterAt: { x: number; z: number } | null = null;
   let creak: Creak | null = null;
   let riserSrc: AudioBufferSourceNode | null = null;
+  /** The swell: its source and level, its clock (s of play since the lull) and the catch's time on it. */
+  let swell: { src: AudioBufferSourceNode; gain: GainNode; t: number; caught: number | null } | null = null;
+  /**
+   * The roar: its source while it sounds (none while held in a pause), where in its buffer that source was started and when, and where it
+   * was held. `asked` is the finish's level, `trim` the calm variant's.
+   */
+  let roar: { src: AudioBufferSourceNode | null; offset: number; at: number; held: boolean } | null = null;
+  let roarAsked = 0;
+  let roarTrim = 1;
+  /** The share the duck holds the bus at (1: whole). */
+  let ducked = 1;
   const ring: { src: AudioBufferSourceNode | null; ends: number }[] = Array.from({ length: STEP_RING }, () => ({ src: null, ends: 0 }));
   let ringAt = 0;
   // The scene's state.
@@ -245,8 +289,8 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
   let omenIn: number | null = null;
   let omenX = 0, omenZ = 0;
   /** The last value written to each per-frame parameter, so a frame writes only what changed. */
-  const last = new Float64Array(9).fill(Number.NaN);
-  const S_SETTLED = 0, S_FRIGHT = 1, S_BREATH = 2, S_RATE = 3, S_GUTTER = 4, S_GUTTER_PAN = 5, S_CREAK = 6, S_CREAK_HZ = 7, S_CREAK_PAN = 8;
+  const last = new Float64Array(10).fill(Number.NaN);
+  const S_SETTLED = 0, S_FRIGHT = 1, S_BREATH = 2, S_RATE = 3, S_GUTTER = 4, S_GUTTER_PAN = 5, S_CREAK = 6, S_CREAK_HZ = 7, S_CREAK_PAN = 8, S_SWELL = 9;
 
   /** Writes a per-frame parameter only when it has moved more than `step` since it was last written. */
   const follow = (slot: number, p: AudioParam, v: number, now: number, tau: number, step = 1e-5): void => {
@@ -286,8 +330,10 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     const gutterPan = ctx.createStereoPanner();
     gutterPan.connect(loops);
     const gutter = gain(0, mono(ctx, gutterPan));
+    const roarHold = gain(1, h.master);
+    const roarLevel = gain(0, roarHold);
     unhookResume = resumeOnGesture(ctx);
-    return { out, loops, steps: stepsBus, send, convolver, echo, breath, settled, frightened, gutter, gutterPan };
+    return { out, loops, steps: stepsBus, send, convolver, echo, breath, settled, frightened, gutter, gutterPan, roarLevel, roarHold };
   };
 
   const loopOn = (buffer: AudioBuffer, to: AudioNode): AudioBufferSourceNode => {
@@ -342,6 +388,15 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
       case "tear":
         tearBuf = bufferOf(ctx, renderTear(rate));
         return;
+      case "crackle":
+        crackleBuf = bufferOf(ctx, renderCrackle(rate));
+        return;
+      case "swell":
+        swellBuf = bufferOf(ctx, renderSwell(rate));
+        return;
+      case "roar":
+        roarBuf = bufferOf(ctx, renderRoar(rate));
+        return;
       default: {
         const i = Number(job.slice(5));
         const rung = CREAK_RUNGS[i] as { variant: number; at: number };
@@ -370,6 +425,12 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         return hitBuf !== null;
       case "tear":
         return tearBuf !== null;
+      case "crackle":
+        return crackleBuf !== null;
+      case "swell":
+        return swellBuf !== null;
+      case "roar":
+        return roarBuf !== null;
       default:
         return creaks[Number(job.slice(5))] !== null;
     }
@@ -487,7 +548,72 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
       riserSrc.stop(at);
       riserSrc = null;
     }
+    if (swell !== null) {
+      swell.src.stop(at);
+      swell = null;
+    }
   };
+
+  /** The roar's level as the finish asks it, times the mix's and the calm variant's, eased over the mix's edge. */
+  const writeRoar = (now: number): void => {
+    if (g === null) return;
+    g.roarLevel.gain.setTargetAtTime(roarAsked * dbGain(mix.roar) * roarTrim, now, mix.roarEdge / EDGE_TAUS);
+  };
+  /** The roar's samples from `offset` (s) on, now, under its hold. */
+  const sounding = (r: NonNullable<typeof roar>, offset: number, now: number): void => {
+    const ctx = (host as SoundHost).ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = roarBuf;
+    src.connect((g as Graph).roarLevel);
+    src.onended = () => src.disconnect();
+    src.start(now, offset);
+    r.src = src;
+    r.offset = offset;
+    r.at = now;
+  };
+  /** The roar held (a pause), or sounding again from where it was held (play), within the loops' hold time. */
+  const holdRoar = (playing: boolean, now: number): void => {
+    const r = roar;
+    if (r === null || g === null || roarBuf === null) return;
+    if (!playing && !r.held) {
+      r.held = true;
+      if (r.src !== null) {
+        r.offset += now - r.at;
+        g.roarHold.gain.setTargetAtTime(0, now, mix.hold);
+        r.src.stop(now + HOLD_OUT * mix.hold);
+        r.src = null;
+      }
+    } else if (playing && r.held) {
+      r.held = false;
+      if (r.offset < roarBuf.length / roarBuf.sampleRate) {
+        g.roarHold.gain.setTargetAtTime(1, now, mix.hold);
+        sounding(r, r.offset, now);
+      } else roar = null;
+    }
+  };
+  /** The roar stopped by a way out: its hold down over its edge, its source after it. */
+  const stopRoar = (now: number): void => {
+    const r = roar;
+    roar = null;
+    if (r === null || g === null) return;
+    g.roarHold.gain.cancelScheduledValues(now);
+    g.roarHold.gain.setTargetAtTime(0, now, mix.roarEdge / EDGE_TAUS);
+    r.src?.stop(now + 2 * mix.roarEdge);
+  };
+  /** The bus's whole scene, which the duck holds: the engine's gain beside the world. */
+  const sceneGain = (h: SoundHost): AudioParam | null => {
+    const node = h.scene as Partial<GainNode>;
+    return node.gain ?? null;
+  };
+  const duckTo = (share: number, now: number): void => {
+    const p = host === null ? null : sceneGain(host);
+    ducked = share;
+    if (p === null) return;
+    p.cancelScheduledValues(now);
+    p.setTargetAtTime(Math.max(share, dbGain(mix.duck)), now, mix.duckEdge / EDGE_TAUS);
+  };
+  /** When a one-shot of the scene's own bus starts: now, or once a duck's edge is down where one holds the bus. */
+  const startOf = (now: number): number => (ducked < 1 ? now + mix.duckEdge : now);
 
   const forget = (): void => {
     echoIR = null;
@@ -498,6 +624,9 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     riserBuf = null;
     hitBuf = null;
     tearBuf = null;
+    crackleBuf = null;
+    swellBuf = null;
+    roarBuf = null;
   };
 
   return {
@@ -507,7 +636,12 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         if (wanted) g = build(h);
       },
       disposed() {
-        if (g !== null && host !== null) stopAll(host.ctx.currentTime);
+        if (g !== null && host !== null) {
+          const now = host.ctx.currentTime;
+          stopAll(now);
+          stopRoar(now);
+          if (ducked < 1 && !ended) duckTo(1, now);
+        }
         unhookResume();
         unhookResume = () => undefined;
         forget();
@@ -532,8 +666,10 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         startGutter();
       },
       coldFrame(feed) {
-        if (g === null || host === null || ended) return;
+        if (g === null || host === null) return;
         const now = host.ctx.currentTime;
+        holdRoar(feed.playing, now);
+        if (ended) return;
         if (feed.playing !== held) {
           held = feed.playing;
           g.loops.gain.setTargetAtTime(held ? 1 : 0, now, mix.hold);
@@ -565,6 +701,11 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
           }
         }
         if (creak !== null) placeCreak(creak, now, false);
+        // The swell: its level from the lull's clock, which runs only while the scene is played.
+        if (swell !== null) {
+          if (feed.playing) swell.t += feed.dt;
+          follow(S_SWELL, swell.gain.gain, swellLevel(swell.t, swell.caught, mix), now, SWELL_EASE);
+        }
         if (gutterAt !== null) {
           const dx = gutterAt.x - px;
           const dz = gutterAt.z - pz;
@@ -608,6 +749,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
             return;
           }
           case "catch":
+            if (swell !== null) swell.caught ??= swell.t;
             if (riserBuf !== null) riserSrc = oneShot(riserBuf, dbGain(mix.riser), g.out, now + Math.max(0, CATCH_STRIKE_MS / 1000 - RISER_LENGTH));
             return;
           case "sting": {
@@ -618,7 +760,16 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
             out.setValueAtTime(out.value, now);
             out.linearRampToValueAtTime(0, now + mix.cut);
             stopAll(now + mix.cut);
-            if (hitBuf !== null) oneShot(hitBuf, dbGain(mix.hit), host.master, now);
+            const calm = beat.finish === true && beat.calm === true;
+            // The roar, where the finish plays, at its state's level (already asked by the finish's first frame), less under calm;
+            // held from its start where the scene is paused.
+            if (beat.finish === true && roarBuf !== null) {
+              roarTrim = calm ? dbGain(mix.calmDrop) : 1;
+              writeRoar(now);
+              roar = { src: null, offset: 0, at: now, held: !held };
+              if (held) sounding(roar, 0, now);
+            }
+            if (hitBuf !== null) oneShot(hitBuf, dbGain(mix.hit + (calm ? mix.calmDrop : 0)), host.master, now);
             return;
           }
         }
@@ -630,8 +781,9 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
             const now = host.ctx.currentTime;
             g.steps.gain.setTargetAtTime(dbGain(mix.steps), now, FOLLOW / 2);
             g.echo.gain.setTargetAtTime(dbGain(mix.echo), now, FOLLOW / 2);
-            // The per-frame levels are written again on the next frame.
+            // The per-frame levels are written again on the next frame; the roar's now.
             last.fill(Number.NaN);
+            writeRoar(now);
           }
         }
         return { ...mix };
@@ -639,19 +791,46 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
       coldMaster: () => host?.master ?? null,
       coldTear(level) {
         if (g === null || host === null || ended || tearBuf === null) return;
-        oneShot(tearBuf, level * dbGain(mix.tear), g.out, host.ctx.currentTime);
+        oneShot(tearBuf, level * dbGain(mix.tear), g.out, startOf(host.ctx.currentTime));
+      },
+      coldCrackle(level) {
+        if (g === null || host === null || ended || crackleBuf === null) return;
+        oneShot(crackleBuf, level * dbGain(mix.crackle), g.out, startOf(host.ctx.currentTime));
       },
       coldDuck(share) {
         if (g === null || host === null || ended) return;
-        const now = host.ctx.currentTime;
-        const p = g.out.gain;
-        p.cancelScheduledValues(now);
-        p.setValueAtTime(share, now);
+        duckTo(share, host.ctx.currentTime);
+      },
+      coldSwell() {
+        if (g === null || host === null || ended || swellBuf === null || swell !== null) return;
+        const ctx = host.ctx;
+        const gain = ctx.createGain();
+        gain.gain.value = 0;
+        gain.connect(g.loops);
+        const src = ctx.createBufferSource();
+        src.buffer = swellBuf;
+        src.loop = true;
+        src.connect(gain);
+        src.onended = () => {
+          src.disconnect();
+          gain.disconnect();
+        };
+        src.start();
+        swell = { src, gain, t: 0, caught: null };
+        last[S_SWELL] = 0;
+      },
+      coldRoar(level) {
+        if (g === null || host === null) return;
+        roarAsked = level;
+        writeRoar(host.ctx.currentTime);
       },
       coldEnd() {
         if (g === null || host === null) return;
+        const now = host.ctx.currentTime;
         if (!Number.isNaN(worldShare)) host.muffle(WORLD_OPEN_HZ, 1);
-        if (!ended) stopAll(host.ctx.currentTime);
+        if (ducked < 1 && !ended) duckTo(1, now);
+        if (!ended) stopAll(now);
+        stopRoar(now);
         ended = true;
       },
     },

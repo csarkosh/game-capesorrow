@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { COLD_ANCHORS, COLD_RED, COLD_SCORE, COLD_SOUNDS, checkColdScore, coldScore, setColdScore } from "../../src/game/coldOpen/coldScore.js";
+import { COLD_ANCHORS, COLD_GAINS, COLD_RED, COLD_SCORE, COLD_SOUNDS, ROAR_NOTCH, checkColdScore, coldScore, setColdScore } from "../../src/game/coldOpen/coldScore.js";
 import { SCARE_FPS, type ScareLook, type ScarePart } from "../../src/game/scare/score.js";
 
 /** The cold open's scare: the build over the lull and the finish on the sting, frame by frame, as the tables have them. */
@@ -40,7 +40,8 @@ const at = (p: ScarePart, f: number): ScareLook | null => (f >= p.end ? p.held :
 describe("the cold open's score", () => {
   it("is sound, names only the scene's anchors and sounds, and is the score in use", () => {
     expect(COLD_ANCHORS).toEqual(["lull", "sting"]);
-    expect(COLD_SOUNDS).toEqual(["tear"]);
+    expect(COLD_SOUNDS).toEqual(["tear", "crackle"]);
+    expect(COLD_GAINS).toEqual(["roar"]);
     expect(checkColdScore(COLD_SCORE)).toEqual([]);
     expect(coldScore().score).toEqual(COLD_SCORE);
     expect(coldScore().full.map((p) => [p.name, p.anchor])).toEqual([["build", "lull"], ["finish", "sting"]]);
@@ -174,5 +175,58 @@ describe("the cold open's score", () => {
     const good = { sections: [{ name: "finish", anchor: "sting", cues: [{ at: 0, states: [{ black: true }], held: true }] }], calm: [{ name: "finish", anchor: "sting", cues: [{ at: 0, states: [{ black: true }], held: true }] }] };
     expect(setColdScore(good)).toEqual([]);
     expect(coldScore().score).toEqual(good);
+  });
+});
+
+describe("the cold open's score: its sound", () => {
+  it("crackles on the build's glimpses only (its red frames with the clip), at the frame's tear's level, with the tear", () => {
+    const build = part(coldScore().full, "build");
+    let glimpses = 0;
+    for (let f = 0; f < build.end; f++) {
+      const l = at(build, f);
+      if (l === null) continue;
+      const names = l.sounds.map((s) => s.name);
+      if (l.clip >= 0) {
+        glimpses++;
+        expect(names, `frame ${f}`).toEqual(["tear", "crackle"]);
+        expect(l.sounds[1]!.level, `frame ${f}`).toBe(l.sounds[0]!.level);
+      } else expect(names, `frame ${f}`).not.toContain("crackle");
+      expect([l.gain, l.duck], `frame ${f}`).toEqual([null, -1]);
+    }
+    expect(glimpses).toBe(12);
+    for (const p of [...coldScore().full, ...coldScore().calm]) {
+      for (const l of [...p.looks, p.held]) if (l !== null && p.name === "finish") expect(l.sounds.map((s) => s.name)).not.toContain("crackle");
+    }
+  });
+
+  it("ducks the scene's whole bus to the mix's depth on the three black warnings, and on nothing else", () => {
+    const finish = part(coldScore().full, "finish");
+    for (const f of [-10, -6, -3]) expect(at(finish, f)!.duck, `${f}`).toBe(0);
+    for (let f = -2; f <= 31; f++) expect(at(finish, f)?.duck ?? -1, `${f}`).toBe(-1);
+    for (const l of coldScore().calm[0]!.looks) expect(l?.duck ?? -1).toBe(-1);
+  });
+
+  it("holds the roar at full on the finish's frames, nothing on its black, a notch on the mirrored frames, and nothing from frame 30", () => {
+    const finish = part(coldScore().full, "finish");
+    const want = (f: number): number => (f < 0 ? -1 : f < 5 ? 1 : f < 11 ? 0 : f < 18 ? 1 : f < 21 ? ROAR_NOTCH : f < 30 ? 1 : 0);
+    for (let f = -10; f <= 40; f++) {
+      const l = at(finish, f);
+      const level = l === null || l.gain === null ? -1 : l.gainLevel;
+      if (f < 0) expect(l?.gain ?? null, `${f}`).toBeNull();
+      else {
+        expect(l!.gain, `${f}`).toBe("roar");
+        expect(level, `${f}`).toBe(want(f));
+      }
+    }
+    expect(ROAR_NOTCH).toBeGreaterThan(0.1);
+    expect(ROAR_NOTCH).toBeLessThan(0.5);
+    // Calm: the roar at full (the scene takes its 6 dB off) for the still's half second, then nothing.
+    const calm = coldScore().calm[0]!;
+    for (let f = 0; f < 15; f++) expect([at(calm, f)!.gain, at(calm, f)!.gainLevel], `${f}`).toEqual(["roar", 1]);
+    expect([calm.held!.gain, calm.held!.gainLevel]).toEqual(["roar", 0]);
+  });
+
+  it("refuses a score whose gain the scene does not hold", () => {
+    expect(checkColdScore({ ...COLD_SCORE, calm: [{ name: "finish", anchor: "sting", cues: [{ at: 0, states: [{ black: true, gain: { name: "hum", level: 1 } }], held: true }] }] }).join()).toMatch(/hum/);
   });
 });

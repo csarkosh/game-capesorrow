@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { COLD_MIX, bearingPan, creakCutoff, creakDb, dbGain, gutterLevel, setMix, strideOf, type ColdMix } from "../../src/game/coldOpen/coldMix.js";
+import { CATCH_STRIKE_MS } from "../../src/game/coldOpen/coldCatch.js";
+import { COLD_MIX, bearingPan, creakCutoff, creakDb, dbGain, gutterLevel, setMix, strideOf, swellLevel, type ColdMix } from "../../src/game/coldOpen/coldMix.js";
+import { DIRECTOR } from "../../src/game/coldOpen/director.js";
 import { createStride, type StepCue } from "../../src/game/coldOpen/coldStride.js";
 import { STEP_VARIANTS } from "../../src/game/coldOpen/sound/steps.js";
 
@@ -168,5 +170,67 @@ describe("the steps from the player's own stride", () => {
     const stride = createStride();
     stride.step(1 / 60, 0, 0, true, true, COLD_MIX);
     expect(stride.step(1 / 60, 0, 300, true, true, COLD_MIX)).toBeNull();
+  });
+});
+
+describe("the scare's numbers in the mix", () => {
+  it("names every level and time of the scare's sound, held within sane bounds", () => {
+    for (const key of ["swellFrom", "swellIn", "swellFloor", "swellPeak", "crackle", "tear", "roar", "calmDrop", "duck", "duckEdge", "roarEdge"] as const) expect(Number.isFinite(COLD_MIX[key]), key).toBe(true);
+    // The swell rises about 20 dB from its floor to its peak; the duck is near nothing; the calm variant 6 dB less.
+    expect(COLD_MIX.swellPeak - COLD_MIX.swellFloor).toBeGreaterThanOrEqual(18);
+    expect(COLD_MIX.swellPeak - COLD_MIX.swellFloor).toBeLessThanOrEqual(22);
+    expect(COLD_MIX.swellFrom).toBe(2);
+    expect(COLD_MIX.duck).toBeLessThanOrEqual(-20);
+    expect(COLD_MIX.calmDrop).toBe(-6);
+    // Each edge within 5 ms.
+    expect(COLD_MIX.duckEdge).toBeLessThanOrEqual(0.005);
+    expect(COLD_MIX.roarEdge).toBeLessThanOrEqual(0.005);
+    const live: ColdMix = { ...COLD_MIX };
+    setMix(live, { duck: 20, duckEdge: 0, roarEdge: -1, swellIn: 0, swellFrom: -3, calmDrop: 12 });
+    expect(live.duck).toBeLessThanOrEqual(0);
+    expect(live.calmDrop).toBeLessThanOrEqual(0);
+    for (const key of ["duckEdge", "roarEdge", "swellIn"] as const) expect(live[key], key).toBeGreaterThan(0);
+    expect(live.swellFrom).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("the swell's level, from the lull's clock", () => {
+  const peak = dbGain(COLD_MIX.swellPeak);
+  const strike = CATCH_STRIKE_MS / 1000;
+  /** The level each millisecond from 0 to `to` seconds of the lull, the catch at `caught`. */
+  const curve = (to: number, caught: number | null): number[] => Array.from({ length: Math.round(to * 1000) + 1 }, (_, i) => swellLevel(i / 1000, caught !== null && i / 1000 >= caught ? caught : null, COLD_MIX));
+
+  it("is nothing over the lull's first two seconds (its first two flickers), and rises from the third burst", () => {
+    for (const t of [0, 0.5, 1, 1.99]) expect(swellLevel(t, null, COLD_MIX), `${t}`).toBe(0);
+    expect(swellLevel(2, null, COLD_MIX)).toBe(0);
+    expect(swellLevel(2 + COLD_MIX.swellIn, null, COLD_MIX)).toBeCloseTo(dbGain(COLD_MIX.swellFloor), 2);
+  });
+
+  it("over a full lull rises about 20 dB to the strike's end, steepest at the end, and never a click", () => {
+    const lull = DIRECTOR.catchWait;
+    const c = curve(lull + strike, lull);
+    expect(c.at(-1)!).toBeCloseTo(peak, 9);
+    // Rising all the way.
+    for (let i = 2001; i < c.length; i++) expect(c[i]!, `${i} ms`).toBeGreaterThanOrEqual(c[i - 1]!);
+    // Steeper in dB each half second from its floor on, and steepest in the strike's last tenth.
+    const dbAt = (ms: number): number => 20 * Math.log10(c[ms]!);
+    const slopes = [2250, 2750, 3250, 3750].map((ms) => dbAt(ms + 250) - dbAt(ms));
+    for (let k = 1; k < slopes.length; k++) expect(slopes[k]!).toBeGreaterThan(slopes[k - 1]!);
+    expect((dbAt(c.length - 1) - dbAt(c.length - 101)) * 10).toBeGreaterThan(slopes.at(-1)! * 4);
+    expect(dbAt(c.length - 1) - dbAt(2000 + Math.round(COLD_MIX.swellIn * 1000))).toBeGreaterThan(18);
+    // No step of a millisecond moves it by more than 1 % of its peak: no click.
+    for (let i = 1; i < c.length; i++) expect(Math.abs(c[i]! - c[i - 1]!), `${i} ms`).toBeLessThan(0.01 * peak);
+  });
+
+  it("takes the rest of the way in the strike when the catch comes early, and is the strike's rise alone before two seconds", () => {
+    for (const caught of [3, 2.4, 1.2, 0.3]) {
+      const c = curve(caught + strike, caught);
+      expect(c.at(-1)!, `${caught}`).toBeCloseTo(peak, 9);
+      for (let i = 1; i < c.length; i++) expect(Math.abs(c[i]! - c[i - 1]!), `${caught}: ${i} ms`).toBeLessThan(0.01 * peak);
+      // Nothing before the catch where it comes before the swell would have begun.
+      if (caught < COLD_MIX.swellFrom) expect(swellLevel(caught, null, COLD_MIX)).toBe(0);
+    }
+    // Held at its peak after the strike, until the sting cuts it.
+    expect(swellLevel(5, 3, COLD_MIX)).toBeCloseTo(peak, 9);
   });
 });

@@ -16,10 +16,11 @@
  *   (`coldQueue.ts`: the scene's sounds, the motif's variants and the fall, what is needed first first), so that playing one costs
  *   nothing; nothing runs before the bus is unlocked.
  * - **The scare** (`coldScare.ts`, where the clip ships: `scene.scare`, called as the side is made, so its frames are decoded while the
- *   scene is young) is handed the scene's sounds (the tear), its duck and the game's canvas; it is told the lull as it begins (the
- *   build), and each frame whether the scene is played (its clock stands still in pause, the layers keep their frame); the catch tells
- *   it the sting ahead and as it comes (the finish), and times its end from the finish's; it is let go as the session goes by any road,
- *   and at once where the scene ends for a party; the sting's beat says whether the finish plays, and its end is heard as the `black` beat
+ *   scene is young) is handed the scene's sounds (the tear and the crackle), its held gain (the roar's level), its duck and the game's
+ *   canvas; it is told the lull as it begins (the build, and the swell under it where it plays its full variant), and each frame
+ *   whether the scene is played (its clock stands still in pause, the layers keep their frame); the catch tells it the sting ahead and
+ *   as it comes (the finish), and times its end from the finish's; it is let go as the session goes by any road, and at once where the
+ *   scene ends for a party; the sting's beat says whether the finish plays (and whether calm), and its end is heard as the `black` beat
  *   (the fall is started on it).
  * - **A party** is never played in: on the first frame played once a lobby is there (an Invite from the pause screen; the host is shown the
  *   link while paused, so the end waits for play to resume) the scene ends with no catch, so the flag is not written.
@@ -148,7 +149,8 @@ export function createColdOpenSide(
   /** The session's scare, where the clip ships. */
   const scare =
     scene.scare?.({
-      sounds: { tear: (level) => sound?.coldTear(level) },
+      sounds: { tear: (level) => sound?.coldTear(level), crackle: (level) => sound?.coldCrackle(level) },
+      gains: { roar: (level) => sound?.coldRoar(level) },
       duck: (share) => sound?.coldDuck(share),
       game: host.canvas,
     }) ?? null;
@@ -173,7 +175,7 @@ export function createColdOpenSide(
     hold: () => host.input.setSuppressed(true),
     dark: () => host.hud.setDark(true),
     finish: scare === null ? null : catchFinish(scare),
-    sting: (finish) => hear(finish ? { kind: "sting", finish: true } : { kind: "sting" }),
+    sting: (finish) => hear(finish ? { kind: "sting", finish: true, ...(scare?.calm === true ? { calm: true } : {}) } : { kind: "sting" }),
     black: () => hear({ kind: "black" }),
     later,
     end: () => hooks.end(),
@@ -254,7 +256,11 @@ export function createColdOpenSide(
         eye = view.eye;
         const beats = director.step({ dt: frameDt, playing: host.input.engaged, x: self.pos.x, z: self.pos.z, yaw: self.yaw, view });
         for (const beat of beats) {
-          if (beat.kind === "lull") scare?.anchor("lull");
+          if (beat.kind === "lull") {
+            scare?.anchor("lull");
+            // The swell under the build, where the scare plays its full variant (read as the build starts).
+            if (scare?.calm === false) sound?.coldSwell();
+          }
           hear(beat);
           if (beat.kind === "catch") caught.begin();
         }
