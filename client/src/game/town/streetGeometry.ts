@@ -217,7 +217,7 @@ export function roadwayLook(p: PS, pv: Paving, ix: number, key: number): Over & 
   return { layer, tint, frame, dirt, wear };
 }
 
-export function streetGeometry(g: TownGround, flat: Sink, solid: Sink = flat, detail: Detail = "full"): void {
+export function streetGeometry(g: TownGround, flat: Sink, solid: Sink = flat, detail: Detail = "full", shade?: Sink): void {
   const { plan, anchor } = g;
   const surf = new Surface(g, flat);
   const road = new RoadSet(surf);
@@ -681,5 +681,5 @@ export function streetGeometry(g: TownGround, flat: Sink, solid: Sink = flat, de
   // ---- Everything at the junctions.
   junctionPaint(g, surf, junctions, pavements);
   junctionWear(g, surf, junctions, plan);
-  signGeometry(g, surf, solid, junctions, detail);
+  signGeometry(g, surf, solid, junctions, detail, shade);
 }

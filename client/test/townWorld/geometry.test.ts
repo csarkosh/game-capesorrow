@@ -163,6 +163,12 @@ describe("the town's arrays, every batch of three worlds", () => {
   // The steps up to every raised door, the loading docks and the columns run down to the ground (merged from main) moved them from 2,500,904 vertices and 1,325,431 triangles to 2,503,887 and 1,326,918, the meshes as they were (261, 69 flat).
   // The cross streets' fronts (`flankGeometry.ts`: a corner unit's return window, side door and blade with their pool and wash, a rhythm of windows on every street-facing flank of the downtown, the junction 48 sliver gone) moved the played town's batches from 2,518,780 vertices and 1,326,056 triangles to 2,563,530 and 1,348,582 (44,750 vertices and 22,526 triangles more: the flanks 44,989 and 22,613, the sliver 239 and 87 fewer), the meshes as they were (268, 69 flat). The low tier: 1,199,828 to 1,218,829 vertices, 206 meshes.
   // The highway strip on the junction's pad (generator 37: two blocks of twelve motels, gas stations, restaurants and garages, the streets that run from the highway to them and the crosswalks across it, a lamp on each downtown cross street's block, the corners that stood under the terrain lifted) moved the played town's batches from 268 meshes (69 flat), 2,563,530 vertices and 1,348,582 triangles to 279 (73 flat), 2,633,834 and 1,399,531: +11 meshes, +70,304 vertices, +50,949 triangles.
+  // The soft dark in openings and where things meet (`contactShade.ts`: the steps' treads and risers, the recessed entries' floors, the porches,
+  // the public stairs and the poles' feet, in the shade layer, whose sheets now reach one more cell) moved them to 158 meshes, 1,730,267 vertices
+  // and 928,773 triangles (from 157, 1,716,007 and 921,643).
+  // The same dark under and round every bin, crate, pallet, can, hydrant, sign post and piece of litter, along the fences and where the fire escapes meet
+  // their walls moved them to 159 meshes, 1,736,255 vertices and 934,075 triangles: 4 vertices a thing and 4 and more a run of fence, less 3,288 that the poles' rings gave back by sharing their corners.
+  // The public stairs' treads follow the land: 1,736,555 vertices and 934,225 triangles.
   it("has stable counts for world seed 20261121", () => {
     let vertices = 0;
     let triangles = 0;

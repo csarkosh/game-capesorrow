@@ -622,7 +622,8 @@ export class MeshBuilder {
     points.forEach((p, i) => {
       const uv = uvs[i] as readonly [number, number];
       this.pos.push3(p[0], p[1], p[2]);
-      this.nor.push3(hint[0], hint[1], hint[2]);
+      const nor = fx.normal ?? hint;
+      this.nor.push3(nor[0], nor[1], nor[2]);
       this.col.push4(colour[0], colour[1], colour[2], knocking ? KNOCK_ALPHA : fx.paint === undefined ? 1 : paintAlpha(fx.paint));
       this.uv.push2(uv[0], uv[1]);
       this.srf.push12(NO_LAYER, fx.dirt ?? 0, fx.seed ?? 0, glow, fx.tint?.[0] ?? 1, fx.tint?.[1] ?? 1, fx.tint?.[2] ?? 1, fx.clear ?? 0, fx.size?.[0] ?? 0, fx.size?.[1] ?? 0, fx.tilt?.[0] ?? 0, fx.rank ?? fx.tilt?.[1] ?? 0);

@@ -15,6 +15,7 @@
  * so that its curtain or blind has no glow of its own at any hour (an unlit window would otherwise glow at night, as the exposure
  * follows the sky into the dark).
  */
+import { hasPorch } from "../../sim/town/steps/entries.js";
 import type { Building, BuildingUse, TownPlan, UpperUse, WindowTreatment } from "../../sim/town/types.js";
 import { ON_STEPS, UNTIL_DAWN, nightCode } from "./hours.js";
 import { hash01, type Rgb } from "./meshBuilder.js";
@@ -103,10 +104,7 @@ export function windowLight(id: number, k: number): { colour: Rgb; glow: number 
   return { colour, glow: 0.45 + 0.4 * hash01(id * 17 + k, 708) };
 }
 
-/** Whether a home has a porch of its own (a deck, posts and a roof of its own at the door: `buildingParts.ts`), which a wall light by the door would stand inside. */
-export function hasPorch(b: Building): boolean {
-  return b.era >= 1900 && b.era < 1950 && hash01(b.id, 501) < 0.6;
-}
+export { hasPorch };
 
 /** A home's porch light by its front door: nearly every home that has no porch of its own has one (a home with a porch has none: the light would stand inside it), about half of all homes; from dusk until the household's bedtime, a few all night. Null for a home with none. */
 export function porchCode(b: Building, use: BuildingUse | undefined): { code: number; side: 1 | -1 } | null {

@@ -19,6 +19,7 @@ import { wat, wbox, type WallRef } from "./buildingKit.js";
 import { agingOf } from "./buildingWear.js";
 import { isClear, noteFace, noteStanding, standClear } from "./faceLedger.js";
 import { fenceWithin, insideOther } from "./openingsGeometry.js";
+import { block, disc, standing, type Feet } from "./props/propShade.js";
 import type { PartsIn } from "./buildingParts.js";
 
 const GREY: Rgb = [0.5, 0.5, 0.48];
@@ -205,25 +206,27 @@ export function attachmentsGeometry(i: PartsIn): void {
         const y = Math.max(...[[0, 0], [hv, hv], [hv, -hv], [-hv, hv], [-hv, -hv]].map(([dx, dz]) => i.g.heightAt(p[0] + (dx as number), p[2] + (dz as number)))) + 0.04;
         const ux = w.tx;
         const uz = w.tz;
+        // Each stands in its own soft dark (`propShade.ts`).
+        const stand = (feet: Feet, fn: () => void): void => standing(i.g, out, p[0], p[2], ux, uz, y, feet, fn);
         if (kind < 0.25) {
           // A stack of pallets, a few high, not squared.
           const hh = 0.14 * (2 + Math.floor(hash01(b.id + c, 613) * 4));
-          if (boxFree(p[0], p[2], ux, uz, 0.5, 0.4, y, y + hh)) withMat("wood", () => out.box(p[0], p[2], y, ux, uz, 0.5, 0.4, hh, PALLET, scaled(PALLET, 1.1)));
+          if (boxFree(p[0], p[2], ux, uz, 0.5, 0.4, y, y + hh)) stand(block(0.5, 0.4, hh), () => withMat("wood", () => out.box(p[0], p[2], y, ux, uz, 0.5, 0.4, hh, PALLET, scaled(PALLET, 1.1))));
         } else if (kind < 0.45) {
           // Milk crates, three in a stack.
-          withMat("plastic", () => out.box(p[0], p[2], y, ux, uz, 0.17, 0.17, 0.45, [0.15, 0.3, 0.55], [0.18, 0.34, 0.6]));
+          stand(block(0.17, 0.17, 0.45), () => withMat("plastic", () => out.box(p[0], p[2], y, ux, uz, 0.17, 0.17, 0.45, [0.15, 0.3, 0.55], [0.18, 0.34, 0.6])));
         } else if (kind < 0.6) {
-          withMat("steel", () => out.cylinder(p[0], p[2], y, 0.2, 0.36, 7, [0.55, 0.52, 0.2], [0.35, 0.35, 0.3]));
+          stand(disc(0.2, 0.36), () => withMat("steel", () => out.cylinder(p[0], p[2], y, 0.2, 0.36, 7, [0.55, 0.52, 0.2], [0.35, 0.35, 0.3])));
         } else if (kind < 0.75 && cooks) {
           // A grease bin: a lidded steel box.
-          if (boxFree(p[0], p[2], ux, uz, 0.45, 0.35, y, y + 0.95)) withMat("steel", () => out.box(p[0], p[2], y, ux, uz, 0.45, 0.35, 0.95, [0.22, 0.25, 0.22], [0.18, 0.2, 0.18]));
+          if (boxFree(p[0], p[2], ux, uz, 0.45, 0.35, y, y + 0.95)) stand(block(0.45, 0.35, 0.95), () => withMat("steel", () => out.box(p[0], p[2], y, ux, uz, 0.45, 0.35, 0.95, [0.22, 0.25, 0.22], [0.18, 0.2, 0.18])));
         } else if (kind < 0.88 && smokes) {
           // A bin of cigarette ends on the wall.
-          withMat("steel", () => out.cylinder(p[0], p[2], y, 0.07, 0.55, 6, [0.25, 0.25, 0.27], [0.1, 0.1, 0.1]));
+          stand(disc(0.07, 0.55), () => withMat("steel", () => out.cylinder(p[0], p[2], y, 0.07, 0.55, 6, [0.25, 0.25, 0.27], [0.1, 0.1, 0.1])));
         } else if (i.vacant) {
-          if (boxFree(p[0], p[2], ux, uz, 0.45, 0.3, y, y + 0.08)) withMat("ply", () => out.box(p[0], p[2], y, ux, uz, 0.45, 0.3, 0.08, [0.4, 0.34, 0.24], [0.42, 0.36, 0.26]));
+          if (boxFree(p[0], p[2], ux, uz, 0.45, 0.3, y, y + 0.08)) stand(block(0.45, 0.3, 0.08), () => withMat("ply", () => out.box(p[0], p[2], y, ux, uz, 0.45, 0.3, 0.08, [0.4, 0.34, 0.24], [0.42, 0.36, 0.26])));
         } else {
-          withMat("steel", () => out.cylinder(p[0], p[2], y, 0.2, 0.55, 6, [0.5, 0.5, 0.52], [0.2, 0.2, 0.2], 0.17));
+          stand(disc(0.2, 0.55), () => withMat("steel", () => out.cylinder(p[0], p[2], y, 0.2, 0.55, 6, [0.5, 0.5, 0.52], [0.2, 0.2, 0.2], 0.17)));
         }
       }
     }

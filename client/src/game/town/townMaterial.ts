@@ -86,6 +86,8 @@ import roomLightSource from "./shaders/townRoomLight.wgsl?raw";
 import darkWindowsSource from "./shaders/townDarkWindows.wgsl?raw";
 import { INTERIOR_LAYERS } from "./interiorLayers.js";
 import { PAINT_GAIN, TOWN_LAYERS, WEAR_OVERLAY, layerIndex } from "./townLayers.js";
+import { FENCE_POST, PANELS_MOST } from "./contactShade.js";
+import { FOOT_COLOUR } from "./footShade.js";
 import { EAVE_CODE, EAVE_REACH, EAVE_SHADE, FOOT_CODE, FOOT_REACH, FOOT_SHADE, FOOT_UNIT, NOOK_CODE } from "./skyShade.js";
 
 /** The names the vertex stage unpacks the record into (`TOWN_UNPACK`), and the varyings it is handed to the fragment stage by. */
@@ -712,6 +714,31 @@ function chainLinkCode(): string {
 /** How much of a contact's cover (`contactShade.ts`) is its tight core at the crease; the rest is the long tail. */
 export const CONTACT_CORE = 0.25;
 
+/**
+ * A contact's two forms that find their own distance (`contactShade.ts`): a box's sheet (`BOX_SEED`), from how far the pixel is from the thing's rounded
+ * footprint, and a fence's ribbon (`FENCE_SEED`), from how far it is from the fence's line and from the nearest of its posts. Both take the contact's cover.
+ */
+function contactFormCode(): string {
+  const cover = (v: string): string => `(${f(CONTACT_CORE)}*pow(${v},5.0)+${f(1 - CONTACT_CORE)}*${v}*${v})`;
+  const w = `input.${TOWN_WEAR_VARYING}`;
+  return [
+    `townGlassC=vec3<f32>(${FOOT_COLOUR.map((c) => f(c)).join(",")});townGlassA=1.0;`,
+    "let tsRe=max(tsDirt,0.004);var tsCov=0.0;",
+    "if(tsSeed<3.4){",
+    `let tsQ=abs(input.uv)-${w}.xy+vec2<f32>(${w}.z);`,
+    `let tsV=clamp(1.0-(length(max(tsQ,vec2<f32>(0.0)))-${w}.z)/tsRe,0.0,1.0);tsCov=${cover("tsV")};`,
+    "}else{",
+    // Panels along the run, to metres: past its ends for the line, and from the nearest post for the spots.
+    `let tsPn=${w}.y;let tsPc=floor(${w}.z*${f(PANELS_MOST)}+0.5);let tsEnd=max(max(-input.uv.x,input.uv.x-tsPc),0.0)*tsPn;`,
+    "let tsV=clamp(1.0-length(vec2<f32>(tsEnd,input.uv.y))/tsRe,0.0,1.0);",
+    `let tsAt=(input.uv.x-clamp(floor(input.uv.x+0.5),0.0,tsPc))*tsPn;`,
+    `let tsVp=clamp(1.0-(length(vec2<f32>(tsAt,input.uv.y))-${f(FENCE_POST)})/(tsRe-${f(FENCE_POST)}),0.0,1.0);`,
+    `tsCov=max(${w}.x*${cover("tsV")},${cover("tsVp")});`,
+    "}",
+    `alpha=${w}.w*tsCov;`,
+  ].join("");
+}
+
 /** The mean of the air's far colour at an overcast noon, which the pane's reflected sky was authored at: the reflection is the sky's brightness over this. */
 export const NOON_SKY = 0.5;
 
@@ -814,8 +841,9 @@ export function townAlphaCode(low = false): string {
     // A sheet of a room's haze (`roomHaze.ts`, marked by a seed of 2, where a pane's is 0 to 1): one colour, carried in the floats a pane's size and tilt use, and no reflection.
     // The dark at a wall's foot (`footShade.ts`, a seed of 3): one colour as a haze's, covering by the square of how near the wall the pixel is (the sheet's own v), times the building's own depth of it.
     // A contact's (`contactShade.ts`, a seed of 3.25): a tight core and a long tail instead of the square, and its two ends faded over the share of its length its dirt says.
+    // A box's and a fence's (3.35, 3.45: `contactFormCode`).
     // The opening of a door that swings (`PaneLook.open`, a seed of 6 to 7): no glass at all. It covers nothing and has no colour, so what the blur plugin makes of it is the room as read, with no film, no dirt and no reflection.
-    `else if(tsSeed>9.5&&tsSeed<10.5){${poolCode()}}else if(tsSeed>${f(WASH_SEED - 0.5)}&&tsSeed<${f(WASH_SEED + 0.5)}){${washCode()}}else if(tsSeed>${f(BULB_SEED - 0.5)}&&tsSeed<${f(BULB_SEED + 0.5)}){${bulbCode()}}else if(tsSeed>5.5){townGlassC=vec3<f32>(0.0,0.0,0.0);townGlassA=1.0;alpha=0.0;}else if(tsSeed>2.5&&tsSeed<3.5){townGlassC=input.${TOWN_WEAR_VARYING}.xyz;townGlassA=1.0;let tsV=clamp(input.uv.y,0.0,1.0);var tsCov=tsV*tsV;if(tsSeed>3.1){tsCov=${f(CONTACT_CORE)}*pow(tsV,5.0)+${f(1 - CONTACT_CORE)}*tsV*tsV;if(tsDirt>0.003){let tsU=clamp(input.uv.x,0.0,1.0);tsCov=tsCov*smoothstep(0.0,tsDirt,tsU)*smoothstep(0.0,tsDirt,1.0-tsU);}}alpha=input.${TOWN_WEAR_VARYING}.w*tsCov;}else if(tsSeed>1.5&&tsSeed<2.5){townGlassC=input.${TOWN_WEAR_VARYING}.xyz;townGlassA=1.0;alpha=1.0-tsClear;}else{`,
+    `else if(tsSeed>9.5&&tsSeed<10.5){${poolCode()}}else if(tsSeed>${f(WASH_SEED - 0.5)}&&tsSeed<${f(WASH_SEED + 0.5)}){${washCode()}}else if(tsSeed>${f(BULB_SEED - 0.5)}&&tsSeed<${f(BULB_SEED + 0.5)}){${bulbCode()}}else if(tsSeed>5.5){townGlassC=vec3<f32>(0.0,0.0,0.0);townGlassA=1.0;alpha=0.0;}else if(tsSeed>3.3&&tsSeed<3.5){${contactFormCode()}}else if(tsSeed>2.5&&tsSeed<3.5){townGlassC=input.${TOWN_WEAR_VARYING}.xyz;townGlassA=1.0;let tsV=clamp(input.uv.y,0.0,1.0);var tsCov=tsV*tsV;if(tsSeed>3.1){tsCov=${f(CONTACT_CORE)}*pow(tsV,5.0)+${f(1 - CONTACT_CORE)}*tsV*tsV;if(tsDirt>0.003){let tsU=clamp(input.uv.x,0.0,1.0);tsCov=tsCov*smoothstep(0.0,tsDirt,tsU)*smoothstep(0.0,tsDirt,1.0-tsU);}}alpha=input.${TOWN_WEAR_VARYING}.w*tsCov;}else if(tsSeed>1.5&&tsSeed<2.5){townGlassC=input.${TOWN_WEAR_VARYING}.xyz;townGlassA=1.0;alpha=1.0-tsClear;}else{`,
     "let tsVe=normalize(scene.vEyePosition.xyz-input.worldPos);",
     "var tsGn=N;",
     "let tsTg=normalize(vec3<f32>(-tsGn.z,0.0,tsGn.x));",
@@ -1000,9 +1028,15 @@ export const KNOCK_VERTEX = [
   `if(material.townKnocked>0.5&&color.a>${KNOCK_OVER}&&color.a<${KNOCK_UNDER}){`,
   `var kA:array<vec4<f32>,${MAX_KNOCKED}>;var kB:array<vec4<f32>,${MAX_KNOCKED}>;var kC:array<vec4<f32>,${MAX_KNOCKED}>;var kD:array<vec4<f32>,${MAX_KNOCKED}>;`,
   ...Array.from({ length: MAX_KNOCKED }, (_, i) => `kA[${i}]=material.knockA${i};kB[${i}]=material.knockB${i};kC[${i}]=material.knockC${i};kD[${i}]=material.knockD${i};`),
+  // A sheet of dark (`contactBox`) is found by the thing's middle, which its corner says: its place back along the way the thing looks (its normal's lean) by its uv.
+  `let kSheet=${TOWN_ATTRIBUTE}.z>3.3&&${TOWN_ATTRIBUTE}.z<3.4;`,
+  "let kl0=normal.xz/max(length(normal.xz),0.0001);let kb0=select(vec2<f32>(0.0),-(kl0*uv.x+vec2<f32>(-kl0.y,kl0.x)*uv.y),kSheet);",
   "for(var ki:i32=0;ki<i32(material.townKnocked+0.5);ki=ki+1){",
-  "let ka=kA[ki];let kb=kB[ki];let kq=kC[ki];let kx=position.x-ka.x;let kz=position.z-ka.y;",
+  "let ka=kA[ki];let kb=kB[ki];let kq=kC[ki];let kx=position.x+kb0.x-ka.x;let kz=position.z+kb0.y-ka.y;",
   "if(abs(kx*kq.x+kz*kq.y)<kq.z&&abs(kx*kq.y-kz*kq.x)<kq.w){",
+  // The sheet lies on the ground: it slides with a thing that is shoved, and is gone (a triangle of no size) once the thing falls.
+  "if(kSheet){let kOff=abs(kb.z)>0.3;let ko=select(1.0,0.0,kOff);",
+  "finalWorld=mat4x4<f32>(vec4<f32>(ko,0.0,0.0,0.0),vec4<f32>(0.0,ko,0.0,0.0),vec4<f32>(0.0,0.0,ko,0.0),vec4<f32>(select(vec3<f32>(kD[ki].x,0.0,kD[ki].y),vec3<f32>(ka.x,ka.z-50.0,ka.y),kOff),1.0))*finalWorld;break;}",
   "let kc=cos(kb.z);let ks=sin(kb.z);let k1=kc-1.0;",
   "let kp=vec3<f32>(ka.x+kb.x*kb.w,ka.z,ka.y+kb.y*kb.w);",
   "let kr0=vec3<f32>(1.0+k1*kb.x*kb.x,-ks*kb.x,k1*kb.x*kb.y);",

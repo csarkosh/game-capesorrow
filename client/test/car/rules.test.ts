@@ -413,16 +413,18 @@ describe("a door beside a wall or over water", () => {
 
   /** The ground with a trench on the car's left, deep under a sea level that leaves the right side dry; put back after `body`. */
   function withTrenchOnTheLeft(car: Car, body: () => void): void {
-    const was = { ground: world.ground, level: world.waterLevel };
+    const was = { ground: world.ground, carGround: world.carGround, level: world.waterLevel };
     const base = ground;
     // Beyond the wheels (0.73 m out), so that the car stays level on the ground and the door's place alone is in the trench.
     const edge = car.x - 1.0;
     world.ground = Object.create(base, { heightAt: { value: (x: number, z: number): number => base.heightAt(x, z) - (x < edge ? 3 : 0) } }) as GroundField;
+    world.carGround = world.ground;
     world.waterLevel = car.y - 1;
     try {
       body();
     } finally {
       world.ground = was.ground;
+      world.carGround = was.carGround;
       world.waterLevel = was.level;
     }
   }

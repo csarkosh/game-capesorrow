@@ -11,7 +11,8 @@
 import "../../src/terrain.js";
 import { writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { PROFILE, buildingLevels, roofOver } from "../../src/game/town/buildingGeometry.js";
+import { buildingLevels, roofOver } from "../../src/game/town/buildingGeometry.js";
+import { PROFILE } from "../../src/sim/town/steps/profile.js";
 import { porticoAt } from "../../src/game/town/buildingParts.js";
 import { FOOT } from "../../src/game/town/buildingWear.js";
 import { wallStyle } from "../../src/game/town/buildingSurfaces.js";
