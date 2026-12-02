@@ -111,7 +111,7 @@ export type BlockMeta = {
   /** For an old-plat block: the signed distance in blocks from the street to the wharf, positive toward the dock end. */
   readonly d: number;
   /** For a compass block on the flats: the mill's site, or the public port's terminal. */
-  readonly site: "mill" | "terminal" | null;
+  readonly site: "mill" | "terminal" | "depot" | null;
   /** The block's shore edge stands on the natural shore (a block of the flats that fronts the water). */
   readonly shoreFront: boolean;
   /** An outer block of the downtown: it has a street to a block outside it, and is built thinner (`downtown.ts`). */
@@ -175,6 +175,10 @@ export type Layout = {
   working: Working | null;
   /** The town's own track, from the main line along the waterfront (none where the history has no railroad). */
   spurs: Spur[];
+  /** On a river's estuary: how far the spur reached (`full`: the terminal and the mill; `terminal`; `none`) and why where it fell short; null where the history has no railroad or on the open coast. */
+  /** On a river's estuary: the block of the passenger depot (one lot along the main line on the cove strip), where the spur was laid; null elsewhere. */
+  depotBlock?: number | null;
+  spurNote?: { readonly mode: "full" | "terminal" | "none"; readonly why: string } | null;
   /** The grid's blocks near the town that the land or the budget left as woods. */
   woods: Woods[];
   /** The downtown's block ids, ascending (`downtown.ts`). */

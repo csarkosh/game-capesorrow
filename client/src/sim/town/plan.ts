@@ -59,7 +59,7 @@ function railCrossings(site: TownSite, streets: readonly Street[], roads: readon
       const ll = Math.sqrt(lx * lx + site.step * site.step);
       const sin = Math.abs(dx * (site.step / ll) - dz * (lx / ll));
       if (sin < CROSSING_MIN_SIN) continue;
-      out.push({ x: p.x, z: p.z, way, road, dx, dz, roadway, width, paved });
+      out.push({ line: "main", x: p.x, z: p.z, way, road, dx, dz, roadway, width, paved });
     }
   };
   for (const st of streets) {
@@ -77,6 +77,64 @@ function railCrossings(site: TownSite, streets: readonly Street[], roads: readon
   return out;
 }
 
+/** The history's railroad as the spur was laid: the sentence says how far the track reached, and where it reached nothing the railroad never came to the port. */
+function railroadAsLaid(h: History, note: { readonly mode: "full" | "terminal" | "none"; readonly why: string } | null, railroad: string, town: string): History {
+  if (h.railroad === null) return h;
+  const mode = note?.mode ?? "none";
+  const text =
+    mode === "full"
+      ? `The ${railroad} reaches ${town} on its coast line and lays a spur from it across the highway to the port's terminal and the mill.`
+      : mode === "terminal"
+        ? `The ${railroad} reaches ${town} on its coast line and lays a spur across the highway to the port's terminal, and no further: the mill is never joined to it.`
+        : `The ${railroad}'s coast line runs past ${town}, but the ground between the highway and the port is too broken for a spur a train could climb, and no track is ever laid to the port.`;
+  return { ...h, railroad: mode === "none" ? null : h.railroad, events: h.events.map((e) => (e.kind === "railroad" ? { ...e, text } : e)) };
+}
+
+/**
+ * Where the streets, the roads out and the coast highway cross the town's own spur at grade (on a river's estuary the spur crosses the highway once and every street of the industrial bank it meets): each on the spur's polyline, with the way's direction
+ * there (oriented so that `dx` is not positive), its widths, and `line: "spur"`. A way that meets the track at under about six degrees is no crossing; alleys, the wharf and stairs are none. The highway's crossing is the only one of a street of kind
+ * `highway`.
+ */
+function spurCrossings(spurs: readonly { readonly points: readonly Vec[] }[], streets: readonly Street[], roads: readonly Road[]): RailCrossing[] {
+  const out: RailCrossing[] = [];
+  const consider = (way: number, road: boolean, a: Vec, b: Vec, roadway: number, width: number, paved: boolean): void => {
+    for (const sp of spurs) {
+      for (let i = 1; i < sp.points.length; i++) {
+        const p0 = sp.points[i - 1] as Vec;
+        const p1 = sp.points[i] as Vec;
+        const c = segCross(a, b, p0, p1);
+        if (!c) continue;
+        const p = lerpVec(a, b, c.t);
+        const len = Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z));
+        let dx = (b.x - a.x) / len;
+        let dz = (b.z - a.z) / len;
+        if (dx > 0 || (dx === 0 && dz > 0)) {
+          dx = -dx;
+          dz = -dz;
+        }
+        const tl = Math.sqrt((p1.x - p0.x) * (p1.x - p0.x) + (p1.z - p0.z) * (p1.z - p0.z));
+        const sin = Math.abs(dx * ((p1.z - p0.z) / tl) - dz * ((p1.x - p0.x) / tl));
+        if (sin < CROSSING_MIN_SIN) continue;
+        // A way's joint with the next of its segments met by one track is one crossing.
+        if (out.some((q) => q.road === road && Math.abs(q.x - p.x) < 1 && Math.abs(q.z - p.z) < 1)) continue;
+        out.push({ line: "spur", x: p.x, z: p.z, way, road, dx, dz, roadway, width, paved });
+      }
+    }
+  };
+  for (const st of streets) {
+    if (st.kind === "rail" || st.kind === "wharf" || st.kind === "alley" || st.kind === "stair") continue;
+    consider(st.id, false, st.a, st.b, st.roadway, st.width, true);
+  }
+  for (const road of roads) {
+    for (let i = 1; i < road.points.length; i++) {
+      const a = road.points[i - 1] as { x: number; z: number; width: number; surface: string };
+      const b = road.points[i] as { x: number; z: number; width: number; surface: string };
+      consider(road.id, true, a, b, (a.width + b.width) / 2, (a.width + b.width) / 2 + 2, a.surface === "paved");
+    }
+  }
+  return out;
+}
+
 export function planTown(site: TownSite, kind: TownKind): TownPlan {
   const recipe = RECIPES[kind];
   const seed = site.seed;
@@ -91,9 +149,13 @@ export function planTown(site: TownSite, kind: TownKind): TownPlan {
     strip: stageRng(seed, "strip"),
   };
   const names = makeNames(stageRng(seed, "names"));
-  const { history, townName } = recipe.history(streams.history, names, analyseShore(site));
+  const drawn = recipe.history(streams.history, names, analyseShore(site));
+  const townName = drawn.townName;
 
-  const layout = recipe.layout(site, history, names, streams);
+  const layout = recipe.layout(site, drawn.history, names, streams);
+  // On a river's estuary the railroad's spur is laid where the land allows it (`port/estuary/spurRoute.ts`): where it reaches the terminal and the mill the history says so, where it reaches the terminal only it says that, and where it reaches neither the
+  // railroad never came to the port (the main line, the world's, passes the town all the same) and there is no depot.
+  const history = site.estuary === undefined ? drawn.history : railroadAsLaid(drawn.history, layout.spurNote ?? null, names.railroad, townName);
   const blocks: Block[] = layout.blocks.slice();
 
   // Landmarks reserve their places before the lots are cut.
@@ -173,14 +235,14 @@ export function planTown(site: TownSite, kind: TownKind): TownPlan {
   };
 
   // The town thins out past its last full blocks: single buildings on lots of their own, appended to the blocks, lots and buildings.
-  const edge = planOutskirts({ site, land: landOf(site), history, blocks, roads, streets, nextBlock: blocks.length, nextLot: lots.length, nextBuilding: buildings.length }, stageRng(seed, "outskirts"));
+  const edge = planOutskirts({ site, land: landOf(site), history, blocks, roads, streets, tracks: layout.spurs.map((sp) => sp.points), nextBlock: blocks.length, nextLot: lots.length, nextBuilding: buildings.length }, stageRng(seed, "outskirts"));
   blocks.push(...edge.blocks);
   lots.push(...edge.lots);
   buildings.push(...edge.buildings);
 
   // The spur's stretches over open water are carried on a trestle: a point is over water where it is seaward of the shore, off the fill, and off every deck the harbour built (the apron, the piers).
   const deckAt = (p: Vec): boolean => decks.some((d) => Math.abs((p.x - d.centre.x) * d.axis.x + (p.z - d.centre.z) * d.axis.z) <= d.halfAlong + 3 && Math.abs((p.x - d.centre.x) * -d.axis.z + (p.z - d.centre.z) * d.axis.x) <= d.halfAcross + 3);
-  const spurs = layout.spurs.map((sp) => ({ ...sp, wet: wetRuns(sp.points, (p) => p.x < shoreAt(site, p.z) - 0.5 && !layout.fill.some((f) => contains(f.polygon, p, 2)) && !deckAt(p), (p) => !deckAt(p)) }));
+  const spurs = layout.spurs.map((sp) => (sp.bed !== undefined ? sp : { ...sp, wet: wetRuns(sp.points, (p) => p.x < shoreAt(site, p.z) - 0.5 && !layout.fill.some((f) => contains(f.polygon, p, 2)) && !deckAt(p), (p) => !deckAt(p)) }));
 
   const all: Poly[] = [...blocks.map((b) => b.polygon), ...streets.map((s) => [s.a, s.b])];
   const bb = bbox(all.flat());
@@ -195,7 +257,7 @@ export function planTown(site: TownSite, kind: TownKind): TownPlan {
   // What is in the buildings, from the finished plan and the business stream alone: nothing above it changes.
   const uses = recipe.uses({ history: fullHistory, townName, names, buildings, lots, blocks, streets, landmarks, harbour: harbourOut.harbour, downtown: layout.downtown, ...(site.estuary === undefined ? {} : { seaward: layout.quay.seaward }) }, stageRng(seed, "business"));
   const places = placesOf(downSet, lots, buildings, uses, landmarks, site.estuary === undefined ? undefined : layout.quay.seaward);
-  const crossings = railCrossings(site, streets, roads);
+  const crossings = [...railCrossings(site, streets, roads), ...spurCrossings(spurs, streets, roads)].sort((p, q) => p.z - q.z || p.x - q.x);
   // What stands beside each street's roadway (sidewalks, curbs, repaving), then the junctions that follow it, then each lot's yard.
   const edges = planEdges({ streets, blocks, lots, buildings, history, rng: stageRng(seed, "edges"), uses });
   const junctions = findJunctions({ streets, roads, ends, rail: crossings, blocks, buildings, landmarks, edges, rng: stageRng(seed, "junctions") });

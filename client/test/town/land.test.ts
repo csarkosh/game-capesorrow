@@ -126,9 +126,13 @@ describe("the town grown over the land, over forty world seeds", () => {
     }
   });
 
-  it("records each crossing of the main line: on the line, on the street it names, and none for the highway, the wharf or an alley", () => {
+  it("records each crossing of the main line or the spur: on its line, on the street it names, and none for the wharf or an alley", () => {
+    // (The estuary town lies inland of the highway, so no street crosses the main line: the crossings are the spur's, where the plan has a spur: the coast highway once, the port road, and each street or road the track meets.)
     let total = 0;
+    let highway = 0;
     for (const { seed, site, plan } of towns) {
+      const spur = plan.rail.spurs[0];
+      let perSpur = 0;
       for (const c of plan.rail.crossings) {
         if (c.road) {
           const r = plan.roads[c.way]!;
@@ -137,14 +141,28 @@ describe("the town grown over the land, over forty world seeds", () => {
           expect(near, `seed ${seed}`).toBeLessThan(0.01);
         } else {
           const st = plan.streets[c.way]!;
-          expect(["highway", "wharf", "alley", "rail"]).not.toContain(st.kind);
+          expect(["wharf", "alley", "rail"]).not.toContain(st.kind);
           expect(segDist(c, st.a, st.b), `seed ${seed}`).toBeLessThan(0.01);
+          if (st.kind === "highway") {
+            // Only the spur crosses the highway, and once.
+            expect(c.line, `seed ${seed}`).toBe("spur");
+            highway++;
+            perSpur++;
+          }
         }
-        expect(Math.abs(c.x - (roadAt(site, c.z) - RAIL_OFFSET)), `seed ${seed}`).toBeLessThan(0.1);
+        if (c.line === "spur") {
+          expect(spur, `seed ${seed}: a crossing of a spur there is none of`).toBeDefined();
+          let near = Infinity;
+          for (let i = 1; i < spur!.points.length; i++) near = Math.min(near, segDist(c, spur!.points[i - 1]!, spur!.points[i]!));
+          expect(near, `seed ${seed}: the crossing is off the spur`).toBeLessThan(0.01);
+        } else expect(Math.abs(c.x - (roadAt(site, c.z) - RAIL_OFFSET)), `seed ${seed}`).toBeLessThan(0.1);
         total++;
       }
+      if (spur !== undefined) expect(perSpur, `seed ${seed}: the highway is crossed once`).toBe(1);
     }
-    expect(total).toBeGreaterThan(200);
+    // (27 spurs of 41 worlds, three crossings each.)
+    expect(total).toBeGreaterThan(60);
+    expect(highway).toBeGreaterThan(20);
   });
 
   it("keeps every street and road out clear of the main line's corridor but at a recorded crossing", () => {

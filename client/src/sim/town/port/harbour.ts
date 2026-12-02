@@ -294,7 +294,8 @@ function planCoveHarbour(input: HarbourInput, rng: Rng): HarbourOut {
       const dir = long.x * out.x + long.z * out.z >= 0 ? long : { x: -long.x, z: -long.z };
       const halfLong = alongLong ? b.halfAlong : b.halfAcross;
       const halfWide = alongLong ? b.halfAcross : b.halfAlong;
-      const site2 = layout.meta[spot.block]?.site ?? null;
+      const site1 = layout.meta[spot.block]?.site ?? null;
+      const site2 = site1 === "depot" ? null : site1;
       piers.push({ deck, kind: spot.kind, wharf: false, site: site2, dir, halfLong, halfWide, start: { x: b.centre.x - dir.x * halfLong, z: b.centre.z - dir.z * halfLong } });
     }
   }

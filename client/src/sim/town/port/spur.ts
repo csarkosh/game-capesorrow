@@ -20,9 +20,9 @@ function unit(a: Vec, b: Vec): { u: Vec; len: number } {
 }
 
 /** The points of the arc about `c` from `e` to `x` (both on it, `r` from `c`), ends included. */
-function arc(c: Vec, e: Vec, x: Vec, r: number): Vec[] {
+function arc(c: Vec, e: Vec, x: Vec, r: number, bisections: number): Vec[] {
   const pts: Vec[] = [e, x];
-  for (let level = 0; level < ARC_BISECTIONS; level++) {
+  for (let level = 0; level < bisections; level++) {
     const next: Vec[] = [];
     for (let i = 0; i < pts.length - 1; i++) {
       const p = pts[i] as Vec;
@@ -40,7 +40,7 @@ function arc(c: Vec, e: Vec, x: Vec, r: number): Vec[] {
 }
 
 /** The waypoints joined by straight legs, every corner rounded with an arc of `radius` (or straightened where the legs are too short). */
-export function roundedPath(waypoints: readonly Vec[], radius = SPUR_RADIUS): Vec[] {
+export function roundedPath(waypoints: readonly Vec[], radius = SPUR_RADIUS, bisections = ARC_BISECTIONS): Vec[] {
   const out: Vec[] = [waypoints[0] as Vec];
   // The distance already used up at the start of each leg by the previous corner's arc.
   let used = 0;
@@ -80,7 +80,7 @@ export function roundedPath(waypoints: readonly Vec[], radius = SPUR_RADIUS): Ve
     // The centre lies on the inside of the turn, `radius` from the entry along the leg's normal.
     const side = cross > 0 ? 1 : -1;
     const c = { x: e.x - l1.u.z * radius * side, z: e.z + l1.u.x * radius * side };
-    out.push(...arc(c, e, x, radius));
+    out.push(...arc(c, e, x, radius, bisections));
     used = t;
   }
   out.push(waypoints[waypoints.length - 1] as Vec);

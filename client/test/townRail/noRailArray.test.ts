@@ -57,7 +57,7 @@ vi.mock("@csarkosh/engine/sim/road", async (importOriginal) => {
 import "../../src/terrain.js";
 import { roadGradeAt } from "@csarkosh/engine/sim/olympic";
 import { RAIL_OFFSET, railCenterX } from "../../src/sim/town/rail.js";
-import { spurOf } from "../../src/sim/town/railSpur.js";
+import { laidSpur, TEST_SEEDS } from "./laidSpur.js";
 import { constrainTrestle, constrainTrestleFull, trestleTopAt, trestleTopAtFull, trestleTopAtFull as trestleTopAtFullNow, withTrestles } from "../../src/sim/town/railDeck.js";
 import { RAIL_GROUND, RAIL_REACH, railGroundInto, railGroundIntoFull } from "../../src/sim/town/railGround.js";
 import { RAIL_SPAN_LISTS, SPAN_CHUNK, TRESTLE_RAMP, railSpansIn, trestleNear, trestleWeightAt, trestleWeightAtFull, type RailSpan } from "../../src/sim/town/railSpans.js";
@@ -294,11 +294,11 @@ describe("the rail's and the trestle's lookups give what the lists gave, and mak
   });
 
   it("over the trestles of a spur (the town's own track), the deck and the hold are the old ones", () => {
-    // Seeds whose spur has a trestle, found by scanning seeds with the real code (`spurOf`): none of the main line's spans is near these.
+    // Worlds whose spur has a trestle laid by hand over a stretch of it (`laidSpur.ts`: the estuary's real spurs keep to the land): none of the main line's spans is near these.
     const counts = fresh();
     let boxes = 0;
-    for (const seed of [1, 2, 4, 5, 99, 123, 555, 8080]) {
-      const track = spurOf(seed) as NonNullable<ReturnType<typeof spurOf>>;
+    for (const seed of TEST_SEEDS) {
+      const track = laidSpur(seed) as NonNullable<ReturnType<typeof laidSpur>>;
       expect(track.trestles.length).toBeGreaterThan(0);
       const baseA = baseGround(seed, false);
       const baseB = baseGround(seed, true);

@@ -12,23 +12,20 @@
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only.
  */
-import { roadGradeAt } from "@csarkosh/engine/sim/olympic";
+import { roadCenterX, roadGradeAt } from "@csarkosh/engine/sim/olympic";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
-import { smootherstepD } from "./fill.js";
+import { bedOf, RAIL_HEAD, type BedPin } from "./spurBed.js";
 import { railCenterX } from "./rail.js";
 import { DECK_TOP } from "./levels.js";
 import { planFor } from "./planFor.js";
 import { siteFor } from "./siteFor.js";
 
-/** The spur's bed eases from the main line's height to the ground's over this many metres of track. */
-export const SPUR_EASE = 45;
-/** ... or this many metres for each metre the ground stands off the main line's height 100 m along (a railroad's grade of 2.5 percent). */
-export const SPUR_EASE_PER_M = 40;
-/** The bed's grade is held to this (rise over run): a train does not climb more, and the bed leaves the ground where the ground does. The spur ends where the bed stands more than `SPUR_CUT` metres off the ground (100 m past its start at least). */
-export const SPUR_GRADE = 0.035;
-export const SPUR_CUT = 2;
-/** The bed's height is smoothed by this many passes of a three-point average along the track's points. */
-export const SPUR_SMOOTH = 4;
+export { SPUR_CUT, SPUR_EASE, SPUR_EASE_PER_M, SPUR_GRADE, SPUR_SMOOTH } from "./spurBed.js";
+
+/** Where the spur crosses the highway its rails lie in the paving: a point of the track within this far of the highway's centre is held flush (the bed is `RAIL_HEAD` under the paving). The highway's bed is 5.5 m a side, and the shoulder 1 m more. */
+export const SPUR_FLUSH_HALF = 6.5;
+/** The paving's own lift over the grade line, which the rails' heads meet, metres. */
+export const SPUR_PAVING_LIFT = 0.012;
 
 export type SpurPoint = { readonly x: number; readonly z: number; readonly s: number; readonly h: number; readonly wet: boolean };
 
@@ -60,6 +57,11 @@ export function spurOf(seed: number): SpurTrack | null {
   return hit;
 }
 
+/** Lays a spur by hand for a seed (or none), for a test: what `spurOf` answers from then on, until it is laid again. The estuary's spurs keep to the land, so a trestle is tested on a track laid so. */
+export function layTrack(seed: number, track: SpurTrack | null): void {
+  TRACKS.set(seed, track);
+}
+
 function build(seed: number): SpurTrack | null {
   const plan = planFor(seed);
   const spur = plan.rail.spurs[0];
@@ -79,51 +81,25 @@ function build(seed: number): SpurTrack | null {
     ss.push((ss[i - 1] as number) + Math.sqrt(dx * dx + dz * dz));
   }
   const g0 = roadGradeAt(seed, zs[0] as number).h;
-  let k100 = n - 1;
-  for (let i = 0; i < n; i++) {
-    if ((ss[i] as number) >= 100) {
-      k100 = i;
-      break;
-    }
+  // Where the track lies in the highway's bed (it crosses the highway at grade) its rails are flush with the paving.
+  const pins: BedPin[] = [];
+  for (let i = 1; i < n; i++) {
+    if (Math.abs((xs[i] as number) - roadCenterX(seed, zs[i] as number)) <= SPUR_FLUSH_HALF) pins.push({ i, h: roadGradeAt(seed, zs[i] as number).h - RAIL_HEAD + SPUR_PAVING_LIFT });
   }
-  const ease = Math.max(SPUR_EASE, SPUR_EASE_PER_M * Math.abs(Math.max(DECK_TOP, elevationSampleAt(seed, xs[k100] as number, zs[k100] as number).h) - g0));
-  let h: number[] = [];
-  for (let i = 0; i < n; i++) {
-    if (wetAt[i]) {
-      h.push(DECK_TOP);
-      continue;
-    }
-    // The made ground (or a deck on piles over the water) is no lower than the quay's apron: the bed stands at least that high.
-    const ground = Math.max(DECK_TOP, elevationSampleAt(seed, xs[i] as number, zs[i] as number).h);
-    const e = smootherstepD(0, ease, ss[i] as number).v;
-    h.push(g0 + (ground - g0) * e);
-  }
-  for (let pass = 0; pass < SPUR_SMOOTH; pass++) {
-    const next = h.slice();
-    for (let i = 1; i < n - 1; i++) if (!wetAt[i]) next[i] = ((h[i - 1] as number) + 2 * (h[i] as number) + (h[i + 1] as number)) / 4;
-    h = next;
-  }
-  // The grade held: forward from the main line's height, then back from the end, then forward again; the deck's level on a trestle stays.
-  const ground: number[] = [];
-  for (let i = 0; i < n; i++) ground.push(wetAt[i] ? DECK_TOP : Math.max(DECK_TOP, elevationSampleAt(seed, xs[i] as number, zs[i] as number).h));
-  for (const dir of [1, -1, 1]) {
-    for (let k = 1; k < n; k++) {
-      const i = dir === 1 ? k : n - 1 - k;
-      const j = dir === 1 ? i - 1 : i + 1;
-      if (wetAt[i]) continue;
-      const lim = SPUR_GRADE * Math.abs((ss[i] as number) - (ss[j] as number));
-      h[i] = Math.max((h[j] as number) - lim, Math.min((h[j] as number) + lim, h[i] as number));
-    }
-  }
-  // Where the bed would stand more than `SPUR_CUT` off the ground (past the first 100 m), the track ends: it does not run into a hill or float over a gully.
+  let h: number[];
   let end = n;
-  for (let i = 0; i < n; i++) {
-    if ((ss[i] as number) > 100 && !wetAt[i] && Math.abs((h[i] as number) - (ground[i] as number)) > SPUR_CUT) {
-      end = i;
-      break;
-    }
+  if (spur.bed !== undefined) {
+    // On a river's estuary the bed is the plan's (graded into the ground by `spurGround.ts`): the plan's heights, with the first point and the crossing's pins set exactly.
+    h = spur.bed.heights.slice();
+    h[0] = g0;
+    for (const p of pins) h[p.i] = p.h;
+  } else {
+    const ground: number[] = [];
+    for (let i = 0; i < n; i++) ground.push(wetAt[i] ? DECK_TOP : Math.max(DECK_TOP, elevationSampleAt(seed, xs[i] as number, zs[i] as number).h));
+    const bed = bedOf({ s: ss, wet: wetAt, ground, g0, deck: DECK_TOP, pins });
+    h = bed.h;
+    end = bed.end;
   }
-  while (end > 1 && wetAt[end - 1]) end--;
   const points: SpurPoint[] = [];
   for (let i = 0; i < end; i++) points.push({ x: xs[i] as number, z: zs[i] as number, s: ss[i] as number, h: h[i] as number, wet: wetAt[i] as boolean });
   const reach = 3;

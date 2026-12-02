@@ -413,7 +413,8 @@ describe("junctions: the plan's records", () => {
         n++;
       }
     }
-    expect(n).toBeGreaterThan(100);
+    // (The estuary town lies inland of the highway: the crossings are the spur's, three in each of the 27 worlds that have one, in 41.)
+    expect(n).toBeGreaterThan(60);
   });
 
   it("makes an alley's mouth no intersection (no corners, no control, no marks), each at a street's right of way", () => {

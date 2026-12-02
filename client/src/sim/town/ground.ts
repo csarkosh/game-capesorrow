@@ -206,7 +206,7 @@ export const ESTUARY_FILL_OVER = 19;
 
 /** What the made ground declares of itself for the level id: every constant that shapes it. */
 export const GROUND_TUNABLES: Readonly<Record<string, number>> = {
-  TOWN_GROUND: 17,
+  TOWN_GROUND: 18,
   ...ESTUARY_GROUND_TUNABLES,
   ...PLANE_TUNABLES,
   ...PADS_TUNABLES,

@@ -16,6 +16,7 @@ import { townHighwayBedGround } from "./highwayBedGround.js";
 import { VERGE_TUNABLES, vergeMask, vergeWeight, vergeWeightAt } from "./verge.js";
 import { RAIL_CLEARING_TUNABLES, railFeatureMask } from "./railClearing.js";
 import { RAIL_GROUND, RAIL_TUNABLES, railGroundInto } from "./railGround.js";
+import { SPUR_GROUND, SPUR_GROUND_TUNABLES, spurGroundInto } from "./spurGround.js";
 import { ESTUARY_TUNABLES } from "./siteEstuary.js";
 import { SHORE_BISECT_STEPS, SHORE_SCAN_REACH, SHORE_SCAN_STEP, TOWN_ONE, TOWN_SEED_MIX } from "./siteFor.js";
 import { townClearingX, townClearingZ } from "./start.js";
@@ -60,6 +61,13 @@ export function shapeDFull(seed: number, x: number, z: number, u: number, uDz: n
     dz = RAIL_GROUND.dz;
     changed = true;
   }
+  // The spur's bed, graded into the ground (a river's estuary only: elsewhere it follows the made ground).
+  if (spurGroundInto(seed, x, z, h, dx, dz)) {
+    h = SPUR_GROUND.h;
+    dx = SPUR_GROUND.dx;
+    dz = SPUR_GROUND.dz;
+    changed = true;
+  }
   return changed ? { h, dx, dz } : base;
 }
 
@@ -69,6 +77,7 @@ export const PORTASHTON_PLACE: CoastOverlay = {
     ...TOWN_BLEND_TUNABLES,
     ...CLEARING_TUNABLES,
     ...RAIL_TUNABLES,
+    ...SPUR_GROUND_TUNABLES,
     ...RAIL_CLEARING_TUNABLES,
     ...VERGE_TUNABLES,
     ...STREET_TUNABLES,

@@ -195,6 +195,8 @@ export function planLandmarks(site: TownSite, layout: Layout, history: History, 
     }
     if (best >= 0) reserve(best, "depot", "hi", 24);
   }
+  // On a river's estuary the depot is the one lot of its own block on the cove strip, beside the main line (the spur's stage laid the block where the history has a spur).
+  if (history.railroad && site.estuary !== undefined && layout.depotBlock != null) reservations.push({ block: layout.depotBlock, role: "depot", side: "lo", at: "start", width: 26, whole: true });
   const term = ids((b, x) => x.site === "terminal");
   if (term.length > 0) {
     let best = term[0]!;

@@ -290,7 +290,8 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
       case "tsunami refuge":
         return { width: 12, depth: 12, setback: 5 };
       case "depot":
-        return { width: W - 3, depth: 10, setback: 3 };
+        // (On a river's estuary the depot stands on the cove strip beside the main line: its front wall near the platform, which lies between it and the track.)
+        return site.estuary !== undefined ? { width: W - 3, depth: 8, setback: 0.5 } : { width: W - 3, depth: 10, setback: 3 };
       case "customs house":
         return { width: W - 1, depth: D * 0.7, setback: 1 };
       case "municipal building":

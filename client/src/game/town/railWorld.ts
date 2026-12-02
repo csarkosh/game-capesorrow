@@ -24,7 +24,7 @@ export function railWorld(seed: number): RailWorld {
       heightAt: (x, z) => elevationSampleAt(seed, x, z).h,
       gradeAt: (z) => roadGradeAt(seed, z).h,
       centreX: (z) => railCenterX(seed, z),
-      crossings: crossingsFor(planFor(seed), seed, siteFor(seed).anchor),
+      crossings: crossingsFor(planFor(seed), seed, siteFor(seed).anchor).filter((c) => c.line === "main"),
       spans: (z0, z1) => railSpansIn(seed, z0, z1),
       poles: (z0, z1) => polesIn(seed, z0, z1),
     };

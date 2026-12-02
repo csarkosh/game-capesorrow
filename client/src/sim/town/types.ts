@@ -593,6 +593,11 @@ export type Spur = {
   readonly serves: readonly ("mill" | "quay" | "terminal")[];
   /** The stretches of it that cross open water (indices of the first and last point, inclusive): they are carried on a trestle. */
   readonly wet: readonly { readonly from: number; readonly to: number }[];
+  /**
+   * On a river's estuary the spur's bed is graded into the ground (`spurGround.ts`): the height of the bed at each point (the sea 0), and how far it stands over the plan's guess of the natural ground there (negative: a cut), which sets
+   * the width of its banks. Both are as long as `points`. Absent on the open coast, where the bed follows the made ground.
+   */
+  readonly bed?: { readonly heights: readonly number[]; readonly offs: readonly number[] };
 };
 
 /**
@@ -601,6 +606,8 @@ export type Spur = {
  * positive), its roadway and whole right of way, and whether it is paved. The drawing (`railCrossings.ts`) reads these.
  */
 export type RailCrossing = {
+  /** Which line it crosses: the main line (`rail.ts`) or the town's own spur. Absent: the main line. */
+  readonly line?: "main" | "spur";
   readonly x: number;
   readonly z: number;
   readonly way: number;

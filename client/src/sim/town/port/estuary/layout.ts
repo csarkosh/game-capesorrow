@@ -17,15 +17,16 @@
  * Nothing stands in the water or within the channel: the downtown's quay line is 3 m seaward of the natural waterline and its first lot is 14 m behind it.
  * Simulation code: `+ - * /`, `floor`, `round`, `abs`, `min`, `max`, `sqrt` only; every draw is from the plat's or the streets' stream.
  */
-import { COMPASS, type Bearing } from "../../bearings.js";
+import { COMPASS, bearingU, nearestBearing, type Bearing } from "../../bearings.js";
 import { area, centroid, contains, convexHull, dist, frameOf, lerpVec, localRect, orient, segSegDist, type Frame, type Poly, type Vec } from "../../geom.js";
-import { LAND_WATER_MARGIN, gradedHeight, groundUnder, landOf, onEstuaryWater } from "../../land.js";
+import { LAND_WATER_MARGIN, gradedHeight, groundUnder, heightAt, landOf, onEstuaryWater } from "../../land.js";
 import { ordinal, type TownNames } from "../../names.js";
 import { chance, int, pick, range, type Rng } from "../../rng.js";
-import { roadAt } from "../../shore.js";
+import { RAIL_OFFSET } from "../../rail.js";
+import { roadAt, shoreAt } from "../../shore.js";
 import type { TownSite } from "../../site.js";
 import { ALLEY_WIDTH, wayOf } from "../../ways.js";
-import type { Block, District, History, Plat, Quay, Street, StreetKind, Woods } from "../../types.js";
+import type { Block, District, History, Plat, Quay, Spur, Street, StreetKind, Woods } from "../../types.js";
 import { pruneStreets } from "../ends.js";
 import { BUDGET_MIN, blockBudget, eligible, grow, neighbours, type GrowCell } from "../growth.js";
 import { HIGHWAY_WIDTH, type BlockMeta, type Layout } from "../layout.js";
@@ -36,6 +37,7 @@ import { RUN_BEARING, WATERFRONT, backAt as backAtRecord, type QuaySegment } fro
 import { QUAY_APRON } from "../../levels.js";
 import { planWorking, type DockUse } from "./docks.js";
 import { ZONES, estuaryZones, portRoadD, zoneBand, type Zone, type ZoneUse } from "./zones.js";
+import { routeSpur } from "./spurRoute.js";
 
 
 const FT = 0.3048;
@@ -46,6 +48,14 @@ const ceilOf = (v: number): number => -Math.floor(-v);
 /** Every authored number of this layout, metres. */
 export const ESTUARY_LAYOUT = {
   /** The route's station within this far of a street that crosses it is moved to `JOINT_AWAY` from the crossing, so that a street meets one segment of the route, never a joint. */
+  /** The passenger depot's block: along the track, how deep (the platform's room and the depot's), the front's distance from the line's centre, the beach left seaward of it, and the least depth worth a depot. */
+  DEPOT_LONG: 26,
+  DEPOT_DEEP: 17,
+  DEPOT_DEEP_MIN: 12,
+  DEPOT_CLEAR: 5.3,
+  DEPOT_SHORE: 12,
+  DEPOT_BUILDABLE: 0.7,
+  DEPOT_SLOPE: 0.11,
   CROSS_CLEAR: 7,
   JOINT_AWAY: 14,
   /** A segment that spans crossings runs straight across the engine's line: where that chord would stand more than `ROUTE_OFF` from the line, it is cut between two crossings (at the middle of their gap, which is on the line too), if the gap leaves `JOINT_LEAST` clear on each side. */
@@ -1043,6 +1053,62 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
   const quays: Quay[] = [quay];
   if (terminalIds.length > 0) quays.push({ a: tm.berth.a, b: tm.berth.b, wet: [{ a: tm.berth.a, b: tm.berth.b }], seaward: { x: 0, z: -I }, wall });
 
+  // ---- The town's own track (`spurRoute.ts`), where the history has a railroad: found on the finished blocks and streets, so that it crosses none of the first and keeps clear of or crosses square each of the second.
+  const spurOut = history.railroad === null
+    ? null
+    : routeSpur({ site, zones: zn, land, streets: streetsOut, blocks: blocksOut, terminalBlocks: terminalIds.map((id) => remap[id] as number).filter((id) => id >= 0), millBlocks: millIds.map((id) => remap[id] as number).filter((id) => id >= 0), name: names.railroad });
+  const spurs: Spur[] = spurOut?.spur != null ? [spurOut.spur] : [];
+
+  // ---- The passenger depot's block: where the spur was laid, on the downtown bank's cove strip seaward of the main line, one lot along the track: its front (the track's side) at least `DEPOT_CLEAR` m from the line's centre
+  // everywhere along it, the platform between. Where the strip's beach is too narrow it is as deep as the beach allows.
+  let depotBlock: number | null = null;
+  if (spurs.length > 0) {
+    const cs = zn.coves.find((c) => c.bank === D);
+    if (cs !== undefined) {
+      const lineX = (z: number): number => roadAt(site, z) - RAIL_OFFSET;
+      let best: { z: number; cost: number; depth: number; f: Frame } | null = null;
+      for (let d = cs.d0 + 14; d + E.DEPOT_LONG <= cs.d1 - 20; d += 8) {
+        const za = zOf(site, D, d);
+        const zb = zOf(site, D, d + E.DEPOT_LONG);
+        const zlo = Math.min(za, zb);
+        const zhi = zlo + E.DEPOT_LONG;
+        // The block's axes: the grid bearing nearest the line's chord over it (exact arithmetic: a Pythagorean triple), its v pointing seaward.
+        const A = { x: lineX(zlo), z: zlo };
+        const B = { x: lineX(zhi), z: zhi };
+        const bearing = nearestBearing(B.x - A.x, B.z - A.z);
+        const U = bearingU(bearing);
+        const V = { x: -U.z, z: U.x };
+        // The line's most seaward point along the block, and the grade line's height over the ground seaward of it (the bank the main line's bench makes there).
+        let ve = -Infinity;
+        let over = 0;
+        let shore = -Infinity;
+        for (let k = 0; k <= 4; k++) {
+          const z = zlo + (E.DEPOT_LONG * k) / 4;
+          const P = { x: lineX(z), z };
+          ve = Math.max(ve, (P.x - A.x) * V.x + (P.z - A.z) * V.z);
+          const g = site.grade === undefined ? 0 : (site.grade[Math.max(0, Math.min(site.grade.length - 1, Math.round((z - site.z0) / site.step)))] as number);
+          over = Math.max(over, g - heightAt(land, P.x - 12, z));
+          shore = Math.max(shore, shoreAt(site, z));
+        }
+        const v0 = ve + E.DEPOT_CLEAR;
+        const o = { x: A.x + V.x * v0, z: A.z + V.z * v0 };
+        const depth = Math.min(E.DEPOT_DEEP, o.x - shore - E.DEPOT_SHORE);
+        if (depth < E.DEPOT_DEEP_MIN) continue;
+        // The land under it must be what a block may stand on (the rule every block of the plan is held to).
+        const poly = localRect({ o, U, V }, 0, E.DEPOT_LONG, 0, depth);
+        const gu = groundUnder(land, poly);
+        if (gu.share < E.DEPOT_BUILDABLE || gu.slope > E.DEPOT_SLOPE) continue;
+        const cost = over + (d - cs.d0) * 0.002;
+        if (best === null || cost < best.cost) best = { z: zlo, cost, depth, f: { o, U, V } };
+      }
+      if (best !== null) {
+        depotBlock = blocksOut.length;
+        blocksOut.push({ id: depotBlock, plat: "company", polygon: localRect(best.f, 0, E.DEPOT_LONG, 0, best.depth), district: "waterfront", cell: null });
+        metaOut.push({ frame: best.f, bearing: nearestBearing(best.f.U.x, best.f.U.z), tag: "compass", col: 0, row: 0, d: 0, site: "depot", shoreFront: false, edge: false, along: "u", single: true });
+      }
+    }
+  }
+
   return {
     plats: [platOld, platCompany],
     seams: [],
@@ -1058,7 +1124,9 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     pierSpots: [],
     zones: zn,
     working,
-    spurs: [],
+    spurs,
+    depotBlock,
+    spurNote: spurOut === null ? null : { mode: spurOut.mode, why: spurOut.why },
     woods,
     downtown,
     coreCentre,

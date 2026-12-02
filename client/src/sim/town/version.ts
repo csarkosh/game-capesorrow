@@ -60,5 +60,9 @@
  * the road inland leaves the highway (the other bank, behind the port road, where the road's bank beside the highway is a headland), on buildable land, with the company's lines that bound it run as streets from the highway (never cut back) and the
  * strip's blocks counted as the core for the crosswalks across the highway (`junctions.ts`); no company street within 26 m of a street that is never cut back (the town bridge's, a dock's road) and a dock's road laid only from 36 m; two streets that end
  * where they meet in one line are no crossing at a sharp angle (`junctions.ts`); a budget wood the streets wrap on every side is a block of houses; and a lamp at the middle of each downtown cross street's block of 60 m or more (`port/props/poles.ts`).
+ *
+ * 38: the town's own track on a river's estuary (`port/estuary/spurRoute.ts`): where the history has a railroad the spur leaves the main line on the industrial bank, crosses the coast highway at grade once, crosses the port road square and runs along the
+ * terminal's siding and on to the mill, at a radius of 65 m or more and a grade of two in a hundred, its bed graded into the ground (`spurGround.ts`, `TOWN_GROUND` 18); where no such route reaches the mill it serves the terminal only, and where none reaches the
+ * terminal there is none and the history has no railroad. Every street or road that crosses the spur is a crossing (`plan.rail.crossings`), the highway's included; the passenger depot stands on the cove strip within 12 m of the main line.
  */
-export const TOWN_GEN = 37;
+export const TOWN_GEN = 38;

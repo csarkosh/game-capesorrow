@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import "../../src/terrain.js";
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
-import { roadGradeAt } from "@csarkosh/engine/sim/olympic";
+import { roadCenterX, roadGradeAt } from "@csarkosh/engine/sim/olympic";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { RAIL_GAUGE, railCenterX } from "../../src/sim/town/rail.js";
 import { TRESTLE_HALF, TRESTLE_TAPER, TRESTLE_TOP, constrainTrestle, spurTrestleTopAt, trestleTopAt } from "../../src/sim/town/railDeck.js";
 import { SPUR_GRADE, spurOf } from "../../src/sim/town/railSpur.js";
+import { laidSpur, TEST_SEEDS } from "./laidSpur.js";
 import { DECK_TOP } from "../../src/sim/town/levels.js";
 import { planFor } from "../../src/sim/town/planFor.js";
 import { MeshBuilder } from "../../src/game/town/meshBuilder.js";
@@ -36,13 +37,15 @@ describe("the town's spur, as the world has it", () => {
         expect(Math.abs(b.h - a.h) / (b.s - a.s), `seed ${seed} point ${i}`).toBeLessThanOrEqual(SPUR_GRADE + 1e-9);
       }
     }
-    expect(spurs).toBeGreaterThan(28);
+    // (On the estuary a town has a spur only where the land lets a route of 65 m radius and two in a hundred reach the terminal, and only where its history has a railroad: 27 of the 41 worlds; the cove's towns had 36.)
+    expect(spurs).toBeGreaterThan(24);
   });
 
   it("carries each wet stretch on a trestle whose deck is ground a player walks on, at the quay's apron level, with guard rails", () => {
+    // (The estuary's real spurs keep to the land, so the trestle is tested on the real spur of eight worlds with a stretch of its points laid wet by hand: `laidSpur.ts`.)
     let trestles = 0;
-    for (const seed of SEEDS40) {
-      const track = spurOf(seed);
+    for (const seed of TEST_SEEDS) {
+      const track = laidSpur(seed);
       if (track === null) continue;
       for (const run of track.trestles) {
         trestles++;
@@ -70,7 +73,7 @@ describe("the town's spur, as the world has it", () => {
         if (constrainTrestle(seed, on, vel)) expect(Math.hypot(on.x - mid.x, on.z - mid.z)).toBeLessThanOrEqual(TRESTLE_HALF + 0.5);
       }
     }
-    expect(trestles).toBeGreaterThan(20);
+    expect(trestles).toBeGreaterThan(6);
   });
 
   it("is drawn with the main line's cross section: rail heads RAIL_TOP over the bed at the gauge, ties, a turnout stand, a trestle's deck over each wet stretch", () => {
@@ -114,19 +117,20 @@ describe("the town's spur, as the world has it", () => {
     expect(seen).toBeGreaterThan(3);
   });
 
-  it("stands the spur's bed on the made ground it is laid over, within the skirt's depth, where it runs on land", () => {
+  it("grades the spur's bed into the ground: along its centre, where it runs on land, the ground is the bed's height", () => {
     let checked = 0;
     // Twelve worlds (five, and seven more): the spur runs along one bank of the river now and is shorter, and the count the guard wants is of points checked.
     for (const seed of [1, 4, 6, 8, 20261121, 2, 5, 11, 13, 15, 16, 17]) {
       const track = spurOf(seed);
       if (track === null) continue;
       for (const p of track.points) {
-        if (p.wet || p.s < 100) continue;
+        // (Within 30 m of the highway's centre the engine lays the highway's corridor over the ground, which is the grade line in its bed, where the rails are sunk under the paving by their head.)
+        if (p.wet || p.s < 100 || Math.abs(p.x - roadCenterX(seed, p.z)) < 32) continue;
         // The made ground and the harbour's decks are no lower than the apron's level, whatever the sea floor is under them.
         const ground = Math.max(DECK_TOP, elevationSampleAt(seed, p.x, p.z).h);
         // The bed is no lower than the ground by more than the cut allows, and no higher by more than the skirt hides (1.6 m): the spur ends where it would be.
-        expect(p.h - ground, `seed ${seed} s ${p.s.toFixed(0)}`).toBeLessThan(2.5);
-        expect(ground - p.h, `seed ${seed} s ${p.s.toFixed(0)}`).toBeLessThan(2.5);
+        // (The bed is graded into the ground, a bench of its own height across the track: the ground at the centre is the bed's.)
+        expect(Math.abs(p.h - ground), `seed ${seed} s ${p.s.toFixed(0)}`).toBeLessThan(0.15);
         checked++;
       }
     }
