@@ -148,6 +148,10 @@ export type Nudge = {
   act: ActId;
   /** Whether they run (the `run` clip, at its own stride) and not go as they stand: one who flees. */
   run: boolean;
+  /** Whether the clip played once is held still at `dive` seconds in (one lying in the water: `peopleOverboard.ts`), and not played on. */
+  held?: boolean;
+  /** The height in the world the body's feet are at, where something other than the ground holds it (the water), or not a number: on the ground. */
+  wy?: number;
 };
 
 /** A line being said: by whom, the words, where their head is, and how long it has been shown of how long. */
@@ -169,6 +173,10 @@ export type Mind = {
   act: ActId; reach: number; afrom: number;
   /** Whether the move in hand is run (`Nudge.run`). */
   run: boolean;
+  /** Seconds into the clip played once it is held at, and played no further (not a number: played to its end): one in the water lies still in it. */
+  hold: number;
+  /** The height in the world their feet are at, where the ground does not hold them (`Nudge.wy`), or not a number. */
+  wy: number;
   /** When (the set's clock, seconds) they last jumped, were bumped, greeted and talked; and how many lines they have said. */
   leapt: number; bumped: number; greeted: number; talked: number; lines: number;
   /** How many times they have been walked into, in all. */
@@ -221,7 +229,7 @@ export const smooth = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * 
 export function mindOf(set: ReactSet, key: number): Mind {
   let m = set.minds.get(key);
   if (m === undefined) {
-    m = { ox: 0, oz: 0, fx: 0, fz: 0, tx: 0, tz: 0, t: 0, dur: 0, hop: 0, lean: 0, lx: 1, lz: 0, stay: 0, home: false, turnTo: 0, turnLeft: 0, turned: 0, turnFrom: 0, blend: 1, dive: -1, wx: 0, wz: 0, dvx: 0, dvz: 1, dyaw: 0, cx: 0, cz: 0, cvx: 0, cvz: 0, act: "dive", reach: Infinity, afrom: NaN, run: false, leapt: -1e9, bumped: -1e9, greeted: -1e9, talked: -1e9, lines: 0, bumps: 0, stamp: set.stamp };
+    m = { ox: 0, oz: 0, fx: 0, fz: 0, tx: 0, tz: 0, t: 0, dur: 0, hop: 0, lean: 0, lx: 1, lz: 0, stay: 0, home: false, turnTo: 0, turnLeft: 0, turned: 0, turnFrom: 0, blend: 1, dive: -1, wx: 0, wz: 0, dvx: 0, dvz: 1, dyaw: 0, cx: 0, cz: 0, cvx: 0, cvz: 0, act: "dive", reach: Infinity, afrom: NaN, run: false, hold: NaN, wy: NaN, leapt: -1e9, bumped: -1e9, greeted: -1e9, talked: -1e9, lines: 0, bumps: 0, stamp: set.stamp };
     set.minds.set(key, m);
   }
   return m;
@@ -298,8 +306,8 @@ export function stepReact(set: ReactSet, people: readonly Seen[], cars: readonly
     const spec = m.dive >= 0 ? actSpec(set, m.act) : null;
     if (m.dive >= 0 && spec === null) m.dive = -1;
     if (m.dive >= 0 && spec !== null) {
-      // One who dived out of sight is on their feet when they are seen again.
-      m.dive = unseen ? spec.seconds : m.dive + step;
+      // One who dived out of sight is on their feet when they are seen again; one held in a clip (in the water) is let go by whoever holds them.
+      m.dive = Number.isFinite(m.hold) ? Math.min(m.dive + step, m.hold) : unseen ? spec.seconds : m.dive + step;
       // Along the ground by what the clip's moment says, from where in the world they dived: whatever their schedule does meanwhile (one who
       // walks goes on along their path), the dive is where it was. A wall in the way of a fall stops it (`reach`).
       const d = Math.min(diveTravel(spec, m.dive), m.reach);
@@ -560,7 +568,8 @@ export function stepReact(set: ReactSet, people: readonly Seen[], cars: readonly
     s.z = p.z + (m?.oz ?? 0);
     // (One outside who has been moved a way is on the ground where they now are.)
     const far = m !== undefined && set.ground !== null && !p.sheltered && Math.abs(m.ox) + Math.abs(m.oz) > 0.5;
-    s.y = (far ? (set.ground as (x: number, z: number) => number)(s.x, s.z) : p.y) + 1.95 * p.scale;
+    // (One in the water is lying in it: their words are just over it.)
+    s.y = m !== undefined && Number.isFinite(m.wy) ? Math.max(m.wy, 0) + 0.6 : (far ? (set.ground as (x: number, z: number) => number)(s.x, s.z) : p.y) + 1.95 * p.scale;
   }
 
   // A person who has been out of sight a while, at rest where their schedule has them, is forgotten (their cooldowns with them).
@@ -576,7 +585,7 @@ export function nudgeOf(set: ReactSet, key: number, yaw: number, out: Nudge): bo
   const m = set.minds.get(key);
   if (m === undefined) return false;
   const moving = m.dur > 0;
-  if (!moving && m.ox === 0 && m.oz === 0 && m.turned === 0 && m.dive < 0) return false;
+  if (!moving && m.ox === 0 && m.oz === 0 && m.turned === 0 && m.dive < 0 && !Number.isFinite(m.wy)) return false;
   const s = moving ? Math.min(1, Math.max(0, m.t / m.dur)) : 0;
   out.dx = m.ox;
   out.dz = m.oz;
@@ -588,6 +597,8 @@ export function nudgeOf(set: ReactSet, key: number, yaw: number, out: Nudge): bo
   out.dive = m.dive;
   out.act = m.act;
   out.run = m.run;
+  out.held = m.dive >= 0 && Number.isFinite(m.hold) && m.dive >= m.hold;
+  out.wy = m.wy;
   if (m.dive >= 0) {
     // The way they dive, come to from the way they stood while the clip crouches (or from the way they were turned, where whoever began it says).
     const from = Number.isFinite(m.afrom) ? m.afrom : yaw;

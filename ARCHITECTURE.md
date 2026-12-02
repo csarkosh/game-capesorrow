@@ -261,7 +261,7 @@ and back, a turn of the body, and what they say.
   less than 0.8 s ahead of its nose, at 1.2 m/s or more) throws themselves out of it, sideways, to the nearer side that
   has room: a dive, a roll and back to their feet (below). Where neither side has room for the whole dive (a wall, a
   parked car) they hop aside instead, 0.7 m clear of the strip, in 0.36 s. On their feet they turn on the driver, where
-  the car has got to, and say something mean (`MEAN`), stay out of the road while a car is near, and walk back. One in a
+  the car has got to, and say something mean (`MEAN`), then run from the player (below). One in a
   room, behind its wall, does not; nor one who is seated.
 - **The player on foot.** A person the player walks into (within 0.78 m, closing at 0.5 m/s or more) is knocked back a
   step along the player's way, leaning away, turns to them and is annoyed (`BUMPED`). Walked into again they are pushed
@@ -284,6 +284,16 @@ and back, a turn of the body, and what they say.
   and, where it happens in a shop, whoever works there, who tells the player to leave (`STAFF_ANGRY`). A person walked
   into for the third time within 45 s has, more likely than not, had enough, and is angry from then on (`provoke`, which
   any other cause may call).
+- **Into the harbour** (`game/town/peopleOverboard.ts`). Where the ground a fall needs (its own way, and 0.9 m for the body
+  lying at its end) is water before it is a wall, the person goes over the edge instead: knocked down by a sprint,
+  diving or hopping out of a car's way, or stepped back off it by being walked into. Water is where what one would stand
+  on, the made ground or a deck, is at the sea's level or under (`waterAhead`, `isWater`). They are carried to the edge,
+  drop, go under, float crying for help (`IN_WATER`) with the fall's clip held still where it lies (`Mind.hold`) and the
+  feet at a height of their own (`Nudge.wy`), and after 7 s sink; once they are no longer drawn they are back where their
+  day has them. The splash (`splashParts.ts`) is one draw of thin instances: a ring, a column and drops.
+- **Scared** (`scareAround` in `peopleTemper.ts`). Whoever is outside, on their feet and calm within 12 m of a fall into the
+  water, or of someone getting out of a car's way, starts back, turns to it, and after a beat runs 14 m from the player
+  and keeps away for 20 s; so does the one who got out of the car's way, once they are up. A flight takes water for a wall.
 - **The player's own body** (`game/town/playerPush.ts`). The people are the screen's own and no part of the simulation,
   so a person cannot be a wall in the rules every peer runs. What stands in for it is the player's own input: each
   tick's command is shaped before it is sent (`SessionSide.command`), so the host and every replay move the player by
