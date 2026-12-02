@@ -141,6 +141,13 @@ const RAINCOLOURS = { shutter: [0.62, 0.64, 0.66] as Rgb };
 /** A steel door's leaf: smooth paint, with rust coming through in patches. */
 const STEEL_DOOR = { mat: "painted", wear: 0.4, wearKind: "rust" } as const;
 
+/** The height a person stands at where the ground is walked on: the deck over the water where there is one (a shed on piles opens on its deck, not on the sea floor under it), else the terrain's. */
+function walkHeight(g: PlanCtx["g"], x: number, z: number): number {
+  const d = g.deckAt(x, z);
+  const h = g.heightAt(x, z);
+  return Number.isFinite(d) ? Math.max(d, h) : h;
+}
+
 export function planWalls(c: PlanCtx): WallPlan[] {
   const { b, walls, out, glass, floorY, wallTop, detail, use } = c;
   const plans: WallPlan[] = walls.map(() => ({ holes: [], draws: [] }));
@@ -150,7 +157,7 @@ export function planWalls(c: PlanCtx): WallPlan[] {
   const old = b.era < 1940;
   const ctxW: WinCtx = { ...(c.report === undefined ? {} : { report: c.report }), out, glass, detail, id: b.id, era: b.era, surface: c.surfaceOf, trim: old ? [0.55, 0.52, 0.46] : [0.68, 0.68, 0.65], wall: c.wall, masonry: isMasonry(b.material) };
   const front = walls[c.frontAt] as WallRef;
-  const groundAt = (w: WallRef, s: number, off = 0): number => c.g.heightAt(w.ax + w.tx * s + w.nx * off, w.az + w.tz * s + w.nz * off);
+  const groundAt = (w: WallRef, s: number, off = 0): number => walkHeight(c.g, w.ax + w.tx * s + w.nx * off, w.az + w.tz * s + w.nz * off);
   const units = use !== undefined && use.units.length > 0 && c.xf !== null;
 
   if (units && use !== undefined && c.xf !== null) {
@@ -212,7 +219,7 @@ function backDoor(c: PlanCtx, w: WallRef, p: WallPlan, seed: number, floorY: num
     // A steel door, painted: the leaf fills its hole and the reveal runs to it.
     doorIn(out, w, hole, 0.1, c.vacant ? [0.42, 0.31, 0.18] : col, c.vacant ? "ply" : STEEL_DOOR, scaled(c.wall, 0.8), [0.4, 0.4, 0.38]);
     // Its step, or the steps the ground below it needs (the floor is level over the highest ground the building stands on).
-    doorSteps(out, w, hole.s0 - STEP_WIDER, hole.s1 + STEP_WIDER, hole.y0, (t, off) => c.g.heightAt(w.ax + w.tx * t + w.nx * off, w.az + w.tz * t + w.nz * off), 1);
+    doorSteps(out, w, hole.s0 - STEP_WIDER, hole.s1 + STEP_WIDER, hole.y0, (t, off) => walkHeight(c.g, w.ax + w.tx * t + w.nx * off, w.az + w.tz * t + w.nz * off), 1);
     // The light over it: a cage lamp, lit while the building is kept.
     wbox(out, w, s - 0.1, s + 0.1, hole.y1 + 0.2, hole.y1 + 0.4, 0, 0.18, [0.2, 0.2, 0.2], [0.9, 0.85, 0.7], undefined, "steel");
   });
@@ -277,7 +284,7 @@ function plainFront(c: PlanCtx, plans: WallPlan[], ctxW: WinCtx, fh: number): vo
   // over the sidewalk): the municipal building's are wide, a little out of true, and two at the least.
   const j = (salt: number): number => hash01(b.id, salt) - 0.5;
   const [s0, s1] = hall ? [hole.s0 - 0.35 + j(490) * 0.3, hole.s1 + 0.35 + j(491) * 0.3] : [hole.s0 - STEP_WIDER, hole.s1 + STEP_WIDER];
-  p.draws.push(() => doorSteps(out, w, s0, s1, floorY, (s, off) => c.g.heightAt(w.ax + w.tx * s + w.nx * off, w.az + w.tz * s + w.nz * off), hall ? 2 : 0));
+  p.draws.push(() => doorSteps(out, w, s0, s1, floorY, (s, off) => walkHeight(c.g, w.ax + w.tx * s + w.nx * off, w.az + w.tz * s + w.nz * off), hall ? 2 : 0));
   const spacing = church ? 3.6 : b.kind === "school" || b.kind === "hospital" ? 2.6 : 3.4;
   const n = Math.max(0, Math.floor((w.length - 1.6) / spacing) + 1);
   const ww = church ? 0.85 : 1.0;
@@ -310,7 +317,7 @@ function industrialFront(c: PlanCtx, plans: WallPlan[]): void {
   const hole: Hole = { s0: doorAt - dw / 2, s1: doorAt + dw / 2, y0: floorY, y1: floorY + Math.min(3.8, wallTop - floorY - 0.5) };
   p.holes.push(hole);
   const bays = b.kind === "fire hall" && w.length > 9 ? 2 : 1;
-  const groundOff = (s: number, off: number): number => c.g.heightAt(w.ax + w.tx * s + w.nx * off, w.az + w.tz * s + w.nz * off);
+  const groundOff = (s: number, off: number): number => walkHeight(c.g, w.ax + w.tx * s + w.nx * off, w.az + w.tz * s + w.nz * off);
   p.draws.push(() => {
     // The doors fill the hole edge to edge (two leaves meet on a post), and the reveal runs to them: nothing is seen past a big door.
     let depth = 0.12;

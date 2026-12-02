@@ -308,7 +308,7 @@ export function planUses(input: BizInput, townRng: Rng): BuildingUse[] {
     }
     return `${stem} ${churchNo + apartmentNo}`;
   };
-  for (const d of drafts) out.push(finish(ctx, d, takeName));
+  for (const d of drafts) out.push(finish(ctx, d, takeName, onTheWater(d) > 0));
   return out;
 }
 
@@ -328,7 +328,7 @@ function widest(d: Draft): number {
 
 // ---- Pass C.
 
-function finish(ctx: BizCtx, d: Draft, takeName: (stem: string) => string): BuildingUse {
+function finish(ctx: BizCtx, d: Draft, takeName: (stem: string) => string, onFront: boolean): BuildingUse {
   const { b, frame } = d;
   const rng = sub(ctx.base, b.id, 2);
   const base: BuildingUse = { building: b.id, street: d.street, frame, units: [], stair: d.stair, upper: [], signs: [], windows: [], door: null };
@@ -390,6 +390,7 @@ function finish(ctx: BizCtx, d: Draft, takeName: (stem: string) => string): Buil
     units.push({
       id: k, s0: g.s0, s1: g.s1, door: g.door, openings, fascia: g.fascia, state, tenant, lit, vacantSince, past, remodel: g.remodel,
       interior: { type, depth: roomDepth, ceiling, furnishings: room.furnishings, lights: room.lights, thin: room.thin }, signs: usigns,
+      ...(onFront ? { onFront: true as const } : {}),
     });
   }
   signs.push(...civicOf(ctx, d, units.length > 0, rng, takeName));

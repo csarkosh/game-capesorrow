@@ -920,6 +920,8 @@ export type Unit = {
   readonly remodel: { readonly decade: number; readonly what: "widened window" | "bricked window" | "dropped fascia" | "new door" } | null;
   readonly interior: Interior;
   readonly signs: readonly Sign[];
+  /** True for a unit whose front looks at the water from the downtown's front street, the quay's: its eating places keep late hours (`game/town/hours.ts`). Absent for every other unit. */
+  readonly onFront?: true;
 };
 
 export type UpperUse = {

@@ -41,6 +41,8 @@
  * The same trade of care keeps neighbours different: nobody within `NEIGHBOUR` of another at the same time is the same model.
  */
 import { unitHours, wrapHour, type Hours } from "./hours.js";
+import { segDist } from "../../sim/town/geom.js";
+import { frontStreetOf } from "../../sim/town/port/frontStreet.js";
 import { hashN } from "./groundNoise.js";
 import { PERSON_MODELS, type Activity, type PersonModel, type PersonSeat, type PersonWorld } from "./people.js";
 import { BOLLARD_STEP, freePieces } from "./quayGeometry.js";
@@ -100,6 +102,18 @@ export const BENCH_BACK = 0.3;
 export const SIT_BEHIND = 0.14;
 /** The open downtown units of the town the table was tuned on ("sorrow"): a quay of a smaller downtown has proportionally fewer people. */
 export const REFERENCE_UNITS = 46;
+/** A downtown's crowd after dark follows its open units up to this many times the reference town's (`crowdScale`). */
+export const NIGHT_CROWD_MAX = 2;
+/** What the evening's floor on the front street is doing: mostly two or three together. */
+const EVENING_ACTS: readonly (readonly [Act, number])[] = [["pair", 6], ["three", 3], ["phone", 1]];
+/** How near the front street (metres) a person counts as on it, and the share of the ceiling the evening's floor on it is: 85 in 100 from half past seven to midnight, 4 in 10 until one (`frontFloor`). */
+export const FRONT_NEAR = 10;
+export const FRONT_FLOOR = 0.85;
+/** The fewest people the evening has outside by the front street at `hour`: none by day, none after one. */
+export function frontFloor(hour: number, units: number): number {
+  const h = wrapHour(hour);
+  return h >= 19.5 ? Math.floor(ceilingAt(h, units) * FRONT_FLOOR) : h < 1 ? Math.floor(ceilingAt(h, units) * 0.4) : 0;
+}
 /** How far out from the wall's face a leaner's body origin is (metres), which is how far the models' hips and shoulder blades stand from it, and the least width of blank wall a leaner needs. */
 export const LEAN_OUT = 0.345;
 export const LEAN_BLANK = 0.9;
@@ -284,10 +298,10 @@ export const REASONS: readonly Reason[] = [
     ],
   },
   {
-    id: "dinner", why: "outside a restaurant between six and nine: two or three together, or one waiting for the rest",
-    needs: { trades: ["restaurant", "pizza and burgers"] }, spot: { kind: "beside", gap: [0.9, 4.2], out: [0.6, GROUP_OUT] }, cap: 5, apart: PEOPLE_APART,
+    id: "dinner", why: "outside a restaurant, a diner or a pizza place between six and nine, and on into the evening while it is open late: two or three together, or one waiting for the rest",
+    needs: { trades: ["restaurant", "pizza and burgers", "diner"] }, spot: { kind: "beside", gap: [0.9, 4.2], out: [0.6, GROUP_OUT] }, cap: 5, apart: PEOPLE_APART,
     acts: [["pair", 5], ["three", 2.5], ["wait", 1], ["phone", 1]],
-    bands: [{ from: abs(18), to: abs(21), mean: 5.5, stay: [0.5, 1] }],
+    bands: [{ from: abs(18), to: abs(21), mean: 5.5, stay: [0.5, 1] }, { from: abs(21), to: close(-0.5), mean: 4, stay: [0.5, 1.2] }],
   },
   {
     id: "theater", why: "outside the movie theater for the half hour before seven and nine: a small group",
@@ -359,8 +373,27 @@ export function ceilingAt(hour: number, units: number): number {
       break;
     }
   }
-  // (Never more than the curve's own most, 40 with the quay's: a downtown built up past `REFERENCE_UNITS` has more places to stand at, not more people out at once.)
-  return Math.max(2, Math.floor((v * Math.min(units, REFERENCE_UNITS)) / REFERENCE_UNITS));
+  return Math.max(2, Math.floor(v * crowdScale(h, units)));
+}
+
+/**
+ * How many times the reference town's crowd a downtown of `units` open units has at `hour`: by day a town of `REFERENCE_UNITS` or more has the curve itself (a downtown built up past it has more places to stand
+ * at, not more people out at once), a smaller one less, in proportion; after dark the crowd goes where the lights are, so it follows the open units up to twice the reference (`NIGHT_CROWD_MAX`), which the evening's
+ * share (`nightShare`: 0 from the morning to the afternoon, rising from 17:00 to 20:00 to all of it, and falling from 05:00 to 08:00) of the extra is added to.
+ */
+export function crowdScale(hour: number, units: number): number {
+  const base = Math.min(units, REFERENCE_UNITS) / REFERENCE_UNITS;
+  const extra = Math.max(0, Math.min(units, REFERENCE_UNITS * NIGHT_CROWD_MAX) - REFERENCE_UNITS) / REFERENCE_UNITS;
+  return base + extra * nightShare(hour);
+}
+
+/** How much of the night's extra crowd is out at `hour`, 0 to 1. */
+export function nightShare(hour: number): number {
+  const h = wrapHour(hour);
+  if (h >= 20 || h < 5) return 1;
+  if (h >= 17) return (h - 17) / 3;
+  if (h >= 8) return 0;
+  return (8 - h) / 3;
 }
 
 /** A person outside: where and which way, what they are doing, and the hours they are there. */
@@ -1348,6 +1381,39 @@ export function outdoorPeopleFor(plan: TownPlan, anchor: { readonly x: number; r
         }
       }
       if (placed.length === before) break;
+    }
+  }
+
+  // --- The front street's evening floor: the street the town goes out on is not left bare after dark. From half past seven until one, where fewer than `FRONT_FLOOR` of the ceiling are out within `FRONT_NEAR` of the front
+  // street, one more waits outside an open business on it (the first in a hash's order that has the room), staying half an hour or more.
+  const frontSt = frontStreetOf(plan);
+  if (frontSt !== null) {
+    const byFront = byUnits.filter((c) => c.unit.onFront === true);
+    const nearFront = (q: Placed): boolean => segDist({ x: q.px, z: q.pz }, frontSt.a, frontSt.b) <= FRONT_NEAR;
+    for (let step = 195; step < 250; step++) {
+      const t = step / 10;
+      for (let more = 0; more < 12; more++) {
+        if (placed.filter((q) => nearFront(q) && stayHolds(q, t)).length >= frontFloor(t, units)) break;
+        const before = placed.length;
+        const order = [...byFront].sort((a, b) => roll(a.key, step, more, 70) - roll(b.key, step, more, 70) || a.key - b.key);
+        for (const c of order) {
+          const u = span(c.hours);
+          const start = t - roll(c.key, step, more, 71) * 0.1;
+          const length = Math.min(0.5 + roll(c.key, step, more, 72) * 0.5, u.hi - start - 0.01);
+          if (u.lo > start || length < 0.5) continue;
+          const reason = REASONS.find((r) => r.id === "waiting") as Reason;
+          const idx = 91000 + step * 12 + more;
+          // (After dark the street's company is two or three together, as outside a bar: mostly pairs.)
+          const act = pick(EVENING_ACTS, roll(c.key, idx, 5, 39));
+          const base: Draft = {
+            reason: "waiting", x: 0, z: 0, yaw: 0, ...rollStyle(reason, c.key, idx), activity: act as Activity, hours: hoursOfStay(start, length), start: wrapHour(start), length,
+            building: c.b.id, unit: c.unit.id, unitHours: c.hours, block: c.block, district: c.district, bench: -1, seat: null, place: `u${c.b.id}:${c.unit.id}`,
+          };
+          placeAtUnit(reason, c.unit, c.use, c.fr, base, act, c.trade, c.key, idx, roll(c.key, idx, 1, 38) < 0.5 ? -1 : 1);
+          if (placed.length > before) break;
+        }
+        if (placed.length === before) break;
+      }
     }
   }
 

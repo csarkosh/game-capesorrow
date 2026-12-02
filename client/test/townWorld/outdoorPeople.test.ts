@@ -78,8 +78,8 @@ describe("the people outside", () => {
         most = Math.max(most, n);
         const cap = ceilingAt(h, units);
         expect(n, `${h.toFixed(1)}`).toBeLessThanOrEqual(cap);
-        // The small hours are nearly empty.
-        if (h >= 1 && h <= 5) expect(n, `${h.toFixed(1)}`).toBeLessThanOrEqual(3);
+        // The small hours are nearly empty: 3 at the most, and where the downtown is built up past the reference (the crowd after dark follows its open units up to twice the curve) 6.
+        if (h >= 1 && h <= 5) expect(n, `${h.toFixed(1)}`).toBeLessThanOrEqual(Math.max(3, ceilingAt(h, units)));
         // A town of a fair size keeps most of its ceiling from late morning to late afternoon and a few at eight and at eight at night.
         if (k >= 0.4 && h >= 11 && h <= 16.5) expect(n, `${h.toFixed(1)}`).toBeGreaterThanOrEqual(Math.floor(0.4 * cap));
       }

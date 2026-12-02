@@ -104,6 +104,17 @@ const TABLE: Readonly<Record<Trade, Hours>> = {
   "feed store": EARLY, "hat shop": RETAIL,
 };
 
+/**
+ * **The waterfront keeps late hours.** An eating place on the downtown's front street (a unit's `onFront`: its front looks at the water) is where the town goes after dark: a restaurant, a diner
+ * and a pizza place close at two, an hour or so either side of it (the nudge moves each by one), so each is open at 22:00 and past midnight. Every other trade keeps its table's.
+ */
+const FRONT_TABLE: Readonly<Partial<Record<Trade, Hours>>> = { "restaurant": h(11, 2), "diner": h(7, 2), "pizza and burgers": h(11, 2) };
+
+/** The trades that keep their own day in a building that never shuts (a clinic in a hotel is not open all night: the lobby, the pump and the front desk are). */
+const DAY_TRADES: readonly Trade[] = [
+  "medical clinic", "dentist", "veterinarian", "insurance office", "real estate office", "law office", "tax office", "title company", "bank", "credit union", "post office", "newspaper office", "print shop", "funeral home",
+];
+
 /** Every trade that has a line (a test holds that none is missing). */
 export const TRADES_WITH_HOURS: readonly Trade[] = Object.keys(TABLE) as Trade[];
 
@@ -119,16 +130,16 @@ function nudge(seed: number, salt: number): number {
  * The hours of a unit of `trade` in a building of `buildingKind`, moved by its own `seed`; null for a unit that has none (a vacant one,
  * of no trade). A unit of a building that never shuts is always open, whatever its trade.
  */
-export function hoursOf(trade: Trade | null, buildingKind: Building["kind"], seed: number): Hours | null {
+export function hoursOf(trade: Trade | null, buildingKind: Building["kind"], seed: number, front = false): Hours | null {
   if (trade === null) return null;
-  const base = ROUND_THE_CLOCK.includes(buildingKind) ? always : TABLE[trade];
+  const base = ROUND_THE_CLOCK.includes(buildingKind) && !DAY_TRADES.includes(trade) ? always : front ? (FRONT_TABLE[trade] ?? TABLE[trade]) : TABLE[trade];
   if (base === "always") return always;
   return { open: wrapHour(base.open + nudge(seed, 1)), close: wrapHour(base.close + nudge(seed, 2)) };
 }
 
 /** The hours of a unit as the drawing keeps them: none for a unit the plan has shut for the day (it is unlit at every hour) or vacant. */
 export function unitHours(b: Building, u: Unit): Hours | null {
-  return u.state === "open" ? hoursOf(u.tenant?.trade ?? null, b.kind, b.id * 31 + u.id) : null;
+  return u.state === "open" ? hoursOf(u.tenant?.trade ?? null, b.kind, b.id * 31 + u.id, u.onFront === true) : null;
 }
 
 /** Whether a unit with these hours is open at `hour` (0 up to 24). */

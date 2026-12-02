@@ -141,8 +141,8 @@ export function unitSigns(i: UnitSignInput): Sign[] {
       make("pole", [name, ...(tag !== null ? [tag] : [])], dec0, { wall: "lot edge", s: r2(left ? -range(rng, 1.5, 5) : frame.width + range(rng, 1.5, 5)), h: r2(range(rng, 5.5, 9)), out: r2(Math.max(1, i.lotOut - 1)), door: "none" });
     }
     if (old && i.past.length > 0 && chance(rng, 0.12)) ghost(i, make, end, front);
-    // Every open unit says who it is: if no board or banner names the tenant, a fascia does.
-    if (!out.some((s) => !s.mismatch && (s.kind === "fascia" || s.kind === "blade" || s.kind === "wall" || s.kind === "pole" || (s.kind === "banner" && s.lines[0] === name.toUpperCase())))) {
+    // Every open unit says who it is on its front, where the street reads it, and its board is lit at night: if no fascia or blade names the tenant (a sign on a side wall, a pole or a banner is not its board), a fascia does.
+    if (!out.some((s) => !s.mismatch && (s.kind === "fascia" || s.kind === "blade"))) {
       make("fascia", [name], dec0, front(mid, i.fascia, "over"));
     }
     return out;

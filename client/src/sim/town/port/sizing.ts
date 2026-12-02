@@ -54,6 +54,9 @@ export const SIZING = {
   /** The row across the road is beyond the reach of the downtown's doors: the weight of a shop in it. */
   ACROSS_SHOP: 12,
   TAVERN_TRADE_DOCK: 0.7,
+  /** The weight of a restaurant, a diner, a pizza place or the theater in a bay of the downtown's front street (the quay's row, looking at the water), and in any other bay of the downtown: the town eats and goes out on the water. */
+  EVENING_FRONT: 6,
+  EVENING_OFF_FRONT: 0.7,
   /** The highway strip's weights of a motel and a gas station among the kinds of a strip lot (they were 26 and 24). */
   STRIP_MOTEL: 16,
   STRIP_GAS: 18,

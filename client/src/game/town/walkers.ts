@@ -31,7 +31,7 @@ import { hashN } from "./groundNoise.js";
 import { MIN_IN, doorDepth, doorFits, doorLook, doorSet, doorWalkS, leafOf } from "./openDoors.js";
 import { isOpen, unitHours, wrapHour, type Hours } from "./hours.js";
 import {
-  REFERENCE_UNITS, groundOf, inRoadway, isDowntown, openDowntownUnits, outdoorPeopleFor, rectDist, standable, stayHolds, type Disc, type Ground, type OutdoorPerson, type Rect, type Seg,
+  REFERENCE_UNITS, crowdScale, groundOf, inRoadway, isDowntown, openDowntownUnits, outdoorPeopleFor, rectDist, standable, stayHolds, type Disc, type Ground, type OutdoorPerson, type Rect, type Seg,
 } from "./outdoorPeople.js";
 import { PERSON_MODELS, type PersonModel, type PersonWorld } from "./people.js";
 import type { TownGround } from "./townTypes.js";
@@ -193,8 +193,8 @@ export function walkCeilingAt(hour: number, units: number): number {
       break;
     }
   }
-  // (Never more than the curve's own most, thirteen: a downtown built up past `REFERENCE_UNITS` has more to walk to, not more walking at once.)
-  return Math.max(1, Math.floor((Math.min(units, REFERENCE_UNITS) * v) / REFERENCE_UNITS + 0.5));
+  // (By day never more than the curve's own most, thirteen: a downtown built up past `REFERENCE_UNITS` has more to walk to, not more walking at once; after dark the walkers follow its open units up to twice the curve: `crowdScale`.)
+  return Math.max(1, Math.floor(v * crowdScale(h, units) + 0.5));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -1660,7 +1660,8 @@ export const MAX_TURN = (125 * Math.PI) / 180;
 /** Whether a path turns more slowly than `MAX_TURN` over every 1.2 m of it. */
 function turnsOk(path: { pts: Float32Array; cum: Float32Array }): boolean {
   const n = path.cum.length;
-  for (let i = 15; i + 3 < n - 15; i++) {
+  // (Every step the tests look at, up to 16 from the end: a door's last 3 m are left out.)
+  for (let i = 15; i + 3 < n && i <= n - 16; i++) {
     const a = Math.atan2((path.pts[i * 2] as number) - (path.pts[(i - 3) * 2] as number), (path.pts[i * 2 + 1] as number) - (path.pts[(i - 3) * 2 + 1] as number));
     const b = Math.atan2((path.pts[(i + 3) * 2] as number) - (path.pts[i * 2] as number), (path.pts[(i + 3) * 2 + 1] as number) - (path.pts[i * 2 + 1] as number));
     let turn = Math.abs(a - b);

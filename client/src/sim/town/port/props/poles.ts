@@ -14,6 +14,7 @@ import { at, sub, type Context, type StreetFrame } from "./context.js";
 import { put, type Out } from "./out.js";
 import * as T from "./tuning.js";
 import { TAG } from "./vehicles.js";
+import { frontStreetOf, quaySideOf } from "../frontStreet.js";
 
 /** The streets whose junctions always have a light. */
 const MAJOR: readonly StreetKind[] = ["highway", "avenue", "main"];
@@ -23,7 +24,10 @@ type MutablePole = { -readonly [K in keyof Pole]: Pole[K] };
 /** Which side of a street the line stands on, and how far from the centre line its poles stand. */
 function lineSide(ctx: Context, f: StreetFrame): { side: 0 | 1; t: number } | null {
   const rng = sub(ctx.seed0, TAG.pole, f.street.id * 5);
-  const sides: (0 | 1)[] = next(rng) < 0.5 ? [0, 1] : [1, 0];
+  const flip = next(rng) < 0.5;
+  // The front street's line stands on its land side, where the service is: the quay's side has the apron and the water.
+  const frontSt = frontStreetOf(ctx.plan);
+  const sides: (0 | 1)[] = frontSt !== null && frontSt.id === f.street.id ? [(1 - quaySideOf(frontSt, ctx.plan.quay.seaward)) as 0 | 1] : flip ? [0, 1] : [1, 0];
   for (const side of sides) {
     const e = f.edge.sides[side];
     // Which side has the lots with buildings (the line goes where the service is).
@@ -86,6 +90,11 @@ export function planPoles(ctx: Context, out: Out): void {
   // bare end have none); then along each avenue and main street a light wherever the next one is more than `LIGHT_GAP` m off. Each lamp is its own random stream, so no pole's
   // other draws move.
   const lit = (p: Pole): boolean => p.light !== null;
+  // On the front street a light is never put on a pole beside a lamp of the quay: the two are staggered (`frontStreetLamps`).
+  const frontSt = frontStreetOf(ctx.plan);
+  const frontFrame = frontSt === null ? undefined : ctx.frames[frontSt.id];
+  const quayAt = frontFrame === undefined ? [] : quayLampsAlong(ctx, frontFrame);
+  const beside = (sid: number, x: number, z: number): boolean => frontFrame !== undefined && frontSt !== null && sid === frontSt.id && quayAt.some((q) => Math.abs(q - ((x - frontFrame.ax) * frontFrame.tx + (z - frontFrame.az) * frontFrame.tz)) < T.FRONT_LAMP_CLEAR);
   const armOf = (p: MutablePole): void => {
     const f = ctx.frames[p.street] as StreetFrame;
     // The arm reaches toward the roadway's centre line.
@@ -107,7 +116,7 @@ export function planPoles(ctx: Context, out: Out): void {
       for (const pid of byStreet[sid] ?? []) {
         const p = out.poles[pid] as MutablePole;
         const d = Math.sqrt((p.x - j.x) * (p.x - j.x) + (p.z - j.z) * (p.z - j.z));
-        if (d < bestD && p.light === null) {
+        if (d < bestD && p.light === null && !beside(sid, p.x, p.z)) {
           bestD = d;
           best = p;
         }
@@ -131,6 +140,7 @@ export function planPoles(ctx: Context, out: Out): void {
         const ss = sj + off;
         if (ss < 3 || ss > f.length - 3) continue;
         const p = at(f, ss, lt);
+        if (beside(f.street.id, p.x, p.z)) continue;
         const box = boxAt(p.x, p.z, f.tx, f.tz, 0.42, 0.42);
         if (line !== null) {
           if (!put(ctx, out, box, "pole", { margin: 0.5 })) continue;
@@ -196,6 +206,7 @@ export function planPoles(ctx: Context, out: Out): void {
       armOf(pick);
     }
   }
+  frontStreetLamps(ctx, out, armOf);
   // Service drops: each building that has power, from the nearest pole of the street it fronts.
   for (const info of ctx.lots) {
     const b = info.building;
@@ -232,5 +243,85 @@ export function planPoles(ctx: Context, out: Out): void {
     if (d > T.DROP_REACH) continue;
     const drop: Drop = { pole: bestP, building: b.id, x: ax, z: az, y: Math.max(2.4, Math.min(b.height - 0.5, 6.2)) };
     out.drops.push(drop);
+  }
+}
+
+/**
+ * Lamp poles on the front street's land side, every `FRONT_LAMP_SPACING` metres from end to end, each between two of the quay's lamps and not beside one (`FRONT_LAMP_CLEAR` along the street): the street
+ * the town walks at night is lit by its own poles as the quay is by its own, staggered against it. A pole carries its light alone (no wires), on the walk's edge by the curb, kept out of a drive's mouth, an alley's
+ * and a junction's corner like any other (`put`); where the keep-outs leave no place in the spacing's band, the band is let out a little.
+ */
+/** The quay's lamps beside a street, metres from its start. */
+function quayLampsAlong(ctx: Context, f: StreetFrame): number[] {
+  const out: number[] = [];
+  for (const l of ctx.plan.harbour.lights) {
+    if (l.kind !== "quay lamp") continue;
+    const d = Math.abs((l.x - f.ax) * f.nx + (l.z - f.az) * f.nz);
+    if (d > f.hw + 8) continue;
+    out.push((l.x - f.ax) * f.tx + (l.z - f.az) * f.tz);
+  }
+  return out;
+}
+
+function frontStreetLamps(ctx: Context, out: Out, armOf: (p: MutablePole) => void): void {
+  const front = frontStreetOf(ctx.plan);
+  if (front === null) return;
+  const f = ctx.frames[front.id];
+  if (f === undefined) return;
+  const land = (1 - quaySideOf(front, ctx.plan.quay.seaward)) as 0 | 1;
+  const e = f.edge.sides[land];
+  const lat = (land === 0 ? 1 : -1) * (e.curb ? f.hw + 0.18 + (e.verge >= T.POLE_VERGE_MIN ? e.verge * 0.5 : T.POLE_ON_WALK) : f.hw + Math.max(0.5, e.verge - T.POLE_SHOULDER_IN));
+  const quayLamps = quayLampsAlong(ctx, f);
+  const apart = (s: number): number => quayLamps.reduce((m, q) => Math.min(m, Math.abs(q - s)), Infinity);
+  // The lights the street has already (a junction's light on a pole beside it): they are part of the line, and a new pole keeps `FRONT_LAMP_LEAST` from each.
+  const have = out.poles
+    .filter((p) => p.light !== null && Math.abs((p.x - f.ax) * f.nx + (p.z - f.az) * f.nz) <= f.hw + 7)
+    .map((p) => (p.x - f.ax) * f.tx + (p.z - f.az) * f.tz)
+    .filter((x) => x > -5 && x < f.length + 5)
+    .sort((x, y) => x - y);
+  const rng = sub(ctx.seed0, TAG.pole, 400000 + front.id);
+  let prev = -1;
+  let first = true;
+  for (let guard = 0; guard < 40; guard++) {
+    const [s0, s1] = first ? T.FRONT_LAMP_FIRST : [prev + T.FRONT_LAMP_SPACING[0], prev + T.FRONT_LAMP_SPACING[1]];
+    // A light the street has already, within the band or a little past it, is the next one in the line.
+    const kept = have.find((x) => x >= (first ? 0 : prev + T.FRONT_LAMP_LEAST) && x <= s1 + 7);
+    if (kept !== undefined) {
+      prev = kept;
+      first = false;
+      continue;
+    }
+    // Where a light the street has is just past the band, the new pole stands about midway to it, so that the two gaps are both within the band's reach.
+    const ahead = have.find((x) => x > s1 + 7 && x <= (first ? 0 : prev) + 2 * (s1 - (first ? 0 : prev)) + 10);
+    const target = ahead !== undefined ? ((first ? 0 : prev) + ahead) / 2 : s0 + (s1 - s0) * next(rng);
+    if (target > f.length - 3) break;
+    let placed = false;
+    {
+      // Places in and a little out of the band (the further out, the worse), those farthest from a lamp of the quay first (the stagger), the ones near the target before the rest.
+      const lo = Math.max(3, first ? s0 - 10 : s0 - 3);
+      const hi = s1 + 22;
+      const cands: { s: number; k: number }[] = [];
+      for (let s = lo; s <= Math.min(hi, f.length - 3); s += 0.5) {
+        if (have.some((x) => Math.abs(x - s) < T.FRONT_LAMP_LEAST) || apart(s) < T.FRONT_LAMP_CLEAR) continue;
+        const out0 = s < s0 ? s0 - s : s > s1 ? s - s1 : 0;
+        cands.push({ s, k: Math.min(apart(s), T.FRONT_LAMP_CLEAR * 1.6) - Math.abs(s - target) * (ahead !== undefined ? 1.2 : 0.02) - out0 * 2 });
+      }
+      cands.sort((a, b) => b.k - a.k || a.s - b.s);
+      for (const c of cands) {
+        const p = at(f, c.s, lat);
+        if (!put(ctx, out, boxAt(p.x, p.z, f.tx, f.tz, 0.42, 0.42), "pole", { margin: 0.5 })) continue;
+        const id = out.poles.length;
+        const pole: MutablePole = {
+          id, street: front.id, x: p.x, z: p.z, height: range(rng, T.POLE_HEIGHT.min, T.POLE_HEIGHT.max), lx: 0, lz: 0, arm: 0, transformer: false, light: null, stub: false, next: -1, seed: Math.floor(next(rng) * 0x7fffffff),
+        };
+        out.poles.push(pole);
+        armOf(pole);
+        prev = c.s;
+        placed = true;
+        break;
+      }
+    }
+    first = false;
+    if (!placed) prev = target;
   }
 }

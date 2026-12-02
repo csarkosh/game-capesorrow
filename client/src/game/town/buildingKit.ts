@@ -84,6 +84,8 @@ export const STEP_RISE = 0.18;
 export const STEP_TREAD = 0.3;
 export const STEP_LANDING = 0.4;
 export const STEP_MOST = 8;
+/** How near the ground's own height the lowest step's top may stand over its footprint, metres. */
+export const STEP_CLEAR = 0.03;
 /** A sill this little over the ground before it is stepped over, as a kerb is: no flight. */
 export const STEP_NONE = 0.22;
 /** How far a flight runs past its door's jambs on either side. */
@@ -123,9 +125,22 @@ export function doorSteps(out: MeshBuilder, w: WallRef, from: number, to: number
   const each = Math.max(sill - foot, 0.12 * n) / n;
   const reach = reachOf(n);
   const under = Math.min(foot, lowest(0.05), lowest(reach / 2)) - 0.1;
+  // The lowest step's top is never within `STEP_CLEAR` of the ground's own plane over its footprint (a flat face of the walk at the same height as the step's top is faces the depth buffer cannot tell apart): where the
+  // ground has come up to it, it is raised clear of the highest ground near it (not past the step above, or the landing's own height less a hand).
+  const tops: number[] = [];
+  for (let k = 0; k < n; k++) tops.push(sill - (n - 1 - k) * each);
+  if (n > 1 || sill - foot > 0.2) {
+    const lowTop = tops[0] as number;
+    let near = -Infinity;
+    for (const s of along) for (const f of [0.05, reach / 3, (2 * reach) / 3, reach]) {
+      const g = groundAt(s, f);
+      if (Math.abs(g - lowTop) < STEP_CLEAR) near = Math.max(near, g);
+    }
+    if (near > -Infinity) tops[0] = Math.min(near + STEP_CLEAR + 0.01, (n > 1 ? (tops[1] as number) : sill) - 0.06);
+  }
   let below = under;
   for (let k = 0; k < n; k++) {
-    const top = sill - (n - 1 - k) * each;
+    const top = tops[k] as number;
     wbox(out, w, s0, s1, below, top, 0, STEP_LANDING + STEP_TREAD * (n - 1 - k), STEP_FACE, STEP_TOP, false, "concrete");
     below = top;
   }

@@ -13,7 +13,11 @@
 import { chance, weighted, type Rng } from "../../rng.js";
 import type { Trade } from "../../types.js";
 import { districtIndex, type BizCtx } from "./ctx.js";
+import { SIZING } from "../sizing.js";
 import { TRADES, tradeDef, type TradeDef } from "./trades.js";
+
+/** The trades besides the tavern that a night out is spent in, and that the front street is weighted toward. */
+const EVENING: readonly Trade[] = ["restaurant", "diner", "pizza and burgers", "movie theater"];
 
 /** How well a bay of width `w` suits a trade. */
 export function fit(d: TradeDef, w: number): number {
@@ -59,7 +63,7 @@ export function pickTrade(rng: Rng, ctx: BizCtx, cls: string, district: string, 
     if (d.until !== null || d.w < 2 || !atOk(d, cls)) continue;
     if ((counts[d.id] ?? 0) >= d.cap) continue;
     // `facing` is how far the front looks toward the water (1) or away from it (-1), on an estuary (0 elsewhere): the nightlife stands on the water's side.
-    const night = d.id === "tavern" ? (facing > 0.5 ? 3 : facing < -0.5 ? 0.05 : 1) : 1;
+    const night = d.id === "tavern" ? (facing > 0.5 ? 3 : facing < -0.5 ? 0.05 : 1) : EVENING.includes(d.id) ? (facing > 0.5 ? SIZING.EVENING_FRONT : facing < -0.5 ? SIZING.EVENING_OFF_FRONT : 1) : 1;
     const w = d.w * d.mul[di]! * fit(d, width) * allowed(ctx, d) * night;
     if (w > 0) items.push([d.id, w]);
   }

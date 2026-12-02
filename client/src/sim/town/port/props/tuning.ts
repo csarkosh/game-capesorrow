@@ -20,6 +20,18 @@ export const DRAW_REACH = 28;
 export const VACANT_FRONT = 0.1;
 /** A stall's length along the curb and how much the gaps between cars vary, metres. */
 export const STALL = { min: 5.6, max: 8.8 };
+/** The most a stall's chance of a car is (it was 0.88: both curbs of every long street nose to tail), the share of that the quay side of the front street has, and the cars in a row (under `RUN_GAP` metres between each) a curb may have at most. */
+export const CURB_CAP = 0.55;
+export const QUAY_SIDE = 0.3;
+export const RUN_MAX = 3;
+export const RUN_GAP = 3;
+/** After a car: the share that have another right behind them (a pair or a trio), and where there is none, the gap before the next, and after a run, metres. */
+export const CLUSTER = 0.35;
+export const RUN_GAP_AFTER = { min: 8, max: 20 };
+/** On the quay side of the front street: how far past the roadway of a street that ends on it no car stands, how far along the street from a car on the land side, and the clear width one lane keeps where both sides park, metres. */
+export const QUAY_END_CLEAR = 3;
+export const QUAY_ACROSS = 6;
+export const TRAFFIC_WIDTH_BOTH = 2.8;
 /** A parked car's gap from the curb's face (the wheels are rarely right at it), metres. */
 export const CURB_GAP = { min: 0.12, max: 0.62 };
 /** How far a car may be crooked, as the sine of its angle (0.045 is about 2.6 degrees). */
@@ -155,6 +167,12 @@ export const JUNCTION_POLE_REACH = 22;
 export const JUNCTION_POLE_REACH_MAJOR = 40;
 export const LIGHT_GAP = 70;
 export const LIGHT_REACH_ACROSS = 14;
+/** The front street's lamp poles (`poles.ts`, `frontStreetLamps`): the first within these metres of its start, the spacing between two, and the least a pole stands from a lamp of the quay along the street. */
+export const FRONT_LAMP_FIRST: readonly [number, number] = [14, 26];
+export const FRONT_LAMP_SPACING: readonly [number, number] = [35, 45];
+export const FRONT_LAMP_CLEAR = 6.5;
+/** The nearest two lights of the line stand to each other, metres. */
+export const FRONT_LAMP_LEAST = 31;
 /** A crossarm on the streets of these eras (the rest have pin brackets): the share. */
 export const CROSSARM: Readonly<Record<"core" | "old" | "later" | "edge", number>> = { core: 0.55, old: 0.85, later: 0.3, edge: 0.45 };
 /** A building's service drop is made when a pole of its street is within this many metres. */

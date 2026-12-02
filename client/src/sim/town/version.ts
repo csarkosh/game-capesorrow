@@ -48,5 +48,10 @@
  * 34: a crossing of the road inland whose segment is about as long as the pavement is a junction with the road's legs (`junctions.ts`): where both of the road's legs at a cluster were shorter than their mouths they were both dropped as stubs the
  * pavement covers, leaving the crossing street with no junction at all, its roadway, curbs and sidewalks laid straight across the road's roadway (seeds 3, 7, 10, 17 and the played world's Vance Street over Valley Road among them). A route's one short leg is
  * dropped as before. With `TOWN_GROUND` 17 (the streets' cut and lift leave the road inland's roadway to the engine: `streetField.ts`).
+ *
+ * 35: the downtown has a night life (`business/`, `props/`): the front street's bays (the quay's row, looking at the water) are weighted toward the restaurant, the diner, the pizza place and the theater (`SIZING.EVENING_FRONT`, so the trade mix
+ * is the counted share of restaurants again), the units there are marked `onFront` (their eating places keep late hours, `game/town/hours.ts`) and every open unit has a fascia or a blade on its front, the board that is lit at night; the front street's
+ * land side has a lamp pole every 35 to 45 m, staggered against the quay's lamps (`props/poles.ts`, `frontStreetLamps`); the parked cars are thinner (a stall's chance at most 0.55, the quay side of the front street a third of the land side's and none
+ * across from the end of a street that comes down to the water, never more than three in a row, a gap of 8 to 20 m after a run: `props/vehicles.ts`).
  */
-export const TOWN_GEN = 34;
+export const TOWN_GEN = 35;

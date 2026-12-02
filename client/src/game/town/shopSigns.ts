@@ -131,6 +131,28 @@ export function signsGeometry(i: SignIn): void {
 /** How bright a venue's board is lit at night, by its lettering's ground: a painted board's lamp is a softer one than a vinyl panel's. */
 export const NIGHT_GLOW = { painted: 0.7, vinyl: 0.9, blade: 0.8 } as const;
 
+/** Whether a sign of an open unit is lit in the dark by a lamp over it (a board or a blade no tube or box lights) or is a neon in the glass. */
+export function isNightLit(sign: Sign, neonWindow = false): boolean {
+  return neonWindow || (!sign.lit && (sign.kind === "fascia" || sign.kind === "blade"));
+}
+
+/**
+ * How much a sign glows (0 for none) while its unit is open: a night-lit board by its lamp (`NIGHT_GLOW`), a lit sign by its tubes or its box (neon and OPEN 2.1, a backlit box 1.05), any other none. `dark` is a unit
+ * with no hours (shut for the day, or vacant): nothing of it glows.
+ */
+export function signGlow(sign: Sign, nightLit: boolean, dark: boolean): number {
+  const neon = sign.style === "neon and porcelain";
+  const box = sign.style === "backlit box";
+  const neonWindow = nightLit && sign.kind === "open";
+  if (nightLit && !neonWindow) return sign.kind === "blade" ? NIGHT_GLOW.blade : sign.style === "hand-painted" ? NIGHT_GLOW.painted : NIGHT_GLOW.vinyl;
+  return !sign.lit || dark ? 0 : neon || sign.kind === "open" ? 2.1 : box ? 1.05 : 0;
+}
+
+/** Whether a unit open now has a sign that glows in the dark: a board or blade lit by a lamp, or a lit sign of tubes or a box (not the neon in the glass, which only some trades hang: `windowNeon`). */
+export function unitSignGlows(unit: Unit): boolean {
+  return unit.signs.some((s) => signGlow(s, isNightLit(s), false) > 0);
+}
+
 /** The words a venue's neon spells, by trade: tubes spelling a word, and no brand's or business's name. */
 export const NEON_WORDS: Partial<Readonly<Record<Trade, readonly (readonly string[])[]>>> = {
   "tavern": [["OPEN"], ["COCKTAILS"], ["OPEN"]],
@@ -157,8 +179,6 @@ function drawSign(i: SignIn, sign: Sign, unit: Unit | null, k: number, neonWindo
   const lift = over === undefined ? 0 : over.place.h + 0.95 - sign.place.h;
   const y = (pl.free ? ground : i.floorY) + sign.place.h + lift;
   const old = sign.style === "hand-painted";
-  const neon = sign.style === "neon and porcelain";
-  const box = sign.style === "backlit box";
   const base = (off: number): Vec3 => [pl.x + pl.nx * off, 0, pl.z + pl.nz * off];
   void base;
 
@@ -218,8 +238,8 @@ function drawSign(i: SignIn, sign: Sign, unit: Unit | null, k: number, neonWindo
   const signHours = hours === null || sign.kind === "open" ? hours : leftOn(hours, seed);
   const dark = unit !== null && signHours === null;
   // A board or a blade that no tube or box lights is lit in the dark as if by a lamp over it, while its unit is open; a window's neon is lit in the dark as well.
-  const nightLit = unit !== null && hours !== null && !dark && (neonWindow || (!sign.lit && (sign.kind === "fascia" || sign.kind === "blade")));
-  const glow = nightLit && !neonWindow ? (sign.kind === "blade" ? NIGHT_GLOW.blade : old ? NIGHT_GLOW.painted : NIGHT_GLOW.vinyl) : !sign.lit || dark ? 0 : neon || sign.kind === "open" ? 2.1 : box ? 1.05 : 0;
+  const nightLit = unit !== null && hours !== null && !dark && isNightLit(sign, neonWindow);
+  const glow = signGlow(sign, nightLit, dark);
   const code = unit === null || glow === 0 ? 0 : nightLit ? signNightCode(hours) : hoursCode(signHours);
   const ink: Rgb = old ? [0.08, 0.07, 0.06] : [0.17, 0.17, 0.18];
 

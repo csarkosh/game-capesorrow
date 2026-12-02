@@ -58,7 +58,7 @@ describe("the people who walk", () => {
         const n = walking(h).length;
         most = Math.max(most, n);
         expect(n, `${h.toFixed(1)}`).toBeLessThanOrEqual(walkCeilingAt(h, units));
-        if (h >= 1 && h <= 5) expect(n, `${h.toFixed(1)}`).toBeLessThanOrEqual(1);
+        if (h >= 1 && h <= 5) expect(n, `${h.toFixed(1)}`).toBeLessThanOrEqual(Math.max(1, walkCeilingAt(h, units)));
       }
       // (The day's ceiling of walkers was eight and is thirteen, and seven at eight and at eight at night where it was four or five: people moving read as a
       // town's life more than people standing. The bounds below moved with it: thirteen at noon and five where they were eight, eight at eight where they were six.)
@@ -73,7 +73,8 @@ describe("the people who walk", () => {
           expect(sum / 11, `${h}:00 mean`).toBeGreaterThanOrEqual(h === 17 ? 1 : 2);
           expect(walking(h).length, `${h}:00`).toBeLessThanOrEqual(13);
         }
-        for (const h of [8, 20]) expect(walking(h).length, `${h}:00`).toBeLessThanOrEqual(8);
+        // (At eight at night the ceiling follows the open units up to twice the curve: a built-up downtown has 14.)
+        for (const h of [8, 20]) expect(walking(h).length, `${h}:00`).toBeLessThanOrEqual(Math.max(8, walkCeilingAt(h, units)));
         expect(walking(8).length + walking(20).length).toBeGreaterThanOrEqual(1);
       }
     });
@@ -477,8 +478,9 @@ describe("the people who walk", () => {
   // two and a half to three and a half times what it was; the bounds are half as much again.)
   // (With the junctions' sign posts kept clear of, a path that met one is made again: seed 20261121 went from 1,550 builds, 1,546 lines and 1,269,000 points
   // to 2,769, 2,532 and 2,824,000, in 1.9 s where it was 1.0 s; its bounds for those three were 2,500, 2,400 and 2,000,000. The played seed's stayed inside its own.)
+  // (The walkers' ceiling after dark follows the downtown's open units up to twice the curve, so the played town plans about 40 percent more trips in the evening and its lines were 3,951 where the bound was 2,800: the bound is 4,400.)
   // (The houses came back and the corner's place is the crossing's own where a walk runs on straight into one: "sorrow"'s town is bigger and its lines were 3,250 where the bound was 3,200: the bound is 3,400.)
-  for (const [seed, bound] of [[SORROW, { builds: 2500, lines: 3400, points: 1_900_000, steps: 5_900_000 }], [20261121, { builds: 3000, lines: 2800, points: 3_100_000, steps: 4_100_000 }]] as const) {
+  for (const [seed, bound] of [[SORROW, { builds: 2500, lines: 3400, points: 1_900_000, steps: 5_900_000 }], [20261121, { builds: 3000, lines: 4400, points: 3_100_000, steps: 4_100_000 }]] as const) {
     it(`seed ${seed}: making the walkers takes a bounded amount of work`, () => {
       const g = townGround(seed);
       outdoorPeopleFor(g.plan, g.anchor);
