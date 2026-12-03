@@ -5,6 +5,7 @@
 import "../../src/terrain.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
+import { FixedStepAccumulator } from "@csarkosh/engine/game/loop";
 import { createHostSession, type HostSession } from "@csarkosh/engine/net/host";
 import { TICK_DT } from "@csarkosh/engine/sim/constants";
 import { MoveButton, type InputCommand } from "@csarkosh/engine/sim/core";
@@ -16,7 +17,7 @@ import { createCarParts } from "../../src/game/car/carParts.js";
 import { DRIVE_HELD } from "../../src/game/car/driveButtons.js";
 import { HORN_HELD } from "../../src/game/car/hornKey.js";
 import { createCapeSide } from "../../src/game/car/side.js";
-import { VIEW_SCRIPT, VIEW_SEEN } from "../../src/game/car/viewKeys.js";
+import { BEHIND_KEY, CINE_KEY, createViewKeys, VIEW_SCRIPT, VIEW_SEEN, type KeyPress } from "../../src/game/car/viewKeys.js";
 import { createDriveInSide, DRIVE_HINT_MS, GAP_S, SELF_BEGIN_S, type DriveInDeps } from "../../src/game/driveIn/driveInSide.js";
 import { driveShots } from "../../src/game/driveIn/driveShots.js";
 import { createDriveWorld, driveRules, driveWalk } from "../../src/game/driveIn/driveWorld.js";
@@ -59,7 +60,9 @@ function scene(o: Options = {}) {
     flash: (line: string, ms: number) => void said.flash.push([line, ms]),
   };
   const originals = { ...hud };
+  const undos: (() => void)[] = [];
   const host = {
+    made: (fn: () => void) => void undos.push(fn),
     seed: SEED, base: { hour: 12, weather: {} }, appliedHour: 12, appliedWeather: {}, renderer: { setView: () => undefined }, touchStart: o.touch ?? false, debugOn: false,
     touchModel: { interactDown: () => undefined, interactUp: () => undefined }, input, hud, activeWorld: null,
     ambient: {
@@ -96,13 +99,12 @@ function scene(o: Options = {}) {
   const sample = { moveX: 0, moveZ: 0, buttons: 0 };
   const sent: InputCommand[] = [];
   let seq = 0;
-  let owed = 0;
+  const accumulator = new FixedStepAccumulator();
   /** A frame as the engine runs one: the ticks whatever the controls, the input's nothing while they are not the player's. */
   const frame = (dt = o.frameS ?? FRAME): void => {
     t.now += dt;
     side.beforeTicks();
-    owed = Math.min(owed + dt, 15 * TICK_DT);
-    for (; owed >= TICK_DT - 1e-9; owed -= TICK_DT) {
+    for (let n = accumulator.advance(dt); n > 0; n--) {
       const away = !input.engaged || input.suppressed;
       const raw = { seq: ++seq, yaw: 0, pitch: 0, moveX: away ? 0 : sample.moveX, moveZ: away ? 0 : sample.moveZ, buttons: away ? 0 : sample.buttons };
       const cmd = side.command(raw, me(), world);
@@ -113,8 +115,8 @@ function scene(o: Options = {}) {
     side.afterSync(world, world.state, session.localEntityId, me(), sent.at(-1) ?? null);
   };
   const go = (s: number): void => { for (let i = 0; i < Math.round(s / (o.frameS ?? FRAME)); i++) frame(); };
-  const alpha = (): number => Math.min(1, Math.max(0, owed / TICK_DT));
-  return { alpha, side, inner, innerCommand, host, hud, originals, said, log, input, page, party, world, session, me, car, sample, sent, frame, go, t, holders, begin: () => begin(), hide: (on: boolean) => { page.hidden = on; page.dispatchEvent(new Event("visibilitychange")); } };
+  const alpha = (): number => accumulator.alpha;
+  return { alpha, undo: () => { for (const fn of undos.splice(0).reverse()) fn(); }, side, inner, innerCommand, host, hud, originals, said, log, input, page, party, world, session, me, car, sample, sent, frame, go, t, holders, begin: () => begin(), hide: (on: boolean) => { page.hidden = on; page.dispatchEvent(new Event("visibilitychange")); } };
 }
 type Scene = ReturnType<typeof scene>;
 
@@ -285,6 +287,128 @@ describe("from the cut to the hand-over", () => {
     expect(VIEW_SCRIPT.read()?.shot).toBe(was);
     expect(VIEW_SCRIPT.takeSettle()).toBe(run.speed);
   }, timeLimit(60_000));
+});
+
+describe("the view's keys", () => {
+  for (const reduced of [true, false]) {
+    it(`do nothing from the side's making to the hand-over, and are the player's after${reduced ? ", with reduced motion, where the ordinary view stays" : ""}`, async () => {
+      const heard = new Map<string, (e: KeyPress) => void>();
+      const keys = createViewKeys({ addEventListener: (type, fn) => void heard.set(type, fn), removeEventListener: () => undefined }, () => true);
+      const press = (code: string, type = "keydown"): void => heard.get(type)!({ code });
+      const s = scene({ reduced });
+      await Promise.resolve();
+      press(CINE_KEY);
+      s.go(0.5);
+      expect([keys.cine(), keys.behind(), VIEW_SEEN.cine]).toEqual([false, false, false]);
+      s.begin();
+      for (const after of [1, 6, HANDOVER_S - 7.1]) {
+        s.go(after);
+        press(CINE_KEY);
+        press(BEHIND_KEY);
+        if (reduced) expect([keys.cine(), VIEW_SEEN.cine, VIEW_SCRIPT.active()]).toEqual([false, false, false]);
+        expect(keys.behind()).toBe(false);
+        press(BEHIND_KEY, "keyup");
+      }
+      s.go(0.3);
+      expect([s.said.flash.length, keys.cine(), keys.behind(), VIEW_SEEN.cine]).toEqual([1, false, false, false]);
+      expect(s.said.drive.at(-1)).not.toBeNull();
+      press(CINE_KEY);
+      press(BEHIND_KEY);
+      expect([keys.cine(), keys.behind()]).toEqual([true, true]);
+      keys.dispose();
+    }, timeLimit(60_000));
+  }
+
+  it("are the player's again after every other way out", async () => {
+    const outs: readonly ((s: Scene) => void)[] = [(s) => s.side.dispose(), (s) => s.undo(), (s) => { s.party.on = true; s.frame(); }, (s) => { returnCar(s.world, 1); s.frame(); }];
+    for (const out of outs) {
+      const s = await begun(3, { reduced: true });
+      const heard = new Map<string, (e: KeyPress) => void>();
+      const keys = createViewKeys({ addEventListener: (type, fn) => void heard.set(type, fn), removeEventListener: () => undefined }, () => true);
+      heard.get("keydown")!({ code: BEHIND_KEY });
+      expect(keys.behind()).toBe(false);
+      out(s);
+      heard.get("keydown")!({ code: BEHIND_KEY });
+      expect(keys.behind()).toBe(true);
+      keys.dispose();
+    }
+  }, timeLimit(60_000));
+});
+
+describe("a stall", () => {
+  /** The clock as the view is sought to it, a tick's worth of the car for each command, and the real time, from the cut. */
+  async function timed(frameS = FRAME) {
+    const sought = vi.spyOn(VIEW_SCRIPT, "seek");
+    const s = await begun(0, { frameS });
+    const from = { now: s.t.now, sent: s.sent.length };
+    const spokenAt: number[] = [];
+    const frame = (dt = frameS): void => {
+      const n = s.said.spoken.length;
+      s.frame(dt);
+      if (s.said.spoken.length > n) spokenAt.push(s.t.now - from.now);
+    };
+    return { s, frame, spokenAt, clock: () => sought.mock.calls.at(-1)![0], driven: () => (s.sent.length - from.sent) * TICK_DT, real: () => s.t.now - from.now };
+  }
+
+  for (const stall of [0.5, 1]) {
+    for (const i of [1, 2, DRIVE_LINES.length - 1]) {
+      it(`of ${stall} s across the start of line ${i} loses no words, and what follows comes late by what it is over a quarter second`, async () => {
+        const r = await timed();
+        while (r.real() < at(i) - 0.02) r.frame();
+        r.frame(stall);
+        expect(r.s.said.spoken.at(-1)).toBe(i);
+        const began = r.real();
+        const line = DRIVE_LINES[i]!;
+        const next = DRIVE_LINES[i + 1];
+        for (let n = 0; n < 1200 && (next === undefined ? r.s.said.flash.length === 0 : r.s.said.spoken.at(-1) === i); n++) {
+          // Its caption from its first word, and no other's while it is spoken.
+          if (r.real() - began > line.lead + 0.02 && r.real() - began < line.seconds - line.tail - 0.02) expect(r.s.said.heard).toBe(line.words);
+          r.frame();
+        }
+        // The last word is out before the next voice, or the hand-over, cuts this one.
+        expect(r.real() - began).toBeGreaterThanOrEqual(line.seconds - line.tail - FRAME);
+        expect(Math.abs(r.real() - ((next?.at ?? HANDOVER_S) + stall - 0.25))).toBeLessThan(2.5 * FRAME);
+      }, timeLimit(60_000));
+    }
+  }
+
+  for (const [count, stall, between] of [[10, 0.6, 7], [10, 0.6, 1], [100, 0.26, 1], [60, 0.2549, 2]] as const) {
+    for (const fps of [60, 144]) {
+      it(`${count} of ${stall} s at ${fps} a second leave the voice's clock and the car within a tick of each other`, async () => {
+        const r = await timed(1 / fps);
+        for (let i = 0; i < count; i++) {
+          r.frame(stall);
+          expect(r.clock()).toBeLessThan(HANDOVER_S);
+          for (let k = 0; k < between; k++) r.frame();
+          expect(Math.abs(r.clock() - r.driven()), `stall ${i}`).toBeLessThan(TICK_DT + 1e-6);
+        }
+        // The car is where an unbroken ride has it at that time, to a tick's way.
+        const clock = r.clock();
+        const smooth = await begun(0);
+        const n = smooth.sent.length;
+        while ((smooth.sent.length - n) * TICK_DT < clock) smooth.frame();
+        expect(Math.abs(smooth.car.z - r.s.car.z)).toBeLessThan(2 * run.speed * TICK_DT + 0.05);
+      }, timeLimit(60_000));
+    }
+  }
+
+  it("moves the clock by no more than a quarter second in any one frame", async () => {
+    const r = await timed();
+    let was = 0;
+    for (let i = 0; i < 60; i++) {
+      r.frame([0.9, 0.3, FRAME, 0.26, 0.05][i % 5]);
+      expect(r.clock() - was).toBeLessThanOrEqual(0.25 + 1e-9);
+      was = r.clock();
+    }
+  }, timeLimit(60_000));
+
+  it("leaves the lead-in two seconds at the least, and the lines' own quiet longer than a quarter second, so a late voice is never cut short", () => {
+    expect(at(0) + DRIVE_LINES[0]!.lead).toBeCloseTo(2, 9);
+    for (let i = 0; i < DRIVE_LINES.length; i++) {
+      const l = DRIVE_LINES[i]!;
+      expect((DRIVE_LINES[i + 1]?.at ?? HANDOVER_S) - (l.at + l.seconds - l.tail), `line ${i}`).toBeGreaterThan(0.25);
+    }
+  });
 });
 
 describe("the hand-over", () => {
@@ -647,6 +771,30 @@ describe("the other ways out", () => {
     const got = createDriveInSide(s.host, inner, hooks, VIEW_SCRIPT, 0, { load, sound: { hold } as never });
     expect(got).toBe(inner);
     expect([load.mock.calls.length, hold.mock.calls.length, onCut.mock.calls.length]).toEqual([0, 0, 0]);
+  }, timeLimit(60_000));
+});
+
+describe("a start that fails after the side is made", () => {
+  it("leaves no holder of the sound, no listener, no load and nothing on the HUD, and a later session sounds", () => {
+    let made = 0;
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const play = createPlaySound({ createCtx: () => { made++; throw new Error("none here"); }, page: () => null });
+    let signal: AbortSignal | null = null;
+    play.hold();
+    play.session();
+    const s = scene({ sound: play, load: (_lines, on) => { signal = on; return new Promise(() => undefined); } });
+    const removed = vi.spyOn(s.page, "removeEventListener");
+    // The engine lets go of what was made, newest first; `dispose` is never called.
+    s.undo();
+    play.free();
+    nothingLeft(s);
+    expect([signal!.aborted, removed.mock.calls.map((c) => c[0])]).toEqual([true, ["visibilitychange"]]);
+    s.begin();
+    expect(made).toBe(0);
+    play.session();
+    play.on();
+    expect(made).toBe(1);
+    expect(() => s.side.dispose()).not.toThrow();
   }, timeLimit(60_000));
 });
 

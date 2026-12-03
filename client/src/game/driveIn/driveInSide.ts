@@ -7,15 +7,19 @@
  *   (`../playSound.ts`), the scene's hold beside the title card's, so that the card going does not open it.
  * - **The cut** (`hooks.onCut`'s `begin`): the sound is on, the self-drive rides, the view is scripted, the voice's clock runs. A cut that
  *   never comes is made by the side itself once the player has had the controls for `SELF_BEGIN_S` with no card up.
- * - **One clock** (`cues.ts`) rules it: stepped once a frame in `beforeTicks`, by real seconds, as the voice is. The view is sought to it before
+ * - **One clock** (`cues.ts`) rules it, stepped once a frame in `beforeTicks` and kept within a tick of the car's own ticks (`stepOf`). The view is sought to it before
  *   the renderer draws, and the script set again where a renderer's going cleared it (a tier changed mid-scene).
  * - **A pause** is every way the controls are not the player's (a lost lock, a menu, the command bar, a cover over a renderer's rebuild, a
  *   hidden tab, a gap of over `GAP_S` with no frame). The engine's world goes on through one, so the scene holds its own car: `run` is the
  *   one switch, and the clock, the view and the car (`holdCar`, `CAR_HELD`) stand and go on by it together. A sentence cut is heard again.
+ * - **A stall** (a frame of `STEP_MOST` to `GAP_S`) is no pause: the clock and the car go on by `STEP_MOST` and no more, while the voice, which
+ *   no frame holds, goes on by all of it. So what follows comes later by the rest, nothing is cut or heard again, and the caption of the
+ *   sentence stands until the next one's first word.
  * - **The hand-over**, at `seconds` on that clock: the wheel, the view and the HUD are the player's, with a hint for `DRIVE_HINT_MS` or until
  *   the first driving input. The car keeps itself going a little (`selfDrive.ts`); a pause is an ordinary one from here.
  * - **A party**, or a second player in the world, ends it at once, with the hint. The car is let go only to a player at the controls: until
  *   then it stays held, and where a second player is in the world it is brought to rest where it stands.
+ * - **The view's keys** (V, C) do nothing until the hand-over, with reduced motion too, where no script is set.
  * - **The HUD.** The detective's side sets its own captions, gauges, hints and door's line each frame: until the hand-over the scene stands
  *   between it and the HUD for those (`cover`), so that a caption's fade is never begun again by a null set first.
  * - **Every way out** gives back the HUD, the view, the car and the sound, and stops the voice. What `inner` is, the side then is.
@@ -43,6 +47,8 @@ export const DRIVE_HINT_MS = 5000;
 export const SELF_BEGIN_S = 10;
 /** A gap between two frames longer than this is a pause that nobody saw: the voice was not the clock's any more, seconds. */
 export const GAP_S = 1;
+/** The most one frame moves the scene's clock, seconds: what the engine's accumulator lets the car's ticks go on by in one (15 of them). */
+const STEP_MOST = 15 * TICK_DT;
 /** How loud the voice is, of the page's volume. */
 const VOICE_LEVEL = 1;
 /** The ticks for a held car to be drawn as it stands, before its speed is taken from it and after: its stop is then no jolt to what follows it. */
@@ -119,6 +125,9 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
   let heldAt = -1;
   let restedAt = -1;
   let carried = 0;
+  /** The seconds the clock has been stepped by in all, replays not taken off, and the seconds of ticks the car has ridden. */
+  let stepped = 0;
+  let ridden = 0;
   let hintUp = false;
 
   // The voice.
@@ -182,6 +191,18 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     hold(!on);
   };
 
+  /**
+   * What a frame of `dt` seconds steps the clock by, at most `STEP_MOST`: its own time, set right by what the clock is ahead of the car's
+   * ticks outside the one tick a frame may leave owed. A stall runs the engine's 15 ticks and no more, with what it owed before mostly
+   * dropped, which would else add up: the clock is put where those ticks put the car.
+   */
+  const stepOf = (dt: number): number => {
+    const ahead = stepped - ridden;
+    if (dt > STEP_MOST) return Math.min(STEP_MOST, Math.max(0, STEP_MOST - ahead));
+    const off = ahead > TICK_DT ? ahead - TICK_DT : ahead < 0 ? ahead : 0;
+    return Math.min(STEP_MOST, Math.max(0, dt - off));
+  };
+
   const unscript = (): void => {
     if (!scripted) return;
     scripted = false;
@@ -198,6 +219,7 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     unscript();
     drive.end();
     uncover(alive);
+    view.lockKeys(false);
   };
 
   /** Ended by something that is not the hand-over, the session going on: for a party (`owed`: the hint, and the car once there is someone to have it), or for what is no scene any more. */
@@ -228,6 +250,7 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     cues.end();
     unscript();
     uncover(true);
+    view.lockKeys(false);
     drive.handOver();
     hint();
   };
@@ -266,6 +289,22 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     return null;
   };
 
+  /** Lets go of all the scene has of the page, once, and leaves the detective's side alone. */
+  const letGo = (): void => {
+    const was = stage;
+    stage = "done";
+    page?.removeEventListener("visibilitychange", onVisibility);
+    if (was !== "done" && was !== "handed") strike(false);
+    else loading.abort();
+    if (was !== "done") hold(false);
+    sound.free(me);
+    world = null;
+    session = null;
+  };
+
+  // A start that fails after this has no `dispose`: the engine undoes what was made.
+  host.made(letGo);
+  view.lockKeys(true);
   sound.hold(me);
   page?.addEventListener("visibilitychange", onVisibility);
   hooks.onCut(begin);
@@ -299,13 +338,19 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
         else if (!driving()) return end(false);
       }
       if (stage === "leaving") return leave();
+      // Each frame: another session's going may have given the page's keys back.
+      view.lockKeys(true);
       if (stage === "waiting") {
         if (framed && dt <= GAP_S && played() && !sound.holding()) had += dt;
         if (had < SELF_BEGIN_S) return;
         begin();
       }
-      run(played() && dt <= GAP_S);
-      if (running) cues.step(dt);
+      run(played() && dt <= GAP_S + 1e-6);
+      if (running) {
+        const step = stepOf(dt);
+        stepped += step;
+        cues.step(step);
+      }
       if (cues.time() >= seconds) return handOver();
       if (!scripted) return;
       if (!view.active()) {
@@ -320,6 +365,7 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
       if (phase === "over") return out;
       // The last word on a command: nothing the detective's side adds (the touch pedals, the horn) is after it.
       const shaped = drive.shape(out, carOf(p, on), TICK_DT);
+      if (phase === "riding" && running) ridden += TICK_DT;
       if (phase !== "carried") return shaped;
       carried += TICK_DT;
       // The first driving input takes the hint away; the car's own time running out does not.
@@ -331,14 +377,7 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
       framed = true;
     },
     dispose() {
-      const was = stage;
-      stage = "done";
-      page?.removeEventListener("visibilitychange", onVisibility);
-      strike(false);
-      if (was !== "done") hold(false);
-      sound.free(me);
-      world = null;
-      session = null;
+      letGo();
       inner.dispose();
     },
   };

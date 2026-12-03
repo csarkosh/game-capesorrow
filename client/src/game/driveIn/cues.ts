@@ -34,7 +34,8 @@ export function createCues(lines: readonly Line[], out: CueOut): Cues {
   let spent = 0;
   const lastLine = lines[lines.length - 1];
   const lastEnd = lastLine ? lastLine.at + lastLine.seconds : 0;
-  const lastWordEnd = lastLine ? lastLine.at + lastLine.seconds - lastLine.tail : 0;
+  /** When the last line's last word ends: from where its voice really began, a step that crossed its `at` by a stall's length being late by that. */
+  const lastWordEnd = (): number => (lastLine ? (started[lines.length - 1] ?? lastLine.at) + lastLine.seconds - lastLine.tail : 0);
 
   const caption = (words: string | null): void => {
     if (words === shown) return;
@@ -44,7 +45,7 @@ export function createCues(lines: readonly Line[], out: CueOut): Cues {
 
   /** The caption the clock calls for. */
   const captionAt = (): string | null => {
-    if (t >= lastWordEnd) return null;
+    if (t >= lastWordEnd()) return null;
     let i = -1;
     for (let k = 0; k < lines.length && lines[k]!.at + lines[k]!.lead <= t; k++) i = k;
     if (held >= 0) {

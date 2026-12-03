@@ -50,6 +50,8 @@ export type ViewScript = {
   /** Holds the clock (on) or lets it run. */
   pause(on: boolean): void;
   active(): boolean;
+  /** Makes the V and C keys do nothing (on), script or none, until they are given back: the ordinary view is then kept. Clearing a script does not touch it. */
+  lockKeys(on: boolean): void;
   /** The view to show at the clock, or null where no script is set. The same record every time. */
   read(): ScriptRead | null;
   /** The speed the cameras are to be settled at, once, on the first frame after `set` (0 after, and where none was given). */
@@ -70,6 +72,7 @@ let script: readonly ScriptShot[] | null = null;
 let scriptTime = 0;
 let scriptHeld = false;
 let scriptSettle = 0;
+let keysLocked = false;
 
 /** The index of the entry the clock is in. */
 function entryAt(t: number): number {
@@ -111,6 +114,9 @@ export const VIEW_SCRIPT: ViewScript = {
     scriptHeld = on;
   },
   active: () => script !== null,
+  lockKeys(on) {
+    keysLocked = on;
+  },
   read() {
     if (script === null) return null;
     const i = entryAt(scriptTime);
@@ -155,7 +161,7 @@ export function createViewKeys(target: KeyTarget | null, playing: () => boolean)
   let cine = false;
   let wasScripted = false;
   const down = (e: KeyPress): void => {
-    if (e.repeat === true || typing(e.target) || !playing() || VIEW_SCRIPT.active()) return;
+    if (e.repeat === true || typing(e.target) || !playing() || keysLocked || VIEW_SCRIPT.active()) return;
     if (e.code === BEHIND_KEY) behind = true;
     else if (e.code === CINE_KEY) {
       cine = !cine;
@@ -173,7 +179,7 @@ export function createViewKeys(target: KeyTarget | null, playing: () => boolean)
   target?.addEventListener("keyup", up);
   target?.addEventListener("blur", blur);
   return {
-    behind: () => behind && playing() && !VIEW_SCRIPT.active(),
+    behind: () => behind && playing() && !keysLocked && !VIEW_SCRIPT.active(),
     cine() {
       if (VIEW_SCRIPT.active()) {
         wasScripted = true;
