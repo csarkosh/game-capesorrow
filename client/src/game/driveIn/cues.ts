@@ -7,6 +7,9 @@
  * The voice cannot be paused, only cut. A pause during a sentence cuts it; on resume the clock steps back to that sentence's start and
  * it is spoken again, if the seconds stepped back, added to those already spent, stay within `REPLAY_BUDGET_S`. Otherwise nothing is
  * stepped back or spoken and its caption stays until its own end. A pause between sentences cuts and replays nothing.
+ *
+ * A line can also be cut on its own word (`cutLine`: the cold open's hit takes the frame from her): the voice under way stops at once and
+ * is never spoken again, its caption kept as the clock has it; the clock goes on.
  */
 import { REPLAY_BUDGET_S, type Line } from "./lines.js";
 
@@ -16,6 +19,8 @@ export type Cues = {
   step(dt: number): void;
   pause(): void;
   resume(): void;
+  /** The line under way, cut now and never spoken again (nothing where none is, or while paused or ended). */
+  cutLine(): void;
   end(): void;
   /** The clock in seconds: what the scene reads. It steps back at a replay. */
   time(): number;
@@ -31,11 +36,19 @@ export function createCues(lines: readonly Line[], out: CueOut): Cues {
   let cutLine = -1; // the sentence a pause cut, or -1
   let held = -1; // a replayed sentence whose caption stays until its first word comes round again
   const started: number[] = []; // the clock when each line's voice really began: the step that crossed its `at`, overshoot and all
+  const silenced: boolean[] = []; // a line cut on its own word: its voice is over
   let spent = 0;
   const lastLine = lines[lines.length - 1];
   const lastEnd = lastLine ? lastLine.at + lastLine.seconds : 0;
   /** When the last line's last word ends: from where its voice really began, a step that crossed its `at` by a stall's length being late by that. */
   const lastWordEnd = (): number => (lastLine ? (started[lines.length - 1] ?? lastLine.at) + lastLine.seconds - lastLine.tail : 0);
+
+  /** The line whose voice is under way (live from the step that began it, until it ends or is cut), or -1. */
+  const live = (): number => {
+    let i = -1;
+    for (let k = 0; k < next; k++) if (silenced[k] !== true && t < started[k]! + lines[k]!.seconds) i = k;
+    return i;
+  };
 
   const caption = (words: string | null): void => {
     if (words === shown) return;
@@ -69,10 +82,7 @@ export function createCues(lines: readonly Line[], out: CueOut): Cues {
       if (paused || ended) return;
       paused = true;
       cutLine = -1;
-      for (let i = 0; i < next; i++) {
-        const l = lines[i]!;
-        if (t < started[i]! + l.seconds) cutLine = i; // the voice is live from the step that began it
-      }
+      cutLine = live();
       if (cutLine >= 0) out.cut();
     },
     resume() {
@@ -89,6 +99,13 @@ export function createCues(lines: readonly Line[], out: CueOut): Cues {
       held = i;
       out.speak(i);
       caption(captionAt());
+    },
+    cutLine() {
+      if (paused || ended) return;
+      const i = live();
+      if (i < 0) return;
+      silenced[i] = true;
+      out.cut();
     },
     end() {
       if (ended) return;

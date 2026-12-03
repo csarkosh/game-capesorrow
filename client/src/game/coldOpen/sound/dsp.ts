@@ -325,6 +325,52 @@ export function* bandNoiseWork(rand: () => number, n: number, lo: number, hi: nu
   return out;
 }
 
+/** The strike a hit is held under: its first this many seconds, and the blocks its hold is reckoned in (s). */
+export const STRIKE = 0.007, HOLD_BLOCK = 0.0025;
+
+/**
+ * A one-shot's strike kept its loudest moment: everything from `STRIKE` + `HOLD_BLOCK` on held at or under `share` of the loudest sample
+ * of its first `STRIKE` seconds, in place, both ears alike. The hold is a gain reckoned in `HOLD_BLOCK`s (each block's own need, the gain
+ * at each block's edge the lesser of its two blocks', straight between, so no block's samples pass the bound and the gain never steps),
+ * coming in from whole over the block after the strike. So the sound is at its loudest within its first `STRIKE` + `HOLD_BLOCK` whatever
+ * follows it, and what follows is only turned down where it would pass the bound.
+ */
+export function* holdUnderStrikeWork(left: Float64Array, right: Float64Array, share: number, rate: number): Work<void> {
+  const n = left.length, s = Math.min(n, Math.round(STRIKE * rate)), b = Math.max(1, Math.round(HOLD_BLOCK * rate));
+  let p = 0;
+  for (let g0 = 0; g0 < s; g0 += GRAIN) {
+    const g1 = Math.min(s, g0 + GRAIN);
+    for (let i = g0; i < g1; i++) p = Math.max(p, Math.abs(left[i] as number), Math.abs(right[i] as number));
+    yield g1 - g0;
+  }
+  const c = share * p, from = Math.min(n, s + b), blocks = Math.ceil((n - from) / b);
+  if (blocks <= 0 || !(c > 0)) return;
+  const need = new Float64Array(blocks);
+  for (let k = 0; k < blocks; k++) {
+    let top = 0;
+    for (let i = from + k * b; i < Math.min(n, from + (k + 1) * b); i++) top = Math.max(top, Math.abs(left[i] as number), Math.abs(right[i] as number));
+    need[k] = top > c ? c / top : 1;
+    yield b;
+  }
+  // The gain at each block's edge: the lesser of the two blocks it divides (the first's own at its start, the last's own at its end).
+  const edge = (k: number): number => Math.min(need[Math.max(0, k - 1)] as number, need[Math.min(blocks - 1, k)] as number);
+  // In from whole over the block after the strike.
+  for (let i = s; i < from; i++) {
+    const g = 1 + ((edge(0) - 1) * (i - s)) / b;
+    left[i] = (left[i] as number) * g;
+    right[i] = (right[i] as number) * g;
+  }
+  for (let k = 0; k < blocks; k++) {
+    const g0 = edge(k), g1 = edge(k + 1);
+    for (let i = from + k * b; i < Math.min(n, from + (k + 1) * b); i++) {
+      const g = g0 + ((g1 - g0) * (i - from - k * b)) / b;
+      left[i] = (left[i] as number) * g;
+      right[i] = (right[i] as number) * g;
+    }
+    yield b;
+  }
+}
+
 /** Two channels at a gain, held under the ceiling, as a `Stereo`. */
 export function finish(left: Float64Array, right: Float64Array, gain: number, rate: number): Stereo {
   return whole(finishWork(left, right, gain, rate));

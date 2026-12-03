@@ -279,4 +279,40 @@ describe("the cue player", () => {
     r.cues.step(0.05);
     expect(lastCaption(r.log)).toBe("B.");
   });
+
+  it("cuts the line under way at once, on its own word (a hit takes the frame), and never speaks it again", () => {
+    const { cues, log } = make();
+    advance(cues, LINES[1]!.at + 1);
+    expect(log.spoken.map((s) => s.i)).toEqual([0, 1]);
+    cues.cutLine();
+    expect(log.cuts).toBe(1);
+    // Its caption stays until the next line's, as it would have; a pause and play after it replay nothing and cut nothing more.
+    expect(lastCaption(log)).toBe(LINES[1]!.words);
+    cues.pause();
+    cues.resume();
+    expect(log.cuts).toBe(1);
+    expect(log.spoken.map((s) => s.i)).toEqual([0, 1]);
+    expect(cues.time()).toBeCloseTo(LINES[1]!.at + 1, 9);
+    // The clock goes on: the next line comes at its time.
+    advance(cues, LINES[2]!.at);
+    expect(log.spoken.map((s) => s.i)).toEqual([0, 1, 2]);
+  });
+
+  it("cuts nothing where no line is under way, nor while paused or ended", () => {
+    const { cues, log } = make();
+    cues.cutLine();
+    // Past the first line's end (its voice began on the step that crossed its time, up to a step late).
+    advance(cues, LINES[0]!.at + LINES[0]!.seconds + 0.05);
+    cues.cutLine();
+    expect(log.cuts).toBe(0);
+    advance(cues, LINES[1]!.at + 0.5);
+    cues.pause();
+    expect(log.cuts).toBe(1);
+    cues.cutLine();
+    expect(log.cuts).toBe(1);
+    cues.end();
+    const ended = log.cuts;
+    cues.cutLine();
+    expect(log.cuts).toBe(ended);
+  });
 });

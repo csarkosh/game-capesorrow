@@ -53,6 +53,16 @@ export const COLD_MIX = Object.freeze({
   /** How quickly a creak still sounding is taken away under the next (s): never two at once. */
   creakCut: 0.15,
 
+  // ---- The visits: a hit as the view reaches the creature, and the snaps of its joints.
+  /**
+   * The hit at the first visit (dBFS peak at the page's full volume), and how much louder each visit after it (dB): -14 at the first,
+   * -5 at the seventh, nearer each time. Levelled by its samples' own peak, so a hit of another kind plays at the same peak.
+   */
+  visitHit: -14,
+  visitHitRise: 1.5,
+  /** A snap of the joints at its loudest, against the visit's hit (dB, peak on peak): far under it, a sound of the body, not a hit. */
+  snapUnder: -18,
+
   // ---- The gutter by the bar.
   /** The gutter's level at its downpipe: the mock's "near at the start" (-31 dB RMS in its mix, about the rain's). */
   gutter: -6,
@@ -211,6 +221,20 @@ export type ColdMix = { -readonly [K in keyof typeof COLD_MIX]: number };
 /** A level in dB as a gain. */
 export const dbGain = (db: number): number => Math.pow(10, db / 20);
 
+/** The loudest a visit's hit may be set to play (dBFS peak), whatever the mix's numbers: well under the master's -1. */
+export const VISIT_HIT_MOST_DB = -3;
+
+/** The hit's peak at visit `n` (1 to 7; dBFS at full volume): the first's, `visitHitRise` louder a visit, never over `VISIT_HIT_MOST_DB`. */
+export function visitHitDb(n: number, mix: ColdMix): number {
+  const k = Math.min(7, Math.max(1, Math.round(n)));
+  return Math.min(VISIT_HIT_MOST_DB, mix.visitHit + mix.visitHitRise * (k - 1));
+}
+
+/** A snap's peak at its loudest during visit `n` (dBFS at full volume): `snapUnder` under the visit's hit. */
+export function snapDb(n: number, mix: ColdMix): number {
+  return visitHitDb(n, mix) + mix.snapUnder;
+}
+
 /** The creak's table: the distances (m) and the record's names for their levels. */
 const CREAK_AT = [32, 45, 60, 80, 110, 160] as const;
 const CREAK_KEYS = ["creak32", "creak45", "creak60", "creak80", "creak110", "creak160"] as const;
@@ -365,6 +389,7 @@ const BOUNDS: Readonly<Record<keyof ColdMix, Bound>> = {
   creak160: LEVEL, creak110: LEVEL, creak80: LEVEL, creak60: LEVEL, creak45: LEVEL, creak32: LEVEL, creakOmen: LEVEL,
   creakDarkHz: HZ, creakOpenHz: HZ, creakAfterOmen: TIME, creakCut: TIME,
   gutter: LEVEL, gutterNear: METRES, gutterGone: METRES,
+  visitHit: [-60, VISIT_HIT_MOST_DB], visitHitRise: [0, 3], snapUnder: CUT_ONLY,
   chord: CUT_ONLY, hit: LEVEL, tear: LEVEL,
   swellFrom: [0, 60], swellIn: TIME, swellFloor: LEVEL, swellPeak: LEVEL, crackle: LEVEL, roar: CUT_ONLY, finishDrive: [-24, 24], calmDrop: CUT_ONLY, duck: CUT_ONLY,
   duckEdge: TIME, roarEdge: TIME, hitUnderRoar: CUT_ONLY, burst: CUT_ONLY, swellCurve: [1, 4],

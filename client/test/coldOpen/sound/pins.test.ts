@@ -16,6 +16,10 @@ import { renderAir } from "../../../src/game/coldOpen/sound/air.js";
 import { renderShriek } from "../../../src/game/coldOpen/sound/shriek.js";
 import { renderBlast } from "../../../src/game/coldOpen/sound/blast.js";
 import { renderStrings } from "../../../src/game/coldOpen/sound/strings.js";
+import { renderHitA } from "../../../src/game/coldOpen/sound/hitA.js";
+import { renderHitB } from "../../../src/game/coldOpen/sound/hitB.js";
+import { renderHitC } from "../../../src/game/coldOpen/sound/hitC.js";
+import { SNAP_VARIANTS, renderSnap } from "../../../src/game/coldOpen/sound/snap.js";
 import { pinsOf } from "../fingerprint.js";
 
 /** One render of each instrument, for one variant and the default seed. */
@@ -39,6 +43,10 @@ const RENDERS: Record<string, (rate: number) => Stereo> = {
   shriek: (r) => renderShriek(r),
   blast: (r) => renderBlast(r),
   strings: (r) => renderStrings(r),
+  hitA: (r) => renderHitA(r),
+  hitB: (r) => renderHitB(r),
+  hitC: (r) => renderHitC(r),
+  ...Object.fromEntries(Array.from({ length: SNAP_VARIANTS }, (_, v) => [`snap${v}`, (r: number) => renderSnap(v, r)])),
 };
 
 describe("the scene's sounds as heard", () => {

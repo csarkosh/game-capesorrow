@@ -1,6 +1,6 @@
 /**
  * The cold open's own sounds on the engine's bus (`SoundGame`, as the motif's player is): the steps and the street's echo, the two
- * breaths, the creature's creak, the gutter and the hit. The instruments under `sound/` are pure: each job here renders one of
+ * breaths, the creature's creak, the gutter, the visits' hits and the snaps of its joints, and the hit. The instruments under `sound/` are pure: each job here renders one of
  * them at the context's rate, once, into AudioBuffers (`coldPrepare`, run a slice a frame from the scene's render queue, `coldQueue.ts`,
  * `renderSlices.ts`); nothing is rendered on a beat, and a sound whose samples are not whole when its beat comes is skipped.
  *
@@ -13,6 +13,8 @@
  *     breath frightened ┴─ breath ─┐                           ├─ out ─ the bus's scene (volume, mute, fadeWorld)
  *     gutter ─ level ─ mono ─ pan ─┴─ loops (held in pause) ───┤
  *     creak ─ low-pass ─ level ─ mono ─ pan ───────────────────┤
+ *     visit's hit ─ level (by its visit) ─────────────────────┤
+ *     snap ─ level (under the visit's hit) ─ mono ─ pan ─────────┤
  *     swell ─ level (from the lull's clock; cut at the silence) ─ loops ┤
  *     zip ─ level (the catch's bright swell, ending at the silence) ┤
  *     tear, crackle ─ level (the scare's state's, times the mix's) ┘   (the bus's scene: held at `silence` from the swell's end to the sting)
@@ -34,6 +36,11 @@
  *   facing, levelled and darkened by its distance,
  *   each frame while it sounds. The omen's `creakAfterOmen` seconds of play after the omen (the motif's omen first); each appearance's as
  *   it comes, rendered at that rung's nearness. Never two at once: a new one takes the last away over `creakCut` (0.15 s).
+ * - **The visits' hits** (`coldVisitHit`): the hit `VISIT_HIT` names (`coldRenders.ts`), as the view reaches the creature, at once and
+ *   whole, at its visit's peak (`visitHitDb`: -14 dBFS at the first to -5 at the seventh), levelled by its samples' own peak, in the
+ *   middle; **the snaps** (`coldSnap`) of its joints as they twitch, each variant in its turn, `snapUnder` under the visit's hit at their
+ *   loudest, placed where the joint is heard. Neither waits on its samples: one asked before they are whole is skipped, never played late;
+ *   none after the catch.
  * - **The gutter** at the downpipe by the bar's door (`gutterPlace`), by distance to nothing at `gutterGone`.
  * - **The world's beds** (the rain, the wind, the surf) stand lower and duller in the scene from its first frame (`worldShare`,
  *   `worldLowpassHz`), through the bus's muffle of the world, the one ask of it a frame. **The lull** takes them `lullDrop` under that
@@ -102,7 +109,7 @@ import type { InsideRoom } from "../../sim/inside/rooms.js";
 import { CATCH_STRIKE_MS, CATCH_SWELL_MS } from "./coldCatch.js";
 import type { ColdBeat } from "./coldCues.js";
 import { finishEnd } from "./coldScore.js";
-import { COLD_MIX, FINISH_SPAN, bearingPan, creakCutoff, creakDb, dbGain, finishCurve, gutterLevel, setMix, swellLevel, type ColdMix } from "./coldMix.js";
+import { COLD_MIX, FINISH_SPAN, bearingPan, creakCutoff, creakDb, dbGain, finishCurve, gutterLevel, setMix, snapDb, swellLevel, visitHitDb, type ColdMix } from "./coldMix.js";
 import { createStride, type StepCue } from "./coldStride.js";
 import { CREAK_RUNGS, renderWork } from "./coldRenders.js";
 import { bufferWork, slices, type Slices } from "./renderSlices.js";
@@ -116,6 +123,7 @@ export { CREAK_RUNGS, OMEN_CREAK_AT } from "./coldRenders.js";
 export const COLD_JOBS = [
   "echo", "stepsWalk", "stepsSprint", "breathSettled", "gutter", "creak0", "breathFrightened",
   "creak1", "creak2", "creak3", "creak4", "creak5", "tear", "crackle", "swell", "hit", "roar", "zip", "crack", "air", "shriek", "blast",
+  "visitHit", "snap",
 ] as const;
 export type ColdJob = (typeof COLD_JOBS)[number];
 
@@ -148,6 +156,16 @@ export type ColdSoundApi = {
   coldMaster(): AudioNode | null;
   /** The scene's end: the world's sound whole again, and what plays stopped. */
   coldEnd(): void;
+  /**
+   * The hit of visit `n` (1 to 7) now, at that visit's peak: nothing where its samples are not whole (skipped, never played late), after
+   * the catch, or after the scene's end.
+   */
+  coldVisitHit(n: number): void;
+  /**
+   * A snap of the joints now, at `level` (0 to 1) of its loudest (`snapUnder` under the last visit's hit), heard at `pan` (-1 left to 1
+   * right): the next variant in turn. Nothing where its samples are not whole, after the catch, or after the scene's end.
+   */
+  coldSnap(level: number, pan: number): void;
   /** The tear once, at `level` (0 to 1) of the mix's: nothing where it is not rendered, or after the sting. */
   coldTear(level: number): void;
   /**
@@ -340,6 +358,11 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
   let airBuf: AudioBuffer | null = null;
   let shriekBuf: AudioBuffer | null = null;
   let blastBuf: AudioBuffer | null = null;
+  /** The visits' hit and the snaps, each with its samples' peak; the visit last struck, and the snap to play next. */
+  let visitHitBuf: { buf: AudioBuffer; peak: number } | null = null;
+  let snapBufs: { buf: AudioBuffer; peak: number }[] | null = null;
+  let visitAt = 1;
+  let snapNext = 0;
   /** The job under way, a slice a call (none between jobs). */
   let making: { job: ColdJob; slices: Slices<void> } | null = null;
   // What plays.
@@ -539,6 +562,12 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
       case "blast":
         blastBuf = one;
         return;
+      case "visitHit":
+        visitHitBuf = { buf: one, peak: peakOf(samples[0] as Stereo) };
+        return;
+      case "snap":
+        snapBufs = made.map((buf, k) => ({ buf, peak: peakOf(samples[k] as Stereo) }));
+        return;
       default:
         creaks[Number(job.slice(5))] = one;
     }
@@ -578,6 +607,10 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         return shriekBuf !== null;
       case "blast":
         return blastBuf !== null;
+      case "visitHit":
+        return visitHitBuf !== null;
+      case "snap":
+        return snapBufs !== null;
       default:
         return creaks[Number(job.slice(5))] !== null;
     }
@@ -662,7 +695,8 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     creak = c;
   };
 
-  const oneShot = (buffer: AudioBuffer, level: number, to: AudioNode, at: number): AudioBufferSourceNode & { gainNode: GainNode } => {
+  /** A buffer once from `at`, at a level, into `to`; let go when it ends (and `after` with it: nodes of its own after its level). */
+  const oneShot = (buffer: AudioBuffer, level: number, to: AudioNode, at: number, after?: () => void): AudioBufferSourceNode & { gainNode: GainNode } => {
     const ctx = (host as SoundHost).ctx;
     const src = ctx.createBufferSource();
     src.buffer = buffer;
@@ -673,6 +707,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     src.onended = () => {
       src.disconnect();
       gain.disconnect();
+      after?.();
     };
     src.start(at);
     return Object.assign(src, { gainNode: gain });
@@ -961,6 +996,8 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     airBuf = null;
     shriekBuf = null;
     blastBuf = null;
+    visitHitBuf = null;
+    snapBufs = null;
   };
 
   return {
@@ -1266,6 +1303,27 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         const r = roar;
         const asked = r !== null && roarPlan !== null ? planAt(r.held || r.srcs.length === 0 ? r.offset : r.offset + Math.max(0, now - r.at)) : roarAsked;
         return { audio: now, swell: swell === null ? 0 : (last[S_SWELL] as number), roar: finishLevel(asked) };
+      },
+      coldVisitHit(n) {
+        visitAt = Math.min(7, Math.max(1, Math.round(n)));
+        // None before its samples are whole (skipped, not kept for later), none after the catch or the end.
+        if (g === null || host === null || ended || stingAt !== null || visitHitBuf === null) return;
+        const peak = Math.max(visitHitBuf.peak, 1e-9);
+        oneShot(visitHitBuf.buf, dbGain(visitHitDb(visitAt, mix)) / peak, g.out, host.ctx.currentTime);
+      },
+      coldSnap(level, pan) {
+        if (g === null || host === null || ended || stingAt !== null || snapBufs === null || !(level > 0)) return;
+        const snap = snapBufs[snapNext % snapBufs.length] as { buf: AudioBuffer; peak: number };
+        snapNext = (snapNext + 1) % snapBufs.length;
+        const ctx = host.ctx;
+        const place = ctx.createStereoPanner();
+        place.pan.value = Math.min(1, Math.max(-1, pan));
+        place.connect(g.out);
+        const down = mono(ctx, place);
+        oneShot(snap.buf, (Math.min(1, level) * dbGain(snapDb(visitAt, mix))) / Math.max(snap.peak, 1e-9), down, ctx.currentTime, () => {
+          down.disconnect();
+          place.disconnect();
+        });
       },
       coldEnd() {
         if (g === null || host === null) return;

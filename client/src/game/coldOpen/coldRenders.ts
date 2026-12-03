@@ -4,7 +4,7 @@
  * `serveRenders`), or, where there is none, on the page a slice a frame (`coldSound.ts`, `motifSound.ts`, `coldPageAudio.ts`).
  *
  * A job's samples are a list of stereo renders, in the order its sounds use them: one for most; for the steps, the left foot's
- * `STEP_VARIANTS` then the right's.
+ * `STEP_VARIANTS` then the right's; for the snaps, each of `SNAP_VARIANTS`.
  */
 import { CATCH_SWELL_MS } from "./coldCatch.js";
 import type { ColdRender } from "./coldQueue.js";
@@ -20,8 +20,12 @@ import { CREAK_VARIANTS, creakNearness, creakWork } from "./sound/creak.js";
 import type { Stereo, Work } from "./sound/dsp.js";
 import { echoIRWork } from "./sound/echo.js";
 import { gutterWork } from "./sound/gutter.js";
+import { hitAWork } from "./sound/hitA.js";
+import { hitBWork } from "./sound/hitB.js";
+import { hitCWork } from "./sound/hitC.js";
 import { roarWork } from "./sound/roar.js";
 import { shriekWork } from "./sound/shriek.js";
+import { SNAP_VARIANTS, snapWork } from "./sound/snap.js";
 import { hitWork } from "./sound/sting.js";
 import { STEP_VARIANTS, stepWork, type Foot } from "./sound/steps.js";
 import { stringsWork } from "./sound/strings.js";
@@ -40,11 +44,26 @@ export const CREAK_RUNGS: readonly { readonly variant: number; readonly at: numb
 
 const FEET: readonly Foot[] = ["left", "right"];
 
+/**
+ * The visits' hits, each a different kind: A the metallic slam (`sound/hitA.ts`), B the low thud and the climbing screech
+ * (`sound/hitB.ts`), C the static and the cry (`sound/hitC.ts`).
+ */
+export const VISIT_HITS: Readonly<Record<"A" | "B" | "C", (rate: number) => Work<Stereo>>> = { A: (rate) => hitAWork(rate), B: (rate) => hitBWork(rate), C: (rate) => hitCWork(rate) };
+/** The hit every visit plays: the one rendered (`visitHit`). */
+export const VISIT_HIT: keyof typeof VISIT_HITS = "A";
+
 /** A render's samples at a rate, as work. */
 export function* renderWork(r: ColdRender, rate: number): Work<Stereo[]> {
   if (r.kind === "motif") return [yield* motifWork(motifScore(r.variant), rate)];
   if (r.kind === "card") return [yield* stringsWork(rate)];
   switch (r.job) {
+    case "visitHit":
+      return [yield* VISIT_HITS[VISIT_HIT](rate)];
+    case "snap": {
+      const out: Stereo[] = [];
+      for (let v = 0; v < SNAP_VARIANTS; v++) out.push(yield* snapWork(v, rate));
+      return out;
+    }
     case "echo":
       return [yield* echoIRWork(rate)];
     case "stepsWalk":
@@ -89,12 +108,23 @@ export function* renderWork(r: ColdRender, rate: number): Work<Stereo[]> {
 
 /** What the scene asks its render worker for: every render it will play, in the queue's order, each at its context's rate. */
 export type RenderRequest = { readonly jobs: readonly { readonly r: ColdRender; readonly rate: number }[] };
-/** A render done: its place in the request, its samples (null where it threw), and the samples of work it reported. */
-export type RenderReply = { readonly at: number; readonly samples: readonly Stereo[] | null; readonly work: number };
+/**
+ * A word from the render worker: a render done (its place in the request and its samples, null where it threw), or, `busy`, a render
+ * still under way (no samples: a sign that the worker is working); and the samples of work it reported since its last word.
+ */
+export type RenderReply = { readonly at: number; readonly samples: readonly Stereo[] | null; readonly work: number; readonly busy?: true };
 
 /**
- * Renders a request's jobs in order, each whole, and posts each as it is done, its channels handed over (`transfer`) rather than copied.
- * The render worker's whole work; a test runs it as a stand-in worker does.
+ * How many samples of work the worker does between two words to the page (about a tenth of a second on the medium tier, a second on a
+ * machine ten times slower): a long render (a motif's variant is tens of millions) says it is busy this often, so the page's deadline
+ * (`coldRenderWorker.ts`) waits on a worker that works and gives up only on one that has gone quiet.
+ */
+export const BUSY_WORK = 1 << 20;
+
+/**
+ * Renders a request's jobs in order, each whole, and posts each as it is done, its channels handed over (`transfer`) rather than copied;
+ * and, while one is under way, a busy word every `BUSY_WORK` samples of its work. The render worker's whole work; a test runs it as a
+ * stand-in worker does.
  */
 export function serveRenders(request: RenderRequest, post: (reply: RenderReply, transfer: ArrayBuffer[]) => void): void {
   request.jobs.forEach(({ r, rate }, at) => {
@@ -108,6 +138,10 @@ export function serveRenders(request: RenderRequest, post: (reply: RenderReply, 
           break;
         }
         if (next.value > 0) work += next.value;
+        if (work >= BUSY_WORK) {
+          post({ at, samples: null, work, busy: true }, []);
+          work = 0;
+        }
       }
     } catch {
       // Not rendered here: the page renders it.

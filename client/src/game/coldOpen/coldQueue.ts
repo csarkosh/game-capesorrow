@@ -6,11 +6,14 @@
  * **Where the arithmetic runs** (`sceneRunner`): in the scene's render worker (`coldRenderWorker.ts`), asked for the whole queue at the
  * bus's unlock and handing back each render as it is done, in this order. The page only makes each AudioBuffer and fills it, a slice a
  * frame (`renderSlices.ts`: never past `SLICE_MS`, 4 ms, of the page's clock, a large buffer made or filled first in a slice of its own).
- * The queue waits on a render the worker has not yet handed back. Where there is no worker, or it fails, the page renders the rest
- * itself, a slice a frame, stopped only by the clock. A beat whose sound is not yet whole is skipped, as one not rendered is; the order
- * and the worker are what keep that from happening (on the medium tier the worker renders the whole queue in about half a minute).
+ * The queue waits on a render the worker has not yet handed back, but never past the worker's deadline with no word from it
+ * (`RENDER_DEADLINE_MS`). Where there is no worker, or it fails, sends a reply that cannot be read or goes quiet past that deadline, the
+ * page renders the rest itself, a slice a frame, stopped only by the clock. A beat whose sound is not yet whole is skipped, as one not
+ * rendered is; the order and the worker are what keep that from happening (on the medium tier the worker renders the whole queue in
+ * about half a minute).
  *
- * **The order** is what is heard first, first: the walk's first sounds (the street's echo, the steps at both weights, the settled breath
+ * **The order** is what is heard first, first: at its head the visits' hit and the joints' snaps (ready long before the first visit, at
+ * 0:20 of play), then the walk's first sounds (the street's echo, the steps at both weights, the settled breath
  * and the gutter from the first step, the frightened breath and the first creak from the first visit), the motif's four phrases in
  * visit order (a0 to a3), then the finale (the scare's tear, crackle and swell, the hit and the roar and the finish's sounds, the blast
  * held, the catch's chord and the card's music), and last what the walk does not play (the omen's creak and phrase, the fifth phrase,
@@ -36,6 +39,9 @@ const scene = (job: ColdJob): ColdRender => ({ kind: "scene", job });
 const motif = (variant: MotifVariant): ColdRender => ({ kind: "motif", variant });
 
 export const COLD_RENDERS: readonly ColdRender[] = Object.freeze([
+  // At its head: the hit every visit plays, and the joints' snaps (the first visit at 0:20 of play).
+  scene("visitHit"),
+  scene("snap"),
   // The walk's first sounds.
   scene("echo"),
   scene("stepsWalk"),
@@ -124,6 +130,8 @@ export type SceneRenderParts = {
   readonly page: Pick<ColdPageAudio, "prepareCard" | "cardRate"> | null;
   readonly worker?: (() => RenderWorker) | null;
   readonly list?: readonly ColdRender[];
+  /** The page's clock the worker's deadline is kept by (ms): the page's own, or a test's. */
+  readonly now?: () => number;
 };
 
 /**
@@ -149,7 +157,7 @@ export function sceneRunner(parts: SceneRenderParts): RenderRunner & { end(): vo
       if (r.kind !== "card") jobs.push({ r, rate });
       else if (cardRate !== null) jobs.push({ r, rate: cardRate });
     }
-    renders = createRenders({ jobs }, worker);
+    renders = createRenders({ jobs }, worker, parts.now);
   };
   return {
     ready: () => sound === null || sound.coldUnlocked(),

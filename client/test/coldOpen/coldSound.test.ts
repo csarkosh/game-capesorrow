@@ -6,6 +6,7 @@ import { COLD_JOBS, CREAK_RUNGS, OMEN_CREAK_AT, PAN_LAW, coldSound, coldSoundOf,
 import { renderBreath } from "../../src/game/coldOpen/sound/breath.js";
 import { RISER_LENGTH } from "../../src/game/coldOpen/sound/sting.js";
 import { stepLength } from "../../src/game/coldOpen/sound/steps.js";
+import { SNAP_VARIANTS } from "../../src/game/coldOpen/sound/snap.js";
 import { gameSound } from "../../src/game/sound.js";
 import { coldGameSound } from "../../src/game/coldOpen/coldBus.js";
 import { DIRECTOR } from "../../src/game/coldOpen/director.js";
@@ -122,8 +123,8 @@ describe("the scene's sound", () => {
     expect(api.coldReady("stepsWalk")).toBe(true);
     for (const job of COLD_JOBS) while (api.coldPrepare(job) === "again");
     // 16 walk + 16 sprint steps, the echo's response, two breaths, the gutter, six creaks, the hit, and the scare's tear, crackle,
-    // swell and roar, and its bright swell, crack, air and shriek, and the blast held after it.
-    expect(ctx.buffers.length).toBe(16 + 16 + 1 + 2 + 1 + 6 + 1 + 1 + 3 + 4 + 1);
+    // swell and roar, and its bright swell, crack, air and shriek, and the blast held after it; the visits' hit and each snap.
+    expect(ctx.buffers.length).toBe(16 + 16 + 1 + 2 + 1 + 6 + 1 + 1 + 3 + 4 + 1 + 1 + SNAP_VARIANTS);
     s.side.disposed();
   });
 
