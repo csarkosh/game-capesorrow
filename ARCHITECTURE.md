@@ -1480,7 +1480,8 @@ the same town. The code is `client/src/game/coldOpen/`.
   it always has. The engine is not edited; tests read its source for `.mute` and the game's `hud.ts` for `.pause`.
 - **The game** (`coldGame.ts`) is the empty game in the title's look (18:00, rain), its town drawn with the title's red
   windows and no people (`townPartsWith({ ..., people: false })`: nobody outside or in the rooms, no walkers, so no
-  captions and no murmur), and a side whose clock is held (`walkSide(host, true)`).
+  captions and no murmur) and with neither arm loaded ahead (`armsAhead: false`: the scene shows none), and a side whose
+  clock is held (`walkSide(host, true)`).
 - **Home** (`home.ts`): the house the walk heads to, chosen from each town's plan: an open house whose light can be
   seen from the start. In sight is the 2.5D test below, from the door or the street's middle beside it, to the light
   or its glow; that test knows the buildings only, not the trees, the ground or the fog, so it is trusted only within

@@ -204,8 +204,8 @@ function inView(planes: readonly ViewFrustumPlane[], m: Made): boolean {
   return true;
 }
 
-/** The town's parts, with what a film or the cold open may ask of them: its windows' light, the look its glows' gain reads (play's by default), and no people (`people: false`: none outside or in the rooms, and no walkers); `townParts` (play) asks nothing. */
-export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<GameLook>; people?: boolean }): RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPartsApi> => (host: RenderHost) => {
+/** The town's parts, with what a film or the cold open may ask of them: its windows' light, the look its glows' gain reads (play's by default), no people (`people: false`: none outside or in the rooms, and no walkers), and no arm loaded before it is wanted (`armsAhead: false`); `townParts` (play) asks nothing. */
+export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<GameLook>; people?: boolean; armsAhead?: boolean }): RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPartsApi> => (host: RenderHost) => {
   const look = opts.look ?? PORTASHTON_LOOK;
   // What the lamps' thrown light and the people's lamps are scaled by, with the film's dimming of the other night lights (1 in play).
   const otherGain = opts.windowLight?.others ?? 1;
@@ -969,7 +969,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       if (handHost !== null) {
         if (HAND_SWITCH.on || HAND_SWITCH.forced) handLoad.ask(true);
         if (WATCH_SEEN.on) watchLoad.ask(true);
-        armsAhead.step(frameDt, !building && (textures?.pending() ?? 0) === 0, arms);
+        if (opts.armsAhead !== false) armsAhead.step(frameDt, !building && (textures?.pending() ?? 0) === 0, arms);
       }
       const hand = handLoad.made();
       const watch = watchLoad.made();

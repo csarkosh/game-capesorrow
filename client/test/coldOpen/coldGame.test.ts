@@ -53,7 +53,7 @@ describe("the cold-open game", () => {
     expect(COLD_LOOK.paletteOnLow).toBe(true);
     expect(TITLE_LOOK.hour).toBe(18);
     expect(TITLE_LOOK.weather.rain).toBeGreaterThan(0);
-    expect(COLD_TOWN).toEqual({ windowLight: TITLE_WINDOWS, look: TITLE_LOOK, people: false });
+    expect(COLD_TOWN).toEqual({ windowLight: TITLE_WINDOWS, look: TITLE_LOOK, people: false, armsAhead: false });
     expect(code("game/coldOpen/coldGame.ts")).toContain("renderer: walkRenderer(creaturePartsWith(townPartsWith(COLD_TOWN), stage, light)),");
     // The town's part makes no people, outside or in the rooms, and no walkers, when asked for none; play's asks for them as before.
     expect(code("game/town/townParts.ts")).toContain("if (opts.people !== false) {");

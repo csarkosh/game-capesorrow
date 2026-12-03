@@ -84,8 +84,8 @@ export function coldLookNameOf(look: GameLook): ColdLookName | "built" {
   return (Object.keys(COLD_LOOKS) as ColdLookName[]).find((name) => COLD_LOOKS[name] === look) ?? "built";
 }
 
-/** The town's part as the cold open asks for it: the title's windows and look, and no people outside or in the rooms. */
-export const COLD_TOWN: Parameters<typeof townPartsWith>[0] = { windowLight: TITLE_WINDOWS, look: TITLE_LOOK, people: false };
+/** The town's part as the cold open asks for it: the title's windows and look, no people outside or in the rooms, and no arm loaded ahead (the scene shows none). */
+export const COLD_TOWN: Parameters<typeof townPartsWith>[0] = { windowLight: TITLE_WINDOWS, look: TITLE_LOOK, people: false, armsAhead: false };
 
 /** Where the gutter runs on world `seed`: the bar's downpipe (`gutterPlace`), or none in a town with no bar. */
 export function gutterOf(seed: number): { x: number; z: number } | null {
