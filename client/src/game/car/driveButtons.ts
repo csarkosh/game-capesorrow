@@ -5,6 +5,7 @@
  * The button is this screen's own. What it holds is read when the command is made (`side.ts`), and goes to the simulation as the
  * bit the key would have set.
  */
+import { tr } from "../../i18n/tr.js";
 import { HANDBRAKE_LABEL } from "../words.js";
 
 /** What is held now. */
@@ -81,7 +82,7 @@ export function createDriveButtons(root: HTMLElement): DriveButtons {
   const el = document.createElement("div");
   el.className = "drive";
   // A P in a ring between two brake shoes.
-  const hand = holdButton("hand", HANDBRAKE_LABEL, icon(["M12 7a5 5 0 1 0 0 10a5 5 0 0 0 0-10", "M11 14v-4h1.5a1.25 1.25 0 0 1 0 2.5H11", "M5.5 5.5a9 9 0 0 0 0 13", "M18.5 5.5a9 9 0 0 1 0 13"]));
+  const hand = holdButton("hand", tr(HANDBRAKE_LABEL), icon(["M12 7a5 5 0 1 0 0 10a5 5 0 0 0 0-10", "M11 14v-4h1.5a1.25 1.25 0 0 1 0 2.5H11", "M5.5 5.5a9 9 0 0 0 0 13", "M18.5 5.5a9 9 0 0 1 0 13"]));
   el.append(hand);
   root.append(el);
   let was = false;
