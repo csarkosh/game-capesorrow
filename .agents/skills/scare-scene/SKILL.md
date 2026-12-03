@@ -223,8 +223,8 @@ what it was showing is replaced by the later's frames. This is how the cold open
 
 ### The clip
 
-The game needs a file and says nothing of where it came from (that is a private matter outside this repository; the
-owner's private film repository holds the method). What the game needs of it:
+The game needs a file and says nothing of where it came from (that is a private matter outside this repository). What
+the game needs of it:
 
 - The figure lit grey on true black (the clip is screened, so its black is nothing: it must be true black, not a dark haze).
 - 30 frames a second, and every frame a key frame, so a seek decodes one frame.
@@ -267,7 +267,9 @@ it), played by `coldSound.ts`, levelled by named numbers in `COLD_MIX` (`coldMix
 
 ### Reduced motion (required)
 
-Every score has a `calm` variant. The cold open's: no build, no static, no pattern, no tear, no warning, one still of the
+Every score has a `calm` variant. It is chosen by `flashChoice.calm()` (`client/src/game/flashing.ts`): the device's reduced
+motion, or the checkbox on the title page. Hand that to `createScare` as `calm`, which reads it once, as the first section
+starts, and let the scene's sound go by `scare.calm`, never by a reading of its own. The cold open's: no build, no static, no pattern, no tear, no warning, one still of the
 clip on black for half a second on the sting, then black for 1.6 s, then the same card. The sound takes the same cut: no
 swell, no crackle, no held stretch, the hit and roar `calmDrop` (6 dB) lower, then the same fade over the black, 6 dB lower;
 the card's music as in the full. A new scene says what it does instead of its flicker, and its test proves the calm score
@@ -402,8 +404,9 @@ The owner judges only with picture and sound together, as a recording. A page of
 - **Photosensitivity.** Rapid flicker, saturated red and bright static are what photosensitivity guidance warns about.
   **The patterned static is more of it**: rapid full-frame flicker (a new pattern of bright static every frame, flipping
   between light and dark every two frames, over 0.9 s and inside the finish's black), and it is never in the calm variant.
-  The calm variant under reduced motion is required, never optional. Whether to show a flashing-images warning before a
-  first Play is the owner's decision: ask him when he has seen the real thing; do not add or skip one.
+  The calm variant is required, never optional: under reduced motion, and where the player chose it. The title page warns
+  of the flashing above Play on every visit and offers the calm version (`client/src/game/flashing.ts`): keep its words true
+  of what the scene does.
 - **The creature is the game's own design** and must not resemble any known creature, film or series. Look at it against
   that before a clip is accepted.
 - **The repository says nothing about how any footage is made.** This skill, `ARCHITECTURE.md`, code comments, commit

@@ -13,7 +13,9 @@ import { PARTY_WAIT_MS, createColdOpenSide } from "../../src/game/coldOpen/coldS
 import { COLD_RULES, COLD_WALK, coldStart, createColdWorld } from "../../src/game/coldOpen/coldWorld.js";
 import { CATCH_BLACK_MS, CATCH_STRIKE_MS } from "../../src/game/coldOpen/coldCatch.js";
 import type { ColdBeat } from "../../src/game/coldOpen/coldCues.js";
-import type { Beat, Director, DirectorInput } from "../../src/game/coldOpen/director.js";
+import { DIRECTOR, createDirector, emptyStage, type Beat, type Director, type DirectorInput } from "../../src/game/coldOpen/director.js";
+import { directorTown } from "../../src/game/coldOpen/coldTown.js";
+import { walkGround } from "../../src/sim/car/start.js";
 import { homeFor } from "../../src/game/coldOpen/home.js";
 import { homeLightKnob } from "../../src/game/coldOpen/creatureParts.js";
 import { COLD_DEBUG_DEV_ONLY, COLD_OPEN_NOT_PLAYING } from "../../src/game/words.js";
@@ -61,7 +63,10 @@ describe("the cold-open game", () => {
     for (const key of ["level", "modes", "actions", "hud", "weatherIsOwn"] as const) expect(game[key]).toBe(EMPTY_GAME[key]);
     expect(game.audio).not.toBe(EMPTY_GAME.audio);
     expect(code("game/coldOpen/coldGame.ts")).toContain("audio: () => createAmbientAudio(coldGameSound),");
-    expect(code("game.ts")).toContain("audio: () => createAmbientAudio(gameSound),");
+    // Play's bus is made in one place, with the game's sound and no scene's (`game/playSound.ts`).
+    expect(code("game.ts")).toContain("audio: () => playSound.session(),");
+    expect(code("game/playSound.ts")).toContain("const game = gameSound();");
+    expect(code("game/playSound.ts")).not.toMatch(/cold/i);
     expect(coldSoundOf(EMPTY_GAME.audio())).toBeNull();
     const own = game.audio();
     expect(coldSoundOf(own)).not.toBeNull();
@@ -360,6 +365,49 @@ describe("the cold-open side", () => {
     }
   });
 
+  it("plays nothing of the scene under the loading cover, where a touch player is engaged from the first frame with the controls held", () => {
+    const { host } = fakeHost();
+    const input = host.input as unknown as { suppressed: boolean };
+    input.suppressed = true;
+    const town = directorTown(SEED, walkGround(SEED));
+    const director = createDirector(town, DIRECTOR, emptyStage(), null);
+    const heard: ColdBeat[] = [];
+    const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), { director: () => director, listeners: [(b) => void heard.push(b)] });
+    const me = { ...walker(), pos: { ...coldStart(SEED), y: 0 } as Walker["pos"] };
+    const players = new Map([[1, me]]);
+    const run = (n: number): void => {
+      for (let i = 0; i < n; i++) {
+        side.beforeSync(undefined as never, state(i, players), 1, 0.1);
+        side.afterSync(undefined as never, state(i, players), 1, me, null);
+      }
+    };
+    // Forty seconds of loading: the omen (0:15) and the first appearance (0:25) stay ahead.
+    run(400);
+    expect(director.state().played).toBe(0);
+    expect(heard).toEqual([]);
+    input.suppressed = false;
+    run(160);
+    expect(director.state().played).toBeCloseTo(16, 6);
+    expect(heard.map((b) => b.kind)).toContain("omen");
+    side.dispose();
+  });
+
+  it("ends for a party under no cover: the host's next frame played", () => {
+    const h = hooks();
+    const { host } = fakeHost();
+    const input = host.input as unknown as { suppressed: boolean };
+    input.suppressed = true;
+    const side = createColdOpenSide(host as never, WALK_SIDE, h, scripted().scene, () => () => undefined);
+    h.party.mockImplementation(() => true);
+    const players = new Map([[1, walker()]]);
+    side.beforeSync(undefined as never, state(1, players), 1, 1 / 60);
+    expect(h.end).not.toHaveBeenCalled();
+    input.suppressed = false;
+    side.beforeSync(undefined as never, state(2, players), 1, 1 / 60);
+    expect(h.end).toHaveBeenCalledTimes(1);
+    side.dispose();
+  });
+
   it("hands the director no more than a tenth of a second for a frame, however long the stall before it", () => {
     const { host } = fakeHost();
     const s = scripted();
@@ -523,7 +571,7 @@ describe("the cold-open side", () => {
   });
 
   it("tells its catch whether the player prefers reduced motion, and plays the same scene either way", () => {
-    expect(code("game/coldOpen/coldSide.ts")).toMatch(/reducedMotion: prefersReducedMotion/);
+    expect(code("game/coldOpen/coldSide.ts")).toMatch(/reducedMotion: flashChoice\.calm/);
     const playedWith = (reduced: boolean) => {
       vi.useFakeTimers();
       vi.stubGlobal("matchMedia", () => ({ matches: reduced }));
@@ -742,7 +790,10 @@ describe("the scene's sound in its session", () => {
 
   it("is made only by the cold open's game: play's bus, side and game are as on main, and only the scene's side starts it", () => {
     // Play's sound is the engine's bus with the game's sound, as on main; the scene's is worn by it, inert until the scene starts it.
-    expect(code("game.ts")).toContain("audio: () => createAmbientAudio(gameSound),");
+    // Play's bus is made in one place, with the game's sound and no scene's (`game/playSound.ts`).
+    expect(code("game.ts")).toContain("audio: () => playSound.session(),");
+    expect(code("game/playSound.ts")).toContain("const game = gameSound();");
+    expect(code("game/playSound.ts")).not.toMatch(/cold/i);
     const users = ["game.ts", "game/car/side.ts", "page.ts", "game/coldOpen/coldGame.ts", "game/coldOpen/coldOpen.ts", "game/sound.ts"];
     for (const name of users) expect(code(name), name).not.toMatch(/\.coldStart\(/);
     expect(code("game/coldOpen/coldSide.ts")).toMatch(/\.coldStart\(\)/);

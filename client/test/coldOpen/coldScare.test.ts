@@ -290,8 +290,9 @@ const SEED = 20261121;
 const hooks = () => ({ catchBegun: vi.fn(), end: vi.fn(), endBare: vi.fn(), party: vi.fn(() => false), started: vi.fn(), stopped: vi.fn() });
 
 function fakeHost() {
-  const live = { engaged: true };
+  const live = { engaged: true, suppressed: false };
   const sound: string[] = [];
+  const fed: boolean[] = [];
   const swells: string[] = [];
   const host = {
     base: { hour: 18, weather: TITLE_LOOK.weather },
@@ -306,12 +307,16 @@ function fakeHost() {
       get engaged() {
         return live.engaged;
       },
-      setSuppressed: () => undefined,
+      get suppressed() {
+        return live.suppressed;
+      },
+      // As the engine's: the catch holds the player by it.
+      setSuppressed: (on: boolean) => void (live.suppressed = on),
     },
     ambient: {
       thud: () => undefined, car: () => undefined, indoor: () => undefined, setHush: () => undefined, prepareMotif: () => undefined, motif: () => undefined, cutMotif: () => undefined,
       // The scene's sound, as far as the scare reaches it.
-      coldStart: () => undefined, coldUnlocked: () => false, coldPrepare: () => false, coldReady: () => false, coldGutterAt: () => undefined, coldFrame: () => undefined,
+      coldStart: () => undefined, coldUnlocked: () => false, coldPrepare: () => false, coldReady: () => false, coldGutterAt: () => undefined, coldFrame: (f: { playing: boolean }) => void fed.push(f.playing),
       coldBeat: () => undefined, coldMix: () => ({ ...COLD_MIX }), coldMaster: () => null, unlock: () => undefined, fadeWorld: () => undefined,
       // As the scene's sound: nothing is played or held once the scene's sound has ended.
       coldEnd: () => void sound.push("end"),
@@ -324,7 +329,7 @@ function fakeHost() {
       coldRoarPlan: () => undefined,
     },
   };
-  return { host, live, sound, swells };
+  return { host, live, sound, swells, fed };
 }
 
 function scripted(at: Record<number, Beat[]> = {}) {
@@ -376,7 +381,7 @@ describe("the cold open's side with its scare", () => {
 
   /** A side whose director brings the lull at `lullAt` and the catch at `catchAt` (frames), on hand time, a frame a sixtieth of a second. */
   function sideWith(maker: ((d: ColdScareDeps) => Scare | null) | null, time: ReturnType<typeof handTime>, o: { lullAt?: number; catchAt?: number; h?: ReturnType<typeof hooks> } = {}) {
-    const { host, live, sound, swells } = fakeHost();
+    const { host, live, sound, swells, fed } = fakeHost();
     const beats: Record<number, Beat[]> = {};
     if (o.lullAt !== undefined) beats[o.lullAt] = [{ kind: "lull" }];
     beats[o.catchAt ?? 1] = [...(beats[o.catchAt ?? 1] ?? []), { kind: "catch", why: "turned", x: 5, z: 6 }];
@@ -396,8 +401,51 @@ describe("the cold open's side with its scare", () => {
       }
     };
     side.atRest();
-    return { side, frames, heard: s.heard, stamps, h, live, host, sound, swells };
+    return { side, frames, heard: s.heard, stamps, h, live, host, sound, swells, fed };
   }
+
+  it("stands the scare's clock and the sound still while the controls are held before the catch, though a touch player is engaged", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    const time = handTime();
+    const r = realScare(time);
+    const s = sideWith(r.maker, time, { lullAt: 1, catchAt: 100_000 });
+    s.frames(31);
+    s.live.suppressed = true;
+    // The frame that tells it is the last whose time it has, as in a pause.
+    s.frames(1);
+    const left = r.scare()!.endsIn("build")!;
+    expect(left).toBeGreaterThan(2);
+    s.frames(60);
+    expect(r.scare()!.endsIn("build")).toBe(left);
+    expect(s.fed.slice(-60)).toEqual(Array(60).fill(false));
+    s.live.suppressed = false;
+    s.frames(10);
+    expect(r.scare()!.endsIn("build")).toBeLessThan(left);
+    expect(s.fed.at(-1)).toBe(true);
+    s.side.dispose();
+  });
+
+  it("runs the scare's clock to its end from the catch on, which holds the controls itself, and stands it still in a pause", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    const time = handTime();
+    const r = realScare(time);
+    const s = sideWith(r.maker, time);
+    s.frames(2);
+    expect(s.live.suppressed).toBe(true);
+    while (!s.heard.some((b) => b.kind === "sting")) s.frames(1);
+    s.frames(20);
+    const at = r.scare()!.readout().frame!;
+    expect(at).toBeGreaterThan(5);
+    expect(s.fed.at(-1)).toBe(true);
+    s.live.engaged = false;
+    s.frames(60);
+    expect(r.scare()!.readout().frame).toBe(at);
+    expect(s.fed.at(-1)).toBe(false);
+    s.live.engaged = true;
+    s.frames(240);
+    expect(s.h.end).toHaveBeenCalledTimes(1);
+    s.side.dispose();
+  });
 
   it("makes the scare as its session starts, handing it the scene's sounds, its duck and the game's canvas", () => {
     const time = handTime();

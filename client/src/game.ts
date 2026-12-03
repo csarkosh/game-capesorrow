@@ -3,13 +3,13 @@
  * (`sessionGame.ts`): one definition of a game of nothing. Its world is the
  * engine's coast with the town's ground, its rules are walking and the town's
  * buildings are walls, its renderer is the engine's with the town drawn into it
- * (`game/town/townParts.ts`), its sound's bus is the engine's with no voices of
- * a game's, and its own half of a session does nothing at every point the page
+ * (`game/town/townParts.ts`), its sound's bus is the engine's with the game's voices on it, made at Play (`game/playSound.ts`), and its own half of a session does nothing at every point the page
  * calls it but one: before each frame's sync it moves the hour of day (`game/dayClock.ts`). A new game starts from a copy of this and fills in
  * what is its own.
  */
-import { createAmbientAudio, type AmbientAudio } from "@csarkosh/engine/game/ambientAudio";
-import { gameSound, type GameSoundApi } from "./game/sound.js";
+import type { AmbientAudio } from "@csarkosh/engine/game/ambientAudio";
+import { playSound } from "./game/playSound.js";
+import type { GameSoundApi } from "./game/sound.js";
 import type { NoPartsApi } from "@csarkosh/engine/game/lite/noParts";
 import { createLiteRenderer } from "@csarkosh/engine/game/lite/renderer";
 import { registerCommands } from "@csarkosh/engine/game/commands";
@@ -112,6 +112,8 @@ export function walkSide(host: WalkSessionHost, held = false): SessionSide<WalkW
     /** A player on foot is held out of the town's people and thrown back by them (`game/town/playerPush.ts`); one in the car is not. */
     command: (sample, me) => (me === undefined || me.ride.phase !== FOOT ? sample : shapeCommand(sample, playerPush())),
     beforeSync: (_world, state, localId) => {
+      // After a cold open that ended with no card, the session's sound comes on here (`game/playSound.ts`).
+      if (!framed) playSound.framed();
       framed = true;
       rain.step(state.players.get(localId)?.inside);
       if (held) return;
@@ -159,7 +161,8 @@ export const EMPTY_GAME: EmptyGame = {
   /** The game's look in the place of the engine's: no strokes, its own palette, weather and exposure (`look.ts`). */
   look: PORTASHTON_LOOK,
   renderer: walkRenderer(townParts),
-  audio: () => createAmbientAudio(gameSound),
+  // Play's own bus where Play made one (`game/playSound.ts`), else a new one.
+  audio: () => playSound.session(),
   hud: createWalkHud,
   side: (host) => createCapeSide(host, walkSide(host)),
   host: (_level, _seed, clock, o) => createHostSession(WALK, createWalkWorld(o.forest, true), clock, { levelId: o.forest.levelId, hostPeerId: o.hostPeerId }),

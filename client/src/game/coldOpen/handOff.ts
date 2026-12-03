@@ -10,7 +10,8 @@
  * - **`launched`** covers the new session under the card until it is ready.
  * - **The cut to the game** comes once the black's time is up and the session is ready (the black held, silent, until it is): the
  *   session's controls take the mouse (`engage`, which moves the lock from the card to the new canvas), and then, at once, the cover lifts
- *   and the card leaves the page (`cutTo`: the one call a scene put between them would take the place of). No fade.
+ *   and the card leaves the page (`cutTo`: the one call a scene put between them would take the place of). No fade of the picture. The session's own sound, silent
+ *   until then (`sound.hold`), comes on there with no press in the session (`sound.on`, one call).
  * - **A lost lock** (Escape, a refused move, a tab switch) puts "Click to begin" on the card, or on the black after its title is cut. A click
  *   asks for the lock again, inside its gesture, for the card before the cut is due, or straight for the session's controls after it, and
  *   the cut waits for it.
@@ -42,6 +43,16 @@ export type CardMusic = {
   stop(): void;
 };
 
+/** The session's own sound, as the hand-off tells it (`../playSound.ts`). */
+export type SessionSound = {
+  /** The card is up: nothing of the session is heard. */
+  hold(): void;
+  /** The cut: the session is seen, and its sound comes on. The one call a cut makes for it. */
+  on(): void;
+  /** The card is gone, by any road. */
+  free(): void;
+};
+
 export type HandOffDeps = {
   card: TitleCard;
   pointer: PointerHold;
@@ -49,6 +60,8 @@ export type HandOffDeps = {
   ended?: () => void;
   /** The card's music. */
   music?: CardMusic;
+  /** The session's own sound: silent under the card, on at the cut. */
+  sound?: SessionSound;
   /** The film the cover reads; with none, one that does not play, so the covered load runs at full pace. */
   probe?: FilmFramesProbe;
   /** Calls `fn` after `ms`; returns what cancels it. */
@@ -96,11 +109,16 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
     if (pointer.held(card.root)) pointer.release(card.root);
     lift();
     card.remove();
+    deps.sound?.free();
     deps.ended?.();
   };
 
-  /** The cut to the game: the cover lifted and the card gone, at once. */
-  const cutTo = finish;
+  /** The cut to the game: the cover lifted and the card gone, at once, and the session's sound on. */
+  const cutTo = (): void => {
+    if (ended) return;
+    finish();
+    deps.sound?.on();
+  };
 
   /** The session's controls asked for the mouse: the cut if they took it, else the click is asked for. */
   const engage = (h: Launched): void => {
@@ -139,6 +157,7 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
       if (begun || ended) return;
       begun = true;
       card.show();
+      deps.sound?.hold();
       deps.music?.play();
       unsubs.push(
         pointer.onChange(() => {

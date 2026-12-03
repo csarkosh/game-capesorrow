@@ -3,6 +3,9 @@ import { TITLE_CREAM, TITLE_RED } from "./titleColours.js";
 
 export { TITLE_CREAM, TITLE_RED };
 
+/** The warning's amber: a caution sign's, which the title page uses for nothing else. */
+export const WARNING_AMBER = "#e2ac45";
+
 /** The page's stylesheet, exported so a test can read it without a DOM. */
 export const LANDING_STYLE = `
   .landing {
@@ -66,7 +69,24 @@ export const LANDING_STYLE = `
   .landing .panel.home::before { content: ""; flex: 1 1 0; }
   .landing .panel.home::after { content: ""; flex: 3 1 0; }
   /* The controls stand 4rem under the title: 2rem of their own, the panel's 0.75rem gap and Play's 1.25rem. */
+  /* The warning, between the title and Play: the sign in the margin of a small panel with an amber line down its left edge, its words
+     indented beside it. The panel is see-through, so the film shows in it, and the letters carry a shadow so they read over any frame. */
+  .landing .flashing {
+    box-sizing: border-box; width: fit-content; max-width: min(24rem, calc(100% - 2rem)); margin-top: 0.75rem;
+    padding: 0.5rem 0.9rem 0.5rem 0.65rem; display: flex; gap: 0.65rem; align-items: flex-start;
+    background: rgba(12, 15, 17, 0.56); border-left: 3px solid ${WARNING_AMBER};
+    color: rgba(237, 228, 204, 0.9); font-size: 0.75rem; line-height: 1.4; text-align: left;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 8px rgba(0, 0, 0, 0.6);
+  }
+  .landing .flashing .sign { flex: none; color: ${WARNING_AMBER}; font-size: 1.35rem; line-height: 1; }
+  .landing .flashing h2 { margin: 0; font-size: 0.75rem; letter-spacing: 0.12em; text-transform: uppercase; color: ${WARNING_AMBER}; }
+  .landing .flashing p { margin: 0.1rem 0 0; max-width: none; text-align: left; color: inherit; text-wrap: pretty; }
+  .landing .flashing label { display: flex; gap: 0.45rem; align-items: center; margin-top: 0.15rem; min-height: 1.6rem; cursor: pointer; }
+  .landing .flashing input { flex: none; width: 0.9rem; height: 0.9rem; margin: 0; color-scheme: dark; accent-color: ${WARNING_AMBER}; opacity: 0.85; cursor: pointer; }
+  .landing .flashing input:focus-visible { outline: 2px solid #fff; outline-offset: 3px; opacity: 1; }
   .landing .home .controls { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; margin-top: 2rem; }
+  /* Under the warning, which has taken the room between: the controls stand 2rem under it. */
+  .landing .home .flashing + .controls { margin-top: 0; }
   .landing .panel.home { opacity: 1; transform: translateX(0); }
   .landing.show-credits .panel.home, .landing.show-settings .panel.home {
     opacity: 0; transform: translateX(-24px); pointer-events: none;
@@ -290,6 +310,8 @@ export function renderLanding(
     onChooseMode(mode: string): void;
     onCredits(): void;
     onBack(): void;
+    /** The calm version of what flashes was chosen, or not. */
+    onCalmFlashing(on: boolean): void;
   },
   panel: LandingPanel = "home",
 ): LandingHandle {
@@ -314,9 +336,34 @@ export function renderLanding(
   const dynamic = document.createElement("div");
   dynamic.className = "controls";
 
+  // The warning of flashing images, built once: it stands before Play whatever the controls become.
+  const warning = document.createElement("section");
+  warning.className = "flashing";
+  warning.setAttribute("aria-labelledby", "flashing-head");
+  // A shape beside the words: it is not colour alone that says this is a warning.
+  const sign = document.createElement("span");
+  sign.className = "sign";
+  sign.setAttribute("aria-hidden", "true");
+  sign.textContent = "\u26a0\ufe0e";
+  const head = document.createElement("h2");
+  head.id = "flashing-head";
+  const line = document.createElement("p");
+  line.id = "flashing-line";
+  const offer = document.createElement("label");
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.setAttribute("aria-describedby", "flashing-line");
+  box.addEventListener("change", () => handlers.onCalmFlashing(box.checked));
+  const offerText = document.createElement("span");
+  offer.append(box, offerText);
+  const already = document.createElement("p");
+  const said = document.createElement("div");
+  said.append(head, line, offer, already);
+  warning.append(sign, said);
+
   const home = document.createElement("div");
   home.className = "panel home";
-  home.append(title, dynamic);
+  home.append(title, warning, dynamic);
 
   // Built once, up front: the entries come from a build-time import, so there is nothing to wait
   // for, and having the panel already in the DOM is what lets the class toggle animate rather
@@ -406,6 +453,20 @@ export function renderLanding(
   creditsButton.addEventListener("click", () => handlers.onCredits());
 
   function paint(v: LandingView): void {
+    // The warning's nodes stay, as the buttons do, and its words are written only when they change.
+    const say = (el: HTMLElement, text: string): void => {
+      if (el.textContent !== text) el.textContent = text;
+    };
+    say(head, v.flashing.head);
+    say(line, v.flashing.line);
+    const choice = v.flashing.choice;
+    offer.hidden = choice === undefined;
+    offer.style.display = choice === undefined ? "none" : "";
+    say(offerText, choice?.label ?? "");
+    const on = choice?.on === true;
+    if (box.checked !== on) box.checked = on;
+    already.hidden = v.flashing.device === undefined;
+    say(already, v.flashing.device ?? "");
     const parts: Node[] = [];
 
     if (v.play !== undefined) {
@@ -430,8 +491,7 @@ export function renderLanding(
     replayRow.hidden = !offered;
     replayRow.style.display = offered ? "contents" : "none";
     if (v.replay !== undefined && replayButton.textContent !== v.replay.label) replayButton.textContent = v.replay.label;
-    const line = v.replay?.line ?? "";
-    if (replayLine.textContent !== line) replayLine.textContent = line;
+    say(replayLine, v.replay?.line ?? "");
   }
 
   paint(view);

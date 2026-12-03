@@ -5,7 +5,7 @@
  * renderer's part draws (`creatureParts.ts`); the beats it brings handed to the scene's listeners (`coldCues.ts`: the motif's cues, and
  * the rest of the scene's sound as it is added); and the catch when the director calls it (`coldCatch.ts`).
  *
- * - **Time** is the director's own: it counts only frames played (the controls engaged and the player standing), each at most
+ * - **Time** is the director's own: it counts only frames played (the controls engaged and not held by anything but the catch, and the player standing), each at most
  *   `FRAME_MAX` (a stall, a shader's compile or a render, is not a second played).
  * - **The scene's sound** (`coldSound.ts`, worn by the cold open's bus, `coldBus.ts`) is started at the first frame, and the bus unlocked then by the
  *   side itself: the Play click that took the mouse came before the session's bus was made, and the engine unlocks it only at a click in
@@ -38,7 +38,8 @@ import { COLD_DEBUG_DEV_ONLY } from "../words.js";
 import { resetHand } from "../hand/handSwitch.js";
 import { resetWatch } from "../hand/watchSeen.js";
 import type { GameSoundApi } from "../sound.js";
-import { createCatch, prefersReducedMotion } from "./coldCatch.js";
+import { flashChoice } from "../flashing.js";
+import { createCatch } from "./coldCatch.js";
 import { coldDebug, installColdDebug, type ColdSeenLook, type ColdSoundEntry } from "./coldDebug.js";
 import type { ColdBeat, ColdBeatListener } from "./coldCues.js";
 import type { ColdPageAudio } from "./coldPageAudio.js";
@@ -179,7 +180,7 @@ export function createColdOpenSide(
   };
   const caught = createCatch({
     markSeen: () => hooks.catchBegun(),
-    reducedMotion: prefersReducedMotion,
+    reducedMotion: flashChoice.calm,
     hold: () => host.input.setSuppressed(true),
     dark: () => host.hud.setDark(true),
     finish: scare === null ? null : catchFinish(scare),
@@ -197,6 +198,11 @@ export function createColdOpenSide(
       hooks.end();
     },
   });
+  /**
+   * Whether the scene is played now: the player has the controls, and nothing holds them. A touch player is engaged from the session's first
+   * frame, so under the loading cover only the hold (`suppressed`) says it is not play yet. From the catch on the hold is the scene's own.
+   */
+  const played = (): boolean => host.input.engaged && (caught.begun || !host.input.suppressed);
   /** The detective's things put away: the hand and the watch down, and nothing of theirs on the HUD. */
   const bare = (): void => {
     resetHand();
@@ -285,7 +291,7 @@ export function createColdOpenSide(
       // the host plays again (the card goes up over a screen the host has left); a peer in the session, which is the session's own record of
       // the players (not the lobby alone); or `PARTY_WAIT_MS` after the party was first seen. The last two end it with no card and no black,
       // under the pause screen the host is looking at: the detective's session's own opening covers its load.
-      if (host.input.engaged) return endFor(true);
+      if (played()) return endFor(true);
       if (state.players.size > 1) return endFor(false);
       partyWait ??= later(PARTY_WAIT_MS, () => endFor(false));
     },
@@ -298,7 +304,7 @@ export function createColdOpenSide(
         const view = cameraView(host.renderer, host.canvas);
         player = { x: self.pos.x, y: self.pos.y, z: self.pos.z, yaw: self.yaw };
         eye = view.eye;
-        const beats = director.step({ dt: frameDt, playing: host.input.engaged, x: self.pos.x, z: self.pos.z, yaw: self.yaw, view });
+        const beats = director.step({ dt: frameDt, playing: played(), x: self.pos.x, z: self.pos.z, yaw: self.yaw, view });
         for (const beat of beats) {
           if (beat.kind === "lull") {
             scare?.anchor("lull");
@@ -316,7 +322,7 @@ export function createColdOpenSide(
       }
       if (sound !== null) {
         feed.dt = frameDt;
-        feed.playing = host.input.engaged && self !== undefined && !left;
+        feed.playing = played() && self !== undefined && !left;
         if (self !== undefined) {
           feed.x = self.pos.x;
           feed.z = self.pos.z;
@@ -328,7 +334,7 @@ export function createColdOpenSide(
       frameDt = 0;
       host.hud.setDark(caught.dark);
       // The scare's frame: its clock stands still while the scene is paused.
-      scare?.step(host.input.engaged);
+      scare?.step(played());
     },
     // From the catch on, the frame is the scene's: no renderer is swapped under it.
     holdsFrame: () => caught.begun || base.holdsFrame(),

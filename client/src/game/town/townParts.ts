@@ -31,7 +31,7 @@ import { packSurface } from "./surfacePack.js";
 import type { RenderGame, RenderHost, RenderPlayer, RenderSide, RenderState } from "@csarkosh/engine/game/lite/renderGame";
 import type { ViewFrustumPlane } from "@csarkosh/engine/game/lite/cameraPose";
 import { PROP_ROUGHNESS } from "@csarkosh/engine/game/propBoxes";
-import type { Slices } from "@csarkosh/engine/game/syncJobs";
+import { SLICE_READ_UNITS, sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { WET_CAP } from "@csarkosh/engine/game/wetSurface";
 import { townStart } from "../../sim/town/start.js";
 import { createHighwayStream, type HighwayStream } from "./highwayParts.js";
@@ -88,7 +88,7 @@ import { MARKS_MOST, markMatrices, newStruck, rockOf, shoveMove, stepStruck, str
 import { createDamageParts, type DamageParts } from "./damageParts.js";
 import type { CarPose } from "../car/carPose.js";
 import type { Vehicle } from "../../sim/town/types.js";
-import { knockablesFor } from "../../sim/town/knockables.js";
+import { drawnKnockablesFor } from "./knockedDrawn.js";
 import { MAX_LAMPS, emptyLampList, fillLamps, type Lamp } from "./lampLight.js";
 import { lampSites } from "./props/lamps.js";
 import type { GameLook } from "@csarkosh/engine/game/gameLook";
@@ -160,9 +160,6 @@ const LAMP_EYE_STEP = 0.25;
 /** The lamps the low tier is lit by (a loop of twelve in each fragment, not twenty-four). */
 const LOW_LAMPS = 12;
 
-/** How long a slice of the walkers' making runs before the frame is given back (milliseconds). */
-const WALK_SLICE_MS = 4;
-
 /** Takes out of `list`, in place and keeping its order, each stand-in whose model `ready` says is made, and hands it to `drop` once. A stand-in of a model that is not ready (its file still loading, or failed) stays. */
 export function retireStandIns<T extends { model?: string }>(list: T[], ready: (model: string) => boolean, drop: (m: T) => void): void {
   let kept = -1;
@@ -213,6 +210,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   // The meshes whose arrays the GPU has not yet all taken (`leanMesh.ts`).
   const leaner = createLeaner();
   const owner = {};
+  const walkOwner = {};
   let disposed = false;
   let building = false;
   let left = 0;
@@ -297,7 +295,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   let townHidden = false;
   // The people standing in the open shops (`peopleParts.ts`): loaded with the vehicles, once the town is made, and drawn when near.
   let people: PeopleParts | null = null;
-  // The people who walk are made a few milliseconds at a time once the town stands, and shown when they are done (`walkerJob`).
+  // The people who walk are made a slice at a time, the scheduler's idle work (`planWalks`), and shown when they are done.
   let walkerList: readonly Walker[] | null = null;
   // The doors the walkers open (`openDoors.ts`), made with the walkers, and whether any was written moving last frame.
   let doors: DoorBook | null = null;
@@ -339,7 +337,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
     }
     const ground = drawnGround;
     const solids = struckSolids(worldSeed);
-    stepKnocked(knocked, knockablesFor(worldSeed), knockCars, dt, (k) => ground(k.x, k.z));
+    stepKnocked(knocked, drawnKnockablesFor(worldSeed), knockCars, dt, (k) => ground(k.x, k.z));
     stepStruck(struck, solids, knockCars, dt);
     // A parked vehicle that is a model is moved by its own matrix; one that is part of the town's batches, and a dumpster, by the vertex stage.
     movedNow.length = 0;
@@ -752,25 +750,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         people.setNudge((key, yaw, out) => nudgeOf(react, key, yaw, out));
         people.setShield((key) => shieldOf(dazzle, key));
         people.setCover((key) => coverOf(horn, key));
-        {
-          const job = walkerJob(plan, ground.anchor);
-          const slice = (): void => {
-            if (disposed) return;
-            const until = performance.now() + WALK_SLICE_MS;
-            while (performance.now() < until) {
-              const step = job.next();
-              if (step.done === true) {
-                walkerList = step.value;
-                doors = low ? null : doorsFor(plan, ground.anchor, walkerList);
-                return;
-              }
-            }
-            setTimeout(slice, 0);
-          };
-          setTimeout(slice, 0);
-        }
       }
-
       // The paint surface and its pixels are this function's alone: they are let go when it returns.
       function* paintAtlas(texture: NonNullable<typeof atlasTexture>): Slices {
         const surface = createPaintSurface(atlas.width, atlas.fittedHeight);
@@ -851,6 +831,24 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
 
       building = true;
       host.jobs.begin(owner, build(), false, "town");
+
+      // The walkers' trips, as the scheduler's idle work: what is left of a frame's share when no job that cannot wait is pending. Not a timer's: a timer's slices
+      // come on top of that share, a few in a frame. Nor a patient job: those run in the order they were begun, so the vehicles' and the car's models, begun
+      // after it, would wait until the last trip is planned.
+      function* planWalks(): Slices {
+        const job = walkerJob(plan, ground.anchor);
+        for (;;) {
+          const step = job.next();
+          if (step.done === true) {
+            yield;
+            walkerList = step.value;
+            doors = low ? null : doorsFor(plan, ground.anchor, walkerList);
+            return;
+          }
+          if (sliceDue(SLICE_READ_UNITS)) yield;
+        }
+      }
+      if (people !== null) host.jobs.idle(walkOwner, planWalks());
     },
 
     begin(state, localId, alpha, dt) {
@@ -1130,6 +1128,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       townHidden = false;
       lamps = [];
       host.jobs.cancel(owner);
+      host.jobs.idle(walkOwner, null);
       for (const m of made) {
         if (isRainCover(m.layer)) hardCover?.remove(m.mesh);
         if (standing !== null) removeFromScene(standing, m.mesh);

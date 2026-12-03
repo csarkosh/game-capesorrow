@@ -52,6 +52,8 @@ export type ColdOpenDeps<G> = {
   skip?(): boolean;
   /** The card and its opening, made at the scene's end; it calls `ended` once, as it ends by any road. */
   handOff(ended: () => void): HandOffOpening;
+  /** The scene ends with no card (`endBare`): the session to come is to be heard with no press in it. */
+  bare?(): void;
   /** The scene's bare screen (`coldChrome.ts`): the sound and pause buttons hidden on a mouse, for the session and its card. */
   chrome: ColdChrome;
   /** The game's address rendered again, as the router does it: the shell lets the session go and launches the next. */
@@ -63,8 +65,8 @@ export type ColdOpenDeps<G> = {
 export type ColdOpen<G> = {
   /** The game the shell's next launch is of. */
   game(): G;
-  /** Play was pressed. */
-  played(): void;
+  /** Play was pressed: whether it starts the cold open, known inside the click (the page makes Play's sound for every other Play). */
+  played(): boolean;
   /** The page went back to the title page (or turned the visitor away): a scene not ended plays again at the next Play. */
   left(): void;
   /** The opening of the session the scene's end started, once; null at any other launch. */
@@ -136,6 +138,7 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
     ending = true;
     due = false;
     letGo();
+    deps.bare?.();
     restart();
   };
 
@@ -182,6 +185,7 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
       // `coldskip` wins over the Settings row's queued replay (the row's clear of the flag, and `asked`, stand: the next Play without the
       // switch plays the opening), and does not touch `coldopen` typed in a session, which is `replay`.
       due = !deps.party() && !deps.flag.seen() && deps.skip?.() !== true;
+      return due;
     },
     left() {
       due = false;

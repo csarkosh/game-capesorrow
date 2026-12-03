@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MOTIF_PLAYED } from "../../src/game/coldOpen/coldCues.js";
 import { COLD_RENDERS, createRenderQueue, renderName, type ColdRender } from "../../src/game/coldOpen/coldQueue.js";
 import { COLD_JOBS } from "../../src/game/coldOpen/coldSound.js";
@@ -95,5 +95,38 @@ describe("the scene's render queue: the scare's sounds", () => {
     expect(frames).toEqual(["motif:catch", "card", "card", "card", "card", null, null]);
     expect(slices).toBe(4);
     expect(queue.done()).toBe(true);
+  });
+
+  it("drops a job that throws, whole or at a slice, and goes on: it is not run again", () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const ran: string[] = [];
+      const list: ColdRender[] = [{ kind: "scene", job: "echo" }, { kind: "motif", variant: "omen" }, { kind: "card" }, { kind: "scene", job: "hit" }];
+      const queue = createRenderQueue(
+        {
+          ready: () => true,
+          run: (r) => {
+            ran.push(renderName(r));
+            if (r.kind === "motif" || (r.kind === "card" && ran.filter((n) => n === "card").length === 2)) throw new Error("no samples");
+            return r.kind === "card" ? "again" : true;
+          },
+        },
+        list,
+      );
+      let threw = 0;
+      for (let i = 0; i < 8; i++) {
+        try {
+          queue.step();
+        } catch {
+          threw++;
+        }
+      }
+      expect(threw).toBe(0);
+      expect(ran).toEqual(["scene:echo", "motif:omen", "card", "card", "scene:hit"]);
+      expect(queue.done()).toBe(true);
+      expect(warned).toHaveBeenCalledTimes(2);
+    } finally {
+      warned.mockRestore();
+    }
   });
 });

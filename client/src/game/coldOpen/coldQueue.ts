@@ -12,7 +12,8 @@
  * scene's own sounds are some tens of milliseconds each (the creaks, the breaths, the swell's four-second drone and the roar the
  * dearest); a motif's variant is some hundreds (12 to 17 s of stereo through a long reverb).
  *
- * A job runs only once the bus is unlocked; one with nothing to do (done, or a sound the bus does not wear) costs no frame.
+ * A job runs only once the bus is unlocked; one with nothing to do (done, or a sound the bus does not wear) costs no frame. One that throws is dropped:
+ * its sound is then silent, and the rest go on.
  */
 import type { MotifVariant } from "./motif.js";
 import type { ColdJob } from "./coldSound.js";
@@ -86,7 +87,14 @@ export function createRenderQueue(runner: RenderRunner, list: readonly ColdRende
       if (at >= list.length || !runner.ready()) return null;
       while (at < list.length) {
         const r = list[at] as ColdRender;
-        const did = runner.run(r);
+        let did: boolean | "again";
+        try {
+          did = runner.run(r);
+        } catch (error) {
+          // Its sound is silent, as one not rendered is; run again it would throw again, every frame.
+          console.warn(`The opening's ${renderName(r)} could not be rendered.`, error);
+          did = true;
+        }
         if (did !== "again") at++;
         if (did !== false) return r;
       }

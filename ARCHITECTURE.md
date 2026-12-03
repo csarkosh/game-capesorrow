@@ -232,6 +232,8 @@ They are not a matched set. Each walker's **speed** is their own (`speedOf`: bel
 
 The path is made through a small net (`walkNet`): a node at each curb ramp of a corner (the one the people who wait at corners stand on, or, where a corner has none, the end of the sidewalk beside it), a sidewalk edge from a corner to the next along one side of a street, a crossing edge straight across a street from the corner on one side of a leg to the corner on the other, and a short link round a corner that has no ramp. A trip is the shortest way through it from the foot of one door to the foot of the other. Along a sidewalk a walker keeps to a lane 0.35 m to the right of the middle, moved sideways by a search (`lateral`) where a pole, a bin, a bench or a person who stands is in the way, and the trip is dropped where there is no way round. Where a sidewalk was never poured they walk the strip of the right of way beside it. The polyline's corners are turned over about a metre and a half of path, and it begins 0.4 m inside the door's plane at the door's middle and ends the same way: a walker comes out through the door's leaf and goes in through it, and the doors do not open. At every instant a walker is clear of every building (0.3 m) and every prop's box (0.45 m), 0.15 m from the post of a junction's sign (`WALK_POST`: a thin post, passed by a shoulder's width), 0.6 m from every stander there at that hour and 0.65 m from every other walker but their partner; a trip that cannot keep that is moved in time by its hashes or dropped. The height is the ground's under them, averaged over 0.4 m of path each way, so that nobody drops 15 cm the moment they step off a curb with no ramp. Anyone outside who is moved off their place (knocked back or down, fled, or held where they stand, angry, while their trip's place goes on up the street and in at a door) stands on the ground where they now are (`groundMoved` in `peopleParts.ts`: the same mean, along the way they were moved, coming in over the first 0.4 m), and not at the height of the place they left, which on a street that climbs is chest deep in the pavement or in the air; what they say is over their head there. **A walker the player has stopped has a clock of their own** (`walkerTime.ts`, the screen's own as the reactions are): where a walker is is a function of the hour, so a trip went on without one who was knocked down, made angry or dazzled, the place their schedule had moved up the street while they stood, and at its door they were gone in front of the player. Now the hour a walker is placed and drawn at stands still from the frame anything holds them off their path (moved, down, angry, a torch in their face, on their way back to it) and runs again, late by as long as that was, the frame nothing does: they stand where they were stopped (drawn standing, `STILL_CLIPS`, while they are held and not being moved, and not walking on the spot), walk on from there when they are let go, and go in at their door late, where the door, which opens by the day's clock, is shut and they are gone at its threshold. The lateness is forgotten with the trip. A walker holds nothing.
 
+**What making them costs.** The trips are planned on the page's thread, as idle work of the engine's scheduler (`planWalks`, `townParts.ts`): it has what the jobs leave of a frame's share, the vehicles' and the car's models among them (a patient job ahead of those would hold them back until the last trip was planned), and each step of `walkerJob` makes one path at most. The work is counted (`WALK_WORK`) and held to bounds by a test on three worlds. Three things keep it small and change no walk: two walkers as far apart as they are cannot meet for some seconds, so `collide` and the two checks like it skip the moments before then (`apartFor`); a door no path has ever come through is given up after `DOOR_TRIES` (24) that failed at it, though it is still drawn as an end so that the other draws stay as they were (in 60 worlds every door that works let its first path through, and about half the worlds have a door that never does: a forecourt deeper than a walk's lead may be, or a thing in front of it); and a route that crosses no roadway is made once, not three times over.
+
 They are drawn as bodies of the same six models playing `walk` (`peopleParts.ts`), after the standers in each model's matrices: their matrices are written every frame they are shown, and their clip floats once, when the set shown changes, at the rate that makes the file's stride (`walk` in `people.json`: the seconds of a cycle and the metres of a stride at the model's own size) agree with the walker's speed. A walker is shown from leaving the door to arriving at the other, within the same reach as the standers, and the no-pop rule does not hold them at either end. Their soft dark on the ground (`peopleShade.ts`) is written every frame with their matrices, under one key for all the walkers, at the walker's place and heading with a standing person's size and strength, and taken away the frame the last of them is not shown; the parked cars are no part of this, and what a walker does about the car that is driven is below ("How people answer the player").
 
 #### Who is with whom
@@ -738,7 +740,7 @@ still a pure function of the world's seed and the car, the same on the host, in 
 replay, and nothing was added to the wire. What it does not keep is whether the thing still stands: a car that comes
 back over what it knocked down is slowed again.
 
-**Fences.** A fence's panel is a knockable of kind `fence` (`fencePanels` in `knockables.ts`: one for each panel of the mesh's own division of a run, 2.4 m, 3 m for wire). At `FENCE_BREAK` (7 m/s) or more over the ground, or while one of the car's circles already stands in a panel, the car goes through: `breaking` in `settleCircle` (`sim/car/body.ts`) skips `constrainFences` and the car is slowed by a quarter of its speed and 1.2 m/s on the tick its body first touches the panel. Under that speed and outside a panel the panel is a wall (`constrainFences`, `insideFences` in `sim/town/propSolid.ts`). The rule keeps nothing: whether a panel stands is not in the world, so a car that comes back over a felled panel's line at speed is slowed again, and a slow car meets a wall there. The panel is drawn falling across its own line, away from the car, and lies 45 s (`LIE_SECONDS`, `knocked.ts`) before it stands again. The dark at a fence's foot is not laid over and stays where a felled panel stood. A person on foot is held by a fence, felled or not. Tagged vertices that stand outside their panel's box (the top of a leaning board fence, a wire's ends, a gate) stay standing when the panel falls.
+**Fences.** A fence's panel is a knockable of kind `fence` (`fencePanels` in `knockables.ts`: one for each panel of the mesh's own division of a run, 2.4 m, 3 m for wire). At `FENCE_BREAK` (7 m/s) or more over the ground, or while one of the car's circles already stands in a panel, the car goes through: `breaking` in `settleCircle` (`sim/car/body.ts`) skips `constrainFences` and the car is slowed by a quarter of its speed and 1.2 m/s on the tick its body first touches the panel. Under that speed and outside a panel the panel is a wall (`constrainFences`, `insideFences` in `sim/town/propSolid.ts`). The rule keeps nothing: whether a panel stands is not in the world, so a car that comes back over a felled panel's line at speed is slowed again, and a slow car meets a wall there. The panel is drawn falling across its own line, away from the car, and lies 45 s (`LIE_SECONDS`, `knocked.ts`) before it stands again. The dark at a fence's foot is a sheet of its own and is not laid over; the fragment stage takes it away under a panel as the panel falls and gives it back as it stands (`fenceFadeCode` in `townMaterial.ts`, in the fence ribbon's own arm: the moved things' uniforms are read there too, a panel's move marked in `knockD<i>.z`, and only while something is moved). A person on foot is held by a fence, felled or not. A panel's box is as wide as what is drawn for it (`panelFits` in `props/fenceGeometry.ts`: a board panel that leans or is down, a post that leans, a wire fence's post leaning along the run), so all of it falls together; where a leaning board panel meets another fence at a corner, the corner's pieces that stand in its wider box go with it. A gate has no knockable and stops no car: the screen keeps its own list (`knockedDrawn.ts`: the simulation's knockables, then the leaves of the gates that are drawn, `props/fenceGates.ts`), and a car's body that touches a leaf lays it down as a panel is, its two posts left standing.
 
 That the thing lies down is the drawing's (`game/town/knocked.ts`), worked out each frame on each screen from the cars
 as they are drawn: a thing a moving car's body touches goes down away from the car (along its velocity, turned outward
@@ -966,6 +968,18 @@ sideways), a thud when a car's speed over the ground falls hard in one tick, and
 player gets in or out, all synthesised, on the bus the page's mute, hush and muffle already reach. The nearest car
 within 80 m that has a driver or is moving is the one heard; a car with nobody at the wheel has tyres and no engine.
 
+**When it starts** (`game/playSound.ts`). A browser lets sound start only from a person's action, and the engine unlocks a
+session's bus at the first pointer press after the session is made, which is after Play's own press. So the page makes the
+session's bus inside Play's press, under the page's mute and the look's weather, and the session Play starts takes it: the
+wind and the rain are heard from the click, through the load. That bus comes in from silence over `FADE_IN_S` (2.4 s) on
+the scene's gain, which leaves the master to the volume and the mute. A context the browser stops (a phone's call, another
+app) is asked to run again at every press, key and touch and at the tab's return, and fades in again. A Play that starts the
+cold open makes none: that session has its own bus and unlocks it itself ("The cold open"). The detective's session after the
+scene, which no Play started, has a new bus that comes on by itself, since a keyboard player may never press a pointer in it:
+silent under the title card, even where a press unlocks it (`hold`), then unlocked and faded in as Play's is at the card's cut
+(`on`, the one call `handOff.ts`'s `cutTo` makes for it); where the scene ended for a party with no card, at that session's
+first frame. Any other session no Play started is the engine's, locked until a pointer press.
+
 ### The gauges and the units
 
 While the local player drives, a panel stands at the foot of the screen (`gauges.ts` places it and points its needles,
@@ -990,7 +1004,7 @@ H sounds the horn while it is held (`game/car/hornKey.ts`: read from the keyboar
 
 The sound (`carSound.ts`) is two sawtooth notes at 420 and 525 Hz through one low-pass at 2,200 Hz, silent until a horn sounds and peaking at `HORN_PEAK` (0.22) of full scale. The nearest honking car within earshot is the one heard (`side.ts`), by its distance, so a joined player's horn is heard by the others from the car's flags byte.
 
-The town's people hear it (`game/town/peopleHorn.ts`, the screen's own, from the cars as drawn). Everyone outside in the street within `HORN_HEARD` (28 m) of a honking car, and within `HORN_LEVEL` of its level, stops and looks at it while it sounds and for `HORN_LOOK` (2.2 s) after; one who stands turns to face it, one who walks is held where they stand and walks home to their path afterwards. One within `HORN_NEAR` (9 m) of the car's nose, ahead of it, in a cone of 35 degrees about its heading (`HORN_CONE`) raises a hand to the ear: the models have no clip of covering the ears, so the `call` clip is mixed over their own through `setCover` in `peopleParts.ts`, easing in and out and held a little after the horn stops. That person is also angered once, at the horn's start, with a line of `HONKED` (`peopleWords.ts`), not again within `HORN_AGAIN` (6 s) and not while already angry. The limits: a raised hand is the one clip; those who are with the angry person only look; a person who arrives in the cone while the horn is already sounding is not angered; one who is diving, falling, running, scared, in the water, seated or in a room is left alone; and nothing here sets a dive, so no one is frightened.
+The town's people hear it (`game/town/peopleHorn.ts`, the screen's own, from the cars as drawn). Everyone outside in the street within `HORN_HEARD` (28 m) of a honking car, and within `HORN_LEVEL` of its level, stops and looks at it while it sounds and for `HORN_LOOK` (2.2 s) after; one who stands turns to face it, one who walks is held where they stand and walks home to their path afterwards. One within `HORN_NEAR` (9 m) of the car's nose, ahead of it, in a cone of 35 degrees about its heading (`HORN_CONE`) raises a hand to the ear: the models have no clip of covering the ears, so the `call` clip is mixed over their own through `setCover` in `peopleParts.ts`, easing in and out and held a little after the horn stops. That person is also angered, whenever they are in front of a horn that sounds and not only at its start, with a line of `HONKED` (`peopleWords.ts`): not again within `HORN_AGAIN` (6 s) and not while already angry, so a blast held on them angers them once. Whoever they are with is angry too, as the temper makes a friend angry for its own causes (`angerOthers` in `peopleTemper.ts`). The limits: a raised hand is the one clip; one who is diving, falling, running, scared, in the water, seated or in a room is left alone; and nothing here sets a dive, so no one is frightened.
 
 ### The touch driver's buttons
 
@@ -1320,6 +1334,14 @@ or loop and no downloads, join box or update banner, since there is no desktop a
   the Settings and Credits panels. Settings and Credits are the engine's screens (`renderSettings`, `renderCredits`).
 - The panels have addresses, `/settings` and `/credits`, which the shell routes: `showPanel` slides the page to the panel,
   so the browser's Back closes it.
+- Between the title and Play, on every visit, stands the warning of flashing images and sudden sounds, small, an amber triangle beside its words in a see-through panel with an amber line down its left, with a checkbox
+  for the calm version (or, where the device asks for reduced motion, a line saying it already has it). `flashing.ts` keeps
+  the choice; anything that flashes asks its `calm` first.
+- `filmTurn.ts` turns the footage: from level to 30 degrees counter-clockwise over 40 s, eased at both ends, then held.
+  It begins with the title page, on the film and its still, and the opening's layers go on with it from the same start, so
+  Play and the load never move the picture; the film's loop comes round under it. The picture is scaled by what the
+  window's shape needs at each angle, so no corner is ever empty. It is a transform animation, the compositor's own; the
+  title, the buttons and the readout do not turn; under reduced motion nothing does.
 - `credits.ts` merges the repository's `CREDITS.md` (no entry yet) with the engine's `ENGINE_CREDITS`, in the order of the
   ids, then the engine's display pass.
 
@@ -1452,7 +1474,8 @@ the same town. The code is `client/src/game/coldOpen/`.
   The scene walks as play does: W walks at the engine's 5.25 m/s and Shift sprints at 7.
 - **The director** (`director.ts`), pure logic stepped by the side once a frame after the sync, with the player and the eye
   as the camera has it (`cameraView`: the renderer's `project` on the canvas), and told where home's light is. Time is
-  played time (the controls engaged), at most a tenth of a second a frame.
+  played time (the controls engaged, and not held by the loading cover, a menu or the console's bar), at most a tenth of a
+  second a frame. A touch player is engaged from the first frame, so there it is the cover's hold that keeps the clock still.
   - **The beats** (for play's walk, 5.25 m/s): the omen at 0:15; the first appearance ten seconds on, at 0:25. Once it
     has been seen and then unseen for 1.5 s it is gone: it leaves the stage at once, whether or not the next can be placed,
     so the second look finds nothing. The next appearance comes at the next rung (110, 80, 60, 45, 32 m, never under 30 m)
@@ -1658,9 +1681,10 @@ the same town. The code is `client/src/game/coldOpen/`.
   (`afterEnd`: it stands still in a pause and runs through a stall), so the scene's end, the title card's beat, comes as the
   blast's fade over the black ends on the audio clock (within a frame), and whatever of the finish's sound is left is cut
   there at once; with no scare (the clip does not ship, or the page cannot draw it) it ends the scene 1.6 s after the sting. From the catch on the side holds the frame, so no renderer is swapped
-  under it. **Reduced motion:** the browser's `(prefers-reduced-motion: reduce)` (`prefersReducedMotion`) is read by the
-  catch as it begins (its `reducedMotion` field) and by the scare as its first section starts (the lull), which then plays
-  its calm variant.
+  under it. **Calm:** `flashChoice.calm()` (`game/flashing.ts`), true where the browser says `(prefers-reduced-motion: reduce)`
+  (`prefersReducedMotion`) or the player ticked the title page's checkbox, is read by the catch as it begins (its
+  `reducedMotion` field) and by the scare as its first section starts (the lull, or the catch), which then plays its calm
+  variant. The scene's sound goes by the scare's one reading (`scare.calm`), so picture and sound never differ.
 - **The hand-off** (`handOff.ts`, `titleCard.ts`). The scene's end puts up a title card over black in the document's body:
   the title in the title page's type, up at once at full on the scene's end with its music, and "Click to begin" when the
   pointer's lock was lost. The card is a fixed length: its title is cut to black `CARD_MS` (6.3 s) after its first frame,
@@ -1745,7 +1769,7 @@ first use.
   `turn`, the pattern's own frame count: `pattern.ts`, below), drawn alone over black; `sound` (a name and a level, or a list of up to four, played in
   order); `duck` (the scene's own sound held at a share for the frame); and `gain` (a name and a level: a gain of the
   scene's own held at that level from the frame, and set to nothing on the next frame without one). The last cue of a section may be `held`: its state stays from its frame, which is the
-  section's end. Every score has a `calm` variant for reduced motion. It is validated once (`checkScore`; `makeScore`
+  section's end. Every score has a `calm` variant, for reduced motion or the player's choice of it. It is validated once (`checkScore`; `makeScore`
   refuses the whole of it) and resolved to a table: for each section a look for each frame, a run of the same state one
   look (a torn, static or patterned frame its own).
 - **The player** (`player.ts`) starts a section when its anchor's event comes, or ahead of it where the scene expects
@@ -1849,7 +1873,7 @@ the score in use (`coldScore.ts`) and the scene's sounds, gain and duck. Play's 
   like a picture tube); and black held from frame 57. The held black and the end, and the title card after it, are timed
   from there: the end 1.6 s after it, 3.5 s after the sting, bounded where frames stop at its end and half a second of play.
   The pattern is more rapid full-frame flicker, and is never in the calm variant.
-- **Calm** (reduced motion): no build, no static, no pattern, no tear, no warning: one still of the clip on black for half a
+- **Calm** (reduced motion, or the title page's choice): no build, no static, no pattern, no tear, no warning: one still of the clip on black for half a
   second on the sting, then black, and the end 1.6 s after that.
 - **The game's picture** is read (through its stream) from the lull, for the build's torn frames, until the build's last
   torn frame has passed (its end, 3.6 s into the lull, or the sting where that comes first; the finish has no torn frame),
@@ -2039,7 +2063,7 @@ pattern and faded over the black, and the card's music) to the ending's own meas
   through the same shaper at its own level, whole after it: -2.39 dBFS peak, -1.70 with the silenced scene (-1.81 at 44.1
   kHz; straight to the master it was over -1). The master has no limiter (the engine's limiter, -3 dBFS at 20 to 1, is on
   the world's bus alone), so this is held by the silence and the shaper.
-- **Calm** (reduced motion): no swell, crackle or bright swell; the silence, then on the sting (whose beat says `calm`) the
+- **Calm** (reduced motion, or the title page's choice): no swell, crackle or bright swell; the silence, then on the sting (whose beat says `calm`) the
   hit, the crack and the roar through the shaper and `calmDrop` (6 dB) less after it, held for the still's half second,
   the roar then taken out over the join and the blast's fade in over it for the 1.6 s of black, 6 dB less; no air, no shriek
   and no held stretch.
