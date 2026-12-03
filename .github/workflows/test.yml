@@ -124,8 +124,9 @@ jobs:
     runs-on: ubuntu-latest
     # The suite took about 14 minutes on a usual runner and has taken 20 on a slow one, where a limit of 20 cancelled it with
     # nothing failed. With the estuary's towns (about 460 buildings in the played one, 41 of them planned by most tests) it takes
-    # about 45: 30 cancelled it with 38 of 189 files unfinished. This is the job's clock only: no test's own time limit is changed.
-    timeout-minutes: 60
+    # about 45: 30 cancelled it with 38 of 189 files unfinished. After main's later tests it took 52 minutes on one runner and more than 60 on the next, where 60
+    # cancelled it with 23 of 232 files unfinished and nothing else failed. This is the job's clock only: no test's own time limit is changed.
+    timeout-minutes: 75
     env:
       # Every test time limit, and vitest's defaults, times three: the engine's time-limit helper
       # (`@csarkosh/engine/vite/timeLimit`, read by client/vite.config.ts) multiplies each by this.
