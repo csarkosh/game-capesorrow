@@ -244,6 +244,59 @@ describe("the sound of a session that is seen with no press in it", () => {
     expect(faded(contexts[0]!).length).toBe(0);
   });
 
+  it("stays silent until the last of those that hold it lets go, whoever asks for it to be on before that", () => {
+    const { sound, contexts } = setUp();
+    const scene = {};
+    sound.hold();
+    sound.session();
+    sound.hold(scene);
+    expect([sound.holding(), sound.holding(scene), sound.holding({})]).toEqual([true, true, false]);
+    // The card goes and its cut asks for the sound: the scene still holds it.
+    sound.free();
+    sound.on();
+    expect(contexts.length).toBe(0);
+    expect([sound.holding(), sound.holding(scene), sound.running()]).toEqual([false, true, false]);
+    sound.on(scene);
+    expect(contexts.length).toBe(1);
+    expect(faded(contexts[0]!).length).toBe(1);
+    expect(sound.running()).toBe(true);
+    contexts[0]!.set("interrupted");
+    expect(sound.running()).toBe(false);
+  });
+
+  it("is the card's cut that opens it where the scene let go first", () => {
+    const { sound, contexts } = setUp();
+    const scene = {};
+    sound.hold();
+    sound.session();
+    sound.hold(scene);
+    sound.on(scene);
+    expect(contexts.length).toBe(0);
+    sound.free();
+    expect(contexts.length).toBe(0);
+    sound.on();
+    expect(contexts.length).toBe(1);
+  });
+
+  it("keeps a bus a press unlocked under two holds silent until both are gone, and one freed by its owner locked if it was", () => {
+    const { sound, contexts } = setUp();
+    const scene = {};
+    sound.hold();
+    sound.hold(scene);
+    const bus = sound.session();
+    bus.unlock();
+    const c = contexts[0]!;
+    sound.free();
+    expect(faded(c).length).toBe(0);
+    sound.free(scene);
+    expect(faded(c).length).toBe(1);
+    const again = setUp();
+    again.sound.hold(scene);
+    again.sound.session();
+    again.sound.free(scene);
+    expect(again.contexts.length).toBe(0);
+  });
+
   it("makes nothing where the session has gone, or none has a bus", () => {
     const { sound, contexts } = setUp();
     sound.on();

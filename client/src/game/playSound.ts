@@ -16,6 +16,8 @@
  * - **The detective's session after the cold open** comes on by itself, since a player who walks by keyboard may never press a pointer in
  *   it: silent under the title card (`hold`), unlocked and faded in at the card's cut (`on`, the one call the cut makes), or at its first
  *   frame where the scene ended with no card (`onAtFirstFrame`). Where the browser holds its context, the next key, click or touch runs it.
+ * - **A scene of the session's own** (`driveIn/driveInSide.ts`) holds it too, as another owner, from its side's making to its own cut: the card
+ *   going does not open it.
  * - **A bus no session took** (back on the title page, a visitor turned away, a failed start) is let go (`drop`).
  */
 import { createAmbientAudio, type AmbientAudio, type SoundGame } from "@csarkosh/engine/game/ambientAudio";
@@ -24,6 +26,9 @@ import { gameSound, type GameSoundApi } from "./sound.js";
 
 /** How long the sound takes to come in from silence (s). */
 export const FADE_IN_S = 2.4;
+
+/** Whose a hold is where none is said: the title card's (`coldOpen/handOff.ts`). */
+const CARD: unknown = "card";
 
 /** The page's actions a browser may count as leave to start sound. */
 const GESTURES = ["pointerdown", "keydown", "touchend", "click"] as const;
@@ -50,12 +55,22 @@ export type PlaySound = {
   muted(on: boolean): void;
   /** Lets go of a bus no session took. */
   drop(): void;
-  /** Until `on` or `free`, the session's bus is silent though a press unlocks it: a title card is up over the session. */
-  hold(): void;
-  /** The hold ends with no more said: a bus a press had unlocked under it comes in, and a locked one is left locked. */
-  free(): void;
-  /** The session is seen: its bus is unlocked, with no press, and comes in from silence. Nothing where it already runs, or no session has one. */
-  on(): void;
+  /**
+   * Until `on` or `free` by the same `owner`, the session's bus is silent though a press unlocks it: a title card is up over the session, or
+   * a scene of the session's own has not begun. With more than one owner it stays silent until the last of them lets go.
+   */
+  hold(owner?: unknown): void;
+  /** The owner's hold ends with no more said: with no other, a bus a press had unlocked under it comes in, and a locked one is left locked. */
+  free(owner?: unknown): void;
+  /**
+   * The owner's hold ends, and the session is seen: its bus is unlocked, with no press, and comes in from silence. Nothing more while another
+   * still holds it (theirs is the call that opens it), where it already runs, or where no session has one.
+   */
+  on(owner?: unknown): void;
+  /** Whether `owner` holds it now. */
+  holding(owner?: unknown): boolean;
+  /** Whether the session's bus runs: what is played on a context the browser holds back would all be heard at once when it is let go. */
+  running(): boolean;
   /** The next session to have a first frame is `on` at it (`framed`). */
   onAtFirstFrame(): void;
   /** A session has its first frame. */
@@ -109,14 +124,18 @@ function keepRunning(ctx: AudioContext, back: () => void, page: GestureTarget | 
   };
 }
 
+/** What is kept of a session's bus: its unlock from silence, its coming in where a press unlocked it under a hold, and whether its context runs. */
+type Own = { on(): void; free(): void; running(): boolean };
+
 export function createPlaySound(deps: PlaySoundDeps = {}): PlaySound {
   const pageOf = deps.page ?? documentPage;
   /** Play's bus, until a session takes it. */
   let waiting: SessionAudio | null = null;
   /** The bus of the session there is, until it goes: its unlock from silence, and its coming in where a press unlocked it under a hold. */
-  let current: { on(): void; free(): void } | null = null;
-  const owns = new WeakMap<SessionAudio, { on(): void; free(): void }>();
-  let held = false;
+  let current: Own | null = null;
+  const owns = new WeakMap<SessionAudio, Own>();
+  /** Who holds the session's sound silent. */
+  const holders = new Set<unknown>();
   let owed = false;
 
   /** A bus of the game's sound; `fade` brings it in from silence, which Play's own does, and a session's that comes on by itself. */
@@ -126,6 +145,7 @@ export function createPlaySound(deps: PlaySoundDeps = {}): PlaySound {
     let come: (() => void) | null = null;
     /** Unlocked under a hold: the world is silent until it ends. */
     let silent = false;
+    let ctx: BaseAudioContext | null = null;
     const side: SoundGame<GameSoundApi> = () => {
       const game = gameSound();
       return {
@@ -135,17 +155,19 @@ export function createPlaySound(deps: PlaySoundDeps = {}): PlaySound {
             game.side.unlocked(host);
             const scene = (host.scene as GainNode).gain;
             come = () => {
-              silent = held;
-              if (!held) return fadeIn(host.ctx, scene);
+              silent = holders.size > 0;
+              if (!silent) return fadeIn(host.ctx, scene);
               scene.cancelScheduledValues(host.ctx.currentTime);
               scene.setValueAtTime(0, host.ctx.currentTime);
             };
-            if (fade || held) come();
+            if (fade || holders.size > 0) come();
+            ctx = host.ctx;
             stopKeeping = keepRunning(host.ctx, come, pageOf());
           },
           disposed() {
             if (current === own) current = null;
             stopKeeping();
+            ctx = null;
             game.side.disposed();
           },
         },
@@ -161,6 +183,7 @@ export function createPlaySound(deps: PlaySoundDeps = {}): PlaySound {
       free() {
         if (silent) come?.();
       },
+      running: () => ctx !== null && (ctx.state as string) === "running",
     };
     owns.set(bus, own);
     return bus;
@@ -171,12 +194,13 @@ export function createPlaySound(deps: PlaySoundDeps = {}): PlaySound {
     waiting = null;
     owed = false;
   };
-  const free = (): void => {
-    held = false;
-    current?.free();
+  const free = (owner: unknown = CARD): void => {
+    holders.delete(owner);
+    if (holders.size === 0) current?.free();
   };
-  const on = (): void => {
-    free();
+  const on = (owner: unknown = CARD): void => {
+    free(owner);
+    if (holders.size > 0) return;
     try {
       current?.on();
     } catch (error) {
@@ -205,10 +229,12 @@ export function createPlaySound(deps: PlaySoundDeps = {}): PlaySound {
       current = owns.get(bus) ?? null;
       return bus;
     },
+    holding: (owner = CARD) => holders.has(owner),
+    running: () => current?.running() ?? false,
     muted: (on) => waiting?.setMuted(on),
     drop,
-    hold() {
-      held = true;
+    hold(owner = CARD) {
+      holders.add(owner);
     },
     free,
     on,
