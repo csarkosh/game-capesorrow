@@ -14,7 +14,7 @@ import type { InputCommand } from "@csarkosh/engine/sim/core";
 import { createForest, type Forest } from "@csarkosh/engine/sim/forest";
 import { addPlayer, removePlayer, tickPlayers } from "@csarkosh/engine/sim/tick";
 import { aimDirection } from "@csarkosh/engine/sim/view";
-import { createDriveWorld, driveInStart, driveRules, driveWalk } from "../../src/game/driveIn/driveWorld.js";
+import { createDriveWorld, driveInStart, driveRules, driveWalk, endStart, holdCar, restCar } from "../../src/game/driveIn/driveWorld.js";
 import { decodeWalkSnapshot, encodeWalkSnapshot, WALK } from "../../src/net.js";
 import { createWalkWorld, WALK_RULES, type WalkWorld, type Walker } from "../../src/sim.js";
 import { driveCar } from "../../src/sim/car/body.js";
@@ -247,6 +247,80 @@ describe("what ends the hold and the rolling start before the first throttle", (
     expect([q.ride.phase, inTown(q) < 8]).toEqual([FOOT, true]);
     tick(1, { moveZ: 1 });
     expect(car.speed).toBeGreaterThan(20);
+  }, timeLimit(120_000));
+});
+
+describe("the car held by the scene", () => {
+  const whole = (car: Car): string => JSON.stringify(car);
+
+  it("keeps its whole record, its speed with it, whatever the commands, while the ticks go on; and goes on as if it had never been held", () => {
+    const { world, car, p, tick } = session();
+    const other = session();
+    tick(60, { moveZ: 1 });
+    other.tick(60, { moveZ: 1 });
+    const before = whole(car);
+    const place = JSON.stringify([p.pos, p.vel]);
+    const was = world.state.tick;
+    holdCar(world, true);
+    tick(30);
+    tick(30, { moveZ: 1, moveX: 1 });
+    tick(30, { moveZ: -1 });
+    for (let i = 0; i < 5; i++) tickPlayers(world, new Map(), driveRules(SECONDS));
+    expect(whole(car)).toBe(before);
+    expect(JSON.stringify([p.pos, p.vel])).toBe(place);
+    expect(p.ride).toMatchObject({ seat: 0, phase: SEATED });
+    expect(car.speed).toBeGreaterThan(20);
+    expect(world.state.tick).toBe(was + 95);
+    holdCar(world, false);
+    tick(60, { moveZ: 1 });
+    other.tick(60, { moveZ: 1 });
+    expect(whole(car)).toBe(whole(other.car));
+  }, timeLimit(120_000));
+
+  it("does not roll while it is held at its start, and rolls at the first throttle after", () => {
+    const { world, car, tick } = session();
+    holdCar(world, true);
+    tick(5, { moveZ: 1 });
+    expect(pose(car)).toEqual(START);
+    holdCar(world, false);
+    tick(1, { moveZ: 1 });
+    expect(Math.abs(car.speed - run.speed)).toBeLessThan(0.05);
+  }, timeLimit(120_000));
+
+  it("is brought to rest where it stands, stays there, and then pulls away as any car does", () => {
+    const { world, car, tick } = session();
+    tick(60, { moveZ: 1 });
+    const at = [car.x, car.y, car.z, car.hx, car.hz];
+    holdCar(world, true);
+    tick(5);
+    restCar(world);
+    expect([car.speed, car.slip, car.yaw, car.steer, car.gear, car.shift, car.controls.throttle]).toEqual([0, 0, 0, 0, 1, 0, 0]);
+    tick(5);
+    holdCar(world, false);
+    tick(60);
+    expect([car.x, car.y, car.z, car.hx, car.hz]).toEqual(at);
+    tick(1, { moveZ: 1 });
+    expect(car.speed).toBeGreaterThan(0);
+    expect(car.speed).toBeLessThan(1);
+  }, timeLimit(120_000));
+
+  it("has no roll left where the wait at the start was ended", () => {
+    const { world, car, tick } = session();
+    endStart(world);
+    tick(1, { moveZ: 1 });
+    expect(car.speed).toBeGreaterThan(0);
+    expect(car.speed).toBeLessThan(1);
+  }, timeLimit(120_000));
+
+  it("is nothing to a world with no opening", () => {
+    const world = createWalkWorld(forest, true);
+    (world.state.cars[0] as Car).speed = 5;
+    const before = JSON.stringify(world.state.cars);
+    holdCar(world, true);
+    restCar(world);
+    endStart(world);
+    expect(JSON.stringify(world.state.cars)).toBe(before);
+    expect("opening" in world).toBe(false);
   }, timeLimit(120_000));
 });
 

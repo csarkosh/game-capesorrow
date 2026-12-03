@@ -6,7 +6,7 @@
  * Both are the first player's alone, and only while they have kept the driver's seat with nobody else in the game: the player getting
  * out or a second one arriving ends them for good, and the car is then as any other. What is kept of this (`Opening`) is on the host's
  * world and never on the wire. A joined machine's world has none and runs the walk's rules: no joined player can be there while the hold
- * lasts. A world with no run (`driveRun` is null) is the walk's world, with the walk's rules.
+ * lasts. The scene may also hold that car at any later time (`holdCar`), which is how a pause stops it. A world with no run (`driveRun` is null) is the walk's world, with the walk's rules.
  */
 import type { Forest } from "@csarkosh/engine/sim/forest";
 import type { Rules } from "@csarkosh/engine/sim/tick";
@@ -14,11 +14,11 @@ import { WALK } from "../../net.js";
 import { driveRun, runCar, type DriveRun } from "../../sim/car/driveRun.js";
 import { seatPlace } from "../../sim/car/seats.js";
 import { LEAVING, SEATED, type Car } from "../../sim/car/types.js";
-import { atRunStart, startRolling } from "../../sim/driveIn.js";
+import { atRunStart, startRolling, stopCar } from "../../sim/driveIn.js";
 import { createWalkWorld, WALK_RULES, type WalkWorld, type Walker } from "../../sim.js";
 
-/** The host's account of the start: the player seated at it (0 before anyone is), whether the car still waits there for their first throttle, and the run. */
-type Opening = { readonly run: DriveRun; first: number; waiting: boolean };
+/** The host's account of the start: the player seated at it (0 before anyone is), whether the car still waits there for their first throttle, whether the scene holds the car (`holdCar`), and the run. */
+type Opening = { readonly run: DriveRun; first: number; waiting: boolean; held: boolean };
 type DriveWorld = WalkWorld & { opening?: Opening };
 /** Where the first player arrives: a place and a look, as every spawn is, and the car to be seated in. */
 type Seat = ReturnType<typeof WALK_RULES.spawn> & { car?: Car; opening?: Opening };
@@ -45,7 +45,7 @@ export function createDriveWorld(forest: Forest, authoritative: boolean, seconds
   const car = runCar(forest.seed, seconds);
   if (run === null || car === null) return world;
   world.state.cars = [car];
-  if (authoritative) world.opening = { run, first: 0, waiting: true };
+  if (authoritative) world.opening = { run, first: 0, waiting: true, held: false };
   return world;
 }
 
@@ -83,6 +83,9 @@ export function driveRules(seconds: number): Rules<WalkWorld, Walker> {
     },
     move: (world, p, cmd) => {
       const walk = WALK_RULES.move as NonNullable<typeof WALK_RULES.move>;
+      const held = openingOf(world);
+      // Held: neither the car nor its driver is moved, and a tick with no command owes nothing.
+      if (held?.held === true && p.id === held.first && p.ride.phase === SEATED) return true;
       const opening = waitingIn(world);
       if (opening === undefined || p.id !== opening.first || p.ride.phase !== SEATED) return walk(world, p, cmd);
       const car = world.state.cars[0] as Car;
@@ -115,4 +118,33 @@ export function driveRules(seconds: number): Rules<WalkWorld, Walker> {
 /** The walk as the network's sessions see it, with the scene's rules: the same protocol and the same snapshot. */
 export function driveWalk(seconds: number): typeof WALK {
   return { ...WALK, rules: driveRules(seconds) };
+}
+
+/** The host's account of the start, or undefined in a world with none. */
+function openingOf(world: WalkWorld): Opening | undefined {
+  return (world as DriveWorld).opening;
+}
+
+/**
+ * Holds the first player's car exactly as it is, its speed included, or lets it go on from there: the engine has no pause of its own, and
+ * the session's ticks go on while the player is away. Nothing in a world with no opening.
+ */
+export function holdCar(world: WalkWorld, on: boolean): void {
+  const opening = openingOf(world);
+  if (opening !== undefined) opening.held = on;
+}
+
+/** The first player's car brought to rest where it stands, with no roll to come. */
+export function restCar(world: WalkWorld): void {
+  const opening = openingOf(world);
+  const car = world.state.cars[0];
+  if (opening === undefined || car === undefined) return;
+  opening.waiting = false;
+  stopCar(car);
+}
+
+/** Ends the wait at the start, so that the first throttle is any other. */
+export function endStart(world: WalkWorld): void {
+  const opening = openingOf(world);
+  if (opening !== undefined) opening.waiting = false;
 }

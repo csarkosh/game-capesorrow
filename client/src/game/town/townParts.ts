@@ -44,6 +44,7 @@ import { createVehicleParts, type VehicleParts } from "./props/vehicleParts.js";
 import { groundAt } from "./props/kit.js";
 import { createCarParts, type CarParts } from "../car/carParts.js";
 import { carDebug, type CarDebug, type CarDebugSource, type LampSeen } from "../car/carDebug.js";
+import { heldStep } from "../car/carHeld.js";
 import { headlightsFor, litFor } from "../car/headlights.js";
 import { promptShown, voiceShown } from "../car/side.js";
 import { FOOT, SEATED, type Car, type Ride } from "../../sim/car/types.js";
@@ -239,6 +240,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   // for each world (this part is made again) and starts over whenever the player is on foot or rides another car; a car that jumps is snapped to.
   const chase = newChase();
   const chaseEye = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 };
+  /** Where the car the local player is in was drawn at the last frame. */
+  const shotCar = { x: NaN, z: NaN };
   const chaseLook = { yaw: 0, pitch: 0, behind: false };
   const chaseShot = { fov: 0 as number | null, centre: { x: 0, z: 0 }, coverAtEye: false };
   const chaseSeen = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, fov: 0, seated: 0, pulled: 0, shot: NO_SHOT };
@@ -872,10 +875,14 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
     },
 
     shot(seconds, pose, local, state, localId, alpha) {
-      const dt = lastSeconds < 0 ? 0 : seconds - lastSeconds;
+      const past = lastSeconds < 0 ? 0 : seconds - lastSeconds;
       lastSeconds = seconds;
       const ride = (local as { ride?: Ride }).ride;
       const drawn = ride !== undefined && ride.phase !== FOOT && drawnGround !== null ? (car?.pose(ride.car) ?? null) : null;
+      // The cameras that trail a car stand with one a scene holds (`../car/carHeld.ts`).
+      const dt = heldStep(past, drawn !== null && drawn.x === shotCar.x && drawn.z === shotCar.z);
+      shotCar.x = drawn?.x ?? NaN;
+      shotCar.z = drawn?.z ?? NaN;
       if (ride === undefined || drawn === null || drawnGround === null) {
         chase.started = false;
         chasing = false;

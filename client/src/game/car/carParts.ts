@@ -37,6 +37,7 @@ import { vehiclePlugin, type VehicleGeom } from "../town/props/vehicleMaterial.j
 import { geometryOf, type VehiclePartsHost } from "../town/props/vehicleParts.js";
 import { ROUGH, SWAY_GROUND, newSway, stepSway, swayMatrix, type Sway } from "./bodySway.js";
 import { surfaceAt } from "../../sim/car/surface.js";
+import { heldStep } from "./carHeld.js";
 import { newWheelTrail, pushBody, stampWheels, type MarkCar, type MarkSink, type WheelTrail } from "./wheelMarks.js";
 import { carPose, halfTurnAboutY, newCarPose, rollAfter, splitWheels, wheelMatrix, type CarPose, type WheelPart } from "./carPose.js";
 
@@ -71,6 +72,8 @@ export type CarParts = {
   frame(cars: readonly Car[], tick: number, alpha: number, dt: number, driven?: number): void;
   /** The car's pose as the last frame drew it, or null for a car not in it. It needs the ground, not the model. */
   pose(id: number): CarPose | null;
+  /** How a car of the last frame moves on itself (how far its wheels have turned, its springs), or null for one not in it: for a test. */
+  motion(id: number): { wheels: number; roll: number; pitch: number; heave: number } | null;
   /** Shows the car's meshes while one of the cars is in the view. */
   seen(planes: readonly ViewFrustumPlane[]): void;
   dispose(): void;
@@ -379,9 +382,13 @@ export function createCarParts(host: VehiclePartsHost & { groundAt(x: number, z:
         e.has = false;
         e.blend = false;
       }
+      const wasX = e.pose.x;
+      const wasZ = e.pose.z;
       carPose(before, c, a, host.groundAt, e.pose, e.span * TICK_DT);
-      e.roll = rollAfter(e.roll, e.pose.speed, dt);
-      stepSway(e.sway, e.pose, dt, SWAY_GROUND.seed === null ? 0 : (ROUGH[surfaceAt(SWAY_GROUND.seed, e.pose.x, e.pose.z)] as number));
+      // A car a scene holds keeps its speed and stands: its wheels and its springs stand with it (`carHeld.ts`).
+      const step = heldStep(dt, e.pose.x === wasX && e.pose.z === wasZ);
+      e.roll = rollAfter(e.roll, e.pose.speed, step);
+      stepSway(e.sway, e.pose, step, SWAY_GROUND.seed === null ? 0 : (ROUGH[surfaceAt(SWAY_GROUND.seed, e.pose.x, e.pose.z)] as number));
       // What its wheels leave on the ground off the road, from the car as it is drawn and the controls it is under.
       if (host.marks !== undefined && SWAY_GROUND.seed !== null) {
         MARKER.x = e.pose.x;
@@ -412,6 +419,10 @@ export function createCarParts(host: VehiclePartsHost & { groundAt(x: number, z:
     pose: (id) => {
       const e = entries.get(id);
       return e === undefined || e.stamp !== stamp ? null : e.pose;
+    },
+    motion: (id) => {
+      const e = entries.get(id);
+      return e === undefined || e.stamp !== stamp ? null : { wheels: e.roll, roll: e.sway.roll, pitch: e.sway.pitch, heave: e.sway.heave };
     },
     seen(planes) {
       let any = false;

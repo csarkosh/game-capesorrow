@@ -9,6 +9,7 @@ import { MoveButton } from "@csarkosh/engine/sim/core";
 import { DRIVE_HELD } from "../../src/game/car/driveButtons.js";
 import { HORN_HELD } from "../../src/game/car/hornKey.js";
 import { earshot, HEARD_WITHIN } from "../../src/game/car/carSound.js";
+import { CAR_HELD } from "../../src/game/car/carHeld.js";
 import { VIEW_SCRIPT, VIEW_SEEN } from "../../src/game/car/viewKeys.js";
 import { carVoice } from "../../src/game/car/carSound.js";
 import { voiceShown } from "../../src/game/car/side.js";
@@ -516,6 +517,28 @@ describe("the car's half of a session", () => {
       side.afterSync(undefined as never, at(16, [car({ speed: 6 })], [me]), 7, me, null);
       side.afterSync(undefined as never, at(20, [car({ speed: 0 })], [me]), 7, me, null);
       expect(said.thuds).toHaveLength(1);
+    }, timeLimit(60_000));
+
+    it("is silent of a car a scene holds, though its record keeps its speed, and hears no hit in the stop of one brought to rest meanwhile", () => {
+      const { host, said } = pageHost(false);
+      const side = createCapeSide(host, WALK_SIDE);
+      const me = walker(10, 20, seated());
+      const c = car({ speed: 22, seats: [7, 0, 0, 0] });
+      const frame = (tick: number, over: Partial<Car> = {}): void => side.afterSync(undefined as never, at(tick, [{ ...c, ...over }], [me]), 7, me, null);
+      frame(10);
+      expect(said.voice.at(-1)?.speed).toBe(22);
+      CAR_HELD.on = true;
+      try {
+        frame(11);
+        expect(said.voice.at(-1)).toBeNull();
+        expect(said.horns.at(-1)).toBe(0);
+        frame(12, { speed: 0 });
+      } finally {
+        CAR_HELD.on = false;
+      }
+      frame(13, { speed: 0 });
+      expect(said.thuds).toEqual([]);
+      expect(said.voice.at(-1)?.speed).toBe(0);
     }, timeLimit(60_000));
 
     it("does not thud on the first frame a car is seen, on one put back at the office, or on a new world's first frame", () => {
