@@ -1829,8 +1829,9 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
   Ashford now."), eased in over `CHASE_EASE_S` (1 s). Each is by line index, not by matching words, and a line that is not in
   the table leaves its shot out. The cameras that trail the car start settled at the run's speed. The scene seeks the script
   to the cue clock each frame, so the picture follows the voice through a replay. V and C do nothing from the side's making
-  until the hand-over, with reduced motion too; with reduced motion preferred there is no script and the ordinary view is
-  kept throughout.
+  until the hand-over, with reduced motion too; with reduced motion preferred the script is the ordinary view alone
+  (`ORDINARY_VIEW`), kept throughout with no cut, so that its camera starts settled too: behind the car at its resting
+  height, as far back and as wide as the run's speed has it, and standing until the tick that rolls the car is drawn.
 - **The side** (`driveInSide.ts`) wraps the detective's side (`createCapeSide(host, walkSide(host))`) and is the host's own
   session's alone. Before the cut the car waits and the session's sound is held silent beside the title card's hold
   (`playSound.hold`, with an owner of its own), so the card going does not open it. The lines are fetched and decoded as the

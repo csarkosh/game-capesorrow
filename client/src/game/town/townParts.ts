@@ -993,14 +993,17 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       chaseLook.yaw = local.yaw;
       chaseLook.pitch = local.pitch;
       chaseLook.behind = viewKeys.behind();
+      let trail = dt;
       if (scripted) {
         // The scene begins with the car going at its speed: every camera that trails it starts as if it always had.
         const settle = VIEW_SCRIPT.takeSettle();
         if (settle > 0) {
-          settleChase(chase, drawn, chaseLook, settle, dt);
           cine.assume = settle;
           cine.shot = NO_SHOT;
         }
+        // Until the tick that puts the car at that speed is drawn the settled chase stands: it neither closes on the car nor takes its rest for a hit.
+        if (cine.assume > 0 && drawn.speed === 0) trail = 0;
+        if (settle > 0) settleChase(chase, drawn, chaseLook, settle, trail);
         VIEW_SCRIPT.step(dt);
         // A seek that landed in another entry shows that shot again, begun afresh.
         if (VIEW_SCRIPT.takeRewind()) cine.shot = NO_SHOT;
@@ -1008,7 +1011,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         cine.forced = NO_SHOT;
         cine.assume = 0;
       }
-      const widen = stepChase(chase, drawn, chaseLook, seated, dt, blocked, drawnGround, chaseEye, pose);
+      const widen = stepChase(chase, drawn, chaseLook, seated, trail, blocked, drawnGround, chaseEye, pose);
       chaseShot.fov = host.lens.fov + widen;
       // The cinematic view, for a player who is in the seat: it begins with a cut and ends with one.
       const wasCine = cineOn;

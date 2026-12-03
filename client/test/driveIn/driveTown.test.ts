@@ -9,15 +9,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import type { RenderHost, RenderMakeLate } from "@csarkosh/engine/game/lite/renderGame";
 import { SLICE_WAITS, type Slices } from "@csarkosh/engine/game/syncJobs";
+import { createHostSession } from "@csarkosh/engine/net/host";
+import { TICK_DT } from "@csarkosh/engine/sim/constants";
 import { createForest } from "@csarkosh/engine/sim/forest";
 import type { TownBatch } from "../../src/game/town/townGeometry.js";
+import { CAR_HELD } from "../../src/game/car/carHeld.js";
+import { VIEW_SCRIPT, type ScriptShot } from "../../src/game/car/viewKeys.js";
+import { ORDINARY_VIEW } from "../../src/game/driveIn/driveShots.js";
 import { HANDOVER_S } from "../../src/game/driveIn/lines.js";
-import { driveInStart } from "../../src/game/driveIn/driveWorld.js";
+import { createDriveWorld, driveInStart, driveWalk } from "../../src/game/driveIn/driveWorld.js";
 import { modelUrl } from "@csarkosh/engine/game/assetUrls";
 import { PERSON_MODELS } from "../../src/game/town/people.js";
 import { MANIFEST } from "../../src/game/town/props/vehicleManifest.js";
+import { steerFor } from "../../src/game/driveIn/selfDrive.js";
 import { HIGHWAY_CELL } from "../../src/game/town/highwayCells.js";
 import { RAIL_CELL } from "../../src/game/town/railGeometry.js";
+import { driveRun } from "../../src/sim/car/driveRun.js";
 import { townStart } from "../../src/sim/town/start.js";
 
 const files = vi.hoisted(() => ({ asked: [] as { url: string; signal: AbortSignal; land(): void }[], fresh: () => undefined as void }));
@@ -110,13 +117,13 @@ afterEach(() => {
 function made(part: typeof townParts, tier = "low") {
   const jobs: { name: string; slices: Slices }[] = [];
   const host = {
-    tier, chained: true, forest, pose: { x: start.x, y: 10, z: start.z, yaw: 0, pitch: 0, roll: 0 },
+    tier, chained: true, forest, lens: { fov: 1 }, pose: { x: start.x, y: 10, z: start.z, yaw: 0, pitch: 0, roll: 0 },
     jobs: { begin: (_o: object, slices: Slices, _patient?: boolean, name = "") => void jobs.push({ name, slices }), cancel: () => undefined, idle: () => undefined },
     uploads: { count: () => undefined, made: () => undefined, dropped: () => undefined, stream: () => undefined, hold: function* () { /* room at once */ } },
   } as unknown as RenderHost;
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const { side } = part(host);
-  side.late({ engine: {}, scene: {}, shared: {}, air: () => ({ name: "air" }), wetAt: () => ({}), ahead: () => ({ name: "ahead" }), hardCover: undefined } as unknown as RenderMakeLate);
+  side.late({ engine: {}, scene: {}, shared: {}, skinClock: { folds: 0, seconds: 0 }, air: () => ({ name: "air" }), wetAt: () => ({}), ahead: () => ({ name: "ahead" }), hardCover: undefined } as unknown as RenderMakeLate);
   /** Runs what is queued of the names given, to the end. */
   const run = (...names: string[]): void => {
     for (const job of jobs.splice(0)) {
@@ -408,4 +415,82 @@ describe("the wait for the models, and their fetch", () => {
     t.side.releaseBodies();
     t.side.release();
   }, timeLimit(120_000));
+});
+
+describe("the view from the cut with reduced motion", () => {
+  const run = driveRun(SEED, HANDOVER_S)!;
+  /** How long after the car goes the script is let go of, seconds. */
+  const GO = 5;
+  type Seen = { t: number; back: number; fov: number; pitch: number; roll: number; off: number };
+
+  /**
+   * What the real view shows from the cut on, the car at rest for three seconds before it and `stands` more after it: how far the eye is from
+   * the car over the ground, the lens, the pitch, the roll and the angle off the car's heading. The script is let go of `GO` seconds on.
+   */
+  function view(shots: readonly ScriptShot[] | null, fps: number, phase: number, stands = 0): Seen[] {
+    const t = made(townPartsWith({ from: () => start }));
+    const world = createDriveWorld(forest, true, HANDOVER_S);
+    const session = createHostSession(driveWalk(HANDOVER_S), world, () => 0, { levelId: forest.levelId });
+    const id = session.localEntityId;
+    const out: Seen[] = [];
+    let n = 0;
+    let cut = -1;
+    try {
+      for (let k = 1; cut < 0 || k < cut + (stands + GO + 1) * fps; k++) {
+        const now = (k + phase) / fps;
+        if (cut < 0 && now >= 3) {
+          cut = k;
+          VIEW_SCRIPT.set(shots, run.speed);
+        }
+        const goes = cut >= 0 && k - cut >= stands * fps;
+        CAR_HELD.on = cut >= 0 && !goes;
+        if (cut >= 0 && k - cut === Math.round((stands + GO) * fps)) VIEW_SCRIPT.set(null);
+        // The cut falls between two ticks: where the frames are shorter than a tick, the first may still draw the car at rest.
+        while (n < Math.floor((now + TICK_DT / 4) / TICK_DT)) session.tick({ seq: ++n, yaw: start.yaw, pitch: 0, buttons: 0, ...(goes ? steerFor(world.state.cars[0]!, SEED, run) : { moveX: 0, moveZ: 0 }) });
+        const me = world.state.players.get(id)!;
+        const alpha = (now + TICK_DT / 4) / TICK_DT - n;
+        const pose = { x: me.pos.x, y: me.pos.y, z: me.pos.z, yaw: me.yaw, pitch: me.pitch, roll: 0 };
+        t.side.begin(world.state as never, id, alpha, 1 / fps);
+        const shot = t.side.shot(now, pose, me as never, world.state as never, id, alpha) as { fov: number; centre: { x: number; z: number } };
+        const car = world.state.cars[0]!;
+        if (cut >= 0) out.push({ t: (k - cut) / fps, back: Math.hypot(pose.x - shot.centre.x, pose.z - shot.centre.z), fov: shot.fov, pitch: pose.pitch, roll: pose.roll, off: pose.yaw - Math.atan2(car.hx, car.hz) });
+      }
+      expect(world.state.cars[0]!.speed).toBeGreaterThan(20);
+    } finally {
+      VIEW_SCRIPT.set(null);
+      CAR_HELD.on = false;
+      t.side.releaseBodies();
+      t.side.release();
+    }
+    return out;
+  }
+  const span = (seen: Seen[], of: (s: Seen) => number): number => Math.max(...seen.map(of)) - Math.min(...seen.map(of));
+  const RATES = [[30, 0.4, 0], [60, 0.03, 0], [60, 0.97, 0], [120, 0, 0], [120, 0.6, 0], [144, 0.1, 0], [240, 0.2, 0], [60, 0.5, 1], [144, 0.5, 1]] as const;
+
+  for (const [fps, phase, stands] of RATES) {
+    it(`is the ordinary one behind a car that has been going all along, at ${fps} frames a second, ${phase} of a frame off${stands > 0 ? ", the car held at the cut" : ""}`, () => {
+      const seen = view(ORDINARY_VIEW, fps, phase, stands);
+      const first = seen.filter((s) => s.t < stands + 1);
+      // It neither draws back from the car nor widens.
+      expect(span(first, (s) => s.back) / first[0]!.back).toBeLessThan(0.05);
+      expect(span(first, (s) => s.fov)).toBeLessThan(0.005);
+      // Nor does it rise behind the car, turn to it or shake, then or later.
+      expect(span(seen, (s) => s.pitch)).toBeLessThan(0.01);
+      // (It comes round after the car in the highway's bends, as it does in play: at most this far behind it.)
+      expect(Math.max(...seen.map((s) => Math.abs(s.off)))).toBeLessThan(0.035);
+      expect(Math.max(...seen.map((s) => Math.abs(s.roll)))).toBe(0);
+      // No cut in it, and none where the script is let go of.
+      for (let i = 1; i < seen.length; i++) {
+        expect(Math.abs(seen[i]!.back - seen[i - 1]!.back), `${seen[i]!.t}`).toBeLessThan(0.3);
+        if (seen[i]!.t > stands + 1) expect(Math.abs(seen[i]!.back - seen[i - 1]!.back), `${seen[i]!.t}`).toBeLessThan(0.02);
+      }
+      expect(seen.at(-1)!.t).toBeGreaterThan(stands + GO + 0.9);
+    }, timeLimit(60_000));
+  }
+
+  it("would lurch with no script (so the rule is measured on something)", () => {
+    const first = view(null, 60, 0.03).filter((s) => s.t < 1);
+    expect(span(first, (s) => s.back)).toBeGreaterThan(2);
+    expect(span(first, (s) => s.fov)).toBeGreaterThan(0.05);
+  }, timeLimit(60_000));
 });

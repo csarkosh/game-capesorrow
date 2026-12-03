@@ -20,7 +20,7 @@ import { createCapeSide } from "../../src/game/car/side.js";
 import { BEHIND_KEY, CINE_KEY, createViewKeys, VIEW_SCRIPT, VIEW_SEEN, type KeyPress } from "../../src/game/car/viewKeys.js";
 import { createDriveInSide, DRIVE_HINT_MS, GAP_S, MODELS_AFTER_S, SELF_BEGIN_S, type DriveInDeps } from "../../src/game/driveIn/driveInSide.js";
 import { MUSIC_AFTER_S, MUSIC_OUT_S, MUSIC_STOP_S } from "../../src/game/driveIn/driveMusic.js";
-import { driveShots } from "../../src/game/driveIn/driveShots.js";
+import { driveShots, ORDINARY_VIEW } from "../../src/game/driveIn/driveShots.js";
 import { createDriveWorld, driveRules, driveWalk } from "../../src/game/driveIn/driveWorld.js";
 import { AWAY } from "../../src/game/town/away.js";
 import { modelsAhead } from "../../src/game/town/modelsAhead.js";
@@ -278,12 +278,30 @@ describe("from the cut to the hand-over", () => {
     expect(s.log.filter((l) => l.startsWith("speak") || l === "cut")).toEqual(["speak 0 true", "cut", "speak 1 true"]);
   }, timeLimit(60_000));
 
-  it("sets no script with reduced motion, and is the same scene otherwise", async () => {
+  it("scripts the ordinary view alone with reduced motion, at the run's speed and with no cut to the hand-over, and is the same scene otherwise", async () => {
     const set = vi.spyOn(VIEW_SCRIPT, "set");
-    const s = await begun(5, { reduced: true });
-    expect(VIEW_SCRIPT.active()).toBe(false);
-    expect(set.mock.calls.filter((c) => c[0] !== null)).toEqual([]);
+    const keys = createViewKeys(null, () => true);
+    const s = await begun(0, { reduced: true });
+    expect(ORDINARY_VIEW).toEqual([{ at: 0, shot: "chase" }]);
+    expect(set.mock.calls).toEqual([[ORDINARY_VIEW, run.speed]]);
+    for (let i = 0; i < Math.round(5 / FRAME); i++) {
+      s.frame();
+      // The ordinary view, all the way in: nothing eased, nothing shown of the cinematic one.
+      expect([VIEW_SCRIPT.active(), VIEW_SCRIPT.read(), keys.cine(), VIEW_SCRIPT.takeRewind()]).toEqual([true, { shot: "chase", from: 0, ease: 1, span: 0 }, false, false]);
+    }
     expect([s.said.spoken, s.said.drive.some((f) => f !== null)]).toEqual([[0, 1], false]);
+    // Put back as it was, where a renderer's going cleared it.
+    VIEW_SCRIPT.set(null);
+    s.frame();
+    expect(set.mock.calls.slice(1)).toEqual([[null], [ORDINARY_VIEW, run.speed]]);
+    expect(VIEW_SCRIPT.takeSettle()).toBe(run.speed);
+    s.go(HANDOVER_S - 5.1);
+    expect([s.said.flash.length, VIEW_SCRIPT.active(), keys.cine()]).toEqual([0, true, false]);
+    s.go(0.3);
+    expect(s.said.flash).toHaveLength(1);
+    expect(set.mock.calls.slice(3)).toEqual([[null]]);
+    nothingLeft(s);
+    keys.dispose();
   }, timeLimit(60_000));
 
   it("puts the script back, at its time, where a renderer's going cleared it", async () => {
@@ -314,7 +332,7 @@ describe("the view's keys", () => {
         s.go(after);
         press(CINE_KEY);
         press(BEHIND_KEY);
-        if (reduced) expect([keys.cine(), VIEW_SEEN.cine, VIEW_SCRIPT.active()]).toEqual([false, false, false]);
+        if (reduced) expect([keys.cine(), VIEW_SCRIPT.read(), VIEW_SCRIPT.active(), VIEW_SEEN.cine]).toEqual([false, { shot: "chase", from: 0, ease: 1, span: 0 }, true, true]);
         expect(keys.behind()).toBe(false);
         press(BEHIND_KEY, "keyup");
       }

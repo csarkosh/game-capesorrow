@@ -98,8 +98,9 @@ function wrap(a: number): number {
 
 /**
  * Sets the chase as it would be had the car been going `speed` m/s along its heading all along: the followed point as far behind as the
- * car's advance leaves it after a frame of `dt`, the share of speed and the pull of the camera at that speed, and no hit. For a scene
- * that puts the car at its speed in one tick, so the camera does not draw back from it, nor widen, in the first second.
+ * car's advance leaves it after a frame of `dt`, the share of speed and the pull of the camera at that speed, the camera behind the car at
+ * its resting height as a still mouse leaves it, and no hit. For a scene that puts the car at its speed in one tick, so the camera does not
+ * draw back from it, nor widen, in the first second, nor rise behind it once the mouse has been still for `CHASE_IDLE`.
  */
 export function settleChase(c: Chase, car: CarPose, look: { yaw: number; pitch: number }, speed: number, dt: number): void {
   const v = Math.max(sane(speed), sane(Math.hypot(car.speed, car.slip)));
@@ -112,9 +113,9 @@ export function settleChase(c: Chase, car: CarPose, look: { yaw: number; pitch: 
   c.py = car.y;
   c.pz = car.z;
   c.started = true;
-  c.yawBias = 0;
-  c.pitchBias = 0;
-  c.idle = 0;
+  c.yawBias = len > 1e-6 ? wrap(Math.atan2(car.hx, car.hz) - look.yaw) : 0;
+  c.pitchBias = REST_PITCH - sane(look.pitch);
+  c.idle = CHASE_IDLE;
   c.lastYaw = look.yaw;
   c.lastPitch = look.pitch;
   c.fast = Math.min(1, v / CHASE_FAST);

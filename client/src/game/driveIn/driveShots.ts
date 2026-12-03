@@ -9,6 +9,9 @@ import { HIGH, NOSE, ROADSIDE, WHEEL } from "../car/cineCamera.js";
 import type { ScriptShot } from "../car/viewKeys.js";
 import type { Line } from "./lines.js";
 
+/** The script where reduced motion is preferred: the ordinary view throughout, with no cut. It is set for its speed alone, at which the camera starts. */
+export const ORDINARY_VIEW: readonly ScriptShot[] = [{ at: 0, shot: "chase" }];
+
 export function driveShots(lines: readonly Line[]): readonly ScriptShot[] {
   const shots: ScriptShot[] = [{ at: 0, shot: HIGH }];
   const add = (i: number, shot: ScriptShot["shot"]): void => {

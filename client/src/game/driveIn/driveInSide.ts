@@ -19,7 +19,7 @@
  *   the first driving input. The car keeps itself going a little (`selfDrive.ts`); a pause is an ordinary one from here.
  * - **A party**, or a second player in the world, ends it at once, with the hint. The car is let go only to a player at the controls: until
  *   then it stays held, and where a second player is in the world it is brought to rest where it stands.
- * - **The view's keys** (V, C) do nothing until the hand-over, with reduced motion too, where no script is set.
+ * - **The view's keys** (V, C) do nothing until the hand-over, with reduced motion too, where the script is the ordinary view's alone (`ORDINARY_VIEW`).
  * - **The models** (`../town/away.ts`): the people's and the parked vehicles' are read under the card, and from the cut until `MODELS_AFTER_S` after the
  *   hand-over, or after any other end of the scene, none is.
  * - **The music** (`driveMusic.ts`): its loop is made a slice a frame until the cut, going on with what the session before this one began; the cut
@@ -46,7 +46,7 @@ import { modelsAhead } from "../town/modelsAhead.js";
 import { DRIVE_HINT, DRIVE_HINT_TOUCH } from "../words.js";
 import { createCues } from "./cues.js";
 import { driveBed, MUSIC_AFTER_S, MUSIC_OUT_S, MUSIC_STOP_S, type DriveBed, type DriveMusic } from "./driveMusic.js";
-import { driveShots } from "./driveShots.js";
+import { driveShots, ORDINARY_VIEW } from "./driveShots.js";
 import { endStart, holdCar, restCar } from "./driveWorld.js";
 import { DRIVE_LINES, lineUrl, loadLines, type Line } from "./lines.js";
 import { CARRY_S, createSelfDrive } from "./selfDrive.js";
@@ -125,7 +125,7 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
   /** Whose the scene's hold on the sound is. */
   const me = {};
   const drive = createSelfDrive(host.seed, way);
-  const shots = driveShots(DRIVE_LINES);
+  let shots = driveShots(DRIVE_LINES);
   const loading = new AbortController();
   let stage: Stage = "waiting";
   let session: HostSessionOf | null = null;
@@ -265,10 +265,10 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     AWAY.models = "held";
     last = now();
     drive.begin();
-    if (!hooks.reducedMotion()) {
-      scripted = true;
-      view.set(shots, way.speed);
-    }
+    // The ordinary view is set as a script too, for the run's speed: the camera then starts behind a car that goes at it already.
+    if (hooks.reducedMotion()) shots = ORDINARY_VIEW;
+    scripted = true;
+    view.set(shots, way.speed);
     sound.on(me);
     const loop = bed.take();
     if (loop !== null) music = host.ambient.driveMusic(loop);
