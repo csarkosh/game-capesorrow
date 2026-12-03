@@ -31,9 +31,10 @@ import { packSurface } from "./surfacePack.js";
 import type { RenderGame, RenderHost, RenderPlayer, RenderSide, RenderState } from "@csarkosh/engine/game/lite/renderGame";
 import type { ViewFrustumPlane } from "@csarkosh/engine/game/lite/cameraPose";
 import { PROP_ROUGHNESS } from "@csarkosh/engine/game/propBoxes";
-import { SLICE_READ_UNITS, sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
+import { SLICE_READ_UNITS, SLICE_WAITS, sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { WET_CAP } from "@csarkosh/engine/game/wetSurface";
 import { townStart } from "../../sim/town/start.js";
+import { AWAY } from "./away.js";
 import { BUILD_REACH as ROAD_REACH, createHighwayStream, type HighwayStream } from "./highwayParts.js";
 import { createRailStream, type RailStream } from "./railParts.js";
 import { SignAtlas } from "./signAtlas.js";
@@ -205,11 +206,18 @@ function inView(planes: readonly ViewFrustumPlane[], m: Made): boolean {
  * What a session that starts on the highway asks of the town's parts (`../driveIn/driveInGame.ts`).
  *
  * `from`: the place it starts at, in the car; it is cut to as the car sets off. The town's cells are
- * made nearest there first, the car's model is asked for at once and not after the town, and the world is not ready to be seen (`ready`) until the town,
- * the highway's and the railroad's cells round the camera and the car all stand: the road is under the car on the first frame, and the
- * town's making, whose first slice alone is a long frame, is never in the scene.
+ * made nearest `near` first (the place itself where none is given), after the highway's and the railroad's round it; the models (the car's, the people's, the parked
+ * vehicles') are asked for at once and not after the town; and the world is not ready to be seen (`ready`) until the town, the road and the railroad
+ * round the camera, the car and those models all stand: the road is under the car on the first frame, and the town's making, whose first slice
+ * alone is a long frame, is not in the scene. What the session has of all this is on `AWAY` (`away.ts`), for the scene and the card: past the wait's
+ * bound the road, the railroad and the car are enough, and from the bound or the cut to a little after the hand-over no model is fetched, read or drawn.
  */
-export type StartAway = { from?: (seed: number) => { x: number; z: number } };
+export type StartAway = { from?: (seed: number) => { x: number; z: number }; near?: (seed: number) => { x: number; z: number } };
+
+/** How many frames together all that is waited for has stood before the renderer says so: what came last has been drawn. */
+const STANDS_FRAMES = 3;
+/** How many times the town's making may wait for the road's, frames: a road that cannot be made does not keep the town from being. */
+const ROAD_FIRST_FRAMES = 600;
 
 /** The town's parts, with what a film or the cold open may ask of them: its windows' light, the look its glows' gain reads (play's by default), and no people (`people: false`: none outside or in the rooms, and no walkers); `townParts` (play) asks nothing. `StartAway` is the drive in's. */
 export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<GameLook>; people?: boolean } & StartAway): RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPartsApi> => (host: RenderHost) => {
@@ -217,6 +225,32 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   // Told once the town, the road and the car stand, where the session starts on the road (`from`).
   let whole: Promise<void> | null = null;
   let tellWhole: (() => void) | null = null;
+  let standFrames = 0;
+  // The people's and the vehicles' loads are going (only where the session starts on the road; play's begin as the town stands).
+  let modelsGoing = false;
+  /** Whether the people and the parked vehicles may be drawn: always, but in a session on the highway that has not yet let them. */
+  const modelsFree = (): boolean => opts.from === undefined || AWAY.models === "free";
+  /** Their loads follow `AWAY`: held from the cut or the bound, and begun (or gone on with) at any other time. */
+  const loadModels = (): void => {
+    if (AWAY.bound && AWAY.models === "load") AWAY.models = "held";
+    const go = AWAY.models !== "held";
+    if (go === modelsGoing) return;
+    modelsGoing = go;
+    if (go) {
+      vehicles?.begin();
+      people?.begin();
+    } else {
+      vehicles?.hold();
+      people?.hold();
+    }
+  };
+  /** Whether what the session waits for stands: the road, the railroad and the car always; the town, unless the wait's bound has come; the models while they load, and none half read while they are held. */
+  const standsNow = (): boolean => {
+    if (highway?.stands() !== true || rail?.stands(ROAD_REACH) !== true || car?.settled() !== true) return false;
+    if (AWAY.models === "held" && (vehicles?.busy() === true || people?.busy() === true)) return false;
+    if (AWAY.bound) return true;
+    return side.waiting() === 0 && (AWAY.models !== "load" || (vehicles?.waiting() ?? 0) + (people?.waiting() ?? 0) === 0);
+  };
   // What the lamps' thrown light and the people's lamps are scaled by, with the film's dimming of the other night lights (1 in play).
   const otherGain = opts.windowLight?.others ?? 1;
   const base = noParts(host);
@@ -624,7 +658,6 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       // The railroad's own materials (its draw order is its own, after the town's), reading the same texture layers and wear.
       const materials = { flat: material(true, wearsTextures), solid: material(false, wearsTextures) };
       worldSeed = forest.seed;
-      const start = (opts.from ?? townStart)(worldSeed);
       const railDraw = { engine, scene, materials, textured: wearsTextures, orders: { flat: orders.of(materials.flat) ?? DRAW_ORDER.scenery, solid: orders.of(materials.solid) ?? DRAW_ORDER.scenery } };
       rail = createRailStream(host, railDraw, worldSeed);
       // The highway's cells share the railroad's flat material (the town's own, with the depth lead of the flat ground) and its draw order.
@@ -781,7 +814,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       }
 
       function* build(): Slices {
-        const batches: TownBatch[] = yield* townGeometry(ground, host.tier === "low" ? "low" : "full", start, atlas, through);
+        const batches: TownBatch[] = yield* townGeometry(ground, host.tier === "low" ? "low" : "full", (opts.near ?? opts.from ?? townStart)(worldSeed), atlas, through);
         // A code-built car for each model vehicle until its model lands (and for good where its file fails): made first, so they stand with the town's first cells.
         if (fleet.length > 0) batches.unshift(...(yield* standInGeometry(ground, fleet)));
         // The atlas is as tall as its signs reach (the sign batches' UV are already in its terms); made, painted a few signs a slice and uploaded once.
@@ -840,14 +873,31 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         }
         building = false;
         // The town stands; now the vehicles' files are asked for, and each lands when it has.
+        if (opts.from !== undefined) return;
         vehicles?.begin();
         car?.begin();
         people?.begin();
       }
 
+      /** The town's making where the session starts on the road: after the road's cells, and what it throws is said. */
+      function* buildAway(): Slices {
+        for (let i = 0; i < ROAD_FIRST_FRAMES && !(highway?.stands() === true && rail?.stands(ROAD_REACH) === true); i++) yield SLICE_WAITS;
+        try {
+          yield* build();
+        } catch (error) {
+          AWAY.failed = true;
+          throw error;
+        }
+      }
+
       building = true;
-      host.jobs.begin(owner, build(), false, "town");
-      if (opts.from !== undefined) car.begin();
+      host.jobs.begin(owner, opts.from === undefined ? build() : buildAway(), false, "town");
+      if (opts.from !== undefined) {
+        AWAY.renderers++;
+        AWAY.stands = false;
+        car.begin();
+        loadModels();
+      }
 
       // The walkers' trips, as the scheduler's idle work: what is left of a frame's share when no job that cannot wait is pending. Not a timer's: a timer's slices
       // come on top of that share, a few in a frame. Nor a patient job: those run in the order they were begun, so the vehicles' and the car's models, begun
@@ -1040,7 +1090,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
 
     bodies(dt, lamp) {
       base.side.bodies(dt, lamp);
-      people?.step(dt);
+      if (modelsFree()) people?.step(dt);
       moveDoors();
     },
 
@@ -1048,10 +1098,11 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       base.side.seen(planes, cover);
       rail?.seen(planes);
       highway?.seen(planes);
-      vehicles?.seen(planes);
+      if (opts.from !== undefined) loadModels();
+      if (modelsFree()) vehicles?.seen(planes);
       car?.seen(planes);
       // A stand-in car goes for good the moment its model's meshes are made: out of the scene, its buffers let go, out of this list.
-      if (vehicles !== null) {
+      if (vehicles !== null && modelsFree()) {
         const models = vehicles;
         retireStandIns(made, (model) => models.ready(model), (m) => {
           if (isRainCover(m.layer)) hardCover?.remove(m.mesh);
@@ -1073,14 +1124,19 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
           setMeshVisible(m.mesh, want);
         }
       }
-      if (tellWhole !== null && side.waiting() === 0 && highway?.stands() === true && rail?.stands(ROAD_REACH) === true && car?.settled() === true) {
-        tellWhole();
-        tellWhole = null;
+      if (opts.from !== undefined && !AWAY.stands) {
+        standFrames = standsNow() ? standFrames + 1 : 0;
+        AWAY.stands = standFrames >= STANDS_FRAMES;
+        if (standFrames > 0) {
+          tellWhole?.();
+          tellWhole = null;
+        }
       }
     },
 
     ready() {
       if (opts.from === undefined || host.forest === null) return base.side.ready();
+      if (AWAY.stands) return Promise.resolve();
       whole ??= new Promise<void>((resolve) => (tellWhole = resolve));
       return whole;
     },

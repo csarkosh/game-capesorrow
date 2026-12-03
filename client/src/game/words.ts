@@ -72,6 +72,8 @@ export const MAP_SEARCH = "Search places";
 
 /** The title card after the cold open, under the title, when the mouse must be taken again before the game begins. */
 export const CLICK_TO_BEGIN = "Click to begin";
+/** The line on the black after the card, where the world is not yet ready to be cut to. */
+export const STILL_LOADING = "Almost there...";
 /** The Settings row that plays the cold open on the next Play, and the line under it once it is set. */
 export const REPLAY_OPENING = "Play the opening again";
 export const REPLAY_OPENING_QUEUED = "The opening plays on your next Play.";

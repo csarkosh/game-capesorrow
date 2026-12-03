@@ -17,6 +17,7 @@ import { driveInStart, driveRules } from "../../src/game/driveIn/driveWorld.js";
 import { LIT_GAIN, PORTASHTON_LOOK, litGainAt } from "../../src/look.js";
 import { driveRun, runCar } from "../../src/sim/car/driveRun.js";
 import { SEATED, FOOT, type Car } from "../../src/sim/car/types.js";
+import { roadCentreX } from "../../src/sim/town/roadCentre.js";
 import { townSpawnCells } from "../../src/sim/town/spawnCells.js";
 import { townStart } from "../../src/sim/town/start.js";
 import { startOfWorkerName, worldWorkerName } from "../../src/worldStart.js";
@@ -79,6 +80,10 @@ describe("the drive in's game", () => {
       expect(start).not.toBeNull();
       expect(game.startOf(seed)).toEqual(start);
       expect(from?.(seed)).toEqual(start);
+      // The town's making is nearest the first 400 m of the run: the far end of them, in the car's own lane.
+      const near = (town.asked[0]?.near as typeof from)?.(seed);
+      expect(near!.z - start.z).toBe(400);
+      expect(near!.x - roadCentreX(seed, near!.z)).toBeCloseTo(start.x - roadCentreX(seed, start.z), 9);
       const office = townStart(seed);
       expect(Math.hypot(start.x - office.x, start.z - office.z), `${seed}`).toBeGreaterThan(1000);
     }

@@ -17,7 +17,10 @@ import { COLD_LOOK } from "../../src/game/coldOpen/coldGame.js";
 import type { ColdOpenHooks } from "../../src/game/coldOpen/coldOpen.js";
 import { CARD_BLACK_MS, CARD_MS } from "../../src/game/coldOpen/titleCard.js";
 import { DRIVE_LOOK } from "../../src/game/driveIn/driveInGame.js";
+import type { DriveInHooks } from "../../src/game/driveIn/driveInSide.js";
 import { DRIVE_LINES, HANDOVER_S } from "../../src/game/driveIn/lines.js";
+import { AWAY, resetAway } from "../../src/game/town/away.js";
+import { STILL_LOADING } from "../../src/game/words.js";
 import { filmTurn } from "../../src/game/filmTurn.js";
 import { playSound } from "../../src/game/playSound.js";
 import { createPortAshtonPage, PORTASHTON_PAGE } from "../../src/page.js";
@@ -30,6 +33,17 @@ vi.mock("../../src/game/coldOpen/coldGame.js", async (original) => {
   return { ...real, coldOpenGame: (...args: Parameters<typeof real.coldOpenGame>) => ((cold.hooks = args[0]), real.coldOpenGame(...args)) };
 });
 
+// What the page gives the drive in's game and the hand-off, to call them by hand.
+const drive = vi.hoisted(() => ({ hooks: null as DriveInHooks | null, cut: null as (() => void) | null }));
+vi.mock("../../src/game/driveIn/driveInGame.js", async (original) => {
+  const real = await original<typeof import("../../src/game/driveIn/driveInGame.js")>();
+  return { ...real, driveInGame: (...args: Parameters<typeof real.driveInGame>) => ((drive.hooks = args[0]), real.driveInGame(...args)) };
+});
+vi.mock("../../src/game/coldOpen/handOff.js", async (original) => {
+  const real = await original<typeof import("../../src/game/coldOpen/handOff.js")>();
+  return { ...real, createHandOff: (deps: Parameters<typeof real.createHandOff>[0]) => ((drive.cut = deps.cut ?? null), real.createHandOff(deps)) };
+});
+
 const TOKEN = "wall-shade";
 const SEED = seedFromToken(TOKEN);
 const forest = createForest(SEED);
@@ -39,6 +53,7 @@ beforeEach(() => void vi.useFakeTimers());
 afterEach(() => {
   VIEW_SCRIPT.set(null);
   VIEW_SCRIPT.lockKeys(false);
+  resetAway("free");
   CAR_HELD.on = false;
   playSound.free();
   playSound.drop();
@@ -49,19 +64,27 @@ afterEach(() => {
 });
 
 /** The page with the cold open played to its card, and the session under the card made as the shell makes it. */
-function carded() {
+function carded(listen?: (type: string, fn: () => void) => void, during: () => void = () => undefined) {
   const doc = installStandInDom();
+  if (listen !== undefined) vi.spyOn(doc as unknown as { addEventListener(t: string, f: () => void): void }, "addEventListener").mockImplementation(listen);
   let contexts = 0;
   vi.stubGlobal("AudioContext", function () {
     contexts++;
     const { ctx } = fakeCtx();
     const oscillator = ctx.createOscillator.bind(ctx);
     ctx.createOscillator = () => Object.assign(oscillator(), { detune: param(0) as unknown as AudioParam });
-    return Object.assign(ctx as unknown as object, { resume: () => Promise.resolve(), addEventListener: () => undefined, removeEventListener: () => undefined, close: () => Promise.resolve() });
+    let state = "running";
+    const to = (next: string) => () => ((state = next), Promise.resolve());
+    const made = Object.assign(ctx as unknown as object, { resume: to("running"), suspend: to("suspended"), close: to("closed"), addEventListener: () => undefined, removeEventListener: () => undefined });
+    Object.defineProperty(made, "state", { get: () => state, configurable: true });
+    return made;
   });
   vi.stubGlobal("navigator", { connection: { effectiveType: "4g", saveData: false } });
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
-  vi.stubGlobal("requestAnimationFrame", () => 0);
+  vi.stubGlobal("requestAnimationFrame", (fn: () => void) => setTimeout(fn, 0));
+  const restart = vi.fn();
+  vi.stubGlobal("window", Object.assign(doc.window, { dispatchEvent: restart }));
+  vi.stubGlobal("PopStateEvent", class {});
   vi.stubGlobal("fetch", () => Promise.reject(new Error("no files here")));
   vi.stubGlobal("location", { href: `http://localhost:5174/game/${TOKEN}`, search: "", pathname: `/game/${TOKEN}` });
   const stored = new Map<string, string>();
@@ -81,6 +104,8 @@ function carded() {
   page.played();
   expect(PORTASHTON_PAGE.game.look).toBe(COLD_LOOK);
   const old = PORTASHTON_PAGE.game.audio();
+  cold.hooks!.started();
+  during();
   cold.hooks!.catchBegun();
   cold.hooks!.end();
   // The shell: the old session goes, then the new one's opening, its game, its sound and its side, in this order.
@@ -113,9 +138,11 @@ function carded() {
     side.afterSync(session.world, session.world.state, session.localEntityId, me, cmd);
   };
   const took = { mouse: true };
+  // The renderer of this session, which is not made here, has all it waits for.
+  AWAY.stands = true;
   opening.launched({ ready: Promise.resolve(), cover: () => () => void log.push("uncovered"), engage: () => Promise.resolve((input.engaged = took.mouse)) } as never);
   const card = () => doc.body.querySelector("div.cold-card");
-  return { doc, page, side, session, car: session.world.state.cars[0] as Car, bus, input, hud, own, heard, log, frame, took, card, stored, scene: () => scene, contexts: () => contexts };
+  return { restart, opening, game, doc, page, side, session, car: session.world.state.cars[0] as Car, bus, input, hud, own, heard, log, frame, took, card, stored, scene: () => scene, contexts: () => contexts };
 }
 
 describe("the cut from the card to the drive in", () => {
@@ -157,6 +184,38 @@ describe("the cut from the card to the drive in", () => {
     p.bus.dispose();
   }, timeLimit(120_000));
 
+  it("starts the session again as the detective's where the town could not be made: the same black and its line, and no scene", async () => {
+    const p = carded();
+    await vi.advanceTimersByTimeAsync(1000);
+    const restart = p.restart;
+    restart.mockClear();
+    AWAY.failed = true;
+    await vi.advanceTimersByTimeAsync(CARD_MS + 500);
+    expect([restart.mock.calls.length, p.card() === null, VIEW_SCRIPT.active()]).toEqual([1, false, false]);
+    p.side.dispose();
+    p.bus.dispose();
+    expect(p.page.openingFor(undefined as never, false)).toBe(p.opening);
+    expect(PORTASHTON_PAGE.game).toBe(EMPTY_GAME);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(p.card()!.textContent).toContain(STILL_LOADING);
+    const bus = PORTASHTON_PAGE.game.audio();
+    p.opening.launched({ ready: Promise.resolve(), cover: () => () => undefined, engage: () => Promise.resolve(true) } as never);
+    await vi.advanceTimersByTimeAsync(200);
+    expect([p.card(), VIEW_SCRIPT.active(), p.contexts()]).toEqual([null, false, 1]);
+    bus.dispose();
+  }, timeLimit(120_000));
+
+  it("takes the context a press in the cold open made: one in all, no press needed at the cut", async () => {
+    const presses: Record<string, (() => void)[]> = {};
+    const p = carded((type, fn) => void (presses[type] ??= []).push(fn), () => presses.keydown?.[0]?.());
+    expect(p.contexts()).toBe(1);
+    AWAY.stands = true;
+    await vi.advanceTimersByTimeAsync(CARD_MS + CARD_BLACK_MS);
+    expect([p.card() === null, p.contexts(), playSound.running()]).toEqual([true, 1, true]);
+    p.side.dispose();
+    p.bus.dispose();
+  }, timeLimit(120_000));
+
   it("left for the title page in the middle of a line, leaves nothing of itself, and the next Play is the detective's", async () => {
     const p = carded();
     await vi.advanceTimersByTimeAsync(CARD_MS + CARD_BLACK_MS);
@@ -170,5 +229,31 @@ describe("the cut from the card to the drive in", () => {
     expect(p.stored.get("capesorrow.coldOpen.seen")).toBe("1");
     p.page.played();
     expect(PORTASHTON_PAGE.game).toBe(EMPTY_GAME);
+  }, timeLimit(120_000));
+});
+
+describe("the scene's begin, as the page keeps it", () => {
+  it("is let go once used, and by every way out: a later cut never calls an old one", async () => {
+    const ways: [string, (p: ReturnType<typeof carded>) => void][] = [
+      ["the cut", () => undefined],
+      ["the title page", (p) => void p.page.showLanding(asHtml(p.doc.createElement("div")) as HTMLDivElement, { kind: "home" } as never, { play: () => undefined, toPanel: () => undefined } as never)],
+      ["turned away", (p) => p.page.turnedAway()],
+      ["a failed start", (p) => p.opening.failed()],
+      ["another launch", (p) => (p.page.openingFor(undefined as never, false) as unknown as { end(): void }).end()],
+    ];
+    for (const [way, out] of ways) {
+      const p = carded();
+      const begin = vi.fn();
+      drive.hooks!.onCut(begin);
+      if (way === "the cut") await vi.advanceTimersByTimeAsync(CARD_MS + CARD_BLACK_MS);
+      expect(begin.mock.calls.length, way).toBe(way === "the cut" ? 1 : 0);
+      out(p);
+      drive.cut!();
+      expect(begin.mock.calls.length, way).toBe(way === "the cut" ? 1 : 0);
+      p.side.dispose();
+      p.bus.dispose();
+      (p.opening as unknown as { end(): void }).end();
+      vi.restoreAllMocks();
+    }
   }, timeLimit(120_000));
 });

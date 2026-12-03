@@ -7,11 +7,13 @@ import { CATCH_BLACK_MS, CATCH_STRIKE_MS, createCatch, prefersReducedMotion } fr
 import { createColdOpen, type ColdOpenHooks } from "../../src/game/coldOpen/coldOpen.js";
 import { EMPTY_GAME } from "../../src/game.js";
 import { COLD_LOOK_NAMES, COLD_OPEN_COMMANDS, answerColdOpen, coldSkipAsked, sayColdOpen } from "../../src/game/coldOpen/coldOpenCommand.js";
-import { createHandOff, type HandOffOpening } from "../../src/game/coldOpen/handOff.js";
+import { READY_MAX_MS } from "@csarkosh/engine/game/startReady";
+import { createHandOff, READY_BOUND_S, WAIT_LINE_MS, type HandOffOpening } from "../../src/game/coldOpen/handOff.js";
 import { SEEN_NAME, createSeenFlag, seenKey } from "../../src/game/coldOpen/seenFlag.js";
 import { CARD_BLACK_MS, CARD_MS, CARD_STYLE, createTitleCard, type TitleCard } from "../../src/game/coldOpen/titleCard.js";
+import { TITLE_CREAM } from "../../src/game/titleColours.js";
 import { LANDING_STYLE } from "../../src/game/landing.js";
-import { CLICK_TO_BEGIN, COLD_OPEN_BAD_LOOK, COLD_OPEN_DEV_ONLY, COLD_OPEN_NOT_IN_PARTY, COLD_SKIP_ON_ADDRESS, TITLE_LEAD, TITLE_NAME } from "../../src/game/words.js";
+import { CLICK_TO_BEGIN, COLD_OPEN_BAD_LOOK, COLD_OPEN_DEV_ONLY, COLD_OPEN_NOT_IN_PARTY, COLD_SKIP_ON_ADDRESS, STILL_LOADING, TITLE_LEAD, TITLE_NAME } from "../../src/game/words.js";
 
 /**
  * The cold open's page side: the flag that says it has been seen, the getter's choice of game, the catch, and the hand-off to
@@ -210,11 +212,17 @@ describe("reduced motion at the catch", () => {
 });
 
 /** A card that writes what is done to it. */
-function fakeCard(log: string[]): TitleCard & { click(): void; asked: boolean } {
+function fakeCard(log: string[]): TitleCard & { click(): void; asked: boolean; waiting: boolean; waits: boolean[] } {
   let onClick: (() => void) | null = null;
   const card = {
     root: {} as HTMLElement,
     asked: false,
+    waiting: false,
+    waits: [] as boolean[],
+    wait: (on: boolean) => {
+      card.waiting = on;
+      card.waits.push(on);
+    },
     show: () => void log.push("card"),
     askClick: (on: boolean) => {
       card.asked = on;
@@ -300,6 +308,7 @@ function clockTimers() {
       now = until;
     },
     pending: () => due.filter((d) => !d.off).map((d) => d.at - now),
+    now: () => now,
   };
 }
 
@@ -524,6 +533,140 @@ describe("the hand-off: black, the title card, then the detective's session", ()
         expect(log.filter((l) => l === "music stop").length).toBe(1);
       }
     }
+  });
+});
+
+describe("the wait on the black", () => {
+  /** A hand-off whose session starts on the highway, run by a clock: what its town says of itself, and whether the page is hidden. */
+  function waiting(drive = true) {
+    const log: string[] = [];
+    const card = fakeCard(log);
+    const time = clockTimers();
+    const page = { hidden: false };
+    const away = { models: "load" as const, bound: false, stands: false, failed: false, renderers: 1 };
+    const relaunched = vi.fn(() => true);
+    const cut = vi.fn();
+    const state = { away: drive ? away : null, took: true };
+    const handOff = createHandOff({ card, pointer: fakePointer(true), later: time.later, now: time.now, hidden: () => page.hidden, away: () => state.away, townFailed: relaunched, cut });
+    handOff.begin();
+    const launch = () => {
+      const made = fakeHandle(log, () => state.took);
+      handOff.launched(made.handle);
+      return made;
+    };
+    const first = launch();
+    const go = async (ms: number) => { time.advance(ms); await settle(); };
+    return { log, card, time, page, away, state, relaunched, cut, handOff, launch, ready: first.ready, go };
+  }
+  const BLACK = CARD_MS + CARD_BLACK_MS;
+
+  it("is bare for three seconds past the card's own, and then has the quiet line, which goes with it at the cut", async () => {
+    expect([WAIT_LINE_MS, READY_BOUND_S, STILL_LOADING]).toEqual([3000, 25, "Almost there..."]);
+    for (const drive of [true, false]) {
+      const w = waiting(drive);
+      await w.go(BLACK + WAIT_LINE_MS - 100);
+      expect(w.card.waits).toEqual([]);
+      await w.go(200);
+      expect(w.card.waits).toEqual([true]);
+      w.away.stands = true;
+      w.ready();
+      await settle();
+      await w.go(200);
+      expect([w.handOff.live(), w.cut.mock.calls.length, w.time.pending()]).toEqual([false, 1, []]);
+    }
+  });
+
+  it("never has the line where the session is ready in time, nor where it waits for the click alone", async () => {
+    const w = waiting();
+    w.away.stands = true;
+    w.state.took = false;
+    w.ready();
+    await settle();
+    await w.go(BLACK + WAIT_LINE_MS + 5000);
+    expect([w.card.asked, w.card.waits, w.handOff.live()]).toEqual([true, [], true]);
+    // Refused once, the mouse is asked for again by a click and by nothing else.
+    expect(w.log.filter((l) => l === "engage")).toHaveLength(1);
+    w.state.took = true;
+    w.card.click();
+    await settle();
+    expect(w.handOff.live()).toBe(false);
+  });
+
+  it("is ended at the bound where the road and the car stand, though the rest is not ready, and not before it", async () => {
+    const w = waiting();
+    await w.go(CARD_MS + READY_BOUND_S * 1000 - 200);
+    expect(w.away.bound).toBe(false);
+    await w.go(400);
+    expect([w.away.bound, w.handOff.live()]).toEqual([true, true]);
+    // The town's part answers the bound once its road and its car stand and no model is being read.
+    w.away.stands = true;
+    await w.go(200);
+    expect([w.handOff.live(), w.cut.mock.calls.length]).toEqual([false, 1]);
+  });
+
+  it("goes on past the bound, with the line, where the road or the car does not stand, to the engine's own bound", async () => {
+    const w = waiting();
+    w.ready();
+    await settle();
+    await w.go(CARD_MS + READY_MAX_MS - 200);
+    expect([w.handOff.live(), w.card.waiting, w.away.bound]).toEqual([true, true, true]);
+    await w.go(400);
+    expect(w.handOff.live()).toBe(false);
+  });
+
+  it("does not count the time the page is hidden, and keeps its line and its bound for the return, though the engine's own time is up", async () => {
+    const w = waiting();
+    await w.go(BLACK + 4000);
+    w.page.hidden = true;
+    await w.go(200);
+    w.ready();
+    await settle();
+    await w.go(90_000);
+    expect([w.handOff.live(), w.card.waiting, w.away.bound]).toEqual([true, true, false]);
+    w.page.hidden = false;
+    await w.go((READY_BOUND_S - 4 - CARD_BLACK_MS / 1000) * 1000 + 400);
+    expect([w.away.bound, w.handOff.live()]).toEqual([true, true]);
+    w.away.stands = true;
+    await w.go(200);
+    expect(w.handOff.live()).toBe(false);
+  });
+
+  it("goes by the renderer that stands, where the first was lost or another tier's took its place: the first one's word is never told", async () => {
+    const w = waiting();
+    await w.go(BLACK + 4000);
+    w.away.stands = false;
+    w.away.renderers = 2;
+    await w.go(1000);
+    expect([w.handOff.live(), w.card.waiting]).toEqual([true, true]);
+    w.away.stands = true;
+    await w.go(200);
+    expect(w.handOff.live()).toBe(false);
+    // The first renderer's own needs the session's word as well: the forest is the engine's.
+    const one = waiting();
+    one.away.stands = true;
+    await one.go(BLACK + 4000);
+    expect(one.handOff.live()).toBe(true);
+    one.ready();
+    await settle();
+    expect(one.handOff.live()).toBe(false);
+  });
+
+  it("starts the session again as the detective's, under the same black, where the town's making failed; the first one's word counts no more", async () => {
+    const w = waiting();
+    await w.go(BLACK + 4000);
+    w.away.failed = true;
+    await w.go(300);
+    expect([w.relaunched.mock.calls.length, w.handOff.live(), w.card.waiting]).toEqual([1, true, true]);
+    w.ready();
+    await settle();
+    expect(w.handOff.live()).toBe(true);
+    w.state.away = null;
+    const again = w.launch();
+    await w.go(500);
+    expect([w.handOff.live(), w.relaunched.mock.calls.length]).toEqual([true, 1]);
+    again.ready();
+    await settle();
+    expect([w.handOff.live(), w.log.filter((l) => l === "uncover").length]).toEqual([false, 1]);
   });
 });
 
@@ -800,6 +943,22 @@ describe("the one launch after the card", () => {
     c.hooks().end();
     c.timers.run();
     expect(launch(c)[0]).toBe(DRIVE);
+  });
+
+  it("is started again as the detective's under the same card where its town could not be made, once", () => {
+    const c = carded();
+    expect(launch(c)[0]).toBe(DRIVE);
+    const restarts = () => c.log.filter((l) => l === "restart").length;
+    const before = restarts();
+    expect(c.cold.ordinary()).toBe(true);
+    expect(c.cold.ordinary()).toBe(false);
+    c.timers.run();
+    expect([restarts() - before, c.bare.on, c.made[0]!.live()]).toEqual([1, true, true]);
+    expect(c.cold.opening()).toBe(c.made[0]);
+    expect(c.cold.game()).toBe("detective");
+    // Nothing to start again in any other session.
+    c.cold.left();
+    expect(c.cold.ordinary()).toBe(false);
   });
 
   it("is the detective's in a world with no run", () => {
@@ -1375,6 +1534,23 @@ describe("the title card", () => {
     card.askClick(true);
     card.cut();
     expect(line?.style.opacity).toBe("1");
+  });
+
+  it("has a small quiet line of its own in the middle of the black, in the title page's cream, shown only while it is told to", () => {
+    const doc = installStandInDom();
+    const card = createTitleCard(asHtml(doc.body), doc as unknown as Document);
+    card.show();
+    const line = doc.body.querySelector("p.cold-card-wait")!;
+    expect([line.textContent, (line.style as unknown as CSSStyleDeclaration).opacity]).toEqual(["", "0"]);
+    card.wait(true);
+    expect([line.textContent, (line.style as unknown as CSSStyleDeclaration).opacity]).toEqual([STILL_LOADING, "1"]);
+    card.wait(false);
+    expect([line.textContent, (line.style as unknown as CSSStyleDeclaration).opacity]).toEqual(["", "0"]);
+    const rule = /\.cold-card \.cold-card-wait \{([^}]*)\}/.exec(CARD_STYLE)![1]!;
+    expect(rule).toContain(`color: ${TITLE_CREAM}`);
+    expect(rule).toContain("place-items: center");
+    expect(rule).toContain("font-size: 0.85rem");
+    expect(rule).toContain("pointer-events: none");
   });
 
   it("says its words from the words module", () => {

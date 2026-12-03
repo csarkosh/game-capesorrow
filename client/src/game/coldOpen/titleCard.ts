@@ -3,10 +3,10 @@
  * Port Ashford", its two parts as the title page sets them), and, while the mouse must be taken again, "Click to begin" under it. It stands
  * in the document's body, over the canvas, the HUD and the pause menu, from the scene's end: up at once at full (its music rises in over
  * 200 ms), the title cut from it `CARD_MS` later (the black and the click line stay), and the whole of it cut away when the detective's
- * game is cut to (`handOff.ts`): no fade either way.
+ * game is cut to (`handOff.ts`): no fade either way. Where the black has to last longer than its own time it has one small line in its middle.
  */
 import { TITLE_CREAM, TITLE_RED } from "../titleColours.js";
-import { CLICK_TO_BEGIN, TITLE_LEAD, TITLE_NAME } from "../words.js";
+import { CLICK_TO_BEGIN, STILL_LOADING, TITLE_LEAD, TITLE_NAME } from "../words.js";
 
 /** How long the title stands on the card from its first frame (ms); then it is cut to black. */
 export const CARD_MS = 6300;
@@ -40,6 +40,11 @@ export const CARD_STYLE = `
     margin: 0; min-height: 1.5em; font-family: "Courier New", Courier, "Nimbus Mono PS", ui-monospace, monospace;
     font-size: 0.95rem; letter-spacing: 0.04em; color: ${TITLE_CREAM};
   }
+  .cold-card .cold-card-wait {
+    position: absolute; inset: 0; margin: 0; display: grid; place-items: center; pointer-events: none;
+    font-family: "Courier New", Courier, "Nimbus Mono PS", ui-monospace, monospace;
+    font-size: 0.85rem; letter-spacing: 0.04em; color: ${TITLE_CREAM};
+  }
   @media (max-width: 480px) {
     .cold-card { padding-left: 0.5rem; padding-right: 0.5rem; }
     .cold-card h1 .cold-card-lead { font-size: clamp(0.9rem, 5.3vw, 1.5rem); }
@@ -53,6 +58,8 @@ export type TitleCard = {
   show(): void;
   /** "Click to begin" under the title (or on the black after it), or not. */
   askClick(on: boolean): void;
+  /** The quiet line in the middle of the black (`STILL_LOADING`), or not. */
+  wait(on: boolean): void;
   /** The title cut from it at once: black, the click line as it was. */
   cut(): void;
   /** Out of the page. */
@@ -78,7 +85,10 @@ export function createTitleCard(container: HTMLElement, doc: Document = document
   click.className = "cold-card-click";
   // Hidden by its opacity as well as empty while the card does not ask, so what reads the page reads what it shows.
   click.style.opacity = "0";
-  root.append(style, title, click);
+  const wait = doc.createElement("p");
+  wait.className = "cold-card-wait";
+  wait.style.opacity = "0";
+  root.append(style, title, click, wait);
   return {
     root,
     show() {
@@ -92,6 +102,10 @@ export function createTitleCard(container: HTMLElement, doc: Document = document
       click.textContent = on ? CLICK_TO_BEGIN : "";
       click.style.opacity = on ? "1" : "0";
       root.classList.toggle("asking", on);
+    },
+    wait(on) {
+      wait.textContent = on ? STILL_LOADING : "";
+      wait.style.opacity = on ? "1" : "0";
     },
     cut() {
       title.style.visibility = "hidden";

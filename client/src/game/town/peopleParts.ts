@@ -164,8 +164,13 @@ export const STILL_CLIPS: readonly string[] = ["wait", "idle"];
 export const WALKER_KEY = 1_000_000;
 
 export type PeopleParts = {
-  /** Begins loading the models the people use. Once. */
+  /** Begins loading the models the people use: once, or those that had not landed when it was held. */
   begin(): void;
+  /** Lets go of what is still being loaded, until `begin` is called again. What has landed stays. */
+  hold(): void;
+  /** Models still being loaded; and whether a file is still being fetched or read, one let go of by `hold` included: a read cannot be stopped half way. */
+  waiting(): number;
+  busy(): boolean;
   /** Calls `visit` with each person drawn at the last step, where their schedule has them (before any nudge): the standers by their place in the list, the walkers by `WALKER_KEY` and their id. */
   each(visit: (p: Seen) => void): void;
   /** What moves a body off its schedule from now on (`peopleReact.ts`, `nudgeOf`), or null for nothing: asked for every body drawn, every frame, with the body's key and the yaw its schedule gives it. */
@@ -325,7 +330,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
   const wetNow = new Set<PlacedPerson>();
   /** A sitter's body is on the floor under the middle of the seat, raised by the seat's height less the one the clip was made for. */
   const seatLift = (person: Body, sitting: boolean): number => (person.seat === null || !sitting ? 0 : person.seat.top - (person.seat.family === "stool" ? STOOL_CLIP_SEAT : CHAIR_CLIP_SEAT));
-  const loads = new AbortController();
+  let loads = new AbortController();
   const missing = new Set<string>();
   const orders = createDrawOrders(DRAW_ORDER.bodies);
   const reach = host.low ? PEOPLE_REACH_LOW : PEOPLE_REACH;
@@ -334,6 +339,9 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
   const lamps = emptyPeopleLamps();
   const dressed: PbrMaterialProps[] = [];
   let pending = 0;
+  /** The loads that have not answered, whoever still wants them, and the models that will never be. */
+  let out = 0;
+  const gone = new Set<PersonModel>();
   let landed = 0;
   let began = false;
   let disposed = false;
@@ -359,8 +367,11 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
   function begin(): void {
     if (began || disposed) return;
     began = true;
-    pending = batches.size;
-    for (const batch of batches.values()) {
+    const wanted = [...batches.values()].filter((b) => b.model === null && !gone.has(b.id));
+    pending = wanted.length;
+    const mine = loads;
+    for (const batch of wanted) {
+      out++;
       void loadSkinnedModel(host.engine, host.scene, modelUrl(`models/${batch.id}.glb`), {
         capacity: batch.people.length + walk.cap,
         clipLayout: "rigid",
@@ -384,11 +395,13 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
         uploads: host.uploads,
       }).then(
         (model) => {
-          if (disposed) {
+          out--;
+          if (disposed || mine !== loads) {
             model.dispose();
             return;
           }
           if (!model.clips.has("idle")) {
+            gone.add(batch.id);
             model.dispose();
             console.warn(`the person model ${batch.id} has no idle clip; its people are not drawn`);
             done();
@@ -425,7 +438,9 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           done();
         },
         (error: unknown) => {
-          if (disposed || loads.signal.aborted) return;
+          out--;
+          if (disposed || mine.signal.aborted) return;
+          gone.add(batch.id);
           console.warn(`the person model ${batch.id} could not be loaded; its people are not drawn:`, error);
           done();
         },
@@ -817,6 +832,15 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
 
   return {
     begin,
+    hold() {
+      if (!began || disposed) return;
+      began = false;
+      pending = 0;
+      loads.abort();
+      loads = new AbortController();
+    },
+    waiting: () => pending,
+    busy: () => out > 0,
     step,
     each(visit) {
       for (const batch of batches.values()) {

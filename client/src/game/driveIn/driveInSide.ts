@@ -20,6 +20,8 @@
  * - **A party**, or a second player in the world, ends it at once, with the hint. The car is let go only to a player at the controls: until
  *   then it stays held, and where a second player is in the world it is brought to rest where it stands.
  * - **The view's keys** (V, C) do nothing until the hand-over, with reduced motion too, where no script is set.
+ * - **The models** (`../town/away.ts`): the people's and the parked vehicles' are read under the card, and from the cut until `MODELS_AFTER_S` after the
+ *   hand-over, or after any other end of the scene, none is.
  * - **The HUD.** The detective's side sets its own captions, gauges, hints and door's line each frame: until the hand-over the scene stands
  *   between it and the HUD for those (`cover`), so that a caption's fade is never begun again by a null set first.
  * - **Every way out** gives back the HUD, the view, the car and the sound, and stops the voice. What `inner` is, the side then is.
@@ -34,6 +36,7 @@ import type { WalkWorld, Walker } from "../../sim.js";
 import { CAR_HELD } from "../car/carHeld.js";
 import type { ViewScript } from "../car/viewKeys.js";
 import { playSound, type PlaySound } from "../playSound.js";
+import { AWAY, resetAway } from "../town/away.js";
 import { DRIVE_HINT, DRIVE_HINT_TOUCH } from "../words.js";
 import { createCues } from "./cues.js";
 import { driveShots } from "./driveShots.js";
@@ -45,6 +48,8 @@ import { CARRY_S, createSelfDrive } from "./selfDrive.js";
 export const DRIVE_HINT_MS = 5000;
 /** How long a player has the controls, with no card up and no cut, before the scene begins by itself, seconds. */
 export const SELF_BEGIN_S = 10;
+/** How long after the hand-over the people's and the vehicles' models wait, seconds. */
+export const MODELS_AFTER_S = 3;
 /** A gap between two frames longer than this is a pause that nobody saw: the voice was not the clock's any more, seconds. */
 export const GAP_S = 1;
 /** The most one frame moves the scene's clock, seconds: what the engine's accumulator lets the car's ticks go on by in one (15 of them). */
@@ -129,6 +134,8 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
   let stepped = 0;
   let ridden = 0;
   let hintUp = false;
+  /** The seconds since the scene was over, until the models are let go on. */
+  let since = 0;
 
   // The voice.
   let voices: readonly (AudioBuffer | null)[] = [];
@@ -236,6 +243,7 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
   const begin = (): void => {
     if (stage !== "waiting") return;
     stage = "riding";
+    AWAY.models = "held";
     last = now();
     drive.begin();
     if (!hooks.reducedMotion()) {
@@ -289,8 +297,12 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     return null;
   };
 
+  /** This side has gone: what it had of the page may be another's now. */
+  let gone = false;
   /** Lets go of all the scene has of the page, once, and leaves the detective's side alone. */
   const letGo = (): void => {
+    if (!gone) resetAway("free");
+    gone = true;
     const was = stage;
     stage = "done";
     page?.removeEventListener("visibilitychange", onVisibility);
@@ -304,6 +316,7 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
 
   // A start that fails after this has no `dispose`: the engine undoes what was made.
   host.made(letGo);
+  resetAway("load");
   view.lockKeys(true);
   sound.hold(me);
   page?.addEventListener("visibilitychange", onVisibility);
@@ -326,6 +339,7 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
       const at = now();
       const dt = Math.max(0, at - last);
       last = at;
+      if (AWAY.models !== "free" && stage !== "waiting" && stage !== "riding" && (since += dt) >= MODELS_AFTER_S) AWAY.models = "free";
       if (stage === "done" || world === null) return;
       if (stage === "waiting" || stage === "riding" || stage === "handed") {
         const party = hooks.party() || world.state.players.size > 1;

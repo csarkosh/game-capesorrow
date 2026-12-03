@@ -326,3 +326,133 @@ describe("the sound of a session that is seen with no press in it", () => {
     expect(contexts.length).toBe(1);
   });
 });
+
+describe("the next session's context, made in a press that comes before it", () => {
+  /** A browser that lets a context run only from a press it counts, and from then on at any call, as Safari does; and one that runs them all. */
+  function strict(always = false) {
+    const on = page();
+    const log: string[] = [];
+    const made: { state: string; allowed: boolean; ctx: AudioContext; created: ReturnType<typeof fakeCtx>["created"] }[] = [];
+    let counting = false;
+    const sound = createPlaySound({
+      page: () => on.target,
+      createCtx: () => {
+        const base = context(always ? "running" : "suspended");
+        const own = { state: always ? "running" : "suspended", allowed: always || counting, ctx: base.ctx, created: base.created };
+        Object.assign(base.ctx as unknown as Record<string, unknown>, {
+          resume: () => {
+            if (counting) own.allowed = true;
+            if (!own.allowed) return new Promise(() => undefined);
+            own.state = "running";
+            log.push("ran");
+            return Promise.resolve();
+          },
+          suspend: () => { own.state = "suspended"; log.push("suspended"); return Promise.resolve(); },
+          close: () => { own.state = "closed"; return Promise.resolve(); },
+        });
+        Object.defineProperty(base.ctx, "state", { get: () => own.state, configurable: true });
+        made.push(own);
+        return base.ctx;
+      },
+    });
+    const press = async (type: string, counts = true) => { counting = counts; on.fire(type); counting = false; await later(); };
+    return { sound, on, log, made, press };
+  }
+  const later = async (): Promise<void> => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+
+  for (const type of ["keydown", "pointerdown", "touchend", "click"]) {
+    it(`makes it at the first ${type}, has it run once and stand, and runs it at the cut with no press`, async () => {
+      const s = strict();
+      s.sound.ahead();
+      expect(s.made).toHaveLength(0);
+      await s.press(type);
+      expect([s.made.length, s.made[0]!.state, s.log]).toEqual([1, "suspended", ["ran", "suspended"]]);
+      // No more is asked of it by the presses after.
+      await s.press(type);
+      expect([s.made.length, s.log.length]).toEqual([1, 2]);
+      s.sound.hold();
+      const bus = s.sound.session();
+      expect(s.made[0]!.state).toBe("suspended");
+      s.sound.on();
+      await later();
+      expect([s.made.length, s.made[0]!.state, s.sound.running()]).toEqual([1, "running", true]);
+      bus.dispose();
+      expect(s.made[0]!.state).toBe("closed");
+    });
+  }
+
+  it("asks again at each press until one counts, with the one context", async () => {
+    const s = strict();
+    s.sound.ahead();
+    await s.press("keydown", false);
+    await s.press("pointerdown", false);
+    expect([s.made.length, s.log]).toEqual([1, []]);
+    await s.press("touchend");
+    expect([s.made.length, s.log]).toEqual([1, ["ran", "suspended"]]);
+    expect(s.on.count()).toBe(0);
+  });
+
+  it("is made at the cut, as ever, where no press came, and no second one by a press after", async () => {
+    const s = strict();
+    s.sound.ahead();
+    const bus = s.sound.session();
+    s.sound.on();
+    await later();
+    expect([s.made.length, s.made[0]!.state]).toEqual([1, "suspended"]);
+    await s.press("keydown");
+    expect([s.made.length, s.made[0]!.state]).toEqual([1, "running"]);
+    bus.dispose();
+  });
+
+  it("is the session's by a press under the card too, held silent, and never a second", async () => {
+    const s = strict();
+    s.sound.ahead();
+    s.sound.hold();
+    const bus = s.sound.session();
+    await s.press("click");
+    expect([s.made.length, s.log]).toEqual([1, ["ran", "suspended"]]);
+    s.sound.on();
+    await later();
+    expect([s.made.length, s.made[0]!.state]).toEqual([1, "running"]);
+    bus.dispose();
+  });
+
+  it("is let go where no session took it, and Play's own press is as it was: one context, running, its own", async () => {
+    const s = strict();
+    s.sound.ahead();
+    await s.press("keydown");
+    s.sound.drop();
+    expect([s.made[0]!.state, s.on.count()]).toEqual(["closed", 0]);
+    await s.press("keydown");
+    expect(s.made).toHaveLength(1);
+    s.sound.ahead();
+    await s.press("keydown");
+    s.sound.pressed(false, PORTASHTON_LOOK.weather!);
+    expect([s.made.length, s.made[1]!.state]).toEqual([3, "closed"]);
+    s.sound.drop();
+  });
+
+  it("is kept through a scene played again: one at most", async () => {
+    const s = strict();
+    s.sound.ahead();
+    await s.press("keydown");
+    s.sound.ahead();
+    await s.press("keydown");
+    expect(s.made).toHaveLength(1);
+    s.sound.drop();
+  });
+
+  it("comes in from silence at the cut in a browser that runs every context, as without it", async () => {
+    const s = strict(true);
+    s.sound.ahead();
+    await s.press("keydown");
+    const bus = s.sound.session();
+    s.sound.on();
+    await later();
+    expect([s.made.length, s.made[0]!.state]).toEqual([1, "running"]);
+    const scene = s.made[0]!.created.gains.filter((g) => g.gain.ramps.some((r) => r.kind === "linear" && r.value === 1 && r.time === FADE_IN_S));
+    expect(scene).toHaveLength(1);
+    expect(scene[0]!.gain.ramps.slice(-2)).toEqual([{ kind: "set", value: 0, time: 0 }, { kind: "linear", value: 1, time: FADE_IN_S }]);
+    bus.dispose();
+  });
+});

@@ -16,6 +16,11 @@
  * - **The detective's session after the cold open** comes on by itself, since a player who walks by keyboard may never press a pointer in
  *   it: silent under the title card (`hold`), unlocked and faded in at the card's cut (`on`, the one call the cut makes), or at its first
  *   frame where the scene ended with no card (`onAtFirstFrame`). Where the browser holds its context, the next key, click or touch runs it.
+ *   A browser that lets a context start only inside a press would hold that one silent until the next, and there may be none for a whole scene: so
+ *   its context is made **ahead** (`ahead`), in a press while the session before it plays, run once in that press and then suspended: such a
+ *   browser lets one that has run so run again at any call. It stands suspended, with nothing connected and nothing rendered, until the
+ *   session's bus is unlocked, and is the one that bus takes. Every press asks until it has run (a browser counts what it will: not Escape, for
+ *   some not a modifier, for a touch its end and not its start). Where no press comes, the bus makes its own at the cut as before.
  * - **A scene of the session's own** (`driveIn/driveInSide.ts`) holds it too, as another owner, from its side's making to its own cut: the card
  *   going does not open it.
  * - **A bus no session took** (back on the title page, a visitor turned away, a failed start) is let go (`drop`).
@@ -51,6 +56,8 @@ export type PlaySound = {
   pressed(muted: boolean, weather: WeatherParams): void;
   /** The bus of the session being made: Play's, once, or a new one. */
   session(): SessionAudio;
+  /** From now the page's presses make the next session's context, once, and have it run and stand suspended until that session's bus takes it. */
+  ahead(): void;
   /** The page's mute changed while no session holds the bus. */
   muted(on: boolean): void;
   /** Lets go of a bus no session took. */
@@ -127,7 +134,9 @@ function keepRunning(ctx: AudioContext, back: () => void, page: GestureTarget | 
 /** What is kept of a session's bus: its unlock from silence, its coming in where a press unlocked it under a hold, and whether its context runs. */
 type Own = { on(): void; free(): void; running(): boolean };
 
-export function createPlaySound(deps: PlaySoundDeps = {}): PlaySound {
+export function createPlaySound(given: PlaySoundDeps = {}): PlaySound {
+  /** The page's own, with every bus unlocked on the context made ahead where there is one (`takeCtx`). */
+  const deps = { ...given, createCtx: (): AudioContext => takeCtx() };
   const pageOf = deps.page ?? documentPage;
   /** Play's bus, until a session takes it. */
   let waiting: SessionAudio | null = null;
@@ -137,6 +146,33 @@ export function createPlaySound(deps: PlaySoundDeps = {}): PlaySound {
   /** Who holds the session's sound silent. */
   const holders = new Set<unknown>();
   let owed = false;
+  const newCtx = given.createCtx ?? (() => new AudioContext());
+  /** The next session's context, made in a press (`ahead`), and what takes the presses' listeners off while they are on. */
+  let forward: AudioContext | null = null;
+  let disarm: (() => void) | null = null;
+
+  /** A press while the next session's context has not yet run: it is made, if it is not, and asked to run. Refused or not answered, the next press asks. */
+  function press(): void {
+    try {
+      const c = (forward ??= newCtx());
+      void Promise.resolve(c.resume?.()).then(() => {
+        if (forward !== c || (c.state as string) !== "running") return;
+        disarm?.();
+        void Promise.resolve(c.suspend?.()).catch(() => undefined);
+      }, () => undefined);
+    } catch {
+      // None to be had here: the session tries its own.
+      disarm?.();
+    }
+  }
+
+  /** The context a bus is unlocked on: the one made ahead, once, else a new one. */
+  const takeCtx = (): AudioContext => {
+    const c = forward;
+    forward = null;
+    disarm?.();
+    return c !== null && (c.state as string) !== "closed" ? c : newCtx();
+  };
 
   /** A bus of the game's sound; `fade` brings it in from silence, which Play's own does, and a session's that comes on by itself. */
   function make(fade: boolean): SessionAudio {
@@ -193,6 +229,9 @@ export function createPlaySound(deps: PlaySoundDeps = {}): PlaySound {
     waiting?.dispose();
     waiting = null;
     owed = false;
+    disarm?.();
+    if (forward !== null) void Promise.resolve(forward.close?.()).catch(() => undefined);
+    forward = null;
   };
   const free = (owner: unknown = CARD): void => {
     holders.delete(owner);
@@ -231,6 +270,15 @@ export function createPlaySound(deps: PlaySoundDeps = {}): PlaySound {
     },
     holding: (owner = CARD) => holders.has(owner),
     running: () => current?.running() ?? false,
+    ahead() {
+      if (forward !== null || disarm !== null) return;
+      const page = pageOf();
+      for (const type of GESTURES) page?.addEventListener(type, press, true);
+      disarm = () => {
+        disarm = null;
+        for (const type of GESTURES) page?.removeEventListener(type, press, true);
+      };
+    },
     muted: (on) => waiting?.setMuted(on),
     drop,
     hold(owner = CARD) {

@@ -5,10 +5,10 @@
  */
 import "../../src/assets.js";
 import "../../src/terrain.js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import type { RenderHost, RenderMakeLate } from "@csarkosh/engine/game/lite/renderGame";
-import type { Slices } from "@csarkosh/engine/game/syncJobs";
+import { SLICE_WAITS, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { createForest } from "@csarkosh/engine/sim/forest";
 import type { TownBatch } from "../../src/game/town/townGeometry.js";
 import { HANDOVER_S } from "../../src/game/driveIn/lines.js";
@@ -17,13 +17,19 @@ import { HIGHWAY_CELL } from "../../src/game/town/highwayCells.js";
 import { RAIL_CELL } from "../../src/game/town/railGeometry.js";
 import { townStart } from "../../src/sim/town/start.js";
 
-const seen = vi.hoisted(() => ({ from: [] as { x: number; z: number }[], meshes: [] as string[], models: [] as { reject(e: Error): void }[] }));
+const seen = vi.hoisted(() => ({
+  from: [] as { x: number; z: number }[], meshes: [] as string[], order: [] as string[], throws: false,
+  models: [] as { reject(e: Error): void }[], all: [] as { url: string; signal: AbortSignal; kind: "vehicle" | "person"; land(): void; refuse(e: Error): void }[],
+  people: "fail" as "fail" | "wait", stepped: 0,
+}));
 vi.mock("../../src/game/town/townGeometry.js", async (original) => {
   const real = await original<typeof import("../../src/game/town/townGeometry.js")>();
   return {
     ...real,
     *townGeometry(_g: unknown, _detail: unknown, from: { x: number; z: number }): Slices<TownBatch[]> {
       seen.from.push({ x: from.x, z: from.z });
+      seen.order.push("town");
+      if (seen.throws) throw new Error("no town");
       yield;
       const arrays = { positions: new Float32Array(9), normals: new Float32Array(9), colors: new Float32Array(12), indices: new Uint32Array(3), surface: new Float32Array(0) };
       return [0, 1, 2].map((i) => ({ cx: i, cz: 0, layer: "through", arrays }) as unknown as TownBatch);
@@ -32,7 +38,7 @@ vi.mock("../../src/game/town/townGeometry.js", async (original) => {
 });
 vi.mock("../../src/game/town/vertexPack.js", async (original) => ({
   ...(await original<typeof import("../../src/game/town/vertexPack.js")>()),
-  createPackedMesh: (_engine: unknown, name: string) => (seen.meshes.push(name), { name }),
+  createPackedMesh: (_engine: unknown, name: string) => (seen.meshes.push(name), seen.order.push(name), { name }),
 }));
 vi.mock("../../src/game/town/leanMesh.js", async (original) => ({ ...(await original<typeof import("../../src/game/town/leanMesh.js")>()), leanMesh: () => true }));
 vi.mock("@babylonjs/lite", async (original) => ({
@@ -41,24 +47,49 @@ vi.mock("@babylonjs/lite", async (original) => ({
 }));
 vi.mock("@csarkosh/engine/game/lite/forestModels", async (original) => ({
   ...(await original<typeof import("@csarkosh/engine/game/lite/forestModels")>()),
-  loadModel: () => new Promise((_resolve, reject) => void seen.models.push({ reject })),
+  loadModel: (_engine: unknown, url: string, _lods: unknown, signal: AbortSignal) => new Promise((resolve, reject) => {
+    seen.models.push({ reject });
+    seen.all.push({ url, signal, kind: "vehicle", land: () => resolve(new Map()), refuse: reject });
+  }),
 }));
+// How often the people are stepped and the vehicles shown.
+const peopleSteps = vi.hoisted(() => ({ spy: { people: [] as number[], vehicles: [] as number[] } }));
+vi.mock("../../src/game/town/peopleParts.js", async (original) => {
+  const real = await original<typeof import("../../src/game/town/peopleParts.js")>();
+  return { ...real, createPeopleParts: (...a: Parameters<typeof real.createPeopleParts>) => { const p = real.createPeopleParts(...a); return { ...p, step: (dt: number) => void peopleSteps.spy.people.push(dt) }; } };
+});
+vi.mock("../../src/game/town/props/vehicleParts.js", async (original) => {
+  const real = await original<typeof import("../../src/game/town/props/vehicleParts.js")>();
+  return { ...real, createVehicleParts: (...a: Parameters<typeof real.createVehicleParts>) => { const p = real.createVehicleParts(...a); return { ...p, seen: (planes: never) => (peopleSteps.spy.vehicles.push(1), p.seen(planes)) }; } };
+});
+vi.mock("@csarkosh/engine/game/lite/skinnedModels", async (original) => ({
+  ...(await original<typeof import("@csarkosh/engine/game/lite/skinnedModels")>()),
+  loadSkinnedModel: (_engine: unknown, _scene: unknown, url: string, o: { signal: AbortSignal }) =>
+    seen.people === "fail" ? Promise.reject(new Error("no file")) : new Promise((resolve, reject) => {
+      seen.all.push({ url, signal: o.signal, kind: "person", land: () => resolve({ clips: new Map(), dispose: () => undefined }), refuse: reject });
+    }),
+}));
+const { AWAY, resetAway } = await import("../../src/game/town/away.js");
 const { townParts, townPartsWith } = await import("../../src/game/town/townParts.js");
 
 const SEED = 20261121;
 const forest = createForest(SEED);
 const start = driveInStart(SEED, HANDOVER_S)!;
 
+beforeEach(() => resetAway("load"));
 afterEach(() => {
-  seen.from.length = seen.meshes.length = seen.models.length = 0;
+  resetAway("free");
+  seen.throws = false;
+  seen.people = "fail";
+  seen.from.length = seen.meshes.length = seen.models.length = seen.all.length = seen.order.length = 0;
   vi.restoreAllMocks();
 });
 
 /** The part on a host whose scheduler runs when the test says, with the camera at the run's start. */
-function made(part: typeof townParts) {
+function made(part: typeof townParts, tier = "low") {
   const jobs: { name: string; slices: Slices }[] = [];
   const host = {
-    tier: "low", chained: true, forest, pose: { x: start.x, y: 10, z: start.z, yaw: 0, pitch: 0, roll: 0 },
+    tier, chained: true, forest, pose: { x: start.x, y: 10, z: start.z, yaw: 0, pitch: 0, roll: 0 },
     jobs: { begin: (_o: object, slices: Slices, _patient?: boolean, name = "") => void jobs.push({ name, slices }), cancel: () => undefined, idle: () => undefined },
     uploads: { count: () => undefined, made: () => undefined, dropped: () => undefined, stream: () => undefined, hold: function* () { /* room at once */ } },
   } as unknown as RenderHost;
@@ -134,5 +165,146 @@ describe("the town's part where the session starts on the highway", () => {
     const office = townStart(SEED);
     expect(seen.from).toEqual([{ x: start.x, z: start.z }, { x: office.x, z: office.z }]);
     for (const t of [drive, play]) { t.side.releaseBodies(); t.side.release(); }
+  }, timeLimit(120_000));
+});
+
+describe("what is made first", () => {
+  it("is the road and the railroad near the start, and then the town, nearest the place it is given", () => {
+    const near = { x: start.x + 1, z: start.z + 400 };
+    const t = made(townPartsWith({ from: () => start, near: () => near }));
+    const town = t.jobs.find((j) => j.name === "town")!;
+    t.jobs.splice(t.jobs.indexOf(town), 1);
+    // As the scheduler: the town's job, the oldest, resumed once a frame, and the rest after it.
+    for (let i = 0; i < 40 && seen.from.length === 0; i++) {
+      t.frame();
+      expect(town.slices.next().value).toBe(seen.from.length === 0 ? SLICE_WAITS : undefined);
+      if (seen.from.length === 0) t.run("highway", "rail");
+    }
+    expect(seen.from).toEqual([near]);
+    expect(seen.order.indexOf("town")).toBeGreaterThan(seen.order.indexOf(`highway_${Math.floor(start.z / HIGHWAY_CELL)}_0`));
+    expect(seen.order.indexOf(`highway_${Math.floor(start.z / HIGHWAY_CELL)}_0`)).toBeGreaterThanOrEqual(0);
+    t.side.releaseBodies();
+    t.side.release();
+  }, timeLimit(120_000));
+
+  it("is the town after a while where the road never stands", () => {
+    const t = made(townPartsWith({ from: () => start }));
+    t.run("town");
+    expect(seen.from).toHaveLength(1);
+    t.side.releaseBodies();
+    t.side.release();
+  }, timeLimit(120_000));
+
+  it("says that the town's making threw, for a session on the highway alone", () => {
+    seen.throws = true;
+    for (const part of [townParts, townPartsWith({ from: () => start })]) {
+      const t = made(part);
+      expect(() => t.run("town")).toThrow("no town");
+      expect(AWAY.failed).toBe(part !== townParts);
+      t.side.releaseBodies();
+      t.side.release();
+    }
+  }, timeLimit(120_000));
+});
+
+describe("the people's and the parked vehicles' models", () => {
+  beforeEach(() => void (seen.people = "wait"));
+  const others = () => seen.all.filter((m) => seen.all.indexOf(m) > 0);
+  /** All but the models: the road, the railroad, the town and the car. */
+  const rest = async (t: ReturnType<typeof made>) => {
+    seen.models[0]!.reject(new Error("no car"));
+    for (let i = 0; i < 60; i++) { t.run("town", "highway", "rail"); t.frame(); await Promise.resolve(); }
+  };
+
+  it("are asked for at the session's start and waited for, and as the town stands in play", async () => {
+    const t = made(townPartsWith({ from: () => start }), "medium");
+    const ready = t.side.ready();
+    expect([others().some((m) => m.kind === "vehicle"), others().filter((m) => m.kind === "person").length]).toEqual([true, 6]);
+    await rest(t);
+    expect([AWAY.stands, await told(ready)]).toEqual([false, false]);
+    for (const m of others().slice(1)) m.refuse(new Error("no file"));
+    await told(ready);
+    for (let i = 0; i < 5; i++) t.frame();
+    expect(AWAY.stands).toBe(false);
+    others()[0]!.refuse(new Error("no file"));
+    await told(ready);
+    t.frame();
+    expect(await told(ready)).toBe(true);
+    t.frame();
+    expect(AWAY.stands).toBe(false);
+    t.frame();
+    expect(AWAY.stands).toBe(true);
+    t.side.releaseBodies();
+    t.side.release();
+    const asked = seen.all.length;
+    const play = made(townParts, "medium");
+    expect(seen.all.length).toBe(asked);
+    play.run("town");
+    expect(seen.all.length).toBeGreaterThan(asked + 6);
+    play.side.releaseBodies();
+    play.side.release();
+  }, timeLimit(120_000));
+
+  it("are let go at the bound, which waits for what is half read and for the road and the car, and are asked for again only when the scene says", async () => {
+    const t = made(townPartsWith({ from: () => start }), "medium");
+    const ready = t.side.ready();
+    const first = others();
+    const landed = first.at(-1)!;
+    landed.refuse(new Error("gone for good"));
+    await told(ready);
+    AWAY.bound = true;
+    for (let i = 0; i < 60; i++) { t.frame(); t.run("highway", "rail"); }
+    expect(AWAY.models).toBe("held");
+    expect(first.every((m) => m === landed || m.signal.aborted)).toBe(true);
+    // No car yet, and the files let go of have not all answered.
+    expect(AWAY.stands).toBe(false);
+    seen.models[0]!.reject(new Error("no car"));
+    for (const m of first.slice(1)) m.refuse(new Error("aborted"));
+    await told(ready);
+    for (let i = 0; i < 5; i++) t.frame();
+    expect(AWAY.stands).toBe(false);
+    // The last was past stopping: it is read to its end, and dropped.
+    first[0]!.land();
+    await told(ready);
+    for (let i = 0; i < 5; i++) t.frame();
+    expect([AWAY.stands, await told(ready), t.side.waiting() > 0]).toEqual([true, true, true]);
+    const asked = seen.all.length;
+    for (let i = 0; i < 20; i++) t.frame();
+    expect(seen.all.length).toBe(asked);
+    AWAY.models = "free";
+    t.frame();
+    // Each once more, but the one that will never be.
+    const again = seen.all.slice(asked).map((m) => m.url).sort();
+    expect(again).toEqual(first.filter((m) => m !== landed).map((m) => m.url).sort());
+    t.side.releaseBodies();
+    t.side.release();
+  }, timeLimit(120_000));
+
+  it("are not begun by a renderer made while they are held, nor waited for by it", async () => {
+    AWAY.models = "held";
+    const t = made(townPartsWith({ from: () => start }), "medium");
+    const ready = t.side.ready();
+    expect(others()).toHaveLength(0);
+    await rest(t);
+    expect([others().length, AWAY.stands, AWAY.renderers, await told(ready)]).toEqual([0, true, 1, true]);
+    AWAY.models = "free";
+    t.frame();
+    expect(others().length).toBeGreaterThan(6);
+    t.side.releaseBodies();
+    t.side.release();
+  }, timeLimit(120_000));
+
+  it("are drawn, and the people stepped, only once they are free, and always in play", () => {
+    const step = peopleSteps.spy;
+    for (const [part, models, want] of [[townPartsWith({ from: () => start }), "load", 0], [townPartsWith({ from: () => start }), "held", 0], [townPartsWith({ from: () => start }), "free", 1], [townParts, "held", 1]] as const) {
+      AWAY.models = models;
+      const t = made(part, "medium");
+      step.people.length = step.vehicles.length = 0;
+      t.frame();
+      t.side.bodies(1 / 60, undefined as never);
+      expect([step.people.length, step.vehicles.length], models).toEqual([want, want]);
+      t.side.releaseBodies();
+      t.side.release();
+    }
   }, timeLimit(120_000));
 });

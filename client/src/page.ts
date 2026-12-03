@@ -38,6 +38,7 @@ import { createFootage, openingFootageUrls, type Footage } from "./game/opening/
 import { createOpening, domPointer, pageResources, startLoadCheck, type LoadCheck, type PortAshtonOpening, type ResourceFeed } from "./game/opening/opening.js";
 import { OPENING_WORDS } from "./game/opening/openingWords.js";
 import { playSound } from "./game/playSound.js";
+import { AWAY } from "./game/town/away.js";
 import { createStatusLine, type WalkHud } from "./hud.js";
 import { PORTASHTON_IDENTITY } from "./identity.js";
 import { WALK_PROTOCOL } from "./net.js";
@@ -102,7 +103,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
   const coldAudio = createColdPageAudio({ muted: () => readMuted(pageStorage()) });
   // The session after the cold open's card: the same town, from the highway, with a scene that begins on the card's cut. Each session's scene gives
   // its own `begin` as it is made, and the latest is the one the cut is for: one whose session has gone does nothing.
-  let beginDrive: () => void = () => undefined;
+  const noDrive = (): void => undefined;
+  let beginDrive = noDrive;
   const drive = driveInGame({
     onCut: (begin) => {
       beginDrive = begin;
@@ -115,7 +117,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
   const cold = createColdOpen({
     flag: createSeenFlag(pageStorage()),
     // The scare is made, and its clip fetched, only as a cold open's session starts: the same under every look.
-    cold: (hooks, look) => coldOpenGame(hooks, coldAudio, look === undefined ? undefined : COLD_LOOKS[look], makeColdScare),
+    // And from then on the page's presses make the context of the session after it, whose sound comes on at the card's cut with no press.
+    cold: (hooks, look) => coldOpenGame({ ...hooks, started: () => (hooks.started(), playSound.ahead()) }, coldAudio, look === undefined ? undefined : COLD_LOOKS[look], makeColdScare),
     detective: EMPTY_GAME,
     // Read at that launch, when the address names the world: the one place a world with no road for the scene gets the detective's game, whole.
     get driveIn() {
@@ -125,16 +128,34 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     // The title page's address as Play is pressed, under the debug words' rule (a development build, or `debug` in the script).
     skip: () => coldSkipAsked(location.search, import.meta.env.DEV),
     chrome: createColdChrome(),
-    handOff: (ended) =>
-      createHandOff({
+    // The session there was has gone, and its scene's `begin` with it.
+    over: () => {
+      beginDrive = noDrive;
+    },
+    handOff: (ended) => {
+      const handOff = createHandOff({
         card: createTitleCard(document.body),
         pointer: domPointer(document),
         ended,
         // The card's music: on its first frame, scaled to silence from its cut on its own clock, and gone with it by every way out.
         music: { play: () => coldAudio.playCard(), stop: () => coldAudio.stopCard() },
         sound: playSound,
-        cut: () => beginDrive(),
-      }),
+        cut: () => {
+          const begin = beginDrive;
+          beginDrive = noDrive;
+          begin();
+        },
+        // What the town of a session on the highway says of itself, and the same session as the detective's where it could not be made.
+        away: () => (PORTASHTON_PAGE.game === driveGame ? AWAY : null),
+        townFailed: () => cold.ordinary(),
+      });
+      const failed = handOff.failed;
+      handOff.failed = () => {
+        beginDrive = noDrive;
+        failed();
+      };
+      return handOff;
+    },
     bare: () => playSound.onAtFirstFrame(),
     restart: renderAgain,
     later: afterNextPaint,

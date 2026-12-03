@@ -57,8 +57,12 @@ export type VehiclePartsHost = {
 };
 
 export type VehicleParts = {
-  /** Begins loading the models the instances use. Once. */
+  /** Begins loading the models the instances use: once, or those that had not landed when it was held. */
   begin(): void;
+  /** Lets go of what is still being loaded or made, until `begin` is called again. What has landed stays. */
+  hold(): void;
+  /** Whether a file is still being fetched or read, one let go of by `hold` included: a read cannot be stopped half way. */
+  busy(): boolean;
   /** Shows the instances in the view and within reach. */
   seen(planes: readonly ViewFrustumPlane[]): void;
   /**
@@ -170,11 +174,14 @@ export function createVehicleParts(host: VehiclePartsHost, instances: readonly F
     at.batch.matrices.set(matrixOf(inst), k * 16);
     for (const { mesh } of at.batch.meshes) flushThinInstances(mesh, k, 1);
   }
-  const loads = new AbortController();
+  let loads = new AbortController();
   const orders = createDrawOrders(DRAW_ORDER.bodies);
   const owners = new Map<string, object>();
   const materials: PbrMaterialProps[] = [];
   let pending = 0;
+  /** The loads that have not answered, whoever still wants them, and the models that will never be. */
+  let out = 0;
+  const gone = new Set<string>();
   let landed = 0;
   let began = false;
   let disposed = false;
@@ -238,6 +245,7 @@ export function createVehicleParts(host: VehiclePartsHost, instances: readonly F
   }
 
   function fail(id: string, error: unknown): void {
+    gone.add(id);
     console.warn(`the vehicle model ${id} could not be loaded; its vehicles are not drawn:`, error);
     pending--;
     if (pending === 0) resolveSettled();
@@ -246,14 +254,18 @@ export function createVehicleParts(host: VehiclePartsHost, instances: readonly F
   function begin(): void {
     if (began || disposed) return;
     began = true;
-    pending = order.length;
-    for (const id of order) {
+    const wanted = order.filter((id) => batches.get(id)?.ready !== true && !gone.has(id));
+    pending = wanted.length;
+    const mine = loads;
+    for (const id of wanted) {
       const batch = batches.get(id) as Batch;
+      out++;
       const owner = {};
       owners.set(id, owner);
       loadModel(host.engine, modelUrl(`models/${id}.glb`), ["LOD0"], loads.signal, modelTextureOptions(host.tier)).then(
         (model) => {
-          if (disposed) return;
+          out--;
+          if (disposed || mine !== loads) return;
           const parts = model.get("LOD0") ?? [];
           if (parts.length === 0) {
             fail(id, new Error("the file has no LOD0"));
@@ -262,9 +274,29 @@ export function createVehicleParts(host: VehiclePartsHost, instances: readonly F
           host.jobs.begin(owner, make(batch, parts), true, OWNER_PREFIX + id);
         },
         (error: unknown) => {
-          if (!disposed) fail(id, error);
+          out--;
+          if (!disposed && mine === loads) fail(id, error);
         },
       );
+    }
+  }
+
+  function hold(): void {
+    if (!began || disposed) return;
+    began = false;
+    pending = 0;
+    loads.abort();
+    loads = new AbortController();
+    for (const b of batches.values()) {
+      if (b.ready) continue;
+      const owner = owners.get(b.id);
+      if (owner !== undefined) host.jobs.cancel(owner);
+      for (const { mesh } of b.meshes) {
+        host.cover?.remove(mesh);
+        removeFromScene(host.scene, mesh);
+        disposeMeshGpu(mesh);
+      }
+      b.meshes.length = 0;
     }
   }
 
@@ -309,6 +341,8 @@ export function createVehicleParts(host: VehiclePartsHost, instances: readonly F
 
   return {
     begin,
+    hold,
+    busy: () => out > 0,
     seen,
     moved,
     ready: (model) => batches.get(model)?.ready === true,

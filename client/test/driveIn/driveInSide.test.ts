@@ -18,9 +18,10 @@ import { DRIVE_HELD } from "../../src/game/car/driveButtons.js";
 import { HORN_HELD } from "../../src/game/car/hornKey.js";
 import { createCapeSide } from "../../src/game/car/side.js";
 import { BEHIND_KEY, CINE_KEY, createViewKeys, VIEW_SCRIPT, VIEW_SEEN, type KeyPress } from "../../src/game/car/viewKeys.js";
-import { createDriveInSide, DRIVE_HINT_MS, GAP_S, SELF_BEGIN_S, type DriveInDeps } from "../../src/game/driveIn/driveInSide.js";
+import { createDriveInSide, DRIVE_HINT_MS, GAP_S, MODELS_AFTER_S, SELF_BEGIN_S, type DriveInDeps } from "../../src/game/driveIn/driveInSide.js";
 import { driveShots } from "../../src/game/driveIn/driveShots.js";
 import { createDriveWorld, driveRules, driveWalk } from "../../src/game/driveIn/driveWorld.js";
+import { AWAY } from "../../src/game/town/away.js";
 import { DRIVE_LINES, HANDOVER_S, REPLAY_BUDGET_S } from "../../src/game/driveIn/lines.js";
 import { CARRY_S, steerFor } from "../../src/game/driveIn/selfDrive.js";
 import { DRIVE_HINT, DRIVE_HINT_TOUCH } from "../../src/game/words.js";
@@ -771,6 +772,41 @@ describe("the other ways out", () => {
     const got = createDriveInSide(s.host, inner, hooks, VIEW_SCRIPT, 0, { load, sound: { hold } as never });
     expect(got).toBe(inner);
     expect([load.mock.calls.length, hold.mock.calls.length, onCut.mock.calls.length]).toEqual([0, 0, 0]);
+  }, timeLimit(60_000));
+});
+
+describe("the people's and the vehicles' models", () => {
+  it("are read under the card, held from the cut itself, and free three seconds after the hand-over", async () => {
+    expect(MODELS_AFTER_S).toBe(3);
+    Object.assign(AWAY, { bound: true, stands: true, failed: true, renderers: 4 });
+    const s = scene();
+    expect(AWAY).toEqual({ models: "load", bound: false, stands: false, failed: false, renderers: 0 });
+    s.go(1);
+    expect(AWAY.models).toBe("load");
+    s.begin();
+    expect(AWAY.models).toBe("held");
+    s.go(HANDOVER_S + MODELS_AFTER_S - 0.1);
+    expect([s.said.flash.length, AWAY.models]).toEqual([1, "held"]);
+    s.go(0.3);
+    expect(AWAY.models).toBe("free");
+  }, timeLimit(60_000));
+
+  it("are free three seconds after any other end of the scene, and at once as the session goes", async () => {
+    const s = await begun(5);
+    s.party.on = true;
+    s.frame();
+    s.go(2.8);
+    expect(AWAY.models).toBe("held");
+    s.go(0.4);
+    expect(AWAY.models).toBe("free");
+    const left = await begun(5);
+    left.side.dispose();
+    expect(AWAY).toEqual({ models: "free", bound: false, stands: false, failed: false, renderers: 0 });
+    // A second letting go is no word on the session after it.
+    AWAY.models = "load";
+    left.side.dispose();
+    expect(AWAY.models).toBe("load");
+    AWAY.models = "free";
   }, timeLimit(60_000));
 });
 

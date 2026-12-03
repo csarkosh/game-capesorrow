@@ -61,6 +61,8 @@ export type ColdOpenDeps<G> = {
   bare?(): void;
   /** The scene's bare screen (`coldChrome.ts`): the sound and pause buttons hidden on a mouse, for the session and its card. */
   chrome: ColdChrome;
+  /** The session there was is over: back at the title page (or a visitor turned away), or another is being launched. */
+  over?: () => void;
   /** The game's address rendered again, as the router does it: the shell lets the session go and launches the next. */
   restart(): void;
   /** Calls `fn` once what has just been put on the page has been painted. */
@@ -76,6 +78,11 @@ export type ColdOpen<G> = {
   left(): void;
   /** The opening of the session the scene's end started, once; null at any other launch. */
   opening(): HandOffOpening | null;
+  /**
+   * The session under the card cannot have its town, and the card is still up: it is started again as the detective's, whose own opening is the
+   * same card. Whether it is (false in any other session, and a second time).
+   */
+  ordinary(): boolean;
   /** The console's `coldopen`, with the named look it was given (none: the scene as it is): null where it plays, else the line that says why not. */
   replay(look?: ColdLookName): string | null;
   /**
@@ -197,11 +204,13 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
       return due;
     },
     left() {
+      deps.over?.();
       due = false;
       driving = false;
       letGo();
     },
     opening() {
+      deps.over?.();
       const handOff = pending;
       pending = null;
       // A card already handed to a session belongs to no other: a launch it was not made for lets it go.
@@ -216,6 +225,14 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
       }
       shown = handOff;
       return handOff;
+    },
+    ordinary() {
+      if (!driving || shown === null || !shown.live()) return false;
+      driving = false;
+      pending = shown;
+      shown = null;
+      restart();
+      return true;
     },
     offer() {
       if (deps.party()) return null;

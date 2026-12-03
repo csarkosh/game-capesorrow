@@ -20,6 +20,7 @@ import { WEATHER_PRESETS } from "@csarkosh/engine/game/weather";
 import { EMPTY_GAME, walkRenderer, walkSide } from "../../game.js";
 import { PORTASHTON_LOOK } from "../../look.js";
 import { driveRun } from "../../sim/car/driveRun.js";
+import { roadCentreX } from "../../sim/town/roadCentre.js";
 import { townStart } from "../../sim/town/start.js";
 import { createCapeSide } from "../car/side.js";
 import { VIEW_SCRIPT } from "../car/viewKeys.js";
@@ -34,16 +35,25 @@ export const BRIGHT_FIRST_SESSION = true;
 /** A clear, dry late morning, in play's look for all the rest. */
 export const DRIVE_LOOK: GameLook = gameLook({ ...PORTASHTON_LOOK, hour: 11, weather: WEATHER_PRESETS.clear, weatherName: "clear" });
 
+/** How far up the run the town's making is nearest to: the cells the car sees first (m). */
+const NEAR_M = 400;
+
 /** The drive in's game, with what the page tells its scene; `bright` is the switch, for a test. */
 export function driveInGame(hooks: DriveInHooks, bright: boolean = BRIGHT_FIRST_SESSION): typeof EMPTY_GAME {
   const look = bright ? DRIVE_LOOK : PORTASHTON_LOOK;
   const startOf = (seed: number): { x: number; z: number; yaw: number } => driveInStart(seed, HANDOVER_S) ?? townStart(seed);
+  const near = (seed: number): { x: number; z: number } => {
+    const run = driveRun(seed, HANDOVER_S);
+    if (run === null) return townStart(seed);
+    const z = run.z + NEAR_M;
+    return { x: run.x + roadCentreX(seed, z) - roadCentreX(seed, run.z), z };
+  };
   const walk = driveWalk(HANDOVER_S);
   return {
     ...EMPTY_GAME,
     look,
     startOf,
-    renderer: walkRenderer(townPartsWith({ look, from: startOf })),
+    renderer: walkRenderer(townPartsWith({ look, from: startOf, near })),
     side: (host) => createDriveInSide(host, createCapeSide(host, walkSide(host)), hooks, VIEW_SCRIPT, HANDOVER_S),
     host: (_level, _seed, clock, o) => createHostSession(walk, createDriveWorld(o.forest, true, HANDOVER_S), clock, { levelId: o.forest.levelId, hostPeerId: o.hostPeerId }),
     join: (_level, _seed, transport, clock, o) => createClientSession(walk, createDriveWorld(o.forest, false, HANDOVER_S), transport, clock, { expectedLevelId: o.expectedLevelId }),
