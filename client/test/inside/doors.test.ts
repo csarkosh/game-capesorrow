@@ -12,6 +12,7 @@ import { WALK_RULES, type Walker } from "../../src/sim.js";
 import { doorPlace } from "../../src/sim/car/seats.js";
 import { newCar } from "../../src/sim/car/start.js";
 import { newRide } from "../../src/sim/car/rules.js";
+import { newNeeds } from "../../src/sim/needs/needs.js";
 import { arriveIn, arriveOut, GOING_IN, GOING_OUT, INSIDE, newInside, OUTSIDE, roomOf, type Inside, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { worldFor } from "../townWorld/world.js";
 
@@ -19,7 +20,7 @@ const SEED = 20261121;
 const room = (id: number): InsideRoom => roomOf(SEED, id) as InsideRoom;
 
 const walker = (pos: { x: number; y: number; z: number }, inside: Inside = newInside()): Walker => ({
-  id: 1, pos, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), inside,
+  id: 1, pos, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside,
 });
 const atStreet = (id: number, inside: Inside = newInside()): Walker => {
   const at = arriveOut(room(id));

@@ -11,6 +11,7 @@ import {
   MessageType, dequantizePitch, dequantizePosition, dequantizeYaw, quantizePitch, quantizePosition, quantizeVelocity, quantizeYaw,
 } from "@csarkosh/engine/net/wire";
 import { cloneVec3 } from "@csarkosh/engine/sim/core";
+import { newNeeds } from "./sim/needs/needs.js";
 import { carPressed, newRide } from "./sim/car/rules.js";
 import { insidePressed } from "./sim/inside/rules.js";
 import { seatPlace } from "./sim/car/seats.js";
@@ -284,7 +285,7 @@ export const WALK: NetGame<WalkWorld, Walker, WalkSnapshot, WalkState, never> = 
     for (const p of between?.players ?? []) {
       if (p.id === localId || whereIs(p.inside) !== here) continue;
       const known = p.ride.phase === FOOT || cars.some((c) => c.id === p.ride.car);
-      players.set(p.id, { id: p.id, pos: cloneVec3(p.pos), vel: cloneVec3(p.vel), yaw: p.yaw, pitch: p.pitch, grounded: p.grounded, lastProcessedInput: 0, ride: known ? { ...p.ride } : newRide(), inside: { ...p.inside } });
+      players.set(p.id, { id: p.id, pos: cloneVec3(p.pos), vel: cloneVec3(p.vel), yaw: p.yaw, pitch: p.pitch, grounded: p.grounded, lastProcessedInput: 0, ride: known ? { ...p.ride } : newRide(), needs: newNeeds(), inside: { ...p.inside } });
     }
     if (local === undefined) return { tick: world.state.tick, players, nextEntityId: world.state.nextEntityId, rngSeed: world.state.rngSeed, cars };
     // A rider other than the driver sits in the car as the blended pair has it, so the body is in the car that is drawn and not where the host's car will be a moment on. With no snapshot the cars are the world's, and the body is already in its seat.

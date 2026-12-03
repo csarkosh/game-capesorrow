@@ -10,6 +10,7 @@ import type { GroundField } from "@csarkosh/engine/sim/ground";
 import { spiralSpawn } from "@csarkosh/engine/sim/spawnGround";
 import { activeTerrainVariant } from "@csarkosh/engine/sim/terrain";
 import type { Rules, SimState, SimWorld } from "@csarkosh/engine/sim/tick";
+import { newNeeds } from "./sim/needs/needs.js";
 import { carHeld, carHostStep, carMove, constrainByCars, newRide, type CarState, type Rider } from "./sim/car/rules.js";
 import { newCar, walkGround } from "./sim/car/start.js";
 import { footGround } from "./sim/footGround.js";
@@ -47,7 +48,7 @@ export function walkFrom(seed: number): { x: number; z: number } {
 
 export const WALK_RULES: Rules<WalkWorld, Walker> = {
   spawn: (world) => ({ pos: spiralSpawn(world.boxes, world.forest.seed, PLAYER_HALF, walkFrom(world.forest.seed)), yaw: townStart(world.forest.seed).yaw }),
-  newPlayer: (id, at) => ({ id, pos: cloneVec3(at.pos), vel: { x: 0, y: 0, z: 0 }, yaw: at.yaw, pitch: 0, grounded: false, lastProcessedInput: 0, ride: newRide(), inside: newInside() }),
+  newPlayer: (id, at) => ({ id, pos: cloneVec3(at.pos), vel: { x: 0, y: 0, z: 0 }, yaw: at.yaw, pitch: 0, grounded: false, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: newInside() }),
   /** A player getting in or out of the car, or going through a door, is held still. */
   held: (p) => carHeld(p) || insideHeld(p),
   /**

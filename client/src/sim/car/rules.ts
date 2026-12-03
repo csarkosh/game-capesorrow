@@ -13,6 +13,7 @@ import { MoveButton, type InputCommand, type Vec3 } from "@csarkosh/engine/sim/c
 import type { Forest } from "@csarkosh/engine/sim/forest";
 import type { PlayerCore, SimState, SimWorld } from "@csarkosh/engine/sim/tick";
 import { waterLevelAt } from "@csarkosh/engine/sim/waters";
+import { drinksNow, type Needs } from "../needs/needs.js";
 import { constrainRails, RAIL_JOIN } from "../town/decks.js";
 import { HULL_RADIUS } from "../town/hull.js";
 import { constrainTrestle } from "../town/railDeck.js";
@@ -27,10 +28,15 @@ const abs = Math.abs;
 const min = Math.min;
 
 /** A player with a place in a car, or none. */
-export type Rider = PlayerCore & { ride: Ride };
+export type Rider = PlayerCore & { ride: Ride; needs: Needs };
 /** What a state holds of the cars. */
 export type CarState = { cars: Car[] };
 export type RiderWorld = SimWorld<Rider> & { forest: Forest; state: SimState<Rider> & CarState };
+
+/** Whether a player may take a seat in any car at `tick`: only with no drink in them. Not negotiable, and the simulation's own rule, so no client can skip it. */
+export function mayBoard(p: Rider, tick: number): boolean {
+  return drinksNow(p.needs, tick) === 0;
+}
 
 /** A ride that is no ride: on foot. */
 export function newRide(): Ride {
@@ -162,6 +168,7 @@ export function carPressed(world: RiderWorld, p: Rider, bits: number): void {
   }
   if ((bits & INTERACT_BIT) === 0) return;
   if (p.ride.phase === FOOT) {
+    if (!mayBoard(p, world.state.tick)) return;
     const cars = world.state.cars;
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i] as Car;

@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 import { mapFrameFor } from "../../src/game/map/mapFeed.js";
 import { DRIVE_ACROSS, FOOT_ACROSS, LOOK_SECONDS, MAX_MPP, MIN_MPP, NIGHT_SECONDS, aimView, directionOnScreen, eased, isNight, largeView, minimapScale, minimapView, moving, newViewState, openLarge, panLarge, screenToWorld, snapView, stepView, worldToScreen, wrapPi, zoomLarge } from "../../src/game/map/mapView.js";
 import { newRide } from "../../src/sim/car/rules.js";
+import { newNeeds } from "../../src/sim/needs/needs.js";
 import { GOING_IN, GOING_OUT, INSIDE, OUTSIDE, newInside } from "../../src/sim/inside/rooms.js";
 import { ENTERING, FOOT, LEAVING, SEATED, type Car, type Ride } from "../../src/sim/car/types.js";
 import type { Walker } from "../../src/sim.js";
 
-const walker = (ride: Ride = newRide(), inside: Walker["inside"] = newInside(), yaw = 0.5): Walker => ({ id: 7, pos: { x: 100, y: 0, z: 200 }, vel: { x: 0, y: 0, z: 0 }, yaw, pitch: 0, grounded: true, lastProcessedInput: 0, ride, inside });
+const walker = (ride: Ride = newRide(), inside: Walker["inside"] = newInside(), yaw = 0.5): Walker => ({ id: 7, pos: { x: 100, y: 0, z: 200 }, vel: { x: 0, y: 0, z: 0 }, yaw, pitch: 0, grounded: true, lastProcessedInput: 0, ride, needs: newNeeds(), inside });
 const car = (over: Partial<Car> = {}): Car => ({ id: 3, x: 110, y: 0, z: 210, hx: 0.6, hz: 0.8, speed: 5, slip: 0, steer: 0, yaw: 0, gear: 1, rpm: 650, shift: 0, controls: { throttle: 0, turn: 0, handbrake: false, boost: false, horn: false }, lights: false, owed: 0, seats: [7, 0, 0, 0], ...over });
 
 describe("what the map is told of the local player", () => {
