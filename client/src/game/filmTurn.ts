@@ -11,7 +11,7 @@
  *   holds it. Text and buttons are not in it.
  * - **Reduced motion:** no turn.
  */
-export const TURN_DEGREES = 30;
+export const TURN_DEGREES = 20;
 /** How long the whole turn takes (ms): about 1.2 degrees a second at its fastest. */
 export const TURN_MS = 40_000;
 /** Keyframes over the turn: under a degree apart, so a straight line between two keeps within `SPARE` of the curve. */
