@@ -8,8 +8,8 @@
  * Drawing operations are counted (`ops`), so that what a frame costs can be read.
  */
 import type { MapCtx, PathLike } from "./mapCtx.js";
-import { CELL, cellKey, type MapCell, type MapData, type MapPlace, type Poly, type Seg } from "./mapData.js";
-import { drawDriver, drawFlag, drawPin, drawWalker, placeSpots, ringSpots, type Spot } from "./mapMarks.js";
+import { AVENUE, CELL, cellKey, type Label, type MapCell, type MapData, type MapPlace, type Poly, type Seg } from "./mapData.js";
+import { PIN_R, drawDriver, drawFlag, drawPin, drawWalker, placeSpots, ringSpots, type Spot } from "./mapMarks.js";
 import { WATCH_KEEP_OUT, WATCH_RING, drawWatchRim } from "./watchScreen.js";
 import { namedAt, paletteFor, streetColours, streetWidths, type Palette } from "./mapStyle.js";
 import { directionOnScreen, worldToScreen, type MapView } from "./mapView.js";
@@ -84,6 +84,57 @@ function segPath(ctx: MapCtx, segs: readonly Seg[]): PathLike | null {
   return path;
 }
 
+
+/** A box on the screen, turned: its centre, its unit axis (along the text) and its half extents along and across. */
+export type TextBox = { cx: number; cy: number; ux: number; uy: number; hu: number; hv: number };
+
+/** Whether two turned boxes overlap (the separating-axis test: they do not where some side of either has the other wholly beyond it). */
+export function boxesOverlap(a: TextBox, b: TextBox): boolean {
+  const dx = b.cx - a.cx;
+  const dy = b.cy - a.cy;
+  for (const [ux, uy] of [[a.ux, a.uy], [-a.uy, a.ux], [b.ux, b.uy], [-b.uy, b.ux]] as const) {
+    const reach = (q: TextBox): number => q.hu * Math.abs(q.ux * ux + q.uy * uy) + q.hv * Math.abs(-q.uy * ux + q.ux * uy);
+    if (Math.abs(dx * ux + dy * uy) >= reach(a) + reach(b)) return false;
+  }
+  return true;
+}
+
+/** Whether a turned box lies wholly inside a view `w` by `h` pixels, `margin` in from its edges. */
+export function boxInside(b: TextBox, w: number, h: number, margin: number): boolean {
+  const ex = b.hu * Math.abs(b.ux) + b.hv * Math.abs(b.uy);
+  const ey = b.hu * Math.abs(b.uy) + b.hv * Math.abs(b.ux);
+  return b.cx - ex >= margin && b.cx + ex <= w - margin && b.cy - ey >= margin && b.cy + ey <= h - margin;
+}
+
+/** What a street's name keeps clear round its letters on the large map, pixels: along the text, and across it (the halo and a little air), and from the view's edge. */
+export const NAME_PAD_ALONG = 3, NAME_PAD_ACROSS = 1.5, NAME_EDGE = 3;
+/** The least distance between two labels of one street, metres (a street's own names are not run together even where the room allows). */
+export const NAME_APART = 150;
+/** A street's name is drawn at most once for each of these many metres of the street on screen (and once whatever its length): a way of the long kind (the highway, the road inland) has the second. */
+export const NAME_EVERY = 400, NAME_EVERY_LONG = 800;
+
+/** The length of the part of the segment (x0, y0)-(x1, y1) that lies in the rectangle 0, 0 to `w`, `h` (Liang and Barsky), in the segment's own units. */
+function clippedLength(x0: number, y0: number, x1: number, y1: number, w: number, h: number): number {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  let t0 = 0;
+  let t1 = 1;
+  for (const [p, q] of [[-dx, x0], [dx, w - x0], [-dy, y0], [dy, h - y0]] as const) {
+    if (p === 0) {
+      if (q < 0) return 0;
+    } else {
+      const r = q / p;
+      if (p < 0) t0 = Math.max(t0, r);
+      else t1 = Math.min(t1, r);
+      if (t0 > t1) return 0;
+    }
+  }
+  return (t1 - t0) * Math.hypot(dx, dy);
+}
+
+/** A street's name that could be drawn: the label, its box on the screen and where it stands. */
+type Cand = { readonly l: Label; readonly box: TextBox; readonly angle: number };
+
 export class MapDrawer {
   /** The drawing operations of the last frame, and the cells it showed. */
   ops = 0;
@@ -101,6 +152,11 @@ export class MapDrawer {
   private readonly at: { x: number; y: number }[] = [];
   private readonly routeDots: { x: number; y: number }[] = [];
   private readonly dir = { x: 0, y: 0 };
+  private readonly taken: TextBox[] = [];
+  private onScreen: number[] = [];
+  private readonly byName = new Map<string, { len: number; long: boolean }>();
+  private readonly cands = new Map<number, Cand[]>();
+  private readonly left = new Map<string, number>();
 
   constructor(private readonly ctx: MapCtx, private readonly clock: () => number = () => performance.now()) {}
 
@@ -370,6 +426,10 @@ export class MapDrawer {
   }
 
   private labels(s: Scene, pal: Palette, tiles: readonly Tile[]): void {
+    if (s.large) {
+      this.streetNames(s, pal, tiles);
+      return;
+    }
     const { view: v, e } = s;
     const size = s.soft ? 9.5 : s.large || e > 0.5 ? 11 : 10;
     const p = { x: 0, y: 0 };
@@ -395,6 +455,174 @@ export class MapDrawer {
         this.ctx.text(l.text, p.x, p.y, { size, colour: pal.text, halo: pal.halo, angle, bold: !s.soft && e > 0.5 });
         this.ops++;
       }
+    }
+  }
+
+  /**
+   * The large map's street names. A street is every stretch of one name (`nameLines`), and it is named at most once for each 400 m of it that is on screen (800 for the highway and the road inland), and once at the
+   * least where any of its candidates has room. The ways compete for room in this order: the highway and the road inland, then the avenues, then the streets, the longer on screen first; and the pins, the places'
+   * names, the distances at the border, the landmarks' names and the player's mark are kept clear before any of them. A name lies along its street (a candidate's `reach` is how far the street stays
+   * straight), upright, wholly inside the view, and clear of every other name: where there is no room a name is left out, and comes back as the view comes nearer.
+   */
+  private streetNames(s: Scene, pal: Palette, tiles: readonly Tile[]): void {
+    const { view: v, e, data } = s;
+    const size = 11;
+    const bold = e > 0.5;
+    const taken = this.taken;
+    taken.length = 0;
+    // What stands on the map already, kept clear: the pins and their names and distances, the landmarks' names, the player.
+    const keep = (x0: number, y0: number, x1: number, y1: number): void => void taken.push({ cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, ux: 1, uy: 0, hu: (x1 - x0) / 2, hv: (y1 - y0) / 2 });
+    this.placeMarks(s);
+    data.places.forEach((place, i) => {
+      const spot = this.spots[i] as Spot;
+      const chosen = s.destination !== null && s.destination.kind === "place" && s.destination.id === place.id;
+      const scale = spot.border ? (chosen ? 0.9 : 0.7) : chosen ? 1.35 : 1;
+      const r = PIN_R * scale;
+      keep(spot.x - r - 2, spot.y - 3.2 * r - 2, spot.x + r + 2, spot.y + 2);
+      if (spot.border) {
+        if (spot.label) {
+          const tw = this.ctx.measure(`${Math.round(Math.hypot(place.x - s.player.x, place.z - s.player.z))} m`, 11, true);
+          keep(spot.lx - tw / 2, spot.ly - 7, spot.lx + tw / 2, spot.ly + 7);
+        }
+        return;
+      }
+      const tw = this.ctx.measure(place.name, 11, true);
+      const left = spot.x + 10 * scale + 2;
+      if (left + tw <= v.w - 4) keep(left - 1, spot.y - 8 * scale * 1.1 - 7, left + tw + 1, spot.y - 8 * scale * 1.1 + 7);
+    });
+    const p = { x: 0, y: 0 };
+    if (v.mpp <= DETAIL_MPP) {
+      for (const n of data.named) {
+        worldToScreen(v, n.x, n.z, p);
+        if (p.x < 40 || p.x > v.w - 40 || p.y < 20 || p.y > v.h - 14) continue;
+        const tw = this.ctx.measure(n.name, 10.5, false);
+        keep(p.x - tw / 2 - 1, p.y - 12 - 7, p.x + tw / 2 + 1, p.y - 12 + 7);
+      }
+    }
+    worldToScreen(v, s.player.x, s.player.z, p);
+    keep(p.x - 16, p.y - 16, p.x + 16, p.y + 16);
+    for (const w of s.waypoints) {
+      worldToScreen(v, w.x, w.z, p);
+      keep(p.x - 3, p.y - 22, p.x + 14, p.y);
+    }
+
+    // How much of each named street is on screen, and of each name.
+    const lines = data.nameLines;
+    const onScreen = this.onScreen;
+    onScreen.length = lines.length;
+    const byName = this.byName;
+    byName.clear();
+    const a = { x: 0, y: 0 };
+    const b = { x: 0, y: 0 };
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]!;
+      let len = 0;
+      if (namedAt(line.cls, e)) {
+        const sg = line.segs;
+        for (let k = 0; k < sg.length; k += 4) {
+          worldToScreen(v, sg[k]!, sg[k + 1]!, a);
+          worldToScreen(v, sg[k + 2]!, sg[k + 3]!, b);
+          len += clippedLength(a.x, a.y, b.x, b.y, v.w, v.h);
+        }
+      }
+      onScreen[i] = len * v.mpp;
+      if (len > 0) {
+        const n = byName.get(line.text);
+        if (n === undefined) byName.set(line.text, { len: len * v.mpp, long: line.long });
+        else {
+          n.len += len * v.mpp;
+          n.long = n.long || line.long;
+        }
+      }
+    }
+
+    // The candidates that could be drawn here, by street.
+    const cands = this.cands;
+    cands.clear();
+    for (const tile of tiles) {
+      for (const c of tile.cells) {
+        for (const l of c.names) {
+          if (!namedAt(l.cls, e)) continue;
+          worldToScreen(v, l.x, l.z, p);
+          if (p.x < 0 || p.x > v.w || p.y < 0 || p.y > v.h) continue;
+          const key = `${l.text}|${size}|${bold ? 1 : 0}`;
+          let tw = this.widths.get(key);
+          if (tw === undefined) {
+            tw = this.ctx.measure(l.text, size, bold);
+            this.widths.set(key, tw);
+          }
+          // The text lies within the stretch where the street is straight.
+          if ((tw / 2 + NAME_PAD_ALONG) * v.mpp > (l.reach as number)) continue;
+          directionOnScreen(v, l.dx, l.dz, this.dir);
+          let angle = Math.atan2(this.dir.y, this.dir.x);
+          // Upright: never turned past a quarter turn either way.
+          if (angle > Math.PI / 2) angle -= Math.PI;
+          else if (angle < -Math.PI / 2) angle += Math.PI;
+          const box: TextBox = { cx: p.x, cy: p.y, ux: Math.cos(angle), uy: Math.sin(angle), hu: tw / 2 + NAME_PAD_ALONG, hv: size * 0.6 + NAME_PAD_ACROSS };
+          if (!boxInside(box, v.w, v.h, NAME_EDGE)) continue;
+          const list = cands.get(l.line as number);
+          const cand: Cand = { l, box, angle };
+          if (list === undefined) cands.set(l.line as number, [cand]);
+          else list.push(cand);
+        }
+      }
+    }
+
+    // The streets with a candidate, in the order they have the room: the long ways, the avenues, the streets by their length on screen.
+    const order = [...cands.keys()];
+    const tier = (i: number): number => ((lines[i] as { long: boolean }).long ? 0 : (lines[i] as { cls: number }).cls === AVENUE ? 1 : 2);
+    order.sort((i, j) => tier(i) - tier(j) || (onScreen[j] as number) - (onScreen[i] as number) || (lines[i] as { text: string }).text.localeCompare((lines[j] as { text: string }).text) || i - j);
+    const left = this.left;
+    left.clear();
+    const chosen: Cand[] = [];
+    for (const i of order) {
+      const line = lines[i]!;
+      const name = byName.get(line.text) as { len: number; long: boolean };
+      // What of each count is left: for the street itself and for its name over all its classes.
+      const own = Math.max(1, Math.floor((onScreen[i] as number) / (line.long ? NAME_EVERY_LONG : NAME_EVERY)));
+      let all = left.get(line.text);
+      if (all === undefined) {
+        all = Math.max(1, Math.floor(name.len / (name.long ? NAME_EVERY_LONG : NAME_EVERY)));
+        left.set(line.text, all);
+      }
+      const list = cands.get(i) as Cand[];
+      let cx = 0;
+      let cy = 0;
+      for (const c of list) {
+        cx += c.box.cx;
+        cy += c.box.cy;
+      }
+      cx /= list.length;
+      cy /= list.length;
+      const mine: Cand[] = [];
+      for (let n = 0; n < own && (left.get(line.text) as number) > 0; n++) {
+        let best: Cand | null = null;
+        let bestScore = Infinity;
+        for (const c of list) {
+          if (mine.some((q) => Math.hypot(q.l.x - c.l.x, q.l.z - c.l.z) < NAME_APART)) continue;
+          if (taken.some((q) => boxesOverlap(q, c.box))) continue;
+          // The first of a street stands nearest its candidates' middle; the next, farthest from the street's others.
+          let score = Math.hypot(c.box.cx - cx, c.box.cy - cy);
+          if (mine.length > 0) {
+            let near = Infinity;
+            for (const q of mine) near = Math.min(near, Math.hypot(q.l.x - c.l.x, q.l.z - c.l.z));
+            score = -near;
+          }
+          if (score < bestScore) {
+            bestScore = score;
+            best = c;
+          }
+        }
+        if (best === null) break;
+        mine.push(best);
+        taken.push(best.box);
+        left.set(line.text, (left.get(line.text) as number) - 1);
+        chosen.push(best);
+      }
+    }
+    for (const c of chosen) {
+      this.ctx.text(c.l.text, c.box.cx, c.box.cy, { size, colour: pal.text, halo: pal.halo, angle: c.angle, bold });
+      this.ops++;
     }
   }
 
@@ -447,15 +675,10 @@ export class MapDrawer {
     this.ops += 2;
   }
 
-  /** The places' pins, the waypoints' flags and the player. */
-  private marks(s: Scene, pal: Palette): void {
+  /** Where the places' pins stand on the screen (into `spots`): at the place, or on the view's border (or the watch's ring) where it lies beyond. */
+  private placeMarks(s: Scene): void {
     const { view: v, data } = s;
-    const ctx = this.ctx;
     const m = { x: v.markX, y: v.markY };
-    const p = { x: 0, y: 0 };
-    const small = v.mpp > 1.3 && !s.large;
-    // The small map's pins are a little smaller.
-    const pin = s.soft ? 0.85 : 1;
     const at = this.at;
     at.length = data.places.length;
     data.places.forEach((place, i) => {
@@ -475,6 +698,17 @@ export class MapDrawer {
       ringSpots(v.w / 2, v.h / 2, WATCH_RING, m.x, m.y, at, this.spots, 30, avoid, WATCH_KEEP_OUT);
     }
     else placeSpots(v.w, v.h, m.x, m.y, at, this.spots);
+  }
+
+  /** The places' pins, the waypoints' flags and the player. */
+  private marks(s: Scene, pal: Palette): void {
+    const { view: v, data } = s;
+    const ctx = this.ctx;
+    const p = { x: 0, y: 0 };
+    const small = v.mpp > 1.3 && !s.large;
+    // The small map's pins are a little smaller.
+    const pin = s.soft ? 0.85 : 1;
+    this.placeMarks(s);
     data.places.forEach((place, i) => {
       const spot = this.spots[i] as Spot;
       const chosen = s.destination !== null && s.destination.kind === "place" && s.destination.id === place.id;

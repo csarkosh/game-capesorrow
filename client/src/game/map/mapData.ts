@@ -58,7 +58,18 @@ export type MapSwing = { readonly x: number; readonly z: number; readonly dx: nu
 export type MapNamed = { readonly role: string; readonly name: string; readonly x: number; readonly z: number };
 
 /** A street's name at a place along it: where, which way the street runs (a unit vector) and how long the run of street it belongs to is. */
-export type Label = { readonly x: number; readonly z: number; readonly dx: number; readonly dz: number; readonly text: string; readonly run: number; readonly cls: number };
+export type Label = {
+  readonly x: number; readonly z: number; readonly dx: number; readonly dz: number; readonly text: string; readonly run: number; readonly cls: number;
+  /** For the large map's candidates (`nameLinesOf`): how far the street keeps straight either way from here, metres (the text must lie within it), and the place of its street in `MapData.nameLines`. */
+  readonly reach?: number;
+  readonly line?: number;
+};
+
+/**
+ * A named street as the large map's labels count it: every stretch of one name and class, as x0, z0, x1, z1 in a flat list (what the drawing measures the street's length on screen by), whether it is one of the long ways
+ * (the highway, the road inland and the roads out of town: named at most once for 800 m on screen where a street is for 400), and its class.
+ */
+export type NameLine = { readonly text: string; readonly cls: number; readonly long: boolean; readonly segs: readonly number[] };
 
 export type PlaceKind = "bar" | "cafe" | "lodging" | "office";
 
@@ -85,6 +96,8 @@ export type MapCell = {
   /** The stretches of railroad over the water (they are in `rails` too). */
   readonly trestles: Seg[];
   readonly labels: Label[];
+  /** The large map's candidates for a street's name: one about every 60 m of each run, found where the text could lie along the street (`nameLinesOf`). */
+  readonly names: Label[];
 };
 
 export type MapCounts = {
@@ -100,6 +113,7 @@ export type MapCounts = {
   readonly made: number;
   readonly decks: number;
   readonly labels: number;
+  readonly names: number;
   readonly vertices: number;
 };
 
@@ -128,6 +142,8 @@ export type MapData = {
   readonly segments: readonly Seg[];
   readonly rails: readonly Seg[];
   readonly cells: ReadonlyMap<number, MapCell>;
+  /** The named streets, whole, for the large map's labels (`names` of the cells point into this by `Label.line`). */
+  readonly nameLines: readonly NameLine[];
   readonly counts: MapCounts;
   /** How long making the data took, milliseconds. */
   readonly buildMs: number;
@@ -169,7 +185,7 @@ export function shoreAt(data: Pick<MapData, "shore">, z: number): number {
 }
 
 function newCell(cx: number, cz: number): MapCell {
-  return { cx, cz, green: [], block: [], water: [], made: [], deck: [], deckDetail: [], pavement: [], building: [], enterable: [], landmark: [], streets: [], stairs: [], rails: [], trestles: [], labels: [] };
+  return { cx, cz, green: [], block: [], water: [], made: [], deck: [], deckDetail: [], pavement: [], building: [], enterable: [], landmark: [], streets: [], stairs: [], rails: [], trestles: [], labels: [], names: [] };
 }
 
 /** Whether a point (world metres) is in the estuary's water: between the two waterlines at its x. A bridge or a deck over it is not asked about here. */
@@ -560,6 +576,10 @@ function buildMapData(seed: number): MapData {
 
   const labels = labelsOf(segments, (x, z) => onWater(channel, x, z));
   for (const l of labels) grid.at(Math.floor(l.x / CELL), Math.floor(l.z / CELL)).labels.push(l);
+  // The road inland is the plan's own `route` streets and what carries them on up the valley (the same name); the large map names it as it names the highway.
+  const roadNames = new Set<string>(plan.streets.filter((st) => st.kind === "route").map((st) => st.name));
+  const { lines: nameLines, names } = nameLinesOf(segments, (x, z) => onWater(channel, x, z), roadNames);
+  for (const l of names) grid.at(Math.floor(l.x / CELL), Math.floor(l.z / CELL)).names.push(l);
 
   const data: MapData = {
     seed,
@@ -579,6 +599,7 @@ function buildMapData(seed: number): MapData {
     segments,
     rails,
     cells: grid.cells,
+    nameLines,
     counts: {
       cells: grid.cells.size,
       segments: segments.length,
@@ -592,6 +613,7 @@ function buildMapData(seed: number): MapData {
       made: plan.fill.length,
       decks: plan.decks.length,
       labels: labels.length,
+      names: names.length,
       vertices: grid.vertices,
     },
     buildMs: 0,
@@ -599,22 +621,25 @@ function buildMapData(seed: number): MapData {
   return { ...data, buildMs: performance.now() - t0 };
 }
 
-/**
- * The street-name labels: the segments of one name and class are joined into runs wherever one's end is another's start, and each run
- * of 20 m or more takes one label for every 250 m of its length, each in the middle of its share, turned along the street there.
- * Alleys, stairs and wheel tracks carry none. A label that would stand over water (`wet`: on a bridge or off a street's end into the harbour) is moved along its run
- * by steps of 12 m, to 96 m either way, to the nearest place where it and 18 m of the street either side of it are on land, and dropped if there is none.
- */
-export function labelsOf(segments: readonly Seg[], wet: (x: number, z: number) => boolean = () => false): Label[] {
+/** A run of street: the segments of one name and class joined end to start, as points, with its length, name and class. */
+type Run = { readonly pts: readonly { readonly x: number; readonly z: number }[]; readonly len: number; readonly text: string; readonly cls: number };
+
+/** Whether a segment is one the map names: any with a name but an alley's, a stair's and a wheel track's. */
+function named(s: Seg): boolean {
+  return !(s.name === "" || s.cls === ALLEY || s.cls === STAIR || s.cls === TRACK);
+}
+
+/** The runs of the named segments: those of one name and class joined into runs wherever one's end is another's start, in the order of the first segment of each. */
+function runsOf(segments: readonly Seg[]): Run[] {
   const byName = new Map<string, Seg[]>();
   for (const s of segments) {
-    if (s.name === "" || s.cls === ALLEY || s.cls === STAIR || s.cls === TRACK) continue;
+    if (!named(s)) continue;
     const key = `${s.name}|${s.cls}`;
     const list = byName.get(key);
     if (list === undefined) byName.set(key, [s]);
     else list.push(s);
   }
-  const out: Label[] = [];
+  const out: Run[] = [];
   const at = (x: number, z: number): string => `${x.toFixed(1)},${z.toFixed(1)}`;
   for (const list of byName.values()) {
     // The segments by the ends they have.
@@ -648,47 +673,126 @@ export function labelsOf(segments: readonly Seg[], wet: (x: number, z: number) =
       }
       let len = 0;
       for (let k = 1; k < pts.length; k++) len += Math.hypot(pts[k]!.x - pts[k - 1]!.x, pts[k]!.z - pts[k - 1]!.z);
-      if (len < 20) continue;
-      const count = Math.max(1, Math.round(len / 250));
-      /** The point and direction at a distance along the run. */
-      const along = (d0: number): { x: number; z: number; dx: number; dz: number } => {
-        let want = Math.max(0, Math.min(len, d0));
-        for (let k = 1; k < pts.length; k++) {
-          const a = pts[k - 1]!;
-          const b = pts[k]!;
-          const l = Math.hypot(b.x - a.x, b.z - a.z);
-          if (want <= l || k === pts.length - 1) {
-            const t = l > 0 ? Math.min(1, want / l) : 0;
-            return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, dx: l > 0 ? (b.x - a.x) / l : 1, dz: l > 0 ? (b.z - a.z) / l : 0 };
-          }
-          want -= l;
-        }
-        return { x: pts[0]!.x, z: pts[0]!.z, dx: 1, dz: 0 };
-      };
-      const dry = (d: number): boolean => {
-        for (const o of [-18, 0, 18]) {
-          const q = along(d + o);
-          if (wet(q.x, q.z)) return false;
-        }
-        return true;
-      };
-      for (let c = 0; c < count; c++) {
-        const want = ((c + 0.5) * len) / count;
-        let at = Number.NaN;
-        for (let step = 0; step <= 8 && Number.isNaN(at); step++) {
-          for (const sign of step === 0 ? [1] : [1, -1]) {
-            const d = want + sign * step * 12;
-            if (d >= 0 && d <= len && dry(d)) {
-              at = d;
-              break;
-            }
-          }
-        }
-        if (Number.isNaN(at)) continue;
-        const q = along(at);
-        out.push({ x: q.x, z: q.z, dx: q.dx, dz: q.dz, text: first.name, run: len, cls: first.cls });
-      }
+      out.push({ pts, len, text: first.name, cls: first.cls });
     }
   }
   return out;
+}
+
+/** The point and direction (a unit vector) at a distance along a run. */
+function alongRun(r: Run, d0: number): { x: number; z: number; dx: number; dz: number } {
+  const pts = r.pts;
+  let want = Math.max(0, Math.min(r.len, d0));
+  for (let k = 1; k < pts.length; k++) {
+    const a = pts[k - 1]!;
+    const b = pts[k]!;
+    const l = Math.hypot(b.x - a.x, b.z - a.z);
+    if (want <= l || k === pts.length - 1) {
+      const t = l > 0 ? Math.min(1, want / l) : 0;
+      return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, dx: l > 0 ? (b.x - a.x) / l : 1, dz: l > 0 ? (b.z - a.z) / l : 0 };
+    }
+    want -= l;
+  }
+  return { x: pts[0]!.x, z: pts[0]!.z, dx: 1, dz: 0 };
+}
+
+/** Where along a run, nearest to `want` by steps of 12 m to 96 m either way, a label and 18 m of the street either side of it are dry (`wet` says not): NaN where nowhere is. */
+function dryAlong(r: Run, want: number, wet: (x: number, z: number) => boolean): number {
+  const dry = (d: number): boolean => {
+    for (const o of [-18, 0, 18]) {
+      const q = alongRun(r, d + o);
+      if (wet(q.x, q.z)) return false;
+    }
+    return true;
+  };
+  for (let step = 0; step <= 8; step++) {
+    for (const sign of step === 0 ? [1] : [1, -1]) {
+      const d = want + sign * step * 12;
+      if (d >= 0 && d <= r.len && dry(d)) return d;
+    }
+  }
+  return Number.NaN;
+}
+
+/**
+ * The street-name labels: the segments of one name and class are joined into runs wherever one's end is another's start, and each run
+ * of 20 m or more takes one label for every 250 m of its length, each in the middle of its share, turned along the street there.
+ * Alleys, stairs and wheel tracks carry none. A label that would stand over water (`wet`: on a bridge or off a street's end into the harbour) is moved along its run
+ * by steps of 12 m, to 96 m either way, to the nearest place where it and 18 m of the street either side of it are on land, and dropped if there is none.
+ * These are the corner map's and the watch's; the large map chooses among `nameLinesOf`'s candidates, by what is on screen.
+ */
+export function labelsOf(segments: readonly Seg[], wet: (x: number, z: number) => boolean = () => false): Label[] {
+  const out: Label[] = [];
+  for (const r of runsOf(segments)) {
+    if (r.len < 20) continue;
+    const count = Math.max(1, Math.round(r.len / 250));
+    for (let c = 0; c < count; c++) {
+      const at = dryAlong(r, ((c + 0.5) * r.len) / count, wet);
+      if (Number.isNaN(at)) continue;
+      const q = alongRun(r, at);
+      out.push({ x: q.x, z: q.z, dx: q.dx, dz: q.dz, text: r.text, run: r.len, cls: r.cls });
+    }
+  }
+  return out;
+}
+
+/** The spacing of the large map's candidates along a run, metres at the least: a run takes one for each 60 m of it, and one at the least. */
+export const NAME_SPACING = 60;
+/** How far off a street's line the text's ends may stand for the street to be straight there, metres (the street's half width, near enough), and how far the straight stretch is looked for either way. */
+const STRAIGHT = 3, STRAIGHT_MOST = 150;
+
+/** How far a run keeps within `STRAIGHT` of its straight line through the point at distance `d` along it, forward and back, whichever is less (at most `STRAIGHT_MOST`), metres. */
+function straightReach(r: Run, d: number): number {
+  const q = alongRun(r, d);
+  let least = STRAIGHT_MOST;
+  for (const sign of [1, -1]) {
+    let reach = 0;
+    for (; reach < STRAIGHT_MOST; reach += 3) {
+      const e = d + sign * (reach + 3);
+      if (e < 0 || e > r.len) break;
+      const p = alongRun(r, e);
+      if (Math.abs((p.x - q.x) * q.dz - (p.z - q.z) * q.dx) > STRAIGHT) break;
+    }
+    least = Math.min(least, reach);
+  }
+  return least;
+}
+
+/**
+ * The large map's street names: the named streets whole (`NameLine`: what a name's length on screen is measured by), and the candidates for a name (a `Label` with its straight `reach`), about
+ * one for each 60 m of each run of 20 m or more, in the middle of its share and moved off water as `labelsOf` does. The drawing chooses among them by the room there is.
+ * `roads`: the names that are the road inland's (they are named as the highway is).
+ */
+export function nameLinesOf(segments: readonly Seg[], wet: (x: number, z: number) => boolean, roads: ReadonlySet<string>): { lines: NameLine[]; names: Label[] } {
+  const keys = new Map<string, number>();
+  const flat: number[][] = [];
+  const lines: NameLine[] = [];
+  for (const s of segments) {
+    if (!named(s)) continue;
+    const key = `${s.name}|${s.cls}`;
+    let i = keys.get(key);
+    if (i === undefined) {
+      i = lines.length;
+      keys.set(key, i);
+      const segs: number[] = [];
+      flat.push(segs);
+      lines.push({ text: s.name, cls: s.cls, long: s.cls === HIGHWAY || s.cls === ROAD || roads.has(s.name), segs });
+    }
+    (flat[i] as number[]).push(s.x0, s.z0, s.x1, s.z1);
+  }
+  const names: Label[] = [];
+  for (const r of runsOf(segments)) {
+    if (r.len < 20) continue;
+    const line = keys.get(`${r.text}|${r.cls}`) as number;
+    const count = Math.max(1, Math.floor(r.len / NAME_SPACING));
+    let last = -Infinity;
+    for (let c = 0; c < count; c++) {
+      const at = dryAlong(r, ((c + 0.5) * r.len) / count, wet);
+      if (Number.isNaN(at) || at - last < 20) continue;
+      last = at;
+      const q = alongRun(r, at);
+      names.push({ x: q.x, z: q.z, dx: q.dx, dz: q.dz, text: r.text, run: r.len, cls: r.cls, reach: straightReach(r, at), line });
+    }
+  }
+  return { lines, names };
 }
