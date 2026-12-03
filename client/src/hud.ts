@@ -37,6 +37,8 @@ const STYLE = `
 .walk-hud .prompt.pressable { pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; padding: 10px 0; }
 /* The paper menu a seated player is handed: a card centred low over the view with the room visible round it, slid up as it opens; one look per place (the bar's dark taproom board, the cafe's chalkboard, the restaurant's cream printed card). The line at the seat goes to the top while it stands. */
 .walk-hud.carding .prompt { top: 7%; }
+.walk-hud.carding .heard { bottom: auto; top: 14%; }
+.walk-hud.carding .flash { bottom: auto; top: 22%; }
 .walk-hud .menu { position: absolute; left: 50%; bottom: calc(5% + env(safe-area-inset-bottom, 0px)); width: min(calc(100vw - 32px), 400px); max-height: 56vh; overflow-y: auto; box-sizing: border-box; padding: 14px 16px 12px;
   transform: translate(-50%, 24px); opacity: 0; visibility: hidden; pointer-events: none; transition: transform 320ms ease-out, opacity 240ms ease-out, visibility 0s linear 320ms; border-radius: 6px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55); }
 .walk-hud .menu.shown { transform: translate(-50%, 0); opacity: 1; visibility: visible; pointer-events: auto; transition: transform 320ms ease-out, opacity 240ms ease-out, visibility 0s; }
@@ -45,7 +47,7 @@ const STYLE = `
 .walk-hud .menu li button { display: flex; align-items: baseline; gap: 10px; width: 100%; box-sizing: border-box; min-height: 44px; text-align: left; padding: 7px 8px; margin: 0; background: transparent; color: inherit; border: 0; border-radius: 4px; cursor: pointer; touch-action: manipulation; font: inherit; }
 .walk-hud .menu li button:hover, .walk-hud .menu li button:focus-visible { background: rgba(255, 210, 77, 0.16); outline: 1px solid rgba(255, 210, 77, 0.6); }
 .walk-hud .menu .key { flex: none; width: 1.4em; opacity: 0.65; font-weight: 700; }
-.walk-hud .menu .text { display: flex; flex-direction: column; gap: 2px; }
+.walk-hud .menu .text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .walk-hud .menu .name { font-size: 17px; font-weight: 600; }
 .walk-hud .menu .blurb { font-size: 13px; opacity: 0.75; }
 .walk-hud .menu .close { display: block; margin: 8px auto 0; min-height: 40px; padding: 6px 18px; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 18px; opacity: 0.8; cursor: pointer; font: 500 14px/1 system-ui, sans-serif; touch-action: manipulation; }
@@ -465,13 +467,19 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
     },
     setMenu(card, on) {
       menuOn = on;
+      // Put away: the card keeps what it says while it fades out, and is rebuilt at the next call.
+      if (card === null) {
+        menu.classList.remove("shown");
+        menuBtn.classList.remove("shown");
+        root.classList.remove("carding");
+        return;
+      }
       menu.replaceChildren();
       menuBtn.replaceChildren();
-      const open = card !== null && card.open;
+      const open = card.open;
       menu.classList.toggle("shown", open);
-      menuBtn.classList.toggle("shown", card !== null && !card.open);
+      menuBtn.classList.toggle("shown", !card.open);
       root.classList.toggle("carding", open);
-      if (card === null) return;
       menu.className = `menu look-${card.look}${open ? " shown" : ""}`;
       const title = document.createElement("h2");
       title.textContent = tr(card.title);

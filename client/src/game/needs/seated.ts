@@ -138,19 +138,22 @@ export function createSeated(hud: { setMenu(menu: MenuView | null, on?: MenuActi
       }
       const card = menuModel(seed, room);
       const ordered = self.order.item !== -1;
-      if (card === null || spotFor === null) {
+      if (card === null) {
         // A seat in a room that serves nothing (the lodging's lobby): no service, no card.
         SERVICE.active = false;
         show(null);
         return;
       }
-      SERVICE.active = true;
-      SERVICE.place = room.id;
-      SERVICE.x = spotFor.x;
-      SERVICE.y = spotFor.y;
-      SERVICE.z = spotFor.z;
-      SERVICE.fx = spotFor.fx;
-      SERVICE.fz = spotFor.fz;
+      // Where the seat is not known no server is sent, and the menu opens by itself after a moment.
+      SERVICE.active = spotFor !== null;
+      if (spotFor !== null) {
+        SERVICE.place = room.id;
+        SERVICE.x = spotFor.x;
+        SERVICE.y = spotFor.y;
+        SERVICE.z = spotFor.z;
+        SERVICE.fx = spotFor.fx;
+        SERVICE.fz = spotFor.fz;
+      } else SERVICE.staff = false;
       stepService(service, { sitting: true, ordered, ticks: self.order.ticks, staff: SERVICE.staff, near: SERVICE.near, dt });
       SERVICE.go = service.go;
       if (service.opens !== handled) {

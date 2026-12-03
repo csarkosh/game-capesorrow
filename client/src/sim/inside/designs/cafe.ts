@@ -77,8 +77,7 @@ export function cafeDesign(site: CafeSite): Design {
   if (hasBar) {
     b.item("cafe_back", BACK_D / 2, dMid, TOWARD_RIGHT, [L], { gap: 0, margin: -0.01 });
     b.item("cafe_counter", COUNTER_S, dMid, TOWARD_RIGHT, [L], { gap: 0 });
-    // The return at the far end closes the aisle: a low counter across it, with the same marble top.
-    b.wall({ s0: BACK_D, d0: dEnd, s1: BACK_D + AISLE, d1: dEnd, thick: 0.1, y0: 0, y1: 0.96, mat: "oak", openings: [] });
+    // The aisle is open at the far end too: the counter's lift-flap, a gap as wide as the aisle (1 m, past the 0.8 m a hull needs), so that the barista can come round to the room.
     b.item("espresso", 0.3, cm(d0 + L * 0.3), TOWARD_RIGHT, [], { anywhere: true });
     b.item("brass_rack", cm(BACK_D + AISLE * 0.5 + 0.2), dMid, TOWARD_RIGHT, [cm(L * 0.85), 2.15], { anywhere: true });
     // The tile wall behind the counter, from the back counter's top to as high as the shelves reach and a little over.

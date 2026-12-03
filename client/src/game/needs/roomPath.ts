@@ -1,12 +1,12 @@
 /**
- * A way across a room round what stands in it, for the server who walks to a table (`town/waiter.ts`): the room's floor is cut into 0.25 m cells once (a cell is free where a hull
+ * A way across a room round what stands in it, for the server who walks to a table (`town/waiter.ts`): the room's floor is cut into 0.1 m cells once (a cell is free where a hull
  * fits, `fitsInRoom`), and a breadth-first search over the free cells, eight ways, finds a route, which is then pulled straight where a straight line is clear. Screen only.
  * A route is found once for a seating, never per frame.
  */
 import { fitsInRoom, fromRoom, type InsideRoom } from "../../sim/inside/rooms.js";
 
 /** The cell's side (m), and how far from a start that stands in something the nearest free cell may be (m). */
-export const CELL = 0.25, START_NEAR = 0.9;
+export const CELL = 0.1, START_NEAR = 0.9;
 
 type Grid = { readonly room: InsideRoom; readonly w: number; readonly h: number; readonly free: Uint8Array };
 

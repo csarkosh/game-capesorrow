@@ -47,7 +47,7 @@ import { personShade, type PeopleShade, type ShadePlace } from "./peopleShade.js
 import { RUN, actStored } from "./dive.js";
 import { LOOK_FLOATS, SKIN_LIFT, lookOf, lookRegions, lookTraits, peopleLookPlugin, widen, writeLook, type Look } from "./peopleLook.js";
 import { headFor, headIdOf, headsOf, type WornHead } from "./peopleHeads.js";
-import { ACTS, WALK_VENUE, type Nudge, type Seen } from "./peopleReact.js";
+import { ACTS, WAITER_PACE, WALK_VENUE, type Nudge, type Seen } from "./peopleReact.js";
 import type { Venue } from "../peopleWords.js";
 
 /** How far from the eye a person is drawn (m), and on the low tier. */
@@ -504,18 +504,27 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
   const RUNS = 100;
   /** And a walker who stands (`Walking.still`): the clip of one who waits, in place of the walk. */
   const STILL = 101;
+  /** And the walk, for a person of a room moved across it (`Nudge.walk`): the walkers' clip at the walkers' stride. */
+  const WALKS = 102;
   /** And one of the clips played once, held still where it is (one lying in the water): this and up. */
   const HELD = 200;
   const playing = (model: SkinnedModel, off: boolean, n: Nudge): number => {
     if (!off) return 0;
     if (n.dive >= 0) return model.clips.has(n.act) ? (n.held === true ? HELD : 1) + ACTS.indexOf(n.act) : 0;
-    return n.run && model.clips.has("run") ? RUNS : 0;
+    if (n.run && model.clips.has("run")) return RUNS;
+    return n.walk === true && model.clips.has("walk") ? WALKS : 0;
   };
   /** Writes the floats of what a body plays now, for any but its own clip: a clip played once from `n.dive` seconds in at the speed the file stores it, or the run from its start, looped, at its own stride. */
   function writePlayed(batch: Batch, model: SkinnedModel, k: number, plays: number, n: Nudge): void {
     model.clipParams[k * 8] = -1;
     if (plays === RUNS) {
       writeClipParams(model.clipParams, k, model.clips.get("run") as BakedClip, 0, RUN?.stored ?? 1, host.clock.seconds, true);
+      return;
+    }
+    if (plays === WALKS) {
+      // The walkers' own clip and stride, at the pace a server walks (`waiter.ts`): from its start, looped.
+      const spec = walkSpec(batch.id);
+      writeClipParams(model.clipParams, k, model.clips.get("walk") as BakedClip, 0, (WAITER_PACE * spec.stored) / spec.stride, host.clock.seconds, true);
       return;
     }
     if (plays === STILL) {

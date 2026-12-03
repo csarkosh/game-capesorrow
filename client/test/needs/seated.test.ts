@@ -156,4 +156,14 @@ describe("being seated in a room that serves", () => {
     const views = shown.filter((v) => v !== null);
     expect(views.length).toBe(1);
   });
+
+  it("opens the card by itself after a moment where the seat's place is not known", () => {
+    const { seated, shown } = made();
+    const me = sitter(bar);
+    me.inside = { ...me.inside, spot: 99999 };
+    SERVICE.staff = true;
+    for (let t = 0; t < 3; t += 0.1) seated.step(SEED, me, t);
+    expect(SERVICE.active).toBe(false);
+    expect(shown[shown.length - 1]!.open).toBe(true);
+  });
 });

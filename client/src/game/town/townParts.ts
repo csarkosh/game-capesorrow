@@ -476,7 +476,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
     // Whoever smells, is drunk or is very hungry, thirsty or tired, among all the players, is answered by the people near them (`peopleNeeds.ts`).
     stepNeeds(react, seen, needsOf(state as { readonly players: ReadonlyMap<number, unknown>; readonly tick?: number }), peopleDt, shownHour, whereNow, blockedNow(), leaveAlone);
     // The server of the local player's table, while they sit in a room that serves (`waiter.ts`).
-    stepWaiter(waiter, react, seen, whereNow === 0 ? undefined : roomOf(worldSeed, whereNow), blockedNow());
+    stepWaiter(waiter, react, seen, whereNow === 0 ? undefined : roomOf(worldSeed, whereNow), blockedNow(), leaveAlone);
     // What holds and throws the local player, for the commands the game sends (`playerPush.ts`).
     setPlayerPush(player !== null && player.onFoot ? temper.push : null);
     // What the street hears of the rooms (`indoorLife.ts`): only from the street, and only by a player on foot (a car's own noise is in the way).
