@@ -121,16 +121,15 @@ describe("the sound Play starts", () => {
     expect(on.count()).toBeGreaterThan(0);
   });
 
-  it("unlocks a session no Play started at its first key or touch (the engine's own listener hears the mouse)", () => {
+  it("leaves a session no Play started locked until the engine's own pointer press, and in at its own level", () => {
     const { sound, contexts, on } = setUp();
-    sound.session();
+    const bus = sound.session();
+    for (const type of ["keydown", "touchend", "pointerdown", "click"]) on.fire(type);
     expect(contexts.length).toBe(0);
-    on.fire("keydown");
-    expect(contexts.length).toBe(1);
+    expect(on.count()).toBe(0);
+    bus.unlock();
     // It comes in as the engine has it: the fade is Play's alone.
     expect(faded(contexts[0]!).length).toBe(0);
-    on.fire("touchend");
-    expect(contexts.length).toBe(1);
   });
 
   it("asks a stopped context to run again at a gesture or the tab's return, and fades in again from there", async () => {

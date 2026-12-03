@@ -11,7 +11,8 @@
  *   while it runs (`muted`).
  * - **A stopped context** (a browser that holds one back, a phone that interrupts it for a call or another app) is asked to run again at
  *   every press, key and touch and at the tab's return, and fades in again from where it comes back.
- * - **A session no Play started** (a follower, a game's own address) unlocks at its first key or touch too: the engine hears the mouse.
+ * - **A session no Play started** (a follower, a game's own address) is left as the engine has it, locked until a pointer press: nothing
+ *   here unlocks it.
  * - **A bus no session took** (back on the title page, a visitor turned away, a failed start) is let go (`drop`).
  */
 import { createAmbientAudio, type AmbientAudio, type SoundGame } from "@csarkosh/engine/game/ambientAudio";
@@ -23,9 +24,6 @@ export const FADE_IN_S = 2.4;
 
 /** The page's actions a browser may count as leave to start sound. */
 const GESTURES = ["pointerdown", "keydown", "touchend", "click"] as const;
-/** Those the engine's own unlock does not hear (it listens for the pointer alone). */
-const UNHEARD = ["keydown", "touchend"] as const;
-
 /** Where the gestures and the tab's return are heard. */
 export type GestureTarget = {
   addEventListener(type: string, fn: () => void, capture?: boolean): void;
@@ -127,23 +125,6 @@ export function createPlaySound(deps: PlaySoundDeps = {}): PlaySound {
     return createAmbientAudio(side, deps.createCtx);
   }
 
-  /** `bus`, unlocked at its first key or touch as well as by the engine's pointer press. */
-  function heard(bus: SessionAudio): SessionAudio {
-    const page = pageOf();
-    const unlock = (): void => bus.unlock();
-    const unlisten = (): void => {
-      for (const type of UNHEARD) page?.removeEventListener(type, unlock, true);
-    };
-    for (const type of UNHEARD) page?.addEventListener(type, unlock, true);
-    bus.onUnlock(unlisten);
-    const dispose = bus.dispose;
-    bus.dispose = () => {
-      unlisten();
-      dispose();
-    };
-    return bus;
-  }
-
   const drop = (): void => {
     waiting?.dispose();
     waiting = null;
@@ -166,7 +147,7 @@ export function createPlaySound(deps: PlaySoundDeps = {}): PlaySound {
     session() {
       const bus = waiting;
       waiting = null;
-      return bus ?? heard(make(false));
+      return bus ?? make(false);
     },
     muted: (on) => waiting?.setMuted(on),
     drop,
