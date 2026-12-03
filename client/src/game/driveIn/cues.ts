@@ -1,6 +1,8 @@
 /**
- * The cue player: a clock of its own over the lines' table. Each line is spoken once at its `at`, its caption shown from `at` until
- * the next line's `at` (the last one's until its end). It knows nothing of the scene: it calls `out`.
+ * The cue player: a clock of its own over the lines' table. Each line is spoken once at its `at` (the file's start), its caption shown
+ * from its first word (`at + lead`) until the next line's first word (the last one's until its last word ends). It knows nothing of the
+ * scene: it calls `out`. A step that crosses two starts speaks both in order, so `speak` is expected to cut a voice still playing.
+ * `done()` is true when the last file ends; the hand-over is later (`HANDOVER_S`), so the scene reads `time()` against that.
  *
  * The voice cannot be paused, only cut. A pause during a sentence cuts it; on resume the clock steps back to that sentence's start and
  * it is spoken again, if the seconds stepped back, added to those already spent, stay within `REPLAY_BUDGET_S`. Otherwise nothing is
@@ -27,8 +29,12 @@ export function createCues(lines: readonly Line[], out: CueOut): Cues {
   let paused = false;
   let ended = false;
   let cutLine = -1; // the sentence a pause cut, or -1
+  let held = -1; // a replayed sentence whose caption stays until its first word comes round again
+  const started: number[] = []; // the clock when each line's voice really began: the step that crossed its `at`, overshoot and all
   let spent = 0;
-  const lastEnd = lines.length === 0 ? 0 : lines[lines.length - 1]!.at + lines[lines.length - 1]!.seconds;
+  const lastLine = lines[lines.length - 1];
+  const lastEnd = lastLine ? lastLine.at + lastLine.seconds : 0;
+  const lastWordEnd = lastLine ? lastLine.at + lastLine.seconds - lastLine.tail : 0;
 
   const caption = (words: string | null): void => {
     if (words === shown) return;
@@ -38,9 +44,13 @@ export function createCues(lines: readonly Line[], out: CueOut): Cues {
 
   /** The caption the clock calls for. */
   const captionAt = (): string | null => {
-    if (t >= lastEnd) return null;
+    if (t >= lastWordEnd) return null;
     let i = -1;
-    for (let k = 0; k < lines.length && lines[k]!.at <= t; k++) i = k;
+    for (let k = 0; k < lines.length && lines[k]!.at + lines[k]!.lead <= t; k++) i = k;
+    if (held >= 0) {
+      if (t < lines[held]!.at + lines[held]!.lead) return lines[held]!.words;
+      held = -1;
+    }
     return i < 0 ? null : lines[i]!.words;
   };
 
@@ -48,7 +58,10 @@ export function createCues(lines: readonly Line[], out: CueOut): Cues {
     step(dt) {
       if (paused || ended) return;
       t += dt;
-      while (next < lines.length && lines[next]!.at <= t) out.speak(next++);
+      while (next < lines.length && lines[next]!.at <= t) {
+        started[next] = t;
+        out.speak(next++);
+      }
       caption(captionAt());
     },
     pause() {
@@ -57,7 +70,7 @@ export function createCues(lines: readonly Line[], out: CueOut): Cues {
       cutLine = -1;
       for (let i = 0; i < next; i++) {
         const l = lines[i]!;
-        if (t >= l.at && t < l.at + l.seconds) cutLine = i;
+        if (t < started[i]! + l.seconds) cutLine = i; // the voice is live from the step that began it
       }
       if (cutLine >= 0) out.cut();
     },
@@ -71,6 +84,8 @@ export function createCues(lines: readonly Line[], out: CueOut): Cues {
       if (spent + back > REPLAY_BUDGET_S) return;
       spent += back;
       t = lines[i]!.at;
+      started[i] = t;
+      held = i;
       out.speak(i);
       caption(captionAt());
     },

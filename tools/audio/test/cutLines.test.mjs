@@ -49,13 +49,14 @@ const decodeLength = (file) => {
 const run = (args) => spawnSync('python3', ['-I', TOOL, ...args], { encoding: 'utf8' });
 
 describe.skipIf(!READY)('cutLines.py', () => {
-  let dir, out, recPath, timesPath, notches, manifest;
+  let dir, out, recPath, timesPath, notches, manifest, times;
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), 'cutlines-'));
     out = join(dir, 'out');
     mkdirSync(out);
     const r = recording();
     notches = r.notches;
+    times = r.times;
     recPath = join(dir, 'rec.wav');
     timesPath = join(dir, 'times.json');
     writeFileSync(recPath, r.wav);
@@ -70,7 +71,7 @@ describe.skipIf(!READY)('cutLines.py', () => {
     expect(manifest).toHaveLength(SENTENCES);
     expect(readdirSync(out).sort()).toEqual(['drivein.01.mp3', 'drivein.02.mp3', 'drivein.03.mp3', 'drivein.04.mp3', 'drivein.lines.json']);
     manifest.forEach((m, i) => {
-      expect(Object.keys(m).sort()).toEqual(['file', 'paragraphEnds', 'seconds', 'sha256']);
+      expect(Object.keys(m).sort()).toEqual(['file', 'lead', 'paragraphEnds', 'seconds', 'sha256', 'tail']);
       expect(m.file).toBe(`drivein.0${i + 1}.mp3`);
       expect(m.paragraphEnds).toBe(i === 1);
       expect(m.sha256).toBe(createHash('sha256').update(readFileSync(join(out, m.file))).digest('hex'));
@@ -96,6 +97,17 @@ describe.skipIf(!READY)('cutLines.py', () => {
       expect(at).toBeGreaterThan(notches[i][0] - 0.0015);
       expect(at).toBeLessThan(notches[i][1] + 0.0015);
     }
+  });
+
+  it('writes the quiet before the words and after them, from the times and the cut points', () => {
+    manifest.forEach((m, i) => {
+      const words = times[i].end - times[i].start;
+      expect(Math.abs(m.lead + words + m.tail - m.seconds)).toBeLessThan(0.0025);
+      if (i > 0) expect(Math.abs(m.lead - (times[i].start - (notches[i - 1][0] + NOTCH_S / 2)))).toBeLessThan(NOTCH_S / 2 + 0.002);
+      if (i < SENTENCES - 1) expect(Math.abs(m.tail - (notches[i][0] + NOTCH_S / 2 - times[i].end))).toBeLessThan(NOTCH_S / 2 + 0.002);
+      expect(m.lead).toBeGreaterThan(0);
+      expect(m.tail).toBeGreaterThan(0);
+    });
   });
 
   it('fades 5 ms at both ends even where the cut falls in loud sound, so no file starts or ends on a click', () => {

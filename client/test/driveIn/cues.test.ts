@@ -5,7 +5,7 @@ import { buildLines, REPLAY_BUDGET_S, type Line } from "../../src/game/driveIn/l
 
 const WORDS = ["One.", "Two.", "Three.", "Four.", "Five."];
 const LINES: readonly Line[] = buildLines(
-  WORDS.map((_, i) => ({ file: `drivein.0${i + 1}.mp3`, seconds: 3 + i * 0.25, sha256: "", paragraphEnds: i === 2 })),
+  WORDS.map((_, i) => ({ file: `drivein.0${i + 1}.mp3`, seconds: 3 + i * 0.25, sha256: "", paragraphEnds: i === 2, lead: 0, tail: 0 })),
   WORDS,
 );
 
@@ -162,5 +162,121 @@ describe("the cue player", () => {
     expect(log.spoken).toEqual([]);
     expect(log.captions).toEqual([]);
     expect(cues.done()).toBe(true);
+  });
+
+  it("counts a sentence as live from the step that really started the voice, so a pause in its last step cuts it (0.5 s frames and others)", () => {
+    // One step of 2.4 s starts the voice late (2.4 s, not 2.0): it plays until 3.4 on the clock.
+    const one: readonly Line[] = [{ file: "a", words: "A.", at: 2, seconds: 1, lead: 0, tail: 0 }];
+    const { cues, log } = make(one);
+    cues.step(2.4);
+    cues.step(0.8); // the clock is at 3.2, past at + seconds = 3.0, and the voice still plays
+    cues.pause();
+    expect(log.cuts).toBe(1);
+    cues.resume();
+    expect(cues.time()).toBe(2);
+    expect(log.spoken.map((s) => s.i)).toEqual([0, 0]);
+    for (const rate of [2, 15, 60]) {
+      const dt = 1 / rate;
+      for (let n = 1; n < 40 * rate; n++) {
+        const run = make();
+        for (let k = 0; k < n; k++) run.cues.step(dt);
+        const t = run.cues.time();
+        run.cues.pause();
+        if (run.log.spoken.some((s) => Math.abs(t - (s.t + LINES[s.i]!.seconds)) < 1e-6)) continue; // a tie to rounding
+        const live = run.log.spoken.some((s) => t < s.t + LINES[s.i]!.seconds);
+        expect(run.log.cuts, `rate ${rate}, step ${n}, t ${t}`).toBe(live ? 1 : 0);
+      }
+    }
+  });
+
+  it("replays when the steps back add up to exactly the budget, and not a hair more", () => {
+    const { cues, log } = make();
+    for (const [i, into] of [[0, 3], [1, 3], [2, 2]] as const) {
+      advance(cues, LINES[i]!.at + into);
+      cues.pause();
+      cues.resume();
+      expect(cues.time()).toBe(LINES[i]!.at);
+    }
+    expect(log.spoken.map((s) => s.i)).toEqual([0, 0, 1, 1, 2, 2]);
+    const over = make();
+    for (const [i, into] of [[0, 3], [1, 3], [2, 2.01]] as const) {
+      advance(over.cues, LINES[i]!.at + into);
+      over.cues.pause();
+      over.cues.resume();
+    }
+    expect(over.log.spoken.map((s) => s.i)).toEqual([0, 0, 1, 1, 2]);
+  });
+
+  it("cuts and replays nothing for a pause in the lead-in", () => {
+    const { cues, log } = make();
+    advance(cues, LINES[0]!.at - 1);
+    cues.pause();
+    cues.resume();
+    expect(log.cuts).toBe(0);
+    expect(cues.time()).toBeCloseTo(LINES[0]!.at - 1, 6);
+    expect(log.spoken).toEqual([]);
+  });
+
+  it("takes a second pause before a resume as no more than the first", () => {
+    const { cues, log } = make();
+    advance(cues, LINES[1]!.at + 1);
+    cues.pause();
+    cues.pause();
+    expect(log.cuts).toBe(1);
+    cues.resume();
+    cues.resume();
+    expect(log.spoken.filter((s) => s.i === 1)).toHaveLength(2);
+  });
+
+  it("spends the budget only on replays: a refused pause leaves it, and a later short one still fits", () => {
+    const { cues, log } = make();
+    for (const i of [0, 1]) {
+      advance(cues, LINES[i]!.at + 3);
+      cues.pause();
+      cues.resume();
+    }
+    advance(cues, LINES[2]!.at + 3); // 6 spent: this 3 s would pass 8 and is refused
+    cues.pause();
+    cues.resume();
+    expect(cues.time()).toBeCloseTo(LINES[2]!.at + 3, 6);
+    advance(cues, LINES[3]!.at + 1.5); // 7.5 in all: fits
+    cues.pause();
+    cues.resume();
+    expect(cues.time()).toBe(LINES[3]!.at);
+    advance(cues, LINES[4]!.at + 1); // 8.5: refused
+    cues.pause();
+    cues.resume();
+    expect(cues.time()).toBeCloseTo(LINES[4]!.at + 1, 6);
+    expect(log.spoken.map((s) => s.i)).toEqual([0, 0, 1, 1, 2, 3, 3, 4]);
+  });
+
+  it("shows a caption from the first word, not from the file's start, and keeps it through a replay", () => {
+    const withQuiet: readonly Line[] = [
+      { file: "a", words: "A.", at: 1, seconds: 3, lead: 0.4, tail: 0.5 },
+      { file: "b", words: "B.", at: 5, seconds: 3, lead: 0.2, tail: 0.1 },
+    ];
+    const { cues, log } = make(withQuiet);
+    advance(cues, 1.39);
+    expect(log.spoken.map((s) => s.i)).toEqual([0]);
+    expect(lastCaption(log)).toBeNull();
+    advance(cues, 1.41);
+    expect(lastCaption(log)).toBe("A.");
+    advance(cues, 5.1); // line 1 is voiced but its first word is not yet
+    expect(log.spoken.map((s) => s.i)).toEqual([0, 1]);
+    expect(lastCaption(log)).toBe("A.");
+    advance(cues, 5.21);
+    expect(lastCaption(log)).toBe("B.");
+    advance(cues, 7.89);
+    expect(lastCaption(log)).toBe("B.");
+    advance(cues, 7.91); // the last word's end: 5 + 3 - 0.1
+    expect(lastCaption(log)).toBeNull();
+    // a replay lands on the file's start, before its first word, and the caption stays
+    const r = make(withQuiet);
+    advance(r.cues, 6);
+    r.cues.pause();
+    r.cues.resume();
+    expect(r.cues.time()).toBe(5);
+    r.cues.step(0.05);
+    expect(lastCaption(r.log)).toBe("B.");
   });
 });

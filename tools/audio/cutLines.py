@@ -8,7 +8,8 @@ The times file is a list of {"sentence": str, "start": s, "end": s, "paragraph_e
 the recording. Each cut falls at the quietest 20 ms between two sentences (before the first and after the last, in the
 recording's lead and tail), so a file begins and ends in quiet; both ends fade over 5 ms, so there is no click.
 The files are mono mp3 at 128 kbit/s. The manifest, drivein.lines.json, is
-[{"file", "seconds", "sha256", "paragraphEnds"}, ...]: `seconds` is the file's real decoded length. `--check` says whether
+[{"file", "seconds", "lead", "tail", "sha256", "paragraphEnds"}, ...]: `seconds` is the file's real decoded length; `lead` and
+`tail` are the quiet inside it before the first word and after the last (the times file's start and end against the cuts). `--check` says whether
 the files on disk are the manifest's. Needs ffmpeg.
 """
 import argparse
@@ -127,6 +128,9 @@ def cut(args):
         manifest.append({
             "file": name,
             "seconds": round(decoded_seconds(path), 4),
+            # the quiet inside the file before the first word and after the last, from the times file against the cuts
+            "lead": round(max(0.0, times[i]["start"] - a), 4),
+            "tail": round(max(0.0, b - times[i]["end"]), 4),
             "sha256": sha256_of(path),
             "paragraphEnds": bool(times[i]["paragraph_ends"]),
         })

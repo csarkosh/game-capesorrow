@@ -17,32 +17,61 @@ export const HANDOVER_AFTER_S = 0.5;
 /** The most seconds of replay a pause may spend in all (a sentence cut by a pause is spoken again from its start). */
 export const REPLAY_BUDGET_S = 8;
 
-export type Line = { readonly file: string; readonly words: string; readonly at: number; readonly seconds: number };
+/**
+ * One line of the table. `at` is when its file starts (when the voice is started); `lead` and `tail` are the quiet before its first
+ * word and after its last, inside the file. Its first word is heard at `at + lead`, its last ends at `at + seconds - tail`.
+ */
+export type Line = { readonly file: string; readonly words: string; readonly at: number; readonly seconds: number; readonly lead: number; readonly tail: number };
 
 /** One entry of `drivein.lines.json`, written by `tools/audio/cutLines.py`. */
-export type ManifestEntry = { readonly file: string; readonly seconds: number; readonly sha256: string; readonly paragraphEnds: boolean };
+export type ManifestEntry = { readonly file: string; readonly seconds: number; readonly lead: number; readonly tail: number; readonly sha256: string; readonly paragraphEnds: boolean };
+
+/** What is wrong with a manifest for these sentences, or null: the count, and every entry's `seconds` (above 0) and `lead` and `tail` (not below 0), all finite. */
+export function manifestProblem(manifest: readonly ManifestEntry[], words: readonly string[]): string | null {
+  if (!Array.isArray(manifest)) return "the lines' manifest is not a list";
+  if (manifest.length !== words.length) return `the lines' manifest has ${manifest.length} entries for ${words.length} sentences`;
+  for (let i = 0; i < manifest.length; i++) {
+    const m = manifest[i] as Partial<ManifestEntry> | null;
+    const ok = (v: unknown, min: number, strict: boolean): boolean => typeof v === "number" && Number.isFinite(v) && (strict ? v > min : v >= min);
+    if (!m || typeof m.file !== "string" || !ok(m.seconds, 0, true) || !ok(m.lead, 0, false) || !ok(m.tail, 0, false)) {
+      return `the lines' manifest entry ${i + 1} has a bad file, seconds, lead or tail`;
+    }
+  }
+  return null;
+}
 
 /**
- * The table from a manifest and the sentences' words: `at` is the lead-in plus the lengths and breaks before it. An empty manifest is
- * an empty table. A manifest that does not have one entry per sentence is a mistake and throws.
+ * The table from a manifest and the sentences' words. The first word is heard `LEAD_IN_S` after the cut. The break heard between one
+ * sentence's last word and the next one's first is exactly the gap (`SENTENCE_GAP_S` after a full stop, `PARAGRAPH_GAP_S` at a blank
+ * line), the files' own quiet counting toward it; where that quiet already exceeds the gap the next file starts as the last ends:
+ * files never overlap and no word is cut. An empty manifest is an empty table; a manifest with a bad count or a bad entry is a
+ * mistake that gives an empty table and one console warning, never a throw (a bad file may not take down the page).
  */
 export function buildLines(manifest: readonly ManifestEntry[], words: readonly string[]): readonly Line[] {
   if (manifest.length === 0) return [];
-  if (manifest.length !== words.length) throw new Error(`the lines' manifest has ${manifest.length} entries for ${words.length} sentences`);
+  const problem = manifestProblem(manifest, words);
+  if (problem !== null) {
+    console.warn(`${problem}; the drive in has no voice.`);
+    return [];
+  }
   const lines: Line[] = [];
-  let at = LEAD_IN_S;
+  let at = LEAD_IN_S - manifest[0]!.lead;
   for (let i = 0; i < manifest.length; i++) {
     const m = manifest[i]!;
-    lines.push({ file: m.file, words: words[i]!, at, seconds: m.seconds });
-    at = at + m.seconds + (m.paragraphEnds ? PARAGRAPH_GAP_S : SENTENCE_GAP_S);
+    lines.push({ file: m.file, words: words[i]!, at, seconds: m.seconds, lead: m.lead, tail: m.tail });
+    const next = manifest[i + 1];
+    if (next) {
+      const gap = m.paragraphEnds ? PARAGRAPH_GAP_S : SENTENCE_GAP_S;
+      at = at + m.seconds + Math.max(0, gap - m.tail - next.lead);
+    }
   }
   return lines;
 }
 
-/** The hand-over's time: the last line's end plus `HANDOVER_AFTER_S` (with no lines, the lead-in plus it). */
+/** The hand-over's time: `HANDOVER_AFTER_S` after the last line's last word ends (with no lines, the lead-in plus it). */
 export function handoverOf(lines: readonly Line[]): number {
   const last = lines[lines.length - 1];
-  return last ? last.at + last.seconds + HANDOVER_AFTER_S : LEAD_IN_S + HANDOVER_AFTER_S;
+  return last ? last.at + last.seconds - last.tail + HANDOVER_AFTER_S : LEAD_IN_S + HANDOVER_AFTER_S;
 }
 
 const MANIFEST = import.meta.glob("../../../assets/audio/drivein.lines.json", { import: "default", eager: true }) as Record<string, ManifestEntry[]>;

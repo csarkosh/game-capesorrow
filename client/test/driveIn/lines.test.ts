@@ -1,8 +1,8 @@
 /** The lines' table: the sentences as written, the one timing arithmetic, the hand-over, and how the table behaves with and without files. */
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   buildLines,
   DRIVE_LINES,
@@ -11,6 +11,7 @@ import {
   handoverOf,
   LEAD_IN_S,
   loadLines,
+  manifestProblem,
   PARAGRAPH_GAP_S,
   REPLAY_BUDGET_S,
   SENTENCE_GAP_S,
@@ -32,6 +33,8 @@ const FIXTURE: readonly ManifestEntry[] = DRIVE_IN_SENTENCES.map((_, i) => ({
   seconds: 2.41 + i * 0.37,
   sha256: "x",
   paragraphEnds: i === 4 || i === 6,
+  lead: 0.1 + i * 0.03,
+  tail: 0.15 + i * 0.02,
 }));
 
 describe("the words", () => {
@@ -50,26 +53,63 @@ describe("the table", () => {
     expect(lines.map((l) => l.words)).toEqual([...DRIVE_IN_SENTENCES]);
   });
 
-  it("starts the first line after the lead-in, and each next one after the last's length and its break", () => {
-    expect(lines[0]!.at).toBe(LEAD_IN_S);
+  it("puts the first word at the lead-in, and the break heard between one sentence's last word and the next's first at the gap", () => {
     expect(LEAD_IN_S).toBe(2);
+    expect(lines[0]!.at + lines[0]!.lead).toBeCloseTo(LEAD_IN_S, 9);
     for (let i = 1; i < lines.length; i++) {
+      const prev = lines[i - 1]!;
       const gap = FIXTURE[i - 1]!.paragraphEnds ? PARAGRAPH_GAP_S : SENTENCE_GAP_S;
-      expect(lines[i]!.at).toBeCloseTo(lines[i - 1]!.at + lines[i - 1]!.seconds + gap, 9);
+      const heard = lines[i]!.at + lines[i]!.lead - (prev.at + prev.seconds - prev.tail);
+      expect(heard).toBeGreaterThanOrEqual(gap - 1e-9);
       expect(lines[i]!.seconds).toBe(FIXTURE[i]!.seconds);
     }
     expect([SENTENCE_GAP_S, PARAGRAPH_GAP_S, HANDOVER_AFTER_S, REPLAY_BUDGET_S]).toEqual([0.5, 1.3, 0.5, 8]);
   });
 
-  it("puts the hand-over half a second after the last line ends", () => {
+  it("is exact for known quiet, and never overlaps files where their own quiet exceeds the gap", () => {
+    const m = (seconds: number, lead: number, tail: number, paragraphEnds: boolean): ManifestEntry => ({ file: "f", seconds, sha256: "", lead, tail, paragraphEnds });
+    const t = buildLines([m(3, 0.3, 0.4, false), m(2, 0.2, 0.1, true), m(2.5, 0.9, 0.2, false), m(2, 0.1, 0.1, false)], ["a", "b", "c", "d"]);
+    expect(t[0]!.at).toBeCloseTo(1.7, 9); // the first word at 2.0
+    expect(t[1]!.at).toBeCloseTo(4.7, 9); // 0.4 + 0.2 is already over 0.5: the file starts as the last ends, the break heard is 0.6
+    expect(t[2]!.at).toBeCloseTo(7.0, 9); // 0.1 + 0.3 + 0.9 = 1.3 exactly
+    expect(t[3]!.at).toBeCloseTo(9.7, 9); // 0.2 + 0.2 + 0.1 = 0.5 exactly
+    expect(handoverOf(t)).toBeCloseTo(9.7 + 2 - 0.1 + 0.5, 9); // from the last word's end
+    expect(t[1]!.lead).toBe(0.2);
+    expect(t[1]!.tail).toBe(0.1);
+  });
+
+  it("puts the hand-over half a second after the last word ends", () => {
     const last = lines[lines.length - 1]!;
-    expect(handoverOf(lines)).toBeCloseTo(last.at + last.seconds + 0.5, 9);
+    expect(handoverOf(lines)).toBeCloseTo(last.at + last.seconds - last.tail + 0.5, 9);
   });
 
   it("is empty for an empty manifest, and refuses a manifest of the wrong length", () => {
     expect(buildLines([], DRIVE_IN_SENTENCES)).toEqual([]);
     expect(handoverOf([])).toBe(LEAD_IN_S + HANDOVER_AFTER_S);
-    expect(() => buildLines(FIXTURE.slice(0, 3), DRIVE_IN_SENTENCES)).toThrow(/3 entries for 9 sentences/);
+  });
+
+  it("gives an empty table and one warning, never a throw, for a manifest that is the wrong length or has a bad entry", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const bad: readonly (readonly ManifestEntry[])[] = [
+        FIXTURE.slice(0, 3),
+        FIXTURE.map((m, i) => (i === 4 ? { ...m, seconds: 0 } : m)),
+        FIXTURE.map((m, i) => (i === 4 ? { ...m, seconds: Number.NaN } : m)),
+        FIXTURE.map((m, i) => (i === 4 ? { ...m, seconds: -1 } : m)),
+        FIXTURE.map((m, i) => (i === 4 ? ({ ...m, seconds: undefined } as unknown as ManifestEntry) : m)),
+        FIXTURE.map((m, i) => (i === 4 ? { ...m, lead: Number.POSITIVE_INFINITY } : m)),
+        FIXTURE.map((m, i) => (i === 4 ? { ...m, tail: -0.1 } : m)),
+      ];
+      for (const entries of bad) {
+        warn.mockClear();
+        expect(buildLines(entries, DRIVE_IN_SENTENCES)).toEqual([]);
+        expect(warn).toHaveBeenCalledTimes(1);
+      }
+      expect(manifestProblem(FIXTURE.slice(0, 3), DRIVE_IN_SENTENCES)).toMatch(/3 entries for 9 sentences/);
+      expect(manifestProblem(FIXTURE, DRIVE_IN_SENTENCES)).toBeNull();
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 
@@ -88,6 +128,15 @@ const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const MANIFEST_PATH = `${ROOT}client/assets/audio/drivein.lines.json`;
 const havePython = spawnSync("python3", ["--version"]).status === 0;
 const ready = havePython && existsSync(MANIFEST_PATH);
+
+describe("the committed manifest", () => {
+  // Skipped, by name, until the lines are cut and committed: the strict check of the file the scene ships.
+  it.skipIf(!existsSync(MANIFEST_PATH))("has one good entry per sentence (skipped: no committed manifest yet)", () => {
+    const entries = JSON.parse(readFileSync(MANIFEST_PATH, "utf8")) as ManifestEntry[];
+    expect(manifestProblem(entries, DRIVE_IN_SENTENCES)).toBeNull();
+    expect(entries).toHaveLength(9);
+  });
+});
 
 describe("the files", () => {
   // Skipped, by name, where python3 or the files are missing: the files come with the recording's cut, after this is written.
