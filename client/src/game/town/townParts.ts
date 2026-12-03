@@ -66,6 +66,7 @@ import { createInsideParts, hidesTown, insidePeople, whereOf, type InsideParts }
 import { fitsInRoom, roomOf, type Inside } from "../../sim/inside/rooms.js";
 import { WALKER_KEY, createPeopleParts, type PeopleParts, type PlacedPerson } from "./peopleParts.js";
 import { newDazzle, shieldOf, stepDazzle, type DazzleSet } from "./peopleDazzle.js";
+import { fenceHolds, newFence, stepFence } from "./peopleFence.js";
 import { coverOf, hornHolds, newHorn, stepHorn } from "./peopleHorn.js";
 import { TORCH_ANGLE } from "../hand/handLight.js";
 import { ACT_SPECS, DIVE, RUN, SHOVE_LANDS } from "./dive.js";
@@ -83,12 +84,12 @@ import { alongAt, walkCapacity, walkerJob, walkerWorld, type Walker } from "./wa
 import { doorsFor, hiddenByDoor, movingDoors, type DoorBook } from "./openDoors.js";
 import { standInGeometry } from "./props/vehicleStandIn.js";
 import { INTERIOR_SET, MAX_DOORS, RANK_UNITS, emptyTownReady, knockMatrix, otherLightUniform, windowLightUniform, townSurfacePlugin, writeDoors, writeKnocked, writeLamps, type KnockMove, type TownReady, type WindowLight } from "./townMaterial.js";
-import { fallenBy, knockMoves, newKnocked, stepKnocked } from "./knocked.js";
+import { fallenBy, knockMoves, newKnocked, stepKnocked, type Down } from "./knocked.js";
 import { MARKS_MOST, markMatrices, newStruck, rockOf, shoveMove, stepStruck, struckMoves, struckSolids } from "./struck.js";
 import { createDamageParts, type DamageParts } from "./damageParts.js";
 import type { CarPose } from "../car/carPose.js";
 import type { Vehicle } from "../../sim/town/types.js";
-import { drawnKnockablesFor } from "./knockedDrawn.js";
+import { drawnKnockablesFor, fenceHeightsFor } from "./knockedDrawn.js";
 import { MAX_LAMPS, emptyLampList, fillLamps, type Lamp } from "./lampLight.js";
 import { lampSites } from "./props/lamps.js";
 import type { GameLook } from "@csarkosh/engine/game/gameLook";
@@ -125,6 +126,7 @@ export const LETTERING_OVER_GLASS = SEE_THROUGH_ORDER.glass + 1;
 /** The state of a game that has no cars. */
 const NO_CARS: readonly Car[] = [];
 const NO_POSES: readonly CarPose[] = [];
+const NO_DOWNS: readonly Down[] = [];
 
 /** What a measuring tool may read of the town's people (`globalThis.__portAshtonPeople`, while the town's part lives). */
 export type PeopleDebug = {
@@ -366,6 +368,9 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   const dazzle: DazzleSet = newDazzle();
   // Who has a car's horn sounded at them (`peopleHorn.ts`).
   const horn = newHorn();
+  // Who has seen a fence come down, or met one that lies (`peopleFence.ts`).
+  const fence = newFence();
+  const fenceHeight = (id: number): number => fenceHeightsFor(worldSeed).get(id) ?? NaN;
   // The walkers the player has stopped, each with a clock of their own (`walkerTime.ts`).
   const walkerTimes = newWalkerTimes();
   const heldWalkers: { id: number; held: boolean; still: boolean }[] = [];
@@ -423,6 +428,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
     // (One with the torch in their face once too often has had enough, as one walked into once too often has: `peopleTemper.ts`. One already angry, down or running is left as they are.)
     stepDazzle(dazzle, react, seen, hand === null ? null : hand.torch, TORCH_ANGLE / 2, player, dt, whereNow !== 0, blockedNow(), hadEnough);
     stepHorn(horn, react, temper, seen, whereNow === 0 ? knockCars : NO_POSES, player, peopleDt);
+    stepFence(fence, react, temper, seen, whereNow === 0 ? knocked.list : NO_DOWNS, fenceHeight, whereNow === 0 ? knockCars : NO_POSES, held.localId, player, peopleDt, temperWorld);
     // The walkers' own clocks (`walkerTime.ts`): one who is off their path for any of the above (moved, down, angry, dazzled, on their way back) is
     // held, and their trip waits for them; one who is held and is not being moved stands.
     if (people !== null) {
@@ -433,7 +439,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         const lit = dazzle.people.get(p.key);
         const moving = m !== undefined && (m.dur > 0 || m.dive >= 0);
         const off = m !== undefined && (m.ox !== 0 || m.oz !== 0);
-        const kept = temperState(temper, p.key) !== "calm" || (lit !== undefined && (lit.anchored || lit.weight > 0)) || hornHolds(horn, p.key);
+        const kept = temperState(temper, p.key) !== "calm" || (lit !== undefined && (lit.anchored || lit.weight > 0)) || hornHolds(horn, p.key) || fenceHolds(fence, p.key);
         heldWalkers.push({ id: p.key - WALKER_KEY, held: moving || off || kept, still: !moving && (off || kept) });
       }
       stepWalkerTimes(walkerTimes, heldWalkers, people.hourNow());
