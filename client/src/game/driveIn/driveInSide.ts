@@ -26,8 +26,9 @@
  *   takes it and it comes in there, or the scene has none. `run` holds it with the voice. The hand-over lets it go on for `MUSIC_AFTER_S` and then
  *   go, on the audio's own clock, through any pause of ordinary play; every other way out, and a party or the session's going in that time too, takes it
  *   away over `MUSIC_STOP_S`. (The session's bus closes with the session, and ends with it whatever is left of those.)
- * - **The HUD.** The detective's side sets its own captions, gauges, hints and door's line each frame: until the hand-over the scene stands
- *   between it and the HUD for those (`cover`), so that a caption's fade is never begun again by a null set first.
+ * - **The HUD.** The detective's side sets its own captions, gauges, hints, Drive and Sport's switch and door's line each frame: until the hand-over the
+ *   scene stands between it and the HUD for those (`cover`), so that a caption's fade is never begun again by a null set first. Shift changes nothing until
+ *   then: the player does not drive, so the wheel is theirs in Drive.
  * - **Every way out** gives back the HUD, the view, the car and the sound, and stops the voice. What `inner` is, the side then is.
  *
  * An ordinary frame from the cut on allocates nothing. Before it the music's slices allocate what they work in, and a pause's two ends stop and make
@@ -39,6 +40,7 @@ import { driveRun } from "../../sim/car/driveRun.js";
 import { SEATED, type Car } from "../../sim/car/types.js";
 import type { WalkWorld, Walker } from "../../sim.js";
 import { CAR_HELD } from "../car/carHeld.js";
+import { setDriving } from "../car/sportMode.js";
 import type { ViewScript } from "../car/viewKeys.js";
 import { playSound, type PlaySound } from "../playSound.js";
 import { AWAY, resetAway } from "../town/away.js";
@@ -175,13 +177,14 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
 
   // The HUD, kept from the detective's side until the hand-over.
   const hud = host.hud;
-  const real = { setHeard: hud.setHeard, setDrive: hud.setDrive, setPrompt: hud.setPrompt, setHorn: hud.setHorn, setLampKind: hud.setLampKind };
+  const real = { setHeard: hud.setHeard, setDrive: hud.setDrive, setPrompt: hud.setPrompt, setHorn: hud.setHorn, setSport: hud.setSport, setLampKind: hud.setLampKind };
   let covered = true;
   let line: string | null = null;
   let press: Parameters<typeof hud.setPrompt>[1];
   hud.setHeard = () => undefined;
   hud.setDrive = (_feed, away, touch) => real.setDrive(null, away, touch);
   hud.setHorn = (_shown, touch) => real.setHorn(false, touch, false);
+  hud.setSport = (_shown, touch) => real.setSport(false, touch, false);
   hud.setLampKind = () => real.setLampKind(null);
   // Set only when it changes, so it is kept for when the HUD is given back.
   hud.setPrompt = (next, with_) => {
@@ -416,7 +419,7 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
       const out = inner.command(sample, p, on);
       const phase = drive.phase();
       if (phase === "over") return out;
-      // The last word on a command: nothing the detective's side adds (the touch pedals, the horn) is after it.
+      // The last word on a command: nothing the detective's side adds (the touch handbrake, Sport, the horn) is after it.
       const shaped = drive.shape(out, carOf(p, on), TICK_DT);
       if (phase === "riding" && running) ridden += TICK_DT;
       if (phase !== "carried") return shaped;
@@ -427,6 +430,7 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     },
     afterSync(...args) {
       inner.afterSync(...args);
+      if (covered) setDriving(false);
       framed = true;
     },
     dispose() {

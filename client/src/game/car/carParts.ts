@@ -66,7 +66,7 @@ export type CarParts = {
   /** Begins loading the model. Once, after the town stands (with the town's making, in a session that starts in the car). */
   begin(): void;
   /** Whether there is nothing more to come of it: its meshes are made, or its model failed and no car is drawn. */
-  settled(): boolean;
+  stands(): boolean;
   /**
    * The cars this frame draws. `cars` is the state's; `tick` the state's tick; `alpha` how far the frame is into the tick; `dt` the frame's
    * seconds; `driven` the id of the car the local player drives (0 for none), whose record changes once a tick and is blended by `alpha`.
@@ -78,6 +78,8 @@ export type CarParts = {
   motion(id: number): { wheels: number; roll: number; pitch: number; heave: number } | null;
   /** Shows the car's meshes while one of the cars is in the view. */
   seen(planes: readonly ViewFrustumPlane[]): void;
+  /** Resolves once the model can be drawn, or has failed, or the part is let go. */
+  readonly settled: Promise<void>;
   dispose(): void;
 };
 
@@ -185,6 +187,10 @@ export function createCarParts(host: VehiclePartsHost & { groundAt(x: number, z:
   let failed = false;
   /** Every mesh is made: until then the cars are posed and not drawn. */
   let ready = false;
+  let resolveSettled: () => void = () => undefined;
+  const settled = new Promise<void>((resolve) => {
+    resolveSettled = resolve;
+  });
   let shownCount = 0;
   let visible = false;
   /** The cars of the last frame in the order they are written into the instances. */
@@ -286,7 +292,12 @@ export function createCarParts(host: VehiclePartsHost & { groundAt(x: number, z:
       mesh.material = material;
       mesh.renderOrder = SEE_THROUGH_ORDER.carShadow;
       patch = { mesh, matrices: instanced(mesh) };
-      ready = true;
+      const landed = (): void => {
+        if (!disposed) ready = true;
+        resolveSettled();
+      };
+      if (host.joined === undefined) landed();
+      else void host.joined(meshes()).then(landed);
     } catch (error) {
       fail(error);
     }
@@ -295,6 +306,7 @@ export function createCarParts(host: VehiclePartsHost & { groundAt(x: number, z:
   function fail(error: unknown): void {
     if (failed) return;
     failed = true;
+    resolveSettled();
     console.warn(`the car's model ${CAR_MODEL} could not be made; no car is drawn:`, error);
     // What was made is let go, so no half a car is drawn.
     for (const mesh of meshes()) {
@@ -417,7 +429,7 @@ export function createCarParts(host: VehiclePartsHost & { groundAt(x: number, z:
 
   return {
     begin,
-    settled: () => ready || failed,
+    stands: () => ready || failed,
     frame,
     pose: (id) => {
       const e = entries.get(id);
@@ -448,7 +460,9 @@ export function createCarParts(host: VehiclePartsHost & { groundAt(x: number, z:
       visible = any;
       for (const mesh of meshes()) setMeshVisible(mesh, any);
     },
+    settled,
     dispose() {
+      resolveSettled();
       disposed = true;
       loads.abort();
       // Only a job that was begun is cancelled.

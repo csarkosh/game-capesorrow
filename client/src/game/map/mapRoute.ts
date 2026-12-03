@@ -39,6 +39,26 @@ export function graphFor(data: MapData): Graph {
   return g;
 }
 
+/** The street graph of a map's data where it has been made, or null. */
+export function graphIfMade(data: MapData): Graph | null {
+  return GRAPHS.get(data) ?? null;
+}
+
+/** How many pairs of streets a slice of the graph's making compares at the most, whatever the size of the town. */
+export const PAIRS_A_SLICE = 4000;
+
+/** Makes the street graph of a map's data in slices, for a page that steps one a frame (`mapReady.ts`): the same graph `graphFor` makes at once. */
+export function* graphJob(data: MapData): Generator<number, void> {
+  if (GRAPHS.has(data)) return;
+  const g = yield* graphSlices(data.segments);
+  if (GRAPHS.has(data)) return;
+  for (const profile of ["foot", "drive"] as const) {
+    mainOf(g, profile);
+    yield 0;
+  }
+  GRAPHS.set(data, g);
+}
+
 function nearOn(s: Seg, x: number, z: number): { t: number; d: number } {
   const dx = s.x1 - s.x0;
   const dz = s.z1 - s.z0;
@@ -49,11 +69,26 @@ function nearOn(s: Seg, x: number, z: number): { t: number; d: number } {
 
 export function buildGraph(segs: readonly Seg[]): Graph {
   const t0 = performance.now();
+  const slices = graphSlices(segs);
+  for (;;) {
+    const step = slices.next();
+    if (step.done === true) return { ...step.value, buildMs: performance.now() - t0 };
+  }
+}
+
+/** The graph's making, as slices: each yields the pairs of streets it compared (`PAIRS_A_SLICE` and one street's own at most). */
+export function* graphSlices(segs: readonly Seg[]): Generator<number, Graph> {
+  let pairs = 0;
   const n = segs.length;
   const splits: number[][] = segs.map(() => [0, 1]);
   // Where a segment's end is moved to: onto the side of the street it meets.
   const ends: ({ x: number; z: number } | null)[][] = segs.map(() => [null, null]);
   for (let i = 0; i < n; i++) {
+    if (pairs >= PAIRS_A_SLICE) {
+      yield pairs;
+      pairs = 0;
+    }
+    pairs += n - i;
     const p = segs[i] as Seg;
     const rx = p.x1 - p.x0;
     const rz = p.z1 - p.z0;
@@ -78,6 +113,11 @@ export function buildGraph(segs: readonly Seg[]): Graph {
   }
   // A street's end that stops at another's right of way (a stem of a tee, an alley's mouth) opens on the nearest street's centre line.
   for (let i = 0; i < n; i++) {
+    if (pairs >= PAIRS_A_SLICE) {
+      yield pairs;
+      pairs = 0;
+    }
+    pairs += 2 * n;
     const a = segs[i] as Seg;
     for (let e = 0; e < 2; e++) {
       const ex = e === 0 ? a.x0 : a.x1;
@@ -98,6 +138,7 @@ export function buildGraph(segs: readonly Seg[]): Graph {
       if (best.d > MERGE) (ends[i] as ({ x: number; z: number } | null)[])[e] = { x: b.x0 + (b.x1 - b.x0) * best.t, z: b.z0 + (b.z1 - b.z0) * best.t };
     }
   }
+  yield pairs;
   const nodeX: number[] = [];
   const nodeZ: number[] = [];
   const hash = new Map<string, number[]>();
@@ -147,7 +188,7 @@ export function buildGraph(segs: readonly Seg[]): Graph {
     (around[e.a] as number[]).push(i);
     (around[e.b] as number[]).push(i);
   });
-  return { nodeX, nodeZ, edges, around, buildMs: performance.now() - t0 };
+  return { nodeX, nodeZ, edges, around, buildMs: 0 };
 }
 
 /** Whether a profile may use a street of the class. */

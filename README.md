@@ -30,7 +30,7 @@ on and off. Signs, trash cans, benches, pallets and mailboxes give way when the 
 and stand back up a little later. A fence is a wall to a slow car and breaks when it is hit at 7 m/s or more: the panel falls and lies for a while. Bushes and ferns bend away from the car and lie down in the wheels' marks. A building, a parked vehicle, a dumpster or a utility pole stops it; a building is
 left with a mark where it was struck, and a parked vehicle or a dumpster is marked, rocked and shoved a little, for a
 while. It will not go faster than
-30 m/s anywhere, and takes its time to get there: Shift is the pedal to the floor, and the gauges' selector (P R N D S) lights S while it is held. Click again to get out once it is
+30 m/s anywhere, and takes its time to get there: Shift changes between Drive and Sport (so does the switch under the headlights' button), and in Sport the pedal goes to the floor, each gear is held and the gauges' selector (P R N D S) lights S. Click again to get out once it is
 nearly stopped and there is room beside it on ground at the car's level; the car can only be got into when it is nearly
 stopped too. Typing `/carhome` in the command bar puts the car back at the office (only
 the host can). The town's people answer you: drive at one and they dive out of the way, roll, get up and tell you what they

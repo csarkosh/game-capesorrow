@@ -12,6 +12,7 @@ import { MoveButton, type InputCommand } from "@csarkosh/engine/sim/core";
 import { createForest, type Forest } from "@csarkosh/engine/sim/forest";
 import { addPlayer } from "@csarkosh/engine/sim/tick";
 import { walkSide, WALK_SIDE, type WalkSessionHost } from "../../src/game.js";
+import { SPORT, setDriving, toggleSport } from "../../src/game/car/sportMode.js";
 import { CAR_HELD } from "../../src/game/car/carHeld.js";
 import { createCarParts } from "../../src/game/car/carParts.js";
 import { DRIVE_HELD } from "../../src/game/car/driveButtons.js";
@@ -49,13 +50,14 @@ function scene(o: Options = {}) {
   const log: string[] = [];
   const t = { now: 100 };
   const said = {
-    heard: null as string | null, heards: [] as (string | null)[], drive: [] as unknown[], horn: [] as boolean[], lamp: [] as (string | null)[], prompt: [] as (string | null)[],
+    heard: null as string | null, heards: [] as (string | null)[], drive: [] as unknown[], horn: [] as boolean[], sport: [] as boolean[], lamp: [] as (string | null)[], prompt: [] as (string | null)[],
     flash: [] as [string, number][], spoken: [] as number[], cuts: 0, voice: [] as unknown[], thuds: 0, maps: 0,
     music: [] as string[], live: true,
   };
   const input = { engaged: true, suppressed: false, setSuppressed: () => undefined, setLook: () => undefined };
   const hud = {
     setHorn: (shown: boolean) => void said.horn.push(shown),
+    setSport: (shown: boolean) => void said.sport.push(shown),
     setDrive: (feed: unknown) => void said.drive.push(feed === null ? null : { ...(feed as object) }),
     setLampKind: (k: string | null) => void said.lamp.push(k),
     setPrompt: (line: string | null) => void said.prompt.push(line),
@@ -132,7 +134,7 @@ type Scene = ReturnType<typeof scene>;
 const record = (car: Car): string => JSON.stringify([car.x, car.y, car.z, car.hx, car.hz, car.speed, car.slip, car.yaw, car.gear, car.rpm, car.steer]);
 /** The HUD's own calls are its own again, the view is nobody's, and nothing holds the car or the words on the screen. */
 function nothingLeft(s: Scene): void {
-  for (const k of ["setHeard", "setDrive", "setPrompt", "setHorn", "setLampKind"] as const) expect(s.hud[k], k).toBe(s.originals[k]);
+  for (const k of ["setHeard", "setDrive", "setPrompt", "setHorn", "setSport", "setLampKind"] as const) expect(s.hud[k], k).toBe(s.originals[k]);
   expect([VIEW_SCRIPT.active(), VIEW_SEEN.cine, CAR_HELD.on, s.said.heard, s.holders.size]).toEqual([false, false, false, null, 0]);
 }
 
@@ -155,7 +157,8 @@ afterEach(() => {
   for (const s of open.splice(0)) s.side.dispose();
   VIEW_SCRIPT.set(null);
   CAR_HELD.on = false;
-  DRIVE_HELD.pedal = DRIVE_HELD.handbrake = HORN_HELD.button = false;
+  DRIVE_HELD.handbrake = HORN_HELD.button = false;
+  setDriving(false);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -218,14 +221,35 @@ describe("before the cut", () => {
   }, timeLimit(60_000));
 });
 
+describe("Drive and Sport", () => {
+  it("are the player's from the hand-over: no switch on the screen before it, and a press then changes nothing", async () => {
+    const s = scene();
+    s.go(0.5);
+    toggleSport();
+    s.begin();
+    for (const t of [1, HANDOVER_S - 2]) {
+      s.go(t);
+      toggleSport();
+      expect([SPORT.on, SPORT.driving, s.said.sport.length > 0, s.said.sport.includes(true)]).toEqual([false, false, true, false]);
+    }
+    s.go(1.5);
+    expect([SPORT.on, s.said.sport.at(-1)]).toEqual([false, true]);
+    toggleSport();
+    s.frame();
+    expect(SPORT.on).toBe(true);
+    expect(s.sent.at(-1)!.buttons & MoveButton.Sprint).toBe(MoveButton.Sprint);
+  }, timeLimit(60_000));
+});
+
 describe("from the cut to the hand-over", () => {
-  it("rolls on the first tick, writes the self-drive's commands and nothing of the player's, the touch pedals and the horn with them", async () => {
+  it("rolls on the first tick, writes the self-drive's commands and nothing of the player's, the touch handbrake, Sport and the horn with them", async () => {
     const s = await begun(0, { touch: true });
-    DRIVE_HELD.pedal = DRIVE_HELD.handbrake = true;
+    DRIVE_HELD.handbrake = true;
     HORN_HELD.button = true;
     Object.assign(s.sample, { moveZ: -1, moveX: 1, buttons: 0xff });
     for (let i = 0; i < 120; i++) {
       const want = steerFor(s.car, SEED, run);
+      SPORT.on = true;
       s.frame();
       expect([s.sent.at(-1)!.moveX, s.sent.at(-1)!.moveZ, s.sent.at(-1)!.buttons]).toEqual([want.moveX, want.moveZ, 0]);
       if (i === 0) expect(Math.abs(s.car.speed - run.speed)).toBeLessThan(0.05);

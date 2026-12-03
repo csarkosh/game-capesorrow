@@ -8,8 +8,8 @@
  *   long as it sounds and `HORN_LOOK` seconds after. One who stands turns to face it; one who walks is held where they are, as the dazzle holds one
  *   (`m.ox`, `m.oz` kept so that the schedule's walk goes on under them, and the walkers' clocks stopped: `hornHolds`), faces it, and walks home to
  *   their path afterwards. A car that is parked and honks counts as one that moves.
- * - **In front and close.** One within `HORN_NEAR` metres of the car's nose, ahead of it, inside the cone `HORN_CONE` about its heading, puts a hand
- *   to their ear (`coverOf`: the weight of a second clip mixed into theirs, which `peopleParts.ts` reads, easing in over `HORN_COVER_IN` and out
+ * - **In front and close.** One within `HORN_NEAR` metres of the car's nose, ahead of it, inside the cone `HORN_CONE` about its heading, covers
+ *   their ears (`coverOf`: the weight of a second clip mixed into theirs, which `peopleParts.ts` reads, easing in over `HORN_COVER_IN` and out
  *   over `HORN_COVER_OUT`, kept up for `HORN_COVER_AFTER` seconds after the horn stops) and, is angry at the player, from the moment they are there and not only
  *   at the horn's start (one who steps into the cone while it sounds, or is brought into it by a car creeping forward, is angered then), with a word
  *   from `HONKED` (`peopleTemper.ts`'s `anger`), not again within `HORN_AGAIN` seconds and not while they are angry already, so that one blast held
@@ -30,9 +30,9 @@ import { anger, angerOthers, temperState, type TemperSet } from "./peopleTemper.
 export const HORN_HEARD = 28, HORN_LEVEL = 4;
 /** How long people look at the car after its horn stops (s). */
 export const HORN_LOOK = 2.2;
-/** How near the car's nose a person must be to put a hand to their ear (m), and the cosine of the half angle of the cone about the car's heading they must be in. */
+/** How near the car's nose a person must be to cover their ears (m), and the cosine of the half angle of the cone about the car's heading they must be in. */
 export const HORN_NEAR = 9, HORN_CONE = Math.cos((35 * Math.PI) / 180);
-/** How long the hand takes to come up and to go down (s), and how long it stays up after the horn stops (s). */
+/** How long the hands take to come up and to go down (s), and how long they stay up after the horn stops (s). */
 export const HORN_COVER_IN = 0.15, HORN_COVER_OUT = 0.4, HORN_COVER_AFTER = 0.5;
 /** How soon a person can be angered by a horn again (s). */
 export const HORN_AGAIN = 6;
@@ -42,7 +42,7 @@ export const HORN_HOME_SPEED = 1.7;
 type Person = {
   /** Seconds left of looking at the car, and the place of the car last heard. */
   look: number; lx: number; lz: number;
-  /** Seconds left that the hand stays up, and the weight of the covering clip, 0 to 1. */
+  /** Seconds left that the hands stay up, and the weight of the covering clip, 0 to 1. */
   cover: number; weight: number;
   /** When (the set's clock) they were last angered by a horn. */
   last: number;
@@ -180,7 +180,7 @@ export function stepHorn(set: HornSet, react: ReactSet, temper: TemperSet, peopl
     const m = mindOf(react, p.key);
     const state = temperState(temper, p.key);
     const free = outside && state === "calm" && !busyWith(m, q.anchored);
-    // One angry from this horn keeps their hand up while it sounds; one angry from anything else, or any other state, has none.
+    // One angry from this horn keeps their ears covered while it sounds; one angry from anything else, or any other state, has none.
     const keeps = outside && state === "angry" && (q.cover > 0 || q.weight > 0) && m.dive < 0;
     if (!free) {
       // Not looking: a hold of this is let go, and whoever has them now (the temper, another reaction) brings them home themselves.
@@ -188,7 +188,7 @@ export function stepHorn(set: HornSet, react: ReactSet, temper: TemperSet, peopl
       q.turned = false;
       q.anchored = false;
     }
-    // The hand.
+    // The hands.
     if ((free || keeps) && front) q.cover = HORN_COVER_AFTER;
     else if (free || keeps) q.cover = Math.max(0, q.cover - step);
     else q.cover = 0;

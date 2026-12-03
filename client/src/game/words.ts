@@ -94,16 +94,18 @@ export const GAUGE_REVS = "rpm x1000";
 export const GAUGE_MPH = "mph";
 export const GAUGE_KMH = "km/h";
 
-/** A touch driver's two buttons, for a screen reader: the pedal to the floor, and the handbrake. */
-export const PEDAL_LABEL = "Floor it";
+/** The button that changes between Drive and Sport, for a screen reader: it is pressed in Sport. The letters on it are the selector's own. */
+export const SPORT_LABEL = "Sport mode";
+
+/** A touch driver's handbrake, for a screen reader. */
 export const HANDBRAKE_LABEL = "Handbrake";
 
 /** The horn control's label for a screen reader. */
 export const HORN_LABEL = "Horn";
 
 /** The hint as the drive in's wheel becomes the player's: the keys, or a touch driver's controls. */
-export const DRIVE_HINT = "W A S D to drive, Space for the handbrake, Shift to floor it";
-export const DRIVE_HINT_TOUCH = "The stick drives. The pedal and the handbrake are at the right.";
+export const DRIVE_HINT = "W A S D to drive, Space for the handbrake, Shift for Sport";
+export const DRIVE_HINT_TOUCH = "The stick drives. The handbrake is at the right.";
 
 /**
  * What the voice says over the drive in, one entry per sentence, as written: the punctuation and the capitals are the author's and are

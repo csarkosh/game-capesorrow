@@ -4,7 +4,8 @@ import { mapDataFor } from "../../src/game/map/mapData.js";
 import { MapDrawer, type Scene } from "../../src/game/map/mapDraw.js";
 import { CLOCK_ARC, ringSpots, type Spot } from "../../src/game/map/mapMarks.js";
 import { screenToWorld, watchView, worldToScreen } from "../../src/game/map/mapView.js";
-import { WATCH_KEEP_OUT, WATCH_BACKING_MAX, WATCH_H, WATCH_RING, WATCH_W, applyMatrix, createPlacement, drawWatchRim, drawWatchStatus, fadeFor, formatClock, matrixCss, quadMatrix, watchBacking } from "../../src/game/map/watchScreen.js";
+import { WATCH_KEEP_OUT, WATCH_BACKING_MAX, WATCH_H, WATCH_RING, WATCH_W, applyMatrix, createPlacement, drawWatchRim, drawWatchStart, drawWatchStatus, fadeFor, formatClock, matrixCss, quadMatrix, watchBacking } from "../../src/game/map/watchScreen.js";
+import { CSS, VEIL, VEIL_DAY, VEIL_NIGHT } from "../../src/game/map/mapCss.js";
 import { paletteFor, rgbOf } from "../../src/game/map/mapStyle.js";
 import { formatDistance } from "../../src/game/map/mapNav.js";
 import { RecordingCtx } from "./fakes.js";
@@ -224,6 +225,33 @@ describe("what the watch's line and clock keep", () => {
       const [hi, lo] = [Math.max(lum(p.panelText), lum(p.land)), Math.min(lum(p.panelText), lum(p.land))];
       expect((hi + 0.05) / (lo + 0.05), `night ${night}`).toBeGreaterThanOrEqual(7);
     }
+  });
+
+  it("has a starting face only while the map under it is being made, gone within START_FADE of that", () => {
+    const start = new RecordingCtx();
+    expect(drawWatchStart(start, WATCH_W, 13.5, 0.5)).toBe(4);
+    expect(start.ops).toBe(4);
+    expect(start.rec.texts).toEqual(["13:30"]);
+    const fading = new RecordingCtx();
+    expect(drawWatchStart(fading, WATCH_W, 13.5, 1, 0.3)).toBe(3);
+    expect(fading.ops).toBe(3);
+  });
+
+  it("is softened on the watch and the phone by a veil that takes at least a fifth of the day's light and leaves the words readable", () => {
+    const lin = (v: number): number => ((v / 255) <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+    const veil = VEIL.split(",").map(Number);
+    const lum = (c: string, a: number): number => {
+      const [r, g, b] = rgbOf(c).map((v, i) => lin(v * (1 - a) + (veil[i] as number) * a)) as [number, number, number];
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const ratio = (x: number, y: number): number => (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    for (const [night, a] of [[0, VEIL_DAY], [1, VEIL_NIGHT]] as const) {
+      const p = paletteFor(0, night, false);
+      expect(ratio(lum(p.panelText, a), lum(p.land, a)), `clock, night ${night}`).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(lum(p.text, a), lum(p.land, a)), `names, night ${night}`).toBeGreaterThanOrEqual(3);
+      expect(lum(p.land, a)).toBeLessThan(lum(p.land, 0) * (night === 0 ? 0.8 : 1));
+    }
+    expect(CSS).toContain(`.capemap.watch::after, .capephone .pscreen::after`);
   });
 
   it("never writes a distance under the line's backing or the clock: it moves to another candidate place, or the label is dropped and the pin stays", () => {

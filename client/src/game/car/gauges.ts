@@ -5,7 +5,7 @@
  * The panel is drawn in a frame of `PANEL_W` by `PANEL_H` units and scaled to its width on the screen. Each dial sweeps
  * three quarters of a turn, clockwise from its lower left to its lower right. The tachometer shows the simulated engine's
  * revolutions (`car.rpm`) with a red zone from `RED_RPM`; between them the gear stands over the selector's letters, P R N D S,
- * with S lit while the pedal is to the floor; the speedometer shows the car's real speed, in miles an hour on
+ * with S lit in Sport (`sportMode.ts`); the speedometer shows the car's real speed, in miles an hour on
  * a dial to 85 (as an American car of 1980 had, with its mark at 55) or in kilometres an hour on a dial to 140.
  */
 import { RED_RPM } from "../../sim/car/tuning.js";
@@ -13,12 +13,31 @@ import { KMH, MPH, type SpeedUnit } from "../units.js";
 
 /** The panel's own frame, and its dials' centres and radius in it. */
 export const PANEL_W = 440, PANEL_H = 180;
-export const TACH_X = 110, SPEED_X = 330, DIAL_Y = 95, DIAL_R = 72;
+export const TACH_X = 110, SPEED_X = 330, DIAL_Y = 97, DIAL_R = 68;
+/**
+ * The panel's outline: the hood over the instruments of the car the player drives, as the model has it from the driver's seat (`vehicle.sedan_a`). It is
+ * wide and flat on top under a padded lip, and its sides lean in toward the foot. `HOOD` is the padding's edge and `WELL` the well the dials sit in, each
+ * as its left edge at the top and at the foot, its top and its foot, and the radius of its corners, in the panel's frame; the right side is the left's mirror.
+ */
+export type Outline = { readonly topIn: number; readonly footIn: number; readonly top: number; readonly foot: number; readonly round: number };
+export const HOOD: Outline = { topIn: 2, footIn: 32, top: 2, foot: 178, round: 15 };
+export const WELL: Outline = { topIn: 15, footIn: 41, top: 17, foot: 169, round: 11 };
+
+/** An outline's four corners, clockwise from its top left. */
+export function outlineCorners(o: Outline): readonly (readonly [number, number])[] {
+  return [[o.topIn, o.top], [PANEL_W - o.topIn, o.top], [PANEL_W - o.footIn, o.foot], [o.footIn, o.foot]];
+}
+
+/** How far in from the panel's left edge an outline's side is at the height `y`. */
+export function outlineIn(o: Outline, y: number): number {
+  return o.topIn + (o.footIn - o.topIn) * (y - o.top) / (o.foot - o.top);
+}
+
 /** The most each dial shows: revolutions a minute, miles an hour, kilometres an hour. */
 export const TACH_MOST = 6000, MPH_MOST = 85, KMH_MOST = 140;
 
 /** What the gauges are told each frame. */
-export type GaugeFeed = { rpm: number; gear: number; speed: number; /** Whether the pedal is to the floor (Shift): the selector shows S. */ boost: boolean };
+export type GaugeFeed = { rpm: number; gear: number; speed: number; /** Whether the driver has the car in Sport: the selector shows S. */ boost: boolean };
 /** Where the panel stands, CSS pixels: its size, its left edge, and how far its foot is from the foot of the screen. */
 export type GaugeLayout = { w: number; h: number; left: number; bottom: number };
 
@@ -87,10 +106,10 @@ export function speedMarks(unit: SpeedUnit): { most: number; numbers: number[]; 
   return { most, numbers, ticks, mark: unit === "mph" ? 55 : null };
 }
 
-/** The selector's letters, in the order they stand: the car's own, with S for the pedal to the floor (each gear held to the red line). */
+/** The selector's letters, in the order they stand: the car's own, with S for Sport (each gear held to the red line). */
 export const SELECTOR: readonly string[] = ["P", "R", "N", "D", "S"];
 
-/** The letter lit on the selector, and the gear shown over it: "R" and nothing in reverse; going forward the gear, with "D", or "S" while the pedal is to the floor. */
+/** The letter lit on the selector, and the gear shown over it: "R" and nothing in reverse; going forward the gear, with "D", or "S" in Sport. */
 export function gearShown(gear: number, boost = false): { letter: "R" | "D" | "S"; number: string } {
   return gear < 1 ? { letter: "R", number: "" } : { letter: boost ? "S" : "D", number: String(gear) };
 }

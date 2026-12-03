@@ -56,6 +56,8 @@ export type HandFrame = {
   readonly aspect: number;
   /** The hour's lit gain (`look.ts`, `litGainAt`): the torch's brightness follows it. */
   readonly litGain: number;
+  /** The dim light the torch had while its arm was loading (`createWarmUp`), giving way as the hand comes up; 0 where it never had any. */
+  readonly warm?: number;
 };
 
 /** Where the torch is this frame, for whoever looks at it (`peopleDazzle.ts`, the console): its lens, its axis, and whether it is lit and up. */
@@ -171,7 +173,7 @@ export function createHandParts(host: HandHost, made: readonly ArmPart[]): HandP
       const arrive = lit ? Math.min(1, Math.max(0, (pose.raised - 0.35) / 0.55)) : 0;
       torch.lit = lit && arrive > 0;
       lensShown = show(lens, torch.lit, lensShown);
-      if (lit) lightTorch(lamp, place, arrive, torchState, f.litGain);
+      if (lit) lightTorch(lamp, place, Math.max(arrive, f.warm ?? 0), torchState, f.litGain);
       writeFlash(torch.lit, FLASH_STRENGTH * arrive);
     },
     dispose() {

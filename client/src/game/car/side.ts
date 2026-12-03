@@ -38,6 +38,7 @@ import { DRIVE_HELD } from "./driveButtons.js";
 import type { GaugeFeed } from "./gauges.js";
 import { VIEW_SEEN } from "./viewKeys.js";
 import { HORN_HELD, createHornKey, type HornKeyTarget } from "./hornKey.js";
+import { SPORT, listenSportKey, setDriving, type SportKeyTarget } from "./sportMode.js";
 
 type CapeSide = SessionSide<WalkWorld, WalkState, Walker, WalkRenderer, WalkHost, WalkClient>;
 type CapeHost = SessionHost<WalkWorld, WalkRenderer, AmbientAudio & GameSoundApi, WalkHud>;
@@ -182,6 +183,8 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
   const undoWatchKeys = createWatchKey(typeof window === "undefined" ? null : (window as unknown as WatchKeyTarget), () => typeof document !== "undefined" && document.pointerLockElement !== null);
   // H sounds the horn while it is held (`hornKey.ts`); the command carries it only for the seated driver.
   const hornKey = createHornKey(typeof window === "undefined" ? null : (window as unknown as HornKeyTarget), () => typeof document !== "undefined" && document.pointerLockElement !== null);
+  // Shift changes between Drive and Sport while the local player drives (`sportMode.ts`).
+  const undoSportKey = listenSportKey(typeof window === "undefined" ? null : (window as unknown as SportKeyTarget), () => typeof document !== "undefined" && document.pointerLockElement !== null);
   const forget = (): void => {
     touched.clear();
     marks.clear();
@@ -310,6 +313,7 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       undoTorchKey();
       undoWatchKeys();
       hornKey.dispose();
+      undoSportKey();
       HORN_HELD.button = false;
       resetHand();
       resetWatch();
@@ -322,11 +326,14 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       const out = base.command(sample, me, world);
       // A touch player's lamp button arrives as the lamp bit; a keyboard's F is read from the keyboard (`torchKey.ts`), so the bit does not flip it.
       if (host.touchStart) pressLamp(out.buttons, LAMP_BIT, me === undefined || me.ride.phase === FOOT);
-      // A touch driver's pedal and handbrake buttons (`driveButtons.ts`) are the keyboard's Shift and Space.
-      if (DRIVE_HELD.pedal) out.buttons |= MoveButton.Sprint;
+      // A touch driver's handbrake button (`driveButtons.ts`) is the keyboard's Space.
       if (DRIVE_HELD.handbrake) out.buttons |= MoveButton.Jump;
-      // The horn is the seated driver's, from H or the HUD's button (`hornKey.ts`, `hud.ts`).
-      if (me !== undefined && me.ride.phase === SEATED && me.ride.seat === 0 && (hornKey.held() || HORN_HELD.button)) out.buttons |= HORN_BIT;
+      if (me !== undefined && me.ride.phase === SEATED && me.ride.seat === 0) {
+        // In a car the sprint's bit is the mode's, Drive or Sport (`sportMode.ts`), and not Shift's or the stick's double tap's, held or not.
+        out.buttons = SPORT.on ? out.buttons | MoveButton.Sprint : out.buttons & ~MoveButton.Sprint;
+        // The horn is the seated driver's, from H or the HUD's button (`hornKey.ts`, `hud.ts`).
+        if (hornKey.held() || HORN_HELD.button) out.buttons |= HORN_BIT;
+      }
       return out;
     },
     afterSync(world, state, localId, self, cmd) {
@@ -351,15 +358,17 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       host.hud.setDark(darkFor(self));
       // The lamp's hint is the car's headlights while the local player drives (F switches them: `carPressed`); on foot it is the hand torch's (`../hand/handSwitch.ts`).
       host.hud.setLampKind(self === undefined ? null : self.ride.phase === FOOT ? "lamp" : self.ride.phase === SEATED && self.ride.seat === 0 ? "headlights" : null);
+      setDriving(self !== undefined && self.ride.phase === SEATED && self.ride.seat === 0);
       // The gauges, while the local player drives: the driven car's own revs, gear and speed, put away in the cinematic view.
       const driven = self !== undefined && self.ride.phase === SEATED && self.ride.seat === 0 ? state.cars.find((c) => c.id === self.ride.car) : undefined;
       if (driven !== undefined) {
         gaugeFeed.rpm = driven.rpm;
         gaugeFeed.gear = driven.gear;
         gaugeFeed.speed = driven.speed;
-        gaugeFeed.boost = driven.controls.boost && driven.controls.throttle > 0;
+        gaugeFeed.boost = SPORT.on;
       }
       host.hud.setDrive(driven === undefined ? null : gaugeFeed, VIEW_SEEN.cine, host.touchStart);
+      host.hud.setSport(driven !== undefined, host.touchStart, SPORT.on);
       // The horn's control, while the local player drives; lit while their car's horn sounds.
       host.hud.setHorn(driven !== undefined, host.touchStart, driven?.controls.horn === true);
       // The arms' sway follows the bob's scale and holds still while the game is paused: the scale is seen as the engine sets it on the renderer, and the pause is the controls being let go.

@@ -82,7 +82,7 @@ describe("the film's window light", () => {
 
   it("reads the look it is given for every glow's gain, and play's look by default", () => {
     const src = readFileSync(new URL("../../src/game/town/townParts.ts", import.meta.url), "utf8");
-    expect(src).toContain("opts: { windowLight?: WindowLight; look?: Partial<GameLook>; people?: boolean }");
+    expect(src).toContain("opts: { windowLight?: WindowLight; look?: Partial<GameLook>; people?: boolean; armsAhead?: boolean }");
     expect(src).toContain("opts.look ?? PORTASHTON_LOOK");
     expect(src).not.toMatch(/litGainAt\((hour|shownHour)\)/);
     // The town's glow at the build and at each frame, the people's lamps and their arms' lamps, and the HUD's gain.

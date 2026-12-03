@@ -57,6 +57,8 @@ export type VehiclePartsHost = {
   readonly redrawCover?: () => void;
   /** Where the files are fetched ahead of their reading (`../modelsAhead.ts`): what to wait for before a file is read, or null where it is in. Absent: each is fetched and read at once. */
   readonly fileAhead?: (url: string) => Promise<void> | null;
+  /** Resolves when meshes that have joined the scene can be drawn (`lateJoin.ts`): a model is ready, and its stand-ins go, only then. Absent, at once. `gone` says that they are wanted no more, which ends the wait. */
+  readonly joined?: (meshes: readonly object[], gone?: () => boolean) => Promise<void>;
 };
 
 export type VehicleParts = {
@@ -216,7 +218,7 @@ export function createVehicleParts(host: VehiclePartsHost, instances: readonly F
   }
 
   /** A model's meshes: a mesh a primitive of its file, all drawn with the model's instances. */
-  function* make(batch: Batch, parts: readonly ModelPart[]): Slices {
+  function* make(batch: Batch, parts: readonly ModelPart[], mine: AbortController): Slices {
     const n = batch.instances.length;
     batch.matrices = new Float32Array(n * 16);
     batch.data = new Float32Array(n * FLEET_DATA_FLOATS);
@@ -241,10 +243,17 @@ export function createVehicleParts(host: VehiclePartsHost, instances: readonly F
       host.uploaded?.(part.positions.byteLength + part.normals.byteLength + part.uvs.byteLength + part.indices.byteLength);
       yield;
     }
-    batch.ready = true;
-    landed++;
-    pending--;
-    if (pending === 0) resolveSettled();
+    // Let go of while its pipelines were coming (`hold`), its meshes are gone: it is made again when it is wanted.
+    const gone = (): boolean => disposed || mine !== loads;
+    const landedNow = (): void => {
+      if (gone()) return;
+      batch.ready = true;
+      landed++;
+      pending--;
+      if (pending === 0) resolveSettled();
+    };
+    if (host.joined === undefined) landedNow();
+    else void host.joined(batch.meshes.map((m) => m.mesh), gone).then(landedNow);
   }
 
   function fail(id: string, error: unknown): void {
@@ -277,7 +286,7 @@ export function createVehicleParts(host: VehiclePartsHost, instances: readonly F
             fail(id, new Error("the file has no LOD0"));
             return;
           }
-          host.jobs.begin(owner, make(batch, parts), true, OWNER_PREFIX + id);
+          host.jobs.begin(owner, make(batch, parts, mine), true, OWNER_PREFIX + id);
         },
         (error: unknown) => {
           out--;

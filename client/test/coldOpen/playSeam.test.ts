@@ -13,7 +13,7 @@ import { newRide } from "../../src/sim/car/rules.js";
 import type { WalkState, Walker } from "../../src/sim.js";
 
 /**
- * Play's sound (`game/playSound.ts`) and the title footage's turn (`game/filmTurn.ts`) beside the cold open: the bus is made in Play's
+ * Play's sound (`game/playSound.ts`) and the turn of the load's footage (`game/filmTurn.ts`) beside the cold open: the bus is made in Play's
  * press for every Play but the one that starts the scene, whose session has its own; and the turn is the footage's alone.
  */
 

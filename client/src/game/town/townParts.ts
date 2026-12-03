@@ -19,7 +19,7 @@
  *   (`Detail`); the geometry is otherwise the same on all three.
  */
 import {
-  addToScene, createPbrMaterial, createTexture2DArray, disposeMeshGpu, updateTexture2DArrayFromPixels, markMaterialUboDirty, removeFromScene, setMeshVisible,
+  addToScene, createPbrMaterial, createTexture2DArray, disposeMeshGpu, updateTexture2DArrayFromPixels, markMaterialUboDirty, removeFromScene, setMeshVisible, whenPbrPipelinesIdle,
   type Mesh, type PbrMaterialProps, type SceneContext,
 } from "@babylonjs/lite";
 import { DRAW_ORDER, SEE_THROUGH_ORDER, createDrawOrders } from "@csarkosh/engine/game/lite/drawOrder";
@@ -63,14 +63,17 @@ import { loadHandParts, type HandHost, type HandParts } from "../hand/handParts.
 import { loadWatchParts, type WatchParts } from "../hand/watchParts.js";
 import { WATCH_SEEN } from "../hand/watchSeen.js";
 import { SWAY_INPUT, createArmSway } from "../hand/armSway.js";
+import { after, createLateJoin, nextFrame, type LateJoin } from "./lateJoin.js";
 import { HAND_SWITCH } from "../hand/handSwitch.js";
 import { roomDrawn } from "../insideReady.js";
 import { createInsideParts, hidesTown, insidePeople, whereOf, type InsideParts } from "./insideParts.js";
 import { fitsInRoom, roomOf, type Inside } from "../../sim/inside/rooms.js";
 import { WALKER_KEY, createPeopleParts, type PeopleParts, type PlacedPerson } from "./peopleParts.js";
 import { newDazzle, shieldOf, stepDazzle, type DazzleSet } from "./peopleDazzle.js";
+import { fenceHolds, newFence, stepFence } from "./peopleFence.js";
 import { coverOf, hornHolds, newHorn, stepHorn } from "./peopleHorn.js";
-import { TORCH_ANGLE } from "../hand/handLight.js";
+import { createAhead, createArmLoad, whenJoined } from "../hand/armLoad.js";
+import { TORCH_ANGLE, createWarmUp, lightTorch, newTorchState } from "../hand/handLight.js";
 import { ACT_SPECS, DIVE, RUN, SHOVE_LANDS } from "./dive.js";
 import { newReact, nudgeOf, pairUp, stepReact, venueOfReason, venueOfTrade, type Nudge, type ReactPlayer, type Seen } from "./peopleReact.js";
 import { newTemper, provoke as provokeTemper, stepTemper, temperState } from "./peopleTemper.js";
@@ -86,12 +89,12 @@ import { alongAt, walkCapacity, walkerJob, walkerWorld, type Walker } from "./wa
 import { doorsFor, hiddenByDoor, movingDoors, type DoorBook } from "./openDoors.js";
 import { standInGeometry } from "./props/vehicleStandIn.js";
 import { INTERIOR_SET, MAX_DOORS, RANK_UNITS, emptyTownReady, knockMatrix, otherLightUniform, windowLightUniform, townSurfacePlugin, writeDoors, writeKnocked, writeLamps, type KnockMove, type TownReady, type WindowLight } from "./townMaterial.js";
-import { fallenBy, knockMoves, newKnocked, stepKnocked } from "./knocked.js";
+import { fallenBy, knockMoves, newKnocked, stepKnocked, type Down } from "./knocked.js";
 import { MARKS_MOST, markMatrices, newStruck, rockOf, shoveMove, stepStruck, struckMoves, struckSolids } from "./struck.js";
 import { createDamageParts, type DamageParts } from "./damageParts.js";
 import type { CarPose } from "../car/carPose.js";
 import type { Vehicle } from "../../sim/town/types.js";
-import { drawnKnockablesFor } from "./knockedDrawn.js";
+import { drawnKnockablesFor, fenceHeightsFor } from "./knockedDrawn.js";
 import { MAX_LAMPS, emptyLampList, fillLamps, type Lamp } from "./lampLight.js";
 import { lampSites } from "./props/lamps.js";
 import type { GameLook } from "@csarkosh/engine/game/gameLook";
@@ -128,6 +131,7 @@ export const LETTERING_OVER_GLASS = SEE_THROUGH_ORDER.glass + 1;
 /** The state of a game that has no cars. */
 const NO_CARS: readonly Car[] = [];
 const NO_POSES: readonly CarPose[] = [];
+const NO_DOWNS: readonly Down[] = [];
 
 /** What a measuring tool may read of the town's people (`globalThis.__portAshtonPeople`, while the town's part lives). */
 export type PeopleDebug = {
@@ -220,8 +224,8 @@ const STANDS_FRAMES = 3;
 /** How many times the town's making may wait for the road's, frames: a road that cannot be made does not keep the town from being. */
 const ROAD_FIRST_FRAMES = 600;
 
-/** The town's parts, with what a film or the cold open may ask of them: its windows' light, the look its glows' gain reads (play's by default), and no people (`people: false`: none outside or in the rooms, and no walkers); `townParts` (play) asks nothing. `StartAway` is the drive in's. */
-export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<GameLook>; people?: boolean } & StartAway): RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPartsApi> => (host: RenderHost) => {
+/** The town's parts, with what a film or the cold open may ask of them: its windows' light, the look its glows' gain reads (play's by default), no people (`people: false`: none outside or in the rooms, and no walkers), and no arm loaded before it is wanted (`armsAhead: false`); `townParts` (play) asks nothing. `StartAway` is the drive in's. */
+export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<GameLook>; people?: boolean; armsAhead?: boolean } & StartAway): RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPartsApi> => (host: RenderHost) => {
   const look = opts.look ?? PORTASHTON_LOOK;
   // Told once the town, the road and the car stand, where the session starts on the road (`from`).
   let whole: Promise<void> | null = null;
@@ -231,9 +235,27 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   let modelsGoing = false;
   /** Whether the people and the parked vehicles may be drawn: always, but in a session on the highway that has not yet let them. */
   const modelsFree = (): boolean => opts.from === undefined || AWAY.models === "free";
+  /**
+   * Told once, as the cars and the people are let load for good (as the town stands in play; as `AWAY` frees them where the session starts on the
+   * road): the scene's passes wait for their pipelines until the last has joined, and the arms join after them.
+   */
+  let joinsEnding = false;
+  const endJoins = (): void => {
+    if (joinsEnding || lateJoin === null) return;
+    joinsEnding = true;
+    const bodies = [vehicles?.settled, car?.settled, people?.settled];
+    void Promise.all(bodies).then(() => {
+      lateJoin?.done();
+      lateJoin = null;
+    });
+    void whenJoined(bodies, after).then(() => {
+      bodiesJoined = true;
+    });
+  };
   /** Their loads follow `AWAY`: held from the cut or the bound, and begun (or gone on with) at any other time. */
   const loadModels = (): void => {
     if (AWAY.bound && AWAY.models === "load") AWAY.models = "held";
+    if (AWAY.models === "free") endJoins();
     const go = AWAY.models !== "held";
     if (go === modelsGoing) return;
     modelsGoing = go;
@@ -254,7 +276,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   const waitModels = (): void => {
     if (AWAY.models !== "load") return;
     const now = performance.now();
-    const rest = highway?.stands() === true && rail?.stands(ROAD_REACH) === true && car?.settled() === true && side.waiting() === 0;
+    const rest = highway?.stands() === true && rail?.stands(ROAD_REACH) === true && car?.stands() === true && side.waiting() === 0;
     // A page that stood still was not waiting.
     if (rest && restAt === restAt) restFor += Math.min(1, (now - restAt) / 1000);
     restAt = rest ? now : NaN;
@@ -262,7 +284,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   };
   /** Whether what the session waits for stands: the road, the railroad and the car always; the town, unless the wait's bound has come; the models while they load, and none half read while they are held. */
   const standsNow = (): boolean => {
-    if (highway?.stands() !== true || rail?.stands(ROAD_REACH) !== true || car?.settled() !== true) return false;
+    if (highway?.stands() !== true || rail?.stands(ROAD_REACH) !== true || car?.stands() !== true) return false;
     if (AWAY.models === "held" && (vehicles?.busy() === true || people?.busy() === true)) return false;
     if (AWAY.bound) return true;
     return side.waiting() === 0 && (AWAY.models !== "load" || (vehicles?.waiting() ?? 0) + (people?.waiting() ?? 0) === 0);
@@ -338,21 +360,31 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   };
   // The view's small answer to an arm rising or falling (`../hand/armSway.ts`), added to the eye in `shot`.
   const armSway = createArmSway();
-  // The player's hand and torch (`../hand/handParts.ts`), loaded from their file the first time the torch is switched on and made then; the materials that read the torch's beam
+  // The player's hand and torch (`../hand/handParts.ts`) and the left arm with the watch (`../hand/watchParts.ts`), each loaded from its file when it is first wanted, or ahead of
+  // that once the world has stood a while (`../hand/armLoad.ts`); a file that does not load is said so once and its arm is not drawn. Then the materials that read the torch's beam
   // (`FLASH_CODE`: the rooms'); the frame's dt and camera axes.
-  let hand: HandParts | null = null;
   let handHost: HandHost | null = null;
-  // The left arm with the watch (`../hand/watchParts.ts`), loaded and made the first time the watch is wanted, with the same host.
-  let watch: WatchParts | null = null;
-  // Each arm's load, begun once: a file that does not load is said so once and its arm is not drawn.
-  let handLoading = false;
-  let watchLoading = false;
+  // Whether the cars and the people have joined the scene, each of which builds the scene's pipelines again: no arm joins before (`whenJoined`).
+  let bodiesJoined = false;
+  const armFailed = (what: string) => (error: unknown): void => {
+    if (!armLoads.signal.aborted) console.warn(`${what} could not be loaded and is not drawn:`, error);
+  };
+  const handLoad = createArmLoad<HandParts>(() => loadHandParts(handHost as HandHost), armFailed("the hand's model"));
+  const watchLoad = createArmLoad<WatchParts>(() => loadWatchParts(handHost as HandHost), armFailed("the watch arm's model"));
+  const armsAhead = createAhead();
+  const arms = [handLoad, watchLoad];
+  // The torch's dim light while its arm is loading, and where it is held then.
+  const warmUp = createWarmUp(() => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const warmState = newTorchState();
+  const warmPlace = { x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 1 };
   const armLoads = new AbortController();
   // The lamps the arms' materials read (as the people's are), and the materials, to be marked dirty when the lamps change.
   const armLamps = emptyPeopleLamps();
   const armMaterials: PbrMaterialProps[] = [];
   const flashReaders: PbrMaterialProps[] = [];
   let frameDt = 0;
+  // The scene's passes wait for their pipelines while the cars and the people are still to join (`lateJoin.ts`).
+  let lateJoin: LateJoin | null = null;
   let viewAspect = 1.6;
   const handAxes = restAxes();
   // The room a player walks into, built while the local player is in it (`insideParts.ts`), and where the local player is by the rooms as the last frame said.
@@ -433,6 +465,9 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   const dazzle: DazzleSet = newDazzle();
   // Who has a car's horn sounded at them (`peopleHorn.ts`).
   const horn = newHorn();
+  // Who has seen a fence come down, or met one that lies (`peopleFence.ts`).
+  const fence = newFence();
+  const fenceHeight = (id: number): number => fenceHeightsFor(worldSeed).get(id) ?? NaN;
   // The walkers the player has stopped, each with a clock of their own (`walkerTime.ts`).
   const walkerTimes = newWalkerTimes();
   const heldWalkers: { id: number; held: boolean; still: boolean }[] = [];
@@ -493,8 +528,9 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
     // What the street hears of the rooms (`indoorLife.ts`): only from the street, and only by a player on foot (a car's own noise is in the way).
     setIndoorLife(whereNow === 0 && player !== null && player.onFoot ? indoorLife(seen, player, heardLife) : null);
     // (One with the torch in their face once too often has had enough, as one walked into once too often has: `peopleTemper.ts`. One already angry, down or running is left as they are.)
-    stepDazzle(dazzle, react, seen, hand === null ? null : hand.torch, TORCH_ANGLE / 2, player, dt, whereNow !== 0, blockedNow(), hadEnough);
+    stepDazzle(dazzle, react, seen, handLoad.made()?.torch ?? null, TORCH_ANGLE / 2, player, dt, whereNow !== 0, blockedNow(), hadEnough);
     stepHorn(horn, react, temper, seen, whereNow === 0 ? knockCars : NO_POSES, player, peopleDt);
+    stepFence(fence, react, temper, seen, whereNow === 0 ? knocked.list : NO_DOWNS, fenceHeight, whereNow === 0 ? knockCars : NO_POSES, held.localId, player, peopleDt, temperWorld);
     // The walkers' own clocks (`walkerTime.ts`): one who is off their path for any of the above (moved, down, angry, dazzled, on their way back) is
     // held, and their trip waits for them; one who is held and is not being moved stands.
     if (people !== null) {
@@ -505,7 +541,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         const lit = dazzle.people.get(p.key);
         const moving = m !== undefined && (m.dur > 0 || m.dive >= 0);
         const off = m !== undefined && (m.ox !== 0 || m.oz !== 0);
-        const kept = temperState(temper, p.key) !== "calm" || (lit !== undefined && (lit.anchored || lit.weight > 0)) || hornHolds(horn, p.key);
+        const kept = temperState(temper, p.key) !== "calm" || (lit !== undefined && (lit.anchored || lit.weight > 0)) || hornHolds(horn, p.key) || fenceHolds(fence, p.key);
         heldWalkers.push({ id: p.key - WALKER_KEY, held: moving || off || kept, still: !moving && (off || kept) });
       }
       stepWalkerTimes(walkerTimes, heldWalkers, people.hourNow());
@@ -631,7 +667,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       // a depth shift toward the eye, as the people are. The torch's beam is read by the rooms' own-lit surfaces (`FLASH_CODE`), whose materials the hand tells when it changes.
       handHost = {
         engine, scene, tier: host.tier, air, ahead, lamps: armLamps, signal: armLoads.signal, uploads: host.uploads, ready: () => ready,
-        dressed: (m) => armMaterials.push(m),
+        dressed: (m) => armMaterials.push(m), othersJoined: () => bodiesJoined,
         dirty: () => {
           for (const m of flashReaders) markMaterialUboDirty(m);
         },
@@ -682,15 +718,19 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       const ground = townGround(worldSeed);
       drawnGround = (x, z) => groundAt(ground, x, z);
       const fleet = low ? [] : fleetOf(ground, "full");
+      const joins = createLateJoin(scene, { frame: nextFrame, pipelines: whenPbrPipelinesIdle, after });
+      lateJoin = joins;
+      const joined = (meshes: readonly object[], gone?: () => boolean): Promise<void> => joins.joined(meshes, gone);
+      joinsEnding = false;
       if (!low) {
         vehicles = createVehicleParts({
-          engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4),
+          joined, engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4),
           ...(hardCover === undefined ? {} : { cover: hardCover, redrawCover: () => host.redrawCover() }),
           ...(opts.from === undefined ? {} : { fileAhead: modelsAhead.whole }),
         }, fleet);
       }
 
-      car = createCarParts({ engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4), groundAt: (x, z) => groundAt(ground, x, z), ahead, marks });
+      car = createCarParts({ joined, engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4), groundAt: (x, z) => groundAt(ground, x, z), ahead, marks });
       damage = createDamageParts({ engine, scene, air, ahead });
       (globalThis as { __portAshtonCar?: CarDebug }).__portAshtonCar = carDebug({ state: () => (holding ? held : null), pose: (id) => car?.pose(id) ?? null, camera: () => (chasing ? chaseSeen : null), prompt: promptShown, sound: voiceShown, lamp: () => (lampWritten ? lampSeen : null), knocked: () => knocked.list.map((d) => ({ id: d.id, kind: d.kind, x: d.x, z: d.z, angle: fallenBy(d), age: d.age })), struck: () => ({ hits: struck.hits, marks: struck.marks.map((m) => ({ solid: m.solid, x: m.x, y: m.y, z: m.z, size: m.size, age: m.age })), shoves: struck.shoves.map((q) => ({ solid: q.solid, kind: struckSolids(worldSeed)[q.solid]?.kind ?? "", sx: q.sx, sz: q.sz, angle: rockOf(q), since: q.since })) }) });
       // What a measuring tool may read of the people: who is drawn (where their schedule has them), what is being said, and how far a person is moved off their schedule. Copies.
@@ -792,7 +832,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         surfaceNow = standAt;
         splashes = createSplashParts({ engine, scene, air, order: SEE_THROUGH_ORDER.spray + 0.5 });
         people = createPeopleParts(
-          { engine, scene, air, clock: skinClock, uploads: host.uploads, eye: host.pose, low, groundAt: standAt, ...(shade === undefined ? {} : { shade }), ...(opts.from === undefined ? {} : { fileAhead: modelsAhead.whole }) },
+          { joined, engine, scene, air, clock: skinClock, uploads: host.uploads, eye: host.pose, low, groundAt: standAt, ...(shade === undefined ? {} : { shade }), ...(opts.from === undefined ? {} : { fileAhead: modelsAhead.whole }) },
           placed,
           {
             cap: walkCap, get: () => walkerList,
@@ -894,6 +934,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         vehicles?.begin();
         car?.begin();
         people?.begin();
+        endJoins();
       }
 
       /** The town's making where the session starts on the road: after the road's cells, and what it throws is said. */
@@ -975,7 +1016,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         const phase = (local as { inside?: Inside }).inside?.phase ?? 0;
         const foot = ride === undefined || ride.phase === FOOT;
         const hidden = !foot || phase === 1 || phase === 3;
-        const sway = armSway.step(dt, hidden ? null : (hand === null ? 0 : hand.pose.raised), hidden ? null : WATCH_SEEN.raised, SWAY_INPUT.scale, SWAY_INPUT.paused);
+        const sway = armSway.step(dt, hidden ? null : (handLoad.made()?.pose.raised ?? 0), hidden ? null : WATCH_SEEN.raised, SWAY_INPUT.scale, SWAY_INPUT.paused);
         pose.y += sway.dy;
         pose.pitch += sway.pitch;
         pose.roll += sway.roll;
@@ -1055,29 +1096,28 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       base.side.lamp(lamp);
       const ride = held.players.get(held.localId)?.ride;
       headlightsFor(lamp, ride, ride === undefined || ride.phase !== SEATED ? null : (car?.pose(ride.car) ?? null));
-      if (hand === null && !handLoading && handHost !== null && (HAND_SWITCH.on || HAND_SWITCH.forced)) {
-        handLoading = true;
-        loadHandParts(handHost).then(
-          (made) => {
-            if (handHost === null) made.dispose();
-            else hand = made;
-          },
-          (error: unknown) => {
-            if (!armLoads.signal.aborted) console.warn("the hand's model could not be loaded; the hand is not drawn:", error);
-          },
-        );
+      // (No arm either, while a scene holds the models.)
+      if (handHost !== null && modelsFree()) {
+        if (HAND_SWITCH.on || HAND_SWITCH.forced) handLoad.ask(true);
+        if (WATCH_SEEN.on) watchLoad.ask(true);
+        if (opts.armsAhead !== false) armsAhead.step(frameDt, !building && (textures?.pending() ?? 0) === 0, arms);
       }
-      if (watch === null && !watchLoading && handHost !== null && WATCH_SEEN.on) {
-        watchLoading = true;
-        loadWatchParts(handHost).then(
-          (made) => {
-            if (handHost === null) made.dispose();
-            else watch = made;
-          },
-          (error: unknown) => {
-            if (!armLoads.signal.aborted) console.warn("the watch arm's model could not be loaded; the watch is not drawn:", error);
-          },
-        );
+      const hand = handLoad.made();
+      const watch = watchLoad.made();
+      const litOnFoot = lamp.lit.on && HAND_SWITCH.on && (ride === undefined || ride.phase === FOOT);
+      const litGain = litGainAt(shownHour, look);
+      const warm = warmUp(frameDt, litOnFoot, handLoad.loading());
+      if (hand === null && handLoad.loading() && litOnFoot) {
+        // No arm to hold it yet: the dim light comes from a little right of the eye and below it, where the hand will be.
+        const eye = host.pose;
+        const a = cameraAxes(eye.yaw, eye.pitch, eye.roll, handAxes);
+        warmPlace.x = eye.x + a.rx * 0.2 - a.ux * 0.2;
+        warmPlace.y = eye.y + a.ry * 0.2 - a.uy * 0.2;
+        warmPlace.z = eye.z + a.rz * 0.2 - a.uz * 0.2;
+        warmPlace.dx = a.fx;
+        warmPlace.dy = a.fy;
+        warmPlace.dz = a.fz;
+        lightTorch(lamp, warmPlace, warm, warmState, litGain);
       }
       if (hand !== null || watch !== null) {
         // The arms: placed from the eye the frame has settled on; the torch's lamp is moved to its lens while it is lit on foot.
@@ -1087,7 +1127,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         const inside = me?.inside?.phase ?? 0;
         const frame = {
           dt: frameDt, eye, axes: cameraAxes(eye.yaw, eye.pitch, eye.roll, handAxes), ridePhase: ride === undefined ? 0 : ride.phase, insidePhase: inside,
-          roomUndrawn: inside === 2 && !roomDrawn(), speed, sprinting: speed > 6.2, aspect: viewAspect, litGain: litGainAt(shownHour, look),
+          roomUndrawn: inside === 2 && !roomDrawn(), speed, sprinting: speed > 6.2, aspect: viewAspect, litGain, warm,
         };
         hand?.frame(frame, lamp);
         watch?.frame(frame);
@@ -1180,6 +1220,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
 
     releaseBodies() {
       disposed = true;
+      lateJoin?.done();
+      lateJoin = null;
       loading.abort();
       textures = null;
       textured.length = 0;
@@ -1192,10 +1234,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       car?.dispose();
       car = null;
       armLoads.abort();
-      hand?.dispose();
-      hand = null;
-      watch?.dispose();
-      watch = null;
+      handLoad.dispose();
+      watchLoad.dispose();
       handHost = null;
       armMaterials.length = 0;
       flashReaders.length = 0;

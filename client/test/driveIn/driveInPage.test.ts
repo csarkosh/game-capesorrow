@@ -138,7 +138,7 @@ function carded(listen?: (type: string, fn: () => void) => void, during: () => v
   const heard: (string | null)[] = [];
   const input = { engaged: false, suppressed: false, setSuppressed: () => undefined, setLook: () => undefined };
   const nothing = (): undefined => undefined;
-  const hud = { setHorn: nothing, setDrive: nothing, setLampKind: nothing, setPrompt: nothing, setMap: nothing, setDark: nothing, setSpeech: nothing, flash: nothing, setHeard: (l: string | null) => void heard.push(l) };
+  const hud = { setHorn: nothing, setSport: nothing, setDrive: nothing, setLampKind: nothing, setPrompt: nothing, setMap: nothing, setDark: nothing, setSpeech: nothing, flash: nothing, setHeard: (l: string | null) => void heard.push(l) };
   const own = { ...hud };
   const side = game.side({
     made: nothing, seed: SEED, base: { hour: 11, weather: DRIVE_LOOK.weather }, appliedHour: 11, appliedWeather: DRIVE_LOOK.weather, renderer: { setView: nothing }, touchStart: false, debugOn: false,

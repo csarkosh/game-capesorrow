@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createFlashChoice, FLASH_KEY } from "../../src/game/flashing.js";
-import { LANDING_STYLE, WARNING_AMBER } from "../../src/game/landing.js";
+import { LANDING_STYLE, WARNING_LINE } from "../../src/game/landing.js";
 import { landingModel } from "../../src/game/landingModel.js";
 import { FLASHING_CALM, FLASHING_DEVICE, FLASHING_HEAD, FLASHING_LINE } from "../../src/game/words.js";
 
@@ -64,7 +64,7 @@ describe("the warning on the title page", () => {
     for (const input of [{}, { launching: true }, { follower: true }]) expect(landingModel(input).flashing.line).toBe(FLASHING_LINE);
   });
 
-  it("stands between the title and Play, over a see-through panel, and is read out with its choice", () => {
+  it("stands in the corner and before Play in the page, and is read out with its choice", () => {
     expect(SOURCE).toContain("home.append(title, warning, dynamic);");
     expect(SOURCE).toContain('box.setAttribute("aria-describedby", "flashing-line");');
     expect(SOURCE).toContain('warning.setAttribute("aria-labelledby", "flashing-head");');
@@ -73,9 +73,34 @@ describe("the warning on the title page", () => {
     const css = LANDING_STYLE.slice(LANDING_STYLE.indexOf(".landing .flashing {"));
     // A see-through panel with an amber line down its left, and the letters' own shadow.
     const box = css.slice(0, css.indexOf("}"));
-    expect(box).toContain("background: rgba(12, 15, 17, 0.56)");
-    expect(box).toContain(`border-left: 3px solid ${WARNING_AMBER}`);
+    expect(box).toContain("background: linear-gradient(90deg, rgba(12, 15, 17, 0.38), rgba(12, 15, 17, 0.26) 65%, rgba(12, 15, 17, 0))");
+    expect(box).toContain(`border-left: 2px solid ${WARNING_LINE}`);
     expect(box).toContain("text-align: left");
+    // In the corner, out of the flow: the title and the controls stand where they stand without it.
+    expect(box).toContain("position: absolute; left: 0.75rem; bottom: 0.75rem;");
     expect(box).toContain("text-shadow:");
+  });
+});
+
+describe("the party box on the title page", () => {
+  it("is small and soft in the opposite corner, and the warning stands above it on a narrow window", () => {
+    const css = LANDING_STYLE.slice(LANDING_STYLE.indexOf("body .roster {"));
+    const box = css.slice(0, css.indexOf("}"));
+    expect(box).toContain("left: auto");
+    expect(box).toContain("border: none;");
+    expect(box).toContain("backdrop-filter: none");
+    const narrow = LANDING_STYLE.slice(LANDING_STYLE.indexOf("@media (max-width: 599px) {"));
+    expect(narrow.slice(0, narrow.indexOf("\n  }\n"))).toContain(".landing .flashing { bottom: calc(var(--roster-height, 0px) + 1rem); }");
+    // Stacked, both begin at the same left edge.
+    expect(narrow.slice(0, narrow.indexOf("\n  }\n"))).toContain("left: 0.75rem; right: auto;");
+  });
+
+  it("has Invite as words alone, underlined, over the engine's own button", () => {
+    const at = LANDING_STYLE.indexOf("body .roster button.create,");
+    const invite = LANDING_STYLE.slice(at, LANDING_STYLE.indexOf("}", at));
+    expect(invite).toContain("background: none; border-color: transparent;");
+    expect(invite).toContain("text-decoration: underline;");
+    // The engine's class for it, which these rules lean on.
+    expect(readFileSync(fileURLToPath(new URL("../../../node_modules/@csarkosh/engine/src/game/roster.ts", import.meta.url)), "utf8")).toContain('invite.className = "create";');
   });
 });

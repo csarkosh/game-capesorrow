@@ -200,7 +200,7 @@ The town's geometry wears scanned CC0 PBR textures (each work credited in `CREDI
 
 ### People in the shops
 
-The open shops have people doing what people do there (`game/town/people.ts`, `peopleParts.ts`; six bodies in the clothes of a wet working port, three women's and three men's, `client/assets/models/person.<name>.glb`, each with 30 clips (23 of what people do, the dive, the four falls, the shove, the run, and `shield`, a hand held up between a torch and the eyes), the heads its people wear and the two things a hand holds, listed by hand in `people.json`; the files hold the clips two and a half times too fast and a body plays them at two fifths of its rate (`CLIP_STORED`), so the table of bone matrices the clips are baked into holds twenty-four rows to a second of movement and is no larger than it was with twelve clips). They are the drawing's, not the simulation's: no part of the plan, drawn from a hash of the building's id, the unit's id and the person's index, so the same plan gives the same people on every machine, and `TOWN_GEN` does not move. Only a unit that is open has any, and they are in the front of the room, within `FRONT_ZONE` (about 2 m) of the glass, in front of the room's painted sheet (`roomBackdrop.ts`), which is the part of the room that is drawn and seen from the street. What each does follows the kind of room and what it holds there: staff stand behind the service point (the first checkout, counter or desk, on the long side with less clear floor to a wall, since the plan puts the counter so that the clerk sees the door) and work the till, a bartender wipes the bar, and a clerk and a customer at the counter talk about half the time; an office worker sits at a desk and types; customers of a dining room, a cafe or a counter service room sit at tables and booths and eat, and those of a bar sit on its stools, stand at a high table with a drink or lean on the pool table; in a shop they browse a shelf, rack, case or cooler, or wait at the till on the phone; in a laundromat they load a washer, fold at a table, wait on a bench or look at their phone; a workshop has someone at a bench. Where a room's service point is deeper than the front zone its staff work at something in it (stock a shelf, wipe a front table) or there is none. A standing person's spot is held to the floor (0.35 m in from the walls, 0.3 m from every furnishing, 0.4 m from a chair, outside the door's zone, 0.7 m from the next person) and never faces the glass unless the task is at something in the window; a person with no clear spot is not there. The hash also draws the model (a room repeats one only past six people), a standing person's facing up to 15 degrees off square, a height of 0.95 to 1.04, a clip rate of 0.85 to 1.1 and a start in the clip, so no two move in step. In the right hand a body holds a paper cup or a phone only when its clip does (`handHeld.ts`): `cup` the cup, `drink` the cup only in a cafe, a bakery, a diner, an espresso stand or a convenience store (a tavern's, a bar's or a restaurant's drink holds none), `phone`, `call` and `sit_phone` the phone, anywhere, and every other clip nothing. Each model carries the two as small primitives skinned to that hand (materials `prop.cup` and `prop.phone`, sharing one small picture); the engine would draw both on every body, so `peopleParts.ts` tells it not to draw them and draws each itself from a matrix array of its own, the size of the bodies' (the thing's instance k is body k, since a body's clip is read by its index): the body's own matrix where that body holds it, a matrix that draws nothing everywhere else. What is held stays in the hand through everything its body does (a fall, a shove, the run, an arm raised against a light, a step back): it is written with its holder's matrix and its holder's place in its clips whenever they are, as a head is.
+The open shops have people doing what people do there (`game/town/people.ts`, `peopleParts.ts`; six bodies in the clothes of a wet working port, three women's and three men's, `client/assets/models/person.<name>.glb`, each with 32 clips (23 of what people do, the dive, the four falls, the shove, the run, `shield`, a hand held up between a torch and the eyes, and `cover` and `cover_left`, the hands or the left one over the ears), the heads its people wear and the two things a hand holds, listed by hand in `people.json`; the files hold the clips two and a half times too fast and a body plays them at two fifths of its rate (`CLIP_STORED`), so the table of bone matrices the clips are baked into holds twenty-four rows to a second of movement and is no larger than it was with twelve clips). They are the drawing's, not the simulation's: no part of the plan, drawn from a hash of the building's id, the unit's id and the person's index, so the same plan gives the same people on every machine, and `TOWN_GEN` does not move. Only a unit that is open has any, and they are in the front of the room, within `FRONT_ZONE` (about 2 m) of the glass, in front of the room's painted sheet (`roomBackdrop.ts`), which is the part of the room that is drawn and seen from the street. What each does follows the kind of room and what it holds there: staff stand behind the service point (the first checkout, counter or desk, on the long side with less clear floor to a wall, since the plan puts the counter so that the clerk sees the door) and work the till, a bartender wipes the bar, and a clerk and a customer at the counter talk about half the time; an office worker sits at a desk and types; customers of a dining room, a cafe or a counter service room sit at tables and booths and eat, and those of a bar sit on its stools, stand at a high table with a drink or lean on the pool table; in a shop they browse a shelf, rack, case or cooler, or wait at the till on the phone; in a laundromat they load a washer, fold at a table, wait on a bench or look at their phone; a workshop has someone at a bench. Where a room's service point is deeper than the front zone its staff work at something in it (stock a shelf, wipe a front table) or there is none. A standing person's spot is held to the floor (0.35 m in from the walls, 0.3 m from every furnishing, 0.4 m from a chair, outside the door's zone, 0.7 m from the next person) and never faces the glass unless the task is at something in the window; a person with no clear spot is not there. The hash also draws the model (a room repeats one only past six people), a standing person's facing up to 15 degrees off square, a height of 0.95 to 1.04, a clip rate of 0.85 to 1.1 and a start in the clip, so no two move in step. In the right hand a body holds a paper cup or a phone only when its clip does (`handHeld.ts`): `cup` the cup, `drink` the cup only in a cafe, a bakery, a diner, an espresso stand or a convenience store (a tavern's, a bar's or a restaurant's drink holds none), `phone`, `call` and `sit_phone` the phone, anywhere, and every other clip nothing. Each model carries the two as small primitives skinned to that hand (materials `prop.cup` and `prop.phone`, sharing one small picture); the engine would draw both on every body, so `peopleParts.ts` tells it not to draw them and draws each itself from a matrix array of its own, the size of the bodies' (the thing's instance k is body k, since a body's clip is read by its index): the body's own matrix where that body holds it, a matrix that draws nothing everywhere else. What is held stays in the hand through everything its body does (a fall, a shove, the run, an arm raised against a light, a step back): it is written with its holder's matrix and its holder's place in its clips whenever they are, as a head is.
 
 **Where people sit is where the room is drawn with a seat.** The places chairs, stools, benches and a couch stand in are worked out in one place, `seatsOf` in `roomFill.ts` (a table's chairs, a booth's benches, a row of stools, a desk's chair, a couch, a bench, a window bar's and a high table's stools: each with its centre, the height of its top, which way a sitter faces and its family), and the drawing and `people.ts` both call it, so a sitter is on a seat that stands. A sitter's body is on the floor under the middle of the seat, raised by the seat's height less the one the clip was made for (0.46 m for a chair's clips, 0.75 m for the stool's). Seated people are not drawn on the low tier, which draws no chairs.
 
@@ -555,7 +555,7 @@ the controls and nothing reads it back but the gauges and the sound, but it is o
 another driver's car shows the engine as the host has it.
 
 The command's controls are the keyboard's: `moveZ` is the throttle (W forward, S brake and reverse), `moveX` the turn,
-the jump bit (Space) the handbrake, the sprint bit (Shift) `boost`, the pedal to the floor, and bit 64 (`HORN_BIT`) `horn`, the
+the jump bit (Space) the handbrake, the sprint bit `boost`, which is Sport (the pedal to the floor, and each gear held: see "Drive and Sport"), and bit 64 (`HORN_BIT`) `horn`, the
 horn held. Like the lamp bit, the horn bit comes from a seated driver only. `CarControls` holds the five.
 
 A player carries a `Ride` beside the engine's record (`Walker` is the engine's `PlayerCore` with a `ride`): the car's
@@ -927,9 +927,17 @@ car's, as it was, and the torch is left as it was.
   street lamps near the player (`peopleLampPlugin`, whose uniforms `townParts.ts` writes with the lamps the town's surfaces take) and the depth shift, so an arm is lit by the day, dark at night, and
   takes the street's lamps. The torch's lamp is behind the lens's plane for the hand that holds it, outside its cone, so it does not light its holder; the rooms' own-lit surfaces take the beam from `FLASH_CODE`. In a
   room the engine's light is the outdoor day's, not the room's: nothing darkens the arms there (the old arm-level scaling went with the code-built arms).
-- **The meshes** (`handParts.ts`, `handModels.ts`) are loaded and made once, when the torch is first switched on (the first F, or `hand on`; the left arm on the first G): the file is fetched, and the arm
+- **The meshes** (`handParts.ts`, `handModels.ts`) are loaded and made once, when the torch is first switched on (the first F, or `hand on`; the left arm on the first G), or before that, in play and never on the title page, once the town has stood `AHEAD_AFTER` (20 s) with nothing waited for, the torch's arm and then the watch's (`armLoad.ts`): the file is fetched, and the arm
   is raised when its parts are ready (a file that does not load is said so once on the console and its arm is not drawn). They are placed each frame from the
   camera's pose and the hand's by the meshes' own position and rotation, in the opaque draws with the depth buffer, never in the ink line's mask or the rain's cover.
+- **Joining without a stall** (`armJoin.ts`). Once the world is in, the engine's scene makes the pipelines of whatever joins it at once, in the frame that lists it (`syncPipelines`). The arms bring two and three that nothing
+  else has, and the first F and the first G each stalled on them. The scene's passes are let wait while an arm joins: its parts join one at a time, their pipelines are compiled off the page's thread, and the arm is handed on, still
+  hidden, when they are in. Anything else that joins in play with a material of its own has the same cost and can join the same way.
+- **The models that join late** (`town/lateJoin.ts`): the parked cars, the car that is driven and the people are asked for once the town stands, and on some loads they land after the world is in. From then until the last has joined, the
+  scene's passes wait for their pipelines (the switch is held by the property itself: the library lists what joins between two frames). A model is shown, and its stand-in let go, only when its meshes are in the scene's
+  draw list and their pipelines are in, or after `JOIN_WAIT_MS`. Made at once, some sixty pipelines held the browser's GPU thread for up to 8 s (a GPU trace on a rig, 2026-12-03). A vehicle model's own measurements are
+  uniforms (`vehicleUniforms`), never written into its shader: a role's shader is one for every model.
+- **While the arm loads** (`createWarmUp`, `handLight.ts`) the torch is a dim light with two soft dips every 1.6 s (none with reduced motion), and it gives way as the hand comes up. It never shows where the arm was ready.
 - **The light.** The engine's one lamp, while the player is on foot with the torch on, is moved to the lens and along the
   torch's axis, as the car's headlights move it to the car's nose; it is a spot light (a cone, not a point) whose full
   angle is 1.0 rad (the car's is the engine's 1.5), reaching 22 m, 6 times the walker lamp's brightness at night and about 2 times by day (the headlights'
@@ -985,11 +993,26 @@ first frame. Any other session no Play started is the engine's, locked until a p
 While the local player drives, a panel stands at the foot of the screen (`gauges.ts` places it and points its needles,
 pure; `gaugesDraw.ts` paints it on a canvas that `hud.ts` makes, `setDrive`): a tachometer of the engine's revolutions to
 6,000 with a red zone from `RED_RPM`, a speedometer of the car's speed over the ground, and the gear selector with its
-letter lit and the gear's number. The selector reads P R N D S: R is lit in reverse, D going forward and S in D's place while Shift holds the pedal to the floor (`GaugeFeed.boost`, `SELECTOR`, `gearShown`). The dials' faces are painted once for each size and
+letter lit and the gear's number. The selector reads P R N D S: R is lit in reverse, D going forward and S in D's place in Sport (`GaugeFeed.boost`, `SELECTOR`, `gearShown`). The dials' faces are painted once for each size and
 unit and kept; a frame lays the kept face down and draws the needles, which ease toward their targets. The panel is
 moved aside for the stick on the left and for the dash unit on the right, is smaller on a phone, and is put away in the
 cinematic view and when the player does not drive. The tachometer shows `car.rpm` and the speedometer the car's speed
 over the ground, so a wheel that spins shows in the first and not the second.
+
+The panel has the shape of the driven car's own dashboard: the hood over the instruments of `vehicle.sedan_a`, as it is seen from
+the driver's seat, wide and flat on top under a padded lip, its sides leaning in to the foot (`HOOD` and `WELL`, `gauges.ts`).
+It is drawn soft: dark padding with a little of the light above it along its lip, a well in its shade, scales lit from behind
+in a warm white with no rims round them, an amber needle, and some of the road let through.
+
+### Drive and Sport
+
+Shift changes between Drive and Sport, and so does a switch in the HUD; the mode is kept until it is changed or the driver leaves the seat
+(`game/car/sportMode.ts`, `SPORT`). In Sport the driver's command carries the sprint bit all the time, and in Drive never: a seated driver's
+bit is the mode's and not Shift's, held or not (`side.ts`). The simulation knows no mode, only the bit. The switch (`hud.ts`, `setSport`) shows
+the selector's D and S with the one in force lit, just under the headlights' control: for a keyboard a pill at 14 px from the foot, where the
+map's button stands on foot (that one goes to 152 px, over the horn's); on a touch screen a round button at 154 px, and the touch layer's lamp
+button, the horn's and the map's each go up by one, to 208, 262 and 316 px. On a screen under 490 px high the horn's and the map's
+stand beside them instead.
 
 The speedometer reads miles an hour on a dial to 85, with a mark at 55, or kilometres an hour on a dial to 140. Which is
 decided by the browser's languages (`game/units.ts`, `speedUnit`): a language names a region ("en-GB") or leaves it to
@@ -1000,19 +1023,28 @@ units do not change: it works in metres and seconds everywhere.
 
 ### The horn
 
-H sounds the horn while it is held (`game/car/hornKey.ts`: read from the keyboard, only while play has the controls and the key is not being typed into a field; `HORN_HELD` holds the key's state and the HUD button's). `side.ts` makes the command's horn bit from it for a seated driver and for nobody else. Space remains the handbrake. A control stands above the lights button in both HUD styles (`hud.ts`): beside a keyboard a pill with the horn's icon and its key, 106 px from the foot of the screen; on a touch screen a round button at 208 px, with the map's button moved up to 262 px while the local player drives. Either is a hint and a button, and is lit while the horn sounds.
+H sounds the horn while it is held (`game/car/hornKey.ts`: read from the keyboard, only while play has the controls and the key is not being typed into a field; `HORN_HELD` holds the key's state and the HUD button's). `side.ts` makes the command's horn bit from it for a seated driver and for nobody else. Space remains the handbrake. A control stands above the lights button in both HUD styles (`hud.ts`): beside a keyboard a pill with the horn's icon and its key, 106 px from the foot of the screen; on a touch screen a round button at 262 px, over the headlights' button. Either is a hint and a button, and is lit while the horn sounds.
 
 The sound (`carSound.ts`) is two sawtooth notes at 420 and 525 Hz through one low-pass at 2,200 Hz, silent until a horn sounds and peaking at `HORN_PEAK` (0.22) of full scale. The nearest honking car within earshot is the one heard (`side.ts`), by its distance, so a joined player's horn is heard by the others from the car's flags byte.
 
-The town's people hear it (`game/town/peopleHorn.ts`, the screen's own, from the cars as drawn). Everyone outside in the street within `HORN_HEARD` (28 m) of a honking car, and within `HORN_LEVEL` of its level, stops and looks at it while it sounds and for `HORN_LOOK` (2.2 s) after; one who stands turns to face it, one who walks is held where they stand and walks home to their path afterwards. One within `HORN_NEAR` (9 m) of the car's nose, ahead of it, in a cone of 35 degrees about its heading (`HORN_CONE`) raises a hand to the ear: the models have no clip of covering the ears, so the `call` clip is mixed over their own through `setCover` in `peopleParts.ts`, easing in and out and held a little after the horn stops. That person is also angered, whenever they are in front of a horn that sounds and not only at its start, with a line of `HONKED` (`peopleWords.ts`): not again within `HORN_AGAIN` (6 s) and not while already angry, so a blast held on them angers them once. Whoever they are with is angry too, as the temper makes a friend angry for its own causes (`angerOthers` in `peopleTemper.ts`). The limits: a raised hand is the one clip; one who is diving, falling, running, scared, in the water, seated or in a room is left alone; and nothing here sets a dive, so no one is frightened.
+The town's people hear it (`game/town/peopleHorn.ts`, the screen's own, from the cars as drawn). Everyone outside in the street within `HORN_HEARD` (28 m) of a honking car, and within `HORN_LEVEL` of its level, stops and looks at it while it sounds and for `HORN_LOOK` (2.2 s) after; one who stands turns to face it, one who walks is held where they stand and walks home to their path afterwards. One within `HORN_NEAR` (9 m) of the car's nose, ahead of it, in a cone of 35 degrees about its heading (`HORN_CONE`) covers their ears: the clip `cover`, both palms over them and the head down, or `cover_left`, the left palm alone, for one with a cup or a phone in the right hand, mixed over their own through `setCover` in `peopleParts.ts` (`COVER_CLIPS`, `COVER_HELD_CLIPS`), easing in and out and held a little after the horn stops. `tools/models/addCover.py` makes both clips on each body from its own ears, palms and arms. That person is also angered, whenever they are in front of a horn that sounds and not only at its start, with a line of `HONKED` (`peopleWords.ts`): not again within `HORN_AGAIN` (6 s) and not while already angry, so a blast held on them angers them once. Whoever they are with is angry too, as the temper makes a friend angry for its own causes (`angerOthers` in `peopleTemper.ts`). The limits: one who is diving, falling, running, scared, in the water, seated or in a room is left alone; and nothing here sets a dive, so no one is frightened.
 
-### The touch driver's buttons
+### People and a felled fence
 
-A touch screen has neither Shift nor Space, and the stick's double tap is a handbrake no longer than a tap.
-`driveButtons.ts` puts two buttons by the right thumb while the local player drives on a touch screen: the pedal (64 px)
-and the handbrake (52 px). What they hold is read when the command is made (`side.ts`) and goes to the simulation as the
-bits the keys would set: the pedal as the sprint bit, the handbrake as the jump bit. They stand over the dash unit's
-place when the unit is up.
+The town's people answer a fence a car takes down (`game/town/peopleFence.ts`, the screen's own, from what lies knocked down as drawn). A panel falls
+as far as it is tall (`FENCE_HEIGHT`); whoever stands in that ground as it lands is knocked down the way it falls, gets up and runs, and everyone
+within `SCARE_NEAR` (12 m) flees with a cry of `FENCE_TERROR`. If it lands on nobody, those outside within `FENCE_SEEN` (14 m) who can see it
+stop and are shocked (45 in a hundred), angry (30) or scared (25), by a hash of who they are and which fall it was: the shocked look between the fence and whoever did
+it and then go on, the angry look at the fence and then turn on the player, and the scared hurry off. While a panel lies, a walker whose
+way comes to it (`FENCE_BLOCK_NEAR`, 2 m) stops and does the same, and then walks on over it. Panels of one drive through are one event, and nobody reacts
+again within `FENCE_AGAIN` (8 s). Anger is for the local player's own doing; another player's car is stared at. No schedule and nothing in
+the simulation changes: a walker's clock is held, as for the horn.
+
+### The touch driver's handbrake
+
+A touch screen has no Space, and the stick's double tap is a handbrake no longer than a tap. `driveButtons.ts` puts a handbrake
+(64 px) by the right thumb while the local player drives on a touch screen. What it holds is read when the command is made
+(`side.ts`) and goes to the simulation as the jump bit, as the key's would. It stands over the dash unit's place when the unit is up.
 
 ### The wheels' marks
 
@@ -1270,6 +1302,10 @@ The small map sits back. Its palette is the soft one (`paletteFor(e, night, true
 
 On foot the map is the screen of a round watch on the player's left wrist. The hand's part (`hand/`) draws the arm and the watch and writes where the lit face is each frame into `WATCH_SEEN` (`hand/watchSeen.ts`: the switch `on`, `shown`, `raised`, and `quad`, the four corners of the square that bounds the round face, as fractions of the view); `watchScreen.ts` lays the map's canvas on it. The canvas is 180 px square in its own space, clipped to the circle inscribed in it (`clip-path: circle(50%)`), and a CSS `matrix3d` carries its four corners onto the quad's (`quadMatrix`, the projective map of a square onto a quadrilateral): the matrix is made every frame and written only when a corner has moved more than 0.2 px (`createPlacement`). The screen fades in as `raised` goes from 0.6 to 1 (`fadeFor`) and is not drawn below 0.6, not while paused and not in a car. It has no rest or active dimming and no border of its own (the 3D watch is its frame). Its backing follows the face's size on the screen times the device's pixel ratio, at most 512 px, and is made again only when that changes by more than 10 percent (`watchBacking`). The watch's map is the on-foot scale (180 m across), full palettes, turned so that what the player faces is up, with the player's mark a little below the middle (`watchView`); a short slim line near the top inside the circle (backed faintly by the face's own colour, not a white lozenge; the distance after the name is kept whole and a long name is what ends in an ellipsis), the game's clock (HH:MM) at twelve o'clock, pins for places off the map on a ring just inside the edge (`ringSpots`: kept apart, out of the top arc of about 25 degrees either side of twelve where the clock is, and each distance inside the ring on the side of its pin away from the route's dots), and a thin dark vignette at the rim. `map watch` in the console puts the screen on a made-up face (`WATCH_FIXTURE` in `mapCommand.ts`) with no arm, for looking at it; `map unwatch` takes it away. `map dash` shows the car's unit on foot (the corner tile in its frame, in the driving look, as if seated with the switch on) and `map undash` takes it away. The drawing cost is the minimap's: drawn only when something moved, and the per-frame work for the watch is one small matrix and at most one style write.
 
+**Made before it is wanted** (`mapReady.ts`). The streets' graph, every tile's paths and the phone's elements are made one bounded piece a frame from the start of play, so that no key press makes them. A map opened sooner
+draws the tiles it has, the nearest to the player first, on a faint survey grid, and the watch shows its starting face (`drawWatchStart`) until its tiles are made. Neither is drawn once they are. The watch's and the phone's lit screens have
+one dark veil over them (`VEIL`, `mapCss.ts`), less by night.
+
 **Adding the next app.** `watchScreen.ts` defines `WatchApp`, an interface of a name and a `draw(ctx, w, h, dpr)` on the 180 px square screen. The map is the first and only app (`mapApp` in `minimap.ts`, a thin `WatchApp` over the map's drawer, whose view state lives there); there is no app switcher yet. To add another, write a `WatchApp` in its own file that draws its screen on the `MapCtx` it is given, keep the screen's state in its own module, and have `minimap.ts` (or the switcher that replaces its single call) draw it in the map's place while the watch is the active surface; the status line, the rim, the placement on the face, the fade and the backing are the screen's and come for nothing. The page's map button and M are the watch's switch (`toggleWatch`), not the map's, so a later app's own button joins them rather than replacing them.
 
 ### The car's unit
@@ -1334,14 +1370,16 @@ or loop and no downloads, join box or update banner, since there is no desktop a
   the Settings and Credits panels. Settings and Credits are the engine's screens (`renderSettings`, `renderCredits`).
 - The panels have addresses, `/settings` and `/credits`, which the shell routes: `showPanel` slides the page to the panel,
   so the browser's Back closes it.
-- Between the title and Play, on every visit, stands the warning of flashing images and sudden sounds, small, an amber triangle beside its words in a see-through panel with an amber line down its left, with a checkbox
+- In the title panel's bottom left corner, and before Play in the page, stands on every visit the warning of flashing images and sudden sounds, small, an amber triangle beside its words in a faint panel that thins into the film, with an amber line down its left, with a checkbox
   for the calm version (or, where the device asks for reduced motion, a line saying it already has it). `flashing.ts` keeps
   the choice; anything that flashes asks its `calm` first.
-- `filmTurn.ts` turns the footage: from level to 30 degrees counter-clockwise over 40 s, eased at both ends, then held.
-  It begins with the title page, on the film and its still, and the opening's layers go on with it from the same start, so
-  Play and the load never move the picture; the film's loop comes round under it. The picture is scaled by what the
-  window's shape needs at each angle, so no corner is ever empty. It is a transform animation, the compositor's own; the
-  title, the buttons and the readout do not turn; under reduced motion nothing does.
+- `filmTurn.ts` turns the load's footage: from level to 20 degrees counter-clockwise over 20 s, eased at both ends, then
+  held. It begins at Play on the opening's layers, the title's frame among them; the title page's own film does not turn.
+  The picture is scaled by what the window's shape needs at each angle, so no corner is ever empty. It is a transform
+  animation, the compositor's own; the readout does not turn; under reduced motion nothing does.
+- Where the build has a server, the engine's party box stands in the opposite corner, restyled by the title page's own
+  stylesheet to the warning's softness; on a narrow window the two stand in one left-aligned column, the
+  warning above.
 - `credits.ts` merges the repository's `CREDITS.md` (no entry yet) with the engine's `ENGINE_CREDITS`, in the order of the
   ids, then the engine's display pass.
 
@@ -1442,7 +1480,8 @@ the same town. The code is `client/src/game/coldOpen/`.
   it always has. The engine is not edited; tests read its source for `.mute` and the game's `hud.ts` for `.pause`.
 - **The game** (`coldGame.ts`) is the empty game in the title's look (18:00, rain), its town drawn with the title's red
   windows and no people (`townPartsWith({ ..., people: false })`: nobody outside or in the rooms, no walkers, so no
-  captions and no murmur), and a side whose clock is held (`walkSide(host, true)`).
+  captions and no murmur) and with neither arm loaded ahead (`armsAhead: false`: the scene shows none), and a side whose
+  clock is held (`walkSide(host, true)`).
 - **Home** (`home.ts`): the house the walk heads to, chosen from each town's plan: an open house whose light can be
   seen from the start. In sight is the 2.5D test below, from the door or the street's middle beside it, to the light
   or its glow; that test knows the buildings only, not the trees, the ground or the fog, so it is trusted only within
@@ -1839,8 +1878,9 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
   or decode is a silent line. **The cut** (`hooks.onCut`'s `begin`, called by the card's `cutTo` after the sound is on): the
   self-drive rides, the view is scripted, the voice's clock runs, the voice plays on the engine's speech player at
   `VOICE_LEVEL` (1, of the page's volume and mute). A cut that never comes is made by the side itself once the player has
-  had the controls for `SELF_BEGIN_S` (10 s) with no card up. The HUD's captions, gauges, hints and door line are kept from
-  the player until the hand-over (`cover`), and the caption line is the game's own (`setHeard`).
+  had the controls for `SELF_BEGIN_S` (10 s) with no card up. The HUD's captions, gauges, hints, Drive and Sport's switch and
+  door line are kept from the player until the hand-over (`cover`), Shift changes nothing before it, and the caption line is
+  the game's own (`setHeard`).
 - **The music** (`sound/guitar.ts`, `sound/convolve.ts`, `driveMusic.ts`) is one quiet fingerpicked guitar in G at 92 beats
   a minute, an eight-bar loop (`ROUND`, 20.87 s) at one level from the cut to after the hand-over: it does not rise between
   the lines. It is arithmetic alone, the same samples every time (a picked string is a loop of seeded noise averaged as it
@@ -1888,6 +1928,11 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
   is up. After that wait, or at the bound of `READY_BOUND_S`, or at the cut, whichever comes first, they are held, until
   `MODELS_AFTER_S` (3 s) after the hand-over (or after any other end of the scene): none is begun or drawn (one half read is
   finished first, and a file under way goes on over the network alone), so the first model frame is not in the scene; then they are free, as in play.
+  They join as play's do (`town/lateJoin.ts`), and a model counts as in only with its pipelines. One whose pipelines are still
+  coming as the hold begins is taken out of the scene and read again after it. The scene's passes wait for their pipelines from the town's making
+  until the last has joined after the hold, so nothing that joins in the drive makes its own at once. Neither arm is asked for before the models are
+  free (`modelsFree`, `townParts.ts`), wanted or ahead; the 20 s of `AHEAD_AFTER` are counted from there. The driven car's model is no part of the hold:
+  it is waited for with the road.
 - **Fetched ahead during the cold open** (`page.ts`'s `fetchDriveModels`, `game/town/modelsAhead.ts`). The cold open's own
   streets have no people, so once its session has no render work waiting, no model load under way and its scare ready
   (`filesIn`, in `coldSide.ts`), the car's model and the people's files are queued, with any parked vehicle's the cold

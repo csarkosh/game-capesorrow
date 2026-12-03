@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import {
-  dashBox, dialPoint, eased, gaugeLayout, gearShown, LEFT_HELD, SELECTOR, needleAngle, PANEL_H, PANEL_W, RED_SHARE, rpmShare, shownSpeed, speedMarks, speedShare, STICK_TOP, TACH_X,
+  DIAL_R, DIAL_Y, HOOD, SPEED_X, WELL, outlineCorners, outlineIn, dashBox, dialPoint, eased, gaugeLayout, gearShown, LEFT_HELD, SELECTOR, needleAngle, PANEL_H, PANEL_W, RED_SHARE, rpmShare, shownSpeed, speedMarks, speedShare, STICK_TOP, TACH_X,
 } from "../../src/game/car/gauges.js";
 
 /** The screens the panel must fit: a phone upright and on its side, a small and a large window. */
@@ -37,11 +37,11 @@ describe("the gauges", () => {
     const top = dialPoint(TACH_X, 0.5, 50);
     const end = dialPoint(TACH_X, 1, 50);
     expect(start.x).toBeLessThan(TACH_X);
-    expect(start.y).toBeGreaterThan(95);
+    expect(start.y).toBeGreaterThan(DIAL_Y);
     expect(top.x).toBeCloseTo(TACH_X, 9);
-    expect(top.y).toBeCloseTo(45, 9);
+    expect(top.y).toBeCloseTo(DIAL_Y - 50, 9);
     expect(end.x).toBeGreaterThan(TACH_X);
-    expect(end.y).toBeGreaterThan(95);
+    expect(end.y).toBeGreaterThan(DIAL_Y);
   }, timeLimit(30_000));
 
   it("numbers the dial in miles to 80 with the mark at 55, and in kilometres to 140 with none", () => {
@@ -56,15 +56,41 @@ describe("the gauges", () => {
     expect(km.ticks[km.ticks.length - 1]).toBe(140);
   }, timeLimit(30_000));
 
-  it("lights R in reverse, D with the gear's number going forward, and S while the pedal is to the floor", () => {
+  it("lights R in reverse, D with the gear's number going forward, and S in Sport", () => {
     expect(gearShown(0)).toEqual({ letter: "R", number: "" });
     expect(gearShown(1)).toEqual({ letter: "D", number: "1" });
     expect(gearShown(3)).toEqual({ letter: "D", number: "3" });
-    // The pedal to the floor is S, going forward only.
+    // Sport is S, going forward only.
     expect(gearShown(1, true)).toEqual({ letter: "S", number: "1" });
     expect(gearShown(2, true)).toEqual({ letter: "S", number: "2" });
     expect(gearShown(0, true)).toEqual({ letter: "R", number: "" });
     expect(SELECTOR).toEqual(["P", "R", "N", "D", "S"]);
+  }, timeLimit(30_000));
+
+  it("is the car's instrument hood: wide and flat on top, its sides leaning in to the foot, the well inside the padding and the dials inside the well", () => {
+    for (const o of [HOOD, WELL]) {
+      const [tl, tr, fr, fl] = outlineCorners(o) as [[number, number], [number, number], [number, number], [number, number]];
+      expect(tl[1]).toBe(tr[1]);
+      expect(fl[1]).toBe(fr[1]);
+      expect(tr[0] - tl[0]).toBeGreaterThan(fr[0] - fl[0] + 40);
+      expect(tl[0] + tr[0]).toBe(PANEL_W);
+      expect(fl[0] + fr[0]).toBe(PANEL_W);
+      expect(tl[0]).toBeGreaterThanOrEqual(0);
+      expect(fl[1]).toBeLessThanOrEqual(PANEL_H);
+    }
+    expect(WELL.top).toBeGreaterThan(HOOD.top);
+    expect(WELL.foot).toBeLessThan(HOOD.foot);
+    for (let y = WELL.top; y <= WELL.foot; y += 4) {
+      expect(outlineIn(WELL, y), String(y)).toBeGreaterThan(outlineIn(HOOD, y) + 5);
+      // The dials' light stays in the well at every height it reaches.
+      const half = Math.sqrt(Math.max(DIAL_R * DIAL_R - (y - DIAL_Y) * (y - DIAL_Y), 0));
+      if (half > 0) {
+        expect(TACH_X - half, String(y)).toBeGreaterThan(outlineIn(WELL, y));
+        expect(SPEED_X + half, String(y)).toBeLessThan(PANEL_W - outlineIn(WELL, y));
+      }
+    }
+    expect(DIAL_Y - DIAL_R).toBeGreaterThan(WELL.top);
+    expect(DIAL_Y + DIAL_R).toBeLessThan(WELL.foot);
   }, timeLimit(30_000));
 
   it("stands inside every screen, clear of the stick and of the dash unit, shown or not", () => {
