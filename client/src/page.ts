@@ -136,7 +136,13 @@ export function createPortAshtonPage(h: PageHost): PageSide {
       coldOpenGame(
         {
           ...hooks,
-          started: () => (hooks.started(), playSound.ahead()),
+          started: () => {
+            hooks.started();
+            playSound.ahead();
+            // Whether the session after this one has a run is worked out here, under the opening, as this session is being made: it takes a long
+            // frame the first time, and is kept. `fetchDriveModels` asks it in the scene, and the launch under the card again.
+            driveInFor(worldSeedHere(), drive, EMPTY_GAME);
+          },
           // The file being fetched ahead is the drive in's, where that is the session to come, and no one's otherwise.
           stopped: () => (hooks.stopped(), PORTASHTON_PAGE.game === drive ? modelsAhead.rest() : modelsAhead.stop()),
         },

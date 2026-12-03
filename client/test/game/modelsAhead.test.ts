@@ -2,9 +2,10 @@
  * The models' files fetched ahead of whoever reads them: one at a time, kept by the browser alone, and found there by the engine's own loader.
  */
 import { readFileSync } from "node:fs";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchRetried } from "@csarkosh/engine/game/fetchRetry";
 import { prepare, respond, type CacheLike } from "@csarkosh/engine/sw/gameWorker";
+import * as models from "../../src/game/town/modelsAhead.js";
 import { createModelsAhead } from "../../src/game/town/modelsAhead.js";
 
 const settle = async (): Promise<void> => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
@@ -140,5 +141,91 @@ describe("the fetch itself, as the engine's loader finds it", () => {
     const ahead = createModelsAhead();
     await ahead.whole("x");
     expect(ahead.whole("x")).not.toBeNull();
+  });
+});
+
+describe("a fetch that brings nothing", () => {
+  const STALL = 10_000;
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  /** A network of bodies fed by hand, whose requests and bodies fail when they are stopped, as a browser's do. `answer`: the file's headers have come. */
+  function fed() {
+    const asked: { url: string; signal: AbortSignal; answer(status?: number): void; bytes(): void; end(): void }[] = [];
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) => new Promise<Response>((resolve, reject) => {
+      const signal = init.signal!;
+      let into!: ReadableStreamDefaultController<Uint8Array>;
+      const body = new ReadableStream<Uint8Array>({ start: (c) => void (into = c) });
+      signal.addEventListener("abort", () => { reject(signal.reason); try { into.error(signal.reason); } catch { /* closed already */ } });
+      asked.push({ url, signal, answer: (status = 200) => resolve(new Response(body, { status })), bytes: () => into.enqueue(new Uint8Array(1024)), end: () => into.close() });
+    }));
+    return { asked, ahead: createModelsAhead() };
+  }
+  const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+  for (const [when, before] of [["before it answers", 0], ["in the middle of its body", 1]] as const) {
+    it(`is given up ten seconds after the last of it, ${when}: the next file begins, who waits is told, and it is not in`, async () => {
+      const { asked, ahead } = fed();
+      const told = vi.fn();
+      void ahead.whole("a")?.then(told);
+      ahead.queue(["b"]);
+      await pass(6000);
+      if (before === 1) {
+        asked[0]!.answer();
+        asked[0]!.bytes();
+        await pass(0);
+      }
+      const from = before === 1 ? 0 : 6000;
+      await pass(STALL - from - 1);
+      expect([asked.map((a) => a.url), asked[0]!.signal.aborted, told.mock.calls.length]).toEqual([["a"], false, 0]);
+      await pass(1);
+      expect([asked.map((a) => a.url), asked[0]!.signal.aborted, told.mock.calls.length]).toEqual([["a", "b"], true, 1]);
+      expect(ahead.whole("a")).not.toBeNull();
+      expect(models.STALL_MS).toBe(STALL);
+      ahead.stop();
+    });
+  }
+
+  it("is not one that is slow and goes on: bytes every nine seconds for two minutes, and the file is in", async () => {
+    const { asked, ahead } = fed();
+    ahead.queue(["a"]);
+    await pass(9000);
+    asked[0]!.answer();
+    for (let i = 0; i < 13; i++) {
+      await pass(9000);
+      expect(asked[0]!.signal.aborted, `${i}`).toBe(false);
+      asked[0]!.bytes();
+      await pass(0);
+    }
+    await pass(9000);
+    expect(asked[0]!.signal.aborted).toBe(false);
+    asked[0]!.end();
+    await pass(0);
+    expect([ahead.whole("a"), vi.getTimerCount()]).toEqual([null, 0]);
+  });
+
+  it("leaves no timer once it is stopped, over or refused, and has one while it goes", async () => {
+    const { asked, ahead } = fed();
+    ahead.queue(["a"]);
+    expect(vi.getTimerCount()).toBe(1);
+    ahead.stop();
+    expect([asked[0]!.signal.aborted, vi.getTimerCount()]).toEqual([true, 0]);
+    ahead.queue(["b"]);
+    asked[1]!.answer();
+    asked[1]!.bytes();
+    await pass(0);
+    expect(vi.getTimerCount()).toBe(1);
+    ahead.stop();
+    expect([asked[1]!.signal.aborted, vi.getTimerCount()]).toEqual([true, 0]);
+    await pass(0);
+    ahead.queue(["c"]);
+    asked[2]!.answer(404);
+    await pass(0);
+    expect(vi.getTimerCount()).toBe(0);
+    await pass(60_000);
+    expect(asked.map((a) => a.url)).toEqual(["a", "b", "c"]);
   });
 });

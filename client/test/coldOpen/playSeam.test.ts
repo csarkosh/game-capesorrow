@@ -35,7 +35,7 @@ function page(stored: Record<string, string> = {}, lobby: unknown = null, turnin
   });
   vi.stubGlobal("navigator", { connection: { effectiveType: "4g", saveData: false } });
   vi.stubGlobal("matchMedia", () => ({ matches: !turning }));
-  vi.stubGlobal("location", { href: "http://localhost:5174/", search: "" });
+  vi.stubGlobal("location", { href: "http://localhost:5174/", search: "", pathname: "/" });
   vi.stubGlobal("requestAnimationFrame", () => 0);
   const map = new Map(Object.entries(stored));
   vi.stubGlobal("localStorage", { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k) });

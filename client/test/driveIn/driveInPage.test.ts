@@ -49,6 +49,21 @@ vi.mock("../../src/game/coldOpen/handOff.js", async (original) => {
   return { ...real, createHandOff: (deps: Parameters<typeof real.createHandOff>[0]) => ((drive.cut = deps.cut ?? null), real.createHandOff(deps)) };
 });
 
+// The runs asked of the worlds since a test cleared it: the first ask of one is the one that works it out, the rest read what was kept.
+const runs = vi.hoisted(() => ({ asked: new Set<string>(), firsts: [] as string[] }));
+vi.mock("../../src/sim/car/driveRun.js", async (original) => {
+  const real = await original<typeof import("../../src/sim/car/driveRun.js")>();
+  return {
+    ...real,
+    driveRun: (seed: number, seconds: number) => {
+      const key = `${seed}:${seconds}`;
+      if (!runs.asked.has(key)) runs.firsts.push(key);
+      runs.asked.add(key);
+      return real.driveRun(seed, seconds);
+    },
+  };
+});
+
 const TOKEN = "wall-shade";
 const SEED = seedFromToken(TOKEN);
 const forest = createForest(SEED);
@@ -298,6 +313,43 @@ describe("the files fetched in the cold open for the session after it", () => {
     const party = { state: { role: "host", members: [1] } };
     for (const o of [{ lobby: party }, { connection: { saveData: true, effectiveType: "4g" } }, { connection: { effectiveType: "3g" } }, { connection: { effectiveType: "2g" } }, { pathname: "/" }]) expect(inScene(o), JSON.stringify(o)).toEqual([]);
   });
+
+  it("ask nothing of the world in the scene: its run is worked out as the session's side is made, before it has had a frame, and is the one the session after reads", () => {
+    installStandInDom();
+    vi.stubGlobal("navigator", {});
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    vi.stubGlobal("location", { href: `http://localhost:5174/game/${TOKEN}`, search: "", pathname: `/game/${TOKEN}` });
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
+    const queue = vi.spyOn(modelsAhead, "queue").mockImplementation(() => undefined);
+    queue.mockClear();
+    const page = createPortAshtonPage({ telemetry: { event: () => undefined }, lobby: null, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null } as never);
+    page.played();
+    runs.asked.clear();
+    runs.firsts.length = 0;
+    const rec = () => () => undefined;
+    // The scene's own side, made as the engine makes it: in the call that builds the session, with no frame yet.
+    const side = PORTASHTON_PAGE.game.side({
+      base: { hour: 18, weather: {} }, appliedHour: 18, appliedWeather: {}, debugOn: false, seed: SEED, canvas: { clientWidth: 1280, clientHeight: 720 },
+      renderer: { setView: rec(), project: () => null, cameraPosition: () => ({ x: 0, y: 1.6, z: 0 }) },
+      hud: { setPrompt: rec(), setMap: rec(), setLampKind: rec(), setSpeech: rec(), setHeard: rec(), setDark: rec(), flash: rec() },
+      input: { engaged: true, suppressed: false, setSuppressed: rec() },
+      ambient: { thud: rec(), car: rec(), indoor: rec(), setHush: rec(), prepareMotif: rec(), motif: rec(), cutMotif: rec() },
+    } as never);
+    expect(runs.firsts).toEqual([`${SEED}:${HANDOVER_S}`]);
+    cold.filesIn!();
+    expect(queue).toHaveBeenCalledTimes(1);
+    cold.hooks!.catchBegun();
+    cold.hooks!.end();
+    side.dispose();
+    const opening = page.openingFor(undefined as never, false) as unknown as { end(): void };
+    const game = PORTASHTON_PAGE.game;
+    expect(game.look).toBe(DRIVE_LOOK);
+    expect(game.startOf(SEED)).not.toBeNull();
+    expect(runs.firsts).toEqual([`${SEED}:${HANDOVER_S}`]);
+    opening.end();
+    page.turnedAway();
+  }, timeLimit(120_000));
 
   it("go on to the drive in with the one under way, and stop as the scene's session goes with none to come", () => {
     const rest = vi.spyOn(modelsAhead, "rest");

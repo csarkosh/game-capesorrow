@@ -37,7 +37,7 @@ describe("a party that forms during the opening, on the page", () => {
 
   it("ends the page's street opening as it hands the card to the detective's session, with no flag written", () => {
     const doc = installStandInDom();
-    vi.stubGlobal("location", { href: "http://localhost:5174/", search: "" });
+    vi.stubGlobal("location", { href: "http://localhost:5174/", search: "", pathname: "/" });
     vi.stubGlobal("requestAnimationFrame", () => 0);
     const map = new Map<string, string>();
     vi.stubGlobal("localStorage", { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k) });
@@ -75,7 +75,7 @@ describe("a party that forms during the opening, on the page", () => {
   function paused() {
     vi.useFakeTimers();
     const doc = installStandInDom();
-    vi.stubGlobal("location", { href: "http://localhost:5174/", search: "" });
+    vi.stubGlobal("location", { href: "http://localhost:5174/", search: "", pathname: "/" });
     vi.stubGlobal("requestAnimationFrame", (fn: () => void) => fn());
     const map = new Map<string, string>();
     vi.stubGlobal("localStorage", { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k) });
