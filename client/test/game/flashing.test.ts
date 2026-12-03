@@ -64,7 +64,7 @@ describe("the warning on the title page", () => {
     for (const input of [{}, { launching: true }, { follower: true }]) expect(landingModel(input).flashing.line).toBe(FLASHING_LINE);
   });
 
-  it("stands between the title and Play, over a see-through panel, and is read out with its choice", () => {
+  it("stands in the corner and before Play in the page, and is read out with its choice", () => {
     expect(SOURCE).toContain("home.append(title, warning, dynamic);");
     expect(SOURCE).toContain('box.setAttribute("aria-describedby", "flashing-line");');
     expect(SOURCE).toContain('warning.setAttribute("aria-labelledby", "flashing-head");');
@@ -76,6 +76,8 @@ describe("the warning on the title page", () => {
     expect(box).toContain("background: linear-gradient(90deg, rgba(12, 15, 17, 0.38), rgba(12, 15, 17, 0.26) 65%, rgba(12, 15, 17, 0))");
     expect(box).toContain(`border-left: 2px solid ${WARNING_LINE}`);
     expect(box).toContain("text-align: left");
+    // In the corner, out of the flow: the title and the controls stand where they stand without it.
+    expect(box).toContain("position: absolute; left: 0.75rem; bottom: 0.75rem;");
     expect(box).toContain("text-shadow:");
   });
 });
