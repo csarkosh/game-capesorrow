@@ -929,6 +929,85 @@ export function planEstuaryHarbour(input: HarbourInput, rng: Rng): HarbourOut {
     }
   }
 
+  // ---- The yards' own lights, drawn after every other light so that no earlier draw moves: the terminal's transit sheds get a yard light every 30 to 36 m along their fronts (the ground between the sheds and the berth's strip, and
+  // the doors under their canopies), a closed mill keeps one security light between its log pond and its sheds (a working mill's lights are above), and each gangway's head, where it meets its apron or pier, has a small lamp on a short post.
+  const yardSpot = (c: Vec): boolean => onLand(c) && lampFree(c, 7) && yardTaken.every((r) => separation(post(c, 1), r) >= 0);
+  for (const sh of buildings) {
+    if (sh.kind !== "port terminal shed" || sh.state === "ruin" || sh.front === null) continue;
+    const f = sh.front;
+    const u = bearingU(sh.bearing);
+    const v = bearingV(sh.bearing);
+    const reach = Math.abs(f.x * u.x + f.z * u.z) * sh.halfAlong + Math.abs(f.x * v.x + f.z * v.z) * sh.halfAcross;
+    const t = { x: -f.z, z: f.x };
+    const half = Math.abs(t.x * u.x + t.z * u.z) * sh.halfAlong + Math.abs(t.x * v.x + t.z * v.z) * sh.halfAcross;
+    const n = Math.max(1, Math.floor((2 * half) / 33 + 0.5));
+    for (let k = 0; k < n; k++) {
+      const s = -half + (2 * half * (k + 0.5)) / n;
+      for (const out of [6, 8, 4, 10, 3, 12]) {
+        const c = { x: sh.centre.x + f.x * (reach + out) + t.x * s, z: sh.centre.z + f.z * (reach + out) + t.z * s };
+        if (!yardSpot(c)) continue;
+        lights.push({ kind: "yard light", x: c.x, z: c.z, height: 6, dx: -f.x, dz: -f.z, seed: seedOf() });
+        break;
+      }
+    }
+  }
+  // The terminal's gate and its landward lane: a yard light at the gate and one every 36 m along the yard's landward edge, so that the yard is lit from the gate to the sheds (the floods stand at its corners).
+  if (terminal !== null || tm.valid) {
+    const g0 = tm.gate;
+    if (g0 !== null && g0 !== undefined) {
+      for (const [ox, oz] of [[4, -4], [-4, -4], [6, -8], [0, -10]] as const) {
+        const c = { x: g0.x + ox, z: g0.z + oz * I };
+        if (!yardSpot(c)) continue;
+        lights.push({ kind: "yard light", x: c.x, z: c.z, height: 6, dx: 0, dz: -1, seed: seedOf() });
+        break;
+      }
+    }
+    const zl = tm.gate.z - 9 * I;
+    for (let x = tm.yard.x0 + 30; x < tm.yard.x1 - 20; x += 36) {
+      for (const dz of [0, -5, 5, -10]) {
+        const c = { x, z: zl + dz * I };
+        if (!yardSpot(c)) continue;
+        lights.push({ kind: "yard light", x: c.x, z: c.z, height: 6, dx: 0, dz: -1, seed: seedOf() });
+        break;
+      }
+    }
+  }
+  if (millClosed && logPond !== null && pondBox !== null) {
+    let got = 0;
+    for (const f of [-0.45, 0.45, 0, 0.2, -0.2, 0.7, -0.7]) {
+      if (got >= 1) break;
+      for (const off of [26, 30, 34, 22, 18]) {
+        const c = { x: logPond.centre.x + f * logPond.halfX, z: zOf(site, I, pondBox.dIn + E.POND_BACK + off) };
+        if (!yardSpot(c)) continue;
+        lights.push({ kind: "yard light", x: c.x, z: c.z, height: 6, dx: 0, dz: -I, seed: seedOf() });
+        got++;
+        break;
+      }
+    }
+  }
+  for (const gw of allDecks) {
+    if (gw.kind !== "gangway") continue;
+    const ends: Vec[] = [-1, 1].map((e) => ({ x: gw.centre.x + gw.axis.x * gw.halfAlong * e, z: gw.centre.z + gw.axis.z * gw.halfAlong * e }));
+    // The head is the end that meets an apron or a pier.
+    const meets = (c: Vec): number => allDecks.reduce((m, d) => (d.kind === "apron" || d.kind === "pier" || d.kind === "wharf" ? Math.min(m, separation(post(c, 0.2), rectOf(d.centre, d.axis, d.halfAlong, d.halfAcross))) : m), 1e9);
+    const head = (ends[0] as Vec);
+    const other = (ends[1] as Vec);
+    const e = meets(head) <= meets(other) ? head : other;
+    const inward = e === head ? 1 : -1;
+    const side = { x: -gw.axis.z, z: gw.axis.x };
+    let put = false;
+    for (const along of [1.4, 0.9, 2.2]) {
+      for (const lat of [gw.halfAcross + 0.7, -(gw.halfAcross + 0.7)]) {
+        const c = { x: e.x - gw.axis.x * inward * along + side.x * lat, z: e.z - gw.axis.z * inward * along + side.z * lat };
+        if (!lampFree(c) || !clearOfWalls(c) || !allDecks.some((d) => (d.kind === "apron" || d.kind === "pier" || d.kind === "wharf") && contains(rectOf(d.centre, d.axis, d.halfAlong, d.halfAcross), c, 0))) continue;
+        lights.push({ kind: "pier lamp", x: c.x, z: c.z, height: 2.4, dx: -side.x * (lat > 0 ? 1 : -1), dz: -side.z * (lat > 0 ? 1 : -1), seed: seedOf() });
+        put = true;
+        break;
+      }
+      if (put) break;
+    }
+  }
+
   // ---- The sites kept for what a later stage builds: the passenger depot and the beach park on the downtown's cove strip, the Coast Guard's on the other, the marina's shore, the boatyard's.
   for (const cs of zones.coves) {
     if (cs.bank === D) {

@@ -71,5 +71,8 @@
  *
  * 40: the Coast Guard's station and the passenger depot each have a private gravel drive from the highway's edge, across the main line at a private grade crossing (`plan.rail.crossings`, `kind: "private"`), to a yard (`plan.rail.drives`, `port/estuary/drives.ts`; `driveNotes`
  * says why a block has none: the land gives no line for one); its bed is graded into the ground (`driveGround.ts`, `TOWN_GROUND` 19).
+ *
+ * 41: the outlying night's lights are the plan's (G9c): a lamp on a pole in each lot of the highway's strip whose shorter side is 25 m or more (two from 35 m), a lamp on a pole at every public grade crossing that has none within 22 m, a yard light every 30 to 36 m along each transit shed's front,
+ * one at a closed mill's log pond's edge, and a small lamp at each gangway's head on its apron or pier (`port/props/poles.ts`, `port/estuary/harbour.ts`); and the downtown's evening venues are weighted a little more toward the front street (`SIZING.EVENING_FRONT` 6 to 8).
  */
-export const TOWN_GEN = 40;
+export const TOWN_GEN = 41;

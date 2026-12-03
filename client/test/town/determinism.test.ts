@@ -60,11 +60,11 @@ describe("the plan is deterministic", () => {
   // the Coast Guard's station stands in a block of its own on the north cove strip (a landmark, its mark the block's rectangle) and the beach park is a record of the props with its tables and benches.
   // Taken again at 40 (3d308a89, 62f4d36f and 57557065 were 39's): the station and the depot have a private drive each, from the highway's edge across the main line (`plan.rail.drives`, their crossings in `plan.rail.crossings`, `driveNotes`).
   it("pins three plans by digest (a change means raising TOWN_GEN)", () => {
-    expect(TOWN_GEN).toBe(40);
+    expect(TOWN_GEN).toBe(41);
     expect({ 20261121: digest(townFor(20261121).plan), 1: digest(townFor(1).plan), 7: digest(townFor(7).plan) }).toEqual({
-      20261121: "37cf8dd8",
-      1: "d9b07b8f",
-      7: "761f53c8",
+      20261121: "b063dbf8",
+      1: "76c09f20",
+      7: "01312fb3",
     });
   });
 

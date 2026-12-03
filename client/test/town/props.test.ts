@@ -4,6 +4,7 @@ import { overlap, corners, boxAt, type Box } from "../../src/sim/town/port/props
 import { signatures } from "../../src/sim/town/port/props/dedupe.js";
 import { DIMS, STALL_CLEAR, STALL_LENGTH, STALL_PITCH, STALL_SETBACK } from "../../src/sim/town/port/props/tuning.js";
 import { yardShape } from "../../src/sim/town/yardShapes.js";
+import { contains } from "../../src/sim/town/geom.js";
 import { bearingU } from "../../src/sim/town/bearings.js";
 import type { Street, StreetEdge, TownPlan } from "../../src/sim/town/types.js";
 import { SEEDS, townFor } from "./sites.js";
@@ -229,7 +230,10 @@ describe("the props stage (what stands in the streets, yards and docks)", () => 
       }
       // One side of the street for each.
       for (const s of plan.streets) {
-        const mine = p.poles.filter((x) => x.street === s.id);
+        // (Restated at G9c: a strip lot's lamp and a public crossing's lamp stand on poles of their own with no wires, counted with the street nearest them, inside a lot or beyond the street's right of way; the street's own line is the poles the wires link, and stands in its verge, outside every lot.)
+        const linked = new Set<number>();
+        for (const q of p.poles) if (q.next >= 0) { linked.add(q.id); linked.add(q.next); }
+        const mine = p.poles.filter((x) => x.street === s.id && linked.has(x.id) && !plan.lots.some((l) => contains(l.polygon, x, 0)));
         if (mine.length < 2) continue;
         const len = Math.hypot(s.b.x - s.a.x, s.b.z - s.a.z);
         const side = mine.map((x) => Math.sign(-(x.x - s.a.x) * (s.b.z - s.a.z) / len + (x.z - s.a.z) * (s.b.x - s.a.x) / len));

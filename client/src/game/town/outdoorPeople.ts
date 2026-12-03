@@ -1424,39 +1424,74 @@ export function outdoorPeopleFor(plan: TownPlan, anchor: { readonly x: number; r
     const t = tradeAt.get(p.place);
     return t !== undefined && (GATHER.includes(t) || SOCIAL.includes(t));
   };
-  placed = thinned(placed, units, gathers);
+  const nearFrontSt = (q: Placed): boolean => frontSt !== null && segDist({ x: q.px, z: q.pz }, frontSt.a, frontSt.b) <= FRONT_NEAR;
+  placed = thinned(placed, units, gathers, nearFrontSt);
   const out: readonly OutdoorPerson[] = placed;
   cache.set(plan, out);
   return out;
 }
 
 /**
- * The people left once the downtown is held under `ceilingAt` at every moment (every twentieth of an hour): where there are too many, whoever the hash
- * puts last goes (the two of a pair together), and the rest are numbered again.
+ * The people left once the downtown is held under `ceilingAt` at every moment (every twentieth of an hour). Where there are too many at a moment, one goes at a time: the one the hash puts last (the two of a pair together) among those who
+ * also stand at the most moments over their ceiling, so that the fewest go. (It was the people present at each moment in turn, in the order of the clock, who went for their whole stay, which took the people of the evening's busiest hour for the sake
+ * of the small hours' ceiling: at 22:00 a ceiling of 26 left 19.) The people by the front street go last of all (`near`): the street the town goes out on is what the evening's ceiling is spent on.
  */
-function thinned(all: readonly Placed[], units: number, gathers: (p: Placed) => boolean): Placed[] {
+function thinned(all: readonly Placed[], units: number, gathers: (p: Placed) => boolean, near: (p: Placed) => boolean): Placed[] {
   const gone = new Set<number>();
   // The people of the places that gather (the SOCIAL ones, the grocery, the post office, the bank, the quay) go after the rest: a few places busy, the rest quiet.
   // Under a ceiling the town has more shops than people to stand at them (a built-up downtown has more open units than the ceiling was made for): the shopkeepers at their doors, one to a unit, go first, so that what people there are stand in twos and threes at the places that gather.
-  const rank = (p: Placed): number => hashN(Math.min(p.id, ...p.company), 7, 7, 51) * (gathers(p) ? 1 - QUIET_FIRST : 1) + (gathers(p) ? 0 : QUIET_FIRST) + (p.reason === "shopkeeper" ? 2 : 0);
-  for (let step = 0; step < 24 * 20; step++) {
-    const t = step / 20;
-    const cap = ceilingAt(t, units);
-    const here = all.filter((p) => !gone.has(p.id) && stayHolds(p, t));
-    if (here.length <= cap) continue;
-    here.sort((a, b) => rank(b) - rank(a) || b.id - a.id);
-    let n = here.length;
-    for (const p of here) {
-      if (n <= cap) break;
-      // Already gone with the other of their pair, and counted then.
-      if (gone.has(p.id)) continue;
-      gone.add(p.id);
-      n--;
-      for (const o of p.company) {
-        if (gone.has(o)) continue;
-        gone.add(o);
-        n--;
+  const rank = (p: Placed): number => hashN(Math.min(p.id, ...p.company), 7, 7, 51) * (gathers(p) ? 1 - QUIET_FIRST : 1) + (gathers(p) ? 0 : QUIET_FIRST) + (p.reason === "shopkeeper" ? 2 : 0) + (p.company.length === 0 ? SINGLE_FIRST : 0) - (near(p) ? FRONT_KEPT : 0);
+  const N = 24 * 20;
+  const cap: number[] = [];
+  for (let s = 0; s < N; s++) cap.push(ceilingAt(s / 20, units));
+  const present: boolean[][] = all.map((p) => {
+    const r: boolean[] = [];
+    for (let s = 0; s < N; s++) r.push(stayHolds(p, s / 20));
+    return r;
+  });
+  const count: number[] = [];
+  for (let s = 0; s < N; s++) {
+    let c = 0;
+    for (let k = 0; k < all.length; k++) if ((present[k] as boolean[])[s] === true) c++;
+    count.push(c);
+  }
+  const at = new Map<number, number>();
+  all.forEach((p, k) => at.set(p.id, k));
+  const remove = (k: number): void => {
+    const p = all[k] as Placed;
+    if (gone.has(p.id)) return;
+    gone.add(p.id);
+    for (let s = 0; s < N; s++) if ((present[k] as boolean[])[s] === true) (count[s] as number)--;
+  };
+  for (;;) {
+    let worst = -1;
+    let ex = 0;
+    for (let s = 0; s < N; s++) {
+      const e = (count[s] as number) - (cap[s] as number);
+      if (e > ex) {
+        ex = e;
+        worst = s;
       }
+    }
+    if (worst < 0) break;
+    let best = -1;
+    let bestKey = -Infinity;
+    for (let k = 0; k < all.length; k++) {
+      const p = all[k] as Placed;
+      if (gone.has(p.id) || (present[k] as boolean[])[worst] !== true) continue;
+      let over = 0;
+      for (let s = 0; s < N; s++) if ((present[k] as boolean[])[s] === true && (count[s] as number) > (cap[s] as number)) over++;
+      const key = over * OVER_WEIGHT + rank(p) * 100 + (all.length - k) * 1e-6;
+      if (key > bestKey) {
+        bestKey = key;
+        best = k;
+      }
+    }
+    const p = all[best] as Placed;
+    remove(best);
+    for (const o of p.company) {
+      const ko = at.get(o);
+      if (ko !== undefined) remove(ko);
     }
   }
   const keep = all.filter((p) => !gone.has(p.id));
@@ -1464,6 +1499,11 @@ function thinned(all: readonly Placed[], units: number, gathers: (p: Placed) => 
   for (const [i, p] of keep.entries()) index.set(p.id, i);
   return keep.map((p, i) => ({ ...p, id: i, partner: p.partner < 0 ? -1 : (index.get(p.partner) ?? -1), company: p.company.map((o) => index.get(o) ?? -1) }));
 }
+/** How much more a person by the front street is kept than another in the order the ceiling takes people in (the rank's scale is 0 to 3), and how much one moment over its ceiling counts against a person against the rank's hundred. */
+const FRONT_KEPT = 2.4;
+const OVER_WEIGHT = 30;
+/** One who stands alone goes before one of two or three together, as far as this much of the rank's scale: the streets' company is what the ceiling keeps (`peopleGroups.test.ts`). */
+const SINGLE_FIRST = 0.6;
 
 /** Whether a person at (x, z) facing (fx, fz) has a metre ahead of them clear of a wall, a prop's box and a pole (looked at half a metre and a metre out). */
 export function facingClear(plan: TownPlan, x: number, z: number, fx: number, fz: number): boolean {

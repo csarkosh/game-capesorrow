@@ -191,3 +191,8 @@ export const POLE_SHOULDER_IN = 0.25;
 export const DIMS: Readonly<Record<VehicleKind | "pickup old" | "pickup new", readonly [number, number]>> = {
   pickup: [5.22, 2.12], "pickup old": [5.13, 1.91], "pickup new": [5.22, 2.12], sedan: [5.0, 1.84], suv: [5.03, 1.86], van: [4.9, 2.37], "work truck": [6.03, 2.64], camper: [6.6, 2.3],
 };
+
+/** A strip lot whose shorter side is this long or more has a lamp on a pole (a lot's light, `stripLamps`), and two where it is `LOT_LAMP_TWO` or more. A public grade crossing has a lamp on a pole within `CROSSING_LAMP_NEAR` m, and a pole of its own is set where none is. */
+export const LOT_LAMP_LEAST = 25;
+export const LOT_LAMP_TWO = 35;
+export const CROSSING_LAMP_NEAR = 22;

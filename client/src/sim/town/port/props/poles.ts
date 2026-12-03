@@ -7,6 +7,7 @@
  * junctions. Every building that is lived in (or kept power to) is dropped a service wire from the nearest pole of its street.
  */
 import { bearingU, bearingV } from "../../bearings.js";
+import { segDist } from "../../geom.js";
 import { chance, range, next } from "../../rng.js";
 import type { Drop, Pole, StreetKind } from "../../types.js";
 import { boxAt } from "./boxes.js";
@@ -208,6 +209,8 @@ export function planPoles(ctx: Context, out: Out): void {
   }
   frontStreetLamps(ctx, out, armOf);
   crossStreetLamps(ctx, out, armOf, byStreet, lineSide);
+  stripLamps(ctx, out);
+  crossingLamps(ctx, out);
   // Service drops: each building that has power, from the nearest pole of the street it fronts.
   for (const info of ctx.lots) {
     const b = info.building;
@@ -403,4 +406,84 @@ function frontStreetLamps(ctx: Context, out: Out, armOf: (p: MutablePole) => voi
     first = false;
     if (!placed) prev = target;
   }
+}
+
+/** The buildings of the highway's strip, whose lots keep a lamp on a pole where a lot is big. */
+const STRIP_KINDS: readonly string[] = ["gas station", "motel", "restaurant", "garage", "big-box store"];
+
+/** The street whose line passes nearest (x, z): the street a lamp pole of no street's line is counted with. */
+function nearestStreet(ctx: Context, x: number, z: number): number {
+  let best = -1;
+  let bd = Infinity;
+  for (const f of ctx.frames) {
+    if (f === undefined) continue;
+    const d = segDist({ x, z }, f.street.a, f.street.b);
+    if (d < bd) {
+      bd = d;
+      best = f.street.id;
+    }
+  }
+  return best < 0 ? 0 : best;
+}
+
+/**
+ * A lot lamp on a pole, in each lot of the highway's strip that is `LOT_LAMP_LEAST` m or more across at its shorter side (two where it is `LOT_LAMP_TWO` or more): 3.5 to 9 m in from the frontage, the lamp's arm reaching into the lot
+ * toward the building, as the strip's lots are lit by their owners. Only a lot whose building is open has one; a pole carries its light alone (no wires).
+ */
+function stripLamps(ctx: Context, out: Out): void {
+  for (const info of ctx.lots) {
+    const b = info.building;
+    if (b === undefined || b.state !== "open" || !STRIP_KINDS.includes(b.kind)) continue;
+    const least = Math.min(info.frontLen, info.depth);
+    if (least < T.LOT_LAMP_LEAST) continue;
+    const n = least >= T.LOT_LAMP_TWO ? 2 : 1;
+    const rng = sub(ctx.seed0, TAG.pole, 500000 + b.id);
+    for (let k = 0; k < n; k++) {
+      const s = info.frontLen * (n === 1 ? 0.5 : k === 0 ? 0.27 : 0.73);
+      let done = false;
+      for (const d of [3.5, 5, 7, 2.5, 9, 11, 14]) {
+        for (const nudge of [0, 2, -2, 4, -4, 6, -6, 8, -8]) {
+          const x = info.ox + info.tx * (s + nudge) + info.dx * d;
+          const z = info.oz + info.tz * (s + nudge) + info.dz * d;
+          if (!put(ctx, out, boxAt(x, z, info.tx, info.tz, 0.42, 0.42), "pole", { lot: info, margin: 0.5 })) continue;
+          out.poles.push({
+            id: out.poles.length, street: info.street >= 0 ? info.street : nearestStreet(ctx, x, z), x, z, height: range(rng, T.POLE_HEIGHT.min, T.POLE_HEIGHT.max), lx: 0, lz: 0, arm: 0, transformer: false,
+            light: { ox: info.dx, oz: info.dz }, stub: false, next: -1, seed: Math.floor(next(rng) * 0x7fffffff),
+          });
+          done = true;
+          break;
+        }
+        if (done) break;
+      }
+    }
+  }
+}
+
+/**
+ * A lamp on a pole at each public grade crossing (a street's or the highway's across the main line or the spur; a private crossing has none): where a lit pole already stands within `CROSSING_LAMP_NEAR` of the crossing's
+ * middle it serves, else a pole of its own is set 7 to 14 m along the way from the crossing and 2.4 to 6.5 m off the roadway's edge, where it has room, its arm reaching toward the crossing.
+ */
+function crossingLamps(ctx: Context, out: Out): void {
+  const plan = ctx.plan;
+  plan.rail.crossings.forEach((c, i) => {
+    if (c.kind === "private") return;
+    if (out.poles.some((p) => p.light !== null && (p.x - c.x) * (p.x - c.x) + (p.z - c.z) * (p.z - c.z) < T.CROSSING_LAMP_NEAR * T.CROSSING_LAMP_NEAR)) return;
+    const rng = sub(ctx.seed0, TAG.pole, 600000 + i);
+    const half = c.roadway / 2;
+    for (const along of [9, -9, 11, -11, 7, -7, 14, -14]) {
+      for (const lat of [half + 2.4, -(half + 2.4), half + 4, -(half + 4), half + 6.5, -(half + 6.5)]) {
+        const x = c.x + c.dx * along - c.dz * lat;
+        const z = c.z + c.dz * along + c.dx * lat;
+        if (!put(ctx, out, boxAt(x, z, c.dx, c.dz, 0.42, 0.42), "pole", { margin: 0.5 })) continue;
+        const ox = c.x - x;
+        const oz = c.z - z;
+        const l = Math.sqrt(ox * ox + oz * oz);
+        out.poles.push({
+          id: out.poles.length, street: nearestStreet(ctx, x, z), x, z, height: range(rng, T.POLE_HEIGHT.min, T.POLE_HEIGHT.max), lx: 0, lz: 0, arm: 0, transformer: false,
+          light: { ox: ox / l, oz: oz / l }, stub: false, next: -1, seed: Math.floor(next(rng) * 0x7fffffff),
+        });
+        return;
+      }
+    }
+  });
 }

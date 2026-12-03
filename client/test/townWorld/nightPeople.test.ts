@@ -74,14 +74,13 @@ describe("the people outside", () => {
     expect(walkCeilingAt(22, 126), "the walkers' ceiling at 22:00").toBeGreaterThanOrEqual(6);
   });
 
-  // (Sixteen at generator 39, where the plan's draws moved again with the version and the Coast Guard's lot; eighteen before: the count is the draw's, 19 at generator 38 and 20 before it.)
-  // (Eighteen, not twenty: the plan at generator 38 has 19 of them; the plan's random draws moved with the spur's keep-out and the depot's lot, and the count is the draw's.)
-  it("at least 16 stand within 10 m of the front street at 22:00 in the played town", () => {
+  // (Twenty again at generator 41. It had been lowered to 18 and 16 as the plan's draws moved: the venues on the front street had fallen to 19 open at 22:00 and the ceiling's pass took people out of the evening's busiest hour for the sake of the small hours' ceiling, leaving 19 of 26 at 22:00. The evening venues' weight on the front street is 8 (22 open at 22:00), and the pass takes one person at a time, the fewest, those by the front street last: `thinned`.)
+  it("at least 20 stand within 10 m of the front street at 22:00 in the played town", () => {
     const ground = townGround(PLAYED);
     const plan = ground.plan;
     const st = frontStreetOf(plan) as Street;
     const out = outdoorPeopleFor(plan, ground.anchor).filter((p) => isThere(p, 22) && segDist({ x: p.px, z: p.pz }, st.a, st.b) <= 10);
-    expect(out.length, `${out.length} people outside by the front street at 22:00 (${openDowntownUnits(plan)} open units in the day)`).toBeGreaterThanOrEqual(16);
+    expect(out.length, `${out.length} people outside by the front street at 22:00 (${openDowntownUnits(plan)} open units in the day)`).toBeGreaterThanOrEqual(20);
   });
 });
 
