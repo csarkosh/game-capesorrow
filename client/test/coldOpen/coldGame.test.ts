@@ -61,7 +61,10 @@ describe("the cold-open game", () => {
     for (const key of ["level", "modes", "actions", "hud", "weatherIsOwn"] as const) expect(game[key]).toBe(EMPTY_GAME[key]);
     expect(game.audio).not.toBe(EMPTY_GAME.audio);
     expect(code("game/coldOpen/coldGame.ts")).toContain("audio: () => createAmbientAudio(coldGameSound),");
-    expect(code("game.ts")).toContain("audio: () => createAmbientAudio(gameSound),");
+    // Play's bus is made in one place, with the game's sound and no scene's (`game/playSound.ts`).
+    expect(code("game.ts")).toContain("audio: () => playSound.session(),");
+    expect(code("game/playSound.ts")).toContain("const game = gameSound();");
+    expect(code("game/playSound.ts")).not.toMatch(/cold/i);
     expect(coldSoundOf(EMPTY_GAME.audio())).toBeNull();
     const own = game.audio();
     expect(coldSoundOf(own)).not.toBeNull();
@@ -742,7 +745,10 @@ describe("the scene's sound in its session", () => {
 
   it("is made only by the cold open's game: play's bus, side and game are as on main, and only the scene's side starts it", () => {
     // Play's sound is the engine's bus with the game's sound, as on main; the scene's is worn by it, inert until the scene starts it.
-    expect(code("game.ts")).toContain("audio: () => createAmbientAudio(gameSound),");
+    // Play's bus is made in one place, with the game's sound and no scene's (`game/playSound.ts`).
+    expect(code("game.ts")).toContain("audio: () => playSound.session(),");
+    expect(code("game/playSound.ts")).toContain("const game = gameSound();");
+    expect(code("game/playSound.ts")).not.toMatch(/cold/i);
     const users = ["game.ts", "game/car/side.ts", "page.ts", "game/coldOpen/coldGame.ts", "game/coldOpen/coldOpen.ts", "game/sound.ts"];
     for (const name of users) expect(code(name), name).not.toMatch(/\.coldStart\(/);
     expect(code("game/coldOpen/coldSide.ts")).toMatch(/\.coldStart\(\)/);

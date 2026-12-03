@@ -1,3 +1,4 @@
+import type { FilmTurn } from "../../src/game/filmTurn.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StandInElement, asHtml, installStandInDom, type StandInDocument, type StandInVideo } from "@csarkosh/engine/testing/standInDom";
 import type { FilmFramesProbe } from "@csarkosh/engine/game/filmFrames";
@@ -167,6 +168,7 @@ function setup(o: {
   pointer?: (doc: StandInDocument) => PointerHold;
   stored?: Record<string, string>;
   prepare?: (doc: StandInDocument) => void;
+  turn?: FilmTurn;
 } = {}): Setup {
   const doc = installStandInDom();
   o.prepare?.(doc);
@@ -188,6 +190,7 @@ function setup(o: {
     pointer: o.pointer?.(doc) ?? fakePointer().pointer,
     now: () => Date.now(),
     doc: doc as unknown as Document,
+    ...(o.turn === undefined ? {} : { turn: o.turn }),
     ended,
   });
   return { doc, opening, storage, ended, listening: () => heard !== null, resources: (entries) => heard?.(entries) };
@@ -765,5 +768,24 @@ describe("the opening and the load's pace", () => {
     Object.assign(a as object, { currentTime: 1.5 });
     expect(probe()?.clock).toBeGreaterThanOrEqual(drifting?.clock ?? 0);
     expect(probe()?.missed).toBeGreaterThanOrEqual(drifting?.missed ?? 0);
+  });
+});
+
+describe("the turn over the load", () => {
+  it("turns the footage's four layers, never the readout or the overlay, and lets them go as the opening ends", () => {
+    const turning = new Set<string>();
+    const turn: FilmTurn = {
+      begin: () => undefined,
+      end: () => undefined,
+      add: (el) => {
+        const name = (el as unknown as { className: string }).className;
+        turning.add(name);
+        return () => void turning.delete(name);
+      },
+    };
+    const s = setup({ turn });
+    expect([...turning].sort()).toEqual(["opening-layer drift", "opening-layer move", "opening-layer still", "opening-layer title"]);
+    s.opening.end();
+    expect(turning.size).toBe(0);
   });
 });
