@@ -7,7 +7,8 @@ from where the portfolio's and Day Hike's visitors are).
   then English). Traditional Chinese readers get English until a Traditional table exists.
 - `tr.ts`: `tr(english)`, `trf(template, slots)` and `signLine(english)`, the lookups made where text reaches the screen. Nothing the
   simulation makes is translated, so the town, its digests and the wire are the same in every language.
-- `load.ts`: the table loaded before the page starts (`main.ts`). Each table is a chunk of its own; English loads none.
+- `load.ts`: the table loaded before the page starts (`main.ts`). Each table is a JSON file fetched by its address, never a code
+  chunk (the engine's load list downloads every code chunk up front); English fetches none.
 - `catalog.ts`: every English string that is translated, with its context. `client/test/i18n/tables.test.ts` holds each
   table to it: nothing missing, nothing stale, slots kept, and each string estimated to fit where it is shown.
 - `settingsWords.ts`: the Language choice on Settings (title page: a pick reloads the page; pause menu: it applies the next

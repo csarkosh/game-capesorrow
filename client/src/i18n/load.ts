@@ -1,22 +1,18 @@
 /**
  * Which language the page starts in, and its table loaded before anything is painted: `?lang=` in the address (for a check),
- * else the language chosen in Settings (kept in the browser), else the browser's own. Each language's table is a chunk of its
+ * else the language chosen in Settings (kept in the browser), else the browser's own. Each language's table is a file of its
  * own, fetched only by the players who use it: an English player fetches none.
  */
 import { PORTASHTON_IDENTITY } from "../identity.js";
 import { isLanguage, pickLanguage, type LanguageId } from "./languages.js";
 import { setLanguage, type Table } from "./tr.js";
 
-/** Each language's table, a JSON file of its own (machine-drafted: `README.md`), as a chunk fetched only when the language is used. */
-const TABLES: Record<Exclude<LanguageId, "en">, () => Promise<{ default: unknown }>> = {
-  "zh-Hans": () => import("./tables/zh-Hans.json"),
-  ru: () => import("./tables/ru.json"),
-  de: () => import("./tables/de.json"),
-  fr: () => import("./tables/fr.json"),
-  ko: () => import("./tables/ko.json"),
-  ja: () => import("./tables/ja.json"),
-  es: () => import("./tables/es.json"),
-};
+/**
+ * Each language's table, a JSON file of its own (machine-drafted: `README.md`), by its address: a file of data the page fetches only when
+ * the language is used. Not a module: the engine's load list downloads every code chunk of the build up front, so a table imported as
+ * code would reach every player; as data it reaches only those who read it.
+ */
+const TABLE_URLS = import.meta.glob("./tables/*.json", { query: "?url", import: "default", eager: true }) as Record<string, string>;
 
 function storageKey(): string {
   return `${PORTASHTON_IDENTITY.storage}.language`;
@@ -55,7 +51,11 @@ export async function useLanguage(id: LanguageId): Promise<void> {
     setLanguage("en", null);
   } else {
     try {
-      setLanguage(id, (await TABLES[id]()).default as Table);
+      const url = TABLE_URLS[`./tables/${id}.json`];
+      if (url === undefined) throw new Error(`no table for ${id}`);
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`the ${id} table answered ${response.status}`);
+      setLanguage(id, (await response.json()) as Table);
     } catch (error) {
       console.error(`i18n: the ${id} words could not be loaded; the page stays in English.`, error);
       setLanguage("en", null);
