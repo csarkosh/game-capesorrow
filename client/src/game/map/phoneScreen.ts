@@ -5,6 +5,7 @@
  * a drag of the handle), and a home indicator. Everything is inside the screen's rounded corners. Made with DOM calls; the shapes and sizes come from `phoneShape.ts`, and the
  * look from `PHONE_CSS`. No maker's name, logo or wordmark appears anywhere on it: it is "the phone".
  */
+import { tr } from "../../i18n/tr.js";
 import { MAP_CENTRE, MAP_PLACES, MAP_SEARCH, MAP_ZOOM_IN, MAP_ZOOM_OUT, MAP_BAR, MAP_CAFE, MAP_LODGING, MAP_OFFICE } from "../words.js";
 import type { PlaceKind } from "./mapData.js";
 import { sheetAfter, sheetHeight, type PhoneLayout, type Sheet } from "./phoneShape.js";
@@ -166,10 +167,10 @@ export function createPhone(doc: Document, places: readonly PhonePlace[], action
   const search = doc.createElement("button");
   search.type = "button";
   search.className = "search empty";
-  search.setAttribute("aria-label", MAP_SEARCH);
+  search.setAttribute("aria-label", tr(MAP_SEARCH));
   const sName = doc.createElement("span");
   sName.className = "n";
-  sName.textContent = MAP_SEARCH;
+  sName.textContent = tr(MAP_SEARCH);
   const sDist = doc.createElement("span");
   sDist.className = "d";
   const sX = doc.createElement("span");
@@ -196,18 +197,18 @@ export function createPhone(doc: Document, places: readonly PhonePlace[], action
     return b;
   };
   floaters.append(
-    round("+", MAP_ZOOM_IN, actions.zoomIn),
-    round("−", MAP_ZOOM_OUT, actions.zoomOut),
-    round(svg(doc, "0 0 24 24", [{ d: "M12 4v3M12 17v3M4 12h3M17 12h3", width: 2 }, { d: "M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z", width: 2 }]), MAP_CENTRE, actions.centre),
+    round("+", tr(MAP_ZOOM_IN), actions.zoomIn),
+    round("−", tr(MAP_ZOOM_OUT), actions.zoomOut),
+    round(svg(doc, "0 0 24 24", [{ d: "M12 4v3M12 17v3M4 12h3M17 12h3", width: 2 }, { d: "M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z", width: 2 }]), tr(MAP_CENTRE), actions.centre),
   );
   // The sheet: its handle, and a row for each place.
   const sheetEl = doc.createElement("div");
   sheetEl.className = "sheet collapsed";
-  sheetEl.setAttribute("aria-label", MAP_PLACES);
+  sheetEl.setAttribute("aria-label", tr(MAP_PLACES));
   const handle = doc.createElement("button");
   handle.type = "button";
   handle.className = "handle";
-  handle.setAttribute("aria-label", MAP_PLACES);
+  handle.setAttribute("aria-label", tr(MAP_PLACES));
   const rowsEl = doc.createElement("div");
   rowsEl.className = "rows";
   const rows = new Map<number, { row: HTMLElement; dist: HTMLElement }>();
@@ -217,12 +218,13 @@ export function createPhone(doc: Document, places: readonly PhonePlace[], action
     row.className = "row";
     const name = doc.createElement("span");
     name.className = "name";
-    name.textContent = p.name;
+    // A place with no name of its own is called by a word of the game's (`MAP_BAR_NAME` and the rest), said in the player's language; a name stays a name.
+    name.textContent = tr(p.name);
     const dist = doc.createElement("span");
     dist.className = "dist";
     const kind = doc.createElement("span");
     kind.className = "kind";
-    kind.textContent = KIND_WORD[p.kind];
+    kind.textContent = tr(KIND_WORD[p.kind]);
     row.append(name, dist, kind);
     row.addEventListener("click", guard((e: Event) => {
       e.stopPropagation();
@@ -299,7 +301,7 @@ export function createPhone(doc: Document, places: readonly PhonePlace[], action
     setSearch(name, distance) {
       const has = name !== null;
       search.classList.toggle("empty", !has);
-      sName.textContent = has ? name : MAP_SEARCH;
+      sName.textContent = has ? tr(name) : tr(MAP_SEARCH);
       sDist.textContent = has && distance !== null ? ` · ${distance}` : "";
     },
     setRow(id, distance, nearest, chosen) {

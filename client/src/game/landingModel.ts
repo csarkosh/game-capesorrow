@@ -1,4 +1,6 @@
 import { settingsModel, type SettingsInput, type SettingsView } from "@csarkosh/engine/game/settings";
+import { tr } from "../i18n/tr.js";
+import { translateSettings } from "../i18n/settingsWords.js";
 import { WALK_MODES } from "../game.js";
 import { CREDITS, LOADING, PLAY, SETTINGS, WAITING_FOR_HOST } from "./words.js";
 
@@ -57,11 +59,11 @@ export type LandingView = {
 export function landingModel(input: LandingInput): LandingView {
   const quality = input.quality ?? { choice: "auto", auto: null, override: null, stored: true, modes: WALK_MODES };
   const view: LandingView = {
-    settings: { label: SETTINGS },
-    credits: { label: CREDITS },
-    settingsPage: settingsModel({ context: "title", ...quality }),
+    settings: { label: tr(SETTINGS) },
+    credits: { label: tr(CREDITS) },
+    settingsPage: translateSettings(settingsModel({ context: "title", ...quality })),
   };
-  if (input.follower) view.waiting = WAITING_FOR_HOST;
-  else view.play = input.launching ? { label: LOADING, busy: true } : { label: PLAY };
+  if (input.follower) view.waiting = tr(WAITING_FOR_HOST);
+  else view.play = input.launching ? { label: tr(LOADING), busy: true } : { label: tr(PLAY) };
   return view;
 }

@@ -6,6 +6,7 @@
  * The map costs nothing where it cannot be seen (`frame(null)` returns at once) and never throws into the game's frame: a fault in it is
  * logged once and the map is hidden for good, and the game goes on.
  */
+import { tr } from "../../i18n/tr.js";
 import { MAP_OPEN } from "../words.js";
 import { canvasCtx, type MapCtx } from "./mapCtx.js";
 import { CSS } from "./mapCss.js";
@@ -103,7 +104,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
   root.className = "capemap";
   root.style.display = "none";
   const canvas = doc.createElement("canvas");
-  canvas.setAttribute("aria-label", MAP_OPEN);
+  canvas.setAttribute("aria-label", tr(MAP_OPEN));
   root.append(canvas);
   // The unit the corner screen is in, in a car: a bezel, a power light, buttons and a mount, made once and shown only there (CSS draws all of it).
   const dash = doc.createElement("div");

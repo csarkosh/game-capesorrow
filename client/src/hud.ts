@@ -5,6 +5,7 @@
  * buttons, and the page hides these on a touch screen). Built with DOM APIs and `textContent`: a status line may carry words that came
  * over the wire.
  */
+import { tr } from "./i18n/tr.js";
 import { lineIcon } from "@csarkosh/engine/game/icons";
 import type { PageHud } from "@csarkosh/engine/game/sessionGame";
 import { HORN_LABEL, MAP_BUTTON_LABEL, PAUSE_LABEL, SPORT_LABEL } from "./game/words.js";
@@ -235,7 +236,7 @@ function makeHorn(): HTMLButtonElement {
   const horn = document.createElement("button");
   horn.type = "button";
   horn.className = "horn";
-  horn.setAttribute("aria-label", HORN_LABEL);
+  horn.setAttribute("aria-label", tr(HORN_LABEL));
   horn.setAttribute("aria-keyshortcuts", "H");
   const key = document.createElement("span");
   key.className = "key";
@@ -262,7 +263,7 @@ function makeSport(): { el: HTMLButtonElement; drive: HTMLElement; sport: HTMLEl
   const el = document.createElement("button");
   el.type = "button";
   el.className = "sport";
-  el.setAttribute("aria-label", SPORT_LABEL);
+  el.setAttribute("aria-label", tr(SPORT_LABEL));
   el.setAttribute("aria-keyshortcuts", "Shift");
   el.setAttribute("aria-pressed", "false");
   const modes = document.createElement("span");
@@ -297,7 +298,7 @@ function makeControls(hooks: { onPause(): void }): { lamp: HTMLElement; lampKey:
   const pause = document.createElement("button");
   pause.type = "button";
   pause.className = "pause";
-  pause.setAttribute("aria-label", PAUSE_LABEL);
+  pause.setAttribute("aria-label", tr(PAUSE_LABEL));
   const pauseKey = document.createElement("span");
   pauseKey.className = "key";
   pause.append(lineIcon("pause"), pauseKey);
@@ -305,7 +306,7 @@ function makeControls(hooks: { onPause(): void }): { lamp: HTMLElement; lampKey:
   const mapBtn = document.createElement("button");
   mapBtn.type = "button";
   mapBtn.className = "mapbtn";
-  mapBtn.setAttribute("aria-label", MAP_BUTTON_LABEL);
+  mapBtn.setAttribute("aria-label", tr(MAP_BUTTON_LABEL));
   mapBtn.setAttribute("aria-keyshortcuts", "G");
   const mapKey = document.createElement("span");
   mapKey.className = "key";
@@ -388,10 +389,10 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   };
   return {
     setStatus(line) {
-      status.textContent = line ?? "";
+      status.textContent = line === null ? "" : tr(line);
     },
     flash(line, ms) {
-      flash.textContent = line;
+      flash.textContent = tr(line);
       if (flashTimer !== null) clearTimeout(flashTimer);
       flashTimer = setTimeout(() => {
         flash.textContent = "";
@@ -402,7 +403,7 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       // A line that goes while it is held lets go first.
       if (line === null || next === undefined) release();
       press = line === null ? null : (next ?? null);
-      prompt.textContent = line ?? "";
+      prompt.textContent = line === null ? "" : tr(line);
       prompt.classList.toggle("pressable", press !== null);
     },
     setMap(frame) {
@@ -428,7 +429,8 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
           says.push(el);
         }
         // `textContent`, as every line of the HUD is set.
-        if (el.textContent !== line.text) el.textContent = line.text;
+        const text = tr(line.text);
+        if (el.textContent !== text) el.textContent = text;
         el.className = line.mean ? "say mean" : "say";
         el.style.left = `${(line.x * 100).toFixed(2)}%`;
         el.style.top = `${(line.y * 100).toFixed(2)}%`;
@@ -441,7 +443,7 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
     },
     setHeard(line) {
       // The words stay while the caption fades out, and change only for another caption.
-      if (line !== null && heard.textContent !== line) heard.textContent = line;
+      if (line !== null && heard.textContent !== tr(line)) heard.textContent = tr(line);
       heard.style.opacity = line === null ? "0" : "1";
     },
     setDrive(feed, away, touch) {
