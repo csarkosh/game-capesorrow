@@ -234,15 +234,15 @@ function digests(): Record<string, string> {
   return out;
 }
 
-// Taken again at generator 39 (made ground 18 stands, `VERGE_GEN` 4): the hooks:, town:, walked: and world: keys of all three worlds moved and the windows key stood. The plan moved (the river mouth's jetties, the Coast Guard's block on the north cove strip, the beach park), so the blocks the streets are cut by and the mask read, the engine's world and the walked ground; and the feature mask has the park's lawn as a yard of its own (`clearing.ts`, version 4 of the verge), so no tree or tall grass stands in it.
+// Taken again at generator 39 (made ground 18 stands, `VERGE_GEN` 4): the hooks:, town:, walked: and world: keys of all three worlds moved and the windows key stood. The plan moved (the river mouth's jetties, the Coast Guard's block on the north cove strip, the beach park), so the blocks the streets are cut by and the mask read, the engine's world and the walked ground; and the feature mask has the park's lawn as laid ground (`clearing.ts`, version 4 of the verge), so no tree, scrub or tall grass stands in it.
 // Taken at generator 38, made ground 18: the spur's bench and banks are laid on the ground of the worlds that have a spur (1 and 20261121; world 6 has none, and its keys stand), and the plan the town's ground reads has the spur's windows. VERGE_GEN stands at 3 (the strip's and the mask's arithmetic are as they were).
 const PINNED: Record<string, string> = {
-  "hooks:1": "ea16661d3b93c960/360000",
-  "hooks:20261121": "e680417653976f2b/360000",
-  "hooks:6": "bc6f915102abe708/360000",
-  "town:1": "fb6faf30f581569f/1876578",
-  "town:20261121": "a1fb311e51188fa5/1877358",
-  "town:6": "3aebcd0ba7f16360/1876628",
+  "hooks:1": "076715b35f84bfc1/360000",
+  "hooks:20261121": "16b54e29dae1b199/360000",
+  "hooks:6": "105c1bfe0698c9dc/360000",
+  "town:1": "142c6dcf077b8503/1876578",
+  "town:20261121": "596d77b37674d63f/1877358",
+  "town:6": "69dbe608f09ec515/1876628",
   "walked:1": "ea9641400533a19f/180000",
   "walked:20261121": "0f6eb35d213c9213/180000",
   "walked:6": "3884878ecba2c493/180000",

@@ -26,7 +26,8 @@ describe("the bridge's lamps", () => {
   it("enter the list by the four nearest the eye only, and none from beyond their reach", () => {
     const b = worldSpans(SEED)[0]!;
     const mid = (b.zA + b.zB) / 2;
-    const near = nearestBridgeLamps(SEED, b.centreX(mid), b.gradeAt(mid) + 1.7, mid);
+    // (The list is the module's own, read before the next call: a copy is kept.)
+    const near = [...nearestBridgeLamps(SEED, b.centreX(mid), b.gradeAt(mid) + 1.7, mid)];
     expect(near.length).toBe(BRIDGE_LAMPS_MAX);
     const eye = { x: b.centreX(mid), y: b.gradeAt(mid) + 1.7, z: mid };
     const d = (l: { x: number; y: number; z: number }): number => Math.hypot(l.x - eye.x, l.y - eye.y, l.z - eye.z);

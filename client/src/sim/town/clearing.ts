@@ -628,8 +628,8 @@ function indexOf(plan: TownPlan): Index {
   // Every block, and each apron of a lone business's lot (paved ground inside a yard's block, with a shorter margin: `pavedGround.ts`).
   const shapes: { poly: { x: number; z: number }[]; paved: boolean; margin: number }[] = plan.blocks.map((b) => ({ poly: orient(b.polygon), paved: isPavedDistrict(b.district), margin: BLOCK_MARGIN }));
   for (const g of pavedGround(plan)) if (g.kind === "apron") shapes.push({ poly: g.polygon, paved: true, margin: APRON_MARGIN });
-  // The beach park's lawn is a yard of its own (no trees, the grass kept short): it is not a lot's, so the yard weight here is the default's.
-  for (const park of plan.props.parks) shapes.push({ poly: orient([...park.lawn]), paved: false, margin: BLOCK_MARGIN });
+  // The beach park's lawn is laid ground, mown: nothing of the engine's grass, scrub or trees stands in it (the drawing lays its own lawn, `parkGeometry.ts`).
+  for (const park of plan.props.parks) shapes.push({ poly: orient([...park.lawn]), paved: true, margin: APRON_MARGIN });
   for (const s of shapes) {
     const poly = s.poly;
     const edges: Edge[] = [];

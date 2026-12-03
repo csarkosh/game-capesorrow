@@ -48,11 +48,11 @@ export function parkGeometry(g: TownGround, flat: Sink, solid: Sink): void {
     const sz = A.z + s.z;
     const y0 = g.heightAt(sx, sz);
     withMat("wood", () => {
-      for (const k of [-0.7, 0.7]) m.box(sx, sz + k, y0 - 0.1, s.hx, s.hz, 0.06, 0.06, 1.3, POST, POST);
+      for (const k of [-0.7, 0.7]) m.box(sx, sz + k, y0 - 0.1, s.hx, s.hz, 0.08, 0.08, 1.1, POST, POST);
     });
     withMat("painted", () => m.box(sx, sz, y0 + 0.55, s.hx, s.hz, 0.04, 0.8, 0.5, SIGN_GREEN, SIGN_GREEN));
     // A pale cap along the board's top (its own height, over the posts' tops, proud of the board by 1.5 cm).
-    withMat("painted", () => m.box(sx, sz, y0 + 1.05, s.hx, s.hz, 0.055, 0.82, 0.05, [0.8, 0.8, 0.76], [0.8, 0.8, 0.76]));
+    withMat("painted", () => m.box(sx, sz, y0 + 1.05, s.hx, s.hz, 0.12, 0.86, 0.05, [0.8, 0.8, 0.76], [0.8, 0.8, 0.76]));
     // The picnic tables.
     park.tables.forEach((t, ti) => {
       const x = A.x + t.x;
