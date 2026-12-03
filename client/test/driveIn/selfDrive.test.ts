@@ -412,6 +412,12 @@ describe("the hand-over", () => {
         expect(overOn(at(0.3), (i) => at(Math.min(0.6, 0.3 + i / 200)))).toBe(0);
       });
 
+      it(`judges a push from where the thumb eased to, and no wavering about where it was: ${axis}, ${way}`, () => {
+        expect(overOn(at(0.7), (i) => at(i >= 30 && i < 60 ? 0.3 : 0.7))).toBe(60);
+        // Between 0.35 and 0.6, from 0.5, for the whole carry.
+        expect(overOn(at(0.5), (i) => at(0.475 + 0.125 * Math.sin(i / 9)))).toBe(0);
+      });
+
       it(`counts a push to the stop where there is no 0.4 left, but not a thumb or a key already there: ${axis}, ${way}`, () => {
         expect(overOn(at(0.7), (i) => at(i < 60 ? 0.7 : 1))).toBe(60);
         expect(overOn(at(0.7), (i) => at(i < 60 ? 0.7 : 0.9))).toBe(0);

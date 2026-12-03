@@ -40,7 +40,7 @@ export const PRESS_FROM = 0.25;
 export const PRESS_BESIDE = 0.5;
 
 /**
- * A stick held from before the hand-over is the player's once it is pushed this much further the same way than it was then: a thumb resting
+ * A stick held from before the hand-over is the player's once it is pushed this much further the same way than the least it has been since: a thumb resting
  * off its centre is no reason to keep the wheel from a player who pushes. Where that would be past the stop, the stop (`STOP_FROM`) is enough,
  * unless it was all but there already (`NEAR_STOP`), as a held key is: that one has to be let go.
  */
@@ -83,9 +83,10 @@ function heldAt(v: number): number {
   return Math.abs(v) > REST_WITHIN ? v : 0;
 }
 
-/** What is left of a hold from before the hand-over: 0 once the control is at rest or has gone the other way. */
+/** What is left of a hold from before the hand-over: the least it has been since, so that a push is judged from where a thumb eased to, and 0 once the control is at rest or has gone the other way. */
 function stillHeld(held: number, v: number): number {
-  return held * heldAt(v) > 0 ? held : 0;
+  if (held * heldAt(v) <= 0) return 0;
+  return Math.abs(v) < Math.abs(held) ? v : held;
 }
 
 /** Whether a throttle or a turn at `v` is the player's, with `held` left of its hold from before the hand-over, and of the other one's `beside`. */
