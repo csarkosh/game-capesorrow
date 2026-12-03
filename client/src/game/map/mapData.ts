@@ -272,6 +272,9 @@ function cutAtZ(s: Seg, lo: number, hi: number): { seg: Seg; inside: boolean }[]
 /** The landmarks the zoomed large map names beside their buildings. */
 const NAMED_ROLES: readonly string[] = ["depot", "port terminal", "mill"];
 
+/** The stations' intervals one piece of the water's polygon holds. */
+const WATER_RUN = 8;
+
 /** The ramps beyond the water's edge at each end of a trestle, metres. */
 const TRESTLE_ENDS = 4;
 
@@ -356,7 +359,7 @@ function buildMapData(seed: number): MapData {
     }
   }
 
-  // The estuary's water: between the waterlines from the beach to the last station, as quadrilaterals between stations (a feature in each cell it touches, drawn before the made ground over it).
+  // The estuary's water: between the waterlines from the beach to the last station, in polygons of a few stations' run (a feature in each cell it touches, drawn before the made ground over it).
   let channel: Channel | null = null;
   if (est !== undefined) {
     const xs: number[] = [];
@@ -375,7 +378,14 @@ function buildMapData(seed: number): MapData {
       zS.push(az + (est.waterS[i] as number));
     }
     channel = { x: xs, zN, zS };
-    for (let i = 1; i < xs.length; i++) grid.poly("water", [xs[i - 1] as number, zN[i - 1] as number, xs[i] as number, zN[i] as number, xs[i] as number, zS[i] as number, xs[i - 1] as number, zS[i - 1] as number]);
+    // In pieces of up to eight intervals (a polygon along one waterline and back along the other: 16 segments for 8 stations, where quadrilaterals would be 32).
+    for (let i0 = 0; i0 < xs.length - 1; i0 += WATER_RUN) {
+      const i1 = Math.min(xs.length - 1, i0 + WATER_RUN);
+      const piece: Poly = [];
+      for (let i = i0; i <= i1; i++) piece.push(xs[i] as number, zN[i] as number);
+      for (let i = i1; i >= i0; i--) piece.push(xs[i] as number, zS[i] as number);
+      grid.poly("water", piece);
+    }
   }
   // The road inland of a river's estuary, carried on up the valley past the plan's last point by the engine's own line for it, as the highway is.
   if (est !== undefined) {
@@ -402,9 +412,14 @@ function buildMapData(seed: number): MapData {
     const axis = az + est.axisZ;
     let lo = Infinity;
     let hi = -Infinity;
-    for (let z = axis - 200; z <= axis + 200; z += 2) if (onWater(channel, railCenterX(seed, z), z)) {
-      lo = Math.min(lo, z);
-      hi = Math.max(hi, z);
+    // (Seaward of the narrows the channel kept clear through the beach widens, which is room kept and no water: the line is held to the narrows' own width there.)
+    for (let z = axis - 200; z <= axis + 200; z += 2) {
+      const x = railCenterX(seed, z);
+      const wet = x < ax + est.x0 ? Math.abs(z - axis) < est.bridge.waterHalf && onWater(channel, x, z) : onWater(channel, x, z);
+      if (wet) {
+        lo = Math.min(lo, z);
+        hi = Math.max(hi, z);
+      }
     }
     if (hi > lo) trestles.push({ a: lo - TRESTLE_ENDS, b: hi + TRESTLE_ENDS });
   }

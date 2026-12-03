@@ -95,6 +95,14 @@ const BEFORE: Record<string, { ops: number; segments: number }> = {
   "corner at the terminal gate with a route": { ops: 55, segments: 1067 },
 };
 const PIN: Record<string, { ops: number; segments: number }> = {
+  "corner at the office": { ops: 110, segments: 3634 },
+  "corner at the quay": { ops: 82, segments: 3056 },
+  "corner at the bridge": { ops: 70, segments: 1432 },
+  "corner at the terminal gate": { ops: 55, segments: 1029 },
+  "watch at the office": { ops: 57, segments: 2175 },
+  "watch at the quay": { ops: 50, segments: 1836 },
+  "watch at the bridge": { ops: 57, segments: 970 },
+  "watch at the terminal gate": { ops: 59, segments: 1101 },
 };
 
 describe("what the corner view draws for the played town", () => {

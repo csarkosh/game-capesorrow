@@ -23,6 +23,7 @@ import { landOf } from "../sim/town/land.js";
 import { BOAT_FILL, DISTRICT_FILL, JUNCTION_FILL, LAND_SHADE, STREET_STROKE, UNIT_STROKE, buildingFill, planSvg, sheetCaption } from "./svg.js";
 import { hasPavement } from "../sim/town/junctions.js";
 import { estuaryZones } from "../sim/town/port/estuary/zones.js";
+import { estuaryEnd } from "../sim/town/shore.js";
 
 const STYLE = `
   body { font-family: ui-monospace, monospace; }
@@ -229,7 +230,11 @@ function legend(): HTMLElement {
   for (const s of Object.keys(STREET_STROKE) as (keyof typeof STREET_STROKE)[]) swatch(STREET_STROKE[s], `${s} (street)`);
   swatch("#ff8c2a", "the seam street");
   swatch("#3a3a30", "made ground (fill)");
-  swatch("#e8e0c8", "the quay");
+  swatch("#e8e0c8", "a quay (the downtown's, and the terminal's berth)");
+  swatch("#0c1822", "an estuary's water: the channel through the beach, the narrows, the harbour and its taper to the head of tide (the waterline #5fa8c8)");
+  swatch("#f4f0e0", "the highway's bridge (a dark casing, a pier mark at each end of the span)");
+  swatch("#a8743a", "a trestle of the main line over the water, with the swing span a dark box at the channel's axis");
+  swatch("#e89040", "the road inland, up the valley");
   swatch("#a88a5a", "floats (gangways paler)");
   for (const [k, c] of Object.entries(BOAT_FILL)) swatch(c, `boat: ${k}`);
   swatch("#7a7066", "derelict boat (a sunk one is black)");
@@ -329,7 +334,8 @@ function showTown(root: HTMLElement, seed: number, opts: { lots: boolean; labels
     ["the bay", `the climb ends ${Math.round(bayOf(seed).end)} m inland, over ${Math.round(2 * bayOf(seed).half)} m of coast centred ${Math.round(bayOf(seed).centre)} m ${bayOf(seed).centre >= 0 ? "north" : "south"} of the cove; ${landOf(site).hectares.toFixed(1)} ha buildable`],
     ["blocks", `${plan.counts.blocks} (the old plat ${plan.plats[0]!.columns} x ${plan.plats[0]!.rows}; the history's budget ${blockBudget(h)}), ${plan.woods.length} places left as woods`],
     ["stairs", String(plan.streets.filter((st) => st.kind === "stair").length)],
-    ["railroad", `${plan.rail.crossings.length} crossings of the main line; ${plan.rail.spurs.length === 0 ? "no spur" : `a spur of ${plan.rail.spurs[0]!.points.length} points, least radius ${Math.round(plan.rail.spurs[0]!.radius)} m`}`],
+    ...(site.estuary === undefined ? [] : [["estuary", `water from the narrows to the head of tide ${Math.round(estuaryEnd(site.estuary) - site.estuary.x0)} m up; the highway's bridge ${Math.round(site.estuary.bridge.zB - site.estuary.bridge.zA)} m with its water ${Math.round(site.estuary.bridge.waterHalf * 2)} m wide; ${plan.quays.length} quays; the road inland leaves the highway at the bridge's ${site.estuary.road.side === -1 ? "south" : "north"} end`] as [string, string]]),
+    ["railroad", `${plan.rail.crossings.length} crossings of the line; ${plan.rail.spurs.length === 0 ? "no spur" : `a spur of ${plan.rail.spurs[0]!.points.length} points, least radius ${Math.round(plan.rail.spurs[0]!.radius)} m`}`],
     ["outlying", `${plan.counts.outskirts} buildings past the last blocks`],
     ["lots", String(plan.counts.lots)],
     ["buildings", `${plan.counts.buildings}: ${plan.counts.open} open, ${plan.counts.vacant} vacant, ${plan.counts.ruin} ruin`],
