@@ -8,14 +8,16 @@ import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { RURAL_HALF } from "../../src/game/town/highwayLook.js";
-import { DRIVE_LEAD_M, DRIVE_SPEED, driveRun, driveStart, findRun, runCar, type DriveRun } from "../../src/sim/car/driveRun.js";
+import { clearAt, DRIVE_CLEAR_PAST_M, DRIVE_LEAD_M, DRIVE_LEAST_SPEED, DRIVE_SPEED, driveRun, driveStart, findRun, runCar, type DriveRun } from "../../src/sim/car/driveRun.js";
 import { surfaceAt } from "../../src/sim/car/surface.js";
 import { PAVED } from "../../src/sim/car/types.js";
-import { carPropSolids } from "../../src/sim/town/propSolid.js";
+import { standingVehicles } from "../../src/sim/town/parked.js";
+import { carPropSolids, propSolids } from "../../src/sim/town/propSolid.js";
 import { planFor } from "../../src/sim/town/planFor.js";
 import { railCenterX, RAIL_BED_HALF } from "../../src/sim/town/rail.js";
 import { crossingsFor } from "../../src/sim/town/railCrossings.js";
 import { railSpansIn } from "../../src/sim/town/railSpans.js";
+import { spurOf } from "../../src/sim/town/railSpur.js";
 import { roadCentreX } from "../../src/sim/town/roadCentre.js";
 import { knockablesFor } from "../../src/sim/town/knockables.js";
 import { siteFor } from "../../src/sim/town/siteFor.js";
@@ -104,6 +106,43 @@ function clearOf(seed: number, run: DriveRun): string[] {
   return out;
 }
 
+/** A run that must be there. */
+function runOf(run: DriveRun | null): DriveRun {
+  if (run === null) throw new Error("the world has no run");
+  return run;
+}
+
+/** Everything that makes a place not clear, worked out apart from `clearAt` from the game's own lists: a test takes a place where one reason stands alone. */
+function reasonsAt(seed: number, x: number, z: number): string[] {
+  const out: string[] = [];
+  if (surfaceAt(seed, x, z) !== PAVED) out.push("off the paving");
+  const solids = townSolids(seed);
+  for (let i = 0; i < solids.ids.length; i++) if (rectDistance(solids.rects, i * STRIDE, x, z) < CLEAR) { out.push("building"); break; }
+  const props = propSolids(seed).rects;
+  for (let o = 0; o < props.length; o += STRIDE) if (rectDistance(props, o, x, z) < CLEAR) { out.push("prop"); break; }
+  if (knockablesFor(seed).list.some((k) => Math.sqrt((k.x - x) ** 2 + (k.z - z) ** 2) <= CLEAR + k.r)) out.push("knockable");
+  if (crossingsFor(planFor(seed), seed, siteFor(seed).anchor).some((c) => Math.sqrt((c.x - x) ** 2 + (c.z - z) ** 2) <= CLEAR + c.width / 2)) out.push("crossing");
+  return out;
+}
+
+/** The first place of those offered over the named seeds where `reason` is the only one, or null. */
+function onlyPlace(reason: string, places: (seed: number) => Iterable<readonly [number, number]>): { seed: number; x: number; z: number } | null {
+  for (const seed of HEAVY_SEEDS) for (const [x, z] of places(seed)) if (reasonsAt(seed, x, z).join() === reason) return { seed, x, z };
+  return null;
+}
+
+/** The places 1 m off the four sides of each rectangle. */
+function* besideRects(r: Float64Array, n: number): Iterable<readonly [number, number]> {
+  for (let i = 0; i < n; i++) {
+    const o = i * STRIDE;
+    const [cx, cz, ux, uz, hu, hv] = [r[o], r[o + 1], r[o + 2], r[o + 3], r[o + 4], r[o + 5]] as [number, number, number, number, number, number];
+    for (const g of [1, -1]) {
+      yield [cx + g * ux * (hu + 1), cz + g * uz * (hu + 1)];
+      yield [cx + g * uz * (hv + 1), cz - g * ux * (hv + 1)];
+    }
+  }
+}
+
 /** The run's numbers as a digest: equal on every machine and every process. */
 function digest(run: DriveRun): string {
   return createHash("sha256").update(JSON.stringify(run)).digest("hex").slice(0, 16);
@@ -124,48 +163,131 @@ const PINNED: Readonly<Record<number, string>> = {
 describe("a run with something standing on the lane", () => {
   const seed = 1;
   /** A clear road but for the stretch from `from` to `to` metres south of the hand-over (negative: north of it). */
-  const blocked = (from: number, to: number) => (_seed: number, z: number): boolean => {
-    const south = driveRun(seed, SECONDS).handoverZ - z;
+  const blocked = (from: number, to: number) => (_seed: number, _x: number, z: number): boolean => {
+    const south = runOf(driveRun(seed, SECONDS)).handoverZ - z;
     return south < from || south > to;
   };
 
   it("starts at the nearest clear place north of it", () => {
-    const run = findRun(seed, SECONDS, blocked(500, 520));
+    const run = runOf(findRun(seed, SECONDS, blocked(600, 620)));
     const south = run.handoverZ - run.z;
-    expect(south).toBeLessThan(500);
-    expect(south).toBeGreaterThanOrEqual(499);
+    expect(south).toBeLessThan(600);
+    expect(south).toBeGreaterThanOrEqual(599);
     expect(run.x).toBeCloseTo(laneX(seed, run.z), 6);
   }, timeLimit(120_000));
 
   it("goes slower, so that the scene keeps its length", () => {
-    const run = findRun(seed, SECONDS, blocked(500, 520));
+    const run = runOf(findRun(seed, SECONDS, blocked(600, 620)));
     expect(run.speed).toBeLessThan(DRIVE_SPEED);
     expect(run.length).toBe(run.speed * SECONDS);
-    // The lane's own length over those 500 m of z or so: never less than the z, and a few percent more at the most where it bends.
+    // The lane's own length over those 600 m of z or so: never less than the z, and a few percent more at the most where it bends.
     expect(run.length).toBeGreaterThanOrEqual(run.handoverZ - run.z);
     expect(run.length).toBeLessThan((run.handoverZ - run.z) * 1.1);
   }, timeLimit(120_000));
 
   it("hands over where it would have", () => {
-    const run = findRun(seed, SECONDS, blocked(500, 520));
-    expect(run.handoverZ).toBe(driveRun(seed, SECONDS).handoverZ);
-    expect(run.townZ).toBe(driveRun(seed, SECONDS).townZ);
+    const run = runOf(findRun(seed, SECONDS, blocked(600, 620)));
+    expect(run.handoverZ).toBe(runOf(driveRun(seed, SECONDS)).handoverZ);
+    expect(run.townZ).toBe(runOf(driveRun(seed, SECONDS)).townZ);
   }, timeLimit(120_000));
 
-  it("throws where nothing is clear, or the lead is not", () => {
-    expect(() => findRun(seed, SECONDS, () => false)).toThrow("between the hand-over and the town");
-    expect(() => findRun(seed, SECONDS, blocked(-200, -190))).toThrow("between the hand-over and the town");
+  it("is null where nothing is clear", () => {
+    expect(findRun(seed, SECONDS, () => false)).toBeNull();
   }, timeLimit(120_000));
 
-  it("throws where the lane is blocked straight south of the hand-over", () => {
-    expect(() => findRun(seed, SECONDS, blocked(0.5, 5000))).toThrow("not clear south of the hand-over");
+  it("is null where the lane is blocked just south of the hand-over, at once or after a metre or two", () => {
+    expect(findRun(seed, SECONDS, blocked(0.5, 5000))).toBeNull();
+    expect(findRun(seed, SECONDS, blocked(2.5, 4))).toBeNull();
+  }, timeLimit(120_000));
+
+  it("is null where something stands at the hand-over or within the metres past it that must be clear, and not where it stands beyond them", () => {
+    expect(findRun(seed, SECONDS, blocked(-0.5, 0.5))).toBeNull();
+    expect(findRun(seed, SECONDS, blocked(-100, -90))).toBeNull();
+    expect(findRun(seed, SECONDS, blocked(-DRIVE_CLEAR_PAST_M - 0.5, -DRIVE_CLEAR_PAST_M + 0.5))).toBeNull();
+    expect(findRun(seed, SECONDS, blocked(-DRIVE_LEAD_M, -DRIVE_CLEAR_PAST_M - 0.5))).toEqual(driveRun(seed, SECONDS));
+  }, timeLimit(120_000));
+
+  it("is a run at exactly the least speed, and null under it", () => {
+    // For a block k metres south, the seconds that make its length's speed the least: some k gives it to the bit.
+    let at: { k: number; seconds: number } | null = null;
+    for (let k = 400; k < 520 && at === null; k++) {
+      const seconds = runOf(findRun(seed, 25, blocked(k + 0.5, 5000))).length / DRIVE_LEAST_SPEED;
+      if (findRun(seed, seconds, blocked(k + 0.5, 5000))?.speed === DRIVE_LEAST_SPEED) at = { k, seconds };
+    }
+    expect(at).not.toBeNull();
+    expect(findRun(seed, at!.seconds * 1.0001, blocked(at!.k + 0.5, 5000))).toBeNull();
+    expect(findRun(seed, at!.seconds * 0.9999, blocked(at!.k + 0.5, 5000))).not.toBeNull();
+  }, timeLimit(120_000));
+
+  it("holds exactly the drive's speed on a full run, whatever the seconds", () => {
+    // The seconds (30 to 50, in hundredths) where the length divided back by them is not 22 to the bit.
+    const rounded: number[] = [];
+    for (let i = 3000; i < 5000; i++) if ((DRIVE_SPEED * (i / 100)) / (i / 100) !== DRIVE_SPEED) rounded.push(i / 100);
+    expect(rounded.length).toBe(83);
+    expect(rounded[0]).toBe(30.03);
+    for (const seconds of rounded) {
+      const run = runOf(findRun(seed, seconds, () => true));
+      expect(run.speed).toBe(DRIVE_SPEED);
+      expect(run.length).toBe(DRIVE_SPEED * seconds);
+    }
+  }, timeLimit(120_000));
+
+  it("gives no car and no start where the world has no run", () => {
+    // A scene of no length has no run in any world.
+    expect(driveRun(seed, 0)).toBeNull();
+    expect(runCar(seed, 0)).toBeNull();
+    expect(driveStart(seed, 0)).toBeNull();
+  }, timeLimit(120_000));
+});
+
+describe("whether a place is clear", () => {
+  it("is clear on an empty piece of the lane", () => {
+    for (const seed of HEAVY_SEEDS) {
+      const run = runOf(driveRun(seed, SECONDS));
+      for (const d of [0, 200, 500]) {
+        expect(reasonsAt(seed, laneX(seed, run.z + d), run.z + d)).toEqual([]);
+        expect(clearAt(seed, laneX(seed, run.z + d), run.z + d)).toBe(true);
+      }
+    }
+  }, timeLimit(120_000));
+
+  const cases: readonly (readonly [string, string, (seed: number) => Iterable<readonly [number, number]>])[] = [
+    ["a building's wall", "building", (seed) => besideRects(townSolids(seed).rects, townSolids(seed).ids.length)],
+    ["a parked vehicle", "prop", (seed) => {
+      const { anchor } = siteFor(seed);
+      const v = standingVehicles(seed);
+      return besideRects(Float64Array.from(v.flatMap((q) => [anchor.x + q.x, anchor.z + q.z, q.hx, q.hz, q.length / 2, q.width / 2])), v.length);
+    }],
+    ["a knockable", "knockable", (seed) => knockablesFor(seed).list.flatMap((k) => [[k.x + 1, k.z], [k.x - 1, k.z], [k.x, k.z + 1], [k.x, k.z - 1]] as const)],
+    ["a railroad crossing", "crossing", (seed) => crossingsFor(planFor(seed), seed, siteFor(seed).anchor).map((c) => [c.x, c.z] as const)],
+    ["a place off the paving", "off the paving", (seed) => [0, 200, 500].map((d) => [laneX(seed, runOf(driveRun(seed, SECONDS)).z + d) + 8, runOf(driveRun(seed, SECONDS)).z + d] as const)],
+  ];
+  for (const [name, reason, places] of cases) {
+    it(`is not clear at ${name}, with nothing else against the place`, () => {
+      const at = onlyPlace(reason, places);
+      expect(at).not.toBeNull();
+      expect(clearAt(at!.seed, at!.x, at!.z)).toBe(false);
+    }, timeLimit(120_000));
+  }
+
+  it("is not clear on a trestle of the town's spur: no trestle's deck is paving", () => {
+    let points = 0;
+    for (const seed of HEAVY_SEEDS) {
+      const track = spurOf(seed);
+      if (track === null) continue;
+      for (const t of track.trestles) for (const p of track.points.slice(t.from, t.to + 1)) {
+        points++;
+        expect(clearAt(seed, p.x, p.z), `seed ${seed} at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`).toBe(false);
+      }
+    }
+    expect(points).toBeGreaterThan(0);
   }, timeLimit(120_000));
 });
 
 describe("the run up the highway", () => {
   for (const seed of HEAVY_SEEDS) {
     it(`seed ${seed}: heads north on clear paving and hands over ${DRIVE_LEAD_M} m before the town`, () => {
-      const run = driveRun(seed, SECONDS);
+      const run = runOf(driveRun(seed, SECONDS));
       expect(run.hz).toBeGreaterThan(0.95);
       expect(headingAgainstLane(seed, run)).toBeGreaterThan(0.9999);
       expect(run.speed).toBeGreaterThan(0);
@@ -176,7 +298,7 @@ describe("the run up the highway", () => {
       expect(clearOf(seed, run)).toEqual([]);
       expect(driveRun(seed, SECONDS)).toBe(driveRun(seed, SECONDS));
       expect(digest(run)).toBe(PINNED[seed]);
-      const car = runCar(seed, SECONDS);
+      const car = runCar(seed, SECONDS)!;
       expect(car.speed).toBe(0);
       expect(car.seats).toEqual([0, 0, 0, 0]);
     }, timeLimit(120_000));
@@ -184,13 +306,13 @@ describe("the run up the highway", () => {
 
   it("takes the town's southern edge as the least z of the plan's blocks in the world, and the start in the lane", () => {
     for (const seed of HEAVY_SEEDS) {
-      const run = driveRun(seed, SECONDS);
+      const run = runOf(driveRun(seed, SECONDS));
       const { anchor } = siteFor(seed);
       let least = Infinity;
       for (const b of planFor(seed).blocks) for (const p of b.polygon) least = Math.min(least, anchor.z + p.z);
       expect(run.townZ).toBe(least);
       expect(run.x).toBeCloseTo(laneX(seed, run.z), 6);
-      const car = runCar(seed, SECONDS);
+      const car = runCar(seed, SECONDS)!;
       expect([car.id, car.x, car.z, car.hx, car.hz]).toEqual([1, run.x, run.z, run.hx, run.hz]);
       const start = driveStart(seed, SECONDS);
       expect(start).toEqual({ x: run.x, z: run.z, yaw: 0 });
@@ -198,6 +320,6 @@ describe("the run up the highway", () => {
   }, timeLimit(120_000));
 
   it("drives the full 37 s at 22 m/s on every seed the tests name: no run had to be shortened", () => {
-    expect(HEAVY_SEEDS.filter((seed) => driveRun(seed, SECONDS).speed < DRIVE_SPEED)).toEqual([]);
+    expect(HEAVY_SEEDS.filter((seed) => runOf(driveRun(seed, SECONDS)).speed < DRIVE_SPEED)).toEqual([]);
   }, timeLimit(120_000));
 });
