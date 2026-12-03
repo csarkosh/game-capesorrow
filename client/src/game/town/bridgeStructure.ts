@@ -19,6 +19,7 @@ import {
   BASCULE_HALF, BRIDGE_HALF, BRIDGE_PARAPET, PIER_ACROSS, PIER_ALONG, PYLON_HALF, bascule, bridgePiers, pylonBoxes, type Bridge, type Pier,
 } from "../../sim/town/bridgeDeck.js";
 import { hueOf } from "../../sim/town/port/estuary/jetties.js";
+import { RIB_IN, archAt, ribBounds } from "./archRule.js";
 import { LAMP_COLOUR, LENS_GLOW, lampCode } from "./props/lamps.js";
 import { withMat } from "./materials.js";
 import { MeshBuilder, scaled, type Rgb, type Vec3 } from "./meshBuilder.js";
@@ -79,16 +80,18 @@ export const STRUCT = {
   CUTWATER_TOP: 2.4,
   /** The pylon: its tiers' half sides and tops over the paving, the red lantern's height. */
   PYLON_TIERS: [[1.3, 2.4], [1.1, 6.5], [0.9, 9.5], [0.65, 11.2]] as readonly (readonly [number, number])[],
-  /** The operator's house: its half width across and along, height, the outrigger tower's offset, the lantern's. */
-  HOUSE_ACROSS: 1.7,
-  HOUSE_ALONG: 1.5,
-  HOUSE_HEIGHT: 2.5,
-  HOUSE_OFF: 9.3,
+  /** The pier houses (four: one each side of each bascule pier): the half width across and along, the walls' height, the outrigger tower's offset from the centre line (outside the arches' ribs, which stand at 6.9 to 7.6 m). */
+  HOUSE_ACROSS: 1.5,
+  HOUSE_ALONG: 1.4,
+  HOUSE_HEIGHT: 2.6,
+  HOUSE_OFF: 10.2,
+  /** A lamp on an arch's rib needs the rib to reach to within this far under the arm. */
+  BRACKET_DROP: 1.2,
 } as const;
 
-const CONCRETE: Rgb = [0.5, 0.49, 0.46];
+export const CONCRETE: Rgb = [0.5, 0.49, 0.46];
 const CONCRETE_DARK: Rgb = [0.36, 0.36, 0.34];
-const CONCRETE_UNDER: Rgb = [0.3, 0.3, 0.29];
+export const CONCRETE_UNDER: Rgb = [0.3, 0.3, 0.29];
 const STEEL_PAINT: Rgb = [0.2, 0.3, 0.27];
 const STEEL_DARK: Rgb = scaled(STEEL_PAINT, 0.6);
 const POLE: Rgb = [0.14, 0.15, 0.16];
@@ -108,10 +111,10 @@ export type StructEnv = {
 };
 
 /** A point of the structure in the deck's frame: `o` across from the centre line, `y` over the grade line, at `z` along. */
-const at = (b: Bridge, z: number, o: number, y: number): Vec3 => [b.centreX(z) + o, b.gradeAt(z) + y, z];
+export const at = (b: Bridge, z: number, o: number, y: number): Vec3 => [b.centreX(z) + o, b.gradeAt(z) + y, z];
 
 /** The z stations from `z0` to `z1`, `step` apart or a little less (the ends exact). */
-function stations(z0: number, z1: number, step: number): number[] {
+export function stations(z0: number, z1: number, step: number): number[] {
   const n = Math.max(1, Math.ceil((z1 - z0) / step));
   const out: number[] = [];
   for (let i = 0; i <= n; i++) out.push(i === n ? z1 : z0 + ((z1 - z0) * i) / n);
@@ -151,7 +154,7 @@ function beamEnd(m: MeshBuilder, b: Bridge, z: number, o0: number, o1: number, t
 }
 
 /** A column standing on the deck's frame: from `z0` to `z1` along, `o0` to `o1` across (offsets in x from the centre line, so that its faces stand where the simulation measures the parapet), `y0` to `y1` over the paving; every face but the bottom, and the top where `top` is a colour. */
-function column(m: MeshBuilder, b: Bridge, z0: number, z1: number, o0: number, o1: number, y0: number, y1: number, side: Rgb, top: Rgb | null): void {
+export function column(m: MeshBuilder, b: Bridge, z0: number, z1: number, o0: number, o1: number, y0: number, y1: number, side: Rgb, top: Rgb | null): void {
   m.poly([at(b, z0, o0, y0), at(b, z0, o1, y0), at(b, z0, o1, y1), at(b, z0, o0, y1)], [0, 0, -1], side);
   m.poly([at(b, z1, o0, y0), at(b, z1, o0, y1), at(b, z1, o1, y1), at(b, z1, o1, y0)], [0, 0, 1], side);
   m.poly([at(b, z0, o0, y0), at(b, z0, o0, y1), at(b, z1, o0, y1), at(b, z1, o0, y0)], [-1, 0, 0], side);
@@ -349,13 +352,40 @@ export function postsOf(b: Bridge): readonly Post[] {
 export function postStations(b: Bridge): readonly number[] {
   return postsOf(b).map((p) => p.z);
 }
+/** The posts with whether each is a pilaster (every `PILASTER_EVERY`th, and the ends of each run), as `parapets` draws them. */
+export function postDetail(b: Bridge): readonly { readonly z: number; readonly run: number; readonly pilaster: boolean }[] {
+  const posts = postsOf(b);
+  return posts.map((p, k) => {
+    const first = k === 0 || (posts[k - 1] as Post).run !== p.run;
+    const last = k === posts.length - 1 || (posts[k + 1] as Post).run !== p.run;
+    return { z: p.z, run: p.run, pilaster: k % STRUCT.PILASTER_EVERY === 0 || first || last };
+  });
+}
 
-/** The lamp standards: where each stands (post index), the side and the z, in the world's frame of the deck. */
-export type LampStand = { readonly z: number; readonly side: -1 | 1; readonly index: number };
+/**
+ * The lamp standards: where each stands (the post's z, a pilaster's, as ever), the side, and how it is carried. Beside an arch a pole on the pilaster would stand inside the rib, so the lamp keeps its station and its height and is carried by the arch:
+ * `pole` (no arch there: a pole on its pilaster), `hanger` (the rib's underside is over the arm: the arm comes from the hanger at that post), `rib` (the rib reaches the arm's height: a bracket from the rib's inner face) or `top` (the rib stands under
+ * the arm: a pole from the rib's top).
+ */
+export type LampMount = "pole" | "hanger" | "rib" | "top";
+export type LampStand = { readonly z: number; readonly side: -1 | 1; readonly index: number; readonly mount: LampMount };
+const STANDS = new WeakMap<Bridge, readonly LampStand[]>();
+/** The height of a lamp's arm over the paving where it ends over the sidewalk (the lens hangs under its end). */
+export const ARM_Y = STRUCT.POLE_HEIGHT + 0.42;
+export function mountAt(b: Bridge, z: number): LampMount {
+  const a = archAt(b, z, 0.45);
+  if (a === null) return "pole";
+  const rb = ribBounds(a, z);
+  if (rb.lo >= ARM_Y + 0.3) return "hanger";
+  return rb.hi >= ARM_Y - STRUCT.BRACKET_DROP ? "rib" : "top";
+}
 export function lampStands(b: Bridge): readonly LampStand[] {
+  const hit = STANDS.get(b);
+  if (hit !== undefined) return hit;
   const out: LampStand[] = [];
   const zs = postStations(b);
-  for (let k = STRUCT.LAMP_FIRST; k < zs.length - 1; k += STRUCT.LAMP_EVERY) for (const side of [-1, 1] as const) out.push({ z: zs[k] as number, side, index: out.length });
+  for (let k = STRUCT.LAMP_FIRST; k < zs.length - 1; k += STRUCT.LAMP_EVERY) for (const side of [-1, 1] as const) out.push({ z: zs[k] as number, side, index: out.length, mount: mountAt(b, zs[k] as number) });
+  STANDS.set(b, out);
   return out;
 }
 
@@ -489,11 +519,22 @@ export function* lampStandards(env: StructEnv): Slices<void> {
     const o = s.side * (BRIDGE_PARAPET + 0.2);
     const y0 = b.gradeAt(s.z);
     const baseTop = STRUCT.PILASTER_HEIGHT + 0.1;
-    withMat("steel", () => m.prism([x + o, y0 + baseTop, s.z], [x + o, y0 + STRUCT.POLE_HEIGHT, s.z], R, lod === 0 ? 6 : 4, POLE, POLE));
-    const arm0: Vec3 = [x + o, y0 + STRUCT.POLE_HEIGHT - 0.05, s.z];
     const o1 = o - s.side * STRUCT.ARM_REACH;
     const arm1: Vec3 = [x + o1, y0 + STRUCT.POLE_HEIGHT + 0.42, s.z];
-    withMat("steel", () => m.prism(arm0, arm1, R * 0.7, 4, POLE, POLE));
+    const arch = s.mount === "pole" ? null : (archAt(b, s.z) as NonNullable<ReturnType<typeof archAt>>);
+    const rb = arch === null ? null : ribBounds(arch, s.z);
+    if (s.mount === "rib") {
+      // The arm comes from the rib's inner face at the pole's own height where the rib covers it, and from the rib's underside or top where it does not.
+      const r = rb as NonNullable<typeof rb>;
+      const yAtt = Math.min(Math.max(ARM_Y - 0.3, r.lo + 0.2), r.hi - 0.2);
+      withMat("steel", () => m.prism([x + s.side * (RIB_IN + 0.1), y0 + yAtt, s.z], arm1, R * 0.9, 4, POLE, POLE));
+    } else {
+      // A pole on its pilaster, or from the rib's top (`top`), or none (`hanger`: the arm comes from the hanger over the post).
+      if (s.mount === "pole") withMat("steel", () => m.prism([x + o, y0 + baseTop, s.z], [x + o, y0 + STRUCT.POLE_HEIGHT, s.z], R, lod === 0 ? 6 : 4, POLE, POLE));
+      else if (s.mount === "top") withMat("steel", () => m.prism([x + o, y0 + (rb as NonNullable<typeof rb>).hi - 0.25, s.z], [x + o, y0 + STRUCT.POLE_HEIGHT, s.z], R, lod === 0 ? 6 : 4, POLE, POLE));
+      const arm0: Vec3 = [x + o, y0 + STRUCT.POLE_HEIGHT - 0.05, s.z];
+      withMat("steel", () => m.prism(arm0, arm1, R * 0.7, 4, POLE, POLE));
+    }
     // The head: a housing and under it the lens (a glow in the colour of sodium).
     const hx = x + o1 - s.side * STRUCT.HEAD_LENGTH / 2 + s.side * 0.2;
     const hy = y0 + STRUCT.POLE_HEIGHT + 0.42;
@@ -562,46 +603,81 @@ export function pylonLens(b: Bridge, index: number): { x: number; y: number; z: 
   return { x: p.x, y: b.gradeAt(p.z) + (STRUCT.PYLON_TIERS[STRUCT.PYLON_TIERS.length - 1] as readonly [number, number])[1] + 0.62 + 0.25, z: p.z };
 }
 
-/** The operator's houses: on an outrigger tower beside each bascule pier, upstream (+x of the deck), a lantern on the roof for the channel light. */
+/** A square frustum from half side `h0` at `y0` to `h1` at `y0 + h` (axes along x and z), and over it a pyramid `tip` tall: an obelisk. */
+function obelisk(m: MeshBuilder, x: number, z: number, y0: number, h: number, h0: number, h1: number, tip: number, c: Rgb): void {
+  const y1 = y0 + h;
+  const corner = (sx: number, sz: number, hh: number, y: number): Vec3 => [x + sx * hh, y, z + sz * hh];
+  const sides: readonly (readonly [number, number, number, number])[] = [[-1, -1, 1, -1], [1, -1, 1, 1], [1, 1, -1, 1], [-1, 1, -1, -1]];
+  for (const [ax, az, bx, bz] of sides) {
+    const hint: Vec3 = [(ax + bx) / 2, 0, (az + bz) / 2];
+    m.poly([corner(ax, az, h0, y0), corner(bx, bz, h0, y0), corner(bx, bz, h1, y1), corner(ax, az, h1, y1)], hint, c);
+    m.poly([corner(ax, az, h1, y1), corner(bx, bz, h1, y1), [x, y1 + tip, z]], [hint[0], 0.6, hint[2]], scaled(c, 1.08));
+  }
+}
+
+/** Where a pier house stands: the pier's z, the side of the deck (the sign of x from the centre line) and the pier's bank (-1 the south pier, 1 the north: the channel lies the other way along z). */
+export type PierHouse = { readonly x: number; readonly z: number; readonly side: -1 | 1; readonly bank: -1 | 1 };
+export function pierHouses(b: Bridge): readonly PierHouse[] {
+  const bs = bascule(b);
+  if (bs === null) return [];
+  const out: PierHouse[] = [];
+  for (const [z, bank] of [[bs.lo, -1], [bs.hi, 1]] as const) for (const side of [-1, 1] as const) out.push({ x: b.centreX(z) + side * STRUCT.HOUSE_OFF, z, side, bank });
+  return out;
+}
+
+/**
+ * The pier houses: four, one at each corner of the bascule's two piers (outside the deck's edge and the arches' ribs, on an outrigger tower from the sea floor), each a small concrete house with a door on the wall toward the deck, a window on the wall toward
+ * the channel and one on the outer wall, a stepped top (a cornice and a smaller tier) and a short obelisk; on the east (up-harbour) houses the channel light stands on the cornice's channel-side corner, red on the south pier and green on the north (`hueOf`).
+ */
 export function* houses(env: StructEnv): Slices<void> {
   const { b, solid: m, lod, terrain } = env;
-  const bs = bascule(b);
-  if (bs === null) return;
-  for (const [z, bank] of [[bs.lo, -1], [bs.hi, 1]] as const) {
-    const x = b.centreX(z) + STRUCT.HOUSE_OFF;
+  for (const h of pierHouses(b)) {
+    const { x, z, side, bank } = h;
     const g = b.gradeAt(z);
+    const toChannel = -bank;
     let low = Infinity;
     for (const [su, sv] of [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const) low = Math.min(low, terrain(x + su * 1.4, z + sv * 1.4));
     const floor = g - 0.05;
     const foot = Math.min(low, floor - 3) - 1;
+    const HA = STRUCT.HOUSE_ACROSS;
+    const HL = STRUCT.HOUSE_ALONG;
+    const HH = STRUCT.HOUSE_HEIGHT;
     withMat("formed", () => {
       // The outrigger tower from the sea floor to the house's floor, and the floor's slab a little wider.
       m.box(x, z, foot, 1, 0, 1.3, 1.3, floor - 0.6 - foot, CONCRETE_DARK, CONCRETE_DARK, false, null);
-      m.box(x, z, floor - 0.6, 1, 0, STRUCT.HOUSE_ACROSS + 0.25, STRUCT.HOUSE_ALONG + 0.25, 0.6, CONCRETE, scaled(CONCRETE, 1.1), true, CONCRETE_UNDER);
+      m.box(x, z, floor - 0.6, 1, 0, HA + 0.25, HL + 0.25, 0.6, CONCRETE, scaled(CONCRETE, 1.1), true, CONCRETE_UNDER);
+      // The walls, the cornice, the second tier, a pedestal and the obelisk.
+      m.box(x, z, floor, 1, 0, HA, HL, HH, HOUSE_WALL, HOUSE_WALL, false, null);
+      m.box(x, z, floor + HH, 1, 0, HA + 0.2, HL + 0.2, 0.25, scaled(HOUSE_WALL, 1.05), scaled(HOUSE_WALL, 1.12), true, CONCRETE_UNDER);
+      m.box(x, z, floor + HH + 0.25, 1, 0, HA - 0.3, HL - 0.3, 0.3, scaled(HOUSE_WALL, 1.02), scaled(HOUSE_WALL, 1.1), true, null);
+      m.box(x, z, floor + HH + 0.55, 1, 0, 0.55, 0.55, 0.3, scaled(HOUSE_WALL, 1.0), scaled(HOUSE_WALL, 1.1), true, null);
+      obelisk(m, x, z, floor + HH + 0.85, lod === 0 ? 1.6 : 1.4, 0.42, 0.17, 0.35, scaled(HOUSE_WALL, 0.98));
     });
-    // The house: plastered walls with a window band and a door, a flat hipped roof with a deep eave, the lantern on it.
-    withMat("plaster", () => m.box(x, z, floor, 1, 0, STRUCT.HOUSE_ACROSS, STRUCT.HOUSE_ALONG, STRUCT.HOUSE_HEIGHT, HOUSE_WALL, HOUSE_WALL, false, null));
     if (lod === 0) {
       withMat("painted", () => {
-        // The windows: a dark band on the road side's neighbour faces (west toward the deck and east), a door on the south or north face.
-        for (const sx of [-1, 1]) {
-          m.poly([[x + sx * (STRUCT.HOUSE_ACROSS + 0.03), floor + 1.1, z - 1.0], [x + sx * (STRUCT.HOUSE_ACROSS + 0.03), floor + 1.1, z + 1.0], [x + sx * (STRUCT.HOUSE_ACROSS + 0.03), floor + 1.9, z + 1.0], [x + sx * (STRUCT.HOUSE_ACROSS + 0.03), floor + 1.9, z - 1.0]], [sx, 0, 0], [0.04, 0.06, 0.08]);
-        }
-        m.poly([[x - 0.45, floor, z + bank * (STRUCT.HOUSE_ALONG + 0.03)], [x + 0.45, floor, z + bank * (STRUCT.HOUSE_ALONG + 0.03)], [x + 0.45, floor + 1.95, z + bank * (STRUCT.HOUSE_ALONG + 0.03)], [x - 0.45, floor + 1.95, z + bank * (STRUCT.HOUSE_ALONG + 0.03)]], [0, 0, bank], [0.16, 0.09, 0.05]);
+        const out = (dx: number, dz: number): Vec3 => [dx, 0, dz];
+        // The door, on the wall toward the deck (and so toward the sidewalk), with a hood over it; the window toward the channel and one on the outer wall.
+        const xi = x - side * (HA + 0.03);
+        m.poly([[xi, floor, z - 0.5], [xi, floor, z + 0.5], [xi, floor + 2.0, z + 0.5], [xi, floor + 2.0, z - 0.5]], out(-side, 0), [0.16, 0.09, 0.05]);
+        m.box(x - side * (HA + 0.12), z, floor + 2.05, 1, 0, 0.12, 0.62, 0.1, scaled(HOUSE_WALL, 0.9), scaled(HOUSE_WALL, 1.1), true, null);
+        const zc = z + toChannel * (HL + 0.03);
+        m.poly([[x - 0.55, floor + 1.0, zc], [x + 0.55, floor + 1.0, zc], [x + 0.55, floor + 2.0, zc], [x - 0.55, floor + 2.0, zc]], out(0, toChannel), [0.04, 0.06, 0.08]);
+        const xo = x + side * (HA + 0.03);
+        m.poly([[xo, floor + 1.1, z - 0.5], [xo, floor + 1.1, z + 0.5], [xo, floor + 1.9, z + 0.5], [xo, floor + 1.9, z - 0.5]], out(side, 0), [0.04, 0.06, 0.08]);
       });
     }
-    const roofY = floor + STRUCT.HOUSE_HEIGHT;
-    withMat("painted", () => {
-      m.cylinder(x, z, roofY, Math.sqrt(2) * 2.1, 0.5, 4, HOUSE_ROOF, HOUSE_ROOF, 0.9);
-    });
-    // The channel light: red on the south pier, green on the north, by the hand rule of the jetties' lights.
-    const hue = hueOf(bank);
-    const col = hue === "red" ? RED : GREEN;
-    withMat("painted", () => {
-      m.cylinder(x, z, roofY + 0.5, 0.3, 0.12, 8, HOUSE_ROOF, HOUSE_ROOF);
-      m.withHours(channelCode(bank), () => m.withGlow(LENS_GLOW, () => m.cylinder(x, z, roofY + 0.62, 0.24, 0.5, 8, col, col)));
-      m.cylinder(x, z, roofY + 1.12, 0.32, 0.18, 8, HOUSE_ROOF, HOUSE_ROOF, 0.03);
-    });
+    // The channel light: red on the south pier, green on the north, on the east houses' cornice at the channel's corner.
+    if (side === 1) {
+      const hue = hueOf(bank);
+      const col = hue === "red" ? RED : GREEN;
+      const lz = z + toChannel * (HL - 0.2);
+      const top = floor + HH + 0.25;
+      withMat("painted", () => {
+        m.cylinder(x + 0.9, lz, top, 0.3, 0.12, 8, HOUSE_ROOF, HOUSE_ROOF);
+        m.withHours(channelCode(bank), () => m.withGlow(LENS_GLOW, () => m.cylinder(x + 0.9, lz, top + 0.12, 0.24, 0.5, 8, col, col)));
+        m.cylinder(x + 0.9, lz, top + 0.62, 0.32, 0.18, 8, HOUSE_ROOF, HOUSE_ROOF, 0.03);
+      });
+    }
     if (sliceDue()) yield;
   }
 }
@@ -613,6 +689,5 @@ export function channelLens(b: Bridge, bank: 1 | -1): { x: number; y: number; z:
   const bs = bascule(b);
   if (bs === null) return null;
   const z = bank < 0 ? bs.lo : bs.hi;
-  return { x: b.centreX(z) + STRUCT.HOUSE_OFF, y: b.gradeAt(z) - 0.05 + STRUCT.HOUSE_HEIGHT + 0.62 + 0.25, z };
+  return { x: b.centreX(z) + STRUCT.HOUSE_OFF + 0.9, y: b.gradeAt(z) - 0.05 + STRUCT.HOUSE_HEIGHT + 0.25 + 0.12 + 0.25, z: z - bank * (STRUCT.HOUSE_ALONG - 0.2) };
 }
-

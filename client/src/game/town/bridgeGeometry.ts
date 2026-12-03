@@ -12,6 +12,7 @@
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { BRIDGE_HALF, type Bridge } from "../../sim/town/bridgeDeck.js";
+import { arches } from "./bridgeArches.js";
 import { deck, houses, lampStandards, parapets, pylons, supports, type StructEnv } from "./bridgeStructure.js";
 import { RANK, type Over } from "./groundSurfaces.js";
 import { SLOT, envParts, highwayKey, layDashes, layFeatures, layRows, type HighwayEnv } from "./highwayLook.js";
@@ -110,6 +111,7 @@ export function* bridgeSlices(w: BridgeWorld, lod: BridgeLod): Slices<BridgeArra
   yield* deck(built);
   yield* supports(built);
   yield* parapets(built);
+  yield* arches(built);
   yield* lampStandards(built);
   yield* pylons(built);
   yield* houses(built);
