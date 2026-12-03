@@ -94,4 +94,13 @@ describe("the party box on the title page", () => {
     // Stacked, both begin at the same left edge.
     expect(narrow.slice(0, narrow.indexOf("\n  }\n"))).toContain("left: 0.75rem; right: auto;");
   });
+
+  it("has Invite as words alone, underlined, over the engine's own button", () => {
+    const at = LANDING_STYLE.indexOf("body .roster button.create,");
+    const invite = LANDING_STYLE.slice(at, LANDING_STYLE.indexOf("}", at));
+    expect(invite).toContain("background: none; border-color: transparent;");
+    expect(invite).toContain("text-decoration: underline;");
+    // The engine's class for it, which these rules lean on.
+    expect(readFileSync(fileURLToPath(new URL("../../../node_modules/@csarkosh/engine/src/game/roster.ts", import.meta.url)), "utf8")).toContain('invite.className = "create";');
+  });
 });

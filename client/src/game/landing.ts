@@ -106,6 +106,12 @@ export const LANDING_STYLE = `
     background-image: none; background-color: rgba(237, 228, 204, 0.12); border-color: rgba(237, 228, 204, 0.3);
   }
   body .roster button:hover:not([disabled]), body .roster button:active:not([disabled]) { background-color: rgba(237, 228, 204, 0.24); border-color: rgba(237, 228, 204, 0.58); box-shadow: none; }
+  /* Invite is words alone, underlined so it still reads as something to press; its box stays, unseen, for a finger. */
+  body .roster button.create, body .roster button.create:hover:not([disabled]), body .roster button.create:active:not([disabled]) {
+    background: none; border-color: transparent; padding-left: 0.2rem; padding-right: 0.2rem; color: rgba(237, 228, 204, 0.82);
+    text-decoration: underline; text-decoration-color: rgba(237, 228, 204, 0.35); text-underline-offset: 0.25em; text-shadow: inherit;
+  }
+  body .roster button.create:hover:not([disabled]), body .roster button.create:active:not([disabled]) { color: rgb(246, 239, 221); text-decoration-color: currentColor; }
   body .roster li { padding: 0.05rem 0.2rem; gap: 0.35rem; }
   body .roster li.self { background: rgba(237, 228, 204, 0.07); }
   body .roster .invite { margin-bottom: 0.2rem; gap: 0.25rem; }
