@@ -158,9 +158,9 @@ function fakeHost(engaged = true) {
     seed: SEED,
     canvas: { clientWidth: 1280, clientHeight: 720 },
     renderer: { setView: rec("setView"), project: () => null, cameraPosition: () => ({ x: 0, y: 1.6, z: 0 }) },
-    hud: { setPrompt: rec("setPrompt"), setMap: rec("setMap"), setLampKind: rec("setLampKind"), setSpeech: rec("setSpeech"), setHeard: rec("setHeard"), setDark: rec("setDark"), flash: rec("flash") },
+    hud: { setPrompt: rec("setPrompt"), setMap: rec("setMap"), setDrive: rec("setDrive"), setHorn: rec("setHorn"), setLampKind: rec("setLampKind"), setSpeech: rec("setSpeech"), setHeard: rec("setHeard"), setDark: rec("setDark"), flash: rec("flash") },
     input: { engaged, setSuppressed: rec("setSuppressed") },
-    ambient: { thud: rec("thud"), car: rec("car"), indoor: rec("indoor"), setHush: rec("setHush"), prepareMotif: rec("prepareMotif"), motif: rec("motif"), cutMotif: rec("cutMotif") },
+    ambient: { thud: rec("thud"), car: rec("car"), horn: rec("horn"), indoor: rec("indoor"), setHush: rec("setHush"), prepareMotif: rec("prepareMotif"), motif: rec("motif"), cutMotif: rec("cutMotif") },
   };
   return { host, calls, named: (name: string) => calls.filter((c) => c.name === name) };
 }
@@ -700,7 +700,7 @@ function soundBus() {
   let unlocked = false;
   const fn = (name: string) => (...args: unknown[]) => void log.push(`${name}${args.length > 0 && typeof args[0] !== "object" ? ` ${String(args[0])}` : ""}`);
   const ambient = {
-    thud: fn("thud"), car: fn("car"), indoor: fn("indoor"), setHush: fn("setHush"), prepareMotif: fn("prepareMotif"), motif: fn("motif"), cutMotif: fn("cutMotif"),
+    thud: fn("thud"), car: fn("car"), horn: fn("horn"), indoor: fn("indoor"), setHush: fn("setHush"), prepareMotif: fn("prepareMotif"), motif: fn("motif"), cutMotif: fn("cutMotif"),
     motifReady: () => true,
     unlock: () => {
       unlocked = true;
