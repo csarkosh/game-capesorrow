@@ -203,6 +203,10 @@ describe("a run with something standing on the lane", () => {
   it("is null where something stands at the hand-over or within the metres past it that must be clear, and not where it stands beyond them", () => {
     expect(findRun(seed, SECONDS, blocked(-0.5, 0.5))).toBeNull();
     expect(findRun(seed, SECONDS, blocked(-100, -90))).toBeNull();
+    // Far enough for a car whose hand-over comes 8 s late (a sentence spoken again after a pause) and which then carries on for 4 s: 12 s at the drive's speed.
+    expect(DRIVE_CLEAR_PAST_M).toBeGreaterThanOrEqual(12 * DRIVE_SPEED);
+    expect(DRIVE_CLEAR_PAST_M).toBeLessThan(DRIVE_LEAD_M);
+    expect(findRun(seed, SECONDS, blocked(-260, -255))).toBeNull();
     expect(findRun(seed, SECONDS, blocked(-DRIVE_CLEAR_PAST_M - 0.5, -DRIVE_CLEAR_PAST_M + 0.5))).toBeNull();
     expect(findRun(seed, SECONDS, blocked(-DRIVE_LEAD_M, -DRIVE_CLEAR_PAST_M - 0.5))).toEqual(driveRun(seed, SECONDS));
   }, timeLimit(120_000));

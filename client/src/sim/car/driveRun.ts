@@ -27,8 +27,11 @@ const sqrt = Math.sqrt;
 export const DRIVE_SPEED = 22, DRIVE_LEAD_M = 300;
 /** The slowest run that is still a scene, m/s. */
 export const DRIVE_LEAST_SPEED = 14;
-/** How far past the hand-over the lane must be clear, metres: more than the car carries on by itself (88 m). */
-export const DRIVE_CLEAR_PAST_M = 120;
+/**
+ * How far past the hand-over's place the lane must be clear, metres: more than the car goes by itself where the hand-over comes as late as it
+ * can (8 s of a sentence spoken again after a pause, 176 m) and the car then carries on for its 4 s (88 m).
+ */
+export const DRIVE_CLEAR_PAST_M = 270;
 
 /** How near the lane's centre nothing may stand, metres. */
 const CLEAR = 4;

@@ -156,6 +156,32 @@ describe("the ride up the lane on every named seed", () => {
     }
   }, timeLimit(120_000));
 
+  it("holds the lane and the speed past the hand-over's place too, as far as the lane is clear: a hand-over may come late", () => {
+    for (const seed of HEAVY_SEEDS) {
+      const at = driveRun(seed, SECONDS) as DriveRun;
+      const { car, drive, tick } = session(seed);
+      const grid = knockablesFor(seed);
+      drive.begin();
+      let lane = 0, least = Infinity, most = -Infinity, hits = 0, i = 0;
+      for (; i < RIDE + 1200 && car.z < at.handoverZ + DRIVE_CLEAR_PAST_M; i++) {
+        const before = { tick: i, x: car.x, z: car.z, speed: car.speed };
+        tick(cmd());
+        if (i <= 60) continue;
+        if (thudStrength(before, { tick: i + 1, x: car.x, z: car.z, speed: car.speed }) > 0) hits++;
+        touching(grid, car.x, car.z, car.hx, car.hz, () => { hits++; });
+        lane = Math.max(lane, Math.abs(car.x - laneX(seed, car.z)));
+        least = Math.min(least, car.speed);
+        most = Math.max(most, car.speed);
+      }
+      const where = `seed ${seed}: lane ${lane.toFixed(3)} m, speed ${least.toFixed(2)} to ${most.toFixed(2)}`;
+      expect.soft(car.z, where).toBeGreaterThanOrEqual(at.handoverZ + 270);
+      expect.soft(lane, where).toBeLessThan(0.6);
+      expect.soft(least, where).toBeGreaterThan(at.speed - 1.5);
+      expect.soft(most, where).toBeLessThan(at.speed + 1.5);
+      expect.soft(hits, where).toBe(0);
+    }
+  }, timeLimit(120_000));
+
   it("is the same car tick for tick when it is run again", () => {
     const digest = (): string => {
       const { car, drive, tick } = session();
