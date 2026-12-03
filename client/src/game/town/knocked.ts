@@ -8,6 +8,10 @@
  *   car: along the car's velocity, turned outward by the side of the car it was met on, so a sign clipped by a corner falls off to that side.
  *   It tips over its own edge (a can lands on its side, not through the ground) in `FALL_SECONDS`, quickening as it goes.
  * - **Back up.** It lies for `DOWN_SECONDS`, then stands back up over `RISE_SECONDS`, eased, but not while a car is on it: it waits.
+ * - **A fence's panel and a gate's leaf.** A panel of fence is turned as its own box, wide enough for what the fence draws for it: the posts at its ends and the tallest lean
+ *   of its boards, pickets and posts (`fenceGeometry.ts`, `panelFits`), and never less than the margins below. A gate has no knockable of the simulation's, since nothing stops or
+ *   slows a car there; the screen lists the leaves it draws (`fenceGates.ts`, `knockedDrawn.ts`) beside the knockables, each a box of its own with ids after theirs, and a leaf a car's
+ *   body touches falls flat as a panel does (a leaf swung wide open stands clear of the gap, and nothing touches it). Its box holds the leaf and not the gate's two posts, which stand.
  * - **How many.** `DOWN_MOST` at once (the vertex stage's uniforms hold these and the things that were shoved, `struck.ts`): one more, and the one that
  *   has lain longest stands at once.
  *
@@ -47,12 +51,35 @@ export const KNOCK_SHAPE: { readonly [K in KnockKind]: { readonly reach: number;
   "bench": { reach: 0, edge: 0, rest: Math.PI / 2 },
   "pallets": { reach: 0, edge: 0, rest: Math.PI / 2 },
   "mailbox cluster": { reach: 0, edge: 0, rest: Math.PI / 2 },
+  // A panel of fence is turned as its own box and falls across its line.
+  "fence": { reach: 0, edge: 0, rest: Math.PI / 2 },
 };
+/** How long a kind lies before it stands back up, seconds: a fence panel lies longer than the rest. */
+export const LIE_SECONDS: { readonly [K in KnockKind]?: number } = { "fence": 45 };
+export function lieSeconds(kind: KnockKind): number {
+  return LIE_SECONDS[kind] ?? DOWN_SECONDS;
+}
 /** How much wider than its box a long kind is turned, each way, metres: a bench's arm, a board that overhangs. */
 export const BOX_MARGIN = 0.15;
+/**
+ * The least a fence is turned wider than its panel across, each way, metres: the top rail, the strands, the mesh and a picket that leans a little stand off the posts' plane by
+ * less. A panel whose boards lean further or whose posts lean further (up to 0.35 m, `POST_LEAN_MOST`) is turned as far as they reach, which `DrawnKnockables.fit` says
+ * (`panelFits`): a box as wide as the worst lean of any panel would take whatever stands within a metre and a half of every fence with it.
+ */
+export const FENCE_MARGIN = 0.3;
+
+/** The box the vertex stage turns a thing in, which the screen has measured: its half extents along and across. `exact`: no margin is added to it (a gate's leaf). */
+export type Fit = { readonly hu: number; readonly hv: number; readonly exact: boolean };
+
+/** The simulation's knockables, and the screen's own beside them: what the box of each fence panel must hold, and the gates' leaves, listed after the others. */
+export type DrawnKnockables = Knockables & { readonly fit: ReadonlyMap<number, Fit> };
 
 /** The box of a knockable's vertices that the vertex stage turns: a unit vector along it and its half extents along and across. */
-export function turnedBox(k: Knockable): { ux: number; uz: number; hu: number; hv: number } {
+export function turnedBox(k: Knockable, fit?: Fit): { ux: number; uz: number; hu: number; hv: number } {
+  if (k.kind === "fence") {
+    if (fit?.exact === true) return { ux: k.ux, uz: k.uz, hu: fit.hu, hv: fit.hv };
+    return { ux: k.ux, uz: k.uz, hu: Math.max(k.hu + BOX_MARGIN, fit?.hu ?? 0), hv: Math.max(k.hv + FENCE_MARGIN, fit?.hv ?? 0) };
+  }
   if (k.box) return { ux: k.ux, uz: k.uz, hu: k.hu + BOX_MARGIN, hv: k.hv + BOX_MARGIN };
   const reach = KNOCK_SHAPE[k.kind].reach;
   return { ux: 1, uz: 0, hu: reach, hv: reach };
@@ -69,6 +96,8 @@ export type Down = {
   id: number; kind: KnockKind; x: number; z: number; y: number; dx: number; dz: number; age: number; rising: number;
   /** The box of its vertices, and how far from its centre the edge it tipped over is. */
   ux: number; uz: number; hu: number; hv: number; edge: number;
+  /** Whether it is a panel of fence with the dark of a fence at its foot (not a gate's leaf, which has none): the fragment stage takes that dark away as it falls (`fenceFootFade`, `townMaterial.ts`). */
+  foot?: boolean;
 };
 
 export type KnockedSet = { readonly list: Down[] };
@@ -100,7 +129,7 @@ function downOf(set: KnockedSet, id: number): Down | undefined {
  * One frame: the things the cars have run into go down, and the ones that have lain their time and have no car on them stand back up.
  * `baseAt` is the height of the ground a thing stands on. Answers how many went down this frame.
  */
-export function stepKnocked(set: KnockedSet, grid: Knockables, cars: readonly KnockCar[], dt: number, baseAt: (k: Knockable) => number): number {
+export function stepKnocked(set: KnockedSet, grid: Knockables | DrawnKnockables, cars: readonly KnockCar[], dt: number, baseAt: (k: Knockable) => number): number {
   const step = dt > 0 && dt < 1 ? dt : dt >= 1 ? 1 : 0;
   // Time passes for what is down; what has stood back up is forgotten.
   for (let i = set.list.length - 1; i >= 0; i--) {
@@ -109,7 +138,7 @@ export function stepKnocked(set: KnockedSet, grid: Knockables, cars: readonly Kn
     if (d.rising > 0) {
       d.rising += step;
       if (d.rising >= RISE_SECONDS) set.list.splice(i, 1);
-    } else if (d.age >= FALL_SECONDS + DOWN_SECONDS) {
+    } else if (d.age >= FALL_SECONDS + lieSeconds(d.kind)) {
       // Its time is up: it stands, unless a car is on it.
       const k = grid.list[d.id];
       let under = false;
@@ -143,6 +172,12 @@ export function stepKnocked(set: KnockedSet, grid: Knockables, cars: readonly Kn
       const aside = Math.max(-1, Math.min(1, across / (CAR_WIDTH / 2))) * FALL_ASIDE;
       let dx = vx + vz * aside;
       let dz = vz - vx * aside;
+      if (k.kind === "fence") {
+        // A panel falls across its own line, to the side the car goes toward: its normal, signed by the car's velocity.
+        const side = -k.uz * vx + k.ux * vz < 0 ? -1 : 1;
+        dx = -k.uz * side;
+        dz = k.ux * side;
+      }
       const dl = Math.hypot(dx, dz) || 1;
       dx /= dl;
       dz /= dl;
@@ -153,7 +188,8 @@ export function stepKnocked(set: KnockedSet, grid: Knockables, cars: readonly Kn
         for (let i = 1; i < set.list.length; i++) if ((set.list[i] as Down).age > (set.list[oldest] as Down).age) oldest = i;
         set.list.splice(oldest, 1);
       }
-      set.list.push({ id: k.id, kind: k.kind, x: k.x, z: k.z, y: Number.isFinite(y) ? y : 0, dx, dz, age: 0, rising: 0, ...turnedBox(k), edge: tipEdge(k, dx, dz) });
+      const fit = "fit" in grid ? grid.fit.get(k.id) : undefined;
+      set.list.push({ id: k.id, kind: k.kind, x: k.x, z: k.z, y: Number.isFinite(y) ? y : 0, dx, dz, age: 0, rising: 0, ...turnedBox(k, fit), edge: tipEdge(k, dx, dz), foot: k.kind === "fence" && fit?.exact !== true });
       fell++;
     });
   }
@@ -163,7 +199,7 @@ export function stepKnocked(set: KnockedSet, grid: Knockables, cars: readonly Kn
 /** What the vertex stage is handed for the things that are down, added to `out` (kept by the caller, so a frame makes no list). */
 export function knockMoves(set: KnockedSet, out: KnockMove[]): KnockMove[] {
   for (const d of set.list) {
-    out.push({ x: d.x, z: d.z, y: d.y, dx: d.dx, dz: d.dz, angle: fallenBy(d), edge: d.edge, ux: d.ux, uz: d.uz, hu: d.hu, hv: d.hv, sx: 0, sz: 0 });
+    out.push({ x: d.x, z: d.z, y: d.y, dx: d.dx, dz: d.dz, angle: fallenBy(d), edge: d.edge, ux: d.ux, uz: d.uz, hu: d.hu, hv: d.hv, sx: 0, sz: 0, fence: d.foot === true });
   }
   return out;
 }

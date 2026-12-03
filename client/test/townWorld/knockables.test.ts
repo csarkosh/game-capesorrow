@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { touches, touching } from "../../src/sim/car/knock.js";
 import { junctionSigns, signedJunctions } from "../../src/sim/town/junctionSigns.js";
-import { KNOCK_BOX, KNOCK_LOSS, KNOCK_RADIUS, KNOCK_REACH, isBoxKind, isKnockableBox, knockGrid, knockablesFor, knockablesOf, type KnockKind, type Knockable } from "../../src/sim/town/knockables.js";
+import { KNOCK_BOX, KNOCK_LOSS, KNOCK_RADIUS, KNOCK_REACH, isBoxKind, isFenceBox, isKnockableBox, knockGrid, knockablesFor, knockablesOf, type KnockKind, type Knockable } from "../../src/sim/town/knockables.js";
 import { carPropSolids, constrainProps, propSolids } from "../../src/sim/town/propSolid.js";
 import { constrainCircle } from "../../src/sim/town/solid.js";
 import { worldJunctions } from "../../src/game/town/junctionWorld.js";
@@ -33,7 +33,7 @@ describe("what a car knocks down", () => {
     expect(count("dead end")).toBe(signs.filter((s) => s.kind === "dead end").length);
     expect(count("pavement ends")).toBe(signs.filter((s) => s.kind === "pavement ends").length);
     // The sign that stands on a planter is no post in the ground.
-    expect(list.length).toBe(signs.filter((s) => s.kind !== "planter").length + count("trash can") + count("newspaper box") + count("sign post") + count("bench") + count("cart") + count("drum") + count("pallets") + count("mailbox") + count("mailbox cluster"));
+    expect(list.length).toBe(signs.filter((s) => s.kind !== "planter").length + count("trash can") + count("newspaper box") + count("sign post") + count("bench") + count("cart") + count("drum") + count("pallets") + count("mailbox") + count("mailbox cluster") + count("fence"));
     expect(count("bench")).toBe(plan.props.furniture.filter((f) => f.kind === "bench").length);
     expect(count("pallets")).toBe(plan.props.bins.filter((b) => b.kind === "pallets").length);
     expect(count("mailbox cluster")).toBe(plan.props.mailboxes.filter((m) => m.kind === "cluster").length);
@@ -47,6 +47,8 @@ describe("what a car knocks down", () => {
     expect(count("trash can") + count("cart")).toBeGreaterThan(10);
     list.forEach((k, i) => {
       expect(k.id).toBe(i);
+      // A fence's panels have their own tests (`fencePanels.test.ts`).
+      if (k.kind === "fence") return;
       expect(k.box).toBe(isBoxKind(k.kind));
       if (!isBoxKind(k.kind)) {
         expect(k.r).toBe(KNOCK_RADIUS[k.kind]);
@@ -57,7 +59,7 @@ describe("what a car knocks down", () => {
         expect(Math.hypot(k.ux, k.uz)).toBeCloseTo(1, 9);
         const solid = plan.props.solids.find((b) => b.cx === k.px && b.cz === k.pz);
         if (solid !== undefined) expect([k.ux, k.uz, k.hu, k.hv]).toEqual([solid.ux, solid.uz, solid.hu, solid.hv]);
-        else expect([k.hu, k.hv]).toEqual([KNOCK_BOX[k.kind][0] / 2, KNOCK_BOX[k.kind][1] / 2]);
+        else expect([k.hu, k.hv]).toEqual([KNOCK_BOX[k.kind as keyof typeof KNOCK_BOX][0] / 2, KNOCK_BOX[k.kind as keyof typeof KNOCK_BOX][1] / 2]);
         expect(Math.max(k.hu, k.hv)).toBeLessThan(1.2);
       }
       expect(k.x).toBeCloseTo(anchor.x + k.px, 9);
@@ -68,7 +70,7 @@ describe("what a car knocks down", () => {
   }, timeLimit(120_000));
 
   it("takes a share of the car's speed under a fifth and under a metre a second more, a post more than a can", () => {
-    for (const kind of Object.keys(KNOCK_LOSS) as KnockKind[]) {
+    for (const kind of (Object.keys(KNOCK_LOSS) as KnockKind[]).filter((q) => q !== "fence")) {
       const [share, flat] = KNOCK_LOSS[kind];
       expect(share).toBeGreaterThan(0);
       expect(share).toBeLessThan(0.2);
@@ -81,7 +83,7 @@ describe("what a car knocks down", () => {
 
   it("finds by its grid every one a car's body touches, wherever the car stands and however it is turned", () => {
     // The body's furthest corner from its centre, and the widest radius, are inside the grid's reach.
-    expect(Math.hypot(CAR_LENGTH / 2, CAR_WIDTH / 2) + Math.max(...list.map((k) => k.r))).toBeLessThan(KNOCK_REACH);
+    expect(Math.hypot(CAR_LENGTH / 2, CAR_WIDTH / 2) + Math.max(...list.filter((k) => k.kind !== "fence").map((k) => k.r))).toBeLessThan(KNOCK_REACH);
     let state = 12345;
     const next = (): number => {
       state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
@@ -113,7 +115,8 @@ describe("what a car knocks down", () => {
     const cars = carPropSolids(seed);
     const boxed = plan.props.solids.filter((b) => isKnockableBox(b, list)).length;
     expect(boxed).toBeGreaterThan(5);
-    expect(all.rects.length / 6 - cars.rects.length / 6).toBe(boxed);
+    const fenced = plan.props.solids.filter((b) => isFenceBox(b, plan.props.fences)).length;
+    expect(all.rects.length / 6 - cars.rects.length / 6).toBe(boxed + fenced);
     // No box of a dumpster or a parked vehicle is one of them; a bench's, a stack of pallets' and a cluster of mailboxes' are.
     for (const b of plan.props.bins) expect(isKnockableBox({ cx: b.x, cz: b.z, ux: 1, uz: 0, hu: 1, hv: 1 }, list)).toBe(b.kind === "cart" || b.kind === "drum" || b.kind === "pallets");
     for (const v of plan.props.vehicles) expect(isKnockableBox({ cx: v.x, cz: v.z, ux: v.hx, uz: v.hz, hu: v.length / 2, hv: v.width / 2 }, list)).toBe(false);
@@ -183,8 +186,16 @@ describe("what a car knocks down, drawn", () => {
     let shared = 0;
     for (const v of tagged) {
       let n = 0;
-      for (const b of boxes) if (near(b, v.x, v.z) && inBox(b, v.x, v.z)) n++;
-      if (n === 0) stray++;
+      let panels = 0;
+      for (const b of boxes) {
+        if (!near(b, v.x, v.z) || !inBox(b, v.x, v.z)) continue;
+        // Neighbouring panels share the post between them, and they fall alike: one box.
+        if (b.knockable?.kind === "fence") panels++;
+        else n++;
+      }
+      if (panels > 0) n++;
+      // A fence's own parts that stand off its panels' boxes stay as built: a leaning or fallen board's top (up to 1.6 m out of its line), a wire strand's end, what hangs past a run's end.
+      if (n === 0 && !list.some((k) => k.kind === "fence" && Math.abs(v.x - k.x) < k.r + 2.5 && Math.abs(v.z - k.z) < k.r + 2.5)) stray++;
       if (n > 1) shared++;
     }
     expect(stray).toBe(0);

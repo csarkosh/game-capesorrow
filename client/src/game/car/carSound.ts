@@ -8,20 +8,26 @@
  *   saw (a fifth over, +7 cents) -- 0.3 --+-- low-pass 700 Hz -- engine gain (<= 0.15) --\
  *   looped noise -- band-pass (by surface) -- tyre gain (<= 0.12) ------------------------+-- the world's bus
  *   a thud or a door: noise -- low-pass -- envelope gain (<= 0.3 and 0.16) ---------------/
- * The two saws and the noise start once and run at zero gain until the car is heard. The engine and the tyres together peak at 0.27 of
- * full scale; with a thud and a door on top, 0.73.
+ *   saw 420 Hz --\
+ *   saw 525 Hz ---+-- low-pass 2,200 Hz -- horn gain (<= 0.22) -- the world's bus
+ * The two saws and the noise start once and run at zero gain until the car is heard; the horn's two saws (a 1980 American sedan's pair of
+ * notes, a major third apart) likewise until a horn sounds. The engine and the tyres together peak at 0.27 of full scale; with a thud and
+ * a door on top, 0.73; the horn on its own peaks at 0.22.
  */
 import type { SoundGame, SoundHost } from "@csarkosh/engine/game/ambientAudio";
 import { TICK_DT } from "@csarkosh/engine/sim/constants";
+import { IDLE_RPM, NORMAL_THROTTLE } from "../../sim/car/tuning.js";
 import { PAVED, type Surface } from "../../sim/car/types.js";
 
 export type CarSoundApi = {
   /** The nearest car as it sounds now (every frame), or null when there is none within earshot. */
-  car(s: { speed: number; throttle: number; surface: Surface; distance: number; driven: boolean; /** Sideways, m/s: a slide is heard. */ slip?: number } | null): void;
+  car(s: { speed: number; throttle: number; surface: Surface; distance: number; driven: boolean; /** Sideways, m/s: a slide is heard. */ slip?: number; /** The engine's revolutions a minute. */ rpm?: number; /** Whether the driver has the pedal to the floor. */ boost?: boolean } | null): void;
   /** A hard stop, 0 to 1. */
   thud(strength: number): void;
   /** A door. */
   door(): void;
+  /** The nearest sounding horn (every frame it sounds): 0 is silence, otherwise how loud, 0 to 1. Not fed for `STALE`, it falls silent. */
+  horn(level: number): void;
   /** The voice the last `car(...)` worked out: one record, written in place, for a measuring tool to read. */
   voice(): VoiceRecord;
 };
@@ -31,11 +37,8 @@ export type VoiceRecord = { hz: number; engine: number; tyres: number };
 
 /** How far a car is heard, metres. */
 export const HEARD_WITHIN = 80;
-/** The speeds (m/s) at which the gears change: three gears over 0 to 30. */
-export const GEAR_SPEEDS: readonly number[] = [10, 20];
-export const IDLE_HZ = 40, TOP_HZ = 110, TOP_SPEED = 30;
-/** How far into its range the note starts in the second and third gears, 0 to 1. */
-const GEAR_START = 0.35;
+/** The note's pitch (Hz) at idle and at `TOP_RPM`, the revolutions a minute at which it stops rising. */
+export const IDLE_HZ = 40, TOP_HZ = 110, TOP_RPM = 5000;
 /** How much a surface lets the tyres be heard, by `Surface`. */
 const TYRE_SURFACE: readonly number[] = [0.5, 1, 0.85, 0.9];
 /** The tyres' band-pass centre, Hz, by `Surface`: duller on pavement, brighter on gravel. */
@@ -61,6 +64,8 @@ export function tyreHz(surface: Surface, slide: number): number {
 /** The greatest gain of each stage. */
 export const ENGINE_PEAK = 0.15, TYRE_PEAK = 0.12, THUD_PEAK = 0.3, DOOR_PEAK = 0.16;
 const SAW_LOW = 0.6, SAW_HIGH = 0.3;
+/** The horn's greatest gain, its two notes (Hz), the cutoff of the low-pass they share (Hz), and the time constants of its gain rising and falling (s). */
+export const HORN_PEAK = 0.22, HORN_LOW_HZ = 420, HORN_HIGH_HZ = 525, HORN_CUTOFF = 2200, HORN_RISE = 0.012, HORN_FALL = 0.05;
 /** Every change of a parameter eases over this time constant, seconds. */
 const SMOOTH = 0.06;
 /** A voice not fed for this long, seconds, is let go to silence (a page that stopped drawing). */
@@ -74,18 +79,15 @@ export function earshot(distance: number): number {
 
 /**
  * The engine note's pitch (Hz) and the levels of the engine and the tyres, 0 to 1, for a moment of driving. A car with nobody at the wheel
- * (`driven` false) has no engine running; its tyres sound while it rolls. Written into `out` when given (so a frame allocates nothing).
+ * (`driven` false) has no engine running; its tyres sound while it rolls. The note follows the engine's `rpm`, and the engine is louder
+ * for the throttle the driver gives: all of it with `boost`, `NORMAL_THROTTLE` of it without. Written into `out` when given (so a frame allocates nothing).
  */
-export function carVoice(speed: number, throttle: number, surface: Surface, distance: number, driven = true, out: VoiceRecord = { hz: 0, engine: 0, tyres: 0 }, slip = 0): VoiceRecord {
+export function carVoice(speed: number, throttle: number, surface: Surface, distance: number, driven = true, out: VoiceRecord = { hz: 0, engine: 0, tyres: 0 }, slip = 0, rpm = IDLE_RPM, boost = false): VoiceRecord {
   const v = Math.abs(speed);
-  const gear = v >= (GEAR_SPEEDS[1] as number) ? 2 : v >= (GEAR_SPEEDS[0] as number) ? 1 : 0;
-  const lo = gear === 0 ? 0 : (GEAR_SPEEDS[gear - 1] as number);
-  const hi = gear === 2 ? TOP_SPEED : (GEAR_SPEEDS[gear] as number);
-  const r = Math.min((v - lo) / (hi - lo), 1);
-  const f = gear === 0 ? r : GEAR_START + (1 - GEAR_START) * r;
+  const f = Math.min(Math.max((rpm - IDLE_RPM) / (TOP_RPM - IDLE_RPM), 0), 1);
   const hz = IDLE_HZ + (TOP_HZ - IDLE_HZ) * f;
   const near = earshot(distance);
-  const load = Math.min(Math.abs(throttle), 1);
+  const load = Math.min(Math.abs(throttle), 1) * (boost ? 1 : NORMAL_THROTTLE);
   const engine = driven ? (0.3 + 0.7 * load) * (0.6 + 0.4 * f) * near : 0;
   // The tyres roll, and slide: a slide is as loud as the tyres get, on any surface.
   const tyres = Math.min(Math.max(Math.min(v / TYRE_FULL, 1) * (TYRE_SURFACE[surface] as number), slideShare(slip)), 1) * near;
@@ -128,6 +130,7 @@ type Graph = {
   engine: GainNode;
   tyres: GainNode;
   tyreFilter: BiquadFilterNode;
+  hornGain: GainNode;
   shots: Set<AudioBufferSourceNode>;
 };
 
@@ -140,6 +143,8 @@ function follow(p: AudioParam, now: number, value: number, rest: number | null):
 
 export const carSound: SoundGame<CarSoundApi> = () => {
   let g: Graph | null = null;
+  // The horn's gain as last asked, to tell a rise from a fall.
+  let hornTarget = 0;
 
   /** One burst of the bus's noise through a low-pass, with a short attack and a fall to nothing. */
   function shot(peak: number, seconds: number, cutoff: number): void {
@@ -221,10 +226,37 @@ export const carSound: SoundGame<CarSoundApi> = () => {
       tyreFilter.connect(tyres);
       tyres.connect(host.world);
 
+      // The horn: two saws through one low-pass, silent until asked.
+      const hornLow = make(ctx.createOscillator());
+      hornLow.type = "sawtooth";
+      hornLow.frequency.value = HORN_LOW_HZ;
+      const hornHigh = make(ctx.createOscillator());
+      hornHigh.type = "sawtooth";
+      hornHigh.frequency.value = HORN_HIGH_HZ;
+      const hornMixLow = make(ctx.createGain());
+      hornMixLow.gain.value = 0.5;
+      const hornMixHigh = make(ctx.createGain());
+      hornMixHigh.gain.value = 0.5;
+      const hornFilter = make(ctx.createBiquadFilter());
+      hornFilter.type = "lowpass";
+      hornFilter.frequency.value = HORN_CUTOFF;
+      hornFilter.Q.value = 0.5;
+      const hornGain = make(ctx.createGain());
+      hornGain.gain.value = 0;
+      hornLow.connect(hornMixLow);
+      hornHigh.connect(hornMixHigh);
+      hornMixLow.connect(hornFilter);
+      hornMixHigh.connect(hornFilter);
+      hornFilter.connect(hornGain);
+      hornGain.connect(host.world);
+      hornTarget = 0;
+
       saw.start();
       fifth.start();
       noise.start();
-      g = { host, nodes, sources: [saw, fifth, noise], saw, fifth, engine, tyres, tyreFilter, shots: new Set() };
+      hornLow.start();
+      hornHigh.start();
+      g = { host, nodes, sources: [saw, fifth, noise, hornLow, hornHigh], saw, fifth, engine, tyres, tyreFilter, hornGain, shots: new Set() };
     },
     disposed(): void {
       if (g === null) return;
@@ -249,7 +281,7 @@ export const carSound: SoundGame<CarSoundApi> = () => {
         heard.engine = 0;
         heard.tyres = 0;
       } else {
-        carVoice(s.speed, s.throttle, s.surface, s.distance, s.driven, heard, s.slip ?? 0);
+        carVoice(s.speed, s.throttle, s.surface, s.distance, s.driven, heard, s.slip ?? 0, s.rpm ?? IDLE_RPM, s.boost ?? false);
       }
       if (g === null) return;
       const now = g.host.ctx.currentTime;
@@ -270,6 +302,17 @@ export const carSound: SoundGame<CarSoundApi> = () => {
     },
     door() {
       shot(DOOR_PEAK, DOOR_SECONDS, 400);
+    },
+    horn(level) {
+      if (g === null) return;
+      const want = HORN_PEAK * (Number.isFinite(level) ? Math.min(Math.max(level, 0), 1) : 0);
+      const p = g.hornGain.gain;
+      const now = g.host.ctx.currentTime;
+      p.cancelScheduledValues(now);
+      p.setTargetAtTime(want, now, want > 0 && want >= hornTarget ? HORN_RISE : HORN_FALL);
+      // A horn not asked for again lets go, as the engine's note does.
+      if (want > 0) p.setTargetAtTime(0, now + STALE, HORN_FALL);
+      hornTarget = want;
     },
   };
   return { side, api };

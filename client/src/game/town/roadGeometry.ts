@@ -13,6 +13,7 @@
  * The destinations' standing parts go in the solid layer; none is a wall to the rules.
  */
 import { RANK, flatSurfaceFor } from "./groundSurfaces.js";
+import { columnFeet, standing } from "./props/propShade.js";
 import { withMat } from "./materials.js";
 import { Surface } from "./surface.js";
 import { FENCE, GRAVEL, HEADSTONE, LOG, ROAD_ASPHALT, TANK, TIMBER, TRACK } from "./palette.js";
@@ -103,7 +104,7 @@ function destinationGeometry(g: TownGround, road: Road, flat: Sink, solid: Sink)
       flat(cx, cz).poly(pp, UP, colour, flatSurfaceFor(colour, g.anchor) ?? "soil", rank === RANK.base ? undefined : { rank });
     }
   };
-  const post = (px: number, pz: number, height: number, colour: Rgb): void => withMat(colour === TIMBER ? "wood" : "steel", () => solid(px, pz).box(px, pz, h(px, pz) - 0.05, 1, 0, 0.08, 0.08, height, colour, colour));
+  const post = (px: number, pz: number, height: number, colour: Rgb): void => standing(g, solid(px, pz), px, pz, 1, 0, h(px, pz) - 0.05, columnFeet(0.08, height), () => withMat(colour === TIMBER ? "wood" : "steel", () => solid(px, pz).box(px, pz, h(px, pz) - 0.05, 1, 0, 0.08, 0.08, height, colour, colour)));
   const bar = (ax: number, az: number, bx: number, bz: number, y: number, colour: Rgb, thick = 0.05): void => {
     const len = Math.sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
     if (!(len > 0.01)) return;

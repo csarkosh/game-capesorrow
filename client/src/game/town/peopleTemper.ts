@@ -188,7 +188,7 @@ function shoveOff(push: PlayerPush, x: number, z: number, seconds: number): void
 }
 
 /** Makes a person angry at the player, to stand their ground: from now, held where they are. */
-function anger(set: TemperSet, react: ReactSet, p: Seen, why: Temper["why"], table: readonly string[] | null): void {
+export function anger(set: TemperSet, react: ReactSet, p: Seen, why: Temper["why"], table: readonly string[] | null): void {
   const t = temperOf(set, p.key);
   // (In the water, scared or running from a car: nobody turns angry then.)
   if (t.state === "overboard" || t.state === "scared" || t.state === "diving") return;
@@ -224,7 +224,7 @@ function anger(set: TemperSet, react: ReactSet, p: Seen, why: Temper["why"], tab
 const wordsOf = (t: Temper): readonly string[] => (t.why === "staff" ? STAFF_ANGRY : t.why === "friend" ? FRIEND_ANGRY : STANDING);
 
 /** Whoever is with a person the player has gone for is angry too: the one they stand or walk with, and whoever works in the same shop. */
-function angerOthers(set: TemperSet, react: ReactSet, people: readonly Seen[], p: Seen): void {
+export function angerOthers(set: TemperSet, react: ReactSet, people: readonly Seen[], p: Seen): void {
   for (const q of people) {
     if (q.key === p.key) continue;
     const friend = q.key === p.partner || q.partner === p.key;

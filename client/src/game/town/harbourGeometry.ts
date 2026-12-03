@@ -12,6 +12,8 @@ import { GLASS, PILE, ROOF_METAL, STEEL, STEEL_RUST, TIMBER, TIMBER_WEATHERED } 
 import { SEA, type Sink, type TownGround } from "./townTypes.js";
 import { HARBOUR_LAMP, LAMP_COLOUR, LENS_GLOW, PIER_LAMP, WORK_ARM, isWorkKind, workLensAt, workLook, type WorkKind } from "./props/lamps.js";
 import { rnd } from "./props/kit.js";
+import { contactOn } from "./contactShade.js";
+import { IN_GROUND, columnFeet, standing } from "./props/propShade.js";
 import type { Barge, FloatingLog, Light, Piling, YardItem } from "../../sim/town/types.js";
 import { elevatorGeometry, fuelFloatGeometry, jettyMound, shipGeometry, stackGeometry, tankGeometry, travelLiftGeometry } from "./portGeometry.js";
 
@@ -213,6 +215,9 @@ function yardItem(g: TownGround, sink: Sink, it: YardItem, id: number): void {
   const z = g.anchor.z + it.z;
   const m = sinkAt(sink, x, z);
   const y0 = g.heightAt(x, z);
+  // What stands in the yard stands in its own dark.
+  const round = it.kind === "silo" || it.kind === "chip pile" ? it.halfX : 0.1;
+  if (contactOn()) standing(g, m, x, z, 1, 0, IN_GROUND, { half: [it.halfX, it.halfZ], round, height: 2, dark: 0.85, reach: 0.8 }, () => undefined);
   switch (it.kind) {
     case "log stack":
       logStack(g, m, it, id);
@@ -375,6 +380,11 @@ export function boatsGeometry(g: TownGround, sink: Sink): void {
  * a float light (a squat pedestal), a flood mast (a tube with a cross-bar of two to four heads) or a yard light (a post with an arm). The lens is
  * a face that glows by the lamp's own night code (`props/lamps.ts`, `workLook`), dull glass by day; a dead lamp's is grey and never glows.
  */
+/** A work lamp's post, drawn by `fn`, on whatever it stands on (a quay, a pier's deck, the yard) at `base`: darker at its foot and in its own dark (`props/propShade.ts`). */
+function lampFoot(g: TownGround, m: MeshBuilder, x: number, z: number, base: number, r: number, fn: () => void): void {
+  standing(g, m, x, z, 1, 0, base, { ...columnFeet(r, 4, r) }, fn);
+}
+
 function workLamp(g: TownGround, m: MeshBuilder, l: Light & { kind: WorkKind }): void {
   const seed = l.seed ?? 0;
   const look = workLook(l);
@@ -393,10 +403,10 @@ function workLamp(g: TownGround, m: MeshBuilder, l: Light & { kind: WorkKind }):
     return;
   }
   if (l.kind === "flood mast") {
-    withMat("steel", () => {
+    lampFoot(g, m, x, z, at.base, 0.42, () => withMat("steel", () => {
       m.prism([x, at.base - 0.2, z], [x, top, z], 0.2, 8, postColour, postColour);
       m.cylinder(x, z, at.base - 0.2, 0.42, 0.35, 8, STEEL, STEEL);
-    });
+    }));
     // The cross-bar, square to the way the heads look, with two to four heads along it.
     const heads = 2 + Math.floor(rnd(seed, 76) * 3);
     const bx = -at.dz;
@@ -415,7 +425,7 @@ function workLamp(g: TownGround, m: MeshBuilder, l: Light & { kind: WorkKind }):
   // A post, an arm toward the way the lamp leans, a head and a lens face on its underside.
   const mat = timber ? "wood" : "steel";
   const r = l.kind === "quay lamp" ? 0.12 : 0.09;
-  withMat(mat, () => m.prism([x, at.base - 0.1, z], [x, top, z], r, timber ? 6 : 8, postColour, postColour));
+  lampFoot(g, m, x, z, at.base, l.kind === "quay lamp" ? 0.17 : r, () => withMat(mat, () => m.prism([x, at.base - 0.1, z], [x, top, z], r, timber ? 6 : 8, postColour, postColour)));
   if (l.kind === "quay lamp") withMat("steel", () => m.cylinder(x, z, at.base - 0.1, 0.17, 0.35, 8, postColour, postColour));
   const arm = WORK_ARM[l.kind];
   const ax = x + at.dx * arm;

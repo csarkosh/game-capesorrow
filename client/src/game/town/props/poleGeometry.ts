@@ -11,6 +11,7 @@ import type { MeshBuilder, Rgb, Vec3 } from "../meshBuilder.js";
 import type { Shade, Surface } from "../townSurface.js";
 import { footCode } from "../skyShade.js";
 import { contactRing } from "../contactShade.js";
+import { columnFeet, standing } from "./propShade.js";
 import type { Detail, TownGround } from "../townTypes.js";
 import type { Drop, Pole } from "../../../sim/town/types.js";
 import { P, mixC, post, rnd, tube, lbox, placeOn } from "./kit.js";
@@ -137,6 +138,7 @@ export function poleGeometry(g: TownGround, solid: Sink, p: Pole, next: Pole | n
   if (p.stub && detail !== "low") {
     const sx = wx + tx * 0.9;
     const sz = wz + tz * 0.9;
+    standing(g, m, sx, sz, 1, 0, gh, columnFeet(0.16, 1.5, 0.16), () => undefined);
     withMat("wood", () => post(m, [sx, gh, sz], 1.5 + rnd(p.seed, 7) * 0.8, 0.17, 0.14, 0.05, 0.02, sides, mixC(wood, [0.1, 0.09, 0.08], 0.3), surf));
   }
   void P;

@@ -22,11 +22,13 @@ export type CarPose = {
   matrix: Float32Array; steer: number; speed: number;
   /** Sideways, m/s; positive to the right of the heading. */
   slip: number; lights: boolean; driver: number;
+  /** Whether the horn is sounding (the later of the two snapshots). */
+  horn: boolean;
 };
 
 /** A pose to be filled in place, so a frame allocates none. */
 export function newCarPose(): CarPose {
-  return { id: 0, x: 0, y: 0, z: 0, hx: 1, hz: 0, matrix: new Float32Array(16), steer: 0, speed: 0, slip: 0, lights: false, driver: 0 };
+  return { id: 0, x: 0, y: 0, z: 0, hx: 1, hz: 0, matrix: new Float32Array(16), steer: 0, speed: 0, slip: 0, lights: false, driver: 0, horn: false };
 }
 
 /**
@@ -68,6 +70,7 @@ export function carPose(before: Car | null, now: Car, alpha: number, groundAt: (
   out.slip = from.slip + (now.slip - from.slip) * t;
   out.lights = now.lights;
   out.driver = now.seats[0];
+  out.horn = now.controls.horn;
   stand(x, z, hx, hz, groundAt, out);
 }
 

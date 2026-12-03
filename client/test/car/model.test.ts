@@ -25,7 +25,7 @@ describe("the real sedan, drawn from the loader's model and posed", () => {
   const file = sedanFile();
   const pose = newCarPose();
   const hx = 0.6, hz = 0.8;
-  carPose(null, { id: 1, x: 100, y: 0, z: 50, hx, hz, speed: 0, slip: 0, steer: 0, controls: { throttle: 0, turn: 0, handbrake: false }, lights: false, owed: 0, seats: [0, 0, 0, 0] }, 1, () => 0, pose);
+  carPose(null, { id: 1, x: 100, y: 0, z: 50, hx, hz, speed: 0, slip: 0, steer: 0, yaw: 0, gear: 1, rpm: 650, shift: 0, controls: { throttle: 0, turn: 0, handbrake: false, boost: false, horn: false }, lights: false, owed: 0, seats: [0, 0, 0, 0] }, 1, () => 0, pose);
   const ahead = (world: readonly number[]): number => ((world[0] as number) - 100) * hx + ((world[2] as number) - 50) * hz;
   const left = (world: readonly number[]): number => ((world[0] as number) - 100) * -hz + ((world[2] as number) - 50) * hx;
 

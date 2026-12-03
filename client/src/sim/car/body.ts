@@ -24,11 +24,11 @@ import { constrainBridge, constrainPylons } from "../town/bridgeDeck.js";
 import { constrainJetty } from "../town/jettyDeck.js";
 import { constrainTrestle } from "../town/railDeck.js";
 import { constrainCircle } from "../town/solid.js";
+import { constrainFences, insideFences } from "../town/propSolid.js";
 import { knockCar } from "./knock.js";
-import { speedLimitAt } from "./limit.js";
 import { stepCar } from "./step.js";
 import { surfaceAt } from "./surface.js";
-import { AXLE_FRONT, AXLE_REAR, CAR_HEIGHT, CLIMB_MAX, GRIP, TOP_SPEED, TRACK, WADE, WHEELBASE } from "./tuning.js";
+import { AXLE_FRONT, AXLE_REAR, CAR_HEIGHT, CLIMB_MAX, FENCE_BREAK, GRIP, ROLL, SOFT, TRACK, TRACTION, WADE, WHEELBASE } from "./tuning.js";
 import type { Car, CarControls, CarEnv } from "./types.js";
 
 const abs = Math.abs;
@@ -86,18 +86,34 @@ export function wheelPoints(car: Car, out: Float64Array): void {
   out[7] = bz + rz * half;
 }
 
-/** What the car's step needs of the ground under it: the four wheels' mean top speed (held to the place's limit, `speedLimitAt`) and grip, and the rise along its heading between its axles. */
+/**
+ * What the car's step needs of the ground under it: the grip under each axle and the four wheels' mean of it, of the traction and
+ * of the resistance, how much more the right wheels are held back than the left at the car's speed, and the rise along its heading
+ * between its axles. The wheels are front left, front right, rear left, rear right.
+ */
 export function carEnv(world: CarWorld, car: Car): CarEnv {
   wheelPoints(car, WHEELS);
   const seed = world.forest.seed;
-  let top = 0;
-  let grip = 0;
-  for (let i = 0; i < 8; i += 2) {
-    const surface = surfaceAt(seed, WHEELS[i] as number, WHEELS[i + 1] as number);
-    top += TOP_SPEED[surface] as number;
-    grip += GRIP[surface] as number;
+  const v = abs(car.speed);
+  let front = 0;
+  let rear = 0;
+  let traction = 0;
+  let roll = 0;
+  let soft = 0;
+  let pull = 0;
+  for (let i = 0; i < 4; i++) {
+    const surface = surfaceAt(seed, WHEELS[i * 2] as number, WHEELS[i * 2 + 1] as number);
+    const grip = GRIP[surface] as number;
+    if (i < 2) front += grip;
+    else rear += grip;
+    traction += TRACTION[surface] as number;
+    roll += ROLL[surface] as number;
+    soft += SOFT[surface] as number;
+    const held = (ROLL[surface] as number) + (SOFT[surface] as number) * v;
+    // The odd wheels are the right ones.
+    pull += i % 2 === 1 ? held : -held;
   }
-  return { top: min(top / 4, speedLimitAt(seed, car.x, car.z)), grip: grip / 4, slope: slopeAlong(world, car) };
+  return { grip: (front + rear) / 4, front: front / 2, rear: rear / 2, slope: slopeAlong(world, car), traction: traction / 4, roll: roll / 4, soft: soft / 4, pull: pull / 2 };
 }
 
 /** The rise along the car's heading between its axles, over the wheelbase. */
@@ -153,7 +169,7 @@ function pushBox(world: CarWorld, b: Aabb, roof: number): boolean {
 }
 
 /** Runs the circle at `POS` through everything that keeps it out. Returns whether it moved. */
-function settleCircle(world: CarWorld, seed: number, roof: number): boolean {
+function settleCircle(world: CarWorld, seed: number, roof: number, breaking: boolean): boolean {
   let moved = constrainCircle(seed, POS, VEL, CAR_RADIUS, true);
   LOW.x = POS.x - CAR_RADIUS;
   LOW.y = POS.y - PLAYER_HALF.y - 1;
@@ -167,6 +183,7 @@ function settleCircle(world: CarWorld, seed: number, roof: number): boolean {
   }
   if (constrainRails(seed, POS, VEL, CAR_RADIUS)) moved = true;
   if (constrainTrestle(seed, POS, VEL, undefined, CAR_RADIUS)) moved = true;
+  if (!breaking && constrainFences(seed, POS, VEL, CAR_RADIUS)) moved = true;
   if (constrainBridge(seed, POS, VEL, undefined, CAR_RADIUS)) moved = true;
   if (constrainPylons(seed, POS, VEL, undefined, CAR_RADIUS)) moved = true;
   if (constrainJetty(seed, POS, VEL, CAR_RADIUS)) moved = true;
@@ -194,6 +211,14 @@ export function driveCar(world: CarWorld, car: Car, controls: CarControls): void
   const startHz = car.hz;
   const startSteer = car.steer;
   const startDepth = deepestWheel(world, car);
+  // A fence is no wall to a car that goes through it: one fast enough, or one of whose circles already stands in a panel where the tick begins (it broke
+  // in, and is let out whatever its speed). A car held by a fence has no circle in it, so it stays held; a corner of its body past its circles can lie
+  // across a fence's end, as it can across any wall's.
+  let breaking = car.speed * car.speed + car.slip * car.slip >= FENCE_BREAK * FENCE_BREAK;
+  for (let i = 0; i < 3 && !breaking; i++) {
+    const along = CAR_CIRCLES[i] as number;
+    breaking = insideFences(seed, startX + startHx * along, startZ + startHz * along, CAR_RADIUS);
+  }
   const env = carEnv(world, car);
   stepCar(car, controls, env);
 
@@ -218,7 +243,7 @@ export function driveCar(world: CarWorld, car: Car, controls: CarControls): void
       // A hull's centre stands the player's half height over its feet.
       POS.y = feet + PLAYER_HALF.y;
       POS.z = cz;
-      if (settleCircle(world, seed, roof)) {
+      if (settleCircle(world, seed, roof, breaking)) {
         car.x += POS.x - cx;
         car.z += POS.z - cz;
         moved = true;
@@ -230,6 +255,8 @@ export function driveCar(world: CarWorld, car: Car, controls: CarControls): void
   if (pushed) {
     car.speed = VEL.x * car.hx + VEL.z * car.hz;
     car.slip = VEL.x * car.hz - VEL.z * car.hx;
+    // A car held against a wall is not left turning: what holds it takes half its turn rate each tick.
+    car.yaw /= 2;
   }
 
   // Out of the water: a move that leaves a wheel in over `WADE`, and deeper than the deepest wheel was where the tick began, is undone.
@@ -248,6 +275,7 @@ export function driveCar(world: CarWorld, car: Car, controls: CarControls): void
     car.steer = startSteer;
     car.speed = 0;
     car.slip = 0;
+    car.yaw = 0;
   }
   // What gives way: a sign, a can, a mailbox the body has come to touch this tick takes some of the car's speed (`knock.ts`). A tick that
   // was undone left the car where it began, touching nothing new.

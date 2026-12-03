@@ -4,7 +4,7 @@ import type { Car } from "../../src/sim/car/types.js";
 import { carPose, halfTurnAboutY, newCarPose, rollAfter, wheelMatrix, type CarPose } from "../../src/game/car/carPose.js";
 
 function car(over: Partial<Car> = {}): Car {
-  return { id: 1, x: 10, y: 0, z: 20, hx: 1, hz: 0, speed: 0, slip: 0, steer: 0, controls: { throttle: 0, turn: 0, handbrake: false }, lights: false, owed: 0, seats: [0, 0, 0, 0], ...over };
+  return { id: 1, x: 10, y: 0, z: 20, hx: 1, hz: 0, speed: 0, slip: 0, steer: 0, yaw: 0, gear: 1, rpm: 650, shift: 0, controls: { throttle: 0, turn: 0, handbrake: false, boost: false, horn: false }, lights: false, owed: 0, seats: [0, 0, 0, 0], ...over };
 }
 
 const flat = (h: number) => (): number => h;
@@ -25,6 +25,15 @@ function posed(c: Car, ground: (x: number, z: number) => number, before: Car | n
 }
 
 describe("the car's pose", () => {
+  it("carries whether the horn sounds, from the later of the two cars", () => {
+    const honking = car({ controls: { throttle: 0, turn: 0, handbrake: false, boost: false, horn: true } });
+    expect(posed(honking, flat(0)).horn).toBe(true);
+    expect(posed(car(), flat(0)).horn).toBe(false);
+    expect(posed(car(), flat(0), honking, 0.5).horn).toBe(false);
+    expect(posed(honking, flat(0), car(), 0.5).horn).toBe(true);
+    expect(newCarPose().horn).toBe(false);
+  });
+
   it("stands the body on its four wheels: on a flat place the matrix is upright at the ground's height", () => {
     const p = posed(car(), flat(4.5));
     expect(Array.from(p.matrix).map((v) => Math.round(v * 1e5) / 1e5 + 0)).toEqual([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 10, 4.5, 20, 1]);

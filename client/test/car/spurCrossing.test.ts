@@ -14,7 +14,7 @@ import { siteFor } from "../../src/sim/town/siteFor.js";
 import { groundOf, worldFor } from "../townWorld/world.js";
 
 const SEEDS: readonly number[] = [20261121, 99, 2];
-const none: CarControls = { throttle: 0, turn: 0, handbrake: false };
+const none: CarControls = { throttle: 0, turn: 0, handbrake: false, boost: false, horn: false };
 
 function direction(seed: number, z: number): [number, number] {
   const m = roadCenterX(seed, z + 0.5) - roadCenterX(seed, z - 0.5);
@@ -25,7 +25,7 @@ function direction(seed: number, z: number): [number, number] {
 function carAt(seed: number, z: number, speed: number, u: number): Car {
   const [hx, hz] = direction(seed, z);
   const x = roadCenterX(seed, z) + u;
-  return { id: 1, x, y: groundOf(worldFor(seed)).heightAt(x, z), z, hx, hz, speed, slip: 0, steer: 0, controls: { ...none }, lights: false, owed: 0, seats: [0, 0, 0, 0] };
+  return { id: 1, x, y: groundOf(worldFor(seed)).heightAt(x, z), z, hx, hz, speed, slip: 0, steer: 0, yaw: 0, gear: speed >= 25 ? 3 : speed >= 12 ? 2 : 1, rpm: 650, shift: 0, controls: { ...none }, lights: false, owed: 0, seats: [0, 0, 0, 0] };
 }
 
 function steer(seed: number, c: Car, u: number, target: number): CarControls {
@@ -34,7 +34,7 @@ function steer(seed: number, c: Car, u: number, target: number): CarControls {
   const tz = ahead - c.z;
   const len = Math.sqrt(tx * tx + tz * tz);
   const cross = (tx * c.hz - tz * c.hx) / len;
-  return { throttle: c.speed < target ? 1 : 0, turn: Math.max(-1, Math.min(1, cross * 2.5)), handbrake: false };
+  return { throttle: c.speed < target ? 1 : 0, turn: Math.max(-1, Math.min(1, cross * 2.5)), handbrake: false, boost: false, horn: false };
 }
 
 describe("the car over the spur's crossing of the highway", () => {

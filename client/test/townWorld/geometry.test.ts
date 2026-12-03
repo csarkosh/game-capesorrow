@@ -101,12 +101,17 @@ describe("the town's arrays, every batch of three worlds", () => {
           if (Math.abs(len - 1) > 1e-5) throw new Error(`${seed}: a normal of length ${len}`);
         }
         for (let i = 0; i < a.indices.length; i++) if ((a.indices[i] as number) >= vertices) throw new Error(`${seed}: an index out of range`);
+        // A sheet there from both sides on one set of corners (`Fx.both`) has each triangle again the other way round: such a twin is wound with the normal, and is right.
+        const laid = new Set<string>();
+        for (let t = 0; t < a.indices.length; t += 3) laid.add(`${a.indices[t]},${a.indices[t + 1]},${a.indices[t + 2]}`);
+        let at = -3;
         eachTriangle(a, (p, n) => {
+          at += 3;
           const c = cross(sub(p[1] as number[], p[0] as number[]), sub(p[2] as number[], p[0] as number[]));
           const area2 = Math.hypot(c[0], c[1], c[2]);
           if (!(area2 > 1e-7)) throw new Error(`${seed}: a degenerate triangle (${area2})`);
           // The engine winds a face so that the turn from its first edge to its second runs against the normal.
-          if (dot(c, n) >= 0) throw new Error(`${seed}: a triangle wound with its normal`);
+          if (dot(c, n) >= 0 && !laid.has(`${a.indices[at]},${a.indices[at + 2]},${a.indices[at + 1]}`)) throw new Error(`${seed}: a triangle wound with its normal`);
           triangles++;
         });
       }
@@ -170,6 +175,8 @@ describe("the town's arrays, every batch of three worlds", () => {
   // their walls moved them to 159 meshes, 1,736,255 vertices and 934,075 triangles: 4 vertices a thing and 4 and more a run of fence, less 3,288 that the poles' rings gave back by sharing their corners.
   // The public stairs' treads follow the land: 1,736,555 vertices and 934,225 triangles.
   // Main's walkable stairs and contact shade, rounds two and three (merged: the dark under every bin, crate, pallet, can, hydrant, sign post and piece of litter, along the fences and where the fire escapes meet their walls, the steps' flights from `sim/town/steps/`) moved the estuary town's batches from 279 meshes (73 flat), 2,633,834 vertices and 1,399,531 triangles to 282, 2,641,083 and 1,406,991 (7,249 vertices, 3 meshes and 7,460 triangles more; main's own town gained 6,288 vertices). The fence panels' cut-back loops counting on their own counter changed no count in eight worlds.
+  // The dark under porches, columns, flagpoles, lean-tos and lamps, and the room's side of the recessed entries, moved them to 161 meshes, 1,742,031 vertices and 941,771
+  // triangles (the fences' backs are on the corners they had: triangles and no vertices, `Fx.both`).
   it("has stable counts for world seed 20261121", () => {
     let vertices = 0;
     let triangles = 0;

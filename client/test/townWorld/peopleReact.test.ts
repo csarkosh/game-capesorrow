@@ -3,12 +3,12 @@ import { restAxes, cameraAxes } from "@csarkosh/engine/game/lite/cameraPose";
 import { BUMPED, CHATTER, MEAN, greetingsAt, type Venue } from "../../src/game/peopleWords.js";
 import { GROUND_EASE, groundMoved, writeNudged } from "../../src/game/town/peopleParts.js";
 import {
-  BUMP_BACK, BUMP_STAY, CHAT_NEAR, DIVE_CLEAR, DIVE_RATE, DIVE_TURN, FACE_SECONDS, GREET_AGAIN, HOME_SECONDS, HOME_SPEED, LEAP_CLEAR, LEAP_HOP, LEAP_SECONDS, LEAP_STAY, SAID_MOST,
+  BUMP_BACK, BUMP_STAY, CHAT_NEAR, DIVE_CLEAR, DIVE_RATE, DIVE_TURN, FACE_SECONDS, GREET_AGAIN, HOME_SECONDS, HOME_SPEED, LEAP_CLEAR, LEAP_HOP, LEAP_LEAD, LEAP_REACH, LEAP_SECONDS, LEAP_STAY, SAID_MOST,
   SHOVE_MOST, BODY, WALKER_STAY, WALL_SHORT, chance, diveTravel, newReact, nudgeOf, pairUp, stepReact, venueOfReason, venueOfTrade, WALK_VENUE, type DiveSpec, type Nudge, type ReactCar, type ReactPlayer,
   type Seen,
 } from "../../src/game/town/peopleReact.js";
 import { HEAR_FAR, captionsOf, type Caption } from "../../src/game/town/speech.js";
-import { CAR_WIDTH } from "../../src/sim/car/tuning.js";
+import { CAR_LENGTH, CAR_WIDTH, FULL_SPEED } from "../../src/sim/car/tuning.js";
 
 const DT = 1 / 60;
 const open = (): boolean => false;
@@ -24,6 +24,23 @@ const keyWith = (greets: boolean, under: number): number => {
 };
 
 describe("a person in a car's way", () => {
+  it("jumps from a car at its full speed while it is still as far off in time as a slow one: `LEAP_LEAD` of its travel ahead of its nose, and no sooner", () => {
+    // The car's nose is half its length ahead of its middle.
+    const nose = CAR_LENGTH / 2;
+    const lead = FULL_SPEED * LEAP_LEAD;
+    expect(LEAP_REACH).toBeGreaterThan(lead + nose + 0.4);
+    const near = newReact();
+    stepReact(near, [person(1, 0.3, nose + lead - 0.5)], [car(0, 0, FULL_SPEED)], null, DT, 12, open);
+    expect(near.said.length).toBe(1);
+    const far = newReact();
+    stepReact(far, [person(1, 0.3, nose + lead + 1.5)], [car(0, 0, FULL_SPEED)], null, DT, 12, open);
+    expect(far.said.length).toBe(0);
+    // The same share of a second for a car at a third of the speed.
+    const slow = newReact();
+    stepReact(slow, [person(1, 0.3, nose + 10 * LEAP_LEAD - 0.5)], [car(0, 0, 10)], null, DT, 12, open);
+    expect(slow.said.length).toBe(1);
+  });
+
   it("jumps out of it to the nearer side, with a hop, clear of the strip the car sweeps, and says something mean", () => {
     const set = newReact();
     // 0.4 m right of the car's line and 5 m ahead of its middle, the car at 8 m/s: under a second from its nose.

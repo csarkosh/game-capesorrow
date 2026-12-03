@@ -8,7 +8,6 @@ import { roadCenterX, roadGradeAt } from "@csarkosh/engine/sim/olympic";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { carEnv, driveCar, wheelPoints } from "../../src/sim/car/body.js";
-import { speedLimitAt } from "../../src/sim/car/limit.js";
 import { surfaceAt } from "../../src/sim/car/surface.js";
 import { PAVED, type Car, type CarControls } from "../../src/sim/car/types.js";
 import { BRIDGE_HALF, BRIDGE_PARAPET, bridgeTopAt, worldSpans, type Bridge } from "../../src/sim/town/bridgeDeck.js";
@@ -17,7 +16,7 @@ import { groundOf, worldFor } from "../townWorld/world.js";
 
 const SEEDS: readonly number[] = [20261121, 1, 7];
 
-const none: CarControls = { throttle: 0, turn: 0, handbrake: false };
+const none: CarControls = { throttle: 0, turn: 0, handbrake: false, boost: false, horn: false };
 
 /** The centre line's heading (hx, hz) at z, a unit vector toward +z. */
 function direction(seed: number, z: number): [number, number] {
@@ -31,7 +30,8 @@ function carAt(seed: number, z: number, speed: number, u = 0): Car {
   const [hx, hz] = direction(seed, z);
   const x = roadCenterX(seed, z) + u;
   return {
-    id: 1, x, y: groundOf(worldFor(seed)).heightAt(x, z), z, hx, hz, speed, slip: 0, steer: 0,
+    // (A car from rest takes 15 to 25 s to reach 30 m/s: one that is to cross at speed starts at it, in the gear its revs call for.)
+    id: 1, x, y: groundOf(worldFor(seed)).heightAt(x, z), z, hx, hz, speed, slip: 0, steer: 0, yaw: 0, gear: speed >= 25 ? 3 : speed >= 12 ? 2 : 1, rpm: 650, shift: 0,
     controls: { ...none }, lights: false, owed: 0, seats: [0, 0, 0, 0],
   };
 }
@@ -44,7 +44,7 @@ function steer(seed: number, c: Car, u = 0): CarControls {
   const len = Math.sqrt(tx * tx + tz * tz);
   // The target's side of the heading: positive to the right.
   const cross = (tx * c.hz - tz * c.hx) / len;
-  return { throttle: 1, turn: Math.max(-1, Math.min(1, cross * 2.5)), handbrake: false };
+  return { throttle: 1, turn: Math.max(-1, Math.min(1, cross * 2.5)), handbrake: false, boost: false, horn: false };
 }
 
 function bridgeOf(seed: number): Bridge {
@@ -100,14 +100,13 @@ describe("the car on the bridge", () => {
     });
   }
 
-  it("is on the deck's paving and its limit is the highway's on the bed (30 m/s), across the channel", () => {
+  it("is on the deck's paving, the bed and the sidewalks, across the channel", () => {
     for (const seed of SEEDS) {
       const b = bridgeOf(seed);
       for (let z = b.zA; z <= b.zB; z += 6) {
         for (const u of [-ROAD_BED_HALF, -3, 0, 3, ROAD_BED_HALF]) {
           const x = roadCenterX(seed, z) + u;
           expect(surfaceAt(seed, x, z)).toBe(PAVED);
-          expect(speedLimitAt(seed, x, z), `z ${z.toFixed(0)} u ${u}`).toBe(FULL_SPEED);
         }
         // The sidewalks are paved too.
         for (const u of [-BRIDGE_HALF + 0.05, BRIDGE_HALF - 0.05]) expect(surfaceAt(seed, roadCenterX(seed, z) + u, z)).toBe(PAVED);
@@ -128,7 +127,7 @@ describe("the car on the bridge", () => {
       expect(Math.abs(env.slope)).toBeLessThan(0.01);
       // Standing on the deck over the channel, a tick on does not put it back.
       const start = { x: car.x, z: car.z };
-      driveCar(world, car, { throttle: 1, turn: 0, handbrake: false });
+      driveCar(world, car, { throttle: 1, turn: 0, handbrake: false, boost: false, horn: false });
       expect(car.speed).toBeGreaterThan(10);
       expect(car.z).toBeGreaterThan(start.z);
     }
@@ -153,7 +152,7 @@ describe("the car on the bridge", () => {
         let widest = 0;
         let contact = false;
         for (let t = 0; t < 360 && car.z < b.zB - 10 && car.z > b.zA + 10; t++) {
-          driveCar(world, car, { throttle: 0.2, turn: 0, handbrake: false });
+          driveCar(world, car, { throttle: 0.2, turn: 0, handbrake: false, boost: false, horn: false });
           wheelPoints(car, w);
           for (let i = 0; i < 8; i += 2) {
             const x = w[i] as number;

@@ -19,6 +19,7 @@ import type { Building, BuildingUse, LandmarkRole, Material } from "../../sim/to
 import { hash01, scaled, type MeshBuilder, type Rgb, type Vec3 } from "./meshBuilder.js";
 import { CASING_HEAD_OUT, flightContacts, pane, pickOf, wat, wbox, wquad, type Hole, type WallRef } from "./buildingKit.js";
 import { contactOn, contactStrip, contactWall } from "./contactShade.js";
+import { IN_GROUND, columnFeet, footOn, footShadeOf, standing } from "./props/propShade.js";
 import { nookAt, nookCode } from "./skyShade.js";
 import { isClear, noteFace, standOff } from "./faceLedger.js";
 import { paintOff } from "./paint.js";
@@ -149,9 +150,10 @@ function housePart(i: PartsIn, full: boolean): void {
       const floor = i.frontFloorY;
       // The deck: boards on a skirt of boards, a step lower than the door's sill is high.
       wbox(out, front, s0, s1, Math.max(baseY, floor - 0.9), floor + 0.05, 0, pd, [0.3, 0.27, 0.22], [0.34, 0.26, 0.18], undefined, "wood");
-      // The dark where the deck meets the house and where it stands on the ground (`contactShade.ts`): a deck is a step as wide as the porch.
-      flightContacts(front, s0, s1, [{ top: floor + 0.05, reach: pd }], 0, footAt);
       const top = Math.min(i.wallTop - 0.3, floor + 2.5);
+      // The roof of an old porch sags a few centimetres at one end, where the post has settled (a roll of the house's id).
+      const sag = (hash01(b.id, 532) < 0.7 ? 0.02 + 0.04 * hash01(b.id, 533) : 0) * (b.era < 1920 ? 1.4 : 1);
+      porchShade(i, { s0, s1, depth: pd, deck: floor + 0.05, top });
       const roof = pickOf(SIDINGS, b.id, 503);
       // The way in: a gap before the door, as near the door's station as the porch's posts leave room for. Steps come up to it, and nothing lies across it.
       if (closed) {
@@ -172,14 +174,16 @@ function housePart(i: PartsIn, full: boolean): void {
           pane(i.glass, front, wa, floor + 1.0, wb, floor + 1.9, pd + 0.06);
         }
       } else {
-        for (const s of [s0 + 0.1, s1 - 0.1]) wbox(out, front, s - 0.07, s + 0.07, floor + 0.05, top, pd - 0.2, pd - 0.06, TRIM, TRIM, undefined, "painted");
+        // A post runs up to the roof's underside over it and no further: the roof falls away to the front.
+        const under = top - (0.35 * (pd - 0.06)) / (pd + 0.2) - sag - 0.01;
+        for (const s of [s0 + 0.1, s1 - 0.1]) deckPost(i, s, pd - 0.13, 0.07, floor + 0.05, pd, [s0, s1], () => wbox(out, front, s - 0.07, s + 0.07, floor + 0.05, under, pd - 0.2, pd - 0.06, TRIM, TRIM, undefined, "painted"));
         if (full) {
           // The rail, on either side of the gap, and a newel at each side of it.
           for (const [ra, rb] of [[s0, gs - gap], [gs + gap, s1]] as const) {
             if (rb - ra < 0.25) continue;
             wbox(out, front, ra, rb, floor + 0.7, floor + 0.78, pd - 0.08, pd, TRIM, TRIM, undefined, "painted");
           }
-          for (const s of [gs - gap, gs + gap]) if (s - s0 > 0.3 && s1 - s > 0.3) wbox(out, front, s - 0.04, s + 0.04, floor + 0.05, floor + 0.84, pd - 0.09, pd - 0.01, TRIM, TRIM, undefined, "painted");
+          for (const s of [gs - gap, gs + gap]) if (s - s0 > 0.3 && s1 - s > 0.3) deckPost(i, s, pd - 0.05, 0.04, floor + 0.05, pd, [s0, s1], () => wbox(out, front, s - 0.04, s + 0.04, floor + 0.05, floor + 0.84, pd - 0.09, pd - 0.01, TRIM, TRIM, undefined, "painted"));
         }
       }
       // The steps up to the deck, at the gap: as many as the ground before the porch needs (it may fall away from the house), each a slab on the
@@ -192,8 +196,6 @@ function housePart(i: PartsIn, full: boolean): void {
       }
       // The dark where the steps meet each other, the deck's edge and the ground (`contactShade.ts`).
       if (steps.length > 0) flightContacts(front, f0, f1, steps, pd, footAt);
-      // The roof of an old porch sags a few centimetres at one end, where the post has settled (a roll of the house's id).
-      const sag = (hash01(b.id, 532) < 0.7 ? 0.02 + 0.04 * hash01(b.id, 533) : 0) * (b.era < 1920 ? 1.4 : 1);
       out.poly([wat(front, s0 - 0.15, top, 0), wat(front, s1 + 0.15, top - sag * 0.4, 0), wat(front, s1 + 0.15, top - 0.35 - sag, pd + 0.2), wat(front, s0 - 0.15, top - 0.35, pd + 0.2)], [front.nx * 0.5, 1, front.nz * 0.5], i.vacant ? [0.12, 0.11, 0.1] : [0.13, 0.12, 0.12], "shingle");
       // Its underside, seen from the porch: boards, the same corners facing down.
       out.poly([wat(front, s0 - 0.15, top, 0), wat(front, s1 + 0.15, top - sag * 0.4, 0), wat(front, s1 + 0.15, top - 0.35 - sag, pd + 0.2), wat(front, s0 - 0.15, top - 0.35, pd + 0.2)], [-front.nx * 0.5, -1, -front.nz * 0.5], i.vacant ? [0.32, 0.3, 0.27] : [0.5, 0.47, 0.42], "boards");
@@ -355,6 +357,54 @@ function additionPlan(i: PartsIn): { k: number; s0: number; s1: number; depth: n
   return { k, s0, s1: s0 + along, depth };
 }
 
+/** Whether a place is behind wall `w`, in its building: a sheet of dark stops at the wall. */
+function behindWall(w: WallRef): (x: number, z: number) => boolean {
+  return (x, z) => (x - w.ax) * w.nx + (z - w.az) * w.nz < 0.02;
+}
+
+/** A post or column on the ground before wall `w`, at its station `s` and `off` metres out, `half` thick each way, drawn by `fn`: darker at its foot and in its own dark. */
+function wallPost(i: PartsIn, w: WallRef, s: number, off: number, half: number, base: number, height: number, fn: () => void): void {
+  const p = wat(w, s, 0, off);
+  standing(i.g, i.out, p[0], p[2], w.tx, w.tz, base, columnFeet(half, height), fn, behindWall(w));
+}
+
+/** The same on a porch's deck, whose top is at `deck` and which runs along the front from `span`'s one end to the other and `depth` out. */
+function deckPost(i: PartsIn, s: number, off: number, half: number, deck: number, depth: number, span: readonly [number, number], fn: () => void): void {
+  const w = i.refs[i.frontAt] as WallRef;
+  const p = wat(w, s, 0, off);
+  i.out.withShade(footShadeOf((q) => q[1] - deck, 0.5), fn);
+  footOn(deck, p[0], p[2], w.tx, w.tz, columnFeet(half, 2), (x, z) => {
+    const o = (x - w.ax) * w.nx + (z - w.az) * w.nz;
+    const t = (x - w.ax) * w.tx + (z - w.az) * w.tz;
+    return o < 0 || o > depth || t < span[0] || t > span[1];
+  });
+}
+
+/** How deep the dark of a porch is round its foot, on its deck at the house, on the wall over the deck and under its roof; and how far the last two reach, metres. */
+const PORCH_FOOT_DARK = 0.92;
+const PORCH_DECK_DARK = 0.88;
+const PORCH_WALL_DARK = 0.85;
+const PORCH_ROOF_DARK = 0.88;
+const PORCH_WALL_REACH = 0.5;
+const PORCH_ROOF_REACH = 0.8;
+
+/**
+ * The soft dark of a porch (`contactShade.ts`): on the ground round its deck, on the deck along the house's wall, on the wall over the deck and under the
+ * porch's roof. None on a door or a window.
+ */
+function porchShade(i: PartsIn, p: { readonly s0: number; readonly s1: number; readonly depth: number; readonly deck: number; readonly top: number }): void {
+  if (!contactOn()) return;
+  const w = i.refs[i.frontAt] as WallRef;
+  const n: Vec3 = [w.nx, 0, w.nz];
+  const c = wat(w, (p.s0 + p.s1) / 2, 0, p.depth / 2);
+  standing(i.g, i.out, c[0], c[2], w.tx, w.tz, IN_GROUND, { half: [(p.s1 - p.s0) / 2, p.depth / 2], round: 0.05, height: 1, reach: 0.75, dark: PORCH_FOOT_DARK }, () => undefined, behindWall(w));
+  contactStrip(wat(w, p.s0, p.deck, 0), wat(w, p.s1, p.deck, 0), n, [0, 1, 0], Math.min(0.6, p.depth * 0.6), PORCH_DECK_DARK, 0.1);
+  const holes = i.holes[i.frontAt] ?? [];
+  const at = (s: number, y: number): Vec3 => wat(w, s, y, 0);
+  contactWall({ s0: p.s0, s1: p.s1, y0: p.deck - 0.02, y1: p.deck }, at, n, holes, 0.01, PORCH_WALL_REACH, PORCH_WALL_DARK);
+  contactWall({ s0: p.s0, s1: p.s1, y0: p.top - 0.2, y1: p.top }, at, n, holes, 0.05, PORCH_ROOF_REACH, PORCH_ROOF_DARK);
+}
+
 /** A lean-to at the back, or a carport at the side: the one thing an owner added, in a different siding and roof. */
 function addition(i: PartsIn): void {
   const { b, refs, out } = i;
@@ -434,14 +484,18 @@ function addition(i: PartsIn): void {
         noteFace(w.tx, w.tz, b1[0], b1[2], f1[0], f1[2], y, low + 0.2);
       }
       const p = wat(w, s, 0, off);
-      withMat("steel", () => i.out.box(p[0], p[2], g(s, off), w.tx, w.tz, 0.08, 0.08, low - g(s, off) + 0.2, [0.3, 0.3, 0.3], [0.3, 0.3, 0.3]));
+      standing(i.g, out, p[0], p[2], w.tx, w.tz, g(s, off), columnFeet(0.08, low - g(s, off)), () => withMat("steel", () => i.out.box(p[0], p[2], g(s, off), w.tx, w.tz, 0.08, 0.08, low - g(s, off) + 0.2, [0.3, 0.3, 0.3], [0.3, 0.3, 0.3])), behindWall(w));
     }
   } else {
+    // Its walls are darker at their foot and it stands in its own dark, as the house does.
+    const c = wat(w, (s0 + s1) / 2, 0, depth / 2);
+    standing(i.g, out, c[0], c[2], w.tx, w.tz, IN_GROUND, { half: [(s1 - s0) / 2, depth / 2], round: 0.05, height: 2.3, reach: 0.9, dark: 0.88 }, () => {
     quad([wat(w, s0, base, depth), wat(w, s1, base, depth), wat(w, s1, low, depth), wat(w, s0, low, depth)], [w.nx, 0, w.nz], siding, surf);
     // Its back, inside the lean-to, a hand's width in from the face (a fence run along the wall stands clear of it).
     out.poly([wat(w, s0, base, depth - 0.03), wat(w, s1, base, depth - 0.03), wat(w, s1, low, depth - 0.03), wat(w, s0, low, depth - 0.03)], [-w.nx, 0, -w.nz], scaled(siding, 0.6), "boards");
     quad([wat(w, s0, base, 0), wat(w, s0, base, depth), wat(w, s0, low, depth), wat(w, s0, top, 0)], [-w.tx, 0, -w.tz], siding, surf);
     quad([wat(w, s1, base, 0), wat(w, s1, base, depth), wat(w, s1, low, depth), wat(w, s1, top, 0)], [w.tx, 0, w.tz], siding, surf);
+    }, behindWall(w));
     // A window in the end, and a door in the face: they are lit and glassed, never dark.
     const ws = (s0 + s1) / 2;
     wquad(out, w, ws - 0.5, i.floorY + 1.0, ws + 0.5, i.floorY + 1.9, depth + 0.03, [0.55, 0.5, 0.4], "cloth", { glow: 0.4 });
@@ -684,7 +738,7 @@ function kindParts(i: PartsIn, full: boolean, role: LandmarkRole | null): void {
         // Each column stands on the ground at its own foot, which on a slope is below the door's sill and lower at one column than the other.
         for (const sg of [-1.7, 1.7]) {
           const foot = Math.min(i.frontFloorY, ...[s + sg - 0.15, s + sg + 0.15].flatMap((t) => [1.3, 1.6].map((off) => i.g.heightAt(w.ax + w.tx * t + w.nx * off, w.az + w.tz * t + w.nz * off)))) - 0.1;
-          wbox(out, w, s + sg - 0.15, s + sg + 0.15, foot, top, 1.3, 1.6, [0.52, 0.5, 0.46], [0.52, 0.5, 0.46], undefined, "concrete");
+          wallPost(i, w, s + sg, 1.45, 0.15, foot, top - foot, () => wbox(out, w, s + sg - 0.15, s + sg + 0.15, foot, top, 1.3, 1.6, [0.52, 0.5, 0.46], [0.52, 0.5, 0.46], undefined, "concrete"));
         }
       }
       break;
@@ -729,11 +783,12 @@ function gasStation(i: PartsIn): void {
   wbox(out, front, s0, s1, top, top + 0.55, 0, depth, scaled(col, 0.9), [0.4, 0.4, 0.4], true, "painted", true);
   wbox(out, front, s0, s1, top + 0.25, top + 0.3, depth, depth + 0.04, [0.95, 0.9, 0.8], [0.95, 0.9, 0.8], undefined, "painted");
   const cols = [s0 + 0.6, s1 - 0.6];
-  for (const s of cols) for (const d of [depth - 0.4]) wbox(out, front, s - 0.2, s + 0.2, ground - 0.1, top, d - 0.2, d + 0.2, [0.7, 0.7, 0.68], [0.7, 0.7, 0.68], undefined, "steel");
+  for (const s of cols) for (const d of [depth - 0.4]) wallPost(i, front, s, d, 0.2, ground - 0.1, 4.4, () => wbox(out, front, s - 0.2, s + 0.2, ground - 0.1, top, d - 0.2, d + 0.2, [0.7, 0.7, 0.68], [0.7, 0.7, 0.68], undefined, "steel"));
   const lit = b.state === "open";
   for (const s of [W * 0.3, W * 0.7]) {
     const d = depth * 0.5;
-    wbox(out, front, s - 0.9, s + 0.9, ground - 0.1, ground + 0.2, d - 0.5, d + 0.5, [0.55, 0.55, 0.53], [0.6, 0.6, 0.58], undefined, "concrete");
+    const isle = wat(front, s, 0, d);
+    standing(i.g, out, isle[0], isle[2], front.tx, front.tz, ground - 0.1, { half: [0.9, 0.5], round: 0.05, height: 1.5, dark: 0.9, reach: 0.7 }, () => wbox(out, front, s - 0.9, s + 0.9, ground - 0.1, ground + 0.2, d - 0.5, d + 0.5, [0.55, 0.55, 0.53], [0.6, 0.6, 0.58], undefined, "concrete"));
     for (const sg of [-0.5, 0.5]) {
       wbox(out, front, s + sg - 0.25, s + sg + 0.25, ground + 0.2, ground + 1.5, d - 0.2, d + 0.2, col, scaled(col, 1.1), undefined, "painted");
       wquad(out, front, s + sg - 0.2, ground + 1.0, s + sg + 0.2, ground + 1.3, d + 0.225, [0.1, 0.1, 0.12], "painted", { glow: lit ? 1.6 : 0.2 });
@@ -747,7 +802,12 @@ function motelWalk(i: PartsIn): void {
   const front = i.refs[i.frontAt] as WallRef;
   const top = i.frontFloorY + 2.7;
   wbox(out, front, 0, front.length, top, top + 0.25, 0, 1.8, [0.45, 0.4, 0.34], [0.2, 0.2, 0.2], true, "concrete", true);
-  for (let s = 0.4; s < front.length; s += 3.4) wbox(out, front, s - 0.06, s + 0.06, i.frontFloorY, top, 1.6, 1.72, [0.5, 0.5, 0.5], [0.5, 0.5, 0.5], undefined, "steel");
+  for (let s = 0.4; s < front.length; s += 3.4) {
+    // Each post runs down into the ground at its own foot: a lot may fall away before the walk.
+    const p = wat(front, s, 0, 1.66);
+    const foot = Math.min(i.frontFloorY, i.g.heightAt(p[0], p[2])) - 0.1;
+    wallPost(i, front, s, 1.66, 0.06, foot, top - foot, () => wbox(out, front, s - 0.06, s + 0.06, foot, top, 1.6, 1.72, [0.5, 0.5, 0.5], [0.5, 0.5, 0.5], undefined, "steel"));
+  }
   // The units' doors: numbered, a lit window beside each, every 3.4 m, none where the lobby is.
   const lobby = i.use?.units[0];
   const door: Rgb = pickOf([[0.4, 0.1, 0.08], [0.1, 0.25, 0.3], [0.15, 0.15, 0.17]] as readonly Rgb[], b.id, 571);

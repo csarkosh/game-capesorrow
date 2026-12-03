@@ -715,8 +715,53 @@ function chainLinkCode(): string {
 export const CONTACT_CORE = 0.25;
 
 /**
+ * How far to either side of a fallen panel's line the dark at a fence's foot is taken away (m: wider than any fence's ribbon, `FENCE_SHADE`, so two lots'
+ * fences along one line lose theirs together), and the stretch along the fence, centred on the end of the panel's box, over which it comes back (m).
+ */
+export const FOOT_FADE_ACROSS = 1.2, FOOT_FADE_EASE = 0.3;
+/** The angle a panel of fence lies at (`KNOCK_SHAPE` in `knocked.ts`): the dark at its foot is gone by then. */
+const FOOT_FADE_REST = Math.PI / 2;
+
+/**
+ * How much of the dark at a fence's foot a moved thing takes away at a place on the ground, 0 to 1: nothing unless it is a panel of fence (`KnockMove.fence`),
+ * then the share of its fall it has made (its lean over the angle it lies at), where the place is within `FOOT_FADE_ACROSS` of the panel's line and along
+ * it inside the panel's box, eased out over `FOOT_FADE_EASE` about the box's end so that the posts the panel took with it lose theirs and the next panel's
+ * begins by degrees. The fragment stage's own arithmetic (`fenceFadeCode`), for the tests.
+ */
+export function fenceFootFade(m: KnockMove, x: number, z: number): number {
+  if (m.fence !== true) return 0;
+  const px = x - m.x;
+  const pz = z - m.z;
+  const along = Math.abs(px * m.ux + pz * m.uz);
+  const across = Math.abs(px * m.uz - pz * m.ux);
+  if (across > FOOT_FADE_ACROSS) return 0;
+  const inside = Math.min(1, Math.max(0, (m.hu + FOOT_FADE_EASE / 2 - along) / FOOT_FADE_EASE));
+  return inside * Math.min(1, Math.max(0, Math.abs(m.angle) / FOOT_FADE_REST));
+}
+
+/**
+ * The same in the fragment stage, for a pixel of a fence's ribbon: `tsCov` less what the fallen panels over it take (the most of them, where two boxes
+ * meet). Read only while something is moved (`townKnocked`), and of those only the panels of fence (`knockD<i>.z`).
+ */
+function fenceFadeCode(): string {
+  return [
+    "if(material.townKnocked>0.5){var tsFf=0.0;",
+    ...Array.from({ length: MAX_KNOCKED }, (_, i) =>
+      [
+        `if(material.townKnocked>${i}.5&&material.knockD${i}.z>0.5){`,
+        `let tsKp=input.worldPos.xz-material.knockA${i}.xy;let tsKc=material.knockC${i};`,
+        "let tsKl=abs(tsKp.x*tsKc.x+tsKp.y*tsKc.y);let tsKx=abs(tsKp.x*tsKc.y-tsKp.y*tsKc.x);",
+        `tsFf=max(tsFf,clamp((tsKc.z+${f(FOOT_FADE_EASE / 2)}-tsKl)/${f(FOOT_FADE_EASE)},0.0,1.0)*step(tsKx,${f(FOOT_FADE_ACROSS)})*clamp(abs(material.knockB${i}.z)/${f(FOOT_FADE_REST)},0.0,1.0));}`,
+      ].join(""),
+    ),
+    "tsCov=tsCov*(1.0-tsFf);}",
+  ].join("");
+}
+
+/**
  * A contact's two forms that find their own distance (`contactShade.ts`): a box's sheet (`BOX_SEED`), from how far the pixel is from the thing's rounded
  * footprint, and a fence's ribbon (`FENCE_SEED`), from how far it is from the fence's line and from the nearest of its posts. Both take the contact's cover.
+ * A fence's is taken away under a panel a car has felled (`fenceFadeCode`): the sheet is not the panel's and does not fall with it.
  */
 function contactFormCode(): string {
   const cover = (v: string): string => `(${f(CONTACT_CORE)}*pow(${v},5.0)+${f(1 - CONTACT_CORE)}*${v}*${v})`;
@@ -734,6 +779,7 @@ function contactFormCode(): string {
     `let tsAt=(input.uv.x-clamp(floor(input.uv.x+0.5),0.0,tsPc))*tsPn;`,
     `let tsVp=clamp(1.0-(length(vec2<f32>(tsAt,input.uv.y))-${f(FENCE_POST)})/(tsRe-${f(FENCE_POST)}),0.0,1.0);`,
     `tsCov=max(${w}.x*${cover("tsV")},${cover("tsVp")});`,
+    fenceFadeCode(),
     "}",
     `alpha=${w}.w*tsCov;`,
   ].join("");
@@ -972,7 +1018,7 @@ export const DOOR_VERTEX = [
  * vertex stage reads. `knockA<i>` is the thing's centre in the world (x, z) and the height of the ground it stands on; `knockB<i>` is the unit direction it
  * leans in (x, z), the angle it leans by (radians, 0 upright), and how far from its centre toward that direction the edge it turns about is; `knockC<i>` is
  * the box its vertices stand in, a unit vector along it (x, z) and its half extents along and across; `knockD<i>` is how far it has been slid over the
- * ground (x, z). `townKnocked` is how many are used.
+ * ground (x, z) and, in z, 1 for a panel of fence. `townKnocked` is how many are used. The fragment stage reads them too, for the dark at a fence's foot alone.
  */
 export const MAX_KNOCKED = 12;
 export type KnockMove = {
@@ -980,6 +1026,8 @@ export type KnockMove = {
   readonly dx: number; readonly dz: number; readonly angle: number; readonly edge: number;
   readonly ux: number; readonly uz: number; readonly hu: number; readonly hv: number;
   readonly sx: number; readonly sz: number;
+  /** Whether it is a panel of fence: the dark at a fence's foot is taken away under one that has fallen (`fenceFootFade`). */
+  readonly fence?: boolean;
 };
 
 /** Copies the things that are moved now into the uniforms. */
@@ -995,7 +1043,7 @@ export function writeKnocked(ready: TownReady, moves: readonly KnockMove[]): voi
     a[0] = m.x; a[1] = m.z; a[2] = m.y; a[3] = 0;
     b[0] = m.dx; b[1] = m.dz; b[2] = m.angle; b[3] = m.edge;
     c[0] = m.ux; c[1] = m.uz; c[2] = m.hu; c[3] = m.hv;
-    d[0] = m.sx; d[1] = m.sz; d[2] = 0; d[3] = 0;
+    d[0] = m.sx; d[1] = m.sz; d[2] = m.fence === true ? 1 : 0; d[3] = 0;
   }
 }
 
@@ -1049,8 +1097,10 @@ export const KNOCK_VERTEX = [
   "break;}}}",
 ].join("");
 
-/** The fields of the buffer: the doors' and the knocked things' are read by the vertex stage, the rest by the fragment. */
-const READY_FIELDS: readonly UniformField[] = [...uniformFields(emptyTownReady())].map((f) => (f.name.startsWith("door") || f.name === "townDoors" || f.name.startsWith("knock") || f.name === "townKnocked" ? { ...f, visibility: "vertex" as const } : f));
+/** The fields of the buffer: the doors' are read by the vertex stage, the knocked things' by both (the fragment's reading is `fenceFadeCode`), the rest by the fragment. */
+const READY_FIELDS: readonly UniformField[] = [...uniformFields(emptyTownReady())].map((f) =>
+  f.name.startsWith("door") || f.name === "townDoors" ? { ...f, visibility: "vertex" as const } : f.name.startsWith("knock") || f.name === "townKnocked" ? { ...f, visibility: "vertex-fragment" as const } : f,
+);
 
 /**
  * The depth steps (of a 24-bit buffer) between one rank of the flat ground and the next: the flat layer is drawn a fixed number of steps ahead of

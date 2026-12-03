@@ -50,6 +50,11 @@ export type Fx = {
   /** The normal the renderer lights the polygon by (a unit vector), where it is not the polygon's own: a blade of grass is a thin upright triangle lit as if it faced up and out, so the sky lights it. */
   readonly normal?: readonly [number, number, number];
   /**
+   * Lay the polygon's triangles again the other way round, on the same corners: it is there from behind and costs no vertex. Its back is lit by the
+   * front's normal, so it is for a sheet with a colour of its own (a chain-link's mesh) and for thin things (a fence post's face), not for a board or a wall (`back`).
+   */
+  readonly both?: boolean;
+  /**
    * Also lay the polygon's back: the same corners wound the other way, facing the other way (the town's materials cull back faces, so
    * a single sheet is not there from behind). `true` gives a plain back (the colour darker and greyer, no texture, no glow); an object
    * gives it a look of its own (a sign's back is bare board, an awning's underside dirty cloth). Lettering never shows on a back.

@@ -5,7 +5,7 @@ import { manifestOf } from "../../src/game/town/props/vehicleManifest.js";
 import type { Car } from "../../src/sim/car/types.js";
 
 function car(x: number, id = 1): Car {
-  return { id, x, y: 0, z: 0, hx: 1, hz: 0, speed: 10, slip: 0, steer: 0, controls: { throttle: 0, turn: 0, handbrake: false }, lights: false, owed: 0, seats: [0, 0, 0, 0] };
+  return { id, x, y: 0, z: 0, hx: 1, hz: 0, speed: 10, slip: 0, steer: 0, yaw: 0, gear: 1, rpm: 650, shift: 0, controls: { throttle: 0, turn: 0, handbrake: false, boost: false, horn: false }, lights: false, owed: 0, seats: [0, 0, 0, 0] };
 }
 
 // The model is never begun: the poses need only the ground.

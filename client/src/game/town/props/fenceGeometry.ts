@@ -2,14 +2,14 @@
  * Fences, drawn along the lot lines the plan gave them, following the ground (every post stands on the ground at its own place, so a panel steps with
  * the slope). A **picket** fence has posts, two rails and a picket every hand's width, some missing or leaning, the paint (painted-siding layer, peeling by wear) in one of
  * six colours; a **board** fence is vertical weathered boards (the weathered-boards layer, with moss and grime, a panel leaning or down); **post-and-wire**
- * has timber posts and three thin strands; **chain-link** is galvanized posts and a top rail with the mesh as a sheet in the town's glass layer whose
+ * has timber posts and three thin strands; **chain-link** is galvanized posts and a top rail with the mesh as a sheet in the town's glass layer, there from both sides (`Fx.both`), whose
  * diamonds of wire the shader draws (`CHAIN_SEED`, `townMaterial.ts`: filtered by the pixel, so they fade to a haze far off and never shimmer; a mesh of
- * real wires would). A gate hangs in the gap the plan left, shut or swung.
+ * real wires would). A gate hangs in the gap the plan left, shut or swung, its leaf drawn 7 cm short of each post so that a car that knocks it flat (`knockedDrawn.ts`) lays the leaf down and not the posts; what a panel's box must hold of the fence's lean is `panelFits`.
  */
 import { withMat } from "../materials.js";
 import { CHAIN_SEED } from "../buildingKit.js";
 import type { Fx } from "../townSurface.js";
-import type { MeshBuilder, Rgb, Vec3 } from "../meshBuilder.js";
+import { withKnock, type MeshBuilder, type Rgb, type Vec3 } from "../meshBuilder.js";
 import type { Surface } from "../townSurface.js";
 import type { Detail, TownGround } from "../townTypes.js";
 import type { Fence } from "../../../sim/town/types.js";
@@ -34,7 +34,7 @@ const RAIL_OUT = 0.035;
 export type PostBook = Map<string, [number, number][]>;
 
 /** Whether a post stands within 20 cm of (x, z) already; if not, it is entered. */
-function postTaken(book: PostBook, x: number, z: number, ns = ""): boolean {
+export function postTaken(book: PostBook, x: number, z: number, ns = ""): boolean {
   const cx = Math.floor(x / 0.4);
   const cz = Math.floor(z / 0.4);
   for (let i = -1; i <= 1; i++) {
@@ -97,7 +97,7 @@ function ribboned(book: PostBook, x: number, z: number, dx: number, dz: number):
   });
 }
 
-export function fenceGeometry(g: TownGround, sinks: { solid: Sink; glass: Sink; shade?: Sink }, f: Fence, detail: Detail, book: PostBook = new Map(), atWall: AtWall = () => false): void {
+export function fenceGeometry(g: TownGround, sinks: { solid: Sink; glass: Sink; shade?: Sink }, f: Fence, detail: Detail, book: PostBook = new Map(), atWall: AtWall = () => false, onLeaf?: (leaf: GateLeaf) => void): void {
   const len = Math.hypot(f.bx - f.ax, f.bz - f.az);
   if (len < 0.5) return;
   const ax = g.anchor.x + f.ax;
@@ -112,8 +112,94 @@ export function fenceGeometry(g: TownGround, sinks: { solid: Sink; glass: Sink; 
     const k = Math.min(n - 1, Math.floor(t));
     return p[1] - ((feet[k] as number) + ((feet[k + 1] as number) - (feet[k] as number)) * (t - k));
   };
-  sinks.solid(ax, az).withShade(footShadeOf(over, FENCE_SHADE[f.kind].rise), () => fenceDrawn(g, sinks, f, detail, book, atWall));
+  sinks.solid(ax, az).withShade(footShadeOf(over, FENCE_SHADE[f.kind].rise), () => withKnock(() => fenceDrawn(g, sinks, f, detail, book, atWall, onLeaf)));
   withContact(sinks.shade?.(ax, az), () => fenceFoot(g, f, book, atWall, ax, az, dx, dz, len, n));
+}
+
+/** The posts' half width along the fence (and across it, for the end face), by kind, metres. */
+export const POST_HALF: { readonly [K in Fence["kind"]]: number } = { board: 0.06, picket: 0.05, wire: 0.05, chain: 0.04 };
+/** The most a post leans, metres: along the fence for a wire fence's, out of its plane for the others' (0.15 and what `postLeanOf` adds to it). */
+export const POST_LEAN_MOST = 0.35;
+/** The most a leaning picket's top reaches out of the posts' plane: its lean (at most 0.2), the 1.1 of the point it rises to, and the 3 cm it stands behind. */
+const PICKET_REACH = 0.25;
+/** How far the strands of a wire fence and the rail and mesh of a chain-link fence stand off the posts' plane, tubes' radius included. */
+const STRAND_REACH = 0.08;
+
+/** How far a board fence's panel `k` of `n` leans out at its top (0 when it stands), and whether it is down (it leans a third further, and its top is lower). */
+export function boardLeanOf(f: Fence, n: number, k: number): { lean: number; down: boolean } {
+  if (f.kind !== "board" || k < 0 || k >= n) return { lean: 0, down: false };
+  const missing = rnd(f.seed, 100 + k);
+  const down = missing < f.wear * 0.2;
+  return { lean: down ? 0.4 + rnd(f.seed, 130 + k) * 0.8 : missing < f.wear * 0.4 ? 0.1 + rnd(f.seed, 131 + k) * 0.2 : 0, down };
+}
+
+/**
+ * How far post `k` of `n` leans (0 when it stands). A post beside a leaning panel of boards stands: leaning out of the fence's plane with it, its face would lie in the
+ * boards' plane. A wire fence's posts lean along the fence, the others' out of its plane.
+ */
+export function postLeanOf(f: Fence, n: number, k: number): number {
+  const leans = rnd(f.seed, 50 + k) < f.wear * 0.3 && boardLeanOf(f, n, k - 1).lean === 0 && boardLeanOf(f, n, k).lean === 0;
+  return leans ? 0.15 + rnd(f.seed, 80 + k) * 0.2 : 0;
+}
+
+/**
+ * The half extents of the box each panel of a run (the ones `fencePanels` lists, in its order) stands in as the vertex stage turns it, as far as what the fence draws
+ * for it reaches: along the run, the panel's own half length and what overhangs it (a wire fence's post leans along the fence, over the next panel; the others' posts
+ * are as wide as the 6 cm a margin holds); across it, the tallest lean the panel and the posts at its two ends have, or the stand-off of the rail, strands or mesh.
+ * The vertex stage is handed at least the margins of `knocked.ts` (`BOX_MARGIN`, `FENCE_MARGIN`) and at least these, `FIT_SLACK` over.
+ */
+export function panelFits(f: Fence): { hu: number; hv: number }[] {
+  const len = Math.hypot(f.bx - f.ax, f.bz - f.az);
+  if (len < 0.5) return [];
+  const n = panelsOf(f, len);
+  const out: { hu: number; hv: number }[] = [];
+  for (let k = 0; k < n; k++) {
+    const s0 = (len * k) / n;
+    const s1 = (len * (k + 1)) / n;
+    if (f.gate !== null && Math.abs((s0 + s1) / 2 - f.gate.at) < f.gate.width / 2) continue;
+    // A wire fence's post leans along the fence into the next panel: past the end of this one, unless this is the run's last, whose end post leans back (`fenceDrawn`).
+    const over = f.kind === "wire" && k + 1 < n ? postLeanOf(f, n, k + 1) + POST_HALF.wire : POST_HALF[f.kind];
+    const post = Math.max(postLeanOf(f, n, k), postLeanOf(f, n, k + 1)) + POST_HALF[f.kind];
+    const boards = boardLeanOf(f, n, k);
+    let across = f.kind === "picket" ? PICKET_REACH : STRAND_REACH;
+    if (f.kind === "board") across = 0.045 + boards.lean * (boards.down ? 1.3 : 1);
+    if (f.kind !== "wire") across = Math.max(across, post);
+    out.push({ hu: (s1 - s0) / 2 + over + FIT_SLACK, hv: across + FIT_SLACK });
+  }
+  return out;
+}
+/** What a box is made bigger than the furthest thing it must hold, metres: the rounding of the arithmetic that drew it. */
+export const FIT_SLACK = 0.01;
+
+/** How far short of each post the gate's leaf is drawn, metres: the posts' faces reach 6 cm (`POST_HALF.board`) along the leaf, and the box the leaf falls by must not hold them. */
+export const LEAF_SHORT = 0.07;
+/** How far a leaf's fixtures stand to the side of its line, metres: the leaf's face 3 cm, a wire strand's 4 cm and a tube's radius, a brace's 7 cm and its radius of 2.5 cm. */
+export const LEAF_ACROSS = 0.1;
+
+/** A gate's leaf as it is drawn, in the world: its hinge and its tip (its line, as long as the gap is wide), and the box between the two ends of what is drawn. */
+export type GateLeaf = { readonly hingeX: number; readonly hingeZ: number; readonly tipX: number; readonly tipZ: number; readonly cx: number; readonly cz: number; readonly ux: number; readonly uz: number; readonly hu: number; readonly hv: number };
+
+/**
+ * Where a fence's gate leaf is, as `fenceDrawn` hangs it: from the hinge post at the gap's start to a tip a leaf's width off, turned `open` of the way (`open` times 1.3 radians) to one side
+ * or the other. Its box is the leaf's line between `LEAF_SHORT` in from each end, 5 mm longer, and `LEAF_ACROSS` wide each way. `ox` and `oz`: the anchor the plan's frame is placed at.
+ */
+export function gateLeafOf(f: Fence, ox: number, oz: number): GateLeaf {
+  const gate = f.gate as NonNullable<Fence["gate"]>;
+  const len = Math.hypot(f.bx - f.ax, f.bz - f.az);
+  const dx = (f.bx - f.ax) / len;
+  const dz = (f.bz - f.az) / len;
+  const th = gate.open * 1.3;
+  const ex = Math.cos(th) * gate.width;
+  const ez = Math.sin(th) * gate.width * (rnd(f.seed, 9) < 0.5 ? 1 : -1);
+  const s0 = gate.at - gate.width / 2;
+  const hingeX = ox + f.ax + dx * s0;
+  const hingeZ = oz + f.az + dz * s0;
+  const tipX = hingeX + dx * ex - dz * ez;
+  const tipZ = hingeZ + dz * ex + dx * ez;
+  const l = Math.hypot(tipX - hingeX, tipZ - hingeZ);
+  const ux = (tipX - hingeX) / l;
+  const uz = (tipZ - hingeZ) / l;
+  return { hingeX, hingeZ, tipX, tipZ, cx: (hingeX + tipX) / 2, cz: (hingeZ + tipZ) / 2, ux, uz, hu: (l - 2 * LEAF_SHORT) / 2 + 0.005, hv: LEAF_ACROSS };
 }
 
 /** How many panels a fence `len` metres long has: a post at every panel's end. */
@@ -160,7 +246,7 @@ function fenceFoot(g: TownGround, f: Fence, book: PostBook, atWall: AtWall, ax: 
   }
 }
 
-function fenceDrawn(g: TownGround, sinks: { solid: Sink; glass: Sink }, f: Fence, detail: Detail, book: PostBook, atWall: AtWall): void {
+function fenceDrawn(g: TownGround, sinks: { solid: Sink; glass: Sink }, f: Fence, detail: Detail, book: PostBook, atWall: AtWall, onLeaf?: (leaf: GateLeaf) => void): void {
   const ax = g.anchor.x + f.ax;
   const az = g.anchor.z + f.az;
   const bx = g.anchor.x + f.bx;
@@ -190,7 +276,7 @@ function fenceDrawn(g: TownGround, sinks: { solid: Sink; glass: Sink }, f: Fence
   const postMat = f.kind === "chain" ? "steel" : f.kind === "picket" ? "boards" : "wood";
   // The chain-link's mesh, as its sheet carries it (`CHAIN_SEED`): its wire's colour, and its corners' places in metres along the fence and up, for the diamonds.
   const wireC = mixC(WIRE_NEW, WIRE_RUST, old * 0.6);
-  const mesh = (uvs: readonly (readonly [number, number])[]): Fx => ({ clear: 0.5, seed: CHAIN_SEED, size: [wireC[0], wireC[1]], tilt: [wireC[2], 1], uvs });
+  const mesh = (uvs: readonly (readonly [number, number])[]): Fx => ({ clear: 0.5, seed: CHAIN_SEED, size: [wireC[0], wireC[1]], tilt: [wireC[2], 1], uvs, both: true });
   // A post is two crossed quads, upright (a leaning one tilts); the low tier leaves the posts of a wire and chain fence out.
   const postBox = (s: number, h: number, w: number, c: Rgb, lean = 0): void => {
     const p = at(s);
@@ -213,24 +299,19 @@ function fenceDrawn(g: TownGround, sinks: { solid: Sink; glass: Sink }, f: Fence
       const dd = dx * p.x + dz * p.z;
       if (clashing(book, dx, dz, dd, t0, t1, p.y, p.y + h).length === 0) {
         lay(book, { nx: dx, nz: dz, d: dd, t0, t1, y0: p.y, y1: p.y + h });
-        withMat(postMat, () => m.poly([[p.x - nx * w, p.y, p.z - nz * w], [p.x + nx * w, p.y, p.z + nz * w], [tx + nx * w, p.y + h, tz + nz * w], [tx - nx * w, p.y + h, tz - nz * w]], [dx, 0, dz], c));
+        withMat(postMat, () => m.poly([[p.x - nx * w, p.y, p.z - nz * w], [p.x + nx * w, p.y, p.z + nz * w], [tx + nx * w, p.y + h, tz + nz * w], [tx - nx * w, p.y + h, tz - nz * w]], [dx, 0, dz], c, undefined, { both: true }));
       }
     }
   };
   // Posts.
   const postC: Rgb = f.kind === "chain" ? GALV : f.kind === "picket" ? mixC(paint, TIMBER, 0.2) : mixC(TIMBER, [0.3, 0.28, 0.25], rnd(f.seed, 1) * 0.6);
-  // How far a board fence's panel k leans out at its top (0 when it stands), as the panels below draw it.
-  const panelLean = (k: number): number => {
-    if (f.kind !== "board" || k < 0 || k >= n) return 0;
-    const missing = rnd(f.seed, 100 + k);
-    return missing < old * 0.2 ? 0.4 + rnd(f.seed, 130 + k) * 0.8 : missing < old * 0.4 ? 0.1 + rnd(f.seed, 131 + k) * 0.2 : 0;
-  };
+  const panelLean = (k: number): number => boardLeanOf(f, n, k).lean;
   for (let k = 0; k <= n; k++) {
     const s = (len * k) / n;
     if (inGate(s)) continue;
     // A post beside a leaning panel of boards stands: leaning out of the fence's plane with it, its face would lie in the boards' plane.
-    const leans = rnd(f.seed, 50 + k) < old * 0.3 && panelLean(k - 1) === 0 && panelLean(k) === 0;
-    postBox(s, H + (f.kind === "picket" ? 0.1 : 0.05), f.kind === "chain" ? 0.04 : f.kind === "board" ? 0.06 : 0.05, postC, leans ? 0.15 + rnd(f.seed, 80 + k) * 0.2 : 0);
+    // A wire fence's last post leans back along the fence, into its panel, as the others lean forward into theirs: none leans out over the end of the run.
+    postBox(s, H + (f.kind === "picket" ? 0.1 : 0.05), POST_HALF[f.kind], postC, f.kind === "wire" && k === n ? -postLeanOf(f, n, k) : postLeanOf(f, n, k));
   }
   for (let k = 0; k < n; k++) {
     const s0 = (len * k) / n;
@@ -320,7 +401,7 @@ function fenceDrawn(g: TownGround, sinks: { solid: Sink; glass: Sink }, f: Fence
         tube(m, pts, 0.018, [0.18, 0.17, 0.16], 3, true);
       }
     } else {
-      // Chain-link: the mesh as a see-through sheet (both ways), a top rail, a tension wire at the foot.
+      // Chain-link: the mesh as a see-through sheet (both ways: `mesh`), a top rail, a tension wire at the foot.
       const top = (p: { x: number; z: number; y: number }, w: number): Vec3 => [p.x, p.y + H - 0.05 - (rnd(f.seed, 400 + k) < old * 0.15 ? 0.4 * w : 0), p.z];
       const back = (p: Vec3): Vec3 => [p[0] - nx * BEHIND, p[1], p[2] - nz * BEHIND];
       const pa: Vec3 = back([a.x, a.y + 0.06, a.z]);
@@ -332,39 +413,43 @@ function fenceDrawn(g: TownGround, sinks: { solid: Sink; glass: Sink }, f: Fence
       if (!low) withMat("steel", () => tube(m, [[a.x + nx * RAIL_OUT, a.y + H, a.z + nz * RAIL_OUT], [b.x + nx * RAIL_OUT, b.y + H, b.z + nz * RAIL_OUT]], 0.022, GALV, 3));
     }
   }
-  // The gate.
-  // Two lots' fences along one lot line each hang a gate in the same gap: one is drawn.
+  // The gate: a leaf hung from its hinge post, shut across the gap or swung. It is drawn 7 cm short of each post (`LEAF_SHORT`), so that the box a car knocks it down by
+  // (`gateLeafOf`) takes none of the posts' faces, which stand when it falls. Two lots' fences along one lot line each hang a gate in the same gap: one is drawn.
   if (gate !== null && !atWall(ax + dx * gate.at, az + dz * gate.at) && !postTaken(book, ax + dx * gate.at, az + dz * gate.at, "gate")) {
+    const leaf = gateLeafOf(f, g.anchor.x, g.anchor.z);
+    onLeaf?.(leaf);
     const s0 = gate.at - gate.width / 2;
     const hinge = at(s0);
-    const th = gate.open * 1.3;
-    const ex = Math.cos(th) * gate.width;
-    const ez = Math.sin(th) * gate.width * (rnd(f.seed, 9) < 0.5 ? 1 : -1);
-    const tipX = hinge.x + dx * ex + nx * ez;
-    const tipZ = hinge.z + dz * ex + nz * ez;
+    const tipX = leaf.tipX;
+    const tipZ = leaf.tipZ;
     const tipY = groundAt(g, tipX, tipZ) - 0.03 + (gate.open > 0.5 ? -0.08 : 0);
-    postBox(s0, H + 0.1, 0.06, postC);
-    postBox(gate.at + gate.width / 2, H + 0.1, 0.06, postC);
+    postBox(s0, H + 0.1, POST_HALF.board, postC);
+    postBox(gate.at + gate.width / 2, H + 0.1, POST_HALF.board, postC);
     const hh = H * 0.9;
     const gx = tipZ - hinge.z;
     const gz = -(tipX - hinge.x);
     const gl2 = Math.sqrt(gx * gx + gz * gz) || 1;
+    // A point of the leaf's line `t` of the way from the hinge to the tip, `y` above its foot there: the leaf spans `t0` to `t1`, short of the posts.
+    const t0 = LEAF_SHORT / gate.width;
+    const t1 = 1 - t0;
+    // The brace is a tube tilted up its length, so its ends' rings reach 2 cm along the leaf: it begins 3 cm further in, that they too lie in the leaf's box.
+    const brace = 0.03 / gate.width;
+    const pt = (t: number, y: number): Vec3 => [hinge.x + (tipX - hinge.x) * t, hinge.y + (tipY - hinge.y) * t + y, hinge.z + (tipZ - hinge.z) * t];
     // The leaf stands 3 cm to the side its face looks along, and what is fixed to it 4 cm: nothing of it lies within 2 cm of the posts' plane or of its own.
     const sh = (p: Vec3, d: number): Vec3 => [p[0] + (gx / gl2) * d, p[1], p[2] + (gz / gl2) * d];
-    const q: Vec3[] = [sh([hinge.x, hinge.y + 0.15, hinge.z], 0.03), sh([tipX, tipY + 0.15, tipZ], 0.03), sh([tipX, tipY + hh, tipZ], 0.03), sh([hinge.x, hinge.y + hh, hinge.z], 0.03)];
+    const q: Vec3[] = [sh(pt(t0, 0.15), 0.03), sh(pt(t1, 0.15), 0.03), sh(pt(t1, hh), 0.03), sh(pt(t0, hh), 0.03)];
     if (f.kind === "chain") {
-      const uq: [number, number][] = [[0, (q[0] as Vec3)[1]], [gate.width, (q[1] as Vec3)[1]], [gate.width, (q[2] as Vec3)[1]], [0, (q[3] as Vec3)[1]]];
+      const uq: [number, number][] = [[LEAF_SHORT, (q[0] as Vec3)[1]], [gate.width - LEAF_SHORT, (q[1] as Vec3)[1]], [gate.width - LEAF_SHORT, (q[2] as Vec3)[1]], [LEAF_SHORT, (q[3] as Vec3)[1]]];
       gl.poly(q, [gx / gl2, 0, gz / gl2], wireC, undefined, mesh(uq));
-      gl.poly([q[1] as Vec3, q[0] as Vec3, q[3] as Vec3, q[2] as Vec3], [-gx / gl2, 0, -gz / gl2], wireC, undefined, mesh([uq[1], uq[0], uq[3], uq[2]] as [number, number][]));
       withMat("steel", () => tube(m, [sh(q[3] as Vec3, 0.01), sh(q[2] as Vec3, 0.01)], 0.022, GALV, 3));
     } else if (f.kind === "wire") {
-      for (const y of [0.4, 0.78, 1.1]) tube(m, [sh([hinge.x, hinge.y + y, hinge.z], 0.04), sh([tipX, tipY + y, tipZ], 0.04)], 0.02, [0.3, 0.26, 0.2], 3, true);
+      for (const y of [0.4, 0.78, 1.1]) tube(m, [sh(pt(t0, y), 0.04), sh(pt(t1, y), 0.04)], 0.02, [0.3, 0.26, 0.2], 3, true);
     } else {
       const sf: Surface = f.kind === "board" ? surfBoard([hinge.x, hinge.y, hinge.z]) : surfPicket([hinge.x, hinge.y, hinge.z]);
       const c: Rgb = f.kind === "board" ? [0.3, 0.28, 0.25] : paint;
       m.poly(q, [gx / gl2, 0, gz / gl2], c, sf);
       m.poly([q[1] as Vec3, q[0] as Vec3, q[3] as Vec3, q[2] as Vec3], [-gx / gl2, 0, -gz / gl2], c, sf);
-      withMat(postMat, () => m.prism(sh([hinge.x, hinge.y + 0.2, hinge.z], 0.07), sh([tipX, tipY + hh - 0.05, tipZ], 0.07), 0.025, 3, postC, null));
+      withMat(postMat, () => m.prism(sh(pt(t0 + brace, 0.2), 0.07), sh(pt(t1 - brace, hh - 0.05), 0.07), 0.025, 3, postC, null));
     }
   }
 }

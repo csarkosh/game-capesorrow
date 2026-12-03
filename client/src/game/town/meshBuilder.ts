@@ -604,6 +604,10 @@ export class MeshBuilder {
       if (flip) this.idx.push3(base, base + i, base + i + 1);
       else this.idx.push3(base, base + i + 1, base + i);
     }
+    if (fx?.both === true) {
+      const to = this.idx.length;
+      for (let t = iFrom; t < to; t += 3) this.idx.push3(this.idx.data[t] as number, this.idx.data[t + 2] as number, this.idx.data[t + 1] as number);
+    }
     // A back with no look of its own is of what the front is: its material, or its surface a shade darker.
     this.noteSolid(iFrom);
     if (fx?.back !== undefined) this.twin(points, [-nx, -ny, -nz], colour, fx, given);
