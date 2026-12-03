@@ -63,12 +63,18 @@ export type MinimapEnv = {
   /** The context a canvas is drawn through; `scale` is the canvas's pixels to a css pixel. */
   context(canvas: HTMLCanvasElement, scale: () => number): MapCtx | null;
   log(message: string, error: unknown): void;
+  /**
+   * Whether opening the large map is spread over frames: the phone on the frame after the pause (whose own work is in the first), the map's drawing on the next and the list's
+   * distances on the one after, while the phone slides in. Absent, all of it is done at once (a test's).
+   */
+  readonly spread?: boolean;
 };
 
 export function realEnv(): MinimapEnv {
   return {
     doc: document,
     win: window,
+    spread: true,
     now: () => performance.now() / 1000,
     clock: () => performance.now(),
     context(canvas, scale) {
@@ -158,6 +164,8 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
   let canvasIn: "root" | "phone" = "root";
   // What the map needs before it is first wanted, made a little each frame.
   let ready: MapReady | null = null;
+  // Frames since the game was paused, for an opening that is spread over them (`MinimapEnv.spread`).
+  let pausedFrames = 0;
   // When the watch's starting face was last whole, in seconds: it fades out from there. Never shown where the map was made when the watch came up.
   let startAt = -Infinity;
   // When a phone that is sliding away is taken out of the page, in seconds, or 0.
@@ -564,7 +572,9 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     }
     const graph = graphIfMade(data);
     const wantPaused = mapAsk.open || (!f.engaged && everEngaged);
-    if (wantPaused !== paused) setPaused(wantPaused, f);
+    pausedFrames = wantPaused ? pausedFrames + 1 : 0;
+    const opened = env.spread === true ? pausedFrames : Infinity;
+    if (wantPaused !== paused && (!wantPaused || opened >= 2)) setPaused(wantPaused, f);
     if (jump > 0 && --jump === 0) root.style.transition = "";
     if (hideAt > 0 && now >= hideAt && mode === "off") {
       hideAt = 0;
@@ -631,7 +641,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     if (paused && phone !== null) {
       phone.setStatus(formatClock(f.hour), vs.nightGoal === 1);
       phone.setSearch(goal2 === null ? null : goal2.name, goal2 === null || route === null ? null : formatDistance(route.length));
-      if (now - listAt >= 1) {
+      if (now - listAt >= 1 && opened >= 4) {
         listAt = now;
         // Until the streets' graph is made the places are listed by the straight line, with no distance said.
         lens = graph === null ? data.places.map((p) => Math.hypot(p.x - ox, p.z - oz)) : routeLengths(graph, profile, ox, oz, data.places);
@@ -641,7 +651,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       lens.forEach((l, i) => {
         if (nearest < 0 || l < (lens[nearest] as number)) nearest = i;
       });
-      data.places.forEach((p, i) => phone?.setRow(p.id, graph === null ? "" : formatDistance((lens[i] as number | undefined) ?? 0), i === nearest, nav.dest !== null && nav.dest.kind === "place" && nav.dest.id === p.id));
+      data.places.forEach((p, i) => phone?.setRow(p.id, graph === null || lens.length === 0 ? "" : formatDistance((lens[i] as number | undefined) ?? 0), i === nearest, nav.dest !== null && nav.dest.kind === "place" && nav.dest.id === p.id));
     }
     // A phone that has slid away is taken out of the page, and the canvas goes back to the root.
     if (phoneHideAt > 0 && now >= phoneHideAt && !paused && phone !== null) {
@@ -653,7 +663,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     }
 
     // Redraw policy: the minimap when something it shows changed by a pixel (or the looks are easing), at most 30 a second; the large map on input and when the mark moves.
-    if (mode === "off") return;
+    if (mode === "off" || (paused && opened < 3)) return;
     const w = paused ? bigW : mode === "watch" ? WATCH_W : smallSize;
     const mmpp = paused ? vs.lmpp : mode === "watch" ? watchView(WATCH_W, WATCH_H, f.x, f.z, f.heading).mpp : minimapView(vs, w, w, f.x, f.z, f.heading).mpp;
     const clock = mode === "watch" ? formatClock(f.hour) : "";

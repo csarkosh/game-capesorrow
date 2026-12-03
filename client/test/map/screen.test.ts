@@ -21,7 +21,7 @@ const SEED = 20261121;
 type Listener = (e: Record<string, unknown>) => void;
 
 /** A window of a size, with the keys it is sent, and a document to match: the minimap's whole page. */
-function page(width: number, height: number, dpr = 2) {
+function page(width: number, height: number, dpr = 2, spread = false) {
   const doc: StandInDocument = installStandInDom();
   const container = doc.createElement("div");
   doc.body.append(container);
@@ -64,6 +64,7 @@ function page(width: number, height: number, dpr = 2) {
     clock: () => now * 1000,
     context: () => ctx,
     log: (...a) => logs.push(a),
+    spread,
   };
   const calls = { pause: 0 };
   const map: Minimap = createMinimap(asHtml(container), { onPause: () => calls.pause++ }, env);
@@ -346,6 +347,29 @@ describe("the large map's controls", () => {
     expect(search.querySelector("span.d")?.textContent).toMatch(/^ \u00b7 \d+ m$|^ \u00b7 [\d.]+ km$/);
     clickOn(search);
     expect(nav.dest).toBeNull();
+  });
+});
+
+describe("opening the large map", () => {
+  it("is spread over the frames after the pause: the pause's own, the phone, the drawing, then the distances", () => {
+    const p = page(1440, 900, 2, true);
+    p.settle();
+    const dist = (): string => ((p.map.info().phoneEl as unknown as StandInElement).querySelector("span.dist")?.textContent ?? "");
+    const step = (): number => {
+      const before = p.ctx.ops;
+      p.tick(1 / 60);
+      p.map.frame(p.frame({ engaged: false }));
+      return p.ctx.ops - before;
+    };
+    step();
+    expect(p.map.info().paused).toBe(false);
+    expect(step()).toBe(0);
+    expect(p.map.info().paused).toBe(true);
+    expect(dist()).toBe("");
+    expect(step()).toBeGreaterThan(0);
+    expect(dist()).toBe("");
+    step();
+    expect(dist()).toMatch(/m$/);
   });
 });
 
