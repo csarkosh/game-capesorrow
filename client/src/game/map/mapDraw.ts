@@ -41,21 +41,24 @@ export type Scene = {
   readonly watch?: boolean;
 };
 
-type StreetGroup = { readonly cls: number; readonly w: number; readonly path: PathLike };
+type StreetGroup = { readonly cls: number; readonly w: number; readonly bridge: boolean; readonly path: PathLike };
 type TilePaths = {
-  green: PathLike | null; block: PathLike | null; made: PathLike | null; deck: PathLike | null; pavement: PathLike | null;
+  green: PathLike | null; block: PathLike | null; water: PathLike | null; made: PathLike | null; deck: PathLike | null; deckDetail: PathLike | null; pavement: PathLike | null;
   building: PathLike | null; landmark: PathLike | null; enterable: PathLike | null;
-  streets: StreetGroup[]; stairs: PathLike | null; rails: PathLike | null;
+  streets: StreetGroup[]; stairs: PathLike | null; rails: PathLike | null; trestles: PathLike | null;
 };
+
+/** The large map shows the detail (piers, floats and gangways, the crossings' marks, the swing span, the landmarks' names) at this many metres a pixel or fewer: the corner map and the watch never do. */
+export const DETAIL_MPP = 2.5;
 
 /** The side of a tile of the paths, in cells. */
 export const TILE_CELLS = 4;
 
-/** What a tile's paths cost at the most: a fill for each of its eight classes of ground and building, a stroke for the edges of three, two for the rails and one for the stairs, and a casing and a fill for each group of streets (eleven at the most, from the classes and widths there are): the bound a frame is held to is this for each tile it shows. */
-export const OPS_PER_TILE = 40;
+/** What a tile's paths cost at the most: a fill for each of its ten classes of ground and building, a stroke for the edges of three, two for the rails, two for a trestle and one for the stairs, and a casing and a fill for each group of streets (eleven at the most, from the classes and widths there are, a bridge's apart): the bound a frame is held to is this for each tile it shows. */
+export const OPS_PER_TILE = 44;
 
-/** How many drawing operations a frame has besides its tiles': the water, the land, the quay, the route's two, the slim line, and the marks: three for a pin (four at the border) of each of four places, two for each of five flags, three for the player. The street names are one each besides, and a tile has at most as many as it has labels. */
-export const OPS_FIXED = 60;
+/** How many drawing operations a frame has besides its tiles': the water, the land, the quays, the detail's few (a crossing's marks, the swing span, three landmarks' names), the route's two, the slim line, and the marks: three for a pin (four at the border) of each of four places, two for each of five flags, three for the player. The street names are one each besides, and a tile has at most as many as it has labels. */
+export const OPS_FIXED = 70;
 
 /** A tile: its place in the grid of tiles, its cells that hold something, and the world's rectangle it covers. */
 export type Tile = { readonly tx: number; readonly tz: number; readonly cells: MapCell[]; readonly x0: number; readonly z0: number };
@@ -133,20 +136,21 @@ export class MapDrawer {
         for (const c of tile.cells) for (const v of pick(c)) seen.add(v);
         return [...seen];
       };
-      const groups = new Map<string, { cls: number; w: number; segs: Seg[] }>();
+      const groups = new Map<string, { cls: number; w: number; bridge: boolean; segs: Seg[] }>();
       for (const s of once((c) => c.streets)) {
         const w = Math.round(s.w * 2) / 2;
-        const key = `${s.cls}:${w}`;
+        const bridge = s.bridge === true;
+        const key = `${s.cls}:${w}:${bridge ? 1 : 0}`;
         const g = groups.get(key);
-        if (g === undefined) groups.set(key, { cls: s.cls, w, segs: [s] });
+        if (g === undefined) groups.set(key, { cls: s.cls, w, bridge, segs: [s] });
         else g.segs.push(s);
       }
       const streets: StreetGroup[] = [];
-      for (const g of groups.values()) streets.push({ cls: g.cls, w: g.w, path: segPath(ctx, g.segs) as PathLike });
+      for (const g of groups.values()) streets.push({ cls: g.cls, w: g.w, bridge: g.bridge, path: segPath(ctx, g.segs) as PathLike });
       p = {
-        green: polyPath(ctx, once((c) => c.green)), block: polyPath(ctx, once((c) => c.block)), made: polyPath(ctx, once((c) => c.made)), deck: polyPath(ctx, once((c) => c.deck)), pavement: polyPath(ctx, once((c) => c.pavement)),
+        green: polyPath(ctx, once((c) => c.green)), block: polyPath(ctx, once((c) => c.block)), water: polyPath(ctx, once((c) => c.water)), made: polyPath(ctx, once((c) => c.made)), deck: polyPath(ctx, once((c) => c.deck)), deckDetail: polyPath(ctx, once((c) => c.deckDetail)), pavement: polyPath(ctx, once((c) => c.pavement)),
         building: polyPath(ctx, once((c) => c.building)), landmark: polyPath(ctx, once((c) => c.landmark)), enterable: polyPath(ctx, once((c) => c.enterable)),
-        streets, stairs: segPath(ctx, once((c) => c.stairs)), rails: segPath(ctx, once((c) => c.rails)),
+        streets, stairs: segPath(ctx, once((c) => c.stairs)), rails: segPath(ctx, once((c) => c.rails)), trestles: segPath(ctx, once((c) => c.trestles)),
       };
       this.paths.set(tile, p);
       this.built++;
@@ -166,8 +170,10 @@ export class MapDrawer {
       path.closePath();
       this.land = path;
       const q = this.ctx.newPath();
-      q.moveTo(data.quay.x0, data.quay.z0);
-      q.lineTo(data.quay.x1, data.quay.z1);
+      for (const quay of data.quays) {
+        q.moveTo(quay.x0, quay.z0);
+        q.lineTo(quay.x1, quay.z1);
+      }
       this.quay = q;
       this.landFor = data;
     }
@@ -231,7 +237,8 @@ export class MapDrawer {
     }
     const list: TilePaths[] = [];
     for (const t of tiles) list.push(this.pathsOf(t));
-    const fillAll = (field: "made" | "green" | "block" | "deck" | "pavement" | "building" | "landmark" | "enterable", colour: string): void => {
+    const detail = s.large && mpp <= DETAIL_MPP;
+    const fillAll = (field: "water" | "made" | "green" | "block" | "deck" | "deckDetail" | "pavement" | "building" | "landmark" | "enterable", colour: string): void => {
       for (const c of list) {
         const p = c[field];
         if (p !== null) {
@@ -249,11 +256,20 @@ export class MapDrawer {
         }
       }
     };
+    // The estuary's water over the land (the sea's colour), then the made ground, which stands over it.
+    fillAll("water", pal.water);
     fillAll("made", pal.made);
     fillAll("green", pal.green);
     fillAll("block", pal.block);
     fillAll("deck", pal.deck);
-    // The railroad: its ties as short bars across a thin grey line.
+    if (detail) fillAll("deckDetail", pal.deck);
+    // The railroad: where it is on a trestle over the water, a timber deck under it; then its ties as short bars across a thin grey line.
+    for (const c of list) {
+      if (c.trestles === null) continue;
+      ctx.stroke(c.trestles, pal.trestleEdge, 6 * mpp + 2);
+      ctx.stroke(c.trestles, pal.trestle, 4.2 * mpp + 1);
+      this.ops += 2;
+    }
     for (const c of list) {
       if (c.rails === null) continue;
       ctx.stroke(c.rails, pal.rail, 4 * mpp, { dash: [1.1 * mpp, 3.4 * mpp] });
@@ -266,12 +282,15 @@ export class MapDrawer {
         for (const g of c.streets) {
           const w = streetWidths(g.cls, g.w, e, mpp);
           const col = streetColours(pal, g.cls);
-          ctx.stroke(g.path, pass === 0 ? col.casing : col.fill, pass === 0 ? w.casing : w.fill, { cap: "round" });
+          // A bridge's casing is a darker, wider edge and has square ends: it stands out of the road that runs on at either end.
+          if (g.bridge) ctx.stroke(g.path, pass === 0 ? pal.bridge : col.fill, pass === 0 ? w.casing + 4 * mpp : w.fill, { cap: pass === 0 ? "butt" : "round" });
+          else ctx.stroke(g.path, pass === 0 ? col.casing : col.fill, pass === 0 ? w.casing : w.fill, { cap: "round" });
           this.ops++;
         }
       }
     }
     fillAll("pavement", pal.street);
+    if (detail) this.railDetail(s, pal);
     for (const c of list) {
       if (c.stairs === null) continue;
       ctx.stroke(c.stairs, pal.stair, Math.max(3, 2 * mpp), { dash: [0.5, 0.75] });
@@ -289,6 +308,7 @@ export class MapDrawer {
     // Everything else is in the view's pixels.
     ctx.setTransform(k, 0, 0, k, 0, 0);
     this.labels(s, pal, tiles);
+    if (detail) this.namedPlaces(s, pal);
     if (s.route !== null) this.route(s, pal);
     this.marks(s, pal);
     if (s.slim !== null) this.slim(s, pal, s.slim);
@@ -296,6 +316,56 @@ export class MapDrawer {
     if (s.watch === true) {
       drawWatchRim(ctx, v.w, v.h);
       this.ops += 2;
+    }
+  }
+
+  /** The railroad's detail, in the view's world transform: the swing span's housing across the line and a crossbuck at each grade crossing. */
+  private railDetail(s: Scene, pal: Palette): void {
+    const { data, view: v } = s;
+    const ctx = this.ctx;
+    const mpp = v.mpp;
+    const reach = 40 * mpp + 60;
+    const near = (x: number, z: number): boolean => Math.abs(x - v.cx) < v.w * mpp + reach && Math.abs(z - v.cz) < v.h * mpp + reach;
+    const sw = data.swing;
+    if (sw !== null && near(sw.x, sw.z)) {
+      const span = ctx.newPath();
+      span.moveTo(sw.x - sw.dx * sw.half, sw.z - sw.dz * sw.half);
+      span.lineTo(sw.x + sw.dx * sw.half, sw.z + sw.dz * sw.half);
+      ctx.stroke(span, pal.swing, 3.4 * mpp + 1);
+      const pivot = ctx.newPath();
+      pivot.moveTo(sw.x + 3.2 * mpp + 2, sw.z);
+      pivot.arc(sw.x, sw.z, 3.2 * mpp + 2, 0, Math.PI * 2);
+      ctx.fill(pivot, pal.swing);
+      this.ops += 2;
+    }
+    let marks: PathLike | null = null;
+    for (const c of data.crossings) {
+      if (!near(c.x, c.z)) continue;
+      marks ??= ctx.newPath();
+      // A crossbuck: two short bars crossing at the track, a little over the way's half width from its middle.
+      const r = Math.max(5, 3 * mpp);
+      for (const sgn of [-1, 1]) {
+        const ax = c.dx * Math.cos(sgn * 0.7) - c.dz * Math.sin(sgn * 0.7);
+        const az = c.dx * Math.sin(sgn * 0.7) + c.dz * Math.cos(sgn * 0.7);
+        marks.moveTo(c.x - ax * r, c.z - az * r);
+        marks.lineTo(c.x + ax * r, c.z + az * r);
+      }
+    }
+    if (marks !== null) {
+      ctx.stroke(marks, pal.crossing, 1.6 * mpp + 0.4);
+      this.ops++;
+    }
+  }
+
+  /** The names of the depot, the terminal and the mill beside their buildings, on the zoomed large map. */
+  private namedPlaces(s: Scene, pal: Palette): void {
+    const { data, view: v } = s;
+    const p = { x: 0, y: 0 };
+    for (const n of data.named) {
+      worldToScreen(v, n.x, n.z, p);
+      if (p.x < 40 || p.x > v.w - 40 || p.y < 20 || p.y > v.h - 14) continue;
+      this.ctx.text(n.name, p.x, p.y - 12, { size: 10.5, colour: pal.text, halo: pal.halo, bold: false });
+      this.ops++;
     }
   }
 

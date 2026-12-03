@@ -44,7 +44,15 @@ describe("the plan's SVG", () => {
     expect(svg).toContain("#0c1822"); // the sea
     expect(svg).toContain("#9a8d72"); // the highway
     expect((svg.match(/<polygon /g) ?? []).length).toBeGreaterThan(plan.blocks.length + plan.buildings.length);
-    expect(svg).toContain("#ff8c2a"); // the seam
+    // (No seam on the estuary town: its one plat has no second grid to meet, so there is no seam to draw. The seam's colour is held for a plan that has one, and the estuary's water, bridge,
+    // road inland and main line's trestle stand in its place: restated for the estuary town in G8.)
+    if (plan.seams.length > 0) expect(svg).toContain("#ff8c2a"); // the seam
+    else expect(plan.seams).toHaveLength(0);
+    expect(svg).toContain("#5fa8c8"); // the estuary's waterline
+    expect(svg).toContain("#e89040"); // the road inland
+    expect(svg).toContain('stroke="#101010" stroke-width="9"'); // the highway's bridge, with its casing
+    expect(svg).toContain("#a8743a"); // the trestle's deck
+    expect(svg).toContain("swing span");
     expect(svg).toContain("#3affa0"); // the spawn
     expect(svg).toContain("100 m");
     expect(svg).toContain(">N<");

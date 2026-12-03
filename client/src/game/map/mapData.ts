@@ -5,12 +5,14 @@
  *
  * The map is a reader of the simulation's plan and rooms and nothing in `client/src/sim/` reads it.
  */
-import { roadCenterX } from "@csarkosh/engine/sim/olympic";
+import { inlandRoadAt, roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { hasPavement } from "../../sim/town/junctions.js";
 import { pavementPolygon } from "../../sim/town/junctionShape.js";
 import { planFor } from "../../sim/town/planFor.js";
-import { RAIL_OFFSET } from "../../sim/town/rail.js";
+import { RAIL_OFFSET, railCenterX } from "../../sim/town/rail.js";
+import { mouthHalfAt } from "../../sim/town/shore.js";
 import { siteFor } from "../../sim/town/siteFor.js";
+import { swingFor } from "../town/swingGeometry.js";
 import { ARRIVE_OUT } from "../../sim/inside/rooms.js";
 import type { Building, StreetKind } from "../../sim/town/types.js";
 import { MAP_BAR_NAME, MAP_CAFE_NAME, MAP_LODGING_NAME, MAP_OFFICE_NAME } from "../words.js";
@@ -29,7 +31,31 @@ export const CLASS_COUNT = 10;
 export type Poly = number[];
 
 /** A straight stretch of a street, road, stair or railroad: its ends, its roadway's width and its class. */
-export type Seg = { readonly x0: number; readonly z0: number; readonly x1: number; readonly z1: number; readonly w: number; readonly cls: number; readonly name: string; /** The right of way's width, edge to edge: a street that meets this one ends at its edge, half of this from the centre line. */ readonly rw?: number };
+export type Seg = {
+  readonly x0: number; readonly z0: number; readonly x1: number; readonly z1: number; readonly w: number; readonly cls: number; readonly name: string;
+  /** The right of way's width, edge to edge: a street that meets this one ends at its edge, half of this from the centre line. */
+  readonly rw?: number;
+  /** A stretch of street that is a bridge over the water (the highway's, over the estuary's narrows). */
+  readonly bridge?: boolean;
+  /** A stretch of railroad that is a trestle over the water. */
+  readonly trestle?: boolean;
+};
+
+/**
+ * The estuary's water as stations along x, in world metres: at each `x[i]` the water lies between `zS[i]` and `zN[i]`. It runs from the
+ * beach (the channel kept clear through it, widening seaward) through the narrows, the harbour and its taper to the last station of the site's
+ * record (the head of tide and 200 m past it). The one thing the drawing, the labels and the tests ask "is this water?" of.
+ */
+export type Channel = { readonly x: readonly number[]; readonly zN: readonly number[]; readonly zS: readonly number[] };
+
+/** A grade crossing of the railroad: where, and the way's unit direction across the line (the street's), in world metres. */
+export type MapCrossing = { readonly x: number; readonly z: number; readonly dx: number; readonly dz: number; readonly w: number };
+
+/** The swing span of the railroad's trestle: its pivot's place, the unit vector along the line there and its half length, in world metres. */
+export type MapSwing = { readonly x: number; readonly z: number; readonly dx: number; readonly dz: number; readonly half: number };
+
+/** A landmark the large map names when it is zoomed in: its role, name and place. */
+export type MapNamed = { readonly role: string; readonly name: string; readonly x: number; readonly z: number };
 
 /** A street's name at a place along it: where, which way the street runs (a unit vector) and how long the run of street it belongs to is. */
 export type Label = { readonly x: number; readonly z: number; readonly dx: number; readonly dz: number; readonly text: string; readonly run: number; readonly cls: number };
@@ -44,8 +70,11 @@ export type MapCell = {
   readonly cz: number;
   readonly green: Poly[];
   readonly block: Poly[];
+  readonly water: Poly[];
   readonly made: Poly[];
   readonly deck: Poly[];
+  /** The decks that are detail: piers, sheds on piles, floats and gangways (drawn on the zoomed large map only). */
+  readonly deckDetail: Poly[];
   readonly pavement: Poly[];
   readonly building: Poly[];
   readonly enterable: Poly[];
@@ -53,6 +82,8 @@ export type MapCell = {
   readonly streets: Seg[];
   readonly stairs: Seg[];
   readonly rails: Seg[];
+  /** The stretches of railroad over the water (they are in `rails` too). */
+  readonly trestles: Seg[];
   readonly labels: Label[];
 };
 
@@ -65,6 +96,7 @@ export type MapCounts = {
   readonly enterable: number;
   readonly landmarks: number;
   readonly woods: number;
+  readonly water: number;
   readonly made: number;
   readonly decks: number;
   readonly labels: number;
@@ -81,6 +113,15 @@ export type MapData = {
   readonly z0: number;
   readonly z1: number;
   readonly quay: { readonly x0: number; readonly z0: number; readonly x1: number; readonly z1: number };
+  /** Every quay: the downtown's first, then (on a river's estuary) the terminal's berth. */
+  readonly quays: readonly { readonly x0: number; readonly z0: number; readonly x1: number; readonly z1: number }[];
+  /** The estuary's water, or null on a coast that has none. */
+  readonly channel: Channel | null;
+  /** The grade crossings of the railroad (the main line's and the spur's) and the trestle's swing span, or null. */
+  readonly crossings: readonly MapCrossing[];
+  readonly swing: MapSwing | null;
+  /** The landmarks the zoomed large map names (the depot, the terminal, the mill). */
+  readonly named: readonly MapNamed[];
   readonly places: readonly MapPlace[];
   readonly landmarks: readonly { readonly name: string; readonly role: string; readonly x: number; readonly z: number; readonly building: number }[];
   /** Every street, road out, stair and highway stretch once (the railroad is apart: `rails`): what routes are made from. */
@@ -128,7 +169,26 @@ export function shoreAt(data: Pick<MapData, "shore">, z: number): number {
 }
 
 function newCell(cx: number, cz: number): MapCell {
-  return { cx, cz, green: [], block: [], made: [], deck: [], pavement: [], building: [], enterable: [], landmark: [], streets: [], stairs: [], rails: [], labels: [] };
+  return { cx, cz, green: [], block: [], water: [], made: [], deck: [], deckDetail: [], pavement: [], building: [], enterable: [], landmark: [], streets: [], stairs: [], rails: [], trestles: [], labels: [] };
+}
+
+/** Whether a point (world metres) is in the estuary's water: between the two waterlines at its x. A bridge or a deck over it is not asked about here. */
+export function onWater(channel: Channel | null, x: number, z: number): boolean {
+  if (channel === null) return false;
+  const xs = channel.x;
+  const last = xs.length - 1;
+  if (x < (xs[0] as number) || x > (xs[last] as number)) return false;
+  let lo = 0;
+  let hi = last;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if ((xs[mid] as number) <= x) lo = mid;
+    else hi = mid;
+  }
+  const t = ((xs[hi] as number) - (xs[lo] as number)) > 0 ? (x - (xs[lo] as number)) / ((xs[hi] as number) - (xs[lo] as number)) : 0;
+  const n = (channel.zN[lo] as number) * (1 - t) + (channel.zN[hi] as number) * t;
+  const s = (channel.zS[lo] as number) * (1 - t) + (channel.zS[hi] as number) * t;
+  return z < n && z > s;
 }
 
 /** Puts features in the cells they touch. */
@@ -144,7 +204,7 @@ class Grid {
     }
     return c;
   }
-  poly(field: "green" | "block" | "made" | "deck" | "pavement" | "building" | "enterable" | "landmark", p: Poly): void {
+  poly(field: "green" | "block" | "water" | "made" | "deck" | "deckDetail" | "pavement" | "building" | "enterable" | "landmark", p: Poly): void {
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     for (let i = 0; i < p.length; i += 2) {
       x0 = Math.min(x0, p[i] as number);
@@ -155,7 +215,7 @@ class Grid {
     this.vertices += p.length / 2;
     for (let cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++) for (let cz = Math.floor(z0 / CELL); cz <= Math.floor(z1 / CELL); cz++) this.at(cx, cz)[field].push(p);
   }
-  seg(field: "streets" | "stairs" | "rails", s: Seg): void {
+  seg(field: "streets" | "stairs" | "rails" | "trestles", s: Seg): void {
     const len = Math.hypot(s.x1 - s.x0, s.z1 - s.z0);
     const n = Math.max(1, Math.ceil(len / (CELL / 4)));
     const seen = new Set<number>();
@@ -184,6 +244,40 @@ function footprintOf(b: Building, ax: number, az: number): Poly {
   return out;
 }
 
+/** A segment cut where it crosses the z of `lo` and of `hi`, each piece with whether it lies between them. */
+function cutAtZ(s: Seg, lo: number, hi: number): { seg: Seg; inside: boolean }[] {
+  const dz = s.z1 - s.z0;
+  const ts = [0, 1];
+  if (Math.abs(dz) > 1e-9) {
+    for (const z of [lo, hi]) {
+      const t = (z - s.z0) / dz;
+      if (t > 1e-6 && t < 1 - 1e-6) ts.push(t);
+    }
+  }
+  ts.sort((a, b) => a - b);
+  const out: { seg: Seg; inside: boolean }[] = [];
+  for (let i = 1; i < ts.length; i++) {
+    const a = ts[i - 1] as number;
+    const b = ts[i] as number;
+    const x0 = s.x0 + (s.x1 - s.x0) * a;
+    const z0 = s.z0 + dz * a;
+    const x1 = s.x0 + (s.x1 - s.x0) * b;
+    const z1 = s.z0 + dz * b;
+    const mid = (z0 + z1) / 2;
+    out.push({ seg: { ...s, x0, z0, x1, z1 }, inside: mid > lo && mid < hi });
+  }
+  return out;
+}
+
+/** The landmarks the zoomed large map names beside their buildings. */
+const NAMED_ROLES: readonly string[] = ["depot", "port terminal", "mill"];
+
+/** The ramps beyond the water's edge at each end of a trestle, metres. */
+const TRESTLE_ENDS = 4;
+
+/** The pieces the road inland is carried on in, metres. */
+const INLAND_PIECE = 32;
+
 function buildMapData(seed: number): MapData {
   const t0 = performance.now();
   const plan = planFor(seed);
@@ -201,6 +295,9 @@ function buildMapData(seed: number): MapData {
   for (let i = 0; i < n; i++) shore.push(ax + (site.shoreX[i] as number), az + site.z0 + i * site.step);
   shore.push(ax + (site.shoreX[n - 1] as number), az + REACH);
 
+  const est = site.estuary;
+  const bridgeZ = est === undefined ? null : { lo: az + Math.min(est.bridge.zA, est.bridge.zB), hi: az + Math.max(est.bridge.zA, est.bridge.zB) };
+
   // Streets, stairs and the highway.
   let highZ0 = Infinity, highZ1 = -Infinity;
   let highS: { x: number; z: number } | null = null;
@@ -217,7 +314,10 @@ function buildMapData(seed: number): MapData {
       grid.seg("rails", s);
       continue;
     }
-    addStreet(s);
+    if (cls === HIGHWAY && bridgeZ !== null) {
+      // The highway over the estuary's narrows is a bridge: cut at the span's two ends, the piece between them marked.
+      for (const piece of cutAtZ(s, bridgeZ.lo, bridgeZ.hi)) addStreet(piece.inside ? { ...piece.seg, bridge: true } : piece.seg);
+    } else addStreet(s);
     if (cls === HIGHWAY) {
       if (s.z0 < highZ0) {
         highZ0 = s.z0;
@@ -256,15 +356,74 @@ function buildMapData(seed: number): MapData {
     }
   }
 
-  // The railroad: the main line, carried on by the world's line for it, and the town's spur.
+  // The estuary's water: between the waterlines from the beach to the last station, as quadrilaterals between stations (a feature in each cell it touches, drawn before the made ground over it).
+  let channel: Channel | null = null;
+  if (est !== undefined) {
+    const xs: number[] = [];
+    const zN: number[] = [];
+    const zS: number[] = [];
+    // Seaward of the narrows the channel kept clear through the beach widens: stations every 20 m back to 300 m.
+    for (let x = est.x0 - 300; x < est.x0; x += 20) {
+      const half = mouthHalfAt(est, x);
+      xs.push(ax + x);
+      zN.push(az + est.axisZ + half);
+      zS.push(az + est.axisZ - half);
+    }
+    for (let i = 0; i < est.waterN.length; i++) {
+      xs.push(ax + est.x0 + i * est.step);
+      zN.push(az + (est.waterN[i] as number));
+      zS.push(az + (est.waterS[i] as number));
+    }
+    channel = { x: xs, zN, zS };
+    for (let i = 1; i < xs.length; i++) grid.poly("water", [xs[i - 1] as number, zN[i - 1] as number, xs[i] as number, zN[i] as number, xs[i] as number, zS[i] as number, xs[i - 1] as number, zS[i - 1] as number]);
+  }
+  // The road inland of a river's estuary, carried on up the valley past the plan's last point by the engine's own line for it, as the highway is.
+  if (est !== undefined) {
+    let tail: Seg | null = null;
+    for (const sg of segments) if (sg.name !== "" && plan.streets.some((st) => st.kind === "route" && st.name === sg.name) && (tail === null || sg.x1 > tail.x1)) tail = sg;
+    if (tail !== null) {
+      let px = tail.x1;
+      let pz = tail.z1;
+      for (let x = px + INLAND_PIECE; x < ax + REACH; x += INLAND_PIECE) {
+        const r = inlandRoadAt(seed, 0, x);
+        if (r === null) break;
+        addStreet({ x0: px, z0: pz, x1: x, z1: r.centreZ, w: tail.w, cls: tail.cls, name: tail.name, rw: tail.rw });
+        px = x;
+        pz = r.centreZ;
+      }
+    }
+  }
+
+  // The railroad: the main line, carried on by the world's line for it, and the town's spur. Where the line is on a trestle over the sea or the estuary the stretch is marked.
+  // Where the main line crosses the estuary's water is a trestle: the stretch of its line, along z, that lies in the water the map draws, with a few metres more each end for its ramps
+  // (the same stretch the world's spans find, to within a few metres: `test/map/data.test.ts` holds them to it). Found here, from the water, so that no span of the coast is made for the map.
+  const trestles: { a: number; b: number }[] = [];
+  if (est !== undefined && channel !== null) {
+    const axis = az + est.axisZ;
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let z = axis - 200; z <= axis + 200; z += 2) if (onWater(channel, railCenterX(seed, z), z)) {
+      lo = Math.min(lo, z);
+      hi = Math.max(hi, z);
+    }
+    if (hi > lo) trestles.push({ a: lo - TRESTLE_ENDS, b: hi + TRESTLE_ENDS });
+  }
+  const addRail = (s: Seg): void => {
+    let pieces: { seg: Seg; inside: boolean }[] = [{ seg: s, inside: false }];
+    for (const t of trestles) pieces = pieces.flatMap((q) => (q.inside ? [q] : cutAtZ(q.seg, t.a, t.b)));
+    for (const q of pieces) {
+      const piece = q.inside ? { ...q.seg, trestle: true } : q.seg;
+      rails.push(piece);
+      grid.seg("rails", piece);
+      if (q.inside) grid.seg("trestles", piece);
+    }
+  };
   const main = plan.rail.main;
   if (main.length > 1) {
     for (let i = 1; i < main.length; i++) {
       const a = main[i - 1]!;
       const b = main[i]!;
-      const s: Seg = { x0: ax + a.x, z0: az + a.z, x1: ax + b.x, z1: az + b.z, w: 1.6, cls: RAIL, name: "" };
-      rails.push(s);
-      grid.seg("rails", s);
+      addRail({ x0: ax + a.x, z0: az + a.z, x1: ax + b.x, z1: az + b.z, w: 1.6, cls: RAIL, name: "" });
     }
     const carryRail = (from: { x: number; z: number }, to: number): void => {
       const dir = to > from.z ? 1 : -1;
@@ -273,9 +432,7 @@ function buildMapData(seed: number): MapData {
       while ((to - pz) * dir > 1e-6) {
         const z = dir > 0 ? Math.min(to, pz + PIECE * 2) : Math.max(to, pz - PIECE * 2);
         const x = roadCenterX(seed, z) - RAIL_OFFSET;
-        const s: Seg = { x0: px, z0: pz, x1: x, z1: z, w: 1.6, cls: RAIL, name: "" };
-        rails.push(s);
-        grid.seg("rails", s);
+        addRail({ x0: px, z0: pz, x1: x, z1: z, w: 1.6, cls: RAIL, name: "" });
         px = x;
         pz = z;
       }
@@ -288,8 +445,26 @@ function buildMapData(seed: number): MapData {
       const a = sp.points[i - 1]!;
       const b = sp.points[i]!;
       const s: Seg = { x0: ax + a.x, z0: az + a.z, x1: ax + b.x, z1: az + b.z, w: 1.6, cls: RAIL, name: "" };
-      rails.push(s);
-      grid.seg("rails", s);
+      const wet = sp.wet.some((r) => i - 1 >= r.from && i <= r.to);
+      const piece = wet ? { ...s, trestle: true } : s;
+      rails.push(piece);
+      grid.seg("rails", piece);
+      if (wet) grid.seg("trestles", piece);
+    }
+  }
+  const crossings: MapCrossing[] = plan.rail.crossings.map((c) => ({ x: ax + c.x, z: az + c.z, dx: c.dx, dz: c.dz, w: c.roadway }));
+  // The swing span on the trestle that crosses the estuary's channel.
+  let swing: MapSwing | null = null;
+  if (est !== undefined) {
+    const axis = az + est.axisZ;
+    for (const t of trestles) {
+      if (t.a > axis || t.b < axis) continue;
+      const sw = swingFor(t.a, t.b, axis);
+      if (sw === null) break;
+      const dx = railCenterX(seed, sw.zc + 1) - railCenterX(seed, sw.zc - 1);
+      const l = Math.hypot(dx, 2);
+      swing = { x: railCenterX(seed, sw.zc), z: sw.zc, dx: dx / l, dz: 2 / l, half: sw.half };
+      break;
     }
   }
 
@@ -307,7 +482,8 @@ function buildMapData(seed: number): MapData {
     const pz = -d.axis.x;
     const p: Poly = [];
     for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) p.push(ax + d.centre.x + d.axis.x * d.halfAlong * a + px * d.halfAcross * b, az + d.centre.z + d.axis.z * d.halfAlong * a + pz * d.halfAcross * b);
-    grid.poly("deck", p);
+    // The apron and the wharf are the ground the map shows from afar; the piers, sheds on piles, floats and gangways are detail.
+    grid.poly(d.kind === "apron" || d.kind === "wharf" ? "deck" : "deckDetail", p);
   }
   let pavements = 0;
   for (const j of plan.junctions) {
@@ -362,7 +538,7 @@ function buildMapData(seed: number): MapData {
     return { name: l.name, role: l.role, x: ax + (l.at?.x ?? b?.centre.x ?? 0), z: az + (l.at?.z ?? b?.centre.z ?? 0), building: l.building };
   });
 
-  const labels = labelsOf(segments);
+  const labels = labelsOf(segments, (x, z) => onWater(channel, x, z));
   for (const l of labels) grid.at(Math.floor(l.x / CELL), Math.floor(l.z / CELL)).labels.push(l);
 
   const data: MapData = {
@@ -373,6 +549,11 @@ function buildMapData(seed: number): MapData {
     z0: az - REACH,
     z1: az + REACH,
     quay: { x0: ax + plan.quay.a.x, z0: az + plan.quay.a.z, x1: ax + plan.quay.b.x, z1: az + plan.quay.b.z },
+    quays: plan.quays.map((q) => ({ x0: ax + q.a.x, z0: az + q.a.z, x1: ax + q.b.x, z1: az + q.b.z })),
+    channel,
+    crossings,
+    swing,
+    named: landmarks.filter((l) => NAMED_ROLES.includes(l.role)).map((l) => ({ role: l.role, name: l.name, x: l.x, z: l.z })),
     places,
     landmarks,
     segments,
@@ -387,6 +568,7 @@ function buildMapData(seed: number): MapData {
       enterable: nEnterable,
       landmarks: nLandmark,
       woods: plan.woods.length,
+      water: channel === null ? 0 : channel.x.length - 1,
       made: plan.fill.length,
       decks: plan.decks.length,
       labels: labels.length,
@@ -400,9 +582,10 @@ function buildMapData(seed: number): MapData {
 /**
  * The street-name labels: the segments of one name and class are joined into runs wherever one's end is another's start, and each run
  * of 20 m or more takes one label for every 250 m of its length, each in the middle of its share, turned along the street there.
- * Alleys, stairs and wheel tracks carry none.
+ * Alleys, stairs and wheel tracks carry none. A label that would stand over water (`wet`: on a bridge or off a street's end into the harbour) is moved along its run
+ * by steps of 12 m, to 96 m either way, to the nearest place where it and 18 m of the street either side of it are on land, and dropped if there is none.
  */
-export function labelsOf(segments: readonly Seg[]): Label[] {
+export function labelsOf(segments: readonly Seg[], wet: (x: number, z: number) => boolean = () => false): Label[] {
   const byName = new Map<string, Seg[]>();
   for (const s of segments) {
     if (s.name === "" || s.cls === ALLEY || s.cls === STAIR || s.cls === TRACK) continue;
@@ -447,19 +630,43 @@ export function labelsOf(segments: readonly Seg[]): Label[] {
       for (let k = 1; k < pts.length; k++) len += Math.hypot(pts[k]!.x - pts[k - 1]!.x, pts[k]!.z - pts[k - 1]!.z);
       if (len < 20) continue;
       const count = Math.max(1, Math.round(len / 250));
-      for (let c = 0; c < count; c++) {
-        let want = ((c + 0.5) * len) / count;
+      /** The point and direction at a distance along the run. */
+      const along = (d0: number): { x: number; z: number; dx: number; dz: number } => {
+        let want = Math.max(0, Math.min(len, d0));
         for (let k = 1; k < pts.length; k++) {
           const a = pts[k - 1]!;
           const b = pts[k]!;
           const l = Math.hypot(b.x - a.x, b.z - a.z);
           if (want <= l || k === pts.length - 1) {
             const t = l > 0 ? Math.min(1, want / l) : 0;
-            out.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, dx: l > 0 ? (b.x - a.x) / l : 1, dz: l > 0 ? (b.z - a.z) / l : 0, text: first.name, run: len, cls: first.cls });
-            break;
+            return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, dx: l > 0 ? (b.x - a.x) / l : 1, dz: l > 0 ? (b.z - a.z) / l : 0 };
           }
           want -= l;
         }
+        return { x: pts[0]!.x, z: pts[0]!.z, dx: 1, dz: 0 };
+      };
+      const dry = (d: number): boolean => {
+        for (const o of [-18, 0, 18]) {
+          const q = along(d + o);
+          if (wet(q.x, q.z)) return false;
+        }
+        return true;
+      };
+      for (let c = 0; c < count; c++) {
+        const want = ((c + 0.5) * len) / count;
+        let at = Number.NaN;
+        for (let step = 0; step <= 8 && Number.isNaN(at); step++) {
+          for (const sign of step === 0 ? [1] : [1, -1]) {
+            const d = want + sign * step * 12;
+            if (d >= 0 && d <= len && dry(d)) {
+              at = d;
+              break;
+            }
+          }
+        }
+        if (Number.isNaN(at)) continue;
+        const q = along(at);
+        out.push({ x: q.x, z: q.z, dx: q.dx, dz: q.dz, text: first.name, run: len, cls: first.cls });
       }
     }
   }

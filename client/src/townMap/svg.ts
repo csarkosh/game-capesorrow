@@ -12,7 +12,8 @@ import { RAIL_CORRIDOR_HALF, RAIL_OFFSET } from "../sim/town/rail.js";
 import { hasPavement, stopSignSpot } from "../sim/town/junctions.js";
 import { onLeg, pavementPolygon } from "../sim/town/junctionShape.js";
 import { polesIn } from "../sim/town/powerLine.js";
-import { estuaryEnd, mouthHalfAt } from "../sim/town/shore.js";
+import { estuaryEnd, estuaryLineAt, mouthHalfAt } from "../sim/town/shore.js";
+import type { EstuarySite } from "../sim/town/site.js";
 import type { EstuaryZones } from "../sim/town/port/estuary/zones.js";
 import { zonesOverlay } from "./zonesSvg.js";
 
@@ -313,8 +314,19 @@ export function estuarySvg(part: "water" | "marks", site: TownSite, v: { x0: num
   // The road inland, and the bridge.
   out.push(`<polyline points="${line(xs, est.road.z)}" fill="none" stroke="#e89040" stroke-width="3"/>`);
   const b = est.bridge;
+  // The highway's bridge: a dark casing, the deck over it and a pier mark at each end of the span, with its length.
+  out.push(`<line x1="${X(b.xA)}" y1="${Y(b.zA)}" x2="${X(b.xB)}" y2="${Y(b.zB)}" stroke="#101010" stroke-width="9" stroke-opacity="0.7"/>`);
   out.push(`<line x1="${X(b.xA)}" y1="${Y(b.zA)}" x2="${X(b.xB)}" y2="${Y(b.zB)}" stroke="#f4f0e0" stroke-width="5"/>`);
+  for (const [px, pz] of [[b.xA, b.zA], [b.xB, b.zB]] as const) out.push(`<line x1="${X(px) - 8}" y1="${Y(pz)}" x2="${X(px) + 8}" y2="${Y(pz)}" stroke="#f4f0e0" stroke-width="2"/>`);
   out.push(`<text x="${X(b.xB) + 8}" y="${Y(b.zB) - 4}" font-size="12" fill="#f4f0e0">bridge ${Math.round(b.zB - b.zA)} m</text>`);
+}
+
+/** Whether a point of the site's frame is in the estuary's water: in the channel kept clear through the beach (300 m seaward of the narrows), or between the two waterlines. */
+function wetAt(est: EstuarySite, x: number, z: number): boolean {
+  if (x < est.x0) return x > est.x0 - 300 && Math.abs(z - est.axisZ) < mouthHalfAt(est, x);
+  const n = estuaryLineAt(est, est.waterN, x);
+  const s = estuaryLineAt(est, est.waterS, x);
+  return n !== undefined && s !== undefined && z < n && z > s;
 }
 
 /** The colour a boat is drawn in: by kind, faded for a derelict, black for a sunk one. */
@@ -497,7 +509,7 @@ export function planSvg(plan: TownPlan, site: TownSite, options: SvgOptions = {}
 
   // The made ground: fill the old plat stands on, drawn differently from natural land, and the quay.
   for (const f of plan.fill) out.push(`<polygon points="${poly(f.polygon)}" fill="#3a3a30" stroke="none"/>`);
-  out.push(`<line x1="${X(plan.quay.a.x)}" y1="${Y(plan.quay.a.z)}" x2="${X(plan.quay.b.x)}" y2="${Y(plan.quay.b.z)}" stroke="#e8e0c8" stroke-width="2.4"/>`);
+  for (const q of plan.quays) out.push(`<line x1="${X(q.a.x)}" y1="${Y(q.a.z)}" x2="${X(q.b.x)}" y2="${Y(q.b.z)}" stroke="#e8e0c8" stroke-width="2.4"/>`);
 
   // Plats' outlines.
   for (const p of plan.plats) out.push(`<polygon points="${poly(p.polygon)}" fill="none" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1" stroke-dasharray="6 5"/>`);
@@ -598,6 +610,28 @@ export function planSvg(plan: TownPlan, site: TownSite, options: SvgOptions = {}
     if (line.length > 1) {
       out.push(`<polyline points="${poly(line)}" fill="none" stroke="#e0c040" stroke-opacity="0.22" stroke-width="${RAIL_CORRIDOR_HALF * 2}" stroke-linejoin="round"/>`);
       out.push(`<polyline points="${poly(line)}" fill="none" stroke="#f0e0a0" stroke-width="2" stroke-dasharray="7 3" stroke-linejoin="round"/>`);
+    }
+    // The main line over the estuary's water is a trestle (a timber deck under it), with the swing span at the channel's axis.
+    const est = site.estuary;
+    if (est !== undefined) {
+      let run: { x: number; z: number }[] = [];
+      const flush = (): void => {
+        if (run.length > 1) out.push(`<polyline points="${poly(run)}" fill="none" stroke="#a8743a" stroke-width="7" stroke-linejoin="round" stroke-opacity="0.9"/>`);
+        run = [];
+      };
+      for (let k = 1; k < line.length; k++) {
+        const a = line[k - 1]!;
+        const b = line[k]!;
+        // Sampled along the segment: the wet part of it.
+        for (let t = 0; t <= 8; t++) {
+          const p = { x: a.x + ((b.x - a.x) * t) / 8, z: a.z + ((b.z - a.z) * t) / 8 };
+          if (wetAt(est, p.x, p.z)) run.push(p);
+          else flush();
+        }
+      }
+      flush();
+      const at = line.find((p, i) => i > 0 && line[i - 1]!.z <= est.axisZ && p.z >= est.axisZ);
+      if (at !== undefined) out.push(`<rect x="${X(at.x) - 5}" y="${Y(est.axisZ) - 14}" width="10" height="28" fill="#6f5a3a" stroke="#f0e0a0" stroke-width="1"/><text x="${X(at.x) - 12}" y="${Y(est.axisZ) + 4}" font-size="11" fill="#f0e0a0" text-anchor="end">swing span</text>`);
     }
     for (const sp of plan.rail.spurs) {
       out.push(`<polyline points="${poly(sp.points)}" fill="none" stroke="#555" stroke-width="5" stroke-linejoin="round"/><polyline points="${poly(sp.points)}" fill="none" stroke="#e8e8e8" stroke-width="2.5" stroke-dasharray="8 3" stroke-linejoin="round"/>`);
