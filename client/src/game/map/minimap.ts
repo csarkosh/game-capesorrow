@@ -21,7 +21,8 @@ import { WATCH_H, WATCH_W, createPlacement, drawWatchStatus, fadeFor, formatCloc
 import { MapDrawer, type Scene } from "./mapDraw.js";
 import type { MapFrame } from "./mapFeed.js";
 import { ARRIVED, chooseDestination, clearDestination, formatDistance, goalOf, nav, navFor, newTracker, placeWaypoint, removeWaypoint, restoreNav, saveNav, updateTracker } from "./mapNav.js";
-import { graphFor, routeLengths, type Profile } from "./mapRoute.js";
+import { createMapReady, type MapReady } from "./mapReady.js";
+import { graphIfMade, routeLengths, type Profile } from "./mapRoute.js";
 import { placeSpots, type Spot } from "./mapMarks.js";
 import { aimView, eased, isNight, largeView, minimapView, moving, newViewState, openLarge, panLarge, screenToWorld, snapView, worldToScreen, stepView, watchView, zoomLarge, type MapView } from "./mapView.js";
 
@@ -83,7 +84,7 @@ export type Minimap = {
   frame(f: MapFrame | null): void;
   dispose(): void;
   /** What a test reads. */
-  readonly info: () => { phone: PhoneLayout | null; phoneEl: HTMLElement | null; dash: HTMLElement; canvasEl: HTMLCanvasElement; shown: boolean; paused: boolean; mode: "off" | "watch" | "corner" | "large"; broken: boolean; rect: Rect; canvas: { width: number; height: number }; root: HTMLElement };
+  readonly info: () => { ready: boolean; phone: PhoneLayout | null; phoneEl: HTMLElement | null; dash: HTMLElement; canvasEl: HTMLCanvasElement; shown: boolean; paused: boolean; mode: "off" | "watch" | "corner" | "large"; broken: boolean; rect: Rect; canvas: { width: number; height: number }; root: HTMLElement };
   /** Draws once, at once (a test's). */
   readonly drawNow: () => void;
 };
@@ -155,6 +156,8 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
   let phone: Phone | null = null;
   let phoneLayoutNow: PhoneLayout | null = null;
   let canvasIn: "root" | "phone" = "root";
+  // What the map needs before it is first wanted, made a little each frame.
+  let ready: MapReady | null = null;
   // When a phone that is sliding away is taken out of the page, in seconds, or 0.
   let phoneHideAt = 0;
 
@@ -296,18 +299,22 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       },
     }, guard);
 
+  /** The phone, made while nothing waits for it, or by a pause that comes first. */
+  const ensurePhone = (d: MapData): void => {
+    if (phone !== null) return;
+    phone = makePhone(d);
+    container.append(phone.root);
+    // Nothing of the phone's reaches the game's canvas behind it, where a click would resume play.
+    for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "touchstart", "touchend", "click"]) phone.root.addEventListener(type, (e) => e.stopPropagation());
+  };
+
   const setPaused = (next: boolean, f: MapFrame): void => {
     paused = next;
     container.classList.toggle("capemap-open", next);
     doc.body?.classList.toggle("capemap-open", next);
     const now = env.now();
     if (next) {
-      if (phone === null && data !== null) {
-        phone = makePhone(data);
-        container.append(phone.root);
-        // Nothing of the phone's reaches the game's canvas behind it, where a click would resume play.
-        for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "touchstart", "touchend", "click"]) phone.root.addEventListener(type, (e) => e.stopPropagation());
-      }
+      if (data !== null) ensurePhone(data);
       if (phone === null) return;
       const l = phoneLayout(win.innerWidth, win.innerHeight);
       phoneLayoutNow = l;
@@ -493,8 +500,8 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     canvas: () => ({ width: canvas.width, height: canvas.height, large: paused }),
     data: () => {
       if (data === null) return null;
-      const g = graphFor(data);
-      return { counts: data.counts, buildMs: data.buildMs, nodes: g.nodeX.length, edges: g.edges.length, graphMs: g.buildMs };
+      const g = graphIfMade(data);
+      return { counts: data.counts, buildMs: data.buildMs, nodes: g?.nodeX.length ?? 0, edges: g?.edges.length ?? 0, graphMs: g?.buildMs ?? 0 };
     },
     nav: () => ({ destination: nav.dest === null ? null : { ...nav.dest }, waypoints: nav.waypoints.map((w) => ({ ...w })), routeMetres: tracker.route === null ? null : tracker.route.length }),
   }));
@@ -541,10 +548,19 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       ctx = env.context(canvas, () => scale);
       if (ctx === null) throw new Error("the canvas has no 2d context");
       drawer = new MapDrawer(ctx, env.clock);
+      drawer.onlyMade = true;
       snapView(vs, f.driving || mapAsk.dash, isNight(f.hour));
       layout();
       setBitmap(smallSize, smallSize, canvasScale(smallSize, smallSize, win.devicePixelRatio || 1, LARGE_BYTES));
     }
+    if (ready === null || ready.data !== data) ready = createMapReady(data, drawer as MapDrawer, () => ensurePhone(data as MapData));
+    ready.step(mode !== "off" ? (drawer as MapDrawer).tiles : []);
+    if (drawer !== null && drawer.built > 0) {
+      last.buildMs = drawer.buildMs;
+      last.builds += drawer.built;
+      drawer.built = drawer.buildMs = 0;
+    }
+    const graph = graphIfMade(data);
     const wantPaused = mapAsk.open || (!f.engaged && everEngaged);
     if (wantPaused !== paused) setPaused(wantPaused, f);
     if (jump > 0 && --jump === 0) root.style.transition = "";
@@ -602,7 +618,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     // (The dimming is the screen's alone: the canvas carries it, the bezel and the mount stay solid.)
     canvas.classList.toggle("active", nav.dest !== null || nav.waypoints.length > 0);
     dash.classList.toggle("night", vs.nightGoal === 1);
-    const route = updateTracker(tracker, () => graphFor(data as MapData), now, ox, oz, profile, goal2);
+    const route = graph === null ? null : updateTracker(tracker, () => graph, now, ox, oz, profile, goal2);
     let slim: string | null;
     if (goal2 !== null) slim = route === null ? goal2.name : `${goal2.name} · ${formatDistance(route.length)}`;
     else if (room !== undefined) slim = room.name;
@@ -614,13 +630,15 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       phone.setSearch(goal2 === null ? null : goal2.name, goal2 === null || route === null ? null : formatDistance(route.length));
       if (now - listAt >= 1) {
         listAt = now;
-        lens = routeLengths(graphFor(data), profile, ox, oz, data.places);
+        // Until the streets' graph is made the places are listed by the straight line, with no distance said.
+        lens = graph === null ? data.places.map((p) => Math.hypot(p.x - ox, p.z - oz)) : routeLengths(graph, profile, ox, oz, data.places);
+        if (graph === null) listAt = -Infinity;
       }
       let nearest = -1;
       lens.forEach((l, i) => {
         if (nearest < 0 || l < (lens[nearest] as number)) nearest = i;
       });
-      data.places.forEach((p, i) => phone?.setRow(p.id, formatDistance((lens[i] as number | undefined) ?? 0), i === nearest, nav.dest !== null && nav.dest.kind === "place" && nav.dest.id === p.id));
+      data.places.forEach((p, i) => phone?.setRow(p.id, graph === null ? "" : formatDistance((lens[i] as number | undefined) ?? 0), i === nearest, nav.dest !== null && nav.dest.kind === "place" && nav.dest.id === p.id));
     }
     // A phone that has slid away is taken out of the page, and the canvas goes back to the root.
     if (phoneHideAt > 0 && now >= phoneHideAt && !paused && phone !== null) {
@@ -648,7 +666,8 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
         drawn.mpp = mmpp;
         drawn.sig = sig;
         drawnAt = now;
-        dirty = false;
+        // A view with a tile still to be made is drawn again until it has them all.
+        dirty = drawer?.partial === true;
       }
     }
   };
@@ -688,14 +707,8 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       drawer.ops++;
     }
     const ms = env.clock() - t0;
-    // A draw that built paths is not drawing's cost: it is counted apart.
-    if (drawer.built > 0) {
-      last.buildMs = drawer.buildMs;
-      last.builds += drawer.built;
-    } else {
-      durations.push(ms);
-      if (durations.length > 120) durations.shift();
-    }
+    durations.push(ms);
+    if (durations.length > 120) durations.shift();
     drawTimes.push(t0);
     while (drawTimes.length > 0 && t0 - (drawTimes[0] as number) > 1000) drawTimes.shift();
     last.ms = ms;
@@ -747,7 +760,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       dash.remove();
       style.remove();
     },
-    info: () => ({ phone: phoneLayoutNow, phoneEl: phone === null ? null : phone.root, dash, canvasEl: canvas, shown, paused, mode, broken, rect: paused && phoneLayoutNow !== null ? { left: phoneLayoutNow.left, top: phoneLayoutNow.top, width: phoneLayoutNow.bodyW, height: phoneLayoutNow.bodyH } : { ...rect }, canvas: { width: canvas.width, height: canvas.height }, root }),
+    info: () => ({ ready: ready?.done() ?? false, phone: phoneLayoutNow, phoneEl: phone === null ? null : phone.root, dash, canvasEl: canvas, shown, paused, mode, broken, rect: paused && phoneLayoutNow !== null ? { left: phoneLayoutNow.left, top: phoneLayoutNow.top, width: phoneLayoutNow.bodyW, height: phoneLayoutNow.bodyH } : { ...rect }, canvas: { width: canvas.width, height: canvas.height }, root }),
     drawNow() {
       if (lastFrame !== null) guard(() => paint(lastFrame as MapFrame, tracker.route, null))();
     },

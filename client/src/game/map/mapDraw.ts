@@ -88,6 +88,10 @@ export class MapDrawer {
   built = 0;
   buildMs = 0;
   tiles: Tile[] = [];
+  /** Draws only the tiles whose paths are made (`makeNext` makes them, one a frame), so that no frame makes a view's all at once. Off, a draw makes what it lacks. */
+  onlyMade = false;
+  /** Whether the last frame left out a tile whose paths were not made. */
+  partial = false;
   private readonly paths = new Map<Tile, TilePaths>();
   private readonly tileIndex = new Map<MapData, Map<number, Tile>>();
   private land: PathLike | null = null;
@@ -153,6 +157,18 @@ export class MapDrawer {
       this.buildMs += this.clock() - t0;
     }
     return p;
+  }
+
+  /** Makes the paths of one tile that has none, one of `first` before the others. Answers false once every tile has its paths. */
+  makeNext(data: MapData, first: readonly Tile[] = []): boolean {
+    for (const list of [first, this.tilesOf(data).values()]) {
+      for (const tile of list) {
+        if (this.paths.has(tile)) continue;
+        this.pathsOf(tile);
+        return true;
+      }
+    }
+    return false;
   }
 
   private landPath(data: MapData): PathLike {
@@ -230,7 +246,8 @@ export class MapDrawer {
       this.ops++;
     }
     const list: TilePaths[] = [];
-    for (const t of tiles) list.push(this.pathsOf(t));
+    for (const t of tiles) if (!this.onlyMade || this.paths.has(t)) list.push(this.pathsOf(t));
+    this.partial = list.length < tiles.length;
     const fillAll = (field: "made" | "green" | "block" | "deck" | "pavement" | "building" | "landmark" | "enterable", colour: string): void => {
       for (const c of list) {
         const p = c[field];

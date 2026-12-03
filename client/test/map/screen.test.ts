@@ -71,6 +71,16 @@ function page(width: number, height: number, dpr = 2) {
   return {
     doc, container, win, ctx, map, calls, logs, frame,
     tick: (seconds: number) => { now += seconds; },
+    /** Frames until all the map makes beforehand is made. */
+    settle: (over: Partial<MapFrame> = {}) => {
+      for (let i = 0; !map.info().ready; i++) {
+        if (i > 1000) throw new Error("the map is never ready");
+        now += 0.1;
+        map.frame(frame(over));
+      }
+      now += 0.1;
+      map.frame(frame(over));
+    },
     canvas: () => canvas as StandInElement,
     setRoster: (r: StandInElement | null) => { roster = r; },
     vars,
@@ -324,6 +334,7 @@ describe("the large map's controls", () => {
 
   it("holds the destination's name and distance in the search field, and clears it on a tap", () => {
     const { p, hall } = paused();
+    p.settle({ x: hall.x, z: hall.z, engaged: false });
     const phoneEl = p.map.info().phoneEl as unknown as StandInElement;
     const search = phoneEl.querySelector("button.search") as StandInElement;
     expect(search.classList.contains("empty")).toBe(true);
@@ -360,7 +371,7 @@ describe("a fault in the map", () => {
 describe("when the minimap is drawn", () => {
   it("only when something it shows has changed, and at most 30 times a second", () => {
     const p = page(1440, 900);
-    p.map.frame(p.frame());
+    p.settle();
     const first = p.ctx.ops;
     expect(first).toBeGreaterThan(0);
     // Nothing moved, a frame later: nothing is drawn.
@@ -418,22 +429,22 @@ describe("the console's map", () => {
 });
 
 describe("what the handle says of drawing", () => {
-  it("leaves the draw that builds paths out of the mean and the worst, and says what the build took", () => {
+  it("says what the tiles' paths took apart from the draws, which make none", () => {
     const p = page(1440, 900);
     p.map.frame(p.frame());
     const g = globalThis as unknown as { __capeMap: { draw(): { meanMs: number; worstMs: number; counted: number; pathBuildMs: number; pathBuilds: number; draws: number } } };
     const first = g.__capeMap.draw();
     expect(first.draws).toBe(1);
-    expect(first.pathBuilds).toBeGreaterThan(0);
-    // The first draw built its tiles: it is not in what is counted.
-    expect(first.counted).toBe(0);
+    p.settle();
+    const made = g.__capeMap.draw().pathBuilds;
+    expect(made).toBeGreaterThan(0);
+    const draws = g.__capeMap.draw().draws;
     p.tick(0.1);
     p.map.frame(p.frame({ x: -254.7 + 5 }));
-    const second = g.__capeMap.draw();
-    expect(second.draws).toBe(2);
-    expect(second.counted).toBe(1);
-    expect(second.pathBuilds).toBe(first.pathBuilds);
-    expect(second.worstMs).toBeGreaterThanOrEqual(second.meanMs);
+    const then = g.__capeMap.draw();
+    expect(then.draws).toBe(draws + 1);
+    expect(then.pathBuilds).toBe(made);
+    expect(then.worstMs).toBeGreaterThanOrEqual(then.meanMs);
   });
 });
 
