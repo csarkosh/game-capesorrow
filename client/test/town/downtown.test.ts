@@ -357,9 +357,9 @@ describe("the core is busy and built up", () => {
 
 describe("what every town has, open for business, in the downtown", () => {
   // The lodging is where a visitor takes a room for the night: a hotel, a motel or an inn, never a rooming house (rooms by the week and the month).
-  it("names the player's office (the municipal building), a lodging, a bar and a cafe, each open, in the downtown, in every one of sixty-four towns", () => {
+  it("names the player's office (the municipal building), a lodging, a bar, a cafe and a restaurant, each open, in the downtown, in every one of sixty-four towns", () => {
     for (const { seed, plan } of towns(SIXTY_FOUR)) {
-      const { office, lodging, bar, cafe } = plan.places;
+      const { office, lodging, bar, cafe, restaurant } = plan.places;
       const hall = plan.landmarks.find((l) => l.role === "municipal building")!;
       expect(office.building, `seed ${seed}`).toBe(hall.building);
       expect(office.unit).toBeNull();
@@ -368,7 +368,7 @@ describe("what every town has, open for business, in the downtown", () => {
       expect(office.door, `seed ${seed}`).toEqual({ s: Math.round((front.width / 2) * 100) / 100, width: 2.3 });
       expect(plan.buildings[office.building]!.kind).toBe("municipal building");
       expect(plan.buildings[office.building]!.state, `seed ${seed}: the office is open`).toBe("open");
-      for (const [name, place, trades] of [["lodging", lodging, ["hotel", "motel", "inn"]], ["bar", bar, ["tavern"]], ["cafe", cafe, ["cafe"]]] as const) {
+      for (const [name, place, trades] of [["lodging", lodging, ["hotel", "motel", "inn"]], ["bar", bar, ["tavern"]], ["cafe", cafe, ["cafe"]], ["restaurant", restaurant, ["restaurant", "diner"]]] as const) {
         const b = plan.buildings[place.building]!;
         expect(plan.downtown, `seed ${seed} ${name}`).toContain(blockOf(plan, b));
         const unit = plan.uses[place.building]!.units[place.unit!]!;
@@ -379,6 +379,11 @@ describe("what every town has, open for business, in the downtown", () => {
       }
       expect(["hotel", "motel", "boarding house"], `seed ${seed}`).toContain(plan.buildings[lodging.building]!.kind);
       expect(plan.buildings[bar.building]!.kind, `seed ${seed}: the bar is a tavern`).toBe("tavern");
+      // The restaurant (version 27) is a diner only where the downtown has no open restaurant.
+      if (plan.uses[restaurant.building]!.units[restaurant.unit!]!.tenant!.trade === "diner") {
+        const anyRestaurant = plan.uses.some((u) => plan.buildings[u.building]!.lot >= 0 && plan.downtown.includes(blockOf(plan, plan.buildings[u.building]!)) && u.units.some((x) => x.state === "open" && x.tenant?.trade === "restaurant"));
+        expect(anyRestaurant, `seed ${seed}: a diner stands for the restaurant only where there is none`).toBe(false);
+      }
     }
   });
 

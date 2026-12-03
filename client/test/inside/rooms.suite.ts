@@ -25,15 +25,16 @@ function arrivedOut(seed: number, room: InsideRoom): { x: number; y: number; z: 
 }
 
 describe("the rooms of a world", () => {
-  it("are four, with ids 1 to 4 (the bar, the cafe, the lodging, the municipal building)", () => {
+  it("are five, with ids 1 to 5 (the bar, the cafe, the lodging, the municipal building, the restaurant)", () => {
     for (const seed of ALL) {
       const rooms = insideRooms(seed);
-      expect(rooms.map((r) => r.id), `seed ${seed}`).toEqual([1, 2, 3, 4]);
-      expect(rooms.map((r) => r.name), `seed ${seed}`).toEqual(["bar", "cafe", "lodging", "office"]);
+      expect(rooms.map((r) => r.id), `seed ${seed}`).toEqual([1, 2, 3, 4, 5]);
+      expect(rooms.map((r) => r.name), `seed ${seed}`).toEqual(["bar", "cafe", "lodging", "office", "restaurant"]);
       expect(roomOf(seed, 2)).toBe(rooms[1]);
       expect(roomOf(seed, 0)).toBeUndefined();
       expect(roomOf(seed, 4)?.name).toBe("office");
-      expect(roomOf(seed, 5)).toBeUndefined();
+      expect(roomOf(seed, 5)?.name).toBe("restaurant");
+      expect(roomOf(seed, 6)).toBeUndefined();
     }
   }, timeLimit(300_000));
 
@@ -109,6 +110,13 @@ describe("the rooms' designs, on every test seed", () => {
         expect(d.depth, label).toBe(room.depth);
         expect(d.height, label).toBe(room.ceiling);
         expect(d.legacy, label).toBe(false);
+        if (room.name === "restaurant") {
+          // No deeper than the building less a metre, between 9 and 15 m where it can be.
+          const use = planFor(seed).uses[room.building];
+          expect(d.depth, label).toBeLessThanOrEqual((use?.frame?.depth ?? 0) - 1 + 1e-9);
+          expect(d.depth, label).toBeGreaterThanOrEqual(Math.min(9, (use?.frame?.depth ?? 0) - 1) - 1e-9);
+          expect(d.depth, label).toBeLessThanOrEqual(15);
+        }
         if (room.name === "bar" || room.name === "cafe") {
           const use = planFor(seed).uses[room.building];
           // No deeper than the building less a metre, between 8 and 15 m where it can be.

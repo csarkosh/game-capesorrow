@@ -74,5 +74,7 @@
  *
  * 41: the outlying night's lights are the plan's (G9c): a lamp on a pole in each lot of the highway's strip whose shorter side is 25 m or more (two from 35 m), a lamp on a pole at every public grade crossing that has none within 22 m, a yard light every 30 to 36 m along each transit shed's front,
  * one at a closed mill's log pond's edge, and a small lamp at each gangway's head on its apron or pier (`port/props/poles.ts`, `port/estuary/harbour.ts`); and the downtown's evening venues are weighted a little more toward the front street (`SIZING.EVENING_FRONT` 6 to 8).
+ *
+ * 42: the plan's places gain a restaurant, and every town has an open restaurant or diner in the downtown, recorded in `plan.places.restaurant` (the salmon house a player walks into; main's generator 27), preferring on a river's estuary the one whose front looks at the water, as the bar does.
  */
-export const TOWN_GEN = 41;
+export const TOWN_GEN = 42;

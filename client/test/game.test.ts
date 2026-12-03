@@ -105,14 +105,21 @@ describe("the empty game as the page's shell is handed it", () => {
   it("plays the opening from Play, carrying the title film's frame into the session", () => {
     const page = code("page.ts");
     for (const line of [
-      "    played() {\n\n      playSound.pressed(readMuted(pageStorage()), PORTASHTON_LOOK.weather!);\n\n      stillTurn();\n      const from = titleLoop?.handOver() ?? null;\n      opening?.end();\n      opening = makeOpening();\n      handed = false;\n      opening.play(from);\n    },",
+      "    played() {\n\n      playSound.pressed(readMuted(pageStorage()), PORTASHTON_LOOK.weather!);\n      const from = titleLoop?.handOver() ?? null;\n      opening?.end();\n      opening = makeOpening();\n      handed = false;\n      opening.play(from);\n    },",
       "carriesToGame: () => opening !== null && opening.live() && !handed,",
       "keepOpening: () => undefined,",
-      "    openingFor() {\n      if (opening !== null && opening.live() && !handed) {\n        handed = true;\n        return opening;\n      }\n      opening?.end();\n\n      filmTurn.begin();\n      const fresh = makeOpening();\n      opening = fresh;\n      handed = true;\n      fresh.play(null, false);\n      return fresh;\n    },",
+      "    openingFor() {\n      if (opening !== null && opening.live() && !handed) {\n        handed = true;\n        return opening;\n      }\n      opening?.end();\n      const fresh = makeOpening();\n      opening = fresh;\n      handed = true;\n      fresh.play(null, false);\n      return fresh;\n    },",
       "muteChanged: () => playSound.muted(readMuted(pageStorage())),",
     ]) {
       expect(page, line).toContain(line);
     }
+  });
+
+  it("turns the load's footage alone: the turn begins with each opening and ends with it, and the title page's film is never given to it", () => {
+    const page = code("page.ts");
+    expect(page).toContain("    filmTurn.begin();\n    const made = createOpening(document.body, {");
+    expect(page).toContain("        opening = null;\n        filmTurn.end();");
+    expect(page.match(/filmTurn\.(begin|end|add)/g)?.length).toBe(2);
   });
 
   it("leaves a visitor turned away to the engine's page, under its own name, over no still and with the credits the Credits screen shows", () => {
@@ -120,7 +127,7 @@ describe("the empty game as the page's shell is handed it", () => {
     expect(PORTASHTON_PAGE.away.still()).toBeNull();
     expect(PORTASHTON_PAGE.away.credits()).toEqual(creditsEntries());
     const page = code("page.ts");
-    expect(page).toContain("    turnedAway() {\n      landing = null;\n      playSound.drop();\n      stillTurn();\n      filmTurn.end();\n      titleLoop?.stop();\n      opening?.end();\n      opening = null;\n      footage?.stop();\n      footage = null;\n    },");
+    expect(page).toContain("    turnedAway() {\n      landing = null;\n      playSound.drop();\n      titleLoop?.stop();\n      opening?.end();\n      opening = null;\n      footage?.stop();\n      footage = null;\n    },");
     expect(page).not.toMatch(/\bh\.(renderToken|running|game|paused|roster|shownPage|mute|veil|signals)\b/);
     expect(page).not.toContain("replaceChildren");
     expect(page).not.toMatch(/empty-away|cannot draw the world/);
@@ -132,7 +139,7 @@ describe("the empty game as the page's shell is handed it", () => {
 
   it("is started by an entry that registers the shipped files and the terrain first", () => {
     expect(code("main.ts").trim()).toBe(
-      ['import "./assets.js";', 'import "./terrain.js";', 'import { startShell } from "@csarkosh/engine/shell";', 'import { forgetFormerPaths } from "./formerPath.js";', 'import { PORTASHTON_PAGE } from "./page.js";', "", "startShell(PORTASHTON_PAGE);", "void forgetFormerPaths({ origin: location.origin, caches: globalThis.caches, workers: navigator.serviceWorker });"].join("\n"),
+      ['import "./assets.js";', 'import "./terrain.js";', 'import { startShell } from "@csarkosh/engine/shell";', 'import { forgetFormerPaths } from "./formerPath.js";', 'import { PORTASHTON_PAGE } from "./page.js";', 'import { startLanguage, useLanguage } from "./i18n/load.js";', 'import { renderLanguageChoice } from "./i18n/settingsWords.js";', 'import { tr } from "./i18n/tr.js";', 'import { setSettingsExtra, setWords } from "@csarkosh/engine/game/words";', "", "await useLanguage(startLanguage());", "", "setWords(tr);", "setSettingsExtra(renderLanguageChoice);", "", "startShell(PORTASHTON_PAGE);", "void forgetFormerPaths({ origin: location.origin, caches: globalThis.caches, workers: navigator.serviceWorker });"].join("\n"),
     );
     // The worker registers the terrain for itself, before it serves the world's work.
     expect(code("world.worker.ts").trim().startsWith('import "./terrain.js";')).toBe(true);

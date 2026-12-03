@@ -21,7 +21,7 @@ const SEED = 20261121;
 type Listener = (e: Record<string, unknown>) => void;
 
 /** A window of a size, with the keys it is sent, and a document to match: the minimap's whole page. */
-function page(width: number, height: number, dpr = 2) {
+function page(width: number, height: number, dpr = 2, spread = false) {
   const doc: StandInDocument = installStandInDom();
   const container = doc.createElement("div");
   doc.body.append(container);
@@ -64,6 +64,7 @@ function page(width: number, height: number, dpr = 2) {
     clock: () => now * 1000,
     context: () => ctx,
     log: (...a) => logs.push(a),
+    spread,
   };
   const calls = { pause: 0 };
   const map: Minimap = createMinimap(asHtml(container), { onPause: () => calls.pause++ }, env);
@@ -71,6 +72,16 @@ function page(width: number, height: number, dpr = 2) {
   return {
     doc, container, win, ctx, map, calls, logs, frame,
     tick: (seconds: number) => { now += seconds; },
+    /** Frames until all the map makes beforehand is made. */
+    settle: (over: Partial<MapFrame> = {}) => {
+      for (let i = 0; !map.info().ready; i++) {
+        if (i > 1000) throw new Error("the map is never ready");
+        now += 0.1;
+        map.frame(frame(over));
+      }
+      now += 0.1;
+      map.frame(frame(over));
+    },
     canvas: () => canvas as StandInElement,
     setRoster: (r: StandInElement | null) => { roster = r; },
     vars,
@@ -310,11 +321,11 @@ describe("the large map's controls", () => {
     expect(stopped).toBeGreaterThanOrEqual(7);
   });
 
-  it("lists the four places in the phone's sheet, collapsed to the nearest, and chooses one on a tap on its row", () => {
+  it("lists the five places in the phone's sheet, collapsed to the nearest, and chooses one on a tap on its row", () => {
     const { p, hall } = paused();
     const phoneEl = p.map.info().phoneEl as unknown as StandInElement;
     const rows = phoneEl.querySelectorAll("button").filter((b) => b.classList.contains("row"));
-    expect(rows).toHaveLength(4);
+    expect(rows).toHaveLength(5);
     expect(phoneEl.querySelector("div.sheet")?.classList.contains("collapsed")).toBe(true);
     // The player stands at the office's door: it is the nearest, and the only row shown while the sheet is collapsed.
     expect(rows.filter((r) => r.classList.contains("nearest"))).toHaveLength(1);
@@ -330,6 +341,7 @@ describe("the large map's controls", () => {
 
   it("holds the destination's name and distance in the search field, and clears it on a tap", () => {
     const { p, hall } = paused();
+    p.settle({ x: hall.x, z: hall.z, engaged: false });
     const phoneEl = p.map.info().phoneEl as unknown as StandInElement;
     const search = phoneEl.querySelector("button.search") as StandInElement;
     expect(search.classList.contains("empty")).toBe(true);
@@ -341,6 +353,29 @@ describe("the large map's controls", () => {
     expect(search.querySelector("span.d")?.textContent).toMatch(/^ \u00b7 \d+ m$|^ \u00b7 [\d.]+ km$/);
     clickOn(search);
     expect(nav.dest).toBeNull();
+  });
+});
+
+describe("opening the large map", () => {
+  it("is spread over the frames after the pause: the pause's own, the phone, the drawing, then the distances", () => {
+    const p = page(1440, 900, 2, true);
+    p.settle();
+    const dist = (): string => ((p.map.info().phoneEl as unknown as StandInElement).querySelector("span.dist")?.textContent ?? "");
+    const step = (): number => {
+      const before = p.ctx.ops;
+      p.tick(1 / 60);
+      p.map.frame(p.frame({ engaged: false }));
+      return p.ctx.ops - before;
+    };
+    step();
+    expect(p.map.info().paused).toBe(false);
+    expect(step()).toBe(0);
+    expect(p.map.info().paused).toBe(true);
+    expect(dist()).toBe("");
+    expect(step()).toBeGreaterThan(0);
+    expect(dist()).toBe("");
+    step();
+    expect(dist()).toMatch(/m$/);
   });
 });
 
@@ -366,7 +401,7 @@ describe("a fault in the map", () => {
 describe("when the minimap is drawn", () => {
   it("only when something it shows has changed, and at most 30 times a second", () => {
     const p = page(1440, 900);
-    p.map.frame(p.frame());
+    p.settle();
     const first = p.ctx.ops;
     expect(first).toBeGreaterThan(0);
     // Nothing moved, a frame later: nothing is drawn.
@@ -392,7 +427,7 @@ describe("the console's map", () => {
   it("takes open, close and to <place>, and keeps open in the address but not close", async () => {
     const { MAP_COMMANDS } = await import("../../src/game/map/mapCommand.js");
     const spec = MAP_COMMANDS[0]!;
-    for (const ok of [["open"], ["close"], ["watch"], ["unwatch"], ["dash"], ["undash"], ["to", "bar"], ["to", "cafe"], ["to", "lodging"], ["to", "office"]]) expect(spec.validate(ok), ok.join(" ")).toBeNull();
+    for (const ok of [["open"], ["close"], ["watch"], ["unwatch"], ["dash"], ["undash"], ["to", "bar"], ["to", "cafe"], ["to", "lodging"], ["to", "office"], ["to", "restaurant"]]) expect(spec.validate(ok), ok.join(" ")).toBeNull();
     for (const bad of [[], ["to"], ["to", "moon"], ["open", "x"], ["zoom"]]) expect(spec.validate(bad), bad.join(" ")).toMatch(/map takes/);
     expect(spec.scriptValue?.(["close"])).toBe(spec.defaultValue);
     expect(spec.scriptValue?.(["open"])).not.toBe(spec.defaultValue);
@@ -424,22 +459,22 @@ describe("the console's map", () => {
 });
 
 describe("what the handle says of drawing", () => {
-  it("leaves the draw that builds paths out of the mean and the worst, and says what the build took", () => {
+  it("says what the tiles' paths took apart from the draws, which make none", () => {
     const p = page(1440, 900);
     p.map.frame(p.frame());
     const g = globalThis as unknown as { __capeMap: { draw(): { meanMs: number; worstMs: number; counted: number; pathBuildMs: number; pathBuilds: number; draws: number } } };
     const first = g.__capeMap.draw();
     expect(first.draws).toBe(1);
-    expect(first.pathBuilds).toBeGreaterThan(0);
-    // The first draw built its tiles: it is not in what is counted.
-    expect(first.counted).toBe(0);
+    p.settle();
+    const made = g.__capeMap.draw().pathBuilds;
+    expect(made).toBeGreaterThan(0);
+    const draws = g.__capeMap.draw().draws;
     p.tick(0.1);
     p.map.frame(p.frame({ x: -254.7 + 5 }));
-    const second = g.__capeMap.draw();
-    expect(second.draws).toBe(2);
-    expect(second.counted).toBe(1);
-    expect(second.pathBuilds).toBe(first.pathBuilds);
-    expect(second.worstMs).toBeGreaterThanOrEqual(second.meanMs);
+    const then = g.__capeMap.draw();
+    expect(then.draws).toBe(draws + 1);
+    expect(then.pathBuilds).toBe(made);
+    expect(then.worstMs).toBeGreaterThanOrEqual(then.meanMs);
   });
 });
 

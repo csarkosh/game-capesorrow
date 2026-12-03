@@ -116,6 +116,9 @@ export function fenceGeometry(g: TownGround, sinks: { solid: Sink; glass: Sink; 
   withContact(sinks.shade?.(ax, az), () => fenceFoot(g, f, book, atWall, ax, az, dx, dz, len, n));
 }
 
+/** How tall each kind of fence stands (m): the boards, pickets, mesh or strands as `fenceDrawn` raises them (its posts stand a little over). */
+export const FENCE_HEIGHT: { readonly [K in Fence["kind"]]: number } = { picket: 1.05, board: 1.8, wire: 1.15, chain: 1.5 };
+
 /** The posts' half width along the fence (and across it, for the end face), by kind, metres. */
 export const POST_HALF: { readonly [K in Fence["kind"]]: number } = { board: 0.06, picket: 0.05, wire: 0.05, chain: 0.04 };
 /** The most a post leans, metres: along the fence for a wire fence's, out of its plane for the others' (0.15 and what `postLeanOf` adds to it). */
@@ -267,7 +270,7 @@ function fenceDrawn(g: TownGround, sinks: { solid: Sink; glass: Sink }, f: Fence
     const z = az + dz * s;
     return { x, z, y: groundAt(g, x, z) - 0.03 };
   };
-  const H = f.kind === "picket" ? 1.05 : f.kind === "board" ? 1.8 : f.kind === "wire" ? 1.15 : 1.5;
+  const H = FENCE_HEIGHT[f.kind];
   const paint = PICKET_PAINT[f.paint % PICKET_PAINT.length] as Rgb;
   const old = f.wear;
   const surfBoard = (o: Vec3): Surface => ({ layer: "planks_weathered", frame: { origin: o, u: [0, 1, 0], v: [dx, 0, dz] }, tint: [0.85 + rnd(f.seed, 3) * 0.2, 0.84, 0.8], wear: 0.1 + old * 0.5, wearKind: "moss", wear2: 0.15 + old * 0.2, wearKind2: "grime", streaks2: true });

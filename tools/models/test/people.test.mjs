@@ -1,10 +1,11 @@
 // The people's models (`client/assets/models/people.json`, written by hand): the manifest lists the six bodies' files and the heads they
 // carry, every file is what the manifest says (size and SHA-256; skipped where the files are Git LFS pointers, as in `manifest.test.mjs`), at
-// most 6.3 MB a body with its heads and 36 MB in all, and no source is named in what ships.
+// most 6.3 MB a body with its heads and 36.2 MB in all, and no source is named in what ships.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { bakedRows } from '../../../client/src/game/town/peopleClips.ts';
 
 const OUT = fileURLToPath(new URL('../../../client/assets/models', import.meta.url));
 const manifest = JSON.parse(readFileSync(`${OUT}/people.json`, 'utf8'));
@@ -12,7 +13,7 @@ const NAMES = ['f-rainjacket', 'f-parka', 'f-fleece', 'm-puffer', 'm-hoodie', 'm
 const fetched = readFileSync(`${OUT}/person.f-rainjacket.glb`).toString('latin1', 0, 4) === 'glTF';
 
 describe('client/assets/models/people.json', () => {
-  it('lists the six files, three women\'s bodies and three men\'s, each with a height and a size within the budget: 6.3 MB a body with the heads it carries, 36 MB in all', () => {
+  it('lists the six files, three women\'s bodies and three men\'s, each with a height and a size within the budget: 6.3 MB a body with the heads it carries, 36.2 MB in all', () => {
     expect(manifest.people.map((p) => p.id)).toEqual(NAMES.map((n) => `person.${n}`));
     for (const p of manifest.people) {
       expect(p.file).toBe(`${p.id}.glb`);
@@ -23,8 +24,8 @@ describe('client/assets/models/people.json', () => {
       expect(p.bytes, p.id).toBeLessThanOrEqual(6_300_000);
     }
     expect(manifest.total_bytes).toBe(manifest.people.reduce((n, p) => n + p.bytes, 0));
-    // (36,019,000 with the clip that shields the eyes from a torch, about 16 KB a body: the bound was 36,000,000 before it.)
-    expect(manifest.total_bytes).toBeLessThanOrEqual(36_100_000);
+    // (36,131,172 with the clip that shields the eyes from a torch, about 16 KB a body, and the two that cover the ears, about 19 KB a body between them.)
+    expect(manifest.total_bytes).toBeLessThanOrEqual(36_200_000);
   });
 
   it('says who each head is (sex, background, age) and which bodies carry it: a body carries heads of its own sex only, at least five of them, and every head is carried', () => {
@@ -62,7 +63,7 @@ describe('client/assets/models/people.json', () => {
     expect(manifest.clips).toEqual([
       'idle', 'browse', 'till', 'phone', 'talk', 'drink', 'wipe', 'fold', 'sit_table', 'sit_eat', 'sit_type', 'sit_stool',
       'wait', 'arms', 'listen', 'look', 'call', 'cup', 'lean', 'sit_rest', 'sit_phone', 'walk', 'dive',
-      'fall_back', 'fall_front', 'fall_left', 'fall_right', 'shove', 'run', 'shield',
+      'fall_back', 'fall_front', 'fall_left', 'fall_right', 'shove', 'run', 'shield', 'cover', 'cover_left',
     ]);
   });
 
@@ -77,11 +78,11 @@ describe('client/assets/models/people.json', () => {
       // Every file carries the manifest's clips and no other.
       expect([...names].sort(), p.file).toEqual([...manifest.clips].sort());
       // The clips are stored two and a half times too fast (the game plays them at two fifths of the rate), so that the table the game
-      // bakes them into, sixty rows to a second of a file's clip, stays small: 3,400 rows with the walk and the dive, which are held at
-      // their own speed, and 3,900 with the four falls and the shove (held twice too fast) and the run (at its own speed). The table is a
-      // texture as high as its rows, and 4,096 is as high as a small device's may be.
-      const seconds = json.animations.map((a) => Math.max(...a.samplers.map((sampler) => json.accessors[sampler.input].max[0])));
-      expect(seconds.reduce((rows, s) => rows + Math.round(s * 60) + 1, 0), p.file).toBeLessThanOrEqual(3900);
+      // bakes them into stays small: 2,222 rows, with those clips at thirty rows to a second of the file's and the walk, the run, the falls and
+      // the shove at sixty (`peopleClips.ts`). The table is a texture as high as its rows. 8,192 is as high as it may be (the engine turns away a
+      // device that has less, `loadCheck.ts`); the bound here is for the time a model takes to bake and the memory of six tables.
+      const seconds = new Map(json.animations.map((a) => [a.name, Math.max(...a.samplers.map((sampler) => json.accessors[sampler.input].max[0]))]));
+      expect([...seconds].reduce((rows, [name, s]) => rows + bakedRows(name, s), 0), p.file).toBeLessThanOrEqual(2500);
       // The primitives: the body, each head it carries, and the cup and the phone skinned to the right hand.
       expect(json.meshes[0].primitives.length, p.file).toBe(3 + p.heads.length);
       const materials = json.materials.map((m) => m.name);
@@ -90,6 +91,52 @@ describe('client/assets/models/people.json', () => {
       expect(materials.filter((n) => n.startsWith('person.')), p.file).toEqual([p.id]);
       // The fingers have no joints (the hands are still), which keeps the table of the clips small: 22 joints.
       expect(json.skins[0].joints.length, p.file).toBe(22);
+    }
+  });
+
+  it.skipIf(!fetched)('covers the ears with both hands in `cover`, and in `cover_left` with the left alone, the right left low with what it holds; each clip ends where it began', () => {
+    for (const p of manifest.people) {
+      const bytes = readFileSync(`${OUT}/${p.file}`);
+      const size = bytes.readUInt32LE(12);
+      const doc = JSON.parse(bytes.toString('utf8', 20, 20 + size));
+      const blob = bytes.subarray(20 + size + 8);
+      const parent = new Map(doc.nodes.flatMap((n, i) => (n.children ?? []).map((c) => [c, i])));
+      for (const name of ['cover', 'cover_left']) {
+        const clip = doc.animations.find((a) => a.name === name);
+        const rows = (index) => {
+          const a = doc.accessors[index];
+          const n = a.type === 'VEC4' ? 4 : 3;
+          const at = (doc.bufferViews[a.bufferView].byteOffset ?? 0) + (a.byteOffset ?? 0);
+          return Array.from({ length: a.count }, (_, k) => Array.from({ length: n }, (_, i) => blob.readFloatLE(at + (k * n + i) * 4)));
+        };
+        const moves = new Map(clip.channels.map((c) => [`${c.target.node} ${c.target.path}`, rows(clip.samplers[c.sampler].output)]));
+        const turned = ([x, y, z, w], v) => {
+          const t = [2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])];
+          return [v[0] + w * t[0] + y * t[2] - z * t[1], v[1] + w * t[1] + z * t[0] - x * t[2], v[2] + w * t[2] + x * t[1] - y * t[0]];
+        };
+        /** Where a joint is in the world at a key of the clip (m). */
+        const place = (joint, key) => {
+          let v = [0, 0, 0];
+          for (let i = joint; i !== undefined; i = parent.get(i)) {
+            const n = doc.nodes[i];
+            const scale = n.scale ?? [1, 1, 1];
+            const move = moves.get(`${i} translation`)?.[key] ?? n.translation ?? [0, 0, 0];
+            v = turned(moves.get(`${i} rotation`)?.[key] ?? n.rotation ?? [0, 0, 0, 1], v.map((c, k) => c * scale[k])).map((c, k) => c + move[k]);
+          }
+          return v;
+        };
+        // The head's joint is at its foot, between the ears' heights and the jaw; the hands' are the wrists (the left 2, the right 6).
+        const keys = moves.get('0 rotation').length;
+        for (let key = 0; key < keys; key++) {
+          const head = place(0, key);
+          for (const [wrist, up] of [[2, true], [6, name === 'cover']]) {
+            const far = Math.hypot(...place(wrist, key).map((c, k) => c - head[k]));
+            if (up) expect(far, `${p.id} ${name} ${wrist} at ${key}`).toBeLessThan(0.2);
+            else expect(far, `${p.id} ${name} ${wrist} at ${key}`).toBeGreaterThan(0.45);
+          }
+        }
+        for (const [channel, values] of moves) values[0].forEach((v, i) => expect(values[keys - 1][i], `${p.id} ${name} ${channel}`).toBeCloseTo(v, 4));
+      }
     }
   });
 

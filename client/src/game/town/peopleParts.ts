@@ -6,9 +6,9 @@
  *   offset and a rate), so no two move in step. The clock is the renderer's (`skinClock`): a body that plays on costs nothing a frame.
  * - **The files hold the clips faster than life.** The table has sixty rows for each second of a file's clip, and a row is every bone's
  *   matrix. People who stand and sit move slowly, so the files hold each clip two and a half times too fast and a body plays it at
- *   `CLIP_STORED` of its rate: twenty-four rows to a second of movement, and a table two fifths the size.
+ *   `CLIP_STORED` of its rate. Those clips are baked at half the table's rate and their rows mixed (`peopleClips.ts`): twelve rows to a second of movement, drawn as smoothly as the frame rate.
  * - **A bone is two texels of the table, not four.** The table holds each bone as a turn, a place and one size (`clipLayout`), and the
- *   shader rebuilds its matrix: half the table's memory (5.3 MB a model where it was 10.7). The models' matrices are that but for a
+ *   shader rebuilds its matrix: half the table's memory (1.6 MB a model). The models' matrices are that but for a
  *   shear of a few parts in a hundred thousand, which moves no point of a body by more than 0.055 mm.
  * - **They arrive when their files have.** Nothing holds the first frame: the loads begin once the town's geometry is made (`begin`), and a
  *   model that does not load is left out, said once on the console; the town stands without that person.
@@ -29,13 +29,15 @@
  */
 import { markMaterialUboDirty, markThinInstancePluginData, type EngineContext, type MaterialPlugin, type PbrMaterialProps, type SceneContext } from "@babylonjs/lite";
 import { modelUrl } from "@csarkosh/engine/game/assetUrls";
+import { createBakeTurns } from "@csarkosh/engine/game/bakeTurns";
 import { DRAW_ORDER, createDrawOrders } from "@csarkosh/engine/game/lite/drawOrder";
 import { loadSkinnedModel, type PartBodies, type SkinClock, type SkinnedModel, type SkinnedPart } from "@csarkosh/engine/game/lite/skinnedModels";
 import type { FrameUploads } from "@csarkosh/engine/game/lite/frameUploads";
-import { CLIP_FLOATS, SKIN_CLOCK_FOLD, writeBodyMatrix, writeClipParams, type BakedClip } from "@csarkosh/engine/game/skinInstances";
+import { CLIP_FLOATS, SKIN_CLOCK_FOLD, writeBodyMatrix, writeClipBlend, writeClipParams, type BakedClip } from "@csarkosh/engine/game/skinInstances";
 import manifest from "../../../assets/models/people.json" with { type: "json" };
 import { isOpen, wrapHour, type Hours } from "./hours.js";
 import type { Held } from "./handHeld.js";
+import { clipBake } from "./peopleClips.js";
 import { HOUR_S } from "../dayClock.js";
 import { PERSON_MODELS, type Activity, type PersonModel, type PersonSeat, type PersonWorld } from "./people.js";
 import { alongAt, pathSpeed, type Walker } from "./walkers.js";
@@ -57,6 +59,8 @@ export const OUTDOOR_REACH_LOW = 60;
 /** A person outside is shown or hidden only farther than this from the eye, or out of the view (half the width of it, radians, which is wider than any view the game has). */
 export const NO_POP_DISTANCE = 35;
 export const OUT_OF_VIEW = (80 * Math.PI) / 180;
+/** How much of a frame the people's clip tables are baked in, all six models together (ms): they stand some frames after their files are read, and none is a block of the page. */
+export const PEOPLE_BAKE_MS = 4;
 /** How often the set drawn is worked out again, seconds. */
 export const PEOPLE_STEP = 0.25;
 /** Seconds of a model file's clip to a second of the movement it holds: the files' clips are stored two and a half times too fast. */
@@ -71,8 +75,10 @@ export const INDOOR_DARKEN = 0.92;
 
 /** The clips an arm raised against a light is taken from, the first a model has: one made for it (`shield`), else the nearest the models carry, a hand raised to the head (`call`). */
 export const SHIELD_CLIPS: readonly string[] = ["shield", "call"];
-/** The clips a hand put to the ear against a noise is taken from, the first a model has: the hand raised to the head (`call`), else the shielding arm. */
-export const COVER_CLIPS: readonly string[] = ["call", "shield"];
+/** The clips of a body covering its ears against a noise, the first a model has: both hands over them (`cover`), else a hand raised to the head (`call`). */
+export const COVER_CLIPS: readonly string[] = ["cover", "call", "shield"];
+/** The same for a body with a cup or a phone in its right hand: the left hand over its ear and the right left low with what it holds. */
+export const COVER_HELD_CLIPS: readonly string[] = ["cover_left", ...COVER_CLIPS];
 
 /** The height of the seat the sitting clips were made for (m): a chair's, and a bar stool's. */
 export const CHAIR_CLIP_SEAT = 0.46;
@@ -87,6 +93,8 @@ export type PeoplePartsHost = {
   /** The eye and the way it looks (yaw 0 faces +z, growing toward +x). */
   readonly eye: { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number };
   readonly low: boolean;
+  /** Resolves when meshes that have joined the scene can be drawn (`lateJoin.ts`): a model's people are shown only then. Absent, at once. */
+  readonly joined?: (meshes: readonly object[]) => Promise<void>;
   /** The dark under each person shown (`peopleShade.ts`): written with the set shown; none on the low tier. */
   readonly shade?: PeopleShade;
   /** The height of the ground a person outside stands on at a world place (the town's ground, or a deck over it): what one moved off their place is stood on (`groundMoved`). Without it they keep the height of the place they left. */
@@ -177,7 +185,8 @@ export type PeopleParts = {
    */
   setShield(shield: ((key: number) => number) | null): void;
   /**
-   * How far a body has put a hand to its ear against a noise, 0 to 1, asked for as `setShield` is: the clip `COVER_CLIPS` names first (that a model has) is mixed in at that weight.
+   * How far a body has covered its ears against a noise, 0 to 1, asked for as `setShield` is: the clip `COVER_CLIPS` names first (that a model has) is mixed in at that weight
+   * (`COVER_HELD_CLIPS` for a body that holds something).
    * Where a body is asked for both, the larger weight is the one written, with its own clip.
    */
   setCover(cover: ((key: number) => number) | null): void;
@@ -326,6 +335,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
   /** A sitter's body is on the floor under the middle of the seat, raised by the seat's height less the one the clip was made for. */
   const seatLift = (person: Body, sitting: boolean): number => (person.seat === null || !sitting ? 0 : person.seat.top - (person.seat.family === "stool" ? STOOL_CLIP_SEAT : CHAIR_CLIP_SEAT));
   const loads = new AbortController();
+  const bakeTurns = createBakeTurns(PEOPLE_BAKE_MS);
   const missing = new Set<string>();
   const orders = createDrawOrders(DRAW_ORDER.bodies);
   const reach = host.low ? PEOPLE_REACH_LOW : PEOPLE_REACH;
@@ -364,6 +374,8 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
       void loadSkinnedModel(host.engine, host.scene, modelUrl(`models/${batch.id}.glb`), {
         capacity: batch.people.length + walk.cap,
         clipLayout: "rigid",
+        clipBake,
+        bakeTurns,
         clock: host.clock,
         signal: loads.signal,
         // The material keeps the file's own textures and wears the town's air; indoors, so darker than the sky would light it.
@@ -382,7 +394,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           return true;
         },
         uploads: host.uploads,
-      }).then(
+      }).then((model) => (host.joined === undefined ? model : host.joined(model.parts.map((p) => p.mesh)).then(() => model))).then(
         (model) => {
           if (disposed) {
             model.dispose();
@@ -738,41 +750,38 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           reclipped = true;
         }
       }
-      // A body with an arm up against a light, or a hand at its ear against a noise: that clip mixed into its own, by the weight it is asked for (`setShield`, `setCover`); where both are asked, the larger.
+      // A body with an arm up against a light, or its hands over its ears against a noise: that clip mixed into its own, by the weight it is asked for (`setShield`, `setCover`); where both are asked, the larger.
       const arm = shield === null ? undefined : SHIELD_CLIPS.map((name) => model.clips.get(name)).find((c) => c !== undefined);
       const ear = cover === null ? undefined : COVER_CLIPS.map((name) => model.clips.get(name)).find((c) => c !== undefined);
+      const earHeld = cover === null ? undefined : COVER_HELD_CLIPS.map((name) => model.clips.get(name)).find((c) => c !== undefined);
       if (arm !== undefined || ear !== undefined) {
-        const put = (k: number, w: number, clip: NonNullable<typeof arm>): void => {
-          const at = k * CLIP_FLOATS;
-          const out = model.clipParams;
-          out[at + 4] = clip.fromRow;
-          out[at + 5] = Math.fround(clip.fromRow + Math.max(1, clip.seconds * clip.fps) - 1);
-          out[at + 6] = w;
-          out[at + 7] = out[at + 3] as number;
-        };
+        // (At the standing clips' own speed, whatever the body's clip runs at; `own` is that clip, which the body is in alone again at a weight of 0.)
+        const put = (k: number, w: number, clip: NonNullable<typeof arm>, own: BakedClip | undefined): void =>
+          writeClipBlend(model.clipParams, k, clip, w, CLIP_STORED, own?.mixed === true);
+        const stands = STILL_CLIPS.map((name) => model.clips.get(name)).find((c) => c !== undefined);
         /** The larger of what the light and the noise ask of a body, and the clip it is: none where neither asks. */
-        const asked = (key: number): { w: number; clip: NonNullable<typeof arm> | undefined } => {
+        const asked = (key: number, holds: boolean): { w: number; clip: NonNullable<typeof arm> | undefined } => {
           const a = shield !== null && arm !== undefined ? shield(key) : 0;
           const e = cover !== null && ear !== undefined ? cover(key) : 0;
-          return e > a ? { w: e, clip: ear } : { w: a, clip: arm };
+          return e > a ? { w: e, clip: holds ? earHeld : ear } : { w: a, clip: arm };
         };
         for (const [k, i] of batch.shown.entries()) {
           const person = batch.people[i] as PlacedPerson;
           // A body in a dive, a fall, a shove or the run keeps that clip whole: no hand goes up until it is over.
-          const ask = batch.diving[i] !== 0 ? { w: 0, clip: arm ?? ear } : asked(keyOf.get(person) as number);
+          const ask = batch.diving[i] !== 0 ? { w: 0, clip: arm ?? ear } : asked(keyOf.get(person) as number, person.held !== null);
           const w = ask.w;
           const was = batch.shielded[i] as number;
           if (w === 0 && was === 0) continue;
-          put(k, w, (ask.clip ?? arm ?? ear) as NonNullable<typeof arm>);
+          put(k, w, (ask.clip ?? arm ?? ear) as NonNullable<typeof arm>, batch.diving[i] !== 0 ? undefined : (model.clips.get(person.person.activity) ?? idle));
           batch.shielded[i] = w;
           reclipped = true;
         }
         for (const [q, i] of wnext.entries()) {
-          const ask = batch.wdiving[i] !== 0 && batch.wdiving[i] !== STILL ? { w: 0, clip: arm ?? ear } : asked(WALKER_KEY + (batch.walkers[i] as Walker).id);
+          const ask = batch.wdiving[i] !== 0 && batch.wdiving[i] !== STILL ? { w: 0, clip: arm ?? ear } : asked(WALKER_KEY + (batch.walkers[i] as Walker).id, false);
           const w = ask.w;
           const was = batch.wshielded[i] as number;
           if (w === 0 && was === 0) continue;
-          put(batch.shown.length + q, w, (ask.clip ?? arm ?? ear) as NonNullable<typeof arm>);
+          put(batch.shown.length + q, w, (ask.clip ?? arm ?? ear) as NonNullable<typeof arm>, batch.wdiving[i] === STILL ? stands : batch.wdiving[i] === 0 ? walkClip2 : undefined);
           batch.wshielded[i] = w;
           reclipped = true;
         }

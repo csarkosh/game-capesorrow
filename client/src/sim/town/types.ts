@@ -694,6 +694,8 @@ export type Places = {
   readonly bar: Place;
   /** An open cafe. */
   readonly cafe: Place;
+  /** An open restaurant, or an open diner where the downtown has no restaurant: the salmon house a player walks into. */
+  readonly restaurant: Place;
 };
 
 export type Spawn = { readonly x: number; readonly z: number; readonly yaw: number };

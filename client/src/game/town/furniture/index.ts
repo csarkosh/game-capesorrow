@@ -13,6 +13,7 @@ import { cornice, curtainPair, firePlan, kettleTray, lightSwitch, luggageRack, s
 import { beam, bunting, ceilingFan, chalkboard, coatHooks, crateStack, dartboard, jukebox, kegStack, mirror, neonSign, newspaperRack, pastryCase, poolTable, sideboard, tabletop, wallShelf, windowBench } from "./dress.js";
 import { board, bulbString, guitar, poster, sign, television } from "./hung.js";
 import type { Geo } from "./kit.js";
+import { floatNet, hostStand, mountedFish } from "./salmon.js";
 import { banquette, chair, highTable, lowTable, squareTable, stool } from "./seating.js";
 
 export const ITEMS: Readonly<Record<string, (g: Geo, it: Item) => void>> = {
@@ -104,6 +105,8 @@ export const ITEMS: Readonly<Record<string, (g: Geo, it: Item) => void>> = {
   downlight,
   vent,
   sprinkler,
+  host_stand: hostStand,
+  float_net: floatNet,
 };
 
 export const DECOR: Readonly<Record<string, (g: Geo, dc: Decor) => void>> = {
@@ -143,4 +146,5 @@ export const DECOR: Readonly<Record<string, (g: Geo, dc: Decor) => void>> = {
   mirror,
   coat_hooks: coatHooks,
   bunting,
+  mounted_fish: mountedFish,
 };

@@ -15,7 +15,7 @@ import { siteFor } from "../../sim/town/siteFor.js";
 import { swingFor } from "../town/swingGeometry.js";
 import { ARRIVE_OUT } from "../../sim/inside/rooms.js";
 import type { Building, StreetKind } from "../../sim/town/types.js";
-import { MAP_BAR_NAME, MAP_CAFE_NAME, MAP_LODGING_NAME, MAP_OFFICE_NAME } from "../words.js";
+import { MAP_BAR_NAME, MAP_CAFE_NAME, MAP_LODGING_NAME, MAP_OFFICE_NAME, MAP_RESTAURANT_NAME } from "../words.js";
 
 /** The side of a grid cell, metres. */
 export const CELL = 64;
@@ -75,7 +75,7 @@ export type Label = {
  */
 export type NameLine = { readonly text: string; readonly cls: number; readonly long: boolean; readonly segs: readonly number[] };
 
-export type PlaceKind = "bar" | "cafe" | "lodging" | "office";
+export type PlaceKind = "bar" | "cafe" | "lodging" | "office" | "restaurant";
 
 /** One of the four places a player can walk into: its id (the room's), its name, the point in the street at its door, and its building. */
 export type MapPlace = { readonly id: number; readonly kind: PlaceKind; readonly name: string; readonly x: number; readonly z: number; readonly building: number };
@@ -542,7 +542,7 @@ function buildMapData(seed: number): MapData {
   for (const l of plan.landmarks) if (l.building >= 0) landmarkBuildings.add(l.building);
   const hall = plan.landmarks.find((l) => l.role === "municipal building");
   const places: MapPlace[] = [];
-  const specs = [["bar", plan.places.bar, MAP_BAR_NAME], ["cafe", plan.places.cafe, MAP_CAFE_NAME], ["lodging", plan.places.lodging, MAP_LODGING_NAME], ["office", plan.places.office, MAP_OFFICE_NAME]] as const;
+  const specs = [["bar", plan.places.bar, MAP_BAR_NAME], ["cafe", plan.places.cafe, MAP_CAFE_NAME], ["lodging", plan.places.lodging, MAP_LODGING_NAME], ["office", plan.places.office, MAP_OFFICE_NAME], ["restaurant", plan.places.restaurant, MAP_RESTAURANT_NAME]] as const;
   for (let i = 0; i < specs.length; i++) {
     const [kind, place, fallback] = specs[i] as (typeof specs)[number];
     const use = plan.uses[place.building];

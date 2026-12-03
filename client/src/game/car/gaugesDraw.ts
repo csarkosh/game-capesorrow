@@ -4,18 +4,27 @@
  * kept face down and draws the two needles, the gear and the lit letter of the selector over it. Out of sight the
  * canvas is not displayed and a frame does nothing.
  *
- * Its look is the dash unit's (`mapCss.ts`): a dark bezel, pale numbers, and the orange of a 1980 dash's needles.
+ * Its look is the driven car's own dashboard, softened: the panel is the hood over the instruments (`HOOD` and `WELL`, `gauges.ts`), dark padding with a
+ * soft light along its lip, a well in its shade, and the scales lit from behind in a warm white with no rims round them. Nothing in it is a hard line or a
+ * full colour, and it lets a little of the road through.
  */
+import { tr } from "../../i18n/tr.js";
 import {
-  DIAL_R, DIAL_Y, PANEL_H, PANEL_W, RED_SHARE, SELECTOR, SPEED_X, TACH_MOST, TACH_X, dialPoint, eased, gaugeLayout, gearShown, rpmShare, speedMarks,
-  speedShare, type GaugeFeed,
+  DIAL_R, DIAL_Y, HOOD, PANEL_H, PANEL_W, RED_SHARE, SELECTOR, SPEED_X, TACH_MOST, TACH_X, WELL, dialPoint, eased, gaugeLayout, gearShown, outlineCorners, rpmShare, speedMarks,
+  speedShare, type GaugeFeed, type Outline,
 } from "./gauges.js";
 import type { SpeedUnit } from "../units.js";
 import { GAUGE_KMH, GAUGE_MPH, GAUGE_REVS } from "../words.js";
 
-const PANEL = "#17181a", EDGE = "#3b3d42", FACE = "#0c0d0e", RIM = "#9a968a", PALE = "#d8d4c8", NUMBER = "#e8e4d8", DIM = "#8f8b80", OFF = "#6f6c64";
-const NEEDLE = "#f08a24", RED = "#d2382c", HUB = "#2a2c30";
-const FONT = "ui-monospace, Menlo, monospace";
+/** The padding from its lip to its foot, and the well under it, which the lip keeps in shade. */
+const PAD_TOP = "rgba(58, 55, 51, 0.9)", PAD = "rgba(33, 31, 29, 0.88)", PAD_FOOT = "rgba(24, 23, 22, 0.86)", LIP = "rgba(226, 214, 196, 0.26)";
+const WELL_TOP = "rgba(9, 9, 9, 0.9)", WELL_FOOT = "rgba(27, 26, 25, 0.84)", GLOW = "rgba(236, 206, 160, 0.1)", GLOW_OUT = "rgba(236, 206, 160, 0)";
+/** The scales and their lettering, lit from behind. */
+const SCALE = "rgba(232, 222, 204, 0.42)", TICK = "rgba(232, 222, 204, 0.55)", NUMBER = "rgba(240, 231, 214, 0.86)", DIM = "rgba(232, 222, 204, 0.5)", OFF = "rgba(232, 222, 204, 0.32)";
+const NEEDLE = "#e8a25c", RED = "rgba(201, 96, 80, 0.72)", HUB = "#2b2926";
+const FONT = "\"Helvetica Neue\", Helvetica, Arial, system-ui, sans-serif";
+/** The scale's arc, and its ticks' and numbers' places from a dial's centre. */
+const ARC = 61, TICK_IN = 57, TICK_OUT = 61, LONG_IN = 54, NUMBERS = 43, NEEDLE_TO = 50;
 
 /** Where the selector's letters stand in the panel's frame, and the gear's number over them. */
 const LETTERS: readonly (readonly [string, number])[] = SELECTOR.map((letter, i) => [letter, 220 + (i - (SELECTOR.length - 1) / 2) * 16] as const);
@@ -49,78 +58,118 @@ function line(ctx: CanvasRenderingContext2D, cx: number, share: number, from: nu
   ctx.stroke();
 }
 
-/** One dial's face: its disc, its scale, its ticks and numbers, and its name under the hub. */
+/** An outline's path, its corners rounded. */
+function outline(ctx: CanvasRenderingContext2D, o: Outline): void {
+  const c = outlineCorners(o);
+  ctx.beginPath();
+  ctx.moveTo(PANEL_W / 2, o.top);
+  for (const i of [1, 2, 3, 0]) {
+    const at = c[i] as readonly [number, number];
+    const to = c[(i + 1) % 4] as readonly [number, number];
+    ctx.arcTo(at[0], at[1], to[0], to[1], o.round);
+  }
+  ctx.closePath();
+}
+
+/** One dial's face: the light behind it, its scale, its ticks and numbers, and its name under the hub. */
 function dial(ctx: CanvasRenderingContext2D, cx: number, numbers: readonly (readonly [string, number])[], ticks: readonly number[], name: string): void {
+  const light = ctx.createRadialGradient(cx, DIAL_Y, 8, cx, DIAL_Y, DIAL_R);
+  light.addColorStop(0, GLOW);
+  light.addColorStop(1, GLOW_OUT);
+  ctx.fillStyle = light;
   ctx.beginPath();
   ctx.arc(cx, DIAL_Y, DIAL_R, 0, Math.PI * 2);
-  ctx.fillStyle = FACE;
   ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = RIM;
-  ctx.stroke();
+  ctx.lineCap = "round";
   ctx.beginPath();
-  ctx.arc(cx, DIAL_Y, 65, sweep(0), sweep(1));
-  ctx.strokeStyle = PALE;
+  ctx.arc(cx, DIAL_Y, ARC, sweep(0), sweep(1));
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = SCALE;
   ctx.stroke();
-  ctx.lineWidth = 1;
-  for (const share of ticks) line(ctx, cx, share, 62, 66);
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = TICK;
+  for (const share of ticks) line(ctx, cx, share, TICK_IN, TICK_OUT);
   ctx.lineWidth = 2;
   ctx.fillStyle = NUMBER;
-  ctx.font = `13px ${FONT}`;
+  ctx.font = `500 13px ${FONT}`;
   for (const [text, share] of numbers) {
-    line(ctx, cx, share, 62, 68);
-    const at = dialPoint(cx, share, 50);
+    line(ctx, cx, share, LONG_IN, TICK_OUT);
+    const at = dialPoint(cx, share, NUMBERS);
     ctx.fillText(text, at.x, at.y);
   }
   ctx.fillStyle = DIM;
-  ctx.font = `11px ${FONT}`;
-  ctx.fillText(name, cx, 150);
+  ctx.font = `10.5px ${FONT}`;
+  ctx.fillText(name, cx, 151);
 }
 
 /** The whole face, in the panel's frame. */
 function paintFace(ctx: CanvasRenderingContext2D, unit: SpeedUnit): void {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.lineCap = "butt";
-  ctx.beginPath();
-  ctx.roundRect(1, 1, PANEL_W - 2, PANEL_H - 2, 16);
-  ctx.fillStyle = PANEL;
+  ctx.clearRect(0, 0, PANEL_W, PANEL_H);
+  // The hood: padding that rolls away from the light over it, and a soft line of that light along its lip.
+  const pad = ctx.createLinearGradient(0, HOOD.top, 0, HOOD.foot);
+  pad.addColorStop(0, PAD_TOP);
+  pad.addColorStop(0.16, PAD);
+  pad.addColorStop(1, PAD_FOOT);
+  outline(ctx, HOOD);
+  ctx.fillStyle = pad;
   ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = EDGE;
+  const lip = ctx.createLinearGradient(0, HOOD.top, 0, HOOD.top + 44);
+  lip.addColorStop(0, LIP);
+  lip.addColorStop(1, "rgba(226, 214, 196, 0)");
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = lip;
   ctx.stroke();
+  // The well: darkest under the lip, whose padding hangs over it. Its own place in the padding is cut out first, so that what is let through is let through once.
+  outline(ctx, WELL);
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.fillStyle = "#000";
+  ctx.fill();
+  ctx.globalCompositeOperation = "source-over";
+  const well = ctx.createLinearGradient(0, WELL.top, 0, WELL.foot);
+  well.addColorStop(0, WELL_TOP);
+  well.addColorStop(0.35, WELL_FOOT);
+  well.addColorStop(1, WELL_FOOT);
+  ctx.fillStyle = well;
+  ctx.fill();
 
   const revs: (readonly [string, number])[] = [];
   const halves: number[] = [];
   for (let k = 0; k <= TACH_MOST / 1000; k++) revs.push([String(k), k * 1000 / TACH_MOST]);
   for (let k = 0; k <= TACH_MOST / 500; k++) halves.push(k * 500 / TACH_MOST);
-  dial(ctx, TACH_X, revs, halves, GAUGE_REVS);
+  dial(ctx, TACH_X, revs, halves, tr(GAUGE_REVS));
   ctx.beginPath();
-  ctx.arc(TACH_X, DIAL_Y, 65, sweep(RED_SHARE), sweep(1));
-  ctx.lineWidth = 6;
+  ctx.arc(TACH_X, DIAL_Y, ARC, sweep(RED_SHARE), sweep(1));
+  ctx.lineWidth = 4.5;
   ctx.strokeStyle = RED;
   ctx.stroke();
 
   const marks = speedMarks(unit);
-  dial(ctx, SPEED_X, marks.numbers.map((v) => [String(v), v / marks.most] as const), marks.ticks.map((v) => v / marks.most), unit === "mph" ? GAUGE_MPH : GAUGE_KMH);
+  dial(ctx, SPEED_X, marks.numbers.map((v) => [String(v), v / marks.most] as const), marks.ticks.map((v) => v / marks.most), tr(unit === "mph" ? GAUGE_MPH : GAUGE_KMH));
   if (marks.mark !== null) {
     ctx.lineWidth = 3;
     ctx.strokeStyle = NEEDLE;
-    line(ctx, SPEED_X, marks.mark / marks.most, 58, 70);
+    line(ctx, SPEED_X, marks.mark / marks.most, LONG_IN, TICK_OUT + 3);
   }
 
   ctx.fillStyle = OFF;
-  ctx.font = `13px ${FONT}`;
+  ctx.font = `500 13px ${FONT}`;
   for (const [letter, x] of LETTERS) ctx.fillText(letter, x, LETTER_Y);
 }
 
 function needle(ctx: CanvasRenderingContext2D, cx: number, share: number): void {
-  ctx.lineWidth = 3;
   ctx.lineCap = "round";
+  // A wide faint stroke under the needle is its light on the face.
   ctx.strokeStyle = NEEDLE;
-  line(ctx, cx, share, 0, 46);
+  ctx.globalAlpha = 0.16;
+  ctx.lineWidth = 8;
+  line(ctx, cx, share, 6, NEEDLE_TO - 2);
+  ctx.globalAlpha = 1;
+  ctx.lineWidth = 2.5;
+  line(ctx, cx, share, 0, NEEDLE_TO);
   ctx.beginPath();
-  ctx.arc(cx, DIAL_Y, 6, 0, Math.PI * 2);
+  ctx.arc(cx, DIAL_Y, 7, 0, Math.PI * 2);
   ctx.fillStyle = HUB;
   ctx.fill();
 }
@@ -204,10 +253,10 @@ export function createGauges(container: HTMLElement, unit: SpeedUnit): Gauges {
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillStyle = NUMBER;
-        ctx.font = `34px ${FONT}`;
+        ctx.font = `300 34px ${FONT}`;
         ctx.fillText(gear.number, GEAR_X, GEAR_Y);
-        ctx.fillStyle = NEEDLE;
-        ctx.font = `13px ${FONT}`;
+        ctx.fillStyle = gear.letter === "S" ? NEEDLE : NUMBER;
+        ctx.font = `600 13px ${FONT}`;
         for (const [letter, x] of LETTERS) if (letter === gear.letter) ctx.fillText(letter, x, LETTER_Y);
       }
     },
