@@ -87,6 +87,8 @@ export type PeoplePartsHost = {
   /** The eye and the way it looks (yaw 0 faces +z, growing toward +x). */
   readonly eye: { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number };
   readonly low: boolean;
+  /** Resolves when meshes that have joined the scene can be drawn (`lateJoin.ts`): a model's people are shown only then. Absent, at once. */
+  readonly joined?: (meshes: readonly object[]) => Promise<void>;
   /** The dark under each person shown (`peopleShade.ts`): written with the set shown; none on the low tier. */
   readonly shade?: PeopleShade;
   /** The height of the ground a person outside stands on at a world place (the town's ground, or a deck over it): what one moved off their place is stood on (`groundMoved`). Without it they keep the height of the place they left. */
@@ -382,7 +384,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           return true;
         },
         uploads: host.uploads,
-      }).then(
+      }).then((model) => (host.joined === undefined ? model : host.joined(model.parts.map((p) => p.mesh)).then(() => model))).then(
         (model) => {
           if (disposed) {
             model.dispose();
