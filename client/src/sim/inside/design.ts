@@ -90,6 +90,8 @@ export type DesignPerson = {
   readonly s: number; readonly d: number; readonly face: Spot; readonly activity: string; readonly role: "staff" | "customer"; readonly sits: number | null; readonly family: "chair" | "stool";
   /** The height of the floor they stand on (an upper floor's); none is the room's floor. */
   readonly y?: number;
+  /** The hours they are there, within their unit's (a dinner crowd's 17 to 22); none is the unit's own. */
+  readonly hours?: { readonly open: number; readonly close: number };
 };
 
 /** How an outer wall is finished: its material, a wainscot to a height in another, and its skirting. */

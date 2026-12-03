@@ -13,6 +13,7 @@
  * Without a canvas (a test, a worker without one), nothing is painted: `canPaint()` says so and the atlas's requests stand as the record of what the
  * signs say. The paint is deterministic (a generator seeded from the sign's number), and is the same on every machine that has a canvas.
  */
+import { cased, scriptFaces, signLine } from "../../i18n/tr.js";
 import type { SignRequest } from "./signAtlas.js";
 import { FACE_STACKS, lookOf, type Rgb255 } from "./signStyle.js";
 
@@ -76,7 +77,7 @@ export function paintRequest(surface: Surface2, req: SignRequest): void {
   const r = rng(spec.seed * 2654435761);
   const look = lookOf(spec);
   const cond = Math.max(0, Math.min(1, spec.condition));
-  const stack = FACE_STACKS[look.face];
+  const stack = withScript(FACE_STACKS[look.face]);
   ctx.save();
   ctx.beginPath();
   ctx.rect(x, y, w, h);
@@ -111,7 +112,11 @@ export function paintRequest(surface: Surface2, req: SignRequest): void {
       ctx.strokeRect(h * 0.07, h * 0.07, w - h * 0.14, h * 0.86);
     }
   }
-  const text = (s: string): string => (look.caps ? s.toUpperCase() : s);
+  // The line in the player's language (`signLine`: English, and a name, as it is), in capitals where the look is set in them and the language has them.
+  const text = (s: string): string => {
+    const said = signLine(s);
+    return look.caps && cased() ? said.toUpperCase() : said;
+  };
   const lines = spec.lines.map(text).filter((l) => l.length > 0);
   const pad = Math.max(2, h * 0.1);
   const areaW = w - pad * 2;
@@ -225,7 +230,7 @@ function paintGas(ctx: Ctx2, w: number, h: number, lines: readonly string[], fg:
     ctx.font = `700 ${rh * 0.34}px ${stack}`;
     ctx.textAlign = "left";
     ctx.fillStyle = css(bg[0] > 128 ? [20, 20, 24] : [245, 245, 240]);
-    ctx.fillText(label, w * 0.06, cy);
+    ctx.fillText(signLine(label), w * 0.06, cy);
     ctx.fillStyle = "rgb(12,12,14)";
     ctx.fillRect(w * 0.55, cy - rh * 0.36, w * 0.4, rh * 0.72);
     ctx.font = `700 ${rh * 0.5}px "Courier New", monospace`;
@@ -314,4 +319,16 @@ function wear(ctx: Ctx2, w: number, h: number, spec: SignRequest["spec"], r: () 
     ctx.lineTo(px + pw * 0.9, h * 0.6);
     ctx.stroke();
   }
+}
+
+/**
+ * A face stack with the player's language's own faces put in before its generic family, so a letter the sign's face has (a name in
+ * Latin letters) is drawn in it and a letter it lacks (Chinese, Japanese, Korean) in the system's face for that script, alike on every
+ * machine of one system. English and the languages in Latin or Cyrillic letters add nothing.
+ */
+function withScript(stack: string): string {
+  const faces = scriptFaces();
+  if (faces === "") return stack;
+  const cut = stack.lastIndexOf(",");
+  return cut < 0 ? `${faces}${stack}` : `${stack.slice(0, cut + 1)} ${faces}${stack.slice(cut + 1).trim()}`;
 }
