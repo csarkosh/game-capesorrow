@@ -223,8 +223,8 @@ what it was showing is replaced by the later's frames. This is how the cold open
 
 ### The clip
 
-The game needs a file and says nothing of where it came from (that is a private matter outside this repository; the
-owner's private film repository holds the method). What the game needs of it:
+The game needs a file and says nothing of where it came from (that is a private matter outside this repository). What
+the game needs of it:
 
 - The figure lit grey on true black (the clip is screened, so its black is nothing: it must be true black, not a dark haze).
 - 30 frames a second, and every frame a key frame, so a seek decodes one frame.

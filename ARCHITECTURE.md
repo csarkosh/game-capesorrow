@@ -1466,7 +1466,8 @@ the same town. The code is `client/src/game/coldOpen/`.
   The scene walks as play does: W walks at the engine's 5.25 m/s and Shift sprints at 7.
 - **The director** (`director.ts`), pure logic stepped by the side once a frame after the sync, with the player and the eye
   as the camera has it (`cameraView`: the renderer's `project` on the canvas), and told where home's light is. Time is
-  played time (the controls engaged), at most a tenth of a second a frame.
+  played time (the controls engaged, and not held by the loading cover, a menu or the console's bar), at most a tenth of a
+  second a frame. A touch player is engaged from the first frame, so there it is the cover's hold that keeps the clock still.
   - **The beats** (for play's walk, 5.25 m/s): the omen at 0:15; the first appearance ten seconds on, at 0:25. Once it
     has been seen and then unseen for 1.5 s it is gone: it leaves the stage at once, whether or not the next can be placed,
     so the second look finds nothing. The next appearance comes at the next rung (110, 80, 60, 45, 32 m, never under 30 m)
