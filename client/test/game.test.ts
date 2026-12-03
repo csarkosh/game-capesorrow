@@ -75,9 +75,9 @@ describe("the game's half of a session pushes the day's hour", () => {
     const host = { base: { hour: 12 }, appliedHour: 12, appliedWeather: {}, renderer: { setView: (h: number) => pushed.push(h) } };
     const side = EMPTY_GAME.side(host as never);
     const state = (tick: number): WalkState => ({ tick, players: new Map(), nextEntityId: 1, clockShift: 0, rngSeed: 1, cars: [] });
-    const world = { baseHour: 0 };
+    const world = { clockBase: { hour: 0, tick: 0, shift: 0 } };
     side.beforeSync(world as never, state(0), 0, 0);
-    expect(world.baseHour).toBe(12);
+    expect(world.clockBase).toEqual({ hour: 12, tick: 0, shift: 0 });
     side.beforeSync(world as never, state(30), 0, 0);
     expect(pushed).toEqual([]);
     side.beforeSync(world as never, state(7200), 0, 0);

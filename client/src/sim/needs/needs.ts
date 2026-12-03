@@ -15,6 +15,14 @@ export const HOUR_TICKS = 7200;
 /** Drinks a player can carry at most. */
 const MAX_DRINKS = 15;
 
+/** The console's hour the day counts from, the tick it was set at and the night's shift then (`DayClock`'s record, kept on the world by the game). */
+export type ClockBase = { hour: number; tick: number; shift: number };
+
+/** The hour at `tick` with the night's `shift`, not yet wrapped: the base's hour plus the ticks since the base was set, at `HOUR_TICKS` to an hour. The one formula the sim and the shown clock share. */
+export function hoursAt(base: ClockBase, tick: number, shift: number): number {
+  return base.hour + (tick + shift - base.tick - base.shift) / HOUR_TICKS;
+}
+
 /** The needs, each by the hours it takes to be due. */
 export type NeedName = "thirst" | "hunger" | "sleep" | "smell";
 

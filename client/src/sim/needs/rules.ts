@@ -14,7 +14,7 @@ import { FOOT } from "../car/types.js";
 import { INTERACT_BIT, ORDER_BIT } from "../car/tuning.js";
 import { groundAt } from "../inside/designWalk.js";
 import { fitsInRoom, fromRoom, INSIDE, roomOf, SITTING, ASLEEP, WASHING, type Inside, type InsideRoom } from "../inside/rooms.js";
-import { ALCOHOL, HOUR_TICKS, consume, drinksNow, night, rest, startNeeds, wash, type Needs } from "./needs.js";
+import { ALCOHOL, HOUR_TICKS, hoursAt, type ClockBase, consume, drinksNow, night, rest, startNeeds, wash, type Needs } from "./needs.js";
 import { menuOf, servesOf, spotAt, spotsOf, type Spot } from "./spots.js";
 
 /** Ticks from an order to the plate on the table, and from the plate to the last bite or swallow (at 60 a second). */
@@ -39,7 +39,7 @@ export type NeedsPlayer = {
   order: { item: number; ticks: number };
 };
 /** What the rules read of the world: its seed, its tick, the night's jump of the shared clock, and the console's hour that clock counts from. */
-export type NeedsWorld = { forest: { seed: number }; state: { tick: number; clockShift: number }; baseHour: number };
+export type NeedsWorld = { forest: { seed: number }; state: { tick: number; clockShift: number }; clockBase: ClockBase };
 
 /** Whether a phase is one the player is kept in place in. */
 function placed(phase: number): boolean {
@@ -149,7 +149,8 @@ export function needsPressed(world: NeedsWorld, p: NeedsPlayer, bits: number, pl
   if (phase !== INSIDE) return true;
   if ((bits & INTERACT_BIT) === 0) return false;
   const sp = spotAt(room, p.pos.x, p.pos.z, p.pos.y - PLAYER_HALF.y);
-  if (sp === undefined || taken(room, sp.id, p, players)) return false;
+  // Only a seat is held by one; a bed takes any number of sleepers, so a night can come with every player in the one room.
+  if (sp === undefined || (sp.kind === "seat" && taken(room, sp.id, p, players))) return false;
   putOn(room, p, sp);
   p.order = { item: -1, ticks: 0 };
   p.inside = { place: room.id, phase: sp.kind === "seat" ? SITTING : sp.kind === "bed" ? ASLEEP : WASHING, ticks: sp.kind === "shower" ? WASH_TICKS : 0, spot: sp.id };
@@ -176,7 +177,7 @@ export function nightStep(world: NeedsWorld, players: readonly NeedsPlayer[]): v
   if (players.length === 0) return;
   for (let i = 0; i < players.length; i++) if ((players[i] as NeedsPlayer).inside.phase !== ASLEEP) return;
   const tick = world.state.tick;
-  const hour = world.baseHour + (tick + world.state.clockShift) / HOUR_TICKS;
+  const hour = hoursAt(world.clockBase, tick, world.state.clockShift);
   const skip = skipToMorning(hour - 24 * Math.floor(hour / 24));
   world.state.clockShift += skip;
   for (let i = 0; i < players.length; i++) {

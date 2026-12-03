@@ -102,11 +102,11 @@ export function walkSide(host: WalkSessionHost, held = false): SessionSide<WalkW
     /** A player on foot is held out of the town's people and thrown back by them (`game/town/playerPush.ts`); one in the car is not. */
     command: (sample, me) => (me === undefined || me.ride.phase !== FOOT ? sample : shapeCommand(sample, playerPush())),
     beforeSync: (world, state, localId) => {
-      world.baseHour = host.base.hour;
       rain.step(state.players.get(localId)?.inside);
       if (held) return;
       const step = stepClock(clock, host.base.hour, state.tick, host.appliedHour, state.clockShift);
       clock = step.clock;
+      world.clockBase = { hour: clock.baseHour, tick: clock.baseTick, shift: clock.baseShift };
       if (step.push === null) return;
       host.appliedHour = step.push;
       host.renderer.setView(step.push, rain.weather());

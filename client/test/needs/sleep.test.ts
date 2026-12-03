@@ -8,23 +8,24 @@ import { newCar } from "../../src/sim/car/start.js";
 import { INTERACT_BIT } from "../../src/sim/car/tuning.js";
 import { fromRoom, insideRooms, INSIDE, ASLEEP, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { insidePut } from "../../src/sim/inside/rules.js";
-import { HOUR_TICKS, drinksNow, levelOf } from "../../src/sim/needs/needs.js";
+import { HOUR_TICKS, drinksNow, hoursAt, levelOf } from "../../src/sim/needs/needs.js";
 import { needsMove, skipToMorning } from "../../src/sim/needs/rules.js";
 import { spotsOf } from "../../src/sim/needs/spots.js";
+import { clockHour, stepClock, startClock } from "../../src/game/dayClock.js";
 import { worldFor } from "../townWorld/world.js";
 import { GAME_SEEDS } from "../inside/seeds.js";
 
 const seed = GAME_SEEDS[0] as number;
 const H = HOUR_TICKS;
 
-function fresh(baseHour: number, tick = 0): WalkWorld {
+function fresh(baseHour: number, tick = 0, baseTick = 0): WalkWorld {
   const w = worldFor(seed);
   w.state = { tick, players: new Map(), nextEntityId: 1, clockShift: 0, rngSeed: seed | 0, cars: [newCar(seed, 1)] };
-  w.baseHour = baseHour;
+  w.clockBase = { hour: baseHour, tick: baseTick, shift: 0 };
   return w;
 }
 const lodging = (): InsideRoom => insideRooms(seed).find((r) => r.name === "lodging") as InsideRoom;
-const hour = (w: WalkWorld): number => (w.baseHour + (w.state.tick + w.state.clockShift) / H) % 24;
+const hour = (w: WalkWorld): number => hoursAt(w.clockBase, w.state.tick, w.state.clockShift) % 24;
 const press = (w: WalkWorld, p: Walker): void => void WALK.pressed(w, p, INTERACT_BIT);
 
 /** A player in the lodging lobby, put to bed. */
@@ -74,12 +75,29 @@ describe("the night's jump", () => {
     host(w);
     expect(w.state.clockShift).toBe(0);
     expect(a.inside.phase).toBe(ASLEEP);
-    // The lobby has one bed, so the second sleeper is put to sleep by setting the phase: the rule reads phases only.
-    b.inside = { ...a.inside };
+    // The bed holds any number: the second player's own press at the same bed puts them to sleep too.
+    b.pos = { ...a.pos };
+    press(w, b);
+    expect(b.inside.phase).toBe(ASLEEP);
     host(w);
     expect(w.state.clockShift).toBe(skipToMorning(22 + w.state.tick / H));
     expect(a.inside.phase).toBe(INSIDE);
     expect(b.inside.phase).toBe(INSIDE);
+  });
+
+  it("a console base set late: the sim's hour is the shown hour, and the jump lands on 07:00 in both", () => {
+    const w = fresh(9, 50000, 50000);
+    expect(hoursAt(w.clockBase, 50000, 0)).toBe(9);
+    // the game's side keeps the dayClock's record on the world, as walkSide does each frame
+    const step = stepClock(startClock(22), 9, 50000, 22, 0);
+    w.clockBase = { hour: step.clock.baseHour, tick: step.clock.baseTick, shift: step.clock.baseShift };
+    expect(clockHour(step.clock, 50000, 0)).toBeCloseTo(9, 9);
+    inBed(w);
+    w.state.tick += 3 * H;
+    host(w);
+    expect(Math.abs(hour(w) - 7)).toBeLessThan(1 / H);
+    expect(clockHour(step.clock, w.state.tick, w.state.clockShift)).toBeCloseTo(7, 6);
+    expect(clockHour(step.clock, w.state.tick, w.state.clockShift)).toBeCloseTo(hour(w), 6);
   });
 
   it("one asleep, the other leaves: the jump happens", () => {
