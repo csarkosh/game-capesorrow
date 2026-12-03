@@ -307,8 +307,8 @@ function clockTimers() {
 const fakeMusic = (log: string[]) => ({ play: () => void log.push("music"), stop: () => void log.push("music stop") });
 
 describe("the hand-off: black, the title card, then the detective's session", () => {
-  it("is a card of a fixed length: up at once with its music, its title cut 6.3 s on, black 1.5 s, then the game cut to at once once ready and the controls have the mouse", async () => {
-    expect([CARD_MS, CARD_BLACK_MS]).toEqual([6300, 1500]);
+  it("is a card of a fixed length: up at once with its music, its title cut 6.3 s on, black 0.75 s, then the game cut to at once once ready and the controls have the mouse", async () => {
+    expect([CARD_MS, CARD_BLACK_MS]).toEqual([6300, 750]);
     const log: string[] = [];
     const card = fakeCard(log);
     const pointer = fakePointer(true);
@@ -332,7 +332,7 @@ describe("the hand-off: black, the title card, then the detective's session", ()
     expect(log).toEqual(["card", "music", "cover"]);
     time.advance(1);
     expect(log).toEqual(["card", "music", "cover", "cut"]);
-    time.advance(CARD_BLACK_MS - 1);
+    time.advance(750 - 1);
     await settle();
     expect(log).toEqual(["card", "music", "cover", "cut"]);
     time.advance(1);
@@ -605,7 +605,7 @@ describe("the hand-off's order", () => {
     });
     ready();
     await settle();
-    // The card's title stands its 6.3 s and the black its 1.5 s; then the game, cut to.
+    // The card's title stands its 6.3 s and the black its 0.75 s; then the game, cut to.
     expect(log).toEqual(["seen", "hold", "dark", "sting", "card", "restart", "cover"]);
     cardTime.advance(CARD_MS + CARD_BLACK_MS);
     await settle();
@@ -912,7 +912,7 @@ describe("no interface in the scene: the corner buttons are hidden for the cold 
     await settle();
     // Ready: the card stands its time, then the game is cut to and the card leaves the page.
     expect(c.bare.on).toBe(true);
-    c.cardTime.advance(CARD_MS + CARD_BLACK_MS - 1);
+    c.cardTime.advance(6300 + 750 - 1);
     await settle();
     expect(c.bare.on).toBe(true);
     c.cardTime.advance(1);

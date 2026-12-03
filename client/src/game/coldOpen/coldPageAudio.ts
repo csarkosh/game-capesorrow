@@ -12,7 +12,7 @@
  *   while more is to come), after everything the walk needs; nothing of the scene waits on it.
  * - **`cardAhead`**, on the sting: the context run again (it waits suspended with nothing owed), so the music starts on the card's beat,
  *   and the music's level as the scene's mix has it then.
- * - **`playCard`**, on the card's first frame (`handOff.ts`): the music at once, at its level, under the page's volume (the engine's
+ * - **`playCard`**, on the card's first frame (`handOff.ts`): the music at once, rising in from 26 dB down to its level over `CARD_IN_S` (200 ms), under the page's volume (the engine's
  *   default, as a session's bus starts) and mute (read where the page keeps it as it starts, and every `MUTE_EVERY_MS` while it plays:
  *   the shell tells the page of a change, but the page leaves the mute to the shell); from the card's cut (`CARD_MS` on) scaled to
  *   silence over `CARD_OUT_S` and stopped there, all on this context's own clock, so a stalled main thread under the card moves none of
@@ -50,6 +50,13 @@ export type ColdPageAudio = {
 export const MUTE_EVERY_MS = 100;
 /** From the card's cut, the music is scaled to silence over this (s); and taken away over this on a way out (s). */
 export const CARD_OUT_S = 0.5, STOP_S = 0.005;
+/** The music rises in: from the card's first frame its gain goes straight from `CARD_IN_FROM` of its level (26 dB down) to full over `CARD_IN_S` (s). */
+export const CARD_IN_S = 0.2, CARD_IN_FROM = 0.05;
+
+/** The share of its level the music has `t` seconds after its first frame: the rise's straight line, and full from `CARD_IN_S` on. */
+export function cardRise(t: number): number {
+  return t >= CARD_IN_S ? 1 : CARD_IN_FROM + ((1 - CARD_IN_FROM) * Math.max(t, 0)) / CARD_IN_S;
+}
 
 /** The card's music as it is rendered: a slice at a time, then whole. */
 export type CardRender = { step(): boolean; result(): Stereo };
@@ -165,7 +172,6 @@ export function createColdPageAudio(deps: ColdPageAudioDeps): ColdPageAudio {
       const src = ctx.createBufferSource();
       src.buffer = music;
       const gain = ctx.createGain();
-      gain.gain.value = level;
       src.connect(gain);
       gain.connect(out);
       const entry = { src, gain, stopped: false };
@@ -177,6 +183,9 @@ export function createColdPageAudio(deps: ColdPageAudioDeps): ColdPageAudio {
       };
       const now = ctx.currentTime, cut = now + CARD_MS / 1000;
       src.start(now);
+      // It rises in from quiet to its level over `CARD_IN_S`, written once on this clock.
+      gain.gain.setValueAtTime(level * CARD_IN_FROM, now);
+      gain.gain.linearRampToValueAtTime(level, now + CARD_IN_S);
       // From the card's cut, to silence over its half second, on this clock: nothing of it after.
       gain.gain.setValueAtTime(level, cut);
       gain.gain.linearRampToValueAtTime(0, cut + CARD_OUT_S);

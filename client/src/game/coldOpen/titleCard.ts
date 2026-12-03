@@ -1,8 +1,8 @@
 /**
  * The title card after the cold open: black over the whole page, the game's title in the title page's type ("There’s something haunting
  * Port Ashford", its two parts as the title page sets them), and, while the mouse must be taken again, "Click to begin" under it. It stands
- * in the document's body, over the canvas, the HUD and the pause menu, from the scene's end: up at once at full (it slams on with its
- * music), the title cut from it `CARD_MS` later (the black and the click line stay), and the whole of it cut away when the detective's
+ * in the document's body, over the canvas, the HUD and the pause menu, from the scene's end: up at once at full (its music rises in over
+ * 200 ms), the title cut from it `CARD_MS` later (the black and the click line stay), and the whole of it cut away when the detective's
  * game is cut to (`handOff.ts`): no fade either way.
  */
 import { TITLE_CREAM, TITLE_RED } from "../titleColours.js";
@@ -11,7 +11,7 @@ import { CLICK_TO_BEGIN, TITLE_LEAD, TITLE_NAME } from "../words.js";
 /** How long the title stands on the card from its first frame (ms); then it is cut to black. */
 export const CARD_MS = 6300;
 /** How long the screen is held black and silent after the title's cut before the detective's game is cut to, at the least (ms). */
-export const CARD_BLACK_MS = 1500;
+export const CARD_BLACK_MS = 750;
 
 /**
  * The card's style: the title page's heading (`landing.ts`), on black. No font is fetched: the faces are the machine's own. On a phone the

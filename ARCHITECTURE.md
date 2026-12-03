@@ -1490,21 +1490,23 @@ the same town. The code is `client/src/game/coldOpen/`.
     within 100 ms; they come back with play.
   - **The title card's music** (`sound/strings.ts`) plays on the page's own audio (`coldPageAudio.ts`, made with the page):
     the session's bus is closed as the scene's session goes, and the detective's is not unlocked until a click in it. It is a
-    loud, screeching mass of strings that slams on with the title: fourteen high bowed voices in the motif's key (B flat, B,
+    loud, screeching mass of strings that comes in with the title: fourteen high bowed voices in the motif's key (B flat, B,
     E, F and their neighbours) over three octaves, bright, with a wide uneven vibrato, the bow shivering 11 to 17 times a
     second, grit and a quick scoop up into the note, some sliding up five semitones and some down two over four seconds;
     five low bowed voices; low strings struck hard at 0 and 2.35 s and left to ring (stiff strings' partials, a thud, a
     scrape); the voices leaving raggedly about five seconds in, leaving four high, airy, shivering tones over a beating low
     ring; the strings' body (bumps near 2.9 and 4.6 kHz) and a small room of combs and all-passes. No melody, no rhythm but
     its two strikes. One render, 6.8 s long (the card's 6.3 s and the half second after its cut), held under a soft ceiling
-    at -1.9 dBFS: measured at full volume, its first second -12.5 dBFS RMS and 1 to 4 s -12.5 (the measured target's -12.3
-    and -12.8), each band from 250 Hz to 8 kHz within 2.1 dB of the target's, its peak -2.1 dBFS, its first 5 ms peaking at
-    -5.3 (it slams: no fade in). It is about 0.4 s of arithmetic at 48 kHz, so it is the scene's render queue's last job and
+    at -1.9 dBFS: measured at full volume, its first second -13.1 dBFS RMS under the rise below (-12.5 of the instrument alone)
+    and 1 to 4 s -12.5 (the measured target's -12.3 and -12.8), each band from 250 Hz to 8 kHz within 2.1 dB of the target's,
+    its peak -2.1 dBFS, its first 5 ms peaking at -28 (under the rise: the instrument's own are at -5.3, and the rise is the
+    gain's, not the render's). It is about 0.4 s of arithmetic at 48 kHz, so it is the scene's render queue's last job and
     is rendered a slice a frame (about a millisecond or two of a frame, the first slices smaller), long before the card;
     nothing of the scene waits on it, and where it is not ready on the card's beat the card is silent rather than late. The
     page's context is opened at the scene's unlock and waits suspended once the music is rendered while nothing is owed; the
-    sting runs it again (`cardAhead`, with the mix's `card` level); the card's first frame starts it (`handOff.ts`), under
-    the page's volume (the engine's default, which every session starts at) and mute (read where the shell keeps it, while it
+    sting runs it again (`cardAhead`, with the mix's `card` level); the card's first frame starts it (`handOff.ts`), rising in from 26 dB down
+    (`CARD_IN_FROM`, 0.05 of its level) to its level over 200 ms (`CARD_IN_S`) as a straight ramp of its gain, written once on
+    the context's clock, and under the page's volume (the engine's default, which every session starts at) and mute (read where the shell keeps it, while it
     plays); from the card's cut (6.3 s on) it is scaled to silence over half a second and stopped, all on the context's own
     clock; every way out of the card stops it at once. A scene played again on the same page has its music too. The mix's
     motif numbers are cuts only: the motif is the reference the rest is mixed under.
@@ -1526,7 +1528,7 @@ the same town. The code is `client/src/game/coldOpen/`.
   the title in the title page's type, up at once at full on the scene's end with its music, and "Click to begin" when the
   pointer's lock was lost. The card is a fixed length: its title is cut to black `CARD_MS` (6.3 s) after its first frame,
   the music scaled to silence over half a second from there, and the screen held black and silent for `CARD_BLACK_MS`
-  (1.5 s) at the least. The card asks for the lock as it goes up, which moves a held lock off the old canvas, so the
+  (0.75 s) at the least. The card asks for the lock as it goes up, which moves a held lock off the old canvas, so the
   session's going does not lose it. Once the card has been painted the page renders the game's address again (a
   `popstate`, the router's own path): the shell lets the cold open's session go and launches the detective's on the same
   token, asking the page for its opening, which is the card. The card covers the session until it is ready; once the
@@ -1744,7 +1746,7 @@ pattern and faded over the black, and the card's music) to the ending's own meas
 | 18 to 20 / 21 to 29 | mirrored / the mouth | a notch (0.3) / full, the shriek falling an octave |
 | 30 to 56 | the patterned stretch | the blast held: joined to the last run over 8 ms as the roar's, the air's and the shriek's samples end, at the last run's level |
 | 57 to 104 (1.6 s) | black held | the blast's fade, about 58 dB, closing from the top (12 kHz down to 200 Hz), to exact silence on the card's beat, where the finish's level is cut too |
-| The card (6.3 s) | the title, cut in at full | the card's music slamming on with it (page's own audio, above); from the card's cut, scaled to silence over 0.5 s; then 1.5 s of black and silence, and the cut to the game |
+| The card (6.3 s) | the title, cut in at full | the card's music rising in over 200 ms from 26 dB down (page's own audio, above); from the card's cut, scaled to silence over 0.5 s; then 0.75 s of black and silence, and the cut to the game |
 
 - **The swell** (`sound/swell.ts`): a four-second loop, every frequency a whole number of its cycles, so it has no seam: B
   flat 1, the E a tritone over it and B flat 0 under, each a pair of tones a fraction of a hertz apart that beats slowly,

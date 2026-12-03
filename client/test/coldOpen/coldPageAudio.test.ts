@@ -1,6 +1,6 @@
 import { DEFAULT_VOLUME } from "@csarkosh/engine/game/ambientAudio";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CARD_OUT_S, STOP_S, createColdPageAudio } from "../../src/game/coldOpen/coldPageAudio.js";
+import { CARD_IN_FROM, CARD_IN_S, CARD_OUT_S, STOP_S, cardRise, createColdPageAudio } from "../../src/game/coldOpen/coldPageAudio.js";
 import { STRINGS_LENGTH } from "../../src/game/coldOpen/sound/strings.js";
 import { CARD_MS } from "../../src/game/coldOpen/titleCard.js";
 import { reaches } from "../car/fakeAudio.js";
@@ -82,13 +82,45 @@ describe("the title card's music", () => {
     expect(sources[0]!.startOffset).toBe(0);
     expect(reaches(sources[0]!, c.destination)).toBe(true);
     const level = [...sources[0]!.outputs][0]!;
-    expect(level.gain.target(10)).toBeCloseTo(0.8, 9);
+    // Quiet at its first frame, at its full level 200 ms later.
+    expect(level.gain.target(10)).toBeCloseTo(0.8 * 0.05, 9);
+    expect(level.gain.target(10.2)).toBeCloseTo(0.8, 9);
     const out = c.nodesOf("gain").find((g) => g.outputs.has(c.destination))!;
     expect(out.gain.target()).toBeCloseTo(DEFAULT_VOLUME, 9);
     setMute(true);
     expect(out.gain.target()).toBe(0);
     setMute(false);
     expect(out.gain.target()).toBeCloseTo(DEFAULT_VOLUME, 9);
+  });
+
+  it("rises in: from CARD_IN_FROM of its level at its first frame to its full level CARD_IN_S later, a straight ramp on the audio clock, written once, never above full", () => {
+    expect([CARD_IN_S, CARD_IN_FROM]).toEqual([0.2, 0.05]);
+    const { audio, ctx, setMute } = page();
+    audio.open();
+    prepare(audio);
+    const c = ctx();
+    audio.cardAhead(0.8);
+    c.now = 7;
+    audio.playCard();
+    const gain = [...musicSource(c)!.outputs][0]!.gain;
+    const rise = gain.calls.filter((x) => x.at <= 7.2 + 1e-9).map((x) => [x.kind, x.at, x.value]);
+    expect(rise).toEqual([["set", 7, 0.8 * 0.05], ["ramp", 7 + 0.2, 0.8]]);
+    expect(gain.bare).toBe(0);
+    // Mute and the page's volume are the output's, so they move none of the rise; a change during it ends at the new full level.
+    c.now = 7.1;
+    setMute(true);
+    c.now = 7.15;
+    setMute(false);
+    const out = c.nodesOf("gain").find((g) => g.outputs.has(c.destination))!;
+    expect(out.gain.target()).toBeCloseTo(DEFAULT_VOLUME, 9);
+    expect(gain.calls.filter((x) => x.at <= 7.2 + 1e-9).length).toBe(2);
+    expect(gain.target(7.2)).toBeCloseTo(0.8, 9);
+    // The curve as the tests of the rendered card apply it: straight, at its start and at full 200 ms on, held there after.
+    expect(cardRise(0)).toBeCloseTo(0.05, 12);
+    expect(cardRise(0.1)).toBeCloseTo(0.525, 12);
+    expect(cardRise(0.2)).toBe(1);
+    for (const t of [-1, 0.21, 1, 6]) expect(cardRise(t)).toBeLessThanOrEqual(1);
+    expect(cardRise(3)).toBe(1);
   });
 
   it("is scaled to silence over half a second from the card's cut, on the audio clock, and stopped there: nothing of it after", () => {
@@ -103,7 +135,7 @@ describe("the title card's music", () => {
     const gain = [...src.outputs][0]!.gain;
     const cut = 4 + CARD_MS / 1000;
     expect(gain.target(cut - 0.01)).toBe(1);
-    expect(gain.calls.filter((x) => x.kind === "set" || x.kind === "ramp").map((x) => [x.kind, x.at, x.value])).toEqual([["set", cut, 1], ["ramp", cut + 0.5, 0]]);
+    expect(gain.calls.filter((x) => x.kind === "set" || x.kind === "ramp").map((x) => [x.kind, x.at, x.value])).toEqual([["set", 4, 0.05], ["ramp", 4.2, 1], ["set", cut, 1], ["ramp", cut + 0.5, 0]]);
     expect(src.stoppedAt).toBeCloseTo(cut + 0.5, 9);
     // All of it written as it starts: a stalled page under the card moves none of it.
     expect(gain.target(cut + 1)).toBe(0);

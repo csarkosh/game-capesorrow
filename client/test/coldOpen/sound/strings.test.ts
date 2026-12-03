@@ -4,18 +4,26 @@ import {
 } from "../../../src/game/coldOpen/sound/strings.js";
 import { bandShare, db, hashOf, modulationShare, mono, peakOf, rmsOf, spectrumOf, type Samples } from "./measure.js";
 import { stageOf } from "../finish.js";
+import { cardRise } from "../../../src/game/coldOpen/coldPageAudio.js";
 
 const RATE = 48_000;
 const at48 = renderStrings(RATE);
 const at44 = renderStrings(44_100);
+/** The card as it is heard at the page's full volume: the strings under the rise of the gain (`cardRise`), whose first 200 ms are quiet. */
+const heard = (s: Samples): Samples => ({
+  left: s.left.map((x, i) => x * cardRise(i / s.sampleRate)),
+  right: s.right.map((x, i) => x * cardRise(i / s.sampleRate)),
+  sampleRate: s.sampleRate,
+});
 const span = (s: Samples, from: number, to: number): [number, number] => [Math.round(from * s.sampleRate), Math.round(to * s.sampleRate)];
 
 /**
- * The card's music as the measured target has it (from the card's first frame, at full volume): RMS of both ears and the mono sum's bands
- * (60, 120, 250, 500 Hz, 1, 2, 4, 8, 16 kHz).
+ * The card's music as it is heard (from the card's first frame, at full volume, under the rise of its first 200 ms): RMS of both ears and
+ * the mono sum's bands (60, 120, 250, 500 Hz, 1, 2, 4, 8, 16 kHz). The measured target's first second is -12.3; the rise takes it to
+ * -13.1 (-13.11 at 48 kHz, -13.09 at 44.1 kHz; it was -12.50 and -12.47 before), held to 1 dB. From 0.25 s on it is the instrument's own.
  */
 const CARD = [
-  { from: 0, to: 1, rms: -12.3, bands: [-29, -27, -26, -27, -27, -22, -17, -20, -30] },
+  { from: 0, to: 1, rms: -13.1, bands: [-29, -27, -26, -27, -27, -22, -17, -20, -30] },
   { from: 1, to: 4, rms: -12.8, bands: [-29, -28, -27, -27, -29, -24, -17, -20, -31] },
 ] as const;
 
@@ -33,16 +41,27 @@ describe("the card's strings", () => {
   for (const s of [at48, at44]) {
     it(`measure as the target over the card's first second and from 1 to 4 s at ${s.sampleRate / 1000} kHz: RMS within 2 dB, each band from 250 Hz to 8 kHz within 3 dB`, () => {
       for (const row of CARD) {
-        const m = stageOf(s, ...span(s, row.from, row.to));
+        const m = stageOf(heard(s), ...span(s, row.from, row.to));
         const say = `${row.from}-${row.to} s: RMS ${m.both.toFixed(2)}, bands ${m.bands.map((b) => b.toFixed(1)).join(" ")}`;
-        expect(Math.abs(m.both - row.rms), say).toBeLessThanOrEqual(2);
+        expect(Math.abs(m.both - row.rms), say).toBeLessThanOrEqual(row.from === 0 ? 1 : 2);
         for (let b = 3; b <= 7; b++) expect(Math.abs((m.bands[b] as number) - (row.bands[b] as number)), `${say}: band ${b}`).toBeLessThanOrEqual(3);
       }
     });
 
-    it(`slam on: their first 5 ms peak at or over -6 dBFS, and nowhere over -1 dBFS at full volume (${s.sampleRate / 1000} kHz)`, () => {
-      const first = { left: s.left.subarray(0, Math.round(0.005 * s.sampleRate)), right: s.right.subarray(0, Math.round(0.005 * s.sampleRate)), sampleRate: s.sampleRate };
-      expect(db(peakOf(first))).toBeGreaterThanOrEqual(-6);
+    it(`rise in: the first 5 ms peak at or under -24 dBFS at full volume, the peak over 0.2 to 0.3 s the instrument's own within 1 dB, from 0.25 s on unchanged, and nowhere over -1 dBFS (${s.sampleRate / 1000} kHz)`, () => {
+      const h = heard(s);
+      const n = (sec: number): number => Math.round(sec * s.sampleRate);
+      const first = { left: h.left.subarray(0, n(0.005)), right: h.right.subarray(0, n(0.005)), sampleRate: s.sampleRate };
+      expect(db(peakOf(first))).toBeLessThanOrEqual(-24);
+      // The first second is a little lower than the instrument's own (about 0.6 dB), the rest of the card's rows not.
+      const [a, b] = span(s, 0, 1);
+      expect(stageOf(h, a, b).both).toBeLessThan(stageOf(s, a, b).both - 0.4);
+      const part = (x: Samples): Samples => ({ left: x.left.subarray(n(0.2), n(0.3)), right: x.right.subarray(n(0.2), n(0.3)), sampleRate: s.sampleRate });
+      expect(Math.abs(db(peakOf(part(h))) - db(peakOf(part(s))))).toBeLessThanOrEqual(1);
+      for (let i = n(0.25); i < s.left.length; i++) {
+        if (h.left[i] !== s.left[i] || h.right[i] !== s.right[i]) throw new Error(`sample ${i} differs`);
+      }
+      expect(db(peakOf(h))).toBeLessThanOrEqual(CEILING_DB + 0.4);
       // The ceiling's, and what the low-passes after it may ring over it, under -1.
       expect(db(peakOf(s))).toBeLessThanOrEqual(CEILING_DB + 0.4);
       expect(CEILING_DB + 0.4).toBeLessThanOrEqual(-1);

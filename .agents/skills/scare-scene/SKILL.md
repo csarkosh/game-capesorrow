@@ -36,7 +36,7 @@ His words, so a new scare is not argued from scratch:
   trippy pattern. The final audio blast should continue through it. When the screen turns black, fade-out the audio until
   the game's title is revealed. When it's revealed, play ominous music until the scene completes." Shown two versions, he
   chose the mirrored, patterned static, also inside the finish's black, with the patterned stretch half as long and the
-  title's music a loud screeching mass of strings that slams on with it; then, having heard it: the title card cut to
+  title's music a loud screeching mass of strings that comes in with it; then, having heard it: the title card cut to
   black once its music goes quiet (6.3 s), the music scaled to silence, a silent black of 1 to 2 s, then the cut to what
   comes next.
 
@@ -76,21 +76,22 @@ theirs (footage, sound, music, creatures) is used.** Do not copy any more of the
   sweeping comb and the two ears beating against each other faster and faster.
 - **A fade over black**: 1.6 s of black, the held sound fading about 60 dB and closing from the top (a low-pass from 12 kHz
   to 200 Hz), to nothing on the title's beat.
-- **A card that slams on with music**: the title cut in at full on that beat with a loud, screeching mass of high bowed
+- **A card whose music rises in**: the title cut in at full on that beat, its music rising in over 200 ms from 26 dB down, a loud, screeching mass of high bowed
   strings over struck low strings (no tune), thinning after about five seconds; at 6.3 s the title cut to black and the
-  music scaled to silence over half a second; 1.5 s of black and silence; then a cut to what comes next.
+  music scaled to silence over half a second; 0.75 s of black and silence; then a cut to what comes next.
 
 The cold open's numbers (frames are thirtieths of a second): build 107 frames (3.6 s) over the director's lull; three
 warning frames at -10, -6 and -3 before the sting; finish 57 frames (1.9 s): the runs and their pattern to frame 29, the
-patterned stretch 30 to 56; black held from frame 57 for 1.6 s; the card 6.3 s, then 1.5 s of black.
+patterned stretch 30 to 56; black held from frame 57 for 1.6 s; the card 6.3 s, then 0.75 s of black.
 
 **The ending as measured** (at the page's full volume; RMS of both ears, as its target states it): the patterned black
 inside the finish -9.4 dBFS (target -9.1); the patterned stretch -10.1 (-10.0), its peak -2.5 (-2.0) and crest 7.6 dB (8.0):
 its peaks ride the shaper's ceiling as the target's do (a held sound driven flat into a near square is the wrong sound, though its
 level and bands match); its nine bands within 1.2 dB of the target's, its ears' correlation 0.63 (0.59); the black's quarters
 -16.0, -35.3, -51.4, -68.5 (-16.4, -34.1, -50.8, -69.2); the card's
-first second -12.5 (-12.3) and 1 to 4 s -12.5 (-12.8), its bands from 250 Hz to 8 kHz within 2.1 dB, its first 5 ms
-peaking at -5.3 dBFS (it slams: nothing eases in), never over -2.1.
+first second -13.1 (-12.3; the instrument alone -12.5, the rise of its first 200 ms taking the rest) and 1 to 4 s -12.5 (-12.8),
+its bands from 250 Hz to 8 kHz within 2.1 dB, its first 5 ms peaking at -28 dBFS (the rise is the gain's: from 26 dB down to
+full over 200 ms), never over -2.1.
 
 **What its sound needs, learned on the cold open** (2026-12-02, measured at the page's full volume, the mono sum's RMS and
 nine bands to 60, 120, 250, 500 Hz, 1, 2, 4, 8 and 16 kHz). A finish that was only loud and low was heard as "bland", not
