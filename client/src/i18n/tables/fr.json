@@ -1,6 +1,6 @@
 {
  "words": {
-  "The car is back at the office.": "La voiture est de retour au bureau.",
+  "The car is back at the office.": "La voiture est de retour devant vos locaux.",
   "Credits": "Crédits",
   "km/h": "km/h",
   "mph": "mph",
@@ -23,7 +23,7 @@
   "Clear destination": "Effacer la destination",
   "Lodging": "Hôtel",
   "The lodging": "L’hôtel",
-  "Office": "Bureau",
+  "Office": "Locaux",
   "The municipal building": "La mairie",
   "Open the map": "Ouvrir la carte",
   "Places": "Lieux",
@@ -269,7 +269,7 @@
   "If I have to refile that form one more time...": "Si je dois refaire ce formulaire une fois de plus...",
   "She's out till Thursday, so guess who's covering.": "Elle est absente jusqu’à jeudi, alors devine qui la remplace.",
   "Five more minutes. Then back in.": "Cinq minutes de plus. Puis on retourne bosser.",
-  "They're moving the whole office upstairs. Again.": "Ils déménagent tout le bureau à l’étage. Encore.",
+  "They're moving the whole office upstairs. Again.": "Ils déménagent tout le service à l’étage. Encore.",
   "Did you get the email? Don't answer the email.": "Tu as reçu le mail ? Ne réponds pas au mail.",
   "I've been on hold since nine.": "Je suis en attente depuis neuf heures.",
   "He takes credit for everything. Everything.": "Il s’attribue tout le mérite. Tout.",
