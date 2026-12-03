@@ -28,6 +28,7 @@ import type {
 import { FINGER_WIDTH, FLOAT_DEPTH, FLOAT_OFFSET, FLOAT_WIDTH, GANGWAY_WIDTH, KEEL_CLEARANCE, SLIP_CLASSES, harbourBoats, type HarbourInput, type HarbourOut, type SlipClass } from "../harbour.js";
 import { waterD, zOf } from "./bank.js";
 import { waterDepthAt, type Dock, type FloatReach } from "./docks.js";
+import { jettyBox, planJetties } from "./jetties.js";
 import { ZONES, portRoadD, zoneBand } from "./zones.js";
 
 /** A pose in the water. */
@@ -100,7 +101,13 @@ export function planEstuaryHarbour(input: HarbourInput, rng: Rng): HarbourOut {
   const mids = (poly: Poly): Vec[] => poly.flatMap((a, i) => [a, { x: (a.x + poly[(i + 1) % poly.length]!.x) / 2, z: (a.z + poly[(i + 1) % poly.length]!.z) / 2 }]);
   const wet = (poly: Poly, need: number): boolean => mids(poly).every((p) => depthAt(p) >= need) && depthAt(centroid(poly)) >= need;
   const offAxis = (poly: Poly): boolean => poly.every((p) => Math.abs(p.z - axisZ) >= E.AXIS_KEEP);
+  // The jetties (`jetties.ts`: made from the site alone): their mounds' footprints are kept clear of every float, pile, deck and boat.
+  const jetPlan = planJetties(site);
   const taken: Poly[] = input.decks.map((d) => rectOf(d.centre, d.axis, d.halfAlong, d.halfAcross));
+  for (const j of jetPlan.jetties) {
+    const bx = jettyBox(j);
+    taken.push(orient([{ x: bx.x0, z: bx.z0 }, { x: bx.x1, z: bx.z0 }, { x: bx.x1, z: bx.z1 }, { x: bx.x0, z: bx.z1 }]));
+  }
   const clear = (poly: Poly, gap: number): boolean => taken.every((q) => separation(poly, q) >= gap);
   const waterOk = (poly: Poly, need: number, gap: number): boolean => offAxis(poly) && wet(poly, need) && clear(poly, gap);
   const boatPoly = (c: Vec, h: Vec, length: number, beam: number): Poly => rectOf(c, h, length / 2, beam / 2);
@@ -766,25 +773,14 @@ export function planEstuaryHarbour(input: HarbourInput, rng: Rng): HarbourOut {
     }
   }
 
-  // ---- Jetties on the two cove strips, with the harbour's two lights at their ends.
-  const jetties: Jetty[] = [];
-  for (const bank of [D, I]) {
-    const z = zOf(site, bank, E.JETTY_AT);
-    const root = { x: shoreAt(site, z) + 2, z };
-    let length: number = E.JETTY_MAX;
-    while (length >= E.JETTY_MIN && depthAt({ x: root.x - length, z }) < E.JETTY_DEPTH) length -= 10;
-    if (length < E.JETTY_MIN) length = E.JETTY_MIN;
-    jetties.push({ bank, root, tip: { x: root.x - length, z } });
-  }
+  // ---- Jetties on the two cove strips (made first, `jetPlan`), with the harbour's two lights at their ends: red on the south, green on the north.
+  const jetties: Jetty[] = [...jetPlan.jetties];
   void pick;
 
   // ---- The lights.
-  const lights: Light[] = [];
-  const lightSide = chance(rng, 0.5);
-  for (const j of jetties) {
-    const first = (j.bank === D) === lightSide;
-    lights.push({ kind: first ? "harbour light" : "day beacon", x: j.tip.x + 2, z: j.tip.z + j.bank * -1 * 0, height: first ? 7 : 5.5 });
-  }
+  const lights: Light[] = [...jetPlan.lights];
+  // (One draw the harbour's stream made when it chose which jetty's light was white: kept so that no draw after it moves.)
+  void chance(rng, 0.5);
   const longest = piers.slice().sort((a, b) => b.deck.halfAlong * b.deck.halfAcross - a.deck.halfAlong * a.deck.halfAcross || a.deck.id - b.deck.id).find((p) => p.use !== "wharf");
   if (longest !== undefined && longest.dock !== null) {
     const dk = longest.dock;
@@ -800,7 +796,9 @@ export function planEstuaryHarbour(input: HarbourInput, rng: Rng): HarbourOut {
   void wallWord;
   ev(history.port.year, layout.quay.wall === "timber" ? "The port builds its quay as a timber crib wall with a timber cap, and the harbour's piers run out from the bank." : `The waterfront is rebuilt after the fire as a wall of steel sheet piling with a concrete cap.`);
   const lightYear = int(rng, 1893, 1915);
-  ev(lightYear, "The Lighthouse Board sets a small white light on the end of one jetty and a day beacon on the other, to mark the river's mouth.");
+  if (jetPlan.jetties.length === 2) ev(lightYear, "The Lighthouse Board sets a red light on the end of the south jetty and a green one on the north, to mark the river's mouth.");
+  else if (jetPlan.jetties.length === 1) ev(lightYear, `The Lighthouse Board sets a ${jetPlan.lights[0]?.hue ?? "red"} light on the end of the ${jetPlan.jetties[0]!.bank === -1 ? "south" : "north"} jetty, the only one the river's mouth could take, to mark it.`);
+  else ev(lightYear, "The river's mouth is too ill-shaped for a jetty, and the Lighthouse Board marks it with buoys.");
   for (const f of pilings) ev(f.year, `The mill's wharf was pulled down in ${f.year}; its pilings still stand in the water beside the old log pond.`);
   if (logPond !== null) {
     if (logPond.working) ev(2000, `The mill still floats its logs in a pond held by a boom of ${logPond.logs.length} logs' worth of sticks chained between piles, and hauls them up the jack ladder.`);
@@ -948,7 +946,7 @@ export function planEstuaryHarbour(input: HarbourInput, rng: Rng): HarbourOut {
       sites.push({ use: "coast guard", x0: Math.min(shoreAt(site, z0), shoreAt(site, z1)) + 4, x1: cs.x1 - 6, z0: Math.min(z0, z1), z1: Math.max(z0, z1) });
     }
   }
-  const harbour: Harbour = { boats, slips, floats, gangways, pilings, dolphins: dolphinList, logPond, burner, terminal, fuelFloat, travelLifts, tanks, pads, sites, jetties, lights, events };
+  const harbour: Harbour = { boats, slips, floats, gangways, pilings, dolphins: dolphinList, logPond, burner, terminal, fuelFloat, travelLifts, tanks, pads, sites, jetties, jettyNotes: jetPlan.none, lights, events };
   return { harbour, decks };
 }
 

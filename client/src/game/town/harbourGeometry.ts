@@ -432,6 +432,8 @@ function workLamp(g: TownGround, m: MeshBuilder, l: Light & { kind: WorkKind }):
 /** The lights: a harbour light on a tower, a day beacon on three legs, a light on the end of a pier. */
 export function lightGeometry(g: TownGround, sink: Sink): void {
   for (const l of g.plan.harbour.lights) {
+    // A jetty's light is the jetty's own, in its streamed drawing (`jettyGeometry.ts`).
+    if (l.kind === "jetty light") continue;
     const x = g.anchor.x + l.x;
     const z = g.anchor.z + l.z;
     const m = sinkAt(sink, x, z);

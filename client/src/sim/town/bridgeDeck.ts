@@ -15,7 +15,8 @@
  *   rail and its wheels stay on the deck), and one below the deck's level outside the deck's sides. A heightfield cannot hold a walker beneath it: the
  *   field has no height to ask by, and the deck would lift a hull standing under it on to the deck, so a hull below the deck's level is kept out of its footprint
  *   (as the harbour's and the trestle's rails keep it), and the span is no passage under the road.
- * - **`bridgePiers`**: the z of each pier under the deck, from each abutment toward the channel at equal distances of 40 m or less (30 to 40 m where the run is long enough), none within the kept channel.
+ * - **`bridgePiers`**: the piers under the deck: the bascule's two, 22 m each side of the channel's axis, and the plain spans' at equal distances of 36 m or less from each toward its abutment (the drawing only: no step reads them).
+ * - **`pylonBoxes`, `constrainPylons`**: the four Art Deco pylons at the span's ends, just outside the deck, held out as boxes for a walker and a car alike (`BRIDGE_PARAPET` and the deck are untouched).
  *
  * The span source is a parameter (`SpanSource`: the bridges of a world, each with its ends, centre line and grade line as functions), so a test can lay a
  * bridge where the coast has none, straight or bending. The world's is read off the site's estuary record (`site.estuary.bridge`) and the engine's highway.
@@ -46,12 +47,17 @@ export const BRIDGE_STAND = 0.5;
 /** The slab's thickness under the grade line, metres (the deck's underside). */
 export const BRIDGE_SLAB = 1.0;
 /** A pier's half length along the road and its half width across it, metres. */
-export const PIER_ALONG = 1.2;
-export const PIER_ACROSS = 4.5;
-/** The longest and shortest wanted distance between piers, metres, and the room a pier keeps from the kept channel, metres. */
-export const PIER_MAX = 40;
-export const PIER_MIN = 30;
-export const PIER_ROOM = 2;
+export const PIER_ALONG = 1.1;
+export const PIER_ACROSS = 4.1;
+/** The longest wanted distance between piers, metres. */
+export const PIER_MAX = 36;
+/** The bascule: its piers stand this far each side of the channel's axis (the leaves meet at the axis), and it is drawn only where each side has this much span left to the abutments, metres. */
+export const BASCULE_HALF = 22;
+export const BASCULE_ROOM = 20;
+/** The pylons: each stands this far from the centre line (just outside the parapet's footing), `PYLON_IN` from the end of the span along it, a square of this half side, metres. */
+export const PYLON_OFF = BRIDGE_HALF + 1.6;
+export const PYLON_IN = 1.4;
+export const PYLON_HALF = 1.3;
 
 /** One bridge: where its deck runs and the highway it carries. All in the world's coordinates. */
 export type Bridge = {
@@ -188,27 +194,87 @@ export function constrainBridge(seed: number, pos: Point, vel: Point, spans: Spa
   return false;
 }
 
-/** A pier: where it stands (the z of its middle), and its middle's x on the centre line there. */
-export type Pier = { readonly z: number; readonly x: number };
+/** The bascule's piers' z, or null where the bridge has no room for one each side of the channel's axis. */
+export function bascule(b: Bridge): { readonly lo: number; readonly hi: number } | null {
+  const lo = b.axisZ - BASCULE_HALF;
+  const hi = b.axisZ + BASCULE_HALF;
+  return lo - b.zA >= BASCULE_ROOM && b.zB - hi >= BASCULE_ROOM ? { lo, hi } : null;
+}
+
+/** A pier: where it stands (the z of its middle), its middle's x on the centre line there, and whether it is one of the bascule's two. */
+export type Pier = { readonly z: number; readonly x: number; readonly bascule: boolean };
 
 /**
- * The piers under a bridge: from each end toward the channel, every `PIER_MAX` metres or less (the same distance between them), the last of each side
- * `PIER_ROOM` metres outside the kept channel (it is never nearer than the channel's edge and the pier's half length).
+ * The piers under a bridge, in order of z: the bascule's two, `BASCULE_HALF` each side of the channel's axis, and from each of them toward the abutment the plain spans' piers at equal distances of `PIER_MAX` or less
+ * (the abutments are not piers). Where there is no room for a bascule, equal spans from abutment to abutment.
  */
 export function bridgePiers(b: Bridge): readonly Pier[] {
   const out: Pier[] = [];
-  const reach = b.channelHalf + PIER_ROOM + PIER_ALONG;
-  const sides: readonly (readonly [number, number])[] = [[b.zA, b.axisZ - reach], [b.zB, b.axisZ + reach]];
-  for (const [from, to] of sides) {
+  const bs = bascule(b);
+  const runs: readonly (readonly [number, number])[] = bs === null ? [[b.zA, b.zB]] : [[bs.lo, b.zA], [bs.hi, b.zB]];
+  for (const [from, to] of runs) {
     const length = abs(to - from);
     if (!(length > 1)) continue;
     const n = max(1, ceil(length / PIER_MAX));
-    for (let k = 1; k <= n; k++) {
+    // `from` is itself a pier when it is a bascule's; a run with no bascule starts at an abutment, and so its first pier is the first step.
+    for (let k = bs === null ? 1 : 0; k < n; k++) {
       const z = from + ((to - from) * k) / n;
-      out.push({ z, x: b.centreX(z) });
+      out.push({ z, x: b.centreX(z), bascule: bs !== null && k === 0 });
     }
   }
   return out.sort((p, q) => p.z - q.z);
+}
+
+/** A pylon's box: its middle in the world, its half side, and its index (the span's first end's west and east, then the second's). */
+export type PylonBox = { readonly x: number; readonly z: number; readonly half: number; readonly index: number };
+
+/** The four pylons of a bridge: just outside the deck's two sides at each end of the span. */
+export function pylonBoxes(b: Bridge): readonly PylonBox[] {
+  const out: PylonBox[] = [];
+  for (const z of [b.zA + PYLON_IN, b.zB - PYLON_IN]) for (const side of [-1, 1]) out.push({ x: b.centreX(z) + side * PYLON_OFF, z, half: PYLON_HALF, index: out.length });
+  return out;
+}
+
+/** Holds a hull or a car's circle (of `radius`) out of the pylons' boxes: they stand outside the deck, on the ground beside the approaches. Returns whether it moved. */
+export function constrainPylons(seed: number, pos: Point, vel: Point, spans: SpanSource = worldSpans, radius: number = HULL_RADIUS): boolean {
+  const list = spans(seed);
+  for (let i = 0; i < list.length; i++) {
+    const b = list[i] as Bridge;
+    if (pos.z < b.zA - 1 - radius || pos.z > b.zB + 1 + radius) continue;
+    if (pos.z > b.zA + PYLON_IN + PYLON_HALF + radius && pos.z < b.zB - PYLON_IN - PYLON_HALF - radius) continue;
+    const boxes = pylonBoxes(b);
+    for (let k = 0; k < boxes.length; k++) {
+      const p = boxes[k] as PylonBox;
+      const left = pos.x - (p.x - p.half - radius);
+      const right = p.x + p.half + radius - pos.x;
+      const near = pos.z - (p.z - p.half - radius);
+      const far = p.z + p.half + radius - pos.z;
+      if (left <= 0 || right <= 0 || near <= 0 || far <= 0) continue;
+      const side = min(min(left, right), min(near, far));
+      let nx = 0;
+      let nz = 0;
+      if (side === left) {
+        pos.x -= left;
+        nx = -1;
+      } else if (side === right) {
+        pos.x += right;
+        nx = 1;
+      } else if (side === near) {
+        pos.z -= near;
+        nz = -1;
+      } else {
+        pos.z += far;
+        nz = 1;
+      }
+      const into = vel.x * nx + vel.z * nz;
+      if (into < 0) {
+        vel.x -= into * nx;
+        vel.z -= into * nz;
+      }
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Where (x, z) is relative to a bridge's piers' footprints: the least distance to any of them (zero inside), for the tests and the drawing. Not used by a step. */

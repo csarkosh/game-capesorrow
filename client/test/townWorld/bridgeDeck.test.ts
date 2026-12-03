@@ -16,7 +16,7 @@ import { addPlayer, tickPlayers } from "@csarkosh/engine/sim/tick";
 import { TICK_DT } from "@csarkosh/engine/sim/constants";
 import { WALK_RULES, createWalkWorld, type WalkWorld, type Walker } from "../../src/sim.js";
 import {
-  BRIDGE_END, BRIDGE_HALF, BRIDGE_PARAPET, PIER_ACROSS, PIER_ALONG, PIER_MAX, PIER_ROOM, bridgePiers, bridgeTopAt, constrainBridge, onSpan, withBridges, worldSpans,
+  BASCULE_HALF, BRIDGE_END, BRIDGE_HALF, BRIDGE_PARAPET, PIER_ACROSS, PIER_ALONG, PIER_MAX, bascule, bridgePiers, bridgeTopAt, constrainPylons, pylonBoxes, constrainBridge, onSpan, withBridges, worldSpans,
   type Bridge, type SpanSource,
 } from "../../src/sim/town/bridgeDeck.js";
 import { HULL_RADIUS } from "../../src/sim/town/hull.js";
@@ -204,22 +204,48 @@ describe("the deck laid by hand", () => {
     }
   });
 
-  it("puts the piers every 30 to 40 m from each abutment toward the channel, none in the kept channel", () => {
+  it("puts the bascule's two piers a fixed distance each side of the channel's axis and the plain spans' piers at equal distances of at most 36 m from each toward its abutment, and no pier inside the bascule's opening", () => {
     for (const { bridge } of [STRAIGHT, BENDING]) {
       const piers = bridgePiers(bridge);
+      const bs = bascule(bridge);
+      expect(bs).not.toBeNull();
       expect(piers.length).toBeGreaterThanOrEqual(2);
       for (const p of piers) {
-        expect(Math.abs(p.z - bridge.axisZ) - PIER_ALONG).toBeGreaterThanOrEqual(bridge.channelHalf + PIER_ROOM - 1e-9);
+        // (Restated for the landmark: the old rule kept every pier out of the kept channel, 75 m each side; the bascule's piers stand in the water, 22 m each side, with its opening between them.)
+        expect(Math.abs(p.z - bridge.axisZ), `pier at ${p.z}`).toBeGreaterThanOrEqual(BASCULE_HALF - 1e-9);
         expect(p.z).toBeGreaterThan(bridge.zA);
         expect(p.z).toBeLessThan(bridge.zB);
         expect(p.x).toBe(bridge.centreX(p.z));
+        expect(p.bascule).toBe(Math.abs(Math.abs(p.z - bridge.axisZ) - BASCULE_HALF) < 1e-9);
       }
-      // The same distance between them on each side, and at most PIER_MAX from the abutment's end on.
-      const south = piers.filter((p) => p.z < 0);
-      let prev = bridge.zA;
-      for (const p of south) {
-        expect(p.z - prev).toBeLessThanOrEqual(PIER_MAX + 1e-9);
-        prev = p.z;
+      expect(piers.filter((p) => p.bascule).map((p) => p.z)).toEqual([bs!.lo, bs!.hi]);
+      // The same distance between the piers on each side of the bascule, and at most PIER_MAX from the abutment's end on.
+      for (const [from, to] of [[bs!.lo, bridge.zA], [bs!.hi, bridge.zB]] as const) {
+        const side = piers.filter((p) => p.z >= Math.min(from, to) - 1e-9 && p.z <= Math.max(from, to) + 1e-9).map((p) => p.z).sort((p, q) => Math.abs(p - from) - Math.abs(q - from));
+        const gaps = [...side.map((z, i) => Math.abs(z - (i === 0 ? from : side[i - 1] as number))).slice(1), Math.abs(to - (side[side.length - 1] as number))];
+        for (const g of gaps) expect(g).toBeLessThanOrEqual(PIER_MAX + 1e-9);
+        expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThan(1e-6);
+      }
+    }
+  });
+
+  it("holds the four pylons outside the deck's sides as boxes: a walker and a car are pushed out, the deck and its parapets are as they were", () => {
+    for (const { spans, bridge } of [STRAIGHT, BENDING]) {
+      const boxes = pylonBoxes(bridge);
+      expect(boxes.length).toBe(4);
+      for (const p of boxes) {
+        // Outside the deck's edge and its parapet's footing (BRIDGE_HALF + 0.25).
+        expect(Math.abs(p.x - bridge.centreX(p.z)) - p.half).toBeGreaterThan(BRIDGE_HALF + 0.25);
+        const pos = { x: p.x + 0.4, y: 0, z: p.z + 0.2 };
+        const v = { x: -1, y: 0, z: 0 };
+        expect(constrainPylons(500, pos, v, spans, HULL_RADIUS)).toBe(true);
+        expect(Math.max(Math.abs(pos.x - p.x), Math.abs(pos.z - p.z))).toBeGreaterThanOrEqual(p.half + HULL_RADIUS - 1e-9);
+        // A car's circle: further out.
+        const car = { x: p.x, y: 0, z: p.z };
+        expect(constrainPylons(500, car, { x: 0, y: 0, z: 0 }, spans, 1.2)).toBe(true);
+        expect(Math.max(Math.abs(car.x - p.x), Math.abs(car.z - p.z))).toBeGreaterThanOrEqual(p.half + 1.2 - 1e-9);
+        // On the deck: free.
+        expect(constrainPylons(500, { x: bridge.centreX(p.z), y: 0, z: p.z }, { x: 0, y: 0, z: 0 }, spans, 1.2)).toBe(false);
       }
     }
   });
@@ -348,7 +374,7 @@ describe("the bridge in the world", () => {
 });
 
 describe("the piers over the real list of worlds", () => {
-  it("has a deck and piers on ground or bed, none in the kept channel, on every seed", () => {
+  it("has a deck and piers on ground or bed, none in the bascule's opening, on every seed", () => {
     for (const seed of ALL) {
       const b = (worldSpans(seed)[0]) as Bridge;
       expect(b, `seed ${seed}`).toBeDefined();
@@ -358,8 +384,8 @@ describe("the piers over the real list of worlds", () => {
       const piers = bridgePiers(b);
       expect(piers.length, `seed ${seed}`).toBeGreaterThanOrEqual(2);
       for (const p of piers) {
-        // Not in the kept channel: its whole length along the road is outside the 75 m of the axis.
-        expect(Math.abs(p.z - b.axisZ) - PIER_ALONG, `seed ${seed} pier ${p.z}`).toBeGreaterThanOrEqual(b.channelHalf);
+        // Not in the bascule's opening (restated for the landmark: the plain piers stood outside the kept channel's 75 m each side, with one span of 150 m over the water; now the bascule's two piers stand in the water 22 m each side of the axis).
+        expect(Math.abs(p.z - b.axisZ), `seed ${seed} pier ${p.z}`).toBeGreaterThanOrEqual(BASCULE_HALF - 1e-9);
         // On ground or bed: the ground under its footprint's corners and middle is finite, under the deck's underside (a pier has a height), and is the bed's or the bank's own.
         const m = b.centreX(p.z + 0.5) - b.centreX(p.z - 0.5);
         const len = Math.sqrt(1 + m * m);

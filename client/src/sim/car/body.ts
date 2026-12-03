@@ -20,7 +20,8 @@ import type { Aabb } from "@csarkosh/engine/sim/level";
 import type { GroundField } from "@csarkosh/engine/sim/ground";
 import { waterLevelAt } from "@csarkosh/engine/sim/waters";
 import { constrainRails } from "../town/decks.js";
-import { constrainBridge } from "../town/bridgeDeck.js";
+import { constrainBridge, constrainPylons } from "../town/bridgeDeck.js";
+import { constrainJetty } from "../town/jettyDeck.js";
 import { constrainTrestle } from "../town/railDeck.js";
 import { constrainCircle } from "../town/solid.js";
 import { knockCar } from "./knock.js";
@@ -167,6 +168,8 @@ function settleCircle(world: CarWorld, seed: number, roof: number): boolean {
   if (constrainRails(seed, POS, VEL, CAR_RADIUS)) moved = true;
   if (constrainTrestle(seed, POS, VEL, undefined, CAR_RADIUS)) moved = true;
   if (constrainBridge(seed, POS, VEL, undefined, CAR_RADIUS)) moved = true;
+  if (constrainPylons(seed, POS, VEL, undefined, CAR_RADIUS)) moved = true;
+  if (constrainJetty(seed, POS, VEL, CAR_RADIUS)) moved = true;
   return moved;
 }
 

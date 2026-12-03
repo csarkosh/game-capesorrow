@@ -12,6 +12,7 @@
  */
 import { DECK_TOP, FLOAT_TOP } from "../../../sim/town/levels.js";
 import type { Light, Pole } from "../../../sim/town/types.js";
+import { JETTIES } from "../../../sim/town/port/estuary/jetties.js";
 import { UNTIL_DAWN, nightCode } from "../hours.js";
 import type { Lamp, LampSource } from "../lampLight.js";
 import type { Rgb } from "../meshBuilder.js";
@@ -59,6 +60,8 @@ export function lensAt(g: TownGround, p: Pole): { x: number; y: number; z: numbe
 }
 
 /** The harbour light's lantern and the pier light's: when they shine, their colour, and how far and how bright their light is thrown. */
+/** The colour of a jetty's light and of the light it throws, by hue. */
+export const JETTY_HUE: Readonly<Record<"red" | "green", Rgb>> = { red: [1, 0.14, 0.1], green: [0.12, 1, 0.34] };
 export const HARBOUR_LAMP = { code: nightCode(6, UNTIL_DAWN), colour: [1, 0.95, 0.8] as Rgb, range: 40, strength: 1.2 };
 export const PIER_LAMP = { code: nightCode(8, UNTIL_DAWN), colour: [1, 0.8, 0.55] as Rgb, range: 16, strength: 0.8 };
 
@@ -111,6 +114,11 @@ function harbourLamp(g: TownGround, l: Light): Lamp | null {
     if (look.dead) return null;
     const at = workLensAt(g, l as Light & { kind: WorkKind });
     return { x: at.x, y: at.y, z: at.z, r: look.colour[0], g: look.colour[1], b: look.colour[2], range: look.range, strength: look.strength, code: look.code, kind: WORK_SOURCE[l.kind] };
+  }
+  // A jetty's light: the lantern's glass on the tower the jetty's drawing builds (`jettyGeometry.ts`), in its hue.
+  if (l.kind === "jetty light") {
+    const c = l.hue === "green" ? JETTY_HUE.green : JETTY_HUE.red;
+    return { x: g.anchor.x + l.x, y: JETTIES.TOP + JETTIES.LENS_UP, z: g.anchor.z + l.z, r: c[0], g: c[1], b: c[2], range: 34, strength: 1.1, code: lampCode(l.seed ?? 0), kind: "harbour" };
   }
   const x = g.anchor.x + l.x;
   const z = g.anchor.z + l.z;

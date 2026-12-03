@@ -35,6 +35,8 @@ import type { Slices } from "@csarkosh/engine/game/syncJobs";
 import { WET_CAP } from "@csarkosh/engine/game/wetSurface";
 import { townStart } from "../../sim/town/start.js";
 import { createBridgeStream, type BridgeStream } from "./bridgeParts.js";
+import { nearestBridgeLamps } from "./bridgeLamps.js";
+import { createJettyStream, type JettyStream } from "./jettyParts.js";
 import { createHighwayStream, type HighwayStream } from "./highwayParts.js";
 import { createInlandStream, type InlandStream } from "./inlandRoadParts.js";
 import { createRailStream, type RailStream } from "./railParts.js";
@@ -158,6 +160,7 @@ export const SHADE_ORDER = SEE_THROUGH_ORDER.carShadow - 1;
 /** The dark at the walls' feet is drawn this many depth steps ahead of where it lies: past the flat ground's own (`FLAT_AHEAD_UNITS`) and its highest rank's, which it lies over. */
 export const SHADE_AHEAD_UNITS = FLAT_AHEAD_UNITS + 16 * RANK_UNITS;
 /** How far the eye moves before the lamp list is chosen again, metres. */
+const NO_LAMPS: readonly Lamp[] = [];
 const LAMP_EYE_STEP = 0.25;
 /** The lamps the low tier is lit by (a loop of twelve in each fragment, not twenty-four). */
 const LOW_LAMPS = 12;
@@ -236,6 +239,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   let inland: InlandStream | null = null;
   // The highway's bridge over a river's mouth, streamed by the camera's place too (`bridgeParts.ts`).
   let bridge: BridgeStream | null = null;
+  // The jetties at the river's mouth, streamed the same way (`jettyParts.ts`).
+  let jetties: JettyStream | null = null;
   // The parked vehicles that stand as real models (`props/vehicleParts.ts`), on the tiers above low: loaded once the town's geometry is made.
   let vehicles: VehicleParts | null = null;
   // The car the players drive (`../car/carParts.ts`): made with the town, loaded once it stands, posed from the state's cars each frame.
@@ -484,7 +489,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
           if (!near || Math.abs(hour - lampHour) > HOUR_STEP) {
             lampEye = { x, y, z };
             lampHour = hour;
-            fillLamps(lamps, x, y, z, hour, lampList, lampMax);
+            // The bridge's lamps enter the list by the four nearest the eye (`bridgeLamps.ts`), and only in the dark.
+            fillLamps(lamps, x, y, z, hour, lampList, lampMax, hour < 7 || hour > 17 ? nearestBridgeLamps(worldSeed, x, y, z) : NO_LAMPS);
             if (lampList.count > 0 || lampsLit) {
               lampsLit = lampList.count > 0;
               writeLamps(ready, lampList, otherGain);
@@ -613,6 +619,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       highway = createHighwayStream(host, railDraw, worldSeed, low);
       inland = createInlandStream(host, railDraw, worldSeed, low);
       bridge = createBridgeStream(host, railDraw, worldSeed, low);
+      jetties = createJettyStream(host, railDraw, worldSeed, low);
 
       const ground = townGround(worldSeed);
       drawnGround = (x, z) => groundAt(ground, x, z);
@@ -1002,6 +1009,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       highway?.seen(planes);
       inland?.seen(planes);
       bridge?.seen(planes);
+      jetties?.seen(planes);
       vehicles?.seen(planes);
       car?.seen(planes);
       // A stand-in car goes for good the moment its model's meshes are made: out of the scene, its buffers let go, out of this list.
@@ -1056,6 +1064,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       inland = null;
       bridge?.dispose();
       bridge = null;
+      jetties?.dispose();
+      jetties = null;
       vehicles?.dispose();
       vehicles = null;
       car?.dispose();

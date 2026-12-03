@@ -64,5 +64,9 @@
  * 38: the town's own track on a river's estuary (`port/estuary/spurRoute.ts`): where the history has a railroad the spur leaves the main line on the industrial bank, crosses the coast highway at grade once, crosses the port road square and runs along the
  * terminal's siding and on to the mill, at a radius of 65 m or more and a grade of two in a hundred, its bed graded into the ground (`spurGround.ts`, `TOWN_GROUND` 18); where no such route reaches the mill it serves the terminal only, and where none reaches the
  * terminal there is none and the history has no railroad. Every street or road that crosses the spur is a crossing (`plan.rail.crossings`), the highway's included; the passenger depot stands on the cove strip within 12 m of the main line.
+ *
+ * 39: the river's mouth has its jetties as records (`port/estuary/jetties.ts`, the `jetty` stream): a rubble mound on each bank 118 m from the axis with a cap 3.2 m over the sea, 120 to 260 m long, rooted where the ground falls to the cap's height and
+ * ending in water 3 m deep, a light of its own hue on the tip (red on the south, green on the north) in the place of the harbour light and the day beacon; a bank whose mouth cannot take one has none and says why (`harbour.jettyNotes`); no float, pile, deck or boat
+ * within the mound's footprint. The Coast Guard's station stands on the north cove strip's site and the beach park on the south's, which the plan keeps for them.
  */
-export const TOWN_GEN = 38;
+export const TOWN_GEN = 39;

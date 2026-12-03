@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 import { roadCenterX, roadGradeAt } from "@csarkosh/engine/sim/olympic";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
-import { BRIDGE_HALF, BRIDGE_SLAB, bridgePiers, worldSpans, type Bridge } from "../../src/sim/town/bridgeDeck.js";
+import { BRIDGE_HALF, BRIDGE_PARAPET, bascule, bridgePiers, pylonBoxes, worldSpans, type Bridge } from "../../src/sim/town/bridgeDeck.js";
+import { STRUCT, lampStands, postStations, supportsOf } from "../../src/game/town/bridgeStructure.js";
 import { siteFor } from "../../src/sim/town/siteFor.js";
 import { bridgeArrays, bridgeWorld, type BridgeWorld } from "../../src/game/town/bridgeGeometry.js";
 import { bridgeLodFor, distanceToBridge, gpuBytes } from "../../src/game/town/bridgeParts.js";
@@ -122,10 +123,10 @@ describe("the bridge drawn", () => {
         expect(Number.isFinite((solid.positions[i] as number) + (solid.positions[i + 1] as number) + (solid.positions[i + 2] as number))).toBe(true);
         lowest = Math.min(lowest, solid.positions[i + 1] as number);
       }
-      // The slab hangs a metre under the grade line, and a pier goes further down to the ground under it where the ground is lower.
-      expect(lowest, `seed ${seed}`).toBeLessThanOrEqual(roadGradeAt(seed, b.zA).h - BRIDGE_SLAB + 1e-3);
-      const tall = bridgePiers(b).some((p) => b.gradeAt(p.z) - BRIDGE_SLAB - elevationSampleAt(seed, p.x, p.z).h >= 1.5);
-      if (tall) expect(lowest, `seed ${seed}`).toBeLessThan(roadGradeAt(seed, b.zA).h - BRIDGE_SLAB - 1);
+      // The deck's girders hang under the grade line (the haunch over a support is `DEPTH_END` deep), and a pier goes further down to the ground under it where the ground is lower.
+      expect(lowest, `seed ${seed}`).toBeLessThanOrEqual(roadGradeAt(seed, b.zA).h - STRUCT.DEPTH_END + 1e-3);
+      const tall = bridgePiers(b).some((p) => b.gradeAt(p.z) - STRUCT.DEPTH_END - STRUCT.CAP_HEIGHT - elevationSampleAt(seed, p.x, p.z).h >= 1.5);
+      if (tall) expect(lowest, `seed ${seed}`).toBeLessThan(roadGradeAt(seed, b.zA).h - STRUCT.DEPTH_END - STRUCT.CAP_HEIGHT - 1);
     }
   });
 
@@ -141,6 +142,7 @@ describe("the bridge drawn", () => {
       const near = (a.flat?.positions.length ?? 0) / 3 + (a.solid?.positions.length ?? 0) / 3;
       const lean = (far.flat?.positions.length ?? 0) / 3 + (far.solid?.positions.length ?? 0) / 3;
       expect(near, `seed ${seed}`).toBeLessThan(70_000);
+      expect(lean, `seed ${seed}`).toBeLessThan(12_000);
       expect(lean, `seed ${seed}`).toBeLessThan(near);
       expect(gpuBytes(a.flat as MeshArrays)).toBeGreaterThan(0);
       process.stderr.write(`bridge seed ${seed}: near ${near} vertices, far ${lean}\n`);
@@ -163,33 +165,94 @@ describe("the bridge drawn", () => {
     }
   });
 
-  it("stands each pier on the ground: its box reaches from the slab's underside to under the lowest ground of its footprint, and none stands in the kept channel", () => {
+  it("stands each pier on the ground: its box reaches from under the girders' seat to under the lowest ground of its footprint, the bascule's two stand at its opening's ends, and the pylons stand outside the deck", () => {
     for (const seed of [GAME_SEED, 1, 7, 22]) {
       const b = worldSpans(seed)[0] as Bridge;
-      const w = worldOf(seed);
-      const a = bridgeArrays(w, 0);
+      const a = bridgeArrays(worldOf(seed), 0);
       const solid = a.solid as MeshArrays;
+      const bs = bascule(b);
+      expect(bs, `seed ${seed}`).not.toBeNull();
       for (const p of bridgePiers(b)) {
-        // The solid's vertices within the pier's footprint, under the slab: the lowest of them is under the ground there.
+        // The solid's vertices within the pier's footprint (its cutwaters included), under the girders' seat: the lowest of them is under the ground there.
         let low = Infinity;
         let high = -Infinity;
         for (let i = 0; i < solid.positions.length; i += 3) {
           const x = solid.positions[i] as number;
           const y = solid.positions[i + 1] as number;
           const z = solid.positions[i + 2] as number;
-          if (Math.abs(z - p.z) > 1.25 || Math.abs(x - p.x) > 4.6 + Math.abs(b.centreX(p.z + 1) - b.centreX(p.z - 1))) continue;
-          if (y > b.gradeAt(p.z) - BRIDGE_SLAB + 0.15) continue;
+          if (Math.abs(z - p.z) > STRUCT.CAP_OVER + 1.3 || Math.abs(x - p.x) > 4.2 + STRUCT.CUTWATER + STRUCT.CAP_OVER + Math.abs(b.centreX(p.z + 1) - b.centreX(p.z - 1))) continue;
+          if (y > b.gradeAt(p.z) - STRUCT.DEPTH_END + 0.1) continue;
           low = Math.min(low, y);
           high = Math.max(high, y);
         }
         const ground = elevationSampleAt(seed, p.x, p.z).h;
-        const height = b.gradeAt(p.z) - BRIDGE_SLAB - ground;
+        const height = b.gradeAt(p.z) - STRUCT.DEPTH_END - STRUCT.CAP_HEIGHT - ground;
         if (height >= 0.8) {
           expect(low, `seed ${seed} pier ${p.z}`).toBeLessThan(ground);
-          expect(high, `seed ${seed} pier ${p.z}`).toBeGreaterThan(b.gradeAt(p.z) - BRIDGE_SLAB - 0.2);
+          expect(high, `seed ${seed} pier ${p.z}`).toBeGreaterThan(b.gradeAt(p.z) - STRUCT.LEAF_END - STRUCT.CAP_HEIGHT - 0.3);
         }
-        expect(Math.abs(p.z - b.axisZ), `seed ${seed}`).toBeGreaterThan(b.channelHalf);
       }
+      // The pylons: outside the deck's edge, tall over the paving.
+      for (const p of pylonBoxes(b)) {
+        let top = -Infinity;
+        for (let i = 0; i < solid.positions.length; i += 3) {
+          if (Math.abs((solid.positions[i] as number) - p.x) < p.half && Math.abs((solid.positions[i + 2] as number) - p.z) < p.half) top = Math.max(top, solid.positions[i + 1] as number);
+        }
+        expect(top - b.gradeAt(p.z), `seed ${seed} pylon ${p.index}`).toBeGreaterThan(11);
+      }
+    }
+  });
+
+  it("draws the parapet where the simulation holds it: nothing of the structure stands within the deck's walkable width between the paving and the head's height, and the rail's inner face is within 5 cm of the parapet's line", () => {
+    for (const seed of [GAME_SEED, 7, 12]) {
+      for (const lod of [0, 1] as const) {
+        const b = worldSpans(seed)[0] as Bridge;
+        const a = bridgeArrays(worldOf(seed), lod);
+        const solid = a.solid as MeshArrays;
+        let nearest = Infinity;
+        let inside = 0;
+        for (let i = 0; i < solid.positions.length; i += 3) {
+          const z = solid.positions[i + 2] as number;
+          if (z < b.zA || z > b.zB) continue;
+          const o = Math.abs((solid.positions[i] as number) - b.centreX(z));
+          const y = (solid.positions[i + 1] as number) - b.gradeAt(z);
+          if (y < 0.12 || y > 2.4) continue;
+          // The rail's (and the posts', and the balusters') faces: the least across offset of any standing vertex over the paving.
+          nearest = Math.min(nearest, o);
+          if (o < BRIDGE_PARAPET - 0.05) inside++;
+        }
+        expect(inside, `seed ${seed} lod ${lod}: vertices of the structure inside the parapet's line`).toBe(0);
+        expect(nearest, `seed ${seed} lod ${lod}`).toBeGreaterThanOrEqual(BRIDGE_PARAPET - 0.05);
+        expect(nearest, `seed ${seed} lod ${lod}: the rail stands at the parapet`).toBeLessThanOrEqual(BRIDGE_PARAPET + 0.02);
+      }
+    }
+  });
+
+  it("stands lamp standards 24 m apart on both sides, a pole on a pilaster at every eighth post, and the span's posts end exactly at both abutments", () => {
+    for (const seed of [GAME_SEED, 1, 22]) {
+      const b = worldSpans(seed)[0] as Bridge;
+      const stands = lampStands(b);
+      expect(stands.length, `seed ${seed}`).toBeGreaterThanOrEqual(12);
+      const posts = postStations(b);
+      expect(posts[0]).toBe(b.zA);
+      expect(posts[posts.length - 1]).toBeCloseTo(b.zB, 9);
+      // Over the bascule there are no concrete posts: every post stands outside its opening, and each side's last stands exactly at its pier.
+      const bs = bascule(b);
+      if (bs !== null) {
+        expect(posts.filter((z) => z > bs.lo + 1e-6 && z < bs.hi - 1e-6).length).toBe(0);
+        expect(posts.some((z) => Math.abs(z - bs.lo) < 1e-9) && posts.some((z) => Math.abs(z - bs.hi) < 1e-9)).toBe(true);
+      }
+      const south = stands.filter((s) => s.side < 0).map((s) => s.z);
+      // (One gap, across the bascule, is longer: each side of it the standards are 24 m apart.)
+      let steady = 0;
+      for (let i = 1; i < south.length; i++) {
+        const gap = (south[i] as number) - (south[i - 1] as number);
+        if (gap > 2 * STRUCT.LAMP_EVERY * STRUCT.POST_PITCH) continue;
+        expect(Math.abs(gap - STRUCT.LAMP_EVERY * STRUCT.POST_PITCH), `seed ${seed}`).toBeLessThan(1.5);
+        steady++;
+      }
+      expect(steady).toBeGreaterThanOrEqual(6);
+      expect(supportsOf(b)[0]).toBe(b.zA);
     }
   });
 

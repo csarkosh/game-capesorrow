@@ -11,6 +11,8 @@
  * squared (a lamp that throws 24 m and stands 60 m off lights what is near it; one that throws 6 m and stands 60 m off lights nothing in view), times `LOOP_BONUS` for the kinds the street is
  * lit by (`LOOP_KINDS`: a street, quay or pier lamp, a porch light), which the list keeps before it keeps a float's light or a boat's near by.
  *
+ * `extra` is a short second list of lamps (the bridge's nearest four, `bridgeLamps.ts`) read as if it followed `lamps`.
+ *
  * A lamp never pops in or out of the list. As the eye moves a lamp changes places with the one beyond it only when they reach the eye alike, so each lamp's strength rises from nothing at the
  * reach of the first lit lamp that did not make the list, to full at `CUT_RISE` times that reach, and falls to nothing as its distance nears `LAMP_REACH`.
  */
@@ -77,12 +79,13 @@ const smooth = (a: number, b: number, x: number): number => {
  * Fills `out` with the lit lamps that reach the eye at (`ex`, `ey`, `ez`) most at `hour`, as the header says, strongest reach first. In the day no lamp is lit and the
  * count is 0, which the material takes as a reason to skip its loop. `max` (at most `MAX_LAMPS`) is the list's length, which the low tier cuts.
  */
-export function fillLamps(lamps: readonly Lamp[], ex: number, ey: number, ez: number, hour: number, out: LampList, max = MAX_LAMPS): void {
+export function fillLamps(lamps: readonly Lamp[], ex: number, ey: number, ez: number, hour: number, out: LampList, max = MAX_LAMPS, extra: readonly Lamp[] = []): void {
   // Only the lit lamps within reach are kept and sorted (tens of them at most), so a day frame allocates nothing.
   const view: { i: number; d: number; share: number; reach: number }[] = [];
   const reach2 = LAMP_REACH * LAMP_REACH;
-  for (let i = 0; i < lamps.length; i++) {
-    const l = lamps[i] as Lamp;
+  const n = lamps.length + extra.length;
+  for (let i = 0; i < n; i++) {
+    const l = (i < lamps.length ? lamps[i] : extra[i - lamps.length]) as Lamp;
     const dx = l.x - ex;
     const dz = l.z - ez;
     const d2 = dx * dx + dz * dz + (l.y - ey) * (l.y - ey);
@@ -96,7 +99,7 @@ export function fillLamps(lamps: readonly Lamp[], ex: number, ey: number, ez: nu
   let count = 0;
   for (let k = 0; k < Math.min(view.length, max); k++) {
     const e = view[k] as { i: number; d: number; share: number; reach: number };
-    const l = lamps[e.i] as Lamp;
+    const l = (e.i < lamps.length ? lamps[e.i] : extra[e.i - lamps.length]) as Lamp;
     const rise = cut > 0 ? smooth(cut, cut * CUT_RISE, e.reach) : 1;
     if (rise <= 0) continue;
     out.pos[count * 4] = l.x;

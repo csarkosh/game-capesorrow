@@ -918,7 +918,7 @@ function planCoveHarbour(input: HarbourInput, rng: Rng): HarbourOut {
     }
   }
 
-  const harbour: Harbour = { boats, slips, floats, gangways, pilings, dolphins, logPond, burner, terminal, fuelFloat: null, travelLifts: [], tanks: [], pads: [], sites: [], jetties: [], lights, events };
+  const harbour: Harbour = { boats, slips, floats, gangways, pilings, dolphins, logPond, burner, terminal, fuelFloat: null, travelLifts: [], tanks: [], pads: [], sites: [], jetties: [], jettyNotes: [], lights, events };
   return { harbour, decks };
 }
 
@@ -985,7 +985,7 @@ function pilingField(
   return { origin, year, piles };
 }
 
-const LIGHT_KINDS: readonly Light["kind"][] = ["harbour light", "day beacon", "pier light", "pier lamp", "quay lamp", "float light", "flood mast", "yard light"];
+const LIGHT_KINDS: readonly Light["kind"][] = ["harbour light", "day beacon", "jetty light", "pier light", "pier lamp", "quay lamp", "float light", "flood mast", "yard light"];
 
 /** One line that says what a town's harbour holds: for the map page's list and the tests' report. */
 export function harbourSummary(h: Harbour): string {

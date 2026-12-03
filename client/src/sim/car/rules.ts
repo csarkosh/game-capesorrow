@@ -15,7 +15,8 @@ import type { PlayerCore, SimState, SimWorld } from "@csarkosh/engine/sim/tick";
 import { waterLevelAt } from "@csarkosh/engine/sim/waters";
 import { constrainRails, RAIL_JOIN } from "../town/decks.js";
 import { HULL_RADIUS } from "../town/hull.js";
-import { constrainBridge } from "../town/bridgeDeck.js";
+import { constrainBridge, constrainPylons } from "../town/bridgeDeck.js";
+import { constrainJetty } from "../town/jettyDeck.js";
 import { constrainTrestle } from "../town/railDeck.js";
 import { constrainCircle, pushOut, STRIDE, type TownSolids } from "../town/solid.js";
 import { driveCar } from "./body.js";
@@ -120,7 +121,7 @@ function standFree(world: RiderWorld, x: number, z: number, carY: number): boole
   VEL.y = 0;
   VEL.z = 0;
   if (constrainCircle(seed, SPOT, VEL, HULL_RADIUS)) return false;
-  if (constrainRails(seed, SPOT, VEL) || constrainTrestle(seed, SPOT, VEL) || constrainBridge(seed, SPOT, VEL)) return false;
+  if (constrainRails(seed, SPOT, VEL) || constrainTrestle(seed, SPOT, VEL) || constrainBridge(seed, SPOT, VEL) || constrainPylons(seed, SPOT, VEL) || constrainJetty(seed, SPOT, VEL)) return false;
   const cars = world.state.cars;
   for (let i = 0; i < cars.length; i++) {
     carBox(cars[i] as Car);

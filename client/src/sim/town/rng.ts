@@ -26,6 +26,7 @@ export const STAGE = {
   props: 0x70726f70,
   strip: 0x73747270,
   piers: 0x70696572,
+  jetty: 0x6a657474,
 } as const;
 
 export type Stage = keyof typeof STAGE;

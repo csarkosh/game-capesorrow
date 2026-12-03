@@ -518,8 +518,14 @@ export type Pad = {
 /** A site kept for what a later stage builds (the passenger depot, the beach park) or a plain one (the Coast Guard's): a rectangle of the frame. */
 export type SiteMark = { readonly use: "passenger depot" | "beach park" | "coast guard" | "marina shore" | "boatyard"; readonly x0: number; readonly x1: number; readonly z0: number; readonly z1: number };
 
-/** A jetty from a cove strip's shore out to sea: its root on the shore and its tip; the light stands on the tip. (Its rock is a later stage's.) */
-export type Jetty = { readonly bank: 1 | -1; readonly root: Vec; readonly tip: Vec };
+/**
+ * A rubble-mound jetty from a cove strip's shore out to sea (`port/estuary/jetties.ts`): its root where the ground falls to the cap's height, its tip, the cap's `top` (a height in the world), the cap's half width
+ * and its length; the line runs along x. The harbour's light stands on the tip. (The jetties of an open coast's harbour have no cap and no mound of their own: those fields are the estuary's.)
+ */
+export type Jetty = { readonly bank: 1 | -1; readonly root: Vec; readonly tip: Vec; readonly top: number; readonly halfCap: number; readonly length: number };
+
+/** Why a bank of the river's mouth has no jetty. */
+export type JettyNote = { readonly bank: 1 | -1; readonly why: "no land at the highway" | "the shore is off the line" | "too near the highway" | "too shallow" | "too deep" | "the channel is too close" | "blocked by rock" };
 
 /** A travel lift (a boatyard's gantry over a slip, which runs along `axis`) at the head of a pier. */
 export type TravelLift = { readonly x: number; readonly z: number; readonly axis: Vec; readonly span: number; readonly length: number; readonly height: number };
@@ -547,13 +553,15 @@ export type Terminal = {
  * for which are dead, which are white and when each comes on.
  */
 export type Light = {
-  readonly kind: "harbour light" | "day beacon" | "pier light" | "pier lamp" | "quay lamp" | "float light" | "flood mast" | "yard light";
+  readonly kind: "harbour light" | "day beacon" | "jetty light" | "pier light" | "pier lamp" | "quay lamp" | "float light" | "flood mast" | "yard light";
   readonly x: number;
   readonly z: number;
   readonly height: number;
   readonly dx?: number;
   readonly dz?: number;
   readonly seed?: number;
+  /** The colour a jetty's light shows (`jetty light`): red to the right entering from the sea, green to the left. */
+  readonly hue?: "red" | "green";
 };
 
 /** What a working harbour has, as plan data in the town's frame. The floats and gangways are decks (`plan.decks`). */
@@ -576,6 +584,8 @@ export type Harbour = {
   readonly pads: readonly Pad[];
   readonly sites: readonly SiteMark[];
   readonly jetties: readonly Jetty[];
+  /** The banks of a river's mouth that got no jetty, with the reason (empty on an open coast). */
+  readonly jettyNotes: readonly JettyNote[];
   readonly lights: readonly Light[];
   /** The sentences that say what is there, with their years: they join the history's list. */
   readonly events: readonly HistoryEvent[];
