@@ -10,7 +10,7 @@
  *
  * The tones are run as rotating phasors (one complex multiply a partial a sample), not a sine each, so the four seconds cost little.
  */
-import { finish, mixSeed, seeded, type Stereo } from "./dsp.js";
+import { GRAIN, finishWork, mixSeed, seeded, whole, type Stereo, type Work } from "./dsp.js";
 
 /** The loop's length (s); every frequency is a multiple of its inverse. */
 export const SWELL_LOOP = 4;
@@ -28,9 +28,16 @@ const RUMBLE = 14, RUMBLE_FROM = 32, RUMBLE_TO = 95, RUMBLE_LEVEL = 0.05;
 /** The whole, of full scale. */
 const GAIN = 0.2;
 const SWELL_SEED = 0x5e11_d70e;
+/** A grain of the partials, samples. */
+const PARTIAL_GRAIN = GRAIN / 8;
 
 /** The swell's drone at a rate: `SWELL_LOOP` long, a loop whose end runs on into its start. */
 export function renderSwell(rate: number, seed = 0): Stereo {
+  return whole(swellWork(rate, seed));
+}
+
+/** The swell as work, a grain at a time (a sample of its fifty partials counts as eight). */
+export function* swellWork(rate: number, seed = 0): Work<Stereo> {
   const n = Math.round(SWELL_LOOP * rate);
   const grid = 1 / SWELL_LOOP;
   const out: Float64Array[] = [];
@@ -57,18 +64,23 @@ export function renderSwell(rate: number, seed = 0): Stereo {
       add(hz, RUMBLE_LEVEL);
     }
     const ch = new Float64Array(n);
+    yield GRAIN;
     const m = cs.length;
-    for (let i = 0; i < n; i++) {
-      let sum = 0;
-      for (let p = 0; p < m; p++) {
-        const a = re[p] as number, b = im[p] as number, c = cs[p] as number, s = sn[p] as number;
-        sum += b;
-        re[p] = a * c - b * s;
-        im[p] = a * s + b * c;
+    for (let g0 = 0; g0 < n; g0 += PARTIAL_GRAIN) {
+      const g1 = Math.min(n, g0 + PARTIAL_GRAIN);
+      for (let i = g0; i < g1; i++) {
+        let sum = 0;
+        for (let p = 0; p < m; p++) {
+          const a = re[p] as number, b = im[p] as number, c = cs[p] as number, s = sn[p] as number;
+          sum += b;
+          re[p] = a * c - b * s;
+          im[p] = a * s + b * c;
+        }
+        ch[i] = sum;
       }
-      ch[i] = sum;
+      yield ((g1 - g0) * GRAIN) / PARTIAL_GRAIN;
     }
     out.push(ch);
   }
-  return finish(out[0] as Float64Array, out[1] as Float64Array, GAIN, rate);
+  return yield* finishWork(out[0] as Float64Array, out[1] as Float64Array, GAIN, rate);
 }

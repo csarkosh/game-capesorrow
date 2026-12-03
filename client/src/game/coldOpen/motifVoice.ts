@@ -32,9 +32,13 @@
  *
  * The mix's peak is held under `MOTIF_PEAK` by a soft knee above 0.7, and the last second of the tail fades to exact silence. `MASTER` sets
  * the loudness of the arc (the omen and the five appearances) at about -20.5 dB RMS over their phrases.
+ *
+ * It is work a grain at a time (`motifWork`, `sound/dsp.ts`), which the game renders a slice a frame (`renderSlices.ts`); `renderMotif`
+ * runs it whole, the same samples. Its two dearest loops, a voice's samples and the reverb's network, are plain functions run a grain at a
+ * call (`voiceBlocks`, `network`), so that they run as fast as whole.
  */
 import type { MotifScore, ScoredChord } from "./motif.js";
-import { onePole, seeded } from "./sound/dsp.js";
+import { GRAIN, onePole, seeded, whole, type Work } from "./sound/dsp.js";
 
 export type MotifSamples = {
   readonly left: Float32Array<ArrayBuffer>;
@@ -91,6 +95,8 @@ const SEND = 1, SUB_SEND = 0.25;
 const NOTE_SPREAD = 0.35;
 /** Each sample block shares one pitch (the sag is moved between blocks) and one renormalisation of the oscillators. */
 const BLOCK = 64;
+/** Grains: a voice's `BLOCK`s (a sample of its partials, grit and hair counts as four), and the reverb's network's samples. */
+const VOICE_BLOCKS = GRAIN / 4 / BLOCK, NETWORK_GRAIN = GRAIN / 2;
 
 /** The reverb: pre-delay (s), the early reflections (time s, level, side), the diffusers (s), the network's lines (s), how long the lows take to fall 60 dB (s), the loop's damping (Hz), how far and how fast the lines waver (s, Hz), the filters on what goes in and comes out (Hz). */
 const PRE_DELAY = 0.05;
@@ -101,6 +107,8 @@ const LINES: readonly number[] = [0.0531, 0.0613, 0.0709, 0.0797, 0.0887, 0.0983
 const RT60 = 7.5;
 const DAMP_HZ = 2200;
 const WOBBLE_S = 0.0011, WOBBLE_HZ = 0.13;
+/** The sign each line is fed and read with. */
+const NETWORK_SIGNS: readonly number[] = [1, -1, 1, -1, -1, 1, -1, 1];
 const SEND_HIGHPASS_HZ = 140, WET_LOWPASS_HZ = 3800;
 /** The mix: the voice as it is, and the town's ring. */
 const DRY = 0.5, WET = 0.25;
@@ -137,8 +145,11 @@ function envelope(t: number, swell: number, hold: number, release: number): numb
   return (1 - HOLD_EASE) * Math.exp(-3 * r) * (1 - r);
 }
 
+/** A biquad's five coefficients. */
+type Coefficients = [number, number, number, number, number];
+
 /** An RBJ band-pass at `f` with a peak of 1, as its five coefficients. */
-function bandPass(f: number, q: number, rate: number): [number, number, number, number, number] {
+function bandPass(f: number, q: number, rate: number): Coefficients {
   const w = (2 * Math.PI * Math.min(f, rate * 0.45)) / rate;
   const alpha = Math.sin(w) / (2 * q);
   const a0 = 1 + alpha;
@@ -160,8 +171,24 @@ type Voice = {
   readonly waverHz: number;
 };
 
-/** Writes one voice into the buses, and returns the sample after its last. */
-function renderVoice(v: Voice, buses: Buses, rate: number, rand: () => number): number {
+/**
+ * A voice under way: what its sample loop reads (`voiceBlocks`), and what it carries from one block to the next (its filters', its
+ * darkening's and its grit's state).
+ */
+type VoiceRun = {
+  readonly start: number; readonly end: number; readonly count: number; readonly rate: number; readonly rand: () => number;
+  readonly x: Float64Array; readonly y: Float64Array; readonly c: Float64Array; readonly s: Float64Array;
+  readonly gl: Float64Array; readonly gr: Float64Array; readonly w0: Float64Array; readonly upper: Uint8Array;
+  readonly air: boolean; readonly air1: Coefficients; readonly air2: Coefficients; readonly airGain1: number; readonly airGain2: number;
+  readonly airL: number; readonly airR: number; readonly darkPole: number; readonly waverPhase: number; readonly releaseAt: number; readonly gritStep: number;
+  readonly onset: number; readonly swell: number; readonly hold: number; readonly release: number; readonly sag: number; readonly send: number; readonly waverHz: number;
+  readonly dryL: Float64Array; readonly dryR: Float64Array; readonly sendL: Float64Array; readonly sendR: Float64Array;
+  /** a1x1, a1x2, a1y1, a1y2, a2x1, a2x2, a2y1, a2y2, dark1, dark2, gritAt, gritFrom, gritTo. */
+  readonly state: Float64Array;
+};
+
+/** A voice made ready to be written into the buses: its oscillators, its hair's filters and its levels. */
+function voiceRun(v: Voice, buses: Buses, rate: number, rand: () => number): VoiceRun {
   const n = buses.dryL.length;
   const start = Math.max(0, Math.floor(v.onset * rate));
   const end = Math.min(n, Math.ceil((v.onset + v.swell + v.hold + v.release) * rate) + 1);
@@ -190,24 +217,34 @@ function renderVoice(v: Voice, buses: Buses, rate: number, rand: () => number): 
   const air1 = bandPass(v.freq, AIR_Q, rate), air2 = bandPass(v.freq * 2, AIR_Q2, rate);
   const airGain1 = air ? (AIR_LEVEL * v.level * tilt) / (0.577 * Math.sqrt((Math.PI * v.freq) / (AIR_Q * rate))) : 0;
   const airGain2 = air ? (0.5 * AIR_LEVEL * v.level * tilt) / (0.577 * Math.sqrt((Math.PI * 2 * v.freq) / (AIR_Q2 * rate))) : 0;
-  let a1x1 = 0, a1x2 = 0, a1y1 = 0, a1y2 = 0, a2x1 = 0, a2x2 = 0, a2y1 = 0, a2y2 = 0;
   const airL = Math.cos(((v.pan + 1) * Math.PI) / 4), airR = Math.sin(((v.pan + 1) * Math.PI) / 4);
   const darkPole = onePole(AIR_DARK_HZ, rate);
-  let dark1 = 0, dark2 = 0;
   const waverPhase = 2 * Math.PI * rand();
   const releaseAt = v.onset + v.swell + v.hold;
   // The stick and slip: a fresh random value twice per cycle of `GRIT_HZ`, smoothstepped between.
   const gritStep = (2 * GRIT_HZ) / rate;
-  let gritAt = 1, gritFrom = 0, gritTo = 0;
-  // What the sample loop reads, as locals.
-  const onset = v.onset, swell = v.swell, hold = v.hold, release = v.release, send = v.send, waverHz = v.waverHz;
-  const dryL = buses.dryL, dryR = buses.dryR, sendL = buses.sendL, sendR = buses.sendR;
+  const state = new Float64Array(13);
+  // The grit starts by drawing.
+  state[10] = 1;
+  return {
+    start, end, count, rate, rand, x, y, c, s, gl, gr, w0, upper, air, air1, air2, airGain1, airGain2, airL, airR, darkPole, waverPhase, releaseAt, gritStep,
+    onset: v.onset, swell: v.swell, hold: v.hold, release: v.release, sag: v.sag, send: v.send, waverHz: v.waverHz,
+    dryL: buses.dryL, dryR: buses.dryR, sendL: buses.sendL, sendR: buses.sendR, state,
+  };
+}
 
-  for (let b = start; b < end; b += BLOCK) {
+/** Writes a voice's blocks from `from` (a block's start) up to `to` into the buses: a plain loop, so that it runs as fast as the page can. */
+function voiceBlocks(run: VoiceRun, from: number, to: number): void {
+  const { end, count, rate, rand, x, y, c, s, gl, gr, w0, upper, air, air1, air2, airGain1, airGain2, airL, airR, darkPole, waverPhase, releaseAt, gritStep } = run;
+  const { onset, swell, hold, release, sag, send, waverHz, dryL, dryR, sendL, sendR, state } = run;
+  let a1x1 = state[0] as number, a1x2 = state[1] as number, a1y1 = state[2] as number, a1y2 = state[3] as number;
+  let a2x1 = state[4] as number, a2x2 = state[5] as number, a2y1 = state[6] as number, a2y2 = state[7] as number;
+  let dark1 = state[8] as number, dark2 = state[9] as number, gritAt = state[10] as number, gritFrom = state[11] as number, gritTo = state[12] as number;
+  for (let b = from; b < to; b += BLOCK) {
     // This block's pitch: the sag moves only through the release.
     const tb = b / rate;
-    const r = tb > releaseAt ? clamp((tb - releaseAt) / v.release, 0, 1) : 0;
-    const bend = v.sag === 0 ? 1 : 2 ** ((v.sag * r) / 1200);
+    const r = tb > releaseAt ? clamp((tb - releaseAt) / release, 0, 1) : 0;
+    const bend = sag === 0 ? 1 : 2 ** ((sag * r) / 1200);
     for (let i = 0; i < count; i++) {
       const w = (w0[i] as number) * bend;
       c[i] = Math.cos(w);
@@ -273,7 +310,29 @@ function renderVoice(v: Voice, buses: Buses, rate: number, rand: () => number): 
       sendR[j] = (sendR[j] as number) + rr * send;
     }
   }
-  return end;
+  state[0] = a1x1;
+  state[1] = a1x2;
+  state[2] = a1y1;
+  state[3] = a1y2;
+  state[4] = a2x1;
+  state[5] = a2x2;
+  state[6] = a2y1;
+  state[7] = a2y2;
+  state[8] = dark1;
+  state[9] = dark2;
+  state[10] = gritAt;
+  state[11] = gritFrom;
+  state[12] = gritTo;
+}
+
+/** Writes one voice into the buses, a grain at a time (`VOICE_BLOCKS` of its `BLOCK`s), and returns the sample after its last. */
+function* renderVoice(v: Voice, buses: Buses, rate: number, rand: () => number): Work<number> {
+  const run = voiceRun(v, buses, rate, rand);
+  for (let b = run.start; b < run.end; b += VOICE_BLOCKS * BLOCK) {
+    voiceBlocks(run, b, Math.min(run.end, b + VOICE_BLOCKS * BLOCK));
+    yield GRAIN;
+  }
+  return run.end;
 }
 
 /** A chord's voices: its notes, entering from the bottom (the rise) or the top (the fall), and the octave below its lowest. */
@@ -314,28 +373,44 @@ function chordVoices(chord: ScoredChord): Voice[] {
   return voices;
 }
 
-/** The town's ring: the reverb of the send, written as the wet left and right. */
-function reverb(sendL: Float64Array, sendR: Float64Array, rate: number): { wetL: Float64Array; wetR: Float64Array } {
+/** The town's ring: the reverb of the send, written as the wet left and right, a grain at a time (a sample of its network counts as two). */
+function* reverb(sendL: Float64Array, sendR: Float64Array, rate: number): Work<{ wetL: Float64Array; wetR: Float64Array }> {
   const n = sendL.length;
-  const wetL = new Float64Array(n), wetR = new Float64Array(n);
+  const wetL = new Float64Array(n);
+  yield GRAIN;
+  const wetR = new Float64Array(n);
+  yield GRAIN;
   // What goes in: high-passed (no boom), then delayed.
   const hp = onePole(SEND_HIGHPASS_HZ, rate);
   const pre = Math.round(PRE_DELAY * rate);
-  const inL = new Float64Array(n), inR = new Float64Array(n);
+  const inL = new Float64Array(n);
+  yield GRAIN;
+  const inR = new Float64Array(n);
+  yield GRAIN;
   let lpL = 0, lpR = 0;
-  for (let i = 0; i < n; i++) {
-    lpL += hp * ((sendL[i] as number) - lpL);
-    lpR += hp * ((sendR[i] as number) - lpR);
-    if (i + pre < n) {
-      inL[i + pre] = (sendL[i] as number) - lpL;
-      inR[i + pre] = (sendR[i] as number) - lpR;
+  for (let g0 = 0; g0 < n; g0 += GRAIN) {
+    const g1 = Math.min(n, g0 + GRAIN);
+    for (let i = g0; i < g1; i++) {
+      lpL += hp * ((sendL[i] as number) - lpL);
+      lpR += hp * ((sendR[i] as number) - lpR);
+      if (i + pre < n) {
+        inL[i + pre] = (sendL[i] as number) - lpL;
+        inR[i + pre] = (sendR[i] as number) - lpR;
+      }
     }
+    yield g1 - g0;
   }
   // The early reflections, as far facades, each from the other side's input for width.
   for (const [time, level, side] of EARLY) {
     const d = Math.round(time * rate);
     const src = side === 0 ? inR : inL, dst = side === 0 ? wetL : wetR;
-    for (let i = d; i < n; i++) dst[i] = (dst[i] as number) + level * (src[i - d] as number);
+    for (let g0 = d; g0 < n; g0 += GRAIN) {
+      const g1 = Math.min(n, g0 + GRAIN);
+      for (let i = g0; i < g1; i++) {
+        dst[i] = (dst[i] as number) + level * (src[i - d] as number);
+      }
+      yield g1 - g0;
+    }
   }
   // The diffusers: allpasses in series, a little longer on the right.
   for (const [ch, stretch] of [[inL, 1], [inR, 1.07]] as const) {
@@ -343,13 +418,17 @@ function reverb(sendL: Float64Array, sendR: Float64Array, rate: number): { wetL:
       const d = Math.max(1, Math.round(time * stretch * rate));
       const buf = new Float64Array(d);
       let k = 0;
-      for (let i = 0; i < n; i++) {
-        const delayed = buf[k] as number;
-        const xin = ch[i] as number;
-        const v = xin + DIFFUSE_G * delayed;
-        ch[i] = delayed - DIFFUSE_G * v;
-        buf[k] = v;
-        k = k + 1 === d ? 0 : k + 1;
+      for (let g0 = 0; g0 < n; g0 += GRAIN) {
+        const g1 = Math.min(n, g0 + GRAIN);
+        for (let i = g0; i < g1; i++) {
+          const delayed = buf[k] as number;
+          const xin = ch[i] as number;
+          const v = xin + DIFFUSE_G * delayed;
+          ch[i] = delayed - DIFFUSE_G * v;
+          buf[k] = v;
+          k = k + 1 === d ? 0 : k + 1;
+        }
+        yield g1 - g0;
       }
     }
   }
@@ -373,11 +452,29 @@ function reverb(sendL: Float64Array, sendR: Float64Array, rate: number): { wetL:
     lx[i] = Math.cos(i * 1.7);
     ly[i] = Math.sin(i * 1.7);
   }
-  const SIGN: readonly number[] = [1, -1, 1, -1, -1, 1, -1, 1];
-  const norm = 1 / Math.sqrt(N);
-  const outLp = onePole(WET_LOWPASS_HZ, rate);
-  let oL = 0, oR = 0;
-  for (let i = 0; i < n; i++) {
+  const net: Network = { N, len, wobble, size, lines, write, gain, damp, z, out, lx, ly, lc, ls, norm: 1 / Math.sqrt(N), outLp: onePole(WET_LOWPASS_HZ, rate), o: new Float64Array(2) };
+  for (let g0 = 0; g0 < n; g0 += NETWORK_GRAIN) {
+    const g1 = Math.min(n, g0 + NETWORK_GRAIN);
+    network(net, inL, inR, wetL, wetR, g0, g1);
+    yield ((g1 - g0) * GRAIN) / NETWORK_GRAIN;
+  }
+  return { wetL, wetR };
+}
+
+/** The reverb's network: its lines and their wavers, its damping, and the filtered outputs (`o`: left, right) carried from sample to sample. */
+type Network = {
+  readonly N: number; readonly len: readonly number[]; readonly wobble: number; readonly size: readonly number[]; readonly lines: readonly Float64Array[];
+  readonly write: Int32Array; readonly gain: readonly number[]; readonly damp: number; readonly z: Float64Array; readonly out: Float64Array;
+  readonly lx: Float64Array; readonly ly: Float64Array; readonly lc: Float64Array; readonly ls: Float64Array; readonly norm: number; readonly outLp: number;
+  readonly o: Float64Array;
+};
+
+/** The network's samples from `from` up to `to`, added to the wet left and right: a plain loop, so that it runs as fast as the page can. */
+function network(net: Network, inL: Float64Array, inR: Float64Array, wetL: Float64Array, wetR: Float64Array, from: number, to: number): void {
+  const { N, len, wobble, size, lines, write, gain, damp, z, out, lx, ly, lc, ls, norm, outLp, o } = net;
+  const SIGN = NETWORK_SIGNS;
+  let oL = o[0] as number, oR = o[1] as number;
+  for (let i = from; i < to; i++) {
     // Read each line, its length wavering.
     for (let k = 0; k < N; k++) {
       const xk = lx[k] as number, yk = ly[k] as number;
@@ -421,7 +518,8 @@ function reverb(sendL: Float64Array, sendR: Float64Array, rate: number): { wetL:
     wetL[i] = (wetL[i] as number) * 0.5 + oL;
     wetR[i] = (wetR[i] as number) * 0.5 + oR;
   }
-  return { wetL, wetR };
+  o[0] = oL;
+  o[1] = oR;
 }
 
 /** The soft knee: unchanged under `KNEE`, then bent toward `MOTIF_PEAK` and never past it. */
@@ -433,8 +531,14 @@ function knee(x: number): number {
 }
 
 /** A bus through tanh(`DRIVE` x) / `DRIVE`, in place, up to `end` (past which nothing was written, and silence stays silence). */
-function saturate(bus: Float64Array, end: number): void {
-  for (let i = 0; i < end; i++) bus[i] = Math.tanh(DRIVE * (bus[i] as number)) / DRIVE;
+function* saturate(bus: Float64Array, end: number): Work<void> {
+  for (let g0 = 0; g0 < end; g0 += GRAIN) {
+    const g1 = Math.min(end, g0 + GRAIN);
+    for (let i = g0; i < g1; i++) {
+      bus[i] = Math.tanh(DRIVE * (bus[i] as number)) / DRIVE;
+    }
+    yield g1 - g0;
+  }
 }
 
 /**
@@ -442,31 +546,48 @@ function saturate(bus: Float64Array, end: number): void {
  * tests that listen for the pause).
  */
 export function renderMotif(score: MotifScore, rate: number, options: { reverb?: boolean } = {}): MotifSamples {
+  return whole(motifWork(score, rate, options));
+}
+
+/** `renderMotif` as work, a grain at a time: each of its arrays made in a grain of its own, then the voices, the reverb and the mix. */
+export function* motifWork(score: MotifScore, rate: number, options: { reverb?: boolean } = {}): Work<MotifSamples> {
   const n = motifLength(score, rate);
-  const buses: Buses = { dryL: new Float64Array(n), dryR: new Float64Array(n), sendL: new Float64Array(n), sendR: new Float64Array(n) };
+  const bus = function* (): Work<Float64Array> {
+    const b = new Float64Array(n);
+    yield GRAIN;
+    return b;
+  };
+  const buses: Buses = { dryL: yield* bus(), dryR: yield* bus(), sendL: yield* bus(), sendR: yield* bus() };
   const rand = seeded(SEED);
   let written = 0;
-  for (const chord of score.chords) for (const v of chordVoices(chord)) written = Math.max(written, renderVoice(v, buses, rate, rand));
+  for (const chord of score.chords) for (const v of chordVoices(chord)) written = Math.max(written, yield* renderVoice(v, buses, rate, rand));
   const withReverb = options.reverb !== false;
-  saturate(buses.dryL, written);
-  saturate(buses.dryR, written);
+  yield* saturate(buses.dryL, written);
+  yield* saturate(buses.dryR, written);
   if (withReverb) {
-    saturate(buses.sendL, written);
-    saturate(buses.sendR, written);
+    yield* saturate(buses.sendL, written);
+    yield* saturate(buses.sendR, written);
   }
-  const wet = withReverb ? reverb(buses.sendL, buses.sendR, rate) : null;
-  const left = new Float32Array(n), right = new Float32Array(n);
+  const wet = withReverb ? yield* reverb(buses.sendL, buses.sendR, rate) : null;
+  const left = new Float32Array(n);
+  yield GRAIN;
+  const right = new Float32Array(n);
+  yield GRAIN;
   const gain = MASTER * score.level;
   const fadeFrom = n - Math.round(FADE * rate);
-  for (let i = 0; i < n; i++) {
-    let l = (buses.dryL[i] as number) * DRY, r = (buses.dryR[i] as number) * DRY;
-    if (wet) {
-      l += (wet.wetL[i] as number) * WET;
-      r += (wet.wetR[i] as number) * WET;
+  for (let g0 = 0; g0 < n; g0 += GRAIN) {
+    const g1 = Math.min(n, g0 + GRAIN);
+    for (let i = g0; i < g1; i++) {
+      let l = (buses.dryL[i] as number) * DRY, r = (buses.dryR[i] as number) * DRY;
+      if (wet) {
+        l += (wet.wetL[i] as number) * WET;
+        r += (wet.wetR[i] as number) * WET;
+      }
+      const fade = i < fadeFrom ? 1 : 0.5 + 0.5 * Math.cos((Math.PI * (i - fadeFrom)) / (n - 1 - fadeFrom));
+      left[i] = knee(l * gain * fade);
+      right[i] = knee(r * gain * fade);
     }
-    const fade = i < fadeFrom ? 1 : 0.5 + 0.5 * Math.cos((Math.PI * (i - fadeFrom)) / (n - 1 - fadeFrom));
-    left[i] = knee(l * gain * fade);
-    right[i] = knee(r * gain * fade);
+    yield g1 - g0;
   }
   left[n - 1] = 0;
   right[n - 1] = 0;

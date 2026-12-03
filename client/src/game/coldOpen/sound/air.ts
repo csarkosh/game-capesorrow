@@ -6,7 +6,7 @@
  * second long (`AIR_LENGTH`, the finish's whole course: the scene cuts it with the roar), the same in both ears, gone to exact silence over
  * its last `END` seconds. The same samples every time for a seed.
  */
-import { bandNoise, fadeTail, finish, lowPass, mixSeed, seeded, tick, type Stereo } from "./dsp.js";
+import { GRAIN, bandNoiseWork, fadeTail, finishWork, lowPass, mixSeed, seeded, tick, whole, type Stereo, type Work } from "./dsp.js";
 
 /** Its length (s). */
 export const AIR_LENGTH = 1;
@@ -16,27 +16,38 @@ const ROUGH_FLOOR = 0.55, ROUGH_DEPTH = 0.45, FLUTTER_POINTS = 40, FLUTTER_LOW =
 /** The fade to exact silence (s), and the whole, of full scale. */
 const END = 0.005, GAIN = 0.17;
 const AIR_SEED = 0xa125_3e7f;
+/** A grain of the gate and the flutter, samples. */
+const GATE_GRAIN = GRAIN / 4;
 
 /** The air at a rate: `AIR_LENGTH` long, rough and fluttering, ending in exact silence. */
 export function renderAir(rate: number, seed = 0): Stereo {
+  return whole(airWork(rate, seed));
+}
+
+/** The air as work, a grain at a time (a sample of its gate counts as four). */
+export function* airWork(rate: number, seed = 0): Work<Stereo> {
   const n = Math.round(AIR_LENGTH * rate);
   const rand = seeded(mixSeed(AIR_SEED, seed));
   const step = rand() * 2 * Math.PI;
   const flutter = Array.from({ length: FLUTTER_POINTS }, () => rand());
-  const noise = bandNoise(rand, n, AIR_FROM, AIR_TO, rate);
+  const noise = yield* bandNoiseWork(rand, n, AIR_FROM, AIR_TO, rate);
   const top = [lowPass(AIR_TO, Math.SQRT1_2, rate), lowPass(AIR_TO, Math.SQRT1_2, rate)];
   const out = new Float64Array(n);
-  for (let i = 0; i < n; i++) {
-    const t = i / rate;
-    const w = 2 * Math.PI * ROUGH_HZ * t;
-    const gate = ROUGH_FLOOR + ROUGH_DEPTH * Math.sign(Math.sin(w + step)) * Math.sqrt(Math.abs(Math.sin(w)));
-    const u = (t / AIR_LENGTH) * (FLUTTER_POINTS - 1);
-    const k = Math.min(FLUTTER_POINTS - 2, Math.floor(u));
-    const f = (flutter[k] as number) + ((flutter[k + 1] as number) - (flutter[k] as number)) * (u - k);
-    let v = (noise[i] as number) * gate * (FLUTTER_LOW + (1 - FLUTTER_LOW) * f);
-    for (const lp of top) v = tick(lp, v);
-    out[i] = v;
+  for (let g0 = 0; g0 < n; g0 += GATE_GRAIN) {
+    const g1 = Math.min(n, g0 + GATE_GRAIN);
+    for (let i = g0; i < g1; i++) {
+      const t = i / rate;
+      const w = 2 * Math.PI * ROUGH_HZ * t;
+      const gate = ROUGH_FLOOR + ROUGH_DEPTH * Math.sign(Math.sin(w + step)) * Math.sqrt(Math.abs(Math.sin(w)));
+      const u = (t / AIR_LENGTH) * (FLUTTER_POINTS - 1);
+      const k = Math.min(FLUTTER_POINTS - 2, Math.floor(u));
+      const f = (flutter[k] as number) + ((flutter[k + 1] as number) - (flutter[k] as number)) * (u - k);
+      let v = (noise[i] as number) * gate * (FLUTTER_LOW + (1 - FLUTTER_LOW) * f);
+      for (const lp of top) v = tick(lp, v);
+      out[i] = v;
+    }
+    yield ((g1 - g0) * GRAIN) / GATE_GRAIN;
   }
   fadeTail(out, Math.round(END * rate));
-  return finish(out, out.slice(), GAIN, rate);
+  return yield* finishWork(out, out.slice(), GAIN, rate);
 }

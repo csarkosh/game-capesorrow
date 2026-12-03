@@ -5,7 +5,7 @@
  * rate), the same in both ears (it is struck in the middle), ending in exact silence. It sounds with the hit, through the finish's shaper.
  * The same samples every time for a seed.
  */
-import { bandNoise, fadeTail, finish, lowPass, mixSeed, seeded, tick, type Stereo } from "./dsp.js";
+import { GRAIN, bandNoiseWork, fadeTail, finishWork, lowPass, mixSeed, seeded, tick, whole, type Stereo, type Work } from "./dsp.js";
 
 /** Its length (s). */
 export const CRACK_LENGTH = 0.045;
@@ -18,17 +18,26 @@ const CRACK_SEED = 0xc2ac_0b17;
 
 /** The crack at a rate: `CRACK_LENGTH` long, at full on its first sample, ending in exact silence. */
 export function renderCrack(rate: number, seed = 0): Stereo {
+  return whole(crackWork(rate, seed));
+}
+
+/** The crack as work, a grain at a time. */
+export function* crackWork(rate: number, seed = 0): Work<Stereo> {
   const n = Math.round(CRACK_LENGTH * rate);
-  const noise = bandNoise(seeded(mixSeed(CRACK_SEED, seed)), n, BURST_FROM, BURST_TO, rate);
+  const noise = yield* bandNoiseWork(seeded(mixSeed(CRACK_SEED, seed)), n, BURST_FROM, BURST_TO, rate);
   const click = Math.round(CLICK * rate);
   const top = [lowPass(BURST_TO, Math.SQRT1_2, rate), lowPass(BURST_TO, Math.SQRT1_2, rate)];
   const left = new Float64Array(n);
-  for (let i = 0; i < n; i++) {
-    const c = i < click ? 0.5 + 0.5 * Math.cos((Math.PI * i) / click) : 0;
-    let v = c + BURST_LEVEL * (noise[i] as number) * Math.exp(-i / (BURST_DECAY * rate));
-    for (const f of top) v = tick(f, v);
-    left[i] = v;
+  for (let g0 = 0; g0 < n; g0 += GRAIN) {
+    const g1 = Math.min(n, g0 + GRAIN);
+    for (let i = g0; i < g1; i++) {
+      const c = i < click ? 0.5 + 0.5 * Math.cos((Math.PI * i) / click) : 0;
+      let v = c + BURST_LEVEL * (noise[i] as number) * Math.exp(-i / (BURST_DECAY * rate));
+      for (const f of top) v = tick(f, v);
+      left[i] = v;
+    }
+    yield g1 - g0;
   }
   fadeTail(left, Math.round(END * rate));
-  return finish(left, left.slice(), GAIN, rate);
+  return yield* finishWork(left, left.slice(), GAIN, rate);
 }

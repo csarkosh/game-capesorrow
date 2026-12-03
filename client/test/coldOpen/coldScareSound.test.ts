@@ -49,7 +49,8 @@ function rig(o: { calm?: boolean; prepare?: boolean } = {}) {
   const s = coldSound();
   s.side.unlocked(bus.host);
   s.api.coldStart();
-  if (o.prepare !== false) for (const job of COLD_JOBS) s.api.coldPrepare(job);
+  // Each job rendered whole, as the scene's render queue does a slice a frame.
+  if (o.prepare !== false) for (const job of COLD_JOBS) while (s.api.coldPrepare(job) === "again");
   const api = s.api;
   /** The scare's clock: seconds played. */
   let t = 0;

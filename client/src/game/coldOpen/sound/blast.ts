@@ -23,7 +23,7 @@
  *
  * The same samples every time for a seed.
  */
-import { fadeTail, finish, lowPass, mixSeed, seeded, tick, type Biquad, type Stereo } from "./dsp.js";
+import { GRAIN, fadeTail, finishWork, lowPass, mixSeed, seeded, tick, whole, type Biquad, type Stereo, type Work } from "./dsp.js";
 
 /** The join, the held stretch (the patterned stretch's 27 frames) and the fade (the black's 1.6 s), seconds; and the whole. */
 export const BLAST_JOIN = 0.008, BLAST_HELD = 0.9, BLAST_FADE = 1.6;
@@ -67,6 +67,8 @@ const RETUNE = 32;
 export const DRIVE = 0.5;
 const GAIN = 0.3;
 const BLAST_SEED = 0xb1a5_7e1d;
+/** Grains: the fall's `STEP`s of samples, the closing's samples, and the body's frequencies drawn. */
+const FALL_STEPS = GRAIN / 8 / STEP, CLOSE_GRAIN = GRAIN / 4, BIN_GRAIN = GRAIN / 8;
 
 /** The fade's level at `u` (0 to 1) through it: about `FADE_DB` down by its end, and nothing at it. */
 export function fadeLevel(u: number): number {
@@ -98,18 +100,28 @@ export function closeHz(u: number): number {
 
 /** The blast at a rate: `BLAST_LENGTH` long, in over its join, held, faded and closed, ending in exact silence. */
 export function renderBlast(rate: number, seed = 0): Stereo {
+  return whole(blastWork(rate, seed));
+}
+
+/** The blast as work, a grain at a time (a sample of the fall's fifteen copies counts as eight, of the closing filters as four). */
+export function* blastWork(rate: number, seed = 0): Work<Stereo> {
   const n = Math.round(BLAST_LENGTH * rate);
   const left = new Float64Array(n), right = new Float64Array(n);
+  yield GRAIN;
   // The body: noise with the bands' spectrum, made as the sum of windowed frames of it, each with its own random phases; the right ear's
   // phases each a draw off the left's, so the two ears are alike but not the same.
-  bodyInto(left, right, rate, seeded(mixSeed(BLAST_SEED ^ 0x5a, seed)));
+  yield* bodyInto(left, right, rate, seeded(mixSeed(BLAST_SEED ^ 0x5a, seed)));
   let bodyPower = 0;
-  for (let i = 0; i < n; i++) {
-    const w = Math.sin(2 * Math.PI * ROUGH_HZ * (i / rate));
-    const gate = ROUGH_FLOOR + ROUGH_DEPTH * Math.sign(w) * Math.sqrt(Math.abs(w));
-    left[i] = (left[i] as number) * gate;
-    right[i] = (right[i] as number) * gate;
-    bodyPower += ((left[i] as number) ** 2 + (right[i] as number) ** 2) / 2;
+  for (let g0 = 0; g0 < n; g0 += GRAIN) {
+    const g1 = Math.min(n, g0 + GRAIN);
+    for (let i = g0; i < g1; i++) {
+      const w = Math.sin(2 * Math.PI * ROUGH_HZ * (i / rate));
+      const gate = ROUGH_FLOOR + ROUGH_DEPTH * Math.sign(w) * Math.sqrt(Math.abs(w));
+      left[i] = (left[i] as number) * gate;
+      right[i] = (right[i] as number) * gate;
+      bodyPower += ((left[i] as number) ** 2 + (right[i] as number) ** 2) / 2;
+    }
+    yield g1 - g0;
   }
   const bodyRms = Math.sqrt(bodyPower / n);
   // The fall: every copy of every tone, at its place in its fall.
@@ -145,56 +157,86 @@ export function renderBlast(rate: number, seed = 0): Stereo {
       fall[i] = y;
       fallPower += y * y;
     }
+    if ((i0 / STEP) % FALL_STEPS === FALL_STEPS - 1) yield GRAIN;
   }
   const fallK = (bodyRms * Math.pow(10, FALL_DB / 20)) / Math.sqrt(fallPower / n || 1);
   const bodyK = Math.pow(10, BODY_DB / 20);
   const late = Math.round(LATE * rate);
-  for (let i = 0; i < n; i++) {
-    left[i] = (left[i] as number) * bodyK + (fall[i] as number) * fallK;
-    right[i] = (right[i] as number) * bodyK + (i >= late ? (fall[i - late] as number) : 0) * fallK;
+  for (let g0 = 0; g0 < n; g0 += GRAIN) {
+    const g1 = Math.min(n, g0 + GRAIN);
+    for (let i = g0; i < g1; i++) {
+      left[i] = (left[i] as number) * bodyK + (fall[i] as number) * fallK;
+      right[i] = (right[i] as number) * bodyK + (i >= late ? (fall[i - late] as number) : 0) * fallK;
+    }
+    yield g1 - g0;
   }
   // The motion: the comb sweeping (a delay read between its samples), then the ears beating against each other, quickening.
   const out: Float64Array[] = [new Float64Array(n), new Float64Array(n)];
+  yield GRAIN;
   let beat = 0;
-  for (let i = 0; i < n; i++) {
-    const t = i / rate;
-    const d = (COMB_FROM + (COMB_TO - COMB_FROM) * (0.5 + 0.5 * Math.sin(2 * Math.PI * COMB_HZ * t))) * rate;
-    const at = i - d, k = Math.floor(at), f = at - k;
-    beat += (2 * Math.PI * (BEAT_FROM + (BEAT_TO - BEAT_FROM) * Math.min(1, t / BEAT_RISE))) / rate;
-    const swing = BEAT_DEPTH * Math.sin(beat);
-    for (let e = 0; e < 2; e++) {
-      const ch = e === 0 ? left : right;
-      const wet = k >= 0 ? (ch[k] as number) * (1 - f) + (k + 1 < n ? (ch[k + 1] as number) : 0) * f : 0;
-      (out[e] as Float64Array)[i] = (((ch[i] as number) + COMB_WET * wet) / (1 + COMB_WET)) * (1 + (e === 0 ? swing : -swing));
+  for (let g0 = 0; g0 < n; g0 += GRAIN) {
+    const g1 = Math.min(n, g0 + GRAIN);
+    for (let i = g0; i < g1; i++) {
+      const t = i / rate;
+      const d = (COMB_FROM + (COMB_TO - COMB_FROM) * (0.5 + 0.5 * Math.sin(2 * Math.PI * COMB_HZ * t))) * rate;
+      const at = i - d, k = Math.floor(at), f = at - k;
+      beat += (2 * Math.PI * (BEAT_FROM + (BEAT_TO - BEAT_FROM) * Math.min(1, t / BEAT_RISE))) / rate;
+      const swing = BEAT_DEPTH * Math.sin(beat);
+      for (let e = 0; e < 2; e++) {
+        const ch = e === 0 ? left : right;
+        const wet = k >= 0 ? (ch[k] as number) * (1 - f) + (k + 1 < n ? (ch[k + 1] as number) : 0) * f : 0;
+        (out[e] as Float64Array)[i] = (((ch[i] as number) + COMB_WET * wet) / (1 + COMB_WET)) * (1 + (e === 0 ? swing : -swing));
+      }
     }
+    yield g1 - g0;
   }
   // Through a gentle soft clip at its own level (its RMS brought to one first): its loudest peaks rounded, the rest left to the shaper.
   let power = 0;
-  for (const ch of out) for (let i = 0; i < n; i++) power += (ch[i] as number) ** 2;
+  for (const ch of out) {
+    for (let g0 = 0; g0 < n; g0 += GRAIN) {
+      const g1 = Math.min(n, g0 + GRAIN);
+      for (let i = g0; i < g1; i++) {
+        power += (ch[i] as number) ** 2;
+      }
+      yield g1 - g0;
+    }
+  }
   const unit = 1 / Math.sqrt(power / (2 * n) || 1);
-  for (const ch of out) for (let i = 0; i < n; i++) ch[i] = Math.tanh(DRIVE * unit * (ch[i] as number)) / DRIVE;
+  for (const ch of out) {
+    for (let g0 = 0; g0 < n; g0 += GRAIN) {
+      const g1 = Math.min(n, g0 + GRAIN);
+      for (let i = g0; i < g1; i++) {
+        ch[i] = Math.tanh(DRIVE * unit * (ch[i] as number)) / DRIVE;
+      }
+      yield g1 - g0;
+    }
+  }
   // Its shape: in over the join, held, then faded and closed from the top.
   const join = Math.round(BLAST_JOIN * rate), fades = Math.round(BLAST_FADES_AT * rate), fadeN = n - fades;
   const close = out.map(() => CLOSE_Q.map((q) => lowPass(CLOSE_FROM, q, rate)));
-  for (let i = 0; i < n; i++) {
-    let level = 1;
-    if (i < join) level = 0.5 - 0.5 * Math.cos((Math.PI * i) / join);
-    else if (i >= fades) {
-      const u = (i - fades) / fadeN;
-      level = fadeLevel(u);
-      if ((i - fades) % RETUNE === 0) {
-        const hz = closeHz(u);
-        for (const chain of close) chain.forEach((bq, k) => retune(bq, hz, CLOSE_Q[k] as number, rate));
+  for (let g0 = 0; g0 < n; g0 += CLOSE_GRAIN) {
+    const g1 = Math.min(n, g0 + CLOSE_GRAIN);
+    for (let i = g0; i < g1; i++) {
+      let level = 1;
+      if (i < join) level = 0.5 - 0.5 * Math.cos((Math.PI * i) / join);
+      else if (i >= fades) {
+        const u = (i - fades) / fadeN;
+        level = fadeLevel(u);
+        if ((i - fades) % RETUNE === 0) {
+          const hz = closeHz(u);
+          for (const chain of close) chain.forEach((bq, k) => retune(bq, hz, CLOSE_Q[k] as number, rate));
+        }
+      }
+      for (let e = 0; e < 2; e++) {
+        let v = (out[e] as Float64Array)[i] as number;
+        if (i >= fades) for (const bq of close[e] as Biquad[]) v = tick(bq, v);
+        (out[e] as Float64Array)[i] = v * level;
       }
     }
-    for (let e = 0; e < 2; e++) {
-      let v = (out[e] as Float64Array)[i] as number;
-      if (i >= fades) for (const bq of close[e] as Biquad[]) v = tick(bq, v);
-      (out[e] as Float64Array)[i] = v * level;
-    }
+    yield ((g1 - g0) * GRAIN) / CLOSE_GRAIN;
   }
   for (const ch of out) fadeTail(ch, Math.round(0.005 * rate));
-  return finish(out[0] as Float64Array, out[1] as Float64Array, GAIN, rate);
+  return yield* finishWork(out[0] as Float64Array, out[1] as Float64Array, GAIN, rate);
 }
 
 /** The body's level (a gain) at `hz`: each band's power over its width at its middle (in pitch), straight in dB between, gone under 20 Hz and over 16 kHz. */
@@ -218,8 +260,9 @@ export function bodyLevel(hz: number): number {
 }
 
 /** An in-place radix-2 FFT (`inverse`: unscaled), of a power-of-two length. */
-function fft(re: Float64Array, im: Float64Array, inverse: boolean): void {
+function* fft(re: Float64Array, im: Float64Array, inverse: boolean): Work<void> {
   const n = re.length;
+  let done = 0;
   for (let i = 1, j = 0; i < n; i++) {
     let bit = n >> 1;
     for (; j & bit; bit >>= 1) j ^= bit;
@@ -232,6 +275,7 @@ function fft(re: Float64Array, im: Float64Array, inverse: boolean): void {
       im[j] = m;
     }
   }
+  yield GRAIN;
   for (let len = 2; len <= n; len <<= 1) {
     const w = ((inverse ? 2 : -2) * Math.PI) / len, wr = Math.cos(w), wi = Math.sin(w);
     for (let i = 0; i < n; i += len) {
@@ -247,19 +291,31 @@ function fft(re: Float64Array, im: Float64Array, inverse: boolean): void {
         ci = cr * wi + ci * wr;
         cr = t;
       }
+      // Its butterflies a grain at a time, eight counting as a sample.
+      done += len / 2;
+      if (done >= 8 * GRAIN) {
+        yield done / 8;
+        done = 0;
+      }
     }
   }
+  if (done > 0) yield done / 8;
 }
 
 /** The body into `left` and `right` (added): frames of random phase at the bands' levels, overlapped and added under a Hann window. */
-function bodyInto(left: Float64Array, right: Float64Array, rate: number, rand: () => number): void {
+function* bodyInto(left: Float64Array, right: Float64Array, rate: number, rand: () => number): Work<void> {
   let size = 1;
   while (size < (FRAME_AT_48K * rate) / 48_000) size *= 2;
   const hop = size / 4, n = left.length;
   const mag = new Float64Array(size / 2 + 1);
-  for (let k = 1; k < size / 2; k++) mag[k] = bodyLevel((k * rate) / size);
+  for (let g0 = 1; g0 < size / 2; g0 += BIN_GRAIN) {
+    const g1 = Math.min(size / 2, g0 + BIN_GRAIN);
+    for (let k = g0; k < g1; k++) mag[k] = bodyLevel((k * rate) / size);
+    yield ((g1 - g0) * GRAIN) / BIN_GRAIN;
+  }
   const window = new Float64Array(size);
   for (let i = 0; i < size; i++) window[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / size);
+  yield GRAIN;
   const re = [new Float64Array(size), new Float64Array(size)], im = [new Float64Array(size), new Float64Array(size)];
   const [reL, reR] = re as [Float64Array, Float64Array], [imL, imR] = im as [Float64Array, Float64Array];
   const normal = (): number => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
@@ -268,26 +324,34 @@ function bodyInto(left: Float64Array, right: Float64Array, rate: number, rand: (
       (re[e] as Float64Array).fill(0);
       (im[e] as Float64Array).fill(0);
     }
-    for (let k = 1; k < size / 2; k++) {
-      const m = mag[k] as number;
-      if (m === 0) continue;
-      const p = 2 * Math.PI * rand(), q = p + SPREAD * normal();
-      const lr = m * Math.cos(p), li = m * Math.sin(p), rr = m * Math.cos(q), ri = m * Math.sin(q);
-      reL[k] = lr;
-      imL[k] = li;
-      reL[size - k] = lr;
-      imL[size - k] = -li;
-      reR[k] = rr;
-      imR[k] = ri;
-      reR[size - k] = rr;
-      imR[size - k] = -ri;
+    for (let g0 = 1; g0 < size / 2; g0 += BIN_GRAIN) {
+      const g1 = Math.min(size / 2, g0 + BIN_GRAIN);
+      for (let k = g0; k < g1; k++) {
+        const m = mag[k] as number;
+        if (m === 0) continue;
+        const p = 2 * Math.PI * rand(), q = p + SPREAD * normal();
+        const lr = m * Math.cos(p), li = m * Math.sin(p), rr = m * Math.cos(q), ri = m * Math.sin(q);
+        reL[k] = lr;
+        imL[k] = li;
+        reL[size - k] = lr;
+        imL[size - k] = -li;
+        reR[k] = rr;
+        imR[k] = ri;
+        reR[size - k] = rr;
+        imR[size - k] = -ri;
+      }
+      yield ((g1 - g0) * GRAIN) / BIN_GRAIN;
     }
     for (let e = 0; e < 2; e++) {
-      fft(re[e] as Float64Array, im[e] as Float64Array, true);
+      yield* fft(re[e] as Float64Array, im[e] as Float64Array, true);
       const ch = e === 0 ? left : right, r = re[e] as Float64Array;
-      for (let i = 0; i < size; i++) {
-        const j = at + i;
-        if (j >= 0 && j < n) ch[j] = (ch[j] as number) + (r[i] as number) * (window[i] as number);
+      for (let g0 = 0; g0 < size; g0 += GRAIN) {
+        const g1 = Math.min(size, g0 + GRAIN);
+        for (let i = g0; i < g1; i++) {
+          const j = at + i;
+          if (j >= 0 && j < n) ch[j] = (ch[j] as number) + (r[i] as number) * (window[i] as number);
+        }
+        yield g1 - g0;
       }
     }
   }

@@ -31,7 +31,8 @@
 import { DEFAULT_VOLUME } from "@csarkosh/engine/game/ambientAudio";
 import { resumeOnGesture } from "./coldSound.js";
 import type { Stereo } from "./sound/dsp.js";
-import { createStrings } from "./sound/strings.js";
+import { slices } from "./renderSlices.js";
+import { stringsWork } from "./sound/strings.js";
 import { CARD_MS } from "./titleCard.js";
 
 export type ColdPageAudio = {
@@ -67,13 +68,13 @@ export type ColdPageAudioDeps = {
   /** Calls `fn` every `ms`; returns what stops it. */
   every?: (ms: number, fn: () => void) => () => void;
   createCtx?: () => AudioContext;
-  /** The card's music at a rate, to be rendered in slices: the strings. */
+  /** The card's music at a rate, to be rendered in slices: the strings, a slice a step (`renderSlices.ts`). */
   render?: (rate: number) => CardRender;
 };
 
 export function createColdPageAudio(deps: ColdPageAudioDeps): ColdPageAudio {
   const createCtx = deps.createCtx ?? (() => new AudioContext());
-  const render = deps.render ?? ((rate: number) => createStrings(rate));
+  const render = deps.render ?? ((rate: number) => slices(stringsWork(rate)));
   let ctx: AudioContext | null = null;
   let out: GainNode | null = null;
   let music: AudioBuffer | null = null;

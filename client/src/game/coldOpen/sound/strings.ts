@@ -17,11 +17,12 @@
  *   milliseconds are at it: it slams, with no fade in. `STRINGS_LENGTH` long (the card's 6.3 s and the half second it is scaled to
  *   silence over on the page's own clock: `coldPageAudio.ts`), ending in exact silence.
  *
- * It is long and dear (about 0.5 s of arithmetic at 48 kHz), so it is rendered in slices (`createStrings`, `step`): each slice runs a set
- * number of samples of the phase it is in (the voices; the body and room on the slam; on what is left; the level), so a frame of the walk
- * pays a few milliseconds at most for it while it renders. The same samples every time for a seed, however it is sliced.
+ * It is long and dear (about 0.5 s of arithmetic at 48 kHz), so it is work (`stringsWork`) a grain at a time: each grain runs a set
+ * number of samples of the phase it is in (the voices; the body and room on the slam; on what is left; the level), and the page renders
+ * it a slice a frame (`../coldPageAudio.ts`, `../renderSlices.ts`), so a frame of the walk pays a few milliseconds at most for it while it
+ * renders; `createStrings` runs it a grain a step. The same samples every time for a seed, however it is sliced.
  */
-import { clamp, highPass, lowPass, mixSeed, seeded, tick, type Biquad, type Stereo } from "./dsp.js";
+import { GRAIN, clamp, highPass, lowPass, mixSeed, seeded, tick, whole, type Biquad, type Stereo, type Work } from "./dsp.js";
 
 /** Its length (s): the card's 6.3 s and the half second after its cut. */
 export const STRINGS_LENGTH = 6.8;
@@ -48,10 +49,11 @@ const ROOM_SLAM = 0.3, ROOM_AFTER = 0.5, ROOM_T60 = 2.4, ROOM_FROM = 200, ROOM_T
 const BLOCK = 16;
 /** Each part's channels and their rooms (by index into the dry and wet channels: the slam's, then what is left's). */
 const SLAM_PAIRS = [[0, 0], [1, 1]] as const, AFTER_PAIRS = [[2, 2], [3, 3]] as const;
-/** Samples a slice of the voices, and of the room and the level (cheaper a sample). */
-export const VOICE_SLICE = 1024, ROOM_SLICE = 8192;
-/** The first slice of the voices (samples), each next twice it, up to `VOICE_SLICE`. */
-const FIRST_SLICE = 64;
+/**
+ * Samples a grain of the voices (a `BLOCK`: a sample of the strings and the struck strings counts as sixteen), and of the rooms and the
+ * level (a sample counts as four).
+ */
+export const VOICE_SLICE = BLOCK, ROOM_SLICE = GRAIN / 4;
 const STRINGS_SEED = 0x57a1_9c4d;
 
 /** A slow random drift (semitones): `depth` times a random walk drawn `rate` times a second over the length, joined by straight lines. */
@@ -146,15 +148,37 @@ function roomTick(r: Room, x: number): number {
 }
 
 export type StringsRender = {
-  /** Runs one slice; true once the whole is rendered. */
+  /** Runs one grain; true once the whole is rendered. */
   step(): boolean;
   readonly done: boolean;
   /** The render, once done. */
   result(): Stereo;
 };
 
-/** The card's music at a rate, to be rendered a slice at a time. */
+/** The card's music at a rate, to be rendered a grain a step. */
 export function createStrings(rate: number, seed = 0): StringsRender {
+  const work = stringsWork(rate, seed);
+  let out: Stereo | null = null;
+  return {
+    step() {
+      if (out === null) {
+        const next = work.next();
+        if (next.done === true) out = next.value;
+      }
+      return out !== null;
+    },
+    get done() {
+      return out !== null;
+    },
+    result() {
+      if (out === null) throw new Error("the strings are not rendered yet");
+      return out;
+    },
+  };
+}
+
+/** The card's music at a rate, as work: the voices, the two rooms, then the three passes of the level, each a grain at a time. */
+export function* stringsWork(rate: number, seed = 0): Work<Stereo> {
   const n = Math.round(STRINGS_LENGTH * rate);
   const rand = seeded(mixSeed(STRINGS_SEED, seed));
   const voices: Voice[] = [];
@@ -186,10 +210,14 @@ export function createStrings(rate: number, seed = 0): StringsRender {
       ring.push({ re: Math.cos(p), im: Math.sin(p), cs: Math.cos(w), sn: Math.sin(w), level: level / Math.pow(k, 1.5) });
     }
   }
-  const slamL = new Float64Array(n), slamR = new Float64Array(n), afterL = new Float64Array(n), afterR = new Float64Array(n), ringOut = new Float64Array(n);
+  // Its arrays, each made in a grain of its own.
+  const channel = function* (): Work<Float64Array> {
+    const ch = new Float64Array(n);
+    yield GRAIN;
+    return ch;
+  };
+  const slamL = yield* channel(), slamR = yield* channel(), afterL = yield* channel(), afterR = yield* channel(), ringOut = yield* channel();
   const ln2 = Math.LN2 / 12;
-  let phase = 0, at = 0, slices = 0;
-  let out: Stereo | null = null;
 
   /** The voices, the strikes and the ring, from sample `from` to `to`. */
   const sources = (from: number, to: number): void => {
@@ -285,7 +313,7 @@ export function createStrings(rate: number, seed = 0): StringsRender {
   /** The body and the room, in place, on a pair of channels, from `from` to `to`, its return set by `share` of the dry once all is done. */
   const bodies = [0, 1, 2, 3].map(() => [peaking(BUMP_1[0], BUMP_1[1], BUMP_1[2], rate), peaking(BUMP_2[0], BUMP_2[1], BUMP_2[2], rate)]);
   const rooms = [0, 1, 2, 3].map((k) => roomOf(rate, k % 2));
-  const wets = [new Float64Array(n), new Float64Array(n), new Float64Array(n), new Float64Array(n)];
+  const wets = [yield* channel(), yield* channel(), yield* channel(), yield* channel()];
   const chans = [slamL, slamR, afterL, afterR];
   const roomPass = (pair: 0 | 1, from: number, to: number): void => {
     for (let e = 0; e < 2; e++) {
@@ -301,12 +329,15 @@ export function createStrings(rate: number, seed = 0): StringsRender {
   };
 
   /**
-   * The level and the ceiling, in slices: the ring added to what is left (a share of the airy tones' own level), then each part's dry and
-   * room summed over its stretch, then each part brought to its level with its room at its share, added, held under the ceiling, and
-   * ended in exact silence.
+   * The level and the ceiling, a grain at a time: the ring added to what is left (a share of the airy tones' own level), then each part's
+   * dry and room summed over its stretch, then each part brought to its level with its room at its share, added, held under the ceiling,
+   * and ended in exact silence.
    */
   const slamTo = Math.round(SLAM * rate), lastFrom = Math.round((STRINGS_LENGTH - 0.8) * rate);
-  const left = new Float32Array(n), right = new Float32Array(n);
+  const left = new Float32Array(n);
+  yield GRAIN;
+  const right = new Float32Array(n);
+  yield GRAIN;
   const ceiling = Math.pow(10, CEILING_DB / 20), tail = Math.round(0.005 * rate);
   const tops = [0, 1].map(() => [lowPass(TOP_HZ, Math.SQRT1_2, rate), lowPass(TOP_HZ, Math.SQRT1_2, rate)]);
   /** Sums of squares: the airy tones' and the ring's over the last stretch; each part's dry, room and their product over its stretch. */
@@ -371,47 +402,29 @@ export function createStrings(rate: number, seed = 0): StringsRender {
     }
   };
 
-  /** The phases after the voices and the rooms: each a pass over the samples in slices. */
-  const passes: ((from: number, to: number) => void)[] = [measureRing, addRing, write];
-  return {
-    step() {
-      if (out !== null) return true;
-      if (phase === 0) {
-        // The first slices smaller (the arithmetic is slow the first few times it runs, before the page's engine compiles it).
-        const to = Math.min(n, at + Math.min(VOICE_SLICE, FIRST_SLICE * 2 ** Math.min(slices++, 8)));
-        sources(at, to);
-        at = to;
-      } else if (phase === 1 || phase === 2) {
-        const to = Math.min(n, at + ROOM_SLICE);
-        roomPass(phase === 1 ? 0 : 1, at, to);
-        at = to;
-      } else {
-        const to = Math.min(n, at + ROOM_SLICE);
-        (passes[phase - 3] as (from: number, to: number) => void)(at, to);
-        at = to;
-      }
-      if (at >= n) {
-        if (phase === 3) ringK = (0.6 * Math.sqrt(airySq)) / (Math.sqrt(ringSq) || 1);
-        if (phase === 4) levels();
-        phase++;
-        at = 0;
-        if (phase === 6) out = { left, right, sampleRate: rate };
-      }
-      return out !== null;
-    },
-    get done() {
-      return out !== null;
-    },
-    result() {
-      if (out === null) throw new Error("the strings are not rendered yet");
-      return out;
-    },
-  };
+  for (let at = 0; at < n; at += VOICE_SLICE) {
+    sources(at, Math.min(n, at + VOICE_SLICE));
+    yield GRAIN;
+  }
+  for (const pair of [0, 1] as const) {
+    for (let at = 0; at < n; at += ROOM_SLICE) {
+      roomPass(pair, at, Math.min(n, at + ROOM_SLICE));
+      yield GRAIN;
+    }
+  }
+  /** The passes after the voices and the rooms, each over the samples a grain at a time; the ring's share after the first, the levels after the second. */
+  for (const pass of [measureRing, addRing, write]) {
+    for (let at = 0; at < n; at += ROOM_SLICE) {
+      pass(at, Math.min(n, at + ROOM_SLICE));
+      yield GRAIN;
+    }
+    if (pass === measureRing) ringK = (0.6 * Math.sqrt(airySq)) / (Math.sqrt(ringSq) || 1);
+    if (pass === addRing) levels();
+  }
+  return { left, right, sampleRate: rate };
 }
 
-/** The card's music at a rate, whole (as `createStrings` renders it, slice by slice). */
+/** The card's music at a rate, whole (its work run to its end at once: the same samples as in slices). */
 export function renderStrings(rate: number, seed = 0): Stereo {
-  const r = createStrings(rate, seed);
-  while (!r.step());
-  return r.result();
+  return whole(stringsWork(rate, seed));
 }

@@ -1,16 +1,21 @@
 /**
- * The one queue every buffer the scene plays is rendered from while the scene loads (`coldSide.ts` runs it, one job a frame from the
+ * The one queue every buffer the scene plays is rendered from while the scene loads (`coldSide.ts` runs it, a slice a frame from the
  * first frame): the scene's own sounds (`coldSound.ts`), the motif's variants (`motifSound.ts`) and the title card's music
  * (`coldPageAudio.ts`), each rendered once at its context's rate.
+ *
+ * **A slice a frame**: every job is work a grain at a time (`renderSlices.ts`), and each frame runs a slice of the job it is on, stopped
+ * before it would pass `SLICE_MS` (4 ms) by the page's clock or `SLICE_SAMPLES`; the queue stays on a job until it says it is done, and a
+ * beat whose sound is not yet whole is skipped, as one not rendered is. A job takes from a few frames (a creak) to some hundreds (a motif's
+ * variant, on a slow machine), so the queue's last jobs may come whole only after their beats on a slow machine, and those beats are then
+ * silent.
  *
  * **The order** is what the scene needs first, first, and the cheap before the dear where they are needed together: the street's echo, the
  * steps at both weights, the settled breath and the gutter (all heard from the first step), the omen's creak and the omen's phrase (0:15),
  * the frightened breath, the first appearance's creak and phrase (0:25), then each later appearance's creak before its phrase, the scare's
  * tear, crackle and swell (heard from the lull), the hit and the scare's roar and its finish's sounds and the blast held after it, the
- * catch's chord, and last the card's music, which is not needed until the scene's end, about two minutes in: it is rendered a slice a
- * frame (a few milliseconds of a frame, its first slices smaller), the queue staying on it until it is done. The
- * scene's own sounds are some tens of milliseconds each (the creaks, the breaths, the swell's four-second drone and the roar the
- * dearest); a motif's variant is some hundreds (12 to 17 s of stereo through a long reverb).
+ * catch's chord, and last the card's music, which is not needed until the scene's end, about two minutes in. On a laptop the scene's
+ * own sounds are some tens of milliseconds of arithmetic each (the gutter and the blast the dearest), a motif's variant some hundreds (12
+ * to 17 s of stereo through a long reverb); on a slow machine ten times that.
  *
  * A job runs only once the bus is unlocked; one with nothing to do (done, or a sound the bus does not wear) costs no frame. One that throws is dropped:
  * its sound is then silent, and the rest go on.

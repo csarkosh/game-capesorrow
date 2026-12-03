@@ -4,7 +4,7 @@
  * line to exact silence at its end. The noise is drawn on a fixed grid (`gridNoise`), so it is the same sound at any rate; each ear its own
  * stream, so it is a little wide. The same samples every time for a seed.
  */
-import { finish, gridNoise, lowPass, mixSeed, seeded, tick, type Stereo } from "./dsp.js";
+import { GRAIN, finishWork, gridNoise, lowPass, mixSeed, seeded, tick, whole, type Stereo, type Work } from "./dsp.js";
 
 /** Its length (s) and its low-pass's corner (Hz). */
 export const TEAR_LENGTH = 0.045, TEAR_HZ = 1400;
@@ -12,9 +12,16 @@ export const TEAR_LENGTH = 0.045, TEAR_HZ = 1400;
 /** The noise's grid (Hz), the low-pass's width (Q), and the whole of full scale. */
 const NOISE_GRID_HZ = 24_000, Q = 0.7, GAIN = 1.7;
 const TEAR_SEED = 0x7ea2_51c3;
+/** A grain of the tear, samples (each through four filters). */
+const NOISE_GRAIN = GRAIN / 4;
 
 /** The tear at a rate: `TEAR_LENGTH` long, loudest at its first sample, falling linearly to exact silence at its last. */
 export function renderTear(rate: number, seed = 0): Stereo {
+  return whole(tearWork(rate, seed));
+}
+
+/** The tear as work, a grain at a time (a sample through its four filters counts as four). */
+export function* tearWork(rate: number, seed = 0): Work<Stereo> {
   const n = Math.round(TEAR_LENGTH * rate);
   const left = new Float64Array(n), right = new Float64Array(n);
   const filters = [lowPass(TEAR_HZ, Q, rate), lowPass(TEAR_HZ, Q, rate), lowPass(TEAR_HZ, Q, rate), lowPass(TEAR_HZ, Q, rate)];
@@ -26,12 +33,16 @@ export function renderTear(rate: number, seed = 0): Stereo {
     tick(filters[1]!, tick(filters[0]!, noiseL()));
     tick(filters[3]!, tick(filters[2]!, noiseR()));
   }
-  for (let i = 0; i < n; i++) {
-    const line = 1 - i / (n - 1);
-    left[i] = tick(filters[1]!, tick(filters[0]!, noiseL())) * line;
-    right[i] = tick(filters[3]!, tick(filters[2]!, noiseR())) * line;
+  for (let g0 = 0; g0 < n; g0 += NOISE_GRAIN) {
+    const g1 = Math.min(n, g0 + NOISE_GRAIN);
+    for (let i = g0; i < g1; i++) {
+      const line = 1 - i / (n - 1);
+      left[i] = tick(filters[1]!, tick(filters[0]!, noiseL())) * line;
+      right[i] = tick(filters[3]!, tick(filters[2]!, noiseR())) * line;
+    }
+    yield ((g1 - g0) * GRAIN) / NOISE_GRAIN;
   }
   left[n - 1] = 0;
   right[n - 1] = 0;
-  return finish(left, right, GAIN, rate);
+  return yield* finishWork(left, right, GAIN, rate);
 }

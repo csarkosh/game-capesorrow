@@ -14,7 +14,7 @@
  *
  * Each ear its own grit, the body shared, so it is wide but centred. The same samples every time for a seed.
  */
-import { clamp, fadeTail, finish, gridNoise, highPass, lowPass, mixSeed, onePole, seeded, smoothNoise, tick, type Stereo } from "./dsp.js";
+import { GRAIN, clamp, fadeTail, finishWork, gridNoise, highPass, lowPass, mixSeed, onePole, seeded, smoothNoise, tick, whole, type Stereo, type Work } from "./dsp.js";
 
 /** Its length (s). */
 export const ROAR_LENGTH = 1;
@@ -40,9 +40,16 @@ const DRIVE = 3, TOP_HZ = 3500, ATTACK = 0.006, END = 0.005, GAIN = 0.2;
  */
 const LEVEL_HZ = 15;
 const ROAR_SEED = 0x70a2_c0de;
+/** A grain of the voice, samples. */
+const VOICE_GRAIN = GRAIN / 16;
 
 /** The roar at a rate: `ROAR_LENGTH` long, held flat after its jump, ending in exact silence. */
 export function renderRoar(rate: number, seed = 0): Stereo {
+  return whole(roarWork(rate, seed));
+}
+
+/** The roar as work, a grain at a time (a sample of its partials and its two ears' grit counts as sixteen). */
+export function* roarWork(rate: number, seed = 0): Work<Stereo> {
   const n = Math.round(ROAR_LENGTH * rate);
   const shared = seeded(mixSeed(ROAR_SEED ^ 0x5a, seed));
   const wander = smoothNoise(shared, WANDER_HZ, rate);
@@ -61,27 +68,31 @@ export function renderRoar(rate: number, seed = 0): Stereo {
     };
   });
   let growl = 0;
-  for (let i = 0; i < n; i++) {
-    const t = i / rate;
-    const pitch = ROOT_HZ * (1 + CONTOUR * Math.sin((Math.PI * t) / ROAR_LENGTH)) * (1 + WANDER * 0.5 * wander());
-    growl += (2 * Math.PI * GROWL_HZ * (1 + GROWL_SWAY * 0.5 * sway())) / rate;
-    const s = Math.sin(growl);
-    const pulse = GROWL_FLOOR + (1 - GROWL_FLOOR) * (s > 0 ? s * Math.sqrt(s) : 0);
-    let body = 0;
-    for (let p = 0; p < partials.length; p++) {
-      const part = partials[p] as (typeof partials)[number];
-      const f = Math.min(pitch * part.r * (1 + JITTER * 0.5 * (jitter[p] as () => number)()), 0.45 * rate);
-      const ph = (phases[p] as number) + (2 * Math.PI * f) / rate;
-      phases[p] = ph;
-      body += part.level * Math.sin(ph);
+  for (let g0 = 0; g0 < n; g0 += VOICE_GRAIN) {
+    const g1 = Math.min(n, g0 + VOICE_GRAIN);
+    for (let i = g0; i < g1; i++) {
+      const t = i / rate;
+      const pitch = ROOT_HZ * (1 + CONTOUR * Math.sin((Math.PI * t) / ROAR_LENGTH)) * (1 + WANDER * 0.5 * wander());
+      growl += (2 * Math.PI * GROWL_HZ * (1 + GROWL_SWAY * 0.5 * sway())) / rate;
+      const s = Math.sin(growl);
+      const pulse = GROWL_FLOOR + (1 - GROWL_FLOOR) * (s > 0 ? s * Math.sqrt(s) : 0);
+      let body = 0;
+      for (let p = 0; p < partials.length; p++) {
+        const part = partials[p] as (typeof partials)[number];
+        const f = Math.min(pitch * part.r * (1 + JITTER * 0.5 * (jitter[p] as () => number)()), 0.45 * rate);
+        const ph = (phases[p] as number) + (2 * Math.PI * f) / rate;
+        phases[p] = ph;
+        body += part.level * Math.sin(ph);
+      }
+      for (let e = 0; e < 2; e++) {
+        const ear = ears[e] as (typeof ears)[number];
+        let g = ear.noise();
+        for (const f of ear.grit) g = tick(f, g);
+        const x = (body / norm + GRIT_LEVEL * g) * pulse;
+        (out[e] as Float64Array)[i] = tick(ear.top, Math.tanh(DRIVE * x) / Math.tanh(DRIVE));
+      }
     }
-    for (let e = 0; e < 2; e++) {
-      const ear = ears[e] as (typeof ears)[number];
-      let g = ear.noise();
-      for (const f of ear.grit) g = tick(f, g);
-      const x = (body / norm + GRIT_LEVEL * g) * pulse;
-      (out[e] as Float64Array)[i] = tick(ear.top, Math.tanh(DRIVE * x) / Math.tanh(DRIVE));
-    }
+    yield ((g1 - g0) * GRAIN) / VOICE_GRAIN;
   }
   // Levelled to its shape: its own level (the power of both ears, followed forward and back at `LEVEL_HZ`) taken out, and the shape put
   // in, so the partials' beating does not sink it anywhere in the second; the growl, quicker, is left.
@@ -89,16 +100,30 @@ export function renderRoar(rate: number, seed = 0): Stereo {
   const level = new Float64Array(n);
   const a = onePole(LEVEL_HZ, rate);
   let z = 0;
-  for (let i = 0; i < n; i++) level[i] = z += a * (((left[i] as number) ** 2 + (right[i] as number) ** 2) / 2 - z);
+  for (let g0 = 0; g0 < n; g0 += GRAIN) {
+    const g1 = Math.min(n, g0 + GRAIN);
+    for (let i = g0; i < g1; i++) {
+      level[i] = z += a * (((left[i] as number) ** 2 + (right[i] as number) ** 2) / 2 - z);
+    }
+    yield g1 - g0;
+  }
   z = level[n - 1] as number;
-  for (let i = n - 1; i >= 0; i--) level[i] = z += a * ((level[i] as number) - z);
-  for (let i = 0; i < n; i++) {
-    const t = i / rate;
-    const shape = clamp(t / ATTACK, 0, 1);
-    const g = shape / Math.sqrt(Math.max(level[i] as number, 1e-6));
-    left[i] = (left[i] as number) * g;
-    right[i] = (right[i] as number) * g;
+  for (let g1 = n; g1 > 0; g1 -= GRAIN) {
+    const g0 = Math.max(0, g1 - GRAIN);
+    for (let i = g1 - 1; i >= g0; i--) level[i] = z += a * ((level[i] as number) - z);
+    yield g1 - g0;
+  }
+  for (let g0 = 0; g0 < n; g0 += GRAIN) {
+    const g1 = Math.min(n, g0 + GRAIN);
+    for (let i = g0; i < g1; i++) {
+      const t = i / rate;
+      const shape = clamp(t / ATTACK, 0, 1);
+      const g = shape / Math.sqrt(Math.max(level[i] as number, 1e-6));
+      left[i] = (left[i] as number) * g;
+      right[i] = (right[i] as number) * g;
+    }
+    yield g1 - g0;
   }
   for (const ch of out) fadeTail(ch, Math.round(END * rate));
-  return finish(out[0] as Float64Array, out[1] as Float64Array, GAIN, rate);
+  return yield* finishWork(out[0] as Float64Array, out[1] as Float64Array, GAIN, rate);
 }

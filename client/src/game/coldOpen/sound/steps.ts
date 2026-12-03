@@ -16,7 +16,7 @@
  * consecutive steps (`stepOrder`) are the same. The right foot lands a little heavier and lower than the left (`RIGHT_FOOT`), and each foot
  * is heard a little to its own side (`FOOT_PAN`).
  */
-import { bandPass, capHz, clamp, fadeTail, finish, highPass, lowNorm, lowPass, mixSeed, panGains, seeded, tick, type Stereo } from "./dsp.js";
+import { GRAIN, bandPass, capHz, clamp, fadeTail, finishWork, highPass, lowNorm, lowPass, mixSeed, panGains, seeded, tick, whole, type Stereo, type Work } from "./dsp.js";
 
 export type Foot = "left" | "right";
 export type Step = {
@@ -57,6 +57,8 @@ const RIGHT_FOOT = { thud: 0.94, level: 1.08, gap: 1.1 };
 const FOOT_PAN = 0.12, PAN_JITTER = 0.04;
 /** The fade to exact silence at the end, seconds. */
 const END_FADE = 0.012;
+/** A grain of a step, samples. */
+const STEP_GRAIN = GRAIN / 8;
 
 /** 0 at the walk's speed to 1 at a sprint's. */
 export function stepWeight(speed: number): number {
@@ -97,6 +99,11 @@ const lerp = (a: number, b: number, w: number): number => a + (b - a) * w;
 
 /** One step's samples at a rate. */
 export function renderStep(step: Step, rate: number): Stereo {
+  return whole(stepWork(step, rate));
+}
+
+/** A step as work, a grain at a time (a sample of the heel, the slap, the spit and the droplets counts as eight). */
+export function* stepWork(step: Step, rate: number): Work<Stereo> {
   const w = clamp(step.weight, 0, 1);
   const right = step.foot === "right";
   // The variant's own draws, always in this order, the same at every weight and on either foot.
@@ -135,39 +142,47 @@ export function renderStep(step: Step, rate: number): Stereo {
 
   const m = new Float64Array(n);
   let phase = 0;
-  for (let i = 0; i < n; i++) {
-    const t = i / rate;
-    // The heel: a dropping knock and the contact's dull noise.
-    const hz = thudHz * (THUD_DROP + (1 - THUD_DROP) * Math.exp(-t / THUD_DROP_S));
-    phase += (2 * Math.PI * hz) / rate;
-    const hEnv = (1 - Math.exp(-t / 0.0012)) * Math.exp(-t / thudDecay);
-    let x = thudLevel * hEnv * Math.sin(phase);
-    const noise = 2 * nr() - 1;
-    x += thudLevel * CONTACT_LEVEL * contactNorm * (1 - Math.exp(-t / 0.0008)) * Math.exp(-t / CONTACT_DECAY) * tick(contact, noise);
-    // The slap.
-    const sl = tick(slap, noise);
-    if (t >= gap) {
-      const ts = t - gap;
-      x += slapLevel * (1 - Math.exp(-ts / 0.0005)) * Math.exp(-ts / slapDecay) * sl;
+  for (let g0 = 0; g0 < n; g0 += STEP_GRAIN) {
+    const g1 = Math.min(n, g0 + STEP_GRAIN);
+    for (let i = g0; i < g1; i++) {
+      const t = i / rate;
+      // The heel: a dropping knock and the contact's dull noise.
+      const hz = thudHz * (THUD_DROP + (1 - THUD_DROP) * Math.exp(-t / THUD_DROP_S));
+      phase += (2 * Math.PI * hz) / rate;
+      const hEnv = (1 - Math.exp(-t / 0.0012)) * Math.exp(-t / thudDecay);
+      let x = thudLevel * hEnv * Math.sin(phase);
+      const noise = 2 * nr() - 1;
+      x += thudLevel * CONTACT_LEVEL * contactNorm * (1 - Math.exp(-t / 0.0008)) * Math.exp(-t / CONTACT_DECAY) * tick(contact, noise);
+      // The slap.
+      const sl = tick(slap, noise);
+      if (t >= gap) {
+        const ts = t - gap;
+        x += slapLevel * (1 - Math.exp(-ts / 0.0005)) * Math.exp(-ts / slapDecay) * sl;
+      }
+      // The spit: a bright hiss and its droplets.
+      const sp = tick(spitLp2, tick(spitLp1, tick(spitHp, noise))) * spitNorm;
+      if (t >= spitAt) {
+        const tw = t - spitAt;
+        x += spitLevel * (1 - Math.exp(-tw / 0.001)) * Math.exp(-tw / spitDecay) * sp;
+      }
+      for (let k = 0; k < drops; k++) {
+        const td = t - (dropAt[k] as number);
+        if (td >= 0 && td < 10 * DROP_DECAY) x += (dropAmp[k] as number) * Math.exp(-td / DROP_DECAY) * Math.sin((dropW[k] as number) * td * rate);
+      }
+      m[i] = x;
     }
-    // The spit: a bright hiss and its droplets.
-    const sp = tick(spitLp2, tick(spitLp1, tick(spitHp, noise))) * spitNorm;
-    if (t >= spitAt) {
-      const tw = t - spitAt;
-      x += spitLevel * (1 - Math.exp(-tw / 0.001)) * Math.exp(-tw / spitDecay) * sp;
-    }
-    for (let k = 0; k < drops; k++) {
-      const td = t - (dropAt[k] as number);
-      if (td >= 0 && td < 10 * DROP_DECAY) x += (dropAmp[k] as number) * Math.exp(-td / DROP_DECAY) * Math.sin((dropW[k] as number) * td * rate);
-    }
-    m[i] = x;
+    yield ((g1 - g0) * GRAIN) / STEP_GRAIN;
   }
   fadeTail(m, Math.round(END_FADE * rate));
   const [gl, gr] = panGains((right ? FOOT_PAN : -FOOT_PAN) + panVar);
   const l = new Float64Array(n), r = new Float64Array(n);
-  for (let i = 0; i < n; i++) {
-    l[i] = (m[i] as number) * gl * Math.SQRT2;
-    r[i] = (m[i] as number) * gr * Math.SQRT2;
+  for (let g0 = 0; g0 < n; g0 += GRAIN) {
+    const g1 = Math.min(n, g0 + GRAIN);
+    for (let i = g0; i < g1; i++) {
+      l[i] = (m[i] as number) * gl * Math.SQRT2;
+      r[i] = (m[i] as number) * gr * Math.SQRT2;
+    }
+    yield g1 - g0;
   }
-  return finish(l, r, 1, rate);
+  return yield* finishWork(l, r, 1, rate);
 }

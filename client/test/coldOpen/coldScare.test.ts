@@ -19,6 +19,7 @@ import type { WalkState, Walker } from "../../src/sim.js";
 import { TITLE_LOOK } from "../../src/titleLook.js";
 import { fakeDoc, fakeWin } from "../scare/fakeDom.js";
 import { coldSound } from "../../src/game/coldOpen/coldSound.js";
+import { useSliceClock } from "../../src/game/coldOpen/renderSlices.js";
 import { reaches } from "../car/fakeAudio.js";
 import { sceneHost, type SceneNode } from "./sceneAudio.js";
 
@@ -231,7 +232,11 @@ describe("the scene's sound with the finish", () => {
 });
 
 describe("the scene's sound: the tear and the duck", () => {
+  // A clock that stands still: a slice is then stopped by its samples alone, so the tear (a few thousand) is one slice however loaded the
+  // machine is.
+  afterEach(() => useSliceClock(null));
   function rig() {
+    useSliceClock({ now: () => 0, charge: () => undefined });
     const bus = sceneHost();
     const s = coldSound();
     s.side.unlocked(bus.host);

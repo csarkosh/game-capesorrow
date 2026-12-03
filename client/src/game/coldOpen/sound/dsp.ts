@@ -5,6 +5,12 @@
  *
  * Every frequency handed to a filter or an oscillator here is first held under `TOP_OF_RATE` of the sample rate (`capHz`), so a sound
  * is the same sound at 44.1 kHz and at 48 kHz and nothing is set near the top of either.
+ *
+ * **Work**: every render is also work a grain at a time (`Work`), so that the scene can render it a slice a frame
+ * (`../renderSlices.ts`, which times the slices): a grain is at most `GRAIN` samples of one of its loops (a loop whose sample is dear
+ * yields more often, and counts each of its samples as more than one), or one step that is not a loop (an array made), and each yield
+ * says how many samples the grain was. `whole` runs work to its end at once: a render's whole form is its work run so, the same samples
+ * however it is sliced. What runs over a whole render here (the band of noise, the loop's seam, the ceiling) is work too.
  */
 
 /** A rendered sound: stereo, at its rate. */
@@ -13,6 +19,20 @@ export type Stereo = {
   readonly right: Float32Array<ArrayBuffer>;
   readonly sampleRate: number;
 };
+
+/** A render as work: it yields the samples of each grain as it does it, and returns what it made. */
+export type Work<T> = Generator<number, T, void>;
+
+/** The most samples a grain is. */
+export const GRAIN = 256;
+
+/** Work run to its end now. */
+export function whole<T>(work: Work<T>): T {
+  for (;;) {
+    const next = work.next();
+    if (next.done === true) return next.value;
+  }
+}
 
 /** No sample is louder than this. */
 export const SOUND_PEAK = 0.98;
@@ -217,17 +237,29 @@ export function fadeTail(ch: Float64Array, samples: number): void {
  * its last, and the seam continues the sound in value and slope.
  */
 export function loopSeam(raw: Float64Array, length: number): Float64Array {
+  return whole(loopSeamWork(raw, length));
+}
+
+/** `loopSeam` as work, a grain at a time. */
+export function* loopSeamWork(raw: Float64Array, length: number): Work<Float64Array> {
   const out = raw.slice(0, length);
+  yield GRAIN;
   const cross = Math.min(raw.length - length, length);
-  for (let i = 0; i < cross; i++) {
-    const u = (0.5 * Math.PI * i) / cross;
-    out[i] = (raw[i] as number) * Math.sin(u) + (raw[length + i] as number) * Math.cos(u);
+  for (let g0 = 0; g0 < cross; g0 += GRAIN) {
+    const g1 = Math.min(cross, g0 + GRAIN);
+    for (let i = g0; i < g1; i++) {
+      const u = (0.5 * Math.PI * i) / cross;
+      out[i] = (raw[i] as number) * Math.sin(u) + (raw[length + i] as number) * Math.cos(u);
+    }
+    yield g1 - g0;
   }
   return out;
 }
 
 /** How many high-passes and low-passes a band of noise is bounded by, each side (a steep skirt: about 48 dB an octave). */
 const BAND_POLES = 4;
+/** A grain of the band's noise, samples (each through eight filters). */
+const BAND_GRAIN = GRAIN / 4;
 
 /**
  * Noise in a band, `n` samples: drawn a sample from `rand`, bounded by `BAND_POLES` high-passes at `lo` and as many low-passes at `hi` Hz
@@ -235,6 +267,11 @@ const BAND_POLES = 4;
  * its length, so a band's level is the same at any rate and any width.
  */
 export function bandNoise(rand: () => number, n: number, lo: number, hi: number, rate: number): Float64Array {
+  return whole(bandNoiseWork(rand, n, lo, hi, rate));
+}
+
+/** `bandNoise` as work, a grain at a time (a sample through its eight filters counts as four). */
+export function* bandNoiseWork(rand: () => number, n: number, lo: number, hi: number, rate: number): Work<Float64Array> {
   const chain = [
     ...Array.from({ length: BAND_POLES }, () => highPass(lo, Math.SQRT1_2, rate)),
     ...Array.from({ length: BAND_POLES }, () => lowPass(hi, Math.SQRT1_2, rate)),
@@ -245,23 +282,59 @@ export function bandNoise(rand: () => number, n: number, lo: number, hi: number,
     return v;
   };
   const lead = Math.round(0.01 * rate);
-  for (let i = 0; i < lead; i++) through();
+  for (let g0 = 0; g0 < lead; g0 += BAND_GRAIN) {
+    const g1 = Math.min(lead, g0 + BAND_GRAIN);
+    for (let i = g0; i < g1; i++) {
+      through();
+    }
+    yield ((g1 - g0) * GRAIN) / BAND_GRAIN;
+  }
   const out = new Float64Array(n);
   let sum = 0;
-  for (let i = 0; i < n; i++) {
-    const v = through();
-    out[i] = v;
-    sum += v * v;
+  for (let g0 = 0; g0 < n; g0 += BAND_GRAIN) {
+    const g1 = Math.min(n, g0 + BAND_GRAIN);
+    for (let i = g0; i < g1; i++) {
+      const v = through();
+      out[i] = v;
+      sum += v * v;
+    }
+    yield ((g1 - g0) * GRAIN) / BAND_GRAIN;
   }
   const k = sum > 0 ? 1 / Math.sqrt(sum / n) : 0;
-  for (let i = 0; i < n; i++) out[i] = (out[i] as number) * k;
+  for (let g0 = 0; g0 < n; g0 += GRAIN) {
+    const g1 = Math.min(n, g0 + GRAIN);
+    for (let i = g0; i < g1; i++) {
+      out[i] = (out[i] as number) * k;
+    }
+    yield g1 - g0;
+  }
   return out;
 }
 
 /** Two channels at a gain, held under the ceiling, as a `Stereo`. */
 export function finish(left: Float64Array, right: Float64Array, gain: number, rate: number): Stereo {
-  const l = new Float32Array(left.length), r = new Float32Array(right.length);
-  for (let i = 0; i < l.length; i++) l[i] = knee((left[i] as number) * gain);
-  for (let i = 0; i < r.length; i++) r[i] = knee((right[i] as number) * gain);
+  return whole(finishWork(left, right, gain, rate));
+}
+
+/** `finish` as work, a grain at a time. */
+export function* finishWork(left: Float64Array, right: Float64Array, gain: number, rate: number): Work<Stereo> {
+  const l = new Float32Array(left.length);
+  yield GRAIN;
+  const r = new Float32Array(right.length);
+  yield GRAIN;
+  for (let g0 = 0; g0 < l.length; g0 += GRAIN) {
+    const g1 = Math.min(l.length, g0 + GRAIN);
+    for (let i = g0; i < g1; i++) {
+      l[i] = knee((left[i] as number) * gain);
+    }
+    yield g1 - g0;
+  }
+  for (let g0 = 0; g0 < r.length; g0 += GRAIN) {
+    const g1 = Math.min(r.length, g0 + GRAIN);
+    for (let i = g0; i < g1; i++) {
+      r[i] = knee((right[i] as number) * gain);
+    }
+    yield g1 - g0;
+  }
   return { left: l, right: r, sampleRate: rate };
 }

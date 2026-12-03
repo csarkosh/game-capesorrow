@@ -20,7 +20,7 @@
  * own, the body the same body moved by at most `BODY_SHIFT` (one animal, a different strain). Each ends on `RING_OUT` seconds of the body
  * dying away and a fade to exact silence.
  */
-import { capHz, clamp, fadeTail, finish, highPass, lowNorm, lowPass, mixSeed, onePole, panGains, resonator, ring, seeded, smoothNoise, tick, type Resonator, type Stereo } from "./dsp.js";
+import { GRAIN, capHz, clamp, fadeTail, finishWork, highPass, lowNorm, lowPass, mixSeed, onePole, panGains, resonator, ring, seeded, smoothNoise, tick, whole, type Resonator, type Stereo, type Work } from "./dsp.js";
 
 export const CREAK_VARIANTS = 5;
 export type Creak = { readonly variant: number; readonly nearness: number };
@@ -66,6 +66,8 @@ const GAIN = 0.21, FAR_LIFT = 1.5;
 /** The fade at the end, seconds. */
 const END_FADE = 0.15;
 const CREAK_SEED = 0xc4ea_4b0d;
+/** A grain of the body, samples. */
+const BODY_GRAIN = GRAIN / 8;
 
 /** How near the creature sounds at a distance (m): 0 at 140 m and beyond, 1 at 30 m and nearer, eased between. */
 export function creakNearness(distance: number): number {
@@ -119,6 +121,11 @@ function breathEnv(t: number, plan: CreakPlan): number {
 
 /** A creak's samples at a rate. */
 export function renderCreak(c: Creak, rate: number): Stereo {
+  return whole(creakWork(c, rate));
+}
+
+/** The creak as work, a grain at a time (a sample through its thirteen modes counts as eight). */
+export function* creakWork(c: Creak, rate: number): Work<Stereo> {
   const v = ((c.variant % CREAK_VARIANTS) + CREAK_VARIANTS) % CREAK_VARIANTS;
   const near = clamp(c.nearness, 0, 1);
   const plan = creakPlan(v);
@@ -149,7 +156,9 @@ export function renderCreak(c: Creak, rate: number): Stereo {
   // the input is scaled by `EXCITE` / rate.
   const burst = new Float64Array(n);
   const slipRand = seeded(mixSeed(CREAK_SEED ^ 0xb125, v));
-  plan.slips.forEach((at, k) => {
+  let burstDone = 0;
+  for (let k = 0; k < plan.slips.length; k++) {
+    const at = plan.slips[k] as number;
     const tau = BURST - BURST_SHARPER * (plan.sharp[k] as number);
     const start = Math.round(at * rate), len = Math.min(n - start, Math.ceil(6 * tau * rate));
     const amp = (plan.amps[k] as number) * (slipRand() < 0.5 ? -1 : 1);
@@ -161,7 +170,13 @@ export function renderCreak(c: Creak, rate: number): Stereo {
       const u = (grid[j] as number) + ((grid[j + 1] as number) - (grid[j] as number)) * f;
       burst[start + i] = (burst[start + i] as number) + amp * u * Math.exp(-i / (tau * rate));
     }
-  });
+    // The bursts a grain at a time (each is short).
+    burstDone += len;
+    if (burstDone >= GRAIN) {
+      yield GRAIN;
+      burstDone -= GRAIN;
+    }
+  }
   const toBody = EXCITE / rate;
   // The breath rung through the body: a steady input, held to the same loudness at any rate the same way.
   const breathToBody = (BREATH_BODY * 48_000) / rate;
@@ -169,31 +184,35 @@ export function renderCreak(c: Creak, rate: number): Stereo {
   const left = new Float64Array(n), right = new Float64Array(n);
   let zl = 0, zr = 0, zl2 = 0, zr2 = 0;
   const count = modes.length;
-  for (let i = 0; i < n; i++) {
-    const t = i / rate;
-    const b = breathEnv(t, plan) * Math.max(0, 1 + BREATH_FLUTTER * flutter());
-    const noise = 2 * rand() - 1;
-    const dn = tick(breathHp, tick(breathLp, noise)) * breathNorm;
-    const breath = b * dn;
-    const x = burst[i] as number;
-    const into = x * toBody + breathLevel * breath * breathToBody;
-    let l = 0, r = 0;
-    for (let k = 0; k < count; k++) {
-      const y = ring(modes[k] as Resonator, into);
-      l += y * (gl[k] as number);
-      r += y * (gr[k] as number);
+  for (let g0 = 0; g0 < n; g0 += BODY_GRAIN) {
+    const g1 = Math.min(n, g0 + BODY_GRAIN);
+    for (let i = g0; i < g1; i++) {
+      const t = i / rate;
+      const b = breathEnv(t, plan) * Math.max(0, 1 + BREATH_FLUTTER * flutter());
+      const noise = 2 * rand() - 1;
+      const dn = tick(breathHp, tick(breathLp, noise)) * breathNorm;
+      const breath = b * dn;
+      const x = burst[i] as number;
+      const into = x * toBody + breathLevel * breath * breathToBody;
+      let l = 0, r = 0;
+      for (let k = 0; k < count; k++) {
+        const y = ring(modes[k] as Resonator, into);
+        l += y * (gl[k] as number);
+        r += y * (gr[k] as number);
+      }
+      const e = edge * tick(edgeHp, x) + breathLevel * breath;
+      l += e;
+      r += e;
+      zl += outLp * (l - zl);
+      zr += outLp * (r - zr);
+      zl2 += outLp * (zl - zl2);
+      zr2 += outLp * (zr - zr2);
+      left[i] = zl2;
+      right[i] = zr2;
     }
-    const e = edge * tick(edgeHp, x) + breathLevel * breath;
-    l += e;
-    r += e;
-    zl += outLp * (l - zl);
-    zr += outLp * (r - zr);
-    zl2 += outLp * (zl - zl2);
-    zr2 += outLp * (zr - zr2);
-    left[i] = zl2;
-    right[i] = zr2;
+    yield ((g1 - g0) * GRAIN) / BODY_GRAIN;
   }
   fadeTail(left, Math.round(END_FADE * rate));
   fadeTail(right, Math.round(END_FADE * rate));
-  return finish(left, right, GAIN * (1 + FAR_LIFT * (1 - near)), rate);
+  return yield* finishWork(left, right, GAIN * (1 + FAR_LIFT * (1 - near)), rate);
 }

@@ -21,7 +21,8 @@ function rig(prepare = true) {
   const s = coldSound();
   s.side.unlocked(bus.host);
   s.api.coldStart();
-  if (prepare) for (const job of COLD_JOBS) s.api.coldPrepare(job);
+  // Each job rendered whole, as the scene's render queue does a slice a frame.
+  if (prepare) for (const job of COLD_JOBS) while (s.api.coldPrepare(job) === "again");
   const feed: ColdFeed = { dt: DT, playing: true, x: 0, z: 0, yaw: 0, grounded: true };
   /** Frames for `seconds` at `speed` m/s along +z (the facing), the context's clock moving with them. */
   const run = (seconds: number, speed = 5.25, playing = true): void => {
@@ -104,12 +105,18 @@ describe("the scene's sound", () => {
     const { ctx, s, api } = rig(false);
     expect(ctx.buffers).toEqual([]);
     expect(api.coldReady("stepsWalk")).toBe(false);
-    expect(api.coldPrepare("stepsWalk")).toBe(true);
+    // A slice a call, the last saying it is done.
+    let did = api.coldPrepare("stepsWalk");
+    while (did === "again") {
+      expect(ctx.buffers.length).toBeLessThan(16);
+      did = api.coldPrepare("stepsWalk");
+    }
+    expect(did).toBe(true);
     expect(ctx.buffers.length).toBe(16);
     expect(ctx.buffers.every((b) => b.sampleRate === 8_000)).toBe(true);
     expect(api.coldPrepare("stepsWalk")).toBe(false);
     expect(api.coldReady("stepsWalk")).toBe(true);
-    for (const job of COLD_JOBS) api.coldPrepare(job);
+    for (const job of COLD_JOBS) while (api.coldPrepare(job) === "again");
     // 16 walk + 16 sprint steps, the echo's response, two breaths, the gutter, six creaks, the hit, and the scare's tear, crackle,
     // swell and roar, and its bright swell, crack, air and shriek, and the blast held after it.
     expect(ctx.buffers.length).toBe(16 + 16 + 1 + 2 + 1 + 6 + 1 + 1 + 3 + 4 + 1);
@@ -389,7 +396,7 @@ describe("the scene's sound", () => {
 
   it("skips a sound whose samples are not rendered when its beat comes: nothing is rendered on the beat", () => {
     const { ctx, api, run } = rig(false);
-    api.coldPrepare("echo");
+    while (api.coldPrepare("echo") === "again");
     const rendered = ctx.buffers.length;
     api.coldBeat({ kind: "appearance", n: 1, x: 0, y: 0, z: 110, distance: 110 });
     api.coldBeat({ kind: "catch", why: "turned", x: 0, z: 0 });

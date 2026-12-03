@@ -15,7 +15,7 @@
  * Why both: a convolver is the scene's cheapest way to play every step through one echo and lose it in the lull without re-rendering
  * anything, and offline a sum of six filtered delays is far cheaper than a convolution over two minutes of steps.
  */
-import { fadeTail, finish, lowPass, tick, type Stereo } from "./dsp.js";
+import { GRAIN, fadeTail, finishWork, lowPass, tick, whole, type Stereo, type Work } from "./dsp.js";
 
 /** A reflection: its delay (s), its level against the dry sound, the side it comes from (-1 left, 1 right), and how dark it is (Hz). */
 type Tap = { readonly time: number; readonly level: number; readonly side: -1 | 1; readonly dark: number };
@@ -41,45 +41,61 @@ const NEAR_SIDE = 0.92, FAR_SIDE = 0.38;
 const END_FADE = 0.01;
 
 /** One tap's reflection of a channel, added into `out` (a low-pass at the tap's `dark` after the delay). */
-function addTap(src: Float32Array, out: Float64Array, tap: Tap, gain: number, rate: number): void {
+function* addTap(src: Float32Array, out: Float64Array, tap: Tap, gain: number, rate: number): Work<void> {
   const d = Math.round(tap.time * rate);
   const lp = lowPass(tap.dark, DARK_Q, rate);
-  for (let i = d; i < out.length; i++) out[i] = (out[i] as number) + gain * tick(lp, i - d < src.length ? (src[i - d] as number) : 0);
+  for (let g0 = d; g0 < out.length; g0 += GRAIN) {
+    const g1 = Math.min(out.length, g0 + GRAIN);
+    for (let i = g0; i < g1; i++) {
+      out[i] = (out[i] as number) + gain * tick(lp, i - d < src.length ? (src[i - d] as number) : 0);
+    }
+    yield g1 - g0;
+  }
 }
 
 /** The reflections of a sound's mid ((L + R) / 2): each tap to both sides, louder on its own. */
-function reflect(mid: Float32Array, n: number, rate: number): { l: Float64Array; r: Float64Array } {
+function* reflect(mid: Float32Array, n: number, rate: number): Work<{ l: Float64Array; r: Float64Array }> {
   const l = new Float64Array(n), r = new Float64Array(n);
   for (const tap of TAPS) {
-    addTap(mid, tap.side < 0 ? l : r, tap, tap.level * NEAR_SIDE, rate);
-    addTap(mid, tap.side < 0 ? r : l, tap, tap.level * FAR_SIDE, rate);
+    yield* addTap(mid, tap.side < 0 ? l : r, tap, tap.level * NEAR_SIDE, rate);
+    yield* addTap(mid, tap.side < 0 ? r : l, tap, tap.level * FAR_SIDE, rate);
   }
   return { l, r };
 }
 
 /** The reflections alone, as a stereo impulse response `ECHO_TAIL` long: a unit impulse at the mid, reflected to each side. */
 export function streetEchoIR(rate: number): Stereo {
+  return whole(echoIRWork(rate));
+}
+
+/** `streetEchoIR` as work, a grain at a time. */
+export function* echoIRWork(rate: number): Work<Stereo> {
   const n = Math.round(ECHO_TAIL * rate);
   const impulse = new Float32Array(1);
   impulse[0] = 1;
-  const { l, r } = reflect(impulse, n, rate);
+  const { l, r } = yield* reflect(impulse, n, rate);
   fadeTail(l, Math.round(END_FADE * rate));
   fadeTail(r, Math.round(END_FADE * rate));
-  return finish(l, r, 1, rate);
+  return yield* finishWork(l, r, 1, rate);
 }
 
 /** A dry sound with the street's reflections added: `ECHO_TAIL` longer, ending in exact silence. */
 export function streetEcho(dry: Stereo): Stereo {
+  return whole(echoWork(dry));
+}
+
+/** `streetEcho` as work, a grain at a time. */
+export function* echoWork(dry: Stereo): Work<Stereo> {
   const rate = dry.sampleRate;
   const n = dry.left.length + Math.round(ECHO_TAIL * rate);
   const mid = new Float32Array(dry.left.length);
   for (let i = 0; i < mid.length; i++) mid[i] = 0.5 * ((dry.left[i] as number) + (dry.right[i] as number));
-  const { l, r } = reflect(mid, n, rate);
+  const { l, r } = yield* reflect(mid, n, rate);
   for (let i = 0; i < dry.left.length; i++) {
     l[i] = (l[i] as number) + (dry.left[i] as number);
     r[i] = (r[i] as number) + (dry.right[i] as number);
   }
   fadeTail(l, Math.round(END_FADE * rate));
   fadeTail(r, Math.round(END_FADE * rate));
-  return finish(l, r, 1, rate);
+  return yield* finishWork(l, r, 1, rate);
 }

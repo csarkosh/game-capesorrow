@@ -18,7 +18,7 @@
  * over its head (`loopSeam`). It is mono, in both channels: the player's own breath, close and dry. The scene paces it with the loop's
  * cycle starts (`BreathLoop.cycles`) and may play it a little faster or slower.
  */
-import { bandPass, capHz, clamp, finish, highPass, lowPass, loopSeam, mixSeed, seeded, smoothNoise, tick, tune, type Biquad, type Stereo } from "./dsp.js";
+import { GRAIN, bandPass, capHz, clamp, finishWork, highPass, lowPass, loopSeamWork, mixSeed, seeded, smoothNoise, tick, tune, whole, type Biquad, type Stereo, type Work } from "./dsp.js";
 
 export type BreathKind = "settled" | "frightened";
 export const BREATH_KINDS: readonly BreathKind[] = ["settled", "frightened"];
@@ -90,6 +90,8 @@ const OVERHANG = 0.05;
 /** No two cycles closer in length than this, seconds. */
 const APART = 0.008;
 const BREATH_SEED = 0x0b4e_a7e5;
+/** A grain of the breath, samples (each through two banks of filters). */
+const BREATH_GRAIN = GRAIN / 4;
 
 /** The cycles of a loop: their lengths, levels and catches drawn from the seed. */
 export function breathPlan(kind: BreathKind, seed = 0): BreathPlan {
@@ -174,6 +176,11 @@ function bankTick(b: Bank, x: number): number {
 
 /** A breath loop of a kind at a rate, from a seed. */
 export function renderBreath(kind: BreathKind, rate: number, seed = 0): BreathLoop {
+  return whole(breathWork(kind, rate, seed));
+}
+
+/** The breath as work, a grain at a time (a sample through its banks counts as four). */
+export function* breathWork(kind: BreathKind, rate: number, seed = 0): Work<BreathLoop> {
   const shape = SHAPES[kind];
   const plan = breathPlan(kind, seed);
   const n = Math.round(plan.length * rate);
@@ -188,33 +195,37 @@ export function renderBreath(kind: BreathKind, rate: number, seed = 0): BreathLo
   const raw = new Float64Array(total);
   let k = -1;
   const count = plan.cycles.length;
-  for (let i = 0; i < total; i++) {
-    const t = i < n ? i / rate : (i - n) / rate;
-    // Which cycle: the next one when its start has come (the overhang starts again from the first).
-    if (i === n) k = -1;
-    while (k + 1 < count && t >= (plan.cycles[k + 1] as BreathCycle).start) {
-      k++;
-      const w = wander[k] as number[];
-      inBank.peaks.forEach((p, j) => tune(p, (inBank.centres[j] as number) * (w[j] as number), inBank.qs[j] as number, rate));
-      outBank.peaks.forEach((p, j) => tune(p, (outBank.centres[j] as number) * (w[IN_PEAKS.length + j] as number), outBank.qs[j] as number, rate));
+  for (let g0 = 0; g0 < total; g0 += BREATH_GRAIN) {
+    const g1 = Math.min(total, g0 + BREATH_GRAIN);
+    for (let i = g0; i < g1; i++) {
+      const t = i < n ? i / rate : (i - n) / rate;
+      // Which cycle: the next one when its start has come (the overhang starts again from the first).
+      if (i === n) k = -1;
+      while (k + 1 < count && t >= (plan.cycles[k + 1] as BreathCycle).start) {
+        k++;
+        const w = wander[k] as number[];
+        inBank.peaks.forEach((p, j) => tune(p, (inBank.centres[j] as number) * (w[j] as number), inBank.qs[j] as number, rate));
+        outBank.peaks.forEach((p, j) => tune(p, (outBank.centres[j] as number) * (w[IN_PEAKS.length + j] as number), outBank.qs[j] as number, rate));
+      }
+      const c = plan.cycles[Math.max(k, 0)] as BreathCycle;
+      const tau = t - c.start;
+      let inEnv = 0, outEnv = 0;
+      if (tau < c.inhale) inEnv = shape.inLevel * c.level * Math.sin((Math.PI * tau) / c.inhale) ** 1.4 * catchGate(c, tau);
+      else if (tau < c.inhale + c.exhale) {
+        const u = (tau - c.inhale) / c.exhale;
+        outEnv = shape.outLevel * c.level * (1 - Math.exp(-u / shape.push)) * (1 - u) ** 1.3 * 1.35;
+      }
+      // The flutter is held within ±`rough` (its noise through tanh), so its crests add roughness, not spikes.
+      const shake = 1 + shape.rough * Math.tanh(flutter());
+      const x = 2 * rand() - 1;
+      // A bank is run only while its half of the breath sounds. Its state is held through the silence, not reset; that is never heard, since
+      // each half's envelope starts again from zero.
+      const a = inEnv > 0 ? inEnv * bankTick(inBank, x) : 0, b = outEnv > 0 ? outEnv * bankTick(outBank, x) : 0;
+      raw[i] = tick(top, (a + b) * shake);
     }
-    const c = plan.cycles[Math.max(k, 0)] as BreathCycle;
-    const tau = t - c.start;
-    let inEnv = 0, outEnv = 0;
-    if (tau < c.inhale) inEnv = shape.inLevel * c.level * Math.sin((Math.PI * tau) / c.inhale) ** 1.4 * catchGate(c, tau);
-    else if (tau < c.inhale + c.exhale) {
-      const u = (tau - c.inhale) / c.exhale;
-      outEnv = shape.outLevel * c.level * (1 - Math.exp(-u / shape.push)) * (1 - u) ** 1.3 * 1.35;
-    }
-    // The flutter is held within ±`rough` (its noise through tanh), so its crests add roughness, not spikes.
-    const shake = 1 + shape.rough * Math.tanh(flutter());
-    const x = 2 * rand() - 1;
-    // A bank is run only while its half of the breath sounds. Its state is held through the silence, not reset; that is never heard, since
-    // each half's envelope starts again from zero.
-    const a = inEnv > 0 ? inEnv * bankTick(inBank, x) : 0, b = outEnv > 0 ? outEnv * bankTick(outBank, x) : 0;
-    raw[i] = tick(top, (a + b) * shake);
+    yield ((g1 - g0) * GRAIN) / BREATH_GRAIN;
   }
-  const loop = loopSeam(raw, n);
-  const s = finish(loop, loop, shape.gain, rate);
+  const loop = yield* loopSeamWork(raw, n);
+  const s = yield* finishWork(loop, loop, shape.gain, rate);
   return { ...s, cycles: plan.cycles.map((c) => c.start) };
 }

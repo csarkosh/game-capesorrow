@@ -65,7 +65,8 @@ describe("the motif played in the game", () => {
     const { host } = hostOn(ctx);
     const m = motifSound();
     m.side.unlocked(host);
-    m.api.prepareMotif("catch");
+    // Ahead, a slice a call, as the scene's render queue asks.
+    while (m.api.prepareMotif("catch") === "again");
     expect(ctx.buffers.length).toBe(1);
     m.api.motif("catch");
     m.api.motif("catch", 2);
@@ -126,7 +127,7 @@ describe("the motif played in the game", () => {
     m.side.unlocked(host);
     expect(m.api.motifReady("a0")).toBe(false);
     expect(ctx.buffers.length).toBe(0);
-    m.api.prepareMotif("a0");
+    while (m.api.prepareMotif("a0") === "again");
     expect(m.api.motifReady("a0")).toBe(true);
     expect(m.api.motifReady("a1")).toBe(false);
   });

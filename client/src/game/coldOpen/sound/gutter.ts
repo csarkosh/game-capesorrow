@@ -15,7 +15,7 @@
  * Mono-compatible: the trickle and the pipe are in the middle and each bubble is placed within `BUBBLE_SPREAD` of it by level alone (no
  * delay between the sides), so the sum loses nothing to cancellation; the bubbles' scatter gives it a little width.
  */
-import { bandPass, capHz, finish, loopSeam, mixSeed, panGains, resonator, ring, seeded, tick, type Biquad, type Stereo } from "./dsp.js";
+import { GRAIN, bandPass, capHz, finishWork, loopSeamWork, mixSeed, panGains, resonator, ring, seeded, tick, whole, type Biquad, type Stereo, type Work } from "./dsp.js";
 
 /** The loop, seconds. */
 export const GUTTER_LOOP = 10;
@@ -38,6 +38,8 @@ const OVERHANG = 0.3;
 /** The whole, of full scale. */
 const GAIN = 0.5;
 const GUTTER_SEED = 0x6077_e2a1;
+/** A grain of the bubbles' draws. */
+const DRAW_GRAIN = GRAIN / 4;
 
 /** The water's slow swell at `t` seconds, about 1, periodic over the loop. */
 function gush(t: number, phases: readonly number[]): number {
@@ -54,6 +56,11 @@ type Bubble = { at: number; f: number; decay: number; l: number; r: number };
 
 /** The gutter's loop at a rate, from a seed. */
 export function renderGutter(rate: number, seed = 0): Stereo {
+  return whole(gutterWork(rate, seed));
+}
+
+/** The gutter as work, a grain at a time. */
+export function* gutterWork(rate: number, seed = 0): Work<Stereo> {
   const n = Math.round(GUTTER_LOOP * rate);
   const total = n + Math.round(OVERHANG * rate);
   const rand = seeded(mixSeed(GUTTER_SEED, seed));
@@ -63,7 +70,9 @@ export function renderGutter(rate: number, seed = 0): Stereo {
   // The bubbles and glugs, drawn as a Poisson stream whose rate follows the gushes (by thinning against the highest rate).
   const bubbles: Bubble[] = [];
   const most = BUBBLES * 1.7;
-  for (let t = 0; ; ) {
+  for (let t = 0, k = 1; ; k++) {
+    // The draws a grain at a time, a draw counting as four samples.
+    if (k % DRAW_GRAIN === 0) yield GRAIN;
     t += -Math.log(1 - rand()) / most;
     if (t * rate >= total) break;
     const keep = rand() < (BUBBLES * gush(t % GUTTER_LOOP, phases)) / most;
@@ -74,7 +83,8 @@ export function renderGutter(rate: number, seed = 0): Stereo {
     const size = (radius - RADIUS_MIN) / (RADIUS_MAX - RADIUS_MIN);
     bubbles.push({ at: t, f: capHz(MINNAERT / radius, rate), decay: DECAY_SMALL + (DECAY_LARGE - DECAY_SMALL) * size, l: l * level, r: r * level });
   }
-  for (let t = 0; ; ) {
+  for (let t = 0, k = 1; ; k++) {
+    if (k % DRAW_GRAIN === 0) yield GRAIN;
     t += -Math.log(1 - rand()) / GLUGS;
     if (t * rate >= total) break;
     const f = GLUG_LOW_HZ * (GLUG_HIGH_HZ / GLUG_LOW_HZ) ** rand();
@@ -83,28 +93,42 @@ export function renderGutter(rate: number, seed = 0): Stereo {
   }
 
   const retune = Math.max(1, Math.round(RETUNE_S * rate)), onset = Math.max(1, Math.round(ONSET * rate));
-  const left = new Float64Array(total), right = new Float64Array(total);
+  yield GRAIN;
+  const left = new Float64Array(total);
+  yield GRAIN;
+  const right = new Float64Array(total);
+  yield GRAIN;
   // Each bubble rung into its place: a note rising by `CHIRP` of itself as it dies, turned a sample at a time as a phasor whose step is
   // retuned every `RETUNE_S` seconds (so the rise is smooth and costs two sines a stretch, not one a sample).
+  let rung = 0;
   for (const b of bubbles) {
     const start = Math.round(b.at * rate), len = Math.min(total - start, Math.ceil(BUBBLE_SPAN * b.decay * rate));
     // The phasor's turn carries the decay (its step is k (cos w, sin w)), so the envelope costs nothing a sample.
     const k = Math.exp(-1 / (b.decay * rate)), kStretch = k ** retune;
     let x = 1, y = 0, c = 1, sn = 0, env = 1;
     const bl = b.l, br = b.r;
-    for (let i = 0; i < len; i++) {
-      if (i % retune === 0) {
-        const w = (2 * Math.PI * capHz(b.f * (1 + CHIRP * (1 - env)), rate)) / rate;
-        c = k * Math.cos(w);
-        sn = k * Math.sin(w);
-        env *= kStretch;
+    for (let g0 = 0; g0 < len; g0 += GRAIN) {
+      const g1 = Math.min(len, g0 + GRAIN);
+      for (let i = g0; i < g1; i++) {
+        if (i % retune === 0) {
+          const w = (2 * Math.PI * capHz(b.f * (1 + CHIRP * (1 - env)), rate)) / rate;
+          c = k * Math.cos(w);
+          sn = k * Math.sin(w);
+          env *= kStretch;
+        }
+        const nx = x * c - y * sn;
+        y = x * sn + y * c;
+        x = nx;
+        const v = i < onset ? (y * i) / onset : y;
+        left[start + i] = (left[start + i] as number) + v * bl;
+        right[start + i] = (right[start + i] as number) + v * br;
       }
-      const nx = x * c - y * sn;
-      y = x * sn + y * c;
-      x = nx;
-      const v = i < onset ? (y * i) / onset : y;
-      left[start + i] = (left[start + i] as number) + v * bl;
-      right[start + i] = (right[start + i] as number) + v * br;
+      // The bubbles a grain at a time, however short each is.
+      rung += g1 - g0;
+      if (rung >= GRAIN) {
+        yield GRAIN;
+        rung -= GRAIN;
+      }
     }
   }
   // The trickle and the pipe's hollow, in the middle.
@@ -114,14 +138,19 @@ export function renderGutter(rate: number, seed = 0): Stereo {
   // A resonator rings white noise of one draw a sample louder the higher the rate (by its root): held to the same loudness at any rate.
   const pipeIn = PIPE_LEVEL * Math.sqrt(48_000 / rate);
   let swell = 1;
-  for (let i = 0; i < total; i++) {
-    // The swell is slow: worked out once every `RETUNE_S` seconds.
-    if (i % retune === 0) swell = gush((i < n ? i : i - n) / rate, phases2);
-    const x = 2 * rand() - 1;
-    let m = (lowLevel * tick(low, x) + highLevel * tick(high, x)) * swell;
-    m += ring(pipe[0]!, x * pipeIn) + ring(pipe[1]!, x * pipeIn);
-    left[i] = (left[i] as number) + m;
-    right[i] = (right[i] as number) + m;
+  for (let g0 = 0; g0 < total; g0 += GRAIN) {
+    const g1 = Math.min(total, g0 + GRAIN);
+    for (let i = g0; i < g1; i++) {
+      // The swell is slow: worked out once every `RETUNE_S` seconds.
+      if (i % retune === 0) swell = gush((i < n ? i : i - n) / rate, phases2);
+      const x = 2 * rand() - 1;
+      let m = (lowLevel * tick(low, x) + highLevel * tick(high, x)) * swell;
+      m += ring(pipe[0]!, x * pipeIn) + ring(pipe[1]!, x * pipeIn);
+      left[i] = (left[i] as number) + m;
+      right[i] = (right[i] as number) + m;
+    }
+    yield g1 - g0;
   }
-  return finish(loopSeam(left, n), loopSeam(right, n), GAIN, rate);
+  const l = yield* loopSeamWork(left, n), r = yield* loopSeamWork(right, n);
+  return yield* finishWork(l, r, GAIN, rate);
 }

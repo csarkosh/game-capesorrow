@@ -6,7 +6,7 @@
  * are run ahead), falling by half over its length and ending in exact silence. The grain is drawn on a fixed grid in time, so it is the
  * same sound at any rate; each ear its own stream, the clicks in both. The same samples every time for a seed.
  */
-import { bandPass, fadeTail, finish, highPass, lowPass, mixSeed, seeded, tick, type Stereo } from "./dsp.js";
+import { GRAIN, bandPass, fadeTail, finishWork, highPass, lowPass, mixSeed, seeded, tick, whole, type Stereo, type Work } from "./dsp.js";
 
 /** Its length (s), and where its clicks fall (s from its start). */
 export const CRACKLE_LENGTH = 0.08;
@@ -23,9 +23,16 @@ const BAND_HZ = 3200, Q = 0.8, UNDER_HZ = 700, OVER_HZ = 9000;
 /** How far it falls over its length, its fade to silence (s), and the whole, of full scale. */
 const FALL = 0.5, END = 0.003, GAIN = 0.2;
 const CRACKLE_SEED = 0xc7ac_41e5;
+/** A grain of an ear, samples (each through four filters). */
+const EAR_GRAIN = GRAIN / 8;
 
 /** The crackle at a rate: `CRACKLE_LENGTH` long, loudest from its first sample, ending in exact silence. */
 export function renderCrackle(rate: number, seed = 0): Stereo {
+  return whole(crackleWork(rate, seed));
+}
+
+/** The crackle as work, a grain at a time (a sample through its filters counts as eight). */
+export function* crackleWork(rate: number, seed = 0): Work<Stereo> {
   const n = Math.round(CRACKLE_LENGTH * rate);
   // The bursts' levels, drawn once for both ears.
   const draw = seeded(mixSeed(CRACKLE_SEED ^ 0xb0, seed));
@@ -57,9 +64,15 @@ export function renderCrackle(rate: number, seed = 0): Stereo {
     };
     for (let i = -lead; i < 0; i++) run(at(i / rate));
     const ch = new Float64Array(n);
-    for (let i = 0; i < n; i++) ch[i] = run(at(i / rate)) * gridGain * (1 - (FALL * i) / n);
+    for (let g0 = 0; g0 < n; g0 += EAR_GRAIN) {
+      const g1 = Math.min(n, g0 + EAR_GRAIN);
+      for (let i = g0; i < g1; i++) {
+        ch[i] = run(at(i / rate)) * gridGain * (1 - (FALL * i) / n);
+      }
+      yield ((g1 - g0) * GRAIN) / EAR_GRAIN;
+    }
     fadeTail(ch, Math.round(END * rate));
     out.push(ch);
   }
-  return finish(out[0] as Float64Array, out[1] as Float64Array, GAIN, rate);
+  return yield* finishWork(out[0] as Float64Array, out[1] as Float64Array, GAIN, rate);
 }

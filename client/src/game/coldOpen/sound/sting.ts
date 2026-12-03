@@ -15,7 +15,7 @@
  *   - a click of bright noise in its first two milliseconds (`CLICK`), the moment of impact.
  * Everything is gone 60 dB within a second, and the last `END_FADE` seconds fade to exact silence.
  */
-import { bandPass, capHz, clamp, fadeTail, finish, gridNoise, lowNorm, lowPass, mixSeed, panGains, seeded, smoothNoise, tick, tune, type Stereo } from "./dsp.js";
+import { GRAIN, bandPass, capHz, clamp, fadeTail, finishWork, gridNoise, lowNorm, lowPass, mixSeed, panGains, seeded, smoothNoise, tick, tune, whole, type Stereo, type Work } from "./dsp.js";
 
 /** The riser's and the hit's lengths, seconds. */
 export const RISER_LENGTH = 0.35, HIT_LENGTH = 1.1;
@@ -41,9 +41,16 @@ const CLICK_HZ = 3500, CLICK = 0.002, CLICK_LEVEL = 0.5;
 /** The hit's attack (s), its fade to silence at the end (s), and the whole, of full scale. */
 const ATTACK = 0.0008, END_FADE = 0.15, HIT_GAIN = 0.5;
 const STING_SEED = 0x5719_6a11;
+/** A grain of the hit's steel, samples. */
+const STEEL_GRAIN = GRAIN / 16;
 
 /** The riser at a rate: `RISER_LENGTH` long, loudest and brightest at its end, ending in exact silence. */
 export function renderRiser(rate: number, seed = 0): Stereo {
+  return whole(riserWork(rate, seed));
+}
+
+/** The riser as work, a grain at a time. */
+export function* riserWork(rate: number, seed = 0): Work<Stereo> {
   const n = Math.round(RISER_LENGTH * rate);
   const bl = bandPass(SWEEP_FROM, SWEEP_Q, rate), br = bandPass(SWEEP_FROM, SWEEP_Q, rate);
   // The band's upper skirt bounded, so the noise over the sweep is the same at any rate.
@@ -57,30 +64,39 @@ export function renderRiser(rate: number, seed = 0): Stereo {
   const left = new Float64Array(n), right = new Float64Array(n);
   const retune = Math.max(1, Math.round(RETUNE * rate));
   let phase = 0, flutterPhase = 0;
-  for (let i = 0; i < n; i++) {
-    const u = i / n;
-    // The sweep is retuned every `RETUNE` seconds (its state kept): a slow glide, so no zipper.
-    if (i % retune === 0) {
-      const f = SWEEP_FROM * (SWEEP_TO / SWEEP_FROM) ** u;
-      tune(bl, f, SWEEP_Q, rate);
-      tune(br, f, SWEEP_Q, rate);
+  for (let g0 = 0; g0 < n; g0 += GRAIN) {
+    const g1 = Math.min(n, g0 + GRAIN);
+    for (let i = g0; i < g1; i++) {
+      const u = i / n;
+      // The sweep is retuned every `RETUNE` seconds (its state kept): a slow glide, so no zipper.
+      if (i % retune === 0) {
+        const f = SWEEP_FROM * (SWEEP_TO / SWEEP_FROM) ** u;
+        tune(bl, f, SWEEP_Q, rate);
+        tune(br, f, SWEEP_Q, rate);
+      }
+      const swell = u ** SWELL;
+      flutterPhase += (2 * Math.PI * (FLUTTER_FROM + (FLUTTER_TO - FLUTTER_FROM) * u)) / rate;
+      const shake = 1 + FLUTTER_DEPTH * u * (0.6 * Math.sin(flutterPhase) + 0.4 * flutter());
+      phase += (2 * Math.PI * GLIDE_HZ * 2 ** u) / rate;
+      const tone = RISER_TONE * swell * Math.tanh(1.5 * Math.sin(phase));
+      const nl = tick(tops[1]!, tick(tops[0]!, tick(bl, noiseL()))), nr = tick(tops[3]!, tick(tops[2]!, tick(br, noiseR())));
+      left[i] = (RISER_NOISE * gridGain * nl * swell + tone) * shake;
+      right[i] = (RISER_NOISE * gridGain * nr * swell + tone) * shake;
     }
-    const swell = u ** SWELL;
-    flutterPhase += (2 * Math.PI * (FLUTTER_FROM + (FLUTTER_TO - FLUTTER_FROM) * u)) / rate;
-    const shake = 1 + FLUTTER_DEPTH * u * (0.6 * Math.sin(flutterPhase) + 0.4 * flutter());
-    phase += (2 * Math.PI * GLIDE_HZ * 2 ** u) / rate;
-    const tone = RISER_TONE * swell * Math.tanh(1.5 * Math.sin(phase));
-    const nl = tick(tops[1]!, tick(tops[0]!, tick(bl, noiseL()))), nr = tick(tops[3]!, tick(tops[2]!, tick(br, noiseR())));
-    left[i] = (RISER_NOISE * gridGain * nl * swell + tone) * shake;
-    right[i] = (RISER_NOISE * gridGain * nr * swell + tone) * shake;
+    yield g1 - g0;
   }
   fadeTail(left, Math.round(CUT * rate));
   fadeTail(right, Math.round(CUT * rate));
-  return finish(left, right, RISER_GAIN, rate);
+  return yield* finishWork(left, right, RISER_GAIN, rate);
 }
 
 /** The hit at a rate: `HIT_LENGTH` long, a slam at once and gone within a second, ending in exact silence. */
 export function renderHit(rate: number, seed = 0): Stereo {
+  return whole(hitWork(rate, seed));
+}
+
+/** The hit as work, a grain at a time (a sample of its twelve partials counts as sixteen). */
+export function* hitWork(rate: number, seed = 0): Work<Stereo> {
   const n = Math.round(HIT_LENGTH * rate);
   const rand = seeded(mixSeed(STING_SEED ^ 0x417, seed));
   const slam = lowPass(SLAM_HZ, 0.7, rate), slamNorm = lowNorm(SLAM_HZ, rate);
@@ -95,26 +111,30 @@ export function renderHit(rate: number, seed = 0): Stereo {
   );
   const left = new Float64Array(n), right = new Float64Array(n);
   let phase = 0;
-  for (let i = 0; i < n; i++) {
-    const t = i / rate;
-    const attack = clamp(t / ATTACK, 0, 1);
-    phase += (2 * Math.PI * (BODY_TO + (BODY_FROM - BODY_TO) * Math.exp(-t / BODY_FALL))) / rate;
-    const knock = Math.exp(-t / BODY_DECAY) * Math.sin(phase);
-    const body = (BODY_LEVEL * Math.tanh(DRIVE * knock)) / Math.tanh(DRIVE);
-    const noise = 2 * rand() - 1;
-    let m = body + SLAM_LEVEL * Math.exp(-t / SLAM_DECAY) * tick(slam, noise) * slamNorm * 0.577;
-    const c = tick(click, noise);
-    if (t < CLICK) m += CLICK_LEVEL * (1 - t / CLICK) * c;
-    let l = m * attack, r = m * attack;
-    for (const p of partials) {
-      const v = p.level * Math.exp(-t / p.decay) * Math.sin(p.w * i + p.phase) * attack;
-      l += v * p.l;
-      r += v * p.r;
+  for (let g0 = 0; g0 < n; g0 += STEEL_GRAIN) {
+    const g1 = Math.min(n, g0 + STEEL_GRAIN);
+    for (let i = g0; i < g1; i++) {
+      const t = i / rate;
+      const attack = clamp(t / ATTACK, 0, 1);
+      phase += (2 * Math.PI * (BODY_TO + (BODY_FROM - BODY_TO) * Math.exp(-t / BODY_FALL))) / rate;
+      const knock = Math.exp(-t / BODY_DECAY) * Math.sin(phase);
+      const body = (BODY_LEVEL * Math.tanh(DRIVE * knock)) / Math.tanh(DRIVE);
+      const noise = 2 * rand() - 1;
+      let m = body + SLAM_LEVEL * Math.exp(-t / SLAM_DECAY) * tick(slam, noise) * slamNorm * 0.577;
+      const c = tick(click, noise);
+      if (t < CLICK) m += CLICK_LEVEL * (1 - t / CLICK) * c;
+      let l = m * attack, r = m * attack;
+      for (const p of partials) {
+        const v = p.level * Math.exp(-t / p.decay) * Math.sin(p.w * i + p.phase) * attack;
+        l += v * p.l;
+        r += v * p.r;
+      }
+      left[i] = l;
+      right[i] = r;
     }
-    left[i] = l;
-    right[i] = r;
+    yield ((g1 - g0) * GRAIN) / STEEL_GRAIN;
   }
   fadeTail(left, Math.round(END_FADE * rate));
   fadeTail(right, Math.round(END_FADE * rate));
-  return finish(left, right, HIT_GAIN, rate);
+  return yield* finishWork(left, right, HIT_GAIN, rate);
 }

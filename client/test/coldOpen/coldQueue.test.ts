@@ -1,7 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MOTIF_PLAYED } from "../../src/game/coldOpen/coldCues.js";
+import { createColdPageAudio } from "../../src/game/coldOpen/coldPageAudio.js";
 import { COLD_RENDERS, createRenderQueue, renderName, type ColdRender } from "../../src/game/coldOpen/coldQueue.js";
-import { COLD_JOBS } from "../../src/game/coldOpen/coldSound.js";
+import { COLD_JOBS, coldSound } from "../../src/game/coldOpen/coldSound.js";
+import { motifSound } from "../../src/game/coldOpen/motifSound.js";
+import { SLICE_MS, useSliceClock } from "../../src/game/coldOpen/renderSlices.js";
+import { SceneContext, sceneHost } from "./sceneAudio.js";
 
 /** The one queue every buffer of the scene is rendered from while the scene loads, one a frame, what is needed first first. */
 
@@ -125,6 +129,65 @@ describe("the scene's render queue: the scare's sounds", () => {
       expect(ran).toEqual(["scene:echo", "motif:omen", "card", "card", "scene:hit"]);
       expect(queue.done()).toBe(true);
       expect(warned).toHaveBeenCalledTimes(2);
+    } finally {
+      warned.mockRestore();
+    }
+  });
+});
+
+/**
+ * A slow machine's clock: each sample a render reports costs this (ms), and nothing else moves the clock. On the medium tier the motif's
+ * variants took 2 to 3.3 s each, some 0.12 µs for each of the 13 to 29 million samples they report; the scene's other jobs cost up to
+ * four times the motif's a sample on a laptop, so every sample is charged at four times that.
+ */
+const SLOW_SAMPLE_MS = 0.0005;
+
+describe("the scene's render queue: a slice a frame", () => {
+  afterEach(() => useSliceClock(null));
+
+  it("every job yields within SLICE_MS: the scene's sounds, the motif's variants and the card's music, each a slice a frame", () => {
+    let t = 0;
+    useSliceClock({ now: () => t, charge: (samples) => void (t += samples * SLOW_SAMPLE_MS) });
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const bus = sceneHost(Object.assign(new SceneContext(), { sampleRate: 48_000 }));
+      const scene = coldSound();
+      scene.side.unlocked(bus.host);
+      scene.api.coldStart();
+      const motif = motifSound();
+      motif.side.unlocked(bus.host);
+      const pageCtx = Object.assign(new SceneContext(), { sampleRate: 48_000 });
+      const page = createColdPageAudio({ muted: () => false, every: () => () => undefined, createCtx: () => pageCtx as unknown as AudioContext });
+      page.open();
+      /** What each call to a job cost on the slow clock. */
+      const calls = new Map<string, number[]>();
+      const queue = createRenderQueue({
+        ready: () => scene.api.coldUnlocked(),
+        run: (r) => {
+          const before = t;
+          const did = r.kind === "scene" ? scene.api.coldPrepare(r.job) : r.kind === "motif" ? motif.api.prepareMotif(r.variant) : page.prepareCard();
+          const name = renderName(r);
+          calls.set(name, [...(calls.get(name) ?? []), t - before]);
+          return did;
+        },
+      });
+      let frames = 0;
+      while (!queue.done() && frames < 1_000_000) {
+        queue.step();
+        frames++;
+      }
+      expect(queue.done()).toBe(true);
+      expect(warned).not.toHaveBeenCalled();
+      for (const r of COLD_RENDERS) {
+        const cost = calls.get(renderName(r)) ?? [];
+        // More than one slice each: none rendered whole in a frame; and none longer than a slice.
+        expect(cost.length, renderName(r)).toBeGreaterThan(1);
+        expect(Math.max(...cost), renderName(r)).toBeLessThanOrEqual(SLICE_MS);
+      }
+      for (const job of COLD_JOBS) expect(scene.api.coldReady(job), job).toBe(true);
+      for (const v of MOTIF_PLAYED) expect(motif.api.motifReady(v), v).toBe(true);
+      expect(page.prepareCard()).toBe(false);
+      expect(pageCtx.buffers.length).toBe(1);
     } finally {
       warned.mockRestore();
     }
