@@ -174,12 +174,16 @@ export type VisitHow = "rule" | "nearer" | "anyBearing" | "skipped" | "lastOpen"
 export type VisitRecord = { readonly n: number; readonly how: VisitHow; readonly at: number; readonly distance: number | null };
 
 /**
- * The visits on `town`, writing a stage of their own. `calm`: nothing turns the view, so each stands in the frame. `startAt`: the played
- * time the scene starts from (the visits before it count as past).
+ * The visits on `town`, writing `stage` (emptied as they start; one of their own where none is given: the game's, which every renderer made
+ * for it reads, `coldGame.ts`). `calm`: nothing turns the view, so each stands in the frame. `startAt`: the played time the scene starts
+ * from (the visits before it count as past).
  */
-export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt?: number } = {}): Visits {
+export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt?: number; stage?: Stage } = {}): Visits {
   const calm = opts.calm === true;
-  const stage = emptyStage();
+  const stage = opts.stage ?? emptyStage();
+  stage.creature = null;
+  stage.card = null;
+  stage.fade = 1;
   const beats: VisitBeat[] = [];
   const last = VISITS.length - 1;
   let played = opts.startAt ?? 0;

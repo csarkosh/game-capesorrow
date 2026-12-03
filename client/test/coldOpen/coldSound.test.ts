@@ -1,6 +1,6 @@
 import { WORLD_OPEN_HZ } from "@csarkosh/engine/game/ambientAudio";
 import { describe, expect, it } from "vitest";
-import { COLD_MIX, creakCutoff, creakDb, dbGain, gutterLevel } from "../../src/game/coldOpen/coldMix.js";
+import { COLD_MIX, creakDb, dbGain, gutterLevel } from "../../src/game/coldOpen/coldMix.js";
 import { useSliceClock } from "../../src/game/coldOpen/renderSlices.js";
 import { COLD_JOBS, CREAK_RUNGS, OMEN_CREAK_AT, PAN_LAW, coldSound, coldSoundOf, resumeOnGesture, type ColdFeed } from "../../src/game/coldOpen/coldSound.js";
 import { renderBreath } from "../../src/game/coldOpen/sound/breath.js";
@@ -165,7 +165,7 @@ describe("the scene's sound", () => {
     expect(stepSources(stood.ctx)).toEqual([]);
   });
 
-  it("breathes settled from the start, low, and crossfades to the frightened breath over about 2 s at the first sighting, never both at full", () => {
+  it("breathes settled from the start, low, and crossfades to the frightened breath over about 2 s at the first visit, never both at full, and never settles again", () => {
     const { ctx, api, run } = rig();
     const settledLen = renderBreath("settled", 8_000).left.length;
     const loops = sources(ctx).filter((s) => s.loop);
@@ -176,7 +176,7 @@ describe("the scene's sound", () => {
     run(1);
     expect(gainOf(settled).gain.target()).toBeCloseTo(dbGain(COLD_MIX.breathSettled), 6);
     expect(gainOf(frightened).gain.target()).toBeCloseTo(0, 6);
-    api.coldBeat({ kind: "appearance", n: 1, x: 0, y: 0, z: 110, distance: 110 });
+    api.coldBeat({ kind: "visit", n: 1, x: 0, y: 0, z: 110, head: { x: 0, y: 9.6, z: 110 }, distance: 110, turn: 1 });
     run(COLD_MIX.breathFade / 2);
     const s = gainOf(settled).gain.target() / dbGain(COLD_MIX.breathSettled);
     const f = gainOf(frightened).gain.target() / dbGain(COLD_MIX.breathFrightened);
@@ -186,10 +186,15 @@ describe("the scene's sound", () => {
     run(COLD_MIX.breathFade);
     expect(gainOf(settled).gain.target()).toBeCloseTo(0, 6);
     expect(gainOf(frightened).gain.target()).toBeCloseTo(dbGain(COLD_MIX.breathFrightened), 6);
-    // A later appearance does not start it again.
-    api.coldBeat({ kind: "appearance", n: 2, x: 0, y: 0, z: 200, distance: 80 });
-    run(0.5);
-    expect(gainOf(settled).gain.target()).toBeCloseTo(0, 6);
+    // A later visit does not start it again, and from the first to the end the breath is the frightened one: never the settled again.
+    for (let n = 2; n <= 7; n++) {
+      api.coldBeat({ kind: "visit", n, x: 0, y: 0, z: 200, head: { x: 0, y: 9.6, z: 200 }, distance: 80, turn: 1 });
+      api.coldBeat({ kind: "hit", n });
+      if (n < 7) api.coldBeat({ kind: "leave", n, how: "cut" });
+      run(3);
+      expect(gainOf(settled).gain.target(), `visit ${n}`).toBeCloseTo(0, 6);
+      expect(gainOf(frightened).gain.target(), `visit ${n}`).toBeCloseTo(dbGain(COLD_MIX.breathFrightened), 6);
+    }
   });
 
   it("lifts the breath's level and pace a little while sprinting", () => {
@@ -206,36 +211,13 @@ describe("the scene's sound", () => {
     expect(COLD_MIX.breathPace).toBeLessThan(1.15);
   });
 
-  it("creaks at the omen's place about 2 s of play after the omen, panned by its bearing, levelled and darkened by its distance", () => {
-    const { ctx, scene, api, run } = rig();
-    run(0.5);
-    // Ahead and to the right, 100 m off.
-    api.coldBeat({ kind: "omen", x: 60, z: 80 });
-    run(1);
-    expect(creakSources(ctx)).toEqual([]);
-    // Paused, the wait does not run.
-    run(3, 0, false);
-    expect(creakSources(ctx)).toEqual([]);
-    run(1.05);
-    const [creak] = creakSources(ctx);
-    expect(creak).toBeDefined();
-    expect(creak!.started).toBe(1);
-    expect(reaches(creak!, scene)).toBe(true);
-    const filter = next(creak!, "filter")!;
-    const gain = next(filter, "gain")!;
-    const pan = panAfter(gain);
-    const d = Math.hypot(60, 80 - 0.5 * 5.25 - 1 * 5.25 - 1.05 * 5.25);
-    expect(pan.pan.target()).toBeGreaterThan(0.5);
-    expect(gain.gain.target()).toBeCloseTo(dbGain(creakDb(d, COLD_MIX) + COLD_MIX.creakOmen), 2);
-    expect(filter.frequency.target()).toBeCloseTo(creakCutoff(d, COLD_MIX), -1);
-    expect(filter.type).toBe("lowpass");
-  });
-
-  it("creaks at each appearance for its nearness, never two at once, and follows the player's turn", () => {
+  it("creaks at the first visit, far off, at its place, following the player's turn; no later visit creaks", () => {
     const { ctx, api, feed, run } = rig();
-    api.coldBeat({ kind: "appearance", n: 1, x: -80, y: 0, z: 75, distance: 110 });
+    api.coldBeat({ kind: "visit", n: 1, x: -80, y: 0, z: 75, head: { x: -80, y: 9.6, z: 75 }, distance: 110, turn: 1.2 });
     run(DT);
     const first = creakSources(ctx)[0]!;
+    // The render at the first visit's distance.
+    expect(CREAK_RUNGS[1]!.at).toBe(110);
     const pan = panAfter(next(next(first, "filter")!, "gain")!);
     expect(pan.pan.target()).toBeLessThan(-0.5);
     // The player turns round: the creak goes to the other ear.
@@ -243,21 +225,9 @@ describe("the scene's sound", () => {
     run(DT);
     expect(pan.pan.target()).toBeGreaterThan(0.5);
     feed.yaw = 0;
-    api.coldBeat({ kind: "appearance", n: 2, x: 0, y: 0, z: 85, distance: 80 });
-    run(DT);
-    const creaks = creakSources(ctx);
-    expect(creaks.length).toBe(2);
-    // The first is taken away as the second starts, within the creak's own short cut.
-    expect(creaks[0]!.stoppedAt).not.toBeNull();
-    expect(creaks[0]!.stoppedAt! - ctx.now).toBeLessThanOrEqual(COLD_MIX.creakCut + DT);
-    expect(creaks[1]!.stoppedAt).toBeNull();
-    // Each appearance's creak is its own render: the nearer, the brighter in its samples.
-    expect(creaks[0]!.buffer).not.toBe(creaks[1]!.buffer);
-    // A pending omen's creak does not come after an appearance's.
-    api.coldBeat({ kind: "omen", x: 0, z: 100 });
-    api.coldBeat({ kind: "appearance", n: 3, x: 0, y: 0, z: 60, distance: 60 });
+    for (let n = 2; n <= 7; n++) api.coldBeat({ kind: "visit", n, x: 0, y: 0, z: 85, head: { x: 0, y: 9.6, z: 85 }, distance: 80, turn: 1 });
     run(4);
-    expect(creakSources(ctx).length).toBe(3);
+    expect(creakSources(ctx).length).toBe(1);
   });
 
   it("runs the gutter from its place by the bar, fading as the player runs off, to nothing by 40 m", () => {
@@ -364,7 +334,7 @@ describe("the scene's sound", () => {
   it("plays no riser at the catch: the bright swell is the riser now (the riser's samples are not rendered)", () => {
     const { ctx, api } = rig();
     ctx.now = 50;
-    api.coldBeat({ kind: "catch", why: "turned", x: 0, z: 0 });
+    api.coldBeat({ kind: "catch", x: 0, z: 0 });
     expect(sources(ctx).filter((s) => s.startedAt !== null && !s.loop)).toEqual([]);
     expect(ctx.buffers.some((b) => b.length === Math.round(RISER_LENGTH * 8_000))).toBe(false);
   });
@@ -373,7 +343,7 @@ describe("the scene's sound", () => {
     const { ctx, scene, master, api, run } = rig();
     api.coldGutterAt(0, 3);
     run(1);
-    api.coldBeat({ kind: "appearance", n: 1, x: 0, y: 0, z: 110, distance: 110 });
+    api.coldBeat({ kind: "visit", n: 1, x: 0, y: 0, z: 110, head: { x: 0, y: 9.6, z: 110 }, distance: 110, turn: 1 });
     run(0.2);
     const at = ctx.now;
     // What is sounding now: the loops, and the one-shots not yet run out.
@@ -395,7 +365,7 @@ describe("the scene's sound", () => {
     // Nothing is triggered after it.
     const made = sources(ctx).length;
     run(2, 7);
-    api.coldBeat({ kind: "appearance", n: 2, x: 0, y: 0, z: 80, distance: 80 });
+    api.coldBeat({ kind: "visit", n: 2, x: 0, y: 0, z: 80, head: { x: 0, y: 9.6, z: 80 }, distance: 80, turn: 1 });
     expect(sources(ctx).length).toBe(made);
   });
 
@@ -403,8 +373,8 @@ describe("the scene's sound", () => {
     const { ctx, api, run } = rig(false);
     while (api.coldPrepare("echo") === "again");
     const rendered = ctx.buffers.length;
-    api.coldBeat({ kind: "appearance", n: 1, x: 0, y: 0, z: 110, distance: 110 });
-    api.coldBeat({ kind: "catch", why: "turned", x: 0, z: 0 });
+    api.coldBeat({ kind: "visit", n: 1, x: 0, y: 0, z: 110, head: { x: 0, y: 9.6, z: 110 }, distance: 110, turn: 1 });
+    api.coldBeat({ kind: "catch", x: 0, z: 0 });
     api.coldBeat({ kind: "sting" });
     run(1);
     expect(ctx.buffers.length).toBe(rendered);
@@ -422,7 +392,7 @@ describe("the scene's sound", () => {
     run(1);
     const stepsBus = ctx.nodesOf("gain").find((g) => stepSources(ctx).some((s) => s.outputs.has(g)))!;
     expect(stepsBus.gain.target()).toBeCloseTo(dbGain(-1), 6);
-    api.coldBeat({ kind: "appearance", n: 1, x: 0, y: 0, z: 115, distance: 110 });
+    api.coldBeat({ kind: "visit", n: 1, x: 0, y: 0, z: 115, head: { x: 0, y: 9.6, z: 115 }, distance: 110, turn: 1 });
     run(DT);
     const creak = creakSources(ctx)[0]!;
     expect(next(next(creak, "filter")!, "gain")!.gain.target()).toBeCloseTo(dbGain(creakDb(115 - feed.z, api.coldMix())), 6);
@@ -446,7 +416,7 @@ describe("the scene's sound, placed", () => {
   it("feeds each panner mono, at the pan law's 3 dB, so a sound at the side carries the same power as one ahead", () => {
     const { ctx, api, run } = rig();
     api.coldGutterAt(-3, -2);
-    api.coldBeat({ kind: "appearance", n: 1, x: 40, y: 0, z: 100, distance: 110 });
+    api.coldBeat({ kind: "visit", n: 1, x: 40, y: 0, z: 100, head: { x: 40, y: 9.6, z: 100 }, distance: 110, turn: 1 });
     run(DT);
     const panners = ctx.nodesOf("panner");
     expect(panners.length).toBe(2);
@@ -465,7 +435,7 @@ describe("the scene's sound, placed", () => {
   it("writes the creak's level, darkness and side only when they move, and the gutter's side not at all while it is silent", () => {
     const { ctx, api, feed, run } = rig();
     api.coldGutterAt(0, -5);
-    api.coldBeat({ kind: "appearance", n: 1, x: 30, y: 0, z: 100, distance: 105 });
+    api.coldBeat({ kind: "visit", n: 1, x: 30, y: 0, z: 100, head: { x: 30, y: 9.6, z: 100 }, distance: 105, turn: 1 });
     run(DT, 0);
     const creak = creakSources(ctx)[0]!;
     const filter = next(creak, "filter")!;

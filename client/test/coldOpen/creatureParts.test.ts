@@ -62,10 +62,10 @@ vi.mock("@babylonjs/lite", async (original) => {
 const { composeMat4 } = await import("@babylonjs/lite");
 const { townParts, townPartsWith } = await import("../../src/game/town/townParts.js");
 const { COLD_TOWN } = await import("../../src/game/coldOpen/coldGame.js");
-const { COLD_CREATURE_MESH, COLD_GLOW_MESH, COLD_HOME_MESH, creaturePartsWith, yawQuaternion } = await import("../../src/game/coldOpen/creatureParts.js");
+const { COLD_CREATURE_MESH, COLD_DOOR_MESH, COLD_GLOW_MESH, COLD_HOME_MESH, creaturePartsWith, doorLeafGeometry, yawQuaternion } = await import("../../src/game/coldOpen/creatureParts.js");
 const { emptyStage } = await import("../../src/game/coldOpen/director.js");
 const { homeFor } = await import("../../src/game/coldOpen/home.js");
-const { HOME_LAMP, HOME_LIGHT, homeFalloffAt, homeGainAt, homeScaleAt } = await import("../../src/game/coldOpen/glow.js");
+const { HOME_LAMP, HOME_LIGHT, LAMP_FAR, homeFalloffAt, homeGainAt, homeScaleAt } = await import("../../src/game/coldOpen/glow.js");
 const { PORCH_OUT, WINDOW_OUT } = await import("../../src/game/coldOpen/home.js");
 const { SEE_THROUGH_ORDER } = await import("@csarkosh/engine/game/lite/drawOrder");
 const { homeLight, homeLightKnob } = await import("../../src/game/coldOpen/creatureParts.js");
@@ -116,6 +116,33 @@ describe("the cold open's part of the renderer", () => {
     } finally {
       warn.mockRestore();
     }
+  }, timeLimit(120_000));
+
+  it("draws the bar's door's leaf while the stage has one: at its hinge, turned as it stands, the doorway's size; gone when the stage has none", () => {
+    const stage = emptyStage();
+    const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage)(fakeHost());
+    side.late(fakeMake);
+    side.begin(frame, 1, 0, 1 / 60);
+    expect(lite.visible.get(COLD_DOOR_MESH)).toBe(false);
+    stage.door = { x: 4, y: 1.2, z: -3, yaw: 0.7, width: 1.3, height: 2.1 };
+    side.begin(frame, 1, 0, 1 / 60);
+    const leaf = named(COLD_DOOR_MESH);
+    expect(lite.visible.get(COLD_DOOR_MESH)).toBe(true);
+    expect([leaf.position.x, leaf.position.y, leaf.position.z]).toEqual([4, 1.2, -3]);
+    expect([leaf.rotationQuaternion.x, leaf.rotationQuaternion.y, leaf.rotationQuaternion.z, leaf.rotationQuaternion.w]).toEqual(yawQuaternion(0.7));
+    expect([leaf.scaling.x, leaf.scaling.y, leaf.scaling.z]).toEqual([1.3, 2.1, 1]);
+    // A slab a metre along +x from its hinge and a metre up, a few centimetres thick, with flat faces.
+    const g = doorLeafGeometry();
+    const xs = Array.from(g.positions).filter((_, i) => i % 3 === 0);
+    const ys = Array.from(g.positions).filter((_, i) => i % 3 === 1);
+    const zs = Array.from(g.positions).filter((_, i) => i % 3 === 2);
+    expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]).toEqual([0, 1, 0, 1]);
+    expect(Math.max(...zs) - Math.min(...zs)).toBeLessThan(0.1);
+    expect(g.indices.length).toBe(36);
+    stage.door = null;
+    side.begin(frame, 1, 0, 1 / 60);
+    expect(lite.visible.get(COLD_DOOR_MESH)).toBe(false);
+    side.releaseBodies();
   }, timeLimit(120_000));
 
   it("places them each frame from the stage: the creature where it stands, its glow at its fade, home's light turned to the eye", () => {
@@ -173,7 +200,7 @@ describe("the cold open's part of the renderer", () => {
     for (const d of [50, 100, 250, 400]) {
       stage.eye = { x: home.porch.x + home.front.x * d, y: home.porch.y, z: home.porch.z + home.front.z * d };
       side.begin(frame, 1, 0, 1 / 60);
-      const s = d >= 200 ? 1 : d / 200;
+      const s = d >= 200 ? 1 : ((d / 200) * (1 + d / 200)) / 2;
       expect(light.scaling.x, `${d} m`).toBeCloseTo(s, 9);
       expect(light.scaling.y, `${d} m`).toBeCloseTo(s, 9);
       expect(light.scaling.z, `${d} m`).toBe(1);
@@ -193,16 +220,20 @@ describe("the cold open's part of the renderer", () => {
     it("scales by the eye's distance over `from` nearer than it, down to the floor where the core is `least` across", () => {
       expect(homeScaleAt(300, HOME_LIGHT)).toBe(1);
       expect(homeScaleAt(200, HOME_LIGHT)).toBe(1);
-      expect(homeScaleAt(100, HOME_LIGHT)).toBeCloseTo(0.5, 12);
-      expect(homeScaleAt(19, HOME_LIGHT)).toBeCloseTo(0.095, 12);
-      // The floor: the core a porch lamp's globe, the halo in proportion; reached at 200 * 0.25 / 4.8 = 10.42 m.
+      // Nearer, the distance over `from`, with the far doubling (`LAMP_FAR`) eased out as it comes in.
+      expect(LAMP_FAR).toBe(2);
+      expect(homeScaleAt(100, HOME_LIGHT)).toBeCloseTo(0.375, 12);
+      expect(homeScaleAt(19, HOME_LIGHT)).toBeCloseTo((0.095 * 1.095) / 2, 12);
+      // The floor: the core a porch lamp's globe, the halo in proportion; reached about 9.9 m off.
       expect(homeScaleAt(5, HOME_LIGHT)).toBeCloseTo(FLOOR, 12);
       expect(homeScaleAt(1, HOME_LIGHT)).toBeCloseTo(FLOOR, 12);
       expect(homeScaleAt(5, HOME_LIGHT) * HOME_LAMP.core).toBeCloseTo(0.25, 12);
       expect(homeScaleAt(1, HOME_LIGHT) * HOME_LAMP.halo).toBeCloseTo(0.75, 12);
       expect(homeScaleAt(HOME_LAMP.from * FLOOR, HOME_LIGHT)).toBeCloseTo(FLOOR, 12);
-      // The core's width on the screen, metres over metres: the same from `from` to the floor, as at `from`.
-      for (const d of [200, 150, 100, 50, 19, 10.5]) expect((homeScaleAt(d, HOME_LIGHT) * HOME_LAMP.core) / d, `${d} m`).toBeCloseTo(HOME_LAMP.core / 200, 12);
+      // The core's width on the screen, metres over metres: twice the lamp's first (4.8 m at `from`) from afar, coming down to it near the
+      // porch: within a tenth of it from 20 m in.
+      for (const d of [200, 150, 100, 50, 19, 10.5]) expect((homeScaleAt(d, HOME_LIGHT) * HOME_LAMP.core) / d, `${d} m`).toBeCloseTo((4.8 / 200) * (1 + d / 200), 12);
+      for (const d of [20, 15, 10.5]) expect((homeScaleAt(d, HOME_LIGHT) * HOME_LAMP.core) / d / (4.8 / 200), `${d} m`).toBeLessThanOrEqual(1.1);
       // Nearer than the floor it is that lamp, and grows on the screen.
       expect((homeScaleAt(5, HOME_LIGHT) * HOME_LAMP.core) / 5).toBeGreaterThan(HOME_LAMP.core / 200);
       // Never larger than today's, and never smaller nearer.
@@ -217,7 +248,7 @@ describe("the cold open's part of the renderer", () => {
     it("eases its gain from today's at `from` to `nearGain` at the floor, with the same distance", () => {
       expect(homeGainAt(300, HOME_LIGHT)).toBe(HOME_LAMP.gain);
       expect(homeGainAt(200, HOME_LIGHT)).toBe(HOME_LAMP.gain);
-      const eased = (d: number) => HOME_LAMP.gain + (HOME_LAMP.nearGain - HOME_LAMP.gain) * ((1 - d / 200) / (1 - FLOOR));
+      const eased = (d: number) => HOME_LAMP.gain + (HOME_LAMP.nearGain - HOME_LAMP.gain) * ((1 - homeScaleAt(d, HOME_LIGHT)) / (1 - FLOOR));
       expect(homeGainAt(100, HOME_LIGHT)).toBeCloseTo(eased(100), 12);
       expect(homeGainAt(19, HOME_LIGHT)).toBeCloseTo(eased(19), 12);
       expect(homeGainAt(HOME_LAMP.from * FLOOR, HOME_LIGHT)).toBeCloseTo(HOME_LAMP.nearGain, 12);
@@ -361,7 +392,7 @@ describe("the cold open's part of the renderer", () => {
       expect(homeLight(knob, { from: -3, least: -1, nearGain: Number.NaN })).toMatchObject({ from: 200, least: 0.25, nearGain: 1.5 });
       expect(homeLight(knob, { from: Infinity })).toMatchObject({ from: 200 });
       // `least` no larger than the core: refused over it, and dragged down to a core set under it.
-      expect(homeLight(knob, { least: 5 })).toMatchObject({ least: 0.25 });
+      expect(homeLight(knob, { least: HOME_LAMP.core + 1 })).toMatchObject({ least: 0.25 });
       expect(homeLight(knob, { least: HOME_LAMP.core })).toMatchObject({ least: HOME_LAMP.core });
       expect(homeLight(knob, { core: 2 })).toMatchObject({ core: 2, least: 2 });
       homeLight(knob, { core: HOME_LAMP.core, least: 0.25 });
@@ -372,7 +403,7 @@ describe("the cold open's part of the renderer", () => {
       expect(lite.made.filter((m) => m.name === COLD_HOME_MESH).at(-1)).toBe(card);
       const v = { ...HOME_LIGHT, from: 100, least: 0.5, nearGain: 0 };
       expect(card.scaling.x).toBeCloseTo(homeScaleAt(19, v), 9);
-      expect(card.scaling.x).toBeCloseTo(0.19, 9);
+      expect(card.scaling.x).toBeCloseTo((0.19 * 1.19) / 2, 9);
       expect(homeLight(knob).drawnGain).toBeCloseTo(homeGainAt(19, v), 9);
       expect(dimOf(card)).toBeCloseTo(homeGainAt(19, v) / HOME_LAMP.gain, 6);
       side.releaseBodies();
@@ -404,7 +435,7 @@ describe("the cold open's part of the renderer", () => {
     expect(Array.from(first.positions)).toEqual(Array.from(before.positions));
     expect(Array.from(first.colors)).toEqual(Array.from(before.colors));
     expect(gainOf(first)).toBe(gainOf(before));
-    expect(gainOf(first)).toContain(`baseColor*${HOME_LAMP.gain}.0`);
+    expect(gainOf(first)).toContain(`baseColor*${Number.isInteger(HOME_LAMP.gain) ? `${HOME_LAMP.gain}.0` : HOME_LAMP.gain};`);
     expect([first.scaling.x, before.scaling.x]).toEqual([1, 1]);
     expect(homeLight(knob)).toMatchObject(HOME_LIGHT);
     plain.side.releaseBodies();

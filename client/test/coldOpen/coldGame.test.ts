@@ -11,10 +11,15 @@ import { EMPTY_GAME, WALK_SIDE } from "../../src/game.js";
 import { COLD_LOOK, COLD_LOOKS, COLD_RAIN, COLD_TOWN, coldLookNameOf, coldOpenGame } from "../../src/game/coldOpen/coldGame.js";
 import { modelsAhead } from "../../src/game/town/modelsAhead.js";
 import { FILES_LOOK_FRAMES, PARTY_WAIT_MS, createColdOpenSide } from "../../src/game/coldOpen/coldSide.js";
-import { COLD_RULES, COLD_WALK, coldStart, createColdWorld } from "../../src/game/coldOpen/coldWorld.js";
+import { COLD_RULES, COLD_WALK, coldOpening, coldSpawn, coldStart, createColdWorld, openingFor, redWindows } from "../../src/game/coldOpen/coldWorld.js";
 import { CATCH_BLACK_MS, CATCH_STRIKE_MS } from "../../src/game/coldOpen/coldCatch.js";
 import type { ColdBeat } from "../../src/game/coldOpen/coldCues.js";
-import { DIRECTOR, createDirector, emptyStage, type Beat, type Director, type DirectorInput } from "../../src/game/coldOpen/director.js";
+import { emptyStage } from "../../src/game/coldOpen/director.js";
+import { VISITS, createVisits, type VisitsInput } from "../../src/game/coldOpen/visits.js";
+import type { SceneBeat } from "../../src/game/coldOpen/coldCues.js";
+import type { SceneDirector } from "../../src/game/coldOpen/coldSide.js";
+import { LINE_AT, START_OUT, barExitAt, barExitEnd, barExitStop, redLookedAt } from "../../src/game/coldOpen/barExit.js";
+import { HER_LINES, HER_MANIFEST } from "../../src/game/coldOpen/herLines.js";
 import { directorTown } from "../../src/game/coldOpen/coldTown.js";
 import { walkGround } from "../../src/sim/car/start.js";
 import { homeFor } from "../../src/game/coldOpen/home.js";
@@ -74,16 +79,58 @@ describe("the cold-open game", () => {
     for (const key of Object.keys(EMPTY_GAME.audio())) expect(typeof (own as unknown as Record<string, unknown>)[key], key).toBe(typeof (EMPTY_GAME.audio() as unknown as Record<string, unknown>)[key]);
   });
 
-  it("starts at the bar's door, with the renderer's first build there", () => {
+  it("starts in the bar's doorway facing out, with the renderer's first build there", () => {
     const game = coldOpenGame(hooks());
     const start = game.startOf(SEED)!;
-    const door = arriveOut(bar());
-    expect(Math.hypot(start.x - door.x, start.z - door.z)).toBeLessThan(0.01);
-    expect(start).toEqual(coldStart(SEED));
+    const { door } = coldOpening(SEED)!;
+    // In the doorway: its middle, a hull's breadth out of the wall's line, facing the street.
+    expect(Math.hypot(start.x - (door.x + door.nx * START_OUT), start.z - (door.z + door.nz * START_OUT))).toBeLessThan(0.01);
+    expect(Math.hypot(start.x - arriveOut(bar()).x, start.z - arriveOut(bar()).z)).toBeLessThan(1);
+    expect(Math.cos(start.yaw - Math.atan2(door.nx, door.nz))).toBeCloseTo(1, 9);
+    expect(start).toEqual(coldSpawn(SEED));
     // Not the detective's start at the municipal building.
     const office = townStart(SEED);
     expect(Math.hypot(start.x - office.x, start.z - office.z)).toBeGreaterThan(1);
   }, timeLimit(60_000));
+
+  it("plays its opening from the bar's doorway to the sidewalk facing home, her line from 0:03, the controls hers as it ends; calm, where it ends", () => {
+    const town = directorTown(SEED, walkGround(SEED));
+    const o = openingFor(SEED, false, town)!;
+    const { door, aim } = coldOpening(SEED)!;
+    expect(o.door).toEqual(door);
+    expect(door.width).toBe(bar().doorWidth);
+    const spawn = coldSpawn(SEED);
+    expect(o.keys[0]!.pos.x).toBeCloseTo(spawn.x, 9);
+    expect(o.keys[0]!.pos.z).toBeCloseTo(spawn.z, 9);
+    const stop = barExitStop(door, aim);
+    expect(o.keys.at(-1)!.pos).toEqual(stop.pos);
+    expect(o.keys.at(-1)!.look).toEqual(stop.look);
+    // Home: the porch light where it is in sight from the start, else the way home.
+    const home = homeFor(SEED)!;
+    expect(aim).toEqual(home.seen ? { x: home.porch.x, z: home.porch.z } : expect.anything());
+    // Her line from 0:03, her looks on its marks; the controls hers as its last word ends.
+    expect(o.lineAt).toBe(LINE_AT);
+    const said = HER_MANIFEST[0]!;
+    expect(o.handOver).toBeCloseTo(Math.max(barExitEnd(o.keys), LINE_AT + said.seconds - said.tail), 9);
+    expect(o.handOver).toBeGreaterThan(14);
+    expect(o.handOver).toBeLessThan(16);
+    // The red windows across the street, some in sight; the first look on the nearest of those.
+    const reds = redWindows(SEED, { x: stop.pos.x, y: door.y + 1.6, z: stop.pos.z }, town);
+    expect(reds.some((r) => r.seen)).toBe(true);
+    const first = barExitAt(o.keys, LINE_AT + HER_LINES[0]!.marks![0]!).look;
+    const nearest = redLookedAt(door, stop.pos, aim, reds)!;
+    // Across the street from the bar where one is in sight there; this bar faces the water, with none across: then on the way home.
+    const across = (r: { x: number; z: number }): number => (r.x - stop.pos.x) * door.nx + (r.z - stop.pos.z) * door.nz;
+    expect(reds.filter((r) => r.seen && across(r) > 0)).toEqual([]);
+    expect((nearest.x - stop.pos.x) * (aim.x - stop.pos.x) + (nearest.z - stop.pos.z) * (aim.z - stop.pos.z)).toBeGreaterThan(0);
+    expect(Math.hypot(nearest.x - stop.pos.x, nearest.z - stop.pos.z)).toBeLessThan(60);
+    expect(Math.cos(first.yaw - Math.atan2(nearest.x - stop.pos.x, nearest.z - stop.pos.z))).toBeCloseTo(1, 9);
+    // Calm: no steps and no looks: where the script ends, facing home, from the first frame; and put there.
+    const calm = openingFor(SEED, true, town)!;
+    expect(calm.keys).toEqual([{ at: 0, pos: stop.pos, look: stop.look }]);
+    expect(calm.handOver).toBeCloseTo(o.handOver, 9);
+    expect(coldSpawn(SEED, true)).toEqual({ x: stop.pos.x, z: stop.pos.z, yaw: stop.look.yaw });
+  }, timeLimit(120_000));
 
   it("faces along the way home: the route from the bar's door to the porch light", () => {
     const home = homeFor(SEED)!;
@@ -141,7 +188,7 @@ describe("the cold-open world", () => {
     const at = COLD_RULES.spawn(world);
     const door = arriveOut(bar());
     expect(Math.hypot(at.pos.x - door.x, at.pos.z - door.z)).toBeLessThan(12);
-    expect(at.yaw).toBeCloseTo(coldStart(SEED).yaw, 9);
+    expect(at.yaw).toBeCloseTo(coldSpawn(SEED).yaw, 9);
     const p = addPlayer(world, COLD_RULES) as Walker;
     expect(Math.hypot(p.pos.x - at.pos.x, p.pos.z - at.pos.z)).toBeLessThan(1e-9);
     // A press at the bar's street door, which would take the detective in.
@@ -165,24 +212,24 @@ function fakeHost(engaged = true) {
     canvas: { clientWidth: 1280, clientHeight: 720 },
     renderer: { setView: rec("setView"), project: () => null, cameraPosition: () => ({ x: 0, y: 1.6, z: 0 }) },
     hud: { setPrompt: rec("setPrompt"), setMap: rec("setMap"), setDrive: rec("setDrive"), setHorn: rec("setHorn"), setSport: rec("setSport"), setLampKind: rec("setLampKind"), setSpeech: rec("setSpeech"), setHeard: rec("setHeard"), setDark: rec("setDark"), flash: rec("flash") },
-    input: { engaged, setSuppressed: rec("setSuppressed") },
-    ambient: { thud: rec("thud"), car: rec("car"), horn: rec("horn"), indoor: rec("indoor"), setHush: rec("setHush"), prepareMotif: rec("prepareMotif"), motif: rec("motif"), cutMotif: rec("cutMotif") },
+    input: { engaged, setSuppressed: rec("setSuppressed"), setLook: rec("setLook") },
+    ambient: { thud: rec("thud"), car: rec("car"), horn: rec("horn"), indoor: rec("indoor"), door: rec("door"), setHush: rec("setHush"), prepareMotif: rec("prepareMotif"), motif: rec("motif"), cutMotif: rec("cutMotif"), speak: rec("speak"), cutSpeech: rec("cutSpeech") },
   };
   return { host, calls, named: (name: string) => calls.filter((c) => c.name === name) };
 }
 
-/** A director that brings the beats it is given at the frames asked, and writes down what it was handed. */
-function scripted(at: Record<number, Beat[]> = {}) {
-  const inputs: DirectorInput[] = [];
+/** A scene that brings the beats it is given at the frames asked, and writes down what it was handed. */
+function scripted(at: Record<number, SceneBeat[]> = {}) {
+  const inputs: VisitsInput[] = [];
   let frame = 0;
-  const director: Director = {
+  const director: SceneDirector = {
     stage: { creature: null, fade: 1, card: null, eye: { x: 0, y: 0, z: 0 } },
     step: (input) => {
       inputs.push({ ...input });
       return at[frame++] ?? [];
     },
-    state: () => ({ phase: "walk", played: 0, appearances: 0, rung: null, distance: null, seen: false, sighted: false, unseenFor: 0, moved: 0, trigger: null, lullFor: 0, creature: null, card: 0, ahead: "facing", lastSeen: null, nearerThan: null, due: null, lookout: null, cardBehind: null, fade: 0, inView: false, withdrew: false }),
-    force: () => "The omen, now.",
+    state: () => ({ phase: "wait", played: 0, visits: 0, on: null, distance: null, fade: 0, searching: null, how: null, record: [], calm: false }),
+    next: () => undefined,
   };
   const heard: ColdBeat[] = [];
   return { director, inputs, heard, scene: { director: () => director, listeners: [(b: ColdBeat) => void heard.push(b)], light: homeLightKnob(TITLE_LOOK) } };
@@ -311,7 +358,7 @@ describe("the cold-open side", () => {
     side.dispose();
   });
 
-  it("shows no map, no line, no lamp, no captions and no caption of a room", () => {
+  it("shows no map, no line, no lamp, no captions and no caption of a room; the only room heard is the bar's, through its door as it shuts", () => {
     const { host, named } = fakeHost();
     const side = coldOpenGame(hooks()).side(host as never);
     side.atRest();
@@ -321,8 +368,8 @@ describe("the cold-open side", () => {
       for (const c of named(name)) expect(c.args[0], name).toBeNull();
     }
     for (const c of named("setSpeech")) expect(c.args[0]).toEqual([]);
-    // Nothing of a room's murmur or of a car's voice is fed to the sound.
-    expect(named("indoor")).toEqual([]);
+    // Nothing of a car's voice is fed to the sound, and of a room's murmur only the bar's, through its open door, on her first frame.
+    for (const c of named("indoor")) expect(c.args[0] as number).toBeLessThanOrEqual(1);
     expect(named("car")).toEqual([]);
   });
 
@@ -371,25 +418,30 @@ describe("the cold-open side", () => {
     const input = host.input as unknown as { suppressed: boolean };
     input.suppressed = true;
     const town = directorTown(SEED, walkGround(SEED));
-    const director = createDirector(town, DIRECTOR, emptyStage(), null);
+    const director = createVisits(town, { stage: emptyStage() });
     const heard: ColdBeat[] = [];
     const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), { director: () => director, listeners: [(b) => void heard.push(b)] });
     const me = { ...walker(), pos: { ...coldStart(SEED), y: 0 } as Walker["pos"] };
     const players = new Map([[1, me]]);
+    // The camera at her eye.
+    (host.renderer as unknown as { cameraPosition(): { x: number; y: number; z: number } }).cameraPosition = () => ({ x: me.pos.x, y: walkGround(SEED).heightAt(me.pos.x, me.pos.z) + 1.6, z: me.pos.z });
     const run = (n: number): void => {
       for (let i = 0; i < n; i++) {
         side.beforeSync(undefined as never, state(i, players), 1, 0.1);
         side.afterSync(undefined as never, state(i, players), 1, me, null);
       }
     };
-    // Forty seconds of loading: the omen (0:15) and the first appearance (0:25) stay ahead.
+    // Forty seconds of loading: the first visit (0:20) stays ahead.
     run(400);
     expect(director.state().played).toBe(0);
     expect(heard).toEqual([]);
     input.suppressed = false;
     run(160);
     expect(director.state().played).toBeCloseTo(16, 6);
-    expect(heard.map((b) => b.kind)).toContain("omen");
+    expect(heard).toEqual([]);
+    expect(VISITS[0]!.at).toBe(20);
+    run(60);
+    expect(heard.map((b) => b.kind)).toContain("visit");
     side.dispose();
   });
 
@@ -446,11 +498,12 @@ describe("the cold-open side", () => {
     side.dispose();
   });
 
-  it("tells the director where home is: the porch light the walk heads to", () => {
-    expect(code("game/coldOpen/coldGame.ts")).toMatch(/createDirector\(directorTown\(host\.seed, walkGround\(host\.seed\)\), DIRECTOR, stage, homeFor\(host\.seed\)\?\.porch \?\? null\)/);
+  it("runs the visits on the town as it reads it, calm as the page's choice is, on the game's one stage; and the opening out of the bar", () => {
+    expect(code("game/coldOpen/coldGame.ts")).toMatch(/createVisits\(directorTown\(host\.seed, walkGround\(host\.seed\)\), \{ calm: flashChoice\.calm\(\), stage \}\)/);
+    expect(code("game/coldOpen/coldGame.ts")).toMatch(/openingFor\(host\.seed, flashChoice\.calm\(\), /);
   });
 
-  it("hands every beat to the scene's listeners, and on the director's catch: the flag first, the player held, then on the sting black and its beat, then the end", () => {
+  it("hands every beat to the scene's listeners, and on the visits' catch: the flag first, the player held, then on the sting black and its beat, then the end", () => {
     vi.useFakeTimers();
     try {
       const h = hooks();
@@ -458,7 +511,7 @@ describe("the cold-open side", () => {
       h.catchBegun.mockImplementation(() => order.push("seen"));
       h.end.mockImplementation(() => order.push("end"));
       const { host, named } = fakeHost();
-      const s = scripted({ 1: [{ kind: "omen", x: 1, z: 2 }], 3: [{ kind: "lull" }], 5: [{ kind: "catch", why: "turned", x: 5, z: 6 }] });
+      const s = scripted({ 1: [{ kind: "visit", n: 1, x: 1, y: 0, z: 2, head: { x: 1, y: 9.6, z: 2 }, distance: 2, turn: 0 }], 3: [{ kind: "lull" }], 5: [{ kind: "catch", x: 5, z: 6 }] });
       const side = createColdOpenSide(host as never, WALK_SIDE, h, s.scene);
       const players = new Map([[1, walker()]]);
       side.atRest();
@@ -467,11 +520,11 @@ describe("the cold-open side", () => {
         side.afterSync(undefined as never, state(i, players), 1, walker(), null);
       };
       for (let i = 0; i < 5; i++) frame(i);
-      expect(s.heard.map((b) => b.kind)).toEqual(["omen", "lull"]);
+      expect(s.heard.map((b) => b.kind)).toEqual(["visit", "hit", "lull"]);
       expect(h.catchBegun).not.toHaveBeenCalled();
       expect(side.holdsFrame()).toBe(false);
       frame(5);
-      expect(s.heard.map((b) => b.kind)).toEqual(["omen", "lull", "catch"]);
+      expect(s.heard.map((b) => b.kind)).toEqual(["visit", "hit", "lull", "catch"]);
       expect(order).toEqual(["seen"]);
       expect(named("setSuppressed").map((c) => c.args[0])).toEqual([true]);
       // A renderer is not swapped under it, and the director is stepped no more.
@@ -485,7 +538,7 @@ describe("the cold-open side", () => {
       frame(7);
       expect(named("setDark").map((c) => c.args[0])).toContain(true);
       expect(named("thud")).toEqual([]);
-      expect(s.heard.map((b) => b.kind)).toEqual(["omen", "lull", "catch", "sting"]);
+      expect(s.heard.map((b) => b.kind)).toEqual(["visit", "hit", "lull", "catch", "sting"]);
       vi.advanceTimersByTime(CATCH_BLACK_MS - 1);
       expect(h.end).not.toHaveBeenCalled();
       vi.advanceTimersByTime(1);
@@ -517,10 +570,10 @@ describe("the cold-open side", () => {
       // Tests run as a development build.
       expect(import.meta.env.DEV).toBe(true);
       expect(side.applyOwnView("coldstate", [])).toBe(true);
-      expect(String(named("flash").at(-1)!.args[0])).toMatch(/^walk at 0\.0 s, 0\/5 appearances/);
+      expect(String(named("flash").at(-1)!.args[0])).toMatch(/^walk at 0\.0 s, 0\/7 visits/);
       expect(info).toHaveBeenCalledTimes(1);
       expect(side.applyOwnView("coldnext", [])).toBe(true);
-      expect(named("flash").at(-1)!.args[0]).toBe("The omen, now.");
+      expect(named("flash").at(-1)!.args[0]).toBe("Visit 1, now.");
       // Any other word is the base side's.
       expect(side.applyOwnView("hand", [])).toBe(false);
     } finally {
@@ -543,10 +596,10 @@ describe("the cold-open side", () => {
       side.afterSync(undefined as never, state(1, new Map([[1, me]])), 1, me, null);
       expect(hook.state()).toMatchObject({ phase: "walk", played: 0, player: { x: 12, y: 1, z: -4, yaw: 0.7 }, eye: { x: 0, y: 1.6, z: 0 } });
       expect(hook.state()!.home).toEqual(homeFor(SEED)!.porch);
-      expect(hook.next()).toBe("The omen, now.");
+      expect(hook.next()).toBe("Visit 1, now.");
       // The light's knob, the scene's own: its values as they stand.
       expect(typeof hook.light).toBe("function");
-      expect(hook.light()).toMatchObject({ gain: 3, core: 4.8, halo: 14.4 });
+      expect(hook.light()).toMatchObject({ gain: 3.6, core: 9.6, halo: 28.8 });
       // Nothing on the screen, nothing in the console.
       expect(named("flash")).toEqual([]);
       expect(info).not.toHaveBeenCalled();
@@ -603,7 +656,7 @@ describe("the cold-open side", () => {
       try {
         const h = hooks();
         const { host, calls } = fakeHost();
-        const s = scripted({ 1: [{ kind: "catch", why: "turned", x: 5, z: 6 }] });
+        const s = scripted({ 1: [{ kind: "catch", x: 5, z: 6 }] });
         const side = createColdOpenSide(host as never, WALK_SIDE, h, s.scene);
         const players = new Map([[1, walker()]]);
         side.atRest();
@@ -629,7 +682,7 @@ describe("the cold-open side", () => {
   it("ends the scene, with no catch and no flag, on the first frame a party is there", () => {
     const h = hooks();
     const { host, named } = fakeHost();
-    const s = scripted({ 200: [{ kind: "catch", why: "waited", x: 0, z: 0 }] });
+    const s = scripted({ 200: [{ kind: "catch", x: 0, z: 0 }] });
     const side = createColdOpenSide(host as never, WALK_SIDE, h, s.scene);
     const players = new Map([[1, walker()]]);
     side.atRest();
@@ -873,7 +926,7 @@ describe("the scene's sound in its session", () => {
     host.ambient = { ...ambient, coldRoar: () => undefined } as never;
     const spare = vi.fn(() => true);
     const catchAt = COLD_RENDERS.length + 3;
-    const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), { ...scripted({ [catchAt]: [{ kind: "catch", why: "turned", x: 5, z: 6 }] }).scene, page, spare });
+    const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), { ...scripted({ [catchAt]: [{ kind: "catch", x: 5, z: 6 }] }).scene, page, spare });
     const players = new Map([[1, walker()]]);
     const frame = (i: number): void => {
       side.beforeSync(undefined as never, state(i, players), 1, 1 / 60);
@@ -913,7 +966,7 @@ describe("the scene's sound in its session", () => {
     const { ambient, page, log } = soundBus();
     const { host } = fakeHost();
     host.ambient = ambient as never;
-    const s = scripted({ 1: [{ kind: "catch", why: "turned", x: 0, z: 0 }] });
+    const s = scripted({ 1: [{ kind: "catch", x: 0, z: 0 }] });
     const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), { ...s.scene, listeners: [coldSoundCues(ambient as never, page)], page });
     const players = new Map([[1, walker()]]);
     for (let i = 0; i < 3; i++) {
@@ -932,7 +985,7 @@ describe("the scene's sound in its session", () => {
     const { host } = fakeHost();
     const cue = coldSoundCues(host.ambient as never, null);
     cue({ kind: "sting" });
-    cue({ kind: "omen", x: 0, z: 0 });
+    cue({ kind: "hit", n: 1 });
   });
 
   it("puts mix() and audio() on the measuring hook under its rule: the live mix, and the page's sound as a stream", () => {

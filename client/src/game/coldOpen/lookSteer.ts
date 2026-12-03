@@ -9,6 +9,8 @@
  * - **A follow** eases toward a target read each frame (a moving head) with a time constant of `FOLLOW_EASE`, rather than snapping to it,
  *   so that a head that twitches or jumps is followed smoothly. A follow given while a turn is under way starts where the turn ends; with
  *   no look of its own yet it starts on the target. It holds until `release`.
+ * - **Never locked**: a turn's length that is no number, or no end, is taken as none, and a followed target that reads no number holds
+ *   the look where it is.
  * - **A frame not played** (a pause, the loading cover) changes nothing and gives the same look again: the view is not handed back, and
  *   the turn goes on along the same curve when play resumes.
  *
@@ -79,7 +81,8 @@ export function createLookSteer(): LookSteer {
         fromPitch: from.pitch,
         dYaw: shortWay(from.yaw, to.yaw),
         dPitch: to.pitch - from.pitch,
-        seconds: Math.max(0, seconds),
+        // A length that is no number, or no end, is none: nothing may hold the view for ever.
+        seconds: Number.isFinite(seconds) && seconds > 0 ? seconds : 0,
         t: 0,
       };
       look = { yaw: from.yaw, pitch: from.pitch };
@@ -104,13 +107,15 @@ export function createLookSteer(): LookSteer {
       const d = dt > 0 ? dt : 0;
       if (turn !== null) {
         turn.t += d;
-        const u = turn.t >= turn.seconds - END_SLACK ? 1 : turn.t / turn.seconds;
+        const u = turn.t >= turn.seconds - END_SLACK || !(turn.seconds > 0) ? 1 : turn.t / turn.seconds;
         const s = u * u * (3 - 2 * u);
         look = { yaw: turn.fromYaw + turn.dYaw * s, pitch: turn.fromPitch + turn.dPitch * s };
         if (u === 1) turn = null;
         return give();
       }
       const want = target!();
+      // A target that reads no number holds the look where it is: the view is never sent to nowhere.
+      if (!Number.isFinite(want.yaw) || !Number.isFinite(want.pitch)) return give();
       if (look === null) {
         look = { yaw: want.yaw, pitch: want.pitch };
         return give();

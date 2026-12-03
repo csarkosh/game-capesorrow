@@ -30,17 +30,17 @@
  *
  * - **Steps** from the player's own movement (`coldStride.ts`), dry and close on the scene's bus (each foot's render is already a little
  *   to its side), and through the street's echo: a convolver of the instrument's impulse response, unnormalised, fed by a mono send.
- * - **Breath**: the settled loop from the start, the frightened from the first appearance, equal-power over `breathFade`; a little louder
- *   and quicker at a sprint.
- * - **The creak** placed where the director says: summed to mono and panned equal-power (`PAN_LAW`) by its bearing from the player's
- *   facing, levelled and darkened by its distance,
- *   each frame while it sounds. The omen's `creakAfterOmen` seconds of play after the omen (the motif's omen first); each appearance's as
- *   it comes, rendered at that rung's nearness. Never two at once: a new one takes the last away over `creakCut` (0.15 s).
- * - **The visits' hits** (`coldVisitHit`): the hit `VISIT_HIT` names (`coldRenders.ts`), as the view reaches the creature, at once and
- *   whole, at its visit's peak (`visitHitDb`: -14 dBFS at the first to -5 at the seventh), levelled by its samples' own peak, in the
- *   middle; **the snaps** (`coldSnap`) of its joints as they twitch, each variant in its turn, `snapUnder` under the visit's hit at their
- *   loudest, placed where the joint is heard. Neither waits on its samples: one asked before they are whole is skipped, never played late;
- *   none after the catch.
+ * - **Breath**: the settled loop from the start, the frightened from the first visit on (it never settles again), equal-power over
+ *   `breathFade`; a little louder and quicker at a sprint.
+ * - **The creak** at the first visit, far off, placed where it stands: summed to mono and panned equal-power (`PAN_LAW`) by its bearing
+ *   from the player's facing, levelled and darkened by its distance, each frame while it sounds, rendered at the first visit's distance
+ *   (`creak1`); the nearer visits have their hits.
+ * - **The visits' hits** (`coldVisitHit`, and the `hit` beat): the hit `VISIT_HIT` names (`coldRenders.ts`), as the view reaches the
+ *   creature, at once and whole, at its visit's peak (`visitHitDb`: -14 dBFS at the first to -5 at the seventh), levelled by its samples'
+ *   own peak, in the middle; **the snaps** (`coldSnap`) of its joints as they twitch, each variant in its turn, `snapUnder` under the
+ *   visit's hit at their loudest in either ear once placed where the joint is heard (`panPeak`). Neither waits on its samples: one asked
+ *   before they are whole is skipped, never played late; none after the catch. A visit that is gone between two frames (from the third)
+ *   goes with a tick of static (the crackle, at `LEAVE_TICK` of the mix's).
  * - **The gutter** at the downpipe by the bar's door (`gutterPlace`), by distance to nothing at `gutterGone`.
  * - **The world's beds** (the rain, the wind, the surf) stand lower and duller in the scene from its first frame (`worldShare`,
  *   `worldLowpassHz`), through the bus's muffle of the world, the one ask of it a frame. **The lull** takes them `lullDrop` under that
@@ -49,8 +49,8 @@
  *   silence's taken on the audio clock. **The swell**: the motif's top chord at `chord` under its level (its own cue), the low swell at its
  *   last rise, and, where the scare plays its full variant, the bright swell (`coldZip`, `sound/zip.ts`: right to left, ending exactly
  *   where the silence begins: it is the riser now, and no other plays; stopped over the roar's edge on a way out); the low swell, the
- *   chord and any creak still ringing each cut there on their own, over `silenceEdge` (no creak starts after the catch, the omen's
- *   neither). **The silence**:
+ *   chord and any creak still ringing each cut there on their own, over `silenceEdge` (no creak starts after the catch). **The
+ *   silence**:
  *   the bus's whole scene (the scene's own bus and every scare sound, the motif, the rain) held at `silence` (about -38 dB) from the
  *   swell's end, reached within `silenceEdge`, to the sting: nothing raises it once begun (a duck's giving back, a whole frame, the
  *   scare's let-go), and only the scene's being let go (`coldEnd`, `disposed`) gives it back. **The sting**: the finish's level set
@@ -109,7 +109,7 @@ import type { InsideRoom } from "../../sim/inside/rooms.js";
 import { CATCH_STRIKE_MS, CATCH_SWELL_MS } from "./coldCatch.js";
 import type { ColdBeat } from "./coldCues.js";
 import { finishEnd } from "./coldScore.js";
-import { COLD_MIX, FINISH_SPAN, bearingPan, creakCutoff, creakDb, dbGain, finishCurve, gutterLevel, setMix, snapDb, swellLevel, visitHitDb, type ColdMix } from "./coldMix.js";
+import { COLD_MIX, FINISH_SPAN, bearingPan, creakCutoff, creakDb, dbGain, finishCurve, gutterLevel, panPeak, setMix, snapDb, swellLevel, visitHitDb, type ColdMix } from "./coldMix.js";
 import { createStride, type StepCue } from "./coldStride.js";
 import { CREAK_RUNGS, renderWork } from "./coldRenders.js";
 import { bufferWork, slices, type Slices } from "./renderSlices.js";
@@ -293,6 +293,10 @@ const BURST_MOST = 8;
 const HOLD_OUT = 5;
 /** The breath's sprint lift and pace follow the speed by this (s). */
 const BREATH_EASE = 0.3;
+/** The tick of static as a visit is gone between two frames: the crackle at this share of the mix's level. */
+export const LEAVE_TICK = 0.4;
+/** The creak heard at the first visit: the render at its distance (`CREAK_RUNGS`' second, 110 m). */
+const VISIT_CREAK = 1;
 /** How many steps are kept to be cut on the sting: a step is under 0.15 s and come four a second. */
 const STEP_RING = 4;
 
@@ -419,8 +423,6 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
   /** The world's share and low-pass as last asked of the bus's muffle (NaN before the scene's first frame asks). */
   let worldShare = Number.NaN;
   let worldHz = Number.NaN;
-  let omenIn: number | null = null;
-  let omenX = 0, omenZ = 0;
   /** The last value written to each per-frame parameter, so a frame writes only what changed. */
   const last = new Float64Array(10).fill(Number.NaN);
   const S_SETTLED = 0, S_FRIGHT = 1, S_BREATH = 2, S_RATE = 3, S_GUTTER = 4, S_GUTTER_PAN = 5, S_CREAK = 6, S_CREAK_HZ = 7, S_CREAK_PAN = 8, S_SWELL = 9;
@@ -979,6 +981,15 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     sw.src.stop(now + 2 * mix.roarEdge);
   };
 
+  /** The hit of visit `n` now (see `coldVisitHit`). */
+  const visitHit = (n: number): void => {
+    visitAt = Math.min(7, Math.max(1, Math.round(n)));
+    // None before its samples are whole (skipped, not kept for later), none after the catch or the end.
+    if (g === null || host === null || ended || stingAt !== null || visitHitBuf === null) return;
+    const peak = Math.max(visitHitBuf.peak, 1e-9);
+    oneShot(visitHitBuf.buf, dbGain(visitHitDb(visitAt, mix)) / peak, g.out, host.ctx.currentTime);
+  };
+
   const forget = (): void => {
     making = null;
     echoIR = null;
@@ -1074,13 +1085,6 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         pz = feed.z;
         yaw = feed.yaw;
         if (cue !== null) playStep(cue, now);
-        if (feed.playing && omenIn !== null) {
-          omenIn -= feed.dt;
-          if (omenIn <= 0) {
-            omenIn = null;
-            playCreak(0, omenX, omenZ, mix.creakOmen);
-          }
-        }
         // A creak still ringing is cut at the silence (scheduled at the catch): not placed again from there.
         if (creak !== null && now < silenceAt) placeCreak(creak, now, false);
         // The swell: its level from the lull's clock, which runs only while the scene is played.
@@ -1099,7 +1103,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
           // Out of hearing, its side is left as it was.
           if (level > 0) follow(S_GUTTER_PAN, g.gutterPan.pan, bearingPan(dx, dz, yaw), now, FOLLOW, 1e-3);
         }
-        // The breath: settled giving way to frightened from the first sighting, equal-power; a little up at a sprint.
+        // The breath: settled giving way to frightened from the first visit, for good, equal-power; a little up at a sprint.
         const u = frightAt === null ? 0 : Math.min(1, Math.max(0, (now - frightAt) / mix.breathFade));
         follow(S_SETTLED, g.settled.gain, Math.cos((Math.PI / 2) * u) * dbGain(mix.breathSettled), now, FOLLOW);
         follow(S_FRIGHT, g.frightened.gain, Math.sin((Math.PI / 2) * u) * dbGain(mix.breathFrightened), now, FOLLOW);
@@ -1115,15 +1119,16 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         if (g === null || host === null || ended) return;
         const now = host.ctx.currentTime;
         switch (beat.kind) {
-          case "omen":
-            omenIn = mix.creakAfterOmen;
-            omenX = beat.x;
-            omenZ = beat.z;
-            return;
-          case "appearance":
-            omenIn = null;
+          case "visit":
             frightAt ??= now;
-            playCreak(Math.min(beat.n, CREAK_RUNGS.length - 1), beat.x, beat.z, 0);
+            if (beat.n === 1) playCreak(VISIT_CREAK, beat.x, beat.z, 0);
+            return;
+          case "hit":
+            visitHit(beat.n);
+            return;
+          case "leave":
+            // Gone between two frames, with a tick of static.
+            if (beat.how === "cut" && crackleBuf !== null && stingAt === null) burstShot(crackleBuf, cracklePeak, LEAVE_TICK * dbGain(mix.crackle), startOf(now));
             return;
           case "lull": {
             lullAt = now;
@@ -1143,9 +1148,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
             // The low swell at its peak cut at the silence on its own (so the sting's sum is free of it); the motif's top chord is cut by
             // its own cue (`coldCues.ts`). No riser: the bright swell (`coldZip`) is the riser now.
             swell?.gain.gain.setTargetAtTime(0, silenceAt, mix.silenceEdge / EDGE_TAUS);
-            // A creak still ringing is cut there too, on its own (its tail would be the loudest thing in the silence), and the omen's
-            // creak still to come never comes.
-            omenIn = null;
+            // A creak still ringing is cut there too, on its own (its tail would be the loudest thing in the silence).
             if (creak !== null) {
               creak.gain.gain.setTargetAtTime(0, silenceAt, mix.silenceEdge / EDGE_TAUS);
               creak.src.stop(silenceAt + 2 * mix.silenceEdge);
@@ -1154,7 +1157,6 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
           }
           case "sting": {
             ended = true;
-            omenIn = null;
             const out = g.out.gain;
             out.cancelScheduledValues(now);
             out.setValueAtTime(out.value, now);
@@ -1304,13 +1306,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         const asked = r !== null && roarPlan !== null ? planAt(r.held || r.srcs.length === 0 ? r.offset : r.offset + Math.max(0, now - r.at)) : roarAsked;
         return { audio: now, swell: swell === null ? 0 : (last[S_SWELL] as number), roar: finishLevel(asked) };
       },
-      coldVisitHit(n) {
-        visitAt = Math.min(7, Math.max(1, Math.round(n)));
-        // None before its samples are whole (skipped, not kept for later), none after the catch or the end.
-        if (g === null || host === null || ended || stingAt !== null || visitHitBuf === null) return;
-        const peak = Math.max(visitHitBuf.peak, 1e-9);
-        oneShot(visitHitBuf.buf, dbGain(visitHitDb(visitAt, mix)) / peak, g.out, host.ctx.currentTime);
-      },
+      coldVisitHit: (n) => visitHit(n),
       coldSnap(level, pan) {
         if (g === null || host === null || ended || stingAt !== null || snapBufs === null || !(level > 0)) return;
         const snap = snapBufs[snapNext % snapBufs.length] as { buf: AudioBuffer; peak: number };
@@ -1320,7 +1316,8 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         place.pan.value = Math.min(1, Math.max(-1, pan));
         place.connect(g.out);
         const down = mono(ctx, place);
-        oneShot(snap.buf, (Math.min(1, level) * dbGain(snapDb(visitAt, mix))) / Math.max(snap.peak, 1e-9), down, ctx.currentTime, () => {
+        // Its peak in the louder ear once placed, not only in the middle: under the hit by `snapUnder` wherever it is heard.
+        oneShot(snap.buf, (Math.min(1, level) * dbGain(snapDb(visitAt, mix))) / (Math.max(snap.peak, 1e-9) * panPeak(pan)), down, ctx.currentTime, () => {
           down.disconnect();
           place.disconnect();
         });

@@ -14,7 +14,8 @@
  *   one's reply was lost, and does not hide it). The page renders that job only; the worker carries on with the rest, and its own reply
  *   to that job, if it comes, is not used.
  * - **the worker's**: one that has said nothing at all for `WORKER_SILENT_MS` is taken for lost: it is ended, and the rest are the page's.
- *   One that has not said its first word within `WORKER_LOAD_MS` of being asked, likewise.
+ *   One that has not said its first word within `WORKER_LOAD_MS` of being asked, likewise. The page's asks for a job it took over count
+ *   toward neither: a worker done with everything else is quiet because it has nothing to say.
  * A long render says it is busy every `BUSY_MS` of the worker's own clock (`coldRenders.ts`), so a slow worker that works is never cut.
  */
 import { renderName, type ColdRender } from "./coldQueue.js";
@@ -103,6 +104,11 @@ export function createRenders(request: RenderRequest, make: () => RenderWorker, 
       if (i === undefined) return undefined;
       if (got.has(i)) return got.get(i) ?? undefined;
       if (failed) return undefined;
+      // A job the page took over is the page's: asking for it is no wait on the worker, which may have said all it had to say.
+      if (taken.has(i)) {
+        asked = Number.NaN;
+        return undefined;
+      }
       const t = now();
       const step = Number.isNaN(asked) ? 0 : Math.min(ASK_MOST_MS, Math.max(0, t - asked));
       asked = t;
@@ -118,7 +124,6 @@ export function createRenders(request: RenderRequest, make: () => RenderWorker, 
         lost(`said nothing for ${WORKER_SILENT_MS / 1000} s`);
         return undefined;
       }
-      if (taken.has(i)) return undefined;
       if (waiting !== i) {
         waiting = i;
         waited = 0;

@@ -1,16 +1,17 @@
 /**
  * The cold-open game: the session a device's first Play starts (`coldOpen.ts` chooses it). It is the empty game in the title's look, at
  * 18:00 in rain with the clock held (its rain drawn plainer: `COLD_RAIN`), its town drawing the title's red windows and no people, with
- * the creature, its glow and home's light added (`creatureParts.ts`), its world with no car, its wire acting on no press, its walker started at the bar's door facing along the way
- * home (`coldWorld.ts`), and its own half of a session (`coldSide.ts`), which has none of the detective's things and runs the scene: the
- * director (`director.ts`) on the town as it reads it (`coldTown.ts`) and told where home is (`home.ts`), the beats heard by the motif's cues and
+ * the creature, its glow, home's light and the bar's door's leaf added (`creatureParts.ts`), its world with no car, its wire acting on no
+ * press, its walker started in the bar's doorway facing out (`coldWorld.ts`), and its own half of a session (`coldSide.ts`), which has none
+ * of the detective's things and runs the scene: the opening out of the bar (`openingFor`, `barExit.ts`), her lines (`herVoice.ts`), the
+ * visits (`visits.ts`) on the town as it reads it (`coldTown.ts`), calm where the page's choice is (`flashChoice`), the beats heard by the motif's cues and
  * the scene's own sounds' (`coldCues.ts`, `coldSound.ts`, with the motif at the scene's mix, `coldMix.ts`), the gutter at the bar's
  * downpipe, the page's own audio for the title card's music (`coldPageAudio.ts`), and the catch, with the scare over the lull and the sting
  * where the page hands a way to make it (`coldScare.ts`'s `makeColdScare`, called as each session's side starts, so the clip is fetched
  * and decoded only then). Its sound is its own bus (`coldBus.ts`):
  * the game's own sounds with the scene's beside them, made only by this game, and built only when its side starts them.
  *
- * The stage (where the creature and its glow stand) is one record for the game's life, which each session's director writes and every
+ * The stage (where the creature and its glow stand) is one record for the game's life, which each session's visits write and every
  * renderer made for it reads, so a renderer swapped in mid-scene draws the creature where it was.
  */
 import { createClientSession } from "@csarkosh/engine/net/client";
@@ -32,10 +33,12 @@ import type { ColdOpenHooks } from "./coldOpen.js";
 import type { ColdLookName } from "./coldOpenCommand.js";
 import { createColdOpenSide } from "./coldSide.js";
 import { directorTown } from "./coldTown.js";
-import { COLD_WALK, coldStart, createColdWorld } from "./coldWorld.js";
+import { COLD_WALK, coldSpawn, createColdWorld, openingFor } from "./coldWorld.js";
 import { creaturePartsWith, homeLightKnob } from "./creatureParts.js";
-import { DIRECTOR, createDirector, emptyStage } from "./director.js";
-import { homeFor } from "./home.js";
+import { emptyStage } from "./director.js";
+import { flashChoice } from "../flashing.js";
+import { loadHerLines } from "./herVoice.js";
+import { createVisits } from "./visits.js";
 
 /**
  * The scene's rain: the title's (`TITLE_LOOK.rain`, drawn faint on purpose for the title film) with its streaks plainer, so the rain
@@ -104,17 +107,20 @@ export function coldOpenGame(hooks: ColdOpenHooks, page: ColdPageAudio | null = 
   return {
     ...EMPTY_GAME,
     look,
-    startOf: (seed) => coldStart(seed),
+    startOf: (seed) => coldSpawn(seed, flashChoice.calm()),
     renderer: walkRenderer(creaturePartsWith(townPartsWith(COLD_TOWN), stage, light)),
     audio: () => createAmbientAudio(coldGameSound),
     side: (host) =>
       createColdOpenSide(host, walkSide(host, true), hooks, {
-        director: () => createDirector(directorTown(host.seed, walkGround(host.seed)), DIRECTOR, stage, homeFor(host.seed)?.porch ?? null),
+        director: () => createVisits(directorTown(host.seed, walkGround(host.seed)), { calm: flashChoice.calm(), stage }),
+        opening: () => openingFor(host.seed, flashChoice.calm(), directorTown(host.seed, walkGround(host.seed))),
+        voice: (signal) => loadHerLines(signal),
         listeners: [
           motifCues(
             host.ambient,
             (variant) => motifLevel(coldSoundOf(host.ambient)?.coldMix() ?? COLD_MIX, variant),
             () => (coldSoundOf(host.ambient)?.coldMix() ?? COLD_MIX).silenceEdge,
+            () => coldSoundOf(host.ambient)?.coldMix() ?? COLD_MIX,
           ),
           coldSoundCues(host.ambient, page),
         ],

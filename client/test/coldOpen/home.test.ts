@@ -237,8 +237,8 @@ describe("home's light", () => {
     return paintStep(agx({ r: rgb[0] * k * exposure, g: rgb[1] * k * exposure, b: rgb[2] * k * exposure }), TITLE_LOOK.palette);
   };
 
-  it("is a bright core about 5 m across and a soft halo three times its size, a lit window's worth of light at 250 m", () => {
-    expect([HOME_LAMP.core, HOME_LAMP.halo]).toEqual([4.8, 14.4]);
+  it("is a bright core about 10 m across and a soft halo three times its size, twice a lit window's worth of light at 250 m", () => {
+    expect([HOME_LAMP.core, HOME_LAMP.halo]).toEqual([9.6, 28.8]);
     expect(HOME_LAMP.halo).toBeCloseTo(3 * HOME_LAMP.core, 9);
     // The core holds level to about its edge and the halo falls to nothing at the card's rim.
     const coreEdge = HOME_LAMP.core / HOME_LAMP.halo;
@@ -276,8 +276,8 @@ describe("home's light", () => {
     }
   });
 
-  it("is lit at a gain of 3, between its least and its most: under 2 it greens and cools, over 4 the halation throws copies of it", () => {
-    expect(HOME_LAMP.gain).toBe(3);
+  it("is lit at a gain of 3.6, between its least and its most: under 2 it greens and cools, over 4 the halation throws copies of it", () => {
+    expect(HOME_LAMP.gain).toBe(3.6);
     expect([HOME_GAIN_LEAST, HOME_GAIN_MOST]).toEqual([2, 4]);
     expect(HOME_LAMP.gain).toBeGreaterThanOrEqual(HOME_GAIN_LEAST);
     expect(HOME_LAMP.gain).toBeLessThanOrEqual(HOME_GAIN_MOST);

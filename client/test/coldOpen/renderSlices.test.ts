@@ -218,13 +218,13 @@ describe("nothing waits on a slice", () => {
     expect(s.api.coldReady("creak1")).toBe(false);
     expect(s.api.coldReady("breathFrightened")).toBe(false);
     const sources = (): number => bus.ctx.nodesOf("source").length;
-    // The first appearance: its creak not whole, and the frightened breath not looping.
-    s.api.coldBeat({ kind: "appearance", n: 1, x: 0, y: 0, z: 30, distance: 30 });
+    // The first visit: its creak not whole, and the frightened breath not looping.
+    s.api.coldBeat({ kind: "visit", n: 1, x: 0, y: 0, z: 30, head: { x: 0, y: 9.6, z: 30 }, distance: 30, turn: 1 });
     expect(sources()).toBe(0);
     // Rendered to its end, the next beat plays it.
     while (s.api.coldPrepare("creak1") === "again");
     expect(s.api.coldReady("creak1")).toBe(true);
-    s.api.coldBeat({ kind: "appearance", n: 1, x: 0, y: 0, z: 30, distance: 30 });
+    s.api.coldBeat({ kind: "visit", n: 1, x: 0, y: 0, z: 30, head: { x: 0, y: 9.6, z: 30 }, distance: 30, turn: 1 });
     expect(sources()).toBe(1);
     while (s.api.coldPrepare("breathFrightened") === "again");
     expect(sources()).toBe(2);
@@ -238,14 +238,14 @@ describe("nothing waits on a slice", () => {
     m.side.unlocked(host as never);
     const cue = motifCues(m.api);
     small();
-    expect(m.api.prepareMotif("omen")).toBe("again");
-    expect(m.api.motifReady("omen")).toBe(false);
-    cue({ kind: "omen", x: 0, z: 90 });
+    expect(m.api.prepareMotif("a0")).toBe("again");
+    expect(m.api.motifReady("a0")).toBe(false);
+    cue({ kind: "hit", n: 1 });
     expect(ctx.of("source").length).toBe(0);
-    while (m.api.prepareMotif("omen") === "again");
-    expect(m.api.motifReady("omen")).toBe(true);
-    expect(m.api.prepareMotif("omen")).toBe(false);
-    cue({ kind: "omen", x: 0, z: 90 });
+    while (m.api.prepareMotif("a0") === "again");
+    expect(m.api.motifReady("a0")).toBe(true);
+    expect(m.api.prepareMotif("a0")).toBe(false);
+    cue({ kind: "hit", n: 1 });
     expect(ctx.of("source").length).toBe(1);
   });
 

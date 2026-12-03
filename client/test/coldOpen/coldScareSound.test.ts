@@ -95,7 +95,7 @@ function rig(o: { calm?: boolean; prepare?: boolean } = {}) {
   };
   /** The catch's beat, the sting expected, and, where the scare plays its full variant, the bright swell asked for (as the side does). */
   const catchBegins = (): void => {
-    api.coldBeat({ kind: "catch", why: "turned", x: 0, z: 0 });
+    api.coldBeat({ kind: "catch", x: 0, z: 0 });
     player.expect("sting", STRIKE);
     if (o.calm !== true) api.coldZip();
   };
@@ -500,7 +500,7 @@ describe("the catch's swell, cut off", () => {
 
   it("asked for a frame after the catch, still ends where the silence begins (started part way into its samples); never after it, never twice", () => {
     const r = rig();
-    r.api.coldBeat({ kind: "catch", why: "turned", x: 0, z: 0 });
+    r.api.coldBeat({ kind: "catch", x: 0, z: 0 });
     const at = r.ctx.now;
     r.frame(0.05);
     r.api.coldZip();
@@ -510,7 +510,7 @@ describe("the catch's swell, cut off", () => {
     expect(zips[0]!.startedAt).toBe(r.ctx.now);
     expect(zips[0]!.startOffset).toBeCloseTo(0.05, 9);
     const late = rig();
-    late.api.coldBeat({ kind: "catch", why: "turned", x: 0, z: 0 });
+    late.api.coldBeat({ kind: "catch", x: 0, z: 0 });
     late.frame(SWELL + 0.01);
     late.api.coldZip();
     expect(late.ofLength(ZIP_LENGTH)).toEqual([]);
@@ -537,18 +537,16 @@ describe("the catch's swell, cut off", () => {
     }
   });
 
-  it("cuts a creak still ringing at the silence, and starts none after the catch (the omen's too)", () => {
+  it("cuts a creak still ringing at the silence, and starts none after the catch", () => {
     const r = rig();
-    r.api.coldBeat({ kind: "appearance", n: 5, x: 0, y: 0, z: 32, distance: 32 });
+    r.api.coldBeat({ kind: "visit", n: 1, x: 0, y: 0, z: 32, head: { x: 0, y: 9.6, z: 32 }, distance: 32, turn: 1 });
     r.frames(0.2);
     const creak = r.sources().filter((x) => next(x, "filter") !== undefined);
     expect(creak.length).toBe(1);
-    // An omen whose creak would come 0.5 s after the catch, in the silence.
-    r.api.coldBeat({ kind: "omen", x: 0, z: 100 });
-    r.frames(COLD_MIX.creakAfterOmen - 0.5);
+    r.frames(1.5);
     r.catchBegins();
     const silenceAt = r.ctx.now + SWELL;
-    r.api.coldBeat({ kind: "appearance", n: 5, x: 0, y: 0, z: 32, distance: 32 });
+    r.api.coldBeat({ kind: "visit", n: 1, x: 0, y: 0, z: 32, head: { x: 0, y: 9.6, z: 32 }, distance: 32, turn: 1 });
     r.frames(STRIKE);
     // Its level to nothing at the silence within its edge, never written over nothing after, and its source stopped two edges on.
     const level = next(next(creak[0]!, "filter")!, "gain")!;

@@ -136,6 +136,17 @@ describe("the visits' hits and the snaps, played", () => {
     for (const o of src.outputs) if (o.kind === "gain") gain = (o as SceneNode).gain.value;
     return db(gain * p);
   };
+  /**
+   * The peak a placed sound reaches in its louder ear (dBFS at full volume), followed through the graph: its gain, the mono gain before its
+   * panner (the pan law's) and the panner's equal-power law for a mono sound at its pan (cos and sin of a quarter turn across).
+   */
+  const earDb = (src: SceneNode): number => {
+    const level = [...src.outputs].find((o) => o.kind === "gain") as SceneNode;
+    const down = [...level.outputs].find((o) => o.kind === "gain") as SceneNode;
+    const pan = [...down.outputs].find((o) => o.kind === "panner") as SceneNode;
+    const a = ((pan.pan.value + 1) * Math.PI) / 4;
+    return playedDb(src) + db(down.gain.value) + db(Math.max(Math.cos(a), Math.sin(a)));
+  };
 
   it("plays the hit at -14 dBFS peak at the first visit, 1.5 dB louder each visit, to -5 at the seventh (within half a dB)", () => {
     expect([1, 2, 3, 4, 5, 6, 7].map((n) => visitHitDb(n, { ...COLD_MIX }))).toEqual([-14, -12.5, -11, -9.5, -8, -6.5, -5]);
@@ -150,7 +161,7 @@ describe("the visits' hits and the snaps, played", () => {
     }
   });
 
-  it("plays a snap 18 dB under the visit's hit at its loudest, less as asked, placed where it is asked", () => {
+  it("plays a snap 18 dB under the visit's hit at its loudest in either ear, once placed where it is asked; less as asked", () => {
     expect(snapDb(4, { ...COLD_MIX })).toBe(visitHitDb(4, { ...COLD_MIX }) - 18);
     const { ctx, api } = rig();
     api.coldVisitHit(4);
@@ -160,13 +171,20 @@ describe("the visits' hits and the snaps, played", () => {
     expect(snaps.length).toBe(SNAP_VARIANTS);
     // Each variant in its turn.
     expect(new Set(snaps.map((s) => s.buffer)).size).toBe(SNAP_VARIANTS);
-    for (const s of snaps) expect(Math.abs(playedDb(s) - (visitHitDb(4, { ...COLD_MIX }) - 18))).toBeLessThanOrEqual(0.5);
+    for (const s of snaps) expect(Math.abs(earDb(s) - (visitHitDb(4, { ...COLD_MIX }) - 18))).toBeLessThanOrEqual(0.5);
     const panners = ctx.nodesOf("panner").filter((p) => snaps.some((s) => [...s.outputs].some((g) => [...g.outputs].some((m) => m.outputs.has(p)))));
     expect(panners.map((p) => p.pan.value)).toEqual(snaps.map(() => -0.5));
+    // Wherever it is placed, the middle and either side: 18 dB under the hit in the louder ear, never over.
+    for (const pan of [-1, -0.5, 0, 0.3, 1]) {
+      api.coldSnap(1, pan);
+      const at = earDb(oneShots(ctx).at(-1)!);
+      expect(Math.abs(at - (visitHitDb(4, { ...COLD_MIX }) - 18)), `pan ${pan}`).toBeLessThanOrEqual(0.5);
+      expect(at, `pan ${pan}`).toBeLessThanOrEqual(visitHitDb(4, { ...COLD_MIX }) - 18 + 1e-9);
+    }
     // At a share of its loudest: that much less.
     api.coldSnap(0.5, 0.25);
     const half = oneShots(ctx).at(-1)!;
-    expect(Math.abs(playedDb(half) - (visitHitDb(4, { ...COLD_MIX }) - 18 + db(0.5)))).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(earDb(half) - (visitHitDb(4, { ...COLD_MIX }) - 18 + db(0.5)))).toBeLessThanOrEqual(0.5);
   });
 
   it("plays no hit before its samples are whole: one asked before is skipped, never played late", () => {

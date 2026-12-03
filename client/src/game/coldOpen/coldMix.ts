@@ -235,6 +235,49 @@ export function snapDb(n: number, mix: ColdMix): number {
   return visitHitDb(n, mix) + mix.snapUnder;
 }
 
+/**
+ * The louder ear's gain of a mono sound placed at `pan` (-1 left to 1 right) by the scene's placing: the pan law's gain (`PAN_LAW`, √2,
+ * in `coldSound.ts`) through the panner's equal-power law: 1 in the middle, √2 at either side.
+ */
+export function panPeak(pan: number): number {
+  const p = Math.min(1, Math.max(-1, Number.isFinite(pan) ? pan : 0));
+  const a = ((p + 1) * Math.PI) / 4;
+  return Math.SQRT2 * Math.max(Math.cos(a), Math.sin(a));
+}
+
+/** How far under the visit's hit the motif's phrase plays at visits 1 to 4, dB, peak on peak. */
+export const MOTIF_UNDER_HIT = 12;
+
+/** The phrases the visits play (visits 1 to 4, in turn), with each one's samples' own peak, dBFS as rendered (`motif.json`'s pins hold it). */
+export const VISIT_MOTIF: readonly { readonly variant: MotifVariant; readonly peakDb: number }[] = [
+  { variant: "a0", peakDb: -8.11 },
+  { variant: "a1", peakDb: -7.05 },
+  { variant: "a2", peakDb: -5.31 },
+  { variant: "a3", peakDb: -3.57 },
+];
+
+/** The level (0 to 1) the motif's phrase is played at, at visit `n`: its peak `MOTIF_UNDER_HIT` under the hit's, under the mix's own cut; none past visit 4. */
+export function visitMotifLevel(n: number, mix: ColdMix): number {
+  const m = VISIT_MOTIF[Math.round(n) - 1];
+  if (m === undefined) return 0;
+  return Math.min(1, dbGain(visitHitDb(n, mix) - MOTIF_UNDER_HIT - m.peakDb)) * motifLevel(mix, m.variant);
+}
+
+/** The loudest the hit, her line and the motif may sum to at their peaks (dBFS): the master has no limiter. */
+export const SUM_CEILING_DB = -1;
+
+/**
+ * The level (0 to 1) her line is spoken at after visit `n`'s hit (0: the opening, which no hit is under), for a file whose samples peak
+ * at `peak`: full, or less where its peak with the hit's and the motif's (at visits 1 to 4) would sum over `SUM_CEILING_DB`.
+ */
+export function herLevel(n: number, peak: number, mix: ColdMix): number {
+  if (!(n >= 1) || !(peak > 0)) return 1;
+  const hit = dbGain(visitHitDb(n, mix));
+  const motif = Math.round(n) <= VISIT_MOTIF.length ? dbGain(visitHitDb(n, mix) - MOTIF_UNDER_HIT) : 0;
+  const room = dbGain(SUM_CEILING_DB) - hit - motif;
+  return Math.max(0, Math.min(1, room / peak));
+}
+
 /** The creak's table: the distances (m) and the record's names for their levels. */
 const CREAK_AT = [32, 45, 60, 80, 110, 160] as const;
 const CREAK_KEYS = ["creak32", "creak45", "creak60", "creak80", "creak110", "creak160"] as const;

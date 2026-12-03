@@ -3,7 +3,7 @@ import { MOTIF_PLAYED } from "../../src/game/coldOpen/coldCues.js";
 import { createColdPageAudio } from "../../src/game/coldOpen/coldPageAudio.js";
 import { COLD_RENDERS, createRenderQueue, renderName, sceneRunner, type ColdRender } from "../../src/game/coldOpen/coldQueue.js";
 import { BUSY_MS, serveRenders, type RenderReply, type RenderRequest } from "../../src/game/coldOpen/coldRenders.js";
-import { RENDER_DEADLINE_MS, WORKER_LOAD_MS, WORKER_SILENT_MS, type RenderWorker } from "../../src/game/coldOpen/coldRenderWorker.js";
+import { RENDER_DEADLINE_MS, WORKER_LOAD_MS, WORKER_SILENT_MS, createRenders, type RenderWorker } from "../../src/game/coldOpen/coldRenderWorker.js";
 import { COLD_JOBS, coldSound } from "../../src/game/coldOpen/coldSound.js";
 import { motifSound } from "../../src/game/coldOpen/motifSound.js";
 import { SLICE_MS, useSliceClock } from "../../src/game/coldOpen/renderSlices.js";
@@ -635,6 +635,32 @@ describe("the scene's render queue: a worker slow to start or slow to work is ke
       expect(worker.terminated).toBe(false);
       expect(warned).not.toHaveBeenCalled();
       parts.runner.end();
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  it("a worker done with all it was asked is not taken for lost while the page renders a job it took over, however long that takes", () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      // Two short jobs: the second's reply is lost; the first comes at once, and then the worker has nothing more to say.
+      const jobs: ColdRender[] = [{ kind: "scene", job: "tear" }, { kind: "scene", job: "crackle" }];
+      const worker = new FakeRenderWorker(0.001, Number.POSITIVE_INFINITY, "error", { lose: 1 });
+      let clock = 0;
+      const renders = createRenders({ jobs: jobs.map((r) => ({ r, rate: 8_000 })) }, () => worker as unknown as RenderWorker, () => clock)!;
+      worker.advance(60_000);
+      expect(renders.take(jobs[0]!)).not.toBeNull();
+      const r = jobs[1]!;
+      // Waited on to its deadline, then the page's: and the page takes slices of it, a frame at a time, for twenty seconds.
+      let took = 0;
+      for (let frame = 0; frame < 20 * FPS + RENDER_DEADLINE_MS / (1000 / FPS) + 2; frame++) {
+        clock = (frame * 1000) / FPS;
+        if (renders.take(r) === undefined) took++;
+      }
+      expect(took).toBeGreaterThan(20 * FPS);
+      expect(worker.terminated).toBe(false);
+      expect(warned).not.toHaveBeenCalled();
+      renders.end();
     } finally {
       warned.mockRestore();
     }

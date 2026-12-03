@@ -37,3 +37,11 @@ const MANIFEST = import.meta.glob("../../../assets/audio/coldline.lines.json", {
 
 /** The manifest of her files, in the order of `HER_LINES`: empty where it is not in the build. */
 export const HER_MANIFEST: readonly ManifestEntry[] = Object.values(MANIFEST)[0] ?? [];
+
+const URLS = import.meta.glob("../../../assets/audio/coldline.*.mp3", { query: "?url", import: "default", eager: true }) as Record<string, string>;
+
+/** The hashed address of one of her files, or null where it is not in the build. */
+export function herLineUrl(file: string): string | null {
+  for (const key of Object.keys(URLS)) if (key.endsWith(`/${file}`)) return URLS[key] ?? null;
+  return null;
+}

@@ -6,7 +6,8 @@ import { WALK_SIDE } from "../../src/game.js";
 import type { ColdBeat } from "../../src/game/coldOpen/coldCues.js";
 import { makeColdScare } from "../../src/game/coldOpen/coldScare.js";
 import { createColdOpenSide } from "../../src/game/coldOpen/coldSide.js";
-import type { Beat, Director } from "../../src/game/coldOpen/director.js";
+import type { SceneBeat } from "../../src/game/coldOpen/coldCues.js";
+import type { SceneDirector } from "../../src/game/coldOpen/coldSide.js";
 import { COLD_LOOK } from "../../src/game/coldOpen/coldGame.js";
 import { createPortAshtonPage, PORTASHTON_PAGE } from "../../src/page.js";
 import type { ScareLook } from "../../src/game/scare/score.js";
@@ -67,9 +68,9 @@ function play(during: () => void = () => undefined) {
   stage.looks = [];
   const sound: string[] = [];
   const heard: ColdBeat[] = [];
-  const beats: Record<number, Beat[]> = { 1: [{ kind: "lull" }], 130: [{ kind: "catch", why: "turned", x: 5, z: 6 }] };
+  const beats: Record<number, SceneBeat[]> = { 1: [{ kind: "lull" }], 130: [{ kind: "catch", x: 5, z: 6 }] };
   let frame = 0;
-  const director = { stage: { creature: null, fade: 1, card: null, eye: { x: 0, y: 0, z: 0 } }, step: () => beats[frame++] ?? [], state: () => null, force: () => "" } as unknown as Director;
+  const director = { stage: { creature: null, fade: 1, card: null, eye: { x: 0, y: 0, z: 0 } }, step: () => beats[frame++] ?? [], state: () => null, next: () => undefined } as unknown as SceneDirector;
   const no = () => undefined;
   const host = {
     base: { hour: 18, weather: COLD_LOOK.weather }, appliedHour: 18, appliedWeather: COLD_LOOK.weather, debugOn: false, seed: 20261121,

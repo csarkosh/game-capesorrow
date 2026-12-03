@@ -10,7 +10,8 @@ import { COLD_MIX, dbGain } from "../../src/game/coldOpen/coldMix.js";
 import { FINISH, catchFinish, type ColdScareDeps } from "../../src/game/coldOpen/coldScare.js";
 import { COLD_SCORE, coldScore, setColdScore } from "../../src/game/coldOpen/coldScore.js";
 import { createColdOpenSide } from "../../src/game/coldOpen/coldSide.js";
-import type { Beat, Director } from "../../src/game/coldOpen/director.js";
+import type { SceneBeat } from "../../src/game/coldOpen/coldCues.js";
+import type { SceneDirector } from "../../src/game/coldOpen/coldSide.js";
 import { createScare, type Scare } from "../../src/game/scare/scare.js";
 import type { ScareLook } from "../../src/game/scare/score.js";
 import { newRide } from "../../src/sim/car/rules.js";
@@ -336,13 +337,13 @@ function fakeHost() {
   return { host, live, sound, swells, fed };
 }
 
-function scripted(at: Record<number, Beat[]> = {}) {
+function scripted(at: Record<number, SceneBeat[]> = {}) {
   let frame = 0;
-  const director: Director = {
+  const director: SceneDirector = {
     stage: { creature: null, fade: 1, card: null, eye: { x: 0, y: 0, z: 0 } },
     step: () => at[frame++] ?? [],
-    state: () => ({ phase: "walk", played: 0, appearances: 0, rung: null, distance: null, seen: false, sighted: false, unseenFor: 0, moved: 0, trigger: null, lullFor: 0, creature: null, card: 0, ahead: "facing", lastSeen: null, nearerThan: null, due: null, lookout: null, cardBehind: null, fade: 0, inView: false, withdrew: false }),
-    force: () => "The omen, now.",
+    state: () => ({ phase: "wait", played: 0, visits: 0, on: null, distance: null, fade: 0, searching: null, how: null, record: [], calm: false }),
+    next: () => undefined,
   };
   const heard: ColdBeat[] = [];
   return { heard, scene: { director: () => director, listeners: [(b: ColdBeat) => void heard.push(b)] } };
@@ -386,9 +387,9 @@ describe("the cold open's side with its scare", () => {
   /** A side whose director brings the lull at `lullAt` and the catch at `catchAt` (frames), on hand time, a frame a sixtieth of a second. */
   function sideWith(maker: ((d: ColdScareDeps) => Scare | null) | null, time: ReturnType<typeof handTime>, o: { lullAt?: number; catchAt?: number; h?: ReturnType<typeof hooks> } = {}) {
     const { host, live, sound, swells, fed } = fakeHost();
-    const beats: Record<number, Beat[]> = {};
+    const beats: Record<number, SceneBeat[]> = {};
     if (o.lullAt !== undefined) beats[o.lullAt] = [{ kind: "lull" }];
-    beats[o.catchAt ?? 1] = [...(beats[o.catchAt ?? 1] ?? []), { kind: "catch", why: "turned", x: 5, z: 6 }];
+    beats[o.catchAt ?? 1] = [...(beats[o.catchAt ?? 1] ?? []), { kind: "catch", x: 5, z: 6 }];
     const s = scripted(beats);
     const h = o.h ?? hooks();
     /** When (hand time) each beat was heard. */
@@ -722,7 +723,7 @@ describe("the cold open's side with its scare", () => {
     const s = sideWith(() => null, time);
     s.frames(2);
     time.advance(CATCH_STRIKE_MS);
-    expect(s.heard).toEqual([{ kind: "catch", why: "turned", x: 5, z: 6 }, { kind: "sting" }]);
+    expect(s.heard).toEqual([{ kind: "catch", x: 5, z: 6 }, { kind: "sting" }]);
     time.advance(CATCH_BLACK_MS);
     expect(s.h.end).toHaveBeenCalledTimes(1);
     s.side.dispose();

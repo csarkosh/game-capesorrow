@@ -1,7 +1,7 @@
 import "../../src/terrain.js";
 import { afterEach, describe, expect, it } from "vitest";
-import { COLD_DEBUG_GLOBAL, coldDebug, installColdDebug } from "../../src/game/coldOpen/coldDebug.js";
-import { DIRECTOR, createDirector, stateLine } from "../../src/game/coldOpen/director.js";
+import { COLD_DEBUG_GLOBAL, coldDebug, installColdDebug, sceneLine } from "../../src/game/coldOpen/coldDebug.js";
+import { createVisits } from "../../src/game/coldOpen/visits.js";
 import { skylineOf } from "../../src/game/coldOpen/skyline.js";
 import { homeFor, measuringRoute } from "../../src/game/coldOpen/home.js";
 import { homeLight, homeLightKnob } from "../../src/game/coldOpen/creatureParts.js";
@@ -14,7 +14,7 @@ import { fixtureTown } from "./fixtureTown.js";
 /** The world seed the scene's own tests walk. */
 const SEED = 20261121;
 
-/** `__portAshtonCold`: what a measuring tool may read of the cold open, as copies, and the one beat it may bring. */
+/** `__portAshtonCold`: what a measuring tool may read of the cold open, as copies, and the one visit it may bring. */
 
 const g = globalThis as { __portAshtonCold?: unknown };
 
@@ -23,8 +23,8 @@ describe("the cold open's measuring hook", () => {
     delete g.__portAshtonCold;
   });
 
-  it("reads the director's state, the player, the eye and home as plain copies, or null before the scene has a player", () => {
-    const director = createDirector(fixtureTown());
+  it("reads the scene's state, the player, the eye and home as plain copies, or null before the scene has a player", () => {
+    const director = createVisits(fixtureTown());
     const player = { x: 3, y: 1, z: 4, yaw: 0.5 };
     const eye = { x: 3, y: 2.6, z: 4 };
     let ready = false;
@@ -32,10 +32,10 @@ describe("the cold open's measuring hook", () => {
     expect(hook.state()).toBeNull();
     ready = true;
     const seen = hook.state()!;
-    expect(seen).toMatchObject({ ...director.state(), player: { x: 3, y: 1, z: 4, yaw: 0.5 }, eye: { x: 3, y: 2.6, z: 4 }, home: { x: 9, y: 2, z: 8 } });
+    const { phase, ...rest } = director.state();
+    expect(seen).toMatchObject({ ...rest, phase: "walk", step: phase, creature: null, player: { x: 3, y: 1, z: 4, yaw: 0.5 }, eye: { x: 3, y: 2.6, z: 4 }, home: { x: 9, y: 2, z: 8 } });
     expect(seen.played).toBe(0);
-    // What a rig needs of an appearance out of the murk: the figure's fade, whether it arrived in view, and whether it withdrew.
-    expect(seen).toMatchObject({ fade: 0, inView: false, withdrew: false });
+    expect(seen).toMatchObject({ visits: 0, on: null, distance: null, fade: 0 });
     // The scene walks at play's pace: the hook has no pace to read or set.
     expect("pace" in seen).toBe(false);
     expect("pace" in hook).toBe(false);
@@ -47,41 +47,51 @@ describe("the cold open's measuring hook", () => {
     expect(eye.y).toBe(2.6);
   });
 
-  it("reads an appearance out of the murk as it fades in, and as it withdraws into it", () => {
-    // The open fixture town, a player on the street at x = 320 facing up it, seen through a frame that sees everything.
-    const director = createDirector(fixtureTown(skylineOf([])));
+  it("reads the visits as they come, by its phase: the walk before the first, the visits to the catch, then the catch; and the creature where it stands", () => {
+    // The open fixture town, a player on the street at x = 320 facing up it.
+    const director = createVisits(fixtureTown(skylineOf([])));
     const view = { eye: { x: 320, y: 1.6, z: 0 }, inFrame: () => true };
-    const hook = coldDebug({ director: () => director, player: () => ({ x: 320, y: 0, z: 0, yaw: 0 }), eye: () => view.eye, home: () => null, route: () => null });
-    const step = (z: number) => {
-      view.eye.z = z;
-      director.step({ dt: 1 / 60, playing: true, x: 320, z, yaw: 0, view });
+    let caught = false;
+    const hook = coldDebug({ director: () => director, caught: () => caught, player: () => ({ x: 320, y: 0, z: 0, yaw: 0 }), eye: () => view.eye, home: () => null, route: () => null });
+    const step = (): void => {
+      for (const b of director.step({ dt: 1 / 60, playing: true, x: 320, z: 0, yaw: 0, view })) if (b.kind === "catch") caught = true;
     };
-    let z = 0;
-    while (director.state().appearances === 0) step(z);
-    expect(hook.state()).toMatchObject({ inView: true, withdrew: false });
-    expect(hook.state()!.fade).toBeLessThan(0.05);
-    for (let i = 0; i < 60; i++) step(z);
-    expect(hook.state()!.fade).toBeCloseTo(0.5, 1);
-    // Walked at, to within its withdrawal distance (60 m for the first): withdrawing, its fade falling.
-    const c = director.stage.creature!;
-    while (Math.hypot(c.x - 320, c.z - z) >= DIRECTOR.withdrawWithin[0]!) step((z += 5.25 / 60));
-    step((z += 5.25 / 60));
-    const s = hook.state()!;
-    expect(s.withdrew).toBe(true);
-    expect(s.fade).toBeLessThan(1);
-    expect(stateLine(s)).toContain("withdrawing");
+    step();
+    expect(hook.state()).toMatchObject({ phase: "walk", visits: 0, creature: null });
+    const said: string[] = [];
+    for (let n = 1; n <= 7; n++) {
+      said.push(hook.next());
+      step();
+      const s = hook.state()!;
+      expect(s.phase, `visit ${n}`).toBe("visits");
+      expect(s.visits, `visit ${n}`).toBe(n);
+      expect(s.on, `visit ${n}`).toBe(n);
+      expect(s.creature, `visit ${n}`).not.toBeNull();
+      expect(s.creature!.y).toBe(director.stage.creature!.y);
+      expect(Math.hypot(s.creature!.x - 320, s.creature!.z)).toBeCloseTo(s.distance!, 9);
+    }
+    expect(said).toEqual(["Visit 1, now.", "Visit 2, now.", "Visit 3, now.", "Visit 4, now.", "Visit 5, now.", "Visit 6, now.", "Visit 7, now."]);
+    expect(hook.state()!.step).toBe("hold");
+    expect(sceneLine(director.state())).toContain("held");
+    expect(hook.next()).toBe("The catch, now.");
+    step();
+    expect(caught).toBe(true);
+    expect(hook.state()).toMatchObject({ phase: "caught", step: "caught" });
+    // The creature stays where the last visit stood, into the finale.
+    expect(hook.state()!.creature).not.toBeNull();
+    expect(hook.next()).toBe("It has caught them already.");
   });
 
   it("says which look the running scene was made with: built unless the source says another", () => {
-    const base = { director: () => createDirector(fixtureTown(), DIRECTOR), player: () => ({ x: 0, y: 0, z: 0, yaw: 0 }), eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null };
+    const base = { director: () => createVisits(fixtureTown()), player: () => ({ x: 0, y: 0, z: 0, yaw: 0 }), eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null };
     expect(coldDebug(base).state()!.look).toBe("built");
     for (const look of ["plain", "dry", "plaindry"] as const) expect(coldDebug({ ...base, look: () => look }).state()!.look).toBe(look);
   });
 
-  it("brings the next beat as coldnext does, returning its line", () => {
-    const director = createDirector(fixtureTown(), DIRECTOR);
+  it("brings the next visit as coldnext does, returning its line", () => {
+    const director = createVisits(fixtureTown());
     const hook = coldDebug({ director: () => director, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null });
-    expect(hook.next()).toBe("The omen, now.");
+    expect(hook.next()).toBe("Visit 1, now.");
     expect(coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null }).next()).toBe("The opening has not begun: no player yet.");
   });
 
@@ -115,7 +125,7 @@ describe("the cold open's measuring hook", () => {
     const hook = coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null, light: (v) => homeLight(knob, v) });
     const read = hook.light()!;
     expect(read).toMatchObject(HOME_LIGHT);
-    expect(HOME_LIGHT).toEqual({ r: 1, g: 0.4, b: 0, gain: 3, core: 4.8, halo: 14.4, from: 200, least: 0.25, nearGain: 1.5 });
+    expect(HOME_LIGHT).toEqual({ r: 1, g: 0.4, b: 0, gain: 3.6, core: 9.6, halo: 28.8, from: 200, least: 0.25, nearGain: 1.5 });
     expect(Object.keys(read).sort()).toEqual(["b", "core", "drawnGain", "drawnScale", "frameHeight", "from", "g", "gain", "halo", "least", "nearGain", "r", "tapStep", "thresholdGain"]);
     // Before a frame is drawn, the light as it is drawn from `from` out: unscaled, at its gain.
     expect([read.drawnScale, read.drawnGain]).toEqual([1, HOME_LIGHT.gain]);

@@ -68,22 +68,23 @@ export function glowPlugin(gain: number): MaterialPlugin {
  * deep orange light (`tint`) made bright (`gain`, linear, before the fog) comes out of the tone map as a pale warm yellow, which the
  * palette leaves warm: red at least green, green well over blue, neither the windows' red nor a teal, and a halo that falls through gold
  * and amber to a dark orange (`client/test/coldOpen/home.test.ts`, through the engine's reference of the grade). Its `gain` stands
- * between `HOME_GAIN_LEAST` and `HOME_GAIN_MOST`. `core`: the core's width, metres, about a dozen pixels at 250 m on 1080 lines, a lit
- * window's worth of light and not a point; `halo`: the card's width, three times the core's; `haloPeak`: the halo's light at the core's
+ * between `HOME_GAIN_LEAST` and `HOME_GAIN_MOST`. `core`: the core's width, metres, about two dozen pixels at 250 m on 1080 lines, twice a
+ * lit window's worth of light and not a point, so that home is found from the bar's door and is plainly the light to walk to; `halo`: the card's width, three times the core's; `haloPeak`: the halo's light at the core's
  * edge, as a share of the core's; `rings` and `sides`: its mesh.
  *
- * That size is a beacon's, to be found from 250 m; at the porch, 19 m off, it would be a ball of light 14 degrees across in a halo of 41,
- * wider than the house's front. So nearer than `from` (metres) the card is scaled by the eye's distance over it, which holds the core and
- * the halo to the size on the screen they have at `from`, down to a floor where the core is `least` across (metres: a porch lamp's
+ * That size is a beacon's, to be found from 250 m; at the porch, 19 m off, it would be a ball of light 28 degrees across in a halo of 74,
+ * wider than the house's front. So nearer than `from` (metres) the card is scaled by the eye's distance over it, with its doubling from
+ * afar (`LAMP_FAR`) eased out as it comes in, so the core and the halo come down to the size on the screen the lamp first had (a 4.8 m
+ * core at `from`), down to a floor where the core is `least` across (metres: a porch lamp's
  * globe), the halo in proportion; nearer than that it is that lamp, and grows on the screen as a lamp does (`homeScaleAt`). Its gain eases
  * with the same distance from `gain` at `from` to `nearGain` at the floor (`homeGainAt`): a source the same size on the screen whose
  * halation's blur, a fixed reach in pixels, would cover the house's whole front at the porch.
  */
 export const HOME_LAMP = Object.freeze({
   tint: Object.freeze([1, 0.4, 0]) as unknown as Rgb,
-  gain: 3,
-  core: 4.8,
-  halo: 14.4,
+  gain: 3.6,
+  core: 9.6,
+  halo: 28.8,
   haloPeak: 0.14,
   rings: 18,
   sides: 24,
@@ -128,12 +129,21 @@ function homeFloor(v: HomeNear): number {
 }
 
 /**
- * The card's scale with the eye `distance` metres off: 1 from `from` out (today's card, to the number); nearer, the distance over `from`,
- * which keeps the core's and the halo's size on the screen; never under the floor, where the core is `least` across.
+ * How much larger the light is drawn from afar than the porch lamp's rule near it would make it: from `from` out it is `LAMP_FAR` times the
+ * size the lamp had when it was first drawn (a core of 4.8 m), so the way home is found at a glance; nearer, that doubling gives way, so
+ * at the porch it is the lamp it was.
+ */
+export const LAMP_FAR = 2;
+
+/**
+ * The card's scale with the eye `distance` metres off: 1 from `from` out (today's card, to the number); nearer, the distance over `from`
+ * with the far doubling eased out as it comes in (`LAMP_FAR`), so that near the porch the core's and the halo's size on the screen are what
+ * the lamp's near rule gave them before it was doubled; never under the floor, where the core is `least` across.
  */
 export function homeScaleAt(distance: number, v: HomeNear): number {
   if (!(distance < v.from)) return 1;
-  return Math.max(homeFloor(v), distance / v.from);
+  const u = distance / v.from;
+  return Math.max(homeFloor(v), (u * (1 + (LAMP_FAR - 1) * u)) / LAMP_FAR);
 }
 
 /** The card's gain with the eye `distance` metres off: `gain` from `from` out, eased with the scale to `nearGain` at the floor and held there. */

@@ -4,9 +4,12 @@
  * `coldstate` and `coldnext` are answered (a development build, or `?cmd=debug`). It draws nothing and changes nothing but what `next`
  * brings and what `light` is handed.
  *
- * - `state()`: the director's state as `coldstate` prints it (with `look`, which look the scene was made with: `built`, `plain`, `dry` or `plaindry`; with the figure's fade, `fade`; whether the latest appearance arrived in view
- *   out of the murk, `inView`; and whether it withdrew, `withdrew`), with the player's place and facing, the eye, and home's light; every
- *   answer is a copy, so nothing a tool does reaches a record the scene moves. Null before the scene has a player. With them, the scare
+ * - `state()`: the scene's state as `coldstate` prints it: `phase`, the walk (`walk`, before the first visit), the visits (`visits`, from the
+ *   first to the catch) or the catch (`caught`); `played`, the seconds of play; the visits' own state (`visits.ts`: how many have come,
+ *   `visits`; the one on the stage, `on`; how far off it stands, `distance`; its fade; how each was placed, `how` and `record`; whether the
+ *   scene is calm; and where they stand in their course, `step`); the creature as it stands (`creature`, null off the stage); and `look`,
+ *   which look the scene was made with (`built`, `plain`, `dry` or `plaindry`); with the player's place and facing, the eye, and home's
+ *   light; every answer is a copy, so nothing a tool does reaches a record the scene moves. Null before the scene has a player. With them, the scare
  *   (`coldScare.ts`): `scare`, its section and frame on screen (null when nothing is), whether the clip's frames are all decoded
  *   (`ready`), how many are (`decoded`) and of how many (`frames`, 0 until known, and with no scare), and whether the game's picture in
  *   `picture` was lit when last read (`pictureLit`, read once a second while it runs; null when it does not). A recording of the canvas
@@ -19,7 +22,8 @@
  *   captured stream (a `drawImage` of the WebGPU canvas from the scene's frame reads black), with the scare's layers drawn over it as the
  *   screen blends them (`../scare/picture.ts`), drawn each frame while it is asked for; `picture(false)` stops it and frees its canvas;
  *   null where there is no scare. Nothing is made until it is asked for.
- * - `next()`: what `coldnext` does (the next beat as soon as its rules let it), returning its line, with nothing shown on the screen.
+ * - `next()`: what `coldnext` does (the visit on the stage goes and the next comes at once; in the last's hold, the catch), returning its
+ *   line, with nothing shown on the screen.
  * - `route()`: the way home on foot from the scene's start, as the scene plans it (`homeFor`'s route: `planRoute` on the map's street
  *   graph, then up a porch's steps where the light stands over its deck, `routeIn`), with its start going round what stands on its
  *   first leg, a car parked before the bar's door (`measuringRoute`), so a measuring walker steered along it is not stopped there:
@@ -49,7 +53,9 @@ import { coldScore, setColdScore } from "./coldScore.js";
 import type { ColdLookName } from "./coldOpenCommand.js";
 import type { HomeLightRead } from "./creatureParts.js";
 import type { HomeLightValues } from "./glow.js";
-import { stateLine, type Director, type DirectorState } from "./director.js";
+import type { Placed } from "./director.js";
+import type { SceneDirector } from "./coldSide.js";
+import type { VisitsPhase, VisitsState } from "./visits.js";
 
 /** The global's name, the one place it is written. */
 export const COLD_DEBUG_GLOBAL = "__portAshtonCold";
@@ -60,7 +66,38 @@ type Point = { x: number; y: number; z: number };
 /** Which look the running scene was made with: `built` is the scene's own (`COLD_LOOK`), the rest the console's named looks for looking. */
 export type ColdSeenLook = ColdLookName | "built";
 
-export type ColdSeen = DirectorState & { player: Point & { yaw: number }; eye: Point; home: Point | null; look: ColdSeenLook; scare: ScareReadout };
+/** Where the scene is: the walk, before the first visit; the visits, from the first to the catch; the catch. */
+export type ScenePhase = "walk" | "visits" | "caught";
+
+/** The scene's state as a tool reads it: the visits' own, under `phase` the scene's (theirs is `step`), with the creature as it stands. */
+export type SceneSeen = Omit<VisitsState, "phase"> & { phase: ScenePhase; step: VisitsPhase; creature: Placed | null };
+
+export type ColdSeen = SceneSeen & { player: Point & { yaw: number }; eye: Point; home: Point | null; look: ColdSeenLook; scare: ScareReadout };
+
+/** The scene's phase from the visits' state, and whether the catch has begun. */
+export function scenePhase(s: VisitsState, caught: boolean): ScenePhase {
+  if (caught || s.phase === "caught") return "caught";
+  return s.visits > 0 || s.record.length > 0 ? "visits" : "walk";
+}
+
+/** The scene's state in one line, as `coldstate` shows it: where it is, the time played, the visits, and the one on the stage. */
+export function sceneLine(s: VisitsState | null, caught = false): string {
+  if (s === null) return "The opening has not begun: no player yet.";
+  const parts = [`${scenePhase(s, caught)} at ${s.played.toFixed(1)} s`, `${s.visits}/7 visits`];
+  if (s.on !== null && s.distance !== null) parts.push(`visit ${s.on} ${Math.round(s.distance)} m off (${s.how ?? "placed"})`);
+  if (s.searching !== null) parts.push(`looking for a place for ${s.searching.toFixed(1)} s`);
+  if (s.phase === "hold") parts.push("held");
+  if (s.calm) parts.push("calm");
+  return parts.join(", ");
+}
+
+/** What `coldnext` brings, said: the next visit, or in the last's hold the catch. */
+export function nextLine(s: VisitsState | null, caught = false): string {
+  if (s === null) return "The opening has not begun: no player yet.";
+  if (caught || s.phase === "caught") return "It has caught them already.";
+  if (s.phase === "hold") return "The catch, now.";
+  return `Visit ${Math.min(7, s.visits + 1)}, now.`;
+}
 
 /** The readout with no scare. */
 const NO_SCARE: ScareReadout = { section: null, frame: null, ready: false, decoded: 0, frames: 0, pictureLit: null };
@@ -94,9 +131,11 @@ export type ColdSoundEntry = {
   roar: number;
 };
 
-/** What the answers are built from: the side's director (null before its first frame with a player), the player and the eye as the last frame had them, and home's light. */
+/** What the answers are built from: what steps the scene (null before its first frame with a player), the player and the eye as the last frame had them, and home's light. */
 export type ColdDebugSource = {
-  director(): Director | null;
+  director(): SceneDirector | null;
+  /** Whether the catch has begun (absent: as the visits say). */
+  caught?(): boolean;
   player(): (Point & { yaw: number }) | null;
   eye(): Point;
   home(): Point | null;
@@ -128,8 +167,14 @@ export function coldDebug(source: ColdDebugSource): ColdDebug {
       if (d === null || p === null) return null;
       const e = source.eye();
       const h = source.home();
+      const v = d.state();
+      const c = d.stage.creature;
+      const { phase, ...rest } = v;
       return {
-        ...d.state(),
+        ...rest,
+        phase: scenePhase(v, source.caught?.() ?? false),
+        step: phase,
+        creature: c === null ? null : { x: c.x, y: c.y, z: c.z, yaw: c.yaw },
         player: { x: p.x, y: p.y, z: p.z, yaw: p.yaw },
         eye: { x: e.x, y: e.y, z: e.z },
         home: h === null ? null : { x: h.x, y: h.y, z: h.z },
@@ -139,7 +184,10 @@ export function coldDebug(source: ColdDebugSource): ColdDebug {
     },
     next() {
       const d = source.director();
-      return d === null ? stateLine(null) : d.force();
+      if (d === null) return nextLine(null);
+      const line = nextLine(d.state(), source.caught?.() ?? false);
+      d.next();
+      return line;
     },
     route() {
       const pts = source.route();

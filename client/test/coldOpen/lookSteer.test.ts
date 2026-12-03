@@ -263,4 +263,25 @@ describe("follow", () => {
     expect(steer.busy()).toBe(false);
     expect(steer.step(FRAME, true)).toBeNull();
   });
+
+  it("never locks the view: a turn of no number of seconds, or an endless one, is the target at the next step", () => {
+    for (const seconds of [Number.NaN, Number.POSITIVE_INFINITY, -1]) {
+      const steer = createLookSteer();
+      steer.turn({ yaw: 0, pitch: 0 }, { yaw: 1, pitch: 0.2 }, seconds);
+      expect(steer.step(FRAME, true), String(seconds)).toEqual({ yaw: 1, pitch: 0.2 });
+      expect(steer.step(FRAME, true), String(seconds)).toBeNull();
+    }
+  });
+
+  it("holds the look where a followed target reads no number, and goes on once it does", () => {
+    const steer = createLookSteer();
+    let at: LookTarget = { yaw: 0.5, pitch: 0.1 };
+    steer.turn(at, at, 0);
+    steer.follow(() => at);
+    expect(steer.step(FRAME, true)).toEqual({ yaw: 0.5, pitch: 0.1 });
+    at = { yaw: Number.NaN, pitch: 0.2 };
+    for (let i = 0; i < 10; i++) expect(steer.step(FRAME, true)).toEqual({ yaw: 0.5, pitch: 0.1 });
+    at = { yaw: 0.6, pitch: 0.1 };
+    expect(steer.step(FRAME, true)!.yaw).toBeGreaterThan(0.5);
+  });
 });

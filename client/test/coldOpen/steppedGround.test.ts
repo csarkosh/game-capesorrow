@@ -8,7 +8,7 @@ import { addPlayer, tickPlayers } from "@csarkosh/engine/sim/tick";
 import { directorTown, spotsOf } from "../../src/game/coldOpen/coldTown.js";
 import { mapDataFor } from "../../src/game/map/mapData.js";
 import { graphFor } from "../../src/game/map/mapRoute.js";
-import { COLD_RULES, coldStart, createColdWorld } from "../../src/game/coldOpen/coldWorld.js";
+import { COLD_RULES, coldSpawn, coldStart, createColdWorld } from "../../src/game/coldOpen/coldWorld.js";
 import { LIGHT_HALF, PORCH_CEILING_CLEAR, PORCH_LIFT, homeCandidates, homeFor, measuringRoute } from "../../src/game/coldOpen/home.js";
 import { buildingGeometry } from "../../src/game/town/buildingGeometry.js";
 import { wat } from "../../src/game/town/buildingKit.js";
@@ -48,12 +48,20 @@ describe("the cold open's walker", () => {
     expect(foot - walkGround(6).heightAt(door.x, door.z)).toBeGreaterThan(0.2);
     expect(world.ground!.heightAt(door.x, door.z)).toBe(foot);
     expect(world.carGround.heightAt(door.x, door.z)).toBe(walkGround(6).heightAt(door.x, door.z));
-    // Spawned there, it comes to stand on the step, as one coming out of the bar in play does (`streetY`).
+    // Spawned in the doorway, it comes to stand on the step, as one coming out of the bar in play does (`streetY`).
     const p = addPlayer(world, COLD_RULES) as Walker;
-    expect(Math.hypot(p.pos.x - door.x, p.pos.z - door.z)).toBeLessThan(0.01);
+    const at = coldSpawn(6);
+    expect(Math.hypot(p.pos.x - at.x, p.pos.z - at.z)).toBeLessThan(0.01);
+    expect(Math.hypot(at.x - door.x, at.z - door.z)).toBeLessThan(0.5);
     for (let t = 0; t < 30; t++) tickPlayers(world, new Map([[p.id, { seq: t + 1, moveX: 0, moveZ: 0, yaw: p.yaw, pitch: 0, buttons: 0 } as InputCommand]]), COLD_RULES);
-    expect(p.pos.y - PLAYER_HALF.y).toBeCloseTo(bar.streetY, 2);
+    // On the stepped ground in the doorway (its top step), never under it.
+    expect(p.pos.y - PLAYER_HALF.y).toBeCloseTo(footGround(6).heightAt(at.x, at.z), 2);
+    expect(p.pos.y - PLAYER_HALF.y).toBeGreaterThanOrEqual(bar.streetY - 0.01);
     expect(bar.streetY).toBeCloseTo(foot, 6);
+    // Walked out the opening's two metres onto the sidewalk, it comes down to the street's level there, as one coming out in play does.
+    for (let t = 0; t < 90; t++) tickPlayers(world, new Map([[p.id, { seq: 100 + t, moveX: 0, moveZ: 0.25, yaw: p.yaw, pitch: 0, buttons: 0 } as InputCommand]]), COLD_RULES);
+    expect(Math.hypot(p.pos.x - at.x, p.pos.z - at.z)).toBeGreaterThan(1);
+    expect(p.pos.y - PLAYER_HALF.y).toBeCloseTo(footGround(6).heightAt(p.pos.x, p.pos.z), 2);
   }, timeLimit(120_000));
 
   for (const seed of WALKED) {
