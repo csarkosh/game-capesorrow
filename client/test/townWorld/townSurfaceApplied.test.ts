@@ -126,7 +126,8 @@ describe("the town's first surfaces", () => {
       const s = wallStyle(b);
       styles.add(`${b.material}:${s.layer}`);
       expect(wallStyle(b)).toEqual(s);
-      expect(townLayer(s.layer).paintable).toBe(s.paint);
+      // (The Coast Guard's station is white clapboard on the painted-siding layer, a paintable one, lifted white by a tint and not painted a colour: a painted wall of that layer takes a colour no brighter than itself and read blue-grey in the shade.)
+      expect(townLayer(s.layer).paintable).toBe(s.paint || b.kind === "coast guard station");
     }
     for (const want of ["wood:siding_painted", "wood:shingle_siding", "brick:brick", "concrete:concrete_board", "stone:stone", "stucco:stucco", "metal:metal_aged"]) expect(styles.has(want), want).toBe(true);
     const base = ground.plan.buildings[0] as Building;
