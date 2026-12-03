@@ -685,18 +685,18 @@ function coastGuardTouch(g: TownGround, f: Frame, w: Wall, out: MeshBuilder, H: 
       for (const k of [-1, 1]) {
         const s0 = k * 0.05 + (k < 0 ? -dw : 0);
         const s1 = s0 + dw;
-        const [ax, az] = C(s0, wallD - 0.03);
-        const [bx, bz] = C(s1, wallD - 0.03);
+        const [ax, az] = C(s0, wallD - 0.07);
+        const [bx, bz] = C(s1, wallD - 0.07);
         out.poly([[ax, y0 + 0.1, az], [bx, y0 + 0.1, bz], [bx, y0 + dh, bz], [ax, y0 + dh, az]], [-nx, 0, -nz], k < 0 ? [0.5, 0.1, 0.08] : [0.46, 0.09, 0.07]);
       }
     });
-    // The ramp: 16 m seaward in strips of a metre, each quad lying 5 cm over the beach, 5.4 m wide, with a rail line at each side.
+    // The ramp: 16 m seaward in strips of a metre, each quad lying 9 cm over the beach, 5.4 m wide, with a rail line at each side.
     const rampW = 2.7;
     withMat("concrete", () => {
       for (let i = 0; i < 16; i++) {
         const d0 = wallD - 0.25 - i;
         const d1 = d0 - 1;
-        const P = (s: number, d: number): Vec3 => { const [x, z] = C(s, d); return [x, ground(s, d) + 0.05, z]; };
+        const P = (s: number, d: number): Vec3 => { const [x, z] = C(s, d); return [x, ground(s, d) + 0.09, z]; };
         out.poly([P(-rampW, d0), P(rampW, d0), P(rampW, d1), P(-rampW, d1)], [0, 1, 0], [0.5, 0.5, 0.47]);
       }
     });
@@ -705,7 +705,7 @@ function coastGuardTouch(g: TownGround, f: Frame, w: Wall, out: MeshBuilder, H: 
         for (let i = 0; i < 16; i += 1) {
           const [x0, z0] = C(s, wallD - 0.25 - i);
           const [x1, z1] = C(s, wallD - 0.25 - i - 1);
-          out.prism([x0, ground(s, wallD - 0.25 - i) + 0.1, z0], [x1, ground(s, wallD - 0.25 - i - 1) + 0.1, z1], 0.035, 4, [0.3, 0.3, 0.32], [0.3, 0.3, 0.32]);
+          out.prism([x0, ground(s, wallD - 0.25 - i) + 0.15, z0], [x1, ground(s, wallD - 0.25 - i - 1) + 0.15, z1], 0.035, 4, [0.3, 0.3, 0.32], [0.3, 0.3, 0.32]);
         }
       }
     });
