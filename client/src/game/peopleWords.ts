@@ -17,6 +17,8 @@
  * - Over the harbour's edge (`town/peopleOverboard.ts`): `OVERBOARD` as one goes over it, `IN_WATER` from the water, and `SCARED` from those
  *   who saw it, or saw someone all but run down, as they run.
  */
+import type { NeedName } from "../sim/needs/needs.js";
+
 
 /** The kind of place two people are talking at, which says what they talk about. */
 export type Venue = "bar" | "cafe" | "restaurant" | "work" | "shop" | "street";
@@ -360,4 +362,15 @@ export const CHATTER: { readonly [V in Venue]: readonly string[] } = {
     "You going to the thing on Saturday?",
     "Nothing ever happens here. That's what I like about it.",
   ],
+};
+
+/**
+ * What the detective thinks to themselves when a need is due and when it is strong (`sim/needs`: thirst, hunger, sleep, smell): shown to the player alone, as a thought in the
+ * HUD's heard line, never said to anyone. A line's place in its table is its stable id.
+ */
+export const THOUGHTS: Readonly<Record<NeedName, { readonly due: readonly string[]; readonly strong: readonly string[] }>> = {
+  thirst: { due: ["I could use a drink.", "My throat is dry."], strong: ["I'm parched.", "I really need some water."] },
+  hunger: { due: ["I could eat something.", "When did I last eat?"], strong: ["I'm starving.", "I have to eat something now."] },
+  sleep: { due: ["I'm getting tired.", "A bed would be nice."], strong: ["I can barely keep my eyes open.", "I need to sleep."] },
+  smell: { due: ["I could do with a shower.", "I've been in these clothes a while."], strong: ["I smell awful.", "I really need a wash."] },
 };

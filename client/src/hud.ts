@@ -7,6 +7,7 @@
  */
 import { lineIcon } from "@csarkosh/engine/game/icons";
 import type { PageHud } from "@csarkosh/engine/game/sessionGame";
+import { slur } from "./game/needs/slur.js";
 import { HORN_LABEL, MAP_BUTTON_LABEL, PAUSE_LABEL, SPORT_LABEL } from "./game/words.js";
 import { HORN_HELD } from "./game/car/hornKey.js";
 import { toggleSport } from "./game/car/sportMode.js";
@@ -32,6 +33,11 @@ const STYLE = `
 @media (max-width: 519px) { .walk-hud.driving .flash { bottom: max(176px, var(--gauge-top, 0px)); } }
 .walk-hud .prompt { top: 56%; }
 .walk-hud .prompt.pressable { pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; padding: 10px 0; }
+.walk-hud .orders { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); display: none; gap: 8px; flex-wrap: wrap; justify-content: center; max-width: 90%; pointer-events: auto; }
+.walk-hud .orders.shown { display: flex; }
+.walk-hud .orders button { color: #fff; background: rgba(16, 16, 20, 0.72); border: 1px solid rgba(255, 255, 255, 0.28); border-radius: 18px; padding: 8px 14px; font: 500 14px/1 system-ui, sans-serif; cursor: pointer; touch-action: manipulation; }
+.walk-hud .orders button:hover, .walk-hud .orders button:focus-visible { border-color: #ffd24d; }
+.walk-hud .orders .key { opacity: 0.6; margin-right: 6px; }
 .walk-hud .say { position: absolute; transform: translate(-50%, -100%); max-width: 22em; padding: 3px 8px; border-radius: 6px; background: #0b0d10b8; color: #f0efe9; font: 13px/1.3 ui-sans-serif, system-ui, sans-serif; text-align: center; white-space: normal; text-shadow: 0 1px 1px #000; will-change: transform, opacity; }
 .walk-hud .say.mean { color: #ffd9c2; }
 .walk-hud .heard { position: absolute; left: 50%; bottom: 13%; transform: translateX(-50%); max-width: 28em; padding: 3px 10px; border-radius: 6px; background: #0b0d10b8; color: #e4e3dc; font: italic 13px/1.3 ui-sans-serif, system-ui, sans-serif; text-align: center; text-shadow: 0 1px 1px #000; transition: opacity 400ms ease; opacity: 0; }
@@ -168,7 +174,9 @@ export type WalkHud = PageHud & {
   /** The lines the town's people are saying, each over its speaker's head: across and down as shares of the view, the words, and how much of it shows. */
   /** The local player as the map is to show them, or null where there is none (the map is then hidden). */
   setMap(frame: MapFrame | null): void;
-  setSpeech(lines: readonly { readonly x: number; readonly y: number; readonly text: string; readonly alpha: number; readonly depth: number; readonly mean: boolean }[]): void;
+  setSpeech(lines: readonly { readonly x: number; readonly y: number; readonly text: string; readonly alpha: number; readonly depth: number; readonly mean: boolean; readonly drunk?: boolean }[]): void;
+  /** The list a sitting player orders from, as buttons under the door line (null: none); a button's press calls `pick` with its index. Keys 1 to 4 are the side's. */
+  setOrders(labels: readonly string[] | null, pick?: (index: number) => void): void;
   /** The closed caption of a sound with no speaker to hang it on (a room's murmur through its wall), at the foot of the view; null for none. */
   setHeard(line: string | null): void;
   /**
@@ -346,6 +354,10 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   for (const type of ["pointerup", "pointercancel", "pointerleave"]) prompt.addEventListener(type, release);
   // The people's lines: a few captions, made as they are needed and kept, under the status and the prompt.
   const says: HTMLDivElement[] = [];
+  const orders = document.createElement("div");
+  orders.className = "orders";
+  // A press on a button is kept from the look drag under it.
+  orders.addEventListener("pointerdown", (e) => e.stopPropagation());
   const speech = document.createElement("div");
   speech.className = "speech";
   // The closed caption of a sound that has no head to stand over.
@@ -355,7 +367,7 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   const controls = hooks === null ? null : makeControls(hooks);
   const horn = controls === null ? null : makeHorn();
   const sportSwitch = controls === null ? null : makeSport();
-  root.append(cover, speech, heard, status, flash, prompt, ...(controls === null || horn === null || sportSwitch === null ? [] : [controls.lamp, horn, sportSwitch.el, controls.mapBtn, controls.pause]));
+  root.append(cover, speech, heard, status, flash, prompt, orders, ...(controls === null || horn === null || sportSwitch === null ? [] : [controls.lamp, horn, sportSwitch.el, controls.mapBtn, controls.pause]));
   style.textContent += DRIVE_BUTTONS_CSS;
   container.append(style, root);
   // The map in the corner: only the game's own HUD has one (a status line alone has none), and only where there is a page to put it on.
@@ -405,6 +417,20 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       prompt.textContent = line ?? "";
       prompt.classList.toggle("pressable", press !== null);
     },
+    setOrders(labels, pick) {
+      orders.replaceChildren();
+      orders.classList.toggle("shown", labels !== null);
+      labels?.forEach((label, i) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        const key = document.createElement("span");
+        key.className = "key";
+        key.textContent = String(i + 1);
+        b.append(key, label);
+        b.addEventListener("click", () => pick?.(i));
+        orders.append(b);
+      });
+    },
     setMap(frame) {
       map?.frame(frame);
       if (controls !== null) {
@@ -428,7 +454,8 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
           says.push(el);
         }
         // `textContent`, as every line of the HUD is set.
-        if (el.textContent !== line.text) el.textContent = line.text;
+        const said = line.drunk === true ? slur(line.text, typeof navigator === "undefined" ? "en" : navigator.language) : line.text;
+        if (el.textContent !== said) el.textContent = said;
         el.className = line.mean ? "say mean" : "say";
         el.style.left = `${(line.x * 100).toFixed(2)}%`;
         el.style.top = `${(line.y * 100).toFixed(2)}%`;

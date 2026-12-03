@@ -2,6 +2,8 @@
  * Every word the title page says that is Port Ashford's own, in one place, so a line is changed
  * here and nowhere else. (The engine's screens, Settings and Credits, say their own.)
  */
+import type { ItemId } from "../sim/needs/needs.js";
+
 
 /** The game's name in its two parts: the heading sets the lead small on its own line above the name. */
 export const TITLE_LEAD = "There’s something haunting";
@@ -22,6 +24,35 @@ export const CREDITS = "Credits";
 export const GET_IN = "Click to get in";
 export const GET_OUT = "Click to get out";
 export const NO_ROOM_TO_GET_OUT = "No room to get out here";
+
+/** The line at a car's door to a player with a drink in them, in place of "Click to get in": a friendly warning, said to the player by the game. */
+export const DONT_DRINK_AND_DRIVE = "Please don't drink and drive";
+
+/** The line at a seat, at the bed and at the shower of a room, to the player standing by it: sit, go to sleep, wash. */
+export const SIT = "Click to sit";
+export const GET_UP = "Click to get up";
+export const SLEEP = "Click to sleep";
+export const SHOWER = "Click to shower";
+
+/** What a sleeper sees while others in the game are still awake: `{n}` is how many, filled where it is shown. */
+export const WAITING_FOR = "Waiting for players: {n}";
+
+/** What the bartender says to a player who has had six drinks and asks for another: said by the barman to the player, in the bar. */
+export const CUT_OFF_LINE = "I think you've had enough.";
+
+/** The names of what a bar, a cafe or a restaurant sells, on the order list (a button each): the player picks one to order it. */
+export const ITEM_BEER = "Beer";
+export const ITEM_WHISKEY = "Whiskey";
+export const ITEM_WINE = "Wine";
+export const ITEM_WATER = "Water";
+export const ITEM_COFFEE = "Coffee";
+export const ITEM_PRETZELS = "Pretzels";
+export const ITEM_PASTRY = "Pastry";
+export const ITEM_SANDWICH = "Sandwich";
+export const ITEM_MEAL = "Meal";
+export const MENU_WORDS: Readonly<Record<ItemId, string>> = {
+  beer: ITEM_BEER, whiskey: ITEM_WHISKEY, wine: ITEM_WINE, water: ITEM_WATER, coffee: ITEM_COFFEE, pretzels: ITEM_PRETZELS, pastry: ITEM_PASTRY, sandwich: ITEM_SANDWICH, meal: ITEM_MEAL,
+};
 
 /** What `carhome` says when the car is back, and what a follower is told in its place. */
 export const CAR_RETURNED = "The car is back at the office.";

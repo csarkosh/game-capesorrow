@@ -7,7 +7,7 @@ import type { CameraAxes } from "@csarkosh/engine/game/lite/cameraPose";
 import type { Said } from "./peopleReact.js";
 
 /** A line on the screen: across and down as shares of the view (0 to 1), the words, how much of it shows (0 to 1), and how far off its speaker is (m). */
-export type Caption = { x: number; y: number; text: string; alpha: number; depth: number; mean: boolean };
+export type Caption = { x: number; y: number; text: string; alpha: number; depth: number; mean: boolean; drunk?: boolean };
 
 /** How far off a line is still shown (m), the distance from which it begins to fade (m), and how long a line takes to come and to go (s). */
 export const HEAR_FAR = 26, HEAR_FADE = 18, SAY_EASE = 0.25;

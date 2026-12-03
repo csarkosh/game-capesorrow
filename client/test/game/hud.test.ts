@@ -349,3 +349,21 @@ describe("the HUD's switch between Drive and Sport", () => {
     alone.hud.dispose();
   });
 });
+
+describe("the order list's buttons", () => {
+  it("shows a button for each label with its key, picks by index, and goes on null", () => {
+    const { container, hud } = made();
+    const picked: number[] = [];
+    hud.setOrders(["Beer", "Whiskey", "Water", "Pretzels"], (i) => picked.push(i));
+    const list = container.querySelector("div.orders") as StandInElement;
+    expect(list.classList.contains("shown")).toBe(true);
+    const buttons = list.querySelectorAll("button");
+    expect(buttons.length).toBe(4);
+    expect(buttons[0]?.textContent).toBe("1Beer");
+    buttons[2]?.click();
+    expect(picked).toEqual([2]);
+    hud.setOrders(null);
+    expect(list.classList.contains("shown")).toBe(false);
+    hud.dispose();
+  });
+});

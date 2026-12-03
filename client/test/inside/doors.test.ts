@@ -94,7 +94,7 @@ describe("the page's black cover", () => {
     const cover = root.children[0] as El;
     expect(cover.className).toBe("dark");
     // (The cover first, then the people's captions and the closed caption of what is heard, then the lines.)
-    expect(root.children.map((c) => c.className)).toEqual(["dark", "speech", "heard", "line status", "line flash", "line prompt"]);
+    expect(root.children.map((c) => c.className)).toEqual(["dark", "speech", "heard", "line status", "line flash", "line prompt", "orders"]);
     // The style puts it over the whole screen, clear to begin with, and ignoring the pointer.
     const css = (container.children[0] as El).textContent;
     expect(css).toMatch(/\.walk-hud \.dark \{[^}]*inset: 0[^}]*opacity: 0[^}]*pointer-events: none/);
@@ -152,7 +152,7 @@ describe("the console's goin", () => {
       touchModel: { interactDown: () => undefined, interactUp: () => undefined },
       ambient: { voice: () => ({ hz: 0, engine: 0, tyres: 0 }), car: () => undefined, thud: () => undefined, door: () => undefined, horn: () => undefined, indoor: () => undefined, indoorHeard: () => ({ level: 0, voices: 0 }) },
       input: { engaged: true },
-    hud: { setMap: () => undefined, setDrive: () => undefined, setHorn: () => undefined, setSport: () => undefined, setLampKind: () => undefined, setDark: (d: boolean) => dark.push(d), setSpeech: () => undefined, setHeard: () => undefined, setPrompt: () => undefined, flash: (l: string) => flash.push(l) },
+    hud: { setMap: () => undefined, setDrive: () => undefined, setHorn: () => undefined, setSport: () => undefined, setLampKind: () => undefined, setDark: (d: boolean) => dark.push(d), setSpeech: () => undefined, setOrders: () => undefined, setHeard: () => undefined, setPrompt: () => undefined, flash: (l: string) => flash.push(l) },
       get activeWorld() { return world.current; },
     };
     return { host: host as never, dark, flash, world };
