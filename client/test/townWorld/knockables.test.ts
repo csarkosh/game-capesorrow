@@ -180,6 +180,17 @@ describe("what a car knocks down, drawn", () => {
   const inBox = (b: MovedBox, x: number, z: number): boolean => Math.abs((x - b.x) * b.ux + (z - b.z) * b.uz) < b.hu && Math.abs((x - b.x) * b.uz - (z - b.z) * b.ux) < b.hv;
   const near = (b: MovedBox, x: number, z: number): boolean => Math.abs(b.x - x) < 6 && Math.abs(b.z - z) < 6;
 
+  // (Restated for the estuary: the plan hangs a gate in some runs whose gap is not wholly in the run (a gap's middle at 9.6 m of a run 6.2 m long: one in the played town, at its east end), so the gate's posts stand beyond the run's end, where no panel's box is; what stands there stays as built.)
+  const offTheRun = (x: number, z: number): boolean =>
+    plan.props.fences.some((f) => {
+      if (f.gate === null) return false;
+      const run = Math.hypot(f.bx - f.ax, f.bz - f.az);
+      if (f.gate.at - f.gate.width / 2 >= 0 && f.gate.at + f.gate.width / 2 <= run) return false;
+      const gx = anchor.x + f.ax + ((f.bx - f.ax) / run) * f.gate.at;
+      const gz = anchor.z + f.az + ((f.bz - f.az) / run) * f.gate.at;
+      return Math.hypot(x - gx, z - gz) < f.gate.width / 2 + 1;
+    });
+
   it("lays every tagged vertex inside the box of a thing the vertex stage moves, and seldom inside two", () => {
     expect(tagged.length).toBeGreaterThan(2000);
     let stray = 0;
@@ -195,7 +206,7 @@ describe("what a car knocks down, drawn", () => {
       }
       if (panels > 0) n++;
       // A fence's own parts that stand off its panels' boxes stay as built: a leaning or fallen board's top (up to 1.6 m out of its line), a wire strand's end, what hangs past a run's end.
-      if (n === 0 && !list.some((k) => k.kind === "fence" && Math.abs(v.x - k.x) < k.r + 2.5 && Math.abs(v.z - k.z) < k.r + 2.5)) stray++;
+      if (n === 0 && !list.some((k) => k.kind === "fence" && Math.abs(v.x - k.x) < k.r + 2.5 && Math.abs(v.z - k.z) < k.r + 2.5) && !offTheRun(v.x, v.z)) stray++;
       if (n > 1) shared++;
     }
     expect(stray).toBe(0);
