@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coverScale, createFilmTurn, TURN_DEGREES, TURN_MS, turnAt, turnFrames, turnTitle, type TurnEnv, type Turnable } from "../../src/game/filmTurn.js";
+import { coverScale, createFilmTurn, TURN_DEGREES, TURN_MS, turnAt, turnFrames, type TurnEnv, type Turnable } from "../../src/game/filmTurn.js";
 
 /** Whether the `w` by `h` window lies inside itself turned by `degrees` about its centre and scaled by `scale`. */
 function covers(w: number, h: number, degrees: number, scale: number): boolean {
@@ -21,7 +21,7 @@ const read = (transform: string) => {
 describe("the film's turn", () => {
   it("goes slowly from level to 20 degrees counter-clockwise on the screen, eased at both ends and never back", () => {
     expect(TURN_DEGREES).toBe(20);
-    expect(TURN_MS).toBeGreaterThanOrEqual(30_000);
+    expect(TURN_MS).toBe(20_000);
     expect(turnAt(0)).toBe(0);
     expect(turnAt(0.5)).toBeCloseTo(10, 6);
     expect(turnAt(1)).toBeCloseTo(20, 6);
@@ -156,18 +156,6 @@ describe("the turn on the page", () => {
     const a = element();
     turn.add(a.el);
     expect(a.runs[0]!.startTime).toBe(20_000);
-  });
-
-  it("takes the title page's film and still as the engine's loop puts them there", () => {
-    const turn = createFilmTurn(env().full);
-    turn.begin();
-    const film = element(), still = element();
-    const asked: string[] = [];
-    const letGo = turnTitle(turn, { querySelectorAll: (selector) => (asked.push(selector), selector.startsWith("video") ? [film.el] : [still.el]) });
-    expect(asked).toEqual(["video.landing-loop", "img.landing-bg"]);
-    expect([film.runs.length, still.runs.length]).toEqual([1, 1]);
-    letGo();
-    expect([film.runs[0]!.cancelled, still.runs[0]!.cancelled]).toEqual([true, true]);
   });
 
   it("does not turn under reduced motion, nor where it never began", () => {

@@ -1304,11 +1304,10 @@ or loop and no downloads, join box or update banner, since there is no desktop a
   the Settings and Credits panels. Settings and Credits are the engine's screens (`renderSettings`, `renderCredits`).
 - The panels have addresses, `/settings` and `/credits`, which the shell routes: `showPanel` slides the page to the panel,
   so the browser's Back closes it.
-- `filmTurn.ts` turns the footage: from level to 20 degrees counter-clockwise over 40 s, eased at both ends, then held.
-  It begins with the title page, on the film and its still, and the opening's layers go on with it from the same start, so
-  Play and the load never move the picture; the film's loop comes round under it. The picture is scaled by what the
-  window's shape needs at each angle, so no corner is ever empty. It is a transform animation, the compositor's own; the
-  title, the buttons and the readout do not turn; under reduced motion nothing does.
+- `filmTurn.ts` turns the load's footage: from level to 20 degrees counter-clockwise over 20 s, eased at both ends, then
+  held. It begins at Play on the opening's layers, the title's frame among them; the title page's own film does not turn.
+  The picture is scaled by what the window's shape needs at each angle, so no corner is ever empty. It is a transform
+  animation, the compositor's own; the readout does not turn; under reduced motion nothing does.
 - `credits.ts` merges the repository's `CREDITS.md` (no entry yet) with the engine's `ENGINE_CREDITS`, in the order of the
   ids, then the engine's display pass.
 

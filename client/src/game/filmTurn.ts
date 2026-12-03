@@ -1,19 +1,19 @@
 /**
- * The slow turn of the footage: the title film and its still behind the title page, and the opening's footage over the load.
+ * The slow turn of the load's footage: the opening's layers, from Play to the game. The title page's film does not turn.
  *
  * - **One turn**, from level to `TURN_DEGREES` counter-clockwise as seen on the screen over `TURN_MS`, eased at both ends. It begins
- *   with the title page (`begin`) and goes on through Play and the load: whatever shows the footage takes it (`add`) from the same
- *   start, so a hand-over never moves the picture. It is not the film's loop's: the loop comes round under it. At the end it holds;
- *   it never goes back, but for a new title page, which begins level.
+ *   level as the load does (`begin`), the title's frame handed over at Play among the layers, so nothing jumps; every layer takes it
+ *   (`add`) from the same start, so a hand-over between them never moves the picture. It is not a film's loop's: the loop comes round
+ *   under it. At the end it holds; it never goes back. A load shorter than the turn goes on into the game part way.
  * - **No empty corner:** the picture is scaled as it turns, by what the window's shape needs at that angle (`coverScale`), and drawn
  *   again when the shape changes.
  * - **The compositor's:** a transform animation and nothing else, so it costs the page's thread nothing and goes on while the load
- *   holds it. Text and buttons are not in it.
+ *   holds it. The readout over it is not in it.
  * - **Reduced motion:** no turn.
  */
 export const TURN_DEGREES = 20;
-/** How long the whole turn takes (ms): about 1.2 degrees a second at its fastest. */
-export const TURN_MS = 40_000;
+/** How long the whole turn takes (ms): about 1.6 degrees a second at its fastest, and over about as long as a load is. */
+export const TURN_MS = 20_000;
 /** Keyframes over the turn: under a degree apart, so a straight line between two keeps within `SPARE` of the curve. */
 const STEPS = 60;
 /** Added to every turned keyframe's scale, for the straight lines between them and the last pixel's rounding. */
@@ -56,7 +56,7 @@ export type TurnEnv = {
 };
 
 export type FilmTurn = {
-  /** A title page is up: the turn begins, level. */
+  /** A load begins: so does the turn, level. */
   begin(): void;
   /** `el` turns with it from now; returns what lets it go. Nothing where no turn has begun. */
   add(el: Turnable): () => void;
@@ -132,14 +132,5 @@ export function createFilmTurn(env: TurnEnv = pageEnv()): FilmTurn {
   };
 }
 
-/** A title page's film and still, as the engine's loop puts them in `container` (`titleLoop.ts`), added to the turn; returns what lets them go. */
-export function turnTitle(turn: FilmTurn, container: { querySelectorAll(selector: string): ArrayLike<unknown> }): () => void {
-  const shown = ["video.landing-loop", "img.landing-bg"].flatMap((selector) => Array.from(container.querySelectorAll(selector)));
-  const letGo = shown.map((el) => turn.add(el as Turnable));
-  return () => {
-    for (const off of letGo) off();
-  };
-}
-
-/** The page's one: the title page begins it and the opening carries it on. */
+/** The page's one: begun with each load, and taken by the opening's layers. */
 export const filmTurn = createFilmTurn();

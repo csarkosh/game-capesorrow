@@ -16,7 +16,7 @@ import type { AmbientAudio } from "@csarkosh/engine/game/ambientAudio";
 import type { GameSoundApi } from "./game/sound.js";
 import { EMPTY_GAME, WALK_MODES, type WalkClient, type WalkHost, type WalkRenderer } from "./game.js";
 import { creditsEntries } from "./game/credits.js";
-import { filmTurn, turnTitle } from "./game/filmTurn.js";
+import { filmTurn } from "./game/filmTurn.js";
 import { renderLanding, type LandingHandle, type LandingPanel } from "./game/landing.js";
 import { titleStillUrl, titleVideoUrl } from "./game/titleAssets.js";
 import { landingModel, type LandingInput } from "./game/landingModel.js";
@@ -36,8 +36,6 @@ export function createPortAshtonPage(h: PageHost): PageSide {
   let landing: LandingHandle | null = null;
   /** The film behind the title page, made with the page and handed to the opening at Play. */
   let titleLoop: TitleLoop | null = null;
-  /** Lets the title page's film and still go from the footage's turn (`filmTurn.ts`). */
-  let stillTurn: () => void = () => undefined;
   /** The load list and the game's service worker, and the page's record of what it fetched: started once, as the first page loads. */
   let loadCheck: LoadCheck | null = null;
   let resources: ResourceFeed | null = null;
@@ -101,6 +99,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     // stand on black with nothing to play.
     const still = stillOnly();
     footage ??= createFootage(openingFootageUrls(), still);
+    // The load's footage turns slowly, from level (`filmTurn.ts`); the title page's film does not.
+    filmTurn.begin();
     const made = createOpening(document.body, {
       words: OPENING_WORDS,
       check: check(),
@@ -114,7 +114,9 @@ export function createPortAshtonPage(h: PageHost): PageSide {
       now: () => performance.now(),
       // Ended by any road: the page lets go of it, and of the media it held.
       ended: () => {
-        if (opening === made) opening = null;
+        if (opening !== made) return;
+        opening = null;
+        filmTurn.end();
       },
     });
     // The footage is the opening's now: the next title page makes its own.
@@ -149,9 +151,6 @@ export function createPortAshtonPage(h: PageHost): PageSide {
       // The still goes in first so the page paints above it; the film behind it fetches nothing
       // until the page has loaded, and never on save-data, a slow connection or reduced motion.
       titleLoop = createTitleLoop(container, titleStillUrl(), titleVideoUrl(), titleLoopEnv());
-      // The film and its still turn slowly from level, and the opening carries the turn on.
-      filmTurn.begin();
-      stillTurn = turnTitle(filmTurn, container);
       // What the opening needs before Play: the load list and the worker, and its footage, fetched once the page has loaded.
       check();
       footage?.stop();
@@ -180,7 +179,6 @@ export function createPortAshtonPage(h: PageHost): PageSide {
       landing = handle;
       return {
         dispose: () => {
-          stillTurn();
           titleLoop?.dispose();
           titleLoop = null;
           handle.dispose();
@@ -201,8 +199,6 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     played() {
       // Only inside the press may a browser let sound start.
       playSound.pressed(readMuted(pageStorage()), PORTASHTON_LOOK.weather!);
-      // The frame handed over turns with the opening's layer from here, from the same start: twice would double it.
-      stillTurn();
       const from = titleLoop?.handOver() ?? null;
       opening?.end();
       opening = makeOpening();
@@ -222,8 +218,6 @@ export function createPortAshtonPage(h: PageHost): PageSide {
         return opening;
       }
       opening?.end();
-      // No title page led here: a turn begins with this load.
-      filmTurn.begin();
       const fresh = makeOpening();
       opening = fresh;
       handed = true;
@@ -235,8 +229,6 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     turnedAway() {
       landing = null;
       playSound.drop();
-      stillTurn();
-      filmTurn.end();
       titleLoop?.stop();
       opening?.end();
       opening = null;
