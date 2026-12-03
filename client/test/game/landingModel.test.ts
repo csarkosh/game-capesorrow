@@ -32,7 +32,7 @@ describe("landingModel", () => {
 
   it("offers Play whatever the build was given: a game with no server yet is played alone", () => {
     // The build's variables are no input of the model's at all; the engine's shell hides the party where there is no server.
-    expect(Object.keys(landingModel({})).sort()).toEqual(["credits", "play", "settings", "settingsPage"]);
+    expect(Object.keys(landingModel({})).sort()).toEqual(["credits", "flashing", "play", "settings", "settingsPage"]);
   });
 });
 

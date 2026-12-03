@@ -17,6 +17,7 @@ import type { GameSoundApi } from "./game/sound.js";
 import { EMPTY_GAME, WALK_MODES, type WalkClient, type WalkHost, type WalkRenderer } from "./game.js";
 import { creditsEntries } from "./game/credits.js";
 import { filmTurn, turnTitle } from "./game/filmTurn.js";
+import { flashChoice } from "./game/flashing.js";
 import { renderLanding, type LandingHandle, type LandingPanel } from "./game/landing.js";
 import { titleStillUrl, titleVideoUrl } from "./game/titleAssets.js";
 import { landingModel, type LandingInput } from "./game/landingModel.js";
@@ -61,6 +62,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     return {
       follower: h.lobby !== null && h.lobby.state.role === "client",
       launching: h.launching,
+      calmFlashing: { chosen: flashChoice.chosen(), device: flashChoice.device() },
       quality: {
         choice: h.currentChoice(),
         auto: h.autoSummary(),
@@ -161,6 +163,10 @@ export function createPortAshtonPage(h: PageHost): PageSide {
         landingModel(landingInput()),
         {
           onCreate: shell.play,
+          onCalmFlashing: (on) => {
+            flashChoice.choose(on);
+            repaintLanding();
+          },
           onSettings: () => shell.toPanel("settings"),
           onChooseTier: (choice) => {
             shell.chooseTier(choice);
