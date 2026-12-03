@@ -52,6 +52,7 @@ the newest; write one if there is none. Keep it true at every event, before tell
 | A frame-rate or build-time regression is open | Say so to anyone about to ship. The session puts the choice to the owner: ship now, or wait for the comparison (recommend waiting). If the owner chose to ship knowing of it, give the turn. Pass on suspects only after checking each with `git merge-base --is-ancestor`. |
 | A session wants a rig | See [Rigs](#rigs). |
 | A due time passes, or the owner asks for status | Look for yourself, read only: the session's last events, the cloud runs, live machines in AWS, its job's files in the bucket, its processes on this Mac. Tell the session what you found and let it fix its own. Don't just ask "are you done?". |
+| The owner hears sound, or the sweep finds it | Find the process. Tell every session that may have a page open to mute and close it, and check until it is silent. Leave the owner's own browser alone, and say if that is what plays. |
 | The rules were broken because they were unclear | Fix the wording first, then tell the session and the owner, with what was and was not lost. |
 | The owner asks what can be archived | Offer sessions whose work is live, whose commits are all on `main`, whose worktree is clean and that hold no turn. On their yes: archive, then remove the worktree (look at ignored files first), keep the branch. |
 
@@ -95,6 +96,7 @@ Sweep when a session's work goes live, at every status, before archiving, and wh
 | Worktrees | `git worktree list`, `du -sh`, `git status --short --ignored`, in this repository, the engine's and Day Hike's | Its commits are all on `main`, or its session is archived or has moved to another worktree |
 | Packages and builds | `node_modules`, `dist` in the worktrees | The work is live |
 | Processes | `ps -axo pid,ppid,etime,rss,command` for dev servers, test runners, headless browsers, `session-manager-plugin`, hung uploads | Its machine, worktree or session is gone, or its job ended |
+| Sound | `pmset -g assertions` ("Playing audio", with the process) | Any, unless the owner is playing it |
 | Machines | `aws ec2 describe-instances --region us-east-1` | Past its due time, idle, or with no owner in the state file |
 | Cloud runs | `gh run list` | Queued or running for a commit nobody will ship |
 | Preview channels, dev ports, `launch.json` entries | The sessions' reports and the state file | The work is live or dropped |
@@ -110,7 +112,7 @@ Sweep when a session's work goes live, at every status, before archiving, and wh
 
 Point it at the state file and `AGENTS.md`, and give: the task and what done looks like, an unused dev port, the shared
 files it will meet and who is in them, the coordinator's session ID copied from the app (never typed from memory), and
-that the owner's word to ship is given in its own session.
+that the owner's word to ship is given in its own session, and that every page it opens is muted.
 
 ## The rules every session works by
 
@@ -119,6 +121,10 @@ that the owner's word to ship is given in its own session.
   `npm run deploy:verify -- --sha <short commit ID>` (the full ID fails). The `github-push` and `deploy-production` skills
   have the steps. Then report the commit, the counts and the numbers that moved.
 - Nothing is timed on the Mac, and nothing load-sensitive runs there.
+- **The machine stays silent.** No session plays sound on it unless the owner asks for that sound. A page or film is muted
+  before it opens (a gain of 0 before the speakers, the game's volume at 0, or `--mute-audio` on a test Chrome), sound is
+  checked by reading its levels, and the tab is closed after. A page left open keeps playing when its server has stopped.
+  A clip with sound is sent for the owner to play, never played for them.
 - Large output goes on the external disk. Each session deletes its own build output, stops its own servers and port
   forwards, and cleans only what it made.
 - When the work is live: delete `node_modules` and build output, stop what it started, and tell the coordinator what is left.
