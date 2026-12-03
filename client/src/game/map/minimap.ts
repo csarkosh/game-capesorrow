@@ -618,6 +618,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     // (The dimming is the screen's alone: the canvas carries it, the bezel and the mount stay solid.)
     canvas.classList.toggle("active", nav.dest !== null || nav.waypoints.length > 0);
     dash.classList.toggle("night", vs.nightGoal === 1);
+    root.classList.toggle("night", vs.nightGoal === 1);
     const route = graph === null ? null : updateTracker(tracker, () => graph, now, ox, oz, profile, goal2);
     let slim: string | null;
     if (goal2 !== null) slim = route === null ? goal2.name : `${goal2.name} · ${formatDistance(route.length)}`;
