@@ -63,8 +63,8 @@ export type ColdOpenDeps<G> = {
 export type ColdOpen<G> = {
   /** The game the shell's next launch is of. */
   game(): G;
-  /** Play was pressed. */
-  played(): void;
+  /** Play was pressed: whether it starts the cold open, known inside the click (the page makes Play's sound for every other Play). */
+  played(): boolean;
   /** The page went back to the title page (or turned the visitor away): a scene not ended plays again at the next Play. */
   left(): void;
   /** The opening of the session the scene's end started, once; null at any other launch. */
@@ -182,6 +182,7 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
       // `coldskip` wins over the Settings row's queued replay (the row's clear of the flag, and `asked`, stand: the next Play without the
       // switch plays the opening), and does not touch `coldopen` typed in a session, which is `replay`.
       due = !deps.party() && !deps.flag.seen() && deps.skip?.() !== true;
+      return due;
     },
     left() {
       due = false;

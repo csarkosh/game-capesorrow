@@ -251,9 +251,10 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     // Play was pressed, inside its click: the title film hands its frame to the opening, which takes the mouse and
     // carries the page into the game.
     played() {
-      cold.played();
-      // Only inside the press may a browser let sound start.
-      playSound.pressed(readMuted(pageStorage()), PORTASHTON_LOOK.weather!);
+      // Only inside the press may a browser let sound start. The cold open's session has its own bus and would take none of
+      // this one, which would play on under the scene: none is made for it, and one an earlier press left goes.
+      if (cold.played()) playSound.drop();
+      else playSound.pressed(readMuted(pageStorage()), PORTASHTON_LOOK.weather!);
       // The frame handed over turns with the opening's layer from here, from the same start: twice would double it.
       stillTurn();
       const from = titleLoop?.handOver() ?? null;

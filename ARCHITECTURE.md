@@ -971,7 +971,9 @@ session's bus at the first pointer press after the session is made, which is aft
 session's bus inside Play's press, under the page's mute and the look's weather, and the session Play starts takes it: the
 wind and the rain are heard from the click, through the load. That bus comes in from silence over `FADE_IN_S` (2.4 s) on
 the scene's gain, which leaves the master to the volume and the mute. A context the browser stops (a phone's call, another
-app) is asked to run again at every press, key and touch and at the tab's return, and fades in again.
+app) is asked to run again at every press, key and touch and at the tab's return, and fades in again. A Play that starts the
+cold open makes none: that session has its own bus and unlocks it itself ("The cold open"). The detective's session after the
+scene, which no Play started, has a new bus, locked until the first pointer press in it.
 
 ### The gauges and the units
 

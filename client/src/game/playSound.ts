@@ -11,7 +11,8 @@
  *   while it runs (`muted`).
  * - **A stopped context** (a browser that holds one back, a phone that interrupts it for a call or another app) is asked to run again at
  *   every press, key and touch and at the tab's return, and fades in again from where it comes back.
- * - **A session no Play started** (a follower, a game's own address) is left as the engine has it, locked until a pointer press: nothing
+ * - **A Play that starts the cold open** makes no bus (`page.ts`): that session has its own (`coldOpen/coldBus.ts`).
+ * - **A session no Play started** (a follower, a game's own address, the detective's after the cold open) is left as the engine has it, locked until a pointer press: nothing
  *   here unlocks it.
  * - **A bus no session took** (back on the title page, a visitor turned away, a failed start) is let go (`drop`).
  */
