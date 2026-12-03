@@ -1,13 +1,13 @@
 /**
  * The console's `map`: `map open` shows the large map as if the game were paused, without pausing it (for a link to open on, and for a screen
- * where the pointer cannot be locked), `map close` puts it away, and `map to bar|cafe|lodging|office` makes a place the destination. The
+ * where the pointer cannot be locked), `map close` puts it away, and `map to bar|cafe|lodging|office|restaurant` makes a place the destination. The
  * address keeps it (`close` is the default and is left out). The command only says what is asked; the minimap reads it each frame.
  */
 import type { CommandSpec } from "@csarkosh/engine/game/commands";
 import type { WatchSeen } from "../hand/watchSeen.js";
 import type { PlaceKind } from "./mapData.js";
 
-const PLACES: readonly string[] = ["bar", "cafe", "lodging", "office"];
+const PLACES: readonly string[] = ["bar", "cafe", "lodging", "office", "restaurant"];
 
 export const MAP_COMMANDS: readonly CommandSpec[] = [
   {
@@ -16,7 +16,7 @@ export const MAP_COMMANDS: readonly CommandSpec[] = [
     validate: (args) =>
       (args.length === 1 && (args[0] === "open" || args[0] === "close" || args[0] === "watch" || args[0] === "unwatch" || args[0] === "dash" || args[0] === "undash")) || (args.length === 2 && args[0] === "to" && PLACES.includes(args[1] as string))
         ? null
-        : "map takes open, close, watch, unwatch, dash, undash, or to and one of bar, cafe, lodging, office",
+        : "map takes open, close, watch, unwatch, dash, undash, or to and one of bar, cafe, lodging, office, restaurant",
     scriptValue: (args) => args.join(" "),
     defaultValue: "close",
   },

@@ -5,7 +5,7 @@
  * a drag of the handle), and a home indicator. Everything is inside the screen's rounded corners. Made with DOM calls; the shapes and sizes come from `phoneShape.ts`, and the
  * look from `PHONE_CSS`. No maker's name, logo or wordmark appears anywhere on it: it is "the phone".
  */
-import { MAP_CENTRE, MAP_PLACES, MAP_SEARCH, MAP_ZOOM_IN, MAP_ZOOM_OUT, MAP_BAR, MAP_CAFE, MAP_LODGING, MAP_OFFICE } from "../words.js";
+import { MAP_CENTRE, MAP_PLACES, MAP_SEARCH, MAP_ZOOM_IN, MAP_ZOOM_OUT, MAP_BAR, MAP_CAFE, MAP_LODGING, MAP_OFFICE, MAP_RESTAURANT } from "../words.js";
 import type { PlaceKind } from "./mapData.js";
 import { sheetAfter, sheetHeight, type PhoneLayout, type Sheet } from "./phoneShape.js";
 
@@ -94,7 +94,7 @@ export type PhoneActions = {
 
 export type PhonePlace = { readonly id: number; readonly name: string; readonly kind: PlaceKind };
 
-const KIND_WORD: Record<PlaceKind, string> = { bar: MAP_BAR, cafe: MAP_CAFE, lodging: MAP_LODGING, office: MAP_OFFICE };
+const KIND_WORD: Record<PlaceKind, string> = { bar: MAP_BAR, cafe: MAP_CAFE, lodging: MAP_LODGING, office: MAP_OFFICE, restaurant: MAP_RESTAURANT };
 const NS = "http://www.w3.org/2000/svg";
 
 function svg(doc: Document, view: string, parts: readonly { d: string; fill?: boolean; width?: number }[]): SVGSVGElement {
