@@ -65,7 +65,9 @@ const PATCH_COLOUR: [number, number, number] = [0.03, 0.03, 0.035];
 export type CarParts = {
   /** Begins loading the model. Once, after the town stands (with the town's making, in a session that starts in the car). */
   begin(): void;
-  /** Whether there is nothing more to come of it: its meshes are made, or its model failed and no car is drawn. */
+  /** Whether its meshes are all made, its pipelines in or not; or its model failed and no car is drawn. */
+  made(): boolean;
+  /** Whether there is nothing more to come of it: it can be drawn (`joined`), or its model failed. */
   stands(): boolean;
   /**
    * The cars this frame draws. `cars` is the state's; `tick` the state's tick; `alpha` how far the frame is into the tick; `dt` the frame's
@@ -429,6 +431,7 @@ export function createCarParts(host: VehiclePartsHost & { groundAt(x: number, z:
 
   return {
     begin,
+    made: () => patch !== null || failed,
     stands: () => ready || failed,
     frame,
     pose: (id) => {

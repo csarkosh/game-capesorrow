@@ -1920,16 +1920,18 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
   alone). The card's black is `CARD_BLACK_MS` (0.75 s) at the least; past it the cut comes
   as soon as the session stands. The black is bare for `WAIT_LINE_MS` (3 s) more, then shows one quiet line,
   "Almost there..." (`STILL_LOADING`, `TitleCard.wait`), until the cut. `READY_BOUND_S` (25 s) after the title's cut, counted
-  with the page shown, the road, the railroad and the car are enough without the town. At 60 s of the same count the cut
+  with the page shown, the road, the railroad and the car's meshes are enough, without the town and whatever compiles: the car is then shown as its
+  own pipelines land. Before the bound the car is waited for with its own pipelines alone (`LateJoin.own`: the passes that draw the scene list it). At 60 s of the same count the cut
   comes whatever stands (the hand-off's own bound, its length the engine's `READY_MAX_MS`). A town whose making threw (`AWAY.failed`) starts the session again as the detective's,
   under the same black (`townFailed`).
 - **The models** (the people's and the parked vehicles', `AWAY.models`). They are read from the session's start, under the
-  card, and are waited for alone for `MODELS_WAIT_S` (4 s) at the most, once everything else stands and the card's own time
-  is up. After that wait, or at the bound of `READY_BOUND_S`, or at the cut, whichever comes first, they are held, until
+  card, and are waited for alone for `MODELS_WAIT_S` (4 s) at the most, once everything else stands (the car by its meshes, not
+  its pipelines) and the card's own time is up. After that wait, or at the bound of `READY_BOUND_S`, or at the cut, whichever comes first, they are held, until
   `MODELS_AFTER_S` (3 s) after the hand-over (or after any other end of the scene): none is begun or drawn (one half read is
   finished first, and a file under way goes on over the network alone), so the first model frame is not in the scene; then they are free, as in play.
-  They join as play's do (`town/lateJoin.ts`), and a model counts as in only with its pipelines. One whose pipelines are still
-  coming as the hold begins is taken out of the scene and read again after it. The scene's passes wait for their pipelines from the town's making
+  They join as play's do (`town/lateJoin.ts`), and a model counts as in only with its pipelines. One that is in the scene whole as the hold begins
+  stays, hidden, lands as its pipelines do, and is shown once the models are free with nothing read again; one not yet whole is let go of and read again then.
+  `JOIN_WAIT_MS` is counted with the page shown. The scene's passes wait for their pipelines from the town's making
   until the last has joined after the hold, so nothing that joins in the drive makes its own at once. Neither arm is asked for before the models are
   free (`modelsFree`, `townParts.ts`), wanted or ahead; the 20 s of `AHEAD_AFTER` are counted from there. The driven car's model is no part of the hold:
   it is waited for with the road.

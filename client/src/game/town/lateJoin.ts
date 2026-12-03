@@ -16,16 +16,38 @@ export function builtIn(scene: object, meshes: readonly object[]): boolean {
   return meshes.every((m) => there.has(m));
 }
 
+type Drawn = { renderable: { mesh?: object } };
+type Pass = { enabled?: boolean; _config?: { autoMirror?: boolean }; _opaqueBindings?: readonly Drawn[]; _directBindings?: readonly Drawn[]; _transparentBindings?: readonly Drawn[] };
+
+/**
+ * Whether each of `meshes` has its pipelines in: every pass that draws the whole scene lists it, which a pass does not do before. Null where the library's
+ * passes do not say (the lists are its own). A pass that is off is not built, and one with meshes of its own is not asked.
+ */
+export function listedIn(scene: object, meshes: readonly object[]): boolean | null {
+  const passes = (scene as { _frameGraph?: { _tasks?: readonly Pass[] } })._frameGraph?._tasks;
+  let asked = 0;
+  for (const pass of passes ?? []) {
+    if (pass.enabled === false || pass._config === undefined || pass._config.autoMirror === false || pass._opaqueBindings === undefined) continue;
+    asked++;
+    const left = new Set(meshes);
+    for (const list of [pass._opaqueBindings, pass._directBindings, pass._transparentBindings]) for (const d of list ?? []) if (d.renderable.mesh !== undefined) left.delete(d.renderable.mesh);
+    if (left.size > 0) return false;
+  }
+  return asked === 0 ? null : true;
+}
+
 export type LateJoinWaits = { frame(): Promise<void>; pipelines(): Promise<void>; after(ms: number): Promise<void> };
 
 /** The frames after meshes have been built before their pipelines have surely been asked for, and the most frames their building is waited for (it is a chain of promises, and the first one fetches code). */
 export const ASKED_AFTER = 3, BUILT_WITHIN = 1800;
-/** The longest a model waits to be shown, ms: one whose pipelines never answer is shown as it can be, and its stand-in goes. */
+/** The longest a model waits to be shown, ms with the page shown: one whose pipelines never answer is shown as it can be, and its stand-in goes. */
 export const JOIN_WAIT_MS = 30_000;
 
 export type LateJoin = {
   /** Resolves when `meshes`, which have joined the scene, can be drawn; or sooner, once `gone` says that they are wanted no more. */
   joined(meshes: readonly object[], gone?: () => boolean): Promise<void>;
+  /** The same for meshes whose own pipelines alone are waited for, whatever else compiles on the page. */
+  own(meshes: readonly object[], gone?: () => boolean): Promise<void>;
   /** Ends the waiting: the scene's passes make their pipelines as the engine last said. */
   done(): void;
 };
@@ -42,7 +64,16 @@ export function createLateJoin(scene: PipelineScene, waits: LateJoinWaits): Late
       said = v;
     },
   });
-  return {
+  const join: Pick<LateJoin, "joined" | "own"> = {
+    async own(meshes, gone = () => false) {
+      if (listedIn(scene, meshes) === null) return join.joined(meshes, gone);
+      let late = false;
+      const ready = async (): Promise<void> => {
+        while (!late && !gone() && listedIn(scene, meshes) === false) await waits.frame();
+      };
+      await Promise.race([ready(), waits.after(JOIN_WAIT_MS)]);
+      late = true;
+    },
     async joined(meshes, gone = () => false) {
       let late = false;
       const ready = async (): Promise<void> => {
@@ -56,6 +87,9 @@ export function createLateJoin(scene: PipelineScene, waits: LateJoinWaits): Late
       await Promise.race([ready(), waits.after(JOIN_WAIT_MS)]);
       late = true;
     },
+  };
+  return {
+    ...join,
     done() {
       if (over) return;
       over = true;
@@ -71,9 +105,28 @@ export function nextFrame(): Promise<void> {
   });
 }
 
-/** `ms` milliseconds from now. */
+/** `ms` milliseconds from now with the page shown: a hidden page draws no frame, and so asks for no pipeline. */
 export function after(ms: number): Promise<void> {
+  const page = typeof document === "undefined" ? null : document;
   return new Promise((resolve) => {
-    setTimeout(resolve, ms);
+    let left = ms;
+    let since = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const go = (): void => {
+      if (page?.hidden === true) {
+        if (timer === null) return;
+        clearTimeout(timer);
+        timer = null;
+        left -= performance.now() - since;
+      } else if (timer === null) {
+        since = performance.now();
+        timer = setTimeout(() => {
+          page?.removeEventListener?.("visibilitychange", go);
+          resolve();
+        }, Math.max(0, left));
+      }
+    };
+    page?.addEventListener?.("visibilitychange", go);
+    go();
   });
 }

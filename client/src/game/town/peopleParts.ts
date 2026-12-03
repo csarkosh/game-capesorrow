@@ -173,7 +173,7 @@ export const WALKER_KEY = 1_000_000;
 export type PeopleParts = {
   /** Begins loading the models the people use: once, or those that had not landed when it was held. */
   begin(): void;
-  /** Lets go of what is still being loaded, until `begin` is called again. What has landed stays. */
+  /** Lets go of what is still being loaded, until `begin` is called again. What is in the scene stays, and lands hidden as its pipelines do. */
   hold(): void;
   /** Models still being loaded; and whether a file is still being fetched or read, one let go of by `hold` included: a read cannot be stopped half way. */
   waiting(): number;
@@ -350,8 +350,8 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
   /** The loads that have not answered, whoever still wants them, and the models that will never be. */
   let out = 0;
   const gone = new Set<PersonModel>();
-  /** The models in the scene whose pipelines are still coming: drawn only after, and let go of by `hold`. */
-  const joining = new Set<SkinnedModel>();
+  /** The models in the scene whose pipelines are still coming: drawn only after. */
+  const joining = new Set<PersonModel>();
   let landed = 0;
   let began = false;
   let disposed = false;
@@ -369,16 +369,18 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
   });
   if (batches.size === 0) resolveSettled();
 
+  /** One more is in, or will never be. Where others were let go of meanwhile (`hold`), the last is still to come. */
   const done = (): void => {
     pending--;
-    if (pending === 0) resolveSettled();
+    if ([...batches.values()].every((b) => b.model !== null || gone.has(b.id))) resolveSettled();
   };
 
   function begin(): void {
     if (began || disposed) return;
     began = true;
-    const wanted = [...batches.values()].filter((b) => b.model === null && !gone.has(b.id));
-    pending = wanted.length;
+    const wanted = [...batches.values()].filter((b) => b.model === null && !joining.has(b.id) && !gone.has(b.id));
+    // (Those a hold kept, still joining, are counted already.)
+    pending += wanted.length;
     const mine = loads;
     const read = (batch: Batch): void => {
       const url = modelUrl(`models/${batch.id}.glb`);
@@ -408,15 +410,20 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
       }).then((model) => {
         out--;
         modelsAhead.ended(url, true);
-        if (host.joined === undefined || disposed || mine !== loads) return model;
-        joining.add(model);
-        return host.joined(model.parts.map((p) => p.mesh), () => disposed || mine !== loads).then(() => {
-          joining.delete(model);
+        if (disposed || mine !== loads) {
+          model.dispose();
+          return null;
+        }
+        if (host.joined === undefined) return model;
+        joining.add(batch.id);
+        return host.joined(model.parts.map((p) => p.mesh), () => disposed).then(() => {
+          joining.delete(batch.id);
           return model;
         });
       }).then(
         (model) => {
-          if (disposed || mine !== loads) {
+          if (model === null) return;
+          if (disposed) {
             model.dispose();
             return;
           }
@@ -863,11 +870,9 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
     hold() {
       if (!began || disposed) return;
       began = false;
-      pending = 0;
+      pending = joining.size;
       loads.abort();
       loads = new AbortController();
-      for (const model of joining) model.dispose();
-      joining.clear();
     },
     waiting: () => pending,
     busy: () => out > 0,

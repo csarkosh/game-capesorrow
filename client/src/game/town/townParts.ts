@@ -215,7 +215,8 @@ function inView(planes: readonly ViewFrustumPlane[], m: Made): boolean {
  * vehicles') are asked for at once and not after the town; and the world is not ready to be seen (`ready`) until the town, the road and the railroad
  * round the camera, the car and those models all stand: the road is under the car on the first frame, and the town's making, whose first slice
  * alone is a long frame, is not in the scene. What the session has of all this is on `AWAY` (`away.ts`), for the scene and the card: past the wait's
- * bound the road, the railroad and the car are enough, and from the bound or the cut to a little after the hand-over no model is fetched, read or drawn.
+ * bound the road, the railroad and the car's meshes are enough (it is shown as its pipelines land), and from the bound or the cut to a little after the
+ * hand-over no model is fetched, read, made or drawn: one in the scene whole by then stays, hidden.
  */
 export type StartAway = { from?: (seed: number) => { x: number; z: number }; near?: (seed: number) => { x: number; z: number } };
 
@@ -272,19 +273,19 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   /** How long everything but the models has been ready, seconds, and when that was last counted. */
   let restFor = 0;
   let restAt = NaN;
-  /** The models are waited for alone for `MODELS_WAIT_S` at the most, and on the card for as long as it stands anyway; then they are held. */
+  /** The models are waited for alone, from the rest's meshes and not its pipelines, for `MODELS_WAIT_S` at the most, and on the card for as long as it stands anyway; then they are held. */
   const waitModels = (): void => {
     if (AWAY.models !== "load") return;
     const now = performance.now();
-    const rest = highway?.stands() === true && rail?.stands(ROAD_REACH) === true && car?.stands() === true && side.waiting() === 0;
+    const rest = highway?.stands() === true && rail?.stands(ROAD_REACH) === true && car?.made() === true && side.waiting() === 0;
     // A page that stood still was not waiting.
     if (rest && restAt === restAt) restFor += Math.min(1, (now - restAt) / 1000);
     restAt = rest ? now : NaN;
     if (CARD.up && restFor >= MODELS_WAIT_S) AWAY.models = "held";
   };
-  /** Whether what the session waits for stands: the road, the railroad and the car always; the town, unless the wait's bound has come; the models while they load, and none half read while they are held. */
+  /** Whether what the session waits for stands: the road, the railroad and the car always (the car by its meshes past the wait's bound, and before it with its own pipelines); the town, unless the wait's bound has come; the models while they load, and none half read while they are held. */
   const standsNow = (): boolean => {
-    if (highway?.stands() !== true || rail?.stands(ROAD_REACH) !== true || car?.stands() !== true) return false;
+    if (highway?.stands() !== true || rail?.stands(ROAD_REACH) !== true || (AWAY.bound ? car?.made() : car?.stands()) !== true) return false;
     if (AWAY.models === "held" && (vehicles?.busy() === true || people?.busy() === true)) return false;
     if (AWAY.bound) return true;
     return side.waiting() === 0 && (AWAY.models !== "load" || (vehicles?.waiting() ?? 0) + (people?.waiting() ?? 0) === 0);
@@ -730,7 +731,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         }, fleet);
       }
 
-      car = createCarParts({ joined, engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4), groundAt: (x, z) => groundAt(ground, x, z), ahead, marks });
+      // The car a session on the road starts in is waited for by the cut, and so for its own pipelines alone.
+      car = createCarParts({ joined: opts.from === undefined ? joined : (meshes) => joins.own(meshes), engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4), groundAt: (x, z) => groundAt(ground, x, z), ahead, marks });
       damage = createDamageParts({ engine, scene, air, ahead });
       (globalThis as { __portAshtonCar?: CarDebug }).__portAshtonCar = carDebug({ state: () => (holding ? held : null), pose: (id) => car?.pose(id) ?? null, camera: () => (chasing ? chaseSeen : null), prompt: promptShown, sound: voiceShown, lamp: () => (lampWritten ? lampSeen : null), knocked: () => knocked.list.map((d) => ({ id: d.id, kind: d.kind, x: d.x, z: d.z, angle: fallenBy(d), age: d.age })), struck: () => ({ hits: struck.hits, marks: struck.marks.map((m) => ({ solid: m.solid, x: m.x, y: m.y, z: m.z, size: m.size, age: m.age })), shoves: struck.shoves.map((q) => ({ solid: q.solid, kind: struckSolids(worldSeed)[q.solid]?.kind ?? "", sx: q.sx, sz: q.sz, angle: rockOf(q), since: q.since })) }) });
       // What a measuring tool may read of the people: who is drawn (where their schedule has them), what is being said, and how far a person is moved off their schedule. Copies.
