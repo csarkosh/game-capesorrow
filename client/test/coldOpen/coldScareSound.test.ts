@@ -873,6 +873,45 @@ describe("the blast held", () => {
     });
   }
 
+  for (const fps of [60, 30, 20, 15]) {
+    for (const [what, at] of [["a pause across the pattern", 40], ["a pause across the black", 70], ["a stall across the pattern", 40], ["a stall across the black", 70], ["nothing", -1]] as const) {
+      it(`ends with the card's beat on the scene's clock, within a frame, after ${what} (${fps} frames a second); cut there, nothing of it sounds on or after it`, () => {
+        const r = rig();
+        r.catchBegins();
+        r.frames(STRIKE);
+        const stingT = r.clock();
+        r.sting();
+        const dt = 1 / fps;
+        // The card's beat comes when the scene's clock (the scare's, which stands still in a pause) has played 3.5 s from the sting.
+        let beatAt = Number.NaN;
+        let paused = false, stalled = false;
+        for (let k = 0; k < 20 * fps && Number.isNaN(beatAt); k++) {
+          const f = (r.clock() - stingT) * SCARE_FPS;
+          if (at >= 0 && f >= at && !paused && !stalled) {
+            if (what.startsWith("a pause")) {
+              paused = true;
+              r.frames(1.5, fps, false);
+            } else {
+              stalled = true;
+              r.stall(0.4);
+            }
+          }
+          r.frame(dt);
+          if (r.clock() - stingT >= ENDS / SCARE_FPS - 1e-9) beatAt = r.ctx.now;
+        }
+        const blasts = blastsOf(r);
+        const last = blasts.at(-1)!;
+        const ends = last.startedAt! + (last.buffer as { length: number }).length / RATE - last.startOffset;
+        expect(Math.abs(ends - beatAt), `${what}: the blast's end ${ends.toFixed(4)}, the beat ${beatAt.toFixed(4)}`).toBeLessThanOrEqual(dt + 1e-6);
+        // The scene's end, at the beat, cuts what is left at once.
+        r.api.coldRoar(0, true);
+        const level = roarChain(r).level.gain;
+        expect(level.target(beatAt + COLD_MIX.roarEdge)).toBe(0);
+        for (const c of level.calls.filter((x) => x.at >= beatAt - 1e-9)) expect(c.value, `${what}`).toBe(0);
+      });
+    }
+  }
+
   it("is stopped at once by every way out, in the patterned stretch and in the black", () => {
     for (const out of ["end", "disposed", "release"] as const) {
       for (const at of [1.3, 2.6]) {
@@ -1239,7 +1278,7 @@ function swellStage(rate: number): { left: Float32Array; right: Float32Array; sa
  */
 const ENDING = {
   inner: { from: 0.19, to: 0.35, rms: -9.1 },
-  pattern: { from: 1.05, to: 1.85, rms: -10.0, peak: -2.0, corr: 0.59, bands: [-13, -19, -26, -26, -25, -22, -27, -30, -41] },
+  pattern: { from: 1.05, to: 1.85, rms: -10.0, peak: -2.0, crest: 8.0, corr: 0.59, bands: [-13.1, -19.0, -26.0, -25.9, -25.2, -21.9, -26.9, -30.3, -40.8] },
   quarters: [-16.4, -34.1, -50.8, -69.2],
 } as const;
 
@@ -1251,12 +1290,15 @@ describe("the ending against the measured target", () => {
       expect(Math.abs(m.both - ENDING.inner.rms), `${rate}: ${m.both.toFixed(2)}`).toBeLessThanOrEqual(2);
     });
 
-    it(`holds the blast through the patterned stretch at ${rate / 1000} kHz: its RMS within 2 dB, each band within 3 dB, its ears' correlation 0.45 to 0.75, under the ceiling`, () => {
+    it(`holds the blast through the patterned stretch at ${rate / 1000} kHz: its RMS, its crest and each band within 2 dB, its peak within 2 dB and under the ceiling, its ears' correlation 0.45 to 0.75`, () => {
       const f = finishOf(rate, { through: true });
       const m = stageOf(f, Math.round(ENDING.pattern.from * rate), Math.round(ENDING.pattern.to * rate));
-      const say = `${rate}: RMS ${m.both.toFixed(2)}, bands ${m.bands.map((b) => b.toFixed(1)).join(" ")}, corr ${m.corr.toFixed(2)}, peak ${m.peak.toFixed(2)}`;
+      const say = `${rate}: RMS ${m.both.toFixed(2)}, bands ${m.bands.map((b) => b.toFixed(1)).join(" ")}, corr ${m.corr.toFixed(2)}, peak ${m.peak.toFixed(2)}, crest ${(m.peak - m.both).toFixed(2)}`;
       expect(Math.abs(m.both - ENDING.pattern.rms), say).toBeLessThanOrEqual(2);
-      for (let b = 0; b < 9; b++) expect(Math.abs((m.bands[b] as number) - (ENDING.pattern.bands[b] as number)), `${say}: band ${b}`).toBeLessThanOrEqual(3);
+      for (let b = 0; b < 9; b++) expect(Math.abs((m.bands[b] as number) - (ENDING.pattern.bands[b] as number)), `${say}: band ${b}`).toBeLessThanOrEqual(2);
+      // A sound, not only a level: its peaks ride near the ceiling as the target's do (the crest, peak over RMS, within 2 dB of its 8).
+      expect(Math.abs(m.peak - m.both - ENDING.pattern.crest), say).toBeLessThanOrEqual(2);
+      expect(Math.abs(m.peak - ENDING.pattern.peak), say).toBeLessThanOrEqual(2);
       expect(m.corr, say).toBeGreaterThanOrEqual(0.45);
       expect(m.corr, say).toBeLessThanOrEqual(0.75);
       expect(m.peak, say).toBeLessThanOrEqual(FINISH_CEILING_DB);
@@ -1282,15 +1324,20 @@ describe("the ending against the measured target", () => {
     it(`joins the last run to the blast held with no gap and no click at ${rate / 1000} kHz: no 5 ms through the join under the run's own quietest`, () => {
       const f = finishOf(rate, { through: true });
       const w = (t: number): number => stageOf(f, Math.round(t * rate), Math.round((t + 0.005) * rate)).both;
-      // The run's own 5 ms windows dip with its growl: the join is no deeper than the deepest of them, and no louder than its loudest.
-      let quiet = 0, loud = -200;
-      for (let t = 0.72; t < 0.98; t += 0.001) {
-        quiet = Math.min(quiet, w(t));
-        loud = Math.max(loud, w(t));
-      }
-      for (let t = 0.98; t < 1.03; t += 0.001) {
-        expect(w(t), `${rate} ${t.toFixed(3)}: run ${quiet.toFixed(2)} to ${loud.toFixed(2)}`).toBeGreaterThanOrEqual(quiet - 0.5);
-        expect(w(t), `${rate} ${t.toFixed(3)}`).toBeLessThanOrEqual(loud + 0.5);
+      // The run's own 5 ms windows dip with its growl, the blast's with its gate and its beat: no window through the join (from 15 ms
+      // before the roar's end to 5 ms after it) is deeper than the deeper of the two sides' own quietest, or louder than the louder's loudest.
+      const range = (from: number, to: number): [number, number] => {
+        let q = 0, l = -200;
+        for (let t = from; t < to; t += 0.001) {
+          q = Math.min(q, w(t));
+          l = Math.max(l, w(t));
+        }
+        return [q, l];
+      };
+      const [runQ, runL] = range(0.72, 0.975), [blastQ, blastL] = range(1.05, 1.85);
+      for (let t = 0.975; t < 1.005; t += 0.001) {
+        expect(w(t), `${rate} ${t.toFixed(3)}: run ${runQ.toFixed(2)} to ${runL.toFixed(2)}, blast ${blastQ.toFixed(2)} to ${blastL.toFixed(2)}`).toBeGreaterThanOrEqual(Math.min(runQ, blastQ) - 0.5);
+        expect(w(t), `${rate} ${t.toFixed(3)}`).toBeLessThanOrEqual(Math.max(runL, blastL) + 0.5);
       }
       // No sample's step through the join over the largest of the run's own and the blast's own.
       const steps = (from: number, to: number): number => {

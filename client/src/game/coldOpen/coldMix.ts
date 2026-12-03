@@ -159,11 +159,12 @@ export const COLD_MIX = Object.freeze({
   roarIn: -1.75,
   /**
    * **The blast held** (`sound/blast.ts`: the last run carried on through the patterned stretch, then faded over the black, closing from
-   * the top) into the finish's shaper (dB of its samples): the patterned stretch -10.0 dBFS RMS at full volume (the measured target's
-   * -10.0), its bands within 2 dB of the target's; the black's quarters -17.1, -34.6, -51.1 and -68.2 (the target's -16.4, -34.1, -50.8,
-   * -69.2). At this level the shaper hardly touches it (its peak about -7 dBFS); anything set here is held under the ceiling.
+   * the top) into the finish's shaper (dB of its samples): the patterned stretch -10.1 dBFS RMS at full volume (the measured target's
+   * -10.0), its peak -2.5 riding the shaper's ceiling (-2.0), its crest 7.6 dB (8.0), its nine bands within 1.2 dB of the target's at
+   * either rate; the black's quarters -16.0, -35.3, -51.4 and -68.5 (the target's -16.4, -34.1, -50.8, -69.2). Anything set here is held
+   * under the ceiling.
    */
-  blast: -8.9,
+  blast: -3.3,
   /** Under reduced motion the finish is this much less (dB), after its shaper (the same sound), for the half second the still is held. */
   calmDrop: -6,
   /** How far a score's duck takes the scene's whole bus down at most (dB): "near nothing" (the scene's score ducks no frame now: its warnings fall in the silence). */

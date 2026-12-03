@@ -85,8 +85,10 @@ warning frames at -10, -6 and -3 before the sting; finish 57 frames (1.9 s): the
 patterned stretch 30 to 56; black held from frame 57 for 1.6 s; the card 6.3 s, then 1.5 s of black.
 
 **The ending as measured** (at the page's full volume; RMS of both ears, as its target states it): the patterned black
-inside the finish -9.4 dBFS (target -9.1); the patterned stretch -10.0 (-10.0), its bands within 2 dB of the target's,
-its ears' correlation 0.60 (0.59); the black's quarters -17.1, -34.6, -51.1, -68.2 (-16.4, -34.1, -50.8, -69.2); the card's
+inside the finish -9.4 dBFS (target -9.1); the patterned stretch -10.1 (-10.0), its peak -2.5 (-2.0) and crest 7.6 dB (8.0):
+its peaks ride the shaper's ceiling as the target's do (a held sound driven flat into a near square is the wrong sound, though its
+level and bands match); its nine bands within 1.2 dB of the target's, its ears' correlation 0.63 (0.59); the black's quarters
+-16.0, -35.3, -51.4, -68.5 (-16.4, -34.1, -50.8, -69.2); the card's
 first second -12.5 (-12.3) and 1 to 4 s -12.5 (-12.8), its bands from 250 Hz to 8 kHz within 2.1 dB, its first 5 ms
 peaking at -5.3 dBFS (it slams: nothing eases in), never over -2.1.
 

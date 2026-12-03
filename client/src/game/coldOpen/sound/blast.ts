@@ -13,13 +13,13 @@
  * - **The motion**: a comb sweeping between `COMB_FROM` and `COMB_TO` seconds of delay `COMB_HZ` times a second; and the two ears beating
  *   against each other (one up as the other goes down, by `BEAT_DEPTH`) at a rate rising from `BEAT_FROM` to `BEAT_TO` Hz over
  *   `BEAT_RISE` seconds.
- * - **Its weight**: the whole driven into a soft clip at its own level (`DRIVE`), so it is dense and heavy as the run is before the
- *   finish's shaper takes it, and its fade keeps that colour as it goes down.
+ * - **Its weight**: the whole through a gentle soft clip at its own level (`DRIVE`), rounding its loudest peaks only: the rest of its
+ *   peaks are left to ride the finish's shaper's ceiling as the run's do (its crest about 7.6 dB there, as the measured target's 8).
  * - **Its shape**: in over `BLAST_JOIN` (the finish's last run goes out over the same, so the two join with no gap and no click), held
  *   for `BLAST_HELD`, then over `BLAST_FADE` down by about `FADE_DB` (along u^`FADE_CURVE` in dB, and its share left to the root), and
  *   closing from the top as it goes (a low-pass of eight poles falling from `CLOSE_FROM` to `CLOSE_TO` Hz), to exact silence at its end.
  *
- * About 70 ms to render at 48 kHz (the body's frames and the fall's phasors are the most of it).
+ * About 90 ms to render at 48 kHz (the body's frames and the fall's phasors are the most of it).
  *
  * The same samples every time for a seed.
  */
@@ -57,15 +57,15 @@ const COMB_WET = 0.7;
 /** The ears' beat: from this rate to this (Hz) over this long (s), and how deep. */
 export const BEAT_FROM = 4, BEAT_TO = 11, BEAT_RISE = 1.8, BEAT_DEPTH = 0.45;
 /** The fade: how far down by its end (dB), along this power, and the low-pass that closes it (from and to Hz). */
-export const FADE_DB = 57, CLOSE_FROM = 12_000, CLOSE_TO = 200;
+export const FADE_DB = 58, CLOSE_FROM = 12_000, CLOSE_TO = 200;
 const FADE_CURVE = 0.85;
 /** The closing low-pass's sections: a Butterworth of eight poles (each section's Q). */
 const CLOSE_Q: readonly number[] = [0.5098, 0.6013, 0.9, 2.5629];
 /** How often the closing low-pass is tuned again (samples). */
 const RETUNE = 32;
-/** The drive into its own soft clip (its RMS one), and the whole, of full scale. */
-export const DRIVE = 2;
-const GAIN = 1.2;
+/** The drive into its own gentle soft clip (its RMS one: at a half, only its loudest peaks are rounded), and the whole, of full scale. */
+export const DRIVE = 0.5;
+const GAIN = 0.3;
 const BLAST_SEED = 0xb1a5_7e1d;
 
 /** The fade's level at `u` (0 to 1) through it: about `FADE_DB` down by its end, and nothing at it. */
@@ -168,8 +168,7 @@ export function renderBlast(rate: number, seed = 0): Stereo {
       (out[e] as Float64Array)[i] = (((ch[i] as number) + COMB_WET * wet) / (1 + COMB_WET)) * (1 + (e === 0 ? swing : -swing));
     }
   }
-  // Driven into a soft clip at its own level (its RMS brought to one first), so it is dense and heavy as the run is, and its fade keeps
-  // the colour the clip gives it as it goes down.
+  // Through a gentle soft clip at its own level (its RMS brought to one first): its loudest peaks rounded, the rest left to the shaper.
   let power = 0;
   for (const ch of out) for (let i = 0; i < n; i++) power += (ch[i] as number) ** 2;
   const unit = 1 / Math.sqrt(power / (2 * n) || 1);

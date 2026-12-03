@@ -1515,8 +1515,10 @@ the same town. The code is `client/src/game/coldOpen/`.
   the catch's swell, `CATCH_SWELL_MS`, 0.32 s, then its silence, `CATCH_SILENCE_MS`, 0.45 s); on the sting, in one
   callback, it goes black, the scare's finish draws its first frame and the scene's hit sounds. Where the finish plays it
   waits on the finish's end (frame 57, 1.9 s after the sting, after the patterned stretch; half a second under reduced
-  motion), hears the `black` there, and ends the scene 1.6 s later (`CATCH_BLACK_MS`), as the blast's fade over the black
-  ends; with no scare (the clip does not ship, or the page cannot draw it) it ends the scene 1.6 s after the sting. From the catch on the side holds the frame, so no renderer is swapped
+  motion), hears the `black` there, and ends the scene 1.6 s later (`CATCH_BLACK_MS`), counted on the scare's own clock
+  (`afterEnd`: it stands still in a pause and runs through a stall), so the scene's end, the title card's beat, comes as the
+  blast's fade over the black ends on the audio clock (within a frame), and whatever of the finish's sound is left is cut
+  there at once; with no scare (the clip does not ship, or the page cannot draw it) it ends the scene 1.6 s after the sting. From the catch on the side holds the frame, so no renderer is swapped
   under it. **Reduced motion:** the browser's `(prefers-reduced-motion: reduce)` (`prefersReducedMotion`) is read by the
   catch as it begins (its `reducedMotion` field) and by the scare as its first section starts (the lull), which then plays
   its calm variant.
@@ -1741,7 +1743,7 @@ pattern and faded over the black, and the card's music) to the ending's own meas
 | 0 to 4 / 5 to 10 / 11 to 17 | static / the pattern / the cut-up clip | the finish full / full: the roar, the air and the shriek held through the patterned black / full |
 | 18 to 20 / 21 to 29 | mirrored / the mouth | a notch (0.3) / full, the shriek falling an octave |
 | 30 to 56 | the patterned stretch | the blast held: joined to the last run over 8 ms as the roar's, the air's and the shriek's samples end, at the last run's level |
-| 57 to 104 (1.6 s) | black held | the blast's fade, about 57 dB, closing from the top (12 kHz down to 200 Hz), to exact silence on the card's beat, where the finish's level is cut too |
+| 57 to 104 (1.6 s) | black held | the blast's fade, about 58 dB, closing from the top (12 kHz down to 200 Hz), to exact silence on the card's beat, where the finish's level is cut too |
 | The card (6.3 s) | the title, cut in at full | the card's music slamming on with it (page's own audio, above); from the card's cut, scaled to silence over 0.5 s; then 1.5 s of black and silence, and the cut to the game |
 
 - **The swell** (`sound/swell.ts`): a four-second loop, every frequency a whole number of its cycles, so it has no seam: B
@@ -1820,10 +1822,11 @@ pattern and faded over the black, and the card's music) to the ending's own meas
   replaced from above as it leaves the bottom), wavering, rough at 88 Hz, 9 dB under the body, the right ear 0.7 ms late;
   a comb sweeping from 0.8 to 3.4 ms of delay 0.9 times a second; the two ears beating against each other (one up as the
   other goes down, by 0.45) at a rate rising from 4 to 11 Hz over 1.8 s; the whole driven into a soft clip at its own level,
-  so it is dense and heavy and its fade keeps that colour; then over the fade 57 dB down along u^0.85 in dB (times the root
+  through a gentle soft clip (its loudest peaks rounded, the rest left to ride the shaper's ceiling as the run's do); then
+  over the fade 58 dB down along u^0.85 in dB (times the root
   of what is left of it), closing from the top through an eight-pole low-pass falling from 12 kHz to 200 Hz, to exact
-  silence. About 70 ms to render at 48 kHz, one job of the queue after the shriek. It goes into the finish's shaper at
-  `blast` (-8.9 dB; the shaper hardly touches it there, its peak about -7 dBFS), under a hold of its own, and the finish's
+  silence. About 90 ms to render at 48 kHz, one job of the queue after the shriek. It goes into the finish's shaper at
+  `blast` (-3.3 dB: its peaks ride the shaper's ceiling, its crest 7.6 dB as the target's 8), under a hold of its own, and the finish's
   course after the shaper stays whole through the pattern and the black (the score's held gain), so the shaper's ceiling
   bounds it as it bounds the rest. **Its course** is timed from the finish's end (the sting's beat carries it, `end`, as
   the scare's score has it): the roar, the air and the shriek sound to their own end (frame 30) or the finish's, whichever
@@ -1838,14 +1841,15 @@ pattern and faded over the black, and the card's music) to the ending's own meas
   | Stage (s from the sting) | RMS | Peak | L/R correlation | Bands to 60, 120, 250, 500 Hz, 1, 2, 4, 8, 16 kHz |
   |---|---|---|---|---|
   | the patterned black (0.19 to 0.35) | -9.4 (target -9.1) | -2.0 | 0.70 | -13, -17, -22, -30, -28, -21, -25, -26, -37 |
-  | the patterned stretch (1.05 to 1.85) | -10.0 (-10.0) | -7.1 | 0.60 (0.59) | -14, -18, -26, -24, -26, -21, -26, -29, -39 (target -13, -19, -26, -26, -25, -22, -27, -30, -41) |
-  | the black, 0 to 0.4 s | -17.1 (-16.4) | -5.7 | | top band -59 (-54) |
-  | 0.4 to 0.8 s | -34.6 (-34.1) | | | nothing above 4 kHz |
-  | 0.8 to 1.2 s | -51.1 (-50.8) | | | nothing above 2 kHz |
-  | 1.2 to 1.6 s | -68.2 (-69.2) | | | |
+  | the patterned stretch (1.05 to 1.85) | -10.1 (-10.0) | -2.5 (-2.0); crest 7.6 (8.0) | 0.63 (0.59) | -13.3, -18.3, -25.5, -25.0, -26.3, -22.3, -27.2, -30.4, -41.1 (target -13.1, -19.0, -26.0, -25.9, -25.2, -21.9, -26.9, -30.3, -40.8) |
+  | the black, 0 to 0.4 s | -16.0 (-16.4) | -2.4 | | top band -59 (-54) |
+  | 0.4 to 0.8 s | -35.3 (-34.1) | | | nothing above 4 kHz |
+  | 0.8 to 1.2 s | -51.4 (-50.8) | | | nothing above 2 kHz |
+  | 1.2 to 1.6 s | -68.5 (-69.2) | | | |
 
-  (48 kHz; at 44.1 kHz each within 0.3 dB of these, and every band of the stretch within 3 dB of the target's there too.)
-  Under calm its fade is the same, from the still's end, 6 dB less (-23.1, -40.6, -57.1, -74.2).
+  (48 kHz; at 44.1 kHz the stretch -10.1, peak -2.5, crest 7.6, its bands within 1.2 dB of the target's (at 48 kHz within
+  1.1), and the quarters -17.5, -35.2, -51.5, -68.2.) Under calm its fade is the same, from the still's end, 6 dB less
+  (-22.0, -41.3, -57.4, -74.5).
 - **The finish** (the hit, the crack, the roar, the air and the shriek, and the blast held after them): where the finish plays they go
   together into one static shaper of their own on the master, under the page's volume and mute: the hit at `hitUnderRoar`
   (12 dB under the roar's samples), the crack at its level, the roar, the air and the shriek each under a hold of its own
@@ -1880,7 +1884,7 @@ pattern and faded over the black, and the card's music) to the ending's own meas
   -14.1 and -1.0, -6.6, -15.1; 44.1 kHz within 0.4 dB of these), the peak as near the target's as the shaper's ceiling
   lets it. Over 150 Hz alone, as a small speaker plays it, -13.5. Under calm its still is -16.0.
 - **The card's beat**, at full volume: the card's music's peak (-2.1 dBFS at 48 kHz) and all the blast can still hold over its
-  last 0.4 s (-57 dBFS), added sample by sample, under -1 dBFS at both rates: the card's music is on the page's own context,
+  last 0.4 s (-55 dBFS peak), added sample by sample, under -1 dBFS at both rates: the card's music is on the page's own context,
   the blast on the scene's master, and they meet only there. The held blast adds nothing to the sting's sum: it starts 0.99 s
   after it.
 - **The loudest moment**, the sting, at full volume, as the test sums it from the real instruments and mix: the finish,

@@ -31,7 +31,15 @@ describe("the blast held", () => {
       const held = level(s, 0.1, 0.9);
       // Its first two milliseconds far under what it holds, its join's last two near it.
       expect(level(s, 0, 0.002) - held).toBeLessThan(-12);
-      expect(Math.abs(level(s, BLAST_JOIN - 0.002, BLAST_JOIN) - held)).toBeLessThan(3);
+      // ... and its join's last 2 ms within the held stretch's own 2 ms windows (which swing with its gate and its beat).
+      let lo = 0, hi = -200;
+      for (let t = 0.05; t + 0.002 <= BLAST_FADES_AT; t += 0.002) {
+        lo = Math.min(lo, level(s, t, t + 0.002));
+        hi = Math.max(hi, level(s, t, t + 0.002));
+      }
+      const end = level(s, BLAST_JOIN - 0.002, BLAST_JOIN);
+      expect(end).toBeGreaterThanOrEqual(lo);
+      expect(end).toBeLessThanOrEqual(hi);
       // No sample's step in the join as big as the held stretch's ordinary ones.
       let step = 0, typical = 0;
       for (let i = 1; i < Math.round(BLAST_JOIN * s.sampleRate); i++) step = Math.max(step, Math.abs((s.left[i] as number) - (s.left[i - 1] as number)));
