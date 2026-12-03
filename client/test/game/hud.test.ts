@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StandInElement, asHtml, installStandInDom } from "@csarkosh/engine/testing/standInDom";
 import { createWalkHud } from "../../src/hud.js";
-import { HORN_LABEL, MAP_BUTTON_LABEL, PAUSE_LABEL } from "../../src/game/words.js";
+import { HORN_LABEL, SPORT_LABEL, MAP_BUTTON_LABEL, PAUSE_LABEL } from "../../src/game/words.js";
 import { HORN_HELD } from "../../src/game/car/hornKey.js";
+import { SPORT, setDriving } from "../../src/game/car/sportMode.js";
 import { WATCH_SEEN, resetWatch } from "../../src/game/hand/watchSeen.js";
 import type { MapFrame } from "../../src/game/map/mapFeed.js";
 
@@ -240,12 +241,13 @@ describe("the HUD's horn control", () => {
   it("is drawn as the touch layer's buttons are, over its lamp button, and moves the map button's touch form up while it shows", () => {
     const { container, hud } = made({ onPause: () => undefined });
     const css = (container.children[0] as StandInElement).textContent ?? "";
-    // The touch lamp button is 44 px at 154 px: the horn 10 px over it, and the map button over that.
+    // Over the stick, 44 px each with 10 px between: the Drive and Sport switch at 154 px, the touch layer's lamp button, the horn, the map button.
     expect(154 + 44 + 10).toBe(208);
     expect(208 + 44 + 10).toBe(262);
-    expect(css).toMatch(/\.walk-hud \.horn\.tap \{[^}]*bottom: calc\(208px \+ env\(safe-area-inset-bottom, 0px\)\)[^}]*z-index: 16[^}]*width: 44px; height: 44px;[^}]*border-radius: 50%/);
+    expect(262 + 44 + 10).toBe(316);
+    expect(css).toMatch(/\.walk-hud \.horn\.tap \{[^}]*bottom: calc\(262px \+ env\(safe-area-inset-bottom, 0px\)\)[^}]*z-index: 16[^}]*width: 44px; height: 44px;[^}]*border-radius: 50%/);
     expect(css).toContain(".walk-hud .horn.tap .key { display: none; }");
-    expect(css).toContain(".walk-hud.horned .mapbtn.tap { bottom: calc(262px + env(safe-area-inset-bottom, 0px)); }");
+    expect(css).toContain(".walk-hud.horned .mapbtn.tap { bottom: calc(316px + env(safe-area-inset-bottom, 0px)); }");
     const root = container.children[1] as StandInElement;
     expect(root.classList.contains("horned")).toBe(false);
     hud.setHorn(true, true, false);
@@ -285,5 +287,65 @@ describe("the HUD's horn control", () => {
     expect(container.querySelector("button.horn")).toBeNull();
     expect(() => hud.setHorn(true, true, true)).not.toThrow();
     hud.dispose();
+  });
+});
+
+describe("the HUD's switch between Drive and Sport", () => {
+  afterEach(() => setDriving(false));
+
+  it("stands just under the headlights' control with the same gap, a pill like it with the selector's two letters and a Shift key cap, and is a button", () => {
+    const { container, hud } = made({ onPause: () => undefined });
+    const css = (container.children[0] as StandInElement).textContent ?? "";
+    // The lamp's hint is at 60 px: 36 px of switch and a 10 px gap under it.
+    expect(60 - 10 - 36).toBe(14);
+    expect(css).toMatch(/\.walk-hud \.sport \{[^}]*bottom: calc\(14px \+ env\(safe-area-inset-bottom, 0px\)\)[^}]*height: 36px[^}]*border-radius: 22px[^}]*opacity: 0\.35/);
+    // The map button, which is there on foot, goes over the horn (106 px, 36 px tall) meanwhile.
+    expect(106 + 36 + 10).toBe(152);
+    expect(css).toContain(".walk-hud.seated .mapbtn:not(.tap) { bottom: calc(152px + env(safe-area-inset-bottom, 0px)); }");
+    const btn = container.querySelector("button.sport") as StandInElement;
+    expect(btn.getAttribute("aria-label")).toBe(SPORT_LABEL);
+    expect(btn.getAttribute("aria-keyshortcuts")).toBe("Shift");
+    expect(btn.querySelector("span.key")?.textContent).toBe("Shift");
+    expect(btn.querySelectorAll("span.mode").map((m) => m.textContent)).toEqual(["D", "S"]);
+    hud.dispose();
+  });
+
+  it("is shown only while driving, with the letter in force lit, and is round on a touch screen just under the headlights' button, which goes up for it", () => {
+    const { container, hud } = made({ onPause: () => undefined });
+    const css = (container.children[0] as StandInElement).textContent ?? "";
+    const btn = container.querySelector("button.sport") as StandInElement;
+    const root = container.children[1] as StandInElement;
+    const now = (): string[] => btn.querySelectorAll("span.mode").filter((m) => m.classList.contains("now")).map((m) => m.textContent ?? "");
+    expect(btn.classList.contains("shown")).toBe(false);
+    hud.setSport(true, false, false);
+    expect([btn.classList.contains("shown"), btn.classList.contains("tap"), btn.classList.contains("lit")]).toEqual([true, false, false]);
+    expect(root.classList.contains("seated")).toBe(true);
+    expect(now()).toEqual(["D"]);
+    expect(btn.getAttribute("aria-pressed")).toBe("false");
+    hud.setSport(true, true, true);
+    expect([btn.classList.contains("tap"), btn.classList.contains("lit")]).toEqual([true, true]);
+    expect(now()).toEqual(["S"]);
+    expect(btn.getAttribute("aria-pressed")).toBe("true");
+    hud.setSport(false, true, false);
+    expect([btn.classList.contains("shown"), btn.classList.contains("tap"), btn.classList.contains("lit"), root.classList.contains("seated")]).toEqual([false, false, false, false]);
+    expect(css).toMatch(/\.walk-hud \.sport\.tap \{[^}]*bottom: calc\(154px \+ env\(safe-area-inset-bottom, 0px\)\)[^}]*width: 44px; height: 44px;[^}]*border-radius: 50%/);
+    expect(css).toContain("html.cape-driving .touch .lamp { bottom: calc(208px + env(safe-area-inset-bottom, 0px)); }");
+    hud.dispose();
+  });
+
+  it("changes the mode with a press, for a driver, and a status line alone has none", () => {
+    const { container, hud } = made({ onPause: () => undefined });
+    const btn = container.querySelector("button.sport") as StandInElement;
+    btn.click();
+    expect(SPORT.on).toBe(false);
+    setDriving(true);
+    btn.click();
+    expect(SPORT.on).toBe(true);
+    btn.click();
+    expect(SPORT.on).toBe(false);
+    hud.dispose();
+    const alone = made(null);
+    expect(alone.container.querySelector("button.sport")).toBeNull();
+    alone.hud.dispose();
   });
 });

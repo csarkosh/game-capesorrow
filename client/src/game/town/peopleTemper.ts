@@ -30,6 +30,9 @@
  *   `SCARE_NEAR`) a dive or a fall into the water: a scared beat (`SCARE_BEAT`, a start back and a turn to it, a word from the first few), then
  *   they run (`SCARE_FLEE` metres) and keep away a while (`SCARE_STAY`). Nobody runs into the water: it is a wall to a flight.
  *
+ * - **A fence down** is `peopleFence.ts`'s: a panel that comes down on a person knocks them down (`topple`: they get up and run) and scares everyone about
+ *   (`terrify`); one that frightens a person who sees it go sends them off through the same flight (`flee`) and one it angers is angry through `anger`.
+ *
  * Pure arithmetic over records; nothing is thrown or left not a number whatever `dt` is.
  */
 import { FED_UP, FLEEING, FRIEND_ANGRY, IN_WATER, OVERBOARD, SCARED, SHOVING, STAFF_ANGRY, STANDING, TACKLED } from "../peopleWords.js";
@@ -307,6 +310,21 @@ function knockDown(set: TemperSet, react: ReactSet, world: TemperWorld, p: Seen,
 }
 
 /**
+ * Knocks a person down the unit way (`ax`, `az`) and has them run once they are up, never stand their ground (`peopleFence.ts`: a panel of fence comes down on them);
+ * answers whether they went over the edge into the water.
+ */
+export function topple(set: TemperSet, react: ReactSet, world: TemperWorld, p: Seen, ax: number, az: number): boolean {
+  const water = knockDown(set, react, world, p, ax, az);
+  if (!water) temperOf(set, p.key).stand = false;
+  return water;
+}
+
+/** Scares everyone about (x, y, z) as a dive does (`scareAround`), with `words` for the cries of the first few. */
+export function terrify(set: TemperSet, react: ReactSet, people: readonly Seen[], x: number, y: number, z: number, words: readonly string[]): void {
+  scareAround(set, react, people, -1, x, y, z, words);
+}
+
+/**
  * Over the edge: a person at (`px`, `pz`), whose feet are at `py`, thrown the unit way (`ax`, `az`) with the water `edge` metres off, goes over it
  * playing `act` (a fall's clip, turned to `yaw`), and lies held in it in the water (`peopleOverboard.ts`).
  */
@@ -379,7 +397,7 @@ function restore(t: Temper, m: Mind | undefined): void {
  * Everyone about (x, z) who sees it is scared: those outside, on their feet and calm, within `SCARE_NEAR` and on about the same level, but `but`.
  * They start back from it and turn to it, the first few say so, and after a beat they run from the player.
  */
-function scareAround(set: TemperSet, react: ReactSet, people: readonly Seen[], but: number, x: number, y: number, z: number): void {
+function scareAround(set: TemperSet, react: ReactSet, people: readonly Seen[], but: number, x: number, y: number, z: number, words: readonly string[] = SCARED): void {
   let said = 0;
   for (const q of people) {
     if (q.key === but || q.sheltered || q.seated || q.fixed === true || Math.abs(q.y - y) > SCARE_LEVEL) continue;
@@ -404,7 +422,7 @@ function scareAround(set: TemperSet, react: ReactSet, people: readonly Seen[], b
     move(m, m.ox + ux * SCARE_START, m.oz + uz * SCARE_START, 0.3, 0.1, 0.22, ux, uz, 1e6);
     face(m, Math.atan2(-ux, -uz), t.beat + 0.3);
     if (said < SCARE_SAY && !behindWall(q)) {
-      say(react, q, lineOf(SCARED, q.key, m.lines++), "angry");
+      say(react, q, lineOf(words, q.key, m.lines++), "angry");
       said++;
     }
     t.warned = set.clock;
@@ -413,7 +431,7 @@ function scareAround(set: TemperSet, react: ReactSet, people: readonly Seen[], b
 }
 
 /** Running from the player: from where they are now, `far` metres in all, with a word or not. */
-function flee(set: TemperSet, react: ReactSet, p: Seen, far: number, line: boolean, rest: number): void {
+export function flee(set: TemperSet, react: ReactSet, p: Seen, far: number, line: boolean, rest: number): void {
   const t = temperOf(set, p.key);
   t.rest = rest;
   const m = mindOf(react, p.key);

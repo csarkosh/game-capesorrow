@@ -22,6 +22,7 @@
  * - **Pushed too far** is `peopleTemper.ts`'s: run into at a sprint they are knocked down, and get up to run or to stand their ground; walked into
  *   again and again they shove back; and the player is held out of them. It moves them through this file's own records (a move, a turn, a clip
  *   played once as the dive is, a line).
+ * - **A fence that falls** is `peopleFence.ts`'s: those who see it go, or whose way it blocks, look at it and at the driver; one it falls on is knocked down.
  *
  * But for the dive, no clip is made for any of this: the body is moved, hopped, leaned and turned as it plays the clip it was playing. The dive
  * is a clip that stays over the model's own origin; this moves the body along the ground under it, by the distances the file gives for each
