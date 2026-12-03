@@ -946,6 +946,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       const hand = handLoad.made();
       const watch = watchLoad.made();
       const litOnFoot = lamp.lit.on && HAND_SWITCH.on && (ride === undefined || ride.phase === FOOT);
+      const litGain = litGainAt(shownHour, look);
       const warm = warmUp(frameDt, litOnFoot, handLoad.loading());
       if (hand === null && handLoad.loading() && litOnFoot) {
         // No arm to hold it yet: the dim light comes from a little right of the eye and below it, where the hand will be.
@@ -957,7 +958,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         warmPlace.dx = a.fx;
         warmPlace.dy = a.fy;
         warmPlace.dz = a.fz;
-        lightTorch(lamp, warmPlace, warm, warmState, litGainAt(shownHour, look));
+        lightTorch(lamp, warmPlace, warm, warmState, litGain);
       }
       if (hand !== null || watch !== null) {
         // The arms: placed from the eye the frame has settled on; the torch's lamp is moved to its lens while it is lit on foot.
@@ -967,7 +968,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         const inside = me?.inside?.phase ?? 0;
         const frame = {
           dt: frameDt, eye, axes: cameraAxes(eye.yaw, eye.pitch, eye.roll, handAxes), ridePhase: ride === undefined ? 0 : ride.phase, insidePhase: inside,
-          roomUndrawn: inside === 2 && !roomDrawn(), speed, sprinting: speed > 6.2, aspect: viewAspect, litGain: litGainAt(shownHour, look), warm,
+          roomUndrawn: inside === 2 && !roomDrawn(), speed, sprinting: speed > 6.2, aspect: viewAspect, litGain, warm,
         };
         hand?.frame(frame, lamp);
         watch?.frame(frame);
