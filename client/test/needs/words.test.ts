@@ -40,6 +40,15 @@ describe("the car's refusal line", () => {
     p.needs.drinksAt = 0;
     expect(promptFor(p, [car], SEED, 0)).toBe("Please don't drink and drive");
     expect(words.DONT_DRINK_AND_DRIVE).toBe("Please don't drink and drive");
+    // At a passenger's door a drinker is asked in (a designated driver takes the wheel); full, nothing is offered.
+    const pass = { x: 0, z: 0 };
+    doorPlace(car, 1, pass);
+    const q = walker({ x: pass.x, y: car.y + PLAYER_HALF.y, z: pass.z });
+    q.needs.drinks = 1;
+    q.needs.drinksAt = 0;
+    expect(promptFor(q, [car], SEED, 0)).toBe(words.GET_IN);
+    car.seats[1] = 9;
+    expect(promptFor(q, [car], SEED, 0)).toBe("Please don't drink and drive");
   });
 });
 

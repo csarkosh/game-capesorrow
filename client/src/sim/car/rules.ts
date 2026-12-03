@@ -33,8 +33,8 @@ export type Rider = PlayerCore & { ride: Ride; needs: Needs };
 export type CarState = { cars: Car[] };
 export type RiderWorld = SimWorld<Rider> & { forest: Forest; state: SimState<Rider> & CarState };
 
-/** Whether a player may take a seat in any car at `tick`: only with no drink in them. Not negotiable, and the simulation's own rule, so no client can skip it. */
-export function mayBoard(p: Rider, tick: number): boolean {
+/** Whether a player may take the driver's seat of any car at `tick`: only with no drink in them. Not negotiable, and the simulation's own rule, so no client can skip it. A drinker may still ride as a passenger (a designated driver). */
+export function mayDrive(p: Rider, tick: number): boolean {
   return drinksNow(p.needs, tick) === 0;
 }
 
@@ -158,7 +158,7 @@ function freeDoor(world: RiderWorld, car: Car, seat: number): boolean {
 
 /**
  * A press, on the host. The lamp bit from a seated driver flips the car's lamps. The interact bit from a player on foot at a
- * door takes the seat at once (refused, for any seat, to a player with a drink in them: `mayBoard`), so two players on one tick cannot share it, and the player starts getting in, if the car is under `LEAVE_SPEED` and the player's feet are within `DOOR_HEIGHT` of its wheels' plane. From a seated
+ * door takes the seat at once (never the driver's to a player with a drink in them, `mayDrive`: they take the door's own passenger seat or nothing), so two players on one tick cannot share it, and the player starts getting in, if the car is under `LEAVE_SPEED` and the player's feet are within `DOOR_HEIGHT` of its wheels' plane. From a seated
  * player in a car under `LEAVE_SPEED` it starts getting out, if the seat's door or the one across is free: if neither is, nothing changes.
  */
 export function carPressed(world: RiderWorld, p: Rider, bits: number): void {
@@ -168,11 +168,11 @@ export function carPressed(world: RiderWorld, p: Rider, bits: number): void {
   }
   if ((bits & INTERACT_BIT) === 0) return;
   if (p.ride.phase === FOOT) {
-    if (!mayBoard(p, world.state.tick)) return;
+    const drive = mayDrive(p, world.state.tick);
     const cars = world.state.cars;
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i] as Car;
-      const seat = boardSeat(car, p.pos);
+      const seat = boardSeat(car, p.pos, drive);
       if (seat < 0) continue;
       car.seats[seat] = p.id;
       if (seat === 0) car.owed = 0;

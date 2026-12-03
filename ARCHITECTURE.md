@@ -1287,7 +1287,7 @@ A seated player orders with `ORDER_BIT` (128) and the item's index in the bits t
 
 ### The car, and the drink
 
-A player with a drink in them is not let into any seat of any car (`mayBoard` in `sim/car/rules.ts`, read in `carPressed`: the driver's seat, a passenger's, from any press). It is the simulation's rule, so no client can skip it; the screen's part is the line at the car's door that says why.
+A player with a drink in them is never let into the driver's seat of any car (`mayDrive` in `sim/car/rules.ts`, read in `carPressed` and `seatFor`: at a passenger's door they take that seat, so a friend can drive them home; at the driver's door, nothing). It is the simulation's rule, so no client can skip it; the screen's part is the line at the car's door that says why.
 
 ### The night
 

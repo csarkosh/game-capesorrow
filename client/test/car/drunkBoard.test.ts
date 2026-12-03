@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import { addPlayer, tickPlayers } from "@csarkosh/engine/sim/tick";
-import { carPressed, mayBoard } from "../../src/sim/car/rules.js";
+import { carPressed, mayDrive } from "../../src/sim/car/rules.js";
 import { doorPlace } from "../../src/sim/car/seats.js";
 import { newCar } from "../../src/sim/car/start.js";
 import { ENTER_TICKS, INTERACT_BIT, LAMP_BIT } from "../../src/sim/car/tuning.js";
@@ -30,35 +30,48 @@ function atDoor(car: Car, seat: number): Walker {
   return p;
 }
 
-describe("a drink in you keeps you out of every seat", () => {
-  for (const seat of [0, 1, 2, 3]) {
-    it(`seat ${seat}: one drink, the press changes nothing`, () => {
+describe("a drink in you keeps you out of the driver's seat, not the car", () => {
+  it("the driver's door: one drink, the press changes nothing", () => {
+    const car = reset();
+    const p = atDoor(car, 0);
+    consume(p.needs, "beer", world.state.tick);
+    carPressed(world, p, INTERACT_BIT);
+    expect(p.ride.phase).toBe(FOOT);
+    expect(car.seats).toEqual([0, 0, 0, 0]);
+  });
+
+  for (const door of [1, 2, 3]) {
+    it(`passenger door ${door}, empty car: a drinker takes that passenger seat, never the driver's`, () => {
       const car = reset();
-      const p = atDoor(car, seat);
+      const p = atDoor(car, door);
       consume(p.needs, "beer", world.state.tick);
       carPressed(world, p, INTERACT_BIT);
-      expect(p.ride.phase).toBe(FOOT);
-      expect(car.seats[seat]).toBe(0);
+      expect(p.ride.phase).toBe(ENTERING);
+      expect(p.ride.seat).toBe(door);
+      expect(car.seats[0]).toBe(0);
+      expect(car.seats[door]).toBe(p.id);
+    });
+
+    it(`passenger door ${door}, driver's seat held: a drinker rides along (a designated driver)`, () => {
+      const car = reset();
+      const driver = addPlayer(world, WALK_RULES);
+      car.seats[0] = driver.id;
+      const p = atDoor(car, door);
+      consume(p.needs, "beer", world.state.tick);
+      carPressed(world, p, INTERACT_BIT);
+      expect(p.ride.phase).toBe(ENTERING);
+      expect(car.seats[door]).toBe(p.id);
+      expect(car.seats[0]).toBe(driver.id);
     });
   }
 
-  for (const door of [1, 2, 3]) {
-    it(`passenger door ${door}, driver's seat held: a drink keeps the player out, a sober player gets in`, () => {
-      const car = reset();
-      const other = addPlayer(world, WALK_RULES);
-      car.seats[0] = other.id;
-      const drunk = atDoor(car, door);
-      consume(drunk.needs, "beer", world.state.tick);
-      carPressed(world, drunk, INTERACT_BIT);
-      expect(drunk.ride.phase).toBe(FOOT);
-      expect(car.seats.slice(1)).toEqual([0, 0, 0]);
-      const sober = atDoor(car, door);
-      carPressed(world, sober, INTERACT_BIT);
-      expect(sober.ride.phase).toBe(ENTERING);
-      expect(sober.ride.seat).toBe(door);
-      expect(car.seats[door]).toBe(sober.id);
-    });
-  }
+  it("a sober player at a passenger door of an empty car still takes the wheel, as before", () => {
+    const car = reset();
+    const p = atDoor(car, 2);
+    carPressed(world, p, INTERACT_BIT);
+    expect(p.ride.seat).toBe(0);
+    expect(car.seats[0]).toBe(p.id);
+  });
 
   it("any drink: whiskey and wine too, and two of them", () => {
     for (const item of ["whiskey", "wine"] as const) {
@@ -72,15 +85,19 @@ describe("a drink in you keeps you out of every seat", () => {
     }
   });
 
-  it("the same through the walk rules' press", () => {
-    for (const seat of [0, 1]) {
-      const car = reset();
-      const p = atDoor(car, seat);
-      consume(p.needs, "beer", 0);
-      WALK.pressed(world, p, INTERACT_BIT);
-      expect(p.ride.phase).toBe(FOOT);
-      expect(car.seats[seat]).toBe(0);
-    }
+  it("the same through the walk rules' press: no wheel, a passenger seat", () => {
+    let car = reset();
+    let p = atDoor(car, 0);
+    consume(p.needs, "beer", 0);
+    WALK.pressed(world, p, INTERACT_BIT);
+    expect(p.ride.phase).toBe(FOOT);
+    expect(car.seats[0]).toBe(0);
+    car = reset();
+    p = atDoor(car, 1);
+    consume(p.needs, "beer", 0);
+    WALK.pressed(world, p, INTERACT_BIT);
+    expect(p.ride.seat).toBe(1);
+    expect(car.seats[0]).toBe(0);
   });
 
   it("an hour later the drink is gone and the player boards", () => {
@@ -88,11 +105,11 @@ describe("a drink in you keeps you out of every seat", () => {
     const p = atDoor(car, 0);
     consume(p.needs, "beer", 0);
     world.state.tick = HOUR_TICKS - 1;
-    expect(mayBoard(p, world.state.tick)).toBe(false);
+    expect(mayDrive(p, world.state.tick)).toBe(false);
     carPressed(world, p, INTERACT_BIT);
     expect(p.ride.phase).toBe(FOOT);
     world.state.tick = HOUR_TICKS;
-    expect(mayBoard(p, world.state.tick)).toBe(true);
+    expect(mayDrive(p, world.state.tick)).toBe(true);
     carPressed(world, p, INTERACT_BIT);
     expect(p.ride.phase).toBe(ENTERING);
     expect(car.seats[0]).toBe(p.id);

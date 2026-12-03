@@ -7,7 +7,7 @@ import type { SessionHost, SessionSide } from "@csarkosh/engine/game/sessionGame
 import type { AmbientAudio } from "@csarkosh/engine/game/ambientAudio";
 import type { WalkClient, WalkHost, WalkRenderer } from "../../game.js";
 import type { WalkHud } from "../../hud.js";
-import { mayBoard, returnCar } from "../../sim/car/rules.js";
+import { mayDrive, returnCar } from "../../sim/car/rules.js";
 import { KNOCK_FROM, touching } from "../../sim/car/knock.js";
 import { surfaceAt } from "../../sim/car/surface.js";
 import { knockablesFor } from "../../sim/town/knockables.js";
@@ -71,7 +71,13 @@ export function promptFor(self: Walker | undefined, cars: readonly Car[], seed: 
     if (self.inside.phase === OUTSIDE) {
       for (let i = 0; i < cars.length; i++) {
         const car = cars[i] as Car;
-        if (boardSeat(car, self.pos) >= 0) return mayBoard(self, tick) ? GET_IN : DONT_DRINK_AND_DRIVE;
+        if (mayDrive(self, tick)) {
+          if (boardSeat(car, self.pos) >= 0) return GET_IN;
+          continue;
+        }
+        // A drinker gets in at a passenger's door; at the door that would make them the driver, the car says no.
+        if (boardSeat(car, self.pos, false) >= 0) return GET_IN;
+        if (boardSeat(car, self.pos) === 0) return DONT_DRINK_AND_DRIVE;
       }
     }
     return doorLine(self, seed, others);
