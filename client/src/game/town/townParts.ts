@@ -31,7 +31,7 @@ import { packSurface } from "./surfacePack.js";
 import type { RenderGame, RenderHost, RenderPlayer, RenderSide, RenderState } from "@csarkosh/engine/game/lite/renderGame";
 import type { ViewFrustumPlane } from "@csarkosh/engine/game/lite/cameraPose";
 import { PROP_ROUGHNESS } from "@csarkosh/engine/game/propBoxes";
-import type { Slices } from "@csarkosh/engine/game/syncJobs";
+import { SLICE_READ_UNITS, sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { WET_CAP } from "@csarkosh/engine/game/wetSurface";
 import { townStart } from "../../sim/town/start.js";
 import { createHighwayStream, type HighwayStream } from "./highwayParts.js";
@@ -66,8 +66,10 @@ import { createInsideParts, hidesTown, insidePeople, whereOf, type InsideParts }
 import { fitsInRoom, roomOf, type Inside } from "../../sim/inside/rooms.js";
 import { WALKER_KEY, createPeopleParts, type PeopleParts, type PlacedPerson } from "./peopleParts.js";
 import { newDazzle, shieldOf, stepDazzle, type DazzleSet } from "./peopleDazzle.js";
+import { fenceHolds, newFence, stepFence } from "./peopleFence.js";
 import { coverOf, hornHolds, newHorn, stepHorn } from "./peopleHorn.js";
-import { TORCH_ANGLE } from "../hand/handLight.js";
+import { createAhead, createArmLoad, whenJoined } from "../hand/armLoad.js";
+import { TORCH_ANGLE, createWarmUp, lightTorch, newTorchState } from "../hand/handLight.js";
 import { ACT_SPECS, DIVE, RUN, SHOVE_LANDS } from "./dive.js";
 import { newReact, nudgeOf, pairUp, stepReact, venueOfReason, venueOfTrade, type Nudge, type ReactPlayer, type Seen } from "./peopleReact.js";
 import { newTemper, provoke as provokeTemper, stepTemper, temperState } from "./peopleTemper.js";
@@ -83,12 +85,12 @@ import { alongAt, walkCapacity, walkerJob, walkerWorld, type Walker } from "./wa
 import { doorsFor, hiddenByDoor, movingDoors, type DoorBook } from "./openDoors.js";
 import { standInGeometry } from "./props/vehicleStandIn.js";
 import { INTERIOR_SET, MAX_DOORS, RANK_UNITS, emptyTownReady, knockMatrix, otherLightUniform, windowLightUniform, townSurfacePlugin, writeDoors, writeKnocked, writeLamps, type KnockMove, type TownReady, type WindowLight } from "./townMaterial.js";
-import { fallenBy, knockMoves, newKnocked, stepKnocked } from "./knocked.js";
+import { fallenBy, knockMoves, newKnocked, stepKnocked, type Down } from "./knocked.js";
 import { MARKS_MOST, markMatrices, newStruck, rockOf, shoveMove, stepStruck, struckMoves, struckSolids } from "./struck.js";
 import { createDamageParts, type DamageParts } from "./damageParts.js";
 import type { CarPose } from "../car/carPose.js";
 import type { Vehicle } from "../../sim/town/types.js";
-import { drawnKnockablesFor } from "./knockedDrawn.js";
+import { drawnKnockablesFor, fenceHeightsFor } from "./knockedDrawn.js";
 import { MAX_LAMPS, emptyLampList, fillLamps, type Lamp } from "./lampLight.js";
 import { lampSites } from "./props/lamps.js";
 import type { GameLook } from "@csarkosh/engine/game/gameLook";
@@ -125,6 +127,7 @@ export const LETTERING_OVER_GLASS = SEE_THROUGH_ORDER.glass + 1;
 /** The state of a game that has no cars. */
 const NO_CARS: readonly Car[] = [];
 const NO_POSES: readonly CarPose[] = [];
+const NO_DOWNS: readonly Down[] = [];
 
 /** What a measuring tool may read of the town's people (`globalThis.__portAshtonPeople`, while the town's part lives). */
 export type PeopleDebug = {
@@ -159,9 +162,6 @@ export const SHADE_AHEAD_UNITS = FLAT_AHEAD_UNITS + 16 * RANK_UNITS;
 const LAMP_EYE_STEP = 0.25;
 /** The lamps the low tier is lit by (a loop of twelve in each fragment, not twenty-four). */
 const LOW_LAMPS = 12;
-
-/** How long a slice of the walkers' making runs before the frame is given back (milliseconds). */
-const WALK_SLICE_MS = 4;
 
 /** Takes out of `list`, in place and keeping its order, each stand-in whose model `ready` says is made, and hands it to `drop` once. A stand-in of a model that is not ready (its file still loading, or failed) stays. */
 export function retireStandIns<T extends { model?: string }>(list: T[], ready: (model: string) => boolean, drop: (m: T) => void): void {
@@ -213,6 +213,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   // The meshes whose arrays the GPU has not yet all taken (`leanMesh.ts`).
   const leaner = createLeaner();
   const owner = {};
+  const walkOwner = {};
   let disposed = false;
   let building = false;
   let left = 0;
@@ -271,15 +272,23 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   };
   // The view's small answer to an arm rising or falling (`../hand/armSway.ts`), added to the eye in `shot`.
   const armSway = createArmSway();
-  // The player's hand and torch (`../hand/handParts.ts`), loaded from their file the first time the torch is switched on and made then; the materials that read the torch's beam
+  // The player's hand and torch (`../hand/handParts.ts`) and the left arm with the watch (`../hand/watchParts.ts`), each loaded from its file when it is first wanted, or ahead of
+  // that once the world has stood a while (`../hand/armLoad.ts`); a file that does not load is said so once and its arm is not drawn. Then the materials that read the torch's beam
   // (`FLASH_CODE`: the rooms'); the frame's dt and camera axes.
-  let hand: HandParts | null = null;
   let handHost: HandHost | null = null;
-  // The left arm with the watch (`../hand/watchParts.ts`), loaded and made the first time the watch is wanted, with the same host.
-  let watch: WatchParts | null = null;
-  // Each arm's load, begun once: a file that does not load is said so once and its arm is not drawn.
-  let handLoading = false;
-  let watchLoading = false;
+  // Whether the cars and the people have joined the scene, each of which builds the scene's pipelines again: no arm joins before (`whenJoined`).
+  let bodiesJoined = false;
+  const armFailed = (what: string) => (error: unknown): void => {
+    if (!armLoads.signal.aborted) console.warn(`${what} could not be loaded and is not drawn:`, error);
+  };
+  const handLoad = createArmLoad<HandParts>(() => loadHandParts(handHost as HandHost), armFailed("the hand's model"));
+  const watchLoad = createArmLoad<WatchParts>(() => loadWatchParts(handHost as HandHost), armFailed("the watch arm's model"));
+  const armsAhead = createAhead();
+  const arms = [handLoad, watchLoad];
+  // The torch's dim light while its arm is loading, and where it is held then.
+  const warmUp = createWarmUp(() => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const warmState = newTorchState();
+  const warmPlace = { x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 1 };
   const armLoads = new AbortController();
   // The lamps the arms' materials read (as the people's are), and the materials, to be marked dirty when the lamps change.
   const armLamps = emptyPeopleLamps();
@@ -294,7 +303,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   let townHidden = false;
   // The people standing in the open shops (`peopleParts.ts`): loaded with the vehicles, once the town is made, and drawn when near.
   let people: PeopleParts | null = null;
-  // The people who walk are made a few milliseconds at a time once the town stands, and shown when they are done (`walkerJob`).
+  // The people who walk are made a slice at a time, the scheduler's idle work (`planWalks`), and shown when they are done.
   let walkerList: readonly Walker[] | null = null;
   // The doors the walkers open (`openDoors.ts`), made with the walkers, and whether any was written moving last frame.
   let doors: DoorBook | null = null;
@@ -366,6 +375,9 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   const dazzle: DazzleSet = newDazzle();
   // Who has a car's horn sounded at them (`peopleHorn.ts`).
   const horn = newHorn();
+  // Who has seen a fence come down, or met one that lies (`peopleFence.ts`).
+  const fence = newFence();
+  const fenceHeight = (id: number): number => fenceHeightsFor(worldSeed).get(id) ?? NaN;
   // The walkers the player has stopped, each with a clock of their own (`walkerTime.ts`).
   const walkerTimes = newWalkerTimes();
   const heldWalkers: { id: number; held: boolean; still: boolean }[] = [];
@@ -421,8 +433,9 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
     // What the street hears of the rooms (`indoorLife.ts`): only from the street, and only by a player on foot (a car's own noise is in the way).
     setIndoorLife(whereNow === 0 && player !== null && player.onFoot ? indoorLife(seen, player, heardLife) : null);
     // (One with the torch in their face once too often has had enough, as one walked into once too often has: `peopleTemper.ts`. One already angry, down or running is left as they are.)
-    stepDazzle(dazzle, react, seen, hand === null ? null : hand.torch, TORCH_ANGLE / 2, player, dt, whereNow !== 0, blockedNow(), hadEnough);
+    stepDazzle(dazzle, react, seen, handLoad.made()?.torch ?? null, TORCH_ANGLE / 2, player, dt, whereNow !== 0, blockedNow(), hadEnough);
     stepHorn(horn, react, temper, seen, whereNow === 0 ? knockCars : NO_POSES, player, peopleDt);
+    stepFence(fence, react, temper, seen, whereNow === 0 ? knocked.list : NO_DOWNS, fenceHeight, whereNow === 0 ? knockCars : NO_POSES, held.localId, player, peopleDt, temperWorld);
     // The walkers' own clocks (`walkerTime.ts`): one who is off their path for any of the above (moved, down, angry, dazzled, on their way back) is
     // held, and their trip waits for them; one who is held and is not being moved stands.
     if (people !== null) {
@@ -433,7 +446,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         const lit = dazzle.people.get(p.key);
         const moving = m !== undefined && (m.dur > 0 || m.dive >= 0);
         const off = m !== undefined && (m.ox !== 0 || m.oz !== 0);
-        const kept = temperState(temper, p.key) !== "calm" || (lit !== undefined && (lit.anchored || lit.weight > 0)) || hornHolds(horn, p.key);
+        const kept = temperState(temper, p.key) !== "calm" || (lit !== undefined && (lit.anchored || lit.weight > 0)) || hornHolds(horn, p.key) || fenceHolds(fence, p.key);
         heldWalkers.push({ id: p.key - WALKER_KEY, held: moving || off || kept, still: !moving && (off || kept) });
       }
       stepWalkerTimes(walkerTimes, heldWalkers, people.hourNow());
@@ -559,7 +572,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       // a depth shift toward the eye, as the people are. The torch's beam is read by the rooms' own-lit surfaces (`FLASH_CODE`), whose materials the hand tells when it changes.
       handHost = {
         engine, scene, tier: host.tier, air, ahead, lamps: armLamps, signal: armLoads.signal, uploads: host.uploads, ready: () => ready,
-        dressed: (m) => armMaterials.push(m),
+        dressed: (m) => armMaterials.push(m), othersJoined: () => bodiesJoined,
         dirty: () => {
           for (const m of flashReaders) markMaterialUboDirty(m);
         },
@@ -742,24 +755,6 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       people.setNudge((key, yaw, out) => nudgeOf(react, key, yaw, out));
       people.setShield((key) => shieldOf(dazzle, key));
       people.setCover((key) => coverOf(horn, key));
-      {
-        const job = walkerJob(plan, ground.anchor);
-        const slice = (): void => {
-          if (disposed) return;
-          const until = performance.now() + WALK_SLICE_MS;
-          while (performance.now() < until) {
-            const step = job.next();
-            if (step.done === true) {
-              walkerList = step.value;
-              doors = low ? null : doorsFor(plan, ground.anchor, walkerList);
-              return;
-            }
-          }
-          setTimeout(slice, 0);
-        };
-        setTimeout(slice, 0);
-      }
-
       // The paint surface and its pixels are this function's alone: they are let go when it returns.
       function* paintAtlas(texture: NonNullable<typeof atlasTexture>): Slices {
         const surface = createPaintSurface(atlas.width, atlas.fittedHeight);
@@ -836,10 +831,31 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         vehicles?.begin();
         car?.begin();
         people?.begin();
+        void whenJoined([vehicles?.settled, people?.settled], (ms) => new Promise((resolve) => setTimeout(resolve, ms))).then(() => {
+          bodiesJoined = true;
+        });
       }
 
       building = true;
       host.jobs.begin(owner, build(), false, "town");
+
+      // The walkers' trips, as the scheduler's idle work: what is left of a frame's share when no job that cannot wait is pending. Not a timer's: a timer's slices
+      // come on top of that share, a few in a frame. Nor a patient job: those run in the order they were begun, so the vehicles' and the car's models, begun
+      // after it, would wait until the last trip is planned.
+      function* planWalks(): Slices {
+        const job = walkerJob(plan, ground.anchor);
+        for (;;) {
+          const step = job.next();
+          if (step.done === true) {
+            yield;
+            walkerList = step.value;
+            doors = low ? null : doorsFor(plan, ground.anchor, walkerList);
+            return;
+          }
+          if (sliceDue(SLICE_READ_UNITS)) yield;
+        }
+      }
+      if (people !== null) host.jobs.idle(walkOwner, planWalks());
     },
 
     begin(state, localId, alpha, dt) {
@@ -878,7 +894,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         const phase = (local as { inside?: Inside }).inside?.phase ?? 0;
         const foot = ride === undefined || ride.phase === FOOT;
         const hidden = !foot || phase === 1 || phase === 3;
-        const sway = armSway.step(dt, hidden ? null : (hand === null ? 0 : hand.pose.raised), hidden ? null : WATCH_SEEN.raised, SWAY_INPUT.scale, SWAY_INPUT.paused);
+        const sway = armSway.step(dt, hidden ? null : (handLoad.made()?.pose.raised ?? 0), hidden ? null : WATCH_SEEN.raised, SWAY_INPUT.scale, SWAY_INPUT.paused);
         pose.y += sway.dy;
         pose.pitch += sway.pitch;
         pose.roll += sway.roll;
@@ -931,29 +947,27 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       base.side.lamp(lamp);
       const ride = held.players.get(held.localId)?.ride;
       headlightsFor(lamp, ride, ride === undefined || ride.phase !== SEATED ? null : (car?.pose(ride.car) ?? null));
-      if (hand === null && !handLoading && handHost !== null && (HAND_SWITCH.on || HAND_SWITCH.forced)) {
-        handLoading = true;
-        loadHandParts(handHost).then(
-          (made) => {
-            if (handHost === null) made.dispose();
-            else hand = made;
-          },
-          (error: unknown) => {
-            if (!armLoads.signal.aborted) console.warn("the hand's model could not be loaded; the hand is not drawn:", error);
-          },
-        );
+      if (handHost !== null) {
+        if (HAND_SWITCH.on || HAND_SWITCH.forced) handLoad.ask(true);
+        if (WATCH_SEEN.on) watchLoad.ask(true);
+        armsAhead.step(frameDt, !building && (textures?.pending() ?? 0) === 0, arms);
       }
-      if (watch === null && !watchLoading && handHost !== null && WATCH_SEEN.on) {
-        watchLoading = true;
-        loadWatchParts(handHost).then(
-          (made) => {
-            if (handHost === null) made.dispose();
-            else watch = made;
-          },
-          (error: unknown) => {
-            if (!armLoads.signal.aborted) console.warn("the watch arm's model could not be loaded; the watch is not drawn:", error);
-          },
-        );
+      const hand = handLoad.made();
+      const watch = watchLoad.made();
+      const litOnFoot = lamp.lit.on && HAND_SWITCH.on && (ride === undefined || ride.phase === FOOT);
+      const litGain = litGainAt(shownHour, look);
+      const warm = warmUp(frameDt, litOnFoot, handLoad.loading());
+      if (hand === null && handLoad.loading() && litOnFoot) {
+        // No arm to hold it yet: the dim light comes from a little right of the eye and below it, where the hand will be.
+        const eye = host.pose;
+        const a = cameraAxes(eye.yaw, eye.pitch, eye.roll, handAxes);
+        warmPlace.x = eye.x + a.rx * 0.2 - a.ux * 0.2;
+        warmPlace.y = eye.y + a.ry * 0.2 - a.uy * 0.2;
+        warmPlace.z = eye.z + a.rz * 0.2 - a.uz * 0.2;
+        warmPlace.dx = a.fx;
+        warmPlace.dy = a.fy;
+        warmPlace.dz = a.fz;
+        lightTorch(lamp, warmPlace, warm, warmState, litGain);
       }
       if (hand !== null || watch !== null) {
         // The arms: placed from the eye the frame has settled on; the torch's lamp is moved to its lens while it is lit on foot.
@@ -963,7 +977,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         const inside = me?.inside?.phase ?? 0;
         const frame = {
           dt: frameDt, eye, axes: cameraAxes(eye.yaw, eye.pitch, eye.roll, handAxes), ridePhase: ride === undefined ? 0 : ride.phase, insidePhase: inside,
-          roomUndrawn: inside === 2 && !roomDrawn(), speed, sprinting: speed > 6.2, aspect: viewAspect, litGain: litGainAt(shownHour, look),
+          roomUndrawn: inside === 2 && !roomDrawn(), speed, sprinting: speed > 6.2, aspect: viewAspect, litGain, warm,
         };
         hand?.frame(frame, lamp);
         watch?.frame(frame);
@@ -1049,10 +1063,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       car?.dispose();
       car = null;
       armLoads.abort();
-      hand?.dispose();
-      hand = null;
-      watch?.dispose();
-      watch = null;
+      handLoad.dispose();
+      watchLoad.dispose();
       handHost = null;
       armMaterials.length = 0;
       flashReaders.length = 0;
@@ -1093,6 +1105,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       townHidden = false;
       lamps = [];
       host.jobs.cancel(owner);
+      host.jobs.idle(walkOwner, null);
       for (const m of made) {
         if (isRainCover(m.layer)) hardCover?.remove(m.mesh);
         if (standing !== null) removeFromScene(standing, m.mesh);

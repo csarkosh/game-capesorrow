@@ -88,7 +88,7 @@ and says nothing of the brakes or the tyres.
   speed-sensitive steering and drifts begun with the handbrake or a burn-out.
 
 Nothing documented was found on how far a handbrake should throw a car at each speed, nor on a control that holds the
-revolutions up (the pedal to the floor, Shift). Those are vehicle dynamics and this game's judgement.
+revolutions up (the pedal to the floor, Sport). Those are vehicle dynamics and this game's judgement.
 
 ## What the car does of it
 
@@ -112,12 +112,12 @@ revolutions up (the pedal to the floor, Shift). Those are vehicle dynamics and t
 | Look behind | C, held |
 | A cinematic view | V: roadside, wheel, nose, high, orbit and tail shots (`cineCamera.ts`) |
 | Tyres and an engine that are heard | The tyre noise rises and brightens with the slide; the engine's note follows the simulated revolutions |
-| Gauges | A tachometer, the gear on a selector reading P R N D S (S lit in D's place while Shift holds the pedal to the floor) and a speedometer in miles or kilometres an hour by the browser's region (`gauges.ts`, `units.ts`) |
+| Gauges | A tachometer, the gear on a selector reading P R N D S (S lit in D's place in Sport, which Shift and a switch in the HUD turn on and off), in a panel shaped as the driven car's instrument hood and a speedometer in miles or kilometres an hour by the browser's region (`gauges.ts`, `units.ts`) |
 | Marks on the ground | The wheels' marks on open ground (below) |
 
 What it comes to at the wheel (`client/test/car/step.test.ts` and `engine.test.ts` hold each of these, with bounds):
 
-- **Pavement, with the pedal down (Shift):** 0 to 30 mph in 4.4 s, 0 to 60 mph in 11.6 s (the real car's road test: 10.9
+- **Pavement, in Sport (the pedal to the floor):** 0 to 30 mph in 4.4 s, 0 to 60 mph in 11.6 s (the real car's road test: 10.9
   s), 29.5 m/s in 15 s, one gear change at about 26.8 m/s (60 mph), in the red at 4,700 rpm. Without the pedal: 5.1 s,
   17.8 s and 25 s, with changes at about 15.4 and 25.5 m/s and 2,200 rpm in third at 30 m/s.
 - **Settling speeds off the road,** without and with the pedal: gravel 30 and 30 m/s, wheel tracks about 21 and 26, open
@@ -168,7 +168,7 @@ All are in `client/src/sim/car/tuning.ts`, unless said.
 | `SLIDE_GRIP`, `PEAK_SLIP` | How much a tyre keeps once it slides, and the slip it holds most at | down for slides that run on; up for a car more tolerant of slip |
 | `COUNTER_STEER`, `COUNTER_YAW` | How small a slide the steering holds and how fast it ends | down for a car that holds a drift |
 | `FRONT_LOCKED` | What the front keeps with the brake hard on | up for a car that turns while braking |
-| `NORMAL_THROTTLE` | The share of the throttle a driver gives without Shift | up for a quicker car without the pedal |
+| `NORMAL_THROTTLE` | The share of the throttle a driver gives in Drive | up for a quicker car in Drive |
 | `SHIFT_UP_LIGHT`, `SHIFT_UP_FULL`, `SHIFT_DOWN_LIGHT`, `SHIFT_DOWN_FULL`, `SHIFT_UP_BOOST`, `KICK_RPM` | When the gearbox changes | |
 | `ROLL`, `SOFT` | The ground's resistance along the heading, by surface | up for slower going off the road |
 | `TRACTION` | What the driven tyres can put down, by surface | up for faster getting off |
