@@ -801,13 +801,16 @@ export const POOL_GAIN = 1.5;
 export const POOL_FALLOFF = 2.3;
 /** The share of a pool's width, from its middle, over which it is as bright as at the glass. */
 export const POOL_PLATEAU = 0.3;
+/** How far out from the glass a pool is as bright as at the glass, metres: the pavement from 0.3 to 2 m out lies within a fifth of one level (the fall from the glass began at the wall and left the first metre 1.35 times the level at 1.5 to 2 m). */
+export const POOL_NEAR = 1.3;
 /**
  * The pool's change over its first metre from the wall, a share of its light at the wall falling by the square to nothing `POOL_FOOT_REACH` metres out (the sheet's size float carries its depth in
- * units of `POOL_DEPTH_UNIT` metres). The dark at a wall's foot (`footShade.ts`: 0.88 whole for 12 cm, gone at about 1.1 m) is laid over the pool in the same layer. The pool's own fall from the glass leaves the
- * pavement 0.6 to 1 m out about 1.35 times as bright as at 1.5 to 2 m whatever this is, so it is not a lift now: at -0.4 the pavement from 0.3 to 1 m out still lies at 0.8 of the pool's level at 1.5 to 2 m or more
- * (with +0.5, 0.98 or more), a little less pale, and the dark's core is whole (a dark line at a lit shopfront's foot is wanted).
+ * units of `POOL_DEPTH_UNIT` metres). The dark at a wall's foot (`footShade.ts`: 0.88 whole for 12 cm, gone at about 1.1 m) is laid over the pool in the same layer and dims the pavement from 0.3 to 0.6 m out to
+ * half of what lies 2 m out; the pool's own light is lifted by up to `POOL_FOOT` at the wall to answer it (the pool itself is flat out to `POOL_NEAR`, so nothing else raises that stretch), which keeps the pavement from
+ * 0.3 to 1 m out at 0.7 or more of its level at 1.5 to 2 m, its highest value in the first metre within 1.2 times that level, and the dark's core (the first 12 cm) under 0.8 of the level at 0.5 m: a dark line at a
+ * lit shopfront's foot is wanted.
  */
-export const POOL_FOOT = -0.4;
+export const POOL_FOOT = 2.2;
 export const POOL_FOOT_REACH = 1.1;
 export const WASH_ALPHA = 0.4;
 export const WASH_GAIN = 1.3;
@@ -827,13 +830,30 @@ const BULB_HALO_GAIN = 0.9;
  * of the distance to the eye where that is more (a bulb is a bright point at 200 m and wants a halo a few pixels wide): the same translation of the world matrix as a wire's.
  */
 export const BILLBOARD_VERTEX = `if(townSurface.z>${f(BULB_SEED - 0.5)}&&townSurface.z<${f(BULB_SEED + 0.5)}){let bw0=(finalWorld*vec4<f32>(position,1.0)).xyz;let bs0=max(${f(BULB_HALO)},${BULB_HALO_PER_METRE}*length(bw0-scene.vEyePosition.xyz));let bq0=uv*2.0-vec2<f32>(1.0,1.0);finalWorld[3]=vec4<f32>(finalWorld[3].xyz+(vec3<f32>(scene.view[0][0],scene.view[1][0],scene.view[2][0])*bq0.x+vec3<f32>(scene.view[0][1],scene.view[1][1],scene.view[2][1])*bq0.y)*bs0,finalWorld[3].w);}`;
+/**
+ * The pure form of a pool's light at a place of its sheet: `across` from its middle (-1 to 1: the sheet's u*2-1), `out` metres from the glass, a sheet `depth` metres deep: the share of the pool's strength (1 over the plateau and the
+ * first `POOL_NEAR` metres out, falling smoothly to nothing at the sides and the far end), times the lift at the wall (`POOL_FOOT`). The pixel's grain and the hours are left out.
+ */
+export function poolShare(across: number, out: number, depth: number): number {
+  const ss = (x: number): number => {
+    const t = Math.min(1, Math.max(0, x));
+    return t * t * (3 - 2 * t);
+  };
+  const pra = Math.min(1, Math.max(0, (Math.abs(across) - POOL_PLATEAU) / (1 - POOL_PLATEAU)));
+  const pry = Math.min(1, Math.max(0, Math.max(out - POOL_NEAR, 0) / Math.max(depth - POOL_NEAR, 0.5)));
+  const pf = 1 + POOL_FOOT * Math.pow(1 - Math.min(1, Math.max(0, out / POOL_FOOT_REACH)), 2);
+  return Math.pow(1 - ss(pry), POOL_FALLOFF) * (1 - ss(pra)) * pf;
+}
+
 function poolCode(): string {
   return [
     hoursShareCode(`input.${TOWN_WEAR_VARYING}.z`),
     "let pq=vec2<f32>(input.uv.x*2.0-1.0,input.uv.y);",
-    `let pa=max(abs(pq.x)-${f(POOL_PLATEAU)},0.0)/${f(1 - POOL_PLATEAU)};let pr=clamp(length(vec2<f32>(pa,pq.y)),0.0,1.0);`,
-    `let pk=pow(1.0-smoothstep(0.0,1.0,pr),${f(POOL_FALLOFF)})*hsh*(1.0-material.townDay)*(0.93+0.14*townValue(vec3<f32>(input.worldPos.x*16.0,0.0,input.worldPos.z*16.0)));`,
-    `let pf=1.0+${f(POOL_FOOT)}*pow(1.0-clamp(input.${TOWN_WEAR_VARYING}.x*${f(POOL_DEPTH_UNIT)}*pq.y/${f(POOL_FOOT_REACH)},0.0,1.0),2.0);`,
+    // The pool's depth in metres (the sheet's size float), and how far out from the glass a pixel is. Across: full over the plateau, then a smooth fall to nothing at the sheet's side, `POOL_SIDE` of the half width wide at least; out: full over the first `POOL_NEAR` metres (the pavement before the glass is as lit at 0.3 to 1 m as at 2 m), then a fall to nothing at the far end.
+    `let pdm=input.${TOWN_WEAR_VARYING}.x*${f(POOL_DEPTH_UNIT)};let pym=pdm*pq.y;`,
+    `let pra=clamp(max(abs(pq.x)-${f(POOL_PLATEAU)},0.0)/${f(1 - POOL_PLATEAU)},0.0,1.0);let pry=clamp(max(pym-${f(POOL_NEAR)},0.0)/max(pdm-${f(POOL_NEAR)},0.5),0.0,1.0);`,
+    `let pk=pow(1.0-smoothstep(0.0,1.0,pry),${f(POOL_FALLOFF)})*(1.0-smoothstep(0.0,1.0,pra))*hsh*(1.0-material.townDay)*(0.93+0.14*townValue(vec3<f32>(input.worldPos.x*16.0,0.0,input.worldPos.z*16.0)));`,
+    `let pf=1.0+${f(POOL_FOOT)}*pow(1.0-clamp(pym/${f(POOL_FOOT_REACH)},0.0,1.0),2.0);`,
     `townGlowC=input.${TOWN_TINT_VARYING}.rgb*(pk*${f(POOL_GAIN)}*pf);townGlassC=vec3<f32>(0.0,0.0,0.0);townGlassA=1.0;alpha=pk*${f(POOL_ALPHA)};`,
   ].join("");
 }
