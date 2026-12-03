@@ -24,6 +24,7 @@ import type { CameraPose } from "@csarkosh/engine/game/lite/cameraPose";
 import { CAR_HEIGHT, CAR_LENGTH, CAR_WIDTH, ENTER_TICKS, FULL_SPEED, LEAVE_TICKS } from "../../sim/car/tuning.js";
 import { ENTERING, FOOT, LEAVING, SEATED } from "../../sim/car/types.js";
 import type { CarPose } from "./carPose.js";
+import { steadyLag } from "./cineCamera.js";
 import { putSomewhere } from "./putSomewhere.js";
 
 /** The camera's distance from the aim point and its height over the car at rest (m); the aim point's height over the car's place (m). */
@@ -93,6 +94,34 @@ function sane(value: number): number {
 function wrap(a: number): number {
   const w = a - TWO_PI * Math.round(a / TWO_PI);
   return Number.isFinite(w) ? w : 0;
+}
+
+/**
+ * Sets the chase as it would be had the car been going `speed` m/s along its heading all along: the followed point as far behind as the
+ * car's advance leaves it after a frame of `dt`, the share of speed and the pull of the camera at that speed, and no hit. For a scene
+ * that puts the car at its speed in one tick, so the camera does not draw back from it, nor widen, in the first second.
+ */
+export function settleChase(c: Chase, car: CarPose, look: { yaw: number; pitch: number }, speed: number, dt: number): void {
+  const v = Math.max(sane(speed), sane(Math.hypot(car.speed, car.slip)));
+  const len = Math.hypot(car.hx, car.hz);
+  const lag = len > 1e-6 ? steadyLag(CHASE_LAG, v, Math.min(dt, DT_MAX)) : 0;
+  c.tx = car.x - (len > 1e-6 ? (car.hx / len) * lag : 0);
+  c.ty = car.y;
+  c.tz = car.z - (len > 1e-6 ? (car.hz / len) * lag : 0);
+  c.px = car.x;
+  c.py = car.y;
+  c.pz = car.z;
+  c.started = true;
+  c.yawBias = 0;
+  c.pitchBias = 0;
+  c.idle = 0;
+  c.lastYaw = look.yaw;
+  c.lastPitch = look.pitch;
+  c.fast = Math.min(1, v / CHASE_FAST);
+  c.back = CHASE_BACK + CHASE_PULL * c.fast;
+  c.backing = 0;
+  c.hit = 0;
+  c.ground = v;
 }
 
 /**

@@ -49,9 +49,9 @@ import { promptShown, voiceShown } from "../car/side.js";
 import { FOOT, SEATED, type Car, type Ride } from "../../sim/car/types.js";
 import { townSolids } from "../../sim/town/solid.js";
 import { propSolids } from "../../sim/town/propSolid.js";
-import { BOX_MARGIN, PROP_THIN_HALF, PROP_TOP, boxBlocks, carBlocks, newChase, seatStep, seatTarget, stepChase, underGround } from "../car/chaseCamera.js";
-import { NO_SHOT, newCine, stepCine } from "../car/cineCamera.js";
-import { createViewKeys, type KeyTarget } from "../car/viewKeys.js";
+import { BOX_MARGIN, PROP_THIN_HALF, PROP_TOP, boxBlocks, carBlocks, newChase, seatStep, seatTarget, settleChase, stepChase, underGround } from "../car/chaseCamera.js";
+import { NO_SHOT, newCine, stepCine, stepScripted } from "../car/cineCamera.js";
+import { VIEW_SCRIPT, VIEW_SEEN, createViewKeys, type KeyTarget } from "../car/viewKeys.js";
 import { peopleFor, personWorld } from "./people.js";
 import { openDowntownUnits, outdoorPeopleFor, outdoorWorld } from "./outdoorPeople.js";
 import { createPeopleShade } from "./peopleShade.js";
@@ -251,6 +251,9 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   const cine = newCine();
   let cineOn = false;
   const cinePose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 };
+  // A scene's script holds the view (`VIEW_SCRIPT`): the ordinary view's pose as this frame stands it, and the shot being eased out of, while it comes in.
+  const chasePoseNow = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 };
+  const easedPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 };
   let chasing = false;
   // The one lamp as the last frame wrote it, for the console's reading (`__portAshtonCar.lamp()`).
   const lampSeen: LampSeen = { on: false, x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 1, angle: 0, range: 0, intensity: 0, r: 0, g: 0, b: 0 };
@@ -896,23 +899,47 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       if (ride.car !== chasedCar) chase.started = false;
       chasedCar = ride.car;
       shownSeat = seatStep(shownSeat, seatTarget(ride.phase, ride.ticks), dt);
+      // A scripted view starts in the seat: there is no walker's eye to ease from.
+      const scripted = VIEW_SCRIPT.active();
+      if (scripted && ride.phase === SEATED) shownSeat = 1;
       const seated = shownSeat;
       Object.assign(chaseEye, pose);
       chaseLook.yaw = local.yaw;
       chaseLook.pitch = local.pitch;
       chaseLook.behind = viewKeys.behind();
+      if (scripted) {
+        // The scene begins with the car going at its speed: every camera that trails it starts as if it always had.
+        const settle = VIEW_SCRIPT.takeSettle();
+        if (settle > 0) {
+          settleChase(chase, drawn, chaseLook, settle, dt);
+          cine.assume = settle;
+          cine.shot = NO_SHOT;
+        }
+        VIEW_SCRIPT.step(dt);
+      } else {
+        cine.forced = NO_SHOT;
+        cine.assume = 0;
+      }
       const widen = stepChase(chase, drawn, chaseLook, seated, dt, blocked, drawnGround, chaseEye, pose);
       chaseShot.fov = host.lens.fov + widen;
       // The cinematic view, for a player who is in the seat: it begins with a cut and ends with one.
       const wasCine = cineOn;
       cineOn = viewKeys.cine() && ride.phase === SEATED && seated >= 1;
+      const read = scripted ? VIEW_SCRIPT.read() : null;
       if (cineOn) {
         if (!wasCine) cine.shot = NO_SHOT;
-        chaseShot.fov = stepCine(cine, drawn, dt, blocked, drawnGround, cinePose);
+        if (read !== null) {
+          Object.assign(chasePoseNow, pose);
+          chaseShot.fov = stepScripted(cine, read.shot, read.from, read.ease, drawn, dt, blocked, drawnGround, chasePoseNow, chaseShot.fov, easedPose, cinePose);
+        } else {
+          chaseShot.fov = stepCine(cine, drawn, dt, blocked, drawnGround, cinePose);
+        }
         Object.assign(pose, cinePose);
       } else if (ride.phase !== SEATED) {
         viewKeys.cineOff();
       }
+      // The driver's gauges are put away while a scripted shot is on, as while the V key's is, and are back with the ordinary view.
+      if (read !== null) VIEW_SEEN.cine = cineOn && read.shot !== "chase";
       chaseSeen.shot = cineOn ? cine.shot : NO_SHOT;
       chaseShot.centre.x = drawn.x;
       chaseShot.centre.z = drawn.z;
