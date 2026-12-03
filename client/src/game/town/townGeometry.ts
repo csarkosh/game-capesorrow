@@ -20,6 +20,7 @@ import { buildingGeometry } from "./buildingGeometry.js";
 import { propsGeometry } from "./props/index.js";
 import { endsGeometry } from "./endsGeometry.js";
 import { groundGeometry } from "./groundGeometry.js";
+import { parkGeometry } from "./parkGeometry.js";
 import { yardGeometry } from "./yardGeometry.js";
 import { boatsGeometry, fixturesGeometry, lightGeometry, millGeometry, pilingGeometry, terminalGeometry } from "./harbourGeometry.js";
 import { MeshBuilder, type MeshArrays } from "./meshBuilder.js";
@@ -126,6 +127,8 @@ export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; 
   endsGeometry(g, sinks.flat, sinks.solid);
   groundGeometry(g, sinks.flat);
   yardGeometry(g, sinks.flat);
+  // The beach park, where the plan has its site (`parkGeometry.ts`).
+  parkGeometry(g, sinks.flat, sinks.solid);
   roadGeometry(g, sinks.flat, sinks.solid);
   yield;
   quayGeometry(g, sinks.solid, sinks.flat);

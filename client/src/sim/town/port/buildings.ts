@@ -57,6 +57,7 @@ const ROLE_KIND: Record<string, BuildingKind> = {
   lodge: "lodge hall",
   customs: "customs house",
   depot: "depot",
+  guard: "coast guard station",
   terminal: "port terminal shed",
   church: "church",
   school: "school",
@@ -126,6 +127,9 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
           return coreStockNoInfill();
         case "customs":
           return { ...coreStockNoInfill(), material: "stone" };
+        case "guard":
+          // The Coast Guard's station: a frame house of the coast guard's era, never in the burned core.
+          return { era: dec(1915 + int(rng, 0, 30)), material: "wood" };
         case "depot":
           // A depot in the burned core was rebuilt with it.
           if (fire && district === "core") return coreStockNoInfill();
@@ -289,6 +293,9 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
         return { width: Math.min(W - 4, 46), depth: Math.min(D * 0.7, 30), setback: Math.min(D * 0.15, 5) };
       case "tsunami refuge":
         return { width: 12, depth: 12, setback: 5 };
+      case "coast guard station":
+        // The station's front wall to the yard, its back (a boat bay) to the sea: the lot's width, 11 m deep.
+        return { width: W - 3, depth: Math.min(D - 2, 12), setback: 0.5 };
       case "depot":
         // (On a river's estuary the depot stands on the cove strip beside the main line: its front wall near the platform, which lies between it and the track.)
         return site.estuary !== undefined ? { width: W - 3, depth: 8, setback: 0.5 } : { width: W - 3, depth: 10, setback: 3 };
@@ -387,6 +394,8 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
       case "customs house":
       case "depot":
         return "hip";
+      case "coast guard station":
+        return "gable";
       default:
         return "gable";
     }
@@ -447,6 +456,9 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
         break;
       case "depot":
         h = 5.5;
+        break;
+      case "coast guard station":
+        h = 6.4;
         break;
       case "freight depot":
         h = 6;
@@ -581,6 +593,7 @@ export function buildPort(input: BuildInput, rng: Rng): { buildings: Building[];
     } else if (role === "hotel" && bust && chance(rng, 0.4)) state = "vacant";
     else if (role === "church" && chance(rng, 0.12)) state = "vacant";
     else if (role === "depot" && chance(rng, 0.5)) state = "vacant";
+    // (The Coast Guard's station is a public building: it is open.)
     out.push({
       lot: lot.id,
       centre: fit.centre,

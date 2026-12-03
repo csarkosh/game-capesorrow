@@ -197,6 +197,8 @@ export function planLandmarks(site: TownSite, layout: Layout, history: History, 
   }
   // On a river's estuary the depot is the one lot of its own block on the cove strip, beside the main line (the spur's stage laid the block where the history has a spur).
   if (history.railroad && site.estuary !== undefined && layout.depotBlock != null) reservations.push({ block: layout.depotBlock, role: "depot", side: "lo", at: "start", width: 26, whole: true });
+  // On a river's estuary the Coast Guard's station is the one lot of its own block on the north cove strip.
+  if (site.estuary !== undefined && layout.guardBlock != null) reservations.push({ block: layout.guardBlock, role: "guard", side: "lo", at: "start", width: 26, whole: true });
   const term = ids((b, x) => x.site === "terminal");
   if (term.length > 0) {
     let best = term[0]!;
@@ -286,6 +288,7 @@ const ROLE_OF: Record<string, LandmarkRole> = {
   lodge: "lodge",
   customs: "customs house",
   depot: "depot",
+  guard: "coast guard",
   terminal: "port terminal",
   church: "church",
   school: "high school",
@@ -342,6 +345,9 @@ export function bindLandmarks(
       case "depot":
         add("depot", `${townName} Depot`, b.id, `The railroad depot, where the track along the shore meets the wharf street.`);
         break;
+      case "guard":
+        add("coast guard", `${townName} Coast Guard Station`, b.id, `The Coast Guard's station on the north beach, a boat bay to the sea, where the lookout watches the river's mouth.`);
+        break;
       case "terminal":
         add("port terminal", `${portOf(townName)} Terminal`, b.id, `The public port's terminal (created in ${history.port.year}), which handles ${history.port.handles}.`);
         break;
@@ -390,7 +396,7 @@ export function bindLandmarks(
 
 function rank(role: string): number {
   if (role === "municipal") return 0;
-  const order = ["hotel", "bank", "lodge", "customs", "depot", "terminal", "church", "school", "hospital", "courthouse", "refuge"];
+  const order = ["hotel", "bank", "lodge", "customs", "depot", "guard", "terminal", "church", "school", "hospital", "courthouse", "refuge"];
   const i = order.indexOf(role);
   return i < 0 ? 99 : i + 1;
 }

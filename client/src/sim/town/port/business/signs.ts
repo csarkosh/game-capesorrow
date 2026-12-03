@@ -286,6 +286,9 @@ export function civicSigns(i: CivicInput): Sign[] {
     case "customs house":
       add("board", [`${town} CUSTOMS HOUSE`, "PORT OF ENTRY"], dec(b.era), wall(W / 2, Math.min(b.height - 1.5, 6)), "hand-painted");
       break;
+    case "coast guard station":
+      add("board", ["U.S. COAST GUARD", "STATION"], dec(b.era), wall(W / 2, 3.4), "hand-painted");
+      break;
     case "depot":
       add("board", [town.toUpperCase(), ctx.names.railroad.toUpperCase()], dec(b.era), wall(W / 2, 3.6), "hand-painted");
       break;

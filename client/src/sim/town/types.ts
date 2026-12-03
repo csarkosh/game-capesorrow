@@ -292,6 +292,7 @@ export type BuildingKind =
   | "tavern"
   | "boarding house"
   | "depot"
+  | "coast guard station"
   | "customs house"
   | "silo"
   | "garage"
@@ -347,6 +348,7 @@ export type LandmarkRole =
   | "courthouse"
   | "tsunami refuge"
   | "depot"
+  | "coast guard"
   | "customs house"
   | "cannery"
   | "bank"
@@ -1087,8 +1089,23 @@ export type LitterKind = "can" | "cup" | "box" | "bottle" | "paper" | "bag" | "b
 export type Litter = { readonly x: number; readonly z: number; readonly hx: number; readonly hz: number; readonly kind: LitterKind; readonly seed: number };
 
 /** What stands in the streets, yards and docks: decided from the history in `port/props/`, drawn by `game/town/props/`. */
+/**
+ * The beach park on the south cove strip's site (`port/props/park.ts`): a lawn, a path from the highway side to the beach, a low sign by it, a small gravel lot where the strip has room off the highway, and the picnic
+ * tables and benches (their boxes are in `solids`; the benches are `furniture` of kind "bench"). All in the town's frame.
+ */
+export type Park = {
+  readonly lawn: readonly Vec[];
+  readonly path: readonly Vec[];
+  readonly pathWidth: number;
+  readonly lot: readonly Vec[] | null;
+  readonly sign: { readonly x: number; readonly z: number; readonly hx: number; readonly hz: number };
+  readonly tables: readonly { readonly x: number; readonly z: number; readonly hx: number; readonly hz: number }[];
+};
+
 export type PlanProps = {
   readonly vehicles: readonly Vehicle[];
+  /** The beach park, where the plan has its site. */
+  readonly parks: readonly Park[];
   readonly trailers: readonly BoatTrailer[];
   readonly poles: readonly Pole[];
   readonly drops: readonly Drop[];

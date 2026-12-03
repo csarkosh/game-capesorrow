@@ -943,9 +943,19 @@ export function planEstuaryHarbour(input: HarbourInput, rng: Rng): HarbourOut {
     } else {
       const z0 = zOf(site, I, cs.d0 + 40);
       const z1 = zOf(site, I, cs.d0 + 100);
-      sites.push({ use: "coast guard", x0: Math.min(shoreAt(site, z0), shoreAt(site, z1)) + 4, x1: cs.x1 - 6, z0: Math.min(z0, z1), z1: Math.max(z0, z1) });
+      // The Coast Guard's station stands on a block of the layout's (`guardBlock`); its mark is that block's rectangle with a few metres round it, and there is none where the strip had no room for a station.
+      const gb = layout.guardBlock === null || layout.guardBlock === undefined ? null : layout.blocks[layout.guardBlock];
+      if (gb !== null && gb !== undefined) {
+        const xs = gb.polygon.map((p) => p.x);
+        const zs = gb.polygon.map((p) => p.z);
+        sites.push({ use: "coast guard", x0: Math.min(...xs) - 4, x1: Math.max(...xs) + 4, z0: Math.min(...zs) - 4, z1: Math.max(...zs) + 4 });
+      }
     }
   }
+  // What the sites hold, in the history's list: the Coast Guard's station on the north beach (the year of its building) and the south beach's park.
+  const station = buildings.find((bd) => bd.kind === "coast guard station");
+  if (station !== undefined && sites.some((st) => st.use === "coast guard")) ev(station.era, "The Coast Guard builds its station on the north beach, a boat bay and a launch ramp to the sea and a lookout over the river's mouth.");
+  if (sites.some((st) => st.use === "beach park")) ev(Math.min(2018, history.port.year + 75), "The town sets the south beach aside as a park, with a path down to the sand, picnic tables and benches on the lawn.");
   const harbour: Harbour = { boats, slips, floats, gangways, pilings, dolphins: dolphinList, logPond, burner, terminal, fuelFloat, travelLifts, tanks, pads, sites, jetties, jettyNotes: jetPlan.none, lights, events };
   return { harbour, decks };
 }

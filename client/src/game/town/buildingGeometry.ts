@@ -162,6 +162,11 @@ function buildingDrawn(g: TownGround, b: Building, role: LandmarkRole | null, si
   // Colours.
   let wall = vary(wallColour(b.material, b.id), b.id);
   let roofColour: Rgb = b.material === "metal" || roofKind === "shed" ? ROOF_METAL : roofKind === "flat" ? ROOF_TAR : vary(ROOF_SHINGLE, b.id, 5);
+  // The Coast Guard's station: white clapboard under a red roof.
+  if (role === "coast guard") {
+    wall = vary([0.86, 0.85, 0.8], b.id, 3);
+    roofColour = [0.5, 0.1, 0.08];
+  }
   if (vacant) {
     wall = scaled(greyed(wall, 0.35), 0.78);
     roofColour = scaled(roofColour, 0.8);
@@ -578,6 +583,8 @@ function landmarkTouch(
       const pz = mid[1] + tz * s + w.nz * 3.15;
       withMat("wood", () => out.box(px, pz, deck, tx, tz, 0.07, 0.07, eaveY - deck, TIMBER_WEATHERED, TIMBER_WEATHERED));
     }
+  } else if (role === "coast guard") {
+    coastGuardTouch(g, f, w, out, H, mid);
   } else if (role === "mill") {
     // A smokestack at one end.
     const x = f.cx + e1[0] * L * 0.6;
@@ -587,6 +594,113 @@ function landmarkTouch(
   void e2;
   void S;
   void wallTop;
+}
+
+/**
+ * The Coast Guard's station: a lookout cupola on the ridge (louvred sides, a red hipped cap, a weather vane), a flagpole in the yard before its front, a signal mast with a yardarm and stays behind it, big boat-bay doors on
+ * the seaward wall, and a concrete launch ramp with two steel rails running down the beach into the water. The house itself (walls, roof, doors, windows) is the building kit's; these are laid on the front's frame, the
+ * back being the sea's side. Nothing here is solid: the house's own box holds a walker out of the building, and the rest is thin or lies on the ground.
+ */
+function coastGuardTouch(g: TownGround, f: Frame, w: Wall, out: MeshBuilder, H: number, mid: [number, number]): void {
+  const tx = (w.bx - w.ax) / w.length;
+  const tz = (w.bz - w.az) / w.length;
+  const nx = w.nx;
+  const nz = w.nz;
+  // The house's half length along the front and half depth across it, from the frame's two halves.
+  const alongU = Math.abs(f.ux * tx + f.uz * tz) > 0.5;
+  const halfL = alongU ? f.hu : f.hv;
+  const halfD = alongU ? f.hv : f.hu;
+  const C = (s: number, d: number): [number, number] => [f.cx + tx * s + nx * d, f.cz + tz * s + nz * d];
+  const ground = (s: number, d: number): number => { const [x, z] = C(s, d); return g.heightAt(x, z); };
+  const WHITE: Rgb = [0.86, 0.85, 0.8];
+  const RED: Rgb = [0.5, 0.1, 0.08];
+  const DARK: Rgb = [0.05, 0.06, 0.07];
+  void mid;
+  // The cupola: a square lookout on the ridge, a little toward the front, with a dark window band on each side and a red hipped cap.
+  {
+    const [x, z] = C(0, halfD * 0.15);
+    const y0 = H - 0.35;
+    withMat("boards", () => out.box(x, z, y0, tx, tz, 1.05, 1.05, 2.0, WHITE, WHITE, false, null));
+    withMat("painted", () => {
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        // A window band on each face, a few centimetres out.
+        const ux = tx * dz + nx * dx;
+        const uz = tz * dz + nz * dx;
+        const fx = tx * dx + nx * dz;
+        const fz = tz * dx + nz * dz;
+        const c0: Vec3 = [x + fx * 1.08 - ux * 0.75, y0 + 0.65, z + fz * 1.08 - uz * 0.75];
+        const c1: Vec3 = [x + fx * 1.08 + ux * 0.75, y0 + 0.65, z + fz * 1.08 + uz * 0.75];
+        out.poly([c0, c1, [c1[0], y0 + 1.5, c1[2]], [c0[0], y0 + 1.5, c0[2]]], [fx, 0, fz], DARK);
+      }
+      out.cylinder(x, z, y0 + 2.0, Math.sqrt(2) * 1.35, 0.8, 4, RED, RED, 0.12);
+    });
+    withMat("steel", () => out.prism([x, y0 + 2.8, z], [x, y0 + 3.7, z], 0.03, 4, [0.15, 0.15, 0.16], [0.15, 0.15, 0.16]));
+  }
+  // The flagpole: in the yard before the front, a white pole with a flag (red and white bars) at its top.
+  {
+    const [x, z] = C(halfL * 0.55, halfD + 5);
+    const y0 = ground(halfL * 0.55, halfD + 5);
+    withMat("steel", () => out.prism([x, y0, z], [x, y0 + 10.5, z], 0.065, 6, [0.85, 0.85, 0.82], [0.85, 0.85, 0.82]));
+    withMat("plaster", () => out.cylinder(x, z, y0, 0.3, 0.5, 6, [0.55, 0.55, 0.52], [0.6, 0.6, 0.57]));
+    for (let k = 0; k < 4; k++) {
+      const c = k % 2 === 0 ? [0.62, 0.08, 0.08] as Rgb : [0.88, 0.88, 0.86] as Rgb;
+      const yy = y0 + 10.2 - k * 0.22;
+      const a: Vec3 = [x + tx * 0.07, yy, z + tz * 0.07];
+      const b: Vec3 = [x + tx * 1.7, yy - 0.04, z + tz * 1.7];
+      withMat("cloth", () => out.poly([a, b, [b[0], yy - 0.04 - 0.22, b[2]], [a[0], yy - 0.22, a[2]]], [nx, 0, nz], c, undefined, { back: true }));
+    }
+  }
+  // The signal mast: behind the house toward the sea at one end, a tall steel mast with a yardarm and two stays.
+  {
+    const s = -halfL * 0.7;
+    const d = -halfD - 3.5;
+    const [x, z] = C(s, d);
+    const y0 = ground(s, d);
+    const STEEL_GREY: Rgb = [0.35, 0.37, 0.4];
+    withMat("steel", () => {
+      out.prism([x, y0, z], [x, y0 + 12.5, z], 0.09, 6, STEEL_GREY, STEEL_GREY);
+      out.prism([x - tx * 1.7, y0 + 10.2, z - tz * 1.7], [x + tx * 1.7, y0 + 10.2, z + tz * 1.7], 0.045, 4, STEEL_GREY, STEEL_GREY);
+      for (const k of [-1, 1]) {
+        const [gx, gz] = C(s + k * 5, d - 2.5);
+        out.prism([x, y0 + 9, z], [gx, ground(s + k * 5, d - 2.5), gz], 0.015, 4, [0.2, 0.2, 0.22], null);
+      }
+    });
+  }
+  // The boat bay: two big doors on the seaward wall, white-framed, 3 cm out of the wall, and the launch ramp from them down the beach.
+  {
+    const wallD = -halfD;
+    const dw = 1.9;
+    const dh = 3.4;
+    const y0 = ground(0, wallD - 0.05);
+    withMat("painted", () => {
+      for (const k of [-1, 1]) {
+        const s0 = k * 0.05 + (k < 0 ? -dw : 0);
+        const s1 = s0 + dw;
+        const [ax, az] = C(s0, wallD - 0.03);
+        const [bx, bz] = C(s1, wallD - 0.03);
+        out.poly([[ax, y0 + 0.1, az], [bx, y0 + 0.1, bz], [bx, y0 + dh, bz], [ax, y0 + dh, az]], [-nx, 0, -nz], k < 0 ? [0.5, 0.1, 0.08] : [0.46, 0.09, 0.07]);
+      }
+    });
+    // The ramp: 16 m seaward in strips of a metre, each quad lying 5 cm over the beach, 5.4 m wide, with a rail line at each side.
+    const rampW = 2.7;
+    withMat("concrete", () => {
+      for (let i = 0; i < 16; i++) {
+        const d0 = wallD - 0.25 - i;
+        const d1 = d0 - 1;
+        const P = (s: number, d: number): Vec3 => { const [x, z] = C(s, d); return [x, ground(s, d) + 0.05, z]; };
+        out.poly([P(-rampW, d0), P(rampW, d0), P(rampW, d1), P(-rampW, d1)], [0, 1, 0], [0.5, 0.5, 0.47]);
+      }
+    });
+    withMat("steel", () => {
+      for (const s of [-1.1, 1.1]) {
+        for (let i = 0; i < 16; i += 1) {
+          const [x0, z0] = C(s, wallD - 0.25 - i);
+          const [x1, z1] = C(s, wallD - 0.25 - i - 1);
+          out.prism([x0, ground(s, wallD - 0.25 - i) + 0.1, z0], [x1, ground(s, wallD - 0.25 - i - 1) + 0.1, z1], 0.035, 4, [0.3, 0.3, 0.32], [0.3, 0.3, 0.32]);
+        }
+      }
+    });
+  }
 }
 
 /** The tsunami refuge: an open platform on legs, a rail round it, and a stair up along the back. */

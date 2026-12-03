@@ -270,7 +270,7 @@ function cutAtZ(s: Seg, lo: number, hi: number): { seg: Seg; inside: boolean }[]
 }
 
 /** The landmarks the zoomed large map names beside their buildings. */
-const NAMED_ROLES: readonly string[] = ["depot", "port terminal", "mill"];
+const NAMED_ROLES: readonly string[] = ["depot", "coast guard", "port terminal", "mill"];
 
 /** The stations' intervals one piece of the water's polygon holds. */
 const WATER_RUN = 8;
@@ -490,6 +490,11 @@ function buildMapData(seed: number): MapData {
     return out;
   };
   for (const f of plan.fill) grid.poly("made", shift(f.polygon));
+  // A jetty at the river's mouth is land, as far as its mound reaches over the sea: the cap and its sides' upper part (a quadrilateral, drawn as made ground and never as water).
+  for (const j of plan.harbour.jetties) {
+    const half = j.halfCap + 2;
+    grid.poly("made", shift([{ x: j.tip.x, z: j.root.z - half }, { x: j.root.x, z: j.root.z - half }, { x: j.root.x, z: j.root.z + half }, { x: j.tip.x, z: j.root.z + half }]));
+  }
   for (const w of plan.woods) grid.poly("green", shift(w.polygon));
   for (const b of plan.blocks) grid.poly("block", shift(b.polygon));
   for (const d of plan.decks) {

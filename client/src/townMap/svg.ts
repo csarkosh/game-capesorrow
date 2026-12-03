@@ -189,6 +189,7 @@ const KIND_FILL: Partial<Record<BuildingKind, string>> & { default: string } = {
   "municipal building": "#5cc8ff",
   "tsunami refuge": "#60e0b0",
   depot: "#d0a060",
+  "coast guard station": "#e06050",
   "customs house": "#b0d0a0",
   pier: "#7c5e3c",
   default: "#cccccc",
@@ -380,7 +381,7 @@ function harbourSvg(plan: TownPlan, out: string[], X: (x: number) => number, Y: 
   // The working port: the ship, the elevator's gallery, the tanks, the pads and sites kept for the ground and the later stages, the jetties, the fuel float and the travel lifts, each labelled.
   portSvg(plan, out, X, Y, rect);
   // Lights.
-  for (const l of h.lights) out.push(`<circle cx="${X(l.x)}" cy="${Y(l.z)}" r="3" fill="${l.kind === "harbour light" ? "#ffffff" : l.kind === "day beacon" ? "#e04040" : "#ffe070"}" stroke="#101010" stroke-width="0.6"/>`);
+  for (const l of h.lights) out.push(`<circle cx="${X(l.x)}" cy="${Y(l.z)}" r="3" fill="${l.kind === "harbour light" ? "#ffffff" : l.kind === "jetty light" ? (l.hue === "green" ? "#40ff70" : "#ff4040") : l.kind === "day beacon" ? "#e04040" : "#ffe070"}" stroke="#101010" stroke-width="0.6"/>`);
 }
 
 /** The parts of the working port drawn over the harbour, and the labels that say what each is. */
@@ -398,7 +399,8 @@ function portSvg(plan: TownPlan, out: string[], X: (x: number) => number, Y: (z:
     out.push(`<rect x="${X(s.x0)}" y="${Y(s.z1)}" width="${f(s.x1 - s.x0)}" height="${f(s.z1 - s.z0)}" fill="#e0a0ff" fill-opacity="0.25" stroke="#e0a0ff" stroke-width="0.8"/>`);
     say((s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2, `${s.use} site`, 8, "#e8c0ff");
   }
-  for (const j of h.jetties) out.push(`<line x1="${X(j.root.x)}" y1="${Y(j.root.z)}" x2="${X(j.tip.x)}" y2="${Y(j.tip.z)}" stroke="#b0a090" stroke-width="3" stroke-dasharray="1 2"/>`);
+  // A jetty is land over the water: its cap and the upper part of its sides as a solid bar, the colour of rock.
+  for (const j of h.jetties) out.push(`<rect x="${X(j.tip.x)}" y="${Y(j.root.z + j.halfCap + 2)}" width="${f(j.root.x - j.tip.x)}" height="${f(2 * (j.halfCap + 2))}" fill="#a89880" stroke="#6a5e50" stroke-width="0.6"/>`);
   for (const t of h.tanks) out.push(`<circle cx="${X(t.x)}" cy="${Y(t.z)}" r="${f(t.halfX)}" fill="#c8c8c0" fill-opacity="0.8" stroke="#202020" stroke-width="0.5"/>`);
   if (h.tanks.length > 0) {
     const t = h.tanks[0]!;

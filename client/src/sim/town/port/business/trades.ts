@@ -188,6 +188,7 @@ export function classOf(kind: BuildingKind): string {
     case "lodge hall":
     case "boarding house":
     case "depot":
+    case "coast guard station":
       return "s";
     case "office":
       return "o";

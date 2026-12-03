@@ -49,6 +49,15 @@ const ceilOf = (v: number): number => -Math.floor(-v);
 export const ESTUARY_LAYOUT = {
   /** The route's station within this far of a street that crosses it is moved to `JOINT_AWAY` from the crossing, so that a street meets one segment of the route, never a joint. */
   /** The passenger depot's block: along the track, how deep (the platform's room and the depot's), the front's distance from the line's centre, the beach left seaward of it, and the least depth worth a depot. */
+  /** The Coast Guard station's block: along the shore, how deep (the house and its boat bay's room), the front's distance from the main line's centre (the yard between), the beach left seaward of it, the least depth worth a station, and its distance from a street. */
+  GUARD_LONG: 26,
+  GUARD_DEEP: 17,
+  GUARD_DEEP_MIN: 13,
+  GUARD_CLEAR: 13,
+  GUARD_SHORE: 10,
+  GUARD_STREET: 20,
+  GUARD_BUILDABLE: 0.6,
+  GUARD_SLOPE: 0.14,
   DEPOT_LONG: 26,
   DEPOT_DEEP: 17,
   DEPOT_DEEP_MIN: 12,
@@ -1112,6 +1121,50 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     }
   }
 
+  // ---- The Coast Guard station's block: on the industrial bank's cove strip, seaward of the main line, its front 13 m from the line (the yard and drive between) and its back to the sea, one lot along the shore.
+  let guardBlock: number | null = null;
+  {
+    const cs = zn.coves.find((c) => c.bank === I);
+    if (cs !== undefined) {
+      const lineX = (z: number): number => roadAt(site, z) - RAIL_OFFSET;
+      let best: { cost: number; depth: number; f: Frame } | null = null;
+      for (let d = cs.d0 + 14; d + E.GUARD_LONG <= cs.d1 - 20; d += 8) {
+        const za = zOf(site, I, d);
+        const zb = zOf(site, I, d + E.GUARD_LONG);
+        const zlo = Math.min(za, zb);
+        const zhi = zlo + E.GUARD_LONG;
+        const A = { x: lineX(zlo), z: zlo };
+        const B = { x: lineX(zhi), z: zhi };
+        const bearing = nearestBearing(B.x - A.x, B.z - A.z);
+        const U = bearingU(bearing);
+        const V = { x: -U.z, z: U.x };
+        let ve = -Infinity;
+        let shore = -Infinity;
+        for (let k = 0; k <= 4; k++) {
+          const z = zlo + (E.GUARD_LONG * k) / 4;
+          const P = { x: lineX(z), z };
+          ve = Math.max(ve, (P.x - A.x) * V.x + (P.z - A.z) * V.z);
+          shore = Math.max(shore, shoreAt(site, z));
+        }
+        const o = { x: A.x + V.x * (ve + E.GUARD_CLEAR), z: A.z + V.z * (ve + E.GUARD_CLEAR) };
+        const depth = Math.min(E.GUARD_DEEP, o.x - shore - E.GUARD_SHORE);
+        if (depth < E.GUARD_DEEP_MIN) continue;
+        const poly = localRect({ o, U, V }, 0, E.GUARD_LONG, 0, depth);
+        const gu = groundUnder(land, poly);
+        if (gu.share < E.GUARD_BUILDABLE || gu.slope > E.GUARD_SLOPE) continue;
+        if (streetsOut.some((st) => (st.kind === "street" || st.kind === "main" || st.kind === "avenue" || st.kind === "route") && edgeDist(poly, st.a, st.b) - st.width / 2 < E.GUARD_STREET)) continue;
+        // Nearest the middle of the strip's length, on the flattest land.
+        const cost = gu.slope * 100 + Math.abs(d - (cs.d0 + cs.d1) / 2) * 0.01;
+        if (best === null || cost < best.cost) best = { cost, depth, f: { o, U, V } };
+      }
+      if (best !== null) {
+        guardBlock = blocksOut.length;
+        blocksOut.push({ id: guardBlock, plat: "company", polygon: localRect(best.f, 0, E.GUARD_LONG, 0, best.depth), district: "waterfront", cell: null });
+        metaOut.push({ frame: best.f, bearing: nearestBearing(best.f.U.x, best.f.U.z), tag: "compass", col: 0, row: 0, d: 0, site: "guard", shoreFront: false, edge: false, along: "u", single: true });
+      }
+    }
+  }
+
   return {
     plats: [platOld, platCompany],
     seams: [],
@@ -1129,6 +1182,7 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     working,
     spurs,
     depotBlock,
+    guardBlock,
     spurNote: spurOut === null ? null : { mode: spurOut.mode, why: spurOut.why },
     woods,
     downtown,

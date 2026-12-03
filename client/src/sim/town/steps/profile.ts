@@ -28,6 +28,7 @@ export const PROFILE: Record<BuildingKind, Profile> = {
   "boarding house": "house",
   depot: "industrial",
   "customs house": "civic",
+  "coast guard station": "civic",
   silo: "industrial",
   garage: "industrial",
   restaurant: "shop",

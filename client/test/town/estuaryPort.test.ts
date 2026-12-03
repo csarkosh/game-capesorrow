@@ -356,9 +356,10 @@ describe("the working port on the estuary, over the 41 real seeds", () => {
       expect(terminal.x0).toBeLessThanOrEqual(zones.terminal.yard.x0 + 1e-6);
       expect(terminal.x1).toBeGreaterThanOrEqual(zones.terminal.yard.x1 - 1e-6);
       expect(h.pads.some((p) => p.use === "mill yard")).toBe(true);
-      expect(h.jetties.length).toBe(2);
-      expect(h.lights.filter((l) => l.kind === "harbour light").length).toBe(1);
-      expect(h.lights.filter((l) => l.kind === "day beacon").length).toBe(1);
+      // (Restated for the jetties' stage: each bank has a jetty or a reason, and each jetty's tip a light of its hue in the place of the harbour light and the day beacon: `townWorld/jetties.test.ts` holds them.)
+      expect(h.jetties.length + h.jettyNotes.length).toBe(2);
+      expect(h.lights.filter((l) => l.kind === "jetty light").length).toBe(h.jetties.length);
+      expect(h.lights.filter((l) => l.kind === "harbour light" || l.kind === "day beacon").length).toBe(0);
     }
   });
 

@@ -282,7 +282,7 @@ export function planEdges(inp: EdgeInput): StreetEdge[] {
  * junction or the neighbouring sidewalk run, but not further than `SHOP_WALK_REACH` metres from the frontage. The pours are the street's own
  * (a decade after its plat, its own wear), drawn from the `edges` stream after every street's own draws so that none of those is moved.
  */
-const FRONTS: readonly BuildingKind[] = ["storefront", "tavern", "restaurant", "office", "bank", "hotel", "lodge hall", "depot", "church", "school", "hospital", "courthouse", "customs house", "municipal building", "boarding house", "gas station", "motel", "big-box store", "garage", "warehouse"];
+const FRONTS: readonly BuildingKind[] = ["storefront", "tavern", "restaurant", "office", "bank", "hotel", "lodge hall", "depot", "coast guard station", "church", "school", "hospital", "courthouse", "customs house", "municipal building", "boarding house", "gas station", "motel", "big-box store", "garage", "warehouse"];
 /** How far a shop's sidewalk runs on past its frontage toward a junction or a neighbouring run, metres. AUTHORED, NOT RESEARCHED. */
 export const SHOP_WALK_REACH = SIZING.SHOP_WALK_REACH;
 /** A front is on a street if its middle, 1.5 m out from the wall, is within this of the street's edge, metres. */

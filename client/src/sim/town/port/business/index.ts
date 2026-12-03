@@ -413,7 +413,7 @@ function finish(ctx: BizCtx, d: Draft, takeName: (stem: string) => string, onFro
 }
 
 /** Kinds whose signs are the building's own (a church's board, the school's name); a unit's signs are on the unit. */
-const CIVIC: readonly Building["kind"][] = ["church", "school", "hospital", "courthouse", "municipal building", "customs house", "depot", "tsunami refuge", "lodge hall", "fire hall", "port terminal shed", "cannery", "ice house", "net shed", "boat shed", "harbour office", "freight depot", "machine shop", "marine supply", "substation", "mill shed", "silo", "warehouse", "apartment", "junkyard", "shake mill"];
+const CIVIC: readonly Building["kind"][] = ["church", "school", "hospital", "courthouse", "municipal building", "customs house", "depot", "coast guard station", "tsunami refuge", "lodge hall", "fire hall", "port terminal shed", "cannery", "ice house", "net shed", "boat shed", "harbour office", "freight depot", "machine shop", "marine supply", "substation", "mill shed", "silo", "warehouse", "apartment", "junkyard", "shake mill"];
 
 /** The civic or industrial building's own signs (and an untenanted warehouse's). */
 function civicOf(ctx: BizCtx, d: Draft, hasUnits: boolean, rng: Rng, takeName: (stem: string) => string): Sign[] {
