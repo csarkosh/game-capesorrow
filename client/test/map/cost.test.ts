@@ -95,15 +95,16 @@ const BEFORE: Record<string, { ops: number; segments: number }> = {
   "corner at the terminal gate with a route": { ops: 55, segments: 1067 },
 };
 const PIN: Record<string, { ops: number; segments: number }> = {
-  "corner at the office": { ops: 110, segments: 3634 },
-  "corner at the quay": { ops: 82, segments: 3056 },
+  // (Restated at generator 42: a fifth place, the restaurant, has its pin on the map: 3 or 4 ops and 17 to 21 segments more in each view.)
+  "corner at the office": { ops: 113, segments: 3655 },
+  "corner at the quay": { ops: 85, segments: 3077 },
   // (Restated at generator 39: the jetties at the river's mouth are made ground in the map's data and the Coast Guard's station a building: 5 ops and 20 segments more at the bridge's corner, 4 and 16 in the watch.)
-  "corner at the bridge": { ops: 75, segments: 1452 },
-  "corner at the terminal gate": { ops: 55, segments: 1029 },
-  "watch at the office": { ops: 57, segments: 2175 },
-  "watch at the quay": { ops: 50, segments: 1836 },
-  "watch at the bridge": { ops: 61, segments: 986 },
-  "watch at the terminal gate": { ops: 59, segments: 1101 },
+  "corner at the bridge": { ops: 79, segments: 1469 },
+  "corner at the terminal gate": { ops: 59, segments: 1046 },
+  "watch at the office": { ops: 61, segments: 2192 },
+  "watch at the quay": { ops: 54, segments: 1853 },
+  "watch at the bridge": { ops: 65, segments: 1003 },
+  "watch at the terminal gate": { ops: 63, segments: 1118 },
 };
 
 describe("what the corner view draws for the played town", () => {

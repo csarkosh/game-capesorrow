@@ -102,6 +102,9 @@ export function restaurantDesign(site: RestaurantSite): Design {
     }
   }
 
+  // The named place `counter` (below) is kept clear of tables, so that it is reached on any site: a table set down beside it would close it off.
+  if (barS0 < W) b.reserve({ s0: cm(barS0 + barLen / 2 - 0.7), s1: cm(barS0 + barLen / 2 + 0.7), d0: cm(D - STOOL_D - 1.7), d1: cm(D - STOOL_D - 0.5) });
+
   // ---- the host's stand inside the door, on the side away from the booths (the right), or the left where the right has no room.
   const standD = 1.15;
   const standS = [cm(zoneR + 0.4), cm(zoneL - 0.4)].find((s) => s > (wide ? BOOTH_DEEP + 0.5 : 0.4) && s < W - 0.4 && b.fits("host_stand", s, standD, TOWARD_FRONT, [], { gap: 0.1 }));
