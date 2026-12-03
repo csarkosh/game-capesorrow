@@ -69,20 +69,19 @@ export const LANDING_STYLE = `
   .landing .panel.home::before { content: ""; flex: 1 1 0; }
   .landing .panel.home::after { content: ""; flex: 3 1 0; }
   /* The controls stand 4rem under the title: 2rem of their own, the panel's 0.75rem gap and Play's 1.25rem. */
-  /* The warning, between the title and Play: marked as one by its amber triangle and heading, and part of the picture behind it:
-     no box, only a soft shade with no edge, and a shadow on the letters so they read over any frame of the film. */
+  /* The warning, between the title and Play: the sign in the margin of a small panel with an amber line down its left edge, its words
+     indented beside it. The panel is see-through, so the film shows in it, and the letters carry a shadow so they read over any frame. */
   .landing .flashing {
-    box-sizing: border-box; width: min(32rem, 100%); margin-top: 0.5rem; padding: 0.75rem 1rem;
-    display: flex; flex-direction: column; align-items: center;
-    background: radial-gradient(closest-side, rgba(12, 15, 17, 0.6), rgba(12, 15, 17, 0));
-    color: rgba(237, 228, 204, 0.88); font-size: 0.75rem; line-height: 1.4; text-align: center;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 8px rgba(0, 0, 0, 0.7);
+    box-sizing: border-box; width: fit-content; max-width: min(24rem, calc(100% - 2rem)); margin-top: 0.75rem;
+    padding: 0.5rem 0.9rem 0.5rem 0.65rem; display: flex; gap: 0.65rem; align-items: flex-start;
+    background: rgba(12, 15, 17, 0.56); border-left: 3px solid ${WARNING_AMBER};
+    color: rgba(237, 228, 204, 0.9); font-size: 0.75rem; line-height: 1.4; text-align: left;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 8px rgba(0, 0, 0, 0.6);
   }
-  .landing .flashing .caution { display: flex; gap: 0.4rem; align-items: center; color: ${WARNING_AMBER}; }
-  .landing .flashing .sign { font-size: 0.95rem; line-height: 1; }
-  .landing .flashing h2 { margin: 0; font-size: 0.72rem; letter-spacing: 0.16em; text-transform: uppercase; }
-  .landing .flashing p { margin: 0.15rem 0 0; max-width: none; color: inherit; text-wrap: balance; }
-  .landing .flashing label { display: flex; gap: 0.45rem; align-items: center; margin-top: 0.2rem; min-height: 1.6rem; cursor: pointer; }
+  .landing .flashing .sign { flex: none; color: ${WARNING_AMBER}; font-size: 1.35rem; line-height: 1; }
+  .landing .flashing h2 { margin: 0; font-size: 0.75rem; letter-spacing: 0.12em; text-transform: uppercase; color: ${WARNING_AMBER}; }
+  .landing .flashing p { margin: 0.1rem 0 0; max-width: none; text-align: left; color: inherit; text-wrap: pretty; }
+  .landing .flashing label { display: flex; gap: 0.45rem; align-items: center; margin-top: 0.15rem; min-height: 1.6rem; cursor: pointer; }
   .landing .flashing input { flex: none; width: 0.9rem; height: 0.9rem; margin: 0; color-scheme: dark; accent-color: ${WARNING_AMBER}; opacity: 0.85; cursor: pointer; }
   .landing .flashing input:focus-visible { outline: 2px solid #fff; outline-offset: 3px; opacity: 1; }
   .landing .home .controls { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; margin-top: 2rem; }
@@ -356,10 +355,9 @@ export function renderLanding(
   const offerText = document.createElement("span");
   offer.append(box, offerText);
   const already = document.createElement("p");
-  const caution = document.createElement("div");
-  caution.className = "caution";
-  caution.append(sign, head);
-  warning.append(caution, line, offer, already);
+  const said = document.createElement("div");
+  said.append(head, line, offer, already);
+  warning.append(sign, said);
 
   const home = document.createElement("div");
   home.className = "panel home";

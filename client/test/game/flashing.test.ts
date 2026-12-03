@@ -64,18 +64,18 @@ describe("the warning on the title page", () => {
     for (const input of [{}, { launching: true }, { follower: true }]) expect(landingModel(input).flashing.line).toBe(FLASHING_LINE);
   });
 
-  it("stands between the title and Play, blended into the film, and is read out with its choice", () => {
+  it("stands between the title and Play, over a see-through panel, and is read out with its choice", () => {
     expect(SOURCE).toContain("home.append(title, warning, dynamic);");
     expect(SOURCE).toContain('box.setAttribute("aria-describedby", "flashing-line");');
     expect(SOURCE).toContain('warning.setAttribute("aria-labelledby", "flashing-head");');
     // A shape beside the words, so it is not colour alone that says it is a warning.
     expect(SOURCE).toContain('sign.textContent = "\\u26a0\\ufe0e";');
     const css = LANDING_STYLE.slice(LANDING_STYLE.indexOf(".landing .flashing {"));
-    // No box over the film: a shade with no edge, and the letters' own shadow.
+    // A see-through panel with an amber line down its left, and the letters' own shadow.
     const box = css.slice(0, css.indexOf("}"));
-    expect(box).toContain("background: radial-gradient(closest-side, rgba(12, 15, 17, 0.6), rgba(12, 15, 17, 0))");
+    expect(box).toContain("background: rgba(12, 15, 17, 0.56)");
+    expect(box).toContain(`border-left: 3px solid ${WARNING_AMBER}`);
+    expect(box).toContain("text-align: left");
     expect(box).toContain("text-shadow:");
-    expect(box).not.toMatch(/[\s;{]border(-[a-z]+)?:/);
-    expect(LANDING_STYLE).toContain(`.landing .flashing .caution { display: flex; gap: 0.4rem; align-items: center; color: ${WARNING_AMBER}; }`);
   });
 });
