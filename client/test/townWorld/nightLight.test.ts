@@ -179,12 +179,7 @@ describe("the lamp list", () => {
   const LOOP = new Set(["street", "quay", "pier", "porch"]);
 
   it("holds no shop's spill: the shops' light is a sheet on the ground", () => {
-    // (Restated at G9c: a restaurant's door lamp on the highway's strip and a gas station's canopy lamps follow their unit's hours, as fixtures of the strip (`fixtures.ts`), never a shop of the downtown's: each is a porch-kind fixture lamp, and the downtown's have none.)
-    const withHours = lamps.filter((l) => l.hours !== undefined);
-    expect(withHours.every((l) => l.kind === "porch")).toBe(true);
-    const fixtureCount = ground.plan.buildings.reduce((n, b) => n + fixturesOf(ground, b).filter((f) => f.hours !== null).length, 0);
-    expect(withHours.length).toBe(fixtureCount);
-    expect(ground.plan.buildings.filter((b) => fixturesOf(ground, b).some((f) => f.hours !== null)).every((b) => !inDowntown(ground.plan, b))).toBe(true);
+    expect(lamps.filter((l) => l.hours !== undefined)).toEqual([]);
     expect(lamps.every((l) => l.kind !== undefined)).toBe(true);
     expect(poolSites(ground).length).toBeGreaterThan(80);
   });

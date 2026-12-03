@@ -113,6 +113,7 @@ describe("the glass of the code-built vehicles", () => {
     // (Taken again at generator 37, 2955964448 before: the town's parked vehicles moved with the plan; a body's own vertices did not.)
     // (Taken again at generator 38, 4058335617 before: the plan's props were drawn again after the spur's keep-out, so the parked vehicles moved; a body's own vertices did not.)
     // (Taken again at generator 39, 2549053762 before: the Coast Guard's lot has its own parked vehicles, and the version moves the draws; a body's own vertices did not.)
-    expect(fnv(parts.join("|")) >>> 0).toBe(3945383562);
+    // (Taken again at generator 41, 3945383562 before: the plan's props moved with the version and the evening venues' weight (parked vehicles stand at open businesses' doors); a body's own vertices did not.)
+    expect(fnv(parts.join("|")) >>> 0).toBe(4288376234);
   });
 });

@@ -14,7 +14,7 @@
 import { bearingU, bearingV } from "../../sim/town/bearings.js";
 import { buildingLevels, roofHeights, type BuildingLevels } from "../../sim/town/steps/levels.js";
 import type { Building, Unit } from "../../sim/town/types.js";
-import { UNTIL_DAWN, nightCode, signNightCode, unitHours, type Hours } from "./hours.js";
+import { OFF_FIRST_HOUR, OFF_STEPS, ON_STEPS, OFF_STEP_HOURS, UNTIL_DAWN, nightCode, unitHours, type Hours } from "./hours.js";
 import type { Lamp } from "./lampLight.js";
 import { hash01, type Rgb } from "./meshBuilder.js";
 import type { TownGround } from "./townTypes.js";
@@ -31,9 +31,9 @@ export type Fixture = {
   /** The lens's height over the floor (the front's floor for the front wall), and how far the housing stands out of the wall. */
   readonly y: number;
   readonly out: number;
-  /** The code the lens glows by in the drawing: a night code (all night, or until a last hour) or, for a lens that follows a unit's hours, the sign's band of codes. */
+  /** The code the lens glows by in the drawing: a night code (all night, until a last hour, or until a unit's closing: `hoursNightCode`). */
   readonly code: number;
-  /** The lamp it throws: its own night code, the hours of the unit it follows (null for a lamp that burns all night), colour, range and strength. */
+  /** The lamp it throws: its own night code (the lens's), colour, range and strength; `hours` is always null (a lamp's hours are its code's). */
   readonly lampCode: number;
   readonly hours: Hours | null;
   readonly colour: Rgb;
@@ -55,6 +55,20 @@ export const CANOPY_LAMP = { range: 13, strength: 0.8 };
 const kindOf = (id: number): Rgb => (hash01(id, 880) < 0.3 ? WHITE : SODIUM);
 /** The codes of the Coast Guard's station's two lights that burn all night: the cupola's lamp (0) and the watch room's window (1). */
 export const stationCode = (b: Building, k: 0 | 1): number => nightCode(6 + Math.floor(hash01(b.id * 13 + 20 + k, 881) * 8), UNTIL_DAWN);
+
+/**
+ * The night code of a lamp that follows a unit's hours: on from its own step at dusk, off at the quarter hour of the unit's closing (a night code's off-steps run from 20:00 to 02:30; a close by 20:00 is never lit, one after 02:30 or none, at dawn). The standing layer's material decodes
+ * the night band and not the sign band (`signNightCode`), so a lens in that layer follows hours in the night band.
+ */
+export function hoursNightCode(hours: Hours, id: number, k: number): number {
+  const on = 6 + Math.floor(hash01(id * 13 + k, 881) * 8);
+  if (hours === "always") return nightCode(on, UNTIL_DAWN);
+  const close = hours.close < 12 ? hours.close + 24 : hours.close;
+  if (close - OFF_FIRST_HOUR > (OFF_STEPS - 2) * OFF_STEP_HOURS) return nightCode(on, UNTIL_DAWN);
+  // (A unit that shuts before 20:00 has its lamp out all night: a pair whose off is before its on is never lit.)
+  if (close <= OFF_FIRST_HOUR) return nightCode(ON_STEPS - 1, 0);
+  return nightCode(on, Math.max(1, Math.round((close - OFF_FIRST_HOUR) / OFF_STEP_HOURS)));
+}
 
 /** The night code of a lamp that burns from its own step at dusk to dawn. */
 const allNight = (id: number, k: number): number => nightCode(6 + Math.floor(hash01(id * 13 + k, 881) * 8), UNTIL_DAWN);
@@ -155,7 +169,8 @@ function make(g: TownGround, b: Building): readonly Fixture[] {
         const hours = unitHours(b, u);
         if (hours === null) continue;
         const s = wallStation(lv, front, u.door.s);
-        out.push({ ...base, kind: "door", s, y: 2.55, code: signNightCode(hours), lampCode: allNight(b.id, u.id), hours, ...WALL_LAMP });
+        const code = hoursNightCode(hours, b.id, u.id);
+        out.push({ ...base, kind: "door", s, y: 2.55, code, lampCode: code, ...WALL_LAMP });
       }
       return out;
     }
@@ -195,11 +210,11 @@ function gasFixtures(g: TownGround, b: Building, lv: BuildingLevels, unit: Unit 
   const s0 = W * 0.1 - 1;
   const s1 = W * 0.9 + 1;
   const out: Fixture[] = [];
-  const code = signNightCode(hours);
   for (const [k, f] of [0.125, 0.375, 0.625, 0.875].entries()) {
     const s = s0 + (s1 - s0) * f;
+    const lit = hoursNightCode(hours, b.id, k);
     out.push({
-      building: b.id, kind: "canopy", wall: lv.frontAt, s, y: CANOPY.under - 0.03, out: depth * 0.5, code, lampCode: allNight(b.id, k), hours, colour: WHITE, ...CANOPY_LAMP,
+      building: b.id, kind: "canopy", wall: lv.frontAt, s, y: CANOPY.under - 0.03, out: depth * 0.5, code: lit, lampCode: lit, hours: null, colour: WHITE, ...CANOPY_LAMP,
       panel: [Math.min(1.5, (s1 - s0) / 10), Math.min(depth * 0.5 - 0.3, 2.2)],
     });
   }

@@ -147,7 +147,8 @@ describe("the look of the track", () => {
     const vertices = (bs: MeshBuilder[]): number => bs.reduce((n, b) => n + b.vertices, 0);
     expect(vertices(full)).toBeLessThanOrEqual(32222 + 12000);
     expect(vertices(full)).toBeGreaterThan(32222 + 2000);
-    expect(vertices(low)).toBeLessThanOrEqual(20716);
+    // (G9c: 20,716 + 320: the flasher heads on the crossbucks of the spur's two street crossings, 160 vertices each, which both tiers draw.)
+    expect(vertices(low)).toBeLessThanOrEqual(20716 + 320);
     const gravel = LAYER_NAMES.indexOf("gravel");
     const tile = townLayer("gravel").tile;
     let worst = 0;

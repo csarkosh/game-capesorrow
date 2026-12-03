@@ -485,7 +485,8 @@ describe("the people who walk", () => {
   // deeper in its forecourt than a walk's lead may be, which was drawn for half of the 16,185 paths made, in 13,193,000 steps, and held the page for half a minute.)
   // (Restated for the estuary town, whose walks are longer and whose crossings are more: measured by this stage, builds, lines, points and steps are "sorrow"'s 1,826, 3,113, 1,308,959 and 47,758, the played seed's 1,591, 3,180, 1,179,907 and 51,520, and `FORECOURT`'s 2,456, 4,973, 1,863,944 and 67,299;
   // the bounds are half as much again, as the walks' bounds always were. The branch's own raised bound for "sorrow"'s lines (3,600) is gone: the planning is main's.)
-  for (const [seed, bound] of [[SORROW, { builds: 2750, lines: 4700, points: 2_000_000, steps: 72_000 }], [20261121, { builds: 2400, lines: 4800, points: 1_800_000, steps: 78_000 }], [FORECOURT, { builds: 3700, lines: 7500, points: 2_800_000, steps: 101_000 }]] as const) {
+  // (G9c: "rushtrail1"'s forecourt world makes 4,332 builds, 7,434 lines, 3,109,642 points and 92,971 steps at generator 41 (the front street's evening venues weigh 8 against 6: more open units, more walks; it was under 3,700 builds and 2,800,000 points): its builds and points are raised to 4,700 and 3,300,000, its lines to 7,900.)
+  for (const [seed, bound] of [[SORROW, { builds: 2750, lines: 4700, points: 2_000_000, steps: 72_000 }], [20261121, { builds: 2400, lines: 4800, points: 1_800_000, steps: 78_000 }], [FORECOURT, { builds: 4700, lines: 7900, points: 3_300_000, steps: 101_000 }]] as const) {
     it(`seed ${seed}: making the walkers takes a bounded amount of work, a path at most in each step of the job`, () => {
       const g = townGround(seed);
       outdoorPeopleFor(g.plan, g.anchor);

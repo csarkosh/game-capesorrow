@@ -465,11 +465,13 @@ function stripLamps(ctx: Context, out: Out): void {
  */
 function crossingLamps(ctx: Context, out: Out): void {
   const plan = ctx.plan;
-  plan.rail.crossings.forEach((c, i) => {
-    if (c.kind === "private") return;
-    if (out.poles.some((p) => p.light !== null && (p.x - c.x) * (p.x - c.x) + (p.z - c.z) * (p.z - c.z) < T.CROSSING_LAMP_NEAR * T.CROSSING_LAMP_NEAR)) return;
+  for (let i = 0; i < plan.rail.crossings.length; i++) {
+    const c = plan.rail.crossings[i] as (typeof plan.rail.crossings)[number];
+    if (c.kind === "private") continue;
+    if (out.poles.some((p) => p.light !== null && (p.x - c.x) * (p.x - c.x) + (p.z - c.z) * (p.z - c.z) < T.CROSSING_LAMP_NEAR * T.CROSSING_LAMP_NEAR)) continue;
     const rng = sub(ctx.seed0, TAG.pole, 600000 + i);
     const half = c.roadway / 2;
+    let done = false;
     for (const along of [9, -9, 11, -11, 7, -7, 14, -14]) {
       for (const lat of [half + 2.4, -(half + 2.4), half + 4, -(half + 4), half + 6.5, -(half + 6.5)]) {
         const x = c.x + c.dx * along - c.dz * lat;
@@ -482,8 +484,10 @@ function crossingLamps(ctx: Context, out: Out): void {
           id: out.poles.length, street: nearestStreet(ctx, x, z), x, z, height: range(rng, T.POLE_HEIGHT.min, T.POLE_HEIGHT.max), lx: 0, lz: 0, arm: 0, transformer: false,
           light: { ox: ox / l, oz: oz / l }, stub: false, next: -1, seed: Math.floor(next(rng) * 0x7fffffff),
         });
-        return;
+        done = true;
+        break;
       }
+      if (done) break;
     }
-  });
+  }
 }

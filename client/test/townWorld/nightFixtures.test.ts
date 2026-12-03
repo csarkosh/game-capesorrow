@@ -79,8 +79,16 @@ describe("the strip's and the port's wall lamps", () => {
           const lv = buildingLevels(g, b);
           for (const f of fixturesOf(g, b)) {
             const hours = unitHours(b, (use as NonNullable<typeof use>).units[0] as NonNullable<typeof use>["units"][number]);
-            expect(f.hours).toEqual(hours);
-            for (const hr of [19, 22, 1, 4]) expect(lampShare(fixtureLamp(lv, f), hr) > 0.5, `${seed}: restaurant ${b.id} at ${hr}:00`).toBe(hours !== null && isOpen(hours, hr) && lampShare(fixtureLamp(lv, f), hr) > 0.5);
+            expect(f.hours).toBeNull();
+            expect(hours).not.toBeNull();
+            // Lit while open and dark an hour after closing (a night code's edges are two minutes wide, a unit's own are a sixth of an hour: tested away from them).
+            // (A lamp is on from dusk, so before dusk (19:00 is after it) and away from its unit's edges it is lit while the unit is open and dark an hour after it shuts; a restaurant that has shut by 19:00 has its lamp out.)
+            for (const hr of [19, 21, 3, 5]) {
+              if (hours === null || hours === "always") continue;
+              const edge = Math.min(Math.abs(hr - hours.close), Math.abs(hr - hours.open), Math.abs(hr + 24 - hours.close), Math.abs(hr - hours.open - 24));
+              if (edge < 1.1) continue;
+              expect(lampShare(fixtureLamp(lv, f), hr) > 0.5, `${seed}: restaurant ${b.id} (${hours.open} to ${hours.close}) at ${hr}:00`).toBe(isOpen(hours, hr));
+            }
             doors++;
           }
         }

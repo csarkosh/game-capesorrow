@@ -9,7 +9,7 @@ import { standOff } from "./faceLedger.js";
 import { fixturesOf, type Fixture } from "./fixtures.js";
 import { withMat } from "./materials.js";
 import type { Rgb, Vec3 } from "./meshBuilder.js";
-import { BULB_SEED, SIGN_NIGHT_BASE } from "./hours.js";
+import { BULB_SEED } from "./hours.js";
 import { LENS_GLOW } from "./props/lamps.js";
 
 export const HALOED: readonly string[] = ["garage", "big-box store", "warehouse", "motel", "restaurant", "gas station"];
@@ -106,11 +106,11 @@ function cupolaLamp(i: PartsIn, fx: Fixture): void {
 
 /**
  * A lamp seen from far off is a point with a halo: the lens alone is 30 cm, a pixel or two at 150 m. Each lamp of a wall has a bulb in the glass layer as the festoons' have (`festoonGeometry.ts`: two squares back to back that the vertex stage unfolds to face the eye, a halo a few pixels
- * wide at any distance), by the lamp's own night code. Not for a lens that follows a unit's hours in the sign band of codes (the canopy's panels), which the bulb's decode does not read.
+ * wide at any distance), by the lamp's own night code.
  */
 function halo(i: PartsIn, w: WallRef, fx: Fixture, floor: number): void {
   // (Only the strip's: its buildings have panes, so the cell has a glass layer already; a halo in a cell with none would be a mesh more.)
-  if (fx.code >= SIGN_NIGHT_BASE || !HALOED.includes(i.b.kind)) return;
+  if (!HALOED.includes(i.b.kind)) return;
   const hang = fx.out > 0.5;
   const p = wat(w, fx.s, floor + fx.y - 0.06, hang ? fx.out : fx.out / 2 + 0.05);
   const q = 0.01;
