@@ -670,7 +670,7 @@ function coastGuardTouch(g: TownGround, f: Frame, w: Wall, out: MeshBuilder, H: 
   {
     const gravel = (s0: number, s1: number, d0: number, d1: number): void => {
       const P = (s: number, d: number): Vec3 => { const [x, z] = C(s, d); return [x, ground(s, d) + 0.04, z]; };
-      withMat("gravel", () => out.poly([P(s0, d0), P(s1, d0), P(s1, d1), P(s0, d1)], [0, 1, 0], [0.34, 0.31, 0.26]));
+      withMat("gravel", () => out.poly([P(s0, d0), P(s1, d0), P(s1, d1), P(s0, d1)], [0, 1, 0], [0.34, 0.31, 0.26], undefined, { back: true }));
     };
     gravel(-halfL - 0.5, halfL + 0.5, halfD + 0.4, halfD + 8);
     gravel(halfL * 0.55 - 2, halfL * 0.55 + 2, halfD + 8, halfD + 12);
@@ -697,7 +697,7 @@ function coastGuardTouch(g: TownGround, f: Frame, w: Wall, out: MeshBuilder, H: 
         const d0 = wallD - 0.25 - i;
         const d1 = d0 - 1;
         const P = (s: number, d: number): Vec3 => { const [x, z] = C(s, d); return [x, ground(s, d) + 0.09, z]; };
-        out.poly([P(-rampW, d0), P(rampW, d0), P(rampW, d1), P(-rampW, d1)], [0, 1, 0], [0.5, 0.5, 0.47]);
+        out.poly([P(-rampW, d0), P(rampW, d0), P(rampW, d1), P(-rampW, d1)], [0, 1, 0], [0.5, 0.5, 0.47], undefined, { back: true });
       }
     });
     withMat("steel", () => {

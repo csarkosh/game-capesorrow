@@ -1091,7 +1091,7 @@ export type Litter = { readonly x: number; readonly z: number; readonly hx: numb
 /** What stands in the streets, yards and docks: decided from the history in `port/props/`, drawn by `game/town/props/`. */
 /**
  * The beach park on the south cove strip's site (`port/props/park.ts`): a lawn, a path from the highway side to the beach, a low sign by it, a small gravel lot where the strip has room off the highway, and the picnic
- * tables and benches (their boxes are in `solids`; the benches are `furniture` of kind "bench"). All in the town's frame.
+ * tables and benches (their boxes are in `solids`). All in the town's frame.
  */
 export type Park = {
   readonly lawn: readonly Vec[];
@@ -1100,6 +1100,8 @@ export type Park = {
   readonly lot: readonly Vec[] | null;
   readonly sign: { readonly x: number; readonly z: number; readonly hx: number; readonly hz: number };
   readonly tables: readonly { readonly x: number; readonly z: number; readonly hx: number; readonly hz: number }[];
+  /** The benches by the path's end, looking out to sea: the park's own (boxes in `solids`), not the street's furniture, which the town's people sit on and which the park therefore leaves alone. */
+  readonly benches: readonly { readonly x: number; readonly z: number; readonly hx: number; readonly hz: number }[];
 };
 
 export type PlanProps = {

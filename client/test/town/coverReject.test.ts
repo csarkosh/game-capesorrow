@@ -200,19 +200,20 @@ describe("the cover's flags and pruned lists give what the full lists give", () 
     // (The figures above were taken at a generator 29 that stood on its own branch; at generator 30 here the working port's blocks (the terminal's, the mill's, the industrial ones behind the port road) and the quays laid anew moved the plan's extent and its blocks: 4,012 cells, 555 flagged; the mean edge tests a point costs
     // 45,023,099 / 2,310,912 = 19.5 before and 34,501,417 / 2,310,912 = 14.9 after, without the lots 19.4 and 14.8: a drop of nearly a quarter again, and every flagged cell's points still ask no window. The generators after it, 31 and 32, moved neither.)
     // (Generator 37, the highway strip's streets and blocks and the houses beside it: 4,366 cells, 540 flagged; the mean edge tests a point costs 46,648,555 / 2,514,816 = 18.5 before and 36,925,732 / 2,514,816 = 14.7 after.)
+    // (Generator 39, the Coast Guard's block and the beach park's lawn: 4,680 cells, 562 flagged; the mean edge tests a point costs 55,171,576 / 2,695,680 = 20.5 before and 44,566,738 / 2,695,680 = 16.5 after.)
     // (Generator 38, the town's own track and the depot's block: 4,680 cells, 561 flagged; the mean edge tests a point costs 54,021,851 / 2,695,680 = 20.0 before and 43,419,317 / 2,695,680 = 16.1 after, without the lots 20.0 and 16.1: the spur's windows and the depot's block are cells the cover has to read.)
     expect(out).toEqual({
       cells: 4680,
-      flagged: 561,
-      flaggedSolid: 561,
+      flagged: 562,
+      flaggedSolid: 562,
       "with.points": 2695680,
-      "with.before": 54021851,
-      "with.after": 43419317,
-      "with.whole": 318823,
+      "with.before": 55171576,
+      "with.after": 44566738,
+      "with.whole": 319399,
       "without.points": 2695680,
-      "without.before": 54021851,
-      "without.after": 43419317,
-      "without.whole": 318823,
+      "without.before": 55171576,
+      "without.after": 44566738,
+      "without.whole": 319399,
     });
   }, timeLimit(900_000));
 

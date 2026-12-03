@@ -73,13 +73,12 @@ export function planPark(ctx: Context, out: Out): Park[] {
       }
     }
   }
-  // The benches: by the path's seaward end, one each side of it, looking out to sea (-x): a bench's heading is along its length, so across the line of sight.
+  // The benches: by the path's seaward end, one each side of it, looking out to sea (-x): a bench's heading is along its length, so across the line of sight. They are the park's own, not the street's furniture: no one of the town sits on them.
+  const benches: { x: number; z: number; hx: number; hz: number }[] = [];
   for (const side of [-1, 1]) {
     const x = x0 + 3.5 + next(rng) * 2;
     const z = zm + side * 3.2;
-    if (put(ctx, out, boxAt(x, z, 0, 1, PARK.BENCH[0], PARK.BENCH[1]), "furniture", { margin: 0.25 })) {
-      out.furniture.push({ id: out.id(), kind: "bench", x, z, hx: 0, hz: 1, state: 0, lean: 0, colour: Math.floor(next(rng) * 6), lot: -1, seed: Math.floor(next(rng) * 0x7fffffff) });
-    }
+    if (put(ctx, out, boxAt(x, z, 0, 1, PARK.BENCH[0], PARK.BENCH[1]), "furniture", { margin: 0.25 })) benches.push({ x, z, hx: 0, hz: 1 });
   }
-  return [{ lawn, path, pathWidth: PARK.PATH_WIDTH, lot, sign, tables }];
+  return [{ lawn, path, pathWidth: PARK.PATH_WIDTH, lot, sign, tables, benches }];
 }

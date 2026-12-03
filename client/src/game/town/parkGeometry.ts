@@ -53,6 +53,19 @@ export function parkGeometry(g: TownGround, flat: Sink, solid: Sink): void {
     withMat("painted", () => m.box(sx, sz, y0 + 0.55, s.hx, s.hz, 0.04, 0.8, 0.5, SIGN_GREEN, SIGN_GREEN));
     // A pale cap along the board's top (its own height, over the posts' tops, proud of the board by 1.5 cm).
     withMat("painted", () => m.box(sx, sz, y0 + 1.05, s.hx, s.hz, 0.12, 0.86, 0.05, [0.8, 0.8, 0.76], [0.8, 0.8, 0.76]));
+    // The benches by the path's end: a seat of boards on two legs and a back, looking out to sea (the box's own axis is along its length).
+    park.benches.forEach((bn, bi) => {
+      const x = A.x + bn.x;
+      const z = A.z + bn.z;
+      const mb = solid(x, z);
+      const gy = g.heightAt(x, z);
+      const c = scaled(BOARDS, 0.9 + 0.2 * hash01(pi * 17 + bi, 11));
+      withMat("wood", () => {
+        mb.box(x, z, gy + 0.43, bn.hx, bn.hz, 0.2, 0.85, 0.05, c, scaled(c, 1.1));
+        mb.box(x - 0.22, z, gy + 0.62, bn.hx, bn.hz, 0.03, 0.85, 0.4, c, scaled(c, 1.05));
+        for (const end of [-1, 1]) mb.box(x, z + end * 0.65, gy, 1, 0, 0.2, 0.04, 0.43, scaled(c, 0.8), scaled(c, 0.8));
+      });
+    });
     // The picnic tables.
     park.tables.forEach((t, ti) => {
       const x = A.x + t.x;

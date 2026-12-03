@@ -83,8 +83,8 @@ describe("the beach park", () => {
       expect(p.tables.length, `${seed}: tables`).toBeGreaterThanOrEqual(1);
       // The tables and benches are boxes the walker is held out of (in `props.solids`).
       for (const t of p.tables) expect(plan.props.solids.some((b) => Math.abs(b.cx - t.x) < 1e-6 && Math.abs(b.cz - t.z) < 1e-6), `${seed}: a table's box`).toBe(true);
-      const benches = plan.props.furniture.filter((f) => f.kind === "bench" && f.lot === -1);
-      expect(benches.length, `${seed}: benches by the path`).toBeGreaterThanOrEqual(1);
+      expect(p.benches.length, `${seed}: benches by the path`).toBeGreaterThanOrEqual(1);
+      for (const bn of p.benches) expect(plan.props.solids.some((b) => Math.abs(b.cx - bn.x) < 1e-6 && Math.abs(b.cz - bn.z) < 1e-6), `${seed}: a bench's box`).toBe(true);
       // No building or table stands on the path.
       for (const b of plan.buildings) {
         const fp = orient(orientedRect(b.centre, b.halfAlong, b.halfAcross, bearingU(b.bearing), bearingV(b.bearing)));

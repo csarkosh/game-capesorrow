@@ -27,9 +27,9 @@ export function planProps(plan: BasePlan): PlanProps {
   planPoles(ctx, out);
   planYardProps(ctx, out);
   planStreet(ctx, out);
-  // The beach park (its tables and benches before the vehicles, which keep clear of them).
-  const parks = planPark(ctx, out);
   planVehicles(ctx, out);
+  // The beach park last, so that no id or place of anything above it moves (its tables and benches keep clear of what stands).
+  const parks = planPark(ctx, out);
   const props: PlanProps = { vehicles: out.vehicles, parks, trailers: out.trailers, poles: out.poles, drops: out.drops, fences: out.fences, bins: out.bins, mailboxes: out.mailboxes, gear: out.gear, furniture: out.furniture, litter: out.litter, solids: out.solids };
   return dedupe(ctx, props);
 }
