@@ -67,7 +67,7 @@ import { fitsInRoom, roomOf, type Inside } from "../../sim/inside/rooms.js";
 import { WALKER_KEY, createPeopleParts, type PeopleParts, type PlacedPerson } from "./peopleParts.js";
 import { newDazzle, shieldOf, stepDazzle, type DazzleSet } from "./peopleDazzle.js";
 import { coverOf, hornHolds, newHorn, stepHorn } from "./peopleHorn.js";
-import { createAhead, createArmLoad } from "../hand/armLoad.js";
+import { createAhead, createArmLoad, whenJoined } from "../hand/armLoad.js";
 import { TORCH_ANGLE, createWarmUp, lightTorch, newTorchState } from "../hand/handLight.js";
 import { ACT_SPECS, DIVE, RUN, SHOVE_LANDS } from "./dive.js";
 import { newReact, nudgeOf, pairUp, stepReact, venueOfReason, venueOfTrade, type Nudge, type ReactPlayer, type Seen } from "./peopleReact.js";
@@ -276,6 +276,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   // that once the world has stood a while (`../hand/armLoad.ts`); a file that does not load is said so once and its arm is not drawn. Then the materials that read the torch's beam
   // (`FLASH_CODE`: the rooms'); the frame's dt and camera axes.
   let handHost: HandHost | null = null;
+  // Whether the cars and the people have joined the scene, each of which builds the scene's pipelines again: no arm joins before (`whenJoined`).
+  let bodiesJoined = false;
   const armFailed = (what: string) => (error: unknown): void => {
     if (!armLoads.signal.aborted) console.warn(`${what} could not be loaded and is not drawn:`, error);
   };
@@ -566,7 +568,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       // a depth shift toward the eye, as the people are. The torch's beam is read by the rooms' own-lit surfaces (`FLASH_CODE`), whose materials the hand tells when it changes.
       handHost = {
         engine, scene, tier: host.tier, air, ahead, lamps: armLamps, signal: armLoads.signal, uploads: host.uploads, ready: () => ready,
-        dressed: (m) => armMaterials.push(m),
+        dressed: (m) => armMaterials.push(m), othersJoined: () => bodiesJoined,
         dirty: () => {
           for (const m of flashReaders) markMaterialUboDirty(m);
         },
@@ -843,6 +845,9 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         vehicles?.begin();
         car?.begin();
         people?.begin();
+        void whenJoined([vehicles?.settled, people?.settled], (ms) => new Promise((resolve) => setTimeout(resolve, ms))).then(() => {
+          bodiesJoined = true;
+        });
       }
 
       building = true;

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { AHEAD_AFTER, createAhead, createArmLoad } from "../../src/game/hand/armLoad.js";
+import { AHEAD_AFTER, JOIN_QUIET_MS, JOIN_WAIT_MS, createAhead, createArmLoad, whenJoined } from "../../src/game/hand/armLoad.js";
 import { WARM_LEVEL, WARM_OFF, createWarmUp, warmAt } from "../../src/game/hand/handLight.js";
 
 const tick = async (): Promise<void> => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
@@ -54,6 +54,36 @@ describe("when an arm is loaded", () => {
     await tick();
     ahead.step(1, true, arms);
     expect(loads[1]).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the bodies an arm waits for", () => {
+  it("are waited for, then a quiet moment, and not for ever", async () => {
+    const timers: { ms: number; go: () => void }[] = [];
+    const after = (ms: number): Promise<void> => new Promise((go) => timers.push({ ms, go }));
+    let land = (): void => undefined;
+    let done = false;
+    void whenJoined([undefined, new Promise<void>((r) => { land = r; })], after).then(() => { done = true; });
+    await tick();
+    expect(timers.map((t) => t.ms)).toEqual([JOIN_WAIT_MS]);
+    land();
+    await tick();
+    await tick();
+    expect(timers.map((t) => t.ms)).toEqual([JOIN_WAIT_MS, JOIN_QUIET_MS]);
+    expect(done).toBe(false);
+    timers[1]?.go();
+    await tick();
+    expect(done).toBe(true);
+    // Bodies that never land: the wait ends by itself.
+    timers.length = 0;
+    let late = false;
+    void whenJoined([new Promise<void>(() => undefined)], after).then(() => { late = true; });
+    timers[0]?.go();
+    await tick();
+    await tick();
+    timers[1]?.go();
+    await tick();
+    expect(late).toBe(true);
   });
 });
 

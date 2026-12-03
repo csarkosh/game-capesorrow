@@ -70,6 +70,8 @@ export type ArmHost = {
   /** The lamps' uniforms the arms' materials read (`townParts.ts` writes them each frame the lamps change). */
   readonly lamps: PeopleLamps;
   readonly uploads: { count(kind: string, bytes: number, ...rest: number[]): void; made(): void; dropped(): void };
+  /** Whether the cars and the people have joined the scene (`whenJoined`); absent, nothing is waited for. */
+  readonly othersJoined?: () => boolean;
   /** Called with each material made, so that a change of the lamps can mark it dirty. */
   readonly dressed?: (material: PbrMaterialProps) => void;
 };
@@ -120,6 +122,7 @@ export async function loadArm(host: ArmHost, root: string, signal: AbortSignal):
     host.uploads.made();
     made.push({ name: role, mesh, triangles: part.indices.length / 3, vertices: part.positions.length / 3, bytes });
   };
+  while (!signal.aborted && host.othersJoined?.() === false) await nextFrame();
   await joinParts(host.scene, parts.length, (i) => join(parts[i] as (typeof parts)[number]), { frame: nextFrame, pipelines: whenPbrPipelinesIdle }, () => signal.aborted);
   if (signal.aborted) {
     disposeArm(host, made);
