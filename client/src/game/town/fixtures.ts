@@ -50,7 +50,7 @@ const WHITE: Rgb = [0.88, 0.94, 1];
 /** A wall lamp's reach and strength: a porch light's is 5 m and 0.5; a work lamp is brighter and throws further. */
 export const WALL_LAMP = { range: 8, strength: 0.8 };
 export const WALK_LAMP = { range: 6.5, strength: 0.7 };
-export const CANOPY_LAMP = { range: 11, strength: 1.3 };
+export const CANOPY_LAMP = { range: 13, strength: 0.95 };
 
 const kindOf = (id: number): Rgb => (hash01(id, 880) < 0.3 ? WHITE : SODIUM);
 /** The codes of the Coast Guard's station's two lights that burn all night: the cupola's lamp (0) and the watch room's window (1). */

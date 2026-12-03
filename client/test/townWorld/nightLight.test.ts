@@ -17,6 +17,7 @@ import { BOARD_COLOUR, BOARD_FALL, BULB_CORE_COLOUR, BULB_HALO_COLOUR, HOURS_COD
 import { fromHalf, toHalf } from "../../src/game/town/surfacePack.js";
 import { lampSites } from "../../src/game/town/props/lamps.js";
 import { fixturesOf } from "../../src/game/town/fixtures.js";
+import { HALOED } from "../../src/game/town/fixtureGeometry.js";
 import { PAST_CURB, WASH_FROM, WASH_RISE, flankPoolSites, poolSites } from "../../src/game/town/poolLight.js";
 import { inDowntown, isHome, upperCodes, upperLit, windowLight } from "../../src/game/town/windowNight.js";
 import { festoonsFor } from "../../src/game/town/festoonGeometry.js";
@@ -466,7 +467,10 @@ describe("the second pass: what reads as lit", () => {
     expect(BULB_HALO_COLOUR[0] / BULB_HALO_COLOUR[2]).toBeGreaterThan(3);
     const f = festoonsFor(ground);
     const bulbs = glassVerts().filter((v) => v.seed === BULB_SEED);
-    expect(bulbs.length).toBe(f.bulbs.length * 8);
+    // (Restated at G9c: the strip's wall lamps have a halo of the same kind, 8 vertices each: the festoons' and the halos' together.)
+    const halos = plan.buildings.reduce((n, b) => n + (HALOED.includes(b.kind) ? fixturesOf(ground, b).filter((x) => x.kind !== "window" && x.kind !== "canopy" && x.kind !== "cupola" && x.kind !== "post" && x.code < SIGN_NIGHT_BASE).length : 0), 0);
+    expect(halos).toBeGreaterThan(10);
+    expect(bulbs.length).toBe((f.bulbs.length + halos) * 8);
     for (let i = 0; i < bulbs.length; i += 8) {
       const q = bulbs.slice(i, i + 8);
       for (const v of q) {
@@ -476,7 +480,7 @@ describe("the second pass: what reads as lit", () => {
       }
     }
     // The first pass hung a box of 24 corners on each bulb.
-    expect(bulbs.length).toBeLessThan(f.bulbs.length * 24);
+    expect(bulbs.length).toBeLessThan((f.bulbs.length + halos) * 24);
   });
 
   it("lights most of the flats' windows warm, a minority cool, and a television's blue now and then, amber in the dark", () => {

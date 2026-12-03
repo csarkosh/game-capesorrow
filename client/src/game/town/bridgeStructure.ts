@@ -389,6 +389,28 @@ export function lampStands(b: Bridge): readonly LampStand[] {
   return out;
 }
 
+/**
+ * The standards that fill the gap the posts leave across the bascule (`lampStands` has none between the last of the south run and the first of the north: 65 m, with the south arch's last 21 m dark): one each side 6.5 m before the south pier, two each side on the
+ * leaves (14 m in from each pier) and the north's first at the pier already stands, so that no stretch of the deck is over 21 m from a lamp and the pools of the lamps (9.6 m each) and their fall-off meet along the centre line. A stand off the concrete (on a leaf) is a pole from the deck itself.
+ */
+export function fillStands(b: Bridge): readonly LampStand[] {
+  const bs = bascule(b);
+  if (bs === null) return [];
+  const hit = FILLS.get(b);
+  if (hit !== undefined) return hit;
+  const out: LampStand[] = [];
+  let index = lampStands(b).length;
+  for (const z of [bs.lo - 6.5, bs.lo + 14, bs.hi - 14]) for (const side of [-1, 1] as const) out.push({ z, side, index: index++, mount: mountAt(b, z) });
+  FILLS.set(b, out);
+  return out;
+}
+const FILLS = new WeakMap<Bridge, readonly LampStand[]>();
+/** Whether a standard stands on the bascule's leaf (a pole from the deck) and not on the parapet's coping. */
+export function onLeaf(b: Bridge, s: LampStand): boolean {
+  const bs = bascule(b);
+  return bs !== null && s.z > bs.lo + 1e-6 && s.z < bs.hi - 1e-6;
+}
+
 /** Where a lamp standard's lens is, in the world: the head's underside at the arm's end, over the sidewalk's inner edge. */
 export function lensOf(b: Bridge, s: LampStand): { x: number; y: number; z: number } {
   const o = s.side * (BRIDGE_PARAPET + 0.2 - STRUCT.ARM_REACH - STRUCT.HEAD_LENGTH / 2 + 0.2);
@@ -514,11 +536,12 @@ export function* parapets(env: StructEnv): Slices<void> {
 export function* lampStandards(env: StructEnv): Slices<void> {
   const { b, solid: m, lod } = env;
   const R = STRUCT.POLE_RADIUS;
-  for (const s of lampStands(b)) {
+  for (const s of [...lampStands(b), ...fillStands(b)]) {
     const x = b.centreX(s.z);
     const o = s.side * (BRIDGE_PARAPET + 0.2);
     const y0 = b.gradeAt(s.z);
-    const baseTop = STRUCT.PILASTER_HEIGHT + 0.1;
+    // (A standard of `lampStands` stands on a post's pilaster; one that fills the bascule's gap on the coping, or on the leaf itself.)
+    const baseTop = s.index < lampStands(b).length ? STRUCT.PILASTER_HEIGHT + 0.1 : onLeaf(b, s) ? 0.05 : STRUCT.COPING;
     const o1 = o - s.side * STRUCT.ARM_REACH;
     const arm1: Vec3 = [x + o1, y0 + STRUCT.POLE_HEIGHT + 0.42, s.z];
     const arch = s.mount === "pole" ? null : (archAt(b, s.z) as NonNullable<ReturnType<typeof archAt>>);

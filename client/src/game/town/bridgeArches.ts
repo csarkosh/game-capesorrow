@@ -7,7 +7,7 @@
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { BRIDGE_PARAPET } from "../../sim/town/bridgeDeck.js";
 import { ARCH, RIB_IN, RIB_OUT, archesOf, ribBounds, type Arch } from "./archRule.js";
-import { CONCRETE, CONCRETE_UNDER, STRUCT, at, column, lampStands, postDetail, type StructEnv } from "./bridgeStructure.js";
+import { CONCRETE, CONCRETE_UNDER, STRUCT, at, column, fillStands, lampStands, postDetail, type StructEnv } from "./bridgeStructure.js";
 import { withMat } from "./materials.js";
 import { scaled, type MeshBuilder, type Rgb } from "./meshBuilder.js";
 import type { Bridge } from "../../sim/town/bridgeDeck.js";
@@ -92,7 +92,7 @@ function portal(m: MeshBuilder, b: Bridge, z: number, axis: number): void {
  */
 export const LAMP_CLEAR = 0.9;
 export function strutZs(b: Bridge, a: Arch): readonly number[] {
-  const lamps = lampStands(b).map((s) => s.z);
+  const lamps = [...lampStands(b), ...fillStands(b)].map((s) => s.z);
   const last = a.struts.length - 1;
   return a.struts.map((z, k) => {
     if (k !== 0 && k !== last) return z;

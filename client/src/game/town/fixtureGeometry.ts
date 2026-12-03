@@ -9,8 +9,10 @@ import { standOff } from "./faceLedger.js";
 import { fixturesOf, type Fixture } from "./fixtures.js";
 import { withMat } from "./materials.js";
 import type { Rgb, Vec3 } from "./meshBuilder.js";
+import { BULB_SEED, SIGN_NIGHT_BASE } from "./hours.js";
 import { LENS_GLOW } from "./props/lamps.js";
 
+export const HALOED: readonly string[] = ["garage", "big-box store", "warehouse", "motel", "restaurant", "gas station"];
 const HOUSING: Rgb = [0.14, 0.15, 0.16];
 const HOUSING_TOP: Rgb = [0.2, 0.21, 0.22];
 /** The canopy panel's glow (a diffuser: it reads lit by day as pale plastic). */
@@ -30,7 +32,7 @@ export function fixtureParts(i: PartsIn): void {
       case "cupola": cupolaLamp(i, fx); break;
       case "window": litWindow(i, w, fx, floor); break;
       case "canopy": canopyPanel(i, w, fx, floor); break;
-      default: wallLamp(i, w, fx, floor); break;
+      default: wallLamp(i, w, fx, floor); halo(i, w, fx, floor); break;
     }
   }
 }
@@ -100,4 +102,22 @@ function cupolaLamp(i: PartsIn, fx: Fixture): void {
     out.withHours(fx.code, () => out.withGlow(LENS_GLOW, () => out.cylinder(at.x, at.z, at.y - 0.22, 0.17, 0.34, 8, fx.colour, fx.colour)));
     out.cylinder(at.x, at.z, at.y + 0.12, 0.22, 0.08, 8, HOUSING, HOUSING, 0.04);
   });
+}
+
+/**
+ * A lamp seen from far off is a point with a halo: the lens alone is 30 cm, a pixel or two at 150 m. Each lamp of a wall has a bulb in the glass layer as the festoons' have (`festoonGeometry.ts`: two squares back to back that the vertex stage unfolds to face the eye, a halo a few pixels
+ * wide at any distance), by the lamp's own night code. Not for a lens that follows a unit's hours in the sign band of codes (the canopy's panels), which the bulb's decode does not read.
+ */
+function halo(i: PartsIn, w: WallRef, fx: Fixture, floor: number): void {
+  // (Only the strip's: its buildings have panes, so the cell has a glass layer already; a halo in a cell with none would be a mesh more.)
+  if (fx.code >= SIGN_NIGHT_BASE || !HALOED.includes(i.b.kind)) return;
+  const hang = fx.out > 0.5;
+  const p = wat(w, fx.s, floor + fx.y - 0.06, hang ? fx.out : fx.out / 2 + 0.05);
+  const q = 0.01;
+  const look = { clear: 0.5, seed: BULB_SEED, tilt: [fx.code, 0] } as const;
+  const c = (dx: number, dz: number): Vec3 => [p[0] + dx, p[1], p[2] + dz];
+  const corners = [c(-q, -q), c(q, -q), c(q, q), c(-q, q)];
+  const uv: [number, number][] = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  i.glass.sheet(corners, uv, [0, 1, 2, 0, 2, 3], [0, 1, 0], [0, 0, 0], look);
+  i.glass.sheet(corners, uv, [0, 1, 2, 0, 2, 3], [0, -1, 0], [0, 0, 0], look);
 }

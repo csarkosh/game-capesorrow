@@ -7,7 +7,7 @@ import { worldSpans, type Bridge } from "../../sim/town/bridgeDeck.js";
 import { hueOf } from "../../sim/town/port/estuary/jetties.js";
 import { LAMP_REACH, type Lamp } from "./lampLight.js";
 import { LAMP_COLOUR } from "./props/lamps.js";
-import { STRUCT, channelCode, channelLens, lampStands, lensOf, pylonCode, pylonLens, standCode } from "./bridgeStructure.js";
+import { STRUCT, channelCode, channelLens, fillStands, lampStands, lensOf, pylonCode, pylonLens, standCode } from "./bridgeStructure.js";
 import { pylonBoxes } from "../../sim/town/bridgeDeck.js";
 import { frameAt } from "./railGeometry.js";
 import { railWorld } from "./railWorld.js";
@@ -28,7 +28,7 @@ export function bridgeLamps(seed: number): readonly Lamp[] {
   if (made === undefined) {
     const list: Lamp[] = [];
     for (const b of worldSpans(seed)) {
-      for (const s of lampStands(b)) {
+      for (const s of [...lampStands(b), ...fillStands(b)]) {
         const at = lensOf(b, s);
         list.push({ x: at.x, y: at.y, z: at.z, r: LAMP_COLOUR.sodium[0], g: LAMP_COLOUR.sodium[1], b: LAMP_COLOUR.sodium[2], range: SODIUM.range, strength: SODIUM.strength, code: standCode(s), kind: "street" });
       }
