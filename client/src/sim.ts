@@ -64,13 +64,18 @@ function footMove(world: WalkWorld, p: Walker, cmd: InputCommand): boolean {
   const bent = p.ride.phase === FOOT ? drunkCmd(drinksNow(p.needs, world.state.tick), world.state.tick, cmd) : cmd;
   if (insideMove(world, p, bent)) return true;
   if (bent === cmd || p.inside.phase !== OUTSIDE) return false;
-  const after = stepMovement({ pos: p.pos, vel: p.vel, grounded: p.grounded }, bent, TICK_DT, world.boxes, PLAYER_HALF, waterLevelAt(world, p.pos.x, p.pos.z), world.ground, true);
+  streetStep(world, p, bent);
+  return true;
+}
+
+/** The engine's walking step for one command, as `tick.ts`'s `movePlayer` makes it (the parity test holds the two to the same bits). */
+export function streetStep(world: WalkWorld, p: Walker, cmd: InputCommand): void {
+  const after = stepMovement({ pos: p.pos, vel: p.vel, grounded: p.grounded }, cmd, TICK_DT, world.boxes, PLAYER_HALF, waterLevelAt(world, p.pos.x, p.pos.z), world.ground, WALK_RULES.floatsInWater === true);
   WALK_RULES.constrain?.(world, after.pos, after.vel);
   containInLakes(world, after.pos, after.vel, PLAYER_HALF);
   p.pos = after.pos;
   p.vel = after.vel;
   p.grounded = after.grounded;
-  return true;
 }
 
 export const WALK_RULES: Rules<WalkWorld, Walker> = {

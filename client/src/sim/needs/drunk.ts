@@ -26,5 +26,8 @@ export function drunkCmd<C extends { moveX: number; moveZ: number }>(drinks: num
   if (drinks >= STUMBLE_AT && tick % STUMBLE_EVERY < STUMBLE_TICKS) return { ...cmd, moveX: cmd.moveX * STUMBLE_MOVE, moveZ: cmd.moveZ * STUMBLE_MOVE };
   const len = Math.sqrt(cmd.moveX * cmd.moveX + cmd.moveZ * cmd.moveZ);
   const amp = drinks >= STUMBLE_AT ? DRIFT_WIDE : DRIFT;
-  return { ...cmd, moveX: cmd.moveX + amp * triangle(tick) * len };
+  // Drift added, then scaled back to the length pressed: a drunk walker is never faster than a sober one.
+  const x = cmd.moveX + amp * triangle(tick) * len;
+  const k = len / Math.sqrt(x * x + cmd.moveZ * cmd.moveZ);
+  return { ...cmd, moveX: x * k, moveZ: cmd.moveZ * k };
 }
