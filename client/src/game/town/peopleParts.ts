@@ -29,6 +29,7 @@
  */
 import { markMaterialUboDirty, markThinInstancePluginData, type EngineContext, type MaterialPlugin, type PbrMaterialProps, type SceneContext } from "@babylonjs/lite";
 import { modelUrl } from "@csarkosh/engine/game/assetUrls";
+import { createBakeTurns } from "@csarkosh/engine/game/bakeTurns";
 import { DRAW_ORDER, createDrawOrders } from "@csarkosh/engine/game/lite/drawOrder";
 import { loadSkinnedModel, type PartBodies, type SkinClock, type SkinnedModel, type SkinnedPart } from "@csarkosh/engine/game/lite/skinnedModels";
 import type { FrameUploads } from "@csarkosh/engine/game/lite/frameUploads";
@@ -58,6 +59,8 @@ export const OUTDOOR_REACH_LOW = 60;
 /** A person outside is shown or hidden only farther than this from the eye, or out of the view (half the width of it, radians, which is wider than any view the game has). */
 export const NO_POP_DISTANCE = 35;
 export const OUT_OF_VIEW = (80 * Math.PI) / 180;
+/** How much of a frame the people's clip tables are baked in, all six models together (ms): they stand some frames after their files are read, and none is a block of the page. */
+export const PEOPLE_BAKE_MS = 4;
 /** How often the set drawn is worked out again, seconds. */
 export const PEOPLE_STEP = 0.25;
 /** Seconds of a model file's clip to a second of the movement it holds: the files' clips are stored two and a half times too fast. */
@@ -330,6 +333,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
   /** A sitter's body is on the floor under the middle of the seat, raised by the seat's height less the one the clip was made for. */
   const seatLift = (person: Body, sitting: boolean): number => (person.seat === null || !sitting ? 0 : person.seat.top - (person.seat.family === "stool" ? STOOL_CLIP_SEAT : CHAIR_CLIP_SEAT));
   const loads = new AbortController();
+  const bakeTurns = createBakeTurns(PEOPLE_BAKE_MS);
   const missing = new Set<string>();
   const orders = createDrawOrders(DRAW_ORDER.bodies);
   const reach = host.low ? PEOPLE_REACH_LOW : PEOPLE_REACH;
@@ -369,6 +373,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
         capacity: batch.people.length + walk.cap,
         clipLayout: "rigid",
         clipBake,
+        bakeTurns,
         clock: host.clock,
         signal: loads.signal,
         // The material keeps the file's own textures and wears the town's air; indoors, so darker than the sky would light it.
