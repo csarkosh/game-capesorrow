@@ -2,7 +2,9 @@
 """Cut a recording of the drive-in's lines into one mp3 per sentence, and write their manifest.
 
     python3 -I tools/audio/cutLines.py --recording <file> --times <json> --out client/assets/audio
-    python3 -I tools/audio/cutLines.py --check [--out client/assets/audio]
+    python3 -I tools/audio/cutLines.py --files <a.mp3> <b.mp3> ... --prefix coldline --out client/assets/audio
+    python3 -I tools/audio/cutLines.py --check [--prefix coldline] [--out client/assets/audio]
+    python3 -I tools/audio/cutLines.py --gaps <file>
 
 The times file is a list of {"sentence": str, "start": s, "end": s, "paragraph_ends": bool}, in order, in seconds of
 the recording. Each cut falls at the quietest 20 ms between two sentences (before the first and after the last, in the
@@ -12,6 +14,16 @@ mp3 frames from its first byte to its last (the repository allows no audio metad
 [{"file", "seconds", "lead", "tail", "sha256", "paragraphEnds"}, ...]: `seconds` is the file's real decoded length; `lead` and
 `tail` are the quiet inside it before the first word and after the last (the times file's start and end against the cuts). `--check` says whether
 the files on disk are the manifest's. Needs ffmpeg.
+
+`--prefix` names the set (default drivein): its files are <prefix>.NN.mp3 and its manifest <prefix>.lines.json, and the other set's
+files in the folder are left alone. Every entry also carries a stable `id` (detective.NN for drivein, her.NN for coldline).
+
+`--files` takes ready-made files, one a line and in order, in place of a recording and times: each is re-encoded as it stands (mono,
+44.1 kHz, 128 kbit/s, no tags, 5 ms fade at each end), and its `lead` and `tail` are measured as the quiet before its first sound
+and after its last (a 10 ms window louder than 2% of the file's peak is sound).
+
+`--gaps` prints, as JSON, the quiet gaps of one file (0.15 s or longer, below that same 2% of the peak), each with `from`, `to`,
+`quietest` (the quietest 20 ms inside it, by the same finder the cuts use) and `onset` (where the clear sound after it begins: 8% of the peak).
 """
 import argparse
 import hashlib
@@ -26,7 +38,20 @@ RATE = 44100
 WINDOW_S = 0.020
 FADE_S = 0.005
 BITRATE = "128k"
-MANIFEST = "drivein.lines.json"
+DEFAULT_PREFIX = "drivein"
+ID_PREFIXES = {"drivein": "detective", "coldline": "her"}
+SOUND_WINDOW_S = 0.010
+SOUND_REL = 0.02
+ONSET_REL = 0.08
+GAP_MIN_S = 0.15
+
+
+def manifest_name(prefix):
+    return "%s.lines.json" % prefix
+
+
+def id_prefix(prefix):
+    return ID_PREFIXES.get(prefix, prefix)
 
 
 def fail(message):
@@ -108,14 +133,14 @@ def cut(args):
 
     os.makedirs(args.out, exist_ok=True)
     for name in os.listdir(args.out):
-        if name.startswith("drivein.") and (name.endswith(".mp3") or name == MANIFEST):
+        if name.startswith(args.prefix + ".") and (name.endswith(".mp3") or name == manifest_name(args.prefix)):
             os.remove(os.path.join(args.out, name))
     manifest = []
     for i in range(n):
         a, b = cuts[i] / RATE, cuts[i + 1] / RATE
         length = b - a
         fade_out_at = max(0.0, length - FADE_S)
-        name = "drivein.%02d.mp3" % (i + 1)
+        name = "%s.%02d.mp3" % (args.prefix, i + 1)
         path = os.path.join(args.out, name)
         cmd = [
             # -ss and -t before -i: the fades are timed from the cut, not from the recording's start.
@@ -130,6 +155,7 @@ def cut(args):
             fail("ffmpeg failed on sentence %d: %s" % (i + 1, result.stderr.decode(errors="replace")))
         manifest.append({
             "file": name,
+            "id": "%s.%02d" % (id_prefix(args.prefix), i + 1),
             "seconds": round(decoded_seconds(path), 4),
             # the quiet inside the file before the first word and after the last, from the times file against the cuts
             "lead": round(max(0.0, times[i]["start"] - a), 4),
@@ -137,22 +163,117 @@ def cut(args):
             "sha256": sha256_of(path),
             "paragraphEnds": bool(times[i]["paragraph_ends"]),
         })
-    with open(os.path.join(args.out, MANIFEST), "w", encoding="utf-8") as f:
+    write_manifest(args, manifest)
+    print("wrote %d files and %s in %s" % (n, manifest_name(args.prefix), args.out))
+
+
+def write_manifest(args, manifest):
+    with open(os.path.join(args.out, manifest_name(args.prefix)), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
         f.write("\n")
-    print("wrote %d files and %s in %s" % (n, MANIFEST, args.out))
+
+
+def sound_runs(samples):
+    """The file's 10 ms RMS, its peak, and the threshold under which a window is quiet."""
+    window = int(round(SOUND_WINDOW_S * RATE))
+    rms = [
+        (sum(s * s for s in samples[i:i + window]) / window) ** 0.5
+        for i in range(0, len(samples) - window + 1, window)
+    ]
+    peak = max((abs(s) for s in samples), default=0)
+    return rms, peak
+
+
+def measure_ends(samples):
+    """(lead, tail) in seconds: the quiet before the first sound and after the last."""
+    rms, peak = sound_runs(samples)
+    loud = [i for i, v in enumerate(rms) if v > peak * SOUND_REL]
+    if not loud:
+        return len(samples) / RATE, 0.0
+    total = len(samples) / RATE
+    return loud[0] * SOUND_WINDOW_S, max(0.0, total - (loud[-1] + 1) * SOUND_WINDOW_S)
+
+
+def cut_files(args):
+    if args.recording or args.times:
+        fail("--files takes ready-made files: not with --recording or --times")
+    for path in args.files:
+        if not os.path.isfile(path):
+            fail("%s is not a file" % path)
+    os.makedirs(args.out, exist_ok=True)
+    for name in os.listdir(args.out):
+        if name.startswith(args.prefix + ".") and (name.endswith(".mp3") or name == manifest_name(args.prefix)):
+            os.remove(os.path.join(args.out, name))
+    manifest = []
+    for i, source in enumerate(args.files):
+        samples = decode(source)
+        length = len(samples) / RATE
+        name = "%s.%02d.mp3" % (args.prefix, i + 1)
+        path = os.path.join(args.out, name)
+        cmd = [
+            "ffmpeg", "-v", "error", "-y", "-i", source,
+            "-af", "afade=t=in:d=%.4f,afade=t=out:st=%.6f:d=%.4f" % (FADE_S, max(0.0, length - FADE_S), FADE_S),
+            "-ac", "1", "-ar", str(RATE), "-c:a", "libmp3lame", "-b:a", BITRATE,
+            "-map_metadata", "-1", "-id3v2_version", "0", "-write_id3v1", "0", path,
+        ]
+        result = subprocess.run(cmd, capture_output=True)
+        if result.returncode != 0:
+            fail("ffmpeg failed on %s: %s" % (source, result.stderr.decode(errors="replace")))
+        lead, tail = measure_ends(samples)
+        manifest.append({
+            "file": name,
+            "id": "%s.%02d" % (id_prefix(args.prefix), i + 1),
+            "seconds": round(decoded_seconds(path), 4),
+            "lead": round(lead, 4),
+            "tail": round(tail, 4),
+            "sha256": sha256_of(path),
+            "paragraphEnds": False,
+        })
+    write_manifest(args, manifest)
+    print("wrote %d files and %s in %s" % (len(manifest), manifest_name(args.prefix), args.out))
+
+
+def gaps(args):
+    samples = decode(args.gaps)
+    rms, peak = sound_runs(samples)
+    energy = [0] + list(accumulate(s * s for s in samples))
+    quiet, clear = peak * SOUND_REL, peak * ONSET_REL
+    rows, i = [], 0
+    while i < len(rms):
+        if rms[i] > quiet:
+            i += 1
+            continue
+        j = i
+        while j < len(rms) and rms[j] <= quiet:
+            j += 1
+        a, b = i * SOUND_WINDOW_S, j * SOUND_WINDOW_S
+        if b - a >= GAP_MIN_S and i > 0 and j < len(rms):
+            k = j
+            while k < len(rms) and rms[k] <= clear:
+                k += 1
+            rows.append({
+                "from": round(a, 3), "to": round(b, 3),
+                "quietest": round(quietest_cut(energy, a, b, len(samples)) / RATE, 3),
+                "onset": round(k * SOUND_WINDOW_S, 3),
+            })
+        i = j
+    print(json.dumps(rows, indent=1))
 
 
 def check(args):
-    manifest_path = os.path.join(args.out, MANIFEST)
+    manifest_path = os.path.join(args.out, manifest_name(args.prefix))
     if not os.path.exists(manifest_path):
         print("no manifest: %s does not exist" % manifest_path)
         return 1
     with open(manifest_path, encoding="utf-8") as f:
         manifest = json.load(f)
     problems = []
-    for m in manifest:
+    for i, m in enumerate(manifest):
         path = os.path.join(args.out, m["file"])
+        want_id = "%s.%02d" % (id_prefix(args.prefix), i + 1)
+        if m.get("id") != want_id:
+            problems.append("%s has id %r, not %s" % (m["file"], m.get("id"), want_id))
+            continue
         if not os.path.exists(path):
             problems.append("%s is missing" % m["file"])
             continue
@@ -168,12 +289,12 @@ def check(args):
             problems.append("%s is not %s s long" % (m["file"], m["seconds"]))
     named = {m["file"] for m in manifest}
     for name in sorted(os.listdir(args.out)):
-        if name.startswith("drivein.") and name.endswith(".mp3") and name not in named:
+        if name.startswith(args.prefix + ".") and name.endswith(".mp3") and name not in named:
             problems.append("%s is not in the manifest" % name)
     if problems:
         print("\n".join(problems))
         return 1
-    print("ok: %d files match %s" % (len(manifest), MANIFEST))
+    print("ok: %d files match %s" % (len(manifest), manifest_name(args.prefix)))
     return 0
 
 
@@ -182,12 +303,21 @@ def main():
     p.add_argument("--recording")
     p.add_argument("--times")
     p.add_argument("--out", default="client/assets/audio")
+    p.add_argument("--prefix", default=DEFAULT_PREFIX)
+    p.add_argument("--files", nargs="+")
+    p.add_argument("--gaps")
     p.add_argument("--check", action="store_true")
     args = p.parse_args()
+    if args.gaps:
+        gaps(args)
+        return
     if args.check:
         sys.exit(check(args))
+    if args.files:
+        cut_files(args)
+        return
     if not args.recording or not args.times:
-        fail("--recording and --times are required (or --check)")
+        fail("--recording and --times are required (or --files, or --check)")
     cut(args)
 
 

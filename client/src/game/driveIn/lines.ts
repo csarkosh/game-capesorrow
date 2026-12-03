@@ -23,8 +23,8 @@ export const REPLAY_BUDGET_S = 8;
  */
 export type Line = { readonly file: string; readonly words: string; readonly at: number; readonly seconds: number; readonly lead: number; readonly tail: number };
 
-/** One entry of `drivein.lines.json`, written by `tools/audio/cutLines.py`. */
-export type ManifestEntry = { readonly file: string; readonly seconds: number; readonly lead: number; readonly tail: number; readonly sha256: string; readonly paragraphEnds: boolean };
+/** One entry of a lines manifest (`drivein.lines.json`: ids `detective.NN`; `coldline.lines.json`: `her.NN`), written by `tools/audio/cutLines.py`. */
+export type ManifestEntry = { readonly file: string; readonly id: string; readonly seconds: number; readonly lead: number; readonly tail: number; readonly sha256: string; readonly paragraphEnds: boolean };
 
 /** What is wrong with a manifest for these sentences, or null: the count, and every entry's `seconds` (above 0) and `lead` and `tail` (not below 0), all finite. */
 export function manifestProblem(manifest: readonly ManifestEntry[], words: readonly string[]): string | null {

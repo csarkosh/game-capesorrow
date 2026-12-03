@@ -1,6 +1,7 @@
 [
   {
     "file": "drivein.01.mp3",
+    "id": "detective.01",
     "seconds": 1.9759,
     "lead": 0.0,
     "tail": 0.0559,
@@ -9,6 +10,7 @@
   },
   {
     "file": "drivein.02.mp3",
+    "id": "detective.02",
     "seconds": 3.987,
     "lead": 0.0111,
     "tail": 0.0429,
@@ -17,6 +19,7 @@
   },
   {
     "file": "drivein.03.mp3",
+    "id": "detective.03",
     "seconds": 4.1669,
     "lead": 0.0101,
     "tail": 0.0898,
@@ -25,6 +28,7 @@
   },
   {
     "file": "drivein.04.mp3",
+    "id": "detective.04",
     "seconds": 3.46,
     "lead": 0.0102,
     "tail": 0.0689,
@@ -33,6 +37,7 @@
   },
   {
     "file": "drivein.05.mp3",
+    "id": "detective.05",
     "seconds": 5.6266,
     "lead": 0.0101,
     "tail": 0.2564,
@@ -41,6 +46,7 @@
   },
   {
     "file": "drivein.06.mp3",
+    "id": "detective.06",
     "seconds": 3.5035,
     "lead": 0.0436,
     "tail": 0.0399,
@@ -49,6 +55,7 @@
   },
   {
     "file": "drivein.07.mp3",
+    "id": "detective.07",
     "seconds": 3.0218,
     "lead": 0.0101,
     "tail": 0.1417,
@@ -57,6 +64,7 @@
   },
   {
     "file": "drivein.08.mp3",
+    "id": "detective.08",
     "seconds": 1.6882,
     "lead": 0.0183,
     "tail": 0.0699,
@@ -65,6 +73,7 @@
   },
   {
     "file": "drivein.09.mp3",
+    "id": "detective.09",
     "seconds": 2.1301,
     "lead": 0.0101,
     "tail": 0.0399,

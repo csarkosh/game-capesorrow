@@ -71,8 +71,9 @@ describe.skipIf(!READY)('cutLines.py', () => {
     expect(manifest).toHaveLength(SENTENCES);
     expect(readdirSync(out).sort()).toEqual(['drivein.01.mp3', 'drivein.02.mp3', 'drivein.03.mp3', 'drivein.04.mp3', 'drivein.lines.json']);
     manifest.forEach((m, i) => {
-      expect(Object.keys(m).sort()).toEqual(['file', 'lead', 'paragraphEnds', 'seconds', 'sha256', 'tail']);
+      expect(Object.keys(m).sort()).toEqual(['file', 'id', 'lead', 'paragraphEnds', 'seconds', 'sha256', 'tail']);
       expect(m.file).toBe(`drivein.0${i + 1}.mp3`);
+      expect(m.id).toBe(`detective.0${i + 1}`);
       expect(m.paragraphEnds).toBe(i === 1);
       expect(m.sha256).toBe(createHash('sha256').update(readFileSync(join(out, m.file))).digest('hex'));
     });
@@ -167,5 +168,129 @@ describe.skipIf(!READY)('cutLines.py', () => {
     expect(run(['--recording', recPath, '--times', bad, '--out', join(dir, 'x')]).status).not.toBe(0);
     writeFileSync(bad, JSON.stringify([{ sentence: 'a.', start: 1, end: 999, paragraph_ends: false }]));
     expect(run(['--recording', recPath, '--times', bad, '--out', join(dir, 'x')]).status).not.toBe(0);
+  });
+
+  it('--prefix writes <prefix>.NN.mp3 and <prefix>.lines.json with her ids, and leaves the drive in files in the folder alone', () => {
+    const shared = join(dir, 'shared');
+    mkdirSync(shared);
+    expect(run(['--recording', recPath, '--times', timesPath, '--out', shared]).status).toBe(0);
+    const before = readdirSync(shared).sort().map((n) => [n, createHash('sha256').update(readFileSync(join(shared, n))).digest('hex')]);
+    const res = run(['--recording', recPath, '--times', timesPath, '--out', shared, '--prefix', 'coldline']);
+    expect(res.status, res.stderr).toBe(0);
+    expect(readdirSync(shared).sort()).toEqual([
+      'coldline.01.mp3', 'coldline.02.mp3', 'coldline.03.mp3', 'coldline.04.mp3', 'coldline.lines.json',
+      'drivein.01.mp3', 'drivein.02.mp3', 'drivein.03.mp3', 'drivein.04.mp3', 'drivein.lines.json',
+    ]);
+    const cold = JSON.parse(readFileSync(join(shared, 'coldline.lines.json'), 'utf8'));
+    expect(cold.map((m) => [m.file, m.id])).toEqual([1, 2, 3, 4].map((n) => [`coldline.0${n}.mp3`, `her.0${n}`]));
+    const after = readdirSync(shared).sort().filter((n) => n.startsWith('drivein.')).map((n) => [n, createHash('sha256').update(readFileSync(join(shared, n))).digest('hex')]);
+    expect(after).toEqual(before);
+    expect(run(['--check', '--out', shared]).status).toBe(0);
+    expect(run(['--check', '--out', shared, '--prefix', 'coldline']).status).toBe(0);
+  });
+
+  it('--check fails on an entry with no id or the wrong one', () => {
+    const own = join(dir, 'ids');
+    mkdirSync(own);
+    expect(run(['--recording', recPath, '--times', timesPath, '--out', own]).status).toBe(0);
+    const path = join(own, 'drivein.lines.json');
+    const good = readFileSync(path, 'utf8');
+    const entries = JSON.parse(good);
+    delete entries[1].id;
+    writeFileSync(path, JSON.stringify(entries));
+    const r = run(['--check', '--out', own]);
+    expect(r.status).toBe(1);
+    expect(r.stdout + r.stderr).toMatch(/drivein\.02\.mp3.*id/);
+    writeFileSync(path, good);
+    expect(run(['--check', '--out', own]).status).toBe(0);
+  });
+});
+
+// Ready-made files, one a line: each is re-encoded as it stands, and its lead and tail are measured from its sound.
+describe.skipIf(!READY)('cutLines.py --files', () => {
+  const LEADS = [0.30, 0.05, 0.60];
+  const TAILS = [0.20, 0.45, 0.10];
+  const BODY = [1.2, 0.7, 0.4];
+  let dir, out, inputs, manifest;
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'cutlines-files-'));
+    out = join(dir, 'out');
+    inputs = LEADS.map((lead, i) => {
+      const total = Math.round((lead + BODY[i] + TAILS[i]) * RATE);
+      const x = new Float32Array(total);
+      let a = 777 + i;
+      for (let k = 0; k < total; k++) x[k] = (((a = (Math.imul(a, 1664525) + 1013904223) >>> 0) / 4294967296) - 0.5) * 0.002; // room tone
+      const from = Math.round(lead * RATE);
+      const to = Math.round((lead + BODY[i]) * RATE);
+      for (let k = from; k < to; k++) x[k] = 0.5 * Math.sin((2 * Math.PI * (330 + 90 * i) * k) / RATE);
+      const path = join(dir, `ready-${i}.wav`);
+      writeFileSync(path, encodeWav16([x], RATE, { dither: false }));
+      return path;
+    });
+    const res = run(['--files', ...inputs, '--out', out, '--prefix', 'coldline']);
+    expect(res.status, res.stderr).toBe(0);
+    manifest = JSON.parse(readFileSync(join(out, 'coldline.lines.json'), 'utf8'));
+    return () => rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('writes one mono 44.1 kHz 128 kbit/s mp3 a file, in the order given, and a manifest with her ids', () => {
+    expect(readdirSync(out).sort()).toEqual(['coldline.01.mp3', 'coldline.02.mp3', 'coldline.03.mp3', 'coldline.lines.json']);
+    manifest.forEach((m, i) => {
+      expect(Object.keys(m).sort()).toEqual(['file', 'id', 'lead', 'paragraphEnds', 'seconds', 'sha256', 'tail']);
+      expect(m.file).toBe(`coldline.0${i + 1}.mp3`);
+      expect(m.id).toBe(`her.0${i + 1}`);
+      expect(m.paragraphEnds).toBe(false);
+      expect(m.sha256).toBe(createHash('sha256').update(readFileSync(join(out, m.file))).digest('hex'));
+      const info = spawnSync('ffmpeg', ['-hide_banner', '-i', join(out, m.file)], { encoding: 'utf8' }).stderr;
+      expect(info).toMatch(/Audio: mp3.*44100 Hz, mono.*128 kb\/s/);
+    });
+  });
+
+  it("keeps each file's own length and measures the quiet before its first sound and after its last", () => {
+    manifest.forEach((m, i) => {
+      expect(Math.abs(m.seconds - (LEADS[i] + BODY[i] + TAILS[i]))).toBeLessThan(0.06);
+      expect(Math.abs(m.lead - LEADS[i])).toBeLessThan(0.02);
+      expect(Math.abs(m.tail - TAILS[i])).toBeLessThan(0.02);
+      const { samples } = decodeLength(join(out, m.file));
+      expect(Math.abs(samples / RATE - m.seconds)).toBeLessThan(0.0015);
+    });
+  });
+
+  it('carries no tag, and --check passes', () => {
+    for (const m of manifest) {
+      const bytes = readFileSync(join(out, m.file));
+      expect(bytes.subarray(0, 3).toString('latin1')).not.toBe('ID3');
+      expect(bytes.subarray(bytes.length - 128, bytes.length - 125).toString('latin1')).not.toBe('TAG');
+    }
+    const r = run(['--check', '--out', out, '--prefix', 'coldline']);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+  });
+
+  it('refuses a missing file, and --files with --recording', () => {
+    expect(run(['--files', join(dir, 'nope.wav'), '--out', join(dir, 'y'), '--prefix', 'coldline']).status).not.toBe(0);
+    expect(run(['--files', inputs[0], '--recording', inputs[0], '--out', join(dir, 'y')]).status).not.toBe(0);
+  });
+});
+
+// The quiet gaps of one file, and where the sound after each begins: how a line's inner marks are found.
+describe.skipIf(!READY)('cutLines.py --gaps', () => {
+  it('lists each quiet gap of a file with the quietest point in it and the onset after it', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cutlines-gaps-'));
+    try {
+      const x = new Float32Array(Math.round(4 * RATE));
+      for (const [a, b] of [[0.2, 0.9], [1.7, 2.4], [3.2, 3.8]]) {
+        for (let k = Math.round(a * RATE); k < Math.round(b * RATE); k++) x[k] = 0.5 * Math.sin((2 * Math.PI * 300 * k) / RATE);
+      }
+      const path = join(dir, 'gaps.wav');
+      writeFileSync(path, encodeWav16([x], RATE, { dither: false }));
+      const r = run(['--gaps', path]);
+      expect(r.status, r.stderr).toBe(0);
+      const rows = JSON.parse(r.stdout);
+      expect(rows.map((g) => [Math.round(g.from * 10) / 10, Math.round(g.to * 10) / 10])).toEqual([[0.9, 1.7], [2.4, 3.2]]);
+      expect(rows.map((g) => Math.round(g.onset * 20) / 20)).toEqual([1.7, 3.2]);
+      for (const g of rows) { expect(g.quietest).toBeGreaterThan(g.from); expect(g.quietest).toBeLessThan(g.to); }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

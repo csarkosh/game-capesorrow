@@ -5,7 +5,7 @@ import { buildLines, REPLAY_BUDGET_S, type Line } from "../../src/game/driveIn/l
 
 const WORDS = ["One.", "Two.", "Three.", "Four.", "Five."];
 const LINES: readonly Line[] = buildLines(
-  WORDS.map((_, i) => ({ file: `drivein.0${i + 1}.mp3`, seconds: 3 + i * 0.25, sha256: "", paragraphEnds: i === 2, lead: 0, tail: 0 })),
+  WORDS.map((_, i) => ({ file: `drivein.0${i + 1}.mp3`, id: `detective.0${i + 1}`, seconds: 3 + i * 0.25, sha256: "", paragraphEnds: i === 2, lead: 0, tail: 0 })),
   WORDS,
 );
 

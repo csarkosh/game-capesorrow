@@ -31,6 +31,7 @@ const sentencesOf = (text: string): string[] => text.split(/\n\s*\n/).flatMap((p
 
 const FIXTURE: readonly ManifestEntry[] = DRIVE_IN_SENTENCES.map((_, i) => ({
   file: `drivein.${String(i + 1).padStart(2, "0")}.mp3`,
+  id: `detective.${String(i + 1).padStart(2, "0")}`,
   seconds: 2.41 + i * 0.37,
   sha256: "x",
   paragraphEnds: i === 4 || i === 6,
@@ -68,7 +69,7 @@ describe("the table", () => {
   });
 
   it("is exact for known quiet, and never overlaps files where their own quiet exceeds the gap", () => {
-    const m = (seconds: number, lead: number, tail: number, paragraphEnds: boolean): ManifestEntry => ({ file: "f", seconds, sha256: "", lead, tail, paragraphEnds });
+    const m = (seconds: number, lead: number, tail: number, paragraphEnds: boolean): ManifestEntry => ({ file: "f", id: "detective.00", seconds, sha256: "", lead, tail, paragraphEnds });
     const t = buildLines([m(3, 0.3, 0.4, false), m(2, 0.2, 0.1, true), m(2.5, 0.9, 0.2, false), m(2, 0.1, 0.1, false)], ["a", "b", "c", "d"]);
     expect(t[0]!.at).toBeCloseTo(1.7, 9); // the first word at 2.0
     expect(t[1]!.at).toBeCloseTo(4.7, 9); // 0.4 + 0.2 is already over 0.5: the file starts as the last ends, the break heard is 0.6
@@ -152,7 +153,7 @@ describe("the files", () => {
     const entries = JSON.parse(readFileSync(MANIFEST_PATH, "utf8")) as ManifestEntry[];
     expect(entries).toHaveLength(9);
     const dir = `${ROOT}client/assets/audio/`;
-    const there = readdirSync(dir).filter((name) => name.endsWith(".mp3")).sort();
+    const there = readdirSync(dir).filter((name) => name.startsWith("drivein.") && name.endsWith(".mp3")).sort();
     expect(there.map((file) => [file, sha256Of(readFileSync(dir + file))])).toEqual(entries.map((m) => [m.file, m.sha256]));
   });
 
