@@ -406,7 +406,7 @@ function buildMapData(seed: number): MapData {
 
   // The railroad: the main line, carried on by the world's line for it, and the town's spur. Where the line is on a trestle over the sea or the estuary the stretch is marked.
   // Where the main line crosses the estuary's water is a trestle: the stretch of its line, along z, that lies in the water the map draws, with a few metres more each end for its ramps
-  // (the same stretch the world's spans find, to within a few metres: `test/map/data.test.ts` holds them to it). Found here, from the water, so that no span of the coast is made for the map.
+  // (the stretch the world's own spans find, to within 18 m at either end: `test/map/estuary.test.ts` holds them to it). Found here, from the water, so that no span of the coast is made for the map.
   const trestles: { a: number; b: number }[] = [];
   if (est !== undefined && channel !== null) {
     const axis = az + est.axisZ;
