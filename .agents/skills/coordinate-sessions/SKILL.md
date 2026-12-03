@@ -114,6 +114,12 @@ Point it at the state file and `AGENTS.md`, and give: the task and what done loo
 files it will meet and who is in them, the coordinator's session ID copied from the app (never typed from memory), and
 that the owner's word to ship is given in its own session, and that every page it opens is muted.
 
+## Session names
+
+A session you start is named for its topic in at most four words: "Walk Planning", not "Stop walk planning from hitching the
+first minute". When its purpose changes, rename it in the same turn, so that the sidebar is always true. A name the owner chose
+is changed only when they ask.
+
 ## The rules every session works by
 
 - One task, one worktree, one branch off fresh `origin/main`. Merge `main` in; never rebase a pushed branch; no force-push.
@@ -131,9 +137,22 @@ that the owner's word to ship is given in its own session, and that every page i
 
 ## Talking to the owner
 
-- Short and plain. Lead with what needs them, and what you recommend. Then what changed. One question at a time.
-- Status: one table, a row a session, a sentence or two a row, then what waits on them.
-- A message that changes nothing for them gets one or two sentences.
-- Link each session. Say what you checked yourself and what is a session's word. Correct your own mistakes as you find them.
+The owner scans this session; the detail lives in the others. So every report is skimmable:
+
+1. **What needs them**, first: a line each, with a link to the session where they answer, and your pick.
+2. **The sessions**, as one table, for a status, an archive check or any answer about several sessions:
+
+   | Status | Description | Link |
+   |---|---|---|
+   | Needs you | Flashing warning: approve the look | [Opening Act](#) |
+   | Shipping | Walk planning, gate running | [Walk Planning](#) |
+
+   A status is one to three words. A description is at most ten. Sessions that need them come first.
+3. **What changed**, in at most three short bullets, and only what they would act on or want to try.
+
+- An update that asks nothing of them is one sentence. Numbers, causes and test results stay in the session that has them:
+  link it.
+- One question at a time, with your pick. Say what you checked yourself and what is a session's word. Correct your own
+  mistakes as you find them, in a line.
 - Their usage allowance is limited. Message a session only when it must act or its next merge changes; say "no reply
   needed" when that is so, and put routine facts in the state file.
