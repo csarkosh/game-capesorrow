@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createFlashChoice, FLASH_KEY } from "../../src/game/flashing.js";
-import { LANDING_STYLE, WARNING_AMBER } from "../../src/game/landing.js";
+import { LANDING_STYLE, WARNING_LINE } from "../../src/game/landing.js";
 import { landingModel } from "../../src/game/landingModel.js";
 import { FLASHING_CALM, FLASHING_DEVICE, FLASHING_HEAD, FLASHING_LINE } from "../../src/game/words.js";
 
@@ -73,8 +73,8 @@ describe("the warning on the title page", () => {
     const css = LANDING_STYLE.slice(LANDING_STYLE.indexOf(".landing .flashing {"));
     // A see-through panel with an amber line down its left, and the letters' own shadow.
     const box = css.slice(0, css.indexOf("}"));
-    expect(box).toContain("background: rgba(12, 15, 17, 0.56)");
-    expect(box).toContain(`border-left: 3px solid ${WARNING_AMBER}`);
+    expect(box).toContain("background: linear-gradient(90deg, rgba(12, 15, 17, 0.38), rgba(12, 15, 17, 0.26) 65%, rgba(12, 15, 17, 0))");
+    expect(box).toContain(`border-left: 2px solid ${WARNING_LINE}`);
     expect(box).toContain("text-align: left");
     expect(box).toContain("text-shadow:");
   });

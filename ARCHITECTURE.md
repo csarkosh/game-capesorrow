@@ -1302,7 +1302,7 @@ or loop and no downloads, join box or update banner, since there is no desktop a
   the Settings and Credits panels. Settings and Credits are the engine's screens (`renderSettings`, `renderCredits`).
 - The panels have addresses, `/settings` and `/credits`, which the shell routes: `showPanel` slides the page to the panel,
   so the browser's Back closes it.
-- Between the title and Play, on every visit, stands the warning of flashing images and sudden sounds, small, an amber triangle beside its words in a see-through panel with an amber line down its left, with a checkbox
+- Between the title and Play, on every visit, stands the warning of flashing images and sudden sounds, small, an amber triangle beside its words in a faint panel that thins into the film, with an amber line down its left, with a checkbox
   for the calm version (or, where the device asks for reduced motion, a line saying it already has it). `flashing.ts` keeps
   the choice; anything that flashes asks its `calm` first.
 - `filmTurn.ts` turns the footage: from level to 30 degrees counter-clockwise over 40 s, eased at both ends, then held.

@@ -5,6 +5,8 @@ export const TITLE_CREAM = "#ede4cc";
 export const TITLE_RED = "#bc0708";
 /** The warning's amber: a caution sign's, which the title page uses for nothing else. */
 export const WARNING_AMBER = "#e2ac45";
+/** The amber of the warning's edge line, let through to the film. */
+export const WARNING_LINE = "rgba(226, 172, 69, 0.55)";
 
 /** The page's stylesheet, exported so a test can read it without a DOM. */
 export const LANDING_STYLE = `
@@ -70,19 +72,20 @@ export const LANDING_STYLE = `
   .landing .panel.home::after { content: ""; flex: 3 1 0; }
   /* The controls stand 4rem under the title: 2rem of their own, the panel's 0.75rem gap and Play's 1.25rem. */
   /* The warning, between the title and Play: the sign in the margin of a small panel with an amber line down its left edge, its words
-     indented beside it. The panel is see-through, so the film shows in it, and the letters carry a shadow so they read over any frame. */
+     indented beside it. The panel is a faint shade that thins to nothing at its right, so it sits in the film, and the letters carry a
+     shadow so they read over any frame. */
   .landing .flashing {
     box-sizing: border-box; width: fit-content; max-width: min(24rem, calc(100% - 2rem)); margin-top: 0.75rem;
-    padding: 0.5rem 0.9rem 0.5rem 0.65rem; display: flex; gap: 0.65rem; align-items: flex-start;
-    background: rgba(12, 15, 17, 0.56); border-left: 3px solid ${WARNING_AMBER};
-    color: rgba(237, 228, 204, 0.9); font-size: 0.75rem; line-height: 1.4; text-align: left;
+    padding: 0.5rem 1.4rem 0.5rem 0.65rem; display: flex; gap: 0.65rem; align-items: flex-start;
+    background: linear-gradient(90deg, rgba(12, 15, 17, 0.38), rgba(12, 15, 17, 0.26) 65%, rgba(12, 15, 17, 0)); border-left: 2px solid ${WARNING_LINE};
+    color: rgba(237, 228, 204, 0.82); font-size: 0.75rem; line-height: 1.4; text-align: left;
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 8px rgba(0, 0, 0, 0.6);
   }
-  .landing .flashing .sign { flex: none; color: ${WARNING_AMBER}; font-size: 1.35rem; line-height: 1; }
+  .landing .flashing .sign { flex: none; opacity: 0.85; color: ${WARNING_AMBER}; font-size: 1.35rem; line-height: 1; }
   .landing .flashing h2 { margin: 0; font-size: 0.75rem; letter-spacing: 0.12em; text-transform: uppercase; color: ${WARNING_AMBER}; }
   .landing .flashing p { margin: 0.1rem 0 0; max-width: none; text-align: left; color: inherit; text-wrap: pretty; }
   .landing .flashing label { display: flex; gap: 0.45rem; align-items: center; margin-top: 0.15rem; min-height: 1.6rem; cursor: pointer; }
-  .landing .flashing input { flex: none; width: 0.9rem; height: 0.9rem; margin: 0; color-scheme: dark; accent-color: ${WARNING_AMBER}; opacity: 0.85; cursor: pointer; }
+  .landing .flashing input { flex: none; width: 0.9rem; height: 0.9rem; margin: 0; color-scheme: dark; accent-color: ${WARNING_AMBER}; opacity: 0.75; cursor: pointer; }
   .landing .flashing input:focus-visible { outline: 2px solid #fff; outline-offset: 3px; opacity: 1; }
   .landing .home .controls { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; margin-top: 2rem; }
   /* Under the warning, which has taken the room between: the controls stand 2rem under it. */
