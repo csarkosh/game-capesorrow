@@ -7,6 +7,7 @@
  */
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
+import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { PLAYER_HALF, SIM_TICK_HZ } from "@csarkosh/engine/sim/constants";
 import type { InputCommand } from "@csarkosh/engine/sim/core";
 import type { GroundField } from "@csarkosh/engine/sim/ground";
@@ -191,6 +192,38 @@ describe("the car at the road inland's junction with the bridge", () => {
     });
     it(`comes from the highway beyond the bridge, across it and off it on to the road inland, 150 m up it (seed ${seed})`, () => {
       expectGood(`seed ${seed} off the bridge`, drive(j, highwayPoint(j, j.farZ + j.into * 60), roadPoint(j, 150)));
+    });
+  }
+});
+
+describe("the ground across the road inland's mouth", () => {
+  for (const seed of SEEDS) {
+    it(`is one surface over the road's bed, from the highway's middle to 12 m out, on both sides of the old parapet line: no step over 15 cm (seed ${seed})`, () => {
+      const j = junctionOf(seed);
+      const field = j.world.ground as GroundField;
+      let worst = 0;
+      let at = "";
+      const inBed = (e: number, d: number): boolean => {
+        const z = j.endZ + j.into * d;
+        const r = inlandRoadAt(seed, 0, j.bridge.centreX(z) + e);
+        return r !== null && Math.abs(z - r.centreZ) <= ROAD_BED_HALF * Math.sqrt(1 + r.centreDz * r.centreDz);
+      };
+      const h = (e: number, d: number): number => {
+        const z = j.endZ + j.into * d;
+        return field.heightAt(j.bridge.centreX(z) + e, z);
+      };
+      for (let d = -6; d <= 8; d += 0.25) {
+        for (let e = 0; e <= 12; e += 0.25) {
+          if (!inBed(e, d) || !inBed(e + 0.25, d) || !inBed(e, d + 0.25)) continue;
+          for (const step of [Math.abs(h(e + 0.25, d) - h(e, d)), Math.abs(h(e, d + 0.25) - h(e, d))]) {
+            if (step > worst) {
+              worst = step;
+              at = `east ${e}, ${d} m in`;
+            }
+          }
+        }
+      }
+      expect(worst, `seed ${seed}: the largest step is ${(worst * 100).toFixed(1)} cm at ${at}`).toBeLessThanOrEqual(0.15);
     });
   }
 });
