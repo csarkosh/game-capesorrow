@@ -1,5 +1,6 @@
 import "../../src/terrain.js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { writeFileSync } from "node:fs";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { WALK_SIDE } from "../../src/game.js";
 import { CATCH_BLACK_MS, CATCH_STRIKE_MS, createCatch, type CatchFinish } from "../../src/game/coldOpen/coldCatch.js";
 import { coldSoundCues, motifCues, type ColdBeat } from "../../src/game/coldOpen/coldCues.js";
@@ -503,8 +504,14 @@ describe("the cold open's side with its scare", () => {
     none.side.dispose();
   });
 
-  /** The scene to its sting at 60 frames a second, then `then` (frames at `fps`, pauses, stalls); when the scene ended, from the sting (ms). */
-  function endAfter(fps: number, then: (s: ReturnType<typeof sideWith>, time: ReturnType<typeof handTime>) => void): { ended: number; s: ReturnType<typeof sideWith> } {
+  /**
+   * The scene to its sting at 60 frames a second, then `then` (handed the side, the time, the sting's own moment and the scare: frames
+   * at `fps`, pauses, stalls); when the scene ended, from the sting (ms).
+   */
+  function endAfter(
+    fps: number,
+    then: (s: ReturnType<typeof sideWith>, time: ReturnType<typeof handTime>, sting: number, scare: Scare) => void,
+  ): { ended: number; s: ReturnType<typeof sideWith> } {
     vi.stubGlobal("matchMedia", () => ({ matches: false }));
     const time = handTime();
     const r = realScare(time);
@@ -515,12 +522,29 @@ describe("the cold open's side with its scare", () => {
     const sting = s.stamps[s.heard.findIndex((b) => b.kind === "sting")]!;
     let ended = Number.NaN;
     s.h.end.mockImplementation(() => void (ended = time.now() - sting));
-    then(s, time);
+    then(s, time, sting, r.scare()!);
     for (let k = 0; k < 20 * fps && Number.isNaN(ended); k++) s.frames(1, fps);
     return { ended, s };
   }
   /** The finish's 1.9 s and the black's 1.6 s. */
   const PLAYED = 1900 + CATCH_BLACK_MS;
+  /**
+   * Plays on at `fps` until `at` ms after the sting, and says where the scene is as the pause or the stall begins: the score's frame
+   * the time since the sting is on (nothing has been paused before it), and the scare's own section and frame on screen.
+   */
+  const playTo = (side: ReturnType<typeof sideWith>, time: ReturnType<typeof handTime>, sting: number, scare: Scare, fps: number, at: number): { frame: number; shown: number | null; section: string | null } => {
+    while (time.now() - sting < at) side.frames(1, fps);
+    const ro = scare.readout();
+    return { frame: Math.floor(((time.now() - sting) / 1000) * 30 + 1e-6), shown: ro.frame, section: ro.section };
+  };
+  /** Where each pause and stall begins: in the patterned stretch (frames 30 to 56) or in the black (57 to the card's beat, 105). */
+  const WHERE = [["the patterned stretch", 1300, 30, 56], ["the black", 2600, 57, 104]] as const;
+  const begun: string[] = [];
+  // Where each began, written out for a report where asked (a file named by `SCARE_FRAMES_TO`).
+  afterAll(() => {
+    const to = process.env["SCARE_FRAMES_TO"];
+    if (to !== undefined) writeFileSync(to, `${begun.join("\n")}\n`);
+  });
 
   for (const fps of [60, 30, 20, 15]) {
     it(`ends the scene 3.5 s of play after the sting, at the end of the black's 1.6 s, at ${fps} frames a second, and cuts the finish's sound there`, () => {
@@ -533,10 +557,17 @@ describe("the cold open's side with its scare", () => {
       s.side.dispose();
     });
 
-    for (const [where, at] of [["the pattern", 1300], ["the black", 2600]] as const) {
-      it(`holds the black's end through a pause across ${where} for as long as the pause, as the fade under it is held (${fps} frames a second)`, () => {
-        const { ended, s } = endAfter(fps, (side, time) => {
-          while (time.now() < at) side.frames(1, fps);
+    for (const [where, at, first, last] of WHERE) {
+      it(`holds the black's end through a pause in ${where} for as long as the pause, as the fade under it is held (${fps} frames a second)`, () => {
+        const { ended, s } = endAfter(fps, (side, time, sting, scare) => {
+          const was = playTo(side, time, sting, scare, fps, at);
+          begun.push(`pause in ${where} at ${fps} fps: frame ${was.frame} (on screen ${was.section}:${was.shown})`);
+          // Begun where it says: inside the pattern's frames, or in the black (its held frame on screen, the finish ended).
+          expect(was.frame, `${fps}`).toBeGreaterThanOrEqual(first);
+          expect(was.frame, `${fps}`).toBeLessThanOrEqual(last);
+          expect(was.section).toBe("finish");
+          if (first >= 57) expect([was.shown, side.heard.filter((b) => b.kind === "black").length]).toEqual([57, 1]);
+          else expect(side.heard.some((b) => b.kind === "black")).toBe(false);
           side.live.engaged = false;
           side.frames(Math.round(2 * fps), fps);
           side.live.engaged = true;
@@ -547,9 +578,12 @@ describe("the cold open's side with its scare", () => {
         s.side.dispose();
       });
 
-      it(`counts a stall across ${where} as time played, as the audio clock does (${fps} frames a second)`, () => {
-        const { ended, s } = endAfter(fps, (side, time) => {
-          while (time.now() < at) side.frames(1, fps);
+      it(`counts a stall in ${where} as time played, as the audio clock does (${fps} frames a second)`, () => {
+        const { ended, s } = endAfter(fps, (side, time, sting, scare) => {
+          const was = playTo(side, time, sting, scare, fps, at);
+          begun.push(`stall in ${where} at ${fps} fps: frame ${was.frame} (on screen ${was.section}:${was.shown})`);
+          expect(was.frame, `${fps}`).toBeGreaterThanOrEqual(first);
+          expect(was.frame, `${fps}`).toBeLessThanOrEqual(last);
           // No frame for 0.4 s: the page's time and the audio clock go on.
           time.advance(400);
         });
