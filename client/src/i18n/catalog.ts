@@ -109,6 +109,12 @@ const PEOPLE_CONTEXT: Record<string, string> = {
   GREET_EVENING: "A townsperson greeting the player (a detective) in passing, in the evening.",
   GREET_NIGHT: "A townsperson greeting the player (a detective) in passing, late at night.",
   GREET_ANY: "A townsperson greeting the player (a detective) in passing, any time.",
+  SMELL_DUE_REMARKS: "Said by a townsperson near the detective (a man), to him or to nobody, when he is overdue for a shower. Mildly rude, short.",
+  SMELL_STRONG_REMARKS: "Said by a townsperson near the detective (a man), in place of a greeting, when he has gone far too long without a shower. Rude, short.",
+  DRUNK_REMARKS: "Said by a townsperson near the detective when he has had four or more drinks and shows it. Short.",
+  HUNGER_REMARKS: "Said by a townsperson to the detective when he has gone a very long time without food. Short.",
+  THIRST_REMARKS: "Said by a townsperson to the detective when he has gone a very long time without a drink. Short.",
+  SLEEP_REMARKS: "Said by a townsperson to the detective when he has been awake a very long time. Short.",
 };
 
 const CHATTER_CONTEXT: Record<string, string> = {
@@ -252,6 +258,12 @@ function peopleEntries(): Entry[] {
   for (const [name, value] of Object.entries(PEOPLE)) {
     if (!Array.isArray(value)) continue;
     for (const line of value as readonly string[]) out.push({ text: line, kind: "caption", context: PEOPLE_CONTEXT[name] ?? name });
+  }
+  // The detective's own thoughts, by need and by how pressing it is: shown to the player alone in the heard line (`needsSide.ts`).
+  for (const [need, levels] of Object.entries(PEOPLE.THOUGHTS)) {
+    for (const [level, lines] of Object.entries(levels)) {
+      for (const line of lines) out.push({ text: line, kind: "caption", context: `The detective (a relaxed, plain-spoken man in his mid thirties) thinking to himself, first person, when his ${need} need is ${level === "due" ? "starting" : "pressing"}. Shown to the player as a caption. Masculine first-person forms are right here. Short.` });
+    }
   }
   for (const [venue, lines] of Object.entries(PEOPLE.CHATTER)) for (const line of lines) out.push({ text: line, kind: "caption", context: CHATTER_CONTEXT[venue] ?? venue });
   for (const line of Object.values(PEOPLE.LIFE_CAPTIONS)) out.push({ text: line, kind: "heard", context: "Closed caption for the murmur of people heard through a building's wall. Keep the square brackets." });
