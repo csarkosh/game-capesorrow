@@ -13,7 +13,8 @@
 import * as WORDS from "../game/words.js";
 import * as PEOPLE from "../game/peopleWords.js";
 import { OPENING_WORDS } from "../game/opening/openingWords.js";
-import { ENGINE_SETTINGS_WORDS } from "./settingsWords.js";
+import { ENGINE_WORDS } from "@csarkosh/engine/game/engineWords";
+import { GAME_WORDS_ON_ENGINE_SCREENS } from "./settingsWords.js";
 
 export type Kind =
   /** A button, a label or a line of the HUD. */
@@ -261,7 +262,8 @@ function peopleEntries(): Entry[] {
 export function catalog(): Entry[] {
   const all = [
     ...wordEntries(),
-    ...ENGINE_SETTINGS_WORDS.map(([text, context]): Entry => ({ text, kind: "ui", context })),
+    ...ENGINE_WORDS.map(([text, context]): Entry => ({ text, kind: "ui", context: `The engine's screens: ${context}` })),
+    ...GAME_WORDS_ON_ENGINE_SCREENS.map(([text, context]): Entry => ({ text, kind: "ui", context })),
     ...TEMPLATES.map(([text, context]): Entry => ({ text, kind: "ui", context })),
     ...peopleEntries(),
     ...SIGN_LINES.map(([text, context]): Entry => ({ text, kind: "sign", context })),

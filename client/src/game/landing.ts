@@ -255,7 +255,6 @@ export const OPENING_STYLE = `
 
 import { renderCredits } from "@csarkosh/engine/game/credits";
 import { openerOf, renderSettings, type Opener } from "@csarkosh/engine/game/settings";
-import { renderLanguageChoice } from "../i18n/settingsWords.js";
 import type { TierChoice } from "@csarkosh/engine/game/tierChoice";
 import { creditsEntries } from "./credits.js";
 import { landingPanelFocus, type LandingPanel, type LandingView } from "./landingModel.js";
@@ -334,8 +333,6 @@ export function renderLanding(
     onChooseMode: handlers.onChooseMode,
     onBack: handlers.onBack,
   });
-  // The player's language, under the engine's groups (`i18n/settingsWords.ts`).
-  renderLanguageChoice(settings);
 
   root.append(home, settings, credits);
   // How the Settings button was last pressed, taken once by the panel's opening: the panel is

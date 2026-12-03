@@ -91,12 +91,15 @@ describe.each(Object.entries(TABLES))("the %s table", (id, table) => {
     }
   });
 
-  it("keeps every template's slots and every caption's brackets", () => {
+  it("keeps every template's slots (or leaves out {session}) and every caption's brackets", () => {
     for (const e of PLAIN) {
       const said = table.words[e.text];
       if (said === undefined) continue;
       const slots = (s: string): string[] => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!).sort();
-      expect(slots(said), `${id}: ${e.text}`).toEqual(slots(e.text));
+      // Every slot a translation has is one the English has; a language may leave one out where its sentence reads better without it.
+      for (const slot of slots(said)) expect(slots(e.text), `${id}: ${e.text}`).toContain(slot);
+      // A slot that is a number or a name is always kept: only a word put in for grammar's sake ({session}) may go.
+      for (const slot of slots(e.text).filter((s) => s !== "session")) expect(slots(said), `${id}: ${e.text}`).toContain(slot);
       if (e.kind === "heard") expect(said, `${id}: ${e.text}`).toMatch(/^\[.*\]$/u);
     }
   });

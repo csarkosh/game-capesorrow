@@ -1,15 +1,16 @@
 /**
- * The title page's Settings panel in the player's language, and its Language choice.
+ * The Language choice on the Settings panel, and the words the engine's screens say that are the game's own.
  *
- * The panel is the engine's (`@csarkosh/engine/game/settings`): its words come as a view of plain strings, which the game translates
- * before the panel is painted (`translateSettings`), so the title page needs no engine release to speak the player's language. The
- * pause screen's panel is still the engine's own and English until the engine takes a table of words (its next release).
+ * The panel is the engine's (`@csarkosh/engine/game/settings`), which says its own words in the player's language once the game hands
+ * it the lookup (`main.ts`: `setWords`), and which calls the game back to add its own controls (`setSettingsExtra`), on the title page
+ * and on the pause menu alike.
  *
  * The Language choice stands under the panel's other groups, in the engine's markup and classes so that it looks like them. Each
- * language is listed by its own name. A pick is kept in the browser and the page is loaded again in that language: the town's signs and
- * the map's words are painted once, as the world is built, so a reload is the one way every word on the screen changes together.
+ * language is listed by its own name. On the title page a pick is kept in the browser and the page is loaded again in that language: the
+ * town's signs and the map's words are painted once, as the world is built, so a reload is the one way every word changes together. In a
+ * case (the pause menu) a reload would end it, so the pick is kept for the next time the game starts, and a line says so.
  */
-import type { SettingsView } from "@csarkosh/engine/game/settings";
+import type { SettingsPlace } from "@csarkosh/engine/game/words";
 import { LANGUAGES, isLanguage } from "./languages.js";
 import { saveLanguage } from "./load.js";
 import { currentLanguage, tr } from "./tr.js";
@@ -17,44 +18,21 @@ import { currentLanguage, tr } from "./tr.js";
 /** The Language group's own label. */
 export const LANGUAGE_GROUP = "Language";
 
-/**
- * The engine's Settings words, for the catalog: every string its view can hold on the title page (its lines are made from parts, and
- * these are all of them with the game's word for a session, "case", and its one mode).
- */
-export const ENGINE_SETTINGS_WORDS: readonly (readonly [string, string])[] = [
-  ["Settings", "Heading of the Settings panel."],
-  ["Graphics", "Settings group: the graphics quality."],
-  ["Auto (Recommended)", "Graphics quality choice: chosen automatically for this computer (recommended)."],
-  ["High", "Graphics quality choice."],
-  ["Medium", "Graphics quality choice."],
-  ["Low", "Graphics quality choice."],
-  ["Higher than recommended for this computer.", "Settings: a warning under a graphics quality above what this computer is recommended."],
-  ["Auto picks High on this computer.", "Settings: what the automatic graphics choice picked."],
-  ["Auto picks Medium on this computer.", "Settings: what the automatic graphics choice picked."],
-  ["Auto picks Low on this computer.", "Settings: what the automatic graphics choice picked."],
-  ["Auto tests this computer when your next case starts.", "Settings: the automatic graphics choice measures the computer at the start of the player's next case (a game session; the player is a detective)."],
-  ["This browser is not keeping settings, so this choice lasts until the page closes.", "Settings: the browser blocks saved settings."],
-  ["Mode", "Settings group: the game mode."],
-  ["Walk", "The game's one mode: walking around the town (with anyone who joined)."],
-  ["The world, and whoever is in it with you.", "Settings: the description of the Walk mode."],
-  ["Back", "Settings: the button that goes back to the title page."],
-  [LANGUAGE_GROUP, "Settings group: the language of the game's text."],
-];
+/** Under the Language choice on the pause menu, once another language is picked. */
+export const LANGUAGE_NEXT_TIME = "The game will be in this language the next time it starts.";
 
-/** The view with every string in the player's language. */
-export function translateSettings(view: SettingsView): SettingsView {
-  return {
-    ...view,
-    heading: tr(view.heading),
-    group: tr(view.group),
-    choices: view.choices.map((c) => ({ ...c, label: tr(c.label) })),
-    ...(view.caution === undefined ? {} : { caution: tr(view.caution) }),
-    lines: view.lines.map(tr),
-    mode: { ...view.mode, group: tr(view.mode.group), choices: view.mode.choices.map((c) => ({ ...c, label: tr(c.label) })), lines: view.mode.lines.map(tr) },
-    ...(view.apply === undefined ? {} : { apply: { ...view.apply, label: tr(view.apply.label) } }),
-    back: { ...view.back, label: tr(view.back.label) },
-  };
-}
+/**
+ * Words the engine's screens show that are the game's own, handed to the engine by the game: its word for a session, its one mode, and
+ * that mode's lines. The engine's own words are its `ENGINE_WORDS`.
+ */
+export const GAME_WORDS_ON_ENGINE_SCREENS: readonly (readonly [string, string])[] = [
+  ["case", "The game's word for a session of play (the player is a detective working a case), put into Settings lines such as \"Auto tests this computer when your next {session} starts.\" Lower case, one word."],
+  ["Walk", "The game's one mode, in Settings: walking around the town (with anyone who joined)."],
+  ["The world, and whoever is in it with you.", "Settings: the description of the Walk mode."],
+  ["Picking another mode starts the world again.", "Pause Settings: changing the mode restarts the game."],
+  [LANGUAGE_GROUP, "Settings group: the language of the game's text."],
+  [LANGUAGE_NEXT_TIME, "Pause Settings: shown after the player picks another language during a game."],
+];
 
 let ids = 0;
 
@@ -62,7 +40,7 @@ let ids = 0;
  * The Language group, put into the engine's Settings panel before its Back button: a label and a select, as the panel's own groups are.
  * `reload` is the page's reload (a test hands its own).
  */
-export function renderLanguageChoice(panel: HTMLElement, reload: () => void = () => location.reload()): HTMLElement {
+export function renderLanguageChoice(panel: HTMLElement, back: HTMLElement, place: SettingsPlace, reload: () => void = () => location.reload()): HTMLElement {
   const n = ++ids;
   const select = document.createElement("select");
   select.className = "choice language";
@@ -76,11 +54,6 @@ export function renderLanguageChoice(panel: HTMLElement, reload: () => void = ()
     select.append(option);
   }
   select.value = currentLanguage();
-  select.addEventListener("change", () => {
-    if (!isLanguage(select.value) || select.value === currentLanguage()) return;
-    saveLanguage(select.value);
-    reload();
-  });
   const group = document.createElement("label");
   group.className = "group language";
   group.htmlFor = select.id;
@@ -88,9 +61,19 @@ export function renderLanguageChoice(panel: HTMLElement, reload: () => void = ()
   // they do not read can still find the way back.
   const own = tr(LANGUAGE_GROUP);
   group.textContent = own === LANGUAGE_GROUP ? own : `${own} · ${LANGUAGE_GROUP}`;
-  const wrap = document.createElement("div");
-  wrap.style.display = "contents";
-  wrap.append(group, select);
-  panel.insertBefore(wrap, panel.querySelector("button.back"));
+  const line = document.createElement("p");
+  line.className = "line";
+  line.setAttribute("aria-live", "polite");
+  select.setAttribute("aria-describedby", (line.id = `settings-language-line-${n}`));
+  select.addEventListener("change", () => {
+    if (!isLanguage(select.value)) return;
+    saveLanguage(select.value);
+    if (place === "title") {
+      if (select.value !== currentLanguage()) reload();
+      return;
+    }
+    line.textContent = select.value === currentLanguage() ? "" : tr(LANGUAGE_NEXT_TIME);
+  });
+  for (const node of [group, select, line]) panel.insertBefore(node, back);
   return select;
 }

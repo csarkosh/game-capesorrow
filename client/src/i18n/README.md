@@ -10,8 +10,8 @@ from where the portfolio's and Day Hike's visitors are).
 - `load.ts`: the table loaded before the page starts (`main.ts`). Each table is a chunk of its own; English loads none.
 - `catalog.ts`: every English string that is translated, with its context. `client/test/i18n/tables.test.ts` holds each
   table to it: nothing missing, nothing stale, slots kept, and each string estimated to fit where it is shown.
-- `settingsWords.ts`: the title page's Settings panel in the player's language, and its Language choice (a pick reloads the
-  page in that language).
+- `settingsWords.ts`: the Language choice on Settings (title page: a pick reloads the page; pause menu: it applies the next
+  time the game starts), and the words of the game's own that the engine's screens show.
 - `tables/<id>.json`: `{ words: { English: translation }, signPatterns: [[regex, replacement]] }`.
 
 **The tables are machine translations** (drafted by Claude Sonnet from the catalog and its context, then checked by a second
@@ -26,5 +26,7 @@ one the catalog reads, then give every table its translation (the test fails unt
 `languages.ts`, its table, its line in `load.ts`, and its script's system faces in `tr.ts`'s `scriptFaces` if it is not in
 Latin or Cyrillic letters.
 
-The engine's own screens on the pause menu (its Settings, its loading steps, the "cannot run" page) are still English: they
-need the engine to take a table of words.
+The engine's own screens (the pause menu, Settings, the party box, the connect panel, the turned-away page) speak the
+same language: `main.ts` hands the engine `tr` (`setWords`, engine 0.2.60) and the Language choice (`setSettingsExtra`),
+and the catalog takes the engine's `ENGINE_WORDS`. Still English: the opening's loading steps (`loadReadout.ts`, being
+reworked on the engine's loading branch) and a few rare error lines.
