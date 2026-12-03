@@ -641,8 +641,11 @@ function coastGuardTouch(g: TownGround, f: Frame, w: Wall, out: MeshBuilder, H: 
   {
     const [x, z] = C(halfL * 0.55, halfD + 5);
     const y0 = ground(halfL * 0.55, halfD + 5);
-    withMat("steel", () => out.prism([x, y0, z], [x, y0 + 10.5, z], 0.065, 6, [0.85, 0.85, 0.82], [0.85, 0.85, 0.82]));
-    withMat("plaster", () => out.cylinder(x, z, y0, 0.3, 0.5, 6, [0.55, 0.55, 0.52], [0.6, 0.6, 0.57]));
+    // The pole and its footing have their dark at the foot, once, as the municipal building's flagpole has (`props/propShade.ts`).
+    standing(g, out, x, z, tx, tz, y0, columnFeet(0.3, 10.5), () => {
+      withMat("steel", () => out.prism([x, y0, z], [x, y0 + 10.5, z], 0.065, 6, [0.85, 0.85, 0.82], [0.85, 0.85, 0.82]));
+      withMat("plaster", () => out.cylinder(x, z, y0, 0.3, 0.5, 6, [0.55, 0.55, 0.52], [0.6, 0.6, 0.57]));
+    });
     for (let k = 0; k < 4; k++) {
       const c = k % 2 === 0 ? [0.62, 0.08, 0.08] as Rgb : [0.88, 0.88, 0.86] as Rgb;
       const yy = y0 + 10.2 - k * 0.22;
@@ -658,8 +661,9 @@ function coastGuardTouch(g: TownGround, f: Frame, w: Wall, out: MeshBuilder, H: 
     const [x, z] = C(s, d);
     const y0 = ground(s, d);
     const STEEL_GREY: Rgb = [0.35, 0.37, 0.4];
+    // The mast's foot has its dark, as a flagpole's does.
+    standing(g, out, x, z, tx, tz, y0, columnFeet(0.09, 12.5), () => withMat("steel", () => out.prism([x, y0, z], [x, y0 + 12.5, z], 0.09, 6, STEEL_GREY, STEEL_GREY)));
     withMat("steel", () => {
-      out.prism([x, y0, z], [x, y0 + 12.5, z], 0.09, 6, STEEL_GREY, STEEL_GREY);
       out.prism([x - tx * 1.7, y0 + 10.2, z - tz * 1.7], [x + tx * 1.7, y0 + 10.2, z + tz * 1.7], 0.045, 4, STEEL_GREY, STEEL_GREY);
       for (const k of [-1, 1]) {
         const [gx, gz] = C(s + k * 5, d - 2.5);
