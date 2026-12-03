@@ -37,6 +37,17 @@ function spotById(room: InsideRoom, id: number): Spot | undefined {
  */
 export function servedAt(seed: number, inside: { phase: number; place: number; spot: number }, order: { item: number; ticks: number }): Served | null {
   if (inside.phase !== SITTING || order.item < 0 || order.ticks <= 0 || order.ticks > EAT_TICKS) return null;
+  // Worked out once per order: the same seed, room, seat and item give the same answer.
+  const m = memo;
+  if (m !== null && m.seed === seed && m.place === inside.place && m.spot === inside.spot && m.index === order.item) return m.served;
+  const served = work(seed, inside, order);
+  memo = { seed, place: inside.place, spot: inside.spot, index: order.item, served };
+  return served;
+}
+
+let memo: { seed: number; place: number; spot: number; index: number; served: Served | null } | null = null;
+
+function work(seed: number, inside: { place: number; spot: number }, order: { item: number }): Served | null {
   const room = roomOf(seed, inside.place);
   if (room === undefined) return null;
   const item = menuOf(servesOf(room))[order.item];

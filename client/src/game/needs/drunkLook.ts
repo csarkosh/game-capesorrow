@@ -37,9 +37,3 @@ export function blurOf(drinks: number): number {
 
 /** The sway as the frame's drawing reads it: written each frame by the needs' half of the session, added to the eye by the town's `shot`. */
 export const DRUNK_VIEW: DrunkSway = { roll: 0, yaw: 0 };
-
-/** A body's roll (radians) for another player at `drinks`, by `seconds` and a phase of their own (0 to 6.28): 0 below 4, a small sway from 4 (a third of the camera's, as a body shows less). */
-export function bodyRoll(drinks: number, seconds: number, phase: number): number {
-  if (drinks < 4) return 0;
-  return 0.04 * Math.sin((2 * Math.PI * seconds) / 4.7 + phase);
-}

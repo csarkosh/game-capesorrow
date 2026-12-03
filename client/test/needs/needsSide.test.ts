@@ -65,6 +65,13 @@ describe("the needs' half of a session", () => {
     side.afterSync(undefined as never, stateOf(6 * HOUR_TICKS, me), 1, me, null);
     expect(said).toEqual([["detective.needs.thirst.due.1", THOUGHTS.thirst.due[0] as string, false]]);
   });
+  it("tells the page its blur only when the value changes", () => {
+    const { host, log, time } = setup();
+    const side = createNeedsSide(host, WALK_SIDE, { clock: () => time.now, reduced: () => false });
+    const drunk = walker(1, needsAt({ drinks: 5 }));
+    for (let i = 0; i < 20; i++) side.afterSync(undefined as never, stateOf(10, drunk), 1, drunk, null);
+    expect(log.blur).toHaveLength(1);
+  });
   it("blurs and sways from the drinks, and not when sober", () => {
     const { host, log, time } = setup();
     const side = createNeedsSide(host, WALK_SIDE, { clock: () => time.now, reduced: () => false });

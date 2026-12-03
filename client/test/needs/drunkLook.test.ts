@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BLUR_TOP, blurOf, bodyRoll, swayAmount, swayOf } from "../../src/game/needs/drunkLook.js";
+import { BLUR_TOP, blurOf, swayAmount, swayOf } from "../../src/game/needs/drunkLook.js";
 import { blinking, newBlinks } from "../../src/game/needs/blinks.js";
 
 const peak = (drinks: number, reduced: boolean): number => {
@@ -25,15 +25,6 @@ describe("the drunk look", () => {
     expect(blurOf(5)).toBeGreaterThan(blurOf(4));
     expect(blurOf(6)).toBe(BLUR_TOP);
     expect(blurOf(15)).toBe(BLUR_TOP);
-  });
-  it("sways another player's body from 4 drinks only", () => {
-    let m3 = 0, m4 = 0;
-    for (let t = 0; t < 30; t += 0.1) {
-      m3 = Math.max(m3, Math.abs(bodyRoll(3, t, 1)));
-      m4 = Math.max(m4, Math.abs(bodyRoll(4, t, 1)));
-    }
-    expect(m3).toBe(0);
-    expect(m4).toBeGreaterThan(0);
   });
 });
 

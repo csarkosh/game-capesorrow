@@ -14,7 +14,7 @@ import type { WalkHud } from "../../hud.js";
 import type { WalkState, WalkWorld, Walker } from "../../sim.js";
 import { FOOT } from "../../sim/car/types.js";
 import { ASLEEP } from "../../sim/inside/rooms.js";
-import { drinksNow, levelOf, type NeedName } from "../../sim/needs/needs.js";
+import { drinksNow, levelOf } from "../../sim/needs/needs.js";
 import { THOUGHTS, THOUGHT_IDS } from "../peopleWords.js";
 import { promptShown } from "../car/side.js";
 import type { GameSoundApi } from "../sound.js";
@@ -23,7 +23,7 @@ import { blinking, newBlinks } from "./blinks.js";
 import { newCues, stepCues } from "./cues.js";
 import { DRUNK_VIEW, blurOf, swayOf } from "./drunkLook.js";
 import { displayLanguage, slur } from "./slur.js";
-import { NEED_ORDER, newThoughts, stepThoughts } from "./thoughts.js";
+import { newThoughts, stepThoughts } from "./thoughts.js";
 
 type CapeSide = SessionSide<WalkWorld, WalkState, Walker, WalkRenderer, WalkHost, WalkClient>;
 type CapeHost = SessionHost<WalkWorld, WalkRenderer, AmbientAudio & GameSoundApi, WalkHud>;
@@ -46,7 +46,16 @@ export function waitingLine(n: number): string {
   return WAITING_FOR.replace("{n}", String(n));
 }
 
-const reducedMotion = (): boolean => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** Reduce Motion as the page has it: the query is made once and followed by its change event, so no frame asks. */
+function watchReducedMotion(): { now(): boolean } {
+  if (typeof matchMedia === "undefined") return { now: () => false };
+  const q = matchMedia("(prefers-reduced-motion: reduce)");
+  let on = q.matches;
+  q.addEventListener?.("change", (e) => {
+    on = e.matches;
+  });
+  return { now: () => on };
+}
 
 /** The car's half with the needs' added. `clock` is the frame's seconds; `reduced` answers whether Reduce Motion is on; `say` replaces the caption with a voiced thought. */
 export function createNeedsSide(
@@ -55,29 +64,40 @@ export function createNeedsSide(
   opts: { clock?: () => number; reduced?: () => boolean; say?: SayThought } = {},
 ): CapeSide {
   const clock = opts.clock ?? (() => performance.now() / 1000);
-  const reduced = opts.reduced ?? reducedMotion;
+  const reduced = opts.reduced ?? watchReducedMotion().now;
   const thoughts = newThoughts();
   const blinks = newBlinks();
   const cues = newCues();
   // The caption standing now (until a time) and whether it was said drunk.
-  const caption = { text: "", drunk: false, until: -1 };
+  const caption = { text: "", until: -1 };
   const sayThought: SayThought =
     opts.say ??
     ((_id, text, drunk) => {
-      caption.text = text;
-      caption.drunk = drunk;
+      // Slurred once, as it is said.
+      caption.text = drunk ? slur(text, displayLanguage()) : text;
       caption.until = clock() + THOUGHT_SECONDS;
     });
   // Whether the waiting line stands over the door's line.
   let waiting = false;
+  // Whether the state stands at its start (no local player seen since a reset), so a frame with none does no work.
+  let clean = true;
+  const levels = { thirst: 0 as 0 | 1 | 2, hunger: 0 as 0 | 1 | 2, sleep: 0 as 0 | 1 | 2, smell: 0 as 0 | 1 | 2 };
+  let blur = -1;
+  const setBlur = (px: number): void => {
+    if (px === blur) return;
+    blur = px;
+    host.hud.setBlur(px);
+  };
   const reset = (): void => {
+    if (clean) return;
+    clean = true;
     Object.assign(thoughts, newThoughts());
     Object.assign(blinks, newBlinks());
     Object.assign(cues, newCues());
     caption.until = -1;
     DRUNK_VIEW.roll = 0;
     DRUNK_VIEW.yaw = 0;
-    host.hud.setBlur(0);
+    setBlur(0);
     waiting = false;
   };
   const press = { down: () => host.touchModel.interactDown(), up: () => host.touchModel.interactUp() };
@@ -102,8 +122,12 @@ export function createNeedsSide(
         reset();
         return;
       }
+      clean = false;
       const tick = state.tick;
-      const levels = { thirst: levelOf(self.needs, "thirst", tick), hunger: levelOf(self.needs, "hunger", tick), sleep: levelOf(self.needs, "sleep", tick), smell: levelOf(self.needs, "smell", tick) };
+      levels.thirst = levelOf(self.needs, "thirst", tick);
+      levels.hunger = levelOf(self.needs, "hunger", tick);
+      levels.sleep = levelOf(self.needs, "sleep", tick);
+      levels.smell = levelOf(self.needs, "smell", tick);
       const drinks = drinksNow(self.needs, tick);
       const drunk = drinks >= 4;
       const asleep = self.inside.phase === ASLEEP;
@@ -120,11 +144,11 @@ export function createNeedsSide(
         }
       }
       // The caption stands over what the room's murmur set, until it is time for it to go.
-      if (now < caption.until) host.hud.setHeard(caption.drunk ? slur(caption.text, displayLanguage()) : caption.text);
+      if (now < caption.until) host.hud.setHeard(caption.text);
 
       // The drinks: the view's sway for the town's `shot` and the page's blur.
       swayOf(drinks, now, reduced(), DRUNK_VIEW);
-      host.hud.setBlur(blurOf(drinks));
+      setBlur(blurOf(drinks));
 
       // Tired blinks through the doors' dark: on foot and awake, never in a car, and none under Reduce Motion.
       if (!asleep && onFoot && !reduced() && blinking(blinks, levels.sleep, now)) host.hud.setDark(true);
@@ -149,6 +173,3 @@ export function createNeedsSide(
     },
   };
 }
-
-/** The needs that have a thought, in the order they are said. */
-export const THOUGHT_NEEDS: readonly NeedName[] = NEED_ORDER;
