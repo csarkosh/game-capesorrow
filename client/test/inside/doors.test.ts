@@ -93,8 +93,8 @@ describe("the page's black cover", () => {
     const root = container.children[1] as El;
     const cover = root.children[0] as El;
     expect(cover.className).toBe("dark");
-    // (The cover first, then the people's captions and the closed caption of what is heard, then the lines.)
-    expect(root.children.map((c) => c.className)).toEqual(["dark", "speech", "heard", "line status", "line flash", "line prompt", "orders"]);
+    // (The cover first, then the drunk look's blur, then the people's captions and the closed caption of what is heard, then the lines.)
+    expect(root.children.map((c) => c.className)).toEqual(["dark", "blur", "speech", "heard", "line status", "line flash", "line prompt", "orders"]);
     // The style puts it over the whole screen, clear to begin with, and ignoring the pointer.
     const css = (container.children[0] as El).textContent;
     expect(css).toMatch(/\.walk-hud \.dark \{[^}]*inset: 0[^}]*opacity: 0[^}]*pointer-events: none/);
