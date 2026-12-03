@@ -48,7 +48,7 @@ const FIT = 0.001;
 export type RoomSolid = { readonly s: number; readonly d: number; readonly ax: number; readonly ad: number; readonly ha: number; readonly hb: number };
 
 export type InsideRoom = {
-  /** 1 the bar, 2 the cafe, 3 the lodging, 4 the municipal building (the player's office): what `Inside.place` holds. */
+  /** 1 the bar, 2 the cafe, 3 the lodging, 4 the municipal building (the player's office): what `Inside.place` holds. The name is what a room serves by (`needs/spots.ts` `servesOf`: a room named "restaurant" would serve meals, none is built yet). */
   readonly id: number;
   readonly name: "bar" | "cafe" | "lodging" | "office";
   readonly building: number;
