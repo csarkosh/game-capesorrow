@@ -177,15 +177,42 @@ describe("a horn sounded in a person's face", () => {
     expect(r.react.said).toHaveLength(0);
   });
 
-  it("covers an ear, but is not angry, for one who walks into the cone while the horn is already sounding", () => {
+  it("angers one who walks into the cone while the horn is already sounding, once, at the moment they are in it", () => {
     const r = rig();
     let z = NOSE + 30;
     const people = (): Seen[] => [person(1, 0, z)];
-    run(r, 0.5, people, () => [car(true)]);
-    z = NOSE + 5;
-    run(r, 0.5, people, () => [car(true)]);
-    expect(coverOf(r.horn, 1)).toBeGreaterThan(0.9);
+    run(r, 2, people, () => [car(true)]);
     expect(temperState(r.temper, 1)).toBe("calm");
+    z = NOSE + 5;
+    run(r, 0.3, people, () => [car(true)]);
+    expect(coverOf(r.horn, 1)).toBeGreaterThan(0.9);
+    expect(temperState(r.temper, 1)).toBe("angry");
+    expect(r.react.said).toHaveLength(1);
+    expect(HONKED).toContain(r.react.said[0]?.text);
+  });
+
+  it("angers one held in the cone through a ten second blast exactly once, with exactly one line", () => {
+    const r = rig();
+    const p = person(1, 0, NOSE + 5);
+    run(r, 10, () => [p], () => [car(true)]);
+    expect(temperState(r.temper, 1)).toBe("angry");
+    expect(r.react.said.filter((s) => s.key === 1)).toHaveLength(1);
+  });
+
+  it("angers whoever is with a person the horn angers, though they stand outside the cone", () => {
+    const r = rig();
+    const away = fromNose(5, 80);
+    const people = (): Seen[] => [
+      person(1, 0, NOSE + 5, { partner: 2 }),
+      person(2, away.x, away.z, { partner: 1 }),
+      person(4, 20, 20),
+    ];
+    run(r, 0.3, people, () => [car(true)]);
+    expect(temperState(r.temper, 1)).toBe("angry");
+    expect(temperState(r.temper, 2)).toBe("angry");
+    expect(temperState(r.temper, 4)).toBe("calm");
+    expect(r.react.said.filter((s) => s.key === 1)).toHaveLength(1);
+    expect(r.react.said.filter((s) => s.key === 2).length).toBeLessThanOrEqual(1);
   });
 
   it("leaves alone one who is diving, hopping, running or already angry, and angers nobody with no player to be angry at", () => {

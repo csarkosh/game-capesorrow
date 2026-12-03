@@ -10,9 +10,12 @@
  *   their path afterwards. A car that is parked and honks counts as one that moves.
  * - **In front and close.** One within `HORN_NEAR` metres of the car's nose, ahead of it, inside the cone `HORN_CONE` about its heading, puts a hand
  *   to their ear (`coverOf`: the weight of a second clip mixed into theirs, which `peopleParts.ts` reads, easing in over `HORN_COVER_IN` and out
- *   over `HORN_COVER_OUT`, kept up for `HORN_COVER_AFTER` seconds after the horn stops) and, at the horn's start, is angry at the player with a word
- *   from `HONKED` (`peopleTemper.ts`'s `anger`), not again within `HORN_AGAIN` seconds and not while they are angry already. Those they are with are
- *   left looking.
+ *   over `HORN_COVER_OUT`, kept up for `HORN_COVER_AFTER` seconds after the horn stops) and, is angry at the player, from the moment they are there and not only
+ *   at the horn's start (one who steps into the cone while it sounds, or is brought into it by a car creeping forward, is angered then), with a word
+ *   from `HONKED` (`peopleTemper.ts`'s `anger`), not again within `HORN_AGAIN` seconds and not while they are angry already, so that one blast held
+ *   on a person angers them once. Those they are with, in the cone or not, are angered too, as the temper angers the companions of one it has
+ *   provoked (`angerOthers`: they say what the temper has them say, not a word from `HONKED`, and a companion who is diving, down, scared or in the
+ *   water is left as `anger` leaves them).
  * - **Left alone.** One who is diving, falling, moved by another reaction, running, scared or in the water is not touched, and one who is angry
  *   from something else is not made angry again. Nothing here sets a dive, a hop or a jump, so nothing of it frightens whoever is about
  *   (`peopleTemper.ts` scares the people near a dive).
@@ -21,7 +24,7 @@ import { CAR_LENGTH } from "../../sim/car/tuning.js";
 import type { CarPose } from "../car/carPose.js";
 import { HONKED } from "../peopleWords.js";
 import { mindOf, move, wrap, type Mind, type ReactPlayer, type ReactSet, type Seen } from "./peopleReact.js";
-import { anger, temperState, type TemperSet } from "./peopleTemper.js";
+import { anger, angerOthers, temperState, type TemperSet } from "./peopleTemper.js";
 
 /** How far a horn is heard by people on the street (m), and how far off its level (m). */
 export const HORN_HEARD = 28, HORN_LEVEL = 4;
@@ -102,6 +105,17 @@ export function inFront(car: HornCar, hx: number, hz: number, x: number, z: numb
   return (vx * hx + vz * hz) / d >= HORN_CONE;
 }
 
+/**
+ * Makes those a person is with angry too, through the temper's own rule for it (`angerOthers`), and notes the moment against each one it changed,
+ * so that a horn held on a companion who calms down is not sounded at them again within `HORN_AGAIN`.
+ */
+function angerCompanions(set: HornSet, temper: TemperSet, react: ReactSet, people: readonly Seen[], p: Seen): void {
+  const calm: Seen[] = [];
+  for (const q of people) if (q.key !== p.key && (q.key === p.partner || q.partner === p.key) && temperState(temper, q.key) === "calm") calm.push(q);
+  angerOthers(temper, react, people, p);
+  for (const q of calm) if (temperState(temper, q.key) === "angry") personOf(set, q.key).last = set.clock;
+}
+
 /** Whether another reaction has hold of a person's body, so that this leaves it be. */
 function busyWith(m: Mind, mine: boolean): boolean {
   if (m.dive >= 0 || m.run || Number.isFinite(m.wy)) return true;
@@ -143,11 +157,10 @@ export function stepHorn(set: HornSet, react: ReactSet, temper: TemperSet, peopl
     const outside = !p.seated && !p.sheltered;
     const px = p.x + (m0?.ox ?? 0);
     const pz = p.z + (m0?.oz ?? 0);
-    // The nearest honking car this person hears, and whether one is pointed at them, and whether that one has only just begun.
+    // The nearest honking car this person hears, and whether one is pointed at them.
     let heard: Honk | null = null;
     let nearest = Infinity;
     let front = false;
-    let begun = false;
     if (outside) {
       for (const h of honks) {
         if (Math.abs(p.y - h.car.y) > HORN_LEVEL) continue;
@@ -157,10 +170,7 @@ export function stepHorn(set: HornSet, react: ReactSet, temper: TemperSet, peopl
           nearest = d;
           heard = h;
         }
-        if (inFront(h.car, h.hx, h.hz, px, pz)) {
-          front = true;
-          if (h.start) begun = true;
-        }
+        if (inFront(h.car, h.hx, h.hz, px, pz)) front = true;
       }
     }
     let q = set.people.get(p.key);
@@ -190,10 +200,12 @@ export function stepHorn(set: HornSet, react: ReactSet, temper: TemperSet, peopl
         q.lx = heard.car.x;
         q.lz = heard.car.z;
       } else q.look = Math.max(0, q.look - step);
-      // Angry at the player, at the horn's start: once in a while, and not at one who is angry already.
-      if (begun && player !== null && now - q.last >= HORN_AGAIN) {
+      // Angry at the player, the moment they are in front of a horn that sounds (not only at its first tick): once in a while, and not at one who
+      // is angry already, so a blast held on them angers them once; and whoever they are with is angry too, as the temper makes them for its own causes.
+      if (front && player !== null && now - q.last >= HORN_AGAIN) {
         q.last = now;
         anger(temper, react, p, "self", HONKED);
+        angerCompanions(set, temper, react, people, p);
         // The temper holds them now, and turns them on the player.
         q.look = 0;
         q.turned = false;

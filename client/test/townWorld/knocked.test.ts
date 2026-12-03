@@ -183,10 +183,10 @@ describe("what the cars have knocked down, as it is drawn", () => {
     }
     expect(KNOCK_VERTEX).not.toContain(`knockA${MAX_KNOCKED}`);
     expect(KNOCK_VERTEX).toContain("material.townKnocked>0.5");
-    // The knocked things' fields are the vertex stage's, as the doors' are.
+    // The knocked things' fields are the vertex stage's, as the doors' are, and the fragment stage's as well (the dark at a felled fence's foot: `fenceFootFade.test.ts`).
     const plugin = townSurfacePlugin({ color: {} as never, data: {} as never }, emptyTownReady(), false);
     const fields = (plugin.getUniforms?.() as { ubo: { name: string; visibility?: string }[] }).ubo;
-    for (const f of fields) if (f.name.startsWith("knock") || f.name === "townKnocked") expect(f.visibility, f.name).toBe("vertex");
+    for (const f of fields) if (f.name.startsWith("knock") || f.name === "townKnocked") expect(f.visibility, f.name).toBe("vertex-fragment");
     expect(fields.filter((f) => f.name.startsWith("knock")).length).toBe(MAX_KNOCKED * 4);
     for (let i = 0; i < MAX_KNOCKED; i++) {
       expect(KNOCK_VERTEX).toContain(`material.knockC${i};`);
