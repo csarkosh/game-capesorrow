@@ -60,6 +60,8 @@ import { loadHandParts, type HandHost, type HandParts } from "../hand/handParts.
 import { loadWatchParts, type WatchParts } from "../hand/watchParts.js";
 import { WATCH_SEEN } from "../hand/watchSeen.js";
 import { SWAY_INPUT, createArmSway } from "../hand/armSway.js";
+import { DRUNK_VIEW } from "../needs/drunkLook.js";
+import { servedAt } from "../needs/served.js";
 import { after, createLateJoin, nextFrame, type LateJoin } from "./lateJoin.js";
 import { HAND_SWITCH } from "../hand/handSwitch.js";
 import { roomDrawn } from "../insideReady.js";
@@ -883,6 +885,9 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       // Where the local player is by the rooms: the room is built or let go, the people and the town follow.
       const by = (me as { inside?: Inside } | undefined)?.inside;
       inside?.frame(by);
+      // The thing the local player was served is on their table while they eat or drink it (`../needs/served.ts`).
+      const mine = me as { order?: { item: number; ticks: number } } | undefined;
+      inside?.serve(by !== undefined && mine?.order !== undefined ? servedAt(worldSeed, by, mine.order) : null);
       whereNow = whereOf(by);
       townHidden = hidesTown(by);
       people?.setInside(whereNow);
@@ -909,6 +914,9 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         pose.y += sway.dy;
         pose.pitch += sway.pitch;
         pose.roll += sway.roll;
+        // What the drinks do to the view (`../needs/drunkLook.ts`, written each frame by the needs' half of the session): a slow roll and turn, nothing while sober.
+        pose.roll += DRUNK_VIEW.roll;
+        pose.yaw += DRUNK_VIEW.yaw;
         return out;
       }
       armSway.reset();

@@ -22,6 +22,7 @@ import { createMinimap } from "./game/map/minimap.js";
 const STYLE = `
 .walk-hud { position: absolute; inset: 0; pointer-events: none; font: 14px/1.4 ui-monospace, Menlo, monospace; color: #e8e8ea; }
 .walk-hud .dark { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+.walk-hud .blur { position: absolute; inset: 0; pointer-events: none; display: none; }
 .walk-hud .line { position: absolute; left: 0; right: 0; text-align: center; text-shadow: 0 1px 2px #000; }
 .walk-hud .status { top: 46%; }
 .walk-hud .flash { bottom: 12%; }
@@ -171,6 +172,8 @@ export type WalkHud = PageHud & {
   /** The Pause button now: its key, or null while none shows. */
   pause(): { key: string } | null;
   setDark(dark: boolean): void;
+  /** The drunk look's blur over the view, in CSS pixels (0 none); the view is softened by the page, and no line of the HUD is. */
+  setBlur(px: number): void;
   /** The lines the town's people are saying, each over its speaker's head: across and down as shares of the view, the words, and how much of it shows. */
   /** The local player as the map is to show them, or null where there is none (the map is then hidden). */
   setMap(frame: MapFrame | null): void;
@@ -331,6 +334,8 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   // First in the root, so that every line is over it.
   const cover = document.createElement("div");
   cover.className = "dark";
+  const blur = document.createElement("div");
+  blur.className = "blur";
   const status = document.createElement("div");
   status.className = "line status";
   const flash = document.createElement("div");
@@ -367,7 +372,7 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   const controls = hooks === null ? null : makeControls(hooks);
   const horn = controls === null ? null : makeHorn();
   const sportSwitch = controls === null ? null : makeSport();
-  root.append(cover, speech, heard, status, flash, prompt, orders, ...(controls === null || horn === null || sportSwitch === null ? [] : [controls.lamp, horn, sportSwitch.el, controls.mapBtn, controls.pause]));
+  root.append(cover, blur, speech, heard, status, flash, prompt, orders, ...(controls === null || horn === null || sportSwitch === null ? [] : [controls.lamp, horn, sportSwitch.el, controls.mapBtn, controls.pause]));
   style.textContent += DRIVE_BUTTONS_CSS;
   container.append(style, root);
   // The map in the corner: only the game's own HUD has one (a status line alone has none), and only where there is a page to put it on.
@@ -443,6 +448,14 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
     setDark(dark) {
       cover.style.transition = `opacity ${dark ? DARK_MS : CLEAR_MS}ms ease`;
       cover.style.opacity = dark ? "1" : "0";
+    },
+    setBlur(px) {
+      const on = px > 0;
+      if (on) {
+        blur.style.setProperty("backdrop-filter", `blur(${px.toFixed(1)}px)`);
+        blur.style.setProperty("-webkit-backdrop-filter", `blur(${px.toFixed(1)}px)`);
+      }
+      blur.style.display = on ? "block" : "none";
     },
     setSpeech(lines) {
       for (let i = 0; i < lines.length; i++) {

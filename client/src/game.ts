@@ -21,6 +21,7 @@ import { createClientSession, type ClientSession } from "@csarkosh/engine/net/cl
 import { createHostSession, type HostSession } from "@csarkosh/engine/net/host";
 import yard from "../levels/yard.json" with { type: "json" };
 import { CAR_COMMANDS, createCapeSide } from "./game/car/side.js";
+import { createNeedsSide } from "./game/needs/needsSide.js";
 import { INSIDE_COMMANDS } from "./game/doors.js";
 import { startClock, stepClock } from "./game/dayClock.js";
 import { createIndoorWeather } from "./game/insideWeather.js";
@@ -135,7 +136,7 @@ export const EMPTY_GAME: EmptyGame = {
   // Play's own bus where Play made one (`game/playSound.ts`), else a new one.
   audio: () => playSound.session(),
   hud: createWalkHud,
-  side: (host) => createCapeSide(host, walkSide(host)),
+  side: (host) => createNeedsSide(host, createCapeSide(host, walkSide(host))),
   host: (_level, _seed, clock, o) => createHostSession(WALK, createWalkWorld(o.forest, true), clock, { levelId: o.forest.levelId, hostPeerId: o.hostPeerId }),
   join: (_level, _seed, transport, clock, o) => createClientSession(WALK, createWalkWorld(o.forest, false), transport, clock, { expectedLevelId: o.expectedLevelId }),
 };

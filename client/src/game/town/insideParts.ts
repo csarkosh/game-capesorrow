@@ -33,6 +33,7 @@ import { insideGeometry } from "./insideGeometry.js";
 import { retargetLayers } from "./insideLayers.js";
 import { createInteriorTextures } from "./interiorTextures.js";
 import { setRoomDrawn } from "../insideReady.js";
+import { servedArrays, type Served } from "../needs/served.js";
 import { PERSON_MODELS, roomPeople, type Activity, type PersonModel } from "./people.js";
 import type { PlacedPerson } from "./peopleParts.js";
 import { xd, xp } from "./roomKit.js";
@@ -93,6 +94,8 @@ export type InsideHost = {
 export type InsideParts = {
   /** One frame: where the local player is by the rooms (undefined for a state with no record of it). Builds the room or lets it go. */
   frame(inside: Inside | undefined): void;
+  /** The thing the local player was served and is eating or drinking, on their table (`game/needs/served.ts`), or null for none: made when it first shows and let go when it does not. */
+  serve(served: Served | null): void;
   /** The id of the room that is built, or 0. */
   built(): number;
   dispose(): void;
@@ -106,6 +109,9 @@ export function createInsideParts(host: InsideHost): InsideParts {
   let mesh: Mesh | null = null;
   let glass: Mesh | null = null;
   let outsideMesh: Mesh | null = null;
+  // The served item's mesh, and the key of what it is (the room, the seat and the item).
+  let servedMesh: Mesh | null = null;
+  let servedKey = "";
   let textures: Textures = "idle";
   let rooms: { readonly material: PbrMaterialProps; landed(filled: boolean): void } | null = null;
   setRoomDrawn(false);
@@ -130,6 +136,15 @@ export function createInsideParts(host: InsideHost): InsideParts {
       console.warn("the rooms' texture arrays could not be made; the room is drawn with the town's textures:", error);
       textures = "failed";
     }
+  };
+
+  const dropServed = (): void => {
+    if (servedMesh === null) return;
+    removeFromScene(host.scene, servedMesh);
+    disposeMeshGpu(servedMesh);
+    host.uploads.dropped();
+    servedMesh = null;
+    servedKey = "";
   };
 
   const drop = (): void => {
@@ -214,8 +229,27 @@ export function createInsideParts(host: InsideHost): InsideParts {
       // Drawn: the player is in no room, or the room they are in is built, or there is no such room to build.
       setRoomDrawn(here === 0 || room === here || roomOf(host.ground.seed, here) === undefined);
     },
+    serve(served) {
+      if (served === null || room === 0) {
+        dropServed();
+        return;
+      }
+      if (served.key === servedKey) return;
+      dropServed();
+      const a = servedArrays(served);
+      const made = createPackedMesh(host.engine, "inside_served", a);
+      if (host.textured) made.pluginVertexData = packSurface(a.surface);
+      made.material = host.material;
+      made.renderOrder = host.order;
+      addToScene(host.scene, made);
+      host.uploads.count("geometry", packedBytes(a.positions.length / 3, a.indices.length, a.surface.byteLength), 4);
+      host.uploads.made();
+      servedMesh = made;
+      servedKey = served.key;
+    },
     built: () => room,
     dispose() {
+      dropServed();
       drop();
       setRoomDrawn(true);
     },
