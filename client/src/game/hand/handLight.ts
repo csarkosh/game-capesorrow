@@ -57,3 +57,38 @@ export function lightTorch(lamp: RenderLamp, place: { x: number; y: number; z: n
   state.colour.b = TORCH_COLOUR[2] * (eng.colour.b / LAMP_COLOUR[2]);
   lamp.lit.state = state as LampState;
 }
+
+/**
+ * The torch while its arm is still being loaded: a tired battery's dim light with two soft dips in every `WARM_PERIOD`, then full as the hand comes up. As a part of the lit
+ * torch's brightness. Never more than two dips in any second, and none where the player asks for less motion.
+ */
+export const WARM_LEVEL = 0.22, WARM_PERIOD = 1.6, WARM_DIPS: readonly { at: number; half: number; deep: number }[] = [{ at: 0.48, half: 0.13, deep: 0.75 }, { at: 1.06, half: 0.15, deep: 0.6 }];
+/** Seconds the dim light takes to come on, and to give way once the arm is there. */
+export const WARM_ON = 0.12, WARM_OFF = 0.6;
+
+/** The dim light `t` seconds after the switch. */
+export function warmAt(t: number, still: boolean): number {
+  const on = Math.min(1, Math.max(0, t / WARM_ON));
+  if (still) return WARM_LEVEL * on;
+  const at = t % WARM_PERIOD;
+  let keep = 1;
+  for (const d of WARM_DIPS) keep -= d.deep * Math.max(0, 1 - Math.abs(at - d.at) / d.half);
+  return WARM_LEVEL * on * keep;
+}
+
+/** Steps the dim light: `lit` is the torch on, `waiting` its arm not there yet. 0 throughout where the arm was ready at the press. */
+export function createWarmUp(still: () => boolean): (dt: number, lit: boolean, waiting: boolean) => number {
+  let t = 0;
+  let level = 0;
+  return (dt, lit, waiting) => {
+    if (!lit) {
+      t = level = 0;
+    } else if (waiting) {
+      t += dt;
+      level = warmAt(t, still());
+    } else if (level > 0) {
+      level = Math.max(0, level - (WARM_LEVEL / WARM_OFF) * dt);
+    }
+    return level;
+  };
+}

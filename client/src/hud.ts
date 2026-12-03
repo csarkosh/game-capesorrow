@@ -7,10 +7,11 @@
  */
 import { lineIcon } from "@csarkosh/engine/game/icons";
 import type { PageHud } from "@csarkosh/engine/game/sessionGame";
-import { HORN_LABEL, MAP_BUTTON_LABEL, PAUSE_LABEL } from "./game/words.js";
+import { HORN_LABEL, MAP_BUTTON_LABEL, PAUSE_LABEL, SPORT_LABEL } from "./game/words.js";
 import { HORN_HELD } from "./game/car/hornKey.js";
+import { toggleSport } from "./game/car/sportMode.js";
 import { WATCH_SEEN, toggleWatch } from "./game/hand/watchSeen.js";
-import { BUTTON_EDGE, BUTTON_GAP, DRIVE_BUTTONS_CSS, HAND_SIZE, PEDAL_SIZE, createDriveButtons } from "./game/car/driveButtons.js";
+import { BUTTON_EDGE, DRIVE_BUTTONS_CSS, HAND_SIZE, createDriveButtons } from "./game/car/driveButtons.js";
 import { MARGIN, dashBox, gaugeLayout, type GaugeFeed } from "./game/car/gauges.js";
 import { createGauges } from "./game/car/gaugesDraw.js";
 import { speedUnit } from "./game/units.js";
@@ -45,7 +46,7 @@ const STYLE = `
 .walk-hud .lamp.shown { display: flex; }
 .walk-hud .lamp.lit { opacity: 1; box-shadow: 0 0 0 1px #ffd24d; }
 .walk-hud .lamp svg { width: 22px; height: 22px; display: block; }
-.walk-hud .lamp .key, .walk-hud .pause .key, .walk-hud .mapbtn .key, .walk-hud .horn .key {
+.walk-hud .lamp .key, .walk-hud .pause .key, .walk-hud .mapbtn .key, .walk-hud .horn .key, .walk-hud .sport .key {
   display: inline-block; min-width: 1.4em; padding: 3px 5px; text-align: center;
   border: 1px solid rgba(255, 255, 255, 0.45); border-bottom-width: 2px; border-radius: 4px;
   font-family: ui-monospace, monospace; font-size: 12px; letter-spacing: 0.04em;
@@ -86,9 +87,9 @@ const STYLE = `
 .walk-hud .horn:hover, .walk-hud .horn:focus-visible { opacity: 1; }
 .walk-hud .horn:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.7); outline-offset: 3px; }
 .walk-hud .horn svg { width: 22px; height: 22px; display: block; }
-/* On a touch screen it is the touch layer's own button (the engine's touchControls.ts: 44 px round, no key) over its lamp button (at 154 px) at the same 10 px gap, and the map button stands over it. */
+/* On a touch screen it is the touch layer's own button (the engine's touchControls.ts: 44 px round, no key) over its lamp button (at 208 px while the local player drives, with the Drive and Sport switch under it) at the same 10 px gap, and the map button stands over it. */
 .walk-hud .horn.tap {
-  bottom: calc(208px + env(safe-area-inset-bottom, 0px)); z-index: 16;
+  bottom: calc(262px + env(safe-area-inset-bottom, 0px)); z-index: 16;
   justify-content: center; width: 44px; height: 44px; box-sizing: border-box; padding: 0; border-radius: 50%;
   backdrop-filter: blur(4px);
   transition: opacity 120ms ease-out, transform 80ms ease-out, background 80ms ease-out, box-shadow 300ms ease-out;
@@ -97,7 +98,42 @@ const STYLE = `
 .walk-hud .horn.tap:hover { opacity: 0.35; }
 .walk-hud .horn.tap.lit, .walk-hud .horn.tap.held, .walk-hud .horn.tap.lit:hover, .walk-hud .horn.tap.held:hover { opacity: 1; box-shadow: none; }
 .walk-hud .horn.tap.held { transform: scale(0.92); background: rgba(255, 255, 255, 0.18); }
-.walk-hud.horned .mapbtn.tap { bottom: calc(262px + env(safe-area-inset-bottom, 0px)); }
+/* Drive or Sport, while the local player drives: a switch between the selector's two letters, just under the headlights' control, where the map button stands on foot (that one goes over the horn's meanwhile). The letter in force is lit, Sport's in the needles' amber. */
+.walk-hud .sport {
+  position: absolute; left: calc(14px + env(safe-area-inset-left, 0px)); bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  display: none; align-items: center; gap: 8px; height: 36px; box-sizing: border-box; padding: 0 10px 0 5px; pointer-events: auto; cursor: pointer;
+  color: #fff; background: rgba(16, 16, 20, 0.72); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 22px;
+  font: 500 13px/1 system-ui, sans-serif; opacity: 0.35; transition: opacity 300ms ease-out, box-shadow 300ms ease-out;
+  touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+}
+.walk-hud .sport.shown { display: flex; }
+.walk-hud .sport.lit { opacity: 1; box-shadow: 0 0 0 1px #e8a25c; }
+.walk-hud .sport:hover, .walk-hud .sport:focus-visible { opacity: 1; }
+.walk-hud .sport:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.7); outline-offset: 3px; }
+.walk-hud .sport .modes { display: flex; gap: 2px; }
+.walk-hud .sport .mode { width: 22px; height: 24px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-weight: 600; color: rgba(255, 255, 255, 0.5); transition: background 160ms ease-out, color 160ms ease-out; }
+.walk-hud .sport .mode.now { background: rgba(255, 255, 255, 0.2); color: #fff; }
+.walk-hud .sport.lit .mode.now { background: #e8a25c; color: #17130e; }
+.walk-hud.seated .mapbtn:not(.tap) { bottom: calc(152px + env(safe-area-inset-bottom, 0px)); }
+/* On a touch screen it is round as the touch layer's buttons are, with the two letters in it, and stands at the touch layer's lamp button's place (154 px), over the stick: while the local player drives that button, the horn's and the map's each go up by one (54 px). */
+.walk-hud .sport.tap {
+  bottom: calc(154px + env(safe-area-inset-bottom, 0px)); z-index: 16;
+  justify-content: center; width: 44px; height: 44px; padding: 0; border-radius: 50%; backdrop-filter: blur(4px);
+  transition: opacity 120ms ease-out, transform 80ms ease-out, box-shadow 300ms ease-out;
+}
+.walk-hud .sport.tap .key { display: none; }
+.walk-hud .sport.tap .modes { gap: 1px; }
+.walk-hud .sport.tap .mode { width: 17px; height: 20px; border-radius: 9px; font-size: 12px; }
+.walk-hud .sport.tap:hover { opacity: 0.35; }
+.walk-hud .sport.tap.lit, .walk-hud .sport.tap.lit:hover { opacity: 1; }
+.walk-hud .sport.tap:active { opacity: 1; transform: scale(0.92); }
+html.cape-driving .touch .lamp { bottom: calc(208px + env(safe-area-inset-bottom, 0px)); }
+.walk-hud.horned .mapbtn.tap { bottom: calc(316px + env(safe-area-inset-bottom, 0px)); }
+/* A phone on its side has no room for four over the stick under the touch layer's Pause: the horn stands beside the headlights' button and the map's under it. */
+@media (max-height: 490px) {
+  .walk-hud.horned .horn.tap { left: calc(68px + env(safe-area-inset-left, 0px)); bottom: calc(208px + env(safe-area-inset-bottom, 0px)); }
+  .walk-hud.horned .mapbtn.tap { left: calc(68px + env(safe-area-inset-left, 0px)); bottom: calc(154px + env(safe-area-inset-bottom, 0px)); }
+}
 /* The Pause button, for a keyboard: the bars and the key that pauses, at the top left corner where the touch layer's own Pause sits; the page's mute sits over it. As faint as the lamp's hint, up under the pointer and on focus, and pressed it pauses as the key does. Hidden by default. */
 .walk-hud .pause {
   /* Under the mute button, 44px tall at 14px from the corner. */
@@ -137,7 +173,7 @@ export type WalkHud = PageHud & {
   setHeard(line: string | null): void;
   /**
    * The driver's gauges (`game/car/gauges.ts`): the driven car's revs, gear and speed each frame, or null while the local player is not
-   * driving. `away` puts them away while driving (the cinematic view), and `touch` shows a touch driver's pedal and handbrake buttons.
+   * driving. `away` puts them away while driving (the cinematic view), and `touch` shows a touch driver's handbrake button.
    */
   setDrive(feed: GaugeFeed | null, away: boolean, touch: boolean): void;
   /**
@@ -145,6 +181,8 @@ export type WalkHud = PageHud & {
    * on a touch screen (`touch`); lit while `sounding`. Pressing it holds `HORN_HELD.button`.
    */
   setHorn(shown: boolean, touch: boolean, sounding: boolean): void;
+  /** The switch between Drive and Sport (`sportMode.ts`), just under the headlights' control: shown while the local player drives, round on a touch screen (`touch`), and lit in Sport. */
+  setSport(shown: boolean, touch: boolean, sport: boolean): void;
 };
 
 /** What the lamp's hint draws: the hand torch, or the car's headlights. */
@@ -219,6 +257,36 @@ function makeHorn(): HTMLButtonElement {
   return horn;
 }
 
+/** The switch between Drive and Sport: the selector's two letters and the key, a press of which changes the mode. */
+function makeSport(): { el: HTMLButtonElement; drive: HTMLElement; sport: HTMLElement } {
+  const el = document.createElement("button");
+  el.type = "button";
+  el.className = "sport";
+  el.setAttribute("aria-label", SPORT_LABEL);
+  el.setAttribute("aria-keyshortcuts", "Shift");
+  el.setAttribute("aria-pressed", "false");
+  const modes = document.createElement("span");
+  modes.className = "modes";
+  const letter = (text: string): HTMLElement => {
+    const span = document.createElement("span");
+    span.className = "mode";
+    span.textContent = text;
+    return span;
+  };
+  const drive = letter("D");
+  const sport = letter("S");
+  modes.append(drive, sport);
+  const key = document.createElement("span");
+  key.className = "key";
+  key.textContent = "Shift";
+  el.append(modes, key);
+  // The press is kept from the look drag under it; the click, a finger's or the keyboard's, is the change.
+  el.addEventListener("pointerdown", (e) => e.stopPropagation());
+  el.addEventListener("click", () => toggleSport());
+  el.addEventListener("contextmenu", (e) => e.preventDefault());
+  return { el, drive, sport };
+}
+
 /** The lamp's hint and the Pause button, as Day Hike's HUD makes them: the button's click is the hook's. */
 function makeControls(hooks: { onPause(): void }): { lamp: HTMLElement; lampKey: HTMLElement; pause: HTMLElement; pauseKey: HTMLElement; mapBtn: HTMLElement } {
   const lamp = document.createElement("div");
@@ -286,12 +354,13 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   // The lamp's hint and the Pause button: the game's own HUD has them (a status line alone has none).
   const controls = hooks === null ? null : makeControls(hooks);
   const horn = controls === null ? null : makeHorn();
-  root.append(cover, speech, heard, status, flash, prompt, ...(controls === null || horn === null ? [] : [controls.lamp, horn, controls.mapBtn, controls.pause]));
+  const sportSwitch = controls === null ? null : makeSport();
+  root.append(cover, speech, heard, status, flash, prompt, ...(controls === null || horn === null || sportSwitch === null ? [] : [controls.lamp, horn, sportSwitch.el, controls.mapBtn, controls.pause]));
   style.textContent += DRIVE_BUTTONS_CSS;
   container.append(style, root);
   // The map in the corner: only the game's own HUD has one (a status line alone has none), and only where there is a page to put it on.
   const map = hooks === null || typeof window === "undefined" ? null : createMinimap(container, hooks);
-  // The driver's gauges and a touch driver's two buttons: the game's own HUD has them, where there is a page to draw them on.
+  // The driver's gauges and a touch driver's handbrake: the game's own HUD has them, where there is a page to draw them on.
   const drive = hooks === null || typeof window === "undefined" ? null : {
     gauges: createGauges(root, speedUnit(typeof navigator === "undefined" ? [] : (navigator.languages ?? [navigator.language]))),
     buttons: createDriveButtons(root),
@@ -389,8 +458,8 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       root.classList.toggle("driving", shown);
       const at = gaugeLayout(viewW, viewH, dashShown);
       if (shown) root.style.setProperty("--gauge-top", `calc(${Math.round(at.bottom + at.h + 8)}px + env(safe-area-inset-bottom, 0px))`);
-      // The buttons stand at the right of the foot, over the dash unit when it is up, and over the gauges where the screen is too narrow for both.
-      const held = PEDAL_SIZE + BUTTON_GAP + HAND_SIZE + BUTTON_EDGE;
+      // The handbrake stands at the right of the foot, over the dash unit when it is up, and over the gauges where the screen is too narrow for both.
+      const held = HAND_SIZE + BUTTON_EDGE;
       const clash = viewW - held < at.left + at.w + 8;
       drive.buttons.show(touch && feed !== null, Math.max(dashShown ? dashBox(viewW).h + MARGIN : BUTTON_EDGE, clash ? at.bottom + at.h + MARGIN : 0));
     },
@@ -406,6 +475,19 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
         HORN_HELD.button = false;
         horn.classList.remove("held");
       }
+    },
+    setSport(shown, touch, sport) {
+      if (sportSwitch === null) return;
+      const { el, drive: d, sport: s } = sportSwitch;
+      el.classList.toggle("shown", shown);
+      el.classList.toggle("tap", shown && touch);
+      el.classList.toggle("lit", shown && sport);
+      el.setAttribute("aria-pressed", String(sport));
+      d.classList.toggle("now", !sport);
+      s.classList.toggle("now", sport);
+      // What stands beside it moves for it: the map's button, and on a touch screen the touch layer's own lamp button, which is no child of this root.
+      root.classList.toggle("seated", shown);
+      if (typeof document !== "undefined") document.documentElement?.classList?.toggle("cape-driving", shown && touch);
     },
     setLamp(state) {
       wanted = state;
@@ -426,6 +508,7 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       if (flashTimer !== null) clearTimeout(flashTimer);
       map?.dispose();
       HORN_HELD.button = false;
+      if (typeof document !== "undefined") document.documentElement?.classList?.remove("cape-driving");
       root.remove();
       style.remove();
     },

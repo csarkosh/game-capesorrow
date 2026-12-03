@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coverScale, createFilmTurn, TURN_DEGREES, TURN_MS, turnAt, turnFrames, turnTitle, type TurnEnv, type Turnable } from "../../src/game/filmTurn.js";
+import { coverScale, createFilmTurn, TURN_DEGREES, TURN_MS, turnAt, turnFrames, type TurnEnv, type Turnable } from "../../src/game/filmTurn.js";
 
 /** Whether the `w` by `h` window lies inside itself turned by `degrees` about its centre and scaled by `scale`. */
 function covers(w: number, h: number, degrees: number, scale: number): boolean {
@@ -19,12 +19,12 @@ const read = (transform: string) => {
 };
 
 describe("the film's turn", () => {
-  it("goes slowly from level to 30 degrees counter-clockwise on the screen, eased at both ends and never back", () => {
-    expect(TURN_DEGREES).toBe(30);
-    expect(TURN_MS).toBeGreaterThanOrEqual(30_000);
+  it("goes slowly from level to 20 degrees counter-clockwise on the screen, eased at both ends and never back", () => {
+    expect(TURN_DEGREES).toBe(20);
+    expect(TURN_MS).toBe(20_000);
     expect(turnAt(0)).toBe(0);
-    expect(turnAt(0.5)).toBeCloseTo(15, 6);
-    expect(turnAt(1)).toBeCloseTo(30, 6);
+    expect(turnAt(0.5)).toBeCloseTo(10, 6);
+    expect(turnAt(1)).toBeCloseTo(20, 6);
     let last = 0;
     for (let i = 1; i <= 100; i++) {
       const now = turnAt(i / 100);
@@ -33,13 +33,13 @@ describe("the film's turn", () => {
     }
     // Eased: the first and last hundredth move far less than the middle one.
     expect(turnAt(0.01)).toBeLessThan((turnAt(0.51) - turnAt(0.5)) / 10);
-    expect(30 - turnAt(0.99)).toBeLessThan((turnAt(0.51) - turnAt(0.5)) / 10);
+    expect(20 - turnAt(0.99)).toBeLessThan((turnAt(0.51) - turnAt(0.5)) / 10);
   });
 
   it("scales the picture so no corner is empty, at any angle of any window, and not at all while it is level", () => {
     expect(coverScale(1920, 1080, 0)).toBe(1);
     for (const [w, h] of SHAPES) {
-      for (let d = 0; d <= 30; d += 0.5) {
+      for (let d = 0; d <= 20; d += 0.5) {
         expect(covers(w, h, -d, coverScale(w, h, d))).toBe(true);
         if (d > 0) expect(covers(w, h, -d, coverScale(w, h, d) * 0.99)).toBe(false);
       }
@@ -50,7 +50,7 @@ describe("the film's turn", () => {
     for (const [w, h] of SHAPES) {
       const frames = turnFrames(w, h);
       expect(read(frames[0]!.transform)).toEqual({ degrees: 0, scale: 1 });
-      expect(read(frames.at(-1)!.transform).degrees).toBeCloseTo(-30, 3);
+      expect(read(frames.at(-1)!.transform).degrees).toBeCloseTo(-20, 3);
       expect(frames[0]!.offset).toBe(0);
       expect(frames.at(-1)!.offset).toBe(1);
       for (let i = 1; i < frames.length; i++) {
@@ -156,18 +156,6 @@ describe("the turn on the page", () => {
     const a = element();
     turn.add(a.el);
     expect(a.runs[0]!.startTime).toBe(20_000);
-  });
-
-  it("takes the title page's film and still as the engine's loop puts them there", () => {
-    const turn = createFilmTurn(env().full);
-    turn.begin();
-    const film = element(), still = element();
-    const asked: string[] = [];
-    const letGo = turnTitle(turn, { querySelectorAll: (selector) => (asked.push(selector), selector.startsWith("video") ? [film.el] : [still.el]) });
-    expect(asked).toEqual(["video.landing-loop", "img.landing-bg"]);
-    expect([film.runs.length, still.runs.length]).toEqual([1, 1]);
-    letGo();
-    expect([film.runs[0]!.cancelled, still.runs[0]!.cancelled]).toEqual([true, true]);
   });
 
   it("does not turn under reduced motion, nor where it never began", () => {

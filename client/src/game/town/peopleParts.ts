@@ -71,8 +71,10 @@ export const INDOOR_DARKEN = 0.92;
 
 /** The clips an arm raised against a light is taken from, the first a model has: one made for it (`shield`), else the nearest the models carry, a hand raised to the head (`call`). */
 export const SHIELD_CLIPS: readonly string[] = ["shield", "call"];
-/** The clips a hand put to the ear against a noise is taken from, the first a model has: the hand raised to the head (`call`), else the shielding arm. */
-export const COVER_CLIPS: readonly string[] = ["call", "shield"];
+/** The clips of a body covering its ears against a noise, the first a model has: both hands over them (`cover`), else a hand raised to the head (`call`). */
+export const COVER_CLIPS: readonly string[] = ["cover", "call", "shield"];
+/** The same for a body with a cup or a phone in its right hand: the left hand over its ear and the right left low with what it holds. */
+export const COVER_HELD_CLIPS: readonly string[] = ["cover_left", ...COVER_CLIPS];
 
 /** The height of the seat the sitting clips were made for (m): a chair's, and a bar stool's. */
 export const CHAIR_CLIP_SEAT = 0.46;
@@ -179,7 +181,8 @@ export type PeopleParts = {
    */
   setShield(shield: ((key: number) => number) | null): void;
   /**
-   * How far a body has put a hand to its ear against a noise, 0 to 1, asked for as `setShield` is: the clip `COVER_CLIPS` names first (that a model has) is mixed in at that weight.
+   * How far a body has covered its ears against a noise, 0 to 1, asked for as `setShield` is: the clip `COVER_CLIPS` names first (that a model has) is mixed in at that weight
+   * (`COVER_HELD_CLIPS` for a body that holds something).
    * Where a body is asked for both, the larger weight is the one written, with its own clip.
    */
   setCover(cover: ((key: number) => number) | null): void;
@@ -740,9 +743,10 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           reclipped = true;
         }
       }
-      // A body with an arm up against a light, or a hand at its ear against a noise: that clip mixed into its own, by the weight it is asked for (`setShield`, `setCover`); where both are asked, the larger.
+      // A body with an arm up against a light, or its hands over its ears against a noise: that clip mixed into its own, by the weight it is asked for (`setShield`, `setCover`); where both are asked, the larger.
       const arm = shield === null ? undefined : SHIELD_CLIPS.map((name) => model.clips.get(name)).find((c) => c !== undefined);
       const ear = cover === null ? undefined : COVER_CLIPS.map((name) => model.clips.get(name)).find((c) => c !== undefined);
+      const earHeld = cover === null ? undefined : COVER_HELD_CLIPS.map((name) => model.clips.get(name)).find((c) => c !== undefined);
       if (arm !== undefined || ear !== undefined) {
         const put = (k: number, w: number, clip: NonNullable<typeof arm>): void => {
           const at = k * CLIP_FLOATS;
@@ -753,15 +757,15 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           out[at + 7] = out[at + 3] as number;
         };
         /** The larger of what the light and the noise ask of a body, and the clip it is: none where neither asks. */
-        const asked = (key: number): { w: number; clip: NonNullable<typeof arm> | undefined } => {
+        const asked = (key: number, holds: boolean): { w: number; clip: NonNullable<typeof arm> | undefined } => {
           const a = shield !== null && arm !== undefined ? shield(key) : 0;
           const e = cover !== null && ear !== undefined ? cover(key) : 0;
-          return e > a ? { w: e, clip: ear } : { w: a, clip: arm };
+          return e > a ? { w: e, clip: holds ? earHeld : ear } : { w: a, clip: arm };
         };
         for (const [k, i] of batch.shown.entries()) {
           const person = batch.people[i] as PlacedPerson;
           // A body in a dive, a fall, a shove or the run keeps that clip whole: no hand goes up until it is over.
-          const ask = batch.diving[i] !== 0 ? { w: 0, clip: arm ?? ear } : asked(keyOf.get(person) as number);
+          const ask = batch.diving[i] !== 0 ? { w: 0, clip: arm ?? ear } : asked(keyOf.get(person) as number, person.held !== null);
           const w = ask.w;
           const was = batch.shielded[i] as number;
           if (w === 0 && was === 0) continue;
@@ -770,7 +774,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           reclipped = true;
         }
         for (const [q, i] of wnext.entries()) {
-          const ask = batch.wdiving[i] !== 0 && batch.wdiving[i] !== STILL ? { w: 0, clip: arm ?? ear } : asked(WALKER_KEY + (batch.walkers[i] as Walker).id);
+          const ask = batch.wdiving[i] !== 0 && batch.wdiving[i] !== STILL ? { w: 0, clip: arm ?? ear } : asked(WALKER_KEY + (batch.walkers[i] as Walker).id, false);
           const w = ask.w;
           const was = batch.wshielded[i] as number;
           if (w === 0 && was === 0) continue;

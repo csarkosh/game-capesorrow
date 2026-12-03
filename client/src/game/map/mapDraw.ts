@@ -57,6 +57,9 @@ export const OPS_PER_TILE = 40;
 /** How many drawing operations a frame has besides its tiles': the water, the land, the quay, the route's two, the slim line, and the marks: three for a pin (four at the border) of each of four places, two for each of five flags, three for the player. The street names are one each besides, and a tile has at most as many as it has labels. */
 export const OPS_FIXED = 60;
 
+/** The survey grid's squares, pixels of the view. */
+const GRID_PX = 30;
+
 /** A tile: its place in the grid of tiles, its cells that hold something, and the world's rectangle it covers. */
 export type Tile = { readonly tx: number; readonly tz: number; readonly cells: MapCell[]; readonly x0: number; readonly z0: number };
 
@@ -88,6 +91,10 @@ export class MapDrawer {
   built = 0;
   buildMs = 0;
   tiles: Tile[] = [];
+  /** Draws only the tiles whose paths are made (`makeNext` makes them, one a frame), so that no frame makes a view's all at once. Off, a draw makes what it lacks. */
+  onlyMade = false;
+  /** Whether the last frame left out a tile whose paths were not made. */
+  partial = false;
   private readonly paths = new Map<Tile, TilePaths>();
   private readonly tileIndex = new Map<MapData, Map<number, Tile>>();
   private land: PathLike | null = null;
@@ -153,6 +160,25 @@ export class MapDrawer {
       this.buildMs += this.clock() - t0;
     }
     return p;
+  }
+
+  /** How many of these tiles have their paths, 0 to 1. */
+  madeOf(tiles: readonly Tile[]): number {
+    let n = 0;
+    for (const t of tiles) if (this.paths.has(t)) n++;
+    return tiles.length === 0 ? 1 : n / tiles.length;
+  }
+
+  /** Makes the paths of one tile that has none, one of `first` (in their order) before the others. Answers false once every tile has its paths. */
+  makeNext(data: MapData, first: readonly Tile[] = []): boolean {
+    for (const list of [first, this.tilesOf(data).values()]) {
+      for (const tile of list) {
+        if (this.paths.has(tile)) continue;
+        this.pathsOf(tile);
+        return true;
+      }
+    }
+    return false;
   }
 
   private landPath(data: MapData): PathLike {
@@ -230,7 +256,14 @@ export class MapDrawer {
       this.ops++;
     }
     const list: TilePaths[] = [];
-    for (const t of tiles) list.push(this.pathsOf(t));
+    const shown: Tile[] = [];
+    for (const t of tiles) {
+      if (this.onlyMade && !this.paths.has(t)) continue;
+      shown.push(t);
+      list.push(this.pathsOf(t));
+    }
+    this.partial = list.length < tiles.length;
+    if (this.partial) this.surveyGrid(v, pal);
     const fillAll = (field: "made" | "green" | "block" | "deck" | "pavement" | "building" | "landmark" | "enterable", colour: string): void => {
       for (const c of list) {
         const p = c[field];
@@ -288,7 +321,7 @@ export class MapDrawer {
 
     // Everything else is in the view's pixels.
     ctx.setTransform(k, 0, 0, k, 0, 0);
-    this.labels(s, pal, tiles);
+    this.labels(s, pal, shown);
     if (s.route !== null) this.route(s, pal);
     this.marks(s, pal);
     if (s.slim !== null) this.slim(s, pal, s.slim);
@@ -297,6 +330,23 @@ export class MapDrawer {
       drawWatchRim(ctx, v.w, v.h);
       this.ops += 2;
     }
+  }
+
+  /** The sheet the streets arrive on while some of the view's tiles are still to be made: a faint square grid, under the world's transform. */
+  private surveyGrid(v: MapView, pal: Palette): void {
+    const step = GRID_PX * v.mpp;
+    const reach = Math.hypot(v.w, v.h) * v.mpp;
+    const grid = this.ctx.newPath();
+    for (let x = Math.floor((v.cx - reach) / step) * step; x <= v.cx + reach; x += step) {
+      grid.moveTo(x, v.cz - reach);
+      grid.lineTo(x, v.cz + reach);
+    }
+    for (let z = Math.floor((v.cz - reach) / step) * step; z <= v.cz + reach; z += step) {
+      grid.moveTo(v.cx - reach, z);
+      grid.lineTo(v.cx + reach, z);
+    }
+    this.ctx.stroke(grid, pal.stair, v.mpp, { alpha: 0.35 });
+    this.ops++;
   }
 
   private labels(s: Scene, pal: Palette, tiles: readonly Tile[]): void {
