@@ -39,6 +39,9 @@ export const ARCH = {
   STRUT_ALONG: 0.7,
   PORTAL_DEPTH: 0.9,
   PORTAL_KNEE: 0.45,
+  /** The portal's haunch at each corner: its steps and how far in from the rib's inner face the top step reaches. */
+  HAUNCH_STEPS: 3,
+  HAUNCH_REACH: 1.5,
   PORTAL_ALONG: 0.8,
   STRUT_MORE: 40,
 } as const;

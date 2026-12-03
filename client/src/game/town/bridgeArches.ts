@@ -7,18 +7,24 @@
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { BRIDGE_PARAPET } from "../../sim/town/bridgeDeck.js";
 import { ARCH, RIB_IN, RIB_OUT, archesOf, ribBounds, type Arch } from "./archRule.js";
-import { CONCRETE, CONCRETE_UNDER, STRUCT, at, column, lampStands, postDetail, stations, type StructEnv } from "./bridgeStructure.js";
+import { CONCRETE, CONCRETE_UNDER, STRUCT, at, column, lampStands, postDetail, type StructEnv } from "./bridgeStructure.js";
 import { withMat } from "./materials.js";
 import { scaled, type MeshBuilder, type Rgb } from "./meshBuilder.js";
 import type { Bridge } from "../../sim/town/bridgeDeck.js";
 
-/** The sweep's step along the span at each level, metres. */
-const STEP: readonly number[] = [2.4, 6];
+/** The sweep's step along the span at each level, metres, and the fewest straight pieces a rib is swept in at either level (a rib is a curve to the eye, not a few chords: from the deck the arch's line must not read as a box frame). */
+const STEP: readonly number[] = [1.5, 3];
+export const RIB_PIECES_LEAST = 16;
 const RIB: Rgb = scaled(CONCRETE, 1.02);
 
 /** One rib: its four long faces swept along the span in stations, and the two end caps. `sg` is the deck's side. */
 function rib(m: MeshBuilder, b: Bridge, a: Arch, sg: -1 | 1, lod: 0 | 1): void {
-  const zs = stations(a.z0 - ARCH.OVER, a.z1 + ARCH.OVER, STEP[lod] as number);
+  const z0 = a.z0 - ARCH.OVER;
+  const z1 = a.z1 + ARCH.OVER;
+  // An even number of pieces, so that a station stands at the crown.
+  const pieces = Math.max(RIB_PIECES_LEAST, 2 * Math.ceil((z1 - z0) / (STEP[lod] as number) / 2));
+  const zs: number[] = [];
+  for (let k = 0; k <= pieces; k++) zs.push(k === pieces ? z1 : z0 + ((z1 - z0) * k) / pieces);
   const o0 = sg * RIB_IN;
   const o1 = sg * RIB_OUT;
   const lo = (z: number): number => ribBounds(a, z).lo;
@@ -54,7 +60,7 @@ function strut(m: MeshBuilder, b: Bridge, z: number, axis: number): void {
   m.box(b.centreX(z), z, b.gradeAt(z) + axis - ARCH.STRUT_DEPTH / 2, 1, 0, half, ARCH.STRUT_ALONG / 2, ARCH.STRUT_DEPTH, scaled(CONCRETE, 0.98), scaled(CONCRETE, 1.1), true, CONCRETE_UNDER);
 }
 
-/** A portal: a lintel between the ribs with a stepped crest over it and a knee under each end (the knees' underside still over `ARCH.CLEAR`). */
+/** A portal: a lintel between the ribs with a stepped crest over it and a stepped haunch under each end (the haunches' underside still over `ARCH.CLEAR`). */
 function portal(m: MeshBuilder, b: Bridge, z: number, axis: number): void {
   const half = RIB_IN + ARCH.RIB_WIDTH / 2;
   const x = b.centreX(z);
@@ -66,13 +72,17 @@ function portal(m: MeshBuilder, b: Bridge, z: number, axis: number): void {
   // The stepped crest: two narrower blocks over the lintel's middle.
   m.box(x, z, yb + d, 1, 0, 2.2, along - 0.1, 0.4, scaled(CONCRETE, 1.0), scaled(CONCRETE, 1.12), true, null);
   m.box(x, z, yb + d + 0.4, 1, 0, 1.1, along - 0.2, 0.35, scaled(CONCRETE, 1.02), scaled(CONCRETE, 1.14), true, null);
-  // The knees: a triangle in the plane across the road under each end of the lintel, its outer corner inside the rib's body.
+  // The haunch at each corner, where the lintel meets the rib: three steps, each a box under the lintel that reaches a third less far in from the rib's inner face and a third further down than the one over it (an Art Deco stepped haunch,
+  // not a plain knee), the lowest still within `PORTAL_KNEE` of the lintel's underside so that nothing of it stands under `CLEAR`.
+  const steps = ARCH.HAUNCH_STEPS;
   for (const sg of [-1, 1] as const) {
     const xo = x + sg * (RIB_IN + 0.2);
-    const xi = x + sg * (RIB_IN - 1.4);
-    const y1 = yb - ARCH.PORTAL_KNEE;
-    for (const dz of [-1, 1]) m.poly([[xo, yb, z + dz * along], [xi, yb, z + dz * along], [xo, y1, z + dz * along]], [0, 0, dz], scaled(CONCRETE, 0.96));
-    m.poly([[xi, yb, z - along], [xo, y1, z - along], [xo, y1, z + along], [xi, yb, z + along]], [-sg * 0.3, -1, 0], CONCRETE_UNDER);
+    for (let k = 0; k < steps; k++) {
+      const reach = ARCH.HAUNCH_REACH * (1 - k / steps);
+      const y0 = yb - ARCH.PORTAL_KNEE * ((k + 1) / steps);
+      const xi = x + sg * (RIB_IN - reach);
+      m.box((xo + xi) / 2, z, y0, 1, 0, Math.abs(xo - xi) / 2, along - 0.03 * (k + 1), yb - y0 + 0.02, scaled(CONCRETE, 0.96 + 0.02 * k), scaled(CONCRETE, 1.04), false, CONCRETE_UNDER);
+    }
   }
 }
 

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { BRIDGE_PARAPET, bascule, bridgePiers, worldSpans, type Bridge } from "../../src/sim/town/bridgeDeck.js";
 import { ARCH, RIB_IN, archAt, archesOf, ribBounds } from "../../src/game/town/archRule.js";
-import { arches, strutZs } from "../../src/game/town/bridgeArches.js";
+import { RIB_PIECES_LEAST, arches, strutZs } from "../../src/game/town/bridgeArches.js";
 import { bridgeArrays, bridgeWorld } from "../../src/game/town/bridgeGeometry.js";
 import { STRUCT, lampStands, pierHouses, supportsOf, type StructEnv } from "../../src/game/town/bridgeStructure.js";
 import { MeshBuilder, type MeshArrays } from "../../src/game/town/meshBuilder.js";
@@ -115,6 +115,45 @@ describe("the arches drawn", () => {
         expect(RIB_IN - BRIDGE_PARAPET).toBeLessThanOrEqual(0.05);
       });
     }
+  }
+
+  for (const lod of [0, 1] as const) {
+    it(`sweeps each rib as a curve of at least 16 straight pieces (a station at the crown), and gives each end portal a stepped haunch at each corner (level ${lod})`, () => {
+      for (const seed of [GAME_SEED, 1, 22, 5, 12]) {
+        const b = bridgeOf(seed);
+        const arr = archArrays(seed, lod);
+        for (const a of archesOf(b)) {
+          // The stations of a rib's top face: the distinct z of the vertices that stand at the rib's own extrados over the paving, across the rib's width.
+          const zs = new Set<number>();
+          for (let i = 0; i < arr.positions.length / 3; i++) {
+            const x = arr.positions[i * 3] as number;
+            const y = arr.positions[i * 3 + 1] as number;
+            const z = arr.positions[i * 3 + 2] as number;
+            if (z < a.z0 - ARCH.OVER - 2e-3 || z > a.z1 + ARCH.OVER + 2e-3) continue;
+            const o = Math.abs(x - b.centreX(z));
+            if (o < RIB_IN - 1e-3 || o > RIB_IN + ARCH.RIB_WIDTH + 1e-3) continue;
+            if (Math.abs(y - b.gradeAt(z) - ribBounds(a, z).hi) < 2e-3) zs.add(Math.round(z * 100));
+          }
+          expect(zs.size - 1, `seed ${seed} level ${lod}: the ${a.side} arch's rib pieces`).toBeGreaterThanOrEqual(RIB_PIECES_LEAST);
+          expect([...zs].some((q) => Math.abs(q / 100 - (a.z0 + a.span / 2)) < 0.02), `seed ${seed}: a station at the crown`).toBe(true);
+          // The portals' haunches: under each portal's lintel, at each end, ARCH.HAUNCH_STEPS boxes stepping down by a third of PORTAL_KNEE each and no lower than it.
+          for (const z of [strutZs(b, a)[0] as number, strutZs(b, a)[a.struts.length - 1] as number]) {
+            const axis = ribBounds(a, z).axis;
+            const lintel = b.gradeAt(z) + axis - ARCH.PORTAL_DEPTH / 2;
+            const levels = new Set<number>();
+            for (let i = 0; i < arr.positions.length / 3; i++) {
+              const zz = arr.positions[i * 3 + 2] as number;
+              if (Math.abs(zz - z) > ARCH.PORTAL_ALONG / 2) continue;
+              const o = Math.abs((arr.positions[i * 3] as number) - b.centreX(z));
+              if (o < RIB_IN - ARCH.HAUNCH_REACH - 0.01 || o > RIB_IN + 0.3) continue;
+              const down = lintel - (arr.positions[i * 3 + 1] as number);
+              if (down > 0.04 && down < ARCH.PORTAL_KNEE + 0.01 && (arr.normals[i * 3 + 1] as number) < -0.9) levels.add(Math.round(down * 100));
+            }
+            expect(levels.size, `seed ${seed} level ${lod}: the portal at z ${z.toFixed(1)} has a stepped haunch (underside levels ${[...levels].join(",")})`).toBeGreaterThanOrEqual(ARCH.HAUNCH_STEPS);
+          }
+        }
+      }
+    });
   }
 
   it("keeps the bridge within the vertex budgets of each level (70,000 near, 12,000 far) and the far level holds the arches (their crowns)", () => {
