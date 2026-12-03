@@ -587,7 +587,7 @@ describe("the last, held off by nothing", () => {
     return Math.max(VISITS[6]!.at, six.how === "skipped" ? six.at : left!.at);
   };
 
-  it("in an alley narrower than 3.4 m at 1:20, a walker who keeps moving and one who only turns get the last within 2.5 s of its due time, then the catch", () => {
+  it("in an alley narrower than 3.4 m at 1:20, a walker who keeps moving and one who only turns get the last on walkable ground by the 2 s rule, within 2 s and a frame of its due time, then the catch", () => {
     const walkers: [string, (t: number) => Pose][] = [
       // Up and down the alley at the walk's pace, facing the way.
       ["moving", (t) => {
@@ -604,13 +604,37 @@ describe("the last, held off by nothing", () => {
       printRun(`the alley, ${label}`, r);
       const last = r.record.find((x) => x.n === 7)!;
       expect(last.how, label).not.toBe("skipped");
-      expect(last.at - lastDue(r), `${label}: the last`).toBeLessThanOrEqual(2.5);
+      // Nothing open is in reach in the alley: the last comes by the 2 s rule, not sooner.
+      expect(last.how, label).toBe("lastWalkable");
+      expect(last.at - lastDue(r), `${label}: the last`).toBeLessThanOrEqual(VISIT_PLACE.searchFor + DT + 1e-9);
+      expect(last.at - lastDue(r), `${label}: the last`).toBeGreaterThanOrEqual(VISIT_PLACE.searchFor - 1e-9);
       const placed = visitsOf(r.beats).find((b) => b.n === 7)!;
       const caught = r.beats.find((b) => b.kind === "catch");
       expect(caught, label).toBeDefined();
       expect(Math.abs(caught!.at - placed.at - 1.4), `${label}: the catch`).toBeLessThanOrEqual(DT + 1e-9);
       expect(r.mostPlacesForLast, label).toBeLessThanOrEqual(1024);
     }
+  }, timeLimit(240_000));
+
+  it("a walker in a 3 m passage at 1:20 who comes out to its side street before 2 s gets the last in plain sight, not on walkable ground", () => {
+    // A passage 3 m wide along z at x = 320, walled 40 m high, closed ahead at z = 300 by a building that also stands across a side street
+    // 4 m wide opening to the left at z = 296 to 300. The walker walks up the passage at the walk's pace and, at 82.5 s, turns into the side
+    // street. At 1:20 nothing open is near; the side street comes into reach about half a second later.
+    const box = (x0: number, x1: number, z0: number, z1: number) => ({ x: (x0 + x1) / 2, z: (z0 + z1) / 2, ux: 1, uz: 0, hu: (x1 - x0) / 2, hv: (z1 - z0) / 2, top: 40 });
+    const town = fixtureTown(skylineOf([box(310.5, 318.5, 150, 296), box(321.5, 331.5, 150, 320), box(250, 331.5, 300, 320)]));
+    const turnAt = 82.5;
+    const zTurn = 298;
+    const r = walk(town, (t) => (t < turnAt ? { x: 320, z: zTurn - WALK_SPEED * (turnAt - t), yaw: 0 } : { x: 320 - WALK_SPEED * (t - turnAt), z: zTurn, yaw: -Math.PI / 2 }));
+    printRun("the passage", r);
+    const last = r.record.find((x) => x.n === 7)!;
+    const placed = visitsOf(r.beats).find((b) => b.n === 7)!;
+    expect(lastDue(r)).toBeCloseTo(VISITS[6]!.at, 6);
+    expect(["lastOpen", "lastNearest"]).toContain(last.how);
+    expect(last.at - lastDue(r)).toBeLessThan(VISIT_PLACE.searchFor);
+    expect(town.blocked(placed.eye.x, placed.eye.y, placed.eye.z, placed.head.x, placed.head.y, placed.head.z)).toBe(false);
+    expect(pointShows(town, placed.eye, placed.x, placed.y, placed.z, VISIT_BODY.head)).toBe(true);
+    expect(pointShows(town, placed.eye, placed.x, placed.y, placed.z, VISIT_BODY.chest)).toBe(true);
+    expect(r.beats.some((b) => b.kind === "catch")).toBe(true);
   }, timeLimit(240_000));
 
   it("no frame of the last's search weighs more than 1,024 places", () => {

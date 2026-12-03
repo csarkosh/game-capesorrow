@@ -19,7 +19,8 @@
  * - **The last** is never skipped. `lastOpen`: 6 m (within the tolerance) on open ground, on ground within `STEP` of the player's, in
  *   sight, the bearing nearest the facing first; `lastNearest`: the same at the nearest distance to 6 m, `LAST_LEAST` (3 m) or more;
  *   `lastWalkable`: 6 m on the nearest walkable open ground at any bearing, in sight or not (and at the very last, 6 m ahead), in the first
- *   frame from `searchFor` (2 s) into its search that finds nothing, or once the others are weighed to their end. Under the calm choice the
+ *   frame from `searchFor` (2 s) into its search that finds nothing (before that, the others weighed to their end are weighed again from
+ *   their start, at the player's place then). Under the calm choice the
  *   first two want its head in the frame, and only where none has it are they tried out of the frame, the view then turned to it over
  *   `CALM_LAST_TURN` (2 s) and the last held `CALM_HELD` (1 s) past the turn's end before the catch; else it is held its own `seen`.
  * - **One attempt** tests at most `SIGHTS` (512) lines of sight and weighs at most `PLACES` (1,024) places, in a fixed order. For visits 1 to
@@ -425,8 +426,10 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
       const c = cursor as NonNullable<typeof cursor>;
       const found = weigh(lastList, view, c.index, PLACES - WALKABLE_PLACES);
       if (found !== null) return { p: found.p, how: found.c.how, framed: found.c.framed };
-      // From `searchFor` into its search, or with the ring weighed to its end, a frame that finds nothing places it on walkable ground.
-      if (played - searchFrom >= VISIT_PLACE.searchFor - 1e-9 || c.index >= lastList.length) return { p: walkable(), how: "lastWalkable", framed: false };
+      // Weighed to its end at the poses it was weighed at: weighed again from the start where the player is now.
+      if (c.index >= lastList.length) c.index = 0;
+      // From `searchFor` into its search, a frame that finds nothing places it on walkable ground.
+      if (played - searchFrom >= VISIT_PLACE.searchFor - 1e-9) return { p: walkable(), how: "lastWalkable", framed: false };
       return null;
     }
     if (cursor === null || cursor.n !== n || cursor.step !== step || cursor.px !== px || cursor.pz !== pz || cursor.yaw !== yaw || cursor.before !== before) {
