@@ -54,6 +54,8 @@ export type VehiclePartsHost = {
    */
   readonly cover?: { add(mesh: Mesh): void; remove(mesh: Mesh): void };
   readonly redrawCover?: () => void;
+  /** Resolves when meshes that have joined the scene can be drawn (`lateJoin.ts`): a model is ready, and its stand-ins go, only then. Absent, at once. */
+  readonly joined?: (meshes: readonly object[]) => Promise<void>;
 };
 
 export type VehicleParts = {
@@ -231,10 +233,15 @@ export function createVehicleParts(host: VehiclePartsHost, instances: readonly F
       host.uploaded?.(part.positions.byteLength + part.normals.byteLength + part.uvs.byteLength + part.indices.byteLength);
       yield;
     }
-    batch.ready = true;
-    landed++;
-    pending--;
-    if (pending === 0) resolveSettled();
+    const landedNow = (): void => {
+      if (disposed) return;
+      batch.ready = true;
+      landed++;
+      pending--;
+      if (pending === 0) resolveSettled();
+    };
+    if (host.joined === undefined) landedNow();
+    else void host.joined(batch.meshes.map((m) => m.mesh)).then(landedNow);
   }
 
   function fail(id: string, error: unknown): void {

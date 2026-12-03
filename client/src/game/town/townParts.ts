@@ -19,7 +19,7 @@
  *   (`Detail`); the geometry is otherwise the same on all three.
  */
 import {
-  addToScene, createPbrMaterial, createTexture2DArray, disposeMeshGpu, updateTexture2DArrayFromPixels, markMaterialUboDirty, removeFromScene, setMeshVisible,
+  addToScene, createPbrMaterial, createTexture2DArray, disposeMeshGpu, updateTexture2DArrayFromPixels, markMaterialUboDirty, removeFromScene, setMeshVisible, whenPbrPipelinesIdle,
   type Mesh, type PbrMaterialProps, type SceneContext,
 } from "@babylonjs/lite";
 import { DRAW_ORDER, SEE_THROUGH_ORDER, createDrawOrders } from "@csarkosh/engine/game/lite/drawOrder";
@@ -60,6 +60,7 @@ import { loadHandParts, type HandHost, type HandParts } from "../hand/handParts.
 import { loadWatchParts, type WatchParts } from "../hand/watchParts.js";
 import { WATCH_SEEN } from "../hand/watchSeen.js";
 import { SWAY_INPUT, createArmSway } from "../hand/armSway.js";
+import { after, createLateJoin, nextFrame, type LateJoin } from "./lateJoin.js";
 import { HAND_SWITCH } from "../hand/handSwitch.js";
 import { roomDrawn } from "../insideReady.js";
 import { createInsideParts, hidesTown, insidePeople, whereOf, type InsideParts } from "./insideParts.js";
@@ -295,6 +296,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   const armMaterials: PbrMaterialProps[] = [];
   const flashReaders: PbrMaterialProps[] = [];
   let frameDt = 0;
+  // The scene's passes wait for their pipelines while the cars and the people are still to join (`lateJoin.ts`).
+  let lateJoin: LateJoin | null = null;
   let viewAspect = 1.6;
   const handAxes = restAxes();
   // The room a player walks into, built while the local player is in it (`insideParts.ts`), and where the local player is by the rooms as the last frame said.
@@ -624,14 +627,17 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       const ground = townGround(worldSeed);
       drawnGround = (x, z) => groundAt(ground, x, z);
       const fleet = low ? [] : fleetOf(ground, "full");
+      const joins = createLateJoin(scene, { frame: nextFrame, pipelines: whenPbrPipelinesIdle, after });
+      lateJoin = joins;
+      const joined = (meshes: readonly object[]): Promise<void> => joins.joined(meshes);
       if (!low) {
         vehicles = createVehicleParts({
-          engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4),
+          joined, engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4),
           ...(hardCover === undefined ? {} : { cover: hardCover, redrawCover: () => host.redrawCover() }),
         }, fleet);
       }
 
-      car = createCarParts({ engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4), groundAt: (x, z) => groundAt(ground, x, z), ahead, marks });
+      car = createCarParts({ joined, engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4), groundAt: (x, z) => groundAt(ground, x, z), ahead, marks });
       damage = createDamageParts({ engine, scene, air, ahead });
       (globalThis as { __portAshtonCar?: CarDebug }).__portAshtonCar = carDebug({ state: () => (holding ? held : null), pose: (id) => car?.pose(id) ?? null, camera: () => (chasing ? chaseSeen : null), prompt: promptShown, sound: voiceShown, lamp: () => (lampWritten ? lampSeen : null), knocked: () => knocked.list.map((d) => ({ id: d.id, kind: d.kind, x: d.x, z: d.z, angle: fallenBy(d), age: d.age })), struck: () => ({ hits: struck.hits, marks: struck.marks.map((m) => ({ solid: m.solid, x: m.x, y: m.y, z: m.z, size: m.size, age: m.age })), shoves: struck.shoves.map((q) => ({ solid: q.solid, kind: struckSolids(worldSeed)[q.solid]?.kind ?? "", sx: q.sx, sz: q.sz, angle: rockOf(q), since: q.since })) }) });
       // What a measuring tool may read of the people: who is drawn (where their schedule has them), what is being said, and how far a person is moved off their schedule. Copies.
@@ -731,7 +737,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       surfaceNow = standAt;
       splashes = createSplashParts({ engine, scene, air, order: SEE_THROUGH_ORDER.spray + 0.5 });
       people = createPeopleParts(
-        { engine, scene, air, clock: skinClock, uploads: host.uploads, eye: host.pose, low, groundAt: standAt, ...(shade === undefined ? {} : { shade }) },
+        { joined, engine, scene, air, clock: skinClock, uploads: host.uploads, eye: host.pose, low, groundAt: standAt, ...(shade === undefined ? {} : { shade }) },
         placed,
         {
           cap: walkCap, get: () => walkerList,
@@ -831,7 +837,12 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         vehicles?.begin();
         car?.begin();
         people?.begin();
-        void whenJoined([vehicles?.settled, people?.settled], (ms) => new Promise((resolve) => setTimeout(resolve, ms))).then(() => {
+        const bodies = [vehicles?.settled, car?.settled, people?.settled];
+        void Promise.all(bodies).then(() => {
+          lateJoin?.done();
+          lateJoin = null;
+        });
+        void whenJoined(bodies, after).then(() => {
           bodiesJoined = true;
         });
       }
@@ -1051,6 +1062,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
 
     releaseBodies() {
       disposed = true;
+      lateJoin?.done();
+      lateJoin = null;
       loading.abort();
       textures = null;
       textured.length = 0;

@@ -933,6 +933,10 @@ car's, as it was, and the torch is left as it was.
 - **Joining without a stall** (`armJoin.ts`). Once the world is in, the engine's scene makes the pipelines of whatever joins it at once, in the frame that lists it (`syncPipelines`). The arms bring two and three that nothing
   else has, and the first F and the first G each stalled on them. The scene's passes are let wait while an arm joins: its parts join one at a time, their pipelines are compiled off the page's thread, and the arm is handed on, still
   hidden, when they are in. Anything else that joins in play with a material of its own has the same cost and can join the same way.
+- **The models that join late** (`town/lateJoin.ts`): the parked cars, the car that is driven and the people are asked for once the town stands, and on some loads they land after the world is in. From then until the last has joined, the
+  scene's passes wait for their pipelines (the switch is held by the property itself: the library lists what joins between two frames). A model is shown, and its stand-in let go, only when its meshes are in the scene's
+  draw list and their pipelines are in, or after `JOIN_WAIT_MS`. Made at once, some sixty pipelines held the browser's GPU thread for up to 8 s (a GPU trace on a rig, 2026-12-03). A vehicle model's own measurements are
+  uniforms (`vehicleUniforms`), never written into its shader: a role's shader is one for every model.
 - **While the arm loads** (`createWarmUp`, `handLight.ts`) the torch is a dim light with two soft dips every 1.6 s (none with reduced motion), and it gives way as the hand comes up. It never shows where the arm was ready.
 - **The light.** The engine's one lamp, while the player is on foot with the torch on, is moved to the lens and along the
   torch's axis, as the car's headlights move it to the car's nose; it is a spot light (a cone, not a point) whose full
@@ -1336,11 +1340,10 @@ or loop and no downloads, join box or update banner, since there is no desktop a
   the Settings and Credits panels. Settings and Credits are the engine's screens (`renderSettings`, `renderCredits`).
 - The panels have addresses, `/settings` and `/credits`, which the shell routes: `showPanel` slides the page to the panel,
   so the browser's Back closes it.
-- `filmTurn.ts` turns the footage: from level to 30 degrees counter-clockwise over 40 s, eased at both ends, then held.
-  It begins with the title page, on the film and its still, and the opening's layers go on with it from the same start, so
-  Play and the load never move the picture; the film's loop comes round under it. The picture is scaled by what the
-  window's shape needs at each angle, so no corner is ever empty. It is a transform animation, the compositor's own; the
-  title, the buttons and the readout do not turn; under reduced motion nothing does.
+- `filmTurn.ts` turns the load's footage: from level to 20 degrees counter-clockwise over 20 s, eased at both ends, then
+  held. It begins at Play on the opening's layers, the title's frame among them; the title page's own film does not turn.
+  The picture is scaled by what the window's shape needs at each angle, so no corner is ever empty. It is a transform
+  animation, the compositor's own; the readout does not turn; under reduced motion nothing does.
 - `credits.ts` merges the repository's `CREDITS.md` (no entry yet) with the engine's `ENGINE_CREDITS`, in the order of the
   ids, then the engine's display pass.
 
