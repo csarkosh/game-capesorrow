@@ -369,7 +369,7 @@ export const SMELL_DUE_REMARKS: readonly string[] = [
   "Someone needs a shower.",
   "He could use a shower, that one.",
   "Whew. When did he last wash?",
-  "Is that... him?",
+  "Do you smell that? It's him.",
 ];
 
 /** What a townsperson says, near the detective, in place of a greeting, when he has gone far too long without a shower (`peopleNeeds.ts`). */

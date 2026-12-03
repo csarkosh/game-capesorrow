@@ -139,6 +139,41 @@ describe("whom the people answer", () => {
     expect(offset(set, 1)).toBe(0);
   });
 
+  it("does not answer a player in the street from a room that is drawn (the reverse)", () => {
+    const set = newReact();
+    run(set, [person(1, 0, 1.5, { sheltered: true, fixed: true })], [player(0, 0, { smell: 2, place: 0 })], 2, 3);
+    expect(set.said.length).toBe(0);
+    expect(noseOf(1)).toBe(0);
+    expect(offset(set, 1)).toBe(0);
+  });
+
+  it("leaves alone one the temper says is not calm: no step, no nose, no word over their curse", () => {
+    const set = newReact();
+    const p = person(1, 0, 1.5);
+    set.clock = 50;
+    say(set, p, "Watch it!", "angry");
+    for (let t = 0; t < 2; t += DT) {
+      set.clock += DT;
+      stepNeeds(set, [p], [player(0, 0, { smell: 2 })], DT, 12, 0, () => false, (k) => k === 1);
+    }
+    expect(said(set)).toEqual(["Watch it!"]);
+    expect(noseOf(1)).toBe(0);
+    expect(offset(set, 1)).toBe(0);
+  });
+
+  it("answers the most pressing player in reach: a smelly one beyond a hungry one still gets the nose, the step and the smell's word", () => {
+    const set = newReact();
+    const crowd = Array.from({ length: 12 }, (_, i) => person(i + 1, 0.2 * i, 1.9));
+    // A hungry-only player stands nearer (1.4 m) than the smelly one (1.9 m).
+    const both = [player(0, 0.5, { hunger: 2 }), player(0, 0, { smell: 2 })];
+    run(set, crowd, both, 0.25);
+    expect(noseOf(1)).toBeGreaterThan(0.5);
+    run(set, crowd, both, 1);
+    expect(offset(set, 1)).toBeGreaterThan(0.5);
+    expect(set.said.length).toBeGreaterThan(0);
+    for (const t of said(set)) expect(SMELL_STRONG_REMARKS).toContain(t);
+  });
+
   it("does not answer through a wall: one in a building says nothing to the street", () => {
     const set = newReact();
     run(set, [person(1, 0, 1.5, { sheltered: true })], [player(0, 0, { smell: 2 })], 2);

@@ -442,6 +442,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
     }
     return needsNow;
   };
+  /** Whether a person is left alone by the needs' answer: angry or standing their ground (`peopleTemper.ts`). */
+  const leaveAlone = (key: number): boolean => temperState(temper, key) !== "calm";
   /** The people drawn answer the cars and the local player: a jump from a car, a step back from a shove, a greeting, a word between two. */
   const answer = (state: { readonly players: ReadonlyMap<number, unknown> }, localId: number, dt: number): void => {
     if (people === null) return;
@@ -467,7 +469,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
     splashes?.frame(temper.splashes, temper.clock);
     stepReact(react, seen, whereNow === 0 ? knockCars : NO_POSES, player, peopleDt, shownHour, blockedNow());
     // Whoever smells, is drunk or is very hungry, thirsty or tired, among all the players, is answered by the people near them (`peopleNeeds.ts`).
-    stepNeeds(react, seen, needsOf(state as { readonly players: ReadonlyMap<number, unknown>; readonly tick?: number }), peopleDt, shownHour, whereNow, blockedNow());
+    stepNeeds(react, seen, needsOf(state as { readonly players: ReadonlyMap<number, unknown>; readonly tick?: number }), peopleDt, shownHour, whereNow, blockedNow(), leaveAlone);
     // What holds and throws the local player, for the commands the game sends (`playerPush.ts`).
     setPlayerPush(player !== null && player.onFoot ? temper.push : null);
     // What the street hears of the rooms (`indoorLife.ts`): only from the street, and only by a player on foot (a car's own noise is in the way).

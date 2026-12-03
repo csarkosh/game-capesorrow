@@ -69,6 +69,11 @@ function tableOf(q: NeedsPlayer): readonly string[] | null {
   return null;
 }
 
+/** How pressing a player's most pressing matter is, to pick whom a person answers: a strong smell first, then a due one, drunk, sleep, hunger, thirst; 0 for none. */
+function rankOf(q: NeedsPlayer): number {
+  return q.smell === 2 ? 6 : q.smell === 1 ? 5 : q.drunk > 0 ? 4 : q.sleep === 2 ? 3 : q.hunger === 2 ? 2 : q.thirst === 2 ? 1 : 0;
+}
+
 /** How far a person steps away from a player (m): 0 for none. */
 function awayOf(q: NeedsPlayer): number {
   const smell = q.smell === 2 ? AWAY_STRONG : q.smell === 1 ? AWAY_DUE : 0;
@@ -79,9 +84,10 @@ function awayOf(q: NeedsPlayer): number {
 /**
  * One frame. `people` are those drawn now (where their schedule has them); `players` every player near enough to matter, with their needs; `hour` is the hour of
  * day; `here` is the place drawn now (the local player's room, 0 for the street): a player in another place is not answered. `blocked` (optional) says whether a
- * place is in a wall or a thing that stands, so that nobody steps into one.
+ * place is in a wall or a thing that stands, so that nobody steps into one. `leave` (optional) says whether a person is left alone (angry or standing their ground:
+ * `peopleTemper.ts`, `temperState(...) !== "calm"`): they are not stepped from, do not hold their nose and say nothing new.
  */
-export function stepNeeds(set: ReactSet, people: readonly Seen[], players: readonly NeedsPlayer[], dt: number, hour: number, here = 0, blocked?: (x: number, z: number) => boolean): void {
+export function stepNeeds(set: ReactSet, people: readonly Seen[], players: readonly NeedsPlayer[], dt: number, hour: number, here = 0, blocked?: (x: number, z: number) => boolean, leave?: (key: number) => boolean): void {
   const store = storeOf(set);
   current = store;
   const step = dt > 0 && dt < 0.25 ? dt : dt >= 0.25 ? 0.25 : 0;
@@ -99,13 +105,14 @@ export function stepNeeds(set: ReactSet, people: readonly Seen[], players: reado
   if (any) {
     for (let i = 0; i < people.length; i++) {
       const p = people[i] as Seen;
-      if (behindWall(p)) continue;
+      if (behindWall(p) || (leave !== undefined && leave(p.key))) continue;
       const m0 = set.minds.get(p.key);
       const px = p.x + (m0?.ox ?? 0);
       const pz = p.z + (m0?.oz ?? 0);
       // The nearest player who smells (for the nose) and the nearest in any trouble (for the step and the word).
-      let smellD = Infinity, nearD = Infinity;
-      let smeller: NeedsPlayer | null = null, near: NeedsPlayer | null = null;
+      let smellD = Infinity, nearD = Infinity, awayD = Infinity, wordD = Infinity;
+      let smeller: NeedsPlayer | null = null, near: NeedsPlayer | null = null, stepper: NeedsPlayer | null = null, speaker: NeedsPlayer | null = null;
+      let awayBy = 0, wordRank = 0;
       for (let j = 0; j < players.length; j++) {
         const q = players[j] as NeedsPlayer;
         if (q.place !== here || !troubled(q) || Math.abs(q.y - p.y) > SAME_FLOOR) continue;
@@ -113,6 +120,11 @@ export function stepNeeds(set: ReactSet, people: readonly Seen[], players: reado
         const d = Math.sqrt(dx * dx + dz * dz);
         if (q.smell > 0 && d < smellD) { smellD = d; smeller = q; }
         if (d < nearD) { nearD = d; near = q; }
+        // The step is from the one who sends them furthest, the word from the most pressing, each within its own reach; the nearer wins a tie.
+        const a = awayOf(q);
+        if (d < NOSE_NEAR && (a > awayBy || (a === awayBy && a > 0 && d < awayD))) { awayBy = a; awayD = d; stepper = q; }
+        const r = rankOf(q);
+        if (d < REMARK_NEAR && (r > wordRank || (r === wordRank && r > 0 && d < wordD))) { wordRank = r; wordD = d; speaker = q; }
       }
       if (near === null) continue;
       const diving = m0 !== undefined && m0.dive >= 0;
@@ -128,13 +140,13 @@ export function stepNeeds(set: ReactSet, people: readonly Seen[], players: reado
         e.w = Math.min(1, e.w + step / NOSE_IN);
       }
       // A step away: from one who has not been moved by something else.
-      const away = near.smell > 0 || near.drunk > 0 ? awayOf(near) : 0;
-      if (away > 0 && nearD < NOSE_NEAR && nearD > 1e-6 && !p.seated && p.fixed !== true) {
+      if (stepper !== null && awayD > 1e-6 && !p.seated && p.fixed !== true) {
+        const away = awayBy;
         const m = mindOf(set, p.key);
         const e = store.entries.get(p.key);
         const idle = m.dur === 0 && m.ox === 0 && m.oz === 0 && m.dive < 0;
         if (idle && now - (e?.moved ?? -1e9) >= AWAY_AGAIN && now - m.bumped > 2 && now - m.leapt > 2) {
-          const ax = (px - near.x) / nearD, az = (pz - near.z) / nearD;
+          const ax = (px - stepper.x) / awayD, az = (pz - stepper.z) / awayD;
           const goes = blocked === undefined ? away : clearAlong(blocked, px, pz, ax, az, away);
           const ent = e ?? { w: 0, hold: 0, touched: 0, moved: -1e9 };
           ent.moved = now;
@@ -143,11 +155,11 @@ export function stepNeeds(set: ReactSet, people: readonly Seen[], players: reado
         }
       }
       // A word, within the greeting's limits. A strong smell turns the greeting just said into a remark.
-      if (nearD < REMARK_NEAR) {
-        const table = tableOf(near);
+      if (speaker !== null) {
+        const table = tableOf(speaker);
         if (table !== null) {
           const m = mindOf(set, p.key);
-          const greetedNow = m.greeted === now && near.smell === 2;
+          const greetedNow = m.greeted === now && speaker.smell === 2;
           if ((now - m.greeted >= GREET_AGAIN && now - set.lastGreeting >= GREET_GAP) || greetedNow) {
             // Not everyone, and not at once: the same ones each time; the rest are asked again a few seconds later.
             if (chance(p.key, 41 + m.lines) < CHANCE_REMARK || greetedNow) {
