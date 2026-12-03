@@ -90,6 +90,29 @@ export const LANDING_STYLE = `
   .landing .flashing input:focus-visible { outline: 2px solid #fff; outline-offset: 3px; opacity: 1; }
   /* A short, wide window (a phone held sideways): the corner is only what is left beside the buttons. */
   @media (max-height: 560px) and (min-width: 560px) { .landing .flashing { max-width: min(17rem, calc(50% - 5.5rem)); } }
+  /* The party box (the engine's roster, on the page's body, where the build has a server) over the title page: small, and soft as the
+     warning is, in the opposite corner: no frame, a faint shade that thins to nothing leftwards, a cream line down its right edge. These
+     rules are the title page's stylesheet, so the game's own looks of it (map/partyLook.ts) are not touched. */
+  body .roster {
+    right: 0.75rem; left: auto; bottom: 0.75rem; min-width: 11rem; max-width: 15rem; padding: 0.35rem 0.5rem 0.35rem 1.1rem;
+    font-size: 0.68rem; line-height: 1.3; color: rgba(237, 228, 204, 0.82);
+    background: linear-gradient(270deg, rgba(12, 15, 17, 0.38), rgba(12, 15, 17, 0.26) 65%, rgba(12, 15, 17, 0));
+    border: none; border-right: 2px solid rgba(237, 228, 204, 0.35); border-radius: 0; box-shadow: none; backdrop-filter: none;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 8px rgba(0, 0, 0, 0.6);
+  }
+  body .roster .head { margin-bottom: 0.15rem; font-size: 0.62rem; color: rgba(237, 228, 204, 0.75); }
+  body .roster button {
+    font-size: 0.62rem; padding: 0.1rem 0.45rem; min-height: 1.5rem; text-shadow: none; box-shadow: none; color: rgb(237, 228, 204);
+    background-image: none; background-color: rgba(237, 228, 204, 0.12); border-color: rgba(237, 228, 204, 0.3);
+  }
+  body .roster button:hover:not([disabled]), body .roster button:active:not([disabled]) { background-color: rgba(237, 228, 204, 0.24); border-color: rgba(237, 228, 204, 0.58); box-shadow: none; }
+  body .roster li { padding: 0.05rem 0.2rem; gap: 0.35rem; }
+  body .roster li.self { background: rgba(237, 228, 204, 0.07); }
+  body .roster .invite { margin-bottom: 0.2rem; gap: 0.25rem; }
+  body .roster .invite input { font-size: 0.62rem; }
+  body .roster .bar, body .roster .stalled { margin-bottom: 0.2rem; }
+  /* A narrow window: the party box keeps to its corner and the warning stands above it. */
+  @media (max-width: 599px) { .landing .flashing { bottom: calc(var(--roster-height, 0px) + 1rem); } }
   .landing .home .controls { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; margin-top: 2rem; }
   .landing .panel.home { opacity: 1; transform: translateX(0); }
   .landing.show-credits .panel.home, .landing.show-settings .panel.home {

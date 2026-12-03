@@ -81,3 +81,14 @@ describe("the warning on the title page", () => {
     expect(box).toContain("text-shadow:");
   });
 });
+
+describe("the party box on the title page", () => {
+  it("is small and soft in the opposite corner, and the warning stands above it on a narrow window", () => {
+    const css = LANDING_STYLE.slice(LANDING_STYLE.indexOf("body .roster {"));
+    const box = css.slice(0, css.indexOf("}"));
+    expect(box).toContain("left: auto");
+    expect(box).toContain("border: none;");
+    expect(box).toContain("backdrop-filter: none");
+    expect(LANDING_STYLE).toContain("@media (max-width: 599px) { .landing .flashing { bottom: calc(var(--roster-height, 0px) + 1rem); } }");
+  });
+});
