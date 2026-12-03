@@ -968,6 +968,13 @@ sideways), a thud when a car's speed over the ground falls hard in one tick, and
 player gets in or out, all synthesised, on the bus the page's mute, hush and muffle already reach. The nearest car
 within 80 m that has a driver or is moving is the one heard; a car with nobody at the wheel has tyres and no engine.
 
+**When it starts** (`game/playSound.ts`). A browser lets sound start only from a person's action, and the engine unlocks a
+session's bus at the first pointer press after the session is made, which is after Play's own press. So the page makes the
+session's bus inside Play's press, under the page's mute and the look's weather, and the session Play starts takes it: the
+wind and the rain are heard from the click, through the load. That bus comes in from silence over `FADE_IN_S` (2.4 s) on
+the scene's gain, which leaves the master to the volume and the mute. A context the browser stops (a phone's call, another
+app) is asked to run again at every press, key and touch and at the tab's return, and fades in again.
+
 ### The gauges and the units
 
 While the local player drives, a panel stands at the foot of the screen (`gauges.ts` places it and points its needles,
@@ -1297,6 +1304,11 @@ or loop and no downloads, join box or update banner, since there is no desktop a
   the Settings and Credits panels. Settings and Credits are the engine's screens (`renderSettings`, `renderCredits`).
 - The panels have addresses, `/settings` and `/credits`, which the shell routes: `showPanel` slides the page to the panel,
   so the browser's Back closes it.
+- `filmTurn.ts` turns the footage: from level to 30 degrees counter-clockwise over 40 s, eased at both ends, then held.
+  It begins with the title page, on the film and its still, and the opening's layers go on with it from the same start, so
+  Play and the load never move the picture; the film's loop comes round under it. The picture is scaled by what the
+  window's shape needs at each angle, so no corner is ever empty. It is a transform animation, the compositor's own; the
+  title, the buttons and the readout do not turn; under reduced motion nothing does.
 - `credits.ts` merges the repository's `CREDITS.md` (no entry yet) with the engine's `ENGINE_CREDITS`, in the order of the
   ids, then the engine's display pass.
 
