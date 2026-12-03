@@ -1649,7 +1649,7 @@ the same town. The code is `client/src/game/coldOpen/`.
   - **Paused** (the controls let go), and under the opening's cover, nothing is triggered and the loops are held down
     within 100 ms; they come back with play.
   - **The title card's music** (`sound/strings.ts`) plays on the page's own audio (`coldPageAudio.ts`, made with the page):
-    the session's bus is closed as the scene's session goes, and the detective's is not unlocked until a click in it. It is a
+    the session's bus is closed as the scene's session goes, and the detective's comes on at the card's cut with no press in it (`playSound.on`; see "The drive in"). It is a
     loud, screeching mass of strings that comes in with the title: fourteen high bowed voices in the motif's key (B flat, B,
     E, F and their neighbours) over three octaves, bright, with a wide uneven vibrato, the bow shivering 11 to 17 times a
     second, grit and a quick scoop up into the note, some sliding up five semitones and some down two over four seconds;
@@ -1691,7 +1691,7 @@ the same town. The code is `client/src/game/coldOpen/`.
   the music scaled to silence over half a second from there, and the screen held black and silent for `CARD_BLACK_MS`
   (0.75 s) at the least. The card asks for the lock as it goes up, which moves a held lock off the old canvas, so the
   session's going does not lose it. Once the card has been painted the page renders the game's address again (a
-  `popstate`, the router's own path): the shell lets the cold open's session go and launches the detective's on the same
+  `popstate`, the router's own path): the shell lets the cold open's session go and launches the detective's (the drive in's, where the world has a run: "The drive in") on the same
   token, asking the page for its opening, which is the card. The card covers the session until it is ready; once the
   black's time is up and the session is ready (the black held, silent, until it is) the session's controls take the mouse
   (or, where the lock was lost, a click on the card or the black does, "Click to begin" showing on either), and then at once
@@ -1747,6 +1747,127 @@ the same town. The code is `client/src/game/coldOpen/`.
   the engine reads a game's look once, when the game is made: `plain` is the picture without its finish's grain, edge and
   bands, its own glow and the drops on the lens, `dry` the weather's rain at 0, `plaindry` both. The replay's game is made
   with that look, a first Play's and the Settings replay never are, and `__portAshtonCold.state().look` says which.
+
+## The drive in
+
+The cold open's title card is followed by a second scene, in which the detective drives into town: a bright late morning on
+the coast highway, south of the town and heading north toward it, in a car that steers itself while a voice goes over the
+file of the woman the player has just been. After about 36.7 s the wheel is the player's, on the same road in the same
+car, and play goes on from there. It is the detective's own session (not a game of its own, as the cold open is) with a
+scene laid round it. The code is `client/src/game/driveIn/` (the game, the side, the cue player, the shots, the self-drive,
+the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/car/driveRun.ts` (the run, as simulation code),
+`client/assets/audio/` (the recorded sound files) and `tools/audio/cutLines.py`.
+
+- **When it plays.** At the one launch the cold open's title card is the opening of, and nowhere else (`coldOpen.ts`:
+  `driveIn`). So it plays on a device's first Play, alone, and after "Play the opening again"; the later Play, a party, a
+  scene ended with no card (`endBare`), the title page's `coldskip` and a reload all start at the municipal building as
+  before. The page hands the shell `driveInFor(seed, drive, EMPTY_GAME)` (`page.ts`), which gives the drive in's game where
+  the world has a run and the detective's game, whole, where it has none (below).
+- **The run** (`driveRun(seed, seconds)` in `sim/car/driveRun.ts`; a pure function of the world's seed and the scene's length,
+  made once and kept; simulation code, `+ - * /`, `min` and `sqrt` only). It is the stretch of the highway's northbound
+  lane, `RURAL_HALF / 2` east of the highway's centre line, that ends at the hand-over. The hand-over is `DRIVE_LEAD_M` (300 m)
+  south of the town's southernmost block, and the start is as far south of it along the lane as the car goes in the scene at
+  `DRIVE_SPEED` (22 m/s) for the scene's seconds, so with the scene's `HANDOVER_S` (36.73 s) the car goes about 808 m. The
+  lane has to be clear (`clearAt`: paved, and nothing within `CLEAR`, 4 m, of its centre that is solid, knockable, or a
+  railroad crossing), checked every `STEP` (1 m), from the start to `DRIVE_CLEAR_PAST_M` (270 m) past the hand-over. That is
+  more than the car goes by itself where the hand-over comes as late as it can (a sentence spoken again after a pause, up to
+  `REPLAY_BUDGET_S` = 8 s, is 176 m) plus the 4 s it keeps itself going after (88 m). Where something stands in the lane
+  south of the hand-over, the start is moved north to just past it and the speed drops to keep the scene's length (`length` /
+  `seconds`); where that speed would be under `DRIVE_LEAST_SPEED` (14 m/s), or where the stretch past the hand-over is not
+  clear, the run is `null`. The run's heading is the lane's own direction at the start, not due north.
+- **A world with no run** has no drive in. `driveRun` gives `null`; nothing throws. `driveInFor` then gives the page the
+  detective's own game, so that session is exactly play's, at the municipal building, behind the same title card with
+  no scene; `createDriveInSide`, `createDriveWorld` and `driveInStart` each answer `null`, the detective's side, or the walk's
+  world on their own too. The page asks `driveRun` once while the cold open's session is made (`started` in `page.ts`),
+  since the first ask takes a long frame; the answer is kept.
+- **The day** (`driveInGame.ts`). The game's look is play's with the hour at 11 and clear weather (`DRIVE_LOOK`), behind a
+  switch of its own, `BRIGHT_FIRST_SESSION`; its clock runs as in play, and later sessions have play's look. The start
+  (`startOf`, which the engine's first renderer, the world's worker, `worldStart.ts` and the town's drawing all read) is the
+  run's start, so what is built and drawn first is round the car; the town's cells are made nearest to a place `NEAR_M`
+  (400 m) up the run, after the highway's and the railroad's.
+- **The seated start and the rolling start** (`driveWorld.ts`, `sim/driveIn.ts`). The host's first player starts seated in
+  the car, which stands at the run's start (`createDriveWorld`, `driveRules`); a joined machine's world, and every player after
+  the first, is the walk's. The car is held at the start, where only the first throttle moves it (`atRunStart`): that
+  throttle puts it at the run's speed at once, straight, in the gear the gearbox holds there (`startRolling`, `heldGear`).
+  The host also holds the car's whole record whenever the scene's clock is paused (`holdCar`, since the engine has no
+  pause of its own and the ticks go on), brings it to rest (`restCar`) and ends the wait (`endStart`) where a second player
+  comes. What it keeps is on the host's world (`opening`) and never on the wire.
+- **The self-drive** (`selfDrive.ts`). It is written into the driver's command where the game shapes a sample before a
+  tick takes it (`SessionSide.command`, the last word on it, once for each tick of `TICK_DT`), so the simulation knows of
+  nothing but a driver, and it is predicted and corrected like a human's driving. `steerFor` is a function of the car and the
+  road alone: it steers for the lane's centre `LOOK_AHEAD` (12 m) ahead, and sets the throttle that holds the run's speed
+  (the surface's rolling resistance and the air's drag, plus `THROTTLE_GAIN` = 0.5 for each m/s under); it never brakes. Its
+  phases: `waiting` (the command is nothing, and the steering is live in the hold); `riding` (the self-drive's, with the
+  buttons cleared); `carried` (the wheel is the player's for the asking, and the car keeps its lane and speed until they
+  ask or `CARRY_S`, 4 s, is up; the horn, the lights and the door are theirs at once); `over` (the sample goes through).
+  What a player held as the wheel was handed over is not asking: a throttle or turn counts once it has been at rest
+  (within `REST_WITHIN`, 0.15) and is pressed again to `PRESS_FROM` (0.25), or `PRESS_BESIDE` (0.5) while the other axis
+  is still held from before; a stick held off its centre counts when pushed `PUSH_FURTHER` (0.4) beyond the least it has
+  been since, or to the stop (0.97) unless it was all but there already (0.9: a held key has to be let go).
+- **One timing table** (`lines.ts`), read by the captions, the cue player, the shots and the hand-over; never the audio,
+  so a missing file changes nothing else. The lines are the recorded files `drivein.01.mp3` to `drivein.09.mp3`, one for each
+  sentence of `DRIVE_IN_SENTENCES` (`words.ts`), with `drivein.lines.json` (written by `tools/audio/cutLines.py`: each file's
+  `seconds`, its quiet before the first word (`lead`) and after the last (`tail`), its `sha256`, and whether a blank line
+  follows it), all found by glob, so until they are committed the table is empty and nothing fetches or fails. A manifest
+  with the wrong count or a bad entry gives an empty table and one console warning, never a throw (`manifestProblem`).
+  `buildLines` sets the first word `LEAD_IN_S` (2 s) after the cut, and the break heard between one sentence's last word
+  and the next one's first at `SENTENCE_GAP_S` (0.5 s) after a full stop and `PARAGRAPH_GAP_S` (1.3 s) at a blank line,
+  the files' own quiet counting toward it, so no file overlaps another. `HANDOVER_S` is `HANDOVER_AFTER_S` (0.5 s) after
+  the last word ends. As the files stand it is 36.73 s, with the files starting at 2.00, 4.41, 8.84, 13.41, 17.29, 23.92,
+  27.87, 32.03 and 34.14 s. Retiming a break is changing a number and cutting the files again.
+- **The cue player and its replay rule** (`cues.ts`). One clock over the table. A line is spoken once at its `at`; its
+  caption shows from its first word (`at + lead`) until the next line's first word, the last until its last word ends. A
+  step that crosses two starts speaks both in order. A voice cannot be paused, only cut: a pause during a sentence cuts it,
+  and the resume steps the clock back to that sentence's start and speaks it again, if the seconds stepped back, added to
+  those spent already, stay within `REPLAY_BUDGET_S` (8 s). Otherwise nothing is stepped back or spoken and its caption
+  stands until its own end. A pause between sentences cuts and replays nothing. The captions and the voice do not drift:
+  if a file did not load, the clock, the captions and everything else go on unchanged and that sentence is silent.
+- **The scripted view** (`driveShots.ts`, with `game/car/viewKeys.ts`'s `ViewScript`). The cinematic view (V) gains a script
+  that cuts only at its times: `HIGH` at 0, `ROADSIDE` at the second sentence's first word, `NOSE` at the third's, `WHEEL`
+  at the fourth's, `HIGH` at the sixth's, and the ordinary view behind the car (`"chase"`) from the eighth's ("Almost at Port
+  Ashford now."), eased in over `CHASE_EASE_S` (1 s). Each is by line index, not by matching words, and a line that is not in
+  the table leaves its shot out. The cameras that trail the car start settled at the run's speed. The scene seeks the script
+  to the cue clock each frame, so the picture follows the voice through a replay. V and C do nothing from the side's making
+  until the hand-over, with reduced motion too; with reduced motion preferred there is no script and the ordinary view is
+  kept throughout.
+- **The side** (`driveInSide.ts`) wraps the detective's side (`createCapeSide(host, walkSide(host))`) and is the host's own
+  session's alone. Before the cut the car waits and the session's sound is held silent beside the title card's hold
+  (`playSound.hold`, with an owner of its own), so the card going does not open it. The lines are fetched and decoded as the
+  side is made, on an offline audio context (the session's bus is locked, and a locked bus decodes nothing); a failed fetch
+  or decode is a silent line. **The cut** (`hooks.onCut`'s `begin`, called by the card's `cutTo` after the sound is on): the
+  self-drive rides, the view is scripted, the voice's clock runs, the voice plays on the engine's speech player at
+  `VOICE_LEVEL` (1, of the page's volume and mute). A cut that never comes is made by the side itself once the player has
+  had the controls for `SELF_BEGIN_S` (10 s) with no card up. The HUD's captions, gauges, hints and door line are kept from
+  the player until the hand-over (`cover`), and the caption line is the game's own (`setHeard`).
+- **A pause** is every way the controls are not the player's: a lost lock, a menu, the command bar, a cover over a renderer's
+  rebuild, a hidden tab, or a gap of over `GAP_S` (1 s) with no frame. The voice, the captions, the view and the car stand
+  and go on together (`run`). A **stall** (a frame of `STEP_MOST`, 15 ticks or 0.25 s, to `GAP_S`) is no pause: the clock
+  and the car go on by `STEP_MOST` at most, and what follows comes later by the rest. A party, or a second player in the
+  world, ends the scene at once with the hint, and the car stays held until a player is at the controls (at rest where it
+  stands where a second player is in the world). Every way out gives the HUD, the view, the car and the sound back and
+  stops the voice.
+- **The hand-over** is at `HANDOVER_S` on the cue clock: the wheel, the view and the HUD are the player's, the voice and
+  script have ended, and a hint (`DRIVE_HINT`, or `DRIVE_HINT_TOUCH` on a touch device) stands for `DRIVE_HINT_MS` (5 s) or
+  until the first driving input. The self-drive then carries on for up to `CARRY_S` as above.
+- **Waiting for the world** (`handOff.ts`, `game/town/townParts.ts`, `game/town/away.ts`). This session is not ready until the
+  town, the highway's cells, the railroad's and the car all stand and have for `STANDS_FRAMES` (3) frames. The card's black is `CARD_BLACK_MS` (0.75 s) at the least; past it the cut comes
+  as soon as the session stands. The black is bare for `WAIT_LINE_MS` (3 s) more, then shows one quiet line,
+  "Almost there..." (`STILL_LOADING`, `TitleCard.wait`), until the cut. `READY_BOUND_S` (25 s) after the title's cut, counted
+  with the page shown, the road, the railroad and the car are enough without the town; the engine's own bound
+  (`READY_MAX_MS`, 60 s) is the last. A town whose making threw (`AWAY.failed`) starts the session again as the detective's,
+  under the same black (`townFailed`).
+- **The models** (the people's and the parked vehicles', `AWAY.models`). They are read from the session's start, under the
+  card, and are waited for alone for `MODELS_WAIT_S` (4 s) at the most, once everything else stands and the card's own time
+  is up. From the cut until `MODELS_AFTER_S` (3 s) after the hand-over (or after any other end of the scene) none is
+  fetched, read or drawn, so the first model frame is not in the scene; then they are free, as in play.
+- **Fetched ahead during the cold open** (`page.ts`'s `fetchDriveModels`, `game/town/modelsAhead.ts`). The cold open's own
+  streets have no people, so once its session has no render work waiting, no model load under way and its scare ready
+  (`filesIn`, in `coldSide.ts`), the car's model and the people's files are queued, with any parked vehicle's the cold
+  open's own town could not load. This is the network's part alone: one file at a time, at low priority, each once, the
+  body read a piece at a time and let go, nothing parsed; the engine's loader then finds the file in the service worker's or
+  the browser's cache. A file that brings nothing for `STALL_MS` (10 s) is given up and the next begins. It is not done on
+  a slow line or with Save-Data (`slowConnection`), in a party, or in a world with no run. The file under way is not thrown
+  away by the cold open's session going on to the drive in (`rest`), only where it is wanted no more (`stop`).
 
 ## The scare
 
