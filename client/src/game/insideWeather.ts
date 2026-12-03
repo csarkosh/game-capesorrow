@@ -13,14 +13,14 @@
  */
 import type { AmbientAudio } from "@csarkosh/engine/game/ambientAudio";
 import type { WeatherParams } from "@csarkosh/engine/game/weather";
-import { GOING_IN, INSIDE, type Inside } from "../sim/inside/rooms.js";
+import { GOING_IN, isInRoom, type Inside } from "../sim/inside/rooms.js";
 
 /** How much of the world's beds (the rain, the wind, the drips) a room cuts: a wall's worth, not a silence. */
 export const INDOOR_HUSH = 0.5;
 
 /** Whether the local player's view is a room's: from the start of the hold at the street door (so the lens, which eases out over a second, has begun to go while the screen is dark) until the way out begins. */
 export function indoors(inside: Inside | undefined): boolean {
-  return inside !== undefined && (inside.phase === GOING_IN || inside.phase === INSIDE);
+  return inside !== undefined && (inside.phase === GOING_IN || isInRoom(inside));
 }
 
 /** The weather a room's view is drawn in: the real one with no rain. */

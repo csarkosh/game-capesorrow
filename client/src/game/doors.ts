@@ -6,7 +6,7 @@
 import type { CommandSpec } from "@csarkosh/engine/game/commands";
 import { FOOT } from "../sim/car/types.js";
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
-import { GOING_IN, GOING_OUT, INSIDE, insideRooms, OUTSIDE, roomDoorAt, roomOf, SITTING, streetDoorAt, type InsideRoom } from "../sim/inside/rooms.js";
+import { GOING_IN, GOING_OUT, INSIDE, isInRoom, insideRooms, OUTSIDE, roomDoorAt, roomOf, SITTING, streetDoorAt, type InsideRoom } from "../sim/inside/rooms.js";
 import { spotAt } from "../sim/needs/spots.js";
 import type { Walker } from "../sim.js";
 import { roomDrawn } from "./insideReady.js";
@@ -37,7 +37,7 @@ export function doorLine(self: Walker | undefined, seed: number | null, others: 
  */
 export function darkFor(self: Walker | undefined): boolean {
   if (self === undefined) return false;
-  return self.inside.phase === GOING_IN || self.inside.phase === GOING_OUT || (self.inside.phase === INSIDE && !roomDrawn());
+  return self.inside.phase === GOING_IN || self.inside.phase === GOING_OUT || (isInRoom(self.inside) && !roomDrawn());
 }
 
 /** The places `goin` names: the rooms' names, and `out` for the street. */

@@ -25,7 +25,7 @@
  */
 import { addToScene, disposeMeshGpu, removeFromScene, type Mesh, type PbrMaterialProps, type SceneContext, type EngineContext } from "@babylonjs/lite";
 import type { FrameUploads } from "@csarkosh/engine/game/lite/frameUploads";
-import { DOOR_TICKS, GOING_IN, GOING_OUT, INSIDE, insideRooms, roomOf, type Inside, type InsideRoom } from "../../sim/inside/rooms.js";
+import { DOOR_TICKS, GOING_IN, GOING_OUT, isInRoom, insideRooms, roomOf, type Inside, type InsideRoom } from "../../sim/inside/rooms.js";
 import { buildingLevels } from "./buildingGeometry.js";
 import { heldBy, tradeAt } from "./handHeld.js";
 import { unitHours } from "./hours.js";
@@ -47,7 +47,7 @@ export const BUILD_AFTER = 12;
 
 /** The id of the room the player is where: its id in INSIDE and GOING_OUT, else 0. */
 export function whereOf(inside: Inside | undefined): number {
-  return inside !== undefined && (inside.phase === INSIDE || inside.phase === GOING_OUT) ? inside.place : 0;
+  return inside !== undefined && (isInRoom(inside) || inside.phase === GOING_OUT) ? inside.place : 0;
 }
 
 /** The id of the room to have built: the one the player is where, or the one being entered once the screen is dark; else 0. */
@@ -59,7 +59,7 @@ export function wantedOf(inside: Inside | undefined): number {
 
 /** Whether the town is hidden: while the player is inside, and not while they are on the way out. */
 export function hidesTown(inside: Inside | undefined): boolean {
-  return inside !== undefined && inside.phase === INSIDE;
+  return inside !== undefined && isInRoom(inside);
 }
 
 /** What `insideParts` is made with: the renderer's pieces, and the world. */
