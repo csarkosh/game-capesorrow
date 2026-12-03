@@ -91,3 +91,19 @@ export const HANDBRAKE_LABEL = "Handbrake";
 
 /** The horn control's label for a screen reader. */
 export const HORN_LABEL = "Horn";
+
+/**
+ * What the voice says over the drive in, one entry per sentence, as written: the punctuation and the capitals are the author's and are
+ * never tidied. The captions show these words; the recorded files carry the same sentences, in the same order.
+ */
+export const DRIVE_IN_SENTENCES: readonly string[] = [
+  "Okay, Let's do the file one more time.",
+  "Young woman, local, Has a drink at the bar, heads home around dusk.",
+  "it's raining, as usual, Couple of people say a man walked out right after her.",
+  "A tall guy, nobody knew him, Nobody saw him order anything, either.",
+  "Another couple also saw her, a few blocks on, walking fast, but never saw that tall man.",
+  "And that's it, never made it to her front door, and disappeared.",
+  "And it fits the pattern reported in the nearby towns too.",
+  "Almost at Port Ashford now.",
+  "Let's go find out who this tall guy is.",
+];
