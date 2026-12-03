@@ -8,7 +8,7 @@
  * takes a light cover almost away.
  */
 import type { Bin, Furniture, Gear, Litter, Mailbox } from "../../../sim/town/types.js";
-import { contactBox, contactOn, type ContactGround } from "../contactShade.js";
+import { DECK_LIFT, contactBox, contactOn, type ContactGround } from "../contactShade.js";
 import type { MeshBuilder } from "../meshBuilder.js";
 import { FOOT_REACH, footCode } from "../skyShade.js";
 import type { Shade } from "../townSurface.js";
@@ -29,7 +29,7 @@ export const POST_DARK = 0.95;
 
 export const disc = (r: number, height: number, dark?: number): Feet => ({ half: [r, r], round: r, height, ...(dark === undefined ? {} : { dark }) });
 export const block = (a: number, c: number, height: number, dark?: number, round = 0.06): Feet => ({ half: [a, c], round, height, ...(dark === undefined ? {} : { dark }) });
-export const stick = (r: number, height: number): Feet => ({ half: [r, r], round: r, height, dark: POST_DARK, reach: POST_REACH });
+export const stick = (r: number, height: number): Feet => ({ half: [r + 0.06, r + 0.06], round: r + 0.06, height, dark: POST_DARK, reach: POST_REACH });
 
 export function binFeet(b: Bin): Feet {
   switch (b.kind) {
@@ -127,11 +127,29 @@ export function withFoot(m: MeshBuilder, pl: Place, f: Feet, fn: () => void): vo
   m.withShade(footShadeOf(over, footRise(f.height)), fn);
 }
 
+/** The base of a thing that runs down into the ground (a porch's deck, a lean-to's walls): its dark lies on the ground round it, wherever that is. */
+export const IN_GROUND = -Infinity;
 /** A sheet lies this much less than its own lift over a standing thing's base, metres: just over the foot it stands on. */
 const BASE_OVER = 0.04;
+/**
+ * The feet of an upright post or column `half` metres each way from its middle: its dark reaches further the thicker it is (55 cm round a flagpole,
+ * 79 round a portico's column), as a utility pole's does 80, and is whole for `POST_CORE` round it: a thin post covers the whole core of a dark that starts to fade at its own face.
+ */
+const POST_CORE = 0.06;
+export function columnFeet(half: number, height: number, round = 0.02): Feet {
+  return { half: [half + POST_CORE, half + POST_CORE], round: Math.max(round, POST_CORE), height, dark: POST_DARK, reach: Math.min(0.8, 0.45 + 2 * half) };
+}
+
+/**
+ * The dark round what stands on a plain face at the height `y` (a porch's deck, a stair's tread): `inside` says where that face is not, and the sheet stops there.
+ */
+export function footOn(y: number, x: number, z: number, ux: number, uz: number, f: Feet, inside: (x: number, z: number) => boolean = NOWHERE): void {
+  contactBox({ x, z, fx: ux, fz: uz, planeAt: () => y }, { heightAt: () => y, inside, lift: DECK_LIFT }, f.half, f.round, f.reach ?? propReach(f.height), f.dark ?? PROP_DARK, f.at);
+}
+
 const NOWHERE = (): boolean => false;
 /**
- * A thing that stands at the world's (x, z) with its length along the unit vector (ux, uz) and its base at `base`, drawn by `fn` into `m`: its sides darker at their foot and the soft
+ * A thing that stands at the world's (x, z) with its length along the unit vector (ux, uz) and its base at `base` (`IN_GROUND` for what runs down into the ground), drawn by `fn` into `m`: its sides darker at their foot and the soft
  * dark under and round it, into the sheet set now. For what is not one of the plan's props: what stands at a building's walls (`buildingAttach.ts`, `seamWall.ts`).
  * `inside`: whether a place is in a building.
  */
@@ -141,5 +159,5 @@ export function standing(g: TownGround, m: MeshBuilder, x: number, z: number, ux
   if (!contactOn()) return;
   // A paved patch laid in plain triangles may stand over the ground's own height there; the thing stands on the patch, and so does its dark.
   const ground = contactGround(g, inside);
-  feetShade({ heightAt: (px, pz) => Math.max(ground.heightAt(px, pz), base - BASE_OVER), inside }, pl, f);
+  feetShade({ heightAt: (px, pz) => Math.max(ground.heightAt(px, pz), base - BASE_OVER), inside, ...(base === IN_GROUND ? { any: true } : {}) }, pl, f);
 }

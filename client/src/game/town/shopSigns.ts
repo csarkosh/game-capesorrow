@@ -19,6 +19,8 @@
 import { withMat } from "./materials.js";
 import { faceUnder, isClear, standOff } from "./faceLedger.js";
 import { paintOff } from "./paint.js";
+import { contactOn } from "./contactShade.js";
+import { standing } from "./props/propShade.js";
 import { hash01, scaled, type MeshBuilder, type Rgb, type Vec3 } from "./meshBuilder.js";
 import { coloursOf } from "./signStyle.js";
 import { blockOfLot, signColours } from "./accents.js";
@@ -369,6 +371,7 @@ function drawSign(i: SignIn, sign: Sign, unit: Unit | null, k: number): void {
         }
       }
       const frame: Rgb = [0.35, 0.25, 0.15];
+      if (contactOn()) standing(g, solid, pl.x, pl.z, pl.rx, pl.rz, by, { half: [w / 2 + 0.02, lean], round: 0.04, height: h, dark: 0.85 }, () => undefined);
       withMat("boards", () => {
         for (const sg of [-1, 1]) solid.prism([pl.x + pl.rx * sg * (w / 2 + 0.02), by + h, pl.z + pl.rz * sg * (w / 2 + 0.02)], [pl.x + pl.rx * sg * (w / 2 + 0.02) + pl.nx * lean, by, pl.z + pl.rz * sg * (w / 2 + 0.02) + pl.nz * lean], 0.015, 4, frame, null);
         for (const sg of [-1, 1]) solid.prism([pl.x + pl.rx * sg * (w / 2 + 0.02), by + h, pl.z + pl.rz * sg * (w / 2 + 0.02)], [pl.x + pl.rx * sg * (w / 2 + 0.02) - pl.nx * lean, by, pl.z + pl.rz * sg * (w / 2 + 0.02) - pl.nz * lean], 0.015, 4, frame, null);

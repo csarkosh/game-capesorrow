@@ -25,6 +25,7 @@ import { roofStyle, roofTint, wallStyle, wallTint } from "./buildingSurfaces.js"
 import { edgeFrame, groundFrame, wallFrame, type Cut, type Fx, type Shade, type Surface } from "./townSurface.js";
 import { SOFFIT_SHADE, flatShade, wallShade, type GroundLine, type RoofPlane } from "./skyShade.js";
 import { footShade } from "./footShade.js";
+import { columnFeet, standing } from "./props/propShade.js";
 import { withContact } from "./contactShade.js";
 import { cutWall, doorIn, pairedDoors, wallRef, wbox, wquad, type Hole, type WallRef } from "./buildingKit.js";
 import { withMat } from "./materials.js";
@@ -458,7 +459,7 @@ function landmarkTouch(
           const cx = px + tx * s + w.nx * 0.7;
           const cz = pz + tz * s + w.nz * 0.7;
           const foot = columnFoot(g, cx, cz, tx, tz, w.nx, w.nz, 0.17);
-          out.box(cx, cz, foot, tx, tz, 0.17, 0.17, slab - foot, STONE_TRIM, STONE_TRIM);
+          standing(g, out, cx, cz, tx, tz, foot, columnFeet(0.17, slab - foot), () => out.box(cx, cz, foot, tx, tz, 0.17, 0.17, slab - foot, STONE_TRIM, STONE_TRIM));
         }
       } else {
         // A canopy 3.4 m long ending a metre past the door (or at the corner), carried on one column at its far end: a column at the door's side would stand in the doorway.
@@ -472,12 +473,12 @@ function landmarkTouch(
         const cx = px + tx * lc + w.nx * 0.7;
         const cz = pz + tz * lc + w.nz * 0.7;
         const foot = columnFoot(g, cx, cz, tx, tz, w.nx, w.nz, 0.17);
-        out.box(cx, cz, foot, tx, tz, 0.17, 0.17, slab - foot, STONE_TRIM, STONE_TRIM);
+        standing(g, out, cx, cz, tx, tz, foot, columnFeet(0.17, slab - foot), () => out.box(cx, cz, foot, tx, tz, 0.17, 0.17, slab - foot, STONE_TRIM, STONE_TRIM));
       }
       const bx = w.ax + tx * 0.8 + w.nx * 2.2;
       const bz = w.az + tz * 0.8 + w.nz * 2.2;
       const by = g.heightAt(bx, bz);
-      withMat("steel", () => out.box(bx, bz, by, 1, 0, 0.05, 0.05, 8.5, FLAG_POLE, FLAG_POLE));
+      standing(g, out, bx, bz, 1, 0, by, columnFeet(0.05, 8.5), () => withMat("steel", () => out.box(bx, bz, by, 1, 0, 0.05, 0.05, 8.5, FLAG_POLE, FLAG_POLE)));
       const fx = bx + tx * 0.7;
       const fz = bz + tz * 0.7;
       const flag = [[bx + tx * 0.05, by + 8.4, bz + tz * 0.05], [fx + tx * 0.5, by + 8.4, fz + tz * 0.5], [fx + tx * 0.5, by + 7.5, fz + tz * 0.5], [bx + tx * 0.05, by + 7.5, bz + tz * 0.05]] as Vec3[];
@@ -572,7 +573,7 @@ function refugeGeometry(g: TownGround, f: Frame, b: Building, out: MeshBuilder, 
       const x = cx + ux * su + vx * sv;
       const z = cz + uz * su + vz * sv;
       const bottom = Math.min(g.heightAt(x, z), baseY) - 0.3;
-      out.box(x, z, bottom, ux, uz, 0.3, 0.3, platform - slab - bottom, conc, conc);
+      standing(g, out, x, z, ux, uz, bottom, columnFeet(0.3, platform - slab - bottom), () => out.box(x, z, bottom, ux, uz, 0.3, 0.3, platform - slab - bottom, conc, conc));
     }
   }
   // A rail: posts at the corners and two rails, all round.

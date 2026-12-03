@@ -66,6 +66,7 @@ import { createInsideParts, hidesTown, insidePeople, whereOf, type InsideParts }
 import { fitsInRoom, roomOf, type Inside } from "../../sim/inside/rooms.js";
 import { WALKER_KEY, createPeopleParts, type PeopleParts, type PlacedPerson } from "./peopleParts.js";
 import { newDazzle, shieldOf, stepDazzle, type DazzleSet } from "./peopleDazzle.js";
+import { coverOf, hornHolds, newHorn, stepHorn } from "./peopleHorn.js";
 import { TORCH_ANGLE } from "../hand/handLight.js";
 import { ACT_SPECS, DIVE, RUN, SHOVE_LANDS } from "./dive.js";
 import { newReact, nudgeOf, pairUp, stepReact, venueOfReason, venueOfTrade, type Nudge, type ReactPlayer, type Seen } from "./peopleReact.js";
@@ -363,6 +364,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   const heardLife = noLife();
   // Who has a torch in their face (`peopleDazzle.ts`).
   const dazzle: DazzleSet = newDazzle();
+  // Who has a car's horn sounded at them (`peopleHorn.ts`).
+  const horn = newHorn();
   // The walkers the player has stopped, each with a clock of their own (`walkerTime.ts`).
   const walkerTimes = newWalkerTimes();
   const heldWalkers: { id: number; held: boolean; still: boolean }[] = [];
@@ -424,6 +427,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
     setIndoorLife(whereNow === 0 && player !== null && player.onFoot ? indoorLife(seen, player, heardLife) : null);
     // (One with the torch in their face once too often has had enough, as one walked into once too often has: `peopleTemper.ts`. One already angry, down or running is left as they are.)
     stepDazzle(dazzle, react, seen, hand === null ? null : hand.torch, TORCH_ANGLE / 2, player, dt, whereNow !== 0, blockedNow(), hadEnough);
+    stepHorn(horn, react, temper, seen, whereNow === 0 ? knockCars : NO_POSES, player, peopleDt);
     // The walkers' own clocks (`walkerTime.ts`): one who is off their path for any of the above (moved, down, angry, dazzled, on their way back) is
     // held, and their trip waits for them; one who is held and is not being moved stands.
     if (people !== null) {
@@ -434,7 +438,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         const lit = dazzle.people.get(p.key);
         const moving = m !== undefined && (m.dur > 0 || m.dive >= 0);
         const off = m !== undefined && (m.ox !== 0 || m.oz !== 0);
-        const kept = temperState(temper, p.key) !== "calm" || (lit !== undefined && (lit.anchored || lit.weight > 0));
+        const kept = temperState(temper, p.key) !== "calm" || (lit !== undefined && (lit.anchored || lit.weight > 0)) || hornHolds(horn, p.key);
         heldWalkers.push({ id: p.key - WALKER_KEY, held: moving || off || kept, still: !moving && (off || kept) });
       }
       stepWalkerTimes(walkerTimes, heldWalkers, people.hourNow());
@@ -453,6 +457,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
     ...base.side,
     // The shops' glass reads the frame the opaque draws left, to show each room out of focus (`townBlur.ts`): the medium and low tiers keep it too (the low tier's scene pass is broken by the engine's renderer, `lite/renderer.ts`).
     keepsFrame: true,
+    // The ground keeps the marks the cars' wheels leave off the road (`../car/wheelMarks.ts`).
+    marksGround: true,
 
     // The renderer hands the hour of day with the view each frame (the console's `time`): the town's shaders and its people follow it.
     wildlife: {
@@ -506,7 +512,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       seedScene = scene;
     },
 
-    late({ engine, scene, shared, air, wetAt, ahead, skinClock, hardCover: cover, behind }) {
+    late({ engine, scene, shared, air, wetAt, ahead, skinClock, hardCover: cover, behind, marks }) {
       const forest = host.forest;
       if (forest === null) return;
       hardCover = cover;
@@ -617,7 +623,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         }, fleet);
       }
 
-      car = createCarParts({ engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4), groundAt: (x, z) => groundAt(ground, x, z), ahead });
+      car = createCarParts({ engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4), groundAt: (x, z) => groundAt(ground, x, z), ahead, marks });
       damage = createDamageParts({ engine, scene, air, ahead });
       (globalThis as { __portAshtonCar?: CarDebug }).__portAshtonCar = carDebug({ state: () => (holding ? held : null), pose: (id) => car?.pose(id) ?? null, camera: () => (chasing ? chaseSeen : null), prompt: promptShown, sound: voiceShown, lamp: () => (lampWritten ? lampSeen : null), knocked: () => knocked.list.map((d) => ({ id: d.id, kind: d.kind, x: d.x, z: d.z, angle: fallenBy(d), age: d.age })), struck: () => ({ hits: struck.hits, marks: struck.marks.map((m) => ({ solid: m.solid, x: m.x, y: m.y, z: m.z, size: m.size, age: m.age })), shoves: struck.shoves.map((q) => ({ solid: q.solid, kind: struckSolids(worldSeed)[q.solid]?.kind ?? "", sx: q.sx, sz: q.sz, angle: rockOf(q), since: q.since })) }) });
       // What a measuring tool may read of the people: who is drawn (where their schedule has them), what is being said, and how far a person is moved off their schedule. Copies.
@@ -742,6 +748,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         people.setInside(whereNow);
         people.setNudge((key, yaw, out) => nudgeOf(react, key, yaw, out));
         people.setShield((key) => shieldOf(dazzle, key));
+        people.setCover((key) => coverOf(horn, key));
         {
           const job = walkerJob(plan, ground.anchor);
           const slice = (): void => {

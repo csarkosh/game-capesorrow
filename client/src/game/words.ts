@@ -79,3 +79,15 @@ export const COLD_DEBUG_DEV_ONLY = "coldstate and coldnext work only in a develo
 export const COLD_OPEN_NOT_PLAYING = "The opening is not playing.";
 /** What the console's `coldskip` says in a session, where it does nothing: it is read from the title page's address at Play. */
 export const COLD_SKIP_ON_ADDRESS = "coldskip belongs on the title page's address (?cmd=debug;coldskip), where it skips the opening at Play.";
+
+/** The gauges' lettering: what each dial is of. The numbers round them are numerals, and the selector's P R N D are the car's own letters. */
+export const GAUGE_REVS = "rpm x1000";
+export const GAUGE_MPH = "mph";
+export const GAUGE_KMH = "km/h";
+
+/** A touch driver's two buttons, for a screen reader: the pedal to the floor, and the handbrake. */
+export const PEDAL_LABEL = "Floor it";
+export const HANDBRAKE_LABEL = "Handbrake";
+
+/** The horn control's label for a screen reader. */
+export const HORN_LABEL = "Horn";

@@ -406,7 +406,8 @@ and can provoke a reaction by the frame's own rules.
 - **Fronts** (`frontGeometry.ts`). A commercial building's street wall is its units: each opening where the plan puts it (a widened one in the frame of its remodel's decade, a bricked one filled in newer brick with its lintel showing, a papered one with the paper and a corner down, a boarded one in plywood), its door where the plan puts it (recessed with returns and a step when the plan says), a bulkhead (a panel on a front of before 1960, a granite base after), pilasters between units of an old brick front, a corbelled cornice in one of four shapes by the building, the stair door, awnings (canvas in a few colours, a third faded, some torn, some only the ribs) and canopies, and the upper storeys' windows from the plan's records (some of them the vinyl of an owner's remodel).
 - **Rooms** (`roomGeometry.ts`, `roomShell.ts`, `roomLight.ts`, `roomDressing.ts`, `roomKit.ts`). Behind each unit's glass the plan's room is built and lit by its own lights, baked into vertex colour. `roomLight.ts` makes a field over the room's plan (a lattice of colours, 0.75 m on the full tier): the plan's lights that are on (a tube's cool white, a pendant's and lamp's warm, neon's own colour, with a falloff and an exposure that brings the sum of a full set to one mean), a failed tube (one in about ten in a room with many tenants behind it, from the unit's record) leaving a dim patch, the day coming in through each opening (less through paper, blinds or a display) and fading with depth, a small ambient, a lamp spilling from the back room; and the furnishings' shadows on the floor. `roomShell.ts` builds the floor, ceiling and the three walls as grids of quads (about 1 m on the full tier, 2 to 5 m on the low) whose corners take the field's light (`MeshBuilder.litGrid`, glow 1: the baked light is the whole light), on the town's scanned layers where one fits (plank floors, concrete, painted plaster, panelling) tinted by the unit's own record (a vacant unit keeps its last tenant's paint, faded and stained; a seventies remodel has panelling; an old building has plank floors; the trade picks the colours), a baseboard, a wainscot or a stripe where the trade has one, and a doorway at the back (open on a lit back room or a shut door). `roomDressing.ts` hangs what each trade has on its walls (a menu board and clock in a cafe, a pegboard in a hardware store, bottles against a mirror and a lit beer sign in a tavern, a calendar and a licence in an office, a price list over the washers, rods in a tackle shop), the window's plant, the display window's goods on a low backdrop by trade, and a vacant unit's ghosts (the pale patches and brackets of shelving that came down). The furnishings (`roomGeometry.ts`) are lit by the same field at each corner: shelf runs with packages on their long faces, counters with a till, tables with chairs, booths, stools, display cases, coolers with lit fronts, washers with round doors, desks, racks, crates, a ladder, paint cans, a lift with a car. Only the faces a person outside can see are built. The low tier keeps its rooms coarse (a grid of a few quads a face, no doorway, no dressing). What stands round and on the furnishings is denser in the band too (a coat over a chair's back, a newspaper and cups on a table, clutter at a counter's street end, boxes by a tall shelf, a broom, a bucket, a hand-written sign on a stand, hours or a flyer taped inside the glass at the door's end). The back is not drawn at all: a room is seen only through its glass, so only its front is there. The lights are on to the back wall and the room is bright, but from 1.1 m behind the glass everything runs to a veil, the room's own light as one even tone, and by 2.2 m it is whole (`roomLight.ts`: `veil`, `VEIL_FROM`, `VEIL_TO`, the field's `veil` colour, laid on every lit colour by `roomKit.ts`'s `shade`). At 2.4 m (`BACKDROP_AT`) the room as drawn ends at a flat sheet (`roomBackdrop.ts`) that carries the rest of the room as a picture out of focus: a coarse lattice of colours, 0.3 m apart, painted in one-point perspective with the floor, the side walls, the ceiling and the back wall, each furnishing that stands further in as a soft block of its own colour (a shelf run's is speckled with its trade's goods) and each working lamp as a glow, laid mostly into the veil and wholly into it at its edges, on a material whose grain is magnified to a soft mottle. Between the glass and the sheet the room's air is drawn too (`roomHaze.ts`): nine see-through sheets across the room (four on the low tier), each the veil's colour and each taking a little more of what is behind it than the one before, thin at the glass and thick at the back, 58 percent in all by the sheet. They are what makes the front, the veil and the picture one thing: a floor's grain, a chair's edges and the people go by degrees with depth, and the painted sheet is met with no line. The sheets are a layer of their own (`haze`), blended and drawn before the lettering and the glass (`townParts.ts`, `HAZE_ORDER`), the furthest first; they use the glass's material, told from a pane by a seed of 2, with their colour in the floats a pane's size and tilt use (`townMaterial.ts`). Nothing has an edge on the sheet, which is what a steamed pane does to a lit room; it is there so that a room need be furnished only at its front and still read as lit and full. A furnishing wholly behind the sheet, anything on the back wall, the back wall and its doorway are not drawn; a box that stands through the sheet is drawn to it; a small furnishing takes the veil at one depth, so that two of its faces that lie over each other are one colour. **Where the renderer keeps the frame the opaque draws left, none of that is drawn and the room is read through its glass out of focus** (`townBlur.ts`; the engine's `RenderMakeLate.behind`, which the high tier has for its water and the medium and low tiers keep because the town's side says `keepsFrame`: the low tier, which has no post chain, breaks its scene's pass itself and its own line pass reads the kept depth): the room is drawn whole to its back wall with its lights on, with no veil, sheet or haze (`townGeometry`'s `through`, down to `RoomIn.through`), and each pane with a room behind it is marked (`PaneLook.through`, a seed of 4 to 5). A marked pane is an opaque draw in a layer of its own (`through`, beside the blended `glass` that the other panes keep), drawn first in the half of the frame after the break (`afterBreak`): it writes its own depth, the plane of the glass, and does not blend over the room: it reads the room from the kept frame, 28 reads of the colour over a disc whose radius is 0.45 m at the place read, by how far behind the pane that place is by the kept depth (sharp at the glass, soft from 0.25 m, as soft as it gets by 1.3 m). A read counts by how soft the place it lands on is itself, so a sharp thing at the window does not smear into the room, and a read in front of the pane's own plane (the frame, the wall) does not count. The disc is turned by another angle at each pixel and each frame, which the renderer's blending of frames in time smooths. What is read is brighter the deeper it is and takes a little haze, both by the room's own brightness; the pane then lays its film, dirt and reflection over it and writes the whole pixel, so the lettering is drawn after the glass on this tier (and stands in front of the pane's plane, which the depth now holds: the OPEN sign hung in a window keeps its box 2 cm behind the pane and has its lit lettering on the pane's face, since anything behind the plane is seen only through the pane, `shopSigns.ts`). Every pixel of a marked pane is composed from the kept frame (the glass's own code makes every one of them glass; a pixel that was not would be the kept frame's own, sharp, and hide nothing). The pane also writes, into the frame's alpha, how much of the lines behind it it hides, by how deep behind the glass the place is: none at the glass and all of them at 3.9 m (`LINE_FULL`, three times as deep as the blur is whole), eased so that little is hidden at first (`LINE_EASE`), which lightens the line all the way into the room and thins it out to its end (a line is a pixel wide; one drawn lighter is one drawn finer). **That is what tells the ink line** (the engine's `finish.lineThrough`, set in `look.ts`): the line is drawn from the depth, and the depth at a marked pane is the pane's own, so the far softening also reads the depth the first half left (the room's) and the pass's own, to find where a surface covers what the first half drew, and draws the room's edges there by what the nearest of them leaves of them: a thing at the glass keeps its full line, a thing deeper in the room has less by degrees (a counter, a shelf run and whoever stands at them keep an outline where their colour is already soft), and one at the back of the room has none, while the window's frame, the wall's edges and a person in front of the glass are not behind the pane and are drawn as before. The tier with no kept frame draws the line from the depth alone, as before. All three tiers read the room this way. The opening of a shop's door whose leaf swings is read the same way with no glass over it: it has a marked pane of its own that is nothing but the read (see "Doors": `OPEN_SEED`). The low tier differs in two things: it reads the frame 16 times a pixel, not 28 (`TAPS_LOW`), over a smaller disc (`BLUR_M_LOW`, `BLUR_MAX_PX_LOW`: its reads are wider apart), and it lifts what it reads (`ROOM_GAMMA_LOW`, `ROOM_GAIN_LOW`: that tier's kept frame is the display's colour, tone mapped, not the chain's linear one, so a lit room read from it came out darker than the other tiers' at noon and far darker at night), and it turns the disc by the pixel alone, since it has no blending of frames in time and a disc that turned every frame would shimmer; its rooms are the low tier's coarse ones (the largest few furnishings, a grid of a few quads a face, no dressing), drawn whole to the back wall. The veil, the haze sheets and the painted sheet are what a renderer with no kept frame draws (no texture arrays, `through: false`): they stay in the code, and no tier of the game draws them now. A vacant unit has no veil and no sheet: its bareness is the point, and there a furnishing whose centre is deeper than `PLAIN_FROM` (6.5 m, `roomFill.ts`) is still its big shape only; `seatsOf` gives no seat to a plain furnishing, so what is drawn and what people sit on stay one thing.
 - **Hours** (`hours.ts`, `townMaterial.ts`, `people.ts`). Each unit with a tenant has opening hours from its trade's line in a table authored there (a tavern 11 to 2, a bank 9 to 17, a bakery 6 to 15; a gas station, motel, hotel, rooming house, lodge, bail bonds and self storage are always open, and so is any unit of a building that is never shut for the day), its opening and closing each moved by an hour either way by a hash of the unit's id, so that a street does not go dark in one minute. A unit the plan has shut for the day or vacant has none and stays unlit at every hour. The hours ride into the shader as one number in float 10 of every layered vertex of the unit's room (`MeshBuilder.withHours`, laid by `roomGeometry`; 0 is none, 600 always, otherwise `1 + open * 24 + close`, exact in a 16-bit float). The engine's hour of day (the console's `time`) reaches the game's render side with the view each frame (`side.wildlife.look`), and `townParts.ts` writes it to the town's materials as `townHour` when it has moved by a hundredth. Where a layered vertex has a code, the shader keeps its glow (a room's baked light) by how open the unit is, and hands the rest of the colour back to the scene's light at a share (`SHUT_LIGHT`, a little blue): a shut room is lit by the day or the night outside and not by itself, so it is dim at noon and as dark as the street's shadows at midnight (a share of its own glow would stand as bright at midnight as at noon, and brighter to the eye, since the frame's exposure follows the sky into the dark). The lights come up and go down over a sixth of an hour either side of the hour. A pane's reflected sky and its film, authored at a noon's brightness, follow the sky's own at the hour (the air's far colour over `NOON_SKY`), so a dark room's window is dark and a lit one's shows. `people.ts` gives each person their unit's hours, and `peopleParts.ts` shows only those whose unit is open at the hour (`isOpen`), worked out again on its quarter-second step and at once when the hour moves. The low tier's haze sheets keep their colour in the floats the code would use, so on that tier a shut room's haze stays lit.
-- **The sky a wall sees** (`skyShade.ts`, `footShade.ts`, `meshBuilder.ts`, `townMaterial.ts`). The town has no shadows and no pass that darkens a corner, so the builders work out where a wall's corner stands and the corner carries it. Each corner of a wall has two numbers in the two floats a textured corner had to spare: its height over the ground (float 10, kept under a half, a metre of it 1/256: the float is also a room's hours, which are 1 or more, and the material tells them apart by that) and its depth under its roof (float 11, which the flat ground uses for its depth rank and does not read as a code). The material turns the two into the share of the sky's light the pixel takes: 45 percent at the ground rising to all of it 0.8 m up, and the same under the roof over 0.9 m. It scales the sky's fill light (every light but the sun, at `CUSTOM_FRAGMENT_LIGHT`), its ambient light and its reflection by that share, and leaves the sun's light and the surface's own colour alone. A wall under two roof planes (a gable end) is cut along the line where they meet, so each piece's depth is one plane's. A pitched roof has an underside, which sees none of the sky, and a board along each eave and up each gable. **A nook** (the inside of an opening) takes less of the sun as well as of the sky: its corners carry a negative second float, `-(1 + k)`, `k` the share of all the light it takes, which the material applies to the sky's light, its reflection and the sun's alike. An opening's reveal (`reveal`, `buildingKit.ts`) is as light as the wall at its mouth and darkens with depth by its own lie (`nookAt`: a jamb loses up to three quarters, a head more, a sill less, half of it at a depth of 0.3 of the opening's smaller side), so a recessed entry is dark at its back and a window's reveal only a little; a door's jambs are darker at the threshold, and a recessed door's leaf and all that is on it stand in the recess's nook (`MeshBuilder.withShade`). This is in the vertex data, so every tier has it. On the ground the same contact is a see-through sheet (`footShade.ts`): a strip along every wall that has open ground before it, one dark colour covering most (`FOOT_DARK`, 0.88) at the wall and for the first 12 cm out (`FOOT_CORE`: what stands at a wall's foot, a plinth or a bulkhead, hides that much of it) and nothing about 1.1 m out, with a fan at each outer corner, its reach and depth the building's own by a roll on its id. **Where other things meet** the sheet is laid by `contactShade.ts` (a seed of 3.25, whose cover is a tight core at the crease and a long faint tail, `CONTACT_CORE`, and whose strips may fade out at their two ends): on each tread of a flight of steps along the riser over it and up the foot of each riser, on a landing or a porch's deck along the wall, on the ground along a flight's foot and out from its ends (`flightContacts`: a door's steps, a house's stoop and porch steps, and the town's public stairs), along the floor of a recessed entry at its returns and its back, and in a ring round a utility pole's foot (whose post is darker at its foot too). (the ring's twelve segments share their corners: 24 a pole). **What there are many of has a form of its own that costs few corners.** A **box** (`contactBox`, a seed of 3.35) is one quad a thing, nine corners where the ground bends under it: a corner carries its place in metres from the thing's middle and the thing's footprint, and the material works out how far a pixel is from that footprint, a rectangle with rounded corners. A side that would reach over a curb or into a building stops there. It lies under every bin, pallet, crate, drum, can, hydrant, mailbox, crab pot and sign post, under what stands at a building's or a house's walls (`buildingAttach.ts`, `seamWall.ts`) and under each piece of litter but the cigarette ends (`props/propShade.ts`: the reach is the thing's height's, 17 cm for a can on its side, 57 for a crate, 71 for a bin). A **ribbon** (`contactRibbon`, a seed of 3.45) lies along each run of fence, two corners at its ends and wherever the ground between leaves the straight line by 3 cm, and the material draws the fence's line and a spot at each post: boards and pickets have a line, a chain-link's is faint and a wire fence's is its posts alone (`FENCE_SHADE`). On a wall (`contactWall`) the box is cut round the wall's openings, so a lit room is never behind a dark sheet: it is the dark under a fire escape's landings, whose iron is also darker toward the wall (a nook). These things' own sides are darker at their foot by the walls' code (`MeshBuilder.withShade`), which costs no corner and is on every tier. A thing a car moves takes its dark along: its sheet is tagged as the thing is, its normal leans the way the thing looks, and the vertex stage finds the thing's middle from that and the corner's uv; a shoved dumpster's slides with it, and a felled thing's is gone (`KNOCK_VERTEX`). A sheet's number in float 10 stays under a half, over which the material reads a window's blinds and cuts stripes (`PANELS_MOST`). The frame's grade takes a light cover almost away: half a cover reads as a tenth darker, so a contact is 0.85 and more at its crease. The building's drawing sets the cell's sheet for the time it builds (`withContact`), so a builder deep in it lays a strip and lays nothing on the low tier, where there is no sheet. The walls' strips use the contact's cover as well. The ground under a wall may be a sidewalk, a yard or the engine's terrain, so the strip is laid over it and not cut into it: the sheets are a layer of their own (`shade`, in `townGeometry.ts`, marked by a seed of 3 in the float a pane keeps its seed in), drawn blended before the haze and the glass and a little ahead of the flat ground in depth (`townParts.ts`). The low tier has no strips. **What else stands on the ground has the same dark under it.** A parked vehicle (`props/vehicleShade.ts`) has one sheet of shared corners in the same `shade` layer, a rounded rectangle of its footprint in six rings: full under the body and falling smoothly (v from 1 to 0, so the sheet's alpha is `dark * v^2`) to nothing 0.35 to 0.7 m past the sills and bumpers, so it has no edge and no seam. Its reach and depth are its kind's and its lift's, moved by a roll on its id (a sedan 0.42 m and 0.94; a pickup 0.54 and 0.82; a work truck 0.58 and 0.78; a car on blocks wider and lighter, a derelict on flat tyres narrower and darker). The ground's height is asked at each corner (the road's crown and a slope are followed); a corner more than 35 cm off the plane under the vehicle (the end of a deck, a ditch) is held on the plane and is clear, so it never hangs over a drop; at a curb the sheet climbs the curb's face in the one ring that crosses it. It is written for what the plan parks, model or stand-in alike, with the town's geometry (about 120 vertices a vehicle, 0.5 percent of the town's vertices); a vehicle that moves would need the kind a person has. A boat trailer (`plan.props.trailers`, with or without a boat) has the same sheet (`trailerShade`) on its own footprint, with a pickup's numbers (reach 0.54 m, depth 0.8) because its bed stands high and open, and lighter for a bare one (0.5 m, 0.64). The ragged stain a vehicle always had stays under it, in the flat layer. A person (`peopleShade.ts`) is not town geometry, since people are shown and hidden by the hour and by distance and will come to walk: one draw of thin instances of one quad, a place a person shown (`ShadePlace`: where, which way they face, two half sizes, a strength) written by `peopleParts.ts` whenever it writes the set of a model (`PeopleShade.write`, a key for each writer), so a body that moves later writes its own place each frame. Its material is the walls' feet's in effect (the same colour, blended, never written to depth, drawn at `SHADE_ORDER + 0.5` among the see-through draws and `SHADE_AHEAD_UNITS` ahead of the ground in depth), with the falloff worked out in the pixel from where it is on the quad and the strength carried in the instance's data. A standing person's is 0.9 by 0.7 m across its rim and 0.62 deep at the middle (mostly under the feet and the legs), a sitter's larger. People indoors have it too: the glass is drawn after it. Like the walls' feet it is one colour at any hour (the air's fog over it makes it the night's), and the low tier has none of the three.
+- **There from both sides** (`bothSides.test.ts`, `openFaces.test.ts`). The town's materials cull back faces, so a sheet laid once is gone from behind. A board or a wall a player can go round is given a back (`Fx.back`: corners of its own, lit by their own side). A see-through sheet with a colour of its own and a thin post's face are laid with their triangles again the other way round on the same corners (`Fx.both`: no vertices; a chain-link's mesh, a fence post's end), each panel keeping its corners to itself. The room behind a shop's window draws its own side of a recessed entry (`entryBack`, `roomShell.ts`), as tall as the door's head, on every tier: the street's side (`reveal`) is not there from inside.
+- **The sky a wall sees** (`skyShade.ts`, `footShade.ts`, `meshBuilder.ts`, `townMaterial.ts`). The town has no shadows and no pass that darkens a corner, so the builders work out where a wall's corner stands and the corner carries it. Each corner of a wall has two numbers in the two floats a textured corner had to spare: its height over the ground (float 10, kept under a half, a metre of it 1/256: the float is also a room's hours, which are 1 or more, and the material tells them apart by that) and its depth under its roof (float 11, which the flat ground uses for its depth rank and does not read as a code). The material turns the two into the share of the sky's light the pixel takes: 45 percent at the ground rising to all of it 0.8 m up, and the same under the roof over 0.9 m. It scales the sky's fill light (every light but the sun, at `CUSTOM_FRAGMENT_LIGHT`), its ambient light and its reflection by that share, and leaves the sun's light and the surface's own colour alone. A wall under two roof planes (a gable end) is cut along the line where they meet, so each piece's depth is one plane's. A pitched roof has an underside, which sees none of the sky, and a board along each eave and up each gable. **A nook** (the inside of an opening) takes less of the sun as well as of the sky: its corners carry a negative second float, `-(1 + k)`, `k` the share of all the light it takes, which the material applies to the sky's light, its reflection and the sun's alike. An opening's reveal (`reveal`, `buildingKit.ts`) is as light as the wall at its mouth and darkens with depth by its own lie (`nookAt`: a jamb loses up to three quarters, a head more, a sill less, half of it at a depth of 0.3 of the opening's smaller side), so a recessed entry is dark at its back and a window's reveal only a little; a door's jambs are darker at the threshold, and a recessed door's leaf and all that is on it stand in the recess's nook (`MeshBuilder.withShade`). This is in the vertex data, so every tier has it. On the ground the same contact is a see-through sheet (`footShade.ts`): a strip along every wall that has open ground before it, one dark colour covering most (`FOOT_DARK`, 0.88) at the wall and for the first 12 cm out (`FOOT_CORE`: what stands at a wall's foot, a plinth or a bulkhead, hides that much of it) and nothing about 1.1 m out, with a fan at each outer corner, its reach and depth the building's own by a roll on its id. **Where other things meet** the sheet is laid by `contactShade.ts` (a seed of 3.25, whose cover is a tight core at the crease and a long faint tail, `CONTACT_CORE`, and whose strips may fade out at their two ends): on each tread of a flight of steps along the riser over it and up the foot of each riser, on a landing or a porch's deck along the wall, on the ground along a flight's foot and out from its ends (`flightContacts`: a door's steps, a house's stoop and porch steps, and the town's public stairs), along the floor of a recessed entry at its returns and its back, and in a ring round a utility pole's foot (whose post is darker at its foot too). (the ring's twelve segments share their corners: 24 a pole). **What there are many of has a form of its own that costs few corners.** A **box** (`contactBox`, a seed of 3.35) is one quad a thing, nine corners where the ground bends under it: a corner carries its place in metres from the thing's middle and the thing's footprint, and the material works out how far a pixel is from that footprint, a rectangle with rounded corners. A side that would reach over a curb or into a building stops there. It lies under every bin, pallet, crate, drum, can, hydrant, mailbox, crab pot and sign post, under what stands at a building's or a house's walls (`buildingAttach.ts`, `seamWall.ts`) and under each piece of litter but the cigarette ends (`props/propShade.ts`: the reach is the thing's height's, 17 cm for a can on its side, 57 for a crate, 71 for a bin). A **ribbon** (`contactRibbon`, a seed of 3.45) lies along each run of fence, two corners at its ends and wherever the ground between leaves the straight line by 3 cm, and the material draws the fence's line and a spot at each post: boards and pickets have a line, a chain-link's is faint and a wire fence's is its posts alone (`FENCE_SHADE`). On a wall (`contactWall`) the box is cut round the wall's openings, so a lit room is never behind a dark sheet: it is the dark under a fire escape's landings, whose iron is also darker toward the wall (a nook). **Porches, columns and posts** have the same (`porchShade`, `columnFeet`, `standing`): the ground round a porch's deck, the deck along the house, the wall over the deck and under the porch's roof, each post on its deck (`footOn`: a sheet a centimetre over a plain face, which stops at the face's edge), portico and canopy columns, a lean-to's walls and a carport's posts, flagpoles, lamps, signs and a public stair's handrail posts. A dark is whole for a hand round a thin post, which covers its own middle. What runs down into the ground (`IN_GROUND`) takes the ground round it however it slopes; what stands on it stops at a curb. A builder whose things stand in many cells is given the sheets by place (`Sheets`). These things' own sides are darker at their foot by the walls' code (`MeshBuilder.withShade`), which costs no corner and is on every tier. A thing a car moves takes its dark along: its sheet is tagged as the thing is, its normal leans the way the thing looks, and the vertex stage finds the thing's middle from that and the corner's uv; a shoved dumpster's slides with it, and a felled thing's is gone (`KNOCK_VERTEX`). A sheet's number in float 10 stays under a half, over which the material reads a window's blinds and cuts stripes (`PANELS_MOST`). The frame's grade takes a light cover almost away: half a cover reads as a tenth darker, so a contact is 0.85 and more at its crease. The building's drawing sets the cell's sheet for the time it builds (`withContact`), so a builder deep in it lays a strip and lays nothing on the low tier, where there is no sheet. The walls' strips use the contact's cover as well. The ground under a wall may be a sidewalk, a yard or the engine's terrain, so the strip is laid over it and not cut into it: the sheets are a layer of their own (`shade`, in `townGeometry.ts`, marked by a seed of 3 in the float a pane keeps its seed in), drawn blended before the haze and the glass and a little ahead of the flat ground in depth (`townParts.ts`). The low tier has no strips. **What else stands on the ground has the same dark under it.** A parked vehicle (`props/vehicleShade.ts`) has one sheet of shared corners in the same `shade` layer, a rounded rectangle of its footprint in six rings: full under the body and falling smoothly (v from 1 to 0, so the sheet's alpha is `dark * v^2`) to nothing 0.35 to 0.7 m past the sills and bumpers, so it has no edge and no seam. Its reach and depth are its kind's and its lift's, moved by a roll on its id (a sedan 0.42 m and 0.94; a pickup 0.54 and 0.82; a work truck 0.58 and 0.78; a car on blocks wider and lighter, a derelict on flat tyres narrower and darker). The ground's height is asked at each corner (the road's crown and a slope are followed); a corner more than 35 cm off the plane under the vehicle (the end of a deck, a ditch) is held on the plane and is clear, so it never hangs over a drop; at a curb the sheet climbs the curb's face in the one ring that crosses it. It is written for what the plan parks, model or stand-in alike, with the town's geometry (about 120 vertices a vehicle, 0.5 percent of the town's vertices); a vehicle that moves would need the kind a person has. A boat trailer (`plan.props.trailers`, with or without a boat) has the same sheet (`trailerShade`) on its own footprint, with a pickup's numbers (reach 0.54 m, depth 0.8) because its bed stands high and open, and lighter for a bare one (0.5 m, 0.64). The ragged stain a vehicle always had stays under it, in the flat layer. A person (`peopleShade.ts`) is not town geometry, since people are shown and hidden by the hour and by distance and will come to walk: one draw of thin instances of one quad, a place a person shown (`ShadePlace`: where, which way they face, two half sizes, a strength) written by `peopleParts.ts` whenever it writes the set of a model (`PeopleShade.write`, a key for each writer), so a body that moves later writes its own place each frame. Its material is the walls' feet's in effect (the same colour, blended, never written to depth, drawn at `SHADE_ORDER + 0.5` among the see-through draws and `SHADE_AHEAD_UNITS` ahead of the ground in depth), with the falloff worked out in the pixel from where it is on the quad and the strength carried in the instance's data. A standing person's is 0.9 by 0.7 m across its rim and 0.62 deep at the middle (mostly under the feet and the legs), a sitter's larger. People indoors have it too: the glass is drawn after it. Like the walls' feet it is one colour at any hour (the air's fog over it makes it the night's), and the low tier has none of the three.
 - **Accent colours** (`accents.ts`, used by `frontGeometry.ts`, `openingsGeometry.ts`, `shopSigns.ts`, `props/vehicleLook.ts`). The town spends colour on about a tenth of the picture and keeps the rest quiet. There are three families, each a faded paint and never a fresh primary: a faded red, a mustard and a harbour blue. Of the things that can carry one (a door, a sign's ground, an awning, the base of a shopfront, a vehicle) 28 percent do, rolled from the thing's own id; the family is its block's own three times in four, so that one family leads a block; and each use is faded a further 10 to 35 percent toward its own grey and never shown at more than 0.6 saturation. The saturated colours that were there before (canvas, sign grounds) are taken 45 percent toward grey, so that the accents are what holds colour.
 - **Relief** (`windowGeometry.ts`, `frontGeometry.ts`, `buildingParts.ts`, `buildingKit.ts`). The look's ink line (`look.ts`) is found from depth: a step is drawn when it is deeper than about a hundredth of the distance it is seen from. So the parts a real building has deep are deep here. A window's opening is 24 cm deep in a wall of brick, stone, stucco or concrete and 16 cm in one of boards or sheet metal (`revealOf`), with the glass 9 cm short of its end (`glassOffOf`), and everything hung in a window or stood in a shop's window is set from the glass, so it moves with it. A sill stands 16 cm out, the lintel over an upper brick window is a block 12 cm deep, a pilaster 16 cm, the water table 12 cm, and a cornice's bands 14 to 26 cm under a cap of 34 cm (38 cm under a pitched roof, to clear the roof's edge board). A house's corner boards are 6 cm, the one at a wall's far end wrapping the corner so that two boards never share a plane, and a door's casing 6 and 7 cm. The low tier keeps its shallower windows and trim.
 - **Windows and glass** (`windowGeometry.ts`, `windowDressing.ts`, `townMaterial.ts`). Glass is a quad in a separate blended layer drawn after the opaque ones (a shop's panes, where the renderer reads the frame behind its glass, are an opaque layer of their own instead: see Rooms). It reflects by direction: the eye's ray is turned off the pane's normal (the wall's, tilted by a small fixed turn each pane has, more on old glass), and above the horizon the pane shows the overcast sky (paler toward the horizon), at or below it the dark, uneven band of the street's far side; how much it reflects is a floor (more for the sky) plus Schlick's fresnel, so a shop window seen from the sidewalk shows its lit room, an upper window the sky with the room faint behind it, and glass along its length is a mirror. Grime (a band at the foot, the lower corners, streaks) is laid over it from the pane's `dirt` and own `seed` (per vertex: the pane's uv, size and tilt ride in the floats a flat vertex does not use). House and upper windows are holes with trim, a sill, glass and a shallow box behind it lit by a gradient (a lamp now and then), with the plan's treatment: curtains in folds, blinds of separate slats part way down (one end sagging, a slat bent), vertical blinds, a lit room, a dark one, boards, or broken glass; a plant or a lamp on the sill, and now and then a sheet of cardboard in a pane, a window air-conditioner or a box fan. A vacant unit's paper is sheets with seams, tape, a torn corner, faded toward the top. Every layer of a front lies on a step of depth 2.5 to 3 cm from the next (the ladder: 3, 6, 9, 12 cm out from a wall; behind the glass 2.5 cm a layer), because the depth buffer (24 bits, near 0.05 m) holds two faces apart only when they are 4 steps apart at 60 m (2 cm); `test/townWorld/depthSeparation.test.ts` fails when two faces that look the same way overlap, 0.25 m^2 or more, closer than 2 cm. House and upper windows on side and back walls are the low tier's (no trim). A wall that stands within 0.7 m of another building has no opening.
@@ -485,7 +486,7 @@ The railroad's main line runs the whole coast, beside the highway on its seaward
 - One kind of town (the large port) and one site, at the engine's cove. The recipe structure is there for others; none is written.
 - The names (the town's, the streets', the founder's, the hotel's, the mill's) are authored placeholders in ordinary English, Scots, Scandinavian and Spanish-looking words, not sourced. The building mixes and their shares are authored, and so is the order of uses along the working waterfront (lumber docks and warehouses, the terminal, the wharf street and depot, warehouses, then the canneries and the rough dock end): the research found no source for either. The history's dates and shares follow the research on Washington ports; the rest of the numbers are authored.
 - The harbour is plan data and structures: boats do not move or bob, no lamp is lit, bollards, fenders, ladders and boats are not solid, a gangway is not a ramp the rules know beyond its floor, and the depth under a boat is estimated from the shore alone, so a sea stack can stand under one now and then. The mill's pond sits on the coast's shallow flats, where the logs lie near the bottom. The boat names, colours, slip classes, the yard's items and the share of terminals idle are authored, not sourced.
-- No lamps and no interiors: buildings are shells, and a door is drawn, not opened. Barricades, bumpers, fences, headstones and tanks are drawn, not walls.
+- No lamps and no interiors: buildings are shells, and a door is drawn, not opened. Barricades, bumpers, headstones and tanks are drawn, not walls; a fence holds a walker and a slow car and gives way to a fast one ("What gives way").
 - The made ground holds the highway's grade line and the quay's height, so its relief is modest on the flats and rolls on the hill; its edge, where it meets the coast's own hill, fades over 160 m. A building 60 m wide on the hill's grade spans up to 4.5 m of height. The ground is still graded to a plane (4 to 8 percent on the hill) under the town: the land decides where the blocks are, within 4.5 m of the plane, and not the ground's shape under them.
 - Between the highway's edge and the main line's bench the ground dips by up to half a metre (the ditch of a real line) where the highway's grade line stands over the made ground; inside the town a street crossing the line has its roadway carried over it on the crossing's panel, and the strips drape over the dip. Where the grade line stands tens of metres over the ground (a highway on a headland) the bank is steep and blocks keep 50 m off.
 - A stair is judged on the coast's own ground, and the made ground under the town is graded to a plane, so in the world a stair stands on gentler ground than it was judged on (its flight is drawn at the world's heights, between its ends, and is short where the grading has flattened the slope); none is judged on the quay's fill. A few street tiles beside a rocky shore are steeper than the 8 m grid shows.
@@ -541,9 +542,19 @@ and then the car answers. A new driver, or none, owes nothing.
 ### The state and the ride
 
 A `Car` (`sim/car/types.ts`) holds its place on the wheels' plane (`x`, `y`, `z`), its heading as a unit vector (`hx`,
-`hz`), its velocity as its speed along the heading and its slip to the right of it, the steering as a tangent, the controls last taken,
-its lights, the steps it owes (`owed`, above) and four seats holding a player's id or 0. Seat 0 is the driver's (front left), 1 the front right, 2 and 3
-the rear.
+`hz`), its velocity as its speed along the heading and its slip to the right of it, its turn rate (`yaw`, radians a
+second, positive to the right), the steering as a tangent, the controls last taken (`throttle`, `turn`, `handbrake` and
+`boost` and `horn`), its drivetrain's record (the gear, 0 for reverse and 1 to 3; `rpm`, the engine's revolutions a minute; and
+`shift`, the ticks left of a gear change), its lights, the steps it owes (`owed`, above) and four seats holding a
+player's id or 0. Seat 0 is the driver's (front left), 1 the front right, 2 and 3 the rear. The turn rate is the one
+thing about the heading's motion the car keeps besides its velocity: the step reads it back each tick. The gear and the
+change's ticks are read back by the next tick's gearbox. `rpm` is worked out afresh each tick from the speed, the gear and
+the controls and nothing reads it back but the gauges and the sound, but it is on the wire so that a screen that draws
+another driver's car shows the engine as the host has it.
+
+The command's controls are the keyboard's: `moveZ` is the throttle (W forward, S brake and reverse), `moveX` the turn,
+the jump bit (Space) the handbrake, the sprint bit (Shift) `boost`, the pedal to the floor, and bit 64 (`HORN_BIT`) `horn`, the
+horn held. Like the lamp bit, the horn bit comes from a seated driver only. `CarControls` holds the five.
 
 A player carries a `Ride` beside the engine's record (`Walker` is the engine's `PlayerCore` with a `ride`): the car's
 id, a seat and a phase, which is on foot, getting in, seated or getting out, with the ticks that phase has left. A
@@ -552,57 +563,96 @@ the wheels' plane.
 
 ### The step
 
-`stepCar` (`sim/car/step.ts`) is one tick of the car on its own, reading no world: the ground arrives as a `CarEnv` (a
-top speed, a grip and the slope along the heading). The car is a single-track (bicycle) model. The heading is a unit
-vector turned by adding its right-hand perpendicular times the turn rate and making it a unit vector again, so there is
-no trigonometry and no angle is held; the front wheels' angle is the tangent `steer`, which the driver's turn input sets
-as a target (the lock, 0.625, falls to half at 14 m/s over the ground and the wheels turn to it at 2.2 per second and
-return at 3.5) and the turn rate is `speed * steer / WHEELBASE`.
+`stepCar` (`sim/car/step.ts`) is one tick of the car on its own, reading no world: the ground arrives as a `CarEnv` (the
+grip under each axle and their mean, the traction the driven wheels have, the rolling resistance, the drag of soft
+ground, how much more the right wheels are held back than the left, and the slope along the heading). The heading is a
+unit vector turned by adding its right-hand perpendicular times the turn rate and making it a unit vector again, so there
+is no trigonometry and no angle is held. The car's velocity is its own: a turn of the heading leaves it where it
+pointed, and it is taken apart again along the new heading and across it.
 
-The car's velocity is its own. A turn of the heading leaves the velocity where it pointed (it is taken apart again
-along the new heading and across it), and the tyres then take the sideways part away at the rate the grip allows. While
-the grip can take all of it the car goes where it points, keeps its speed, and `slip` is 0. A turn that asks for more
-sideways acceleration than the grip turns the nose by the grip's share and by 0.16 of the excess (`YAW_FOLLOW`), the
-rear cannot hold that, and the car slides with its nose inside its path: the slide a car is steered into. Four rules
-shape it:
+**Along the heading** the car is pulled by its drivetrain (`sim/car/engine.ts`) and held back by its brakes, the air
+(`AIR_DRAG` times the speed squared), the ground's rolling resistance and soft drag, and, with the throttle shut, the
+engine. Nothing caps the speed by the ground: off the road the car goes as fast as the pull and the resistance leave it.
+The drivetrain is a V8, a torque converter and a three-speed automatic, with the numbers of a 1980 Chevrolet Caprice with
+the 5.0 litre V8 (155 hp at 4,000 rpm, 240 lb-ft at 1,600, about 3,680 lb with a driver, gears 2.52, 1.52 and 1.00, an
+axle of 2.41). `drivetrain` is one tick of it:
 
-- **Sliding tyres hold less.** The grip falls to 0.8 of itself (`SLIDE_GRIP`) as the slide grows to 3 m/s
-  (`SLIDE_FULL`), and the rear's by a further quarter at full throttle (`POWER_SLIDE`), so a slide is easier to keep
-  than to start and the throttle holds it.
-- **The handbrake lets the rear go.** It leaves the rear 0.35 of its grip, the car pivots on its front wheels (the turn
-  rate is 1.2 times the bicycle's, and the nose follows 0.45 of the excess), and it brakes at 4.5 m/s^2: the car is
-  thrown round, tail out.
-- **The steering helps.** Above 3 m/s forward, and with the handbrake off, the front wheels are turned toward where the
-  car is going by 1.5 times the slide's tangent (the slip over the speed; `COUNTER_STEER`), by no more than a tangent of
-  0.25 and by as much as the ground's grip is of the pavement's. This is what holds a steered-into slide small (about 9
-  degrees at full lock at 10 m/s on pavement, 7 at 20 and 4 at 30), what brings a slide straight when the wheel is let
-  go (within a second and a half of a handbrake turn at any speed), and why the car is looser on gravel.
-- **A slide gives no speed.** The lock is narrowed by the speed over the ground, not along the heading, so a slide that
-  turns the car's speed sideways opens no lock; and with no throttle the speed over the ground only falls.
+- The engine's torque at full throttle is a table by revolutions (`TORQUE_RPM`, `TORQUE_NM`), straight between its
+  points. The engine's revolutions are not kept: they are the stall speed the pedal asks for (from `IDLE_RPM`, 650, to
+  `STALL_RPM`, 1,900) while the gearbox turns slower than that, and a little over the gearbox (`CONVERTER_SLIP`) once it
+  has caught up. While the gearbox is slower than 0.85 of the engine the converter multiplies the torque, by 0.8 more at
+  rest. The pull is the torque times the pedal, the gear and the axle, over the driven tyres' radius and the car's mass
+  (a little more in a low gear, for the wheels and shafts that are spun up too).
+- The pedal is the throttle. Without `boost` it is `NORMAL_THROTTLE`, 85 percent of it, and the gearbox changes up early:
+  at 1,800 revolutions of the gearbox with no throttle, rising to 2,700 at all of it, and down below 900 rising to 1,900.
+  With `boost` it is all of the throttle, each gear is held to 4,700 (in the red, which begins at `RED_RPM`, 4,500) and
+  the box kicks down to the lowest gear that would turn under 3,800.
+- The gearbox decides by the revolutions the wheels would turn it at, never by the engine's own, so spinning wheels change
+  no gear. A change takes `SHIFT_TICKS` (21) and the pull is `SHIFT_PULL`, 0.3, of itself while it lasts. The gear and the
+  ticks left are all the drivetrain keeps (`car.gear`, `car.shift`), so a client's replay needs nothing more than the
+  car's record.
+- The driven (rear) tyres put down no more than `tractionLimit`: the ground's traction for their share of the weight, and
+  what the pull itself moves back onto them. What the engine pulls beyond that is wheelspin: with `boost` the car keeps
+  `SPIN_HOLD` (0.9) of the limit and the engine runs up toward the red line; without it the driver eases off, the car
+  gets the whole limit and the engine shows 0.4 of the spin (`NORMAL_SPIN`). A climb is held on the engine's pull, not
+  the tyres', so ground the engine can climb is climbed whatever it is made of.
 
-Along the heading the engine gives up to `ACCEL` (6.7 m/s^2) times the throttle, falling to nothing at the surface's top
-speed; the brake takes 9, a car at rest in reverse gathers 5 m/s^2 to 6 m/s, and rolling resistance 1.2. Over a
-surface's top speed a car is dragged back at 4. The slope along the heading adds `GRAVITY * slope`; a slope steeper than
-the climb limit (0.45) only slows a car that is moving forward, and a car at rest with no throttle stays at rest.
+The pull is eased to nothing over the last `SPEED_EASE` (2 m/s) below `FULL_SPEED`, 30 m/s, which is the one limit on
+speed, everywhere; a car over it, which only a hill can make it, is brought back at `GOVERNOR` (6 m/s^2). The brake takes
+`BRAKE_HOLD` (0.975) of what the ground's traction allows, with 0.7 of it at the front wheels (`BRAKE_FRONT`) and no
+anti-lock; a car at rest in reverse gathers 5 m/s^2 to 6 m/s; with the throttle shut the engine holds the car back at
+0.7 m/s^2 in first gear and less in a higher one, by its ratio; the handbrake locks the rear wheels, which slow the car by
+the traction on their share of the weight. The slope along the heading adds `GRAVITY * slope`; a slope steeper than the
+climb limit (0.45) only slows a car that is moving forward, and a car at rest with no throttle stays at rest.
 
-The designed top speeds (`TOP_SPEED` in `tuning.ts`) and grips (`GRIP`) are by surface:
+With the pedal down on pavement the car reaches 30 mph in 4.4 s and 60 mph in 11.6 s (the real car's road test: 10.9 s,
+Car and Driver, 1980) and 29.5 m/s in 15 s, with one gear change at about 26.8 m/s, in the red at 4,700 rpm. Without it,
+5.1 s, 17.8 s and 25 s, with changes at about 15.4 and 25.5 m/s and 2,200 rpm in third at 30 m/s. From 30 m/s the
+car stops in about 59 m on pavement, 88 m on gravel and 118 m on open ground.
 
-| Surface | Top speed (m/s) | Grip (m/s^2) |
-|---|---|---|
-| paved | 30 | 8.3 |
-| gravel | 20 | 5.4 |
-| two wheel tracks | 12 | 4.9 |
-| open ground | 6 | 3.9 |
+**The steering.** The driver's turn input sets a target for the front wheels, the lock `STEER_LOCK` (a tangent, 0.625)
+divided by one plus the square of the speed over the ground (the slip counted in) over 14 m/s; the wheels turn to it at
+2.2 per second and return to centre at 3.5. The lock is narrowed by how fast the car travels, sliding or not, so a slide
+that turns the car's speed sideways opens no lock. The steering helps, as a keyboard driver's hands cannot: above 3 m/s
+forward, and with the handbrake off, the front wheels are turned toward where the car is going by 1.2 times the slide's
+tangent (the slip over the speed; `COUNTER_STEER`), less 0.3 of the car's turn rate once the slide is a fifth of a
+tangent (`COUNTER_YAW`, `COUNTER_SLIDE`), by no more than a tangent of 0.625, and the wheels turn at up to 6 per second
+while they have it (`COUNTER_RATE`). This is what lets go of a slide when the wheel is let go, and keeps one when the
+turn is held.
 
-The speed is also held to a limit by place (`speedLimitAt`, `sim/car/limit.ts`): `TOWN_SPEED`, 10 m/s, where the town's
-cover holds the ground, rising smoothly to `FULL_SPEED`, 30 m/s, over the cover's fade past the town's last blocks
-(`COVER_FADE`, 160 m), and 30 m/s beyond. On the highway's bed (within `ROAD_BED_HALF`, 5.5 m, of its centre) it is
-30 m/s all the way through the town, easing down to the place's own over `HIGHWAY_SPEED_FADE`, 12 m, beside it, so a car
-that turns off into a street is slowed over a few metres. It follows the blocks and the quay and not the single outlying lots, so a lone
-building by the highway does not slow the car, and it is a pure function of the seed and the place, so the host's step
-and a joined machine's prediction agree. `FULL_SPEED` is the pavement's designed top speed, so beyond the town only the
-surface holds the car. `carEnv` (`sim/car/body.ts`) takes the mean of the four wheels' surfaces and holds the top speed to the
-lesser of that and the place's limit. A car over the limit is slowed by the drag over the top speed, never stopped.
+**Sideways** the car has two axles and a turn rate. Each axle's tyres push against their own sideways slip: gently while
+they grip, most at a slip of about 7 degrees (`PEAK_SLIP`, a tangent, reached later on loose ground by up to `PEAK_LOOSE`
+more), and less once they slide, down to `SLIDE_GRIP`, 0.85, of the most, at the rate `SLIDE_FADE`. A slide, once begun,
+is easier to keep than it was to start. The front tyres' slip is measured from where the steered wheels point, which is
+what turns the car; the two axles' pushes, ahead of and behind the car's centre of mass, turn its nose. The weight on
+each axle is the front's and rear's share at rest (`REAR_SHARE`, 0.45 on the rear) moved by what the tyres do along the
+heading, by `CG_HEIGHT` over the wheelbase: the pull moves it back, the brakes forward, and neither axle is left with
+less than `LOAD_LEAST` (0.15) of it. Each axle holds the car by its share of the weight times the grip of the ground
+under its own wheels, less what its tyres are already spending along the heading. From that one rule come the things a
+driver can do:
+
+- **The car pushes wide.** The rear holds `REAR_BIAS` (1.2) of what its weight alone gives it, so the front gives way
+  first. At full lock the car pushes wide with a slide under 6 degrees and is steady, with a circle of about 18 m at
+  10 m/s, 59 m at 20 and 111 m at 30 on pavement (25, 78 and 149 m on gravel).
+- **Braking has no anti-lock.** Braked as hard as it goes, the front wheels lock and keep `FRONT_LOCKED` (0.25) of their
+  sideways hold, so the car pushes nearly straight on with the wheel turned and turns again when the brake is eased; the
+  braked rear keeps at least `REAR_BRAKED` (0.6). Lifting off the throttle in a turn steps the tail out very little.
+- **The handbrake locks the rear.** The rear holds `HANDBRAKE_GRIP` (0.4) of its sideways grip. Pulled for 0.7 s at full
+  lock and then everything let go, on pavement, at 15 m/s the slide peaks at about 30 degrees and the car is straight a
+  second later; at 25 m/s it peaks at about 60 degrees and takes nearly 3 s; at 30 m/s it spins. On gravel and open
+  ground the same pull gives 15 to 30 degrees at any speed and is caught. Held for 1.5 s it spins the car on any ground.
+  The throw grows with speed; at 8 m/s the pull is a tight turn with hardly any slide.
+- **Power spins the rear.** With the pedal down a spinning rear keeps `SPIN_SIDE` (0.55) of its hold, and a driver without
+  `boost` spends no more than `NORMAL_USE` (0.5) of the rear's grip on the pull, so without the pedal the car only
+  pushes wide on every surface. With the pedal down at full lock from 15 m/s the car holds a slide of 12 to 18 degrees
+  on gravel; on open ground it grows to about 45 degrees in 3 s; on pavement a 155 hp engine cannot break the rear loose
+  except from a near standstill.
+- **Uneven ground pulls the car.** Ground that holds the right wheels back more than the left (`env.pull`: the rolling
+  resistance and the soft drag at the car's speed, wheel by wheel) turns the car toward the softer side while it moves.
+
+Under `CRAWL` (3 m/s) a tyre's slip is taken over that speed, so the car is steady at a walk and at rest; a car at rest
+along its heading, with under `REST_SLIP` sideways and `REST_YAW` of turn, is at rest altogether. The sideways motion is
+worked out in two steps a tick.
 
 ### What is under a wheel
 
@@ -614,6 +664,23 @@ ground polygon it is gravel on the dock end, the mill's site and the industrial 
 is open ground. A grid of 16 m cells over the streets, roads and polygons, made once per world seed, names what is near
 a place, so a lookup reads one cell.
 
+What a surface gives the car (`tuning.ts`), each a number to turn:
+
+| Surface | Grip, sideways (m/s^2) | Traction, along (m/s^2) | Rolling resistance (m/s^2) | Soft drag (per second) |
+|---|---|---|---|---|
+| paved | 7.6 | 7.8 | 0.15 | 0 |
+| gravel | 5.4 | 5.4 | 0.3 | 0.004 |
+| two wheel tracks | 4.9 | 4.9 | 0.5 | 0.037 |
+| open ground | 3.9 | 3.9 | 0.8 | 0.041 |
+
+`carEnv` (`sim/car/body.ts`) reads the surface under each of the four wheels. The grip is the mean of the two front
+wheels' and of the two rear wheels' (`front`, `rear`: each axle holds with the ground under its own wheels) and of all
+four; the traction, the rolling resistance and the soft drag are the means of the four, and the difference between the
+right wheels' resistance and the left's, at the car's speed, is the pull to one side. These, with the engine's pull and
+the air, and not a cap, set how fast the car goes off the road: it settles, without and with the pedal down, at 30 and 30
+m/s on gravel, about 21 and 26 on wheel tracks and about 15 and 19 on open ground. The wheels' surfaces also drive the
+tyre noise and what is drawn of the ground's roughness and of the wheels' marks.
+
 ### What stops the car
 
 The footprint is three circles of 0.92 m along the car's axis, at -1.58, 0 and +1.58 m (`sim/car/body.ts`). `driveCar`
@@ -622,7 +689,7 @@ town's buildings and props are pushed out of by `constrainCircle` (`sim/town/sol
 circle reaches and so meets what a circle wider than a walker's hull overlaps; the forest's boxes that stand as walls
 (its trees) are pushed out of as boxes, and the harbour's rails and the railroad's trestle guard rails hold the car as
 they hold a walker, each circle at its own radius (`constrainRails` and `constrainTrestle` take the hull's radius, which is
-the walker's by default), so the body stops at a rail and the outer wheels stay on the deck. A push moves the whole car and takes the part of its velocity that points into the wall. A box whose
+the walker's by default), so the body stops at a rail and the outer wheels stay on the deck. A push moves the whole car, takes the part of its velocity that points into the wall and halves its turn rate (`yaw`), so a car held against a wall is not left turning. A box whose
 top is no more than 0.35 m over the ground at the circle is driven over, and so is one that begins above the car's roof.
 
 Two rules undo the tick whole: a move that leaves a wheel deeper in water than `WADE` (0.3 m) and deeper than the
@@ -636,18 +703,18 @@ stopped by a walker.
 
 ### What gives way
 
-Some of what stands in the town is not a wall to the car: the signs at the junctions (STOP, DEAD END, PAVEMENT ENDS and
+Some of what stands in the town is not a wall to the car: a fence's panels, at speed (below), the signs at the junctions (STOP, DEAD END, PAVEMENT ENDS and
 the street-name blades, but not the sign on a planter), a sidewalk's trash cans that stand, its newspaper boxes, its
 sign posts and its benches, the wheeled carts that stand, the drums, the stacks of pallets, and the mailboxes, on a
 post or in a cluster. `knockablesFor(seed)` (`sim/town/knockables.ts`) lists them for a town, each a point in the world
 with a radius (0.1 to 0.34 m) or, for the long ones (a bench, a stack of pallets, a cluster of mailboxes), the oriented
 box the props' solids hold of it, and a place in the list that is its id, in a fixed order (the signs, then the
-furniture, the bins and the mailboxes, each in the plan's order), with a grid of 16 m cells over them. Where the
+furniture, the bins and the mailboxes, each in the plan's order, then the fences' panels after every other), with a grid of 16 m cells over them. Where the
 junctions' signs stand is one list, `junctionSigns` (`sim/town/junctionSigns.ts`), that the drawing builds each sign
 from and the knockables are read from, so the two cannot disagree. A hydrant, a planter, a dumpster, a parked vehicle,
-a utility pole and everything larger stop the car as before.
+a utility pole and everything larger stop the car as before, and so does a fence under 7 m/s.
 
-The car is not pushed out of one. The carts, drums, pallets, benches and mailboxes are boxes of the props' solids, which
+The car is not pushed out of one. The carts, drums, pallets, benches, mailboxes and fence panels are boxes of the props' solids, which
 a walker is still held out of; the car's own grid of solids (`carPropSolids`, `propSolid.ts`) leaves them out. On the
 tick the car's body (its rectangle, against a round thing's circle or a long thing's box) comes to touch one it did not
 touch as the tick began, and the car is going 0.5 m/s or more over the ground, it is slowed (`knockCar`,
@@ -664,16 +731,19 @@ speed and loses a little more, along its heading and across it alike, so a hit t
 | a mailbox on a post | 0.08 | 0.4 |
 | a trash can | 0.06 | 0.3 |
 | a wheeled cart | 0.05 | 0.25 |
+| a panel of fence | 0.25 | 1.2 |
 
 The rule keeps nothing. The hit is read from the car as the tick found it and as the tick leaves it, so `driveCar` is
 still a pure function of the world's seed and the car, the same on the host, in a client's prediction and in its
 replay, and nothing was added to the wire. What it does not keep is whether the thing still stands: a car that comes
 back over what it knocked down is slowed again.
 
+**Fences.** A fence's panel is a knockable of kind `fence` (`fencePanels` in `knockables.ts`: one for each panel of the mesh's own division of a run, 2.4 m, 3 m for wire). At `FENCE_BREAK` (7 m/s) or more over the ground, or while one of the car's circles already stands in a panel, the car goes through: `breaking` in `settleCircle` (`sim/car/body.ts`) skips `constrainFences` and the car is slowed by a quarter of its speed and 1.2 m/s on the tick its body first touches the panel. Under that speed and outside a panel the panel is a wall (`constrainFences`, `insideFences` in `sim/town/propSolid.ts`). The rule keeps nothing: whether a panel stands is not in the world, so a car that comes back over a felled panel's line at speed is slowed again, and a slow car meets a wall there. The panel is drawn falling across its own line, away from the car, and lies 45 s (`LIE_SECONDS`, `knocked.ts`) before it stands again. The dark at a fence's foot is not laid over and stays where a felled panel stood. A person on foot is held by a fence, felled or not. Tagged vertices that stand outside their panel's box (the top of a leaning board fence, a wire's ends, a gate) stay standing when the panel falls.
+
 That the thing lies down is the drawing's (`game/town/knocked.ts`), worked out each frame on each screen from the cars
 as they are drawn: a thing a moving car's body touches goes down away from the car (along its velocity, turned outward
 by the side of the car it was met on), tipping over its own edge in 0.42 s (a long thing over whichever of its edges is
-toward the fall), lies for 12 s, and stands back up over 0.9 s, but not while a car is on it. No more than eight are
+toward the fall), lies for 12 s (a fence panel 45 s), and stands back up over 0.9 s, but not while a car is on it. No more than eight are
 down at once; one more, and the one that has lain longest stands at once. A hit is heard as a thud, louder the faster
 the car (`side.ts`).
 
@@ -727,19 +797,21 @@ to stand, they stay seated.
 
 ### The wire
 
-`net.ts` is the game's `NetGame`, at wire version `WALK_PROTOCOL` 6. A snapshot is a header (the message type, the tick,
+`net.ts` is the game's `NetGame`, at wire version `WALK_PROTOCOL` 7. A snapshot is a header (the message type, the tick,
 the last input taken and the count of players, 10 bytes), the players (31 bytes each: the engine's id, place, velocity,
-look and grounded flag, then the ride: a car's id, a seat, a phase and its ticks, then the room: its id, a phase and its ticks, see "Walking into a building"), a count of cars and the cars (35
+look and grounded flag, then the ride: a car's id, a seat, a phase and its ticks, then the room: its id, a phase and its ticks, see "Walking into a building"), a count of cars and the cars (39
 bytes each, at these offsets: the id 0, the place 1 to 12, the heading as two 16-bit integers 13 to 16, the speed and the
-slip 17 to 20, the steer 21 to 22, the throttle 23 and the turn 24 as bytes, a flags byte for the handbrake and the lights
-25, the four seats 26 to 33, and the steps the car owes 34). Headings are made unit vectors again after they are read.
+slip 17 to 20, the steer 21 to 22, the throttle 23 and the turn 24 as bytes, a flags byte 25 (the handbrake in bit 0, the
+lights in bit 1, the gear in bits 2 and 3, `boost` in bit 4 and `horn` in bit 5), the four seats 26 to 33, the steps the car owes 34, the engine's
+revolutions in steps of 25 in one byte 35, the turn rate as a signed 16-bit integer scaled by 4,096 at 36 to 37, and the
+ticks left of a gear change 38). Headings are made unit vectors again after they are read.
 
 The host's snapshot is the truth the client is corrected to: `correct` sets the local player's ride and replaces every
 car of the predicted world with the snapshot's, and the client's replay of its unacknowledged commands then drives the
 car as the host did. A snapshot comes from another machine, so a read checks what it takes in (`decodeWalkSnapshot`):
 the length must be exact, a ride's phase must be one of the four, a rider must name a car and one of four seats, and no
-two riders may hold one seat, a car's heading must not be zero and the steps it owes must not pass `OWED_MAX`; a snapshot
-that fails throws. A rider whose car the snapshot does not hold is on foot. For
+two riders may hold one seat, a car's heading must not be zero, the steps it owes must not pass `OWED_MAX` and the ticks
+of its gear change must not pass `SHIFT_TICKS`; a snapshot that fails throws. A rider whose car the snapshot does not hold is on foot. For
 drawing, `blend` blends the cars between two snapshots (the place, and the heading made a unit vector again), and `view`
 gives the car the local player drives from the predicted world, every other car from the blended pair, and puts a
 passenger at their seat in the car as it is drawn.
@@ -757,7 +829,10 @@ wheel is sunk under it. The simulation's car is rigid, and the body that is draw
 (`bodySway.ts`): how the car's velocity changed since the last frame is the acceleration the body felt, whose part
 along the heading pitches it (the nose dips under the brake, 2.3 degrees at 9 m/s^2, and lifts under the engine) and
 whose part across rolls it (out of a turn, 4.3 degrees at the pavement's grip), and the rise and fall of the wheels'
-height carries it up and down after them, slower back up than down. The roll and the pitch are underdamped, so a car
+height carries it up and down after them, slower back up than down. Off the pavement the body is shaken as well, by a nod,
+a rock and a ride that come from where the car is (so the same stretch shakes it the same way, and a faster car is shaken
+quicker), as large as the surface is rough (`ROUGH`: none on pavement, 0.3 on gravel, 0.7 on wheel tracks, 1 on open
+ground) and the car is quick, up to 8 m/s. The roll and the pitch are underdamped, so a car
 that stops short nods once; a change of velocity too sudden to be the tyres' (over 22 m/s^2) is a hit, and throws the
 body toward what it struck. Only the body's meshes are moved: the wheels and the dark patch stay on the ground, and
 nothing the rules read changes. The car the local player drives is drawn `alpha` of the way between the last two ticks, as the
@@ -883,11 +958,62 @@ The HUD's lamp hint and its Pause button are Day Hike's, to the pixel (their rul
 
 ### The sound
 
-`carSound.ts` is the game's part of the engine's audio bus: an engine note (three gears over 0 to 30 m/s), tyre noise
+`carSound.ts` is the game's part of the engine's audio bus: an engine note whose pitch follows the simulated engine's
+revolutions (`car.rpm`, from 40 Hz at idle to 110 Hz at 5,000, where it stops rising) and whose loudness follows the
+throttle the driver gives (all of it with `boost`, `NORMAL_THROTTLE` of it without), tyre noise
 whose colour follows the surface under the car and which rises to its loudest and brightest as the car slides (5 m/s
 sideways), a thud when a car's speed over the ground falls hard in one tick, and a door when a
 player gets in or out, all synthesised, on the bus the page's mute, hush and muffle already reach. The nearest car
 within 80 m that has a driver or is moving is the one heard; a car with nobody at the wheel has tyres and no engine.
+
+### The gauges and the units
+
+While the local player drives, a panel stands at the foot of the screen (`gauges.ts` places it and points its needles,
+pure; `gaugesDraw.ts` paints it on a canvas that `hud.ts` makes, `setDrive`): a tachometer of the engine's revolutions to
+6,000 with a red zone from `RED_RPM`, a speedometer of the car's speed over the ground, and the gear selector with its
+letter lit and the gear's number. The selector reads P R N D S: R is lit in reverse, D going forward and S in D's place while Shift holds the pedal to the floor (`GaugeFeed.boost`, `SELECTOR`, `gearShown`). The dials' faces are painted once for each size and
+unit and kept; a frame lays the kept face down and draws the needles, which ease toward their targets. The panel is
+moved aside for the stick on the left and for the dash unit on the right, is smaller on a phone, and is put away in the
+cinematic view and when the player does not drive. The tachometer shows `car.rpm` and the speedometer the car's speed
+over the ground, so a wheel that spins shows in the first and not the second.
+
+The speedometer reads miles an hour on a dial to 85, with a mark at 55, or kilometres an hour on a dial to 140. Which is
+decided by the browser's languages (`game/units.ts`, `speedUnit`): a language names a region ("en-GB") or leaves it to
+be the likeliest one ("en" is the United States), and the regions whose road signs are in miles (the United States and
+its territories, the United Kingdom and those that follow it, Liberia, Myanmar and a few of the Caribbean and Pacific
+states) read miles; every other region, and a browser that names no language, reads kilometres. The simulation's own
+units do not change: it works in metres and seconds everywhere.
+
+### The horn
+
+H sounds the horn while it is held (`game/car/hornKey.ts`: read from the keyboard, only while play has the controls and the key is not being typed into a field; `HORN_HELD` holds the key's state and the HUD button's). `side.ts` makes the command's horn bit from it for a seated driver and for nobody else. Space remains the handbrake. A control stands above the lights button in both HUD styles (`hud.ts`): beside a keyboard a pill with the horn's icon and its key, 106 px from the foot of the screen; on a touch screen a round button at 208 px, with the map's button moved up to 262 px while the local player drives. Either is a hint and a button, and is lit while the horn sounds.
+
+The sound (`carSound.ts`) is two sawtooth notes at 420 and 525 Hz through one low-pass at 2,200 Hz, silent until a horn sounds and peaking at `HORN_PEAK` (0.22) of full scale. The nearest honking car within earshot is the one heard (`side.ts`), by its distance, so a joined player's horn is heard by the others from the car's flags byte.
+
+The town's people hear it (`game/town/peopleHorn.ts`, the screen's own, from the cars as drawn). Everyone outside in the street within `HORN_HEARD` (28 m) of a honking car, and within `HORN_LEVEL` of its level, stops and looks at it while it sounds and for `HORN_LOOK` (2.2 s) after; one who stands turns to face it, one who walks is held where they stand and walks home to their path afterwards. One within `HORN_NEAR` (9 m) of the car's nose, ahead of it, in a cone of 35 degrees about its heading (`HORN_CONE`) raises a hand to the ear: the models have no clip of covering the ears, so the `call` clip is mixed over their own through `setCover` in `peopleParts.ts`, easing in and out and held a little after the horn stops. That person is also angered once, at the horn's start, with a line of `HONKED` (`peopleWords.ts`), not again within `HORN_AGAIN` (6 s) and not while already angry. The limits: a raised hand is the one clip; those who are with the angry person only look; a person who arrives in the cone while the horn is already sounding is not angered; one who is diving, falling, running, scared, in the water, seated or in a room is left alone; and nothing here sets a dive, so no one is frightened.
+
+### The touch driver's buttons
+
+A touch screen has neither Shift nor Space, and the stick's double tap is a handbrake no longer than a tap.
+`driveButtons.ts` puts two buttons by the right thumb while the local player drives on a touch screen: the pedal (64 px)
+and the handbrake (52 px). What they hold is read when the command is made (`side.ts`) and goes to the simulation as the
+bits the keys would set: the pedal as the sprint bit, the handbrake as the jump bit. They stand over the dash unit's
+place when the unit is up.
+
+### The wheels' marks
+
+The wheels leave marks on the ground off the road (`game/car/wheelMarks.ts`). They are drawn only: nothing of the
+simulation reads them, and nothing of them is on the wire. Every screen works them out for every car it draws, from the
+car's own record (where each wheel was and where it is now, the speed and slip, the controls and the gear), and stamps
+them into where the renderer keeps ground marks: a grid on the CPU that follows the eye, uploaded only where it changes.
+Two things are kept for each mark, how pressed the ground is and how torn. Only open ground and wheel tracks take a mark;
+pavement, gravel and the decks take none, so a street stays a street. The weight alone presses grass, from 0.45 at a
+crawl to 0.85 at 15 m/s and over; earth is torn by the driven wheels spinning (the pedal down, in first gear, under
+14 m/s), by the brakes hard on (over 3 m/s), by the handbrake's locked rear wheels and by any wheel going sideways in a
+slide (most at 5 m/s sideways). A wheel moved further than 4 m between two frames was put somewhere, not driven, and joins
+no mark to its last place. A car seen for the first time only has its wheels' places noted.
+
+The car's body pushes what grows aside as well (`pushBody` in `wheelMarks.ts`, set each frame in `carParts.ts` after the circles are taken away): three circles along the body (`CAR_CIRCLES`), each with a reach of `BODY_PUSH_REACH` (1.5 m) and a push of `BODY_PUSH` (0.85 m), where the renderer keeps ground marks and takes such circles; a renderer that takes none gets none, and a car past the renderer's count is left out. Bushes, ferns, tall grass and the rest of the understory bend away from the body and are pressed down under it while it is there, and stand again as it leaves; they also lie down in the wheels' marks there. Like the marks, the push is drawn only.
 
 ### The words and the command
 
@@ -905,15 +1031,26 @@ While the town's part lives, `globalThis.__portAshtonCar` (`carDebug.ts`) answer
 
 ### The car's limits
 
-- The top speed is held to 10 m/s in the town's streets by place (`speedLimitAt`), and to 30 m/s (`FULL_SPEED`, the
-  pavement's designed top speed) on the highway and past the town.
+- The car has been made to go 30 m/s everywhere (`FULL_SPEED`, the one limit), the town's streets included. Its handling
+  is tuned and measured by `client/test/car/step.test.ts` and `engine.test.ts`, but the town drawn at 30 m/s on its
+  streets has not been measured for frame rate on a phone.
 - The car that is simulated is rigid: on a curb it tilts and a wheel can hang in the air. The suspension is drawn
-  only (the body leans and rides over wheels that stay where the rigid car has them), and the wheels do not travel in
-  their arches.
-- The handling was tuned by its numbers at 10, 20 and 30 m/s (`client/test/car/step.test.ts` holds the shape: the small
-  slide at full lock, the handbrake's throw, the recovery), and driven only at the 10 m/s the cap allows.
-- The view's keys (C and V) are the keyboard's: a touch player has no look behind and no cinematic view.
-- A wall met at a steep angle stops the car until it is steered or reversed; no hit turns the car.
+  only (the body leans, rides over wheels that stay where the rigid car has them and is shaken by rough ground), and the
+  wheels do not travel in their arches.
+- No hit turns the car: a wall met at a steep angle stops the car until it is steered or reversed, and the push at a
+  corner of the car changes its heading by nothing.
+- The model takes the footprint's centre as the centre of mass, and gives each axle its weight's share by the wheelbase
+  alone; the sedan's real mass is not placed.
+- The differential is open in life and is not modelled: the two driven wheels are taken as one, so a wheel on soft ground
+  does not spin alone; the car is pulled to the softer side by the ground's resistance only.
+- A fence is a wall to a car under 7 m/s and to a person on foot at any speed. A felled panel is not in the world's state: a car that crosses where one lay, slowly, meets a wall again, and a panel's vertices that stand outside its box stay up.
+- The body's push on the understory exists only where the renderer keeps ground marks and takes circles; the push is not a collision and the car goes through what it bends.
+- The wheels' marks are drawn only and each screen makes them from what it sees: a player who joins later sees the ground
+  without the marks that were made before, and a renderer made again (a window resized) clears them.
+- The drivetrain's and the tyres' numbers (the torque curve's shape, the shift points, the converter's stall speed, the braking distances, the
+  skidpad grip and the drag) are this game's estimates, checked only by the model reaching the real car's road test
+  (`docs/car/2026-11-27-driving-feel.md`).
+- The view's keys (C and V) are the keyboard's: a touch player has no look behind and no cinematic view; the horn has a button on a touch screen.
 - What a car knocks down, shoves or marks is drawn by each screen from what it sees: it is not in the world's state, so
   a player who joins later sees it as it was built, a walker is not stopped by a fallen sign or can (and is still
   stopped by a fallen cart, bench or mailbox, as by a standing one), and the car is slowed again by a thing it runs
@@ -983,7 +1120,7 @@ in `GOING_IN` and `GOING_OUT`, never the click, so the screen is black before th
 ### On the wire
 
 Three bytes more for each player after the ride: the room's id, the phase and its ticks (`MOVER_BYTES` is 31, `WALK_PROTOCOL`
-6). A read refuses a phase outside the four and a room's id that is 0 unless the phase is `OUTSIDE`. The host's word
+7). A read refuses a phase outside the four and a room's id that is 0 unless the phase is `OUTSIDE`. The host's word
 corrects the local player's `inside` as it does the ride. `view` leaves out of the frame every other player who is not where
 the local player is (the room's id for `INSIDE` and `GOING_OUT`, else the street), since a player in a room is 60 m up and
 must not be drawn to someone in the street, nor the reverse. The console's `goin bar`, `goin cafe`, `goin lodging` and
@@ -1123,7 +1260,7 @@ On foot the map is the screen of a round watch on the player's left wrist. The h
 
 ### The car's unit
 
-In a car there is no arm (the hands are on the wheel), and the switch shows the corner tile instead, as a navigation unit stuck to the dash. `minimap.ts` makes the unit's frame once (`div.capedash`, drawn entirely by CSS in `mapCss.ts`, with no lettering, logo or maker's name): a dark moulded bezel round the screen (8 px at the sides and top, 14 px at the bottom, softly rounded, a faint top highlight), the screen inset behind a 1 px dark lip and a thin inner shadow, a dim 3 px green power light and three small flush buttons on the bottom bezel, and a stalk and a foot behind it that reach 28 px under the screen, inside the page's 12 px margin (`cornerRect` puts the screen up to leave room). By night the bezel is nearly black. The rest and active levels dim the canvas alone (`canvas.active`), never the bezel or the mount. The unit slides up from the bottom edge when the switch comes on and back down over a quarter of a second when it goes off.
+In a car there is no arm (the hands are on the wheel), and the switch shows the corner tile instead, as a navigation unit stuck to the dash. `minimap.ts` makes the unit's frame once (`div.capedash`, drawn entirely by CSS in `mapCss.ts`, with no lettering, logo or maker's name): a dark moulded bezel round the screen (8 px at the sides and top, 14 px at the bottom, softly rounded, a faint top highlight), the screen inset behind a 1 px dark lip and a thin inner shadow, a dim 3 px green power light and three small flush buttons on the bottom bezel, and a stalk and a foot behind it that reach 28 px under the screen, inside the page's 12 px margin (`cornerRect` puts the screen up to leave room). By night the bezel is nearly black. The rest and active levels dim the canvas alone (`canvas.active`), never the bezel or the mount. The unit slides up from the bottom edge when the switch comes on and back down over a quarter of a second when it goes off. The driver's gauges ("The gauges and the units") stand beside it at the foot of the screen, moved aside by the unit's box while it is up.
 
 ### The phone
 

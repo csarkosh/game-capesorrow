@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StandInElement, asHtml, installStandInDom } from "@csarkosh/engine/testing/standInDom";
 import { createWalkHud } from "../../src/hud.js";
-import { MAP_BUTTON_LABEL, PAUSE_LABEL } from "../../src/game/words.js";
+import { HORN_LABEL, MAP_BUTTON_LABEL, PAUSE_LABEL } from "../../src/game/words.js";
+import { HORN_HELD } from "../../src/game/car/hornKey.js";
 import { WATCH_SEEN, resetWatch } from "../../src/game/hand/watchSeen.js";
 import type { MapFrame } from "../../src/game/map/mapFeed.js";
 
@@ -9,6 +10,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   resetWatch();
+  HORN_HELD.button = false;
 });
 
 const made = (hooks: { onPause(): void } | null = null): { container: StandInElement; hud: ReturnType<typeof createWalkHud> } => {
@@ -189,6 +191,99 @@ describe("the HUD's map button", () => {
   it("is no part of a status line alone", () => {
     const { container, hud } = made(null);
     expect(container.querySelector("button.mapbtn")).toBeNull();
+    hud.dispose();
+  });
+});
+
+describe("the HUD's horn control", () => {
+  /** A pointer's event as the stand-in DOM fires it: the parts the control reads. */
+  const pointer = (): { pointerId: number; stopPropagation(): void } => ({ pointerId: 3, stopPropagation: () => undefined });
+
+  it("stands over the lamp's hint with the same gap, as a pill like it with a horn icon and an H key cap, and is a button", () => {
+    const { container, hud } = made({ onPause: () => undefined });
+    const css = (container.children[0] as StandInElement).textContent ?? "";
+    // The lamp's hint is at 60 px and 36 px tall: 10 px above its top.
+    expect(60 + 36 + 10).toBe(106);
+    expect(css).toMatch(/\.walk-hud \.horn \{[^}]*bottom: calc\(106px \+ env\(safe-area-inset-bottom, 0px\)\)[^}]*padding: 6px 10px 6px 8px[^}]*pointer-events: auto; cursor: pointer[^}]*border-radius: 22px[^}]*opacity: 0\.35/);
+    expect(css).toContain(".walk-hud .horn.lit, .walk-hud .horn.held { opacity: 1; box-shadow: 0 0 0 1px #ffd24d; }");
+    const btn = container.querySelector("button.horn") as StandInElement;
+    expect(btn.getAttribute("aria-label")).toBe(HORN_LABEL);
+    expect(btn.getAttribute("aria-keyshortcuts")).toBe("H");
+    expect(btn.querySelector("span.key")?.textContent).toBe("H");
+    expect(btn.querySelector("svg")?.querySelectorAll("path")).toHaveLength(3);
+    const root = container.children[1] as StandInElement;
+    const order = root.children.map((c) => c.className);
+    expect(order.indexOf("lamp")).toBeLessThan(order.indexOf("horn"));
+    hud.dispose();
+  });
+
+  it("is shown only when asked, in the keyboard's style or the touch layer's, and lit while the horn sounds", () => {
+    const { container, hud } = made({ onPause: () => undefined });
+    const btn = container.querySelector("button.horn") as StandInElement;
+    expect(btn.classList.contains("shown")).toBe(false);
+    hud.setHorn(true, false, false);
+    expect(btn.classList.contains("shown")).toBe(true);
+    expect(btn.classList.contains("tap")).toBe(false);
+    expect(btn.classList.contains("lit")).toBe(false);
+    hud.setHorn(true, false, true);
+    expect(btn.classList.contains("lit")).toBe(true);
+    hud.setHorn(true, true, false);
+    expect(btn.classList.contains("tap")).toBe(true);
+    expect(btn.classList.contains("lit")).toBe(false);
+    hud.setHorn(false, true, true);
+    expect(btn.classList.contains("shown")).toBe(false);
+    expect(btn.classList.contains("tap")).toBe(false);
+    expect(btn.classList.contains("lit")).toBe(false);
+    hud.dispose();
+  });
+
+  it("is drawn as the touch layer's buttons are, over its lamp button, and moves the map button's touch form up while it shows", () => {
+    const { container, hud } = made({ onPause: () => undefined });
+    const css = (container.children[0] as StandInElement).textContent ?? "";
+    // The touch lamp button is 44 px at 154 px: the horn 10 px over it, and the map button over that.
+    expect(154 + 44 + 10).toBe(208);
+    expect(208 + 44 + 10).toBe(262);
+    expect(css).toMatch(/\.walk-hud \.horn\.tap \{[^}]*bottom: calc\(208px \+ env\(safe-area-inset-bottom, 0px\)\)[^}]*z-index: 16[^}]*width: 44px; height: 44px;[^}]*border-radius: 50%/);
+    expect(css).toContain(".walk-hud .horn.tap .key { display: none; }");
+    expect(css).toContain(".walk-hud.horned .mapbtn.tap { bottom: calc(262px + env(safe-area-inset-bottom, 0px)); }");
+    const root = container.children[1] as StandInElement;
+    expect(root.classList.contains("horned")).toBe(false);
+    hud.setHorn(true, true, false);
+    expect(root.classList.contains("horned")).toBe(true);
+    hud.setHorn(true, false, false);
+    expect(root.classList.contains("horned")).toBe(false);
+    hud.setHorn(true, true, false);
+    hud.setHorn(false, true, false);
+    expect(root.classList.contains("horned")).toBe(false);
+    // Never the touch layer's own root class.
+    expect((container.querySelector("button.horn") as StandInElement).classList.contains("touch")).toBe(false);
+    hud.dispose();
+  });
+
+  it("holds the page's horn while pressed, and lets go on release, a cancel, a lost capture, or when it goes", () => {
+    const { container, hud } = made({ onPause: () => undefined });
+    const btn = container.querySelector("button.horn") as StandInElement;
+    hud.setHorn(true, false, false);
+    for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      const down = btn.dispatch("pointerdown", pointer() as never);
+      expect(down.defaultPrevented).toBe(true);
+      expect(HORN_HELD.button).toBe(true);
+      expect(btn.classList.contains("held")).toBe(true);
+      btn.dispatch(end);
+      expect(HORN_HELD.button).toBe(false);
+      expect(btn.classList.contains("held")).toBe(false);
+    }
+    btn.dispatch("pointerdown", pointer() as never);
+    hud.setHorn(false, false, false);
+    expect(HORN_HELD.button).toBe(false);
+    expect(btn.classList.contains("held")).toBe(false);
+    hud.dispose();
+  });
+
+  it("has no horn in a status line alone", () => {
+    const { container, hud } = made(null);
+    expect(container.querySelector("button.horn")).toBeNull();
+    expect(() => hud.setHorn(true, true, true)).not.toThrow();
     hud.dispose();
   });
 });
