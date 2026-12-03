@@ -1,0 +1,74 @@
+[
+  {
+    "file": "drivein.01.mp3",
+    "seconds": 1.9759,
+    "lead": 0.0,
+    "tail": 0.0559,
+    "sha256": "b7a931ecd89dd34a96cbb5fd8cff768b3d7d2fc7752b8ac5e568929a83f4eac8",
+    "paragraphEnds": false
+  },
+  {
+    "file": "drivein.02.mp3",
+    "seconds": 3.987,
+    "lead": 0.0111,
+    "tail": 0.0429,
+    "sha256": "ce67697220ce5195c803040d3061b1a681aae442a302c6e1835baf0a9dcf43dd",
+    "paragraphEnds": false
+  },
+  {
+    "file": "drivein.03.mp3",
+    "seconds": 4.1669,
+    "lead": 0.0101,
+    "tail": 0.0898,
+    "sha256": "703c12564765dc5b63c3159ca27a065413b82bd3b9a2fc26a2a340b5d6cce5ae",
+    "paragraphEnds": false
+  },
+  {
+    "file": "drivein.04.mp3",
+    "seconds": 3.46,
+    "lead": 0.0102,
+    "tail": 0.0689,
+    "sha256": "f6b54b5bc4141ddd1373275109c68d25ca2a948692ac5b2ff7cbd02c24be0e3e",
+    "paragraphEnds": false
+  },
+  {
+    "file": "drivein.05.mp3",
+    "seconds": 5.6266,
+    "lead": 0.0101,
+    "tail": 0.2564,
+    "sha256": "16c1281400b5de85989b96c64461543dae707e62842d16f9338253994f28ea6b",
+    "paragraphEnds": true
+  },
+  {
+    "file": "drivein.06.mp3",
+    "seconds": 3.5035,
+    "lead": 0.0436,
+    "tail": 0.0399,
+    "sha256": "4cd98bfd10d2d9c8d891b31cec06b4eaa80f9abee82adf1ee1b94d3650e21782",
+    "paragraphEnds": false
+  },
+  {
+    "file": "drivein.07.mp3",
+    "seconds": 3.0218,
+    "lead": 0.0101,
+    "tail": 0.1417,
+    "sha256": "5de633adfeea32268a730ae26d6543273c6cabd49e9e23f7a96657c98ee9aedf",
+    "paragraphEnds": true
+  },
+  {
+    "file": "drivein.08.mp3",
+    "seconds": 1.6882,
+    "lead": 0.0183,
+    "tail": 0.0699,
+    "sha256": "abbb0b12031964d0e4ae4350b6b245ee78e1accecd16b1369a989517317642ce",
+    "paragraphEnds": false
+  },
+  {
+    "file": "drivein.09.mp3",
+    "seconds": 2.1301,
+    "lead": 0.0101,
+    "tail": 0.0399,
+    "sha256": "0d6ac6d1b8d053e68eccb1adb0e96f7ff93dc4bf8ef985c7b006fa79e7d7b812",
+    "paragraphEnds": false
+  }
+]
