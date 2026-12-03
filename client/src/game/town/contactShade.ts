@@ -142,7 +142,7 @@ const SMALL = 0.2;
  * `round`: `dark` deep under it and at its edge, nothing `reach` past it. `at`: the footprint's middle in the thing's own frame. Four corners, or nine where the ground bends under it. A side
  * that would reach over a curb or into a building stops short: at a curb's edge the dark ends where the walk does.
  *
- * A corner carries its place from the footprint's middle (its uv, metres) and the footprint (`Fx.size`, half each way; `Fx.tilt`, the rounding and the
+ * A corner carries its place from the footprint's middle (its uv, metres over `boxScale`) and the footprint (`Fx.size`, half each way; `Fx.tilt`, the rounding and the
  * dark; `Fx.dirt`, the reach); its normal leans the way the thing looks (nothing lights a sheet), from which the vertex stage finds the middle when a car has moved the thing (`KNOCK_VERTEX`).
  */
 export function contactBox(p: ContactPlace, ground: ContactGround, half: readonly [number, number], round: number, reach: number, dark: number, at: readonly [number, number] = [0, 0]): void {
@@ -193,6 +193,7 @@ export function contactBox(p: ContactPlace, ground: ContactGround, half: readonl
   const y = h.map((v, i) => v ?? plane([a0, am, a1][i % 3] as number, [c0, cm, c1][Math.floor(i / 3)] as number));
   const off = (m: number, i: number, j: number): boolean => Math.abs((y[m] as number) - ((y[i] as number) + (y[j] as number)) / 2) > BEND;
   const bends = !small && (off(4, 0, 8) || off(4, 2, 6) || off(1, 0, 2) || off(3, 0, 6) || off(5, 2, 8) || off(7, 6, 8));
+  const scale = boxScale(half, round, reach);
   const as = bends ? [a0, am, a1] : [a0, a1];
   const cs = bends ? [c0, cm, c1] : [c0, c1];
   const points: Vec3[] = [];
@@ -203,17 +204,25 @@ export function contactBox(p: ContactPlace, ground: ContactGround, half: readonl
     const [x, z] = place(a, c);
     const step = bends ? 1 : 2;
     points.push([x, (y[3 * j * step + i * step] as number) + (ground.lift ?? GROUND_LIFT), z]);
-    uvs.push([a, c]);
+    uvs.push([a / scale, c / scale]);
   }));
   for (let j = 0; j + 1 < n; j++) for (let i = 0; i + 1 < n; i++) {
     const k = j * n + i;
     tris.push(k, k + 1, k + n + 1, k, k + n + 1, k + n);
   }
-  sheet.sheet(points, uvs, tris, [0, 1, 0], FOOT_COLOUR, { ...boxFx(half, round, reach, dark), normal: [p.fx * 0.6, 0.8, p.fz * 0.6] });
+  sheet.sheet(points, uvs, tris, [0, 1, 0], FOOT_COLOUR, { ...boxFx(half, round, reach, dark, scale), normal: [p.fx * 0.6, 0.8, p.fz * 0.6] });
 }
 
-function boxFx(half: readonly [number, number], round: number, reach: number, dark: number) {
-  return { clear: 0.5, seed: BOX_SEED, dirt: Math.min(1, reach), size: [half[0], half[1]] as const, tilt: [Math.min(round, half[0], half[1]), dark] as const };
+/**
+ * The scale a box's numbers are carried at: 1, or more for a big thing. Its footprint rides in floats that hold up to 4 and 16, its reach in one that holds up to 1 and its
+ * rounding in one that is a window's blinds over a half (`surfacePack.ts`, `townMaterial.ts`); the material takes only ratios of them and of the corner's place, so all are divided by it.
+ */
+function boxScale(half: readonly [number, number], round: number, reach: number): number {
+  return Math.max(1, half[0] / 3.9, half[1] / 15.9, reach, Math.min(round, half[0], half[1]) / 0.49);
+}
+
+function boxFx(half: readonly [number, number], round: number, reach: number, dark: number, k: number) {
+  return { clear: 0.5, seed: BOX_SEED, dirt: reach / k, size: [half[0] / k, half[1] / k] as const, tilt: [Math.min(round, half[0], half[1]) / k, dark] as const };
 }
 
 /** A rectangle of a wall: stations along it and heights. */
@@ -249,9 +258,10 @@ export function contactWall(rect: WallRect, at: (s: number, y: number) => Vec3, 
   const sm = (rect.s0 + rect.s1) / 2;
   const ym = (rect.y0 + rect.y1) / 2;
   const half: [number, number] = [(rect.s1 - rect.s0) / 2, (rect.y1 - rect.y0) / 2];
+  const scale = boxScale(half, round, reach);
   for (const r of lessHoles({ s0: rect.s0 - reach, s1: rect.s1 + reach, y0: rect.y0 - reach, y1: rect.y1 + reach }, holes)) {
-    const pts = ([[r.s0, r.y0], [r.s1, r.y0], [r.s1, r.y1], [r.s0, r.y1]] as const).map(([s, y]) => ({ p: at(s, y), uv: [s - sm, y - ym] as const }));
-    sheet.poly(pts.map(({ p }): Vec3 => [p[0] + n[0] * LIFT, p[1] + n[1] * LIFT, p[2] + n[2] * LIFT]), n, FOOT_COLOUR, undefined, { ...boxFx(half, round, reach, dark), uvs: pts.map(({ uv }) => uv) });
+    const pts = ([[r.s0, r.y0], [r.s1, r.y0], [r.s1, r.y1], [r.s0, r.y1]] as const).map(([s, y]) => ({ p: at(s, y), uv: [(s - sm) / scale, (y - ym) / scale] as const }));
+    sheet.poly(pts.map(({ p }): Vec3 => [p[0] + n[0] * LIFT, p[1] + n[1] * LIFT, p[2] + n[2] * LIFT]), n, FOOT_COLOUR, undefined, { ...boxFx(half, round, reach, dark, scale), uvs: pts.map(({ uv }) => uv) });
   }
 }
 

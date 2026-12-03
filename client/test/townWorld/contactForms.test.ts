@@ -69,6 +69,23 @@ describe("a box's dark", () => {
     expect(Math.min(...xs)).toBeCloseTo(-1.7);
   });
 
+  it("keeps its numbers inside the packed record's bounds however big the thing is, and the same dark in metres", () => {
+    for (const [half, round] of [[[0.5, 0.3], 0.2], [[4.5, 4.5], 4.5], [[9, 12], 0.1], [[2, 2], 2]] as const) {
+      const a = laid(() => contactBox(origin, flat, half, round, 0.8, 0.9));
+      const at = (c: number): number => a.surface[c] as number;
+      // Float 8 holds up to 4, float 9 up to 16 (`surfacePack.ts`), and float 10 is a window's blinds over a half.
+      expect(at(8)).toBeLessThan(1023 / 256);
+      expect(at(9)).toBeLessThan(1023 / 64);
+      expect(at(10)).toBeLessThanOrEqual(0.5);
+      // Everything the material takes a distance from is on one scale: the footprint, its rounding, the reach and the corner's place.
+      const k = half[0] / at(8);
+      expect(half[1] / at(9)).toBeCloseTo(k, 4);
+      expect(0.8 / at(1)).toBeCloseTo(k, 4);
+      expect(round / at(10)).toBeCloseTo(k, 4);
+      expect(Math.max(...a.uvs.filter((_, i) => i % 2 === 0)) * k).toBeCloseTo(half[0] + 0.8, 4);
+    }
+  });
+
   it("reaches as far as the thing is tall: little from litter, no further than a pole's from anything", () => {
     expect(propReach(0.07)).toBeLessThan(0.2);
     expect(propReach(0.45)).toBeGreaterThan(0.5);

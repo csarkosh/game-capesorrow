@@ -796,7 +796,12 @@ function motelWalk(i: PartsIn): void {
   const front = i.refs[i.frontAt] as WallRef;
   const top = i.frontFloorY + 2.7;
   wbox(out, front, 0, front.length, top, top + 0.25, 0, 1.8, [0.45, 0.4, 0.34], [0.2, 0.2, 0.2], true, "concrete", true);
-  for (let s = 0.4; s < front.length; s += 3.4) wallPost(i, front, s, 1.66, 0.06, i.frontFloorY, 2.7, () => wbox(out, front, s - 0.06, s + 0.06, i.frontFloorY, top, 1.6, 1.72, [0.5, 0.5, 0.5], [0.5, 0.5, 0.5], undefined, "steel"));
+  for (let s = 0.4; s < front.length; s += 3.4) {
+    // Each post runs down into the ground at its own foot: a lot may fall away before the walk.
+    const p = wat(front, s, 0, 1.66);
+    const foot = Math.min(i.frontFloorY, i.g.heightAt(p[0], p[2])) - 0.1;
+    wallPost(i, front, s, 1.66, 0.06, foot, top - foot, () => wbox(out, front, s - 0.06, s + 0.06, foot, top, 1.6, 1.72, [0.5, 0.5, 0.5], [0.5, 0.5, 0.5], undefined, "steel"));
+  }
   // The units' doors: numbered, a lit window beside each, every 3.4 m, none where the lobby is.
   const lobby = i.use?.units[0];
   const door: Rgb = pickOf([[0.4, 0.1, 0.08], [0.1, 0.25, 0.3], [0.15, 0.15, 0.17]] as readonly Rgb[], b.id, 571);

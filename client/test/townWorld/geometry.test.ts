@@ -162,7 +162,7 @@ describe("the town's arrays, every batch of three worlds", () => {
   // The same dark under and round every bin, crate, pallet, can, hydrant, sign post and piece of litter, along the fences and where the fire escapes meet
   // their walls moved them to 159 meshes, 1,736,255 vertices and 934,075 triangles: 4 vertices a thing and 4 and more a run of fence, less 3,288 that the poles' rings gave back by sharing their corners.
   // The public stairs' treads follow the land: 1,736,555 vertices and 934,225 triangles.
-  // The dark under porches, columns, flagpoles, lean-tos and lamps, and the room's side of the recessed entries, moved them to 161 meshes, 1,742,046 vertices and 941,789
+  // The dark under porches, columns, flagpoles, lean-tos and lamps, and the room's side of the recessed entries, moved them to 161 meshes, 1,742,031 vertices and 941,771
   // triangles (the fences' backs are on the corners they had: triangles and no vertices, `Fx.both`).
   it("has stable counts for world seed 20261121", () => {
     let vertices = 0;
@@ -174,7 +174,7 @@ describe("the town's arrays, every batch of three worlds", () => {
       if (b.layer === "flat") flat++;
     }
     console.log(`town ${GAME_SEED}: ${townFor(GAME_SEED).length} meshes (${flat} flat), ${vertices} vertices, ${triangles} triangles`);
-    expect({ meshes: townFor(GAME_SEED).length, flat, vertices, triangles }).toEqual({ meshes: 161, flat: 37, vertices: 1742046, triangles: 941789 });
+    expect({ meshes: townFor(GAME_SEED).length, flat, vertices, triangles }).toEqual({ meshes: 161, flat: 37, vertices: 1742031, triangles: 941771 });
   });
 });
 

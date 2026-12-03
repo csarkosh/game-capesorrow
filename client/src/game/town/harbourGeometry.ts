@@ -13,7 +13,7 @@ import { SEA, type Sink, type TownGround } from "./townTypes.js";
 import { HARBOUR_LAMP, LAMP_COLOUR, LENS_GLOW, PIER_LAMP, WORK_ARM, isWorkKind, workLensAt, workLook, type WorkKind } from "./props/lamps.js";
 import { rnd } from "./props/kit.js";
 import { contactOn } from "./contactShade.js";
-import { columnFeet, standing } from "./props/propShade.js";
+import { IN_GROUND, columnFeet, standing } from "./props/propShade.js";
 import type { Barge, FloatingLog, Light, Piling, YardItem } from "../../sim/town/types.js";
 
 const BARK: Rgb = [0.2, 0.14, 0.09];
@@ -208,7 +208,7 @@ function yardItem(g: TownGround, sink: Sink, it: YardItem, id: number): void {
   const y0 = g.heightAt(x, z);
   // What stands in the yard stands in its own dark.
   const round = it.kind === "silo" || it.kind === "chip pile" ? it.halfX : 0.1;
-  if (contactOn()) standing(g, m, x, z, 1, 0, y0, { half: [it.halfX, it.halfZ], round, height: 2, dark: 0.85, reach: 0.8 }, () => undefined);
+  if (contactOn()) standing(g, m, x, z, 1, 0, IN_GROUND, { half: [it.halfX, it.halfZ], round, height: 2, dark: 0.85, reach: 0.8 }, () => undefined);
   switch (it.kind) {
     case "log stack":
       logStack(g, m, it, id);
