@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createFlashChoice, FLASH_KEY } from "../../src/game/flashing.js";
-import { LANDING_STYLE } from "../../src/game/landing.js";
+import { LANDING_STYLE, WARNING_AMBER } from "../../src/game/landing.js";
 import { landingModel } from "../../src/game/landingModel.js";
 import { FLASHING_CALM, FLASHING_DEVICE, FLASHING_HEAD, FLASHING_LINE } from "../../src/game/words.js";
 
@@ -49,10 +49,10 @@ describe("the choice to play without the flashing", () => {
 
 describe("the warning on the title page", () => {
   it("says in plain words what is coming and offers the calm version", () => {
-    expect(FLASHING_HEAD).toBe("Warning: flashing images");
-    expect(FLASHING_LINE).toBe("The opening has a few seconds of rapid flashing, which can trigger seizures in people with photosensitive epilepsy, and a sudden, very loud sound.");
-    expect(FLASHING_CALM).toBe("Play it without the flashing, with quieter sound");
-    expect(FLASHING_DEVICE).toBe("Your device asks for reduced motion, so it plays without the flashing and with quieter sound.");
+    expect(FLASHING_HEAD).toBe("Flashing images");
+    expect(FLASHING_LINE).toBe("The opening may trigger seizures. It also has a sudden loud sound.");
+    expect(FLASHING_CALM).toBe("Play without flashing");
+    expect(FLASHING_DEVICE).toBe("Reduced motion is on, so it plays without flashing.");
     expect(landingModel({}).flashing).toEqual({ head: FLASHING_HEAD, line: FLASHING_LINE, choice: { label: FLASHING_CALM, on: false } });
     expect(landingModel({ calmFlashing: { chosen: true, device: false } }).flashing.choice).toEqual({ label: FLASHING_CALM, on: true });
     // The device's own setting leaves nothing to choose.
@@ -71,6 +71,7 @@ describe("the warning on the title page", () => {
     // A shape beside the words, so it is not colour alone that says it is a warning.
     expect(SOURCE).toContain('sign.textContent = "\\u26a0\\ufe0e";');
     const css = LANDING_STYLE.slice(LANDING_STYLE.indexOf(".landing .flashing {"));
-    expect(css.slice(0, css.indexOf("}"))).toContain("background: rgb(12, 15, 17)");
+    expect(css.slice(0, css.indexOf("}"))).toContain("background: rgba(12, 15, 17, 0.88)");
+    expect(LANDING_STYLE).toContain(`border-left: 3px solid ${WARNING_AMBER}`);
   });
 });

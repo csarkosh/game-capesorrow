@@ -3,6 +3,8 @@
 export const TITLE_CREAM = "#ede4cc";
 /** The title's red: a horror poster's headline red, the colour of the reference's type. */
 export const TITLE_RED = "#bc0708";
+/** The warning's amber: a caution sign's, which the title page uses for nothing else. */
+export const WARNING_AMBER = "#e2ac45";
 
 /** The page's stylesheet, exported so a test can read it without a DOM. */
 export const LANDING_STYLE = `
@@ -67,17 +69,19 @@ export const LANDING_STYLE = `
   .landing .panel.home::before { content: ""; flex: 1 1 0; }
   .landing .panel.home::after { content: ""; flex: 3 1 0; }
   /* The controls stand 4rem under the title: 2rem of their own, the panel's 0.75rem gap and Play's 1.25rem. */
-  /* The warning of flashing images, between the title and Play: on its own dark ground, so no frame of the film behind it takes
-     from its contrast. */
+  /* The warning of flashing images, between the title and Play: small, marked as a warning by its amber edge and triangle, and on
+     a ground dark enough that no frame of the film behind it takes from its contrast. */
   .landing .flashing {
-    box-sizing: border-box; width: min(30rem, calc(100% - 2rem)); margin-top: 1rem; padding: 0.7rem 0.9rem;
-    background: rgb(12, 15, 17); border: 1px solid rgba(237, 228, 204, 0.58);
-    color: ${TITLE_CREAM}; font-size: 0.8rem; line-height: 1.45; text-align: left;
+    box-sizing: border-box; width: fit-content; max-width: min(24rem, calc(100% - 2rem)); margin-top: 0.75rem;
+    padding: 0.5rem 0.8rem 0.5rem 0.65rem; display: flex; gap: 0.65rem; align-items: flex-start;
+    background: rgba(12, 15, 17, 0.88); border-left: 3px solid ${WARNING_AMBER};
+    color: ${TITLE_CREAM}; font-size: 0.75rem; line-height: 1.4; text-align: left;
   }
-  .landing .flashing h2 { margin: 0 0 0.3rem; display: flex; gap: 0.5rem; font-size: 0.85rem; letter-spacing: 0.08em; text-transform: uppercase; }
-  .landing .flashing p { margin: 0; max-width: none; text-align: left; color: ${TITLE_CREAM}; text-wrap: pretty; }
-  .landing .flashing label { display: flex; gap: 0.6rem; align-items: center; margin-top: 0.55rem; min-height: 1.75rem; cursor: pointer; }
-  .landing .flashing input { flex: none; width: 1.1rem; height: 1.1rem; margin: 0; accent-color: ${TITLE_CREAM}; cursor: pointer; }
+  .landing .flashing .sign { flex: none; color: ${WARNING_AMBER}; font-size: 1.35rem; line-height: 1; }
+  .landing .flashing h2 { margin: 0; font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: ${WARNING_AMBER}; }
+  .landing .flashing p { margin: 0.1rem 0 0; max-width: none; text-align: left; color: ${TITLE_CREAM}; text-wrap: pretty; }
+  .landing .flashing label { display: flex; gap: 0.45rem; align-items: center; margin-top: 0.15rem; min-height: 1.6rem; cursor: pointer; }
+  .landing .flashing input { flex: none; width: 0.95rem; height: 0.95rem; margin: 0; accent-color: ${WARNING_AMBER}; cursor: pointer; }
   .landing .flashing input:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
   .landing .home .controls { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; margin-top: 2rem; }
   /* Under the warning, which has taken the room between: the controls stand 2rem under it. */
@@ -333,14 +337,13 @@ export function renderLanding(
   const warning = document.createElement("section");
   warning.className = "flashing";
   warning.setAttribute("aria-labelledby", "flashing-head");
-  const head = document.createElement("h2");
-  head.id = "flashing-head";
   // A shape beside the words: it is not colour alone that says this is a warning.
   const sign = document.createElement("span");
+  sign.className = "sign";
   sign.setAttribute("aria-hidden", "true");
   sign.textContent = "\u26a0\ufe0e";
-  const headText = document.createElement("span");
-  head.append(sign, headText);
+  const head = document.createElement("h2");
+  head.id = "flashing-head";
   const line = document.createElement("p");
   line.id = "flashing-line";
   const offer = document.createElement("label");
@@ -351,7 +354,9 @@ export function renderLanding(
   const offerText = document.createElement("span");
   offer.append(box, offerText);
   const already = document.createElement("p");
-  warning.append(head, line, offer, already);
+  const said = document.createElement("div");
+  said.append(head, line, offer, already);
+  warning.append(sign, said);
 
   const home = document.createElement("div");
   home.className = "panel home";
@@ -405,7 +410,7 @@ export function renderLanding(
   showPanel(panel);
 
   function paint(v: LandingView): void {
-    headText.textContent = v.flashing.head;
+    head.textContent = v.flashing.head;
     line.textContent = v.flashing.line;
     offer.hidden = v.flashing.choice === undefined;
     offer.style.display = offer.hidden ? "none" : "";
