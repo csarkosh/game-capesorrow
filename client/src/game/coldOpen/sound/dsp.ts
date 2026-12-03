@@ -25,6 +25,18 @@ export type Work<T> = Generator<number, T, void>;
 
 /** The most samples a grain is. */
 export const GRAIN = 256;
+/**
+ * Yielded before a step that makes or copies a large array (`LARGE` samples or more): the step is to start a slice of its own, not end
+ * one already spent (`../renderSlices.ts`). Whole, it means nothing.
+ */
+export const FRESH = -1;
+/** Samples from which an array is large: its making or copying starts a slice of its own. */
+export const LARGE = 65_536;
+
+/** `FRESH` where an array of `n` samples is large. */
+export function* large(n: number): Work<void> {
+  if (n >= LARGE) yield FRESH;
+}
 
 /** Work run to its end now. */
 export function whole<T>(work: Work<T>): T {
@@ -242,6 +254,7 @@ export function loopSeam(raw: Float64Array, length: number): Float64Array {
 
 /** `loopSeam` as work, a grain at a time. */
 export function* loopSeamWork(raw: Float64Array, length: number): Work<Float64Array> {
+  yield* large(length);
   const out = raw.slice(0, length);
   yield GRAIN;
   const cross = Math.min(raw.length - length, length);
@@ -289,6 +302,7 @@ export function* bandNoiseWork(rand: () => number, n: number, lo: number, hi: nu
     }
     yield ((g1 - g0) * GRAIN) / BAND_GRAIN;
   }
+  yield* large(n);
   const out = new Float64Array(n);
   let sum = 0;
   for (let g0 = 0; g0 < n; g0 += BAND_GRAIN) {
@@ -318,8 +332,10 @@ export function finish(left: Float64Array, right: Float64Array, gain: number, ra
 
 /** `finish` as work, a grain at a time. */
 export function* finishWork(left: Float64Array, right: Float64Array, gain: number, rate: number): Work<Stereo> {
+  yield* large(left.length);
   const l = new Float32Array(left.length);
   yield GRAIN;
+  yield* large(right.length);
   const r = new Float32Array(right.length);
   yield GRAIN;
   for (let g0 = 0; g0 < l.length; g0 += GRAIN) {

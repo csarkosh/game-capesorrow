@@ -23,7 +23,7 @@
  *
  * The same samples every time for a seed.
  */
-import { GRAIN, fadeTail, finishWork, lowPass, mixSeed, seeded, tick, whole, type Biquad, type Stereo, type Work } from "./dsp.js";
+import { GRAIN, large, fadeTail, finishWork, lowPass, mixSeed, seeded, tick, whole, type Biquad, type Stereo, type Work } from "./dsp.js";
 
 /** The join, the held stretch (the patterned stretch's 27 frames) and the fade (the black's 1.6 s), seconds; and the whole. */
 export const BLAST_JOIN = 0.008, BLAST_HELD = 0.9, BLAST_FADE = 1.6;
@@ -106,6 +106,7 @@ export function renderBlast(rate: number, seed = 0): Stereo {
 /** The blast as work, a grain at a time (a sample of the fall's fifteen copies counts as eight, of the closing filters as four). */
 export function* blastWork(rate: number, seed = 0): Work<Stereo> {
   const n = Math.round(BLAST_LENGTH * rate);
+  yield* large(n);
   const left = new Float64Array(n), right = new Float64Array(n);
   yield GRAIN;
   // The body: noise with the bands' spectrum, made as the sum of windowed frames of it, each with its own random phases; the right ear's
@@ -127,6 +128,7 @@ export function* blastWork(rate: number, seed = 0): Work<Stereo> {
   // The fall: every copy of every tone, at its place in its fall.
   const rand = seeded(mixSeed(BLAST_SEED ^ 0xfa11, seed));
   const copies = FALL_HZ.flatMap((hz) => Array.from({ length: FALL_OCTAVES }, (_, o) => ({ hz, o, rate: WAVER_FROM + (WAVER_TO - WAVER_FROM) * rand(), phase: 2 * Math.PI * rand(), re: 1, im: 0, cs: 1, sn: 0, w: 0 })));
+  yield* large(n);
   const fall = new Float64Array(n);
   let fallPower = 0;
   // Each copy a phasor turned a sample at a time; its pitch, its waver and its window set again every `STEP` samples (a third of a ms).
@@ -171,6 +173,7 @@ export function* blastWork(rate: number, seed = 0): Work<Stereo> {
     yield g1 - g0;
   }
   // The motion: the comb sweeping (a delay read between its samples), then the ears beating against each other, quickening.
+  yield* large(n);
   const out: Float64Array[] = [new Float64Array(n), new Float64Array(n)];
   yield GRAIN;
   let beat = 0;

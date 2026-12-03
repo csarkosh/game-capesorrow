@@ -8,8 +8,9 @@
  *
  * - **`open`**, at the scene's bus's unlock: the page's context, made once (where the browser holds a context made outside a gesture
  *   suspended, it runs from the page's next key or click).
- * - **`prepareCard`**, the scene's render queue's last job: the card's music rendered at this context's rate, a slice a frame (`"again"`
- *   while more is to come), after everything the walk needs; nothing of the scene waits on it.
+ * - **`prepareCard`**, the last of the finale's jobs in the scene's render queue: the card's music at this context's rate (`cardRate`),
+ *   rendered in the scene's render worker and handed over, or rendered here, and made into its buffer, a slice a frame (`"again"` while
+ *   more is to come, a large buffer made and each ear filled in calls of their own); nothing of the scene waits on it.
  * - **`cardAhead`**, on the sting: the context run again (it waits suspended with nothing owed), so the music starts on the card's beat,
  *   and the music's level as the scene's mix has it then.
  * - **`playCard`**, on the card's first frame (`handOff.ts`): the music at once, rising in from 26 dB down to its level over `CARD_IN_S` (200 ms), under the page's volume (the engine's
@@ -31,14 +32,20 @@
 import { DEFAULT_VOLUME } from "@csarkosh/engine/game/ambientAudio";
 import { resumeOnGesture } from "./coldSound.js";
 import type { Stereo } from "./sound/dsp.js";
-import { slices } from "./renderSlices.js";
+import { bufferWork, slices, type Slices } from "./renderSlices.js";
+import { LARGE } from "./sound/dsp.js";
 import { stringsWork } from "./sound/strings.js";
 import { CARD_MS } from "./titleCard.js";
 
 export type ColdPageAudio = {
   open(): void;
-  /** One slice of the card's music: `"again"` where more is to come, true where this slice finished it, false where there was nothing to do. */
-  prepareCard(): boolean | "again";
+  /**
+   * One slice of the card's music (its render, or, `given` its samples rendered elsewhere, its buffer made and filled): `"again"` where more
+   * is to come, true where this slice finished it, false where there was nothing to do.
+   */
+  prepareCard(given?: readonly Stereo[]): boolean | "again";
+  /** The rate the music is rendered at (the page's context's), or null before it is opened. */
+  cardRate(): number | null;
   cardAhead(level: number): void;
   playCard(): void;
   stopCard(): void;
@@ -79,6 +86,8 @@ export function createColdPageAudio(deps: ColdPageAudioDeps): ColdPageAudio {
   let out: GainNode | null = null;
   let music: AudioBuffer | null = null;
   let making: CardRender | null = null;
+  /** The music's buffer being made and filled, a slice a call. */
+  let filling: Slices<AudioBuffer> | null = null;
   /** The music once started, and what takes it away. */
   let playing: { src: AudioBufferSourceNode; gain: GainNode; stopped: boolean } | null = null;
   let played = false;
@@ -117,6 +126,7 @@ export function createColdPageAudio(deps: ColdPageAudioDeps): ColdPageAudio {
     out = null;
     music = null;
     making = null;
+    filling = null;
   };
 
   /** Runs again what this suspended. */
@@ -145,15 +155,24 @@ export function createColdPageAudio(deps: ColdPageAudioDeps): ColdPageAudio {
       out.connect(ctx.destination);
       unhook = resumeOnGesture(ctx);
     },
-    prepareCard() {
+    prepareCard(given) {
       if (ctx === null || music !== null) return false;
-      making ??= render(ctx.sampleRate);
-      if (!making.step()) return "again";
-      const s = making.result();
-      making = null;
-      music = ctx.createBuffer(2, s.left.length, s.sampleRate);
-      music.copyToChannel(s.left, 0);
-      music.copyToChannel(s.right, 1);
+      if (filling === null) {
+        let s: Stereo;
+        if (given?.[0] !== undefined) s = given[0];
+        else {
+          making ??= render(ctx.sampleRate);
+          if (!making.step()) return "again";
+          s = making.result();
+          making = null;
+        }
+        filling = slices(bufferWork(ctx, s));
+        // A large buffer is made in a call of its own, not after the render's last slice.
+        if (given === undefined && s.left.length >= LARGE) return "again";
+      }
+      if (!filling.step()) return "again";
+      music = filling.result();
+      filling = null;
       // Nothing is owed until the card: it waits suspended (no audio thread kept awake), unless a recording's stream runs through it.
       if (ctx.state === "running" && tap === null && playing === null) {
         parked = true;
@@ -161,6 +180,7 @@ export function createColdPageAudio(deps: ColdPageAudioDeps): ColdPageAudio {
       }
       return true;
     },
+    cardRate: () => ctx?.sampleRate ?? null,
     cardAhead(at) {
       level = at;
       wake();

@@ -103,41 +103,21 @@ import { CATCH_STRIKE_MS, CATCH_SWELL_MS } from "./coldCatch.js";
 import type { ColdBeat } from "./coldCues.js";
 import { finishEnd } from "./coldScore.js";
 import { COLD_MIX, FINISH_SPAN, bearingPan, creakCutoff, creakDb, dbGain, finishCurve, gutterLevel, setMix, swellLevel, type ColdMix } from "./coldMix.js";
-import { DIRECTOR } from "./director.js";
 import { createStride, type StepCue } from "./coldStride.js";
-import { slices, type Slices } from "./renderSlices.js";
-import { breathWork } from "./sound/breath.js";
-import { CREAK_VARIANTS, creakNearness, creakWork } from "./sound/creak.js";
-import { GRAIN, type Stereo, type Work } from "./sound/dsp.js";
-import { echoIRWork } from "./sound/echo.js";
-import { gutterWork } from "./sound/gutter.js";
-import { hitWork } from "./sound/sting.js";
-import { tearWork } from "./sound/tear.js";
-import { crackleWork } from "./sound/crackle.js";
-import { roarWork } from "./sound/roar.js";
-import { swellWork } from "./sound/swell.js";
-import { zipWork } from "./sound/zip.js";
-import { crackWork } from "./sound/crack.js";
-import { airWork } from "./sound/air.js";
-import { shriekWork } from "./sound/shriek.js";
-import { BLAST_FADES_AT, BLAST_JOIN, blastWork } from "./sound/blast.js";
-import { STEP_VARIANTS, stepWeight, stepWork, type Foot } from "./sound/steps.js";
+import { CREAK_RUNGS, renderWork } from "./coldRenders.js";
+import { bufferWork, slices, type Slices } from "./renderSlices.js";
+import type { Stereo, Work } from "./sound/dsp.js";
+import { BLAST_FADES_AT, BLAST_JOIN } from "./sound/blast.js";
+import { STEP_VARIANTS, stepWeight } from "./sound/steps.js";
 
-/** What renders the scene's buffers, one job at a time: in the order the render queue runs them (`coldQueue.ts`). */
+export { CREAK_RUNGS, OMEN_CREAK_AT } from "./coldRenders.js";
+
+/** What renders the scene's buffers, one job at a time (the render queue's order is its own: `coldQueue.ts`). */
 export const COLD_JOBS = [
   "echo", "stepsWalk", "stepsSprint", "breathSettled", "gutter", "creak0", "breathFrightened",
   "creak1", "creak2", "creak3", "creak4", "creak5", "tear", "crackle", "swell", "hit", "roar", "zip", "crack", "air", "shriek", "blast",
 ] as const;
 export type ColdJob = (typeof COLD_JOBS)[number];
-
-/** How far off the omen's creak is rendered as heard (m): the mock's, far and dark, "unplaceable". */
-export const OMEN_CREAK_AT = 160;
-
-/** The creaks rendered: the omen's, then one for each rung of the ladder (110, 80, 60, 45 and 32 m), each at its rung's nearness. */
-export const CREAK_RUNGS: readonly { readonly variant: number; readonly at: number }[] = [
-  { variant: 0, at: OMEN_CREAK_AT },
-  ...DIRECTOR.ladder.map((at, i) => ({ variant: (i + 1) % CREAK_VARIANTS, at })),
-];
 
 /** What the side hands the sound each frame: one record, written in place. */
 export type ColdFeed = { dt: number; playing: boolean; x: number; z: number; yaw: number; grounded: boolean };
@@ -148,10 +128,13 @@ export type ColdSoundApi = {
   /** Whether the scene's sound is started and its bus unlocked: its jobs can be rendered. */
   coldUnlocked(): boolean;
   /**
-   * Renders a slice of a job's samples now (`renderSlices.ts`): `"again"` where more is to come, true where this slice finished it, false
-   * where there is nothing to do (done, or not yet started and unlocked). A job asked while another is under way is begun in its place.
+   * A slice of a job now (`renderSlices.ts`): its samples rendered (or `given`, rendered elsewhere) and made into its buffers, a slice a
+   * call: `"again"` where more is to come, true where this slice finished it, false where there is nothing to do (done, or not yet started
+   * and unlocked). A job asked while another is under way is begun in its place.
    */
-  coldPrepare(job: ColdJob): boolean | "again";
+  coldPrepare(job: ColdJob, given?: readonly Stereo[]): boolean | "again";
+  /** The rate the scene's buffers are rendered at (its context's), or null before it is started and unlocked. */
+  coldRate(): number | null;
   coldReady(job: ColdJob): boolean;
   /** Where the gutter runs, in the world. */
   coldGutterAt(x: number, z: number): void;
@@ -270,16 +253,6 @@ function mono(ctx: BaseAudioContext, to: AudioNode): GainNode {
   return n;
 }
 
-/** A rendered sound as an AudioBuffer at its own rate: made, then each ear copied into it, each a grain of its own. */
-function* bufferOf(ctx: BaseAudioContext, s: Stereo): Work<AudioBuffer> {
-  const b = ctx.createBuffer(2, s.left.length, s.sampleRate);
-  yield GRAIN;
-  b.copyToChannel(s.left, 0);
-  yield GRAIN;
-  b.copyToChannel(s.right, 1);
-  return b;
-}
-
 /** A buffer's length (s). */
 const lengthOf = (b: AudioBuffer): number => b.length / b.sampleRate;
 
@@ -304,7 +277,6 @@ const HOLD_OUT = 5;
 const BREATH_EASE = 0.3;
 /** How many steps are kept to be cut on the sting: a step is under 0.15 s and come four a second. */
 const STEP_RING = 4;
-const FEET: readonly Foot[] = ["left", "right"];
 
 type Graph = {
   out: GainNode;
@@ -503,84 +475,72 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     gutterSrc = loopOn(gutterBuf, g.gutter);
   };
 
-  /** A job as work: its samples rendered, made into buffers, and what it starts started (the loops), once all of it is done. */
-  const render = function* (h: SoundHost, job: ColdJob): Work<void> {
+  /**
+   * A job as work: its samples (handed over, rendered in the scene's render worker, or rendered here), made into buffers, and what it
+   * starts started (the loops), once all of it is done.
+   */
+  const render = function* (h: SoundHost, job: ColdJob, given?: readonly Stereo[]): Work<void> {
     const ctx = h.ctx;
-    const rate = ctx.sampleRate;
+    const samples = given ?? (yield* renderWork({ kind: "scene", job }, ctx.sampleRate));
+    const made: AudioBuffer[] = [];
+    for (const s of samples) made.push(yield* bufferWork(ctx, s));
+    const one = made[0] as AudioBuffer;
     switch (job) {
-      case "echo": {
-        const ir = yield* bufferOf(ctx, yield* echoIRWork(rate));
-        echoIR = ir;
-        (g as Graph).convolver.buffer = ir;
+      case "echo":
+        echoIR = one;
+        (g as Graph).convolver.buffer = one;
         return;
-      }
       case "stepsWalk":
-      case "stepsSprint": {
-        const weight = job === "stepsWalk" ? 0 : 1;
-        const set: AudioBuffer[][] = [];
-        for (const foot of FEET) {
-          const variants: AudioBuffer[] = [];
-          for (let variant = 0; variant < STEP_VARIANTS; variant++) variants.push(yield* bufferOf(ctx, yield* stepWork({ variant, foot, weight }, rate)));
-          set.push(variants);
-        }
-        steps[weight] = set;
+      case "stepsSprint":
+        // The left foot's variants, then the right's.
+        steps[job === "stepsWalk" ? 0 : 1] = [made.slice(0, STEP_VARIANTS), made.slice(STEP_VARIANTS, 2 * STEP_VARIANTS)];
         return;
-      }
       case "breathSettled":
-        breaths.settled = yield* bufferOf(ctx, yield* breathWork("settled", rate));
-        if (!ended) loopOn(breaths.settled, (g as Graph).settled);
+        breaths.settled = one;
+        if (!ended) loopOn(one, (g as Graph).settled);
         return;
       case "breathFrightened":
-        breaths.frightened = yield* bufferOf(ctx, yield* breathWork("frightened", rate));
-        if (!ended) loopOn(breaths.frightened, (g as Graph).frightened);
+        breaths.frightened = one;
+        if (!ended) loopOn(one, (g as Graph).frightened);
         return;
       case "gutter":
-        gutterBuf = yield* bufferOf(ctx, yield* gutterWork(rate));
+        gutterBuf = one;
         startGutter();
         return;
       case "hit":
-        hitBuf = yield* bufferOf(ctx, yield* hitWork(rate));
+        hitBuf = one;
         return;
-      case "tear": {
-        const tear = yield* tearWork(rate);
-        const buf = yield* bufferOf(ctx, tear);
-        tearPeak = peakOf(tear);
-        tearBuf = buf;
+      case "tear":
+        tearPeak = peakOf(samples[0] as Stereo);
+        tearBuf = one;
         return;
-      }
-      case "crackle": {
-        const crackle = yield* crackleWork(rate);
-        const buf = yield* bufferOf(ctx, crackle);
-        cracklePeak = peakOf(crackle);
-        crackleBuf = buf;
+      case "crackle":
+        cracklePeak = peakOf(samples[0] as Stereo);
+        crackleBuf = one;
         return;
-      }
       case "swell":
-        swellBuf = yield* bufferOf(ctx, yield* swellWork(rate));
+        swellBuf = one;
         return;
       case "roar":
-        roarBuf = yield* bufferOf(ctx, yield* roarWork(rate));
+        roarBuf = one;
         return;
       case "zip":
-        zipBuf = yield* bufferOf(ctx, yield* zipWork(rate, CATCH_SWELL_MS / 1000));
+        zipBuf = one;
         return;
       case "crack":
-        crackBuf = yield* bufferOf(ctx, yield* crackWork(rate));
+        crackBuf = one;
         return;
       case "air":
-        airBuf = yield* bufferOf(ctx, yield* airWork(rate));
+        airBuf = one;
         return;
       case "shriek":
-        shriekBuf = yield* bufferOf(ctx, yield* shriekWork(rate));
+        shriekBuf = one;
         return;
       case "blast":
-        blastBuf = yield* bufferOf(ctx, yield* blastWork(rate));
+        blastBuf = one;
         return;
-      default: {
-        const i = Number(job.slice(5));
-        const rung = CREAK_RUNGS[i] as { variant: number; at: number };
-        creaks[i] = yield* bufferOf(ctx, yield* creakWork({ variant: rung.variant, nearness: creakNearness(rung.at) }, rate));
-      }
+      default:
+        creaks[Number(job.slice(5))] = one;
     }
   };
 
@@ -1036,14 +996,15 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         if (host !== null && g === null) g = build(host);
       },
       coldUnlocked: () => g !== null,
-      coldPrepare(job) {
+      coldPrepare(job, given) {
         if (g === null || host === null || ready(job)) return false;
-        if (making?.job !== job) making = { job, slices: slices(render(host, job)) };
+        if (making?.job !== job) making = { job, slices: slices(render(host, job, given)) };
         if (!making.slices.step()) return "again";
         making = null;
         return true;
       },
       coldReady: (job) => g !== null && ready(job),
+      coldRate: () => (g === null || host === null ? null : host.ctx.sampleRate),
       coldGutterAt(x, z) {
         gutterAt = { x, z };
         startGutter();

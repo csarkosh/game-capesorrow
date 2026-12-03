@@ -12,9 +12,11 @@
  *   the session, which a player who walks with the keys may never make. The gutter is placed by the bar (`gutterPlace`), the page's own
  *   audio opened (`coldPageAudio.ts`, the title card's music), and each frame the sound is fed the player's place, facing, footing and
  *   whether the scene is played.
- * - **Every buffer the scene plays** is rendered while the scene loads, a slice a frame from the first frame (`renderSlices.ts`: never
- *   more than a few milliseconds of a frame), from the one render queue (`coldQueue.ts`: the scene's sounds, the motif's variants and the
- *   card's music, what is needed first first), so that playing one costs nothing; nothing runs before the bus is unlocked. Once the queue is done its frames are the session's after this one (`scene.spare`: the drive
+ * - **Every buffer the scene plays** is rendered while the scene loads, from the one render queue (`coldQueue.ts`: the scene's sounds,
+ *   the motif's variants and the card's music, what is heard first first), so that playing one costs nothing; nothing runs before the bus
+ *   is unlocked. The arithmetic runs in the scene's render worker (`coldRenderWorker.ts`, made at the unlock and ended with the scene),
+ *   and the page makes and fills the buffers a slice a frame (`renderSlices.ts`: never more than a few milliseconds of a frame); with no
+ *   worker the page renders them too, a slice a frame. Once the queue is done its frames are the session's after this one (`scene.spare`: the drive
  *   in's music, a slice a frame), until the catch begins.
  * - **The scare** (`coldScare.ts`, where the clip ships: `scene.scare`, called as the side is made, so its frames are decoded while the
  *   scene is young) is handed the scene's sounds (the tear and the crackle), its held gain (the roar's level), its duck and the game's
@@ -44,7 +46,7 @@ import { createCatch } from "./coldCatch.js";
 import { coldDebug, installColdDebug, type ColdSeenLook, type ColdSoundEntry } from "./coldDebug.js";
 import type { ColdBeat, ColdBeatListener } from "./coldCues.js";
 import type { ColdPageAudio } from "./coldPageAudio.js";
-import { createRenderQueue } from "./coldQueue.js";
+import { createRenderQueue, sceneRunner } from "./coldQueue.js";
 import { FINISH, catchFinish, type ColdScareMaker } from "./coldScare.js";
 import { coldSoundOf, type ColdFeed } from "./coldSound.js";
 import { homeLight, type HomeLightKnob } from "./creatureParts.js";
@@ -175,14 +177,9 @@ export function createColdOpenSide(
       duck: (share, holdFor) => sound?.coldDuck(share, holdFor),
       game: host.canvas,
     }) ?? null;
-  const queue = createRenderQueue({
-    ready: () => sound === null || sound.coldUnlocked(),
-    run: (r) => {
-      if (r.kind === "scene") return sound?.coldPrepare(r.job) ?? false;
-      if (r.kind === "card") return page?.prepareCard() ?? false;
-      return host.ambient.prepareMotif(r.variant);
-    },
-  });
+  // The render worker is made at the queue's first job (the bus unlocked) and ended with the scene.
+  const runner = sceneRunner({ sound, motif: host.ambient, page });
+  const queue = createRenderQueue(runner);
   /** The player and the eye as the last frame stepped the director with them, for a measuring tool. */
   let player: { x: number; y: number; z: number; yaw: number } | null = null;
   let eye = { x: 0, y: 0, z: 0 };
@@ -376,6 +373,7 @@ export function createColdOpenSide(
       caught.dispose();
       scare?.dispose();
       sound?.coldEnd();
+      runner.end();
       page?.release();
       partyWait?.();
       partyWait = null;

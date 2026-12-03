@@ -22,7 +22,7 @@
  * it a slice a frame (`../coldPageAudio.ts`, `../renderSlices.ts`), so a frame of the walk pays a few milliseconds at most for it while it
  * renders; `createStrings` runs it a grain a step. The same samples every time for a seed, however it is sliced.
  */
-import { GRAIN, clamp, highPass, lowPass, mixSeed, seeded, tick, whole, type Biquad, type Stereo, type Work } from "./dsp.js";
+import { GRAIN, large, clamp, highPass, lowPass, mixSeed, seeded, tick, whole, type Biquad, type Stereo, type Work } from "./dsp.js";
 
 /** Its length (s): the card's 6.3 s and the half second after its cut. */
 export const STRINGS_LENGTH = 6.8;
@@ -212,6 +212,7 @@ export function* stringsWork(rate: number, seed = 0): Work<Stereo> {
   }
   // Its arrays, each made in a grain of its own.
   const channel = function* (): Work<Float64Array> {
+    yield* large(n);
     const ch = new Float64Array(n);
     yield GRAIN;
     return ch;
@@ -334,8 +335,10 @@ export function* stringsWork(rate: number, seed = 0): Work<Stereo> {
    * and ended in exact silence.
    */
   const slamTo = Math.round(SLAM * rate), lastFrom = Math.round((STRINGS_LENGTH - 0.8) * rate);
+  yield* large(n);
   const left = new Float32Array(n);
   yield GRAIN;
+  yield* large(n);
   const right = new Float32Array(n);
   yield GRAIN;
   const ceiling = Math.pow(10, CEILING_DB / 20), tail = Math.round(0.005 * rate);

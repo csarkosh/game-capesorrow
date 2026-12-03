@@ -10,7 +10,7 @@
  *
  * The tones are run as rotating phasors (one complex multiply a partial a sample), not a sine each, so the four seconds cost little.
  */
-import { GRAIN, finishWork, mixSeed, seeded, whole, type Stereo, type Work } from "./dsp.js";
+import { GRAIN, large, finishWork, mixSeed, seeded, whole, type Stereo, type Work } from "./dsp.js";
 
 /** The loop's length (s); every frequency is a multiple of its inverse. */
 export const SWELL_LOOP = 4;
@@ -63,6 +63,7 @@ export function* swellWork(rate: number, seed = 0): Work<Stereo> {
       const hz = Math.round((RUMBLE_FROM + (RUMBLE_TO - RUMBLE_FROM) * rand()) / grid) * grid;
       add(hz, RUMBLE_LEVEL);
     }
+    yield* large(n);
     const ch = new Float64Array(n);
     yield GRAIN;
     const m = cs.length;

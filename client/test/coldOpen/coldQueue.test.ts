@@ -1,42 +1,44 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MOTIF_PLAYED } from "../../src/game/coldOpen/coldCues.js";
 import { createColdPageAudio } from "../../src/game/coldOpen/coldPageAudio.js";
-import { COLD_RENDERS, createRenderQueue, renderName, type ColdRender } from "../../src/game/coldOpen/coldQueue.js";
+import { COLD_RENDERS, createRenderQueue, renderName, sceneRunner, type ColdRender } from "../../src/game/coldOpen/coldQueue.js";
+import { serveRenders, type RenderReply, type RenderRequest } from "../../src/game/coldOpen/coldRenders.js";
+import type { RenderWorker } from "../../src/game/coldOpen/coldRenderWorker.js";
 import { COLD_JOBS, coldSound } from "../../src/game/coldOpen/coldSound.js";
 import { motifSound } from "../../src/game/coldOpen/motifSound.js";
 import { SLICE_MS, useSliceClock } from "../../src/game/coldOpen/renderSlices.js";
+import { LARGE } from "../../src/game/coldOpen/sound/dsp.js";
 import { SceneContext, sceneHost } from "./sceneAudio.js";
 
-/** The one queue every buffer of the scene is rendered from while the scene loads, one a frame, what is needed first first. */
+/**
+ * The one queue every buffer of the scene is rendered from while the scene loads, a slice a frame, what is heard first first: the walk's
+ * first sounds, the motif's four phrases, the finale, then what the walk does not play.
+ */
 
 const names = COLD_RENDERS.map(renderName);
 const at = (name: string): number => names.indexOf(name);
+/** The finale's sounds: the scare's, the hit and its finish, the blast held, the catch's chord and the card's music. */
+const FINALE = ["scene:tear", "scene:crackle", "scene:swell", "scene:hit", "scene:roar", "scene:zip", "scene:crack", "scene:air", "scene:shriek", "scene:blast", "motif:catch", "card"];
 
 describe("the scene's render queue", () => {
-  it("holds every sound of the scene once, every motif variant the scene plays once, and the title card's music last", () => {
+  it("holds every sound of the scene once, every motif variant the scene plays once, and the title card's music", () => {
     expect(names.filter((n) => n.startsWith("scene:")).sort()).toEqual(COLD_JOBS.map((j) => `scene:${j}`).sort());
-    expect(names.filter((n) => n.startsWith("motif:"))).toEqual(MOTIF_PLAYED.map((v) => `motif:${v}`));
+    expect(names.filter((n) => n.startsWith("motif:")).sort()).toEqual(MOTIF_PLAYED.map((v) => `motif:${v}`).sort());
     expect(new Set(names).size).toBe(names.length);
-    expect(names.at(-1)).toBe("card");
+    expect(names).toContain("card");
     expect(names).not.toContain("fall");
   });
 
-  it("puts what the walk needs first first: the echo, the steps, the settled breath, the gutter, then the omen's creak and the omen", () => {
-    expect(names.slice(0, 6)).toEqual(["scene:echo", "scene:stepsWalk", "scene:stepsSprint", "scene:breathSettled", "scene:gutter", "scene:creak0"]);
-    expect(names[6]).toBe("motif:omen");
-    // Each beat's own sounds before the next beat's, and each appearance's creak before its phrase.
-    expect(at("motif:omen")).toBeLessThan(at("scene:breathFrightened"));
-    expect(at("scene:breathFrightened")).toBeLessThan(at("motif:a0"));
-    expect(at("scene:creak1")).toBeLessThan(at("motif:a0"));
-    expect(at("motif:a0")).toBeLessThan(at("scene:creak2"));
-    expect(at("scene:creak2")).toBeLessThan(at("motif:a1"));
-    expect(at("scene:creak3")).toBeLessThan(at("motif:a2"));
-    expect(at("scene:creak4")).toBeLessThan(at("motif:a3"));
-    expect(at("scene:creak5")).toBeLessThan(at("motif:a4"));
-    expect(at("scene:hit")).toBeLessThan(at("motif:catch"));
-    expect(at("motif:catch")).toBeLessThan(at("card"));
-    // The blast held after the finish's own layers.
-    expect(at("scene:shriek")).toBeLessThan(at("scene:blast"));
+  it("puts what is heard first first: the walk's first sounds, the motif's four phrases, the finale, then what the walk does not play", () => {
+    expect(names).toEqual([
+      // The walk's first: the street's echo, the steps, the settled breath, the gutter, the frightened breath and the first creak.
+      "scene:echo", "scene:stepsWalk", "scene:stepsSprint", "scene:breathSettled", "scene:gutter", "scene:breathFrightened", "scene:creak1",
+      // The motif at the four visits that play it.
+      "motif:a0", "motif:a1", "motif:a2", "motif:a3",
+      ...FINALE,
+      // Not played by the walk, kept: the omen's creak and phrase, the fifth phrase and the creaks after the first.
+      "scene:creak0", "motif:omen", "motif:a4", "scene:creak2", "scene:creak3", "scene:creak4", "scene:creak5",
+    ]);
   });
 
   it("runs one job a frame, none before the bus is ready, and a job with nothing to do costs no frame", () => {
@@ -59,7 +61,7 @@ describe("the scene's render queue", () => {
       const r = queue.step();
       frames.push(r === null ? null : renderName(r));
     }
-    expect(frames).toEqual([...MOTIF_PLAYED.map((v) => `motif:${v}`), "card", null, null, null, null]);
+    expect(frames).toEqual(["motif:a0", "motif:a1", "motif:a2", "motif:a3", "motif:catch", "card", "motif:omen", "motif:a4", null, null, null, null]);
     expect(ran.length).toBe(8);
     expect(queue.done()).toBe(true);
   });
@@ -138,36 +140,105 @@ describe("the scene's render queue: the scare's sounds", () => {
 /**
  * A slow machine's clock: each sample a render reports costs this (ms), and nothing else moves the clock. On the medium tier the motif's
  * variants took 2 to 3.3 s each, some 0.12 µs for each of the 13 to 29 million samples they report; the scene's other jobs cost up to
- * four times the motif's a sample on a laptop, so every sample is charged at four times that.
+ * four times the motif's a sample on a laptop, so here every sample is charged at four times that.
  */
 const SLOW_SAMPLE_MS = 0.0005;
+/** The medium tier's own rate, as the profile measured it: the dearest motif variant, 3.3 s for its 28.7 million samples (ms). */
+const PROFILE_SAMPLE_MS = 0.000115;
+/** The walk's frames a second, and the frame of the catch's beat with no loading cover: the last visit at 1:20, held 1.4 s. */
+const FPS = 30, CATCH_FRAME = Math.floor((80 + 1.4) * FPS);
+
+/** The fake context, checking that a large buffer is made or filled only at the start of a slice (`atStart` says whether it is). */
+class FillingContext extends SceneContext {
+  late: string[] = [];
+  constructor(rate: number, atStart: () => boolean) {
+    super();
+    this.sampleRate = rate;
+    const make = this.createBuffer;
+    this.createBuffer = (channels: number, length: number, sampleRate: number) => {
+      if (length >= LARGE && !atStart()) this.late.push(`made ${length}`);
+      const b = make(channels, length, sampleRate);
+      const copy = b.copyToChannel;
+      b.copyToChannel = (data: Float32Array, c: number) => {
+        if (data.length >= LARGE && !atStart()) this.late.push(`filled ${data.length}`);
+        copy.call(b, data, c);
+      };
+      return b;
+    };
+  }
+}
+
+/**
+ * A worker as the scene's renders make one, on its own clock: it renders what it is asked, in order, as the real one does
+ * (`serveRenders`), and hands each job over once its work is done at `perSample` ms a sample; after `failAfter` jobs it fails.
+ */
+class FakeRenderWorker {
+  onmessage: ((e: { data: RenderReply }) => void) | null = null;
+  onerror: ((e: unknown) => void) | null = null;
+  terminated = false;
+  asked = 0;
+  private due: { at: number; data: RenderReply }[] = [];
+  private handed = 0;
+  constructor(private readonly perSample: number, private readonly failAfter = Number.POSITIVE_INFINITY) {}
+  postMessage(request: RenderRequest): void {
+    this.asked++;
+    let at = 0;
+    serveRenders(request, (reply) => {
+      at += reply.work * this.perSample;
+      this.due.push({ at, data: reply });
+    });
+  }
+  /** Its clock now at `t` ms. */
+  advance(t: number): void {
+    while (!this.terminated && this.due.length > 0 && (this.due[0] as { at: number }).at <= t) {
+      if (this.handed >= this.failAfter) {
+        this.terminated = true;
+        this.onerror?.(new Error("the worker failed"));
+        return;
+      }
+      this.handed++;
+      this.onmessage?.({ data: (this.due.shift() as { data: RenderReply }).data });
+    }
+  }
+  terminate(): void {
+    this.terminated = true;
+  }
+}
+
+/** The scene's three sound parts on fake contexts at `rate`, and the runner the side makes over them. */
+function scenePartsAt(rate: number, worker: (() => FakeRenderWorker) | null, atStart: () => boolean = () => true) {
+  const ctx = new FillingContext(rate, atStart);
+  const bus = sceneHost(ctx);
+  const scene = coldSound();
+  scene.side.unlocked(bus.host);
+  scene.api.coldStart();
+  const motif = motifSound();
+  motif.side.unlocked(bus.host);
+  const pageCtx = new FillingContext(rate, atStart);
+  const page = createColdPageAudio({ muted: () => false, every: () => () => undefined, createCtx: () => pageCtx as unknown as AudioContext });
+  page.open();
+  const runner = sceneRunner({ sound: scene.api, motif: motif.api, page, worker: worker as (() => RenderWorker) | null });
+  return { ctx, pageCtx, scene, motif, page, runner };
+}
 
 describe("the scene's render queue: a slice a frame", () => {
   afterEach(() => useSliceClock(null));
 
-  it("every job yields within SLICE_MS: the scene's sounds, the motif's variants and the card's music, each a slice a frame", () => {
-    let t = 0;
+  it("every job yields within SLICE_MS on the page, with no worker: each a slice a frame, a large buffer made or filled only first in a slice", () => {
+    let t = 0, sliceStart = 0;
     useSliceClock({ now: () => t, charge: (samples) => void (t += samples * SLOW_SAMPLE_MS) });
     const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
-      const bus = sceneHost(Object.assign(new SceneContext(), { sampleRate: 48_000 }));
-      const scene = coldSound();
-      scene.side.unlocked(bus.host);
-      scene.api.coldStart();
-      const motif = motifSound();
-      motif.side.unlocked(bus.host);
-      const pageCtx = Object.assign(new SceneContext(), { sampleRate: 48_000 });
-      const page = createColdPageAudio({ muted: () => false, every: () => () => undefined, createCtx: () => pageCtx as unknown as AudioContext });
-      page.open();
+      const { ctx, pageCtx, scene, motif, page, runner } = scenePartsAt(48_000, null, () => t === sliceStart);
       /** What each call to a job cost on the slow clock. */
       const calls = new Map<string, number[]>();
       const queue = createRenderQueue({
-        ready: () => scene.api.coldUnlocked(),
+        ready: runner.ready,
         run: (r) => {
-          const before = t;
-          const did = r.kind === "scene" ? scene.api.coldPrepare(r.job) : r.kind === "motif" ? motif.api.prepareMotif(r.variant) : page.prepareCard();
+          sliceStart = t;
+          const did = runner.run(r);
           const name = renderName(r);
-          calls.set(name, [...(calls.get(name) ?? []), t - before]);
+          calls.set(name, [...(calls.get(name) ?? []), t - sliceStart]);
           return did;
         },
       });
@@ -184,10 +255,93 @@ describe("the scene's render queue: a slice a frame", () => {
         expect(cost.length, renderName(r)).toBeGreaterThan(1);
         expect(Math.max(...cost), renderName(r)).toBeLessThanOrEqual(SLICE_MS);
       }
+      expect([...ctx.late, ...pageCtx.late]).toEqual([]);
       for (const job of COLD_JOBS) expect(scene.api.coldReady(job), job).toBe(true);
       for (const v of MOTIF_PLAYED) expect(motif.api.motifReady(v), v).toBe(true);
       expect(page.prepareCard()).toBe(false);
       expect(pageCtx.buffers.length).toBe(1);
+      runner.end();
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  it("has every finale job done by the catch's beat at 30 frames a second with no cover frames, its arithmetic in the worker at the profile's rate", () => {
+    let t = 0, sliceStart = 0;
+    useSliceClock({ now: () => t, charge: (samples) => void (t += samples * PROFILE_SAMPLE_MS) });
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const worker = new FakeRenderWorker(PROFILE_SAMPLE_MS);
+      const { ctx, pageCtx, runner } = scenePartsAt(48_000, () => worker, () => t === sliceStart);
+      /** The frame each job was done on, and the most a frame cost the page. */
+      const doneAt = new Map<string, number>();
+      let frame = 0, dearest = 0;
+      const queue = createRenderQueue({
+        ready: runner.ready,
+        run: (r) => {
+          sliceStart = t;
+          const did = runner.run(r);
+          dearest = Math.max(dearest, t - sliceStart);
+          if (did !== "again") doneAt.set(renderName(r), frame);
+          return did;
+        },
+      });
+      for (; frame <= CATCH_FRAME && !queue.done(); frame++) {
+        worker.advance((frame * 1000) / FPS);
+        queue.step();
+      }
+      expect(warned).not.toHaveBeenCalled();
+      expect(worker.asked).toBe(1);
+      for (const name of FINALE) expect(doneAt.get(name), name).toBeLessThanOrEqual(CATCH_FRAME);
+      // The visits' phrases before their visits (1:20 at the latest, 0:20 the first).
+      expect(doneAt.get("motif:a0")).toBeLessThanOrEqual(20 * FPS);
+      expect(dearest).toBeLessThanOrEqual(SLICE_MS);
+      expect([...ctx.late, ...pageCtx.late]).toEqual([]);
+      runner.end();
+      expect(worker.terminated).toBe(true);
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  it("makes the worker once the bus is ready, once, ends it with the scene, and renders on the page what a failed worker did not hand over", () => {
+    useSliceClock({ now: () => 0, charge: () => undefined });
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      let made = 0;
+      const worker = new FakeRenderWorker(0.001, 5);
+      const { scene, motif, page, runner } = scenePartsAt(8_000, () => (made++, worker));
+      let ready = false;
+      const queue = createRenderQueue({ ready: () => ready && runner.ready(), run: runner.run });
+      queue.step();
+      expect(made).toBe(0);
+      ready = true;
+      for (let frame = 0; frame < 100_000 && !queue.done(); frame++) {
+        worker.advance(frame * 10);
+        queue.step();
+      }
+      expect(queue.done()).toBe(true);
+      expect(made).toBe(1);
+      expect(worker.asked).toBe(1);
+      expect(worker.terminated).toBe(true);
+      // The failure said once, and nothing of the queue dropped for it.
+      expect(warned).toHaveBeenCalledTimes(1);
+      for (const job of COLD_JOBS) expect(scene.api.coldReady(job), job).toBe(true);
+      for (const v of MOTIF_PLAYED) expect(motif.api.motifReady(v), v).toBe(true);
+      expect(page.prepareCard()).toBe(false);
+      // A worker that cannot be made: all of it on the page.
+      const none = scenePartsAt(8_000, () => {
+        throw new Error("no workers here");
+      });
+      const again = createRenderQueue({ ready: none.runner.ready, run: none.runner.run });
+      for (let frame = 0; frame < 100_000 && !again.done(); frame++) again.step();
+      for (const job of COLD_JOBS) expect(none.scene.api.coldReady(job), job).toBe(true);
+      // Ended before it was done: the worker is ended with it.
+      const early = new FakeRenderWorker(1);
+      const cut = scenePartsAt(8_000, () => early);
+      createRenderQueue({ ready: cut.runner.ready, run: cut.runner.run }).step();
+      cut.runner.end();
+      expect(early.terminated).toBe(true);
     } finally {
       warned.mockRestore();
     }

@@ -15,7 +15,7 @@
  * Mono-compatible: the trickle and the pipe are in the middle and each bubble is placed within `BUBBLE_SPREAD` of it by level alone (no
  * delay between the sides), so the sum loses nothing to cancellation; the bubbles' scatter gives it a little width.
  */
-import { GRAIN, bandPass, capHz, finishWork, loopSeamWork, mixSeed, panGains, resonator, ring, seeded, tick, whole, type Biquad, type Stereo, type Work } from "./dsp.js";
+import { GRAIN, large, bandPass, capHz, finishWork, loopSeamWork, mixSeed, panGains, resonator, ring, seeded, tick, whole, type Biquad, type Stereo, type Work } from "./dsp.js";
 
 /** The loop, seconds. */
 export const GUTTER_LOOP = 10;
@@ -94,8 +94,10 @@ export function* gutterWork(rate: number, seed = 0): Work<Stereo> {
 
   const retune = Math.max(1, Math.round(RETUNE_S * rate)), onset = Math.max(1, Math.round(ONSET * rate));
   yield GRAIN;
+  yield* large(total);
   const left = new Float64Array(total);
   yield GRAIN;
+  yield* large(total);
   const right = new Float64Array(total);
   yield GRAIN;
   // Each bubble rung into its place: a note rising by `CHIRP` of itself as it dies, turned a sample at a time as a phasor whose step is

@@ -232,8 +232,7 @@ describe("the scene's sound with the finish", () => {
 });
 
 describe("the scene's sound: the tear and the duck", () => {
-  // A clock that stands still: a slice is then stopped by its samples alone, so the tear (a few thousand) is one slice however loaded the
-  // machine is.
+  // A clock that stands still: a slice is then never stopped by time, so the tear is one slice however loaded the machine is.
   afterEach(() => useSliceClock(null));
   function rig() {
     useSliceClock({ now: () => 0, charge: () => undefined });

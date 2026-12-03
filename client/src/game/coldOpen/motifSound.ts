@@ -6,23 +6,24 @@
  *   buffer source (the variant, stereo) -- gain (the level, <= 1) -- the scene's bus
  *
  * Rendering a variant is seconds of arithmetic on a slow machine (12 to 17 s of stereo through a long reverb), so the scene's render queue
- * (`coldQueue.ts`) has it made a slice a frame (`prepareMotif`, `renderSlices.ts`): no frame holds more than a slice of it, and a phrase
+ * (`coldQueue.ts`) has it rendered in the scene's render worker and handed over, or, where there is none, rendered here, and in either
+ * case made into its buffer a slice a frame (`prepareMotif`, `renderSlices.ts`): no frame holds more than a slice of it, and a phrase
  * whose variant is not yet whole is not played (its cue asks `motifReady` first, `coldCues.ts`). `motif` itself renders a variant not yet
  * made whole there and then, as a tool or a test may ask; the scene never does.
  */
 import type { SoundGame, SoundHost } from "@csarkosh/engine/game/ambientAudio";
 import { motifScore, type MotifVariant } from "./motif.js";
 import { motifWork } from "./motifVoice.js";
-import { slices, type Slices } from "./renderSlices.js";
-import { GRAIN, whole, type Work } from "./sound/dsp.js";
+import { bufferWork, slices, type Slices } from "./renderSlices.js";
+import { whole, type Stereo, type Work } from "./sound/dsp.js";
 
 export type MotifSoundApi = {
   /**
-   * Renders a slice of a variant now, so that playing it later costs nothing: `"again"` where more is to come, true where this slice
-   * finished it, false where there is nothing to do (rendered already, or before the unlock). A variant asked while another is under way is
-   * begun in its place.
+   * A slice of a variant now, so that playing it later costs nothing: its samples rendered (or `given`, rendered elsewhere) and made into
+   * its buffer, a slice a call: `"again"` where more is to come, true where this slice finished it, false where there is nothing to do
+   * (rendered already, or before the unlock). A variant asked while another is under way is begun in its place.
    */
-  prepareMotif(variant: MotifVariant): boolean | "again";
+  prepareMotif(variant: MotifVariant, given?: readonly Stereo[]): boolean | "again";
   /** Whether a variant is rendered (so that playing it costs nothing), without rendering it. */
   motifReady(variant: MotifVariant): boolean;
   /** Plays a variant once, at `level` (0 to 1) of its own loudness. Inert before the unlock. */
@@ -45,16 +46,10 @@ export const motifSound: SoundGame<MotifSoundApi> = () => {
   /** What plays, and when a cut to come has it stopped by (none: no cut asked). */
   const playing: { source: AudioBufferSourceNode; gain: GainNode; cutBy?: number }[] = [];
 
-  /** A variant's samples at the context's rate made into a buffer: rendered, the buffer made, then each ear copied, each a grain of its own. */
-  const render = function* (h: SoundHost, variant: MotifVariant): Work<AudioBuffer> {
-    const rate = h.ctx.sampleRate;
-    const s = yield* motifWork(motifScore(variant), rate);
-    const buffer = h.ctx.createBuffer(2, s.left.length, rate);
-    yield GRAIN;
-    buffer.copyToChannel(s.left, 0);
-    yield GRAIN;
-    buffer.copyToChannel(s.right, 1);
-    return buffer;
+  /** A variant's samples at the context's rate (or those given) made into a buffer: the buffer made, then each ear copied. */
+  const render = function* (h: SoundHost, variant: MotifVariant, given?: readonly Stereo[]): Work<AudioBuffer> {
+    const s = given?.[0] ?? (yield* motifWork(motifScore(variant), h.ctx.sampleRate));
+    return yield* bufferWork(h.ctx, s);
   };
 
   /** A variant's buffer, rendered whole now where it is not yet (the rest of it, where it is under way). */
@@ -95,9 +90,9 @@ export const motifSound: SoundGame<MotifSoundApi> = () => {
       },
     },
     api: {
-      prepareMotif(variant) {
+      prepareMotif(variant, given) {
         if (host === null || buffers.has(variant)) return false;
-        if (making?.variant !== variant) making = { variant, slices: slices(render(host, variant)) };
+        if (making?.variant !== variant) making = { variant, slices: slices(render(host, variant, given)) };
         if (!making.slices.step()) return "again";
         buffers.set(variant, making.slices.result());
         making = null;

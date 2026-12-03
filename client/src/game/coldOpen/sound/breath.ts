@@ -18,7 +18,7 @@
  * over its head (`loopSeam`). It is mono, in both channels: the player's own breath, close and dry. The scene paces it with the loop's
  * cycle starts (`BreathLoop.cycles`) and may play it a little faster or slower.
  */
-import { GRAIN, bandPass, capHz, clamp, finishWork, highPass, lowPass, loopSeamWork, mixSeed, seeded, smoothNoise, tick, tune, whole, type Biquad, type Stereo, type Work } from "./dsp.js";
+import { GRAIN, large, bandPass, capHz, clamp, finishWork, highPass, lowPass, loopSeamWork, mixSeed, seeded, smoothNoise, tick, tune, whole, type Biquad, type Stereo, type Work } from "./dsp.js";
 
 export type BreathKind = "settled" | "frightened";
 export const BREATH_KINDS: readonly BreathKind[] = ["settled", "frightened"];
@@ -192,6 +192,7 @@ export function* breathWork(kind: BreathKind, rate: number, seed = 0): Work<Brea
   // The flutter draws from its own stream, so it moves alike at any rate (the noise beside it draws a value a sample).
   const flutter = smoothNoise(seeded(mixSeed(BREATH_SEED ^ 0xf1, seed * 2 + (kind === "settled" ? 0 : 1))), shape.roughHz * 2, rate);
   const top = lowPass(TOP_HZ, 0.7, rate);
+  yield* large(total);
   const raw = new Float64Array(total);
   let k = -1;
   const count = plan.cycles.length;

@@ -2,6 +2,8 @@ import { DEFAULT_VOLUME } from "@csarkosh/engine/game/ambientAudio";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CARD_IN_FROM, CARD_IN_S, CARD_OUT_S, STOP_S, cardRise, createColdPageAudio } from "../../src/game/coldOpen/coldPageAudio.js";
 import { STRINGS_LENGTH } from "../../src/game/coldOpen/sound/strings.js";
+import { useSliceClock } from "../../src/game/coldOpen/renderSlices.js";
+import { LARGE } from "../../src/game/coldOpen/sound/dsp.js";
 import { CARD_MS } from "../../src/game/coldOpen/titleCard.js";
 import { reaches } from "../car/fakeAudio.js";
 import { SceneContext, sceneHost, type SceneNode } from "./sceneAudio.js";
@@ -65,6 +67,49 @@ describe("the title card's music", () => {
     expect(audio.prepareCard()).toBe(false);
     expect(made[0]!.buffers.length).toBe(1);
     expect(made[0]!.buffers[0]!.sampleRate).toBe(8_000);
+  });
+
+  it("makes a large buffer of the music and fills each ear in calls of their own, after the render's last slice", () => {
+    useSliceClock({ now: () => 0, charge: () => undefined });
+    try {
+      const made: SceneContext[] = [];
+      const n = LARGE + 10;
+      let steps = 0;
+      const audio = createColdPageAudio({
+        muted: () => false,
+        every: () => () => undefined,
+        createCtx: () => {
+          const c = new SceneContext();
+          made.push(c);
+          return c as unknown as AudioContext;
+        },
+        render: (rate) => ({ step: () => ++steps >= 2, result: () => ({ left: new Float32Array(n).fill(0.1), right: new Float32Array(n).fill(0.2), sampleRate: rate }) }),
+      });
+      audio.open();
+      const ctx = made[0]!;
+      expect(audio.prepareCard()).toBe("again");
+      // The render's last slice: nothing made in the same call.
+      expect(audio.prepareCard()).toBe("again");
+      expect(ctx.buffers).toEqual([]);
+      expect(audio.prepareCard()).toBe("again");
+      expect(ctx.buffers.length).toBe(1);
+      expect(ctx.buffers[0]!.channels[0]![0]).toBe(0);
+      expect(audio.prepareCard()).toBe("again");
+      expect(ctx.buffers[0]!.channels[0]![0]).toBeCloseTo(0.1, 6);
+      expect(ctx.buffers[0]!.channels[1]![0]).toBe(0);
+      expect(audio.prepareCard()).toBe(true);
+      expect(ctx.buffers[0]!.channels[1]![0]).toBeCloseTo(0.2, 6);
+      expect(audio.prepareCard()).toBe(false);
+      // Handed the samples (rendered elsewhere): no render of its own, the buffer made and filled the same way.
+      const given = page();
+      given.audio.open();
+      const samples = { left: new Float32Array(n), right: new Float32Array(n), sampleRate: 8_000 };
+      const calls = [given.audio.prepareCard([samples]), given.audio.prepareCard([samples]), given.audio.prepareCard([samples])];
+      expect(calls).toEqual(["again", "again", true]);
+      expect(given.ctx().buffers.length).toBe(1);
+    } finally {
+      useSliceClock(null);
+    }
   });
 
   it("starts at once on the card's first frame at its level, under the page's volume and mute, once", () => {

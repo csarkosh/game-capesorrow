@@ -11,12 +11,12 @@ import { breathWork } from "../../src/game/coldOpen/sound/breath.js";
 import { crackWork } from "../../src/game/coldOpen/sound/crack.js";
 import { crackleWork } from "../../src/game/coldOpen/sound/crackle.js";
 import { creakNearness, creakWork } from "../../src/game/coldOpen/sound/creak.js";
-import { GRAIN, whole, type Stereo, type Work } from "../../src/game/coldOpen/sound/dsp.js";
+import { GRAIN, LARGE, large, whole, type Stereo, type Work } from "../../src/game/coldOpen/sound/dsp.js";
 import { echoIRWork, echoWork } from "../../src/game/coldOpen/sound/echo.js";
 import { gutterWork } from "../../src/game/coldOpen/sound/gutter.js";
 import { roarWork } from "../../src/game/coldOpen/sound/roar.js";
 import { shriekWork } from "../../src/game/coldOpen/sound/shriek.js";
-import { SLICE_MS, SLICE_SAMPLES, slices, useSliceClock } from "../../src/game/coldOpen/renderSlices.js";
+import { SLICE_MS, slices, useSliceClock } from "../../src/game/coldOpen/renderSlices.js";
 import { hitWork, riserWork } from "../../src/game/coldOpen/sound/sting.js";
 import { STEP_VARIANTS, renderStep, stepWork } from "../../src/game/coldOpen/sound/steps.js";
 import { stringsWork } from "../../src/game/coldOpen/sound/strings.js";
@@ -28,7 +28,7 @@ import { SceneContext, sceneHost } from "./sceneAudio.js";
 import { FakeContext } from "../car/fakeAudio.js";
 
 /**
- * The scene's sounds rendered a slice a frame (`sound/slices.ts`): no slice longer than `SLICE_MS` by the page's clock, and the same
+ * The scene's sounds rendered a slice a frame (`renderSlices.ts`): no slice longer than `SLICE_MS` by the page's clock, and the same
  * samples as a whole render, so that rendering never holds a frame and nothing is heard differently for it.
  */
 
@@ -54,7 +54,7 @@ const same = (a: Stereo, b: Stereo): boolean =>
   a.sampleRate === b.sampleRate && a.left.length === b.left.length && a.right.length === b.right.length && a.left.every((x, i) => Object.is(x, b.left[i])) && a.right.every((x, i) => Object.is(x, b.right[i]));
 
 describe("a render in slices", () => {
-  it("stops a slice before the next grain would take it past SLICE_MS, and before SLICE_SAMPLES, and returns what the work made", () => {
+  it("stops a slice before the next grain would take it past SLICE_MS, and returns what the work made", () => {
     function* work(): Work<string> {
       for (let k = 0; k < 1000; k++) yield k % 3 === 0 ? GRAIN : 17;
       return "made";
@@ -72,28 +72,55 @@ describe("a render in slices", () => {
     expect(slow.spent() - before).toBeLessThanOrEqual(SLICE_MS);
     expect(calls).toBeGreaterThan(10);
     expect(s.result()).toBe("made");
-    // A clock that never moves (a fast machine): stopped by the samples.
-    const fast = chargingClock(0);
-    useSliceClock(fast);
-    let samples = 0, most = 0;
-    function* counted(): Work<number> {
-      for (let k = 0; k < 2000; k++) {
-        samples += GRAIN;
-        yield GRAIN;
-      }
+  });
+
+  it("has no cap on samples: on a clock that never moves, the whole is one slice", () => {
+    useSliceClock(chargingClock(0));
+    function* work(): Work<number> {
+      for (let k = 0; k < 4000; k++) yield GRAIN;
       return 1;
     }
-    const f = slices(counted());
-    let fastCalls = 0;
-    for (let was = 0; ; was = samples) {
-      const done = f.step();
-      fastCalls++;
-      most = Math.max(most, samples - was);
-      if (done) break;
-    }
-    expect(most).toBeLessThanOrEqual(SLICE_SAMPLES);
-    expect(fastCalls).toBeGreaterThan(1);
+    const f = slices(work());
     expect(f.step()).toBe(true);
+    expect(f.result()).toBe(1);
+  });
+
+  it("starts a slice of its own for a step that makes or copies a large array, and runs it first in that slice", () => {
+    const clock = chargingClock(SLICE_MS / (40 * GRAIN));
+    useSliceClock(clock);
+    /** How much each large step found spent in its slice when it ran. */
+    const found: number[] = [];
+    let sliceStart = 0;
+    function* work(): Work<string> {
+      for (let k = 0; k < 6; k++) {
+        for (let g = 0; g < 7; g++) yield GRAIN;
+        yield* large(LARGE);
+        found.push(clock.spent() - sliceStart);
+        yield GRAIN;
+      }
+      return "made";
+    }
+    const s = slices(work());
+    let calls = 0;
+    for (;;) {
+      sliceStart = clock.spent();
+      calls++;
+      if (s.step()) break;
+    }
+    expect(found).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(calls).toBe(7);
+    expect(s.result()).toBe("made");
+    // A small array asks for nothing, and whole runs straight through a large one's mark.
+    function* small(): Work<number> {
+      yield GRAIN;
+      yield* large(LARGE - 1);
+      yield* large(LARGE);
+      return 2;
+    }
+    const one = slices(small());
+    expect(one.step()).toBe(false);
+    expect(one.step()).toBe(true);
+    expect(whole(small())).toBe(2);
   });
 
   it("whole runs the same work to its end at once", () => {

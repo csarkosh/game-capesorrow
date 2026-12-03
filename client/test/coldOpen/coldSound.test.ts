@@ -1,6 +1,7 @@
 import { WORLD_OPEN_HZ } from "@csarkosh/engine/game/ambientAudio";
 import { describe, expect, it } from "vitest";
 import { COLD_MIX, creakCutoff, creakDb, dbGain, gutterLevel } from "../../src/game/coldOpen/coldMix.js";
+import { useSliceClock } from "../../src/game/coldOpen/renderSlices.js";
 import { COLD_JOBS, CREAK_RUNGS, OMEN_CREAK_AT, PAN_LAW, coldSound, coldSoundOf, resumeOnGesture, type ColdFeed } from "../../src/game/coldOpen/coldSound.js";
 import { renderBreath } from "../../src/game/coldOpen/sound/breath.js";
 import { RISER_LENGTH } from "../../src/game/coldOpen/sound/sting.js";
@@ -103,14 +104,17 @@ describe("the scene's sound", () => {
 
   it("renders each job once, at the context's rate, and only when asked", () => {
     const { ctx, s, api } = rig(false);
+    let charged = 0;
     expect(ctx.buffers).toEqual([]);
     expect(api.coldReady("stepsWalk")).toBe(false);
-    // A slice a call, the last saying it is done.
+    // A slice a call, the last saying it is done: on a clock that charges for its samples, so that there are several.
+    useSliceClock({ now: () => charged, charge: (samples) => void (charged += samples * 0.001) });
     let did = api.coldPrepare("stepsWalk");
     while (did === "again") {
       expect(ctx.buffers.length).toBeLessThan(16);
       did = api.coldPrepare("stepsWalk");
     }
+    useSliceClock(null);
     expect(did).toBe(true);
     expect(ctx.buffers.length).toBe(16);
     expect(ctx.buffers.every((b) => b.sampleRate === 8_000)).toBe(true);

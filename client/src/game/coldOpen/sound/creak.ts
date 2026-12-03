@@ -20,7 +20,7 @@
  * own, the body the same body moved by at most `BODY_SHIFT` (one animal, a different strain). Each ends on `RING_OUT` seconds of the body
  * dying away and a fade to exact silence.
  */
-import { GRAIN, capHz, clamp, fadeTail, finishWork, highPass, lowNorm, lowPass, mixSeed, onePole, panGains, resonator, ring, seeded, smoothNoise, tick, whole, type Resonator, type Stereo, type Work } from "./dsp.js";
+import { GRAIN, large, capHz, clamp, fadeTail, finishWork, highPass, lowNorm, lowPass, mixSeed, onePole, panGains, resonator, ring, seeded, smoothNoise, tick, whole, type Resonator, type Stereo, type Work } from "./dsp.js";
 
 export const CREAK_VARIANTS = 5;
 export type Creak = { readonly variant: number; readonly nearness: number };
@@ -154,6 +154,7 @@ export function* creakWork(c: Creak, rate: number): Work<Stereo> {
   // The slips' bursts, as sounds in time (noise drawn on a fixed grid of `BURST_GRID_HZ` and joined by straight lines, so a burst is the
   // same at any rate), and the excitation of the body made from them: a resonator rings a sampled input in proportion to the rate, so
   // the input is scaled by `EXCITE` / rate.
+  yield* large(n);
   const burst = new Float64Array(n);
   const slipRand = seeded(mixSeed(CREAK_SEED ^ 0xb125, v));
   let burstDone = 0;
@@ -181,6 +182,7 @@ export function* creakWork(c: Creak, rate: number): Work<Stereo> {
   // The breath rung through the body: a steady input, held to the same loudness at any rate the same way.
   const breathToBody = (BREATH_BODY * 48_000) / rate;
 
+  yield* large(n);
   const left = new Float64Array(n), right = new Float64Array(n);
   let zl = 0, zr = 0, zl2 = 0, zr2 = 0;
   const count = modes.length;

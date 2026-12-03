@@ -500,7 +500,7 @@ describe("the cold-open side", () => {
     const { host, named } = fakeHost(false);
     const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), scripted().scene);
     for (let i = 0; i < 7; i++) side.beforeSync(undefined as never, state(i), 1, 1 / 60);
-    expect(named("prepareMotif").map((c) => c.args[0])).toEqual(["omen", "a0", "a1", "a2", "a3", "a4", "catch"]);
+    expect(named("prepareMotif").map((c) => c.args[0])).toEqual(["a0", "a1", "a2", "a3", "catch", "omen", "a4"]);
   });
 
   it("answers coldstate and coldnext in a development build or under ?cmd=debug, once it has had a frame", () => {
@@ -797,6 +797,7 @@ function soundBus() {
   const page = {
     open: fn("page.open"),
     prepareCard: () => (log.push("page.prepareCard"), true),
+    cardRate: () => 48_000,
     cardAhead: (level: number) => void log.push(`page.cardAhead ${level}`),
     playCard: fn("page.playCard"),
     stopCard: fn("page.stopCard"),

@@ -38,7 +38,7 @@
  * call (`voiceBlocks`, `network`), so that they run as fast as whole.
  */
 import type { MotifScore, ScoredChord } from "./motif.js";
-import { GRAIN, onePole, seeded, whole, type Work } from "./sound/dsp.js";
+import { GRAIN, large, onePole, seeded, whole, type Work } from "./sound/dsp.js";
 
 export type MotifSamples = {
   readonly left: Float32Array<ArrayBuffer>;
@@ -376,15 +376,19 @@ function chordVoices(chord: ScoredChord): Voice[] {
 /** The town's ring: the reverb of the send, written as the wet left and right, a grain at a time (a sample of its network counts as two). */
 function* reverb(sendL: Float64Array, sendR: Float64Array, rate: number): Work<{ wetL: Float64Array; wetR: Float64Array }> {
   const n = sendL.length;
+  yield* large(n);
   const wetL = new Float64Array(n);
   yield GRAIN;
+  yield* large(n);
   const wetR = new Float64Array(n);
   yield GRAIN;
   // What goes in: high-passed (no boom), then delayed.
   const hp = onePole(SEND_HIGHPASS_HZ, rate);
   const pre = Math.round(PRE_DELAY * rate);
+  yield* large(n);
   const inL = new Float64Array(n);
   yield GRAIN;
+  yield* large(n);
   const inR = new Float64Array(n);
   yield GRAIN;
   let lpL = 0, lpR = 0;
@@ -553,6 +557,7 @@ export function renderMotif(score: MotifScore, rate: number, options: { reverb?:
 export function* motifWork(score: MotifScore, rate: number, options: { reverb?: boolean } = {}): Work<MotifSamples> {
   const n = motifLength(score, rate);
   const bus = function* (): Work<Float64Array> {
+    yield* large(n);
     const b = new Float64Array(n);
     yield GRAIN;
     return b;
@@ -569,8 +574,10 @@ export function* motifWork(score: MotifScore, rate: number, options: { reverb?: 
     yield* saturate(buses.sendR, written);
   }
   const wet = withReverb ? yield* reverb(buses.sendL, buses.sendR, rate) : null;
+  yield* large(n);
   const left = new Float32Array(n);
   yield GRAIN;
+  yield* large(n);
   const right = new Float32Array(n);
   yield GRAIN;
   const gain = MASTER * score.level;
