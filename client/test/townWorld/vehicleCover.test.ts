@@ -43,7 +43,7 @@ function made(instances: Instances) {
   let redraws = 0;
   const host = {
     engine: {}, tier: "high", scene: {}, shared: {}, air: () => ({ name: "air" }), wet: {},
-    jobs: { begin: (_owner: object, job: Generator) => [...job], cancel: () => undefined },
+    jobs: { begin: (_owner: object, job: Generator) => [...job], cancel: () => undefined, idle: () => undefined },
     eye: { x: 0, y: 0, z: 0 },
     cover: { add: (mesh: { name: string }) => added.push(mesh.name), remove: (mesh: { name: string }) => removed.push(mesh.name) },
     redrawCover: () => {

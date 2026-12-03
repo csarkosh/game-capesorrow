@@ -79,7 +79,7 @@ function fakeHost(): RenderHost {
     tier: "low",
     chained: true,
     forest: createForest(SEED),
-    jobs: { begin: () => undefined, cancel: () => undefined },
+    jobs: { begin: () => undefined, cancel: () => undefined, idle: () => undefined },
     uploads: { count: () => undefined, made: () => undefined, dropped: () => undefined },
   } as unknown as RenderHost;
 }
