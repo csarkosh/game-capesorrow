@@ -1344,6 +1344,8 @@ or loop and no downloads, join box or update banner, since there is no desktop a
   held. It begins at Play on the opening's layers, the title's frame among them; the title page's own film does not turn.
   The picture is scaled by what the window's shape needs at each angle, so no corner is ever empty. It is a transform
   animation, the compositor's own; the readout does not turn; under reduced motion nothing does.
+- Where the build has a server, the engine's party box stands small and soft in the bottom right corner, restyled by the
+  title page's own stylesheet; Invite is a text button.
 - `credits.ts` merges the repository's `CREDITS.md` (no entry yet) with the engine's `ENGINE_CREDITS`, in the order of the
   ids, then the engine's display pass.
 
