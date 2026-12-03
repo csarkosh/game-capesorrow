@@ -1845,14 +1845,17 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
   the lines. It is arithmetic alone, the same samples every time (a picked string is a loop of seeded noise averaged as it
   goes round; a box, thinned where a voice is; a small room), pinned by a fingerprint (`test/coldOpen/pins/driveMusic.json`).
   What rings past the loop's end is at its start, the notes placed and the box and room taken round the join, so it has no
-  seam. The loop is `BED_DB` (-42.3 dBFS RMS) and is played at `MUSIC_LEVEL` (1) into the bus's master, beside the voice:
+  seam. The loop is `BED_DB` (-42.3 dBFS RMS) and is played at `MUSIC_LEVEL` (1.34) into the bus's master, beside the voice:
   under the page's volume and mute, and not under the world's fade in.
-  - **Made ready** (`driveBed`, the page's one) in 358 slices and one for its buffer, one a frame, each about a millisecond
-    on a laptop: from the cold open's frames once its own render queue is done (`coldSide.ts`'s `spare`, where the session
-    to come is the drive in, `page.ts`), and from the drive in's own frames before the cut, which go on with it, or begin it
+  - **Made ready** (`driveBed`, the page's one) in 358 slices and three for its buffer, one a frame, each about a millisecond
+    on a laptop: from the cold open's frames once its own render queue is done and until its catch begins (`coldSide.ts`'s `spare`,
+    where the session to come is the drive in, `page.ts`), and from the drive in's own frames before the cut, which go on with it, or begin it
     where the cold open's sound never ran or it was hurried through. It is rendered at 48 kHz whatever the context's rate.
     Some 22 MB are held while it renders; the loop is 8 MB. Not whole on the cut, it is let go and the scene has no music:
-    never late. It is also let go by every road that does not lead to the drive in.
+    never late. It is also let go at the title page, as a start under the card fails, as the cold open's session
+    goes with no drive in to come, and as the drive in's scene ends or its session goes. One road keeps it: the address
+    rendered again after the cold open's session has gone and before the drive in's is made starts the detective's, and
+    what is made stays until the title page, or until the next cold open goes on with it or lets it go.
   - **Played**: in over `MUSIC_IN_S` (1.5 s) from the cut. A pause of the scene takes it away within `MUSIC_HOLD_S` (50 ms)
     and it goes on from the same place. After the hand-over it goes on for `MUSIC_AFTER_S` (8 s) and fades over
     `MUSIC_OUT_S` (4 s), on the audio's own clock, through any pause of ordinary play. Every other way out, and a party in

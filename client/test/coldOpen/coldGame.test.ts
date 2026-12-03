@@ -865,6 +865,30 @@ describe("the scene's sound in its session", () => {
     side.dispose();
   });
 
+  it("gives none of them from the catch on: the scare and the sting have their frames to themselves", () => {
+    vi.useFakeTimers();
+    const { ambient, page } = soundBus();
+    const { host } = fakeHost();
+    host.ambient = { ...ambient, coldRoar: () => undefined } as never;
+    const spare = vi.fn(() => true);
+    const catchAt = COLD_RENDERS.length + 3;
+    const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), { ...scripted({ [catchAt]: [{ kind: "catch", why: "turned", x: 5, z: 6 }] }).scene, page, spare });
+    const players = new Map([[1, walker()]]);
+    const frame = (i: number): void => {
+      side.beforeSync(undefined as never, state(i, players), 1, 1 / 60);
+      side.afterSync(undefined as never, state(i, players), 1, walker(), null);
+    };
+    for (let i = 0; i <= catchAt; i++) frame(i);
+    // The frames between the queue's last job and the catch, the catch's own among them: it begins after that frame's slice.
+    expect(spare).toHaveBeenCalledTimes(4);
+    for (let i = 1; i < 300; i++) {
+      frame(catchAt + i);
+      vi.advanceTimersByTime(1000 / 60);
+    }
+    expect(spare).toHaveBeenCalledTimes(4);
+    side.dispose();
+  });
+
   it("feeds the scene's sound each frame from the player's own movement, and whether the scene is played", () => {
     for (const engaged of [true, false]) {
       const { ambient, frames } = soundBus();

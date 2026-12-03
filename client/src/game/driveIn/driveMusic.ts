@@ -3,7 +3,7 @@
  *
  * - **Made ready** (`driveBed`, the page's one): a slice a frame (`step`), in whichever session has the frames: the cold open's, once its own
  *   sounds are all rendered (`../coldOpen/coldSide.ts`), and the drive in's own before the cut (`driveInSide.ts`), which goes on with what the
- *   one before it began or begins it where there was none. The last step makes its buffer, so that the cut has no samples to copy. The cut
+ *   one before it began or begins it where there was none. The last three steps make its buffer and copy an ear each, so that the cut has no samples to copy. The cut
  *   takes it, and nothing keeps it but what plays; not whole by then, it is let go and the scene has no music: it never comes in late.
  * - **Played** (`driveMusic`, worn by the session's bus, `../sound.ts`):
  *
@@ -20,7 +20,7 @@ import type { Stereo } from "../coldOpen/sound/dsp.js";
 import { createGuitar, type GuitarRender } from "./sound/guitar.js";
 
 /** The music's level, of the page's volume (the loop's own is `BED_DB`, `sound/guitar.ts`; the voice's is 1). */
-export const MUSIC_LEVEL = 1;
+export const MUSIC_LEVEL = 1.34;
 /** How long it takes to come in from the cut (s). */
 export const MUSIC_IN_S = 1.5;
 /** How long it goes on after the hand-over, and how long it then takes to go (s). */
@@ -39,32 +39,41 @@ export type DriveBed = {
   drop(): void;
 };
 
-/** A buffer of its own rate, for any context, made with none. */
-function bufferOf(s: Stereo): AudioBuffer {
+/** A buffer of its own rate, for any context, made with none: 8 MB made, then 4 MB copied into each ear, a slice each. */
+function* bufferOf(s: Stereo): Generator<void, AudioBuffer> {
   const buffer = new AudioBuffer({ numberOfChannels: 2, length: s.left.length, sampleRate: s.sampleRate });
+  yield;
   buffer.copyToChannel(s.left, 0);
+  yield;
   buffer.copyToChannel(s.right, 1);
   return buffer;
 }
 
-export function createDriveBed(render: () => GuitarRender = createGuitar, toBuffer: (s: Stereo) => AudioBuffer = bufferOf): DriveBed {
+export function createDriveBed(render: () => GuitarRender = createGuitar): DriveBed {
   let making: GuitarRender | null = null;
-  let whole = false;
+  let copying: Generator<void, AudioBuffer> | null = null;
   let bed: AudioBuffer | null = null;
   let failed = false;
   const drop = (): void => {
-    making = bed = null;
-    whole = failed = false;
+    making = copying = bed = null;
+    failed = false;
   };
   return {
     step() {
       if (bed !== null || failed) return false;
       try {
-        making ??= render();
-        if (!whole) whole = making.step();
-        else {
-          bed = toBuffer(making.result());
-          making = null;
+        if (copying === null) {
+          making ??= render();
+          if (making.step()) {
+            copying = bufferOf(making.result());
+            making = null;
+          }
+        } else {
+          const { value, done } = copying.next();
+          if (done === true) {
+            bed = value;
+            copying = null;
+          }
         }
       } catch (error) {
         console.warn("The drive in's music could not be made.", error);

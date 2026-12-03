@@ -949,6 +949,32 @@ describe("the music", () => {
     }, timeLimit(60_000));
   }
 
+  it("is held by a cut that comes with the tab already hidden, and begins with the voice, the clock, the view and the car when it is shown", async () => {
+    const s = scene(ready());
+    await new Promise((r) => setTimeout(r, 0));
+    s.go(0.5);
+    const sought = vi.spyOn(VIEW_SCRIPT, "seek");
+    s.hide(true);
+    s.begin();
+    // No frame comes while it is hidden.
+    expect([s.said.music, CAR_HELD.on, s.said.spoken, s.said.cuts, VIEW_SCRIPT.active()]).toEqual([["play loop", "hold true"], true, [], 0, true]);
+    s.hide(false);
+    s.frame(60);
+    expect([s.said.music, s.car.x, s.car.z, s.car.speed, sought.mock.calls.at(-1)]).toEqual([["play loop", "hold true"], run.x, run.z, 0, [0]]);
+    s.frame();
+    expect([s.said.music, CAR_HELD.on]).toEqual([["play loop", "hold true", "hold false"], false]);
+    expect(Math.abs(s.car.speed - run.speed)).toBeLessThan(0.05);
+    expect(sought.mock.calls.at(-1)![0]).toBeCloseTo(FRAME, 9);
+    // From the beginning: the first voice at its own time from here, and the car where a cut seen has it.
+    s.go(at(0) - 0.1);
+    expect(s.said.spoken).toEqual([]);
+    s.go(0.1);
+    expect([s.said.spoken, s.said.cuts]).toEqual([[0], 0]);
+    const seen = await begun(0, ready());
+    for (let i = 0; i < 1 + Math.round((at(0) - 0.1) * 60) + 6; i++) seen.frame();
+    expect(Math.abs(seen.car.z - s.car.z)).toBeLessThan(2 * run.speed * TICK_DT + 0.05);
+  }, timeLimit(60_000));
+
   it("is held at the moment the tab is hidden, with no frame to do it in", async () => {
     const s = await begun(at(1) + 1.5, ready());
     s.hide(true);

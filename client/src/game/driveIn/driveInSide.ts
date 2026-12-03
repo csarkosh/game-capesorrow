@@ -30,7 +30,8 @@
  *   between it and the HUD for those (`cover`), so that a caption's fade is never begun again by a null set first.
  * - **Every way out** gives back the HUD, the view, the car and the sound, and stops the voice. What `inner` is, the side then is.
  *
- * Nothing is allocated in a frame.
+ * An ordinary frame from the cut on allocates nothing. Before it the music's slices allocate what they work in, and a pause's two ends stop and make
+ * the music's nodes.
  */
 import { TICK_DT } from "@csarkosh/engine/sim/constants";
 import type { WALK_SIDE, WalkSessionHost } from "../../game.js";
@@ -271,6 +272,8 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     sound.on(me);
     const loop = bed.take();
     if (loop !== null) music = host.ambient.driveMusic(loop);
+    // A tab hidden already has no frame to pause in, and its event has been: all of it waits at its start.
+    if (hidden()) run(false);
   };
 
   const handOver = (): void => {

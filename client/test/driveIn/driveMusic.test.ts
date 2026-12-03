@@ -10,22 +10,44 @@ const LOOP_S = 20;
 const buffer = { duration: LOOP_S } as AudioBuffer;
 
 describe("the loop made ready", () => {
-  const tiny: Stereo = { left: new Float32Array(4), right: new Float32Array(4), sampleRate: 48_000 };
+  const tiny: Stereo = { left: new Float32Array(4).fill(0.25), right: new Float32Array(4).fill(0.5), sampleRate: 48_000 };
+  /** The buffer the browser would have made, and what was done to it. */
+  let made: object | null = null;
+  afterEach(() => void vi.unstubAllGlobals());
   function bed(slices = 3, fails: "render" | "buffer" | null = null) {
     const log: string[] = [];
     let at = 0;
-    const made = createDriveBed(
-      () => (log.push("begun"), (at = 0), { step: () => { if (fails === "render") throw new Error("no samples"); return (log.push("slice"), ++at >= slices); }, result: () => tiny }),
-      () => { if (fails === "buffer") throw new Error("no buffers"); log.push("buffer"); return buffer; },
-    );
-    return { made, log };
+    vi.stubGlobal("AudioBuffer", function (o: { numberOfChannels: number; length: number; sampleRate: number }) {
+      if (fails === "buffer") throw new Error("no buffers");
+      log.push(`buffer ${o.numberOfChannels} ${o.length} ${o.sampleRate}`);
+      return (made = { copyToChannel: (data: Float32Array, ear: number) => void log.push(`ear ${ear} ${data[0]}`) });
+    });
+    const loop = createDriveBed(() => (log.push("begun"), (at = 0), { step: () => { if (fails === "render") throw new Error("no samples"); return (log.push("slice"), ++at >= slices); }, result: () => tiny }));
+    return { made: loop, log };
   }
 
-  it("is one slice a step, its buffer a step of its own, and then no more work", () => {
-    const { made, log } = bed();
-    expect([made.step(), made.step(), made.step(), made.step(), made.step()]).toEqual([true, true, true, true, false]);
-    expect(log).toEqual(["begun", "slice", "slice", "slice", "buffer"]);
-    expect(made.take()).toBe(buffer);
+  it("is one slice a step, then its buffer and each ear of it a step of their own, and then no more work", () => {
+    const { made: loop, log } = bed();
+    const steps: string[][] = [];
+    const worked: boolean[] = [];
+    for (let i = 0; i < 7; i++) {
+      const before = log.length;
+      worked.push(loop.step());
+      steps.push(log.slice(before));
+    }
+    expect(worked).toEqual([true, true, true, true, true, true, false]);
+    expect(steps).toEqual([["begun", "slice"], ["slice"], ["slice"], ["buffer 2 4 48000"], ["ear 0 0.25"], ["ear 1 0.5"], []]);
+    const taken = loop.take();
+    expect(taken).not.toBeNull();
+    expect(taken).toBe(made);
+  });
+
+  it("is nothing while an ear of it is still to come", () => {
+    for (const steps of [4, 5]) {
+      const { made: loop } = bed();
+      for (let i = 0; i < steps; i++) loop.step();
+      expect(loop.take()).toBeNull();
+    }
   });
 
   it("is nothing until it is whole, and what was begun is then forgotten: never late", () => {
@@ -38,13 +60,15 @@ describe("the loop made ready", () => {
   });
 
   it("is taken once, and kept by nothing after; a drop forgets it, whole or begun", () => {
-    const { made } = bed();
-    while (made.step());
-    expect(made.take()).toBe(buffer);
-    expect(made.take()).toBeNull();
-    while (made.step());
-    made.drop();
-    expect(made.take()).toBeNull();
+    const { made: loop } = bed();
+    while (loop.step());
+    const taken = loop.take();
+    expect(taken).not.toBeNull();
+    expect(taken).toBe(made);
+    expect(loop.take()).toBeNull();
+    while (loop.step());
+    loop.drop();
+    expect(loop.take()).toBeNull();
   });
 
   it("is none, with a word and no second try, where it cannot be made", () => {
@@ -93,7 +117,7 @@ describe("the guitar on the session's bus", () => {
   }
 
   it("has its own numbers", () => {
-    expect([MUSIC_LEVEL, MUSIC_IN_S, MUSIC_AFTER_S, MUSIC_OUT_S, MUSIC_STOP_S]).toEqual([1, 1.5, 8, 4, 0.3]);
+    expect([MUSIC_LEVEL, MUSIC_IN_S, MUSIC_AFTER_S, MUSIC_OUT_S, MUSIC_STOP_S]).toEqual([1.34, 1.5, 8, 4, 0.3]);
     expect(MUSIC_HOLD_S).toBeLessThanOrEqual(0.1);
     expect(MUSIC_HOLD_S).toBeGreaterThan(0.01);
   });
@@ -114,6 +138,7 @@ describe("the guitar on the session's bus", () => {
   it("comes in over a second and a half from the cut, and is one level from there on", () => {
     const p = playing();
     expect([100, 100.75, 101.5, 110, 130, 160].map((t) => Math.round(1000 * p.levelOf(p.last, t)) / 1000)).toEqual([0, 0.5 * MUSIC_LEVEL, MUSIC_LEVEL, MUSIC_LEVEL, MUSIC_LEVEL, MUSIC_LEVEL]);
+    expect(p.levelOf(p.last, 130)).toBe(MUSIC_LEVEL);
     expect(p.last.gain.calls.every((c) => c.kind !== "target")).toBe(true);
   });
 
@@ -121,7 +146,7 @@ describe("the guitar on the session's bus", () => {
     const p = playing();
     p.ctx.now = 137;
     p.music.end(MUSIC_AFTER_S, MUSIC_OUT_S);
-    expect([137, 141, 145, 147, 149].map((t) => p.levelOf(p.last, t))).toEqual([1, 1, 1, 0.5, 0]);
+    expect([137, 141, 145, 147, 149].map((t) => p.levelOf(p.last, t))).toEqual([1, 1, 1, 0.5, 0].map((share) => share * MUSIC_LEVEL));
     expect(p.sources()[0]!.stoppedAt).toBe(149);
     expect(p.music.live()).toBe(true);
     p.ctx.now = 149;
@@ -131,7 +156,8 @@ describe("the guitar on the session's bus", () => {
   });
 
   it("by any other way out is gone over 0.3 s from where it is: in full, coming in, or going already", () => {
-    for (const [at, from] of [[120, 1], [100.75, 0.5], [147, 0.5]] as const) {
+    for (const [at, share] of [[120, 1], [100.75, 0.5], [147, 0.5]] as const) {
+      const from = share * MUSIC_LEVEL;
       const p = playing();
       if (at > 137) {
         p.ctx.now = 137;
@@ -173,9 +199,9 @@ describe("the guitar on the session's bus", () => {
     expect([second.startedAt, second.loop]).toEqual([200, true]);
     expect(second.startOffset).toBeCloseTo(0.9, 9);
     expect(p.levelOf(g, 200)).toBe(0);
-    expect(p.levelOf(g, 200.3)).toBeCloseTo(0.8, 9);
-    expect(p.levelOf(g, 200.6)).toBeCloseTo(1, 9);
-    expect(p.levelOf(g, 230)).toBe(1);
+    expect(p.levelOf(g, 200.3)).toBeCloseTo(0.8 * MUSIC_LEVEL, 9);
+    expect(p.levelOf(g, 200.6)).toBeCloseTo(MUSIC_LEVEL, 9);
+    expect(p.levelOf(g, 230)).toBe(MUSIC_LEVEL);
     // Held again after a whole round and a quarter second more.
     p.ctx.now = 200 + LOOP_S + 0.25;
     p.music.hold(true);
@@ -183,7 +209,20 @@ describe("the guitar on the session's bus", () => {
     p.tell();
     p.music.hold(false);
     expect(p.sources()[2]!.startOffset).toBeCloseTo(1.15, 9);
-    expect(p.levelOf(p.gainOf(p.sources()[2]!), 300 + MUSIC_HOLD_S)).toBeCloseTo(1, 9);
+    expect(p.levelOf(p.gainOf(p.sources()[2]!), 300 + MUSIC_HOLD_S)).toBeCloseTo(MUSIC_LEVEL, 9);
+  });
+
+  it("held in the call that starts it, before any of it is heard, comes in from its own start when it is let go", () => {
+    const p = playing();
+    p.music.hold(true);
+    for (const t of [100, 100.02, 101, 110]) expect(p.levelOf(p.last, t)).toBe(0);
+    expect(p.sources()[0]!.stoppedAt).toBeCloseTo(100 + MUSIC_HOLD_S, 9);
+    p.ctx.now = 160;
+    p.tell();
+    p.music.hold(false);
+    const second = p.sources()[1]!, g = p.gainOf(second);
+    expect([second.startedAt, second.startOffset]).toEqual([160, 0]);
+    expect([160, 160.75, 161.5].map((t) => Math.round(1e9 * p.levelOf(g, t)) / 1e9)).toEqual([0, 0.5 * MUSIC_LEVEL, MUSIC_LEVEL]);
   });
 
   it("ended while it is held is gone at once, and comes back by nothing", () => {
