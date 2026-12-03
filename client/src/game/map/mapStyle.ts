@@ -31,7 +31,7 @@ const DRIVE_DAY: Palette = {
   major: "#fbdc83", majorCasing: "#e6b54a", text: "#5f6368",
 };
 const FOOT_NIGHT: Palette = {
-  water: "#17263c", land: "#242f3e", made: "#2a3546", green: "#22392f", block: "#293648", deck: "#3a4252",
+  water: "#0f1c30", land: "#273341", made: "#2a3546", green: "#22392f", block: "#293648", deck: "#3a4252",
   building: "#2c3848", buildingEdge: "#38465c", landmark: "#34404f", landmarkEdge: "#46546a", enterable: "#5b4a2a", enterableEdge: "#c8903a",
   street: "#3a4658", streetCasing: "#1b2432", major: "#3a4658", majorCasing: "#1b2432", wharf: "#41485a", wharfCasing: "#1b2432", track: "#333d4d", trackCasing: "#1b2432",
   rail: "#5c677a", stair: "#566176", text: "#9aa6b8", halo: "#242f3e",

@@ -201,9 +201,14 @@ const MEAN_TIES = 0.86;
  * The bed over a run of frames: a crowned section with sloping shoulders, one grid. At the near level (`lod` 0) its vertices are pushed by
  * noise and its toe wanders more; at the others it is the same outline and the same tone with the lumps left out. `skirt` is how deep the
  * skirt goes under the toe (0 for none). Wound to face out, with a back, so no side shows empty.
+ *
+ * The texture's coordinate along the bed is the world's z (as the main line, which runs north and south, is laid) unless `along` is given: then it is the distance
+ * along the frames (metres) from `along` at the first, so that a track in any direction has its texture at one scale along it and across it.
  */
-export function bedGrid(b: MeshBuilder, frames: readonly Frame[], look: Look, lod: 0 | 1 | 2, skirt: number): void {
+export function bedGrid(b: MeshBuilder, frames: readonly Frame[], look: Look, lod: 0 | 1 | 2, skirt: number, along?: number): void {
   if (frames.length < 2) return;
+  const reach: number[] = [along ?? 0];
+  if (along !== undefined) for (let i = 1; i < frames.length; i++) reach.push((reach[i - 1] as number) + Math.hypot((frames[i] as Frame).x - (frames[i - 1] as Frame).x, (frames[i] as Frame).z - (frames[i - 1] as Frame).z));
   const cols = columns(lod, skirt > 0);
   const near = lod === 0;
   const rows: Vec3[][] = [];
@@ -269,7 +274,7 @@ export function bedGrid(b: MeshBuilder, frames: readonly Frame[], look: Look, lo
       uv: (i, j) => {
         const f = frames[i] as Frame;
         const off = (offs[i] as number[])[j] as number;
-        return [off + 3.7, f.z * 0.999 + f.x * 0.04];
+        return [off + 3.7, along === undefined ? f.z * 0.999 + f.x * 0.04 : (reach[i] as number)];
       },
       wear: (i, j) => {
         const off = (offs[i] as number[])[j] as number;
@@ -517,6 +522,42 @@ export function tieAt(b: MeshBuilder, look: Look, f: Frame, full: boolean): void
   } else slab(b, cx, cz, ux, uz, -L, L, hw, y0, topAt(-L), topAt(L), tint, key, full);
   if (full) for (const a of [-PLATE_AT, PLATE_AT]) plate(b, cx, cz, ux, uz, a, topAt(a), f.g, key + (a < 0 ? 0 : 7), true);
 }
+
+/**
+ * A tie as one flat quad on the bed's top, for a track that is not looked at close (`tieAt` is the real one): the same individual (the same hash of its place: one in forty gone, new or
+ * creosoted or bleached) at the height of the plain bed's crowned top at the tie's ends and a little over, so that it reads as a dark bar across the track from a walker's eye and
+ * lies clear of the bed's grid (which is straight between its columns, so under the parabola of the crown by a few millimetres). Four vertices a tie, and none for one that is gone.
+ * `f.g` is the bench's height.
+ */
+export function tieBar(b: MeshBuilder, look: Look, f: Frame): void {
+  const h = (salt: number): number => hashAt(f.x, f.z, 200 + salt);
+  if (h(0) < 0.025) return;
+  const st = stretchAt(look, f.x, f.z);
+  const fresh = newRunAt(look, f.x, f.z) && h(1) < 0.88;
+  const isNew = fresh || h(2) < 0.02;
+  const pick = h(3) + (look.spur ? 0.12 : 0) * st.age;
+  const sun = h(4);
+  const tint: Rgb = isNew ? scaled(NEW_PALE, 0.95 + 0.1 * sun) : pick < 0.5 ? scaled(CREOSOTE, 0.8 + 0.4 * sun) : pick < 0.82 ? scaled(WEATHERED, 0.8 + 0.3 * sun) : scaled(BLEACHED, 0.8 + 0.3 * sun);
+  const skew = (h(5) - 0.5) * 0.07;
+  const ux = f.nx * Math.cos(skew) - f.nz * Math.sin(skew);
+  const uz = f.nz * Math.cos(skew) + f.nx * Math.sin(skew);
+  const vx = uz;
+  const vz = -ux;
+  const L = TIE_HALF_LENGTH + (h(8) - 0.5) * 0.1;
+  const hw = TIE_HALF_WIDTH + (h(9) - 0.5) * 0.012;
+  // The bed's top at the tie's ends (a = L off the middle) and its crown over them, and the bar's lift over that.
+  const y = f.g + BALLAST_TOP + CROWN * (1 - (L * L) / (EDGE * EDGE)) + TIE_BAR_LIFT;
+  const at = (a: number, w: number): Vec3 => [f.x + ux * a + vx * w, y, f.z + uz * a + vz * w];
+  const p0 = at(-L, -hw);
+  const p1 = at(L, -hw);
+  const p2 = at(L, hw);
+  const p3 = at(-L, hw);
+  const spec: SurfaceSpec = { layer: "planks_weathered", tint, wear: 0.12, wearKind: "grime" };
+  withMat("wood", () => b.poly([p0, p1, p2, p3], [0, 1, 0], tieFlat(tint), alongSurface(spec, p0, p1, p3, h(11) * 1.37)));
+}
+
+/** How far over the plain bed's crowned top (at a tie's ends) a flat tie bar lies, metres: clear of the crown's 1.2 cm over its edges and of the grid's chord. */
+export const TIE_BAR_LIFT = 0.02;
 
 // ---------------------------------------------------------------------------------------------------------------------------- rails
 

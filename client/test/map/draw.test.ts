@@ -173,7 +173,8 @@ describe("drawing the map", () => {
     expect(paletteFor(1, 0).major).toBe("#fbdc83");
     expect(paletteFor(0, 0).major).toBe("#ffffff");
     expect(night.street).toBe("#3a4658");
-    expect(night.water).toBe("#17263c");
+    // (Darker than it was, "#17263c", in G8: the estuary's harbour is a broad sheet of water, and by night it hardly stood out from the land.)
+    expect(night.water).toBe("#0f1c30");
     expect(night.text).toBe("#9aa6b8");
     expect(night.building).toBe("#2c3848");
     expect(paletteFor(0, 0.5).land).toMatch(/^rgb\(/);

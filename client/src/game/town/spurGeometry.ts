@@ -17,7 +17,7 @@ import { crossingOn, railPair, trestleOver } from "./railGeometry.js";
 import { SPUR_PAVING_LIFT } from "../../sim/town/spurBed.js";
 import { crossingsFor } from "../../sim/town/railCrossings.js";
 import { roadCenterX } from "@csarkosh/engine/sim/olympic";
-import { dipAt, JOINT, bedGrid, jointBars, spill, tieAt, weedsAt, type Look } from "./trackLook.js";
+import { dipAt, JOINT, bedGrid, jointBars, spill, tieAt, tieBar, weedsAt, type Look } from "./trackLook.js";
 import { MeshBuilder, scaled, type Rgb } from "./meshBuilder.js";
 import { withMat } from "./materials.js";
 import { RAIL, TIMBER_WEATHERED } from "./palette.js";
@@ -39,6 +39,8 @@ export const SPUR_SKIRT = 1.6;
 export const FULL_REACH = 22;
 export const FULL_START = 36;
 export const SPUR_FULL_BUDGET = 40000;
+/** The plain stretches of the full tier carry their ties as flat bars (`tieBar`, four vertices each): at most this many of them in all, so that they add no more than 11,600 vertices; where the plain track is longer the bars are farther apart than a real tie's pitch. */
+export const MAX_TIE_BARS = 2900;
 
 /** The cut of the spur's bed grid at the full tier, metres. */
 const BED_STEP_SPUR = 1.6;
@@ -196,6 +198,12 @@ export function spurGeometry(g: TownGround, solid: Sink, detail: Detail, flat?: 
 
   const look: Look = { seed: g.seed, spur: true };
   const low = detail === "low";
+  // How far along the track each frame is (the bed's texture runs along it by this), and the pitch of the plain stretches' tie bars.
+  const alongOf = new Map<Frame, number>();
+  frames.forEach((f, i) => alongOf.set(f, at[i] as number));
+  let plainLength = 0;
+  if (!low) for (const rr of land) if (!rr.near && !rr.road) plainLength += runLength(rr.frames);
+  const barPitch = Math.max(TIE_PITCH, plainLength / MAX_TIE_BARS);
   for (const rr of land) {
     const r = rr.frames;
     // (The plain rails and the bed alone where the track is not looked at close; the whole of it at the low tier.)
@@ -208,7 +216,16 @@ export function spurGeometry(g: TownGround, solid: Sink, detail: Detail, flat?: 
       // (None under a way that crosses: its paving and the crossing's panel are there, and the rails run over them.)
       if (!rr.road) {
         const dense = resample(part, plain ? STEP : BED_STEP_SPUR);
-        bedGrid(b, dense, look, plain ? 1 : 0, SPUR_SKIRT);
+        bedGrid(b, dense, look, plain ? 1 : 0, SPUR_SKIRT, alongOf.get(part[0] as Frame));
+        // The ties of a plain stretch, as flat bars on the bed (the real ones are within reach of a crossing and of the main line).
+        if (!low && !rr.near) {
+          const n = Math.floor(runLength(part) / barPitch);
+          for (let j = 0; j < n; j++) {
+            const f = frameAlong(part, (j + 0.5) * barPitch);
+            if (Math.abs(f.x - roadCenterX(g.seed, f.z)) <= HIGHWAY_WINDOW) continue;
+            tieBar(b, look, f);
+          }
+        }
       }
       // The rails: jointed every `JOINT` m, a few millimetres low at some joints, with fish plates at the full tier.
       const railFrames = part;
