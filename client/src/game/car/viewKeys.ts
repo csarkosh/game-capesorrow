@@ -45,7 +45,7 @@ export type ViewScript = {
   step(dt: number): void;
   /** Puts the clock at `t` seconds (absolute), earlier ones too: the frame's own `step` is then not added. For a scene whose voice's clock steps back. */
   seek(t: number): void;
-  /** Whether a seek landed in another entry of the script since this was last asked (true once): the shot then begins again, settled. */
+  /** Whether a seek landed in an earlier entry of the script since this was last asked (true once): the shot then begins again, settled. */
   takeRewind(): boolean;
   /** Holds the clock (on) or lets it run. */
   pause(on: boolean): void;
@@ -85,6 +85,8 @@ export const VIEW_SCRIPT: ViewScript = {
     scriptHeld = false;
     scriptSeeked = false;
     scriptRewound = false;
+    // The gauges are away for as long as a script is set, whatever shot it shows, and back when it is cleared.
+    VIEW_SEEN.cine = script !== null;
     scriptSettle = script !== null && Number.isFinite(settledAt) && settledAt > 0 ? settledAt : 0;
   },
   step(dt) {
@@ -97,7 +99,8 @@ export const VIEW_SCRIPT: ViewScript = {
     const was = entryAt(scriptTime);
     scriptTime = t > 0 ? t : 0;
     scriptSeeked = true;
-    if (entryAt(scriptTime) !== was) scriptRewound = true;
+    // Only a way back shows a shot again: a forward cut is the script's own, and the shot it eases out of is left as it is.
+    if (entryAt(scriptTime) < was) scriptRewound = true;
   },
   takeRewind() {
     const r = scriptRewound;

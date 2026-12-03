@@ -336,8 +336,9 @@ describe("a script that follows another clock", () => {
   });
 
   /** The shown pictures over `frames` frames of a car at speed, the script's clock moved by `move` each frame. */
-  function pictures(frames: number, move: (i: number) => void, each?: (i: number, out: CameraPose, car: CarPose) => void): CameraPose[] {
+  function pictures(frames: number, move: (i: number) => void, each?: (i: number, out: CameraPose, car: CarPose) => void, cuts = 0): CameraPose[] {
     const cine = newCine();
+    cine.cuts = cuts;
     cine.assume = SPEED;
     const chase = newChase();
     const look = { yaw: 0, pitch: 0.14 };
@@ -365,15 +366,53 @@ describe("a script that follows another clock", () => {
   }
 
   it("shows the same pictures seeking the step's time every frame as stepping", () => {
-    const frames = 60 * 22;
-    const stepped = pictures(frames, () => VIEW_SCRIPT.step(DT_SEEK));
-    let clock = 0;
-    const sought = pictures(frames, () => {
-      clock += DT_SEEK;
-      VIEW_SCRIPT.seek(clock);
-      VIEW_SCRIPT.step(DT_SEEK); // the frame's own step, which a seek replaces
-    });
-    expect(sought).toEqual(stepped);
+    // Whatever the count of cuts so far, which draws each shot's side: the pictures are the same.
+    for (const cuts of [0, 1, 2, 3]) {
+      const frames = 60 * 22;
+      const stepped = pictures(frames, () => VIEW_SCRIPT.step(DT_SEEK), undefined, cuts);
+      let clock = 0;
+      const sought = pictures(frames, () => {
+        clock += DT_SEEK;
+        VIEW_SCRIPT.seek(clock);
+        VIEW_SCRIPT.step(DT_SEEK); // the frame's own step, which a seek replaces
+      }, undefined, cuts);
+      expect(sought, `cuts ${cuts}`).toEqual(stepped);
+    }
+  });
+
+  it("jumps nowhere but at the script's own cuts, seeking every frame through the whole script", () => {
+    for (const cuts of [0, 1, 2, 3]) {
+      let clock = 0;
+      let last: CameraPose | null = null;
+      let lastShot: unknown = null;
+      const cutFrames: number[] = [];
+      let worst = 0;
+      pictures(60 * 24, () => {
+        clock += DT_SEEK;
+        VIEW_SCRIPT.seek(clock);
+      }, (i, out) => {
+        const r = VIEW_SCRIPT.read()!;
+        // A cut is a change to another shot that is not the ordinary view coming in.
+        const cut = r.shot !== "chase" && r.shot !== lastShot && lastShot !== null;
+        if (cut) cutFrames.push(i);
+        if (last !== null && !cut) worst = Math.max(worst, Math.hypot(out.x - last.x, out.y - last.y, out.z - last.z) - SPEED * DT_SEEK);
+        last = { ...out };
+        lastShot = r.shot === "chase" ? lastShot : r.shot;
+      }, cuts);
+      expect(cutFrames.length, `cuts ${cuts}`).toBe(3);
+      expect(worst, `cuts ${cuts}`).toBeLessThan(0.6);
+    }
+  });
+
+  it("reports a rewind only when the entry goes down, never at a forward cut", () => {
+    VIEW_SCRIPT.set(SCRIPT, SPEED);
+    VIEW_SCRIPT.seek(1.9);
+    VIEW_SCRIPT.seek(2.0);
+    expect(VIEW_SCRIPT.takeRewind()).toBe(false);
+    VIEW_SCRIPT.seek(20.5);
+    expect(VIEW_SCRIPT.takeRewind()).toBe(false);
+    VIEW_SCRIPT.seek(9);
+    expect(VIEW_SCRIPT.takeRewind()).toBe(true);
   });
 
   it("does not jump when sought back 3 s within a shot", () => {

@@ -51,7 +51,7 @@ import { townSolids } from "../../sim/town/solid.js";
 import { propSolids } from "../../sim/town/propSolid.js";
 import { BOX_MARGIN, PROP_THIN_HALF, PROP_TOP, boxBlocks, carBlocks, newChase, seatStep, seatTarget, settleChase, stepChase, underGround } from "../car/chaseCamera.js";
 import { NO_SHOT, newCine, stepCine, stepScripted } from "../car/cineCamera.js";
-import { VIEW_SCRIPT, VIEW_SEEN, createViewKeys, type KeyTarget } from "../car/viewKeys.js";
+import { VIEW_SCRIPT, createViewKeys, type KeyTarget } from "../car/viewKeys.js";
 import { peopleFor, personWorld } from "./people.js";
 import { openDowntownUnits, outdoorPeopleFor, outdoorWorld } from "./outdoorPeople.js";
 import { createPeopleShade } from "./peopleShade.js";
@@ -940,8 +940,6 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       } else if (ride.phase !== SEATED) {
         viewKeys.cineOff();
       }
-      // The driver's gauges are put away while a scripted shot is on, as while the V key's is, and are back with the ordinary view.
-      if (read !== null) VIEW_SEEN.cine = cineOn && read.shot !== "chase";
       chaseSeen.shot = cineOn ? cine.shot : NO_SHOT;
       chaseShot.centre.x = drawn.x;
       chaseShot.centre.z = drawn.z;
@@ -1098,6 +1096,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       chase.started = false;
       shownSeat = 0;
       viewKeys.dispose();
+      // The script is the page's, not this renderer's: a scene that ended by another road must not leave the keys dead.
+      VIEW_SCRIPT.set(null);
       cineOn = false;
       react.minds.clear();
       dazzle.people.clear();

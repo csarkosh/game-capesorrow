@@ -9,7 +9,7 @@ import { MoveButton } from "@csarkosh/engine/sim/core";
 import { DRIVE_HELD } from "../../src/game/car/driveButtons.js";
 import { HORN_HELD } from "../../src/game/car/hornKey.js";
 import { earshot, HEARD_WITHIN } from "../../src/game/car/carSound.js";
-import { VIEW_SEEN } from "../../src/game/car/viewKeys.js";
+import { VIEW_SCRIPT, VIEW_SEEN } from "../../src/game/car/viewKeys.js";
 import { carVoice } from "../../src/game/car/carSound.js";
 import { voiceShown } from "../../src/game/car/side.js";
 import type { WalkState, Walker } from "../../src/sim.js";
@@ -278,6 +278,17 @@ describe("the car's half of a session", () => {
     frame(walker(10, 20, seated(0)));
     expect(said.away.at(-1)).toBe(true);
     VIEW_SEEN.cine = false;
+    frame(walker(10, 20, seated(0)));
+    expect(said.away.at(-1)).toBe(false);
+    // A scene's script keeps them away whatever shot it shows, the ordinary view behind the car included, until it is cleared.
+    VIEW_SCRIPT.set([{ at: 0, shot: 4 }, { at: 5, shot: "chase" }], 22);
+    frame(walker(10, 20, seated(0)));
+    expect(said.away.at(-1)).toBe(true);
+    VIEW_SCRIPT.step(30);
+    expect(VIEW_SCRIPT.read()?.shot).toBe("chase");
+    frame(walker(10, 20, seated(0)));
+    expect(said.away.at(-1)).toBe(true);
+    VIEW_SCRIPT.set(null);
     frame(walker(10, 20, seated(0)));
     expect(said.away.at(-1)).toBe(false);
     frame(walker(10, 20, seated(2)));
