@@ -1,0 +1,345 @@
+/**
+ * The drive in's half of a session: the detective's ordinary side (`inner`, the car's and the day's clock's) with the scene round it. It is the
+ * host's own session's alone, made where the world has a run; a joined session, or a world with none, is `inner`'s.
+ *
+ * - **Before the cut** the car waits at the run's start, whatever is pressed. The lines are fetched and decoded as the side is made (on an
+ *   offline context: the session's own bus is locked, and a locked bus decodes nothing), and the session's sound is held silent
+ *   (`../playSound.ts`), the scene's hold beside the title card's, so that the card going does not open it.
+ * - **The cut** (`hooks.onCut`'s `begin`): the sound is on, the self-drive rides, the view is scripted, the voice's clock runs. A cut that
+ *   never comes is made by the side itself once the player has had the controls for `SELF_BEGIN_S` with no card up.
+ * - **One clock** (`cues.ts`) rules it: stepped once a frame in `beforeTicks`, by real seconds, as the voice is. The view is sought to it before
+ *   the renderer draws, and the script set again where a renderer's going cleared it (a tier changed mid-scene).
+ * - **A pause** is every way the controls are not the player's (a lost lock, a menu, the command bar, a cover over a renderer's rebuild, a
+ *   hidden tab, a gap of over `GAP_S` with no frame). The engine's world goes on through one, so the scene holds its own car: `run` is the
+ *   one switch, and the clock, the view and the car (`holdCar`, `CAR_HELD`) stand and go on by it together. A sentence cut is heard again.
+ * - **The hand-over**, at `seconds` on that clock: the wheel, the view and the HUD are the player's, with a hint for `DRIVE_HINT_MS` or until
+ *   the first driving input. The car keeps itself going a little (`selfDrive.ts`); a pause is an ordinary one from here.
+ * - **A party**, or a second player in the world, ends it at once, with the hint. The car is let go only to a player at the controls: until
+ *   then it stays held, and where a second player is in the world it is brought to rest where it stands.
+ * - **The HUD.** The detective's side sets its own captions, gauges, hints and door's line each frame: until the hand-over the scene stands
+ *   between it and the HUD for those (`cover`), so that a caption's fade is never begun again by a null set first.
+ * - **Every way out** gives back the HUD, the view, the car and the sound, and stops the voice. What `inner` is, the side then is.
+ *
+ * Nothing is allocated in a frame.
+ */
+import { TICK_DT } from "@csarkosh/engine/sim/constants";
+import type { WALK_SIDE, WalkSessionHost } from "../../game.js";
+import { driveRun } from "../../sim/car/driveRun.js";
+import { SEATED, type Car } from "../../sim/car/types.js";
+import type { WalkWorld, Walker } from "../../sim.js";
+import { CAR_HELD } from "../car/carHeld.js";
+import type { ViewScript } from "../car/viewKeys.js";
+import { playSound, type PlaySound } from "../playSound.js";
+import { DRIVE_HINT, DRIVE_HINT_TOUCH } from "../words.js";
+import { createCues } from "./cues.js";
+import { driveShots } from "./driveShots.js";
+import { endStart, holdCar, restCar } from "./driveWorld.js";
+import { DRIVE_LINES, lineUrl, loadLines, type Line } from "./lines.js";
+import { CARRY_S, createSelfDrive } from "./selfDrive.js";
+
+/** How long the controls' hint stands, ms. */
+export const DRIVE_HINT_MS = 5000;
+/** How long a player has the controls, with no card up and no cut, before the scene begins by itself, seconds. */
+export const SELF_BEGIN_S = 10;
+/** A gap between two frames longer than this is a pause that nobody saw: the voice was not the clock's any more, seconds. */
+export const GAP_S = 1;
+/** How loud the voice is, of the page's volume. */
+const VOICE_LEVEL = 1;
+/** The ticks for a held car to be drawn as it stands, before its speed is taken from it and after: its stop is then no jolt to what follows it. */
+const SETTLE_TICKS = 3;
+
+/** What the scene is told by the page. */
+export type DriveInHooks = {
+  /** Called once, as the side is made: the page calls `begin` on the cut from the title card's black. */
+  onCut(begin: () => void): void;
+  /** Whether the player prefers reduced motion: the ordinary view is kept throughout. */
+  reducedMotion(): boolean;
+  /** Whether the page is in a party. */
+  party(): boolean;
+};
+
+/** What the side reads of the page it is on: whether it is hidden, and when that changes. */
+export type ScenePage = Pick<Document, "hidden" | "addEventListener" | "removeEventListener">;
+
+export type DriveInDeps = {
+  /** The lines' voices, a null for one that did not load; never a throw. */
+  load(lines: readonly Line[], signal: AbortSignal): Promise<readonly (AudioBuffer | null)[]>;
+  /** The time, seconds. */
+  now(): number;
+  page: ScenePage | null;
+  /** The session's sound, to hold and to open. */
+  sound: Pick<PlaySound, "hold" | "free" | "on" | "holding" | "running">;
+};
+
+type Side = typeof WALK_SIDE;
+type HostSessionOf = Parameters<Side["hostStarted"]>[0];
+
+/** The lines fetched and decoded on a context that needs no person's action. */
+function fetchLines(lines: readonly Line[], signal: AbortSignal): Promise<readonly (AudioBuffer | null)[]> {
+  let ctx: OfflineAudioContext | null = null;
+  return loadLines(
+    lines,
+    async (file) => {
+      const url = lineUrl(file);
+      if (url === null) throw new Error(`${file} is not in the build`);
+      const got = await fetch(url, { signal });
+      if (!got.ok) throw new Error(`${file}: ${got.status}`);
+      return got.arrayBuffer();
+    },
+    (bytes) => (ctx ??= new OfflineAudioContext(1, 1, 48_000)).decodeAudioData(bytes),
+  );
+}
+
+/** `waiting` for the cut; `riding` to the hand-over; `handed`, the wheel given; `leaving`, ended for a party with the car or the hint still owed; `done`. */
+type Stage = "waiting" | "riding" | "handed" | "leaving" | "done";
+
+export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: DriveInHooks, view: ViewScript, seconds: number, own: Partial<DriveInDeps> = {}): Side {
+  const way = driveRun(host.seed, seconds);
+  if (way === null) return inner;
+  const sound = own.sound ?? playSound;
+  const now = own.now ?? (() => performance.now() / 1000);
+  const page = own.page !== undefined ? own.page : typeof document === "undefined" ? null : document;
+  /** Whose the scene's hold on the sound is. */
+  const me = {};
+  const drive = createSelfDrive(host.seed, way);
+  const shots = driveShots(DRIVE_LINES);
+  const loading = new AbortController();
+  let stage: Stage = "waiting";
+  let session: HostSessionOf | null = null;
+  let world: WalkWorld | null = null;
+  /** Whether the scene's clock, its view and its car go on (`run`). */
+  let running = true;
+  let last = now();
+  /** The player has had the controls this long with no cut and no card up, and the session has had a frame. */
+  let had = 0;
+  let framed = false;
+  /** The script is this side's. */
+  let scripted = false;
+  /** The world's tick the car was held at, and the one it was brought to rest at (-1 for not). */
+  let heldAt = -1;
+  let restedAt = -1;
+  let carried = 0;
+  let hintUp = false;
+
+  // The voice.
+  let voices: readonly (AudioBuffer | null)[] = [];
+  let spoke = false;
+  const cues = createCues(DRIVE_LINES, {
+    speak(i) {
+      if (spoke) host.ambient.cutSpeech();
+      spoke = true;
+      const voice = voices[i] ?? null;
+      if (voice !== null && sound.running()) host.ambient.speak(voice, VOICE_LEVEL);
+    },
+    cut: () => host.ambient.cutSpeech(),
+    caption: (words) => real.setHeard(words),
+  });
+  void (own.load ?? fetchLines)(DRIVE_LINES, loading.signal).then(
+    (got) => {
+      voices = got;
+    },
+    () => undefined,
+  );
+
+  // The HUD, kept from the detective's side until the hand-over.
+  const hud = host.hud;
+  const real = { setHeard: hud.setHeard, setDrive: hud.setDrive, setPrompt: hud.setPrompt, setHorn: hud.setHorn, setLampKind: hud.setLampKind };
+  let covered = true;
+  let line: string | null = null;
+  let press: Parameters<typeof hud.setPrompt>[1];
+  hud.setHeard = () => undefined;
+  hud.setDrive = (_feed, away, touch) => real.setDrive(null, away, touch);
+  hud.setHorn = (_shown, touch) => real.setHorn(false, touch, false);
+  hud.setLampKind = () => real.setLampKind(null);
+  // Set only when it changes, so it is kept for when the HUD is given back.
+  hud.setPrompt = (next, with_) => {
+    line = next;
+    press = with_;
+  };
+  const uncover = (alive: boolean): void => {
+    if (!covered) return;
+    covered = false;
+    Object.assign(hud, real);
+    if (alive && line !== null) hud.setPrompt(line, press);
+  };
+
+  const hidden = (): boolean => page?.hidden === true;
+  const played = (): boolean => host.input.engaged && !host.input.suppressed && !hidden();
+
+  /** Holds the car, or lets it go, with all that is drawn and heard of it. */
+  const hold = (on: boolean): void => {
+    if (on && !CAR_HELD.on) heldAt = world?.state.tick ?? 0;
+    CAR_HELD.on = on;
+    if (world !== null) holdCar(world, on);
+  };
+  /** The one switch of the ride: the voice and its clock, the view and the car go on or stand together. */
+  const run = (on: boolean): void => {
+    if (on === running) return;
+    running = on;
+    if (on) cues.resume();
+    else cues.pause();
+    if (scripted) view.pause(!on);
+    hold(!on);
+  };
+
+  const unscript = (): void => {
+    if (!scripted) return;
+    scripted = false;
+    view.set(null);
+  };
+  const hint = (): void => {
+    hintUp = true;
+    host.hud.flash(host.touchStart ? DRIVE_HINT_TOUCH : DRIVE_HINT, DRIVE_HINT_MS);
+  };
+  /** What every way out leaves of the scene on the page: nothing. The car is the caller's. */
+  const strike = (alive: boolean): void => {
+    loading.abort();
+    cues.end();
+    unscript();
+    drive.end();
+    uncover(alive);
+  };
+
+  /** Ended by something that is not the hand-over, the session going on: for a party (`owed`: the hint, and the car once there is someone to have it), or for what is no scene any more. */
+  const end = (owed: boolean): void => {
+    strike(true);
+    if (world !== null) endStart(world);
+    // A joined session's sound is left for its own first press, as it is today.
+    if (session === null) sound.free(me);
+    else if (stage === "waiting") sound.on(me);
+    stage = owed ? "leaving" : "done";
+    if (!owed) hold(false);
+  };
+
+  const begin = (): void => {
+    if (stage !== "waiting") return;
+    stage = "riding";
+    last = now();
+    drive.begin();
+    if (!hooks.reducedMotion()) {
+      scripted = true;
+      view.set(shots, way.speed);
+    }
+    sound.on(me);
+  };
+
+  const handOver = (): void => {
+    stage = "handed";
+    cues.end();
+    unscript();
+    uncover(true);
+    drive.handOver();
+    hint();
+  };
+
+  /** Ended for a party: the car let go to a player at the controls, with the hint; until then held, and at rest once another player is here. */
+  const leave = (): void => {
+    const tick = world?.state.tick ?? 0;
+    if (played()) {
+      hold(false);
+      stage = "done";
+      hint();
+    } else if (restedAt < 0) {
+      hold(true);
+      if (world !== null && world.state.players.size > 1 && tick - heldAt >= SETTLE_TICKS) {
+        restCar(world);
+        restedAt = tick;
+      }
+    } else if (tick - restedAt >= SETTLE_TICKS) hold(false);
+  };
+
+  const onVisibility = (): void => {
+    // A hidden tab has no frame to pause in.
+    if (hidden() && stage === "riding") run(false);
+  };
+
+  /** Whether the local player drives the scene's car: a console's word may have put them out of it. */
+  const driving = (): boolean => {
+    const ride = session === null || world === null ? undefined : world.state.players.get(session.localEntityId)?.ride;
+    return ride !== undefined && ride.phase === SEATED && ride.seat === 0;
+  };
+
+  const carOf = (p: Walker | undefined, on: WalkWorld): Car | null => {
+    if (p === undefined || p.ride.phase !== SEATED || p.ride.seat !== 0) return null;
+    const cars = on.state.cars;
+    for (let i = 0; i < cars.length; i++) if ((cars[i] as Car).id === p.ride.car) return cars[i] as Car;
+    return null;
+  };
+
+  sound.hold(me);
+  page?.addEventListener("visibilitychange", onVisibility);
+  hooks.onCut(begin);
+
+  return {
+    ...inner,
+    hostStarted(h) {
+      inner.hostStarted(h);
+      session = h;
+      world = (h as { world: WalkWorld }).world;
+    },
+    worldIn(next) {
+      inner.worldIn(next);
+      // A joined session: its car is the host's.
+      if (session === null && stage === "waiting") end(false);
+    },
+    beforeTicks() {
+      inner.beforeTicks();
+      const at = now();
+      const dt = Math.max(0, at - last);
+      last = at;
+      if (stage === "done" || world === null) return;
+      if (stage === "waiting" || stage === "riding" || stage === "handed") {
+        const party = hooks.party() || world.state.players.size > 1;
+        if (stage === "handed") {
+          if (party) drive.end();
+          if (drive.phase() === "over") stage = "done";
+          return;
+        }
+        if (party) end(true);
+        else if (!driving()) return end(false);
+      }
+      if (stage === "leaving") return leave();
+      if (stage === "waiting") {
+        if (framed && dt <= GAP_S && played() && !sound.holding()) had += dt;
+        if (had < SELF_BEGIN_S) return;
+        begin();
+      }
+      run(played() && dt <= GAP_S);
+      if (running) cues.step(dt);
+      if (cues.time() >= seconds) return handOver();
+      if (!scripted) return;
+      if (!view.active()) {
+        view.set(shots, way.speed);
+        view.pause(!running);
+      }
+      view.seek(cues.time());
+    },
+    command(sample, p, on) {
+      const out = inner.command(sample, p, on);
+      const phase = drive.phase();
+      if (phase === "over") return out;
+      // The last word on a command: nothing the detective's side adds (the touch pedals, the horn) is after it.
+      const shaped = drive.shape(out, carOf(p, on), TICK_DT);
+      if (phase !== "carried") return shaped;
+      carried += TICK_DT;
+      // The first driving input takes the hint away; the car's own time running out does not.
+      if (hintUp && drive.phase() !== "carried" && carried < CARRY_S) host.hud.flash("", 0);
+      return shaped;
+    },
+    afterSync(...args) {
+      inner.afterSync(...args);
+      framed = true;
+    },
+    dispose() {
+      const was = stage;
+      stage = "done";
+      page?.removeEventListener("visibilitychange", onVisibility);
+      strike(false);
+      if (was !== "done") hold(false);
+      sound.free(me);
+      world = null;
+      session = null;
+      inner.dispose();
+    },
+  };
+}

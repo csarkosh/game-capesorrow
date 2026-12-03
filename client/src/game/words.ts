@@ -99,6 +99,10 @@ export const HANDBRAKE_LABEL = "Handbrake";
 /** The horn control's label for a screen reader. */
 export const HORN_LABEL = "Horn";
 
+/** The hint as the drive in's wheel becomes the player's: the keys, or a touch driver's controls. */
+export const DRIVE_HINT = "W A S D to drive, Space for the handbrake, Shift to floor it";
+export const DRIVE_HINT_TOUCH = "The stick drives. The pedal and the handbrake are at the right.";
+
 /**
  * What the voice says over the drive in, one entry per sentence, as written: the punctuation and the capitals are the author's and are
  * never tidied. The captions show these words; the recorded files carry the same sentences, in the same order.
