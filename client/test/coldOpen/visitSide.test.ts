@@ -19,6 +19,7 @@ import { DIRECTOR, emptyStage, pinholeView, type Stage } from "../../src/game/co
 import { HER_LINES, HER_MANIFEST } from "../../src/game/coldOpen/herLines.js";
 import { aimAt, type LookTarget } from "../../src/game/coldOpen/lookSteer.js";
 import { VISITS, createVisits, type VisitBeat } from "../../src/game/coldOpen/visits.js";
+import { CALM_SNAP_LEVEL } from "../../src/game/coldOpen/twitch.js";
 import { newRide } from "../../src/sim/car/rules.js";
 import { newInside } from "../../src/sim/inside/rooms.js";
 import type { WalkState, Walker } from "../../src/sim.js";
@@ -58,6 +59,8 @@ function sideOn(director: SceneDirector, opts: { opening?: ColdOpening | null; p
   const log: Log = [];
   /** The visits whose hit's tail the side asked for (`coldHitAfter`). */
   const hitAfterAsked: (number | undefined)[] = [];
+  /** The joints' snaps as the side asks the scene's sound for them: their level and where they are heard. */
+  const snaps: { level: number; pan: number }[] = [];
   const live = { engaged: true, suppressed: false };
   /** The input's own look, as the engine's sampler keeps it: what a sample reads, and what the mouse moves. */
   const sampler = { yaw: opts.start?.yaw ?? 0, pitch: 0 };
@@ -116,6 +119,7 @@ function sideOn(director: SceneDirector, opts: { opening?: ColdOpening | null; p
       coldSwell: () => void log.push("swell"),
       coldHoldBreath: (seconds: number) => void log.push(`holdBreath ${seconds.toFixed(3)}`),
       coldHitAfter: (_seconds: number, n?: number) => (hitAfterAsked.push(n), opts.hitAfter ?? 1),
+      coldSnap: (level: number, pan: number) => void snaps.push({ level, pan }),
     },
   };
   const heard: ColdBeat[] = [];
@@ -154,7 +158,7 @@ function sideOn(director: SceneDirector, opts: { opening?: ColdOpening | null; p
     return cmd;
   };
   side.atRest();
-  return { side, log, live, sampler, me, eye, looks, heard, frame, last: () => lastCmd, stageOf: () => director.stage, hitAfterAsked };
+  return { side, log, live, sampler, me, eye, looks, heard, frame, last: () => lastCmd, stageOf: () => director.stage, hitAfterAsked, snaps };
 }
 
 /** A scene that brings the beats it is given at the frames asked (counted from 1), on a stage of its own. */
@@ -647,5 +651,63 @@ describe("calm, through the side", () => {
     for (const k of kinds) expect(["visit", "leave", "hold", "lull", "catch", "hit"]).toContain(k);
     // The last held to the catch: written each frame of its hold.
     expect(r.looks.length).toBeGreaterThan(VISITS[6]!.seen * FPS - 2);
+  }, 60_000);
+});
+
+describe("the creature's twitching, through the side", () => {
+  /** A scene with the creature stood at `at` from the first frame, at visit `on`, calm or not. */
+  const standing = (at: { x: number; z: number }, on: number, calm: boolean): SceneDirector => {
+    const stage = emptyStage();
+    return {
+      stage,
+      step: () => {
+        stage.creature = { x: at.x, y: 0, z: at.z, yaw: Math.atan2(-at.x, -at.z) };
+        return [];
+      },
+      state: () => ({ phase: "shown", played: 0, visits: on, on, distance: Math.hypot(at.x, at.z), fade: 1, searching: null, how: "rule", record: [], calm }),
+      next: () => undefined,
+    };
+  };
+
+  it("twitches the joints on the stage by played time, each snap heard where its joint is, and quieter under calm", async () => {
+    // Off to her right (she faces +z; her right is +x).
+    const r = sideOn(standing({ x: 20, z: 10 }, 6, false), {});
+    await settle();
+    const seen: string[] = [];
+    for (let i = 0; i < 10 * FPS; i++) {
+      r.frame(0);
+      seen.push(JSON.stringify(r.stageOf().joints));
+    }
+    expect(r.stageOf().joints).toBeTruthy();
+    expect(new Set(seen).size).toBeGreaterThan(20);
+    expect(r.snaps.length).toBeGreaterThan(10);
+    for (const s of r.snaps) {
+      expect(s.level).toBeGreaterThan(CALM_SNAP_LEVEL);
+      expect(s.level).toBeLessThanOrEqual(1);
+      expect(s.pan).toBeGreaterThan(0.7);
+    }
+    // Paused: the joints stand still and nothing is heard.
+    r.live.engaged = false;
+    const held = JSON.stringify(r.stageOf().joints);
+    const heardBefore = r.snaps.length;
+    for (let i = 0; i < 3 * FPS; i++) r.frame(0);
+    expect(JSON.stringify(r.stageOf().joints)).toBe(held);
+    expect(r.snaps.length).toBe(heardBefore);
+    // Under calm: as quiet as its slow movement.
+    const calm = sideOn(standing({ x: -20, z: 10 }, 6, true), {});
+    await settle();
+    for (let i = 0; i < 20 * FPS; i++) calm.frame(0);
+    expect(calm.snaps.length).toBeGreaterThan(0);
+    for (const s of calm.snaps) {
+      expect(s.level).toBeLessThanOrEqual(CALM_SNAP_LEVEL);
+      expect(s.pan).toBeLessThan(-0.7);
+    }
+  }, 60_000);
+
+  it("hears no snap with nothing on the stage", async () => {
+    const r = sideOn(scripted({}), {});
+    await settle();
+    for (let i = 0; i < 10 * FPS; i++) r.frame(0);
+    expect(r.snaps).toEqual([]);
   }, 60_000);
 });

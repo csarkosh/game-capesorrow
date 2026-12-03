@@ -15,6 +15,7 @@
  */
 
 import { CARD } from "./glow.js";
+import type { JointAngles } from "./twitch.js";
 
 /** The numbers the earlier placement was tuned with (see the header for those still read). Distances in metres, times in seconds of play, angles in degrees. */
 export const DIRECTOR = Object.freeze({
@@ -148,6 +149,8 @@ export type Stage = {
   eye: { x: number; y: number; z: number };
   /** The bar's door's leaves (one, or a pair) while the opening draws them, else null (absent: none). */
   doors?: readonly DoorLeaf[] | null;
+  /** The creature's joints as the twitch has them this frame (`twitch.ts`, written by the side), else null (absent: at rest). */
+  joints?: JointAngles | null;
 };
 
 /**

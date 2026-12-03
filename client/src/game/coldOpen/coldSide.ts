@@ -20,6 +20,11 @@
  *   in that frame. Then the controls are the player's again, still facing it.
  * - **The last** (`hold`): after its turn the view follows its head, and the player can neither look away nor move, through any pause,
  *   until the catch; where it had no turn (calm, in the frame) the look held is the one the player has. Her scream is cut by the catch.
+ * - **The creature's twitching** (`twitch.ts`, seeded by the world's): stepped each frame by the frame's played time, at the visit on the
+ *   stage and calm or not as the visits are, its joints' angles written on the stage for the renderer's part to pose it by
+ *   (`stage.joints`); each joint that begins a snap is heard (`coldSnap`) at the stage's fade, a few at most a frame (`SNAPS_A_FRAME`),
+ *   placed by its bearing from the eye as the player faces (its joint stood where the figure stands, `jointAt`), and under calm at
+ *   `CALM_SNAP_LEVEL`, as quiet as its slow movement. Nothing is heard with nothing on the stage.
  * - **The scene's sound** (`coldSound.ts`, worn by the cold open's bus, `coldBus.ts`) is started at the first frame, and the bus unlocked then by the
  *   side itself: the Play click that took the mouse came before the session's bus was made, and the engine unlocks it only at a click in
  *   the session, which a player who walks with the keys may never make. The gutter is placed by the bar (`gutterPlace`), the page's own
@@ -59,7 +64,7 @@ import { flashChoice } from "../flashing.js";
 import { createCatch } from "./coldCatch.js";
 import { coldDebug, installColdDebug, nextLine, sceneLine, type ColdSeenLook, type ColdSoundEntry } from "./coldDebug.js";
 import type { ColdBeat, ColdBeatListener, SceneBeat } from "./coldCues.js";
-import { COLD_MIX, SWELL_PEAK, dbGain, herLevel, swellLevel, type HerReserve } from "./coldMix.js";
+import { COLD_MIX, SWELL_PEAK, bearingPan, dbGain, herLevel, swellLevel, type HerReserve } from "./coldMix.js";
 import { MoveButton } from "@csarkosh/engine/sim/core";
 import { WALK_SPEED } from "@csarkosh/engine/sim/constants";
 import { DOOR_OPEN, barExitAt, doorClear, doorLeaves, doorOpenAt } from "./barExit.js";
@@ -72,6 +77,8 @@ import type { ColdPageAudio } from "./coldPageAudio.js";
 import { createRenderQueue, sceneRunner } from "./coldQueue.js";
 import { FINISH, catchFinish, type ColdScareMaker } from "./coldScare.js";
 import { coldSoundOf, type ColdFeed } from "./coldSound.js";
+import { jointAt } from "./creatureSkeleton.js";
+import { CALM_SNAP_LEVEL, createTwitch } from "./twitch.js";
 import { homeLight, type HomeLightKnob } from "./creatureParts.js";
 import type { HomeLightValues } from "./glow.js";
 import type { ColdMix } from "./coldMix.js";
@@ -110,6 +117,8 @@ const WALK_LEAD = 0.25, WALK_GAIN = 4;
 const RESUME_EASE = 1;
 /** With no turn (calm), how long after the visit comes the hit is: her breath held first, s. */
 export const BREATH_CATCH = 0.12;
+/** The most joints' snaps heard in one frame: a convulsion is heard as a few, not a dozen at once. */
+export const SNAPS_A_FRAME = 3;
 
 /** What steps the scene each frame (`visits.ts`, made at the first frame with a player): its beats, the stage it writes, its state, and the console's `coldnext`. */
 export type SceneDirector = {
@@ -266,6 +275,8 @@ export function createColdOpenSide(
   // The render worker is made at the queue's first job (the bus unlocked) and ended with the scene.
   const runner = sceneRunner({ sound, motif: host.ambient, page });
   const queue = createRenderQueue(runner);
+  /** The creature's twitching, by played time. */
+  const twitch = createTwitch(host.seed);
   /** The player and the eye as the last frame stepped the director with them, for a measuring tool. */
   let player: { x: number; y: number; z: number; yaw: number } | null = null;
   let eye = { x: 0, y: 0, z: 0 };
@@ -449,6 +460,21 @@ export function createColdOpenSide(
     steer.turn(held, held, 0);
     steer.follow(() => held);
   };
+  /** The twitch stepped by `dt` of play at the visit on the stage, its angles on the stage and its snaps heard where its joints are. */
+  const twitchStep = (stage: Stage, dt: number, yaw: number): void => {
+    // A scene that says nothing of its state has no visit on the stage.
+    const st: VisitsState | null = director?.state() ?? null;
+    const calm = st?.calm === true;
+    const tw = twitch.step(dt, st?.on ?? 0, calm);
+    stage.joints = tw.angles;
+    const c = stage.creature;
+    if (c === null || sound === null || !(stage.fade > 0)) return;
+    const level = (calm ? CALM_SNAP_LEVEL : 1) * Math.min(1, stage.fade);
+    for (let i = 0; i < tw.snapped.length && i < SNAPS_A_FRAME; i++) {
+      const at = jointAt(tw.snapped[i]!, c);
+      sound.coldSnap(level, bearingPan(at.x - eye.x, at.z - eye.z, yaw));
+    }
+  };
   /** What sounds with visit `n`'s reaction besides the hit at its peak: the hit's share from her `lead` on, and under the build its frames and the swell at their loudest over her line. */
   const reserveFor = (n: number, lead: number): HerReserve => {
     const hitAfterLead = sound?.coldHitAfter(lead, n) ?? 1;
@@ -557,6 +583,7 @@ export function createColdOpenSide(
         eye = view.eye;
         if (!opened) stepOpening(opening as ColdOpening, dt, playing, director.stage, self.pos);
         const beats = director.step({ dt, playing, x: self.pos.x, z: self.pos.z, yaw: self.yaw, view });
+        twitchStep(director.stage, playing ? dt : 0, self.yaw);
         for (const beat of beats) {
           if (beat.kind === "lull") {
             scare?.anchor("lull");

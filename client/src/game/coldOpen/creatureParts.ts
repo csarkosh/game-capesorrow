@@ -4,13 +4,18 @@
  * side). Only the cold open's game is made with it (`coldGame.ts`); play's renderer part is `townParts`, which none of this is
  * (`client/test/film/streetFilm.test.ts` and `client/test/coldOpen/creatureParts.test.ts` hold it).
  *
- * - **The creature** is one mesh built once in its own frame (`creatureGeometry`: soles at 0, facing +z), placed by its position and a turn
- *   about y, near black, rough and not metal, wearing the air's plugin so the fog and the rain lie over it. Hidden until the director stands
- *   it somewhere. Its opacity is the director's fade (`stage.fade`: out of the murk it fades in over two seconds, and out as it
- *   withdraws), through the renderer's own mesh opacity (`setMeshOpacity`), which leaves the material as it is and, below 1, draws the
- *   mesh in the sorted blended pass without writing depth: its glow card, further from the eye, is drawn before it, so the figure darkens
- *   over its mist as it fades. At nothing it is not drawn; at 1 it is the opaque mesh it always was. Where the renderer refuses to fade it,
- *   it is shown whole from half its fade (when the director counts it seen) and hidden under that, coming in under its glow's fade.
+ * - **The creature** is its skeleton's segments (`creatureSkeleton.ts`: the body drawn near, cut at its joints), a mesh each, built once
+ *   in the creature's own frame (soles at 0, facing +z) and placed each frame where the pose of the stage's joints puts them (`posePlaces`,
+ *   `stage.joints`, written by the side from the twitch; at rest where it has none): the pelvis, the root, by the creature's position and
+ *   a turn about y, as the one mesh was, and the rest turned about their joints, the head on the eye. Fourteen small meshes placed each
+ *   frame cost little, and each keeps the renderer's own opacity and the air's plugin, which a skinned mesh would need a shader of its own
+ *   for. Near black, rough and not metal, one material for all of them, wearing the air's plugin so the fog and the rain lie over it.
+ *   Hidden until the director stands it somewhere. Its opacity is the director's fade (`stage.fade`: out of the murk it fades in over two
+ *   seconds, and out as it withdraws), every segment together, through the renderer's own mesh opacity (`setMeshOpacity`), which leaves
+ *   the material as it is and, below 1, draws the mesh in the sorted blended pass without writing depth: its glow card, further from the
+ *   eye, is drawn before it, so the figure darkens over its mist as it fades. At nothing it is not drawn; at 1 it is the opaque body it
+ *   always was. Where the renderer refuses to fade any segment, the whole figure is shown whole from half its fade (when the director
+ *   counts it seen) and hidden under that, coming in under its glow's fade.
  * - **Its glow** is the street film's card built once in its own frame (`localCard`), lit only by itself (`glowPlugin`), blended first of
  *   the see-through draws; each frame it is placed where the director says (behind the creature, on the line from the eye) and turned to
  *   the eye, and its opacity is the director's fade.
@@ -40,7 +45,7 @@ import type { RenderGame, RenderMakeLate, RenderPlayer, RenderState } from "@csa
 import { HALATION_KERNEL, HALATION_RATIO } from "@csarkosh/engine/game/postFrame";
 import { glowParams } from "@csarkosh/engine/game/postParams";
 import { exposureUnder } from "@csarkosh/engine/game/weather";
-import { creatureGeometry } from "./creature.js";
+import { creatureSkeleton, posePlaces, type SegmentPlace } from "./creatureSkeleton.js";
 import type { DoorLeaf, Placed, Stage } from "./director.js";
 import {
   CARD, HOME_LAMP, HOME_LIGHT, TINTS, glowPlugin, homeFalloffAt, homeGainAt, homeNearPlugin, homeScaleAt, localCard, type CardShape, type HomeLightValues,
@@ -50,7 +55,7 @@ import { homeFor } from "./home.js";
 /** The town's part of the renderer, as `townPartsWith` makes it. */
 export type TownPart = RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPartsApi>;
 
-/** The meshes' names: no file outside the cold open's names them (a test holds it). */
+/** The meshes' names: no file outside the cold open's names them (a test holds it). The creature's root segment is `COLD_CREATURE_MESH`, the rest it followed by a dot and the segment's name. */
 export const COLD_CREATURE_MESH = "coldopen.creature";
 export const COLD_GLOW_MESH = "coldopen.glow";
 export const COLD_HOME_MESH = "coldopen.home";
@@ -199,7 +204,9 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
     const town = inner(host);
     const made: Mesh[] = [];
     let scene: SceneContext | null = null;
-    let creature: Mesh | null = null;
+    /** The creature's segments, the root first, and where the pose puts them (written in place each frame). */
+    const body: Mesh[] = [];
+    const places: SegmentPlace[] = [];
     let card: Mesh | null = null;
     let home: Mesh | null = null;
     let homeAt: Placed | null = null;
@@ -235,18 +242,26 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
         console.warn("the cold open's glow cannot be faded; it is shown whole", e);
       }
     };
-    /** The figure at `fade`: its opacity, or where that cannot be, whether it shows at all. Whether it is to be drawn. */
-    const fadeFigure = (mesh: Mesh, fade: number): boolean => {
+    /** The figure at `fade`, every segment together: their opacity, or where that cannot be, whether it shows at all. Whether it is to be drawn. */
+    const fadeFigure = (fade: number): boolean => {
       if (fade <= 0) return false;
       if (!figureFades) return fade >= 0.5;
       if (fade === figureOpacity) return true;
       try {
-        setMeshOpacity(mesh, fade);
+        for (const mesh of body) setMeshOpacity(mesh, fade);
         figureOpacity = fade;
         return true;
       } catch (e) {
         figureFades = false;
         console.warn("the cold open's figure cannot be faded; it is shown whole from half its fade", e);
+        // Those already faded made whole again, so the figure is one.
+        for (const mesh of body) {
+          try {
+            setMeshOpacity(mesh, 1);
+          } catch {
+            // At 1 it is the opaque mesh it was made.
+          }
+        }
         return fade >= 0.5;
       }
     };
@@ -295,18 +310,22 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
         town.side.late(make);
         if (host.forest === null) return;
         scene = make.scene;
-        const c = creatureGeometry();
-        const body = createMeshFromData(make.engine, COLD_CREATURE_MESH, c.positions, c.normals, c.indices, undefined, undefined, undefined, c.colors);
         // Its colour is its corners' own: the material's is white.
         const skin = createPbrMaterial({ baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 1, usePhysicalLightFalloff: true });
         skin.plugins = [baseColourPlugin(), make.air()];
-        body.material = skin;
-        body.renderOrder = DRAW_ORDER.bodies;
-        setMeshVisible(body, false);
-        addToScene(make.scene, body);
-        creature = body;
-        made.push(body);
-        count(c);
+        body.length = 0;
+        creatureSkeleton().segments.forEach((seg, i) => {
+          const c = seg.geometry;
+          const name = i === 0 ? COLD_CREATURE_MESH : `${COLD_CREATURE_MESH}.${seg.name}`;
+          const mesh = createMeshFromData(make.engine, name, c.positions, c.normals, c.indices, undefined, undefined, undefined, c.colors);
+          mesh.material = skin;
+          mesh.renderOrder = DRAW_ORDER.bodies;
+          setMeshVisible(mesh, false);
+          addToScene(make.scene, mesh);
+          body.push(mesh);
+          made.push(mesh);
+          count(c);
+        });
 
         // The bar's door's leaves (one, or a pair), drawn only while the opening stands them.
         const leafShape = doorLeafGeometry();
@@ -350,9 +369,22 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
       begin(state, localId, alpha, dt) {
         town.side.begin(state, localId, alpha, dt);
         const c = stage.creature;
-        if (creature !== null) {
-          if (c !== null) placeMesh(creature, c);
-          creatureShown = show(creature, c !== null && fadeFigure(creature, stage.fade), creatureShown);
+        if (body.length > 0) {
+          if (c !== null) {
+            posePlaces(creatureSkeleton(), stage.joints ?? null, c, stage.eye, places);
+            for (let i = 0; i < body.length; i++) {
+              const mesh = body[i] as Mesh;
+              const p = places[i] as SegmentPlace;
+              mesh.position.set(p.x, p.y, p.z);
+              mesh.rotationQuaternion.x = p.qx;
+              mesh.rotationQuaternion.y = p.qy;
+              mesh.rotationQuaternion.z = p.qz;
+              mesh.rotationQuaternion.w = p.qw;
+            }
+          }
+          const want = c !== null && fadeFigure(stage.fade);
+          if (want !== creatureShown) for (const mesh of body) setMeshVisible(mesh, want);
+          creatureShown = want;
         }
         const g = stage.card;
         if (card !== null) {
@@ -409,7 +441,7 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
           host.uploads.dropped();
         }
         made.length = 0;
-        creature = null;
+        body.length = 0;
         card = null;
         doors.length = 0;
         home = null;

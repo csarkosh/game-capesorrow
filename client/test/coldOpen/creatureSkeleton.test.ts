@@ -1,0 +1,186 @@
+import { describe, expect, it } from "vitest";
+import { composeMat4 } from "@babylonjs/lite";
+import { creatureGeometry, NEAR_SIDES } from "../../src/game/coldOpen/creature.js";
+import { creatureSkeleton, jointAt, posePlaces, poseSkeleton, restAngles } from "../../src/game/coldOpen/creatureSkeleton.js";
+import { JOINTS, type Joint, type JointAngles } from "../../src/game/coldOpen/twitch.js";
+import type { MeshArrays } from "../../src/game/town/meshBuilder.js";
+
+/**
+ * The creature as a skeleton of segments: at rest it is the outline the street film's figure has, built with enough sides for 6 m; each
+ * joint turns its segment and what hangs from it about its pivot; and whatever the other joints do, its head faces the eye.
+ */
+
+const DEG = Math.PI / 180;
+const skeleton = creatureSkeleton();
+const ORIGIN = { x: 0, y: 0, z: 0, yaw: 0 };
+/** An eye straight ahead of the head, far off, at its height: nothing to turn the head for. */
+const AHEAD = { x: -0.15, y: 9.3, z: 1e5 };
+
+/** A point through a matrix laid out as the renderer's (a row vector times it). */
+function apply(m: ArrayLike<number>, x: number, y: number, z: number): [number, number, number] {
+  return [
+    x * (m[0] as number) + y * (m[4] as number) + z * (m[8] as number) + (m[12] as number),
+    x * (m[1] as number) + y * (m[5] as number) + z * (m[9] as number) + (m[13] as number),
+    x * (m[2] as number) + y * (m[6] as number) + z * (m[10] as number) + (m[14] as number),
+  ];
+}
+
+function box(points: Iterable<[number, number, number]>): { lo: number[]; hi: number[] } {
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  for (const p of points) for (let a = 0; a < 3; a++) {
+    lo[a] = Math.min(lo[a]!, p[a]!);
+    hi[a] = Math.max(hi[a]!, p[a]!);
+  }
+  return { lo, hi };
+}
+
+function* corners(g: MeshArrays, m?: ArrayLike<number>): Generator<[number, number, number]> {
+  for (let i = 0; i < g.positions.length; i += 3) {
+    const x = g.positions[i] as number;
+    const y = g.positions[i + 1] as number;
+    const z = g.positions[i + 2] as number;
+    yield m === undefined ? [x, y, z] : apply(m, x, y, z);
+  }
+}
+
+function* posedCorners(angles: JointAngles | null, at = ORIGIN, eye = AHEAD): Generator<[number, number, number]> {
+  const ms = poseSkeleton(skeleton, angles, at, eye);
+  for (let s = 0; s < skeleton.segments.length; s++) yield* corners(skeleton.segments[s]!.geometry, ms[s]);
+}
+
+/** Angles with every joint but those named turned at random (a seeded stream), up to 60 degrees each way. */
+function randomAngles(seed: number, still: readonly Joint[] = []): JointAngles {
+  let s = seed >>> 0;
+  const r = (): number => {
+    s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0;
+    return (s / 2 ** 32) * 2 - 1;
+  };
+  const out = {} as Record<Joint, { yaw: number; pitch: number; roll: number }>;
+  for (const j of JOINTS) out[j] = still.includes(j) ? { yaw: 0, pitch: 0, roll: 0 } : { yaw: r() * 60 * DEG, pitch: r() * 60 * DEG, roll: r() * 60 * DEG };
+  return out;
+}
+
+describe("the creature's skeleton", () => {
+  it("has one root and a segment turned by each joint, each after the segment it hangs from", () => {
+    const segs = skeleton.segments;
+    expect(segs.filter((s) => s.joint === null)).toHaveLength(1);
+    expect(segs[0]!.joint).toBeNull();
+    expect(segs.map((s) => s.joint).filter((j) => j !== null).sort()).toEqual([...JOINTS].sort());
+    segs.forEach((s, i) => {
+      if (i === 0) expect(s.parent).toBe(-1);
+      else expect(s.parent, s.name).toBeGreaterThanOrEqual(0);
+      expect(s.parent, s.name).toBeLessThan(i);
+    });
+    expect(segs.length).toBeLessThanOrEqual(16);
+  });
+
+  it("at rest stands as the street film's figure: its bounding box within 2 % of the old one's, 9.9 m tall", () => {
+    const old = box(corners(creatureGeometry()));
+    for (const angles of [null, restAngles()]) {
+      const now = box(posedCorners(angles));
+      for (let a = 0; a < 3; a++) {
+        const span = old.hi[a]! - old.lo[a]!;
+        expect(Math.abs(now.lo[a]! - old.lo[a]!), `axis ${a} low`).toBeLessThanOrEqual(0.02 * span);
+        expect(Math.abs(now.hi[a]! - old.hi[a]!), `axis ${a} high`).toBeLessThanOrEqual(0.02 * span);
+      }
+      expect(now.lo[1]).toBeCloseTo(0, 6);
+      expect(now.hi[1]! - now.lo[1]!).toBeCloseTo(9.9, 1);
+    }
+  });
+
+  it("is built for 6 m: 12 sides on the limbs and 16 on the torso and head, closed, a few thousand triangles in all", () => {
+    expect(NEAR_SIDES).toEqual({ limb: 12, body: 16 });
+    let triangles = 0;
+    for (const s of skeleton.segments) {
+      const g = s.geometry;
+      triangles += g.indices.length / 3;
+      for (const v of g.positions) expect(Number.isFinite(v)).toBe(true);
+      for (let i = 0; i < g.colors.length; i += 4) expect(Math.max(g.colors[i]!, g.colors[i + 1]!, g.colors[i + 2]!)).toBeLessThan(0.05);
+      // Welded by place, every edge used once each way: closed shells, one winding.
+      const id = new Map<string, number>();
+      const key = (v: number): number => {
+        const k = `${Math.round(g.positions[v * 3]! * 1e4)},${Math.round(g.positions[v * 3 + 1]! * 1e4)},${Math.round(g.positions[v * 3 + 2]! * 1e4)}`;
+        let n = id.get(k);
+        if (n === undefined) {
+          n = id.size;
+          id.set(k, n);
+        }
+        return n;
+      };
+      const edges = new Map<string, number>();
+      for (let t = 0; t < g.indices.length; t += 3) {
+        const tri = [key(g.indices[t]!), key(g.indices[t + 1]!), key(g.indices[t + 2]!)];
+        for (let e = 0; e < 3; e++) edges.set(`${tri[e]}>${tri[(e + 1) % 3]}`, (edges.get(`${tri[e]}>${tri[(e + 1) % 3]}`) ?? 0) + 1);
+      }
+      for (const [k, n] of edges) {
+        const [a, b] = k.split(">");
+        expect(n, `${s.name} edge ${k}`).toBe(1);
+        expect(edges.get(`${b}>${a}`), `${s.name} edge ${k} has no twin`).toBe(1);
+      }
+      // Its sides: 16 about the torso and head, 12 about the rest.
+      const body = s.name === "pelvis" || s.name === "chest" || s.name === "head";
+      expect(s.sides, s.name).toBe(body ? 16 : 12);
+    }
+    expect(triangles).toBeGreaterThan(2000);
+    expect(triangles).toBeLessThan(5000);
+  });
+
+  it("turns a segment and what hangs from it about its joint's pivot, and leaves the rest", () => {
+    const at = { x: 3, y: 1, z: -4, yaw: 0.6 };
+    const rest = poseSkeleton(skeleton, null, at, AHEAD);
+    const bent = restAngles() as Record<Joint, { yaw: number; pitch: number; roll: number }>;
+    bent["arm.lower.right"] = { yaw: 0, pitch: 40 * DEG, roll: 0 };
+    const posed = poseSkeleton(skeleton, bent, at, AHEAD);
+    const index = (name: string): number => skeleton.segments.findIndex((s) => s.name === name);
+    for (const name of ["pelvis", "chest", "arm.upper.right", "arm.lower.left", "hand.left", "thigh.right"]) {
+      expect(Array.from(posed[index(name)]!), name).toEqual(Array.from(rest[index(name)]!));
+    }
+    for (const name of ["arm.lower.right", "hand.right"]) expect(Array.from(posed[index(name)]!), name).not.toEqual(Array.from(rest[index(name)]!));
+    // The elbow's pivot stays where it was.
+    const lower = skeleton.segments[index("arm.lower.right")]!;
+    const p = lower.pivot;
+    const a = apply(rest[index("arm.lower.right")]!, p[0], p[1], p[2]);
+    const b = apply(posed[index("arm.lower.right")]!, p[0], p[1], p[2]);
+    for (let k = 0; k < 3; k++) expect(b[k]).toBeCloseTo(a[k]!, 6);
+    // And it is the joint's place the scene hears it at.
+    const heard = jointAt("arm.lower.right", at);
+    expect([heard.x, heard.y, heard.z].map((v, k) => v - a[k]!).every((d) => Math.abs(d) < 1e-6)).toBe(true);
+  });
+
+  it("faces the eye with its head whatever the other joints do, the head's own twitch aside", () => {
+    const at = { x: 10, y: 2, z: 30, yaw: 1.2 };
+    const head = skeleton.segments.findIndex((s) => s.joint === "head");
+    for (let k = 0; k < 40; k++) {
+      // An eye 6 to 30 m off, up to 60 degrees to either side of the way the creature faces, at a person's height.
+      const off = ((k % 9) - 4) * 15 * DEG;
+      const far = 6 + (k % 5) * 6;
+      const eye = { x: at.x + Math.sin(at.yaw + off) * far, y: at.y + 1.6, z: at.z + Math.cos(at.yaw + off) * far };
+      const m = poseSkeleton(skeleton, randomAngles(k + 1, ["head"]), at, eye)[head]!;
+      const pivot = skeleton.segments[head]!.pivot;
+      const from = apply(m, pivot[0], pivot[1], pivot[2]);
+      const to = [eye.x - from[0], eye.y - from[1], eye.z - from[2]];
+      const l = Math.hypot(to[0]!, to[1]!, to[2]!);
+      // Its facing is its own +z, through the matrix's turn.
+      const f = [m[8] as number, m[9] as number, m[10] as number];
+      expect((f[0]! * to[0]! + f[1]! * to[1]! + f[2]! * to[2]!) / l, `eye ${k}`).toBeGreaterThan(0.999);
+    }
+  });
+
+  it("gives the renderer each segment's place and turn, which compose to its matrix", () => {
+    const at = { x: -7, y: 0.4, z: 12, yaw: -2.1 };
+    const eye = { x: 0, y: 1.6, z: 0 };
+    const angles = randomAngles(9);
+    const ms = poseSkeleton(skeleton, angles, at, eye);
+    const places = posePlaces(skeleton, angles, at, eye);
+    expect(places).toHaveLength(ms.length);
+    places.forEach((p, s) => {
+      const m = composeMat4(p.x, p.y, p.z, p.qx, p.qy, p.qz, p.qw, 1, 1, 1) as unknown as ArrayLike<number>;
+      for (let i = 0; i < 16; i++) expect(m[i] as number, `segment ${s}, element ${i}`).toBeCloseTo(ms[s]![i]!, 6);
+    });
+    // The root at rest is placed exactly as the creature: its own place, a turn about y.
+    const root = posePlaces(skeleton, null, at, eye)[0]!;
+    expect([root.x, root.y, root.z]).toEqual([at.x, at.y, at.z]);
+    expect([root.qx, root.qy, root.qz, root.qw]).toEqual([0, Math.sin(at.yaw / 2), 0, Math.cos(at.yaw / 2)]);
+  });
+});

@@ -71,6 +71,7 @@ const { SEE_THROUGH_ORDER } = await import("@csarkosh/engine/game/lite/drawOrder
 const { homeLight, homeLightKnob } = await import("../../src/game/coldOpen/creatureParts.js");
 const { TITLE_LOOK } = await import("../../src/titleLook.js");
 const { creatureGeometry, placeCreature } = await import("../../src/game/coldOpen/creature.js");
+const { creatureSkeleton, posePlaces, restAngles } = await import("../../src/game/coldOpen/creatureSkeleton.js");
 
 const SEED = 20261121;
 
@@ -535,6 +536,61 @@ describe("the cold open's part of the renderer", () => {
       expect(lite.visible.get(COLD_CREATURE_MESH)).toBe(false);
       expect(warn.mock.calls.filter((c) => String(c[0]).includes("figure"))).toHaveLength(1);
       side.releaseBodies();
+    } finally {
+      lite.refuse.clear();
+      warn.mockRestore();
+    }
+  }, timeLimit(120_000));
+
+  it("draws the body as its skeleton's segments, each placed each frame by the pose of the stage's joints, and fades and hides them together", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const skeleton = creatureSkeleton();
+      const stage = emptyStage();
+      const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage)(fakeHost());
+      side.late(fakeMake);
+      const parts = lite.made.filter((m) => m.name === COLD_CREATURE_MESH || m.name.startsWith(`${COLD_CREATURE_MESH}.`));
+      expect(parts.map((m) => m.name)).toEqual(skeleton.segments.map((s, i) => (i === 0 ? COLD_CREATURE_MESH : `${COLD_CREATURE_MESH}.${s.name}`)));
+      parts.forEach((m, i) => expect(m.positions).toEqual(skeleton.segments[i]!.geometry.positions));
+      stage.creature = { x: 10, y: 2, z: 30, yaw: 1.2 };
+      stage.eye = { x: 0, y: 1.6, z: 0 };
+      const angles = restAngles() as Record<string, { yaw: number; pitch: number; roll: number }>;
+      angles["arm.upper.left"] = { yaw: 0.2, pitch: -0.6, roll: 0.3 };
+      angles["head"] = { yaw: 0.5, pitch: 0, roll: -0.2 };
+      stage.joints = angles as never;
+      for (const f of [0.3, 1]) {
+        stage.fade = f;
+        side.begin(frame, 1, 0, 1 / 60);
+        const want = posePlaces(skeleton, stage.joints!, stage.creature, stage.eye);
+        parts.forEach((m, i) => {
+          const p = want[i]!;
+          expect([m.position.x, m.position.y, m.position.z], m.name).toEqual([p.x, p.y, p.z]);
+          expect([m.rotationQuaternion.x, m.rotationQuaternion.y, m.rotationQuaternion.z, m.rotationQuaternion.w], m.name).toEqual([p.qx, p.qy, p.qz, p.qw]);
+          expect(lite.visible.get(m.name), m.name).toBe(true);
+          expect(lite.opacity.get(m.name), m.name).toBe(f);
+        });
+      }
+      stage.fade = 0;
+      side.begin(frame, 1, 0, 1 / 60);
+      for (const m of parts) expect(lite.visible.get(m.name), m.name).toBe(false);
+      side.releaseBodies();
+      // Where one part refuses to be faded, every part is shown whole from half its fade, and hidden under it.
+      lite.made.length = 0;
+      lite.opacity.clear();
+      lite.refuse.add(`${COLD_CREATURE_MESH}.hand.left`);
+      const again = creaturePartsWith(townPartsWith(COLD_TOWN), stage)(fakeHost());
+      again.side.late(fakeMake);
+      stage.fade = 0.6;
+      again.side.begin(frame, 1, 0, 1 / 60);
+      const all = lite.made.filter((m) => m.name === COLD_CREATURE_MESH || m.name.startsWith(`${COLD_CREATURE_MESH}.`));
+      for (const m of all) {
+        expect(lite.visible.get(m.name), m.name).toBe(true);
+        expect(lite.opacity.get(m.name) ?? 1, m.name).toBe(1);
+      }
+      stage.fade = 0.3;
+      again.side.begin(frame, 1, 0, 1 / 60);
+      for (const m of all) expect(lite.visible.get(m.name), m.name).toBe(false);
+      again.side.releaseBodies();
     } finally {
       lite.refuse.clear();
       warn.mockRestore();

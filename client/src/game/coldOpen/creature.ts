@@ -14,7 +14,8 @@
  *
  * Built as tubes lofted through rings (`MeshBuilder.grid`, smooth shaded, like the vehicles' bodies), each closed at both ends by a flat cap:
  * a few hundred triangles, since it is a silhouette in fog. The frame is the creature's own: y up from its soles at 0, +z the way it faces,
- * +x its right; `placeCreature` stands it in the world.
+ * +x its right; `placeCreature` stands it in the world. That one mesh is the street film's (`creatureGeometry`). The cold open draws the
+ * same tubes near (`creatureNearParts`: more sides and rings, cut at the joints), about 3,300 triangles in all, posed by its skeleton.
  */
 import { withMat } from "../town/materials.js";
 import { MeshBuilder, type MeshArrays, type Rgb, type Vec3 } from "../town/meshBuilder.js";
@@ -212,6 +213,161 @@ export function placeCreature(g: MeshArrays, at: { x: number; y: number; z: numb
     normals[i + 2] = r[2] * nx + f[2] * nz;
   }
   return { ...g, positions, normals };
+}
+
+/**
+ * The body drawn near (the cold open's, which comes to 6 m in rain and near dark; the street film's is `creatureGeometry`, untouched):
+ * the same tubes with more sides (`NEAR_SIDES`: 12 about the limbs, neck and shoulder blades, 16 about the torso and head) and a ring
+ * between each two of theirs (on a Catmull-Rom curve through their centres, widths and tilt between), cut at the joints into the parts
+ * the skeleton turns (`creatureSkeleton.ts`). Where a cut lies inside the body, each part is domed past it by two shrinking rings
+ * (`DOME`) that lie inside its neighbour at rest, so a joint turned shows a knuckle and never a hole.
+ */
+export const NEAR_SIDES = Object.freeze({ limb: 12, body: 16 });
+
+/** The dome past a cut: each ring as (its distance past the cut, its width), as shares of the cut ring's mean half width. */
+const DOME: readonly (readonly [number, number])[] = [[0.35, 0.85], [0.62, 0.5]];
+
+/** A ring of a tube by its joint's name, or by its number among the tube's own rings (negative from the last). */
+type RingAt = string | number;
+/** A run of a tube's rings, from one to another, domed past either end (`dome`) where that end is a cut inside the body. */
+type Cut = { readonly tube: string; readonly from: RingAt; readonly to: RingAt; readonly dome?: readonly [boolean, boolean] };
+/** A part of the body drawn near: its name, its runs of tubes (the first its own, whose sides it has), and the ring its joint turns it about (none for the root). */
+type PartPlan = { readonly name: string; readonly cuts: readonly Cut[]; readonly pivot: { readonly tube: string; readonly at: RingAt } | null };
+
+const sideName = (s: 1 | -1): "right" | "left" => (s > 0 ? "right" : "left");
+const armParts = (s: 1 | -1): PartPlan[] => {
+  const tube = `arm.${sideName(s)}`;
+  return [
+    { name: `arm.upper.${sideName(s)}`, cuts: [{ tube, from: 0, to: "elbow", dome: [false, true] }], pivot: { tube, at: "shoulder" } },
+    { name: `arm.lower.${sideName(s)}`, cuts: [{ tube, from: "elbow", to: "wrist", dome: [true, true] }], pivot: { tube, at: "elbow" } },
+    { name: `hand.${sideName(s)}`, cuts: [{ tube, from: "wrist", to: -1, dome: [true, false] }], pivot: { tube, at: "wrist" } },
+  ];
+};
+const legParts = (s: 1 | -1): PartPlan[] => {
+  const tube = `leg.${sideName(s)}`;
+  return [
+    // The thigh domed at the hip too: it turns there inside the pelvis.
+    { name: `thigh.${sideName(s)}`, cuts: [{ tube, from: "knee", to: -1, dome: [true, true] }], pivot: { tube, at: "hip" } },
+    { name: `shin.${sideName(s)}`, cuts: [{ tube, from: 0, to: "knee", dome: [false, true] }, { tube: `foot.${sideName(s)}`, from: 0, to: -1 }], pivot: { tube, at: "knee" } },
+  ];
+};
+
+/** The parts, the root first and each after the part it hangs from. */
+const PARTS: readonly PartPlan[] = [
+  { name: "pelvis", cuts: [{ tube: "torso", from: 0, to: "waist", dome: [false, true] }], pivot: null },
+  {
+    name: "chest",
+    cuts: [{ tube: "torso", from: "waist", to: -1, dome: [true, false] }, { tube: "blade.right", from: 0, to: -1 }, { tube: "blade.left", from: 0, to: -1 }],
+    pivot: { tube: "torso", at: "waist" },
+  },
+  { name: "neck", cuts: [{ tube: "neck", from: 0, to: -1 }], pivot: { tube: "neck", at: 0 } },
+  { name: "head", cuts: [{ tube: "head", from: 0, to: -1 }], pivot: { tube: "head", at: "jaw" } },
+  ...armParts(1),
+  ...armParts(-1),
+  ...legParts(1),
+  ...legParts(-1),
+];
+
+/** A part of the body drawn near: its name, the sides of its own tube, the point its joint turns it about (the origin for the root), and its mesh, all in the creature's frame. */
+export type NearPart = { readonly name: string; readonly sides: number; readonly pivot: Vec3; readonly geometry: MeshArrays };
+
+const tubeNamed = (name: string): Tube => {
+  const t = CREATURE_TUBES.find((c) => c.name === name);
+  if (t === undefined) throw new Error(`the creature has no tube ${name}`);
+  return t;
+};
+/** The number among a tube's own rings of `at`. */
+const ringIndex = (t: Tube, at: RingAt): number => {
+  const i = typeof at === "number" ? (at < 0 ? t.rings.length + at : at) : t.rings.findIndex((r) => r.joint === at);
+  if (i < 0 || i >= t.rings.length) throw new Error(`the creature's ${t.name} has no ring ${String(at)}`);
+  return i;
+};
+const nearSides = (t: Tube): number => (t.name === "torso" || t.name === "head" ? NEAR_SIDES.body : NEAR_SIDES.limb);
+/** A Catmull-Rom point between `b` and `c` at `u`, with `a` before and `d` after. */
+const catmull = (a: Vec3, b: Vec3, c: Vec3, d: Vec3, u: number): Vec3 => {
+  const u2 = u * u;
+  const u3 = u2 * u;
+  const at = (k: 0 | 1 | 2): number => 0.5 * (2 * b[k] + (-a[k] + c[k]) * u + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * u2 + (-a[k] + 3 * b[k] - 3 * c[k] + d[k]) * u3);
+  return [at(0), at(1), at(2)];
+};
+/** A tube with its near sides and a ring between each two of its own: its own ring `i` is the refined tube's `2 i`. */
+function refined(t: Tube): Tube {
+  const rings: Ring[] = [];
+  const n = t.rings.length;
+  for (let i = 0; i < n; i++) {
+    const r = t.rings[i]!;
+    rings.push(r);
+    if (i === n - 1) break;
+    const next = t.rings[i + 1]!;
+    const at = catmull(t.rings[Math.max(0, i - 1)]!.at, r.at, next.at, t.rings[Math.min(n - 1, i + 2)]!.at, 0.5);
+    rings.push({ at, rx: (r.rx + next.rx) / 2, rz: (r.rz + next.rz) / 2, tilt: ((r.tilt ?? 0) + (next.tilt ?? 0)) / 2 });
+  }
+  return { name: t.name, sides: nearSides(t), rings };
+}
+
+/** Rings past a cut ring: its corners drawn in toward a centre that moves on along `axis` (unit), by `DOME`. */
+function domeRings(ring: readonly Vec3[], centre: Vec3, axis: Vec3, r: number): { rings: Vec3[][]; centres: Vec3[] } {
+  const rings: Vec3[][] = [];
+  const centres: Vec3[] = [];
+  for (const [out, width] of DOME) {
+    const c: Vec3 = [centre[0] + axis[0] * out * r, centre[1] + axis[1] * out * r, centre[2] + axis[2] * out * r];
+    rings.push(ring.map((p): Vec3 => [c[0] + (p[0] - centre[0]) * width, c[1] + (p[1] - centre[1]) * width, c[2] + (p[2] - centre[2]) * width]));
+    centres.push(c);
+  }
+  return { rings, centres };
+}
+
+/** Lays one run of a refined tube: its rings from `i0` to `i1` (with the domes asked for) as one smooth grid, a flat cap at each end. */
+function layRun(b: MeshBuilder, t: Tube, all: Vec3[][], i0: number, i1: number, domed: readonly [boolean, boolean]): void {
+  const rings: Vec3[][] = all.slice(i0, i1 + 1);
+  const centres: Vec3[] = t.rings.slice(i0, i1 + 1).map((r) => r.at);
+  const meanR = (i: number): number => (t.rings[i]!.rx + t.rings[i]!.rz) / 2;
+  if (domed[0]) {
+    const d = domeRings(all[i0]!, t.rings[i0]!.at, unit(sub(t.rings[i0]!.at, t.rings[i0 + 1]!.at)), meanR(i0));
+    rings.unshift(...d.rings.reverse());
+    centres.unshift(...d.centres.reverse());
+  }
+  if (domed[1]) {
+    const d = domeRings(all[i1]!, t.rings[i1]!.at, unit(sub(t.rings[i1]!.at, t.rings[i1 - 1]!.at)), meanR(i1));
+    rings.push(...d.rings);
+    centres.push(...d.centres);
+  }
+  b.grid(rings.map((ring) => [...ring, ring[0]!]), centres, { colour: CREATURE_COLOUR });
+  b.poly(rings[0]!, sub(centres[0]!, centres[1]!), CREATURE_COLOUR);
+  b.poly(rings[rings.length - 1]!, sub(centres[centres.length - 1]!, centres[centres.length - 2]!), CREATURE_COLOUR);
+}
+
+/** The body drawn near, as its parts (`PARTS`), soles at y = 0. */
+export function creatureNearParts(): NearPart[] {
+  const tubes = new Map<string, { t: Tube; corners: Vec3[][] }>();
+  const near = (name: string): { t: Tube; corners: Vec3[][] } => {
+    let got = tubes.get(name);
+    if (got === undefined) {
+      const t = refined(tubeNamed(name));
+      got = { t, corners: ringsOf(t) };
+      tubes.set(name, got);
+    }
+    return got;
+  };
+  const parts = PARTS.map((plan) => {
+    const b = new MeshBuilder();
+    withMat("painted", () => {
+      for (const cut of plan.cuts) {
+        const own = tubeNamed(cut.tube);
+        const { t, corners } = near(cut.tube);
+        layRun(b, t, corners, 2 * ringIndex(own, cut.from), 2 * ringIndex(own, cut.to), cut.dome ?? [false, false]);
+      }
+    });
+    const pivot: Vec3 = plan.pivot === null ? [0, 0, 0] : tubeNamed(plan.pivot.tube).rings[ringIndex(tubeNamed(plan.pivot.tube), plan.pivot.at)]!.at;
+    return { name: plan.name, sides: nearSides(tubeNamed(plan.cuts[0]!.tube)), pivot, geometry: b.finish() };
+  });
+  // The soles to the ground: the lowest corner of them all at exactly 0, the joints' pivots with them.
+  let low = Infinity;
+  for (const p of parts) for (let i = 1; i < p.geometry.positions.length; i += 3) low = Math.min(low, p.geometry.positions[i] as number);
+  return parts.map((p) => {
+    for (let i = 1; i < p.geometry.positions.length; i += 3) p.geometry.positions[i] = (p.geometry.positions[i] as number) - low;
+    return { ...p, pivot: p.name === "pelvis" ? p.pivot : [p.pivot[0], p.pivot[1] - low, p.pivot[2]] };
+  });
 }
 
 /** A short stable hash (FNV-1a, 8 hex digits) of a creature's corners to the millimetre and its triangles: what the film's digest folds in. */
