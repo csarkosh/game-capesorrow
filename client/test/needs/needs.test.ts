@@ -112,8 +112,8 @@ describe("needs: acts", () => {
   });
   it("night clears drinks and moves the rest earlier by the skip", () => {
     const n = started();
-    consume(n, "beer", 10);
-    consume(n, "water", 10 * H);
+    n.drinks = 2;
+    n.drinksAt = 10;
     n.drankAt = 10 * H;
     n.ateAt = 9 * H;
     n.washedAt = 8 * H;
@@ -124,6 +124,24 @@ describe("needs: acts", () => {
     expect(n.drankAt).toBe(7 * H);
     expect(n.ateAt).toBe(6 * H);
     expect(n.washedAt).toBe(5 * H);
+  });
+  it("a night before a small tick leaves a started need started", () => {
+    const n = started();
+    night(n, 0, 3 * H);
+    expect(n.drankAt).toBe(-3 * H);
+    expect(levelOf(n, "thirst", 3 * H - 1)).toBe(0);
+    expect(levelOf(n, "thirst", 3 * H)).toBe(1);
+    startNeeds(n, 99);
+    expect(n.drankAt).toBe(-3 * H);
+    expect(n.ateAt).toBe(-3 * H);
+    expect(n.washedAt).toBe(-3 * H);
+  });
+  it("a night leaves not-started needs alone", () => {
+    const n = newNeeds();
+    night(n, 5, 3 * H);
+    expect(n.drankAt).toBe(-1);
+    expect(n.ateAt).toBe(-1);
+    expect(n.washedAt).toBe(-1);
   });
   it("startNeeds sets only the -1 ones", () => {
     const n = newNeeds();

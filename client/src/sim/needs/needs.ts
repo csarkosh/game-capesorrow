@@ -57,16 +57,16 @@ export function newNeeds(): Needs {
 
 /** Starts every need not yet started at `tick`. */
 export function startNeeds(n: Needs, tick: number): void {
-  if (n.drankAt < 0) n.drankAt = tick;
-  if (n.ateAt < 0) n.ateAt = tick;
-  if (n.sleptAt < 0) n.sleptAt = tick;
-  if (n.washedAt < 0) n.washedAt = tick;
-  if (n.drinksAt < 0) n.drinksAt = tick;
+  if (n.drankAt === -1) n.drankAt = tick;
+  if (n.ateAt === -1) n.ateAt = tick;
+  if (n.sleptAt === -1) n.sleptAt = tick;
+  if (n.washedAt === -1) n.washedAt = tick;
+  if (n.drinksAt === -1) n.drinksAt = tick;
 }
 
 /** The drinks a player carries at `tick`: one wears off each hour. A `drinksAt` not started changes nothing. */
 export function drinksNow(n: Needs, tick: number): number {
-  if (n.drinksAt < 0) return n.drinks;
+  if (n.drinksAt === -1) return n.drinks;
   return max(0, n.drinks - floor(max(0, tick - n.drinksAt) / HOUR_TICKS));
 }
 
@@ -81,7 +81,7 @@ function sinceOf(n: Needs, need: NeedName): number {
 /** How pressing a need is at `tick`: 0 fine, 1 due, 2 strong. A need not started is 0. */
 export function levelOf(n: Needs, need: NeedName, tick: number): 0 | 1 | 2 {
   const from = sinceOf(n, need);
-  if (from < 0) return 0;
+  if (from === -1) return 0;
   const since = tick - from;
   if (since >= STRONG[need]) return 2;
   if (since >= DUE[need]) return 1;
@@ -122,9 +122,9 @@ export function night(n: Needs, tick: number, skip: number): void {
   n.sleptAt = tick;
   n.drinks = 0;
   n.drinksAt = tick;
-  n.drankAt -= skip;
-  n.ateAt -= skip;
-  n.washedAt -= skip;
+  if (n.drankAt !== -1) n.drankAt -= skip;
+  if (n.ateAt !== -1) n.ateAt -= skip;
+  if (n.washedAt !== -1) n.washedAt -= skip;
 }
 
 /** A rest without the jump: slept, and nothing else changes. */
