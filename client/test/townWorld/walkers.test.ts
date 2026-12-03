@@ -13,12 +13,14 @@ import { HOUR_S } from "../../src/game/dayClock.js";
 import { hashN } from "../../src/game/town/groundNoise.js";
 import { isOpen, unitHours, wrapHour } from "../../src/game/town/hours.js";
 import { groundOf, inRoadway, isDowntown, isThere, openDowntownUnits, outdoorPeopleFor, rectDist } from "../../src/game/town/outdoorPeople.js";
-import { WALK_WORK, walkerJob, CROSS_WIDTH, DOOR_GAP, END_APART, END_APART_SMALL, MAX_TURN, PAIR_CHANCE, SPEED_GAP, SPEED_NEAR, STANDER_CLEAR, TANDEM, TRIP_LENGTH, WALK_POST, WALK_PROP, WALK_REASONS, WALK_SPEED, type Walker, alongAt, crossingsOf, rampsOf, pathPoint, walkCeilingAt, walkNet, walkable, walkHours, walkersFor } from "../../src/game/town/walkers.js";
+import { WALK_WORK, walkerJob, CROSS_WIDTH, DOOR_GAP, END_APART, END_APART_SMALL, MAX_TURN, PAIR_CHANCE, SPEED_GAP, SPEED_NEAR, STANDER_CLEAR, TANDEM, TRIP_LENGTH, WALK_POST, WALK_PROP, WALK_REASONS, WALK_SPEED, WALKER_CLEAR, type Walker, alongAt, collide, crossingsOf, rampsOf, pathPoint, walkCeilingAt, walkNet, walkable, walkHours, walkersFor } from "../../src/game/town/walkers.js";
 import { townGround } from "../../src/game/town/townGeometry.js";
 import { WORLD_SEEDS } from "./world.js";
 
 const SORROW = seedFromToken("sorrow");
 const SEEDS = [SORROW, ...WORLD_SEEDS];
+/** The world of token "rushtrail1" as the car's measurements play it: a cafe with a deep forecourt. */
+const FORECOURT = 642654712;
 const PRINT = [3, 8, 10, 12, 15, 17, 20, 22];
 const TENTHS = Array.from({ length: 240 }, (_, i) => i / 10);
 /** The metres at each end of a path that are a door's: inside it, across its forecourt. */
@@ -478,25 +480,69 @@ describe("the people who walk", () => {
   // two and a half to three and a half times what it was; the bounds are half as much again.)
   // (With the junctions' sign posts kept clear of, a path that met one is made again: seed 20261121 went from 1,550 builds, 1,546 lines and 1,269,000 points
   // to 2,769, 2,532 and 2,824,000, in 1.9 s where it was 1.0 s; its bounds for those three were 2,500, 2,400 and 2,000,000. The played seed's stayed inside its own.)
-  // (The walkers' ceiling after dark follows the downtown's open units up to twice the curve, so the played town plans about 40 percent more trips in the evening and its lines were 3,951 where the bound was 2,800: the bound is 4,400.)
-  // (The houses came back and the corner's place is the crossing's own where a walk runs on straight into one: "sorrow"'s town is bigger and its lines were 3,250 where the bound was 3,200: the bound is 3,400.)
-  // (Generator 38: "sorrow"'s town, with the spur's crossings and the depot, plans 3,541 lines where the bound was 3,400: the bound is 3,600.)
-  for (const [seed, bound] of [[SORROW, { builds: 2500, lines: 3600, points: 1_900_000, steps: 5_900_000 }], [20261121, { builds: 3000, lines: 4400, points: 3_100_000, steps: 4_100_000 }]] as const) {
-    it(`seed ${seed}: making the walkers takes a bounded amount of work`, () => {
+  // (2026-12-03: the distance between two walkers says how many moments ahead they cannot meet, and those are not looked at; a door no path has ever come through
+  // is given up after `DOOR_TRIES`; and a route that crosses no roadway is not made three times over. The walks are the same. `FORECOURT` is a world with a cafe
+  // deeper in its forecourt than a walk's lead may be, which was drawn for half of the 16,185 paths made, in 13,193,000 steps, and held the page for half a minute.)
+  // (Restated for the estuary town, whose walks are longer and whose crossings are more: measured by this stage, builds, lines, points and steps are "sorrow"'s 1,826, 3,113, 1,308,959 and 47,758, the played seed's 1,591, 3,180, 1,179,907 and 51,520, and `FORECOURT`'s 2,456, 4,973, 1,863,944 and 67,299;
+  // the bounds are half as much again, as the walks' bounds always were. The branch's own raised bound for "sorrow"'s lines (3,600) is gone: the planning is main's.)
+  for (const [seed, bound] of [[SORROW, { builds: 2750, lines: 4700, points: 2_000_000, steps: 72_000 }], [20261121, { builds: 2400, lines: 4800, points: 1_800_000, steps: 78_000 }], [FORECOURT, { builds: 3700, lines: 7500, points: 2_800_000, steps: 101_000 }]] as const) {
+    it(`seed ${seed}: making the walkers takes a bounded amount of work, a path at most in each step of the job`, () => {
       const g = townGround(seed);
       outdoorPeopleFor(g.plan, g.anchor);
-      const t = performance.now();
       const job = walkerJob(g.plan, g.anchor);
       let slices = 0;
-      while (!job.next().done) slices++;
-      const seconds = (performance.now() - t) / 1000;
-      process.stderr.write(`seed ${seed}: ${seconds.toFixed(2)} s, ${slices} slices; work ${JSON.stringify(WALK_WORK)}\n`);
+      let builds = 0;
+      let most = 0;
+      while (!job.next().done) {
+        slices++;
+        most = Math.max(most, WALK_WORK.builds - builds);
+        builds = WALK_WORK.builds;
+      }
+      process.stderr.write(`seed ${seed}: ${slices} slices; work ${JSON.stringify(WALK_WORK)}\n`);
+      expect(most).toBe(1);
       expect(WALK_WORK.builds).toBeLessThanOrEqual(bound.builds);
       expect(WALK_WORK.lines).toBeLessThanOrEqual(bound.lines);
       expect(WALK_WORK.points).toBeLessThanOrEqual(bound.points);
       expect(WALK_WORK.steps).toBeLessThanOrEqual(bound.steps);
     });
   }
+
+  it("says two walkers meet exactly when looking at every tenth of a second does, in far fewer looks", () => {
+    const g = townGround(20261121);
+    const walkers = walkersFor(g.plan, g.anchor);
+    // (The walkers kept never meet, so each is also set out with another a little after them, when some do.)
+    const every = (a: Walker, b: Walker): { met: boolean; looks: number } => {
+      const gap = wrapHour(b.t0 - a.t0);
+      let looks = 0;
+      for (const shift of [gap, gap - 24]) {
+        for (let u = Math.max(0, shift); u <= Math.min(walkHours(a), shift + walkHours(b)); u += 0.1 / HOUR_S) {
+          looks++;
+          const p = pathPoint(a, u * HOUR_S * a.speed);
+          const q = pathPoint(b, (u - shift) * HOUR_S * b.speed);
+          if (Math.hypot(p.x - q.x, p.z - q.z) < WALKER_CLEAR) return { met: true, looks };
+        }
+      }
+      return { met: false, looks };
+    };
+    let met = 0;
+    let apart = 0;
+    let looks = 0;
+    const before = WALK_WORK.steps;
+    for (let i = 0; i < walkers.length; i += 3) {
+      for (let j = i + 1; j < walkers.length; j += 4) {
+        const a = walkers[i] as Walker;
+        const b = { ...(walkers[j] as Walker), t0: wrapHour(a.t0 + hashN(i, j, 1, 81) * 0.3) };
+        const want = every(a, b);
+        looks += want.looks;
+        expect(collide(a, b), `${i}:${j}`).toBe(want.met);
+        if (want.met) met++;
+        else apart++;
+      }
+    }
+    expect(met).toBeGreaterThan(20);
+    expect(apart).toBeGreaterThan(200);
+    expect(WALK_WORK.steps - before).toBeLessThan(looks / 5);
+  });
 
   it("keeps the table's hours, rates and kinds readable", () => {
     for (const r of WALK_REASONS) {

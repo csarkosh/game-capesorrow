@@ -45,7 +45,7 @@ function fakeHost(): { host: RenderHost; begun: Slices[] } {
     tier: "low",
     chained: true,
     forest: createForest(20261121),
-    jobs: { begin: (_o: object, slices: Slices) => begun.push(slices), cancel: () => undefined },
+    jobs: { begin: (_o: object, slices: Slices) => begun.push(slices), cancel: () => undefined, idle: () => undefined },
     uploads: { count: () => undefined, made: () => undefined, dropped: () => undefined },
   } as unknown as RenderHost;
   return { host, begun };
