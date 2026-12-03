@@ -66,7 +66,21 @@ export const LANDING_STYLE = `
   .landing .panel.home::before { content: ""; flex: 1 1 0; }
   .landing .panel.home::after { content: ""; flex: 3 1 0; }
   /* The controls stand 4rem under the title: 2rem of their own, the panel's 0.75rem gap and Play's 1.25rem. */
+  /* The warning of flashing images, between the title and Play: on its own dark ground, so no frame of the film behind it takes
+     from its contrast. */
+  .landing .flashing {
+    box-sizing: border-box; width: min(30rem, calc(100% - 2rem)); margin-top: 1rem; padding: 0.7rem 0.9rem;
+    background: rgb(12, 15, 17); border: 1px solid rgba(237, 228, 204, 0.58);
+    color: ${TITLE_CREAM}; font-size: 0.8rem; line-height: 1.45; text-align: left;
+  }
+  .landing .flashing h2 { margin: 0 0 0.3rem; display: flex; gap: 0.5rem; font-size: 0.85rem; letter-spacing: 0.08em; text-transform: uppercase; }
+  .landing .flashing p { margin: 0; max-width: none; text-align: left; color: ${TITLE_CREAM}; text-wrap: pretty; }
+  .landing .flashing label { display: flex; gap: 0.6rem; align-items: center; margin-top: 0.55rem; min-height: 1.75rem; cursor: pointer; }
+  .landing .flashing input { flex: none; width: 1.1rem; height: 1.1rem; margin: 0; accent-color: ${TITLE_CREAM}; cursor: pointer; }
+  .landing .flashing input:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
   .landing .home .controls { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; margin-top: 2rem; }
+  /* Under the warning, which has taken the room between: the controls stand 2rem under it. */
+  .landing .home .flashing + .controls { margin-top: 0; }
   .landing .panel.home { opacity: 1; transform: translateX(0); }
   .landing.show-credits .panel.home, .landing.show-settings .panel.home {
     opacity: 0; transform: translateX(-24px); pointer-events: none;
@@ -290,6 +304,8 @@ export function renderLanding(
     onChooseMode(mode: string): void;
     onCredits(): void;
     onBack(): void;
+    /** The calm version of what flashes was chosen, or not. */
+    onCalmFlashing(on: boolean): void;
   },
   panel: LandingPanel = "home",
 ): LandingHandle {
@@ -314,9 +330,33 @@ export function renderLanding(
   const dynamic = document.createElement("div");
   dynamic.className = "controls";
 
+  // The warning of flashing images, built once: it stands before Play whatever the controls become.
+  const warning = document.createElement("section");
+  warning.className = "flashing";
+  warning.setAttribute("aria-labelledby", "flashing-head");
+  const head = document.createElement("h2");
+  head.id = "flashing-head";
+  // A shape beside the words: it is not colour alone that says this is a warning.
+  const sign = document.createElement("span");
+  sign.setAttribute("aria-hidden", "true");
+  sign.textContent = "\u26a0\ufe0e";
+  const headText = document.createElement("span");
+  head.append(sign, headText);
+  const line = document.createElement("p");
+  line.id = "flashing-line";
+  const offer = document.createElement("label");
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.setAttribute("aria-describedby", "flashing-line");
+  box.addEventListener("change", () => handlers.onCalmFlashing(box.checked));
+  const offerText = document.createElement("span");
+  offer.append(box, offerText);
+  const already = document.createElement("p");
+  warning.append(head, line, offer, already);
+
   const home = document.createElement("div");
   home.className = "panel home";
-  home.append(title, dynamic);
+  home.append(title, warning, dynamic);
 
   // Built once, up front: the entries come from a build-time import, so there is nothing to wait
   // for, and having the panel already in the DOM is what lets the class toggle animate rather
@@ -406,6 +446,20 @@ export function renderLanding(
   creditsButton.addEventListener("click", () => handlers.onCredits());
 
   function paint(v: LandingView): void {
+    // The warning's nodes stay, as the buttons do, and its words are written only when they change.
+    const say = (el: HTMLElement, text: string): void => {
+      if (el.textContent !== text) el.textContent = text;
+    };
+    say(headText, v.flashing.head);
+    say(line, v.flashing.line);
+    const choice = v.flashing.choice;
+    offer.hidden = choice === undefined;
+    offer.style.display = choice === undefined ? "none" : "";
+    say(offerText, choice?.label ?? "");
+    const on = choice?.on === true;
+    if (box.checked !== on) box.checked = on;
+    already.hidden = v.flashing.device === undefined;
+    say(already, v.flashing.device ?? "");
     const parts: Node[] = [];
 
     if (v.play !== undefined) {
@@ -430,8 +484,7 @@ export function renderLanding(
     replayRow.hidden = !offered;
     replayRow.style.display = offered ? "contents" : "none";
     if (v.replay !== undefined && replayButton.textContent !== v.replay.label) replayButton.textContent = v.replay.label;
-    const line = v.replay?.line ?? "";
-    if (replayLine.textContent !== line) replayLine.textContent = line;
+    say(replayLine, v.replay?.line ?? "");
   }
 
   paint(view);

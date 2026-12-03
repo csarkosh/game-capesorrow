@@ -14,7 +14,7 @@ function landing() {
   const doc = installStandInDom();
   const container = doc.createElement("div");
   doc.body.append(container);
-  const handlers = { onCreate: vi.fn(), onReplay: vi.fn(), onSettings: vi.fn(), onChooseTier: vi.fn(), onChooseMode: vi.fn(), onCredits: vi.fn(), onBack: vi.fn() };
+  const handlers = { onCreate: vi.fn(), onReplay: vi.fn(), onSettings: vi.fn(), onChooseTier: vi.fn(), onChooseMode: vi.fn(), onCredits: vi.fn(), onBack: vi.fn(), onCalmFlashing: vi.fn() };
   const handle = renderLanding(asHtml(container), landingModel({}), handlers, "home");
   const play = (): StandInElement | undefined => container.descendants().find((el) => el.tagName === "BUTTON" && el.id === "create");
   const secondary = (name: string): StandInElement | undefined => container.descendants().find((el) => el.tagName === "BUTTON" && el.classList.contains(name));
@@ -66,6 +66,42 @@ describe("the title page's buttons across a repaint", () => {
     expect(secondary("credits")).toBe(credits);
     credits?.click();
     expect(handlers.onCredits).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the warning of flashing images across a repaint", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps its nodes and the checkbox's state, so a press begun before a repaint is answered after it", () => {
+    const { container, handlers, handle } = landing();
+    const find = (): StandInElement[] => container.descendants().filter((el) => el.className === "flashing").flatMap((el) => [el, ...el.descendants()]);
+    const nodes = find();
+    const box = nodes.find((el) => el.tagName === "INPUT") as StandInElement & { checked: boolean };
+    expect(nodes[0]!.tagName).toBe("SECTION");
+    expect(box.checked).toBe(false);
+    handle.setView(landingModel({ launching: true }));
+    handle.setView(landingModel({ opening: "seen" }));
+    const after = find();
+    expect(after.length).toBe(nodes.length);
+    expect(after.every((el, i) => el === nodes[i])).toBe(true);
+    box.checked = true;
+    box.dispatch("change");
+    expect(handlers.onCalmFlashing.mock.calls).toEqual([[true]]);
+    // The page's answer, and any repaint after it, has it checked still.
+    for (const launching of [false, true]) handle.setView(landingModel({ launching, calmFlashing: { chosen: true, device: false } }));
+    expect(box.checked).toBe(true);
+    // Between the title and the controls, before the Settings panel's row and Play in keyboard order.
+    const home = container.descendants().find((el) => el.className === "panel home")!;
+    expect(home.children.map((el) => el.className || el.tagName)).toEqual(["H1", "flashing", "controls"]);
+  });
+
+  it("has a line in the choice's place where the device asks for reduced motion", () => {
+    const { container, handle } = landing();
+    const box = container.descendants().find((el) => el.tagName === "INPUT")!;
+    handle.setView(landingModel({ calmFlashing: { chosen: false, device: true } }));
+    expect(box.ancestry().some((el) => el.hidden)).toBe(true);
+    handle.setView(landingModel({}));
+    expect(box.ancestry().some((el) => el.hidden)).toBe(false);
   });
 });
 

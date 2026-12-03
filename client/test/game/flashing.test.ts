@@ -1,0 +1,76 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { createFlashChoice, FLASH_KEY } from "../../src/game/flashing.js";
+import { LANDING_STYLE } from "../../src/game/landing.js";
+import { landingModel } from "../../src/game/landingModel.js";
+import { FLASHING_CALM, FLASHING_DEVICE, FLASHING_HEAD, FLASHING_LINE } from "../../src/game/words.js";
+
+const SOURCE = readFileSync(fileURLToPath(new URL("../../src/game/landing.ts", import.meta.url)), "utf8");
+
+function store(start: Record<string, string> = {}) {
+  const kept = new Map(Object.entries(start));
+  return { kept, storage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) } };
+}
+
+describe("the choice to play without the flashing", () => {
+  it("is off until chosen, kept under the game's key, and taken back", () => {
+    const s = store();
+    const choice = createFlashChoice({ storage: () => s.storage, reducedMotion: () => false });
+    expect(FLASH_KEY).toBe("capesorrow.calmFlashing");
+    expect([choice.chosen(), choice.calm()]).toEqual([false, false]);
+    choice.choose(true);
+    expect(s.kept.get(FLASH_KEY)).toBe("1");
+    expect(createFlashChoice({ storage: () => s.storage, reducedMotion: () => false }).calm()).toBe(true);
+    choice.choose(false);
+    expect(s.kept.has(FLASH_KEY)).toBe(false);
+    expect(choice.calm()).toBe(false);
+  });
+
+  it("is calm wherever the device asks for reduced motion, whatever was chosen", () => {
+    const choice = createFlashChoice({ storage: () => store().storage, reducedMotion: () => true });
+    expect([choice.chosen(), choice.device(), choice.calm()]).toEqual([false, true, true]);
+  });
+
+  it("holds for the visit where the browser keeps nothing, and a page that cannot be asked counts as not asking", () => {
+    const choice = createFlashChoice({
+      storage: () => {
+        throw new Error("blocked");
+      },
+      reducedMotion: () => {
+        throw new Error("no window");
+      },
+    });
+    expect(choice.calm()).toBe(false);
+    choice.choose(true);
+    expect([choice.chosen(), choice.calm()]).toEqual([true, true]);
+  });
+});
+
+describe("the warning on the title page", () => {
+  it("says in plain words what is coming and offers the calm version", () => {
+    expect(FLASHING_HEAD).toBe("Warning: flashing images");
+    expect(FLASHING_LINE).toBe("The opening has a few seconds of rapid flashing, which can trigger seizures in people with photosensitive epilepsy, and a sudden, very loud sound.");
+    expect(FLASHING_CALM).toBe("Play it without the flashing, with quieter sound");
+    expect(FLASHING_DEVICE).toBe("Your device asks for reduced motion, so it plays without the flashing and with quieter sound.");
+    expect(landingModel({}).flashing).toEqual({ head: FLASHING_HEAD, line: FLASHING_LINE, choice: { label: FLASHING_CALM, on: false } });
+    expect(landingModel({ calmFlashing: { chosen: true, device: false } }).flashing.choice).toEqual({ label: FLASHING_CALM, on: true });
+    // The device's own setting leaves nothing to choose.
+    const device = landingModel({ calmFlashing: { chosen: false, device: true } }).flashing;
+    expect([device.choice, device.device]).toEqual([undefined, FLASHING_DEVICE]);
+  });
+
+  it("is there on every build and visit, a follower's and a loading one too", () => {
+    for (const input of [{}, { launching: true }, { follower: true }]) expect(landingModel(input).flashing.line).toBe(FLASHING_LINE);
+  });
+
+  it("stands between the title and Play, over its own dark ground, and is read out with its choice", () => {
+    expect(SOURCE).toContain("home.append(title, warning, dynamic);");
+    expect(SOURCE).toContain('box.setAttribute("aria-describedby", "flashing-line");');
+    expect(SOURCE).toContain('warning.setAttribute("aria-labelledby", "flashing-head");');
+    // A shape beside the words, so it is not colour alone that says it is a warning.
+    expect(SOURCE).toContain('sign.textContent = "\\u26a0\\ufe0e";');
+    const css = LANDING_STYLE.slice(LANDING_STYLE.indexOf(".landing .flashing {"));
+    expect(css.slice(0, css.indexOf("}"))).toContain("background: rgb(12, 15, 17)");
+  });
+});

@@ -1,12 +1,14 @@
 import { settingsModel, type SettingsInput, type SettingsView } from "@csarkosh/engine/game/settings";
 import { WALK_MODES } from "../game.js";
-import { CREDITS, LOADING, PLAY, REPLAY_OPENING, REPLAY_OPENING_QUEUED, SETTINGS, WAITING_FOR_HOST } from "./words.js";
+import { CREDITS, FLASHING_CALM, FLASHING_DEVICE, FLASHING_HEAD, FLASHING_LINE, LOADING, PLAY, REPLAY_OPENING, REPLAY_OPENING_QUEUED, SETTINGS, WAITING_FOR_HOST } from "./words.js";
 
 export type LandingInput = {
   /** In a lobby someone else hosts. Followers do not start games; the host's navigation carries them. */
   follower?: boolean;
   /** Play was pressed and the world is about to build: the button says so and takes no second press. */
   launching?: boolean;
+  /** Playing without the flashing (`flashing.ts`): the player's choice, and whether the device asks for reduced motion. */
+  calmFlashing?: { chosen: boolean; device: boolean };
   /** The graphics setting for the Settings panel: the player's choice, Auto's pick once the GPU's signals are in, `?tier=`, and
    * whether the browser keeps the choice. Auto, with nothing known, when absent. */
   /** The cold open's row in Settings: "seen" where it has been seen and may be played again, "queued" once pressed (the next Play plays it), absent where
@@ -52,6 +54,8 @@ export type LandingView = {
   replay?: { label: string; line?: string };
   /** The Settings panel's content. */
   settingsPage: SettingsView;
+  /** The warning of flashing images, above Play on every visit: with the choice of the calm version, or the line that says the device already has it. */
+  flashing: { head: string; line: string; choice?: { label: string; on: boolean }; device?: string };
 };
 
 /**
@@ -65,6 +69,11 @@ export function landingModel(input: LandingInput): LandingView {
     settings: { label: SETTINGS },
     credits: { label: CREDITS },
     settingsPage: settingsModel({ context: "title", ...quality }),
+    flashing: {
+      head: FLASHING_HEAD,
+      line: FLASHING_LINE,
+      ...(input.calmFlashing?.device === true ? { device: FLASHING_DEVICE } : { choice: { label: FLASHING_CALM, on: input.calmFlashing?.chosen === true } }),
+    },
   };
   if (input.follower) view.waiting = WAITING_FOR_HOST;
   else view.play = input.launching ? { label: LOADING, busy: true } : { label: PLAY };

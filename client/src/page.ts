@@ -27,6 +27,7 @@ import { createHandOff } from "./game/coldOpen/handOff.js";
 import { createSeenFlag } from "./game/coldOpen/seenFlag.js";
 import { createTitleCard } from "./game/coldOpen/titleCard.js";
 import { filmTurn, turnTitle } from "./game/filmTurn.js";
+import { flashChoice } from "./game/flashing.js";
 import { renderLanding, type LandingHandle, type LandingPanel } from "./game/landing.js";
 import { titleStillUrl, titleVideoUrl } from "./game/titleAssets.js";
 import { landingModel, type LandingInput } from "./game/landingModel.js";
@@ -108,6 +109,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
       launching: h.launching,
       // The Settings row that plays the opening again: where it has been seen, and never in a party (`coldOpen.ts`).
       ...(cold.offer() === null ? {} : { opening: cold.offer()! }),
+      calmFlashing: { chosen: flashChoice.chosen(), device: flashChoice.device() },
       quality: {
         choice: h.currentChoice(),
         auto: h.autoSummary(),
@@ -211,6 +213,10 @@ export function createPortAshtonPage(h: PageHost): PageSide {
           onCreate: shell.play,
           onReplay: () => {
             cold.again();
+            repaintLanding();
+          },
+          onCalmFlashing: (on) => {
+            flashChoice.choose(on);
             repaintLanding();
           },
           onSettings: () => shell.toPanel("settings"),
