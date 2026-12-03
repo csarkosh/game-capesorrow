@@ -799,7 +799,7 @@ to stand, they stay seated.
 
 ### The wire
 
-`net.ts` is the game's `NetGame`, at wire version `WALK_PROTOCOL` 7. A snapshot is a header (the message type, the tick,
+`net.ts` is the game's `NetGame`, at wire version `WALK_PROTOCOL` 8. A snapshot is a header (the message type, the tick,
 the last input taken and the count of players, 10 bytes), the players (31 bytes each: the engine's id, place, velocity,
 look and grounded flag, then the ride: a car's id, a seat, a phase and its ticks, then the room: its id, a phase and its ticks, see "Walking into a building"), a count of cars and the cars (39
 bytes each, at these offsets: the id 0, the place 1 to 12, the heading as two 16-bit integers 13 to 16, the speed and the
@@ -1268,6 +1268,42 @@ by the street's room builder; a room with a design of its own (the bar) is drawn
   stand (a foot, a stand and a shade) in place of a glowing box at the height of the shade. The street's build is as it was.
 - **Limits.** The deeper part of a room keeps what the street's build puts there (no chairs past `PLAIN_FROM`, and the clutter the front 4 m have); a pane's glow is a flat sheet, not the day's light
   falling in; the room is lit by its own baked light only.
+
+## Daily needs
+
+A player has needs, and drinks. They are state on each player, as the ride and the place in a room are, and they ride the wire with them: a record of the tick each need was last met (`drankAt`, `ateAt`, `sleptAt`, `washedAt`), the drinks the player carries and the tick they were counted at (`client/src/sim/needs/needs.ts`). Every time is a tick of the world's clock, never the wall's, so every machine reads the same level from the same record. A tick of -1 means not started: the host starts a player's needs on their first step, and a need not started is never due. A need has a level, 0, 1 (due) or 2 (strong), by the ticks since it was met: thirst 6 and 12 game hours, hunger 8 and 16, sleep 18 and 30, smell 48 and 72 (a game hour is `HOUR_TICKS`, 7,200 ticks). Drinks wear off by the hour: one fewer for each hour since they were counted, so they are read at the tick asked (`drinksNow`) and never stepped. Ordering meets a need (`consume`): any drink meets thirst and a meal meets hunger, a snack only takes four hours off it, beer, whiskey and wine add a drink, and anything else taken takes one off. Sleeping meets sleep and a shower meets smell.
+
+### Places to sit, sleep and wash
+
+A room's seats, its bed and its shower are found by the kind of the items the room's design holds (`spots.ts`: `spotsOf`, cached by room; `spotAt`, a spot within 1.2 m of the feet and at their height), so a new room with a stool in it has a seat and nothing else is written. A booth's two benches are two seats. A room serves, by its name, a bar, a cafe or a restaurant, or nothing (the lodging's lobby), and `menuOf` is the list it sells. The lodging's room has a bathroom with a shower beside the bed.
+
+### The phases
+
+The phases of a player in a room gain three: `SITTING`, `ASLEEP` and `WASHING` (`sim/inside/rooms.ts`, `sim/needs/rules.ts`), and `Inside.spot` names the spot. A press of the interact bit at a free spot puts the player on it (a seat is held by one; a bed takes any number). The engine does not hold a seated player still, because a held player presses nothing and a seated one must press to order and to get up; `needsMove` keeps the body where it was put on every machine, and any move pressed gets the player up. Sitting, the interact bit gets up, unless an order is in progress. A wash counts `WASH_TICKS` down and ends with the player beside the shower and smelling of nothing.
+
+### Ordering
+
+A seated player orders with `ORDER_BIT` (128) and the item's index in the bits the lamp and the horn use on foot (32 and 64: while seated, they are the index, 0 to 3, taken by `(bits >> 5) & 3`). The list is the room's menu, with the keys 1 to 4 (`client/src/game/needs/orderList.ts`). The host answers an order with nothing if one is in progress, if the index is off the list, or if the item is alcohol and the player carries `CUT_OFF` (6) drinks. An order counts `SERVE_TICKS` to the plate on the table and `EAT_TICKS` for the last bite, and is consumed when it ends; a player who gets up before then has nothing. The glass or plate stands on the table nearest the seat for the second half (`served.ts`, drawn by `insideParts.ts`).
+
+### The car, and the drink
+
+A player with a drink in them is not let into any seat of any car (`mayBoard` in `sim/car/rules.ts`, read in `carPressed`: the driver's seat, a passenger's, from any press). It is the simulation's rule, so no client can skip it; the screen's part is the line at the car's door that says why.
+
+### The night
+
+When there is a player and every player is asleep (`nightStep`), the world's clock jumps to 07:00: `clockShift`, a count of ticks on the state that goes in each snapshot's header (the wire is `WALK_PROTOCOL` 8), grows by the ticks to the next 07:00, and each player's needs take the night (`night`: sleep met, the drinks gone, and thirst, hunger and smell moved back by the skip, so they have aged as the hours would have aged them) and they are put beside the bed. The shown clock is the sim's: both read the hour through `hoursAt`, the console's hour and the tick it was set at (the clock's base, kept on the world as `clockBase` with the shift then) plus the ticks since, so the sky jumps with the sim. A player who gets up early has met sleep and no more. A player asleep sees "Waiting for players" while the others are not.
+
+### The drunk walk
+
+From 4 drinks a walk drifts sideways in a slow wave, and from 6 the drift is wider and, for 20 ticks in every 600, the player stumbles at a third of the move (`sim/needs/drunk.ts`, `drunkCmd`; the wave is a triangle from integer tick arithmetic, and the move is scaled back to the length pressed, so a drunk is never faster than a sober one). `footMove` in `sim.ts` bends the command only for a player on foot, never seated or asleep (the raw command is what gets them up); in a room it is walked as ever, and in the street the engine's own step is made by `streetStep`, copied from the engine's `movePlayer` because the engine walks the raw command. A test (`client/test/needs/drunkWalk.test.ts`) holds the copy to the engine's step, equal to the bit every tick, for as long as the engine is the one installed; **move the engine's release and run it**.
+
+### On the screen
+
+The needs' half of a session (`client/src/game/needs/needsSide.ts`) is added after the car's, each frame, for the local player. The detective's thoughts are captions said once as a need goes due and once as it goes strong, not again until it is met and due again, one at a time (`thoughts.ts`; the lines are `peopleWords.ts`'s, with ids for a recorded voice that replaces `sayThought` and nobody has recorded). Drinks sway the view, small from 2, larger from 4 and again at 6, a tenth of that under Reduce Motion, and from 4 blur the page up to a few pixels (`drunkLook.ts`), and the speech shown is slurred in English only, at display (`slur.ts`). Tired blinks darken the screen briefly through the doors' own dark, more often and longer when strong (`blinks.ts`). The body is heard, rarely: a stomach growl for hunger, a dry swallow for thirst, synthesised and joined to the world's bus (`cues.ts`, `needsSound.ts`). The times of all of these are the frames', never the sim's.
+
+### How the people answer
+
+Everyone in the street sees the people react to whoever smells or is drunk, since the snapshot carries every player's needs (`client/src/game/town/peopleNeeds.ts`, in the way of `peopleReact.ts`, on whose records it moves a person). A person within `NOSE_NEAR` of a detective whose smell is due holds their nose (`noseOf` is the weight of a clip mixed into theirs, and `peopleParts.ts`'s `setNose` applies it) and leans away; strong, they step back a good way and a greeting becomes a remark. At 4 drinks they give a step of room and say he has had a few; a strong hunger, thirst or sleep draws a remark from those near. Remarks keep the greeting's limits (within `REMARK_NEAR`, not twice within `GREET_AGAIN` of one's own greetings, never through a wall), and nobody already moved by another reaction is moved. The nose clip is made by `tools/models/addNose.py`, run after `addCover.py`, from the nose and the hand each body's own head and arm give.
 
 ## The map
 
