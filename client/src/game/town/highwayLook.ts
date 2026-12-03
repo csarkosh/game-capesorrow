@@ -26,12 +26,13 @@ import { GRAVEL, PAINT_WHITE, PAINT_YELLOW, PATCH_ASPHALT, ASPHALT } from "./pal
 import { LINE_WIDTH, MARK_OVER, ROADWAY_LIFT, asphaltOf } from "./streetGeometry.js";
 import { triangulate, type P2, type Surface } from "./surface.js";
 import { SEA } from "./townTypes.js";
+import { RURAL_HALF } from "../../sim/town/roadCentre.js";
 import { streetLiftD } from "../../sim/town/streetField.js";
 import type { UvFrame } from "./townSurface.js";
 import type { Paving } from "../../sim/town/types.js";
 
-/** The asphalt's half width out of the town: as wide as the engine paints (|u| under 3.5 m), metres. */
-export const RURAL_HALF = 3.5;
+/** The asphalt's half width out of the town, which the simulation reads its lanes from (`sim/town/roadCentre.ts`). */
+export { RURAL_HALF };
 /** The length over which the asphalt narrows from the bed's width to `RURAL_HALF` past the strip's end, metres. */
 export const TAPER = 10;
 /** The white edge line's offset from the centre line out of town (just inside the asphalt's edge), and in the strip (`LANE_HALF`), metres. */
