@@ -10,6 +10,7 @@
  */
 import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
+import { withContact } from "./contactShade.js";
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { deckTopAt, townDecks } from "../../sim/town/decks.js";
 import { streetLiftD } from "../../sim/town/streetField.js";
@@ -118,10 +119,12 @@ export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; 
   resetBoards();
   streetGeometry(g, sinks.flat, sinks.solid, detail, detail === "low" ? undefined : sinks.shade);
   stairGeometry(g, sinks.solid, detail === "low" ? undefined : sinks.shade);
-  endsGeometry(g, sinks.flat, sinks.solid);
+  // What stands in many cells finds its own cell's sheet of dark by its place.
+  const inDark = (fn: () => void): void => withContact(detail === "low" ? undefined : sinks.shade, fn);
+  inDark(() => endsGeometry(g, sinks.flat, sinks.solid));
   groundGeometry(g, sinks.flat);
   yardGeometry(g, sinks.flat);
-  roadGeometry(g, sinks.flat, sinks.solid);
+  inDark(() => roadGeometry(g, sinks.flat, sinks.solid));
   yield;
   quayGeometry(g, sinks.solid, sinks.flat);
   for (const street of g.plan.streets) if (street.kind === "wharf") wharfGeometry(g, street, sinks.solid);
@@ -132,9 +135,11 @@ export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; 
   boatsGeometry(g, sinks.solid);
   pilingGeometry(g, sinks.solid);
   yield;
-  millGeometry(g, sinks.solid);
-  terminalGeometry(g, sinks.solid);
-  lightGeometry(g, sinks.solid);
+  inDark(() => {
+    millGeometry(g, sinks.solid);
+    terminalGeometry(g, sinks.solid);
+    lightGeometry(g, sinks.solid);
+  });
   yield;
 
   yield* propsGeometry(g, { solid: sinks.solid, glass: sinks.glass, flat: sinks.flat, ...(detail === "low" ? {} : { shade: sinks.shade }) }, detail, sliceDue);

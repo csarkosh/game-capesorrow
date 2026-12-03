@@ -6,6 +6,7 @@
  */
 import { publicStair } from "../../sim/town/steps/entries.js";
 import { contactStrip, withContact } from "./contactShade.js";
+import { columnFeet, footOn } from "./props/propShade.js";
 import type { Rgb, Vec3 } from "./meshBuilder.js";
 import { withMat } from "./materials.js";
 import { CURB, SIDEWALK, FLAG_POLE } from "./palette.js";
@@ -68,6 +69,8 @@ export function stairGeometry(g: TownGround, sink: Sink, shade?: Sink): void {
         const z = az + uz * s + side.z * k * (half + RAIL_OUT);
         const base = (treads.find((q) => s < q.to) ?? (treads[treads.length - 1] as (typeof treads)[number])).top;
         withMat("steel", () => sink(x, z).box(x, z, base, ux, uz, RAIL_THICK, RAIL_THICK, RAIL_HEIGHT, FLAG_POLE, FLAG_POLE));
+        // The post's own dark on what it stands by (`props/propShade.ts`).
+        withContact(shade, () => footOn(base, x, z, ux, uz, columnFeet(RAIL_THICK, RAIL_HEIGHT)));
         const y = base + RAIL_HEIGHT;
         if (prev !== null) {
           // The rail: a thin board from post to post, tilted with the flight (a poly through the two tops).

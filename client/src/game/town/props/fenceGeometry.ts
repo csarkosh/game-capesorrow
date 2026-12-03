@@ -2,7 +2,7 @@
  * Fences, drawn along the lot lines the plan gave them, following the ground (every post stands on the ground at its own place, so a panel steps with
  * the slope). A **picket** fence has posts, two rails and a picket every hand's width, some missing or leaning, the paint (painted-siding layer, peeling by wear) in one of
  * six colours; a **board** fence is vertical weathered boards (the weathered-boards layer, with moss and grime, a panel leaning or down); **post-and-wire**
- * has timber posts and three thin strands; **chain-link** is galvanized posts and a top rail with the mesh as a sheet in the town's glass layer whose
+ * has timber posts and three thin strands; **chain-link** is galvanized posts and a top rail with the mesh as a sheet in the town's glass layer, there from both sides (`Fx.both`), whose
  * diamonds of wire the shader draws (`CHAIN_SEED`, `townMaterial.ts`: filtered by the pixel, so they fade to a haze far off and never shimmer; a mesh of
  * real wires would). A gate hangs in the gap the plan left, shut or swung.
  */
@@ -190,7 +190,7 @@ function fenceDrawn(g: TownGround, sinks: { solid: Sink; glass: Sink }, f: Fence
   const postMat = f.kind === "chain" ? "steel" : f.kind === "picket" ? "boards" : "wood";
   // The chain-link's mesh, as its sheet carries it (`CHAIN_SEED`): its wire's colour, and its corners' places in metres along the fence and up, for the diamonds.
   const wireC = mixC(WIRE_NEW, WIRE_RUST, old * 0.6);
-  const mesh = (uvs: readonly (readonly [number, number])[]): Fx => ({ clear: 0.5, seed: CHAIN_SEED, size: [wireC[0], wireC[1]], tilt: [wireC[2], 1], uvs });
+  const mesh = (uvs: readonly (readonly [number, number])[]): Fx => ({ clear: 0.5, seed: CHAIN_SEED, size: [wireC[0], wireC[1]], tilt: [wireC[2], 1], uvs, both: true });
   // A post is two crossed quads, upright (a leaning one tilts); the low tier leaves the posts of a wire and chain fence out.
   const postBox = (s: number, h: number, w: number, c: Rgb, lean = 0): void => {
     const p = at(s);
@@ -213,7 +213,7 @@ function fenceDrawn(g: TownGround, sinks: { solid: Sink; glass: Sink }, f: Fence
       const dd = dx * p.x + dz * p.z;
       if (clashing(book, dx, dz, dd, t0, t1, p.y, p.y + h).length === 0) {
         lay(book, { nx: dx, nz: dz, d: dd, t0, t1, y0: p.y, y1: p.y + h });
-        withMat(postMat, () => m.poly([[p.x - nx * w, p.y, p.z - nz * w], [p.x + nx * w, p.y, p.z + nz * w], [tx + nx * w, p.y + h, tz + nz * w], [tx - nx * w, p.y + h, tz - nz * w]], [dx, 0, dz], c));
+        withMat(postMat, () => m.poly([[p.x - nx * w, p.y, p.z - nz * w], [p.x + nx * w, p.y, p.z + nz * w], [tx + nx * w, p.y + h, tz + nz * w], [tx - nx * w, p.y + h, tz - nz * w]], [dx, 0, dz], c, undefined, { both: true }));
       }
     }
   };
@@ -315,7 +315,7 @@ function fenceDrawn(g: TownGround, sinks: { solid: Sink; glass: Sink }, f: Fence
         tube(m, pts, 0.018, [0.18, 0.17, 0.16], 3, true);
       }
     } else {
-      // Chain-link: the mesh as a see-through sheet (both ways), a top rail, a tension wire at the foot.
+      // Chain-link: the mesh as a see-through sheet (both ways: `mesh`), a top rail, a tension wire at the foot.
       const top = (p: { x: number; z: number; y: number }, w: number): Vec3 => [p.x, p.y + H - 0.05 - (rnd(f.seed, 400 + k) < old * 0.15 ? 0.4 * w : 0), p.z];
       const back = (p: Vec3): Vec3 => [p[0] - nx * BEHIND, p[1], p[2] - nz * BEHIND];
       const pa: Vec3 = back([a.x, a.y + 0.06, a.z]);
@@ -350,7 +350,6 @@ function fenceDrawn(g: TownGround, sinks: { solid: Sink; glass: Sink }, f: Fence
     if (f.kind === "chain") {
       const uq: [number, number][] = [[0, (q[0] as Vec3)[1]], [gate.width, (q[1] as Vec3)[1]], [gate.width, (q[2] as Vec3)[1]], [0, (q[3] as Vec3)[1]]];
       gl.poly(q, [gx / gl2, 0, gz / gl2], wireC, undefined, mesh(uq));
-      gl.poly([q[1] as Vec3, q[0] as Vec3, q[3] as Vec3, q[2] as Vec3], [-gx / gl2, 0, -gz / gl2], wireC, undefined, mesh([uq[1], uq[0], uq[3], uq[2]] as [number, number][]));
       withMat("steel", () => tube(m, [sh(q[3] as Vec3, 0.01), sh(q[2] as Vec3, 0.01)], 0.022, GALV, 3));
     } else if (f.kind === "wire") {
       for (const y of [0.4, 0.78, 1.1]) tube(m, [sh([hinge.x, hinge.y + y, hinge.z], 0.04), sh([tipX, tipY + y, tipZ], 0.04)], 0.02, [0.3, 0.26, 0.2], 3, true);
