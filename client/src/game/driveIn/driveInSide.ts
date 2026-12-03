@@ -22,6 +22,10 @@
  * - **The view's keys** (V, C) do nothing until the hand-over, with reduced motion too, where no script is set.
  * - **The models** (`../town/away.ts`): the people's and the parked vehicles' are read under the card, and from the cut until `MODELS_AFTER_S` after the
  *   hand-over, or after any other end of the scene, none is.
+ * - **The music** (`driveMusic.ts`): its loop is made a slice a frame until the cut, going on with what the session before this one began; the cut
+ *   takes it and it comes in there, or the scene has none. `run` holds it with the voice. The hand-over lets it go on for `MUSIC_AFTER_S` and then
+ *   go, on the audio's own clock, through any pause of ordinary play; every other way out, and a party or the session's going in that time too, takes it
+ *   away over `MUSIC_STOP_S`. (The session's bus closes with the session, and ends with it whatever is left of those.)
  * - **The HUD.** The detective's side sets its own captions, gauges, hints and door's line each frame: until the hand-over the scene stands
  *   between it and the HUD for those (`cover`), so that a caption's fade is never begun again by a null set first.
  * - **Every way out** gives back the HUD, the view, the car and the sound, and stops the voice. What `inner` is, the side then is.
@@ -40,6 +44,7 @@ import { AWAY, resetAway } from "../town/away.js";
 import { modelsAhead } from "../town/modelsAhead.js";
 import { DRIVE_HINT, DRIVE_HINT_TOUCH } from "../words.js";
 import { createCues } from "./cues.js";
+import { driveBed, MUSIC_AFTER_S, MUSIC_OUT_S, MUSIC_STOP_S, type DriveBed, type DriveMusic } from "./driveMusic.js";
 import { driveShots } from "./driveShots.js";
 import { endStart, holdCar, restCar } from "./driveWorld.js";
 import { DRIVE_LINES, lineUrl, loadLines, type Line } from "./lines.js";
@@ -57,6 +62,8 @@ export const GAP_S = 1;
 const STEP_MOST = 15 * TICK_DT;
 /** How loud the voice is, of the page's volume. */
 const VOICE_LEVEL = 1;
+/** How long after the cut the music's context may take to run, seconds: one held back for longer has no music, which would begin in the middle. */
+const MUSIC_LATE_S = 1;
 /** The ticks for a held car to be drawn as it stands, before its speed is taken from it and after: its stop is then no jolt to what follows it. */
 const SETTLE_TICKS = 3;
 
@@ -81,6 +88,8 @@ export type DriveInDeps = {
   page: ScenePage | null;
   /** The session's sound, to hold and to open. */
   sound: Pick<PlaySound, "hold" | "free" | "on" | "holding" | "running">;
+  /** The music's loop, made ready. */
+  bed: DriveBed;
 };
 
 type Side = typeof WALK_SIDE;
@@ -110,6 +119,7 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
   if (way === null) return inner;
   const sound = own.sound ?? playSound;
   const now = own.now ?? (() => performance.now() / 1000);
+  const bed = own.bed ?? driveBed;
   const page = own.page !== undefined ? own.page : typeof document === "undefined" ? null : document;
   /** Whose the scene's hold on the sound is. */
   const me = {};
@@ -158,6 +168,10 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     () => undefined,
   );
 
+  let music: DriveMusic | null = null;
+  /** The bus's context has run since the cut. */
+  let musicRan = false;
+
   // The HUD, kept from the detective's side until the hand-over.
   const hud = host.hud;
   const real = { setHeard: hud.setHeard, setDrive: hud.setDrive, setPrompt: hud.setPrompt, setHorn: hud.setHorn, setLampKind: hud.setLampKind };
@@ -195,6 +209,7 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     running = on;
     if (on) cues.resume();
     else cues.pause();
+    music?.hold(!on);
     if (scripted) view.pause(!on);
     hold(!on);
   };
@@ -223,6 +238,8 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
   /** What every way out leaves of the scene on the page: nothing. The car is the caller's. */
   const strike = (alive: boolean): void => {
     loading.abort();
+    bed.drop();
+    music?.end(0, MUSIC_STOP_S);
     cues.end();
     unscript();
     drive.end();
@@ -252,10 +269,13 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
       view.set(shots, way.speed);
     }
     sound.on(me);
+    const loop = bed.take();
+    if (loop !== null) music = host.ambient.driveMusic(loop);
   };
 
   const handOver = (): void => {
     stage = "handed";
+    music?.end(MUSIC_AFTER_S, MUSIC_OUT_S);
     cues.end();
     unscript();
     uncover(true);
@@ -291,6 +311,8 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     return ride !== undefined && ride.phase === SEATED && ride.seat === 0;
   };
 
+  const inParty = (on: WalkWorld): boolean => hooks.party() || on.state.players.size > 1;
+
   const carOf = (p: Walker | undefined, on: WalkWorld): Car | null => {
     if (p === undefined || p.ride.phase !== SEATED || p.ride.seat !== 0) return null;
     const cars = on.state.cars;
@@ -310,6 +332,8 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     const was = stage;
     stage = "done";
     page?.removeEventListener("visibilitychange", onVisibility);
+    music?.end(0, MUSIC_STOP_S);
+    music = null;
     if (was !== "done" && was !== "handed") strike(false);
     else loading.abort();
     if (was !== "done") hold(false);
@@ -344,9 +368,14 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
       const dt = Math.max(0, at - last);
       last = at;
       if (AWAY.models !== "free" && stage !== "waiting" && stage !== "riding" && (since += dt) >= MODELS_AFTER_S) AWAY.models = "free";
+      // What is left of the music after the scene; nothing of it is kept once it is over.
+      if (music !== null && world !== null && (stage === "handed" || stage === "done")) {
+        if (!music.live()) music = null;
+        else if (inParty(world)) music.end(0, MUSIC_STOP_S);
+      }
       if (stage === "done" || world === null) return;
       if (stage === "waiting" || stage === "riding" || stage === "handed") {
-        const party = hooks.party() || world.state.players.size > 1;
+        const party = inParty(world);
         if (stage === "handed") {
           if (party) drive.end();
           if (drive.phase() === "over") stage = "done";
@@ -359,6 +388,7 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
       // Each frame: another session's going may have given the page's keys back.
       view.lockKeys(true);
       if (stage === "waiting") {
+        bed.step();
         if (framed && dt <= GAP_S && played() && !sound.holding()) had += dt;
         if (had < SELF_BEGIN_S) return;
         begin();
@@ -368,6 +398,8 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
         const step = stepOf(dt);
         stepped += step;
         cues.step(step);
+        musicRan ||= sound.running();
+        if (!musicRan && cues.time() > MUSIC_LATE_S) music?.end(0, MUSIC_STOP_S);
       }
       if (cues.time() >= seconds) return handOver();
       if (!scripted) return;

@@ -14,7 +14,8 @@
  *   whether the scene is played.
  * - **Every buffer the scene plays** is rendered while the scene loads, one job a frame from the first frame, from the one render queue
  *   (`coldQueue.ts`: the scene's sounds, the motif's variants and the card's music, what is needed first first), so that playing one costs
- *   nothing; nothing runs before the bus is unlocked.
+ *   nothing; nothing runs before the bus is unlocked. Once the queue is done its frames are the session's after this one (`scene.spare`: the drive
+ *   in's music, a slice a frame).
  * - **The scare** (`coldScare.ts`, where the clip ships: `scene.scare`, called as the side is made, so its frames are decoded while the
  *   scene is young) is handed the scene's sounds (the tear and the crackle), its held gain (the roar's level), its duck and the game's
  *   canvas; it is told the lull as it begins (the build, and the swell under it where it plays its full variant), and each frame
@@ -89,6 +90,8 @@ export type ColdScene = {
   scare?: ColdScareMaker | null;
   /** The scene has all its own files and its scare's clip: the page may fetch what the session after it will read. Told once. */
   filesIn?: () => void;
+  /** A slice of work for the session after it, in each frame once the scene's own render queue is done: whether there is more. */
+  spare?: () => boolean;
 };
 
 /** How many frames apart the scene looks whether its files are in. */
@@ -153,6 +156,7 @@ export function createColdOpenSide(
   /** Whether the session has had a frame: the console's words are answered only then (an address that carries them is not acted on). */
   let framed = false;
   let filesTold = false;
+  let spare = scene.spare !== undefined;
   let filesLook = 0;
   let director: Director | null = null;
   /** This frame's seconds, as the frame's first point was handed them. */
@@ -296,7 +300,7 @@ export function createColdOpenSide(
         scene.filesIn();
       }
       // Every buffer the scene plays rendered while the scene loads, one job a frame.
-      queue.step();
+      if (queue.step() === null && spare && queue.done()) spare = scene.spare!();
       if (left || caught.begun) return;
       if (!hooks.party()) return;
       // A lobby is made from the pause screen (Invite), where the link is shown. The scene ends, with no catch and no flag, on the first of:

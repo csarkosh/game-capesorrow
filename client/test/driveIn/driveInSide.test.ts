@@ -19,6 +19,7 @@ import { HORN_HELD } from "../../src/game/car/hornKey.js";
 import { createCapeSide } from "../../src/game/car/side.js";
 import { BEHIND_KEY, CINE_KEY, createViewKeys, VIEW_SCRIPT, VIEW_SEEN, type KeyPress } from "../../src/game/car/viewKeys.js";
 import { createDriveInSide, DRIVE_HINT_MS, GAP_S, MODELS_AFTER_S, SELF_BEGIN_S, type DriveInDeps } from "../../src/game/driveIn/driveInSide.js";
+import { MUSIC_AFTER_S, MUSIC_OUT_S, MUSIC_STOP_S } from "../../src/game/driveIn/driveMusic.js";
 import { driveShots } from "../../src/game/driveIn/driveShots.js";
 import { createDriveWorld, driveRules, driveWalk } from "../../src/game/driveIn/driveWorld.js";
 import { AWAY } from "../../src/game/town/away.js";
@@ -41,7 +42,7 @@ const at = (i: number): number => DRIVE_LINES[i]!.at;
 const buffers = DRIVE_LINES.map((_, i) => ({ line: i }) as unknown as AudioBuffer);
 
 type Options = {
-  touch?: boolean; reduced?: boolean; load?: DriveInDeps["load"]; sound?: DriveInDeps["sound"] | null; seconds?: number; on?: Forest; frameS?: number; joined?: boolean; defaults?: boolean;
+  touch?: boolean; reduced?: boolean; load?: DriveInDeps["load"]; sound?: DriveInDeps["sound"] | null; seconds?: number; on?: Forest; frameS?: number; joined?: boolean; defaults?: boolean; bed?: DriveInDeps["bed"];
 };
 
 function scene(o: Options = {}) {
@@ -50,6 +51,7 @@ function scene(o: Options = {}) {
   const said = {
     heard: null as string | null, heards: [] as (string | null)[], drive: [] as unknown[], horn: [] as boolean[], lamp: [] as (string | null)[], prompt: [] as (string | null)[],
     flash: [] as [string, number][], spoken: [] as number[], cuts: 0, voice: [] as unknown[], thuds: 0, maps: 0,
+    music: [] as string[], live: true,
   };
   const input = { engaged: true, suppressed: false, setSuppressed: () => undefined, setLook: () => undefined };
   const hud = {
@@ -71,6 +73,11 @@ function scene(o: Options = {}) {
       speak: (b: unknown, level: number) => { said.spoken.push((b as { line: number }).line); log.push(`speak ${(b as { line: number }).line} ${level > 0}`); },
       cutSpeech: () => { said.cuts++; log.push("cut"); }, unlock: () => log.push("unlock"), decode: () => Promise.resolve(null),
       voice: () => ({ hz: 0, engine: 0, tyres: 0 }), car: (s: unknown) => void said.voice.push(s === null ? null : { ...(s as object) }), thud: () => void said.thuds++, door: () => undefined, horn: () => undefined, indoor: () => undefined,
+      driveMusic: (b: unknown) => {
+        said.music.push(`play ${String(b)}`);
+        log.push("music");
+        return { hold: (on: boolean) => void said.music.push(`hold ${on}`), end: (after: number, over: number) => void said.music.push(`end ${after} ${over}`), live: () => said.live };
+      },
     },
   } as unknown as WalkSessionHost;
   const holders = new Set<unknown>();
@@ -89,7 +96,7 @@ function scene(o: Options = {}) {
   const seconds = o.seconds ?? HANDOVER_S;
   const side = createDriveInSide(
     host, inner, { onCut: (fn) => (begin = fn), reducedMotion: () => o.reduced ?? false, party: () => party.on }, VIEW_SCRIPT, seconds,
-    { ...(o.defaults ? {} : { load }), now: () => t.now, page: page as never, sound },
+    { ...(o.defaults ? {} : { load }), now: () => t.now, page: page as never, sound, bed: o.bed ?? { step: () => false, take: () => null, drop: () => undefined } },
   );
   const world: WalkWorld = createDriveWorld(o.on ?? forest, true, seconds);
   const session: HostSession<WalkWorld, never> = createHostSession(driveWalk(seconds), world, () => 0, { levelId: (o.on ?? forest).levelId });
@@ -867,5 +874,147 @@ describe("a cut that never comes", () => {
     expect([s.car.speed, VIEW_SCRIPT.active()]).toEqual([0, false]);
     s.go(SELF_BEGIN_S + 0.2);
     expect(s.car.speed).toBeGreaterThan(20);
+  }, timeLimit(60_000));
+});
+
+describe("the music", () => {
+  const STOP = `end 0 ${MUSIC_STOP_S}`, TAIL = `end ${MUSIC_AFTER_S} ${MUSIC_OUT_S}`;
+  /** A loop `slices` steps from whole, and what was asked of it. */
+  function bedOf(slices: number) {
+    const asked = { steps: 0, takes: 0, drops: 0 };
+    let left = slices;
+    const bed: DriveInDeps["bed"] = {
+      step: () => (asked.steps++, left > 0 && left-- > 0),
+      take: () => (asked.takes++, left > 0 ? null : ("loop" as unknown as AudioBuffer)),
+      drop: () => void asked.drops++,
+    };
+    return { bed, asked };
+  }
+  const ready = (): Options => ({ bed: bedOf(0).bed });
+
+  it("is made a slice a frame before the cut, and no more from the cut on", async () => {
+    const { bed, asked } = bedOf(1000);
+    const s = scene({ bed });
+    s.go(1);
+    expect(asked).toEqual({ steps: 60, takes: 0, drops: 0 });
+    s.begin();
+    s.go(3);
+    expect([asked.steps, asked.takes]).toEqual([60, 1]);
+  }, timeLimit(60_000));
+
+  it("comes in on the cut itself, with the sound, and a second call of the cut brings no other", async () => {
+    const s = await begun(0, ready());
+    expect(s.log).toEqual(["hold", "on", "music"]);
+    s.begin();
+    s.go(5);
+    expect(s.said.music).toEqual(["play loop"]);
+  }, timeLimit(60_000));
+
+  it("is silent for the scene where it is not whole on the cut: never late", async () => {
+    const { bed, asked } = bedOf(31);
+    const s = await begun(HANDOVER_S + 1, { bed });
+    expect([asked.steps, asked.takes, s.said.music]).toEqual([30, 1, []]);
+  }, timeLimit(60_000));
+
+  it("is the same with no session before this one to begin it: made here, and in on a cut the side makes by itself", async () => {
+    const { bed, asked } = bedOf(300);
+    const s = scene({ bed });
+    s.go(SELF_BEGIN_S + 0.2);
+    expect(asked.steps).toBeGreaterThan(300);
+    expect(s.said.music).toEqual(["play loop"]);
+  }, timeLimit(60_000));
+
+  it("is touched by nothing in the lines or between them: one level", async () => {
+    const s = await begun(HANDOVER_S - 0.2, ready());
+    expect(s.said.music).toEqual(["play loop"]);
+  }, timeLimit(60_000));
+
+  it("goes on after the hand-over for its time, through a pause of ordinary play", async () => {
+    const s = await begun(HANDOVER_S + 0.2, ready());
+    expect([MUSIC_AFTER_S, MUSIC_OUT_S, s.said.music]).toEqual([8, 4, ["play loop", TAIL]]);
+    s.input.engaged = false;
+    s.go(CARRY_S + 1);
+    expect(s.said.music).toEqual(["play loop", TAIL]);
+  }, timeLimit(60_000));
+
+  for (const [name, lose, regain] of WAYS) {
+    it(`is held and let go with the voice and the car: ${name}`, async () => {
+      const s = await begun(at(1) + 1.5, ready());
+      lose(s);
+      s.go(5);
+      expect(s.said.music).toEqual(["play loop", "hold true"]);
+      regain(s);
+      s.go(2);
+      expect(s.said.music).toEqual(["play loop", "hold true", "hold false"]);
+    }, timeLimit(60_000));
+  }
+
+  it("is held at the moment the tab is hidden, with no frame to do it in", async () => {
+    const s = await begun(at(1) + 1.5, ready());
+    s.hide(true);
+    expect(s.said.music).toEqual(["play loop", "hold true"]);
+  }, timeLimit(60_000));
+
+  it("goes within 0.3 s by every other way out", async () => {
+    const outs: readonly ((s: Scene) => void)[] = [(s) => s.side.dispose(), (s) => s.undo(), (s) => { s.party.on = true; s.frame(); }, (s) => { addPlayer(s.world, driveRules(HANDOVER_S)); s.frame(); }, (s) => { returnCar(s.world, 1); s.frame(); }];
+    expect(MUSIC_STOP_S).toBe(0.3);
+    for (const out of outs) {
+      const s = await begun(3, ready());
+      out(s);
+      expect(s.said.music[1]).toBe(STOP);
+      expect(s.said.music.includes(TAIL)).toBe(false);
+    }
+  }, timeLimit(60_000));
+
+  it("goes so too in its last seconds after the hand-over: the session left, or a party, until it is over", async () => {
+    for (const after of [1, CARRY_S + 2]) {
+      for (const out of [(s: Scene) => s.side.dispose(), (s: Scene) => { s.party.on = true; s.frame(); }]) {
+        const s = await begun(HANDOVER_S + after, ready());
+        out(s);
+        expect(s.said.music.slice(0, 3)).toEqual(["play loop", TAIL, STOP]);
+      }
+    }
+    const s = await begun(HANDOVER_S + CARRY_S + 1, ready());
+    s.said.live = false;
+    s.go(0.1);
+    s.party.on = true;
+    s.go(0.1);
+    s.side.dispose();
+    expect(s.said.music).toEqual(["play loop", TAIL]);
+  }, timeLimit(120_000));
+
+  it("is let go, whole or begun, by a scene that never came to its cut", () => {
+    for (const out of [(s: Scene) => s.side.dispose(), (s: Scene) => s.undo(), (s: Scene) => { s.party.on = true; s.frame(); }]) {
+      const { bed, asked } = bedOf(1000);
+      const s = scene({ bed });
+      s.go(0.5);
+      const { steps } = asked;
+      out(s);
+      expect(asked.drops).toBeGreaterThan(0);
+      if (s.party.on) s.go(0.2);
+      expect([asked.steps, asked.takes, s.said.music]).toEqual([steps, 0, []]);
+    }
+  }, timeLimit(60_000));
+
+  it("is let go where the browser holds the context back past its coming in, and not for the moment a context takes to run", async () => {
+    const runs = { on: false };
+    const sound = { hold: () => undefined, free: () => undefined, on: () => undefined, holding: () => false, running: () => runs.on };
+    const s = await begun(0.5, { sound, ...ready() });
+    expect(s.said.music).toEqual(["play loop"]);
+    s.go(1);
+    expect(s.said.music[1]).toBe(STOP);
+    const quick = await begun(0.5, { sound, ...ready() });
+    runs.on = true;
+    quick.go(3);
+    expect(quick.said.music).toEqual(["play loop"]);
+    // Once it has run, a stop of it (a phone's, round a hidden tab) is a hold, and no end.
+    quick.hide(true);
+    runs.on = false;
+    quick.go(1);
+    quick.hide(false);
+    quick.go(0.5);
+    runs.on = true;
+    quick.go(1);
+    expect(quick.said.music).toEqual(["play loop", "hold true", "hold false"]);
   }, timeLimit(60_000));
 });

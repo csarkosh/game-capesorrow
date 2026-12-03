@@ -30,6 +30,7 @@ import { createHandOff } from "./game/coldOpen/handOff.js";
 import { createSeenFlag } from "./game/coldOpen/seenFlag.js";
 import { createTitleCard } from "./game/coldOpen/titleCard.js";
 import { driveInFor, driveInGame } from "./game/driveIn/driveInGame.js";
+import { driveBed } from "./game/driveIn/driveMusic.js";
 import { filmTurn, turnTitle } from "./game/filmTurn.js";
 import { flashChoice } from "./game/flashing.js";
 import { renderLanding, type LandingHandle, type LandingPanel } from "./game/landing.js";
@@ -127,6 +128,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     if (h.lobby !== null || driveInFor(worldSeedHere(), drive, EMPTY_GAME) !== drive) return;
     modelsAhead.queue([CAR_MODEL, ...PERSON_MODELS].map((id) => modelUrl(`models/${id}.glb`)).concat(modelsAhead.missed()));
   };
+  /** A slice of the drive in's music, in a spare frame of the cold open, where the session to come is the drive in: whether there is more. */
+  const makeDriveMusic = (): boolean => h.lobby === null && driveInFor(worldSeedHere(), drive, EMPTY_GAME) === drive && driveBed.step();
   // The cold open: on a device's first Play, alone, the session is the cold open's; its end hands the page to the detective's.
   const cold = createColdOpen({
     flag: createSeenFlag(pageStorage()),
@@ -143,10 +146,15 @@ export function createPortAshtonPage(h: PageHost): PageSide {
             // frame the first time, and is kept. `fetchDriveModels` asks it in the scene, and the launch under the card again.
             driveInFor(worldSeedHere(), drive, EMPTY_GAME);
           },
-          // The file being fetched ahead is the drive in's, where that is the session to come, and no one's otherwise.
-          stopped: () => (hooks.stopped(), PORTASHTON_PAGE.game === drive ? modelsAhead.rest() : modelsAhead.stop()),
+          // The file being fetched ahead and the music made so far are the drive in's, where that is the session to come, and no one's otherwise.
+          stopped: () => {
+            hooks.stopped();
+            if (PORTASHTON_PAGE.game === drive) return modelsAhead.rest();
+            modelsAhead.stop();
+            driveBed.drop();
+          },
         },
-        coldAudio, look === undefined ? undefined : COLD_LOOKS[look], makeColdScare, fetchDriveModels,
+        coldAudio, look === undefined ? undefined : COLD_LOOKS[look], makeColdScare, fetchDriveModels, makeDriveMusic,
       ),
     detective: EMPTY_GAME,
     // Read at that launch, when the address names the world: the one place a world with no road for the scene gets the detective's game, whole.
@@ -184,6 +192,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
       const failed = handOff.failed;
       handOff.failed = () => {
         beginDrive = noDrive;
+        driveBed.drop();
         failed();
       };
       return handOff;
@@ -192,6 +201,12 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     restart: renderAgain,
     later: afterNextPaint,
   });
+  // The title page, or a visitor turned away: the music made so far was for a session that is not to come.
+  const left = cold.left;
+  cold.left = () => {
+    left();
+    driveBed.drop();
+  };
   coldOpen = cold;
   answerColdOpen((look) => cold.replay(look));
 

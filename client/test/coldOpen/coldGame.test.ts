@@ -849,6 +849,22 @@ describe("the scene's sound in its session", () => {
     expect(log.slice(-2)).toEqual(["coldEnd", "page.release"]);
   });
 
+  it("gives its spare frames to the session after it once its own queue is done, one call a frame, until told there is no more to do", () => {
+    const { ambient, page, log } = soundBus();
+    const { host } = fakeHost(false);
+    host.ambient = ambient as never;
+    let left = 4;
+    const spare = vi.fn(() => (log.push("spare"), --left > 0));
+    const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), { ...scripted().scene, page, spare });
+    for (let i = 0; i < COLD_RENDERS.length; i++) side.beforeSync(undefined as never, state(i), 1, 1 / 60);
+    expect([spare.mock.calls.length, log.filter((l) => l === "page.prepareCard").length]).toEqual([0, 1]);
+    side.beforeSync(undefined as never, state(1), 1, 1 / 60);
+    expect(spare).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 9; i++) side.beforeSync(undefined as never, state(i), 1, 1 / 60);
+    expect(spare).toHaveBeenCalledTimes(4);
+    side.dispose();
+  });
+
   it("feeds the scene's sound each frame from the player's own movement, and whether the scene is played", () => {
     for (const engaged of [true, false]) {
       const { ambient, frames } = soundBus();

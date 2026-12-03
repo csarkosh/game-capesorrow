@@ -18,6 +18,7 @@ import type { ColdOpenHooks } from "../../src/game/coldOpen/coldOpen.js";
 import { CARD_BLACK_MS, CARD_MS } from "../../src/game/coldOpen/titleCard.js";
 import { DRIVE_LOOK } from "../../src/game/driveIn/driveInGame.js";
 import type { DriveInHooks } from "../../src/game/driveIn/driveInSide.js";
+import { driveBed } from "../../src/game/driveIn/driveMusic.js";
 import { DRIVE_LINES, HANDOVER_S } from "../../src/game/driveIn/lines.js";
 import { modelsAhead } from "../../src/game/town/modelsAhead.js";
 import { PERSON_MODELS } from "../../src/game/town/people.js";
@@ -32,10 +33,10 @@ import { createPortAshtonPage, PORTASHTON_PAGE } from "../../src/page.js";
 import { driveRun } from "../../src/sim/car/driveRun.js";
 import type { Car } from "../../src/sim/car/types.js";
 
-const cold = vi.hoisted(() => ({ hooks: null as ColdOpenHooks | null, filesIn: null as (() => void) | null }));
+const cold = vi.hoisted(() => ({ hooks: null as ColdOpenHooks | null, filesIn: null as (() => void) | null, spare: null as (() => boolean) | null }));
 vi.mock("../../src/game/coldOpen/coldGame.js", async (original) => {
   const real = await original<typeof import("../../src/game/coldOpen/coldGame.js")>();
-  return { ...real, coldOpenGame: (...args: Parameters<typeof real.coldOpenGame>) => ((cold.hooks = args[0]), (cold.filesIn = args[4] ?? null), real.coldOpenGame(...args)) };
+  return { ...real, coldOpenGame: (...args: Parameters<typeof real.coldOpenGame>) => ((cold.hooks = args[0]), (cold.filesIn = args[4] ?? null), (cold.spare = args[5] ?? null), real.coldOpenGame(...args)) };
 });
 
 // What the page gives the drive in's game and the hand-off, to call them by hand.
@@ -364,5 +365,68 @@ describe("the files fetched in the cold open for the session after it", () => {
     p.page.turnedAway();
     cold.hooks!.stopped();
     expect([rest.mock.calls.length, stop.mock.calls.length]).toEqual([1, 1]);
+  }, timeLimit(120_000));
+});
+
+describe("the music made ready in the cold open's spare frames", () => {
+  function inScene(o: { lobby?: unknown; pathname?: string } = {}) {
+    installStandInDom();
+    vi.stubGlobal("navigator", {});
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    const pathname = o.pathname ?? `/game/${TOKEN}`;
+    vi.stubGlobal("location", { href: `http://localhost:5174${pathname}`, search: "", pathname });
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
+    const host = { telemetry: { event: () => undefined }, lobby: null as unknown, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
+    const page = createPortAshtonPage(host as never);
+    page.played();
+    host.lobby = o.lobby ?? null;
+    return page;
+  }
+
+  it("is a slice a call, until there is none to do; and none in a party or where the session to come has no run", () => {
+    let left = 3;
+    const step = vi.spyOn(driveBed, "step").mockImplementation(() => left-- > 0);
+    const page = inScene();
+    expect([cold.spare!(), cold.spare!(), cold.spare!(), cold.spare!()]).toEqual([true, true, true, false]);
+    page.turnedAway();
+    step.mockClear();
+    left = 3;
+    for (const o of [{ lobby: { state: { role: "host", members: [1] } } }, { pathname: "/" }]) {
+      const next = inScene(o);
+      expect(cold.spare!()).toBe(false);
+      next.turnedAway();
+    }
+    expect(step).not.toHaveBeenCalled();
+  });
+
+  it("goes on to the drive in, and is let go by every road that does not lead there", () => {
+    const drop = vi.spyOn(driveBed, "drop");
+    const p = carded();
+    // The old session has gone with the drive in to come.
+    cold.hooks!.stopped();
+    expect(drop).not.toHaveBeenCalled();
+    p.opening.failed();
+    expect(drop).toHaveBeenCalledTimes(1);
+    p.page.showLanding(asHtml(p.doc.createElement("div")) as HTMLDivElement, { kind: "home" } as never, { play: () => undefined, toPanel: () => undefined } as never);
+    expect(drop).toHaveBeenCalledTimes(2);
+    p.page.turnedAway();
+    expect(drop).toHaveBeenCalledTimes(3);
+    cold.hooks!.stopped();
+    expect(drop).toHaveBeenCalledTimes(4);
+    p.side.dispose();
+    p.bus.dispose();
+  }, timeLimit(120_000));
+
+  it("plays from the cut on the session's own bus, and nothing of it is left as the session goes", async () => {
+    const p = carded();
+    const music = { hold: vi.fn(), end: vi.fn(), live: () => true };
+    const played = vi.spyOn(p.bus, "driveMusic").mockReturnValue(music);
+    vi.spyOn(driveBed, "take").mockReturnValue("loop" as never);
+    await vi.advanceTimersByTimeAsync(CARD_MS + CARD_BLACK_MS);
+    expect([p.card(), played.mock.calls]).toEqual([null, [["loop"]]]);
+    p.side.dispose();
+    expect(music.end).toHaveBeenCalledWith(0, 0.3);
+    p.bus.dispose();
   }, timeLimit(120_000));
 });
