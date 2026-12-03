@@ -27,6 +27,7 @@ import type { GroundField } from "@csarkosh/engine/sim/ground";
 import { roadCenterX, roadGradeAt } from "@csarkosh/engine/sim/olympic";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { HULL_RADIUS } from "./hull.js";
+import { mouthOf, type Mouth } from "./bridgeMouth.js";
 import { siteFor } from "./siteFor.js";
 
 const abs = Math.abs;
@@ -70,6 +71,8 @@ export type Bridge = {
   /** The z of the channel's axis, and the half width of the channel kept clear under the span. */
   readonly axisZ: number;
   readonly channelHalf: number;
+  /** Where the road inland leaves the highway, at the end of the span the road's side of the deck is open for (`bridgeMouth.ts`): none for a bridge laid by hand. */
+  readonly mouth?: Mouth;
 };
 
 /** The bridges a world has (none, or the cove's river's), as the deck's ground and its drawing read them. */
@@ -84,14 +87,14 @@ export const worldSpans: SpanSource = (seed) => {
   if (made === undefined) {
     const site = siteFor(seed);
     const e = site.estuary;
-    made = e === undefined ? NONE : [{
-      zA: site.anchor.z + e.bridge.zA,
-      zB: site.anchor.z + e.bridge.zB,
-      centreX: (z) => roadCenterX(seed, z),
-      gradeAt: (z) => roadGradeAt(seed, z).h,
-      axisZ: site.anchor.z + e.axisZ,
-      channelHalf: e.channel.half,
-    }];
+    if (e === undefined) made = NONE;
+    else {
+      const zA = site.anchor.z + e.bridge.zA;
+      const zB = site.anchor.z + e.bridge.zB;
+      const centreX = (z: number): number => roadCenterX(seed, z);
+      const mouth = mouthOf(seed, zA, zB, centreX);
+      made = [{ zA, zB, centreX, gradeAt: (z) => roadGradeAt(seed, z).h, axisZ: site.anchor.z + e.axisZ, channelHalf: e.channel.half, ...(mouth === undefined ? {} : { mouth }) }];
+    }
     WORLD.set(seed, made);
   }
   return made;
@@ -169,6 +172,8 @@ export function constrainBridge(seed: number, pos: Point, vel: Point, spans: Spa
     const m = b.centreX(pos.z + 0.5) - b.centreX(pos.z - 0.5);
     const c = 1 / sqrt(1 + m * m);
     const sign = off < 0 ? -1 : 1;
+    // The road inland's side of the deck is open where the road meets the highway: no rail, and no rule that keeps a hull below the deck's level out of its footprint.
+    if (sign > 0 && inMouth(b, pos.z)) continue;
     // The rail's two sides: a hull's centre stands `radius` from its line, inboard of the parapet or outside the deck's side (where the ground beside a deck on the land may stand as high as the deck).
     const inner = BRIDGE_PARAPET - radius / c;
     const outer = BRIDGE_HALF + radius / c;
@@ -228,11 +233,30 @@ export function bridgePiers(b: Bridge): readonly Pier[] {
 /** A pylon's box: its middle in the world, its half side, and its index (the span's first end's west and east, then the second's). */
 export type PylonBox = { readonly x: number; readonly z: number; readonly half: number; readonly index: number };
 
-/** The four pylons of a bridge: just outside the deck's two sides at each end of the span. */
+/** The z of a pylon pair's middle at each end of the span: `PYLON_IN` in from it, except at the end the road inland leaves the highway at, where the pair stands past the junction's mouth (`bridgeMouth.ts`). */
+export function pylonStations(b: Bridge): readonly [number, number] {
+  const m = b.mouth;
+  return [b.zA + (m !== undefined && m.end === "A" ? m.open + PYLON_HALF : PYLON_IN), b.zB - (m !== undefined && m.end === "B" ? m.open + PYLON_HALF : PYLON_IN)];
+}
+
+/** The four pylons of a bridge: just outside the deck's two sides at each end of the span (the pair at the road inland's end further in: `pylonStations`). */
 export function pylonBoxes(b: Bridge): readonly PylonBox[] {
   const out: PylonBox[] = [];
-  for (const z of [b.zA + PYLON_IN, b.zB - PYLON_IN]) for (const side of [-1, 1]) out.push({ x: b.centreX(z) + side * PYLON_OFF, z, half: PYLON_HALF, index: out.length });
+  for (const z of pylonStations(b)) for (const side of [-1, 1]) out.push({ x: b.centreX(z) + side * PYLON_OFF, z, half: PYLON_HALF, index: out.length });
   return out;
+}
+
+/** The stretch of the span's end where the road inland's side of the deck is open, as its z range [lo, hi] (the pylons' near face is the far end of it), or null where the bridge has no road inland. */
+export function mouthRange(b: Bridge): readonly [number, number] | null {
+  const m = b.mouth;
+  if (m === undefined) return null;
+  return m.end === "A" ? [b.zA, b.zA + m.open] : [b.zB - m.open, b.zB];
+}
+
+/** Whether z is in the open stretch: the road inland's side of the deck has no parapet, no sidewalk and no pylon there. */
+export function inMouth(b: Bridge, z: number): boolean {
+  const r = mouthRange(b);
+  return r !== null && z >= r[0] && z < r[1];
 }
 
 /** Holds a hull or a car's circle (of `radius`) out of the pylons' boxes: they stand outside the deck, on the ground beside the approaches. Returns whether it moved. */
@@ -241,7 +265,8 @@ export function constrainPylons(seed: number, pos: Point, vel: Point, spans: Spa
   for (let i = 0; i < list.length; i++) {
     const b = list[i] as Bridge;
     if (pos.z < b.zA - 1 - radius || pos.z > b.zB + 1 + radius) continue;
-    if (pos.z > b.zA + PYLON_IN + PYLON_HALF + radius && pos.z < b.zB - PYLON_IN - PYLON_HALF - radius) continue;
+    const [sa, sb] = pylonStations(b);
+    if (pos.z > sa + PYLON_HALF + radius && pos.z < sb - PYLON_HALF - radius) continue;
     const boxes = pylonBoxes(b);
     for (let k = 0; k < boxes.length; k++) {
       const p = boxes[k] as PylonBox;

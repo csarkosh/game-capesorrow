@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { PLAYER_HALF, SIM_TICK_HZ } from "@csarkosh/engine/sim/constants";
 import type { InputCommand } from "@csarkosh/engine/sim/core";
 import type { GroundField } from "@csarkosh/engine/sim/ground";
-import { inlandRoadAt, roadCenterX, roadGradeAt } from "@csarkosh/engine/sim/olympic";
+import { inlandRoadAt, roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { addPlayer, tickPlayers } from "@csarkosh/engine/sim/tick";
 import { mapDataFor } from "../../src/game/map/mapData.js";
 import { graphFor, planRoute } from "../../src/game/map/mapRoute.js";
@@ -20,12 +20,13 @@ import { newCar } from "../../src/sim/car/start.js";
 import type { CarControls } from "../../src/sim/car/types.js";
 import { BRIDGE_PARAPET, constrainBridge, onSpan, pylonBoxes, worldSpans, type Bridge } from "../../src/sim/town/bridgeDeck.js";
 import { HULL_RADIUS } from "../../src/sim/town/hull.js";
+import { CURB_OUT } from "../../src/sim/town/streetField.js";
 import { siteFor } from "../../src/sim/town/siteFor.js";
 import { worldFor } from "../townWorld/world.js";
 
 const SEEDS: readonly number[] = [20261121, 1, 7, 5, 11];
-/** A kerb's height with a little over, metres. */
-const KERB = 0.2;
+/** A kerb's height: how far the ground may stand off the paving's ground (the street field's window past the curb line), metres. */
+const KERB = CURB_OUT;
 /** The longest stop allowed, ticks. */
 const STILL_MAX = 2 * SIM_TICK_HZ;
 
@@ -68,13 +69,15 @@ type Drive = {
   ticks: number;
   /** The longest run of ticks with the car not moving. */
   stillMax: number;
-  /** The widest a wheel's ground stood from the nearer of the highway's and the road inland's grade lines. */
+  /** The widest a wheel's ground stood from the paving's ground: the ground at the nearest point of the route's line. */
   offPaving: number;
   /** How far under the deck's top a wheel's ground stood while the car was on the span (0 if never under). */
   underDeck: number;
   /** The least distance from any circle's surface to any pylon's box while the car was within 30 m of the end (Infinity if never). */
   pylonClear: number;
   where: string;
+  /** Where the widest departure from the paving's ground was. */
+  offAt: string;
 };
 
 const none: CarControls = { throttle: 0, turn: 0, handbrake: false, boost: false, horn: false };
@@ -96,7 +99,7 @@ function drive(j: Junction, from: { x: number; z: number }, to: { x: number; z: 
   car.hz = (n.z - a.z) / l0;
   car.speed = 0;
   car.y = (world.ground as GroundField).heightAt(a.x, a.z);
-  const out: Drive = { arrived: false, ticks: 0, stillMax: 0, offPaving: 0, underDeck: 0, pylonClear: Infinity, where: "" };
+  const out: Drive = { arrived: false, ticks: 0, stillMax: 0, offPaving: 0, underDeck: 0, pylonClear: Infinity, where: "", offAt: "" };
   const boxes = pylonBoxes(bridge);
   const w = new Float64Array(8);
   const field = world.ground as GroundField;
@@ -126,10 +129,28 @@ function drive(j: Junction, from: { x: number; z: number }, to: { x: number; z: 
       const wx = w[i] as number;
       const wz = w[i + 1] as number;
       const h = field.heightAt(wx, wz);
-      const hw = roadGradeAt(seed, wz).h;
-      const inland = inlandRoadAt(seed, 0, wx);
-      const off = Math.min(Math.abs(h - hw), inland === null ? Infinity : Math.abs(h - inland.grade));
-      if (off > out.offPaving) out.offPaving = off;
+      // The paving's ground: where the route's line passes nearest this wheel (its segments about the point being aimed at).
+      let nx = a.x;
+      let nz = a.z;
+      let nd = Infinity;
+      for (let q = Math.max(0, k - 5); q < Math.min(pts.length - 1, k + 3); q++) {
+        const p0 = pts[q] as { x: number; z: number };
+        const p1 = pts[q + 1] as { x: number; z: number };
+        const ex = p1.x - p0.x;
+        const ez = p1.z - p0.z;
+        const u = Math.max(0, Math.min(1, ((wx - p0.x) * ex + (wz - p0.z) * ez) / (ex * ex + ez * ez + 1e-12)));
+        const d2 = (wx - p0.x - ex * u) ** 2 + (wz - p0.z - ez * u) ** 2;
+        if (d2 < nd) {
+          nd = d2;
+          nx = p0.x + ex * u;
+          nz = p0.z + ez * u;
+        }
+      }
+      const off = Math.abs(h - field.heightAt(nx, nz));
+      if (off > out.offPaving) {
+        out.offPaving = off;
+        out.offAt = `wheel (${wx.toFixed(1)}, ${wz.toFixed(1)}) ground ${h.toFixed(2)}, the route's ${field.heightAt(nx, nz).toFixed(2)} at (${nx.toFixed(1)}, ${nz.toFixed(1)})`;
+      }
       if (onSpanNow) out.underDeck = Math.max(out.underDeck, bridge.gradeAt(wz) - h);
     }
     if (Math.abs(car.z - j.endZ) < 30) {
@@ -154,7 +175,7 @@ function drive(j: Junction, from: { x: number; z: number }, to: { x: number; z: 
 function expectGood(label: string, d: Drive): void {
   expect(d.arrived, `${label}: arrived (${d.where})`).toBe(true);
   expect(d.stillMax, `${label}: longest stop in ticks`).toBeLessThanOrEqual(STILL_MAX);
-  expect(d.offPaving, `${label}: wheel off the paving's ground`).toBeLessThanOrEqual(KERB);
+  expect(d.offPaving, `${label}: wheel off the paving's ground (${d.offAt})`).toBeLessThanOrEqual(KERB);
   expect(d.underDeck, `${label}: wheel under the deck's top on the span`).toBeLessThanOrEqual(0.2);
   expect(d.pylonClear, `${label}: nearest circle to a pylon in the junction`).toBeGreaterThanOrEqual(1);
 }
