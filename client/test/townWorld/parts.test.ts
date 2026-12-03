@@ -56,15 +56,15 @@ describe("the town's part of the renderer", () => {
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]?.[0])).toMatch(/texture arrays could not be made/);
     warn.mockRestore();
-    expect(begun.length).toBe(1);
-    expect((begun[0] as (typeof begun)[number]).name).toBe("town");
+    // (The town's own, and the walkers' trips behind it.)
+    expect(begun.map((b) => b.name)).toEqual(["town", "walkers"]);
     expect(side.waiting()).toBe(1);
     // The first slice is the streets', the quay's and the wharf's: the job is not done after it.
     const first = (begun[0] as (typeof begun)[number]).slices.next();
     expect(first.done).toBe(false);
     // Let go, it cancels what it began.
     side.releaseBodies();
-    expect(cancelled.length).toBe(1);
+    expect(cancelled.length).toBe(2);
     expect(side.waiting()).toBe(0);
   });
 
