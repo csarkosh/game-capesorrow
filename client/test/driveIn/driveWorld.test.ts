@@ -154,6 +154,45 @@ describe("the rolling start", () => {
   }, timeLimit(120_000));
 });
 
+describe("the hold and the roll on every named seed", () => {
+  it("leaves the car exactly at its start, and has it at the run's speed on the first throttle, on starts that are level and one that is not", () => {
+    let steepest = 0;
+    for (const seed of HEAVY_SEEDS) {
+      const at = driveRun(seed, SECONDS) as DriveRun;
+      const { world, car, tick } = session(seed === SEED ? forest : createForest(seed));
+      const before = pose(car);
+      tick(60);
+      expect(pose(car), `seed ${seed}`).toEqual(before);
+      const ground = world.carGround;
+      const grade = (ground.heightAt(car.x + car.hx * 1.3, car.z + car.hz * 1.3) - ground.heightAt(car.x - car.hx * 1.3, car.z - car.hz * 1.3)) / 2.6;
+      steepest = Math.max(steepest, Math.abs(grade));
+      tick(1, { moveZ: 1 });
+      expect(Math.abs(car.speed - at.speed), `seed ${seed}`).toBeLessThan(0.05);
+    }
+    expect(steepest).toBeCloseTo(0.0237, 3);
+  }, timeLimit(240_000));
+
+  it("rolls straight ahead though a turn was held all through the hold", () => {
+    const { car, tick } = session();
+    tick(60, { moveX: 1 });
+    expect(car.steer).toBeGreaterThan(0.5);
+    tick(1, { moveZ: 1 });
+    expect([car.steer, car.yaw]).toEqual([0, 0]);
+    expect(car.slip).toBeCloseTo(0, 12);
+    expect(car.hx * run.hx + car.hz * run.hz).toBeCloseTo(1, 9);
+    const turning = Object.assign(runCar(SEED, SECONDS) as Car, { steer: 0.6, yaw: 0.3, slip: 0.2 });
+    startRolling(turning, 22);
+    expect([turning.steer, turning.yaw, turning.slip]).toEqual([0, 0, 0]);
+  }, timeLimit(120_000));
+
+  it("goes by the world's own run, whatever the rules were asked for", () => {
+    const world = createDriveWorld(forest, true, SECONDS);
+    const p = addPlayer(world, driveRules(0));
+    expect(p.ride.phase).toBe(SEATED);
+    expect(p.yaw).toBe(driveInStart(SEED, SECONDS)!.yaw);
+  }, timeLimit(120_000));
+});
+
 describe("what ends the hold and the rolling start before the first throttle", () => {
   it("the first player out of the seat: back in, the car pulls away from rest", () => {
     const { car, p, tick } = session();

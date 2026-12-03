@@ -21,9 +21,12 @@ export function heldGear(speed: number): number {
   return gear;
 }
 
-/** Puts the car at `speed` along its heading, in the gear the gearbox holds there, with no change under way. The revolutions are the next step's to work out. */
+/** Puts the car at `speed` straight along its heading, its wheels straight whatever turn was held before, in the gear the gearbox holds there, with no change under way. The revolutions are the next step's to work out. */
 export function startRolling(car: Car, speed: number): void {
   car.speed = speed;
+  car.slip = 0;
+  car.yaw = 0;
+  car.steer = 0;
   car.gear = heldGear(speed);
   car.shift = 0;
 }

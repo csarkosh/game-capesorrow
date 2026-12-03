@@ -23,14 +23,19 @@ type DriveWorld = WalkWorld & { opening?: Opening };
 /** Where the first player arrives: a place and a look, as every spawn is, and the car to be seated in. */
 type Seat = ReturnType<typeof WALK_RULES.spawn> & { car?: Car; opening?: Opening };
 
+/** The yaw that looks along the run's heading at its start: a yaw of 0 is +z, and a quarter turn +x. */
+function yawAlong(run: DriveRun): number {
+  return Math.atan2(run.hx, run.hz);
+}
+
 /**
  * The run's start as the session's: where the first player and the world around them begin, with the yaw that looks along the car's
- * heading (a yaw of 0 is +z, and a quarter turn +x). The engine starts the player's look from it, and every command carries that look.
+ * heading. The engine starts the player's look from it, and every command carries that look.
  * Null where the world has no run.
  */
 export function driveInStart(seed: number, seconds: number): { x: number; z: number; yaw: number } | null {
   const run = driveRun(seed, seconds);
-  return run === null ? null : { x: run.x, z: run.z, yaw: Math.atan2(run.hx, run.hz) };
+  return run === null ? null : { x: run.x, z: run.z, yaw: yawAlong(run) };
 }
 
 /** The walk's world with its one car at the start of the run of `seconds`; the walk's own where the world has no run. */
@@ -49,23 +54,23 @@ function waitingIn(world: DriveWorld): Opening | undefined {
   return world.opening?.waiting === true ? world.opening : undefined;
 }
 
-/** The walk's rules, with the first player seated at the run's start, the car held there, and the rolling start. */
+/** The walk's rules, with the first player seated at the run's start, the car held there, and the rolling start. The run is the world's own (`createDriveWorld`), so `seconds`, the scene's length, is not read: there is one run, not two to agree. */
 export function driveRules(seconds: number): Rules<WalkWorld, Walker> {
+  void seconds;
   return {
     ...WALK_RULES,
     spawn: (world): Seat => {
       const opening = waitingIn(world);
       if (opening === undefined) return WALK_RULES.spawn(world);
-      const start = driveInStart(world.forest.seed, seconds);
       const car = world.state.cars[0];
-      if (opening.first !== 0 || start === null || car === undefined || car.seats[0] !== 0 || !atRunStart(car, opening.run)) {
+      if (opening.first !== 0 || car === undefined || car.seats[0] !== 0 || !atRunStart(car, opening.run)) {
         // Anyone after the first ends the wait, whether or not the first is still here.
         opening.waiting = false;
         return WALK_RULES.spawn(world);
       }
       const pos = { x: 0, y: 0, z: 0 };
       seatPlace(car, 0, pos);
-      return { pos, yaw: start.yaw, car, opening };
+      return { pos, yaw: yawAlong(opening.run), car, opening };
     },
     newPlayer: (id, at: Seat) => {
       const p = WALK_RULES.newPlayer(id, at);
