@@ -16,7 +16,7 @@ import { HORN_BIT, IDLE_RPM, INTERACT_BIT, LAMP_BIT } from "../../sim/car/tuning
 import { SEATED, FOOT, type Car, type Ride, type Surface } from "../../sim/car/types.js";
 import type { WalkState, WalkWorld, Walker } from "../../sim.js";
 import { HEARD_WITHIN, earshot, thudStrength, type CarMark } from "./carSound.js";
-import { OUTSIDE, SITTING, roomOf } from "../../sim/inside/rooms.js";
+import { OUTSIDE, roomOf } from "../../sim/inside/rooms.js";
 import { insidePut } from "../../sim/inside/rules.js";
 import { darkFor, doorLine, faceYaw, goinTarget } from "../doors.js";
 import { CAR_RETURNED, DONT_DRINK_AND_DRIVE, GET_IN, GET_OUT, HOST_PUTS_IN, HOST_RETURNS_CAR, NO_ROOM_TO_GET_OUT } from "../words.js";
@@ -38,7 +38,8 @@ import type { GaugeFeed } from "./gauges.js";
 import { VIEW_SEEN } from "./viewKeys.js";
 import { drinksNow } from "../../sim/needs/needs.js";
 import { CUT_OFF_LINE } from "../words.js";
-import { listenOrderKeys, ORDER_PICK, orderItems, refusedPick, takeOrderBits, type OrderEntry, type OrderKeyTarget } from "../needs/orderList.js";
+import { createSeated, listenMenuKey, type MenuKeyTarget } from "../needs/seated.js";
+import { listenOrderKeys, ORDER_PICK, refusedPick, takeOrderBits, type OrderEntry, type OrderKeyTarget } from "../needs/orderList.js";
 import { HORN_HELD, createHornKey, type HornKeyTarget } from "./hornKey.js";
 import { SPORT, listenSportKey, setDriving, type SportKeyTarget } from "./sportMode.js";
 
@@ -196,16 +197,19 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
   const hornKey = createHornKey(typeof window === "undefined" ? null : (window as unknown as HornKeyTarget), () => typeof document !== "undefined" && document.pointerLockElement !== null);
   // Shift changes between Drive and Sport while the local player drives (`sportMode.ts`).
   const undoSportKey = listenSportKey(typeof window === "undefined" ? null : (window as unknown as SportKeyTarget), () => typeof document !== "undefined" && document.pointerLockElement !== null);
-  // The list a sitter orders from (`../needs/orderList.ts`): keys 1 to 4 pick; the HUD's buttons pick the same way. What is shown, for the keys to read.
-  let orders: readonly OrderEntry[] = [];
+  // The paper menu a sitter orders from (`../needs/seated.ts`, `../needs/orderList.ts`): keys 1 to 4 pick; the card's lines pick the same way. Its entries, while the card is open, are `orders()`.
+  const seated = createSeated(host.hud, (yaw, pitch) => host.input.setLook(yaw, pitch));
+  const orders = (): readonly OrderEntry[] => seated.pickable();
+  const undoMenuKey = listenMenuKey(typeof window === "undefined" ? null : (window as unknown as MenuKeyTarget), () => typeof document !== "undefined" && document.pointerLockElement !== null, () => seated.reopen());
   // Until when (the clock's seconds) the bartender's cut-off line stands as a heard line.
   let refusedUntil = -1;
-  const undoOrderKeys = listenOrderKeys(typeof window === "undefined" ? null : (window as unknown as OrderKeyTarget), () => typeof document !== "undefined" && document.pointerLockElement !== null, () => orders.length);
+  const undoOrderKeys = listenOrderKeys(typeof window === "undefined" ? null : (window as unknown as OrderKeyTarget), () => typeof document !== "undefined" && document.pointerLockElement !== null, () => orders().length);
   const forget = (): void => {
     touched.clear();
     marks.clear();
     lastPhase = -1;
     voiceOn = false;
+    seated.reset();
   };
   let line: string | null = null;
   const press = { down: () => host.touchModel.interactDown(), up: () => host.touchModel.interactUp() };
@@ -329,6 +333,8 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       hornKey.dispose();
       undoSportKey();
       undoOrderKeys();
+      undoMenuKey();
+      seated.reset();
       ORDER_PICK.index = -1;
       HORN_HELD.button = false;
       resetHand();
@@ -345,9 +351,9 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       // A touch driver's handbrake button (`driveButtons.ts`) is the keyboard's Space.
       if (DRIVE_HELD.handbrake) out.buttons |= MoveButton.Jump;
       // A pick from the order list (a key or a button) is one command's: the order bit with the item's index.
-      if (orders.length > 0) {
+      if (orders().length > 0) {
         // Alcohol past the cut-off is not sent: the bartender says the line instead (the host would refuse it with no word).
-        if (me !== undefined && refusedPick(orders, ORDER_PICK.index, drinksNow(me.needs, (world as WalkWorld | undefined)?.state.tick ?? 0))) {
+        if (me !== undefined && refusedPick(orders(), ORDER_PICK.index, drinksNow(me.needs, (world as WalkWorld | undefined)?.state.tick ?? 0))) {
           ORDER_PICK.index = -1;
           refusedUntil = clock() + CUT_OFF_SECONDS;
         } else out.buttons |= takeOrderBits();
@@ -372,14 +378,8 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       // The ground the cars' bodies are shaken by (`bodySway.ts`) is this world's.
       SWAY_GROUND.seed = seed;
       set(lineFor(watch, now, promptFor(self, cars, seed, state.tick, state.players.values())));
-      // The order list: while the local player sits in a room that serves and has no order waiting.
-      const room = self !== undefined && seed !== null && self.ride.phase === FOOT && self.inside.phase === SITTING && self.order.item === -1 ? roomOf(seed, self.inside.place) : undefined;
-      const next = room === undefined ? [] : orderItems(room);
-      if (next.length !== orders.length || next.some((e, i) => e.item !== (orders[i] as OrderEntry).item)) {
-        orders = next;
-        if (next.length === 0) ORDER_PICK.index = -1;
-        host.hud.setOrders(next.length === 0 ? null : next.map((e) => e.label), (i) => (ORDER_PICK.index = i));
-      }
+      // The menu: while the local player sits in a room that serves (it is handed to them by the server who comes over, or at once where none can).
+      seated.step(seed, self, now);
       // What the town's people are saying this frame, over their heads (`town/speech.ts`: the renderer's part leaves it there).
       host.hud.setSpeech(captionsShown());
       // What the street hears of the rooms: the murmur, and its closed caption as it comes into earshot (`town/indoorLife.ts`).

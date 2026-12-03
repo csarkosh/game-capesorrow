@@ -20,6 +20,8 @@ import { insideRooms, newInside, SITTING, type InsideRoom } from "../../src/sim/
 import { doorPlace } from "../../src/sim/car/seats.js";
 import { HORN_BIT, INTERACT_BIT, LEAVE_SPEED, ORDER_BIT } from "../../src/sim/car/tuning.js";
 import { ORDER_PICK } from "../../src/game/needs/orderList.js";
+import { spotsOf } from "../../src/sim/needs/spots.js";
+import { SERVICE } from "../../src/game/needs/service.js";
 import { newCar } from "../../src/sim/car/start.js";
 import { ENTERING, FOOT, LEAVING, SEATED, type Car, type Ride } from "../../src/sim/car/types.js";
 import { SWAY_INPUT } from "../../src/game/hand/armSway.js";
@@ -137,8 +139,8 @@ function pageHost(touch: boolean): { host: never; said: Said; world: { current: 
     touchStart: touch,
     touchModel: { interactDown: () => said.down++, interactUp: () => said.up++ },
     ambient: { voice: () => heard, car: (s: { speed: number; throttle: number; surface: number; distance: number; driven: boolean } | null) => { if (s !== null) carVoice(s.speed, s.throttle, s.surface as 0, s.distance, s.driven, heard); said.voice.push(s === null ? null : { ...s }); }, thud: (v: number) => said.thuds.push(v), door: () => said.doors++, horn: (v: number) => said.horns.push(v), indoor: (level: number, voices: number) => { said.indoor = [level, voices]; }, indoorHeard: () => ({ level: said.indoor[0], voices: said.indoor[1] }) },
-    input: { engaged: true },
-    hud: { setSport: (shown: boolean, touch: boolean, sport: boolean) => said.sport.push([shown, touch, sport]), setHorn: (shown: boolean, touch: boolean, sounding: boolean) => said.hornShown.push([shown, touch, sounding]), setDrive: (feed: { rpm: number; gear: number; speed: number; boost: boolean } | null, away: boolean) => { said.drive.push(feed === null ? null : { ...feed }); said.away.push(away); }, setMap: (f: unknown) => said.maps.push(f === null ? null : { ...(f as object) }), setLampKind: (k: string | null) => said.kind.push(k), setDark: () => undefined, setSpeech: (lines: readonly { text: string }[]) => { said.speech = lines.map((l) => l.text); }, setOrders: () => undefined, setHeard: (line: string | null) => { said.heard = line; }, setPrompt: (line: string | null, press?: unknown) => said.prompt.push([line, press]), flash: (line: string) => said.flash.push(line) },
+    input: { engaged: true, setLook: () => undefined },
+    hud: { setSport: (shown: boolean, touch: boolean, sport: boolean) => said.sport.push([shown, touch, sport]), setHorn: (shown: boolean, touch: boolean, sounding: boolean) => said.hornShown.push([shown, touch, sounding]), setDrive: (feed: { rpm: number; gear: number; speed: number; boost: boolean } | null, away: boolean) => { said.drive.push(feed === null ? null : { ...feed }); said.away.push(away); }, setMap: (f: unknown) => said.maps.push(f === null ? null : { ...(f as object) }), setLampKind: (k: string | null) => said.kind.push(k), setDark: () => undefined, setSpeech: (lines: readonly { text: string }[]) => { said.speech = lines.map((l) => l.text); }, setMenu: () => undefined, setHeard: (line: string | null) => { said.heard = line; }, setPrompt: (line: string | null, press?: unknown) => said.prompt.push([line, press]), flash: (line: string) => said.flash.push(line) },
     get activeWorld() { return world.current; },
   };
   return { host: host as never, said, world };
@@ -662,15 +664,25 @@ describe("the car's half of a session", () => {
 describe("the order list's pick in the command", () => {
   it("adds no order bits with no list shown, and exactly the order bit with the index for one command after a pick", () => {
     const { host } = pageHost(false);
-    const side = createCapeSide(host, WALK_SIDE);
+    const now = { t: 10 };
+    const side = createCapeSide(host, WALK_SIDE, () => now.t);
     const room = insideRooms(seed).find((r) => r.name === "bar") as InsideRoom;
     const sitting = walker(0, 0);
-    sitting.inside = { place: room.id, phase: SITTING, ticks: 0, spot: 0 };
+    sitting.inside = { place: room.id, phase: SITTING, ticks: 0, spot: spotsOf(room).find((sp) => sp.kind === "seat")!.id };
+    SERVICE.staff = false;
     const s: WalkState = { tick: 1, players: new Map([[7, sitting]]), nextEntityId: 9, clockShift: 0, rngSeed: 1, cars: [] };
     const cmd = (me: Walker): number => side.command({ seq: 1, moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0 } as never, me, undefined as never).buttons;
     // No list yet (the frame has not shown it): a pick sent by nothing adds nothing.
     expect(cmd(sitting)).toBe(0);
+    // The menu is handed over after the server's walk (here none is drawn: about two seconds), and not before.
     side.afterSync({ forest: { seed } } as never, s, 7, sitting, null);
+    ORDER_PICK.index = 2;
+    expect(cmd(sitting)).toBe(0);
+    ORDER_PICK.index = -1;
+    for (let i = 0; i < 30; i++) {
+      now.t += 0.1;
+      side.afterSync({ forest: { seed } } as never, s, 7, sitting, null);
+    }
     ORDER_PICK.index = 2;
     expect(cmd(sitting)).toBe(ORDER_BIT | (2 << 5));
     expect(cmd(sitting)).toBe(0);

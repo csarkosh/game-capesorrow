@@ -9,7 +9,7 @@ import { tr } from "./i18n/tr.js";
 import { lineIcon } from "@csarkosh/engine/game/icons";
 import type { PageHud } from "@csarkosh/engine/game/sessionGame";
 import { displayLanguage, slur } from "./game/needs/slur.js";
-import { HORN_LABEL, MAP_BUTTON_LABEL, PAUSE_LABEL, SPORT_LABEL } from "./game/words.js";
+import { HORN_LABEL, MAP_BUTTON_LABEL, MENU_NOT_NOW, MENU_OPEN, PAUSE_LABEL, SPORT_LABEL } from "./game/words.js";
 import { HORN_HELD } from "./game/car/hornKey.js";
 import { toggleSport } from "./game/car/sportMode.js";
 import { WATCH_SEEN, toggleWatch } from "./game/hand/watchSeen.js";
@@ -35,11 +35,31 @@ const STYLE = `
 @media (max-width: 519px) { .walk-hud.driving .flash { bottom: max(176px, var(--gauge-top, 0px)); } }
 .walk-hud .prompt { top: 56%; }
 .walk-hud .prompt.pressable { pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; padding: 10px 0; }
-.walk-hud .orders { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); display: none; gap: 8px; flex-wrap: wrap; justify-content: center; max-width: 90%; pointer-events: auto; }
-.walk-hud .orders.shown { display: flex; }
-.walk-hud .orders button { color: #fff; background: rgba(16, 16, 20, 0.72); border: 1px solid rgba(255, 255, 255, 0.28); border-radius: 18px; padding: 8px 14px; font: 500 14px/1 system-ui, sans-serif; cursor: pointer; touch-action: manipulation; }
-.walk-hud .orders button:hover, .walk-hud .orders button:focus-visible { border-color: #ffd24d; }
-.walk-hud .orders .key { opacity: 0.6; margin-right: 6px; }
+/* The paper menu a seated player is handed: a card centred low over the view with the room visible round it, slid up as it opens; one look per place (the bar's dark taproom board, the cafe's chalkboard, the restaurant's cream printed card). The line at the seat goes to the top while it stands. */
+.walk-hud.carding .prompt { top: 7%; }
+.walk-hud .menu { position: absolute; left: 50%; bottom: calc(5% + env(safe-area-inset-bottom, 0px)); width: min(calc(100vw - 32px), 400px); max-height: 56vh; overflow-y: auto; box-sizing: border-box; padding: 14px 16px 12px;
+  transform: translate(-50%, 24px); opacity: 0; visibility: hidden; pointer-events: none; transition: transform 320ms ease-out, opacity 240ms ease-out, visibility 0s linear 320ms; border-radius: 6px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55); }
+.walk-hud .menu.shown { transform: translate(-50%, 0); opacity: 1; visibility: visible; pointer-events: auto; transition: transform 320ms ease-out, opacity 240ms ease-out, visibility 0s; }
+.walk-hud .menu h2 { margin: 0 0 8px; padding-bottom: 6px; text-align: center; font-size: 20px; line-height: 1.2; font-weight: 700; letter-spacing: 0.04em; }
+.walk-hud .menu ul { list-style: none; margin: 0; padding: 0; }
+.walk-hud .menu li button { display: flex; align-items: baseline; gap: 10px; width: 100%; box-sizing: border-box; min-height: 44px; text-align: left; padding: 7px 8px; margin: 0; background: transparent; color: inherit; border: 0; border-radius: 4px; cursor: pointer; touch-action: manipulation; font: inherit; }
+.walk-hud .menu li button:hover, .walk-hud .menu li button:focus-visible { background: rgba(255, 210, 77, 0.16); outline: 1px solid rgba(255, 210, 77, 0.6); }
+.walk-hud .menu .key { flex: none; width: 1.4em; opacity: 0.65; font-weight: 700; }
+.walk-hud .menu .text { display: flex; flex-direction: column; gap: 2px; }
+.walk-hud .menu .name { font-size: 17px; font-weight: 600; }
+.walk-hud .menu .blurb { font-size: 13px; opacity: 0.75; }
+.walk-hud .menu .close { display: block; margin: 8px auto 0; min-height: 40px; padding: 6px 18px; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 18px; opacity: 0.8; cursor: pointer; font: 500 14px/1 system-ui, sans-serif; touch-action: manipulation; }
+.walk-hud .menu.look-bar { background: #1b1410; color: #f1dfc2; border: 2px solid #5b3d22; font-family: Georgia, "Times New Roman", serif; }
+.walk-hud .menu.look-bar h2 { border-bottom: 1px solid #8a6a3c; color: #e8b25c; text-transform: uppercase; }
+.walk-hud .menu.look-cafe { background: #25302b; color: #f2f2ea; border: 8px solid #7a5a3a; border-radius: 4px; font-family: "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive, system-ui; }
+.walk-hud .menu.look-cafe h2 { border-bottom: 2px dashed rgba(242, 242, 234, 0.55); }
+.walk-hud .menu.look-restaurant { background: #f6efdc; color: #2f2418; border: 1px solid #b9a77f; font-family: Georgia, "Times New Roman", serif; }
+.walk-hud .menu.look-restaurant h2 { border-bottom: 1px double #8a7447; font-style: italic; font-weight: 600; }
+/* The button that brings the card back once it was put away. */
+.walk-hud .menubtn { position: absolute; left: 50%; bottom: calc(5% + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: none; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; color: #fff; background: rgba(16, 16, 20, 0.72); border: 1px solid rgba(255, 255, 255, 0.28); border-radius: 22px; font: 500 14px/1 system-ui, sans-serif; cursor: pointer; touch-action: manipulation; pointer-events: auto; }
+.walk-hud .menubtn.shown { display: flex; }
+.walk-hud .menubtn:hover, .walk-hud .menubtn:focus-visible { border-color: #ffd24d; }
+.walk-hud .menubtn .key { opacity: 0.6; }
 .walk-hud .say { position: absolute; transform: translate(-50%, -100%); max-width: 22em; padding: 3px 8px; border-radius: 6px; background: #0b0d10b8; color: #f0efe9; font: 13px/1.3 ui-sans-serif, system-ui, sans-serif; text-align: center; white-space: normal; text-shadow: 0 1px 1px #000; will-change: transform, opacity; }
 .walk-hud .say.mean { color: #ffd9c2; }
 .walk-hud .heard { position: absolute; left: 50%; bottom: 13%; transform: translateX(-50%); max-width: 28em; padding: 3px 10px; border-radius: 6px; background: #0b0d10b8; color: #e4e3dc; font: italic 13px/1.3 ui-sans-serif, system-ui, sans-serif; text-align: center; text-shadow: 0 1px 1px #000; transition: opacity 400ms ease; opacity: 0; }
@@ -163,6 +183,10 @@ html.cape-driving .touch .lamp { bottom: calc(208px + env(safe-area-inset-bottom
 /** How long the screen takes to go black, and to clear, in milliseconds: a door's hold is longer than the first, so the screen is black before a player is moved. */
 export const DARK_MS = 200, CLEAR_MS = 450;
 
+/** What the HUD paints of a menu card (`game/needs/menuCard.ts` makes it). */
+export type MenuView = { readonly look: string; readonly title: string; readonly open: boolean; readonly lines: readonly { readonly key: string; readonly name: string; readonly blurb: string }[]; readonly reopenKey: string };
+export type MenuActions = { pick(index: number): void; close(): void; reopen(): void };
+
 /**
  * The page's HUD with a line at a door: the line, or none, and what a press of it does (a touch player's interact); and a black cover over the
  * scene (under the lines) that goes dark and clears by a fade, for walking through a door.
@@ -182,8 +206,11 @@ export type WalkHud = PageHud & {
   /** The local player as the map is to show them, or null where there is none (the map is then hidden). */
   setMap(frame: MapFrame | null): void;
   setSpeech(lines: readonly { readonly x: number; readonly y: number; readonly text: string; readonly alpha: number; readonly depth: number; readonly mean: boolean; readonly drunk?: boolean }[]): void;
-  /** The list a sitting player orders from, as buttons under the door line (null: none); a button's press calls `pick` with its index. Keys 1 to 4 are the side's. */
-  setOrders(labels: readonly string[] | null, pick?: (index: number) => void): void;
+  /**
+   * The paper menu a seated player is handed (null: none, and no Menu button either). `open` shows the card, else the Menu button that brings it back; a line's press calls `on.pick` with
+   * its index, "Not now" `on.close` and the button `on.reopen`. The text is English and is translated here. Built once per call: the side calls it when the card changes, never per frame.
+   */
+  setMenu(menu: MenuView | null, on?: MenuActions): void;
   /** The closed caption of a sound with no speaker to hang it on (a room's murmur through its wall), at the foot of the view; null for none. */
   /** The caption heard; `drunk` slurs it after it is translated. */
   setHeard(line: string | null, drunk?: boolean): void;
@@ -364,10 +391,16 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   for (const type of ["pointerup", "pointercancel", "pointerleave"]) prompt.addEventListener(type, release);
   // The people's lines: a few captions, made as they are needed and kept, under the status and the prompt.
   const says: HTMLDivElement[] = [];
-  const orders = document.createElement("div");
-  orders.className = "orders";
-  // A press on a button is kept from the look drag under it.
-  orders.addEventListener("pointerdown", (e) => e.stopPropagation());
+  const menu = document.createElement("div");
+  menu.className = "menu";
+  // A press on the card is kept from the look drag under it.
+  menu.addEventListener("pointerdown", (e) => e.stopPropagation());
+  const menuBtn = document.createElement("button");
+  menuBtn.type = "button";
+  menuBtn.className = "menubtn";
+  menuBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+  let menuOn: MenuActions | undefined;
+  menuBtn.addEventListener("click", () => menuOn?.reopen());
   const speech = document.createElement("div");
   speech.className = "speech";
   // The closed caption of a sound that has no head to stand over.
@@ -380,7 +413,7 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   const controls = hooks === null ? null : makeControls(hooks);
   const horn = controls === null ? null : makeHorn();
   const sportSwitch = controls === null ? null : makeSport();
-  root.append(cover, blur, speech, heard, status, flash, prompt, orders, ...(controls === null || horn === null || sportSwitch === null ? [] : [controls.lamp, horn, sportSwitch.el, controls.mapBtn, controls.pause]));
+  root.append(cover, blur, speech, heard, status, flash, prompt, menu, menuBtn, ...(controls === null || horn === null || sportSwitch === null ? [] : [controls.lamp, horn, sportSwitch.el, controls.mapBtn, controls.pause]));
   style.textContent += DRIVE_BUTTONS_CSS;
   container.append(style, root);
   // The map in the corner: only the game's own HUD has one (a status line alone has none), and only where there is a page to put it on.
@@ -430,19 +463,50 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       prompt.textContent = line === null ? "" : tr(line);
       prompt.classList.toggle("pressable", press !== null);
     },
-    setOrders(labels, pick) {
-      orders.replaceChildren();
-      orders.classList.toggle("shown", labels !== null);
-      labels?.forEach((label, i) => {
+    setMenu(card, on) {
+      menuOn = on;
+      menu.replaceChildren();
+      menuBtn.replaceChildren();
+      const open = card !== null && card.open;
+      menu.classList.toggle("shown", open);
+      menuBtn.classList.toggle("shown", card !== null && !card.open);
+      root.classList.toggle("carding", open);
+      if (card === null) return;
+      menu.className = `menu look-${card.look}${open ? " shown" : ""}`;
+      const title = document.createElement("h2");
+      title.textContent = tr(card.title);
+      const list = document.createElement("ul");
+      card.lines.forEach((line, i) => {
+        const item = document.createElement("li");
         const b = document.createElement("button");
         b.type = "button";
         const key = document.createElement("span");
         key.className = "key";
-        key.textContent = String(i + 1);
-        b.append(key, tr(label));
-        b.addEventListener("click", () => pick?.(i));
-        orders.append(b);
+        key.textContent = line.key;
+        const text = document.createElement("span");
+        text.className = "text";
+        const name = document.createElement("span");
+        name.className = "name";
+        name.textContent = tr(line.name);
+        const blurb = document.createElement("span");
+        blurb.className = "blurb";
+        blurb.textContent = tr(line.blurb);
+        text.append(name, blurb);
+        b.append(key, text);
+        b.addEventListener("click", () => on?.pick(i));
+        item.append(b);
+        list.append(item);
       });
+      const close = document.createElement("button");
+      close.type = "button";
+      close.className = "close";
+      close.textContent = tr(MENU_NOT_NOW);
+      close.addEventListener("click", () => on?.close());
+      menu.append(title, list, close);
+      const reopenKey = document.createElement("span");
+      reopenKey.className = "key";
+      reopenKey.textContent = card.reopenKey;
+      menuBtn.append(tr(MENU_OPEN), reopenKey);
     },
     setMap(frame) {
       map?.frame(frame);

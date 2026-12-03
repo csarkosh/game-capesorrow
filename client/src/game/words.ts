@@ -54,6 +54,30 @@ export const MENU_WORDS: Readonly<Record<ItemId, string>> = {
   beer: ITEM_BEER, whiskey: ITEM_WHISKEY, wine: ITEM_WINE, water: ITEM_WATER, coffee: ITEM_COFFEE, pretzels: ITEM_PRETZELS, pastry: ITEM_PASTRY, sandwich: ITEM_SANDWICH, meal: ITEM_MEAL,
 };
 
+/**
+ * The paper menu a seated player is handed in a bar, a cafe or a restaurant (`game/needs/menuCard.ts`). The restaurant's meal is the salmon house's
+ * one dish: the item stays `meal` for the rules, and the card calls it this. No prices: there is no money in the game.
+ */
+export const ITEM_SALMON = "Cedar-plank salmon";
+/** The close control of the menu card (a button): puts the card away while the player stays seated. */
+export const MENU_NOT_NOW = "Not now";
+/** The button (with a key beside it) that brings the card back after it was put away. One word. */
+export const MENU_OPEN = "Menu";
+/** The bar's board: one short line under each drink or bite. Dry, warm, a taproom's voice. */
+export const MENU_LINE_BAR_BEER = "Local amber, on tap.";
+export const MENU_LINE_BAR_WHISKEY = "Rye, neat or with one cube.";
+export const MENU_LINE_BAR_WATER = "A tall glass, with ice.";
+export const MENU_LINE_BAR_PRETZELS = "Warm, with grainy mustard.";
+/** The cafe's chalkboard: short lines in a friendly voice. */
+export const MENU_LINE_CAFE_COFFEE = "Fresh and strong, in a thick mug.";
+export const MENU_LINE_CAFE_PASTRY = "Baked this morning.";
+export const MENU_LINE_CAFE_SANDWICH = "On house bread, with a pickle.";
+export const MENU_LINE_CAFE_WATER = "Cold, from the tap.";
+/** The restaurant's printed menu: a little more formal. The salmon is smoked on a cedar plank over alder. */
+export const MENU_LINE_RESTAURANT_SALMON = "Smoked on cedar over alder, with greens and lemon.";
+export const MENU_LINE_RESTAURANT_WINE = "A glass of the house red.";
+export const MENU_LINE_RESTAURANT_WATER = "Still, with a slice of lemon.";
+
 /** What `carhome` says when the car is back, and what a follower is told in its place. */
 export const CAR_RETURNED = "The car is back at the office.";
 export const HOST_RETURNS_CAR = "Only the host can bring the car back.";

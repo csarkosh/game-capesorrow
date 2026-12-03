@@ -67,7 +67,7 @@ import { after, createLateJoin, nextFrame, type LateJoin } from "./lateJoin.js";
 import { HAND_SWITCH } from "../hand/handSwitch.js";
 import { roomDrawn } from "../insideReady.js";
 import { createInsideParts, hidesTown, insidePeople, whereOf, type InsideParts } from "./insideParts.js";
-import { fitsInRoom, roomOf, type Inside } from "../../sim/inside/rooms.js";
+import { fitsInRoom, roomOf, SITTING, type Inside } from "../../sim/inside/rooms.js";
 import { WALKER_KEY, createPeopleParts, type PeopleParts, type PlacedPerson } from "./peopleParts.js";
 import { newDazzle, shieldOf, stepDazzle, type DazzleSet } from "./peopleDazzle.js";
 import { fenceHolds, newFence, stepFence } from "./peopleFence.js";
@@ -77,6 +77,8 @@ import { TORCH_ANGLE, createWarmUp, lightTorch, newTorchState } from "../hand/ha
 import { ACT_SPECS, DIVE, RUN, SHOVE_LANDS } from "./dive.js";
 import { newReact, nudgeOf, pairUp, stepReact, venueOfReason, venueOfTrade, type Nudge, type ReactPlayer, type Seen } from "./peopleReact.js";
 import { noseOf, stepNeeds, type NeedsPlayer } from "./peopleNeeds.js";
+import { newWaiter, stepWaiter } from "./waiter.js";
+import { stepEyeDrop } from "../needs/seatedView.js";
 import { newTemper, provoke as provokeTemper, stepTemper, temperState } from "./peopleTemper.js";
 import { createSplashParts, type SplashParts } from "./splashParts.js";
 import { newWalkerTimes, stepWalkerTimes, walkerDone, walkerHour, walkerStill } from "./walkerTime.js";
@@ -277,6 +279,9 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   };
   // The view's small answer to an arm rising or falling (`../hand/armSway.ts`), added to the eye in `shot`.
   const armSway = createArmSway();
+  // How far the eye is down from standing while the local player sits (`../needs/seatedView.ts`), and the server who comes to the table (`waiter.ts`).
+  let eyeDrop = 0;
+  const waiter = newWaiter();
   // The player's hand and torch (`../hand/handParts.ts`) and the left arm with the watch (`../hand/watchParts.ts`), each loaded from its file when it is first wanted, or ahead of
   // that once the world has stood a while (`../hand/armLoad.ts`); a file that does not load is said so once and its arm is not drawn. Then the materials that read the torch's beam
   // (`FLASH_CODE`: the rooms'); the frame's dt and camera axes.
@@ -470,6 +475,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
     stepReact(react, seen, whereNow === 0 ? knockCars : NO_POSES, player, peopleDt, shownHour, blockedNow());
     // Whoever smells, is drunk or is very hungry, thirsty or tired, among all the players, is answered by the people near them (`peopleNeeds.ts`).
     stepNeeds(react, seen, needsOf(state as { readonly players: ReadonlyMap<number, unknown>; readonly tick?: number }), peopleDt, shownHour, whereNow, blockedNow(), leaveAlone);
+    // The server of the local player's table, while they sit in a room that serves (`waiter.ts`).
+    stepWaiter(waiter, react, seen, whereNow === 0 ? undefined : roomOf(worldSeed, whereNow), blockedNow());
     // What holds and throws the local player, for the commands the game sends (`playerPush.ts`).
     setPlayerPush(player !== null && player.onFoot ? temper.push : null);
     // What the street hears of the rooms (`indoorLife.ts`): only from the street, and only by a player on foot (a car's own noise is in the way).
@@ -950,6 +957,9 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         const hidden = !foot || phase === 1 || phase === 3;
         const sway = armSway.step(dt, hidden ? null : (handLoad.made()?.pose.raised ?? 0), hidden ? null : WATCH_SEEN.raised, SWAY_INPUT.scale, SWAY_INPUT.paused);
         pose.y += sway.dy;
+        // Seated: the eye comes down to a sitter's height, and back up as they get up (`../needs/seatedView.ts`).
+        eyeDrop = stepEyeDrop(eyeDrop, !hidden && phase === SITTING, dt);
+        pose.y -= eyeDrop;
         pose.pitch += sway.pitch;
         pose.roll += sway.roll;
         // What the drinks do to the view (`../needs/drunkLook.ts`, written each frame by the needs' half of the session): a slow roll and turn, nothing while sober.
@@ -958,6 +968,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         return out;
       }
       armSway.reset();
+      eyeDrop = 0;
       if (ride.car !== chasedCar) chase.started = false;
       chasedCar = ride.car;
       shownSeat = seatStep(shownSeat, seatTarget(ride.phase, ride.ticks), dt);

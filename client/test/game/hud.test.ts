@@ -350,20 +350,37 @@ describe("the HUD's switch between Drive and Sport", () => {
   });
 });
 
-describe("the order list's buttons", () => {
-  it("shows a button for each label with its key, picks by index, and goes on null", () => {
+describe("the paper menu card", () => {
+  const card = (open: boolean): { look: string; title: string; open: boolean; lines: { key: string; name: string; blurb: string }[]; reopenKey: string } => ({
+    look: "bar", title: "The Anchor", open, reopenKey: "E",
+    lines: [{ key: "1", name: "Beer", blurb: "Local amber, on tap." }, { key: "2", name: "Water", blurb: "A tall glass, with ice." }],
+  });
+  it("shows the title, a line each with its key and its blurb, picks by index, closes, and brings the card back by its button", () => {
     const { container, hud } = made();
-    const picked: number[] = [];
-    hud.setOrders(["Beer", "Whiskey", "Water", "Pretzels"], (i) => picked.push(i));
-    const list = container.querySelector("div.orders") as StandInElement;
-    expect(list.classList.contains("shown")).toBe(true);
-    const buttons = list.querySelectorAll("button");
-    expect(buttons.length).toBe(4);
-    expect(buttons[0]?.textContent).toBe("1Beer");
-    buttons[2]?.click();
-    expect(picked).toEqual([2]);
-    hud.setOrders(null);
-    expect(list.classList.contains("shown")).toBe(false);
+    const log: string[] = [];
+    const on = { pick: (i: number) => log.push(`pick ${i}`), close: () => log.push("close"), reopen: () => log.push("reopen") };
+    hud.setMenu(card(true), on);
+    const menu = container.querySelector("div.menu") as StandInElement;
+    expect(menu.classList.contains("shown")).toBe(true);
+    expect(menu.querySelector("h2")?.textContent).toBe("The Anchor");
+    const lines = menu.querySelectorAll("li").map((li) => li.querySelector("button") as StandInElement);
+    expect(lines.length).toBe(2);
+    expect(lines[0]?.querySelector("span.key")?.textContent).toBe("1");
+    expect(lines[0]?.querySelector("span.name")?.textContent).toBe("Beer");
+    expect(lines[0]?.querySelector("span.blurb")?.textContent).toBe("Local amber, on tap.");
+    lines[1]?.click();
+    (menu.querySelector("button.close") as StandInElement).click();
+    expect(log).toEqual(["pick 1", "close"]);
+    const btn = container.querySelector("button.menubtn") as StandInElement;
+    expect(btn.classList.contains("shown")).toBe(false);
+    hud.setMenu(card(false), on);
+    expect(btn.classList.contains("shown")).toBe(true);
+    expect(container.querySelector("div.menu")?.classList.contains("shown")).toBe(false);
+    btn.click();
+    expect(log).toEqual(["pick 1", "close", "reopen"]);
+    hud.setMenu(null);
+    expect(btn.classList.contains("shown")).toBe(false);
+    expect(container.querySelector("div.menu")?.classList.contains("shown")).toBe(false);
     hud.dispose();
   });
 });
