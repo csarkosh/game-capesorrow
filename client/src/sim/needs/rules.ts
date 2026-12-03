@@ -14,7 +14,7 @@ import { FOOT } from "../car/types.js";
 import { INTERACT_BIT, ORDER_BIT } from "../car/tuning.js";
 import { groundAt } from "../inside/designWalk.js";
 import { fitsInRoom, fromRoom, INSIDE, roomOf, SITTING, ASLEEP, WASHING, type Inside, type InsideRoom } from "../inside/rooms.js";
-import { ALCOHOL, consume, drinksNow, startNeeds, wash, type Needs } from "./needs.js";
+import { ALCOHOL, HOUR_TICKS, consume, drinksNow, night, rest, startNeeds, wash, type Needs } from "./needs.js";
 import { menuOf, servesOf, spotAt, spotsOf, type Spot } from "./spots.js";
 
 /** Ticks from an order to the plate on the table, and from the plate to the last bite or swallow (at 60 a second). */
@@ -38,8 +38,8 @@ export type NeedsPlayer = {
   needs: Needs;
   order: { item: number; ticks: number };
 };
-/** What the rules read of the world: its seed, its tick. */
-export type NeedsWorld = { forest: { seed: number }; state: { tick: number } };
+/** What the rules read of the world: its seed, its tick, the night's jump of the shared clock, and the console's hour that clock counts from. */
+export type NeedsWorld = { forest: { seed: number }; state: { tick: number; clockShift: number }; baseHour: number };
 
 /** Whether a phase is one the player is kept in place in. */
 function placed(phase: number): boolean {
@@ -118,7 +118,9 @@ export function needsMove(world: NeedsWorld, p: NeedsPlayer, cmd: InputCommand):
     p.order = { item: -1, ticks: 0 };
     return false;
   }
-  if (p.inside.phase === SITTING && (cmd.moveX !== 0 || cmd.moveZ !== 0)) getUp(room, p);
+  const moving = cmd.moveX !== 0 || cmd.moveZ !== 0;
+  if (p.inside.phase === SITTING && moving) getUp(room, p);
+  else if (p.inside.phase === ASLEEP && moving) wakeEarly(room, p, world.state.tick);
   else p.vel = { x: 0, y: 0, z: 0 };
   return true;
 }
@@ -140,6 +142,10 @@ export function needsPressed(world: NeedsWorld, p: NeedsPlayer, bits: number, pl
     } else if ((bits & INTERACT_BIT) !== 0 && p.order.item === -1) getUp(room, p);
     return true;
   }
+  if (phase === ASLEEP) {
+    if ((bits & INTERACT_BIT) !== 0) wakeEarly(room, p, world.state.tick);
+    return true;
+  }
   if (phase !== INSIDE) return true;
   if ((bits & INTERACT_BIT) === 0) return false;
   const sp = spotAt(room, p.pos.x, p.pos.z, p.pos.y - PLAYER_HALF.y);
@@ -148,6 +154,38 @@ export function needsPressed(world: NeedsWorld, p: NeedsPlayer, bits: number, pl
   p.order = { item: -1, ticks: 0 };
   p.inside = { place: room.id, phase: sp.kind === "seat" ? SITTING : sp.kind === "bed" ? ASLEEP : WASHING, ticks: sp.kind === "shower" ? WASH_TICKS : 0, spot: sp.id };
   return true;
+}
+
+/** Getting up from the bed before the night's jump: sleep is met, drinks and the other needs unchanged. */
+function wakeEarly(room: InsideRoom, p: NeedsPlayer, tick: number): void {
+  rest(p.needs, tick);
+  getUp(room, p);
+}
+
+/** The ticks from `hour` (0 up to 24) to the next 07:00; 0 at 07:00 itself. */
+export function skipToMorning(hour: number): number {
+  const ahead = hour < 7 ? 7 - hour : hour === 7 ? 0 : 31 - hour;
+  return Math.round(ahead * HOUR_TICKS);
+}
+
+/**
+ * The host's step for the night: when there is a player and every one of them is asleep, the shared clock jumps to 07:00, each player's needs take the night (`night`), and each
+ * is up beside the bed. `players` is sorted by id. A player who left is no longer in it.
+ */
+export function nightStep(world: NeedsWorld, players: readonly NeedsPlayer[]): void {
+  if (players.length === 0) return;
+  for (let i = 0; i < players.length; i++) if ((players[i] as NeedsPlayer).inside.phase !== ASLEEP) return;
+  const tick = world.state.tick;
+  const hour = world.baseHour + (tick + world.state.clockShift) / HOUR_TICKS;
+  const skip = skipToMorning(hour - 24 * Math.floor(hour / 24));
+  world.state.clockShift += skip;
+  for (let i = 0; i < players.length; i++) {
+    const p = players[i] as NeedsPlayer;
+    night(p.needs, tick, skip);
+    const room = roomOf(world.forest.seed, p.inside.place);
+    if (room === undefined) stand(p);
+    else getUp(room, p);
+  }
 }
 
 /** An order from the seat: refused with no counter, an index off the list, one already in progress, or alcohol past the cut-off. */

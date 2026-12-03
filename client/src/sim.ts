@@ -11,7 +11,7 @@ import { spiralSpawn } from "@csarkosh/engine/sim/spawnGround";
 import { activeTerrainVariant } from "@csarkosh/engine/sim/terrain";
 import type { Rules, SimState, SimWorld } from "@csarkosh/engine/sim/tick";
 import { newNeeds } from "./sim/needs/needs.js";
-import { needsMove, needsStep } from "./sim/needs/rules.js";
+import { needsMove, needsStep, nightStep } from "./sim/needs/rules.js";
 import { carHeld, carHostStep, carMove, constrainByCars, newRide, type CarState, type Rider } from "./sim/car/rules.js";
 import { newCar, walkGround } from "./sim/car/start.js";
 import { footGround } from "./sim/footGround.js";
@@ -28,7 +28,7 @@ export type Order = { item: number; ticks: number };
 /** The state: the tick, the players, the two counters every state carries, and the cars. */
 export type WalkState = SimState<Walker> & CarState & { clockShift: number };
 /** The world: the state, the ground and the forest it is walked on, and the ground the car drives on, which has no steps. */
-export type WalkWorld = SimWorld<Walker> & { forest: Forest; state: WalkState; carGround: GroundField };
+export type WalkWorld = SimWorld<Walker> & { forest: Forest; state: WalkState; carGround: GroundField; baseHour: number };
 
 /** Does a thing of the car's with the car's own ground as the world's: a car is not driven up a house's steps. */
 function onCarGround<R>(world: WalkWorld, act: () => R): R {
@@ -78,6 +78,7 @@ export const WALK_RULES: Rules<WalkWorld, Walker> = {
       insideStep(world, p);
       needsStep(world, p);
     }
+    nightStep(world, [...world.state.players.values()].sort((a, b) => a.id - b.id));
   },
 };
 
@@ -89,6 +90,7 @@ export function createWalkWorld(forest: Forest, authoritative: boolean): WalkWor
     ground: footGround(forest.seed),
     carGround: walkGround(forest.seed),
     forest,
+    baseHour: 0,
     authoritative,
     waterLevel: activeTerrainVariant().waterLevel ?? null,
   };

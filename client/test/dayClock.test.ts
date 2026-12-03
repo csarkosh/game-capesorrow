@@ -45,3 +45,12 @@ describe("the day's clock", () => {
     expect(stepClock(startClock(0.005), 0.005, 0, 23.999).push).toBeNull();
   });
 });
+
+describe("dayClock: the night's shift", () => {
+  it("a shift of two hours of ticks reads two hours later", () => {
+    const c = startClock(12);
+    expect(clockHour(c, 0, TICKS_PER_HOUR * 2)).toBeCloseTo(14, 9);
+    expect(clockHour(c, TICKS_PER_HOUR, TICKS_PER_HOUR * 2)).toBeCloseTo(15, 9);
+    expect(stepClock(c, 12, 0, 12, TICKS_PER_HOUR * 2).push).toBeCloseTo(14, 9);
+  });
+});

@@ -163,7 +163,7 @@ describe("sitting and ordering", () => {
     expect(Math.hypot(p.pos.x - seatAt.x, p.pos.z - seatAt.z)).toBeGreaterThan(0.3);
   });
 
-  it("the bed lays a player down and nothing wakes them yet; a press on a street never reaches the car from a room", () => {
+  it("the bed lays a player down and a second press gets them up; a press on a street never reaches the car from a room", () => {
     const w = fresh();
     const r = room("lodging");
     const p = addPlayer(w, WALK_RULES);
@@ -174,7 +174,7 @@ describe("sitting and ordering", () => {
     press(w, p, INTERACT_BIT);
     expect(p.inside.phase).toBe(ASLEEP);
     press(w, p, INTERACT_BIT);
-    expect(p.inside.phase).toBe(ASLEEP);
+    expect(p.inside.phase).toBe(INSIDE);
   });
 
   it("a press to board a car never reaches carPressed from a room", () => {

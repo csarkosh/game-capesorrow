@@ -37,9 +37,9 @@ export function hourGap(a: number, b: number): number {
   return Math.min(d, DAY - d);
 }
 
-/** The hour at `tick` for a clock: its base hour plus the ticks since, wrapped. */
-export function clockHour(clock: DayClock, tick: number): number {
-  return wrapHour(clock.baseHour + ((tick - clock.baseTick) * TICK_DT) / HOUR_S);
+/** The hour at `tick` for a clock: its base hour plus the ticks since, wrapped. `shift` is the night's jump, in ticks, added to the tick. */
+export function clockHour(clock: DayClock, tick: number, shift = 0): number {
+  return wrapHour(clock.baseHour + ((tick + shift - clock.baseTick) * TICK_DT) / HOUR_S);
 }
 
 /**
@@ -47,10 +47,10 @@ export function clockHour(clock: DayClock, tick: number): number {
  * the clock from it at `tick` (and a tick before the clock's own, a new world, restarts it at tick 0). Returns the clock to keep
  * and the hour to push, or null when the hour is within the gate of `applied`. The clock is not changed in place.
  */
-export function stepClock(clock: DayClock, baseHour: number, tick: number, applied: number): { clock: DayClock; push: number | null } {
+export function stepClock(clock: DayClock, baseHour: number, tick: number, applied: number, shift = 0): { clock: DayClock; push: number | null } {
   let c = clock;
   if (baseHour !== c.baseHour) c = { baseHour, baseTick: tick };
   else if (tick < c.baseTick) c = { baseHour, baseTick: 0 };
-  const hour = clockHour(c, tick);
+  const hour = clockHour(c, tick, shift);
   return { clock: c, push: hourGap(hour, applied) > PUSH_GATE ? hour : null };
 }
