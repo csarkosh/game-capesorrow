@@ -13,13 +13,15 @@
  */
 import { CELL } from "./townGeometry.js";
 import { BALLAST_TOP, BALLAST_TOP_HALF, RAIL_TOP, TIE_PITCH, frameAlong, resample, runLength, type Frame } from "./railConstants.js";
-import { crossingOn, railPair, trestleOver } from "./railGeometry.js";
+import { CROSSBUCK_POST, crossingOn, railPair, trestleOver } from "./railGeometry.js";
 import { SPUR_PAVING_LIFT } from "../../sim/town/spurBed.js";
 import { crossingsFor } from "../../sim/town/railCrossings.js";
 import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { dipAt, JOINT, bedGrid, jointBars, spill, tieAt, tieBar, weedsAt, type Look } from "./trackLook.js";
 import { MeshBuilder, scaled, type Rgb } from "./meshBuilder.js";
 import { withMat } from "./materials.js";
+import { withContact } from "./contactShade.js";
+import { columnFeet, standing } from "./props/propShade.js";
 import { RAIL, TIMBER_WEATHERED } from "./palette.js";
 import { spurOf, type SpurTrack } from "../../sim/town/railSpur.js";
 import type { Detail, Sink, TownGround } from "./townTypes.js";
@@ -112,7 +114,7 @@ function byCell(frames: readonly Frame[]): Frame[][] {
   return out;
 }
 
-export function spurGeometry(g: TownGround, solid: Sink, detail: Detail, flat?: Sink): void {
+export function spurGeometry(g: TownGround, solid: Sink, detail: Detail, flat?: Sink, shade?: Sink): void {
   const track = spurOf(g.seed);
   if (track === null) return;
   const { frames: bed, at } = spurFrames(track);
@@ -269,11 +271,11 @@ export function spurGeometry(g: TownGround, solid: Sink, detail: Detail, flat?: 
     });
   }
   turnout(frames, solid);
-  if (flat !== undefined) crossings(g, frames, at, solid, flat, low);
+  if (flat !== undefined) crossings(g, frames, at, solid, flat, low, shade);
 }
 
 /** The ways that cross the spur, drawn on its frames: each street's panel and crossbucks, and the coast highway's flush crossing with its flashers. */
-function crossings(g: TownGround, frames: readonly Frame[], at: readonly number[], solid: Sink, flat: Sink, low: boolean): void {
+function crossings(g: TownGround, frames: readonly Frame[], at: readonly number[], solid: Sink, flat: Sink, low: boolean, shade?: Sink): void {
   const env = { gradeAt: (x: number, z: number): number => g.heightAt(x, z), heightAt: (x: number, z: number): number => g.heightAt(x, z) };
   // On the highway the rails lie in the paving at the pinned heights, which differ from the ground mesh's by a few millimetres that wander: the flush panels follow the rails (the grade line the rails imply, from the nearest frame of the track), not the mesh.
   const railGrade = (x: number, z: number): number => {
@@ -309,7 +311,9 @@ function crossings(g: TownGround, frames: readonly Frame[], at: readonly number[
     const dc = at[k] as number;
     for (let d = dc - span + 0.3; d <= dc + span - 0.3 + 1e-6; d += 1) track.push(frameAlong(frames, Math.max(0, Math.min(at[at.length - 1] as number, d))));
     const b = solid(c.x, c.z);
-    crossingOn(onHighway ? flushEnv : env, { ...f, x: c.x, z: c.z }, b, flat(c.x, c.z), c, low ? 1 : 0, onHighway ? { flush: true, flashers: true } : { lower: 0.012, track });
+    // A crossbuck's post stands in the soft dark at its foot, as the town's poles and lamp posts do.
+    const foot = (x: number, z: number, base: number, fn: () => void): void => withContact(shade?.(x, z), () => standing(g, b, x, z, 1, 0, base, columnFeet(0.05, CROSSBUCK_POST), fn));
+    crossingOn(onHighway ? flushEnv : env, { ...f, x: c.x, z: c.z }, b, flat(c.x, c.z), c, low ? 1 : 0, onHighway ? { flush: true, flashers: true, foot } : { lower: 0.012, track, foot });
   }
 }
 

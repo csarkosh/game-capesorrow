@@ -17,6 +17,8 @@ import { sliceDue } from "@csarkosh/engine/game/syncJobs";
 import { PLINTH_HALF, PLINTH_HEIGHT, type JettyBox } from "../../sim/town/jettyDeck.js";
 import { JETTIES } from "../../sim/town/port/estuary/jetties.js";
 import { LENS_GLOW, lampCode } from "./props/lamps.js";
+import { standing } from "./props/propShade.js";
+import type { TownGround } from "./townTypes.js";
 import { withMat } from "./materials.js";
 import { MeshBuilder, hash01, scaled, type MeshArrays, type Rgb, type Vec3 } from "./meshBuilder.js";
 import { QUAY_CONCRETE, STEEL } from "./palette.js";
@@ -177,7 +179,9 @@ export function* jettySlices(w: JettyWorld, lod: JettyLod): Slices<MeshArrays | 
   const lz = b.z;
   const y0 = b.top;
   const hueCol = HUE[b.hue];
-  withMat("concrete", () => m.box(lx, lz, y0, 1, 0, PLINTH_HALF, PLINTH_HALF, PLINTH_HEIGHT, scaled(QUAY_CONCRETE, 1.05), scaled(QUAY_CONCRETE, 1.12)));
+  // The plinth stands in the soft dark at its foot, as the town's poles and lamp posts do (`props/propShade.ts`): on the cap, a level the drawing knows (this part has no sheet of its own, so the dark rides in the plinth's own corners).
+  const capGround = { anchor: { x: 0, z: 0 }, heightAt: () => y0, deckAt: () => -Infinity } as unknown as TownGround;
+  standing(capGround, m, lx, lz, 1, 0, y0, { half: [PLINTH_HALF, PLINTH_HALF], round: 0.05, height: PLINTH_HEIGHT + 0.6, dark: 0.9, reach: 0.7 }, () => withMat("concrete", () => m.box(lx, lz, y0, 1, 0, PLINTH_HALF, PLINTH_HALF, PLINTH_HEIGHT, scaled(QUAY_CONCRETE, 1.05), scaled(QUAY_CONCRETE, 1.12))));
   const yb = y0 + PLINTH_HEIGHT;
   const H = JETTIES.LIGHT_HEIGHT - 2.4;
   const half0 = 0.95;

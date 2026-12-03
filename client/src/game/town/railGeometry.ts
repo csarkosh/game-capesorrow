@@ -401,7 +401,7 @@ function crossing(w: RailWorld, solid: MeshBuilder, flat: MeshBuilder, c: RailCr
 /** The ground a crossing is laid on: the bed's height under a point of the street (the grade line, or the spur's graded bench) and the ground's own. */
 export type CrossingEnv = { gradeAt(x: number, z: number): number; heightAt(x: number, z: number): number };
 /** A crossing of a street with the town's spur or of the coast highway with it: `flush` carries the rails in the paving (the panels lie between and beside them, with a flangeway), `flashers` puts a pair of red lamps over each crossbuck. */
-export type CrossingOptions = { readonly flush?: boolean; readonly flashers?: boolean; /** Lowers the flat of a street's panel under the rails' heads by this much (the spur's rails dip a few millimetres at their joints, and a panel 2 cm under a dipped head is nearer than the depth buffer's rule). */ readonly lower?: number; /** The spur's frames about the crossing, every metre or so (a crossing on a bend: the panel's lengths follow them and not a straight line). */ readonly track?: readonly Frame[] };
+export type CrossingOptions = { readonly flush?: boolean; readonly flashers?: boolean; /** Draws a post by `fn` as standing in its own soft dark at its foot (the town's props': `props/propShade.ts`); absent, the post is drawn bare. */ readonly foot?: (x: number, z: number, base: number, fn: () => void) => void; readonly code?: number; /** Lowers the flat of a street's panel under the rails' heads by this much (the spur's rails dip a few millimetres at their joints, and a panel 2 cm under a dipped head is nearer than the depth buffer's rule). */ readonly lower?: number; /** The spur's frames about the crossing, every metre or so (a crossing on a bend: the panel's lengths follow them and not a straight line). */ readonly track?: readonly Frame[] };
 
 /** A crossing laid on a frame of the line: the main line's, or the spur's. */
 export function crossingOn(env: CrossingEnv, f: Frame, solid: MeshBuilder, flat: MeshBuilder, c: RailCrossing, lod: RailLod, opt: CrossingOptions): void {
@@ -569,7 +569,9 @@ export function crossingOn(env: CrossingEnv, f: Frame, solid: MeshBuilder, flat:
     const lat = (c.roadway / 2 + 0.9) * (rightOf[0] * L[0] + rightOf[1] * L[1]);
     const [px, pz] = at(lat, side * CROSSBUCK_DISTANCE);
     const foot = env.heightAt(px, pz);
-    withMat("steel", () => solid.box(px, pz, foot - 0.1, 1, 0, 0.05, 0.05, CROSSBUCK_POST + 0.1, PAINT_WHITE, PAINT_WHITE));
+    const postBox = (): void => withMat("steel", () => solid.box(px, pz, foot - 0.1, 1, 0, 0.05, 0.05, CROSSBUCK_POST + 0.1, PAINT_WHITE, PAINT_WHITE));
+    if (opt.foot !== undefined) opt.foot(px, pz, foot - 0.1, postBox);
+    else postBox();
     // Two boards crossed, in the plane across the street, facing back along the approach.
     const top = foot + CROSSBUCK_AT;
     const face: Vec3 = [-travel[0], 0, -travel[1]];
