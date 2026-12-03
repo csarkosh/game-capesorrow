@@ -77,6 +77,8 @@ export const INDOOR_DARKEN = 0.92;
 export const SHIELD_CLIPS: readonly string[] = ["shield", "call"];
 /** The clips of a body covering its ears against a noise, the first a model has: both hands over them (`cover`), else a hand raised to the head (`call`). */
 export const COVER_CLIPS: readonly string[] = ["cover", "call", "shield"];
+/** The clips of a body holding its nose against a smell, the first a model has: a hand over the nose and mouth (`nose`), else a hand raised to the head (`call`). */
+export const NOSE_CLIPS: readonly string[] = ["nose", "call"];
 /** The same for a body with a cup or a phone in its right hand: the left hand over its ear and the right left low with what it holds. */
 export const COVER_HELD_CLIPS: readonly string[] = ["cover_left", ...COVER_CLIPS];
 
@@ -190,6 +192,11 @@ export type PeopleParts = {
    * Where a body is asked for both, the larger weight is the one written, with its own clip.
    */
   setCover(cover: ((key: number) => number) | null): void;
+  /**
+   * How far a body has a hand over its nose against a smell, 0 to 1, asked for as `setCover` is, with the clip `NOSE_CLIPS` names first (that a model has). Where a body is asked for
+   * more than one of the three, the largest weight is the one written, with its own clip.
+   */
+  setNose(nose: ((key: number) => number) | null): void;
   /** One frame: `dt` seconds on. Works out who is near on each quarter second and writes them; sends the clock on a frame that shows anyone. */
   step(dt: number): void;
   /** The hour of day, 0 to 24: who is shown is worked out again at once when it moves. */
@@ -329,6 +336,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
   let nudge: ((key: number, yaw: number, out: Nudge) => boolean) | null = null;
   let shield: ((key: number) => number) | null = null;
   let cover: ((key: number) => number) | null = null;
+  let nose: ((key: number) => number) | null = null;
   const moved: Nudge = { dx: 0, dy: 0, dz: 0, yaw: 0, lx: 1, lz: 0, lean: 0, dive: -1, act: "dive", run: false };
   // The people whose bodies were last written in the water (`Nudge.wy`): no dark is laid under them.
   const wetNow = new Set<PlacedPerson>();
@@ -753,8 +761,9 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
       // A body with an arm up against a light, or its hands over its ears against a noise: that clip mixed into its own, by the weight it is asked for (`setShield`, `setCover`); where both are asked, the larger.
       const arm = shield === null ? undefined : SHIELD_CLIPS.map((name) => model.clips.get(name)).find((c) => c !== undefined);
       const ear = cover === null ? undefined : COVER_CLIPS.map((name) => model.clips.get(name)).find((c) => c !== undefined);
+      const pinch = nose === null ? undefined : NOSE_CLIPS.map((name) => model.clips.get(name)).find((c) => c !== undefined);
       const earHeld = cover === null ? undefined : COVER_HELD_CLIPS.map((name) => model.clips.get(name)).find((c) => c !== undefined);
-      if (arm !== undefined || ear !== undefined) {
+      if (arm !== undefined || ear !== undefined || pinch !== undefined) {
         // (At the standing clips' own speed, whatever the body's clip runs at; `own` is that clip, which the body is in alone again at a weight of 0.)
         const put = (k: number, w: number, clip: NonNullable<typeof arm>, own: BakedClip | undefined): void =>
           writeClipBlend(model.clipParams, k, clip, w, CLIP_STORED, own?.mixed === true);
@@ -763,25 +772,27 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
         const asked = (key: number, holds: boolean): { w: number; clip: NonNullable<typeof arm> | undefined } => {
           const a = shield !== null && arm !== undefined ? shield(key) : 0;
           const e = cover !== null && ear !== undefined ? cover(key) : 0;
+          const n = nose !== null && pinch !== undefined ? nose(key) : 0;
+          if (n > a && n > e) return { w: n, clip: pinch };
           return e > a ? { w: e, clip: holds ? earHeld : ear } : { w: a, clip: arm };
         };
         for (const [k, i] of batch.shown.entries()) {
           const person = batch.people[i] as PlacedPerson;
           // A body in a dive, a fall, a shove or the run keeps that clip whole: no hand goes up until it is over.
-          const ask = batch.diving[i] !== 0 ? { w: 0, clip: arm ?? ear } : asked(keyOf.get(person) as number, person.held !== null);
+          const ask = batch.diving[i] !== 0 ? { w: 0, clip: arm ?? ear ?? pinch } : asked(keyOf.get(person) as number, person.held !== null);
           const w = ask.w;
           const was = batch.shielded[i] as number;
           if (w === 0 && was === 0) continue;
-          put(k, w, (ask.clip ?? arm ?? ear) as NonNullable<typeof arm>, batch.diving[i] !== 0 ? undefined : (model.clips.get(person.person.activity) ?? idle));
+          put(k, w, (ask.clip ?? arm ?? ear ?? pinch) as NonNullable<typeof arm>, batch.diving[i] !== 0 ? undefined : (model.clips.get(person.person.activity) ?? idle));
           batch.shielded[i] = w;
           reclipped = true;
         }
         for (const [q, i] of wnext.entries()) {
-          const ask = batch.wdiving[i] !== 0 && batch.wdiving[i] !== STILL ? { w: 0, clip: arm ?? ear } : asked(WALKER_KEY + (batch.walkers[i] as Walker).id, false);
+          const ask = batch.wdiving[i] !== 0 && batch.wdiving[i] !== STILL ? { w: 0, clip: arm ?? ear ?? pinch } : asked(WALKER_KEY + (batch.walkers[i] as Walker).id, false);
           const w = ask.w;
           const was = batch.wshielded[i] as number;
           if (w === 0 && was === 0) continue;
-          put(batch.shown.length + q, w, (ask.clip ?? arm ?? ear) as NonNullable<typeof arm>, batch.wdiving[i] === STILL ? stands : batch.wdiving[i] === 0 ? walkClip2 : undefined);
+          put(batch.shown.length + q, w, (ask.clip ?? arm ?? ear ?? pinch) as NonNullable<typeof arm>, batch.wdiving[i] === STILL ? stands : batch.wdiving[i] === 0 ? walkClip2 : undefined);
           batch.wshielded[i] = w;
           reclipped = true;
         }
@@ -850,6 +861,9 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
     },
     setCover(next) {
       cover = next;
+    },
+    setNose(next) {
+      nose = next;
     },
     setHour(next) {
       if (next === hour) return;

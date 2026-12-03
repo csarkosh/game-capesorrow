@@ -62,6 +62,7 @@ import { WATCH_SEEN } from "../hand/watchSeen.js";
 import { SWAY_INPUT, createArmSway } from "../hand/armSway.js";
 import { DRUNK_VIEW } from "../needs/drunkLook.js";
 import { servedAt } from "../needs/served.js";
+import { drinksNow, levelOf, type Needs } from "../../sim/needs/needs.js";
 import { after, createLateJoin, nextFrame, type LateJoin } from "./lateJoin.js";
 import { HAND_SWITCH } from "../hand/handSwitch.js";
 import { roomDrawn } from "../insideReady.js";
@@ -75,6 +76,7 @@ import { createAhead, createArmLoad, whenJoined } from "../hand/armLoad.js";
 import { TORCH_ANGLE, createWarmUp, lightTorch, newTorchState } from "../hand/handLight.js";
 import { ACT_SPECS, DIVE, RUN, SHOVE_LANDS } from "./dive.js";
 import { newReact, nudgeOf, pairUp, stepReact, venueOfReason, venueOfTrade, type Nudge, type ReactPlayer, type Seen } from "./peopleReact.js";
+import { noseOf, stepNeeds, type NeedsPlayer } from "./peopleNeeds.js";
 import { newTemper, provoke as provokeTemper, stepTemper, temperState } from "./peopleTemper.js";
 import { createSplashParts, type SplashParts } from "./splashParts.js";
 import { newWalkerTimes, stepWalkerTimes, walkerDone, walkerHour, walkerStill } from "./walkerTime.js";
@@ -409,6 +411,37 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   let peopleSlow = 1;
   let splashes: SplashParts | null = null;
   const temperWorld: { blocked: (x: number, z: number) => boolean; run: number | null; contact: number | null; surface: ((x: number, z: number) => number) | null } = { blocked: standBlocked, run: RUN === null ? null : RUN.stride / RUN.cycle, contact: SHOVE_LANDS, surface: null };
+  /** Every player's needs as the people answer them (`peopleNeeds.ts`): the records are reused, and `needsNow` holds this frame's. */
+  const needsPool: NeedsPlayer[] = [];
+  const needsNow: NeedsPlayer[] = [];
+  const needsOf = (state: { readonly players: ReadonlyMap<number, unknown>; readonly tick?: number }): readonly NeedsPlayer[] => {
+    needsNow.length = 0;
+    const tick = state.tick ?? 0;
+    for (const w of state.players.values()) {
+      const q = w as { pos: { x: number; y: number; z: number }; needs?: Needs; inside?: Inside } | undefined;
+      if (q === undefined || q.needs === undefined) continue;
+      const smell = levelOf(q.needs, "smell", tick), hunger = levelOf(q.needs, "hunger", tick), thirst = levelOf(q.needs, "thirst", tick), sleep = levelOf(q.needs, "sleep", tick);
+      const drinks = drinksNow(q.needs, tick);
+      const drunk = drinks >= 6 ? 2 : drinks >= 4 ? 1 : 0;
+      if (smell === 0 && drunk === 0 && hunger < 2 && thirst < 2 && sleep < 2) continue;
+      let r = needsPool[needsNow.length];
+      if (r === undefined) {
+        r = { x: 0, y: 0, z: 0, smell: 0, drunk: 0, hunger: 0, thirst: 0, sleep: 0, place: 0 };
+        needsPool.push(r);
+      }
+      r.x = q.pos.x;
+      r.y = q.pos.y - PLAYER_HALF.y;
+      r.z = q.pos.z;
+      r.smell = smell;
+      r.drunk = drunk;
+      r.hunger = hunger;
+      r.thirst = thirst;
+      r.sleep = sleep;
+      r.place = q.inside === undefined ? 0 : whereOf(q.inside);
+      needsNow.push(r);
+    }
+    return needsNow;
+  };
   /** The people drawn answer the cars and the local player: a jump from a car, a step back from a shove, a greeting, a word between two. */
   const answer = (state: { readonly players: ReadonlyMap<number, unknown> }, localId: number, dt: number): void => {
     if (people === null) return;
@@ -433,6 +466,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
     stepTemper(temper, react, seen, player, peopleDt, temperWorld);
     splashes?.frame(temper.splashes, temper.clock);
     stepReact(react, seen, whereNow === 0 ? knockCars : NO_POSES, player, peopleDt, shownHour, blockedNow());
+    // Whoever smells, is drunk or is very hungry, thirsty or tired, among all the players, is answered by the people near them (`peopleNeeds.ts`).
+    stepNeeds(react, seen, needsOf(state as { readonly players: ReadonlyMap<number, unknown>; readonly tick?: number }), peopleDt, shownHour, whereNow, blockedNow());
     // What holds and throws the local player, for the commands the game sends (`playerPush.ts`).
     setPlayerPush(player !== null && player.onFoot ? temper.push : null);
     // What the street hears of the rooms (`indoorLife.ts`): only from the street, and only by a player on foot (a car's own noise is in the way).
@@ -763,6 +798,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       people.setNudge((key, yaw, out) => nudgeOf(react, key, yaw, out));
       people.setShield((key) => shieldOf(dazzle, key));
       people.setCover((key) => coverOf(horn, key));
+      people.setNose(noseOf);
       // The paint surface and its pixels are this function's alone: they are let go when it returns.
       function* paintAtlas(texture: NonNullable<typeof atlasTexture>): Slices {
         const surface = createPaintSurface(atlas.width, atlas.fittedHeight);

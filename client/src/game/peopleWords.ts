@@ -364,6 +364,51 @@ export const CHATTER: { readonly [V in Venue]: readonly string[] } = {
   ],
 };
 
+/** What a townsperson says, near the detective, aloud to him or to nobody, when he is overdue for a shower (`peopleNeeds.ts`). Said in the street or in a room, in a few words. */
+export const SMELL_DUE_REMARKS: readonly string[] = [
+  "Someone needs a shower.",
+  "He could use a shower, that one.",
+  "Whew. When did he last wash?",
+  "Is that... him?",
+];
+
+/** What a townsperson says, near the detective, in place of a greeting, when he has gone far too long without a shower (`peopleNeeds.ts`). */
+export const SMELL_STRONG_REMARKS: readonly string[] = [
+  "Have you been sleeping in your car?",
+  "Oh, that's rank. He needs a shower.",
+  "Seriously, detective. A shower. Please.",
+  "He smells like he's been living in a ditch.",
+];
+
+/** What a townsperson says, near the detective, when he has had four or more drinks and shows it (`peopleNeeds.ts`). */
+export const DRUNK_REMARKS: readonly string[] = [
+  "You've had a few.",
+  "Easy there, detective.",
+  "Somebody's had a few.",
+  "Careful. You're swaying.",
+];
+
+/** What a townsperson says, near the detective, when he has been without food a very long time (`peopleNeeds.ts`). */
+export const HUNGER_REMARKS: readonly string[] = [
+  "Was that your stomach?",
+  "You look like you need a meal.",
+  "Go and eat something, detective.",
+];
+
+/** What a townsperson says, near the detective, when he has been without anything to drink a very long time (`peopleNeeds.ts`). */
+export const THIRST_REMARKS: readonly string[] = [
+  "You look parched.",
+  "Get yourself a glass of water.",
+  "You look like you could drink the harbour.",
+];
+
+/** What a townsperson says, near the detective, when he has been awake a very long time (`peopleNeeds.ts`). */
+export const SLEEP_REMARKS: readonly string[] = [
+  "You look like you haven't slept.",
+  "Rough week? You look it.",
+  "Get some rest, detective.",
+];
+
 /**
  * What the detective thinks to himself when a need is due and when it is strong (`sim/needs`: thirst, hunger, sleep, smell). Said to nobody: shown to the player alone as a caption in the
  * HUD's heard line (`game/needs/needsSide.ts`, `sayThought`), until his own voice is recorded for them. The detective is a relaxed, plain-spoken, good-humoured man in his mid thirties

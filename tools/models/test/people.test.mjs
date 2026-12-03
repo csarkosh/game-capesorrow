@@ -63,7 +63,7 @@ describe('client/assets/models/people.json', () => {
     expect(manifest.clips).toEqual([
       'idle', 'browse', 'till', 'phone', 'talk', 'drink', 'wipe', 'fold', 'sit_table', 'sit_eat', 'sit_type', 'sit_stool',
       'wait', 'arms', 'listen', 'look', 'call', 'cup', 'lean', 'sit_rest', 'sit_phone', 'walk', 'dive',
-      'fall_back', 'fall_front', 'fall_left', 'fall_right', 'shove', 'run', 'shield', 'cover', 'cover_left',
+      'fall_back', 'fall_front', 'fall_left', 'fall_right', 'shove', 'run', 'shield', 'cover', 'cover_left', 'nose',
     ]);
   });
 
@@ -137,6 +137,46 @@ describe('client/assets/models/people.json', () => {
         }
         for (const [channel, values] of moves) values[0].forEach((v, i) => expect(values[keys - 1][i], `${p.id} ${name} ${channel}`).toBeCloseTo(v, 4));
       }
+    }
+  });
+
+  it.skipIf(!fetched)('holds the nose in `nose` with the right hand raised before the face, the left left low; the clip ends where it began', () => {
+    for (const p of manifest.people) {
+      const bytes = readFileSync(`${OUT}/${p.file}`);
+      const size = bytes.readUInt32LE(12);
+      const doc = JSON.parse(bytes.toString('utf8', 20, 20 + size));
+      const blob = bytes.subarray(20 + size + 8);
+      const parent = new Map(doc.nodes.flatMap((n, i) => (n.children ?? []).map((c) => [c, i])));
+      const clip = doc.animations.find((a) => a.name === 'nose');
+      const rows = (index) => {
+        const a = doc.accessors[index];
+        const n = a.type === 'VEC4' ? 4 : 3;
+        const at = (doc.bufferViews[a.bufferView].byteOffset ?? 0) + (a.byteOffset ?? 0);
+        return Array.from({ length: a.count }, (_, k) => Array.from({ length: n }, (_, i) => blob.readFloatLE(at + (k * n + i) * 4)));
+      };
+      const moves = new Map(clip.channels.map((c) => [`${c.target.node} ${c.target.path}`, rows(clip.samplers[c.sampler].output)]));
+      const turned = ([x, y, z, w], v) => {
+        const t = [2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])];
+        return [v[0] + w * t[0] + y * t[2] - z * t[1], v[1] + w * t[1] + z * t[0] - x * t[2], v[2] + w * t[2] + x * t[1] - y * t[0]];
+      };
+      const place = (joint, key) => {
+        let v = [0, 0, 0];
+        for (let i = joint; i !== undefined; i = parent.get(i)) {
+          const n = doc.nodes[i];
+          const scale = n.scale ?? [1, 1, 1];
+          const move = moves.get(`${i} translation`)?.[key] ?? n.translation ?? [0, 0, 0];
+          v = turned(moves.get(`${i} rotation`)?.[key] ?? n.rotation ?? [0, 0, 0, 1], v.map((c, k) => c * scale[k])).map((c, k) => c + move[k]);
+        }
+        return v;
+      };
+      const keys = moves.get('0 rotation').length;
+      for (let key = 0; key < keys; key++) {
+        const head = place(0, key);
+        // The right wrist (6) is near the head, the left (2) is low and away.
+        expect(Math.hypot(...place(6, key).map((c, k) => c - head[k])), `${p.id} right at ${key}`).toBeLessThan(0.25);
+        expect(Math.hypot(...place(2, key).map((c, k) => c - head[k])), `${p.id} left at ${key}`).toBeGreaterThan(0.4);
+      }
+      for (const [channel, values] of moves) values[0].forEach((v, i) => expect(values[keys - 1][i], `${p.id} nose ${channel}`).toBeCloseTo(v, 4));
     }
   });
 
