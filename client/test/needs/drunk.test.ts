@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import { drunkCmd } from "../../src/sim/needs/drunk.js";
+
+const cmd = { seq: 1, moveX: 0, moveZ: 1, yaw: 0, pitch: 0, buttons: 0 };
+const len = (c: { moveX: number; moveZ: number }): number => Math.sqrt(c.moveX * c.moveX + c.moveZ * c.moveZ);
+
+describe("drunkCmd", () => {
+  it("returns the identical object below 4 drinks", () => {
+    for (const d of [0, 1, 2, 3]) expect(drunkCmd(d, 77, cmd)).toBe(cmd);
+  });
+
+  it("drifts sideways at 4 and 5, by at most 0.25 of the move, over a whole wave", () => {
+    let seen = 0;
+    for (const d of [4, 5]) {
+      for (let t = 1; t < 240; t++) {
+        const out = drunkCmd(d, t, cmd);
+        expect(Math.abs(out.moveX)).toBeLessThanOrEqual(0.25 * len(cmd) + 1e-9);
+        if (Math.abs(out.moveX) > 0.1) seen++;
+      }
+    }
+    expect(seen).toBeGreaterThan(0);
+    expect(drunkCmd(4, 120, cmd).moveX).not.toBe(0);
+  });
+
+  it("is a triangle that swings both ways", () => {
+    expect(drunkCmd(4, 0, cmd).moveX).toBeLessThan(0);
+    expect(drunkCmd(4, 120, cmd).moveX).toBeGreaterThan(0);
+    expect(drunkCmd(4, 60, cmd).moveX).toBe(0);
+  });
+
+  it("drifts up to 0.4 at 6 and over, and stumbles for 20 ticks in 600 at 0.3 of the move", () => {
+    let widest = 0;
+    for (let t = 20; t < 600; t++) widest = Math.max(widest, Math.abs(drunkCmd(6, t, cmd).moveX));
+    expect(widest).toBeGreaterThan(0.25);
+    expect(widest).toBeLessThanOrEqual(0.4 + 1e-9);
+    let stumbles = 0;
+    for (let t = 0; t < 600; t++) {
+      const out = drunkCmd(8, t, cmd);
+      if (len(out) <= 0.3 + 1e-9) stumbles++;
+    }
+    expect(stumbles).toBeGreaterThanOrEqual(20);
+    expect(len(drunkCmd(6, 5, cmd))).toBeLessThanOrEqual(0.3 + 1e-9);
+    // Not stumbling at 4 or 5.
+    expect(len(drunkCmd(5, 5, cmd))).toBeGreaterThan(0.9);
+  });
+
+  it("gives no move out for no move in", () => {
+    const still = { ...cmd, moveZ: 0 };
+    for (const d of [4, 6, 9]) for (const t of [0, 5, 60, 120, 599]) {
+      const out = drunkCmd(d, t, still);
+      expect(out.moveX).toBe(0);
+      expect(out.moveZ).toBe(0);
+    }
+  });
+
+  it("is deterministic and never mutates its input", () => {
+    const frozen = Object.freeze({ ...cmd });
+    expect(drunkCmd(6, 130, frozen)).toEqual(drunkCmd(6, 130, frozen));
+    expect(frozen.moveX).toBe(0);
+    expect(drunkCmd(6, 130, frozen)).not.toBe(frozen);
+  });
+});
