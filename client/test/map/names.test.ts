@@ -2,7 +2,7 @@ import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { AVENUE, onWater, mapDataFor, type Label, type MapData } from "../../src/game/map/mapData.js";
-import { MapDrawer, NAME_EVERY, NAME_EVERY_LONG, NAME_PAD_ACROSS, NAME_PAD_ALONG, boxInside, boxesOverlap, type Scene, type TextBox } from "../../src/game/map/mapDraw.js";
+import { MapDrawer, NAME_EVERY, NAME_EVERY_LONG, NAME_PAD_ACROSS, NAME_PAD_ALONG, boxInside, boxesOverlap, nameFits, type Scene, type TextBox } from "../../src/game/map/mapDraw.js";
 import { placeSpots } from "../../src/game/map/mapMarks.js";
 import { namedAt } from "../../src/game/map/mapStyle.js";
 import { largeView, newViewState, screenToWorld, snapView, worldToScreen } from "../../src/game/map/mapView.js";
@@ -204,10 +204,10 @@ describe("the large map's street names", () => {
           const { view: v, data, e } = f.scene;
           const len = lengths(f);
           const drawn = new Set(f.names.map((q) => q.s));
-          // The names as the frame keeps room round them: their letters and the pad (`NAME_PAD_ALONG`, `NAME_PAD_ACROSS`).
+          // The names as the frame keeps room round them: their letters, the pad (`NAME_PAD_ALONG`) and a line's height of 0.6 of the size and `NAME_PAD_ACROSS`.
           const placed = f.names.map((q) => {
             const b = tight(q);
-            return { ...b, hu: b.hu + NAME_PAD_ALONG, hv: b.hv + NAME_PAD_ACROSS };
+            return { ...b, hu: b.hu + NAME_PAD_ALONG, hv: SIZE * 0.6 + NAME_PAD_ACROSS };
           });
           const me = worldToScreen(v, f.scene.player.x, f.scene.player.z, { x: 0, y: 0 });
           const keep: TextBox[] = [...pinBoxes(f), ...f.others.map(tight), { cx: me.x, cy: me.y, ux: 1, uy: 0, hu: 14, hv: 14 }].map((b) => grown(b, 3));
@@ -242,7 +242,7 @@ describe("the large map's street names", () => {
               if (!namedAt(l.cls, e)) continue;
               worldToScreen(v, l.x, l.z, p);
               const tw = l.text.length * SIZE * 0.55;
-              if ((tw / 2 + NAME_PAD_ALONG) * v.mpp > (l.reach as number)) continue;
+              if (!nameFits(l, tw, v.mpp)) continue;
               const dir = { x: v.cos * l.dx + v.sin * l.dz, y: v.sin * l.dx - v.cos * l.dz };
               let a = Math.atan2(dir.y, dir.x);
               if (a > Math.PI / 2) a -= Math.PI;
@@ -271,7 +271,7 @@ describe("the large map's street names", () => {
                 return "none";
               };
               const why = blocker();
-              expect(why, `${name} left out at ${v.mpp} m a pixel with room at ${c.l.x.toFixed(0)}, ${c.l.z.toFixed(0)}`).not.toBe("none");
+              expect(why, `${name} left out at ${v.mpp} m a pixel (${v.w} by ${v.h}, ${f.scene.e > 0.5 ? "driving" : "on foot"}, about ${v.cx.toFixed(0)}, ${v.cz.toFixed(0)}) with room at ${c.l.x.toFixed(0)}, ${c.l.z.toFixed(0)}`).not.toBe("none");
               expect(why === "keep" || why === "before", `${name} stood aside for ${why}`).toBe(true);
             }
           }

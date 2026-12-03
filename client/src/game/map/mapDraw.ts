@@ -8,7 +8,7 @@
  * Drawing operations are counted (`ops`), so that what a frame costs can be read.
  */
 import type { MapCtx, PathLike } from "./mapCtx.js";
-import { AVENUE, CELL, cellKey, type Label, type MapCell, type MapData, type MapPlace, type Poly, type Seg } from "./mapData.js";
+import { AVENUE, CELL, NAME_STEP, cellKey, type Label, type MapCell, type MapData, type MapPlace, type Poly, type Seg } from "./mapData.js";
 import { PIN_R, drawDriver, drawFlag, drawPin, drawWalker, placeSpots, ringSpots, type Spot } from "./mapMarks.js";
 import { WATCH_KEEP_OUT, WATCH_RING, drawWatchRim } from "./watchScreen.js";
 import { namedAt, paletteFor, streetColours, streetWidths, type Palette } from "./mapStyle.js";
@@ -130,6 +130,21 @@ function clippedLength(x0: number, y0: number, x1: number, y1: number, w: number
     }
   }
   return (t1 - t0) * Math.hypot(dx, dy);
+}
+
+/** The most a street may stray from the text's straight line under it, metres: a street's half width and a pixel and a half of the scale. */
+export function strayAllowed(mpp: number): number {
+  return 2.5 + 1.5 * mpp;
+}
+
+/** Whether a name `tw` pixels long fits along a candidate at `mpp` metres a pixel: the run goes on far enough either way, and strays from the straight line no further than allowed. */
+export function nameFits(l: Label, tw: number, mpp: number): boolean {
+  const half = (tw / 2 + NAME_PAD_ALONG) * mpp;
+  const reach = l.reach as number;
+  const bend = l.bend as readonly number[];
+  if (half > reach) return false;
+  const k = Math.min(bend.length - 1, Math.max(0, Math.ceil(half / NAME_STEP) - 1));
+  return bend.length === 0 || (bend[k] as number) <= strayAllowed(mpp);
 }
 
 /** A street's name that could be drawn: the label, its box on the screen and where it stands. */
@@ -551,8 +566,8 @@ export class MapDrawer {
             tw = this.ctx.measure(l.text, size, bold);
             this.widths.set(key, tw);
           }
-          // The text lies within the stretch where the street is straight.
-          if ((tw / 2 + NAME_PAD_ALONG) * v.mpp > (l.reach as number)) continue;
+          // The text lies within the run, and over a stretch where the street strays from the straight line no further than a street's width on this scale.
+          if (!nameFits(l, tw, v.mpp)) continue;
           directionOnScreen(v, l.dx, l.dz, this.dir);
           let angle = Math.atan2(this.dir.y, this.dir.x);
           // Upright: never turned past a quarter turn either way.
