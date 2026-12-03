@@ -15,7 +15,7 @@
  *   +z out of the screen, +y toward twelve, the fingers toward the file's +x, so toward -x here) is stood by `watchMeshBasis` (`watchPose.ts`).
  */
 import {
-  addToScene, createMeshFromData, disposeMeshGpu, removeFromScene, setMeshVisible, type EngineContext, type MaterialPlugin, type Mesh, type PbrMaterialProps, type SceneContext,
+  addToScene, createMeshFromData, disposeMeshGpu, removeFromScene, setMeshVisible, whenPbrPipelinesIdle, type EngineContext, type MaterialPlugin, type Mesh, type PbrMaterialProps, type SceneContext,
 } from "@babylonjs/lite";
 import { modelUrl } from "@csarkosh/engine/game/assetUrls";
 import { DRAW_ORDER, SEE_THROUGH_ORDER, createDrawOrders } from "@csarkosh/engine/game/lite/drawOrder";
@@ -23,6 +23,7 @@ import { loadModel } from "@csarkosh/engine/game/lite/forestModels";
 import { modelTextureOptions } from "@csarkosh/engine/game/lite/modelLoadOptions";
 import type { QualityTier } from "@csarkosh/engine/game/quality";
 import handsJson from "../../../assets/models/hands.json" with { type: "json" };
+import { joinParts, nextFrame } from "./armJoin.js";
 import { peopleLampPlugin, type PeopleLamps } from "../town/peopleLight.js";
 
 /** What `tools/models/buildHands.py` says of each file (the part of `hands.json` the game reads). */
@@ -86,7 +87,8 @@ function lensGlowPlugin(): MaterialPlugin {
 }
 
 /**
- * Loads an arm's file and makes a mesh of each of its parts, hidden, in the scene. `root` is the file's root node ("hand.right" or "hand.left"). Rejects where the file cannot be
+ * Loads an arm's file and makes a mesh of each of its parts, hidden, in the scene, one part at a time and their pipelines off the page's thread (`armJoin.ts`): it resolves when the
+ * arm can be shown without holding a frame. `root` is the file's root node ("hand.right" or "hand.left"). Rejects where the file cannot be
  * fetched or read (or `signal` aborts); the caller says so once and draws no arm.
  */
 export async function loadArm(host: ArmHost, root: string, signal: AbortSignal): Promise<ArmPart[]> {
@@ -95,7 +97,7 @@ export async function loadArm(host: ArmHost, root: string, signal: AbortSignal):
   if (parts.length === 0) throw new Error(`the file ${root}.glb has no parts under ${root}`);
   const orders = createDrawOrders(DRAW_ORDER.bodies);
   const made: ArmPart[] = [];
-  for (const part of parts) {
+  const join = (part: (typeof parts)[number]): void => {
     const role = part.facts.material ?? "arm";
     const glass = role.endsWith("glass");
     const mapped = part.colour !== undefined || part.normal !== undefined || part.material.ormTexture !== undefined;
@@ -117,6 +119,11 @@ export async function loadArm(host: ArmHost, root: string, signal: AbortSignal):
     host.uploads.count("geometry", bytes, 4);
     host.uploads.made();
     made.push({ name: role, mesh, triangles: part.indices.length / 3, vertices: part.positions.length / 3, bytes });
+  };
+  await joinParts(host.scene, parts.length, (i) => join(parts[i] as (typeof parts)[number]), { frame: nextFrame, pipelines: whenPbrPipelinesIdle }, () => signal.aborted);
+  if (signal.aborted) {
+    disposeArm(host, made);
+    throw new DOMException("the arm's load was ended", "AbortError");
   }
   return made;
 }
