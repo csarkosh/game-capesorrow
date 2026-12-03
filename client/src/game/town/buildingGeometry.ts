@@ -26,6 +26,7 @@ import { edgeFrame, groundFrame, wallFrame, type Cut, type Fx, type Shade, type 
 import { SOFFIT_SHADE, flatShade, wallShade, type GroundLine, type RoofPlane } from "./skyShade.js";
 import { footShade } from "./footShade.js";
 import { columnFeet, standing } from "./props/propShade.js";
+import { stationCode } from "./fixtures.js";
 import { withContact } from "./contactShade.js";
 import { cutWall, doorIn, pairedDoors, wallRef, wbox, wquad, type Hole, type WallRef } from "./buildingKit.js";
 import { withMat } from "./materials.js";
@@ -585,7 +586,7 @@ function landmarkTouch(
       withMat("wood", () => out.box(px, pz, deck, tx, tz, 0.07, 0.07, eaveY - deck, TIMBER_WEATHERED, TIMBER_WEATHERED));
     }
   } else if (role === "coast guard") {
-    coastGuardTouch(g, f, w, out, H, mid);
+    coastGuardTouch(g, b, f, w, out, H, mid);
   } else if (role === "mill") {
     // A smokestack at one end.
     const x = f.cx + e1[0] * L * 0.6;
@@ -602,7 +603,7 @@ function landmarkTouch(
  * the seaward wall, and a concrete launch ramp with two steel rails running down the beach into the water. The house itself (walls, roof, doors, windows) is the building kit's; these are laid on the front's frame, the
  * back being the sea's side. Nothing here is solid: the house's own box holds a walker out of the building, and the rest is thin or lies on the ground.
  */
-function coastGuardTouch(g: TownGround, f: Frame, w: Wall, out: MeshBuilder, H: number, mid: [number, number]): void {
+function coastGuardTouch(g: TownGround, b: Building, f: Frame, w: Wall, out: MeshBuilder, H: number, mid: [number, number]): void {
   const tx = (w.bx - w.ax) / w.length;
   const tz = (w.bz - w.az) / w.length;
   const nx = w.nx;
@@ -631,7 +632,9 @@ function coastGuardTouch(g: TownGround, f: Frame, w: Wall, out: MeshBuilder, H: 
         const fz = tz * dx + nz * dz;
         const c0: Vec3 = [x + fx * 1.08 - ux * 0.75, y0 + 0.65, z + fz * 1.08 - uz * 0.75];
         const c1: Vec3 = [x + fx * 1.08 + ux * 0.75, y0 + 0.65, z + fz * 1.08 + uz * 0.75];
-        out.poly([c0, c1, [c1[0], y0 + 1.5, c1[2]], [c0[0], y0 + 1.5, c0[2]]], [fx, 0, fz], DARK);
+        // The watch room: the band toward the front is lit warm all night, the others dark glass.
+        if (dx === 0 && dz === 1 && b.state === "open") out.withHours(stationCode(b, 1), () => out.withGlow(0.9, () => out.poly([c0, c1, [c1[0], y0 + 1.5, c1[2]], [c0[0], y0 + 1.5, c0[2]]], [fx, 0, fz], [0.95, 0.74, 0.42])));
+        else out.poly([c0, c1, [c1[0], y0 + 1.5, c1[2]], [c0[0], y0 + 1.5, c0[2]]], [fx, 0, fz], DARK);
       }
       out.cylinder(x, z, y0 + 2.0, Math.sqrt(2) * 1.35, 0.8, 4, RED, RED, 0.12);
     });

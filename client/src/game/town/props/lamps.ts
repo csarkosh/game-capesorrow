@@ -20,6 +20,7 @@ import type { TownGround } from "../townTypes.js";
 import { boatCabin, CABIN_LIGHT } from "../boatGeometry.js";
 import { buildingLevels } from "../buildingGeometry.js";
 import { PORCH, porchCode } from "../windowNight.js";
+import { fixtureLamp, fixturesOf } from "../fixtures.js";
 import { rnd } from "./kit.js";
 
 export type LampKind = "dead" | "sodium" | "white";
@@ -88,6 +89,21 @@ export function workLook(l: Light): WorkLook {
   }
 }
 
+/** The lamp on a mooring pile: a small low light on the third pile of each trio of dolphins within 40 m of a float (the boat basin's), dim and short like a float's. */
+export const PILE_LAMP = { range: 6, strength: 0.4, colour: FLOAT_COLOUR, reach: 40 } as const;
+export type PileLamp = { readonly x: number; readonly y: number; readonly z: number; readonly code: number };
+export function pileLamps(g: TownGround): readonly PileLamp[] {
+  const h = g.plan.harbour;
+  const floats = g.plan.decks.filter((d) => d.kind === "float");
+  const out: PileLamp[] = [];
+  for (let d = 2; d < h.dolphins.length; d += 3) {
+    const p = h.dolphins[d] as (typeof h.dolphins)[number];
+    if (!floats.some((f) => Math.hypot(f.centre.x - p.x, f.centre.z - p.z) < PILE_LAMP.reach + f.halfAlong)) continue;
+    out.push({ x: g.anchor.x + p.x, y: p.top + 0.3, z: g.anchor.z + p.z, code: lampCode(Math.floor(p.x * 13 + p.z * 7)) });
+  }
+  return out;
+}
+
 /** What hangs a working lamp, for the lamp list (`lampLight.ts`). */
 const WORK_SOURCE: Readonly<Record<WorkKind, LampSource>> = { "pier lamp": "pier", "quay lamp": "quay", "float light": "float", "flood mast": "flood", "yard light": "yard" };
 
@@ -143,6 +159,7 @@ export function lampSites(g: TownGround): Lamp[] {
     const h = harbourLamp(g, l);
     if (h !== null) out.push(h);
   }
+  for (const l of pileLamps(g)) out.push({ x: l.x, y: l.y + 0.1, z: l.z, r: PILE_LAMP.colour[0], g: PILE_LAMP.colour[1], b: PILE_LAMP.colour[2], range: PILE_LAMP.range, strength: PILE_LAMP.strength, code: l.code, kind: "float" });
   // A lit cabin throws a little light on its hull, the deck and the pier beside it (the sea is the engine's and takes none).
   for (const b of g.plan.harbour.boats) {
     const cabin = boatCabin(b);
@@ -166,6 +183,13 @@ export function lampSites(g: TownGround): Lamp[] {
       x: lv.xf.ox + lv.xf.tx * s + lv.xf.nx * (PORCH.out / 2), y: lv.frontFloorY + PORCH.height - 0.04, z: lv.xf.oz + lv.xf.tz * s + lv.xf.nz * (PORCH.out / 2),
       r: PORCH.colour[0], g: PORCH.colour[1], b: PORCH.colour[2], range: PORCH.range, strength: PORCH.strength, code: porch.code, kind: "porch",
     });
+  }
+  // The work lamps on the walls of the strip's and the port's buildings, the canopy's over a gas station's pumps, the depot's platform and the Coast Guard's station (`fixtures.ts`).
+  for (const b of g.plan.buildings) {
+    const fxs = fixturesOf(g, b);
+    if (fxs.length === 0) continue;
+    const lv = buildingLevels(g, b);
+    for (const fx of fxs) out.push(fixtureLamp(lv, fx));
   }
   return out;
 }

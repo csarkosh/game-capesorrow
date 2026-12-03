@@ -609,6 +609,9 @@ export function nightGroundColour(rgb: readonly [number, number, number], day: n
 }
 const NIGHT_GROUND_CODE = `{let ngl=dot(baseColor,vec3<f32>(0.2126,0.7152,0.0722));let ngf=${f(NIGHT_GROUND_FLOOR)}*(1.0-material.townDay);if(tsWearV.w>0.5&&ngl<ngf){baseColor=baseColor*min(ngf/max(ngl,0.002),${f(NIGHT_GROUND_GAIN_MAX)});}}`;
 
+/** The greatest tint a painted-siding wall has in the dark (a paint's own is 0.5 at the whitest, and the day keeps the station's lift of 1.95: at 1.15 its wall read 67 levels in the picture against 40 to 44 for a white house's; at 0.6 it reads as a white house's). */
+export const NIGHT_PAINT_LIFT = 0.6;
+
 /** The WGSL at `CUSTOM_FRAGMENT_UPDATE_DIFFUSE`: the surface, as the header says. */
 export function townSurfaceCode(low: boolean, sign = false, ranked = false, set: LayerSet = TOWN_SET, night = set !== TOWN_SET): string {
   return [
@@ -624,6 +627,8 @@ export function townSurfaceCode(low: boolean, sign = false, ranked = false, set:
     "var tsN=vec2<f32>(tsData.x*2.0-1.0,tsData.y*2.0-1.0);",
     "var tsRough=tsData.z;var tsAo=clamp(tsData.w*2.0-1.0,0.0,1.0);",
     `var tsRgb=input.${TOWN_TINT_VARYING}.rgb*tsCol;`,
+    // A tint over 1 on the painted-siding layer (the Coast Guard's station, white clapboard lifted by its tint so that it does not read blue-grey in the day's shade) is held to `NIGHT_PAINT_LIFT` in the dark: the lift answers the day's cold shade and at night it made the wall the brightest in the picture.
+    ...(set === TOWN_SET ? [`if(tsLayer==${layerIndex("siding_painted")}){tsRgb=min(input.${TOWN_TINT_VARYING}.rgb,vec3<f32>(mix(${f(NIGHT_PAINT_LIFT)},99.0,material.townDay)))*tsCol;}`] : []),
     "var tsWm=0.0;",
     wearSlot("tsSurf.y", "tsSurf.z", low, "1"),
     wearSlot("tsWearV.x", "tsWearV.y", low, "2"),

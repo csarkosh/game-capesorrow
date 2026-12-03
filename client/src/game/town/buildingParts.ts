@@ -32,6 +32,7 @@ import type { Shade, Surface } from "./townSurface.js";
 import type { Detail, TownGround } from "./townTypes.js";
 import { footprintPoints, footprintTaken, noteHouse, takeSpots, type HouseSeam } from "./houseSeam.js";
 import { worksParts } from "./buildingWorks.js";
+import { fixtureParts } from "./fixtureGeometry.js";
 
 export type PartsIn = {
   readonly g: TownGround;
@@ -97,6 +98,7 @@ export function partsGeometry(i: PartsIn): void {
   if (dwelling) housePart(i, full);
   else if (b.roof === "flat" || i.roofKind === "flat") flatRoofParts(i, full);
   kindParts(i, full, role);
+  fixtureParts(i);
   if (full) gutters(i);
   if (full && !dwelling) attachmentsGeometry(i);
 }

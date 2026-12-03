@@ -16,6 +16,7 @@ import { townGeometry, townGround } from "../../src/game/town/townGeometry.js";
 import { BOARD_COLOUR, BOARD_FALL, BULB_CORE_COLOUR, BULB_HALO_COLOUR, HOURS_CODE, ROOM_AMBER, ROOM_NIGHT_GAIN, SIGN_SHUT_NIGHT, WINDOW_AMBER, roomGlowGain, hoursCodeFor, townAlphaCode, townSurfaceCode } from "../../src/game/town/townMaterial.js";
 import { fromHalf, toHalf } from "../../src/game/town/surfacePack.js";
 import { lampSites } from "../../src/game/town/props/lamps.js";
+import { fixturesOf } from "../../src/game/town/fixtures.js";
 import { PAST_CURB, WASH_FROM, WASH_RISE, flankPoolSites, poolSites } from "../../src/game/town/poolLight.js";
 import { inDowntown, isHome, upperCodes, upperLit, windowLight } from "../../src/game/town/windowNight.js";
 import { festoonsFor } from "../../src/game/town/festoonGeometry.js";
@@ -177,7 +178,12 @@ describe("the lamp list", () => {
   const LOOP = new Set(["street", "quay", "pier", "porch"]);
 
   it("holds no shop's spill: the shops' light is a sheet on the ground", () => {
-    expect(lamps.filter((l) => l.hours !== undefined)).toEqual([]);
+    // (Restated at G9c: a restaurant's door lamp on the highway's strip and a gas station's canopy lamps follow their unit's hours, as fixtures of the strip (`fixtures.ts`), never a shop of the downtown's: each is a porch-kind fixture lamp, and the downtown's have none.)
+    const withHours = lamps.filter((l) => l.hours !== undefined);
+    expect(withHours.every((l) => l.kind === "porch")).toBe(true);
+    const fixtureCount = ground.plan.buildings.reduce((n, b) => n + fixturesOf(ground, b).filter((f) => f.hours !== null).length, 0);
+    expect(withHours.length).toBe(fixtureCount);
+    expect(ground.plan.buildings.filter((b) => fixturesOf(ground, b).some((f) => f.hours !== null)).every((b) => !inDowntown(ground.plan, b))).toBe(true);
     expect(lamps.every((l) => l.kind !== undefined)).toBe(true);
     expect(poolSites(ground).length).toBeGreaterThan(80);
   });
@@ -337,7 +343,8 @@ describe("the light on the water", () => {
     const front = src.filter((s) => s.kind === "front");
     expect(lamp.length).toBeGreaterThanOrEqual(12);
     expect(front.length).toBeGreaterThanOrEqual(20);
-    expect(src.length).toBeLessThanOrEqual(STREAK_CAPACITY);
+    // (Restated at G9c: every lit thing over the water has a source now, the terminal's berth, the floats, the piles, the jetties and the boats' cabins besides, so the sources outnumber the frame's capacity: a frame writes the nearest `STREAK_CAPACITY` of the lit ones, as the next test holds.)
+    expect(src.length).toBeGreaterThan(STREAK_CAPACITY);
   });
 
   it("is written each frame for the lit ones toward the eye, from the pier's end, a few kilobytes at most", () => {

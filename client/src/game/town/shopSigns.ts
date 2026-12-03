@@ -138,9 +138,9 @@ export function signsGeometry(i: SignIn): void {
 /** How bright a venue's board is lit at night, by its lettering's ground: a painted board's lamp is a softer one than a vinyl panel's. */
 export const NIGHT_GLOW = { painted: 0.7, vinyl: 0.9, blade: 0.8 } as const;
 
-/** Whether a sign of an open unit is lit in the dark by a lamp over it (a board or a blade no tube or box lights) or is a neon in the glass. */
+/** Whether a sign of an open unit is lit in the dark by a lamp over it (a board, a blade or a pole's sign no tube or box lights) or is a neon in the glass. */
 export function isNightLit(sign: Sign, neonWindow = false): boolean {
-  return neonWindow || (!sign.lit && (sign.kind === "fascia" || sign.kind === "blade"));
+  return neonWindow || (!sign.lit && (sign.kind === "fascia" || sign.kind === "blade" || sign.kind === "pole"));
 }
 
 /**
