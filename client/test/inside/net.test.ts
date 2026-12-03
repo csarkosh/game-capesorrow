@@ -8,35 +8,36 @@ import { createWalkWorld, WALK_RULES } from "../../src/sim.js";
 import { doorPlace } from "../../src/sim/car/seats.js";
 import { INTERACT_BIT } from "../../src/sim/car/tuning.js";
 import { ENTERING, FOOT } from "../../src/sim/car/types.js";
+import { newNeeds } from "../../src/sim/needs/needs.js";
 import { GOING_IN, GOING_OUT, INSIDE, newInside, OUTSIDE, type Inside } from "../../src/sim/inside/rooms.js";
 
 const forest = createForest(20261121);
 
 const mover = (id: number, inside: Inside, x = 0): WalkMover => ({
-  id, pos: { x, y: 3, z: 4 }, vel: { x: 0, y: 0, z: 0 }, yaw: 1, pitch: 0, grounded: true, ride: { car: 0, seat: 0, phase: FOOT, ticks: 0 }, inside,
+  id, pos: { x, y: 3, z: 4 }, vel: { x: 0, y: 0, z: 0 }, yaw: 1, pitch: 0, grounded: true, ride: { car: 0, seat: 0, phase: FOOT, ticks: 0 }, inside, needs: newNeeds(), order: { item: -1, ticks: 0 },
 });
-const snapOf = (players: WalkMover[]): WalkSnapshot => ({ tick: 9, lastProcessedInput: 3, players, cars: [] });
-const HEAD = 10;
+const snapOf = (players: WalkMover[]): WalkSnapshot => ({ tick: 9, lastProcessedInput: 3, clockShift: 0, players, cars: [] });
+const HEAD = 14;
 
 describe("a player's place by the rooms on the wire", () => {
   it("survives a round trip in each phase, three bytes a player after the ride", () => {
     const players = [
       mover(1, newInside()),
-      mover(2, { place: 3, phase: GOING_IN, ticks: 27 }, 1),
-      mover(3, { place: 2, phase: INSIDE, ticks: 0 }, 2),
-      mover(4, { place: 1, phase: GOING_OUT, ticks: 5 }, 3),
+      mover(2, { place: 3, phase: GOING_IN, ticks: 27, spot: 0 }, 1),
+      mover(3, { place: 2, phase: INSIDE, ticks: 0, spot: 0 }, 2),
+      mover(4, { place: 1, phase: GOING_OUT, ticks: 5, spot: 0 }, 3),
     ];
     const bytes = encodeWalkSnapshot(snapOf(players));
     expect(bytes.byteLength).toBe(HEAD + 4 * MOVER_BYTES + 1);
-    expect(WALK_PROTOCOL).toBe(7);
-    expect(WALK.protocolVersion).toBe(7);
+    expect(WALK_PROTOCOL).toBe(8);
+    expect(WALK.protocolVersion).toBe(8);
     const back = decodeWalkSnapshot(bytes);
     expect(back.players.map((p) => p.inside)).toEqual(players.map((p) => p.inside));
     const v = new DataView(bytes);
     // The mover's last three bytes: the room, the phase, the ticks.
     const at = HEAD + 1 * MOVER_BYTES + 28;
     expect([v.getUint8(at), v.getUint8(at + 1), v.getUint8(at + 2)]).toEqual([3, GOING_IN, 27]);
-    expect(MOVER_BYTES).toBe(31);
+    expect(MOVER_BYTES).toBe(57);
   }, timeLimit(60_000));
 
   /** The snapshot's one mover, with its place by the rooms written over. */
@@ -50,14 +51,14 @@ describe("a player's place by the rooms on the wire", () => {
   }
 
   it("refuses a phase of none of the four, a room with the phase outside, and no room in a room", () => {
-    expect(() => decodeWalkSnapshot(withInside(1, 4))).toThrow(/phase/);
+    expect(() => decodeWalkSnapshot(withInside(1, 7))).toThrow(/phase/);
     expect(() => decodeWalkSnapshot(withInside(0, 255))).toThrow(/phase/);
     expect(() => decodeWalkSnapshot(withInside(1, OUTSIDE))).toThrow(/room/);
     expect(() => decodeWalkSnapshot(withInside(0, INSIDE))).toThrow(/room/);
     expect(() => decodeWalkSnapshot(withInside(0, GOING_IN))).toThrow(/room/);
-    expect(decodeWalkSnapshot(withInside(2, GOING_OUT, 9)).players[0]?.inside).toEqual({ place: 2, phase: GOING_OUT, ticks: 9 });
+    expect(decodeWalkSnapshot(withInside(2, GOING_OUT, 9)).players[0]?.inside).toEqual({ place: 2, phase: GOING_OUT, ticks: 9, spot: 0 });
     // The municipal building's room is the fourth.
-    expect(decodeWalkSnapshot(withInside(4, INSIDE, 0)).players[0]?.inside).toEqual({ place: 4, phase: INSIDE, ticks: 0 });
+    expect(decodeWalkSnapshot(withInside(4, INSIDE, 0)).players[0]?.inside).toEqual({ place: 4, phase: INSIDE, ticks: 0, spot: 0 });
     // A player in the street has no place and no ticks, whatever the bytes said.
     expect(decodeWalkSnapshot(withInside(0, OUTSIDE, 12)).players[0]?.inside).toEqual(newInside());
   }, timeLimit(60_000));
@@ -65,7 +66,7 @@ describe("a player's place by the rooms on the wire", () => {
   it("is the host's word on the local player, copied by correct()", () => {
     const world = createWalkWorld(forest, false);
     const local = addPlayer(world, WALK_RULES);
-    const truth = mover(1, { place: 2, phase: INSIDE, ticks: 0 });
+    const truth = mover(1, { place: 2, phase: INSIDE, ticks: 0, spot: 0 });
     WALK.correct(world, local, truth, snapOf([truth]));
     expect(local.inside).toEqual(truth.inside);
     expect(local.inside).not.toBe(truth.inside);
@@ -77,16 +78,16 @@ describe("a player's place by the rooms on the wire", () => {
   it("is taken by the host's snapshot as a copy", () => {
     const world = createWalkWorld(forest, true);
     const p = addPlayer(world, WALK_RULES);
-    p.inside = { place: 1, phase: GOING_IN, ticks: 4 };
+    p.inside = { place: 1, phase: GOING_IN, ticks: 4, spot: 0 };
     const shot = WALK.snapshot(world, 0);
     p.inside.ticks = 3;
-    expect(shot.players[0]?.inside).toEqual({ place: 1, phase: GOING_IN, ticks: 4 });
+    expect(shot.players[0]?.inside).toEqual({ place: 1, phase: GOING_IN, ticks: 4, spot: 0 });
   }, timeLimit(60_000));
 });
 
 describe("who a player sees by the rooms", () => {
   it("names where a player is: the room in a room or leaving it, else the street", () => {
-    expect([whereIs(newInside()), whereIs({ place: 2, phase: GOING_IN, ticks: 3 }), whereIs({ place: 2, phase: INSIDE, ticks: 0 }), whereIs({ place: 2, phase: GOING_OUT, ticks: 3 })]).toEqual([0, 0, 2, 2]);
+    expect([whereIs(newInside()), whereIs({ place: 2, phase: GOING_IN, ticks: 3, spot: 0 }), whereIs({ place: 2, phase: INSIDE, ticks: 0, spot: 0 }), whereIs({ place: 2, phase: GOING_OUT, ticks: 3, spot: 0 })]).toEqual([0, 0, 2, 2]);
   });
 
   function viewFor(local: Inside, others: WalkMover[]): number[] {
@@ -99,23 +100,23 @@ describe("who a player sees by the rooms", () => {
 
   it("shows the street to the street and a room to those in it, and no one else", () => {
     const street = mover(5, newInside());
-    const goingIn = mover(6, { place: 1, phase: GOING_IN, ticks: 9 });
-    const inOne = mover(7, { place: 1, phase: INSIDE, ticks: 0 });
-    const leavingOne = mover(8, { place: 1, phase: GOING_OUT, ticks: 9 });
-    const inTwo = mover(9, { place: 2, phase: INSIDE, ticks: 0 });
+    const goingIn = mover(6, { place: 1, phase: GOING_IN, ticks: 9, spot: 0 });
+    const inOne = mover(7, { place: 1, phase: INSIDE, ticks: 0, spot: 0 });
+    const leavingOne = mover(8, { place: 1, phase: GOING_OUT, ticks: 9, spot: 0 });
+    const inTwo = mover(9, { place: 2, phase: INSIDE, ticks: 0, spot: 0 });
     // The local player is the first the world made, id 1.
     expect(viewFor(newInside(), [street, goingIn, inOne, leavingOne, inTwo])).toEqual([1, 5, 6]);
-    expect(viewFor({ place: 1, phase: INSIDE, ticks: 0 }, [street, goingIn, inOne, leavingOne, inTwo])).toEqual([1, 7, 8]);
-    expect(viewFor({ place: 2, phase: GOING_OUT, ticks: 3 }, [street, inOne, inTwo])).toEqual([1, 9]);
+    expect(viewFor({ place: 1, phase: INSIDE, ticks: 0, spot: 0 }, [street, goingIn, inOne, leavingOne, inTwo])).toEqual([1, 7, 8]);
+    expect(viewFor({ place: 2, phase: GOING_OUT, ticks: 3, spot: 0 }, [street, inOne, inTwo])).toEqual([1, 9]);
     // Going in, the local player is still in the street.
-    expect(viewFor({ place: 1, phase: GOING_IN, ticks: 3 }, [street, inOne])).toEqual([1, 5]);
+    expect(viewFor({ place: 1, phase: GOING_IN, ticks: 3, spot: 0 }, [street, inOne])).toEqual([1, 5]);
   }, timeLimit(60_000));
 
   it("carries a remote player's place by the rooms into the view", () => {
     const world = createWalkWorld(forest, false);
     const me = addPlayer(world, WALK_RULES);
-    const there = mover(7, { place: 3, phase: INSIDE, ticks: 0 });
-    me.inside = { place: 3, phase: INSIDE, ticks: 0 };
+    const there = mover(7, { place: 3, phase: INSIDE, ticks: 0, spot: 0 });
+    me.inside = { place: 3, phase: INSIDE, ticks: 0, spot: 0 };
     const view = WALK.view(world, me.id, snapOf([mover(me.id, me.inside), there]), null);
     expect(view.players.get(7)?.inside).toEqual(there.inside);
   }, timeLimit(60_000));

@@ -20,7 +20,7 @@ const SEED = 20261121;
 const room = (id: number): InsideRoom => roomOf(SEED, id) as InsideRoom;
 
 const walker = (pos: { x: number; y: number; z: number }, inside: Inside = newInside()): Walker => ({
-  id: 1, pos, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside,
+  id: 1, pos, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside, order: { item: -1, ticks: 0 },
 });
 const atStreet = (id: number, inside: Inside = newInside()): Walker => {
   const at = arriveOut(room(id));
@@ -39,15 +39,15 @@ describe("the line at a door", () => {
 
   it("offers to go out at the room's door, and nothing deeper in", () => {
     const at = arriveIn(room(2));
-    expect(doorLine(walker(at, { place: 2, phase: INSIDE, ticks: 0 }), SEED)).toBe(GO_OUT);
+    expect(doorLine(walker(at, { place: 2, phase: INSIDE, ticks: 0, spot: 0 }), SEED)).toBe(GO_OUT);
     const deep = { x: at.x - room(2).nx * 5, y: at.y, z: at.z - room(2).nz * 5 };
-    expect(doorLine(walker(deep, { place: 2, phase: INSIDE, ticks: 0 }), SEED)).toBeNull();
+    expect(doorLine(walker(deep, { place: 2, phase: INSIDE, ticks: 0, spot: 0 }), SEED)).toBeNull();
   }, timeLimit(60_000));
 
   it("says nothing during a hold, and gives way to the car's line", () => {
-    expect(doorLine(atStreet(1, { place: 1, phase: GOING_IN, ticks: 5 }), SEED)).toBeNull();
+    expect(doorLine(atStreet(1, { place: 1, phase: GOING_IN, ticks: 5, spot: 0 }), SEED)).toBeNull();
     const at = arriveIn(room(1));
-    expect(doorLine(walker(at, { place: 1, phase: GOING_OUT, ticks: 5 }), SEED)).toBeNull();
+    expect(doorLine(walker(at, { place: 1, phase: GOING_OUT, ticks: 5, spot: 0 }), SEED)).toBeNull();
     // A car whose door is at the street door: the car's line wins.
     const car = newCar(SEED, 1);
     const p = atStreet(1);
@@ -61,14 +61,14 @@ describe("the line at a door", () => {
     expect(line).not.toBeNull();
     expect(line).not.toBe(GO_IN);
     expect(promptFor(atStreet(1), [], SEED)).toBe(GO_IN);
-    expect(promptFor(walker(arriveIn(room(1)), { place: 1, phase: INSIDE, ticks: 0 }), [car], SEED)).toBe(GO_OUT);
+    expect(promptFor(walker(arriveIn(room(1)), { place: 1, phase: INSIDE, ticks: 0, spot: 0 }), [car], SEED)).toBe(GO_OUT);
   }, timeLimit(60_000));
 });
 
 describe("the screen's dark", () => {
   it("is decided by the phase the host has told, dark going in and going out and clear otherwise", () => {
     const dark = (inside: Inside): boolean => darkFor(walker({ x: 0, y: 0, z: 0 }, inside));
-    expect([dark(newInside()), dark({ place: 1, phase: GOING_IN, ticks: 5 }), dark({ place: 1, phase: INSIDE, ticks: 0 }), dark({ place: 1, phase: GOING_OUT, ticks: 5 })]).toEqual([false, true, false, true]);
+    expect([dark(newInside()), dark({ place: 1, phase: GOING_IN, ticks: 5, spot: 0 }), dark({ place: 1, phase: INSIDE, ticks: 0, spot: 0 }), dark({ place: 1, phase: GOING_OUT, ticks: 5, spot: 0 })]).toEqual([false, true, false, true]);
     expect(darkFor(undefined)).toBe(false);
   });
 });
@@ -165,7 +165,7 @@ describe("the console's goin", () => {
     // The address is read as the page loads: no world yet.
     expect(side.applyOwnView("goin", ["bar"])).toBe(true);
     const world = worldFor(SEED);
-    world.state = { tick: 0, players: new Map(), nextEntityId: 1, rngSeed: SEED | 0, cars: [newCar(SEED, 1)] };
+    world.state = { tick: 0, players: new Map(), nextEntityId: 1, clockShift: 0, rngSeed: SEED | 0, cars: [newCar(SEED, 1)] };
     // A frame with a world but no player yet: it keeps waiting.
     side.afterSync(world, stateOf(world), 1, undefined, null);
     side.hostStarted({ world } as never);
@@ -173,7 +173,7 @@ describe("the console's goin", () => {
     const me = addPlayer(world, WALK_RULES);
     expect(me.inside.phase).toBe(OUTSIDE);
     side.afterSync(world, stateOf(world), me.id, me, null);
-    expect(me.inside).toEqual({ place: 1, phase: INSIDE, ticks: 0 });
+    expect(me.inside).toEqual({ place: 1, phase: INSIDE, ticks: 0, spot: 0 });
     expect(me.pos.y).toBeCloseTo(room(1).floorY + PLAYER_HALF.y, 9);
     expect(flash).toEqual([]);
     // Done once: a later frame does not put them back.
@@ -194,7 +194,7 @@ describe("the console's goin", () => {
     const { host, flash } = pageHost();
     const side = createCapeSide(host, WALK_SIDE);
     const mine = worldFor(SEED);
-    mine.state = { tick: 0, players: new Map(), nextEntityId: 1, rngSeed: SEED | 0, cars: [newCar(SEED, 1)] };
+    mine.state = { tick: 0, players: new Map(), nextEntityId: 1, clockShift: 0, rngSeed: SEED | 0, cars: [newCar(SEED, 1)] };
     side.hostStarted({ world: mine } as never);
     const theirs = { ...mine, state: { ...mine.state, players: new Map() } };
     const me = addPlayer(theirs, WALK_RULES);
@@ -209,7 +209,7 @@ describe("the console's goin", () => {
     const side = createCapeSide(host, WALK_SIDE);
     const me = atStreet(1);
     const world = worldFor(SEED);
-    for (const inside of [newInside(), { place: 1, phase: GOING_IN, ticks: 9 } as Inside, { place: 1, phase: INSIDE, ticks: 0 } as Inside, { place: 1, phase: GOING_OUT, ticks: 9 } as Inside]) {
+    for (const inside of [newInside(), { place: 1, phase: GOING_IN, ticks: 9, spot: 0 } as Inside, { place: 1, phase: INSIDE, ticks: 0, spot: 0 } as Inside, { place: 1, phase: GOING_OUT, ticks: 9, spot: 0 } as Inside]) {
       me.inside = inside;
       side.afterSync(world, stateOf(world), me.id, me, null);
     }

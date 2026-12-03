@@ -7,7 +7,7 @@ import { GOING_IN, GOING_OUT, INSIDE, OUTSIDE, newInside } from "../../src/sim/i
 import { ENTERING, FOOT, LEAVING, SEATED, type Car, type Ride } from "../../src/sim/car/types.js";
 import type { Walker } from "../../src/sim.js";
 
-const walker = (ride: Ride = newRide(), inside: Walker["inside"] = newInside(), yaw = 0.5): Walker => ({ id: 7, pos: { x: 100, y: 0, z: 200 }, vel: { x: 0, y: 0, z: 0 }, yaw, pitch: 0, grounded: true, lastProcessedInput: 0, ride, needs: newNeeds(), inside });
+const walker = (ride: Ride = newRide(), inside: Walker["inside"] = newInside(), yaw = 0.5): Walker => ({ id: 7, pos: { x: 100, y: 0, z: 200 }, vel: { x: 0, y: 0, z: 0 }, yaw, pitch: 0, grounded: true, lastProcessedInput: 0, ride, needs: newNeeds(), inside, order: { item: -1, ticks: 0 } });
 const car = (over: Partial<Car> = {}): Car => ({ id: 3, x: 110, y: 0, z: 210, hx: 0.6, hz: 0.8, speed: 5, slip: 0, steer: 0, yaw: 0, gear: 1, rpm: 650, shift: 0, controls: { throttle: 0, turn: 0, handbrake: false, boost: false, horn: false }, lights: false, owed: 0, seats: [7, 0, 0, 0], ...over });
 
 describe("what the map is told of the local player", () => {
@@ -26,10 +26,10 @@ describe("what the map is told of the local player", () => {
   });
 
   it("names the room only while the player is in it, and has nothing without a player or a world", () => {
-    expect(mapFrameFor(1, [], walker(newRide(), { place: 2, phase: INSIDE, ticks: 0 }), 12, true, false)!.place).toBe(2);
-    expect(mapFrameFor(1, [], walker(newRide(), { place: 2, phase: GOING_OUT, ticks: 3 }), 12, true, false)!.place).toBe(2);
-    expect(mapFrameFor(1, [], walker(newRide(), { place: 2, phase: GOING_IN, ticks: 3 }), 12, true, false)!.place).toBe(0);
-    expect(mapFrameFor(1, [], walker(newRide(), { place: 0, phase: OUTSIDE, ticks: 0 }), 12, true, false)!.place).toBe(0);
+    expect(mapFrameFor(1, [], walker(newRide(), { place: 2, phase: INSIDE, ticks: 0, spot: 0 }), 12, true, false)!.place).toBe(2);
+    expect(mapFrameFor(1, [], walker(newRide(), { place: 2, phase: GOING_OUT, ticks: 3, spot: 0 }), 12, true, false)!.place).toBe(2);
+    expect(mapFrameFor(1, [], walker(newRide(), { place: 2, phase: GOING_IN, ticks: 3, spot: 0 }), 12, true, false)!.place).toBe(0);
+    expect(mapFrameFor(1, [], walker(newRide(), { place: 0, phase: OUTSIDE, ticks: 0, spot: 0 }), 12, true, false)!.place).toBe(0);
     expect(mapFrameFor(1, [], undefined, 12, true, false)).toBeNull();
     expect(mapFrameFor(null, [], walker(), 12, true, false)).toBeNull();
   });

@@ -13,6 +13,7 @@ import { addPlayer, tickPlayers } from "@csarkosh/engine/sim/tick";
 import {
   CAR_BYTES, MOVER_BYTES, WALK, WALK_PROTOCOL, decodeWalkSnapshot, encodeWalkSnapshot, type WalkMover, type WalkSnapshot,
 } from "../../src/net.js";
+import { newNeeds } from "../../src/sim/needs/needs.js";
 import { WALK_RULES, createWalkWorld, type WalkWorld } from "../../src/sim.js";
 import { seatPlace, doorPlace } from "../../src/sim/car/seats.js";
 import { groundCar } from "../../src/sim/car/start.js";
@@ -29,7 +30,7 @@ const { anchor } = siteFor(SEED);
 
 const ride = (car: number, seat: number, phase: Ride["phase"], ticks = 0): Ride => ({ car, seat, phase, ticks });
 const mover = (id: number, r: Ride, x = 0): WalkMover => ({
-  id, pos: { x, y: 3, z: 4 }, vel: { x: 0, y: 0, z: 0 }, yaw: 1, pitch: 0, grounded: true, ride: r, inside: newInside(),
+  id, pos: { x, y: 3, z: 4 }, vel: { x: 0, y: 0, z: 0 }, yaw: 1, pitch: 0, grounded: true, ride: r, inside: newInside(), needs: newNeeds(), order: { item: -1, ticks: 0 },
 });
 const aCar = (id: number, more: Partial<Car> = {}): Car => ({
   id, x: 100.25, y: 2.5, z: -300.5, hx: 0.6, hz: 0.8, speed: 27.3, slip: -1.5, steer: 0.31, yaw: 0, gear: 1, rpm: IDLE_RPM, shift: 0,
@@ -38,6 +39,7 @@ const aCar = (id: number, more: Partial<Car> = {}): Car => ({
 
 const snap: WalkSnapshot = {
   tick: 4000,
+  clockShift: 0,
   lastProcessedInput: 77,
   players: [mover(3, ride(1, 0, SEATED)), mover(4, ride(1, 2, ENTERING, 41), 5)],
   cars: [aCar(1)],
@@ -74,14 +76,14 @@ describe("the car on the wire", () => {
     expect([b.id, b.controls.handbrake, b.lights]).toEqual([3, true, false]);
   }, timeLimit(60_000));
 
-  it("is laid out as designed: the mover is 31 bytes and the car 39, the car's fields at their offsets", () => {
-    expect([MOVER_BYTES, CAR_BYTES, WALK_PROTOCOL]).toEqual([31, 39, 7]);
+  it("is laid out as designed: the mover is 57 bytes and the car 39, the car's fields at their offsets", () => {
+    expect([MOVER_BYTES, CAR_BYTES, WALK_PROTOCOL]).toEqual([57, 39, 8]);
     const bytes = encodeWalkSnapshot(snap);
     const v = new DataView(bytes);
-    const mover1 = 10 + MOVER_BYTES;
-    expect([v.getUint8(10 + 24), v.getInt8(10 + 25), v.getUint8(10 + 26), v.getUint8(10 + 27)]).toEqual([1, 0, SEATED, 0]);
+    const mover1 = 14 + MOVER_BYTES;
+    expect([v.getUint8(14 + 24), v.getInt8(14 + 25), v.getUint8(14 + 26), v.getUint8(14 + 27)]).toEqual([1, 0, SEATED, 0]);
     expect([v.getUint8(mover1 + 24), v.getInt8(mover1 + 25), v.getUint8(mover1 + 26), v.getUint8(mover1 + 27)]).toEqual([1, 2, ENTERING, 41]);
-    const countAt = 10 + 2 * MOVER_BYTES;
+    const countAt = 14 + 2 * MOVER_BYTES;
     expect(v.getUint8(countAt)).toBe(1);
     const c = countAt + 1;
     expect(v.getUint8(c)).toBe(1);
@@ -127,7 +129,7 @@ describe("the car on the wire", () => {
       expect((back.cars[0] as Car).owed).toBe(owed);
     }
     const bytes = encodeWalkSnapshot(snap);
-    new DataView(bytes).setUint8(10 + 2 * MOVER_BYTES + 1 + 34, OWED_MAX + 1);
+    new DataView(bytes).setUint8(14 + 2 * MOVER_BYTES + 1 + 34, OWED_MAX + 1);
     expect(() => decodeWalkSnapshot(bytes)).toThrow(/owed/);
   }, timeLimit(60_000));
 
@@ -147,7 +149,7 @@ describe("the car on the wire", () => {
   }, timeLimit(60_000));
 
   it("refuses a car shifting for longer than a gear change takes", () => {
-    const at = 10 + 2 * MOVER_BYTES + 1 + 38;
+    const at = 14 + 2 * MOVER_BYTES + 1 + 38;
     for (const shift of [0, SHIFT_TICKS]) {
       const ok = encodeWalkSnapshot(snap);
       new DataView(ok).setUint8(at, shift);
@@ -162,7 +164,7 @@ describe("the car on the wire", () => {
   it("refuses a car with no heading, since it could be neither driven nor drawn", () => {
     const bytes = encodeWalkSnapshot(snap);
     const v = new DataView(bytes);
-    const c = 10 + 2 * MOVER_BYTES + 1;
+    const c = 14 + 2 * MOVER_BYTES + 1;
     v.setInt16(c + 13, 0, true);
     v.setInt16(c + 15, 0, true);
     expect(() => decodeWalkSnapshot(bytes)).toThrow(/heading/);
@@ -173,20 +175,20 @@ describe("the car on the wire", () => {
 
   it("a snapshot with no car and one with five players are the right lengths", () => {
     const none = encodeWalkSnapshot({ ...snap, players: [], cars: [] });
-    expect(none.byteLength).toBe(10 + 1);
+    expect(none.byteLength).toBe(14 + 1);
     expect(decodeWalkSnapshot(none).cars).toEqual([]);
     const five = encodeWalkSnapshot({ ...snap, players: [1, 2, 3, 4, 5].map((id) => mover(id, ride(0, 0, FOOT))), cars: [aCar(1)] });
-    expect(five.byteLength).toBe(10 + 5 * MOVER_BYTES + 1 + CAR_BYTES);
+    expect(five.byteLength).toBe(14 + 5 * MOVER_BYTES + 1 + CAR_BYTES);
     expect(decodeWalkSnapshot(five).players.length).toBe(5);
     const two = encodeWalkSnapshot({ ...snap, cars: [aCar(1), aCar(2)] });
-    expect(two.byteLength).toBe(10 + 2 * MOVER_BYTES + 1 + 2 * CAR_BYTES);
+    expect(two.byteLength).toBe(14 + 2 * MOVER_BYTES + 1 + 2 * CAR_BYTES);
   }, timeLimit(60_000));
 
   /** The snapshot's bytes with one mover's ride written over: car, seat, phase. */
   function withRide(index: number, car: number, seat: number, phase: number): ArrayBuffer {
     const buf = encodeWalkSnapshot(snap);
     const v = new DataView(buf);
-    const at = 10 + index * MOVER_BYTES + 24;
+    const at = 14 + index * MOVER_BYTES + 24;
     v.setUint8(at, car);
     v.setInt8(at + 1, seat);
     v.setUint8(at + 2, phase);
@@ -213,7 +215,7 @@ describe("the car on the wire", () => {
     const long = new Uint8Array(buf.byteLength + 1);
     long.set(new Uint8Array(buf));
     expect(() => decodeWalkSnapshot(long.buffer)).toThrow(/wrong length/);
-    expect(() => decodeWalkSnapshot(buf.slice(0, 10 + 2 * MOVER_BYTES))).toThrow();
+    expect(() => decodeWalkSnapshot(buf.slice(0, 14 + 2 * MOVER_BYTES))).toThrow();
   }, timeLimit(60_000));
 });
 
@@ -389,8 +391,8 @@ describe("a joined driver's replay", () => {
 type Walkerlike = { pos: { x: number; y: number; z: number }; ride: Ride };
 
 describe("the car's blend and the view", () => {
-  const a: WalkSnapshot = { tick: 10, lastProcessedInput: 1, players: [mover(3, ride(1, 0, SEATED), 0)], cars: [aCar(1, { x: 0, z: 0, hx: 1, hz: 0, speed: 5 })] };
-  const b: WalkSnapshot = { tick: 14, lastProcessedInput: 2, players: [mover(3, ride(1, 0, SEATED), 8)], cars: [aCar(1, { x: 8, z: 4, hx: 0, hz: 1, speed: 9, lights: false })] };
+  const a: WalkSnapshot = { tick: 10, lastProcessedInput: 1, clockShift: 0, players: [mover(3, ride(1, 0, SEATED), 0)], cars: [aCar(1, { x: 0, z: 0, hx: 1, hz: 0, speed: 5 })] };
+  const b: WalkSnapshot = { tick: 14, lastProcessedInput: 2, clockShift: 0, players: [mover(3, ride(1, 0, SEATED), 8)], cars: [aCar(1, { x: 8, z: 4, hx: 0, hz: 1, speed: 9, lights: false })] };
 
   it("blends a car's place as a player's, its heading renormalised, the rest from the later", () => {
     const mid = WALK.blend(a, b, 0.5);
@@ -424,7 +426,7 @@ describe("the car's blend and the view", () => {
     const world = viewWorld(0);
     const mine = world.state.cars[0] as Car;
     const other: Car = aCar(2, { seats: [8, 0, 0, 0] });
-    const between: WalkSnapshot = { tick: 12, lastProcessedInput: 0, players: [], cars: [aCar(mine.id, { x: -999, z: -999, seats: [1, 0, 0, 0] }), other] };
+    const between: WalkSnapshot = { tick: 12, lastProcessedInput: 0, clockShift: 0, players: [], cars: [aCar(mine.id, { x: -999, z: -999, seats: [1, 0, 0, 0] }), other] };
     const frame = WALK.view(world, 1, between, between);
     expect(frame.cars.length).toBe(2);
     expect(frame.cars.find((c) => c.id === mine.id)).toBe(mine);
@@ -438,7 +440,7 @@ describe("the car's blend and the view", () => {
       const me = world.state.players.get(1) as { ride: Ride };
       me.ride = ride(1, 0, phase, 20);
       // The snapshot may not yet (or no longer) have the player in the seat: the choice is not made from it.
-      const between: WalkSnapshot = { tick: 12, lastProcessedInput: 0, players: [], cars: [aCar(1, { x: 321, z: 654, seats: [phase === ENTERING ? 0 : 1, 0, 0, 0] })] };
+      const between: WalkSnapshot = { tick: 12, lastProcessedInput: 0, clockShift: 0, players: [], cars: [aCar(1, { x: 321, z: 654, seats: [phase === ENTERING ? 0 : 1, 0, 0, 0] })] };
       const car = WALK.view(world, 1, between, between).cars[0] as Car;
       expect(car).not.toBe(world.state.cars[0]);
       expect([car.x, car.z]).toEqual([321, 654]);
@@ -447,14 +449,14 @@ describe("the car's blend and the view", () => {
 
   it("takes the predicted car for a seated driver even when the snapshot has not yet the player at the wheel", () => {
     const world = viewWorld(0);
-    const between: WalkSnapshot = { tick: 12, lastProcessedInput: 0, players: [], cars: [aCar(1, { x: 321, z: 654, seats: [0, 0, 0, 0] })] };
+    const between: WalkSnapshot = { tick: 12, lastProcessedInput: 0, clockShift: 0, players: [], cars: [aCar(1, { x: 321, z: 654, seats: [0, 0, 0, 0] })] };
     expect(WALK.view(world, 1, between, between).cars[0]).toBe(world.state.cars[0]);
   }, timeLimit(60_000));
 
   it("draws the world's own cars before a snapshot has come, and the others' rides from the snapshot", () => {
     const world = viewWorld(0);
     expect(WALK.view(world, 1, null, null).cars).toBe(world.state.cars);
-    const between: WalkSnapshot = { tick: 12, lastProcessedInput: 0, players: [mover(1, ride(0, 0, FOOT)), mover(8, ride(2, 0, SEATED))], cars: [aCar(2, { seats: [8, 0, 0, 0] })] };
+    const between: WalkSnapshot = { tick: 12, lastProcessedInput: 0, clockShift: 0, players: [mover(1, ride(0, 0, FOOT)), mover(8, ride(2, 0, SEATED))], cars: [aCar(2, { seats: [8, 0, 0, 0] })] };
     const frame = WALK.view(world, 1, between, between);
     expect(frame.players.get(8)?.ride).toEqual(ride(2, 0, SEATED));
     expect(frame.players.get(8)?.ride).not.toBe((between.players[1] as WalkMover).ride);
@@ -463,7 +465,7 @@ describe("the car's blend and the view", () => {
 
   it("treats a rider of a car that is not there as on foot, in the view and in the correction", () => {
     const world = viewWorld(0);
-    const between: WalkSnapshot = { tick: 12, lastProcessedInput: 0, players: [mover(8, ride(5, 0, SEATED))], cars: [aCar(1)] };
+    const between: WalkSnapshot = { tick: 12, lastProcessedInput: 0, clockShift: 0, players: [mover(8, ride(5, 0, SEATED))], cars: [aCar(1)] };
     expect(WALK.view(world, 1, between, between).players.get(8)?.ride).toEqual(ride(0, 0, FOOT));
     const local = world.state.players.get(1) as Walkerlike & { ride: Ride };
     const truth = mover(1, ride(5, 2, SEATED));
@@ -476,7 +478,7 @@ describe("the car's blend and the view", () => {
   it("draws a passenger in the snapshot's car, seated in it, not in the predicted world's", () => {
     const world = viewWorld(1);
     const snapCar = aCar(1, { x: 500, z: 600, hx: 1, hz: 0, seats: [9, 1, 0, 0] });
-    const between: WalkSnapshot = { tick: 12, lastProcessedInput: 0, players: [], cars: [snapCar] };
+    const between: WalkSnapshot = { tick: 12, lastProcessedInput: 0, clockShift: 0, players: [], cars: [snapCar] };
     const frame = WALK.view(world, 1, between, between);
     const car = frame.cars[0] as Car;
     expect(car).not.toBe(world.state.cars[0]);

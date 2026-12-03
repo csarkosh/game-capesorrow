@@ -27,9 +27,11 @@ const { abs, floor } = Math;
 
 /** Where a player is by a room: in the street, held at the street door while the screen goes dark, in the room, held at the room's door. */
 export const OUTSIDE = 0, GOING_IN = 1, INSIDE = 2, GOING_OUT = 3;
-/** A player's place by the rooms: the room's id (0 in the street), the phase, and the ticks left of a hold. */
-export type Inside = { place: number; phase: 0 | 1 | 2 | 3; ticks: number };
-export const newInside = (): Inside => ({ place: 0, phase: OUTSIDE, ticks: 0 });
+/** Phases in the room that the needs add: sitting at a seat, asleep in a bed, washing at a shower. The player is in the room and holds a `spot`. */
+export const SITTING = 4, ASLEEP = 5, WASHING = 6;
+/** A player's place by the rooms: the room's id (0 in the street), the phase, the ticks left of a hold, and the spot held while sitting, asleep or washing (0 none; ids from `needs/spots.ts`). */
+export type Inside = { place: number; phase: 0 | 1 | 2 | 3 | 4 | 5 | 6; ticks: number; spot: number };
+export const newInside = (): Inside => ({ place: 0, phase: OUTSIDE, ticks: 0, spot: 0 });
 
 /** How far over its street door's ground a room's floor is: clear of every roof and tree of the town, and within the reach of the engine's rain cover (100 m), which a roof there stops. */
 export const LIFT = 60;

@@ -41,7 +41,7 @@ const cmd = (seq: number, more: Partial<InputCommand> = {}): InputCommand => ({ 
 
 /** Every test starts from a world with no players and one car at its start. */
 function reset(): Car {
-  world.state = { tick: 0, players: new Map(), nextEntityId: 1, rngSeed: seed | 0, cars: [newCar(seed, 1)] };
+  world.state = { tick: 0, players: new Map(), nextEntityId: 1, clockShift: 0, rngSeed: seed | 0, cars: [newCar(seed, 1)] };
   return world.state.cars[0] as Car;
 }
 
@@ -960,7 +960,7 @@ describe("getting into a moving car", () => {
 describe("walking is unchanged by the car", () => {
   it("walks the same path with a car parked far away as in a world with no cars", () => {
     const run = (cars: Car[]): { x: number; y: number; z: number }[] => {
-      world.state = { tick: 0, players: new Map(), nextEntityId: 1, rngSeed: seed | 0, cars };
+      world.state = { tick: 0, players: new Map(), nextEntityId: 1, clockShift: 0, rngSeed: seed | 0, cars };
       const p = addPlayer(world, WALK_RULES);
       const path: { x: number; y: number; z: number }[] = [];
       // From the spawn, in turns of 40 ticks toward the eight points of the compass, with a jump now and then: into walls, along them, and past props.

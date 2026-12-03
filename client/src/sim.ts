@@ -21,9 +21,11 @@ import { constrainSteps } from "./sim/town/steps/field.js";
 import { townStart } from "./sim/town/start.js";
 
 /** A player: what the engine moves, where it is in a car, and where it is by the rooms that can be walked into (`sim/inside/rooms.ts`). */
-export type Walker = Rider & { inside: Inside };
+export type Walker = Rider & { inside: Inside; order: Order };
+/** An order in progress at a counter: the item (-1 none; 0 to 3 as the menu lists it) and the ticks it has been waiting. */
+export type Order = { item: number; ticks: number };
 /** The state: the tick, the players, the two counters every state carries, and the cars. */
-export type WalkState = SimState<Walker> & CarState;
+export type WalkState = SimState<Walker> & CarState & { clockShift: number };
 /** The world: the state, the ground and the forest it is walked on, and the ground the car drives on, which has no steps. */
 export type WalkWorld = SimWorld<Walker> & { forest: Forest; state: WalkState; carGround: GroundField };
 
@@ -48,7 +50,7 @@ export function walkFrom(seed: number): { x: number; z: number } {
 
 export const WALK_RULES: Rules<WalkWorld, Walker> = {
   spawn: (world) => ({ pos: spiralSpawn(world.boxes, world.forest.seed, PLAYER_HALF, walkFrom(world.forest.seed)), yaw: townStart(world.forest.seed).yaw }),
-  newPlayer: (id, at) => ({ id, pos: cloneVec3(at.pos), vel: { x: 0, y: 0, z: 0 }, yaw: at.yaw, pitch: 0, grounded: false, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: newInside() }),
+  newPlayer: (id, at) => ({ id, pos: cloneVec3(at.pos), vel: { x: 0, y: 0, z: 0 }, yaw: at.yaw, pitch: 0, grounded: false, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: newInside(), order: { item: -1, ticks: 0 } }),
   /** A player getting in or out of the car, or going through a door, is held still. */
   held: (p) => carHeld(p) || insideHeld(p),
   /**
@@ -75,7 +77,7 @@ export const WALK_RULES: Rules<WalkWorld, Walker> = {
 /** A world on `forest`: the host's own, or a client's predicted copy. Its ground is the engine's with the streets' trough filled (`streetField.ts`), the harbour's decks, the railroad's trestles and the steps at the doors laid over it (`sim/town/decks.ts`, `railDeck.ts`, `steps/field.ts`), the same on every peer. */
 export function createWalkWorld(forest: Forest, authoritative: boolean): WalkWorld {
   return {
-    state: { tick: 0, players: new Map(), nextEntityId: 1, rngSeed: forest.seed | 0, cars: [newCar(forest.seed, 1)] },
+    state: { tick: 0, players: new Map(), nextEntityId: 1, rngSeed: forest.seed | 0, cars: [newCar(forest.seed, 1)], clockShift: 0 },
     boxes: forest.grid,
     ground: footGround(forest.seed),
     carGround: walkGround(forest.seed),

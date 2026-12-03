@@ -17,7 +17,7 @@ const ground = groundOf(world);
 
 /** A world with no players and one car, at rest, at tick `t`. */
 function reset(t = 0): Car {
-  world.state = { tick: t, players: new Map(), nextEntityId: 1, rngSeed: seed | 0, cars: [newCar(seed, 1)] };
+  world.state = { tick: t, players: new Map(), nextEntityId: 1, clockShift: 0, rngSeed: seed | 0, cars: [newCar(seed, 1)] };
   return world.state.cars[0] as Car;
 }
 
