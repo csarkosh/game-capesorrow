@@ -67,7 +67,8 @@ import { fitsInRoom, roomOf, type Inside } from "../../sim/inside/rooms.js";
 import { WALKER_KEY, createPeopleParts, type PeopleParts, type PlacedPerson } from "./peopleParts.js";
 import { newDazzle, shieldOf, stepDazzle, type DazzleSet } from "./peopleDazzle.js";
 import { coverOf, hornHolds, newHorn, stepHorn } from "./peopleHorn.js";
-import { TORCH_ANGLE } from "../hand/handLight.js";
+import { createAhead, createArmLoad } from "../hand/armLoad.js";
+import { TORCH_ANGLE, createWarmUp, lightTorch, newTorchState } from "../hand/handLight.js";
 import { ACT_SPECS, DIVE, RUN, SHOVE_LANDS } from "./dive.js";
 import { newReact, nudgeOf, pairUp, stepReact, venueOfReason, venueOfTrade, type Nudge, type ReactPlayer, type Seen } from "./peopleReact.js";
 import { newTemper, provoke as provokeTemper, stepTemper, temperState } from "./peopleTemper.js";
@@ -271,15 +272,21 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   };
   // The view's small answer to an arm rising or falling (`../hand/armSway.ts`), added to the eye in `shot`.
   const armSway = createArmSway();
-  // The player's hand and torch (`../hand/handParts.ts`), loaded from their file the first time the torch is switched on and made then; the materials that read the torch's beam
+  // The player's hand and torch (`../hand/handParts.ts`) and the left arm with the watch (`../hand/watchParts.ts`), each loaded from its file when it is first wanted, or ahead of
+  // that once the world has stood a while (`../hand/armLoad.ts`); a file that does not load is said so once and its arm is not drawn. Then the materials that read the torch's beam
   // (`FLASH_CODE`: the rooms'); the frame's dt and camera axes.
-  let hand: HandParts | null = null;
   let handHost: HandHost | null = null;
-  // The left arm with the watch (`../hand/watchParts.ts`), loaded and made the first time the watch is wanted, with the same host.
-  let watch: WatchParts | null = null;
-  // Each arm's load, begun once: a file that does not load is said so once and its arm is not drawn.
-  let handLoading = false;
-  let watchLoading = false;
+  const armFailed = (what: string) => (error: unknown): void => {
+    if (!armLoads.signal.aborted) console.warn(`${what} could not be loaded and is not drawn:`, error);
+  };
+  const handLoad = createArmLoad<HandParts>(() => loadHandParts(handHost as HandHost), armFailed("the hand's model"));
+  const watchLoad = createArmLoad<WatchParts>(() => loadWatchParts(handHost as HandHost), armFailed("the watch arm's model"));
+  const armsAhead = createAhead();
+  const arms = [handLoad, watchLoad];
+  // The torch's dim light while its arm is loading, and where it is held then.
+  const warmUp = createWarmUp(() => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const warmState = newTorchState();
+  const warmPlace = { x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 1 };
   const armLoads = new AbortController();
   // The lamps the arms' materials read (as the people's are), and the materials, to be marked dirty when the lamps change.
   const armLamps = emptyPeopleLamps();
@@ -421,7 +428,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
     // What the street hears of the rooms (`indoorLife.ts`): only from the street, and only by a player on foot (a car's own noise is in the way).
     setIndoorLife(whereNow === 0 && player !== null && player.onFoot ? indoorLife(seen, player, heardLife) : null);
     // (One with the torch in their face once too often has had enough, as one walked into once too often has: `peopleTemper.ts`. One already angry, down or running is left as they are.)
-    stepDazzle(dazzle, react, seen, hand === null ? null : hand.torch, TORCH_ANGLE / 2, player, dt, whereNow !== 0, blockedNow(), hadEnough);
+    stepDazzle(dazzle, react, seen, handLoad.made()?.torch ?? null, TORCH_ANGLE / 2, player, dt, whereNow !== 0, blockedNow(), hadEnough);
     stepHorn(horn, react, temper, seen, whereNow === 0 ? knockCars : NO_POSES, player, peopleDt);
     // The walkers' own clocks (`walkerTime.ts`): one who is off their path for any of the above (moved, down, angry, dazzled, on their way back) is
     // held, and their trip waits for them; one who is held and is not being moved stands.
@@ -878,7 +885,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         const phase = (local as { inside?: Inside }).inside?.phase ?? 0;
         const foot = ride === undefined || ride.phase === FOOT;
         const hidden = !foot || phase === 1 || phase === 3;
-        const sway = armSway.step(dt, hidden ? null : (hand === null ? 0 : hand.pose.raised), hidden ? null : WATCH_SEEN.raised, SWAY_INPUT.scale, SWAY_INPUT.paused);
+        const sway = armSway.step(dt, hidden ? null : (handLoad.made()?.pose.raised ?? 0), hidden ? null : WATCH_SEEN.raised, SWAY_INPUT.scale, SWAY_INPUT.paused);
         pose.y += sway.dy;
         pose.pitch += sway.pitch;
         pose.roll += sway.roll;
@@ -931,29 +938,26 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       base.side.lamp(lamp);
       const ride = held.players.get(held.localId)?.ride;
       headlightsFor(lamp, ride, ride === undefined || ride.phase !== SEATED ? null : (car?.pose(ride.car) ?? null));
-      if (hand === null && !handLoading && handHost !== null && (HAND_SWITCH.on || HAND_SWITCH.forced)) {
-        handLoading = true;
-        loadHandParts(handHost).then(
-          (made) => {
-            if (handHost === null) made.dispose();
-            else hand = made;
-          },
-          (error: unknown) => {
-            if (!armLoads.signal.aborted) console.warn("the hand's model could not be loaded; the hand is not drawn:", error);
-          },
-        );
+      if (handHost !== null) {
+        if (HAND_SWITCH.on || HAND_SWITCH.forced) handLoad.ask(true);
+        if (WATCH_SEEN.on) watchLoad.ask(true);
+        armsAhead.step(frameDt, !building && (textures?.pending() ?? 0) === 0, arms);
       }
-      if (watch === null && !watchLoading && handHost !== null && WATCH_SEEN.on) {
-        watchLoading = true;
-        loadWatchParts(handHost).then(
-          (made) => {
-            if (handHost === null) made.dispose();
-            else watch = made;
-          },
-          (error: unknown) => {
-            if (!armLoads.signal.aborted) console.warn("the watch arm's model could not be loaded; the watch is not drawn:", error);
-          },
-        );
+      const hand = handLoad.made();
+      const watch = watchLoad.made();
+      const litOnFoot = lamp.lit.on && HAND_SWITCH.on && (ride === undefined || ride.phase === FOOT);
+      const warm = warmUp(frameDt, litOnFoot, handLoad.loading());
+      if (hand === null && handLoad.loading() && litOnFoot) {
+        // No arm to hold it yet: the dim light comes from a little right of the eye and below it, where the hand will be.
+        const eye = host.pose;
+        const a = cameraAxes(eye.yaw, eye.pitch, eye.roll, handAxes);
+        warmPlace.x = eye.x + a.rx * 0.2 - a.ux * 0.2;
+        warmPlace.y = eye.y + a.ry * 0.2 - a.uy * 0.2;
+        warmPlace.z = eye.z + a.rz * 0.2 - a.uz * 0.2;
+        warmPlace.dx = a.fx;
+        warmPlace.dy = a.fy;
+        warmPlace.dz = a.fz;
+        lightTorch(lamp, warmPlace, warm, warmState, litGainAt(shownHour, look));
       }
       if (hand !== null || watch !== null) {
         // The arms: placed from the eye the frame has settled on; the torch's lamp is moved to its lens while it is lit on foot.
@@ -963,7 +967,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         const inside = me?.inside?.phase ?? 0;
         const frame = {
           dt: frameDt, eye, axes: cameraAxes(eye.yaw, eye.pitch, eye.roll, handAxes), ridePhase: ride === undefined ? 0 : ride.phase, insidePhase: inside,
-          roomUndrawn: inside === 2 && !roomDrawn(), speed, sprinting: speed > 6.2, aspect: viewAspect, litGain: litGainAt(shownHour, look),
+          roomUndrawn: inside === 2 && !roomDrawn(), speed, sprinting: speed > 6.2, aspect: viewAspect, litGain: litGainAt(shownHour, look), warm,
         };
         hand?.frame(frame, lamp);
         watch?.frame(frame);
@@ -1049,10 +1053,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       car?.dispose();
       car = null;
       armLoads.abort();
-      hand?.dispose();
-      hand = null;
-      watch?.dispose();
-      watch = null;
+      handLoad.dispose();
+      watchLoad.dispose();
       handHost = null;
       armMaterials.length = 0;
       flashReaders.length = 0;
