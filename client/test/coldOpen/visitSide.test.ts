@@ -655,14 +655,20 @@ describe("calm, through the side", () => {
 });
 
 describe("the creature's twitching, through the side", () => {
-  /** A scene with the creature stood at `at` from the first frame, at visit `on`, calm or not. */
-  const standing = (at: { x: number; z: number }, on: number, calm: boolean): SceneDirector => {
+  /**
+   * A scene with the creature stood at `at` from the first frame, its visit `on` coming then (the view turned to it over `turn`: half a
+   * second, or under calm not at all), calm or not; `gone` puts it off the stage.
+   */
+  const standing = (at: { x: number; z: number }, on: number, calm: boolean, gone: { now: boolean } = { now: false }, turn = calm ? 0 : 0.5): SceneDirector => {
     const stage = emptyStage();
+    let first = true;
     return {
       stage,
       step: () => {
-        stage.creature = { x: at.x, y: 0, z: at.z, yaw: Math.atan2(-at.x, -at.z) };
-        return [];
+        stage.creature = gone.now ? null : { x: at.x, y: 0, z: at.z, yaw: Math.atan2(-at.x, -at.z) };
+        if (!first) return [];
+        first = false;
+        return [visitBeat(on, { x: at.x, y: 9.6, z: at.z }, turn)];
       },
       state: () => ({ phase: "shown", played: 0, visits: on, on, distance: Math.hypot(at.x, at.z), fade: 1, searching: null, how: "rule", record: [], calm }),
       next: () => undefined,
@@ -670,8 +676,8 @@ describe("the creature's twitching, through the side", () => {
   };
 
   it("twitches the joints on the stage by played time, each snap heard where its joint is, and quieter under calm", async () => {
-    // Off to her right (she faces +z; her right is +x).
-    const r = sideOn(standing({ x: 20, z: 10 }, 6, false), {});
+    // Off to her right (she faces +z; her right is +x), and the view not turned to it.
+    const r = sideOn(standing({ x: 20, z: 10 }, 6, false, { now: false }, 0), {});
     await settle();
     const seen: string[] = [];
     for (let i = 0; i < 10 * FPS; i++) {
@@ -701,6 +707,33 @@ describe("the creature's twitching, through the side", () => {
     for (const s of calm.snaps) {
       expect(s.level).toBeLessThanOrEqual(CALM_SNAP_LEVEL);
       expect(s.pan).toBeLessThan(-0.7);
+    }
+  }, 60_000);
+
+  it("begins nothing before its visit's beat, its first snap within 0.3 s after it, and stands at rest once it has left", async () => {
+    for (const calm of [false, true]) {
+      const gone = { now: false };
+      const r = sideOn(standing({ x: 3, z: 30 }, 4, calm, gone), {});
+      await settle();
+      let hitAt = -1;
+      let firstSnap = -1;
+      for (let i = 0; i < 3 * FPS; i++) {
+        const heard = r.heard.length;
+        const snaps = r.snaps.length;
+        r.frame(0);
+        if (hitAt < 0 && r.heard.slice(heard).some((b) => b.kind === "hit")) hitAt = i;
+        if (firstSnap < 0 && r.snaps.length > snaps) firstSnap = i;
+      }
+      expect(hitAt, calm ? "calm" : "full").toBeGreaterThan(0);
+      expect(firstSnap, calm ? "calm" : "full").toBeGreaterThanOrEqual(hitAt);
+      expect((firstSnap - hitAt) / FPS, calm ? "calm" : "full").toBeLessThanOrEqual(0.3);
+      // Gone from the stage: every joint at rest, and nothing heard.
+      gone.now = true;
+      const heardBefore = r.snaps.length;
+      for (let i = 0; i < FPS; i++) r.frame(0);
+      expect(r.snaps.length).toBe(heardBefore);
+      const joints = r.stageOf().joints!;
+      for (const j of Object.values(joints)) expect(Math.hypot(j.yaw, j.pitch, j.roll)).toBe(0);
     }
   }, 60_000);
 

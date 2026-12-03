@@ -96,7 +96,7 @@ export const CALM_LAST_TURN = 2;
 /** How much a spot is favoured for lying ahead: a score per half turn off the facing, against its share off the distance. */
 const AHEAD_PULL = 0.1;
 /** How long a `fade` visit needs to fade into the rain, seconds of play. */
-const FADE_OUT = 1;
+export const FADE_OUT = 1;
 /** The rings off the spots: their bearings off the facing, each way in turn, and the least step between their distances, degrees and metres. */
 const RING_STEP = 5;
 const RADIUS_STEP = 0.25;

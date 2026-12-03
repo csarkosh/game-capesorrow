@@ -12,6 +12,9 @@
  * - **The head** is carried by the neck but turned by nothing else: it faces the eye (from its own pivot, by the shorter way, its turn
  *   held within `HEAD_TURN_MOST` of the body's facing and its tilt within `HEAD_TILT`), and only then by its own twitch. So whatever the
  *   rest does, the head is on the eye whenever its own angles are at rest.
+ * - **The ground**: nothing is posed under the soles' ground. A leg whose toe, or an arm whose hand, its angles would put under it is
+ *   posed at the most of them that keeps it at the ground (the chest's too, where an arm at rest would still be under it).
+ * - **Each frame** poses into what it was handed and into its own room, made once for the skeleton: nothing new per frame.
  */
 import { creatureNearParts, type NearPart } from "./creature.js";
 import type { Placed } from "./director.js";
@@ -58,88 +61,291 @@ export function creatureSkeleton(): Skeleton {
   return made;
 }
 
-type Quat = [number, number, number, number];
-const mul = (a: Readonly<Quat>, b: Readonly<Quat>): Quat => [
-  a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
-  a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
-  a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
-  a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
-];
-const turn = (q: Readonly<Quat>, v: Readonly<Vec3>): Vec3 => {
+/** A product of two quaternions (each as its four numbers) written into `out` at `o`. */
+function mulTo(out: Float64Array, o: number, ax: number, ay: number, az: number, aw: number, bx: number, by: number, bz: number, bw: number): void {
+  out[o] = aw * bx + ax * bw + ay * bz - az * by;
+  out[o + 1] = aw * by - ax * bz + ay * bw + az * bx;
+  out[o + 2] = aw * bz + ax * by - ay * bx + az * bw;
+  out[o + 3] = aw * bw - ax * bx - ay * by - az * bz;
+}
+/** A vector turned by the quaternion in `q` at `o`, written into `out` (three numbers). */
+function turnTo(out: Float64Array, q: Float64Array, o: number, vx: number, vy: number, vz: number): void {
+  const x = q[o] as number;
+  const y = q[o + 1] as number;
+  const z = q[o + 2] as number;
+  const w = q[o + 3] as number;
   // v + 2 w (q × v) + 2 q × (q × v)
-  const [x, y, z, w] = q;
-  const cx = y * v[2] - z * v[1];
-  const cy = z * v[0] - x * v[2];
-  const cz = x * v[1] - y * v[0];
-  return [v[0] + 2 * (w * cx + y * cz - z * cy), v[1] + 2 * (w * cy + z * cx - x * cz), v[2] + 2 * (w * cz + x * cy - y * cx)];
-};
-const aboutY = (a: number): Quat => [0, Math.sin(a / 2), 0, Math.cos(a / 2)];
-const aboutX = (a: number): Quat => [Math.sin(a / 2), 0, 0, Math.cos(a / 2)];
-const aboutZ = (a: number): Quat => [0, 0, Math.sin(a / 2), Math.cos(a / 2)];
+  const cx = y * vz - z * vy;
+  const cy = z * vx - x * vz;
+  const cz = x * vy - y * vx;
+  out[0] = vx + 2 * (w * cx + y * cz - z * cy);
+  out[1] = vy + 2 * (w * cy + z * cx - x * cz);
+  out[2] = vz + 2 * (w * cz + x * cy - y * cx);
+}
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 
-/** The segments of `s` posed by `angles` (null: at rest), the figure at `at` and the head on `eye`: each segment's place, into `out` where given. */
+/**
+ * What posing a skeleton works in, made once for it: each segment's turn (four numbers) and posed pivot (three) in the creature's frame,
+ * the share of its joint's angles it is posed at (1, or less where the ground holds it), its corners once each (`probes`) and how far
+ * they reach from its pivot; the limbs as the ground checks them; and room for a turn and a vector.
+ */
+type Work = {
+  q: Float64Array;
+  p: Float64Array;
+  share: Float64Array;
+  probes: Float64Array[];
+  reach: Float64Array;
+  legs: number[][];
+  arms: number[][];
+  chest: number;
+  /** The chest and every segment that hangs from it, in order. */
+  upper: number[];
+  local: Float64Array;
+  v: Float64Array;
+  eye: Float64Array;
+};
+const WORK = new WeakMap<Skeleton, Work>();
+
+function workOf(s: Skeleton): Work {
+  const got = WORK.get(s);
+  if (got !== undefined) return got;
+  const n = s.segments.length;
+  const index = (name: string): number => s.segments.findIndex((g) => g.name === name);
+  const probes = s.segments.map((g) => {
+    const seen = new Set<string>();
+    const out: number[] = [];
+    const ps = g.geometry.positions;
+    for (let i = 0; i < ps.length; i += 3) {
+      const key = `${ps[i]},${ps[i + 1]},${ps[i + 2]}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(ps[i] as number, ps[i + 1] as number, ps[i + 2] as number);
+    }
+    return new Float64Array(out);
+  });
+  const reach = new Float64Array(n);
+  s.segments.forEach((g, i) => {
+    const pr = probes[i] as Float64Array;
+    for (let k = 0; k < pr.length; k += 3) {
+      reach[i] = Math.max(reach[i] as number, Math.hypot((pr[k] as number) - g.pivot[0], (pr[k + 1] as number) - g.pivot[1], (pr[k + 2] as number) - g.pivot[2]));
+    }
+  });
+  const chest = index("chest");
+  const under = (i: number): boolean => {
+    for (let j = i; j >= 0; j = s.segments[j]!.parent) if (j === chest) return true;
+    return false;
+  };
+  const w: Work = {
+    q: new Float64Array(4 * n),
+    p: new Float64Array(3 * n),
+    share: new Float64Array(n).fill(1),
+    probes,
+    reach,
+    legs: ["left", "right"].map((side) => [index(`thigh.${side}`), index(`shin.${side}`)]),
+    arms: ["left", "right"].map((side) => [index(`arm.upper.${side}`), index(`arm.lower.${side}`), index(`hand.${side}`)]),
+    chest,
+    upper: s.segments.map((_, i) => i).filter(under),
+    local: new Float64Array(4),
+    v: new Float64Array(3),
+    eye: new Float64Array(3),
+  };
+  WORK.set(s, w);
+  return w;
+}
+
+/** Segment `i` posed in the creature's frame from the segment it hangs from (posed before it): its turn and its pivot. */
+function poseSegment(s: Skeleton, w: Work, i: number, angles: JointAngles | null): void {
+  const seg = s.segments[i]!;
+  const { q, p } = w;
+  if (seg.parent < 0) {
+    q[4 * i] = 0;
+    q[4 * i + 1] = 0;
+    q[4 * i + 2] = 0;
+    q[4 * i + 3] = 1;
+    p[3 * i] = seg.pivot[0];
+    p[3 * i + 1] = seg.pivot[1];
+    p[3 * i + 2] = seg.pivot[2];
+    return;
+  }
+  const j = seg.parent;
+  const up = s.segments[j]!;
+  turnTo(w.v, q, 4 * j, seg.pivot[0] - up.pivot[0], seg.pivot[1] - up.pivot[1], seg.pivot[2] - up.pivot[2]);
+  p[3 * i] = (p[3 * j] as number) + (w.v[0] as number);
+  p[3 * i + 1] = (p[3 * j + 1] as number) + (w.v[1] as number);
+  p[3 * i + 2] = (p[3 * j + 2] as number) + (w.v[2] as number);
+  if (seg.joint === "head") {
+    // On the eye from where it is now.
+    const dx = (w.eye[0] as number) - (p[3 * i] as number);
+    const dy = (w.eye[1] as number) - (p[3 * i + 1] as number);
+    const dz = (w.eye[2] as number) - (p[3 * i + 2] as number);
+    const yaw = clamp(Math.atan2(dx, dz), -HEAD_TURN_MOST, HEAD_TURN_MOST) / 2;
+    const tilt = clamp(Math.atan2(-dy, Math.hypot(dx, dz)), HEAD_TILT[0], HEAD_TILT[1]) / 2;
+    mulTo(q, 4 * i, 0, Math.sin(yaw), 0, Math.cos(yaw), Math.sin(tilt), 0, 0, Math.cos(tilt));
+  } else {
+    q[4 * i] = q[4 * j] as number;
+    q[4 * i + 1] = q[4 * j + 1] as number;
+    q[4 * i + 2] = q[4 * j + 2] as number;
+    q[4 * i + 3] = q[4 * j + 3] as number;
+  }
+  const a = seg.joint === null || angles === null ? null : angles[seg.joint];
+  const f = w.share[i] as number;
+  if (a === null || f === 0 || (a.yaw === 0 && a.pitch === 0 && a.roll === 0)) return;
+  // The joint's own turn: its yaw, then its pitch, then its roll, at its share.
+  const y = (a.yaw * f) / 2;
+  const x = (a.pitch * f) / 2;
+  const z = (a.roll * f) / 2;
+  const L = w.local;
+  mulTo(L, 0, 0, Math.sin(y), 0, Math.cos(y), Math.sin(x), 0, 0, Math.cos(x));
+  mulTo(L, 0, L[0] as number, L[1] as number, L[2] as number, L[3] as number, 0, 0, Math.sin(z), Math.cos(z));
+  mulTo(q, 4 * i, q[4 * i] as number, q[4 * i + 1] as number, q[4 * i + 2] as number, q[4 * i + 3] as number, L[0] as number, L[1] as number, L[2] as number, L[3] as number);
+}
+
+/** The lowest any corner of segment `i` stands as posed, in the creature's frame (its soles at 0); clear of the ground at a glance where its reach is. */
+function lowestOf(s: Skeleton, w: Work, i: number): number {
+  const py = w.p[3 * i + 1] as number;
+  const r = w.reach[i] as number;
+  if (py - r >= 0) return py - r;
+  const pv = s.segments[i]!.pivot;
+  const pr = w.probes[i] as Float64Array;
+  const x = w.q[4 * i] as number;
+  const y = w.q[4 * i + 1] as number;
+  const z = w.q[4 * i + 2] as number;
+  const qw = w.q[4 * i + 3] as number;
+  let low = Infinity;
+  for (let k = 0; k < pr.length; k += 3) {
+    const vx = (pr[k] as number) - pv[0];
+    const vy = (pr[k + 1] as number) - pv[1];
+    const vz = (pr[k + 2] as number) - pv[2];
+    // The up of the turned corner alone.
+    const cx = y * vz - z * vy;
+    const cy = z * vx - x * vz;
+    const cz = x * vy - y * vx;
+    const up = vy + 2 * (qw * cy + z * cx - x * cz) + py;
+    if (up < low) low = up;
+  }
+  return low;
+}
+
+/** Whether every segment of `list` is posed clear of the ground. */
+function clear(s: Skeleton, w: Work, list: readonly number[]): boolean {
+  for (const i of list) if (lowestOf(s, w, i) < -1e-9) return false;
+  return true;
+}
+
+/**
+ * The most of their joints' angles that `turned` may be posed at with `check` clear of the ground, `again` posed anew at each try: down
+ * in eighths to the first that clears, then halved between it and the one above. Their shares are left at it. At none, they are as at
+ * rest, which stands clear unless what they hang from does not; whether it cleared.
+ */
+function holdClear(s: Skeleton, w: Work, angles: JointAngles, turned: readonly number[], again: readonly number[], check: readonly number[]): boolean {
+  const at = (f: number): boolean => {
+    for (const i of turned) w.share[i] = f;
+    for (const i of again) poseSegment(s, w, i, angles);
+    return clear(s, w, check);
+  };
+  let lo = -1;
+  for (let k = 7; k >= 0; k--) {
+    if (at(k / 8)) {
+      lo = k / 8;
+      break;
+    }
+  }
+  if (lo < 0) return false;
+  let hi = lo + 1 / 8;
+  for (let n = 0; n < 6; n++) {
+    const mid = (lo + hi) / 2;
+    if (at(mid)) lo = mid;
+    else hi = mid;
+  }
+  at(lo);
+  return true;
+}
+
+/**
+ * The segments of `s` posed by `angles` (null: at rest), the figure at `at` and the head on `eye`: each segment's place, into `out` where
+ * given (with nothing new made). Nothing is posed under the ground the figure stands on: a leg, or an arm, whose corners its angles would
+ * put under it is posed at the most of them that keeps it at the ground (the chest's too, where the arm at rest is still under it).
+ */
 export function posePlaces(s: Skeleton, angles: JointAngles | null, at: Placed, eye: Eye, out?: SegmentPlace[]): SegmentPlace[] {
   const n = s.segments.length;
+  const w = workOf(s);
   const places = out ?? [];
-  const body = aboutY(at.yaw);
+  const sy = Math.sin(at.yaw / 2);
+  const cy = Math.cos(at.yaw / 2);
+  const sin = Math.sin(at.yaw);
+  const cos = Math.cos(at.yaw);
   // The eye in the creature's own frame.
-  const eyeLocal = turn([0, -body[1], 0, body[3]], [eye.x - at.x, eye.y - at.y, eye.z - at.z]);
-  /** Each segment's turn in the creature's frame, and where its pivot is posed. */
-  const turns: Quat[] = [];
-  const pivots: Vec3[] = [];
+  const ex = eye.x - at.x;
+  const ez = eye.z - at.z;
+  w.eye[0] = ex * cos - ez * sin;
+  w.eye[1] = eye.y - at.y;
+  w.eye[2] = ex * sin + ez * cos;
+  w.share.fill(1);
+  for (let i = 0; i < n; i++) poseSegment(s, w, i, angles);
+  if (angles !== null) {
+    for (const leg of w.legs) if (!clear(s, w, leg)) holdClear(s, w, angles, leg, leg, leg);
+    let chest = false;
+    for (const arm of w.arms) if (!clear(s, w, arm) && !holdClear(s, w, angles, arm, arm, arm)) chest = true;
+    if (chest) {
+      const armsOf = w.arms.flat();
+      // The chest at less, the arms as they were left; at its rest, each arm held again under it.
+      if (!holdClear(s, w, angles, [w.chest], w.upper, armsOf)) for (const arm of w.arms) holdClear(s, w, angles, arm, arm, arm);
+    }
+  }
   for (let i = 0; i < n; i++) {
     const seg = s.segments[i]!;
-    let q: Quat = [0, 0, 0, 1];
-    let p: Vec3 = seg.pivot;
-    if (seg.parent >= 0) {
-      const up = s.segments[seg.parent]!;
-      const uq = turns[seg.parent]!;
-      const d = turn(uq, [seg.pivot[0] - up.pivot[0], seg.pivot[1] - up.pivot[1], seg.pivot[2] - up.pivot[2]]);
-      const up0 = pivots[seg.parent]!;
-      p = [up0[0] + d[0], up0[1] + d[1], up0[2] + d[2]];
-      q = uq;
-      if (seg.joint === "head") {
-        // On the eye from where it is now.
-        const dx = eyeLocal[0] - p[0];
-        const dy = eyeLocal[1] - p[1];
-        const dz = eyeLocal[2] - p[2];
-        const yaw = clamp(Math.atan2(dx, dz), -HEAD_TURN_MOST, HEAD_TURN_MOST);
-        const tilt = clamp(Math.atan2(-dy, Math.hypot(dx, dz)), HEAD_TILT[0], HEAD_TILT[1]);
-        q = mul(aboutY(yaw), aboutX(tilt));
-      }
-      const a = seg.joint === null || angles === null ? null : angles[seg.joint];
-      if (a !== null && (a.yaw !== 0 || a.pitch !== 0 || a.roll !== 0)) q = mul(q, mul(mul(aboutY(a.yaw), aboutX(a.pitch)), aboutZ(a.roll)));
+    let place = places[i];
+    if (place === undefined) {
+      place = { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 };
+      places[i] = place;
     }
-    turns.push(q);
-    pivots.push(p);
-    const place = places[i] ?? { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 };
-    places[i] = place;
     if (seg.parent < 0) {
       // The root stands as the whole figure did: exactly at its place, turned by its yaw.
       place.x = at.x;
       place.y = at.y;
       place.z = at.z;
-      [place.qx, place.qy, place.qz, place.qw] = body;
+      place.qx = 0;
+      place.qy = sy;
+      place.qz = 0;
+      place.qw = cy;
       continue;
     }
     // x → body (q (x - pivot) + p) + at: its turn body q, its place body (p - q pivot) + at.
-    const qp = turn(q, seg.pivot);
-    const t = turn(body, [p[0] - qp[0], p[1] - qp[1], p[2] - qp[2]]);
-    place.x = at.x + t[0];
-    place.y = at.y + t[1];
-    place.z = at.z + t[2];
-    [place.qx, place.qy, place.qz, place.qw] = mul(body, q);
+    turnTo(w.v, w.q, 4 * i, seg.pivot[0], seg.pivot[1], seg.pivot[2]);
+    const vx = (w.p[3 * i] as number) - (w.v[0] as number);
+    const vy = (w.p[3 * i + 1] as number) - (w.v[1] as number);
+    const vz = (w.p[3 * i + 2] as number) - (w.v[2] as number);
+    place.x = at.x + vx * cos + vz * sin;
+    place.y = at.y + vy;
+    place.z = at.z - vx * sin + vz * cos;
+    const qx = w.q[4 * i] as number;
+    const qy = w.q[4 * i + 1] as number;
+    const qz = w.q[4 * i + 2] as number;
+    const qw = w.q[4 * i + 3] as number;
+    // body (0, sy, 0, cy) times q.
+    place.qx = cy * qx + sy * qz;
+    place.qy = cy * qy + sy * qw;
+    place.qz = cy * qz - sy * qx;
+    place.qw = cy * qw - sy * qy;
   }
   places.length = n;
   return places;
 }
 
+/** The places `poseSkeleton` poses into, kept for each skeleton. */
+const PLACES = new WeakMap<Skeleton, SegmentPlace[]>();
+
 /** As `posePlaces`, each segment's matrix as the renderer lays one out (a row vector times it: its first three rows its turned axes, its last its place). */
 export function poseSkeleton(s: Skeleton, angles: JointAngles | null, at: Placed, eye: Eye, out?: Float32Array[]): Float32Array[] {
-  const places = posePlaces(s, angles, at, eye);
+  let kept = PLACES.get(s);
+  if (kept === undefined) {
+    kept = [];
+    PLACES.set(s, kept);
+  }
+  const places = posePlaces(s, angles, at, eye, kept);
   const ms = out ?? [];
-  places.forEach((p, i) => {
+  for (let i = 0; i < places.length; i++) {
+    const p = places[i] as SegmentPlace;
     const m = ms[i] ?? new Float32Array(16);
     ms[i] = m;
     const { qx: x, qy: y, qz: z, qw: w } = p;
@@ -159,7 +365,7 @@ export function poseSkeleton(s: Skeleton, angles: JointAngles | null, at: Placed
     m[13] = p.y;
     m[14] = p.z;
     m[15] = 1;
-  });
+  }
   ms.length = places.length;
   return ms;
 }
@@ -168,6 +374,7 @@ export function poseSkeleton(s: Skeleton, angles: JointAngles | null, at: Placed
 export function jointAt(joint: Joint, at: Placed): { x: number; y: number; z: number } {
   const seg = creatureSkeleton().segments.find((g) => g.joint === joint);
   if (seg === undefined) throw new Error(`the skeleton has no joint ${joint}`);
-  const p = turn(aboutY(at.yaw), seg.pivot);
-  return { x: at.x + p[0], y: at.y + p[1], z: at.z + p[2] };
+  const sin = Math.sin(at.yaw);
+  const cos = Math.cos(at.yaw);
+  return { x: at.x + seg.pivot[0] * cos + seg.pivot[2] * sin, y: at.y + seg.pivot[1], z: at.z - seg.pivot[0] * sin + seg.pivot[2] * cos };
 }

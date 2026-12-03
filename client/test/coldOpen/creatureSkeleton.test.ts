@@ -183,4 +183,62 @@ describe("the creature's skeleton", () => {
     expect([root.x, root.y, root.z]).toEqual([at.x, at.y, at.z]);
     expect([root.qx, root.qy, root.qz, root.qw]).toEqual([0, Math.sin(at.yaw / 2), 0, Math.cos(at.yaw / 2)]);
   });
+
+  it("never poses anything under the ground: a toe or a hand that would go into it is held at it, in the worst poses and in any", () => {
+    const at = { x: 4, y: 2.5, z: -6, yaw: 0.9 };
+    const eye = { x: at.x + Math.sin(at.yaw) * 6, y: at.y + 1.6, z: at.z + Math.cos(at.yaw) * 6 };
+    const lowest = (angles: JointAngles): number => {
+      let low = Infinity;
+      for (const p of posedCorners(angles, at, eye)) low = Math.min(low, p[1]);
+      return low;
+    };
+    const pose = (set: Partial<Record<Joint, [number, number, number]>>): JointAngles => {
+      const a = restAngles() as Record<Joint, { yaw: number; pitch: number; roll: number }>;
+      for (const j of JOINTS) {
+        const v = set[j];
+        if (v !== undefined) a[j] = { yaw: v[0] * DEG, pitch: v[1] * DEG, roll: v[2] * DEG };
+      }
+      return a;
+    };
+    // The worst: a thigh or a shin swung so its toe sweeps lowest, either way; the chest pitched forward and an upper arm back.
+    const worst: JointAngles[] = [];
+    for (const deg of [-60, -30, -19, -9.4, -5, 5, 9.4, 19, 30, 60]) {
+      worst.push(pose({ "thigh.left": [0, deg, 0] }), pose({ "shin.right": [0, deg, 0] }), pose({ "thigh.right": [0, deg, 0], "shin.right": [0, -deg, 0] }));
+    }
+    for (const chest of [40, 60, -60]) {
+      for (const arm of [-60, -40, 40, 60]) {
+        worst.push(pose({ chest: [0, chest, 0], "arm.upper.left": [0, arm, 0], "arm.lower.left": [0, arm / 2, 0], "hand.left": [0, arm, 0] }));
+        worst.push(pose({ chest: [0, chest, 0], "arm.upper.right": [0, arm, 0], "arm.upper.left": [0, arm, 0], neck: [0, 60, 0] }));
+      }
+    }
+    for (const a of worst) expect(lowest(a) - at.y).toBeGreaterThanOrEqual(-1e-6);
+    // Any pose of the twitch's sizes: up to 60 degrees at every joint.
+    for (let k = 0; k < 300; k++) {
+      const a = randomAngles(1000 + k) as Record<Joint, { yaw: number; pitch: number; roll: number }>;
+      for (const j of JOINTS) {
+        const l = Math.hypot(a[j].yaw, a[j].pitch, a[j].roll);
+        if (l > 60 * DEG) a[j] = { yaw: (a[j].yaw * 60 * DEG) / l, pitch: (a[j].pitch * 60 * DEG) / l, roll: (a[j].roll * 60 * DEG) / l };
+      }
+      expect(lowest(a) - at.y, `pose ${k}`).toBeGreaterThanOrEqual(-1e-6);
+    }
+    // A pose clear of the ground is drawn as asked: a chest twisted 40 degrees about up turns its segment by exactly that.
+    const chest = skeleton.segments.findIndex((g) => g.joint === "chest");
+    const m = poseSkeleton(skeleton, pose({ chest: [40, 0, 0] }), { x: 0, y: 0, z: 0, yaw: 0 }, AHEAD)[chest]!;
+    expect(m[8]).toBeCloseTo(Math.sin(40 * DEG), 6);
+    expect(m[10]).toBeCloseTo(Math.cos(40 * DEG), 6);
+  });
+
+  it("poses into the places it is handed, frame after frame, with no new ones", () => {
+    const out = posePlaces(skeleton, null, ORIGIN, AHEAD);
+    const kept = [...out];
+    for (let k = 0; k < 20; k++) {
+      const again = posePlaces(skeleton, randomAngles(k), { x: k, y: 0, z: -k, yaw: k / 7 }, { x: 0, y: 1.6, z: 0 }, out);
+      expect(again).toBe(out);
+      again.forEach((p, i) => expect(p).toBe(kept[i]));
+    }
+    const ms = poseSkeleton(skeleton, null, ORIGIN, AHEAD);
+    const mk = [...ms];
+    expect(poseSkeleton(skeleton, randomAngles(3), ORIGIN, AHEAD, ms)).toBe(ms);
+    ms.forEach((m, i) => expect(m).toBe(mk[i]));
+  });
 });

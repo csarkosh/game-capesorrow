@@ -8,7 +8,7 @@
  *   in the creature's own frame (soles at 0, facing +z) and placed each frame where the pose of the stage's joints puts them (`posePlaces`,
  *   `stage.joints`, written by the side from the twitch; at rest where it has none): the pelvis, the root, by the creature's position and
  *   a turn about y, as the one mesh was, and the rest turned about their joints, the head on the eye. Fourteen small meshes placed each
- *   frame cost little, and each keeps the renderer's own opacity and the air's plugin, which a skinned mesh would need a shader of its own
+ *   frame (their cost on the medium tier not yet measured), and each keeps the renderer's own opacity and the air's plugin, which a skinned mesh would need a shader of its own
  *   for. Near black, rough and not metal, one material for all of them, wearing the air's plugin so the fog and the rain lie over it.
  *   Hidden until the director stands it somewhere. Its opacity is the director's fade (`stage.fade`: out of the murk it fades in over two
  *   seconds, and out as it withdraws), every segment together, through the renderer's own mesh opacity (`setMeshOpacity`), which leaves

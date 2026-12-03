@@ -1,18 +1,21 @@
 /**
- * The creature's twitching, as pure numbers stepped by played time: each joint of its skeleton (`creatureSkeleton.ts`) on a clock of its
- * own, drawn from the scene's seed, so the same seed and the same frames twitch the same way on every machine and every run.
+ * The creature's twitching, as pure numbers stepped by played time on a clock of fixed steps (`TICK`), so the same seed twitches alike
+ * at any frame rate: each joint of its skeleton (`creatureSkeleton.ts`) on a clock of its own, drawn from the scene's seed and the visit.
  *
- * - **A snap**: at an uneven moment a joint turns 10 to 60 degrees (`SNAP_LEAST` to `SNAP_MOST`, the size of its turn as the length of its
- *   yaw, pitch and roll together) within 30 to 80 ms, fast at first and settling (an ease out), then holds, and snaps back to rest or on
- *   to another angle. Each joint turns most about the axes its own part would (`AXES`), but none of it is a natural movement.
- * - **The visits**: the nearer it comes the more it twitches (`BY_VISIT`). At the first visit one joint moves at a time; from the fifth a
- *   snap draws others with it; by the sixth several move at once and the body never rests longer than `restMost` (under 0.5 s).
+ * - **A visit** (`visit`, 1 to 7) twitches from its beat, when the view reaches its head (the side passes 0 until then, and again once the
+ *   figure has left the stage). Each visit starts afresh: every joint at rest and its draws its own (the seed's and the visit's), whatever
+ *   came before; with no visit every joint is put back to rest at once (unseen: the figure is off the stage) and nothing begins.
+ * - **A snap**: a joint turns 10 to 60 degrees (`SNAP_LEAST` to `SNAP_MOST`, the size of its turn as the length of its yaw, pitch and
+ *   roll together) within 30 to 80 ms, fast at first and settling (an ease out), then holds, and snaps back to rest or on to another angle.
+ *   Each joint turns most about the axes its own part would (`AXES`), but none of it is a natural movement.
+ * - **The visits**: the nearer it comes the more it twitches, and the more together (`BY_VISIT`). The first snap comes within `FIRST`
+ *   of the beat at every visit. At the first visit one joint moves at a time, two of them at least while it stands; from the fifth a snap
+ *   draws others with it; by the sixth several move at once and the body never rests longer than `restMost` (under 0.5 s).
  * - **The head** snaps out and back within `HEAD_BACK` (0.3 s), never on: the pose turns it to face the eye (`poseSkeleton`), so its own
  *   angles at rest are the eye's.
  * - **A foot on the ground**: a leg's joint snaps out only while the other leg stands at rest.
- * - **Calm** (the calm choice, or the device's reduced motion): the same snaps, eased in and out at under `CALM_SPEED` (30 degrees a
- *   second at their fastest), and heard at `CALM_SNAP_LEVEL` of a snap's sound.
- * - **No visit** (`visit` 0): nothing new begins; what is under way finishes and goes back to rest.
+ * - **Calm** (the calm choice, or the device's reduced motion): smaller snaps (`CALM_SIZE`), eased in and out at under `CALM_SPEED` (30
+ *   degrees a second at their fastest, at any frame rate), heard at `CALM_SNAP_LEVEL` of a snap's sound; the head does not snap at all.
  */
 
 /** The joints, each turning the segment it names and everything that hangs from it. */
@@ -39,25 +42,51 @@ const SNAP_FASTEST = 0.032, SNAP_SLOWEST = 0.075, HEAD_SLOWEST = 0.055;
 /** How long the head holds a snap before it snaps back, s; out, held and back within this. */
 const HEAD_HOLD: readonly [number, number] = [0.04, 0.08];
 export const HEAD_BACK = 0.3;
-/** Under calm, the fastest a joint turns (25 degrees a second, under the 30 promised), and a snap's sound as a share of its own. */
-export const CALM_SPEED = 25 * DEG;
+/**
+ * Under calm: the fastest a joint turns (20 degrees a second: a frame that holds one more of the clock's steps than its time shows it no
+ * faster than 25, under the 30 promised), how large a snap is (radians), and a snap's sound as a share of its own.
+ */
+export const CALM_SPEED = 20 * DEG;
+const CALM_SIZE: readonly [number, number] = [12 * DEG, 24 * DEG];
 export const CALM_SNAP_LEVEL = 0.12;
+/** The clock's step, s: the twitch moves only in whole steps of it. */
+export const TICK = 1 / 240;
 
 /**
- * By visit (1 to 7): how many joints may move at once; how long a joint rests before it snaps, and holds a snap, s (drawn evenly in
- * each range); the chance a snap goes on to another angle instead of back; the chance a snap draws each other resting joint with it;
- * and the longest the whole body may rest, s.
+ * By visit (1 to 7), all of it from the visit's beat, when the view reaches its head (`visit` passed as 0 until then):
+ * - `at`: how many joints may move at once;
+ * - `lead`: how many joints snap first, the first `FIRST` after the beat and each next `leadGap` after the one before (drawn evenly);
+ * - `rest`: how long every other joint rests before it snaps; `hold`: how long a snap is held, s;
+ * - `on`: the chance a snap goes on to another angle instead of back; `pull`: the chance a snap draws each other resting joint with it;
+ * - `restMost`: the longest the whole body may rest, s.
+ * Each is set so the visit twitches in the little time it stands after its beat (from 2.3 s at the first to 0.3 s at the sixth, and
+ * 3.6 s of the last's hold), more and more of it together as it comes nearer.
  */
-type Temper = { at: number; rest: readonly [number, number]; hold: readonly [number, number]; on: number; pull: number; restMost: number };
+type Temper = {
+  at: number;
+  lead: number;
+  leadGap: readonly [number, number];
+  rest: readonly [number, number];
+  hold: readonly [number, number];
+  on: number;
+  pull: number;
+  restMost: number;
+};
 const BY_VISIT: readonly Temper[] = [
-  { at: 1, rest: [6, 16], hold: [0.4, 1.4], on: 0.2, pull: 0, restMost: Infinity },
-  { at: 1, rest: [4, 11], hold: [0.3, 1.1], on: 0.25, pull: 0, restMost: Infinity },
-  { at: 2, rest: [2.5, 7], hold: [0.25, 0.9], on: 0.3, pull: 0, restMost: Infinity },
-  { at: 2, rest: [1.6, 4.5], hold: [0.2, 0.7], on: 0.35, pull: 0, restMost: 2 },
-  { at: 3, rest: [1, 3], hold: [0.15, 0.5], on: 0.4, pull: 0.2, restMost: 1 },
-  { at: 5, rest: [0.5, 1.6], hold: [0.1, 0.35], on: 0.45, pull: 0.4, restMost: 0.4 },
-  { at: 7, rest: [0.3, 1], hold: [0.06, 0.25], on: 0.5, pull: 0.5, restMost: 0.3 },
+  { at: 1, lead: 2, leadGap: [0.5, 0.9], rest: [2.5, 8], hold: [0.4, 1.2], on: 0.2, pull: 0, restMost: Infinity },
+  { at: 1, lead: 2, leadGap: [0.35, 0.6], rest: [1.5, 5], hold: [0.3, 0.9], on: 0.25, pull: 0, restMost: Infinity },
+  { at: 2, lead: 3, leadGap: [0.03, 0.1], rest: [0.6, 3], hold: [0.2, 0.6], on: 0.3, pull: 0, restMost: Infinity },
+  { at: 3, lead: 3, leadGap: [0, 0.03], rest: [0.5, 2], hold: [0.15, 0.5], on: 0.35, pull: 0, restMost: 1 },
+  { at: 4, lead: 4, leadGap: [0, 0.03], rest: [0.4, 1.5], hold: [0.1, 0.35], on: 0.4, pull: 0.2, restMost: 0.6 },
+  { at: 5, lead: 5, leadGap: [0, 0.03], rest: [0.3, 1.2], hold: [0.08, 0.25], on: 0.45, pull: 0.4, restMost: 0.4 },
+  { at: 7, lead: 6, leadGap: [0, 0.03], rest: [0.25, 0.9], hold: [0.06, 0.22], on: 0.5, pull: 0.5, restMost: 0.3 },
 ];
+/** The first snap after a visit's beat, s (drawn evenly): within 0.3 s at any frame rate. */
+const FIRST: readonly [number, number] = [0.02, 0.1];
+/** Where one joint moves at a time, how long after one snap ends the next may begin, s: never two in one frame. */
+const ONE_GAP = 0.05;
+/** How long a joint stands still after a snap before another snap may draw it (or the body's rest begin it), s: a snap seen as one. */
+const SETTLE = 0.05;
 
 /** Which way each joint turns most: the weight of its yaw, pitch and roll in a snap's direction. */
 const AXES: Readonly<Record<Joint, readonly [number, number, number]>> = {
@@ -115,27 +144,35 @@ type Clock = {
   t: number;
   dur: number;
   calm: boolean;
+  /** How long it has stood still since its last snap ended, s. */
+  since: number;
   /** Whether it is the head snapping out (it holds, then snaps back, never on). */
   readonly head: boolean;
-  readonly rand: () => number;
+  rand: () => number;
 };
 
-const temperOf = (visit: number): Temper | null => (visit >= 1 ? (BY_VISIT[Math.min(BY_VISIT.length, Math.floor(visit)) - 1] as Temper) : null);
 const draw = (rand: () => number, r: readonly [number, number]): number => r[0] + (r[1] - r[0]) * rand();
 
-/** The twitch seeded `seed`: one stream per joint and one for the body, each drawn only by its own. */
+/** The twitch seeded `seed`: for each visit, one stream per joint and one for the body, each drawn only by its own. */
 export function createTwitch(seed: number): Twitch {
-  const body = stream(seedOf(seed, JOINTS.length));
-  const clocks: Clock[] = JOINTS.map((j, k) => ({
-    phase: "rest", left: 0, from: [0, 0, 0], to: [0, 0, 0], t: 0, dur: 0, calm: false, head: j === "head", rand: stream(seedOf(seed, k)),
+  const clocks: Clock[] = JOINTS.map((j) => ({
+    phase: "rest", left: Infinity, from: [0, 0, 0], to: [0, 0, 0], t: 0, dur: 0, calm: false, since: Infinity, head: j === "head", rand: () => 0,
   }));
+  let body: () => number = () => 0;
   const angles = Object.fromEntries(JOINTS.map((j) => [j, { yaw: 0, pitch: 0, roll: 0 }])) as Record<Joint, JointAngle>;
   const snapped: Joint[] = [];
   const out: TwitchStep = { angles, snapped };
-  /** The visit the rests were drawn for (a new visit draws them again; 0: none), and how long since any joint moved, s. */
-  let drawnFor = 0;
+  const due: number[] = [];
+  /** The visit under way (0: none), its temper, whether calm; the time left over from the last step, less than a step of the clock. */
+  let visitOn = 0;
+  let temper: Temper | null = null;
+  let calmOn = false;
+  let carry = 0;
+  /** How long since any joint moved, and since the last snap ended, s. */
   let still = 0;
+  let sinceEnd = Infinity;
 
+  const sizeRange = (): readonly [number, number] => (calmOn ? CALM_SIZE : [DRAW_LEAST, DRAW_MOST]);
   /** A direction for joint `k` by its axes, `length` long. */
   const aim = (k: number, length: number): Vec => {
     const c = clocks[k] as Clock;
@@ -150,32 +187,35 @@ export function createTwitch(seed: number): Twitch {
     }
   };
   /** Where joint `k` goes from its hold: on to another angle (both the angle and the turn to it a snap's size), or back to rest. */
-  const nextTo = (k: number, t: Temper | null): Vec => {
+  const nextTo = (k: number): Vec => {
     const c = clocks[k] as Clock;
-    if (c.head || t === null || c.rand() >= t.on) return [0, 0, 0];
+    if (c.head || temper === null || c.rand() >= temper.on) return [0, 0, 0];
+    const r = sizeRange();
     for (let tries = 0; tries < 8; tries++) {
-      const v = aim(k, draw(c.rand, [DRAW_LEAST, DRAW_MOST]));
+      const v = aim(k, draw(c.rand, r));
       const d = size([v[0] - c.to[0], v[1] - c.to[1], v[2] - c.to[2]]);
-      if (d >= DRAW_LEAST && d <= DRAW_MOST) return v;
+      if (d >= r[0] && d <= r[1]) return v;
     }
     return [0, 0, 0];
   };
   /** Joint `k` begins a snap to `to`: fast, or under calm eased in and out at under `CALM_SPEED`. */
-  const begin = (k: number, to: Vec, calm: boolean): void => {
+  const begin = (k: number, to: Vec): void => {
     const c = clocks[k] as Clock;
     const a = angles[JOINTS[k] as Joint];
     c.from = [a.yaw, a.pitch, a.roll];
     c.to = to;
     c.t = 0;
-    c.calm = calm;
+    c.calm = calmOn;
     const turn = size([to[0] - c.from[0], to[1] - c.from[1], to[2] - c.from[2]]);
     // A smoothstep's fastest is 1.5 times its mean.
-    c.dur = calm ? (1.5 * turn) / CALM_SPEED : draw(c.rand, [SNAP_FASTEST, c.head ? HEAD_SLOWEST : SNAP_SLOWEST]);
+    c.dur = calmOn ? (1.5 * turn) / CALM_SPEED : draw(c.rand, [SNAP_FASTEST, c.head ? HEAD_SLOWEST : SNAP_SLOWEST]);
     c.phase = "move";
     snapped.push(JOINTS[k] as Joint);
   };
-  /** Whether joint `k` may snap out from rest now: a leg's joint only while the other leg stands, so one foot is always on the ground. */
+  const leave = (k: number): void => begin(k, aim(k, draw((clocks[k] as Clock).rand, sizeRange())));
+  /** Whether joint `k` may snap out from rest now: not the head under calm; a leg's joint only while the other leg stands, so one foot is always on the ground. */
   const mayLeave = (k: number): boolean => {
+    if (calmOn && (clocks[k] as Clock).head) return false;
     const other = OTHER_LEG[JOINTS[k] as Joint];
     if (other === undefined) return true;
     for (const j of other) if ((clocks[JOINTS.indexOf(j)] as Clock).phase !== "rest") return false;
@@ -186,81 +226,143 @@ export function createTwitch(seed: number): Twitch {
     for (const c of clocks) if (c.phase === "move" || (c.head && c.phase === "hold")) n++;
     return n;
   };
+  /** Every joint at rest at once, waiting for nothing. */
+  const settle = (): void => {
+    for (let k = 0; k < clocks.length; k++) {
+      const c = clocks[k] as Clock;
+      c.phase = "rest";
+      c.left = Infinity;
+      c.to = [0, 0, 0];
+      c.since = Infinity;
+      const a = angles[JOINTS[k] as Joint];
+      a.yaw = 0;
+      a.pitch = 0;
+      a.roll = 0;
+    }
+    still = 0;
+    sinceEnd = Infinity;
+  };
+  /** Visit `v`'s beat: every joint at rest with the visit's own draws, its leads first and the rest waiting their rests. */
+  const arrive = (v: number): void => {
+    settle();
+    const t = BY_VISIT[v - 1] as Temper;
+    clocks.forEach((c, k) => {
+      c.rand = stream(seedOf(seed, v * 64 + k));
+      c.left = draw(c.rand, t.rest);
+    });
+    body = stream(seedOf(seed, v * 64 + JOINTS.length));
+    // The leads, drawn in turn from those that may lead: never the head under calm, never both legs.
+    let at = draw(body, FIRST);
+    const leads: number[] = [];
+    for (let n = 0; n < t.lead; n++) {
+      const open: number[] = [];
+      for (let k = 0; k < clocks.length; k++) {
+        if (leads.includes(k) || (calmOn && (clocks[k] as Clock).head)) continue;
+        const other = OTHER_LEG[JOINTS[k] as Joint];
+        if (other !== undefined && leads.some((o) => other.includes(JOINTS[o] as Joint))) continue;
+        open.push(k);
+      }
+      if (open.length === 0) break;
+      const k = open[Math.min(open.length - 1, Math.floor(body() * open.length))] as number;
+      leads.push(k);
+      (clocks[k] as Clock).left = at;
+      at += draw(body, t.leadGap);
+    }
+  };
+
+  /** One step of the clock. */
+  const tick = (): void => {
+    const t = temper as Temper;
+    let moving = false;
+    for (let k = 0; k < clocks.length; k++) {
+      const c = clocks[k] as Clock;
+      const a = angles[JOINTS[k] as Joint];
+      if (c.phase === "move") {
+        moving = true;
+        c.t += TICK;
+        const u = Math.min(1, c.t / c.dur);
+        const e = c.calm ? u * u * (3 - 2 * u) : 1 - (1 - u) * (1 - u) * (1 - u);
+        a.yaw = c.from[0] + (c.to[0] - c.from[0]) * e;
+        a.pitch = c.from[1] + (c.to[1] - c.from[1]) * e;
+        a.roll = c.from[2] + (c.to[2] - c.from[2]) * e;
+        if (u >= 1) {
+          const back = c.to[0] === 0 && c.to[1] === 0 && c.to[2] === 0;
+          c.phase = back ? "rest" : "hold";
+          c.left = draw(c.rand, back ? t.rest : c.head ? HEAD_HOLD : t.hold);
+          c.since = 0;
+          sinceEnd = 0;
+        }
+      } else {
+        c.left -= TICK;
+        c.since += TICK;
+      }
+    }
+    still = moving ? 0 : still + TICK;
+    if (!moving) sinceEnd += TICK;
+    // The snaps that begin now, the overdue first, as many as the visit lets move at once (and, one at a time, a moment apart).
+    let free = t.at - busy();
+    if (t.at === 1 && sinceEnd < ONE_GAP) free = 0;
+    due.length = 0;
+    for (let k = 0; k < clocks.length; k++) {
+      const c = clocks[k] as Clock;
+      if (c.left <= 0 && c.phase !== "move") due.push(k);
+    }
+    due.sort((a, b) => (clocks[a] as Clock).left - (clocks[b] as Clock).left || a - b);
+    for (const k of due) {
+      const c = clocks[k] as Clock;
+      // Drawn into a snap already this step.
+      if (c.phase === "move") continue;
+      // The head's way back is never kept waiting: its hold took its place among those moving.
+      const headBack = c.head && c.phase === "hold";
+      if (free <= 0 && !headBack) continue;
+      const fresh = c.phase === "rest";
+      if (fresh && !mayLeave(k)) continue;
+      if (fresh) leave(k);
+      else begin(k, nextTo(k));
+      if (!headBack) free--;
+      if (fresh && t.pull > 0) {
+        // A snap that draws others with it.
+        for (let o = 0; o < clocks.length && free > 0; o++) {
+          const d = clocks[o] as Clock;
+          if (o === k || d.phase !== "rest" || d.since < SETTLE || !mayLeave(o) || body() >= t.pull) continue;
+          leave(o);
+          free--;
+        }
+      }
+    }
+    // Never resting longer than the visit allows: the joint nearest its snap snaps now.
+    if (still >= t.restMost && busy() === 0) {
+      let k = -1;
+      for (let o = 0; o < clocks.length; o++) {
+        const d = clocks[o] as Clock;
+        if (d.phase === "move" || d.since < SETTLE || (d.phase === "rest" && !mayLeave(o))) continue;
+        if (k < 0 || d.left < (clocks[k] as Clock).left) k = o;
+      }
+      if (k >= 0) {
+        if ((clocks[k] as Clock).phase === "rest") leave(k);
+        else begin(k, nextTo(k));
+      }
+    }
+  };
 
   return {
     step(dt, visit, calm) {
       snapped.length = 0;
-      if (!(dt > 0)) return out;
-      const t = temperOf(visit);
-      // A new visit: every joint at rest waits as that visit's twitching has it.
-      const v = t === null ? 0 : Math.min(BY_VISIT.length, Math.floor(visit));
-      if (t !== null && drawnFor !== v) for (const c of clocks) if (c.phase === "rest") c.left = draw(c.rand, t.rest);
-      drawnFor = v;
-      // The snaps under way, and the clocks of those holding or at rest.
-      let moving = false;
-      for (let k = 0; k < clocks.length; k++) {
-        const c = clocks[k] as Clock;
-        const a = angles[JOINTS[k] as Joint];
-        if (c.phase === "move") {
-          moving = true;
-          c.t += dt;
-          const u = Math.min(1, c.t / c.dur);
-          const e = c.calm ? u * u * (3 - 2 * u) : 1 - (1 - u) * (1 - u) * (1 - u);
-          a.yaw = c.from[0] + (c.to[0] - c.from[0]) * e;
-          a.pitch = c.from[1] + (c.to[1] - c.from[1]) * e;
-          a.roll = c.from[2] + (c.to[2] - c.from[2]) * e;
-          if (u >= 1) {
-            const back = c.to[0] === 0 && c.to[1] === 0 && c.to[2] === 0;
-            c.phase = back ? "rest" : "hold";
-            c.left = back ? (t === null ? Infinity : draw(c.rand, t.rest)) : draw(c.rand, c.head ? HEAD_HOLD : t === null ? [0, 0] : t.hold);
-          }
-        } else c.left -= dt;
+      const v = visit >= 1 ? Math.min(BY_VISIT.length, Math.floor(visit)) : 0;
+      if (v !== visitOn || (v > 0 && calm !== calmOn)) {
+        visitOn = v;
+        calmOn = calm;
+        carry = 0;
+        temper = v === 0 ? null : (BY_VISIT[v - 1] as Temper);
+        if (v === 0) settle();
+        else arrive(v);
       }
-      still = moving ? 0 : still + dt;
-      // The snaps that begin now, the overdue first, as many as the visit lets move at once.
-      const most = t === null ? clocks.length : t.at;
-      let free = most - busy();
-      const due: number[] = [];
-      for (let k = 0; k < clocks.length; k++) {
-        const c = clocks[k] as Clock;
-        if (c.left > 0 || c.phase === "move") continue;
-        if (c.phase === "rest" && t === null) continue;
-        due.push(k);
-      }
-      due.sort((a, b) => (clocks[a] as Clock).left - (clocks[b] as Clock).left || a - b);
-      for (const k of due) {
-        const c = clocks[k] as Clock;
-        // Drawn into a snap already this step.
-        if (c.phase === "move") continue;
-        // The head's way back is never kept waiting: its hold took its place among those moving.
-        const headBack = c.head && c.phase === "hold";
-        if (free <= 0 && !headBack) continue;
-        const fresh = c.phase === "rest";
-        if (fresh && !mayLeave(k)) continue;
-        begin(k, fresh ? aim(k, draw(c.rand, [DRAW_LEAST, DRAW_MOST])) : nextTo(k, t), calm);
-        if (!headBack) free--;
-        if (fresh && t !== null && t.pull > 0) {
-          // A snap that draws others with it.
-          for (let o = 0; o < clocks.length && free > 0; o++) {
-            const d = clocks[o] as Clock;
-            if (o === k || d.phase !== "rest" || !mayLeave(o) || body() >= t.pull) continue;
-            begin(o, aim(o, draw(d.rand, [DRAW_LEAST, DRAW_MOST])), calm);
-            free--;
-          }
-        }
-      }
-      // Never resting longer than the visit allows: the joint nearest its snap snaps now.
-      if (t !== null && still >= t.restMost && busy() === 0) {
-        let k = -1;
-        for (let o = 0; o < clocks.length; o++) {
-          const d = clocks[o] as Clock;
-          if (d.phase === "move" || (d.phase === "rest" && !mayLeave(o))) continue;
-          if (k < 0 || d.left < (clocks[k] as Clock).left) k = o;
-        }
-        if (k >= 0) {
-          const c = clocks[k] as Clock;
-          begin(k, c.phase === "rest" ? aim(k, draw(c.rand, [DRAW_LEAST, DRAW_MOST])) : nextTo(k, t), calm);
-        }
+      if (!(dt > 0) || temper === null) return out;
+      // Whole steps of the clock: what is left is carried to the next frame (a hair under a step counts as one).
+      carry += dt;
+      while (carry >= TICK - 1e-9) {
+        carry -= TICK;
+        tick();
       }
       return out;
     },

@@ -20,9 +20,10 @@
  *   in that frame. Then the controls are the player's again, still facing it.
  * - **The last** (`hold`): after its turn the view follows its head, and the player can neither look away nor move, through any pause,
  *   until the catch; where it had no turn (calm, in the frame) the look held is the one the player has. Her scream is cut by the catch.
- * - **The creature's twitching** (`twitch.ts`, seeded by the world's): stepped each frame by the frame's played time, at the visit on the
- *   stage and calm or not as the visits are, its joints' angles written on the stage for the renderer's part to pose it by
- *   (`stage.joints`); each joint that begins a snap is heard (`coldSnap`) at the stage's fade, a few at most a frame (`SNAPS_A_FRAME`),
+ * - **The creature's twitching** (`twitch.ts`, seeded by the world's): stepped each frame by the frame's played time, at the visit whose
+ *   hit has come (from that beat, when the view reaches its head, until the figure has left the stage; none before it, so nothing
+ *   twitches or is heard ahead of the hit), calm or not as the visits are (read once), its joints' angles written on the stage for the
+ *   renderer's part to pose it by (`stage.joints`); each joint that begins a snap is heard (`coldSnap`) at the stage's fade, a few at most a frame (`SNAPS_A_FRAME`),
  *   placed by its bearing from the eye as the player faces (its joint stood where the figure stands, `jointAt`), and under calm at
  *   `CALM_SNAP_LEVEL`, as quiet as its slow movement. Nothing is heard with nothing on the stage.
  * - **The scene's sound** (`coldSound.ts`, worn by the cold open's bus, `coldBus.ts`) is started at the first frame, and the bus unlocked then by the
@@ -275,8 +276,10 @@ export function createColdOpenSide(
   // The render worker is made at the queue's first job (the bus unlocked) and ended with the scene.
   const runner = sceneRunner({ sound, motif: host.ambient, page });
   const queue = createRenderQueue(runner);
-  /** The creature's twitching, by played time. */
+  /** The creature's twitching, by played time; the visit whose hit has come and is still on the stage (0: none); whether the scene is calm (read once). */
   const twitch = createTwitch(host.seed);
+  let twitchOn = 0;
+  let twitchCalm: boolean | null = null;
   /** The player and the eye as the last frame stepped the director with them, for a measuring tool. */
   let player: { x: number; y: number; z: number; yaw: number } | null = null;
   let eye = { x: 0, y: 0, z: 0 };
@@ -462,10 +465,12 @@ export function createColdOpenSide(
   };
   /** The twitch stepped by `dt` of play at the visit on the stage, its angles on the stage and its snaps heard where its joints are. */
   const twitchStep = (stage: Stage, dt: number, yaw: number): void => {
-    // A scene that says nothing of its state has no visit on the stage.
-    const st: VisitsState | null = director?.state() ?? null;
-    const calm = st?.calm === true;
-    const tw = twitch.step(dt, st?.on ?? 0, calm);
+    // Calm or not as the scene was made, asked once (a scene that says nothing of its state is not).
+    twitchCalm ??= (director?.state() ?? null)?.calm === true;
+    const calm = twitchCalm;
+    // Once the figure has left, nothing twitches until the next visit's hit.
+    if (stage.creature === null) twitchOn = 0;
+    const tw = twitch.step(dt, twitchOn, calm);
     stage.joints = tw.angles;
     const c = stage.creature;
     if (c === null || sound === null || !(stage.fade > 0)) return;
@@ -575,6 +580,8 @@ export function createColdOpenSide(
           due = null;
           voice.hit();
           hear({ kind: "hit", n });
+          // The visit twitches from its hit, when the view reaches its head.
+          twitchOn = n;
           voice.say(`v${n}` as HerLineId, (peak, lead) => herLevel(n, peak, sound?.coldMix() ?? COLD_MIX, reserveFor(n, lead)));
         }
         // Time counts only while the player plays: not under the opening's cover, not paused.
@@ -591,8 +598,11 @@ export function createColdOpenSide(
             if (scare?.calm === false) sound?.coldSwell();
           }
           hear(beat);
-          if (beat.kind === "visit") visitCame(beat.n, beat.head, beat.turn, { yaw: self.yaw, pitch: self.pitch });
-          else if (beat.kind === "hold") {
+          if (beat.kind === "visit") {
+            // A visit come: nothing of it twitches before its hit.
+            twitchOn = 0;
+            visitCame(beat.n, beat.head, beat.turn, { yaw: self.yaw, pitch: self.pitch });
+          } else if (beat.kind === "hold") {
             holdOn(beat.head, { yaw: self.yaw, pitch: self.pitch });
             // The finale's build, as the old lull began it: the scare's first section and the swell under it, and the lull heard.
             scare?.anchor("lull");
