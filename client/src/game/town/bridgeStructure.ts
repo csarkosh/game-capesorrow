@@ -16,7 +16,7 @@
  */
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import {
-  BASCULE_HALF, BRIDGE_HALF, BRIDGE_PARAPET, PIER_ACROSS, PIER_ALONG, PYLON_HALF, bascule, bridgePiers, pylonBoxes, type Bridge, type Pier,
+  BASCULE_HALF, BRIDGE_HALF, BRIDGE_PARAPET, PIER_ACROSS, PIER_ALONG, PYLON_HALF, bascule, bridgePiers, inMouth, mouthRange, pylonBoxes, type Bridge, type Pier,
 } from "../../sim/town/bridgeDeck.js";
 import { hueOf } from "../../sim/town/port/estuary/jetties.js";
 import { RIB_IN, archAt, ribBounds } from "./archRule.js";
@@ -384,7 +384,11 @@ export function lampStands(b: Bridge): readonly LampStand[] {
   if (hit !== undefined) return hit;
   const out: LampStand[] = [];
   const zs = postStations(b);
-  for (let k = STRUCT.LAMP_FIRST; k < zs.length - 1; k += STRUCT.LAMP_EVERY) for (const side of [-1, 1] as const) out.push({ z: zs[k] as number, side, index: out.length, mount: mountAt(b, zs[k] as number) });
+  for (let k = STRUCT.LAMP_FIRST; k < zs.length - 1; k += STRUCT.LAMP_EVERY) for (const side of [-1, 1] as const) {
+    // None stands in the junction's mouth, where the road's side of the deck is open: the road's side has its first where its parapet has begun.
+    if (side === 1 && inMouth(b, zs[k] as number)) continue;
+    out.push({ z: zs[k] as number, side, index: out.length, mount: mountAt(b, zs[k] as number) });
+  }
   STANDS.set(b, out);
   return out;
 }
@@ -422,6 +426,38 @@ export function standCode(s: LampStand): number {
   return lampCode(0x5b00 + s.index * 977);
 }
 
+/** A run of the parapet [z0, z1] without the open stretch [open[0], open[1]]: what is left of it, as runs. */
+function cutRun(z0: number, z1: number, open: readonly [number, number]): readonly (readonly [number, number])[] {
+  const out: (readonly [number, number])[] = [];
+  const a = Math.min(z1, open[0]);
+  if (a > z0 + 1e-6) out.push([z0, a]);
+  const c = Math.max(z0, open[1]);
+  if (z1 > c + 1e-6) out.push([c, z1]);
+  return out;
+}
+
+/** The posts of the road's side: those the open stretch leaves, and a post that is the end pilaster of the run where it is cut (its face on the cut), in the run of the nearest post left. */
+function sidePosts(posts: readonly Post[], open: readonly [number, number]): readonly Post[] {
+  const kept = posts.filter((p) => p.z <= open[0] - STRUCT.POST_ALONG + 1e-6 || p.z >= open[1] + STRUCT.POST_ALONG - 1e-6);
+  const out: Post[] = [];
+  const half = STRUCT.POST_ALONG / 2;
+  // The cut at the open stretch's far end (the run's new start), or at its near end (the run's new end).
+  let placed = false;
+  for (const p of kept) {
+    if (!placed && p.z >= open[1]) {
+      out.push({ z: open[1] + half, run: p.run });
+      placed = true;
+    }
+    out.push(p);
+  }
+  if (!placed && kept.length > 0) {
+    // The open stretch is at the span's far end: the last post is at its cut.
+    const last = kept[kept.length - 1] as Post;
+    out.push({ z: open[0] - half, run: last.run });
+  }
+  return out.sort((p, q) => p.z - q.z);
+}
+
 /** The parapets, their pilasters and lamp standards, and the steel rail over the bascule. */
 export function* parapets(env: StructEnv): Slices<void> {
   const { b, solid: m, lod } = env;
@@ -432,12 +468,16 @@ export function* parapets(env: StructEnv): Slices<void> {
   const SLAB_TOP = -0.02;
   // The concrete runs: outside the bascule (its two ends are pilasters).
   const concreteRuns: readonly (readonly [number, number])[] = bs === null ? [[b.zA, b.zB]] : [[b.zA, bs.lo], [bs.hi, b.zB]];
-  const posts = postsOf(b);
+  const allPosts = postsOf(b);
   for (const sg of [-1, 1] as const) {
     const lo = sg < 0 ? -O : I;
     const hi = sg < 0 ? -I : O;
+    // The road inland's side begins at the pylons' near face (`mouthRange`): its runs and posts are cut there, and the cut's end is a pilaster.
+    const open = sg === 1 ? mouthRange(b) : null;
+    const runs = open === null ? concreteRuns : concreteRuns.flatMap(([z0, z1]) => cutRun(z0, z1, open));
+    const posts = open === null ? allPosts : sidePosts(allPosts, open);
     withMat("formed", () => {
-      for (const [z0, z1] of concreteRuns) {
+      for (const [z0, z1] of runs) {
         const zs = stations(z0, z1, step);
         // The kerb (solid) and the coping over it, one block at the far level.
         const frames = zs;

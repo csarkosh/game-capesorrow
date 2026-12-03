@@ -11,13 +11,14 @@
  */
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
-import { BRIDGE_HALF, type Bridge } from "../../sim/town/bridgeDeck.js";
+import { BRIDGE_HALF, mouthRange, type Bridge } from "../../sim/town/bridgeDeck.js";
 import { arches } from "./bridgeArches.js";
 import { deck, houses, lampStandards, parapets, pylons, supports, type StructEnv } from "./bridgeStructure.js";
 import { RANK, type Over } from "./groundSurfaces.js";
 import { SLOT, envParts, highwayKey, layDashes, layFeatures, layRows, type HighwayEnv } from "./highwayLook.js";
 import { MeshBuilder, type MeshArrays } from "./meshBuilder.js";
-import { CURB, SIDEWALK } from "./palette.js";
+import { ASPHALT, CURB, SIDEWALK } from "./palette.js";
+import { ROADWAY_LIFT } from "./streetGeometry.js";
 import type { Frame } from "./railConstants.js";
 import { Surface, clipLine, type P2 } from "./surface.js";
 import { townGround } from "./townGeometry.js";
@@ -28,6 +29,8 @@ export const BRIDGE_ROW: Readonly<Record<BridgeLod, number>> = { 0: 2, 1: 8 };
 export type BridgeLod = 0 | 1;
 /** The width of a curb's strip beside the asphalt, and the lifts over the grade line of the sidewalk and its curb, metres (the asphalt's is the roadway's, 1.2 cm). */
 export const CURB_STRIP = 0.18;
+/** The open stretch's asphalt strip begins this far outside the bed's, metres. */
+const OPEN_GAP = 0.02;
 export const SIDEWALK_LIFT = 0.03;
 export const CURB_LIFT = 0.035;
 /** What the drawing is made from: a bridge, the highway's hashing key, the ground the paving's polygons lie on and the terrain the piers stand on. */
@@ -93,15 +96,39 @@ export function* bridgeSlices(w: BridgeWorld, lod: BridgeLod): Slices<BridgeArra
   const frames = framesOf(b, step);
   const walk: Over = { layer: "sidewalk", wear: 0.2, wearKind: "grime", rank: RANK.base };
   const curb: Over = { layer: "sidewalk", tint: [1.3, 1.3, 1.25], wear: 0.15, wearKind: "grime", rank: RANK.base };
+  // Where the road inland leaves the highway the road's side of the deck is open: no curb and no sidewalk there (the strip is the road's asphalt), as the parapet's run begins at the pylons.
+  const open = mouthRange(b);
+  const road: Over = { layer: "asphalt", wear: 0.1, wearKind: "grime", rank: RANK.base };
   for (let i = 0; i + 1 < frames.length; i++) {
     const f0 = frames[i] as Frame;
     const f1 = frames[i + 1] as Frame;
     for (const sg of [-1, 1]) {
-      const strip = (o0: number, o1: number): P2[] => [[f0.x + sg * o0, f0.z], [f0.x + sg * o1, f0.z], [f1.x + sg * o1, f1.z], [f1.x + sg * o0, f1.z]];
-      const c = strip(ROAD_BED_HALF, ROAD_BED_HALF + CURB_STRIP);
-      const s = strip(ROAD_BED_HALF + CURB_STRIP, BRIDGE_HALF);
-      surf.pave(c, CURB_LIFT, CURB, curb);
-      surf.pave(s, SIDEWALK_LIFT, SIDEWALK, walk);
+      // The frame's pieces by what the strip is: [from, to] as fractions along the frame, and whether it lies in the open stretch.
+      let pieces: readonly (readonly [number, number, boolean])[] = [[0, 1, false]];
+      if (sg === 1 && open !== null) {
+        const t = (z: number): number => Math.min(1, Math.max(0, (z - f0.z) / (f1.z - f0.z)));
+        const a = t(open[0]);
+        const c = t(open[1]);
+        const list: (readonly [number, number, boolean])[] = [];
+        if (a > 0) list.push([0, a, false]);
+        if (c > a) list.push([a, c, true]);
+        if (c < 1) list.push([c, 1, false]);
+        pieces = list;
+      }
+      for (const [t0, t1, inOpen] of pieces) {
+        const z0 = t0 === 0 ? f0.z : f0.z + (f1.z - f0.z) * t0;
+        const z1 = t1 === 1 ? f1.z : f0.z + (f1.z - f0.z) * t1;
+        const x0 = t0 === 0 ? f0.x : b.centreX(z0);
+        const x1 = t1 === 1 ? f1.x : b.centreX(z1);
+        const strip = (o0: number, o1: number): P2[] => [[x0 + sg * o0, z0], [x0 + sg * o1, z0], [x1 + sg * o1, z1], [x1 + sg * o0, z1]];
+        if (inOpen) {
+          // (Two centimetres off the bed's asphalt, whose rows' chords stand a millimetre off the curve the cut is on: no two faces overlap.)
+          surf.pave(strip(ROAD_BED_HALF + OPEN_GAP, BRIDGE_HALF), ROADWAY_LIFT, ASPHALT, road);
+          continue;
+        }
+        surf.pave(strip(ROAD_BED_HALF, ROAD_BED_HALF + CURB_STRIP), CURB_LIFT, CURB, curb);
+        surf.pave(strip(ROAD_BED_HALF + CURB_STRIP, BRIDGE_HALF), SIDEWALK_LIFT, SIDEWALK, walk);
+      }
     }
     if (i % 16 === 15 && sliceDue()) yield;
   }
