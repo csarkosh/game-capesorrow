@@ -451,7 +451,7 @@ export function createColdOpenSide(
   };
   /** What sounds with visit `n`'s reaction besides the hit at its peak: the hit's share from her `lead` on, and the swell under the build at its loudest over her line. */
   const reserveFor = (n: number, lead: number): HerReserve => {
-    const hitAfterLead = sound?.coldHitAfter(lead) ?? 1;
+    const hitAfterLead = sound?.coldHitAfter(lead, n) ?? 1;
     const seconds = (herTable()[n] ?? { seconds: 0 }).seconds;
     const swell = holdAt === null ? 0 : SWELL_PEAK * swellLevel(playedT - holdAt + seconds, null, sound?.coldMix() ?? COLD_MIX);
     return { hitAfterLead, swell };

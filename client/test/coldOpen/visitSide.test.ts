@@ -9,7 +9,8 @@ import { CATCH_SWELL_MS } from "../../src/game/coldOpen/coldCatch.js";
 import {
   BREATH_FRIGHTENED_PEAK, BREATH_HELD_DB, BREATH_SETTLED_PEAK, COLD_MIX, SUM_CEILING_DB, SUM_MARGIN_DB, SWELL_PEAK, dbGain, swellLevel, visitHitDb, visitMotifLevel,
 } from "../../src/game/coldOpen/coldMix.js";
-import { renderHitA } from "../../src/game/coldOpen/sound/hitA.js";
+import { VISIT_HIT, VISIT_HITS } from "../../src/game/coldOpen/coldRenders.js";
+import { whole } from "../../src/game/coldOpen/sound/dsp.js";
 import type { Stereo } from "../../src/game/coldOpen/sound/dsp.js";
 import { DOOR_LEAF_HEIGHT, MURMUR_LEVEL, MURMUR_VOICES, createColdOpenSide, type SceneDirector } from "../../src/game/coldOpen/coldSide.js";
 import { herParts, openingEnds } from "../../src/game/coldOpen/herVoice.js";
@@ -55,6 +56,8 @@ function voiceBuffer(seconds: number, peak: number): AudioBuffer {
  */
 function sideOn(director: SceneDirector, opts: { opening?: ColdOpening | null; peak?: number; start?: { x: number; z: number; yaw: number }; hitAfter?: number; scare?: () => unknown; party?: () => boolean } = {}) {
   const log: Log = [];
+  /** The visits whose hit's tail the side asked for (`coldHitAfter`). */
+  const hitAfterAsked: (number | undefined)[] = [];
   const live = { engaged: true, suppressed: false };
   /** The input's own look, as the engine's sampler keeps it: what a sample reads, and what the mouse moves. */
   const sampler = { yaw: opts.start?.yaw ?? 0, pitch: 0 };
@@ -112,7 +115,7 @@ function sideOn(director: SceneDirector, opts: { opening?: ColdOpening | null; p
       coldMix: () => ({ ...COLD_MIX }), coldMaster: () => null, coldEnd: no, coldZip: no, coldVisitHit: no,
       coldSwell: () => void log.push("swell"),
       coldHoldBreath: (seconds: number) => void log.push(`holdBreath ${seconds.toFixed(3)}`),
-      coldHitAfter: () => opts.hitAfter ?? 1,
+      coldHitAfter: (_seconds: number, n?: number) => (hitAfterAsked.push(n), opts.hitAfter ?? 1),
     },
   };
   const heard: ColdBeat[] = [];
@@ -151,7 +154,7 @@ function sideOn(director: SceneDirector, opts: { opening?: ColdOpening | null; p
     return cmd;
   };
   side.atRest();
-  return { side, log, live, sampler, me, eye, looks, heard, frame, last: () => lastCmd, stageOf: () => director.stage };
+  return { side, log, live, sampler, me, eye, looks, heard, frame, last: () => lastCmd, stageOf: () => director.stage, hitAfterAsked };
 }
 
 /** A scene that brings the beats it is given at the frames asked (counted from 1), on a stage of its own. */
@@ -439,8 +442,6 @@ describe("a visit, through the side", () => {
 
   it("speaks her reaction so that it, the hit, her held breath, the motif (visits 1 to 4) and the swell (the last) sum under -1 dBFS at their peaks, with room", async () => {
     // The hit's own render, and what is left of it from her reaction's lead on; the breaths' and the swell's renders, at 48 and 44.1 kHz.
-    const hit = renderHitA(48_000);
-    const hitPeak = Math.max(peakOfStereo(hit));
     const pins = JSON.parse(readFileSync(new URL("./pins/scene.json", import.meta.url), "utf8")) as Record<string, { left: { peak: number }; right: { peak: number } }>;
     const pinned = (name: string): number => Math.max(...[48_000, 44_100].map((rate) => Math.max(pins[`${name} ${rate}`]!.left.peak, pins[`${name} ${rate}`]!.right.peak)));
     expect(BREATH_FRIGHTENED_PEAK).toBeGreaterThanOrEqual(pinned("breathFrightened"));
@@ -448,7 +449,9 @@ describe("a visit, through the side", () => {
     expect(SWELL_PEAK).toBeGreaterThanOrEqual(pinned("swell"));
     for (let n = 1; n <= 7; n++) {
       const lead = HER_MANIFEST[n]!.lead;
-      const share = peakOfStereo(hit, lead) / hitPeak;
+      // The chosen hit's own variant for this visit.
+      const hit = whole(VISIT_HITS[VISIT_HIT](n, 48_000));
+      const share = peakOfStereo(hit, lead) / peakOfStereo(hit);
       // A file that peaks at full scale: the worst there could be. The last with its hold, the swell rising under it.
       const turn = n === 7 ? VISITS[6]!.turn : 0;
       const beats: SceneBeat[] = n === 7 ? [visitBeat(n, head, turn), { kind: "hold", head }] : [visitBeat(n, head, 0)];
@@ -457,6 +460,9 @@ describe("a visit, through the side", () => {
       let held = "";
       for (let i = 0; i < 60 && !r.log.some((l) => l.startsWith("speak 2")); i++) r.frame();
       held = r.log.find((l) => l.startsWith("holdBreath"))!;
+      // Its tail is asked of the visit's own variant of the hit.
+      expect(r.hitAfterAsked, `visit ${n}`).toContain(n);
+      expect(r.hitAfterAsked.every((m) => m === n), `visit ${n}`).toBe(true);
       const spoken = r.log.find((l) => l.startsWith("speak 2"))!;
       const level = Number(spoken.split(" ")[2]);
       const at = frames(r.log).findIndex((x) => x.includes(spoken)) + 1 - 2;

@@ -4,7 +4,7 @@
  * `serveRenders`), or, where there is none, on the page a slice a frame (`coldSound.ts`, `motifSound.ts`, `coldPageAudio.ts`).
  *
  * A job's samples are a list of stereo renders, in the order its sounds use them: one for most; for the steps, the left foot's
- * `STEP_VARIANTS` then the right's; for the snaps, each of `SNAP_VARIANTS`.
+ * `STEP_VARIANTS` then the right's; for the visits' hit, each visit's in turn; for the snaps, each of `SNAP_VARIANTS`.
  */
 import { CATCH_SWELL_MS } from "./coldCatch.js";
 import type { ColdRender } from "./coldQueue.js";
@@ -21,9 +21,8 @@ import { CREAK_VARIANTS, creakNearness, creakWork } from "./sound/creak.js";
 import type { Stereo, Work } from "./sound/dsp.js";
 import { echoIRWork } from "./sound/echo.js";
 import { gutterWork } from "./sound/gutter.js";
-import { hitAWork } from "./sound/hitA.js";
-import { hitBWork } from "./sound/hitB.js";
-import { hitCWork } from "./sound/hitC.js";
+import { hitDWork } from "./sound/hitD.js";
+import { hitEWork } from "./sound/hitE.js";
 import { roarWork } from "./sound/roar.js";
 import { shriekWork } from "./sound/shriek.js";
 import { SNAP_VARIANTS, snapWork } from "./sound/snap.js";
@@ -46,20 +45,26 @@ export const CREAK_RUNGS: readonly { readonly variant: number; readonly at: numb
 const FEET: readonly Foot[] = ["left", "right"];
 
 /**
- * The visits' hits, each a different kind: A the metallic slam (`sound/hitA.ts`), B the low thud and the climbing screech
- * (`sound/hitB.ts`), C the static and the cry (`sound/hitC.ts`).
+ * The visits' hits, two of the title card's screeching strings' family (`sound/screech.ts`), neither its own sound: D a high, glassy
+ * screech that climbs (`sound/hitD.ts`), E a lower, grinding screech that falls (`sound/hitE.ts`); each a variant of its own for each
+ * visit (1 to `VISITS_HIT`).
  */
-export const VISIT_HITS: Readonly<Record<"A" | "B" | "C", (rate: number) => Work<Stereo>>> = { A: (rate) => hitAWork(rate), B: (rate) => hitBWork(rate), C: (rate) => hitCWork(rate) };
-/** The hit every visit plays: the one rendered (`visitHit`). */
-export const VISIT_HIT: keyof typeof VISIT_HITS = "A";
+export const VISIT_HITS: Readonly<Record<"D" | "E", (visit: number, rate: number) => Work<Stereo>>> = { D: hitDWork, E: hitEWork };
+/** The hit every visit plays: the one rendered (`visitHit`, a variant a visit). */
+export const VISIT_HIT: keyof typeof VISIT_HITS = "D";
+/** How many visits, each its own variant of the hit. */
+export const VISITS_HIT = 7;
 
 /** A render's samples at a rate, as work. */
 export function* renderWork(r: ColdRender, rate: number): Work<Stereo[]> {
   if (r.kind === "motif") return [yield* motifWork(motifScore(r.variant), rate)];
   if (r.kind === "card") return [yield* stringsWork(rate)];
   switch (r.job) {
-    case "visitHit":
-      return [yield* VISIT_HITS[VISIT_HIT](rate)];
+    case "visitHit": {
+      const out: Stereo[] = [];
+      for (let v = 1; v <= VISITS_HIT; v++) out.push(yield* VISIT_HITS[VISIT_HIT](v, rate));
+      return out;
+    }
     case "snap": {
       const out: Stereo[] = [];
       for (let v = 0; v < SNAP_VARIANTS; v++) out.push(yield* snapWork(v, rate));

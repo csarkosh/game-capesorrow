@@ -1,35 +1,38 @@
 /**
- * The hit on each of the creature's seven visits and the snaps of its joints: three hits of different kinds (`VISIT_HIT` chooses one),
- * each struck at once and out of the way of her line after it, played louder at each visit; the snaps under the visit's hit; nothing
- * played before its samples are whole; and the line still under way cut by the hit.
+ * The hit on each of the creature's seven visits and the snaps of its joints: two hits from the title card's screeching strings' family
+ * (`VISIT_HIT` chooses one), D a high glassy screech that climbs and E a lower grinding screech that falls, each visit its own variant and
+ * none the title's own sound; each struck at once and out of the way of her line after it, played louder at each visit; the snaps under
+ * the visit's hit; nothing played before its samples are whole; and the line still under way cut by the hit.
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { COLD_MIX, snapDb, visitHitDb } from "../../src/game/coldOpen/coldMix.js";
-import { VISIT_HIT, VISIT_HITS } from "../../src/game/coldOpen/coldRenders.js";
+import { VISIT_HIT, VISIT_HITS, VISITS_HIT } from "../../src/game/coldOpen/coldRenders.js";
 import { coldSound } from "../../src/game/coldOpen/coldSound.js";
 import { useSliceClock } from "../../src/game/coldOpen/renderSlices.js";
 import { whole, type Stereo } from "../../src/game/coldOpen/sound/dsp.js";
-import { renderHitA } from "../../src/game/coldOpen/sound/hitA.js";
-import { renderHitB } from "../../src/game/coldOpen/sound/hitB.js";
-import { renderHitC } from "../../src/game/coldOpen/sound/hitC.js";
+import { hitDScreech, renderHitD } from "../../src/game/coldOpen/sound/hitD.js";
+import { screechWork } from "../../src/game/coldOpen/sound/screech.js";
+import { hitEScreech, renderHitE } from "../../src/game/coldOpen/sound/hitE.js";
+import { HIGH_HZ, LOW_HZ } from "../../src/game/coldOpen/sound/strings.js";
 import { SNAP_VARIANTS, SNAP_WET, renderSnap } from "../../src/game/coldOpen/sound/snap.js";
 import { createCues } from "../../src/game/driveIn/cues.js";
 import { buildLines, type ManifestEntry } from "../../src/game/driveIn/lines.js";
 import { HER_LINES } from "../../src/game/coldOpen/herLines.js";
-import { bandShare, centroidOf, db, envelope, mono, peakOf, spectrumOf, voicing, type Samples } from "./sound/measure.js";
+import { centroidOf, db, envelope, peakOf, spectrumOf, type Samples } from "./sound/measure.js";
 import { SceneContext, sceneHost, type FakeBuffer, type SceneNode } from "./sceneAudio.js";
 
-const HITS: readonly { name: "A" | "B" | "C"; render: (rate: number) => Stereo }[] = [
-  { name: "A", render: (r) => renderHitA(r) },
-  { name: "B", render: (r) => renderHitB(r) },
-  { name: "C", render: (r) => renderHitC(r) },
+type Which = "D" | "E";
+const HITS: readonly { name: Which; render: (visit: number, rate: number) => Stereo; plan: typeof hitDScreech }[] = [
+  { name: "D", render: (v, r) => renderHitD(v, r), plan: hitDScreech },
+  { name: "E", render: (v, r) => renderHitE(v, r), plan: hitEScreech },
 ];
+const VISITS = [1, 2, 3, 4, 5, 6, 7];
 
 const cache = new Map<string, Stereo>();
-const hit = (name: "A" | "B" | "C", rate: number): Stereo => {
-  const key = `${name} ${rate}`;
+const hit = (name: Which, visit: number, rate: number): Stereo => {
+  const key = `${name} ${visit} ${rate}`;
   let s = cache.get(key);
-  if (s === undefined) cache.set(key, (s = HITS.find((h) => h.name === name)!.render(rate)));
+  if (s === undefined) cache.set(key, (s = HITS.find((h) => h.name === name)!.render(visit, rate)));
   return s;
 };
 
@@ -46,54 +49,150 @@ function windows(s: Samples): Float64Array {
   return l.map((v, k) => Math.sqrt((v * v + (r[k] as number) ** 2) / 2));
 }
 
+/** The power-weighted centroid (Hz) of a stretch over `lo` Hz. */
+function centroidOver(s: Samples, from: number, to: number, lo: number): number {
+  const sp = spectrumOf([s.left, s.right], s.sampleRate, Math.round(from * s.sampleRate), Math.round(to * s.sampleRate));
+  return centroidOf({ power: sp.power.map((v, k) => (k * sp.binHz >= lo ? v : 0)), binHz: sp.binHz });
+}
+
+/**
+ * How far (semitones) a later stretch's sound is moved from an earlier's: the shift, in quarter semitones, that best lines up their log
+ * spectra between `lo` and `hi` Hz (each at its own loudest, floored 50 dB under it).
+ */
+function shiftOf(s: Samples, a: readonly [number, number], b: readonly [number, number], lo: number, hi: number): number {
+  const steps = 4;
+  const logSpectrum = ([from, to]: readonly [number, number]): Float64Array => {
+    const sp = spectrumOf([s.left, s.right], s.sampleRate, Math.round(from * s.sampleRate), Math.round(to * s.sampleRate));
+    const out = new Float64Array(Math.floor(12 * steps * Math.log2(hi / lo)));
+    for (let j = 0; j < out.length; j++) {
+      const f0 = lo * Math.pow(2, j / (12 * steps)), f1 = lo * Math.pow(2, (j + 1) / (12 * steps));
+      let p = 0;
+      for (let k = Math.floor(f0 / sp.binHz); k <= Math.ceil(f1 / sp.binHz); k++) p = Math.max(p, sp.power[k] ?? 0);
+      out[j] = 10 * Math.log10(p + 1e-30);
+    }
+    const top = Math.max(...out);
+    return out.map((v) => Math.max(v - top, -50) + 50);
+  };
+  const x = logSpectrum(a), y = logSpectrum(b);
+  let best = 0, most = Number.NEGATIVE_INFINITY;
+  for (let shift = -12 * steps; shift <= 12 * steps; shift++) {
+    let c = 0, m = 0;
+    for (let j = 0; j < x.length; j++) {
+      const k = j + shift;
+      if (k < 0 || k >= y.length) continue;
+      c += (x[j] as number) * (y[k] as number);
+      m++;
+    }
+    if (c / Math.max(m, 1) > most) {
+      most = c / Math.max(m, 1);
+      best = shift;
+    }
+  }
+  return best / steps;
+}
+
 describe("the visits' hits, as instruments", () => {
-  it("are three, A until one is chosen, each a render at a rate", () => {
-    expect(VISIT_HIT).toBe("A");
-    expect(Object.keys(VISIT_HITS).sort()).toEqual(["A", "B", "C"]);
-    for (const { name } of HITS) expect(whole(VISIT_HITS[name](8_000)).sampleRate).toBe(8_000);
+  it("are two, D until one is chosen, each a render for each of the seven visits at a rate", () => {
+    expect(VISIT_HIT).toBe("D");
+    expect(Object.keys(VISIT_HITS).sort()).toEqual(["D", "E"]);
+    expect(VISITS_HIT).toBe(7);
+    for (const { name } of HITS) for (const v of [1, 7]) expect(whole(VISIT_HITS[name](v, 8_000)).sampleRate).toBe(8_000);
   });
 
-  it.each(HITS.map((h) => h.name))("hit %s: reaches 90 % of its peak within 10 ms, at either rate", (name) => {
-    for (const rate of [48_000, 44_100]) {
-      const s = hit(name, rate);
-      expect(peakIn(s, 0, Math.round(0.01 * rate)), `${name} ${rate}`).toBeGreaterThanOrEqual(0.9 * peakOf(s));
+  it.each(HITS.map((h) => h.name))("hit %s: every visit reaches 90 % of its peak within 10 ms, at either rate", (name) => {
+    for (const v of VISITS) {
+      for (const rate of [48_000, 44_100]) {
+        const s = hit(name, v, rate);
+        expect(peakIn(s, 0, Math.round(0.01 * rate)), `${name} ${v} ${rate}`).toBeGreaterThanOrEqual(0.9 * peakOf(s));
+      }
     }
   });
 
-  it.each(HITS.map((h) => h.name))("hit %s: lasts under 1.2 s, and is out of the way of her line after half a second (every 20 ms 20 dB under its loudest)", (name) => {
-    for (const rate of [48_000, 44_100]) {
-      const s = hit(name, rate);
-      expect(s.left.length / rate, `${name} ${rate}`).toBeLessThan(1.2);
-      const w = windows(s);
-      const top = Math.max(...w);
-      const from = Math.ceil(0.5 / 0.02);
-      for (let k = from; k < w.length; k++) expect(db((w[k] as number) / top), `${name} ${rate} at ${(k * 0.02).toFixed(2)} s`).toBeLessThan(-20);
+  it.each(HITS.map((h) => h.name))(
+    "hit %s: every visit lasts under 1.2 s, gives her reaction room from 0.12 s (at most half its peak), and is out of her way after half a second (every 20 ms 20 dB under its loudest)",
+    (name) => {
+      for (const v of VISITS) {
+        for (const rate of [48_000, 44_100]) {
+          const s = hit(name, v, rate);
+          expect(s.left.length / rate, `${name} ${v} ${rate}`).toBeLessThan(1.2);
+          expect(peakIn(s, Math.round(0.12 * rate), s.left.length), `${name} ${v} ${rate}`).toBeLessThanOrEqual(0.5 * peakOf(s));
+          const w = windows(s);
+          const top = Math.max(...w);
+          for (let k = Math.ceil(0.5 / 0.02); k < w.length; k++) expect(db((w[k] as number) / top), `${name} ${v} ${rate} at ${(k * 0.02).toFixed(2)} s`).toBeLessThan(-20);
+        }
+      }
+    },
+  );
+
+  it.each(HITS.map((h) => h.name))("hit %s: no two visits alike: each its own pitch (a semitone apart or more), cluster and length, and its sound apart from every other's", (name) => {
+    const h = HITS.find((x) => x.name === name)!;
+    const plans = VISITS.map((v) => h.plan(v));
+    // Drawn the same every time.
+    expect(VISITS.map((v) => h.plan(v))).toEqual(plans);
+    /** Each render's third-octave bands from 200 Hz to 10 kHz over its first 0.3 s (dB of its whole). */
+    const bands = VISITS.map((v) => {
+      const s = hit(name, v, 48_000);
+      const sp = spectrumOf([s.left, s.right], s.sampleRate, 0, Math.round(0.3 * s.sampleRate));
+      const total = sp.power.reduce((sum, p, k) => (k > 0 ? sum + p : sum), 0);
+      const out: number[] = [];
+      for (let f = 200; f < 10_000; f *= Math.pow(2, 1 / 3)) {
+        let p = 0;
+        for (let k = Math.ceil(f / sp.binHz); k < (f * Math.pow(2, 1 / 3)) / sp.binHz; k++) p += sp.power[k] ?? 0;
+        out.push(10 * Math.log10(p / total + 1e-12));
+      }
+      return out;
+    });
+    for (let i = 0; i < VISITS.length; i++) {
+      for (let j = i + 1; j < VISITS.length; j++) {
+        const [a, b] = [plans[i]!, plans[j]!];
+        expect(Math.abs(12 * Math.log2(a.voices[0]!.hz / b.voices[0]!.hz)), `${name} ${i + 1}/${j + 1}`).toBeGreaterThanOrEqual(1 - 1e-9);
+        expect(Math.abs(a.length - b.length), `${name} ${i + 1}/${j + 1}`).toBeGreaterThanOrEqual(0.02);
+        expect(a.voices.map((x) => Math.round(12 * Math.log2(x.hz / a.voices[0]!.hz))), `${name} ${i + 1}/${j + 1}`).not.toEqual(b.voices.map((x) => Math.round(12 * Math.log2(x.hz / b.voices[0]!.hz))));
+        // Their spectra apart: on average 0.75 dB and more a band.
+        const apart = bands[i]!.reduce((sum, x, k) => sum + Math.abs(x - bands[j]![k]!), 0) / bands[i]!.length;
+        expect(apart, `${name} ${i + 1}/${j + 1}`).toBeGreaterThan(0.75);
+      }
     }
   });
 
-  it("differ in kind: A rings as struck steel, B is a low thud under a rising screech, C a burst of static under a bowed, voiced cry", () => {
-    const rate = 48_000;
-    const at = (t: number): number => Math.round(t * rate);
-    const a = hit("A", rate), b = hit("B", rate), c = hit("C", rate);
-    // A: from 60 to 400 ms, most of its power in the steel's band (150 Hz to 3 kHz), little of it low, and it still rings there.
-    const aRing = spectrumOf([a.left, a.right], rate, at(0.06), at(0.4));
-    expect(bandShare(aRing, 150, 3000)).toBeGreaterThan(0.6);
-    expect(bandShare(aRing, 20, 120)).toBeLessThan(0.15);
-    // B: its first 120 ms mostly under 150 Hz; its screech (over 600 Hz) higher from 200 to 320 ms than from 40 to 120 ms.
-    expect(bandShare(spectrumOf([b.left, b.right], rate, 0, at(0.12)), 20, 150)).toBeGreaterThan(0.4);
-    const over = (from: number, to: number): number => {
-      const sp = spectrumOf([b.left, b.right], rate, at(from), at(to));
-      const p = sp.power.map((v, k) => (k * sp.binHz >= 600 ? v : 0));
-      return centroidOf({ power: p, binHz: sp.binHz });
-    };
-    expect(over(0.2, 0.32)).toBeGreaterThan(1.25 * over(0.04, 0.12));
-    // C: its first 60 ms bright noise (a third or more over 3 kHz, unvoiced); from 120 to 400 ms a voiced tone.
-    const cFirst = spectrumOf([c.left, c.right], rate, 0, at(0.06));
-    expect(bandShare(cFirst, 3000, 20_000)).toBeGreaterThan(0.3);
-    expect(voicing(mono(c), rate, 70, 0, at(0.06))).toBeLessThan(0.5);
-    expect(voicing(mono(c), rate, 70, at(0.12), at(0.4))).toBeGreaterThan(0.7);
-    // And A neither: its first 120 ms not mostly low, as B's are.
-    expect(bandShare(spectrumOf([a.left, a.right], rate, 0, at(0.12)), 20, 150)).toBeLessThan(0.4);
+  it("are of the title's family but never its sound: no voice at any of the title's pitches (within 10 cents), and nothing as long", () => {
+    const title = [...HIGH_HZ, ...LOW_HZ];
+    for (const h of HITS) {
+      for (const v of VISITS) {
+        const plan = h.plan(v);
+        expect(plan.length).toBeLessThan(1.2);
+        for (const voice of plan.voices) for (const t of title) expect(Math.abs(1200 * Math.log2(voice.hz / t)), `${h.name} ${v}`).toBeGreaterThan(10);
+      }
+    }
+  });
+
+  it("differ in kind: D high and climbing, E lower, grinding and falling", () => {
+    for (const v of VISITS) {
+      const d = hit("D", v, 48_000), e = hit("E", v, 48_000);
+      const dPlan = hitDScreech(v), ePlan = hitEScreech(v);
+      // D climbs, E falls, four semitones and more, further the nearer the visit; and a voice of the plan, alone and clean, is heard
+      // to move so (within a semitone) at either rate.
+      expect(dPlan.glide, `D ${v}`).toBeGreaterThanOrEqual(4);
+      expect(ePlan.glide, `E ${v}`).toBeLessThanOrEqual(-4);
+      if (v > 1) expect(dPlan.glide, `D ${v}`).toBeGreaterThan(hitDScreech(v - 1).glide - 1);
+      if (v > 1) expect(ePlan.glide, `E ${v}`).toBeLessThan(hitEScreech(v - 1).glide + 1);
+      for (const plan of [dPlan, ePlan]) {
+        const one = plan.voices[0]!;
+        const clean = { ...plan, voices: [{ ...one, pan: 0 }], grit: 0, grind: 0, drive: 0, scrape: 0, thud: 0, glass: 0, vibrato: 0, shiverDepth: 0 };
+        for (const rate of [48_000, 44_100]) {
+          const s = whole(screechWork(clean, rate));
+          expect(Math.abs(shiftOf(s, [0.005, 0.03], [0.22, 0.32], one.hz / 1.6, one.hz * 8) - plan.glide), `${v} ${rate}`).toBeLessThanOrEqual(1);
+        }
+      }
+      // D high, E low: D's lowest voice over E's highest, an octave and more.
+      expect(Math.min(...dPlan.voices.map((x) => x.hz))).toBeGreaterThan(2 * Math.max(...ePlan.voices.map((x) => x.hz)));
+      // E grinds: its stick and slip and its drive; D is glassy: neither.
+      expect(ePlan.grind).toBeGreaterThan(0.3);
+      expect(ePlan.drive).toBeGreaterThan(1);
+      expect(dPlan.grind).toBe(0);
+      expect(dPlan.glass).toBeGreaterThan(0);
+      expect(centroidOver(d, 0, 0.2, 100)).toBeGreaterThan(centroidOver(e, 0, 0.2, 100));
+    }
   });
 });
 
@@ -159,6 +258,24 @@ describe("the visits' hits and the snaps, played", () => {
       expect(played[0]!.startedAt).toBe(ctx.now);
       expect(Math.abs(playedDb(played[0]!) - (-14 + 1.5 * (n - 1))), `visit ${n}`).toBeLessThanOrEqual(0.5);
     }
+  });
+
+  it("plays each visit its own variant of the chosen hit, and says how much of each is left from a time into it", () => {
+    const { ctx, api } = rig();
+    const buffers: unknown[] = [];
+    for (let n = 1; n <= 7; n++) {
+      api.coldVisitHit(n);
+      buffers.push(oneShots(ctx).at(-1)!.buffer);
+    }
+    expect(new Set(buffers).size).toBe(7);
+    // Visit n's own render, read from `seconds` on: the same as measured on that render.
+    for (const n of [1, 4, 7]) {
+      const s = VISIT_HITS[VISIT_HIT](n, 8_000);
+      const r = whole(s);
+      const share = peakIn(r, Math.floor(0.12 * 8_000), r.left.length) / peakOf(r);
+      expect(api.coldHitAfter(0.12, n), `visit ${n}`).toBeCloseTo(share, 6);
+    }
+    expect(api.coldHitAfter(0.12, 2)).not.toBeCloseTo(api.coldHitAfter(0.12, 5), 6);
   });
 
   it("plays a snap 18 dB under the visit's hit at its loudest in either ear, once placed where it is asked; less as asked", () => {

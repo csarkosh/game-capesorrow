@@ -36,7 +36,7 @@
  * - **The creak** at the first visit, far off, placed where it stands: summed to mono and panned equal-power (`PAN_LAW`) by its bearing
  *   from the player's facing, levelled and darkened by its distance, each frame while it sounds, rendered at the first visit's distance
  *   (`creak1`); the nearer visits have their hits.
- * - **The visits' hits** (`coldVisitHit`, and the `hit` beat): the hit `VISIT_HIT` names (`coldRenders.ts`), as the view reaches the
+ * - **The visits' hits** (`coldVisitHit`, and the `hit` beat): the hit `VISIT_HIT` names (`coldRenders.ts`), each visit its own variant, as the view reaches the
  *   creature, at once and whole, at its visit's peak (`visitHitDb`: -14 dBFS at the first to -5 at the seventh), levelled by its samples'
  *   own peak, in the middle; **the snaps** (`coldSnap`) of its joints as they twitch, each variant in its turn, `snapUnder` under the
  *   visit's hit at their loudest in either ear once placed where the joint is heard (`panPeak`). Neither waits on its samples: one asked
@@ -169,8 +169,8 @@ export type ColdSoundApi = {
   coldSnap(level: number, pan: number): void;
   /** Her breath held (`BREATH_HELD_DB` on the breath's bus, within `BREATH_HOLD_TAU`) from now for `seconds`, then let go over its ease. */
   coldHoldBreath(seconds: number): void;
-  /** The hit's loudest from `seconds` into it on, as a share of its loudest (1 where its samples are not whole). */
-  coldHitAfter(seconds: number): number;
+  /** Visit `n`'s hit's loudest (its own variant; the first's by default) from `seconds` into it on, as a share of its loudest (1 where its samples are not whole). */
+  coldHitAfter(seconds: number, n?: number): number;
   /** The tear once, at `level` (0 to 1) of the mix's: nothing where it is not rendered, or after the sting. */
   coldTear(level: number): void;
   /**
@@ -368,7 +368,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
   let shriekBuf: AudioBuffer | null = null;
   let blastBuf: AudioBuffer | null = null;
   /** The visits' hit and the snaps, each with its samples' peak; the visit last struck, and the snap to play next. */
-  let visitHitBuf: { buf: AudioBuffer; peak: number; samples: Stereo } | null = null;
+  let visitHitBufs: { buf: AudioBuffer; peak: number; samples: Stereo }[] | null = null;
   /** Until when her breath is held (audio clock). */
   let breathHeldUntil = Number.NEGATIVE_INFINITY;
   let snapBufs: { buf: AudioBuffer; peak: number }[] | null = null;
@@ -572,7 +572,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         blastBuf = one;
         return;
       case "visitHit":
-        visitHitBuf = { buf: one, peak: peakOf(samples[0] as Stereo), samples: samples[0] as Stereo };
+        visitHitBufs = made.map((buf, k) => ({ buf, peak: peakOf(samples[k] as Stereo), samples: samples[k] as Stereo }));
         return;
       case "snap":
         snapBufs = made.map((buf, k) => ({ buf, peak: peakOf(samples[k] as Stereo) }));
@@ -617,7 +617,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
       case "blast":
         return blastBuf !== null;
       case "visitHit":
-        return visitHitBuf !== null;
+        return visitHitBufs !== null;
       case "snap":
         return snapBufs !== null;
       default:
@@ -992,9 +992,10 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
   const visitHit = (n: number): void => {
     visitAt = Math.min(7, Math.max(1, Math.round(n)));
     // None before its samples are whole (skipped, not kept for later), none after the catch or the end.
-    if (g === null || host === null || ended || stingAt !== null || visitHitBuf === null) return;
-    const peak = Math.max(visitHitBuf.peak, 1e-9);
-    oneShot(visitHitBuf.buf, dbGain(visitHitDb(visitAt, mix)) / peak, g.out, host.ctx.currentTime);
+    if (g === null || host === null || ended || stingAt !== null || visitHitBufs === null) return;
+    // The visit's own variant.
+    const h = visitHitBufs[Math.min(visitHitBufs.length, visitAt) - 1] as { buf: AudioBuffer; peak: number };
+    oneShot(h.buf, dbGain(visitHitDb(visitAt, mix)) / Math.max(h.peak, 1e-9), g.out, host.ctx.currentTime);
   };
 
   const forget = (): void => {
@@ -1014,7 +1015,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     airBuf = null;
     shriekBuf = null;
     blastBuf = null;
-    visitHitBuf = null;
+    visitHitBufs = null;
     snapBufs = null;
   };
 
@@ -1326,9 +1327,10 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         last[S_BREATH] = v;
         g.breath.gain.setTargetAtTime(v, now, BREATH_HOLD_TAU);
       },
-      coldHitAfter(seconds) {
-        const h = visitHitBuf;
-        if (h === null) return 1;
+      coldHitAfter(seconds, n = 1) {
+        const all = visitHitBufs;
+        if (all === null) return 1;
+        const h = all[Math.min(all.length, Math.max(1, Math.round(n))) - 1] as { buf: AudioBuffer; peak: number; samples: Stereo };
         const rate = h.buf.sampleRate;
         let top = 0;
         for (const ch of [h.samples.left, h.samples.right]) for (let i = Math.max(0, Math.floor(seconds * rate)); i < ch.length; i++) top = Math.max(top, Math.abs(ch[i] as number));

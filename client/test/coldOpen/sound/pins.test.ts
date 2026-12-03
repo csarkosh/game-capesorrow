@@ -16,9 +16,8 @@ import { renderAir } from "../../../src/game/coldOpen/sound/air.js";
 import { renderShriek } from "../../../src/game/coldOpen/sound/shriek.js";
 import { renderBlast } from "../../../src/game/coldOpen/sound/blast.js";
 import { renderStrings } from "../../../src/game/coldOpen/sound/strings.js";
-import { renderHitA } from "../../../src/game/coldOpen/sound/hitA.js";
-import { renderHitB } from "../../../src/game/coldOpen/sound/hitB.js";
-import { renderHitC } from "../../../src/game/coldOpen/sound/hitC.js";
+import { renderHitD } from "../../../src/game/coldOpen/sound/hitD.js";
+import { renderHitE } from "../../../src/game/coldOpen/sound/hitE.js";
 import { SNAP_VARIANTS, renderSnap } from "../../../src/game/coldOpen/sound/snap.js";
 import { pinsOf } from "../fingerprint.js";
 
@@ -43,9 +42,7 @@ const RENDERS: Record<string, (rate: number) => Stereo> = {
   shriek: (r) => renderShriek(r),
   blast: (r) => renderBlast(r),
   strings: (r) => renderStrings(r),
-  hitA: (r) => renderHitA(r),
-  hitB: (r) => renderHitB(r),
-  hitC: (r) => renderHitC(r),
+  ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7].flatMap((v) => [[`hitD${v}`, (r: number) => renderHitD(v, r)], [`hitE${v}`, (r: number) => renderHitE(v, r)]])),
   ...Object.fromEntries(Array.from({ length: SNAP_VARIANTS }, (_, v) => [`snap${v}`, (r: number) => renderSnap(v, r)])),
 };
 
