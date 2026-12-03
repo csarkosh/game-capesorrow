@@ -219,9 +219,10 @@ export function spurGeometry(g: TownGround, solid: Sink, detail: Detail, flat?: 
         bedGrid(b, dense, look, plain ? 1 : 0, SPUR_SKIRT, alongOf.get(part[0] as Frame));
         // The ties of a plain stretch, as flat bars on the bed (the real ones are within reach of a crossing and of the main line).
         if (!low && !rr.near) {
-          const n = Math.floor(runLength(part) / barPitch);
+          // (Laid along the bed's own rows: the bed is straight between them, so a bar's height is the bed's there to the millimetre; the part's own frames lie between them and differ by a centimetre where the track is lifted.)
+          const n = Math.floor(runLength(dense) / barPitch);
           for (let j = 0; j < n; j++) {
-            const f = frameAlong(part, (j + 0.5) * barPitch);
+            const f = frameAlong(dense, (j + 0.5) * barPitch);
             if (Math.abs(f.x - roadCenterX(g.seed, f.z)) <= HIGHWAY_WINDOW) continue;
             tieBar(b, look, f);
           }

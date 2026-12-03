@@ -556,8 +556,8 @@ export function tieBar(b: MeshBuilder, look: Look, f: Frame): void {
   withMat("wood", () => b.poly([p0, p1, p2, p3], [0, 1, 0], tieFlat(tint), alongSurface(spec, p0, p1, p3, h(11) * 1.37)));
 }
 
-/** How far over the plain bed's crowned top (at a tie's ends) a flat tie bar lies, metres: clear of the crown's 1.2 cm over its edges and of the grid's chord. */
-export const TIE_BAR_LIFT = 0.02;
+/** How far over the plain bed's crowned top (at a tie's ends) a flat tie bar lies, metres: the bar is a plane and the bed a crown 1.2 cm higher in the middle, so at the middle it stands 2.4 cm over the bed, past the 1.99 cm that `depthSeparation.test.ts` holds two faces that look the same way apart. */
+export const TIE_BAR_LIFT = 0.032;
 
 // ---------------------------------------------------------------------------------------------------------------------------- rails
 
