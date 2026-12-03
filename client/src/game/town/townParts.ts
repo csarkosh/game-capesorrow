@@ -60,7 +60,7 @@ import { loadHandParts, type HandHost, type HandParts } from "../hand/handParts.
 import { loadWatchParts, type WatchParts } from "../hand/watchParts.js";
 import { WATCH_SEEN } from "../hand/watchSeen.js";
 import { SWAY_INPUT, createArmSway } from "../hand/armSway.js";
-import { createLateJoin, nextFrame, type LateJoin } from "./lateJoin.js";
+import { after, createLateJoin, nextFrame, type LateJoin } from "./lateJoin.js";
 import { HAND_SWITCH } from "../hand/handSwitch.js";
 import { roomDrawn } from "../insideReady.js";
 import { createInsideParts, hidesTown, insidePeople, whereOf, type InsideParts } from "./insideParts.js";
@@ -612,7 +612,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       const ground = townGround(worldSeed);
       drawnGround = (x, z) => groundAt(ground, x, z);
       const fleet = low ? [] : fleetOf(ground, "full");
-      const joins = createLateJoin(scene, { frame: nextFrame, pipelines: whenPbrPipelinesIdle });
+      const joins = createLateJoin(scene, { frame: nextFrame, pipelines: whenPbrPipelinesIdle, after });
       lateJoin = joins;
       const joined = (meshes: readonly object[]): Promise<void> => joins.joined(meshes);
       if (!low) {

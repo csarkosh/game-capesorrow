@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { ASKED_AFTER, builtIn, createLateJoin, type PipelineScene } from "../../src/game/town/lateJoin.js";
+import { ASKED_AFTER, JOIN_WAIT_MS, builtIn, createLateJoin, type PipelineScene } from "../../src/game/town/lateJoin.js";
+
+const never = (): Promise<void> => new Promise(() => undefined);
 
 describe("the models that join the scene late", () => {
   it("have the scene's passes wait until the last is in, from the moment the engine turns the switch on", () => {
     const scene: PipelineScene = {};
-    const joins = createLateJoin(scene, { frame: async () => undefined, pipelines: async () => undefined });
+    const joins = createLateJoin(scene, { frame: async () => undefined, pipelines: async () => undefined, after: never });
     // The world comes in with models still to land: the library may list them before another frame.
     scene.syncPipelines = true;
     expect(scene.syncPipelines).toBe(false);
@@ -18,7 +20,7 @@ describe("the models that join the scene late", () => {
 
   it("leave the switch as the engine last said it", () => {
     const scene: PipelineScene = {};
-    createLateJoin(scene, { frame: async () => undefined, pipelines: async () => undefined }).done();
+    createLateJoin(scene, { frame: async () => undefined, pipelines: async () => undefined, after: never }).done();
     expect(scene.syncPipelines).toBeUndefined();
   });
 
@@ -35,10 +37,18 @@ describe("the models that join the scene late", () => {
         if (++frames === 40) scene._renderables.push({ mesh: b });
       },
       pipelines: async () => void log.push("in"),
+      after: never,
     });
     await joins.joined([a, b]);
     expect(log).toEqual([...Array<string>(40 + ASKED_AFTER).fill("frame"), "in", "frame"]);
     // A library that no longer keeps the list is not waited for.
     expect(builtIn({}, [a])).toBe(true);
+  });
+
+  it("are handed on in the end where their pipelines never answer", async () => {
+    const waited: number[] = [];
+    const joins = createLateJoin({}, { frame: async () => undefined, pipelines: never, after: async (ms) => void waited.push(ms) });
+    await joins.joined([]);
+    expect(waited).toEqual([JOIN_WAIT_MS]);
   });
 });

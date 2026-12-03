@@ -16,10 +16,12 @@ export function builtIn(scene: object, meshes: readonly object[]): boolean {
   return meshes.every((m) => there.has(m));
 }
 
-export type LateJoinWaits = { frame(): Promise<void>; pipelines(): Promise<void> };
+export type LateJoinWaits = { frame(): Promise<void>; pipelines(): Promise<void>; after(ms: number): Promise<void> };
 
 /** The frames after meshes have been built before their pipelines have surely been asked for, and the most frames their building is waited for (it is a chain of promises, and the first one fetches code). */
 export const ASKED_AFTER = 3, BUILT_WITHIN = 1800;
+/** The longest a model waits to be shown, ms: one whose pipelines never answer is shown as it can be, and its stand-in goes. */
+export const JOIN_WAIT_MS = 30_000;
 
 export type LateJoin = {
   /** Resolves when `meshes`, which have joined the scene, can be drawn. */
@@ -42,11 +44,16 @@ export function createLateJoin(scene: PipelineScene, waits: LateJoinWaits): Late
   });
   return {
     async joined(meshes) {
-      for (let i = 0; i < BUILT_WITHIN && !builtIn(scene, meshes); i++) await waits.frame();
-      for (let i = 0; i < ASKED_AFTER; i++) await waits.frame();
-      await waits.pipelines();
-      // The lists that waited are built again on the frame after.
-      await waits.frame();
+      let late = false;
+      const ready = async (): Promise<void> => {
+        for (let i = 0; !late && i < BUILT_WITHIN && !builtIn(scene, meshes); i++) await waits.frame();
+        for (let i = 0; i < ASKED_AFTER; i++) await waits.frame();
+        await waits.pipelines();
+        // The lists that waited are built again on the frame after.
+        await waits.frame();
+      };
+      await Promise.race([ready(), waits.after(JOIN_WAIT_MS)]);
+      late = true;
     },
     done() {
       if (over) return;
@@ -60,5 +67,12 @@ export function createLateJoin(scene: PipelineScene, waits: LateJoinWaits): Late
 export function nextFrame(): Promise<void> {
   return new Promise((resolve) => {
     requestAnimationFrame(() => resolve());
+  });
+}
+
+/** `ms` milliseconds from now. */
+export function after(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
   });
 }
