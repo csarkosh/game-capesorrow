@@ -1,6 +1,7 @@
 /** The lines' table: the sentences as written, the one timing arithmetic, the hand-over, and how the table behaves with and without files. */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -19,7 +20,7 @@ import {
 } from "../../src/game/driveIn/lines.js";
 import { DRIVE_IN_SENTENCES } from "../../src/game/words.js";
 
-/** The owner's lines, copied character for character from the design: nine sentences, split after each full stop. */
+/** What the detective says on the drive in: nine sentences, split after each full stop. */
 const THE_TEXT = `Okay, Let's do the file one more time. Young woman, local, Has a drink at the bar, heads home around dusk. it's raining, as usual, Couple of people say a man walked out right after her. A tall guy, nobody knew him, Nobody saw him order anything, either. Another couple also saw her, a few blocks on, walking fast, but never saw that tall man.
 
 And that's it, never made it to her front door, and disappeared. And it fits the pattern reported in the nearby towns too.
@@ -38,7 +39,7 @@ const FIXTURE: readonly ManifestEntry[] = DRIVE_IN_SENTENCES.map((_, i) => ({
 }));
 
 describe("the words", () => {
-  it("are the owner's nine sentences, character for character", () => {
+  it("are the detective's nine sentences, character for character", () => {
     const want = sentencesOf(THE_TEXT);
     expect(want).toHaveLength(9);
     expect(DRIVE_IN_SENTENCES).toEqual(want);
@@ -127,7 +128,8 @@ describe("the committed table", () => {
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const MANIFEST_PATH = `${ROOT}client/assets/audio/drivein.lines.json`;
 const havePython = spawnSync("python3", ["--version"]).status === 0;
-const ready = havePython && existsSync(MANIFEST_PATH);
+const haveFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
+const ready = havePython && haveFfmpeg && existsSync(MANIFEST_PATH);
 
 describe("the committed manifest", () => {
   // Skipped, by name, until the lines are cut and committed: the strict check of the file the scene ships.
@@ -138,9 +140,24 @@ describe("the committed manifest", () => {
   });
 });
 
+/** The sha256 of a file's contents: its own bytes', or, in a checkout without Git LFS, the one its pointer names, which is the same file's. */
+function sha256Of(bytes: Buffer): string {
+  const pointer = /^version https:\/\/git-lfs\.github\.com\/spec\/v1\noid sha256:([0-9a-f]{64})\nsize \d+\n$/.exec(bytes.length < 1024 ? bytes.toString("utf8") : "");
+  return pointer?.[1] ?? createHash("sha256").update(bytes).digest("hex");
+}
+
 describe("the files", () => {
-  // Skipped, by name, where python3 or the files are missing: the files come with the recording's cut, after this is written.
-  it.skipIf(!ready)("match the manifest (cutLines.py --check; needs python3 and the committed files)", () => {
+  // Never skipped: a machine with no python3 and no ffmpeg still holds every file to the manifest.
+  it("are the manifest's, every one and no other, by their sha256", () => {
+    const entries = JSON.parse(readFileSync(MANIFEST_PATH, "utf8")) as ManifestEntry[];
+    expect(entries).toHaveLength(9);
+    const dir = `${ROOT}client/assets/audio/`;
+    const there = readdirSync(dir).filter((name) => name.endsWith(".mp3")).sort();
+    expect(there.map((file) => [file, sha256Of(readFileSync(dir + file))])).toEqual(entries.map((m) => [m.file, m.sha256]));
+  });
+
+  // Skipped, by name, where python3, ffmpeg or the manifest is missing: it decodes each file for its length too.
+  it.skipIf(!ready)("match the manifest (cutLines.py --check; needs python3, ffmpeg and the committed files)", () => {
     const r = spawnSync("python3", ["-I", `${ROOT}tools/audio/cutLines.py`, "--check", "--out", `${ROOT}client/assets/audio`], { encoding: "utf8" });
     expect(r.stdout + r.stderr).toMatch(/^ok/);
     expect(r.status).toBe(0);
