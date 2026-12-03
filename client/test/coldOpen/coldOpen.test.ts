@@ -372,6 +372,39 @@ describe("the hand-off: black, the title card, then the detective's session", ()
     }
   });
 
+  it("tells the cut once, in the same call, after the card has gone and the session's sound is on, and by no other way out", async () => {
+    const sound = (log: string[]) => ({ hold: () => void log.push("hold"), on: () => void log.push("on"), free: () => void log.push("free") });
+    const log: string[] = [];
+    const time = clockTimers();
+    const pointer = fakePointer(true);
+    const card = fakeCard(log);
+    let took = false;
+    const handOff = createHandOff({ card, pointer, music: fakeMusic(log), sound: sound(log), later: time.later, cut: () => log.push(`cut to, ${handOff.live()}`) });
+    handOff.begin();
+    const { handle, ready } = fakeHandle(log, () => took);
+    handOff.launched(handle);
+    ready();
+    await settle();
+    time.advance(CARD_MS + CARD_BLACK_MS);
+    await settle();
+    // The lock was refused: the black waits for a click, and nothing begins under it.
+    expect(card.asked).toBe(true);
+    expect(log.some((l) => l.startsWith("cut to"))).toBe(false);
+    took = true;
+    card.click();
+    await settle();
+    expect(log.slice(-6)).toEqual(["music stop", "uncover", "removed", "free", "on", "cut to, false"]);
+    handOff.end();
+    expect(log.filter((l) => l.startsWith("cut to"))).toHaveLength(1);
+    for (const how of ["failed", "end", "connectPanel"] as const) {
+      const cut = vi.fn();
+      const out = createHandOff({ card: fakeCard([]), pointer: fakePointer(true), later: clockTimers().later, cut });
+      out.begin();
+      out[how]();
+      expect(cut).not.toHaveBeenCalled();
+    }
+  });
+
   it("holds the black, silent, where the game is not ready when its time is up, and cuts to it when it is", async () => {
     const log: string[] = [];
     const time = clockTimers();
@@ -495,7 +528,7 @@ describe("the hand-off: black, the title card, then the detective's session", ()
 });
 
 /** The controller over two fake games, with its hand-off, its restart and its timers run by hand. */
-function controller(opts: { party?: boolean; storage?: Storage | null; skip?: { on: boolean } } = {}) {
+function controller(opts: { party?: boolean; storage?: Storage | null; skip?: { on: boolean }; driveIn?: string } = {}) {
   const log: string[] = [];
   const timers = handTimers();
   /** The card's own time (its length, its black). */
@@ -526,6 +559,8 @@ function controller(opts: { party?: boolean; storage?: Storage | null; skip?: { 
       return look === undefined ? "cold" : `cold:${look}`;
     },
     detective: "detective",
+    // A world with no run up the highway, unless a test says otherwise: the session after the card is the detective's own.
+    driveIn: opts.driveIn ?? "detective",
     party: () => party.on,
     skip: () => opts.skip?.on ?? false,
     handOff: (ended) => {
@@ -657,6 +692,119 @@ describe("the hand-off's order", () => {
     cold.left();
     expect(made[0]?.live()).toBe(false);
     expect(cold.opening()).toBeNull();
+  });
+});
+
+describe("the one launch after the card", () => {
+  const DRIVE = "driveIn";
+  /** The scene ended with its card, and the page's restart run: the next launch is the one the card was made for. */
+  function carded(opts: Parameters<typeof controller>[0] = {}) {
+    const c = controller({ driveIn: DRIVE, ...opts });
+    c.cold.played();
+    c.hooks().catchBegun();
+    c.hooks().end();
+    c.timers.run();
+    return c;
+  }
+  /** What the shell reads for one launch: the opening first, then the game, for the tier's check and again at the start. */
+  const launch = (c: ReturnType<typeof controller>): string[] => {
+    c.cold.opening();
+    return [c.cold.game(), c.cold.game(), c.cold.game()];
+  };
+
+  it("is the drive in's, however often the shell reads it, and the one after is the detective's", () => {
+    const c = carded();
+    expect(c.cold.game()).toBe(DRIVE);
+    expect(launch(c)).toEqual([DRIVE, DRIVE, DRIVE]);
+    // The same address rendered again (a reload of the route, another seed typed): a launch no card was made for.
+    expect(launch(c)).toEqual(["detective", "detective", "detective"]);
+    expect(launch(c)).toEqual(["detective", "detective", "detective"]);
+  });
+
+  it("is the drive in's still once the card has gone by its own cut, and not at the launch after", async () => {
+    const c = carded();
+    const opening = c.cold.opening();
+    let ready!: () => void;
+    opening?.launched({ ready: new Promise<void>((resolve) => (ready = resolve)), cover: () => () => undefined, engage: () => Promise.resolve(true) });
+    ready();
+    await settle();
+    c.cardTime.advance(CARD_MS + CARD_BLACK_MS);
+    await settle();
+    expect(c.made[0]!.live()).toBe(false);
+    expect(c.cold.game()).toBe(DRIVE);
+    expect(launch(c)[0]).toBe("detective");
+  });
+
+  it("is the detective's where the card had gone before the session was started", () => {
+    const c = carded();
+    c.made[0]!.end();
+    expect(c.cold.opening()).toBeNull();
+    expect(c.cold.game()).toBe("detective");
+  });
+
+  it("is the detective's with no card, in a party, and at a Play that skips the scene", () => {
+    const bare = controller({ driveIn: DRIVE });
+    bare.cold.played();
+    bare.hooks().endBare();
+    bare.timers.run();
+    expect(launch(bare)).toEqual(["detective", "detective", "detective"]);
+    // A party there at the scene's end, though it is left before the launch.
+    const party = controller({ driveIn: DRIVE });
+    party.cold.played();
+    party.party.on = true;
+    party.hooks().end();
+    party.party.on = false;
+    party.timers.run();
+    expect(launch(party)).toEqual(["detective", "detective", "detective"]);
+    // And one that comes between the end and the launch, for good.
+    const late = carded();
+    late.party.on = true;
+    expect(launch(late)).toEqual(["detective", "detective", "detective"]);
+    late.party.on = false;
+    expect(late.cold.game()).toBe("detective");
+    const skipped = controller({ driveIn: DRIVE, skip: { on: true } });
+    skipped.cold.played();
+    expect(launch(skipped)).toEqual(["detective", "detective", "detective"]);
+  });
+
+  it("is left behind by the title page and by the next Play, with the flag written as before", () => {
+    const storage = memoryStorage();
+    const c = carded({ storage });
+    expect(storage.map.get("capesorrow.coldOpen.seen")).toBe("1");
+    expect(launch(c)[0]).toBe(DRIVE);
+    c.cold.left();
+    expect(c.cold.game()).toBe("detective");
+    c.cold.played();
+    expect(launch(c)).toEqual(["detective", "detective", "detective"]);
+    expect([...storage.map]).toEqual([["capesorrow.coldOpen.seen", "1"]]);
+    // Another page on this device, or this one loaded again at the game's address: no Play, no scene.
+    expect(launch(controller({ storage, driveIn: DRIVE }))[0]).toBe("detective");
+  });
+
+  it("comes again after \"Play the opening again\" and a whole scene, and after the console's coldopen", () => {
+    const storage = memoryStorage();
+    const c = carded({ storage });
+    launch(c);
+    c.cold.left();
+    c.cold.again();
+    c.cold.played();
+    expect(c.cold.game()).toBe("cold");
+    c.hooks().catchBegun();
+    c.hooks().end();
+    c.timers.run();
+    expect(launch(c)).toEqual([DRIVE, DRIVE, DRIVE]);
+    // Typed in the drive itself: the cold open, then the drive again.
+    expect(c.cold.replay()).toBeNull();
+    c.timers.run();
+    expect(launch(c)[0]).toBe("cold");
+    c.hooks().end();
+    c.timers.run();
+    expect(launch(c)[0]).toBe(DRIVE);
+  });
+
+  it("is the detective's in a world with no run", () => {
+    const c = carded({ driveIn: "detective" });
+    expect(launch(c)).toEqual(["detective", "detective", "detective"]);
   });
 });
 

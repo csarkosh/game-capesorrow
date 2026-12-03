@@ -3,11 +3,14 @@
  *
  * - **Which game.** The shell reads the page definition's game at each launch (`PORTASHTON_PAGE.game`, a getter over `game()`). It is the
  *   cold open's from a Play on a device that has not seen it, played alone (no party), until the scene ends or the page goes back to the
- *   title; at every other launch it is the detective's.
+ *   title; the drive in's at the one launch the card is the opening of; at every other launch it is the detective's.
  * - **The end.** The catch writes the flag (`catchBegun`), then the scene ends (`end`): the title card goes up over black and takes the
- *   pointer's lock (`handOff.ts`), the next launch is the detective's, and the page starts it on the same town through the router's own
+ *   pointer's lock (`handOff.ts`), the next launch is the drive in's (`driveIn`), and the page starts it on the same town through the router's own
  *   path (`restart`: the game's address rendered again), once the card has been painted. The shell asks the page for that session's
  *   opening, and is handed the card (`opening`).
+ * - **The one launch after the card.** The shell asks for a launch's opening before it reads that launch's game, and reads the game more than
+ *   once in it. So a launch is told by its opening: the one handed the card is the drive in's however often it is read, and any other (the same
+ *   address rendered again, a reload, the next Play) is the detective's. So is the one after an end with no card (`endBare`) or for a party.
  * - **Again.** The console's `coldopen` plays it once more, alone, whether or not it was seen (`replay`).
  * - **The card is let go by every road away.** Once handed to the detective's session it is kept until it ends by its own road (its
  *   `ended`), and ended by the title page (`left`), by `coldopen` (`replay`) and by any other session's start (`opening`), so it never
@@ -43,6 +46,8 @@ export type ColdOpenDeps<G> = {
   cold(hooks: ColdOpenHooks, look?: ColdLookName): G;
   /** The detective's game: play's. */
   detective: G;
+  /** The game of the one launch that follows the scene's end with its card: the detective's, starting on the highway (read at that launch; the page gives `detective` where the world has no road for it). */
+  readonly driveIn: G;
   /** Whether this page is in a party (a host with followers, or a follower). */
   party(): boolean;
   /**
@@ -85,6 +90,8 @@ export type ColdOpen<G> = {
 export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
   /** The next launch is the cold open's. */
   let due = false;
+  /** The next launch, or the one now running, is the one the card is the opening of. */
+  let driving = false;
   /** The scene's end has been called for the cold open now running. */
   let ending = false;
   /** The card made at the end, until the next launch asks for it; and the card handed to that launch, until it ends. */
@@ -118,6 +125,7 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
     if (ending || !due) return;
     ending = true;
     due = false;
+    driving = !deps.party();
     letGo();
     const handOff = deps.handOff(() => {
       // The card leaving the page, as the one the page holds, is the end of the bare screen.
@@ -176,8 +184,9 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
     game() {
       // The rule: a party is answered with the detective's game and leaves the cold open owed to no one, so it never consumes the scene nor
       // triggers it later, and the next Play alone, once the party is left, is the one that decides whether it plays.
-      if (due && deps.party()) due = false;
-      return due ? coldGame() : deps.detective;
+      if ((due || driving) && deps.party()) due = driving = false;
+      if (due) return coldGame();
+      return driving ? deps.driveIn : deps.detective;
     },
     played() {
       ending = false;
@@ -189,6 +198,7 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
     },
     left() {
       due = false;
+      driving = false;
       letGo();
     },
     opening() {
@@ -199,6 +209,7 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
       shown = null;
       before?.end();
       if (handOff === null || !handOff.live()) {
+        driving = false;
         // A launch the card was not made for: the detective's play shows its buttons.
         if (before !== null) deps.chrome.off();
         return null;

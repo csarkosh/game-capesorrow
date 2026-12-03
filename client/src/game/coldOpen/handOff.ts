@@ -11,7 +11,8 @@
  * - **The cut to the game** comes once the black's time is up and the session is ready (the black held, silent, until it is): the
  *   session's controls take the mouse (`engage`, which moves the lock from the card to the new canvas), and then, at once, the cover lifts
  *   and the card leaves the page (`cutTo`: the one call a scene put between them would take the place of). No fade of the picture. The session's own sound, silent
- *   until then (`sound.hold`), comes on there with no press in the session (`sound.on`, one call).
+ *   until then (`sound.hold`), comes on there with no press in the session (`sound.on`, one call). Last, in the same call, the cut is told (`cut`), to a scene that
+ *   begins on it: the first frame the player sees is the scene's first.
  * - **A lost lock** (Escape, a refused move, a tab switch) puts "Click to begin" on the card, or on the black after its title is cut. A click
  *   asks for the lock again, inside its gesture, for the card before the cut is due, or straight for the session's controls after it, and
  *   the cut waits for it.
@@ -58,6 +59,8 @@ export type HandOffDeps = {
   pointer: PointerHold;
   /** Told once, as it ends by any road. */
   ended?: () => void;
+  /** Told once, at the cut to the game and by no other road: the card gone, the session's sound on, its controls the player's. */
+  cut?: () => void;
   /** The card's music. */
   music?: CardMusic;
   /** The session's own sound: silent under the card, on at the cut. */
@@ -118,6 +121,7 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
     if (ended) return;
     finish();
     deps.sound?.on();
+    deps.cut?.();
   };
 
   /** The session's controls asked for the mouse: the cut if they took it, else the click is asked for. */

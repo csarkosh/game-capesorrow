@@ -6,6 +6,25 @@ import { creditsEntries } from "../src/game/credits.js";
 import { EMPTY_GAME, WALK_MODES } from "../src/game.js";
 import { COLD_LOOK, COLD_LOOKS } from "../src/game/coldOpen/coldGame.js";
 import { COLD_LOOK_NAMES, sayColdOpen } from "../src/game/coldOpen/coldOpenCommand.js";
+import type { ColdOpenHooks } from "../src/game/coldOpen/coldOpen.js";
+import { DRIVE_LOOK } from "../src/game/driveIn/driveInGame.js";
+import { driveInStart } from "../src/game/driveIn/driveWorld.js";
+import { HANDOVER_S } from "../src/game/driveIn/lines.js";
+import { townStart } from "../src/sim/town/start.js";
+import { worldWorkerName } from "../src/worldStart.js";
+import { seedFromToken } from "@csarkosh/engine/game/seed";
+import "../src/terrain.js";
+
+// The cold open's hooks on the page, as its session calls them; and whether the worlds have a run up the highway.
+const cold = vi.hoisted(() => ({ hooks: null as ColdOpenHooks | null, run: true }));
+vi.mock("../src/game/coldOpen/coldGame.js", async (original) => {
+  const real = await original<typeof import("../src/game/coldOpen/coldGame.js")>();
+  return { ...real, coldOpenGame: (...args: Parameters<typeof real.coldOpenGame>) => ((cold.hooks = args[0]), real.coldOpenGame(...args)) };
+});
+vi.mock("../src/sim/car/driveRun.js", async (original) => {
+  const real = await original<typeof import("../src/sim/car/driveRun.js")>();
+  return { ...real, driveRun: (seed: number, seconds: number) => (cold.run ? real.driveRun(seed, seconds) : null) };
+});
 
 /**
  * Port Ashford's page definition and its own of the page, as far as they can be held without a
@@ -171,6 +190,99 @@ describe("the session's game, as the shell reads it at each launch", () => {
     const side = sideWith(null, { "capesorrow.coldOpen.seen": "1" });
     side.played();
     expect(PORTASHTON_PAGE.game).toBe(EMPTY_GAME);
+  });
+});
+
+describe("the session after the cold open's card, as the shell launches it", () => {
+  const TOKEN = "wall-shade";
+  const seed = seedFromToken(TOKEN);
+  const workers: { name: string | undefined; type: string | undefined }[] = [];
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    cold.run = true;
+    workers.length = 0;
+  });
+
+  /** The page on a case's address with the cold open played to its end: `end` with its card, `endBare` with none. */
+  function ended(how: "end" | "endBare", search = "", pathname = `/game/${TOKEN}`) {
+    const doc = installStandInDom();
+    vi.stubGlobal("navigator", { connection: { effectiveType: "4g", saveData: false } });
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
+    vi.stubGlobal("Worker", class { constructor(_url: unknown, o?: WorkerOptions) { workers.push({ name: o?.name, type: o?.type }); } });
+    vi.stubGlobal("location", { href: `http://localhost:5174${pathname}${search}`, search, pathname });
+    const host = { telemetry: { event: () => undefined }, lobby: null as unknown, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
+    const side = createPortAshtonPage(host as never);
+    side.played();
+    expect(PORTASHTON_PAGE.game.look).toBe(COLD_LOOK);
+    cold.hooks!.catchBegun();
+    cold.hooks![how]();
+    /** What the shell does at a launch, in its order: the opening, the game, the world's worker, the game again. */
+    const launch = () => {
+      const opening = side.openingFor(undefined as never, false) as unknown as { end(): void } | null;
+      const first = PORTASHTON_PAGE.game;
+      PORTASHTON_PAGE.worldWorker();
+      const game = PORTASHTON_PAGE.game;
+      expect(game).toBe(first);
+      return { opening, game, worker: workers.at(-1)! };
+    };
+    return { doc, host, side, launch };
+  }
+
+  it("is the drive in, its world made round the run's start, and the launch after it the detective's", () => {
+    const p = ended("end");
+    const start = driveInStart(seed, HANDOVER_S)!;
+    const drive = p.launch();
+    expect(drive.game.look).toBe(DRIVE_LOOK);
+    expect(drive.game.startOf(seed)).toEqual(start);
+    expect(drive.worker).toEqual({ name: worldWorkerName(start), type: "module" });
+    expect(p.doc.body.querySelector("div.cold-card")).not.toBeNull();
+    const next = p.launch();
+    expect(next.game).toBe(EMPTY_GAME);
+    expect(next.worker).toEqual({ name: "", type: "module" });
+    expect(p.doc.body.querySelector("div.cold-card")).toBeNull();
+    next.opening?.end();
+  });
+
+  it("goes by the seed the address names, as the session does", () => {
+    const p = ended("end", "?cmd=seed%207");
+    const start = driveInStart(seedFromToken("7"), HANDOVER_S)!;
+    expect(p.launch().worker.name).toBe(worldWorkerName(start));
+    expect(start).not.toEqual(driveInStart(seed, HANDOVER_S));
+  });
+
+  it("is the detective's, every part of it, in a world with no run, with no card, in a party, and at an address that is no session's", () => {
+    const roads: [string, () => ReturnType<typeof ended>][] = [
+      ["no run", () => ((cold.run = false), ended("end"))],
+      ["no card", () => ended("endBare")],
+      ["a party", () => { const p = ended("end"); p.host.lobby = { state: { role: "host", members: [1] } }; return p; }],
+      ["no session's address", () => ended("end", "", "/")],
+    ];
+    for (const [road, go] of roads) {
+      const { opening, game, worker } = go().launch();
+      expect(game, road).toBe(EMPTY_GAME);
+      expect(game.startOf(seed), road).toEqual(townStart(seed));
+      expect(worker, road).toEqual({ name: "", type: "module" });
+      opening?.end();
+      cold.run = true;
+    }
+  });
+
+  it("is the detective's after Back, at the address loaded again and at the next Play", () => {
+    const p = ended("end");
+    expect(p.launch().game.look).toBe(DRIVE_LOOK);
+    p.side.showLanding(asHtml(p.doc.createElement("div")) as HTMLDivElement, { kind: "home" } as never, { play: () => undefined, toPanel: () => undefined } as never);
+    PORTASHTON_PAGE.worldWorker();
+    expect([PORTASHTON_PAGE.game, workers.at(-1)!.name]).toEqual([EMPTY_GAME, ""]);
+    // Forward again, to the game's address with no Play.
+    const forward = p.launch();
+    expect(forward.game).toBe(EMPTY_GAME);
+    forward.opening?.end();
+    // Loaded again: a page that has had no Play.
+    const again = createPortAshtonPage(p.host as never);
+    expect(PORTASHTON_PAGE.game).toBe(EMPTY_GAME);
+    again.turnedAway();
   });
 });
 

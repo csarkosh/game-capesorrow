@@ -9,7 +9,8 @@ import { afterNextPaint } from "@csarkosh/engine/game/paint";
 import { isMode, createModeKeeper } from "@csarkosh/engine/game/modeList";
 import { readMuted } from "@csarkosh/engine/game/muteButton";
 import type { LandingShell, PageGame, PageHost, PageSide } from "@csarkosh/engine/game/pageGame";
-import type { Route } from "@csarkosh/engine/game/router";
+import { parseRoute, type Route } from "@csarkosh/engine/game/router";
+import { worldInputs } from "@csarkosh/engine/game/worldInputs";
 import { pageStorage, parseTierOverride } from "@csarkosh/engine/game/tierChoice";
 import { createTitleLoop, titleLoopEnv, type TitleLoop } from "@csarkosh/engine/game/titleLoop";
 import { slowConnection } from "@csarkosh/engine/game/titleLoopModel";
@@ -21,11 +22,13 @@ import { createColdChrome } from "./game/coldOpen/coldChrome.js";
 import { createColdOpen, type ColdOpen } from "./game/coldOpen/coldOpen.js";
 import { createColdPageAudio } from "./game/coldOpen/coldPageAudio.js";
 import { makeColdScare } from "./game/coldOpen/coldScare.js";
+import { prefersReducedMotion } from "./game/coldOpen/coldCatch.js";
 import { COLD_LOOKS, coldOpenGame } from "./game/coldOpen/coldGame.js";
 import { answerColdOpen, coldSkipAsked } from "./game/coldOpen/coldOpenCommand.js";
 import { createHandOff } from "./game/coldOpen/handOff.js";
 import { createSeenFlag } from "./game/coldOpen/seenFlag.js";
 import { createTitleCard } from "./game/coldOpen/titleCard.js";
+import { driveInFor, driveInGame } from "./game/driveIn/driveInGame.js";
 import { filmTurn, turnTitle } from "./game/filmTurn.js";
 import { flashChoice } from "./game/flashing.js";
 import { renderLanding, type LandingHandle, type LandingPanel } from "./game/landing.js";
@@ -38,12 +41,30 @@ import { playSound } from "./game/playSound.js";
 import { createStatusLine, type WalkHud } from "./hud.js";
 import { PORTASHTON_IDENTITY } from "./identity.js";
 import { WALK_PROTOCOL } from "./net.js";
+import type { WorldStart } from "./worldStart.js";
 import { WORLD_WORKERS } from "./worldWorkers.js";
 import { createWalkWorld, type WalkState, type WalkWorld, type Walker } from "./sim.js";
 import { PORTASHTON_LOOK } from "./look.js";
 
 /** The cold open as the page holds it (`game/coldOpen/coldOpen.ts`): which game the shell's next launch is of. Made with the page's own side. */
 let coldOpen: ColdOpen<typeof EMPTY_GAME> | null = null;
+
+/** The drive in's game (`game/driveIn/driveInGame.ts`), whose session starts away from the town. Made with the page's own side. */
+let driveGame: typeof EMPTY_GAME | null = null;
+
+/** The seed of the world the page's address names, by the engine's own rule, or null where it is no session's. */
+function worldSeedHere(): number | null {
+  const route = parseRoute(location.pathname);
+  return route.kind === "game" ? worldInputs(route.token, location.search).seed : null;
+}
+
+/** Where the session being launched starts, for the world's worker (`worldStart.ts`): null for every one that starts in the town. */
+function startAway(): WorldStart | null {
+  const game = PORTASHTON_PAGE.game;
+  if (game !== driveGame) return null;
+  const seed = worldSeedHere();
+  return seed === null ? null : game.startOf(seed);
+}
 
 /** The game's address rendered again, as the router renders a route (the shell listens for `popstate`): the session goes and the next is launched. */
 function renderAgain(): void {
@@ -79,12 +100,27 @@ export function createPortAshtonPage(h: PageHost): PageSide {
   // The cold open's audio that outlives its session: the title card's music, and a recording's stream (`coldPageAudio.ts`). It reads the
   // page's mute where the shell keeps it, while the music plays.
   const coldAudio = createColdPageAudio({ muted: () => readMuted(pageStorage()) });
+  // The session after the cold open's card: the same town, from the highway, with a scene that begins on the card's cut. Each session's scene gives
+  // its own `begin` as it is made, and the latest is the one the cut is for: one whose session has gone does nothing.
+  let beginDrive: () => void = () => undefined;
+  const drive = driveInGame({
+    onCut: (begin) => {
+      beginDrive = begin;
+    },
+    reducedMotion: prefersReducedMotion,
+    party: () => h.lobby !== null,
+  });
+  driveGame = drive;
   // The cold open: on a device's first Play, alone, the session is the cold open's; its end hands the page to the detective's.
   const cold = createColdOpen({
     flag: createSeenFlag(pageStorage()),
     // The scare is made, and its clip fetched, only as a cold open's session starts: the same under every look.
     cold: (hooks, look) => coldOpenGame(hooks, coldAudio, look === undefined ? undefined : COLD_LOOKS[look], makeColdScare),
     detective: EMPTY_GAME,
+    // Read at that launch, when the address names the world: the one place a world with no road for the scene gets the detective's game, whole.
+    get driveIn() {
+      return driveInFor(worldSeedHere(), drive, EMPTY_GAME);
+    },
     party: () => h.lobby !== null,
     // The title page's address as Play is pressed, under the debug words' rule (a development build, or `debug` in the script).
     skip: () => coldSkipAsked(location.search, import.meta.env.DEV),
@@ -97,6 +133,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
         // The card's music: on its first frame, scaled to silence from its cut on its own clock, and gone with it by every way out.
         music: { play: () => coldAudio.playCard(), stop: () => coldAudio.stopCard() },
         sound: playSound,
+        cut: () => beginDrive(),
       }),
     bare: () => playSound.onAtFirstFrame(),
     restart: renderAgain,
@@ -317,7 +354,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
 }
 
 export const PORTASHTON_PAGE: PageGame<WalkWorld, WalkState, Walker, WalkRenderer, AmbientAudio & GameSoundApi, WalkHud, WalkHost, WalkClient> = {
-  /** Read by the shell at each launch: the cold open's game at a device's first Play, else the detective's (`game/coldOpen/coldOpen.ts`). */
+  /** Read by the shell at each launch: the cold open's game at a device's first Play, the drive in's at the launch under its card, else the detective's (`game/coldOpen/coldOpen.ts`). */
   get game() {
     return coldOpen?.game() ?? EMPTY_GAME;
   },
@@ -329,6 +366,8 @@ export const PORTASHTON_PAGE: PageGame<WalkWorld, WalkState, Walker, WalkRendere
   statusLine: createStatusLine,
   /** The world workers (`worldWorkers.ts`): shared with the title film, which has no page. */
   ...WORLD_WORKERS,
+  /** Told where the session starts, where that is not the town. */
+  worldWorker: () => WORLD_WORKERS.worldWorker(startAway()),
   /** No scene is staged yet: a scene's address draws nothing. */
   scene: () => ({ dispose: () => undefined }),
   /** What the tier check draws as it measures the renderer: the yard with nobody in it. */
