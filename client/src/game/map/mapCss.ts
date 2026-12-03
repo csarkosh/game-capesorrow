@@ -9,6 +9,9 @@
 import { PARTY_CSS } from "./partyLook.js";
 import { PHONE_CSS } from "./phoneScreen.js";
 
+/** The veil over the watch's and the phone's lit screens: its colour, and how much of it there is by day and by night. */
+export const VEIL = "24, 27, 32", VEIL_DAY = 0.26, VEIL_NIGHT = 0.12;
+
 export const CSS = `
 .capemap {
   --btn-sheen: linear-gradient(rgba(226, 236, 236, 0.16), rgba(198, 222, 222, 0));
@@ -30,6 +33,10 @@ export const CSS = `
 .capemap.corner canvas.active { opacity: 0.9; }
 /* The watch's screen: a round lit face, laid on the 3D watch by a matrix each frame; no border or shadow of its own (the watch is its frame), no easing. */
 .capemap.watch, .capemap.watch.active { border: none; box-shadow: none; border-radius: 0; transition: none; transform-origin: 0 0; clip-path: circle(50%); will-change: transform; }
+/* The watch's screen and the phone's are softer than the page's white: one dark veil over the whole lit screen, so that nothing on it changes its place among the rest. Less by night, when the map is dark already. */
+.capemap.watch::after, .capephone .pscreen::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: rgba(${VEIL}, ${VEIL_DAY}); }
+.capephone .pscreen::after { z-index: 4; }
+.capemap.watch.night::after, .capephone.night .pscreen::after { background: rgba(${VEIL}, ${VEIL_NIGHT}); }
 .capemap.tappable { pointer-events: auto; cursor: pointer; }
 .capemap-open .pausemenu.open { box-sizing: border-box; padding-right: calc(100% - var(--cape-phone-left, 40%)); }
 @media (max-width: 719px) {

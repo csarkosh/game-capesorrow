@@ -67,6 +67,12 @@ export const TURN_RADIUS = 1.4;
 export const PATH_STEP = 0.2;
 /** How far straight out of a door a walker's way runs before it bends, metres: the leaf's reach past its post. */
 const DOOR_STRAIGHT = 0.9;
+/** The most points of a path (`PATH_STEP` apart) that may be a door's lead: from inside the building until the walker is on the walk and clear of the wall. */
+const LEAD_POINTS = 45;
+/** How many paths may fail at a door that none has come through before it is taken for one that none can (a forecourt deeper than a lead may be, a thing standing in front of it). */
+const DOOR_TRIES = 24;
+/** How near a door something in the way is the door's own (metres). */
+const AT_DOOR = 2;
 /** How far either side of a corner's middle a trip's crossing may be put, metres, and the draw that decides which side is tried first (a stream of its own). */
 const CORNER_REACH = 1.2;
 const CORNER_STREAM = 77;
@@ -311,7 +317,17 @@ function rampOf(plan: TownPlan, obst: Obstacles, corner: Junction["corners"][num
   return null;
 }
 
+/** The net of a plan, made once. */
 export function walkNet(plan: TownPlan): Net {
+  const job = netJob(plan);
+  for (;;) {
+    const step = job.next();
+    if (step.done === true) return step.value;
+  }
+}
+
+/** The net, made a junction at a time (`walkerJob` gives the frame back between them). */
+function* netJob(plan: TownPlan): Generator<void, Net> {
   const known = nets.get(plan);
   if (known !== undefined) return known;
   const ground = groundOf(plan);
@@ -321,6 +337,7 @@ export function walkNet(plan: TownPlan): Net {
   const nodes: Node[] = [];
   const nodeAt = new Map<string, number>();
   for (const j of plan.junctions) {
+    yield;
     for (const [ci, c] of j.corners.entries()) {
       const r = rampOf(plan, obst, c);
       if (r === null) continue;
@@ -408,6 +425,7 @@ export function walkNet(plan: TownPlan): Net {
     return made;
   };
   for (const j of plan.junctions) {
+    yield;
     const n = j.legs.length;
     for (const [li, leg] of j.legs.entries()) {
       if (leg.engine || leg.closed || leg.kind === "highway" || leg.kind === "road") continue;
@@ -561,11 +579,10 @@ function feasOf(net: Net, e: Edge): Uint8Array {
 /**
  * The sideways offsets along a run of stations of an edge, as indices (`JC` the middle; more is to the right of travel), the cheapest way from one
  * end to the other: each step moves by at most one offset step, the lane is the aim, and moving costs. `from` and `to` are the first and last
- * station; a `fixed` end must be at the middle (a node's). `extra` says a point is taken (a stander, at the time the walker is there). Null where there is no way.
+ * station; a `fixed` end must be at the middle (a node's). `stood` gives who stands about a station's middle when the walker is there, whose points are taken. Null where there is no way.
  */
 function lateral(
-  net: Net, e: Edge, from: number, to: number, aim: (k: number) => number, fixedStart: boolean, fixedEnd: boolean, extra: ((x: number, z: number, s: number) => boolean) | null, sBase: number,
-  crowded: ((x: number, z: number) => boolean) | null = null,
+  net: Net, e: Edge, from: number, to: number, aim: (k: number) => number, fixedStart: boolean, fixedEnd: boolean, stood: ((x: number, z: number, s: number) => readonly OutdoorPerson[]) | null, sBase: number,
 ): Int16Array | null {
   WALK_WORK.lines++;
   const feas = feasOf(net, e);
@@ -575,23 +592,24 @@ function lateral(
   const INF = 1e9;
   let cost = new Float32Array(NJ).fill(INF);
   const back = new Int8Array(m * NJ);
-  // Whether anyone stands near a station at all (known once for each): where no one does, `extra` is not asked of its cells.
-  const crowd = new Uint8Array(m);
+  // Who stands about the station being looked at (asked once for each, when one of its offsets is first wanted): where no one does, every offset is free of them.
+  let asked = -1;
+  let about: readonly OutdoorPerson[] = NO_STANDERS;
   const free = (idx: number, j: number): boolean => {
     const k = from + dir * idx;
     const jab = reversed ? 2 * JC - j : j;
     if (feas[k * NJ + jab] === 0) return false;
-    if (extra === null) return true;
-    if (crowded !== null) {
-      if (crowd[idx] === 0) {
-        const c = pointOn(e, stationAt(e, k), 0);
-        crowd[idx] = crowded(c.x, c.z) ? 1 : 2;
-      }
-      if (crowd[idx] === 2) return true;
-    }
+    if (stood === null) return true;
     const s = stationAt(e, k);
+    if (asked !== idx) {
+      asked = idx;
+      const c = pointOn(e, s, 0);
+      about = stood(c.x, c.z, sBase + Math.abs(s - stationAt(e, from)));
+    }
+    if (about.length === 0) return true;
     const p = pointOn(e, s, (jab - JC) * OFF_STEP);
-    return !extra(p.x, p.z, sBase + Math.abs(s - stationAt(e, from)));
+    for (const q of about) if (inWay(q, p.x, p.z)) return false;
+    return true;
   };
   for (let j = 0; j < NJ; j++) {
     if (fixedStart && j !== JC) continue;
@@ -719,6 +737,21 @@ export function pathSpeed(w: Walker, along: number): number {
   const d = (a: number): number => Math.hypot((w.pts[a * 2 + 2] as number) - (w.pts[a * 2] as number), (w.pts[a * 2 + 3] as number) - (w.pts[a * 2 + 1] as number));
   return Math.max(0.3, (d(i) + d(j)) / (2 * PATH_STEP));
 }
+
+/** A walker's place alone, written into `o` (nothing is made): what `pathPoint` gives as x and z. */
+type Spot = { x: number; z: number };
+function placeAt(w: Walker, along: number, o: Spot): Spot {
+  const f = Math.min(Math.max(along, 0), w.length) / PATH_STEP;
+  const i = Math.min(Math.floor(f), w.cum.length - 2);
+  const u = Math.min(f - i, 1);
+  const x0 = w.pts[i * 2] as number;
+  const z0 = w.pts[i * 2 + 1] as number;
+  o.x = x0 + ((w.pts[i * 2 + 2] as number) - x0) * u;
+  o.z = z0 + ((w.pts[i * 2 + 3] as number) - z0) * u;
+  return o;
+}
+const SPOT_A: Spot = { x: 0, z: 0 };
+const SPOT_B: Spot = { x: 0, z: 0 };
 
 /** The place of a walker at `along` metres of their path: x, z (the plan's frame) and the way they face (a yaw, 0 toward +z, growing toward +x). */
 export function pathPoint(w: Walker, along: number): { x: number; z: number; yaw: number } {
@@ -1020,38 +1053,51 @@ function piecesOf(net: Net, from: Place, reach: Reach, to: Place, exit: number):
   return { pieces, crossings };
 }
 
-type Standers = { readonly hit: (x: number, z: number, t: number) => boolean; readonly any: (x: number, z: number, r: number) => boolean };
+type Standers = {
+  /** Whether a stander within `STANDER_CLEAR` of the point is there at hour `t`. */
+  readonly hit: (x: number, z: number, t: number) => boolean;
+  /** Who stands at hour `t` within `STATION_NEAR` of the point, along each axis: all who can be within `STANDER_CLEAR` of any offset of the station there. */
+  readonly at: (x: number, z: number, t: number) => readonly OutdoorPerson[];
+};
+/** How far from a station's middle a stander can be who is in the way of any of its offsets, metres: the offsets' reach (1.95) and `STANDER_CLEAR`, with a hand to spare. */
+const STATION_NEAR = 2.7;
+const NO_STANDERS: readonly OutdoorPerson[] = [];
+
+/** Whether a stander is within `STANDER_CLEAR` of the point. */
+const inWay = (p: OutdoorPerson, x: number, z: number): boolean =>
+  Math.abs(p.px - x) < STANDER_CLEAR && Math.abs(p.pz - z) < STANDER_CLEAR && Math.hypot(p.px - x, p.pz - z) < STANDER_CLEAR;
 
 function standersOf(people: readonly OutdoorPerson[]): Standers {
-  const cells = new Map<number, OutdoorPerson[]>();
-  for (const p of people) {
-    const key = cellOf(p.px, p.pz);
-    const list = cells.get(key);
-    if (list === undefined) cells.set(key, [p]);
-    else list.push(p);
-  }
-  // Whether a stander within `STANDER_CLEAR` of the point is there at hour `t`: the cell of the point and its neighbours are looked at.
-  return {
-    // Whether anyone stands (at any hour) within `r` of the point: a station with no one near it has no one to keep from.
-    any(x, z, r) {
-      const cx = Math.floor(x / CELL);
-      const cz = Math.floor(z / CELL);
-      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-        const list = cells.get((cx + dx + 4096) * 8192 + (cz + dz + 4096));
-        if (list === undefined) continue;
-        for (const p of list) if (Math.abs(p.px - x) < r && Math.abs(p.pz - z) < r) return true;
+  // Each stander is filed under every cell they reach into, so that a point asks its own cell alone.
+  const filed = (reach: number): Map<number, OutdoorPerson[]> => {
+    const cells = new Map<number, OutdoorPerson[]>();
+    for (const p of people) {
+      for (let cx = Math.floor((p.px - reach) / CELL); cx <= Math.floor((p.px + reach) / CELL); cx++) {
+        for (let cz = Math.floor((p.pz - reach) / CELL); cz <= Math.floor((p.pz + reach) / CELL); cz++) {
+          const key = (cx + 4096) * 8192 + (cz + 4096);
+          const list = cells.get(key);
+          if (list === undefined) cells.set(key, [p]);
+          else list.push(p);
+        }
       }
+    }
+    return cells;
+  };
+  const close = filed(STANDER_CLEAR);
+  const about = filed(STATION_NEAR);
+  return {
+    hit(x, z, t) {
+      const list = close.get(cellOf(x, z));
+      if (list === undefined) return false;
+      for (const p of list) if (inWay(p, x, z) && stayHolds(p, t)) return true;
       return false;
     },
-    hit(x, z, t) {
-      const cx = Math.floor(x / CELL);
-      const cz = Math.floor(z / CELL);
-      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-        const list = cells.get((cx + dx + 4096) * 8192 + (cz + dz + 4096));
-        if (list === undefined) continue;
-        for (const p of list) if (Math.abs(p.px - x) < STANDER_CLEAR && Math.abs(p.pz - z) < STANDER_CLEAR && Math.hypot(p.px - x, p.pz - z) < STANDER_CLEAR && stayHolds(p, t)) return true;
-      }
-      return false;
+    at(x, z, t) {
+      const list = about.get(cellOf(x, z));
+      if (list === undefined) return NO_STANDERS;
+      let out: OutdoorPerson[] | null = null;
+      for (const p of list) if (Math.abs(p.px - x) < STATION_NEAR && Math.abs(p.pz - z) < STATION_NEAR && stayHolds(p, t)) (out ??= []).push(p);
+      return out ?? NO_STANDERS;
     },
   };
 }
@@ -1076,15 +1122,15 @@ export function walkersFor(plan: TownPlan, anchor: { readonly x: number; readonl
 export const walkCapacity = (units: number): number => Math.max(1, walkCeilingAt(12, units));
 
 /**
- * The walkers of a plan, made as a job that yields between trips: a renderer that does not want the half second or so the whole takes on one frame runs it
- * a few milliseconds at a time (`walkersFor` runs it to the end). The same plan gives the same walkers either way.
+ * The walkers of a plan, made as a job whose every step makes one path at most, so that a renderer can spread it over frames (`planWalks`, `townParts.ts`;
+ * `walkersFor` runs it to the end). The same plan gives the same walkers either way.
  */
 export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonly z: number }): Generator<void, readonly Walker[]> {
   WALK_WORK.builds = 0;
   WALK_WORK.lines = 0;
   WALK_WORK.points = 0;
   WALK_WORK.steps = 0;
-  const net = walkNet(plan);
+  const net = yield* netJob(plan);
   yield;
   // Each edge's walkability is made once, wanted by every trip: made here an edge at a time.
   for (const e of net.edges) {
@@ -1120,6 +1166,9 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
   const load = new Int16Array(24 * 20);
   const leaves = new Map<number, number[]>();
   const hasDests = new Map<number, boolean>();
+  // The doors: how many paths failed at each, and those a path has come through.
+  const doorFails = new Map<number, number>();
+  const proven = new Set<number>();
   // What stands at a point, made once for the point (`staticsAt`).
   const statics = new Map<number, number>();
   const origUse = new Map<number, number>();
@@ -1232,10 +1281,13 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
       // The cheap gates before the path is made: the origin free then, and room in the town's count, at the speed it will most likely have.
       const t1e = t0 + chosen.len / (Math.min(speed0, speedTop) * HOUR_S);
       if (!endFree(origOut.get(from.id), t0, t1e, relaxed, "from") || !loadFits(t0, t1e, 1)) continue;
+      // A door no path has ever come through, in `DOOR_TRIES` that failed there, has no trip: no path is made to find it out again. It is still drawn as an end, so
+      // that the other draws are what they were; and as it is never used its weight stays the highest, so it is drawn more and more.
+      if (shut(from) || shut(chosen.p)) continue;
       // The trip, at its walker's speed; where that is within `SPEED_GAP` of another walker's who is near them at the same time, at a speed that is not.
       let speed = Math.min(speed0, speedTop);
       for (let tries = 0; tries < 4; tries++) {
-        const made = fit(reason, from, chosen.p, chosen.way.exit, reach, t0, speed, key, attempt, no);
+        const made = yield* fit(reason, from, chosen.p, chosen.way.exit, reach, t0, speed, key, attempt, no);
         if (made === null) break;
         const length = (made[0] as Walker).length;
         const t1 = t0 + length / (speed * HOUR_S);
@@ -1285,6 +1337,16 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
     }
     hasDests.set(key, any);
     return any;
+  }
+
+  /** A path that failed where it goes through a place's door (its lead, or something standing there). */
+  function failedAt(p: Place): void {
+    if (!proven.has(p.id)) doorFails.set(p.id, (doorFails.get(p.id) ?? 0) + 1);
+  }
+
+  /** Whether a place's door has failed `DOOR_TRIES` paths and never let one through: no more are made to it. */
+  function shut(p: Place): boolean {
+    return (doorFails.get(p.id) ?? 0) >= DOOR_TRIES && !proven.has(p.id);
   }
 
   /** Whether a place can be walked from at all (its door's edge is usable). */
@@ -1364,9 +1426,11 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
       const hi = Math.min(ha, shift + hb);
       for (let u = lo; u <= hi; u += 2 / HOUR_S) {
         WALK_WORK.steps++;
-        const pa = pathPoint(a, u * HOUR_S * a.speed);
-        const pb = pathPoint(b, (u - shift) * HOUR_S * b.speed);
-        if (Math.hypot(pa.x - pb.x, pa.z - pb.z) < SPEED_NEAR) return true;
+        const pa = placeAt(a, u * HOUR_S * a.speed, SPOT_A);
+        const pb = placeAt(b, (u - shift) * HOUR_S * b.speed, SPOT_B);
+        const d = Math.hypot(pa.x - pb.x, pa.z - pb.z);
+        if (d < SPEED_NEAR) return true;
+        for (let skip = apartFor(a, b, d - SPEED_NEAR, 2); skip > 0 && u <= hi; skip--) u += 2 / HOUR_S;
       }
     }
     return false;
@@ -1388,9 +1452,16 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
       const hi = Math.min(ha, shift + hb);
       for (let u = lo; u <= hi; u += 1 / HOUR_S) {
         WALK_WORK.steps++;
+        const pa = placeAt(a, u * HOUR_S * a.speed, SPOT_A);
+        const pb = placeAt(b, (u - shift) * HOUR_S * b.speed, SPOT_B);
+        const d = Math.hypot(pa.x - pb.x, pa.z - pb.z);
+        if (d > 8) {
+          for (let skip = apartFor(a, b, d - 8, 1); skip > 0 && u <= hi; skip--) u += 1 / HOUR_S;
+          continue;
+        }
         const p = pathPoint(a, u * HOUR_S * a.speed);
         const q = pathPoint(b, (u - shift) * HOUR_S * b.speed);
-        if (Math.hypot(p.x - q.x, p.z - q.z) > 8 || Math.cos(p.yaw - q.yaw) < 0.95) continue;
+        if (Math.cos(p.yaw - q.yaw) < 0.95) continue;
         sum += Math.abs((q.x - p.x) * Math.cos(p.yaw) - (q.z - p.z) * Math.sin(p.yaw));
         n++;
       }
@@ -1430,15 +1501,25 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
   }
 
   /** The trip with a line of its own, and kept clear of the walkers already made: a faster one that catches a slower takes a line round it, or the trip is given up. */
-  function fit(reason: WalkReason, from: Place, to: Place, exit: number, reach: Reach, t0: number, speed: number, key: number, attempt: number, no: number): Walker[] | null {
+  function* fit(reason: WalkReason, from: Place, to: Place, exit: number, reach: Reach, t0: number, speed: number, key: number, attempt: number, no: number): Generator<void, Walker[] | null> {
     const style = styleOf(key, attempt);
     // What the line-finding made for this trip: the variants differ only in what is not about the line along a sidewalk.
     const memo = new Map<string, Int16Array | null>();
+    const route = piecesOf(net, from, reach, to, exit);
+    if (route === null) return null;
+    // The first three ways differ only in how a roadway is crossed: where the route crosses none they are one way, and it is tried once.
+    const crosses = route.pieces.some((p) => (net.edges[p.e] as Edge).kind === "cross");
     // (Three ways that fail to make a path at all are enough: what stood in the way stands in the way of the rest.)
     let none = 0;
     for (const [tryNo, [move, bow, shift]] of ([[0, style.bow, style.shift], [0, style.bow, style.shift / 2], [0, 0, 0], [0.9, 0, 0], [-0.9, 0, 0], [1.5, 0, 0], [-1.5, 0, 0]] as const).entries()) {
       if (none >= 3) break;
-      const made = build(reason, from, to, exit, reach, t0, speed, key, attempt, no, { ...style, bow, shift, tryNo, aim: Math.max(-1.3, Math.min(1.3, style.aim + move)) }, memo);
+      if (!crosses && (tryNo === 1 || tryNo === 2)) {
+        if (none > 0) none++;
+        continue;
+      }
+      // (A path is the longest thing the job makes at once: it gives the frame back before each, so no step of it makes two.)
+      yield;
+      const made = build(reason, from, to, route, t0, speed, key, attempt, no, { ...style, bow, shift, tryNo, aim: Math.max(-1.3, Math.min(1.3, style.aim + move)) }, memo);
       if (made === null) {
         none++;
         continue;
@@ -1452,11 +1533,9 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
   }
 
   /** Makes the trip's path and checks it; its walkers, or null. */
-  function build(reason: WalkReason, from: Place, to: Place, exit: number, reach: Reach, t0: number, speed: number, key: number, attempt: number, no: number, style: Style, memo: Map<string, Int16Array | null>): Walker[] | null {
+  function build(reason: WalkReason, from: Place, to: Place, route: { readonly pieces: readonly Piece[] }, t0: number, speed: number, key: number, attempt: number, no: number, style: Style, memo: Map<string, Int16Array | null>): Walker[] | null {
     WALK_WORK.builds++;
     picking = [];
-    const route = piecesOf(net, from, reach, to, exit);
-    if (route === null) return null;
     const pair = roll(key, attempt, 5, 72) < PAIR_CHANCE[reason.id];
     const tryPath = (aimM: number, wide = false): { pts: Float32Array; cum: Float32Array; length: number } | null => {
       // The way out of a door is straight for the leaf's reach (0.9 m, past the post a leaf swings from) before it bends: nobody turns round the hinge.
@@ -1482,7 +1561,7 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
           s += e.len;
           continue;
         }
-        const extra = (x: number, z: number, along: number): boolean => standerIn(x, z, t0 + along / (speed * HOUR_S));
+        const stood = (x: number, z: number, along: number): readonly OutdoorPerson[] => standers.at(x, z, t0 + along / (speed * HOUR_S));
         const base = s;
         const s0 = stationAt(e, piece.from);
         // Their line: the aim across the walk, and a slow wander about it, from their own place along the way.
@@ -1503,7 +1582,7 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
         const memoKey = `${piece.e}:${piece.from}:${piece.to}:${aimM.toFixed(3)}:${s.toFixed(2)}:${cs.toFixed(2)}:${ce.toFixed(2)}`;
         let offs = memo.get(memoKey);
         if (offs === undefined) {
-          offs = lateral(net, e, piece.from, piece.to, aimAt, false, false, extra, s, (x, z) => standers.any(x, z, 2.7));
+          offs = lateral(net, e, piece.from, piece.to, aimAt, false, false, stood, s);
           memo.set(memoKey, offs);
         }
         if (offs === null) return null;
@@ -1578,21 +1657,21 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
         const abreast = stepsOk(twin, true) && turnsOk(twin);
         // (Once one line is known to be good, the other side is tried only if the two could be abreast there.)
         if (!abreast && single !== null) continue;
-        if (!pathValid(mate, t0, speed)) continue;
+        if (!pathValid(mate, from, to, t0, speed)) continue;
         if (single === null) single = mate;
-        if (abreast && pathValid(twin, t0, speed)) return [mk(mate, 10, 1), mk(twin, 20, 0)];
+        if (abreast && pathValid(twin, from, to, t0, speed)) return [mk(mate, 10, 1), mk(twin, 20, 0)];
       }
       // No room to walk abreast (a narrow walk, a pole, people standing): they go one behind the other, a pace and a bit apart, on the one line.
       if (single !== null) {
         const behind = t0 + (TANDEM[0] + q(5) * (TANDEM[1] - TANDEM[0])) / (speed * HOUR_S);
-        if (pathValid(single, behind, speed)) return [mk(single, 10, 1), { ...mk(single, 20, 0), t0: wrapHour(behind) }];
+        if (pathValid(single, from, to, behind, speed)) return [mk(single, 10, 1), { ...mk(single, 20, 0), t0: wrapHour(behind) }];
         // Nor behind one another: one goes, on the line that is known to be good.
         return [mk(single, 10, -1)];
       }
     }
     const lead = tryPath(style.aim);
     if (lead === null) return null;
-    if (!pathValid(lead, t0, speed)) return null;
+    if (!pathValid(lead, from, to, t0, speed)) return null;
     return [mk(lead, 10, -1)];
   }
 
@@ -1621,7 +1700,7 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
   }
 
   /** Whether the path stays out of everything it must at every point: its first and last metres are the door's, the rest is walkable, clear and apart from standers. */
-  function pathValid(path: { pts: Float32Array; cum: Float32Array; length: number }, t0: number, speed: number): boolean {
+  function pathValid(path: { pts: Float32Array; cum: Float32Array; length: number }, from: Place, to: Place, t0: number, speed: number): boolean {
     const n = path.cum.length;
     WALK_WORK.points += n;
     // A door's lead: from inside the building out across its forecourt (and back in): until the walker is on the walk and clear of the wall.
@@ -1630,17 +1709,26 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
     while (head < n && !onWalk(head)) head++;
     let tail = n - 1;
     while (tail > 0 && !onWalk(tail)) tail--;
-    if (head > 45 || n - 1 - tail > 45 || head >= tail) return false;
+    if (head > LEAD_POINTS) failedAt(from);
+    if (n - 1 - tail > LEAD_POINTS) failedAt(to);
+    if (head > LEAD_POINTS || n - 1 - tail > LEAD_POINTS || head >= tail) return false;
+    const blockedHere = (x: number, z: number): false => {
+      if (Math.hypot(x - from.x, z - from.z) < AT_DOOR) failedAt(from);
+      else if (Math.hypot(x - to.x, z - to.z) < AT_DOOR) failedAt(to);
+      return false;
+    };
     for (let i = 0; i < n; i++) {
       const x = path.pts[i * 2] as number;
       const z = path.pts[i * 2 + 1] as number;
       const inDoor = i < head || i > tail;
       const bits = staticsAt(x, z);
-      if ((bits & (inDoor ? 1 : 2)) !== 0) return false;
+      if ((bits & (inDoor ? 1 : 2)) !== 0) return blockedHere(x, z);
       // The roadway and the walk are looked at every third point (0.6 m), the people who stand every other (0.4 m): nothing there is smaller.
-      if (i % 3 === 0 && (bits & (inDoor ? 8 : 4)) !== 0) return false;
+      if (i % 3 === 0 && (bits & (inDoor ? 8 : 4)) !== 0) return blockedHere(x, z);
       if (i % 2 === 0 && standerIn(x, z, t0 + (path.cum[i] as number) / (speed * HOUR_S))) return false;
     }
+    proven.add(from.id);
+    proven.add(to.id);
     return true;
   }
 }
@@ -1701,6 +1789,27 @@ function farApart(a: Walker, b: Walker, d: number): boolean {
   return p[0] - q[2] >= d || q[0] - p[2] >= d || p[1] - q[3] >= d || q[1] - p[3] >= d;
 }
 
+/** The longest step between two points of a walker's path, over `PATH_STEP`: how much faster than their speed they can cover the ground. Made once. */
+const STRIDES = new WeakMap<Walker, number>();
+function strideOf(w: Walker): number {
+  let most = STRIDES.get(w);
+  if (most === undefined) {
+    most = 0;
+    for (let i = 2; i < w.pts.length; i += 2) most = Math.max(most, Math.hypot((w.pts[i] as number) - (w.pts[i - 2] as number), (w.pts[i + 1] as number) - (w.pts[i - 1] as number)));
+    most /= PATH_STEP;
+    STRIDES.set(w, most);
+  }
+  return most;
+}
+/**
+ * How many of the coming moments, `every` seconds apart, need not be looked at for two walkers with `spare` metres more between them than the distance asked
+ * about: neither covers the ground faster than their speed times their longest stride, so before then they cannot have closed it. (The moments looked at are
+ * the same ones as with no skipping, and so are the answers.)
+ */
+function apartFor(a: Walker, b: Walker, spare: number, every: number): number {
+  return Math.floor((spare - 0.001) / (every * (a.speed * strideOf(a) + b.speed * strideOf(b))));
+}
+
 /** Whether two walkers come nearer than `WALKER_CLEAR` at any instant (looked at every tenth of a second). */
 export function collide(a: Walker, b: Walker): boolean {
   if (farApart(a, b, WALKER_CLEAR)) return false;
@@ -1715,9 +1824,11 @@ export function collide(a: Walker, b: Walker): boolean {
     const step = 0.1 / HOUR_S;
     for (let u = lo; u <= hi; u += step) {
       WALK_WORK.steps++;
-      const pa = pathPoint(a, u * HOUR_S * a.speed);
-      const pb = pathPoint(b, (u - shift) * HOUR_S * b.speed);
-      if (Math.hypot(pa.x - pb.x, pa.z - pb.z) < WALKER_CLEAR) return true;
+      const pa = placeAt(a, u * HOUR_S * a.speed, SPOT_A);
+      const pb = placeAt(b, (u - shift) * HOUR_S * b.speed, SPOT_B);
+      const d = Math.hypot(pa.x - pb.x, pa.z - pb.z);
+      if (d < WALKER_CLEAR) return true;
+      for (let skip = apartFor(a, b, d - WALKER_CLEAR, 0.1); skip > 0 && u <= hi; skip--) u += step;
     }
   }
   return false;
