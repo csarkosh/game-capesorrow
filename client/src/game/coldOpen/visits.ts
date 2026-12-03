@@ -18,11 +18,14 @@
  * - **`skipped`**: a visit 1 to 6 with no place `SKIP_AFTER` (6 s) past its time is not played; the next keeps its own time.
  * - **The last** is never skipped. `lastOpen`: 6 m (within the tolerance) on open ground, on ground within `STEP` of the player's, in
  *   sight, the bearing nearest the facing first; `lastNearest`: the same at the nearest distance to 6 m, `LAST_LEAST` (3 m) or more;
- *   `lastWalkable`: 6 m on the nearest walkable open ground at any bearing, in sight or not (and at the very last, 6 m ahead). Under the calm
- *   choice the first two want its head in the frame, and only where none has it are they tried out of the frame, the view then turned to
- *   it over `CALM_LAST_TURN` (2 s).
- * - **One attempt** tests at most `SIGHTS` (512) lines of sight and `PLACES` places, in a fixed order; while the player stands as they did,
- *   the next attempt goes on from where the last stopped. Visits 1 to 6 are tried every `RETRY`, the last every frame.
+ *   `lastWalkable`: 6 m on the nearest walkable open ground at any bearing, in sight or not (and at the very last, 6 m ahead), in the first
+ *   frame from `searchFor` (2 s) into its search that finds nothing, or once the others are weighed to their end. Under the calm choice the
+ *   first two want its head in the frame, and only where none has it are they tried out of the frame, the view then turned to it over
+ *   `CALM_LAST_TURN` (2 s) and the last held `CALM_HELD` (1 s) past the turn's end before the catch; else it is held its own `seen`.
+ * - **One attempt** tests at most `SIGHTS` (512) lines of sight and weighs at most `PLACES` (1,024) places, in a fixed order. For visits 1 to
+ *   6, tried every `RETRY`, the next attempt goes on from where the last stopped while the player stands as they did. The last is tried
+ *   every frame; its candidates are built and sorted once (laid about the player as they stand each frame), and its search goes on from
+ *   where it stopped however the player moves.
  *
  * **The stage** is the director's (`Stage`, read by the renderer's part): the creature facing the eye; `fade` 1 while it is shown, falling
  * to 0 over `FADE_OUT` as a `fade` visit leaves, and gone at once at a `cut`; its glow placed as the director places it (`placeGlow`),
@@ -74,6 +77,10 @@ const RETRY = 0.25;
 const SIGHTS = 512;
 const SIGHT_LINES = 3;
 const PLACES = 1024;
+/** The most places the last's walkable fallback weighs: the ring's bearings, twice. Kept out of the last's own attempt, so a frame weighs no more than `PLACES`. */
+const WALKABLE_PLACES = 2 * (360 / 5);
+/** Under the calm choice, how long a last placed out of the frame is held once its turn has ended, seconds of play. */
+export const CALM_HELD = 1;
 /** A visit 1 to 6 not placed this long past its time is skipped, seconds of play. */
 const SKIP_AFTER = 6;
 /** The last where 6 m has no place in sight: the nearest distance to 6 m from this out, these apart, metres. */
@@ -196,6 +203,11 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
   const record: VisitRecord[] = [];
   /** Where the search for the visit due has got to: the attempt's terms it was made under, and the next candidate to test. */
   let cursor: { n: number; step: VisitHow; px: number; pz: number; yaw: number; before: number; index: number } | null = null;
+  /** The last's candidates, built once as its search begins; and when the search for the visit due began, seconds of play. */
+  let lastList: Candidate[] | null = null;
+  let searchFrom = 0;
+  /** How long the visit on the stage is held, seconds of play: the last's `seen`, or under the calm choice, out of the frame, its turn and `CALM_HELD`. */
+  let holdFor = 0;
 
   /** Its head as it stands at (`x`, `y`, `z`) facing the eye: where the view is turned to, and the point its sight is tested at. */
   const headOf = (e: Point, x: number, y: number, z: number): Point => {
@@ -237,7 +249,7 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
 
   /**
    * The places one step of the search weighs, in the order they are tested (`key`, then their making): a spot (`spot` its index) or a place
-   * on a ring about the player off the spots (`r` metres along `bearing`), with how it would be recorded, whether its head must be in the
+   * on a ring about the player off the spots (`r` metres along `bearing` from the facing), with how it would be recorded, whether its head must be in the
    * frame and whether it must be in plain sight.
    */
   type Candidate = { key: number; spot: number; r: number; bearing: number; how: VisitHow; framed: boolean; seen: boolean; level: boolean };
@@ -264,7 +276,7 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
     for (let a = 0; a <= cone && a <= 180; a += RING_STEP) {
       for (let side = 1; side >= -1; side -= 2) {
         if (side < 0 && (a === 0 || a === 180)) continue;
-        for (const r of radii) out.push({ key: key(r, a), spot: -1, r, bearing: yaw + side * a * DEG, how, framed, seen, level });
+        for (const r of radii) out.push({ key: key(r, a), spot: -1, r, bearing: side * a * DEG, how, framed, seen, level });
       }
     }
   };
@@ -275,11 +287,11 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
    * `level`; its head in the frame where `framed`; in plain sight where `seen`. The first that passes, or null (the cursor kept where it
    * stopped).
    */
-  const weigh = (list: readonly Candidate[], view: DirectorView, from: number): { p: Point; c: Candidate } | null => {
+  const weigh = (list: readonly Candidate[], view: DirectorView, from: number, places: number): { p: Point; c: Candidate } | null => {
     const e = view.eye;
     const g0 = town.groundAt(px, pz);
     let i = from;
-    for (let weighed = 0; i < list.length && weighed < PLACES && lines + SIGHT_LINES <= SIGHTS; i++, weighed++) {
+    for (let weighed = 0; i < list.length && weighed < places && lines + SIGHT_LINES <= SIGHTS; i++, weighed++) {
       const c = list[i] as Candidate;
       let x: number;
       let z: number;
@@ -287,8 +299,8 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
         x = town.spots.x[c.spot] as number;
         z = town.spots.z[c.spot] as number;
       } else {
-        x = px + Math.sin(c.bearing) * c.r;
-        z = pz + Math.cos(c.bearing) * c.r;
+        x = px + Math.sin(yaw + c.bearing) * c.r;
+        z = pz + Math.cos(yaw + c.bearing) * c.r;
         if (town.open !== undefined && !town.open(x, z, VISIT_BODY.footprint + OPEN_CLEAR)) continue;
       }
       const y = town.groundAt(x, z);
@@ -403,13 +415,26 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
     const step = stepOf(n, age);
     if (step === null) return "skip";
     lines = 0;
+    if (n === last) {
+      // The last's ring depends on nothing of the pose but where it is laid (its bearings are off the facing): built and sorted once, and its
+      // cursor kept however the player moves or looks about.
+      if (lastList === null) {
+        lastList = candidates(n, step);
+        cursor = { n, step, px, pz, yaw, before, index: 0 };
+      }
+      const c = cursor as NonNullable<typeof cursor>;
+      const found = weigh(lastList, view, c.index, PLACES - WALKABLE_PLACES);
+      if (found !== null) return { p: found.p, how: found.c.how, framed: found.c.framed };
+      // From `searchFor` into its search, or with the ring weighed to its end, a frame that finds nothing places it on walkable ground.
+      if (played - searchFrom >= VISIT_PLACE.searchFor - 1e-9 || c.index >= lastList.length) return { p: walkable(), how: "lastWalkable", framed: false };
+      return null;
+    }
     if (cursor === null || cursor.n !== n || cursor.step !== step || cursor.px !== px || cursor.pz !== pz || cursor.yaw !== yaw || cursor.before !== before) {
       cursor = { n, step, px, pz, yaw, before, index: 0 };
     }
     const list = candidates(n, step);
-    const found = weigh(list, view, cursor.index);
+    const found = weigh(list, view, cursor.index, PLACES);
     if (found !== null) return { p: found.p, how: found.c.how, framed: found.c.framed };
-    if (n === last && cursor.index >= list.length) return { p: walkable(), how: "lastWalkable", framed: false };
     return null;
   };
 
@@ -430,6 +455,7 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
     beats.push({ kind: "visit", n: n + 1, x: p.x, y: p.y, z: p.z, head, distance, turn });
     if (n === last) {
       phase = "hold";
+      holdFor = calm && !framed ? CALM_LAST_TURN + CALM_HELD : (VISITS[last] as Visit).seen;
       beats.push({ kind: "hold", head });
     } else {
       phase = "shown";
@@ -466,7 +492,7 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
       const c = stage.creature;
       if (c !== null) c.yaw = Math.atan2(e.x - c.x, e.z - c.z);
       if (phase === "hold") {
-        if (force || played >= shownAt + (VISITS[last] as Visit).seen - 1e-9) {
+        if (force || played >= shownAt + holdFor - 1e-9) {
           phase = "caught";
           beats.push({ kind: "catch", x: c?.x ?? px, z: c?.z ?? pz });
         }
@@ -494,6 +520,8 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
         phase = "search";
         nextTry = played;
         cursor = null;
+        lastList = null;
+        searchFrom = played;
         if (played - (VISITS[k] as Visit).at < SKIP_AFTER - 1e-9 || k === last || force) break;
         record.push({ n: k + 1, how: "skipped", at: played, distance: null });
         k++;

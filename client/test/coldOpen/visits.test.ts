@@ -34,7 +34,18 @@ const SCENE = 90;
 
 type Pose = { x: number; z: number; yaw: number };
 type Logged = VisitBeat & { at: number; eye: { x: number; y: number; z: number }; by: string | null; from: Pose };
-type Run = { beats: Logged[]; view: DirectorView; yaw: number; x: number; z: number; record: readonly VisitRecord[]; mostBlocked: number; calm: boolean };
+type Run = {
+  beats: Logged[];
+  view: DirectorView;
+  yaw: number;
+  x: number;
+  z: number;
+  record: readonly VisitRecord[];
+  mostBlocked: number;
+  /** The most places weighed (`open` asked) in one step while the last was searched for. */
+  mostPlacesForLast: number;
+  calm: boolean;
+};
 
 /**
  * Steps visits for `seconds` of play from a walker at `pose(t)` (played seconds), seeing through a level frame at their eye facing their way;
@@ -43,7 +54,14 @@ type Run = { beats: Logged[]; view: DirectorView; yaw: number; x: number; z: num
 function walk(real: DirectorTown, pose: (t: number) => Pose, calm = false): Run {
   let calls = 0;
   let mostBlocked = 0;
-  const town: DirectorTown = { ...real, blocked: (ex, ey, ez, px, py, pz) => (calls++, real.blocked(ex, ey, ez, px, py, pz)) };
+  let places = 0;
+  let mostPlacesForLast = 0;
+  const open = real.open;
+  const town: DirectorTown = {
+    ...real,
+    blocked: (ex, ey, ez, px, py, pz) => (calls++, real.blocked(ex, ey, ez, px, py, pz)),
+    ...(open === undefined ? {} : { open: (x: number, z: number, r: number) => (places++, open(x, z, r)) }),
+  };
   const v = createVisits(town, { calm });
   const beats: Logged[] = [];
   let t = 0;
@@ -54,12 +72,15 @@ function walk(real: DirectorTown, pose: (t: number) => Pose, calm = false): Run 
     const eye = { x: p.x, y: town.groundAt(p.x, p.z) + EYE, z: p.z };
     view = pinholeView(eye, p.yaw, 0, GAME_FOV, ASPECT);
     calls = 0;
+    places = 0;
+    const forLast = v.state().visits === VISITS.length - 1;
     const b = v.step({ dt: DT, playing: true, x: p.x, z: p.z, yaw: p.yaw, view });
     mostBlocked = Math.max(mostBlocked, calls);
+    if (forLast) mostPlacesForLast = Math.max(mostPlacesForLast, places);
     t += DT;
     for (const beat of b) beats.push({ ...beat, at: t, eye: { ...eye }, by: v.state().how, from: { ...p } });
   }
-  return { beats, view, yaw: p0.yaw, x: p0.x, z: p0.z, record: v.state().record, mostBlocked, calm };
+  return { beats, view, yaw: p0.yaw, x: p0.x, z: p0.z, record: v.state().record, mostBlocked, mostPlacesForLast, calm };
 }
 
 /** Steps visits from a walker standing at (`x`, `z`) facing `yaw`. */
@@ -549,6 +570,72 @@ describe("where the search's later steps are reached", () => {
         const hold = r.beats.find((b) => b.kind === "hold");
         expect(hold !== undefined && hold.kind === "hold" ? hold.head : null).toEqual(placed[placed.length - 1]!.head);
       }
+    }
+  }, timeLimit(240_000));
+});
+
+describe("the last, held off by nothing", () => {
+  /** An alley 3 m wide (under the 3.4 m an open place needs) down the open grid's street at x = 320, walled 40 m high from z = 40 to 360. */
+  const alley = () => {
+    const wall = (x: number) => ({ x, z: 200, ux: 1, uz: 0, hu: 5, hv: 160, top: 40 });
+    return fixtureTown(skylineOf([wall(320 - 1.5 - 5), wall(320 + 1.5 + 5)]));
+  };
+  /** When the last's search begins: its time, or later where visit 6 still held the stage or was skipped late. */
+  const lastDue = (r: Run): number => {
+    const six = r.record.find((x) => x.n === 6)!;
+    const left = r.beats.find((b) => b.kind === "leave" && b.n === 6);
+    return Math.max(VISITS[6]!.at, six.how === "skipped" ? six.at : left!.at);
+  };
+
+  it("in an alley narrower than 3.4 m at 1:20, a walker who keeps moving and one who only turns get the last within 2.5 s of its due time, then the catch", () => {
+    const walkers: [string, (t: number) => Pose][] = [
+      // Up and down the alley at the walk's pace, facing the way.
+      ["moving", (t) => {
+        const phase = (t * WALK_SPEED) / 40;
+        const z = 200 + 20 * Math.sin(phase);
+        return { x: 320, z, yaw: Math.cos(phase) >= 0 ? 0 : Math.PI };
+      }],
+      // Standing, looking about a little every frame.
+      ["turning", (t) => ({ x: 320, z: 200, yaw: 0.3 * Math.sin(t * 1.7) })],
+    ];
+    for (const [label, pose] of walkers) {
+      const town = alley();
+      const r = walk(town, pose);
+      printRun(`the alley, ${label}`, r);
+      const last = r.record.find((x) => x.n === 7)!;
+      expect(last.how, label).not.toBe("skipped");
+      expect(last.at - lastDue(r), `${label}: the last`).toBeLessThanOrEqual(2.5);
+      const placed = visitsOf(r.beats).find((b) => b.n === 7)!;
+      const caught = r.beats.find((b) => b.kind === "catch");
+      expect(caught, label).toBeDefined();
+      expect(Math.abs(caught!.at - placed.at - 1.4), `${label}: the catch`).toBeLessThanOrEqual(DT + 1e-9);
+      expect(r.mostPlacesForLast, label).toBeLessThanOrEqual(1024);
+    }
+  }, timeLimit(240_000));
+
+  it("no frame of the last's search weighs more than 1,024 places", () => {
+    for (const seed of HEAVY_SEEDS) {
+      for (const r of [runOf(seed, "start"), runOf(seed, "porch"), runOf(seed, "start", true), runOf(seed, "porch", true), hardOf(seed, "walking")!, hardOf(seed, "turned away")!]) {
+        expect(r.mostPlacesForLast, `seed ${seed}`).toBeLessThanOrEqual(1024);
+      }
+    }
+  }, timeLimit(240_000));
+
+  it("calm: a last placed out of the frame holds until its 2 s turn ends and 1 s more, then the catch", () => {
+    // Facing a tall wall 3 m off across the whole frame: nothing in sight in the frame, so the last stands out of it.
+    const town = fixtureTown(skylineOf([{ x: 320, z: 100 + 3 + 5, ux: 1, uz: 0, hu: 60, hv: 5, top: 60 }]));
+    const r = stand(town, 320, 100, 0, true);
+    printRun("the wall ahead", r);
+    const last = visitsOf(r.beats).find((b) => b.n === 7)!;
+    expect(last.turn).toBe(CALM_LAST_TURN);
+    const caught = r.beats.find((b) => b.kind === "catch")!;
+    expect(Math.abs(caught.at - last.at - (CALM_LAST_TURN + 1))).toBeLessThanOrEqual(DT + 1e-9);
+    // And where the calm last is in the frame, the hold is the visit's own.
+    for (const seed of HEAVY_SEEDS) {
+      const s = runOf(seed, "start", true);
+      const l = visitsOf(s.beats).find((b) => b.n === 7)!;
+      expect(l.turn, `seed ${seed}`).toBe(0);
+      expect(Math.abs(s.beats.find((b) => b.kind === "catch")!.at - l.at - 1.4), `seed ${seed}`).toBeLessThanOrEqual(DT + 1e-9);
     }
   }, timeLimit(240_000));
 });
