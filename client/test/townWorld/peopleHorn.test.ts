@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { HONKED } from "../../src/game/peopleWords.js";
-import { COVER_CLIPS } from "../../src/game/town/peopleParts.js";
+import { COVER_CLIPS, COVER_HELD_CLIPS } from "../../src/game/town/peopleParts.js";
 import {
   HORN_AGAIN, HORN_CONE, HORN_COVER_AFTER, HORN_HEARD, HORN_LOOK, HORN_NEAR, coverOf, hornHolds, hornLooks, inFront, newHorn, stepHorn, type HornCar, type HornSet,
 } from "../../src/game/town/peopleHorn.js";
@@ -124,7 +124,7 @@ describe("a horn heard on the street", () => {
 });
 
 describe("a horn sounded in a person's face", () => {
-  it("has them cover an ear while it sounds, and put the hand down within a second of its end", () => {
+  it("has them cover their ears while it sounds, and put their hands down within a second of its end", () => {
     const r = rig();
     const p = person(1, 0, NOSE + 5);
     run(r, 0.6, () => [p], () => [car(true)]);
@@ -134,7 +134,9 @@ describe("a horn sounded in a person's face", () => {
     expect(coverOf(r.horn, 1)).toBeGreaterThan(0.9);
     run(r, 1.1 - HORN_COVER_AFTER, () => [p], () => [car(false)]);
     expect(coverOf(r.horn, 1)).toBe(0);
-    expect(COVER_CLIPS[0]).toBe("call");
+    // Both hands; and for one who holds something in the right, the left alone.
+    expect(COVER_CLIPS[0]).toBe("cover");
+    expect(COVER_HELD_CLIPS[0]).toBe("cover_left");
   });
 
   it("makes them angry at the player once, with a line of `HONKED`, and not again within `HORN_AGAIN`", () => {

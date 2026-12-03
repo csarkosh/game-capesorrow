@@ -9,6 +9,8 @@
  * - `CHATTER`: between two who stand or walk together, by the kind of place they are at. Overheard, and no part of any case. Never from
  *   inside a building to a player in the street: what the street gets of a room is its murmur, and `LIFE_CAPTIONS` says what that is.
  * - `HONKED`: to a driver who sounds the horn from close in front of the car, from the people it is pointed at.
+ * - A fence felled by a car (`town/peopleFence.ts`): `FENCE_SHOCKED` from those who see it go, `FENCE_ANGRY` at the driver, `FENCE_SCARED` from those it
+ *   frightens, `FENCE_GRUMBLE` from a walker whose way it blocks and who is cross with nobody they can see, and `FENCE_TERROR` from everyone about when it comes down on somebody.
  * - What one who has been pushed too far says (`town/peopleTemper.ts`): `TACKLED` as they are knocked down, `FLEEING` as they run from the
  *   detective, `STANDING` as they stand their ground, `SHOVING` as they push the detective off, `FED_UP` when they have been walked into once
  *   too often, `FRIEND_ANGRY` from the one they are with, and `STAFF_ANGRY` from whoever works there, who wants the detective out.
@@ -157,6 +159,61 @@ export const FED_UP: readonly string[] = [
   "Do that again and see what happens.",
   "All right, that's it.",
   "What is your problem?!",
+];
+
+/** A fence has just come down in front of them: said to nobody, a small-town person taken aback. */
+export const FENCE_SHOCKED: readonly string[] = [
+  "Well, would you look at that.",
+  "Goodness. There goes the fence.",
+  "That was somebody's fence.",
+  "Did that just fall over?",
+  "Huh. Right on the ground.",
+  "Well. That's a mess.",
+  "Oh my. Just like that.",
+];
+
+/** To the driver of the car that took a fence down. */
+export const FENCE_ANGRY: readonly string[] = [
+  "That was somebody's fence, pal!",
+  "Look what you did to that fence!",
+  "Who is going to pay for that?!",
+  "You took the whole fence out!",
+  "Do you ever look where you're going?!",
+  "I hope you've got insurance!",
+  "Nice driving. Really nice.",
+  "Somebody's going to want a word about that fence.",
+];
+
+/** From one a fence coming down has frightened: short, breathless. */
+export const FENCE_SCARED: readonly string[] = [
+  "Whoa! Was that a car?",
+  "That fence nearly came down on me.",
+  "I'm getting out of here.",
+  "Did you see that?",
+  "Not staying around for the next one.",
+  "That's too close for me.",
+  "Easy now, easy.",
+];
+
+/** Said at a fence in their way by a walker who is cross with nobody they can see. */
+export const FENCE_GRUMBLE: readonly string[] = [
+  "Somebody's knocked the fence flat. Again.",
+  "Now how am I supposed to get through?",
+  "Look at that. Just lying there.",
+  "Typical. Nobody ever picks these up.",
+  "Well, that's in the way.",
+  "Somebody ought to fix that.",
+];
+
+/** From everyone about when a fence comes down on a person. */
+export const FENCE_TERROR: readonly string[] = [
+  "Oh my God, the fence! Somebody help!",
+  "There's somebody under it! Call the sheriff!",
+  "Get away from the car!",
+  "It came right down on somebody!",
+  "Run! Get away from here!",
+  "Somebody help that person!",
+  "That car is out of control!",
 ];
 
 /** To a driver who sounds the horn at them from close in front of the car. */

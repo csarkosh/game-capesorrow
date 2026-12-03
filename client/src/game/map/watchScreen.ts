@@ -137,3 +137,31 @@ export const WATCH_KEEP_OUT: readonly { x0: number; y0: number; x1: number; y1: 
   { x0: 65, y0: 6, x1: 115, y1: 22 },
   { x0: 30, y0: 24, x1: 150, y1: 47 },
 ];
+
+/** The ticks round the watch's starting face, and how long the face takes to give way to the map once the map is made, seconds. */
+export const START_TICKS = 36, START_FADE = 0.35;
+
+/**
+ * The watch's starting face: ticks that light round the rim as the map is made (`made`, 0 to 1), and the hour in the middle. Shown only while a tile of the map under it is still
+ * to be made, and then faded out (`alpha`). Four drawing operations.
+ */
+export function drawWatchStart(ctx: MapCtx, w: number, hour: number, made: number, alpha = 1): number {
+  const c = w / 2;
+  const disc = ctx.newPath();
+  disc.arc(c, c, c, 0, Math.PI * 2);
+  ctx.fill(disc, "#141a22", alpha);
+  const dark = ctx.newPath();
+  const lit = ctx.newPath();
+  for (let i = 0; i < START_TICKS; i++) {
+    const a = (i / START_TICKS) * Math.PI * 2 - Math.PI / 2;
+    const into = i < Math.ceil(made * START_TICKS) ? lit : dark;
+    const r = i % 9 === 0 ? 64 : 72;
+    into.moveTo(c + Math.cos(a) * r, c + Math.sin(a) * r);
+    into.lineTo(c + Math.cos(a) * 82, c + Math.sin(a) * 82);
+  }
+  ctx.stroke(dark, "#39424f", 2.5, { alpha });
+  ctx.stroke(lit, "#e8c877", 2.5, { alpha });
+  if (alpha < 0.5) return 3;
+  ctx.text(formatClock(hour), c, c, { size: 34, colour: "#e6dcc0", bold: true });
+  return 4;
+}

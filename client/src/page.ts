@@ -6,6 +6,7 @@
 import { registerGameWorker } from "@csarkosh/engine/game/gameWorkerLink";
 import { loadManifestUrl, readLoadManifest } from "@csarkosh/engine/game/loadManifest";
 import { isMode, createModeKeeper } from "@csarkosh/engine/game/modeList";
+import { readMuted } from "@csarkosh/engine/game/muteButton";
 import type { LandingShell, PageGame, PageHost, PageSide } from "@csarkosh/engine/game/pageGame";
 import type { Route } from "@csarkosh/engine/game/router";
 import { pageStorage, parseTierOverride } from "@csarkosh/engine/game/tierChoice";
@@ -15,17 +16,20 @@ import type { AmbientAudio } from "@csarkosh/engine/game/ambientAudio";
 import type { GameSoundApi } from "./game/sound.js";
 import { EMPTY_GAME, WALK_MODES, type WalkClient, type WalkHost, type WalkRenderer } from "./game.js";
 import { creditsEntries } from "./game/credits.js";
+import { filmTurn } from "./game/filmTurn.js";
 import { renderLanding, type LandingHandle, type LandingPanel } from "./game/landing.js";
 import { titleStillUrl, titleVideoUrl } from "./game/titleAssets.js";
 import { landingModel, type LandingInput } from "./game/landingModel.js";
 import { createFootage, openingFootageUrls, type Footage } from "./game/opening/footage.js";
 import { createOpening, domPointer, pageResources, startLoadCheck, type LoadCheck, type PortAshtonOpening, type ResourceFeed } from "./game/opening/opening.js";
 import { OPENING_WORDS } from "./game/opening/openingWords.js";
+import { playSound } from "./game/playSound.js";
 import { createStatusLine, type WalkHud } from "./hud.js";
 import { PORTASHTON_IDENTITY } from "./identity.js";
 import { WALK_PROTOCOL } from "./net.js";
 import { WORLD_WORKERS } from "./worldWorkers.js";
 import { createWalkWorld, type WalkState, type WalkWorld, type Walker } from "./sim.js";
+import { PORTASHTON_LOOK } from "./look.js";
 
 /** Port Ashton's own of the page: made once by the shell, called at the page's own points. */
 export function createPortAshtonPage(h: PageHost): PageSide {
@@ -95,6 +99,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     // stand on black with nothing to play.
     const still = stillOnly();
     footage ??= createFootage(openingFootageUrls(), still);
+    // The load's footage turns slowly, from level (`filmTurn.ts`); the title page's film does not.
+    filmTurn.begin();
     const made = createOpening(document.body, {
       words: OPENING_WORDS,
       check: check(),
@@ -108,11 +114,19 @@ export function createPortAshtonPage(h: PageHost): PageSide {
       now: () => performance.now(),
       // Ended by any road: the page lets go of it, and of the media it held.
       ended: () => {
-        if (opening === made) opening = null;
+        if (opening !== made) return;
+        opening = null;
+        filmTurn.end();
       },
     });
     // The footage is the opening's now: the next title page makes its own.
     footage = null;
+    // A start that fails leaves no session to take Play's sound.
+    const failed = made.failed;
+    made.failed = () => {
+      playSound.drop();
+      failed();
+    };
     return made;
   }
 
@@ -132,6 +146,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
       // Back on the title page during a load: the opening it started goes with the session.
       opening?.end();
       opening = null;
+      // Play's sound, where no session took it.
+      playSound.drop();
       // The still goes in first so the page paints above it; the film behind it fetches nothing
       // until the page has loaded, and never on save-data, a slow connection or reduced motion.
       titleLoop = createTitleLoop(container, titleStillUrl(), titleVideoUrl(), titleLoopEnv());
@@ -181,6 +197,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     // Play was pressed, inside its click: the title film hands its frame to the opening, which takes the mouse and
     // carries the page into the game.
     played() {
+      // Only inside the press may a browser let sound start.
+      playSound.pressed(readMuted(pageStorage()), PORTASHTON_LOOK.weather!);
       const from = titleLoop?.handOver() ?? null;
       opening?.end();
       opening = makeOpening();
@@ -206,10 +224,11 @@ export function createPortAshtonPage(h: PageHost): PageSide {
       fresh.play(null, false);
       return fresh;
     },
-    muteChanged: () => undefined,
+    muteChanged: () => playSound.muted(readMuted(pageStorage())),
     // A visitor turned away is shown the engine's page; the landing page held goes first.
     turnedAway() {
       landing = null;
+      playSound.drop();
       titleLoop?.stop();
       opening?.end();
       opening = null;

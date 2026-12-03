@@ -1,21 +1,20 @@
 /**
- * A touch driver's two buttons, by the right thumb: the pedal, which is the keyboard's Shift while it is held (the whole
- * of the throttle and each gear held to the red line), and the handbrake, which is its Space. A touch screen has neither
- * key: the stick's double tap is a handbrake no longer than a tap, and its double tap held is hard to find and to keep.
+ * A touch driver's handbrake, by the right thumb: the keyboard's Space while it is held. A touch screen has no such key, and the
+ * stick's double tap is a handbrake no longer than a tap.
  *
- * The buttons are this screen's own. What they hold is read when the command is made (`side.ts`), and goes to the
- * simulation as the bits the keys would have set.
+ * The button is this screen's own. What it holds is read when the command is made (`side.ts`), and goes to the simulation as the
+ * bit the key would have set.
  */
-import { HANDBRAKE_LABEL, PEDAL_LABEL } from "../words.js";
+import { HANDBRAKE_LABEL } from "../words.js";
 
 /** What is held now. */
-export const DRIVE_HELD = { pedal: false, handbrake: false };
+export const DRIVE_HELD = { handbrake: false };
 
-/** The buttons' sizes and gap, CSS pixels, and how far they stand from the right and the foot of the screen with no dash unit under them. */
-export const PEDAL_SIZE = 64, HAND_SIZE = 52, BUTTON_GAP = 12, BUTTON_EDGE = 20;
+/** The button's size, CSS pixels, and how far it stands from the right and the foot of the screen with no dash unit under it. */
+export const HAND_SIZE = 64, BUTTON_EDGE = 20;
 
 export const DRIVE_BUTTONS_CSS = `
-.walk-hud .drive { position: absolute; display: none; align-items: center; gap: ${BUTTON_GAP}px; pointer-events: none; z-index: 16; right: calc(${BUTTON_EDGE}px + env(safe-area-inset-right, 0px)); }
+.walk-hud .drive { position: absolute; display: none; align-items: center; pointer-events: none; z-index: 16; right: calc(${BUTTON_EDGE}px + env(safe-area-inset-right, 0px)); }
 .walk-hud .drive.shown { display: flex; }
 .walk-hud .drive button {
   pointer-events: auto; display: flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 0; border-radius: 50%;
@@ -25,7 +24,6 @@ export const DRIVE_BUTTONS_CSS = `
 }
 .walk-hud .drive button.held { opacity: 1; transform: scale(0.94); box-shadow: 0 0 0 2px #f08a24; }
 .walk-hud .drive .hand { width: ${HAND_SIZE}px; height: ${HAND_SIZE}px; }
-.walk-hud .drive .pedal { width: ${PEDAL_SIZE}px; height: ${PEDAL_SIZE}px; }
 .walk-hud .drive svg { width: 26px; height: 26px; display: block; }
 `;
 
@@ -49,15 +47,15 @@ function icon(paths: readonly string[]): SVGSVGElement {
   return svg;
 }
 
-/** A button that sets its key of `DRIVE_HELD` while a finger is on it, and keeps the press from the look drag under it. */
-function holdButton(className: string, label: string, key: "pedal" | "handbrake", art: SVGSVGElement): HTMLButtonElement {
+/** A button that sets `DRIVE_HELD.handbrake` while a finger is on it, and keeps the press from the look drag under it. */
+function holdButton(className: string, label: string, art: SVGSVGElement): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
   button.className = className;
   button.setAttribute("aria-label", label);
   button.append(art);
   const set = (held: boolean): void => {
-    DRIVE_HELD[key] = held;
+    DRIVE_HELD.handbrake = held;
     button.classList.toggle("held", held);
   };
   button.addEventListener("pointerdown", (e) => {
@@ -78,14 +76,13 @@ export type DriveButtons = {
   show(shown: boolean, lift: number): void;
 };
 
-/** The two buttons, added to `root` (the HUD's) and not shown. */
+/** The button, added to `root` (the HUD's) and not shown. */
 export function createDriveButtons(root: HTMLElement): DriveButtons {
   const el = document.createElement("div");
   el.className = "drive";
-  // The handbrake: a P in a ring between two brake shoes. The pedal: a pedal's plate on its arm.
-  const hand = holdButton("hand", HANDBRAKE_LABEL, "handbrake", icon(["M12 7a5 5 0 1 0 0 10a5 5 0 0 0 0-10", "M11 14v-4h1.5a1.25 1.25 0 0 1 0 2.5H11", "M5.5 5.5a9 9 0 0 0 0 13", "M18.5 5.5a9 9 0 0 1 0 13"]));
-  const pedal = holdButton("pedal", PEDAL_LABEL, "pedal", icon(["M9 3h6l2 13H7z", "M10 7h4", "M9.5 11h5", "M12 16v5", "M9 21h6"]));
-  el.append(hand, pedal);
+  // A P in a ring between two brake shoes.
+  const hand = holdButton("hand", HANDBRAKE_LABEL, icon(["M12 7a5 5 0 1 0 0 10a5 5 0 0 0 0-10", "M11 14v-4h1.5a1.25 1.25 0 0 1 0 2.5H11", "M5.5 5.5a9 9 0 0 0 0 13", "M18.5 5.5a9 9 0 0 1 0 13"]));
+  el.append(hand);
   root.append(el);
   let was = false;
   return {
@@ -97,10 +94,8 @@ export function createDriveButtons(root: HTMLElement): DriveButtons {
       el.classList.toggle("shown", shown);
       if (!shown) {
         // Nothing stays held by a button that has gone.
-        DRIVE_HELD.pedal = false;
         DRIVE_HELD.handbrake = false;
         hand.classList.remove("held");
-        pedal.classList.remove("held");
       }
     },
   };

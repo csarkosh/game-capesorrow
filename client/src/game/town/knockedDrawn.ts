@@ -8,7 +8,7 @@ import { fencePanels, knockGrid, knockableAt, knockablesFor, type Knockable } fr
 import { planFor } from "../../sim/town/planFor.js";
 import { siteFor } from "../../sim/town/siteFor.js";
 import type { DrawnKnockables, Fit } from "./knocked.js";
-import { panelFits } from "./props/fenceGeometry.js";
+import { FENCE_HEIGHT, gateLeafOf, panelFits } from "./props/fenceGeometry.js";
 import { drawnGates } from "./props/fenceGates.js";
 
 const MADE = new Map<number, DrawnKnockables>();
@@ -33,6 +33,38 @@ export function drawnKnockablesFor(worldSeed: number): DrawnKnockables {
     }
     made = { ...knockGrid(list), fit };
     MADE.set(worldSeed, made);
+  }
+  return made;
+}
+
+const HEIGHTS = new Map<number, ReadonlyMap<number, number>>();
+
+/**
+ * How tall each drawn fence knockable stands (m), by its id in `drawnKnockablesFor`: a panel as tall as its run's kind, a gate's leaf as tall as the fence it hangs in. Made once
+ * per world seed.
+ */
+export function fenceHeightsFor(worldSeed: number): ReadonlyMap<number, number> {
+  let made = HEIGHTS.get(worldSeed);
+  if (made === undefined) {
+    const base = knockablesFor(worldSeed).list;
+    const plan = planFor(worldSeed);
+    const { anchor } = siteFor(worldSeed);
+    const out = new Map<number, number>();
+    let total = 0;
+    for (const f of plan.props.fences) total += fencePanels(f).length;
+    let id = base.length - total;
+    for (const f of plan.props.fences) for (let k = fencePanels(f).length; k > 0; k--) out.set(id++, FENCE_HEIGHT[f.kind]);
+    // A leaf is found in the fence whose gate puts it there: the leaves come in the plan's order, and not every gate is drawn.
+    const leaves = drawnGates(plan, anchor);
+    let at = 0;
+    for (const f of plan.props.fences) {
+      if (f.gate === null || at >= leaves.length) continue;
+      const leaf = gateLeafOf(f, anchor.x, anchor.z);
+      const next = leaves[at] as (typeof leaves)[number];
+      if (Math.abs(leaf.cx - next.cx) < 1e-6 && Math.abs(leaf.cz - next.cz) < 1e-6) out.set(base.length + at++, FENCE_HEIGHT[f.kind]);
+    }
+    made = out;
+    HEIGHTS.set(worldSeed, made);
   }
   return made;
 }
