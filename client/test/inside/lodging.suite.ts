@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { STEP_UP } from "../../src/sim/inside/design.js";
 import { insideRooms } from "../../src/sim/inside/rooms.js";
+import { SPOT_REACH } from "../../src/sim/needs/spots.js";
 import { planFor } from "../../src/sim/town/planFor.js";
 import { CELL, R, centre, floodOf, stepTo, standsAt } from "./designHelpers.js";
 import { HEAVY_SEEDS } from "./seeds.js";
@@ -68,6 +69,21 @@ describe("the lodging, on every test seed", () => {
     }
     console.log(`[lodging]\n${table.join("\n")}`);
   }, timeLimit(600_000));
+
+  it("has one shower in the player's room, which a hull walking in from the door comes within reach of", () => {
+    for (const seed of SEEDS) {
+      const d = insideRooms(seed)[2]!.design;
+      const showers = d.items.filter((i) => i.kind === "shower");
+      expect(showers.length, `seed ${seed}: showers`).toBe(1);
+      const sh = showers[0]!;
+      const reach = floodOf(d);
+      const near = reach.states.filter((st) => {
+        const c = centre(st.i, st.j);
+        return Math.hypot(c.s - sh.s, c.d - sh.d) <= SPOT_REACH && Math.abs(st.h - (sh.y ?? 0)) < 0.2;
+      });
+      expect(near.length, `seed ${seed}: cells within reach of the shower`).toBeGreaterThan(0);
+    }
+  }, timeLimit(120_000));
 
   it("leaves about 60 percent or less of a hotel lobby's floor for a hull to stand on, and prints each lobby's items", () => {
     const lines: string[] = [];

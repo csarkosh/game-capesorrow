@@ -31,7 +31,9 @@ describe("seats, the bed and the shower as places to press", () => {
   it("the lodging has exactly one bed", () => {
     expect(spotsOf(room("lodging")).filter((s) => s.kind === "bed").length).toBe(1);
   });
-  it.todo("the lodging has exactly one shower (once Task 7 lands)");
+  it("the lodging has exactly one shower", () => {
+    expect(spotsOf(room("lodging")).filter((s) => s.kind === "shower").length).toBe(1);
+  });
 
   it("a booth's two seats are on each side of the table and face it", () => {
     for (const r of rooms) {

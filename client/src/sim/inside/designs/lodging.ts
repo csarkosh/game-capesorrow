@@ -289,6 +289,8 @@ function layout(site: LodgingSite, strip: { slabs: Slab[]; surfaces: Surface[] }
   const roomY = yc;
   const hasBath = Ly >= 5.6;
   const entry = hasBath ? 2.2 : 0.8;
+  // The bathroom's door is 1.0 m wide, its middle on a line of the walk tests' 0.5 m grid (a cell's middle) so that a hull is not stopped by the grid's step in a door a hull's width wide.
+  const doorA = cm((floor((Rd0 + 0.35) / 0.5) + 1) * 0.5 + 0.25 - Rd0 - 0.5);
   const roomWalls = (): void => {
     const sL = cm(Rs);
     const sR = cm(Rs + ROOM_W + WALL);
@@ -296,15 +298,28 @@ function layout(site: LodgingSite, strip: { slabs: Slab[]; surfaces: Surface[] }
     b.wall({ s0: sR, d0: Bw, s1: sR, d1: D, thick: WALL, y0: roomY, y1: wallTop, mat: "painted", tint: teal, matBack: "painted", tintBack: cream, openings: [] });
     if (hasBath) {
       const sB = X(2.45);
-      b.wall({ s0: sB, d0: Rd0, s1: sB, d1: Y(entry), thick: 0.1, y0: roomY, y1: wallTop, mat: "painted", tint: beige, tintBack: beige, matBack: "painted", openings: [{ a0: 0.35, a1: 1.25, head: cm(roomY + 2.05), shut: true }] });
+      b.wall({ s0: sB, d0: Rd0, s1: sB, d1: Y(entry), thick: 0.1, y0: roomY, y1: wallTop, mat: "painted", tint: beige, tintBack: beige, matBack: "painted", openings: [{ a0: doorA, a1: cm(doorA + 1.0), head: cm(roomY + 2.05) }] });
       b.wall({ s0: sB, d0: Y(entry), s1: cm(sR), d1: Y(entry), thick: 0.1, y0: roomY, y1: wallTop, mat: "painted", tint: beige, matBack: "painted", tintBack: beige, openings: [] });
     }
   };
   roomWalls();
   // The room's floor: the whole of it but the bathroom's block.
   surf(X(0), X(ROOM_W), cm(Bw - 0.1), D, roomY);
-  // The bathroom's inside is solid ground to nobody: a block over it, so that no hull is put in a room it has no way into.
-  if (hasBath) b.block({ s: cm((X(2.45) + X(ROOM_W)) / 2), d: cm(Rd0 + entry / 2), ax: 1, ad: 0, ha: cm((X(ROOM_W) - X(2.45)) / 2), hb: cm(entry / 2), y0: roomY, y1: roomY + UPPER });
+  // The bathroom's door stands open and its floor is the room's. Its fittings: the shower in the far corner (its glass toward the door side), the toilet against the corridor's wall and the basin on the front wall.
+  // They are put down first so that the room's own things keep clear of them.
+  if (hasBath) {
+    const bs0 = cm(X(2.45) + 0.05);
+    const bs1 = X(ROOM_W);
+    const bd0 = Rd0;
+    const bd1 = cm(Y(entry) - 0.05);
+    b.item("shower", cm(bs1 - 0.4), cm(bd1 - 0.4), TOWARD_LEFT, [], { gap: 0, margin: 0, anywhere: true, y: roomY });
+    b.item("toilet", cm(bs1 - 0.5), cm(bd0 + 0.35), TOWARD_BACK, [], { gap: 0, margin: 0, anywhere: true, y: roomY });
+    b.item("basin", cm(bs0 + 0.45), cm(bd1 - 0.2), TOWARD_FRONT, [], { gap: 0, margin: 0, anywhere: true, y: roomY });
+    b.light({ s: cm((bs0 + bs1) / 2), d: cm((bd0 + bd1) / 2), y: roomY + 2.3, kind: "lamp", power: 0.3, reach: 2.0, tone: [1, 0.95, 0.85] });
+  } else {
+    // No bathroom: a corner stall in the back corner on the side across from the bed (the bed's head is on the right wall).
+    b.item("shower", X(0.5), cm(D - 0.5), TOWARD_FRONT, [], { gap: 0, margin: 0, anywhere: true, y: roomY });
+  }
   b.slab({ kind: "floor", s0: cm(Rs), s1: cm(Rs + ROOM_W + WALL), d0: Bw, d1: D, y: cm(roomY + 0.012), thick: 0.0, mat: "carpet", tint: [0.5, 0.4, 0.3] });
   if (!multi) b.slab({ kind: "floor", s0: 0.15, s1: cm(Wm - 0.15), d0: Dc, d1: cm(Dc + CORRIDOR), y: 0.012, thick: 0.0, mat: "carpet", tint: [0.55, 0.45, 0.38] });
   // The door's leaf stands open against the closet wall; the closet front and a number plate.

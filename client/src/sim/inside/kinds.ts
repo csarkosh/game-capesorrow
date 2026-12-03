@@ -114,6 +114,12 @@ export const ITEM_FOOT: Readonly<Record<string, (p: readonly number[]) => Foot |
   luggage_rack: () => ({ ha: 0.25, hb: 0.45, h: 0.8 }),
   waste_bin: () => ({ ha: 0.15, hb: 0.15, h: 0.3 }),
   kettle_tray: () => null,
+  /** The room's shower: a stall 0.8 by 0.8 m (a tray with glass on two sides) to 2.1 m, its front toward the way in. */
+  shower: () => ({ ha: 0.4, hb: 0.4, h: 2.1 }),
+  /** A toilet against a wall, 0.7 m deep and 0.4 wide, its cistern to 0.8 m. */
+  toilet: () => ({ ha: 0.35, hb: 0.2, h: 0.8 }),
+  /** A basin on a wall, 0.4 m deep and 0.6 wide, its rim at 0.85 m. */
+  basin: () => ({ ha: 0.2, hb: 0.3, h: 0.9 }),
   smoke_detector: () => null,
   cornice: () => null,
   /** The municipal hall's glass balls of light and the black grid they hang from: hung, no footprint. */
