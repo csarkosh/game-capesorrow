@@ -111,8 +111,15 @@ export const LANDING_STYLE = `
   body .roster .invite { margin-bottom: 0.2rem; gap: 0.25rem; }
   body .roster .invite input { font-size: 0.62rem; }
   body .roster .bar, body .roster .stalled { margin-bottom: 0.2rem; }
-  /* A narrow window: the party box keeps to its corner and the warning stands above it. */
-  @media (max-width: 599px) { .landing .flashing { bottom: calc(var(--roster-height, 0px) + 1rem); } }
+  /* A narrow window: the two stand in one column at the left, the warning above the party box, their lines one under the other. */
+  @media (max-width: 599px) {
+    .landing .flashing { bottom: calc(var(--roster-height, 0px) + 1rem); }
+    body .roster {
+      left: 0.75rem; right: auto; padding: 0.35rem 1.1rem 0.35rem 0.5rem; border-right: none; border-left: 2px solid rgba(237, 228, 204, 0.35);
+      background: linear-gradient(90deg, rgba(12, 15, 17, 0.38), rgba(12, 15, 17, 0.26) 65%, rgba(12, 15, 17, 0));
+    }
+    body .roster li { padding-left: 0; }
+  }
   .landing .home .controls { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; margin-top: 2rem; }
   .landing .panel.home { opacity: 1; transform: translateX(0); }
   .landing.show-credits .panel.home, .landing.show-settings .panel.home {

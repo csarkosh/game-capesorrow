@@ -89,6 +89,9 @@ describe("the party box on the title page", () => {
     expect(box).toContain("left: auto");
     expect(box).toContain("border: none;");
     expect(box).toContain("backdrop-filter: none");
-    expect(LANDING_STYLE).toContain("@media (max-width: 599px) { .landing .flashing { bottom: calc(var(--roster-height, 0px) + 1rem); } }");
+    const narrow = LANDING_STYLE.slice(LANDING_STYLE.indexOf("@media (max-width: 599px) {"));
+    expect(narrow.slice(0, narrow.indexOf("\n  }\n"))).toContain(".landing .flashing { bottom: calc(var(--roster-height, 0px) + 1rem); }");
+    // Stacked, both begin at the same left edge.
+    expect(narrow.slice(0, narrow.indexOf("\n  }\n"))).toContain("left: 0.75rem; right: auto;");
   });
 });
