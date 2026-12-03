@@ -10,8 +10,9 @@
  * end, the title card's beat, comes as the fade ends. Where there is no scare (the clip does not ship), the catch
  * is exactly what it was without one: the held black runs from the sting, and there is no `black`.
  *
- * **Reduced motion.** The catch reads, as it begins, whether the player prefers it (`reducedMotion`, kept on its field); the scare reads
- * it too, as its first section starts, and plays its calm variant.
+ * **Reduced motion.** The catch reads, as it begins, whether the scene is to be calm (`reducedMotion`, kept on its field: the page
+ * hands it `flashChoice.calm`, the device's setting or the player's choice on the title page); the scare reads the same as its first
+ * section starts, and plays its calm variant, picture and sound by that one reading.
  *
  * The flag that the scene has been seen is written first, as the catch begins, so a player who quits after it does not see the scene again
  * and one who quits before it does.
@@ -63,7 +64,7 @@ export type CatchFinish = {
 };
 
 export type CatchDeps = {
-  /** Whether the player prefers reduced motion, read as the catch begins; none: not. */
+  /** Whether the scene is to be calm (the device's reduced motion, or the player's choice), read as the catch begins; none: not. */
   reducedMotion?(): boolean;
   /** The scare's finish; none: the black alone. */
   finish?: CatchFinish | null;

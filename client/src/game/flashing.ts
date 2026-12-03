@@ -5,6 +5,7 @@
  */
 import { pageStorage } from "@csarkosh/engine/game/tierChoice";
 import { PORTASHTON_IDENTITY } from "../identity.js";
+import { prefersReducedMotion } from "./coldOpen/coldCatch.js";
 
 /** Where the choice is kept; `identity.storage` keeps the game's former name on purpose. */
 export const FLASH_KEY = `${PORTASHTON_IDENTITY.storage}.calmFlashing`;
@@ -26,7 +27,7 @@ export type FlashDeps = {
 
 const pageDeps: FlashDeps = {
   storage: () => pageStorage(),
-  reducedMotion: () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+  reducedMotion: prefersReducedMotion,
 };
 
 export function createFlashChoice(deps: FlashDeps = pageDeps): FlashChoice {

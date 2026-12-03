@@ -571,7 +571,7 @@ describe("the cold-open side", () => {
   });
 
   it("tells its catch whether the player prefers reduced motion, and plays the same scene either way", () => {
-    expect(code("game/coldOpen/coldSide.ts")).toMatch(/reducedMotion: prefersReducedMotion/);
+    expect(code("game/coldOpen/coldSide.ts")).toMatch(/reducedMotion: flashChoice\.calm/);
     const playedWith = (reduced: boolean) => {
       vi.useFakeTimers();
       vi.stubGlobal("matchMedia", () => ({ matches: reduced }));

@@ -7,14 +7,16 @@
  * - **What the side hands it**: the scene's table of sounds (the tear and the crackle: `coldSound.ts`'s `coldTear` and `coldCrackle`),
  *   its table of held gains (the roar's level: `coldRoar`), its duck (`coldDuck`) and the game's canvas, whose picture is read through
  *   its own stream from the lull until the build's last torn frame (the build's end, or the sting where that comes first), and while
- *   the measuring hook's picture is asked for. It reads the score in use and whether the player prefers reduced motion as its first
+ *   the measuring hook's picture is asked for. It reads the score in use and whether to play calm (`flashChoice.calm`: the device's
+ *   reduced motion or the title page's choice, `../flashing.ts`) as its first
  *   section starts (the lull, or the catch where there is no lull). Where the page cannot draw it (no 2D canvas) nothing is made either.
  * - **The catch's finish** (`catchFinish`): the sting expected as the catch begins (its warnings are frames before it), its anchor in the
  *   sting's callback, and the catch's held black and end timed from the finish's end, on the scare's clock (`hold`: paused with it).
  */
 import { createScare, type Scare, type ScareDeps } from "../scare/scare.js";
 import { catchClipUrl } from "./catchClipFile.js";
-import { prefersReducedMotion, type CatchFinish } from "./coldCatch.js";
+import { flashChoice } from "../flashing.js";
+import type { CatchFinish } from "./coldCatch.js";
 import { COLD_FINISH, coldScore } from "./coldScore.js";
 
 /** The section the catch waits on. */
@@ -37,7 +39,7 @@ export const makeColdScare: ColdScareMaker = (deps) => {
   const url = catchClipUrl();
   if (url === null) return null;
   try {
-    return createScare({ url, doc: document, win: window, score: coldScore, calm: prefersReducedMotion, sounds: deps.sounds, gains: deps.gains, ...(deps.gainPlans === undefined ? {} : { gainPlans: deps.gainPlans }), duck: deps.duck, game: deps.game });
+    return createScare({ url, doc: document, win: window, score: coldScore, calm: flashChoice.calm, sounds: deps.sounds, gains: deps.gains, ...(deps.gainPlans === undefined ? {} : { gainPlans: deps.gainPlans }), duck: deps.duck, game: deps.game });
   } catch {
     return null;
   }

@@ -1676,9 +1676,10 @@ the same town. The code is `client/src/game/coldOpen/`.
   (`afterEnd`: it stands still in a pause and runs through a stall), so the scene's end, the title card's beat, comes as the
   blast's fade over the black ends on the audio clock (within a frame), and whatever of the finish's sound is left is cut
   there at once; with no scare (the clip does not ship, or the page cannot draw it) it ends the scene 1.6 s after the sting. From the catch on the side holds the frame, so no renderer is swapped
-  under it. **Reduced motion:** the browser's `(prefers-reduced-motion: reduce)` (`prefersReducedMotion`) is read by the
-  catch as it begins (its `reducedMotion` field) and by the scare as its first section starts (the lull), which then plays
-  its calm variant.
+  under it. **Calm:** `flashChoice.calm()` (`game/flashing.ts`), true where the browser says `(prefers-reduced-motion: reduce)`
+  (`prefersReducedMotion`) or the player ticked the title page's checkbox, is read by the catch as it begins (its
+  `reducedMotion` field) and by the scare as its first section starts (the lull, or the catch), which then plays its calm
+  variant. The scene's sound goes by the scare's one reading (`scare.calm`), so picture and sound never differ.
 - **The hand-off** (`handOff.ts`, `titleCard.ts`). The scene's end puts up a title card over black in the document's body:
   the title in the title page's type, up at once at full on the scene's end with its music, and "Click to begin" when the
   pointer's lock was lost. The card is a fixed length: its title is cut to black `CARD_MS` (6.3 s) after its first frame,
@@ -1763,7 +1764,7 @@ first use.
   `turn`, the pattern's own frame count: `pattern.ts`, below), drawn alone over black; `sound` (a name and a level, or a list of up to four, played in
   order); `duck` (the scene's own sound held at a share for the frame); and `gain` (a name and a level: a gain of the
   scene's own held at that level from the frame, and set to nothing on the next frame without one). The last cue of a section may be `held`: its state stays from its frame, which is the
-  section's end. Every score has a `calm` variant for reduced motion. It is validated once (`checkScore`; `makeScore`
+  section's end. Every score has a `calm` variant, for reduced motion or the player's choice of it. It is validated once (`checkScore`; `makeScore`
   refuses the whole of it) and resolved to a table: for each section a look for each frame, a run of the same state one
   look (a torn, static or patterned frame its own).
 - **The player** (`player.ts`) starts a section when its anchor's event comes, or ahead of it where the scene expects
@@ -1867,7 +1868,7 @@ the score in use (`coldScore.ts`) and the scene's sounds, gain and duck. Play's 
   like a picture tube); and black held from frame 57. The held black and the end, and the title card after it, are timed
   from there: the end 1.6 s after it, 3.5 s after the sting, bounded where frames stop at its end and half a second of play.
   The pattern is more rapid full-frame flicker, and is never in the calm variant.
-- **Calm** (reduced motion): no build, no static, no pattern, no tear, no warning: one still of the clip on black for half a
+- **Calm** (reduced motion, or the title page's choice): no build, no static, no pattern, no tear, no warning: one still of the clip on black for half a
   second on the sting, then black, and the end 1.6 s after that.
 - **The game's picture** is read (through its stream) from the lull, for the build's torn frames, until the build's last
   torn frame has passed (its end, 3.6 s into the lull, or the sting where that comes first; the finish has no torn frame),
@@ -2057,7 +2058,7 @@ pattern and faded over the black, and the card's music) to the ending's own meas
   through the same shaper at its own level, whole after it: -2.39 dBFS peak, -1.70 with the silenced scene (-1.81 at 44.1
   kHz; straight to the master it was over -1). The master has no limiter (the engine's limiter, -3 dBFS at 20 to 1, is on
   the world's bus alone), so this is held by the silence and the shaper.
-- **Calm** (reduced motion): no swell, crackle or bright swell; the silence, then on the sting (whose beat says `calm`) the
+- **Calm** (reduced motion, or the title page's choice): no swell, crackle or bright swell; the silence, then on the sting (whose beat says `calm`) the
   hit, the crack and the roar through the shaper and `calmDrop` (6 dB) less after it, held for the still's half second,
   the roar then taken out over the join and the blast's fade in over it for the 1.6 s of black, 6 dB less; no air, no shriek
   and no held stretch.
