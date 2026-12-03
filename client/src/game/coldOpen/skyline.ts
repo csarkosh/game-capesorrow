@@ -289,3 +289,30 @@ function throughBox(s: Skyline, i: number, ex: number, ey: number, ez: number, d
   const top = s.tops[i] as number;
   return Math.min(ey + dy * t0, ey + dy * t1) < top;
 }
+
+/** Whether no building's footprint comes within `r` metres of (`x`, `z`) on the ground: open ground for a figure that wide and its margin. */
+export function groundOpen(s: Skyline, x: number, z: number, r: number): boolean {
+  if (s.count === 0 || s.cols === 0) return true;
+  const c0 = Math.max(0, Math.floor((x - r - s.x0) / SOLID_CELL));
+  const c1 = Math.min(s.cols - 1, Math.floor((x + r - s.x0) / SOLID_CELL));
+  const r0 = Math.max(0, Math.floor((z - r - s.z0) / SOLID_CELL));
+  const r1 = Math.min(s.rows - 1, Math.floor((z + r - s.z0) / SOLID_CELL));
+  const q = s.rects;
+  for (let cz = r0; cz <= r1; cz++) {
+    for (let cx = c0; cx <= c1; cx++) {
+      const cell = cz * s.cols + cx;
+      for (let j = s.start[cell] as number; j < (s.start[cell + 1] as number); j++) {
+        const o = (s.list[j] as number) * STRIDE;
+        const ux = q[o + 2] as number;
+        const uz = q[o + 3] as number;
+        const dx = x - (q[o] as number);
+        const dz = z - (q[o + 1] as number);
+        // The point in the building's own axes, and its distance outside the rectangle on each.
+        const eu = Math.max(0, Math.abs(dx * ux + dz * uz) - (q[o + 4] as number));
+        const ev = Math.max(0, Math.abs(dx * uz - dz * ux) - (q[o + 5] as number));
+        if (eu * eu + ev * ev < r * r) return false;
+      }
+    }
+  }
+  return true;
+}

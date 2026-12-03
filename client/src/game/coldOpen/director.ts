@@ -202,6 +202,8 @@ export type DirectorTown = {
   clearTo(ex: number, ey: number, ez: number, px: number, py: number, pz: number): number;
   /** The lookouts within `reach` metres ahead of the player at (`x`, `z`) going along (`dx`, `dz`), in order along the way (`lookoutsAhead` in `coldTown.ts`). */
   lookoutsAhead(x: number, z: number, dx: number, dz: number, reach: number): readonly Lookout[];
+  /** Whether no building's footprint comes within `r` metres of (`x`, `z`) (`groundOpen`); absent, the ground counts as open everywhere. The director reads none of it. */
+  open?(x: number, z: number, r: number): boolean;
 };
 
 /** The lookout an appearance was placed for: where, how far along the way, whether a crossing and whether down its side street, and its distance from there. */
@@ -326,6 +328,40 @@ export function figureShows(town: Pick<DirectorTown, "blocked">, view: DirectorV
     return true;
   }
   return false;
+}
+
+/**
+ * The glow on the stage placed for this frame (see the header, "Its glow"): on the line from the eye through the creature, facing the eye,
+ * `behind` metres past it as last placed (null for a new appearance), moved by this frame's one line of sight (`clearTo`), and sized and
+ * dimmed for its distance. Its alpha is the caller's. Returns how far behind it now stands, or `behind` unchanged with nothing on the stage.
+ */
+export function placeGlow(town: Pick<DirectorTown, "clearTo">, stage: Stage, behind: number | null, dt: number): number | null {
+  const c = stage.creature;
+  const card = stage.card;
+  if (c === null || card === null) return behind;
+  const e = stage.eye;
+  const dx = c.x - e.x;
+  const dz = c.z - e.z;
+  const d = Math.hypot(dx, dz);
+  const ux = d > 1e-6 ? dx / d : Math.sin(c.yaw + Math.PI);
+  const uz = d > 1e-6 ? dz / d : Math.cos(c.yaw + Math.PI);
+  const aimY = c.y + CARD_AIM * CREATURE_HEIGHT;
+  /** The height of the eye's line through its aim, `b` metres past the creature. */
+  const lineY = (b: number): number => (d > 1e-6 ? e.y + ((aimY - e.y) * (d + b)) / d : aimY);
+  // The one line of sight a frame: how far past the creature the eye's line is clear of the buildings, out to `CARD_BEHIND`.
+  const clear = town.clearTo(c.x, aimY, c.z, c.x + ux * CARD_BEHIND, lineY(CARD_BEHIND), c.z + uz * CARD_BEHIND);
+  const want = clear >= 1 ? CARD_BEHIND : Math.min(CARD_BEHIND, Math.max(CARD_NEAREST, clear * CARD_BEHIND - CARD_MARGIN));
+  let b = behind;
+  if (b === null || want < b) b = want;
+  else if (dt > 0) b += (want - b) * (1 - Math.exp(-dt / CARD_EASE));
+  card.x = c.x + ux * b;
+  card.z = c.z + uz * b;
+  card.y = lineY(b);
+  card.yaw = Math.atan2(e.x - card.x, e.z - card.z);
+  // As large to the eye as at `CARD_BEHIND`, and dimmer as it comes nearer.
+  card.scale = d > 1e-6 ? (d + b) / (d + CARD_BEHIND) : 1;
+  card.light = CARD_DIM + ((1 - CARD_DIM) * (b - CARD_NEAREST)) / (CARD_BEHIND - CARD_NEAREST);
+  return b;
 }
 
 /** A stage with nothing on it. */
@@ -820,31 +856,9 @@ export function createDirector(
 
   /** The glow on the line from the eye through the creature, facing the eye, fading in. */
   const placeCard = (dt: number): void => {
-    const c = stage.creature;
     const card = stage.card;
-    if (c === null || card === null) return;
-    const e = stage.eye;
-    const dx = c.x - e.x;
-    const dz = c.z - e.z;
-    const d = Math.hypot(dx, dz);
-    const ux = d > 1e-6 ? dx / d : Math.sin(c.yaw + Math.PI);
-    const uz = d > 1e-6 ? dz / d : Math.cos(c.yaw + Math.PI);
-    const aimY = c.y + CARD_AIM * CREATURE_HEIGHT;
-    /** The height of the eye's line through its aim, `b` metres past the creature. */
-    const lineY = (b: number): number => (d > 1e-6 ? e.y + ((aimY - e.y) * (d + b)) / d : aimY);
-    // The one line of sight a frame: how far past the creature the eye's line is clear of the buildings, out to `CARD_BEHIND`.
-    const clear = town.clearTo(c.x, aimY, c.z, c.x + ux * CARD_BEHIND, lineY(CARD_BEHIND), c.z + uz * CARD_BEHIND);
-    const want = clear >= 1 ? CARD_BEHIND : Math.min(CARD_BEHIND, Math.max(CARD_NEAREST, clear * CARD_BEHIND - CARD_MARGIN));
-    if (cardBehind === null || want < cardBehind) cardBehind = want;
-    else if (dt > 0) cardBehind += (want - cardBehind) * (1 - Math.exp(-dt / CARD_EASE));
-    const b = cardBehind;
-    card.x = c.x + ux * b;
-    card.z = c.z + uz * b;
-    card.y = lineY(b);
-    card.yaw = Math.atan2(e.x - card.x, e.z - card.z);
-    // As large to the eye as at `CARD_BEHIND`, and dimmer as it comes nearer.
-    card.scale = d > 1e-6 ? (d + b) / (d + CARD_BEHIND) : 1;
-    card.light = CARD_DIM + ((1 - CARD_DIM) * (b - CARD_NEAREST)) / (CARD_BEHIND - CARD_NEAREST);
+    if (stage.creature === null || card === null) return;
+    cardBehind = placeGlow(town, stage, cardBehind, dt);
     // Out of the murk, the glow comes and goes with the figure; out of sight it fades in over `cardFade`, and out with a withdrawal.
     if (dt > 0) card.alpha = arrivedInView ? stage.fade : Math.min(1, card.alpha + dt / tuning.cardFade, stage.fade);
   };
