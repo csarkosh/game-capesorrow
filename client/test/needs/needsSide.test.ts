@@ -3,23 +3,22 @@ import { WALK_SIDE } from "../../src/game.js";
 import { awakeCount, createNeedsSide, THOUGHT_SECONDS, waitingLine } from "../../src/game/needs/needsSide.js";
 import { DRUNK_VIEW } from "../../src/game/needs/drunkLook.js";
 import { THOUGHTS } from "../../src/game/peopleWords.js";
-import { slur } from "../../src/game/needs/slur.js";
 import { ASLEEP, OUTSIDE, SITTING } from "../../src/sim/inside/rooms.js";
 import { HOUR_TICKS, newNeeds, type Needs } from "../../src/sim/needs/needs.js";
 import { newRide } from "../../src/sim/car/rules.js";
 import type { WalkState, Walker } from "../../src/sim.js";
 
-type Log = { heard: (string | null)[]; dark: boolean[]; blur: number[]; prompt: (string | null)[]; growls: number; swallows: number };
+type Log = { heard: (string | null)[]; heardDrunk: boolean[]; dark: boolean[]; blur: number[]; prompt: (string | null)[]; growls: number; swallows: number };
 
 function setup(): { host: never; log: Log; time: { now: number } } {
-  const log: Log = { heard: [], dark: [], blur: [], prompt: [], growls: 0, swallows: 0 };
+  const log: Log = { heard: [], heardDrunk: [], dark: [], blur: [], prompt: [], growls: 0, swallows: 0 };
   const time = { now: 100 };
   const host = {
     base: { hour: 12 }, appliedHour: 12, touchStart: false,
     touchModel: { interactDown: () => undefined, interactUp: () => undefined },
     ambient: { growl: () => log.growls++, swallow: () => log.swallows++ },
     hud: {
-      setHeard: (l: string | null) => log.heard.push(l),
+      setHeard: (l: string | null, drunk?: boolean) => { log.heard.push(l); log.heardDrunk.push(drunk === true); },
       setDark: (d: boolean) => log.dark.push(d),
       setBlur: (px: number) => log.blur.push(px),
       setPrompt: (l: string | null) => log.prompt.push(l),
@@ -50,12 +49,13 @@ describe("the needs' half of a session", () => {
     side.afterSync(undefined as never, s, 1, me, null);
     expect(log.heard).toHaveLength(2);
   });
-  it("slurs a thought said at 4 drinks, and not below", () => {
+  it("hands a thought said at 4 drinks to the HUD as drunk (slurred there, after translation)", () => {
     const { host, log, time } = setup();
     const side = createNeedsSide(host, WALK_SIDE, { clock: () => time.now, reduced: () => false });
     const me = walker(1, needsAt({ drankAt: 0, ateAt: 6 * HOUR_TICKS, sleptAt: 6 * HOUR_TICKS, washedAt: 6 * HOUR_TICKS, drinks: 9, drinksAt: 6 * HOUR_TICKS }));
     side.afterSync(undefined as never, stateOf(6 * HOUR_TICKS, me), 1, me, null);
-    expect(log.heard[0]).toBe(slur(THOUGHTS.thirst.due[0] as string, "en"));
+    expect(log.heard[0]).toBe(THOUGHTS.thirst.due[0]);
+    expect(log.heardDrunk[0]).toBe(true);
   });
   it("takes a voiced thought's place through the one function", () => {
     const { host, time } = setup();

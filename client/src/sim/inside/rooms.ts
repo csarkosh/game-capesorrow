@@ -20,6 +20,7 @@ import { barDesign } from "./designs/bar.js";
 import { cafeDesign } from "./designs/cafe.js";
 import { lodgingDesign } from "./designs/lodging.js";
 import { municipalDesign } from "./designs/municipal.js";
+import { restaurantDesign } from "./designs/restaurant.js";
 
 export { FRONT_WALL };
 
@@ -50,9 +51,9 @@ const FIT = 0.001;
 export type RoomSolid = { readonly s: number; readonly d: number; readonly ax: number; readonly ad: number; readonly ha: number; readonly hb: number };
 
 export type InsideRoom = {
-  /** 1 the bar, 2 the cafe, 3 the lodging, 4 the municipal building (the player's office): what `Inside.place` holds. The name is what a room serves by (`needs/spots.ts` `servesOf`: a room named "restaurant" would serve meals, none is built yet). */
+  /** 1 the bar, 2 the cafe, 3 the lodging, 4 the municipal building (the player's office), 5 the restaurant (the salmon house): what `Inside.place` holds. A peer that knows no room 5 is on another level (`TOWN_GEN` 27 is part of the level id), so the wire needs no new number for it. The name is what a room serves by (`needs/spots.ts` `servesOf`). */
   readonly id: number;
-  readonly name: "bar" | "cafe" | "lodging" | "office";
+  readonly name: "bar" | "cafe" | "lodging" | "office" | "restaurant";
   readonly building: number;
   /** The unit of the building the room is, or -1 for the municipal building's, which has no unit (`municipal.ts` makes its inside). */
   readonly unit: number;
@@ -155,8 +156,24 @@ function make(seed: number): readonly InsideRoom[] {
     const doorS = design.doorS;
     const streetY = ground.heightAt(ox + fr.t.x * doorS + fr.n.x * ARRIVE_OUT, oz + fr.t.z * doorS + fr.n.z * ARRIVE_OUT);
     rooms.push({
-      id: rooms.length + 1, name: "office", building: hall.building, unit: -1, ox, oz, nx: fr.n.x, nz: fr.n.z, tx: fr.t.x, tz: fr.t.z,
+      id: 4, name: "office", building: hall.building, unit: -1, ox, oz, nx: fr.n.x, nz: fr.n.z, tx: fr.t.x, tz: fr.t.z,
       s0: 0, s1: design.width, depth: design.depth, ceiling: design.height, doorS, doorWidth: design.doorWidth, streetY, floorY: streetY + LIFT, solids: solidsOf(design, 0), design,
+    });
+  }
+  // The restaurant, room 5: the salmon house in the plan's restaurant (or diner) unit.
+  const eat = plan.places.restaurant;
+  const use = plan.uses[eat.building];
+  const ef = use?.frame;
+  const unit = use?.units.find((u) => u.id === eat.unit);
+  if (ef !== undefined && ef !== null && unit !== undefined) {
+    const ox = anchor.x + ef.origin.x;
+    const oz = anchor.z + ef.origin.z;
+    const doorS = unit.door.s;
+    const streetY = ground.heightAt(ox + ef.t.x * doorS + ef.n.x * ARRIVE_OUT, oz + ef.t.z * doorS + ef.n.z * ARRIVE_OUT);
+    const design = restaurantDesign({ id: eat.building * 31 + unit.id, width: unit.s1 - unit.s0, maxDepth: ef.depth - 1, height: unit.interior.ceiling, doorS: doorS - unit.s0, doorWidth: unit.door.width, name: unit.tenant?.name ?? "RESTAURANT" });
+    rooms.push({
+      id: 5, name: "restaurant", building: eat.building, unit: unit.id, ox, oz, nx: ef.n.x, nz: ef.n.z, tx: ef.t.x, tz: ef.t.z,
+      s0: unit.s0, s1: unit.s1, depth: design.depth, ceiling: design.height, doorS, doorWidth: unit.door.width, streetY, floorY: streetY + LIFT, solids: solidsOf(design, unit.s0), design,
     });
   }
   return rooms;

@@ -15,5 +15,7 @@
  * 26: the downtown built up and the highway's own out of it: the strip is one or two company blocks at the town's north or south end (`planStrip`, the `strip` stream) holding only the highway's kinds; the school and
  * hospital stand on the hill; the downtown is the old one without the strip's blocks (no more blocks, no larger a box, no fewer shops); no block under 85 percent built, the core's shops 1 to 4 storeys (half 3 or more),
  * hotels 4 to 6, apartments and boarding houses 3 to 4; the main city is busy: vacancy at most 0.10 in the core and 0.15 in the whole downtown, no ruin; an outer block holds no house.
+ *
+ * 27: every town has an open restaurant or diner in the downtown, recorded in `plan.places.restaurant` (the salmon house a player walks into).
  */
-export const TOWN_GEN = 26;
+export const TOWN_GEN = 27;

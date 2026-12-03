@@ -142,7 +142,7 @@ describe("the empty game as the page's shell is handed it", () => {
 
   it("is started by an entry that registers the shipped files and the terrain first", () => {
     expect(code("main.ts").trim()).toBe(
-      ['import "./assets.js";', 'import "./terrain.js";', 'import { startShell } from "@csarkosh/engine/shell";', 'import { forgetFormerPaths } from "./formerPath.js";', 'import { PORTASHTON_PAGE } from "./page.js";', "", "startShell(PORTASHTON_PAGE);", "void forgetFormerPaths({ origin: location.origin, caches: globalThis.caches, workers: navigator.serviceWorker });"].join("\n"),
+      ['import "./assets.js";', 'import "./terrain.js";', 'import { startShell } from "@csarkosh/engine/shell";', 'import { forgetFormerPaths } from "./formerPath.js";', 'import { PORTASHTON_PAGE } from "./page.js";', 'import { startLanguage, useLanguage } from "./i18n/load.js";', 'import { renderLanguageChoice } from "./i18n/settingsWords.js";', 'import { tr } from "./i18n/tr.js";', 'import { setSettingsExtra, setWords } from "@csarkosh/engine/game/words";', "", "await useLanguage(startLanguage());", "", "setWords(tr);", "setSettingsExtra(renderLanguageChoice);", "", "startShell(PORTASHTON_PAGE);", "void forgetFormerPaths({ origin: location.origin, caches: globalThis.caches, workers: navigator.serviceWorker });"].join("\n"),
     );
     // The worker registers the terrain for itself, before it serves the world's work.
     expect(code("world.worker.ts").trim().startsWith('import "./terrain.js";')).toBe(true);

@@ -214,7 +214,7 @@ export function planUses(input: BizInput, townRng: Rng): BuildingUse[] {
   // the day or empty is opened; where there is none, the building that is the kind's own gets its bay open, and for the cafe a bay of a shop of the downtown takes the trade.
   const downSet = input.downtown;
   const isDown = (d: Draft): boolean => d.b.lot >= 0 && downSet.includes(ctx.lots[d.b.lot]!.block);
-  const ensure = (trades: readonly Trade[], kinds: readonly Building["kind"][]): void => {
+  const ensure = (trades: readonly Trade[], kinds: readonly Building["kind"][], keep: readonly Trade[] = []): void => {
     for (const d of drafts) for (let k = 0; k < d.geos.length; k++) if (isDown(d) && (kinds.length === 0 || kinds.includes(d.b.kind)) && d.slots[k] === "open" && d.trades[k] !== null && trades.includes(d.trades[k]!)) return;
     const set = (d: Draft, k: number, trade: Trade): void => {
       const cur = d.trades[k];
@@ -238,7 +238,7 @@ export function planUses(input: BizInput, townRng: Rng): BuildingUse[] {
       if (!isDown(d) || d.b.kind !== "storefront" || d.b.state !== "open") continue;
       for (let k = 0; k < d.geos.length; k++) {
         const cur = d.trades[k];
-        if (cur !== null && cur !== undefined && essentials.includes(cur)) continue;
+        if (cur !== null && cur !== undefined && (essentials.includes(cur) || keep.includes(cur))) continue;
         const w = d.geos[k]!.s1 - d.geos[k]!.s0;
         if (best === null || w > best.w) best = { d, k, w };
       }
@@ -269,6 +269,8 @@ export function planUses(input: BizInput, townRng: Rng): BuildingUse[] {
   }
   ensure(["tavern"], ["tavern"]);
   ensure(["cafe"], []);
+  // And a restaurant (or a diner), for the room a player walks into (`places.restaurant`); a bay it takes over is never the bar's or the lodging's.
+  ensure(["restaurant", "diner"], [], ["tavern", "hotel", "motel", "inn", "rooming house"]);
 
   // ---- Pass C: each building.
   const out: BuildingUse[] = [];

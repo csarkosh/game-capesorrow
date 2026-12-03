@@ -2,6 +2,7 @@
  * A drunk player's speech, as it is shown: `slur` changes the words at display and never the stored text. It acts only in English; every other language is returned as it came,
  * since its sounds are not these. An `s` in a word of three letters or more becomes `sh`, and every third word has its first vowel doubled. The word count never changes.
  */
+import { currentLanguage } from "../../i18n/tr.js";
 
 const VOWEL = /[aeiouAEIOU]/;
 
@@ -29,8 +30,8 @@ export function slur(text: string, language: string): string {
 }
 
 /**
- * The language the game's words are shown in. The game is English-only today, so this is "en" whatever the browser says; the translation branch replaces it with the chosen language.
+ * The language the game's words are shown in. The language the player chose (`i18n/tr.ts`).
  */
 export function displayLanguage(): string {
-  return "en";
+  return currentLanguage();
 }

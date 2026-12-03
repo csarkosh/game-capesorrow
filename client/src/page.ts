@@ -3,6 +3,7 @@
  * own of the page: a title page with Play, Settings and Credits, and the opening Play starts
  * (`game/opening/opening.ts`), which carries the title film into the game under a readout of the load.
  */
+import { tr } from "./i18n/tr.js";
 import { registerGameWorker } from "@csarkosh/engine/game/gameWorkerLink";
 import { loadManifestUrl, readLoadManifest } from "@csarkosh/engine/game/loadManifest";
 import { isMode, createModeKeeper } from "@csarkosh/engine/game/modeList";
@@ -102,7 +103,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     // The load's footage turns slowly, from level (`filmTurn.ts`); the title page's film does not.
     filmTurn.begin();
     const made = createOpening(document.body, {
-      words: OPENING_WORDS,
+      words: { ...OPENING_WORDS, downloadLabel: tr(OPENING_WORDS.downloadLabel), waiting: tr(OPENING_WORDS.waiting) },
       check: check(),
       footage,
       stillOnly: still,

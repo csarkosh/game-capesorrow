@@ -11,7 +11,7 @@ export type Palette = {
   street: string; streetCasing: string; major: string; majorCasing: string; wharf: string; wharfCasing: string; track: string; trackCasing: string;
   rail: string; stair: string; text: string; halo: string;
   route: string; routeEdge: string; player: string; ring: string; flag: string; panel: string; panelText: string;
-  bar: string; cafe: string; lodging: string; office: string;
+  bar: string; cafe: string; lodging: string; office: string; restaurant: string;
 };
 
 const FOOT_DAY: Palette = {
@@ -20,7 +20,7 @@ const FOOT_DAY: Palette = {
   street: "#ffffff", streetCasing: "#d8d4cc", major: "#ffffff", majorCasing: "#d8d4cc", wharf: "#f1e8d4", wharfCasing: "#cdbf9f", track: "#ece3cd", trackCasing: "#cbbf9f",
   rail: "#a9a69f", stair: "#b9b4aa", text: "#5f6368", halo: "#ffffff",
   route: "#4a86f0", routeEdge: "#2a5fc8", player: "#2a6fe8", ring: "#ffffff", flag: "#2a6fe8", panel: "#ffffff", panelText: "#3c4043",
-  bar: "#e8710a", cafe: "#a85d1c", lodging: "#8e44c9", office: "#0f9aa8",
+  bar: "#e8710a", cafe: "#a85d1c", lodging: "#8e44c9", office: "#0f9aa8", restaurant: "#d9473f",
 };
 const DRIVE_DAY: Palette = {
   ...FOOT_DAY,
@@ -33,7 +33,7 @@ const FOOT_NIGHT: Palette = {
   street: "#3a4658", streetCasing: "#1b2432", major: "#3a4658", majorCasing: "#1b2432", wharf: "#41485a", wharfCasing: "#1b2432", track: "#333d4d", trackCasing: "#1b2432",
   rail: "#5c677a", stair: "#566176", text: "#9aa6b8", halo: "#242f3e",
   route: "#6ea0ff", routeEdge: "#3b6fd8", player: "#5b9bff", ring: "#ffffff", flag: "#6ea0ff", panel: "#1f2937", panelText: "#c8d1e0",
-  bar: "#f08a2c", cafe: "#c97a36", lodging: "#a566dc", office: "#2ab6c4",
+  bar: "#f08a2c", cafe: "#c97a36", lodging: "#a566dc", office: "#2ab6c4", restaurant: "#ef6a5c",
 };
 const DRIVE_NIGHT: Palette = {
   ...FOOT_NIGHT,
@@ -75,7 +75,7 @@ const SOFT = {
   ground: { keys: ["water", "land", "made", "green", "block", "deck"], gray: 0.45, haze: 0.35 },
   drawn: { keys: ["building", "buildingEdge", "landmark", "landmarkEdge", "street", "streetCasing", "major", "majorCasing", "wharf", "wharfCasing", "track", "trackCasing", "rail", "stair"], gray: 0.35, haze: 0.15 },
   lettering: { keys: ["text", "halo"], gray: 0.2, haze: 0.25 },
-  pins: { keys: ["bar", "cafe", "lodging", "office"], gray: 0.3, haze: 0 },
+  pins: { keys: ["bar", "cafe", "lodging", "office", "restaurant"], gray: 0.3, haze: 0 },
 } as const;
 const HAZE_DAY = "#e2dfd8", HAZE_NIGHT = "#1a2230";
 

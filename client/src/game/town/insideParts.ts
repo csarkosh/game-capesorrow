@@ -274,7 +274,7 @@ function designPeople(g: TownGround, room: InsideRoom): PlacedPerson[] {
         rate: 0.95 + 0.05 * (i % 3),
       },
       at: { x: at[0], y: at[1], z: at[2], yaw: Math.atan2(way[0], way[2]) },
-      hours,
+      hours: p.hours ?? hours,
       outdoor: false,
       held: null,
       room: room.id,

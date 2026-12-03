@@ -23,7 +23,6 @@ import { blinking, newBlinks } from "./blinks.js";
 import { needsDark } from "./fades.js";
 import { newCues, stepCues } from "./cues.js";
 import { DRUNK_VIEW, blurOf, swayOf } from "./drunkLook.js";
-import { displayLanguage, slur } from "./slur.js";
 import { newThoughts, stepThoughts } from "./thoughts.js";
 
 type CapeSide = SessionSide<WalkWorld, WalkState, Walker, WalkRenderer, WalkHost, WalkClient>;
@@ -70,12 +69,13 @@ export function createNeedsSide(
   const blinks = newBlinks();
   const cues = newCues();
   // The caption standing now (until a time) and whether it was said drunk.
-  const caption = { text: "", until: -1 };
+  const caption = { text: "", drunk: false, until: -1 };
   const sayThought: SayThought =
     opts.say ??
     ((_id, text, drunk) => {
-      // Slurred once, as it is said.
-      caption.text = drunk ? slur(text, displayLanguage()) : text;
+      // Kept plain: the HUD translates it and then slurs it (`setHeard`).
+      caption.text = text;
+      caption.drunk = drunk;
       caption.until = clock() + THOUGHT_SECONDS;
     });
   // Whether the waiting line stands over the door's line.
@@ -145,7 +145,7 @@ export function createNeedsSide(
         }
       }
       // The caption stands over what the room's murmur set, until it is time for it to go.
-      if (now < caption.until) host.hud.setHeard(caption.text);
+      if (now < caption.until) host.hud.setHeard(caption.text, caption.drunk);
 
       // The bed and the shower fade the screen out, and in again as the player is up (the doors' own dark).
       if (self.ride.phase === FOOT && needsDark(self.inside.phase, self.inside.ticks)) host.hud.setDark(true);
