@@ -1160,8 +1160,8 @@ in `GOING_IN` and `GOING_OUT`, never the click, so the screen is black before th
 
 ### On the wire
 
-Three bytes more for each player after the ride: the room's id, the phase and its ticks (`MOVER_BYTES` is 31, `WALK_PROTOCOL`
-7). A read refuses a phase outside the four and a room's id that is 0 unless the phase is `OUTSIDE`. The host's word
+Three bytes more for each player after the ride: the room's id, the phase and its ticks (`MOVER_BYTES` is 58, `WALK_PROTOCOL`
+8). A read refuses a phase outside the seven and a room's id that is 0 unless the phase is `OUTSIDE`. The host's word
 corrects the local player's `inside` as it does the ride. `view` leaves out of the frame every other player who is not where
 the local player is (the room's id for `INSIDE` and `GOING_OUT`, else the street), since a player in a room is 60 m up and
 must not be drawn to someone in the street, nor the reverse. The console's `goin bar`, `goin cafe`, `goin lodging` and

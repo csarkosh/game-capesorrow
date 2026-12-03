@@ -64,7 +64,7 @@ describe("the empty game's snapshot", () => {
     const bytes = encodeWalkSnapshot(shot);
     expect(new Uint8Array(bytes)[0]).toBe(MessageType.Snapshot);
     expect(bytes.byteLength).toBe(14 + 2 * MOVER_BYTES + 1);
-    expect(MOVER_BYTES).toBe(57);
+    expect(MOVER_BYTES).toBe(58);
   });
 
   it("comes back as it went, to the wire's precision", () => {

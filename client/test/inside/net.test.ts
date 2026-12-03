@@ -34,10 +34,10 @@ describe("a player's place by the rooms on the wire", () => {
     const back = decodeWalkSnapshot(bytes);
     expect(back.players.map((p) => p.inside)).toEqual(players.map((p) => p.inside));
     const v = new DataView(bytes);
-    // The mover's last three bytes: the room, the phase, the ticks.
+    // The room, the phase, the ticks (two bytes).
     const at = HEAD + 1 * MOVER_BYTES + 28;
-    expect([v.getUint8(at), v.getUint8(at + 1), v.getUint8(at + 2)]).toEqual([3, GOING_IN, 27]);
-    expect(MOVER_BYTES).toBe(57);
+    expect([v.getUint8(at), v.getUint8(at + 1), v.getUint16(at + 2, true)]).toEqual([3, GOING_IN, 27]);
+    expect(MOVER_BYTES).toBe(58);
   }, timeLimit(60_000));
 
   /** The snapshot's one mover, with its place by the rooms written over. */

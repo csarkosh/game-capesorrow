@@ -31,11 +31,11 @@ export type WalkSnapshot = { tick: number; lastProcessedInput: number; clockShif
 const HEAD_BYTES = 1 + 4 + 4 + 1 + 4;
 /**
  * An id, a place, a velocity, a yaw, a pitch, whether the player stands, the ride (a car's id, a seat (signed), a phase and its ticks), and where the
- * player is by the rooms: the room's id (0 in the street), a phase and its ticks (28 to 30); then the needs: four int32 ticks, each -1 for not
- * started (31 to 46: drank, ate, slept, washed), the drinks (47, 0 to `MAX_DRINKS`) and the tick they are counted from (48 to 51, int32); the spot
- * held while sitting, asleep or washing (52 to 53, uint16, 0 none); and the order in progress: the item (54, int8, -1 none to 3) and its ticks (55 to 56, uint16).
+ * player is by the rooms: the room's id (0 in the street), a phase (28 to 29) and its ticks (30 to 31, uint16: a wash is 300); then the needs: four int32 ticks, each -1 for not
+ * started (32 to 47: drank, ate, slept, washed), the drinks (48, 0 to `MAX_DRINKS`) and the tick they are counted from (49 to 52, int32); the spot
+ * held while sitting, asleep or washing (53 to 54, uint16, 0 none); and the order in progress: the item (55, int8, -1 none to 3) and its ticks (56 to 57, uint16).
  */
-export const MOVER_BYTES = 2 + 12 + 6 + 2 + 1 + 1 + 4 + 3 + 16 + 1 + 4 + 2 + 1 + 2;
+export const MOVER_BYTES = 2 + 12 + 6 + 2 + 1 + 1 + 4 + 4 + 16 + 1 + 4 + 2 + 1 + 2;
 /**
  * A car, at the offsets from its start: the id (0), the place (1 to 12), the heading (13 to 16), the speed and the slip
  * (17 to 20), the steer (21 to 22), the throttle (23) and the turn (24), a flags byte (25), four seats (26 to 33), and the
@@ -74,7 +74,7 @@ function readRide(car: number, seat: number, phase: number, ticks: number, taken
 }
 
 /**
- * A player's place by the rooms as read off the wire, or an error: a phase must be one of the four, and the room's id is 0 exactly when the player is
+ * A player's place by the rooms as read off the wire, or an error: a phase must be one of the seven, and the room's id is 0 exactly when the player is
  * in the street. (Whether the id names a room is the rules' to find: `insideMove` puts a player of no room back in the street.)
  */
 function readInside(place: number, phase: number, ticks: number, spot: number): Inside {
@@ -134,16 +134,16 @@ export function encodeWalkSnapshot(snapshot: WalkSnapshot): ArrayBuffer {
     view.setUint8(o + 27, p.ride.ticks);
     view.setUint8(o + 28, p.inside.place);
     view.setUint8(o + 29, p.inside.phase);
-    view.setUint8(o + 30, p.inside.ticks);
-    view.setInt32(o + 31, p.needs.drankAt, true);
-    view.setInt32(o + 35, p.needs.ateAt, true);
-    view.setInt32(o + 39, p.needs.sleptAt, true);
-    view.setInt32(o + 43, p.needs.washedAt, true);
-    view.setUint8(o + 47, p.needs.drinks);
-    view.setInt32(o + 48, p.needs.drinksAt, true);
-    view.setUint16(o + 52, p.inside.spot, true);
-    view.setInt8(o + 54, p.order.item);
-    view.setUint16(o + 55, clamp(p.order.ticks, 0, 65535), true);
+    view.setUint16(o + 30, clamp(p.inside.ticks, 0, 65535), true);
+    view.setInt32(o + 32, p.needs.drankAt, true);
+    view.setInt32(o + 36, p.needs.ateAt, true);
+    view.setInt32(o + 40, p.needs.sleptAt, true);
+    view.setInt32(o + 44, p.needs.washedAt, true);
+    view.setUint8(o + 48, p.needs.drinks);
+    view.setInt32(o + 49, p.needs.drinksAt, true);
+    view.setUint16(o + 53, p.inside.spot, true);
+    view.setInt8(o + 55, p.order.item);
+    view.setUint16(o + 56, clamp(p.order.ticks, 0, 65535), true);
     o += MOVER_BYTES;
   }
   view.setUint8(o, snapshot.cars.length);
@@ -193,9 +193,9 @@ export function decodeWalkSnapshot(buffer: ArrayBuffer): WalkSnapshot {
       pitch: dequantizePitch(view.getInt8(o + 22)),
       grounded: view.getUint8(o + 23) === 1,
       ride: readRide(view.getUint8(o + 24), view.getInt8(o + 25), view.getUint8(o + 26), view.getUint8(o + 27), taken),
-      inside: readInside(view.getUint8(o + 28), view.getUint8(o + 29), view.getUint8(o + 30), view.getUint16(o + 52, true)),
-      needs: readNeeds(view.getInt32(o + 31, true), view.getInt32(o + 35, true), view.getInt32(o + 39, true), view.getInt32(o + 43, true), view.getUint8(o + 47), view.getInt32(o + 48, true)),
-      order: readOrder(view.getInt8(o + 54), view.getUint16(o + 55, true)),
+      inside: readInside(view.getUint8(o + 28), view.getUint8(o + 29), view.getUint16(o + 30, true), view.getUint16(o + 53, true)),
+      needs: readNeeds(view.getInt32(o + 32, true), view.getInt32(o + 36, true), view.getInt32(o + 40, true), view.getInt32(o + 44, true), view.getUint8(o + 48), view.getInt32(o + 49, true)),
+      order: readOrder(view.getInt8(o + 55), view.getUint16(o + 56, true)),
     });
     o += MOVER_BYTES;
   }
@@ -318,12 +318,14 @@ export const WALK: NetGame<WalkWorld, Walker, WalkSnapshot, WalkState, never> = 
     // A room is built 60 m over the street: a player is shown only to those where they are, the street's players to each other and a room's to those in it.
     const here = local === undefined ? 0 : whereIs(local.inside);
     // The others stand where the blended pair has them; the local player is the predicted world's own.
+    let awakeOthers = 0;
     for (const p of between?.players ?? []) {
+      if (p.id !== localId && p.inside.phase !== ASLEEP) awakeOthers++;
       if (p.id === localId || whereIs(p.inside) !== here) continue;
       const known = p.ride.phase === FOOT || cars.some((c) => c.id === p.ride.car);
       players.set(p.id, { id: p.id, pos: cloneVec3(p.pos), vel: cloneVec3(p.vel), yaw: p.yaw, pitch: p.pitch, grounded: p.grounded, lastProcessedInput: 0, ride: known ? { ...p.ride } : newRide(), needs: { ...p.needs }, inside: { ...p.inside }, order: { ...p.order } });
     }
-    if (local === undefined) return { tick: world.state.tick, players, nextEntityId: world.state.nextEntityId, rngSeed: world.state.rngSeed, cars, clockShift: world.state.clockShift };
+    if (local === undefined) return { tick: world.state.tick, players, nextEntityId: world.state.nextEntityId, rngSeed: world.state.rngSeed, cars, clockShift: world.state.clockShift, ...(between === null ? {} : { awakeOthers }) };
     // A rider other than the driver sits in the car as the blended pair has it, so the body is in the car that is drawn and not where the host's car will be a moment on. With no snapshot the cars are the world's, and the body is already in its seat.
     const rides = local.ride.phase === SEATED || local.ride.phase === LEAVING;
     const car = between !== null && rides && driven === 0 ? cars.find((c) => c.id === local.ride.car) : undefined;
@@ -334,6 +336,6 @@ export const WALK: NetGame<WalkWorld, Walker, WalkSnapshot, WalkState, never> = 
     } else {
       players.set(localId, local);
     }
-    return { tick: world.state.tick, players, nextEntityId: world.state.nextEntityId, rngSeed: world.state.rngSeed, cars, clockShift: world.state.clockShift };
+    return { tick: world.state.tick, players, nextEntityId: world.state.nextEntityId, rngSeed: world.state.rngSeed, cars, clockShift: world.state.clockShift, ...(between === null ? {} : { awakeOthers }) };
   },
 };

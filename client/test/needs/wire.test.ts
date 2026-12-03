@@ -34,25 +34,30 @@ describe("the needs and the clock on the wire", () => {
     expect(decodeWalkSnapshot(bytes)).toEqual(shot);
   });
 
+  it("round-trips the ticks of a wash over 255", () => {
+    const wash = mover({ place: 3, phase: WASHING, ticks: 300, spot: 13 });
+    expect(decodeWalkSnapshot(encodeWalkSnapshot(snapOf([wash]))).players[0]?.inside.ticks).toBe(300);
+  });
+
   it("throws on drinks of 16 or more, an order of no item, and a seat or bed of no room", () => {
     const base = (): ArrayBuffer => encodeWalkSnapshot(snapOf([mover({ place: 1, phase: SITTING, ticks: 0, spot: 3 })]));
     const drinks = base();
-    new DataView(drinks).setUint8(HEAD + 47, 16);
+    new DataView(drinks).setUint8(HEAD + 48, 16);
     expect(() => decodeWalkSnapshot(drinks)).toThrow();
     const item = base();
-    new DataView(item).setInt8(HEAD + 54, 4);
+    new DataView(item).setInt8(HEAD + 55, 4);
     expect(() => decodeWalkSnapshot(item)).toThrow();
     const item2 = base();
-    new DataView(item2).setInt8(HEAD + 54, -2);
+    new DataView(item2).setInt8(HEAD + 55, -2);
     expect(() => decodeWalkSnapshot(item2)).toThrow();
     const room = base();
     new DataView(room).setUint8(HEAD + 28, 0);
     expect(() => decodeWalkSnapshot(room)).toThrow();
     const spot = base();
-    new DataView(spot).setUint16(HEAD + 52, 0, true);
+    new DataView(spot).setUint16(HEAD + 53, 0, true);
     expect(() => decodeWalkSnapshot(spot)).toThrow();
     const stray = encodeWalkSnapshot(snapOf([mover({ place: 1, phase: INSIDE, ticks: 0, spot: 0 })]));
-    new DataView(stray).setUint16(HEAD + 52, 5, true);
+    new DataView(stray).setUint16(HEAD + 53, 5, true);
     expect(() => decodeWalkSnapshot(stray)).toThrow();
   });
 
@@ -85,5 +90,20 @@ describe("the needs and the clock on the wire", () => {
     const view = WALK.view(local, me, blended, blended);
     expect(view.players.get(99)?.needs).toEqual(p.needs);
     expect(view.players.get(99)?.order).toEqual({ item: 1, ticks: 40 });
+  });
+
+  it("counts every other player not asleep over the whole game, whatever room they are in", () => {
+    const forest = createForest(20261121);
+    const local = createWalkWorld(forest, false);
+    const me = addPlayer(local, WALK_RULES);
+    const street = { ...mover(newInside()), id: 50 };
+    const lodging = { ...mover({ place: 3, phase: INSIDE, ticks: 0, spot: 0 }), id: 51 };
+    const sleeper = { ...mover({ place: 3, phase: ASLEEP, ticks: 0, spot: 4 }), id: 52 };
+    const shot = snapOf([{ ...mover(newInside()), id: me.id }, street, lodging, sleeper]);
+    me.inside = { place: 2, phase: ASLEEP, ticks: 0, spot: 5 };
+    const view = WALK.view(local, me.id, shot, shot);
+    expect(view.players.size).toBe(1);
+    expect(view.awakeOthers).toBe(2);
+    expect(WALK.view(local, me.id, null, null).awakeOthers).toBeUndefined();
   });
 });
