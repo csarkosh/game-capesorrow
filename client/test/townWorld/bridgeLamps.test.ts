@@ -12,10 +12,11 @@ import { MAX_LAMPS, LAMP_REACH, emptyLampList, fillLamps } from "../../src/game/
 const SEED = 20261121;
 
 describe("the bridge's lamps", () => {
-  it("are a record each (the standards, four pylon lights, two channel lights), the sodium ones street lamps by kind", () => {
+  it("are a record each (the standards, four pylon lights, two channel lights, and the railroad's swing span's three: its red lamp over the pivot and the channel's two on the pivot pier), the sodium ones street lamps by kind", () => {
     const b = worldSpans(SEED)[0]!;
     const all = bridgeLamps(SEED);
-    expect(all.length).toBe(lampStands(b).length + 4 + 2);
+    // (Restated at G9c: the swing span's red lamp and the two channel lights on its pivot pier join the list: 22 became 25.)
+    expect(all.length).toBe(lampStands(b).length + 4 + 2 + 3);
     expect(all.filter((l) => l.kind === "street").length).toBe(lampStands(b).length);
     for (const l of all) {
       expect(Number.isFinite(l.x + l.y + l.z)).toBe(true);

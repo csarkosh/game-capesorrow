@@ -10,7 +10,7 @@ import { hash01, scaled, type MeshBuilder, type Rgb, type Vec3 } from "./meshBui
 import { withMat } from "./materials.js";
 import { GLASS, PILE, ROOF_METAL, STEEL, STEEL_RUST, TIMBER, TIMBER_WEATHERED } from "./palette.js";
 import { SEA, type Sink, type TownGround } from "./townTypes.js";
-import { HARBOUR_LAMP, LAMP_COLOUR, LENS_GLOW, PIER_LAMP, WORK_ARM, isWorkKind, workLensAt, workLook, type WorkKind } from "./props/lamps.js";
+import { HARBOUR_LAMP, LAMP_COLOUR, LENS_GLOW, PIER_LAMP, PILE_LAMP, WORK_ARM, isWorkKind, pileLamps, workLensAt, workLook, type WorkKind } from "./props/lamps.js";
 import { rnd } from "./props/kit.js";
 import { contactOn } from "./contactShade.js";
 import { IN_GROUND, columnFeet, standing } from "./props/propShade.js";
@@ -47,6 +47,17 @@ export function pilingGeometry(g: TownGround, sink: Sink): void {
   for (let d = 0; d < h.dolphins.length; d++) {
     const p = h.dolphins[d] as Piling;
     pile(g, sink, p, 1000 + d);
+    // The third pile of a trio by the basin's floats carries a small lamp (`props/lamps.ts`, `pileLamps`): a housing on its top and a lens that glows by the lamp's own night code.
+    if (d % 3 === 2) {
+      const lamp = pileLamps(g).find((q) => Math.abs(q.x - (g.anchor.x + p.x)) < 1e-6 && Math.abs(q.z - (g.anchor.z + p.z)) < 1e-6);
+      if (lamp !== undefined) {
+        const m = sinkAt(sink, lamp.x, lamp.z);
+        withMat("painted", () => {
+          m.cylinder(lamp.x, lamp.z, lamp.y - 0.3, 0.17, 0.14, 8, [0.3, 0.32, 0.34], [0.22, 0.23, 0.24], 0.13);
+          m.withHours(lamp.code, () => m.withGlow(LENS_GLOW, () => m.cylinder(lamp.x, lamp.z, lamp.y - 0.16, 0.12, 0.2, 8, PILE_LAMP.colour, PILE_LAMP.colour, 0.09)));
+        });
+      }
+    }
     // A wire lashing round each trio, a little under the tops.
     if (d % 3 === 2) {
       const a = h.dolphins[d - 2] as Piling;

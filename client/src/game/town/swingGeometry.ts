@@ -15,6 +15,8 @@ import { withMat } from "./materials.js";
 import { scaled, type MeshBuilder, type Rgb, type Vec3 } from "./meshBuilder.js";
 import { QUAY_CONCRETE, STEEL } from "./palette.js";
 import { TRESTLE_HALF } from "../../sim/town/railDeck.js";
+import { UNTIL_DAWN, nightCode } from "./hours.js";
+import { LENS_GLOW } from "./props/lamps.js";
 
 /** The swing span of a world: its centre's z and its half length along the line, metres. */
 export type Swing = { readonly zc: number; readonly half: number };
@@ -66,6 +68,21 @@ export function swingFor(a: number, b: number, axisZ: number): Swing | null {
 /** Whether a z is within the swing's reach (the span, its rest piers and a bent's width beyond), where the trestle's bents are left out. */
 export function inSwing(sw: Swing | null | undefined, z: number): boolean {
   return sw !== null && sw !== undefined && z > sw.zc - sw.half - 1.5 && z < sw.zc + sw.half + 1.5;
+}
+
+/**
+ * The swing span's lights, all night: a red lamp on the top of the operator's house over the pivot (seen from the quay and the bridge as the span's top chord's light), and the channel's lights on the pivot pier's rim, one each side of the line
+ * (red to starboard, green to port entering from the sea), each on a short post just outside the trusses. The drawing (`swingSpan`) and the lamp list (`bridgeLamps.ts`) read the same records.
+ */
+export type SwingLight = { readonly x: number; readonly y: number; readonly z: number; readonly hue: "red" | "green"; readonly code: number; readonly top: boolean };
+export function swingLights(w: RailWorld, frameAt: (w: RailWorld, z: number) => Frame): readonly SwingLight[] {
+  const sw = w.swing;
+  if (sw === null || sw === undefined) return [];
+  const f0 = frameAt(w, sw.zc);
+  const hy = f0.g + SWING.MID_TOP + 0.08;
+  const out: SwingLight[] = [{ x: f0.x, y: hy + 2.98, z: f0.z, hue: "red", code: nightCode(7, UNTIL_DAWN), top: true }];
+  for (const [k, side] of [-1, 1].entries()) out.push({ x: f0.x + f0.nx * side * (SWING.OFF + 1.6), y: f0.g - SWING.PIER_DROP + 1.35, z: f0.z + f0.nz * side * (SWING.OFF + 1.6), hue: side < 0 ? "green" : "red", code: nightCode(8 + k, UNTIL_DAWN), top: false });
+  return out;
 }
 
 /** The swing's members whose middles lie in [z0, z1), at a level of detail. `frameAt` is the line's frame at a z. */
@@ -142,8 +159,20 @@ export function swingSpan(w: RailWorld, frameAt: (w: RailWorld, z: number) => Fr
       const lx = f0.x;
       const lz = f0.z;
       withMat("steel", () => solid.box(lx, lz, hy + 2.66, 1, 0, 0.12, 0.12, 0.3, STEEL_DARK, STEEL_DARK));
-      const lens = (a: number, b: number): Vec3 => [lx + 0.125, hy + 2.74 + b, lz + a];
-      solid.quad(lens(-0.07, -0.06), lens(0.07, -0.06), lens(0.07, 0.07), lens(-0.07, 0.07), [1, 0, 0], LENS_RED, "painted");
+      // The lamp on the roof: a small steel housing and a red lens that glows all night (the lens of a street lamp's glow), dull red glass by day.
+      const tops = swingLights(w, frameAt)[0] as SwingLight;
+      withMat("painted", () => {
+        solid.cylinder(lx, lz, hy + 2.66, 0.26, 0.2, 8, STEEL_DARK, STEEL_DARK);
+        solid.withHours(tops.code, () => solid.withGlow(LENS_GLOW, () => solid.cylinder(lx, lz, hy + 2.86, 0.22, 0.26, 8, [1, 0.12, 0.08], [1, 0.12, 0.08])));
+        solid.cylinder(lx, lz, hy + 3.12, 0.28, 0.06, 8, STEEL_DARK, STEEL_DARK, 0.04);
+      });
+      void LENS_RED;
+      // The channel's lights on the pivot pier's rim: a post and a glowing lens each.
+      for (const l of swingLights(w, frameAt).slice(1)) {
+        const col: Rgb = l.hue === "red" ? [1, 0.12, 0.08] : [0.1, 1, 0.3];
+        withMat("steel", () => solid.prism([l.x, l.y - 1.35, l.z], [l.x, l.y - 0.25, l.z], 0.06, 6, STEEL_DARK, STEEL_DARK));
+        withMat("painted", () => solid.withHours(l.code, () => solid.withGlow(LENS_GLOW, () => solid.cylinder(l.x, l.z, l.y - 0.25, 0.2, 0.3, 8, col, col))));
+      }
     }
   }
   for (const e of [-1, 1]) {

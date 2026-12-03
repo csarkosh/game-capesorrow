@@ -15,6 +15,7 @@
  * section, so the track sits on the ground the simulation made, and a spur's end can meet it: the rails' tops are `RAIL_TOP`
  * over the bench, their gauge `RAIL_GAUGE`.
  */
+import { UNTIL_DAWN, nightCode } from "./hours.js";
 import { withMat } from "./materials.js";
 import { frameAlong, runLength, BALLAST_SKIRT, BALLAST_TOP, BALLAST_TOP_HALF, RAIL_FOOT, RAIL_TOP, TIE_PITCH, pointOf, type Frame, type Profile } from "./railConstants.js";
 import { MeshBuilder, hash01, scaled, type MeshArrays, type Rgb, type Vec3 } from "./meshBuilder.js";
@@ -56,6 +57,9 @@ export const PANEL_FLAT = 1.1;
 export const PANEL_RAMP = 2.4;
 export const PANEL_TOP = 0.34;
 export const PANEL_FOOT = 0.125;
+/** How much a public crossing's flasher lens glows at night: dim (a street lamp's lens is 1.5), steady. */
+export const FLASHER_GLOW = 0.9;
+
 /** A crossbuck: its post's height and the height of its boards' centre, and how far from the track it stands, metres. */
 export const CROSSBUCK_POST = 2.7;
 export const CROSSBUCK_AT = 2.35;
@@ -96,7 +100,7 @@ export type RailWorld = {
 };
 
 /** The line's frame at a z: its centre, the grade there, and the unit normal across it (toward +x). */
-function frameAt(w: RailWorld, z: number): Frame {
+export function frameAt(w: RailWorld, z: number): Frame {
   const slope = w.centreX(z + 0.5) - w.centreX(z - 0.5);
   const len = Math.sqrt(1 + slope * slope);
   return { x: w.centreX(z), z, g: w.gradeAt(z), nx: 1 / len, nz: -slope / len };
@@ -395,7 +399,9 @@ function trestle(w: RailWorld, b: MeshBuilder, frames: readonly Frame[], lod: Ra
 
 /** A crossing: the roadway carried over the rails on a panel flush with their heads, crossbucks on posts each side, and a stop line on the highway side. */
 function crossing(w: RailWorld, solid: MeshBuilder, flat: MeshBuilder, c: RailCrossing, lod: RailLod): void {
-  crossingOn({ gradeAt: (_x, z) => w.gradeAt(z), heightAt: w.heightAt }, frameAt(w, c.z), solid, flat, c, lod, {});
+  // A public crossing of the main line has flashers on its crossbucks, lit all night; a private one's are bare boards.
+  const code = nightCode(6 + (Math.abs(Math.floor(c.x * 7 + c.z * 3)) % 8), UNTIL_DAWN);
+  crossingOn({ gradeAt: (_x, z) => w.gradeAt(z), heightAt: w.heightAt }, frameAt(w, c.z), solid, flat, c, lod, c.kind === "private" ? {} : { flashers: true, code });
 }
 
 /** The ground a crossing is laid on: the bed's height under a point of the street (the grade line, or the spur's graded bench) and the ground's own. */
@@ -595,7 +601,10 @@ export function crossingOn(env: CrossingEnv, f: Frame, solid: MeshBuilder, flat:
         const hz = pz + L[1] * 0.3 * k;
         withMat("steel", () => solid.box(hx, hz, barY - 0.13, L[0], L[1], 0.12, 0.09, 0.26, [0.1, 0.1, 0.11], [0.1, 0.1, 0.11]));
         const lens = (a: number, bq: number): Vec3 => [hx + L[0] * a + face[0] * 0.12, barY + 0.0 + bq, hz + L[1] * a + face[2] * 0.12];
-        solid.quad(lens(-0.075, -0.075), lens(0.075, -0.075), lens(0.075, 0.075), lens(-0.075, 0.075), face, [0.62, 0.05, 0.05], "painted");
+        // A public crossing's flasher lens glows a steady dim red from dusk to dawn (no flashing); where the crossing has no code it is dark glass.
+        const lensQuad = (): void => solid.quad(lens(-0.075, -0.075), lens(0.075, -0.075), lens(0.075, 0.075), lens(-0.075, 0.075), face, [0.62, 0.05, 0.05], "painted");
+        if (opt.code !== undefined) solid.withHours(opt.code, () => solid.withGlow(FLASHER_GLOW, lensQuad));
+        else lensQuad();
       }
     }
   }

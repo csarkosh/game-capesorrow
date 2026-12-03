@@ -21,6 +21,7 @@ import { dipAt, JOINT, bedGrid, jointBars, spill, tieAt, tieBar, weedsAt, type L
 import { MeshBuilder, scaled, type Rgb } from "./meshBuilder.js";
 import { withMat } from "./materials.js";
 import { withContact } from "./contactShade.js";
+import { UNTIL_DAWN, nightCode } from "./hours.js";
 import { columnFeet, standing } from "./props/propShade.js";
 import { RAIL, TIMBER_WEATHERED } from "./palette.js";
 import { spurOf, type SpurTrack } from "../../sim/town/railSpur.js";
@@ -312,8 +313,10 @@ function crossings(g: TownGround, frames: readonly Frame[], at: readonly number[
     for (let d = dc - span + 0.3; d <= dc + span - 0.3 + 1e-6; d += 1) track.push(frameAlong(frames, Math.max(0, Math.min(at[at.length - 1] as number, d))));
     const b = solid(c.x, c.z);
     // A crossbuck's post stands in the soft dark at its foot, as the town's poles and lamp posts do.
+    // Every crossing of the spur is a public one: flashers on its crossbucks, lit all night by a code of the crossing's own.
+    const code = nightCode(6 + (Math.abs(Math.floor(c.x * 7 + c.z * 3)) % 8), UNTIL_DAWN);
     const foot = (x: number, z: number, base: number, fn: () => void): void => withContact(shade?.(x, z), () => standing(g, b, x, z, 1, 0, base, columnFeet(0.05, CROSSBUCK_POST), fn));
-    crossingOn(onHighway ? flushEnv : env, { ...f, x: c.x, z: c.z }, b, flat(c.x, c.z), c, low ? 1 : 0, onHighway ? { flush: true, flashers: true, foot } : { lower: 0.012, track, foot });
+    crossingOn(onHighway ? flushEnv : env, { ...f, x: c.x, z: c.z }, b, flat(c.x, c.z), c, low ? 1 : 0, onHighway ? { flush: true, flashers: true, foot, code } : { lower: 0.012, track, foot, flashers: true, code });
   }
 }
 

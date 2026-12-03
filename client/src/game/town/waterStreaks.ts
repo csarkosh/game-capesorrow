@@ -78,18 +78,20 @@ const FRONT_COLOUR: readonly [number, number, number] = [1, 0.8, 0.52];
 
 const cache = new WeakMap<TownGround, readonly StreakSource[]>();
 
-/** How far (x, z) is from the quay's line, metres, or infinity where the town has none. */
+/** How far (x, z) is from the nearest quay's line (the downtown's, the terminal's berth), metres, or infinity where the town has none. */
 function quayDistance(g: TownGround, x: number, z: number): number {
-  const q = g.plan.quays[0];
-  if (q === undefined) return Infinity;
-  const ax = g.anchor.x + q.a.x;
-  const az = g.anchor.z + q.a.z;
-  const bx = g.anchor.x + q.b.x;
-  const bz = g.anchor.z + q.b.z;
-  const dx = bx - ax;
-  const dz = bz - az;
-  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / Math.max(1e-9, dx * dx + dz * dz)));
-  return Math.sqrt((x - ax - dx * t) * (x - ax - dx * t) + (z - az - dz * t) * (z - az - dz * t));
+  let best = Infinity;
+  for (const q of g.plan.quays) {
+    const ax = g.anchor.x + q.a.x;
+    const az = g.anchor.z + q.a.z;
+    const bx = g.anchor.x + q.b.x;
+    const bz = g.anchor.z + q.b.z;
+    const dx = bx - ax;
+    const dz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / Math.max(1e-9, dx * dx + dz * dz)));
+    best = Math.min(best, Math.sqrt((x - ax - dx * t) * (x - ax - dx * t) + (z - az - dz * t) * (z - az - dz * t)));
+  }
+  return best;
 }
 
 /** Every lamp of the quay, the piers and the front street, and every lit front on it: the town's, once. */
@@ -98,9 +100,10 @@ export function streakSources(g: TownGround): readonly StreakSource[] {
   if (hit !== undefined) return hit;
   const out: StreakSource[] = [];
   for (const l of lampSites(g)) {
-    if (l.kind !== "quay" && l.kind !== "pier" && l.kind !== "street") continue;
+    // Every lit thing that stands over the water: a quay's, a pier's and the front street's lamps, a float's light or a pile's, a jetty's light and the harbour's, the bridge's pylons' and the swing span's (`harbour`), a lit boat's cabin.
+    if (l.kind !== "quay" && l.kind !== "pier" && l.kind !== "street" && l.kind !== "float" && l.kind !== "harbour" && l.kind !== "boat") continue;
     if (l.kind === "street" && quayDistance(g, l.x, l.z) > QUAY_REACH) continue;
-    if (l.kind !== "street" && quayDistance(g, l.x, l.z) > 260) continue;
+    if ((l.kind === "quay" || l.kind === "pier") && quayDistance(g, l.x, l.z) > 260) continue;
     out.push({ kind: "lamp", x: l.x, y: l.y - SEA, z: l.z, r: l.r, g: l.g, b: l.b, strength: l.strength, code: l.code, half: LAMP_HALF });
   }
   for (const p of poolSites(g)) {

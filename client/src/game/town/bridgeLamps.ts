@@ -9,6 +9,9 @@ import { LAMP_REACH, type Lamp } from "./lampLight.js";
 import { LAMP_COLOUR } from "./props/lamps.js";
 import { STRUCT, channelCode, channelLens, lampStands, lensOf, pylonCode, pylonLens, standCode } from "./bridgeStructure.js";
 import { pylonBoxes } from "../../sim/town/bridgeDeck.js";
+import { frameAt } from "./railGeometry.js";
+import { railWorld } from "./railWorld.js";
+import { swingLights } from "./swingGeometry.js";
 
 /** At most this many of the bridge's lamps enter the list at a time, the nearest to the eye. */
 export const BRIDGE_LAMPS_MAX = 4;
@@ -39,6 +42,11 @@ export function bridgeLamps(seed: number): readonly Lamp[] {
         const c = hueOf(bank) === "red" ? RED : GREEN;
         list.push({ x: at.x, y: at.y, z: at.z, r: c.r, g: c.g, b: c.b, range: c.range, strength: c.strength, code: channelCode(bank), kind: "harbour" });
       }
+    }
+    // The railroad's swing span: its red lamp over the pivot and the channel's lights on its pivot pier.
+    for (const l of swingLights(railWorld(seed), frameAt)) {
+      const c = l.hue === "red" ? RED : GREEN;
+      list.push({ x: l.x, y: l.y, z: l.z, r: c.r, g: c.g, b: c.b, range: l.top ? 14 : c.range, strength: c.strength, code: l.code, kind: "harbour" });
     }
     made = list;
     WORLD.set(seed, made);
