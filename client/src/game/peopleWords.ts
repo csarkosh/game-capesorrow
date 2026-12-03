@@ -365,12 +365,21 @@ export const CHATTER: { readonly [V in Venue]: readonly string[] } = {
 };
 
 /**
- * What the detective thinks to themselves when a need is due and when it is strong (`sim/needs`: thirst, hunger, sleep, smell): shown to the player alone, as a thought in the
- * HUD's heard line, never said to anyone. A line's place in its table is its stable id.
+ * What the detective thinks to himself when a need is due and when it is strong (`sim/needs`: thirst, hunger, sleep, smell). Said to nobody: shown to the player alone as a caption in the
+ * HUD's heard line (`game/needs/needsSide.ts`, `sayThought`), until his own voice is recorded for them. The detective is a relaxed, plain-spoken, good-humoured man in his mid thirties
+ * from Washington State; each line is short. A line's place in its table is its stable id (`THOUGHT_IDS`), and a translation is keyed by that id, never by the English.
+ * DRAFTS: the user writes and rewrites these.
  */
 export const THOUGHTS: Readonly<Record<NeedName, { readonly due: readonly string[]; readonly strong: readonly string[] }>> = {
-  thirst: { due: ["I could use a drink.", "My throat is dry."], strong: ["I'm parched.", "I really need some water."] },
-  hunger: { due: ["I could eat something.", "When did I last eat?"], strong: ["I'm starving.", "I have to eat something now."] },
-  sleep: { due: ["I'm getting tired.", "A bed would be nice."], strong: ["I can barely keep my eyes open.", "I need to sleep."] },
-  smell: { due: ["I could do with a shower.", "I've been in these clothes a while."], strong: ["I smell awful.", "I really need a wash."] },
+  thirst: { due: ["Could go for something to drink.", "Mouth's a little dry."], strong: ["I'm parched. Way past a glass of water.", "Okay, I really need a drink."] },
+  hunger: { due: ["Starting to think about food.", "When did I last eat?"], strong: ["My stomach's running the show now.", "I need to eat something. Soon."] },
+  sleep: { due: ["Getting kind of tired.", "A bed would be nice about now."], strong: ["Can barely keep my eyes open.", "I need to lie down. Right now."] },
+  smell: { due: ["I could use a shower.", "These clothes have seen a few days."], strong: ["Whew. I smell like a wet dog.", "Even I can tell I need a wash."] },
 };
+
+/** The stable id of each thought line, parallel to `THOUGHTS`: `detective.needs.<need>.<due|strong>.<n>`, n from 1. */
+export const THOUGHT_IDS: Readonly<Record<NeedName, { readonly due: readonly string[]; readonly strong: readonly string[] }>> = (() => {
+  const ids = (need: NeedName, level: "due" | "strong"): readonly string[] => THOUGHTS[need][level].map((_, i) => `detective.needs.${need}.${level}.${i + 1}`);
+  const of = (need: NeedName): { readonly due: readonly string[]; readonly strong: readonly string[] } => ({ due: ids(need, "due"), strong: ids(need, "strong") });
+  return { thirst: of("thirst"), hunger: of("hunger"), sleep: of("sleep"), smell: of("smell") };
+})();
