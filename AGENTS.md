@@ -162,6 +162,7 @@ in its own terms (an "As built" section, or the amendments as they landed), neve
 
 This repository's own skills, in `.agents/skills/`:
 
+- `coordinate-sessions` — coordinating several sessions that work on the game at once: who ships next, the rigs, reserved numbers, shared files, and keeping worktrees and processes tidy.
 - `deploy-production` — shipping this repository to production: deploying the client to its path on the shared Firebase Hosting site, and verifying what's live.
 - `github-push` — pushing work to the `game-portashton` GitHub repository, and writing the commit message before a push.
 - `scare-scene` — designing, building and judging a scare in a scene: the creature's clip laid over the live picture, a build-up and a sudden finish (`client/src/game/scare/`), with its sound and calm variant.
