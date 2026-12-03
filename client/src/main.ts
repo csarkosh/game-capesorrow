@@ -16,7 +16,7 @@ import { tr } from "./i18n/tr.js";
 import { setSettingsExtra, setWords } from "@csarkosh/engine/game/words";
 
 await useLanguage(startLanguage());
-// The engine's screens in the same language, and the Language choice on its Settings panel (title page and pause menu).
+// The engine screens in the same language, and the Language choice on its Settings panel (title page and pause menu).
 setWords(tr);
 setSettingsExtra(renderLanguageChoice);
 
