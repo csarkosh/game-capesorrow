@@ -5,6 +5,8 @@ export { TITLE_CREAM, TITLE_RED };
 
 /** The warning's amber: a caution sign's, which the title page uses for nothing else. */
 export const WARNING_AMBER = "#e2ac45";
+/** The amber of the warning's edge line, let through to the film. */
+export const WARNING_LINE = "rgba(226, 172, 69, 0.55)";
 
 /** The page's stylesheet, exported so a test can read it without a DOM. */
 export const LANDING_STYLE = `
@@ -69,24 +71,62 @@ export const LANDING_STYLE = `
   .landing .panel.home::before { content: ""; flex: 1 1 0; }
   .landing .panel.home::after { content: ""; flex: 3 1 0; }
   /* The controls stand 4rem under the title: 2rem of their own, the panel's 0.75rem gap and Play's 1.25rem. */
-  /* The warning, between the title and Play: the sign in the margin of a small panel with an amber line down its left edge, its words
-     indented beside it. The panel is see-through, so the film shows in it, and the letters carry a shadow so they read over any frame. */
+  /* The warning, small in the bottom left corner of the title panel, off the film's skyline and streets: the sign in the margin beside
+     its words, an amber line down the left edge. It stands before Play in the page, for the keyboard and a screen reader. The panel is a
+     faint shade that thins to nothing at its right, so it sits in the film, and the letters carry a shadow so they read over any frame. */
   .landing .flashing {
-    box-sizing: border-box; width: fit-content; max-width: min(24rem, calc(100% - 2rem)); margin-top: 0.75rem;
-    padding: 0.5rem 0.9rem 0.5rem 0.65rem; display: flex; gap: 0.65rem; align-items: flex-start;
-    background: rgba(12, 15, 17, 0.56); border-left: 3px solid ${WARNING_AMBER};
-    color: rgba(237, 228, 204, 0.9); font-size: 0.75rem; line-height: 1.4; text-align: left;
+    position: absolute; left: 0.75rem; bottom: 0.75rem;
+    box-sizing: border-box; width: fit-content; max-width: min(17rem, calc(100% - 1.5rem));
+    padding: 0.35rem 1.1rem 0.3rem 0.5rem; display: flex; gap: 0.45rem; align-items: flex-start;
+    background: linear-gradient(90deg, rgba(12, 15, 17, 0.38), rgba(12, 15, 17, 0.26) 65%, rgba(12, 15, 17, 0)); border-left: 2px solid ${WARNING_LINE};
+    color: rgba(237, 228, 204, 0.82); font-size: 0.68rem; line-height: 1.3; text-align: left;
     text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 8px rgba(0, 0, 0, 0.6);
   }
-  .landing .flashing .sign { flex: none; color: ${WARNING_AMBER}; font-size: 1.35rem; line-height: 1; }
-  .landing .flashing h2 { margin: 0; font-size: 0.75rem; letter-spacing: 0.12em; text-transform: uppercase; color: ${WARNING_AMBER}; }
-  .landing .flashing p { margin: 0.1rem 0 0; max-width: none; text-align: left; color: inherit; text-wrap: pretty; }
-  .landing .flashing label { display: flex; gap: 0.45rem; align-items: center; margin-top: 0.15rem; min-height: 1.6rem; cursor: pointer; }
-  .landing .flashing input { flex: none; width: 0.9rem; height: 0.9rem; margin: 0; color-scheme: dark; accent-color: ${WARNING_AMBER}; opacity: 0.85; cursor: pointer; }
+  .landing .flashing .sign { flex: none; opacity: 0.85; color: ${WARNING_AMBER}; font-size: 0.95rem; line-height: 1; }
+  .landing .flashing h2 { margin: 0; font-size: 0.68rem; letter-spacing: 0.12em; text-transform: uppercase; color: ${WARNING_AMBER}; }
+  .landing .flashing p { margin: 0; max-width: none; text-align: left; color: inherit; text-wrap: pretty; }
+  .landing .flashing label { display: flex; gap: 0.4rem; align-items: center; min-height: 1.5rem; cursor: pointer; }
+  .landing .flashing input { flex: none; width: 0.8rem; height: 0.8rem; margin: 0; color-scheme: dark; accent-color: ${WARNING_AMBER}; opacity: 0.75; cursor: pointer; }
   .landing .flashing input:focus-visible { outline: 2px solid #fff; outline-offset: 3px; opacity: 1; }
+  /* A short, wide window (a phone held sideways): the corner is only what is left beside the buttons. */
+  @media (max-height: 560px) and (min-width: 560px) { .landing .flashing { max-width: min(17rem, calc(50% - 5.5rem)); } }
+  /* The party box (the engine's roster, on the page's body, where the build has a server) over the title page: small, and soft as the
+     warning is, in the opposite corner: no frame, a faint shade that thins to nothing leftwards, a cream line down its right edge. These
+     rules are the title page's stylesheet, so the game's own looks of it (map/partyLook.ts) are not touched. */
+  body .roster {
+    right: 0.75rem; left: auto; bottom: 0.75rem; min-width: 11rem; max-width: 15rem; padding: 0.35rem 0.5rem 0.35rem 1.1rem;
+    font-size: 0.68rem; line-height: 1.3; color: rgba(237, 228, 204, 0.82);
+    background: linear-gradient(270deg, rgba(12, 15, 17, 0.38), rgba(12, 15, 17, 0.26) 65%, rgba(12, 15, 17, 0));
+    border: none; border-right: 2px solid rgba(237, 228, 204, 0.35); border-radius: 0; box-shadow: none; backdrop-filter: none;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 8px rgba(0, 0, 0, 0.6);
+  }
+  body .roster .head { margin-bottom: 0.15rem; font-size: 0.62rem; color: rgba(237, 228, 204, 0.75); }
+  body .roster button {
+    font-size: 0.62rem; padding: 0.1rem 0.45rem; min-height: 1.5rem; text-shadow: none; box-shadow: none; color: rgb(237, 228, 204);
+    background-image: none; background-color: rgba(237, 228, 204, 0.12); border-color: rgba(237, 228, 204, 0.3);
+  }
+  body .roster button:hover:not([disabled]), body .roster button:active:not([disabled]) { background-color: rgba(237, 228, 204, 0.24); border-color: rgba(237, 228, 204, 0.58); box-shadow: none; }
+  /* Invite is words alone, underlined so it still reads as something to press; its box stays, unseen, for a finger. */
+  body .roster button.create, body .roster button.create:hover:not([disabled]), body .roster button.create:active:not([disabled]) {
+    background: none; border-color: transparent; padding-left: 0.2rem; padding-right: 0.2rem; color: rgba(237, 228, 204, 0.82);
+    text-decoration: underline; text-decoration-color: rgba(237, 228, 204, 0.35); text-underline-offset: 0.25em; text-shadow: inherit;
+  }
+  body .roster button.create:hover:not([disabled]), body .roster button.create:active:not([disabled]) { color: rgb(246, 239, 221); text-decoration-color: currentColor; }
+  body .roster li { padding: 0.05rem 0.2rem; gap: 0.35rem; }
+  body .roster li.self { background: rgba(237, 228, 204, 0.07); }
+  body .roster .invite { margin-bottom: 0.2rem; gap: 0.25rem; }
+  body .roster .invite input { font-size: 0.62rem; }
+  body .roster .bar, body .roster .stalled { margin-bottom: 0.2rem; }
+  /* A narrow window: the two stand in one column at the left, the warning above the party box, their lines one under the other. */
+  @media (max-width: 599px) {
+    .landing .flashing { bottom: calc(var(--roster-height, 0px) + 1rem); }
+    body .roster {
+      left: 0.75rem; right: auto; padding: 0.35rem 1.1rem 0.35rem 0.5rem; border-right: none; border-left: 2px solid rgba(237, 228, 204, 0.35);
+      background: linear-gradient(90deg, rgba(12, 15, 17, 0.38), rgba(12, 15, 17, 0.26) 65%, rgba(12, 15, 17, 0));
+    }
+    body .roster li { padding-left: 0; }
+  }
   .landing .home .controls { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; margin-top: 2rem; }
-  /* Under the warning, which has taken the room between: the controls stand 2rem under it. */
-  .landing .home .flashing + .controls { margin-top: 0; }
   .landing .panel.home { opacity: 1; transform: translateX(0); }
   .landing.show-credits .panel.home, .landing.show-settings .panel.home {
     opacity: 0; transform: translateX(-24px); pointer-events: none;
@@ -336,7 +376,7 @@ export function renderLanding(
   const dynamic = document.createElement("div");
   dynamic.className = "controls";
 
-  // The warning of flashing images, built once: it stands before Play whatever the controls become.
+  // The warning of flashing images, built once: it comes before Play whatever the controls become.
   const warning = document.createElement("section");
   warning.className = "flashing";
   warning.setAttribute("aria-labelledby", "flashing-head");

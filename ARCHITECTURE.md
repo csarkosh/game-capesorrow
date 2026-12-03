@@ -1370,13 +1370,16 @@ or loop and no downloads, join box or update banner, since there is no desktop a
   the Settings and Credits panels. Settings and Credits are the engine's screens (`renderSettings`, `renderCredits`).
 - The panels have addresses, `/settings` and `/credits`, which the shell routes: `showPanel` slides the page to the panel,
   so the browser's Back closes it.
-- Between the title and Play, on every visit, stands the warning of flashing images and sudden sounds, small, an amber triangle beside its words in a see-through panel with an amber line down its left, with a checkbox
+- In the title panel's bottom left corner, and before Play in the page, stands on every visit the warning of flashing images and sudden sounds, small, an amber triangle beside its words in a faint panel that thins into the film, with an amber line down its left, with a checkbox
   for the calm version (or, where the device asks for reduced motion, a line saying it already has it). `flashing.ts` keeps
   the choice; anything that flashes asks its `calm` first.
 - `filmTurn.ts` turns the load's footage: from level to 20 degrees counter-clockwise over 20 s, eased at both ends, then
   held. It begins at Play on the opening's layers, the title's frame among them; the title page's own film does not turn.
   The picture is scaled by what the window's shape needs at each angle, so no corner is ever empty. It is a transform
   animation, the compositor's own; the readout does not turn; under reduced motion nothing does.
+- Where the build has a server, the engine's party box stands in the opposite corner, restyled by the title page's own
+  stylesheet to the warning's softness; on a narrow window the two stand in one left-aligned column, the
+  warning above.
 - `credits.ts` merges the repository's `CREDITS.md` (no entry yet) with the engine's `ENGINE_CREDITS`, in the order of the
   ids, then the engine's display pass.
 
