@@ -29,6 +29,7 @@
  */
 import { markMaterialUboDirty, markThinInstancePluginData, type EngineContext, type MaterialPlugin, type PbrMaterialProps, type SceneContext } from "@babylonjs/lite";
 import { modelUrl } from "@csarkosh/engine/game/assetUrls";
+import { modelsAhead } from "./modelsAhead.js";
 import { DRAW_ORDER, createDrawOrders } from "@csarkosh/engine/game/lite/drawOrder";
 import { loadSkinnedModel, type PartBodies, type SkinClock, type SkinnedModel, type SkinnedPart } from "@csarkosh/engine/game/lite/skinnedModels";
 import type { FrameUploads } from "@csarkosh/engine/game/lite/frameUploads";
@@ -89,6 +90,8 @@ export type PeoplePartsHost = {
   readonly low: boolean;
   /** The dark under each person shown (`peopleShade.ts`): written with the set shown; none on the low tier. */
   readonly shade?: PeopleShade;
+  /** Where the files are fetched ahead of their reading (`modelsAhead.ts`): what to wait for before a file is read, or null where it is in. Absent: each is fetched and read at once. */
+  readonly fileAhead?: (url: string) => Promise<void> | null;
   /** The height of the ground a person outside stands on at a world place (the town's ground, or a deck over it): what one moved off their place is stood on (`groundMoved`). Without it they keep the height of the place they left. */
   readonly groundAt?: (x: number, z: number) => number;
 };
@@ -370,9 +373,11 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
     const wanted = [...batches.values()].filter((b) => b.model === null && !gone.has(b.id));
     pending = wanted.length;
     const mine = loads;
-    for (const batch of wanted) {
+    const read = (batch: Batch): void => {
+      const url = modelUrl(`models/${batch.id}.glb`);
       out++;
-      void loadSkinnedModel(host.engine, host.scene, modelUrl(`models/${batch.id}.glb`), {
+      modelsAhead.began();
+      void loadSkinnedModel(host.engine, host.scene, url, {
         capacity: batch.people.length + walk.cap,
         clipLayout: "rigid",
         clock: host.clock,
@@ -396,6 +401,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
       }).then(
         (model) => {
           out--;
+          modelsAhead.ended(url, true);
           if (disposed || mine !== loads) {
             model.dispose();
             return;
@@ -439,12 +445,19 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
         },
         (error: unknown) => {
           out--;
+          modelsAhead.ended(url, false);
           if (disposed || mine.signal.aborted) return;
           gone.add(batch.id);
           console.warn(`the person model ${batch.id} could not be loaded; its people are not drawn:`, error);
           done();
         },
       );
+    };
+    for (const batch of wanted) {
+      const first = host.fileAhead?.(modelUrl(`models/${batch.id}.glb`)) ?? null;
+      if (first === null) read(batch);
+      // Held meanwhile, or let go: the file is in the browser's cache, and is read when it is wanted again.
+      else void first.then(() => void (!disposed && mine === loads && read(batch)));
     }
   }
 

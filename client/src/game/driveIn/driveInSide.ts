@@ -37,6 +37,7 @@ import { CAR_HELD } from "../car/carHeld.js";
 import type { ViewScript } from "../car/viewKeys.js";
 import { playSound, type PlaySound } from "../playSound.js";
 import { AWAY, resetAway } from "../town/away.js";
+import { modelsAhead } from "../town/modelsAhead.js";
 import { DRIVE_HINT, DRIVE_HINT_TOUCH } from "../words.js";
 import { createCues } from "./cues.js";
 import { driveShots } from "./driveShots.js";
@@ -301,7 +302,10 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
   let gone = false;
   /** Lets go of all the scene has of the page, once, and leaves the detective's side alone. */
   const letGo = (): void => {
-    if (!gone) resetAway("free");
+    if (!gone) {
+      resetAway("free");
+      modelsAhead.stop();
+    }
     gone = true;
     const was = stage;
     stage = "done";

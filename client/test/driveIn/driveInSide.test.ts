@@ -22,6 +22,7 @@ import { createDriveInSide, DRIVE_HINT_MS, GAP_S, MODELS_AFTER_S, SELF_BEGIN_S, 
 import { driveShots } from "../../src/game/driveIn/driveShots.js";
 import { createDriveWorld, driveRules, driveWalk } from "../../src/game/driveIn/driveWorld.js";
 import { AWAY } from "../../src/game/town/away.js";
+import { modelsAhead } from "../../src/game/town/modelsAhead.js";
 import { DRIVE_LINES, HANDOVER_S, REPLAY_BUDGET_S } from "../../src/game/driveIn/lines.js";
 import { CARRY_S, steerFor } from "../../src/game/driveIn/selfDrive.js";
 import { DRIVE_HINT, DRIVE_HINT_TOUCH } from "../../src/game/words.js";
@@ -800,7 +801,11 @@ describe("the people's and the vehicles' models", () => {
     s.go(0.4);
     expect(AWAY.models).toBe("free");
     const left = await begun(5);
+    const stop = vi.spyOn(modelsAhead, "stop");
     left.side.dispose();
+    // Nothing of the models is fetched for a session that has gone; a second letting go stops nothing of the next one's.
+    left.side.dispose();
+    expect(stop).toHaveBeenCalledTimes(1);
     expect(AWAY).toEqual({ models: "free", bound: false, stands: false, failed: false, renderers: 0 });
     // A second letting go is no word on the session after it.
     AWAY.models = "load";

@@ -87,6 +87,8 @@ export type HandOffDeps = {
   later?: (ms: number, fn: () => void) => () => void;
   /** The session just launched, where it starts on the highway: what its town says of itself; null for any other. */
   away?: () => Away | null;
+  /** Told, with such a session under the card, while the card's own time is up: what is waited for is waited for on the black. */
+  timeUp?: () => void;
   /** The town's making threw before the cut: the session is started again as the detective's. Whether it is. */
   townFailed?: () => boolean;
   /** The time (ms), and whether the page is hidden. */
@@ -203,7 +205,10 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
           // That session is going: nothing of it is waited for or lifted. Its place is taken at the next launch.
           away = handle = release = null;
           ready = false;
-        } else if (waited >= READY_BOUND_S) away.bound = true;
+        } else {
+          if (due) deps.timeUp?.();
+          if (waited >= READY_BOUND_S) away.bound = true;
+        }
       }
       go();
       const line = lineDue && !standing();

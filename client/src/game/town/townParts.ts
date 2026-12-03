@@ -34,7 +34,8 @@ import { PROP_ROUGHNESS } from "@csarkosh/engine/game/propBoxes";
 import { SLICE_READ_UNITS, SLICE_WAITS, sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { WET_CAP } from "@csarkosh/engine/game/wetSurface";
 import { townStart } from "../../sim/town/start.js";
-import { AWAY } from "./away.js";
+import { AWAY, CARD, MODELS_WAIT_S } from "./away.js";
+import { modelsAhead } from "./modelsAhead.js";
 import { BUILD_REACH as ROAD_REACH, createHighwayStream, type HighwayStream } from "./highwayParts.js";
 import { createRailStream, type RailStream } from "./railParts.js";
 import { SignAtlas } from "./signAtlas.js";
@@ -236,6 +237,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
     const go = AWAY.models !== "held";
     if (go === modelsGoing) return;
     modelsGoing = go;
+    // The network's part as well: what is under way finishes, and no more is begun.
+    modelsAhead.hold(!go);
     if (go) {
       vehicles?.begin();
       people?.begin();
@@ -243,6 +246,19 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       vehicles?.hold();
       people?.hold();
     }
+  };
+  /** How long everything but the models has been ready, seconds, and when that was last counted. */
+  let restFor = 0;
+  let restAt = NaN;
+  /** The models are waited for alone for `MODELS_WAIT_S` at the most, and on the card for as long as it stands anyway; then they are held. */
+  const waitModels = (): void => {
+    if (AWAY.models !== "load") return;
+    const now = performance.now();
+    const rest = highway?.stands() === true && rail?.stands(ROAD_REACH) === true && car?.settled() === true && side.waiting() === 0;
+    // A page that stood still was not waiting.
+    if (rest && restAt === restAt) restFor += Math.min(1, (now - restAt) / 1000);
+    restAt = rest ? now : NaN;
+    if (CARD.up && restFor >= MODELS_WAIT_S) AWAY.models = "held";
   };
   /** Whether what the session waits for stands: the road, the railroad and the car always; the town, unless the wait's bound has come; the models while they load, and none half read while they are held. */
   const standsNow = (): boolean => {
@@ -670,6 +686,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         vehicles = createVehicleParts({
           engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4),
           ...(hardCover === undefined ? {} : { cover: hardCover, redrawCover: () => host.redrawCover() }),
+          ...(opts.from === undefined ? {} : { fileAhead: modelsAhead.whole }),
         }, fleet);
       }
 
@@ -775,7 +792,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         surfaceNow = standAt;
         splashes = createSplashParts({ engine, scene, air, order: SEE_THROUGH_ORDER.spray + 0.5 });
         people = createPeopleParts(
-          { engine, scene, air, clock: skinClock, uploads: host.uploads, eye: host.pose, low, groundAt: standAt, ...(shade === undefined ? {} : { shade }) },
+          { engine, scene, air, clock: skinClock, uploads: host.uploads, eye: host.pose, low, groundAt: standAt, ...(shade === undefined ? {} : { shade }), ...(opts.from === undefined ? {} : { fileAhead: modelsAhead.whole }) },
           placed,
           {
             cap: walkCap, get: () => walkerList,
@@ -1098,7 +1115,10 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       base.side.seen(planes, cover);
       rail?.seen(planes);
       highway?.seen(planes);
-      if (opts.from !== undefined) loadModels();
+      if (opts.from !== undefined) {
+        waitModels();
+        loadModels();
+      }
       if (modelsFree()) vehicles?.seen(planes);
       car?.seen(planes);
       // A stand-in car goes for good the moment its model's meshes are made: out of the scene, its buffers let go, out of this list.

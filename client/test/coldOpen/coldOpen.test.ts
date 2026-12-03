@@ -546,8 +546,9 @@ describe("the wait on the black", () => {
     const away = { models: "load" as const, bound: false, stands: false, failed: false, renderers: 1 };
     const relaunched = vi.fn(() => true);
     const cut = vi.fn();
+    const timeUp = vi.fn();
     const state = { away: drive ? away : null, took: true };
-    const handOff = createHandOff({ card, pointer: fakePointer(true), later: time.later, now: time.now, hidden: () => page.hidden, away: () => state.away, townFailed: relaunched, cut });
+    const handOff = createHandOff({ card, pointer: fakePointer(true), later: time.later, now: time.now, hidden: () => page.hidden, away: () => state.away, townFailed: relaunched, timeUp, cut });
     handOff.begin();
     const launch = () => {
       const made = fakeHandle(log, () => state.took);
@@ -556,7 +557,7 @@ describe("the wait on the black", () => {
     };
     const first = launch();
     const go = async (ms: number) => { time.advance(ms); await settle(); };
-    return { log, card, time, page, away, state, relaunched, cut, handOff, launch, ready: first.ready, go };
+    return { timeUp, log, card, time, page, away, state, relaunched, cut, handOff, launch, ready: first.ready, go };
   }
   const BLACK = CARD_MS + CARD_BLACK_MS;
 
@@ -573,6 +574,16 @@ describe("the wait on the black", () => {
       await settle();
       await w.go(200);
       expect([w.handOff.live(), w.cut.mock.calls.length, w.time.pending()]).toEqual([false, 1, []]);
+    }
+  });
+
+  it("says when the card's own time is up, with a session on the highway under it and no other", async () => {
+    for (const drive of [true, false]) {
+      const w = waiting(drive);
+      await w.go(BLACK - 50);
+      expect(w.timeUp).not.toHaveBeenCalled();
+      await w.go(200);
+      expect(w.timeUp.mock.calls.length > 0).toBe(drive);
     }
   });
 

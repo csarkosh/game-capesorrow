@@ -9,7 +9,8 @@ import { addPlayer } from "@csarkosh/engine/sim/tick";
 import type { InputCommand } from "@csarkosh/engine/sim/core";
 import { EMPTY_GAME, WALK_SIDE } from "../../src/game.js";
 import { COLD_LOOK, COLD_LOOKS, COLD_RAIN, COLD_TOWN, coldLookNameOf, coldOpenGame } from "../../src/game/coldOpen/coldGame.js";
-import { PARTY_WAIT_MS, createColdOpenSide } from "../../src/game/coldOpen/coldSide.js";
+import { modelsAhead } from "../../src/game/town/modelsAhead.js";
+import { FILES_LOOK_FRAMES, PARTY_WAIT_MS, createColdOpenSide } from "../../src/game/coldOpen/coldSide.js";
 import { COLD_RULES, COLD_WALK, coldStart, createColdWorld } from "../../src/game/coldOpen/coldWorld.js";
 import { CATCH_BLACK_MS, CATCH_STRIKE_MS } from "../../src/game/coldOpen/coldCatch.js";
 import type { ColdBeat } from "../../src/game/coldOpen/coldCues.js";
@@ -405,6 +406,30 @@ describe("the cold-open side", () => {
     input.suppressed = false;
     side.beforeSync(undefined as never, state(2, players), 1, 1 / 60);
     expect(h.end).toHaveBeenCalledTimes(1);
+    side.dispose();
+  });
+
+  it("says once that its files are in: the renderer's, its town's vehicles' and the scare's clip's, and looks only now and then", () => {
+    const { host } = fakeHost();
+    const at = { waiting: 1, ready: false, looks: 0 };
+    (host.renderer as unknown as { waitingItems(): number }).waitingItems = () => (at.looks++, at.waiting);
+    const filesIn = vi.fn();
+    const scare = { readout: () => ({ ready: at.ready }), step: () => undefined, dispose: () => undefined, expect: () => undefined, calm: false };
+    const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), { ...scripted().scene, scare: () => scare as never, filesIn }, () => () => undefined);
+    const players = new Map([[1, walker()]]);
+    const frames = (n: number) => { for (let i = 0; i < n; i++) side.beforeSync(undefined as never, state(1, players), 1, 1 / 60); };
+    frames(FILES_LOOK_FRAMES * 4);
+    expect([at.looks, filesIn.mock.calls.length]).toEqual([4, 0]);
+    at.waiting = 0;
+    frames(FILES_LOOK_FRAMES);
+    expect(filesIn).not.toHaveBeenCalled();
+    at.ready = true;
+    modelsAhead.began();
+    frames(FILES_LOOK_FRAMES);
+    expect(filesIn).not.toHaveBeenCalled();
+    modelsAhead.ended("one of the town's", true);
+    frames(FILES_LOOK_FRAMES * 3);
+    expect(filesIn).toHaveBeenCalledTimes(1);
     side.dispose();
   });
 

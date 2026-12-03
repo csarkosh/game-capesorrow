@@ -17,6 +17,7 @@ import {
   setThinInstances, type EngineContext, type MaterialPlugin, type Mesh, type PbrMaterialProps, type SceneContext,
 } from "@babylonjs/lite";
 import { modelUrl } from "@csarkosh/engine/game/assetUrls";
+import { modelsAhead } from "../modelsAhead.js";
 import { DRAW_ORDER, SEE_THROUGH_ORDER, createDrawOrders } from "@csarkosh/engine/game/lite/drawOrder";
 import { loadModel, type ModelPart } from "@csarkosh/engine/game/lite/forestModels";
 import { modelTextureOptions } from "@csarkosh/engine/game/lite/modelLoadOptions";
@@ -54,6 +55,8 @@ export type VehiclePartsHost = {
    */
   readonly cover?: { add(mesh: Mesh): void; remove(mesh: Mesh): void };
   readonly redrawCover?: () => void;
+  /** Where the files are fetched ahead of their reading (`../modelsAhead.ts`): what to wait for before a file is read, or null where it is in. Absent: each is fetched and read at once. */
+  readonly fileAhead?: (url: string) => Promise<void> | null;
 };
 
 export type VehicleParts = {
@@ -257,14 +260,17 @@ export function createVehicleParts(host: VehiclePartsHost, instances: readonly F
     const wanted = order.filter((id) => batches.get(id)?.ready !== true && !gone.has(id));
     pending = wanted.length;
     const mine = loads;
-    for (const id of wanted) {
+    const read = (id: string): void => {
       const batch = batches.get(id) as Batch;
+      const url = modelUrl(`models/${id}.glb`);
       out++;
+      modelsAhead.began();
       const owner = {};
       owners.set(id, owner);
-      loadModel(host.engine, modelUrl(`models/${id}.glb`), ["LOD0"], loads.signal, modelTextureOptions(host.tier)).then(
+      loadModel(host.engine, url, ["LOD0"], loads.signal, modelTextureOptions(host.tier)).then(
         (model) => {
           out--;
+          modelsAhead.ended(url, true);
           if (disposed || mine !== loads) return;
           const parts = model.get("LOD0") ?? [];
           if (parts.length === 0) {
@@ -275,9 +281,16 @@ export function createVehicleParts(host: VehiclePartsHost, instances: readonly F
         },
         (error: unknown) => {
           out--;
+          modelsAhead.ended(url, false);
           if (!disposed && mine === loads) fail(id, error);
         },
       );
+    };
+    for (const id of wanted) {
+      const first = host.fileAhead?.(modelUrl(`models/${id}.glb`)) ?? null;
+      if (first === null) read(id);
+      // Held meanwhile, or let go: the file is in the browser's cache, and is read when it is wanted again.
+      else void first.then(() => void (!disposed && mine === loads && read(id)));
     }
   }
 

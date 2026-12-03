@@ -5,6 +5,7 @@
  */
 import { registerGameWorker } from "@csarkosh/engine/game/gameWorkerLink";
 import { loadManifestUrl, readLoadManifest } from "@csarkosh/engine/game/loadManifest";
+import { modelUrl } from "@csarkosh/engine/game/assetUrls";
 import { afterNextPaint } from "@csarkosh/engine/game/paint";
 import { isMode, createModeKeeper } from "@csarkosh/engine/game/modeList";
 import { readMuted } from "@csarkosh/engine/game/muteButton";
@@ -38,7 +39,10 @@ import { createFootage, openingFootageUrls, type Footage } from "./game/opening/
 import { createOpening, domPointer, pageResources, startLoadCheck, type LoadCheck, type PortAshtonOpening, type ResourceFeed } from "./game/opening/opening.js";
 import { OPENING_WORDS } from "./game/opening/openingWords.js";
 import { playSound } from "./game/playSound.js";
-import { AWAY } from "./game/town/away.js";
+import { AWAY, CARD } from "./game/town/away.js";
+import { modelsAhead } from "./game/town/modelsAhead.js";
+import { PERSON_MODELS } from "./game/town/people.js";
+import { CAR_MODEL } from "./game/car/carParts.js";
 import { createStatusLine, type WalkHud } from "./hud.js";
 import { PORTASHTON_IDENTITY } from "./identity.js";
 import { WALK_PROTOCOL } from "./net.js";
@@ -113,12 +117,31 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     party: () => h.lobby !== null,
   });
   driveGame = drive;
+  /**
+   * The cold open has its own files: the car's and the people's are fetched for the session after it, with any of the vehicles' the cold open's
+   * own town could not load (it has the rest). Not where that session will not be the drive in, nor on a connection not to spend on it.
+   */
+  const fetchDriveModels = (): void => {
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (slowConnection({ saveData: connection?.saveData === true, effectiveType: connection?.effectiveType ?? null })) return;
+    if (h.lobby !== null || driveInFor(worldSeedHere(), drive, EMPTY_GAME) !== drive) return;
+    modelsAhead.queue([CAR_MODEL, ...PERSON_MODELS].map((id) => modelUrl(`models/${id}.glb`)).concat(modelsAhead.missed()));
+  };
   // The cold open: on a device's first Play, alone, the session is the cold open's; its end hands the page to the detective's.
   const cold = createColdOpen({
     flag: createSeenFlag(pageStorage()),
     // The scare is made, and its clip fetched, only as a cold open's session starts: the same under every look.
     // And from then on the page's presses make the context of the session after it, whose sound comes on at the card's cut with no press.
-    cold: (hooks, look) => coldOpenGame({ ...hooks, started: () => (hooks.started(), playSound.ahead()) }, coldAudio, look === undefined ? undefined : COLD_LOOKS[look], makeColdScare),
+    cold: (hooks, look) =>
+      coldOpenGame(
+        {
+          ...hooks,
+          started: () => (hooks.started(), playSound.ahead()),
+          // The file being fetched ahead is the drive in's, where that is the session to come, and no one's otherwise.
+          stopped: () => (hooks.stopped(), PORTASHTON_PAGE.game === drive ? modelsAhead.rest() : modelsAhead.stop()),
+        },
+        coldAudio, look === undefined ? undefined : COLD_LOOKS[look], makeColdScare, fetchDriveModels,
+      ),
     detective: EMPTY_GAME,
     // Read at that launch, when the address names the world: the one place a world with no road for the scene gets the detective's game, whole.
     get driveIn() {
@@ -147,6 +170,9 @@ export function createPortAshtonPage(h: PageHost): PageSide {
         },
         // What the town of a session on the highway says of itself, and the same session as the detective's where it could not be made.
         away: () => (PORTASHTON_PAGE.game === driveGame ? AWAY : null),
+        timeUp: () => {
+          CARD.up = true;
+        },
         townFailed: () => cold.ordinary(),
       });
       const failed = handOff.failed;

@@ -20,9 +20,15 @@ export type Away = {
 
 export const AWAY: Away = { models: "free", bound: false, stands: false, failed: false, renderers: 0 };
 
+/** How long the black waits for the people's and the vehicles' models alone, everything else ready and the card's own time up (s). */
+export const MODELS_WAIT_S = 4;
+/** Whether the title card's own time is up (`../coldOpen/handOff.ts`): what is waited for from then on is waited for on the black. */
+export const CARD = { up: false };
+
 /** The record as a session starts (`load`), or with none (`free`). */
 export function resetAway(models: "load" | "free"): void {
   AWAY.models = models;
   AWAY.bound = AWAY.stands = AWAY.failed = false;
   AWAY.renderers = 0;
+  CARD.up = false;
 }

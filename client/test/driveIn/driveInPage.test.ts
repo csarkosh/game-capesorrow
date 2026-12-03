@@ -19,6 +19,11 @@ import { CARD_BLACK_MS, CARD_MS } from "../../src/game/coldOpen/titleCard.js";
 import { DRIVE_LOOK } from "../../src/game/driveIn/driveInGame.js";
 import type { DriveInHooks } from "../../src/game/driveIn/driveInSide.js";
 import { DRIVE_LINES, HANDOVER_S } from "../../src/game/driveIn/lines.js";
+import { modelsAhead } from "../../src/game/town/modelsAhead.js";
+import { PERSON_MODELS } from "../../src/game/town/people.js";
+import { CAR_MODEL } from "../../src/game/car/carParts.js";
+import { modelUrl } from "@csarkosh/engine/game/assetUrls";
+import "../../src/assets.js";
 import { AWAY, resetAway } from "../../src/game/town/away.js";
 import { STILL_LOADING } from "../../src/game/words.js";
 import { filmTurn } from "../../src/game/filmTurn.js";
@@ -27,10 +32,10 @@ import { createPortAshtonPage, PORTASHTON_PAGE } from "../../src/page.js";
 import { driveRun } from "../../src/sim/car/driveRun.js";
 import type { Car } from "../../src/sim/car/types.js";
 
-const cold = vi.hoisted(() => ({ hooks: null as ColdOpenHooks | null }));
+const cold = vi.hoisted(() => ({ hooks: null as ColdOpenHooks | null, filesIn: null as (() => void) | null }));
 vi.mock("../../src/game/coldOpen/coldGame.js", async (original) => {
   const real = await original<typeof import("../../src/game/coldOpen/coldGame.js")>();
-  return { ...real, coldOpenGame: (...args: Parameters<typeof real.coldOpenGame>) => ((cold.hooks = args[0]), real.coldOpenGame(...args)) };
+  return { ...real, coldOpenGame: (...args: Parameters<typeof real.coldOpenGame>) => ((cold.hooks = args[0]), (cold.filesIn = args[4] ?? null), real.coldOpenGame(...args)) };
 });
 
 // What the page gives the drive in's game and the hand-off, to call them by hand.
@@ -255,5 +260,57 @@ describe("the scene's begin, as the page keeps it", () => {
       (p.opening as unknown as { end(): void }).end();
       vi.restoreAllMocks();
     }
+  }, timeLimit(120_000));
+});
+
+describe("the files fetched in the cold open for the session after it", () => {
+  /** The page in the cold open, under a party, a connection or an address, as its scene says its own files are in. */
+  function inScene(o: { lobby?: unknown; connection?: object; pathname?: string } = {}) {
+    installStandInDom();
+    vi.stubGlobal("navigator", { connection: o.connection });
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    const pathname = o.pathname ?? `/game/${TOKEN}`;
+    vi.stubGlobal("location", { href: `http://localhost:5174${pathname}`, search: "", pathname });
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
+    const queue = vi.spyOn(modelsAhead, "queue").mockImplementation(() => undefined);
+    queue.mockClear();
+    const host = { telemetry: { event: () => undefined }, lobby: null as unknown, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
+    const page = createPortAshtonPage(host as never);
+    page.played();
+    host.lobby = o.lobby ?? null;
+    cold.filesIn!();
+    page.turnedAway();
+    return queue.mock.calls.map((c) => c[0]);
+  }
+
+  it("are the car's and the people's, in that order, with any of the vehicles' its own town missed", () => {
+    const urls = [CAR_MODEL, ...PERSON_MODELS].map((id) => modelUrl(`models/${id}.glb`));
+    expect(inScene()).toEqual([urls]);
+    modelsAhead.began();
+    modelsAhead.ended("/assets/vehicle.van.glb", false);
+    expect(inScene({ connection: { effectiveType: "4g", saveData: false } })).toEqual([[...urls, "/assets/vehicle.van.glb"]]);
+    modelsAhead.began();
+    modelsAhead.ended("/assets/vehicle.van.glb", true);
+  });
+
+  it("are none in a party, on save-data, on a slow connection, or where the session to come has no run", () => {
+    const party = { state: { role: "host", members: [1] } };
+    for (const o of [{ lobby: party }, { connection: { saveData: true, effectiveType: "4g" } }, { connection: { effectiveType: "3g" } }, { connection: { effectiveType: "2g" } }, { pathname: "/" }]) expect(inScene(o), JSON.stringify(o)).toEqual([]);
+  });
+
+  it("go on to the drive in with the one under way, and stop as the scene's session goes with none to come", () => {
+    const rest = vi.spyOn(modelsAhead, "rest");
+    const stop = vi.spyOn(modelsAhead, "stop");
+    const p = carded();
+    p.side.dispose();
+    stop.mockClear();
+    p.bus.dispose();
+    cold.hooks!.stopped();
+    expect([rest.mock.calls.length, stop.mock.calls.length]).toEqual([1, 0]);
+    (p.opening as unknown as { end(): void }).end();
+    p.page.turnedAway();
+    cold.hooks!.stopped();
+    expect([rest.mock.calls.length, stop.mock.calls.length]).toEqual([1, 1]);
   }, timeLimit(120_000));
 });

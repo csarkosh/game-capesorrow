@@ -50,6 +50,7 @@ import { homeLight, type HomeLightKnob } from "./creatureParts.js";
 import type { HomeLightValues } from "./glow.js";
 import type { ColdMix } from "./coldMix.js";
 import { COLD_NEXT_COMMAND, COLD_STATE_COMMAND } from "./coldOpenCommand.js";
+import { modelsAhead } from "../town/modelsAhead.js";
 import type { ColdOpenHooks } from "./coldOpen.js";
 import { stateLine, type Director, type DirectorView } from "./director.js";
 import { homeFor, measuringRoute } from "./home.js";
@@ -86,7 +87,12 @@ export type ColdScene = {
   gutter?: () => { x: number; z: number } | null;
   /** Makes the session's scare as the side is made; none, or null made: the black alone. */
   scare?: ColdScareMaker | null;
+  /** The scene has all its own files and its scare's clip: the page may fetch what the session after it will read. Told once. */
+  filesIn?: () => void;
 };
+
+/** How many frames apart the scene looks whether its files are in. */
+export const FILES_LOOK_FRAMES = 30;
 
 /**
  * The way home on foot the scene plans for world `seed` (`homeFor`), as the route's flat list of x and z, or null where there is no home:
@@ -146,6 +152,8 @@ export function createColdOpenSide(
   };
   /** Whether the session has had a frame: the console's words are answered only then (an address that carries them is not acted on). */
   let framed = false;
+  let filesTold = false;
+  let filesLook = 0;
   let director: Director | null = null;
   /** This frame's seconds, as the frame's first point was handed them. */
   let frameDt = 0;
@@ -282,6 +290,10 @@ export function createColdOpenSide(
         if (sound.coldUnlocked()) page?.open();
         const at = scene.gutter?.() ?? null;
         if (at !== null) sound.coldGutterAt(at.x, at.z);
+      }
+      if (!filesTold && scene.filesIn !== undefined && ++filesLook % FILES_LOOK_FRAMES === 0 && host.renderer.waitingItems() === 0 && modelsAhead.loading() === 0 && (scare === null || scare.readout().ready)) {
+        filesTold = true;
+        scene.filesIn();
       }
       // Every buffer the scene plays rendered while the scene loads, one job a frame.
       queue.step();

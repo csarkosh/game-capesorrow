@@ -97,7 +97,7 @@ export function gutterOf(seed: number): { x: number; z: number } | null {
  * The cold open's game, in `look` (`COLD_LOOK` unless the console's `coldopen` asked for a named one of `COLD_LOOKS`), with the scare
  * `scare` makes as each session's side starts (none: the black alone, as where the clip does not ship).
  */
-export function coldOpenGame(hooks: ColdOpenHooks, page: ColdPageAudio | null = null, look: GameLook = COLD_LOOK, scare: ColdScareMaker | null = null): typeof EMPTY_GAME {
+export function coldOpenGame(hooks: ColdOpenHooks, page: ColdPageAudio | null = null, look: GameLook = COLD_LOOK, scare: ColdScareMaker | null = null, filesIn?: () => void): typeof EMPTY_GAME {
   const stage = emptyStage();
   /** Home's light's knob for the measuring hook, which the renderer part draws from: one for the game's life, as the stage is. */
   const light = homeLightKnob(TITLE_LOOK);
@@ -123,6 +123,7 @@ export function coldOpenGame(hooks: ColdOpenHooks, page: ColdPageAudio | null = 
         page,
         gutter: () => gutterOf(host.seed),
         scare,
+        ...(filesIn === undefined ? {} : { filesIn }),
       }),
     host: (_level, _seed, clock, o) => createHostSession(COLD_WALK, createColdWorld(o.forest, true), clock, { levelId: o.forest.levelId, hostPeerId: o.hostPeerId }),
     join: (_level, _seed, transport, clock, o) => createClientSession(COLD_WALK, createColdWorld(o.forest, false), transport, clock, { expectedLevelId: o.expectedLevelId }),

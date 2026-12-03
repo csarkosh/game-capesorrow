@@ -13,10 +13,21 @@ import { createForest } from "@csarkosh/engine/sim/forest";
 import type { TownBatch } from "../../src/game/town/townGeometry.js";
 import { HANDOVER_S } from "../../src/game/driveIn/lines.js";
 import { driveInStart } from "../../src/game/driveIn/driveWorld.js";
+import { modelUrl } from "@csarkosh/engine/game/assetUrls";
+import { PERSON_MODELS } from "../../src/game/town/people.js";
+import { MANIFEST } from "../../src/game/town/props/vehicleManifest.js";
 import { HIGHWAY_CELL } from "../../src/game/town/highwayCells.js";
 import { RAIL_CELL } from "../../src/game/town/railGeometry.js";
 import { townStart } from "../../src/sim/town/start.js";
 
+const files = vi.hoisted(() => ({ asked: [] as { url: string; signal: AbortSignal; land(): void }[], fresh: () => undefined as void }));
+vi.mock("../../src/game/town/modelsAhead.js", async (original) => {
+  const real = await original<typeof import("../../src/game/town/modelsAhead.js")>();
+  const make = () => real.createModelsAhead((url, signal) => new Promise((land) => void files.asked.push({ url, signal, land })));
+  let now = make();
+  files.fresh = () => void (now = make());
+  return { ...real, modelsAhead: new Proxy({} as typeof now, { get: (_t, key) => now[key as keyof typeof now] }) };
+});
 const seen = vi.hoisted(() => ({
   from: [] as { x: number; z: number }[], meshes: [] as string[], order: [] as string[], throws: false,
   models: [] as { reject(e: Error): void }[], all: [] as { url: string; signal: AbortSignal; kind: "vehicle" | "person"; land(): void; refuse(e: Error): void }[],
@@ -69,14 +80,24 @@ vi.mock("@csarkosh/engine/game/lite/skinnedModels", async (original) => ({
       seen.all.push({ url, signal: o.signal, kind: "person", land: () => resolve({ clips: new Map(), dispose: () => undefined }), refuse: reject });
     }),
 }));
-const { AWAY, resetAway } = await import("../../src/game/town/away.js");
+const { modelsAhead } = await import("../../src/game/town/modelsAhead.js");
+const { AWAY, CARD, MODELS_WAIT_S, resetAway } = await import("../../src/game/town/away.js");
 const { townParts, townPartsWith } = await import("../../src/game/town/townParts.js");
 
 const SEED = 20261121;
 const forest = createForest(SEED);
 const start = driveInStart(SEED, HANDOVER_S)!;
 
-beforeEach(() => resetAway("load"));
+/** The files are in the browser already, as after a cold open that had the time, where a test does not begin with none. */
+beforeEach(() => {
+  resetAway("load");
+  files.asked.length = 0;
+  files.fresh();
+  for (const id of [...PERSON_MODELS, ...MANIFEST.vehicles.map((v) => v.id)]) {
+    modelsAhead.began();
+    modelsAhead.ended(modelUrl(`models/${id}.glb`), true);
+  }
+});
 afterEach(() => {
   resetAway("free");
   seen.throws = false;
@@ -306,5 +327,85 @@ describe("the people's and the parked vehicles' models", () => {
       t.side.releaseBodies();
       t.side.release();
     }
+  }, timeLimit(120_000));
+});
+
+describe("the wait for the models, and their fetch", () => {
+  beforeEach(() => {
+    seen.people = "wait";
+    files.fresh();
+    vi.useFakeTimers({ toFake: ["performance"] });
+  });
+  afterEach(() => void vi.useRealTimers());
+  /** Everything but the models stands; frames a sixtieth of a second apart, as many as `seconds` have. */
+  const stood = async (t: ReturnType<typeof made>) => {
+    seen.models[0]!.reject(new Error("no car"));
+    for (let i = 0; i < 60; i++) { t.run("town", "highway", "rail"); t.frame(); await Promise.resolve(); }
+  };
+  const go = (t: ReturnType<typeof made>, seconds: number) => { for (let i = 0; i < Math.round(seconds * 60); i++) { vi.advanceTimersByTime(1000 / 60); t.frame(); } };
+
+  it("is four seconds at the most, counted from everything else being ready and not over before the card's own time: what is under way finishes, nothing more is begun, and it is read when the scene says", async () => {
+    expect(MODELS_WAIT_S).toBe(4);
+    const t = made(townPartsWith({ from: () => start }), "medium");
+    const ready = t.side.ready();
+    // The network first, one at a time: nothing is read yet but the car.
+    expect([files.asked.length, seen.all.length]).toEqual([1, 1]);
+    vi.advanceTimersByTime(30_000);
+    t.frame();
+    await stood(t);
+    go(t, 3.5);
+    CARD.up = true;
+    expect([AWAY.models, await told(ready)]).toEqual(["load", false]);
+    go(t, 0.7);
+    expect(AWAY.models).toBe("held");
+    expect(files.asked[0]!.signal.aborted).toBe(false);
+    go(t, 0.1);
+    expect([AWAY.stands, await told(ready)]).toEqual([true, true]);
+    files.asked[0]!.land();
+    await told(ready);
+    go(t, 1);
+    expect([files.asked.length, seen.all.length]).toEqual([1, 1]);
+    AWAY.models = "free";
+    t.frame();
+    // The one that finished is read at once, with no second fetch; the rest are asked for, one at a time.
+    expect(seen.all.slice(1).map((m) => m.url)).toEqual([files.asked[0]!.url]);
+    expect(files.asked.length).toBe(2);
+    files.asked[1]!.land();
+    await told(ready);
+    expect(seen.all.slice(1).map((m) => m.url)).toEqual(files.asked.slice(0, 2).map((f) => f.url));
+    t.side.releaseBodies();
+    t.side.release();
+  }, timeLimit(120_000));
+
+  it("goes on under the card for as long as the card stands, and no longer is counted while the page stood still", async () => {
+    const t = made(townPartsWith({ from: () => start }), "medium");
+    await stood(t);
+    go(t, 20);
+    expect(AWAY.models).toBe("load");
+    CARD.up = true;
+    go(t, 0.1);
+    expect(AWAY.models).toBe("held");
+    t.side.releaseBodies();
+    t.side.release();
+    resetAway("load");
+    files.fresh();
+    seen.models.length = seen.all.length = 0;
+    const still = made(townPartsWith({ from: () => start }), "medium");
+    await stood(still);
+    CARD.up = true;
+    vi.advanceTimersByTime(60_000);
+    still.frame();
+    expect(AWAY.models).toBe("load");
+    still.side.releaseBodies();
+    still.side.release();
+  }, timeLimit(120_000));
+
+  it("is none of play's: its models are asked for and read at once, and nothing is fetched ahead", () => {
+    const t = made(townParts, "medium");
+    t.run("town");
+    expect(seen.all.length).toBeGreaterThan(7);
+    expect(files.asked).toEqual([]);
+    t.side.releaseBodies();
+    t.side.release();
   }, timeLimit(120_000));
 });
