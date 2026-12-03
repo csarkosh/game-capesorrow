@@ -162,9 +162,9 @@ describe("the turn on the page", () => {
     const turn = createFilmTurn(env().full);
     turn.begin();
     const film = element(), still = element();
-    let asked = "";
-    const letGo = turnTitle(turn, { querySelectorAll: (selector) => ((asked = selector), [film.el, still.el]) });
-    expect(asked).toBe(".landing-loop, .landing-bg");
+    const asked: string[] = [];
+    const letGo = turnTitle(turn, { querySelectorAll: (selector) => (asked.push(selector), selector.startsWith("video") ? [film.el] : [still.el]) });
+    expect(asked).toEqual(["video.landing-loop", "img.landing-bg"]);
     expect([film.runs.length, still.runs.length]).toEqual([1, 1]);
     letGo();
     expect([film.runs[0]!.cancelled, still.runs[0]!.cancelled]).toEqual([true, true]);

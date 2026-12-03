@@ -6,7 +6,8 @@
  * press), and then came in at full level. So the page makes the session's bus itself, inside Play's press (`pressed`), runs its context
  * there and then, and hands that bus to the session Play starts (`session`).
  *
- * - **The fade** is the scene's gain, `FADE_IN_S` from silence: the master is left to the volume and the mute, which the page may change
+ * - **The fade** is the scene's gain, `FADE_IN_S` from silence, on Play's bus as it starts and on any bus as a stopped context comes
+ *   back: the master is left to the volume and the mute, which the page may change
  *   while it runs (`muted`).
  * - **A stopped context** (a browser that holds one back, a phone that interrupts it for a call or another app) is asked to run again at
  *   every press, key and touch and at the tab's return, and fades in again from where it comes back.
@@ -102,9 +103,10 @@ export function createPlaySound(deps: PlaySoundDeps = {}): PlaySound {
   /** Play's bus, until a session takes it. */
   let waiting: SessionAudio | null = null;
 
-  function make(): SessionAudio {
+  /** A bus of the game's sound; `fade` brings it in from silence, which Play's own does and no other session's. */
+  function make(fade: boolean): SessionAudio {
     let stopKeeping: () => void = () => undefined;
-    const faded: SoundGame<GameSoundApi> = () => {
+    const side: SoundGame<GameSoundApi> = () => {
       const game = gameSound();
       return {
         api: game.api,
@@ -112,7 +114,7 @@ export function createPlaySound(deps: PlaySoundDeps = {}): PlaySound {
           unlocked(host) {
             game.side.unlocked(host);
             const scene = (host.scene as GainNode).gain;
-            fadeIn(host.ctx, scene);
+            if (fade) fadeIn(host.ctx, scene);
             stopKeeping = keepRunning(host.ctx, scene, pageOf());
           },
           disposed() {
@@ -122,7 +124,7 @@ export function createPlaySound(deps: PlaySoundDeps = {}): PlaySound {
         },
       };
     };
-    return createAmbientAudio(faded, deps.createCtx);
+    return createAmbientAudio(side, deps.createCtx);
   }
 
   /** `bus`, unlocked at its first key or touch as well as by the engine's pointer press. */
@@ -151,7 +153,7 @@ export function createPlaySound(deps: PlaySoundDeps = {}): PlaySound {
     pressed(muted, weather) {
       drop();
       try {
-        const bus = make();
+        const bus = make(true);
         bus.setMuted(muted);
         bus.setWeather(weather);
         bus.unlock();
@@ -164,7 +166,7 @@ export function createPlaySound(deps: PlaySoundDeps = {}): PlaySound {
     session() {
       const bus = waiting;
       waiting = null;
-      return bus ?? heard(make());
+      return bus ?? heard(make(false));
     },
     muted: (on) => waiting?.setMuted(on),
     drop,

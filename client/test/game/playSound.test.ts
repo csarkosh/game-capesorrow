@@ -127,7 +127,8 @@ describe("the sound Play starts", () => {
     expect(contexts.length).toBe(0);
     on.fire("keydown");
     expect(contexts.length).toBe(1);
-    expect(faded(contexts[0]!).length).toBe(1);
+    // It comes in as the engine has it: the fade is Play's alone.
+    expect(faded(contexts[0]!).length).toBe(0);
     on.fire("touchend");
     expect(contexts.length).toBe(1);
   });

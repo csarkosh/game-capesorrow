@@ -134,7 +134,8 @@ export function createFilmTurn(env: TurnEnv = pageEnv()): FilmTurn {
 
 /** A title page's film and still, as the engine's loop puts them in `container` (`titleLoop.ts`), added to the turn; returns what lets them go. */
 export function turnTitle(turn: FilmTurn, container: { querySelectorAll(selector: string): ArrayLike<unknown> }): () => void {
-  const letGo = Array.from(container.querySelectorAll(".landing-loop, .landing-bg"), (el) => turn.add(el as Turnable));
+  const shown = ["video.landing-loop", "img.landing-bg"].flatMap((selector) => Array.from(container.querySelectorAll(selector)));
+  const letGo = shown.map((el) => turn.add(el as Turnable));
   return () => {
     for (const off of letGo) off();
   };
