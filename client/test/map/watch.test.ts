@@ -4,7 +4,7 @@ import { mapDataFor } from "../../src/game/map/mapData.js";
 import { MapDrawer, type Scene } from "../../src/game/map/mapDraw.js";
 import { CLOCK_ARC, ringSpots, type Spot } from "../../src/game/map/mapMarks.js";
 import { screenToWorld, watchView, worldToScreen } from "../../src/game/map/mapView.js";
-import { WATCH_KEEP_OUT, WATCH_BACKING_MAX, WATCH_H, WATCH_RING, WATCH_W, applyMatrix, createPlacement, drawWatchRim, drawWatchStatus, fadeFor, formatClock, matrixCss, quadMatrix, watchBacking } from "../../src/game/map/watchScreen.js";
+import { WATCH_KEEP_OUT, WATCH_BACKING_MAX, WATCH_H, WATCH_RING, WATCH_W, applyMatrix, createPlacement, drawWatchRim, drawWatchStart, drawWatchStatus, fadeFor, formatClock, matrixCss, quadMatrix, watchBacking } from "../../src/game/map/watchScreen.js";
 import { CSS, VEIL, VEIL_DAY, VEIL_NIGHT } from "../../src/game/map/mapCss.js";
 import { paletteFor, rgbOf } from "../../src/game/map/mapStyle.js";
 import { formatDistance } from "../../src/game/map/mapNav.js";
@@ -225,6 +225,16 @@ describe("what the watch's line and clock keep", () => {
       const [hi, lo] = [Math.max(lum(p.panelText), lum(p.land)), Math.min(lum(p.panelText), lum(p.land))];
       expect((hi + 0.05) / (lo + 0.05), `night ${night}`).toBeGreaterThanOrEqual(7);
     }
+  });
+
+  it("has a starting face only while the map under it is being made, gone within START_FADE of that", () => {
+    const start = new RecordingCtx();
+    expect(drawWatchStart(start, WATCH_W, 13.5, 0.5)).toBe(4);
+    expect(start.ops).toBe(4);
+    expect(start.rec.texts).toEqual(["13:30"]);
+    const fading = new RecordingCtx();
+    expect(drawWatchStart(fading, WATCH_W, 13.5, 1, 0.3)).toBe(3);
+    expect(fading.ops).toBe(3);
   });
 
   it("is softened on the watch and the phone by a veil that takes at least a fifth of the day's light and leaves the words readable", () => {

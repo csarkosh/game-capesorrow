@@ -1,6 +1,6 @@
 import "../../src/terrain.js";
 import { describe, expect, it, vi } from "vitest";
-import { MapDrawer, type Scene } from "../../src/game/map/mapDraw.js";
+import { MapDrawer, type Scene, type Tile } from "../../src/game/map/mapDraw.js";
 import { mapDataFor, type MapData } from "../../src/game/map/mapData.js";
 import { createMapReady } from "../../src/game/map/mapReady.js";
 import { PAIRS_A_SLICE, buildGraph, graphFor, graphIfMade, graphSlices } from "../../src/game/map/mapRoute.js";
@@ -66,11 +66,26 @@ describe("what the map makes before it is wanted", () => {
     expect(drawer.partial).toBe(true);
     const shown = drawer.tiles.length;
     expect(shown).toBeGreaterThan(0);
+    const grid = ctx.rec.strokes;
     for (let i = 0; i < shown; i++) {
       expect(drawer.partial).toBe(true);
+      expect(drawer.madeOf(drawer.tiles)).toBeCloseTo(i / shown, 9);
       ready.step(drawer.tiles);
       drawer.draw(scene);
     }
     expect(drawer.partial).toBe(false);
+    expect(drawer.madeOf(drawer.tiles)).toBe(1);
+    expect(grid).toBeGreaterThan(0);
+    // Once all is made, the loading sheet is not drawn: as many operations as a drawer that makes its own.
+    const plain = new MapDrawer(new RecordingCtx(), () => 0);
+    plain.draw(scene);
+    expect(drawer.ops).toBe(plain.ops);
+  });
+
+  it("makes the tile nearest the player first", () => {
+    const tiles = [{ x0: 2000, z0: 0 }, { x0: 0, z0: 0 }, { x0: 500, z0: 0 }] as unknown as Tile[];
+    const asked: Tile[][] = [];
+    createMapReady(fresh(MAP_SEEDS[0] as number), { makeNext: (_d, first) => asked.push([...(first ?? [])]) > 0 }, () => undefined).step(tiles, 100, 100);
+    expect(asked[0]?.map((t) => t.x0)).toEqual([0, 500, 2000]);
   });
 });

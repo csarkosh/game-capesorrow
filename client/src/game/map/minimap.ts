@@ -17,7 +17,7 @@ import { createPhone, type Phone } from "./phoneScreen.js";
 import { SLIDE_SECONDS, phoneLayout, pointerOnCanvas, type PhoneLayout } from "./phoneShape.js";
 import { WATCH_SEEN, type WatchSeen } from "../hand/watchSeen.js";
 import { paletteFor } from "./mapStyle.js";
-import { WATCH_H, WATCH_W, createPlacement, drawWatchStatus, fadeFor, formatClock, watchBacking, type WatchApp } from "./watchScreen.js";
+import { WATCH_H, WATCH_W, createPlacement, drawWatchStart, drawWatchStatus, START_FADE, fadeFor, formatClock, watchBacking, type WatchApp } from "./watchScreen.js";
 import { MapDrawer, type Scene } from "./mapDraw.js";
 import type { MapFrame } from "./mapFeed.js";
 import { ARRIVED, chooseDestination, clearDestination, formatDistance, goalOf, nav, navFor, newTracker, placeWaypoint, removeWaypoint, restoreNav, saveNav, updateTracker } from "./mapNav.js";
@@ -158,6 +158,8 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
   let canvasIn: "root" | "phone" = "root";
   // What the map needs before it is first wanted, made a little each frame.
   let ready: MapReady | null = null;
+  // When the watch's starting face was last whole, in seconds: it fades out from there. Never shown where the map was made when the watch came up.
+  let startAt = -Infinity;
   // When a phone that is sliding away is taken out of the page, in seconds, or 0.
   let phoneHideAt = 0;
 
@@ -554,7 +556,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       setBitmap(smallSize, smallSize, canvasScale(smallSize, smallSize, win.devicePixelRatio || 1, LARGE_BYTES));
     }
     if (ready === null || ready.data !== data) ready = createMapReady(data, drawer as MapDrawer, () => ensurePhone(data as MapData));
-    ready.step(mode !== "off" ? (drawer as MapDrawer).tiles : []);
+    ready.step(mode !== "off" ? (drawer as MapDrawer).tiles : [], mode === "large" ? vs.lcx : f.x, mode === "large" ? vs.lcz : f.z);
     if (drawer !== null && drawer.built > 0) {
       last.buildMs = drawer.buildMs;
       last.builds += drawer.built;
@@ -668,7 +670,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
         drawn.sig = sig;
         drawnAt = now;
         // A view with a tile still to be made is drawn again until it has them all.
-        dirty = drawer?.partial === true;
+        dirty = drawer?.partial === true || now - startAt < START_FADE + DRAW_EVERY;
       }
     }
   };
@@ -706,6 +708,10 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     if (watch) {
       drawWatchStatus(ctx, WATCH_W, paletteFor(0, scene.night, false), f.hour);
       drawer.ops++;
+      const now = env.now();
+      if (drawer.partial) startAt = now;
+      const left = 1 - (now - startAt) / START_FADE;
+      if (left > 0) drawer.ops += drawWatchStart(ctx, WATCH_W, f.hour, drawer.madeOf(drawer.tiles), left);
     }
     const ms = env.clock() - t0;
     durations.push(ms);
