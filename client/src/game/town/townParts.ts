@@ -88,7 +88,7 @@ import { MARKS_MOST, markMatrices, newStruck, rockOf, shoveMove, stepStruck, str
 import { createDamageParts, type DamageParts } from "./damageParts.js";
 import type { CarPose } from "../car/carPose.js";
 import type { Vehicle } from "../../sim/town/types.js";
-import { knockablesFor } from "../../sim/town/knockables.js";
+import { drawnKnockablesFor } from "./knockedDrawn.js";
 import { MAX_LAMPS, emptyLampList, fillLamps, type Lamp } from "./lampLight.js";
 import { lampSites } from "./props/lamps.js";
 import type { GameLook } from "@csarkosh/engine/game/gameLook";
@@ -336,7 +336,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
     }
     const ground = drawnGround;
     const solids = struckSolids(worldSeed);
-    stepKnocked(knocked, knockablesFor(worldSeed), knockCars, dt, (k) => ground(k.x, k.z));
+    stepKnocked(knocked, drawnKnockablesFor(worldSeed), knockCars, dt, (k) => ground(k.x, k.z));
     stepStruck(struck, solids, knockCars, dt);
     // A parked vehicle that is a model is moved by its own matrix; one that is part of the town's batches, and a dumpster, by the vertex stage.
     movedNow.length = 0;

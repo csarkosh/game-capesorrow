@@ -224,7 +224,7 @@ export function anger(set: TemperSet, react: ReactSet, p: Seen, why: Temper["why
 const wordsOf = (t: Temper): readonly string[] => (t.why === "staff" ? STAFF_ANGRY : t.why === "friend" ? FRIEND_ANGRY : STANDING);
 
 /** Whoever is with a person the player has gone for is angry too: the one they stand or walk with, and whoever works in the same shop. */
-function angerOthers(set: TemperSet, react: ReactSet, people: readonly Seen[], p: Seen): void {
+export function angerOthers(set: TemperSet, react: ReactSet, people: readonly Seen[], p: Seen): void {
   for (const q of people) {
     if (q.key === p.key) continue;
     const friend = q.key === p.partner || q.partner === p.key;
