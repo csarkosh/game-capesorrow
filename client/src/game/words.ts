@@ -92,8 +92,10 @@ export const GAUGE_REVS = "rpm x1000";
 export const GAUGE_MPH = "mph";
 export const GAUGE_KMH = "km/h";
 
-/** A touch driver's two buttons, for a screen reader: the pedal to the floor, and the handbrake. */
-export const PEDAL_LABEL = "Floor it";
+/** The button that changes between Drive and Sport, for a screen reader: it is pressed in Sport. The letters on it are the selector's own. */
+export const SPORT_LABEL = "Sport mode";
+
+/** A touch driver's handbrake, for a screen reader. */
 export const HANDBRAKE_LABEL = "Handbrake";
 
 /** The horn control's label for a screen reader. */

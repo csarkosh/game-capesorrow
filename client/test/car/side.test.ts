@@ -7,6 +7,7 @@ import { showCaptions } from "../../src/game/town/speech.js";
 import { WALK_SIDE } from "../../src/game.js";
 import { MoveButton } from "@csarkosh/engine/sim/core";
 import { DRIVE_HELD } from "../../src/game/car/driveButtons.js";
+import { SPORT, toggleSport } from "../../src/game/car/sportMode.js";
 import { HORN_HELD } from "../../src/game/car/hornKey.js";
 import { earshot, HEARD_WITHIN } from "../../src/game/car/carSound.js";
 import { VIEW_SEEN } from "../../src/game/car/viewKeys.js";
@@ -123,11 +124,11 @@ describe("the click that changes nothing", () => {
   }, timeLimit(60_000));
 });
 
-type Said = { speech: string[]; prompt: [string | null, unknown][]; flash: string[]; down: number; up: number; voice: ({ speed: number; throttle: number; surface: number; distance: number; driven: boolean } | null)[]; thuds: number[]; doors: number; kind: (string | null)[]; maps: unknown[]; indoor: [number, number]; drive: ({ rpm: number; gear: number; speed: number; boost: boolean } | null)[]; away: boolean[]; heard: string | null; horns: number[]; hornShown: [boolean, boolean, boolean][] };
+type Said = { sport: [boolean, boolean, boolean][]; speech: string[]; prompt: [string | null, unknown][]; flash: string[]; down: number; up: number; voice: ({ speed: number; throttle: number; surface: number; distance: number; driven: boolean } | null)[]; thuds: number[]; doors: number; kind: (string | null)[]; maps: unknown[]; indoor: [number, number]; drive: ({ rpm: number; gear: number; speed: number; boost: boolean } | null)[]; away: boolean[]; heard: string | null; horns: number[]; hornShown: [boolean, boolean, boolean][] };
 /** A page's host with the parts the car's side reads, and a record of what it was told. */
 const heard = { hz: 0, engine: 0, tyres: 0 };
 function pageHost(touch: boolean): { host: never; said: Said; world: { current: unknown } } {
-  const said: Said = { speech: [], prompt: [], flash: [], down: 0, up: 0, voice: [], thuds: [], doors: 0, kind: [], maps: [], indoor: [0, 0], drive: [], away: [], heard: null, horns: [], hornShown: [] };
+  const said: Said = { speech: [], prompt: [], flash: [], down: 0, up: 0, voice: [], thuds: [], doors: 0, kind: [], maps: [], indoor: [0, 0], drive: [], away: [], heard: null, horns: [], hornShown: [], sport: [] };
   const world = { current: null as unknown };
   const host = {
     base: { hour: 12 }, appliedHour: 12, appliedWeather: {}, renderer: { setView: () => undefined },
@@ -135,7 +136,7 @@ function pageHost(touch: boolean): { host: never; said: Said; world: { current: 
     touchModel: { interactDown: () => said.down++, interactUp: () => said.up++ },
     ambient: { voice: () => heard, car: (s: { speed: number; throttle: number; surface: number; distance: number; driven: boolean } | null) => { if (s !== null) carVoice(s.speed, s.throttle, s.surface as 0, s.distance, s.driven, heard); said.voice.push(s === null ? null : { ...s }); }, thud: (v: number) => said.thuds.push(v), door: () => said.doors++, horn: (v: number) => said.horns.push(v), indoor: (level: number, voices: number) => { said.indoor = [level, voices]; }, indoorHeard: () => ({ level: said.indoor[0], voices: said.indoor[1] }) },
     input: { engaged: true },
-    hud: { setHorn: (shown: boolean, touch: boolean, sounding: boolean) => said.hornShown.push([shown, touch, sounding]), setDrive: (feed: { rpm: number; gear: number; speed: number; boost: boolean } | null, away: boolean) => { said.drive.push(feed === null ? null : { ...feed }); said.away.push(away); }, setMap: (f: unknown) => said.maps.push(f === null ? null : { ...(f as object) }), setLampKind: (k: string | null) => said.kind.push(k), setDark: () => undefined, setSpeech: (lines: readonly { text: string }[]) => { said.speech = lines.map((l) => l.text); }, setHeard: (line: string | null) => { said.heard = line; }, setPrompt: (line: string | null, press?: unknown) => said.prompt.push([line, press]), flash: (line: string) => said.flash.push(line) },
+    hud: { setSport: (shown: boolean, touch: boolean, sport: boolean) => said.sport.push([shown, touch, sport]), setHorn: (shown: boolean, touch: boolean, sounding: boolean) => said.hornShown.push([shown, touch, sounding]), setDrive: (feed: { rpm: number; gear: number; speed: number; boost: boolean } | null, away: boolean) => { said.drive.push(feed === null ? null : { ...feed }); said.away.push(away); }, setMap: (f: unknown) => said.maps.push(f === null ? null : { ...(f as object) }), setLampKind: (k: string | null) => said.kind.push(k), setDark: () => undefined, setSpeech: (lines: readonly { text: string }[]) => { said.speech = lines.map((l) => l.text); }, setHeard: (line: string | null) => { said.heard = line; }, setPrompt: (line: string | null, press?: unknown) => said.prompt.push([line, press]), flash: (line: string) => said.flash.push(line) },
     get activeWorld() { return world.current; },
   };
   return { host: host as never, said, world };
@@ -265,11 +266,13 @@ describe("the car's half of a session", () => {
     expect(said.drive.at(-1)).toBeNull();
     frame(walker(10, 20, seated(0)));
     expect(said.drive.at(-1)).toEqual({ rpm: 2300, gear: 2, speed: 21, boost: false });
-    // The pedal to the floor shows on the selector, while the throttle is on.
-    c.controls = { throttle: 1, turn: 0, handbrake: false, boost: true, horn: false };
+    // Sport shows on the selector and on the switch at once, on the throttle or off it, and goes with another press.
+    expect(said.sport.at(-1)).toEqual([true, false, false]);
+    toggleSport();
     frame(walker(10, 20, seated(0)));
     expect(said.drive.at(-1)?.boost).toBe(true);
-    c.controls = { throttle: 0, turn: 0, handbrake: false, boost: true, horn: false };
+    expect(said.sport.at(-1)).toEqual([true, false, true]);
+    toggleSport();
     frame(walker(10, 20, seated(0)));
     expect(said.drive.at(-1)?.boost).toBe(false);
     expect(said.away.at(-1)).toBe(false);
@@ -288,20 +291,56 @@ describe("the car's half of a session", () => {
     expect(said.drive.at(-1)).toBeNull();
   }, timeLimit(60_000));
 
-  it("sends a touch driver's pedal as the sprint button and their handbrake as the jump button, and neither when not held", () => {
+  it("sends a touch driver's handbrake as the jump button while it is held", () => {
     const { host } = pageHost(true);
     const side = createCapeSide(host, WALK_SIDE);
     const me = walker(10, 20, seated(0));
     const sample = (): { seq: number; moveX: number; moveZ: number; yaw: number; pitch: number; buttons: number } => ({ seq: 1, moveX: 0, moveZ: 1, yaw: 0, pitch: 0, buttons: 0 });
     expect(side.command(sample() as never, me, undefined as never).buttons & (MoveButton.Sprint | MoveButton.Jump)).toBe(0);
-    DRIVE_HELD.pedal = true;
-    expect(side.command(sample() as never, me, undefined as never).buttons & MoveButton.Sprint).toBe(MoveButton.Sprint);
-    expect(side.command(sample() as never, me, undefined as never).buttons & MoveButton.Jump).toBe(0);
-    DRIVE_HELD.pedal = false;
     DRIVE_HELD.handbrake = true;
     expect(side.command(sample() as never, me, undefined as never).buttons & MoveButton.Jump).toBe(MoveButton.Jump);
     expect(side.command(sample() as never, me, undefined as never).buttons & MoveButton.Sprint).toBe(0);
     DRIVE_HELD.handbrake = false;
+  }, timeLimit(60_000));
+
+  it("sends the sprint button for a driver in Sport and never in Drive, whatever Shift does, leaves a walker's and a passenger's alone, and begins each drive in Drive", () => {
+    const { host, said } = pageHost(false);
+    const side = createCapeSide(host, WALK_SIDE);
+    const c = car({ seats: [7, 0, 0, 0] });
+    const sent = (me: Walker, buttons: number): boolean =>
+      (side.command({ seq: 1, moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons } as never, me, undefined as never).buttons & MoveButton.Sprint) !== 0;
+    const at = (me: Walker): void => side.afterSync(undefined as never, state([c], [me]), 7, me, null);
+    const driver = walker(10, 20, seated(0));
+    const foot = walker(50, 50);
+    // On foot the sprint is the sprint, and there is no mode to change.
+    at(foot);
+    toggleSport();
+    expect(SPORT.on).toBe(false);
+    expect(sent(foot, MoveButton.Sprint)).toBe(true);
+    expect(sent(foot, 0)).toBe(false);
+    expect(said.sport.at(-1)).toEqual([false, false, false]);
+    // Driving, Shift held is nothing to the command; the mode is all of it.
+    at(driver);
+    expect(sent(driver, MoveButton.Sprint)).toBe(false);
+    toggleSport();
+    expect(sent(driver, 0)).toBe(true);
+    expect(sent(driver, MoveButton.Sprint)).toBe(true);
+    // It is kept from frame to frame, and goes when the driver gets out.
+    at(driver);
+    at(driver);
+    expect(sent(driver, 0)).toBe(true);
+    at(walker(10, 20, { car: 1, seat: 0, phase: LEAVING, ticks: 10 }));
+    expect(SPORT.on).toBe(false);
+    at(driver);
+    expect(sent(driver, 0)).toBe(false);
+    // A passenger has no mode.
+    at(walker(10, 20, seated(2)));
+    toggleSport();
+    expect(SPORT.on).toBe(false);
+    at(driver);
+    toggleSport();
+    side.dispose();
+    expect(SPORT).toEqual({ on: false, driving: false });
   }, timeLimit(60_000));
 
   it("sends the horn bit for a seated driver holding the button or the key, and for nobody else", () => {
