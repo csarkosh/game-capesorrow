@@ -4,23 +4,25 @@
  * opening's cover), nearer than the one before, and is on the stage for its `seen`; the first two fade into the rain as they leave, the
  * rest are gone between two frames. The seventh is the last: it holds for its `seen`, and then comes the catch.
  *
- * **Where each stands** (`VISIT_PLACE`):
- * - **In plain sight** from the eye: no building between the eye and its head or its chest (the 2.5D skyline, `blocked`), within the
- *   director's `seenRange`. The view is turned to it, so the frame does not count, but under the calm choice, where nothing turns the
- *   view: there its head is in the frame as the eye has it.
- * - **Its distance** from the player within `tolerance` of the visit's, on one of the town's spots (`DirectorTown.spots`, as the director
- *   has them), and nearer than the visit before. Visits 1 to `aheadUntil` stand within `aheadCone` of the way the player faces; the rest
- *   anywhere, so the turn can be a surprise. Among the spots that fit, the nearest to the distance and then the most nearly ahead. Where
- *   no spot fits, a place off the spots within the tolerance, on open ground no lower than the sea (by the bearing nearest
- *   the facing). Each search tests at most `SIGHTS` lines of sight on the spots and as many off them, and is tried every `RETRY`.
- * - **Where nothing fits** within `searchFor` seconds of played time, the nearest distance that fits is used: any spot nearer than the
- *   visit before and farther than the next visit's distance, then such a place off the spots, the cone kept; past twice that, the cone and the calm frame too are let go,
- *   so a player who stands in a dead end or out over the docks still has every visit.
- * - **The last** stands at `lastOpen` metres (within the tolerance) on open ground: no building's footprint within `OPEN_CLEAR` of its
- *   own, on ground within `STEP` of the player's, ahead if it can be (the nearest bearing to the facing that fits, each way in turn). Under
- *   the calm choice, the nearest distance from `lastOpen` out at which its head is in the frame, still nearer than the visit before. Where
- *   nothing fits within `searchFor`, the rules are let go one at a time (the ground's height, then the margin, then the sight), and at the
- *   last it stands `lastOpen` ahead: it always happens.
+ * **Where each stands** (`VISIT_PLACE`), searched from the visit's time, step by step as the search ages (`VisitHow` records the step):
+ * - **In plain sight** from the eye: no building between the eye and its head (where the view turns to, `headForward` toward the eye), its
+ *   head over its feet or its chest (the 2.5D skyline, `blocked`), within the director's `seenRange`. The view is turned to it, so the
+ *   frame does not count; under the calm choice, where nothing turns the view, its head is in the frame as the eye has it, at every step.
+ * - **`rule`**, to `searchFor` (2 s): within `tolerance` of the visit's distance and nearer than the visit before, on one of the town's
+ *   spots (`DirectorTown.spots`) or off them on open ground (`OPEN_CLEAR` past its footprint, no lower than the sea); visits 1 to
+ *   `aheadUntil` within `aheadCone` of the way the player faces, the rest at any bearing. The nearest to the distance first, then the most
+ *   nearly ahead, a spot before a place off the spots alike.
+ * - **`nearer`**, from 2 s: any distance nearer than the visit before (and no farther than the tolerance above its own), the cone kept,
+ *   down to where the next visit can still stand within its tolerance nearer still (`floorOf`).
+ * - **`anyBearing`**, from 4 s: visits 1 to 3 with the cone let go (the turn finds them).
+ * - **`skipped`**: a visit 1 to 6 with no place `SKIP_AFTER` (6 s) past its time is not played; the next keeps its own time.
+ * - **The last** is never skipped. `lastOpen`: 6 m (within the tolerance) on open ground, on ground within `STEP` of the player's, in
+ *   sight, the bearing nearest the facing first; `lastNearest`: the same at the nearest distance to 6 m, `LAST_LEAST` (3 m) or more;
+ *   `lastWalkable`: 6 m on the nearest walkable open ground at any bearing, in sight or not (and at the very last, 6 m ahead). Under the calm
+ *   choice the first two want its head in the frame, and only where none has it are they tried out of the frame, the view then turned to
+ *   it over `CALM_LAST_TURN` (2 s).
+ * - **One attempt** tests at most `SIGHTS` (512) lines of sight and `PLACES` places, in a fixed order; while the player stands as they did,
+ *   the next attempt goes on from where the last stopped. Visits 1 to 6 are tried every `RETRY`, the last every frame.
  *
  * **The stage** is the director's (`Stage`, read by the renderer's part): the creature facing the eye; `fade` 1 while it is shown, falling
  * to 0 over `FADE_OUT` as a `fade` visit leaves, and gone at once at a `cut`; its glow placed as the director places it (`placeGlow`),
@@ -66,22 +68,43 @@ const OPEN_CLEAR = 1;
 const STEP = 1.5;
 /** How much nearer than the visit before each stands at the least, metres. */
 const GAP = 0.5;
-/** How often a search that found nothing is tried again, seconds of play. */
+/** How often a search for visits 1 to 6 that found nothing is tried again, seconds of play; the last's is tried every frame. */
 const RETRY = 0.25;
-/** The most lines of sight one try tests. */
+/** The most lines of sight one attempt tests (the director's `sights`), the most one place needs, and the most places one weighs. */
 const SIGHTS = 512;
+const SIGHT_LINES = 3;
+const PLACES = 1024;
+/** A visit 1 to 6 not placed this long past its time is skipped, seconds of play. */
+const SKIP_AFTER = 6;
+/** The last where 6 m has no place in sight: the nearest distance to 6 m from this out, these apart, metres. */
+const LAST_LEAST = 3;
+const LAST_STEP = 0.5;
+/** How much a place off the spots weighs against a spot alike, as a share of the distance. */
+const OFF_SPOTS = 0.05;
+/** Under the calm choice, how long the view needs to turn to a last that can only stand out of the frame, seconds. */
+export const CALM_LAST_TURN = 2;
 /** How much a spot is favoured for lying ahead: a score per half turn off the facing, against its share off the distance. */
 const AHEAD_PULL = 0.1;
 /** How long a `fade` visit needs to fade into the rain, seconds of play. */
 const FADE_OUT = 1;
-/** The last's ring: its bearings off the facing, each way in turn, and the step between its distances, degrees and metres. */
+/** The rings off the spots: their bearings off the facing, each way in turn, and the least step between their distances, degrees and metres. */
 const RING_STEP = 5;
 const RADIUS_STEP = 0.25;
 
 const DEG = Math.PI / 180;
 
 export type VisitBeat =
-  | { readonly kind: "visit"; readonly n: number; readonly x: number; readonly y: number; readonly z: number; readonly head: { readonly x: number; readonly y: number; readonly z: number }; readonly distance: number }
+  | {
+      readonly kind: "visit";
+      readonly n: number;
+      readonly x: number;
+      readonly y: number;
+      readonly z: number;
+      readonly head: { readonly x: number; readonly y: number; readonly z: number };
+      readonly distance: number;
+      /** How long the view needs to turn to it, seconds: the visit's own; under the calm choice none, but `CALM_LAST_TURN` for a last out of the frame. */
+      readonly turn: number;
+    }
   | { readonly kind: "leave"; readonly n: number; readonly how: "fade" | "cut" }
   | { readonly kind: "hold"; readonly head: { readonly x: number; readonly y: number; readonly z: number } }
   | { readonly kind: "catch"; readonly x: number; readonly z: number };
@@ -115,7 +138,9 @@ export type VisitsState = {
   /** How long the visit due has been looked for, seconds of play, or null with none being looked for. */
   searching: number | null;
   /** How the visit on the stage was placed, or null with none. */
-  placedBy: PlacedBy | null;
+  how: VisitHow | null;
+  /** How each visit so far was placed or skipped, in order. */
+  record: readonly VisitRecord[];
   calm: boolean;
 };
 
@@ -131,10 +156,14 @@ export type Visits = {
 type Point = { x: number; y: number; z: number };
 
 /**
- * How the visit on the stage was placed: on a spot that fits; off the spots within the tolerance; at the nearest distance that fits; with
- * the cone and the calm frame let go; or, the last, put ahead with nothing let to stop it.
+ * Which step of the search placed a visit (see the header): `rule`, the spec's; `nearer`, any distance not farther than the visit before;
+ * `anyBearing`, visits 1 to 3 with the cone let go; `skipped`, a visit 1 to 6 with no place by `SKIP_AFTER`; the last's `lastOpen` (6 m, in
+ * sight), `lastNearest` (the nearest distance to 6 m in sight, 3 m or more) and `lastWalkable` (6 m on walkable open ground, in sight or not).
  */
-export type PlacedBy = "fit" | "off the spots" | "nearest" | "anywhere" | "forced";
+export type VisitHow = "rule" | "nearer" | "anyBearing" | "skipped" | "lastOpen" | "lastNearest" | "lastWalkable";
+
+/** One visit as it went: which (1 to 7), how, when (seconds of play), and how far off it stood (null for one skipped). */
+export type VisitRecord = { readonly n: number; readonly how: VisitHow; readonly at: number; readonly distance: number | null };
 
 /**
  * The visits on `town`, writing a stage of their own. `calm`: nothing turns the view, so each stands in the frame. `startAt`: the played
@@ -153,7 +182,6 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
   let phase: VisitsPhase = k > last ? "caught" : "wait";
   /** How far off the visit before stood as it came: each stands nearer. */
   let before = k > 0 ? (VISITS[k - 1] as Visit).distance : Infinity;
-  let searchFrom = 0;
   let nextTry = 0;
   let shownAt = 0;
   let cardBehind: number | null = null;
@@ -161,19 +189,15 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
   let px = 0;
   let pz = 0;
   let yaw = 0;
+
+  /** Lines of sight tested in this attempt, against `SIGHTS`. */
   let lines = 0;
-  let placedBy: PlacedBy | null = null;
+  /** How each visit was placed or skipped, in order. */
+  const record: VisitRecord[] = [];
+  /** Where the search for the visit due has got to: the attempt's terms it was made under, and the next candidate to test. */
+  let cursor: { n: number; step: VisitHow; px: number; pz: number; yaw: number; before: number; index: number } | null = null;
 
-  const sight = (e: Point, x: number, y: number, z: number, up: number): boolean => {
-    lines++;
-    return !town.blocked(e.x, e.y, e.z, x, y + up, z);
-  };
-
-  /** Whether a figure standing at (`x`, `y`, `z`) is in plain sight from the eye: its head and its chest, within the director's range. */
-  const plain = (e: Point, x: number, y: number, z: number): boolean =>
-    Math.hypot(x - e.x, z - e.z) <= DIRECTOR.seenRange && sight(e, x, y, z, VISIT_BODY.head) && sight(e, x, y, z, VISIT_BODY.chest);
-
-  /** Its head as it stands at (`x`, `y`, `z`) facing the eye. */
+  /** Its head as it stands at (`x`, `y`, `z`) facing the eye: where the view is turned to, and the point its sight is tested at. */
   const headOf = (e: Point, x: number, y: number, z: number): Point => {
     const dx = e.x - x;
     const dz = e.z - z;
@@ -182,95 +206,23 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
     return { x: x + dx * f, y: y + VISIT_BODY.head, z: z + dz * f };
   };
 
+  const clearLine = (e: Point, x: number, y: number, z: number): boolean => {
+    lines++;
+    return !town.blocked(e.x, e.y, e.z, x, y, z);
+  };
+
+  /**
+   * Whether a figure standing at (`x`, `y`, `z`) is in plain sight from the eye, within the director's range: its head where the view turns
+   * to, its head over its feet (the sight test's own point, `figureShows`) and its chest. At most `SIGHT_LINES` lines.
+   */
+  const plain = (e: Point, x: number, y: number, z: number): boolean => {
+    if (Math.hypot(x - e.x, z - e.z) > DIRECTOR.seenRange) return false;
+    const h = headOf(e, x, y, z);
+    return clearLine(e, h.x, h.y, h.z) && clearLine(e, x, y + VISIT_BODY.head, z) && clearLine(e, x, y + VISIT_BODY.chest, z);
+  };
+
   /** Degrees off the player's facing of the bearing to (`x`, `z`), `d` metres off. */
   const offFacing = (x: number, z: number, d: number): number => (d > 1e-6 ? Math.acos(Math.max(-1, Math.min(1, ((x - px) * Math.sin(yaw) + (z - pz) * Math.cos(yaw)) / d))) / DEG : 0);
-
-  /**
-   * A spot for visit `n` between `lo` and `hi` metres from the player: within the cone where `cone`, its head in the frame where `framed`,
-   * in plain sight; the nearest to its distance and then the most nearly ahead. Null where none is found within `SIGHTS` lines of sight.
-   */
-  const fromSpots = (n: number, view: DirectorView, lo: number, hi: number, cone: boolean, framed: boolean): Point | null => {
-    if (!(hi > lo)) return null;
-    const want = (VISITS[n] as Visit).distance;
-    const s = town.spots;
-    const found: { i: number; key: number }[] = [];
-    for (let i = 0; i < s.count; i++) {
-      const x = s.x[i] as number;
-      const z = s.z[i] as number;
-      const d = Math.hypot(x - px, z - pz);
-      if (d < lo || d > hi) continue;
-      const off = offFacing(x, z, d);
-      if (cone && off > VISIT_PLACE.aheadCone) continue;
-      found.push({ i, key: Math.abs(d - want) / want + (AHEAD_PULL * off) / 180 });
-    }
-    found.sort((a, b) => a.key - b.key || a.i - b.i);
-    const e = view.eye;
-    lines = 0;
-    for (const f of found) {
-      if (lines >= SIGHTS) break;
-      const x = s.x[f.i] as number;
-      const z = s.z[f.i] as number;
-      const y = town.groundAt(x, z);
-      if (framed) {
-        const h = headOf(e, x, y, z);
-        if (!view.inFrame(h.x, h.y, h.z, 0)) continue;
-      }
-      if (plain(e, x, y, z)) return { x, y, z };
-    }
-    return null;
-  };
-
-  /**
-   * A place on a ring about the player: the bearings nearest the facing first, each way in turn, out to `cone` degrees, and at each the
-   * distances in `radii` in order; on open ground (`clear` past its footprint, where the town can say) no lower than the sea, on ground within
-   * `STEP` of the player's where `level`, in plain sight where `seen`, its head in the frame where `framed`.
-   */
-  const ring = (view: DirectorView, radii: readonly number[], clear: number | null, level: boolean, seen: boolean, framed = calm, cone = 180): Point | null => {
-    const e = view.eye;
-    const g0 = town.groundAt(px, pz);
-    lines = 0;
-    for (let a = 0; a <= cone; a += RING_STEP) {
-      if (lines >= SIGHTS) break;
-      for (const side of a === 0 || a === 180 ? [1] : [1, -1]) {
-        const bearing = yaw + side * a * DEG;
-        const ux = Math.sin(bearing);
-        const uz = Math.cos(bearing);
-        for (const r of radii) {
-          const x = px + ux * r;
-          const z = pz + uz * r;
-          if (clear !== null && town.open !== undefined && !town.open(x, z, VISIT_BODY.footprint + clear)) continue;
-          const y = town.groundAt(x, z);
-          if (clear !== null && !(y >= SEA_LEVEL)) continue;
-          if (level && Math.abs(y - g0) > STEP) continue;
-          if (framed) {
-            const h = headOf(e, x, y, z);
-            if (!view.inFrame(h.x, h.y, h.z, 0)) continue;
-          }
-          if (seen && !plain(e, x, y, z)) continue;
-          return { x, y, z };
-        }
-      }
-    }
-    return null;
-  };
-
-  /** The distances the last is tried at, in order: `lastOpen` and out each way within the tolerance; under the calm choice, out to the visit before. */
-  const lastRadii = (): number[] => {
-    const want = VISIT_PLACE.lastOpen;
-    const lo = want * (1 - VISIT_PLACE.tolerance);
-    const hi = Math.min(calm ? before - GAP : want * (1 + VISIT_PLACE.tolerance), before - GAP);
-    const out: number[] = [];
-    if (want <= hi) out.push(want);
-    for (let s = RADIUS_STEP; want + s <= hi || want - s >= lo; s += RADIUS_STEP) {
-      if (calm) {
-        if (want + s <= hi) out.push(want + s);
-        continue;
-      }
-      if (want - s >= lo) out.push(want - s);
-      if (want + s <= hi) out.push(want + s);
-    }
-    return out;
-  };
 
   /** The distances from `lo` to `hi` nearest `want` first, `step` apart. */
   const radiiAbout = (want: number, lo: number, hi: number, step: number): number[] => {
@@ -283,45 +235,186 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
     return out;
   };
 
-  /** Where visit `n` stands now and how it was found, or null where nothing fits yet (see the header). */
-  const find = (n: number, view: DirectorView): { p: Point; by: PlacedBy } | null => {
-    const looked = played - searchFrom;
-    const relaxed = looked >= VISIT_PLACE.searchFor - 1e-9;
-    const by = (p: Point | null, how: PlacedBy): { p: Point; by: PlacedBy } | null => (p === null ? null : { p, by: how });
-    if (n === last) {
-      const radii = lastRadii();
-      const strict = by(ring(view, radii, OPEN_CLEAR, true, true), "fit");
-      if (strict !== null || !relaxed) return strict;
-      const x = px + Math.sin(yaw) * VISIT_PLACE.lastOpen;
-      const z = pz + Math.cos(yaw) * VISIT_PLACE.lastOpen;
-      return (
-        by(ring(view, radii, OPEN_CLEAR, false, true), "nearest") ??
-        by(ring(view, radii, 0, false, true), "nearest") ??
-        by(ring(view, radii, null, false, false), "anywhere") ?? { p: { x, y: town.groundAt(x, z), z }, by: "forced" }
-      );
+  /**
+   * The places one step of the search weighs, in the order they are tested (`key`, then their making): a spot (`spot` its index) or a place
+   * on a ring about the player off the spots (`r` metres along `bearing`), with how it would be recorded, whether its head must be in the
+   * frame and whether it must be in plain sight.
+   */
+  type Candidate = { key: number; spot: number; r: number; bearing: number; how: VisitHow; framed: boolean; seen: boolean; level: boolean };
+
+  /** The spots between `lo` and `hi` metres off, within `cone` degrees of the facing, scored by their distance from `want` and then ahead. */
+  const spotCandidates = (out: Candidate[], want: number, lo: number, hi: number, cone: number, how: VisitHow, framed: boolean): void => {
+    const s = town.spots;
+    for (let i = 0; i < s.count; i++) {
+      const x = s.x[i] as number;
+      const z = s.z[i] as number;
+      const d = Math.hypot(x - px, z - pz);
+      if (d < lo || d > hi) continue;
+      const off = offFacing(x, z, d);
+      if (off > cone) continue;
+      out.push({ key: Math.abs(d - want) / want + (AHEAD_PULL * off) / 180, spot: i, r: d, bearing: 0, how, framed, seen: true, level: false });
     }
-    const v = VISITS[n] as Visit;
-    const cone = n < VISIT_PLACE.aheadUntil;
-    const hi = before - GAP;
-    const low = v.distance * (1 - VISIT_PLACE.tolerance);
-    const high = Math.min(v.distance * (1 + VISIT_PLACE.tolerance), hi);
-    const step = Math.max(RADIUS_STEP, v.distance / 40);
-    const coneOf = cone ? VISIT_PLACE.aheadCone : 180;
-    // On a spot that fits, else off the spots within the tolerance, on open ground.
-    const strict = by(fromSpots(n, view, low, high, cone, calm), "fit") ?? by(ring(view, radiiAbout(v.distance, low, high, step), OPEN_CLEAR, false, true, calm, coneOf), "off the spots");
-    if (strict !== null || !relaxed) return strict;
-    // The nearest distance that fits, nearer than the visit before and farther than the next.
-    const lo = (VISITS[n + 1] as Visit).distance + GAP;
-    const top = Math.min(hi, v.distance * (1 + VISIT_PLACE.tolerance));
-    const near =
-      by(fromSpots(n, view, lo, top, cone, calm), "nearest") ??
-      by(ring(view, radiiAbout(v.distance, lo, top, step), OPEN_CLEAR, false, true, calm, coneOf), "nearest");
-    if (near !== null || looked < 2 * VISIT_PLACE.searchFor - 1e-9) return near;
-    return by(fromSpots(n, view, lo, top, false, false), "anywhere") ?? by(ring(view, radiiAbout(v.distance, lo, top, step), 0, false, true, false), "anywhere");
   };
 
-  /** The creature stood at `p` for visit `n`, facing the eye, with its glow to fade in. */
-  const stand = (n: number, p: Point, view: DirectorView): void => {
+  /**
+   * Places on a ring about the player off the spots: at the distances `radii`, at bearings `RING_STEP` apart within `cone` of the facing.
+   * `key` scores one from its distance and its bearing off the facing (degrees).
+   */
+  const ringCandidates = (out: Candidate[], radii: readonly number[], cone: number, key: (r: number, off: number) => number, how: VisitHow, framed: boolean, seen: boolean, level: boolean): void => {
+    for (let a = 0; a <= cone && a <= 180; a += RING_STEP) {
+      for (let side = 1; side >= -1; side -= 2) {
+        if (side < 0 && (a === 0 || a === 180)) continue;
+        for (const r of radii) out.push({ key: key(r, a), spot: -1, r, bearing: yaw + side * a * DEG, how, framed, seen, level });
+      }
+    }
+  };
+
+  /**
+   * Tests the candidates in order from the cursor, within the attempt's `SIGHTS` lines and `PLACES` places: a spot or a ring place on open
+   * ground (`OPEN_CLEAR` past its footprint, where the town can say) no lower than the sea, within `STEP` of the player's ground where
+   * `level`; its head in the frame where `framed`; in plain sight where `seen`. The first that passes, or null (the cursor kept where it
+   * stopped).
+   */
+  const weigh = (list: readonly Candidate[], view: DirectorView, from: number): { p: Point; c: Candidate } | null => {
+    const e = view.eye;
+    const g0 = town.groundAt(px, pz);
+    let i = from;
+    for (let weighed = 0; i < list.length && weighed < PLACES && lines + SIGHT_LINES <= SIGHTS; i++, weighed++) {
+      const c = list[i] as Candidate;
+      let x: number;
+      let z: number;
+      if (c.spot >= 0) {
+        x = town.spots.x[c.spot] as number;
+        z = town.spots.z[c.spot] as number;
+      } else {
+        x = px + Math.sin(c.bearing) * c.r;
+        z = pz + Math.cos(c.bearing) * c.r;
+        if (town.open !== undefined && !town.open(x, z, VISIT_BODY.footprint + OPEN_CLEAR)) continue;
+      }
+      const y = town.groundAt(x, z);
+      if (c.spot < 0 && !(y >= SEA_LEVEL)) continue;
+      if (c.level && Math.abs(y - g0) > STEP) continue;
+      if (c.framed) {
+        const h = headOf(e, x, y, z);
+        if (!view.inFrame(h.x, h.y, h.z, 0)) continue;
+      }
+      if (c.seen && !plain(e, x, y, z)) continue;
+      if (cursor !== null) cursor.index = i + 1;
+      return { p: { x, y, z }, c };
+    }
+    if (cursor !== null) cursor.index = i;
+    return null;
+  };
+
+  /** The step of the search visit `n` is at, `age` seconds of play past its time (see the header); null for a visit 1 to 6 past `skipAfter`. */
+  const stepOf = (n: number, age: number): VisitHow | null => {
+    if (n === last) return "lastOpen";
+    if (age < VISIT_PLACE.searchFor - 1e-9) return "rule";
+    if (age < 2 * VISIT_PLACE.searchFor - 1e-9 || n >= VISIT_PLACE.aheadUntil) return age < SKIP_AFTER - 1e-9 ? "nearer" : null;
+    return age < SKIP_AFTER - 1e-9 ? "anyBearing" : null;
+  };
+
+  /**
+   * The nearest visit `n` (1 to 6) stands once its distance is let go: where the next visit can still stand within its tolerance nearer
+   * than it (its distance less the tolerance, and `GAP`), and for visit 6, where the last can still stand at its 6 m.
+   */
+  const floorOf = (n: number): number => {
+    const next = (VISITS[n + 1] as Visit).distance;
+    return n + 1 === last ? VISIT_PLACE.lastOpen + GAP : next * (1 - VISIT_PLACE.tolerance) + GAP;
+  };
+
+  /** The candidates of step `step` for visit `n`, in the order they are tested. */
+  const candidates = (n: number, step: VisitHow): Candidate[] => {
+    const out: Candidate[] = [];
+    const v = VISITS[n] as Visit;
+    const want = v.distance;
+    // Nearer than the visit before; the last no farther out than the visit before it would stand.
+    const hi = Math.min(before, n === last ? (VISITS[last - 1] as Visit).distance : Infinity) - GAP;
+    if (n === last) {
+      // At 6 m (within the tolerance) at any bearing, ahead first; else the nearest distance to it from `LAST_LEAST` out, in sight. Under
+      // the calm choice its head in the frame, and only where none is, the same out of the frame (the view is turned to it).
+      const lo = want * (1 - VISIT_PLACE.tolerance);
+      const atSix = radiiAbout(want, lo, Math.min(want * (1 + VISIT_PLACE.tolerance), hi), RADIUS_STEP);
+      const nearest = radiiAbout(want, LAST_LEAST, hi, LAST_STEP).filter((r) => r < lo || r > want * (1 + VISIT_PLACE.tolerance));
+      const byBearing = (base: number) => (r: number, off: number): number => base + off + Math.abs(r - want) / 1000;
+      const byDistance = (base: number) => (r: number, off: number): number => base + Math.abs(r - want) * 1000 + off;
+      for (const framed of calm ? [true, false] : [false]) {
+        const base = framed || !calm ? 0 : 1e9;
+        ringCandidates(out, atSix, 180, byBearing(base), "lastOpen", framed, true, true);
+        ringCandidates(out, nearest, 180, byDistance(base + 1e8), "lastNearest", framed, true, true);
+      }
+      return out.sort((a, b) => a.key - b.key);
+    }
+    const coneOf = (keep: boolean): number => (keep && n < VISIT_PLACE.aheadUntil ? VISIT_PLACE.aheadCone : 180);
+    const step2 = Math.max(RADIUS_STEP, want / 40);
+    const score = (r: number, off: number): number => Math.abs(r - want) / want + (AHEAD_PULL * off) / 180 + OFF_SPOTS;
+    if (step === "rule") {
+      const low = want * (1 - VISIT_PLACE.tolerance);
+      const high = Math.min(want * (1 + VISIT_PLACE.tolerance), hi);
+      spotCandidates(out, want, low, high, coneOf(true), "rule", calm);
+      ringCandidates(out, radiiAbout(want, low, high, step2), coneOf(true), score, "rule", calm, true, false);
+    } else {
+      // Any distance not farther than the visit before (and none farther than the tolerance above it), the cone kept for "nearer" and let go
+      // for "anyBearing"; under the calm choice, the frame always kept.
+      // Never so near that the next visit cannot stand within its own tolerance nearer still (the last at its 6 m).
+      const floor = floorOf(n);
+      const top = Math.min(hi, want * (1 + VISIT_PLACE.tolerance));
+      const cone = coneOf(step === "nearer");
+      spotCandidates(out, want, floor, top, cone, step, calm);
+      ringCandidates(out, radiiAbout(want, floor, top, Math.max(RADIUS_STEP, want / 20)), cone, score, step, calm, true, false);
+    }
+    // Ties broken by the order they were made in (the sort is stable).
+    return out.sort((a, b) => a.key - b.key);
+  };
+
+  /**
+   * The last, where nothing in sight is free: 6 m off (or as near as the visit before allows, no nearer than `LAST_LEAST`) on the nearest
+   * walkable open ground at any bearing, ahead first: its footprint clear of the buildings, no lower than the sea, within `STEP` of the
+   * player's ground; then without the ground's height; and at the very last, 6 m ahead.
+   */
+  const walkable = (): Point => {
+    const r = Math.min(VISIT_PLACE.lastOpen, Math.max(LAST_LEAST, before - GAP));
+    const g0 = town.groundAt(px, pz);
+    for (const level of [true, false]) {
+      for (let a = 0; a <= 180; a += RING_STEP) {
+        for (let side = 1; side >= -1; side -= 2) {
+          if (side < 0 && (a === 0 || a === 180)) continue;
+          const b = yaw + side * a * DEG;
+          const x = px + Math.sin(b) * r;
+          const z = pz + Math.cos(b) * r;
+          if (town.open !== undefined && !town.open(x, z, VISIT_BODY.footprint)) continue;
+          const y = town.groundAt(x, z);
+          if (!(y >= SEA_LEVEL) || (level && Math.abs(y - g0) > STEP)) continue;
+          return { x, y, z };
+        }
+      }
+    }
+    const x = px + Math.sin(yaw) * r;
+    const z = pz + Math.cos(yaw) * r;
+    return { x, y: town.groundAt(x, z), z };
+  };
+
+  /**
+   * One attempt at visit `n`'s place, `age` seconds of play past its time: where it stands, how, and whether its head is in the frame where
+   * the calm choice asks it; "skip" for a visit 1 to 6 past `SKIP_AFTER`; or null where nothing is found yet (the search goes on from where
+   * it stopped, while the player stands as they did).
+   */
+  const attempt = (n: number, age: number, view: DirectorView): { p: Point; how: VisitHow; framed: boolean } | "skip" | null => {
+    const step = stepOf(n, age);
+    if (step === null) return "skip";
+    lines = 0;
+    if (cursor === null || cursor.n !== n || cursor.step !== step || cursor.px !== px || cursor.pz !== pz || cursor.yaw !== yaw || cursor.before !== before) {
+      cursor = { n, step, px, pz, yaw, before, index: 0 };
+    }
+    const list = candidates(n, step);
+    const found = weigh(list, view, cursor.index);
+    if (found !== null) return { p: found.p, how: found.c.how, framed: found.c.framed };
+    if (n === last && cursor.index >= list.length) return { p: walkable(), how: "lastWalkable", framed: false };
+    return null;
+  };
+
+  /** The creature stood at `p` for visit `n`, facing the eye, with its glow to fade in; `how` it was placed, and whether in the calm frame. */
+  const stand = (n: number, p: Point, view: DirectorView, how: VisitHow, framed: boolean): void => {
     const e = view.eye;
     stage.creature = { x: p.x, y: p.y, z: p.z, yaw: Math.atan2(e.x - p.x, e.z - p.z) };
     stage.fade = 1;
@@ -331,8 +424,10 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
     shownAt = played;
     const distance = Math.hypot(p.x - px, p.z - pz);
     before = distance;
+    record.push({ n: n + 1, how, at: played, distance });
     const head = headOf(e, p.x, p.y, p.z);
-    beats.push({ kind: "visit", n: n + 1, x: p.x, y: p.y, z: p.z, head, distance });
+    const turn = calm ? (framed ? 0 : CALM_LAST_TURN) : (VISITS[n] as Visit).turn;
+    beats.push({ kind: "visit", n: n + 1, x: p.x, y: p.y, z: p.z, head, distance, turn });
     if (n === last) {
       phase = "hold";
       beats.push({ kind: "hold", head });
@@ -394,17 +489,26 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
           phase = "wait";
         }
       }
-      if (phase === "wait" && k <= last && (force || played >= (VISITS[k] as Visit).at - 1e-9)) {
+      // A visit is searched for from its time on; a skipped one goes on to the next, whose time is its own.
+      for (let guard = 0; guard <= last && phase === "wait" && k <= last && (force || played >= (VISITS[k] as Visit).at - 1e-9); guard++) {
         phase = "search";
-        searchFrom = played;
         nextTry = played;
+        cursor = null;
+        if (played - (VISITS[k] as Visit).at < SKIP_AFTER - 1e-9 || k === last || force) break;
+        record.push({ n: k + 1, how: "skipped", at: played, distance: null });
+        k++;
+        phase = "wait";
       }
       if (phase === "search" && played >= nextTry - 1e-9) {
-        nextTry = played + RETRY;
-        const found = find(k, input.view);
-        if (found !== null) {
-          placedBy = found.by;
-          stand(k, found.p, input.view);
+        nextTry = played + (k === last ? 0 : RETRY);
+        const age = force ? 0 : played - (VISITS[k] as Visit).at;
+        const found = attempt(k, age, input.view);
+        if (found === "skip") {
+          record.push({ n: k + 1, how: "skipped", at: played, distance: null });
+          k++;
+          phase = "wait";
+        } else if (found !== null) {
+          stand(k, found.p, input.view, found.how, found.framed);
           k++;
         }
       }
@@ -422,8 +526,9 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
         on: on < 0 ? null : on + 1,
         distance: c === null ? null : Math.hypot(c.x - px, c.z - pz),
         fade: c === null ? 0 : stage.fade,
-        searching: phase === "search" ? played - searchFrom : null,
-        placedBy: c === null ? null : placedBy,
+        searching: phase === "search" && k <= last ? played - (VISITS[k] as Visit).at : null,
+        how: c === null ? null : (record[record.length - 1]?.how ?? null),
+        record: record.map((r) => ({ ...r })),
         calm,
       };
     },

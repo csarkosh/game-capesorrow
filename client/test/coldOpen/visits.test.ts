@@ -1,12 +1,16 @@
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
+import { WALK_SPEED } from "@csarkosh/engine/sim/constants";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { directorTown } from "../../src/game/coldOpen/coldTown.js";
 import { figureShows, pinholeView, type DirectorTown, type DirectorView } from "../../src/game/coldOpen/director.js";
 import { homeFor, pointAlong } from "../../src/game/coldOpen/home.js";
-import { townSkyline } from "../../src/game/coldOpen/skyline.js";
-import { VISITS, VISIT_BODY, VISIT_PLACE, createVisits, type VisitBeat } from "../../src/game/coldOpen/visits.js";
+import { groundOpen, townSkyline } from "../../src/game/coldOpen/skyline.js";
+import { CALM_LAST_TURN, VISITS, VISIT_BODY, VISIT_PLACE, createVisits, type VisitBeat, type VisitRecord } from "../../src/game/coldOpen/visits.js";
+import { RAIL, STAIR, WHARF, mapDataFor } from "../../src/game/map/mapData.js";
+import { graphFor, type Graph } from "../../src/game/map/mapRoute.js";
+import { deckTopAt } from "../../src/sim/town/decks.js";
 import { STRIDE } from "../../src/sim/town/solid.js";
 import { walkGround } from "../../src/sim/car/start.js";
 import { HEAVY_SEEDS } from "../inside/seeds.js";
@@ -16,7 +20,9 @@ import { skylineOf } from "../../src/game/coldOpen/skyline.js";
 /**
  * The seven visits: their timetable in played time, where each stands (its distance within 15 %, in plain sight, the first three ahead, each
  * nearer than the last), how each leaves, the last at 6 m on open ground with its hold and the catch, and the calm choice's frame. The
- * placing is walked on the heavy seeds' own towns from the start and from three far points of the way home, the walker standing still.
+ * placing is walked on the heavy seeds' own towns from the start and from three far points of the way home, standing still; and where the
+ * search's later steps are reached: at a dead end found from the town's graph, on the docks, turned away from the way, walking the way home,
+ * and under the calm choice at the porch. Every step's lines of sight are counted.
  * `COLD_VISIT_TIMES=1` prints each walker's visits: when each came, how far off, how far off the facing and how it was placed.
  */
 
@@ -26,21 +32,39 @@ const DT = 1 / 20;
 /** Long enough for the seven visits and the catch, seconds of play. */
 const SCENE = 90;
 
-type Logged = VisitBeat & { at: number; eye: { x: number; y: number; z: number }; by: string | null };
+type Pose = { x: number; z: number; yaw: number };
+type Logged = VisitBeat & { at: number; eye: { x: number; y: number; z: number }; by: string | null; from: Pose };
+type Run = { beats: Logged[]; view: DirectorView; yaw: number; x: number; z: number; record: readonly VisitRecord[]; mostBlocked: number; calm: boolean };
 
-/** Steps visits for `seconds` of play from a walker standing at (`x`, `z`) facing `yaw`, seeing through `view`. */
-function stand(town: DirectorTown, x: number, z: number, yaw: number, calm = false): { beats: Logged[]; view: DirectorView; yaw: number; x: number; z: number } {
-  const eye = { x, y: town.groundAt(x, z) + EYE, z };
-  const view = pinholeView(eye, yaw, 0, GAME_FOV, ASPECT);
+/**
+ * Steps visits for `seconds` of play from a walker at `pose(t)` (played seconds), seeing through a level frame at their eye facing their way;
+ * counts the lines of sight (`blocked`) each step tests.
+ */
+function walk(real: DirectorTown, pose: (t: number) => Pose, calm = false): Run {
+  let calls = 0;
+  let mostBlocked = 0;
+  const town: DirectorTown = { ...real, blocked: (ex, ey, ez, px, py, pz) => (calls++, real.blocked(ex, ey, ez, px, py, pz)) };
   const v = createVisits(town, { calm });
   const beats: Logged[] = [];
   let t = 0;
+  const p0 = pose(0);
+  let view = pinholeView({ x: p0.x, y: town.groundAt(p0.x, p0.z) + EYE, z: p0.z }, p0.yaw, 0, GAME_FOV, ASPECT);
   for (let i = 0; i < Math.round(SCENE / DT); i++) {
-    const b = v.step({ dt: DT, playing: true, x, z, yaw, view });
+    const p = pose(t);
+    const eye = { x: p.x, y: town.groundAt(p.x, p.z) + EYE, z: p.z };
+    view = pinholeView(eye, p.yaw, 0, GAME_FOV, ASPECT);
+    calls = 0;
+    const b = v.step({ dt: DT, playing: true, x: p.x, z: p.z, yaw: p.yaw, view });
+    mostBlocked = Math.max(mostBlocked, calls);
     t += DT;
-    for (const beat of b) beats.push({ ...beat, at: t, eye: { ...eye }, by: v.state().placedBy });
+    for (const beat of b) beats.push({ ...beat, at: t, eye: { ...eye }, by: v.state().how, from: { ...p } });
   }
-  return { beats, view, yaw, x, z };
+  return { beats, view, yaw: p0.yaw, x: p0.x, z: p0.z, record: v.state().record, mostBlocked, calm };
+}
+
+/** Steps visits from a walker standing at (`x`, `z`) facing `yaw`. */
+function stand(town: DirectorTown, x: number, z: number, yaw: number, calm = false): Run {
+  return walk(town, () => ({ x, z, yaw }), calm);
 }
 
 const visitsOf = (beats: readonly Logged[]) => beats.filter((b): b is Extract<Logged, { kind: "visit" }> => b.kind === "visit");
@@ -61,8 +85,10 @@ function pointShows(town: DirectorTown, eye: { x: number; y: number; z: number }
 /** The heavy seeds' towns, made once for the file, and where the walker stands on each: the start, 40 % and 80 % of the way home, the porch. */
 const PLACES = ["start", "40 %", "80 %", "porch"] as const;
 type Place = (typeof PLACES)[number];
+/** The harder walkers: at a dead end, on the docks, at the start turned away from the way, and walking the way home. */
+type Hard = "dead end" | "docks" | "turned away" | "walking";
 const TOWNS = new Map<number, { town: DirectorTown; seed: number }>();
-const RUNS = new Map<string, ReturnType<typeof stand>>();
+const RUNS = new Map<string, Run | null>();
 
 function townOf(seed: number): DirectorTown {
   let t = TOWNS.get(seed);
@@ -73,35 +99,163 @@ function townOf(seed: number): DirectorTown {
   return t.town;
 }
 
+/** The way home's length, metres. */
+function lengthOf(pts: readonly number[]): number {
+  let length = 0;
+  for (let i = 2; i < pts.length; i += 2) length += Math.hypot((pts[i] as number) - (pts[i - 2] as number), (pts[i + 1] as number) - (pts[i - 1] as number));
+  return length;
+}
+
+/** Where `along` metres along the way home a walker is, facing along the way there. */
+function alongWay(pts: readonly number[], along: number): Pose {
+  const length = lengthOf(pts);
+  const a = Math.min(length, Math.max(0, along));
+  const p = pointAlong(pts, a);
+  const back = pointAlong(pts, Math.max(0, a - 5));
+  const ahead = a < 5 ? pointAlong(pts, 5) : p;
+  const from = a < 5 ? p : back;
+  return { x: p.x, z: p.z, yaw: Math.atan2(ahead.x - from.x, ahead.z - from.z) };
+}
+
 /** Where on the way home a walker stands, and the way they face (along the way there). */
-function placeOf(seed: number, where: Place): { x: number; z: number; yaw: number } {
+function placeOf(seed: number, where: Place): Pose {
   const home = homeFor(seed)!;
   if (where === "start") return { x: home.start.x, z: home.start.z, yaw: home.start.yaw };
   const pts = home.route.pts;
-  let length = 0;
-  for (let i = 2; i < pts.length; i += 2) length += Math.hypot((pts[i] as number) - (pts[i - 2] as number), (pts[i + 1] as number) - (pts[i - 1] as number));
   const share = where === "40 %" ? 0.4 : where === "80 %" ? 0.8 : 1;
-  const p = pointAlong(pts, share * length);
-  const back = pointAlong(pts, Math.max(0, share * length - 5));
-  const yaw = Math.atan2(p.x - back.x, p.z - back.z);
-  return { x: p.x, z: p.z, yaw };
+  return alongWay(pts, share * lengthOf(pts));
 }
 
-function runOf(seed: number, where: Place, calm = false): ReturnType<typeof stand> {
+/**
+ * A dead end from the town's graph: a node with one way out (not a stair or the railroad), the most closed in of them: walls (a building's
+ * footprint) within `REACH` metres on the most of its two hands and ahead, then the nearest. The walker stands at its end facing into it.
+ * `walled`: whether it has walls within `WALLS` metres on both hands.
+ */
+const WALLS = 12;
+const REACH = 30;
+function deadEndOf(seed: number): (Pose & { walled: boolean }) | null {
+  const g: Graph = graphFor(mapDataFor(seed));
+  const sky = townSkyline(seed, walkGround(seed));
+  let best: { pose: Pose & { walled: boolean }; width: number } | null = null;
+  for (let n = 0; n < g.nodeX.length; n++) {
+    const around = g.around[n] as readonly number[];
+    if (around.length !== 1) continue;
+    const e = g.edges[around[0] as number] as Graph["edges"][number];
+    if (e.cls === STAIR || e.cls === RAIL) continue;
+    const other = e.a === n ? e.b : e.a;
+    const x = g.nodeX[n] as number;
+    const z = g.nodeZ[n] as number;
+    const l = Math.hypot(x - (g.nodeX[other] as number), z - (g.nodeZ[other] as number));
+    if (l < 1e-6) continue;
+    const ux = (x - (g.nodeX[other] as number)) / l;
+    const uz = (z - (g.nodeZ[other] as number)) / l;
+    const wall = (wx: number, wz: number): number => {
+      for (let d = 0.5; d <= REACH; d += 0.5) if (!groundOpen(sky, x + wx * d, z + wz * d, 0.25)) return d;
+      return Infinity;
+    };
+    const left = wall(uz, -ux);
+    const right = wall(-uz, ux);
+    const walls = [left, right, wall(ux, uz)];
+    const closed = walls.filter(Number.isFinite).length;
+    const near = walls.filter(Number.isFinite).reduce((a, b) => a + b, 0);
+    if (closed === 0) continue;
+    const width = closed * 1000 - near;
+    if (best === null || width > best.width) best = { pose: { x, z, yaw: Math.atan2(ux, uz), walled: left <= WALLS && right <= WALLS }, width };
+  }
+  return best?.pose ?? null;
+}
+
+/** A place on the docks: the end of a wharf's way that stands on a deck, the first with no way on (a pier's end) if any; facing out along it. */
+function docksOf(seed: number): Pose | null {
+  const g: Graph = graphFor(mapDataFor(seed));
+  let found: Pose | null = null;
+  for (let ei = 0; ei < g.edges.length; ei++) {
+    const e = g.edges[ei] as Graph["edges"][number];
+    if (e.cls !== WHARF) continue;
+    for (const [n, o] of [[e.a, e.b], [e.b, e.a]] as const) {
+      const x = g.nodeX[n] as number;
+      const z = g.nodeZ[n] as number;
+      if (deckTopAt(seed, x, z) === null) continue;
+      const pose = { x, z, yaw: Math.atan2(x - (g.nodeX[o] as number), z - (g.nodeZ[o] as number)) };
+      if ((g.around[n] as readonly number[]).length === 1) return pose;
+      found ??= pose;
+    }
+  }
+  return found;
+}
+
+function printRun(label: string, run: Run): void {
+  if (!process.env.COLD_VISIT_TIMES) return;
+  const lines = run.record.map((r) => {
+    const v = visitsOf(run.beats).find((b) => b.n === r.n);
+    const off = v === undefined ? "" : `, ${offFacing(v.from.x, v.from.z, v.from.yaw, v.x, v.z).toFixed(0)} deg off`;
+    return `  ${r.n}: ${r.at.toFixed(2)} s, ${r.distance === null ? "-" : `${r.distance.toFixed(1)} m`}${off}, ${r.how}`;
+  });
+  const caught = run.beats.find((b) => b.kind === "catch");
+  console.log(`${label}${run.calm ? " (calm)" : ""}\n${lines.join("\n")}\n  catch: ${caught === undefined ? "none" : `${caught.at.toFixed(2)} s`}; most lines in a step: ${run.mostBlocked}`);
+}
+
+function runOf(seed: number, where: Place, calm = false): Run {
   const key = `${seed} ${where} ${calm}`;
   let r = RUNS.get(key);
-  if (r === undefined) {
+  if (r === undefined || r === null) {
     const p = placeOf(seed, where);
     r = stand(townOf(seed), p.x, p.z, p.yaw, calm);
     RUNS.set(key, r);
-    if (process.env.COLD_VISIT_TIMES) {
-      const run = r;
-      const lines = visitsOf(run.beats).map((v) => `  ${v.n}: ${v.at.toFixed(2)} s, ${v.distance.toFixed(1)} m, ${offFacing(run.x, run.z, run.yaw, v.x, v.z).toFixed(0)} deg off, ${v.by}`);
-      const caught = run.beats.find((b) => b.kind === "catch");
-      console.log(`seed ${seed} from ${where}${calm ? " (calm)" : ""}\n${lines.join("\n")}\n  catch: ${caught === undefined ? "none" : `${caught.at.toFixed(2)} s`}`);
-    }
+    printRun(`seed ${seed} from ${where}`, r);
   }
   return r;
+}
+
+/** A harder walker's run on `seed`, or null where the town has no such place (no dead end with walls, no deck). */
+function hardOf(seed: number, who: Hard): Run | null {
+  const key = `${seed} ${who}`;
+  if (RUNS.has(key)) return RUNS.get(key) ?? null;
+  const town = townOf(seed);
+  let r: Run | null = null;
+  if (who === "dead end" || who === "docks") {
+    const p = who === "dead end" ? deadEndOf(seed) : docksOf(seed);
+    if (p !== null) r = stand(town, p.x, p.z, p.yaw);
+  } else if (who === "turned away") {
+    const p = placeOf(seed, "start");
+    r = stand(town, p.x, p.z, p.yaw + Math.PI);
+  } else {
+    const pts = homeFor(seed)!.route.pts;
+    r = walk(town, (t) => alongWay(pts, WALK_SPEED * t));
+  }
+  RUNS.set(key, r);
+  if (r !== null) printRun(`seed ${seed} ${who}`, r);
+  return r;
+}
+
+/**
+ * The visits of a run as the ruled search must leave them: each of the seven placed or (1 to 6) skipped, once, in order, no later than its
+ * time and 6 s (and a frame); the last never skipped, then the hold and the catch; every one placed nearer than the one placed before, in
+ * plain sight from the eye of its frame (the head the view turns to, the head over its feet and the chest); and visits 1 to 3 placed by the
+ * spec's rule or the nearer distance within 70 degrees of the facing of their frame.
+ */
+function ruled(town: DirectorTown, run: Run, label: string): void {
+  expect(run.record.map((r) => r.n), label).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  const placed = visitsOf(run.beats);
+  for (const r of run.record) {
+    const v = VISITS[r.n - 1]!;
+    expect(r.at, `${label}: visit ${r.n} (${r.how})`).toBeLessThanOrEqual(v.at + 6 + DT + 1e-9);
+    expect(r.how === "skipped", `${label}: visit ${r.n}`).toBe(r.distance === null);
+    if (r.n === 7) expect(["lastOpen", "lastNearest", "lastWalkable"], label).toContain(r.how);
+  }
+  expect(placed.map((b) => b.n), label).toEqual(run.record.filter((r) => r.how !== "skipped").map((r) => r.n));
+  const kinds = run.beats.map((b) => b.kind);
+  expect(kinds.slice(kinds.lastIndexOf("visit") + 1), label).toEqual(["hold", "catch"]);
+  for (let i = 1; i < placed.length; i++) expect(placed[i]!.distance, label).toBeLessThan(placed[i - 1]!.distance);
+  for (const b of placed) {
+    const how = run.record.find((r) => r.n === b.n)!.how;
+    const at = `${label}: visit ${b.n} (${how}) at ${b.distance.toFixed(1)} m`;
+    if (how === "lastWalkable") continue;
+    expect(town.blocked(b.eye.x, b.eye.y, b.eye.z, b.head.x, b.head.y, b.head.z), `${at}: the head`).toBe(false);
+    expect(pointShows(town, b.eye, b.x, b.y, b.z, VISIT_BODY.head), `${at}: the head over its feet`).toBe(true);
+    expect(pointShows(town, b.eye, b.x, b.y, b.z, VISIT_BODY.chest), `${at}: the chest`).toBe(true);
+    if (b.n <= 3 && (how === "rule" || how === "nearer")) expect(offFacing(b.from.x, b.from.z, b.from.yaw, b.x, b.z), at).toBeLessThanOrEqual(70 + 1e-9);
+  }
 }
 
 /** How far the nearest building's footprint is from (`x`, `z`) on seed `seed`'s town, metres. */
@@ -289,6 +443,111 @@ describe("where the visits stand, on the heavy seeds' towns", () => {
       expect(visits.map((v) => v.n), `seed ${seed}`).toEqual([1, 2, 3, 4, 5, 6, 7]);
       for (const v of visits) {
         expect(r.view.inFrame(v.head.x, v.head.y, v.head.z, 0), `seed ${seed}, visit ${v.n} at ${v.distance.toFixed(1)} m`).toBe(true);
+      }
+    }
+  }, timeLimit(240_000));
+});
+
+describe("where the search's later steps are reached", () => {
+  it("a dead end found from the town's graph, standing still: seven placed or skipped and the catch, each within its time and 6 s", () => {
+    const found: number[] = [];
+    const walled: number[] = [];
+    for (const seed of HEAVY_SEEDS) {
+      // Most of the towns' street ends are open; a town whose ends all are has none to stand at.
+      const r = hardOf(seed, "dead end");
+      if (r === null) continue;
+      found.push(seed);
+      if (deadEndOf(seed)!.walled) walled.push(seed);
+      ruled(townOf(seed), r, `seed ${seed} at a dead end`);
+    }
+    expect(found.length).toBeGreaterThanOrEqual(HEAVY_SEEDS.length / 2);
+    // At least one of them a street's end with walls close on both hands.
+    expect(walled.length).toBeGreaterThan(0);
+  }, timeLimit(240_000));
+
+  it("a closed yard, nothing in sight past its walls: visits that cannot be placed are skipped and the last still comes, then the catch", () => {
+    // A yard 20 m square on the open grid, closed on every side by buildings 40 m tall, and a cell 3 m square closed the same way.
+    const tall = (x: number, z: number, hu: number, hv: number) => ({ x, z, ux: 1, uz: 0, hu, hv, top: 40 });
+    const yard = (cx: number, cz: number, half: number) => [
+      tall(cx, cz + half + 5, half + 10, 5),
+      tall(cx, cz - half - 5, half + 10, 5),
+      tall(cx + half + 5, cz, 5, half),
+      tall(cx - half - 5, cz, 5, half),
+    ];
+    for (const [half, label] of [[10, "the yard"], [1.5, "the cell"]] as const) {
+      const town = fixtureTown(skylineOf(yard(300, 300, half)));
+      const r = stand(town, 300, 300, 0);
+      printRun(label, r);
+      ruled(town, r, label);
+      expect(r.record.filter((x) => x.how === "skipped").length, label).toBeGreaterThan(0);
+      expect(r.mostBlocked, label).toBeLessThanOrEqual(512);
+    }
+  }, timeLimit(240_000));
+
+  it("a walker moving through the searches, walking the way home", () => {
+    for (const seed of HEAVY_SEEDS) ruled(townOf(seed), hardOf(seed, "walking")!, `seed ${seed} walking`);
+  }, timeLimit(240_000));
+
+  it("a walker turned away from the way at the start", () => {
+    for (const seed of HEAVY_SEEDS) ruled(townOf(seed), hardOf(seed, "turned away")!, `seed ${seed} turned away`);
+  }, timeLimit(240_000));
+
+  it("the docks: a wharf's end on a deck", () => {
+    const found: number[] = [];
+    for (const seed of HEAVY_SEEDS) {
+      const r = hardOf(seed, "docks");
+      if (r === null) continue;
+      found.push(seed);
+      ruled(townOf(seed), r, `seed ${seed} on the docks`);
+    }
+    expect(found.length).toBeGreaterThan(0);
+  }, timeLimit(240_000));
+
+  it("calm from the porch: each placed visit's head in the frame with no turn, but a last that can only stand out of it, turned to over 2 s", () => {
+    for (const seed of HEAVY_SEEDS) {
+      const r = runOf(seed, "porch", true);
+      const label = `seed ${seed} from the porch (calm)`;
+      ruled(townOf(seed), r, label);
+      for (const v of visitsOf(r.beats)) {
+        const inFrame = r.view.inFrame(v.head.x, v.head.y, v.head.z, 0);
+        if (v.n < 7) {
+          expect(v.turn, `${label}: visit ${v.n}`).toBe(0);
+          expect(inFrame, `${label}: visit ${v.n}`).toBe(true);
+        } else {
+          expect(v.turn, `${label}: the last`).toBe(inFrame ? 0 : CALM_LAST_TURN);
+        }
+      }
+    }
+  }, timeLimit(240_000));
+
+  it("the sight budget: no step calls `blocked` more than 512 times", () => {
+    for (const seed of HEAVY_SEEDS) {
+      const runs: [string, Run | null][] = [
+        ...PLACES.map((p): [string, Run | null] => [p, runOf(seed, p)]),
+        ["start (calm)", runOf(seed, "start", true)],
+        ["porch (calm)", runOf(seed, "porch", true)],
+        ...(["dead end", "docks", "turned away", "walking"] as const).map((h): [string, Run | null] => [h, hardOf(seed, h)]),
+      ];
+      for (const [label, r] of runs) if (r !== null) expect(r.mostBlocked, `seed ${seed} ${label}`).toBeLessThanOrEqual(512);
+    }
+  }, timeLimit(240_000));
+
+  it("the head's sight point is where the view turns to", () => {
+    for (const seed of HEAVY_SEEDS) {
+      const town = townOf(seed);
+      const runs = [runOf(seed, "start"), runOf(seed, "porch"), runOf(seed, "porch", true), hardOf(seed, "walking")!, hardOf(seed, "turned away")!];
+      for (const r of runs) {
+        const placed = visitsOf(r.beats);
+        for (const v of placed) {
+          const d = Math.hypot(v.eye.x - v.x, v.eye.z - v.z);
+          const label = `seed ${seed}, visit ${v.n}`;
+          expect(v.head.x, label).toBeCloseTo(v.x + ((v.eye.x - v.x) / d) * VISIT_BODY.headForward, 9);
+          expect(v.head.z, label).toBeCloseTo(v.z + ((v.eye.z - v.z) / d) * VISIT_BODY.headForward, 9);
+          expect(v.head.y, label).toBeCloseTo(v.y + VISIT_BODY.head, 9);
+          if (r.record.find((x) => x.n === v.n)!.how !== "lastWalkable") expect(town.blocked(v.eye.x, v.eye.y, v.eye.z, v.head.x, v.head.y, v.head.z), label).toBe(false);
+        }
+        const hold = r.beats.find((b) => b.kind === "hold");
+        expect(hold !== undefined && hold.kind === "hold" ? hold.head : null).toEqual(placed[placed.length - 1]!.head);
       }
     }
   }, timeLimit(240_000));
