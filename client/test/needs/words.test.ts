@@ -1,9 +1,9 @@
 import "../../src/terrain.js";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import * as words from "../../src/game/words.js";
-import { slur } from "../../src/game/needs/slur.js";
-import { orderBits, orderItems, ORDER_KEYS } from "../../src/game/needs/orderList.js";
+import { displayLanguage, slur } from "../../src/game/needs/slur.js";
+import { listenOrderKeys, orderBits, orderItems, ORDER_KEYS, ORDER_PICK, takeOrderBits, type OrderKeyTarget } from "../../src/game/needs/orderList.js";
 import { promptFor } from "../../src/game/car/side.js";
 import { doorLine } from "../../src/game/doors.js";
 import { newRide } from "../../src/sim/car/rules.js";
@@ -50,8 +50,9 @@ describe("the prompts in a room", () => {
     expect(doorLine(onSpot(room("lodging"), "shower"), SEED)).toBe(words.SHOWER);
     expect([words.SIT, words.SLEEP, words.SHOWER]).toEqual(["Click to sit", "Click to sleep", "Click to shower"]);
   });
-  it("says nothing extra while sitting at a counter, and nothing while asleep", () => {
-    expect(doorLine(onSpot(room("bar"), "seat", SITTING), SEED)).toBeNull();
+  it("offers to get up while sitting, in a serving room and in one without a list, and says nothing while asleep", () => {
+    expect(doorLine(onSpot(room("bar"), "seat", SITTING), SEED)).toBe(words.GET_UP);
+    expect(doorLine(onSpot(room("lodging"), "seat", SITTING), SEED)).toBe(words.GET_UP);
     expect(doorLine(onSpot(room("lodging"), "bed", ASLEEP), SEED)).toBeNull();
   });
   it("has the lines the brief names", () => {
@@ -70,7 +71,7 @@ describe("slur", () => {
   });
   it("doubles a vowel in every third word", () => {
     expect(slur("one two three four five six", "de")).toBe("one two three four five six");
-    expect(slur("one two three four five six", "en")).not.toBe("one two three four five six");
+    expect(slur("one two three four five six", "en")).toBe("one two threee four five shiix");
   });
 });
 
@@ -90,5 +91,63 @@ describe("the order list", () => {
   it("names every item", () => {
     const all: ItemId[] = ["beer", "whiskey", "wine", "water", "coffee", "pretzels", "pastry", "sandwich", "meal"];
     for (const id of all) expect(words.MENU_WORDS[id].length).toBeGreaterThan(0);
+  });
+});
+
+describe("the language the words are shown in", () => {
+  it("is English whatever the browser says, so a drunk line slurs", () => {
+    vi.stubGlobal("navigator", { language: "fr-FR" });
+    expect(displayLanguage()).toBe("en");
+    expect(slur("This is a test", displayLanguage())).toContain("Thish");
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("the pick of an entry", () => {
+  type Ev = Parameters<Parameters<OrderKeyTarget["addEventListener"]>[1]>[0];
+  const fake = (): { target: OrderKeyTarget; fire(e: Ev): void; count(): number } => {
+    const ls: ((e: Ev) => void)[] = [];
+    return {
+      target: { addEventListener: (_t, l) => ls.push(l), removeEventListener: (_t, l) => { const i = ls.indexOf(l as never); if (i >= 0) ls.splice(i, 1); } },
+      fire: (e) => ls.slice().forEach((l) => l(e)),
+      count: () => ls.length,
+    };
+  };
+  beforeEach(() => { ORDER_PICK.index = -1; });
+
+  it("is taken once as the order bits, then nothing", () => {
+    expect(takeOrderBits()).toBe(0);
+    ORDER_PICK.index = 2;
+    expect(takeOrderBits()).toBe(128 | (2 << 5));
+    expect(takeOrderBits()).toBe(0);
+  });
+
+  it("is made by keys 1 to 4 only while the list is shown, play has the controls, and focus is not in a field", () => {
+    const k = fake();
+    let playing = true;
+    let shown = 3;
+    const undo = listenOrderKeys(k.target, () => playing, () => shown);
+    k.fire({ code: "Digit2" });
+    expect(ORDER_PICK.index).toBe(1);
+    ORDER_PICK.index = -1;
+    k.fire({ code: "Digit4" });
+    expect(ORDER_PICK.index).toBe(-1);
+    shown = 0;
+    k.fire({ code: "Digit1" });
+    expect(ORDER_PICK.index).toBe(-1);
+    shown = 4;
+    playing = false;
+    k.fire({ code: "Digit1" });
+    expect(ORDER_PICK.index).toBe(-1);
+    playing = true;
+    k.fire({ code: "Digit1", target: { tagName: "INPUT" } });
+    k.fire({ code: "Digit1", repeat: true });
+    k.fire({ code: "Digit1", metaKey: true });
+    k.fire({ code: "KeyA" });
+    expect(ORDER_PICK.index).toBe(-1);
+    k.fire({ code: "Digit4" });
+    expect(ORDER_PICK.index).toBe(3);
+    undo();
+    expect(k.count()).toBe(0);
   });
 });

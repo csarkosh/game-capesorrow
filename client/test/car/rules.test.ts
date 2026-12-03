@@ -926,10 +926,10 @@ describe("getting out and in at a deck's edge", () => {
       carPressed(world, p, INTERACT_BIT);
       expect(p.ride.phase, `at ${e.x}, ${e.z}`).toBe(FOOT);
       expect(car.seats).toEqual([0, 0, 0, 0]);
-      expect(promptFor(p, world.state.cars)).toBeNull();
+      expect(promptFor(p, world.state.cars, null, 0)).toBeNull();
       // The same walker at the deck's own level is offered the seat.
       p.pos = { x: d.x, y: car.y + PLAYER_HALF.y, z: d.z };
-      expect(promptFor(p, world.state.cars)).not.toBeNull();
+      expect(promptFor(p, world.state.cars, null, 0)).not.toBeNull();
       found++;
       if (found >= 3) break;
     }
@@ -944,14 +944,14 @@ describe("getting into a moving car", () => {
     for (const speed of [LEAVE_SPEED, LEAVE_SPEED + 3, -LEAVE_SPEED, -(LEAVE_SPEED + 3)]) {
       car.speed = speed;
       const p = atDoor(car, 0);
-      expect(promptFor(p, world.state.cars), `${speed}`).toBeNull();
+      expect(promptFor(p, world.state.cars, null, 0), `${speed}`).toBeNull();
       carPressed(world, p, INTERACT_BIT);
       expect(p.ride.phase, `${speed}`).toBe(FOOT);
       expect(car.seats[0]).toBe(0);
     }
     car.speed = LEAVE_SPEED - 0.1;
     const q = atDoor(car, 0);
-    expect(promptFor(q, world.state.cars)).not.toBeNull();
+    expect(promptFor(q, world.state.cars, null, 0)).not.toBeNull();
     carPressed(world, q, INTERACT_BIT);
     expect(q.ride.phase).toBe(ENTERING);
   }, timeLimit(60_000));

@@ -7,7 +7,7 @@
  */
 import { lineIcon } from "@csarkosh/engine/game/icons";
 import type { PageHud } from "@csarkosh/engine/game/sessionGame";
-import { slur } from "./game/needs/slur.js";
+import { displayLanguage, slur } from "./game/needs/slur.js";
 import { HORN_LABEL, MAP_BUTTON_LABEL, PAUSE_LABEL, SPORT_LABEL } from "./game/words.js";
 import { HORN_HELD } from "./game/car/hornKey.js";
 import { toggleSport } from "./game/car/sportMode.js";
@@ -454,7 +454,7 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
           says.push(el);
         }
         // `textContent`, as every line of the HUD is set.
-        const said = line.drunk === true ? slur(line.text, typeof navigator === "undefined" ? "en" : navigator.language) : line.text;
+        const said = line.drunk === true ? slur(line.text, displayLanguage()) : line.text;
         if (el.textContent !== said) el.textContent = said;
         el.className = line.mean ? "say mean" : "say";
         el.style.left = `${(line.x * 100).toFixed(2)}%`;

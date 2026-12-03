@@ -27,3 +27,10 @@ export function slur(text: string, language: string): string {
   }
   return words.join(" ");
 }
+
+/**
+ * The language the game's words are shown in. The game is English-only today, so this is "en" whatever the browser says; the translation branch replaces it with the chosen language.
+ */
+export function displayLanguage(): string {
+  return "en";
+}

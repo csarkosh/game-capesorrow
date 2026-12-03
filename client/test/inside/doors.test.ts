@@ -57,11 +57,11 @@ describe("the line at a door", () => {
     doorPlace(car, 0, door);
     car.x += p.pos.x - door.x;
     car.z += p.pos.z - door.z;
-    const line = promptFor(p, [car], SEED);
+    const line = promptFor(p, [car], SEED, 0);
     expect(line).not.toBeNull();
     expect(line).not.toBe(GO_IN);
-    expect(promptFor(atStreet(1), [], SEED)).toBe(GO_IN);
-    expect(promptFor(walker(arriveIn(room(1)), { place: 1, phase: INSIDE, ticks: 0, spot: 0 }), [car], SEED)).toBe(GO_OUT);
+    expect(promptFor(atStreet(1), [], SEED, 0)).toBe(GO_IN);
+    expect(promptFor(walker(arriveIn(room(1)), { place: 1, phase: INSIDE, ticks: 0, spot: 0 }), [car], SEED, 0)).toBe(GO_OUT);
   }, timeLimit(60_000));
 });
 

@@ -7,19 +7,19 @@ import type { CommandSpec } from "@csarkosh/engine/game/commands";
 import { FOOT } from "../sim/car/types.js";
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import { GOING_IN, GOING_OUT, INSIDE, insideRooms, OUTSIDE, roomDoorAt, roomOf, SITTING, streetDoorAt, type InsideRoom } from "../sim/inside/rooms.js";
-import { menuOf, servesOf, spotAt } from "../sim/needs/spots.js";
+import { spotAt } from "../sim/needs/spots.js";
 import type { Walker } from "../sim.js";
 import { roomDrawn } from "./insideReady.js";
 import { GET_UP, GO_IN, GO_OUT, SHOWER, SIT, SLEEP } from "./words.js";
 
-/** What the line at a door says to a player on foot: to go in at a street door, at a spot of a room its own (sit, sleep, shower; get up where there is no list), to go out at a room's door, else nothing (and nothing during a hold). `seed` is the world's, or null where there is none. */
+/** What the line at a door says to a player on foot: to go in at a street door, at a spot of a room its own (sit, sleep, shower; get up when sitting), to go out at a room's door, else nothing (and nothing during a hold). `seed` is the world's, or null where there is none. */
 export function doorLine(self: Walker | undefined, seed: number | null): string | null {
   if (self === undefined || seed === null || self.ride.phase !== FOOT) return null;
   if (self.inside.phase === OUTSIDE) return streetDoorAt(seed, self.pos) === undefined ? null : GO_IN;
   const room = roomOf(seed, self.inside.place);
   if (room === undefined) return null;
-  // Sitting: the order list is the line where the room serves; where it does not, the way to get up.
-  if (self.inside.phase === SITTING) return menuOf(servesOf(room)).length === 0 ? GET_UP : null;
+  // Sitting: a click with no order waiting gets up, whether or not the room has a list (the list is the HUD's buttons beside this line).
+  if (self.inside.phase === SITTING) return GET_UP;
   if (self.inside.phase !== INSIDE) return null;
   // At a seat, the bed or the shower the spot's line comes before the door's (the host's press asks `spotAt` first).
   const spot = spotAt(room, self.pos.x, self.pos.z, self.pos.y - PLAYER_HALF.y);

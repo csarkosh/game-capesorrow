@@ -16,7 +16,7 @@ import { HORN_BIT, IDLE_RPM, INTERACT_BIT, LAMP_BIT } from "../../sim/car/tuning
 import { SEATED, FOOT, type Car, type Ride, type Surface } from "../../sim/car/types.js";
 import type { WalkState, WalkWorld, Walker } from "../../sim.js";
 import { HEARD_WITHIN, earshot, thudStrength, type CarMark } from "./carSound.js";
-import { OUTSIDE, roomOf } from "../../sim/inside/rooms.js";
+import { OUTSIDE, SITTING, roomOf } from "../../sim/inside/rooms.js";
 import { insidePut } from "../../sim/inside/rules.js";
 import { darkFor, doorLine, faceYaw, goinTarget } from "../doors.js";
 import { CAR_RETURNED, DONT_DRINK_AND_DRIVE, GET_IN, GET_OUT, HOST_PUTS_IN, HOST_RETURNS_CAR, NO_ROOM_TO_GET_OUT } from "../words.js";
@@ -37,7 +37,6 @@ import { DRIVE_HELD } from "./driveButtons.js";
 import type { GaugeFeed } from "./gauges.js";
 import { VIEW_SEEN } from "./viewKeys.js";
 import { listenOrderKeys, ORDER_PICK, orderItems, takeOrderBits, type OrderEntry, type OrderKeyTarget } from "../needs/orderList.js";
-import { SITTING } from "../../sim/inside/rooms.js";
 import { HORN_HELD, createHornKey, type HornKeyTarget } from "./hornKey.js";
 import { SPORT, listenSportKey, setDriving, type SportKeyTarget } from "./sportMode.js";
 
@@ -62,7 +61,7 @@ function slowEnough(ride: Ride, cars: readonly Car[]): boolean {
  * What the line at the door says: the car's line first, to get in beside a door with a seat to take, or to get out when seated and nearly stopped;
  * else a building's (`doorLine`: go in at a street door, go out at a room's door); else nothing. `seed` is the world's, or null where there is none.
  */
-export function promptFor(self: Walker | undefined, cars: readonly Car[], seed: number | null = null, tick = 0): string | null {
+export function promptFor(self: Walker | undefined, cars: readonly Car[], seed: number | null, tick: number): string | null {
   if (self === undefined) return null;
   const ride = self.ride;
   if (ride.phase === FOOT) {

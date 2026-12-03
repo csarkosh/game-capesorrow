@@ -16,9 +16,10 @@ import { voiceShown } from "../../src/game/car/side.js";
 import type { WalkState, Walker } from "../../src/sim.js";
 import { newRide } from "../../src/sim/car/rules.js";
 import { newNeeds } from "../../src/sim/needs/needs.js";
-import { newInside } from "../../src/sim/inside/rooms.js";
+import { insideRooms, newInside, SITTING, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { doorPlace } from "../../src/sim/car/seats.js";
-import { HORN_BIT, INTERACT_BIT, LEAVE_SPEED } from "../../src/sim/car/tuning.js";
+import { HORN_BIT, INTERACT_BIT, LEAVE_SPEED, ORDER_BIT } from "../../src/sim/car/tuning.js";
+import { ORDER_PICK } from "../../src/game/needs/orderList.js";
 import { newCar } from "../../src/sim/car/start.js";
 import { ENTERING, FOOT, LEAVING, SEATED, type Car, type Ride } from "../../src/sim/car/types.js";
 import { SWAY_INPUT } from "../../src/game/hand/armSway.js";
@@ -43,30 +44,30 @@ describe("what the line at the door says", () => {
   it("offers to get in beside a door and not from 3 m away", () => {
     const c = car();
     const door = atDoor(c, 0);
-    expect(promptFor(walker(door.x, door.z), [c])).toBe(GET_IN);
-    expect(promptFor(walker(door.x - 3, door.z), [c])).toBeNull();
-    expect(promptFor(undefined, [c])).toBeNull();
+    expect(promptFor(walker(door.x, door.z), [c], null, 0)).toBe(GET_IN);
+    expect(promptFor(walker(door.x - 3, door.z), [c], null, 0)).toBeNull();
+    expect(promptFor(undefined, [c], null, 0)).toBeNull();
   }, timeLimit(60_000));
 
   it("offers to get out only when seated and nearly stopped", () => {
     const stopped = car({ speed: LEAVE_SPEED - 0.1, seats: [7, 0, 0, 0] });
     const moving = car({ speed: LEAVE_SPEED + 0.1, seats: [7, 0, 0, 0] });
     const reversing = car({ speed: -(LEAVE_SPEED + 0.1), seats: [7, 0, 0, 0] });
-    expect(promptFor(walker(10, 20, seated()), [stopped])).toBe(GET_OUT);
-    expect(promptFor(walker(10, 20, seated()), [moving])).toBeNull();
-    expect(promptFor(walker(10, 20, seated()), [reversing])).toBeNull();
+    expect(promptFor(walker(10, 20, seated()), [stopped], null, 0)).toBe(GET_OUT);
+    expect(promptFor(walker(10, 20, seated()), [moving], null, 0)).toBeNull();
+    expect(promptFor(walker(10, 20, seated()), [reversing], null, 0)).toBeNull();
     // A passenger is offered the door as the driver is.
-    expect(promptFor(walker(10, 20, seated(2)), [car({ seats: [3, 0, 7, 0] })])).toBe(GET_OUT);
+    expect(promptFor(walker(10, 20, seated(2)), [car({ seats: [3, 0, 7, 0] })], null, 0)).toBe(GET_OUT);
   }, timeLimit(60_000));
 
   it("offers nothing to a walker when every seat is taken, and nothing while getting in or out", () => {
     const full = car({ seats: [3, 4, 5, 6] });
     const door = atDoor(full, 1);
-    expect(promptFor(walker(door.x, door.z), [full])).toBeNull();
+    expect(promptFor(walker(door.x, door.z), [full], null, 0)).toBeNull();
     const c = car();
     const at = atDoor(c, 0);
-    expect(promptFor(walker(at.x, at.z, { car: 1, seat: 0, phase: ENTERING, ticks: 30 }), [c])).toBeNull();
-    expect(promptFor(walker(at.x, at.z, { car: 1, seat: 0, phase: LEAVING, ticks: 30 }), [c])).toBeNull();
+    expect(promptFor(walker(at.x, at.z, { car: 1, seat: 0, phase: ENTERING, ticks: 30 }), [c], null, 0)).toBeNull();
+    expect(promptFor(walker(at.x, at.z, { car: 1, seat: 0, phase: LEAVING, ticks: 30 }), [c], null, 0)).toBeNull();
   }, timeLimit(60_000));
 });
 
@@ -656,4 +657,28 @@ describe("the car's half of a session", () => {
       expect(voiceShown()).toBeNull();
     }, timeLimit(60_000));
   });
+});
+
+describe("the order list's pick in the command", () => {
+  it("adds no order bits with no list shown, and exactly the order bit with the index for one command after a pick", () => {
+    const { host } = pageHost(false);
+    const side = createCapeSide(host, WALK_SIDE);
+    const room = insideRooms(seed).find((r) => r.name === "bar") as InsideRoom;
+    const sitting = walker(0, 0);
+    sitting.inside = { place: room.id, phase: SITTING, ticks: 0, spot: 0 };
+    const s: WalkState = { tick: 1, players: new Map([[7, sitting]]), nextEntityId: 9, clockShift: 0, rngSeed: 1, cars: [] };
+    const cmd = (me: Walker): number => side.command({ seq: 1, moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0 } as never, me, undefined as never).buttons;
+    // No list yet (the frame has not shown it): a pick sent by nothing adds nothing.
+    expect(cmd(sitting)).toBe(0);
+    side.afterSync({ forest: { seed } } as never, s, 7, sitting, null);
+    ORDER_PICK.index = 2;
+    expect(cmd(sitting)).toBe(ORDER_BIT | (2 << 5));
+    expect(cmd(sitting)).toBe(0);
+    // A walker on the street gets no list: the pick is not sent.
+    const on = walker(0, 0);
+    side.afterSync({ forest: { seed } } as never, { ...s, players: new Map([[7, on]]) }, 7, on, null);
+    ORDER_PICK.index = 1;
+    expect(cmd(on)).toBe(0);
+    side.dispose();
+  }, timeLimit(60_000));
 });
