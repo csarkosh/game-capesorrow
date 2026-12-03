@@ -40,7 +40,7 @@ import { roadCentreX } from "./roadCentre.js";
 import { siteFor } from "./siteFor.js";
 
 /** Version of this stage's arithmetic: raised whenever the weights or the mask here change (it is part of the level id). */
-export const VERGE_GEN = 3;
+export const VERGE_GEN = 4;
 /** The strip's inland edge falls over this many metres from the edge of the highway's bed. */
 export const VERGE_INLAND_RAMP = 6;
 /** The strip runs this many metres seaward of the railroad's ballast, then falls over `VERGE_SEA_RAMP`. */

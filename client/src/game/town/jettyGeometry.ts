@@ -70,7 +70,6 @@ export function* jettySlices(w: JettyWorld, lod: JettyLod): Slices<MeshArrays | 
   const m = new MeshBuilder();
   const row = MOUND_ROW[lod];
   const slope = JETTIES.SLOPE;
-  const FOOT = JETTIES.FLOOR;
 
   // ---- The mound: a height grid from the root's end (the land covers it there) to the profile's foot past the tip.
   const xEnd = b.x1 + 2;

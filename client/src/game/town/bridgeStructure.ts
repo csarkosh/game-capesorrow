@@ -16,13 +16,12 @@
  */
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import {
-  BASCULE_HALF, BRIDGE_HALF, BRIDGE_PARAPET, BRIDGE_SLAB, PIER_ACROSS, PIER_ALONG, PYLON_HALF, bascule, bridgePiers, pylonBoxes, type Bridge, type Pier,
+  BASCULE_HALF, BRIDGE_HALF, BRIDGE_PARAPET, PIER_ACROSS, PIER_ALONG, PYLON_HALF, bascule, bridgePiers, pylonBoxes, type Bridge, type Pier,
 } from "../../sim/town/bridgeDeck.js";
 import { hueOf } from "../../sim/town/port/estuary/jetties.js";
 import { LAMP_COLOUR, LENS_GLOW, lampCode } from "./props/lamps.js";
 import { withMat } from "./materials.js";
-import { MeshBuilder, hash01, scaled, type Rgb, type Vec3 } from "./meshBuilder.js";
-import { QUAY_CONCRETE, STEEL } from "./palette.js";
+import { MeshBuilder, scaled, type Rgb, type Vec3 } from "./meshBuilder.js";
 import { texBox, type SurfaceSpec } from "./trackLook.js";
 
 export type StructLod = 0 | 1;
@@ -110,13 +109,6 @@ export type StructEnv = {
 
 /** A point of the structure in the deck's frame: `o` across from the centre line, `y` over the grade line, at `z` along. */
 const at = (b: Bridge, z: number, o: number, y: number): Vec3 => [b.centreX(z) + o, b.gradeAt(z) + y, z];
-
-/** The deck's across axis at `z` (a unit vector in the plane, across the road in x and turned with its bend) and the factor that turns a half width measured in x into the box's own half width: a face drawn on it stands at the offset in x that the simulation measures from the centre line. */
-function across(b: Bridge, z: number): { ux: number; uz: number; k: number } {
-  const m = b.centreX(z + 0.5) - b.centreX(z - 0.5);
-  const len = Math.sqrt(1 + m * m);
-  return { ux: 1 / len, uz: -m / len, k: len };
-}
 
 /** The z stations from `z0` to `z1`, `step` apart or a little less (the ends exact). */
 function stations(z0: number, z1: number, step: number): number[] {
@@ -276,7 +268,7 @@ export function* deck(env: StructEnv): Slices<void> {
 
 /** The pier at `p`: footing to the cap, with cutwaters, from the lowest ground under it to the girders' seat. */
 function pierAt(env: StructEnv, p: Pier): void {
-  const { b, solid: m, lod, terrain } = env;
+  const { b, solid: m, terrain } = env;
   const bs = bascule(b);
   const inBascule = bs !== null && (Math.abs(p.z - bs.lo) < 1e-6 || Math.abs(p.z - bs.hi) < 1e-6);
   const slope = b.centreX(p.z + 0.5) - b.centreX(p.z - 0.5);
@@ -288,7 +280,6 @@ function pierAt(env: StructEnv, p: Pier): void {
   const W = PIER_ACROSS;
   const T = PIER_ALONG;
   const cap = STRUCT.CAP_HEIGHT;
-  const seatTop = b.gradeAt(p.z) - STRUCT.SLAB - 0.02;
   const depth = inBascule ? STRUCT.LEAF_END : STRUCT.DEPTH_END;
   const capTop = b.gradeAt(p.z) - depth - 0.02;
   const capBottom = capTop - cap;
@@ -297,8 +288,7 @@ function pierAt(env: StructEnv, p: Pier): void {
   for (const [su, sv] of [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1], [1.4, 0], [-1.4, 0]] as const) low = Math.min(low, terrain(p.x + ux * W * su + vx * T * sv, p.z + uz * W * su + vz * T * sv));
   if (!(capBottom - low >= STRUCT.PIER_LEAST)) return;
   const y0 = low - STRUCT.PIER_BURY;
-  const water = 0;
-  const point = (a: number, c: number, y: number): Vec3 => [p.x + ux * a + vx * c, y, p.z + uz * a + vz * c];
+    const point = (a: number, c: number, y: number): Vec3 => [p.x + ux * a + vx * c, y, p.z + uz * a + vz * c];
   withMat("formed", () => {
     // The shaft: a hexagon in plan (the cutwaters are its two points), faces to the cap.
     const ring: readonly (readonly [number, number])[] = [[W + STRUCT.CUTWATER, 0], [W, T], [-W, T], [-W - STRUCT.CUTWATER, 0], [-W, -T], [W, -T]];
@@ -309,25 +299,10 @@ function pierAt(env: StructEnv, p: Pier): void {
       const mx = (a[0] + e[0]) / 2;
       const mz = (a[1] + e[1]) / 2;
       const hint: Vec3 = [ux * mx + vx * mz, 0, uz * mx + vz * mz];
-      // A cutwater's face slopes back from the water's level: its upper part is cut back to the shaft's end by a sloping top.
-      const nose = i === 0 || i === 5 || i === 2 || i === 3;
-      void nose;
       m.poly([point(a[0], a[1], y0), point(e[0], e[1], y0), point(e[0], e[1], top), point(a[0], a[1], top)], hint, CONCRETE_DARK);
     }
     // The pier's cap beam under the girders.
     m.box(p.x, p.z, capBottom, ux, uz, W + STRUCT.CAP_OVER, T + STRUCT.CAP_OVER * 0.6, cap, scaled(CONCRETE, 0.95), CONCRETE_DARK, false, CONCRETE_UNDER);
-    if (lod === 0) {
-      // The cutwater's coping: a sloped cap on each point rising from the water to `CUTWATER_TOP`, so the nose reads as a nose from a boat's height.
-      for (const s of [-1, 1]) {
-        const tip = (water + STRUCT.CUTWATER_TOP * 0.5);
-        const a = point(s * (W + STRUCT.CUTWATER), 0, tip);
-        const l = point(s * W, -T, tip + 0.55);
-        const r = point(s * W, T, tip + 0.55);
-        const bl = point(s * W, -T, tip - 0.0);
-        const br = point(s * W, T, tip - 0.0);
-        void a; void l; void r; void bl; void br;
-      }
-    }
   });
 }
 
@@ -357,9 +332,6 @@ export function* supports(env: StructEnv): Slices<void> {
   });
   if (sliceDue()) yield;
 }
-
-/** The rect section of a beam between offsets `o0` < `o1` and heights `y0` < `y1`, clockwise. */
-const rect = (o0: number, o1: number, y0: number, y1: number): readonly (readonly [number, number])[] => [[o0, y0], [o0, y1], [o1, y1], [o1, y0]];
 
 /**
  * The positions of the parapet's posts along z: in each concrete run (the whole span, or each side of the bascule) from its first end to its last every `POST_PITCH` metres, the pitch adjusted to fit exactly, so that a run
@@ -463,10 +435,6 @@ export function* parapets(env: StructEnv): Slices<void> {
           const pilaster = k % STRUCT.PILASTER_EVERY === 0 || first || last;
           const plo = sg < 0 ? -(O + STRUCT.PILASTER_OVER) : STRUCT.POST_IN;
           const phi = sg < 0 ? -STRUCT.POST_IN : O + STRUCT.PILASTER_OVER;
-          const across0 = (plo + phi) / 2;
-          const half = (phi - plo) / 2;
-          const x = b.centreX(z);
-          const g = b.gradeAt(z);
           const h = pilaster ? STRUCT.PILASTER_HEIGHT : STRUCT.KERB + 0.02;
           // A post that is no pilaster stands in the kerb's height only (under the coping): a block the balusters' bays are between.
           const half2 = STRUCT.POST_ALONG / 2;
@@ -484,7 +452,6 @@ export function* parapets(env: StructEnv): Slices<void> {
           const pitch = (clear1 - clear0) / n;
           for (let j = 0; j < n; j++) {
             const z = clear0 + pitch * (j + 0.5);
-            const x = b.centreX(z);
             column(m, b, z - STRUCT.BALUSTER / 2, z + STRUCT.BALUSTER / 2, sg < 0 ? -(BRIDGE_PARAPET + 0.27) : BRIDGE_PARAPET + 0.07, sg < 0 ? -(BRIDGE_PARAPET + 0.07) : BRIDGE_PARAPET + 0.27, STRUCT.KERB, STRUCT.COPING - STRUCT.COPING_THICK, CONCRETE, null);
           }
         }
@@ -649,8 +616,3 @@ export function channelLens(b: Bridge, bank: 1 | -1): { x: number; y: number; z:
   return { x: b.centreX(z) + STRUCT.HOUSE_OFF, y: b.gradeAt(z) - 0.05 + STRUCT.HOUSE_HEIGHT + 0.62 + 0.25, z };
 }
 
-void QUAY_CONCRETE;
-void STEEL;
-void hash01;
-void rect;
-void BRIDGE_SLAB;

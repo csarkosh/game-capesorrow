@@ -941,8 +941,6 @@ export function planEstuaryHarbour(input: HarbourInput, rng: Rng): HarbourOut {
       const shoreX = Math.max(shoreAt(site, lo), shoreAt(site, hi)) + 10;
       if (xr - 22 - 8 - shoreX >= 12) sites.push({ use: "beach park", x0: shoreX, x1: xr - 22 - 8, z0: lo, z1: hi });
     } else {
-      const z0 = zOf(site, I, cs.d0 + 40);
-      const z1 = zOf(site, I, cs.d0 + 100);
       // The Coast Guard's station stands on a block of the layout's (`guardBlock`); its mark is that block's rectangle with a few metres round it, and there is none where the strip had no room for a station.
       const gb = layout.guardBlock === null || layout.guardBlock === undefined ? null : layout.blocks[layout.guardBlock];
       if (gb !== null && gb !== undefined) {

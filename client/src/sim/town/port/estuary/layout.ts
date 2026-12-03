@@ -56,6 +56,7 @@ export const ESTUARY_LAYOUT = {
   GUARD_CLEAR: 13,
   GUARD_SHORE: 10,
   GUARD_STREET: 20,
+  GUARD_FAR: 150,
   GUARD_BUILDABLE: 0.6,
   GUARD_SLOPE: 0.14,
   DEPOT_LONG: 26,
@@ -1152,9 +1153,11 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
         const poly = localRect({ o, U, V }, 0, E.GUARD_LONG, 0, depth);
         const gu = groundUnder(land, poly);
         if (gu.share < E.GUARD_BUILDABLE || gu.slope > E.GUARD_SLOPE) continue;
-        if (streetsOut.some((st) => (st.kind === "street" || st.kind === "main" || st.kind === "avenue" || st.kind === "route") && edgeDist(poly, st.a, st.b) - st.width / 2 < E.GUARD_STREET)) continue;
-        // Nearest the middle of the strip's length, on the flattest land.
-        const cost = gu.slope * 100 + Math.abs(d - (cs.d0 + cs.d1) / 2) * 0.01;
+        let streetD = Infinity;
+        for (const st of streetsOut) if (st.kind === "street" || st.kind === "main" || st.kind === "avenue" || st.kind === "route") streetD = Math.min(streetD, edgeDist(poly, st.a, st.b) - st.width / 2);
+        if (streetD < E.GUARD_STREET) continue;
+        // Farthest from the town's streets (the made ground is graded toward a block, and a junction on the highway's bank wants none beside it), on the flattest land, nearest the strip's middle.
+        const cost = gu.slope * 100 - Math.min(streetD, E.GUARD_FAR) * 0.2 + Math.abs(d - (cs.d0 + cs.d1) / 2) * 0.01;
         if (best === null || cost < best.cost) best = { cost, depth, f: { o, U, V } };
       }
       if (best !== null) {

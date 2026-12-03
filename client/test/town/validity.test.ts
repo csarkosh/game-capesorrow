@@ -135,7 +135,8 @@ function check(plan: TownPlan, seed: number | string, site: TownSite): string[] 
     for (const s of roads) best = Math.min(best, polySegDist(block.polygon, s.a, s.b) - s.width / 2);
     // A block with no building on it may stand past the last street: it is the plat the town never built on (`port/trim.ts`).
     // (The passenger depot's block stands on the cove strip beside the main line, across the highway's corridor from every street: its front is the platform, and a path reaches it.)
-    const depotBlock = plan.buildings.some((b) => b.kind === "depot" && b.lot >= 0 && plan.lots[b.lot]!.block === block.id);
+    // (The Coast Guard's station stands on the north cove strip the same way, its yard of gravel running to the track's corridor: no street of the town's reaches it, and a drive across the main line is no crossing the plan makes.)
+    const depotBlock = plan.buildings.some((b) => (b.kind === "depot" || b.kind === "coast guard station") && b.lot >= 0 && plan.lots[b.lot]!.block === block.id);
     if (best > 0.6 && !depotBlock && plan.buildings.some((b) => b.lot >= 0 && plan.lots[b.lot]!.block === block.id)) fail(`block ${block.id} (${block.district}) is ${best.toFixed(1)} m from any street`);
   }
   // The street network is one connected graph.

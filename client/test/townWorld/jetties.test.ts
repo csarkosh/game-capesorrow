@@ -19,6 +19,7 @@ import { baseGround } from "../../src/sim/town/decks.js";
 import { siteFor } from "../../src/sim/town/siteFor.js";
 import { jettyArrays, jettyWorld } from "../../src/game/town/jettyGeometry.js";
 import { distanceToJetty } from "../../src/game/town/jettyParts.js";
+import { mapDataFor, onWater } from "../../src/game/map/mapData.js";
 import type { MeshArrays } from "../../src/game/town/meshBuilder.js";
 import { SEEDS, townFor } from "../town/sites.js";
 import { trianglesOf as faceTrianglesOf } from "./nearPlanes.js";
@@ -161,7 +162,7 @@ describe("the jetties as ground", () => {
     const seed = GAME_SEED;
     const b = worldJetties(seed)[0]!;
     const calls: number[] = [];
-    const counting = { heightAt: (x: number, z: number) => { calls.push(x); return 1; }, normalAt: () => undefined, standNormalY: () => 1 };
+    const counting = { heightAt: (x: number) => { calls.push(x); return 1; }, normalAt: () => undefined, standNormalY: () => 1 };
     const field = withJetties(counting as never, seed);
     calls.length = 0;
     field.heightAt(b.x1 + 500, b.z);
@@ -238,4 +239,37 @@ describe("the jetties drawn", () => {
   });
 });
 
-void siteFor;
+
+describe("the jetties on the map", () => {
+  it("are made ground over the sea in the map's data, and never reported as water", () => {
+    for (const seed of [GAME_SEED, 1, 22]) {
+      const data = mapDataFor(seed);
+      const a = siteFor(seed).anchor;
+      const { plan } = townFor(seed);
+      for (const j of plan.harbour.jetties) {
+        // The cap's middle (and the tip's end) lie in a made polygon of the cell that holds them, which is no water.
+        for (const px of [(j.root.x + j.tip.x) / 2, j.tip.x + 3]) {
+          const x = a.x + px;
+          const z = a.z + j.root.z;
+          expect(onWater(data.channel, x, z), `${seed}: the jetty is no water`).toBe(false);
+          let covered = false;
+          for (const cell of data.cells.values()) {
+            for (const poly of cell.made) {
+              let inside = false;
+              for (let i = 0, k = poly.length - 2; i < poly.length; k = i, i += 2) {
+                const xi = poly[i] as number;
+                const zi = poly[i + 1] as number;
+                const xk = poly[k] as number;
+                const zk = poly[k + 1] as number;
+                if (zi > z !== zk > z && x < ((xk - xi) * (z - zi)) / (zk - zi) + xi) inside = !inside;
+              }
+              if (inside) covered = true;
+            }
+          }
+          expect(covered, `${seed}: made ground at x ${px.toFixed(0)}`).toBe(true);
+        }
+      }
+    }
+  });
+});
+

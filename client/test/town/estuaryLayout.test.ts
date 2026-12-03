@@ -636,7 +636,10 @@ describe("the quays and the working waterfront this stage keeps", () => {
       // (The passenger depot's block, on the cove strip beside the main line, is a block of the same district: it is the depot's lot alone, and is not the terminal's.)
       const depot = plan.landmarks.find((l) => l.role === "depot");
       const depotBlock = depot === undefined ? -1 : plan.lots[plan.buildings[depot.building]!.lot]!.block;
-      const term = plan.blocks.filter((b) => b.district === "waterfront" && b.id !== depotBlock);
+      // (Nor the Coast Guard's station's, on the north cove strip.)
+      const guard = plan.buildings.find((b) => b.kind === "coast guard station");
+      const guardBlock = guard === undefined ? -1 : plan.lots[guard.lot]!.block;
+      const term = plan.blocks.filter((b) => b.district === "waterfront" && b.id !== depotBlock && b.id !== guardBlock);
       const mill = plan.blocks.filter((b) => b.district === "mill");
       expect.soft(term.length, `seed ${seed} terminal`).toBe(zones.terminalOption === "estuary" && zones.terminal.valid ? 1 : 0);
       expect.soft(mill.length, `seed ${seed} mill`).toBe(zones.mill === null ? 0 : 1);
