@@ -53,15 +53,15 @@ describe("skipToMorning", () => {
 });
 
 describe("the night's jump", () => {
-  it("one player asleep: the clock jumps to 07:00, drinks gone, up beside the bed", () => {
+  it("one player asleep: the clock jumps to 07:00, eight hours of drinks worn off, up beside the bed", () => {
     const w = fresh(22, 5);
     const p = inBed(w);
-    p.needs.drinks = 5;
+    p.needs.drinks = 12;
     p.needs.drinksAt = 5;
     host(w);
     expect(w.state.clockShift).toBe(skipToMorning(22 + 5 / H));
     expect(Math.abs(hour(w) - 7)).toBeLessThan(1 / H);
-    expect(drinksNow(p.needs, w.state.tick)).toBe(0);
+    expect(drinksNow(p.needs, w.state.tick)).toBe(4);
     expect(p.inside.phase).toBe(INSIDE);
     expect(p.inside.spot).toBe(0);
     expect(levelOf(p.needs, "sleep", w.state.tick)).toBe(0);

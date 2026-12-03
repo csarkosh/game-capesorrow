@@ -50,6 +50,21 @@ describe("a drunk walk in the street", () => {
     expect(walk(5, 90)).toEqual(drunk);
     expect(walk(3, 90)).toEqual(sober);
   });
+
+  it("bends the same command (same seq) the same at two different world ticks", () => {
+    const at = (tick: number): { x: number; z: number } => {
+      const w = fresh();
+      const p = addPlayer(w, WALK_RULES);
+      p.needs.drinks = 8;
+      p.needs.drinksAt = tick;
+      w.state.tick = tick;
+      const start = { ...p.pos };
+      for (let i = 1; i <= 90; i++) tickPlayers(w, new Map([[p.id, fwd(i)]]), WALK_RULES);
+      return { x: p.pos.x - start.x, z: p.pos.z - start.z };
+    };
+    expect(at(37)).toEqual(at(0));
+    expect(at(1000)).toEqual(at(0));
+  });
 });
 
 /** mulberry32, for the test's own inputs. */

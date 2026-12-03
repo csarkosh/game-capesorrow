@@ -20,8 +20,10 @@ function triangle(tick: number): number {
   return u < WAVE / 2 ? (u - WAVE / 4) / (WAVE / 4) : (WAVE * 3 / 4 - u) / (WAVE / 4);
 }
 
-/** The command a walker with `drinks` drinks is moved by. Below 4 drinks, or with no move pressed, it is `cmd` itself; otherwise a copy. */
-export function drunkCmd<C extends { moveX: number; moveZ: number }>(drinks: number, tick: number, cmd: C): C {
+/** The command a walker with `drinks` drinks is moved by. The drift is added to `moveX`, the command's strafe axis, so it is sideways relative to the facing. Below 4 drinks, or with no move pressed, it is `cmd` itself; otherwise a copy. */
+export function drunkCmd<C extends { seq: number; moveX: number; moveZ: number }>(drinks: number, cmd: C): C {
+  // Keyed on the command's own sequence number, which the host and the client's replay share; the world's tick differs between them.
+  const tick = cmd.seq;
   if (drinks < DRIFT_AT || (cmd.moveX === 0 && cmd.moveZ === 0)) return cmd;
   if (drinks >= STUMBLE_AT && tick % STUMBLE_EVERY < STUMBLE_TICKS) return { ...cmd, moveX: cmd.moveX * STUMBLE_MOVE, moveZ: cmd.moveZ * STUMBLE_MOVE };
   const len = Math.sqrt(cmd.moveX * cmd.moveX + cmd.moveZ * cmd.moveZ);

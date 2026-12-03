@@ -125,11 +125,10 @@ export function wash(n: Needs, tick: number): void {
   n.washedAt = tick;
 }
 
-/** A night's sleep with the clock jumped `skip` ticks on: slept, sober, and the other needs `skip` ticks older. */
+/** A night's sleep with the clock jumped `skip` ticks on: slept, and every other need, the drinks' wearing off included, `skip` ticks older (a skip of 0 changes nothing but sleep). */
 export function night(n: Needs, tick: number, skip: number): void {
   n.sleptAt = tick;
-  n.drinks = 0;
-  n.drinksAt = tick;
+  if (n.drinksAt !== -1) n.drinksAt -= skip;
   if (n.drankAt !== -1) n.drankAt -= skip;
   if (n.ateAt !== -1) n.ateAt -= skip;
   if (n.washedAt !== -1) n.washedAt -= skip;

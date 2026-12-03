@@ -32,7 +32,11 @@ export type Walker = Rider & { inside: Inside; order: Order };
 /** An order in progress at a counter: the item (-1 none; 0 to 3 as the menu lists it) and the ticks it has been waiting. */
 export type Order = { item: number; ticks: number };
 /** The state: the tick, the players, the two counters every state carries, and the cars. */
-export type WalkState = SimState<Walker> & CarState & { clockShift: number };
+export type WalkState = SimState<Walker> & CarState & {
+  clockShift: number;
+  /** Set by the client's `view` only: how many players other than the local one are not asleep, in the whole game (the view drops other rooms' players). */
+  awakeOthers?: number;
+};
 /** The world: the state, the ground and the forest it is walked on, and the ground the car drives on, which has no steps. */
 export type WalkWorld = SimWorld<Walker> & { forest: Forest; state: WalkState; carGround: GroundField; clockBase: ClockBase };
 
@@ -61,7 +65,7 @@ export function walkFrom(seed: number): { x: number; z: number } {
  * here (as `tick.ts`'s `movePlayer` makes it) so the bent command is the one it walks from; sober, or with no move pressed, the move is declined and the engine walks as ever.
  */
 function footMove(world: WalkWorld, p: Walker, cmd: InputCommand): boolean {
-  const bent = p.ride.phase === FOOT ? drunkCmd(drinksNow(p.needs, world.state.tick), world.state.tick, cmd) : cmd;
+  const bent = p.ride.phase === FOOT ? drunkCmd(drinksNow(p.needs, world.state.tick), cmd) : cmd;
   if (insideMove(world, p, bent)) return true;
   if (bent === cmd || p.inside.phase !== OUTSIDE) return false;
   streetStep(world, p, bent);

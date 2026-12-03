@@ -110,20 +110,38 @@ describe("needs: acts", () => {
     expect(n).toEqual({ ...before, sleptAt: 20 * H });
     expect(drinksNow(n, 20 * H)).toBe(drinksNow(before, 20 * H));
   });
-  it("night clears drinks and moves the rest earlier by the skip", () => {
+  it("night wears drinks off by the hours skipped and moves the rest earlier by the skip", () => {
     const n = started();
-    n.drinks = 2;
-    n.drinksAt = 10;
+    n.drinks = 10;
+    n.drinksAt = 12 * H;
     n.drankAt = 10 * H;
     n.ateAt = 9 * H;
     n.washedAt = 8 * H;
     night(n, 12 * H, 3 * H);
-    expect(drinksNow(n, 12 * H)).toBe(0);
+    expect(drinksNow(n, 12 * H)).toBe(7);
     expect(n.sleptAt).toBe(12 * H);
-    expect(n.drinksAt).toBe(12 * H);
+    expect(n.drinksAt).toBe(9 * H);
     expect(n.drankAt).toBe(7 * H);
     expect(n.ateAt).toBe(6 * H);
     expect(n.washedAt).toBe(5 * H);
+  });
+  it("an 8 h night: 3 drinks gone, 10 drinks leave 2; a skip of 0 changes no drinks", () => {
+    const a = started();
+    a.drinks = 3;
+    a.drinksAt = 12 * H;
+    night(a, 12 * H, 8 * H);
+    expect(drinksNow(a, 12 * H)).toBe(0);
+    const b = started();
+    b.drinks = 10;
+    b.drinksAt = 12 * H;
+    night(b, 12 * H, 8 * H);
+    expect(drinksNow(b, 12 * H)).toBe(2);
+    const c = started();
+    c.drinks = 5;
+    c.drinksAt = 12 * H;
+    night(c, 12 * H, 0);
+    expect(drinksNow(c, 12 * H)).toBe(5);
+    expect(c.drinksAt).toBe(12 * H);
   });
   it("a night before a small tick leaves a started need started", () => {
     const n = started();
