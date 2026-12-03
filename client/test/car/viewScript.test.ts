@@ -10,6 +10,7 @@ import { HIGH, NO_SHOT, ROADSIDE, TAIL, WHEEL, blendPose, newCine, stepCine, ste
 import { BEHIND_KEY, CHASE_EASE_S, CINE_KEY, VIEW_SCRIPT, VIEW_SEEN, createViewKeys, type KeyPress, type KeyTarget, type ScriptShot } from "../../src/game/car/viewKeys.js";
 
 const SCRIPT: readonly ScriptShot[] = [{ at: 0, shot: HIGH }, { at: 2, shot: ROADSIDE }, { at: 8, shot: WHEEL }, { at: 12, shot: HIGH }, { at: 20, shot: "chase" }];
+const DT_SEEK = 1 / 60;
 const SPEED = 22;
 
 afterEach(() => {
@@ -291,7 +292,7 @@ describe("the ordinary view coming in", () => {
       const widen = stepChase(chase, car, look, 1, dt, open, flat, eye, chasePose);
       // The scene's script: the high shot for 2 s, then the ordinary view comes in over it for a second.
       const t = i * dt;
-      const fov = stepScripted(cine, t < 2 ? HIGH : "chase", HIGH, t < 2 ? 0 : Math.min(1, t - 2), car, dt, open, flat, { ...chasePose }, 1 + widen, scratch, out);
+      const fov = stepScripted(cine, t < 2 ? HIGH : "chase", HIGH, t < 2 ? 0 : Math.min(1, t - 2), 0, car, dt, open, flat, { ...chasePose }, 1 + widen, scratch, out);
       Object.assign(shown, out);
       if (last !== null) {
         biggest = Math.max(biggest, Math.hypot(shown.x - last.x, shown.y - last.y, shown.z - last.z) - SPEED * dt);
@@ -305,5 +306,118 @@ describe("the ordinary view coming in", () => {
     expect(biggest).toBeLessThan(0.6);
     expect(swing).toBeLessThan(0.05);
     expect(Math.hypot(shown.x - chasePose.x, shown.y - chasePose.y, shown.z - chasePose.z)).toBeLessThan(1e-9);
+  });
+});
+
+describe("a script that follows another clock", () => {
+  it("seeks to an absolute time, back to an earlier shot too, and reports when the entry changed", () => {
+    VIEW_SCRIPT.set(SCRIPT, SPEED);
+    VIEW_SCRIPT.step(13);
+    expect(VIEW_SCRIPT.read()?.shot).toBe(HIGH);
+    expect(VIEW_SCRIPT.takeRewind()).toBe(false);
+    VIEW_SCRIPT.seek(10);
+    expect(VIEW_SCRIPT.read()?.shot).toBe(WHEEL);
+    expect(VIEW_SCRIPT.takeRewind()).toBe(true);
+    expect(VIEW_SCRIPT.takeRewind()).toBe(false);
+    VIEW_SCRIPT.seek(9.5); // within the shot
+    expect(VIEW_SCRIPT.read()?.shot).toBe(WHEEL);
+    expect(VIEW_SCRIPT.takeRewind()).toBe(false);
+    VIEW_SCRIPT.seek(Number.NaN);
+    expect(VIEW_SCRIPT.read()?.shot).toBe(WHEEL);
+  });
+
+  it("is not stepped again on the frame it was sought, and goes on by steps after", () => {
+    VIEW_SCRIPT.set(SCRIPT, SPEED);
+    VIEW_SCRIPT.seek(1.99);
+    VIEW_SCRIPT.step(0.5);
+    expect(VIEW_SCRIPT.read()?.shot).toBe(HIGH);
+    VIEW_SCRIPT.step(0.5);
+    expect(VIEW_SCRIPT.read()?.shot).toBe(ROADSIDE);
+  });
+
+  /** The shown pictures over `frames` frames of a car at speed, the script's clock moved by `move` each frame. */
+  function pictures(frames: number, move: (i: number) => void, each?: (i: number, out: CameraPose, car: CarPose) => void): CameraPose[] {
+    const cine = newCine();
+    cine.assume = SPEED;
+    const chase = newChase();
+    const look = { yaw: 0, pitch: 0.14 };
+    const eye = pose();
+    const chasePose = pose();
+    const scratch = pose();
+    const out = pose();
+    const shown: CameraPose[] = [];
+    VIEW_SCRIPT.set(SCRIPT, SPEED);
+    VIEW_SCRIPT.takeSettle();
+    settleChase(chase, carAt(500, SPEED), look, SPEED, DT_SEEK);
+    let z = 500;
+    for (let i = 0; i < frames; i++) {
+      z += SPEED * DT_SEEK;
+      const car = carAt(z, SPEED);
+      move(i);
+      if (VIEW_SCRIPT.takeRewind()) cine.shot = NO_SHOT;
+      const r = VIEW_SCRIPT.read()!;
+      const widen = stepChase(chase, car, look, 1, DT_SEEK, open, flat, eye, chasePose);
+      stepScripted(cine, r.shot, r.from, r.ease, r.span, car, DT_SEEK, open, flat, { ...chasePose }, 1 + widen, scratch, out);
+      shown.push({ ...out });
+      each?.(i, out, car);
+    }
+    return shown;
+  }
+
+  it("shows the same pictures seeking the step's time every frame as stepping", () => {
+    const frames = 60 * 22;
+    const stepped = pictures(frames, () => VIEW_SCRIPT.step(DT_SEEK));
+    let clock = 0;
+    const sought = pictures(frames, () => {
+      clock += DT_SEEK;
+      VIEW_SCRIPT.seek(clock);
+      VIEW_SCRIPT.step(DT_SEEK); // the frame's own step, which a seek replaces
+    });
+    expect(sought).toEqual(stepped);
+  });
+
+  it("does not jump when sought back 3 s within a shot", () => {
+    let t = 0;
+    let last: CameraPose | null = null;
+    let worst = 0;
+    const frames = 60 * 4;
+    pictures(frames, (i) => {
+      t = i < 120 ? 15 + i * DT_SEEK : t + DT_SEEK;
+      if (i === 120) t = 14; // 17 s back to 14 s: the high shot (12 to 20) throughout
+      VIEW_SCRIPT.seek(t);
+    }, (i, out) => {
+      if (last !== null) worst = Math.max(worst, Math.abs(Math.hypot(out.x - last.x, out.y - last.y, out.z - last.z) - SPEED * DT_SEEK));
+      last = { ...out };
+    });
+    expect(worst).toBeLessThan(1e-6);
+  });
+
+  it("shows the high shot again across a cut, begun settled: its distance holds within 5 percent after", () => {
+    let at = 0;
+    const before: number[] = [];
+    const after: number[] = [];
+    pictures(60 * 4, (i) => {
+      at = i < 120 ? 14 + i * DT_SEEK : i === 120 ? 1 : at + DT_SEEK; // the second high shot, then back into the first (0 to 2 s)
+      VIEW_SCRIPT.seek(at);
+    }, (i, out, car) => {
+      const d = Math.hypot(out.x - car.x, out.y - car.y, out.z - car.z);
+      if (i >= 60 && i < 120) before.push(d);
+      if (i >= 120 && i < 120 + 60) after.push(d);
+    });
+    const mean = before.reduce((a, b) => a + b, 0) / before.length;
+    for (const d of after) expect(Math.abs(d - mean) / mean).toBeLessThan(0.05);
+  });
+
+  it("shows the roadside shot again, ahead of the car, when sought back to it", () => {
+    let atZ = Infinity;
+    let carZ = 0;
+    pictures(5, (i) => VIEW_SCRIPT.seek(i === 0 ? 13 : i === 1 ? 5 : 5 + i * DT_SEEK), (i, out, car) => {
+      if (i === 2) {
+        atZ = out.z;
+        carZ = car.z;
+      }
+    });
+    expect(VIEW_SCRIPT.read()?.shot).toBe(ROADSIDE);
+    expect(atZ).toBeGreaterThan(carZ + 20);
   });
 });

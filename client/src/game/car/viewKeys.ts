@@ -31,7 +31,7 @@ export const BEHIND_KEY = "KeyC", CINE_KEY = "KeyV";
 export type ScriptShot = { readonly at: number; readonly shot: CineShot | "chase" };
 
 /** What the view is told to show now: the shot to step, and how far the ordinary view has come in over it (see `ViewScript.read`). */
-export type ScriptRead = { shot: CineShot | "chase"; from: number; ease: number };
+export type ScriptRead = { shot: CineShot | "chase"; from: number; ease: number; span: number };
 
 /**
  * A scene's hand on the view. While a script is set the V and C keys do nothing and the cinematic view shows the script's shot from the script's
@@ -43,6 +43,10 @@ export type ViewScript = {
   set(shots: readonly ScriptShot[] | null, settledAt?: number): void;
   /** Moves the script's clock on by `dt` seconds, unless it is paused. */
   step(dt: number): void;
+  /** Puts the clock at `t` seconds (absolute), earlier ones too: the frame's own `step` is then not added. For a scene whose voice's clock steps back. */
+  seek(t: number): void;
+  /** Whether a seek landed in another entry of the script since this was last asked (true once): the shot then begins again, settled. */
+  takeRewind(): boolean;
   /** Holds the clock (on) or lets it run. */
   pause(on: boolean): void;
   active(): boolean;
@@ -59,21 +63,46 @@ export const CHASE_EASE_S = 1;
 export const VIEW_SEEN = { cine: false };
 
 const NO_FROM = 0;
-const READ: ScriptRead = { shot: "chase", from: NO_FROM, ease: 1 };
+const READ: ScriptRead = { shot: "chase", from: NO_FROM, ease: 1, span: 0 };
+let scriptSeeked = false;
+let scriptRewound = false;
 let script: readonly ScriptShot[] | null = null;
 let scriptTime = 0;
 let scriptHeld = false;
 let scriptSettle = 0;
+
+/** The index of the entry the clock is in. */
+function entryAt(t: number): number {
+  let i = 0;
+  while (script !== null && i + 1 < script.length && (script[i + 1] as ScriptShot).at <= t) i++;
+  return i;
+}
 
 export const VIEW_SCRIPT: ViewScript = {
   set(shots, settledAt = 0) {
     script = shots !== null && shots.length > 0 ? shots : null;
     scriptTime = 0;
     scriptHeld = false;
+    scriptSeeked = false;
+    scriptRewound = false;
     scriptSettle = script !== null && Number.isFinite(settledAt) && settledAt > 0 ? settledAt : 0;
   },
   step(dt) {
-    if (script !== null && !scriptHeld && dt > 0 && Number.isFinite(dt)) scriptTime += dt;
+    // A frame that was sought has its time already.
+    if (scriptSeeked) scriptSeeked = false;
+    else if (script !== null && !scriptHeld && dt > 0 && Number.isFinite(dt)) scriptTime += dt;
+  },
+  seek(t) {
+    if (script === null || !Number.isFinite(t)) return;
+    const was = entryAt(scriptTime);
+    scriptTime = t > 0 ? t : 0;
+    scriptSeeked = true;
+    if (entryAt(scriptTime) !== was) scriptRewound = true;
+  },
+  takeRewind() {
+    const r = scriptRewound;
+    scriptRewound = false;
+    return r;
   },
   pause(on) {
     scriptHeld = on;
@@ -81,11 +110,11 @@ export const VIEW_SCRIPT: ViewScript = {
   active: () => script !== null,
   read() {
     if (script === null) return null;
-    let i = 0;
-    while (i + 1 < script.length && (script[i + 1] as ScriptShot).at <= scriptTime) i++;
+    const i = entryAt(scriptTime);
     const now = script[i] as ScriptShot;
     const before = i > 0 ? (script[i - 1] as ScriptShot).shot : "chase";
     READ.shot = now.shot;
+    READ.span = i + 1 < script.length ? (script[i + 1] as ScriptShot).at - now.at : 0;
     if (now.shot === "chase") {
       READ.from = before === "chase" ? NO_FROM : before;
       READ.ease = READ.from === NO_FROM ? 1 : Math.min(1, Math.max(0, (scriptTime - now.at) / CHASE_EASE_S));

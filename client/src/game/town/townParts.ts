@@ -916,6 +916,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
           cine.shot = NO_SHOT;
         }
         VIEW_SCRIPT.step(dt);
+        // A seek that landed in another entry shows that shot again, begun afresh.
+        if (VIEW_SCRIPT.takeRewind()) cine.shot = NO_SHOT;
       } else {
         cine.forced = NO_SHOT;
         cine.assume = 0;
@@ -930,7 +932,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         if (!wasCine) cine.shot = NO_SHOT;
         if (read !== null) {
           Object.assign(chasePoseNow, pose);
-          chaseShot.fov = stepScripted(cine, read.shot, read.from, read.ease, drawn, dt, blocked, drawnGround, chasePoseNow, chaseShot.fov, easedPose, cinePose);
+          chaseShot.fov = stepScripted(cine, read.shot, read.from, read.ease, read.span, drawn, dt, blocked, drawnGround, chasePoseNow, chaseShot.fov, easedPose, cinePose);
         } else {
           chaseShot.fov = stepCine(cine, drawn, dt, blocked, drawnGround, cinePose);
         }
