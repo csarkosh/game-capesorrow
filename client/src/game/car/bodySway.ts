@@ -9,6 +9,10 @@
  * wheels' own height carries the body up and down after it. Each of the three is a spring with a damper, and the roll and the pitch are
  * underdamped, so the body goes a little past where it will rest and comes back: a car that stops short nods once.
  *
+ * **Rough ground.** Off the pavement the ground under the wheels is rougher than the smooth field the car stands on. The body is
+ * shaken by it: a nod, a rock and a ride that come from where the car is (so the same stretch shakes it the same way, and faster
+ * driving shakes it quicker), as large as the ground is rough (`ROUGH`, by the surface) and the car is quick, up to `ROUGH_FULL` m/s.
+ *
  * **A hit.** A change of velocity too sudden to be the tyres' (more than `ACC_MOST` would give in the frame) is a hit: the rest of it is
  * given to the springs at once as a turn rate, so the body lurches toward what it struck.
  *
@@ -35,6 +39,12 @@ const PIVOT_UP = 0.32, PIVOT_ALONG = (AXLE_FRONT + AXLE_REAR) / 2;
 const STEP = 1 / 120, DT_MOST = 0.25;
 /** The fastest the wheels' height is taken to move, m/s: a kerb climbed in a frame is not a launch. */
 const RISE_MOST = 2.5;
+
+/** How rough each surface is to ride over (pavement, gravel, wheel tracks, open ground), 0 to 1; the speed (m/s) at which it shakes the body its most; and that most: a nod and a rock (rad) and the rate of the ride (m/s). */
+export const ROUGH: readonly number[] = [0, 0.3, 0.7, 1];
+export const ROUGH_FULL = 8, ROUGH_PITCH = 0.016, ROUGH_ROLL = 0.02, ROUGH_RISE = 0.3;
+/** The world seed the roughness under a car is read from (`surfaceAt`), set by the session's side while there is a world; null before. */
+export const SWAY_GROUND: { seed: number | null } = { seed: null };
 
 /** The lean to the right (rad, the right side down), the nose's lift (rad), the body's height over its rest (m), their rates, and the last frame's car. */
 export type Sway = {
@@ -64,8 +74,8 @@ function spring(at: number, rate: number, target: number, w: number, z: number, 
 
 const SPRUNG = { at: 0, rate: 0 };
 
-/** Steps the body's springs by `dt` seconds from the car as this frame drew it. */
-export function stepSway(s: Sway, pose: CarPose, dt: number): void {
+/** Steps the body's springs by `dt` seconds from the car as this frame drew it, over ground of roughness `rough` (0 to 1: `ROUGH`). */
+export function stepSway(s: Sway, pose: CarPose, dt: number, rough = 0): void {
   // The velocity over the ground: along the heading and across it (the right of the heading is (hz, -hx)).
   const vx = sane(pose.hx * pose.speed + pose.hz * pose.slip);
   const vz = sane(pose.hz * pose.speed - pose.hx * pose.slip);
@@ -96,11 +106,15 @@ export function stepSway(s: Sway, pose: CarPose, dt: number): void {
     s.rollV -= ROLL_KICK * (across - held(across, most));
     across = held(across, most);
   }
+  // Rough ground: three waves over the place the car is at, which a moving car rides through.
+  const shake = sane(rough) * Math.min(Math.hypot(vx, vz) / ROUGH_FULL, 1);
+  const px = sane(pose.x);
+  const pz = sane(pose.z);
   // Braking dips the nose; a pull to the right (a right turn) leans the body to the left.
-  const pitchTo = held(PITCH_PER * along / step, PITCH_MOST);
-  const rollTo = held(-ROLL_PER * across / step, ROLL_MOST);
+  const pitchTo = held(PITCH_PER * along / step + shake * ROUGH_PITCH * Math.sin(px * 1.74 + pz * 2.75), PITCH_MOST);
+  const rollTo = held(-ROLL_PER * across / step + shake * ROUGH_ROLL * Math.sin(px * 2.9 - pz * 2.3), ROLL_MOST);
   // The wheels' height moved: the body stays where it was and is carried after it.
-  const rise = held((sane(pose.y) - s.y) / step, RISE_MOST);
+  const rise = held((sane(pose.y) - s.y) / step + shake * ROUGH_RISE * Math.sin(px * 3.1 + pz * 4.3 + 1), RISE_MOST);
   const n = Math.max(1, Math.ceil(step / STEP));
   const h = step / n;
   for (let i = 0; i < n; i++) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HEAVE_MOST, PITCH_MOST, PITCH_PER, ROLL_MOST, ROLL_PER, newSway, stepSway, swayMatrix, type Sway } from "../../src/game/car/bodySway.js";
+import { HEAVE_MOST, PITCH_MOST, PITCH_PER, ROLL_MOST, ROLL_PER, ROUGH, newSway, stepSway, swayMatrix, type Sway } from "../../src/game/car/bodySway.js";
 import { newCarPose, type CarPose } from "../../src/game/car/carPose.js";
 
 const DT = 1 / 60;
@@ -210,5 +210,26 @@ describe("the body's matrix", () => {
     // The pivot is lifted by the heave and nothing else.
     const lifted = new Float32Array(m);
     expect(at(lifted, 0.108, 0.32, 0)[1]).toBeCloseTo(2 + 0.32 + 0.05, 5);
+  });
+
+  it("is shaken by rough ground while it moves: more the rougher the ground, not at all at rest or on pavement, and the same over the same stretch", () => {
+    const ride = (rough: number, speed: number): { most: number; s: Sway } => {
+      const s = newSway();
+      let most = 0;
+      for (let i = 0; i < 300; i++) {
+        stepSway(s, car({ speed, z: speed * i * DT }), DT, rough);
+        most = Math.max(most, Math.abs(s.pitch), Math.abs(s.roll), Math.abs(s.heave));
+      }
+      return { most, s };
+    };
+    expect(ride(ROUGH[0] as number, 12).most).toBe(0);
+    expect(ride(ROUGH[3] as number, 0).most).toBe(0);
+    const open = ride(ROUGH[3] as number, 12);
+    const gravel = ride(ROUGH[1] as number, 12);
+    expect(gravel.most).toBeGreaterThan(0.001);
+    expect(open.most).toBeGreaterThan(gravel.most * 2);
+    // Within what the body has room for, and nothing a hit would give.
+    expect(open.most).toBeLessThan(0.05);
+    expect(ride(ROUGH[3] as number, 12).s).toEqual(open.s);
   });
 });

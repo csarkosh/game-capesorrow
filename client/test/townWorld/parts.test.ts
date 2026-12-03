@@ -29,9 +29,11 @@ describe("the town's part of the renderer", () => {
     const base = noParts(host);
     const mine = townParts(host);
     // The town's side says two things more: its glass reads the frame the opaque draws left (`townBlur.ts`), so the medium tier keeps it;
-    // and how many parts it makes in all, for a loading screen's count (`parts`, null until its batches are known).
-    expect(Object.keys(mine.side).sort()).toEqual([...Object.keys(base.side), "keepsFrame", "parts"].sort());
+    // how many parts it makes in all, for a loading screen's count (`parts`, null until its batches are known); and that the ground keeps the
+    // marks the car's wheels leave (`marksGround`, the engine's ground marks: `game/car/wheelMarks.ts`).
+    expect(Object.keys(mine.side).sort()).toEqual([...Object.keys(base.side), "keepsFrame", "marksGround", "parts"].sort());
     expect(mine.side.keepsFrame).toBe(true);
+    expect(mine.side.marksGround).toBe(true);
     expect(Object.keys(mine.api)).toEqual(Object.keys(base.api));
     mine.api.setUnsettle(0.25);
     expect(mine.side.look.unsettle).toBe(0.25);

@@ -13,13 +13,14 @@ import { HULL_RADIUS } from "./hull.js";
 import { planFor } from "./planFor.js";
 import { siteFor } from "./siteFor.js";
 import { absentVehicles, isVehicleBox } from "./parked.js";
-import { isKnockableBox, knockablesFor } from "./knockables.js";
+import { isFenceBox, isKnockableBox, knockablesFor } from "./knockables.js";
 import type { Box } from "./types.js";
 
 type PropGrid = Omit<TownSolids, "ids"> & { readonly full: TownSolids };
 
 const SOLIDS = new Map<number, PropGrid>();
 const CAR_SOLIDS = new Map<number, PropGrid>();
+const FENCE_SOLIDS = new Map<number, PropGrid>();
 
 /** The props' solids of a world seed's town, made once. */
 export function propSolids(worldSeed: number): PropGrid {
@@ -36,8 +37,27 @@ export function carPropSolids(worldSeed: number): PropGrid {
   let made = CAR_SOLIDS.get(worldSeed);
   if (made === undefined) {
     const knocked = knockablesFor(worldSeed).list;
-    made = gridFor(worldSeed, standingBoxes(worldSeed).filter((b) => !isKnockableBox(b, knocked)));
+    const fences = planFor(worldSeed).props.fences;
+    made = gridFor(worldSeed, standingBoxes(worldSeed).filter((b) => !isKnockableBox(b, knocked) && !isFenceBox(b, fences)));
     CAR_SOLIDS.set(worldSeed, made);
+  }
+  return made;
+}
+
+/**
+ * A little thicker than the panel is for the car's body (`touches`, 7 cm), because a car's body reaches 0.5 mm past its front circle: a centimetre keeps the body of
+ * a car held by a fence clear of it, so that it is not slowed as one that hit it (`knockCar`).
+ */
+const FENCE_WALL_EXTRA = 0.01;
+
+/** The fences' panels (`knockables.ts`) as walls, made once: what a car too slow to break a fence is held out of. */
+export function fenceSolids(worldSeed: number): PropGrid {
+  let made = FENCE_SOLIDS.get(worldSeed);
+  if (made === undefined) {
+    const boxes: Box[] = [];
+    for (const k of knockablesFor(worldSeed).list) if (k.kind === "fence") boxes.push({ cx: k.px, cz: k.pz, ux: k.ux, uz: k.uz, hu: k.hu, hv: k.hv + FENCE_WALL_EXTRA });
+    made = gridFor(worldSeed, boxes);
+    FENCE_SOLIDS.set(worldSeed, made);
   }
   return made;
 }
@@ -83,7 +103,29 @@ function gridFor(worldSeed: number, boxes: readonly Box[]): PropGrid {
 
 /** Moves a hull of `radius` (the player's by default) out of every prop box of its cell it overlaps. Returns whether it moved. */
 export function constrainProps(worldSeed: number, pos: { x: number; y: number; z: number }, vel: { x: number; y: number; z: number }, radius: number = HULL_RADIUS): boolean {
-  const solids = propSolids(worldSeed);
+  return constrainGrid(propSolids(worldSeed), pos, vel, radius);
+}
+
+/** The same for the fences' panels: a circle held out of those a car has not broken. */
+export function constrainFences(worldSeed: number, pos: { x: number; y: number; z: number }, vel: { x: number; y: number; z: number }, radius: number = HULL_RADIUS): boolean {
+  return constrainGrid(fenceSolids(worldSeed), pos, vel, radius);
+}
+
+const INSIDE = { x: 0, y: 0, z: 0 };
+const NO_VEL = { x: 0, y: 0, z: 0 };
+
+/** Whether a circle of `radius` at (x, z) stands in one of the fences' panels, as `constrainFences` would find it: moved by nothing, it only says. */
+export function insideFences(worldSeed: number, x: number, z: number, radius: number): boolean {
+  INSIDE.x = x;
+  INSIDE.y = 0;
+  INSIDE.z = z;
+  NO_VEL.x = 0;
+  NO_VEL.y = 0;
+  NO_VEL.z = 0;
+  return constrainGrid(fenceSolids(worldSeed), INSIDE, NO_VEL, radius);
+}
+
+function constrainGrid(solids: PropGrid, pos: { x: number; y: number; z: number }, vel: { x: number; y: number; z: number }, radius: number): boolean {
   const c = Math.floor((pos.x - solids.x0) / SOLID_CELL);
   const r = Math.floor((pos.z - solids.z0) / SOLID_CELL);
   if (c < 0 || r < 0 || c >= solids.cols || r >= solids.rows) return false;

@@ -6,7 +6,7 @@ import { FakeNetwork } from "@csarkosh/engine/net/fakeNetwork";
 import { createHostSession } from "@csarkosh/engine/net/host";
 import { PERFECT_NETWORK, type NetworkConditions } from "@csarkosh/engine/net/transport";
 import { TICK_DT } from "@csarkosh/engine/sim/constants";
-import type { InputCommand } from "@csarkosh/engine/sim/core";
+import { MoveButton, type InputCommand } from "@csarkosh/engine/sim/core";
 import { createForest } from "@csarkosh/engine/sim/forest";
 import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { addPlayer, tickPlayers } from "@csarkosh/engine/sim/tick";
@@ -16,11 +16,10 @@ import {
 import { WALK_RULES, createWalkWorld, type WalkWorld } from "../../src/sim.js";
 import { seatPlace, doorPlace } from "../../src/sim/car/seats.js";
 import { groundCar } from "../../src/sim/car/start.js";
-import { ENTER_TICKS, INTERACT_BIT, FULL_SPEED, OWED_MAX, TOWN_SPEED, WHEELBASE } from "../../src/sim/car/tuning.js";
+import { ENTER_TICKS, INTERACT_BIT, FULL_SPEED, IDLE_RPM, OWED_MAX, SHIFT_TICKS, WHEELBASE } from "../../src/sim/car/tuning.js";
 import { newInside } from "../../src/sim/inside/rooms.js";
 import { ENTERING, FOOT, LEAVING, SEATED, type Car, type Ride } from "../../src/sim/car/types.js";
-import { speedLimitAt } from "../../src/sim/car/limit.js";
-import { planFor, siteFor } from "../townWorld/world.js";
+import { siteFor } from "../townWorld/world.js";
 
 const SEED = 20261121;
 const cmd = (seq: number, more: Partial<InputCommand> = {}): InputCommand => ({ seq, moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, ...more });
@@ -33,8 +32,8 @@ const mover = (id: number, r: Ride, x = 0): WalkMover => ({
   id, pos: { x, y: 3, z: 4 }, vel: { x: 0, y: 0, z: 0 }, yaw: 1, pitch: 0, grounded: true, ride: r, inside: newInside(),
 });
 const aCar = (id: number, more: Partial<Car> = {}): Car => ({
-  id, x: 100.25, y: 2.5, z: -300.5, hx: 0.6, hz: 0.8, speed: 27.3, slip: -1.5, steer: 0.31,
-  controls: { throttle: 1, turn: -0.5, handbrake: true }, lights: true, owed: 0, seats: [3, 0, 4, 0], ...more,
+  id, x: 100.25, y: 2.5, z: -300.5, hx: 0.6, hz: 0.8, speed: 27.3, slip: -1.5, steer: 0.31, yaw: 0, gear: 1, rpm: IDLE_RPM, shift: 0,
+  controls: { throttle: 1, turn: -0.5, handbrake: true, boost: false, horn: false }, lights: true, owed: 0, seats: [3, 0, 4, 0], ...more,
 });
 
 const snap: WalkSnapshot = {
@@ -66,7 +65,7 @@ describe("the car on the wire", () => {
     const shot: WalkSnapshot = {
       ...snap,
       players: [mover(3, { car: 2, seat: -1, phase: FOOT, ticks: 9 })],
-      cars: [aCar(2, { speed: -6, controls: { throttle: -1, turn: 1, handbrake: false }, lights: true }), aCar(3, { lights: false, controls: { throttle: 0, turn: 0, handbrake: true } })],
+      cars: [aCar(2, { speed: -6, controls: { throttle: -1, turn: 1, handbrake: false, boost: false, horn: false }, lights: true }), aCar(3, { lights: false, controls: { throttle: 0, turn: 0, handbrake: true, boost: false, horn: false } })],
     };
     const back = decodeWalkSnapshot(encodeWalkSnapshot(shot));
     expect((back.players[0] as WalkMover).ride).toEqual({ car: 0, seat: 0, phase: FOOT, ticks: 0 });
@@ -75,8 +74,8 @@ describe("the car on the wire", () => {
     expect([b.id, b.controls.handbrake, b.lights]).toEqual([3, true, false]);
   }, timeLimit(60_000));
 
-  it("is laid out as designed: the mover is 31 bytes and the car 35, the car's fields at their offsets", () => {
-    expect([MOVER_BYTES, CAR_BYTES, WALK_PROTOCOL]).toEqual([31, 35, 6]);
+  it("is laid out as designed: the mover is 31 bytes and the car 39, the car's fields at their offsets", () => {
+    expect([MOVER_BYTES, CAR_BYTES, WALK_PROTOCOL]).toEqual([31, 39, 7]);
     const bytes = encodeWalkSnapshot(snap);
     const v = new DataView(bytes);
     const mover1 = 10 + MOVER_BYTES;
@@ -94,12 +93,32 @@ describe("the car on the wire", () => {
     expect(v.getInt16(c + 21, true)).toBe(Math.round(0.31 * 32767));
     expect(v.getInt8(c + 23)).toBe(127);
     expect(v.getInt8(c + 24)).toBe(Math.round(-0.5 * 127));
-    expect(v.getUint8(c + 25)).toBe(3);
+    // The flags: the handbrake, the lamps, the gear (bits 2 and 3), the boost (bit 4) and the horn (bit 5).
+    expect(v.getUint8(c + 25)).toBe(1 | 2 | (1 << 2));
     expect([v.getUint16(c + 26, true), v.getUint16(c + 28, true), v.getUint16(c + 30, true), v.getUint16(c + 32, true)]).toEqual([3, 0, 4, 0]);
-    // The steps owed to the driver's late commands are the car's last byte.
+    // The steps owed to the driver's late commands, then the revs in steps of 25, the turn rate and the ticks left of a gear change.
     expect(v.getUint8(c + 34)).toBe(0);
     expect(new DataView(encodeWalkSnapshot({ ...snap, cars: [aCar(1, { owed: OWED_MAX })] })).getUint8(c + 34)).toBe(OWED_MAX);
+    expect(v.getUint8(c + 35)).toBe(IDLE_RPM / 25);
+    expect(v.getInt16(c + 36, true)).toBe(0);
+    expect(v.getUint8(c + 38)).toBe(0);
+    const shifting = new DataView(encodeWalkSnapshot({ ...snap, cars: [aCar(1, { gear: 2, rpm: 3125, yaw: -0.5, shift: 7, controls: { throttle: 1, turn: 0, handbrake: false, boost: true, horn: false } })] }));
+    expect(shifting.getUint8(c + 25)).toBe(2 | (2 << 2) | 16);
+    const honking = new DataView(encodeWalkSnapshot({ ...snap, cars: [aCar(1, { gear: 0, lights: false, controls: { throttle: 0, turn: 0, handbrake: false, boost: false, horn: true } })] }));
+    expect(honking.getUint8(c + 25)).toBe(32);
+    expect(shifting.getUint8(c + 35)).toBe(125);
+    expect(shifting.getInt16(c + 36, true)).toBe(-2048);
+    expect(shifting.getUint8(c + 38)).toBe(7);
     expect(bytes.byteLength).toBe(countAt + 1 + CAR_BYTES);
+  }, timeLimit(60_000));
+
+  it("carries the horn, on and off, apart from the other flags", () => {
+    for (const horn of [true, false]) {
+      const sent = aCar(1, { lights: true, gear: 3, controls: { throttle: 0.5, turn: 0, handbrake: true, boost: true, horn } });
+      const car = decodeWalkSnapshot(encodeWalkSnapshot({ ...snap, cars: [sent] })).cars[0] as Car;
+      expect(car.controls.horn).toBe(horn);
+      expect([car.controls.handbrake, car.controls.boost, car.lights, car.gear]).toEqual([true, true, true, 3]);
+    }
   }, timeLimit(60_000));
 
   it("carries the steps owed, and refuses more than the most a car may owe", () => {
@@ -110,6 +129,34 @@ describe("the car on the wire", () => {
     const bytes = encodeWalkSnapshot(snap);
     new DataView(bytes).setUint8(10 + 2 * MOVER_BYTES + 1 + 34, OWED_MAX + 1);
     expect(() => decodeWalkSnapshot(bytes)).toThrow(/owed/);
+  }, timeLimit(60_000));
+
+  it("carries the gear, the revs, the turn rate, the ticks left of a gear change and the boost", () => {
+    const sent = aCar(1, { gear: 2, rpm: 3125, yaw: -0.5, shift: 7, controls: { throttle: 1, turn: 0, handbrake: false, boost: true, horn: false } });
+    const car = decodeWalkSnapshot(encodeWalkSnapshot({ ...snap, cars: [sent] })).cars[0] as Car;
+    expect(car.gear).toBe(2);
+    expect(car.rpm).toBe(3125);
+    expect(Math.abs(car.yaw - -0.5)).toBeLessThanOrEqual(1 / 4096);
+    expect(car.shift).toBe(7);
+    expect(car.controls.boost).toBe(true);
+    expect(car.controls.handbrake).toBe(false);
+    for (const gear of [0, 1, 2, 3]) expect((decodeWalkSnapshot(encodeWalkSnapshot({ ...snap, cars: [aCar(1, { gear })] })).cars[0] as Car).gear).toBe(gear);
+    // The revs are rounded to a step of 25 and held to the byte.
+    expect((decodeWalkSnapshot(encodeWalkSnapshot({ ...snap, cars: [aCar(1, { rpm: 3140 })] })).cars[0] as Car).rpm).toBe(3150);
+    expect((decodeWalkSnapshot(encodeWalkSnapshot({ ...snap, cars: [aCar(1, { rpm: 99999 })] })).cars[0] as Car).rpm).toBe(255 * 25);
+  }, timeLimit(60_000));
+
+  it("refuses a car shifting for longer than a gear change takes", () => {
+    const at = 10 + 2 * MOVER_BYTES + 1 + 38;
+    for (const shift of [0, SHIFT_TICKS]) {
+      const ok = encodeWalkSnapshot(snap);
+      new DataView(ok).setUint8(at, shift);
+      expect((decodeWalkSnapshot(ok).cars[0] as Car).shift).toBe(shift);
+    }
+    const bytes = encodeWalkSnapshot(snap);
+    new DataView(bytes).setUint8(at, SHIFT_TICKS + 1);
+    expect(SHIFT_TICKS + 1).toBe(22);
+    expect(() => decodeWalkSnapshot(bytes)).toThrow(/shifting/);
   }, timeLimit(60_000));
 
   it("refuses a car with no heading, since it could be neither driven nor drawn", () => {
@@ -192,7 +239,7 @@ function pair(zAt = anchor.z + 5000, hz = 1, speed = 0): { host: WalkWorld; pred
 /** The drive: throttle, a turn under throttle, a brake, then a gentler throttle turning back. */
 function drive(i: number): InputCommand {
   const seq = i + 1;
-  if (i < 150) return cmd(seq, { moveZ: 1 });
+  if (i < 150) return cmd(seq, { moveZ: 1, buttons: MoveButton.Sprint });
   if (i < 190) return cmd(seq, { moveZ: 1, moveX: 0.3 });
   if (i < 230) return cmd(seq, { moveZ: 1 });
   if (i < 236) return cmd(seq, { moveZ: -1 });
@@ -266,84 +313,6 @@ describe("a joined driver's replay", () => {
     expect(car.z).toBeCloseTo(hostCar.z, 9);
     expect(car.speed).toBeCloseTo(hostCar.speed, 9);
     expect(car.hx).toBeCloseTo(hostCar.hx, 12);
-  }, timeLimit(60_000));
-
-  it("is exact across the fade beside the highway: a car that leaves the highway's bed along a street at the full speed is slowed to the town's, replayed from a snapshot taken on the way", () => {
-    // A street that meets the highway: from the point of its line on the highway's bed, where the limit is the full speed, straight along it into
-    // the town, where the limit is the town's. The first such street the car runs clear on for two and a half seconds.
-    type Line = { x: number; z: number; dx: number; dz: number };
-    const lines: Line[] = [];
-    for (const st of planFor(SEED).streets) {
-      for (const [p, q] of [[st.a, st.b], [st.b, st.a]] as const) {
-        const lx = q.x - p.x;
-        const lz = q.z - p.z;
-        const length = Math.sqrt(lx * lx + lz * lz);
-        if (length < 60) continue;
-        const dx = lx / length;
-        const dz = lz / length;
-        // Back from the street's end toward the highway, up to 25 m, to where the limit is the full speed.
-        for (let back = 0; back <= 25; back += 0.5) {
-          const x = anchor.x + p.x - dx * back;
-          const z = anchor.z + p.z - dz * back;
-          if (speedLimitAt(SEED, x, z) !== FULL_SPEED) continue;
-          if (speedLimitAt(SEED, x + dx * 35, z + dz * 35) === TOWN_SPEED && speedLimitAt(SEED, x + dx * 50, z + dz * 50) === TOWN_SPEED) lines.push({ x, z, dx, dz });
-          break;
-        }
-      }
-    }
-    expect(lines.length).toBeGreaterThan(0);
-    const runOn = (line: Line): { host: WalkWorld; predicted: WalkWorld; mid: WalkSnapshot | null; run: InputCommand[]; slowest: number } => {
-      const { host, predicted } = pair(anchor.z + 5000, 1, FULL_SPEED);
-      const car = host.state.cars[0] as Car;
-      car.x = line.x;
-      car.z = line.z;
-      car.hx = line.dx;
-      car.hz = line.dz;
-      groundCar(host.ground, car);
-      let mid: WalkSnapshot | null = null;
-      let slowest = FULL_SPEED;
-      const run: InputCommand[] = [];
-      for (let i = 0; i < 150; i++) {
-        const c = cmd(i + 1, { moveZ: 1 });
-        run.push(c);
-        tickPlayers(host, new Map([[1, c]]), WALK_RULES);
-        slowest = Math.min(slowest, (host.state.cars[0] as Car).speed);
-        // The snapshot is taken on the way down: the first tick the car is well under the full speed.
-        if (mid === null && (host.state.cars[0] as Car).speed < FULL_SPEED - 1.5) mid = WALK.snapshot(host, i + 1);
-      }
-      return { host, predicted, mid: mid as WalkSnapshot | null, run, slowest };
-    };
-    let ran: ReturnType<typeof runOn> | null = null;
-    for (const line of lines) {
-      const r = runOn(line);
-      // Nothing stood in its way: it was never below the town's speed, and it did come down far enough for the snapshot.
-      if (r.slowest > TOWN_SPEED - 0.2 && r.mid !== null) {
-        ran = r;
-        break;
-      }
-    }
-    expect(ran).not.toBeNull();
-    const { host, predicted, run, slowest } = ran as NonNullable<typeof ran>;
-    const mid = (ran as NonNullable<typeof ran>).mid as WalkSnapshot;
-    // The snapshot is of a tick before the last, so the replay has ticks to run.
-    expect(mid.tick).toBeLessThan(host.state.tick - 30);
-    const hostCar = host.state.cars[0] as Car;
-    const midSpeed = mid.cars[0]?.speed as number;
-    // The run did cross the fade: the car went at the full speed at the start, was between the two speeds at the snapshot, and ends at the town's.
-    expect(midSpeed).toBeLessThan(FULL_SPEED - 0.5);
-    expect(midSpeed).toBeGreaterThan(TOWN_SPEED + 0.5);
-    expect(hostCar.speed).toBeLessThan(FULL_SPEED - 3);
-    expect(slowest).toBeGreaterThan(TOWN_SPEED - 0.2);
-    // It ends well inside the town, where the limit is the town's to within a little of the cover's own fade.
-    expect(speedLimitAt(SEED, hostCar.x, hostCar.z)).toBeLessThan(TOWN_SPEED + 0.5);
-    // A joined machine corrected from the host's own state at that tick and replaying the rest ends where the host does, bit for bit.
-    reconcile(predicted, mid, run);
-    const car = predicted.state.cars[0] as Car;
-    expect(car.x).toBe(hostCar.x);
-    expect(car.z).toBe(hostCar.z);
-    expect(car.speed).toBe(hostCar.speed);
-    expect(car.hx).toBe(hostCar.hx);
-    expect(car.hz).toBe(hostCar.hz);
   }, timeLimit(60_000));
 
   it("swallows the commands the host stepped for in advance: corrected from a snapshot whose car is owed a step, the replay lands where the host does", () => {

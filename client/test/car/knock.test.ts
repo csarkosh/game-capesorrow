@@ -11,7 +11,7 @@ const grid = knockGrid([sign]);
 
 /** A car at (x, z) heading +z. */
 function car(z: number, speed: number, over: Partial<Car> = {}): Car {
-  return { id: 1, x: 0, y: 0, z, hx: 0, hz: 1, speed, slip: 0, steer: 0, controls: { throttle: 0, turn: 0, handbrake: false }, lights: false, owed: 0, seats: [0, 0, 0, 0], ...over };
+  return { id: 1, x: 0, y: 0, z, hx: 0, hz: 1, speed, slip: 0, steer: 0, yaw: 0, gear: 1, rpm: 650, shift: 0, controls: { throttle: 0, turn: 0, handbrake: false, boost: false, horn: false }, lights: false, owed: 0, seats: [0, 0, 0, 0], ...over };
 }
 
 /** Moves the car `dt` seconds along its heading and takes the tick's hits, as `driveCar` does: the place before, then the hits. */

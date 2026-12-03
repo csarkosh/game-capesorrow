@@ -25,6 +25,9 @@ export type KeyPress = { code?: string; repeat?: boolean; target?: unknown };
 
 export const BEHIND_KEY = "KeyC", CINE_KEY = "KeyV";
 
+/** Whether the cinematic view's key has it on, for the HUD to read: the driver's gauges are put away while it is, as a film has no dash. */
+export const VIEW_SEEN = { cine: false };
+
 /** Whether the event is aimed at something that takes text, where a letter is a letter. */
 function typing(target: unknown): boolean {
   const el = target as { isContentEditable?: boolean; tagName?: unknown } | null | undefined;
@@ -41,7 +44,10 @@ export function createViewKeys(target: KeyTarget | null, playing: () => boolean)
   const down = (e: KeyPress): void => {
     if (e.repeat === true || typing(e.target) || !playing()) return;
     if (e.code === BEHIND_KEY) behind = true;
-    else if (e.code === CINE_KEY) cine = !cine;
+    else if (e.code === CINE_KEY) {
+      cine = !cine;
+      VIEW_SEEN.cine = cine;
+    }
   };
   // A key let go is let go wherever it happens, so no view is left turned by a key that came up while a menu was open.
   const up = (e: KeyPress): void => {
@@ -58,6 +64,7 @@ export function createViewKeys(target: KeyTarget | null, playing: () => boolean)
     cine: () => cine,
     cineOff() {
       cine = false;
+      VIEW_SEEN.cine = false;
     },
     dispose() {
       target?.removeEventListener("keydown", down);
@@ -65,6 +72,7 @@ export function createViewKeys(target: KeyTarget | null, playing: () => boolean)
       target?.removeEventListener("blur", blur);
       behind = false;
       cine = false;
+      VIEW_SEEN.cine = false;
     },
   };
 }

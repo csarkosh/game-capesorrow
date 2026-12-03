@@ -52,7 +52,7 @@ export type RoomIn = {
   readonly remodel: Unit["remodel"];
   readonly past: readonly PastTenant[];
   readonly vacantSince: number | null;
-  readonly door: { readonly s: number; readonly width: number; /** Where the door's head is, metres over the floor, as the street side draws it (the front's, 2.2 m or on an old tall front 2.65). None given is 2.2. */ readonly head?: number };
+  readonly door: { readonly s: number; readonly width: number; /** Where the door's head is, metres over the floor, as the street side draws it (the front's, 2.2 m or on an old tall front 2.65). None given is 2.2. */ readonly head?: number; /** How deep the entry is set back from the wall's face (0 or none: it is flush), and whether its door is one that stays shut: what a person on the street sees of them through the window (`entryBack`). */ readonly recess?: number; readonly shut?: boolean };
   /**
    * A person stands in this room, so it is built whole: as `through` builds it (to its back wall, with no sheet and no haze) and with nothing left
    * out for being unseen from the street: every side of every box, the underside of what hangs, the back room's doorway closed, and a front
@@ -373,6 +373,40 @@ export function frontWall(c: Ctx, r: Pick<RoomIn, "door" | "openings">, bands: r
   withMat("steel", () => fbox(c, door.a1 - 0.17, d0 + 0.05, 0.95, 0.15, 0.02, 0.05, { x: 1, z: 0 }, [0.6, 0.5, 0.2], [0.65, 0.55, 0.25]));
 }
 
+/** How far short of the door the entry's side walls stop, metres: the edge of a door's leaf stands in their plane. */
+const LEAF_CLEAR = 0.03;
+
+/**
+ * The room's side of a recessed entry (a shop's door set back from the street): its two side walls, and the foot of a door that is
+ * shut. The street draws the entry's own inside (`reveal`, `buildingKit.ts`), whose faces are not there from behind, so without these a person
+ * who looks in through the window beside the door sees through the entry to the street.
+ */
+function entryBack(c: Ctx, r: RoomIn, bands: readonly Band[]): void {
+  const e = r.door;
+  const depth = e.recess ?? 0;
+  if (depth < 0.2) return;
+  const { out, xf, floorY } = c;
+  const a = Math.max(c.s0, e.s - e.width / 2);
+  const b = Math.min(c.s1, e.s + e.width / 2);
+  const face = (p: readonly [number, number], q: readonly [number, number], y0: number, y1: number, n: Vec3, f: Layered, mat: MatRef): void => {
+    if (y1 - y0 < 0.05) return;
+    const pts = ([[p, y0], [q, y0], [q, y1], [p, y1]] as const).map(([[s, d], y]) => ({ at: xp(xf, s, d, floorY + y), lit: shade(c, scaled(f.paint, 0.62), s, Math.max(FACE_D, d), y, 0) }));
+    const surface = layerSurface(f, (pts[0] as { at: Vec3 }).at, xd(xf, q[0] - p[0], q[1] - p[1]), [0, 1, 0]);
+    withMat(mat, () => out.poly(pts.map((k) => k.at), n, pts.map((k) => k.lit), surface, { glow: 1 }));
+  };
+  // It is a box as tall as its door's head: what hangs from the ceiling (a duct) runs on over it.
+  const top = Math.min(e.head ?? 2.2, c.ceiling);
+  // (An entry at the end of its unit has no room on that side of it: the unit's own wall is there.)
+  for (const w of bands) {
+    if (w.kind !== "wain" && w.kind !== "wall") continue;
+    // The thin courses (a base board, a stripe) are the wall's here: a band runs down to the one under it.
+    const y0 = Math.max(0, ...bands.filter((o) => o.y1 <= w.y0 + 1e-6 && (o.kind === "wain" || o.kind === "wall")).map((o) => o.y1));
+    if (a > c.s0 + 0.1) face([a, 0.02], [a, depth - LEAF_CLEAR], y0, Math.min(w.y1, top), xd(xf, -1, 0), w.f, "plaster");
+    if (b < c.s1 - 0.1) face([b, 0.02], [b, depth - LEAF_CLEAR], y0, Math.min(w.y1, top), xd(xf, 1, 0), w.f, "plaster");
+  }
+  if (e.shut === true) face([a, depth], [b, depth], 0, 0.8, xd(xf, 0, 1), lay(null, [0.35, 0.22, 0.14]), "boards");
+}
+
 /** What the shell hands back for what stands in it: where the doorway to the back room is. */
 export type ShellOut = { readonly doorS: number; readonly doorW: number; readonly open: boolean };
 
@@ -495,6 +529,7 @@ export function roomShell(c: Ctx, r: RoomIn, fin: Finish, anchors: { s: number[]
   }
 
   if (c.whole === true) frontWall(c, r, bands);
+  else entryBack(c, r, bands);
 
   // ---- the doorway at the back (the low tier's back wall is whole)
   if (!full || sheet) return { doorS: ds, doorW, open: false };

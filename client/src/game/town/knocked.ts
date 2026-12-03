@@ -46,12 +46,22 @@ export const KNOCK_SHAPE: { readonly [K in KnockKind]: { readonly reach: number;
   "bench": { reach: 0, edge: 0, rest: Math.PI / 2 },
   "pallets": { reach: 0, edge: 0, rest: Math.PI / 2 },
   "mailbox cluster": { reach: 0, edge: 0, rest: Math.PI / 2 },
+  // A panel of fence is turned as its own box and falls across its line.
+  "fence": { reach: 0, edge: 0, rest: Math.PI / 2 },
 };
+/** How long a kind lies before it stands back up, seconds: a fence panel lies longer than the rest. */
+export const LIE_SECONDS: { readonly [K in KnockKind]?: number } = { "fence": 45 };
+export function lieSeconds(kind: KnockKind): number {
+  return LIE_SECONDS[kind] ?? DOWN_SECONDS;
+}
 /** How much wider than its box a long kind is turned, each way, metres: a bench's arm, a board that overhangs. */
 export const BOX_MARGIN = 0.15;
+/** How much wider than its panel a fence is turned across, each way, metres: a leaning picket, the top rail and the mesh stand off the posts' plane. */
+export const FENCE_MARGIN = 0.3;
 
 /** The box of a knockable's vertices that the vertex stage turns: a unit vector along it and its half extents along and across. */
 export function turnedBox(k: Knockable): { ux: number; uz: number; hu: number; hv: number } {
+  if (k.kind === "fence") return { ux: k.ux, uz: k.uz, hu: k.hu + BOX_MARGIN, hv: k.hv + FENCE_MARGIN };
   if (k.box) return { ux: k.ux, uz: k.uz, hu: k.hu + BOX_MARGIN, hv: k.hv + BOX_MARGIN };
   const reach = KNOCK_SHAPE[k.kind].reach;
   return { ux: 1, uz: 0, hu: reach, hv: reach };
@@ -108,7 +118,7 @@ export function stepKnocked(set: KnockedSet, grid: Knockables, cars: readonly Kn
     if (d.rising > 0) {
       d.rising += step;
       if (d.rising >= RISE_SECONDS) set.list.splice(i, 1);
-    } else if (d.age >= FALL_SECONDS + DOWN_SECONDS) {
+    } else if (d.age >= FALL_SECONDS + lieSeconds(d.kind)) {
       // Its time is up: it stands, unless a car is on it.
       const k = grid.list[d.id];
       let under = false;
@@ -142,6 +152,12 @@ export function stepKnocked(set: KnockedSet, grid: Knockables, cars: readonly Kn
       const aside = Math.max(-1, Math.min(1, across / (CAR_WIDTH / 2))) * FALL_ASIDE;
       let dx = vx + vz * aside;
       let dz = vz - vx * aside;
+      if (k.kind === "fence") {
+        // A panel falls across its own line, to the side the car goes toward: its normal, signed by the car's velocity.
+        const side = -k.uz * vx + k.ux * vz < 0 ? -1 : 1;
+        dx = -k.uz * side;
+        dz = k.ux * side;
+      }
       const dl = Math.hypot(dx, dz) || 1;
       dx /= dl;
       dz /= dl;

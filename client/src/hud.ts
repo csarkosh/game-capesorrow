@@ -7,8 +7,13 @@
  */
 import { lineIcon } from "@csarkosh/engine/game/icons";
 import type { PageHud } from "@csarkosh/engine/game/sessionGame";
-import { MAP_BUTTON_LABEL, PAUSE_LABEL } from "./game/words.js";
+import { HORN_LABEL, MAP_BUTTON_LABEL, PAUSE_LABEL } from "./game/words.js";
+import { HORN_HELD } from "./game/car/hornKey.js";
 import { WATCH_SEEN, toggleWatch } from "./game/hand/watchSeen.js";
+import { BUTTON_EDGE, BUTTON_GAP, DRIVE_BUTTONS_CSS, HAND_SIZE, PEDAL_SIZE, createDriveButtons } from "./game/car/driveButtons.js";
+import { MARGIN, dashBox, gaugeLayout, type GaugeFeed } from "./game/car/gauges.js";
+import { createGauges } from "./game/car/gaugesDraw.js";
+import { speedUnit } from "./game/units.js";
 import type { MapFrame } from "./game/map/mapFeed.js";
 import { createMinimap } from "./game/map/minimap.js";
 
@@ -20,6 +25,10 @@ const STYLE = `
 .walk-hud .flash { bottom: 12%; }
 /* On a narrow screen the map in the corner (148 px) stands where this line's text would run: the line goes over it. */
 @media (max-width: 519px) { .walk-hud .flash { bottom: 176px; } }
+/* While the local player drives, the gauges stand at the foot of the view (their top is --gauge-top from it): this line and the heard caption go over them. */
+.walk-hud.driving .flash { bottom: max(12%, var(--gauge-top, 0px)); }
+.walk-hud.driving .heard { bottom: max(13%, var(--gauge-top, 0px)); }
+@media (max-width: 519px) { .walk-hud.driving .flash { bottom: max(176px, var(--gauge-top, 0px)); } }
 .walk-hud .prompt { top: 56%; }
 .walk-hud .prompt.pressable { pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; padding: 10px 0; }
 .walk-hud .say { position: absolute; transform: translate(-50%, -100%); max-width: 22em; padding: 3px 8px; border-radius: 6px; background: #0b0d10b8; color: #f0efe9; font: 13px/1.3 ui-sans-serif, system-ui, sans-serif; text-align: center; white-space: normal; text-shadow: 0 1px 1px #000; will-change: transform, opacity; }
@@ -36,7 +45,7 @@ const STYLE = `
 .walk-hud .lamp.shown { display: flex; }
 .walk-hud .lamp.lit { opacity: 1; box-shadow: 0 0 0 1px #ffd24d; }
 .walk-hud .lamp svg { width: 22px; height: 22px; display: block; }
-.walk-hud .lamp .key, .walk-hud .pause .key, .walk-hud .mapbtn .key {
+.walk-hud .lamp .key, .walk-hud .pause .key, .walk-hud .mapbtn .key, .walk-hud .horn .key {
   display: inline-block; min-width: 1.4em; padding: 3px 5px; text-align: center;
   border: 1px solid rgba(255, 255, 255, 0.45); border-bottom-width: 2px; border-radius: 4px;
   font-family: ui-monospace, monospace; font-size: 12px; letter-spacing: 0.04em;
@@ -64,6 +73,31 @@ const STYLE = `
 .walk-hud .mapbtn.tap:hover { opacity: 0.35; }
 .walk-hud .mapbtn.tap.lit, .walk-hud .mapbtn.tap.lit:hover { opacity: 1; }
 .walk-hud .mapbtn.tap:active { opacity: 1; transform: scale(0.92); background: rgba(255, 255, 255, 0.18); }
+/* The horn, while the local player drives: for a keyboard a pill like the lamp's hint, standing over it (the lamp's is at 60 px and about 36 px tall: a 10 px gap), with the horn's icon and its key; it is a hint and a button, and holding it sounds the horn as the key does. Lit while the horn sounds. */
+.walk-hud .horn {
+  position: absolute; left: calc(14px + env(safe-area-inset-left, 0px)); bottom: calc(106px + env(safe-area-inset-bottom, 0px));
+  display: none; align-items: center; gap: 8px; padding: 6px 10px 6px 8px; pointer-events: auto; cursor: pointer;
+  color: #fff; background: rgba(16, 16, 20, 0.72); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 22px;
+  font: 500 13px/1 system-ui, sans-serif; opacity: 0.35; transition: opacity 300ms ease-out, box-shadow 300ms ease-out;
+  touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+}
+.walk-hud .horn.shown { display: flex; }
+.walk-hud .horn.lit, .walk-hud .horn.held { opacity: 1; box-shadow: 0 0 0 1px #ffd24d; }
+.walk-hud .horn:hover, .walk-hud .horn:focus-visible { opacity: 1; }
+.walk-hud .horn:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.7); outline-offset: 3px; }
+.walk-hud .horn svg { width: 22px; height: 22px; display: block; }
+/* On a touch screen it is the touch layer's own button (the engine's touchControls.ts: 44 px round, no key) over its lamp button (at 154 px) at the same 10 px gap, and the map button stands over it. */
+.walk-hud .horn.tap {
+  bottom: calc(208px + env(safe-area-inset-bottom, 0px)); z-index: 16;
+  justify-content: center; width: 44px; height: 44px; box-sizing: border-box; padding: 0; border-radius: 50%;
+  backdrop-filter: blur(4px);
+  transition: opacity 120ms ease-out, transform 80ms ease-out, background 80ms ease-out, box-shadow 300ms ease-out;
+}
+.walk-hud .horn.tap .key { display: none; }
+.walk-hud .horn.tap:hover { opacity: 0.35; }
+.walk-hud .horn.tap.lit, .walk-hud .horn.tap.held, .walk-hud .horn.tap.lit:hover, .walk-hud .horn.tap.held:hover { opacity: 1; box-shadow: none; }
+.walk-hud .horn.tap.held { transform: scale(0.92); background: rgba(255, 255, 255, 0.18); }
+.walk-hud.horned .mapbtn.tap { bottom: calc(262px + env(safe-area-inset-bottom, 0px)); }
 /* The Pause button, for a keyboard: the bars and the key that pauses, at the top left corner where the touch layer's own Pause sits; the page's mute sits over it. As faint as the lamp's hint, up under the pointer and on focus, and pressed it pauses as the key does. Hidden by default. */
 .walk-hud .pause {
   /* Under the mute button, 44px tall at 14px from the corner. */
@@ -101,6 +135,16 @@ export type WalkHud = PageHud & {
   setSpeech(lines: readonly { readonly x: number; readonly y: number; readonly text: string; readonly alpha: number; readonly depth: number; readonly mean: boolean }[]): void;
   /** The closed caption of a sound with no speaker to hang it on (a room's murmur through its wall), at the foot of the view; null for none. */
   setHeard(line: string | null): void;
+  /**
+   * The driver's gauges (`game/car/gauges.ts`): the driven car's revs, gear and speed each frame, or null while the local player is not
+   * driving. `away` puts them away while driving (the cinematic view), and `touch` shows a touch driver's pedal and handbrake buttons.
+   */
+  setDrive(feed: GaugeFeed | null, away: boolean, touch: boolean): void;
+  /**
+   * The horn's control (`hornKey.ts` holds what it asks): shown while the local player drives, as a pill with the key for a keyboard and as a round button
+   * on a touch screen (`touch`); lit while `sounding`. Pressing it holds `HORN_HELD.button`.
+   */
+  setHorn(shown: boolean, touch: boolean, sounding: boolean): void;
 };
 
 /** What the lamp's hint draws: the hand torch, or the car's headlights. */
@@ -132,6 +176,11 @@ export function headlightIcon(): SVGSVGElement {
   return lineIconOf(["M3.5 7.5h5.5a4.5 4.5 0 0 1 0 9H3.5z", "M15.5 8.5l5-2", "M16 12h5", "M15.5 15.5l5 2"]);
 }
 
+/** A car's horn as a line icon, in the same strokes: the flared bell, and two lines of sound leaving it. */
+export function hornIcon(): SVGSVGElement {
+  return lineIconOf(["M3.5 9.5h4l7-4v13l-7-4h-4z", "M17.5 9a4 4 0 0 1 0 6", "M20 6.5a8 8 0 0 1 0 11"]);
+}
+
 /** A folded map as a line icon, in the same strokes: three panels, and the two folds. */
 export function mapIcon(): SVGSVGElement {
   return lineIconOf(["M3.5 6.5l5.5-2 6 2 5.5-2v13l-5.5 2-6-2-5.5 2z", "M9 4.5v13", "M15 6.5v13"]);
@@ -141,6 +190,33 @@ export function mapIcon(): SVGSVGElement {
 export function createStatusLine(container: HTMLElement): { setStatus(line: string | null): void; dispose(): void } {
   const hud = createWalkHud(container, null);
   return { setStatus: hud.setStatus, dispose: hud.dispose };
+}
+
+/** The horn's control: a button that holds `HORN_HELD.button` while a pointer is on it, and keeps the press from the look drag under it. */
+function makeHorn(): HTMLButtonElement {
+  const horn = document.createElement("button");
+  horn.type = "button";
+  horn.className = "horn";
+  horn.setAttribute("aria-label", HORN_LABEL);
+  horn.setAttribute("aria-keyshortcuts", "H");
+  const key = document.createElement("span");
+  key.className = "key";
+  key.textContent = "H";
+  horn.append(hornIcon(), key);
+  const set = (held: boolean): void => {
+    HORN_HELD.button = held;
+    horn.classList.toggle("held", held);
+  };
+  horn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    horn.setPointerCapture?.(e.pointerId);
+    set(true);
+  });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) horn.addEventListener(type, () => set(false));
+  // A long press is no menu.
+  horn.addEventListener("contextmenu", (e) => e.preventDefault());
+  return horn;
 }
 
 /** The lamp's hint and the Pause button, as Day Hike's HUD makes them: the button's click is the hook's. */
@@ -209,10 +285,18 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   heard.className = "heard";
   // The lamp's hint and the Pause button: the game's own HUD has them (a status line alone has none).
   const controls = hooks === null ? null : makeControls(hooks);
-  root.append(cover, speech, heard, status, flash, prompt, ...(controls === null ? [] : [controls.lamp, controls.mapBtn, controls.pause]));
+  const horn = controls === null ? null : makeHorn();
+  root.append(cover, speech, heard, status, flash, prompt, ...(controls === null || horn === null ? [] : [controls.lamp, horn, controls.mapBtn, controls.pause]));
+  style.textContent += DRIVE_BUTTONS_CSS;
   container.append(style, root);
   // The map in the corner: only the game's own HUD has one (a status line alone has none), and only where there is a page to put it on.
   const map = hooks === null || typeof window === "undefined" ? null : createMinimap(container, hooks);
+  // The driver's gauges and a touch driver's two buttons: the game's own HUD has them, where there is a page to draw them on.
+  const drive = hooks === null || typeof window === "undefined" ? null : {
+    gauges: createGauges(root, speedUnit(typeof navigator === "undefined" ? [] : (navigator.languages ?? [navigator.language]))),
+    buttons: createDriveButtons(root),
+    at: -1,
+  };
   let flashTimer: ReturnType<typeof setTimeout> | null = null;
   // The shell says whether a lamp's hint is wanted, with its key and whether the lamp is on; the game says which lamp it is. The hint shows when both do.
   let wanted: { key: string; on: boolean } | null = null;
@@ -291,6 +375,38 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       if (line !== null && heard.textContent !== line) heard.textContent = line;
       heard.style.opacity = line === null ? "0" : "1";
     },
+    setDrive(feed, away, touch) {
+      if (drive === null) return;
+      const now = performance.now() / 1000;
+      const dt = drive.at < 0 ? 0 : Math.min(now - drive.at, 0.1);
+      drive.at = now;
+      const viewW = root.clientWidth || window.innerWidth;
+      const viewH = root.clientHeight || window.innerHeight;
+      // In a car the dash unit is up while the watch is on (`game/map/minimap.ts`).
+      const dashShown = WATCH_SEEN.on;
+      drive.gauges.frame(feed, dt, viewW, viewH, dashShown, away);
+      const shown = feed !== null && !away;
+      root.classList.toggle("driving", shown);
+      const at = gaugeLayout(viewW, viewH, dashShown);
+      if (shown) root.style.setProperty("--gauge-top", `calc(${Math.round(at.bottom + at.h + 8)}px + env(safe-area-inset-bottom, 0px))`);
+      // The buttons stand at the right of the foot, over the dash unit when it is up, and over the gauges where the screen is too narrow for both.
+      const held = PEDAL_SIZE + BUTTON_GAP + HAND_SIZE + BUTTON_EDGE;
+      const clash = viewW - held < at.left + at.w + 8;
+      drive.buttons.show(touch && feed !== null, Math.max(dashShown ? dashBox(viewW).h + MARGIN : BUTTON_EDGE, clash ? at.bottom + at.h + MARGIN : 0));
+    },
+    setHorn(shown, touch, sounding) {
+      if (horn === null) return;
+      horn.classList.toggle("shown", shown);
+      horn.classList.toggle("tap", shown && touch);
+      horn.classList.toggle("lit", shown && sounding);
+      // The map button's touch form stands over the horn's while it shows.
+      root.classList.toggle("horned", shown && touch);
+      // Nothing stays held by a control that has gone.
+      if (!shown && (HORN_HELD.button || horn.classList.contains("held"))) {
+        HORN_HELD.button = false;
+        horn.classList.remove("held");
+      }
+    },
     setLamp(state) {
       wanted = state;
       paintLamp();
@@ -309,6 +425,7 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
     dispose() {
       if (flashTimer !== null) clearTimeout(flashTimer);
       map?.dispose();
+      HORN_HELD.button = false;
       root.remove();
       style.remove();
     },
