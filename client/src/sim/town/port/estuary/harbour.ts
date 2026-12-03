@@ -955,7 +955,7 @@ export function planEstuaryHarbour(input: HarbourInput, rng: Rng): HarbourOut {
   if (terminal !== null || tm.valid) {
     const g0 = tm.gate;
     if (g0 !== null && g0 !== undefined) {
-      for (const [ox, oz] of [[4, -4], [-4, -4], [6, -8], [0, -10]] as const) {
+      for (const [ox, oz] of [[-4, -4], [4, -4], [6, -8], [0, -10]] as const) {
         const c = { x: g0.x + ox, z: g0.z + oz * I };
         if (!yardSpot(c)) continue;
         lights.push({ kind: "yard light", x: c.x, z: c.z, height: 6, dx: 0, dz: -1, seed: seedOf() });

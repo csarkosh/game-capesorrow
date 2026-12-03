@@ -62,9 +62,9 @@ describe("the plan is deterministic", () => {
   it("pins three plans by digest (a change means raising TOWN_GEN)", () => {
     expect(TOWN_GEN).toBe(41);
     expect({ 20261121: digest(townFor(20261121).plan), 1: digest(townFor(1).plan), 7: digest(townFor(7).plan) }).toEqual({
-      20261121: "b063dbf8",
-      1: "76c09f20",
-      7: "01312fb3",
+      20261121: "d6530547",
+      1: "dc88a343",
+      7: "0bd92da6",
     });
   });
 

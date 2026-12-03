@@ -90,7 +90,7 @@ describe("the strip's and the port's wall lamps", () => {
     expect(doors).toBeGreaterThan(0);
   });
 
-  it("light a gas station's canopy and its forecourt (three lamps) by the station's hours, and a shut one's none", () => {
+  it("light a gas station's canopy and its forecourt (four lamps) by the station's hours, and a shut one's none", () => {
     let open = 0;
     for (const seed of WORLDS) {
       const g = groundOf(seed);
@@ -102,7 +102,7 @@ describe("the strip's and the port's wall lamps", () => {
           continue;
         }
         if (fx.length === 0) continue; // a lot without the depth for a canopy
-        expect(fx.length, `${seed}: gas station ${b.id}`).toBe(3);
+        expect(fx.length, `${seed}: gas station ${b.id}`).toBe(4);
         const lv = buildingLevels(g, b);
         for (const f of fx) {
           expect(f.kind).toBe("canopy");

@@ -50,7 +50,7 @@ const WHITE: Rgb = [0.88, 0.94, 1];
 /** A wall lamp's reach and strength: a porch light's is 5 m and 0.5; a work lamp is brighter and throws further. */
 export const WALL_LAMP = { range: 8, strength: 0.8 };
 export const WALK_LAMP = { range: 6.5, strength: 0.7 };
-export const CANOPY_LAMP = { range: 13, strength: 0.95 };
+export const CANOPY_LAMP = { range: 13, strength: 0.8 };
 
 const kindOf = (id: number): Rgb => (hash01(id, 880) < 0.3 ? WHITE : SODIUM);
 /** The codes of the Coast Guard's station's two lights that burn all night: the cupola's lamp (0) and the watch room's window (1). */
@@ -184,7 +184,7 @@ function make(g: TownGround, b: Building): readonly Fixture[] {
   return out;
 }
 
-/** A gas station's canopy: three lit panels on its underside over the forecourt, by the station's hours, each with its lamp (a pool on the pavement under it). */
+/** A gas station's canopy: four lit panels on its underside over the forecourt, by the station's hours, each with its lamp (a pool on the pavement under it). */
 function gasFixtures(g: TownGround, b: Building, lv: BuildingLevels, unit: Unit | undefined): readonly Fixture[] {
   if (unit === undefined) return [];
   const hours = unitHours(b, unit);
@@ -196,11 +196,11 @@ function gasFixtures(g: TownGround, b: Building, lv: BuildingLevels, unit: Unit 
   const s1 = W * 0.9 + 1;
   const out: Fixture[] = [];
   const code = signNightCode(hours);
-  for (const [k, f] of [0.2, 0.5, 0.8].entries()) {
+  for (const [k, f] of [0.125, 0.375, 0.625, 0.875].entries()) {
     const s = s0 + (s1 - s0) * f;
     out.push({
       building: b.id, kind: "canopy", wall: lv.frontAt, s, y: CANOPY.under - 0.03, out: depth * 0.5, code, lampCode: allNight(b.id, k), hours, colour: WHITE, ...CANOPY_LAMP,
-      panel: [Math.min(1.5, (s1 - s0) / 8), Math.min(depth * 0.5 - 0.3, 2.2)],
+      panel: [Math.min(1.5, (s1 - s0) / 10), Math.min(depth * 0.5 - 0.3, 2.2)],
     });
   }
   return out;
