@@ -36,7 +36,9 @@ import { SWAY_GROUND } from "./bodySway.js";
 import { DRIVE_HELD } from "./driveButtons.js";
 import type { GaugeFeed } from "./gauges.js";
 import { VIEW_SEEN } from "./viewKeys.js";
-import { listenOrderKeys, ORDER_PICK, orderItems, takeOrderBits, type OrderEntry, type OrderKeyTarget } from "../needs/orderList.js";
+import { drinksNow } from "../../sim/needs/needs.js";
+import { CUT_OFF_LINE } from "../words.js";
+import { listenOrderKeys, ORDER_PICK, orderItems, refusedPick, takeOrderBits, type OrderEntry, type OrderKeyTarget } from "../needs/orderList.js";
 import { HORN_HELD, createHornKey, type HornKeyTarget } from "./hornKey.js";
 import { SPORT, listenSportKey, setDriving, type SportKeyTarget } from "./sportMode.js";
 
@@ -61,7 +63,7 @@ function slowEnough(ride: Ride, cars: readonly Car[]): boolean {
  * What the line at the door says: the car's line first, to get in beside a door with a seat to take, or to get out when seated and nearly stopped;
  * else a building's (`doorLine`: go in at a street door, go out at a room's door); else nothing. `seed` is the world's, or null where there is none.
  */
-export function promptFor(self: Walker | undefined, cars: readonly Car[], seed: number | null, tick: number): string | null {
+export function promptFor(self: Walker | undefined, cars: readonly Car[], seed: number | null, tick: number, others: Iterable<Walker> = []): string | null {
   if (self === undefined) return null;
   const ride = self.ride;
   if (ride.phase === FOOT) {
@@ -72,7 +74,7 @@ export function promptFor(self: Walker | undefined, cars: readonly Car[], seed: 
         if (boardSeat(car, self.pos) >= 0) return mayBoard(self, tick) ? GET_IN : DONT_DRINK_AND_DRIVE;
       }
     }
-    return doorLine(self, seed);
+    return doorLine(self, seed, others);
   }
   return ride.phase === SEATED && slowEnough(ride, cars) ? GET_OUT : null;
 }
@@ -149,6 +151,9 @@ export const CAR_COMMANDS: readonly CommandSpec[] = [
 
 const FLASH_MS = 2500;
 
+/** How long the bartender's cut-off line stays, seconds. */
+const CUT_OFF_SECONDS = 4;
+
 /**
  * The session's own half with the car's added to `base` (the day's clock's): after each frame's sync, the page's prompt line is set from the
  * state that frame drew; the lamp button reads the car; `carhome` is the host's.
@@ -187,6 +192,8 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
   const undoSportKey = listenSportKey(typeof window === "undefined" ? null : (window as unknown as SportKeyTarget), () => typeof document !== "undefined" && document.pointerLockElement !== null);
   // The list a sitter orders from (`../needs/orderList.ts`): keys 1 to 4 pick; the HUD's buttons pick the same way. What is shown, for the keys to read.
   let orders: readonly OrderEntry[] = [];
+  // Until when (the clock's seconds) the bartender's cut-off line stands as a heard line.
+  let refusedUntil = -1;
   const undoOrderKeys = listenOrderKeys(typeof window === "undefined" ? null : (window as unknown as OrderKeyTarget), () => typeof document !== "undefined" && document.pointerLockElement !== null, () => orders.length);
   const forget = (): void => {
     touched.clear();
@@ -332,7 +339,13 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       // A touch driver's handbrake button (`driveButtons.ts`) is the keyboard's Space.
       if (DRIVE_HELD.handbrake) out.buttons |= MoveButton.Jump;
       // A pick from the order list (a key or a button) is one command's: the order bit with the item's index.
-      if (orders.length > 0) out.buttons |= takeOrderBits();
+      if (orders.length > 0) {
+        // Alcohol past the cut-off is not sent: the bartender says the line instead (the host would refuse it with no word).
+        if (me !== undefined && refusedPick(orders, ORDER_PICK.index, drinksNow(me.needs, (world as WalkWorld | undefined)?.state.tick ?? 0))) {
+          ORDER_PICK.index = -1;
+          refusedUntil = clock() + CUT_OFF_SECONDS;
+        } else out.buttons |= takeOrderBits();
+      }
       if (me !== undefined && me.ride.phase === SEATED && me.ride.seat === 0) {
         // In a car the sprint's bit is the mode's, Drive or Sport (`sportMode.ts`), and not Shift's or the stick's double tap's, held or not.
         out.buttons = SPORT.on ? out.buttons | MoveButton.Sprint : out.buttons & ~MoveButton.Sprint;
@@ -352,7 +365,7 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       const seed = world === undefined ? null : (world as WalkWorld).forest.seed;
       // The ground the cars' bodies are shaken by (`bodySway.ts`) is this world's.
       SWAY_GROUND.seed = seed;
-      set(lineFor(watch, now, promptFor(self, cars, seed, state.tick)));
+      set(lineFor(watch, now, promptFor(self, cars, seed, state.tick, state.players.values())));
       // The order list: while the local player sits in a room that serves and has no order waiting.
       const room = self !== undefined && seed !== null && self.ride.phase === FOOT && self.inside.phase === SITTING && self.order.item === -1 ? roomOf(seed, self.inside.place) : undefined;
       const next = room === undefined ? [] : orderItems(room);
@@ -368,6 +381,7 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       host.ambient.indoor(life.level, life.voices);
       host.hud.setHeard(stepLifeCaption(lifeCaption, life, lifeAt < 0 ? 0 : now - lifeAt));
       lifeAt = now;
+      if (now < refusedUntil) host.hud.setHeard(CUT_OFF_LINE);
       host.hud.setDark(darkFor(self));
       // The lamp's hint is the car's headlights while the local player drives (F switches them: `carPressed`); on foot it is the hand torch's (`../hand/handSwitch.ts`).
       host.hud.setLampKind(self === undefined ? null : self.ride.phase === FOOT ? "lamp" : self.ride.phase === SEATED && self.ride.seat === 0 ? "headlights" : null);

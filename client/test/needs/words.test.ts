@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import * as words from "../../src/game/words.js";
 import { displayLanguage, slur } from "../../src/game/needs/slur.js";
-import { listenOrderKeys, orderBits, orderItems, ORDER_KEYS, ORDER_PICK, takeOrderBits, type OrderKeyTarget } from "../../src/game/needs/orderList.js";
+import { listenOrderKeys, orderBits, orderItems, ORDER_KEYS, ORDER_PICK, refusedPick, takeOrderBits, type OrderKeyTarget } from "../../src/game/needs/orderList.js";
 import { promptFor } from "../../src/game/car/side.js";
 import { doorLine } from "../../src/game/doors.js";
 import { newRide } from "../../src/sim/car/rules.js";
@@ -54,6 +54,15 @@ describe("the prompts in a room", () => {
     expect(doorLine(onSpot(room("bar"), "seat", SITTING), SEED)).toBe(words.GET_UP);
     expect(doorLine(onSpot(room("lodging"), "seat", SITTING), SEED)).toBe(words.GET_UP);
     expect(doorLine(onSpot(room("lodging"), "bed", ASLEEP), SEED)).toBeNull();
+  });
+  it("does not offer a seat another player holds", () => {
+    const bar = room("bar");
+    const me = onSpot(bar, "seat");
+    const sp = spotsOf(bar).find((s) => s.kind === "seat")!;
+    const other = { ...walker({ x: 0, y: 0, z: 0 }, { place: bar.id, phase: SITTING, ticks: 0, spot: sp.id }), id: 2 };
+    expect(doorLine(me, SEED, [other])).not.toBe(words.SIT);
+    expect(doorLine(me, SEED, [{ ...other, inside: { ...other.inside, place: bar.id + 1 } }])).toBe(words.SIT);
+    expect(doorLine(me, SEED, [{ ...other, inside: { ...other.inside, phase: INSIDE, spot: 0 } }])).toBe(words.SIT);
   });
   it("has the lines the brief names", () => {
     expect(words.WAITING_FOR).toBe("Waiting for players: {n}");
@@ -149,5 +158,16 @@ describe("the pick of an entry", () => {
     expect(ORDER_PICK.index).toBe(3);
     undo();
     expect(k.count()).toBe(0);
+  });
+});
+
+describe("the cut-off", () => {
+  it("refuses alcohol at 6 drinks and over on the screen, and nothing else", () => {
+    const entries = [{ item: "beer" as ItemId, label: "Beer" }, { item: "water" as ItemId, label: "Water" }];
+    expect(refusedPick(entries, 0, 6)).toBe(true);
+    expect(refusedPick(entries, 0, 5)).toBe(false);
+    expect(refusedPick(entries, 1, 9)).toBe(false);
+    expect(refusedPick(entries, 3, 9)).toBe(false);
+    expect(refusedPick(entries, -1, 9)).toBe(false);
   });
 });

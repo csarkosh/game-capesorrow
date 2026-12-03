@@ -20,6 +20,7 @@ import { promptShown } from "../car/side.js";
 import type { GameSoundApi } from "../sound.js";
 import { WAITING_FOR } from "../words.js";
 import { blinking, newBlinks } from "./blinks.js";
+import { needsDark } from "./fades.js";
 import { newCues, stepCues } from "./cues.js";
 import { DRUNK_VIEW, blurOf, swayOf } from "./drunkLook.js";
 import { displayLanguage, slur } from "./slur.js";
@@ -146,6 +147,9 @@ export function createNeedsSide(
       // The caption stands over what the room's murmur set, until it is time for it to go.
       if (now < caption.until) host.hud.setHeard(caption.text);
 
+      // The bed and the shower fade the screen out, and in again as the player is up (the doors' own dark).
+      if (self.ride.phase === FOOT && needsDark(self.inside.phase, self.inside.ticks)) host.hud.setDark(true);
+
       // The drinks: the view's sway for the town's `shot` and the page's blur.
       swayOf(drinks, now, reduced(), DRUNK_VIEW);
       setBlur(blurOf(drinks));
@@ -161,7 +165,8 @@ export function createNeedsSide(
       }
 
       // While the local player sleeps and others do not, the prompt says how many are awake.
-      const others = asleep ? awakeCount(state.players.values()) : 0;
+      // The client's view drops the players of other rooms, so it carries the whole game's count; the host's own state has every player.
+      const others = asleep ? (state.awakeOthers ?? awakeCount(state.players.values())) : 0;
       if (others > 0) {
         host.hud.setPrompt(waitingLine(others));
         waiting = true;

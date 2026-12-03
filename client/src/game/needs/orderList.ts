@@ -5,7 +5,8 @@
  */
 import { ORDER_BIT } from "../../sim/car/tuning.js";
 import type { InsideRoom } from "../../sim/inside/rooms.js";
-import type { ItemId } from "../../sim/needs/needs.js";
+import { ALCOHOL, type ItemId } from "../../sim/needs/needs.js";
+import { CUT_OFF } from "../../sim/needs/rules.js";
 import { menuOf, servesOf } from "../../sim/needs/spots.js";
 import { MENU_WORDS } from "../words.js";
 
@@ -52,4 +53,10 @@ export function listenOrderKeys(target: OrderKeyTarget | null, playing: () => bo
   };
   target?.addEventListener("keydown", down);
   return () => target?.removeEventListener("keydown", down);
+}
+
+/** Whether picking entry `index` is alcohol the bar refuses at `drinks` drinks (the host refuses it too, silently; the screen says the bartender's line). */
+export function refusedPick(entries: readonly OrderEntry[], index: number, drinks: number): boolean {
+  const entry = entries[index];
+  return entry !== undefined && drinks >= CUT_OFF && ALCOHOL.includes(entry.item);
 }

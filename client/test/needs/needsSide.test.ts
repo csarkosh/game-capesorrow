@@ -114,6 +114,13 @@ describe("the needs' half of a session", () => {
     expect(log.prompt.at(-1)).toBeNull();
     expect(awakeCount([me, other, other2].map((p) => p))).toBe(0);
   });
+  it("counts the awake from the view's whole-game count, not only the players it holds", () => {
+    const { host, log, time } = setup();
+    const side = createNeedsSide(host, WALK_SIDE, { clock: () => time.now, reduced: () => false });
+    const me = walker(1, needsAt({}), ASLEEP);
+    side.afterSync(undefined as never, { ...stateOf(10, me), awakeOthers: 3 }, 1, me, null);
+    expect(log.prompt.at(-1)).toBe(waitingLine(3));
+  });
   it("makes the body's sounds while hungry or thirsty, rarely", () => {
     const { host, log, time } = setup();
     const side = createNeedsSide(host, WALK_SIDE, { clock: () => time.now, reduced: () => false });
