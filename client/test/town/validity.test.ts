@@ -133,11 +133,15 @@ function check(plan: TownPlan, seed: number | string, site: TownSite): string[] 
     }
     let best = Infinity;
     for (const s of roads) best = Math.min(best, polySegDist(block.polygon, s.a, s.b) - s.width / 2);
+    // The station's and the depot's blocks stand on the cove strip beside the main line, across the highway's corridor from every street: what reaches them is the block's private drive (`plan.rail.drives`, across the main line from the highway's
+    // edge to the yard), which is no street but a way in (its yard touches the block); a block whose land gave no line for a drive (`driveNotes`) is exempt, as it was before the drives.
+    for (const d of plan.rail.drives) {
+      if (d.block !== block.id) continue;
+      for (let i = 0; i < d.yard.length; i++) best = Math.min(best, polySegDist(block.polygon, d.yard[i]!, d.yard[(i + 1) % d.yard.length]!));
+    }
     // A block with no building on it may stand past the last street: it is the plat the town never built on (`port/trim.ts`).
-    // (The passenger depot's block stands on the cove strip beside the main line, across the highway's corridor from every street: its front is the platform, and a path reaches it.)
-    // (The Coast Guard's station stands on the north cove strip the same way, its yard of gravel running to the track's corridor: no street of the town's reaches it, and a drive across the main line is no crossing the plan makes.)
-    const depotBlock = plan.buildings.some((b) => (b.kind === "depot" || b.kind === "coast guard station") && b.lot >= 0 && plan.lots[b.lot]!.block === block.id);
-    if (best > 0.6 && !depotBlock && plan.buildings.some((b) => b.lot >= 0 && plan.lots[b.lot]!.block === block.id)) fail(`block ${block.id} (${block.district}) is ${best.toFixed(1)} m from any street`);
+    const noDrive = plan.buildings.some((b) => (b.kind === "depot" || b.kind === "coast guard station") && b.lot >= 0 && plan.lots[b.lot]!.block === block.id) && !plan.rail.drives.some((d) => d.block === block.id);
+    if (best > 0.6 && !noDrive && plan.buildings.some((b) => b.lot >= 0 && plan.lots[b.lot]!.block === block.id)) fail(`block ${block.id} (${block.district}) is ${best.toFixed(1)} m from any street or drive`);
   }
   // The street network is one connected graph.
   const parent = plan.streets.map((_, i) => i);

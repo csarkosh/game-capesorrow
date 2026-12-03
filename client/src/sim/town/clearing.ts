@@ -40,6 +40,7 @@ import { bearingU, bearingV } from "./bearings.js";
 import { COVER, COVER_FADE, COVER_HOLD, coverExtentOf, coverInto } from "./cover.js";
 import { FILL, QUAY_BANK, STEP, fillWindowInto, smootherstepInto, type FillArea } from "./fill.js";
 import { isPaved as isPavedDistrict, pavedGround } from "./pavedGround.js";
+import { drivePieces } from "./port/estuary/drives.js";
 import { orient } from "./geom.js";
 import { END_BULB_EXTRA, END_GRAVEL_LENGTH, END_LANDING_LENGTH, endStripLength } from "./endShapes.js";
 import { hasPavement } from "./junctions.js";
@@ -630,6 +631,11 @@ function indexOf(plan: TownPlan): Index {
   for (const g of pavedGround(plan)) if (g.kind === "apron") shapes.push({ poly: g.polygon, paved: true, margin: APRON_MARGIN });
   // The beach park's lawn is laid ground, mown: nothing of the engine's grass, scrub or trees stands in it (the drawing lays its own lawn, `parkGeometry.ts`).
   for (const park of plan.props.parks) shapes.push({ poly: orient([...park.lawn]), paved: true, margin: APRON_MARGIN });
+  // The drives to the station and the depot are laid gravel: their yards, aprons and strips (a rectangle for each stretch) are shut as the lawn is.
+  for (const dr of plan.rail.drives) {
+    shapes.push({ poly: orient([...dr.yard]), paved: true, margin: APRON_MARGIN }, { poly: orient([...dr.apron]), paved: true, margin: APRON_MARGIN });
+    for (const piece of drivePieces(dr)) shapes.push({ poly: orient(piece), paved: true, margin: APRON_MARGIN });
+  }
   for (const s of shapes) {
     const poly = s.poly;
     const edges: Edge[] = [];

@@ -137,6 +137,8 @@ export type MapData = {
   readonly channel: Channel | null;
   /** The grade crossings of the railroad (the main line's and the spur's) and the trestle's swing span, or null. */
   readonly crossings: readonly MapCrossing[];
+  /** The private drives to the station and the depot, as thin tracks (not in the street graph: routes end at the highway). */
+  readonly drives: readonly (readonly { readonly x: number; readonly z: number }[])[];
   readonly swing: MapSwing | null;
   /** The landmarks the zoomed large map names (the depot, the terminal, the mill). */
   readonly named: readonly MapNamed[];
@@ -487,6 +489,7 @@ function buildMapData(seed: number): MapData {
       if (wet) grid.seg("trestles", piece);
     }
   }
+  const drives = plan.rail.drives.map((d) => d.points.map((p) => ({ x: ax + p.x, z: az + p.z })));
   const crossings: MapCrossing[] = plan.rail.crossings.map((c) => ({ x: ax + c.x, z: az + c.z, dx: c.dx, dz: c.dz, w: c.roadway }));
   // The swing span on the trestle that crosses the estuary's channel.
   let swing: MapSwing | null = null;
@@ -596,6 +599,7 @@ function buildMapData(seed: number): MapData {
     quays: plan.quays.map((q) => ({ x0: ax + q.a.x, z0: az + q.a.z, x1: ax + q.b.x, z1: az + q.b.z })),
     channel,
     crossings,
+    drives,
     swing,
     named: landmarks.filter((l) => NAMED_ROLES.includes(l.role)).map((l) => ({ role: l.role, name: l.name, x: l.x, z: l.z })),
     places,

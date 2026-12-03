@@ -405,7 +405,8 @@ describe("junctions: the plan's records", () => {
     for (const seed of SEEDS) {
       const { plan } = townFor(seed);
       const rails = plan.junctions.filter((j) => j.kind === "rail");
-      expect(rails.length).toBe(plan.rail.crossings.length);
+      // (A private drive's crossing of the main line makes no junction: the public crossings are the ones counted.)
+      expect(rails.length).toBe(plan.rail.crossings.filter((c) => c.kind !== "private").length);
       for (const j of rails) {
         expect(j.control).toBe("crossbuck");
         expect(j.rail?.stopLine).toBe(RAIL_STOP_LINE);

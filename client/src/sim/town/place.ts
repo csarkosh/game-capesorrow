@@ -17,6 +17,7 @@ import { VERGE_TUNABLES, vergeMask, vergeWeight, vergeWeightAt } from "./verge.j
 import { RAIL_CLEARING_TUNABLES, railFeatureMask } from "./railClearing.js";
 import { RAIL_GROUND, RAIL_TUNABLES, railGroundInto } from "./railGround.js";
 import { SPUR_GROUND, SPUR_GROUND_TUNABLES, spurGroundInto } from "./spurGround.js";
+import { DRIVE_GROUND, DRIVE_GROUND_TUNABLES, driveGroundInto } from "./driveGround.js";
 import { ESTUARY_TUNABLES } from "./siteEstuary.js";
 import { SHORE_BISECT_STEPS, SHORE_SCAN_REACH, SHORE_SCAN_STEP, TOWN_ONE, TOWN_SEED_MIX } from "./siteFor.js";
 import { townClearingX, townClearingZ } from "./start.js";
@@ -68,6 +69,13 @@ export function shapeDFull(seed: number, x: number, z: number, u: number, uDz: n
     dz = RAIL_GROUND.dz;
     changed = true;
   }
+  // The drives to the station and the depot, graded over the line's bench and its bank (flush with the bench at the crossing, where both are the grade line).
+  if (driveGroundInto(seed, x, z, h, dx, dz)) {
+    h = DRIVE_GROUND.h;
+    dx = DRIVE_GROUND.dx;
+    dz = DRIVE_GROUND.dz;
+    changed = true;
+  }
   return changed ? { h, dx, dz } : base;
 }
 
@@ -78,6 +86,7 @@ export const PORTASHTON_PLACE: CoastOverlay = {
     ...CLEARING_TUNABLES,
     ...RAIL_TUNABLES,
     ...SPUR_GROUND_TUNABLES,
+    ...DRIVE_GROUND_TUNABLES,
     ...RAIL_CLEARING_TUNABLES,
     ...VERGE_TUNABLES,
     ...STREET_TUNABLES,

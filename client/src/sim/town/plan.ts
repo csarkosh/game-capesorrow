@@ -258,6 +258,9 @@ export function planTown(site: TownSite, kind: TownKind): TownPlan {
   const uses = recipe.uses({ history: fullHistory, townName, names, buildings, lots, blocks, streets, landmarks, harbour: harbourOut.harbour, downtown: layout.downtown, ...(site.estuary === undefined ? {} : { seaward: layout.quay.seaward }) }, stageRng(seed, "business"));
   const places = placesOf(downSet, lots, buildings, uses, landmarks, site.estuary === undefined ? undefined : layout.quay.seaward);
   const crossings = [...railCrossings(site, streets, roads), ...spurCrossings(spurs, streets, roads)].sort((p, q) => p.z - q.z || p.x - q.x);
+  // A private drive's crossing of the main line is no street's and makes no junction: it follows the streets' in the record.
+  const drives = layout.drives ?? [];
+  const privates: RailCrossing[] = drives.map((d) => ({ line: "main", kind: "private", x: d.crossing.x, z: d.crossing.z, way: d.id, road: false, dx: d.crossing.dx, dz: d.crossing.dz, roadway: d.width, width: d.width + 1, paved: false }));
   // What stands beside each street's roadway (sidewalks, curbs, repaving), then the junctions that follow it, then each lot's yard.
   const edges = planEdges({ streets, blocks, lots, buildings, history, rng: stageRng(seed, "edges"), uses });
   const junctions = findJunctions({ streets, roads, ends, rail: crossings, blocks, buildings, landmarks, edges, rng: stageRng(seed, "junctions") });
@@ -281,7 +284,7 @@ export function planTown(site: TownSite, kind: TownKind): TownPlan {
     downtown: layout.downtown,
     downtownEdge: layout.downtown.filter((id) => layout.meta[id]!.edge),
     places,
-    rail: { crossings, spurs, main: mainLineOf(site) },
+    rail: { crossings: [...crossings, ...privates].sort((p, q) => p.z - q.z || p.x - q.x), drives, driveNotes: layout.driveNotes ?? [], spurs, main: mainLineOf(site) },
     outskirts: edge.outskirts,
     woods: layout.woods,
     spawn,

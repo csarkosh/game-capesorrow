@@ -192,7 +192,8 @@ describe("the town's arrays, every batch of three worlds", () => {
     // (Generator 39: 284 meshes (72 flat), 2,682,990 vertices, 1,440,528 triangles before; the Coast Guard's station (2.6 k vertices) and the park (0.5 k) were added, the harbour lights' towers and mounds at the jetties' tips left to the streamed jetties, and the plan's layout moved: 4 meshes more, 2,917 vertices and 3,753 triangles fewer.)
     // (Main's contact shade round three, merged: the dark under porches, columns, flagpoles, lean-tos, lamps and the work lamps and yard items of the harbour, the room's side of recessed entries, the chain-link's and the posts' backs (`Fx.both`: triangles and no vertices) moved the estuary town's batches from 288 meshes (73 flat), 2,680,073 vertices and 1,436,775 triangles to 291 (73), 2,687,182 and 1,447,077: 3 meshes, 7,109 vertices and 10,302 triangles more; main's own town gained about 5,500 vertices.)
     // (The Coast Guard station's flagpole and signal mast take the dark at their feet as the municipal building's flagpole does: 13 vertices and 10 triangles more, 2,687,195 and 1,447,087.)
-    expect({ meshes: townFor(GAME_SEED).length, flat, vertices, triangles }).toEqual({ meshes: 291, flat: 73, vertices: 2687195, triangles: 1447087 });
+    // (Generator 40: the station's and the depot's drives, yards and aprons are flat grounds in cells of 2.5 m in the batches that were there already, and the station's old gravel apron is the plan's yard now: no mesh, 606 vertices and 294 triangles more, 2,687,801 and 1,447,381.)
+    expect({ meshes: townFor(GAME_SEED).length, flat, vertices, triangles }).toEqual({ meshes: 291, flat: 73, vertices: 2687801, triangles: 1447381 });
   });
 });
 

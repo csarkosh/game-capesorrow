@@ -68,5 +68,8 @@
  * 39: the river's mouth has its jetties as records (`port/estuary/jetties.ts`, the `jetty` stream): a rubble mound on each bank 118 m from the axis with a cap 3.2 m over the sea, 120 to 260 m long, rooted where the ground falls to the cap's height and
  * ending in water 3 m deep, a light of its own hue on the tip (red on the south, green on the north) in the place of the harbour light and the day beacon; a bank whose mouth cannot take one has none and says why (`harbour.jettyNotes`); no float, pile, deck or boat
  * within the mound's footprint. The Coast Guard's station stands on the north cove strip's site and the beach park on the south's, which the plan keeps for them.
+ *
+ * 40: the Coast Guard's station and the passenger depot each have a private gravel drive from the highway's edge, across the main line at a private grade crossing (`plan.rail.crossings`, `kind: "private"`), to a yard (`plan.rail.drives`, `port/estuary/drives.ts`; `driveNotes`
+ * says why a block has none: the land gives no line for one); its bed is graded into the ground (`driveGround.ts`, `TOWN_GROUND` 19).
  */
-export const TOWN_GEN = 39;
+export const TOWN_GEN = 40;

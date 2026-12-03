@@ -43,8 +43,8 @@ describe("the town's wildlife ground", () => {
     expect(Object.keys(PORTASHTON_PLACE.tunables).filter((k) => /wildlife|animal|rabbit|deer|elk/i.test(k))).toEqual([]);
     expect(Object.keys(PORTASHTON_PLACE.tunables).length).toBeGreaterThan(0);
     // The generator's version as `test/town/determinism.test.ts` pins it: the wildlife ground raised it by nothing, and this follows that pin
-    // when the plan itself changes (22: the street lights; 24: no street is shut at the highway; 26: the downtown built up; 27: the town beside a river's mouth; 28: the blocks on the river's banks; 34: a crossing of the road inland has the road's legs; 35: the downtown's night life; 36: the town's name; 39: the river mouth's jetties, the Coast Guard station and the beach park).
-    expect(TOWN_GEN).toBe(39);
+    // when the plan itself changes (22: the street lights; 24: no street is shut at the highway; 26: the downtown built up; 27: the town beside a river's mouth; 28: the blocks on the river's banks; 34: a crossing of the road inland has the road's legs; 35: the downtown's night life; 36: the town's name; 39: the river mouth's jetties, the Coast Guard station and the beach park; 40: the private drives to the station and the depot).
+    expect(TOWN_GEN).toBe(40);
   });
 
   for (const seed of SEEDS) {

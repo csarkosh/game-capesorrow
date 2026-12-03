@@ -17,6 +17,8 @@ import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { onSpan } from "../town/bridgeDeck.js";
 import { deckTopAt } from "../town/decks.js";
 import { pavedGround } from "../town/pavedGround.js";
+import { orient } from "../town/geom.js";
+import { drivePieces } from "../town/port/estuary/drives.js";
 import { planFor } from "../town/planFor.js";
 import { siteFor } from "../town/siteFor.js";
 import { gridOf, SOLID_CELL, type TownSolids } from "../town/solid.js";
@@ -68,7 +70,9 @@ const surfaceOf = (s: RoadSurface): number => (s === "paved" ? PAVED : s === "gr
 function makeGrid(worldSeed: number): SurfaceGrid {
   const { anchor } = siteFor(worldSeed);
   const plan = planFor(worldSeed);
-  const paved = pavedGround(plan);
+  // The drives' yards, aprons and strips are gravel (the apron on the highway's edge is paved, but a car's grip there is the drive's).
+  const driveGravel = plan.rail.drives.flatMap((d) => [d.yard, d.apron, ...drivePieces(d)].map((polygon) => ({ polygon: orient(polygon), district: "dock" as const })));
+  const paved = [...pavedGround(plan), ...driveGravel];
   const lows: number[] = [];
   const highs: number[] = [];
   const lowsZ: number[] = [];

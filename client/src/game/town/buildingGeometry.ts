@@ -671,8 +671,9 @@ function coastGuardTouch(g: TownGround, f: Frame, w: Wall, out: MeshBuilder, H: 
       }
     });
   }
-  // The yard before the front: a gravel apron the house's length and 8 m deep, and a drive of 4 m running on from it to where the main line's corridor begins; each quad lies 4 cm over the ground.
-  {
+  // The yard before the front: a gravel apron the house's length and 8 m deep, and a drive of 4 m running on from it to where the main line's corridor begins; each quad lies 4 cm over the ground. Where the plan has a drive for the station, its yard and
+  // drive are the plan's (`driveGeometry.ts`) and none is laid here.
+  if (!g.plan.rail.drives.some((d) => d.serves === "coast guard")) {
     const gravel = (s0: number, s1: number, d0: number, d1: number): void => {
       const P = (s: number, d: number): Vec3 => { const [x, z] = C(s, d); return [x, ground(s, d) + 0.04, z]; };
       withMat("gravel", () => out.poly([P(s0, d0), P(s1, d0), P(s1, d1), P(s0, d1)], [0, 1, 0], [0.34, 0.31, 0.26], undefined, { back: true }));

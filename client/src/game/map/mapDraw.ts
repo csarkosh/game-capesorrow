@@ -409,6 +409,19 @@ export class MapDrawer {
       ctx.fill(pivot, pal.swing);
       this.ops += 2;
     }
+    // The private drives to the station and the depot: thin tracks.
+    let tracks: PathLike | null = null;
+    for (const d of data.drives) {
+      const first = d[0];
+      if (first === undefined || !near(first.x, first.z)) continue;
+      tracks ??= ctx.newPath();
+      tracks.moveTo(first.x, first.z);
+      for (let i = 1; i < d.length; i++) tracks.lineTo((d[i] as { x: number }).x, (d[i] as { z: number }).z);
+    }
+    if (tracks !== null) {
+      ctx.stroke(tracks, pal.track, 1.1 * mpp + 0.5);
+      this.ops++;
+    }
     let marks: PathLike | null = null;
     for (const c of data.crossings) {
       if (!near(c.x, c.z)) continue;

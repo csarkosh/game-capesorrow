@@ -620,6 +620,8 @@ export type Spur = {
 export type RailCrossing = {
   /** Which line it crosses: the main line (`rail.ts`) or the town's own spur. Absent: the main line. */
   readonly line?: "main" | "spur";
+  /** A way of the town (absent, `street`: `way` indexes `plan.streets`, or `plan.roads` when `road`) or a private drive's crossing of the main line (`private`: `way` is the drive's id in `plan.rail.drives`; no street, no junction). */
+  readonly kind?: "street" | "private";
   readonly x: number;
   readonly z: number;
   readonly way: number;
@@ -632,8 +634,30 @@ export type RailCrossing = {
 };
 
 /** What the plan says of the railroad (the main line itself, `rail.ts`, is the world's): the streets that cross it and the town's own spur. */
+/**
+ * A private gravel drive from the highway's edge to a yard across the main line (`port/estuary/drives.ts`): the Coast Guard's station's and the passenger depot's. `points` is its centre line, each with the bed's height (the sea 0), `offs` how far each bed height
+ * stands over the plan's estimate of the ground there; `apron` the paved apron on the highway's edge, `yard` the gravel yard, `crossing` the point on the main line's centre where it crosses and its seaward direction.
+ */
+export type Drive = {
+  readonly id: number;
+  readonly serves: "coast guard" | "depot";
+  readonly block: number;
+  readonly points: readonly { readonly x: number; readonly z: number; readonly h: number }[];
+  readonly offs: readonly number[];
+  readonly width: number;
+  readonly apron: Poly;
+  readonly yard: Poly;
+  readonly crossing: { readonly x: number; readonly z: number; readonly dx: number; readonly dz: number };
+};
+/** Why a station or depot has no drive: the land gives no line for one. */
+export type DriveNote = { readonly serves: "coast guard" | "depot"; readonly why: string };
+
 export type TownRail = {
+  /** The streets' and roads' crossings of the line and the spur's, ordered by z, then any private drive's after them (`kind: "private"`). */
   readonly crossings: readonly RailCrossing[];
+  /** The private drives to the station and the depot, and why a block has none. */
+  readonly drives: readonly Drive[];
+  readonly driveNotes: readonly DriveNote[];
   readonly spurs: readonly Spur[];
   /** The main line's centre in the town's frame, from the south of the site to the north (the highway's line shifted `RAIL_OFFSET` seaward): what the props keep clear of. */
   readonly main: readonly Vec[];

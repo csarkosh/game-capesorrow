@@ -234,22 +234,23 @@ function digests(): Record<string, string> {
   return out;
 }
 
+// Taken again at generator 40 (made ground 19: the drives to the station and the depot are laid on the ground, `driveGround.ts`, and the plan's yards and strips are shut in the mask): the hooks:, town:, walked: and world: keys of all three worlds moved and the windows key stood.
 // Taken again at generator 39 (made ground 18 stands, `VERGE_GEN` 4): the hooks:, town:, walked: and world: keys of all three worlds moved and the windows key stood. The plan moved (the river mouth's jetties, the Coast Guard's block on the north cove strip, the beach park), so the blocks the streets are cut by and the mask read, the engine's world and the walked ground; and the feature mask has the park's lawn as laid ground (`clearing.ts`, version 4 of the verge), so no tree, scrub or tall grass stands in it.
 // Taken at generator 38, made ground 18: the spur's bench and banks are laid on the ground of the worlds that have a spur (1 and 20261121; world 6 has none, and its keys stand), and the plan the town's ground reads has the spur's windows. VERGE_GEN stands at 3 (the strip's and the mask's arithmetic are as they were).
 const PINNED: Record<string, string> = {
-  "hooks:1": "076715b35f84bfc1/360000",
-  "hooks:20261121": "16b54e29dae1b199/360000",
-  "hooks:6": "105c1bfe0698c9dc/360000",
-  "town:1": "142c6dcf077b8503/1876578",
-  "town:20261121": "596d77b37674d63f/1877358",
-  "town:6": "69dbe608f09ec515/1876628",
-  "walked:1": "ea9641400533a19f/180000",
-  "walked:20261121": "0f6eb35d213c9213/180000",
-  "walked:6": "3884878ecba2c493/180000",
+  "hooks:1": "659fe0630dc7c23f/360000",
+  "hooks:20261121": "ce17032e04bbe1db/360000",
+  "hooks:6": "f7a629da1026b0f1/360000",
+  "town:1": "626a9db85981fc5e/1876578",
+  "town:20261121": "ea3926d69feafe02/1877358",
+  "town:6": "f6c22771e52118b2/1876628",
+  "walked:1": "0cda7f83be5aa6f0/180000",
+  "walked:20261121": "c122d8dea7b29cf7/180000",
+  "walked:6": "d3bd330733fbe56b/180000",
   windows: "89b5a4c96dc02509/800000",
-  "world:1": "b3794182cab65f27/240000",
-  "world:20261121": "6124d842d325595f/240000",
-  "world:6": "7c87832535fb4ff8/240000",
+  "world:1": "a476b23d8d6b3aae/240000",
+  "world:20261121": "128a0fb37484f482/240000",
+  "world:6": "6ba3a38bc0b31082/240000",
 };
 
 describe("the town's ground", () => {

@@ -58,12 +58,13 @@ describe("the plan is deterministic", () => {
   // Taken again at 38 (98190de3, 2f7050dc and 7cedf5ce were 37's; the second pin below, 24cce3d3, 7ffcd371 and 1043f37c): the town's own track on the estuary (its route, bed and crossings, the highway's among them, the passenger depot's block and lot, the outlying lots kept off the track, and the history's railroad that says how far the spur reached).
   // Taken again at 39 (c5c838d0, 83120a5b and 7395ac7f were 38's; the second pin below, 2f656137, f483dccf and a0f5ceeb): the river's mouth has its jetties (records, lights of their hue on their tips in the place of the harbour light and the day beacon, the reasons a bank has none),
   // the Coast Guard's station stands in a block of its own on the north cove strip (a landmark, its mark the block's rectangle) and the beach park is a record of the props with its tables and benches.
+  // Taken again at 40 (3d308a89, 62f4d36f and 57557065 were 39's): the station and the depot have a private drive each, from the highway's edge across the main line (`plan.rail.drives`, their crossings in `plan.rail.crossings`, `driveNotes`).
   it("pins three plans by digest (a change means raising TOWN_GEN)", () => {
-    expect(TOWN_GEN).toBe(39);
+    expect(TOWN_GEN).toBe(40);
     expect({ 20261121: digest(townFor(20261121).plan), 1: digest(townFor(1).plan), 7: digest(townFor(7).plan) }).toEqual({
-      20261121: "3d308a89",
-      1: "62f4d36f",
-      7: "57557065",
+      20261121: "37cf8dd8",
+      1: "d9b07b8f",
+      7: "761f53c8",
     });
   });
 
@@ -84,6 +85,9 @@ describe("the plan is deterministic", () => {
       delete rest.props;
       // The four places (version 25) are found in `uses` once they are made.
       delete rest.places;
+      // The private drives to the station and the depot (version 40) and their crossings of the main line are added alone: with them out, the record of the railroad is what it was.
+      const rail = townFor(seed).plan.rail;
+      rest.rail = { crossings: rail.crossings.filter((c) => c.kind !== "private"), spurs: rail.spurs, main: rail.main };
       // The harbour's working lights (version 23) are drawn last by its stage: with them out, its other data is what it was.
       const harbour = townFor(seed).plan.harbour;
       rest.harbour = { ...harbour, lights: harbour.lights.filter((l) => l.kind === "harbour light" || l.kind === "day beacon" || l.kind === "pier light") };

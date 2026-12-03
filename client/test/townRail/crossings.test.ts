@@ -38,6 +38,12 @@ describe("the town's crossings of the main line", () => {
         expect(c.z).toBeCloseTo(a.z + mine.z, 9);
         expect(c.z).toBeGreaterThanOrEqual(last);
         last = c.z;
+        // (A private drive's crossing of the main line is no street's: its `way` is the drive's id, and it is tested in `drives.test.ts`.)
+        if (c.kind === "private") {
+          expect(c.line, `seed ${seed}`).toBe("main");
+          expect(plan.rail.drives.some((d) => d.id === c.way), `seed ${seed}: the drive of a private crossing`).toBe(true);
+          continue;
+        }
         if (!c.road) {
           const st = plan.streets.find((s) => s.id === c.way);
           expect(st, `street ${c.way}`).toBeDefined();

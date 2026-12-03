@@ -138,6 +138,8 @@ describe("the town grown over the land, over forty world seeds", () => {
       const spur = plan.rail.spurs[0];
       let perSpur = 0;
       for (const c of plan.rail.crossings) {
+        // (A private drive's crossing of the main line is no street's or road's, and not a public crossing: `drives.test.ts` holds it.)
+        if (c.kind === "private") continue;
         if (c.road) {
           const r = plan.roads[c.way]!;
           let near = Infinity;

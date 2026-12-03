@@ -38,6 +38,7 @@ import { QUAY_APRON } from "../../levels.js";
 import { planWorking, type DockUse } from "./docks.js";
 import { ZONES, estuaryZones, portRoadD, zoneBand, type Zone, type ZoneUse } from "./zones.js";
 import { routeSpur } from "./spurRoute.js";
+import { planDrives } from "./drives.js";
 
 
 const FT = 0.3048;
@@ -1168,6 +1169,13 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     }
   }
 
+  // ---- The drives to the station and the depot: a gravel drive of its own from the highway's edge across the main line to the yard (`drives.ts`), where the land gives a line for one.
+  const driven = planDrives(
+    site, land, streetsOut, blocksOut,
+    guardBlock === null ? null : { block: guardBlock, frame: (metaOut[guardBlock] as BlockMeta).frame, long: E.GUARD_LONG },
+    depotBlock === null ? null : { block: depotBlock, frame: (metaOut[depotBlock] as BlockMeta).frame },
+  );
+
   return {
     plats: [platOld, platCompany],
     seams: [],
@@ -1186,6 +1194,8 @@ export function layoutEstuaryPort(site: TownSite, history: History, names: TownN
     spurs,
     depotBlock,
     guardBlock,
+    drives: driven.drives,
+    driveNotes: driven.notes,
     spurNote: spurOut === null ? null : { mode: spurOut.mode, why: spurOut.why },
     woods,
     downtown,

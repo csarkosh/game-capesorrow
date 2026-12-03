@@ -180,6 +180,9 @@ export type Layout = {
   depotBlock?: number | null;
   /** On a river's estuary: the block of the Coast Guard's station (one lot on the north cove strip, its front toward the highway, its back to the sea); null where the strip has no room. */
   guardBlock?: number | null;
+  /** On a river's estuary: the private drives to the station and the depot, and why a block has none. */
+  drives?: readonly import("../types.js").Drive[];
+  driveNotes?: readonly import("../types.js").DriveNote[];
   spurNote?: { readonly mode: "full" | "terminal" | "none"; readonly why: string } | null;
   /** The grid's blocks near the town that the land or the budget left as woods. */
   woods: Woods[];
