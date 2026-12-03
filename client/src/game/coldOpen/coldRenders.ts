@@ -4,11 +4,12 @@
  * `serveRenders`), or, where there is none, on the page a slice a frame (`coldSound.ts`, `motifSound.ts`, `coldPageAudio.ts`).
  *
  * A job's samples are a list of stereo renders, in the order its sounds use them: one for most; for the steps, the left foot's
- * `STEP_VARIANTS` then the right's; for the visits' hit, each visit's in turn; for the snaps, each of `SNAP_VARIANTS`.
+ * `STEP_VARIANTS` then the right's; for the snaps, each of `SNAP_VARIANTS`; for a visit's swell, none where its hit has none.
  */
 import { CATCH_SWELL_MS } from "./coldCatch.js";
 import type { ColdRender } from "./coldQueue.js";
 import { DIRECTOR } from "./director.js";
+import { VISITS } from "./visits.js";
 import { PAGE_CLOCK, type SliceClock } from "./renderSlices.js";
 import { motifScore } from "./motif.js";
 import { motifWork } from "./motifVoice.js";
@@ -21,8 +22,8 @@ import { CREAK_VARIANTS, creakNearness, creakWork } from "./sound/creak.js";
 import type { Stereo, Work } from "./sound/dsp.js";
 import { echoIRWork } from "./sound/echo.js";
 import { gutterWork } from "./sound/gutter.js";
-import { hitDWork } from "./sound/hitD.js";
-import { hitEWork } from "./sound/hitE.js";
+import { hitFLead, hitFSwellWork, hitFWork } from "./sound/hitF.js";
+import { hitGWork } from "./sound/hitG.js";
 import { roarWork } from "./sound/roar.js";
 import { shriekWork } from "./sound/shriek.js";
 import { SNAP_VARIANTS, snapWork } from "./sound/snap.js";
@@ -45,26 +46,41 @@ export const CREAK_RUNGS: readonly { readonly variant: number; readonly at: numb
 const FEET: readonly Foot[] = ["left", "right"];
 
 /**
- * The visits' hits, two of the title card's screeching strings' family (`sound/screech.ts`), neither its own sound: D a high, glassy
- * screech that climbs (`sound/hitD.ts`), E a lower, grinding screech that falls (`sound/hitE.ts`); each a variant of its own for each
- * visit (1 to `VISITS_HIT`).
+ * The visits' hits, from the finale's own instruments made small (`sound/beat.ts`), neither the finale's own sound; each a variant of its
+ * own for each visit (1 to `VISITS_HIT`): F the finale's shape in little (`sound/hitF.ts`: a swell through the view's turn, a short
+ * silence, then the beat: the crack, a high layer and a falling shriek), G no warning (`sound/hitG.ts`: the crack, a burst of the roar and
+ * the shriek at once). `VISIT_HITS` are their beats; `VISIT_SWELLS` the swells before them (none for G). Each visit's beat and swell is a
+ * job of its own (`visitHit1`, `visitSwell1` ...), so the queue renders each before its visit.
  */
-export const VISIT_HITS: Readonly<Record<"D" | "E", (visit: number, rate: number) => Work<Stereo>>> = { D: hitDWork, E: hitEWork };
-/** The hit every visit plays: the one rendered (`visitHit`, a variant a visit). */
-export const VISIT_HIT: keyof typeof VISIT_HITS = "D";
+export const VISIT_HITS: Readonly<Record<"F" | "G", (visit: number, rate: number) => Work<Stereo>>> = { F: hitFWork, G: hitGWork };
+export const VISIT_SWELLS: Readonly<Record<"F" | "G", ((visit: number, rate: number) => Work<Stereo>) | null>> = {
+  F: (visit, rate) => hitFSwellWork(visit, turnOf(visit), rate),
+  G: null,
+};
+/** The hit every visit plays: the one rendered (`visitSwellN` and `visitHitN`, a variant a visit). */
+export const VISIT_HIT: keyof typeof VISIT_HITS = "F";
 /** How many visits, each its own variant of the hit. */
 export const VISITS_HIT = 7;
+
+/** The view's turn to visit `visit` (s, from the visits' timetable). */
+function turnOf(visit: number): number {
+  return (VISITS[Math.min(VISITS.length, Math.max(1, Math.round(visit))) - 1] as { turn: number }).turn;
+}
+
+/**
+ * The seconds from visit `visit`'s swell's start to its beat: the swell is to start this long before the view reaches the head, so the
+ * beat (the crack) lands as it does. The turn's length for F; none for G, which has no swell.
+ */
+export function visitHitLead(visit: number): number {
+  return VISIT_HIT === "F" ? hitFLead(visit, turnOf(visit)) : 0;
+}
 
 /** A render's samples at a rate, as work. */
 export function* renderWork(r: ColdRender, rate: number): Work<Stereo[]> {
   if (r.kind === "motif") return [yield* motifWork(motifScore(r.variant), rate)];
   if (r.kind === "card") return [yield* stringsWork(rate)];
   switch (r.job) {
-    case "visitHit": {
-      const out: Stereo[] = [];
-      for (let v = 1; v <= VISITS_HIT; v++) out.push(yield* VISIT_HITS[VISIT_HIT](v, rate));
-      return out;
-    }
+
     case "snap": {
       const out: Stereo[] = [];
       for (let v = 0; v < SNAP_VARIANTS; v++) out.push(yield* snapWork(v, rate));
@@ -106,6 +122,12 @@ export function* renderWork(r: ColdRender, rate: number): Work<Stereo[]> {
     case "blast":
       return [yield* blastWork(rate)];
     default: {
+      // A visit's hit, or the swell before it (none where the hit has none): the visit's own.
+      if (r.job.startsWith("visitHit")) return [yield* VISIT_HITS[VISIT_HIT](Number(r.job.slice(8)), rate)];
+      if (r.job.startsWith("visitSwell")) {
+        const swell = VISIT_SWELLS[VISIT_HIT];
+        return swell === null ? [] : [yield* swell(Number(r.job.slice(10)), rate)];
+      }
       const rung = CREAK_RUNGS[Number(r.job.slice(5))] as { variant: number; at: number };
       return [yield* creakWork({ variant: rung.variant, nearness: creakNearness(rung.at) }, rate)];
     }

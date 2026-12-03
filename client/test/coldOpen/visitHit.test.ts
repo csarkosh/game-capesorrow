@@ -1,32 +1,37 @@
 /**
- * The hit on each of the creature's seven visits and the snaps of its joints: two hits from the title card's screeching strings' family
- * (`VISIT_HIT` chooses one), D a high glassy screech that climbs and E a lower grinding screech that falls, each visit its own variant and
- * none the title's own sound; each struck at once and out of the way of her line after it, played louder at each visit; the snaps under
- * the visit's hit; nothing played before its samples are whole; and the line still under way cut by the hit.
+ * The hit on each of the creature's seven visits and the snaps of its joints: two hits from the finale's own instruments, smaller and each
+ * visit its own (`VISIT_HIT` chooses one): F the finale's shape in little (a bright swell through the view's turn, cut to a short silence,
+ * then the beat: the crack, a high layer and a falling shriek), and G no warning (the crack, a burst of the roar and the shriek at once);
+ * neither the finale's own sound. Each beat struck at once and out of the way of her reaction after the shriek's first 0.3 s, played
+ * louder at each visit; the swell under the beat; the snaps under the visit's hit; nothing played before its samples are whole; and the
+ * line still under way cut by the hit.
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { COLD_MIX, snapDb, visitHitDb } from "../../src/game/coldOpen/coldMix.js";
-import { VISIT_HIT, VISIT_HITS, VISITS_HIT } from "../../src/game/coldOpen/coldRenders.js";
-import { coldSound } from "../../src/game/coldOpen/coldSound.js";
+import { VISIT_HIT, VISIT_HITS, VISIT_SWELLS, VISITS_HIT, visitHitLead } from "../../src/game/coldOpen/coldRenders.js";
+import { coldSound, type ColdJob } from "../../src/game/coldOpen/coldSound.js";
+import { VISITS as TIMETABLE } from "../../src/game/coldOpen/visits.js";
 import { useSliceClock } from "../../src/game/coldOpen/renderSlices.js";
 import { whole, type Stereo } from "../../src/game/coldOpen/sound/dsp.js";
-import { hitDScreech, renderHitD } from "../../src/game/coldOpen/sound/hitD.js";
-import { screechWork } from "../../src/game/coldOpen/sound/screech.js";
-import { hitEScreech, renderHitE } from "../../src/game/coldOpen/sound/hitE.js";
-import { HIGH_HZ, LOW_HZ } from "../../src/game/coldOpen/sound/strings.js";
+import { beatWork } from "../../src/game/coldOpen/sound/beat.js";
+import { hitFBeat, hitFSwell, renderHitF, renderHitFSwell } from "../../src/game/coldOpen/sound/hitF.js";
+import { hitGBeat, renderHitG } from "../../src/game/coldOpen/sound/hitG.js";
+import { SHRIEK_HZ } from "../../src/game/coldOpen/sound/shriek.js";
 import { SNAP_VARIANTS, SNAP_WET, renderSnap } from "../../src/game/coldOpen/sound/snap.js";
 import { createCues } from "../../src/game/driveIn/cues.js";
 import { buildLines, type ManifestEntry } from "../../src/game/driveIn/lines.js";
 import { HER_LINES } from "../../src/game/coldOpen/herLines.js";
-import { centroidOf, db, envelope, peakOf, spectrumOf, type Samples } from "./sound/measure.js";
+import { bandShare, db, envelope, peakOf, spectrumOf, type Samples } from "./sound/measure.js";
 import { SceneContext, sceneHost, type FakeBuffer, type SceneNode } from "./sceneAudio.js";
 
-type Which = "D" | "E";
-const HITS: readonly { name: Which; render: (visit: number, rate: number) => Stereo; plan: typeof hitDScreech }[] = [
-  { name: "D", render: (v, r) => renderHitD(v, r), plan: hitDScreech },
-  { name: "E", render: (v, r) => renderHitE(v, r), plan: hitEScreech },
+type Which = "F" | "G";
+const HITS: readonly { name: Which; render: (visit: number, rate: number) => Stereo; plan: typeof hitFBeat }[] = [
+  { name: "F", render: (v, r) => renderHitF(v, r), plan: hitFBeat },
+  { name: "G", render: (v, r) => renderHitG(v, r), plan: hitGBeat },
 ];
 const VISITS = [1, 2, 3, 4, 5, 6, 7];
+/** Where her reaction may begin in the beat: after the shriek's first 0.3 s, and her file's quiet lead (at least 0.12 s). */
+const HER_FROM = 0.42;
 
 const cache = new Map<string, Stereo>();
 const hit = (name: Which, visit: number, rate: number): Stereo => {
@@ -49,12 +54,6 @@ function windows(s: Samples): Float64Array {
   return l.map((v, k) => Math.sqrt((v * v + (r[k] as number) ** 2) / 2));
 }
 
-/** The power-weighted centroid (Hz) of a stretch over `lo` Hz. */
-function centroidOver(s: Samples, from: number, to: number, lo: number): number {
-  const sp = spectrumOf([s.left, s.right], s.sampleRate, Math.round(from * s.sampleRate), Math.round(to * s.sampleRate));
-  return centroidOf({ power: sp.power.map((v, k) => (k * sp.binHz >= lo ? v : 0)), binHz: sp.binHz });
-}
-
 /**
  * How far (semitones) a later stretch's sound is moved from an earlier's: the shift, in quarter semitones, that best lines up their log
  * spectra between `lo` and `hi` Hz (each at its own loudest, floored 50 dB under it).
@@ -75,7 +74,7 @@ function shiftOf(s: Samples, a: readonly [number, number], b: readonly [number, 
   };
   const x = logSpectrum(a), y = logSpectrum(b);
   let best = 0, most = Number.NEGATIVE_INFINITY;
-  for (let shift = -12 * steps; shift <= 12 * steps; shift++) {
+  for (let shift = -24 * steps; shift <= 12 * steps; shift++) {
     let c = 0, m = 0;
     for (let j = 0; j < x.length; j++) {
       const k = j + shift;
@@ -91,15 +90,30 @@ function shiftOf(s: Samples, a: readonly [number, number], b: readonly [number, 
   return best / steps;
 }
 
+/** A render's third-octave bands from 200 Hz to 10 kHz over [from, to) s (dB of its whole). */
+function bandsOf(s: Samples, from: number, to: number): number[] {
+  const sp = spectrumOf([s.left, s.right], s.sampleRate, Math.round(from * s.sampleRate), Math.round(to * s.sampleRate));
+  const total = sp.power.reduce((sum, p, k) => (k > 0 ? sum + p : sum), 0);
+  const out: number[] = [];
+  for (let f = 200; f < 10_000; f *= Math.pow(2, 1 / 3)) {
+    let p = 0;
+    for (let k = Math.ceil(f / sp.binHz); k < (f * Math.pow(2, 1 / 3)) / sp.binHz; k++) p += sp.power[k] ?? 0;
+    out.push(10 * Math.log10(p / total + 1e-12));
+  }
+  return out;
+}
+
 describe("the visits' hits, as instruments", () => {
-  it("are two, D until one is chosen, each a render for each of the seven visits at a rate", () => {
-    expect(VISIT_HIT).toBe("D");
-    expect(Object.keys(VISIT_HITS).sort()).toEqual(["D", "E"]);
+  it("are two, F until one is chosen, each a beat for each of the seven visits; F with a swell before it, G with none", () => {
+    expect(VISIT_HIT).toBe("F");
+    expect(Object.keys(VISIT_HITS).sort()).toEqual(["F", "G"]);
     expect(VISITS_HIT).toBe(7);
     for (const { name } of HITS) for (const v of [1, 7]) expect(whole(VISIT_HITS[name](v, 8_000)).sampleRate).toBe(8_000);
+    expect(VISIT_SWELLS.G).toBeNull();
+    expect(whole(VISIT_SWELLS.F!(3, 8_000)).sampleRate).toBe(8_000);
   });
 
-  it.each(HITS.map((h) => h.name))("hit %s: every visit reaches 90 % of its peak within 10 ms, at either rate", (name) => {
+  it.each(HITS.map((h) => h.name))("hit %s: every visit's beat reaches 90 % of its peak within 10 ms, at either rate", (name) => {
     for (const v of VISITS) {
       for (const rate of [48_000, 44_100]) {
         const s = hit(name, v, rate);
@@ -109,90 +123,88 @@ describe("the visits' hits, as instruments", () => {
   });
 
   it.each(HITS.map((h) => h.name))(
-    "hit %s: every visit lasts under 1.2 s, gives her reaction room from 0.12 s (at most half its peak), and is out of her way after half a second (every 20 ms 20 dB under its loudest)",
+    "hit %s: every visit's beat lasts under 1.2 s, is under a third of its peak once her reaction may begin (0.3 s of shriek and her lead), and 20 dB under its loudest in every 20 ms from 0.6 s",
     (name) => {
       for (const v of VISITS) {
         for (const rate of [48_000, 44_100]) {
           const s = hit(name, v, rate);
           expect(s.left.length / rate, `${name} ${v} ${rate}`).toBeLessThan(1.2);
-          expect(peakIn(s, Math.round(0.12 * rate), s.left.length), `${name} ${v} ${rate}`).toBeLessThanOrEqual(0.5 * peakOf(s));
+          expect(peakIn(s, Math.round(HER_FROM * rate), s.left.length), `${name} ${v} ${rate}`).toBeLessThanOrEqual(peakOf(s) / 3);
           const w = windows(s);
           const top = Math.max(...w);
-          for (let k = Math.ceil(0.5 / 0.02); k < w.length; k++) expect(db((w[k] as number) / top), `${name} ${v} ${rate} at ${(k * 0.02).toFixed(2)} s`).toBeLessThan(-20);
+          for (let k = Math.ceil(0.6 / 0.02); k < w.length; k++) expect(db((w[k] as number) / top), `${name} ${v} ${rate} at ${(k * 0.02).toFixed(2)} s`).toBeLessThan(-20);
         }
       }
     },
   );
 
-  it.each(HITS.map((h) => h.name))("hit %s: no two visits alike: each its own pitch (a semitone apart or more), cluster and length, and its sound apart from every other's", (name) => {
+  it.each(HITS.map((h) => h.name))("hit %s: grows visit by visit (longer, and brighter or heavier), and no two visits alike", (name) => {
     const h = HITS.find((x) => x.name === name)!;
     const plans = VISITS.map((v) => h.plan(v));
     // Drawn the same every time.
     expect(VISITS.map((v) => h.plan(v))).toEqual(plans);
-    /** Each render's third-octave bands from 200 Hz to 10 kHz over its first 0.3 s (dB of its whole). */
-    const bands = VISITS.map((v) => {
-      const s = hit(name, v, 48_000);
-      const sp = spectrumOf([s.left, s.right], s.sampleRate, 0, Math.round(0.3 * s.sampleRate));
-      const total = sp.power.reduce((sum, p, k) => (k > 0 ? sum + p : sum), 0);
-      const out: number[] = [];
-      for (let f = 200; f < 10_000; f *= Math.pow(2, 1 / 3)) {
-        let p = 0;
-        for (let k = Math.ceil(f / sp.binHz); k < (f * Math.pow(2, 1 / 3)) / sp.binHz; k++) p += sp.power[k] ?? 0;
-        out.push(10 * Math.log10(p / total + 1e-12));
-      }
-      return out;
-    });
-    for (let i = 0; i < VISITS.length; i++) {
-      for (let j = i + 1; j < VISITS.length; j++) {
-        const [a, b] = [plans[i]!, plans[j]!];
-        expect(Math.abs(12 * Math.log2(a.voices[0]!.hz / b.voices[0]!.hz)), `${name} ${i + 1}/${j + 1}`).toBeGreaterThanOrEqual(1 - 1e-9);
-        expect(Math.abs(a.length - b.length), `${name} ${i + 1}/${j + 1}`).toBeGreaterThanOrEqual(0.02);
-        expect(a.voices.map((x) => Math.round(12 * Math.log2(x.hz / a.voices[0]!.hz))), `${name} ${i + 1}/${j + 1}`).not.toEqual(b.voices.map((x) => Math.round(12 * Math.log2(x.hz / b.voices[0]!.hz))));
-        // Their spectra apart: on average 0.75 dB and more a band.
+    for (let i = 1; i < 7; i++) expect(plans[i]!.length, `${name} ${i + 1}`).toBeGreaterThan(plans[i - 1]!.length + 0.02);
+    const first = hit(name, 1, 48_000), last = hit(name, 7, 48_000);
+    const top = (s: Samples): number => bandShare(spectrumOf([s.left, s.right], s.sampleRate, 0, Math.round(0.3 * s.sampleRate)), 4000, 20_000);
+    const low = (s: Samples): number => bandShare(spectrumOf([s.left, s.right], s.sampleRate, 0, Math.round(0.3 * s.sampleRate)), 20, 250);
+    if (name === "F") expect(top(last)).toBeGreaterThan(1.2 * top(first));
+    else expect(low(last)).toBeGreaterThan(1.2 * low(first));
+    const bands = VISITS.map((v) => bandsOf(hit(name, v, 48_000), 0, 0.3));
+    for (let i = 0; i < 7; i++) {
+      for (let j = i + 1; j < 7; j++) {
+        // Each its own shriek, a semitone apart or more.
+        expect(Math.abs(plans[i]!.shriek.semitones - plans[j]!.shriek.semitones), `${name} ${i + 1}/${j + 1}`).toBeGreaterThanOrEqual(1);
         const apart = bands[i]!.reduce((sum, x, k) => sum + Math.abs(x - bands[j]![k]!), 0) / bands[i]!.length;
         expect(apart, `${name} ${i + 1}/${j + 1}`).toBeGreaterThan(0.75);
       }
     }
   });
 
-  it("are of the title's family but never its sound: no voice at any of the title's pitches (within 10 cents), and nothing as long", () => {
-    const title = [...HIGH_HZ, ...LOW_HZ];
-    for (const h of HITS) {
-      for (const v of VISITS) {
-        const plan = h.plan(v);
-        expect(plan.length).toBeLessThan(1.2);
-        for (const voice of plan.voices) for (const t of title) expect(Math.abs(1200 * Math.log2(voice.hz / t)), `${h.name} ${v}`).toBeGreaterThan(10);
+  it.each(HITS.map((h) => h.name))("hit %s: its shriek falls as it goes (a clean shriek of each plan heard to fall as planned, within a semitone), never at the finale's pitch", (name) => {
+    const h = HITS.find((x) => x.name === name)!;
+    for (const v of VISITS) {
+      const plan = h.plan(v);
+      // Not the finale's: its cluster a semitone and more off the finale's, and never a second long as the finale's layers are.
+      expect(Math.abs(plan.shriek.semitones), `${name} ${v}`).toBeGreaterThanOrEqual(1);
+      expect(Math.abs(plan.length - 1), `${name} ${v}`).toBeGreaterThan(0.02);
+      expect(plan.shriek.fall, `${name} ${v}`).toBeGreaterThanOrEqual(0.5);
+      // Its lowest tone alone, nothing else of the beat: from before its fall to well into it.
+      const clean = { ...plan, crack: 0, air: 0, roar: 0, slam: 0, shriek: { ...plan.shriek, count: 1 } };
+      const tone = SHRIEK_HZ[0]! * Math.pow(2, plan.shriek.semitones / 12);
+      const from = plan.shriek.hold;
+      const planned = -12 * plan.shriek.fall * (1 - Math.exp(-0.32 / plan.shriek.fallTime));
+      for (const rate of [48_000, 44_100]) {
+        const s = whole(beatWork(clean, rate));
+        const heard = shiftOf(s, [0.012, from], [from + 0.28, from + 0.36], tone / 2.5, tone * 5);
+        expect(Math.abs(heard - planned), `${name} ${v} ${rate}: heard ${heard}, planned ${planned}`).toBeLessThanOrEqual(1);
       }
     }
   });
 
-  it("differ in kind: D high and climbing, E lower, grinding and falling", () => {
+  it("F's swell: rising through the turn to its loudest at its end, cut dead, then a silence of 120 to 200 ms to the beat: the lead the turn's length", () => {
     for (const v of VISITS) {
-      const d = hit("D", v, 48_000), e = hit("E", v, 48_000);
-      const dPlan = hitDScreech(v), ePlan = hitEScreech(v);
-      // D climbs, E falls, four semitones and more, further the nearer the visit; and a voice of the plan, alone and clean, is heard
-      // to move so (within a semitone) at either rate.
-      expect(dPlan.glide, `D ${v}`).toBeGreaterThanOrEqual(4);
-      expect(ePlan.glide, `E ${v}`).toBeLessThanOrEqual(-4);
-      if (v > 1) expect(dPlan.glide, `D ${v}`).toBeGreaterThan(hitDScreech(v - 1).glide - 1);
-      if (v > 1) expect(ePlan.glide, `E ${v}`).toBeLessThan(hitEScreech(v - 1).glide + 1);
-      for (const plan of [dPlan, ePlan]) {
-        const one = plan.voices[0]!;
-        const clean = { ...plan, voices: [{ ...one, pan: 0 }], grit: 0, grind: 0, drive: 0, scrape: 0, thud: 0, glass: 0, vibrato: 0, shiverDepth: 0 };
-        for (const rate of [48_000, 44_100]) {
-          const s = whole(screechWork(clean, rate));
-          expect(Math.abs(shiftOf(s, [0.005, 0.03], [0.22, 0.32], one.hz / 1.6, one.hz * 8) - plan.glide), `${v} ${rate}`).toBeLessThanOrEqual(1);
-        }
+      const turn = TIMETABLE[v - 1]!.turn;
+      const plan = hitFSwell(v, turn);
+      expect(plan.silence, `${v}`).toBeGreaterThanOrEqual(0.12);
+      expect(plan.silence, `${v}`).toBeLessThanOrEqual(0.2);
+      expect(plan.length + plan.silence, `${v}`).toBeCloseTo(turn, 9);
+      expect(visitHitLead(v)).toBeCloseTo(VISIT_HIT === "F" ? turn : 0, 9);
+      for (const rate of [48_000, 44_100]) {
+        const s = renderHitFSwell(v, turn, rate);
+        expect(Math.abs(s.left.length / rate - plan.length), `${v} ${rate}`).toBeLessThan(0.001);
+        const w = windows(s);
+        const top = Math.max(...w);
+        // Rising: its last full window its loudest, its first a long way under; cut, not faded: its last 2 ms near its loudest.
+        expect(w.at(-1), `${v} ${rate}`).toBe(top);
+        expect(db((w[0] as number) / top), `${v} ${rate}`).toBeLessThan(-20);
+        const end = s.left.length;
+        expect(peakIn(s, end - Math.round(0.003 * rate), end - Math.round(0.001 * rate)), `${v} ${rate}`).toBeGreaterThan(0.3 * peakOf(s));
+        expect(s.left[end - 1]).toBe(0);
+        expect(s.right[end - 1]).toBe(0);
       }
-      // D high, E low: D's lowest voice over E's highest, an octave and more.
-      expect(Math.min(...dPlan.voices.map((x) => x.hz))).toBeGreaterThan(2 * Math.max(...ePlan.voices.map((x) => x.hz)));
-      // E grinds: its stick and slip and its drive; D is glassy: neither.
-      expect(ePlan.grind).toBeGreaterThan(0.3);
-      expect(ePlan.drive).toBeGreaterThan(1);
-      expect(dPlan.grind).toBe(0);
-      expect(dPlan.glass).toBeGreaterThan(0);
-      expect(centroidOver(d, 0, 0.2, 100)).toBeGreaterThan(centroidOver(e, 0, 0.2, 100));
     }
+    // The silences differ, visit by visit.
+    expect(new Set(VISITS.map((v) => hitFSwell(v, TIMETABLE[v - 1]!.turn).silence)).size).toBe(7);
   });
 });
 
@@ -215,13 +227,18 @@ describe("the joints' snaps, as an instrument", () => {
 describe("the visits' hits and the snaps, played", () => {
   afterEach(() => useSliceClock(null));
 
+  /** Visit `n`'s swell and hit rendered, as the queue does. */
+  const prepareVisit = (api: ReturnType<typeof coldSound>["api"], n: number): void => {
+    while (api.coldPrepare(`visitSwell${n}` as ColdJob) === "again");
+    while (api.coldPrepare(`visitHit${n}` as ColdJob) === "again");
+  };
   /** The scene's sound on a fake bus with every job rendered (or none). */
   function rig(prepare = true) {
     const bus = sceneHost(new SceneContext());
     const s = coldSound();
     s.side.unlocked(bus.host);
     s.api.coldStart();
-    if (prepare) while (s.api.coldPrepare("visitHit") === "again");
+    if (prepare) for (let n = 1; n <= 7; n++) prepareVisit(s.api, n);
     if (prepare) while (s.api.coldPrepare("snap") === "again");
     return { ...bus, api: s.api };
   }
@@ -258,6 +275,47 @@ describe("the visits' hits and the snaps, played", () => {
       expect(played[0]!.startedAt).toBe(ctx.now);
       expect(Math.abs(playedDb(played[0]!) - (-14 + 1.5 * (n - 1))), `visit ${n}`).toBeLessThanOrEqual(0.5);
     }
+  });
+
+  it("plays visit n's swell from now, its peak the mix's `visitSwellUnder` under the visit's beat; the beat takes a swell still sounding away within 10 ms", () => {
+    expect(COLD_MIX.visitSwellUnder).toBeLessThanOrEqual(-3);
+    for (const n of [1, 4, 7]) {
+      const { ctx, api } = rig();
+      ctx.now = 5;
+      api.coldVisitSwell(n);
+      const swell = oneShots(ctx);
+      expect(swell.length, `visit ${n}`).toBe(1);
+      expect(swell[0]!.startedAt).toBe(5);
+      expect(Math.abs(playedDb(swell[0]!) - (visitHitDb(n, COLD_MIX) + COLD_MIX.visitSwellUnder)), `visit ${n}`).toBeLessThanOrEqual(0.5);
+      // A beat that comes while it still sounds (no turn, or a late swell): the swell gone by 10 ms after it.
+      ctx.now = 5.05;
+      api.coldVisitHit(n);
+      expect(swell[0]!.stoppedAt, `visit ${n}`).not.toBeNull();
+      expect(swell[0]!.stoppedAt as number, `visit ${n}`).toBeLessThanOrEqual(5.05 + 0.01);
+    }
+    // Each visit its own swell.
+    const { ctx, api } = rig();
+    const buffers: unknown[] = [];
+    for (let n = 1; n <= 7; n++) {
+      api.coldVisitSwell(n);
+      buffers.push(oneShots(ctx).at(-1)!.buffer);
+    }
+    expect(new Set(buffers).size).toBe(7);
+  });
+
+  it("plays no swell before its samples are whole (skipped, never late), none after the catch or the end", () => {
+    const { ctx, api } = rig(false);
+    api.coldVisitSwell(1);
+    expect(oneShots(ctx)).toEqual([]);
+    for (let n = 1; n <= 7; n++) prepareVisit(api, n);
+    expect(oneShots(ctx)).toEqual([]);
+    api.coldBeat({ kind: "catch" } as never);
+    api.coldVisitSwell(2);
+    expect(oneShots(ctx)).toEqual([]);
+    const other = rig();
+    other.api.coldEnd();
+    other.api.coldVisitSwell(3);
+    expect(oneShots(other.ctx)).toEqual([]);
   });
 
   it("plays each visit its own variant of the chosen hit, and says how much of each is left from a time into it", () => {
@@ -309,7 +367,7 @@ describe("the visits' hits and the snaps, played", () => {
     api.coldVisitHit(1);
     api.coldSnap(1, 0);
     expect(oneShots(ctx)).toEqual([]);
-    while (api.coldPrepare("visitHit") === "again");
+    for (let n = 1; n <= 7; n++) prepareVisit(api, n);
     while (api.coldPrepare("snap") === "again");
     ctx.now += 1;
     expect(oneShots(ctx)).toEqual([]);

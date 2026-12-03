@@ -440,17 +440,17 @@ describe("a visit, through the side", () => {
     expect(f.slice(0, second).flat().filter((l) => l.startsWith("caption ") && l !== "caption none").length).toBeGreaterThan(0);
   });
 
-  it("speaks her reaction so that it, the hit (D or E), her held breath, the motif (visits 1 to 4), and under the last's build its tear and crackle and the swell, sum under -1 dBFS at their peaks, with room", async () => {
+  it("speaks her reaction so that it, the hit (F or G), her held breath, the motif (visits 1 to 4), and under the last's build its tear and crackle and the swell, sum under -1 dBFS at their peaks, with room", async () => {
     // The hit's own render, and what is left of it from her reaction's lead on; the breaths' and the swell's renders, at 48 and 44.1 kHz.
     const pins = JSON.parse(readFileSync(new URL("./pins/scene.json", import.meta.url), "utf8")) as Record<string, { left: { peak: number }; right: { peak: number } }>;
     const pinned = (name: string): number => Math.max(...[48_000, 44_100].map((rate) => Math.max(pins[`${name} ${rate}`]!.left.peak, pins[`${name} ${rate}`]!.right.peak)));
     expect(BREATH_FRIGHTENED_PEAK).toBeGreaterThanOrEqual(pinned("breathFrightened"));
     expect(BREATH_SETTLED_PEAK).toBeGreaterThanOrEqual(pinned("breathSettled"));
     expect(SWELL_PEAK).toBeGreaterThanOrEqual(pinned("swell"));
-    expect(Object.keys(VISIT_HITS).sort()).toEqual(["D", "E"]);
+    expect(Object.keys(VISIT_HITS).sort()).toEqual(["F", "G"]);
     expect(Object.keys(VISIT_HITS)).toContain(VISIT_HIT);
     const levels: string[] = [];
-    for (const choice of ["D", "E"] as const)
+    for (const choice of ["F", "G"] as const)
     for (let n = 1; n <= 7; n++) {
       const lead = HER_MANIFEST[n]!.lead;
       // Each hit's own variant for this visit, whichever is chosen.

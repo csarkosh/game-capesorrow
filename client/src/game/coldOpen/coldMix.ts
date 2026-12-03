@@ -60,6 +60,8 @@ export const COLD_MIX = Object.freeze({
    */
   visitHit: -14,
   visitHitRise: 1.5,
+  /** A visit's swell before its beat, at its loudest (its cut), against the visit's beat (dB, peak on peak): under it, so the beat is the jump. */
+  visitSwellUnder: -6,
   /** A snap of the joints at its loudest, against the visit's hit (dB, peak on peak): far under it, a sound of the body, not a hit. */
   snapUnder: -18,
 
@@ -460,7 +462,7 @@ const BOUNDS: Readonly<Record<keyof ColdMix, Bound>> = {
   creak160: LEVEL, creak110: LEVEL, creak80: LEVEL, creak60: LEVEL, creak45: LEVEL, creak32: LEVEL, creakOmen: LEVEL,
   creakDarkHz: HZ, creakOpenHz: HZ, creakAfterOmen: TIME, creakCut: TIME,
   gutter: LEVEL, gutterNear: METRES, gutterGone: METRES,
-  visitHit: [-60, VISIT_HIT_MOST_DB], visitHitRise: [0, 3], snapUnder: CUT_ONLY,
+  visitHit: [-60, VISIT_HIT_MOST_DB], visitHitRise: [0, 3], visitSwellUnder: CUT_ONLY, snapUnder: CUT_ONLY,
   chord: CUT_ONLY, hit: LEVEL, tear: LEVEL,
   swellFrom: [0, 60], swellIn: TIME, swellFloor: LEVEL, swellPeak: LEVEL, crackle: LEVEL, roar: CUT_ONLY, finishDrive: [-24, 24], calmDrop: CUT_ONLY, duck: CUT_ONLY,
   duckEdge: TIME, roarEdge: TIME, hitUnderRoar: CUT_ONLY, burst: CUT_ONLY, swellCurve: [1, 4],

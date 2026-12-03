@@ -13,11 +13,11 @@
  * rendered is; the order and the worker are what keep that from happening (on the medium tier the worker renders the whole queue in
  * about half a minute).
  *
- * **The order** is what is heard first, first: at its head the visits' hit and the joints' snaps (ready long before the first visit, at
- * 0:20 of play), then the walk's first sounds (the street's echo, the steps at both weights, the settled breath
- * and the gutter from the first step, the frightened breath and the first creak from the first visit), the motif's four phrases in
- * visit order (a0 to a3), then the finale (the scare's tear, crackle and swell, the hit and the roar and the finish's sounds, the blast
- * held, the catch's chord and the card's music), and last what the walk does not play (the omen's creak and phrase, the fifth phrase,
+ * **The order** is what is heard first, first: at its head the first visit's swell and hit and the joints' snaps (ready long before the
+ * first visit, at 0:20 of play), then the walk's first sounds (the street's echo, the steps at both weights, the settled breath and the
+ * gutter from the first step, the frightened breath and the first creak from the first visit), the motif's four phrases in visit order
+ * (a0 to a3), each later visit's swell and hit with its phrase or after it, then the finale (the scare's tear, crackle and swell, the hit
+ * and the roar and the finish's sounds, the blast held, the catch's chord and the card's music), and last what the walk does not play (the omen's creak and phrase, the fifth phrase,
  * the creaks after the first), kept for now. On a laptop the scene's own sounds are some tens of milliseconds of arithmetic each (the
  * gutter and the blast the dearest), a motif's variant some hundreds (12 to 17 s of stereo through a long reverb); on the medium tier
  * ten times that.
@@ -40,8 +40,9 @@ const scene = (job: ColdJob): ColdRender => ({ kind: "scene", job });
 const motif = (variant: MotifVariant): ColdRender => ({ kind: "motif", variant });
 
 export const COLD_RENDERS: readonly ColdRender[] = Object.freeze([
-  // At its head: the hit every visit plays, and the joints' snaps (the first visit at 0:20 of play).
-  scene("visitHit"),
+  // At its head: the first visit's swell and hit, and the joints' snaps (the first visit at 0:20 of play).
+  scene("visitSwell1"),
+  scene("visitHit1"),
   scene("snap"),
   // The walk's first sounds.
   scene("echo"),
@@ -51,11 +52,23 @@ export const COLD_RENDERS: readonly ColdRender[] = Object.freeze([
   scene("gutter"),
   scene("breathFrightened"),
   scene("creak1"),
-  // The motif at the four visits that play it.
+  // The motif at the four visits that play it, each later visit's swell and hit with its phrase or after it.
   motif("a0"),
+  scene("visitSwell2"),
+  scene("visitHit2"),
   motif("a1"),
+  scene("visitSwell3"),
+  scene("visitHit3"),
   motif("a2"),
+  scene("visitSwell4"),
+  scene("visitHit4"),
   motif("a3"),
+  scene("visitSwell5"),
+  scene("visitHit5"),
+  scene("visitSwell6"),
+  scene("visitHit6"),
+  scene("visitSwell7"),
+  scene("visitHit7"),
   // The finale.
   scene("tear"),
   scene("crackle"),
