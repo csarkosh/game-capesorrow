@@ -112,6 +112,8 @@ export function walkSide(host: WalkSessionHost, held = false): SessionSide<WalkW
     /** A player on foot is held out of the town's people and thrown back by them (`game/town/playerPush.ts`); one in the car is not. */
     command: (sample, me) => (me === undefined || me.ride.phase !== FOOT ? sample : shapeCommand(sample, playerPush())),
     beforeSync: (_world, state, localId) => {
+      // After a cold open that ended with no card, the session's sound comes on here (`game/playSound.ts`).
+      if (!framed) playSound.framed();
       framed = true;
       rain.step(state.players.get(localId)?.inside);
       if (held) return;

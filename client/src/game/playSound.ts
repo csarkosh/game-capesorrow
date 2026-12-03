@@ -12,8 +12,10 @@
  * - **A stopped context** (a browser that holds one back, a phone that interrupts it for a call or another app) is asked to run again at
  *   every press, key and touch and at the tab's return, and fades in again from where it comes back.
  * - **A Play that starts the cold open** makes no bus (`page.ts`): that session has its own (`coldOpen/coldBus.ts`).
- * - **A session no Play started** (a follower, a game's own address, the detective's after the cold open) is left as the engine has it, locked until a pointer press: nothing
- *   here unlocks it.
+ * - **A session no Play started** (a follower, a game's own address) is left as the engine has it, locked until a pointer press.
+ * - **The detective's session after the cold open** comes on by itself, since a player who walks by keyboard may never press a pointer in
+ *   it: silent under the title card (`hold`), unlocked and faded in at the card's cut (`on`, the one call the cut makes), or at its first
+ *   frame where the scene ended with no card (`onAtFirstFrame`). Where the browser holds its context, the next key, click or touch runs it.
  * - **A bus no session took** (back on the title page, a visitor turned away, a failed start) is let go (`drop`).
  */
 import { createAmbientAudio, type AmbientAudio, type SoundGame } from "@csarkosh/engine/game/ambientAudio";
@@ -48,6 +50,16 @@ export type PlaySound = {
   muted(on: boolean): void;
   /** Lets go of a bus no session took. */
   drop(): void;
+  /** Until `on` or `free`, the session's bus is silent though a press unlocks it: a title card is up over the session. */
+  hold(): void;
+  /** The hold ends with no more said: a bus a press had unlocked under it comes in, and a locked one is left locked. */
+  free(): void;
+  /** The session is seen: its bus is unlocked, with no press, and comes in from silence. Nothing where it already runs, or no session has one. */
+  on(): void;
+  /** The next session to have a first frame is `on` at it (`framed`). */
+  onAtFirstFrame(): void;
+  /** A session has its first frame. */
+  framed(): void;
 };
 
 /** The page's gestures as the document hears them: before anything on the page can stop them (the map, the drive's buttons). */
@@ -63,8 +75,8 @@ function fadeIn(ctx: BaseAudioContext, gain: AudioParam): void {
   gain.linearRampToValueAtTime(1, now + FADE_IN_S);
 }
 
-/** Asks `ctx` to run at every gesture and at the tab's return while it does not, and fades it in again once it does. */
-function keepRunning(ctx: AudioContext, gain: AudioParam, page: GestureTarget | null): () => void {
+/** Asks `ctx` to run at every gesture and at the tab's return while it does not, and has it come in again (`back`) once it does. */
+function keepRunning(ctx: AudioContext, back: () => void, page: GestureTarget | null): () => void {
   const c = ctx as AudioContext & { addEventListener?: AudioContext["addEventListener"]; removeEventListener?: AudioContext["removeEventListener"] };
   // "interrupted" is a phone's, and in no type.
   const state = (): string => ctx.state as string;
@@ -73,7 +85,7 @@ function keepRunning(ctx: AudioContext, gain: AudioParam, page: GestureTarget | 
   let stopped = false;
   const watch = (): void => {
     if (state() === "running") {
-      if (stopped) fadeIn(ctx, gain);
+      if (stopped) back();
       stopped = false;
       ran = true;
     } else if (ran && state() !== "closed") stopped = true;
@@ -101,10 +113,19 @@ export function createPlaySound(deps: PlaySoundDeps = {}): PlaySound {
   const pageOf = deps.page ?? documentPage;
   /** Play's bus, until a session takes it. */
   let waiting: SessionAudio | null = null;
+  /** The bus of the session there is, until it goes: its unlock from silence, and its coming in where a press unlocked it under a hold. */
+  let current: { on(): void; free(): void } | null = null;
+  const owns = new WeakMap<SessionAudio, { on(): void; free(): void }>();
+  let held = false;
+  let owed = false;
 
-  /** A bus of the game's sound; `fade` brings it in from silence, which Play's own does and no other session's. */
+  /** A bus of the game's sound; `fade` brings it in from silence, which Play's own does, and a session's that comes on by itself. */
   function make(fade: boolean): SessionAudio {
     let stopKeeping: () => void = () => undefined;
+    /** Brings the world in from silence, once the bus is unlocked. */
+    let come: (() => void) | null = null;
+    /** Unlocked under a hold: the world is silent until it ends. */
+    let silent = false;
     const side: SoundGame<GameSoundApi> = () => {
       const game = gameSound();
       return {
@@ -113,22 +134,55 @@ export function createPlaySound(deps: PlaySoundDeps = {}): PlaySound {
           unlocked(host) {
             game.side.unlocked(host);
             const scene = (host.scene as GainNode).gain;
-            if (fade) fadeIn(host.ctx, scene);
-            stopKeeping = keepRunning(host.ctx, scene, pageOf());
+            come = () => {
+              silent = held;
+              if (!held) return fadeIn(host.ctx, scene);
+              scene.cancelScheduledValues(host.ctx.currentTime);
+              scene.setValueAtTime(0, host.ctx.currentTime);
+            };
+            if (fade || held) come();
+            stopKeeping = keepRunning(host.ctx, come, pageOf());
           },
           disposed() {
+            if (current === own) current = null;
             stopKeeping();
             game.side.disposed();
           },
         },
       };
     };
-    return createAmbientAudio(side, deps.createCtx);
+    const bus = createAmbientAudio(side, deps.createCtx);
+    const own = {
+      on() {
+        if (come !== null) return;
+        fade = true;
+        bus.unlock();
+      },
+      free() {
+        if (silent) come?.();
+      },
+    };
+    owns.set(bus, own);
+    return bus;
   }
 
   const drop = (): void => {
     waiting?.dispose();
     waiting = null;
+    owed = false;
+  };
+  const free = (): void => {
+    held = false;
+    current?.free();
+  };
+  const on = (): void => {
+    free();
+    try {
+      current?.on();
+    } catch (error) {
+      // No sound to be had: the game goes on.
+      console.warn("The session's sound could not start.", error);
+    }
   };
 
   return {
@@ -146,12 +200,26 @@ export function createPlaySound(deps: PlaySoundDeps = {}): PlaySound {
       }
     },
     session() {
-      const bus = waiting;
+      const bus = waiting ?? make(false);
       waiting = null;
-      return bus ?? make(false);
+      current = owns.get(bus) ?? null;
+      return bus;
     },
     muted: (on) => waiting?.setMuted(on),
     drop,
+    hold() {
+      held = true;
+    },
+    free,
+    on,
+    onAtFirstFrame() {
+      owed = true;
+    },
+    framed() {
+      if (!owed) return;
+      owed = false;
+      on();
+    },
   };
 }
 

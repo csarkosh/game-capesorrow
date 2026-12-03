@@ -96,7 +96,9 @@ export function createPortAshtonPage(h: PageHost): PageSide {
         ended,
         // The card's music: on its first frame, scaled to silence from its cut on its own clock, and gone with it by every way out.
         music: { play: () => coldAudio.playCard(), stop: () => coldAudio.stopCard() },
+        sound: playSound,
       }),
+    bare: () => playSound.onAtFirstFrame(),
     restart: renderAgain,
     later: afterNextPaint,
   });

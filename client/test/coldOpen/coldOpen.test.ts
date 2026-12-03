@@ -344,6 +344,34 @@ describe("the hand-off: black, the title card, then the detective's session", ()
     expect(handOff.live()).toBe(false);
   });
 
+  it("holds the session's sound from the card's first frame, and has it on once at the cut, after the cover lifts, and by no other way out", async () => {
+    const sound = (log: string[]) => ({ hold: () => void log.push("hold"), on: () => void log.push("on"), free: () => void log.push("free") });
+    const log: string[] = [];
+    const time = clockTimers();
+    const handOff = createHandOff({ card: fakeCard(log), pointer: fakePointer(true), music: fakeMusic(log), sound: sound(log), later: time.later });
+    handOff.begin();
+    expect(log).toEqual(["card", "hold", "music"]);
+    const { handle, ready } = fakeHandle(log, () => true);
+    handOff.launched(handle);
+    ready();
+    time.advance(CARD_MS + CARD_BLACK_MS - 1);
+    await settle();
+    expect(log).not.toContain("on");
+    time.advance(1);
+    await settle();
+    expect(log.slice(log.indexOf("engage"))).toEqual(["engage", "music stop", "uncover", "removed", "free", "on"]);
+    handOff.end();
+    expect(log.filter((l) => l === "on")).toHaveLength(1);
+    for (const how of ["failed", "end", "connectPanel"] as const) {
+      const other: string[] = [];
+      const out = createHandOff({ card: fakeCard(other), pointer: fakePointer(true), sound: sound(other), later: clockTimers().later });
+      out.begin();
+      out[how]();
+      expect(other.slice(-1)).toEqual(["free"]);
+      expect(other).not.toContain("on");
+    }
+  });
+
   it("holds the black, silent, where the game is not ready when its time is up, and cuts to it when it is", async () => {
     const log: string[] = [];
     const time = clockTimers();

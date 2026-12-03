@@ -52,6 +52,8 @@ export type ColdOpenDeps<G> = {
   skip?(): boolean;
   /** The card and its opening, made at the scene's end; it calls `ended` once, as it ends by any road. */
   handOff(ended: () => void): HandOffOpening;
+  /** The scene ends with no card (`endBare`): the session to come is to be heard with no press in it. */
+  bare?(): void;
   /** The scene's bare screen (`coldChrome.ts`): the sound and pause buttons hidden on a mouse, for the session and its card. */
   chrome: ColdChrome;
   /** The game's address rendered again, as the router does it: the shell lets the session go and launches the next. */
@@ -136,6 +138,7 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
     ending = true;
     due = false;
     letGo();
+    deps.bare?.();
     restart();
   };
 

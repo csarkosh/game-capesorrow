@@ -48,7 +48,7 @@ describe("the empty game as the page that runs a session is handed it", () => {
     expect(game).toContain("renderer: walkRenderer(townParts),");
     // The game's own sound is the car's voice and the murmur of a room heard through its wall, as one (`game/sound.ts`).
     expect(game).toContain("audio: () => playSound.session(),");
-    expect(code("game/playSound.ts")).toContain("return createAmbientAudio(side, deps.createCtx);");
+    expect(code("game/playSound.ts")).toContain("const bus = createAmbientAudio(side, deps.createCtx);");
     expect(code("game/playSound.ts")).toContain("const game = gameSound();");
     expect(typeof carSound).toBe("function");
     expect(code("game/sound.ts")).toContain("const car = carSound();");

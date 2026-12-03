@@ -973,7 +973,10 @@ wind and the rain are heard from the click, through the load. That bus comes in 
 the scene's gain, which leaves the master to the volume and the mute. A context the browser stops (a phone's call, another
 app) is asked to run again at every press, key and touch and at the tab's return, and fades in again. A Play that starts the
 cold open makes none: that session has its own bus and unlocks it itself ("The cold open"). The detective's session after the
-scene, which no Play started, has a new bus, locked until the first pointer press in it.
+scene, which no Play started, has a new bus that comes on by itself, since a keyboard player may never press a pointer in it:
+silent under the title card, even where a press unlocks it (`hold`), then unlocked and faded in as Play's is at the card's cut
+(`on`, the one call `handOff.ts`'s `cutTo` makes for it); where the scene ended for a party with no card, at that session's
+first frame. Any other session no Play started is the engine's, locked until a pointer press.
 
 ### The gauges and the units
 

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { asHtml, installStandInDom, StandInElement } from "@csarkosh/engine/testing/standInDom";
 import { fakeCtx, param } from "@csarkosh/engine/testing/fakeAudio";
-import { EMPTY_GAME } from "../../src/game.js";
+import { EMPTY_GAME, walkSide } from "../../src/game.js";
+import { CARD_BLACK_MS, CARD_MS } from "../../src/game/coldOpen/titleCard.js";
 import { COLD_LOOK } from "../../src/game/coldOpen/coldGame.js";
 import { sayColdOpen } from "../../src/game/coldOpen/coldOpenCommand.js";
 import { filmTurn } from "../../src/game/filmTurn.js";
@@ -132,6 +133,77 @@ describe("Play's press and the sound it makes", () => {
     bus.setMuted(true);
     bus.unlock();
     expect(p.contexts[0]!.master()).toBe(0);
+    bus.dispose();
+  });
+});
+
+describe("the detective's session after the scene, with no pointer press in it", () => {
+  afterEach(() => vi.useRealTimers());
+  const walker = (): Walker => ({ id: 1, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), inside: newInside() });
+  const state = (tick: number, peers = 0): WalkState => ({ tick, players: new Map(Array.from({ length: 1 + peers }, (_, i) => [i + 1, { ...walker(), id: i + 1 }])), nextEntityId: 1, rngSeed: 1, cars: [] });
+  const fakeHost = (engaged: boolean) => {
+    const rec = () => () => undefined;
+    return {
+      base: { hour: 18, weather: {} }, appliedHour: 18, appliedWeather: {}, debugOn: false, seed: 20261121, canvas: { clientWidth: 1280, clientHeight: 720 },
+      renderer: { setView: rec(), project: () => null, cameraPosition: () => ({ x: 0, y: 1.6, z: 0 }) },
+      hud: { setPrompt: rec(), setMap: rec(), setLampKind: rec(), setSpeech: rec(), setHeard: rec(), setDark: rec(), flash: rec() },
+      input: { engaged, suppressed: false, setSuppressed: rec() },
+      ambient: { thud: rec(), car: rec(), indoor: rec(), setHush: rec(), prepareMotif: rec(), motif: rec(), cutMotif: rec() },
+    };
+  };
+  type Handed = { launched(h: unknown): void; live(): boolean; end(): void };
+
+  /** The scene ended for a party, with the card where the host was playing and with none where a peer came in: the next session's opening. */
+  function ended(card: boolean) {
+    vi.useFakeTimers();
+    const p = page();
+    p.side.played();
+    const cold = PORTASHTON_PAGE.game.side(fakeHost(card) as never);
+    cold.atRest();
+    p.host.lobby = { state: { role: "host", members: [1] } };
+    cold.beforeSync(undefined as never, state(1, card ? 0 : 1), 1, 1 / 60);
+    const handed = p.side.openingFor(undefined as never, false) as unknown as Handed;
+    expect(p.doc.body.querySelector("div.cold-card") !== null).toBe(card);
+    expect(PORTASHTON_PAGE.game).toBe(EMPTY_GAME);
+    const bus = PORTASHTON_PAGE.game.audio();
+    cold.dispose();
+    return { p, handed, bus };
+  }
+
+  it("is silent under the card and the black, and comes on by itself at the cut, once", async () => {
+    const { p, handed, bus } = ended(true);
+    handed.launched({ ready: Promise.resolve(), cover: () => () => undefined, engage: () => Promise.resolve(true) });
+    await vi.advanceTimersByTimeAsync(CARD_MS + CARD_BLACK_MS - 1);
+    expect(handed.live()).toBe(true);
+    expect(p.contexts).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(handed.live()).toBe(false);
+    expect(p.running()).toBe(1);
+    bus.unlock();
+    playSound.on();
+    expect(p.contexts).toHaveLength(1);
+    bus.dispose();
+    expect(p.running()).toBe(0);
+  });
+
+  it("comes on at the session's first frame where the scene ended with no card, and not before", () => {
+    const { p, handed, bus } = ended(false);
+    expect(p.contexts).toHaveLength(0);
+    const next = walkSide(fakeHost(false) as never);
+    expect(p.contexts).toHaveLength(0);
+    next.beforeSync(undefined as never, state(1), 1, 1 / 60);
+    expect(p.running()).toBe(1);
+    handed.end();
+    bus.dispose();
+  });
+
+  it("leaves any other session that no Play started as it was: locked at its first frame", () => {
+    const p = page(SEEN);
+    const handed = p.side.openingFor(undefined as never, true) as unknown as Handed;
+    const bus = EMPTY_GAME.audio();
+    walkSide(fakeHost(true) as never).beforeSync(undefined as never, state(1), 1, 1 / 60);
+    expect(p.contexts).toHaveLength(0);
+    handed.end();
     bus.dispose();
   });
 });

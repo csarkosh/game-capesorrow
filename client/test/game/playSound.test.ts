@@ -3,6 +3,9 @@ import { fakeCtx, param } from "@csarkosh/engine/testing/fakeAudio";
 import { PORTASHTON_LOOK } from "../../src/look.js";
 import { createPlaySound, FADE_IN_S, type GestureTarget } from "../../src/game/playSound.js";
 
+/** Every context refuses to run while this is so, as a browser's does outside a gesture. */
+let refusing = false;
+
 /** A context with a state and `resume`, as a browser's: `resume` runs it unless told to refuse. */
 function context(start: "running" | "suspended" = "suspended") {
   const { ctx, created, clock } = fakeCtx();
@@ -14,7 +17,7 @@ function context(start: "running" | "suspended" = "suspended") {
   const c = Object.assign(ctx as unknown as Record<string, unknown>, {
     resume: () => {
       made.resumes++;
-      if (made.refuse) return Promise.reject(new Error("not allowed"));
+      if (made.refuse || refusing) return Promise.reject(new Error("not allowed"));
       set("running");
       return Promise.resolve();
     },
@@ -176,5 +179,97 @@ describe("the sound Play starts", () => {
       page: () => page().target,
     });
     expect(() => sound.pressed(false, PORTASHTON_LOOK.weather!)).not.toThrow();
+  });
+});
+
+describe("the sound of a session that is seen with no press in it", () => {
+  const scene = (c: ReturnType<typeof context>) => faded(c)[0]?.gain;
+
+  it("comes on at the call, with no pointer press: unlocked once, in from silence as Play's does, under the mute and the volume", () => {
+    const { sound, contexts } = setUp();
+    const bus = sound.session();
+    bus.setMuted(true);
+    sound.on();
+    expect(contexts.length).toBe(1);
+    expect(scene(contexts[0]!)?.ramps.slice(-2)).toEqual([
+      { kind: "set", value: 0, time: 0 },
+      { kind: "linear", value: 1, time: FADE_IN_S },
+    ]);
+    expect(master(contexts[0]!).gain.value).toBe(0);
+    // Again, and the engine's own pointer press after it: nothing more, and no second fade.
+    const ramps = scene(contexts[0]!)!.ramps.length;
+    sound.on();
+    bus.unlock();
+    expect(contexts.length).toBe(1);
+    expect(scene(contexts[0]!)!.ramps.length).toBe(ramps);
+  });
+
+  it("runs at the next key where the browser holds its context", async () => {
+    const { sound, contexts, on } = setUp();
+    sound.session();
+    // Refused outside a gesture, as a browser does.
+    refusing = true;
+    sound.on();
+    refusing = false;
+    await Promise.resolve();
+    expect(contexts.map((c) => c.made.state)).toEqual(["suspended"]);
+    on.fire("keydown");
+    expect(contexts[0]!.made.state).toBe("running");
+  });
+
+  it("is silent while held though a press unlocks it, and comes in as it is let on, or freed", () => {
+    for (const how of ["on", "free"] as const) {
+      const { sound, contexts } = setUp();
+      sound.hold();
+      const bus = sound.session();
+      bus.unlock();
+      const c = contexts[0]!;
+      c.clock.currentTime = 3;
+      const silenced = c.created.gains.filter((g) => g.gain.ramps.length > 0 && g.gain.ramps.at(-1)!.value === 0);
+      expect(silenced.length).toBe(1);
+      expect(faded(c).length).toBe(0);
+      sound[how]();
+      expect(faded(c)).toEqual(silenced);
+    }
+  });
+
+  it("stays locked where the hold is freed with no press, until the engine's own, at its own level", () => {
+    const { sound, contexts } = setUp();
+    sound.hold();
+    const bus = sound.session();
+    sound.free();
+    expect(contexts.length).toBe(0);
+    bus.unlock();
+    expect(contexts.length).toBe(1);
+    expect(faded(contexts[0]!).length).toBe(0);
+  });
+
+  it("makes nothing where the session has gone, or none has a bus", () => {
+    const { sound, contexts } = setUp();
+    sound.on();
+    sound.session().dispose();
+    sound.on();
+    expect(contexts.length).toBe(0);
+  });
+
+  it("comes on at the next session's first frame where that was asked, once, and at no other's", () => {
+    const { sound, contexts } = setUp();
+    sound.session();
+    sound.framed();
+    expect(contexts.length).toBe(0);
+    sound.onAtFirstFrame();
+    sound.session();
+    expect(contexts.length).toBe(0);
+    sound.framed();
+    expect(contexts.length).toBe(1);
+    sound.session();
+    sound.framed();
+    expect(contexts.length).toBe(1);
+    // Back on the title, what was asked is over.
+    sound.onAtFirstFrame();
+    sound.drop();
+    sound.session();
+    sound.framed();
+    expect(contexts.length).toBe(1);
   });
 });
