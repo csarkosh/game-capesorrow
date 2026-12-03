@@ -36,6 +36,9 @@ const STYLE = `
 .walk-hud .say { position: absolute; transform: translate(-50%, -100%); max-width: 22em; padding: 3px 8px; border-radius: 6px; background: #0b0d10b8; color: #f0efe9; font: 13px/1.3 ui-sans-serif, system-ui, sans-serif; text-align: center; white-space: normal; text-shadow: 0 1px 1px #000; will-change: transform, opacity; }
 .walk-hud .say.mean { color: #ffd9c2; }
 .walk-hud .heard { position: absolute; left: 50%; bottom: 13%; transform: translateX(-50%); max-width: 28em; padding: 3px 10px; border-radius: 6px; background: #0b0d10b8; color: #e4e3dc; font: italic 13px/1.3 ui-sans-serif, system-ui, sans-serif; text-align: center; text-shadow: 0 1px 1px #000; transition: opacity 400ms ease; opacity: 0; }
+/* In a language other than English (see i18n/), a caption's lines are balanced, so a wrapped line leaves no word or letter alone on the next; Chinese, Japanese and Korean are not slanted, which their letters do not take. English is set as it always was. */
+html:not([lang="en"]) .walk-hud .say, html:not([lang="en"]) .walk-hud .heard { text-wrap: balance; }
+html:lang(zh) .walk-hud .heard, html:lang(ja) .walk-hud .heard, html:lang(ko) .walk-hud .heard { font-style: normal; }
 /* The lamp's hint and the Pause button are Day Hike's (game-dayhike client/src/game/hud.ts), to the pixel: the rules are repeated here, not shared. */
 /* The lamp's hint, for a keyboard: the lamp's icon and its key, at the bottom left corner (the map and the roster sit at the right), as faint as the touch controls sit and lit with the lamp. Hidden by default: the touch layer has its own button. */
 .walk-hud .lamp {
