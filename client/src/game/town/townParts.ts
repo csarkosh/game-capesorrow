@@ -34,7 +34,7 @@ import { PROP_ROUGHNESS } from "@csarkosh/engine/game/propBoxes";
 import { SLICE_READ_UNITS, sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { WET_CAP } from "@csarkosh/engine/game/wetSurface";
 import { townStart } from "../../sim/town/start.js";
-import { createHighwayStream, type HighwayStream } from "./highwayParts.js";
+import { BUILD_REACH as ROAD_REACH, createHighwayStream, type HighwayStream } from "./highwayParts.js";
 import { createRailStream, type RailStream } from "./railParts.js";
 import { SignAtlas } from "./signAtlas.js";
 import { createPaintSurface, paintRequest } from "./signPaint.js";
@@ -201,9 +201,22 @@ function inView(planes: readonly ViewFrustumPlane[], m: Made): boolean {
   return true;
 }
 
-/** The town's parts, with what a film or the cold open may ask of them: its windows' light, the look its glows' gain reads (play's by default), and no people (`people: false`: none outside or in the rooms, and no walkers); `townParts` (play) asks nothing. */
-export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<GameLook>; people?: boolean }): RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPartsApi> => (host: RenderHost) => {
+/**
+ * What a session that starts on the highway asks of the town's parts (`../driveIn/driveInGame.ts`).
+ *
+ * `from`: the place it starts at, in the car; it is cut to as the car sets off. The town's cells are
+ * made nearest there first, the car's model is asked for at once and not after the town, and the world is not ready to be seen (`ready`) until the town,
+ * the highway's and the railroad's cells round the camera and the car all stand: the road is under the car on the first frame, and the
+ * town's making, whose first slice alone is a long frame, is never in the scene.
+ */
+export type StartAway = { from?: (seed: number) => { x: number; z: number } };
+
+/** The town's parts, with what a film or the cold open may ask of them: its windows' light, the look its glows' gain reads (play's by default), and no people (`people: false`: none outside or in the rooms, and no walkers); `townParts` (play) asks nothing. `StartAway` is the drive in's. */
+export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<GameLook>; people?: boolean } & StartAway): RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPartsApi> => (host: RenderHost) => {
   const look = opts.look ?? PORTASHTON_LOOK;
+  // Told once the town, the road and the car stand, where the session starts on the road (`from`).
+  let whole: Promise<void> | null = null;
+  let tellWhole: (() => void) | null = null;
   // What the lamps' thrown light and the people's lamps are scaled by, with the film's dimming of the other night lights (1 in play).
   const otherGain = opts.windowLight?.others ?? 1;
   const base = noParts(host);
@@ -611,7 +624,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       // The railroad's own materials (its draw order is its own, after the town's), reading the same texture layers and wear.
       const materials = { flat: material(true, wearsTextures), solid: material(false, wearsTextures) };
       worldSeed = forest.seed;
-      const start = townStart(worldSeed);
+      const start = (opts.from ?? townStart)(worldSeed);
       const railDraw = { engine, scene, materials, textured: wearsTextures, orders: { flat: orders.of(materials.flat) ?? DRAW_ORDER.scenery, solid: orders.of(materials.solid) ?? DRAW_ORDER.scenery } };
       rail = createRailStream(host, railDraw, worldSeed);
       // The highway's cells share the railroad's flat material (the town's own, with the depth lead of the flat ground) and its draw order.
@@ -834,6 +847,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
 
       building = true;
       host.jobs.begin(owner, build(), false, "town");
+      if (opts.from !== undefined) car.begin();
 
       // The walkers' trips, as the scheduler's idle work: what is left of a frame's share when no job that cannot wait is pending. Not a timer's: a timer's slices
       // come on top of that share, a few in a frame. Nor a patient job: those run in the order they were begun, so the vehicles' and the car's models, begun
@@ -1059,6 +1073,16 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
           setMeshVisible(m.mesh, want);
         }
       }
+      if (tellWhole !== null && side.waiting() === 0 && highway?.stands() === true && rail?.stands(ROAD_REACH) === true && car?.settled() === true) {
+        tellWhole();
+        tellWhole = null;
+      }
+    },
+
+    ready() {
+      if (opts.from === undefined || host.forest === null) return base.side.ready();
+      whole ??= new Promise<void>((resolve) => (tellWhole = resolve));
+      return whole;
     },
 
     waiting: () => (building ? Math.max(1, left) : 0) + (textures?.pending() ?? 0),

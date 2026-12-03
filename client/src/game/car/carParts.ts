@@ -63,8 +63,10 @@ export const PATCH_ALPHA = 0.9;
 const PATCH_COLOUR: [number, number, number] = [0.03, 0.03, 0.035];
 
 export type CarParts = {
-  /** Begins loading the model. Once, after the town stands. */
+  /** Begins loading the model. Once, after the town stands (with the town's making, in a session that starts in the car). */
   begin(): void;
+  /** Whether there is nothing more to come of it: its meshes are made, or its model failed and no car is drawn. */
+  settled(): boolean;
   /**
    * The cars this frame draws. `cars` is the state's; `tick` the state's tick; `alpha` how far the frame is into the tick; `dt` the frame's
    * seconds; `driven` the id of the car the local player drives (0 for none), whose record changes once a tick and is blended by `alpha`.
@@ -415,6 +417,7 @@ export function createCarParts(host: VehiclePartsHost & { groundAt(x: number, z:
 
   return {
     begin,
+    settled: () => ready || failed,
     frame,
     pose: (id) => {
       const e = entries.get(id);
