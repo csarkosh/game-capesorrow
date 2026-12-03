@@ -158,7 +158,7 @@ function freeDoor(world: RiderWorld, car: Car, seat: number): boolean {
 
 /**
  * A press, on the host. The lamp bit from a seated driver flips the car's lamps. The interact bit from a player on foot at a
- * door takes the seat at once, so two players on one tick cannot share it, and the player starts getting in, if the car is under `LEAVE_SPEED` and the player's feet are within `DOOR_HEIGHT` of its wheels' plane. From a seated
+ * door takes the seat at once (refused, for any seat, to a player with a drink in them: `mayBoard`), so two players on one tick cannot share it, and the player starts getting in, if the car is under `LEAVE_SPEED` and the player's feet are within `DOOR_HEIGHT` of its wheels' plane. From a seated
  * player in a car under `LEAVE_SPEED` it starts getting out, if the seat's door or the one across is free: if neither is, nothing changes.
  */
 export function carPressed(world: RiderWorld, p: Rider, bits: number): void {

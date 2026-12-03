@@ -42,6 +42,24 @@ describe("a drink in you keeps you out of every seat", () => {
     });
   }
 
+  for (const door of [1, 2, 3]) {
+    it(`passenger door ${door}, driver's seat held: a drink keeps the player out, a sober player gets in`, () => {
+      const car = reset();
+      const other = addPlayer(world, WALK_RULES);
+      car.seats[0] = other.id;
+      const drunk = atDoor(car, door);
+      consume(drunk.needs, "beer", world.state.tick);
+      carPressed(world, drunk, INTERACT_BIT);
+      expect(drunk.ride.phase).toBe(FOOT);
+      expect(car.seats.slice(1)).toEqual([0, 0, 0]);
+      const sober = atDoor(car, door);
+      carPressed(world, sober, INTERACT_BIT);
+      expect(sober.ride.phase).toBe(ENTERING);
+      expect(sober.ride.seat).toBe(door);
+      expect(car.seats[door]).toBe(sober.id);
+    });
+  }
+
   it("any drink: whiskey and wine too, and two of them", () => {
     for (const item of ["whiskey", "wine"] as const) {
       const car = reset();
