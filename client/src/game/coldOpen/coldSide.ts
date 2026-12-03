@@ -59,7 +59,7 @@ import { flashChoice } from "../flashing.js";
 import { createCatch } from "./coldCatch.js";
 import { coldDebug, installColdDebug, nextLine, sceneLine, type ColdSeenLook, type ColdSoundEntry } from "./coldDebug.js";
 import type { ColdBeat, ColdBeatListener, SceneBeat } from "./coldCues.js";
-import { COLD_MIX, SWELL_PEAK, herLevel, swellLevel, type HerReserve } from "./coldMix.js";
+import { COLD_MIX, SWELL_PEAK, dbGain, herLevel, swellLevel, type HerReserve } from "./coldMix.js";
 import { MoveButton } from "@csarkosh/engine/sim/core";
 import { WALK_SPEED } from "@csarkosh/engine/sim/constants";
 import { DOOR_OPEN, barExitAt, doorClear, doorLeaves, doorOpenAt } from "./barExit.js";
@@ -449,12 +449,15 @@ export function createColdOpenSide(
     steer.turn(held, held, 0);
     steer.follow(() => held);
   };
-  /** What sounds with visit `n`'s reaction besides the hit at its peak: the hit's share from her `lead` on, and the swell under the build at its loudest over her line. */
+  /** What sounds with visit `n`'s reaction besides the hit at its peak: the hit's share from her `lead` on, and under the build its frames and the swell at their loudest over her line. */
   const reserveFor = (n: number, lead: number): HerReserve => {
     const hitAfterLead = sound?.coldHitAfter(lead, n) ?? 1;
     const seconds = (herTable()[n] ?? { seconds: 0 }).seconds;
-    const swell = holdAt === null ? 0 : SWELL_PEAK * swellLevel(playedT - holdAt + seconds, null, sound?.coldMix() ?? COLD_MIX);
-    return { hitAfterLead, swell };
+    const mix = sound?.coldMix() ?? COLD_MIX;
+    const swell = holdAt === null ? 0 : SWELL_PEAK * swellLevel(playedT - holdAt + seconds, null, mix);
+    // Under the last's hold the build plays: a frame's tear and crackle together, at most the burst's ceiling.
+    const build = holdAt === null ? 0 : dbGain(mix.burst);
+    return { hitAfterLead, swell, build };
   };
   resetHand();
   resetWatch();

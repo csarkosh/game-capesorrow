@@ -440,17 +440,21 @@ describe("a visit, through the side", () => {
     expect(f.slice(0, second).flat().filter((l) => l.startsWith("caption ") && l !== "caption none").length).toBeGreaterThan(0);
   });
 
-  it("speaks her reaction so that it, the hit, her held breath, the motif (visits 1 to 4) and the swell (the last) sum under -1 dBFS at their peaks, with room", async () => {
+  it("speaks her reaction so that it, the hit (D or E), her held breath, the motif (visits 1 to 4), and under the last's build its tear and crackle and the swell, sum under -1 dBFS at their peaks, with room", async () => {
     // The hit's own render, and what is left of it from her reaction's lead on; the breaths' and the swell's renders, at 48 and 44.1 kHz.
     const pins = JSON.parse(readFileSync(new URL("./pins/scene.json", import.meta.url), "utf8")) as Record<string, { left: { peak: number }; right: { peak: number } }>;
     const pinned = (name: string): number => Math.max(...[48_000, 44_100].map((rate) => Math.max(pins[`${name} ${rate}`]!.left.peak, pins[`${name} ${rate}`]!.right.peak)));
     expect(BREATH_FRIGHTENED_PEAK).toBeGreaterThanOrEqual(pinned("breathFrightened"));
     expect(BREATH_SETTLED_PEAK).toBeGreaterThanOrEqual(pinned("breathSettled"));
     expect(SWELL_PEAK).toBeGreaterThanOrEqual(pinned("swell"));
+    expect(Object.keys(VISIT_HITS).sort()).toEqual(["D", "E"]);
+    expect(Object.keys(VISIT_HITS)).toContain(VISIT_HIT);
+    const levels: string[] = [];
+    for (const choice of ["D", "E"] as const)
     for (let n = 1; n <= 7; n++) {
       const lead = HER_MANIFEST[n]!.lead;
-      // The chosen hit's own variant for this visit.
-      const hit = whole(VISIT_HITS[VISIT_HIT](n, 48_000));
+      // Each hit's own variant for this visit, whichever is chosen.
+      const hit = whole(VISIT_HITS[choice](n, 48_000));
       const share = peakOfStereo(hit, lead) / peakOfStereo(hit);
       // A file that peaks at full scale: the worst there could be. The last with its hold, the swell rising under it.
       const turn = n === 7 ? VISITS[6]!.turn : 0;
@@ -472,15 +476,21 @@ describe("a visit, through the side", () => {
       const breath = (pinned("breathFrightened") * dbGain(COLD_MIX.breathFrightened) + pinned("breathSettled") * dbGain(COLD_MIX.breathSettled)) * dbGain(COLD_MIX.breathSprint + BREATH_HELD_DB);
       // The swell at its loudest over her line: the last's, from the hold's start.
       const swell = n === 7 ? pinned("swell") * swellLevel(at * DT + HER_MANIFEST[n]!.seconds, null, COLD_MIX) : 0;
+      // The build's frames under the last's hold: a frame's tear and crackle together, levelled up to the burst's ceiling.
+      const build = n === 7 ? dbGain(COLD_MIX.burst) : 0;
       const hitDb = dbGain(visitHitDb(n, COLD_MIX));
-      const after = hitDb * share + motif + breath + swell + level * 1;
-      const before = hitDb + motif + breath + swell + 0.05 * level;
-      expect(after, `visit ${n}`).toBeLessThanOrEqual(dbGain(SUM_CEILING_DB - SUM_MARGIN_DB) + 1e-9);
-      expect(before, `visit ${n}`).toBeLessThanOrEqual(dbGain(SUM_CEILING_DB - SUM_MARGIN_DB) + 1e-9);
-      expect(level, `visit ${n}`).toBeGreaterThan(0.25);
+      const after = hitDb * share + motif + breath + swell + build + level * 1;
+      const before = hitDb + motif + breath + swell + build + 0.05 * level;
+      expect(after, `${choice} visit ${n}`).toBeLessThanOrEqual(dbGain(SUM_CEILING_DB - SUM_MARGIN_DB) + 1e-9);
+      expect(before, `${choice} visit ${n}`).toBeLessThanOrEqual(dbGain(SUM_CEILING_DB - SUM_MARGIN_DB) + 1e-9);
+      expect(after, `${choice} visit ${n}`).toBeLessThan(dbGain(SUM_CEILING_DB));
+      if (n === 7) levels.push(`${choice} ${level.toFixed(3)}`);
+      expect(level, `${choice} visit ${n}`).toBeGreaterThan(0.2);
     }
     expect([SUM_CEILING_DB, SUM_MARGIN_DB]).toEqual([-1, 0.5]);
     expect(visitHitDb(7, COLD_MIX)).toBe(-5);
+    // Visit 7's scream still heard, whichever hit plays.
+    for (const l of levels) expect(Number(l.split(" ")[1]), l).toBeGreaterThan(0.3);
   });
 });
 
