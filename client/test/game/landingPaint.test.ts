@@ -95,6 +95,20 @@ describe("the warning of flashing images across a repaint", () => {
     expect(home.children.map((el) => el.className || el.tagName)).toEqual(["H1", "flashing", "controls"]);
   });
 
+  it("is the sign beside the words: the heading, the sentence and the choice, as they are said", () => {
+    const { container, handle } = landing();
+    const warning = container.descendants().find((el) => el.className === "flashing")!;
+    const [sign, said] = warning.children;
+    expect(warning.children).toHaveLength(2);
+    expect([sign!.className, sign!.textContent, sign!.getAttribute("aria-hidden")]).toEqual(["sign", "\u26a0\ufe0e", "true"]);
+    const shown = (): string[] => said!.children.filter((el) => !el.hidden && el.style.display !== "none").map((el) => `${el.tagName} ${el.textContent}`);
+    expect(shown()).toEqual(["H2 Warning", "P This game contains flashing images and sudden sounds.", "LABEL Play without flashing"]);
+    handle.setView(landingModel({ calmFlashing: { chosen: false, device: true } }));
+    expect(shown()).toEqual(["H2 Warning", "P This game contains flashing images and sudden sounds.", "P Reduced motion is on, so it plays without flashing."]);
+    // What the section and the checkbox are named and described by is in it.
+    expect(warning.descendants().filter((el) => el.id !== "").map((el) => el.id)).toEqual(["flashing-head", "flashing-line"]);
+  });
+
   it("has a line in the choice's place where the device asks for reduced motion", () => {
     const { container, handle } = landing();
     const box = container.descendants().find((el) => el.tagName === "INPUT")!;

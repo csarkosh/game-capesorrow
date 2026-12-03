@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createFlashChoice, FLASH_KEY } from "../../src/game/flashing.js";
-import { LANDING_STYLE } from "../../src/game/landing.js";
+import { LANDING_STYLE, WARNING_AMBER } from "../../src/game/landing.js";
 import { landingModel } from "../../src/game/landingModel.js";
 import { FLASHING_CALM, FLASHING_DEVICE, FLASHING_HEAD, FLASHING_LINE } from "../../src/game/words.js";
 
@@ -49,10 +49,10 @@ describe("the choice to play without the flashing", () => {
 
 describe("the warning on the title page", () => {
   it("says in plain words what is coming and offers the calm version", () => {
-    expect(FLASHING_HEAD).toBe("Warning: flashing images");
-    expect(FLASHING_LINE).toBe("The opening has a few seconds of rapid flashing, which can trigger seizures in people with photosensitive epilepsy, and a sudden, very loud sound.");
-    expect(FLASHING_CALM).toBe("Play it without the flashing, with quieter sound");
-    expect(FLASHING_DEVICE).toBe("Your device asks for reduced motion, so it plays without the flashing and with quieter sound.");
+    expect(FLASHING_HEAD).toBe("Warning");
+    expect(FLASHING_LINE).toBe("This game contains flashing images and sudden sounds.");
+    expect(FLASHING_CALM).toBe("Play without flashing");
+    expect(FLASHING_DEVICE).toBe("Reduced motion is on, so it plays without flashing.");
     expect(landingModel({}).flashing).toEqual({ head: FLASHING_HEAD, line: FLASHING_LINE, choice: { label: FLASHING_CALM, on: false } });
     expect(landingModel({ calmFlashing: { chosen: true, device: false } }).flashing.choice).toEqual({ label: FLASHING_CALM, on: true });
     // The device's own setting leaves nothing to choose.
@@ -64,13 +64,18 @@ describe("the warning on the title page", () => {
     for (const input of [{}, { launching: true }, { follower: true }]) expect(landingModel(input).flashing.line).toBe(FLASHING_LINE);
   });
 
-  it("stands between the title and Play, over its own dark ground, and is read out with its choice", () => {
+  it("stands between the title and Play, over a see-through panel, and is read out with its choice", () => {
     expect(SOURCE).toContain("home.append(title, warning, dynamic);");
     expect(SOURCE).toContain('box.setAttribute("aria-describedby", "flashing-line");');
     expect(SOURCE).toContain('warning.setAttribute("aria-labelledby", "flashing-head");');
     // A shape beside the words, so it is not colour alone that says it is a warning.
     expect(SOURCE).toContain('sign.textContent = "\\u26a0\\ufe0e";');
     const css = LANDING_STYLE.slice(LANDING_STYLE.indexOf(".landing .flashing {"));
-    expect(css.slice(0, css.indexOf("}"))).toContain("background: rgb(12, 15, 17)");
+    // A see-through panel with an amber line down its left, and the letters' own shadow.
+    const box = css.slice(0, css.indexOf("}"));
+    expect(box).toContain("background: rgba(12, 15, 17, 0.56)");
+    expect(box).toContain(`border-left: 3px solid ${WARNING_AMBER}`);
+    expect(box).toContain("text-align: left");
+    expect(box).toContain("text-shadow:");
   });
 });
