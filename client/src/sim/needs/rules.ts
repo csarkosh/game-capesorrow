@@ -24,7 +24,7 @@ export const WASH_TICKS = 300;
 /** The drinks at which the bar refuses alcohol. */
 export const CUT_OFF = 6;
 /** How far beside a spot (metres) a player is put when they get up, tried at these distances. */
-const BESIDE = [0.6, 0.9, 1.2] as const;
+const BESIDE = [0.6, 0.9, 1.2, 1.6, 2.0] as const;
 
 /** What the rules read of a player. */
 export type NeedsPlayer = {
@@ -78,7 +78,7 @@ function getUp(room: InsideRoom, p: NeedsPlayer): void {
     // The spot's facing in the room's frame, and the directions beside it.
     const fs = sp.fx * room.tx + sp.fz * room.tz;
     const fd = -(sp.fx * room.nx + sp.fz * room.nz);
-    const dirs = [[-fs, -fd], [-fd, fs], [fd, -fs], [fs, fd]] as const;
+    const dirs = [[-fs, -fd], [-fd, fs], [fd, -fs], [fs, fd], [-fs - fd, -fd + fs], [-fs + fd, -fd - fs], [fs - fd, fd + fs], [fs + fd, fd - fs]] as const;
     const feet = sp.y - room.floorY;
     for (let k = 0; k < BESIDE.length; k++) {
       for (let j = 0; j < dirs.length; j++) {

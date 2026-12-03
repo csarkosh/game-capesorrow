@@ -7,8 +7,9 @@ import { WALK } from "../../src/net.js";
 import { WALK_RULES, type Walker, type WalkWorld } from "../../src/sim.js";
 import { newCar } from "../../src/sim/car/start.js";
 import { INTERACT_BIT, LAMP_BIT, HORN_BIT, ORDER_BIT } from "../../src/sim/car/tuning.js";
+import { doorPlace } from "../../src/sim/car/seats.js";
 import { FOOT } from "../../src/sim/car/types.js";
-import { fromRoom, insideRooms, INSIDE, SITTING, ASLEEP, OUTSIDE, roomDoorAt, type InsideRoom } from "../../src/sim/inside/rooms.js";
+import { fromRoom, insideRooms, INSIDE, SITTING, ASLEEP, newInside, roomDoorAt, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { insidePut } from "../../src/sim/inside/rules.js";
 import { drinksNow } from "../../src/sim/needs/needs.js";
 import { CUT_OFF, EAT_TICKS, SERVE_TICKS, needsPressed, needsStep } from "../../src/sim/needs/rules.js";
@@ -179,15 +180,47 @@ describe("sitting and ordering", () => {
   it("a press to board a car never reaches carPressed from a room", () => {
     const w = fresh();
     const r = room("bar");
-    const p = addPlayer(w, WALK_RULES);
-    insidePut(w, p, r.id);
-    // a car standing at the player's feet in the street, in the room's own place: a press in the room does not board it
     const car = w.state.cars[0]!;
-    car.x = p.pos.x;
-    car.z = p.pos.z;
-    press(w, p, INTERACT_BIT);
-    expect(p.ride.phase).toBe(FOOT);
-    expect(p.inside.phase === OUTSIDE).toBe(false);
+    const inRoomPlayer = addPlayer(w, WALK_RULES);
+    insidePut(w, inRoomPlayer, r.id);
+    const streetPlayer = addPlayer(w, WALK_RULES);
+    // The car stands so that the driver's door is exactly where the player in the room stands, at the same height.
+    car.speed = 0;
+    car.x = 0;
+    car.z = 0;
+    const door = { x: 0, z: 0 };
+    doorPlace(car, 0, door);
+    car.x = inRoomPlayer.pos.x - door.x;
+    car.z = inRoomPlayer.pos.z - door.z;
+    car.y = inRoomPlayer.pos.y - PLAYER_HALF.y;
+    // Control: a player on the street at that very place does board.
+    streetPlayer.pos = { ...inRoomPlayer.pos };
+    streetPlayer.inside = newInside();
+    press(w, streetPlayer, INTERACT_BIT);
+    expect(streetPlayer.ride.phase).not.toBe(FOOT);
+    expect(car.seats[0]).toBe(streetPlayer.id);
+    car.seats[0] = 0;
+    // From the room, the same press does not.
+    press(w, inRoomPlayer, INTERACT_BIT);
+    expect(inRoomPlayer.ride.phase).toBe(FOOT);
+    expect(car.seats.every((x) => x === 0)).toBe(true);
+  });
+
+  it("every seat of the bar and the cafe lets a player up beside it, never on it", () => {
+    for (const name of ["bar", "cafe"]) {
+      const r = room(name);
+      const n = spotsOf(r).filter((x) => x.kind === "seat").length;
+      for (let k = 0; k < n; k++) {
+        const w = fresh();
+        const { p } = besideSeat(w, r, k);
+        press(w, p, INTERACT_BIT);
+        if (p.inside.phase !== SITTING) continue;
+        const at = { ...p.pos };
+        press(w, p, INTERACT_BIT);
+        expect(p.inside.phase, `${name} seat ${k}`).toBe(INSIDE);
+        expect(Math.hypot(p.pos.x - at.x, p.pos.z - at.z), `${name} seat ${k}`).toBeGreaterThan(0.3);
+      }
+    }
   });
 
   it("needsPressed answers false when not in a room", () => {
