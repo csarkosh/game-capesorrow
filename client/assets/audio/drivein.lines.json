@@ -4,7 +4,7 @@
     "seconds": 1.9759,
     "lead": 0.0,
     "tail": 0.0559,
-    "sha256": "b7a931ecd89dd34a96cbb5fd8cff768b3d7d2fc7752b8ac5e568929a83f4eac8",
+    "sha256": "c5ffc9cf2afa160bf3e66d6b17ad06d9720199fca890b635bdef9465cc4153b5",
     "paragraphEnds": false
   },
   {
@@ -12,7 +12,7 @@
     "seconds": 3.987,
     "lead": 0.0111,
     "tail": 0.0429,
-    "sha256": "ce67697220ce5195c803040d3061b1a681aae442a302c6e1835baf0a9dcf43dd",
+    "sha256": "c9fdcd2539c2e3929feb40e2fb044f7e99ff67fc8507a5142080463ac7d3951c",
     "paragraphEnds": false
   },
   {
@@ -20,7 +20,7 @@
     "seconds": 4.1669,
     "lead": 0.0101,
     "tail": 0.0898,
-    "sha256": "703c12564765dc5b63c3159ca27a065413b82bd3b9a2fc26a2a340b5d6cce5ae",
+    "sha256": "7205a931af2feca00e971e06caaa41d2cfaccff52faa52fde78af289e20d17b8",
     "paragraphEnds": false
   },
   {
@@ -28,7 +28,7 @@
     "seconds": 3.46,
     "lead": 0.0102,
     "tail": 0.0689,
-    "sha256": "f6b54b5bc4141ddd1373275109c68d25ca2a948692ac5b2ff7cbd02c24be0e3e",
+    "sha256": "f5e884b7be0fe7772b56e7bf85c92acd525685ea9e279711e042a436e559d453",
     "paragraphEnds": false
   },
   {
@@ -36,7 +36,7 @@
     "seconds": 5.6266,
     "lead": 0.0101,
     "tail": 0.2564,
-    "sha256": "16c1281400b5de85989b96c64461543dae707e62842d16f9338253994f28ea6b",
+    "sha256": "68aaad30072b79b041b61344cc0e0e58f75f512750ab0fcc02d3902711f760f1",
     "paragraphEnds": true
   },
   {
@@ -44,7 +44,7 @@
     "seconds": 3.5035,
     "lead": 0.0436,
     "tail": 0.0399,
-    "sha256": "4cd98bfd10d2d9c8d891b31cec06b4eaa80f9abee82adf1ee1b94d3650e21782",
+    "sha256": "fc7fedd010a194a5bb446d926b06306283a387a5fb71e9658f32f1abda445451",
     "paragraphEnds": false
   },
   {
@@ -52,7 +52,7 @@
     "seconds": 3.0218,
     "lead": 0.0101,
     "tail": 0.1417,
-    "sha256": "5de633adfeea32268a730ae26d6543273c6cabd49e9e23f7a96657c98ee9aedf",
+    "sha256": "a3e1d4170b948935b43502ca5b6aa509d9e1b181a4fac584d229501d113585c6",
     "paragraphEnds": true
   },
   {
@@ -60,7 +60,7 @@
     "seconds": 1.6882,
     "lead": 0.0183,
     "tail": 0.0699,
-    "sha256": "abbb0b12031964d0e4ae4350b6b245ee78e1accecd16b1369a989517317642ce",
+    "sha256": "2c5fcfdc3292f4d496e73cb52347e2ffae554316cd9907542e3da081289ef383",
     "paragraphEnds": false
   },
   {
@@ -68,7 +68,7 @@
     "seconds": 2.1301,
     "lead": 0.0101,
     "tail": 0.0399,
-    "sha256": "0d6ac6d1b8d053e68eccb1adb0e96f7ff93dc4bf8ef985c7b006fa79e7d7b812",
+    "sha256": "ea0a65a3bdbd807e3a84f2cd493d48d97ea5813545540ce499d2c959566defd8",
     "paragraphEnds": false
   }
 ]

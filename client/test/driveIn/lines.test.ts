@@ -156,6 +156,19 @@ describe("the files", () => {
     expect(there.map((file) => [file, sha256Of(readFileSync(dir + file))])).toEqual(entries.map((m) => [m.file, m.sha256]));
   });
 
+  // The repository allows no audio metadata: a file is mp3 frames from its first byte to its last. (A checkout without Git LFS holds pointers, which are not audio.)
+  it("carry no tag: none begins with ID3, none ends in a TAG block", () => {
+    const dir = `${ROOT}client/assets/audio/`;
+    const tagged = readdirSync(dir)
+      .filter((name) => name.endsWith(".mp3"))
+      .sort()
+      .map((name) => [name, readFileSync(dir + name)] as const)
+      .filter(([, bytes]) => bytes.length >= 1024)
+      .filter(([, bytes]) => bytes.subarray(0, 3).toString("latin1") === "ID3" || (bytes.length >= 128 && bytes.subarray(bytes.length - 128, bytes.length - 125).toString("latin1") === "TAG"))
+      .map(([name]) => name);
+    expect(tagged).toEqual([]);
+  });
+
   // Skipped, by name, where python3, ffmpeg or the manifest is missing: it decodes each file for its length too.
   it.skipIf(!ready)("match the manifest (cutLines.py --check; needs python3, ffmpeg and the committed files)", () => {
     const r = spawnSync("python3", ["-I", `${ROOT}tools/audio/cutLines.py`, "--check", "--out", `${ROOT}client/assets/audio`], { encoding: "utf8" });

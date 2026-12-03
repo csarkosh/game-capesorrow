@@ -7,7 +7,8 @@
 The times file is a list of {"sentence": str, "start": s, "end": s, "paragraph_ends": bool}, in order, in seconds of
 the recording. Each cut falls at the quietest 20 ms between two sentences (before the first and after the last, in the
 recording's lead and tail), so a file begins and ends in quiet; both ends fade over 5 ms, so there is no click.
-The files are mono mp3 at 128 kbit/s. The manifest, drivein.lines.json, is
+The files are mono mp3 at 128 kbit/s, and carry no tags: no ID3v2 at the start, no ID3v1 at the end, no metadata, so a file is
+mp3 frames from its first byte to its last (the repository allows no audio metadata). The manifest, drivein.lines.json, is
 [{"file", "seconds", "lead", "tail", "sha256", "paragraphEnds"}, ...]: `seconds` is the file's real decoded length; `lead` and
 `tail` are the quiet inside it before the first word and after the last (the times file's start and end against the cuts). `--check` says whether
 the files on disk are the manifest's. Needs ffmpeg.
@@ -120,7 +121,9 @@ def cut(args):
             # -ss and -t before -i: the fades are timed from the cut, not from the recording's start.
             "ffmpeg", "-v", "error", "-y", "-ss", "%.6f" % a, "-t", "%.6f" % length, "-i", args.recording,
             "-af", "afade=t=in:d=%.4f,afade=t=out:st=%.6f:d=%.4f" % (FADE_S, fade_out_at, FADE_S),
-            "-ac", "1", "-ar", str(RATE), "-c:a", "libmp3lame", "-b:a", BITRATE, path,
+            "-ac", "1", "-ar", str(RATE), "-c:a", "libmp3lame", "-b:a", BITRATE,
+            # no tags at all: no metadata copied, no ID3v2 header, no ID3v1 block
+            "-map_metadata", "-1", "-id3v2_version", "0", "-write_id3v1", "0", path,
         ]
         result = subprocess.run(cmd, capture_output=True)
         if result.returncode != 0:
@@ -152,6 +155,11 @@ def check(args):
         path = os.path.join(args.out, m["file"])
         if not os.path.exists(path):
             problems.append("%s is missing" % m["file"])
+            continue
+        with open(path, "rb") as fh:
+            data = fh.read()
+        if data[:3] == b"ID3" or (len(data) >= 128 and data[-128:-125] == b"TAG"):
+            problems.append("%s carries a tag (ID3 at its start or a TAG block at its end)" % m["file"])
             continue
         if sha256_of(path) != m["sha256"]:
             problems.append("%s does not match its sha256" % m["file"])
