@@ -400,6 +400,27 @@ describe("the hand-over", () => {
     expect(overOn(thumb(0), (i) => (i < 20 ? cmd({ moveZ: 0.8 }) : cmd({ moveZ: 0.7, moveX: 0.6 })))).toBe(20);
   });
 
+  for (const axis of ["moveZ", "moveX"] as const) {
+    for (const way of [1, -1]) {
+      const at = (v: number): InputCommand => cmd({ [axis]: v * way });
+
+      it(`counts a resting thumb's push further the same way, and no drift of it: ${axis}, ${way}`, () => {
+        expect(overOn(at(0.3), (i) => at(i < 60 ? 0.3 : 1))).toBe(60);
+        expect(overOn(at(0.2), (i) => at(i < 60 ? 0.2 : 1))).toBe(60);
+        // 0.4 further than at the hand-over is the push, however slowly it comes; less is not.
+        expect(overOn(at(0.3), (i) => at(i < 60 ? 0.3 : 0.7))).toBe(60);
+        expect(overOn(at(0.3), (i) => at(Math.min(0.6, 0.3 + i / 200)))).toBe(0);
+      });
+
+      it(`counts a push to the stop where there is no 0.4 left, but not a thumb or a key already there: ${axis}, ${way}`, () => {
+        expect(overOn(at(0.7), (i) => at(i < 60 ? 0.7 : 1))).toBe(60);
+        expect(overOn(at(0.7), (i) => at(i < 60 ? 0.7 : 0.9))).toBe(0);
+        expect(overOn(at(0.95), (i) => at(i % 2 === 0 ? 0.95 : 1))).toBe(0);
+        expect(overOn(at(1), () => at(1))).toBe(0);
+      });
+    }
+  }
+
   it("takes the first sample after it for what was held, where the ride had none", () => {
     const drive = createSelfDrive(SEED, run);
     drive.begin();

@@ -8,7 +8,7 @@
  * `createSelfDrive` is the scene's account of whose the wheel is. `waiting`: the car is held at its start, where the steering is live
  * and any throttle is the roll, so the command is nothing at all. `riding`: the command is the self-drive's. `carried`: the wheel is the
  * player's for the asking, and the car keeps its lane and its speed until they ask or `CARRY_S` is up. What the player already held as the
- * wheel was handed over is not asking: it counts once let go and pressed again. Their other buttons (the lights, the horn) are theirs at
+ * wheel was handed over is not asking: it counts once let go and pressed again, or, of a stick, pushed well further. Their other buttons (the lights, the horn) are theirs at
  * once, on the same terms. `over`: the sample goes through as it came.
  */
 import { MoveButton, type InputCommand } from "@csarkosh/engine/sim/core";
@@ -38,6 +38,13 @@ export const REST_WITHIN = 0.15;
 export const PRESS_FROM = 0.25;
 /** The same, while the other of the two is still held from before the hand-over: a thumb holding a stick up wanders sideways by less. A key is 1, so it always counts. */
 export const PRESS_BESIDE = 0.5;
+
+/**
+ * A stick held from before the hand-over is the player's once it is pushed this much further the same way than it was then: a thumb resting
+ * off its centre is no reason to keep the wheel from a player who pushes. Where that would be past the stop, the stop (`STOP_FROM`) is enough,
+ * unless it was all but there already (`NEAR_STOP`), as a held key is: that one has to be let go.
+ */
+const PUSH_FURTHER = 0.4, STOP_FROM = 0.97, NEAR_STOP = 0.9;
 
 const DRIVING = MoveButton.Jump | MoveButton.Sprint;
 
@@ -71,14 +78,23 @@ export function steerFor(car: Car | null, seed: number, run: DriveRun | null): {
   return out;
 }
 
-/** The way a throttle or a turn is held: -1, 0 for at rest, 1. */
-function heldWay(v: number): number {
-  return v > REST_WITHIN ? 1 : v < -REST_WITHIN ? -1 : 0;
+/** A throttle or a turn as it is held: its value, or 0 for at rest. */
+function heldAt(v: number): number {
+  return Math.abs(v) > REST_WITHIN ? v : 0;
 }
 
 /** What is left of a hold from before the hand-over: 0 once the control is at rest or has gone the other way. */
 function stillHeld(held: number, v: number): number {
-  return held !== 0 && heldWay(v) === held ? held : 0;
+  return held * heldAt(v) > 0 ? held : 0;
+}
+
+/** Whether a throttle or a turn at `v` is the player's, with `held` left of its hold from before the hand-over, and of the other one's `beside`. */
+function pressed(v: number, held: number, beside: number): boolean {
+  const size = Math.abs(v);
+  if (held === 0) return size >= (beside === 0 ? PRESS_FROM : PRESS_BESIDE);
+  const was = Math.abs(held);
+  // To a millionth: 0.7 is 0.4 more than 0.3.
+  return was < NEAR_STOP && size >= Math.min(was + PUSH_FURTHER, STOP_FROM) - 1e-6;
 }
 
 export type SelfDrive = {
@@ -100,7 +116,7 @@ export type SelfDrive = {
 export function createSelfDrive(seed: number, run: DriveRun | null): SelfDrive {
   let phase: DrivePhase = run === null ? "over" : "waiting";
   let left = CARRY_S;
-  // What the player held at the last sample of the ride: each axis's way, and the buttons. Kept in `carried` until let go.
+  // What the player held at the last sample of the ride: each axis's value (0 for at rest), and the buttons. Kept in `carried` until let go.
   let heldX = 0;
   let heldZ = 0;
   let heldButtons = 0;
@@ -109,8 +125,8 @@ export function createSelfDrive(seed: number, run: DriveRun | null): SelfDrive {
   const out: InputCommand = { seq: 0, moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0 };
 
   const note = (sample: InputCommand): void => {
-    heldX = heldWay(sample.moveX);
-    heldZ = heldWay(sample.moveZ);
+    heldX = heldAt(sample.moveX);
+    heldZ = heldAt(sample.moveZ);
     heldButtons = sample.buttons;
     seen = true;
   };
@@ -121,8 +137,7 @@ export function createSelfDrive(seed: number, run: DriveRun | null): SelfDrive {
     heldZ = stillHeld(heldZ, sample.moveZ);
     heldButtons &= sample.buttons;
     if ((sample.buttons & ~heldButtons & DRIVING) !== 0) return true;
-    if (heldX === 0 && Math.abs(sample.moveX) >= (heldZ === 0 ? PRESS_FROM : PRESS_BESIDE)) return true;
-    return heldZ === 0 && Math.abs(sample.moveZ) >= (heldX === 0 ? PRESS_FROM : PRESS_BESIDE);
+    return pressed(sample.moveX, heldX, heldZ) || pressed(sample.moveZ, heldZ, heldX);
   };
 
   return {
