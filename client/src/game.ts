@@ -107,7 +107,8 @@ export function walkSide(host: WalkSessionHost, held = false): SessionSide<WalkW
       if (held) return;
       const step = stepClock(clock, host.base.hour, state.tick, host.appliedHour, state.clockShift);
       clock = step.clock;
-      world.clockBase = { hour: clock.baseHour, tick: clock.baseTick, shift: clock.baseShift };
+      // The title film steps the clock with no world.
+      if (world !== undefined) world.clockBase = { hour: clock.baseHour, tick: clock.baseTick, shift: clock.baseShift };
       if (step.push === null) return;
       host.appliedHour = step.push;
       host.renderer.setView(step.push, rain.weather());
