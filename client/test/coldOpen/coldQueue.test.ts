@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MOTIF_PLAYED } from "../../src/game/coldOpen/coldCues.js";
 import { createColdPageAudio } from "../../src/game/coldOpen/coldPageAudio.js";
 import { COLD_RENDERS, createRenderQueue, renderName, sceneRunner, type ColdRender } from "../../src/game/coldOpen/coldQueue.js";
-import { BUSY_WORK, serveRenders, type RenderReply, type RenderRequest } from "../../src/game/coldOpen/coldRenders.js";
-import { RENDER_DEADLINE_MS, type RenderWorker } from "../../src/game/coldOpen/coldRenderWorker.js";
+import { BUSY_MS, serveRenders, type RenderReply, type RenderRequest } from "../../src/game/coldOpen/coldRenders.js";
+import { RENDER_DEADLINE_MS, WORKER_LOAD_MS, WORKER_SILENT_MS, type RenderWorker } from "../../src/game/coldOpen/coldRenderWorker.js";
 import { COLD_JOBS, coldSound } from "../../src/game/coldOpen/coldSound.js";
 import { motifSound } from "../../src/game/coldOpen/motifSound.js";
 import { SLICE_MS, useSliceClock } from "../../src/game/coldOpen/renderSlices.js";
@@ -171,10 +171,11 @@ class FillingContext extends SceneContext {
 }
 
 /**
- * A worker as the scene's renders make one, on its own clock: it renders what it is asked, in order, as the real one does
- * (`serveRenders`), and hands each reply over once its work is done at `perSample` ms a sample, through `structuredClone` with its
- * transfer list as a browser's message is (so a reply that transfers a buffer twice, or keeps using one it handed over, fails here as
- * there). After `failAfter` replies it fails (`how`: an error, a message that cannot be read, or silence: it never answers again).
+ * A worker as the scene's renders make one, on its own clock: its module loaded `readyAt` ms after it is made (its ready word then; never,
+ * for `Infinity`), it renders what it is asked, in order, as the real one does (`serveRenders`, on the worker's clock: each sample of work
+ * `perSample` ms), and hands each word over once its clock reaches it, through `structuredClone` with its transfer list as a browser's
+ * message is (so a reply that transfers a buffer twice, or keeps using one it handed over, fails here as there). After `failAfter` words
+ * it fails (`how`: an error, a message that cannot be read, or silence: it never answers again); `lose` is a job whose reply is lost.
  */
 class FakeRenderWorker {
   onmessage: ((e: { data: RenderReply }) => void) | null = null;
@@ -182,20 +183,33 @@ class FakeRenderWorker {
   onmessageerror: ((e: unknown) => void) | null = null;
   terminated = false;
   asked = 0;
+  /** When, on its clock, the lost reply would have been sent (ms). */
+  lostAt = Number.NaN;
   private due: { at: number; data: RenderReply }[] = [];
   private handed = 0;
   constructor(
     private readonly perSample: number,
     private readonly failAfter = Number.POSITIVE_INFINITY,
     private readonly how: "error" | "messageerror" | "silence" = "error",
+    private readonly opts: { readonly readyAt?: number; readonly lose?: number } = {},
   ) {}
   postMessage(request: RenderRequest): void {
     this.asked++;
-    let at = 0;
-    serveRenders(structuredClone(request), (reply, transfer) => {
-      at += reply.work * this.perSample;
-      this.due.push({ at, data: structuredClone(reply, { transfer }) });
-    });
+    const readyAt = this.opts.readyAt ?? 0;
+    if (!Number.isFinite(readyAt)) return;
+    this.due.push({ at: readyAt, data: { at: -1, samples: null, work: 0, ready: true } });
+    let t = readyAt;
+    serveRenders(
+      structuredClone(request),
+      (reply, transfer) => {
+        if (reply.at === this.opts.lose && reply.busy !== true) {
+          this.lostAt = t;
+          return;
+        }
+        this.due.push({ at: t, data: structuredClone(reply, { transfer }) });
+      },
+      { now: () => t, charge: (samples) => void (t += samples * this.perSample) },
+    );
   }
   /** Its clock now at `t` ms. */
   advance(t: number): void {
@@ -485,18 +499,170 @@ describe("the scene's render queue: a worker that stops answering", () => {
     }
   });
 
-  it("a long render is waited for while the worker says it is busy: a word at least every BUSY_WORK samples of its work", () => {
-    // The dearest motif variant at 48 kHz: tens of millions of samples of work, many times the deadline on the profile's clock.
-    const replies: RenderReply[] = [];
-    serveRenders({ jobs: [{ r: { kind: "motif", variant: "a0" }, rate: 48_000 }] }, (reply) => void replies.push(reply));
-    const total = replies.reduce((sum, r) => sum + r.work, 0);
-    expect(total * PROFILE_SAMPLE_MS).toBeGreaterThan(RENDER_DEADLINE_MS);
-    expect(replies.length).toBeGreaterThan(1);
-    for (const r of replies) expect(r.work).toBeLessThanOrEqual(BUSY_WORK + 8192);
-    // A word of work in hand, then the render: only the last carries samples.
-    expect(replies.slice(0, -1).every((r) => r.busy === true && r.samples === null)).toBe(true);
-    expect(replies.at(-1)!.busy).not.toBe(true);
-    expect(replies.at(-1)!.samples).not.toBeNull();
-    expect(BUSY_WORK * PROFILE_SAMPLE_MS * 10).toBeLessThan(RENDER_DEADLINE_MS);
+  it.each([
+    ["the profile's", PROFILE_SAMPLE_MS],
+    ["the dearest job's (SLOW_SAMPLE_MS)", SLOW_SAMPLE_MS],
+    ["four times the dearest job's", 4 * SLOW_SAMPLE_MS],
+  ])("a long render is waited for while the worker says it is busy: a word at least every 500 ms of the worker's own clock, at %s rate", (_, perSample) => {
+    // The dearest motif variant and the gutter at 48 kHz: many times the deadline at any of these rates.
+    const words: { t: number; reply: RenderReply }[] = [];
+    let t = 0;
+    serveRenders(
+      { jobs: [{ r: { kind: "motif", variant: "a0" }, rate: 48_000 }, { r: { kind: "scene", job: "gutter" }, rate: 48_000 }] },
+      (reply) => void words.push({ t, reply }),
+      { now: () => t, charge: (samples) => void (t += samples * perSample) },
+    );
+    expect(t).toBeGreaterThan(RENDER_DEADLINE_MS);
+    expect(BUSY_MS).toBeLessThanOrEqual(500);
+    let last = 0;
+    for (const w of words) {
+      expect(w.t - last).toBeLessThanOrEqual(500);
+      last = w.t;
+    }
+    // Busy words while a render is under way, then the render: two carry samples, one a job.
+    expect(words.filter((w) => w.reply.busy !== true).map((w) => w.reply.at)).toEqual([0, 1]);
+    expect(words.filter((w) => w.reply.busy === true).every((w) => w.reply.samples === null)).toBe(true);
+    expect(words.filter((w) => w.reply.busy === true).length).toBeGreaterThan(3);
+  });
+});
+
+describe("the scene's render queue: a worker slow to start or slow to work is kept", () => {
+  afterEach(() => useSliceClock(null));
+
+  /** What the page rendered itself (a job first asked of its part with no samples handed), by name. */
+  function pageRendered(parts: ReturnType<typeof scenePartsAt>): Set<string> {
+    const own = new Set<string>();
+    const prepare = parts.scene.api.coldPrepare;
+    parts.scene.api.coldPrepare = (job, given) => (given === undefined && own.add(`scene:${job}`), prepare(job, given));
+    const motif = parts.motif.api.prepareMotif;
+    parts.motif.api.prepareMotif = (v, given) => (given === undefined && own.add(`motif:${v}`), motif(v, given));
+    const card = parts.page.prepareCard;
+    parts.page.prepareCard = (given) => (given === undefined && own.add("card"), card(given));
+    return own;
+  }
+
+  /** The queue run at 30 fps on the frames' clock, the worker on the same; the frame each job was done on. */
+  function walk(worker: FakeRenderWorker, perSample: number, frames: number) {
+    let t = 0, sliceStart = 0, frame = 0;
+    useSliceClock({ now: () => t, charge: (samples) => void (t += samples * perSample) });
+    const parts = scenePartsAt(48_000, () => worker, () => t === sliceStart, () => (frame * 1000) / FPS);
+    const own = pageRendered(parts);
+    const doneAt = new Map<string, number>();
+    const queue = createRenderQueue({
+      ready: parts.runner.ready,
+      run: (r) => {
+        sliceStart = t;
+        const did = parts.runner.run(r);
+        if (did !== "again") doneAt.set(renderName(r), frame);
+        return did;
+      },
+    });
+    for (; frame <= frames && !queue.done(); frame++) {
+      worker.advance((frame * 1000) / FPS);
+      queue.step();
+    }
+    return { parts, own, doneAt, queue };
+  }
+
+  it("a worker whose first word comes 3 s after it is made is kept, and the finale is ready by the catch", () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      expect(WORKER_LOAD_MS).toBeGreaterThan(3000);
+      const worker = new FakeRenderWorker(PROFILE_SAMPLE_MS, Number.POSITIVE_INFINITY, "error", { readyAt: 3000 });
+      const { parts, own, doneAt } = walk(worker, PROFILE_SAMPLE_MS, CATCH_FRAME);
+      expect(warned).not.toHaveBeenCalled();
+      expect(worker.terminated).toBe(false);
+      expect([...own]).toEqual([]);
+      for (const name of FINALE) expect(doneAt.get(name), name).toBeLessThanOrEqual(CATCH_FRAME);
+      expect(doneAt.get("scene:visitHit")).toBeLessThanOrEqual(20 * FPS);
+      parts.runner.end();
+      expect(worker.terminated).toBe(true);
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  it("a worker working at four times SLOW_SAMPLE_MS is kept to the end, nothing taken from it, its busy words holding each job", () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const worker = new FakeRenderWorker(4 * SLOW_SAMPLE_MS);
+      const { parts, own, doneAt, queue } = walk(worker, PROFILE_SAMPLE_MS, 40 * 60 * FPS);
+      expect(queue.done()).toBe(true);
+      expect(warned).not.toHaveBeenCalled();
+      expect(worker.terminated).toBe(false);
+      expect([...own]).toEqual([]);
+      // The visits' hit and the snaps before the first visit even so.
+      expect(doneAt.get("scene:visitHit")).toBeLessThanOrEqual(20 * FPS);
+      expect(doneAt.get("scene:snap")).toBeLessThanOrEqual(20 * FPS);
+      parts.runner.end();
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  it("a lost reply to the job awaited is noticed by that job's own deadline though the worker talks on: the page renders that job, the worker the rest", () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const lost = COLD_RENDERS.findIndex((r) => renderName(r) === "scene:gutter");
+      const worker = new FakeRenderWorker(PROFILE_SAMPLE_MS, Number.POSITIVE_INFINITY, "error", { lose: lost });
+      let waitedFrom = -1, takenAt = -1, frame = 0, t = 0;
+      useSliceClock({ now: () => t, charge: (samples) => void (t += samples * PROFILE_SAMPLE_MS) });
+      const parts = scenePartsAt(48_000, () => worker, () => true, () => (frame * 1000) / FPS);
+      const own = pageRendered(parts);
+      const queue = createRenderQueue({
+        ready: parts.runner.ready,
+        run: (r) => {
+          const did = parts.runner.run(r);
+          const clock = (frame * 1000) / FPS;
+          // The first ask of it, and the page's first slice of it.
+          if (renderName(r) === "scene:gutter") {
+            if (waitedFrom < 0) waitedFrom = clock;
+            if (takenAt < 0 && own.has("scene:gutter")) takenAt = clock;
+          }
+          return did;
+        },
+      });
+      for (; frame <= 60 * 60 * FPS && !queue.done(); frame++) {
+        worker.advance((frame * 1000) / FPS);
+        queue.step();
+      }
+      expect(queue.done()).toBe(true);
+      expect([...own]).toEqual(["scene:gutter"]);
+      // Taken over within the deadline (and a frame) of the later of its first ask and its reply's loss: the words after it hid nothing.
+      expect(worker.lostAt).toBeGreaterThan(0);
+      expect(takenAt).toBeGreaterThan(0);
+      expect(takenAt - Math.max(waitedFrom, worker.lostAt)).toBeLessThanOrEqual(RENDER_DEADLINE_MS + 1000 / FPS + 1e-6);
+      expect(worker.terminated).toBe(false);
+      expect(warned).not.toHaveBeenCalled();
+      parts.runner.end();
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  it("a worker that never says a word is let go after its load's allowance, and the page renders it all; one quiet past its silence is let go too", () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      expect(WORKER_SILENT_MS).toBe(5000);
+      expect(WORKER_LOAD_MS).toBeGreaterThanOrEqual(WORKER_SILENT_MS);
+      const worker = new FakeRenderWorker(0.001, Number.POSITIVE_INFINITY, "error", { readyAt: Number.POSITIVE_INFINITY });
+      useSliceClock({ now: () => 0, charge: () => undefined });
+      let clock = 0, droppedAt = -1;
+      const parts = scenePartsAt(8_000, () => worker, () => true, () => clock);
+      const queue = createRenderQueue(parts.runner);
+      for (let frame = 0; frame < 200_000 && !queue.done(); frame++) {
+        clock = (frame * 1000) / FPS;
+        worker.advance(clock);
+        queue.step();
+        if (worker.terminated && droppedAt < 0) droppedAt = clock;
+      }
+      expect(queue.done()).toBe(true);
+      expect(droppedAt).toBeGreaterThan(WORKER_LOAD_MS - 1000 / FPS);
+      expect(droppedAt).toBeLessThanOrEqual(WORKER_LOAD_MS + 1000 / FPS);
+      expect(warned).toHaveBeenCalledTimes(1);
+      for (const job of COLD_JOBS) expect(parts.scene.api.coldReady(job), job).toBe(true);
+    } finally {
+      warned.mockRestore();
+    }
   });
 });

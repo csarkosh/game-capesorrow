@@ -9,6 +9,7 @@
 import { CATCH_SWELL_MS } from "./coldCatch.js";
 import type { ColdRender } from "./coldQueue.js";
 import { DIRECTOR } from "./director.js";
+import { PAGE_CLOCK, type SliceClock } from "./renderSlices.js";
 import { motifScore } from "./motif.js";
 import { motifWork } from "./motifVoice.js";
 import { airWork } from "./sound/air.js";
@@ -109,24 +110,29 @@ export function* renderWork(r: ColdRender, rate: number): Work<Stereo[]> {
 /** What the scene asks its render worker for: every render it will play, in the queue's order, each at its context's rate. */
 export type RenderRequest = { readonly jobs: readonly { readonly r: ColdRender; readonly rate: number }[] };
 /**
- * A word from the render worker: a render done (its place in the request and its samples, null where it threw), or, `busy`, a render
- * still under way (no samples: a sign that the worker is working); and the samples of work it reported since its last word.
+ * A word from the render worker: `ready`, its module loaded (sent once, before anything else; `at` -1); a render done (its place in the
+ * request and its samples, null where it threw); or, `busy`, a render still under way (no samples: a sign that the worker is working);
+ * and the samples of work it reported since its last word.
  */
-export type RenderReply = { readonly at: number; readonly samples: readonly Stereo[] | null; readonly work: number; readonly busy?: true };
+export type RenderReply = { readonly at: number; readonly samples: readonly Stereo[] | null; readonly work: number; readonly busy?: true; readonly ready?: true };
+
+/** The ready word the worker sends once its module is loaded. */
+export const READY_WORD: RenderReply = { at: -1, samples: null, work: 0, ready: true };
 
 /**
- * How many samples of work the worker does between two words to the page (about a tenth of a second on the medium tier, a second on a
- * machine ten times slower): a long render (a motif's variant is tens of millions) says it is busy this often, so the page's deadline
- * (`coldRenderWorker.ts`) waits on a worker that works and gives up only on one that has gone quiet.
+ * The most of the worker's own clock between two of its words while it works (ms): a long render (a motif's variant is seconds on a slow
+ * machine) says it is busy this often, a grain at most later, so the page's deadline (`coldRenderWorker.ts`) waits on a worker that
+ * works however slow it is, and gives up only on one that has gone quiet.
  */
-export const BUSY_WORK = 1 << 20;
+export const BUSY_MS = 250;
 
 /**
  * Renders a request's jobs in order, each whole, and posts each as it is done, its channels handed over (`transfer`) rather than copied;
- * and, while one is under way, a busy word every `BUSY_WORK` samples of its work. The render worker's whole work; a test runs it as a
- * stand-in worker does.
+ * and, while one is under way, a busy word every `BUSY_MS` of the worker's own clock (`clock`: the page's, `performance.now()`, in the
+ * worker; a test's, charged for each grain's samples). The render worker's whole work; a test runs it as a stand-in worker does.
  */
-export function serveRenders(request: RenderRequest, post: (reply: RenderReply, transfer: ArrayBuffer[]) => void): void {
+export function serveRenders(request: RenderRequest, post: (reply: RenderReply, transfer: ArrayBuffer[]) => void, clock: SliceClock = PAGE_CLOCK): void {
+  let said = clock.now();
   request.jobs.forEach(({ r, rate }, at) => {
     let samples: Stereo[] | null = null, work = 0;
     try {
@@ -137,10 +143,14 @@ export function serveRenders(request: RenderRequest, post: (reply: RenderReply, 
           samples = next.value;
           break;
         }
-        if (next.value > 0) work += next.value;
-        if (work >= BUSY_WORK) {
+        if (next.value > 0) {
+          work += next.value;
+          clock.charge(next.value);
+        }
+        if (clock.now() - said >= BUSY_MS) {
           post({ at, samples: null, work, busy: true }, []);
           work = 0;
+          said = clock.now();
         }
       }
     } catch {
@@ -148,5 +158,6 @@ export function serveRenders(request: RenderRequest, post: (reply: RenderReply, 
       samples = null;
     }
     post({ at, samples, work }, samples === null ? [] : samples.flatMap((s) => [s.left.buffer, s.right.buffer]));
+    said = clock.now();
   });
 }

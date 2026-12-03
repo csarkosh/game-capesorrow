@@ -6,9 +6,10 @@
  * **Where the arithmetic runs** (`sceneRunner`): in the scene's render worker (`coldRenderWorker.ts`), asked for the whole queue at the
  * bus's unlock and handing back each render as it is done, in this order. The page only makes each AudioBuffer and fills it, a slice a
  * frame (`renderSlices.ts`: never past `SLICE_MS`, 4 ms, of the page's clock, a large buffer made or filled first in a slice of its own).
- * The queue waits on a render the worker has not yet handed back, but never past the worker's deadline with no word from it
- * (`RENDER_DEADLINE_MS`). Where there is no worker, or it fails, sends a reply that cannot be read or goes quiet past that deadline, the
- * page renders the rest itself, a slice a frame, stopped only by the clock. A beat whose sound is not yet whole is skipped, as one not
+ * The queue waits on a render the worker has not yet handed back, but never past that job's deadline with no word that the worker is on
+ * its way to it (`RENDER_DEADLINE_MS`, counted from the worker's first word): past it the page renders that job, and the worker the rest.
+ * Where there is no worker, or it fails, sends a reply that cannot be read, never starts or goes quiet altogether (`coldRenderWorker.ts`),
+ * the page renders the rest itself, a slice a frame, stopped only by the clock. A beat whose sound is not yet whole is skipped, as one not
  * rendered is; the order and the worker are what keep that from happening (on the medium tier the worker renders the whole queue in
  * about half a minute).
  *
