@@ -1754,12 +1754,13 @@ The cold open's title card is followed by a second scene, in which the detective
 the coast highway, south of the town and heading north toward it, in a car that steers itself while a voice goes over the
 file of the woman the player has just been. After about 36.7 s the wheel is the player's, on the same road in the same
 car, and play goes on from there. It is the detective's own session (not a game of its own, as the cold open is) with a
-scene laid round it. The code is `client/src/game/driveIn/` (the game, the side, the cue player, the shots, the self-drive,
-the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/car/driveRun.ts` (the run, as simulation code),
+scene laid round it. The code is `client/src/game/driveIn/` (the game, the side, the cue player, the shots, the music, the
+self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/car/driveRun.ts` (the run, as simulation code),
 `client/assets/audio/` (the recorded sound files) and `tools/audio/cutLines.py`.
 
 - **When it plays.** At the one launch the cold open's title card is the opening of, and nowhere else (`coldOpen.ts`:
-  `driveIn`). So it plays on a device's first Play, alone, and after "Play the opening again"; the later Play, a party, a
+  `driveIn`). So it follows every cold open that ends with its card outside a party: a device's first Play, alone, the one
+  after "Play the opening again", and the console's `coldopen`. A later Play, a party, a
   scene ended with no card (`endBare`), the title page's `coldskip` and a reload all start at the municipal building as
   before. The page hands the shell `driveInFor(seed, drive, EMPTY_GAME)` (`page.ts`), which gives the drive in's game where
   the world has a run and the detective's game, whole, where it has none (below).
@@ -1839,27 +1840,50 @@ the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/car/driveRun
   `VOICE_LEVEL` (1, of the page's volume and mute). A cut that never comes is made by the side itself once the player has
   had the controls for `SELF_BEGIN_S` (10 s) with no card up. The HUD's captions, gauges, hints and door line are kept from
   the player until the hand-over (`cover`), and the caption line is the game's own (`setHeard`).
+- **The music** (`sound/guitar.ts`, `sound/convolve.ts`, `driveMusic.ts`) is one quiet fingerpicked guitar in G at 92 beats
+  a minute, an eight-bar loop (`ROUND`, 20.87 s) at one level from the cut to after the hand-over: it does not rise between
+  the lines. It is arithmetic alone, the same samples every time (a picked string is a loop of seeded noise averaged as it
+  goes round; a box, thinned where a voice is; a small room), pinned by a fingerprint (`test/coldOpen/pins/driveMusic.json`).
+  What rings past the loop's end is at its start, the notes placed and the box and room taken round the join, so it has no
+  seam. The loop is `BED_DB` (-42.3 dBFS RMS) and is played at `MUSIC_LEVEL` (1) into the bus's master, beside the voice:
+  under the page's volume and mute, and not under the world's fade in.
+  - **Made ready** (`driveBed`, the page's one) in 358 slices and one for its buffer, one a frame, each about a millisecond
+    on a laptop: from the cold open's frames once its own render queue is done (`coldSide.ts`'s `spare`, where the session
+    to come is the drive in, `page.ts`), and from the drive in's own frames before the cut, which go on with it, or begin it
+    where the cold open's sound never ran or it was hurried through. It is rendered at 48 kHz whatever the context's rate.
+    Some 22 MB are held while it renders; the loop is 8 MB. Not whole on the cut, it is let go and the scene has no music:
+    never late. It is also let go by every road that does not lead to the drive in.
+  - **Played**: in over `MUSIC_IN_S` (1.5 s) from the cut. A pause of the scene takes it away within `MUSIC_HOLD_S` (50 ms)
+    and it goes on from the same place. After the hand-over it goes on for `MUSIC_AFTER_S` (8 s) and fades over
+    `MUSIC_OUT_S` (4 s), on the audio's own clock, through any pause of ordinary play. Every other way out, and a party in
+    those last seconds, fades it over `MUSIC_STOP_S` (0.3 s); a session that goes closes its bus, and the music with it,
+    before that fade is heard. Where the context has not run a second after the cut there is none. No timer is used, and its
+    nodes are let go as its source ends.
 - **A pause** is every way the controls are not the player's: a lost lock, a menu, the command bar, a cover over a renderer's
-  rebuild, a hidden tab, or a gap of over `GAP_S` (1 s) with no frame. The voice, the captions, the view and the car stand
+  rebuild, a hidden tab, or a gap of over `GAP_S` (1 s) with no frame. The voice, the captions, the music, the view and the car stand
   and go on together (`run`). A **stall** (a frame of `STEP_MOST`, 15 ticks or 0.25 s, to `GAP_S`) is no pause: the clock
   and the car go on by `STEP_MOST` at most, and what follows comes later by the rest. A party, or a second player in the
   world, ends the scene at once with the hint, and the car stays held until a player is at the controls (at rest where it
   stands where a second player is in the world). Every way out gives the HUD, the view, the car and the sound back and
-  stops the voice.
+  stops the voice and the music.
 - **The hand-over** is at `HANDOVER_S` on the cue clock: the wheel, the view and the HUD are the player's, the voice and
   script have ended, and a hint (`DRIVE_HINT`, or `DRIVE_HINT_TOUCH` on a touch device) stands for `DRIVE_HINT_MS` (5 s) or
   until the first driving input. The self-drive then carries on for up to `CARRY_S` as above.
 - **Waiting for the world** (`handOff.ts`, `game/town/townParts.ts`, `game/town/away.ts`). This session is not ready until the
-  town, the highway's cells, the railroad's and the car all stand and have for `STANDS_FRAMES` (3) frames. The card's black is `CARD_BLACK_MS` (0.75 s) at the least; past it the cut comes
+  town, the highway's cells, the railroad's and the car all stand, and the people's and the parked vehicles' models while
+  they load (below), and have for `STANDS_FRAMES` (3) frames. The engine's word that its session is ready is waited for
+  with it, but not once the bound below has come, nor where a renderer was made again (that word is its first renderer's
+  alone). The card's black is `CARD_BLACK_MS` (0.75 s) at the least; past it the cut comes
   as soon as the session stands. The black is bare for `WAIT_LINE_MS` (3 s) more, then shows one quiet line,
   "Almost there..." (`STILL_LOADING`, `TitleCard.wait`), until the cut. `READY_BOUND_S` (25 s) after the title's cut, counted
-  with the page shown, the road, the railroad and the car are enough without the town; the engine's own bound
-  (`READY_MAX_MS`, 60 s) is the last. A town whose making threw (`AWAY.failed`) starts the session again as the detective's,
+  with the page shown, the road, the railroad and the car are enough without the town. At 60 s of the same count the cut
+  comes whatever stands (the hand-off's own bound, its length the engine's `READY_MAX_MS`). A town whose making threw (`AWAY.failed`) starts the session again as the detective's,
   under the same black (`townFailed`).
 - **The models** (the people's and the parked vehicles', `AWAY.models`). They are read from the session's start, under the
   card, and are waited for alone for `MODELS_WAIT_S` (4 s) at the most, once everything else stands and the card's own time
-  is up. From the cut until `MODELS_AFTER_S` (3 s) after the hand-over (or after any other end of the scene) none is
-  fetched, read or drawn, so the first model frame is not in the scene; then they are free, as in play.
+  is up. After that wait, or at the bound of `READY_BOUND_S`, or at the cut, whichever comes first, they are held, until
+  `MODELS_AFTER_S` (3 s) after the hand-over (or after any other end of the scene): none is begun or drawn (one half read is
+  finished first, and a file under way goes on over the network alone), so the first model frame is not in the scene; then they are free, as in play.
 - **Fetched ahead during the cold open** (`page.ts`'s `fetchDriveModels`, `game/town/modelsAhead.ts`). The cold open's own
   streets have no people, so once its session has no render work waiting, no model load under way and its scare ready
   (`filesIn`, in `coldSide.ts`), the car's model and the people's files are queued, with any parked vehicle's the cold
