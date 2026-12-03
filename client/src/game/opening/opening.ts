@@ -40,6 +40,7 @@ import {
 import type { ReadoutTold } from "@csarkosh/engine/game/loadTimes";
 import type { Opening } from "@csarkosh/engine/game/pageGame";
 import type { QualityTier } from "@csarkosh/engine/game/quality";
+import { filmTurn, type FilmTurn, type Turnable } from "../filmTurn.js";
 import { OPENING_STYLE } from "../landing.js";
 import { notPlaying, type Footage } from "./footage.js";
 import { openingNextTick, openingStart, openingStep, openingWantsMouse, type Fade, type OpeningEvent, type OpeningLayer, type OpeningState } from "./openingModel.js";
@@ -189,6 +190,8 @@ export type OpeningDeps = {
   /** The clock every fade is on (ms). */
   now: () => number;
   doc?: Document;
+  /** The turn the title page began, which the footage's layers go on with (`filmTurn.ts`). */
+  turn?: FilmTurn;
   /** Told once, as the opening ends (by any road), so its holder can let go of it. */
   ended?: () => void;
 };
@@ -239,6 +242,9 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
   if (footage?.drift) layers.drift.append(...footage.drift);
   const painter = createReadoutView(deps.words, doc);
   root.append(style, layers.title, layers.move, layers.still, layers.drift, painter.root);
+  // The footage turns on from where the title page's film stood; the readout over it does not.
+  const turn = deps.turn ?? filmTurn;
+  const letTurn = Object.values(layers).map((el) => turn.add(el as unknown as Turnable));
   const faded: Record<OpeningLayer, HTMLElement> = { ...layers, readout: painter.root, overlay: root };
 
   let state: OpeningState = openingStart(NO_FOOTAGE, deps.stillOnly);
@@ -297,6 +303,7 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
       titleVideo = null;
     }
     root.remove();
+    for (const off of letTurn) off();
     releaseCover();
     deps.ended?.();
   };
