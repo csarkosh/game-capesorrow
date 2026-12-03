@@ -14,6 +14,7 @@ import { cloneVec3 } from "@csarkosh/engine/sim/core";
 import type { Needs } from "./sim/needs/needs.js";
 import { carPressed, newRide } from "./sim/car/rules.js";
 import { insidePressed } from "./sim/inside/rules.js";
+import { needsPressed } from "./sim/needs/rules.js";
 import { seatPlace } from "./sim/car/seats.js";
 import { OWED_MAX, SHIFT_TICKS } from "./sim/car/tuning.js";
 import { ENTERING, FOOT, LEAVING, SEATED, type Car, type Ride } from "./sim/car/types.js";
@@ -280,7 +281,7 @@ export const WALK: NetGame<WalkWorld, Walker, WalkSnapshot, WalkState, never> = 
       const before = player.ride;
       carPressed(world, player, bits);
       if (player.ride === before) insidePressed(world, player, bits);
-    } else {
+    } else if (!needsPressed(world, player, bits, [...world.state.players.values()].sort((a, b) => a.id - b.id))) {
       insidePressed(world, player, bits);
     }
     return null;

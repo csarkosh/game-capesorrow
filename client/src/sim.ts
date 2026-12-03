@@ -11,6 +11,7 @@ import { spiralSpawn } from "@csarkosh/engine/sim/spawnGround";
 import { activeTerrainVariant } from "@csarkosh/engine/sim/terrain";
 import type { Rules, SimState, SimWorld } from "@csarkosh/engine/sim/tick";
 import { newNeeds } from "./sim/needs/needs.js";
+import { needsMove, needsStep } from "./sim/needs/rules.js";
 import { carHeld, carHostStep, carMove, constrainByCars, newRide, type CarState, type Rider } from "./sim/car/rules.js";
 import { newCar, walkGround } from "./sim/car/start.js";
 import { footGround } from "./sim/footGround.js";
@@ -51,7 +52,10 @@ export function walkFrom(seed: number): { x: number; z: number } {
 export const WALK_RULES: Rules<WalkWorld, Walker> = {
   spawn: (world) => ({ pos: spiralSpawn(world.boxes, world.forest.seed, PLAYER_HALF, walkFrom(world.forest.seed)), yaw: townStart(world.forest.seed).yaw }),
   newPlayer: (id, at) => ({ id, pos: cloneVec3(at.pos), vel: { x: 0, y: 0, z: 0 }, yaw: at.yaw, pitch: 0, grounded: false, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: newInside(), order: { item: -1, ticks: 0 } }),
-  /** A player getting in or out of the car, or going through a door, is held still. */
+  /**
+   * A player getting in or out of the car, or going through a door, is held still. One sitting, asleep or washing is not: a held player presses nothing, and a seated player
+   * must press to order and to get up. `needsMove` keeps them in place instead.
+   */
   held: (p) => carHeld(p) || insideHeld(p),
   /**
    * A walker in deep water floats, head and shoulders above the surface, and wades out where the bed rises (the engine's
@@ -60,7 +64,7 @@ export const WALK_RULES: Rules<WalkWorld, Walker> = {
    */
   floatsInWater: true,
   /** A seated player's move is the car's (`sim/car/rules.ts`), one in a room's is the room's (`sim/inside/rules.ts`); a player on foot in the street walks. */
-  move: (world, p, cmd) => onCarGround(world, () => carMove(world, p, cmd)) || insideMove(world, p, cmd),
+  move: (world, p, cmd) => onCarGround(world, () => carMove(world, p, cmd)) || needsMove(world, p, cmd) || insideMove(world, p, cmd),
   /** The town's buildings are walls: a hull is moved out of them and slides along them (`sim/town/solid.ts`), after the sides of the steps at their doors (`sim/town/steps/field.ts`). */
   constrain: (world, pos, vel) => {
     constrainByCars(world, pos, vel);
@@ -70,7 +74,10 @@ export const WALK_RULES: Rules<WalkWorld, Walker> = {
   /** The cars' step, then each player's door. */
   hostStep: (world) => {
     onCarGround(world, () => carHostStep(world));
-    for (const p of world.state.players.values()) insideStep(world, p);
+    for (const p of world.state.players.values()) {
+      insideStep(world, p);
+      needsStep(world, p);
+    }
   },
 };
 
