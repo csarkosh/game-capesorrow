@@ -7,17 +7,18 @@ import { createForest } from "@csarkosh/engine/sim/forest";
 import "../../src/terrain.js";
 
 /** A host with only what the town's side reads of it, and a scheduler that keeps what it is handed. */
-function fakeHost(forest: RenderHost["forest"], tier: RenderHost["tier"] = "medium"): { host: RenderHost; begun: { name: string | undefined; slices: Slices }[]; cancelled: object[] } {
+function fakeHost(forest: RenderHost["forest"], tier: RenderHost["tier"] = "medium"): { host: RenderHost; begun: { name: string | undefined; slices: Slices }[]; cancelled: object[]; idled: (Slices | null)[] } {
+  const idled: (Slices | null)[] = [];
   const begun: { name: string | undefined; slices: Slices }[] = [];
   const cancelled: object[] = [];
   const host = {
     tier,
     chained: true,
     forest,
-    jobs: { begin: (_o: object, slices: Slices, _p?: boolean, name?: string) => begun.push({ name, slices }), cancel: (o: object) => cancelled.push(o) },
+    jobs: { begin: (_o: object, slices: Slices, _p?: boolean, name?: string) => begun.push({ name, slices }), cancel: (o: object) => cancelled.push(o), idle: (_o: object, slices: Slices | null) => idled.push(slices) },
     uploads: { count: () => undefined, made: () => undefined, dropped: () => undefined },
   } as unknown as RenderHost;
-  return { host, begun, cancelled };
+  return { host, begun, cancelled, idled };
 }
 
 const fakeMake = { engine: {}, scene: {}, shared: {}, air: () => ({ name: "air" }), wetAt: () => ({}), ahead: () => ({ name: "ahead" }), hardCover: undefined } as unknown as RenderMakeLate;
@@ -48,7 +49,7 @@ describe("the town's part of the renderer", () => {
   });
 
   it("builds the town as a job of the renderer's scheduler, a slice at a time, and says what it waits for until it is made", () => {
-    const { host, begun, cancelled } = fakeHost(createForest(20261121));
+    const { host, begun, cancelled, idled } = fakeHost(createForest(20261121));
     const { side } = townParts(host);
     // The fake engine has no device to make the texture arrays on: the town is then built as flat colour, and says so once.
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -56,15 +57,17 @@ describe("the town's part of the renderer", () => {
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0]?.[0])).toMatch(/texture arrays could not be made/);
     warn.mockRestore();
-    // (The town's own, and the walkers' trips behind it.)
-    expect(begun.map((b) => b.name)).toEqual(["town", "walkers"]);
+    // (The town's own alone: the walkers' trips are idle work, so no job waits behind them.)
+    expect(begun.map((b) => b.name)).toEqual(["town"]);
+    expect(idled.filter((w) => w !== null).length).toBe(1);
     expect(side.waiting()).toBe(1);
     // The first slice is the streets', the quay's and the wharf's: the job is not done after it.
     const first = (begun[0] as (typeof begun)[number]).slices.next();
     expect(first.done).toBe(false);
     // Let go, it cancels what it began.
     side.releaseBodies();
-    expect(cancelled.length).toBe(2);
+    expect(cancelled.length).toBe(1);
+    expect(idled.at(-1)).toBeNull();
     expect(side.waiting()).toBe(0);
   });
 

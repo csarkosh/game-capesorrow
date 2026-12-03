@@ -291,7 +291,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   let townHidden = false;
   // The people standing in the open shops (`peopleParts.ts`): loaded with the vehicles, once the town is made, and drawn when near.
   let people: PeopleParts | null = null;
-  // The people who walk are made a slice at a time, a patient job of the scheduler's (`planWalks`), and shown when they are done.
+  // The people who walk are made a slice at a time, the scheduler's idle work (`planWalks`), and shown when they are done.
   let walkerList: readonly Walker[] | null = null;
   // The doors the walkers open (`openDoors.ts`), made with the walkers, and whether any was written moving last frame.
   let doors: DoorBook | null = null;
@@ -814,8 +814,9 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       building = true;
       host.jobs.begin(owner, build(), false, "town");
 
-      // The walkers' trips, after everything else the frame's share of jobs is for (a patient job: it has what they leave, and never less than a slice a frame).
-      // Not a timer's: a timer's slices come on top of that share, a few in a frame.
+      // The walkers' trips, as the scheduler's idle work: what is left of a frame's share when no job that cannot wait is pending. Not a timer's: a timer's slices
+      // come on top of that share, a few in a frame. Nor a patient job: those run in the order they were begun, so the vehicles' and the car's models, begun
+      // after it, would wait until the last trip is planned.
       function* planWalks(): Slices {
         const job = walkerJob(plan, ground.anchor);
         for (;;) {
@@ -829,7 +830,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
           if (sliceDue(SLICE_READ_UNITS)) yield;
         }
       }
-      if (people !== null) host.jobs.begin(walkOwner, planWalks(), true, "walkers");
+      if (people !== null) host.jobs.idle(walkOwner, planWalks());
     },
 
     begin(state, localId, alpha, dt) {
@@ -1083,7 +1084,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       townHidden = false;
       lamps = [];
       host.jobs.cancel(owner);
-      host.jobs.cancel(walkOwner);
+      host.jobs.idle(walkOwner, null);
       for (const m of made) {
         if (isRainCover(m.layer)) hardCover?.remove(m.mesh);
         if (standing !== null) removeFromScene(standing, m.mesh);
