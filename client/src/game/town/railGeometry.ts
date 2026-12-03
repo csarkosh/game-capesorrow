@@ -446,16 +446,19 @@ export function crossingOn(env: CrossingEnv, f: Frame, solid: MeshBuilder, flat:
         const p = at(lat, n);
         return [p[0], top(p), p[1]];
       }));
-      solid.grid(g2, [c.x, f.g - 3, c.z], {
-        colour: (_i, j) => (j === 0 || j === 4 ? scaled(plank, 0.8) : plank),
-        layer: spec.layer,
-        tint: () => spec.tint as Rgb,
-        uv: (i, j) => {
-          const q = (g2[i] as Vec3[])[j] as Vec3;
-          return [q[0] * along[0] + q[2] * along[2], q[0] * f.nx + q[2] * f.nz];
-        },
-        wear: (i, j) => [worn((g2[i] as Vec3[])[j] as Vec3), "grime"],
-        wear2: () => [spec.wear2 as number, spec.wearKind2 as WearKind],
+      withMat("painted", () => {
+        solid.grid(g2, [c.x, f.g - 3, c.z], {
+          colour: (_i, j) => (j === 0 || j === 4 ? scaled(plank, 0.8) : plank),
+          back: true,
+          layer: spec.layer,
+          tint: () => spec.tint as Rgb,
+          uv: (i, j) => {
+            const q = (g2[i] as Vec3[])[j] as Vec3;
+            return [q[0] * along[0] + q[2] * along[2], q[0] * f.nx + q[2] * f.nz];
+          },
+          wear: (i, j) => [worn((g2[i] as Vec3[])[j] as Vec3), "grime"],
+          wear2: () => [spec.wear2 as number, spec.wearKind2 as WearKind],
+        });
       });
     }
     // The flangeways: dark, a finger under the panels.
@@ -468,7 +471,7 @@ export function crossingOn(env: CrossingEnv, f: Frame, solid: MeshBuilder, flat:
       };
       const nn0 = Math.min(n0, n1);
       const nn1 = Math.max(n0, n1);
-      solid.quad(q(-hw, nn0), q(hw, nn0), q(hw, nn1), q(-hw, nn1), [0, 1, 0], [0.04, 0.04, 0.04], "painted");
+      withMat("painted", () => solid.quad(q(-hw, nn0), q(hw, nn0), q(hw, nn1), q(-hw, nn1), [0, 1, 0], [0.04, 0.04, 0.04], "painted", { back: true }));
     }
   } else {
     // The panel: a grid of the roadway's width in five columns and four rows (the ramps, the flat, the ramps), so the wear can be said at its edges. On the spur's crossings (`lower` given) it is in three
@@ -491,16 +494,19 @@ export function crossingOn(env: CrossingEnv, f: Frame, solid: MeshBuilder, flat:
           const z = q.z + q.nz * n;
           return [x, env.gradeAt(x, z) + (set.r[i] as number), z];
         }));
-        solid.grid(grid, [c.x, f.g - 3, c.z], {
-          colour: (_i, j) => (j === 0 || j === tf.length - 1 ? scaled(plank, 0.8) : plank),
-          layer: spec.layer,
-          tint: () => spec.tint as Rgb,
-          uv: (i, j) => {
-            const p = (grid[i] as Vec3[])[j] as Vec3;
-            return [p[0] * along[0] + p[2] * along[2], p[0] * f.nx + p[2] * f.nz];
-          },
-          wear: (i, j) => [worn((grid[i] as Vec3[])[j] as Vec3) + (set.r[i] === PANEL_FOOT ? 0.1 : 0), "grime"],
-          wear2: () => [spec.wear2 as number, spec.wearKind2 as WearKind],
+        withMat("painted", () => {
+          solid.grid(grid, [c.x, f.g - 3, c.z], {
+            colour: (_i, j) => (j === 0 || j === tf.length - 1 ? scaled(plank, 0.8) : plank),
+            back: true,
+            layer: spec.layer,
+            tint: () => spec.tint as Rgb,
+            uv: (i, j) => {
+              const p = (grid[i] as Vec3[])[j] as Vec3;
+              return [p[0] * along[0] + p[2] * along[2], p[0] * f.nx + p[2] * f.nz];
+            },
+            wear: (i, j) => [worn((grid[i] as Vec3[])[j] as Vec3) + (set.r[i] === PANEL_FOOT ? 0.1 : 0), "grime"],
+            wear2: () => [spec.wear2 as number, spec.wearKind2 as WearKind],
+          });
         });
         // The lengths' two ends: a skirt down under the ground, so that no light shows under them.
         for (const j of [0, tf.length - 1]) {
@@ -510,7 +516,8 @@ export function crossingOn(env: CrossingEnv, f: Frame, solid: MeshBuilder, flat:
             const dir = j === 0 ? -1 : 1;
             const tq = tf[j] as Frame;
             const hint: Vec3 = [-tq.nz * dir, 0, tq.nx * dir];
-            solid.poly([[p[0], p[1] - 0.4, p[2]], [q[0], q[1] - 0.4, q[2]], q, p], hint, colour);
+            const corners: Vec3[] = [[p[0], p[1] - 0.4, p[2]], [q[0], q[1] - 0.4, q[2]], q, p];
+            withMat("painted", () => solid.poly(corners, hint, colour, alongSurface({ layer: c.paved ? "asphalt" : "planks_weathered", tint: [0.8, 0.78, 0.74], wear: 0.3, wearKind: "grime" }, corners[0] as Vec3, corners[1] as Vec3, corners[3] as Vec3), { back: true }));
           }
         }
       }

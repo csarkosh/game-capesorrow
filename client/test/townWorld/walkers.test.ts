@@ -480,7 +480,8 @@ describe("the people who walk", () => {
   // to 2,769, 2,532 and 2,824,000, in 1.9 s where it was 1.0 s; its bounds for those three were 2,500, 2,400 and 2,000,000. The played seed's stayed inside its own.)
   // (The walkers' ceiling after dark follows the downtown's open units up to twice the curve, so the played town plans about 40 percent more trips in the evening and its lines were 3,951 where the bound was 2,800: the bound is 4,400.)
   // (The houses came back and the corner's place is the crossing's own where a walk runs on straight into one: "sorrow"'s town is bigger and its lines were 3,250 where the bound was 3,200: the bound is 3,400.)
-  for (const [seed, bound] of [[SORROW, { builds: 2500, lines: 3400, points: 1_900_000, steps: 5_900_000 }], [20261121, { builds: 3000, lines: 4400, points: 3_100_000, steps: 4_100_000 }]] as const) {
+  // (Generator 38: "sorrow"'s town, with the spur's crossings and the depot, plans 3,541 lines where the bound was 3,400: the bound is 3,600.)
+  for (const [seed, bound] of [[SORROW, { builds: 2500, lines: 3600, points: 1_900_000, steps: 5_900_000 }], [20261121, { builds: 3000, lines: 4400, points: 3_100_000, steps: 4_100_000 }]] as const) {
     it(`seed ${seed}: making the walkers takes a bounded amount of work`, () => {
       const g = townGround(seed);
       outdoorPeopleFor(g.plan, g.anchor);
