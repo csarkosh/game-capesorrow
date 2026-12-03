@@ -5,7 +5,9 @@
  * (`coldSound.ts`); then 1.6 s of held black and the scene's end (the hand-off to the detective, `coldOpen.ts`).
  *
  * **The held black and the end are timed from the finish's end** where it plays (its last frame, its bound, or its being let go): the
- * sting's beat says it plays (`sting(true)`), and its end is the `black` beat. Where there is no scare (the clip does not ship), the catch
+ * sting's beat says it plays (`sting(true)`), and its end is the `black` beat; the black's 1.6 s then runs on the finish's own clock
+ * (`hold`: it stands still in a pause and runs through a stall, as the blast's fade under it does on the audio clock), so the scene's
+ * end, the title card's beat, comes as the fade ends. Where there is no scare (the clip does not ship), the catch
  * is exactly what it was without one: the held black runs from the sting, and there is no `black`.
  *
  * **Reduced motion.** The catch reads, as it begins, whether the player prefers it (`reducedMotion`, kept on its field); the scare reads
@@ -52,6 +54,12 @@ export type CatchFinish = {
    * bound, or its being let go); false where it will not, and `done` never.
    */
   sting(done: () => void): boolean;
+  /**
+   * After its end: `fn` once its own clock has played `ms` more (it stands still in a pause and runs through a stall, as the finish's
+   * sound timed from the sting does), so the held black and the sound under it end together; returns what cancels it, or null where it
+   * cannot (the page's timer is used then).
+   */
+  hold?(ms: number, fn: () => void): (() => void) | null;
 };
 
 export type CatchDeps = {
@@ -93,12 +101,13 @@ export function createCatch(deps: CatchDeps): Catch {
   let reduced = false;
   let cancel: (() => void) | null = null;
   let gone = false;
-  /** The second of held black, then the end. */
-  const hold = (): void => {
-    cancel = deps.later(CATCH_BLACK_MS, () => {
+  /** The held black, then the end: on the finish's own clock where it played and can say so, else on the page's timer. */
+  const hold = (onFinish = false): void => {
+    const end = (): void => {
       cancel = null;
       deps.end();
-    });
+    };
+    cancel = (onFinish ? deps.finish?.hold?.(CATCH_BLACK_MS, end) : null) ?? deps.later(CATCH_BLACK_MS, end);
   };
   return {
     begin() {
@@ -118,7 +127,7 @@ export function createCatch(deps: CatchDeps): Catch {
         let owed = false;
         const after = (): void => {
           deps.black?.();
-          hold();
+          hold(true);
         };
         const ended = (): void => {
           if (gone || heard) return;

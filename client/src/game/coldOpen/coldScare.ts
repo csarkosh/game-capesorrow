@@ -10,7 +10,7 @@
  *   the measuring hook's picture is asked for. It reads the score in use and whether the player prefers reduced motion as its first
  *   section starts (the lull, or the catch where there is no lull). Where the page cannot draw it (no 2D canvas) nothing is made either.
  * - **The catch's finish** (`catchFinish`): the sting expected as the catch begins (its warnings are frames before it), its anchor in the
- *   sting's callback, and the catch's held black and end timed from the finish's end.
+ *   sting's callback, and the catch's held black and end timed from the finish's end, on the scare's clock (`hold`: paused with it).
  */
 import { createScare, type Scare, type ScareDeps } from "../scare/scare.js";
 import { catchClipUrl } from "./catchClipFile.js";
@@ -51,5 +51,6 @@ export function catchFinish(scare: Scare): CatchFinish {
       scare.anchor("sting");
       return scare.whenOver(FINISH, done);
     },
+    hold: (ms, fn) => scare.afterEnd(FINISH, ms, fn),
   };
 }

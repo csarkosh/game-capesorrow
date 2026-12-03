@@ -190,7 +190,12 @@ export function createColdOpenSide(
     },
     black: () => hear({ kind: "black" }),
     later,
-    end: () => hooks.end(),
+    // The scene's end is the title card's beat: whatever of the finish's sound is left (the blast's last of its fade, where the page's
+    // time and the audio's differ by a frame) is cut there at once, so nothing of it sounds under the card.
+    end: () => {
+      sound?.coldRoar(0, true);
+      hooks.end();
+    },
   });
   /** The detective's things put away: the hand and the watch down, and nothing of theirs on the HUD. */
   const bare = (): void => {

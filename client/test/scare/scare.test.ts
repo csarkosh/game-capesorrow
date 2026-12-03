@@ -190,6 +190,63 @@ describe("the scare", () => {
     expect(c.scare.endsIn("finish")).toBeNull();
   });
 
+  it("calls a function once its clock has played a time past a section's end: held in a pause, counted through a stall, once, and cancellable", () => {
+    // Played straight: the finish ends at 1 s; 1.6 s of play past it.
+    const s = setUp();
+    s.frame(16);
+    s.scare.anchor("sting");
+    const got: string[] = [];
+    s.scare.afterEnd("finish", 1600, () => got.push("black's end"));
+    for (let f = 0; f < 77; f++) s.frame(F);
+    expect(got).toEqual([]);
+    s.frame(F);
+    s.time.advance(F);
+    expect(got).toEqual(["black's end"]);
+    s.time.advance(60_000);
+    expect(got).toEqual(["black's end"]);
+    // A pause across it holds it for as long as the pause; a stall (no frames, time going on) does not.
+    const p = setUp();
+    p.frame(16);
+    p.scare.anchor("sting");
+    const at: number[] = [];
+    p.scare.afterEnd("finish", 1600, () => at.push(p.time.now()));
+    const start = p.time.now();
+    for (let f = 0; f < 45; f++) p.frame(F);
+    p.frame(1, false);
+    p.time.advance(5000);
+    expect(at).toEqual([]);
+    p.frame(1, true);
+    p.time.advance(400);
+    for (let f = 0; f < 60 && at.length === 0; f++) p.frame(F);
+    expect(at.length).toBe(1);
+    // 2.6 s of play, and the 5 s held (and the two ms of the pause's frames).
+    expect(at[0]! - start).toBeGreaterThanOrEqual(2600 + 5000 - 1);
+    expect(at[0]! - start).toBeLessThanOrEqual(2600 + 5000 + F + 2);
+    // Cancelled: never.
+    const c = setUp();
+    c.frame(16);
+    c.scare.anchor("sting");
+    const never: string[] = [];
+    const off = c.scare.afterEnd("finish", 100, () => never.push("x"));
+    expect(off).not.toBeNull();
+    off!();
+    c.time.advance(10_000);
+    expect(never).toEqual([]);
+    // No such section, or its anchor not come: null, and nothing called.
+    expect(c.scare.afterEnd("nothing", 100, () => never.push("y"))).toBeNull();
+    // Let go with a wait running: called after what was left of it, on the page's time.
+    const g = setUp();
+    g.frame(16);
+    g.scare.anchor("sting");
+    const late: number[] = [];
+    g.scare.afterEnd("finish", 1600, () => late.push(g.time.now()));
+    const goneAt = g.time.now();
+    g.scare.dispose();
+    g.time.advance(5000);
+    expect(late.length).toBe(1);
+    expect(late[0]! - goneAt).toBeCloseTo(2600, 0);
+  });
+
   it("says a section's end at its last frame, and is bounded where frames stop coming: its end and a grace of play, never counted in pause", () => {
     const s = setUp();
     s.frame(16);

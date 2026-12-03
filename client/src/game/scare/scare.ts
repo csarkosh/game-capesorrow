@@ -10,6 +10,8 @@
  * - **Each frame** (`step`, told whether the scene is played): the clock runs or stands still, one frame of the clip is decoded where one
  *   is due, the canvas sized once the frames know their size, and the player draws. On its first frames under the scene's opening cover
  *   (not yet played), the layers are warmed for a frame; never once the scene has been played.
+ * - **`afterEnd(section, ms, fn)`**: `fn` once the clock has played `ms` past a section's end (the scene's held black after the
+ *   finish, so the black and the sound timed on the audio clock from the sting both stand still in a pause and run through a stall).
  * - **`endsIn(section)`**: how long from now, on its clock, a section ends, once its anchor has come (the scene times its sound after it).
  * - **`whenOver(section, done)`**: `done` once, at the section's end (the player's), or at its bound where frames stop coming (its end
  *   and `SCARE_GRACE_MS` on the clock, which counts only play), or as it is let go; false where the section will not end (no such
@@ -68,6 +70,12 @@ export type Scare = {
   whenOver(section: string, done: () => void): boolean;
   /** How long from now, on its clock (s), a section ends: once its anchor has come; null before, for no such section, or once let go. */
   endsIn(section: string): number | null;
+  /**
+   * `fn` once, when its clock has played `ms` past a section's end (held in a pause, counted through a stall, as the section's own
+   * frames are); null (and never called) where the section's anchor has not come. Let go while it waits, it is called after what was
+   * left of the wait, on the page's time. Returns what cancels it.
+   */
+  afterEnd(section: string, ms: number, fn: () => void): (() => void) | null;
   readout(): ScareReadout;
   picture(on: boolean): MediaStream | null;
   /** Whether it plays the calm variant: read as its first section starts; null before (and where never begun). */
@@ -119,6 +127,21 @@ export function createScare(deps: ScareDeps): Scare {
   let waiting: { section: string; done: () => void } | null = null;
   let unbound: (() => void) | null = null;
   let picture: ScarePicture | null = null;
+  /** The waits past a section's end: each its time on the clock, its function and its timer. */
+  const afters = new Set<{ at: number; fn: () => void; timer: (() => void) | null }>();
+  const armAfter = (a: { at: number; fn: () => void; timer: (() => void) | null }): void => {
+    const left = (a.at - clock.seconds()) * 1000;
+    // Within a millisecond is there (the clock's arithmetic is not exact).
+    if (left <= 1) {
+      afters.delete(a);
+      a.timer = null;
+      return void a.fn();
+    }
+    a.timer = later(clock.running ? left : Math.max(LEAST_WAIT_MS, left), () => {
+      a.timer = null;
+      if (afters.has(a) && !gone) armAfter(a);
+    });
+  };
 
   const say = (): void => {
     unbound?.();
@@ -168,6 +191,15 @@ export function createScare(deps: ScareDeps): Scare {
     frames.dispose();
     layers.dispose();
     say();
+    // A wait past a section's end goes on, on the page's time, for what was left of it: the scene still ends.
+    for (const a of [...afters]) {
+      a.timer?.();
+      const left = Math.max(0, (a.at - clock.seconds()) * 1000);
+      a.timer = later(left, () => {
+        afters.delete(a);
+        a.fn();
+      });
+    }
   };
   function onVisibility(): void {
     if (doc.visibilityState === "hidden" && player.begun) letGo();
@@ -244,6 +276,19 @@ export function createScare(deps: ScareDeps): Scare {
       if (gone) return null;
       const end = player.endOf(section);
       return end === null ? null : end - clock.seconds();
+    },
+    afterEnd(section, ms, fn) {
+      if (gone) return null;
+      const end = player.endOf(section);
+      if (end === null) return null;
+      const a = { at: end + ms / 1000, fn, timer: null as (() => void) | null };
+      afters.add(a);
+      armAfter(a);
+      return () => {
+        afters.delete(a);
+        a.timer?.();
+        a.timer = null;
+      };
     },
     readout() {
       const n = frames.count;

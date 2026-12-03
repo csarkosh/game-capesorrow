@@ -120,6 +120,45 @@ describe("the catch with its finish", () => {
     expect(log.filter((l) => l === "end" || l === "black")).toEqual(["black", "end"]);
   });
 
+  it("holds the black on the finish's own clock where the finish says how (paused with it), and cancels it on the way out", () => {
+    const log: string[] = [];
+    const time = handTime();
+    const s = standIn(log);
+    const held: { ms: number; fn: () => void; off: boolean }[] = [];
+    const finish: CatchFinish = { ...s.finish, hold: (ms, fn) => {
+      const h = { ms, fn, off: false };
+      held.push(h);
+      log.push(`hold ${ms}`);
+      return () => void (h.off = true);
+    } };
+    const c = createCatch(deps(log, time, finish));
+    c.begin();
+    time.advance(CATCH_STRIKE_MS);
+    s.end();
+    // The black's 1.6 s asked of the finish's clock, not of the page's timers.
+    expect(log.slice(-2)).toEqual(["black", `hold ${CATCH_BLACK_MS}`]);
+    expect(time.pending()).toEqual([]);
+    time.advance(60_000);
+    expect(log).not.toContain("end");
+    held[0]!.fn();
+    expect(log.at(-1)).toBe("end");
+    // The session going before it: cancelled.
+    const gone: string[] = [];
+    const t2 = handTime();
+    const s2 = standIn(gone);
+    const holds: { off: boolean }[] = [];
+    const c2 = createCatch(deps(gone, t2, { ...s2.finish, hold: () => {
+      const h = { off: false };
+      holds.push(h);
+      return () => void (h.off = true);
+    } }));
+    c2.begin();
+    t2.advance(CATCH_STRIKE_MS);
+    s2.end();
+    c2.dispose();
+    expect(holds[0]!.off).toBe(true);
+  });
+
   it("keeps the old time where the finish does not play, and never ends a session that has gone", () => {
     const log: string[] = [];
     const time = handTime();
@@ -342,19 +381,21 @@ describe("the cold open's side with its scare", () => {
     beats[o.catchAt ?? 1] = [...(beats[o.catchAt ?? 1] ?? []), { kind: "catch", why: "turned", x: 5, z: 6 }];
     const s = scripted(beats);
     const h = o.h ?? hooks();
-    const side = createColdOpenSide(host as never, WALK_SIDE, h, { ...s.scene, scare: maker }, time.later);
+    /** When (hand time) each beat was heard. */
+    const stamps: number[] = [];
+    const side = createColdOpenSide(host as never, WALK_SIDE, h, { ...s.scene, listeners: [...s.scene.listeners, () => void stamps.push(time.now())], scare: maker }, time.later);
     const players = new Map([[1, walker()]]);
     let tick = 0;
-    /** `n` frames, each a sixtieth of a second of hand time. */
-    const frames = (n: number): void => {
+    /** `n` frames, each a sixtieth of a second of hand time (or `1 / fps`). */
+    const frames = (n: number, fps = 60): void => {
       for (let i = 0; i < n; i++, tick++) {
-        time.advance(1000 / 60);
-        side.beforeSync(undefined as never, state(tick, players), 1, 1 / 60);
+        time.advance(1000 / fps);
+        side.beforeSync(undefined as never, state(tick, players), 1, 1 / fps);
         side.afterSync(undefined as never, state(tick, players), 1, walker(), null);
       }
     };
     side.atRest();
-    return { side, frames, heard: s.heard, h, live, host, sound, swells };
+    return { side, frames, heard: s.heard, stamps, h, live, host, sound, swells };
   }
 
   it("makes the scare as its session starts, handing it the scene's sounds, its duck and the game's canvas", () => {
@@ -461,6 +502,63 @@ describe("the cold open's side with its scare", () => {
     expect(none.swells).toEqual([]);
     none.side.dispose();
   });
+
+  /** The scene to its sting at 60 frames a second, then `then` (frames at `fps`, pauses, stalls); when the scene ended, from the sting (ms). */
+  function endAfter(fps: number, then: (s: ReturnType<typeof sideWith>, time: ReturnType<typeof handTime>) => void): { ended: number; s: ReturnType<typeof sideWith> } {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    const time = handTime();
+    const r = realScare(time);
+    const s = sideWith(r.maker, time);
+    s.frames(2);
+    while (!s.heard.some((b) => b.kind === "sting")) s.frames(1);
+    // The sting's own moment (its timer, inside a frame's time).
+    const sting = s.stamps[s.heard.findIndex((b) => b.kind === "sting")]!;
+    let ended = Number.NaN;
+    s.h.end.mockImplementation(() => void (ended = time.now() - sting));
+    then(s, time);
+    for (let k = 0; k < 20 * fps && Number.isNaN(ended); k++) s.frames(1, fps);
+    return { ended, s };
+  }
+  /** The finish's 1.9 s and the black's 1.6 s. */
+  const PLAYED = 1900 + CATCH_BLACK_MS;
+
+  for (const fps of [60, 30, 20, 15]) {
+    it(`ends the scene 3.5 s of play after the sting, at the end of the black's 1.6 s, at ${fps} frames a second, and cuts the finish's sound there`, () => {
+      const { ended, s } = endAfter(fps, () => undefined);
+      expect(s.heard.filter((b) => b.kind === "black").length).toBe(1);
+      expect(ended).toBeGreaterThanOrEqual(PLAYED - 1);
+      expect(ended).toBeLessThanOrEqual(PLAYED + 1000 / fps + 1);
+      // Whatever of the blast is left is cut at the card's beat, at once.
+      expect(s.sound.at(-1)).toBe("roar 0");
+      s.side.dispose();
+    });
+
+    for (const [where, at] of [["the pattern", 1300], ["the black", 2600]] as const) {
+      it(`holds the black's end through a pause across ${where} for as long as the pause, as the fade under it is held (${fps} frames a second)`, () => {
+        const { ended, s } = endAfter(fps, (side, time) => {
+          while (time.now() < at) side.frames(1, fps);
+          side.live.engaged = false;
+          side.frames(Math.round(2 * fps), fps);
+          side.live.engaged = true;
+        });
+        // The 2 s held, and at most a frame either side of it (the pause begins and ends on a frame).
+        expect(ended).toBeGreaterThanOrEqual(PLAYED + 2000 - 1000 / fps - 1);
+        expect(ended).toBeLessThanOrEqual(PLAYED + 2000 + 2 * (1000 / fps) + 1);
+        s.side.dispose();
+      });
+
+      it(`counts a stall across ${where} as time played, as the audio clock does (${fps} frames a second)`, () => {
+        const { ended, s } = endAfter(fps, (side, time) => {
+          while (time.now() < at) side.frames(1, fps);
+          // No frame for 0.4 s: the page's time and the audio clock go on.
+          time.advance(400);
+        });
+        expect(ended).toBeGreaterThanOrEqual(PLAYED - 1);
+        expect(ended).toBeLessThanOrEqual(PLAYED + 1000 / fps + 1);
+        s.side.dispose();
+      });
+    }
+  }
 
   it("holds the finish on Escape: the frame stays and the end waits for play", () => {
     vi.stubGlobal("matchMedia", () => ({ matches: false }));
