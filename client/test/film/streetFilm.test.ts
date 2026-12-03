@@ -14,7 +14,7 @@ import { STREET_SHOTS } from "../../src/film/streetPath.js";
 import { DEFAULT_LIGHT, stagingOf } from "../../src/film/streetStage.js";
 import { creatureDigest } from "../../src/game/coldOpen/creature.js";
 import { CREATURE_MESH, GLOW_MESH, streetPartsWith, type TownPart } from "../../src/film/streetParts.js";
-import { COLD_CREATURE_MESH, COLD_GLOW_MESH, COLD_HOME_MESH } from "../../src/game/coldOpen/creatureParts.js";
+import { COLD_CREATURE_MESH, COLD_DOOR_MESH, COLD_GLOW_MESH, COLD_HOME_MESH } from "../../src/game/coldOpen/creatureParts.js";
 
 /** The creature's own files, which only the street film and the cold open reach. */
 const CREATURE_FILES = ["game/coldOpen/creature.ts", "game/coldOpen/glow.ts"];
@@ -208,7 +208,7 @@ describe("the game's own pages and the film", () => {
     }
     // What play's game reaches of the cold open is what it reached before the scene had a sound: the console's words, and the motif's player.
     const ofCold = reach(join(src, "game.ts")).filter((f) => f.includes("/game/coldOpen/")).map((f) => f.slice(f.indexOf("/game/coldOpen/") + "/game/coldOpen/".length)).sort();
-    expect(ofCold).toEqual(["coldOpenCommand.ts", "motif.ts", "motifSound.ts", "motifVoice.ts", "sound/dsp.ts"]);
+    expect(ofCold).toEqual(["coldOpenCommand.ts", "motif.ts", "motifSound.ts", "motifVoice.ts", "renderSlices.ts", "sound/dsp.ts"]);
     // What the page starts with reaches them only through the cold open's game: every file that imports one is the film's or the cold open's.
     const fromMain = reach(join(src, "main.ts"));
     expect(fromMain.some((f) => f.endsWith("game/coldOpen/creatureParts.ts"))).toBe(true);
@@ -259,7 +259,7 @@ describe("the game's own pages and the film", () => {
       expect(text.includes(CREATURE_MESH), file).toBe(false);
       expect(text.includes(GLOW_MESH), file).toBe(false);
       // The cold open's meshes are named only by its own part, and its measuring hook only by its own file.
-      if (!file.endsWith("game/coldOpen/creatureParts.ts")) for (const name of [COLD_CREATURE_MESH, COLD_GLOW_MESH, COLD_HOME_MESH]) expect(text.includes(name), file).toBe(false);
+      if (!file.endsWith("game/coldOpen/creatureParts.ts")) for (const name of [COLD_CREATURE_MESH, COLD_GLOW_MESH, COLD_HOME_MESH, COLD_DOOR_MESH]) expect(text.includes(name), file).toBe(false);
       if (!file.endsWith("game/coldOpen/coldDebug.ts")) expect(text.includes("__portAshtonCold"), file).toBe(false);
     }
   });

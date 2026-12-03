@@ -5,7 +5,8 @@
  * brings and what `light` is handed.
  *
  * - `state()`: the scene's state as `coldstate` prints it: `phase`, the walk (`walk`, before the first visit), the visits (`visits`, from the
- *   first to the catch) or the catch (`caught`); `played`, the seconds of play; the visits' own state (`visits.ts`: how many have come,
+ *   first), the last's hold (`hold`, the old lull: the finale's build plays under it, from the last visit's coming to the catch) or the catch
+ *   (`caught`); `played`, the seconds of play; the visits' own state (`visits.ts`: how many have come,
  *   `visits`; the one on the stage, `on`; how far off it stands, `distance`; its fade; how each was placed, `how` and `record`; whether the
  *   scene is calm; and where they stand in their course, `step`); the creature as it stands (`creature`, null off the stage); and `look`,
  *   which look the scene was made with (`built`, `plain`, `dry` or `plaindry`); with the player's place and facing, the eye, and home's
@@ -66,8 +67,8 @@ type Point = { x: number; y: number; z: number };
 /** Which look the running scene was made with: `built` is the scene's own (`COLD_LOOK`), the rest the console's named looks for looking. */
 export type ColdSeenLook = ColdLookName | "built";
 
-/** Where the scene is: the walk, before the first visit; the visits, from the first to the catch; the catch. */
-export type ScenePhase = "walk" | "visits" | "caught";
+/** Where the scene is: the walk, before the first visit; the visits, from the first; the last's hold, under which the finale's build plays; the catch. */
+export type ScenePhase = "walk" | "visits" | "hold" | "caught";
 
 /** The scene's state as a tool reads it: the visits' own, under `phase` the scene's (theirs is `step`), with the creature as it stands. */
 export type SceneSeen = Omit<VisitsState, "phase"> & { phase: ScenePhase; step: VisitsPhase; creature: Placed | null };
@@ -77,6 +78,7 @@ export type ColdSeen = SceneSeen & { player: Point & { yaw: number }; eye: Point
 /** The scene's phase from the visits' state, and whether the catch has begun. */
 export function scenePhase(s: VisitsState, caught: boolean): ScenePhase {
   if (caught || s.phase === "caught") return "caught";
+  if (s.phase === "hold") return "hold";
   return s.visits > 0 || s.record.length > 0 ? "visits" : "walk";
 }
 

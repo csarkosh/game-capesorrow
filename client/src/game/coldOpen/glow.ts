@@ -74,7 +74,7 @@ export function glowPlugin(gain: number): MaterialPlugin {
  *
  * That size is a beacon's, to be found from 250 m; at the porch, 19 m off, it would be a ball of light 28 degrees across in a halo of 74,
  * wider than the house's front. So nearer than `from` (metres) the card is scaled by the eye's distance over it, with its doubling from
- * afar (`LAMP_FAR`) eased out as it comes in, so the core and the halo come down to the size on the screen the lamp first had (a 4.8 m
+ * afar (`lampFar`) eased out as it comes in, so the core and the halo come down to the size on the screen the lamp first had (a 4.8 m
  * core at `from`), down to a floor where the core is `least` across (metres: a porch lamp's
  * globe), the halo in proportion; nearer than that it is that lamp, and grows on the screen as a lamp does (`homeScaleAt`). Its gain eases
  * with the same distance from `gain` at `from` to `nearGain` at the floor (`homeGainAt`): a source the same size on the screen whose
@@ -128,22 +128,28 @@ function homeFloor(v: HomeNear): number {
   return Math.min(1, v.least / v.core);
 }
 
+/** The core the lamp was first drawn with (m): its near rule's size, which a larger core is eased down to as the eye comes in. */
+export const LAMP_FIRST_CORE = 4.8;
+
 /**
- * How much larger the light is drawn from afar than the porch lamp's rule near it would make it: from `from` out it is `LAMP_FAR` times the
- * size the lamp had when it was first drawn (a core of 4.8 m), so the way home is found at a glance; nearer, that doubling gives way, so
- * at the porch it is the lamp it was.
+ * How much larger the light is drawn from afar than the porch lamp's rule near it would make it: its core over `LAMP_FIRST_CORE` (2 for
+ * today's 9.6 m), never under 1, so the way home is found at a glance; nearer, that enlarging gives way, so at the porch it is the lamp it
+ * was. It follows the core as the measuring call sets it.
  */
-export const LAMP_FAR = 2;
+export function lampFar(v: Pick<HomeLightValues, "core">): number {
+  return Math.max(1, v.core / LAMP_FIRST_CORE);
+}
 
 /**
  * The card's scale with the eye `distance` metres off: 1 from `from` out (today's card, to the number); nearer, the distance over `from`
- * with the far doubling eased out as it comes in (`LAMP_FAR`), so that near the porch the core's and the halo's size on the screen are what
+ * with the far doubling eased out as it comes in (`lampFar`), so that near the porch the core's and the halo's size on the screen are what
  * the lamp's near rule gave them before it was doubled; never under the floor, where the core is `least` across.
  */
 export function homeScaleAt(distance: number, v: HomeNear): number {
   if (!(distance < v.from)) return 1;
   const u = distance / v.from;
-  return Math.max(homeFloor(v), (u * (1 + (LAMP_FAR - 1) * u)) / LAMP_FAR);
+  const far = lampFar(v);
+  return Math.max(homeFloor(v), (u * (1 + (far - 1) * u)) / far);
 }
 
 /** The card's gain with the eye `distance` metres off: `gain` from `from` out, eased with the scale to `nearGain` at the floor and held there. */

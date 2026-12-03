@@ -17,6 +17,8 @@ import { HER_LINES } from "./herLines.js";
 import { openingEnds } from "./herVoice.js";
 import { FACE_ALONG, homeFor, pointAlong } from "./home.js";
 import { planFor } from "../../sim/town/planFor.js";
+import { TITLE_WINDOWS } from "../../titleLook.js";
+import { isOpen, unitHours } from "../town/hours.js";
 import { siteFor } from "../../sim/town/siteFor.js";
 import { walkGround } from "../../sim/car/start.js";
 import { arriveOut, fromRoom, insideRooms, type InsideRoom } from "../../sim/inside/rooms.js";
@@ -106,11 +108,14 @@ const RED_REACH = 60;
 const RED_OUT = 0.4;
 /** Her eye over the ground, metres. */
 const EYE = 1.6;
+/** The hour the title's look lights the town's windows by. */
+const LIT_HOUR = TITLE_WINDOWS.lightsHour ?? 18;
 
 /**
- * The windows of the fronts within `RED_REACH` of `from` (each a shop's front window, between its sill and its head, or a house's, an
- * apartment's or an upper floor's, at the middle of its storey: the title's look drawing the lit ones red), and whether the buildings leave
- * it in sight from an eye there (`town.blocked`). Bricked and boarded shop windows are none.
+ * The lit windows of the fronts within `RED_REACH` of `from`, which the title's look draws red: a shop's front window (between its sill and
+ * its head) where the shop is open at the hour its lights are lit by (`TITLE_WINDOWS.lightsHour`) and the window is glass (not bricked,
+ * boarded or papered); a house's, an apartment's or an upper floor's front window that the plan calls lit (at the middle of its storey).
+ * Each with whether the buildings leave it in sight from an eye there (`town.blocked`). A window the look leaves dark is none of them.
  */
 export function redWindows(seed: number, from: { x: number; y: number; z: number }, town: Pick<DirectorTown, "blocked" | "groundAt">): RedWindow[] {
   const plan = planFor(seed);
@@ -133,8 +138,12 @@ export function redWindows(seed: number, from: { x: number; y: number; z: number
       const y = town.groundAt(x, z) + up;
       out.push({ x, y, z, seen: !town.blocked(from.x, from.y, from.z, x, y, z) });
     };
-    for (const u of use.units) for (const w of u.openings) if (w.cover !== "bricked" && w.cover !== "boarded") add((w.s0 + w.s1) / 2, (w.sill + w.head) / 2);
-    for (const w of windows) if (w.wall === "front") add(w.s, (w.storey + 0.5) * storeyH);
+    for (const u of use.units) {
+      const hours = unitHours(b, u);
+      if (hours === null || !isOpen(hours, LIT_HOUR)) continue;
+      for (const w of u.openings) if (w.cover === "none" || w.cover === "display") add((w.s0 + w.s1) / 2, (w.sill + w.head) / 2);
+    }
+    for (const w of windows) if (w.wall === "front" && w.state === "lit") add(w.s, (w.storey + 0.5) * storeyH);
   }
   return out;
 }

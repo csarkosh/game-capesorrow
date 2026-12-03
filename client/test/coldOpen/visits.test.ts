@@ -4,7 +4,7 @@ import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
 import { WALK_SPEED } from "@csarkosh/engine/sim/constants";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { directorTown } from "../../src/game/coldOpen/coldTown.js";
-import { figureShows, pinholeView, type DirectorTown, type DirectorView } from "../../src/game/coldOpen/director.js";
+import { DIRECTOR, figureShows, pinholeView, type DirectorTown, type DirectorView } from "../../src/game/coldOpen/director.js";
 import { homeFor, pointAlong } from "../../src/game/coldOpen/home.js";
 import { groundOpen, townSkyline } from "../../src/game/coldOpen/skyline.js";
 import { CALM_LAST_TURN, VISITS, VISIT_BODY, VISIT_PLACE, createVisits, type VisitBeat, type VisitRecord } from "../../src/game/coldOpen/visits.js";
@@ -305,7 +305,8 @@ describe("the visits' timetable", () => {
       [64, 35, 0.7, 1.4, "cut"],
       [72, 20, 0.6, 1, "cut"],
       [77, 12, 0.5, 0.8, "cut"],
-      [80, 6, 0.4, 1.4, "cut"],
+      // The last held the old lull's length, so the finale's build plays under it.
+      [80, 6, 0.4, DIRECTOR.catchWait, "cut"],
     ]);
     expect(VISIT_PLACE).toEqual({ tolerance: 0.15, aheadCone: 70, aheadUntil: 3, searchFor: 2, lastOpen: 6 });
   });
@@ -436,7 +437,7 @@ describe("where the visits stand, on the heavy seeds' towns", () => {
     }
   }, timeLimit(240_000));
 
-  it("the last stands at 6 m on open ground and is followed by `hold`, then `catch` 1.4 s of played time later", () => {
+  it("the last stands at 6 m on open ground and is followed by `hold`, then `catch` the old lull's length (4 s) of played time later", () => {
     for (const seed of HEAVY_SEEDS) {
       for (const where of PLACES) {
         const r = runOf(seed, where);
@@ -451,7 +452,7 @@ describe("where the visits stand, on the heavy seeds' towns", () => {
         const hold = r.beats[i + 1]!;
         const caught = r.beats[i + 2]!;
         expect(hold.at, label).toBe(last.at);
-        expect(Math.abs(caught.at - hold.at - 1.4), label).toBeLessThanOrEqual(DT + 1e-9);
+        expect(Math.abs(caught.at - hold.at - DIRECTOR.catchWait), label).toBeLessThanOrEqual(DT + 1e-9);
         expect(pointShows(townOf(seed), last.eye, last.x, last.y, last.z, VISIT_BODY.head), `${label}: head`).toBe(true);
       }
     }
@@ -611,7 +612,7 @@ describe("the last, held off by nothing", () => {
       const placed = visitsOf(r.beats).find((b) => b.n === 7)!;
       const caught = r.beats.find((b) => b.kind === "catch");
       expect(caught, label).toBeDefined();
-      expect(Math.abs(caught!.at - placed.at - 1.4), `${label}: the catch`).toBeLessThanOrEqual(DT + 1e-9);
+      expect(Math.abs(caught!.at - placed.at - DIRECTOR.catchWait), `${label}: the catch`).toBeLessThanOrEqual(DT + 1e-9);
       expect(r.mostPlacesForLast, label).toBeLessThanOrEqual(1024);
     }
   }, timeLimit(240_000));
@@ -645,7 +646,7 @@ describe("the last, held off by nothing", () => {
     }
   }, timeLimit(240_000));
 
-  it("calm: a last placed out of the frame holds until its 2 s turn ends and 1 s more, then the catch", () => {
+  it("calm: a last placed out of the frame holds the longer of the old lull's length and its 2 s turn and 1 s more, then the catch", () => {
     // Facing a tall wall 3 m off across the whole frame: nothing in sight in the frame, so the last stands out of it.
     const town = fixtureTown(skylineOf([{ x: 320, z: 100 + 3 + 5, ux: 1, uz: 0, hu: 60, hv: 5, top: 60 }]));
     const r = stand(town, 320, 100, 0, true);
@@ -653,13 +654,13 @@ describe("the last, held off by nothing", () => {
     const last = visitsOf(r.beats).find((b) => b.n === 7)!;
     expect(last.turn).toBe(CALM_LAST_TURN);
     const caught = r.beats.find((b) => b.kind === "catch")!;
-    expect(Math.abs(caught.at - last.at - (CALM_LAST_TURN + 1))).toBeLessThanOrEqual(DT + 1e-9);
+    expect(Math.abs(caught.at - last.at - Math.max(DIRECTOR.catchWait, CALM_LAST_TURN + 1))).toBeLessThanOrEqual(DT + 1e-9);
     // And where the calm last is in the frame, the hold is the visit's own.
     for (const seed of HEAVY_SEEDS) {
       const s = runOf(seed, "start", true);
       const l = visitsOf(s.beats).find((b) => b.n === 7)!;
       expect(l.turn, `seed ${seed}`).toBe(0);
-      expect(Math.abs(s.beats.find((b) => b.kind === "catch")!.at - l.at - 1.4), `seed ${seed}`).toBeLessThanOrEqual(DT + 1e-9);
+      expect(Math.abs(s.beats.find((b) => b.kind === "catch")!.at - l.at - DIRECTOR.catchWait), `seed ${seed}`).toBeLessThanOrEqual(DT + 1e-9);
     }
   }, timeLimit(240_000));
 });

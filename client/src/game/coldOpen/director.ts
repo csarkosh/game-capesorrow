@@ -146,8 +146,8 @@ export type Stage = {
   fade: number;
   card: (Placed & { alpha: number; scale: number; light: number }) | null;
   eye: { x: number; y: number; z: number };
-  /** The bar's door's leaf while the opening draws it, else null (absent: none). */
-  door?: DoorLeaf | null;
+  /** The bar's door's leaves (one, or a pair) while the opening draws them, else null (absent: none). */
+  doors?: readonly DoorLeaf[] | null;
 };
 
 /**
@@ -225,7 +225,7 @@ export function placeGlow(town: Pick<DirectorTown, "clearTo">, stage: Stage, beh
 
 /** A stage with nothing on it. */
 export function emptyStage(): Stage {
-  return { creature: null, fade: 1, card: null, eye: { x: 0, y: 0, z: 0 }, door: null };
+  return { creature: null, fade: 1, card: null, eye: { x: 0, y: 0, z: 0 }, doors: null };
 }
 
 /** A pinhole camera's frame: the eye, its facing (`yaw`) and its tilt (`pitch`, up positive), its vertical field of view and its shape. */

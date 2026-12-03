@@ -1,14 +1,21 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
 import type { InputCommand } from "@csarkosh/engine/sim/core";
 import { WALK_SIDE } from "../../src/game.js";
-import { DOOR_FROM, DOOR_SHUT, LINE_AT, OUT, STEPS, barExitScript, type BarExitKey } from "../../src/game/coldOpen/barExit.js";
+import { LINE_AT, OUT, STEPS, barExitAt, barExitScript, type BarExitKey } from "../../src/game/coldOpen/barExit.js";
 import { coldSoundCues, type ColdBeat, type SceneBeat } from "../../src/game/coldOpen/coldCues.js";
-import { COLD_MIX, SUM_CEILING_DB, dbGain, visitHitDb, visitMotifLevel } from "../../src/game/coldOpen/coldMix.js";
-import { DOOR_LEAF_HEIGHT, createColdOpenSide, type SceneDirector } from "../../src/game/coldOpen/coldSide.js";
+import { CATCH_SWELL_MS } from "../../src/game/coldOpen/coldCatch.js";
+import {
+  BREATH_FRIGHTENED_PEAK, BREATH_HELD_DB, BREATH_SETTLED_PEAK, COLD_MIX, SUM_CEILING_DB, SUM_MARGIN_DB, SWELL_PEAK, dbGain, swellLevel, visitHitDb, visitMotifLevel,
+} from "../../src/game/coldOpen/coldMix.js";
+import { renderHitA } from "../../src/game/coldOpen/sound/hitA.js";
+import type { Stereo } from "../../src/game/coldOpen/sound/dsp.js";
+import { DOOR_LEAF_HEIGHT, MURMUR_LEVEL, MURMUR_VOICES, createColdOpenSide, type SceneDirector } from "../../src/game/coldOpen/coldSide.js";
+import { herParts, openingEnds } from "../../src/game/coldOpen/herVoice.js";
 import type { ColdDoor, ColdOpening } from "../../src/game/coldOpen/coldWorld.js";
-import { emptyStage, pinholeView, type Stage } from "../../src/game/coldOpen/director.js";
-import { HER_LINES } from "../../src/game/coldOpen/herLines.js";
+import { DIRECTOR, emptyStage, pinholeView, type Stage } from "../../src/game/coldOpen/director.js";
+import { HER_LINES, HER_MANIFEST } from "../../src/game/coldOpen/herLines.js";
 import { aimAt, type LookTarget } from "../../src/game/coldOpen/lookSteer.js";
 import { VISITS, createVisits, type VisitBeat } from "../../src/game/coldOpen/visits.js";
 import { newRide } from "../../src/sim/car/rules.js";
@@ -46,7 +53,7 @@ function voiceBuffer(seconds: number, peak: number): AudioBuffer {
  * The side on a host that stands in for the engine's: the input's sampler (its look, set by `setLook`, moved by the mouse), the HUD, the
  * scene's sound (its beats, her voice and the bar's), and a camera at her eye facing her look. `scene` is what steps the scene.
  */
-function sideOn(director: SceneDirector, opts: { opening?: ColdOpening | null; peak?: number; start?: { x: number; z: number; yaw: number } } = {}) {
+function sideOn(director: SceneDirector, opts: { opening?: ColdOpening | null; peak?: number; start?: { x: number; z: number; yaw: number }; hitAfter?: number; scare?: () => unknown; party?: () => boolean } = {}) {
   const log: Log = [];
   const live = { engaged: true, suppressed: false };
   /** The input's own look, as the engine's sampler keeps it: what a sample reads, and what the mouse moves. */
@@ -102,27 +109,36 @@ function sideOn(director: SceneDirector, opts: { opening?: ColdOpening | null; p
       // The scene's sound, as far as the side and its cues reach it.
       coldStart: no, coldUnlocked: () => false, coldPrepare: () => false, coldReady: () => false, coldGutterAt: no, coldFrame: no,
       coldBeat: (b: ColdBeat) => void log.push(b.kind === "hit" ? `hit ${b.n}` : `beat ${b.kind}`),
-      coldMix: () => ({ ...COLD_MIX }), coldMaster: () => null, coldEnd: no, coldZip: no, coldSwell: no, coldVisitHit: no,
+      coldMix: () => ({ ...COLD_MIX }), coldMaster: () => null, coldEnd: no, coldZip: no, coldVisitHit: no,
+      coldSwell: () => void log.push("swell"),
+      coldHoldBreath: (seconds: number) => void log.push(`holdBreath ${seconds.toFixed(3)}`),
+      coldHitAfter: () => opts.hitAfter ?? 1,
     },
   };
   const heard: ColdBeat[] = [];
   const buffers = HER_LINES.map((l, i) => voiceBuffer(i === 0 ? 12 : 2, i === 7 ? (opts.peak ?? 1) : (opts.peak ?? 0.9)));
-  const hooks = { catchBegun: no, end: no, endBare: no, party: () => false, started: no, stopped: no };
+  // The opening cut at its parts, as `loadHerLines` cuts it.
+  const parts = (herParts() ?? []).map((p) => voiceBuffer(p.seconds, 0.9));
+  const hooks = { catchBegun: no, end: no, endBare: no, party: opts.party ?? (() => false), started: no, stopped: no };
   const side = createColdOpenSide(host as never, WALK_SIDE, hooks, {
     director: () => director,
     listeners: [(b) => void heard.push(b), coldSoundCues(host.ambient as never, null)],
     ...(opts.opening === undefined ? {} : { opening: () => opts.opening ?? null }),
-    voice: () => Promise.resolve(buffers),
+    voice: () => Promise.resolve({ lines: buffers, parts }),
+    ...(opts.scare === undefined ? {} : { scare: opts.scare as never }),
   }, () => () => undefined);
   let tick = 0;
   const state = (): WalkState => ({ tick, players: new Map([[1, me]]), nextEntityId: 2, rngSeed: 1, cars: [] });
   /** What the engine's sample says this frame: the sampler's look and the player's keys. */
   const keys = { moveX: 0, moveZ: 1, buttons: 8 | 2 };
   let lastCmd: InputCommand | null = null;
-  /** A frame: the mouse moved by `mouse` radians, one tick's command through the side (her look and, where `walk`, her place following it), the sync's two halves. */
-  const frame = (mouse = 0, walk: ((cmd: InputCommand) => void) | null = null): InputCommand => {
+  /**
+   * A frame of `dt` seconds: the mouse moved by `mouse` radians (as the engine's, whenever the pointer is locked, held or not), one tick's
+   * command through the side (her look and, where `walk`, her place following it), the sync's two halves.
+   */
+  const frame = (mouse = 0, walk: ((cmd: InputCommand) => void) | null = null, dt = DT): InputCommand => {
     tick++;
-    if (live.engaged && !live.suppressed) sampler.yaw += mouse;
+    if (live.engaged) sampler.yaw += mouse;
     const sample: InputCommand = live.suppressed ? { seq: tick, moveX: 0, moveZ: 0, yaw: sampler.yaw, pitch: sampler.pitch, buttons: 0 } : { seq: tick, ...keys, yaw: sampler.yaw, pitch: sampler.pitch };
     const cmd = side.command(sample, me, undefined as never);
     me.yaw = cmd.yaw;
@@ -130,7 +146,7 @@ function sideOn(director: SceneDirector, opts: { opening?: ColdOpening | null; p
     walk?.(cmd);
     lastCmd = cmd;
     log.push(`frame ${tick}`);
-    side.beforeSync(undefined as never, state(), 1, DT);
+    side.beforeSync(undefined as never, state(), 1, dt);
     side.afterSync(undefined as never, state(), 1, me, cmd);
     return cmd;
   };
@@ -162,11 +178,22 @@ const frames = (log: Log): string[][] => {
   return out;
 };
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+/** A render's largest magnitude from `from` seconds into it on (48 kHz). */
+const peakOfStereo = (s: Stereo, from = 0): number => {
+  let p = 0;
+  for (const ch of [s.left, s.right]) for (let i = Math.round(from * 48_000); i < ch.length; i++) p = Math.max(p, Math.abs(ch[i] as number));
+  return p;
+};
 
 describe("the opening, through the side", () => {
   const keys: BarExitKey[] = barExitScript(DOOR, HOME, [{ x: 12, y: 6, z: -17, seen: true }], (HER_LINES[0]!.marks ?? []).map((m) => LINE_AT + m));
-  const handOver = 15;
+  const handOver = LINE_AT + openingEnds()!;
   const opening: ColdOpening = { keys, handOver, lineAt: LINE_AT, door: DOOR };
+  /** Her place, as a walker given that command would move. */
+  const walker = (r: ReturnType<typeof sideOn>) => (c: InputCommand): void => {
+    r.me.pos.x += (c.moveX * Math.cos(c.yaw) + c.moveZ * Math.sin(c.yaw)) * 5.25 * DT;
+    r.me.pos.z += (-c.moveX * Math.sin(c.yaw) + c.moveZ * Math.cos(c.yaw)) * 5.25 * DT;
+  };
 
   it("the keys and mouse do nothing until the opening's line ends: she is walked out and looked about by the script, then the controls are hers", async () => {
     const r = sideOn(scripted({}), { opening, start: { x: 0, z: -0.45, yaw: Math.PI } });
@@ -175,15 +202,11 @@ describe("the opening, through the side", () => {
     r.frame(0);
     let t = DT;
     let farthest = 0;
-    for (; t < handOver - 1e-9; t += DT) {
+    for (; t < handOver - 2 * DT; t += DT) {
       // The mouse pushed hard every frame, the keys held forward with sprint and jump: none of it reaches her. Her look is the one the
       // scene wrote last.
       const written = r.looks.at(-1)!;
-      const cmd = r.frame(0.2, (c) => {
-        // Her place, as a walker given that command would move.
-        r.me.pos.x += (c.moveX * Math.cos(c.yaw) + c.moveZ * Math.sin(c.yaw)) * 5.25 * DT;
-        r.me.pos.z += (-c.moveX * Math.sin(c.yaw) + c.moveZ * Math.cos(c.yaw)) * 5.25 * DT;
-      });
+      const cmd = r.frame(0.2, walker(r));
       expect(angle(cmd.yaw, written.yaw), `${t}`).toBeLessThan(1e-12);
       expect(cmd.pitch, `${t}`).toBe(written.pitch);
       expect(cmd.buttons & (8 | 2)).toBe(0);
@@ -197,10 +220,12 @@ describe("the opening, through the side", () => {
     // Her look as the script ends: home.
     expect(angle(r.looks.at(-1)!.yaw, Math.atan2(HOME.x - 0, HOME.z + OUT))).toBeLessThan(0.02);
     // Her line came at its time.
-    const said = frames(r.log).findIndex((f) => f.some((l) => l.startsWith("speak 12")));
+    const said = frames(r.log).findIndex((f) => f.some((l) => l.startsWith("speak ")));
     expect(said * DT).toBeGreaterThanOrEqual(LINE_AT - DT);
     expect(said * DT).toBeLessThan(LINE_AT + 2 * DT);
-    // Then the controls: the keys walk her, the mouse turns her, from the look the script left (no snap).
+    // Then the controls, as her line ends: the keys walk her, the mouse turns her, from the look the script left (no snap).
+    r.frame(0);
+    r.frame(0);
     r.frame(0);
     const handed = r.looks.length;
     const lastLook = r.looks.at(-1)!;
@@ -212,48 +237,137 @@ describe("the opening, through the side", () => {
     expect(free.yaw).toBeCloseTo(lastLook.yaw + 0.1, 9);
   });
 
-  it("the bar's door is seen and heard to shut at 0:01: a leaf the doorway's size, swung shut over 0.8 s and gone once she walks on; the murmur cut with it", async () => {
+  it("shuts the bar's door behind her once she is clear of it, never through her or her eye; heard to shut, the murmur cut with it, the leaves gone once she walks on", async () => {
+    for (const width of [1.05, 1.8]) {
+      const door: ColdDoor = { ...DOOR, width };
+      const r = sideOn(scripted({}), { opening: { ...opening, door }, start: { x: 0, z: -0.45, yaw: Math.PI } });
+      await settle();
+      const leaves: (readonly NonNullable<Stage["doors"]>[number][] | null)[] = [];
+      const place: { x: number; z: number }[] = [];
+      for (let t = 0; t < handOver + 0.5; t += DT) {
+        r.frame(0, walker(r));
+        leaves.push(r.stageOf().doors ? r.stageOf().doors!.map((l) => ({ ...l })) : null);
+        place.push({ x: r.me.pos.x, z: r.me.pos.z });
+      }
+      const first = leaves[0]!;
+      expect(first.length, `${width}`).toBe(width > 1.4 ? 2 : 1);
+      for (const l of first) {
+        expect(l.width).toBeCloseTo(width / first.length, 12);
+        expect(l.height).toBe(DOOR_LEAF_HEIGHT);
+      }
+      /** How far a leaf stands out of the wall, as the share of a quarter turn: its run's part along the way out. */
+      const out = (l: NonNullable<Stage["doors"]>[number]): number => Math.cos(l.yaw) * DOOR.nx - Math.sin(l.yaw) * DOOR.nz;
+      expect(out(first[0]!)).toBeGreaterThan(0.9);
+      // No point of a leaf, at any frame, within her half-width of where she stands (nor so of her eye, over her place).
+      for (let i = 0; i < leaves.length; i++) {
+        for (const l of leaves[i] ?? []) {
+          for (let k = 0; k <= 10; k++) {
+            const px = l.x + Math.cos(l.yaw) * l.width * (k / 10);
+            const pz = l.z - Math.sin(l.yaw) * l.width * (k / 10);
+            expect(Math.hypot(px - place[i]!.x, pz - place[i]!.z), `${width}: frame ${i + 1}`).toBeGreaterThan(0.4);
+          }
+        }
+      }
+      // It shuts: along the wall's line by the time she stands at her stop, heard once as it does, the murmur through it cut then.
+      const f = frames(r.log);
+      const shutAt = f.findIndex((x) => x.includes("door"));
+      expect(shutAt, `${width}`).toBeGreaterThan(0);
+      expect(shutAt * DT, `${width}`).toBeLessThan(LINE_AT);
+      for (const l of leaves[shutAt]!) expect(Math.abs(out(l))).toBeLessThan(1e-9);
+      expect(f.flat().filter((l) => l === "door")).toHaveLength(1);
+      const murmur = f.map((x) => x.find((l) => l.startsWith("indoor")));
+      expect(murmur[0]).toBe(`indoor ${MURMUR_LEVEL.toFixed(3)} ${MURMUR_VOICES}`);
+      // Falling as it shuts, to nothing as it is shut, and nothing after.
+      const levels = murmur.slice(0, shutAt).map((m) => Number(m!.split(" ")[1]));
+      for (let i = 1; i < levels.length; i++) expect(levels[i]).toBeLessThanOrEqual(levels[i - 1]! + 1e-12);
+      expect(murmur[shutAt]).toBe("indoor 0.000 0");
+      expect(murmur.slice(shutAt + 1).filter((m) => m !== undefined)).toEqual([]);
+      // Gone once she walks on.
+      expect(leaves.at(-1)).toBeNull();
+    }
+  });
+
+  /** Her opening, with a pause of two seconds at `at` (scene seconds) and the frames after it, each with the look written and the speech. */
+  async function pausedAt(at: number) {
     const r = sideOn(scripted({}), { opening, start: { x: 0, z: -0.45, yaw: Math.PI } });
     await settle();
-    const leaves: (Stage["door"] | null)[] = [];
-    for (let t = 0; t < handOver + 0.5; t += DT) {
-      r.frame();
-      leaves.push(r.stageOf().door ? { ...r.stageOf().door! } : null);
+    let t = 0;
+    let lineStart = -1;
+    const run = (until: number): void => {
+      for (; t < until - 1e-9; t += DT) {
+        const before = r.log.length;
+        r.frame(0.2, walker(r));
+        if (lineStart < 0 && r.log.slice(before).some((l) => l.startsWith("speak "))) lineStart = t + DT;
+      }
+    };
+    run(at);
+    r.live.engaged = false;
+    for (let i = 0; i < 2 * FPS; i++) r.frame(0.2);
+    r.live.engaged = true;
+    const resumed = r.log.length;
+    const looks = r.looks.length;
+    return { r, lineStart: () => lineStart, resumed, looks, run, now: () => t };
+  }
+
+  for (const at of [4, 9, 12]) {
+    it(`after a pause at 0:${String(at).padStart(2, "0")}, the part it cut is spoken again, the looks keep to her words, and the controls come back as her line ends`, async () => {
+      const p = await pausedAt(at);
+      const parts = herParts()!;
+      // Where in her line the pause fell, and the part it cut: spoken again from its start, and nothing before it.
+      const clock = at - p.lineStart();
+      let part = 0;
+      while (part + 1 < parts.length && parts[part + 1]!.at <= clock + 1e-9) part++;
+      const back = clock - parts[part]!.at;
+      // The resume frame, then frames on: the look eases back onto her words within half a second, and keeps to them.
+      p.run(at + 1.5);
+      const spoken = p.r.log.slice(p.resumed).filter((l) => l.startsWith("speak "));
+      expect(spoken[0], `${at}`).toBe(`speak ${parts[part]!.seconds} 1`);
+      for (let i = p.looks + 1; i < p.r.looks.length; i++) {
+        // Never a jump: at most a soft turn's step a frame.
+        expect(angle(p.r.looks[i]!.yaw, p.r.looks[i - 1]!.yaw) + Math.abs(p.r.looks[i]!.pitch - p.r.looks[i - 1]!.pitch), `${at}: look ${i}`).toBeLessThan(0.08);
+      }
+      // A second after play came back, the look is her words' (the script at her line's start, the part's, and the second since).
+      const words = barExitAt(keys, p.lineStart() + parts[part]!.at + (p.now() - at) - DT).look;
+      expect(angle(p.r.looks.at(-1)!.yaw, words.yaw), `${at}`).toBeLessThan(0.02);
+      expect(Math.abs(p.r.looks.at(-1)!.pitch - words.pitch), `${at}`).toBeLessThan(0.02);
+      // The controls come back as her line ends: played time stood still in the pause, and the part spoken again is its own time more.
+      let handedAt = -1;
+      for (let i = 0; handedAt < 0 && i < 20 * FPS; i++) {
+        const n = p.r.looks.length;
+        p.r.frame(0);
+        if (p.r.looks.length === n) handedAt = p.now() + (i + 1) * DT;
+      }
+      expect(handedAt - (handOver + back), `${at}`).toBeGreaterThan(-3 * DT);
+      expect(handedAt - (handOver + back), `${at}`).toBeLessThan(4 * DT);
+    });
+  }
+
+  it("keeps the looks to her words through a stall: her line's clock goes on by the frame's whole time, as her voice does", async () => {
+    const r = sideOn(scripted({}), { opening, start: { x: 0, z: -0.45, yaw: Math.PI } });
+    await settle();
+    let t = 0;
+    let lineStart = -1;
+    for (; t < 6 - 1e-9; t += DT) {
+      const before = r.log.length;
+      r.frame(0, walker(r));
+      if (lineStart < 0 && r.log.slice(before).some((l) => l.startsWith("speak "))) lineStart = t + DT;
     }
-    const first = leaves[0]!;
-    expect(first).not.toBeNull();
-    expect(first.width).toBe(DOOR.width);
-    expect(first.height).toBe(DOOR_LEAF_HEIGHT);
-    // Hinged at the doorway's jamb.
-    expect(Math.hypot(first.x - (DOOR.x - DOOR.tx * (DOOR.width / 2)), first.z - (DOOR.z - DOOR.tz * (DOOR.width / 2)))).toBeLessThan(0.1);
-    /** How far the leaf stands out of the wall, as the share of a quarter turn: its run's part along the way out. */
-    const out = (l: NonNullable<Stage["door"]>): number => Math.cos(l.yaw) * DOOR.nx - Math.sin(l.yaw) * DOOR.nz;
-    expect(out(first)).toBeGreaterThan(0.9);
-    const at = (t: number): NonNullable<Stage["door"]> => leaves[Math.round(t * FPS) - 1]!;
-    // Swung shut over 0.8 s from 0.2 s, shut at 0:01: along the wall.
-    expect(out(at(DOOR_FROM + DOOR_SHUT / 2))).toBeGreaterThan(0.3);
-    expect(out(at(DOOR_FROM + DOOR_SHUT / 2))).toBeLessThan(0.9);
-    expect(Math.abs(out(at(1.05)))).toBeLessThan(1e-9);
-    // Heard to shut, once, as it shuts: and the bar's murmur, through the open door, cut with it.
-    const f = frames(r.log);
-    const shutAt = f.findIndex((x) => x.includes("door"));
-    expect(shutAt * DT).toBeGreaterThan(DOOR_FROM + DOOR_SHUT - 2 * DT);
-    expect(shutAt * DT).toBeLessThan(DOOR_FROM + DOOR_SHUT + 2 * DT);
-    expect(f.flat().filter((l) => l === "door")).toHaveLength(1);
-    const murmur = f.map((x) => x.find((l) => l.startsWith("indoor")));
-    expect(murmur[0]).toMatch(/^indoor 0\.[1-9]\d* 5$/);
-    expect(murmur[shutAt]).toBe("indoor 0.000 0");
-    expect(murmur.slice(shutAt + 1).filter((m) => m !== undefined)).toEqual([]);
-    // Gone once she walks on.
-    expect(leaves.at(-1)).toBeNull();
-    expect(leaves[Math.round(handOver * FPS) - 3]).not.toBeNull();
+    // A stall of half a second (a shader's compile): one frame, her voice playing on all through it.
+    r.frame(0, walker(r), 0.5);
+    r.frame(0, walker(r));
+    const words = barExitAt(keys, t + 0.5 + DT).look;
+    expect(angle(r.looks.at(-1)!.yaw, words.yaw)).toBeLessThan(0.01);
+    expect(Math.abs(r.looks.at(-1)!.pitch - words.pitch)).toBeLessThan(0.01);
+    // Nothing spoken again: a stall is no pause.
+    expect(r.log.filter((l) => l.startsWith("speak "))).toHaveLength(2);
+    void lineStart;
   });
 });
 
 describe("a visit, through the side", () => {
   const head = { x: 30, y: 9.6, z: 40 };
 
-  it("turns the view to its head over its turn and stops her feet for it; the hit as the turn reaches the head, her reaction right after", async () => {
+  it("turns the view to its head over its turn and stops her feet for it; the hit on the frame that look is drawn, her reaction right after", async () => {
     const r = sideOn(scripted({ 3: [visitBeat(1, head, 0.5)] }));
     await settle();
     r.frame();
@@ -262,19 +376,24 @@ describe("a visit, through the side", () => {
     let cmd = r.frame();
     expect([cmd.moveX, cmd.moveZ]).toEqual([0, 1]);
     const turnFrames = Math.round(0.5 * FPS);
-    const hitFrame = 3 + turnFrames - 1;
+    // The turn reaches the head in the look written on its last frame; that look is drawn on the next frame, with the hit.
+    const reachFrame = 3 + turnFrames - 1;
+    const hitFrame = reachFrame + 1;
+    let drawn: InputCommand | null = null;
     for (let i = 4; i <= hitFrame; i++) {
       cmd = r.frame(0.3);
+      if (i === hitFrame) drawn = cmd;
       expect([cmd.moveX, cmd.moveZ], `frame ${i}`).toEqual([0, 0]);
     }
     const f = frames(r.log);
-    // The hit in the frame the turn reaches the head, and not before.
     const hitAt = f.findIndex((x) => x.includes("hit 1"));
     expect(hitAt + 1).toBe(hitFrame);
-    const look = r.looks.at(-1)!;
     const aim = aimAt(r.eye(), head);
-    expect(angle(look.yaw, aim.yaw)).toBeLessThan(1e-6);
-    expect(look.pitch).toBeCloseTo(aim.pitch, 6);
+    // The command of the hit's frame, what the camera draws it with, is on the head.
+    expect(angle(drawn!.yaw, aim.yaw)).toBeLessThan(1e-6);
+    expect(drawn!.pitch).toBeCloseTo(aim.pitch, 6);
+    // She holds her breath from the visit's coming, for its turn, a frame, and her line.
+    expect(f[2]!.find((l) => l.startsWith("holdBreath"))).toBe(`holdBreath ${(0.5 + 0.1 + HER_MANIFEST[1]!.seconds).toFixed(3)}`);
     // Her reaction right after the hit, in that frame.
     const inHit = f[hitAt]!;
     expect(inHit.indexOf("hit 1")).toBeLessThan(inHit.findIndex((l) => l.startsWith("speak 2")));
@@ -288,13 +407,11 @@ describe("a visit, through the side", () => {
     const r = sideOn(scripted({ 2: [visitBeat(2, head, 1)] }));
     await settle();
     r.frame();
-    // The mouse pushed hard every frame of the turn.
-    for (let i = 0; i < FPS; i++) r.frame(0.25);
+    // The mouse pushed hard every frame of the turn (and on the frame the hit comes with: the look the turn left is still the scene's).
+    for (let i = 0; i < FPS + 1; i++) r.frame(0.25);
     const aim = aimAt(r.eye(), head);
     // The turn is over: what the player now has is the head, not the head and a turn's worth of mouse.
     expect(angle(r.sampler.yaw, aim.yaw)).toBeLessThan(1e-6);
-    const cmd = r.frame(0);
-    expect(angle(cmd.yaw, aim.yaw)).toBeLessThan(1e-6);
     // From here the mouse is the player's again.
     expect(angle(r.frame(0.1).yaw, aim.yaw + 0.1)).toBeLessThan(1e-6);
   });
@@ -320,30 +437,67 @@ describe("a visit, through the side", () => {
     expect(f.slice(0, second).flat().filter((l) => l.startsWith("caption ") && l !== "caption none").length).toBeGreaterThan(0);
   });
 
-  it("speaks her reaction so that it and the hit (and the motif, at visits 1 to 4) sum under -1 dBFS at their peaks, at every visit", async () => {
+  it("speaks her reaction so that it, the hit, her held breath, the motif (visits 1 to 4) and the swell (the last) sum under -1 dBFS at their peaks, with room", async () => {
+    // The hit's own render, and what is left of it from her reaction's lead on; the breaths' and the swell's renders, at 48 and 44.1 kHz.
+    const hit = renderHitA(48_000);
+    const hitPeak = Math.max(peakOfStereo(hit));
+    const pins = JSON.parse(readFileSync(new URL("./pins/scene.json", import.meta.url), "utf8")) as Record<string, { left: { peak: number }; right: { peak: number } }>;
+    const pinned = (name: string): number => Math.max(...[48_000, 44_100].map((rate) => Math.max(pins[`${name} ${rate}`]!.left.peak, pins[`${name} ${rate}`]!.right.peak)));
+    expect(BREATH_FRIGHTENED_PEAK).toBeGreaterThanOrEqual(pinned("breathFrightened"));
+    expect(BREATH_SETTLED_PEAK).toBeGreaterThanOrEqual(pinned("breathSettled"));
+    expect(SWELL_PEAK).toBeGreaterThanOrEqual(pinned("swell"));
     for (let n = 1; n <= 7; n++) {
-      // A file that peaks at full scale: the worst there could be.
-      const r = sideOn(scripted({ 2: [visitBeat(n, head, 0)] }), { peak: 1 });
+      const lead = HER_MANIFEST[n]!.lead;
+      const share = peakOfStereo(hit, lead) / hitPeak;
+      // A file that peaks at full scale: the worst there could be. The last with its hold, the swell rising under it.
+      const turn = n === 7 ? VISITS[6]!.turn : 0;
+      const beats: SceneBeat[] = n === 7 ? [visitBeat(n, head, turn), { kind: "hold", head }] : [visitBeat(n, head, 0)];
+      const r = sideOn(scripted({ 2: beats }), { peak: 1, hitAfter: share });
       await settle();
-      r.frame();
-      r.frame();
+      let held = "";
+      for (let i = 0; i < 60 && !r.log.some((l) => l.startsWith("speak 2")); i++) r.frame();
+      held = r.log.find((l) => l.startsWith("holdBreath"))!;
       const spoken = r.log.find((l) => l.startsWith("speak 2"))!;
       const level = Number(spoken.split(" ")[2]);
+      const at = frames(r.log).findIndex((x) => x.includes(spoken)) + 1 - 2;
       const motif = n <= 4 ? visitMotifLevel(n, COLD_MIX) * dbGain([-8.11, -7.05, -5.31, -3.57][n - 1]!) : 0;
-      const sum = dbGain(visitHitDb(n, COLD_MIX)) + motif + level * 1;
-      expect(sum, `visit ${n}`).toBeLessThanOrEqual(dbGain(SUM_CEILING_DB) + 1e-9);
-      expect(level, `visit ${n}`).toBeGreaterThan(0);
+      // Her breath held through it all (from the visit's coming past her line's end), at its loudest: its sprint's lift, both loops.
+      expect(Number(held.split(" ")[1]), `visit ${n}`).toBeGreaterThanOrEqual(at * DT + HER_MANIFEST[n]!.seconds - 1e-9);
+      const breath = (pinned("breathFrightened") * dbGain(COLD_MIX.breathFrightened) + pinned("breathSettled") * dbGain(COLD_MIX.breathSettled)) * dbGain(COLD_MIX.breathSprint + BREATH_HELD_DB);
+      // The swell at its loudest over her line: the last's, from the hold's start.
+      const swell = n === 7 ? pinned("swell") * swellLevel(at * DT + HER_MANIFEST[n]!.seconds, null, COLD_MIX) : 0;
+      const hitDb = dbGain(visitHitDb(n, COLD_MIX));
+      const after = hitDb * share + motif + breath + swell + level * 1;
+      const before = hitDb + motif + breath + swell + 0.05 * level;
+      expect(after, `visit ${n}`).toBeLessThanOrEqual(dbGain(SUM_CEILING_DB - SUM_MARGIN_DB) + 1e-9);
+      expect(before, `visit ${n}`).toBeLessThanOrEqual(dbGain(SUM_CEILING_DB - SUM_MARGIN_DB) + 1e-9);
+      expect(level, `visit ${n}`).toBeGreaterThan(0.25);
     }
-    expect(SUM_CEILING_DB).toBe(-1);
-    // Visit 7's scream and its hit: under -1 dBFS summed.
+    expect([SUM_CEILING_DB, SUM_MARGIN_DB]).toEqual([-1, 0.5]);
     expect(visitHitDb(7, COLD_MIX)).toBe(-5);
+  });
+});
+
+describe("a party, through the side", () => {
+  it("ends her line and its caption with the scene, at once", async () => {
+    let party = false;
+    const r = sideOn(scripted({ 2: [visitBeat(1, { x: 30, y: 9.6, z: 40 }, 0)] }), { party: () => party });
+    await settle();
+    for (let i = 0; i < 30; i++) r.frame();
+    expect(r.log.some((l) => l.startsWith("speak 2"))).toBe(true);
+    const at = r.log.length;
+    party = true;
+    r.frame();
+    const after = r.log.slice(at);
+    expect(after).toContain("cutSpeech");
+    expect(after).toContain("caption none");
   });
 });
 
 describe("the last visit, through the side", () => {
   const head = { x: 0, y: 9.6, z: 6 };
 
-  it("follows the head from its turn's end until the catch, her feet held, and keeps following after a pause", async () => {
+  it("follows the head from its turn's end until the catch, her feet held, and keeps following after a pause; the mouse does nothing after the catch either", async () => {
     const turn = VISITS[6]!.turn;
     const holdFrames = Math.round(VISITS[6]!.seen * FPS);
     const r = sideOn(scripted({ 2: [visitBeat(7, head, turn), { kind: "hold", head }], [2 + holdFrames]: [{ kind: "catch", x: head.x, z: head.z }] }), { start: { x: 0, z: 0, yaw: Math.PI / 2 } });
@@ -369,13 +523,15 @@ describe("the last visit, through the side", () => {
     expect([cmd.moveX, cmd.moveZ]).toEqual([0, 0]);
     // To the catch: then the player is held by the catch, still facing it.
     for (let i = 0; i < holdFrames + 40; i++) r.frame(0.5);
-    expect(r.heard.map((b) => b.kind)).toEqual(["visit", "hold", "hit", "catch"]);
+    expect(r.heard.map((b) => b.kind)).toEqual(["visit", "hold", "lull", "hit", "catch"]);
     expect(r.log).toContain("suppressed true");
     expect(angle(r.last()!.yaw, aimAt(r.eye(), head).yaw)).toBeLessThan(0.01);
-    // Her scream is cut by the finale.
+    // Held by the catch, the pointer still locked: the mouse moves the input's look, and none of it reaches her.
+    for (let i = 0; i < 20; i++) expect(angle(r.frame(0.5).yaw, aimAt(r.eye(), head).yaw)).toBeLessThan(0.01);
+    // Her scream ends by the finale: nothing of her spoken or captioned after the catch.
     const f = frames(r.log);
     const caughtAt = f.findIndex((x) => x.includes("suppressed true"));
-    expect(f[caughtAt]!.indexOf("cutSpeech")).toBeGreaterThanOrEqual(0);
+    expect(f.slice(caughtAt).flat().filter((l) => l.startsWith("speak ") || (l.startsWith("caption ") && l !== "caption none"))).toEqual([]);
   });
 
   it("with no turn before its hold, holds the look the player has: no snap to the head", async () => {
@@ -389,6 +545,51 @@ describe("the last visit, through the side", () => {
     }
     expect(r.looks.length).toBeGreaterThan(20);
   });
+});
+
+describe("the finale's build under the last hold, through the side", () => {
+  it("brings the lull with the last's hold (the scare's build, the swell under it), and the catch the old lull's length later, through the visits as the scene makes them", async () => {
+    // A scare that writes down what it is told.
+    const told: string[] = [];
+    let frameNow = 0;
+    const scare = {
+      calm: false,
+      anchor: (name: string) => void told.push(`anchor ${name} ${frameNow}`),
+      expect: (name: string) => void told.push(`expect ${name} ${frameNow}`),
+      step: () => undefined, dispose: () => undefined, trace: () => undefined, picture: () => null, endsIn: () => null,
+      readout: () => ({ section: null, frame: null, ready: true, decoded: 0, frames: 0, pictureLit: null }),
+      whenOver: () => () => undefined, afterEnd: () => null,
+    };
+    const stage = emptyStage();
+    const visits = createVisits(fixtureTown(), { stage });
+    const r = sideOn(visits, { start: { x: 320, z: 100, yaw: 0 }, scare: () => scare });
+    await settle();
+    let holdAt = -1;
+    let catchAt = -1;
+    for (let i = 1; i <= 100 * FPS && catchAt < 0; i++) {
+      frameNow = i;
+      const before = r.heard.length;
+      r.frame(0);
+      for (const b of r.heard.slice(before)) {
+        if (b.kind === "hold") holdAt = i;
+        if (b.kind === "catch") catchAt = i;
+      }
+    }
+    expect(holdAt).toBeGreaterThan(0);
+    // The lull heard with the hold, in its frame; the scare's build anchored there and the swell asked for under it.
+    const kinds = r.heard.map((b) => b.kind);
+    expect(kinds.slice(kinds.indexOf("hold"), kinds.indexOf("hold") + 2)).toEqual(["hold", "lull"]);
+    expect(told[0]).toBe(`anchor lull ${holdAt}`);
+    const f = frames(r.log);
+    expect(f[holdAt - 1]).toContain("swell");
+    expect(f[holdAt - 1]).toContain("beat lull");
+    // The catch the old lull's length later (the hold's whole span), then the sting expected of the scare.
+    expect(VISITS[6]!.seen).toBe(DIRECTOR.catchWait);
+    expect(Math.abs((catchAt - holdAt) * DT - DIRECTOR.catchWait)).toBeLessThanOrEqual(DT + 1e-9);
+    expect(told).toContain(`expect sting ${catchAt}`);
+    // The swell, from the lull's start, reaches its peak at the end of the catch's swell, as it did after a full lull.
+    expect(swellLevel(DIRECTOR.catchWait + CATCH_SWELL_MS / 1000, DIRECTOR.catchWait, COLD_MIX)).toBeCloseTo(dbGain(COLD_MIX.swellPeak), 9);
+  }, 60_000);
 });
 
 describe("calm, through the side", () => {
@@ -427,7 +628,7 @@ describe("calm, through the side", () => {
     if (!turned) for (const look of r.looks) expect(look.yaw).toBeCloseTo(0, 9);
     expect(turned).toBe(false);
     // The old ladder's beats are none of these.
-    for (const k of kinds) expect(["visit", "leave", "hold", "catch", "hit"]).toContain(k);
+    for (const k of kinds) expect(["visit", "leave", "hold", "lull", "catch", "hit"]).toContain(k);
     // The last held to the catch: written each frame of its hold.
     expect(r.looks.length).toBeGreaterThan(VISITS[6]!.seen * FPS - 2);
   }, 60_000);

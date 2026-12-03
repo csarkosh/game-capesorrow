@@ -47,7 +47,7 @@ describe("the cold open's measuring hook", () => {
     expect(eye.y).toBe(2.6);
   });
 
-  it("reads the visits as they come, by its phase: the walk before the first, the visits to the catch, then the catch; and the creature where it stands", () => {
+  it("reads the visits as they come, by its phase: the walk before the first, the visits, the last's hold, then the catch; and the creature where it stands", () => {
     // The open fixture town, a player on the street at x = 320 facing up it.
     const director = createVisits(fixtureTown(skylineOf([])));
     const view = { eye: { x: 320, y: 1.6, z: 0 }, inFrame: () => true };
@@ -63,7 +63,8 @@ describe("the cold open's measuring hook", () => {
       said.push(hook.next());
       step();
       const s = hook.state()!;
-      expect(s.phase, `visit ${n}`).toBe("visits");
+      // The last's hold is a phase of its own: the finale's build plays under it.
+      expect(s.phase, `visit ${n}`).toBe(n === 7 ? "hold" : "visits");
       expect(s.visits, `visit ${n}`).toBe(n);
       expect(s.on, `visit ${n}`).toBe(n);
       expect(s.creature, `visit ${n}`).not.toBeNull();

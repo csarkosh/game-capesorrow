@@ -2,7 +2,8 @@
  * The cold open's seven visits: when the creature comes, how near, where it stands and how it goes, as pure logic with no renderer. Each
  * visit comes at its time of played time (`VISITS`: the controls engaged and the player standing; nothing counts paused or under the
  * opening's cover), nearer than the one before, and is on the stage for its `seen`; the first two fade into the rain as they leave, the
- * rest are gone between two frames. The seventh is the last: it holds for its `seen`, and then comes the catch.
+ * rest are gone between two frames. The seventh is the last: it holds for its `seen`, the old lull's length (`DIRECTOR.catchWait`, under
+ * which the finale's build plays), and then comes the catch.
  *
  * **Where each stands** (`VISIT_PLACE`), searched from the visit's time, step by step as the search ages (`VisitHow` records the step):
  * - **In plain sight** from the eye: no building between the eye and its head (where the view turns to, `headForward` toward the eye), its
@@ -22,7 +23,8 @@
  *   frame from `searchFor` (2 s) into its search that finds nothing (before that, the others weighed to their end are weighed again from
  *   their start, at the player's place then). Under the calm choice the
  *   first two want its head in the frame, and only where none has it are they tried out of the frame, the view then turned to it over
- *   `CALM_LAST_TURN` (2 s) and the last held `CALM_HELD` (1 s) past the turn's end before the catch; else it is held its own `seen`.
+ *   `CALM_LAST_TURN` (2 s) and the last held at least `CALM_HELD` (1 s) past the turn's end before the catch (and never less than its own
+ *   `seen`); else it is held its own `seen`.
  * - **One attempt** tests at most `SIGHTS` (512) lines of sight and weighs at most `PLACES` (1,024) places, in a fixed order. For visits 1 to
  *   6, tried every `RETRY`, the next attempt goes on from where the last stopped while the player stands as they did. The last is tried
  *   every frame; its candidates are built and sorted once (laid about the player as they stand each frame), and its search goes on from
@@ -42,7 +44,7 @@ export type Visit = { readonly at: number; readonly distance: number; readonly t
 
 const visit = (at: number, distance: number, turn: number, seen: number, leave: "fade" | "cut"): Visit => Object.freeze({ at, distance, turn, seen, leave });
 
-/** The seven visits, in order. The last's `seen` is its hold, to the catch. */
+/** The seven visits, in order. The last's `seen` is its hold, to the catch: the old lull's length, as long as the finale's build runs before it. */
 export const VISITS: readonly Visit[] = Object.freeze([
   visit(20, 110, 1.2, 2.5, "fade"),
   visit(38, 80, 1.0, 2.2, "fade"),
@@ -50,7 +52,7 @@ export const VISITS: readonly Visit[] = Object.freeze([
   visit(64, 35, 0.7, 1.4, "cut"),
   visit(72, 20, 0.6, 1.0, "cut"),
   visit(77, 12, 0.5, 0.8, "cut"),
-  visit(80, 6, 0.4, 1.4, "cut"),
+  visit(80, 6, 0.4, DIRECTOR.catchWait, "cut"),
 ]);
 
 /**
@@ -211,7 +213,7 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
   /** The last's candidates, built once as its search begins; and when the search for the visit due began, seconds of play. */
   let lastList: Candidate[] | null = null;
   let searchFrom = 0;
-  /** How long the visit on the stage is held, seconds of play: the last's `seen`, or under the calm choice, out of the frame, its turn and `CALM_HELD`. */
+  /** How long the visit on the stage is held, seconds of play: the last's `seen`, or under the calm choice, out of the frame, the longer of that and its turn and `CALM_HELD`. */
   let holdFor = 0;
 
   /** Its head as it stands at (`x`, `y`, `z`) facing the eye: where the view is turned to, and the point its sight is tested at. */
@@ -462,7 +464,7 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
     beats.push({ kind: "visit", n: n + 1, x: p.x, y: p.y, z: p.z, head, distance, turn });
     if (n === last) {
       phase = "hold";
-      holdFor = calm && !framed ? CALM_LAST_TURN + CALM_HELD : (VISITS[last] as Visit).seen;
+      holdFor = calm && !framed ? Math.max((VISITS[last] as Visit).seen, CALM_LAST_TURN + CALM_HELD) : (VISITS[last] as Visit).seen;
       beats.push({ kind: "hold", head });
     } else {
       phase = "shown";

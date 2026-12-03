@@ -1,6 +1,6 @@
 import { WORLD_OPEN_HZ } from "@csarkosh/engine/game/ambientAudio";
 import { describe, expect, it } from "vitest";
-import { COLD_MIX, creakDb, dbGain, gutterLevel } from "../../src/game/coldOpen/coldMix.js";
+import { BREATH_HELD_DB, BREATH_HOLD_TAU, COLD_MIX, creakDb, dbGain, gutterLevel } from "../../src/game/coldOpen/coldMix.js";
 import { useSliceClock } from "../../src/game/coldOpen/renderSlices.js";
 import { COLD_JOBS, CREAK_RUNGS, OMEN_CREAK_AT, PAN_LAW, coldSound, coldSoundOf, resumeOnGesture, type ColdFeed } from "../../src/game/coldOpen/coldSound.js";
 import { renderBreath } from "../../src/game/coldOpen/sound/breath.js";
@@ -209,6 +209,27 @@ describe("the scene's sound", () => {
     expect(loop.playbackRate.target()).toBeCloseTo(COLD_MIX.breathPace, 3);
     expect(COLD_MIX.breathPace).toBeGreaterThan(1);
     expect(COLD_MIX.breathPace).toBeLessThan(1.15);
+  });
+
+  it("holds her breath when asked, down by BREATH_HELD_DB within its quick edge and at once, and lets it go when the time is up", () => {
+    const { ctx, api, run } = rig();
+    const breathBus = (src: SceneNode) => next(gainOf(src), "gain")!;
+    const loop = sources(ctx).find((s) => s.loop && reaches(s, ctx.nodesOf("panner")[0]!) === false)!;
+    run(1);
+    expect(breathBus(loop).gain.target()).toBeCloseTo(1, 6);
+    api.coldHoldBreath(2);
+    // Down from the very call (the hit may come in this frame), within its edge.
+    const at = ctx.now;
+    expect(breathBus(loop).gain.target(at + 5 * BREATH_HOLD_TAU)).toBeCloseTo(dbGain(BREATH_HELD_DB), 2);
+    expect(BREATH_HOLD_TAU).toBeLessThanOrEqual(0.02);
+    run(1.5);
+    expect(breathBus(loop).gain.target()).toBeCloseTo(dbGain(BREATH_HELD_DB), 6);
+    run(1);
+    expect(breathBus(loop).gain.target()).toBeCloseTo(1, 6);
+    // The hit's loudest from a time into it on, a share of its whole.
+    expect(api.coldHitAfter(0)).toBeCloseTo(1, 9);
+    expect(api.coldHitAfter(0.13)).toBeLessThan(1);
+    expect(api.coldHitAfter(0.13)).toBeGreaterThan(0);
   });
 
   it("creaks at the first visit, far off, at its place, following the player's turn; no later visit creaks", () => {

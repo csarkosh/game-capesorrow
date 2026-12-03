@@ -147,8 +147,13 @@ describe("the scene's render queue: the scare's sounds", () => {
 const SLOW_SAMPLE_MS = 0.0005;
 /** The medium tier's own rate, as the profile measured it: the dearest motif variant, 3.3 s for its 28.7 million samples (ms). */
 const PROFILE_SAMPLE_MS = 0.000115;
-/** The walk's frames a second, and the frame of the catch's beat with no loading cover: the last visit at 1:20, held 1.4 s. */
-const FPS = 30, CATCH_FRAME = Math.floor((80 + 1.4) * FPS);
+/**
+ * The walk's frames a second; the frame of the last visit's hold, where the finale's build begins (1:20), and of the catch's beat after it,
+ * the hold being the old lull's length (4 s), with no loading cover.
+ */
+const FPS = 30, HOLD_FRAME = 80 * FPS, CATCH_FRAME = Math.floor((80 + 4) * FPS);
+/** The build's own sounds: the swell under it and the tear and the crackle of its frames, wanted from the hold. */
+const BUILD = ["scene:swell", "scene:tear", "scene:crackle"];
 
 /** The fake context, checking that a large buffer is made or filled only at the start of a slice (`atStart` says whether it is). */
 class FillingContext extends SceneContext {
@@ -320,6 +325,8 @@ describe("the scene's render queue: a slice a frame", () => {
       expect(warned).not.toHaveBeenCalled();
       expect(worker.asked).toBe(1);
       for (const name of FINALE) expect(doneAt.get(name), name).toBeLessThanOrEqual(CATCH_FRAME);
+      // The build's sounds by the hold, where it begins.
+      for (const name of BUILD) expect(doneAt.get(name), name).toBeLessThanOrEqual(HOLD_FRAME);
       // The visits' phrases before their visits (1:20 at the latest, 0:20 the first); the hit and the snaps before the first visit.
       expect(doneAt.get("motif:a0")).toBeLessThanOrEqual(20 * FPS);
       expect(doneAt.get("scene:visitHit")).toBeLessThanOrEqual(20 * FPS);
@@ -574,6 +581,7 @@ describe("the scene's render queue: a worker slow to start or slow to work is ke
       expect(worker.terminated).toBe(false);
       expect([...own]).toEqual([]);
       for (const name of FINALE) expect(doneAt.get(name), name).toBeLessThanOrEqual(CATCH_FRAME);
+      for (const name of BUILD) expect(doneAt.get(name), name).toBeLessThanOrEqual(HOLD_FRAME);
       expect(doneAt.get("scene:visitHit")).toBeLessThanOrEqual(20 * FPS);
       parts.runner.end();
       expect(worker.terminated).toBe(true);

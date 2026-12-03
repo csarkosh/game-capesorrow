@@ -520,11 +520,11 @@ describe("the cold-open side", () => {
         side.afterSync(undefined as never, state(i, players), 1, walker(), null);
       };
       for (let i = 0; i < 5; i++) frame(i);
-      expect(s.heard.map((b) => b.kind)).toEqual(["visit", "hit", "lull"]);
+      expect(s.heard.map((b) => b.kind)).toEqual(["visit", "lull"]);
       expect(h.catchBegun).not.toHaveBeenCalled();
       expect(side.holdsFrame()).toBe(false);
       frame(5);
-      expect(s.heard.map((b) => b.kind)).toEqual(["visit", "hit", "lull", "catch"]);
+      expect(s.heard.map((b) => b.kind)).toEqual(["visit", "lull", "catch"]);
       expect(order).toEqual(["seen"]);
       expect(named("setSuppressed").map((c) => c.args[0])).toEqual([true]);
       // A renderer is not swapped under it, and the director is stepped no more.
@@ -538,7 +538,7 @@ describe("the cold-open side", () => {
       frame(7);
       expect(named("setDark").map((c) => c.args[0])).toContain(true);
       expect(named("thud")).toEqual([]);
-      expect(s.heard.map((b) => b.kind)).toEqual(["visit", "hit", "lull", "catch", "sting"]);
+      expect(s.heard.map((b) => b.kind)).toEqual(["visit", "lull", "catch", "sting"]);
       vi.advanceTimersByTime(CATCH_BLACK_MS - 1);
       expect(h.end).not.toHaveBeenCalled();
       vi.advanceTimersByTime(1);

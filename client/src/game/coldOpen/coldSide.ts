@@ -59,12 +59,12 @@ import { flashChoice } from "../flashing.js";
 import { createCatch } from "./coldCatch.js";
 import { coldDebug, installColdDebug, nextLine, sceneLine, type ColdSeenLook, type ColdSoundEntry } from "./coldDebug.js";
 import type { ColdBeat, ColdBeatListener, SceneBeat } from "./coldCues.js";
-import { COLD_MIX, herLevel } from "./coldMix.js";
+import { COLD_MIX, SWELL_PEAK, herLevel, swellLevel, type HerReserve } from "./coldMix.js";
 import { MoveButton } from "@csarkosh/engine/sim/core";
 import { WALK_SPEED } from "@csarkosh/engine/sim/constants";
-import { DOOR_OPEN, barExitAt, doorOpenAt } from "./barExit.js";
+import { DOOR_OPEN, barExitAt, doorClear, doorLeaves, doorOpenAt } from "./barExit.js";
 import type { ColdOpening } from "./coldWorld.js";
-import { createHerVoice } from "./herVoice.js";
+import { createHerVoice, herTable, type HerFiles } from "./herVoice.js";
 import type { HerLineId } from "./herLines.js";
 import { aimAt, createLookSteer, type LookTarget } from "./lookSteer.js";
 import type { VisitsInput, VisitsState } from "./visits.js";
@@ -106,6 +106,10 @@ const DOOR_LEAF_OUT = 0.04;
 export const MURMUR_LEVEL = 0.8, MURMUR_VOICES = 5;
 /** How far ahead on her script the commands walk her (s), and how quickly they close on it (per s). */
 const WALK_LEAD = 0.25, WALK_GAIN = 4;
+/** How long her look eases back onto the opening's script as play comes back, s. */
+const RESUME_EASE = 1;
+/** With no turn (calm), how long after the visit comes the hit is: her breath held first, s. */
+export const BREATH_CATCH = 0.12;
 
 /** What steps the scene each frame (`visits.ts`, made at the first frame with a player): its beats, the stage it writes, its state, and the console's `coldnext`. */
 export type SceneDirector = {
@@ -121,7 +125,7 @@ export type ColdScene = {
   /** The opening (`openingFor`, read at the first frame with a player); none: the controls are the player's from the first frame. */
   opening?: () => ColdOpening | null;
   /** Her lines' files, fetched and decoded as the side is made, a null for one that did not arrive; none: she is not heard (her captions still come). */
-  voice?: (signal: AbortSignal) => Promise<readonly (AudioBuffer | null)[]>;
+  voice?: (signal: AbortSignal) => Promise<HerFiles>;
   listeners: readonly ColdBeatListener[];
   /** Home's light's knob, shared with the renderer part (`creatureParts.ts`), for the measuring hook's `light`. */
   light?: HomeLightKnob;
@@ -195,6 +199,8 @@ export function createColdOpenSide(
     partyWait = null;
     // Never played now: its frames are freed and its layers taken off.
     scare?.dispose();
+    // Her line and its caption go with the scene.
+    voice.end();
     if (card) hooks.end();
     else hooks.endBare();
   };
@@ -209,19 +215,30 @@ export function createColdOpenSide(
   let openT = 0;
   let opened = false;
   let lineSaid = false;
-  /** Whether the bar's door has been heard to shut, and its murmur given its last word. */
+  /** Whether the bar's door has been heard to shut, and its murmur given its last word; how long it has been shutting (null: still open). */
   let shut = false;
+  let shutting: number | null = null;
+  /** The look the opening eases from as play comes back (her part spoken again from its start: its look may lie behind), and how far. */
+  let backFrom: LookTarget | null = null;
+  let backT = 0;
+  let wasPlaying = false;
+  /** Seconds of play, the scene's: when the last's hold began (null before). */
+  let playedT = 0;
+  let holdAt: number | null = null;
   /** The view as steered (`lookSteer.ts`), and the look written this frame (null: the player's). */
   const steer = createLookSteer();
   let lookNow: LookTarget | null = null;
   /** Where the opening walks her to (null: nowhere). */
   let walkTo: { x: number; z: number } | null = null;
-  /** The visit whose hit is still to come, and how long its turn has to run (s of play); and whether the last's hold has begun. */
-  let due: { n: number; left: number } | null = null;
+  /**
+   * The visit whose hit is still to come, how long its turn has to run (s of play), and whether the view reached the head on the frame
+   * before (the hit then, on the frame that look is drawn); and whether the last's hold has begun.
+   */
+  let due: { n: number; left: number; reached: boolean } | null = null;
   let holding = false;
   /** Her lines' files as they arrive, and her voice. */
   const loading = new AbortController();
-  let lines: readonly (AudioBuffer | null)[] = [];
+  let lines: HerFiles = { lines: [], parts: [] };
   void scene.voice?.(loading.signal).then(
     (got) => {
       lines = got;
@@ -229,8 +246,9 @@ export function createColdOpenSide(
     () => undefined,
   );
   const voice = createHerVoice({ speak: (buffer, level) => host.ambient.speak(buffer, level), cut: () => host.ambient.cutSpeech(), caption: (words) => host.hud.setHeard(words) }, () => lines);
-  /** This frame's seconds, as the frame's first point was handed them. */
+  /** This frame's seconds, as the frame's first point was handed them (at most `FRAME_MAX`), and whole (her voice's: it plays on through a stall). */
   let frameDt = 0;
+  let wholeDt = 0;
   /** The scene's sound, where the session's bus wears it, and what it is fed each frame (one record, written in place). */
   const sound = coldSoundOf(host.ambient);
   const page = scene.page ?? null;
@@ -342,36 +360,58 @@ export function createColdOpenSide(
     walkTo = null;
     if (lookNow !== null) host.input.setLook(lookNow.yaw, lookNow.pitch);
     lookNow = null;
-    stage.door = null;
+    stage.doors = null;
     if (!shut) {
       shut = true;
       host.ambient.indoor(0, 0);
     }
   };
-  /** A frame of the opening: her place and look on its script, her line at its time, the door's leaf and the bar's murmur. */
-  const stepOpening = (o: ColdOpening, dt: number, playing: boolean, stage: Stage): void => {
+  /**
+   * A frame of the opening: her line at its time; her place and look on its script at the scene's time, which is her line's own clock once
+   * it is under way (so the looks keep to her words through a pause, when a part is spoken again, and through a stall), eased back to it
+   * as play comes back; the door's leaves, shutting once she is clear of them, and the bar's murmur; and the controls the player's as her
+   * line ends.
+   */
+  const stepOpening = (o: ColdOpening, dt: number, playing: boolean, stage: Stage, at: { x: number; z: number }): void => {
     if (playing) openT += dt;
     if (!lineSaid && openT >= o.lineAt) {
       lineSaid = true;
       voice.say("opening");
     }
-    const at = barExitAt(o.keys, openT);
-    lookNow = at.look;
-    walkTo = barExitAt(o.keys, openT + WALK_LEAD).pos;
-    // The door: hinged at the doorway's left jamb as the street sees it, swung out, and shut behind her.
+    const line = voice.current();
+    const lineOn = line !== null && line.id === "opening";
+    // Her line over (or never in the build: the scene's own time).
+    const lineDone = lineSaid && !lineOn && voice.has("opening");
+    const sceneT = lineOn ? o.lineAt + line.time : lineDone ? Math.max(openT, o.handOver) : openT;
+    const here = barExitAt(o.keys, sceneT);
+    if (playing && !wasPlaying && lookNow !== null) {
+      backFrom = lookNow;
+      backT = 0;
+    }
+    wasPlaying = playing;
+    let look = here.look;
+    if (backFrom !== null) {
+      const u = Math.min(1, backT / RESUME_EASE);
+      const e = u * u * (3 - 2 * u);
+      look = { yaw: backFrom.yaw + Math.atan2(Math.sin(look.yaw - backFrom.yaw), Math.cos(look.yaw - backFrom.yaw)) * e, pitch: backFrom.pitch + (look.pitch - backFrom.pitch) * e };
+      if (playing) backT += dt;
+      if (u >= 1) backFrom = null;
+    }
+    lookNow = look;
+    walkTo = barExitAt(o.keys, sceneT + WALK_LEAD).pos;
+    // The door: open until she stands clear of its sweep, then shut behind her.
     const d = o.door;
-    const open = doorOpenAt(openT);
-    const a = (open * Math.PI) / 2;
-    const ux = d.tx * Math.cos(a) + d.nx * Math.sin(a);
-    const uz = d.tz * Math.cos(a) + d.nz * Math.sin(a);
-    stage.door = {
-      x: d.x - d.tx * (d.width / 2) + d.nx * DOOR_LEAF_OUT,
+    if (shutting === null && doorClear(doorLeaves(d, DOOR_OPEN), at)) shutting = 0;
+    else if (shutting !== null && playing) shutting += dt;
+    const open = doorOpenAt(shutting);
+    stage.doors = doorLeaves(d, open).map((l) => ({
+      x: l.x + d.nx * DOOR_LEAF_OUT,
       y: d.y,
-      z: d.z - d.tz * (d.width / 2) + d.nz * DOOR_LEAF_OUT,
-      yaw: Math.atan2(-uz, ux),
-      width: d.width,
+      z: l.z + d.nz * DOOR_LEAF_OUT,
+      yaw: Math.atan2(-l.uz, l.ux),
+      width: l.width,
       height: DOOR_LEAF_HEIGHT,
-    };
+    }));
     // The bar's murmur through the open door, going as it shuts; and its shutting heard, once.
     if (!shut) {
       if (open > 0) host.ambient.indoor(playing ? (MURMUR_LEVEL * open) / DOOR_OPEN : 0, MURMUR_VOICES);
@@ -381,20 +421,24 @@ export function createColdOpenSide(
         host.ambient.door();
       }
     }
-    if (openT >= o.handOver) endOpening(stage);
+    if (sceneT >= o.handOver || lineDone) endOpening(stage);
   };
   /** A visit: the view turned to its head over its turn and her feet stopped for it, the hit to come as the turn reaches it. */
   const visitCame = (n: number, head: { x: number; y: number; z: number }, turn: number, current: LookTarget): void => {
     if (director !== null) endOpening(director.stage);
     const from = lookNow ?? current;
-    if (turn > 0 && Number.isFinite(turn)) {
-      steer.turn(from, aimAt(eye, head), turn);
-      due = { n, left: turn };
-    } else due = { n, left: 0 };
+    // She holds her breath from now to her reaction's end, so the hit and her reaction have their room.
+    const turning = turn > 0 && Number.isFinite(turn);
+    const wait = turning ? turn : BREATH_CATCH;
+    sound?.coldHoldBreath(wait + FRAME_MAX + (herTable()[n] ?? { seconds: 0 }).seconds);
+    if (turning) steer.turn(from, aimAt(eye, head), turn);
+    // With no turn (calm), the hit after she has caught her breath.
+    due = { n, left: wait, reached: false };
   };
   /** The last's hold: after its turn, its head followed until the catch; with no turn under way, the look the player has, held. */
   const holdOn = (head: { x: number; y: number; z: number }, current: LookTarget): void => {
     holding = true;
+    holdAt = playedT;
     if (steer.busy()) {
       steer.follow(() => aimAt(eye, head));
       return;
@@ -404,6 +448,13 @@ export function createColdOpenSide(
     const held = { yaw: here.yaw, pitch: here.pitch };
     steer.turn(held, held, 0);
     steer.follow(() => held);
+  };
+  /** What sounds with visit `n`'s reaction besides the hit at its peak: the hit's share from her `lead` on, and the swell under the build at its loudest over her line. */
+  const reserveFor = (n: number, lead: number): HerReserve => {
+    const hitAfterLead = sound?.coldHitAfter(lead) ?? 1;
+    const seconds = (herTable()[n] ?? { seconds: 0 }).seconds;
+    const swell = holdAt === null ? 0 : SWELL_PEAK * swellLevel(playedT - holdAt + seconds, null, sound?.coldMix() ?? COLD_MIX);
+    return { hitAfterLead, swell };
   };
   resetHand();
   resetWatch();
@@ -450,6 +501,7 @@ export function createColdOpenSide(
       base.beforeSync(world, state, localId, dt);
       framed = true;
       frameDt = Math.min(dt, FRAME_MAX);
+      wholeDt = dt > 0 ? dt : 0;
       if (!soundOn && sound !== null) {
         soundOn = true;
         sound.coldStart();
@@ -485,11 +537,22 @@ export function createColdOpenSide(
         }
         const playing = played();
         const dt = frameDt;
+        if (playing) playedT += dt;
+        // Her voice on its own clock, by the frame's whole time: it plays on through a stall.
+        voice.step(wholeDt, playing);
+        // The hit, on the frame the look that reached the head is drawn: the line under way cut first, then the hit, then her reaction.
+        if (due !== null && due.reached && playing) {
+          const n = due.n;
+          due = null;
+          voice.hit();
+          hear({ kind: "hit", n });
+          voice.say(`v${n}` as HerLineId, (peak, lead) => herLevel(n, peak, sound?.coldMix() ?? COLD_MIX, reserveFor(n, lead)));
+        }
         // Time counts only while the player plays: not under the opening's cover, not paused.
         const view = cameraView(host.renderer, host.canvas);
         player = { x: self.pos.x, y: self.pos.y, z: self.pos.z, yaw: self.yaw };
         eye = view.eye;
-        if (!opened) stepOpening(opening as ColdOpening, dt, playing, director.stage);
+        if (!opened) stepOpening(opening as ColdOpening, dt, playing, director.stage, self.pos);
         const beats = director.step({ dt, playing, x: self.pos.x, z: self.pos.z, yaw: self.yaw, view });
         for (const beat of beats) {
           if (beat.kind === "lull") {
@@ -499,7 +562,13 @@ export function createColdOpenSide(
           }
           hear(beat);
           if (beat.kind === "visit") visitCame(beat.n, beat.head, beat.turn, { yaw: self.yaw, pitch: self.pitch });
-          else if (beat.kind === "hold") holdOn(beat.head, { yaw: self.yaw, pitch: self.pitch });
+          else if (beat.kind === "hold") {
+            holdOn(beat.head, { yaw: self.yaw, pitch: self.pitch });
+            // The finale's build, as the old lull began it: the scare's first section and the swell under it, and the lull heard.
+            scare?.anchor("lull");
+            if (scare?.calm === false) sound?.coldSwell();
+            hear({ kind: "lull" });
+          }
           else if (beat.kind === "catch") {
             // Her scream is cut by the finale.
             voice.end();
@@ -509,19 +578,17 @@ export function createColdOpenSide(
             if (scare?.calm === false) sound?.coldZip();
           }
         }
-        if (opened && !caught.begun) lookNow = steer.step(dt, playing);
-        // The hit as the turn reaches the head: the line under way cut first, then the hit, then her reaction, in this frame.
+        if (opened && !caught.begun) {
+          const was = lookNow;
+          lookNow = steer.step(dt, playing);
+          // The view handed back: from the look the scene left, written once more, so nothing moved meanwhile is kept.
+          if (lookNow === null && was !== null) host.input.setLook(was.yaw, was.pitch);
+        }
+        // The turn's time spent: the view is on the head in this frame's look, and the hit comes with the next frame.
         if (due !== null && playing && !caught.begun) {
           due.left -= dt;
-          if (due.left <= 1e-9) {
-            const n = due.n;
-            due = null;
-            voice.hit();
-            hear({ kind: "hit", n });
-            voice.say(`v${n}` as HerLineId, (peak) => herLevel(n, peak, sound?.coldMix() ?? COLD_MIX));
-          }
+          if (due.left <= 1e-9) due.reached = true;
         }
-        voice.step(dt, playing);
         if (lookNow !== null) host.input.setLook(lookNow.yaw, lookNow.pitch);
       }
       if (sound !== null) {
@@ -565,7 +632,7 @@ export function createColdOpenSide(
       loading.abort();
       voice.end();
       // Nothing of the opening left on the game's stage for a session after this one.
-      if (director !== null) director.stage.door = null;
+      if (director !== null) director.stage.doors = null;
       // The catch first, so the scare's last word ends no scene; the scare before the scene's sound ends, so a duck it
       // holds is given back.
       caught.dispose();

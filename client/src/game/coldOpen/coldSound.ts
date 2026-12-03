@@ -31,7 +31,8 @@
  * - **Steps** from the player's own movement (`coldStride.ts`), dry and close on the scene's bus (each foot's render is already a little
  *   to its side), and through the street's echo: a convolver of the instrument's impulse response, unnormalised, fed by a mono send.
  * - **Breath**: the settled loop from the start, the frightened from the first visit on (it never settles again), equal-power over
- *   `breathFade`; a little louder and quicker at a sprint.
+ *   `breathFade`; a little louder and quicker at a sprint; held `BREATH_HELD_DB` down (`coldHoldBreath`) from a visit's coming to the end
+ *   of her reaction, as one startled holds it, so her reaction and the hit have the room under the ceiling (`herLevel`).
  * - **The creak** at the first visit, far off, placed where it stands: summed to mono and panned equal-power (`PAN_LAW`) by its bearing
  *   from the player's facing, levelled and darkened by its distance, each frame while it sounds, rendered at the first visit's distance
  *   (`creak1`); the nearer visits have their hits.
@@ -109,7 +110,7 @@ import type { InsideRoom } from "../../sim/inside/rooms.js";
 import { CATCH_STRIKE_MS, CATCH_SWELL_MS } from "./coldCatch.js";
 import type { ColdBeat } from "./coldCues.js";
 import { finishEnd } from "./coldScore.js";
-import { COLD_MIX, FINISH_SPAN, bearingPan, creakCutoff, creakDb, dbGain, finishCurve, gutterLevel, panPeak, setMix, snapDb, swellLevel, visitHitDb, type ColdMix } from "./coldMix.js";
+import { BREATH_HELD_DB, BREATH_HOLD_TAU, COLD_MIX, FINISH_SPAN, bearingPan, creakCutoff, creakDb, dbGain, finishCurve, gutterLevel, panPeak, setMix, snapDb, swellLevel, visitHitDb, type ColdMix } from "./coldMix.js";
 import { createStride, type StepCue } from "./coldStride.js";
 import { CREAK_RUNGS, renderWork } from "./coldRenders.js";
 import { bufferWork, slices, type Slices } from "./renderSlices.js";
@@ -166,6 +167,10 @@ export type ColdSoundApi = {
    * right): the next variant in turn. Nothing where its samples are not whole, after the catch, or after the scene's end.
    */
   coldSnap(level: number, pan: number): void;
+  /** Her breath held (`BREATH_HELD_DB` on the breath's bus, within `BREATH_HOLD_TAU`) from now for `seconds`, then let go over its ease. */
+  coldHoldBreath(seconds: number): void;
+  /** The hit's loudest from `seconds` into it on, as a share of its loudest (1 where its samples are not whole). */
+  coldHitAfter(seconds: number): number;
   /** The tear once, at `level` (0 to 1) of the mix's: nothing where it is not rendered, or after the sting. */
   coldTear(level: number): void;
   /**
@@ -363,7 +368,9 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
   let shriekBuf: AudioBuffer | null = null;
   let blastBuf: AudioBuffer | null = null;
   /** The visits' hit and the snaps, each with its samples' peak; the visit last struck, and the snap to play next. */
-  let visitHitBuf: { buf: AudioBuffer; peak: number } | null = null;
+  let visitHitBuf: { buf: AudioBuffer; peak: number; samples: Stereo } | null = null;
+  /** Until when her breath is held (audio clock). */
+  let breathHeldUntil = Number.NEGATIVE_INFINITY;
   let snapBufs: { buf: AudioBuffer; peak: number }[] | null = null;
   let visitAt = 1;
   let snapNext = 0;
@@ -565,7 +572,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         blastBuf = one;
         return;
       case "visitHit":
-        visitHitBuf = { buf: one, peak: peakOf(samples[0] as Stereo) };
+        visitHitBuf = { buf: one, peak: peakOf(samples[0] as Stereo), samples: samples[0] as Stereo };
         return;
       case "snap":
         snapBufs = made.map((buf, k) => ({ buf, peak: peakOf(samples[k] as Stereo) }));
@@ -1108,7 +1115,9 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         follow(S_SETTLED, g.settled.gain, Math.cos((Math.PI / 2) * u) * dbGain(mix.breathSettled), now, FOLLOW);
         follow(S_FRIGHT, g.frightened.gain, Math.sin((Math.PI / 2) * u) * dbGain(mix.breathFrightened), now, FOLLOW);
         const w = stepWeight(stride.speed);
-        follow(S_BREATH, g.breath.gain, dbGain(mix.breathSprint * w), now, BREATH_EASE);
+        // Held while she is struck and speaks; let go over its ease.
+        const holding = now < breathHeldUntil;
+        follow(S_BREATH, g.breath.gain, dbGain(mix.breathSprint * w + (holding ? BREATH_HELD_DB : 0)), now, holding ? BREATH_HOLD_TAU : BREATH_EASE);
         const rate = 1 + (mix.breathPace - 1) * w;
         if (!(Math.abs(rate - (last[S_RATE] as number)) < 1e-5)) {
           last[S_RATE] = rate;
@@ -1307,6 +1316,24 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         return { audio: now, swell: swell === null ? 0 : (last[S_SWELL] as number), roar: finishLevel(asked) };
       },
       coldVisitHit: (n) => visitHit(n),
+      coldHoldBreath(seconds) {
+        if (g === null || host === null || ended || !(seconds > 0)) return;
+        const now = host.ctx.currentTime;
+        breathHeldUntil = Math.max(breathHeldUntil, now + seconds);
+        // Down at once, not on the next frame: the hit may come in this one.
+        const w = stepWeight(stride.speed);
+        const v = dbGain(mix.breathSprint * w + BREATH_HELD_DB);
+        last[S_BREATH] = v;
+        g.breath.gain.setTargetAtTime(v, now, BREATH_HOLD_TAU);
+      },
+      coldHitAfter(seconds) {
+        const h = visitHitBuf;
+        if (h === null) return 1;
+        const rate = h.buf.sampleRate;
+        let top = 0;
+        for (const ch of [h.samples.left, h.samples.right]) for (let i = Math.max(0, Math.floor(seconds * rate)); i < ch.length; i++) top = Math.max(top, Math.abs(ch[i] as number));
+        return h.peak > 0 ? top / h.peak : 1;
+      },
       coldSnap(level, pan) {
         if (g === null || host === null || ended || stingAt !== null || snapBufs === null || !(level > 0)) return;
         const snap = snapBufs[snapNext % snapBufs.length] as { buf: AudioBuffer; peak: number };

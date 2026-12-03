@@ -65,7 +65,7 @@ const { COLD_TOWN } = await import("../../src/game/coldOpen/coldGame.js");
 const { COLD_CREATURE_MESH, COLD_DOOR_MESH, COLD_GLOW_MESH, COLD_HOME_MESH, creaturePartsWith, doorLeafGeometry, yawQuaternion } = await import("../../src/game/coldOpen/creatureParts.js");
 const { emptyStage } = await import("../../src/game/coldOpen/director.js");
 const { homeFor } = await import("../../src/game/coldOpen/home.js");
-const { HOME_LAMP, HOME_LIGHT, LAMP_FAR, homeFalloffAt, homeGainAt, homeScaleAt } = await import("../../src/game/coldOpen/glow.js");
+const { HOME_LAMP, HOME_LIGHT, LAMP_FIRST_CORE, lampFar, homeFalloffAt, homeGainAt, homeScaleAt } = await import("../../src/game/coldOpen/glow.js");
 const { PORCH_OUT, WINDOW_OUT } = await import("../../src/game/coldOpen/home.js");
 const { SEE_THROUGH_ORDER } = await import("@csarkosh/engine/game/lite/drawOrder");
 const { homeLight, homeLightKnob } = await import("../../src/game/coldOpen/creatureParts.js");
@@ -124,9 +124,11 @@ describe("the cold open's part of the renderer", () => {
     side.late(fakeMake);
     side.begin(frame, 1, 0, 1 / 60);
     expect(lite.visible.get(COLD_DOOR_MESH)).toBe(false);
-    stage.door = { x: 4, y: 1.2, z: -3, yaw: 0.7, width: 1.3, height: 2.1 };
+    stage.doors = [{ x: 4, y: 1.2, z: -3, yaw: 0.7, width: 1.3, height: 2.1 }];
     side.begin(frame, 1, 0, 1 / 60);
-    const leaf = named(COLD_DOOR_MESH);
+    const pair = lite.made.filter((m) => m.name === COLD_DOOR_MESH);
+    expect(pair).toHaveLength(2);
+    const leaf = pair[0]!;
     expect(lite.visible.get(COLD_DOOR_MESH)).toBe(true);
     expect([leaf.position.x, leaf.position.y, leaf.position.z]).toEqual([4, 1.2, -3]);
     expect([leaf.rotationQuaternion.x, leaf.rotationQuaternion.y, leaf.rotationQuaternion.z, leaf.rotationQuaternion.w]).toEqual(yawQuaternion(0.7));
@@ -139,7 +141,12 @@ describe("the cold open's part of the renderer", () => {
     expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]).toEqual([0, 1, 0, 1]);
     expect(Math.max(...zs) - Math.min(...zs)).toBeLessThan(0.1);
     expect(g.indices.length).toBe(36);
-    stage.door = null;
+    // A pair: both leaves, each where the stage has it.
+    stage.doors = [{ x: 4, y: 1.2, z: -3, yaw: 0.7, width: 0.9, height: 2.1 }, { x: 5.8, y: 1.2, z: -3, yaw: 0.7 + Math.PI, width: 0.9, height: 2.1 }];
+    side.begin(frame, 1, 0, 1 / 60);
+    expect([pair[0]!.position.x, pair[1]!.position.x]).toEqual([4, 5.8]);
+    expect([pair[0]!.scaling.x, pair[1]!.scaling.x]).toEqual([0.9, 0.9]);
+    stage.doors = null;
     side.begin(frame, 1, 0, 1 / 60);
     expect(lite.visible.get(COLD_DOOR_MESH)).toBe(false);
     side.releaseBodies();
@@ -220,8 +227,14 @@ describe("the cold open's part of the renderer", () => {
     it("scales by the eye's distance over `from` nearer than it, down to the floor where the core is `least` across", () => {
       expect(homeScaleAt(300, HOME_LIGHT)).toBe(1);
       expect(homeScaleAt(200, HOME_LIGHT)).toBe(1);
-      // Nearer, the distance over `from`, with the far doubling (`LAMP_FAR`) eased out as it comes in.
-      expect(LAMP_FAR).toBe(2);
+      // Nearer, the distance over `from`, with the far enlarging (`lampFar`: the core over the first lamp's) eased out as it comes in.
+      expect(lampFar(HOME_LIGHT)).toBe(2);
+      expect(LAMP_FIRST_CORE).toBe(4.8);
+      // It follows the core: at the first lamp's core, the first lamp's near rule, the distance over `from`; never under it.
+      expect(lampFar({ core: LAMP_FIRST_CORE })).toBe(1);
+      expect(lampFar({ core: 2 })).toBe(1);
+      expect(homeScaleAt(100, { ...HOME_LIGHT, core: LAMP_FIRST_CORE })).toBeCloseTo(0.5, 12);
+      expect(homeScaleAt(100, { ...HOME_LIGHT, core: 3 * LAMP_FIRST_CORE })).toBeCloseTo((0.5 * (1 + 2 * 0.5)) / 3, 12);
       expect(homeScaleAt(100, HOME_LIGHT)).toBeCloseTo(0.375, 12);
       expect(homeScaleAt(19, HOME_LIGHT)).toBeCloseTo((0.095 * 1.095) / 2, 12);
       // The floor: the core a porch lamp's globe, the halo in proportion; reached about 9.9 m off.

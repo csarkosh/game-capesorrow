@@ -3,7 +3,8 @@
  * (`coldSide.ts`) plays it, walking her by the commands it hands the engine and setting her look, and hands her the controls at its end.
  *
  * - **The steps**: from the bar's doorway (`START_OUT` out of the wall, facing out), `OUT` metres out onto the sidewalk over `STEPS`
- *   seconds, starting and stopping softly; the door swings shut behind her (`doorOpenAt`).
+ *   seconds, starting and stopping softly; the door swings shut behind her once she is clear of its sweep (`doorLeaves`, `doorClear`,
+ *   `doorOpenAt`), so it never passes through her or her eye.
  * - **The looks**, each timed to her words (`marks`: when, in the scene's seconds, "What?", "And why" and "Something's" begin), each
  *   reaching its look on its mark after `TURN` seconds, starting and stopping softly, and held until the next begins:
  *   - to the nearest red window in sight across the street, at the first mark; where none is in sight, the nearest red window on the way
@@ -44,10 +45,38 @@ const EYE = 1.6;
 /** With no red window to look at, the fronts across the street: this far out, and this far up. */
 const ACROSS = 18;
 const ACROSS_UP = 4;
-/** The door: open (its leaf's share of a quarter turn out, 0 shut) until `DOOR_FROM`, swung shut over `DOOR_SHUT` seconds. */
-export const DOOR_OPEN = 80 / 90;
-export const DOOR_FROM = 0.2;
+/**
+ * The door: open flat out over the sidewalk (its leaves' share of a quarter turn: their edge at the side of her view; 0 shut) until she is
+ * clear of its sweep, then swung shut over `DOOR_SHUT` seconds. A doorway wider than `DOOR_PAIR_FROM` is a pair of leaves, hinged at its two jambs, each half its width; she is
+ * clear once her middle stands farther from each hinge than its leaf's width and `DOOR_CLEAR` (her half-width and a margin).
+ */
+export const DOOR_OPEN = 1;
 export const DOOR_SHUT = 0.8;
+export const DOOR_PAIR_FROM = 1.4;
+export const DOOR_CLEAR = 0.5;
+
+/** One leaf of the door: its hinge, the way it runs from the hinge as it stands now (a unit vector), and its width, metres. */
+export type DoorLeafPose = { x: number; z: number; ux: number; uz: number; width: number };
+
+/** The doorway's leaves at `open` (their share of a quarter turn out): one, or a pair for a wide doorway; each swung out of the wall's line. */
+export function doorLeaves(door: BarDoor & { tx: number; tz: number; width: number }, open: number): DoorLeafPose[] {
+  const a = (open * Math.PI) / 2;
+  const c = Math.cos(a);
+  const sn = Math.sin(a);
+  const leaf = (side: 1 | -1, width: number): DoorLeafPose => {
+    // Hinged at the jamb on `side` (-1: the left as the street sees it, toward -t), running toward the doorway's middle when shut.
+    const hx = door.x + door.tx * side * (door.width / 2);
+    const hz = door.z + door.tz * side * (door.width / 2);
+    return { x: hx, z: hz, ux: -side * door.tx * c + door.nx * sn, uz: -side * door.tz * c + door.nz * sn, width };
+  };
+  return door.width > DOOR_PAIR_FROM ? [leaf(-1, door.width / 2), leaf(1, door.width / 2)] : [leaf(-1, door.width)];
+}
+
+/** Whether a place stands clear of the door's sweep: farther from each leaf's hinge than its width and `DOOR_CLEAR`. */
+export function doorClear(leaves: readonly DoorLeafPose[], at: { x: number; z: number }): boolean {
+  for (const l of leaves) if (Math.hypot(at.x - l.x, at.z - l.z) <= l.width + DOOR_CLEAR) return false;
+  return true;
+}
 
 const smooth = (u: number): number => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
 
@@ -158,7 +187,7 @@ export function barExitEnd(keys: readonly BarExitKey[]): number {
   return keys[keys.length - 1]?.at ?? 0;
 }
 
-/** The door's leaf at `t` seconds: its share of a quarter turn open (0 shut), open as she steps out and swung shut behind her. */
-export function doorOpenAt(t: number): number {
-  return DOOR_OPEN * (1 - smooth((t - DOOR_FROM) / DOOR_SHUT));
+/** The door's leaves' share of a quarter turn open (0 shut), `since` seconds after they began to shut (null: not yet: open). */
+export function doorOpenAt(since: number | null): number {
+  return since === null ? DOOR_OPEN : DOOR_OPEN * (1 - smooth(since / DOOR_SHUT));
 }

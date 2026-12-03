@@ -21,9 +21,9 @@
  *   (`homeGainAt`) through a factor in its material's buffer (`homeNearPlugin`): a beacon far, a porch lamp near. It is drawn blended
  *   after the opaque draws, read against their depth, so a wall, a fence or a post between it and the eye hides it.
  *
- * - **The bar's door's leaf**, while the opening draws it (`stage.door`, written by the side, `coldSide.ts`): a flat dark slab the size of the
- *   doorway (`doorLeafGeometry`: one metre square and a few centimetres thick, scaled to the doorway's width and the leaf's height), hinged
- *   at its jamb, turned shut behind her as she steps out, and gone when the opening ends.
+ * - **The bar's door's leaves**, while the opening draws them (`stage.doors`, written by the side, `coldSide.ts`): one flat dark slab the
+ *   size of the doorway, or a pair for a wide one (`doorLeafGeometry`: one metre square and a few centimetres thick, scaled to the leaf's
+ *   width and height), hinged at the jambs, turned shut behind her once she is clear of them, and gone when the opening ends.
  *
  * Nothing here is hard cover for the rain's map: at thirty metres and more no drop is seen to fall through the creature.
  */
@@ -203,8 +203,9 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
     let card: Mesh | null = null;
     let home: Mesh | null = null;
     let homeAt: Placed | null = null;
-    let door: Mesh | null = null;
-    let doorShown = false;
+    /** The door's two leaf meshes (the second drawn only for a pair), and whether each is shown. */
+    const doors: Mesh[] = [];
+    const doorShown = [false, false];
     let maker: RenderMakeLate | null = null;
     /** The knob's count the light was last drawn at, and the values its card was made with. */
     let knobSeen = 0;
@@ -307,18 +308,21 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
         made.push(body);
         count(c);
 
-        // The bar's door's leaf, drawn only while the opening stands it.
+        // The bar's door's leaves (one, or a pair), drawn only while the opening stands them.
         const leafShape = doorLeafGeometry();
-        const leaf = createMeshFromData(make.engine, COLD_DOOR_MESH, leafShape.positions, leafShape.normals, leafShape.indices, undefined, undefined, undefined, leafShape.colors);
-        const paint = createPbrMaterial({ baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 0.8, usePhysicalLightFalloff: true });
-        paint.plugins = [baseColourPlugin(), make.air()];
-        leaf.material = paint;
-        leaf.renderOrder = DRAW_ORDER.bodies;
-        setMeshVisible(leaf, false);
-        addToScene(make.scene, leaf);
-        door = leaf;
-        made.push(leaf);
-        count(leafShape);
+        doors.length = 0;
+        for (let k = 0; k < 2; k++) {
+          const leaf = createMeshFromData(make.engine, COLD_DOOR_MESH, leafShape.positions, leafShape.normals, leafShape.indices, undefined, undefined, undefined, leafShape.colors);
+          const paint = createPbrMaterial({ baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 0.8, usePhysicalLightFalloff: true });
+          paint.plugins = [baseColourPlugin(), make.air()];
+          leaf.material = paint;
+          leaf.renderOrder = DRAW_ORDER.bodies;
+          setMeshVisible(leaf, false);
+          addToScene(make.scene, leaf);
+          doors.push(leaf);
+          made.push(leaf);
+          count(leafShape);
+        }
 
         maker = make;
         card = glowing(make, COLD_GLOW_MESH, localCard(CARD, TINTS[COLD_GLOW.tint], COLD_GLOW.glow), CARD.brightness * Math.max(1, COLD_GLOW.glow));
@@ -338,7 +342,7 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
         }
         creatureShown = false;
         cardShown = false;
-        doorShown = false;
+        doorShown.fill(false);
         cardOpacity = -1;
         figureOpacity = -1;
       },
@@ -361,13 +365,15 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
           }
           cardShown = show(card, want, cardShown);
         }
-        const leaf: DoorLeaf | null = stage.door ?? null;
-        if (door !== null) {
-          if (leaf !== null) {
-            placeMesh(door, leaf);
-            if (door.scaling.x !== leaf.width || door.scaling.y !== leaf.height) door.scaling.set(leaf.width, leaf.height, 1);
+        const leaves: readonly DoorLeaf[] = stage.doors ?? [];
+        for (let k = 0; k < doors.length; k++) {
+          const mesh = doors[k] as Mesh;
+          const leaf = leaves[k];
+          if (leaf !== undefined) {
+            placeMesh(mesh, leaf);
+            if (mesh.scaling.x !== leaf.width || mesh.scaling.y !== leaf.height) mesh.scaling.set(leaf.width, leaf.height, 1);
           }
-          doorShown = show(door, leaf !== null, doorShown);
+          doorShown[k] = show(mesh, leaf !== undefined, doorShown[k] === true);
         }
         // The measuring call's values, only on a frame after it was made.
         if (knob !== null && knob.version !== knobSeen) retune(knob);
@@ -405,7 +411,7 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
         made.length = 0;
         creature = null;
         card = null;
-        door = null;
+        doors.length = 0;
         home = null;
         homeAt = null;
         maker = null;

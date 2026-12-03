@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  DOOR_FROM, DOOR_SHUT, LINE_AT, OUT, SKY, START_OUT, STEPS, barExitAt, barExitEnd, barExitScript, barExitStop, doorOpenAt, type BarDoor, type RedWindow,
+  DOOR_CLEAR, DOOR_OPEN, DOOR_PAIR_FROM, DOOR_SHUT, LINE_AT, OUT, SKY, START_OUT, STEPS, barExitAt, barExitEnd, barExitScript, barExitStop, doorClear, doorLeaves,
+  doorOpenAt, type BarDoor, type RedWindow,
 } from "../../src/game/coldOpen/barExit.js";
 
 /**
@@ -108,13 +109,42 @@ describe("the opening's script", () => {
     expect(none.pitch).toBeLessThan(0);
   });
 
-  it("shuts the door behind her at 0:01: open as she steps out, turned shut over 0.8 s", () => {
-    expect(doorOpenAt(0)).toBeGreaterThan(0.8);
-    expect(doorOpenAt(DOOR_FROM)).toBe(doorOpenAt(0));
+  it("holds the door open until she is clear of its sweep, then turns it shut over 0.8 s", () => {
+    expect(doorOpenAt(null)).toBe(DOOR_OPEN);
+    expect(DOOR_OPEN).toBeGreaterThan(0.8);
+    expect(doorOpenAt(0)).toBe(DOOR_OPEN);
     expect(DOOR_SHUT).toBe(0.8);
-    expect(DOOR_FROM + DOOR_SHUT).toBeCloseTo(1, 9);
-    expect(doorOpenAt(DOOR_FROM + DOOR_SHUT / 2)).toBeCloseTo(doorOpenAt(0) / 2, 9);
-    expect(doorOpenAt(1)).toBe(0);
+    expect(doorOpenAt(DOOR_SHUT / 2)).toBeCloseTo(DOOR_OPEN / 2, 9);
+    expect(doorOpenAt(DOOR_SHUT)).toBe(0);
     expect(doorOpenAt(5)).toBe(0);
+  });
+
+  it("hinges one leaf at the doorway's jamb, or a pair at both jambs for a wide one; open, each runs out over the sidewalk, shut, across the doorway", () => {
+    const door = { ...DOOR, tx: -1, tz: 0, width: 1.05 };
+    const [one, none] = doorLeaves(door, 0);
+    expect(none).toBeUndefined();
+    // Hinged at the left jamb as the street sees it (toward -t), and shut it runs across the doorway (+t) for its whole width.
+    expect([one!.x, one!.z]).toEqual([1.05 / 2, 0]);
+    expect([one!.ux, one!.uz]).toEqual([-1, 0]);
+    expect(one!.width).toBe(1.05);
+    const open = doorLeaves(door, DOOR_OPEN)[0]!;
+    expect(open.ux * door.nx + open.uz * door.nz).toBeGreaterThan(0.95);
+    const wide = doorLeaves({ ...door, width: 1.8 }, 0);
+    expect(DOOR_PAIR_FROM).toBeLessThan(1.8);
+    expect(wide.map((l) => l.width)).toEqual([0.9, 0.9]);
+    expect(wide.map((l) => l.x)).toEqual([0.9, -0.9]);
+    // The pair meets in the middle.
+    expect(wide[0]!.x + wide[0]!.ux * 0.9).toBeCloseTo(0, 12);
+    expect(wide[1]!.x + wide[1]!.ux * 0.9).toBeCloseTo(0, 12);
+  });
+
+  it("counts her clear of the door once she stands farther from each hinge than its leaf and half a metre; on her script she is clear before her stop", () => {
+    expect(DOOR_CLEAR).toBe(0.5);
+    for (const width of [0.95, 1.1, 1.8]) {
+      const door = { ...DOOR, tx: -1, tz: 0, width };
+      const leaves = doorLeaves(door, DOOR_OPEN);
+      expect(doorClear(leaves, { x: 0, z: -START_OUT }), `${width}`).toBe(false);
+      expect(doorClear(leaves, barExitStop(door, HOME).pos), `${width}`).toBe(true);
+    }
   });
 });

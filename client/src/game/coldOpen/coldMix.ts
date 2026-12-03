@@ -263,19 +263,43 @@ export function visitMotifLevel(n: number, mix: ColdMix): number {
   return Math.min(1, dbGain(visitHitDb(n, mix) - MOTIF_UNDER_HIT - m.peakDb)) * motifLevel(mix, m.variant);
 }
 
-/** The loudest the hit, her line and the motif may sum to at their peaks (dBFS): the master has no limiter. */
+/** The loudest the scene may sum to at its peaks (dBFS): the master has no limiter. Her line's level keeps `SUM_MARGIN_DB` under it. */
 export const SUM_CEILING_DB = -1;
+export const SUM_MARGIN_DB = 0.5;
+/**
+ * Her breath while she is struck and speaks her reaction (dB, on the breath's bus): held, from the visit's coming to her line's end, as
+ * one startled holds it; the frightened loop goes on under it, and comes back after.
+ */
+export const BREATH_HELD_DB = -12;
+/** How quickly the breath is held (s, a time constant): down well within the least time before the hit. */
+export const BREATH_HOLD_TAU = 0.02;
+/** The frightened breath's and the swell's renders' peaks, as rendered (`scene.json`'s pins hold them, under these). */
+export const BREATH_FRIGHTENED_PEAK = 0.62;
+export const BREATH_SETTLED_PEAK = 0.34;
+export const SWELL_PEAK = 0.62;
+/** Her file before its lead is quiet: no louder than this share of its peak (its cutter's own measure of sound, 2 %, with room). */
+const BEFORE_LEAD = 0.05;
+
+/** What sounds with her reaction, besides the hit at its peak: the hit's share of its peak from her lead on, and the swell under it at its loudest over her line. */
+export type HerReserve = { readonly hitAfterLead: number; readonly swell: number };
 
 /**
- * The level (0 to 1) her line is spoken at after visit `n`'s hit (0: the opening, which no hit is under), for a file whose samples peak
- * at `peak`: full, or less where its peak with the hit's and the motif's (at visits 1 to 4) would sum over `SUM_CEILING_DB`.
+ * The level (0 to 1) her line is spoken at after visit `n`'s hit (0: the opening, which no hit is under), for a file whose samples peak at
+ * `peak` after its quiet `lead`: full, or less where at their peaks its sum with the hit (its share from her lead on), the motif (at visits
+ * 1 to 4), the breath (held: `BREATH_HELD_DB`, at its sprint's lift) and the swell (`reserve`) would come within `SUM_MARGIN_DB` of
+ * `SUM_CEILING_DB`; and the same for her lead's quiet against the hit whole.
  */
-export function herLevel(n: number, peak: number, mix: ColdMix): number {
+export function herLevel(n: number, peak: number, mix: ColdMix, reserve: HerReserve = { hitAfterLead: 1, swell: 0 }): number {
   if (!(n >= 1) || !(peak > 0)) return 1;
+  const ceiling = dbGain(SUM_CEILING_DB - SUM_MARGIN_DB);
   const hit = dbGain(visitHitDb(n, mix));
   const motif = Math.round(n) <= VISIT_MOTIF.length ? dbGain(visitHitDb(n, mix) - MOTIF_UNDER_HIT) : 0;
-  const room = dbGain(SUM_CEILING_DB) - hit - motif;
-  return Math.max(0, Math.min(1, room / peak));
+  // Both breaths, as the first visit's crossfade from the settled one may still have them both.
+  const breath = (BREATH_FRIGHTENED_PEAK * dbGain(mix.breathFrightened) + BREATH_SETTLED_PEAK * dbGain(mix.breathSettled)) * dbGain(Math.max(0, mix.breathSprint) + BREATH_HELD_DB);
+  const rest = motif + breath + Math.max(0, reserve.swell);
+  const after = (ceiling - hit * Math.min(1, Math.max(0, reserve.hitAfterLead)) - rest) / peak;
+  const before = (ceiling - hit - rest) / (BEFORE_LEAD * peak);
+  return Math.max(0, Math.min(1, after, before));
 }
 
 /** The creak's table: the distances (m) and the record's names for their levels. */
