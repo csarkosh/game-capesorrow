@@ -25,6 +25,7 @@ import { constrainTownBridge } from "../town/townBridgeDeck.js";
 import { constrainJetty } from "../town/jettyDeck.js";
 import { constrainTrestle } from "../town/railDeck.js";
 import { constrainCircle } from "../town/solid.js";
+import { constrainFurniture } from "../furniture/lookup.js";
 import { constrainFences, insideFences } from "../town/propSolid.js";
 import { knockCar } from "./knock.js";
 import { stepCar } from "./step.js";
@@ -189,6 +190,8 @@ function settleCircle(world: CarWorld, seed: number, roof: number, breaking: boo
   if (constrainPylons(seed, POS, VEL, undefined, CAR_RADIUS)) moved = true;
   if (constrainTownBridge(seed, POS, VEL, CAR_RADIUS)) moved = true;
   if (constrainJetty(seed, POS, VEL, CAR_RADIUS)) moved = true;
+  // The guardrail along the highway (`sim/furniture/`): panels of wall, by z.
+  if (constrainFurniture(seed, POS, VEL, CAR_RADIUS)) moved = true;
   return moved;
 }
 

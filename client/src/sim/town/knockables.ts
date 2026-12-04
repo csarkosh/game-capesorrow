@@ -129,6 +129,8 @@ export type Knockables = {
   readonly rows: number;
   readonly start: Int32Array;
   readonly ids: Int32Array;
+  /** The world's seed, where the grid is a world's (`knockablesFor`): what the roadside furniture (`sim/furniture/`, procedural, by z, with ids after every id of this list) is asked for by. */
+  readonly seed?: number;
 };
 
 export const KNOCK_CELL = 16;
@@ -275,7 +277,7 @@ export function knockGrid(list: readonly Knockable[]): Knockables {
 export function knockablesFor(worldSeed: number): Knockables {
   let made = MADE.get(worldSeed);
   if (made === undefined) {
-    made = knockGrid(knockablesOf(planFor(worldSeed), siteFor(worldSeed).anchor));
+    made = { ...knockGrid(knockablesOf(planFor(worldSeed), siteFor(worldSeed).anchor)), seed: worldSeed };
     MADE.set(worldSeed, made);
   }
   return made;

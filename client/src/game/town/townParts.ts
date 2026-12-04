@@ -37,6 +37,7 @@ import { townStart } from "../../sim/town/start.js";
 import { createBridgeStream, type BridgeStream } from "./bridgeParts.js";
 import { nearestBridgeLamps } from "./bridgeLamps.js";
 import { createJettyStream, type JettyStream } from "./jettyParts.js";
+import { createRoadsideStream, type RoadsideStream } from "./roadsideParts.js";
 import { createHighwayStream, type HighwayStream } from "./highwayParts.js";
 import { createInlandStream, type InlandStream } from "./inlandRoadParts.js";
 import { createRailStream, type RailStream } from "./railParts.js";
@@ -252,6 +253,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   let bridge: BridgeStream | null = null;
   // The jetties at the river's mouth, streamed the same way (`jettyParts.ts`).
   let jetties: JettyStream | null = null;
+  // The highway's roadside furniture (`roadsideParts.ts`).
+  let roadside: RoadsideStream | null = null;
   // The parked vehicles that stand as real models (`props/vehicleParts.ts`), on the tiers above low: loaded once the town's geometry is made.
   let vehicles: VehicleParts | null = null;
   // The car the players drive (`../car/carParts.ts`): made with the town, loaded once it stands, posed from the state's cars each frame.
@@ -717,6 +720,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       inland = createInlandStream(host, railDraw, worldSeed, low);
       bridge = createBridgeStream(host, railDraw, worldSeed, low);
       jetties = createJettyStream(host, railDraw, worldSeed, low);
+      roadside = createRoadsideStream(host, railDraw, worldSeed, low);
 
       const ground = townGround(worldSeed);
       // The ground a car is drawn on and its camera kept over: the town's, with the decks and spans the simulation drives it over (`drivenGround.ts`).
@@ -1146,6 +1150,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       inland?.seen(planes);
       bridge?.seen(planes);
       jetties?.seen(planes);
+      roadside?.seen(planes);
       vehicles?.seen(planes);
       car?.seen(planes);
       // A stand-in car goes for good the moment its model's meshes are made: out of the scene, its buffers let go, out of this list.
@@ -1204,6 +1209,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       bridge = null;
       jetties?.dispose();
       jetties = null;
+      roadside?.dispose();
+      roadside = null;
       vehicles?.dispose();
       vehicles = null;
       car?.dispose();

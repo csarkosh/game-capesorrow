@@ -31,7 +31,8 @@ export function drawnKnockablesFor(worldSeed: number): DrawnKnockables {
       list.push(knockableAt(list.length, "fence", leaf.cx, leaf.cz, { ux: leaf.ux, uz: leaf.uz, hu: leaf.hu, hv: leaf.hv }));
       fit.set(list.length - 1, { hu: leaf.hu, hv: leaf.hv, exact: true });
     }
-    made = { ...knockGrid(list), fit };
+    // The grid names its world's seed, as the simulation's does: the highway's roadside furniture is asked for by it (`sim/furniture/`).
+    made = { ...knockGrid(list), fit, seed: worldSeed };
     MADE.set(worldSeed, made);
   }
   return made;

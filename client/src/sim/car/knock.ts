@@ -11,6 +11,7 @@
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only.
  */
+import { furnitureKnock, furnitureTouching } from "../furniture/lookup.js";
 import { KNOCK_CELL, KNOCK_LOSS, knockablesFor, type Knockable, type Knockables } from "../town/knockables.js";
 import { CAR_LENGTH, CAR_WIDTH } from "./tuning.js";
 import type { Car } from "./types.js";
@@ -49,6 +50,12 @@ export function touches(k: Knockable, x: number, z: number, hx: number, hz: numb
  * centre than the reach.
  */
 export function touching(grid: Knockables, x: number, z: number, hx: number, hz: number, each: (k: Knockable) => void): void {
+  // The highway's roadside furniture (`sim/furniture/`): procedural, by z, ids after the list's; a grid that is a world's names its seed.
+  if (grid.seed !== undefined) furnitureTouching(grid.seed, x, z, hx, hz, each);
+  townTouching(grid, x, z, hx, hz, each);
+}
+
+function townTouching(grid: Knockables, x: number, z: number, hx: number, hz: number, each: (k: Knockable) => void): void {
   const c = floor((x - grid.x0) / KNOCK_CELL);
   const r = floor((z - grid.z0) / KNOCK_CELL);
   if (c < 0 || r < 0 || c >= grid.cols || r >= grid.rows) return;
@@ -65,6 +72,12 @@ export function touching(grid: Knockables, x: number, z: number, hx: number, hz:
  * did not then takes its share of the car's speed. Mutates `car.speed` and `car.slip`, and answers how many it hit.
  */
 export function knockCar(worldSeed: number, car: Car, fromX: number, fromZ: number, fromHx: number, fromHz: number, grid: Knockables = knockablesFor(worldSeed)): number {
+  // The highway's roadside furniture (`sim/furniture/`) is a world's: a grid laid by hand names no seed and has none, as in `touching`.
+  const town = townKnock(car, fromX, fromZ, fromHx, fromHz, grid);
+  return grid.seed === undefined ? town : town + furnitureKnock(grid.seed, car, fromX, fromZ, fromHx, fromHz);
+}
+
+function townKnock(car: Car, fromX: number, fromZ: number, fromHx: number, fromHz: number, grid: Knockables): number {
   if (grid.cols === 0) return 0;
   if (car.speed * car.speed + car.slip * car.slip < KNOCK_FROM * KNOCK_FROM) return 0;
   const c = floor((car.x - grid.x0) / KNOCK_CELL);
