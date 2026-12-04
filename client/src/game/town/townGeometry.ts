@@ -16,8 +16,9 @@ import { deckTopAt, townDecks } from "../../sim/town/decks.js";
 import { streetLiftD } from "../../sim/town/streetField.js";
 import { planFor } from "../../sim/town/planFor.js";
 import { siteFor } from "../../sim/town/siteFor.js";
-import type { LandmarkRole } from "../../sim/town/types.js";
-import { buildingGeometry } from "./buildingGeometry.js";
+import type { Building, LandmarkRole, TownPlan } from "../../sim/town/types.js";
+import { buildingGeometry, buildingLitWindows } from "./buildingGeometry.js";
+import type { LitOpening } from "./windowGeometry.js";
 import { propsGeometry } from "./props/index.js";
 import { endsGeometry } from "./endsGeometry.js";
 import { groundGeometry } from "./groundGeometry.js";
@@ -96,6 +97,18 @@ export function townGround(worldSeed: number): TownGround {
   return { ...base, deckAt: (x, z) => deckTopAt(worldSeed, x, z) ?? -Infinity, rails: townDecks(worldSeed).rails };
 }
 
+/** The buildings the town draws, in order, each with its landmark's role: all but a pier, which is its deck alone (drawn with the decks); a shed on piles is a building, standing on its deck. */
+export function drawnBuildings(plan: TownPlan): { readonly b: Building; readonly role: LandmarkRole | null }[] {
+  const roles = new Map<number, LandmarkRole>();
+  for (const l of plan.landmarks) if (!roles.has(l.building)) roles.set(l.building, l.role);
+  return plan.buildings.filter((b) => b.kind !== "pier").map((b) => ({ b, role: roles.get(b.id) ?? null }));
+}
+
+/** Every window the town's buildings are drawn lit by night (`buildingLitWindows`: the drawing's own plan of their walls), in the order the buildings are drawn. */
+export function townLitWindows(g: TownGround): LitOpening[] {
+  return drawnBuildings(g.plan).flatMap(({ b, role }) => buildingLitWindows(g, b, role));
+}
+
 /** Everything of the town, as batches. `from` is where the player starts: the cells nearest it come first. */
 export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; z: number }, atlas: SignAtlas = new SignAtlas(detail === "low" ? 2048 : 4096, detail === "low" ? 1152 : 2048, detail === "low" ? 36 : 56), through = false): Slices<TownBatch[]> {
   const cells = new Map<string, { cx: number; cz: number; flat: MeshBuilder; solid: MeshBuilder; shade: MeshBuilder; haze: MeshBuilder; through: MeshBuilder; glass: MeshBuilder; sign: MeshBuilder }>();
@@ -161,12 +174,8 @@ export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; 
   // The marks on the street: oil, scuffs, puddles, drifts (`groundStains.ts`).
   if (detail !== "low") groundStains(g, sinks.flat);
   yield;
-  const roles = new Map<number, LandmarkRole>();
-  for (const l of g.plan.landmarks) if (!roles.has(l.building)) roles.set(l.building, l.role);
-  for (const b of g.plan.buildings) {
-    // A pier is its deck alone (drawn with the decks); a shed on piles is a building, standing on its deck.
-    if (b.kind === "pier") continue;
-    buildingGeometry(g, b, roles.get(b.id) ?? null, sinks.solid, detail, extras);
+  for (const { b, role } of drawnBuildings(g.plan)) {
+    buildingGeometry(g, b, role, sinks.solid, detail, extras);
     if (sliceDue()) yield;
   }
   yield;

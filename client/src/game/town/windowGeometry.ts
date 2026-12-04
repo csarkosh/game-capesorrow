@@ -50,6 +50,21 @@ export type WinCtx = { report?: FillReport; out: MeshBuilder; glass: MeshBuilder
 /** `night`: a home's window's night code (`windowNight.ts`), when its covering glows from within; none given is a window that is never lit. */
 export type WinLook = { readonly lit?: boolean; readonly dirt?: number; readonly vacant?: boolean; readonly through?: boolean; readonly night?: number };
 
+/**
+ * A window the drawing lights by its night code: the middle of its opening on the wall's face (x and z in the world, y its height), the
+ * wall's way out, the code, and whether the wall looks onto a street (a front, or a flank). The walls' plans list them (`WallPlan.lit` in
+ * `openingsGeometry.ts`) beside the holes they cut, so what counts the town's lit windows (the cold open's red ones, `coldWorld.ts`) reads the
+ * drawing's own and keeps no rules of its own.
+ */
+export type LitOpening = { readonly building: number; readonly x: number; readonly y: number; readonly z: number; readonly nx: number; readonly nz: number; readonly code: number; readonly street: boolean };
+
+/** The window `drawWindow` draws in `sa`..`sb`, `y0`..`y1` of `w` with `state` and the night code `night`, if it is drawn lit by the code (a home's, not a broken one): else null. */
+export function litOpening(building: number, w: WallRef, sa: number, sb: number, y0: number, y1: number, state: WindowTreatment, night: number, street: boolean): LitOpening | null {
+  if (state === "broken" || night === NEVER_CODE) return null;
+  const s = (sa + sb) / 2;
+  return { building, x: w.ax + w.tx * s, y: (y0 + y1) / 2, z: w.az + w.tz * s, nx: w.nx, nz: w.nz, code: night, street };
+}
+
 const CURTAINS: readonly Rgb[] = [
   [0.7, 0.66, 0.55], [0.55, 0.2, 0.18], [0.25, 0.35, 0.5], [0.78, 0.78, 0.74], [0.3, 0.42, 0.3], [0.5, 0.4, 0.55], [0.85, 0.7, 0.35], [0.35, 0.3, 0.27],
 ];

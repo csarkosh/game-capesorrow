@@ -24,9 +24,8 @@ import type { DirectorTown } from "./director.js";
 import { HER_LINES } from "./herLines.js";
 import { openingEnds } from "./herVoice.js";
 import { FACE_ALONG, homeFor, pointAlong } from "./home.js";
-import { planFor } from "../../sim/town/planFor.js";
-import { isHome, onStepOf, redInScene, windowCodes } from "../town/windowNight.js";
-import { siteFor } from "../../sim/town/siteFor.js";
+import { onStepOf, redInScene } from "../town/windowNight.js";
+import { townGround, townLitWindows } from "../town/townGeometry.js";
 import { walkGround } from "../../sim/car/start.js";
 import { arriveOut, fromRoom, insideRooms, type InsideRoom } from "../../sim/inside/rooms.js";
 import { townStart } from "../../sim/town/start.js";
@@ -154,38 +153,32 @@ const SPREAD = 30;
 /** The most windows (or shop rooms) a town lights red for the scene where none would be red in sight of her first look. */
 export const FORCED_MOST = 3;
 
-/** A window lit in play: where its red is looked for (`RED_OUT` out of its wall, at the middle of its storey), its night code, and whether it is on the front. */
-type LitWindow = { x: number; y: number; z: number; code: number; front: boolean };
+/**
+ * A window lit in play: where its red is looked for (`RED_OUT` out of its wall, at the middle of its opening), where it stands on its wall
+ * (`wx`, `wz`: what the circle kept whole measures, as the town's material measures the window's own surface), its night code, and whether
+ * its wall looks onto a street (a front or a flank, `LitOpening.street`).
+ */
+type LitWindow = { x: number; y: number; z: number; wx: number; wz: number; code: number; street: boolean };
+
+const LIT = new Map<number, readonly LitWindow[]>();
 
 /**
- * Every window of the town that the evening lights in play by the film's hour (`COLD_WINDOWS.lightsHour`), before any is thinned: a home's
- * own windows, and those of the flats and hotel rooms over its ground floor (`windowCodes`, as the drawing gives each its night code); never
- * home's own, which is washed white. A side wall's window is placed on the front's line at its station: near enough for the counts and the
- * circle kept whole, which reach tens of metres.
+ * Every window of the town that the evening lights in play by the film's hour (`COLD_WINDOWS.lightsHour`), before any is thinned: the windows
+ * the drawing itself lights by their night codes (`townLitWindows`: a home's, the flats and hotel rooms over a home or an open shop, a downtown
+ * household's at its later hours, a flank's), read from the plan of the walls it draws; never home's own, which is washed white. Made once
+ * for a seed.
  */
-function litWindows(seed: number, groundAt: (x: number, z: number) => number): LitWindow[] {
-  const plan = planFor(seed);
-  const { anchor } = siteFor(seed);
+function litWindows(seed: number): readonly LitWindow[] {
+  const kept = LIT.get(seed);
+  if (kept !== undefined) return kept;
   const home = homeFor(seed)?.building ?? -1;
   const lit = { ...COLD_WINDOWS, litSteps: undefined };
   const out: LitWindow[] = [];
-  for (const b of plan.buildings) {
-    const use = plan.uses[b.id];
-    const f = use?.frame;
-    if (use === undefined || f === undefined || f === null || !isHome(b) || b.id === home) continue;
-    const storeyH = b.height / Math.max(1, b.storeys);
-    const add = (ws: typeof use.windows, codes: readonly number[]): void => {
-      ws.forEach((w, i) => {
-        const code = codes[i] as number;
-        if (!redInScene(code, lit)) return;
-        const x = anchor.x + f.origin.x + f.t.x * w.s + f.n.x * RED_OUT;
-        const z = anchor.z + f.origin.z + f.t.z * w.s + f.n.z * RED_OUT;
-        out.push({ x, y: groundAt(x, z) + (w.storey + 0.5) * storeyH, z, code, front: w.wall === "front" });
-      });
-    };
-    add(use.windows, windowCodes(b.id, use.windows));
-    for (const up of use.upper) if (up.use === "apartments" || up.use === "hotel rooms") add(up.windows, windowCodes(b.id * 100 + up.storey, up.windows));
+  for (const w of townLitWindows(townGround(seed))) {
+    if (w.building === home || !redInScene(w.code, lit)) continue;
+    out.push({ x: w.x + w.nx * RED_OUT, y: w.y, z: w.z + w.nz * RED_OUT, wx: w.x, wz: w.z, code: w.code, street: w.street });
   }
+  LIT.set(seed, out);
   return out;
 }
 
@@ -243,12 +236,13 @@ export function glassBox(xf: FrontFrame, s0: number, s1: number, sill: number, h
 /**
  * What a town keeps of its red windows for the cold open (`SceneKeep`, which the town's part draws by), the window or shop rooms it lights
  * red, and its counts. `all`: the windows lit in play; `before`: those the scene kept before it kept the opening's (one on-step in three);
- * `kept`: those in the circle; `past`: those kept past it; `forced`: the places lit red; `now`: what is red now. `acrossThere`: whether any
+ * `kept`: those in the circle; `near`: those within `RED_REACH` of her stop, where the circle keeps every one red; `past`: those kept past it;
+ * `forced`: the places lit red; `now`: what is red now. `acrossThere`: whether any
  * window or shop's glass across the street from the bar is in sight of her stop; `candidates`: how many the places lit red were chosen from.
  */
 export type SceneRed = {
   readonly keep: SceneKeep;
-  readonly counts: { readonly all: number; readonly before: number; readonly kept: number; readonly past: number; readonly forced: number; readonly now: number };
+  readonly counts: { readonly all: number; readonly before: number; readonly kept: number; readonly near: number; readonly past: number; readonly forced: number; readonly now: number };
   readonly acrossThere: boolean;
   readonly candidates: number;
   /** The places lit red, as her looks find them: `RED_OUT` out of the wall, at the middle of the window or the glass. */
@@ -287,10 +281,10 @@ function sceneRedOf(seed: number): SceneRed | null {
   const homeward = (p: { x: number; z: number }): boolean => (p.x - stop.x) * (aim.x - stop.x) + (p.z - stop.z) * (aim.z - stop.z) > 0;
 
   // The thinning: the circle kept whole and tapered at its rim, the rest to a third overall: the on-steps past it that come nearest a third.
-  const lit = litWindows(seed, town.groundAt);
+  const lit = litWindows(seed);
   const all = lit.length;
   const radius = RED_REACH + KEEP_TAPER;
-  const reach = lit.map((w) => Math.hypot(w.x - stop.x, w.z - stop.z));
+  const reach = lit.map((w) => Math.hypot(w.wx - stop.x, w.wz - stop.z));
   const countAt = (steps: number): { kept: number; past: number } => {
     let k = 0;
     let p = 0;
@@ -314,6 +308,7 @@ function sceneRedOf(seed: number): SceneRed | null {
   }
   const { kept, past } = countAt(litSteps);
   const before = lit.filter((w) => onStepOf(w.code) % 3 === 0).length;
+  const nearBy = reach.filter((d) => d <= RED_REACH).length;
 
   // The places lit red where no lit window is red in sight across the street.
   const homeId = homeFor(seed)?.building ?? -1;
@@ -342,7 +337,7 @@ function sceneRedOf(seed: number): SceneRed | null {
     for (const u of use.units) for (const w of u.openings) if (w.cover === "none" || w.cover === "display") put(glassBox(frame, w.s0, w.s1, w.sill, w.head, lv.frontFloorY, xf.depth));
   }
   places.sort((p, q) => p.d - q.d);
-  const litNear = lit.filter((w) => w.front && near(w) && seen(w));
+  const litNear = lit.filter((w) => w.street && near(w) && seen(w));
   const acrossPlaces = places.filter((p) => across(p.at));
   const acrossThere = acrossPlaces.length > 0 || litNear.some(across);
   let chosen: Place[] = [];
@@ -360,7 +355,7 @@ function sceneRedOf(seed: number): SceneRed | null {
   const dark = TITLE_WINDOWS.darkWindows ?? 0;
   return {
     keep: { x: stop.x, z: stop.z, radius, litSteps, darkInside: dark, darkOutside: Math.max(1e-4, (dark * litSteps) / SPREAD), forced: chosen.map((p) => p.place) },
-    counts: { all, before, kept, past, forced: chosen.length, now: kept + past + chosen.length },
+    counts: { all, before, kept, near: nearBy, past, forced: chosen.length, now: kept + past + chosen.length },
     acrossThere,
     candidates,
     forcedAt: chosen.map((p) => p.at),
@@ -368,8 +363,8 @@ function sceneRedOf(seed: number): SceneRed | null {
 }
 
 /**
- * The windows of the fronts within `RED_REACH` of `from` that the cold open's light draws red: a home's front window, or a front window of
- * the flats or hotel rooms over a home's ground floor, that the evening lights in play (as `litWindows` finds them) and the town keeps red
+ * The windows on a street within `RED_REACH` of `from` that the cold open's light draws red: a front's or a flank's window the drawing lights
+ * in play by its night code (as `litWindows` reads them: a home's, a flat's or a hotel room's over a home or an open shop) and the town keeps red
  * (`sceneRedFor`: inside the circle kept whole, or past it by its on-step), and the places the town lights red for the scene; never home's
  * own, which is washed white, and never a shop's dark glass. Each with whether the buildings leave it in sight from an eye there
  * (`town.blocked`). The never-lit windows the title also lights red are chosen by a hash the GPU alone computes, and are none of them.
@@ -382,9 +377,9 @@ export function redWindows(seed: number, from: { x: number; y: number; z: number
     if (Math.hypot(p.x - from.x, p.z - from.z) > RED_REACH) return;
     out.push({ x: p.x, y: p.y, z: p.z, seen: !town.blocked(from.x, from.y, from.z, p.x, p.y, p.z) });
   };
-  for (const w of litWindows(seed, town.groundAt)) {
-    if (!w.front) continue;
-    const red = keep === null ? redInScene(w.code, COLD_WINDOWS) : onStepOf(w.code) < keptSteps(Math.hypot(w.x - keep.x, w.z - keep.z), keep.radius, keep.litSteps);
+  for (const w of litWindows(seed)) {
+    if (!w.street) continue;
+    const red = keep === null ? redInScene(w.code, COLD_WINDOWS) : onStepOf(w.code) < keptSteps(Math.hypot(w.wx - keep.x, w.wz - keep.z), keep.radius, keep.litSteps);
     if (red) add(w);
   }
   for (const p of scene?.forcedAt ?? []) add(p);

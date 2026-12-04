@@ -1598,8 +1598,8 @@ the same town. The code is `client/src/game/coldOpen/`.
     over the level ("And why"), then down along the empty street away from home `STREET` (1.6 s) later; and to home, pitched to
     the height it is looked at (a flat's middle, a house's light: "Something's"). Where no red window is in sight across the street, the look goes to the nearest one toward home, and with no red
     window at all to the fronts across the street (`ACROSS`, 18 m out and 4 m up). The red windows (`redWindows`, within 60 m) are
-    the front windows of homes (and of the flats and hotel rooms over them) that the evening lights in play and the town keeps red
-    (all of them within its reach: `sceneRedFor`), and the windows or shop rooms the town lights red for the scene, never home's own,
+    the windows on a street (a front or a flank) that the drawing lights in play by their night codes and the town keeps red (all of
+    them within its reach: `sceneRedFor`), and the windows or shop rooms the town lights red for the scene, never home's own,
     0.4 m out of their walls, in sight by the skyline. Where none is across the street within 60 m, the look goes to one on the way home.
   - **The zoom on home** (`openingZoom`, `zoomLensAt`, `widenLensAt`, `stage.lens`). From the turn to home's end at the third mark
     ("Something's") to her line's end, the lens narrows on it, a slow push in on a smoothstep from the game's lens (1.4 rad) to one
@@ -1818,7 +1818,9 @@ the same town. The code is `client/src/game/coldOpen/`.
   shown then as unlit glass, the porch lights, the boats' cabins) and the light the lamps throw, which is then not written at all.
   `litSteps` keeps a window lit in play red only where its night code's on-step is under it (`townWindowLight.wgsl`, and `litKept`
   in `windowNight.ts` for the same choice on the CPU; a home's are 0 to 29): a scatter. Each town's own keep (`sceneRedFor` in
-  `coldWorld.ts`, handed to the town's part as `sceneKeep` and written by `writeSceneKeep`): every window lit in play within 60 m of
+  `coldWorld.ts`, handed to the town's part as `sceneKeep` and written by `writeSceneKeep`; the windows lit in play are the drawing's own,
+  listed by the plan of the walls it draws, `WallPlan.lit`, and read through `townLitWindows` with the face ledger set aside, so a home's, the
+  flats and hotel rooms over a home or an open shop, a downtown household's at its later hours and a flank's all count): every window lit in play within 60 m of
   her stop (the reach of the windows her first look finds) stays red, and the never-lit ones the title lights red keep its share there
   (`townKeepAt`: a circle of 70 m and its share); over the circle's last 10 m (`KEEP_TAPER`) the keep falls smoothly to its thinning
   past it (`keptSteps`, the same on the CPU), so the circle has no hard edge and no ring; past it the on-steps kept are chosen so the
@@ -1832,7 +1834,8 @@ the same town. The code is `client/src/game/coldOpen/`.
   in her sight toward home, the nearest in her sight, those toward home first. Over world seeds 1 to 24 and the game's, her first look
   finds a red window in sight in every town; on the estuary towns no window or shop's glass stands across the street from the bar in
   her sight in any of them (the bar faces the water or open ground), so the look goes to one in her sight toward home or the nearest,
-  and in 10 of the 25 the scene lights the nearest red. In play and the title
+  and in 1 of the 25 (seed 3, where none lit in play is in her sight toward home) the scene lights the nearest red; on the rest
+  her look goes to the nearest window the drawing lights red in her sight toward home, often a flat over a shop beside the bar. In play and the title
   film the keep is everything (`townKeep` 1, 50; no circle; no place lit).
   Home is washed whole in a soft white by the town's material (`townHomeWash.wgsl`, gated on its gain in `townWashC`, 0 in play):
   a box on the plan's own axes about the building (`homeBox`: its footprint, 0.6 m about it for the eaves, or half the gap to a
