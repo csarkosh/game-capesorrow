@@ -28,7 +28,7 @@ import { siteFor } from "../../src/sim/town/siteFor.js";
  */
 
 const SEEDS = [20261121, 1, 6];
-/** The worlds of the 28 whose home is a house: no flat in plain sight within the reach stands far enough off for the zoom to push in. */
+/** The worlds of the 26 whose home is a house: no flat in plain sight within the reach stands far enough off for the zoom to push in. */
 const HOUSE_SEEDS = [3, 10, 23];
 
 /** Whether (x, z) is under a house's porch roof as it is drawn (`porchRoof.ts`). */
@@ -108,7 +108,7 @@ describe("home", () => {
   it("is the furthest in a straight line whose light is in sight within the reach; else the nearest in sight beyond it; else a hidden one in the old span; else none", () => {
     expect(SIGHT_REACH).toBe(260);
     expect(ROUTE_STRETCH).toBe(1.6);
-    // The fallbacks, in their order, after the nearest flat in sight.
+    // The fallbacks, in their order, after a flat in sight (`pickFlat`).
     expect(HOUSE_RULES).toEqual(["within", "beyond", "hidden"]);
     expect(HOME_RULES).toEqual(["flat", "within", "beyond", "hidden"]);
     // The old span and its aim, read now only by the hidden fallback.
@@ -152,8 +152,8 @@ describe("home", () => {
   });
 
   it("chooses a house in sight from the start within the reach where the town has one (seed 17), though a flat is home there", () => {
-    // The estuary towns of the game's seeds hide every house from the bar's door: seed 17's house in sight is 248 m off. Its home is the
-    // nearest flat in sight, which comes first; the house rules would choose this one.
+    // The estuary towns of the game's seeds hide every house from the bar's door: seed 17's house in sight is 248 m off. Its home is a
+    // flat in sight (the nearest that qualifies 150 m off or more), which comes first; the house rules would choose this one.
     const seed = 17;
     expect(homeFor(seed)!.rule).toBe("flat");
     const houses = homeCandidates(seed)!;

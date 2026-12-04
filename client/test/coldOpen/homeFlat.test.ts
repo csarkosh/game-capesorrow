@@ -3,12 +3,13 @@ import { writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
+import { SPRINT_SPEED, WALK_SPEED } from "@csarkosh/engine/sim/constants";
 import { LINE_AT, ZOOM, barExitStop, openingZoom } from "../../src/game/coldOpen/barExit.js";
 import { coldOpening } from "../../src/game/coldOpen/coldWorld.js";
 import { HER_LINES } from "../../src/game/coldOpen/herLines.js";
 import {
-  FLAT_KINDS, FLAT_LENS_MOST, HOUSE_RULES, PLAIN_SHARE, ROUTE_STRETCH, SIGHT_OUT, SIGHT_REACH, chooseFrom, flatCandidates, homeCandidates, homeFor, pickFlat, pickHome,
-  type FlatCandidate, type HomeCandidate,
+  FLAT_KINDS, FLAT_LEAST, FLAT_LENS_MOST, HOUSE_RULES, PLAIN_SHARE, ROUTE_STRETCH, SIGHT_OUT, SIGHT_REACH, chooseFrom, flatCandidates, homeCandidates, homeFor, pickFlat, pickHome,
+  type FlatCandidate, type FlatWeighed, type HomeCandidate,
 } from "../../src/game/coldOpen/home.js";
 import { eaveOf, sightBlocked, townSkyline } from "../../src/game/coldOpen/skyline.js";
 import { mapDataFor } from "../../src/game/map/mapData.js";
@@ -20,20 +21,25 @@ import { planFor } from "../../src/sim/town/planFor.js";
 import { siteFor } from "../../src/sim/town/siteFor.js";
 import { stepGround } from "../../src/sim/town/steps/field.js";
 import { buildingLevels, wallsOf } from "../../src/sim/town/steps/levels.js";
+import { VISITS } from "../../src/game/coldOpen/visits.js";
 import { ALL_SEEDS } from "../inside/seeds.js";
 
 /**
- * Home in the estuary town: the nearest flat in sight. Of the apartment buildings, boarding houses and hotels (not the places every town
- * has), the nearest to the bar's door whose building is in plain sight from it, within `SIGHT_REACH`, with an honest way along the streets,
- * and far enough off that the opening's zoom on it is a push in; where none is, home is chosen as before. Over the 28 worlds the tests
- * name (`ALL_SEEDS`: the four game seeds and 1 to 24).
+ * Home in the estuary town: a flat in sight, further from the bar. Of the apartment buildings, boarding houses and hotels (not the places
+ * every town has) that qualify (the building in plain sight from the bar's door, within `SIGHT_REACH`, with an honest way along the streets,
+ * and far enough off that the opening's zoom on it is a push in), the nearest at least `FLAT_LEAST` (150 m) from the door; where none stands
+ * that far, the farthest; where none qualifies, home is chosen as before. Over the 26 worlds the tests name (`ALL_SEEDS`: the four game
+ * seeds and 1 to 24).
  */
 
 /**
- * The worlds of the 28 with no flat that qualifies, whose home is chosen as before (a hidden house 421 to 463 m off): their flats in
+ * The worlds of the 26 with no flat that qualifies, whose home is chosen as before (a hidden house 421 to 463 m off): their flats in
  * plain sight within the reach stand too near the bar for the zoom to push in (on seed 10 at 53 m, on 3 at 46 m, on 23 at 14 m).
  */
 const NO_FLAT = [3, 10, 23];
+
+/** The worlds of the 26 with a flat that qualifies 150 to 260 m from the bar's door, whose home stands in that band. */
+const BANDED: readonly number[] = [20261121, 4, 5, 8, 9, 11, 13, 14, 15, 16, 17, 18, 19, 21, 22, 24];
 
 /** The bar's door, the eyes the sight test looks from (the door, and the street's middle beside it), and the town's skyline. */
 function eyesOf(seed: number) {
@@ -89,46 +95,75 @@ function zoomOf(seed: number) {
 }
 
 describe("home in the estuary town", () => {
-  it("is the nearest flat in plain sight from the bar's door, within the reach, with an honest way, not one of the places, on every world but those with none", () => {
+  it("is the nearest flat that qualifies at least 150 m from the bar's door, else the farthest within the reach, never one of the places, on every world but those with none", () => {
     const fell: number[] = [];
+    const banded: number[] = [];
     const lines: string[] = [];
+    type Row = { seed: number; home: ReturnType<typeof homeFor>; straight: number; ok: FlatWeighed[]; band: FlatWeighed[] };
+    const rows: Row[] = [];
     for (const seed of ALL_SEEDS) {
       const home = homeFor(seed)!;
       expect(home, `seed ${seed}`).not.toBeNull();
-      const { door: from, g: graph } = eyesOf(seed);
-      const flat = flatCandidates(seed)!.find((f) => f.building === home.building);
+      const { door, g } = eyesOf(seed);
+      const flats = flatCandidates(seed)!;
+      // Those that qualify, checked here: in plain sight, within the reach, an honest way, a push in, not one of the places.
+      const ok = flats.filter((f) => f.seen && f.straight <= SIGHT_REACH && f.length <= ROUTE_STRETCH * f.straight && f.lens <= FLAT_LENS_MOST && !placeIds(seed).includes(f.building));
+      const band = ok.filter((f) => f.straight >= FLAT_LEAST);
+      const nearest = [...ok].sort((p, q) => p.straight - q.straight)[0];
+      const flat = flats.find((f) => f.building === home.building);
       const { zoom } = zoomOf(seed);
-      const [way] = routeLengths(graph, "foot", from.x, from.z, [home.porch]);
+      const straight = Math.hypot(home.porch.x - door.x, home.porch.z - door.z);
+      const [along] = routeLengths(g, "foot", door.x, door.z, [home.porch]);
+      const walked = home.route.length;
+      const kindOf = (id: number): string => `${planFor(seed).buildings[id]!.kind} #${id}`;
       lines.push(
-        `| ${seed} | ${home.rule} | ${planFor(seed).buildings[home.building]!.kind} #${home.building} | ${Math.hypot(home.porch.x - from.x, home.porch.z - from.z).toFixed(0)} m | ${way!.toFixed(0)} m | ${zoom.lens.toFixed(2)} | ${flat === undefined ? "" : `${(flat.share * 100).toFixed(0)} %, ${flat.facing.toFixed(2)}`} |`,
+        `| ${seed} | ${band.length} | ${nearest === undefined ? "none" : `${kindOf(nearest.building)}, ${nearest.straight.toFixed(0)} m, ${nearest.length.toFixed(0)} m`} | ${home.rule} | ${kindOf(home.building)} | ${straight.toFixed(0)} m | ${along!.toFixed(0)} m | ${walked.toFixed(0)} m | ${zoom.lens.toFixed(3)} | ${flat === undefined ? "" : `${(flat.share * 100).toFixed(0)} %, ${flat.facing.toFixed(2)}`} | ${(walked / WALK_SPEED).toFixed(0)} s, ${(walked / SPRINT_SPEED).toFixed(0)} s |`,
       );
-      if (home.rule !== "flat") {
+      rows.push({ seed, home, straight, ok, band });
+    }
+    // `HOME_FLAT_TABLE=<file>` writes each world's line: how many flats qualify in the band, the nearest that qualifies at all (what home was when the nearest was taken), and home: its rule, building, its door's straight distance, its way along the streets as measured and as walked, the zoom's lens, its best wall's share in sight and how far that wall is turned to her (a cosine), and how long the walk takes at a walk and at a sprint.
+    if (process.env.HOME_FLAT_TABLE) {
+      const head = "| Seed | In the band | Nearest that qualifies | Rule | Home | Straight | Along the streets | Walked | Lens | Wall in sight, turned | Walk, sprint |\n|---|---|---|---|---|---|---|---|---|---|---|\n";
+      writeFileSync(process.env.HOME_FLAT_TABLE, `${head}${lines.join("\n")}\n`);
+    }
+    for (const { seed, home, straight, ok, band } of rows) {
+      if (home!.rule !== "flat") {
         fell.push(seed);
+        expect(ok, `seed ${seed}`).toEqual([]);
         continue;
       }
-      const b = planFor(seed).buildings[home.building]!;
+      const b = planFor(seed).buildings[home!.building]!;
       expect(FLAT_KINDS, `seed ${seed}`).toContain(b.kind);
       expect(b.state, `seed ${seed}`).toBe("open");
       expect(placeIds(seed), `seed ${seed}`).not.toContain(b.id);
-      expect(home.kind, `seed ${seed}`).toBe("flat");
-      expect(home.seen, `seed ${seed}`).toBe(true);
+      expect(home!.kind, `seed ${seed}`).toBe("flat");
+      expect(home!.seen, `seed ${seed}`).toBe(true);
       expect(plainlySeen(seed, b.id), `seed ${seed}`).toBe(true);
-      const { door, g } = eyesOf(seed);
-      const straight = Math.hypot(home.porch.x - door.x, home.porch.z - door.z);
-      const [along] = routeLengths(g, "foot", door.x, door.z, [home.porch]);
+      const mine = ok.find((f) => f.building === b.id);
+      expect(mine, `seed ${seed}: home qualifies`).toBeDefined();
+      // Never over the reach.
       expect(straight, `seed ${seed}`).toBeLessThanOrEqual(SIGHT_REACH);
-      expect(along!, `seed ${seed}`).toBeLessThanOrEqual(ROUTE_STRETCH * straight);
-      // The nearest of those that qualify: no flat nearer to the door is in plain sight with an honest way and far enough for a push in.
-      for (const f of flatCandidates(seed)!) {
-        if (f.building === b.id || !(f.straight < straight)) continue;
-        const ok = f.seen && f.length <= ROUTE_STRETCH * f.straight && f.lens <= FLAT_LENS_MOST && !placeIds(seed).includes(f.building);
-        expect(ok, `seed ${seed}: flat #${f.building} at ${f.straight.toFixed(0)} m is nearer`).toBe(false);
+      if (band.length > 0) {
+        // A flat qualifies at 150 to 260 m: home is at least 150 m off, the nearest of those.
+        banded.push(seed);
+        expect(straight, `seed ${seed}`).toBeGreaterThanOrEqual(FLAT_LEAST - 1e-9);
+        for (const f of band) expect(f.straight, `seed ${seed}: flat #${f.building} in the band is nearer`).toBeGreaterThanOrEqual(mine!.straight);
+      } else {
+        // None in the band: the farthest that qualifies.
+        for (const f of ok) expect(f.straight, `seed ${seed}: flat #${f.building} is farther`).toBeLessThanOrEqual(mine!.straight);
       }
     }
-    // `HOME_FLAT_TABLE=<file>` writes each world's line: the rule, the building, its door's straight distance and way, the zoom's lens, and its best wall's share in sight and how far that wall is turned to her (a cosine).
-    if (process.env.HOME_FLAT_TABLE) writeFileSync(process.env.HOME_FLAT_TABLE, `| Seed | Rule | Home | Straight | Along the streets | Lens | Wall in sight, turned |\n|---|---|---|---|---|---|---|\n${lines.join("\n")}\n`);
     expect(fell).toEqual(NO_FLAT);
+    expect(banded).toEqual(BANDED);
   }, timeLimit(900_000));
+
+  it("is walked to no sooner than the first visit comes, at a walk and at a sprint, where it stands 150 m off or more", () => {
+    for (const seed of BANDED) {
+      const home = homeFor(seed)!;
+      expect(home.route.length / WALK_SPEED, `seed ${seed}`).toBeGreaterThan(VISITS[0]!.at);
+      expect(home.route.length / SPRINT_SPEED, `seed ${seed}`).toBeGreaterThan(VISITS[0]!.at);
+    }
+  }, timeLimit(600_000));
 
   it("is pushed in on by the opening's zoom, its lens a real push in, with the whole building in the frame", () => {
     let flats = 0;
@@ -144,6 +179,11 @@ describe("home in the estuary town", () => {
       expect(zoom.lens, `seed ${seed}`).toBeLessThanOrEqual(FLAT_LENS_MOST + 1e-9);
       expect(zoom.lens, `seed ${seed}`).toBeGreaterThanOrEqual(ZOOM.lens);
       expect(zoom.lens, `seed ${seed}`).toBeLessThan(GAME_FOV);
+      if (BANDED.includes(seed)) {
+        // 150 m off or more, the push in is narrower: the lens that frames `ZOOM.frame` at its distance, under 0.3 rad.
+        expect(zoom.lens, `seed ${seed}`).toBeCloseTo(2 * Math.atan(ZOOM.frame / 2 / Math.hypot(aim.x - stop.x, aim.z - stop.z)), 12);
+        expect(zoom.lens, `seed ${seed}`).toBeLessThan(0.3);
+      }
       // Every corner of the building, at its foot and its eave, inside the lens's frame looking at the aim (a 16:9 screen).
       const g = stepGround(seed);
       const b = g.plan.buildings[home.building]!;
@@ -218,12 +258,20 @@ describe("the flat's choice, on made candidates", () => {
   const flat = (o: Partial<FlatCandidate>): FlatCandidate => ({ straight: 120, length: 140, seen: true, lens: ZOOM.lens, ...o });
   const house = (o: Partial<HomeCandidate>): HomeCandidate => ({ straight: 200, length: 230, seen: true, ...o });
 
-  it("chooses the nearest that qualifies: in sight, within the reach, an honest way, a push in; ties to the shorter way, then the first", () => {
-    expect(pickFlat([flat({ straight: 200 }), flat({ straight: 90 }), flat({ straight: 150 })])).toBe(1);
+  it("chooses the nearest that qualifies at least 150 m off: in sight, within the reach, an honest way, a push in; ties to the shorter way, then the first", () => {
+    expect(pickFlat([flat({ straight: 200 }), flat({ straight: 90 }), flat({ straight: 160 })])).toBe(2);
+    expect(pickFlat([flat({ straight: 90 }), flat({ straight: FLAT_LEAST }), flat({ straight: 151 })])).toBe(1);
     // Hidden; beyond the reach; the long way about; too near for a push in: none of them.
-    expect(pickFlat([flat({ straight: 60, seen: false }), flat({ straight: 270, length: 280 }), flat({ straight: 70, length: 70 * ROUTE_STRETCH + 1 }), flat({ straight: 30, length: 40, lens: FLAT_LENS_MOST + 0.01 }), flat({ straight: 100 })])).toBe(4);
-    expect(pickFlat([flat({ straight: 100, length: 130 }), flat({ straight: 100, length: 120 }), flat({ straight: 100, length: 120 })])).toBe(1);
+    expect(pickFlat([flat({ straight: 160, seen: false }), flat({ straight: 270, length: 280 }), flat({ straight: 170, length: 170 * ROUTE_STRETCH + 1 }), flat({ straight: 30, length: 40, lens: FLAT_LENS_MOST + 0.01 }), flat({ straight: 200 })])).toBe(4);
+    expect(pickFlat([flat({ straight: 180, length: 200 }), flat({ straight: 180, length: 190 }), flat({ straight: 180, length: 190 })])).toBe(1);
     expect(pickFlat([])).toBe(-1);
+  });
+
+  it("where none qualifies at 150 m or more, chooses the farthest that qualifies nearer; ties to the shorter way, then the first", () => {
+    expect(pickFlat([flat({ straight: 90 }), flat({ straight: 140 }), flat({ straight: 60 })])).toBe(1);
+    // One in the band that does not qualify (hidden, the long way about, beyond the reach) does not count.
+    expect(pickFlat([flat({ straight: 90 }), flat({ straight: 200, seen: false }), flat({ straight: 180, length: 180 * ROUTE_STRETCH + 1 }), flat({ straight: 270, length: 280 }), flat({ straight: 120 })])).toBe(4);
+    expect(pickFlat([flat({ straight: 120, length: 140 }), flat({ straight: 120, length: 130 }), flat({ straight: 120, length: 130 })])).toBe(1);
   });
 
   it("falls back to the house rules where no flat qualifies, and chooses the flat over any house where one does", () => {
@@ -232,6 +280,7 @@ describe("the flat's choice, on made candidates", () => {
     expect(chooseFrom(none, houses)).toEqual({ kind: "house", index: 1, rule: "within" });
     expect(chooseFrom([], houses)).toEqual({ kind: "house", index: 1, rule: "within" });
     expect(chooseFrom([...none, flat({ straight: 110 })], houses)).toEqual({ kind: "flat", index: 3, rule: "flat" });
+    expect(chooseFrom([...none, flat({ straight: 110 }), flat({ straight: 190 })], houses)).toEqual({ kind: "flat", index: 4, rule: "flat" });
     expect(chooseFrom(none, [])).toBeNull();
   });
 });

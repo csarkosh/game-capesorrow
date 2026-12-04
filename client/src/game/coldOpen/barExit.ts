@@ -15,9 +15,9 @@
  *     house's light; a building up a hill is looked up at). There she stands,
  *     facing home, and the script ends. Where home is out of sight, "home" is the end of the way's first stretch (`coldWorld.ts`).
  * - **The zoom on home** (`openingZoom`): from the turn to home's end at the third mark to her line's end, the lens narrows on it, a slow
- *   push in on a smoothstep from the game's lens to one that frames home (`ZOOM.frame` metres across at its distance, never narrower than
- *   `ZOOM.lens`: `zoomLens`), by the same clock as the looks (`zoomLensAt`); then, as the controls are hers, widened back to the game's lens over
- *   `ZOOM.widen` seconds of play (`widenLensAt`). The side writes it to the stage.
+ *   push in on a smoothstep in the picture's scale (`scaleEase`) from the game's lens to one that frames home (`ZOOM.frame` metres across at
+ *   its distance, never narrower than `ZOOM.lens`: `zoomLens`), by the same clock as the looks (`zoomLensAt`); then, as the controls are hers,
+ *   widened back to the game's lens over `ZOOM.widen` seconds of play (`widenLensAt`), eased the same way. The side writes it to the stage.
  *
  * Yaw and pitch are the engine's (`lookSteer.ts`): yaw 0 faces +z, a positive pitch looks down.
  */
@@ -228,8 +228,23 @@ export function doorOpenAt(since: number | null): number {
   return since === null ? DOOR_OPEN : DOOR_OPEN * (1 - smooth(since / DOOR_SHUT));
 }
 
-/** The zoom on home: its narrowest lens (radians, vertical), the width it frames at home (metres), and how long the widening back lasts (seconds). */
-export const ZOOM = Object.freeze({ lens: 0.45, frame: 40, widen: 1.5 });
+/**
+ * The zoom on home: its narrowest lens (radians, vertical), the width it frames at home (metres), and how long the widening back lasts
+ * (seconds). The narrowest is the frame's lens at the reach a home is seen within (`SIGHT_REACH` in `home.ts`, 260 m), so a flat 150 to
+ * 260 m off is pushed in on to 0.27 to 0.15 rad, framed as one 90 m off is at 0.45. Both ways the lens is eased in the picture's scale
+ * (`scaleEase`), which is what the eye reads. The widening back takes 2.8 s, so that from the narrowest (9.3 times the game's scale) its
+ * fastest change of scale is no quicker than the 1.5 s from 0.45 rad (3.1 times) was: 1.29 against 1.32 in the scale's log a second.
+ * The push in keeps her line's span (3.45 s from "Something's" to its end), so to the narrowest it comes 1.84 times as fast at its
+ * fastest as the push to 0.45 did; to 0.45 it is no faster.
+ */
+export const ZOOM = Object.freeze({ lens: 0.15, frame: 40, widen: 2.8 });
+
+/** The lens a share `u` (0 to 1, smoothed) of the way from lens `a` to lens `b`, eased in the picture's scale: its log, ln tan(lens / 2), moves on a smoothstep. */
+export function scaleEase(a: number, b: number, u: number): number {
+  const qa = Math.log(Math.tan(a / 2));
+  const qb = Math.log(Math.tan(b / 2));
+  return 2 * Math.atan(Math.exp(qa + (qb - qa) * smooth(u)));
+}
 
 /** The opening's zoom: when the push in begins and when it is full (the scene's seconds), and the lens it narrows to (radians). */
 export type OpeningZoom = { readonly at: number; readonly full: number; readonly lens: number };
@@ -252,16 +267,16 @@ export function zoomLens(stop: { x: number; z: number }, home: { x: number; z: n
   return Math.min(normal, Math.max(ZOOM.lens, framed));
 }
 
-/** The lens at scene time `t` on the zoom: the game's own before it begins, eased in (starting and stopping softly) to its lens by its end, and held. */
+/** The lens at scene time `t` on the zoom: the game's own before it begins, eased in the picture's scale (starting and stopping softly) to its lens by its end, and held. */
 export function zoomLensAt(z: OpeningZoom, t: number, normal: number = GAME_FOV): number {
   if (t <= z.at) return normal;
   if (t >= z.full) return z.lens;
-  return normal + (z.lens - normal) * smooth((t - z.at) / (z.full - z.at));
+  return scaleEase(normal, z.lens, (t - z.at) / (z.full - z.at));
 }
 
-/** The lens `s` seconds of play into widening back from `from` to the game's own: softly over `ZOOM.widen`, and the game's own after. */
+/** The lens `s` seconds of play into widening back from `from` to the game's own: softly in the picture's scale over `ZOOM.widen`, and the game's own after. */
 export function widenLensAt(from: number, s: number, normal: number = GAME_FOV): number {
   if (s <= 0) return from;
   if (s >= ZOOM.widen) return normal;
-  return from + (normal - from) * smooth(s / ZOOM.widen);
+  return scaleEase(from, normal, s / ZOOM.widen);
 }
