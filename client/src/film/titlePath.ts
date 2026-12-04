@@ -39,22 +39,25 @@ export type PathShape = {
 };
 
 /**
- * The title's drift, chosen by eye: low over the harbour, 40 m off the quay's longest stretch of water closing to 34 m, 12 m up sinking
- * to 10 m, sliding 30 m along the quay while it looks 70 m inland and a little ahead, so the waterfront's blocks fill the frame across
- * the water with the treeline over their roofs. The town's air hides what is more than about 150 m off, so the shot is near the town.
+ * The title's drift, chosen by eye: low over the river off the downtown's quay, 30 m off the quay's longest stretch of water closing to 23 m, 6 m up
+ * sinking to 5.2 m, 46 m west of that stretch's middle, which on the estuary town (title world) is over Rowan Wharf, the deck running out from the
+ * foot of Underhill Street: the wharf's deck, piles and a lit string lead the eye in to the quay's edge with its bollards, the shopfronts across
+ * the street and the street itself running up between the blocks, with the treeline over their roofs. The point looked at is 80 m inland and
+ * 18 m up, so the quay's edge sits in the lower third of the frame and the water in the corners of it takes about a fifth. The town's air hides
+ * what is more than about 150 m off, so the shot is near the town.
  */
 export const TITLE_SHAPE: PathShape = {
   origin: "quay",
-  startSeaward: 40,
-  startUp: 12,
-  endSeaward: 34,
-  endUp: 10,
-  alongStart: -15,
-  alongEnd: 15,
+  startSeaward: 30,
+  startUp: 6,
+  endSeaward: 23,
+  endUp: 5.2,
+  alongStart: -46,
+  alongEnd: -46,
   lookFollow: true,
-  lookInland: 70,
-  lookAlong: 10,
-  lookUp: 8,
+  lookInland: 80,
+  lookAlong: 0,
+  lookUp: 18,
   fov: 0.9,
 };
 
