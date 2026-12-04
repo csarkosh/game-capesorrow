@@ -8,7 +8,9 @@
 import { tr } from "./i18n/tr.js";
 import { lineIcon } from "@csarkosh/engine/game/icons";
 import type { PageHud } from "@csarkosh/engine/game/sessionGame";
-import { HORN_LABEL, MAP_BUTTON_LABEL, PAUSE_LABEL, SPORT_LABEL } from "./game/words.js";
+import { displayLanguage, slur } from "./game/needs/slur.js";
+import { HORN_LABEL, MAP_BUTTON_LABEL, MENU_HINT_AWAY, MENU_HINT_CHOOSE, MENU_HINT_ORDER, MENU_HINT_TAP, MENU_NOT_NOW, MENU_OPEN, PAUSE_LABEL, SPORT_LABEL } from "./game/words.js";
+import { leftPage } from "./game/needs/menuNav.js";
 import { HORN_HELD } from "./game/car/hornKey.js";
 import { toggleSport } from "./game/car/sportMode.js";
 import { WATCH_SEEN, toggleWatch } from "./game/hand/watchSeen.js";
@@ -18,10 +20,12 @@ import { createGauges } from "./game/car/gaugesDraw.js";
 import { speedUnit } from "./game/units.js";
 import type { MapFrame } from "./game/map/mapFeed.js";
 import { createMinimap } from "./game/map/minimap.js";
+import { createShowerScreen, type ShowerScreen } from "./game/needs/showerScreen.js";
 
 const STYLE = `
 .walk-hud { position: absolute; inset: 0; pointer-events: none; font: 14px/1.4 ui-monospace, Menlo, monospace; color: #e8e8ea; }
 .walk-hud .dark { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+.walk-hud .blur { position: absolute; inset: 0; pointer-events: none; display: none; }
 .walk-hud .line { position: absolute; left: 0; right: 0; text-align: center; text-shadow: 0 1px 2px #000; }
 .walk-hud .status { top: 46%; }
 .walk-hud .flash { bottom: 12%; }
@@ -33,6 +37,68 @@ const STYLE = `
 @media (max-width: 519px) { .walk-hud.driving .flash { bottom: max(176px, var(--gauge-top, 0px)); } }
 .walk-hud .prompt { top: 56%; }
 .walk-hud .prompt.pressable { pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; padding: 10px 0; }
+/* The paper menu a seated player is handed, held up in front of the eye as an opened menu is: two pages either side of a fold, the whole tilted away a little and each page
+   turned in toward the fold, over the upper part of the view with the table and the room below it; it is lifted into place as it opens. One paper per place (the bar's dark
+   taproom card, the cafe's kraft paper, the restaurant's cream card). A row is marked by the arrow keys (or the pointer), and the keys are printed at its foot. The line at the
+   seat and the captions go below it while it stands. On a narrow screen it is one page. */
+.walk-hud.carding .prompt { top: auto; bottom: calc(4% + env(safe-area-inset-bottom, 0px)); }
+.walk-hud.carding .heard { top: auto; bottom: calc(11% + env(safe-area-inset-bottom, 0px)); }
+.walk-hud.carding .flash { top: auto; bottom: calc(17% + env(safe-area-inset-bottom, 0px)); }
+.walk-hud .menu { position: absolute; left: 50%; top: calc(5vh + env(safe-area-inset-top, 0px)); width: min(calc(100vw - 24px), 860px); perspective: 1500px; perspective-origin: 50% 120%;
+  transform: translate(-50%, 45vh); opacity: 0; visibility: hidden; pointer-events: none; transition: transform 420ms cubic-bezier(0.2, 0.8, 0.25, 1), opacity 260ms ease-out, visibility 0s linear 420ms; --mark: rgba(255, 210, 77, 0.2); --ink-soft: 0.72; }
+.walk-hud .menu.shown { transform: translate(-50%, 0); opacity: 1; visibility: visible; pointer-events: auto; transition: transform 420ms cubic-bezier(0.2, 0.8, 0.25, 1), opacity 260ms ease-out, visibility 0s; }
+.walk-hud .menu .book { display: grid; grid-template-columns: 1fr 1fr; transform-style: preserve-3d; transform: rotateX(34deg); transition: transform 520ms cubic-bezier(0.2, 0.8, 0.25, 1); filter: drop-shadow(0 22px 26px rgba(0, 0, 0, 0.55)); }
+.walk-hud .menu.shown .book { transform: rotateX(11deg); }
+.walk-hud .menu .page { position: relative; box-sizing: border-box; min-height: min(50vh, 440px); max-height: 70vh; overflow-y: auto; padding: 28px 30px 18px; display: flex; flex-direction: column; }
+.walk-hud .menu .page.left { transform-origin: 100% 50%; transform: rotateY(9deg); border-radius: 5px 1px 1px 5px; }
+.walk-hud .menu .page.right { transform-origin: 0% 50%; transform: rotateY(-9deg); border-radius: 1px 5px 5px 1px; }
+/* The fold: each page darkens toward it, and the paper catches the light toward its outer edge. */
+.walk-hud .menu .page::after { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit; }
+.walk-hud .menu .page.left::after { background: linear-gradient(90deg, rgba(255, 255, 255, 0.06) 0%, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.12) 88%, rgba(0, 0, 0, 0.32) 100%); }
+.walk-hud .menu .page.right::after { background: linear-gradient(270deg, rgba(255, 255, 255, 0.06) 0%, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.12) 88%, rgba(0, 0, 0, 0.32) 100%); }
+.walk-hud .menu h2 { margin: 0 0 14px; padding-bottom: 8px; text-align: center; font-size: 30px; line-height: 1.15; font-weight: 700; letter-spacing: 0.05em; }
+.walk-hud .menu .rule { margin: 0 auto 12px; width: 40%; height: 0; border-top: 1px solid currentColor; opacity: 0.35; }
+.walk-hud .menu ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.walk-hud .menu .row { position: relative; display: flex; align-items: baseline; gap: 10px; width: 100%; box-sizing: border-box; min-height: 48px; text-align: left; padding: 9px 10px 9px 26px; margin: 0; background: transparent; color: inherit; border: 0; border-radius: 3px; cursor: pointer; touch-action: manipulation; font: inherit; outline: none; }
+.walk-hud .menu .row::before { content: "\\25B8"; position: absolute; left: 8px; top: 12px; opacity: 0; font-size: 18px; }
+.walk-hud .menu .row.marked { background: var(--mark); }
+.walk-hud .menu .row.marked::before { opacity: 0.9; }
+.walk-hud .menu .key { flex: none; width: 1.3em; opacity: 0.45; font-size: 13px; font-weight: 700; }
+.walk-hud .menu .text { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.walk-hud .menu .name { font-size: 23px; font-weight: 600; }
+.walk-hud .menu .blurb { font-size: 16px; opacity: var(--ink-soft); font-style: italic; }
+.walk-hud .menu .close { margin-top: auto; justify-content: center; padding-left: 26px; font-size: 18px; opacity: 0.85; letter-spacing: 0.04em; }
+.walk-hud .menu .hint { margin: 12px 0 0; text-align: center; font: 500 13px/1.9 ui-sans-serif, system-ui, sans-serif; opacity: 0.8; }
+.walk-hud .menu .hint .pair { white-space: nowrap; }
+.walk-hud .menu .hint kbd { display: inline-block; min-width: 1.5em; padding: 0 5px; margin: 0 2px; border: 1px solid currentColor; border-bottom-width: 2px; border-radius: 4px; font: 600 11px/1.5 ui-sans-serif, system-ui, sans-serif; text-align: center; opacity: 0.9; }
+.walk-hud .menu .hint .sep { margin: 0 8px; opacity: 0.5; }
+.walk-hud .menu .hint.tap { display: none; }
+@media (hover: none) and (pointer: coarse) { .walk-hud .menu .hint.keys { display: none; } .walk-hud .menu .hint.tap { display: block; } .walk-hud .menu .key { display: none; } }
+.walk-hud .menu.look-bar .page { background: linear-gradient(160deg, #2a1d14, #1a120c); color: #f1dfc2; font-family: Georgia, "Times New Roman", serif; box-shadow: inset 0 0 0 2px #5b3d22, inset 0 0 0 5px #1a120c, inset 0 0 0 6px #8a6a3c; }
+.walk-hud .menu.look-bar h2 { color: #e8b25c; text-transform: uppercase; }
+.walk-hud .menu.look-bar { --mark: rgba(232, 178, 92, 0.18); }
+.walk-hud .menu.look-cafe .page { background: linear-gradient(170deg, #d7b98e, #c4a173); color: #2c2016; font-family: "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive, system-ui; }
+.walk-hud .menu.look-cafe { --mark: rgba(70, 40, 20, 0.14); --ink-soft: 0.8; }
+.walk-hud .menu.look-restaurant .page { background: linear-gradient(165deg, #faf4e4, #ede2c6); color: #2f2418; font-family: Georgia, "Times New Roman", serif; box-shadow: inset 0 0 0 10px transparent, inset 0 0 0 11px #b9a77f; }
+.walk-hud .menu.look-restaurant h2 { font-style: italic; font-weight: 600; }
+.walk-hud .menu.look-restaurant { --mark: rgba(120, 90, 40, 0.14); }
+@media (max-width: 600px) {
+  .walk-hud .menu { top: calc(3vh + env(safe-area-inset-top, 0px)); }
+  .walk-hud .menu .book { grid-template-columns: 1fr; }
+  .walk-hud .menu .page { min-height: 0; max-height: none; padding: 16px 16px 10px; }
+  .walk-hud .menu .page.left, .walk-hud .menu .page.right { transform: none; border-radius: 0; }
+  .walk-hud .menu .page.left { border-radius: 5px 5px 0 0; padding-bottom: 0; }
+  .walk-hud .menu .page.right { border-radius: 0 0 5px 5px; padding-top: 6px; }
+  .walk-hud .menu .page::after { display: none; }
+  .walk-hud .menu h2 { font-size: 21px; margin-bottom: 8px; }
+  .walk-hud .menu .name { font-size: 17px; }
+  .walk-hud .menu .blurb { font-size: 13px; }
+}
+/* The button that brings the card back once it was put away. */
+.walk-hud .menubtn { position: absolute; left: 50%; bottom: calc(5% + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); display: none; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; color: #fff; background: rgba(16, 16, 20, 0.72); border: 1px solid rgba(255, 255, 255, 0.28); border-radius: 22px; font: 500 14px/1 system-ui, sans-serif; cursor: pointer; touch-action: manipulation; pointer-events: auto; }
+.walk-hud .menubtn.shown { display: flex; }
+.walk-hud .menubtn:hover, .walk-hud .menubtn:focus-visible { border-color: #ffd24d; }
+.walk-hud .menubtn .key { opacity: 0.6; }
 .walk-hud .say { position: absolute; transform: translate(-50%, -100%); max-width: 22em; padding: 3px 8px; border-radius: 6px; background: #0b0d10b8; color: #f0efe9; font: 13px/1.3 ui-sans-serif, system-ui, sans-serif; text-align: center; white-space: normal; text-shadow: 0 1px 1px #000; will-change: transform, opacity; }
 .walk-hud .say.mean { color: #ffd9c2; }
 .walk-hud .heard { position: absolute; left: 50%; bottom: 13%; transform: translateX(-50%); max-width: 28em; padding: 3px 10px; border-radius: 6px; background: #0b0d10b8; color: #e4e3dc; font: italic 13px/1.3 ui-sans-serif, system-ui, sans-serif; text-align: center; text-shadow: 0 1px 1px #000; transition: opacity 400ms ease; opacity: 0; }
@@ -156,6 +222,10 @@ html.cape-driving .touch .lamp { bottom: calc(208px + env(safe-area-inset-bottom
 /** How long the screen takes to go black, and to clear, in milliseconds: a door's hold is longer than the first, so the screen is black before a player is moved. */
 export const DARK_MS = 200, CLEAR_MS = 450;
 
+/** What the HUD paints of a menu card (`game/needs/menuCard.ts` makes it). */
+export type MenuView = { readonly look: string; readonly title: string; readonly open: boolean; readonly lines: readonly { readonly key: string; readonly name: string; readonly blurb: string }[]; readonly reopenKey: string };
+export type MenuActions = { pick(index: number): void; close(): void; reopen(): void; hover(row: number): void };
+
 /**
  * The page's HUD with a line at a door: the line, or none, and what a press of it does (a touch player's interact); and a black cover over the
  * scene (under the lines) that goes dark and clears by a fade, for walking through a door.
@@ -169,12 +239,24 @@ export type WalkHud = PageHud & {
   /** The Pause button now: its key, or null while none shows. */
   pause(): { key: string } | null;
   setDark(dark: boolean): void;
+  /** The drunk look's blur over the view, in CSS pixels (0 none); the view is softened by the page, and no line of the HUD is. */
+  setBlur(px: number): void;
+  /** How wet the screen is with the shower's water (0 dry, to 1: `game/needs/showerScreen.ts`); the layer is made the first time it is wet. */
+  setWet(amount: number): void;
   /** The lines the town's people are saying, each over its speaker's head: across and down as shares of the view, the words, and how much of it shows. */
   /** The local player as the map is to show them, or null where there is none (the map is then hidden). */
   setMap(frame: MapFrame | null): void;
-  setSpeech(lines: readonly { readonly x: number; readonly y: number; readonly text: string; readonly alpha: number; readonly depth: number; readonly mean: boolean }[]): void;
+  setSpeech(lines: readonly { readonly x: number; readonly y: number; readonly text: string; readonly alpha: number; readonly depth: number; readonly mean: boolean; readonly drunk?: boolean }[]): void;
+  /**
+   * The paper menu a seated player is handed (null: none, and no Menu button either). `open` shows the card, else the Menu button that brings it back; a line's press calls `on.pick` with
+   * its index, "Not now" `on.close` and the button `on.reopen`. The text is English and is translated here. Built once per call: the side calls it when the card changes, never per frame.
+   */
+  setMenu(menu: MenuView | null, on?: MenuActions): void;
+  /** Marks row `row` of the open card (its items in order, then "Not now"), as the arrow keys or the pointer move. */
+  setMenuRow(row: number): void;
   /** The closed caption of a sound with no speaker to hang it on (a room's murmur through its wall), at the foot of the view; null for none. */
-  setHeard(line: string | null): void;
+  /** The caption heard; `drunk` slurs it after it is translated. */
+  setHeard(line: string | null, drunk?: boolean): void;
   /**
    * The driver's gauges (`game/car/gauges.ts`): the driven car's revs, gear and speed each frame, or null while the local player is not
    * driving. `away` puts them away while driving (the cinematic view), and `touch` shows a touch driver's handbrake button.
@@ -327,6 +409,10 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   // First in the root, so that every line is over it.
   const cover = document.createElement("div");
   cover.className = "dark";
+  const blur = document.createElement("div");
+  blur.className = "blur";
+  // The shower's water over the view, made the first time a player showers (`setWet`).
+  let wet: ShowerScreen | null = null;
   const status = document.createElement("div");
   status.className = "line status";
   const flash = document.createElement("div");
@@ -350,16 +436,31 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   for (const type of ["pointerup", "pointercancel", "pointerleave"]) prompt.addEventListener(type, release);
   // The people's lines: a few captions, made as they are needed and kept, under the status and the prompt.
   const says: HTMLDivElement[] = [];
+  const menu = document.createElement("div");
+  menu.className = "menu";
+  // A press on the card is kept from the look drag under it.
+  menu.addEventListener("pointerdown", (e) => e.stopPropagation());
+  const menuBtn = document.createElement("button");
+  menuBtn.type = "button";
+  menuBtn.className = "menubtn";
+  menuBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
+  let menuOn: MenuActions | undefined;
+  // The card's rows in order (its items, then "Not now"), for the arrow keys' mark.
+  const menuRows: HTMLButtonElement[] = [];
+  menuBtn.addEventListener("click", () => menuOn?.reopen());
   const speech = document.createElement("div");
   speech.className = "speech";
   // The closed caption of a sound that has no head to stand over.
   const heard = document.createElement("div");
+  // The caption last set and whether it was slurred, so a caption standing for seconds is translated and slurred once.
+  let heardLine: string | null = null;
+  let heardDrunk = false;
   heard.className = "heard";
   // The lamp's hint and the Pause button: the game's own HUD has them (a status line alone has none).
   const controls = hooks === null ? null : makeControls(hooks);
   const horn = controls === null ? null : makeHorn();
   const sportSwitch = controls === null ? null : makeSport();
-  root.append(cover, speech, heard, status, flash, prompt, ...(controls === null || horn === null || sportSwitch === null ? [] : [controls.lamp, horn, sportSwitch.el, controls.mapBtn, controls.pause]));
+  root.append(cover, blur, speech, heard, status, flash, prompt, menu, menuBtn, ...(controls === null || horn === null || sportSwitch === null ? [] : [controls.lamp, horn, sportSwitch.el, controls.mapBtn, controls.pause]));
   style.textContent += DRIVE_BUTTONS_CSS;
   container.append(style, root);
   // The map in the corner: only the game's own HUD has one (a status line alone has none), and only where there is a page to put it on.
@@ -409,6 +510,107 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       prompt.textContent = line === null ? "" : tr(line);
       prompt.classList.toggle("pressable", press !== null);
     },
+    setMenuRow(i) {
+      for (let k = 0; k < menuRows.length; k++) (menuRows[k] as HTMLButtonElement).classList.toggle("marked", k === i);
+    },
+    setMenu(card, on) {
+      menuOn = on;
+      // Put away: the card keeps what it says while it fades out, and is rebuilt at the next call.
+      if (card === null) {
+        menu.classList.remove("shown");
+        menuBtn.classList.remove("shown");
+        root.classList.remove("carding");
+        return;
+      }
+      menu.replaceChildren();
+      menuBtn.replaceChildren();
+      const open = card.open;
+      menu.classList.toggle("shown", open);
+      menuBtn.classList.toggle("shown", !card.open);
+      root.classList.toggle("carding", open);
+      menu.className = `menu look-${card.look}${open ? " shown" : ""}`;
+      const title = document.createElement("h2");
+      title.textContent = tr(card.title);
+      const rule = document.createElement("div");
+      rule.className = "rule";
+      const row = (i: number, el: HTMLButtonElement): HTMLButtonElement => {
+        el.type = "button";
+        el.classList.add("row");
+        el.addEventListener("pointerenter", () => on?.hover(i));
+        menuRows.push(el);
+        return el;
+      };
+      menuRows.length = 0;
+      const half = leftPage(card.lines.length);
+      const lists = [document.createElement("ul"), document.createElement("ul")];
+      card.lines.forEach((line, i) => {
+        const item = document.createElement("li");
+        const b = row(i, document.createElement("button"));
+        const key = document.createElement("span");
+        key.className = "key";
+        key.textContent = line.key;
+        const text = document.createElement("span");
+        text.className = "text";
+        const name = document.createElement("span");
+        name.className = "name";
+        name.textContent = tr(line.name);
+        const blurb = document.createElement("span");
+        blurb.className = "blurb";
+        blurb.textContent = tr(line.blurb);
+        text.append(name, blurb);
+        b.append(key, text);
+        b.addEventListener("click", () => on?.pick(i));
+        item.append(b);
+        (lists[i < half ? 0 : 1] as HTMLUListElement).append(item);
+      });
+      const close = row(card.lines.length, document.createElement("button"));
+      close.classList.add("close");
+      close.textContent = tr(MENU_NOT_NOW);
+      close.addEventListener("click", () => on?.close());
+      // What the keys do, printed at the foot of the menu: the arrows choose, Enter orders, E puts it away; on a touch screen, a tap orders.
+      const keysHint = document.createElement("p");
+      keysHint.className = "hint keys";
+      const kbd = (label: string): HTMLElement => {
+        const k = document.createElement("kbd");
+        k.textContent = label;
+        return k;
+      };
+      const sep = (): HTMLElement => {
+        const d = document.createElement("span");
+        d.className = "sep";
+        d.textContent = "\u00B7";
+        return d;
+      };
+      // Each key with what it does is kept on one line.
+      const pair = (...parts: (Node | string)[]): HTMLElement => {
+        const p = document.createElement("span");
+        p.className = "pair";
+        p.append(...parts);
+        return p;
+      };
+      keysHint.append(
+        pair(kbd("\u2191"), kbd("\u2193"), kbd("\u2190"), kbd("\u2192"), ` ${tr(MENU_HINT_CHOOSE)}`), sep(),
+        pair(kbd("Enter"), ` ${tr(MENU_HINT_ORDER)}`), sep(),
+        pair(kbd(card.reopenKey), ` ${tr(MENU_HINT_AWAY)}`),
+      );
+      const tapHint = document.createElement("p");
+      tapHint.className = "hint tap";
+      tapHint.textContent = tr(MENU_HINT_TAP);
+      const left = document.createElement("div");
+      left.className = "page left";
+      left.append(title, rule, lists[0] as HTMLUListElement);
+      const right = document.createElement("div");
+      right.className = "page right";
+      right.append(lists[1] as HTMLUListElement, close, keysHint, tapHint);
+      const book = document.createElement("div");
+      book.className = "book";
+      book.append(left, right);
+      menu.append(book);
+      const reopenKey = document.createElement("span");
+      reopenKey.className = "key";
+      reopenKey.textContent = card.reopenKey;
+      menuBtn.append(tr(MENU_OPEN), reopenKey);
+    },
     setMap(frame) {
       map?.frame(frame);
       if (controls !== null) {
@@ -422,6 +624,19 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       cover.style.transition = `opacity ${dark ? DARK_MS : CLEAR_MS}ms ease`;
       cover.style.opacity = dark ? "1" : "0";
     },
+    setWet(amount) {
+      if (amount <= 0 && wet === null) return;
+      wet ??= createShowerScreen(root, cover.nextSibling);
+      wet.set(amount);
+    },
+    setBlur(px) {
+      const on = px > 0;
+      if (on) {
+        blur.style.setProperty("backdrop-filter", `blur(${px.toFixed(1)}px)`);
+        blur.style.setProperty("-webkit-backdrop-filter", `blur(${px.toFixed(1)}px)`);
+      }
+      blur.style.display = on ? "block" : "none";
+    },
     setSpeech(lines) {
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i] as (typeof lines)[number];
@@ -433,7 +648,8 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
         }
         // `textContent`, as every line of the HUD is set.
         const text = tr(line.text);
-        if (el.textContent !== text) el.textContent = text;
+        const said = line.drunk === true ? slur(text, displayLanguage()) : text;
+        if (el.textContent !== said) el.textContent = said;
         el.className = line.mean ? "say mean" : "say";
         el.style.left = `${(line.x * 100).toFixed(2)}%`;
         el.style.top = `${(line.y * 100).toFixed(2)}%`;
@@ -444,9 +660,14 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       }
       for (let i = lines.length; i < says.length; i++) (says[i] as HTMLDivElement).hidden = true;
     },
-    setHeard(line) {
+    setHeard(line, drunk = false) {
       // The words stay while the caption fades out, and change only for another caption.
-      if (line !== null && heard.textContent !== tr(line)) heard.textContent = tr(line);
+      if (line !== null && (line !== heardLine || drunk !== heardDrunk)) {
+        heardLine = line;
+        heardDrunk = drunk;
+        const text = tr(line);
+        heard.textContent = drunk ? slur(text, displayLanguage()) : text;
+      }
       heard.style.opacity = line === null ? "0" : "1";
     },
     setDrive(feed, away, touch) {
@@ -512,6 +733,8 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
     dispose() {
       if (flashTimer !== null) clearTimeout(flashTimer);
       map?.dispose();
+      wet?.dispose();
+      wet = null;
       HORN_HELD.button = false;
       if (typeof document !== "undefined") document.documentElement?.classList?.remove("cape-driving");
       root.remove();

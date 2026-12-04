@@ -72,6 +72,20 @@ const WORD_CONTEXT: Record<string, string> = {
   MAP_CAFE_NAME: "A cafe's name on the map when it has no name of its own.",
   MAP_LODGING_NAME: "A hotel's name on the map when it has no name of its own.",
   MAP_OFFICE_NAME: "The town hall's name on the map when it has no name of its own.",
+  ITEM_SALMON: "A dish on the restaurant's menu card (a Pacific Northwest salmon house): salmon smoked on a cedar plank. Keep it short, a dish's name.",
+  MENU_NOT_NOW: "Button on the paper menu a waiter hands the player: puts the menu away (the player stays seated). Short.",
+  MENU_OPEN: "Button that brings the paper menu back after it was put away. One word.",
+  MENU_LINE_BAR_BEER: "One line under 'Beer' on the bar's menu board. Dry and short.",
+  MENU_LINE_BAR_WHISKEY: "One line under 'Whiskey' on the bar's menu board.",
+  MENU_LINE_BAR_WATER: "One line under 'Water' on the bar's menu board.",
+  MENU_LINE_BAR_PRETZELS: "One line under 'Pretzels' on the bar's menu board.",
+  MENU_LINE_CAFE_COFFEE: "One line under 'Coffee' on the cafe's chalkboard menu. Friendly and short.",
+  MENU_LINE_CAFE_PASTRY: "One line under 'Pastry' on the cafe's chalkboard menu.",
+  MENU_LINE_CAFE_SANDWICH: "One line under 'Sandwich' on the cafe's chalkboard menu.",
+  MENU_LINE_CAFE_WATER: "One line under 'Water' on the cafe's chalkboard menu.",
+  MENU_LINE_RESTAURANT_SALMON: "One line under the salmon dish on the restaurant's printed menu. A little formal.",
+  MENU_LINE_RESTAURANT_WINE: "One line under 'Wine' on the restaurant's printed menu.",
+  MENU_LINE_RESTAURANT_WATER: "One line under 'Water' on the restaurant's printed menu.",
   PAUSE_LABEL: "Pause button (screen reader).",
   MAP_BUTTON_LABEL: "Button that raises the wristwatch map (screen reader).",
   MAP_SEARCH: "Placeholder in the phone map's search field.",
@@ -109,6 +123,12 @@ const PEOPLE_CONTEXT: Record<string, string> = {
   GREET_EVENING: "A townsperson greeting the player (a detective) in passing, in the evening.",
   GREET_NIGHT: "A townsperson greeting the player (a detective) in passing, late at night.",
   GREET_ANY: "A townsperson greeting the player (a detective) in passing, any time.",
+  SMELL_DUE_REMARKS: "Said by a townsperson near the detective (a man), to him or to nobody, when he is overdue for a shower. Mildly rude, short.",
+  SMELL_STRONG_REMARKS: "Said by a townsperson near the detective (a man), in place of a greeting, when he has gone far too long without a shower. Rude, short.",
+  DRUNK_REMARKS: "Said by a townsperson near the detective when he has had four or more drinks and shows it. Short.",
+  HUNGER_REMARKS: "Said by a townsperson to the detective when he has gone a very long time without food. Short.",
+  THIRST_REMARKS: "Said by a townsperson to the detective when he has gone a very long time without a drink. Short.",
+  SLEEP_REMARKS: "Said by a townsperson to the detective when he has been awake a very long time. Short.",
 };
 
 const CHATTER_CONTEXT: Record<string, string> = {
@@ -252,6 +272,12 @@ function peopleEntries(): Entry[] {
   for (const [name, value] of Object.entries(PEOPLE)) {
     if (!Array.isArray(value)) continue;
     for (const line of value as readonly string[]) out.push({ text: line, kind: "caption", context: PEOPLE_CONTEXT[name] ?? name });
+  }
+  // The detective's own thoughts, by need and by how pressing it is: shown to the player alone in the heard line (`needsSide.ts`).
+  for (const [need, levels] of Object.entries(PEOPLE.THOUGHTS)) {
+    for (const [level, lines] of Object.entries(levels)) {
+      for (const line of lines) out.push({ text: line, kind: "caption", context: `The detective (a relaxed, plain-spoken man in his mid thirties) thinking to himself, first person, when his ${need} need is ${level === "due" ? "starting" : "pressing"}. Shown to the player as a caption. Masculine first-person forms are right here. Short.` });
+    }
   }
   for (const [venue, lines] of Object.entries(PEOPLE.CHATTER)) for (const line of lines) out.push({ text: line, kind: "caption", context: CHATTER_CONTEXT[venue] ?? venue });
   for (const line of Object.values(PEOPLE.LIFE_CAPTIONS)) out.push({ text: line, kind: "heard", context: "Closed caption for the murmur of people heard through a building's wall. Keep the square brackets." });

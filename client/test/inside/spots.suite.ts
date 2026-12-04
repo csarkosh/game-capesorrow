@@ -40,7 +40,7 @@ describe("the named places of the rooms", () => {
   it("put a player there: insidePut with a name stands them at the place, and at no place the room does not name", () => {
     const seed = 20261121;
     const world = worldFor(seed) as WalkWorld;
-    world.state = { tick: 0, players: new Map(), nextEntityId: 1, rngSeed: seed | 0, cars: [newCar(seed, 1)] };
+    world.state = { tick: 0, players: new Map(), nextEntityId: 1, clockShift: 0, rngSeed: seed | 0, cars: [newCar(seed, 1)] };
     const p = addPlayer(world, WALK_RULES);
     const lodging = roomOf(seed, 3) as InsideRoom;
     expect(insidePut(world, p, 3, "nowhere")).toBe(false);

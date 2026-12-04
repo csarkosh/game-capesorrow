@@ -5,8 +5,8 @@ import manifest from "../../assets/models/people.json" with { type: "json" };
 
 describe("how the people's clips are baked", () => {
   it("bakes what people do standing and sitting, and the arms put up over it, at half the rate and mixes their rows", () => {
-    for (const name of ["idle", "sit_table", "wait", "shield", "cover", "cover_left"]) expect(clipBake(name), name).toEqual({ fps: 30, mixed: true });
-    expect(manifest.clips.filter((name) => clipBake(name)?.mixed === true).length).toBe(24);
+    for (const name of ["idle", "sit_table", "wait", "shield", "cover", "cover_left", "nose"]) expect(clipBake(name), name).toEqual({ fps: 30, mixed: true });
+    expect(manifest.clips.filter((name) => clipBake(name)?.mixed === true).length).toBe(25);
   }, timeLimit(30_000));
 
   it("bakes the dive at the rate of its own keys and never mixes it, and leaves the walk, the run, the falls and the shove as they were", () => {

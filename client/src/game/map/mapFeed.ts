@@ -3,7 +3,7 @@
  * which way its nose points), the room they are in, the hour, and whether play has the controls. The session's half hands it to the
  * HUD, which hands it to the minimap; this is the one place that reads the simulation's records for the map.
  */
-import { INSIDE, GOING_OUT } from "../../sim/inside/rooms.js";
+import { GOING_OUT, isInRoom } from "../../sim/inside/rooms.js";
 import { SEATED, type Car } from "../../sim/car/types.js";
 import type { Walker } from "../../sim.js";
 
@@ -43,7 +43,7 @@ export function mapFrameFor(seed: number | null, cars: readonly Car[], self: Wal
   frame.z = car === undefined ? self.pos.z : car.z;
   frame.heading = car === undefined ? self.yaw : Math.atan2(car.hx, car.hz);
   const ph = self.inside.phase;
-  frame.place = ph === INSIDE || ph === GOING_OUT ? self.inside.place : 0;
+  frame.place = isInRoom(self.inside) || ph === GOING_OUT ? self.inside.place : 0;
   frame.hour = hour;
   frame.engaged = engaged;
   frame.touch = touch;

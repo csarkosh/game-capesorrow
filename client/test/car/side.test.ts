@@ -15,9 +15,13 @@ import { carVoice } from "../../src/game/car/carSound.js";
 import { voiceShown } from "../../src/game/car/side.js";
 import type { WalkState, Walker } from "../../src/sim.js";
 import { newRide } from "../../src/sim/car/rules.js";
-import { newInside } from "../../src/sim/inside/rooms.js";
+import { newNeeds } from "../../src/sim/needs/needs.js";
+import { insideRooms, newInside, SITTING, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { doorPlace } from "../../src/sim/car/seats.js";
-import { HORN_BIT, INTERACT_BIT, LEAVE_SPEED } from "../../src/sim/car/tuning.js";
+import { HORN_BIT, INTERACT_BIT, LEAVE_SPEED, ORDER_BIT } from "../../src/sim/car/tuning.js";
+import { ORDER_PICK } from "../../src/game/needs/orderList.js";
+import { spotsOf } from "../../src/sim/needs/spots.js";
+import { SERVICE } from "../../src/game/needs/service.js";
 import { newCar } from "../../src/sim/car/start.js";
 import { ENTERING, FOOT, LEAVING, SEATED, type Car, type Ride } from "../../src/sim/car/types.js";
 import { SWAY_INPUT } from "../../src/game/hand/armSway.js";
@@ -29,7 +33,7 @@ const car = (over: Partial<Car> = {}): Car => ({
   id: 1, x: 10, y: 0, z: 20, hx: 0, hz: 1, speed: 0, slip: 0, steer: 0, yaw: 0, gear: 1, rpm: 650, shift: 0,
   controls: { throttle: 0, turn: 0, handbrake: false, boost: false, horn: false }, lights: false, owed: 0, seats: [0, 0, 0, 0], ...over,
 });
-const walker = (x: number, z: number, ride: Ride = newRide()): Walker => ({ id: 7, pos: { x, y: 0, z }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride, inside: newInside() });
+const walker = (x: number, z: number, ride: Ride = newRide()): Walker => ({ id: 7, pos: { x, y: 0, z }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride, needs: newNeeds(), inside: newInside(), order: { item: -1, ticks: 0 } });
 const seated = (seat = 0, car_ = 1): Ride => ({ car: car_, seat, phase: SEATED, ticks: 0 });
 /** Where a walker stands at a car's door. */
 const atDoor = (c: Car, seat: number): { x: number; z: number } => {
@@ -42,30 +46,30 @@ describe("what the line at the door says", () => {
   it("offers to get in beside a door and not from 3 m away", () => {
     const c = car();
     const door = atDoor(c, 0);
-    expect(promptFor(walker(door.x, door.z), [c])).toBe(GET_IN);
-    expect(promptFor(walker(door.x - 3, door.z), [c])).toBeNull();
-    expect(promptFor(undefined, [c])).toBeNull();
+    expect(promptFor(walker(door.x, door.z), [c], null, 0)).toBe(GET_IN);
+    expect(promptFor(walker(door.x - 3, door.z), [c], null, 0)).toBeNull();
+    expect(promptFor(undefined, [c], null, 0)).toBeNull();
   }, timeLimit(60_000));
 
   it("offers to get out only when seated and nearly stopped", () => {
     const stopped = car({ speed: LEAVE_SPEED - 0.1, seats: [7, 0, 0, 0] });
     const moving = car({ speed: LEAVE_SPEED + 0.1, seats: [7, 0, 0, 0] });
     const reversing = car({ speed: -(LEAVE_SPEED + 0.1), seats: [7, 0, 0, 0] });
-    expect(promptFor(walker(10, 20, seated()), [stopped])).toBe(GET_OUT);
-    expect(promptFor(walker(10, 20, seated()), [moving])).toBeNull();
-    expect(promptFor(walker(10, 20, seated()), [reversing])).toBeNull();
+    expect(promptFor(walker(10, 20, seated()), [stopped], null, 0)).toBe(GET_OUT);
+    expect(promptFor(walker(10, 20, seated()), [moving], null, 0)).toBeNull();
+    expect(promptFor(walker(10, 20, seated()), [reversing], null, 0)).toBeNull();
     // A passenger is offered the door as the driver is.
-    expect(promptFor(walker(10, 20, seated(2)), [car({ seats: [3, 0, 7, 0] })])).toBe(GET_OUT);
+    expect(promptFor(walker(10, 20, seated(2)), [car({ seats: [3, 0, 7, 0] })], null, 0)).toBe(GET_OUT);
   }, timeLimit(60_000));
 
   it("offers nothing to a walker when every seat is taken, and nothing while getting in or out", () => {
     const full = car({ seats: [3, 4, 5, 6] });
     const door = atDoor(full, 1);
-    expect(promptFor(walker(door.x, door.z), [full])).toBeNull();
+    expect(promptFor(walker(door.x, door.z), [full], null, 0)).toBeNull();
     const c = car();
     const at = atDoor(c, 0);
-    expect(promptFor(walker(at.x, at.z, { car: 1, seat: 0, phase: ENTERING, ticks: 30 }), [c])).toBeNull();
-    expect(promptFor(walker(at.x, at.z, { car: 1, seat: 0, phase: LEAVING, ticks: 30 }), [c])).toBeNull();
+    expect(promptFor(walker(at.x, at.z, { car: 1, seat: 0, phase: ENTERING, ticks: 30 }), [c], null, 0)).toBeNull();
+    expect(promptFor(walker(at.x, at.z, { car: 1, seat: 0, phase: LEAVING, ticks: 30 }), [c], null, 0)).toBeNull();
   }, timeLimit(60_000));
 });
 
@@ -135,15 +139,15 @@ function pageHost(touch: boolean): { host: never; said: Said; world: { current: 
     touchStart: touch,
     touchModel: { interactDown: () => said.down++, interactUp: () => said.up++ },
     ambient: { voice: () => heard, car: (s: { speed: number; throttle: number; surface: number; distance: number; driven: boolean } | null) => { if (s !== null) carVoice(s.speed, s.throttle, s.surface as 0, s.distance, s.driven, heard); said.voice.push(s === null ? null : { ...s }); }, thud: (v: number) => said.thuds.push(v), door: () => said.doors++, horn: (v: number) => said.horns.push(v), indoor: (level: number, voices: number) => { said.indoor = [level, voices]; }, indoorHeard: () => ({ level: said.indoor[0], voices: said.indoor[1] }) },
-    input: { engaged: true },
-    hud: { setSport: (shown: boolean, touch: boolean, sport: boolean) => said.sport.push([shown, touch, sport]), setHorn: (shown: boolean, touch: boolean, sounding: boolean) => said.hornShown.push([shown, touch, sounding]), setDrive: (feed: { rpm: number; gear: number; speed: number; boost: boolean } | null, away: boolean) => { said.drive.push(feed === null ? null : { ...feed }); said.away.push(away); }, setMap: (f: unknown) => said.maps.push(f === null ? null : { ...(f as object) }), setLampKind: (k: string | null) => said.kind.push(k), setDark: () => undefined, setSpeech: (lines: readonly { text: string }[]) => { said.speech = lines.map((l) => l.text); }, setHeard: (line: string | null) => { said.heard = line; }, setPrompt: (line: string | null, press?: unknown) => said.prompt.push([line, press]), flash: (line: string) => said.flash.push(line) },
+    input: { engaged: true, setLook: () => undefined },
+    hud: { setSport: (shown: boolean, touch: boolean, sport: boolean) => said.sport.push([shown, touch, sport]), setHorn: (shown: boolean, touch: boolean, sounding: boolean) => said.hornShown.push([shown, touch, sounding]), setDrive: (feed: { rpm: number; gear: number; speed: number; boost: boolean } | null, away: boolean) => { said.drive.push(feed === null ? null : { ...feed }); said.away.push(away); }, setMap: (f: unknown) => said.maps.push(f === null ? null : { ...(f as object) }), setLampKind: (k: string | null) => said.kind.push(k), setDark: () => undefined, setSpeech: (lines: readonly { text: string }[]) => { said.speech = lines.map((l) => l.text); }, setMenu: () => undefined, setMenuRow: () => undefined, setHeard: (line: string | null) => { said.heard = line; }, setPrompt: (line: string | null, press?: unknown) => said.prompt.push([line, press]), flash: (line: string) => said.flash.push(line) },
     get activeWorld() { return world.current; },
   };
   return { host: host as never, said, world };
 }
 
 describe("the car's half of a session", () => {
-  const state = (cars: Car[], players: Walker[]): WalkState => ({ tick: 1, players: new Map(players.map((p) => [p.id, p])), nextEntityId: 9, rngSeed: 1, cars });
+  const state = (cars: Car[], players: Walker[]): WalkState => ({ tick: 1, players: new Map(players.map((p) => [p.id, p])), nextEntityId: 9, clockShift: 0, rngSeed: 1, cars });
 
   it("hands the page's prompt only when the line changes, and the touch interact as what a press of it does", () => {
     const { host, said } = pageHost(true);
@@ -439,7 +443,7 @@ describe("the car's half of a session", () => {
     const { host, said, world } = pageHost(false);
     const side = createCapeSide(host, WALK_SIDE);
     const mine = worldFor(seed);
-    mine.state = { tick: 0, players: new Map(), nextEntityId: 1, rngSeed: seed | 0, cars: [newCar(seed, 1)] };
+    mine.state = { tick: 0, players: new Map(), nextEntityId: 1, clockShift: 0, rngSeed: seed | 0, cars: [newCar(seed, 1)] };
     side.hostStarted({ world: mine } as never);
     world.current = mine;
     const start = { x: mine.state.cars[0]?.x, z: mine.state.cars[0]?.z };
@@ -658,4 +662,38 @@ describe("the car's half of a session", () => {
       expect(voiceShown()).toBeNull();
     }, timeLimit(60_000));
   });
+});
+
+describe("the order list's pick in the command", () => {
+  it("adds no order bits with no list shown, and exactly the order bit with the index for one command after a pick", () => {
+    const { host } = pageHost(false);
+    const now = { t: 10 };
+    const side = createCapeSide(host, WALK_SIDE, () => now.t);
+    const room = insideRooms(seed).find((r) => r.name === "bar") as InsideRoom;
+    const sitting = walker(0, 0);
+    sitting.inside = { place: room.id, phase: SITTING, ticks: 0, spot: spotsOf(room).find((sp) => sp.kind === "seat")!.id };
+    SERVICE.staff = false;
+    const s: WalkState = { tick: 1, players: new Map([[7, sitting]]), nextEntityId: 9, clockShift: 0, rngSeed: 1, cars: [] };
+    const cmd = (me: Walker): number => side.command({ seq: 1, moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0 } as never, me, undefined as never).buttons;
+    // No list yet (the frame has not shown it): a pick sent by nothing adds nothing.
+    expect(cmd(sitting)).toBe(0);
+    // The menu is handed over after the server's walk (here none is drawn: about two seconds), and not before.
+    side.afterSync({ forest: { seed } } as never, s, 7, sitting, null);
+    ORDER_PICK.index = 2;
+    expect(cmd(sitting)).toBe(0);
+    ORDER_PICK.index = -1;
+    for (let i = 0; i < 30; i++) {
+      now.t += 0.1;
+      side.afterSync({ forest: { seed } } as never, s, 7, sitting, null);
+    }
+    ORDER_PICK.index = 2;
+    expect(cmd(sitting)).toBe(ORDER_BIT | (2 << 5));
+    expect(cmd(sitting)).toBe(0);
+    // A walker on the street gets no list: the pick is not sent.
+    const on = walker(0, 0);
+    side.afterSync({ forest: { seed } } as never, { ...s, players: new Map([[7, on]]) }, 7, on, null);
+    ORDER_PICK.index = 1;
+    expect(cmd(on)).toBe(0);
+    side.dispose();
+  }, timeLimit(60_000));
 });

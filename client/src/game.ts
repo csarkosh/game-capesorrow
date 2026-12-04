@@ -22,6 +22,7 @@ import { createHostSession, type HostSession } from "@csarkosh/engine/net/host";
 import yard from "../levels/yard.json" with { type: "json" };
 import { CAR_COMMANDS, createCapeSide } from "./game/car/side.js";
 import { CARAT_COMMANDS } from "./game/car/carPlaces.js";
+import { createNeedsSide } from "./game/needs/needsSide.js";
 import { INSIDE_COMMANDS } from "./game/doors.js";
 import { startClock, stepClock } from "./game/dayClock.js";
 import { createIndoorWeather } from "./game/insideWeather.js";
@@ -102,11 +103,13 @@ export function walkSide(host: WalkSessionHost, held = false): SessionSide<WalkW
     worldIn: restart,
     /** A player on foot is held out of the town's people and thrown back by them (`game/town/playerPush.ts`); one in the car is not. */
     command: (sample, me) => (me === undefined || me.ride.phase !== FOOT ? sample : shapeCommand(sample, playerPush())),
-    beforeSync: (_world, state, localId) => {
+    beforeSync: (world, state, localId) => {
       rain.step(state.players.get(localId)?.inside);
       if (held) return;
-      const step = stepClock(clock, host.base.hour, state.tick, host.appliedHour);
+      const step = stepClock(clock, host.base.hour, state.tick, host.appliedHour, state.clockShift);
       clock = step.clock;
+      // The title film steps the clock with no world.
+      if (world !== undefined) world.clockBase = { hour: clock.baseHour, tick: clock.baseTick, shift: clock.baseShift };
       if (step.push === null) return;
       host.appliedHour = step.push;
       host.renderer.setView(step.push, rain.weather());
@@ -135,7 +138,7 @@ export const EMPTY_GAME: EmptyGame = {
   // Play's own bus where Play made one (`game/playSound.ts`), else a new one.
   audio: () => playSound.session(),
   hud: createWalkHud,
-  side: (host) => createCapeSide(host, walkSide(host)),
+  side: (host) => createNeedsSide(host, createCapeSide(host, walkSide(host))),
   host: (_level, _seed, clock, o) => createHostSession(WALK, createWalkWorld(o.forest, true), clock, { levelId: o.forest.levelId, hostPeerId: o.hostPeerId }),
   join: (_level, _seed, transport, clock, o) => createClientSession(WALK, createWalkWorld(o.forest, false), transport, clock, { expectedLevelId: o.expectedLevelId }),
 };

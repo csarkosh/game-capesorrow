@@ -91,7 +91,7 @@ describe("the hidden rooms", () => {
 });
 
 describe("where the local player is by the rooms", () => {
-  const at = (phase: 0 | 1 | 2 | 3, ticks = 0) => ({ place: 2, phase, ticks });
+  const at = (phase: 0 | 1 | 2 | 3, ticks = 0) => ({ place: 2, phase, ticks, spot: 0 });
   it("builds the room once the screen is dark, and keeps it until the player is out", () => {
     expect(wantedOf(undefined)).toBe(0);
     expect(wantedOf(at(OUTSIDE))).toBe(0);
