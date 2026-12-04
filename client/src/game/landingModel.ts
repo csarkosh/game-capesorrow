@@ -1,13 +1,18 @@
 import { settingsModel, type SettingsInput, type SettingsView } from "@csarkosh/engine/game/settings";
 import { tr } from "../i18n/tr.js";
 import { WALK_MODES } from "../game.js";
-import { CREDITS, FLASHING_CALM, FLASHING_DEVICE, FLASHING_HEAD, FLASHING_LINE, LOADING, PLAY, REPLAY_OPENING, REPLAY_OPENING_QUEUED, SETTINGS, WAITING_FOR_HOST } from "./words.js";
+import { CREDITS, FLASHING_CALM, FLASHING_DEVICE, FLASHING_HEAD, FLASHING_LINE, LOADING, NEW_GAME, REPLAY_OPENING, REPLAY_OPENING_QUEUED, RESUME, SETTINGS, WAITING_FOR_HOST } from "./words.js";
+import type { SaveVerdict } from "./save/saveData.js";
 
 export type LandingInput = {
   /** In a lobby someone else hosts. Followers do not start games; the host's navigation carries them. */
   follower?: boolean;
-  /** Play was pressed and the world is about to build: the button says so and takes no second press. */
+  /** New Game was pressed and the world is about to build: the button says so and takes no second press. */
   launching?: boolean;
+  /** The game the browser keeps (`save/saveData.ts`): none, one to resume, or one from another build of the town, which is offered as none is. None when absent. */
+  save?: SaveVerdict;
+  /** Resume was pressed and its world is about to build. */
+  resuming?: boolean;
   /** Playing without the flashing (`flashing.ts`): the player's choice, and whether the device asks for reduced motion. */
   calmFlashing?: { chosen: boolean; device: boolean };
   /** The graphics setting for the Settings panel: the player's choice, Auto's pick once the GPU's signals are in, `?tier=`, and
@@ -41,10 +46,12 @@ export function landingPanelFocus(
 }
 
 export type LandingView = {
-  /** The primary action, where the player is not a follower. `busy` while the world it started is loading:
-   * disabled, with a label that says so, because the build that follows blocks the page for a second or more and a button that
-   * changed nothing reads as a missed tap. */
-  play?: { label: string; busy?: boolean };
+  /** Resume, first, where the browser keeps a game that can be resumed and the player is not a follower. `busy` while its world loads. */
+  resume?: { label: string; busy?: boolean };
+  /** New Game, where the player is not a follower: the primary action where there is nothing to resume, the second where there is
+   * (`second`). `busy` while the world it started is loading: disabled, with a label that says so, because the build that follows blocks
+   * the page for a second or more and a button that changed nothing reads as a missed tap. Absent while Resume loads. */
+  play?: { label: string; busy?: boolean; second?: boolean };
   /** A follower's line, in Play's place. */
   waiting?: string;
   /** Always present, for a follower too: the setting is the player's own. */
@@ -76,10 +83,25 @@ export function landingModel(input: LandingInput): LandingView {
       ...(input.calmFlashing?.device === true ? { device: tr(FLASHING_DEVICE) } : { choice: { label: tr(FLASHING_CALM), on: input.calmFlashing?.chosen === true } }),
     },
   };
-  if (input.follower) view.waiting = tr(WAITING_FOR_HOST);
-  else view.play = input.launching ? { label: tr(LOADING), busy: true } : { label: tr(PLAY) };
   if (input.opening !== undefined && !input.follower) {
     view.replay = input.opening === "queued" ? { label: tr(REPLAY_OPENING), line: tr(REPLAY_OPENING_QUEUED) } : { label: tr(REPLAY_OPENING) };
   }
+  if (input.follower) {
+    view.waiting = tr(WAITING_FOR_HOST);
+    return view;
+  }
+  const save = input.save ?? "none";
+  if (input.resuming) {
+    view.resume = { label: tr(LOADING), busy: true };
+    return view;
+  }
+  if (input.launching) {
+    view.play = { label: tr(LOADING), busy: true };
+    return view;
+  }
+  if (save === "resume") {
+    view.resume = { label: tr(RESUME) };
+    view.play = { label: tr(NEW_GAME), second: true };
+  } else view.play = { label: tr(NEW_GAME) };
   return view;
 }

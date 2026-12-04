@@ -44,7 +44,8 @@ const KEPT = new Set(["TITLE_LEAD", "TITLE_NAME", "TITLE"]);
 const ARIA = new Set(["PAUSE_LABEL", "MAP_BUTTON_LABEL", "SPORT_LABEL", "HORN_LABEL", "MAP_ZOOM_IN", "MAP_ZOOM_OUT", "MAP_CENTRE", "MAP_OPEN"]);
 
 const WORD_CONTEXT: Record<string, string> = {
-  PLAY: "The title page's main button that starts the game.",
+  NEW_GAME: "The title page's main button that starts a new game (a fresh start in the town).",
+  RESUME: "The title page's first button, shown when the browser has a saved game: continues that game where the player left it.",
   LOADING: "The Play button's label while the world is being built (disabled).",
   WAITING_FOR_HOST: "Shown in Play's place to a player who joined someone else's game.",
   SETTINGS: "Title page button: opens Settings.",

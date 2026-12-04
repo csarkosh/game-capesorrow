@@ -11,7 +11,10 @@ export const TITLE_NAME = "Port Ashford";
 /** The game's name, as the browser's tab and the page's heading (read whole) carry it. */
 export const TITLE = `${TITLE_LEAD} ${TITLE_NAME}`;
 
-export const PLAY = "Play";
+/** The title page's main button: a new game, from the municipal building's door at noon. */
+export const NEW_GAME = "New Game";
+/** The title page's first button where the browser keeps a game it can go back to: that game, where it was left. */
+export const RESUME = "Resume";
 /** Play's label while the world is being built: the button is disabled and says so. */
 export const LOADING = "Loading…";
 /** A follower, in a lobby someone else hosts, in Play's place. */

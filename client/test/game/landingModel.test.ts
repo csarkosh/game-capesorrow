@@ -1,18 +1,44 @@
 import { describe, expect, it } from "vitest";
 import { WALK_MODES } from "../../src/game.js";
 import { landingModel, landingPanelFocus } from "../../src/game/landingModel.js";
-import { CREDITS, LOADING, PLAY, REPLAY_OPENING, REPLAY_OPENING_QUEUED, SETTINGS, WAITING_FOR_HOST } from "../../src/game/words.js";
+import { CREDITS, LOADING, NEW_GAME, REPLAY_OPENING, REPLAY_OPENING_QUEUED, RESUME, SETTINGS, WAITING_FOR_HOST } from "../../src/game/words.js";
 
 describe("landingModel", () => {
-  it("offers Play, then Settings and Credits, and says nothing of the game being in development", () => {
+  it("offers New Game, then Settings and Credits, and says nothing of the game being in development", () => {
     const view = landingModel({});
     expect("developing" in view).toBe(false);
-    expect(view.play).toEqual({ label: PLAY });
-    expect(view.play?.label).toBe("Play");
+    expect(view.play).toEqual({ label: NEW_GAME });
+    expect(view.play?.label).toBe("New Game");
+    expect(view.resume).toBeUndefined();
     expect(view.waiting).toBeUndefined();
     expect(view.settings).toEqual({ label: "Settings" });
     expect(view.credits).toEqual({ label: "Credits" });
     expect([SETTINGS, CREDITS]).toEqual(["Settings", "Credits"]);
+  });
+
+  it("offers Resume first, with New Game as the second slab, where the browser keeps a game that can be resumed", () => {
+    const view = landingModel({ save: "resume" });
+    expect(view.resume).toEqual({ label: RESUME });
+    expect(view.play).toEqual({ label: NEW_GAME, second: true });
+  });
+
+  it("offers New Game alone over a game from another build of the town, and says nothing of it", () => {
+    const view = landingModel({ save: "stale" });
+    expect(view.resume).toBeUndefined();
+    expect(view.play).toEqual({ label: NEW_GAME });
+    expect(Object.keys(view).sort()).toEqual(Object.keys(landingModel({})).sort());
+  });
+
+  it("turns Resume into a disabled Loading… and puts New Game away while its world loads", () => {
+    const view = landingModel({ save: "resume", resuming: true });
+    expect(view.resume).toEqual({ label: LOADING, busy: true });
+    expect(view.play).toBeUndefined();
+  });
+
+  it("never offers a follower Resume: the world is the host's", () => {
+    const view = landingModel({ follower: true, save: "resume" });
+    expect(view.resume).toBeUndefined();
+    expect(view.waiting).toBe(WAITING_FOR_HOST);
   });
 
   it("turns Play into a disabled Loading… the moment it is pressed", () => {

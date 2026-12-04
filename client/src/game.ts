@@ -24,7 +24,8 @@ import { CAR_COMMANDS, createCapeSide } from "./game/car/side.js";
 import { CARAT_COMMANDS } from "./game/car/carPlaces.js";
 import { createNeedsSide } from "./game/needs/needsSide.js";
 import { INSIDE_COMMANDS } from "./game/doors.js";
-import { startClock, stepClock } from "./game/dayClock.js";
+import { CLOCK_ASK, clockAt, startClock, stepClock } from "./game/dayClock.js";
+import { createSaveSide } from "./game/save/saveSide.js";
 import { createIndoorWeather } from "./game/insideWeather.js";
 import { playerPush, shapeCommand } from "./game/town/playerPush.js";
 import { townParts } from "./game/town/townParts.js";
@@ -120,6 +121,11 @@ export function walkSide(host: WalkSessionHost, held = false): SessionSide<WalkW
       framed = true;
       rain.step(state.players.get(localId)?.inside);
       if (held) return;
+      // A resumed game's hour (`game/save/saveSide.ts`), taken once.
+      if (CLOCK_ASK.hour !== null) {
+        clock = clockAt(host.base.hour, CLOCK_ASK.hour, state.tick, state.clockShift);
+        CLOCK_ASK.hour = null;
+      }
       const step = stepClock(clock, host.base.hour, state.tick, host.appliedHour, state.clockShift);
       clock = step.clock;
       // The title film steps the clock with no world.
@@ -169,7 +175,8 @@ export const EMPTY_GAME: EmptyGame = {
   // Play's own bus where Play made one (`game/playSound.ts`), else a new one.
   audio: () => playSound.session(),
   hud: createWalkHud,
-  side: (host) => createNeedsSide(host, createCapeSide(host, walkSide(host))),
+  // The saved game is kept and put back by the outermost half (`game/save/saveSide.ts`): the host's own player only.
+  side: (host) => createSaveSide(host, createNeedsSide(host, createCapeSide(host, walkSide(host)))),
   host: (_level, _seed, clock, o) => createHostSession(WALK, createWalkWorld(o.forest, true), clock, { levelId: o.forest.levelId, hostPeerId: o.hostPeerId }),
   join: (_level, _seed, transport, clock, o) => createClientSession(WALK, createWalkWorld(o.forest, false), transport, clock, { expectedLevelId: o.expectedLevelId }),
 };

@@ -21,7 +21,8 @@ const SEEDS = Array.from({ length: 24 }, (_, i) => i + 1);
 /**
  * The towns of the 24 whose home is in sight from the start within the reach with an honest way (along the streets no more than
  * `ROUTE_STRETCH` times its straight distance), at least: what the choice reaches, pinned. On the estuary towns the houses stand 150 m
- * and more from the bar's door behind the downtown's fronts, and home is the nearest flat in sight: 21 of the 24, 52 to 222 m off. On
+ * and more from the bar's door behind the downtown's fronts, and home is a flat in sight (the nearest that qualifies 150 m off or more,
+ * else the farthest that qualifies): 21 of the 24, 65 to 222 m off. On
  * seeds 3, 10 and 23 every flat in sight stands too near the bar for the zoom to push in, and no house is in sight with an honest way:
  * home is a hidden house 421 to 463 m off along the streets, the opening's zoom pushing in along the way's first stretch.
  */

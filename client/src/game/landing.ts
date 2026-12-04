@@ -248,6 +248,21 @@ export const LANDING_STYLE = `
     /* Colour still moves under the pointer; the slab no longer does. */
     .landing button:hover:not(:disabled), .landing button:active:not(:disabled) { transform: none; }
   }
+  /* New Game under Resume: a full-size slab, dark with a cream label and edge, so the light
+     slab above it stays the one action the eye goes to. Close under the slab above it. */
+  .landing button.second {
+    margin-top: 0; color: ${TITLE_CREAM};
+    background-image: none; background-color: var(--btn-dark); border-color: var(--btn-edge-lit);
+    box-shadow: var(--btn-rim), 0 0 0 rgba(237, 228, 204, 0);
+  }
+  .landing button.second:hover:not(:disabled) {
+    background-color: var(--btn-dark-lit); border-color: var(--btn-edge-lit);
+    box-shadow: var(--btn-rim), 0 0 14px var(--btn-bloom);
+  }
+  .landing button.second:active:not(:disabled) {
+    background-color: var(--btn-dark-hit); border-color: var(--btn-edge-lit);
+    box-shadow: var(--btn-rim), 0 0 6px var(--btn-bloom);
+  }
   /* A follower's wait, in Play's place. Settings follows Play (or the wait) as Credits follows Settings. */
   .landing .waiting { margin-top: 1.25rem; }
   /* Phone widths: the title, copy and buttons scale to a 400 px screen with 16 px gutters and
@@ -341,7 +356,10 @@ export function renderLanding(
   container: HTMLElement,
   view: LandingView,
   handlers: {
+    /** New Game: a new game, in place of any the browser keeps. */
     onCreate(): void;
+    /** Resume: the kept game, where it was left. */
+    onResume(): void;
     /** "Play the opening again" in Settings: the cold open is due at the next Play. */
     onReplay(): void;
     onSettings(): void;
@@ -477,6 +495,16 @@ export function renderLanding(
   playButton.id = "create";
   playButton.type = "button";
   playButton.addEventListener("click", () => handlers.onCreate());
+  // Resume, kept the same way.
+  const keptButton = (id: string, onClick: () => void, className = ""): HTMLButtonElement => {
+    const b = document.createElement("button");
+    b.id = id;
+    b.type = "button";
+    b.className = className;
+    b.addEventListener("click", () => onClick());
+    return b;
+  };
+  const resumeButton = keptButton("resume", () => handlers.onResume());
   const waiting = document.createElement("p");
   waiting.className = "waiting";
   // Beneath the primary action, set apart from it: Settings, then Credits.
@@ -509,9 +537,15 @@ export function renderLanding(
     say(already, v.flashing.device ?? "");
     const parts: Node[] = [];
 
+    if (v.resume !== undefined) {
+      say(resumeButton, v.resume.label);
+      resumeButton.disabled = v.resume.busy === true;
+      parts.push(resumeButton);
+    }
     if (v.play !== undefined) {
       if (playButton.textContent !== v.play.label) playButton.textContent = v.play.label;
       playButton.disabled = v.play.busy === true;
+      playButton.className = v.play.second === true ? "second" : "";
       parts.push(playButton);
     }
     if (v.waiting !== undefined) {

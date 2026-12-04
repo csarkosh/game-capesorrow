@@ -17,6 +17,21 @@ const MARKS = [LINE_AT + 0.9, LINE_AT + 4.75, LINE_AT + 8.59];
 
 const angle = (a: number, b: number): number => Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
 const yawTo = (from: { x: number; z: number }, to: { x: number; z: number }): number => Math.atan2(to.x - from.x, to.z - from.z);
+/** The picture's scale through a lens, as a log: ln tan(lens / 2) (the scale itself is its inverse). */
+const scaleOf = (lens: number): number => Math.log(Math.tan(lens / 2));
+/** The lens whose scale is halfway, in the log, between two lenses'. */
+const scaleMid = (a: number, b: number): number => 2 * Math.atan(Math.sqrt(Math.tan(a / 2) * Math.tan(b / 2)));
+const smoothed = (u: number): number => {
+  const c = Math.min(1, Math.max(0, u));
+  return c * c * (3 - 2 * c);
+};
+/** The fastest change of the scale's log between two frames of a lens over `span` seconds at `fps`, per second. */
+function scalePeak(lens: (t: number) => number, span: number, fps: number): number {
+  let most = 0;
+  const n = Math.ceil(span * fps);
+  for (let i = 0; i < n; i++) most = Math.max(most, Math.abs(scaleOf(lens((i + 1) / fps)) - scaleOf(lens(i / fps))) * fps);
+  return most;
+}
 
 describe("the opening's script", () => {
   const reds: RedWindow[] = [
@@ -172,23 +187,29 @@ describe("the opening's zoom on home", () => {
   const END = LINE_AT + 12.04;
   const zoom = openingZoom(MARKS, stop, HOME, END);
 
-  it("keeps its numbers: a 0.45 rad lens at most, a 40 m frame about home, a 1.5 s widening back", () => {
-    expect(ZOOM).toEqual({ lens: 0.45, frame: 40, widen: 1.5 });
+  it("keeps its numbers: a 0.15 rad lens at most, a 40 m frame about home, a 2.8 s widening back", () => {
+    expect(ZOOM).toEqual({ lens: 0.15, frame: 40, widen: 2.8 });
     expect(GAME_FOV).toBe(1.4);
     // Begun as the turn to home ends, on "Something's", and full at her line's end, so the push in plays under her words.
     expect(zoom.at).toBeCloseTo(MARKS[2]!, 12);
     expect(zoom.full).toBe(END);
-    // Home 200 m off: framed by the narrowest lens.
-    expect(zoom.lens).toBe(0.45);
+    // Home about 200 m off: framed 40 m across, narrower than at 90 m.
+    expect(zoom.lens).toBeCloseTo(2 * Math.atan(20 / Math.hypot(HOME.x - stop.x, HOME.z - stop.z)), 12);
+    expect(zoom.lens).toBeLessThan(0.2);
+    // Past the reach a home is seen within, 260 m: the narrowest.
+    expect(openingZoom(MARKS, stop, { x: stop.x + 300, z: stop.z }, END).lens).toBe(0.15);
     // A line whose end is not after the mark still pushes in over a second.
     expect(openingZoom(MARKS, stop, HOME, MARKS[2]! - 1).full).toBeCloseTo(MARKS[2]! + 1, 12);
   });
 
   it("frames home nearer by a wider lens: 40 m across at home, never wider than the game's own", () => {
-    for (const d of [60, 80, 100]) {
+    for (const d of [60, 80, 100, 150, 200, 260]) {
       const z = openingZoom(MARKS, stop, { x: stop.x + d, z: stop.z }, END);
-      expect(z.lens, `${d} m`).toBeCloseTo(Math.max(0.45, 2 * Math.atan(20 / d)), 12);
+      expect(z.lens, `${d} m`).toBeCloseTo(Math.max(0.15, 2 * Math.atan(20 / d)), 12);
     }
+    // A home 150 to 260 m off: pushed in on to 0.27 to 0.15 rad.
+    expect(openingZoom(MARKS, stop, { x: stop.x + 150, z: stop.z }, END).lens).toBeCloseTo(0.2651, 4);
+    expect(openingZoom(MARKS, stop, { x: stop.x + 260, z: stop.z }, END).lens).toBeCloseTo(0.1535, 4);
     expect(openingZoom(MARKS, stop, { x: stop.x + 60, z: stop.z }, END).lens).toBeCloseTo(0.6435, 4);
     expect(openingZoom(MARKS, stop, { x: stop.x + 20, z: stop.z }, END).lens).toBe(GAME_FOV);
   });
@@ -197,23 +218,49 @@ describe("the opening's zoom on home", () => {
     expect(zoomLensAt(zoom, 0)).toBe(GAME_FOV);
     expect(zoomLensAt(zoom, zoom.at)).toBe(GAME_FOV);
     expect(zoomLensAt(zoom, zoom.at - TURN / 2)).toBe(GAME_FOV);
-    expect(zoomLensAt(zoom, (zoom.at + zoom.full) / 2)).toBeCloseTo((GAME_FOV + 0.45) / 2, 12);
-    expect(zoomLensAt(zoom, zoom.full)).toBe(0.45);
-    expect(zoomLensAt(zoom, zoom.full + 10)).toBe(0.45);
+    // Eased in the picture's scale (ln tan of half the lens): halfway, the scale halfway between the two.
+    expect(zoomLensAt(zoom, (zoom.at + zoom.full) / 2)).toBeCloseTo(scaleMid(GAME_FOV, zoom.lens), 12);
+    expect(zoomLensAt(zoom, zoom.full)).toBe(zoom.lens);
+    expect(zoomLensAt(zoom, zoom.full + 10)).toBe(zoom.lens);
     // Starting and stopping with no speed, never wider on the way.
     const step = 1 / 120;
     expect(GAME_FOV - zoomLensAt(zoom, zoom.at + step)).toBeLessThan(0.002);
-    expect(zoomLensAt(zoom, zoom.full - step) - 0.45).toBeLessThan(0.002);
+    expect(zoomLensAt(zoom, zoom.full - step) - zoom.lens).toBeLessThan(0.002);
     for (let t = zoom.at; t < zoom.full; t += step) expect(zoomLensAt(zoom, t + step)).toBeLessThanOrEqual(zoomLensAt(zoom, t) + 1e-12);
   });
 
-  it("widens back to the game's lens over 1.5 s of play from where it stood, softly", () => {
-    expect(widenLensAt(0.45, 0)).toBe(0.45);
-    expect(widenLensAt(0.45, 0.75)).toBeCloseTo((0.45 + GAME_FOV) / 2, 12);
-    expect(widenLensAt(0.45, 1.5)).toBe(GAME_FOV);
-    expect(widenLensAt(0.45, 9)).toBe(GAME_FOV);
+  it("widens back to the game's lens over 2.8 s of play from where it stood, softly, eased in the picture's scale", () => {
+    const w = ZOOM.widen;
+    expect(widenLensAt(0.15, 0)).toBe(0.15);
+    expect(widenLensAt(0.15, w / 2)).toBeCloseTo(scaleMid(0.15, GAME_FOV), 12);
+    expect(widenLensAt(0.15, w)).toBe(GAME_FOV);
+    expect(widenLensAt(0.15, 9)).toBe(GAME_FOV);
     // From a lens part way in (control given before the push was full).
-    expect(widenLensAt(1, 0.75)).toBeCloseTo((1 + GAME_FOV) / 2, 12);
-    expect(GAME_FOV - widenLensAt(0.45, 1.5 - 1 / 120)).toBeLessThan(0.002);
+    expect(widenLensAt(1, w / 2)).toBeCloseTo(scaleMid(1, GAME_FOV), 12);
+    expect(GAME_FOV - widenLensAt(0.15, w - 1 / 120)).toBeLessThan(0.002);
+    for (let t = 0; t < w; t += 1 / 120) expect(widenLensAt(0.15, t + 1 / 120)).toBeGreaterThanOrEqual(widenLensAt(0.15, t) - 1e-12);
   });
+
+  it("widens back no faster in the picture's scale than 1.5 s from 0.45 rad did, at 30 and 60 frames a second, from the narrowest", () => {
+    for (const fps of [30, 60]) {
+      const was = scalePeak((t) => 0.45 + (GAME_FOV - 0.45) * smoothed(t / 1.5), 1.5, fps);
+      for (const from of [ZOOM.lens, 0.179, 0.45]) expect(scalePeak((t) => widenLensAt(from, t), ZOOM.widen, fps), `${fps} fps, from ${from}`).toBeLessThanOrEqual(was);
+    }
+  });
+
+  it("pushes in no faster in the picture's scale than before from 0.45 rad; to the narrowest, at most 1.84 times as fast", () => {
+    const span = zoom.full - zoom.at;
+    expect(span).toBeCloseTo(3.45, 9);
+    for (const fps of [30, 60]) {
+      // The push as it was: from the game's lens to 0.45, eased in the lens itself, over the same span of her line.
+      const was = scalePeak((t) => GAME_FOV + (0.45 - GAME_FOV) * smoothed(t / span), span, fps);
+      const to = (lens: number) => scalePeak((t) => zoomLensAt({ ...zoom, lens }, zoom.at + t), span, fps);
+      expect(to(0.45), `${fps} fps`).toBeLessThanOrEqual(was);
+      // Its span is her line's, from "Something's" to its end, and cannot grow: a change of scale of 9.3 times (0.15 rad) against
+      // the 3.1 times it was (0.45) comes 1.84 times as fast at its fastest, eased in the scale (2.2 times, eased in the lens).
+      expect(to(ZOOM.lens), `${fps} fps`).toBeLessThanOrEqual(1.84 * was);
+      expect(to(ZOOM.lens), `${fps} fps`).toBeGreaterThan(1.8 * was);
+    }
+  });
+
 });

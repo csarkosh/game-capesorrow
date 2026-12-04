@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { asHtml, installStandInDom, type StandInElement } from "@csarkosh/engine/testing/standInDom";
 import { renderLanding } from "../../src/game/landing.js";
 import { landingModel } from "../../src/game/landingModel.js";
-import { LOADING, PLAY, REPLAY_OPENING, REPLAY_OPENING_QUEUED } from "../../src/game/words.js";
+import { LOADING, NEW_GAME, RESUME, REPLAY_OPENING, REPLAY_OPENING_QUEUED } from "../../src/game/words.js";
 
 /**
  * The title page's buttons across a repaint. The shell repaints the page while it stands (the GPU's signals coming in, about 2 s into a
@@ -14,11 +14,12 @@ function landing() {
   const doc = installStandInDom();
   const container = doc.createElement("div");
   doc.body.append(container);
-  const handlers = { onCreate: vi.fn(), onReplay: vi.fn(), onSettings: vi.fn(), onChooseTier: vi.fn(), onChooseMode: vi.fn(), onCredits: vi.fn(), onBack: vi.fn(), onCalmFlashing: vi.fn() };
+  const handlers = { onCreate: vi.fn(), onResume: vi.fn(), onReplay: vi.fn(), onSettings: vi.fn(), onChooseTier: vi.fn(), onChooseMode: vi.fn(), onCredits: vi.fn(), onBack: vi.fn(), onCalmFlashing: vi.fn() };
   const handle = renderLanding(asHtml(container), landingModel({}), handlers, "home");
   const play = (): StandInElement | undefined => container.descendants().find((el) => el.tagName === "BUTTON" && el.id === "create");
+  const button = (id: string): StandInElement | undefined => container.descendants().find((el) => el.tagName === "BUTTON" && el.id === id);
   const secondary = (name: string): StandInElement | undefined => container.descendants().find((el) => el.tagName === "BUTTON" && el.classList.contains(name));
-  return { container, handlers, handle, play, secondary };
+  return { container, handlers, handle, play, button, secondary };
 }
 
 describe("the title page's buttons across a repaint", () => {
@@ -27,7 +28,7 @@ describe("the title page's buttons across a repaint", () => {
   it("keeps Play the same element, in the page, so a press begun before the repaint is a click after it", () => {
     const { handle, handlers, play } = landing();
     const before = play();
-    expect(before?.textContent).toBe(PLAY);
+    expect(before?.textContent).toBe(NEW_GAME);
     // The GPU's signals come in: the page is repainted with what the shell holds now.
     handle.setView(landingModel({ quality: { choice: "auto", auto: null, override: null, stored: false, mode: "walk", modes: { modes: [], initial: "walk", key: "k", restarts: "" } } }));
     expect(play()).toBe(before);
@@ -43,7 +44,7 @@ describe("the title page's buttons across a repaint", () => {
     expect(play()).toBe(button);
     expect([button?.textContent, button?.disabled]).toEqual([LOADING, true]);
     handle.setView(landingModel({}));
-    expect([play()?.textContent, play()?.disabled]).toEqual([PLAY, false]);
+    expect([play()?.textContent, play()?.disabled]).toEqual([NEW_GAME, false]);
     play()?.click();
     expect(handlers.onCreate).toHaveBeenCalledTimes(1);
   });
@@ -66,6 +67,50 @@ describe("the title page's buttons across a repaint", () => {
     expect(secondary("credits")).toBe(credits);
     credits?.click();
     expect(handlers.onCredits).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Resume and New Game across a repaint", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** The home panel's controls, in order, by id or class. */
+  const controls = (container: StandInElement): string[] =>
+    container
+      .descendants()
+      .find((el) => el.className === "controls")!
+      .children.map((el) => el.id || el.className);
+
+  it("puts Resume first and New Game under it as the second slab, each the same element across a repaint", () => {
+    const { container, handle, handlers, play, button } = landing();
+    handle.setView(landingModel({ save: "resume" }));
+    expect(controls(container).slice(0, 2)).toEqual(["resume", "create"]);
+    const resume = button("resume");
+    expect([resume?.textContent, play()?.textContent, play()?.className]).toEqual([RESUME, NEW_GAME, "second"]);
+    handle.setView(landingModel({ save: "resume" }));
+    expect(button("resume")).toBe(resume);
+    resume?.click();
+    expect(handlers.onResume).toHaveBeenCalledTimes(1);
+    expect(handlers.onCreate).not.toHaveBeenCalled();
+  });
+
+  it("offers New Game alone over a game from another build, with nothing under it, and a press starts it at once", () => {
+    const { container, handle, handlers, play, button } = landing();
+    handle.setView(landingModel({ save: "stale" }));
+    expect(button("resume")).toBeUndefined();
+    expect(play()?.className).toBe("");
+    expect(controls(container)).toEqual(["create", "secondary settings", "secondary credits"]);
+    play()?.click();
+    expect(handlers.onCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it("says Loading on Resume while its world builds, and takes no second press", () => {
+    const { handle, play, button } = landing();
+    handle.setView(landingModel({ save: "resume" }));
+    const resume = button("resume");
+    handle.setView(landingModel({ save: "resume", resuming: true }));
+    expect(button("resume")).toBe(resume);
+    expect([resume?.textContent, resume?.disabled]).toEqual([LOADING, true]);
+    expect(play()).toBeUndefined();
   });
 });
 

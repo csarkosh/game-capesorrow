@@ -9,7 +9,7 @@
  * Pushing an hour to the renderer recomputes the sky (`setView`), which is dear, so `stepClock` says to push only when the hour has
  * moved more than `PUSH_GATE` of an hour from the one last applied, measured round the circle (23.99 to 0.0 is a move of 0.01).
  */
-import { hoursAt } from "../sim/needs/needs.js";
+import { HOUR_TICKS, hoursAt } from "../sim/needs/needs.js";
 
 /** Real seconds to a game hour. */
 export const HOUR_S = 120;
@@ -53,4 +53,19 @@ export function stepClock(clock: DayClock, baseHour: number, tick: number, appli
   else if (tick < c.baseTick) c = { baseHour, baseTick: 0, baseShift: shift };
   const hour = clockHour(c, tick, shift);
   return { clock: c, push: hourGap(hour, applied) > PUSH_GATE ? hour : null };
+}
+
+/**
+ * An hour asked of the clock from outside the console (a resumed game's, `save/saveSide.ts`): taken by the next frame's step, which
+ * moves the clock so that it reads that hour from the frame's tick on. The console's own hour is left as it is.
+ */
+export const CLOCK_ASK: { hour: number | null } = { hour: null };
+
+/**
+ * A clock on the console's `baseHour` that reads `hour` at `tick`: its base tick set back by the hours between them, so that the base
+ * tick is never after `tick` (a base tick ahead of the world's reads as a new world in `stepClock`).
+ */
+export function clockAt(baseHour: number, hour: number, tick: number, shift: number): DayClock {
+  const ahead = wrapHour(hour - baseHour);
+  return { baseHour, baseTick: tick - Math.round(ahead * HOUR_TICKS), baseShift: shift };
 }
