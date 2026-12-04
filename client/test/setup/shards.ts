@@ -34,6 +34,8 @@ export const FILE_SECONDS: Readonly<Record<string, number>> = {
   "test/town/estuaryLayout.test.ts": 108,
   "test/townWorld/jetties.test.ts": 102,
   "test/roadside/stops.test.ts": 97,
+  "test/roadside/pullOffGround.test.ts": 170,
+  "test/roadside/padCar.test.ts": 45,
   "test/town/estuaryDry.test.ts": 96,
   "test/townGround/estuaryGround.test.ts": 91,
   "test/town/roads.test.ts": 91,

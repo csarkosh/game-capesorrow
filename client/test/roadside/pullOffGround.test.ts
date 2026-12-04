@@ -10,7 +10,7 @@
  * - the partials are exact (finite differences).
  */
 import "../../src/terrain.js";
-import { coastGround, roadCenterX, roadFrameAt, roadGradeAt } from "@csarkosh/engine/sim/olympic";
+import { COVE_Z, coastGround, roadCenterX, roadFrameAt, roadGradeAt } from "@csarkosh/engine/sim/olympic";
 import { elevationSampleAt, terrainVariant } from "@csarkosh/engine/sim/terrain";
 import { describe, expect, it } from "vitest";
 import { installStops } from "../../src/sim/roadside/prepare.js";
@@ -72,6 +72,19 @@ describe("a pull-off's ground", () => {
     expect(pads).toBeGreaterThan(300);
     expect(worst).toBeLessThan(0.05);
   }, 600_000);
+
+  it("keeps its reach (the pad and the widest bank) off the cove's 850 m, where the town's ground digests read, and out of the town's reach", () => {
+    for (const seed of SEEDS) {
+      const w = walked(seed);
+      const t = held(seed);
+      for (let i = 0; i < t.n; i++) {
+        if (t.kind[i] !== PULLOFF) continue;
+        const reach = (t.length[i] as number) / 2 + PAD_BANK_MOST;
+        expect(Math.abs((t.z[i] as number) - COVE_Z) - reach, `stop ${i} of world ${seed} near the cove`).toBeGreaterThanOrEqual(850);
+        expect((t.z[i] as number) + reach <= w.reachZ[0] || (t.z[i] as number) - reach >= w.reachZ[1], `stop ${i} of world ${seed} in the town's reach`).toBe(true);
+      }
+    }
+  });
 
   it("reads the grade line from its nodes as the engine gives it: height and slope within a millionth, 60 m either side of every pull-off", () => {
     const out = new Float64Array(2);
