@@ -566,7 +566,7 @@
   "The opening is not playing.": "Die Eröffnung läuft gerade nicht.",
   "coldskip belongs on the title page's address (?cmd=debug;coldskip), where it skips the opening at Play.": "coldskip gehört in die Adresse der Titelseite (?cmd=debug;coldskip), wo es die Eröffnung beim Start überspringt.",
   "W A S D to drive, Space for the handbrake, Shift for Sport": "W A S D zum Fahren, Space für die Handbremse, Shift für Sport",
-  "The stick drives. The handbrake is at the right.": "Der Stick steuert. Die Handbremse ist rechts."
+  "The stick drives. Double-tap the screen for the handbrake.": "Der Stick steuert. Doppeltippen auf den Bildschirm für die Handbremse."
  },
  "signPatterns": [
   [

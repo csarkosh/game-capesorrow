@@ -566,7 +566,7 @@
   "The opening is not playing.": "오프닝이 재생 중이 아닙니다.",
   "coldskip belongs on the title page's address (?cmd=debug;coldskip), where it skips the opening at Play.": "coldskip은 타이틀 페이지의 주소(?cmd=debug;coldskip)에 붙이며, 플레이할 때 오프닝을 건너뜁니다.",
   "W A S D to drive, Space for the handbrake, Shift for Sport": "W A S D로 운전, Space로 핸드브레이크, Shift로 스포츠",
-  "The stick drives. The handbrake is at the right.": "스틱으로 운전합니다. 핸드브레이크는 오른쪽에 있습니다."
+  "The stick drives. Double-tap the screen for the handbrake.": "스틱으로 운전합니다. 핸드브레이크는 화면을 두 번 탭하세요."
  },
  "signPatterns": [
   [

@@ -53,7 +53,7 @@ html.cape-driving .walk-hud.driving .prompt { top: auto; bottom: max(40%, calc(v
    taproom card, the cafe's kraft paper, the restaurant's cream card). A row is marked by the arrow keys (or the pointer), and the keys are printed at its foot. The line at the
    seat and the captions go below it while it stands. On a narrow screen it is one page. */
 .walk-hud.carding .prompt { top: auto; bottom: calc(4% + env(safe-area-inset-bottom, 0px)); }
-.walk-hud.carding .heard { top: auto; bottom: calc(11% + env(safe-area-inset-bottom, 0px)); }
+.walk-hud.carding .heards { top: auto; bottom: calc(11% + env(safe-area-inset-bottom, 0px)); }
 .walk-hud.carding .flash { top: auto; bottom: calc(17% + env(safe-area-inset-bottom, 0px)); }
 .walk-hud .menu { position: absolute; left: 50%; top: calc(5vh + env(safe-area-inset-top, 0px)); width: min(calc(100vw - 24px), 860px); perspective: 1500px; perspective-origin: 50% 120%;
   transform: translate(-50%, 45vh); opacity: 0; visibility: hidden; pointer-events: none; transition: transform 420ms cubic-bezier(0.2, 0.8, 0.25, 1), opacity 260ms ease-out, visibility 0s linear 420ms; --mark: rgba(255, 210, 77, 0.2); --ink-soft: 0.72; }

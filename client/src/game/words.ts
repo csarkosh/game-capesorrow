@@ -165,7 +165,7 @@ export const HORN_LABEL = "Horn";
 
 /** The hint as the drive in's wheel becomes the player's: the keys, or a touch driver's controls. */
 export const DRIVE_HINT = "W A S D to drive, Space for the handbrake, Shift for Sport";
-export const DRIVE_HINT_TOUCH = "The stick drives. The handbrake is at the right.";
+export const DRIVE_HINT_TOUCH = "The stick drives. Double-tap the screen for the handbrake.";
 
 /**
  * What the voice says over the drive in, one entry per sentence, as written: the punctuation and the capitals are the author's and are

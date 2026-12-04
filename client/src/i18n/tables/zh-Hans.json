@@ -566,7 +566,7 @@
   "The opening is not playing.": "开场当前没有在播放。",
   "coldskip belongs on the title page's address (?cmd=debug;coldskip), where it skips the opening at Play.": "coldskip 应加在标题页的地址上（?cmd=debug;coldskip），开始游戏时会跳过开场。",
   "W A S D to drive, Space for the handbrake, Shift for Sport": "W A S D 驾驶，Space 拉手刹，Shift 切换运动模式",
-  "The stick drives. The handbrake is at the right.": "用摇杆驾驶。手刹在右侧。"
+  "The stick drives. Double-tap the screen for the handbrake.": "用摇杆驾驶。双击屏幕拉手刹。"
  },
  "signPatterns": [
   [

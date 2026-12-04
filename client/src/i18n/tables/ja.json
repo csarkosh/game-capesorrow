@@ -566,7 +566,7 @@
   "The opening is not playing.": "オープニングは再生中ではありません。",
   "coldskip belongs on the title page's address (?cmd=debug;coldskip), where it skips the opening at Play.": "coldskipはタイトルページのアドレス(?cmd=debug;coldskip)に付けるもので、プレイ時にオープニングをスキップします。",
   "W A S D to drive, Space for the handbrake, Shift for Sport": "W A S D で運転、Space でハンドブレーキ、Shift でスポーツ",
-  "The stick drives. The handbrake is at the right.": "スティックで運転します。ハンドブレーキは右側です。"
+  "The stick drives. Double-tap the screen for the handbrake.": "スティックで運転します。ハンドブレーキは画面をダブルタップします。"
  },
  "signPatterns": [
   [

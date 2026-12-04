@@ -241,7 +241,7 @@ describe("Drive and Sport", () => {
 });
 
 describe("from the cut to the hand-over", () => {
-  it("rolls on the first tick, writes the self-drive's commands and nothing of the player's, the handbrake (Space or the stick's double tap), Sport and the horn with them", async () => {
+  it("rolls on the first tick, writes the self-drive's commands and nothing of the player's, the handbrake (Space or a double tap on the screen), Sport and the horn with them", async () => {
     const s = await begun(0, { touch: true });
     HORN_HELD.button = true;
     Object.assign(s.sample, { moveZ: -1, moveX: 1, buttons: 0xff });

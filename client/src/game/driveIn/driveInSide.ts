@@ -420,7 +420,7 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
       const out = inner.command(sample, p, on);
       const phase = drive.phase();
       if (phase === "over") return out;
-      // The last word on a command: nothing the detective's side adds (the touch handbrake, Sport, the horn) is after it.
+      // The last word on a command: nothing the detective's side adds (the handbrake, Sport, the horn) is after it.
       const shaped = drive.shape(out, carOf(p, on), TICK_DT);
       if (phase === "riding" && running) ridden += TICK_DT;
       if (phase !== "carried") return shaped;

@@ -1,5 +1,5 @@
 /**
- * The cold open's sound bus: the game's own sounds (`../sound.ts`: the car's voice, a room's murmur and the motif, as play has them) with
+ * The cold open's sound bus: the game's own sounds (`../sound.ts`: the car, a room's murmur, the motif, the drive-in's guitar, the growl and swallow, and the shower, as play has them) with
  * the scene's own beside them (`coldSound.ts`), made only by the cold open's game (`coldGame.ts`). Play's game never loads it: its bus is
  * the game's own alone.
  */

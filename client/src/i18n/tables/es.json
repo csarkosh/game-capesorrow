@@ -566,7 +566,7 @@
   "The opening is not playing.": "La apertura no se está reproduciendo.",
   "coldskip belongs on the title page's address (?cmd=debug;coldskip), where it skips the opening at Play.": "coldskip va en la dirección de la página del título (?cmd=debug;coldskip), donde omite la apertura al pulsar Jugar.",
   "W A S D to drive, Space for the handbrake, Shift for Sport": "W A S D para conducir, Space para el freno de mano, Shift para Sport",
-  "The stick drives. The handbrake is at the right.": "La palanca conduce. El freno de mano está a la derecha."
+  "The stick drives. Double-tap the screen for the handbrake.": "La palanca conduce. Toca dos veces la pantalla para el freno de mano."
  },
  "signPatterns": [
   [

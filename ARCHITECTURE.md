@@ -1072,7 +1072,7 @@ stick's base, the gauge's plate and the map's rim are the same smoked glass (`DO
 about its own centre while its player drives, so the finger finds it where it was. The gauge is drawn in the stick's own colours (its
 near-black, thin white edges and pale grey-green glow) in place of the warm white and the amber. The touch layer's lamp button shows the car's
 headlights while its player drives, and the horn's icon is a steering wheel (a speaker would read as the page's mute).
-A touch driver has no handbrake button: the stick's double tap is the touch screen's handbrake.
+A touch driver has no handbrake button: a double tap on the screen outside the stick is the touch screen's handbrake (the jump bit, as Space's); the stick's own double tap and hold is the sprint, which a seated driver's command replaces with the mode's.
 
 ### Drive and Sport
 

@@ -566,7 +566,7 @@
   "The opening is not playing.": "Вступление сейчас не идёт.",
   "coldskip belongs on the title page's address (?cmd=debug;coldskip), where it skips the opening at Play.": "coldskip указывается в адресе титульной страницы (?cmd=debug;coldskip), где он пропускает вступление при запуске.",
   "W A S D to drive, Space for the handbrake, Shift for Sport": "W A S D для езды, Space для ручного тормоза, Shift для Sport",
-  "The stick drives. The handbrake is at the right.": "Рулит стик. Ручной тормоз справа."
+  "The stick drives. Double-tap the screen for the handbrake.": "Рулит стик. Ручной тормоз: дважды коснитесь экрана."
  },
  "signPatterns": [
   [
