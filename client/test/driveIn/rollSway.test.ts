@@ -106,12 +106,12 @@ describe("what sways the body as it did", () => {
       low = Math.min(low, sway().pitch);
     });
     expect(low).toBeLessThan(-0.06);
-    expect(digest(rows)).toBe("79e547456a46e33c");
+    expect(digest(rows)).toBe("e4dd7c6bb554a331");
   }, timeLimit(120_000));
 
   it("the hardest pull from rest, and reverse", () => {
     const world = createDriveWorld(createForest(SEED), true, SECONDS);
-    for (const [throttle, boost, pin] of [[1, true, "3916e572808db99c"], [1, false, "ccba64948ed21381"], [-1, false, "b5baee9240860995"]] as const) {
+    for (const [throttle, boost, pin] of [[1, true, "7ebc2fbe69ab3c3d"], [1, false, "571c281091cabc86"], [-1, false, "815219ba02dc7869"]] as const) {
       const car = runCar(SEED, SECONDS) as Car;
       const rows: number[] = [];
       draw(SEED, 3, 60, 0.4, car, () => {

@@ -22,7 +22,7 @@ import { roadCentreX } from "../../src/sim/town/roadCentre.js";
 import { knockablesFor } from "../../src/sim/town/knockables.js";
 import { siteFor } from "../../src/sim/town/siteFor.js";
 import { STRIDE, townSolids } from "../../src/sim/town/solid.js";
-import { HEAVY_SEEDS } from "../inside/seeds.js";
+import { ALL_SEEDS, HEAVY_SEEDS } from "../inside/seeds.js";
 
 const SECONDS = 37;
 /** How near the lane's centre nothing may stand, metres. */
@@ -52,7 +52,7 @@ function rectDistance(r: Float64Array, o: number, x: number, z: number): number 
 }
 
 /**
- * What stands within `CLEAR` m of the lane from the run's start to the town's southernmost block, named: the buildings a walker is held out
+ * What stands within `CLEAR` m of the lane from the run's start to the town's edge on it (`townEdge`), named: the buildings a walker is held out
  * of (`townConstrain`'s), the props' boxes a car is held out of (`carPropSolids`), what a car knocks down (`knockablesFor`), the railroad's
  * crossings (`crossingsFor`) and its trestles (`railSpans.ts`). The lane is sampled every metre of z.
  */
@@ -90,9 +90,16 @@ function clearOf(seed: number, run: DriveRun): string[] {
     }
   }
   const { anchor } = siteFor(seed);
+  // A crossing at the town's edge (`townEdge`: the estuary town's spur may cross the highway south of its blocks) is the town's: the lane a metre (the edge's own step) short of it is asked.
   for (const c of crossingsFor(planFor(seed), seed, anchor)) {
-    if (!near(c.z, c.width + CLEAR)) continue;
-    if (Math.abs(c.x - laneX(seed, c.z)) - c.width / 2 <= CLEAR) out.push(`crossing ${c.id} at z ${c.z.toFixed(0)}`);
+    const reach = c.width / 2 + CLEAR;
+    if (!near(c.z, reach)) continue;
+    for (let z = Math.max(z0, c.z - reach); z <= Math.min(z1 - 1, c.z + reach); z += 1) {
+      if (Math.hypot(laneX(seed, z) - c.x, z - c.z) <= reach) {
+        out.push(`crossing ${c.id} at z ${c.z.toFixed(0)}`);
+        break;
+      }
+    }
   }
   for (const s of railSpansIn(seed, z0, z1)) {
     if (s.kind !== "trestle") continue;
@@ -150,14 +157,14 @@ function digest(run: DriveRun): string {
 
 /** Each seed's run, pinned: its digest. */
 const PINNED: Readonly<Record<number, string>> = {
-  20261121: "9afc186d1b2e444f",
-  1: "b55972fee1a3e618",
-  6: "a6aba39c274360d4",
-  1175766972: "a79373ff5b9bd674",
-  20: "209503fafcee6566",
-  7: "535f968dee4531f8",
-  8: "0f2bc05aaa1bd212",
-  11: "9ac0623072e3db90",
+  20261121: "d2ebab065bc91604",
+  1: "654c7f92d3f16a7c",
+  6: "b1ee2154badb73b3",
+  1175766972: "518e4b7301fa8ed3",
+  20: "7b42eb810b354b57",
+  7: "6df078fd4c35ae70",
+  8: "5403457a37878511",
+  11: "30ae9a0a717090ce",
 };
 
 describe("a run with something standing on the lane", () => {
@@ -274,14 +281,25 @@ describe("whether a place is clear", () => {
     }, timeLimit(120_000));
   }
 
-  it("is not clear on a trestle of the town's spur: no trestle's deck is paving", () => {
+  it("is not clear on a trestle, the town's spur's or the main line's: no trestle's deck is paving", () => {
+    // The estuary towns' spurs cross no water on a trestle (none of the 28 worlds has one), so the main line's trestles about the runs are asked too.
     let points = 0;
-    for (const seed of HEAVY_SEEDS) {
+    for (const seed of ALL_SEEDS) {
       const track = spurOf(seed);
       if (track === null) continue;
       for (const t of track.trestles) for (const p of track.points.slice(t.from, t.to + 1)) {
         points++;
         expect(clearAt(seed, p.x, p.z), `seed ${seed} at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`).toBe(false);
+      }
+    }
+    for (const seed of HEAVY_SEEDS) {
+      const run = runOf(driveRun(seed, SECONDS));
+      for (const span of railSpansIn(seed, run.z - 2000, run.townZ + 2000)) {
+        if (span.kind !== "trestle") continue;
+        for (let z = span.a; z <= span.b; z += 5) {
+          points++;
+          expect(clearAt(seed, railCenterX(seed, z), z), `seed ${seed} at z ${z.toFixed(1)}`).toBe(false);
+        }
       }
     }
     expect(points).toBeGreaterThan(0);
@@ -292,7 +310,8 @@ describe("the run up the highway", () => {
   for (const seed of HEAVY_SEEDS) {
     it(`seed ${seed}: heads north on clear paving and hands over ${DRIVE_LEAD_M} m before the town`, () => {
       const run = runOf(driveRun(seed, SECONDS));
-      expect(run.hz).toBeGreaterThan(0.95);
+      // North, as the highway runs 1.5 to 2 km south of the estuary towns: it bends up to 26 degrees off north there on seeds 7 and 8.
+      expect(run.hz).toBeGreaterThan(0.89);
       expect(headingAgainstLane(seed, run)).toBeGreaterThan(0.9999);
       expect(run.speed).toBeGreaterThan(0);
       expect(run.speed).toBeLessThanOrEqual(DRIVE_SPEED);
@@ -308,19 +327,31 @@ describe("the run up the highway", () => {
     }, timeLimit(120_000));
   }
 
-  it("takes the town's southern edge as the least z of the plan's blocks in the world, and the start in the lane", () => {
+  it("has the town's southern edge at the least z of the plan's blocks in the world, or at the lane's first touch of a railroad crossing up to the lead south of them, and the start in the lane", () => {
+    let crossed = 0;
     for (const seed of HEAVY_SEEDS) {
       const run = runOf(driveRun(seed, SECONDS));
       const { anchor } = siteFor(seed);
       let least = Infinity;
       for (const b of planFor(seed).blocks) for (const p of b.polygon) least = Math.min(least, anchor.z + p.z);
-      expect(run.townZ).toBe(least);
+      // Walked south from the blocks a metre at a time: the town's edge is the southernmost lane point a crossing touches before a clear lead.
+      let edge = least;
+      for (let z = least; z >= least - DRIVE_LEAD_M; z -= 1) {
+        const x = laneX(seed, z);
+        if (crossingsFor(planFor(seed), seed, anchor).some((c) => Math.sqrt((c.x - x) ** 2 + (c.z - z) ** 2) <= CLEAR + c.width / 2)) edge = z;
+      }
+      if (edge < least) crossed++;
+      expect(run.townZ, `seed ${seed}`).toBeLessThanOrEqual(least);
+      expect(run.townZ, `seed ${seed}`).toBeGreaterThan(edge - 1);
+      expect(run.townZ, `seed ${seed}`).toBeLessThanOrEqual(edge);
       expect(run.x).toBeCloseTo(laneX(seed, run.z), 6);
       const car = runCar(seed, SECONDS)!;
       expect([car.id, car.x, car.z, car.hx, car.hz]).toEqual([1, run.x, run.z, run.hx, run.hz]);
       const start = driveStart(seed, SECONDS);
       expect(start).toEqual({ x: run.x, z: run.z, yaw: 0 });
     }
+    // The estuary town's spur crosses the highway just south of its blocks on some of these worlds.
+    expect(crossed).toBeGreaterThan(0);
   }, timeLimit(120_000));
 
   it("drives the full 37 s at 22 m/s on every seed the tests name: no run had to be shortened", () => {

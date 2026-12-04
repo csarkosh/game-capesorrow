@@ -169,7 +169,7 @@ describe("the hold and the roll on every named seed", () => {
       tick(1, { moveZ: 1 });
       expect(Math.abs(car.speed - at.speed), `seed ${seed}`).toBeLessThan(0.05);
     }
-    expect(steepest).toBeCloseTo(0.0237, 3);
+    expect(steepest).toBeCloseTo(0.0306, 3);
   }, timeLimit(240_000));
 
   it("rolls straight ahead though a turn was held all through the hold", () => {

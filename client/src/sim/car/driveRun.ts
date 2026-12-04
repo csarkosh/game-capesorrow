@@ -2,7 +2,8 @@
  * The run up the highway: the stretch of the coast highway's northbound lane that the opening's car drives itself along toward the
  * town, a pure function of the world's seed and the scene's length.
  *
- * The hand-over is `DRIVE_LEAD_M` south of the town's southernmost block, and the start is as far south of that, along the lane, as
+ * The hand-over is `DRIVE_LEAD_M` south of the town's edge on the lane (its southernmost block, or, where the town's railroad crosses the
+ * highway within `DRIVE_LEAD_M` south of that, the first metre of the lane the crossing touches: `townEdge`), and the start is as far south of that, along the lane, as
  * the car goes in the scene at `DRIVE_SPEED`. Nothing may stand within `CLEAR` m of the lane's centre from the start to
  * `DRIVE_CLEAR_PAST_M` past the hand-over. Where something stands south of the hand-over, the start is moved north to the nearest z past it
  * and the speed drops, so that the scene keeps its length. A world where that would be slower than `DRIVE_LEAST_SPEED`, or where the road
@@ -49,7 +50,7 @@ export type DriveRun = {
   /** The metres along the lane from the start to the hand-over. */
   readonly length: number;
   readonly handoverZ: number;
-  /** The z of the town's southernmost block. */
+  /** The z of the town's edge on the lane: its southernmost block's, or a railroad crossing's just south of it (`townEdge`). */
   readonly townZ: number;
 };
 
@@ -60,6 +61,30 @@ function laneX(seed: number, z: number): number {
 
 const POS = { x: 0, y: 0, z: 0 };
 const VEL = { x: 0, y: 0, z: 0 };
+
+/** Whether a railroad crossing stands within `CLEAR` m of the place (x, z), its width's half added. */
+function crossingAt(seed: number, x: number, z: number): boolean {
+  for (const c of crossingsFor(planFor(seed), seed, siteFor(seed).anchor)) {
+    const dx = c.x - x;
+    const dz = c.z - z;
+    if (dx * dx + dz * dz <= (CLEAR + c.width / 2) * (CLEAR + c.width / 2)) return true;
+  }
+  return false;
+}
+
+/**
+ * The z where the town begins on the lane: its southernmost block's, unless the town's railroad crosses the highway within `DRIVE_LEAD_M`
+ * south of it (the estuary town's spur may), where it is the southernmost metre of the lane that a crossing touches, walked south from the
+ * blocks a metre at a time. The hand-over is a lead short of the first of the town the car meets, so the lane past it stays clear.
+ */
+export function townEdge(seed: number): number {
+  const { anchor } = siteFor(seed);
+  let least = Infinity;
+  for (const b of planFor(seed).blocks) for (const p of b.polygon) least = min(least, anchor.z + p.z);
+  let edge = least;
+  for (let z = least; z >= least - DRIVE_LEAD_M; z -= STEP) if (crossingAt(seed, laneX(seed, z), z)) edge = z;
+  return edge;
+}
 
 /** Whether the place (x, z) is paved, with no building, prop, knockable or railroad crossing within `CLEAR` m of it. The main line's trestles are not asked: the line runs 16 m seaward of the highway's centre, so never near the lane. */
 export function clearAt(seed: number, x: number, z: number): boolean {
@@ -76,12 +101,7 @@ export function clearAt(seed: number, x: number, z: number): boolean {
     const dz = k.z - z;
     if (dx * dx + dz * dz <= (CLEAR + k.r) * (CLEAR + k.r)) return false;
   }
-  for (const c of crossingsFor(planFor(seed), seed, siteFor(seed).anchor)) {
-    const dx = c.x - x;
-    const dz = c.z - z;
-    if (dx * dx + dz * dz <= (CLEAR + c.width / 2) * (CLEAR + c.width / 2)) return false;
-  }
-  return true;
+  return !crossingAt(seed, x, z);
 }
 
 const RUNS = new Map<string, DriveRun | null>();
@@ -99,9 +119,7 @@ export function driveRun(seed: number, seconds: number): DriveRun | null {
 
 /** The search behind `driveRun`, not kept: `clear` says whether the lane at (x, z) is free (the world's own answer unless a test gives another). */
 export function findRun(seed: number, seconds: number, clear: (seed: number, x: number, z: number) => boolean = clearAt): DriveRun | null {
-  const { anchor } = siteFor(seed);
-  let townZ = Infinity;
-  for (const b of planFor(seed).blocks) for (const p of b.polygon) townZ = min(townZ, anchor.z + p.z);
+  const townZ = townEdge(seed);
   const handoverZ = townZ - DRIVE_LEAD_M;
   for (let d = 0; d <= DRIVE_CLEAR_PAST_M; d += STEP) if (!clear(seed, laneX(seed, handoverZ + d), handoverZ + d)) return null;
   // South along the lane from the hand-over, until the scene's length is walked or something stands in the way.

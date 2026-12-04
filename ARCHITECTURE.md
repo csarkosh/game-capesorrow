@@ -2041,7 +2041,8 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
 - **The run** (`driveRun(seed, seconds)` in `sim/car/driveRun.ts`; a pure function of the world's seed and the scene's length,
   made once and kept; simulation code, `+ - * /`, `min` and `sqrt` only). It is the stretch of the highway's northbound
   lane, `RURAL_HALF / 2` east of the highway's centre line, that ends at the hand-over. The hand-over is `DRIVE_LEAD_M` (300 m)
-  south of the town's southernmost block, and the start is as far south of it along the lane as the car goes in the scene at
+  south of the town's edge on the lane (`townEdge`): its southernmost block, or, where the town's railroad crosses the highway within
+  `DRIVE_LEAD_M` south of that (the estuary town's spur may), the first metre of the lane the crossing touches. The start is as far south of it along the lane as the car goes in the scene at
   `DRIVE_SPEED` (22 m/s) for the scene's seconds, so with the scene's `HANDOVER_S` (36.73 s) the car goes about 808 m. The
   lane has to be clear (`clearAt`: paved, and nothing within `CLEAR`, 4 m, of its centre that is solid, knockable, or a
   railroad crossing), checked every `STEP` (1 m), from the start to `DRIVE_CLEAR_PAST_M` (270 m) past the hand-over. That is

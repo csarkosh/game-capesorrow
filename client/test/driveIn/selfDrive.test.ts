@@ -142,7 +142,7 @@ describe("the ride up the lane on every named seed", () => {
     }, timeLimit(120_000));
   }
 
-  it("meets no step in the ground: the only one by the lane is seed 7's, 3 m short of the town, past all the car drives by itself", () => {
+  it("meets no step in the ground by the lane, from its start to the town's edge", () => {
     for (const seed of HEAVY_SEEDS) {
       const at = driveRun(seed, SECONDS) as DriveRun;
       const ground = walkGround(seed);
@@ -152,7 +152,7 @@ describe("the ride up the lane on every named seed", () => {
         return most;
       };
       expect(step(at.z - 4, at.handoverZ + DRIVE_CLEAR_PAST_M), `seed ${seed}`).toBeLessThan(0.05);
-      if (seed === 7) expect(step(at.townZ - 4, at.townZ - 2)).toBeGreaterThan(0.18);
+      expect(step(at.handoverZ + DRIVE_CLEAR_PAST_M, at.townZ), `seed ${seed}`).toBeLessThan(0.05);
     }
   }, timeLimit(120_000));
 
