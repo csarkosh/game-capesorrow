@@ -13,7 +13,8 @@
  *   scene's bus), and her reaction from the moment its line ends, or from `OVER_FROM` (5) on, `OVER_AT` (1 s) after the beat, over its
  *   line; each at the level it is given (`voiceLevel`, `herLevel`, `overLevels`: so that what sounds together never sums over the scene's
  *   ceiling, the creature's line brought down as she comes in over it) and under its own caption. The creature's line is played to its
- *   last sound and a short ring after it (`VOICE_RING`), faded to nothing there as it is loaded. A pause or a cut cuts both voices. With
+ *   last sound and a short ring after it (`VOICE_RING`), faded to nothing there as it is loaded; the last's to its spoken words' end, its
+ *   room's ring faded over her scream's lead, so it is gone as her first sound comes. A pause or a cut cuts both voices. With
  *   no file of the creature's in the build, hers comes at once.
  * - **`cut`**: a visit comes: whatever is under way is cut at once (`cutLine`), never spoken again, and its caption goes with it.
  * - **The files** are fetched and decoded as the side is made (`loadHerLines`, on an offline context: the session's own bus may still be
@@ -107,17 +108,26 @@ export function herParts(table: readonly (Line | null)[] = herTable(), marks: re
   });
 }
 
+/** A creature's line as played, with how long of it is faded to nothing at its end (s). */
+export type CreatureLine = Line & { readonly ring: number };
+
 /**
  * Each of the creature's lines as the cue player plays one: from 0 on its own clock, played to its last sound and `VOICE_RING` after it
- * (no tail left), its caption its words.
+ * (no tail left), its caption its words. From `WORDS_FROM` (the last), to its spoken words' end and its room's ring over her scream's lead
+ * (`her`: her reaction's own lead), faded to nothing as her first sound comes.
  */
-export function creatureTable(manifest: readonly (ManifestEntry & { readonly voiced?: number })[] = CREATURE_MANIFEST): readonly (Line | null)[] {
+export function creatureTable(
+  manifest: readonly (ManifestEntry & { readonly voiced?: number })[] = CREATURE_MANIFEST,
+  her: readonly (Line | null)[] = herTable(),
+): readonly (CreatureLine | null)[] {
   return CREATURE_LINES.map((l, i) => {
     const m = manifest[i];
     if (m === undefined || !(m.seconds > 0)) return null;
-    // From `WORDS_FROM` (the last), to its spoken words' end and the ring: her scream comes there, and its room's ring no more.
-    const end = i + 1 >= WORDS_FROM && typeof m.voiced === "number" && m.voiced > 0 ? m.voiced : m.seconds - m.tail;
-    return { file: l.file, words: l.caption, at: 0, seconds: Math.min(m.seconds, end + VOICE_RING), lead: m.lead, tail: 0 };
+    const words = i + 1 >= WORDS_FROM && typeof m.voiced === "number" && m.voiced > 0;
+    const end = words ? (m.voiced as number) : m.seconds - m.tail;
+    const lead = her[i + 1]?.lead ?? 0;
+    const ring = words && lead > 0 ? lead : VOICE_RING;
+    return { file: l.file, words: l.caption, at: 0, seconds: Math.min(m.seconds, end + ring), lead: m.lead, tail: 0, ring };
   });
 }
 
@@ -397,7 +407,11 @@ export function createHerVoice(
  * and the opening's cut at its parts (`herParts`) on that context. Handed over as soon as hers are in; the creature's are fetched beside
  * them and put in their places in the same files as they come (a null until then).
  */
-export function loadHerLines(signal: AbortSignal, table: readonly (Line | null)[] = herTable(), creature: readonly (Line | null)[] = creatureTable()): Promise<HerFiles> {
+export function loadHerLines(
+  signal: AbortSignal,
+  table: readonly (Line | null)[] = herTable(),
+  creature: readonly ((Line & { readonly ring?: number }) | null)[] = creatureTable(undefined, table),
+): Promise<HerFiles> {
   const lines = table.filter((l): l is Line => l !== null);
   let ctx: OfflineAudioContext | null = null;
   const context = (): OfflineAudioContext => (ctx ??= new OfflineAudioContext(1, 1, 48_000));
@@ -421,7 +435,7 @@ export function loadHerLines(signal: AbortSignal, table: readonly (Line | null)[
       const cut = context().createBuffer(whole.numberOfChannels, Math.max(1, keep), whole.sampleRate);
       for (let c = 0; c < whole.numberOfChannels; c++) {
         const data = whole.getChannelData(c).slice(0, Math.max(1, keep));
-        fadeTail(data, keep, VOICE_RING * whole.sampleRate);
+        fadeTail(data, keep, (l.ring ?? VOICE_RING) * whole.sampleRate);
         cut.copyToChannel(data, c);
       }
       return cut;

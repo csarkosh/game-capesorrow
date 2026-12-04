@@ -771,7 +771,15 @@ describe("a picture drawn only fresh", () => {
     sections: [{ name: "near", anchor: "visit", loop: true, gate: "seen", cues: [{ at: 0, states: Array.from({ length: 30 }, () => ({ split: 0.01, tear: true, snow: 0.1, edge: 0.3 })) }] }],
     calm: [],
   });
-  function freshScene() {
+  /** The same, with a build under no gate on `lull` after it: each frame its own, torn (no split). */
+  const WITH_BUILD = makeScore({
+    sections: [
+      { name: "near", anchor: "visit", loop: true, gate: "seen", cues: [{ at: 0, states: Array.from({ length: 30 }, () => ({ split: 0.01, tear: true, snow: 0.1, edge: 0.3 })) }] },
+      { name: "build", anchor: "lull", cues: [{ at: 0, states: Array.from({ length: 30 }, () => ({ tint: "#ff0000", tear: true })) }] },
+    ],
+    calm: [],
+  });
+  function freshScene(o: { build?: boolean } = {}) {
     const time = handTime();
     const { doc, body, made } = fakeDoc();
     const { win } = fakeWin();
@@ -785,7 +793,7 @@ describe("a picture drawn only fresh", () => {
     const shot = new FakeEl("video");
     const feed = { n: 0, asked: 0, width: 1280, height: 720, image: () => shot, delivered: () => feed.n, frame: () => void feed.asked++, dispose: () => undefined };
     const frames = { count: 0, decoded: 0, width: 0, height: 0, failed: false, step: () => undefined, image: () => null, dispose: () => undefined };
-    const scare = createScare({ url: "u", doc: doc as never, win: win as never, score: () => SPLIT, calm: () => false, game: game as never, now: time.now, later: time.later, frames: frames as never, makeFeed: () => feed as never });
+    const scare = createScare({ url: "u", doc: doc as never, win: win as never, score: () => (o.build === true ? WITH_BUILD : SPLIT), calm: () => false, game: game as never, now: time.now, later: time.later, frames: frames as never, makeFeed: () => feed as never });
     const el = (name: string) => made.find((e) => e.getAttribute("data-scare") === name)!;
     const reads = (): number => el("torn").getContext("2d")!.named("drawImage").filter((c) => c[1] === shot).length;
     return { scare, feed, el, reads, frame: () => (time.advance(F), scare.step(true)) };
@@ -833,5 +841,23 @@ describe("a picture drawn only fresh", () => {
     expect(s.feed.asked).toBeGreaterThan(0);
     expect(s.reads()).toBe(0);
     expect(s.el("snow").style.visibility).toBe("visible");
+  });
+
+  it("reads the game's picture for a section under no gate (the build) as it always did, though its feed counts no frame and a visit came and its gate opened and shut", () => {
+    const s = freshScene({ build: true });
+    s.scare.prime();
+    s.scare.anchor("visit");
+    s.scare.gate("seen", true);
+    for (let i = 0; i < 10; i++) s.frame();
+    s.scare.gate("seen", false);
+    // The hold: a visit came (primed), its gate open, and the build begins; the feed has counted nothing.
+    s.scare.prime();
+    s.scare.gate("seen", true);
+    s.scare.anchor("lull");
+    for (let i = 0; i < 10; i++) s.frame();
+    expect(s.feed.n).toBe(0);
+    // Every one of the build's frames tears the game's own picture.
+    expect(s.reads()).toBeGreaterThanOrEqual(10);
+    expect(s.el("torn").style.visibility).toBe("visible");
   });
 });

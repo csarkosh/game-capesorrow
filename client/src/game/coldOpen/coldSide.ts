@@ -730,12 +730,11 @@ export function createColdOpenSide(
             hear({ kind: "lull" });
           }
           else if (beat.kind === "catch") {
-            // Her scream is cut by the finale, and the distortion ends: from the catch on, the finale as it was.
+            // Her scream is cut by the finale, and the distortion ends: from the catch on, the finale as it was. The gate is shut though
+            // it never opened (the last out of the frame), so the picture's frames asked for from the visit's coming stop here too.
             voice.end();
-            if (gateOpen) {
-              gateOpen = false;
-              scare?.gate(SEEN_GATE, false);
-            }
+            gateOpen = false;
+            scare?.gate(SEEN_GATE, false);
             caught.begin();
             // The shake settles: stepped once more below with no visit, every part at rest and nothing kept for the smear.
             twitchOn = 0;

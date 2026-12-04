@@ -97,6 +97,8 @@ export type ScarePlayer = {
   /** The section and frame on screen; null when nothing is. */
   readonly section: string | null;
   readonly at: number | null;
+  /** Whether the section on screen is under a gate (set before the layers are told to draw it); false when nothing is. */
+  readonly gated: boolean;
   /** When a section ends on the clock (s), once its event has come; null before, or for no such section. */
   endOf(section: string): number | null;
   /** The scene's sound given back whole, where a duck holds it, and a held gain set to nothing. */
@@ -402,14 +404,15 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
       owedAt = wAt;
     }
     const image = look === null ? null : imageOf(look);
+    // The section shown said before the layers draw it, so what they read can ask whether it is under a gate (`gated`).
+    shownSec = look === null ? -1 : sec;
+    shownAt = at;
     if (look !== shownLook || image !== shownImage) {
       shownLook = look;
       shownImage = image;
       if (look === null) deps.layers.clear();
       else deps.layers.show(look, image);
     }
-    shownSec = look === null ? -1 : sec;
-    shownAt = at;
     shownWeight = weight(look);
     // The landed frame's duck, held to the end of its run of frames; or a passed frame's, carried here for one frame: the deeper.
     const own = wLook === null ? -1 : wLook.duck;
@@ -504,6 +507,9 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
     },
     get at() {
       return shownSec < 0 ? null : shownAt;
+    },
+    get gated() {
+      return shownSec >= 0 && parts !== null && (parts[shownSec] as ScarePart).gate !== null;
     },
     endOf(section) {
       if (parts === null) return null;

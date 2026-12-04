@@ -89,7 +89,7 @@ export type Scare = {
   gate(name: string, open: boolean): void;
   /**
    * A visit comes (its turn begins): the game's picture asked for a frame each frame from now until a gate shuts, and nothing handed
-   * over before now drawn.
+   * over before now drawn for a section under a gate.
    */
   prime(): void;
   whenOver(section: string, done: () => void): boolean;
@@ -143,12 +143,15 @@ export function createScare(deps: ScareDeps): Scare {
             return feed?.height ?? 0;
           },
         };
-  /** The game's picture as the layers draw it: only a frame handed over since the visit came or the gate opened (none of an old view). */
+  /**
+   * The game's picture as the layers draw it: for a section under a gate, only a frame handed over since the visit came or the gate opened
+   * (none of an old view); for any other (the build, the finish), the frame on hand, as it always was.
+   */
   const layerImage: GameImage | null =
     gameImage === null
       ? null
       : {
-          image: () => (fresh() ? gameImage.image() : null),
+          image: () => (!player.gated || fresh() ? gameImage.image() : null),
           get width() {
             return gameImage.width;
           },

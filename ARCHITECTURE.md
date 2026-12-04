@@ -1638,8 +1638,8 @@ the same town. The code is `client/src/game/coldOpen/`.
   same file; `v1` "Oh my God. What is that?"). The creature's seven, one a visit, recorded sound files with their own manifest
   (`coldvoice.NN.mp3`, `coldvoice.lines.json`; ids `monster.01` to `monster.07`), captioned with their words or "(laughs)". At a visit
   one cue player runs both (`visitLines`): the creature's line from the beat, on the scene's own bus (`coldVoice`), played to its last
-  sound and `VOICE_RING` (50 ms) after it, faded to nothing there as it is loaded (the last's to its spoken words' end and
-  `VOICE_RING` after it, so its room's ring is not heard under her scream); hers on the engine's voice, from the moment its line
+  sound and `VOICE_RING` (50 ms) after it, faded to nothing there as it is loaded (the last's to its spoken words' end, its room's
+  ring faded to nothing over her scream's lead, 0.13 s, so it is gone as her first sound comes); hers on the engine's voice, from the moment its line
   ends at visits 1 to 4, at visits 5 and 6 (`OVER_FROM`) `OVER_AT` (1 s) after the beat, over its line, as panic, and at the last
   (`WORDS_FROM`) as its spoken words end (its manifest's `voiced`, where the file falls under an eighth of its peak, before its room's
   ring), so each of her reactions is heard a second and more before anything cuts it, the scream about a second before the catch.
@@ -2266,10 +2266,11 @@ the score in use (`coldScore.ts`) and the scene's sounds, gain and duck. Play's 
   second on the sting, then black, and the end 1.6 s after that.
 - **The game's picture** is read through its stream, made once as the scene starts (none under calm; a stream that copies a frame only
   when asked, `FEED_FPS` 0), so nothing is made on the scare's frame. Frames are asked for the distortion from each visit's coming (the
-  side's `prime`, on the visit's beat, at its turn's start) until its gate shuts, and half a second after it shuts (`GATE_GRACE`);
-  a torn or split frame draws only a picture the browser delivered after the gate opened (counted by `requestVideoFrameCallback`,
-  the feed's `delivered`), and with none yet it draws no picture layer, only the static and the edges, so no picture of a past
-  visit is ever drawn. Frames are asked too for the build's torn frames from the hold's start until the build's last
+  side's `prime`, on the visit's beat, at its turn's start) until its gate shuts (at the catch at the latest, which shuts it though
+  it never opened), and half a second after it shuts (`GATE_GRACE`); a visit's torn or split frame draws only a picture the browser
+  delivered after the gate opened (counted by `requestVideoFrameCallback`, the feed's `delivered`), and with none yet it draws no
+  picture layer, only the static and the edges, so no picture of a past visit is ever drawn. The build, under no gate, draws the
+  picture on hand whatever the count says. Frames are asked too for the build's torn frames from the hold's start until the build's last
   torn frame has passed (its end, 3.6 s into the hold, or the sting where that comes first; the finish has no torn frame),
   and while the measuring hook's picture is asked for; never before the scene's scare starts and never on the detective's
   play. Where its stream cannot be played the tracks are stopped and there is no feed (the tear falls back to the tint's

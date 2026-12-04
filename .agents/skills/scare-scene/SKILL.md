@@ -210,8 +210,10 @@ the black, and the clip's canvas (screened, so its black is nothing). None takes
 technology. On the low tier, and on any browser that is not Chromium-based (`splitsHere`), there is no split (`split: false`): the
 tear, the static and the edges only. The game's picture's stream is made once, as the scene starts, and asked for frames only while a
 torn or split frame lies ahead (for a gated section, from `prime`, called at the visit's coming, while its gate is open and
-`GATE_GRACE`, 0.5 s, after it shuts). A torn or split frame draws only a picture delivered after its gate opened (the feed's
-`delivered`); with none yet there is no picture layer, only the static and the edges.
+`GATE_GRACE`, 0.5 s, after it shuts; the scene shuts it at its finish though it never opened). A gated section's torn or split
+frame draws only a picture delivered after its gate opened (the feed's `delivered`); with none yet there is no picture layer, only
+the static and the edges. A section under no gate (a build, a finish) draws the picture on hand, as it always did, whatever the
+count says.
 
 ### The calls
 

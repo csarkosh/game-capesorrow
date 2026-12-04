@@ -727,6 +727,47 @@ describe("the picture's distortion's gate, through the side", () => {
     expect(told.filter((t) => t.startsWith("gate"))).toEqual(["gate seen true", "gate seen false"]);
   });
 
+  it("stops the picture's frames being asked for at the catch, where the last's gate never opened (its figure out of the frame from its coming to the catch)", async () => {
+    const told: string[] = [];
+    const stage = emptyStage();
+    let frame = 0;
+    const head = { x: 3, y: 9.6, z: -8 };
+    const director: SceneDirector = {
+      stage,
+      step: () => {
+        frame++;
+        stage.creature = { x: 3, y: 0, z: -8, yaw: 0 };
+        stage.figure = 7;
+        stage.inView = false;
+        if (frame === 1) return [visitBeat(7, head, 0), { kind: "hold", head }];
+        if (frame === 30) return [{ kind: "catch", x: head.x, z: head.z }];
+        return [];
+      },
+      state: () => ({ phase: "hold", played: 0, visits: 7, on: 7, distance: 8, fade: 1, searching: null, how: "rule", record: [], calm: false }),
+      next: () => undefined,
+    };
+    // The scare's asking as the side drives it: from a visit's coming (`prime`) until its gate is shut.
+    let asking = false;
+    const scare = () => ({
+      ...scareThat(told)(),
+      prime: () => void (asking = true),
+      gate: (name: string, open: boolean) => {
+        told.push(`gate ${name} ${open}`);
+        if (!open) asking = false;
+      },
+    });
+    const r = sideOn(director, { scare });
+    await settle();
+    for (let i = 0; i < 29; i++) r.frame();
+    expect(asking).toBe(true);
+    expect(told.filter((t) => t.startsWith("gate"))).toEqual([]);
+    r.frame();
+    expect(asking).toBe(false);
+    for (let i = 0; i < 30; i++) r.frame();
+    expect(asking).toBe(false);
+    expect(told.filter((t) => t === "gate seen true")).toEqual([]);
+  });
+
   it("anchors a visit's distortion as its figure is stood, not as it comes while the one before still stands", async () => {
     const told: string[] = [];
     const stage = emptyStage();

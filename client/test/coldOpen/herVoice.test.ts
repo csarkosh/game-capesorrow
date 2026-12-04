@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { CREATURE_LINES, CREATURE_MANIFEST } from "../../src/game/coldOpen/creatureLines.js";
 import { OVER_AT, OVER_FROM, VOICE_RING, WORDS_FROM, createHerVoice, creatureTable, creatureVoiced, fadeTail, herTable, loadHerLines, visitLines, visitSeconds, type HerFiles } from "../../src/game/coldOpen/herVoice.js";
-import { HER_LINES } from "../../src/game/coldOpen/herLines.js";
+import { HER_LINES, HER_MANIFEST } from "../../src/game/coldOpen/herLines.js";
 
 const AUDIO = `${fileURLToPath(new URL("../../", import.meta.url))}assets/audio/`;
 const DT = 1 / 60;
@@ -38,9 +38,9 @@ describe("the creature's lines", () => {
     const table = creatureTable();
     CREATURE_MANIFEST.forEach((m, i) => {
       const line = table[i]!;
-      // The last's to its spoken words' end and the ring (below).
+      // The last's to its spoken words' end and its room's ring over her scream's lead (below).
       const end = i === 6 ? (m as { voiced: number }).voiced : m.seconds - m.tail;
-      expect(line.seconds, m.file).toBeCloseTo(Math.min(m.seconds, end + VOICE_RING), 9);
+      expect(line.seconds, m.file).toBeCloseTo(Math.min(m.seconds, end + (i === 6 ? HER_MANIFEST[7]!.lead : VOICE_RING)), 9);
       expect([line.at, line.lead, line.tail, line.words], m.file).toEqual([0, m.lead, 0, CREATURE_LINES[i]!.caption]);
     });
     // The samples kept, the last `ring` of them faded to nothing.
@@ -232,6 +232,43 @@ describe("the voices' files", () => {
   });
 });
 
+describe("the creature's files as loaded", () => {
+  it("fades the last's line over her scream's lead from its words' end, and the rest over `VOICE_RING` from their last sound", async () => {
+    const RATE = 1000;
+    vi.stubGlobal("fetch", async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }));
+    /** Each made buffer's channel as handed over (`copyToChannel`). */
+    const made = (length: number) => {
+      const b = { numberOfChannels: 1, length, sampleRate: RATE, kept: null as Float32Array | null, getChannelData: () => new Float32Array(length).fill(1), copyToChannel: (d: Float32Array) => void (b.kept = new Float32Array(d)) };
+      return b;
+    };
+    vi.stubGlobal("OfflineAudioContext", class {
+      decodeAudioData = async () => made(6 * RATE);
+      createBuffer = (_c: number, length: number) => made(length);
+    });
+    try {
+      const got = await loadHerLines(new AbortController().signal);
+      for (let k = 0; k < 4 && got.creature?.some((b) => b === null); k++) await new Promise((r) => setTimeout(r, 0));
+      const last = (got.creature?.[6] as unknown as { kept: Float32Array } | null)?.kept;
+      expect(last).toBeTruthy();
+      const words = creatureVoiced()[6]!;
+      const lead = HER_MANIFEST[7]!.lead;
+      // Kept to its words' end and her lead; whole at its words' end, half way down half way through her lead, nothing at its end.
+      expect(last!.length).toBe(Math.round((words + lead) * RATE));
+      expect(last![Math.round(words * RATE) - 2]).toBe(1);
+      expect(last![Math.round((words + lead / 2) * RATE)]).toBeCloseTo(0.5, 1);
+      expect(last![last!.length - 1]).toBeLessThan(0.01);
+      // Line 6: from its last sound, `VOICE_RING` of fade.
+      const six = (got.creature?.[5] as unknown as { kept: Float32Array }).kept;
+      const sixEnd = CREATURE_MANIFEST[5]!.seconds - CREATURE_MANIFEST[5]!.tail;
+      expect(six.length).toBe(Math.round((sixEnd + VOICE_RING) * RATE));
+      expect(six[Math.round(sixEnd * RATE) - 2]).toBe(1);
+      expect(six[Math.round((sixEnd + VOICE_RING / 2) * RATE)]).toBeCloseTo(0.5, 1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("a visit's two captions, and the last's words", () => {
   const line = (seconds: number, name: string) => {
     const data = new Float32Array(Math.round(seconds * 100)).fill(0.6);
@@ -297,10 +334,15 @@ describe("a visit's two captions, and the last's words", () => {
 });
 
 describe("the last's line and her scream", () => {
-  it("plays the last's line to its spoken words' end and `VOICE_RING` after them, its room's ring left under her scream no more", () => {
+  it("plays the last's line to its spoken words' end and its room's ring on over her scream's lead, nothing of it left at her first sound", () => {
     const t = creatureTable();
     const words = creatureVoiced()[6]!;
-    expect(t[6]!.seconds).toBeCloseTo(words + VOICE_RING, 9);
+    const lead = HER_MANIFEST[7]!.lead;
+    expect(lead).toBeCloseTo(0.13, 9);
+    expect(t[6]!.seconds).toBeCloseTo(words + lead, 9);
+    // Her scream comes at its words' end: its first sound where the ring has faded to nothing.
+    const [theirs, hers] = visitLines(7);
+    expect(hers!.at + hers!.lead).toBeCloseTo(theirs!.seconds, 9);
     // The rest as before: to their last sound and the ring.
     for (let i = 0; i < 6; i++) expect(t[i]!.seconds, `line ${i + 1}`).toBeCloseTo(Math.min(CREATURE_MANIFEST[i]!.seconds, CREATURE_MANIFEST[i]!.seconds - CREATURE_MANIFEST[i]!.tail + VOICE_RING), 9);
   });
