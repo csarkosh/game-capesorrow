@@ -1754,10 +1754,12 @@ the same town. The code is `client/src/game/coldOpen/`.
   whole. Past the box, out to 2 m, only the ground before it catches the spill (a surface facing up, at most 3 m over the box's foot):
   no neighbour's wall, window or roof is washed. The town's part reads it each frame at the eye (`townPartsWith`'s `wash`, handed the
   frame's lens too), and writes it in place, telling its materials only when a gain moves. The gains follow the eye's distance
-  (`washGainsAt`), never the lens: the opening's zoom does not dim what it frames. Walls 5.3 and windows 3.95 from 200 m out, the
-  house the town's one bright white thing; down to 1 and 1.45 by 40 m, where a middling wall stays under the halation's threshold
-  (0.5) and the house does not swell into a ball of light at the porch. Through the zoom's narrow lens a far house is drawn larger
-  at its far gains, its glow within the halation's bound (2.62), so it may bloom more than it does through the game's own. Its colour, `HOME_WASH` (1, 0.395, 0.39), is a warm salmon so that the grade's teal pull leaves it white: a
+  (`washGainsAt`): walls 5.3 and windows 3.95 from 200 m out, the house the town's one bright white thing; down to 1 and 1.45 by
+  40 m, where a middling wall stays under the halation's threshold (0.5) and the house does not swell into a ball of light at the
+  porch. While the lens is narrowed (the opening's zoom on home, which frames it as large as at the porch) the windows keep their
+  gains, so home's light never dims, and the walls are eased toward `ZOOM_WALLS` (1.75) by the share of the way the lens has gone
+  to the zoom's narrowest (`zoomWalls`): the house is not veiled in its own halation, its windows read brighter than its walls, and
+  every gain stays within the halation's bound (2.62). Through the game's own lens the lens is no part of them. Its colour, `HOME_WASH` (1, 0.395, 0.39), is a warm salmon so that the grade's teal pull leaves it white: a
   middling wall and the windows reach the screen with red, green and blue within 0.03 of one another at the porch and within 0.055
   on the way there, a dark roof and the palest paint within 0.06 (`coldLight.test.ts`, through the engine's own arithmetic of the
   grade). Its glow measure is its red over the rest (0.605); the far windows reach 2.61 of it, under 2.62, past which the halation's

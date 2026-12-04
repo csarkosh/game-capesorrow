@@ -5,12 +5,12 @@ import { exposureUnder } from "@csarkosh/engine/game/weather";
 import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import {
-  COLD_WINDOWS, HOME_WASH, WASH_FRONT, WASH_SIDE, WASH_UNDER, WASH_OVER, coldTown, homeBox, homeLight, homeLightKnob, homeWashOf, washGainsAt,
+  COLD_WINDOWS, HOME_WASH, ZOOM_WALLS, WASH_FRONT, WASH_SIDE, WASH_UNDER, WASH_OVER, coldTown, homeBox, homeLight, homeLightKnob, homeWashOf, washGainsAt,
 } from "../../src/game/coldOpen/coldLight.js";
 import { COLD_TOWN } from "../../src/game/coldOpen/coldGame.js";
 import { directorTown } from "../../src/game/coldOpen/coldTown.js";
 import { coldOpening, redWindows, sceneRedFor } from "../../src/game/coldOpen/coldWorld.js";
-import { barExitStop } from "../../src/game/coldOpen/barExit.js";
+import { ZOOM, barExitStop } from "../../src/game/coldOpen/barExit.js";
 import { homeFor } from "../../src/game/coldOpen/home.js";
 import { walkGround } from "../../src/sim/car/start.js";
 import { planFor } from "../../src/sim/town/planFor.js";
@@ -153,7 +153,8 @@ describe("home's wash", () => {
     expect(graded(WASH, HOME_WASH.nearWindows).g).toBeGreaterThan(0.35);
   });
 
-  it("keeps its gains through the whole zoom: it never dims as the lens narrows, and stays within the halation's bound as drawn", () => {
+  it("through the zoom keeps its windows at their gains and eases its walls toward 1.75 with the lens: the windows brightest, no copies", () => {
+    expect(ZOOM_WALLS).toBe(1.75);
     const seed = SEEDS[0]!;
     const home = homeFor(seed)!;
     const box = homeBox(seed)!;
@@ -163,18 +164,32 @@ describe("home's wash", () => {
     for (const d of [100, 200, 260]) {
       const x = box.cx + home.front.x * d;
       const z = box.cz + home.front.z * d;
+      // Outside the zoom, nothing changes: the gains at the eye's distance.
       const own = { ...at(seed, x, mid, z, GAME_FOV)! };
       expect(own.walls, `${d} m`).toBeCloseTo(washGainsAt(d, HOME_WASH).walls, 9);
-      // From the game's lens to the zoom's narrowest and a little past it, every step of the push: the same gains, never less.
+      expect(own.windows, `${d} m`).toBeCloseTo(washGainsAt(d, HOME_WASH).windows, 9);
+      const far = { walls: own.walls, windows: own.windows };
+      let last = own.walls;
       for (let fov = GAME_FOV; fov >= 0.4 - 1e-9; fov -= 0.05) {
         const w = at(seed, x, mid, z, fov)!;
-        expect(w.walls, `${d} m, ${fov.toFixed(2)} rad`).toBe(own.walls);
-        expect(w.windows, `${d} m, ${fov.toFixed(2)} rad`).toBe(own.windows);
-        // Bounded as drawn: no window and no middling wall past 2.62 to the halation (a red over the rest of 0.6 times 4, exposed),
-        // past which its taps throw copies of a light.
+        // The windows at their gains through the whole push: home's light never dims.
+        expect(w.windows, `${d} m, ${fov.toFixed(2)} rad`).toBe(far.windows);
+        // The walls eased toward 1.75 as the lens narrows, its share of the way the lens's from the game's to the zoom's: never raised,
+        // never under 1.75, never brighter as it narrows.
+        const s = Math.min(1, Math.max(0, (GAME_FOV - fov) / (GAME_FOV - ZOOM.lens)));
+        const want = far.walls > ZOOM_WALLS ? far.walls + (ZOOM_WALLS - far.walls) * s : far.walls;
+        expect(w.walls, `${d} m, ${fov.toFixed(2)} rad`).toBeCloseTo(want, 12);
+        expect(w.walls, `${d} m, ${fov.toFixed(2)} rad`).toBeLessThanOrEqual(last + 1e-12);
+        expect(w.walls, `${d} m, ${fov.toFixed(2)} rad`).toBeGreaterThanOrEqual(Math.min(ZOOM_WALLS, far.walls) - 1e-12);
+        last = w.walls;
+        // No copies: the windows and a middling wall within 2.62 of the halation's measure.
         expect(measure(WASH, w.windows), `${d} m`).toBeLessThanOrEqual(4 * 0.6 * exposure + 1e-9);
         expect(measure(WASH, w.walls * share), `${d} m`).toBeLessThanOrEqual(4 * 0.6 * exposure + 1e-9);
       }
+      // At the zoom's narrowest: the walls at 1.75 (or their own gain, under it), the windows brighter than the palest wall.
+      const full = at(seed, x, mid, z, ZOOM.lens)!;
+      expect(full.walls, `${d} m`).toBeCloseTo(Math.min(ZOOM_WALLS, far.walls), 12);
+      expect(full.windows, `${d} m`).toBeGreaterThan(full.walls);
     }
   }, timeLimit(120_000));
 
