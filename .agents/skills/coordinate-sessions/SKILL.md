@@ -1,6 +1,6 @@
 ---
 name: coordinate-sessions
-description: Use when one session coordinates several others working on this game at once — "act as the coordinator", "manage these sessions", "what's the status of each session", a batch of game nits to hand out, or a message from another session asking for the turn to ship, a rig, a port, a protocol or an engine number. Also for a sweep of stale worktrees, leftover processes and idle machines.
+description: Use when one session coordinates several others working on this game at once — "act as the coordinator", "manage these sessions", "what's the status of each session", a batch of game nits to hand out, or a message from another session asking for the turn to ship, the heavy slot, a rig, a port, a protocol or an engine number. Also for a sweep of stale worktrees, leftover processes, idle machines, and the Mac running short of memory.
 ---
 
 # Coordinating the game's sessions
@@ -18,6 +18,7 @@ takes other sessions' live work away.
 the newest; write one if there is none. Keep it true at every event, before telling anyone. It holds:
 
 - **Who has the turn now**, and who is next.
+- **Who has the heavy slot now** (see [The Mac's memory](#the-macs-memory)), what for, and since when.
 - **The rigs**: for each, the session, the instance ID, what it is for, when it is due to end and what the owner approved.
 - **What is on `main` and live**: the commit, the vertex count and the room under the cap.
 - **Reserved numbers**: `WALK_PROTOCOL`, `TOWN_GEN`, `TOWN_GROUND`, `VERGE_GEN`, engine versions, shader seeds, dev ports.
@@ -51,6 +52,8 @@ the newest; write one if there is none. Keep it true at every event, before tell
 | A session needs a number | Give the next free one and record it as reserved. Never reuse one. |
 | A frame-rate or build-time regression is open | Say so to anyone about to ship. The session puts the choice to the owner: ship now, or wait for the comparison (recommend waiting). If the owner chose to ship knowing of it, give the turn. Pass on suspects only after checking each with `git merge-base --is-ancestor`. |
 | A session wants a rig | See [Rigs](#rigs). |
+| A session wants to open a game page, render or fit models, or run the client suite locally | See [The Mac's memory](#the-macs-memory): give the heavy slot if it is free and memory allows, or say who holds it. Ask first whether the cloud or a rig could do it instead. |
+| Memory is short (under 40% free, swap over 2 GB) or the owner says the Mac is slow | Find the biggest processes (`ps -Ao rss,pid,etime,command -m`), match each to its session, and tell those sessions to close them now. Hand out no heavy slot until memory recovers. |
 | A due time passes, or the owner asks for status | Look for yourself, read only: the session's last events, the cloud runs, live machines in AWS, its job's files in the bucket, its processes on this Mac. Tell the session what you found and let it fix its own. Don't just ask "are you done?". |
 | The owner hears sound, or the sweep finds it | Find the process. Tell every session that may have a page open to mute and close it, and check until it is silent. Leave the owner's own browser alone, and say if that is what plays. |
 | The rules were broken because they were unclear | Fix the wording first, then tell the session and the owner, with what was and was not lost. |
@@ -86,13 +89,41 @@ Waiting for a machine costs more than a second machine does: side by side costs 
 - **A machine is watched from start to end**: its first step is seen to have run, a check wakes the session if it stalls,
   and the renting session sees it terminated and says so. Put its due time in the state file, and look yourself when that time passes.
 
+## The Mac's memory
+
+The Mac has 16 GB and a 3 GB swap file, shared by every session, and the Claude app with its sessions already takes 3 to 4 GB.
+On 2026-12-04 it ran out and crashed. The memory-kill reports showed Chrome pages running the game at about 13.7 GB (one
+page alone was 7.8 GB) and `node` (dev servers and local test runs) at about 4.7 GB. The owner's rule: sessions work
+inside the Mac's limits, take memory only while they use it and give it back as soon as they stop.
+
+| Job | Memory | Rule |
+|---|---|---|
+| A page running the game, in any browser, headless or not | 3 to 8 GB | Heavy slot |
+| Rendering or fitting models in a modelling tool | 2 to 6 GB | Heavy slot |
+| A local client test run (vitest) | 2 to 5 GB | Heavy slot |
+| A dev server (vite) | 0.3 to 1 GB | One per session, stopped when the check ends |
+| A rig's port forward | about 0.5 GB | Ended with the rig |
+| Lint, typecheck, a build, a test file or two | small | Free |
+
+- **The heavy slot is held by one session at a time**, like the ship turn, and is recorded in the state file. The session
+  asks for it with what it will run and for about how long. When done, it closes the job, checks that nothing of its own is
+  left (`pgrep -fl "Chrome|chrome-headless|vitest"`), and says "slot released". If it holds the slot past 20 minutes,
+  ask why.
+- **The cloud first.** A check that the gate or a rig can do needs no slot: send it there.
+- **Before giving the slot**, read `memory_pressure | tail -1` and `sysctl vm.swapusage`. Under 40% free, or more than 2 GB
+  of swap used, wait and find what holds the memory.
+- **Subagents count as their session.** Two subagents of one session never take heavy jobs at once.
+- **At the end of every turn** a session closes its pages, stops its dev server and ends its runs. A session waiting on the
+  owner holds nothing running. The coordinator opens no game page itself.
+
 ## Keeping the sessions tidy
 
-Sweep when a session's work goes live, at every status, before archiving, and when the disk is under 30 GB free.
+Sweep when a session's work goes live, at every status, before archiving, when the disk is under 30 GB free, and when memory is short.
 
 | Look at | With | Stale when |
 |---|---|---|
 | Disk | `df -h /System/Volumes/Data` | Under 10 GB free: every session stops installs, builds and captures |
+| Memory | `memory_pressure \| tail -1`, `sysctl vm.swapusage`, `ps -Ao rss,pid,etime,command -m \| head -20` | Under 40% free or swap over 2 GB; any game page, model render or test run not held under the heavy slot; any dev server whose check has ended |
 | Worktrees | `git worktree list`, `du -sh`, `git status --short --ignored`, in this repository, the engine's and Day Hike's | Its commits are all on `main`, or its session is archived or has moved to another worktree |
 | Packages and builds | `node_modules`, `dist` in the worktrees | The work is live |
 | Processes | `ps -axo pid,ppid,etime,rss,command` for dev servers, test runners, headless browsers, `session-manager-plugin`, hung uploads | Its machine, worktree or session is gone, or its job ended |
@@ -112,7 +143,8 @@ Sweep when a session's work goes live, at every status, before archiving, and wh
 
 Point it at the state file and `AGENTS.md`, and give: the task and what done looks like, an unused dev port, the shared
 files it will meet and who is in them, the coordinator's session ID copied from the app (never typed from memory), and
-that the owner's word to ship is given in its own session, and that every page it opens is muted.
+that the owner's word to ship is given in its own session, that every page it opens is muted, and that a game page,
+a model render or a local suite run waits for the heavy slot and is closed when done.
 
 ## Session names
 
@@ -131,6 +163,8 @@ is changed only when they ask.
   before it opens (a gain of 0 before the speakers, the game's volume at 0, or `--mute-audio` on a test Chrome), sound is
   checked by reading its levels, and the tab is closed after. A page left open keeps playing when its server has stopped.
   A clip with sound is sent for the owner to play, never played for them.
+- **The Mac's memory is shared.** A game page, a model render or a local client suite run waits for the heavy slot, and is
+  closed when it is done. At most one dev server, stopped when the check ends. Nothing is left running at the end of a turn.
 - Large output goes on the external disk. Each session deletes its own build output, stops its own servers and port
   forwards, and cleans only what it made.
 - When the work is live: delete `node_modules` and build output, stop what it started, and tell the coordinator what is left.
