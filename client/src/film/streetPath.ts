@@ -28,13 +28,13 @@ export type StreetShot = { start: readonly [number, number]; end: readonly [numb
 /**
  * The candidates, keyed by id. `twelfth` and `thirteenth` run due inland (0 degrees); `frances` and `underhill` run at -12.7 degrees, along the
  * dawn's glow. The creature on 12th stands in the Corbin St crossing, about 100 m off, where the cross street gives it air on both sides; on
- * 13th past that crossing, at the same distance; on Frances and Underhill short of the highway's crossing, about 130 m off.
+ * 13th past that crossing, at the same distance; on Frances short of the highway's crossing, about 130 m off, and on Underhill short of the railroad's bank, which stands 4 to 5 m over the flats from x -250 to the highway (on the estuary town's ground), about 113 m off, where the ground lies level under its feet.
  */
 export const STREET_SHOTS: Readonly<Record<string, StreetShot>> = {
   twelfth: { start: [-232.0, -105.7], end: [-224.0, -105.7], look: [-42.0, 12.0, -105.7], creature: -127 },
   frances: { start: [-404.0, 0.8], end: [-396.2, -1.0], look: [-218.7, 5.5, -40.9], creature: -267.5 },
   thirteenth: { start: [-217.4, -14.3], end: [-209.4, -14.3], look: [-27.4, 11.5, -14.3], creature: -112 },
-  underhill: { start: [-379.3, 110.8], end: [-371.5, 109.1], look: [-194.0, 5.5, 69.2], creature: -242.7 },
+  underhill: { start: [-379.3, 110.8], end: [-371.5, 109.1], look: [-194.0, 5.5, 69.2], creature: -260 },
 };
 
 /** The nearest the creature may stand to the camera's end, metres along the street: nearer, and it is a man in a costume. */
