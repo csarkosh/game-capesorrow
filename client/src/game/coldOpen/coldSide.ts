@@ -18,7 +18,7 @@
  * - **A visit** (`visit`): the view is turned to the creature's head over the visit's `turn` (`lookSteer.ts`: by the shorter way, starting
  *   and stopping softly), her feet stopped for it, and the look written each frame; the mouse and the stick do nothing while it turns, and
  *   what they did is dropped, not kept for after (the look is set again each frame). As the turn reaches the head (at once where the
- *   visit has no turn, as under the calm choice): whatever of the voices is under way is cut, then the creature's voice (`voice`): its
+ *   visit has no turn, as under the calm choice where it stands in the frame): whatever of the voices is under way is cut, then the creature's voice (`voice`): its
  *   line (`creatureLines.ts`), then her reaction from the moment its line ends (`herVoice.ts`), each levelled with room for what sounds
  *   with it (`voiceLevel`, `herLevel`, `reserveFor`). Then the controls are the player's again, still facing it.
  * - **The picture's distortion** (`coldScore.ts`'s `seen` sections): each of visits 1 to 6 anchors its own as its figure is stood
@@ -133,7 +133,7 @@ export const MURMUR_LEVEL = 0.8, MURMUR_VOICES = 5;
 const WALK_LEAD = 0.25, WALK_GAIN = 4;
 /** How long her look eases back onto the opening's script as play comes back, s. */
 const RESUME_EASE = 1;
-/** With no turn (calm), how long after the visit comes its voice is: her breath held first, s. */
+/** With no turn (calm, in the frame), how long after the visit comes its voice is: her breath held first, s. */
 export const BREATH_CATCH = 0.12;
 /** How far ahead of now a rattle is played at its own step of the shake's clock, s: longer than a frame at 30 a second. */
 export const RATTLE_LEAD = 0.05;
@@ -514,7 +514,7 @@ export function createColdOpenSide(
     const wait = turning ? turn : BREATH_CATCH;
     sound?.coldHoldBreath(wait + FRAME_MAX + visitSeconds(n));
     if (turning) steer.turn(from, aimAt(eye, head), turn);
-    // With no turn (calm), the voice after she has caught her breath.
+    // With no turn (calm, in the frame), the voice after she has caught her breath.
     due = { n, left: wait, reached: false };
   };
   /** The last's hold: after its turn, its head followed until the catch; with no turn under way, the look the player has, held. */

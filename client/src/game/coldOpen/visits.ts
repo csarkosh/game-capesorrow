@@ -5,34 +5,37 @@
  * (`DIRECTOR.catchWait`, under which the finale's build plays), and then comes the catch.
  *
  * **How each goes** (visits 1 to 6): on no timer. From its beat (its view's turn ended: the view is on its head then) it stays while its
- * figure is in the frame (its head or its chest, `inView`), and goes on the first frame both are out of it (a `leave` beat: `how` is its
- * own, `fade` for the first two, `cut` after, which the scene's sound ticks for). The next comes at its own time all the same: where the
- * one before still stands, the next's beat comes (its turn begins) and the old figure is kept on the stage until it leaves the frame; the
- * new one is stood then where its own place is out of the frame, else at its own beat (never popped in mid-turn). Where the old one is
- * still in the frame at the new one's beat (at once under calm, which has no turn), it goes then, with its own leaving, and the new one is
- * stood. The stage holds one figure (`stage.figure` says which visit, `stage.inView` whether it is in the frame).
+ * figure is in the frame (any of it: its head, its chest, its pelvis or its feet, `inView`), and goes on the first frame all four are out
+ * of it (a `leave` beat: `how` is its own, `fade` for the first two, `cut` after, which the scene's sound ticks for). The next comes at
+ * its own time all the same: where the one before still stands, the next's beat comes (its turn begins) and the old figure is kept on the
+ * stage until it leaves the frame; the new one is stood then where its own place is out of the frame, else at its own beat (never popped
+ * in mid-turn). Where the old one is still in the frame at the new one's beat (at once under calm where the new one is in the frame, with
+ * no turn), it goes then, with its own leaving, and the new one is stood. The stage holds one figure (`stage.figure` says which visit,
+ * `stage.inView` whether it is in the frame).
  *
  * **Where each stands** (`VISIT_PLACE`), searched from the visit's time, step by step as the search ages (`VisitHow` records the step):
  * - **In plain sight** from the eye: no building between the eye and its head (where the view turns to, `headForward` toward the eye), its
  *   head over its feet or its chest (the 2.5D skyline, `blocked`), within the director's `seenRange`. The view is turned to it, so the
- *   frame does not count; under the calm choice, where nothing turns the view, its head is in the frame as the eye has it, at every step.
- * - **`rule`**, to `searchFor` (2 s): within `tolerance` of the visit's distance and nearer than the visit before, on one of the town's
- *   spots (`DirectorTown.spots`) or off them on open ground (`OPEN_CLEAR` past its footprint, no lower than the sea); visits 1 to
- *   `aheadUntil` within `aheadCone` of the way the player faces, the rest at any bearing. The nearest to the distance first, then the most
- *   nearly ahead, a spot before a place off the spots alike.
+ *   frame does not count. Under the calm choice, which turns the view only where it must, each step wants its head in the frame as the
+ *   eye has it, and only where none has it is the same step tried out of the frame: the view is then turned to it over `CALM_TURN` (2 s),
+ *   and it is held, voiced and reacted to as any visit is.
+ * - **`rule`**, to `searchFor` (2 s), the visit's own terms: within `tolerance` of the visit's distance and nearer than the visit before,
+ *   on one of the town's spots (`DirectorTown.spots`) or off them on open ground (`OPEN_CLEAR` past its footprint, no lower than the sea);
+ *   visits 1 to `aheadUntil` within `aheadCone` of the way the player faces, the rest at any bearing. The nearest to the distance first,
+ *   then the most nearly ahead, a spot before a place off the spots alike.
  * - **`nearer`**, from 2 s: any distance nearer than the visit before (and no farther than the tolerance above its own), the cone kept,
  *   down to where the next visit can still stand within its tolerance nearer still (`floorOf`).
  * - **`anyBearing`**, from 4 s: visits 1 to 3 with the cone let go (the turn finds them).
- * - **`skipped`**: a visit 1 to 6 with no place `SKIP_AFTER` (6 s) past its time is not played; the next keeps its own time.
+ * - **`skipped`**: a visit 1 to 6 with no place `SKIP_AFTER` (6 s) past its time, in the frame or out of it, is not played; the next
+ *   keeps its own time.
  * - **The last** is never skipped. `lastOpen`: 6 m (within the tolerance) on open ground, on ground within `STEP` of the player's, in
  *   sight, the bearing nearest the facing first; `lastNearest`: the same at the nearest distance to 6 m, `LAST_LEAST` (3 m) or more;
  *   `lastWalkable`: 6 m on the nearest walkable open ground at any bearing, in sight or not (and at the very last, 6 m ahead), in the first
  *   frame from `searchFor` (2 s) into its search that finds nothing (before that, the others weighed to their end are weighed again from
- *   their start, at the player's place then). Under the calm choice the
- *   first two want its head in the frame, and only where none has it are they tried out of the frame, the view then turned to it over
- *   `CALM_LAST_TURN` (2 s) and the last held at least `CALM_HELD` (1 s) past the turn's end before the catch (and never less than its own
- *   `seen`, nor less than until her scream has sounded `SCREAM_HEARD` (1 s) after its spoken words end, `VOICE_DELAY` (0.15 s) after
- *   the turn); else it is held its own `seen`.
+ *   their start, at the player's place then). Under the calm choice the first two want its head in the frame, and only where none has it
+ *   are they tried out of the frame, the view then turned to it over `CALM_TURN` (2 s), as for visits 1 to 6, and the last held at least
+ *   `CALM_HELD` (1 s) past the turn's end before the catch (and never less than its own `seen`, nor less than until her scream has
+ *   sounded `SCREAM_HEARD` (1 s) after its spoken words end, `VOICE_DELAY` (0.15 s) after the turn); else it is held its own `seen`.
  * - **One attempt** tests at most `SIGHTS` (512) lines of sight and weighs at most `PLACES` (1,024) places, in a fixed order. For visits 1 to
  *   6, tried every `RETRY`, the next attempt goes on from where the last stopped while the player stands as they did. The last is tried
  *   every frame; its candidates are built and sorted once (laid about the player as they stand each frame), and its search goes on from
@@ -73,11 +76,11 @@ export const VISITS: readonly Visit[] = Object.freeze([
 export const VISIT_PLACE = Object.freeze({ tolerance: 0.15, aheadCone: 70, aheadUntil: 3, searchFor: 2, lastOpen: 6 });
 
 /**
- * The figure's points that must be in plain sight, metres over its soles: its head and its chest, as the director's sight test has them
- * (`figureShows`). Its head stands `headForward` toward the eye of its feet (the neck is pushed forward). Its footprint's radius, half its
- * shoulders.
+ * The figure's points, metres over its soles: its head and its chest, which must be in plain sight, as the director's sight test has them
+ * (`figureShows`); and with them its pelvis and its feet, any of the four in the frame keeping it in her view. Its head stands
+ * `headForward` toward the eye of its feet (the neck is pushed forward). Its footprint's radius, half its shoulders.
  */
-export const VISIT_BODY = Object.freeze({ head: 9.6, chest: 7.8, headForward: 1.15, footprint: 0.7 });
+export const VISIT_BODY = Object.freeze({ head: 9.6, chest: 7.8, pelvis: 5.4, feet: 0.3, headForward: 1.15, footprint: 0.7 });
 
 /** How far past its footprint the last stands from every building, metres. */
 const OPEN_CLEAR = 1;
@@ -102,8 +105,8 @@ const LAST_LEAST = 3;
 const LAST_STEP = 0.5;
 /** How much a place off the spots weighs against a spot alike, as a share of the distance. */
 const OFF_SPOTS = 0.05;
-/** Under the calm choice, how long the view needs to turn to a last that can only stand out of the frame, seconds. */
-export const CALM_LAST_TURN = 2;
+/** Under the calm choice, how long the view needs to turn to a visit that can only stand out of the frame, seconds. */
+export const CALM_TURN = 2;
 /** Under the calm choice, how long after the last's turn its voice can be late (her held breath and a frame), and how long of her scream must sound before the catch, seconds. */
 export const VOICE_DELAY = 0.15;
 export const SCREAM_HEARD = 1;
@@ -124,7 +127,7 @@ export type VisitBeat =
       readonly z: number;
       readonly head: { readonly x: number; readonly y: number; readonly z: number };
       readonly distance: number;
-      /** How long the view needs to turn to it, seconds: the visit's own; under the calm choice none, but `CALM_LAST_TURN` for a last out of the frame. */
+      /** How long the view needs to turn to it, seconds: the visit's own; under the calm choice none, but `CALM_TURN` for one out of the frame. */
       readonly turn: number;
     }
   | { readonly kind: "leave"; readonly n: number; readonly how: "fade" | "cut" }
@@ -178,7 +181,7 @@ export type Visits = {
 type Point = { x: number; y: number; z: number };
 
 /**
- * Which step of the search placed a visit (see the header): `rule`, the spec's; `nearer`, any distance not farther than the visit before;
+ * Which step of the search placed a visit (see the header): `rule`, the visit's own terms; `nearer`, any distance not farther than the visit before;
  * `anyBearing`, visits 1 to 3 with the cone let go; `skipped`, a visit 1 to 6 with no place by `SKIP_AFTER`; the last's `lastOpen` (6 m, in
  * sight), `lastNearest` (the nearest distance to 6 m in sight, 3 m or more) and `lastWalkable` (6 m on walkable open ground, in sight or not).
  */
@@ -189,7 +192,8 @@ export type VisitRecord = { readonly n: number; readonly how: VisitHow; readonly
 
 /**
  * The visits on `town`, writing `stage` (emptied as they start; one of their own where none is given: the game's, which every renderer made
- * for it reads, `coldGame.ts`). `calm`: nothing turns the view, so each stands in the frame. `startAt`: the played time the scene starts
+ * for it reads, `coldGame.ts`). `calm`: each stands in the frame where it can, with no turn, and the view is turned over `CALM_TURN` only
+ * to one that cannot. `startAt`: the played time the scene starts
  * from (the visits before it count as past).
  */
 export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt?: number; stage?: Stage; lastWords?: number } = {}): Visits {
@@ -284,8 +288,11 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
    */
   type Candidate = { key: number; spot: number; r: number; bearing: number; how: VisitHow; framed: boolean; seen: boolean; level: boolean };
 
-  /** The spots between `lo` and `hi` metres off, within `cone` degrees of the facing, scored by their distance from `want` and then ahead. */
-  const spotCandidates = (out: Candidate[], want: number, lo: number, hi: number, cone: number, how: VisitHow, framed: boolean): void => {
+  /**
+   * The spots between `lo` and `hi` metres off, within `cone` degrees of the facing, scored by their distance from `want` and then ahead,
+   * after `base`.
+   */
+  const spotCandidates = (out: Candidate[], want: number, lo: number, hi: number, cone: number, how: VisitHow, framed: boolean, base: number): void => {
     const s = town.spots;
     for (let i = 0; i < s.count; i++) {
       const x = s.x[i] as number;
@@ -294,7 +301,7 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
       if (d < lo || d > hi) continue;
       const off = offFacing(x, z, d);
       if (off > cone) continue;
-      out.push({ key: Math.abs(d - want) / want + (AHEAD_PULL * off) / 180, spot: i, r: d, bearing: 0, how, framed, seen: true, level: false });
+      out.push({ key: base + Math.abs(d - want) / want + (AHEAD_PULL * off) / 180, spot: i, r: d, bearing: 0, how, framed, seen: true, level: false });
     }
   };
 
@@ -389,21 +396,26 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
     }
     const coneOf = (keep: boolean): number => (keep && n < VISIT_PLACE.aheadUntil ? VISIT_PLACE.aheadCone : 180);
     const step2 = Math.max(RADIUS_STEP, want / 40);
-    const score = (r: number, off: number): number => Math.abs(r - want) / want + (AHEAD_PULL * off) / 180 + OFF_SPOTS;
-    if (step === "rule") {
-      const low = want * (1 - VISIT_PLACE.tolerance);
-      const high = Math.min(want * (1 + VISIT_PLACE.tolerance), hi);
-      spotCandidates(out, want, low, high, coneOf(true), "rule", calm);
-      ringCandidates(out, radiiAbout(want, low, high, step2), coneOf(true), score, "rule", calm, true, false);
-    } else {
-      // Any distance not farther than the visit before (and none farther than the tolerance above it), the cone kept for "nearer" and let go
-      // for "anyBearing"; under the calm choice, the frame always kept.
-      // Never so near that the next visit cannot stand within its own tolerance nearer still (the last at its 6 m).
-      const floor = floorOf(n);
-      const top = Math.min(hi, want * (1 + VISIT_PLACE.tolerance));
-      const cone = coneOf(step === "nearer");
-      spotCandidates(out, want, floor, top, cone, step, calm);
-      ringCandidates(out, radiiAbout(want, floor, top, Math.max(RADIUS_STEP, want / 20)), cone, score, step, calm, true, false);
+    const scoreFrom = (base: number) => (r: number, off: number): number => base + Math.abs(r - want) / want + (AHEAD_PULL * off) / 180 + OFF_SPOTS;
+    // Under the calm choice its head in the frame, and only where none is, the same out of the frame (the view is turned to it, as to
+    // the last): at every step, so the visit comes as it would have and is not skipped for the frame alone.
+    for (const framed of calm ? [true, false] : [false]) {
+      const base = framed || !calm ? 0 : 1e9;
+      if (step === "rule") {
+        const low = want * (1 - VISIT_PLACE.tolerance);
+        const high = Math.min(want * (1 + VISIT_PLACE.tolerance), hi);
+        spotCandidates(out, want, low, high, coneOf(true), "rule", framed, base);
+        ringCandidates(out, radiiAbout(want, low, high, step2), coneOf(true), scoreFrom(base), "rule", framed, true, false);
+      } else {
+        // Any distance not farther than the visit before (and none farther than the tolerance above it), the cone kept for "nearer" and
+        // let go for "anyBearing".
+        // Never so near that the next visit cannot stand within its own tolerance nearer still (the last at its 6 m).
+        const floor = floorOf(n);
+        const top = Math.min(hi, want * (1 + VISIT_PLACE.tolerance));
+        const cone = coneOf(step === "nearer");
+        spotCandidates(out, want, floor, top, cone, step, framed, base);
+        ringCandidates(out, radiiAbout(want, floor, top, Math.max(RADIUS_STEP, want / 20)), cone, scoreFrom(base), step, framed, true, false);
+      }
     }
     // Ties broken by the order they were made in (the sort is stable).
     return out.sort((a, b) => a.key - b.key);
@@ -492,17 +504,17 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
     before = distance;
     record.push({ n: n + 1, how, at: played, distance });
     const head = headOf(e, p.x, p.y, p.z);
-    const turn = calm ? (framed ? 0 : CALM_LAST_TURN) : (VISITS[n] as Visit).turn;
+    const turn = calm ? (framed ? 0 : CALM_TURN) : (VISITS[n] as Visit).turn;
     beats.push({ kind: "visit", n: n + 1, x: p.x, y: p.y, z: p.z, head, distance, turn });
     if (n === last) {
       holding = true;
       // Under calm, a last out of the frame holds past its 2 s turn (a second more), and until its words and a second of her scream are
       // over, never less than its own `seen`.
-      holdFor = calm && !framed ? Math.max((VISITS[last] as Visit).seen, CALM_LAST_TURN + CALM_HELD, CALM_LAST_TURN + VOICE_DELAY + lastWords + SCREAM_HEARD) : (VISITS[last] as Visit).seen;
+      holdFor = calm && !framed ? Math.max((VISITS[last] as Visit).seen, CALM_TURN + CALM_HELD, CALM_TURN + VOICE_DELAY + lastWords + SCREAM_HEARD) : (VISITS[last] as Visit).seen;
       beats.push({ kind: "hold", head });
     }
     if (stage.creature !== null && !(turn > 0) && on >= 0 && on !== last) {
-      // No turn (calm): its beat is now, so the one still standing goes now, with its own leaving.
+      // No turn (calm, in the frame): its beat is now, so the one still standing goes now, with its own leaving.
       beats.push({ kind: "leave", n: on + 1, how: (VISITS[on] as Visit).leave });
       clear();
     }
@@ -520,10 +532,18 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
     on = -1;
   };
 
-  /** Whether a figure standing at `p` would be in the frame: its head (as the view turns to it) or its chest. */
+  /**
+   * Whether a figure standing at `p` would be in the frame, any of it: its head (as the view turns to it), its chest, its pelvis or its
+   * feet, so one looked at low, its body and its pool in the picture, is in it.
+   */
   const placeInView = (p: Point, view: DirectorView): boolean => {
     const h = headOf(view.eye, p.x, p.y, p.z);
-    return view.inFrame(h.x, h.y, h.z, 0) || view.inFrame(p.x, p.y + VISIT_BODY.chest, p.z, 0);
+    return (
+      view.inFrame(h.x, h.y, h.z, 0) ||
+      view.inFrame(p.x, p.y + VISIT_BODY.chest, p.z, 0) ||
+      view.inFrame(p.x, p.y + VISIT_BODY.pelvis, p.z, 0) ||
+      view.inFrame(p.x, p.y + VISIT_BODY.feet, p.z, 0)
+    );
   };
   /** Whether the figure on the stage is in the frame. */
   const inView = (view: DirectorView): boolean => stage.creature !== null && placeInView(stage.creature, view);

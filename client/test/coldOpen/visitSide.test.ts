@@ -18,7 +18,7 @@ import type { ColdDoor, ColdOpening } from "../../src/game/coldOpen/coldWorld.js
 import { DIRECTOR, emptyStage, pinholeView, type Stage } from "../../src/game/coldOpen/director.js";
 import { HER_LINES, HER_MANIFEST } from "../../src/game/coldOpen/herLines.js";
 import { aimAt, type LookTarget } from "../../src/game/coldOpen/lookSteer.js";
-import { CALM_LAST_TURN, SCREAM_HEARD, VISITS, createVisits, type VisitBeat } from "../../src/game/coldOpen/visits.js";
+import { CALM_TURN, SCREAM_HEARD, VISITS, createVisits, type VisitBeat } from "../../src/game/coldOpen/visits.js";
 import { skylineOf } from "../../src/game/coldOpen/skyline.js";
 import { newRide } from "../../src/sim/car/rules.js";
 import { newInside } from "../../src/sim/inside/rooms.js";
@@ -31,7 +31,7 @@ import { fixtureTown } from "./fixtureTown.js";
  * The scene wired, through its side: she steps out of the bar and looks about as she speaks, the controls hers only once her line ends;
  * each visit turns the view to the creature's head and stops her feet, the creature's voice as the turn reaches it, what was under way cut
  * first and her reaction as its line ends; the picture's distortion's gate held open while it is in the frame; the last holds the view on
- * it into the catch; under the calm choice nothing turns the view. The engine is stood in
+ * it into the catch; under the calm choice the view is turned only to a visit that can stand nowhere in the frame. The engine is stood in
  * for as it behaves: the input's sampler keeps a look the side may set (`setLook`), and a command is the side's filter of a sample.
  */
 
@@ -556,10 +556,11 @@ describe("the two captions, through the side", () => {
 
 describe("the calm last out of the frame, through the side", () => {
   it("holds it until its words and a second of her scream are heard: its turn, its line, then her scream, then the catch", async () => {
-    // Facing a tall wall 3 m off: under calm the last can only stand out of the frame, and the view is turned to it over 2 s.
+    // Facing a tall wall 3 m off: under calm the last can only stand out of the frame, and the view is turned to it over 2 s. The scene
+    // starts a second before the last (visits 1 to 6 past), so no turn to an earlier visit has carried the view off the wall.
     const town = fixtureTown(skylineOf([{ x: 320, z: 100 + 3 + 5, ux: 1, uz: 0, hu: 60, hv: 5, top: 60 }]));
     const stage = emptyStage();
-    const visits = createVisits(town, { calm: true, stage, lastWords: creatureVoiced()[6]! });
+    const visits = createVisits(town, { calm: true, stage, lastWords: creatureVoiced()[6]!, startAt: VISITS[6]!.at - 1 });
     const r = sideOn(visits, { start: { x: 320, z: 100, yaw: 0 } });
     await settle();
     let turn = -1;
@@ -577,12 +578,56 @@ describe("the calm last out of the frame, through the side", () => {
       }
       if (theirs > 0 && hers < 0 && r.log.slice(before).some((l) => l.startsWith("speak 2 "))) hers = i * DT;
     }
-    expect(turn).toBe(CALM_LAST_TURN);
+    expect(turn).toBe(CALM_TURN);
     expect(theirs).toBeGreaterThan(0);
     expect(hers).toBeGreaterThan(theirs);
     // Its words heard to their end before hers, and a second of her scream before the catch.
     expect(hers - theirs).toBeGreaterThanOrEqual(creatureVoiced()[6]! - 2 * DT);
     expect(caughtAt - hers).toBeGreaterThanOrEqual(SCREAM_HEARD - 1e-9);
+  }, 120_000);
+});
+
+describe("a calm visit 1 to 6 out of the frame, through the side", () => {
+  it("is turned to over 2 s with her feet stopped, its voice as the turn reaches its head, her reaction as its line ends, and stays while in the frame", async () => {
+    // Facing a tall wall 3 m off: under calm the first visit can only stand out of the frame.
+    const town = fixtureTown(skylineOf([{ x: 320, z: 100 + 3 + 5, ux: 1, uz: 0, hu: 60, hv: 5, top: 60 }]));
+    const stage = emptyStage();
+    const visits = createVisits(town, { calm: true, stage });
+    const r = sideOn(visits, { start: { x: 320, z: 100, yaw: 0 } });
+    await settle();
+    let beat: Extract<VisitBeat, { kind: "visit" }> | null = null;
+    let cameAt = -1;
+    let theirs = -1;
+    let hers = -1;
+    for (let i = 1; i <= 40 * FPS && hers < 0; i++) {
+      const before = r.log.length;
+      const seen = r.heard.length;
+      const cmd = r.frame(0);
+      for (const b of r.heard.slice(seen)) {
+        if (b.kind === "visit" && b.n === 1) {
+          beat = b as Extract<VisitBeat, { kind: "visit" }>;
+          cameAt = i * DT;
+        }
+        if (b.kind === "voice" && b.n === 1) theirs = i * DT;
+      }
+      // Her feet stopped from its coming until its voice.
+      if (cameAt > 0 && theirs < 0 && i * DT > cameAt) expect([cmd.moveX, cmd.moveZ], `${(i * DT).toFixed(2)} s`).toEqual([0, 0]);
+      if (theirs > 0 && hers < 0 && r.log.slice(before).some((l) => l.startsWith("speak 2 "))) hers = i * DT;
+    }
+    expect(beat).not.toBeNull();
+    expect(beat!.turn).toBe(CALM_TURN);
+    // Out of the frame she had as it came.
+    expect(pinholeView({ x: 320, y: EYE, z: 100 }, 0, 0, GAME_FOV, ASPECT).inFrame(beat!.head.x, beat!.head.y, beat!.head.z, 0)).toBe(false);
+    // Its voice on the frame after the turn's last.
+    expect(theirs - cameAt).toBeGreaterThanOrEqual(CALM_TURN - 1e-9);
+    expect(theirs - cameAt).toBeLessThanOrEqual(CALM_TURN + 3 * DT + 1e-9);
+    // The view on its head as its voice comes: the look written is the aim at it.
+    const aim = aimAt({ x: 320, y: EYE, z: 100 }, beat!.head);
+    expect(angle(r.me.yaw, aim.yaw)).toBeLessThan(0.02);
+    // Her reaction once its line has ended, and the figure still on the stage, in the frame.
+    expect(hers).toBeGreaterThan(theirs);
+    expect(r.stageOf().figure).toBe(1);
+    expect(r.stageOf().inView).toBe(true);
   }, 120_000);
 });
 
@@ -1014,7 +1059,8 @@ describe("calm, through the side", () => {
       for (const b of r.heard.slice(before)) {
         kinds.add(b.kind);
         if (b.kind === "visit") {
-          // Stood within the frame of the look she has: no turn asked (only a last that can stand nowhere in it is turned to, over 2 s).
+          // Stood within the frame of the look she has: no turn asked (only a visit that can stand nowhere in it is turned to, over 2 s;
+          // in this street every visit but the last has a place in it).
           if (b.turn > 0) {
             expect(b.n).toBe(7);
             turned = true;

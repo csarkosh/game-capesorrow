@@ -7,7 +7,7 @@ import { directorTown } from "../../src/game/coldOpen/coldTown.js";
 import { DIRECTOR, figureShows, pinholeView, type DirectorTown, type DirectorView } from "../../src/game/coldOpen/director.js";
 import { homeFor, pointAlong } from "../../src/game/coldOpen/home.js";
 import { groundOpen, townSkyline } from "../../src/game/coldOpen/skyline.js";
-import { CALM_LAST_TURN, SCREAM_HEARD, VISITS, VISIT_BODY, VISIT_PLACE, VOICE_DELAY, createVisits, type VisitBeat, type VisitRecord } from "../../src/game/coldOpen/visits.js";
+import { CALM_TURN, SCREAM_HEARD, VISITS, VISIT_BODY, VISIT_PLACE, VOICE_DELAY, createVisits, type VisitBeat, type VisitRecord } from "../../src/game/coldOpen/visits.js";
 import { creatureVoiced } from "../../src/game/coldOpen/herVoice.js";
 import { RAIL, STAIR, WHARF, mapDataFor } from "../../src/game/map/mapData.js";
 import { graphFor, type Graph } from "../../src/game/map/mapRoute.js";
@@ -20,7 +20,8 @@ import { skylineOf } from "../../src/game/coldOpen/skyline.js";
 
 /**
  * The seven visits: their timetable in played time, where each stands (its distance within 15 %, in plain sight, the first three ahead, each
- * nearer than the last), how each leaves, the last at 6 m on open ground with its hold and the catch, and the calm choice's frame. The
+ * nearer than the last), how each leaves (when no part of the figure is in the frame), the last at 6 m on open ground with its hold and the
+ * catch, and the calm choice's frame (a visit that can only stand out of it turned to, not skipped). The
  * placing is walked on the heavy seeds' own towns from the start and from three far points of the way home, standing still; and where the
  * search's later steps are reached: at a dead end found from the town's graph, on the docks, turned away from the way, walking the way home,
  * and under the calm choice at the porch. Every step's lines of sight are counted.
@@ -254,7 +255,7 @@ function hardOf(seed: number, who: Hard): Run | null {
  * The visits of a run as the ruled search must leave them: each of the seven placed or (1 to 6) skipped, once, in order, no later than its
  * time and 6 s (and a frame); the last never skipped, then the hold and the catch; every one placed nearer than the one placed before, in
  * plain sight from the eye of its frame (the head the view turns to, the head over its feet and the chest); and visits 1 to 3 placed by the
- * spec's rule or the nearer distance within 70 degrees of the facing of their frame.
+ * visit's own terms (`rule`) or the nearer distance within 70 degrees of the facing of their frame.
  */
 function ruled(town: DirectorTown, run: Run, label: string): void {
   expect(run.record.map((r) => r.n), label).toEqual([1, 2, 3, 4, 5, 6, 7]);
@@ -303,7 +304,7 @@ function nearestBuilding(seed: number, x: number, z: number): number {
 }
 
 describe("the visits' timetable", () => {
-  it("the timetable is the spec's", () => {
+  it("the timetable: each visit's time, distance, turn, stay and leaving", () => {
     expect(VISITS.map((v) => [v.at, v.distance, v.turn, v.seen, v.leave])).toEqual([
       [20, 110, 1.2, 2.5, "fade"],
       [38, 80, 1, 2.2, "fade"],
@@ -375,7 +376,7 @@ describe("staying in her view", () => {
     return { v, step, until, looking, beats, all, now: () => t };
   }
 
-  it("stays while its figure is in the frame, long past the old timetable's `seen`, and goes on the first frame its head and chest are both out of it", () => {
+  it("stays while its figure is in the frame, long past the old timetable's `seen`, and goes on the first frame no part of it is in it", () => {
     const r = inView();
     // She looks where the first stands from the moment it comes.
     const first = r.until(1);
@@ -395,6 +396,46 @@ describe("staying in her view", () => {
     expect(r.v.stage.creature).toBeNull();
     expect(r.v.stage.inView).toBe(false);
     expect(r.v.stage.figure).toBeNull();
+  });
+
+  it("visit 6 looked at 20 degrees down: the figure, its smoke and its distortion stay while any of it is in the frame, its head and chest above the picture", () => {
+    // The open grid, a walker at (320, 80) facing +z through the game's lens.
+    const town = fixtureTown(skylineOf([]));
+    const x = 320;
+    const z = 80;
+    const eye = { x, y: town.groundAt(x, z) + EYE, z };
+    let yaw = 0;
+    let pitch = 0;
+    const v = createVisits(town);
+    const step = (): readonly VisitBeat[] => v.step({ dt: DT, playing: true, x, z, yaw: 0, view: pinholeView(eye, yaw, pitch, GAME_FOV, ASPECT) });
+    let six: Extract<VisitBeat, { kind: "visit" }> | null = null;
+    for (let i = 0; i < SCENE / DT && six === null; i++) six = (step().find((b) => b.kind === "visit" && b.n === 6) as Extract<VisitBeat, { kind: "visit" }> | undefined) ?? null;
+    expect(six).not.toBeNull();
+    // Turned to it, level, until its turn has ended and it stands on the stage.
+    yaw = Math.atan2(six!.x - x, six!.z - z);
+    for (let t = 0; t < six!.turn + 2 * DT; t += DT) step();
+    expect(v.stage.figure).toBe(6);
+    // Then looked down 20 degrees, at its body and its pool: its head and its chest are out of the frame, its pelvis and its feet in it.
+    pitch = (-20 * Math.PI) / 180;
+    const low = pinholeView(eye, yaw, pitch, GAME_FOV, ASPECT);
+    const c = v.stage.creature!;
+    expect(low.inFrame(six!.head.x, six!.head.y, six!.head.z, 0), "the head").toBe(false);
+    expect(low.inFrame(c.x, c.y + VISIT_BODY.chest, c.z, 0), "the chest").toBe(false);
+    expect(low.inFrame(c.x, c.y + VISIT_BODY.pelvis, c.z, 0), "the pelvis").toBe(true);
+    expect(low.inFrame(c.x, c.y + VISIT_BODY.feet, c.z, 0), "the feet").toBe(true);
+    // For 2 s, before the last comes (3 s after it): no leaving, the same figure on the stage (its smoke drawn with it), and in the frame (the
+    // distortion's gate held open by `stage.inView`).
+    for (let t = 0; t < 2; t += DT) {
+      expect(step().filter((b) => b.kind === "leave"), `${t.toFixed(2)} s`).toEqual([]);
+      expect(v.stage.creature, `${t.toFixed(2)} s`).toBe(c);
+      expect(v.stage.figure, `${t.toFixed(2)} s`).toBe(6);
+      expect(v.stage.inView, `${t.toFixed(2)} s`).toBe(true);
+    }
+    // Looked away from it altogether: gone in that frame.
+    yaw += Math.PI;
+    pitch = 0;
+    expect(step().filter((b) => b.kind === "leave").map((b) => (b as { n: number }).n)).toEqual([6]);
+    expect(v.stage.figure).toBeNull();
   });
 
   it("is never gone before its view's turn reaches it: out of the frame as it comes, it stays its turn, then goes", () => {
@@ -661,20 +702,32 @@ describe("where the search's later steps are reached", () => {
     expect(found.length).toBeGreaterThan(0);
   }, timeLimit(240_000));
 
-  it("calm from the porch: each placed visit's head in the frame with no turn, but a last that can only stand out of it, turned to over 2 s", () => {
+  it("calm from the porch: none of the seven skipped; each placed visit's head in the frame with no turn, or, where it can only stand out of it, turned to over 2 s", () => {
     for (const seed of HEAVY_SEEDS) {
       const r = runOf(seed, "porch", true);
       const label = `seed ${seed} from the porch (calm)`;
       ruled(townOf(seed), r, label);
+      expect(r.record.filter((x) => x.how === "skipped").map((x) => x.n), label).toEqual([]);
       for (const v of visitsOf(r.beats)) {
         const inFrame = r.view.inFrame(v.head.x, v.head.y, v.head.z, 0);
-        if (v.n < 7) {
-          expect(v.turn, `${label}: visit ${v.n}`).toBe(0);
-          expect(inFrame, `${label}: visit ${v.n}`).toBe(true);
-        } else {
-          expect(v.turn, `${label}: the last`).toBe(inFrame ? 0 : CALM_LAST_TURN);
-        }
+        expect(v.turn, `${label}: visit ${v.n}`).toBe(inFrame ? 0 : CALM_TURN);
       }
+    }
+  }, timeLimit(240_000));
+
+  it("calm, facing a wall 3 m off: visits 1 to 6, which can only stand out of the frame, are not skipped but turned to over 2 s, those free at any bearing at their own time", () => {
+    const town = fixtureTown(skylineOf([{ x: 320, z: 100 + 3 + 5, ux: 1, uz: 0, hu: 60, hv: 5, top: 60 }]));
+    const r = stand(town, 320, 100, 0, true);
+    printRun("the wall ahead", r);
+    ruled(town, r, "the wall ahead");
+    expect(r.record.map((x) => x.how === "skipped")).toEqual([false, false, false, false, false, false, false]);
+    const placed = visitsOf(r.beats);
+    expect(placed.map((v) => v.n)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    for (const v of placed) {
+      expect(r.view.inFrame(v.head.x, v.head.y, v.head.z, 0), `visit ${v.n}`).toBe(false);
+      expect(v.turn, `visit ${v.n}`).toBe(CALM_TURN);
+      // Visits 4 to 6 may stand at any bearing from their time: they come then.
+      if (v.n >= 4 && v.n <= 6) expect(v.at - VISITS[v.n - 1]!.at, `visit ${v.n}`).toBeLessThanOrEqual(DT + 1e-9);
     }
   }, timeLimit(240_000));
 
@@ -788,10 +841,10 @@ describe("the last, held off by nothing", () => {
     const r = stand(town, 320, 100, 0, true, words);
     printRun("the wall ahead", r);
     const last = visitsOf(r.beats).find((b) => b.n === 7)!;
-    expect(last.turn).toBe(CALM_LAST_TURN);
+    expect(last.turn).toBe(CALM_TURN);
     const caught = r.beats.find((b) => b.kind === "catch")!;
     expect([VOICE_DELAY, SCREAM_HEARD]).toEqual([0.15, 1]);
-    const want = Math.max(DIRECTOR.catchWait, CALM_LAST_TURN + 1, CALM_LAST_TURN + VOICE_DELAY + words + SCREAM_HEARD);
+    const want = Math.max(DIRECTOR.catchWait, CALM_TURN + 1, CALM_TURN + VOICE_DELAY + words + SCREAM_HEARD);
     expect(want).toBeGreaterThan(DIRECTOR.catchWait);
     expect(Math.abs(caught.at - last.at - want)).toBeLessThanOrEqual(DT + 1e-9);
     // And where the calm last is in the frame, the hold is the visit's own.

@@ -159,7 +159,7 @@ export type Stage = {
   lens?: number | null;
   /** Which visit the figure on the stage is (1 to 7), else null (absent: none said). */
   figure?: number | null;
-  /** Whether the figure on the stage is in the frame (its head or its chest), as the visits saw it this frame (absent: not). */
+  /** Whether the figure on the stage is in the frame (any of its head, chest, pelvis or feet), as the visits saw it this frame (absent: not). */
   inView?: boolean;
 };
 
