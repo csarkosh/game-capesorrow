@@ -546,7 +546,11 @@
   "Cold, from the tap.": "Fría, del grifo.",
   "Smoked on cedar over alder, with greens and lemon.": "Ahumado en cedro sobre aliso, con hojas verdes y limón.",
   "A glass of the house red.": "Una copa del tinto de la casa.",
-  "Still, with a slice of lemon.": "Sin gas, con una rodaja de limón."
+  "Still, with a slice of lemon.": "Sin gas, con una rodaja de limón.",
+  "choose": "elegir",
+  "order": "pedir",
+  "put away": "guardar",
+  "Tap a line to order": "Toca una línea para pedir"
  },
  "signPatterns": [
   [

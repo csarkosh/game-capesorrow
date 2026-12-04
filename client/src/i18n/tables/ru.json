@@ -546,7 +546,11 @@
   "Cold, from the tap.": "Холодная, из-под крана.",
   "Smoked on cedar over alder, with greens and lemon.": "Копчёный на кедре над ольхой, с зеленью и лимоном.",
   "A glass of the house red.": "Бокал красного домашнего.",
-  "Still, with a slice of lemon.": "Без газа, с долькой лимона."
+  "Still, with a slice of lemon.": "Без газа, с долькой лимона.",
+  "choose": "выбрать",
+  "order": "заказать",
+  "put away": "убрать",
+  "Tap a line to order": "Коснитесь строки, чтобы заказать"
  },
  "signPatterns": [
   [

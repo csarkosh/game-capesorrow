@@ -38,7 +38,7 @@ import type { GaugeFeed } from "./gauges.js";
 import { VIEW_SEEN } from "./viewKeys.js";
 import { drinksNow } from "../../sim/needs/needs.js";
 import { CUT_OFF_LINE } from "../words.js";
-import { createSeated, listenMenuKey, type MenuKeyTarget } from "../needs/seated.js";
+import { createSeated, listenMenuKey, listenMenuNav, type MenuKeyTarget } from "../needs/seated.js";
 import { listenOrderKeys, ORDER_PICK, refusedPick, takeOrderBits, type OrderEntry, type OrderKeyTarget } from "../needs/orderList.js";
 import { HORN_HELD, createHornKey, type HornKeyTarget } from "./hornKey.js";
 import { SPORT, listenSportKey, setDriving, type SportKeyTarget } from "./sportMode.js";
@@ -201,6 +201,8 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
   const seated = createSeated(host.hud, (yaw, pitch) => host.input.setLook(yaw, pitch));
   const orders = (): readonly OrderEntry[] => seated.pickable();
   const undoMenuKey = listenMenuKey(typeof window === "undefined" ? null : (window as unknown as MenuKeyTarget), () => typeof document !== "undefined" && document.pointerLockElement !== null, () => seated.reopen());
+  // The arrow keys mark a row of the held menu and Enter takes it.
+  const undoMenuNav = listenMenuNav(typeof window === "undefined" ? null : (window as unknown as MenuKeyTarget), () => typeof document !== "undefined" && document.pointerLockElement !== null, seated);
   // Until when (the clock's seconds) the bartender's cut-off line stands as a heard line.
   let refusedUntil = -1;
   const undoOrderKeys = listenOrderKeys(typeof window === "undefined" ? null : (window as unknown as OrderKeyTarget), () => typeof document !== "undefined" && document.pointerLockElement !== null, () => orders().length);
@@ -334,6 +336,7 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       undoSportKey();
       undoOrderKeys();
       undoMenuKey();
+      undoMenuNav();
       seated.reset();
       ORDER_PICK.index = -1;
       HORN_HELD.button = false;

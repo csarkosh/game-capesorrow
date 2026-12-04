@@ -546,7 +546,11 @@
   "Cold, from the tap.": "차갑게, 수돗물로.",
   "Smoked on cedar over alder, with greens and lemon.": "삼나무 판에 오리나무로 훈제, 채소와 레몬을 곁들여.",
   "A glass of the house red.": "하우스 레드 와인 한 잔.",
-  "Still, with a slice of lemon.": "탄산 없이, 레몬 한 조각과 함께."
+  "Still, with a slice of lemon.": "탄산 없이, 레몬 한 조각과 함께.",
+  "choose": "선택",
+  "order": "주문",
+  "put away": "치우기",
+  "Tap a line to order": "줄을 눌러 주문"
  },
  "signPatterns": [
   [

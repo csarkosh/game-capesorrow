@@ -546,7 +546,11 @@
   "Cold, from the tap.": "冷たい水道水。",
   "Smoked on cedar over alder, with greens and lemon.": "杉板にのせハンノキで燻製、野菜とレモン添え。",
   "A glass of the house red.": "ハウスレッドをグラスで。",
-  "Still, with a slice of lemon.": "炭酸なし、レモンのスライス入り。"
+  "Still, with a slice of lemon.": "炭酸なし、レモンのスライス入り。",
+  "choose": "選ぶ",
+  "order": "注文",
+  "put away": "しまう",
+  "Tap a line to order": "行をタップして注文"
  },
  "signPatterns": [
   [

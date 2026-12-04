@@ -63,6 +63,12 @@ export const ITEM_SALMON = "Cedar-plank salmon";
 export const MENU_NOT_NOW = "Not now";
 /** The button (with a key beside it) that brings the card back after it was put away. One word. */
 export const MENU_OPEN = "Menu";
+/** The hint printed at the foot of the held menu, beside the keys it names (arrow keys; Enter; E): what each does. Each a word or two. */
+export const MENU_HINT_CHOOSE = "choose";
+export const MENU_HINT_ORDER = "order";
+export const MENU_HINT_AWAY = "put away";
+/** The same hint on a touch screen, a short sentence. */
+export const MENU_HINT_TAP = "Tap a line to order";
 /** The bar's board: one short line under each drink or bite. Dry, warm, a taproom's voice. */
 export const MENU_LINE_BAR_BEER = "Local amber, on tap.";
 export const MENU_LINE_BAR_WHISKEY = "Rye, neat or with one cube.";

@@ -546,7 +546,11 @@
   "Cold, from the tap.": "Kalt, aus dem Hahn.",
   "Smoked on cedar over alder, with greens and lemon.": "Auf Zeder über Erle geräuchert, mit Salat und Zitrone.",
   "A glass of the house red.": "Ein Glas vom roten Hauswein.",
-  "Still, with a slice of lemon.": "Still, mit einer Scheibe Zitrone."
+  "Still, with a slice of lemon.": "Still, mit einer Scheibe Zitrone.",
+  "choose": "wählen",
+  "order": "bestellen",
+  "put away": "weglegen",
+  "Tap a line to order": "Zum Bestellen Zeile antippen"
  },
  "signPatterns": [
   [

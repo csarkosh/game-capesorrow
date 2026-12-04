@@ -546,7 +546,11 @@
   "Cold, from the tap.": "Fraîche, du robinet.",
   "Smoked on cedar over alder, with greens and lemon.": "Fumé sur cèdre à l’aulne, avec salade et citron.",
   "A glass of the house red.": "Un verre de rouge de la maison.",
-  "Still, with a slice of lemon.": "Plate, avec une tranche de citron."
+  "Still, with a slice of lemon.": "Plate, avec une tranche de citron.",
+  "choose": "choisir",
+  "order": "commander",
+  "put away": "ranger",
+  "Tap a line to order": "Touchez une ligne pour commander"
  },
  "signPatterns": [
   [

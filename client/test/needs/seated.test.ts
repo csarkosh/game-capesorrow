@@ -1,7 +1,7 @@
 import "../../src/terrain.js";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { MenuView } from "../../src/hud.js";
-import { MENU_KEY, createSeated, listenMenuKey, type MenuKeyTarget, type SeatedSelf } from "../../src/game/needs/seated.js";
+import { MENU_KEY, createSeated, listenMenuKey, listenMenuNav, type MenuKeyTarget, type SeatedSelf } from "../../src/game/needs/seated.js";
 import { ORDER_PICK, listenOrderKeys, takeOrderBits, type OrderKeyTarget } from "../../src/game/needs/orderList.js";
 import { SERVICE, clearService, FALLBACK_SECONDS } from "../../src/game/needs/service.js";
 import { seatYaw } from "../../src/game/needs/seatedView.js";
@@ -19,10 +19,11 @@ const sitter = (r: typeof bar, order = { item: -1, ticks: 0 }): SeatedSelf => ({
 
 function made() {
   const shown: (MenuView | null)[] = [];
-  let actions: { pick(i: number): void; close(): void; reopen(): void } | undefined;
+  let actions: { pick(i: number): void; close(): void; reopen(): void; hover(row: number): void } | undefined;
   const looks: [number, number][] = [];
-  const seated = createSeated({ setMenu: (m, on) => { shown.push(m); actions = on; } }, (y, p) => looks.push([y, p]));
-  return { seated, shown, looks, act: () => actions! };
+  const rows: number[] = [];
+  const seated = createSeated({ setMenu: (m, on) => { shown.push(m); actions = on; }, setMenuRow: (r) => rows.push(r) }, (y, p) => looks.push([y, p]));
+  return { seated, shown, looks, rows, act: () => actions! };
 }
 
 beforeEach(() => {
@@ -165,5 +166,43 @@ describe("being seated in a room that serves", () => {
     for (let t = 0; t < 3; t += 0.1) seated.step(SEED, me, t);
     expect(SERVICE.active).toBe(false);
     expect(shown[shown.length - 1]!.open).toBe(true);
+  });
+  it("the arrow keys mark a row and Enter takes it: an item is ordered, Not now puts the card away; E puts it away and brings it back", () => {
+    const { seated, rows } = made();
+    const me = sitter(bar);
+    SERVICE.staff = false;
+    for (let t = 0; t < 3; t += 0.1) seated.step(SEED, me, t);
+    expect(seated.isOpen()).toBe(true);
+    expect(rows.at(-1)).toBe(0);
+    const ls: ((e: { code?: string; preventDefault?: () => void }) => void)[] = [];
+    const target: MenuKeyTarget = { addEventListener: (_t, l) => ls.push(l), removeEventListener: () => undefined };
+    listenMenuNav(target, () => true, seated);
+    let prevented = 0;
+    const press = (code: string): void => ls[0]!({ code, preventDefault: () => prevented++ });
+    press("ArrowDown");
+    expect(rows.at(-1)).toBe(1);
+    press("ArrowRight");
+    expect(rows.at(-1)).toBe(3);
+    press("Enter");
+    expect(ORDER_PICK.index).toBe(3);
+    ORDER_PICK.index = -1;
+    press("ArrowDown");
+    expect(rows.at(-1)).toBe(4);
+    expect(prevented).toBe(4);
+    press("Enter");
+    seated.step(SEED, me, 3.1);
+    expect(seated.isOpen()).toBe(false);
+    expect(ORDER_PICK.index).toBe(-1);
+    // Shut: the arrows and Enter are not the card's.
+    press("ArrowUp");
+    expect(prevented).toBe(5);
+    expect(rows.at(-1)).toBe(4);
+    seated.reopen();
+    seated.step(SEED, me, 3.2);
+    expect(seated.isOpen()).toBe(true);
+    expect(rows.at(-1)).toBe(0);
+    seated.reopen();
+    seated.step(SEED, me, 3.3);
+    expect(seated.isOpen()).toBe(false);
   });
 });

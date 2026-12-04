@@ -358,7 +358,7 @@ describe("the paper menu card", () => {
   it("shows the title, a line each with its key and its blurb, picks by index, closes, and brings the card back by its button", () => {
     const { container, hud } = made();
     const log: string[] = [];
-    const on = { pick: (i: number) => log.push(`pick ${i}`), close: () => log.push("close"), reopen: () => log.push("reopen") };
+    const on = { pick: (i: number) => log.push(`pick ${i}`), close: () => log.push("close"), reopen: () => log.push("reopen"), hover: (r: number) => log.push(`hover ${r}`) };
     hud.setMenu(card(true), on);
     const menu = container.querySelector("div.menu") as StandInElement;
     expect(menu.classList.contains("shown")).toBe(true);
@@ -368,6 +368,13 @@ describe("the paper menu card", () => {
     expect(lines[0]?.querySelector("span.key")?.textContent).toBe("1");
     expect(lines[0]?.querySelector("span.name")?.textContent).toBe("Beer");
     expect(lines[0]?.querySelector("span.blurb")?.textContent).toBe("Local amber, on tap.");
+    // Held open as two pages, the first item on the left with the title, the second on the right with Not now and the keys' hint.
+    expect(menu.querySelector("div.page.left")?.querySelector("h2")).not.toBeNull();
+    expect(menu.querySelector("div.page.right")?.querySelector("button.close")).not.toBeNull();
+    expect(menu.querySelector("p.hint.keys")?.querySelectorAll("kbd").length).toBe(6);
+    hud.setMenuRow(1);
+    expect(lines[1]?.classList.contains("marked")).toBe(true);
+    expect(lines[0]?.classList.contains("marked")).toBe(false);
     lines[1]?.click();
     (menu.querySelector("button.close") as StandInElement).click();
     expect(log).toEqual(["pick 1", "close"]);
