@@ -80,7 +80,7 @@ theirs (footage, sound, music, creatures) is used.** Do not copy any more of the
   strings over struck low strings (no tune), thinning after about five seconds; at 6.3 s the title cut to black and the
   music scaled to silence over half a second; 0.75 s of black and silence; then a cut to what comes next.
 
-The cold open's numbers (frames are thirtieths of a second): build 107 frames (3.6 s) over the director's lull; three
+The cold open's numbers (frames are thirtieths of a second): build 107 frames (3.6 s) over the last visit's hold (4 s, from the creature's last visit to the catch); three
 warning frames at -10, -6 and -3 before the sting; finish 57 frames (1.9 s): the runs and their pattern to frame 29, the
 patterned stretch 30 to 56; black held from frame 57 for 1.6 s; the card 6.3 s, then 0.75 s of black.
 
@@ -248,7 +248,7 @@ it), played by `coldSound.ts`, levelled by named numbers in `COLD_MIX` (`coldMix
   cold open no longer ducks a frame: its silence is the scene's own, scheduled from the catch on the audio clock (from the
   swell's end to the sting, nothing may raise it: test it at 60, 30, 20 and 15 frames a second, with pauses, stalls, an
   early catch and the audio clock ahead of the scene's).
-- The swell is the scene's, not a state: driven from the lull's clock so it rises along a curve no matter the frame rate.
+- The swell is the scene's, not a state: driven from the hold's clock (the build's anchor, `lull`) so it rises along a curve no matter the frame rate.
 - **The aftermath's sound** is one rendered instrument (`blast.ts`: a join, the held stretch, the fade), started with the
   roar on the audio clock and timed from the finish's end (the sting's beat carries it, from the scare's `endsIn`), through
   the same shaper, held through pause with the roar, its fade ending on the card's beat where the finish's level is cut
@@ -306,7 +306,7 @@ Follow `coldScare.ts`, `coldSide.ts` and `coldCatch.ts`.
 
 ### A moment the player controls
 
-The cold open's hit is scripted (the director's catch). A new scene's trigger may not be: headlights reaching a rock, a
+The cold open's hit is scripted (the catch, which comes when the last visit's hold ends). A new scene's trigger may not be: headlights reaching a rock, a
 door opened. Design it so:
 
 1. The scene picks the trigger (the event it can see) and anchors the build **forward from it**: `anchor("build")` when
@@ -324,14 +324,14 @@ door opened. Design it so:
 
 ### A long sound gesture without a lull
 
-The cold open's swell is driven from `the lull's clock`: seconds played since its build's anchor, which stands still in
+The cold open's swell is driven from the hold's clock: seconds played since its build's anchor, which stands still in
 pause. The general rule: a scene's long sound gesture (a swell, a drone's rise) is driven each frame from the time since
 its build's anchor, along a curve, with the strike at the finish taking it the rest of the way whenever the finish comes.
 Never from a timer of its own. Where the finish comes early, the gesture is cut with it.
 
 ### Scale: "shorter", "longer"
 
-The cold open's baseline: the build 107 frames (3.6 s) on the lull's anchor, first red frame at 0; three warning frames at
+The cold open's baseline: the build 107 frames (3.6 s) on the `lull` anchor (the start of the last visit's hold), first red frame at 0; three warning frames at
 -10, -6 and -3 before the sting; the finish 57 frames (1.9 s) from the sting (its runs to frame 29, the patterned stretch
 30 to 56), black held from frame 57 for 1.6 s. A variation scales the
 gaps and the runs but **keeps the shape**: a first single frame, shrinking gaps, bursts that lengthen, peaks that
