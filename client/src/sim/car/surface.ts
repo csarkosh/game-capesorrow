@@ -17,6 +17,8 @@ import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { onSpan } from "../town/bridgeDeck.js";
 import { onTownSpan } from "../town/townBridgeDeck.js";
 import { deckTopAt } from "../town/decks.js";
+import { worldJetties } from "../town/jettyDeck.js";
+import { trestleTopAt } from "../town/railDeck.js";
 import { pavedGround } from "../town/pavedGround.js";
 import { orient } from "../town/geom.js";
 import { drivePieces } from "../town/port/estuary/drives.js";
@@ -172,9 +174,22 @@ function dist2(x: number, z: number, ax: number, az: number, bx: number, bz: num
   return ex * ex + ez * ez;
 }
 
+/** Whether (x, z) is on the flat cap of a jetty: its line along x from the tip's end to the root, its half width across z (the mound's sides are open ground). */
+function onJettyCap(worldSeed: number, x: number, z: number): boolean {
+  const list = worldJetties(worldSeed);
+  for (let i = 0; i < list.length; i++) {
+    const j = list[i] as (typeof list)[number];
+    if (x >= j.x0 && x <= j.x1 && abs(z - j.z) <= j.half) return true;
+  }
+  return false;
+}
+
 /** What the ground is at the world point (x, z): `PAVED`, `GRAVEL`, `TRACKS` or `OPEN`. */
 export function surfaceAt(worldSeed: number, x: number, z: number): Surface {
   if (deckTopAt(worldSeed, x, z) !== null) return PAVED;
+  // A rail trestle's deck is the railroad's (`railDeck.ts`), a jetty's cap is paved (`jettyDeck.ts`): `CAR_SURFACE_RULE` 2, a tunable of the place (`carSurfaceVersion.ts`).
+  if (trestleTopAt(worldSeed, x, z) !== null) return TRACKS;
+  if (onJettyCap(worldSeed, x, z)) return PAVED;
   if (abs(x - roadCenterX(worldSeed, z)) <= ROAD_BED_HALF) return PAVED;
   // The road inland's bed, in the town and out (the engine's road, which the game paves: `inlandRoadCells.ts`). That is the town's valley's (valley 0): the roads inland of the coast's other valleys are the
   // engine's ground and nothing draws them, so they are not paved to the car.

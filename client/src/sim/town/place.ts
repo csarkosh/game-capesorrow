@@ -18,6 +18,7 @@ import { RAIL_CLEARING_TUNABLES, railFeatureMask } from "./railClearing.js";
 import { RAIL_GROUND_R, RAIL_TUNABLES, railGroundInto } from "./railGround.js";
 import { SPUR_GROUND_R, SPUR_GROUND_TUNABLES, spurGroundInto } from "./spurGround.js";
 import { DRIVE_GROUND_R, DRIVE_GROUND_TUNABLES, driveGroundInto } from "./driveGround.js";
+import { CAR_SURFACE_TUNABLES } from "./carSurfaceVersion.js";
 import { BRIDGE_TUNABLES } from "./bridgeVersion.js";
 import { ESTUARY_TUNABLES } from "./siteEstuary.js";
 import { SHORE_BISECT_STEPS, SHORE_SCAN_REACH, SHORE_SCAN_STEP, TOWN_ONE, TOWN_SEED_MIX } from "./siteFor.js";
@@ -94,6 +95,7 @@ export const PORTASHTON_PLACE: CoastOverlay = {
     ...ESTUARY_TUNABLES,
     ...STEP_TUNABLES,
     ...BRIDGE_TUNABLES,
+    ...CAR_SURFACE_TUNABLES,
     SHORE_SCAN_STEP,
     SHORE_SCAN_REACH,
     SHORE_BISECT_STEPS,
