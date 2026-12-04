@@ -1,0 +1,190 @@
+/**
+ * Which stop a point is in: `roadsideAt(seed, x, z)` answers the index of the stop whose pad, grown by `REACH` on every side, holds it, or -1.
+ *
+ * It is made to be asked at every terrain sample within a stop's reach of the road: nothing here makes an object, an array, a closure or a spread, or a `Map` lookup by a double, and no double
+ * is stored in an object's field (a store into a typed array makes nothing; a field makes a heap number). The tables are module-level typed arrays; the world asked about is held in a register,
+ * so that the same world asked again is one comparison and another world is a switch (`use`, out of line, which may make the table where it was not made: the walk). A point out of band
+ * costs a division, a floor, two comparisons and one `Uint8Array` read (`touch`: whether any stop's reach meets the slot); a point in the band of a stop's slot, a read of the centre line's x
+ * (two array reads and a blend) and the rectangle's four comparisons for each of at most three stops (the slot's own and the neighbours' that reach into it).
+ *
+ * The frame is the road's: across is `u = x - centreX(z)`, along is z, as the engine measures its bed. `centreX` is the engine's `roadCenterX` at every station of the walk (10 m) and a straight
+ * line between two of them; the engine's own line stands within `ROADSIDE_FRAME_ERROR` of that (a test measures it), small against `REACH`. A hook that is handed the engine's `u` asks
+ * `roadsideAtU`, which reads no centre line at all.
+ *
+ * Where two reaches hold a point the lower index answers. Beyond the slots walked (z under -19,968 or over 20,224 less a reach) the answer is -1.
+ *
+ * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only.
+ */
+import { INDEX_COUNT, INDEX_FIRST, buildStops, emptyStops, type StopTable } from "./stops.js";
+import { walkWorld } from "./walk.js";
+import { REACH, SLOT, STATION } from "./tunables.js";
+
+/** The farthest the centre line stands from the engine's own between stations, metres: set by the test that measures it, here as the bound the frame is promised within. */
+export const ROADSIDE_FRAME_ERROR = 0.1;
+
+/** A table made ready to be asked: the stops' reaches as arrays, a flag per slot. */
+type Ready = {
+  readonly table: StopTable;
+  /** Per stop: the reach's bounds along z and across u. */
+  readonly zLo: Float64Array;
+  readonly zHi: Float64Array;
+  readonly uLo: Float64Array;
+  readonly uHi: Float64Array;
+  /** Per slot of the index: 1 where some stop's reach meets the slot. */
+  readonly touch: Uint8Array;
+};
+
+/** The tables made, by seed: looked up by key and never walked. */
+const TABLES = new Map<number, Ready>();
+
+/** Makes a table ready: the reaches and the slots they touch. */
+function ready(table: StopTable): Ready {
+  const n = table.n;
+  const zLo = new Float64Array(n);
+  const zHi = new Float64Array(n);
+  const uLo = new Float64Array(n);
+  const uHi = new Float64Array(n);
+  const touch = new Uint8Array(INDEX_COUNT);
+  for (let i = 0; i < n; i++) {
+    const half = (table.length[i] as number) / 2;
+    zLo[i] = (table.z[i] as number) - half - REACH;
+    zHi[i] = (table.z[i] as number) + half + REACH;
+    const near = table.near[i] as number;
+    const depth = table.depth[i] as number;
+    const side = table.side[i] as number;
+    uLo[i] = (side > 0 ? near : near - depth) - REACH;
+    uHi[i] = (side > 0 ? near + depth : near) + REACH;
+    const a = Math.floor((zLo[i] as number) / SLOT) - INDEX_FIRST;
+    const b = Math.floor((zHi[i] as number) / SLOT) - INDEX_FIRST;
+    for (let s = a < 0 ? 0 : a; s <= b && s < INDEX_COUNT; s++) touch[s] = 1;
+  }
+  return { table, zLo, zHi, uLo, uHi, touch };
+}
+
+// The table asked about now, and its seed.
+const SEED = new Float64Array(1);
+SEED[0] = NaN;
+let TABLE: StopTable = emptyStops();
+let ZLO: Float64Array = new Float64Array(0);
+let ZHI: Float64Array = new Float64Array(0);
+let ULO: Float64Array = new Float64Array(0);
+let UHI: Float64Array = new Float64Array(0);
+let TOUCH: Uint8Array = new Uint8Array(INDEX_COUNT);
+let INDEX: Int32Array = new Int32Array(INDEX_COUNT).fill(-1);
+let CX: Float64Array = new Float64Array(0);
+let CX0 = 0;
+
+/** Makes `ready` the table asked about. */
+function select(seed: number, r: Ready): void {
+  TABLE = r.table;
+  ZLO = r.zLo;
+  ZHI = r.zHi;
+  ULO = r.uLo;
+  UHI = r.uHi;
+  TOUCH = r.touch;
+  INDEX = r.table.index;
+  CX = r.table.cx;
+  CX0 = r.table.cxFirst;
+  SEED[0] = seed;
+}
+
+/** The table of `seed` made ready, made by the walk where it was not made or installed before. Out of line: the answer's slow road. */
+export function use(seed: number): void {
+  let r = TABLES.get(seed);
+  if (r === undefined) {
+    r = ready(buildStops(walkWorld(seed)).table);
+    TABLES.set(seed, r);
+  }
+  select(seed, r);
+}
+
+/** Keeps a table made elsewhere (`prepare.ts`) as the world's, and answers whether it was taken. */
+export function keep(seed: number, table: StopTable): boolean {
+  if (TABLES.has(seed)) return false;
+  TABLES.set(seed, ready(table));
+  SEED[0] = NaN;
+  return true;
+}
+
+/** Whether the world's table is held by this thread. */
+export function held(seed: number): boolean {
+  return TABLES.has(seed);
+}
+
+/** The table of a world (made if it was not): for what asks once, a test, the dev page. */
+export function stopsFor(seed: number): StopTable {
+  use(seed);
+  return TABLE;
+}
+
+/** The number of stops of the world asked about last (`use`, or any lookup). */
+export function stopCount(): number {
+  return TABLE.n;
+}
+
+/**
+ * The index of the stop whose reach holds the world point (x, z), or -1. The centre line is the table's: see this file's head.
+ */
+export function roadsideAt(seed: number, x: number, z: number): number {
+  if (seed !== SEED[0]) use(seed);
+  const s = Math.floor(z / SLOT) - INDEX_FIRST;
+  if (s < 0 || s >= INDEX_COUNT || TOUCH[s] === 0) return -1;
+  // The centre line at z: between the two stations either side, straight.
+  const f = z / STATION - CX0;
+  const k = Math.floor(f);
+  if (k < 0 || k + 1 >= CX.length) return -1;
+  const u = x - ((CX[k] as number) + ((CX[k + 1] as number) - (CX[k] as number)) * (f - k));
+  for (let c = s - 1; c <= s + 1; c++) {
+    if (c < 0 || c >= INDEX_COUNT) continue;
+    const i = INDEX[c] as number;
+    if (i < 0) continue;
+    if (z >= (ZLO[i] as number) && z <= (ZHI[i] as number) && u >= (ULO[i] as number) && u <= (UHI[i] as number)) return i;
+  }
+  return -1;
+}
+
+/** `roadsideAt` for a hook that is handed the engine's offset `u` from the highway's centre line: no centre line is read. */
+export function roadsideAtU(seed: number, u: number, z: number): number {
+  if (seed !== SEED[0]) use(seed);
+  const s = Math.floor(z / SLOT) - INDEX_FIRST;
+  if (s < 0 || s >= INDEX_COUNT || TOUCH[s] === 0) return -1;
+  for (let c = s - 1; c <= s + 1; c++) {
+    if (c < 0 || c >= INDEX_COUNT) continue;
+    const i = INDEX[c] as number;
+    if (i < 0) continue;
+    if (z >= (ZLO[i] as number) && z <= (ZHI[i] as number) && u >= (ULO[i] as number) && u <= (UHI[i] as number)) return i;
+  }
+  return -1;
+}
+
+/**
+ * The records, as numbers, of the world asked about last: each answers one field of stop `i` and makes nothing. (Kept to the reads a later stage's hook will want; the table itself,
+ * `stopsFor(seed)`, has every array.)
+ */
+export function stopKind(i: number): number {
+  return TABLE.kind[i] as number;
+}
+export function stopSlot(i: number): number {
+  return TABLE.slot[i] as number;
+}
+export function stopSide(i: number): number {
+  return TABLE.side[i] as number;
+}
+export function stopStation(i: number): number {
+  return TABLE.z[i] as number;
+}
+export function stopNear(i: number): number {
+  return TABLE.near[i] as number;
+}
+export function stopDepth(i: number): number {
+  return TABLE.depth[i] as number;
+}
+export function stopLength(i: number): number {
+  return TABLE.length[i] as number;
+}
+export function stopCut(i: number): number {
+  return TABLE.cut[i] as number;
+}
+export function stopHeight(i: number): number {
+  return TABLE.h0[i] as number;
+}
