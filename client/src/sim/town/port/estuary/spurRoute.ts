@@ -216,9 +216,16 @@ function check(inp: SpurRouteIn, pts: readonly Pt[], serves: SpurMode, end: Pt):
     if (!isWay(st)) continue;
     const reach = st.width / 2 + SPUR_ROUTE.STREET_CLEAR;
     const at: number[] = [];
+    // The street's box: a piece of the route whose own box lies clear of it (by more than the clearance asked) neither crosses it nor comes within that of it.
+    const sx0 = Math.min(st.a.x, st.b.x);
+    const sx1 = Math.max(st.a.x, st.b.x);
+    const sz0 = Math.min(st.a.z, st.b.z);
+    const sz1 = Math.max(st.a.z, st.b.z);
+    const clear = (a: Pt, b: Pt, gap: number): boolean => Math.min(a.x, b.x) - sx1 > gap || sx0 - Math.max(a.x, b.x) > gap || Math.min(a.z, b.z) - sz1 > gap || sz0 - Math.max(a.z, b.z) > gap;
     for (let i = 1; i < n; i++) {
       const a = pts[i - 1] as Pt;
       const b = pts[i] as Pt;
+      if (clear(a, b, 1e-6)) continue;
       const c = segCross(a, b, st.a, st.b);
       if (c === null) continue;
       const sl = Math.max(1e-9, dist(st.a, st.b));
@@ -228,6 +235,7 @@ function check(inp: SpurRouteIn, pts: readonly Pt[], serves: SpurMode, end: Pt):
       at.push((ss[i - 1] as number) + c.t * tl);
     }
     for (let i = 1; i < n; i++) {
+      if (clear(pts[i - 1] as Pt, pts[i] as Pt, reach + 1e-6)) continue;
       const mid = ((ss[i - 1] as number) + (ss[i] as number)) / 2;
       if (at.some((q) => Math.abs(q - mid) < SPUR_ROUTE.NEAR_CROSSING)) continue;
       if (segSegDist(pts[i - 1] as Pt, pts[i] as Pt, st.a, st.b) < reach) return bad(`street ${st.id} near`);
