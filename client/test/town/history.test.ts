@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { COMPASS, gridAngle } from "../../src/sim/town/bearings.js";
 import { contains, dist, segDist } from "../../src/sim/town/geom.js";
 import { RAIL_OFFSET } from "../../src/sim/town/rail.js";
-import { analyseShore, roadAt, shoreAt } from "../../src/sim/town/shore.js";
+import { roadAt, shoreAt } from "../../src/sim/town/shore.js";
 import { SEEDS, townFor } from "./sites.js";
 
 const dec = (y: number): number => Math.floor(y / 10) * 10;
@@ -188,75 +188,36 @@ describe("form follows history", () => {
     expect(cleared / clearedTowns).toBeLessThan(untouched / untouchedTowns);
   });
 
-  it("the seam exists whenever two plats do and their bearings differ by at least 25 degrees, and is where they actually touch", () => {
-    let wide = 0;
-    let seamless = 0;
+  it("has no seam between its two plats on the estuary: the waterfront plat and the compass plat are one square grid (the quay along x, the compass grid's lines north-south and east-west: a quarter turn apart), the downtown's cross streets carry on into the company's", () => {
     for (const seed of SEEDS) {
       const { plan } = townFor(seed);
-      expect(plan.plats.length).toBeGreaterThanOrEqual(2);
+      expect(plan.plats.length, `seed ${seed}`).toBeGreaterThanOrEqual(2);
       const [a, b] = plan.plats;
-      const angle = gridAngle(a!.bearing, b!.bearing);
-      // The geometry of the coast allows 12 to 37 degrees between the old grid and the compass.
-      expect(angle, `seed ${seed}`).toBeGreaterThanOrEqual(12);
-      expect(angle, `seed ${seed}`).toBeLessThanOrEqual(37.5);
-      if (angle >= 25) wide++;
-      // Where the town's company blocks touch the old plat (and they do not where the land between them was left as woods) there is a seam.
-      const poly = plan.plats[0]!.polygon;
-      const touching = plan.blocks.some(
-        (x) =>
-          x.plat === "company" &&
-          x.polygon.some((c) =>
-            poly.some((a, i) => {
-              // The plat's first edge is its quay; the seam is the other three.
-              const b = poly[(i + 1) % poly.length]!;
-              if (segDist({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }, plan.quay.a, plan.quay.b) < 5) return false;
-              const l2 = (b.x - a.x) ** 2 + (b.z - a.z) ** 2;
-              const t = ((c.x - a.x) * (b.x - a.x) + (c.z - a.z) * (b.z - a.z)) / l2;
-              return t > 0.02 && t < 0.98 && segDist(c, a, b) < 0.3;
-            }),
-          ),
-      );
-      if (touching) expect(plan.seams.length, `seed ${seed}`).toBeGreaterThanOrEqual(1);
-      else seamless++;
-      for (const seam of plan.seams) {
-        expect(seam.angle).toBeCloseTo(angle, 5);
-        expect(plan.streets[seam.street]!.seam, `seed ${seed}`).toBe(true);
-      }
-      // Company blocks are cut: some have 3, 5 or 6 corners (where the company's plat stands at all).
-      if (plan.blocks.some((x) => x.plat === "company")) expect(plan.blocks.filter((x) => x.plat === "company" && x.polygon.length !== 4).length, `seed ${seed}`).toBeGreaterThan(0);
+      // Parallel grids: the angle between them is a multiple of a quarter turn (90 degrees, the triples (1, 0, 1) and (0, 1, 1)), so there is no skewed seam to record.
+      expect(gridAngle(a!.bearing, b!.bearing) % 90, `seed ${seed}`).toBe(0);
+      expect(plan.seams, `seed ${seed}`).toEqual([]);
+      expect(plan.streets.some((s) => s.seam === true), `seed ${seed}`).toBe(false);
+      // The plats meet where the downtown's cross streets run on: some company block stands in line with a cross street of the old plat.
+      const cross = plan.streets.filter((s) => s.plat === "old" && s.kind === "street" && Math.abs(s.b.z - s.a.z) > 0 && Math.abs(s.b.x - s.a.x) < 0.01);
+      expect(cross.length, `seed ${seed}`).toBeGreaterThan(2);
+      // The company's blocks are the compass grid's cells clipped to the zones' bands by rectangles (the old plat's skewed grid, whose blocks were cut to 3, 5 or 6 corners, is gone): every one has four corners.
+      for (const x of plan.blocks.filter((y) => y.plat === "company")) expect(x.polygon.length, `seed ${seed} block ${x.id}`).toBe(4);
     }
-    expect(wide).toBeGreaterThan(10);
-    expect(seamless).toBeLessThan(8);
   });
 
-  it("the old plat is laid to what the history says: the highway's own line, the first wharf or a railroad's survey", () => {
-    const bases: string[] = [];
+  it("the old plat is the wharf plat along the bank: the first plat's basis is the wharf on every estuary, its bearing the triple (1, 0, 1) (the quay along x) whatever the highway's bearing, the compass the company's", () => {
     for (const seed of SEEDS) {
-      const { plan, site } = townFor(seed);
-      const shore = analyseShore(site);
+      const { plan } = townFor(seed);
       const f = plan.history.firstPlat;
-      bases.push(f.basis);
+      expect(f.basis, `seed ${seed}`).toBe("wharf");
+      expect(f.bearing, `seed ${seed}`).toEqual({ a: 1, b: 0, c: 1, deg: 90 });
       expect(plan.plats[0]!.bearing).toEqual(f.bearing);
       expect(plan.plats[1]!.bearing).toEqual(COMPASS);
       const sentence = plan.history.events.find((e) => e.kind === "first plat")!.text;
-      if (f.basis === "road") {
-        // The highway runs 12 degrees or more off north, and the plat is laid to the triple nearest it.
-        expect(Math.abs(shore.roadBearing.deg), `seed ${seed}`).toBeGreaterThanOrEqual(12);
-        expect(f.bearing).toEqual(shore.roadBearing);
-        expect(sentence).toMatch(/wagon road/);
-        // The highway is then the main street: no street of the plat's own is called main.
-        expect(plan.streets.some((s) => s.kind === "main")).toBe(false);
-      } else {
-        // The highway runs near north, so the history says what the plat was laid to instead, 22 to 37 degrees off the compass.
-        expect(Math.abs(shore.roadBearing.deg), `seed ${seed}`).toBeLessThan(12);
-        expect(Math.abs(f.bearing.deg)).toBeGreaterThanOrEqual(22);
-        expect(Math.abs(f.bearing.deg)).toBeLessThanOrEqual(37);
-        expect(sentence).toMatch(f.basis === "wharf" ? /wharf/ : /survey/);
-        expect(plan.streets.some((s) => s.kind === "main")).toBe(true);
-      }
+      expect(sentence).toMatch(/wharf/);
+      // The plat has a main street of its own (the highway is not the town's main street).
+      expect(plan.streets.some((s) => s.kind === "main")).toBe(true);
     }
-    expect(bases).toContain("road");
-    expect(bases.some((b) => b !== "road")).toBe(true);
   });
 
   it("the core's vacancy is the share the present-day layer names, capped at 0.10 (what the history's share would add beyond the cap is not built vacant: the main city is not a dying one, and nothing is given to the outer blocks or the dock)", () => {

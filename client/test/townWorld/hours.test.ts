@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { finish } from "@csarkosh/engine/game/syncJobs";
 import { sunAltitudeDeg } from "@csarkosh/engine/game/skyWait";
 import {
-  ALWAYS_CODE, DAWN_HOUR, DUSK_HOUR, FADE_HOURS, NIGHT_BASE, NIGHT_FADE_HOURS, ON_STEPS, OFF_STEPS, TRADES_WITH_HOURS, UNTIL_DAWN, hoursCode, hoursOf, hoursOfCode, isNightCode, isOpen, nightCode, nightShare, nightTimes, openShare, unitHours, type Hours,
+  ALWAYS_CODE, DAWN_HOUR, DUSK_HOUR, FADE_HOURS, NIGHT_BASE, NIGHT_FADE_HOURS, ON_STEPS, OFF_STEPS, TRADES_WITH_HOURS, UNTIL_DAWN, hoursCode, hoursOf, hoursOfCode, isNightCode, isOpen, isSignNightCode, nightCode, nightShare, nightTimes, openShare, unitHours, type Hours,
 } from "../../src/game/town/hours.js";
 import { SURFACE_FLOATS } from "../../src/game/town/meshBuilder.js";
 import { leftOn } from "../../src/game/town/shopSigns.js";
@@ -202,6 +202,9 @@ describe("opening hours", () => {
     for (let o = 0; o < ON_STEPS; o++) for (let c = 0; c < OFF_STEPS; c++) valid.add(nightCode(o, c));
     const codes = new Map<number, number>();
     let layered = 0;
+    let negative = 0;
+    let unknown = 0;
+    let offLayer = 0;
     for (const batch of town) {
       const a = batch.arrays;
       for (let i = 0; i < a.positions.length / 3; i++) {
@@ -211,16 +214,20 @@ describe("opening hours", () => {
         layered++;
         // The float is also where a wall's corner carries its height over the ground (`skyShade.ts`, `footCode`), always under a half:
         // an hours' code is 1 or more, and that is how the material tells the two apart.
-        expect(spare).toBeGreaterThanOrEqual(0);
+        // (Each kind of fault is counted and held to none once: an `expect` for each of the town's layered vertices, three a vertex, was most of this test's time.)
+        if (!(spare >= 0)) negative++;
         const code = spare < 0.5 ? 0 : spare;
-        expect(valid.has(code)).toBe(true);
+        if (!valid.has(code)) unknown++;
         if (code > 0) {
           // Only the standing layer's rooms carry one.
-          expect(batch.layer).toBe("solid");
+          if (batch.layer !== "solid") offLayer++;
           codes.set(code, (codes.get(code) ?? 0) + 1);
         }
       }
     }
+    expect(negative, "layered vertices with a negative float").toBe(0);
+    expect(unknown, "layered vertices with a code that is no hours' code").toBe(0);
+    expect(offLayer, "hours' codes outside the standing layer").toBe(0);
     expect(layered).toBeGreaterThan(1000);
     // Every open unit with hours has its code on some vertices.
     const want = new Set<number>();
@@ -249,11 +256,11 @@ describe("opening hours", () => {
       for (let i = 0; i < a.positions.length / 3; i++) {
         const code = a.surface[i * SURFACE_FLOATS + 10] as number;
         const glow = a.surface[i * SURFACE_FLOATS + 3] as number;
-        // Only a pair or the always code (a sign has no night code), and only on a face that glows.
+        // Only a pair or the always code, or a venue's board lit in the dark alone (the third band: `signNightCode`); a sign has no night code of a lamp's; and only on a face that glows.
         if (code > 0) {
           expect(glow).toBeGreaterThan(0);
           expect(isNightCode(code)).toBe(false);
-          expect(code).toBeLessThanOrEqual(ALWAYS_CODE);
+          expect(code <= ALWAYS_CODE || isSignNightCode(code), `${code}`).toBe(true);
           coded++;
         }
       }

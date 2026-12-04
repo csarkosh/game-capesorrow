@@ -21,11 +21,15 @@ import { buildingGeometry } from "./buildingGeometry.js";
 import { propsGeometry } from "./props/index.js";
 import { endsGeometry } from "./endsGeometry.js";
 import { groundGeometry } from "./groundGeometry.js";
+import { driveGeometry } from "./driveGeometry.js";
+import { parkGeometry } from "./parkGeometry.js";
 import { yardGeometry } from "./yardGeometry.js";
-import { boatsGeometry, lightGeometry, millGeometry, pilingGeometry, terminalGeometry } from "./harbourGeometry.js";
+import { boatsGeometry, fixturesGeometry, lightGeometry, millGeometry, pilingGeometry, terminalGeometry } from "./harbourGeometry.js";
 import { MeshBuilder, type MeshArrays } from "./meshBuilder.js";
 import { deckGeometryAll, railGeometry, wharfGeometry } from "./pileGeometry.js";
 import { quayGeometry } from "./quayGeometry.js";
+import { festoonGeometry } from "./festoonGeometry.js";
+import { poolGeometry, washGeometry } from "./poolLight.js";
 import { roadGeometry } from "./roadGeometry.js";
 import { spurGeometry } from "./spurGeometry.js";
 import { stairGeometry } from "./stairGeometry.js";
@@ -62,20 +66,21 @@ export type TownBatch = {
 export const HEIGHT_MEMO_CAP = 32768;
 
 /**
- * A height of the ground remembered by the point read to the millimetre, up to `cap` points; when the table is full it is emptied. The height is a pure
- * function of the point, so what is forgotten is read again and is the same number.
+ * A height of the ground remembered by its point, up to `cap` points; when the table is full it is emptied. The height is a pure function of the point, so what is forgotten is read again and is
+ * the same number, and so is what is kept: a bucket of a millimetre holds ONE point's height, and is used only for that very point (its x and z to the last bit), never for a neighbour within the
+ * millimetre. (It once served any point of the bucket the height of the first one asked, so that what a build read depended on which points had been asked before it: two builds of one ground, the
+ * second with the table the first left, differed in the last digits of a few coordinates, and a table emptied at another moment gave another town.)
  */
 export function heightMemo(read: (x: number, z: number) => number, cap: number = HEIGHT_MEMO_CAP): { at: (x: number, z: number) => number; size: () => number } {
-  const memo = new Map<number, number>();
+  const memo = new Map<number, { x: number; z: number; h: number }>();
   return {
     at(x, z) {
       const key = Math.round(x * 1000) * 4000003 + Math.round(z * 1000);
-      let h = memo.get(key);
-      if (h === undefined) {
-        h = read(x, z);
-        if (memo.size >= cap) memo.clear();
-        memo.set(key, h);
-      }
+      const hit = memo.get(key);
+      if (hit !== undefined && hit.x === x && hit.z === z) return hit.h;
+      const h = read(x, z);
+      if (hit === undefined && memo.size >= cap) memo.clear();
+      memo.set(key, { x, z, h });
       return h;
     },
     size: () => memo.size,
@@ -92,7 +97,7 @@ export function townGround(worldSeed: number): TownGround {
 }
 
 /** Everything of the town, as batches. `from` is where the player starts: the cells nearest it come first. */
-export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; z: number }, atlas: SignAtlas = new SignAtlas(detail === "low" ? 2048 : 4096, detail === "low" ? 1024 : 2048, detail === "low" ? 36 : 56), through = false): Slices<TownBatch[]> {
+export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; z: number }, atlas: SignAtlas = new SignAtlas(detail === "low" ? 2048 : 4096, detail === "low" ? 1152 : 2048, detail === "low" ? 36 : 56), through = false): Slices<TownBatch[]> {
   const cells = new Map<string, { cx: number; cz: number; flat: MeshBuilder; solid: MeshBuilder; shade: MeshBuilder; haze: MeshBuilder; through: MeshBuilder; glass: MeshBuilder; sign: MeshBuilder }>();
   const cell = (x: number, z: number): { flat: MeshBuilder; solid: MeshBuilder; shade: MeshBuilder; haze: MeshBuilder; through: MeshBuilder; glass: MeshBuilder; sign: MeshBuilder } => {
     const cx = Math.floor(x / CELL);
@@ -117,6 +122,8 @@ export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; 
   resetSeam();
   resetBoxes();
   resetBoards();
+  // The light of each open shop on its sidewalk comes first in the shade layer (`poolLight.ts`): the dark at the walls' feet, at the steps and under what stands there is laid over it.
+  poolGeometry(g, sinks.shade, detail);
   streetGeometry(g, sinks.flat, sinks.solid, detail, detail === "low" ? undefined : sinks.shade);
   stairGeometry(g, sinks.solid, detail === "low" ? undefined : sinks.shade);
   // What stands in many cells finds its own cell's sheet of dark by its place.
@@ -124,13 +131,17 @@ export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; 
   inDark(() => endsGeometry(g, sinks.flat, sinks.solid));
   groundGeometry(g, sinks.flat);
   yardGeometry(g, sinks.flat);
+  // The beach park, where the plan has its site (`parkGeometry.ts`).
+  parkGeometry(g, sinks.flat, sinks.solid);
+  // The drives to the Coast Guard's station and the depot: their yards, strips and aprons (`driveGeometry.ts`).
+  driveGeometry(g, sinks.flat);
   inDark(() => roadGeometry(g, sinks.flat, sinks.solid));
   yield;
   quayGeometry(g, sinks.solid, sinks.flat);
   for (const street of g.plan.streets) if (street.kind === "wharf") wharfGeometry(g, street, sinks.solid);
   deckGeometryAll(g, sinks.solid);
   railGeometry(g, sinks.solid);
-  spurGeometry(g, sinks.solid, detail);
+  spurGeometry(g, sinks.solid, detail, sinks.flat, detail === "low" ? undefined : sinks.shade);
   yield;
   boatsGeometry(g, sinks.solid);
   pilingGeometry(g, sinks.solid);
@@ -138,8 +149,11 @@ export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; 
   inDark(() => {
     millGeometry(g, sinks.solid);
     terminalGeometry(g, sinks.solid);
+    fixturesGeometry(g, sinks.solid);
     lightGeometry(g, sinks.solid);
   });
+  // The strings of bulbs between the quay's lamp posts and the public pier's (`festoonGeometry.ts`).
+  festoonGeometry(g, sinks.solid, detail, sinks.glass);
   yield;
 
   yield* propsGeometry(g, { solid: sinks.solid, glass: sinks.glass, flat: sinks.flat, ...(detail === "low" ? {} : { shade: sinks.shade }) }, detail, sliceDue);
@@ -155,6 +169,9 @@ export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; 
     buildingGeometry(g, b, roles.get(b.id) ?? null, sinks.solid, detail, extras);
     if (sliceDue()) yield;
   }
+  yield;
+  // The wash of light on the wall over each open front, after the panes (the pools on the sidewalk were laid first in the shade layer).
+  washGeometry(g, sinks.glass, detail);
   yield;
   // The tufts that grow in the street's seams and at the feet of walls and posts (`growth.ts`); after the houses, whose doors and walls it reads (`houseSeam.ts`).
   seamGround(g, sinks.flat, detail);
@@ -180,6 +197,15 @@ export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; 
     const kept = atlas.carry(b.arrays.uvs, b.arrays.indices);
     if (kept !== b.arrays.indices) b.arrays.indices = kept as Uint32Array;
   }
+  // What the build kept to check its own laying against (the marks laid on the ground, the faces and standing pieces of the walls, the tufts' sites and the
+  // houses' spots, the boxes and boards on the walls) is read by nothing once the batches are made: a street's streamed cell lays on a ground of its own, and a
+  // room is built 60 m over the street, where no face of the town stands. Let it go, so the page's heap holds the town's meshes and not its working.
+  forgetMarks(g);
+  resetLedger();
+  resetGrowth();
+  resetSeam();
+  resetBoxes();
+  resetBoards();
   const shown = batches.filter((b) => b.layer !== "sign" || b.arrays.indices.length > 0);
   batches.length = 0;
   batches.push(...shown);

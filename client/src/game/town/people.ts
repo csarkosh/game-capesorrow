@@ -9,7 +9,7 @@
  * in a dining room, a cafe or a counter service room customers sit at tables and booths and eat; at a bar they sit on the stools, stand at
  * a high table with a drink or play pool; in a shop they browse the shelves, racks and cases or wait at the till; in a laundromat they load
  * a washer, fold, wait on a bench or look at their phone; in a workshop someone works at a bench. Where the service point is deeper than the
- * zone, the staff work at something in it instead (stock a shelf, wipe a front table), and if nothing there gives them work there is no staff.
+ * zone, the staff work at something in it instead (stock a shelf, wipe a front table), and if nothing there gives them work they wait in the front of the room, facing into it.
  *
  * WHERE THEY SIT is where the room is drawn with a seat (`seatsOf`, the drawing's own arithmetic, so a sitter is on a seat that stands).
  * Every spot is tried against the room's floor: a standing person is inside it with a margin to each wall, clear of every furnishing's
@@ -17,7 +17,7 @@
  * is at something in the window); a person with no clear spot among those tried is not there. What the hash draws: who, which model, which
  * way a standing person faces (a little off square), how tall, how fast and where in the clip they start, so that no two move in step.
  */
-import { unitHours, type Hours } from "./hours.js";
+import { isOpen, unitHours, type Hours } from "./hours.js";
 import { hashN } from "./groundNoise.js";
 import { buildingLevels } from "./buildingGeometry.js";
 import { feetOf, roomSeats, styleOf, type Seat, type SeatCtx } from "./roomFill.js";
@@ -156,6 +156,25 @@ const CUSTOMERS: Record<InteriorType, readonly [number, number]> = {
   "retail aisles": [0, 2], "counter service": [0, 4], "dining room": [0, 4], bar: [1, 5], laundromat: [0, 2], office: [0, 1], workshop: [0, 0], lobby: [0, 1], empty: [0, 0],
 };
 
+/** The most customers a bar and a dining room that are open in the evening have at the peak. */
+/** How deep behind the glass (metres) the evening's crowd of a bar or a dining room stands. */
+export const PEAK_ZONE = { bar: 7.4, dining: 4.6 } as const;
+export const BAR_PEAK_MOST = 12;
+export const DINING_PEAK_MOST = 8;
+
+/**
+ * The hours the evening's extra customers are there: a bar's peak is from 20:00 to 01:00 (not its trough, as the small hours and the afternoon are), a dining room's from 18:00 to 22:00. Null where the unit is not open through
+ * the whole of it (a cafe that shuts at five has no evening), and where the room is neither.
+ */
+export function peakOf(b: Building, unit: Unit, type: InteriorType): Hours | null {
+  const hours = unitHours(b, unit);
+  if (hours === null || hours === "always") return null;
+  const bar = type === "bar";
+  if (!bar && type !== "dining room" && type !== "counter service") return null;
+  const samples = bar ? [20, 21.5, 23.5, 0.5] : [18, 19.5, 21.5];
+  return samples.every((h) => isOpen(hours, h)) ? (bar ? { open: 20, close: 1 } : { open: 18, close: 22 }) : null;
+}
+
 const SERVICE: readonly FurnishingKind[] = ["checkout", "counter", "desk"];
 const BROWSED = new Set<FurnishingKind>(["shelf run", "rack", "cooler", "display case", "bin", "stand", "endcap"]);
 const WORKED = new Set<FurnishingKind>(["bench", "rack", "machine", "lift"]);
@@ -272,6 +291,9 @@ function unitPeople(b: Building, unit: Unit, zone: number = FRONT_ZONE): Person[
   const room = unit.interior;
   const furn = room.furnishings;
   const top = Math.min(room.depth - WALL_MARGIN, zone);
+  // The evening's crowd of a bar or a dining room stands and sits a little deeper than the day's (the room is drawn whole to its back wall: `peakOf`): from this customer's index on, to this depth.
+  let crowdFrom = Infinity;
+  const topOf = (index: number): number => (index >= crowdFrom ? Math.min(room.depth - WALL_MARGIN, Math.max(zone, room.type === "bar" ? PEAK_ZONE.bar : PEAK_ZONE.dining)) : top);
   const inner = { s0: unit.s0 + 0.04, s1: unit.s1 - 0.04 };
   const bounds = { s0: inner.s0, s1: inner.s1, depth: room.depth };
   const body = roomInner(unit);
@@ -292,7 +314,7 @@ function unitPeople(b: Building, unit: Unit, zone: number = FRONT_ZONE): Person[
     const face = facingOf(id, uid, index, t, false);
     const inWindow = target !== null && (furn[target] as Furnishing).d <= WINDOW_DEPTH;
     if (facesGlass(face) && !inWindow) return false;
-    if (t.s < inner.s0 + WALL_MARGIN || t.s > inner.s1 - WALL_MARGIN || t.d < WALL_MARGIN || t.d > top) return false;
+    if (t.s < inner.s0 + WALL_MARGIN || t.s > inner.s1 - WALL_MARGIN || t.d < WALL_MARGIN || t.d > topOf(index)) return false;
     if (t.s > doorS0 - SLACK && t.s < doorS1 + SLACK && t.d < DOOR_DEEP + SLACK) return false;
     if (!bodyInside(body, t.s, t.d, face, false)) return false;
     for (const f of furn) if (distanceToFootprint(f, t.s, t.d) < FURNITURE_CLEAR + SLACK) return false;
@@ -301,8 +323,9 @@ function unitPeople(b: Building, unit: Unit, zone: number = FRONT_ZONE): Person[
     return true;
   };
   /** Whether a seat may be sat on: free, in the front zone, inside the room and no other furnishing's, apart from the people there. */
-  const seatClear = (q: Seat): boolean => {
-    if (taken.has(seatKey(q)) || q.d > top || q.d < 0.2 || q.s < inner.s0 + 0.2 || q.s > inner.s1 - 0.2) return false;
+  const seatClear = (q: Seat, index: number): boolean => {
+    const side = index >= crowdFrom ? WALL_MARGIN : 0.2;
+    if (taken.has(seatKey(q)) || q.d > topOf(index) || q.d < 0.2 || q.s < inner.s0 + side || q.s > inner.s1 - side) return false;
     if (!bodyInside(body, q.s, q.d, { s: q.fs, d: q.fd }, true)) return false;
     for (const [k, f] of furn.entries()) if (k !== q.furnishing && distanceToFootprint(f, q.s, q.d) < 0.05) return false;
     for (const p of drafts) if (Math.hypot(p.s - q.s, p.d - q.d) < SEATED_APART + SLACK) return false;
@@ -310,7 +333,7 @@ function unitPeople(b: Building, unit: Unit, zone: number = FRONT_ZONE): Person[
   };
   const place = (t: Task, index: number, role: PersonRole, zoneCounter = false): boolean => {
     if (t.seat !== null) {
-      if (!seatClear(t.seat)) return false;
+      if (!seatClear(t.seat, index)) return false;
       taken.add(seatKey(t.seat));
     } else if (!standClear(t, index, t.target)) return false;
     drafts.push({ s: t.s, d: t.d, sitting: t.seat !== null, role, index, activity: t.activity, face: facingOf(id, uid, index, t, t.seat !== null), seat: t.seat, target: t.target, zoneCounter });
@@ -376,19 +399,31 @@ function unitPeople(b: Building, unit: Unit, zone: number = FRONT_ZONE): Person[
           else if (f.kind === "counter" || f.kind === "checkout") done = firstTask(stand(f, k, behindOf(f).spots, "till"), index0, "staff", true);
         }
       }
+      if (!done && service !== null) {
+        // Nothing in the front zone gives them work (the counter is deeper than the zone and the front holds a bench, a window bar and plants): they wait in the front of the room,
+        // between the door and the counter, facing into it, where a customer coming in finds them. Not at a task, so not at a furnishing.
+        const waits: Task[] = [];
+        for (const dd of [1.6, 1.2, 1.9, 0.9]) for (const ds of [0, 0.9, -0.9, 1.8, -1.8]) waits.push({ s: service.f.s + ds, d: dd, fs: 0, fd: 1, activity: "wait", target: null, seat: null });
+        done = firstTask(waits, index0, "staff");
+      }
     }
   }
 
   // ---- Customers
-  const [least, most] = CUSTOMERS[room.type];
+  const [least, mostDay] = CUSTOMERS[room.type];
   const r = roll(id, uid, 1, 2);
   const seatedRoom = room.type === "dining room" || room.type === "counter service";
   const raw = room.type === "bar" ? 1 + (r < 0.15 ? 0 : r < 0.4 ? 1 : r < 0.65 ? 2 : r < 0.85 ? 3 : 4) : seatedRoom ? (r < 0.25 ? 0 : r < 0.5 ? 1 : r < 0.7 ? 2 : r < 0.88 ? 3 : 4) : r < 0.3 ? 0 : r < 0.7 ? 1 : r < 0.9 ? 2 : 3;
   // At a bar, a restaurant or a cafe nobody is on their own: the customers come two together (an odd one out has someone to be with: one is never one).
   const social = room.type === "bar" || seatedRoom;
-  const wanted = Math.max(least, Math.min(most, raw));
-  // An even number there, so that each has someone: one more where it is odd, or one fewer at the room's most.
-  const want = social && wanted % 2 === 1 ? (wanted + 1 <= most ? wanted + 1 : wanted - 1) : wanted;
+  const evenOf = (n: number, most: number): number => (social && n % 2 === 1 ? (n + 1 <= most ? n + 1 : n - 1) : n);
+  // The day's customers; and, in a bar or a dining room that is open into the evening, the evening's crowd on top, who are there only in its peak (`peakOf`).
+  const peak = peakOf(b, unit, room.type);
+  const baseWant = evenOf(Math.max(least, Math.min(mostDay, raw)), mostDay);
+  const crowd = peak === null ? 0 : room.type === "bar" ? 5 + Math.floor(roll(id, uid, 1, 25) * 4) : 2 + Math.floor(roll(id, uid, 1, 25) * 3);
+  const most = peak === null ? mostDay : room.type === "bar" ? BAR_PEAK_MOST : DINING_PEAK_MOST;
+  const want = peak === null ? baseWant : evenOf(Math.min(most, baseWant + crowd), most);
+  if (peak !== null) crowdFrom = 1 + baseWant;
   type Kind = "queue" | "aisle" | "seat" | "stool" | "hightable" | "pool" | "wash" | "fold" | "bench" | "wall" | "work";
   const kinds: Kind[] = [];
   switch (room.type) {
@@ -593,7 +628,7 @@ function unitPeople(b: Building, unit: Unit, zone: number = FRONT_ZONE): Person[
     scale: 0.95 + roll(id, uid, p.index, 12) * 0.09,
     offset: roll(id, uid, p.index, 13) * 60,
     rate: 0.85 + roll(id, uid, p.index, 14) * 0.25,
-    hours: unitHours(b, unit), role: p.role, activity: p.activity,
+    hours: p.role === "customer" && peak !== null && p.index - 1 >= baseWant ? peak : unitHours(b, unit), role: p.role, activity: p.activity,
     seat: p.seat === null ? null : { furnishing: p.seat.furnishing, top: p.seat.top, family: p.seat.family },
     target: p.target,
   }));

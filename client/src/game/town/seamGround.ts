@@ -181,6 +181,14 @@ function pad(g: TownGround, surf: Surface, h: HouseSeam, neg: number, onRect: (x
   if (d === null) return;
   const w = h.refs[h.frontAt] as (typeof h.refs)[number];
   const b = h.b;
+  // Where a step's top lies within a hand of the pad's own plane (a stoop a few centimetres over the ground), the pad lies on it and is a face of its plane: there is none.
+  if (d.porch === null) {
+    const g1 = wat(w, d.s, 0, 1.0);
+    const rise = Math.max(0, d.floorY - g.heightAt(g1[0], g1[2]));
+    const n = Math.max(1, Math.min(6, Math.round((rise + 0.1) / 0.18)));
+    // (The lowest step's top is the least: the ground beside it is a hand off the ground at the door, so any under a hand and a half is too near.)
+    if (rise / n < 0.14) return;
+  }
   const out = d.out + 0.35 + 0.25 * hash01(b.id, 940);
   const half = d.half + 0.4;
   const shift = (hash01(b.id, 941) - 0.5) * 0.4;

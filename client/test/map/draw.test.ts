@@ -86,27 +86,36 @@ describe("drawing the map", () => {
         });
 
         it("gives each place that is off the edge of the map a pin on the border, with its distance in metres", () => {
-          const ctx = new RecordingCtx();
-          new MapDrawer(ctx).draw(scene);
-          const v = scene.view;
+          // Checked from the spawn and, on the played town, from the terminal's gate across the water: the estuary town is compact (on seed 6 all four places stand within 90 m of the spawn, so none is off the
+          // 180 m map there), and the pins on the border have to be checked from where some are.
+          const plan = planFor(seed);
+          const gate = plan.harbour.terminal?.gate;
+          const site = siteFor(seed);
+          const spots = [spawn, ...(gate === null || gate === undefined ? [{ x: spawn.x + 400, z: spawn.z }] : [{ x: site.anchor.x + gate.x, z: site.anchor.z + gate.z }])];
           let off = 0;
-          for (const p of scene.data.places) {
-            const s = worldToScreen(v, p.x, p.z, { x: 0, y: 0 });
-            const spot = { x: 0, y: 0, border: false };
-            pinSpot(v.w, v.h, v.markX, v.markY, s.x, s.y, 16, 22, spot);
-            if (!spot.border) continue;
-            off++;
-            // The pin stands on the border, in the direction the place lies from the player.
-            expect(spot.x).toBeGreaterThanOrEqual(15.99);
-            expect(spot.x).toBeLessThanOrEqual(v.w - 15.99);
-            expect(spot.y).toBeLessThanOrEqual(v.h - 15.99);
-            const dir = { x: s.x - v.markX, y: s.y - v.markY };
-            const there = { x: spot.x - v.markX, y: spot.y - v.markY };
-            expect(dir.x * there.y - dir.y * there.x).toBeCloseTo(0, 3);
-            expect(dir.x * there.x + dir.y * there.y).toBeGreaterThan(0);
-            expect(ctx.rec.texts, p.name).toContain(`${Math.round(Math.hypot(p.x - spawn.x, p.z - spawn.z))} m`);
+          for (const from of spots) {
+            const s = from === spawn ? scene : sceneFor(seed, driving, false, true, from).scene;
+            const ctx = new RecordingCtx();
+            new MapDrawer(ctx).draw(s);
+            const v = s.view;
+            for (const p of s.data.places) {
+              const at = worldToScreen(v, p.x, p.z, { x: 0, y: 0 });
+              const spot = { x: 0, y: 0, border: false };
+              pinSpot(v.w, v.h, v.markX, v.markY, at.x, at.y, 16, 22, spot);
+              if (!spot.border) continue;
+              off++;
+              // The pin stands on the border, in the direction the place lies from the player.
+              expect(spot.x).toBeGreaterThanOrEqual(15.99);
+              expect(spot.x).toBeLessThanOrEqual(v.w - 15.99);
+              expect(spot.y).toBeLessThanOrEqual(v.h - 15.99);
+              const dir = { x: at.x - v.markX, y: at.y - v.markY };
+              const there = { x: spot.x - v.markX, y: spot.y - v.markY };
+              expect(dir.x * there.y - dir.y * there.x).toBeCloseTo(0, 3);
+              expect(dir.x * there.x + dir.y * there.y).toBeGreaterThan(0);
+              expect(ctx.rec.texts, p.name).toContain(`${Math.round(Math.hypot(p.x - from.x, p.z - from.z))} m`);
+            }
           }
-          // On foot at the spawn, at least one of the four is off the 180 m map.
+          // On foot, at least one of the four is off the 180 m map from one of the two places.
           if (!driving) expect(off).toBeGreaterThan(0);
         });
       });
@@ -164,7 +173,8 @@ describe("drawing the map", () => {
     expect(paletteFor(1, 0).major).toBe("#fbdc83");
     expect(paletteFor(0, 0).major).toBe("#ffffff");
     expect(night.street).toBe("#3a4658");
-    expect(night.water).toBe("#17263c");
+    // (Darker than it was, "#17263c", in G8: the estuary's harbour is a broad sheet of water, and by night it hardly stood out from the land.)
+    expect(night.water).toBe("#0f1c30");
     expect(night.text).toBe("#9aa6b8");
     expect(night.building).toBe("#2c3848");
     expect(paletteFor(0, 0.5).land).toMatch(/^rgb\(/);

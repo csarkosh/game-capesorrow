@@ -12,9 +12,11 @@
  * The plan is read in its own frame (+x inland, +z north, origin at the anchor); `xf` and `zr` here are that frame's.
  */
 import { orient } from "./geom.js";
-import { STEP, smootherstepInto } from "./fill.js";
+import { smootherstepInto, STEP_R } from "./fill.js";
 import { planFor } from "./planFor.js";
 import type { TownPlan } from "./types.js";
+import { regs, readView } from "./regs.js";
+import type { R3 } from "./regs.js";
 
 /** The made ground is whole this far beyond a block's edges, metres. */
 export const COVER_HOLD = 16;
@@ -219,7 +221,7 @@ export function coverExtentOf(plan: TownPlan): { x0: number; z0: number; x1: num
 // and read at once by the one caller; the arithmetic, and its order, is what it was.
 
 /** Where `windowAt` leaves its answer: the weight, with its gradient (0 and no slope where it is out of reach, 1 and no slope where it holds whole). */
-const WIN = { v: 0, dx: 0, dz: 0 };
+const WIN_R = regs<R3>(3);
 
 /** One window's weight at a point, with its gradient, left in `WIN`: 0 if it is out of reach, 1 and no slope where it holds whole. */
 function windowAt(w: Window, x: number, z: number): void {
@@ -228,22 +230,22 @@ function windowAt(w: Window, x: number, z: number): void {
   const near = -w.hold;
   const far = -(w.hold + w.fade);
   let v = 1;
-  WIN.dx = 0;
-  WIN.dz = 0;
+  WIN_R[1] = 0;
+  WIN_R[2] = 0;
   for (let i = 0; i < n; i++) {
     const e = edges[i] as Edge;
     const dist = e.nx * x + e.nz * z - e.c;
     if (dist <= far) {
-      WIN.v = 0;
+      WIN_R[0] = 0;
       return;
     }
     if (dist < near) {
       smootherstepInto(far, near, dist);
-      v *= STEP.v;
+      v *= STEP_R[0];
     }
   }
   if (v === 1) {
-    WIN.v = 1;
+    WIN_R[0] = 1;
     return;
   }
   let dx = 0;
@@ -253,20 +255,20 @@ function windowAt(w: Window, x: number, z: number): void {
     const dist = e.nx * x + e.nz * z - e.c;
     if (dist >= near) continue;
     smootherstepInto(far, near, dist);
-    const sv = STEP.v;
-    const sd = STEP.d;
+    const sv = STEP_R[0];
+    const sd = STEP_R[1];
     // The product of the other edges' factors.
     const others = v / sv;
     dx += sd * e.nx * others;
     dz += sd * e.nz * others;
   }
-  WIN.dx = dx;
-  WIN.dz = dz;
-  WIN.v = v;
+  WIN_R[1] = dx;
+  WIN_R[2] = dz;
+  WIN_R[0] = v;
 }
 
 /** Where `quayWindowInto` leaves its answer. */
-const QUAY = { v: 0, dx: 0, dz: 0 };
+const QUAY_R = regs<R3>(3);
 
 /** The quay's own window: 1 within `COVER_HOLD` metres of the quay's line, falling to 0 over `COVER_FADE` beyond, so the waterfront's ground is whole to its ends. Left in `QUAY`. */
 function quayWindowInto(plan: TownPlan, xf: number, zr: number): void {
@@ -278,27 +280,29 @@ function quayWindowInto(plan: TownPlan, xf: number, zr: number): void {
   const ez = zr - (a.z + t * qz);
   const d = Math.sqrt(ex * ex + ez * ez);
   if (d >= COVER_HOLD + COVER_FADE) {
-    QUAY.v = 0;
-    QUAY.dx = 0;
-    QUAY.dz = 0;
+    QUAY_R[0] = 0;
+    QUAY_R[1] = 0;
+    QUAY_R[2] = 0;
     return;
   }
   if (d <= COVER_HOLD) {
-    QUAY.v = 1;
-    QUAY.dx = 0;
-    QUAY.dz = 0;
+    QUAY_R[0] = 1;
+    QUAY_R[1] = 0;
+    QUAY_R[2] = 0;
     return;
   }
   smootherstepInto(COVER_HOLD, COVER_HOLD + COVER_FADE, d);
-  const sv = STEP.v;
-  const sd = STEP.d;
-  QUAY.v = 1 - sv;
-  QUAY.dx = (-sd * ex) / d;
-  QUAY.dz = (-sd * ez) / d;
+  const sv = STEP_R[0];
+  const sd = STEP_R[1];
+  QUAY_R[0] = 1 - sv;
+  QUAY_R[1] = (-sd * ex) / d;
+  QUAY_R[2] = (-sd * ez) / d;
 }
 
 /** Where `coverInto` leaves its answer: the cover and its gradient. Read at once, before any other call. */
-export const COVER = { v: 0, dx: 0, dz: 0 };
+export const COVER_R = regs<R3>(3);
+/** `COVER` by name, read only: for what reads it once (a test). The code that makes and reads it by the thousand reads `COVER_R`. */
+export const COVER = readView(COVER_R, ["v", "dx", "dz"] as const);
 
 /** The last answer for each `withLots`: the plan, the point and the three numbers `COVER` was left with. */
 type CoverKept = { plan: TownPlan | null; xf: number; zr: number; v: number; dx: number; dz: number };
@@ -309,18 +313,18 @@ const KEPT_WITHOUT: CoverKept = { plan: null, xf: NaN, zr: NaN, v: 0, dx: 0, dz:
 export function coverInto(plan: TownPlan, xf: number, zr: number, withLots = true): void {
   const kept = withLots ? KEPT_WITH : KEPT_WITHOUT;
   if (kept.plan === plan && kept.xf === xf && (xf !== 0 || 1 / xf === 1 / kept.xf) && kept.zr === zr && (zr !== 0 || 1 / zr === 1 / kept.zr)) {
-    COVER.v = kept.v;
-    COVER.dx = kept.dx;
-    COVER.dz = kept.dz;
+    COVER_R[0] = kept.v;
+    COVER_R[1] = kept.dx;
+    COVER_R[2] = kept.dz;
     return;
   }
   coverUnionInto(plan, xf, zr, withLots, true);
   kept.plan = plan;
   kept.xf = xf;
   kept.zr = zr;
-  kept.v = COVER.v;
-  kept.dx = COVER.dx;
-  kept.dz = COVER.dz;
+  kept.v = COVER_R[0];
+  kept.dx = COVER_R[1];
+  kept.dz = COVER_R[2];
 }
 
 /** `coverInto` with nothing kept and every window of the cell's list asked: the reference. */
@@ -331,61 +335,61 @@ export function coverIntoFull(plan: TownPlan, xf: number, zr: number, withLots =
 /** The quay's window united with the blocks'. `fast` takes the blocks' from the cell's flag and its pruned list (`blocksCoverInto`), not from the full list (`blocksCoverIntoFull`); the rest is the same code. */
 function coverUnionInto(plan: TownPlan, xf: number, zr: number, withLots: boolean, fast: boolean): void {
   quayWindowInto(plan, xf, zr);
-  const qv = QUAY.v;
-  const qdx = QUAY.dx;
-  const qdz = QUAY.dz;
+  const qv = QUAY_R[0];
+  const qdx = QUAY_R[1];
+  const qdz = QUAY_R[2];
   if (qv === 1) {
-    COVER.v = qv;
-    COVER.dx = qdx;
-    COVER.dz = qdz;
+    COVER_R[0] = qv;
+    COVER_R[1] = qdx;
+    COVER_R[2] = qdz;
     return;
   }
   if (fast) blocksCoverInto(plan, xf, zr, withLots);
   else blocksCoverIntoFull(plan, xf, zr, withLots);
-  const bv = BLOCKS.v;
-  const bdx = BLOCKS.dx;
-  const bdz = BLOCKS.dz;
+  const bv = BLOCKS_R[0];
+  const bdx = BLOCKS_R[1];
+  const bdz = BLOCKS_R[2];
   if (qv === 0 || bv === 1) {
-    COVER.v = bv;
-    COVER.dx = bdx;
-    COVER.dz = bdz;
+    COVER_R[0] = bv;
+    COVER_R[1] = bdx;
+    COVER_R[2] = bdz;
     return;
   }
   // The union: 1 - w = (1 - quay)(1 - blocks).
-  COVER.v = 1 - (1 - qv) * (1 - bv);
-  COVER.dx = (1 - bv) * qdx + (1 - qv) * bdx;
-  COVER.dz = (1 - bv) * qdz + (1 - qv) * bdz;
+  COVER_R[0] = 1 - (1 - qv) * (1 - bv);
+  COVER_R[1] = (1 - bv) * qdx + (1 - qv) * bdx;
+  COVER_R[2] = (1 - bv) * qdz + (1 - qv) * bdz;
 }
 
 /** The town's cover at a point of the plan's frame, with its gradient: the smooth union of the block windows near it, and the quay's. `withLots` false leaves out the outlying lots' windows: the ground they stand on is the land's own, and only the forest and the cliff bands keep off them. */
 export function coverD(plan: TownPlan, xf: number, zr: number, withLots = true): { v: number; dx: number; dz: number } {
   coverInto(plan, xf, zr, withLots);
-  return { v: COVER.v, dx: COVER.dx, dz: COVER.dz };
+  return { v: COVER_R[0], dx: COVER_R[1], dz: COVER_R[2] };
 }
 
 /** Where `blocksCoverInto` leaves its answer. */
-const BLOCKS = { v: 0, dx: 0, dz: 0 };
+const BLOCKS_R = regs<R3>(3);
 
 /**
  * The union of the block windows near a point, left in `BLOCKS`, as `blocksCoverIntoFull` leaves it. A cell some window holds whole (`CoverIndex.whole`) answers (1, 0, 0) at once: the
- * full loop returns exactly that, `BLOCKS.v = 1` and both slopes the literal +0, at the first window it asks that holds the point whole, whatever the windows before it said, and
- * every point of such a cell is held whole by that window. The windows a cell has no part of (`CoverIndex.live` leaves them out) answer 0, which the loop passes over (`continue`) with no accumulator touched; the pass that found the 0 may have written `STEP`, `WIN.dx` and `WIN.dz`, which no caller of `coverInto` reads after it.
+ * full loop returns exactly that, `BLOCKS_R[0] = 1` and both slopes the literal +0, at the first window it asks that holds the point whole, whatever the windows before it said, and
+ * every point of such a cell is held whole by that window. The windows a cell has no part of (`CoverIndex.live` leaves them out) answer 0, which the loop passes over (`continue`) with no accumulator touched; the pass that found the 0 may have written `STEP`, `WIN_R[1]` and `WIN_R[2]`, which no caller of `coverInto` reads after it.
  */
 function blocksCoverInto(plan: TownPlan, xf: number, zr: number, withLots: boolean): void {
   const index = coverIndexOf(plan);
   const i = Math.floor((xf - index.x0) / CELL);
   const j = Math.floor((zr - index.z0) / CELL);
   if (i < 0 || j < 0 || i >= index.nx || j >= index.nz) {
-    BLOCKS.v = 0;
-    BLOCKS.dx = 0;
-    BLOCKS.dz = 0;
+    BLOCKS_R[0] = 0;
+    BLOCKS_R[1] = 0;
+    BLOCKS_R[2] = 0;
     return;
   }
   const cell = i * index.nz + j;
   if ((withLots ? index.whole : index.wholeSolid)[cell] === 1) {
-    BLOCKS.v = 1;
-    BLOCKS.dx = 0;
-    BLOCKS.dz = 0;
+    BLOCKS_R[0] = 1;
+    BLOCKS_R[1] = 0;
+    BLOCKS_R[2] = 0;
     return;
   }
   const list = index.live[cell] as readonly number[];
@@ -397,23 +401,23 @@ function blocksCoverInto(plan: TownPlan, xf: number, zr: number, withLots: boole
     const w = index.windows[list[k] as number] as Window;
     if (w.lot && !withLots) continue;
     windowAt(w, xf, zr);
-    const av = WIN.v;
+    const av = WIN_R[0];
     if (av === 0) continue;
     if (av === 1) {
-      BLOCKS.v = 1;
-      BLOCKS.dx = 0;
-      BLOCKS.dz = 0;
+      BLOCKS_R[0] = 1;
+      BLOCKS_R[1] = 0;
+      BLOCKS_R[2] = 0;
       return;
     }
-    const wdx = WIN.dx;
-    const wdz = WIN.dz;
+    const wdx = WIN_R[1];
+    const wdz = WIN_R[2];
     restDx = (1 - av) * restDx - rest * wdx;
     restDz = (1 - av) * restDz - rest * wdz;
     rest *= 1 - av;
   }
-  BLOCKS.v = 1 - rest;
-  BLOCKS.dx = 0 - restDx;
-  BLOCKS.dz = 0 - restDz;
+  BLOCKS_R[0] = 1 - rest;
+  BLOCKS_R[1] = 0 - restDx;
+  BLOCKS_R[2] = 0 - restDz;
 }
 
 /** The union of the block windows near a point, left in `BLOCKS`: every window of the cell's list asked (the reference for `blocksCoverInto`). */
@@ -422,9 +426,9 @@ function blocksCoverIntoFull(plan: TownPlan, xf: number, zr: number, withLots: b
   const i = Math.floor((xf - index.x0) / CELL);
   const j = Math.floor((zr - index.z0) / CELL);
   if (i < 0 || j < 0 || i >= index.nx || j >= index.nz) {
-    BLOCKS.v = 0;
-    BLOCKS.dx = 0;
-    BLOCKS.dz = 0;
+    BLOCKS_R[0] = 0;
+    BLOCKS_R[1] = 0;
+    BLOCKS_R[2] = 0;
     return;
   }
   const list = index.cells[i * index.nz + j] as readonly number[];
@@ -436,23 +440,23 @@ function blocksCoverIntoFull(plan: TownPlan, xf: number, zr: number, withLots: b
     const w = index.windows[list[k] as number] as Window;
     if (w.lot && !withLots) continue;
     windowAt(w, xf, zr);
-    const av = WIN.v;
+    const av = WIN_R[0];
     if (av === 0) continue;
     if (av === 1) {
-      BLOCKS.v = 1;
-      BLOCKS.dx = 0;
-      BLOCKS.dz = 0;
+      BLOCKS_R[0] = 1;
+      BLOCKS_R[1] = 0;
+      BLOCKS_R[2] = 0;
       return;
     }
-    const wdx = WIN.dx;
-    const wdz = WIN.dz;
+    const wdx = WIN_R[1];
+    const wdz = WIN_R[2];
     restDx = (1 - av) * restDx - rest * wdx;
     restDz = (1 - av) * restDz - rest * wdz;
     rest *= 1 - av;
   }
-  BLOCKS.v = 1 - rest;
-  BLOCKS.dx = 0 - restDx;
-  BLOCKS.dz = 0 - restDz;
+  BLOCKS_R[0] = 1 - rest;
+  BLOCKS_R[1] = 0 - restDx;
+  BLOCKS_R[2] = 0 - restDz;
 }
 
 /** The town's cover for a world's seed at a point of the plan's frame. */

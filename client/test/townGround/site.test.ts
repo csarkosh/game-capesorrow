@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import "../../src/terrain.js";
-import { COVE_Z, SEA_LEVEL, coastGround, roadCenterX } from "@csarkosh/engine/sim/olympic";
+import { COVE_Z, SEA_LEVEL, roadCenterX } from "@csarkosh/engine/sim/olympic";
+import { siteGround } from "../../src/sim/town/siteGround.js";
 import { SITE_INLAND, SITE_SAMPLES, SITE_STEP, readSite, siteFor, townSeedOf } from "../../src/sim/town/siteFor.js";
 import { sampleZ } from "../../src/sim/town/site.js";
 
@@ -38,10 +39,13 @@ describe("the town's site, read off the coast", () => {
       for (let i = 0; i < site.shoreX.length; i++) {
         const shore = site.shoreX[i] as number;
         const z = site.anchor.z + sampleZ(site, i);
+        expect(shore, `seed ${seed} sample ${i}`).toBeLessThanOrEqual(site.roadX[i] as number);
+        // Where the river's channel runs under the bridge the shore is the highway, with the channel's water inland of it too: no land just landward.
+        if (Math.abs(z - site.estuary!.axisZ) < site.estuary!.channel.half + 20) continue;
         expect(shore, `seed ${seed} sample ${i}`).toBeLessThan(site.roadX[i] as number);
         const x = site.anchor.x + shore;
-        expect(coastGround(seed, x - 0.25, z).ground.h, `seed ${seed} sample ${i} seaward`).toBeLessThan(SEA_LEVEL);
-        expect(coastGround(seed, x + 0.25, z).ground.h, `seed ${seed} sample ${i} landward`).toBeGreaterThan(SEA_LEVEL);
+        expect(siteGround(seed, x - 0.25, z).h, `seed ${seed} sample ${i} seaward`).toBeLessThan(SEA_LEVEL);
+        expect(siteGround(seed, x + 0.25, z).h, `seed ${seed} sample ${i} landward`).toBeGreaterThan(SEA_LEVEL);
       }
     }
   });
@@ -66,9 +70,10 @@ describe("the town's site, read off the coast", () => {
       const site = siteFor(seed);
       const gap = site.shoreX.map((s, i) => (site.roadX[i] as number) - s);
       const at = gap[63] as number;
-      const least = Math.min(...gap);
+      // The shore stands at the highway where the river's channel runs under the bridge (the notch, within about 90 m of the axis): there is no room, and the town keeps clear of it.
+      const least = Math.min(...gap.filter((_, i) => Math.abs(sampleZ(site, i)) > 120));
       const greatest = Math.max(...gap);
-      rows.push(`seed ${String(seed).padStart(9)}: highway to shore ${at.toFixed(1)} m at the anchor, least ${least.toFixed(1)} m, greatest ${greatest.toFixed(1)} m`);
+      rows.push(`seed ${String(seed).padStart(9)}: highway to shore ${at.toFixed(1)} m at the anchor (the river's mouth), least ${least.toFixed(1)} m, greatest ${greatest.toFixed(1)} m`);
       // The town must fit: there is always room for a street between the highway's corridor and the sea.
       expect(least).toBeGreaterThan(40);
       expect(greatest).toBeLessThan(SITE_INLAND * 2);

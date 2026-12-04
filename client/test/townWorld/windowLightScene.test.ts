@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { NIGHT_BASE, OFF_STEPS, ON_STEPS, nightCode } from "../../src/game/town/hours.js";
 import type { Lamp } from "../../src/game/town/lampLight.js";
 import {
-  DAY_GLOW_CODE, DARK_WINDOWS_CODE, FORCED_GLOW, FORCED_OUT, FORCED_RED_CODE, HOME_WASH_CODE, KEEP_TAPER, LIT_SPREAD, MAX_FORCED, inForced, keptSteps, SHUT_LIGHT, WASH_FADE, WASH_FLOOR, WASH_GROUND, WASH_TOP, WINDOW_LIGHT_CODE, emptyTownReady, hoursCodeFor, keepLightUniform, lampsLitBy, townSurfaceCode, writeSceneKeep, writeWash, type HomeWash,
+  DAY_GLOW_CODE, DARK_WINDOWS_CODE, FORCED_GLOW, FORCED_OUT, FORCED_RED_CODE, HOME_WASH_CODE, KEEP_TAPER, LIT_SPREAD, MAX_FORCED, inForced, keptSteps, SHUT_LIGHT, WASH_FADE, WASH_FLOOR, WASH_GROUND, WASH_TOP, WINDOW_LIGHT_CODE, emptyTownReady, hoursCodeFor, townAlphaCode, keepLightUniform, lampsLitBy, townSurfaceCode, writeSceneKeep, writeWash, type HomeWash,
 } from "../../src/game/town/townMaterial.js";
 import { NEVER_CODE, WINDOW_GLOW_MAX, litKept, onStepOf, redInScene } from "../../src/game/town/windowNight.js";
 import { TITLE_WINDOWS } from "../../src/titleLook.js";
@@ -60,7 +60,7 @@ describe("the scene's keep of the town's light", () => {
       // After the hours' own share, before the glow is kept by it: a dark storefront is lit by the scene as a shut one is.
       const at = code.indexOf("hsh=hsh*material.townKeep.x;");
       expect(at, `sign ${sign}`).toBeGreaterThan(code.indexOf("hsh=clamp("));
-      expect(at, `sign ${sign}`).toBeLessThan(code.indexOf("let hown=townGlowC;townGlowC=hown*hsh;"));
+      expect(at, `sign ${sign}`).toBeLessThan(code.indexOf("let hown=townGlowC;"));
     }
     // A lit sign with no unit's hours (glowing at every hour) is darkened by the same share, its face then lit by the scene.
     const sign = hoursCodeFor(true);
@@ -68,6 +68,17 @@ describe("the scene's keep of the town's light", () => {
     expect(sign).toContain(`else{let kown=townGlowC;townGlowC=kown*material.townKeep.x;baseColor=baseColor+kown*vec3<f32>(${shut})*(1.0-material.townKeep.x);}`);
     // A room's or a layered surface's glow with no hours is the day's (`DAY_GLOW_CODE`), darkened below.
     expect(hoursCodeFor(false)).not.toContain("kown");
+  });
+
+  it("darkens a storefront's pool of light on the sidewalk and its wash on the wall by the shops' share, and puts the bulbs out with the other night lights", () => {
+    for (const low of [false, true]) {
+      const alpha = townAlphaCode(low);
+      // The pool's and the wash's strength is their unit's hours times the scene's share of the storefronts' light (1 in play and the title film).
+      expect(alpha).toContain("*hsh*material.townKeep.x*(1.0-material.townDay)*(0.93");
+      expect(alpha).toContain("smoothstep(0.0,0.12,wq.y)*hsh*material.townKeep.x*(1.0-material.townDay);");
+      // A festoon's or a wall lamp's bulb goes out only where a film puts the other night lights out altogether (the cold open), never in play or at the title's share.
+      expect(alpha).toContain("let bk=nsh*(1.0-material.townDay)*select(1.0,0.0,material.townWindowLight.w>0.0&&material.townOtherLight.x<=0.0);");
+    }
   });
 
   it("darkens the day's glows by the same share (a vacant shop's paper, an office's blinds, a motel's windows, a pump), the surface lit by the scene", () => {

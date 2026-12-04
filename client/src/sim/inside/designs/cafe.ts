@@ -15,6 +15,8 @@
 import { DesignBuilder, FRONT_WALL, cm, onWall, type Design, type Spot } from "../design.js";
 import { arrivalOf } from "../convert.js";
 import { footOf } from "../kinds.js";
+import { CLEAR, fitsDesign, groundAt } from "../designWalk.js";
+import { HULL_RADIUS } from "../../town/hull.js";
 
 const { floor, max, min } = Math;
 
@@ -55,7 +57,8 @@ export function cafeDesign(site: CafeSite): Design {
   const zoneL = site.doorS - site.doorWidth / 2 - 0.55;
   const zoneR = site.doorS + site.doorWidth / 2 + 0.55;
   const way = max(2.5, min(3, D * 0.45));
-  b.reserve({ s0: zoneL, s1: zoneR, d0: 0, d1: 2.5 });
+  // (A centimetre more on each side than the zone the tests keep clear: a stool whose edge stands on the zone's line to the last bit, as one did in a 5.9 m room whose door is at 3.77 m, is on it by a rounding.)
+  b.reserve({ s0: zoneL - 0.01, s1: zoneR + 0.01, d0: 0, d1: 2.5 });
   b.reserve({ s0: site.doorS - 0.7, s1: site.doorS + 0.7, d0: 0, d1: way });
 
   b.slab({ kind: "floor", s0: 0, s1: W, d0: FRONT_WALL, d1: D, y: 0, thick: 0, mat: "marble_tile", tint: [1.05, 1.05, 1.03] });
@@ -176,6 +179,12 @@ export function cafeDesign(site: CafeSite): Design {
     const picY = min(1.75, H - 1.9);
     b.decorate({ kind: "picture", s: at.s, d: at.d, y: picY, face: at.face, w: cm(pw), h: cm(pw * 0.62) });
     b.decorate({ kind: "ac_unit", s: at.s, d: at.d, y: min(H - 0.35, picY + pw * 0.31 + 0.45), face: at.face, w: 0.9, h: 0.3 });
+    // A small brass lamp each side of the picture, as the booths have over their panels: where the room is long and the booths and their lamps stop a long way short of the back wall, it is what keeps that wall from being one even wash.
+    for (const sx of [(at.s - pw / 2) / 2, (at.s + pw / 2 + W) / 2]) {
+      const lp = onWall("back", cm(sx), W, D);
+      b.decorate({ kind: "wall_lamp", s: lp.s, d: lp.d, y: min(1.6, H - 0.9), face: lp.face, w: 0.12, h: 0.2 });
+      b.light({ s: cm(sx), d: cm(D - 0.2), y: min(1.6, H - 0.9), kind: "lamp", power: 0.8, reach: 1.2, tone: [1, 0.8, 0.5] });
+    }
   }
 
   // ---- more of the room: the pastry case and till at the door end of the counter, cups along it, a chalk menu over the back counter, a sideboard at the back, a bench under the front window, plants,
@@ -247,10 +256,10 @@ export function cafeDesign(site: CafeSite): Design {
       floor: "marble_tile",
       ceiling: "painted",
     },
-    mood: { exposure: 1.3, ambient: [1, 0.93, 0.82], ambientK: 0.08, day: 0.3, bounce: 1.6 },
+    mood: { exposure: 1.3, ambient: [1, 0.93, 0.82], ambientK: 0.08, day: 1.1, bounce: 1.6 },
   });
   // A named place for the console's `goin cafe counter`: two or three metres in front of the first person behind the counter, on the customers' side, and where no seated customer is within
-  // 1.2 m (so none's head fills the view). It is looked for at 2 m first and further out after, and square to the person first and a little to either side after, no more than 0.9 m off their line,
+  // 1.2 m (so none's head fills the view). It is looked for at 2 m first, further out after and nearer last, and square to the person first and a little to either side after, no more than 0.9 m off their line,
   // so that the person is within 20 degrees of the way the player looks (the word asked for by `goin cafe counter left`, `right`, `front` or `back`: whichever is nearest to the way to them),
   // for the torch to be pointed at a face. If no place fits, the first (2 m, square) stands.
   const staff = design.people.find((p) => p.role === "staff");
@@ -258,12 +267,17 @@ export function cafeDesign(site: CafeSite): Design {
   const seated = design.people.filter((p) => p.sits !== null);
   const lateral = { s: -staff.face.d, d: staff.face.s };
   let best = { s: staff.s + staff.face.s * 2, d: staff.d + staff.face.d * 2 };
-  search: for (const out of [2, 2.3, 2.6, 3]) {
-    for (const side of [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9]) {
-      const at = { s: staff.s + staff.face.s * out + lateral.s * side, d: staff.d + staff.face.d * out + lateral.d * side };
-      if (seated.every((p) => (p.s - at.s) * (p.s - at.s) + (p.d - at.d) * (p.d - at.d) >= 1.44)) {
-        best = at;
-        break search;
+  // (A place is looked for 1.6 m clear of the seated first: the console moves a named place to the floor a hull fits on (`clearNear`), which can bring it back toward a stool by a hand; then 1.2 m clear.)
+  search: for (const clear of [2.56, 1.44]) {
+    for (const out of [2, 2.3, 2.6, 3, 1.8, 1.65]) {
+      for (const side of [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9]) {
+        const at = { s: staff.s + staff.face.s * out + lateral.s * side, d: staff.d + staff.face.d * out + lateral.d * side };
+        const y = groundAt(design, at.s, at.d, 0);
+        // A hull stands there (the console's `clearNear` would move a place it does not fit, toward whatever is nearest) and no seated customer is within `clear`.
+        if (y !== null && fitsDesign(design, at.s, at.d, y, HULL_RADIUS + CLEAR, 0.001) && seated.every((p) => (p.s - at.s) * (p.s - at.s) + (p.d - at.d) * (p.d - at.d) >= clear)) {
+          best = at;
+          break search;
+        }
       }
     }
   }

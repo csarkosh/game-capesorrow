@@ -95,6 +95,9 @@ export function roadSlope(site: TownSite, zlo: number, zhi: number): number {
   return n < 2 || den === 0 ? 0 : (n * szx - sz * sx) / den;
 }
 
+/** Where a bank's cove strip begins, metres from the axis: the beach between the highway and the shore seaward of the narrows (`port/estuary/zones.ts`). */
+export const ESTUARY_COVE_FROM = 105;
+
 /** What the history is built on: the highway's own line at the anchor, and where the cove's middle is. */
 export function analyseShore(site: TownSite): ShoreFacts {
   let best = -Infinity;

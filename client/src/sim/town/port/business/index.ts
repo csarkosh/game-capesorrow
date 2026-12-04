@@ -110,7 +110,8 @@ export function planUses(input: BizInput, townRng: Rng): BuildingUse[] {
     const fixed = FIXED[b.kind] ?? null;
     const d: Draft = { b, frame, street: streetOf(b, frame, input.streets), district, cls, fixed, lotOut: lotOutOf(ctx, b, frame), geos: [], avail: [], slots: [], trades: [], stair: null, landmark: lmOf(b.id) };
     drafts.push(d);
-    if (frame === null || b.state === "ruin" || !UNIT_KINDS.includes(b.kind)) continue;
+    // (The port's own warehouses, in the industrial blocks along the port road, are stock of the terminal's: they let no bay to a business.)
+    if (frame === null || b.state === "ruin" || !UNIT_KINDS.includes(b.kind) || (b.kind === "warehouse" && district === "industrial")) continue;
     const rng = sub(ctx.base, b.id, 1);
     // An open warehouse is half the time a business's, half the time just stock.
     if (b.kind === "warehouse" && b.state === "open" && chance(rng, 0.5)) continue;
@@ -142,6 +143,14 @@ export function planUses(input: BizInput, townRng: Rng): BuildingUse[] {
   }
 
   // ---- Pass B: the trades, from the town's own stream.
+  // On a river's estuary: 1 for a front of the quay's row that looks at the front street along the water, -1 for any other front of the downtown, 0 elsewhere.
+  const onTheWater = (d: Draft): number => {
+    const sea = ctx.seaward;
+    if (sea === undefined || d.b.lot < 0 || d.b.front === null) return 0;
+    const bl = ctx.blocks[ctx.lots[d.b.lot]!.block];
+    if (bl === undefined || !input.downtown.includes(bl.id)) return 0;
+    return bl.cell?.row === 0 && d.b.front.x * sea.x + d.b.front.z * sea.z > 0.5 ? 1 : -1;
+  };
   const counts: Record<string, number> = {};
   const bump = (t: Trade, by: number): void => {
     counts[t] = (counts[t] ?? 0) + by;
@@ -163,7 +172,7 @@ export function planUses(input: BizInput, townRng: Rng): BuildingUse[] {
     for (let k = 0; k < d.geos.length; k++) {
       if (d.slots[k] === "vacant" || d.trades[k] !== null) continue;
       const g = d.geos[k]!;
-      d.trades[k] = pickTrade(townRng, ctx, d.cls, d.district, g.s1 - g.s0, counts);
+      d.trades[k] = pickTrade(townRng, ctx, d.cls, d.district, g.s1 - g.s0, counts, onTheWater(d));
       if (d.trades[k] === null) d.slots[k] = "vacant";
       else bump(d.trades[k]!, 1);
     }
@@ -214,7 +223,7 @@ export function planUses(input: BizInput, townRng: Rng): BuildingUse[] {
   // the day or empty is opened; where there is none, the building that is the kind's own gets its bay open, and for the cafe a bay of a shop of the downtown takes the trade.
   const downSet = input.downtown;
   const isDown = (d: Draft): boolean => d.b.lot >= 0 && downSet.includes(ctx.lots[d.b.lot]!.block);
-  const ensure = (trades: readonly Trade[], kinds: readonly Building["kind"][]): void => {
+  const ensure = (trades: readonly Trade[], kinds: readonly Building["kind"][], keep: readonly Trade[] = []): void => {
     for (const d of drafts) for (let k = 0; k < d.geos.length; k++) if (isDown(d) && (kinds.length === 0 || kinds.includes(d.b.kind)) && d.slots[k] === "open" && d.trades[k] !== null && trades.includes(d.trades[k]!)) return;
     const set = (d: Draft, k: number, trade: Trade): void => {
       const cur = d.trades[k];
@@ -238,7 +247,7 @@ export function planUses(input: BizInput, townRng: Rng): BuildingUse[] {
       if (!isDown(d) || d.b.kind !== "storefront" || d.b.state !== "open") continue;
       for (let k = 0; k < d.geos.length; k++) {
         const cur = d.trades[k];
-        if (cur !== null && cur !== undefined && essentials.includes(cur)) continue;
+        if (cur !== null && cur !== undefined && (essentials.includes(cur) || keep.includes(cur))) continue;
         const w = d.geos[k]!.s1 - d.geos[k]!.s0;
         if (best === null || w > best.w) best = { d, k, w };
       }
@@ -269,6 +278,8 @@ export function planUses(input: BizInput, townRng: Rng): BuildingUse[] {
   }
   ensure(["tavern"], ["tavern"]);
   ensure(["cafe"], []);
+  // And a restaurant (or a diner), for the room a player walks into (`places.restaurant`); a bay it takes over is never the bar's or the lodging's.
+  ensure(["restaurant", "diner"], [], ["tavern", "hotel", "motel", "inn", "rooming house"]);
 
   // ---- Pass C: each building.
   const out: BuildingUse[] = [];
@@ -299,7 +310,7 @@ export function planUses(input: BizInput, townRng: Rng): BuildingUse[] {
     }
     return `${stem} ${churchNo + apartmentNo}`;
   };
-  for (const d of drafts) out.push(finish(ctx, d, takeName));
+  for (const d of drafts) out.push(finish(ctx, d, takeName, onTheWater(d) > 0));
   return out;
 }
 
@@ -319,7 +330,7 @@ function widest(d: Draft): number {
 
 // ---- Pass C.
 
-function finish(ctx: BizCtx, d: Draft, takeName: (stem: string) => string): BuildingUse {
+function finish(ctx: BizCtx, d: Draft, takeName: (stem: string) => string, onFront: boolean): BuildingUse {
   const { b, frame } = d;
   const rng = sub(ctx.base, b.id, 2);
   const base: BuildingUse = { building: b.id, street: d.street, frame, units: [], stair: d.stair, upper: [], signs: [], windows: [], door: null };
@@ -381,6 +392,7 @@ function finish(ctx: BizCtx, d: Draft, takeName: (stem: string) => string): Buil
     units.push({
       id: k, s0: g.s0, s1: g.s1, door: g.door, openings, fascia: g.fascia, state, tenant, lit, vacantSince, past, remodel: g.remodel,
       interior: { type, depth: roomDepth, ceiling, furnishings: room.furnishings, lights: room.lights, thin: room.thin }, signs: usigns,
+      ...(onFront ? { onFront: true as const } : {}),
     });
   }
   signs.push(...civicOf(ctx, d, units.length > 0, rng, takeName));
@@ -403,7 +415,7 @@ function finish(ctx: BizCtx, d: Draft, takeName: (stem: string) => string): Buil
 }
 
 /** Kinds whose signs are the building's own (a church's board, the school's name); a unit's signs are on the unit. */
-const CIVIC: readonly Building["kind"][] = ["church", "school", "hospital", "courthouse", "municipal building", "customs house", "depot", "tsunami refuge", "lodge hall", "fire hall", "port terminal shed", "cannery", "mill shed", "silo", "warehouse", "apartment", "junkyard", "shake mill"];
+const CIVIC: readonly Building["kind"][] = ["church", "school", "hospital", "courthouse", "municipal building", "customs house", "depot", "coast guard station", "tsunami refuge", "lodge hall", "fire hall", "port terminal shed", "cannery", "ice house", "net shed", "boat shed", "harbour office", "freight depot", "machine shop", "marine supply", "substation", "mill shed", "silo", "warehouse", "apartment", "junkyard", "shake mill"];
 
 /** The civic or industrial building's own signs (and an untenanted warehouse's). */
 function civicOf(ctx: BizCtx, d: Draft, hasUnits: boolean, rng: Rng, takeName: (stem: string) => string): Sign[] {
@@ -509,9 +521,10 @@ function chain(rng: Rng, ctx: BizCtx, cls: string, fixed: Trade | null, era: num
   const out: PastTenant[] = [];
   let prev: Trade | null = null;
   for (let j = 0; j < starts.length; j++) {
-    const from = starts[j]!;
     const last = j === starts.length - 1;
-    const trade: Trade = fixed ?? pastTrade(rng, ctx, cls, from, prev);
+    const trade: Trade = fixed ?? pastTrade(rng, ctx, cls, starts[j]!, prev);
+    // (A building whose trade is fixed (a tavern) or whose class has none of its own (a warehouse) may be older than the trade's earliest decade: its past tenant starts in the decade before the trade existed at the earliest.)
+    const from = Math.max(starts[j]!, tradeDef(trade).from - 9);
     let to: number;
     if (!last) to = starts[j + 1]! + int(rng, 0, 6);
     else if (vacantSince !== null) to = Math.max(from, vacantSince);

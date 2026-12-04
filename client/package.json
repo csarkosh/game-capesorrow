@@ -8,7 +8,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@csarkosh/engine": "https://github.com/csarkosh/engine/releases/download/v0.2.58/csarkosh-engine-0.2.58.tgz"
+    "@csarkosh/engine": "https://github.com/csarkosh/engine/releases/download/v0.2.60/csarkosh-engine-0.2.60.tgz"
   },
   "devDependencies": {
     "@types/node": "26.1.1",

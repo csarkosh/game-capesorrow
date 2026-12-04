@@ -12,7 +12,10 @@ import { RAIL_CORRIDOR_HALF, RAIL_OFFSET } from "../sim/town/rail.js";
 import { hasPavement, stopSignSpot } from "../sim/town/junctions.js";
 import { onLeg, pavementPolygon } from "../sim/town/junctionShape.js";
 import { polesIn } from "../sim/town/powerLine.js";
-import { estuaryEnd, mouthHalfAt } from "../sim/town/shore.js";
+import { estuaryEnd, estuaryLineAt, mouthHalfAt } from "../sim/town/shore.js";
+import type { EstuarySite } from "../sim/town/site.js";
+import type { EstuaryZones } from "../sim/town/port/estuary/zones.js";
+import { zonesOverlay } from "./zonesSvg.js";
 
 export type SvgOptions = {
   /** The drawing's width in pixels (its height follows). */
@@ -35,6 +38,10 @@ export type SvgOptions = {
   readonly units?: boolean;
   /** Draw the props: vehicles, trailers, poles with their wires, fences, bins, mailboxes and gear (default: yes, but not on a bare thumbnail). */
   readonly props?: boolean;
+  /** Draw the estuary's zones and the downtown's waterfront record over the estuary (the page's `&zones=1`). */
+  readonly zones?: EstuaryZones;
+  /** Show only this box of the plan's frame (a close crop), `metresPerPixel` to a pixel (the width follows); with it the drawing is made for a picture beside another at the same scale. */
+  readonly crop?: { readonly x0: number; readonly z0: number; readonly x1: number; readonly z1: number; readonly metresPerPixel: number };
 };
 
 /** How a unit's frontage is drawn, by its state. */
@@ -134,6 +141,7 @@ export const DISTRICT_FILL: Record<District, string> = {
 
 export const STREET_STROKE: Record<StreetKind, string> = {
   highway: "#9a8d72",
+  route: "#9a8d72",
   avenue: "#6d7378",
   main: "#7d8084",
   street: "#4a4e52",
@@ -165,6 +173,14 @@ const KIND_FILL: Partial<Record<BuildingKind, string>> & { default: string } = {
   "fire hall": "#e05050",
   "shake mill": "#c09060",
   junkyard: "#8a8078",
+  "ice house": "#bfe8ff",
+  "net shed": "#4ac8a0",
+  "boat shed": "#4a90d0",
+  "harbour office": "#ffd060",
+  "freight depot": "#d0a060",
+  "machine shop": "#c8704a",
+  "marine supply": "#60d0c0",
+  substation: "#f0e040",
   "big-box store": "#c05088",
   church: "#f4f4f4",
   school: "#78a8f0",
@@ -173,6 +189,7 @@ const KIND_FILL: Partial<Record<BuildingKind, string>> & { default: string } = {
   "municipal building": "#5cc8ff",
   "tsunami refuge": "#60e0b0",
   depot: "#d0a060",
+  "coast guard station": "#e06050",
   "customs house": "#b0d0a0",
   pier: "#7c5e3c",
   default: "#cccccc",
@@ -265,7 +282,7 @@ function view(plan: TownPlan, site: TownSite): { x0: number; z0: number; x1: num
  * The estuary the site holds, drawn from its record: the water (the channel through the beach, then between the two waterlines), the banks'
  * tops and the floor's feet, the longest straight run of each bank, the highway's bridge, and the road inland.
  */
-function estuarySvg(part: "water" | "marks", site: TownSite, v: { x0: number; z0: number; x1: number; z1: number }, out: string[], X: (x: number) => number, Y: (z: number) => number): void {
+export function estuarySvg(part: "water" | "marks", site: TownSite, v: { x0: number; z0: number; x1: number; z1: number }, out: string[], X: (x: number) => number, Y: (z: number) => number): void {
   const est = site.estuary;
   if (est === undefined) return;
   const pt = (x: number, z: number): string => `${X(x)},${Y(z)}`;
@@ -298,8 +315,19 @@ function estuarySvg(part: "water" | "marks", site: TownSite, v: { x0: number; z0
   // The road inland, and the bridge.
   out.push(`<polyline points="${line(xs, est.road.z)}" fill="none" stroke="#e89040" stroke-width="3"/>`);
   const b = est.bridge;
+  // The highway's bridge: a dark casing, the deck over it and a pier mark at each end of the span, with its length.
+  out.push(`<line x1="${X(b.xA)}" y1="${Y(b.zA)}" x2="${X(b.xB)}" y2="${Y(b.zB)}" stroke="#101010" stroke-width="9" stroke-opacity="0.7"/>`);
   out.push(`<line x1="${X(b.xA)}" y1="${Y(b.zA)}" x2="${X(b.xB)}" y2="${Y(b.zB)}" stroke="#f4f0e0" stroke-width="5"/>`);
+  for (const [px, pz] of [[b.xA, b.zA], [b.xB, b.zB]] as const) out.push(`<line x1="${X(px) - 8}" y1="${Y(pz)}" x2="${X(px) + 8}" y2="${Y(pz)}" stroke="#f4f0e0" stroke-width="2"/>`);
   out.push(`<text x="${X(b.xB) + 8}" y="${Y(b.zB) - 4}" font-size="12" fill="#f4f0e0">bridge ${Math.round(b.zB - b.zA)} m</text>`);
+}
+
+/** Whether a point of the site's frame is in the estuary's water: in the channel kept clear through the beach (300 m seaward of the narrows), or between the two waterlines. */
+function wetAt(est: EstuarySite, x: number, z: number): boolean {
+  if (x < est.x0) return x > est.x0 - 300 && Math.abs(z - est.axisZ) < mouthHalfAt(est, x);
+  const n = estuaryLineAt(est, est.waterN, x);
+  const s = estuaryLineAt(est, est.waterS, x);
+  return n !== undefined && s !== undefined && z < n && z > s;
 }
 
 /** The colour a boat is drawn in: by kind, faded for a derelict, black for a sunk one. */
@@ -350,12 +378,64 @@ function harbourSvg(plan: TownPlan, out: string[], X: (x: number) => number, Y: 
     const fill = b.state === "working" ? (BOAT_FILL[b.kind] ?? "#cccccc") : b.state === "derelict" ? "#7a7066" : "#2a2a2a";
     out.push(`<polygon points="${rect(b, b.heading, b.length / 2, b.beam / 2)}" fill="${fill}" stroke="${b.state === "working" ? "#101010" : "#d04040"}" stroke-width="0.4"/>`);
   }
+  // The working port: the ship, the elevator's gallery, the tanks, the pads and sites kept for the ground and the later stages, the jetties, the fuel float and the travel lifts, each labelled.
+  portSvg(plan, out, X, Y, rect);
   // Lights.
-  for (const l of h.lights) out.push(`<circle cx="${X(l.x)}" cy="${Y(l.z)}" r="3" fill="${l.kind === "harbour light" ? "#ffffff" : l.kind === "day beacon" ? "#e04040" : "#ffe070"}" stroke="#101010" stroke-width="0.6"/>`);
+  for (const l of h.lights) out.push(`<circle cx="${X(l.x)}" cy="${Y(l.z)}" r="3" fill="${l.kind === "harbour light" ? "#ffffff" : l.kind === "jetty light" ? (l.hue === "green" ? "#40ff70" : "#ff4040") : l.kind === "day beacon" ? "#e04040" : "#ffe070"}" stroke="#101010" stroke-width="0.6"/>`);
+}
+
+/** The parts of the working port drawn over the harbour, and the labels that say what each is. */
+function portSvg(plan: TownPlan, out: string[], X: (x: number) => number, Y: (z: number) => number, rect: (c: { x: number; z: number }, ax: { x: number; z: number }, hA: number, hB: number) => string): void {
+  const h = plan.harbour;
+  const say = (x: number, z: number, text: string, size = 9, fill = "#f4f0e0", anchor = "middle"): void => {
+    out.push(`<text x="${X(x)}" y="${Y(z)}" font-size="${size}" fill="${fill}" stroke="#0c1014" stroke-width="2.2" paint-order="stroke" text-anchor="${anchor}" font-family="sans-serif">${text}</text>`);
+  };
+  // Pads: a level site for the ground, dashed.
+  for (const p of h.pads) {
+    out.push(`<rect x="${X(p.x0)}" y="${Y(p.z1)}" width="${f(p.x1 - p.x0)}" height="${f(p.z1 - p.z0)}" fill="none" stroke="#f0c040" stroke-width="0.9" stroke-dasharray="6 3"/>`);
+    say((p.x0 + p.x1) / 2, p.z0 + (p.z1 - p.z0) * 0.5, `${p.use} pad ${p.level} m`, 8, "#f0c040");
+  }
+  for (const s of h.sites) {
+    out.push(`<rect x="${X(s.x0)}" y="${Y(s.z1)}" width="${f(s.x1 - s.x0)}" height="${f(s.z1 - s.z0)}" fill="#e0a0ff" fill-opacity="0.25" stroke="#e0a0ff" stroke-width="0.8"/>`);
+    say((s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2, `${s.use} site`, 8, "#e8c0ff");
+  }
+  // A jetty is land over the water: its cap and the upper part of its sides as a solid bar, the colour of rock.
+  for (const j of h.jetties) out.push(`<rect x="${X(j.tip.x)}" y="${Y(j.root.z + j.halfCap + 2)}" width="${f(j.root.x - j.tip.x)}" height="${f(2 * (j.halfCap + 2))}" fill="#a89880" stroke="#6a5e50" stroke-width="0.6"/>`);
+  for (const t of h.tanks) out.push(`<circle cx="${X(t.x)}" cy="${Y(t.z)}" r="${f(t.halfX)}" fill="#c8c8c0" fill-opacity="0.8" stroke="#202020" stroke-width="0.5"/>`);
+  if (h.tanks.length > 0) {
+    const t = h.tanks[0]!;
+    say(t.x, t.z - 14, "tank farm", 8);
+  }
+  const term = h.terminal;
+  if (term !== null) {
+    if (term.ship !== null) {
+      const sp = term.ship;
+      out.push(`<polygon points="${rect(sp, sp.heading, sp.length / 2, sp.beam / 2)}" fill="#3a4a66" stroke="#f0f0f0" stroke-width="0.8"/>`);
+      say(sp.x, sp.z + 3, sp.kind, 9);
+    }
+    const el = term.yard.find((y) => y.kind === "elevator");
+    if (el !== undefined) {
+      out.push(`<rect x="${X(el.x - el.halfX)}" y="${Y(el.z + el.halfZ)}" width="${f(el.halfX * 2)}" height="${f(el.halfZ * 2)}" fill="#d8d8d0" stroke="#101010" stroke-width="0.8"/>`);
+      if (term.spout !== null) out.push(`<line x1="${X(el.x)}" y1="${Y(el.z)}" x2="${X(term.spout.x)}" y2="${Y(term.spout.z)}" stroke="#f0c040" stroke-width="2.5"/>`);
+      say(el.x, el.z, "elevator", 8, "#101010");
+    }
+    if (term.siding !== null) out.push(`<line x1="${X(term.siding.a.x)}" y1="${Y(term.siding.a.z)}" x2="${X(term.siding.b.x)}" y2="${Y(term.siding.b.z)}" stroke="#ff8040" stroke-width="1.2" stroke-dasharray="8 3"/>`);
+    if (term.berth !== null) say((term.berth.a.x + term.berth.b.x) / 2, term.berth.a.z + (term.berth.a.z > 0 ? 36 : -30), `terminal: ${term.cargo}${term.idle ? " (idle)" : ""}, berth ${Math.round(Math.abs(term.berth.b.x - term.berth.a.x))} m`, 10, "#a8d8ff");
+  }
+  for (const l of h.travelLifts) say(l.x, l.z + 6, "travel lift", 8, "#ffd060");
+  if (h.fuelFloat !== null) say(h.fuelFloat.tank.x, h.fuelFloat.tank.z, "fuel float", 8, "#ff9080");
+  if (h.logPond !== null) say(h.logPond.centre.x, h.logPond.centre.z, h.logPond.working ? "log pond" : "log pond (empty boom)", 9, "#c8a060");
+  // The docks' buildings on piles, by name.
+  const NAMES: Partial<Record<string, string>> = { cannery: "fish plant", "ice house": "ice house", "net shed": "net shed", "boat shed": "boat shed", "harbour office": "office" };
+  for (const b of plan.buildings) {
+    if (b.lot !== -1 || NAMES[b.kind] === undefined) continue;
+    say(b.centre.x + (b.centre.z > 0 ? 0 : 0), b.centre.z + (b.centre.z > 0 ? -12 : 14), NAMES[b.kind] as string, 7, "#ffffff");
+  }
+  for (const d of plan.decks) if (d.kind === "float" && d.halfAlong > 12) say(d.centre.x, d.centre.z + (d.centre.z > 0 ? 6 : -4), "floats", 7, "#e0d0a0");
 }
 
 /** The land's cells as runs along z, by class (buildable, held out, steep, very steep), clipped to the view. */
-function landSvg(site: TownSite, v: { x0: number; z0: number; x1: number; z1: number }, out: string[], X: (x: number) => number, Y: (z: number) => number): void {
+export function landSvg(site: TownSite, v: { x0: number; z0: number; x1: number; z1: number }, out: string[], X: (x: number) => number, Y: (z: number) => number): void {
   const land = landOf(site);
   const st = land.step;
   const ix0 = Math.max(0, Math.floor((v.x0 - land.x0) / st));
@@ -406,8 +486,11 @@ export function planSvg(plan: TownPlan, site: TownSite, options: SvgOptions = {}
   const poly = (ps: readonly { x: number; z: number }[]): string => ps.map(pt).join(" ");
   const out: string[] = [];
   const M = Math.max(W, H);
-  const box = options.square ? `${f((W - M) / 2)} ${f((H - M) / 2)} ${f(M)} ${f(M)}` : `0 0 ${f(W)} ${f(H)}`;
-  out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" width="${px}" height="${options.square ? px : pxH}" font-family="ui-monospace, monospace">`);
+  const cr = options.crop;
+  const box = cr !== undefined ? `${f(X(cr.x0))} ${f(Y(cr.z1))} ${f(cr.x1 - cr.x0)} ${f(cr.z1 - cr.z0)}` : options.square ? `${f((W - M) / 2)} ${f((H - M) / 2)} ${f(M)} ${f(M)}` : `0 0 ${f(W)} ${f(H)}`;
+  const outW = cr !== undefined ? Math.round((cr.x1 - cr.x0) / cr.metresPerPixel) : px;
+  const outH = cr !== undefined ? Math.round((cr.z1 - cr.z0) / cr.metresPerPixel) : options.square ? px : pxH;
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}" width="${outW}" height="${outH}" font-family="ui-monospace, monospace">`);
   out.push(`<title>${esc(plan.name)}</title>`);
   out.push(
     `<defs><pattern id="vacant" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="3" fill="#2a2a2e"/><line x1="0" y1="0" x2="0" y2="3" stroke="#e8c050" stroke-width="1.2"/></pattern>` +
@@ -428,7 +511,7 @@ export function planSvg(plan: TownPlan, site: TownSite, options: SvgOptions = {}
 
   // The made ground: fill the old plat stands on, drawn differently from natural land, and the quay.
   for (const f of plan.fill) out.push(`<polygon points="${poly(f.polygon)}" fill="#3a3a30" stroke="none"/>`);
-  out.push(`<line x1="${X(plan.quay.a.x)}" y1="${Y(plan.quay.a.z)}" x2="${X(plan.quay.b.x)}" y2="${Y(plan.quay.b.z)}" stroke="#e8e0c8" stroke-width="2.4"/>`);
+  for (const q of plan.quays) out.push(`<line x1="${X(q.a.x)}" y1="${Y(q.a.z)}" x2="${X(q.b.x)}" y2="${Y(q.b.z)}" stroke="#e8e0c8" stroke-width="2.4"/>`);
 
   // Plats' outlines.
   for (const p of plan.plats) out.push(`<polygon points="${poly(p.polygon)}" fill="none" stroke="#ffffff" stroke-opacity="0.16" stroke-width="1" stroke-dasharray="6 5"/>`);
@@ -482,6 +565,7 @@ export function planSvg(plan: TownPlan, site: TownSite, options: SvgOptions = {}
   }
   // The made ends of streets: a gravel bulb for a turnaround, a red bar for a barricade, a blue one for a landing at the water.
   for (const e of plan.ends) {
+    if (e.kind === "bridge") continue;
     const nx = e.dz;
     const nz = -e.dx;
     const w = (plan.streets[e.street]?.roadway ?? 8) / 2;
@@ -508,6 +592,16 @@ export function planSvg(plan: TownPlan, site: TownSite, options: SvgOptions = {}
     const land = w.why === "land";
     out.push(`<polygon points="${poly(w.polygon)}" fill="${land ? "#6a3a1a" : "#2a5a2a"}" fill-opacity="0.35" stroke="${land ? "#d08848" : "#78b878"}" stroke-width="1.2" stroke-dasharray="5 4"/>`);
   }
+  // The low town bridge's place at the harbour's head: the span between its two landings as a dashed line with its length (the span is not built; the streets to each landing are).
+  if (plan.townBridge !== null) {
+    const tb = plan.townBridge;
+    out.push(`<line x1="${X(tb.a.x)}" y1="${Y(tb.a.z)}" x2="${X(tb.b.x)}" y2="${Y(tb.b.z)}" stroke="#101010" stroke-width="9" stroke-opacity="0.55"/>`);
+    out.push(`<line x1="${X(tb.a.x)}" y1="${Y(tb.a.z)}" x2="${X(tb.b.x)}" y2="${Y(tb.b.z)}" stroke="#ffd060" stroke-width="5" stroke-dasharray="9 6"/>`);
+    for (const e of [tb.a, tb.b]) out.push(`<circle cx="${X(e.x)}" cy="${Y(e.z)}" r="6" fill="none" stroke="#ffd060" stroke-width="2"/>`);
+    const mx = (tb.a.x + tb.b.x) / 2;
+    const mz = (tb.a.z + tb.b.z) / 2;
+    out.push(`<text x="${X(mx) + 12}" y="${Y(mz)}" fill="#ffd060" stroke="#101010" stroke-width="3" paint-order="stroke" font-size="14" font-weight="bold">town bridge ${Math.round(tb.length)} m</text>`);
+  }
   // The railroad's main line: its corridor (kept clear of every block, lot and building), the line, and where streets cross it at grade; and the town's own spur.
   {
     const zs = [v.z0, v.z1];
@@ -519,6 +613,28 @@ export function planSvg(plan: TownPlan, site: TownSite, options: SvgOptions = {}
     if (line.length > 1) {
       out.push(`<polyline points="${poly(line)}" fill="none" stroke="#e0c040" stroke-opacity="0.22" stroke-width="${RAIL_CORRIDOR_HALF * 2}" stroke-linejoin="round"/>`);
       out.push(`<polyline points="${poly(line)}" fill="none" stroke="#f0e0a0" stroke-width="2" stroke-dasharray="7 3" stroke-linejoin="round"/>`);
+    }
+    // The main line over the estuary's water is a trestle (a timber deck under it), with the swing span at the channel's axis.
+    const est = site.estuary;
+    if (est !== undefined) {
+      let run: { x: number; z: number }[] = [];
+      const flush = (): void => {
+        if (run.length > 1) out.push(`<polyline points="${poly(run)}" fill="none" stroke="#a8743a" stroke-width="7" stroke-linejoin="round" stroke-opacity="0.9"/>`);
+        run = [];
+      };
+      for (let k = 1; k < line.length; k++) {
+        const a = line[k - 1]!;
+        const b = line[k]!;
+        // Sampled along the segment: the wet part of it.
+        for (let t = 0; t <= 8; t++) {
+          const p = { x: a.x + ((b.x - a.x) * t) / 8, z: a.z + ((b.z - a.z) * t) / 8 };
+          if (wetAt(est, p.x, p.z)) run.push(p);
+          else flush();
+        }
+      }
+      flush();
+      const at = line.find((p, i) => i > 0 && line[i - 1]!.z <= est.axisZ && p.z >= est.axisZ);
+      if (at !== undefined) out.push(`<rect x="${X(at.x) - 5}" y="${Y(est.axisZ) - 14}" width="10" height="28" fill="#6f5a3a" stroke="#f0e0a0" stroke-width="1"/><text x="${X(at.x) - 12}" y="${Y(est.axisZ) + 4}" font-size="11" fill="#f0e0a0" text-anchor="end">swing span</text>`);
     }
     for (const sp of plan.rail.spurs) {
       out.push(`<polyline points="${poly(sp.points)}" fill="none" stroke="#555" stroke-width="5" stroke-linejoin="round"/><polyline points="${poly(sp.points)}" fill="none" stroke="#e8e8e8" stroke-width="2.5" stroke-dasharray="8 3" stroke-linejoin="round"/>`);
@@ -635,6 +751,7 @@ export function planSvg(plan: TownPlan, site: TownSite, options: SvgOptions = {}
     out.push(`<g fill="#e8f0f0" stroke="#e8f0f0"><polygon points="${nx},${ny - 28} ${nx - 9},${ny + 8} ${nx},${ny} ${nx + 9},${ny + 8}" stroke-width="1"/><text x="${nx - 5}" y="${ny - 34}" font-size="16" stroke="none">N</text></g>`);
   }
   estuarySvg("marks", site, v, out, X, Y);
+  if (options.zones !== undefined) out.push(...zonesOverlay(site, options.zones, X, Y));
   out.push("</svg>");
   return out.join("\n");
 }

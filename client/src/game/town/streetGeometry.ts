@@ -30,11 +30,13 @@ import { RANK, type Over } from "./groundSurfaces.js";
 import { junctionWear, roadWear } from "./roadWear.js";
 import { walkSide, type SideFrame } from "./walkGeometry.js";
 import { highwayGeometry } from "./highwayGeometry.js";
+import { inlandKey, stretchPours } from "./highwayLook.js";
 import { junctionGeometry } from "./junctionGeometry.js";
 import { junctionPaint } from "./junctionPaint.js";
 import { worldJunctions } from "./junctionWorld.js";
 import { signGeometry } from "./signGeometry.js";
 import { RoadSet, Surface, type P2, type P3 } from "./surface.js";
+import { streamedRouteOf } from "../../sim/town/inlandRoad.js";
 import type { Detail, Sink, TownGround } from "./townTypes.js";
 import { RAMP_RUN, RAMP_LANDING, CURB_FACE } from "../../sim/town/junctionShape.js";
 import { hasPavement } from "../../sim/town/junctions.js";
@@ -140,6 +142,34 @@ export type PS = {
   walk: number;
 };
 
+/**
+ * How far from the junction's reference point the curb and sidewalk of one side of a closed leg's street begin, metres: its mouth (where its roadway's curbs leave the pavement left), or farther where that side's
+ * band (the curb and the sidewalk, `p.cw` to `p.hw` out from the street's centre) still lies in the roadway of a street that meets it. A leg that meets a wide street at a sharp angle is closed with a planter, and
+ * its roadway's edge clears the other roadway at the mouth, but the sidewalk beside it lies further out toward the other street and is under its roadway for some metres more: it began at the mouth and was drawn
+ * there, on the other roadway.
+ */
+export function walkStart(l: JunctionLeg, others: readonly JunctionLeg[], p: Pick<PS, "nx" | "nz" | "cw" | "hw">, sigma: number): number {
+  const inside = (s: number, lat: number): boolean => {
+    const x = l.x + l.dx * s + sigma * p.nx * lat;
+    const z = l.z + l.dz * s + sigma * p.nz * lat;
+    for (const o of others) {
+      if (o.street === l.street || o.engine || !(o.half > 0)) continue;
+      const rx = x - o.x;
+      const rz = z - o.z;
+      if (rx * o.dx + rz * o.dz < -o.half) continue;
+      if (Math.abs(rx * -o.dz + rz * o.dx) < o.half - WALK_CLEAR) return true;
+    }
+    return false;
+  };
+  let s = l.mouth;
+  for (let k = 0; k < WALK_SEARCH / WALK_STEP && (inside(s, p.cw) || inside(s, p.hw) || inside(s, (p.cw + p.hw) / 2)); k++) s += WALK_STEP;
+  return s;
+}
+/** A sidewalk's tile does not reach this much into another street's roadway, the step the search moves by, and the farthest it looks, metres. */
+const WALK_CLEAR = 0.02;
+const WALK_STEP = 0.1;
+const WALK_SEARCH = 30;
+
 type Rect = [number, number, number, number];
 type Span = { lo: number; hi: number; backCentre: number; backPark: number; fwdCentre: number; fwdPark: number };
 
@@ -152,8 +182,30 @@ export function asphaltOf(pv: Paving, sf: number): { layer: "asphalt" | "asphalt
 }
 
 /** What a stretch of roadway is made of: its asphalt, its tone, its texture's frame and the dirt and wear that gather toward the gutters. Shared with the wheel tracks (`roadTone.ts`), which must have the roadway's own look at their edges so no edge shows. */
+/** A pour of the road inland as the highway's stretch lays it: its tone's own factor is the stretch's (`stretchPours`), so that the town's segment and the streamed cells' road are one road. */
+export type StretchPaving = Paving & { readonly sf: number };
+
+/**
+ * The road inland's own segments in town (the ones a sidewalk fronts or a street meets) are paved in the same stretches as the cells outside the town and as the highway: the pours of the road's whole length are `highwayLook.ts`'s
+ * stretches along x, each its layer, tone and wear, whatever the plan's history gave the street (its repavings are the town's streets'). The curb's height is the plan's.
+ */
+export function routeEdge(seed: number, edge: StreetEdge, ax: number, tx: number, length: number): StreetEdge {
+  if (!(tx > 0.3) || edge.paving.length === 0) return edge;
+  const key = inlandKey(seed);
+  const x1 = ax + tx * length;
+  const pours = stretchPours(key, ax, x1);
+  const paving: StretchPaving[] = pours.map((q, k) => {
+    const s0 = k === 0 ? 0 : (q.c0 - ax) / tx;
+    const s1 = k === pours.length - 1 ? length : (q.c1 - ax) / tx;
+    const mid = (s0 + s1) / 2;
+    const was = edge.paving.find((r) => mid < r.s1) ?? (edge.paving[edge.paving.length - 1] as Paving);
+    return { s0, s1, decade: q.decade, curb: was.curb, wear: q.wear, sf: q.sf };
+  });
+  return { ...edge, paving };
+}
+
 export function roadwayLook(p: PS, pv: Paving, ix: number, key: number): Over & { tint: Rgb; layer: "asphalt" | "asphalt_dark" } {
-  const sf = 0.78 + 0.5 * hashN(key, ix, 0, 1);
+  const sf = (pv as Partial<StretchPaving>).sf ?? 0.78 + 0.5 * hashN(key, ix, 0, 1);
   const { layer, tint } = asphaltOf(pv, sf);
   const use = p.edge.use;
   // The texture runs along the street (its cracks do), shifted by a roll of the stretch's own.
@@ -175,8 +227,11 @@ export function streetGeometry(g: TownGround, flat: Sink, solid: Sink = flat, de
   const paved = junctions.filter(hasPavement);
 
   const prepared = new Map<number, PS>();
+  // The road inland where nothing fronts it and no street meets it is the streamed cells' (`inlandRoadCells.ts`), not the town's.
+  const streamed = streamedRouteOf(plan);
   for (const street of plan.streets) {
     if (street.kind === "highway" || street.kind === "rail" || street.kind === "stair") continue;
+    if (street.kind === "route" && streamed[street.id] === true) continue;
     const edge = plan.edges[street.id];
     if (edge === undefined) continue;
     const ax = anchor.x + street.a.x;
@@ -189,7 +244,7 @@ export function streetGeometry(g: TownGround, flat: Sink, solid: Sink = flat, de
     const tz = (bz - az) / length;
     const hw = street.width / 2;
     const cw = street.kind === "wharf" ? 0 : street.roadway / 2;
-    prepared.set(street.id, { street, edge, ax, az, tx, tz, nx: -tz, nz: tx, length, cw, hw, walk: street.walk });
+    prepared.set(street.id, { street, edge: street.kind === "route" ? routeEdge(g.seed, edge, ax, tx, length) : edge, ax, az, tx, tz, nx: -tz, nz: tx, length, cw, hw, walk: street.walk });
   }
 
   const at = (p: PS, s: number, t: number): P2 => [p.ax + p.tx * s + p.nx * t, p.az + p.tz * s + p.nz * t];
@@ -245,7 +300,7 @@ export function streetGeometry(g: TownGround, flat: Sink, solid: Sink = flat, de
       for (const { leg: l, closed } of mine) {
         const so = (l.x - p.ax) * p.tx + (l.z - p.az) * p.tz;
         const fwd = l.dx * p.tx + l.dz * p.tz > 0;
-        const band = (sigma: number): number => (closed ? l.mouth : fwd === sigma > 0 ? l.bandLeft : l.bandRight);
+        const band = (sigma: number): number => (closed ? walkStart(l, j.legs, p, sigma) : fwd === sigma > 0 ? l.bandLeft : l.bandRight);
         if (fwd) {
           hasFwd = true;
           hi = Math.max(hi, so + l.mouth);

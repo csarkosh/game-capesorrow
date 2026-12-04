@@ -3,6 +3,10 @@
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { planFor } from "../../src/sim/town/planFor.js";
+import { frontStreetOf } from "../../src/sim/town/port/frontStreet.js";
+import { CROSS_LAMP_LEAST } from "../../src/sim/town/port/props/tuning.js";
+import { ALL_SEEDS } from "./estuaryZones.js";
+import { townFor } from "./sites.js";
 
 const SEEDS = [20261121, 1, 7];
 const MAJOR = ["highway", "avenue", "main"];
@@ -64,4 +68,49 @@ describe("the street lights", () => {
       for (const p of plan.props.poles) if (p.light !== null) expect(["alley", "stair", "rail"]).not.toContain((plan.streets[p.street] as { kind: string }).kind);
     });
   }
+});
+
+describe("the lamps of the downtown's cross streets", () => {
+  it("light each block of a cross street that is 60 m or longer, with a block of the downtown beside it, at about its middle (the avenues, the main street and the front street were lit and these were dark between their corners), over the 41 estuaries", () => {
+    let blocks = 0;
+    let lit = 0;
+    const dark: string[] = [];
+    for (const seed of ALL_SEEDS) {
+      const { plan } = townFor(seed);
+      const front = frontStreetOf(plan)!;
+      const fl = Math.hypot(front.b.x - front.a.x, front.b.z - front.a.z);
+      const lamps = plan.props.poles.filter((p) => p.light !== null);
+      for (const st of plan.streets) {
+        if (st.kind !== "street" || st.plat !== "old" || st.id === front.id) continue;
+        const len = Math.hypot(st.b.x - st.a.x, st.b.z - st.a.z);
+        const tx = (st.b.x - st.a.x) / len;
+        const tz = (st.b.z - st.a.z) / len;
+        // A cross street: across the front street's line.
+        if (Math.abs((tx * (front.b.x - front.a.x) + tz * (front.b.z - front.a.z)) / fl) > 0.4) continue;
+        const marks = [0, len];
+        for (const j of plan.junctions) {
+          if (j.legs.length < 3 || !j.streets.includes(st.id)) continue;
+          const s = (j.x - st.a.x) * tx + (j.z - st.a.z) * tz;
+          if (s > 0 && s < len) marks.push(s);
+        }
+        marks.sort((p, q) => p - q);
+        for (let i = 1; i < marks.length; i++) {
+          const lo = marks[i - 1] as number;
+          const hi = marks[i] as number;
+          if (hi - lo < CROSS_LAMP_LEAST) continue;
+          // With a block of the downtown beside the stretch.
+          if (!plan.downtown.some((id) => plan.blocks[id]!.polygon.some((q) => Math.abs((q.x - st.a.x) * -tz + (q.z - st.a.z) * tx) <= st.width / 2 + 2 && (q.x - st.a.x) * tx + (q.z - st.a.z) * tz >= lo - 2 && (q.x - st.a.x) * tx + (q.z - st.a.z) * tz <= hi + 2))) continue;
+          blocks++;
+          const mid = (lo + hi) / 2;
+          // A lamp of the street's line (within a verge of it) at about the middle (a pole of the line, up to 14 m off it, or a lit pole already near).
+          const ok = lamps.some((p) => Math.abs((p.x - st.a.x) * -tz + (p.z - st.a.z) * tx) < 14 && Math.abs((p.x - st.a.x) * tx + (p.z - st.a.z) * tz - mid) <= 16);
+          if (ok) lit++;
+          else dark.push(`${seed} ${st.name} block ${lo.toFixed(0)}..${hi.toFixed(0)}`);
+        }
+      }
+    }
+    expect(dark, `blocks of 60 m or more with no lamp at about the middle: ${dark.join("; ")}`).toEqual([]);
+    expect(blocks).toBeGreaterThan(80);
+    expect(lit).toBe(blocks);
+  });
 });

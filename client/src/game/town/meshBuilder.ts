@@ -628,9 +628,9 @@ export class MeshBuilder {
       this.pos.push3(p[0], p[1], p[2]);
       const nor = fx.normal ?? hint;
       this.nor.push3(nor[0], nor[1], nor[2]);
-      this.col.push4(colour[0], colour[1], colour[2], knocking ? KNOCK_ALPHA : 1);
+      this.col.push4(colour[0], colour[1], colour[2], knocking ? KNOCK_ALPHA : fx.paint === undefined ? 1 : paintAlpha(fx.paint));
       this.uv.push2(uv[0], uv[1]);
-      this.srf.push12(NO_LAYER, fx.dirt ?? 0, fx.seed ?? 0, glow, 1, 1, 1, fx.clear ?? 0, fx.size?.[0] ?? 0, fx.size?.[1] ?? 0, fx.tilt?.[0] ?? 0, fx.rank ?? fx.tilt?.[1] ?? 0);
+      this.srf.push12(NO_LAYER, fx.dirt ?? 0, fx.seed ?? 0, glow, fx.tint?.[0] ?? 1, fx.tint?.[1] ?? 1, fx.tint?.[2] ?? 1, fx.clear ?? 0, fx.size?.[0] ?? 0, fx.size?.[1] ?? 0, fx.tilt?.[0] ?? 0, fx.rank ?? fx.tilt?.[1] ?? 0);
     });
     const iFrom = this.idx.length;
     for (let t = 0; t + 2 < tris.length; t += 3) {
@@ -695,7 +695,8 @@ export class MeshBuilder {
       this.col.push4(tint[0], tint[1], tint[2], this.leaf ? DOOR_ALPHA : knocking ? KNOCK_ALPHA : fx?.paint === undefined ? 1 : paintAlpha(fx.paint));
       const uv = uvs[i] as readonly [number, number];
       this.uv.push2(uv[0], uv[1]);
-      this.srf.push12(NO_LAYER, 0, 0, fx?.glow ?? this.glowBase, tint[0], tint[1], tint[2], fx?.clear ?? 0, 0, 0, (fx?.glow ?? this.glowBase) > 0 ? this.hoursCode : 0, 0);
+      // A lit face of four corners (a sign's) carries how far down it each corner is, 0 at the top edge to 1 at the foot, in the float a flat corner keeps its second wear's amount in: a board lit from above is lit by it (`townMaterial.ts`, `BOARD_FALL`).
+      this.srf.push12(NO_LAYER, 0, 0, fx?.glow ?? this.glowBase, tint[0], tint[1], tint[2], fx?.clear ?? 0, n === 4 && (fx?.glow ?? this.glowBase) > 0 ? (i < 2 ? 0 : 1) : 0, 0, (fx?.glow ?? this.glowBase) > 0 ? this.hoursCode : 0, 0);
     });
     const iFrom = this.idx.length;
     for (let i = 1; i < n - 1; i++) {
@@ -808,9 +809,9 @@ export class MeshBuilder {
 
   /**
    * A round post or drum: an upright prism of `sides` sides of radius `radius` from base `y0` up `height`, with its top (and no bottom).
-   * Its sides' normals point out from the axis; `sides` is at least 3. A radius of 0 at the top is a cone (`topRadius`).
+   * Its sides' normals point out from the axis; `sides` is at least 3. A radius of 0 at the top is a cone (`topRadius`). `backed`: each side also gets its back (a silo or a tank a walker can stand inside, as nothing keeps one out).
    */
-  cylinder(cx: number, cz: number, y0: number, radius: number, height: number, sides: number, side: Rgb, top: Rgb, topRadius = radius): void {
+  cylinder(cx: number, cz: number, y0: number, radius: number, height: number, sides: number, side: Rgb, top: Rgb, topRadius = radius, backed = false): void {
     const y1 = y0 + height;
     // Corners round the axis by rotating with exact steps of the angle's own cosine and sine (a table, so no call to trigonometry is needed here).
     const ring: [number, number][] = [];
@@ -827,6 +828,8 @@ export class MeshBuilder {
         [[cx + c0 * radius, y0, cz + s0 * radius], [cx + c1 * radius, y0, cz + s1 * radius], [cx + c1 * topRadius, y1, cz + s1 * topRadius], [cx + c0 * topRadius, y1, cz + s0 * topRadius]],
         [mx, 0, mz],
         side,
+        undefined,
+        backed ? { back: true } : undefined,
       );
     }
     if (topRadius > 0) this.poly(ring.map(([c, s]): Vec3 => [cx + c * topRadius, y1, cz + s * topRadius]), [0, 1, 0], top);

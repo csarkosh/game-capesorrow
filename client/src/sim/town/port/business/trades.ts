@@ -83,26 +83,26 @@ export const TRADES: readonly TradeDef[] = [
   // restaurants and cafes
   t("diner", "restaurant", "Diner", "DINER", 45, "counter service", 6, 14, 1900, "sf", { m: [1, 1, 1, 0.6], tagline: ["Breakfast all day", "Open 6 to 2", "Home cooking"], specials: ["The Galley", "Short Stack", "Blue Plate"] }),
   t("restaurant", "restaurant", "Restaurant", "RESTAURANT", 70, "dining room", 8, 18, 1900, "sf", { m: [1, 1, 1, 0.6], tagline: ["Steaks - Seafood", "Dinner nightly", "Family dining"], specials: ["Chowder House", "The Crab Pot", "Landing Grill"] }),
-  t("cafe", "cafe", "Cafe", "CAFE", 73, "counter service", 5, 11, 1900, "sf", { m: [1.2, 0.7, 0.6, 0.7], tagline: ["Soup - Sandwiches", "Pie", "Coffee"], specials: ["Morning Glory", "The Daily"] }),
+  t("cafe", "cafe", "Cafe", "CAFE", 73, "counter service", 5, 11, 1900, "sf", { m: [0.55, 0.5, 0.6, 0.7], tagline: ["Soup - Sandwiches", "Pie", "Coffee"], specials: ["Morning Glory", "The Daily"] }),
   t("espresso stand", "fast food", "Espresso", "COFFEE", 20, "counter service", 3.6, 6, 1990, "sf", { m: [0.7, 0.4, 2.5, 0.8], tagline: ["Drive Thru", "Lattes - Smoothies"] }),
   t("pizza and burgers", "fast food", "Pizza", "PIZZA", 31, "counter service", 6, 12, 1960, "sf", { m: [0.8, 0.5, 2.2, 0.7], tagline: ["Pizza - Burgers", "We Deliver"] }),
   t("tavern", "tavern", "Tavern", "TAVERN", 31, "bar", 7, 18, 1880, "st", { m: [0.2, SIZING.TAVERN_TRADE_DOCK, 0.2, 0.2], tagline: ["Cold Beer", "Pool - Pull Tabs", "Live Music Fri"], specials: ["The Anchor", "Wet Boot", "The Net Loft", "Last Call", "Dry Dock"] }),
   // food and general stores
-  t("grocery", "grocery", "Grocery", "GROCERY", 52, "retail aisles", 9, 30, 1880, "sb", { m: [1, 0.5, 0.8, 0.9], tagline: ["Meat - Produce", "Groceries - Beer & Wine"] }),
+  t("grocery", "grocery", "Grocery", "GROCERY", 52, "retail aisles", 9, 30, 1880, "sb", { m: [1.4, 0.5, 0.8, 0.9], tagline: ["Meat - Produce", "Groceries - Beer & Wine"] }),
   t("convenience store", "grocery", "Mini Mart", "MINI MART", 36, "retail aisles", 6, 14, 1970, "s", { m: [0.7, 0.8, 2, 1], tagline: ["Open Late", "Ice - Snacks"] }),
   t("bakery", "grocery", "Bakery", "BAKERY", 10, "counter service", 5, 9, 1890, "s", { m: [1.2, 0.5, 0.4, 0.5], tagline: ["Fresh Daily", "Donuts"] }),
   // gifts, galleries, the tourist road
-  t("gift shop", "gift", "Gifts", "GIFTS", 27, "retail aisles", 6, 15, 1900, "s", { m: [1.0, 0.3, 1, 0.5], tagline: ["Souvenirs - Cards"] }),
+  t("gift shop", "gift", "Gifts", "GIFTS", 27, "retail aisles", 6, 15, 1900, "s", { m: [0.6, 0.3, 1, 0.5], tagline: ["Souvenirs - Cards"] }),
   t("gallery", "gift", "Gallery", "GALLERY", 13, "retail aisles", 6, 14, 1960, "s", { m: [1.0, 0.2, 0.4, 0.4], tagline: ["Local Art", "Prints - Pottery"] }),
   t("kite shop", null, "Kites", "KITES", 5, "retail aisles", 5, 10, 1970, "s", { tag: "tourist", m: [1.5, 0.2, 1, 0.5], tagline: ["Kites - Windsocks"] }),
   t("candy shop", null, "Taffy", "SALTWATER TAFFY", 4, "counter service", 5, 9, 1960, "s", { tag: "tourist", m: [1.5, 0.2, 1, 0.5], tagline: ["Fudge - Taffy"] }),
   // money, offices
   t("bank", "bank", "Bank", null, 33, "office", 8, 15, 1880, "so", { cap: 2, m: [1.5, 0.2, 0.4, 0.2], tagline: ["Member FDIC", "Drive-up"] }),
   t("credit union", "bank", "Credit Union", null, 18, "office", 7, 14, 1950, "so", { cap: 2, m: [1.2, 0.2, 1, 0.3], tagline: ["Member Owned"] }),
-  t("real estate office", "office", "Realty", "REAL ESTATE", 18, "office", 5, 12, 1900, "so", { m: [1.3, 0.4, 0.8, 0.3], tagline: ["Homes - Land - Rentals"] }),
-  t("insurance office", "office", "Insurance", "INSURANCE", 10, "office", 5, 11, 1900, "so", { m: [1.3, 0.2, 0.8, 0.2], tagline: ["Auto - Home - Life"] }),
-  t("law office", "office", "Law Office", null, 6, "office", 5, 11, 1880, "so", { m: [1.5, 0.1, 0.2, 0.1] }),
-  t("tax office", "office", "Tax Service", "TAX SERVICE", 8, "office", 4, 9, 1930, "so", { m: [1.2, 0.2, 1, 0.2], tagline: ["Bookkeeping"] }),
+  t("real estate office", "office", "Realty", "REAL ESTATE", 18, "office", 5, 12, 1900, "so", { m: [0.7, 0.3, 0.8, 0.3], tagline: ["Homes - Land - Rentals"] }),
+  t("insurance office", "office", "Insurance", "INSURANCE", 10, "office", 5, 11, 1900, "so", { m: [0.7, 0.2, 0.8, 0.2], tagline: ["Auto - Home - Life"] }),
+  t("law office", "office", "Law Office", null, 6, "office", 5, 11, 1880, "so", { m: [0.8, 0.1, 0.2, 0.1] }),
+  t("tax office", "office", "Tax Service", "TAX SERVICE", 8, "office", 4, 9, 1930, "so", { m: [0.65, 0.2, 1, 0.2], tagline: ["Bookkeeping"] }),
   t("title company", null, "Title Company", "TITLE", 4, "office", 5, 11, 1900, "so", { tag: "seat", cap: 2, m: [1.6, 0, 0, 0] }),
   t("bail bonds", null, "Bail Bonds", "BAIL BONDS", 3, "office", 4, 8, 1950, "s", { tag: "seat", cap: 1, m: [1, 1, 0, 0] }),
   t("newspaper office", "newspaper", "Gazette", "NEWS", 3, "office", 6, 14, 1880, "so", { cap: 1, m: [1.4, 0.2, 0.1, 0.1], tagline: ["Weekly since 1890"] }),
@@ -120,9 +120,9 @@ export const TRADES: readonly TradeDef[] = [
   t("veterinarian", "medical", "Animal Hospital", "VETERINARY", 6, "office", 6, 12, 1920, "s", { m: [0.5, 0.2, 1.5, 0.8] }),
   t("pharmacy", "medical", "Pharmacy", "PHARMACY", 9, "retail aisles", 8, 20, 1890, "s", { cap: 2, m: [1.5, 0.2, 1.2, 0.2], tagline: ["Prescriptions", "Drugs - Sundries"] }),
   // cars
-  t("auto repair", "auto", "Auto Repair", "AUTO REPAIR", 37, "workshop", 8, 16, 1920, "sg", { m: [0.15, 0.7, 2.5, 1], tagline: ["Brakes - Tune-ups", "Foreign & Domestic"] }),
-  t("auto parts", "auto", "Auto Parts", "AUTO PARTS", 11, "retail aisles", 8, 18, 1920, "sg", { m: [0.4, 0.5, 2, 0.5], tagline: ["Batteries - Wipers"] }),
-  t("tire shop", "auto", "Tire", "TIRES", 5, "workshop", 8, 15, 1930, "sg", { m: [0.1, 0.5, 2.5, 0.8], tagline: ["New & Used"] }),
+  t("auto repair", "auto", "Auto Repair", "AUTO REPAIR", 37, "workshop", 8, 16, 1920, "sg", { m: [0.9, 0.7, 2.5, 1], tagline: ["Brakes - Tune-ups", "Foreign & Domestic"] }),
+  t("auto parts", "auto", "Auto Parts", "AUTO PARTS", 11, "retail aisles", 8, 18, 1920, "sg", { m: [0.9, 0.5, 2, 0.5], tagline: ["Batteries - Wipers"] }),
+  t("tire shop", "auto", "Tire", "TIRES", 5, "workshop", 8, 15, 1930, "sg", { m: [0.5, 0.5, 2.5, 0.8], tagline: ["New & Used"] }),
   t("saw and chain shop", null, "Saw & Chain", "SAW & CHAIN", 6, "workshop", 6, 14, 1930, "sg", { tag: "mill", m: [0.5, 1, 1.5, 1], tagline: ["Sales - Service - Sharpening"] }),
   // hardware and supply
   t("hardware", "hardware", "Hardware", "HARDWARE", 22, "retail aisles", 9, 22, 1880, "sb", { m: [1.2, 0.4, 0.8, 0.5], tagline: ["Tools - Paint - Keys", "Hardware - Lumber"] }),
@@ -188,6 +188,7 @@ export function classOf(kind: BuildingKind): string {
     case "lodge hall":
     case "boarding house":
     case "depot":
+    case "coast guard station":
       return "s";
     case "office":
       return "o";

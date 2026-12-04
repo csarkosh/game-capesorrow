@@ -196,8 +196,10 @@ function rack(c: Ctx, f: Furnishing, i: number): void {
     const u = -f.sx / 2 + 0.08 + (k * (f.sx - 0.16)) / Math.min(n, 18);
     const col = pickGoods(c, i * 41 + k);
     const hgt = 0.7 + hash01(c.seed + i * 3 + k, 318) * 0.4;
+    // (A garment's panel is thin: where a rack stands on the backdrop's sheet (`cut`), the panel's plane would be the sheet's: it hangs 3 cm behind it.)
+    const onSheet = c.cut !== undefined && Math.abs(f.d - c.cut) < 0.03 ? 0.03 : 0;
     const s = f.s + dir.x * u;
-    const d = f.d + dir.z * u;
+    const d = f.d + dir.z * u + (Math.abs(dir.x) > 0.5 ? onSheet : 0);
     const w = Math.min(0.2, ((f.sx - 0.16) / Math.min(n, 18)) * 0.45);
     // A garment is a flat panel hung across the rail, seen from the street.
     const sgn = pd > 0 ? -1 : 1;

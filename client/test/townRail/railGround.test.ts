@@ -4,9 +4,16 @@ import { roadCenterX, roadGradeAt, coastGround } from "@csarkosh/engine/sim/olym
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { RAIL_OFFSET, railCenterX } from "../../src/sim/town/rail.js";
 import { RAIL_BENCH_HALF, RAIL_REACH, benchWeightD, railGroundD } from "../../src/sim/town/railGround.js";
-import { groundWithoutRail, railSpansIn, trestleWeightAt } from "../../src/sim/town/railSpans.js";
+import { groundWithoutRail, railSpansIn, trestleNear, trestleWeightAt } from "../../src/sim/town/railSpans.js";
 import { townGroundD } from "../../src/sim/town/ground.js";
+import { siteFor } from "../../src/sim/town/siteFor.js";
 import { TEN_SEEDS } from "../townGround/seeds.js";
+
+/** Whether a z is on the highway's bridge over the cove's river or its approaches (360 m beyond the span: the pad where the road inland leaves the highway cuts the ground under the bench for up to 300 m of it), where the engine takes the corridor's fill away under the deck or cuts a pad: so the bed is not the grade line's. */
+function onBridge(seed: number, z: number): boolean {
+  const b = siteFor(seed).estuary!.bridge;
+  return z > b.zA - 360 && z < b.zB + 360;
+}
 
 function lcg(seed: number): () => number {
   let a = seed >>> 0;
@@ -23,6 +30,8 @@ describe("the railroad's bed", () => {
     let n = 0;
     for (const seed of TEN_SEEDS) {
       for (let z = -3000; z < 3000; z += 23) {
+        // Not over the river's channel at the cove, where the bed is taken away for the trestle (the weight is 0 outside it).
+        if (trestleWeightAt(seed, z).v > 0 || onBridge(seed, z)) continue;
         const x = railCenterX(seed, z);
         const g = roadGradeAt(seed, z);
         for (const dx of [-RAIL_BENCH_HALF + 0.05, -2, -0.5, 0, 1.3, RAIL_BENCH_HALF - 0.05]) {
@@ -78,6 +87,8 @@ describe("the railroad's bed", () => {
     let steepest = 0;
     let n = 0;
     for (let z = -3000; z < 3000; z += 41) {
+      // Not where the bed fades into a trestle's (its ramp is a bank of its own, over the river's channel at the cove).
+      if (trestleNear(seed, z - 40, z + 40) || onBridge(seed, z)) continue;
       const x = railCenterX(seed, z);
       const g = roadGradeAt(seed, z).h;
       for (let dx = -RAIL_REACH; dx <= RAIL_REACH; dx += 0.5) {
@@ -116,13 +127,14 @@ describe("the bed where a trestle takes it away", () => {
     }
   });
 
-  it("is a pure lookup of the sea's gaps, the same however the coast is walked, and the natural coast has none", () => {
+  it("is a pure lookup of the sea's gaps, the same however the coast is walked, with a trestle over the river's channel at the cove and none on the stretch of coast between valleys", () => {
     const seed = 20261121;
     const a = railSpansIn(seed, -4000, 4000);
     const b = railSpansIn(seed, 1000, 1500);
     const c = railSpansIn(seed, -4000, 4000);
     expect(c).toEqual(a);
     expect(b.every((s) => a.some((t) => t.a === s.a && t.b === s.b))).toBe(true);
-    expect(trestleWeightAt(seed, 0)).toEqual({ v: 0, dz: 0 });
+    expect(trestleWeightAt(seed, 0)).toEqual({ v: 1, dz: 0 });
+    expect(trestleWeightAt(seed, 1250)).toEqual({ v: 0, dz: 0 });
   });
 });

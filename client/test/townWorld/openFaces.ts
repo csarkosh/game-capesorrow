@@ -61,6 +61,8 @@ export type OpenFace = {
 };
 
 const CELL = 2;
+/** The cell of the coarse grid the big faces are kept in, metres. */
+const BIG_CELL = 32;
 const key = (ix: number, iy: number, iz: number): number => ((ix + 4096) * 1024 + (iy + 512)) * 8192 + (iz + 4096);
 
 /** The name of the builder of a traced triangle: the first two frames' function and file, no line numbers. */
@@ -84,7 +86,9 @@ export function openFaces(f: TownFaces, g0: TownGround, fresh: () => TownGround 
   const n = tris.length;
   // The grid of every face a ray can meet (not glass).
   const cells = new Map<number, number[]>();
-  const big: number[] = [];
+  // The faces too big for the fine grid (a street's sheet, a quay's, a roof's): in a coarse grid of their own, each in every coarse cell its box, grown by a tenth of a cell,
+  // touches. A ray asks only the coarse cells it crosses, where it had asked every one of them (a thousand and more faces, for each of a town's 600,000 rays).
+  const bigCells = new Map<number, number[]>();
   for (let i = 0; i < n; i++) {
     const t = tris[i] as Tri;
     if (t.layer === "glass" || t.layer === "haze" || t.layer === "shade") continue;
@@ -96,7 +100,20 @@ export function openFaces(f: TownFaces, g0: TownGround, fresh: () => TownGround 
     const z0 = Math.floor(Math.min(p[2], p[5], p[8]) / CELL);
     const z1 = Math.floor(Math.max(p[2], p[5], p[8]) / CELL);
     if ((x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > 60) {
-      big.push(i);
+      const g = BIG_CELL / 10;
+      const bx1 = Math.floor((Math.max(p[0], p[3], p[6]) + g) / BIG_CELL);
+      const by1 = Math.floor((Math.max(p[1], p[4], p[7]) + g) / BIG_CELL);
+      const bz1 = Math.floor((Math.max(p[2], p[5], p[8]) + g) / BIG_CELL);
+      for (let x = Math.floor((Math.min(p[0], p[3], p[6]) - g) / BIG_CELL); x <= bx1; x++) {
+        for (let y = Math.floor((Math.min(p[1], p[4], p[7]) - g) / BIG_CELL); y <= by1; y++) {
+          for (let z = Math.floor((Math.min(p[2], p[5], p[8]) - g) / BIG_CELL); z <= bz1; z++) {
+            const k = key(x, y, z);
+            const l = bigCells.get(k);
+            if (l === undefined) bigCells.set(k, [i]);
+            else l.push(i);
+          }
+        }
+      }
       continue;
     }
     for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) {
@@ -183,21 +200,33 @@ export function openFaces(f: TownFaces, g0: TownGround, fresh: () => TownGround 
     };
     // Sampled every fifth of a cell, so that no cell the ray crosses is skipped (a corner clipped by a slanting ray), and stopped as soon as a hit lies behind the sample.
     const step = CELL / 10;
-    const last = new Set<number>();
+    // (A ray runs straight, so a cell it has left it does not enter again: the last cell asked is the only one to remember.)
+    let lastKey = -1;
     for (let s = 0; s <= tmax + step; s += step) {
       const tt = Math.min(s, tmax);
       const x = ox + dx * tt;
       const y = oy + dy * tt;
       const z = oz + dz * tt;
       const k = key(Math.floor(x / CELL), Math.floor(y / CELL), Math.floor(z / CELL));
-      if (!last.has(k)) {
-        last.add(k);
+      if (k !== lastKey) {
+        lastKey = k;
         const l = cells.get(k);
         if (l !== undefined) for (const i of l) test(i);
       }
       if (hit && bestT <= tt - step) break;
     }
-    for (const i of big) test(i);
+    // The big faces: the coarse cells the ray crosses, as often sampled by a tenth of a cell.
+    const bigStep = BIG_CELL / 10;
+    lastKey = -1;
+    for (let s = 0; s <= tmax + bigStep; s += bigStep) {
+      const tt = Math.min(s, tmax);
+      const k = key(Math.floor((ox + dx * tt) / BIG_CELL), Math.floor((oy + dy * tt) / BIG_CELL), Math.floor((oz + dz * tt) / BIG_CELL));
+      if (k !== lastKey) {
+        lastKey = k;
+        const l = bigCells.get(k);
+        if (l !== undefined) for (const i of l) test(i);
+      }
+    }
     return hit ? { t: bestT, facing: bestF, layer: bestL } : null;
   };
 
@@ -215,22 +244,37 @@ export function openFaces(f: TownFaces, g0: TownGround, fresh: () => TownGround 
     const dz = -nz;
     // Whether the back of the face is open at a point of it: the ray from there along the reverse of the normal.
     const openAt = (mx: number, my: number, mz: number): boolean => {
-    // The ground: the first step along the ray that is under it.
+    // The ground: the first step along the ray that is under it, looked for only as far as it is asked (below).
     let groundT = Infinity;
-    // Near first (the ground backing a face), then coarsely, and only for a ray that goes down.
-    for (let s = 0; s <= OPEN_RULE.closed; s += s < 0.12 ? 0.04 : 0.5) {
-      if (s > 0.12 && dy > -0.05) break;
-      const x = mx + dx * s;
-      const z = mz + dz * s;
-      if (my + dy * s <= heightAt(x, z) + 0.005) {
-        groundT = s;
-        break;
+    let at = 0;
+    let searched = false;
+    const searchTo = (limit: number): void => {
+      // Near first (the ground backing a face), then coarsely, and only for a ray that goes down.
+      while (!searched && at <= OPEN_RULE.closed && at <= limit) {
+        if (at > 0.12 && dy > -0.05) {
+          searched = true;
+          break;
+        }
+        const x = mx + dx * at;
+        const z = mz + dz * at;
+        if (my + dy * at <= heightAt(x, z) + 0.005) {
+          groundT = at;
+          searched = true;
+          break;
+        }
+        at += at < 0.12 ? 0.04 : 0.5;
       }
-    }
+      if (at > OPEN_RULE.closed) searched = true;
+    };
+    searchTo(OPEN_RULE.backed);
     if (groundT <= OPEN_RULE.backed) return false;
     // Start a hair in front, so the twin laid wound the other way (and the triangle itself) is met first.
     const o = 0.002;
-    const hit = cast(mx + nx * o, my + ny * o, mz + nz * o, dx, dy, dz, Math.min(OPEN_RULE.closed, groundT) + o, i);
+    // The nearest face within `closed` is found first, and the ground only as far as that face: a ground nearer than it would have cut the ray short, a ground beyond it is not asked
+    // (the finder looked for the ground along the whole ray, 80 reads of the ground's height for a ray that meets a face in a metre).
+    let hit = cast(mx + nx * o, my + ny * o, mz + nz * o, dx, dy, dz, OPEN_RULE.closed + o, i);
+    searchTo(hit !== null ? hit.t - o : OPEN_RULE.closed);
+    if (hit !== null && groundT < Infinity && hit.t > groundT + o + 1e-4) hit = null;
     if (hit !== null) {
       const tt = hit.t - o;
       if (hit.facing > 0 && tt < OPEN_RULE.closed) return false; // closed: the far side of a solid, or a twin

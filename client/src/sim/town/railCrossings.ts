@@ -17,6 +17,10 @@ export const CROSSING_MIN_SIN = 0.1;
 export type RailCrossing = {
   /** A stable index along the list. */
   readonly id: number;
+  /** The line it crosses: the main line, or the town's spur (on a river's estuary the spur crosses the highway and the streets of the industrial bank). */
+  readonly line: "main" | "spur";
+  /** A street's or road's crossing, or a private drive's (`way` is then the drive's id: no street). */
+  readonly kind: "street" | "private";
   /** What crosses: a street's id, or a road's id (`road` is then true). */
   readonly way: number;
   readonly road: boolean;
@@ -39,7 +43,7 @@ const CACHE = new Map<number, readonly RailCrossing[]>();
 export function crossingsFor(plan: TownPlan, worldSeed: number, anchor: { x: number; z: number }): readonly RailCrossing[] {
   const hit = CACHE.get(worldSeed);
   if (hit !== undefined) return hit;
-  const out: RailCrossing[] = plan.rail.crossings.map((c, id) => ({ id, way: c.way, road: c.road, x: railCenterX(worldSeed, anchor.z + c.z), z: anchor.z + c.z, dx: c.dx, dz: c.dz, roadway: c.roadway, width: c.width, paved: c.paved }));
+  const out: RailCrossing[] = plan.rail.crossings.map((c, id) => ({ id, line: c.line ?? "main", kind: c.kind ?? "street", way: c.way, road: c.road, x: c.line === "spur" ? anchor.x + c.x : railCenterX(worldSeed, anchor.z + c.z), z: anchor.z + c.z, dx: c.dx, dz: c.dz, roadway: c.roadway, width: c.width, paved: c.paved }));
   CACHE.set(worldSeed, out);
   return out;
 }

@@ -236,7 +236,8 @@ export function boatGeometry(sink: (x: number, z: number) => MeshBuilder, b: Boa
     }
     case "skiff": {
       // An outboard on the transom and a bench.
-      const ox = x(0.02);
+      // (Clear of the transom: a motor whose side lies a centimetre from the transom's plane is a pair for the depth buffer.)
+      const ox = x(0) + 0.32;
       withMat("painted", () => m.prism(P(ox, deckY + 0.55, 0), P(ox, deckY - 0.2, 0), 0.13, 6, BLACK, BLACK));
       m.poly([P(ox - 0.3, deckY + 0.55, -0.22), P(ox + 0.3, deckY + 0.55, -0.22), P(ox + 0.3, deckY + 0.55, 0.22), P(ox - 0.3, deckY + 0.55, 0.22)], D(0, 1, 0), BLACK, "painted");
       m.poly([P(x(0.5) - 0.2, deckY + 0.05, -B * 0.4), P(x(0.5) + 0.2, deckY + 0.05, -B * 0.4), P(x(0.5) + 0.2, deckY + 0.05, B * 0.4), P(x(0.5) - 0.2, deckY + 0.05, B * 0.4)], D(0, 1, 0), [0.45, 0.35, 0.22], "wood");

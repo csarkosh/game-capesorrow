@@ -169,7 +169,7 @@ export function trailerGeometry(g: TownGround, sinks: VehicleSinks, t: BoatTrail
     }
     lbox(m, pl, ax - 0.05, ax + 0.05, r - 0.04, r + 0.04, -0.9, 0.9, FRAME);
     lbox(m, pl, rear - 0.03, rear + 0.04, railTop - 0.2, railTop - 0.1, -0.5, 0.5, [0.06, 0.06, 0.06]);
-    for (const sg of [1, -1]) withMat("painted", () => lbox(m, pl, rear - 0.05, rear + 0.02, railTop - 0.2, railTop - 0.13, sg * 0.37, sg * 0.47, TAIL, TAIL, false));
+    for (const sg of [1, -1]) withMat("painted", () => lbox(m, pl, rear - 0.06, rear + 0.01, railTop - 0.2, railTop - 0.16, sg * 0.37, sg * 0.47, TAIL, TAIL, false));
   });
   // Bunks, carpeted, and the boat.
   if (t.boat !== "none") {

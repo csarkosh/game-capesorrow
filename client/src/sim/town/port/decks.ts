@@ -13,12 +13,12 @@ import type { Building, Deck, Quay, Street } from "../types.js";
 /** How much wider than the shed a shed's platform is, on every side, metres. */
 export const SHED_MARGIN = 1;
 
-export function portDecks(quay: Quay, buildings: readonly Building[], streets: readonly Street[]): Deck[] {
+export function portDecks(quays: readonly Quay[], buildings: readonly Building[], streets: readonly Street[]): Deck[] {
   const decks: Deck[] = [];
   const add = (d: Omit<Deck, "id">): void => {
     decks.push({ id: decks.length, ...d });
   };
-  for (const w of quay.wet) {
+  for (const quay of quays) for (const w of quay.wet) {
     const dx = w.b.x - w.a.x;
     const dz = w.b.z - w.a.z;
     const len = Math.sqrt(dx * dx + dz * dz);

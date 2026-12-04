@@ -42,6 +42,8 @@ export type Fx = {
   readonly dirt?: number;
   readonly seed?: number;
   readonly size?: readonly [number, number];
+  /** For a sheet (`MeshBuilder.sheet`): the tint its corners carry (white when absent), which a pool of light takes its colour from. */
+  readonly tint?: readonly [number, number, number];
   readonly uvs?: readonly (readonly [number, number])[];
   /** For the flat ground: the depth rank, 0 for a base surface and more for what lies on one (`townMaterial.ts`, `RANK_UNITS`). Rides in the float a tilt's second number uses, which flat ground has no use for. */ readonly rank?: number;
   /** For paint lying flush on a standing face: its depth rank, 1 and more over the face it is painted on (`paint.ts`). Written in its corners' colour alpha, which nothing else reads. */ readonly paint?: number;

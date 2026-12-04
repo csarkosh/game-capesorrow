@@ -12,6 +12,8 @@
  * reads the plan's fill from here, so nothing loops.
  */
 import { planFor } from "./planFor.js";
+import { regs, readView } from "./regs.js";
+import type { R2, R3 } from "./regs.js";
 
 /** A convex polygon of fill, counter-clockwise (+x east, +z north), in the site's frame. */
 export type FillArea = { readonly polygon: readonly { readonly x: number; readonly z: number }[] };
@@ -20,34 +22,36 @@ export type FillArea = { readonly polygon: readonly { readonly x: number; readon
 export const QUAY_BANK = 6;
 
 /** Where `smootherstepInto` leaves its answer: the value and the derivative. Read at once, before any other call. */
-export const STEP = { v: 0, d: 0 };
+export const STEP_R = regs<R2>(2);
+/** `STEP` by name, read only: for what reads it once (a test). The code that makes and reads it by the thousand reads `STEP_R`. */
+export const STEP = readView(STEP_R, ["v", "d"] as const);
 
 /** Quintic smootherstep with derivative: C2 at both edges. Leaves its answer in `STEP`, and makes no object. */
 export function smootherstepInto(edge0: number, edge1: number, x: number): void {
   const span = edge1 - edge0;
   if (x <= edge0) {
-    STEP.v = 0;
-    STEP.d = 0;
+    STEP_R[0] = 0;
+    STEP_R[1] = 0;
     return;
   }
   if (x >= edge1) {
-    STEP.v = 1;
-    STEP.d = 0;
+    STEP_R[0] = 1;
+    STEP_R[1] = 0;
     return;
   }
   const t = (x - edge0) / span;
-  STEP.v = t * t * t * (t * (t * 6 - 15) + 10);
-  STEP.d = (30 * t * t * (t - 1) * (t - 1)) / span;
+  STEP_R[0] = t * t * t * (t * (t * 6 - 15) + 10);
+  STEP_R[1] = (30 * t * t * (t - 1) * (t - 1)) / span;
 }
 
 /** Quintic smootherstep with derivative: C2 at both edges. */
 export function smootherstepD(edge0: number, edge1: number, x: number): { v: number; d: number } {
   smootherstepInto(edge0, edge1, x);
-  return { v: STEP.v, d: STEP.d };
+  return { v: STEP_R[0], d: STEP_R[1] };
 }
 
 /** Where `areaWindowInto` leaves its answer. */
-const AREA = { v: 0, dx: 0, dz: 0 };
+const AREA_R = regs<R3>(3);
 /** Scratch for one polygon's edge weights and their gradients, grown to the largest polygon and then reused. */
 const W: number[] = [];
 const WX: number[] = [];
@@ -68,15 +72,15 @@ function areaWindowInto(area: FillArea, x: number, z: number): void {
     const nz = ex / len;
     const d = nx * (x - a.x) + nz * (z - a.z);
     smootherstepInto(-QUAY_BANK, 0, d);
-    const sV = STEP.v;
-    const sD = STEP.d;
+    const sV = STEP_R[0];
+    const sD = STEP_R[1];
     W[i] = sV;
     WX[i] = sD * nx;
     WZ[i] = sD * nz;
     if (sV === 0) {
-      AREA.v = 0;
-      AREA.dx = 0;
-      AREA.dz = 0;
+      AREA_R[0] = 0;
+      AREA_R[1] = 0;
+      AREA_R[2] = 0;
       return;
     }
   }
@@ -90,13 +94,15 @@ function areaWindowInto(area: FillArea, x: number, z: number): void {
     dx += (WX[i] as number) * others;
     dz += (WZ[i] as number) * others;
   }
-  AREA.v = v;
-  AREA.dx = dx;
-  AREA.dz = dz;
+  AREA_R[0] = v;
+  AREA_R[1] = dx;
+  AREA_R[2] = dz;
 }
 
 /** Where `fillWindowInto` leaves its answer: the weight and its gradient. Read at once, before any other call. */
-export const FILL = { v: 0, dx: 0, dz: 0 };
+export const FILL_R = regs<R3>(3);
+/** `FILL` by name, read only: for what reads it once (a test). The code that makes and reads it by the thousand reads `FILL_R`. */
+export const FILL = readView(FILL_R, ["v", "dx", "dz"] as const);
 
 /** The last answer: the areas, the point and the three numbers `FILL` was left with. */
 let keptAreas: readonly FillArea[] | null = null;
@@ -109,18 +115,18 @@ let keptDz = 0;
 /** The fill's weight at a point of the site's frame (0 to 1, with its gradient), the areas combined by a smooth union. Leaves its answer in `FILL`. One terrain evaluation asks the same point more than once, so the last answer is kept (used only for the very same point: a +0 is not a -0), and `FILL` is left as `fillWindowIntoFull` leaves it. */
 export function fillWindowInto(areas: readonly FillArea[], x: number, z: number): void {
   if (keptAreas === areas && keptX === x && (x !== 0 || 1 / x === 1 / keptX) && keptZ === z && (z !== 0 || 1 / z === 1 / keptZ)) {
-    FILL.v = keptV;
-    FILL.dx = keptDx;
-    FILL.dz = keptDz;
+    FILL_R[0] = keptV;
+    FILL_R[1] = keptDx;
+    FILL_R[2] = keptDz;
     return;
   }
   fillWindowIntoFull(areas, x, z);
   keptAreas = areas;
   keptX = x;
   keptZ = z;
-  keptV = FILL.v;
-  keptDx = FILL.dx;
-  keptDz = FILL.dz;
+  keptV = FILL_R[0];
+  keptDx = FILL_R[1];
+  keptDz = FILL_R[2];
 }
 
 /** `fillWindowInto` with nothing kept: the areas asked at every call. */
@@ -131,24 +137,24 @@ export function fillWindowIntoFull(areas: readonly FillArea[], x: number, z: num
   let restDz = 0;
   for (let k = 0; k < areas.length; k++) {
     areaWindowInto(areas[k] as FillArea, x, z);
-    const av = AREA.v;
+    const av = AREA_R[0];
     if (av === 0) continue;
-    const adx = AREA.dx;
-    const adz = AREA.dz;
+    const adx = AREA_R[1];
+    const adz = AREA_R[2];
     // d(rest * (1 - a)) = (1 - a) d(rest) - rest da
     restDx = (1 - av) * restDx - rest * adx;
     restDz = (1 - av) * restDz - rest * adz;
     rest *= 1 - av;
   }
-  FILL.v = 1 - rest;
-  FILL.dx = 0 - restDx;
-  FILL.dz = 0 - restDz;
+  FILL_R[0] = 1 - rest;
+  FILL_R[1] = 0 - restDx;
+  FILL_R[2] = 0 - restDz;
 }
 
 /** The fill's weight at a point of the site's frame (0 to 1, with its gradient), the areas combined by a smooth union. */
 export function fillWindowD(areas: readonly FillArea[], x: number, z: number): { v: number; dx: number; dz: number } {
   fillWindowInto(areas, x, z);
-  return { v: FILL.v, dx: FILL.dx, dz: FILL.dz };
+  return { v: FILL_R[0], dx: FILL_R[1], dz: FILL_R[2] };
 }
 
 /**

@@ -10,8 +10,10 @@ export type Palette = {
   building: string; buildingEdge: string; landmark: string; landmarkEdge: string; enterable: string; enterableEdge: string;
   street: string; streetCasing: string; major: string; majorCasing: string; wharf: string; wharfCasing: string; track: string; trackCasing: string;
   rail: string; stair: string; text: string; halo: string;
+  /** The estuary's water's edge, the bridge's casing and its rails, the trestle's deck and its edge, the swing span, and a grade crossing's mark. */
+  shore: string; bridge: string; bridgeRail: string; trestle: string; trestleEdge: string; swing: string; crossing: string;
   route: string; routeEdge: string; player: string; ring: string; flag: string; panel: string; panelText: string;
-  bar: string; cafe: string; lodging: string; office: string;
+  bar: string; cafe: string; lodging: string; office: string; restaurant: string;
 };
 
 const FOOT_DAY: Palette = {
@@ -19,8 +21,9 @@ const FOOT_DAY: Palette = {
   building: "#e1dcd3", buildingEdge: "#cfc9be", landmark: "#dccfbb", landmarkEdge: "#c2b298", enterable: "#fde3b5", enterableEdge: "#e7a94a",
   street: "#ffffff", streetCasing: "#d8d4cc", major: "#ffffff", majorCasing: "#d8d4cc", wharf: "#f1e8d4", wharfCasing: "#cdbf9f", track: "#ece3cd", trackCasing: "#cbbf9f",
   rail: "#a9a69f", stair: "#b9b4aa", text: "#5f6368", halo: "#ffffff",
+  shore: "#86b5d6", bridge: "#8d8a84", bridgeRail: "#f4f2ee", trestle: "#b59a6e", trestleEdge: "#7d6644", swing: "#6f5a3a", crossing: "#d9561f",
   route: "#4a86f0", routeEdge: "#2a5fc8", player: "#2a6fe8", ring: "#ffffff", flag: "#2a6fe8", panel: "#ffffff", panelText: "#3c4043",
-  bar: "#e8710a", cafe: "#a85d1c", lodging: "#8e44c9", office: "#0f9aa8",
+  bar: "#e8710a", cafe: "#a85d1c", lodging: "#8e44c9", office: "#0f9aa8", restaurant: "#d9473f",
 };
 const DRIVE_DAY: Palette = {
   ...FOOT_DAY,
@@ -28,12 +31,13 @@ const DRIVE_DAY: Palette = {
   major: "#fbdc83", majorCasing: "#e6b54a", text: "#5f6368",
 };
 const FOOT_NIGHT: Palette = {
-  water: "#17263c", land: "#242f3e", made: "#2a3546", green: "#22392f", block: "#293648", deck: "#3a4252",
+  water: "#0f1c30", land: "#273341", made: "#2a3546", green: "#22392f", block: "#293648", deck: "#3a4252",
   building: "#2c3848", buildingEdge: "#38465c", landmark: "#34404f", landmarkEdge: "#46546a", enterable: "#5b4a2a", enterableEdge: "#c8903a",
   street: "#3a4658", streetCasing: "#1b2432", major: "#3a4658", majorCasing: "#1b2432", wharf: "#41485a", wharfCasing: "#1b2432", track: "#333d4d", trackCasing: "#1b2432",
   rail: "#5c677a", stair: "#566176", text: "#9aa6b8", halo: "#242f3e",
+  shore: "#2b4565", bridge: "#0f1722", bridgeRail: "#56627a", trestle: "#6b5a40", trestleEdge: "#2e271c", swing: "#9c8460", crossing: "#e8764a",
   route: "#6ea0ff", routeEdge: "#3b6fd8", player: "#5b9bff", ring: "#ffffff", flag: "#6ea0ff", panel: "#1f2937", panelText: "#c8d1e0",
-  bar: "#f08a2c", cafe: "#c97a36", lodging: "#a566dc", office: "#2ab6c4",
+  bar: "#f08a2c", cafe: "#c97a36", lodging: "#a566dc", office: "#2ab6c4", restaurant: "#ef6a5c",
 };
 const DRIVE_NIGHT: Palette = {
   ...FOOT_NIGHT,
@@ -72,10 +76,10 @@ export function mixColour(a: string, b: string, t: number): string {
  * clearest is left as it is: the four places' buildings and their edges, the player's mark, the route and the flags.
  */
 const SOFT = {
-  ground: { keys: ["water", "land", "made", "green", "block", "deck"], gray: 0.45, haze: 0.35 },
-  drawn: { keys: ["building", "buildingEdge", "landmark", "landmarkEdge", "street", "streetCasing", "major", "majorCasing", "wharf", "wharfCasing", "track", "trackCasing", "rail", "stair"], gray: 0.35, haze: 0.15 },
+  ground: { keys: ["water", "shore", "land", "made", "green", "block", "deck"], gray: 0.45, haze: 0.35 },
+  drawn: { keys: ["building", "buildingEdge", "landmark", "landmarkEdge", "street", "streetCasing", "major", "majorCasing", "wharf", "wharfCasing", "track", "trackCasing", "rail", "stair", "bridge", "bridgeRail", "trestle", "trestleEdge", "swing", "crossing"], gray: 0.35, haze: 0.15 },
   lettering: { keys: ["text", "halo"], gray: 0.2, haze: 0.25 },
-  pins: { keys: ["bar", "cafe", "lodging", "office"], gray: 0.3, haze: 0 },
+  pins: { keys: ["bar", "cafe", "lodging", "office", "restaurant"], gray: 0.3, haze: 0 },
 } as const;
 const HAZE_DAY = "#e2dfd8", HAZE_NIGHT = "#1a2230";
 

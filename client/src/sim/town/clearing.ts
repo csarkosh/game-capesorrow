@@ -37,9 +37,10 @@ import { UNIT_KEEP } from "@csarkosh/engine/sim/cliffs";
 import { CLUTTER_BUSH, CLUTTER_FERN, CLUTTER_FLOWER, CLUTTER_FUNGUS, CLUTTER_GRASS, CLUTTER_LITTER, CLUTTER_MEADOW, CLUTTER_SHRUB } from "@csarkosh/engine/sim/clutter";
 import { NO_FEATURE_MASK, type FeatureMask } from "@csarkosh/engine/sim/features";
 import { bearingU, bearingV } from "./bearings.js";
-import { COVER, COVER_FADE, COVER_HOLD, coverExtentOf, coverInto } from "./cover.js";
-import { FILL, QUAY_BANK, STEP, fillWindowInto, smootherstepInto, type FillArea } from "./fill.js";
+import { COVER_R, COVER_FADE, COVER_HOLD, coverExtentOf, coverInto } from "./cover.js";
+import { FILL_R, QUAY_BANK, STEP_R, fillWindowInto, smootherstepInto, type FillArea } from "./fill.js";
 import { isPaved as isPavedDistrict, pavedGround } from "./pavedGround.js";
+import { drivePieces } from "./port/estuary/drives.js";
 import { orient } from "./geom.js";
 import { END_BULB_EXTRA, END_GRAVEL_LENGTH, END_LANDING_LENGTH, endStripLength } from "./endShapes.js";
 import { hasPavement } from "./junctions.js";
@@ -53,9 +54,11 @@ import { roadCentreX } from "./roadCentre.js";
 import { siteFor } from "./siteFor.js";
 import { streetFieldExtentOf } from "./streetField.js";
 import type { TownPlan, YardKind } from "./types.js";
+import { regs } from "./regs.js";
+import type { R3 } from "./regs.js";
 
 /** The farthest a tree stands from its cell's centre, in x or z summed as a diagonal (the engine's jitter of 0.7 of a 10 m cell), metres. */
-export const TREE_JITTER = 5;
+export const TREE_JITTER = 5.6;
 /** A trunk keeps this far from a street's right of way. */
 export const TREE_STREET_CLEAR = 1.5;
 /** A trunk keeps this far from a building's footprint: its canopy's reach. */
@@ -217,12 +220,19 @@ export const CLEARING_TUNABLES: Readonly<Record<string, number>> = {
 export function townKeepD(u: number, uDz: number, z: number, seed: number): { v: number; dx: number; dz: number } {
   if (readingSite()) return townKeepDFull(u, uDz, z, seed);
   reachFor(seed);
-  const box = reachBox;
   // Outside the town's reach the bands are all kept: the along-shore coordinate first, which needs no second coast frame.
   const zr = z - COVE_Z;
-  if (zr < box.z0 || zr > box.z1) return UNIT_KEEP;
+  const boxes = reachBoxes;
+  let near = false;
+  for (let i = 0; i < boxes.length && !near; i++) near = !(zr < (boxes[i] as TownReach).z0 || zr > (boxes[i] as TownReach).z1);
+  if (!near) return UNIT_KEEP;
   const xf = roadCentreX(seed, z) + u - reachAx;
-  if (xf < box.x0 || xf > box.x1) return UNIT_KEEP;
+  let inside = false;
+  for (let i = 0; i < boxes.length && !inside; i++) {
+    const box = boxes[i] as TownReach;
+    inside = !(zr < box.z0 || zr > box.z1 || xf < box.x0 || xf > box.x1);
+  }
+  if (!inside) return UNIT_KEEP;
   return townKeepDFull(u, uDz, z, seed);
 }
 
@@ -230,13 +240,13 @@ export function townKeepD(u: number, uDz: number, z: number, seed: number): { v:
 export function townKeepDFull(u: number, uDz: number, z: number, seed: number): { v: number; dx: number; dz: number } {
   if (readingSite()) {
     smootherstepInto(READ_KEEP_INLAND, READ_KEEP_INLAND + READ_KEEP_EDGE, u);
-    const wiV = STEP.v;
-    const wiD = STEP.d;
+    const wiV = STEP_R[0];
+    const wiD = STEP_R[1];
     if (wiV === 1) return UNIT_KEEP;
     const az = z - COVE_Z < 0 ? COVE_Z - z : z - COVE_Z;
     smootherstepInto(READ_KEEP_Z, READ_KEEP_Z + READ_KEEP_EDGE, az);
-    const wzV = STEP.v;
-    const wzD = STEP.d;
+    const wzV = STEP_R[0];
+    const wzD = STEP_R[1];
     if (wzV === 1) return UNIT_KEEP;
     const iv = 1 - wiV;
     const zv = 1 - wzV;
@@ -248,14 +258,14 @@ export function townKeepDFull(u: number, uDz: number, z: number, seed: number): 
   const xf = roadCentreX(seed, z) + u - site.anchor.x;
   const zr = z - COVE_Z;
   coverInto(plan, xf, zr);
-  const covV = COVER.v;
-  const covDx = COVER.dx;
-  const covDz = COVER.dz;
+  const covV = COVER_R[0];
+  const covDx = COVER_R[1];
+  const covDz = COVER_R[2];
   const box = fillBoxOf(plan);
   roadWeightInto(plan, xf, zr);
-  const rdV = ROAD.v;
-  const rdDx = ROAD.dx;
-  const rdDz = ROAD.dz;
+  const rdV = ROAD_R[0];
+  const rdDx = ROAD_R[1];
+  const rdDz = ROAD_R[2];
   const outside = xf < box.x0 || xf > box.x1 || zr < box.z0 || zr > box.z1;
   if (covV === 0 && rdV === 0 && outside) return UNIT_KEEP;
   let fV = 0;
@@ -263,9 +273,9 @@ export function townKeepDFull(u: number, uDz: number, z: number, seed: number): 
   let fDz = 0;
   if (!outside) {
     fillWindowInto(plan.fill, xf, zr);
-    fV = FILL.v;
-    fDx = FILL.dx;
-    fDz = FILL.dz;
+    fV = FILL_R[0];
+    fDx = FILL_R[1];
+    fDz = FILL_R[2];
   }
   // The cover united with the fill's window: the town covers a point if either does.
   const townV = 1 - (1 - covV) * (1 - fV);
@@ -307,7 +317,7 @@ function roadBoxesOf(plan: TownPlan): readonly RoadBox[] {
 }
 
 /** Where `roadWeightInto` leaves its answer. Read at once, before any other call. */
-const ROAD = { v: 0, dx: 0, dz: 0 };
+const ROAD_R = regs<R3>(3);
 
 /** How much the roads out of town hold a place, 0 to 1 with its gradient, left in `ROAD`: 1 within `ROAD_KEEP_HALF` of a road's line, falling to 0 over `ROAD_KEEP_RAMP`. */
 function roadWeightInto(plan: TownPlan, x: number, z: number): void {
@@ -334,14 +344,14 @@ function roadWeightInto(plan: TownPlan, x: number, z: number): void {
       let wdz = 0;
       if (d > ROAD_KEEP_HALF) {
         smootherstepInto(ROAD_KEEP_HALF, ROAD_KEEP_HALF + ROAD_KEEP_RAMP, d);
-        w = 1 - STEP.v;
-        wdx = (-STEP.d * ex) / d;
-        wdz = (-STEP.d * ez) / d;
+        w = 1 - STEP_R[0];
+        wdx = (-STEP_R[1] * ex) / d;
+        wdz = (-STEP_R[1] * ez) / d;
       }
       if (w === 1) {
-        ROAD.v = 1;
-        ROAD.dx = 0;
-        ROAD.dz = 0;
+        ROAD_R[0] = 1;
+        ROAD_R[1] = 0;
+        ROAD_R[2] = 0;
         return;
       }
       restDx = (1 - w) * restDx - rest * wdx;
@@ -349,9 +359,9 @@ function roadWeightInto(plan: TownPlan, x: number, z: number): void {
       rest *= 1 - w;
     }
   }
-  ROAD.v = 1 - rest;
-  ROAD.dx = 0 - restDx;
-  ROAD.dz = 0 - restDz;
+  ROAD_R[0] = 1 - rest;
+  ROAD_R[1] = 0 - restDx;
+  ROAD_R[2] = 0 - restDz;
 }
 
 const FILL_BOXES = new WeakMap<TownPlan, { x0: number; z0: number; x1: number; z1: number }>();
@@ -376,11 +386,20 @@ export type TownReach = { readonly x0: number; readonly z0: number; readonly x1:
 
 /** The town's reach is grown by this much on every side, metres: far more than any rounding in the stages' own tests. */
 export const REACH_SLACK = 1;
+/** The longest run of the spur one box of the reach is made about, metres. */
+const SPUR_RUN = 60;
 
 const REACHES = new WeakMap<TownPlan, TownReach>();
+const REACH_BOXES = new WeakMap<TownPlan, readonly TownReach[]>();
 
 /** A reach that holds every point: the early answer never given. */
 const EVERYWHERE: TownReach = Object.freeze({ x0: -Infinity, z0: -Infinity, x1: Infinity, z1: Infinity });
+
+/**
+ * The farthest any stage of the overlay says anything from the plan's own things, metres: the cover's window (blocks, the quay and the spur hold `COVER_HOLD` and fade over `COVER_FADE`) and a cell of its grid.
+ * Every other stage's margin (the fill's bank, the street field's trough, the clearing's `REACH` and the roads' keep) is less.
+ */
+export const REACH_MARGIN = COVER_HOLD + COVER_FADE + 24;
 
 /**
  * The rectangle of the plan's frame outside which no stage of the town's overlay has anything to say, found once per plan from the
@@ -389,6 +408,9 @@ const EVERYWHERE: TownReach = Object.freeze({ x0: -Infinity, z0: -Infinity, x1: 
  * aprons, buildings, streets, roads out and their destinations, decks, street ends and junctions, with `REACH`) and the roads' boxes for the cliff bands, grown by
  * `REACH_SLACK`. Outside it every stage reaches its "nothing here" by the tests it makes today: no grid cell, the quay out of reach,
  * outside the fill's box, no road's box. A quay of no length (whose window is not a number anywhere) gives a reach of everywhere.
+ *
+ * This is the bounding box of `townReachBoxesOf`, which is what the hooks ask: a town on both banks of a river's estuary is two clusters a valley's width apart, and the
+ * box round both would be most of a square kilometre of nothing.
  */
 export function townReachOf(plan: TownPlan): TownReach {
   const hit = REACHES.get(plan);
@@ -424,40 +446,138 @@ export function townReachOf(plan: TownPlan): TownReach {
   return reach;
 }
 
+/**
+ * The town's reach as a union of boxes: the plan's own things (blocks, fill, streets other than the highway, roads out, each quay, the spur) in boxes of their own, boxes less than `REACH_MARGIN` apart
+ * joined into one, each cluster's box grown by `REACH_MARGIN` and `REACH_SLACK` (no stage says anything farther than `REACH_MARGIN` from what it is made of). Every box lies within `townReachOf`'s.
+ * A town on a coast that is one piece is one box; a town on both banks of an estuary is the cove strip and each bank's, a valley's width apart.
+ */
+export function townReachBoxesOf(plan: TownPlan): readonly TownReach[] {
+  const hit = REACH_BOXES.get(plan);
+  if (hit !== undefined) return hit;
+  const whole = townReachOf(plan);
+  if (!(Number.isFinite(whole.x0) && Number.isFinite(whole.x1) && Number.isFinite(whole.z0) && Number.isFinite(whole.z1))) {
+    const one: readonly TownReach[] = [whole];
+    REACH_BOXES.set(plan, one);
+    return one;
+  }
+  type Box = { x0: number; z0: number; x1: number; z1: number };
+  const items: Box[] = [];
+  const poly = (pts: readonly { x: number; z: number }[], pad: number): void => {
+    if (pts.length === 0) return;
+    let x0 = Infinity;
+    let z0 = Infinity;
+    let x1 = -Infinity;
+    let z1 = -Infinity;
+    for (const p of pts) {
+      x0 = Math.min(x0, p.x);
+      z0 = Math.min(z0, p.z);
+      x1 = Math.max(x1, p.x);
+      z1 = Math.max(z1, p.z);
+    }
+    items.push({ x0: x0 - pad, z0: z0 - pad, x1: x1 + pad, z1: z1 + pad });
+  };
+  for (const bl of plan.blocks) poly(bl.polygon, 0);
+  for (const f of plan.fill) poly(f.polygon, QUAY_BANK);
+  for (const st of plan.streets) if (st.kind !== "highway") poly([st.a, st.b], st.width / 2);
+  for (const q of plan.quays) poly([q.a, q.b], 0);
+  poly(plan.quay.wet.flatMap((w) => [w.a, w.b]), 0);
+  const roads = roadBoxesOf(plan);
+  for (let k = 0; k < roads.length; k++) items.push(roads[k] as RoadBox);
+  // Joined while two boxes are within `REACH_MARGIN` of each other.
+  let boxes: Box[] = items;
+  for (let again = true; again; ) {
+    again = false;
+    const out: Box[] = [];
+    for (const b of boxes) {
+      let merged = false;
+      for (let i = 0; i < out.length && !merged; i++) {
+        const o = out[i] as Box;
+        if (b.x0 > o.x1 + REACH_MARGIN || o.x0 > b.x1 + REACH_MARGIN || b.z0 > o.z1 + REACH_MARGIN || o.z0 > b.z1 + REACH_MARGIN) continue;
+        out[i] = { x0: Math.min(o.x0, b.x0), z0: Math.min(o.z0, b.z0), x1: Math.max(o.x1, b.x1), z1: Math.max(o.z1, b.z1) };
+        merged = true;
+        again = true;
+      }
+      if (!merged) out.push(b);
+    }
+    boxes = out;
+  }
+  const reach: TownReach[] = boxes.map((b) => ({
+    x0: Math.max(whole.x0, b.x0 - REACH_MARGIN - REACH_SLACK),
+    z0: Math.max(whole.z0, b.z0 - REACH_MARGIN - REACH_SLACK),
+    x1: Math.min(whole.x1, b.x1 + REACH_MARGIN + REACH_SLACK),
+    z1: Math.min(whole.z1, b.z1 + REACH_MARGIN + REACH_SLACK),
+  }));
+  // The spur is a long thin line, and a box about all of it (or a cluster joined from boxes about its segments) is its whole bounding box, an area of hectares of ground it does not touch: it is a chain of boxes of its own, each about a run of at most
+  // `SPUR_RUN` metres of it, grown by the same margin and kept apart (a point is in the reach if it is in any box).
+  for (const sp of plan.rail.spurs) {
+    for (let i = 0; i < sp.points.length; ) {
+      let j = i + 1;
+      let run = 0;
+      let x0 = (sp.points[i] as { x: number; z: number }).x;
+      let z0 = (sp.points[i] as { x: number; z: number }).z;
+      let x1 = x0;
+      let z1 = z0;
+      while (j < sp.points.length && run < SPUR_RUN) {
+        const a = sp.points[j - 1] as { x: number; z: number };
+        const b = sp.points[j] as { x: number; z: number };
+        run += Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z));
+        x0 = Math.min(x0, b.x);
+        z0 = Math.min(z0, b.z);
+        x1 = Math.max(x1, b.x);
+        z1 = Math.max(z1, b.z);
+        j++;
+      }
+      reach.push({
+        x0: Math.max(whole.x0, x0 - REACH_MARGIN - REACH_SLACK),
+        z0: Math.max(whole.z0, z0 - REACH_MARGIN - REACH_SLACK),
+        x1: Math.min(whole.x1, x1 + REACH_MARGIN + REACH_SLACK),
+        z1: Math.min(whole.z1, z1 + REACH_MARGIN + REACH_SLACK),
+      });
+      if (j >= sp.points.length) break;
+      i = j - 1;
+    }
+  }
+  REACH_BOXES.set(plan, reach);
+  return reach;
+}
+
 /** The seed last asked about, with its plan's anchor and reach: one world is asked millions of times in a row. */
 let reachSeed = Number.NaN;
 let reachPlan: TownPlan | null = null;
 let reachAx = 0;
-let reachBox: TownReach = EVERYWHERE;
+let reachBoxes: readonly TownReach[] = [EVERYWHERE];
 
-/** Sets `reachAx` and `reachBox` for a seed. */
+/** Sets `reachAx` and `reachBoxes` for a seed. */
 function reachFor(seed: number): void {
   if (seed !== reachSeed || reachPlan === null) {
     const plan = planFor(seed);
     reachAx = siteFor(seed).anchor.x;
-    reachBox = townReachOf(plan);
+    reachBoxes = townReachBoxesOf(plan);
     reachPlan = plan;
     reachSeed = seed;
   }
 }
 
-/** Whether a world point lies outside the town's reach (`townReachOf`), where every stage of the overlay but the railroad's says nothing. */
+/** Whether a world point lies outside the town's reach (`townReachBoxesOf`), where every stage of the overlay but the railroad's says nothing. */
 export function beyondTown(seed: number, x: number, z: number): boolean {
   reachFor(seed);
-  const box = reachBox;
   const xf = x - reachAx;
   const zr = z - COVE_Z;
-  return xf < box.x0 || xf > box.x1 || zr < box.z0 || zr > box.z1;
+  for (let i = 0; i < reachBoxes.length; i++) {
+    const box = reachBoxes[i] as TownReach;
+    if (!(xf < box.x0 || xf > box.x1 || zr < box.z0 || zr > box.z1)) return false;
+  }
+  return true;
 }
 
 /** How much the town covers a world point, 0 to 1: the plan's cover (its blocks and the quay) united with the plan's fill, its bank included. */
 export function townCover(seed: number, x: number, z: number, fill: readonly FillArea[] = planFor(seed).fill): number {
   const site = siteFor(seed);
   coverInto(planFor(seed), x - site.anchor.x, z - COVE_Z);
-  const cover = COVER.v;
+  const cover = COVER_R[0];
   if (fill.length === 0) return cover;
   fillWindowInto(fill, x - site.anchor.x, z - COVE_Z);
-  return 1 - (1 - cover) * (1 - FILL.v);
+  return 1 - (1 - cover) * (1 - FILL_R[0]);
 }
 
 export { isPaved } from "./pavedGround.js";
@@ -511,6 +631,13 @@ function indexOf(plan: TownPlan): Index {
   // Every block, and each apron of a lone business's lot (paved ground inside a yard's block, with a shorter margin: `pavedGround.ts`).
   const shapes: { poly: { x: number; z: number }[]; paved: boolean; margin: number }[] = plan.blocks.map((b) => ({ poly: orient(b.polygon), paved: isPavedDistrict(b.district), margin: BLOCK_MARGIN }));
   for (const g of pavedGround(plan)) if (g.kind === "apron") shapes.push({ poly: g.polygon, paved: true, margin: APRON_MARGIN });
+  // The beach park's lawn is laid ground, mown: nothing of the engine's grass, scrub or trees stands in it (the drawing lays its own lawn, `parkGeometry.ts`).
+  for (const park of plan.props.parks) shapes.push({ poly: orient([...park.lawn]), paved: true, margin: APRON_MARGIN });
+  // The drives to the station and the depot are laid gravel: their yards, aprons and strips (a rectangle for each stretch) are shut as the lawn is.
+  for (const dr of plan.rail.drives) {
+    shapes.push({ poly: orient([...dr.yard]), paved: true, margin: APRON_MARGIN }, { poly: orient([...dr.apron]), paved: true, margin: APRON_MARGIN });
+    for (const piece of drivePieces(dr)) shapes.push({ poly: orient(piece), paved: true, margin: APRON_MARGIN });
+  }
   for (const s of shapes) {
     const poly = s.poly;
     const edges: Edge[] = [];
@@ -622,7 +749,7 @@ function indexOf(plan: TownPlan): Index {
   }
   for (const e of plan.ends) {
     const st = plan.streets[e.street];
-    if (st === undefined) continue;
+    if (st === undefined || e.kind === "bridge") continue;
     const cw = st.roadway / 2;
     if (e.kind === "turnaround") {
       // The bulb, and the strip that joins it to the pavement's square end.
@@ -694,7 +821,7 @@ function blockWindow(edges: readonly Edge[], x: number, z: number, margin: numbe
     if (d <= -margin) return 0;
     if (d < 0) {
       smootherstepInto(-margin, 0, d);
-      v *= STEP.v;
+      v *= STEP_R[0];
     }
   }
   return v;
@@ -709,7 +836,7 @@ function blockWindowOff(edges: readonly Edge[], x: number, z: number, off: numbe
     if (d <= -off - ramp) return 0;
     if (d < -off) {
       smootherstepInto(-off - ramp, -off, d);
-      v *= STEP.v;
+      v *= STEP_R[0];
     }
   }
   return v;
@@ -849,7 +976,7 @@ function gridFactorInto(plan: TownPlan, sw: Streetway, x: number, z: number): vo
   const m = YARD_MASK[y.kind];
   // The grass comes up from the pavement's edge over the next 0.8 m, not as a wall.
   smootherstepInto(sw.cw + PAVEMENT_CLEAR, sw.cw + PAVEMENT_CLEAR + 0.8, at);
-  const ramp = STEP.v;
+  const ramp = STEP_R[0];
   FACTOR.clutter = m.clutter * VERGE_CLUTTER * ramp;
   FACTOR.meadow = m.meadow * VERGE_MEADOW * ramp;
 }
@@ -972,13 +1099,13 @@ export function clearIntoFull(plan: TownPlan, xf: number, zr: number): void {
     const shut = TREE_STREET_CLEAR + TREE_JITTER;
     if (d < shut + TREE_RAMP) {
       smootherstepInto(shut, shut + TREE_RAMP, d);
-      tree *= STEP.v;
+      tree *= STEP_R[0];
     }
     if (sw.kind === "other") {
       const cshut = CLUTTER_STREET_CLEAR + CLUTTER_JITTER;
       if (d < cshut + CLUTTER_RAMP) {
         smootherstepInto(cshut, cshut + CLUTTER_RAMP, d);
-        clutter *= STEP.v;
+        clutter *= STEP_R[0];
       }
     } else if (d <= 0) {
       if (sw.kind === "alley") alleyFactorInto(sw, xf, zr);
@@ -996,12 +1123,12 @@ export function clearIntoFull(plan: TownPlan, xf: number, zr: number): void {
     const shut = TREE_STREET_CLEAR + TREE_JITTER;
     if (d < shut + TREE_RAMP) {
       smootherstepInto(shut, shut + TREE_RAMP, d);
-      tree *= STEP.v;
+      tree *= STEP_R[0];
     }
     const cshut = CLUTTER_STREET_CLEAR + CLUTTER_JITTER;
     if (dc.bare && d < cshut + CLUTTER_RAMP) {
       smootherstepInto(cshut, cshut + CLUTTER_RAMP, d);
-      clutter *= STEP.v;
+      clutter *= STEP_R[0];
     }
   }
   const buildings = index.cellBuildings[cell] as readonly number[];
@@ -1011,20 +1138,20 @@ export function clearIntoFull(plan: TownPlan, xf: number, zr: number): void {
     const shut = TREE_BUILDING_CLEAR + TREE_JITTER;
     if (d < shut + TREE_RAMP) {
       smootherstepInto(shut, shut + TREE_RAMP, d);
-      tree *= STEP.v;
+      tree *= STEP_R[0];
     }
     if (f.yard) {
       // The grass comes to the wall's foot (each larger piece is kept back by where it stands: `townClutterStands`), but for the step.
       if (d < WALL_CLEAR + WALL_RAMP) {
         smootherstepInto(WALL_CLEAR, WALL_CLEAR + WALL_RAMP, d);
-        clutter *= STEP.v;
+        clutter *= STEP_R[0];
       }
       if (f.stoop !== null && inYardRect(f.stoop, xf, zr, 0)) clutter = 0;
     } else {
       const cshut = CLUTTER_BUILDING_CLEAR + CLUTTER_JITTER;
       if (d < cshut + CLUTTER_RAMP) {
         smootherstepInto(cshut, cshut + CLUTTER_RAMP, d);
-        clutter *= STEP.v;
+        clutter *= STEP_R[0];
       }
     }
   }
@@ -1034,12 +1161,12 @@ export function clearIntoFull(plan: TownPlan, xf: number, zr: number): void {
     const shut = TREE_STREET_CLEAR + TREE_JITTER;
     if (d < shut + TREE_RAMP) {
       smootherstepInto(shut, shut + TREE_RAMP, d);
-      tree *= STEP.v;
+      tree *= STEP_R[0];
     }
     if (d < SLAB_CLEAR + SLAB_RAMP) {
       smootherstepInto(SLAB_CLEAR, SLAB_CLEAR + SLAB_RAMP, d);
-      clutter *= STEP.v;
-      meadow *= STEP.v;
+      clutter *= STEP_R[0];
+      meadow *= STEP_R[0];
     }
   }
   if (pavedTree > 0) tree *= 1 - pavedTree;
@@ -1084,7 +1211,7 @@ export function townFeatureMaskFull(seed: number, x: number, z: number): Feature
   const cClutter = CLEAR.clutter;
   const cMeadow = CLEAR.meadow;
   coverInto(plan, xf, zr);
-  const cover = COVER.v;
+  const cover = COVER_R[0];
   const loose = cover === 0 ? 1 : 1 - cover;
   if (cTree === 1 && cClutter === 1 && cMeadow === 0 && loose === 1) return { tree: 1, clutter: 1, meadow: 0, bare: 0 };
   return { tree: cTree, clutter: cClutter, meadow: cMeadow, bare: 0, loose };
@@ -1203,7 +1330,7 @@ export function townStripWeightFull(seed: number, x: number, z: number): number 
     const d = streetDistance(index.streets[streets[k] as number] as Streetway, xf, zr);
     if (d >= STRIP_RAMP) continue;
     smootherstepInto(0, STRIP_RAMP, d);
-    const sw = 1 - STEP.v;
+    const sw = 1 - STEP_R[0];
     if (sw > w) w = sw;
   }
   // The yard's own weight is its lawn's (a block's window with the paved blocks' taken out): never less than it was.

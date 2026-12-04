@@ -1,20 +1,23 @@
 /** What the map's tests draw into and read: a context that records, and a window and document that stand in for a page's. */
-import type { MapCtx, PathLike } from "../../src/game/map/mapCtx.js";
+import type { MapCtx, PathLike, TextOptions } from "../../src/game/map/mapCtx.js";
 
 export type Drawn = { kind: "fill" | "stroke"; colour: string; alpha: number; width: number; arcs: { x: number; y: number; r: number }[]; matrix: number[] };
 
-export type Rec = { drawn: Drawn[]; fillsDrawn: { colour: string; alpha: number }[]; rectColours: string[]; fills: number; strokes: number; rects: number; texts: string[]; transforms: number; paths: number };
+/** A word as it was drawn: where, and as what (`o.angle` is there for a street's name only). */
+export type Word = { s: string; x: number; y: number; o: TextOptions };
+
+export type Rec = { drawn: Drawn[]; fillsDrawn: { colour: string; alpha: number }[]; rectColours: string[]; fills: number; strokes: number; rects: number; texts: string[]; words: Word[]; transforms: number; paths: number };
 
 /** A recording `MapCtx`: it counts the drawing operations (`ops`) and keeps the words drawn. */
 export class RecordingCtx implements MapCtx {
-  rec: Rec = { drawn: [], fillsDrawn: [], rectColours: [], fills: 0, strokes: 0, rects: 0, texts: [], transforms: 0, paths: 0 };
+  rec: Rec = { drawn: [], fillsDrawn: [], rectColours: [], fills: 0, strokes: 0, rects: 0, texts: [], words: [], transforms: 0, paths: 0 };
   /** Throws on the next drawing operation (a fault in the map). */
   failNext = false;
   get ops(): number {
     return this.rec.fills + this.rec.strokes + this.rec.rects + this.rec.texts.length;
   }
   reset(): void {
-    this.rec = { drawn: [], fillsDrawn: [], rectColours: [], fills: 0, strokes: 0, rects: 0, texts: [], transforms: 0, paths: 0 };
+    this.rec = { drawn: [], fillsDrawn: [], rectColours: [], fills: 0, strokes: 0, rects: 0, texts: [], words: [], transforms: 0, paths: 0 };
   }
   private check(): void {
     if (this.failNext) throw new Error("the context failed");
@@ -47,9 +50,10 @@ export class RecordingCtx implements MapCtx {
     this.rec.strokes++;
     this.rec.drawn.push({ kind: "stroke", colour, alpha: o?.alpha ?? 1, width, arcs: (path as unknown as { arcs: { x: number; y: number; r: number }[] }).arcs.slice(), matrix: this.matrix.slice() });
   }
-  text(s: string): void {
+  text(s: string, x = 0, y = 0, o: TextOptions = { size: 11, colour: "" }): void {
     this.check();
     this.rec.texts.push(s);
+    this.rec.words.push({ s, x, y, o });
   }
   measure(s: string, size: number, bold?: boolean): number {
     void bold;

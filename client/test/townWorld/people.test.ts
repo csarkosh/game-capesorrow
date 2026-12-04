@@ -3,7 +3,7 @@
 // point have a member of staff, the town has people but no crowd, and a room does not repeat a model while it has few people.
 import { describe, expect, it } from "vitest";
 import {
-  ACTIVITIES, DOOR_DEEP, DOOR_SIDE, FRONT_ZONE, FURNITURE_CLEAR, PEOPLE_APART, SEATED_APART, WALL_MARGIN, WINDOW_DEPTH, distanceToFootprint, facesGlass, peopleFor, personWorld, unitSeats, type Person,
+  ACTIVITIES, DOOR_DEEP, DOOR_SIDE, FRONT_ZONE, FURNITURE_CLEAR, PEAK_ZONE, PEOPLE_APART, SEATED_APART, WALL_MARGIN, WINDOW_DEPTH, distanceToFootprint, facesGlass, peakOf, peopleFor, personWorld, unitSeats, type Person,
 } from "../../src/game/town/people.js";
 import manifest from "../../assets/models/people.json" with { type: "json" };
 import { isOpen, unitHours } from "../../src/game/town/hours.js";
@@ -47,7 +47,10 @@ describe("the people in the shops", () => {
         expect(p.s, where).toBeLessThanOrEqual(unit.s1 - 0.04 - WALL_MARGIN + 1e-6);
         if (p.seat === null) expect(p.d, where).toBeGreaterThanOrEqual(WALL_MARGIN - 1e-6);
         expect(p.d, where).toBeLessThanOrEqual(room.depth - WALL_MARGIN + 1e-6);
-        expect(p.d, `${where} in the front zone`).toBeLessThanOrEqual(FRONT_ZONE + 1e-6);
+        // (The evening's crowd of a bar or a dining room, who are there only in its peak, stand and sit a little deeper: `peakOf`.)
+        const peak = peakOf(plan.buildings[p.building] as Building, unit, room.type);
+        const crowd = p.role === "customer" && peak !== null && p.hours !== null && JSON.stringify(p.hours) === JSON.stringify(peak);
+        expect(p.d, `${where} in the front zone`).toBeLessThanOrEqual((crowd ? (room.type === "bar" ? PEAK_ZONE.bar : PEAK_ZONE.dining) : FRONT_ZONE) + 1e-6);
         // A standing person is clear of every furnishing; a sitter is on a seat, which is at their own table, desk or row.
         if (p.seat === null) for (const f of room.furnishings) expect(distanceToFootprint(f, p.s, p.d), `${where} ${f.kind}`).toBeGreaterThanOrEqual(FURNITURE_CLEAR - 1e-6);
         const lo = unit.door.s - unit.door.width / 2 - DOOR_SIDE;
@@ -162,7 +165,11 @@ describe("the people in the shops", () => {
       let shown = 0;
       for (const p of people) {
         const unit = unitOf(plan, p);
-        expect(p.hours).toEqual(unitHours(b.get(p.building) as Building, unit));
+        // (A bar's or a dining room's evening crowd have the peak's hours, inside the unit's: `peakOf`.)
+        const unitsOwn = unitHours(b.get(p.building) as Building, unit);
+        const peak = peakOf(b.get(p.building) as Building, unit, unit.interior.type);
+        if (p.role === "customer" && peak !== null && JSON.stringify(p.hours) === JSON.stringify(peak)) expect(unitsOwn !== null && isOpen(unitsOwn, (peak as { open: number }).open), "the peak is inside the unit's hours").toBe(true);
+        else expect(p.hours).toEqual(unitsOwn);
         const open = p.hours === null || isOpen(p.hours, 3);
         if (open) {
           shown++;

@@ -321,9 +321,14 @@ function fenceDrawn(g: TownGround, sinks: { solid: Sink; glass: Sink }, f: Fence
     const s1 = (len * (k + 1)) / n;
     const mid = (s0 + s1) / 2;
     if (inGate(mid)) continue;
-    const a = at(s0);
-    const b = at(s1);
-    if (atWall((a.x + b.x) / 2, (a.z + b.z) / 2)) continue;
+    if (atWall(at(mid).x, at(mid).z)) continue;
+    // A panel's end that runs a little into a building's wall (a fence that meets a corner) is cut back to the wall's margin, so that its boards do not lie over the foundation's end.
+    let from = s0;
+    let to = s1;
+    for (let t = 0; t < 10 && atWall(at(from).x, at(from).z) && from < mid; t++) from += 0.05;
+    for (let t = 0; t < 10 && atWall(at(to).x, at(to).z) && to > mid; t++) to -= 0.05;
+    const a = at(from);
+    const b = at(to);
     const missing = rnd(f.seed, 100 + k);
     if (f.kind === "board") {
       const down = missing < old * 0.2;

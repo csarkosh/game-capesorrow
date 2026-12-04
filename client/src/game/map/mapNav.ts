@@ -3,6 +3,7 @@
  * (at most five are kept as flags), and the route kept up to date to the destination. The destination and the waypoints last for the
  * session; they are kept here, in the module, and no storage holds them. Pure: no canvas and no DOM.
  */
+import { currentLanguage, tr, trf } from "../../i18n/tr.js";
 import type { MapData } from "./mapData.js";
 import { MAP_WAYPOINT } from "../words.js";
 import { advanceRoute, nearRoute, planRoute, type Graph, type Profile, type Route } from "./mapRoute.js";
@@ -83,14 +84,15 @@ export function goalOf(data: MapData): { x: number; z: number; name: string } | 
     return p === undefined ? null : { x: p.x, z: p.z, name: p.name };
   }
   const w = nav.waypoints.find((q) => q.id === d.id);
-  return w === undefined ? null : { x: w.x, z: w.z, name: MAP_WAYPOINT };
+  return w === undefined ? null : { x: w.x, z: w.z, name: tr(MAP_WAYPOINT) };
 }
 
 /** A distance as the slim line says it: to 5 m under 100, to 10 m under a kilometre, then in tenths of a kilometre. */
 export function formatDistance(m: number): string {
-  if (m < 100) return `${Math.max(0, Math.round(m / 5) * 5)} m`;
-  if (m < 1000) return `${Math.round(m / 10) * 10} m`;
-  return `${(Math.round(m / 100) / 10).toFixed(1)} km`;
+  if (m < 100) return trf("{d} m", { d: Math.max(0, Math.round(m / 5) * 5) });
+  if (m < 1000) return trf("{d} m", { d: Math.round(m / 10) * 10 });
+  // A decimal point or comma as the player's language writes it.
+  return trf("{d} km", { d: (Math.round(m / 100) / 10).toLocaleString(currentLanguage(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) });
 }
 
 /** The route to the destination, kept as the player moves. */

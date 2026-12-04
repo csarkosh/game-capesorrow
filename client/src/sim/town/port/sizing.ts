@@ -17,6 +17,13 @@ export const SIZING = {
   /** The lots the history's smallest budget lets the grid hold, and the lots each block of budget over the smallest adds. */
   LOTS_BASE: 330,
   LOTS_PER_BLOCK: 3,
+  /**
+   * The same two numbers for a town on a river's estuary, where the budget is the company's plat alone (the downtown's blocks and lots are not charged to it: `port/estuary/layout.ts`). Authored by the
+   * measure of the 41 estuaries: a town of the history's smallest budget gets fewer lots than the open coast's, one of a large budget more, so that the played town (budget 28) holds about 250 houses (the hill's 217 and the mill housing's 35)
+   * and every town holds at least the houses `origin/main` gave its seed where the land allows.
+   */
+  EST_LOTS_BASE: 258,
+  EST_LOTS_PER_BLOCK: 6,
 
   // ---- The business street (`layout.ts`).
   /** The dock district is the one block of the quay's row at least this many and under this many columns past the wharf street (it was every one from 1.5 on). */
@@ -33,7 +40,23 @@ export const SIZING = {
   /** The weight of a tavern among the core's and the dock's building kinds (it was 6 and 25 of about 100 each), and of a tavern's trade in the dock's bays (it was 1.5). */
   TAVERN_CORE: 1.2,
   TAVERN_DOCK: 7,
+  /** On an estuary the downtown's nightlife stands on the front street along the water: the weight of a tavern among the kinds of a lot that faces it, and of one that does not (the dock's keeps its own). */
+  TAVERN_FRONT: 16,
+  TAVERN_BACK: 0,
+  /**
+   * The lots of the downtown on an estuary that face the road inland (the rear row of a double-loaded row behind the main street, and a row across the road) are mostly flats: the weights of their kinds, so that
+   * the business doors of the downtown stand near the water (at least 85 percent of them within 120 m of the quay's line) and the nightlife's front street is not matched by a second shopping street at the back.
+   */
+  REAR_APARTMENT: 70,
+  REAR_BOARDING: 4,
+  REAR_SHOP: 10,
+  REAR_OFFICE: 2,
+  /** The row across the road is beyond the reach of the downtown's doors: the weight of a shop in it. */
+  ACROSS_SHOP: 12,
   TAVERN_TRADE_DOCK: 0.7,
+  /** The weight of a restaurant, a diner, a pizza place or the theater in a bay of the downtown's front street (the quay's row, looking at the water), and in any other bay of the downtown: the town eats and goes out on the water. */
+  EVENING_FRONT: 8,
+  EVENING_OFF_FRONT: 0.7,
   /** The highway strip's weights of a motel and a gas station among the kinds of a strip lot (they were 26 and 24). */
   STRIP_MOTEL: 16,
   STRIP_GAS: 18,

@@ -21,25 +21,91 @@ function batchesOf(seed: number): { arrays: MeshArrays; layer: string }[] {
   return r.value;
 }
 
-/** The highest drawn flat surface over (x, z): a triangle of the flat layer that faces up and holds the point. */
-function drawnTop(batches: readonly { arrays: MeshArrays; layer: string }[], x: number, z: number, cap = Infinity): number | null {
-  let best: number | null = null;
+/** The upward-facing triangles of a set of batches' flat layer, by the 8 m cell their box touches (made once for each set of batches). */
+const TOPS = new WeakMap<object, { x0: number; z0: number; nx: number; nz: number; cells: number[][]; tri: Float64Array }>();
+const TOP_CELL = 8;
+
+function topsOf(batches: readonly { arrays: MeshArrays; layer: string }[]): { x0: number; z0: number; nx: number; nz: number; cells: number[][]; tri: Float64Array } {
+  let t = TOPS.get(batches);
+  if (t !== undefined) return t;
+  const found: number[] = [];
   for (const b of batches) {
     if (b.layer !== "flat") continue;
     const a = b.arrays;
-    for (let t = 0; t < a.indices.length; t += 3) {
-      const i = [a.indices[t] as number, a.indices[t + 1] as number, a.indices[t + 2] as number];
-      if ((a.normals[i[0]! * 3 + 1] as number) < 0.7) continue;
-      const p = i.map((k) => [a.positions[k * 3] as number, a.positions[k * 3 + 1] as number, a.positions[k * 3 + 2] as number]);
-      const d = (p[1]![2]! - p[2]![2]!) * (p[0]![0]! - p[2]![0]!) + (p[2]![0]! - p[1]![0]!) * (p[0]![2]! - p[2]![2]!);
-      if (Math.abs(d) < 1e-12) continue;
-      const l0 = ((p[1]![2]! - p[2]![2]!) * (x - p[2]![0]!) + (p[2]![0]! - p[1]![0]!) * (z - p[2]![2]!)) / d;
-      const l1 = ((p[2]![2]! - p[0]![2]!) * (x - p[2]![0]!) + (p[0]![0]! - p[2]![0]!) * (z - p[2]![2]!)) / d;
-      const l2 = 1 - l0 - l1;
-      if (l0 < 0 || l1 < 0 || l2 < 0) continue;
-      const y = l0 * p[0]![1]! + l1 * p[1]![1]! + l2 * p[2]![1]!;
-      if (y <= cap && (best === null || y > best)) best = y;
+    for (let k = 0; k < a.indices.length; k += 3) {
+      const i0 = a.indices[k] as number;
+      const i1 = a.indices[k + 1] as number;
+      const i2 = a.indices[k + 2] as number;
+      if ((a.normals[i0 * 3 + 1] as number) < 0.7) continue;
+      for (const i of [i0, i1, i2]) found.push(a.positions[i * 3] as number, a.positions[i * 3 + 1] as number, a.positions[i * 3 + 2] as number);
     }
+  }
+  const tri = Float64Array.from(found);
+  const count = tri.length / 9;
+  let x0 = Infinity;
+  let z0 = Infinity;
+  let x1 = -Infinity;
+  let z1 = -Infinity;
+  for (let k = 0; k < count; k++) {
+    for (let c = 0; c < 3; c++) {
+      x0 = Math.min(x0, tri[k * 9 + c * 3] as number);
+      x1 = Math.max(x1, tri[k * 9 + c * 3] as number);
+      z0 = Math.min(z0, tri[k * 9 + c * 3 + 2] as number);
+      z1 = Math.max(z1, tri[k * 9 + c * 3 + 2] as number);
+    }
+  }
+  if (count === 0) {
+    x0 = 0;
+    z0 = 0;
+    x1 = 0;
+    z1 = 0;
+  }
+  const nx = Math.floor((x1 - x0) / TOP_CELL) + 1;
+  const nz = Math.floor((z1 - z0) / TOP_CELL) + 1;
+  const cells: number[][] = Array.from({ length: nx * nz }, () => []);
+  for (let k = 0; k < count; k++) {
+    const xs = [tri[k * 9] as number, tri[k * 9 + 3] as number, tri[k * 9 + 6] as number];
+    const zs = [tri[k * 9 + 2] as number, tri[k * 9 + 5] as number, tri[k * 9 + 8] as number];
+    const ix1 = Math.floor((Math.max(...xs) - x0) / TOP_CELL);
+    const iz1 = Math.floor((Math.max(...zs) - z0) / TOP_CELL);
+    for (let ix = Math.floor((Math.min(...xs) - x0) / TOP_CELL); ix <= ix1; ix++) {
+      for (let iz = Math.floor((Math.min(...zs) - z0) / TOP_CELL); iz <= iz1; iz++) (cells[ix * nz + iz] as number[]).push(k);
+    }
+  }
+  t = { x0, z0, nx, nz, cells, tri };
+  TOPS.set(batches, t);
+  return t;
+}
+
+/**
+ * The highest drawn flat surface over (x, z): a triangle of the flat layer that faces up and holds the point. (The triangles are binned by 8 m cells once for the
+ * batches, and a point asks the triangles of its own cell: it asked every triangle of the town's flat layer, a million of them, for each of the points it was given.)
+ */
+function drawnTop(batches: readonly { arrays: MeshArrays; layer: string }[], x: number, z: number, cap = Infinity): number | null {
+  const t = topsOf(batches);
+  const ix = Math.floor((x - t.x0) / TOP_CELL);
+  const iz = Math.floor((z - t.z0) / TOP_CELL);
+  if (ix < 0 || iz < 0 || ix >= t.nx || iz >= t.nz) return null;
+  let best: number | null = null;
+  for (const k of t.cells[ix * t.nz + iz] as number[]) {
+    const o = k * 9;
+    const p00 = t.tri[o] as number;
+    const p01 = t.tri[o + 1] as number;
+    const p02 = t.tri[o + 2] as number;
+    const p10 = t.tri[o + 3] as number;
+    const p11 = t.tri[o + 4] as number;
+    const p12 = t.tri[o + 5] as number;
+    const p20 = t.tri[o + 6] as number;
+    const p21 = t.tri[o + 7] as number;
+    const p22 = t.tri[o + 8] as number;
+    const d = (p12 - p22) * (p00 - p20) + (p20 - p10) * (p02 - p22);
+    if (Math.abs(d) < 1e-12) continue;
+    const l0 = ((p12 - p22) * (x - p20) + (p20 - p10) * (z - p22)) / d;
+    const l1 = ((p22 - p02) * (x - p20) + (p00 - p20) * (z - p22)) / d;
+    const l2 = 1 - l0 - l1;
+    if (l0 < 0 || l1 < 0 || l2 < 0) continue;
+    const y = l0 * p01 + l1 * p11 + l2 * p21;
+    if (y <= cap && (best === null || y > best)) best = y;
   }
   return best;
 }
@@ -113,6 +179,10 @@ describe("the ground under the streets (the roadway lies a curb's height under t
           // The roadway, in the middle and near its edge.
           for (const t of [0, cw - 0.4, -(cw - 0.4)]) {
             const [x, z] = at(t);
+            // (A roadway tile is a plane between its corners: across ground that falls more than 6 percent over the roadway's width, the highway's bank beside a strip street, it stands off the ground's curve in the middle, as a slab does below.)
+            if (Math.abs(field.heightAt(...at(cw)) - field.heightAt(...at(-cw))) / st.roadway > 0.06) continue;
+            // (And not within 60 m of the highway, where a strip street climbs the embankment's shoulder: the ground there steps by centimetres within a metre, and a tile's plane does not follow it.)
+            if (plan.streets.some((h) => h.kind === "highway" && segDist({ x: x - anchor.x, z: z - anchor.z }, h.a, h.b) < 60)) continue;
             const top = drawnTop(batches, x, z);
             if (top === null) continue;
             roadway++;
@@ -174,34 +244,87 @@ describe("the ground under the streets (the roadway lies a curb's height under t
   });
 
   it("is walked: a hull stepped from the sidewalk across the curb to the roadway goes down by the curb's height and stays on the ground it stands on", () => {
-    const seed = WORLD_SEEDS[0] as number;
-    const plan = planFor(seed);
-    const { anchor } = siteFor(seed);
-    const field = groundOf(worldFor(seed));
+    // (Restated for the estuary: its long streets with a curb are the downtown's cross streets, fewer than the cove's grid had, so the walk is made in every world of the test and not in the first alone.)
     let crossed = 0;
-    for (const st of plan.streets) {
-      const e = plan.edges[st.id] as StreetEdge;
-      if (st.kind !== "street" || !e.sides[0].curb) continue;
-      const len = Math.hypot(st.b.x - st.a.x, st.b.z - st.a.z);
-      if (len < 60) continue;
-      const tx = (st.b.x - st.a.x) / len;
-      const tz = (st.b.z - st.a.z) / len;
-      const s = len / 2;
-      if (nearJunction(plan, st.a.x + tx * s, st.a.z + tz * s, 30)) continue;
-      const cw = st.roadway / 2;
-      const h: number[] = [];
-      for (let t = cw + 0.6; t >= cw - 0.6; t -= 0.05) h.push(field.heightAt(anchor.x + st.a.x + tx * s - tz * t, anchor.z + st.a.z + tz * s + tx * t));
-      // Down across the curb by about the street's own curb (the ground's own fall over a metre and a bit aside), and no slope a foot cannot stand on (0.7 of a normal, 1.02 of a grade) bar the ground's own.
-      const curb = e.paving.find((p) => s < p.s1)!.curb;
-      // (0.13: the town made to fit its houses has this street on a steeper hillside; it was 0.1.)
-      expect(Math.abs(h[0]! - h[h.length - 1]! - curb)).toBeLessThan(0.13);
-      for (let i = 1; i < h.length; i++) expect(Math.abs(h[i]! - h[i - 1]!) / 0.05).toBeLessThan(1.02 + 0.2);
-      void PLAYER_HALF;
-      crossed++;
-      if (crossed > 20) break;
+    for (const seed of WORLD_SEEDS) {
+      const plan = planFor(seed);
+      const { anchor } = siteFor(seed);
+      const field = groundOf(worldFor(seed));
+      for (const st of plan.streets) {
+        const e = plan.edges[st.id] as StreetEdge;
+        if (st.kind !== "street" || !e.sides[0].curb) continue;
+        const len = Math.hypot(st.b.x - st.a.x, st.b.z - st.a.z);
+        if (len < 60) continue;
+        const tx = (st.b.x - st.a.x) / len;
+        const tz = (st.b.z - st.a.z) / len;
+        const s = len / 2;
+        if (nearJunction(plan, st.a.x + tx * s, st.a.z + tz * s, 30)) continue;
+        const cw = st.roadway / 2;
+        const h: number[] = [];
+        for (let t = cw + 0.6; t >= cw - 0.6; t -= 0.05) h.push(field.heightAt(anchor.x + st.a.x + tx * s - tz * t, anchor.z + st.a.z + tz * s + tx * t));
+        // Down across the curb by about the street's own curb (the ground's own fall over a metre and a bit aside), and no slope a foot cannot stand on (0.7 of a normal, 1.02 of a grade) bar the ground's own.
+        const curb = e.paving.find((p) => s < p.s1)!.curb;
+        // (0.13: the town made to fit its houses has this street on a steeper hillside; it was 0.1.)
+        expect(Math.abs(h[0]! - h[h.length - 1]! - curb)).toBeLessThan(0.13);
+        for (let i = 1; i < h.length; i++) expect(Math.abs(h[i]! - h[i - 1]!) / 0.05).toBeLessThan(1.02 + 0.2);
+        void PLAYER_HALF;
+        crossed++;
+        if (crossed > 20) break;
+      }
     }
     expect(crossed).toBeGreaterThan(5);
     expect(CURB_OUT).toBeGreaterThan(0.2);
+  });
+});
+
+describe("the road inland's roadway is the engine's ground", () => {
+  it("takes no cut and no lift from the streets that cross it or end on it (a lift there stands over the road's own surface), and what it holds falls off exactly beyond its edge", () => {
+    let inside = 0;
+    let underStreet = 0;
+    let fading = 0;
+    for (const seed of SEEDS) {
+      const plan = planFor(seed);
+      const { anchor } = siteFor(seed);
+      for (const st of plan.streets) {
+        if (st.kind !== "route") continue;
+        const len = Math.hypot(st.b.x - st.a.x, st.b.z - st.a.z);
+        const tx = (st.b.x - st.a.x) / len;
+        const tz = (st.b.z - st.a.z) / len;
+        const cw = st.roadway / 2;
+        const world = (s: number, t: number): [number, number] => [anchor.x + st.a.x + tx * s - tz * t, anchor.z + st.a.z + tz * s + tx * t];
+        for (let s = 0; s <= len; s += 1.5) {
+          for (const t of [-cw + 0.05, -cw / 2, 0, cw / 2, cw - 0.05]) {
+            const [x, z] = world(s, t);
+            const lift = streetLiftD(seed, x, z);
+            const lower = streetLowerD(seed, x, z);
+            expect(lift.v, `seed ${seed} route ${st.id} s ${s} t ${t}: a lift over the road's roadway`).toBe(0);
+            expect(lower.v, `seed ${seed} route ${st.id} s ${s} t ${t}: a lowering over the road's roadway`).toBe(0);
+            inside++;
+            // Where a street of the town lies over it (its crossing, or the end of a street that meets it), the ground would have been cut and lifted.
+            const px = x - anchor.x;
+            const pz = z - anchor.z;
+            if (plan.streets.some((o) => (o.kind === "street" || o.kind === "main" || o.kind === "avenue") && segDist({ x: px, z: pz }, o.a, o.b) < o.width / 2)) underStreet++;
+          }
+          // Beyond the edge the road holds less and less, and the lift's partials are the exact ones.
+          for (const side of [-1, 1]) {
+            for (const over of [0.2, 0.5, 0.9, 1.3]) {
+              const [x, z] = world(s, side * (cw + over));
+              const v = streetLiftD(seed, x, z);
+              if (!(v.v > 0.002 && v.v < 0.19)) continue;
+              const h = 1e-4;
+              const dx = (streetLiftD(seed, x + h, z).v - streetLiftD(seed, x - h, z).v) / (2 * h);
+              const dz = (streetLiftD(seed, x, z + h).v - streetLiftD(seed, x, z - h).v) / (2 * h);
+              expect(Math.abs(dx - v.dx), `seed ${seed} route ${st.id} s ${s}: the lift's x slope`).toBeLessThan(2e-3);
+              expect(Math.abs(dz - v.dz), `seed ${seed} route ${st.id} s ${s}: the lift's z slope`).toBeLessThan(2e-3);
+              fading++;
+            }
+          }
+        }
+      }
+    }
+    expect(inside).toBeGreaterThan(500);
+    expect(underStreet).toBeGreaterThan(0);
+    expect(fading).toBeGreaterThan(0);
   });
 });
 

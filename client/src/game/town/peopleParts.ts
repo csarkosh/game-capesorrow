@@ -6,9 +6,9 @@
  *   offset and a rate), so no two move in step. The clock is the renderer's (`skinClock`): a body that plays on costs nothing a frame.
  * - **The files hold the clips faster than life.** The table has sixty rows for each second of a file's clip, and a row is every bone's
  *   matrix. People who stand and sit move slowly, so the files hold each clip two and a half times too fast and a body plays it at
- *   `CLIP_STORED` of its rate: twenty-four rows to a second of movement, and a table two fifths the size.
+ *   `CLIP_STORED` of its rate. Those clips are baked at half the table's rate and their rows mixed (`peopleClips.ts`): twelve rows to a second of movement, drawn as smoothly as the frame rate.
  * - **A bone is two texels of the table, not four.** The table holds each bone as a turn, a place and one size (`clipLayout`), and the
- *   shader rebuilds its matrix: half the table's memory (5.3 MB a model where it was 10.7). The models' matrices are that but for a
+ *   shader rebuilds its matrix: half the table's memory (1.6 MB a model). The models' matrices are that but for a
  *   shear of a few parts in a hundred thousand, which moves no point of a body by more than 0.055 mm.
  * - **They arrive when their files have.** Nothing holds the first frame: the loads begin once the town's geometry is made (`begin`), and a
  *   model that does not load is left out, said once on the console; the town stands without that person.
@@ -29,14 +29,16 @@
  */
 import { markMaterialUboDirty, markThinInstancePluginData, type EngineContext, type MaterialPlugin, type PbrMaterialProps, type SceneContext } from "@babylonjs/lite";
 import { modelUrl } from "@csarkosh/engine/game/assetUrls";
+import { createBakeTurns } from "@csarkosh/engine/game/bakeTurns";
 import { modelsAhead } from "./modelsAhead.js";
 import { DRAW_ORDER, createDrawOrders } from "@csarkosh/engine/game/lite/drawOrder";
 import { loadSkinnedModel, type PartBodies, type SkinClock, type SkinnedModel, type SkinnedPart } from "@csarkosh/engine/game/lite/skinnedModels";
 import type { FrameUploads } from "@csarkosh/engine/game/lite/frameUploads";
-import { CLIP_FLOATS, SKIN_CLOCK_FOLD, writeBodyMatrix, writeClipParams, type BakedClip } from "@csarkosh/engine/game/skinInstances";
+import { CLIP_FLOATS, SKIN_CLOCK_FOLD, writeBodyMatrix, writeClipBlend, writeClipParams, type BakedClip } from "@csarkosh/engine/game/skinInstances";
 import manifest from "../../../assets/models/people.json" with { type: "json" };
 import { isOpen, wrapHour, type Hours } from "./hours.js";
 import type { Held } from "./handHeld.js";
+import { clipBake } from "./peopleClips.js";
 import { HOUR_S } from "../dayClock.js";
 import { PERSON_MODELS, type Activity, type PersonModel, type PersonSeat, type PersonWorld } from "./people.js";
 import { alongAt, pathSpeed, type Walker } from "./walkers.js";
@@ -58,6 +60,8 @@ export const OUTDOOR_REACH_LOW = 60;
 /** A person outside is shown or hidden only farther than this from the eye, or out of the view (half the width of it, radians, which is wider than any view the game has). */
 export const NO_POP_DISTANCE = 35;
 export const OUT_OF_VIEW = (80 * Math.PI) / 180;
+/** How much of a frame the people's clip tables are baked in, all six models together (ms): they stand some frames after their files are read, and none is a block of the page. */
+export const PEOPLE_BAKE_MS = 4;
 /** How often the set drawn is worked out again, seconds. */
 export const PEOPLE_STEP = 0.25;
 /** Seconds of a model file's clip to a second of the movement it holds: the files' clips are stored two and a half times too fast. */
@@ -339,6 +343,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
   /** A sitter's body is on the floor under the middle of the seat, raised by the seat's height less the one the clip was made for. */
   const seatLift = (person: Body, sitting: boolean): number => (person.seat === null || !sitting ? 0 : person.seat.top - (person.seat.family === "stool" ? STOOL_CLIP_SEAT : CHAIR_CLIP_SEAT));
   let loads = new AbortController();
+  const bakeTurns = createBakeTurns(PEOPLE_BAKE_MS);
   const missing = new Set<string>();
   const orders = createDrawOrders(DRAW_ORDER.bodies);
   const reach = host.low ? PEOPLE_REACH_LOW : PEOPLE_REACH;
@@ -389,6 +394,8 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
       void loadSkinnedModel(host.engine, host.scene, url, {
         capacity: batch.people.length + walk.cap,
         clipLayout: "rigid",
+        clipBake,
+        bakeTurns,
         clock: host.clock,
         signal: loads.signal,
         // The material keeps the file's own textures and wears the town's air; indoors, so darker than the sky would light it.
@@ -792,14 +799,10 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
       const ear = cover === null ? undefined : COVER_CLIPS.map((name) => model.clips.get(name)).find((c) => c !== undefined);
       const earHeld = cover === null ? undefined : COVER_HELD_CLIPS.map((name) => model.clips.get(name)).find((c) => c !== undefined);
       if (arm !== undefined || ear !== undefined) {
-        const put = (k: number, w: number, clip: NonNullable<typeof arm>): void => {
-          const at = k * CLIP_FLOATS;
-          const out = model.clipParams;
-          out[at + 4] = clip.fromRow;
-          out[at + 5] = Math.fround(clip.fromRow + Math.max(1, clip.seconds * clip.fps) - 1);
-          out[at + 6] = w;
-          out[at + 7] = out[at + 3] as number;
-        };
+        // (At the standing clips' own speed, whatever the body's clip runs at; `own` is that clip, which the body is in alone again at a weight of 0.)
+        const put = (k: number, w: number, clip: NonNullable<typeof arm>, own: BakedClip | undefined): void =>
+          writeClipBlend(model.clipParams, k, clip, w, CLIP_STORED, own?.mixed === true);
+        const stands = STILL_CLIPS.map((name) => model.clips.get(name)).find((c) => c !== undefined);
         /** The larger of what the light and the noise ask of a body, and the clip it is: none where neither asks. */
         const asked = (key: number, holds: boolean): { w: number; clip: NonNullable<typeof arm> | undefined } => {
           const a = shield !== null && arm !== undefined ? shield(key) : 0;
@@ -813,7 +816,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           const w = ask.w;
           const was = batch.shielded[i] as number;
           if (w === 0 && was === 0) continue;
-          put(k, w, (ask.clip ?? arm ?? ear) as NonNullable<typeof arm>);
+          put(k, w, (ask.clip ?? arm ?? ear) as NonNullable<typeof arm>, batch.diving[i] !== 0 ? undefined : (model.clips.get(person.person.activity) ?? idle));
           batch.shielded[i] = w;
           reclipped = true;
         }
@@ -822,7 +825,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           const w = ask.w;
           const was = batch.wshielded[i] as number;
           if (w === 0 && was === 0) continue;
-          put(batch.shown.length + q, w, (ask.clip ?? arm ?? ear) as NonNullable<typeof arm>);
+          put(batch.shown.length + q, w, (ask.clip ?? arm ?? ear) as NonNullable<typeof arm>, batch.wdiving[i] === STILL ? stands : batch.wdiving[i] === 0 ? walkClip2 : undefined);
           batch.wshielded[i] = w;
           reclipped = true;
         }

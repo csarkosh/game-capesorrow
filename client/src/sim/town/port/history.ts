@@ -9,7 +9,7 @@
 import { bearingsBetween, type Bearing } from "../bearings.js";
 import { chance, int, next, pick, weighted, type Rng } from "../rng.js";
 import type { ShoreFacts } from "../shore.js";
-import { townNameFor, type TownNames } from "../names.js";
+import { TOWN_NAME, portOf, townNameFor, type TownNames } from "../names.js";
 import type { EventKind, FirstPlatBasis, FoundingPurpose, History, HistoryEvent, PortCargo } from "../types.js";
 
 /** The angle off north at which the highway's own line is taken for the first plat's. */
@@ -49,7 +49,9 @@ export function makeHistory(rng: Rng, names: TownNames, shore: ShoreFacts): { hi
     ["customs", 2],
     ["railhead", 2],
   ]);
-  const townName = townNameFor(names, purpose, rng);
+  // The town's name is pinned (`TOWN_NAME`); its draw is still made, so that no other draw of the stage moves.
+  void townNameFor(names, purpose, rng);
+  const townName = TOWN_NAME;
   const foundingYear =
     purpose === "sawmill" ? int(rng, 1851, 1875) : purpose === "customs" ? int(rng, 1851, 1866) : purpose === "cannery" ? int(rng, 1870, 1889) : int(rng, 1883, 1889);
   const founder = names.founder;
@@ -121,7 +123,7 @@ export function makeHistory(rng: Rng, names: TownNames, shore: ShoreFacts): { hi
   }
   if (isSeat) ev(seatYear, "county seat", `${townName} wins the county seat from ${names.seatTown}, and builds a courthouse on the hill.`);
   else ev(seatYear, "county seat", `The county seat goes to ${names.seatTown}, inland, though ${townName} is the larger town and pays most of the county's taxes.`);
-  ev(portYear, "port", `Voters create the Port of ${townName} under the Port District Act of 1911; its terminal handles ${handles} today.`);
+  ev(portYear, "port", `Voters create ${portOf(townName)} under the Port District Act of 1911; its terminal handles ${handles} today.`);
   if (millStart > foundingYear || purpose !== "sawmill") {
     ev(millStart, "mill", `The ${names.millCompany} opens a mill on the shore beside the town, and builds rows of houses for its workers.`);
   }

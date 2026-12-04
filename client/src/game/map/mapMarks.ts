@@ -11,7 +11,7 @@ export const PIN_R = 8;
 
 /** The pin's colour for a kind of place. */
 export function placeColour(p: Palette, kind: PlaceKind): string {
-  return kind === "bar" ? p.bar : kind === "cafe" ? p.cafe : kind === "lodging" ? p.lodging : p.office;
+  return kind === "bar" ? p.bar : kind === "cafe" ? p.cafe : kind === "lodging" ? p.lodging : kind === "restaurant" ? p.restaurant : p.office;
 }
 
 /** The pin's outline: a circle with a point below it, its tip at (`x`, `y`). Its head's centre is returned. */
@@ -53,6 +53,20 @@ function glyphPath(path: PathLike, kind: PlaceKind, cx: number, cy: number, s: n
     r(-4.6, -3.4, 1.4, 6.4);
     r(-4.6, 0.2, 9.2, 2.6);
     r(-2.8, -1.6, 3.4, 1.4);
+  } else if (kind === "restaurant") {
+    // A fork and a knife: the fork's three tines over its neck and handle, the knife's blade rounded at its back.
+    r(-3.9, -4.2, 0.8, 3);
+    r(-2.7, -4.2, 0.8, 3);
+    r(-1.5, -4.2, 0.8, 3);
+    r(-3.9, -1.4, 3.2, 1.2);
+    r(-2.9, -0.4, 1.2, 4.6);
+    path.moveTo(...pt(1.6, -4.2));
+    path.lineTo(...pt(3.6, -2.6));
+    path.lineTo(...pt(3.6, 0.6));
+    path.lineTo(...pt(2.8, 0.6));
+    path.lineTo(...pt(2.8, 4.2));
+    path.lineTo(...pt(1.6, 4.2));
+    path.closePath();
   } else {
     // A columned front: a pediment over three columns on a base.
     path.moveTo(...pt(-4.8, -1.6));

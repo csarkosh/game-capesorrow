@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { bakedRows } from '../../../client/src/game/town/peopleClips.ts';
 
 const OUT = fileURLToPath(new URL('../../../client/assets/models', import.meta.url));
 const manifest = JSON.parse(readFileSync(`${OUT}/people.json`, 'utf8'));
@@ -77,11 +78,11 @@ describe('client/assets/models/people.json', () => {
       // Every file carries the manifest's clips and no other.
       expect([...names].sort(), p.file).toEqual([...manifest.clips].sort());
       // The clips are stored two and a half times too fast (the game plays them at two fifths of the rate), so that the table the game
-      // bakes them into, sixty rows to a second of a file's clip, stays small: 3,400 rows with the walk and the dive, which are held at
-      // their own speed, and 3,900 with the four falls and the shove (held twice too fast) and the run (at its own speed). The table is a
-      // texture as high as its rows, and 4,096 is as high as a small device's may be.
-      const seconds = json.animations.map((a) => Math.max(...a.samplers.map((sampler) => json.accessors[sampler.input].max[0])));
-      expect(seconds.reduce((rows, s) => rows + Math.round(s * 60) + 1, 0), p.file).toBeLessThanOrEqual(3900);
+      // bakes them into stays small: 2,222 rows, with those clips at thirty rows to a second of the file's and the walk, the run, the falls and
+      // the shove at sixty (`peopleClips.ts`). The table is a texture as high as its rows. 8,192 is as high as it may be (the engine turns away a
+      // device that has less, `loadCheck.ts`); the bound here is for the time a model takes to bake and the memory of six tables.
+      const seconds = new Map(json.animations.map((a) => [a.name, Math.max(...a.samplers.map((sampler) => json.accessors[sampler.input].max[0]))]));
+      expect([...seconds].reduce((rows, [name, s]) => rows + bakedRows(name, s), 0), p.file).toBeLessThanOrEqual(2500);
       // The primitives: the body, each head it carries, and the cup and the phone skinned to the right hand.
       expect(json.meshes[0].primitives.length, p.file).toBe(3 + p.heads.length);
       const materials = json.materials.map((m) => m.name);

@@ -55,11 +55,13 @@ export const MAP_BAR = "Bar";
 export const MAP_CAFE = "Cafe";
 export const MAP_LODGING = "Lodging";
 export const MAP_OFFICE = "Office";
+export const MAP_RESTAURANT = "Restaurant";
 /** What a place is called when the plan gives its unit no tenant's name. */
 export const MAP_BAR_NAME = "The tavern";
 export const MAP_CAFE_NAME = "The cafe";
 export const MAP_LODGING_NAME = "The lodging";
 export const MAP_OFFICE_NAME = "The municipal building";
+export const MAP_RESTAURANT_NAME = "The restaurant";
 
 /** The Pause button's label for a screen reader. */
 export const PAUSE_LABEL = "Pause";

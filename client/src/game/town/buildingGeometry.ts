@@ -26,17 +26,19 @@ import { edgeFrame, groundFrame, wallFrame, type Cut, type Fx, type Shade, type 
 import { SOFFIT_SHADE, flatShade, wallShade, type GroundLine, type RoofPlane } from "./skyShade.js";
 import { footShade } from "./footShade.js";
 import { columnFeet, standing } from "./props/propShade.js";
+import { stationCode } from "./fixtures.js";
 import { withContact } from "./contactShade.js";
 import { cutWall, doorIn, pairedDoors, wallRef, wbox, wquad, type Hole, type WallRef } from "./buildingKit.js";
 import { withMat } from "./materials.js";
 import { FOOT, roofWear, wallWear, type WallWear } from "./buildingWear.js";
 import { blockedWalls, cutWalls, planWalls, type PlanCtx } from "./openingsGeometry.js";
 import { wallTone } from "./wallTone.js";
+import { flankBlades, flankDropped, flankLayout, flankTone, flankWalls, type FlankIn } from "./flankGeometry.js";
 import { roofGear, roofSlopeDecals } from "./roofTone.js";
 import { lotDepthOut, partsGeometry, porticoAt, wallMatOf } from "./buildingParts.js";
 import { signsGeometry } from "./shopSigns.js";
 import {
-  FLAG_POLE, FLAG_RED, ROOF_METAL, ROOF_SHINGLE, ROOF_TAR, STONE_TRIM, vary, wallColour,
+  FLAG_POLE, FLAG_RED, ROOF_METAL, ROOF_SHINGLE, ROOF_TAR, STONE_TRIM, TIMBER_WEATHERED, vary, wallColour,
 } from "./palette.js";
 import type { BuildingExtras, Detail, Sink, TownGround } from "./townTypes.js";
 
@@ -162,6 +164,11 @@ function buildingDrawn(g: TownGround, b: Building, role: LandmarkRole | null, si
   // Colours.
   let wall = vary(wallColour(b.material, b.id), b.id);
   let roofColour: Rgb = b.material === "metal" || roofKind === "shed" ? ROOF_METAL : roofKind === "flat" ? ROOF_TAR : vary(ROOF_SHINGLE, b.id, 5);
+  // The Coast Guard's station: white clapboard under a red roof.
+  if (role === "coast guard") {
+    wall = vary([0.86, 0.85, 0.8], b.id, 3);
+    roofColour = [0.5, 0.1, 0.08];
+  }
   if (vacant) {
     wall = scaled(greyed(wall, 0.35), 0.78);
     roofColour = scaled(roofColour, 0.8);
@@ -226,6 +233,7 @@ function buildingDrawn(g: TownGround, b: Building, role: LandmarkRole | null, si
   const planCtx: PlanCtx = {
     g, b, use, walls: refs, frontAt, xf, portico: porticoAt(b, role, xf !== null, refs[frontAt] as WallRef), floorY, frontFloorY, wallTop, out, glass, detail, wall, vacant, profile: PROFILE[b.kind], ...(extra?.report === undefined ? {} : { report: extra.report }), ...(haze === undefined ? {} : { haze }), ...(extra?.through === true ? { through: true } : {}),
     surfaceOf: (r, band) => wallSurface(refs.indexOf(r), band), bandY: baseY + FOOT,
+    lowTop: Math.min(...walls.map((w) => Math.min(w.topA, w.topB))),
   };
   let drawSigns = (): void => {};
   let laterTone = (): void => {};
@@ -237,11 +245,14 @@ function buildingDrawn(g: TownGround, b: Building, role: LandmarkRole | null, si
     wallHoles = plans.map((p) => p.holes);
     const tops = walls.map((w): [number, number] => [w.topA, w.topB]);
     cutWalls(planCtx, plans, tops, baseY);
-    laterTone = () => wallTone({ out, b, walls: refs, holes: plans.map((p) => p.holes), tops, baseY, colour: wall, surfaceOf: (w, band) => wallSurface(refs.indexOf(w), band), frontAt, low: detail === "low", paint: style.paint });
+    // The walls that look onto a street (`flankGeometry.ts`): their tone is small, and their corner unit hangs a blade over the sidewalk.
+    const flankIn: FlankIn = { g, b, use, walls: refs, frontAt, frontFloorY, top: planCtx.lowTop ?? wallTop };
+    const flanks = flankWalls(flankIn);
+    laterTone = () => wallTone({ out, b, walls: refs, holes: plans.map((p) => p.holes), tops, baseY, colour: wall, surfaceOf: (w, band) => wallSurface(refs.indexOf(w), band), frontAt, low: detail === "low", paint: style.paint, flank: flanks.map((f) => (f === null ? null : flankTone(f, flankLayout(flankIn, f)))) });
     // The signs are drawn once the building's parts are (below), so each is put where no face of the wall's is within 2.45 cm of it (`faceLedger.ts`).
     if (extra !== undefined && use !== undefined && xf !== null) {
       const sign = extra.sign(f.cx, f.cz);
-      drawSigns = () => signsGeometry({ solid: out, face: sign, g, b, use, xf, atlas: extra.atlas, floorY: planCtx.frontFloorY, wallTop, detail, ...(extra.through === true ? { through: true } : {}) });
+      drawSigns = () => signsGeometry({ solid: out, face: sign, g, b, use, xf, atlas: extra.atlas, floorY: planCtx.frontFloorY, wallTop, detail, flank: flankBlades(flankIn), dropped: flankDropped(flankIn), ...(extra.through === true ? { through: true } : {}) });
     }
   }
 
@@ -296,29 +307,33 @@ function buildingDrawn(g: TownGround, b: Building, role: LandmarkRole | null, si
     }
   } else if (roofKind === "gable") {
     const Le = L + EAVE;
+    // An end whose wall another building stands against (within a pair of eaves) has no overhang: the two roofs' sheets, in one plane along one ridge, would overlap over it.
+    const LeLow = shutToward(-e1[0], -e1[1]) ? L : Le;
+    const LeHigh = shutToward(e1[0], e1[1]) ? L : Le;
     const Se = S + EAVE;
     const he = wallTop - 0.15;
     for (const side of [-1, 1]) {
-      const a = P(-Le, side * Se, he);
-      const fr = roofSurface(edgeFrame(a, P(Le, side * Se, he), P(-Le, 0, H)), e2[0] * side, e2[1] * side);
+      const a = P(-LeLow, side * Se, he);
+      const fr = roofSurface(edgeFrame(a, P(LeHigh, side * Se, he), P(-LeLow, 0, H)), e2[0] * side, e2[1] * side);
       if (b.era < 1925 && b.material === "wood") {
         // The ridge of a roof of a hundred years sags between its walls: an old frame's own settling.
         const sag = 0.08 + hash01(b.id, 65) * 0.14;
         const mid = P(0, 0, H - sag);
         const eaveMid = P(0, side * Se, he - sag * 0.35);
         const hint: Vec3 = [e2[0] * side * 0.6, 1, e2[1] * side * 0.6];
-        out.poly([a, eaveMid, mid, P(-Le, 0, H)], hint, roofColour, fr, under(fr));
-        out.poly([eaveMid, P(Le, side * Se, he), P(Le, 0, H), mid], hint, roofColour, fr, under(fr));
+        out.poly([a, eaveMid, mid, P(-LeLow, 0, H)], hint, roofColour, fr, under(fr));
+        out.poly([eaveMid, P(LeHigh, side * Se, he), P(LeHigh, 0, H), mid], hint, roofColour, fr, under(fr));
         edgeBoard(a, eaveMid, [e2[0] * side, 0, e2[1] * side]);
-        edgeBoard(eaveMid, P(Le, side * Se, he), [e2[0] * side, 0, e2[1] * side]);
+        edgeBoard(eaveMid, P(LeHigh, side * Se, he), [e2[0] * side, 0, e2[1] * side]);
       } else {
-        out.poly([a, P(Le, side * Se, he), P(Le, 0, H), P(-Le, 0, H)], [e2[0] * side * 0.6, 1, e2[1] * side * 0.6], roofColour, fr, under(fr));
-        edgeBoard(a, P(Le, side * Se, he), [e2[0] * side, 0, e2[1] * side]);
-        roofSlopeDecals(out, b, [a, P(Le, side * Se, he), P(Le, 0, H), P(-Le, 0, H)], fr, e2[0] * side, e2[1] * side, roofColour, side, detail === "low");
+        out.poly([a, P(LeHigh, side * Se, he), P(LeHigh, 0, H), P(-LeLow, 0, H)], [e2[0] * side * 0.6, 1, e2[1] * side * 0.6], roofColour, fr, under(fr));
+        edgeBoard(a, P(LeHigh, side * Se, he), [e2[0] * side, 0, e2[1] * side]);
+        roofSlopeDecals(out, b, [a, P(LeHigh, side * Se, he), P(LeHigh, 0, H), P(-LeLow, 0, H)], fr, e2[0] * side, e2[1] * side, roofColour, side, detail === "low");
       }
     }
     // The barge boards up each rake.
-    for (const end of [-1, 1]) for (const side of [-1, 1]) edgeBoard(P(end * Le, side * Se, he), P(end * Le, 0, H), [e1[0] * end, 0, e1[1] * end]);
+    // (None at an end with no overhang: its board would lie in the gable end's plane.)
+    for (const end of [-1, 1]) for (const side of [-1, 1]) if ((end < 0 ? LeLow : LeHigh) !== L) edgeBoard(P(end * Le, side * Se, he), P(end * Le, 0, H), [e1[0] * end, 0, e1[1] * end]);
     // The gable ends, on the short walls: the wall's own texture, carried up from the wall below.
     for (const end of [-1, 1]) {
       const i = walls.findIndex((w) => dot(w.nx, w.nz, e1[0] * end, e1[1] * end) > 0.9);
@@ -542,6 +557,36 @@ function landmarkTouch(
       // The spire's underside, which its eave shows.
       out.poly(ring, [0, -1, 0], scaled(ROOF_SHINGLE, 0.6), "painted");
     });
+  } else if (role === "depot") {
+    // A platform along the front (the track's side) and a wide eave over it on posts, which the depot's roof carries out: the passenger depot of a railroad that came to a small town. The platform's edge stands 3.3 m from the track's centre.
+    const len = w.length;
+    const out2 = 3.0;
+    let base = Infinity;
+    for (const s of [-len / 2, len / 2]) for (const d of [0, out2]) base = Math.min(base, g.heightAt(mid[0] + tx * s + w.nx * d, mid[1] + tz * s + w.nz * d));
+    const deck = floorY - 0.12;
+    // The platform is in lengths between the places the door's steps may stand (a quarter of the front from either end, where a building of no unit has its door), whose flights stand in the gaps between them.
+    const gapHalf = 3.1;
+    const cuts = [-len / 4, len / 4];
+    const spans: [number, number][] = [[-len / 2 - 0.9, (cuts[0] as number) - gapHalf], [(cuts[0] as number) + gapHalf, (cuts[1] as number) - gapHalf], [(cuts[1] as number) + gapHalf, len / 2 + 0.9]];
+    for (const [s0, s1] of spans) {
+      if (s1 - s0 < 0.5) continue;
+      const cx0 = mid[0] + tx * (s0 + s1) / 2 + w.nx * (out2 / 2 + 0.05);
+      const cz0 = mid[1] + tz * (s0 + s1) / 2 + w.nz * (out2 / 2 + 0.05);
+      withMat("wood", () => out.box(cx0, cz0, base - 0.2, tx, tz, (s1 - s0) / 2, out2 / 2 + 0.05, deck - base + 0.2, TIMBER_WEATHERED, scaled(TIMBER_WEATHERED, 0.7)));
+    }
+    const eaveY = floorY + 3.3;
+    const ecx = mid[0] + w.nx * 1.7;
+    const ecz = mid[1] + w.nz * 1.7;
+    withMat("painted", () => out.box(ecx, ecz, eaveY, tx, tz, len / 2 + 0.9, 1.75, 0.16, scaled(ROOF_SHINGLE, 1.3), scaled(ROOF_SHINGLE, 0.9)));
+    const posts = Math.max(2, Math.round(len / 5.2));
+    for (let k = 0; k <= posts; k++) {
+      const s = -len / 2 + 0.6 + ((len - 1.2) * k) / posts;
+      const px = mid[0] + tx * s + w.nx * 3.15;
+      const pz = mid[1] + tz * s + w.nz * 3.15;
+      withMat("wood", () => out.box(px, pz, deck, tx, tz, 0.07, 0.07, eaveY - deck, TIMBER_WEATHERED, TIMBER_WEATHERED));
+    }
+  } else if (role === "coast guard") {
+    coastGuardTouch(g, b, f, w, out, H, mid);
   } else if (role === "mill") {
     // A smokestack at one end.
     const x = f.cx + e1[0] * L * 0.6;
@@ -551,6 +596,129 @@ function landmarkTouch(
   void e2;
   void S;
   void wallTop;
+}
+
+/**
+ * The Coast Guard's station: a lookout cupola on the ridge (louvred sides, a red hipped cap, a weather vane), a flagpole in the yard before its front, a signal mast with a yardarm and stays behind it, big boat-bay doors on
+ * the seaward wall, and a concrete launch ramp with two steel rails running down the beach into the water. The house itself (walls, roof, doors, windows) is the building kit's; these are laid on the front's frame, the
+ * back being the sea's side. Nothing here is solid: the house's own box holds a walker out of the building, and the rest is thin or lies on the ground.
+ */
+function coastGuardTouch(g: TownGround, b: Building, f: Frame, w: Wall, out: MeshBuilder, H: number, mid: [number, number]): void {
+  const tx = (w.bx - w.ax) / w.length;
+  const tz = (w.bz - w.az) / w.length;
+  const nx = w.nx;
+  const nz = w.nz;
+  // The house's half length along the front and half depth across it, from the frame's two halves.
+  const alongU = Math.abs(f.ux * tx + f.uz * tz) > 0.5;
+  const halfL = alongU ? f.hu : f.hv;
+  const halfD = alongU ? f.hv : f.hu;
+  const C = (s: number, d: number): [number, number] => [f.cx + tx * s + nx * d, f.cz + tz * s + nz * d];
+  const ground = (s: number, d: number): number => { const [x, z] = C(s, d); return g.heightAt(x, z); };
+  const WHITE: Rgb = [0.86, 0.85, 0.8];
+  const RED: Rgb = [0.5, 0.1, 0.08];
+  const DARK: Rgb = [0.05, 0.06, 0.07];
+  void mid;
+  // The cupola: a square lookout on the ridge, a little toward the front, with a dark window band on each side and a red hipped cap.
+  {
+    const [x, z] = C(0, halfD * 0.15);
+    const y0 = H - 0.35;
+    withMat("boards", () => out.box(x, z, y0, tx, tz, 1.05, 1.05, 2.0, WHITE, WHITE, false, null));
+    withMat("painted", () => {
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        // A window band on each face, a few centimetres out.
+        const ux = tx * dz + nx * dx;
+        const uz = tz * dz + nz * dx;
+        const fx = tx * dx + nx * dz;
+        const fz = tz * dx + nz * dz;
+        const c0: Vec3 = [x + fx * 1.08 - ux * 0.75, y0 + 0.65, z + fz * 1.08 - uz * 0.75];
+        const c1: Vec3 = [x + fx * 1.08 + ux * 0.75, y0 + 0.65, z + fz * 1.08 + uz * 0.75];
+        // The watch room: the band toward the front is lit warm all night, the others dark glass.
+        if (dx === 0 && dz === 1 && b.state === "open") out.withHours(stationCode(b, 1), () => out.withGlow(0.9, () => out.poly([c0, c1, [c1[0], y0 + 1.5, c1[2]], [c0[0], y0 + 1.5, c0[2]]], [fx, 0, fz], [0.95, 0.74, 0.42])));
+        else out.poly([c0, c1, [c1[0], y0 + 1.5, c1[2]], [c0[0], y0 + 1.5, c0[2]]], [fx, 0, fz], DARK);
+      }
+      out.cylinder(x, z, y0 + 2.0, Math.sqrt(2) * 1.35, 0.8, 4, RED, RED, 0.12);
+    });
+    withMat("steel", () => out.prism([x, y0 + 2.8, z], [x, y0 + 3.7, z], 0.03, 4, [0.15, 0.15, 0.16], [0.15, 0.15, 0.16]));
+  }
+  // The flagpole: in the yard before the front, a white pole with a flag (red and white bars) at its top.
+  {
+    const [x, z] = C(halfL * 0.55, halfD + 5);
+    const y0 = ground(halfL * 0.55, halfD + 5);
+    // The pole and its footing have their dark at the foot, once, as the municipal building's flagpole has (`props/propShade.ts`).
+    standing(g, out, x, z, tx, tz, y0, columnFeet(0.3, 10.5), () => {
+      withMat("steel", () => out.prism([x, y0, z], [x, y0 + 10.5, z], 0.065, 6, [0.85, 0.85, 0.82], [0.85, 0.85, 0.82]));
+      withMat("plaster", () => out.cylinder(x, z, y0, 0.3, 0.5, 6, [0.55, 0.55, 0.52], [0.6, 0.6, 0.57]));
+    });
+    for (let k = 0; k < 4; k++) {
+      const c = k % 2 === 0 ? [0.62, 0.08, 0.08] as Rgb : [0.88, 0.88, 0.86] as Rgb;
+      const yy = y0 + 10.2 - k * 0.22;
+      const a: Vec3 = [x + tx * 0.07, yy, z + tz * 0.07];
+      const b: Vec3 = [x + tx * 1.7, yy - 0.04, z + tz * 1.7];
+      withMat("cloth", () => out.poly([a, b, [b[0], yy - 0.04 - 0.22, b[2]], [a[0], yy - 0.22, a[2]]], [nx, 0, nz], c, undefined, { back: true }));
+    }
+  }
+  // The signal mast: behind the house toward the sea at one end, a tall steel mast with a yardarm and two stays.
+  {
+    const s = -halfL * 0.7;
+    const d = -halfD - 3.5;
+    const [x, z] = C(s, d);
+    const y0 = ground(s, d);
+    const STEEL_GREY: Rgb = [0.35, 0.37, 0.4];
+    // The mast's foot has its dark, as a flagpole's does.
+    standing(g, out, x, z, tx, tz, y0, columnFeet(0.09, 12.5), () => withMat("steel", () => out.prism([x, y0, z], [x, y0 + 12.5, z], 0.09, 6, STEEL_GREY, STEEL_GREY)));
+    withMat("steel", () => {
+      out.prism([x - tx * 1.7, y0 + 10.2, z - tz * 1.7], [x + tx * 1.7, y0 + 10.2, z + tz * 1.7], 0.045, 4, STEEL_GREY, STEEL_GREY);
+      for (const k of [-1, 1]) {
+        const [gx, gz] = C(s + k * 5, d - 2.5);
+        out.prism([x, y0 + 9, z], [gx, ground(s + k * 5, d - 2.5), gz], 0.015, 4, [0.2, 0.2, 0.22], null);
+      }
+    });
+  }
+  // The yard before the front: a gravel apron the house's length and 8 m deep, and a drive of 4 m running on from it to where the main line's corridor begins; each quad lies 4 cm over the ground. Where the plan has a drive for the station, its yard and
+  // drive are the plan's (`driveGeometry.ts`) and none is laid here.
+  if (!g.plan.rail.drives.some((d) => d.serves === "coast guard")) {
+    const gravel = (s0: number, s1: number, d0: number, d1: number): void => {
+      const P = (s: number, d: number): Vec3 => { const [x, z] = C(s, d); return [x, ground(s, d) + 0.04, z]; };
+      withMat("gravel", () => out.poly([P(s0, d0), P(s1, d0), P(s1, d1), P(s0, d1)], [0, 1, 0], [0.34, 0.31, 0.26], undefined, { back: true }));
+    };
+    gravel(-halfL - 0.5, halfL + 0.5, halfD + 0.4, halfD + 8);
+    gravel(halfL * 0.55 - 2, halfL * 0.55 + 2, halfD + 8, halfD + 12);
+  }
+  // The boat bay: two big doors on the seaward wall, white-framed, 3 cm out of the wall, and the launch ramp from them down the beach.
+  {
+    const wallD = -halfD;
+    const dw = 1.9;
+    const dh = 3.4;
+    const y0 = ground(0, wallD - 0.05);
+    withMat("painted", () => {
+      for (const k of [-1, 1]) {
+        const s0 = k * 0.05 + (k < 0 ? -dw : 0);
+        const s1 = s0 + dw;
+        const [ax, az] = C(s0, wallD - 0.07);
+        const [bx, bz] = C(s1, wallD - 0.07);
+        out.poly([[ax, y0 + 0.1, az], [bx, y0 + 0.1, bz], [bx, y0 + dh, bz], [ax, y0 + dh, az]], [-nx, 0, -nz], k < 0 ? [0.5, 0.1, 0.08] : [0.46, 0.09, 0.07]);
+      }
+    });
+    // The ramp: 16 m seaward in strips of a metre, each quad lying 9 cm over the beach, 5.4 m wide, with a rail line at each side.
+    const rampW = 2.7;
+    withMat("concrete", () => {
+      for (let i = 0; i < 16; i++) {
+        const d0 = wallD - 0.25 - i;
+        const d1 = d0 - 1;
+        const P = (s: number, d: number): Vec3 => { const [x, z] = C(s, d); return [x, ground(s, d) + 0.09, z]; };
+        out.poly([P(-rampW, d0), P(rampW, d0), P(rampW, d1), P(-rampW, d1)], [0, 1, 0], [0.5, 0.5, 0.47], undefined, { back: true });
+      }
+    });
+    withMat("steel", () => {
+      for (const s of [-1.1, 1.1]) {
+        for (let i = 0; i < 16; i += 1) {
+          const [x0, z0] = C(s, wallD - 0.25 - i);
+          const [x1, z1] = C(s, wallD - 0.25 - i - 1);
+          out.prism([x0, ground(s, wallD - 0.25 - i) + 0.15, z0], [x1, ground(s, wallD - 0.25 - i - 1) + 0.15, z1], 0.035, 4, [0.3, 0.3, 0.32], [0.3, 0.3, 0.32]);
+        }
+      }
+    });
+  }
 }
 
 /** The tsunami refuge: an open platform on legs, a rail round it, and a stair up along the back. */

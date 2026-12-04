@@ -8,10 +8,12 @@ import { constrainCircle } from "../../src/sim/town/solid.js";
 import { worldJunctions } from "../../src/game/town/junctionWorld.js";
 import { turnedBox } from "../../src/game/town/knocked.js";
 import { SHOVE_MARGIN, struckSolids } from "../../src/game/town/struck.js";
+import { gateLeafOf } from "../../src/game/town/props/fenceGeometry.js";
 import { MeshBuilder } from "../../src/game/town/meshBuilder.js";
 import { KNOCK_ALPHA, KNOCK_OVER, KNOCK_UNDER, DOOR_ALPHA, PAINT_RANKS, paintAlpha } from "../../src/game/town/paint.js";
 import { propsGeometry } from "../../src/game/town/props/index.js";
-import { signGeometry } from "../../src/game/town/signGeometry.js";
+import { BLADE_REACH, bladeSize, bladeText, signGeometry } from "../../src/game/town/signGeometry.js";
+import { KNOCK_SHAPE } from "../../src/game/town/knocked.js";
 import { townGround } from "../../src/game/town/townGeometry.js";
 import { CAR_LENGTH, CAR_WIDTH } from "../../src/sim/car/tuning.js";
 import { WORLD_SEEDS, planFor, siteFor } from "./world.js";
@@ -179,6 +181,25 @@ describe("what a car knocks down, drawn", () => {
   const inBox = (b: MovedBox, x: number, z: number): boolean => Math.abs((x - b.x) * b.ux + (z - b.z) * b.uz) < b.hu && Math.abs((x - b.x) * b.uz - (z - b.z) * b.ux) < b.hv;
   const near = (b: MovedBox, x: number, z: number): boolean => Math.abs(b.x - x) < 6 && Math.abs(b.z - z) < 6;
 
+  // (Restated for the estuary: the plan hangs a gate in some runs whose gap is not wholly in the run (a gap's middle at 9.6 m of a run 6.2 m long: one in the played town, at its east end), so the gate's posts stand beyond the run's end, where no panel's box is; what stands there stays as built.)
+  const offTheRun = (x: number, z: number): boolean =>
+    plan.props.fences.some((f) => {
+      if (f.gate === null) return false;
+      const run = Math.hypot(f.bx - f.ax, f.bz - f.az);
+      if (f.gate.at - f.gate.width / 2 >= 0 && f.gate.at + f.gate.width / 2 <= run) return false;
+      const gx = anchor.x + f.ax + ((f.bx - f.ax) / run) * f.gate.at;
+      const gz = anchor.z + f.az + ((f.bz - f.az) / run) * f.gate.at;
+      return Math.hypot(x - gx, z - gz) < f.gate.width / 2 + 1;
+    }) ||
+    // (Restated at G10, with the gates hung where the gaps are: a swung leaf reaches past that radius (a leaf 4.2 m wide, open 0.65 of the way, ends 3.2 m from the gap's middle), and its vertices are the leaf's, which the leaf's own box holds (`fenceStrays.test.ts`): a vertex in a gate leaf's box, a hand wider along it for its posts, is of the leaf.)
+    plan.props.fences.some((f) => {
+      if (f.gate === null || Math.hypot(f.bx - f.ax, f.bz - f.az) < 0.5) return false;
+      const lf = gateLeafOf(f, anchor.x, anchor.z);
+      const along = (x - lf.hingeX) * lf.ux + (z - lf.hingeZ) * lf.uz;
+      const across = (x - lf.hingeX) * lf.uz - (z - lf.hingeZ) * lf.ux;
+      return along > -0.1 && along < Math.hypot(lf.tipX - lf.hingeX, lf.tipZ - lf.hingeZ) + 0.1 && Math.abs(across) < lf.hv + 0.05;
+    });
+
   it("lays every tagged vertex inside the box of a thing the vertex stage moves, and seldom inside two", () => {
     expect(tagged.length).toBeGreaterThan(2000);
     let stray = 0;
@@ -194,13 +215,24 @@ describe("what a car knocks down, drawn", () => {
       }
       if (panels > 0) n++;
       // A fence's own parts that stand off its panels' boxes stay as built: a leaning or fallen board's top (up to 1.6 m out of its line), a wire strand's end, what hangs past a run's end.
-      if (n === 0 && !list.some((k) => k.kind === "fence" && Math.abs(v.x - k.x) < k.r + 2.5 && Math.abs(v.z - k.z) < k.r + 2.5)) stray++;
+      if (n === 0 && !list.some((k) => k.kind === "fence" && Math.abs(v.x - k.x) < k.r + 2.5 && Math.abs(v.z - k.z) < k.r + 2.5) && !offTheRun(v.x, v.z)) stray++;
       if (n > 1) shared++;
     }
     expect(stray).toBe(0);
     // A vertex in two boxes moves with whichever is moved first: a cart that stands against a parked car, a can beside a bench.
     expect(shared / tagged.length).toBeLessThan(0.04);
   }, timeLimit(120_000));
+
+  it("sets a long street's name on a blade that its post's box holds: every blade's far end is within the post's reach, in the three worlds and over every name the estuary's roads have", () => {
+    const names = new Set<string>(["Estuary Road", "Valley Road", "Bayview Road", "River Road", "Port Ashford Terminal Road"]);
+    for (const w of WORLD_SEEDS) for (const j of planFor(w).junctions) for (const l of j.legs) if (l.name !== null && l.name !== undefined) names.add(l.name);
+    expect(BLADE_REACH).toBeLessThan(KNOCK_SHAPE.blades.reach);
+    for (const name of names) {
+      const { length } = bladeSize(bladeText(name));
+      // (The blade hangs from the post's side, its near end clear of it: its far end is `length` and a post's radius and a margin from the post.)
+      expect(length + 0.07, name).toBeLessThanOrEqual(KNOCK_SHAPE.blades.reach);
+    }
+  });
 
   it("draws every knockable: each has tagged vertices of its own within its box", () => {
     let bare = 0;

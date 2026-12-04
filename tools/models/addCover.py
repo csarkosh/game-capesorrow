@@ -13,8 +13,8 @@ sizes and hashes and the clips' names into `people.json`.
 Nothing is made by hand: each pose is worked out on each body from its own files. The ears are found on its heads (the widest places at an ear's
 height), the palm and the way it faces from the hand's own vertices and the phone that lies in it, and the arms are bent to put the one on the
 other. The rest of the body is a pose the file already has: `idle` for the first, `shield` for the second. A clip is KEYS poses over SECONDS,
-the first and the last the same, stored two and a half times too fast as the other standing clips are: with the sixty rows a second the game bakes them
-at, the two take 50 rows of its table, which may be no higher than 4,096 and holds 3,896 with them (`test/people.test.mjs`).
+the first and the last the same, stored two and a half times too fast as the other standing clips are: with the thirty rows a second the game bakes them
+at, the two take 26 rows of the 2,222 its table holds, baked as `peopleClips.ts` says (`test/people.test.mjs`).
 
 Run again, the script takes its own clips off first: they are the last of a file's buffer.
 """

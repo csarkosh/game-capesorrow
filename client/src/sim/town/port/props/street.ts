@@ -86,7 +86,12 @@ export function planStreet(ctx: Context, out: Out): void {
   const spill = (f: StreetFrame, s: number, t: number, count: number, r: number, kinds: readonly LitterKind[], rng: R): void => {
     pending.push(() => {
       for (let k = 0; k < count; k++) {
-        const p = pt(f, s + range(rng, -r, r), t + range(rng, -r * 0.4, r * 0.4));
+        const along = s + range(rng, -r, r);
+        let across = t + range(rng, -r * 0.4, r * 0.4);
+        // A piece lies wholly on the sidewalk or wholly off it: one that straddled the kerb's edge lay its faces in the kerb's plane and its top in the sidewalk's (the pieces are up to 0.46 m across, so 0.3 m clear of the edge keeps their faces 7 cm off it).
+        const sp = spotOf(f, t < 0 ? 1 : 0);
+        if (sp !== null && Math.abs(across) < sp.t0 + 0.3) across = (t < 0 ? -1 : 1) * (sp.t0 + 0.3);
+        const p = pt(f, along, across);
         drop(kinds[Math.floor(next(rng) * kinds.length)] as LitterKind, p.x, p.z, rng);
       }
     });

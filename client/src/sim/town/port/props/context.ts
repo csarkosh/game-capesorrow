@@ -281,6 +281,10 @@ export function contextOf(plan: BasePlan, seed0: number): Context {
       occ.add(boxAt((a.x + b.x) / 2, (a.z + b.z) / 2, (b.x - a.x) / len, (b.z - a.z) / len, len + 1, 2 * PROP_OFFSET + 0.3), "keep:rail");
     }
   }
+  // The spur's two ends keep the clearance all round, not only beside the last leg: a pole just past the last point would stand nearer the end than the clearance.
+  for (const sp of plan.rail.spurs) {
+    for (const e of [sp.points[0], sp.points[sp.points.length - 1]]) if (e !== undefined) occ.add(boxAt(e.x, e.z, 1, 0, 2 * PROP_OFFSET + 0.3, 2 * PROP_OFFSET + 0.3), "keep:rail");
+  }
   const bocc = new Occupancy();
   for (const b of plan.buildings) {
     if (b.kind === "pier") continue;

@@ -8,6 +8,7 @@
  * soft light along its lip, a well in its shade, and the scales lit from behind in a warm white with no rims round them. Nothing in it is a hard line or a
  * full colour, and it lets a little of the road through.
  */
+import { tr } from "../../i18n/tr.js";
 import {
   DIAL_R, DIAL_Y, HOOD, PANEL_H, PANEL_W, RED_SHARE, SELECTOR, SPEED_X, TACH_MOST, TACH_X, WELL, dialPoint, eased, gaugeLayout, gearShown, outlineCorners, rpmShare, speedMarks,
   speedShare, type GaugeFeed, type Outline,
@@ -137,7 +138,7 @@ function paintFace(ctx: CanvasRenderingContext2D, unit: SpeedUnit): void {
   const halves: number[] = [];
   for (let k = 0; k <= TACH_MOST / 1000; k++) revs.push([String(k), k * 1000 / TACH_MOST]);
   for (let k = 0; k <= TACH_MOST / 500; k++) halves.push(k * 500 / TACH_MOST);
-  dial(ctx, TACH_X, revs, halves, GAUGE_REVS);
+  dial(ctx, TACH_X, revs, halves, tr(GAUGE_REVS));
   ctx.beginPath();
   ctx.arc(TACH_X, DIAL_Y, ARC, sweep(RED_SHARE), sweep(1));
   ctx.lineWidth = 4.5;
@@ -145,7 +146,7 @@ function paintFace(ctx: CanvasRenderingContext2D, unit: SpeedUnit): void {
   ctx.stroke();
 
   const marks = speedMarks(unit);
-  dial(ctx, SPEED_X, marks.numbers.map((v) => [String(v), v / marks.most] as const), marks.ticks.map((v) => v / marks.most), unit === "mph" ? GAUGE_MPH : GAUGE_KMH);
+  dial(ctx, SPEED_X, marks.numbers.map((v) => [String(v), v / marks.most] as const), marks.ticks.map((v) => v / marks.most), tr(unit === "mph" ? GAUGE_MPH : GAUGE_KMH));
   if (marks.mark !== null) {
     ctx.lineWidth = 3;
     ctx.strokeStyle = NEEDLE;

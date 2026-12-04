@@ -45,8 +45,11 @@ export const LAND_FLAT_STEP = 8;
 
 /** Inland of the narrows by this much the valley floor's own height stands (see `gradedHeight`). */
 export const LAND_FLOOR_FROM = 60;
+/** A polygon is probed for the estuary's water on a lattice of this spacing (and its edges at this spacing), and the water is taken this much wider than its waterline, metres. */
+export const LAND_WATER_PROBE = 3;
+export const LAND_WATER_MARGIN = 2;
 
-export const LAND_TUNABLES: Readonly<Record<string, number>> = { LAND_SLOPE, LAND_MIN_HEIGHT, LAND_HIGHWAY_HALF, LAND_TONGUE_DEPTH, LAND_TONGUE_REACH, LAND_RAIL_MARGIN, LAND_Z_REACH, LAND_FIT, LAND_QUAY_HEIGHT, LAND_HILL_GRADE, LAND_FAR_FROM };
+export const LAND_TUNABLES: Readonly<Record<string, number>> = { LAND_SLOPE, LAND_MIN_HEIGHT, LAND_HIGHWAY_HALF, LAND_TONGUE_DEPTH, LAND_TONGUE_REACH, LAND_RAIL_MARGIN, LAND_Z_REACH, LAND_FIT, LAND_QUAY_HEIGHT, LAND_HILL_GRADE, LAND_FAR_FROM, LAND_FLOOR_FROM, LAND_WATER_PROBE, LAND_WATER_MARGIN };
 
 /** The land of a site: grids of height, slope and buildability on the lattice of the site's ground, in the site's frame. */
 export type Land = {
@@ -184,6 +187,35 @@ export function inChannel(site: TownSite, p: Vec, margin = 0): boolean {
   if (est === undefined || p.x >= est.x0) return false;
   const d = p.z - est.axisZ;
   return (d < 0 ? -d : d) < est.channel.half + margin;
+}
+
+/**
+ * Does any part of a polygon stand on the estuary's water or on the channel kept clear through the beach (`LAND_WATER_MARGIN` m wider than the waterline)? Probed on a lattice of
+ * `LAND_WATER_PROBE` m over the polygon and along its edges. False on a coast with no estuary.
+ */
+export function onEstuaryWater(site: TownSite, poly: Poly): boolean {
+  if (site.estuary === undefined) return false;
+  const p = orient(poly);
+  const wet = (q: Vec): boolean => inEstuaryWater(site, q, LAND_WATER_MARGIN) || inChannel(site, q, LAND_WATER_MARGIN);
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let z0 = Infinity;
+  let z1 = -Infinity;
+  for (let i = 0; i < p.length; i++) {
+    const a = p[i] as Vec;
+    const b = p[(i + 1) % p.length] as Vec;
+    x0 = Math.min(x0, a.x);
+    x1 = Math.max(x1, a.x);
+    z0 = Math.min(z0, a.z);
+    z1 = Math.max(z1, a.z);
+    const len = Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z));
+    const steps = Math.max(1, Math.floor(len / LAND_WATER_PROBE));
+    for (let k = 0; k <= steps; k++) if (wet({ x: a.x + ((b.x - a.x) * k) / steps, z: a.z + ((b.z - a.z) * k) / steps })) return true;
+  }
+  for (let x = x0 + LAND_WATER_PROBE / 2; x < x1; x += LAND_WATER_PROBE) {
+    for (let z = z0 + LAND_WATER_PROBE / 2; z < z1; z += LAND_WATER_PROBE) if (wet({ x, z }) && contains(p, { x, z })) return true;
+  }
+  return false;
 }
 
 /**

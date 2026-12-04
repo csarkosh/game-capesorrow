@@ -39,7 +39,9 @@ function approach(): { k: Knockable; hx: number; hz: number } {
     for (const sign of [1, -1]) {
       const hx = -k.uz * sign;
       const hz = k.ux * sign;
-      let clear = grid.list.every((o) => o.id === k.id || Math.hypot(o.x - k.x, o.z - k.z) > 9 + o.r);
+      // (Restated for the estuary: a fence there is a long run of panels, not a lone one: the panels of the run beside this one, which the car drives past at a body's half width and does not touch, are left out of "no other knockable lies near". Everything else near still counts.)
+      const beside = (o: Knockable): boolean => o.kind === "fence" && Math.abs(o.ux * k.ux + o.uz * k.uz) > 0.999999 && Math.abs((o.x - k.x) * k.uz - (o.z - k.z) * k.ux) < 0.01 && Math.abs((o.x - k.x) * k.ux + (o.z - k.z) * k.uz) < 2 * (k.hu + o.hu);
+      let clear = grid.list.every((o) => o.id === k.id || beside(o) || Math.hypot(o.x - k.x, o.z - k.z) > 9 + o.r);
       const h0 = g.heightAt(k.x, k.z);
       for (let d = -22; d <= 8 && clear; d += 0.5) {
         const x = k.x + hx * d;

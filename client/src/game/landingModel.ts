@@ -1,4 +1,5 @@
 import { settingsModel, type SettingsInput, type SettingsView } from "@csarkosh/engine/game/settings";
+import { tr } from "../i18n/tr.js";
 import { WALK_MODES } from "../game.js";
 import { CREDITS, FLASHING_CALM, FLASHING_DEVICE, FLASHING_HEAD, FLASHING_LINE, LOADING, PLAY, REPLAY_OPENING, REPLAY_OPENING_QUEUED, SETTINGS, WAITING_FOR_HOST } from "./words.js";
 
@@ -66,19 +67,19 @@ export type LandingView = {
 export function landingModel(input: LandingInput): LandingView {
   const quality = input.quality ?? { choice: "auto", auto: null, override: null, stored: true, modes: WALK_MODES };
   const view: LandingView = {
-    settings: { label: SETTINGS },
-    credits: { label: CREDITS },
+    settings: { label: tr(SETTINGS) },
+    credits: { label: tr(CREDITS) },
     settingsPage: settingsModel({ context: "title", ...quality }),
     flashing: {
-      head: FLASHING_HEAD,
-      line: FLASHING_LINE,
-      ...(input.calmFlashing?.device === true ? { device: FLASHING_DEVICE } : { choice: { label: FLASHING_CALM, on: input.calmFlashing?.chosen === true } }),
+      head: tr(FLASHING_HEAD),
+      line: tr(FLASHING_LINE),
+      ...(input.calmFlashing?.device === true ? { device: tr(FLASHING_DEVICE) } : { choice: { label: tr(FLASHING_CALM), on: input.calmFlashing?.chosen === true } }),
     },
   };
-  if (input.follower) view.waiting = WAITING_FOR_HOST;
-  else view.play = input.launching ? { label: LOADING, busy: true } : { label: PLAY };
+  if (input.follower) view.waiting = tr(WAITING_FOR_HOST);
+  else view.play = input.launching ? { label: tr(LOADING), busy: true } : { label: tr(PLAY) };
   if (input.opening !== undefined && !input.follower) {
-    view.replay = input.opening === "queued" ? { label: REPLAY_OPENING, line: REPLAY_OPENING_QUEUED } : { label: REPLAY_OPENING };
+    view.replay = input.opening === "queued" ? { label: tr(REPLAY_OPENING), line: tr(REPLAY_OPENING_QUEUED) } : { label: tr(REPLAY_OPENING) };
   }
   return view;
 }

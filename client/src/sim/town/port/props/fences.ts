@@ -105,18 +105,23 @@ function runs(ctx: Context, out: Out, info: LotInfo, rng: Rng, e: Edge, kind: Fe
   const porch = porchBox(info);
   const sorted = gaps.map((g) => ({ ...g, at: g.at + 0.3 - lo })).sort((a, b) => a.at - b.at);
   let cur = 0;
-  const pieces: { s0: number; s1: number; gate: Fence["gate"] }[] = [];
-  let carry: Fence["gate"] = null;
+  // A piece's gate is the one of the gap that ends it (`gate`, which hangs from the piece's end) or, with no gate there, of the gap that begins it (`lead`, which hangs from its start).
+  const pieces: { s0: number; s1: number; gate: Fence["gate"]; lead: Fence["gate"] }[] = [];
+  const carried: { gate: NonNullable<Fence["gate"]>; end: number }[] = [];
   for (const g of sorted) {
     const g0 = g.at - g.width / 2;
     const g1 = g.at + g.width / 2;
     if (g1 < 0 || g0 > len) continue;
-    if (g0 - cur > 0.9) pieces.push({ s0: cur, s1: g0, gate: g.leaf ? { at: g.at, width: g.width, open: chance(rng, T.GATE_OPEN) ? range(rng, 0.25, 1) : 0 } : null });
-    else if (g.leaf) carry = { at: g.at, width: g.width, open: chance(rng, T.GATE_OPEN) ? range(rng, 0.25, 1) : 0 };
+    if (g0 - cur > 0.9) pieces.push({ s0: cur, s1: g0, gate: g.leaf ? { at: g.at, width: g.width, open: chance(rng, T.GATE_OPEN) ? range(rng, 0.25, 1) : 0 } : null, lead: null });
+    else if (g.leaf) carried.push({ gate: { at: g.at, width: g.width, open: chance(rng, T.GATE_OPEN) ? range(rng, 0.25, 1) : 0 }, end: Math.max(cur, g1) });
     cur = Math.max(cur, g1);
   }
-  if (len - cur > 0.9) pieces.push({ s0: cur, s1: len, gate: null });
-  if (carry !== null && pieces.length > 0) pieces[0] = { ...(pieces[0] as (typeof pieces)[number]), gate: carry };
+  if (len - cur > 0.9) pieces.push({ s0: cur, s1: len, gate: null, lead: null });
+  // A gap with no stretch of fence before it hangs its gate from the start of the piece that follows it (the gate, in a run a building cut into pieces, is never given to a piece it does not touch).
+  for (const c of carried) {
+    const next = pieces.find((pc) => pc.s0 === c.end);
+    if (next !== undefined) next.lead = c.gate;
+  }
   for (const pc of pieces) {
     // Panels that stand clear of the buildings: a run stops where one stands on the line.
     let a = pc.s0;
@@ -140,9 +145,11 @@ function runs(ctx: Context, out: Out, info: LotInfo, rng: Rng, e: Edge, kind: Fe
     if (ok0 >= 0) segs.push([ok0, a]);
     for (const [s0, s1] of segs) {
       if (s1 - s0 < 0.9) continue;
+      // The gate hangs from the end of the piece (or its start, for the lead): only a stretch that reaches that end has it (a panel under 5 cm is not laid, so within that of it).
+      const gate = pc.gate !== null && s1 >= pc.s1 - 0.06 ? pc.gate : pc.lead !== null && s0 <= pc.s0 + 0.06 ? pc.lead : null;
       const f: Fence = {
         id: out.id(), lot: info.lot.id, kind, ax: x0 + dx * s0, az: z0 + dz * s0, bx: x0 + dx * s1, bz: z0 + dz * s1, wear, paint, seed: Math.floor(next(rng) * 0x7fffffff),
-        gate: pc.gate === null ? null : { at: pc.gate.at - s0, width: pc.gate.width, open: pc.gate.open },
+        gate: gate === null ? null : { at: gate.at - s0, width: gate.width, open: gate.open },
       };
       out.fences.push(f);
       // A walker is held to it: a box a panel long.

@@ -31,7 +31,7 @@ import { hashN } from "./groundNoise.js";
 import { MIN_IN, doorDepth, doorFits, doorLook, doorSet, doorWalkS, leafOf } from "./openDoors.js";
 import { isOpen, unitHours, wrapHour, type Hours } from "./hours.js";
 import {
-  REFERENCE_UNITS, groundOf, inRoadway, isDowntown, openDowntownUnits, outdoorPeopleFor, rectDist, standable, stayHolds, type Disc, type Ground, type OutdoorPerson, type Rect, type Seg,
+  REFERENCE_UNITS, crowdScale, groundOf, inRoadway, isDowntown, openDowntownUnits, outdoorPeopleFor, rectDist, standable, stayHolds, type Disc, type Ground, type OutdoorPerson, type Rect, type Seg,
 } from "./outdoorPeople.js";
 import { PERSON_MODELS, type PersonModel, type PersonWorld } from "./people.js";
 import type { TownGround } from "./townTypes.js";
@@ -199,8 +199,8 @@ export function walkCeilingAt(hour: number, units: number): number {
       break;
     }
   }
-  // (Never more than the curve's own most, thirteen: a downtown built up past `REFERENCE_UNITS` has more to walk to, not more walking at once.)
-  return Math.max(1, Math.floor((Math.min(units, REFERENCE_UNITS) * v) / REFERENCE_UNITS + 0.5));
+  // (By day never more than the curve's own most, thirteen: a downtown built up past `REFERENCE_UNITS` has more to walk to, not more walking at once; after dark the walkers follow its open units up to twice the curve: `crowdScale`.)
+  return Math.max(1, Math.floor(v * crowdScale(h, units) + 0.5));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -1542,7 +1542,7 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
       const poly: Located[] = [{ x: from.x - from.nx * from.depth, z: from.z - from.nz * from.depth }, { x: from.x, z: from.z }];
       if (from.perp > 1.6) poly.push({ x: from.x + from.nx * DOOR_STRAIGHT, z: from.z + from.nz * DOOR_STRAIGHT });
       let s = from.perp;
-      for (const piece of route.pieces) {
+      for (const [pieceNo, piece] of route.pieces.entries()) {
         const e = net.edges[piece.e] as Edge;
         if (e.kind !== "walk") {
           const na = piece.from === 0 ? e.a : e.b;
@@ -1572,9 +1572,18 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
         // The place is not a draw: the trips that use a corner take theirs from the widest gap left among those already made there (`cornerPick`), so that they are spread across its width.
         const dir0 = piece.to >= piece.from ? 1 : -1;
         const startNode = piece.from === 0 ? e.a : e.b;
-        const endNode = piece.from === 0 ? e.b : e.a;
-        const cs = piece.fixedStart ? cornerPick(`${piece.e}:${startNode}`, 0, key, attempt, endRange(net, e, piece.from, style.corner * dir0)) * dir0 : 0;
-        const ce = piece.fixedEnd ? cornerPick(`${piece.e}:${endNode}`, 0, key, attempt, endRange(net, e, piece.to, style.corner * dir0)) * dir0 : 0;
+        const endNode = piece.to === 0 ? e.a : e.b;
+        // (Where the walk runs on into a crossing straight on, or comes out of one, the corner's place is the crossing's own: the line goes across at the place the crossing took, and does not jog through the corner's middle. A line made again, after the first did not fit, is the plain one: its walk's own place at the corner, and the memo's lines are kept.)
+        const straight = (c: Piece | undefined): number | null => {
+          const ec = c === undefined ? undefined : (net.edges[c.e] as Edge);
+          if (style.tryNo !== 0 || c === undefined || ec === undefined || ec.kind !== "cross" || Math.abs(ec.tx * e.tx + ec.tz * e.tz) < 0.9) return null;
+          const sh = cornerPick(`${c.e}`, style.tryNo, key, attempt, crossRange(ec, net.nodes[ec.a] as Node, net.nodes[ec.b] as Node));
+          return -sh * (ec.tx * e.tx + ec.tz * e.tz);
+        };
+        const lineS = piece.fixedStart ? straight(route.pieces[pieceNo - 1]) : null;
+        const lineE = piece.fixedEnd ? straight(route.pieces[pieceNo + 1]) : null;
+        const cs = piece.fixedStart ? (lineS ?? cornerPick(`${piece.e}:${startNode}`, 0, key, attempt, endRange(net, e, piece.from, style.corner * dir0))) * dir0 : 0;
+        const ce = piece.fixedEnd ? (lineE ?? cornerPick(`${piece.e}:${endNode}`, 0, key, attempt, endRange(net, e, piece.to, style.corner * dir0))) * dir0 : 0;
         const startW = (kk: number): number => (piece.fixedStart ? Math.max(0, 1 - Math.abs(stationAt(e, kk) - s0) / 4) : 0);
         const endW = (kk: number): number => (piece.fixedEnd ? Math.max(0, 1 - Math.abs(stationAt(e, piece.to) - stationAt(e, kk)) / 4) : 0);
         const aimAt = (kk: number): number => (LANE + (aimM - LANE) * rampAt(kk) + cs * startW(kk) + ce * endW(kk)) / OFF_STEP + JC;
@@ -1739,7 +1748,8 @@ export const MAX_TURN = (125 * Math.PI) / 180;
 /** Whether a path turns more slowly than `MAX_TURN` over every 1.2 m of it. */
 function turnsOk(path: { pts: Float32Array; cum: Float32Array }): boolean {
   const n = path.cum.length;
-  for (let i = 15; i + 3 < n - 15; i++) {
+  // (Every step the tests look at, up to 16 from the end: a door's last 3 m are left out.)
+  for (let i = 15; i + 3 < n && i <= n - 16; i++) {
     const a = Math.atan2((path.pts[i * 2] as number) - (path.pts[(i - 3) * 2] as number), (path.pts[i * 2 + 1] as number) - (path.pts[(i - 3) * 2 + 1] as number));
     const b = Math.atan2((path.pts[(i + 3) * 2] as number) - (path.pts[i * 2] as number), (path.pts[(i + 3) * 2 + 1] as number) - (path.pts[i * 2 + 1] as number));
     let turn = Math.abs(a - b);

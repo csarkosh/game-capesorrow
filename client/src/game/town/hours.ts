@@ -52,6 +52,23 @@ export const UNTIL_DAWN = OFF_STEPS - 1;
 /** How long a night lamp takes to come on or go out, hours each side of its time (two minutes). */
 export const NIGHT_FADE_HOURS = 1 / 30;
 
+/**
+ * **The signs' band.** A lit sign of an open venue is lit only in the dark (its lettering board is lit as if by a lamp over it, and a neon in a window is a neon): its hours code is
+ * `SIGN_NIGHT_BASE + 2 * hoursCode`, in the float 16-bit floats hold exactly in steps of two (2048 to 4096), and the sign layer's material decodes it as the unit's hours times how dark it is
+ * (`material.townDay`: `townMaterial.ts`, `hoursCodeFor`). A room's or a pane's float never holds one.
+ *
+ * **A pool's seed.** The sheet of a shop's light on its sidewalk (`poolLight.ts`) is a sheet of the shade layer with this seed (a pane's is 0 to 1, or 4 to 5 where the renderer reads its room through it, a room's haze 2, a wall's foot 3, an open doorway's 6 to 7); its float 10
+ * holds its unit's plain hours code and is lit by the same arithmetic, in the dark alone.
+ */
+export const SIGN_NIGHT_BASE = 2048;
+export const SIGN_NIGHT_STRIDE = 2;
+export const POOL_SEED = 10;
+/** A pool's depth rides in the float a pane keeps the width of its size in, in units of this many metres (that float is packed to 0 to 4, so a depth of 11 m is a 2.8). */
+export const POOL_DEPTH_UNIT = 4;
+/** The seeds of the other two lit sheets of the glass layer: a wash of light on the wall over an open front (`poolLight.ts`) and a festoon's bulb (`festoonGeometry.ts`). */
+export const WASH_SEED = 11;
+export const BULB_SEED = 12;
+
 /** How long the lights take to come up and to go down, hours: they change over this much either side of the hour (a sixth of an hour each way). */
 export const FADE_HOURS = 1 / 6;
 
@@ -89,6 +106,17 @@ const TABLE: Readonly<Record<Trade, Hours>> = {
   "feed store": EARLY, "hat shop": RETAIL,
 };
 
+/**
+ * **The waterfront keeps late hours.** An eating place on the downtown's front street (a unit's `onFront`: its front looks at the water) is where the town goes after dark: a restaurant, a diner
+ * and a pizza place close at two, an hour or so either side of it (the nudge moves each by one), so each is open at 22:00 and past midnight. Every other trade keeps its table's.
+ */
+const FRONT_TABLE: Readonly<Partial<Record<Trade, Hours>>> = { "restaurant": h(11, 2), "diner": h(7, 2), "pizza and burgers": h(11, 2) };
+
+/** The trades that keep their own day in a building that never shuts (a clinic in a hotel is not open all night: the lobby, the pump and the front desk are). */
+const DAY_TRADES: readonly Trade[] = [
+  "medical clinic", "dentist", "veterinarian", "insurance office", "real estate office", "law office", "tax office", "title company", "bank", "credit union", "post office", "newspaper office", "print shop", "funeral home",
+];
+
 /** Every trade that has a line (a test holds that none is missing). */
 export const TRADES_WITH_HOURS: readonly Trade[] = Object.keys(TABLE) as Trade[];
 
@@ -104,16 +132,16 @@ function nudge(seed: number, salt: number): number {
  * The hours of a unit of `trade` in a building of `buildingKind`, moved by its own `seed`; null for a unit that has none (a vacant one,
  * of no trade). A unit of a building that never shuts is always open, whatever its trade.
  */
-export function hoursOf(trade: Trade | null, buildingKind: Building["kind"], seed: number): Hours | null {
+export function hoursOf(trade: Trade | null, buildingKind: Building["kind"], seed: number, front = false): Hours | null {
   if (trade === null) return null;
-  const base = ROUND_THE_CLOCK.includes(buildingKind) ? always : TABLE[trade];
+  const base = ROUND_THE_CLOCK.includes(buildingKind) && !DAY_TRADES.includes(trade) ? always : front ? (FRONT_TABLE[trade] ?? TABLE[trade]) : TABLE[trade];
   if (base === "always") return always;
   return { open: wrapHour(base.open + nudge(seed, 1)), close: wrapHour(base.close + nudge(seed, 2)) };
 }
 
 /** The hours of a unit as the drawing keeps them: none for a unit the plan has shut for the day (it is unlit at every hour) or vacant. */
 export function unitHours(b: Building, u: Unit): Hours | null {
-  return u.state === "open" ? hoursOf(u.tenant?.trade ?? null, b.kind, b.id * 31 + u.id) : null;
+  return u.state === "open" ? hoursOf(u.tenant?.trade ?? null, b.kind, b.id * 31 + u.id, u.onFront === true) : null;
 }
 
 /** Whether a unit with these hours is open at `hour` (0 up to 24). */
@@ -190,4 +218,37 @@ export function nightShare(code: number, hour: number): number {
   const near = Math.min(Math.abs(n - on), Math.abs(n - off));
   const inside = n >= on && n < off;
   return Math.min(1, Math.max(0, 0.5 + ((inside ? 1 : -1) * near) / (2 * NIGHT_FADE_HOURS)));
+}
+
+/** The code of a lit sign that follows its unit's hours in the dark alone (0 for a unit with none). */
+export function signNightCode(hours: Hours | null): number {
+  const c = hoursCode(hours);
+  return c === 0 ? 0 : SIGN_NIGHT_BASE + SIGN_NIGHT_STRIDE * c;
+}
+
+/** Whether a code is a lit sign's night-gated hours. */
+export function isSignNightCode(code: number): boolean {
+  return code >= SIGN_NIGHT_BASE && code <= SIGN_NIGHT_BASE + SIGN_NIGHT_STRIDE * ALWAYS_CODE;
+}
+
+/** How open the unit a plain hours code stands for is at `hour`, 0 to 1 (0 for no code). */
+export function hoursShare(code: number, hour: number): number {
+  const h = hoursOfCode(code);
+  return h === null ? 0 : openShare(h, hour);
+}
+
+/**
+ * How lit a surface's float 10 is at `hour` when `day` of the day is up (`daylightAt`, 0 at night to 1): a plain hours code by the unit's hours alone, a night code by its own times, a lit
+ * sign's night-gated code by the unit's hours in the dark alone. (The shader's own text is the same arithmetic.)
+ */
+export function litShare(code: number, hour: number, day: number): number {
+  if (code <= 0) return 0;
+  if (isSignNightCode(code)) return hoursShare((code - SIGN_NIGHT_BASE) / SIGN_NIGHT_STRIDE, hour) * (1 - day);
+  if (isNightCode(code)) return nightShare(code, hour);
+  return hoursShare(code, hour);
+}
+
+/** How lit a shop's pool of light is: its unit's hours in the dark alone. */
+export function poolShare(code: number, hour: number, day: number): number {
+  return hoursShare(code, hour) * (1 - day);
 }
