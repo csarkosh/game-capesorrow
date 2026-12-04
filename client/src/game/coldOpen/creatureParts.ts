@@ -26,6 +26,13 @@
  *   (`homeGainAt`) through a factor in its material's buffer (`homeNearPlugin`): a beacon far, a porch lamp near. It is drawn blended
  *   after the opaque draws, read against their depth, so a wall, a fence or a post between it and the eye hides it.
  *
+ * - **Its smoke** (`smoke.ts`): three thin streams and the pool under it, a mesh each, made once with the figure and placed each frame from
+ *   its pose (each stream from its source on its segment as posed down to the ground, the pool at its feet), at the size of the visit on
+ *   the stage (`stage.smoke`, written by the side). One material for the streams and one for the pool, lit by nothing (`smokePlugin`: its
+ *   own near-black colour, no light and no glow) and wearing the air's plugin after it, blended under the motes, the mist and the rain; its
+ *   motion is its shader's, by the clock the side runs (`stage.smoke.clock`), written to the two materials' buffers on a frame it moves.
+ *   Shown, faded and gone with the figure, every mesh of it together with the body's.
+ *
  * - **The bar's door's leaves**, while the opening draws them (`stage.doors`, written by the side, `coldSide.ts`): one flat dark slab the
  *   size of the doorway, or a pair for a wide one (`doorLeafGeometry`: one metre square and a few centimetres thick, scaled to the leaf's
  *   width and height), hinged at the jambs, turned shut behind her once she is clear of them, and gone when the opening ends.
@@ -34,7 +41,7 @@
  */
 import {
   addToScene, createMeshFromData, createPbrMaterial, disposeMeshGpu, markMaterialUboDirty, removeFromScene, setMeshOpacity, setMeshVisible,
-  type Mesh, type SceneContext,
+  type Material, type Mesh, type SceneContext,
 } from "@babylonjs/lite";
 import { DRAW_ORDER, SEE_THROUGH_ORDER } from "@csarkosh/engine/game/lite/drawOrder";
 import { baseColourPlugin } from "@csarkosh/engine/game/lite/forestPlugins";
@@ -51,6 +58,7 @@ import {
   CARD, HOME_LAMP, HOME_LIGHT, TINTS, glowPlugin, homeFalloffAt, homeGainAt, homeNearPlugin, homeScaleAt, localCard, type CardShape, type HomeLightValues,
 } from "./glow.js";
 import { homeFor } from "./home.js";
+import { SMOKE_SOURCES, poolGeometry, poolPlace, smokePlugin, streamGeometry, streamPlaces, type SmokeArrays, type SmokePlace } from "./smoke.js";
 
 /** The town's part of the renderer, as `townPartsWith` makes it. */
 export type TownPart = RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPartsApi>;
@@ -60,6 +68,8 @@ export const COLD_CREATURE_MESH = "coldopen.creature";
 export const COLD_GLOW_MESH = "coldopen.glow";
 export const COLD_HOME_MESH = "coldopen.home";
 export const COLD_DOOR_MESH = "coldopen.door";
+/** The smoke's meshes: this, a dot and the stream's source's name (`SMOKE_SOURCES`), or a dot and `pool`. */
+export const COLD_SMOKE_MESH = "coldopen.smoke";
 
 /** The door's leaf's thickness (m), and its colour: a dark painted door. */
 const DOOR_THICK = 0.05;
@@ -182,6 +192,8 @@ export function homeLight(knob: HomeLightKnob, set?: Partial<HomeLightValues>): 
 
 /** The cards' place among the see-through draws: first of them, under the motes, since they lie beyond them all. */
 const GLOW_ORDER = SEE_THROUGH_ORDER.motes - 1;
+/** The smoke's place with them: under the motes, the mist and the rain, which lie over it. */
+const SMOKE_ORDER = GLOW_ORDER;
 
 /** The quaternion of a turn by `yaw` about y (0 faces +z, a quarter turn +x), as the renderer composes it: +z to (sin yaw, 0, cos yaw). */
 export function yawQuaternion(yaw: number): [number, number, number, number] {
@@ -207,6 +219,15 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
     /** The creature's segments, the root first, and where the pose puts them (written in place each frame). */
     const body: Mesh[] = [];
     const places: SegmentPlace[] = [];
+    /** The smoke's streams, in `SMOKE_SOURCES`' order, and its pool; where each is put (written in place each frame); its clock as its materials were last written. */
+    const streams: Mesh[] = [];
+    let pool: Mesh | null = null;
+    const streamAt: SmokePlace[] = [];
+    const poolAt: SmokePlace = { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, sx: 1, sy: 1, sz: 1 };
+    const smokeClock = { clock: 0 };
+    const smokeMaterials: Material[] = [];
+    /** Every mesh the figure is: the body's segments, then its smoke's. Shown and faded together. */
+    const figure: Mesh[] = [];
     let card: Mesh | null = null;
     let home: Mesh | null = null;
     let homeAt: Placed | null = null;
@@ -228,6 +249,15 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
     let figureFades = true;
     let figureOpacity = -1;
 
+    /** A smoke mesh put where `p` says: its place, its turn and its scaling. */
+    const putSmoke = (mesh: Mesh, p: SmokePlace): void => {
+      mesh.position.set(p.x, p.y, p.z);
+      mesh.rotationQuaternion.x = p.qx;
+      mesh.rotationQuaternion.y = p.qy;
+      mesh.rotationQuaternion.z = p.qz;
+      mesh.rotationQuaternion.w = p.qw;
+      if (mesh.scaling.x !== p.sx || mesh.scaling.y !== p.sy || mesh.scaling.z !== p.sz) mesh.scaling.set(p.sx, p.sy, p.sz);
+    };
     const show = (mesh: Mesh, want: boolean, was: boolean): boolean => {
       if (want !== was) setMeshVisible(mesh, want);
       return want;
@@ -248,14 +278,14 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
       if (!figureFades) return fade >= 0.5;
       if (fade === figureOpacity) return true;
       try {
-        for (const mesh of body) setMeshOpacity(mesh, fade);
+        for (const mesh of figure) setMeshOpacity(mesh, fade);
         figureOpacity = fade;
         return true;
       } catch (e) {
         figureFades = false;
         console.warn("the cold open's figure cannot be faded; it is shown whole from half its fade", e);
         // Those already faded made whole again, so the figure is one.
-        for (const mesh of body) {
+        for (const mesh of figure) {
           try {
             setMeshOpacity(mesh, 1);
           } catch {
@@ -326,6 +356,37 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
           made.push(mesh);
           count(c);
         });
+        figure.length = 0;
+        figure.push(...body);
+
+        // The smoke: a mesh a stream and one for the pool, made now and never again.
+        const smoky = (name: string, g: SmokeArrays, kind: "stream" | "pool"): Mesh => {
+          const mesh = createMeshFromData(make.engine, name, g.positions, g.normals, g.indices, g.uvs);
+          mesh.material = kind === "stream" ? streamSmoke : poolSmoke;
+          mesh.renderOrder = SMOKE_ORDER;
+          setMeshVisible(mesh, false);
+          addToScene(make.scene, mesh);
+          made.push(mesh);
+          figure.push(mesh);
+          host.uploads.count("geometry", g.positions.byteLength + g.normals.byteLength + g.uvs.byteLength + g.indices.byteLength, 4);
+          host.uploads.made();
+          return mesh;
+        };
+        const smokeMaterial = (kind: "stream" | "pool") => {
+          const m = createPbrMaterial({
+            baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 1, alphaBlend: true, directIntensity: 0, environmentIntensity: 0,
+          });
+          m.plugins = [smokePlugin(kind, smokeClock), make.air()];
+          return m;
+        };
+        const streamSmoke = smokeMaterial("stream");
+        const poolSmoke = smokeMaterial("pool");
+        smokeMaterials.length = 0;
+        smokeMaterials.push(streamSmoke, poolSmoke);
+        smokeClock.clock = 0;
+        streams.length = 0;
+        for (const src of SMOKE_SOURCES) streams.push(smoky(`${COLD_SMOKE_MESH}.${src.name}`, streamGeometry(), "stream"));
+        pool = smoky(`${COLD_SMOKE_MESH}.pool`, poolGeometry(), "pool");
 
         // The bar's door's leaves (one, or a pair), drawn only while the opening stands them.
         const leafShape = doorLeafGeometry();
@@ -381,9 +442,19 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
               mesh.rotationQuaternion.z = p.qz;
               mesh.rotationQuaternion.w = p.qw;
             }
+            // Its smoke with it, at the visit's size, from its sources as posed.
+            const n = stage.smoke?.visit ?? 1;
+            streamPlaces(creatureSkeleton(), places, n, streamAt);
+            for (let k = 0; k < streams.length; k++) putSmoke(streams[k] as Mesh, streamAt[k] as SmokePlace);
+            if (pool !== null) putSmoke(pool, poolPlace(c, n, poolAt));
+            const clock = stage.smoke?.clock ?? 0;
+            if (clock !== smokeClock.clock) {
+              smokeClock.clock = clock;
+              for (const m of smokeMaterials) markMaterialUboDirty(m);
+            }
           }
           const want = c !== null && fadeFigure(stage.fade);
-          if (want !== creatureShown) for (const mesh of body) setMeshVisible(mesh, want);
+          if (want !== creatureShown) for (const mesh of figure) setMeshVisible(mesh, want);
           creatureShown = want;
         }
         const g = stage.card;
@@ -442,6 +513,10 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
         }
         made.length = 0;
         body.length = 0;
+        streams.length = 0;
+        pool = null;
+        figure.length = 0;
+        smokeMaterials.length = 0;
         card = null;
         doors.length = 0;
         home = null;

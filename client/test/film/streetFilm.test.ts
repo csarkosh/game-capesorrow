@@ -14,7 +14,7 @@ import { STREET_SHOTS } from "../../src/film/streetPath.js";
 import { DEFAULT_LIGHT, stagingOf } from "../../src/film/streetStage.js";
 import { creatureDigest } from "../../src/game/coldOpen/creature.js";
 import { CREATURE_MESH, GLOW_MESH, streetPartsWith, type TownPart } from "../../src/film/streetParts.js";
-import { COLD_CREATURE_MESH, COLD_DOOR_MESH, COLD_GLOW_MESH, COLD_HOME_MESH } from "../../src/game/coldOpen/creatureParts.js";
+import { COLD_CREATURE_MESH, COLD_DOOR_MESH, COLD_GLOW_MESH, COLD_HOME_MESH, COLD_SMOKE_MESH } from "../../src/game/coldOpen/creatureParts.js";
 
 /** The creature's own files, which only the street film and the cold open reach. */
 const CREATURE_FILES = ["game/coldOpen/creature.ts", "game/coldOpen/glow.ts"];
@@ -183,6 +183,8 @@ describe("the game's own pages and the film", () => {
     }
     // The creature and its glow, which the film shares with the cold open.
     for (const shared of CREATURE_FILES) expect(street.some((f) => f.endsWith(shared)), shared).toBe(true);
+    // The cold open's smoke is its own: the film's creature has none.
+    expect(street.some((f) => f.endsWith("game/coldOpen/smoke.ts"))).toBe(false);
   });
   it("keeps the creature and its light out of the detective's play: only the street film and the cold open have them", () => {
     // Play's game and play's town part reach none of the creature's files.
@@ -190,7 +192,7 @@ describe("the game's own pages and the film", () => {
       const reached = reach(join(src, play));
       expect(reached.length).toBeGreaterThan(10);
       expect(reached.filter((f) => f.includes("/src/film/"))).toEqual([]);
-      for (const own of [...CREATURE_FILES, "game/coldOpen/creatureParts.ts", "game/coldOpen/director.ts", "game/coldOpen/coldDebug.ts"]) expect(reached.some((f) => f.endsWith(own)), `${play} reaches ${own}`).toBe(false);
+      for (const own of [...CREATURE_FILES, "game/coldOpen/creatureParts.ts", "game/coldOpen/director.ts", "game/coldOpen/coldDebug.ts", "game/coldOpen/smoke.ts"]) expect(reached.some((f) => f.endsWith(own)), `${play} reaches ${own}`).toBe(false);
       // Nor the scene's sound: its game, mix, steps, queue, page audio and bus, and its instruments (but `dsp.ts`, which the motif's own
       // instrument shares with them and play's motif player has always reached).
       for (const own of ["coldSound.ts", "coldMix.ts", "coldStride.ts", "coldQueue.ts", "coldPageAudio.ts", "coldBus.ts", "coldCues.ts", "coldCatch.ts"]) {
@@ -259,7 +261,7 @@ describe("the game's own pages and the film", () => {
       expect(text.includes(CREATURE_MESH), file).toBe(false);
       expect(text.includes(GLOW_MESH), file).toBe(false);
       // The cold open's meshes are named only by its own part, and its measuring hook only by its own file.
-      if (!file.endsWith("game/coldOpen/creatureParts.ts")) for (const name of [COLD_CREATURE_MESH, COLD_GLOW_MESH, COLD_HOME_MESH, COLD_DOOR_MESH]) expect(text.includes(name), file).toBe(false);
+      if (!file.endsWith("game/coldOpen/creatureParts.ts")) for (const name of [COLD_CREATURE_MESH, COLD_GLOW_MESH, COLD_HOME_MESH, COLD_DOOR_MESH, COLD_SMOKE_MESH]) expect(text.includes(name), file).toBe(false);
       if (!file.endsWith("game/coldOpen/coldDebug.ts")) expect(text.includes("__portAshtonCold"), file).toBe(false);
     }
   });

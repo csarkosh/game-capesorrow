@@ -26,6 +26,8 @@
  *   renderer's part to pose it by (`stage.joints`); each joint that begins a snap is heard (`coldSnap`) at the stage's fade, a few at most a frame (`SNAPS_A_FRAME`),
  *   placed by its bearing from the eye as the player faces (its joint stood where the figure stands, `jointAt`), and under calm at
  *   `CALM_SNAP_LEVEL`, as quiet as its slow movement. Nothing is heard with nothing on the stage.
+ * - **Its smoke** (`smoke.ts`): the stage's smoke is at the size of the latest visit come, and its clock runs by played time, at a fraction
+ *   of its speed under calm (`stepSmoke`), so the renderer's part draws it drifting slowly and still in a pause (`stage.smoke`).
  * - **The scene's sound** (`coldSound.ts`, worn by the cold open's bus, `coldBus.ts`) is started at the first frame, and the bus unlocked then by the
  *   side itself: the Play click that took the mouse came before the session's bus was made, and the engine unlocks it only at a click in
  *   the session, which a player who walks with the keys may never make. The gutter is placed by the bar (`gutterPlace`), the page's own
@@ -80,6 +82,7 @@ import { FINISH, catchFinish, type ColdScareMaker } from "./coldScare.js";
 import { coldSoundOf, type ColdFeed } from "./coldSound.js";
 import { jointAt } from "./creatureSkeleton.js";
 import { CALM_SNAP_LEVEL, createTwitch } from "./twitch.js";
+import { stepSmoke } from "./smoke.js";
 import { homeLight, type HomeLightKnob } from "./creatureParts.js";
 import type { HomeLightValues } from "./glow.js";
 import type { ColdMix } from "./coldMix.js";
@@ -282,6 +285,8 @@ export function createColdOpenSide(
   let twitchCalm: boolean | null = null;
   /** The figure the twitch was last stepped for: another (a visit cut and the next stood in one frame) starts it over. */
   let twitchFigure: Placed | null = null;
+  /** The visit the smoke is drawn at: the latest come. */
+  let smokeVisit = 1;
   /** The player and the eye as the last frame stepped the director with them, for a measuring tool. */
   let player: { x: number; y: number; z: number; yaw: number } | null = null;
   let eye = { x: 0, y: 0, z: 0 };
@@ -603,8 +608,9 @@ export function createColdOpenSide(
           }
           hear(beat);
           if (beat.kind === "visit") {
-            // A visit come: nothing of it twitches before its hit.
+            // A visit come: nothing of it twitches before its hit; its smoke at its size.
             twitchOn = 0;
+            smokeVisit = beat.n;
             visitCame(beat.n, beat.head, beat.turn, { yaw: self.yaw, pitch: self.pitch });
           } else if (beat.kind === "hold") {
             holdOn(beat.head, { yaw: self.yaw, pitch: self.pitch });
@@ -624,6 +630,9 @@ export function createColdOpenSide(
         }
         // The twitch after the beats: a visit come in this frame has put its predecessor's twitch away first.
         twitchStep(director.stage, playing ? dt : 0, self.yaw);
+        // The smoke by played time, calm as the twitch is (read in it).
+        director.stage.smoke ??= { visit: smokeVisit, clock: 0 };
+        stepSmoke(director.stage.smoke, playing ? dt : 0, smokeVisit, twitchCalm === true);
         if (opened && !caught.begun) {
           const was = lookNow;
           lookNow = steer.step(dt, playing);

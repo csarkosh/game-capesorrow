@@ -712,6 +712,25 @@ describe("the creature's twitching, through the side", () => {
     }
   }, 60_000);
 
+  it("keeps the smoke on the stage at the visit on it, its clock run by played time: still in a pause, and under a fifth as fast under calm", async () => {
+    const full = sideOn(standing({ x: 3, z: 30 }, 5, false), {});
+    await settle();
+    for (let i = 0; i < 2 * FPS; i++) full.frame(0);
+    const smoke = full.stageOf().smoke!;
+    expect(smoke.visit).toBe(5);
+    expect(smoke.clock).toBeGreaterThan(1);
+    full.live.engaged = false;
+    const held = smoke.clock;
+    for (let i = 0; i < FPS; i++) full.frame(0);
+    expect(full.stageOf().smoke!.clock).toBe(held);
+    const calm = sideOn(standing({ x: -3, z: 30 }, 2, true), {});
+    await settle();
+    for (let i = 0; i < 2 * FPS; i++) calm.frame(0);
+    expect(calm.stageOf().smoke!.visit).toBe(2);
+    expect(calm.stageOf().smoke!.clock).toBeGreaterThan(0);
+    expect(calm.stageOf().smoke!.clock / held).toBeLessThan(1 / 5);
+  }, 60_000);
+
   it("begins nothing before its visit's beat, its first snap within 0.3 s after it, and stands at rest once it has left", async () => {
     for (const calm of [false, true]) {
       const gone = { now: false };

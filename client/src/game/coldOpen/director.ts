@@ -151,7 +151,12 @@ export type Stage = {
   doors?: readonly DoorLeaf[] | null;
   /** The creature's joints as the twitch has them this frame (`twitch.ts`, written by the side), else null (absent: at rest). */
   joints?: JointAngles | null;
+  /** The creature's smoke as the side has it (`smoke.ts`), else null (absent: the first visit's, its clock at 0). */
+  smoke?: SmokeStage | null;
 };
+
+/** The smoke on the stage: the visit whose size it is drawn at (1 to 7), and its clock, seconds of drift (played time, slower under calm). */
+export type SmokeStage = { visit: number; clock: number };
 
 /**
  * The bar's door as the opening draws it (`creatureParts.ts`): its hinge at the foot of a jamb, the way its leaf runs from the hinge as it
