@@ -37,8 +37,8 @@ import { UNIT_KEEP } from "@csarkosh/engine/sim/cliffs";
 import { CLUTTER_BUSH, CLUTTER_FERN, CLUTTER_FLOWER, CLUTTER_FUNGUS, CLUTTER_GRASS, CLUTTER_LITTER, CLUTTER_MEADOW, CLUTTER_SHRUB } from "@csarkosh/engine/sim/clutter";
 import { NO_FEATURE_MASK, type FeatureMask } from "@csarkosh/engine/sim/features";
 import { bearingU, bearingV } from "./bearings.js";
-import { COVER, COVER_FADE, COVER_HOLD, coverExtentOf, coverInto } from "./cover.js";
-import { FILL, QUAY_BANK, STEP, fillWindowInto, smootherstepInto, type FillArea } from "./fill.js";
+import { COVER_R, COVER_FADE, COVER_HOLD, coverExtentOf, coverInto } from "./cover.js";
+import { FILL_R, QUAY_BANK, STEP_R, fillWindowInto, smootherstepInto, type FillArea } from "./fill.js";
 import { isPaved as isPavedDistrict, pavedGround } from "./pavedGround.js";
 import { drivePieces } from "./port/estuary/drives.js";
 import { orient } from "./geom.js";
@@ -54,6 +54,8 @@ import { roadCentreX } from "./roadCentre.js";
 import { siteFor } from "./siteFor.js";
 import { streetFieldExtentOf } from "./streetField.js";
 import type { TownPlan, YardKind } from "./types.js";
+import { regs } from "./regs.js";
+import type { R3 } from "./regs.js";
 
 /** The farthest a tree stands from its cell's centre, in x or z summed as a diagonal (the engine's jitter of 0.7 of a 10 m cell), metres. */
 export const TREE_JITTER = 5.6;
@@ -238,13 +240,13 @@ export function townKeepD(u: number, uDz: number, z: number, seed: number): { v:
 export function townKeepDFull(u: number, uDz: number, z: number, seed: number): { v: number; dx: number; dz: number } {
   if (readingSite()) {
     smootherstepInto(READ_KEEP_INLAND, READ_KEEP_INLAND + READ_KEEP_EDGE, u);
-    const wiV = STEP.v;
-    const wiD = STEP.d;
+    const wiV = STEP_R[0];
+    const wiD = STEP_R[1];
     if (wiV === 1) return UNIT_KEEP;
     const az = z - COVE_Z < 0 ? COVE_Z - z : z - COVE_Z;
     smootherstepInto(READ_KEEP_Z, READ_KEEP_Z + READ_KEEP_EDGE, az);
-    const wzV = STEP.v;
-    const wzD = STEP.d;
+    const wzV = STEP_R[0];
+    const wzD = STEP_R[1];
     if (wzV === 1) return UNIT_KEEP;
     const iv = 1 - wiV;
     const zv = 1 - wzV;
@@ -256,14 +258,14 @@ export function townKeepDFull(u: number, uDz: number, z: number, seed: number): 
   const xf = roadCentreX(seed, z) + u - site.anchor.x;
   const zr = z - COVE_Z;
   coverInto(plan, xf, zr);
-  const covV = COVER.v;
-  const covDx = COVER.dx;
-  const covDz = COVER.dz;
+  const covV = COVER_R[0];
+  const covDx = COVER_R[1];
+  const covDz = COVER_R[2];
   const box = fillBoxOf(plan);
   roadWeightInto(plan, xf, zr);
-  const rdV = ROAD.v;
-  const rdDx = ROAD.dx;
-  const rdDz = ROAD.dz;
+  const rdV = ROAD_R[0];
+  const rdDx = ROAD_R[1];
+  const rdDz = ROAD_R[2];
   const outside = xf < box.x0 || xf > box.x1 || zr < box.z0 || zr > box.z1;
   if (covV === 0 && rdV === 0 && outside) return UNIT_KEEP;
   let fV = 0;
@@ -271,9 +273,9 @@ export function townKeepDFull(u: number, uDz: number, z: number, seed: number): 
   let fDz = 0;
   if (!outside) {
     fillWindowInto(plan.fill, xf, zr);
-    fV = FILL.v;
-    fDx = FILL.dx;
-    fDz = FILL.dz;
+    fV = FILL_R[0];
+    fDx = FILL_R[1];
+    fDz = FILL_R[2];
   }
   // The cover united with the fill's window: the town covers a point if either does.
   const townV = 1 - (1 - covV) * (1 - fV);
@@ -315,7 +317,7 @@ function roadBoxesOf(plan: TownPlan): readonly RoadBox[] {
 }
 
 /** Where `roadWeightInto` leaves its answer. Read at once, before any other call. */
-const ROAD = { v: 0, dx: 0, dz: 0 };
+const ROAD_R = regs<R3>(3);
 
 /** How much the roads out of town hold a place, 0 to 1 with its gradient, left in `ROAD`: 1 within `ROAD_KEEP_HALF` of a road's line, falling to 0 over `ROAD_KEEP_RAMP`. */
 function roadWeightInto(plan: TownPlan, x: number, z: number): void {
@@ -342,14 +344,14 @@ function roadWeightInto(plan: TownPlan, x: number, z: number): void {
       let wdz = 0;
       if (d > ROAD_KEEP_HALF) {
         smootherstepInto(ROAD_KEEP_HALF, ROAD_KEEP_HALF + ROAD_KEEP_RAMP, d);
-        w = 1 - STEP.v;
-        wdx = (-STEP.d * ex) / d;
-        wdz = (-STEP.d * ez) / d;
+        w = 1 - STEP_R[0];
+        wdx = (-STEP_R[1] * ex) / d;
+        wdz = (-STEP_R[1] * ez) / d;
       }
       if (w === 1) {
-        ROAD.v = 1;
-        ROAD.dx = 0;
-        ROAD.dz = 0;
+        ROAD_R[0] = 1;
+        ROAD_R[1] = 0;
+        ROAD_R[2] = 0;
         return;
       }
       restDx = (1 - w) * restDx - rest * wdx;
@@ -357,9 +359,9 @@ function roadWeightInto(plan: TownPlan, x: number, z: number): void {
       rest *= 1 - w;
     }
   }
-  ROAD.v = 1 - rest;
-  ROAD.dx = 0 - restDx;
-  ROAD.dz = 0 - restDz;
+  ROAD_R[0] = 1 - rest;
+  ROAD_R[1] = 0 - restDx;
+  ROAD_R[2] = 0 - restDz;
 }
 
 const FILL_BOXES = new WeakMap<TownPlan, { x0: number; z0: number; x1: number; z1: number }>();
@@ -572,10 +574,10 @@ export function beyondTown(seed: number, x: number, z: number): boolean {
 export function townCover(seed: number, x: number, z: number, fill: readonly FillArea[] = planFor(seed).fill): number {
   const site = siteFor(seed);
   coverInto(planFor(seed), x - site.anchor.x, z - COVE_Z);
-  const cover = COVER.v;
+  const cover = COVER_R[0];
   if (fill.length === 0) return cover;
   fillWindowInto(fill, x - site.anchor.x, z - COVE_Z);
-  return 1 - (1 - cover) * (1 - FILL.v);
+  return 1 - (1 - cover) * (1 - FILL_R[0]);
 }
 
 export { isPaved } from "./pavedGround.js";
@@ -819,7 +821,7 @@ function blockWindow(edges: readonly Edge[], x: number, z: number, margin: numbe
     if (d <= -margin) return 0;
     if (d < 0) {
       smootherstepInto(-margin, 0, d);
-      v *= STEP.v;
+      v *= STEP_R[0];
     }
   }
   return v;
@@ -834,7 +836,7 @@ function blockWindowOff(edges: readonly Edge[], x: number, z: number, off: numbe
     if (d <= -off - ramp) return 0;
     if (d < -off) {
       smootherstepInto(-off - ramp, -off, d);
-      v *= STEP.v;
+      v *= STEP_R[0];
     }
   }
   return v;
@@ -974,7 +976,7 @@ function gridFactorInto(plan: TownPlan, sw: Streetway, x: number, z: number): vo
   const m = YARD_MASK[y.kind];
   // The grass comes up from the pavement's edge over the next 0.8 m, not as a wall.
   smootherstepInto(sw.cw + PAVEMENT_CLEAR, sw.cw + PAVEMENT_CLEAR + 0.8, at);
-  const ramp = STEP.v;
+  const ramp = STEP_R[0];
   FACTOR.clutter = m.clutter * VERGE_CLUTTER * ramp;
   FACTOR.meadow = m.meadow * VERGE_MEADOW * ramp;
 }
@@ -1097,13 +1099,13 @@ export function clearIntoFull(plan: TownPlan, xf: number, zr: number): void {
     const shut = TREE_STREET_CLEAR + TREE_JITTER;
     if (d < shut + TREE_RAMP) {
       smootherstepInto(shut, shut + TREE_RAMP, d);
-      tree *= STEP.v;
+      tree *= STEP_R[0];
     }
     if (sw.kind === "other") {
       const cshut = CLUTTER_STREET_CLEAR + CLUTTER_JITTER;
       if (d < cshut + CLUTTER_RAMP) {
         smootherstepInto(cshut, cshut + CLUTTER_RAMP, d);
-        clutter *= STEP.v;
+        clutter *= STEP_R[0];
       }
     } else if (d <= 0) {
       if (sw.kind === "alley") alleyFactorInto(sw, xf, zr);
@@ -1121,12 +1123,12 @@ export function clearIntoFull(plan: TownPlan, xf: number, zr: number): void {
     const shut = TREE_STREET_CLEAR + TREE_JITTER;
     if (d < shut + TREE_RAMP) {
       smootherstepInto(shut, shut + TREE_RAMP, d);
-      tree *= STEP.v;
+      tree *= STEP_R[0];
     }
     const cshut = CLUTTER_STREET_CLEAR + CLUTTER_JITTER;
     if (dc.bare && d < cshut + CLUTTER_RAMP) {
       smootherstepInto(cshut, cshut + CLUTTER_RAMP, d);
-      clutter *= STEP.v;
+      clutter *= STEP_R[0];
     }
   }
   const buildings = index.cellBuildings[cell] as readonly number[];
@@ -1136,20 +1138,20 @@ export function clearIntoFull(plan: TownPlan, xf: number, zr: number): void {
     const shut = TREE_BUILDING_CLEAR + TREE_JITTER;
     if (d < shut + TREE_RAMP) {
       smootherstepInto(shut, shut + TREE_RAMP, d);
-      tree *= STEP.v;
+      tree *= STEP_R[0];
     }
     if (f.yard) {
       // The grass comes to the wall's foot (each larger piece is kept back by where it stands: `townClutterStands`), but for the step.
       if (d < WALL_CLEAR + WALL_RAMP) {
         smootherstepInto(WALL_CLEAR, WALL_CLEAR + WALL_RAMP, d);
-        clutter *= STEP.v;
+        clutter *= STEP_R[0];
       }
       if (f.stoop !== null && inYardRect(f.stoop, xf, zr, 0)) clutter = 0;
     } else {
       const cshut = CLUTTER_BUILDING_CLEAR + CLUTTER_JITTER;
       if (d < cshut + CLUTTER_RAMP) {
         smootherstepInto(cshut, cshut + CLUTTER_RAMP, d);
-        clutter *= STEP.v;
+        clutter *= STEP_R[0];
       }
     }
   }
@@ -1159,12 +1161,12 @@ export function clearIntoFull(plan: TownPlan, xf: number, zr: number): void {
     const shut = TREE_STREET_CLEAR + TREE_JITTER;
     if (d < shut + TREE_RAMP) {
       smootherstepInto(shut, shut + TREE_RAMP, d);
-      tree *= STEP.v;
+      tree *= STEP_R[0];
     }
     if (d < SLAB_CLEAR + SLAB_RAMP) {
       smootherstepInto(SLAB_CLEAR, SLAB_CLEAR + SLAB_RAMP, d);
-      clutter *= STEP.v;
-      meadow *= STEP.v;
+      clutter *= STEP_R[0];
+      meadow *= STEP_R[0];
     }
   }
   if (pavedTree > 0) tree *= 1 - pavedTree;
@@ -1209,7 +1211,7 @@ export function townFeatureMaskFull(seed: number, x: number, z: number): Feature
   const cClutter = CLEAR.clutter;
   const cMeadow = CLEAR.meadow;
   coverInto(plan, xf, zr);
-  const cover = COVER.v;
+  const cover = COVER_R[0];
   const loose = cover === 0 ? 1 : 1 - cover;
   if (cTree === 1 && cClutter === 1 && cMeadow === 0 && loose === 1) return { tree: 1, clutter: 1, meadow: 0, bare: 0 };
   return { tree: cTree, clutter: cClutter, meadow: cMeadow, bare: 0, loose };
@@ -1328,7 +1330,7 @@ export function townStripWeightFull(seed: number, x: number, z: number): number 
     const d = streetDistance(index.streets[streets[k] as number] as Streetway, xf, zr);
     if (d >= STRIP_RAMP) continue;
     smootherstepInto(0, STRIP_RAMP, d);
-    const sw = 1 - STEP.v;
+    const sw = 1 - STEP_R[0];
     if (sw > w) w = sw;
   }
   // The yard's own weight is its lawn's (a block's window with the paved blocks' taken out): never less than it was.

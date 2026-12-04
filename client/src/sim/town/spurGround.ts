@@ -15,6 +15,8 @@ import { bankWidthD } from "./railBank.js";
 import { RAIL_BENCH_HALF } from "./railBank.js";
 import { spurOf } from "./railSpur.js";
 import { planFor } from "./planFor.js";
+import { regs, readView } from "./regs.js";
+import type { R3 } from "./regs.js";
 
 /** The bench's half width, metres. */
 export const SPUR_BENCH_HALF = RAIL_BENCH_HALF;
@@ -103,7 +105,9 @@ function build(seed: number): Field | null {
 }
 
 /** Where `spurGroundInto` leaves the ground with the bed laid over it. Read at once, before any other call. */
-export const SPUR_GROUND = { h: 0, dx: 0, dz: 0 };
+export const SPUR_GROUND_R = regs<R3>(3);
+/** `SPUR_GROUND` by name, read only: for what reads it once (a test). The code that makes and reads it by the thousand reads `SPUR_GROUND_R`. */
+export const SPUR_GROUND = readView(SPUR_GROUND_R, ["h", "dx", "dz"] as const);
 
 /**
  * The staged ground (`sh` with slopes `sdx`, `sdz`) at a world point with the spur's bed laid over it, left in `SPUR_GROUND` and answered true; answers false, and writes nothing, where the bed is not there.
@@ -168,8 +172,8 @@ export function spurGroundInto(seed: number, x: number, z: number, sh: number, s
   const tDx = interior ? slope * s.ex : 0;
   const tDz = interior ? slope * s.ez : 0;
   const gap = T - sh;
-  SPUR_GROUND.h = sh + kV * gap;
-  SPUR_GROUND.dx = sdx + kDx * gap + kV * (tDx - sdx);
-  SPUR_GROUND.dz = sdz + kDz * gap + kV * (tDz - sdz);
+  SPUR_GROUND_R[0] = sh + kV * gap;
+  SPUR_GROUND_R[1] = sdx + kDx * gap + kV * (tDx - sdx);
+  SPUR_GROUND_R[2] = sdz + kDz * gap + kV * (tDz - sdz);
   return true;
 }
