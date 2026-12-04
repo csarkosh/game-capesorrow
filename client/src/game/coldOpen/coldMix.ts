@@ -299,9 +299,11 @@ export type HerReserve = {
   readonly hitAfterRattle?: number;
 };
 
+/** Each rattle's snap as a share of a snap's own level: a third, about 9.5 dB under it, so three at once are one snap. */
+export const RATTLE_GAIN = 1 / 3;
 /**
- * The creature's rattle at its loudest, in snaps at their own level: at most 1 struck in any 33 ms, each dry snap down to 12 % of its
- * peak 33 ms after its strike and to nothing by 67 ms, so 1 + 0.12 + 0.001, rounded up.
+ * The creature's rattle at its loudest, in snaps at their own level: at most 3 struck in any 33 ms, each at `RATTLE_GAIN`, each dry snap
+ * down to 12 % of its peak 33 ms after its strike and to nothing by 67 ms, so 3 x 1/3 x (1 + 0.12 + 0.001), rounded up.
  */
 export const RATTLE_SUM = 1.13;
 

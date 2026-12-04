@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
-  ACROSS_RATE, HEAD_TRAVEL, JOINTS, LIMB_TRAVEL, RATTLES_A_SPAN, RATTLE_SPAN, SHAKE_HZ, SMEAR_LAGS, TICK, createTwitch, type Joint,
+  ACROSS_RATE, ARM_TRAVEL, CHEST_TRAVEL, HEAD_TRAVEL, JOINTS, LIMB_TRAVEL, RATTLES_A_SPAN, RATTLE_GAP, RATTLE_SPAN, SHAKE_HZ, SMEAR_LAGS, TICK, createTwitch, type Joint,
 } from "../../src/game/coldOpen/twitch.js";
 import { creatureSkeleton, poseSkeleton } from "../../src/game/coldOpen/creatureSkeleton.js";
 import { FADE_OUT, VISITS } from "../../src/game/coldOpen/visits.js";
@@ -156,9 +156,11 @@ describe("the shake", () => {
     expect(spread / n).toBeGreaterThan(0.2);
   });
 
-  it("shakes harder the nearer it comes, by how far its tip travels: the head's 5 to 30 cm, the hands' and feet's 10 to 45 cm", () => {
+  it("shakes harder the nearer it comes, by how far its tip travels: the head's 5 to 30 cm, the feet's 10 to 45 cm, an arm's hand 5 to 13 cm and the chest's 2 to 4 cm", () => {
     expect([...HEAD_TRAVEL]).toEqual([0.05, 0.3]);
     expect([...LIMB_TRAVEL]).toEqual([0.1, 0.45]);
+    expect([...ARM_TRAVEL]).toEqual([0.05, 0.13]);
+    expect([...CHEST_TRAVEL]).toEqual([0.02, 0.04]);
     const sk = creatureSkeleton();
     const segs = sk.segments;
     // Far ahead, so the head's turn to the eye is the same at rest and moved.
@@ -208,12 +210,14 @@ describe("the shake", () => {
       }
       return most;
     };
-    const kind = (j: Joint): "head" | "limb" => (j === "head" || j === "neck" ? "head" : "limb");
-    const mean: Record<"head" | "limb", number[]> = { head: [], limb: [] };
+    type Kind = "head" | "limb" | "arm" | "chest";
+    const kind = (j: Joint): Kind => (j === "head" || j === "neck" ? "head" : j === "chest" ? "chest" : j.startsWith("arm") || j.startsWith("hand") ? "arm" : "limb");
+    const mean: Record<Kind, (number | null)[]> = { head: [], limb: [], arm: [], chest: [] };
+    const lerpIn = (r: readonly [number, number], t: number): number => r[0] + (r[1] - r[0]) * t;
     for (let visit = 1; visit <= 7; visit++) {
       const share = (visit - 1) / 6;
-      const most = { head: HEAD_TRAVEL[0] + (HEAD_TRAVEL[1] - HEAD_TRAVEL[0]) * share, limb: LIMB_TRAVEL[0] + (LIMB_TRAVEL[1] - LIMB_TRAVEL[0]) * share };
-      const peaks: Record<"head" | "limb", number[]> = { head: [], limb: [] };
+      const most: Record<Kind, number> = { head: lerpIn(HEAD_TRAVEL, share), limb: lerpIn(LIMB_TRAVEL, share), arm: lerpIn(ARM_TRAVEL, share), chest: lerpIn(CHEST_TRAVEL, share) };
+      const peaks: Record<Kind, number[]> = { head: [], limb: [], arm: [], chest: [] };
       for (const seed of [1, 2, 3]) {
         const t = createTwitch(seed);
         const peak = Object.fromEntries(JOINTS.map((j) => [j, 0])) as Record<Joint, number>;
@@ -223,9 +227,9 @@ describe("the shake", () => {
             const a = s.angles[j];
             if (a.yaw === 0 && a.pitch === 0 && a.roll === 0) {
               if (peak[j] > 0) {
-                // A burst ended: never past its visit's travel, and never far short of it.
+                // A burst ended: never past its visit's travel, and (the head's and the legs', which no copies' spacing holds back) never far short of it.
                 expect(peak[j], `${j}, visit ${visit}, seed ${seed}`).toBeLessThanOrEqual(most[kind(j)] * 1.03);
-                expect(peak[j], `${j}, visit ${visit}, seed ${seed}`).toBeGreaterThanOrEqual(0.4 * most[kind(j)]);
+                if (kind(j) === "head" || kind(j) === "limb") expect(peak[j], `${j}, visit ${visit}, seed ${seed}`).toBeGreaterThanOrEqual(0.4 * most[kind(j)]);
                 peaks[kind(j)].push(peak[j]);
                 peak[j] = 0;
               }
@@ -235,16 +239,90 @@ describe("the shake", () => {
           }
         }
       }
-      expect(peaks.limb.length, `visit ${visit}`).toBeGreaterThan(0);
+      expect(peaks.head.length + peaks.limb.length + peaks.arm.length + peaks.chest.length, `visit ${visit}`).toBeGreaterThan(0);
       // On the mean, near its visit's travel.
       for (const k of ["head", "limb"] as const) {
         if (peaks[k].length > 0) expect(peaks[k].reduce((a, b) => a + b, 0) / peaks[k].length, `${k}, visit ${visit}`).toBeGreaterThanOrEqual(0.65 * most[k]);
       }
-      if (peaks.head.length > 0) mean.head.push(peaks.head.reduce((a, b) => a + b, 0) / peaks.head.length);
-      mean.limb.push(peaks.limb.reduce((a, b) => a + b, 0) / peaks.limb.length);
+      for (const k of ["head", "limb", "arm", "chest"] as const) mean[k].push(peaks[k].length > 0 ? peaks[k].reduce((a, b) => a + b, 0) / peaks[k].length : null);
     }
-    for (let n = 1; n < mean.head.length; n++) expect(mean.head[n]!, `head, ${n}`).toBeGreaterThan(mean.head[n - 1]!);
-    for (let n = 1; n < 7; n++) expect(mean.limb[n]!, `limbs, visit ${n + 1} over ${n}`).toBeGreaterThan(mean.limb[n - 1]!);
+    // Rising from visit to visit, where both shook it.
+    for (const k of ["head", "limb"] as const) {
+      let compared = 0;
+      for (let n = 1; n < 7; n++) {
+        const a = mean[k][n - 1], b = mean[k][n];
+        if (a === null || a === undefined || b === null || b === undefined) continue;
+        expect(b, `${k}, visit ${n + 1} over ${n}`).toBeGreaterThan(a);
+        compared++;
+      }
+      expect(compared, k).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  it("shakes one joint of an arm at a time, and keeps a hand's copies overlapping at every visit, the chest shaking as well: its hand at most 17 cm out at the hold", () => {
+    const sk = creatureSkeleton();
+    const segs = sk.segments;
+    const at = { x: 0, y: 0, z: 0, yaw: 0 };
+    const eye = { x: -0.15, y: 9.3, z: 1e5 };
+    const hands = ["hand.left", "hand.right"].map((name) => segs.findIndex((g) => g.name === name));
+    const corners = hands.map((i) => Array.from(segs[i]!.geometry.positions));
+    // The hand's width: its narrowest extent.
+    const g = corners[0]!;
+    const ext = [0, 1, 2].map((a) => {
+      let lo = Infinity, hi = -Infinity;
+      for (let k = a; k < g.length; k += 3) {
+        lo = Math.min(lo, g[k]!);
+        hi = Math.max(hi, g[k]!);
+      }
+      return hi - lo;
+    });
+    const width = Math.min(...ext);
+    expect(width).toBeCloseTo(0.2, 2);
+    const place = (m: ArrayLike<number>, c: number[], k: number): [number, number, number] => [
+      c[k]! * m[0]! + c[k + 1]! * m[4]! + c[k + 2]! * m[8]! + m[12]!,
+      c[k]! * m[1]! + c[k + 1]! * m[5]! + c[k + 2]! * m[9]! + m[13]!,
+      c[k]! * m[2]! + c[k + 1]! * m[6]! + c[k + 2]! * m[10]! + m[14]!,
+    ];
+    const rest = poseSkeleton(sk, null, at, eye).map((m) => m.slice());
+    const arms = (["left", "right"] as const).map((side) => [`arm.upper.${side}`, `arm.lower.${side}`, `hand.${side}`] as Joint[]);
+    const pose: Float32Array[][] = [[], [], [], []];
+    let together = 0;
+    let widest = 0;
+    let farthest = 0;
+    for (let visit = 1; visit <= 7; visit++) {
+      for (const seed of [1, 2, 3, 4]) {
+        const t = createTwitch(seed + 10 * visit);
+        for (let k = 0; k < 4 / TICK; k++) {
+          const s = t.step(TICK, visit, false);
+          // One joint of each arm at a time.
+          for (const arm of arms) expect(arm.filter((j) => size([s.angles[j].yaw, s.angles[j].pitch, s.angles[j].roll]) > 0).length, `visit ${visit}`).toBeLessThanOrEqual(1);
+          const armShakes = arms.flat().some((j) => s.shaking[j]);
+          if (!armShakes && !s.shaking.chest) continue;
+          if (s.shaking.chest && armShakes) together++;
+          poseSkeleton(sk, s.angles, at, eye, pose[0], s.head);
+          s.past.forEach((p, i) => poseSkeleton(sk, p.angles, at, eye, pose[i + 1], p.head));
+          hands.forEach((h, n) => {
+            const c = corners[n]!;
+            for (let v = 0; v < c.length; v += 3) {
+              const a = [0, 1, 2, 3].map((i) => place(pose[i]![h]!, c, v));
+              // Each copy within the hand's width of the next: they overlap into one blur.
+              for (let i = 0; i < 3; i++) {
+                const gap = Math.hypot(a[i]![0] - a[i + 1]![0], a[i]![1] - a[i + 1]![1], a[i]![2] - a[i + 1]![2]);
+                widest = Math.max(widest, gap);
+                expect(gap, `visit ${visit}, seed ${seed}, step ${k}`).toBeLessThan(width);
+              }
+              const r = place(rest[h]!, c, v);
+              farthest = Math.max(farthest, Math.hypot(a[0]![0] - r[0], a[0]![1] - r[1], a[0]![2] - r[2]));
+            }
+          });
+        }
+      }
+    }
+    // The chest and an arm shook together, often.
+    expect(together).toBeGreaterThan(500);
+    expect(widest).toBeGreaterThan(0.05);
+    // The hand's travel: the chest's and its arm's together, at most 17 cm.
+    expect(farthest).toBeLessThanOrEqual(0.17 * 1.03);
   });
 
   it("lays no swing near a multiple of 30 a second, so no frame rate shows it as a slow lean", () => {
@@ -256,9 +334,12 @@ describe("the shake", () => {
     }
   });
 
-  it("times each rattle by its step of the clock and hears at most 1 in any 33 ms, alike at 30 and at 144 frames a second", () => {
+  it("times each rattle by its step of the clock and hears at most 3 in any 33 ms, never two within 8 ms, alike at 30 and at 144 frames a second", () => {
     expect(RATTLE_SPAN * TICK).toBeCloseTo(1 / 30, 9);
-    expect(RATTLES_A_SPAN).toBe(1);
+    expect(RATTLES_A_SPAN).toBe(3);
+    // Never two within 8 ms: two steps of the clock apart at least.
+    expect(RATTLE_GAP).toBe(2);
+    expect(RATTLE_GAP * TICK).toBeGreaterThanOrEqual(0.008);
     for (const visit of [1, 4, 7]) {
       /** Every rattle at its played time from the beat, its joint and whether it is heard. */
       const play = (dt: number): string[] => {
@@ -287,6 +368,7 @@ describe("the shake", () => {
       expect(upTo(a), `visit ${visit}`).toEqual(upTo(b));
       const heard = a.filter((x) => x.endsWith("true")).map((x) => Number(x.split(" ")[0]));
       for (let i = 0; i + RATTLES_A_SPAN < heard.length; i++) expect(heard[i + RATTLES_A_SPAN]! - heard[i]!, `visit ${visit}`).toBeGreaterThanOrEqual(RATTLE_SPAN * TICK - 1e-6);
+      for (let i = 0; i + 1 < heard.length; i++) expect(heard[i + 1]! - heard[i]!, `visit ${visit}`).toBeGreaterThanOrEqual(RATTLE_GAP * TICK - 1e-6);
       if (visit === 7) expect(a.some((x) => x.endsWith("false"))).toBe(true);
     }
   });

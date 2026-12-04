@@ -7,7 +7,7 @@
  * line still under way cut by the hit.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { COLD_MIX, RATTLE_SUM, snapDb, visitHitDb } from "../../src/game/coldOpen/coldMix.js";
+import { COLD_MIX, RATTLE_GAIN, RATTLE_SUM, snapDb, visitHitDb } from "../../src/game/coldOpen/coldMix.js";
 import { VISIT_HIT, VISIT_HITS, VISIT_SWELLS, VISITS_HIT, renderWork, visitHitLead } from "../../src/game/coldOpen/coldRenders.js";
 import { RATTLES_A_SPAN, RATTLE_SPAN, TICK } from "../../src/game/coldOpen/twitch.js";
 import { coldSound, type ColdJob } from "../../src/game/coldOpen/coldSound.js";
@@ -387,7 +387,9 @@ describe("the visits' hits and the snaps, played", () => {
     for (let v = 0; v < SNAP_WET; v++) expect(out[v]).toEqual(renderSnap(v, 8_000));
   });
 
-  it("reserves, for the rattle at its loudest, what its dry snaps can sum to with at most 1 struck in any 33 ms", () => {
+  it("reserves, for the rattle at its loudest, what its dry snaps can sum to with at most 3 struck in any 33 ms, each about 9.5 dB under a snap", () => {
+    expect(20 * Math.log10(RATTLE_GAIN)).toBeCloseTo(-9.54, 2);
+    expect(RATTLES_A_SPAN * RATTLE_GAIN).toBeLessThanOrEqual(1 + 1e-12);
     // Each snap's loudest in each 33 ms after its strike, of its own peak, the worst of the three.
     const rate = 48_000;
     const span = (RATTLE_SPAN * TICK * rate);
@@ -402,8 +404,8 @@ describe("the visits' hits and the snaps, played", () => {
         worst[k] = Math.max(worst[k] ?? 0, m / peak);
       }
     }
-    // At any moment, at most 1 struck within the last 33 ms, 1 more within the 33 ms before, and so on.
-    const sum = RATTLES_A_SPAN * worst.reduce((a, b) => a + b, 0);
+    // At any moment, at most 3 struck within the last 33 ms, 3 more within the 33 ms before, and so on, each at the rattle's gain.
+    const sum = RATTLES_A_SPAN * RATTLE_GAIN * worst.reduce((a, b) => a + b, 0);
     expect(RATTLE_SUM).toBeGreaterThanOrEqual(sum);
     expect(RATTLE_SUM).toBeLessThan(sum + 0.1);
   });

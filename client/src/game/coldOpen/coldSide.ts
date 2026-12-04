@@ -24,7 +24,7 @@
  *   hit has come (from that beat, when the view reaches its head, until the figure has left the stage; none before it, so nothing
  *   shakes or is heard ahead of the hit), calm or not as the visits are (read once), its joints' angles written on the stage for the
  *   renderer's part to pose it by (`stage.joints`), with the head's shift, the parts shaking and the poses kept for the smear
- *   (`stage.shake`); each rattle of a burst the shake hears (at most 1 in any 33 ms of its clock) is played as a dry snap (`coldSnap`)
+ *   (`stage.shake`); each rattle of a burst the shake hears (at most 3 in any 33 ms of its clock, never two within 8 ms, each at `RATTLE_GAIN` of a snap's level) is played as a dry snap (`coldSnap`)
  *   at the stage's fade, at its own step of the shake's clock a short way ahead (`RATTLE_LEAD` less how long before the frame's end that
  *   step came), so it sounds alike at any frame rate, placed by its bearing from the eye as the player faces (its joint stood where the
  *   figure stands, `jointAt`). At the catch the shake settles: every part at rest and nothing kept for the smear, as the catch holds the
@@ -71,7 +71,7 @@ import { flashChoice } from "../flashing.js";
 import { createCatch } from "./coldCatch.js";
 import { coldDebug, installColdDebug, nextLine, sceneLine, type ColdSeenLook, type ColdSoundEntry } from "./coldDebug.js";
 import type { ColdBeat, ColdBeatListener, SceneBeat } from "./coldCues.js";
-import { COLD_MIX, RATTLE_SUM, SWELL_PEAK, bearingPan, dbGain, herLevel, snapDb, swellLevel, type HerReserve } from "./coldMix.js";
+import { COLD_MIX, RATTLE_GAIN, RATTLE_SUM, SWELL_PEAK, bearingPan, dbGain, herLevel, snapDb, swellLevel, type HerReserve } from "./coldMix.js";
 import { MoveButton } from "@csarkosh/engine/sim/core";
 import { WALK_SPEED } from "@csarkosh/engine/sim/constants";
 import { DOOR_OPEN, barExitAt, doorClear, doorLeaves, doorOpenAt } from "./barExit.js";
@@ -127,6 +127,8 @@ const RESUME_EASE = 1;
 export const BREATH_CATCH = 0.12;
 /** How far ahead of now a rattle is played at its own step of the shake's clock, s: longer than a frame at 30 a second. */
 export const RATTLE_LEAD = 0.05;
+/** No two rattles sound within this of each other, s. */
+export const RATTLE_MIN_GAP = 0.008;
 /** No rattle sounds sooner than this after the visit's hit, s: past the hit's peak, so the two never sum at it (`herLevel`). */
 export const RATTLE_AFTER_HIT = 0.02;
 
@@ -291,6 +293,8 @@ export function createColdOpenSide(
   let twitchCalm: boolean | null = null;
   /** The figure the shake was last stepped for: another (a visit cut and the next stood in one frame) starts it over. */
   let twitchFigure: Placed | null = null;
+  /** When the last rattle was set to sound, in played time. */
+  let rattleLast = -Infinity;
   /** The played time of the latest visit's hit, at its frame's end (null before any). */
   let hitAt: number | null = null;
   /** The visit the smoke is drawn at: the latest come. */
@@ -493,13 +497,17 @@ export function createColdOpenSide(
     stage.shake = tw;
     const c = stage.creature;
     if (c === null || sound === null || !(stage.fade > 0)) return;
-    const level = Math.min(1, stage.fade);
+    const level = Math.min(1, stage.fade) * RATTLE_GAIN;
     for (let i = 0; i < tw.rattled.length; i++) {
       if (tw.rattleHeard[i] !== true) continue;
       const at = jointAt(tw.rattled[i]!, c);
       // At its own step, never sooner than `RATTLE_AFTER_HIT` after the hit, which sounded at the end of its frame.
       const floor = hitAt === null ? 0 : RATTLE_AFTER_HIT - (playedT - hitAt);
-      sound.coldSnap(level, bearingPan(at.x - eye.x, at.z - eye.z, yaw), Math.max(0, floor, RATTLE_LEAD - (tw.rattleAge[i] ?? 0)));
+      const after = Math.max(0, floor, RATTLE_LEAD - (tw.rattleAge[i] ?? 0));
+      // Never two within `RATTLE_MIN_GAP`: on a long frame, those its clamp would bunch are dropped.
+      if (playedT + after < rattleLast + RATTLE_MIN_GAP - 1e-9) continue;
+      rattleLast = playedT + after;
+      sound.coldSnap(level, bearingPan(at.x - eye.x, at.z - eye.z, yaw), after);
     }
   };
   /** What sounds with visit `n`'s reaction besides the hit at its peak: the hit's share from her `lead` on, and under the build its frames and the swell at their loudest over her line. */

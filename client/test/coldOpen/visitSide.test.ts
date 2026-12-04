@@ -7,12 +7,12 @@ import { LINE_AT, OUT, STEPS, barExitAt, barExitScript, type BarExitKey } from "
 import { coldSoundCues, type ColdBeat, type SceneBeat } from "../../src/game/coldOpen/coldCues.js";
 import { CATCH_SWELL_MS } from "../../src/game/coldOpen/coldCatch.js";
 import {
-  BREATH_FRIGHTENED_PEAK, BREATH_HELD_DB, BREATH_SETTLED_PEAK, COLD_MIX, RATTLE_SUM, SUM_CEILING_DB, SUM_MARGIN_DB, SWELL_PEAK, dbGain, snapDb, swellLevel, visitHitDb, visitMotifLevel,
+  BREATH_FRIGHTENED_PEAK, BREATH_HELD_DB, BREATH_SETTLED_PEAK, COLD_MIX, RATTLE_GAIN, RATTLE_SUM, SUM_CEILING_DB, SUM_MARGIN_DB, SWELL_PEAK, dbGain, snapDb, swellLevel, visitHitDb, visitMotifLevel,
 } from "../../src/game/coldOpen/coldMix.js";
 import { VISIT_HIT, VISIT_HITS } from "../../src/game/coldOpen/coldRenders.js";
 import { whole } from "../../src/game/coldOpen/sound/dsp.js";
 import type { Stereo } from "../../src/game/coldOpen/sound/dsp.js";
-import { DOOR_LEAF_HEIGHT, MURMUR_LEVEL, MURMUR_VOICES, RATTLE_AFTER_HIT, RATTLE_LEAD, createColdOpenSide, type SceneDirector } from "../../src/game/coldOpen/coldSide.js";
+import { DOOR_LEAF_HEIGHT, FRAME_MAX, MURMUR_LEVEL, MURMUR_VOICES, RATTLE_AFTER_HIT, RATTLE_LEAD, createColdOpenSide, type SceneDirector } from "../../src/game/coldOpen/coldSide.js";
 import { RATTLES_A_SPAN, RATTLE_SPAN, TICK } from "../../src/game/coldOpen/twitch.js";
 import { herParts, openingEnds } from "../../src/game/coldOpen/herVoice.js";
 import type { ColdDoor, ColdOpening } from "../../src/game/coldOpen/coldWorld.js";
@@ -701,7 +701,8 @@ describe("the creature's twitching, through the side", () => {
     expect(r.snaps.length).toBeGreaterThan(10);
     for (const s of r.snaps) {
       expect(s.level).toBeGreaterThan(0);
-      expect(s.level).toBeLessThanOrEqual(1);
+      // Each about 9.5 dB under a snap's own level, so three at once are one snap's.
+      expect(s.level).toBeLessThanOrEqual(RATTLE_GAIN + 1e-12);
       expect(s.pan).toBeGreaterThan(0.7);
       // A short way ahead of now, at its own step of the clock.
       expect(s.after).toBeGreaterThanOrEqual(0);
@@ -710,6 +711,8 @@ describe("the creature's twitching, through the side", () => {
     // At most 3 in any 33 ms, as they will sound (each frame's end, its count of frames, and how long after it).
     const when = r.snaps.map((s) => s.frame * DT + s.after).sort((a, b) => a - b);
     for (let i = 0; i + RATTLES_A_SPAN < when.length; i++) expect(when[i + RATTLES_A_SPAN]! - when[i]!).toBeGreaterThanOrEqual(RATTLE_SPAN * TICK - 1e-6);
+    // Never two within 8 ms.
+    for (let i = 0; i + 1 < when.length; i++) expect(when[i + 1]! - when[i]!).toBeGreaterThanOrEqual(0.008 - 1e-9);
     // Paused: the joints stand still and nothing is heard.
     r.live.engaged = false;
     const held = JSON.stringify(r.stageOf().joints);
@@ -752,6 +755,28 @@ describe("the creature's twitching, through the side", () => {
     const b = await heardAt(144);
     expect(a.length).toBeGreaterThan(40);
     expect(a).toEqual(b);
+  }, 60_000);
+
+  it("lands no two rattles within 8 ms of each other, a 250 ms frame dropping those it would bunch", async () => {
+    const r = sideOn(standing({ x: 20, z: 10 }, 7, false, { now: false }, 0), {});
+    await settle();
+    let played = 0;
+    const when: number[] = [];
+    let inStall = 0;
+    for (let i = 0; i < 4 * FPS; i++) {
+      const before = r.snaps.length;
+      // A stall a second into the hold: the side counts at most `FRAME_MAX` of it.
+      const dt = i === FPS ? 0.25 : DT;
+      r.frame(0, null, dt);
+      played += Math.min(dt, FRAME_MAX);
+      for (const s of r.snaps.slice(before)) when.push(played + s.after);
+      if (i === FPS) inStall = r.snaps.length - before;
+    }
+    expect(inStall).toBeGreaterThan(0);
+    // At most 3 in its counted 100 ms by the cap, and those it would bunch at once dropped: never two within 8 ms.
+    const sorted = [...when].sort((a, b) => a - b);
+    for (let i = 0; i + 1 < sorted.length; i++) expect(sorted[i + 1]! - sorted[i]!, `rattle ${i}`).toBeGreaterThanOrEqual(0.008 - 1e-9);
+    expect(sorted.length).toBeGreaterThan(40);
   }, 60_000);
 
   it("sounds no rattle in the hit's first 20 ms, even where the hit's frame is long", async () => {

@@ -8,21 +8,25 @@
  * - **A burst**: a joint vibrates violently, so fast that the part smears, then stops dead. Each burst draws its own rate, 12 to 20 swings
  *   a second (`SHAKE_HZ`), its length, and its way, about the axes its own part would turn most (`AXES`), kept only where that way moves
  *   its part well. Its size is set by how far its part's farthest-moving corner travels (`shakeLevers`: the part's corners from its
- *   pivot), not by its angle: the head's and the neck's 5 to 30 cm (`HEAD_TRAVEL`), every other part's (the hands and the feet at the end
- *   of them) 10 to 45 cm (`LIMB_TRAVEL`), from the first visit to the hold, so that the smear's copies a few hundredths of a second apart
- *   overlap into a blur. It is not a clean sine: every swing draws its own size and a little of its own rate, and a slower swing across
+ *   pivot), not by its angle: the head's and the neck's 5 to 30 cm (`HEAD_TRAVEL`), a leg's (to its foot) 10 to 45 cm (`LIMB_TRAVEL`), an
+ *   arm joint's (to its hand) 5 to 13 cm (`ARM_TRAVEL`) and the chest's 2 to 4 cm (`CHEST_TRAVEL`), from the first visit to the hold. An
+ *   arm's and the chest's are held besides so that the smear's copies, 17 ms apart, stand no farther apart than `COPY_GAP` at the hand at
+ *   the burst's fastest swing: a hand's copies, its arm's and the chest's shake together, always overlap into one blur (a hand is 20 cm
+ *   across), and the hand goes at most 17 cm out. It is not a clean sine: every swing draws its own size and a little of its own rate, and a slower swing across
  *   the first is laid over it (`ACROSS_RATE`: 7 to 12 a second, far from any multiple of 30, so no frame rate shows it as a slow lean). It
  *   rises and dies within a few hundredths of a second (`ATTACK`, `RELEASE`); between bursts the joint is dead still, at rest. A fifth of
  *   the head's travel is a shift of its place (`HEAD_SHIFT_SHARE`).
  * - **The rattle**: a joint that begins a burst, and each swing of it after (where a whole swing is still to come), is `rattled` in that
  *   step, with how long before the step's end its step of the clock came (`rattleAge`) and whether it is heard (`rattleHeard`): at most
- *   `RATTLES_A_SPAN` in any `RATTLE_SPAN` of the clock's steps (33 ms). What the scene plays as a dry snap, panned by the part, at its
+ *   `RATTLES_A_SPAN` in any `RATTLE_SPAN` of the clock's steps (33 ms), and never two within `RATTLE_GAP` steps (8 ms). What the scene plays as a dry snap, panned by the part, at its
  *   own time.
  * - **The smear**: the poses of the last 50 ms are kept, by the clock's steps (`SMEAR_LAGS`), with which joints have moved in them
  *   (`shaking`): the renderer draws a shaking part again, faded, at each of them.
  * - **The visits**: short and rare at the first (one or two bursts of 0.3 to 0.6 s, the head's first, one part at a time), longer, more
  *   often and more together each visit after, and by the sixth and the hold several parts at once most of the time (`BY_VISIT`). The
  *   first burst begins within `FIRST` of the beat at every visit.
+ * - **One joint of an arm at a time**: an arm's joint begins a burst only while the rest of that arm is still, so sizes never add up
+ *   along it.
  * - **A foot on the ground**: a leg's joint begins a burst only while the other leg is still, and a leg only lifts: its roll outward
  *   (`OUTWARD`) and never inward, its pitch never, and a thigh's twist about up besides, which moves nothing up or down.
  * - **Calm** (the calm choice, or the device's reduced motion): nothing at all. Every joint at rest, nothing kept moving, nothing rattled:
@@ -63,6 +67,17 @@ export const SHAKE_HZ: readonly [number, number] = [12, 20];
 /** How far a burst moves its part's farthest-moving corner at the first visit and at the last, metres: the head's and the neck's, and every other part's. */
 export const HEAD_TRAVEL: readonly [number, number] = [0.05, 0.3];
 export const LIMB_TRAVEL: readonly [number, number] = [0.1, 0.45];
+/** The same for an arm's joints (to its hand) and for the chest (to its farthest corner): together, a hand at most 17 cm out. */
+export const ARM_TRAVEL: readonly [number, number] = [0.05, 0.13];
+export const CHEST_TRAVEL: readonly [number, number] = [0.02, 0.04];
+/**
+ * The most an arm's joint, and the chest, may move their farthest corner between two of the smear's copies (17 ms apart), metres: their
+ * sum stays under a hand's 20 cm width, so its copies overlap.
+ */
+const COPY_GAP: Partial<Record<Joint, number>> = {
+  chest: 0.06,
+  "arm.upper.left": 0.13, "arm.upper.right": 0.13, "arm.lower.left": 0.13, "arm.lower.right": 0.13, "hand.left": 0.13, "hand.right": 0.13,
+};
 /** The share of the head's travel that is a shift of its place (the rest its turn). */
 const HEAD_SHIFT_SHARE = 0.2;
 /** The most a burst turns a joint, radians, whatever its lever. */
@@ -70,11 +85,13 @@ const MAX_TURN = 40 * DEG;
 /** A burst's way is kept only where it moves its part's corners at least this share of the farthest corner's distance from its pivot. */
 const LEVER_LEAST = 0.5;
 /**
- * At most this many rattles heard in any this many of the clock's steps (33 ms): up to 30 a second, as many as leave her scream at the
- * last its room under the ceiling with the rattle reserved at its loudest (`RATTLE_SUM`).
+ * At most this many rattles heard in any this many of the clock's steps (33 ms), each played at a third of a snap's level
+ * (`RATTLE_GAIN`), so the heard rattle follows the bursts within the room reserved for it (`RATTLE_SUM`); and never two within this many
+ * steps (8 ms).
  */
-export const RATTLES_A_SPAN = 1;
+export const RATTLES_A_SPAN = 3;
 export const RATTLE_SPAN = 8;
+export const RATTLE_GAP = 2;
 /** The poses kept for the smear, in the clock's steps ago: 17, 33 and 50 ms. */
 export const SMEAR_LAGS: readonly number[] = Object.freeze([4, 8, 12]);
 const LAG_MOST = 12;
@@ -151,6 +168,16 @@ const AXES: Readonly<Record<Joint, readonly [number, number, number]>> = {
  * a heel or an edge into the ground first.
  */
 const OUTWARD: Partial<Record<Joint, number>> = { "thigh.left": -1, "shin.left": -1, "thigh.right": 1, "shin.right": 1 };
+
+/** The other joints of the same arm, for each joint of an arm. */
+const SAME_ARM: Partial<Record<Joint, readonly Joint[]>> = {
+  "arm.upper.left": ["arm.lower.left", "hand.left"],
+  "arm.lower.left": ["arm.upper.left", "hand.left"],
+  "hand.left": ["arm.upper.left", "arm.lower.left"],
+  "arm.upper.right": ["arm.lower.right", "hand.right"],
+  "arm.lower.right": ["arm.upper.right", "hand.right"],
+  "hand.right": ["arm.upper.right", "arm.lower.right"],
+};
 
 /** The joints of the other leg, for each joint of a leg. */
 const OTHER_LEG: Partial<Record<Joint, readonly Joint[]>> = {
@@ -240,6 +267,7 @@ export function createTwitch(seed: number): Twitch {
   const rattleTick: number[] = [];
   const heardTicks = new Float64Array(RATTLES_A_SPAN).fill(-Infinity);
   let heardNext = 0;
+  let lastHeard = -Infinity;
   /** The clock's steps since the visit's beat. */
   let ticks = 0;
   const out: TwitchStep = { angles, head, shaking, past, rattled, rattleAge, rattleHeard };
@@ -350,7 +378,11 @@ export function createTwitch(seed: number): Twitch {
     c.swing = 1;
     if (c.out === 0) aim(k);
     // Its size by how far its part travels: the turn that moves its farthest-moving corner that far, a fifth of the head's a shift.
-    const travel = lerp(c.head || JOINTS[k] === "neck" ? HEAD_TRAVEL : LIMB_TRAVEL, near) * draw(c.rand, SIZE_DRAW);
+    const j = JOINTS[k] as Joint;
+    let travel = lerp(c.head || j === "neck" ? HEAD_TRAVEL : j === "chest" ? CHEST_TRAVEL : SAME_ARM[j] !== undefined ? ARM_TRAVEL : LIMB_TRAVEL, near) * draw(c.rand, SIZE_DRAW);
+    // Its copies no farther apart than its gap at its fastest swing: a swing moves a corner at most 2 sin(pi f t) of its travel in t.
+    const gap = COPY_GAP[j];
+    if (gap !== undefined) travel = Math.min(travel, gap / (2 * Math.sin(Math.PI * Math.min(SHAKE_HZ[1], c.hz * (1 + SWING_JITTER)) * (SMEAR_LAGS[0] as number) * TICK)));
     const turned = c.head ? travel * (1 - HEAD_SHIFT_SHARE) : travel;
     c.size = Math.min(MAX_TURN, turned / Math.max(lever(k), 1e-6));
     c.shift = c.head ? travel * HEAD_SHIFT_SHARE : 0;
@@ -360,15 +392,21 @@ export function createTwitch(seed: number): Twitch {
   const rattle = (k: number): void => {
     rattled.push(JOINTS[k] as Joint);
     rattleTick.push(ticks);
-    const heard = ticks - (heardTicks[heardNext] as number) >= RATTLE_SPAN;
+    const heard = ticks - (heardTicks[heardNext] as number) >= RATTLE_SPAN && ticks - lastHeard >= RATTLE_GAP;
     rattleHeard.push(heard);
     if (heard) {
+      lastHeard = ticks;
       heardTicks[heardNext] = ticks;
       heardNext = (heardNext + 1) % RATTLES_A_SPAN;
     }
   };
-  /** Whether joint `k` may begin a burst now: a leg's joint only while the other leg is still, so one foot is always on the ground. */
+  /**
+   * Whether joint `k` may begin a burst now: an arm's joint only while the rest of its arm is still, and a leg's joint only while the other
+   * leg is still, so one foot is always on the ground.
+   */
   const mayBegin = (k: number): boolean => {
+    const arm = SAME_ARM[JOINTS[k] as Joint];
+    if (arm !== undefined) for (const j of arm) if ((clocks[JOINTS.indexOf(j)] as Clock).on) return false;
     const other = OTHER_LEG[JOINTS[k] as Joint];
     if (other === undefined) return true;
     for (const j of other) if ((clocks[JOINTS.indexOf(j)] as Clock).on) return false;
@@ -401,6 +439,7 @@ export function createTwitch(seed: number): Twitch {
     ticks = 0;
     heardTicks.fill(-Infinity);
     heardNext = 0;
+    lastHeard = -Infinity;
   };
   /** Visit `v`'s beat: every joint at rest with the visit's own draws, its leads first (the head the first) and the rest waiting their rests; under calm, nothing waits. */
   const arrive = (v: number): void => {
@@ -422,7 +461,7 @@ export function createTwitch(seed: number): Twitch {
         const open: number[] = [];
         for (let o = 0; o < n; o++) {
           if (leads.includes(o)) continue;
-          const other = OTHER_LEG[JOINTS[o] as Joint];
+          const other = OTHER_LEG[JOINTS[o] as Joint] ?? SAME_ARM[JOINTS[o] as Joint];
           if (other !== undefined && leads.some((l) => other.includes(JOINTS[l] as Joint))) continue;
           open.push(o);
         }
