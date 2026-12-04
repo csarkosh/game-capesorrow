@@ -12,13 +12,18 @@ describe("the game's picture feed", () => {
     expect(made).toEqual([]);
   });
 
-  it("plays the canvas's stream at 30 a second in a muted, inline video off the page, and gives its frame once it has one", async () => {
+  it("plays the canvas's stream, its frames asked for one at a time (`frame`), in a muted, inline video off the page, and gives its frame once it has one", async () => {
     const { doc, body, made } = fakeDoc();
     const game = new FakeEl("canvas");
     const feed = createGameFeed(doc as never, game as never)!;
     const video = made.find((e) => e.tag === "video") as FakeVideo;
+    // A stream that captures nothing on its own: a frame only when asked.
     expect(game.streams.map((s) => s.fps)).toEqual([FEED_FPS]);
-    expect(FEED_FPS).toBe(30);
+    expect(FEED_FPS).toBe(0);
+    expect(game.streams[0]!.frames).toBe(0);
+    feed.frame();
+    feed.frame();
+    expect(game.streams[0]!.frames).toBe(2);
     expect(video.srcObject).toBe(game.streams[0]);
     expect([video.muted, video.playsInline, video.autoplay]).toEqual([true, true, true]);
     expect(video.plays).toBe(1);

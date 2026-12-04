@@ -207,8 +207,9 @@ filter; the static over the picture, screened; the edges) go right after the gam
 stacking of their own, so they lie under the HUD and its captions: a distortion never covers a caption. The other four are over the
 page, above the canvas and HUD and under the pause panel and the title card (z-index 17): the tint (a hue blend), the light (a dodge),
 the black, and the clip's canvas (screened, so its black is nothing). None takes a pointer or focus, and none is read by assistive
-technology. On the low tier there is no split (`split: false`): the tear, the static and the edges only. The game's picture is read
-for a gated section only while its gate is open and `GATE_GRACE` (0.5 s) after it shuts.
+technology. On the low tier, and on any browser that is not Chromium-based (`splitsHere`), there is no split (`split: false`): the
+tear, the static and the edges only. The game's picture's stream is made once, as the scene starts, and asked for frames only while a
+torn or split frame lies ahead (for a gated section, while its gate is open and `GATE_GRACE`, 0.5 s, after it shuts).
 
 ### The calls
 

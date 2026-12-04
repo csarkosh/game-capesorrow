@@ -236,7 +236,7 @@ describe.skipIf(!READY)('cutLines.py --files', () => {
   it('writes one mono 44.1 kHz 128 kbit/s mp3 a file, in the order given, and a manifest with her ids', () => {
     expect(readdirSync(out).sort()).toEqual(['coldline.01.mp3', 'coldline.02.mp3', 'coldline.03.mp3', 'coldline.lines.json']);
     manifest.forEach((m, i) => {
-      expect(Object.keys(m).sort()).toEqual(['file', 'id', 'lead', 'paragraphEnds', 'seconds', 'sha256', 'tail']);
+      expect(Object.keys(m).sort()).toEqual(['file', 'id', 'lead', 'paragraphEnds', 'seconds', 'sha256', 'tail', 'voiced']);
       expect(m.file).toBe(`coldline.0${i + 1}.mp3`);
       expect(m.id).toBe(`her.0${i + 1}`);
       expect(m.paragraphEnds).toBe(false);
@@ -254,6 +254,24 @@ describe.skipIf(!READY)('cutLines.py --files', () => {
       const { samples } = decodeLength(join(out, m.file));
       expect(Math.abs(samples / RATE - m.seconds)).toBeLessThan(0.0015);
     });
+  });
+
+  it("says where each file's clear voice ends (`voiced`: its last 10 ms over an eighth of its peak), before a ring under it", () => {
+    manifest.forEach((m, i) => {
+      expect(Math.abs(m.voiced - (LEADS[i] + BODY[i])), m.file).toBeLessThan(0.02);
+    });
+    // A voice that rings on in a room: its words end where it falls under an eighth of its peak, its sound where it falls under 2 %.
+    const total = Math.round(2 * RATE);
+    const x = new Float32Array(total);
+    for (let k = 0; k < Math.round(1 * RATE); k++) x[k] = 0.5 * Math.sin((2 * Math.PI * 300 * k) / RATE);
+    for (let k = Math.round(1 * RATE); k < Math.round(1.6 * RATE); k++) x[k] = 0.04 * Math.sin((2 * Math.PI * 300 * k) / RATE);
+    const ring = join(dir, 'ring.wav');
+    writeFileSync(ring, encodeWav16([x], RATE, { dither: false }));
+    const at = join(dir, 'ring-out');
+    expect(run(['--files', ring, '--out', at, '--prefix', 'coldvoice']).status).toBe(0);
+    const [r] = JSON.parse(readFileSync(join(at, 'coldvoice.lines.json'), 'utf8'));
+    expect(Math.abs(r.voiced - 1)).toBeLessThan(0.02);
+    expect(Math.abs(r.seconds - r.tail - 1.6)).toBeLessThan(0.02);
   });
 
   it('carries no tag, and --check passes', () => {

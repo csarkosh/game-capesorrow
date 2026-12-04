@@ -32,6 +32,8 @@ export type HerOut = {
   speak(buffer: AudioBuffer, level: number): void;
   cut(): void;
   caption(words: string | null): void;
+  /** The creature's caption, a line of its own over hers (none: not shown). */
+  captionThey?(words: string | null): void;
   creature?: { play(buffer: AudioBuffer, level: number): void; to(level: number): void; cut(): void };
 };
 
@@ -47,6 +49,8 @@ export const VOICE_RING = 0.05;
 /** From which visit her reaction comes in over the creature's line, and how long after its beat (s): her panic at the end of the walk. */
 export const OVER_FROM = 5;
 export const OVER_AT = 1;
+/** From which visit her reaction waits for the creature's spoken words to end (`voiced`), over the ring of its room: the last's. */
+export const WORDS_FROM = 7;
 
 /** The creature's line as her reaction comes in over it: its file's peak, its level, and its loudest from her start on as a share of its peak. */
 export type VoiceOver = { readonly theirPeak: number; readonly theirLevel: number; readonly after: number };
@@ -115,16 +119,33 @@ export function creatureTable(manifest: readonly ManifestEntry[] = CREATURE_MANI
   });
 }
 
+/** Where each of the creature's lines' spoken words end, seconds into its file (its manifest's `voiced`; its last sound where none). */
+export function creatureVoiced(manifest: readonly (ManifestEntry & { readonly voiced?: number })[] = CREATURE_MANIFEST): readonly (number | null)[] {
+  return CREATURE_LINES.map((_, i) => {
+    const m = manifest[i];
+    if (m === undefined || !(m.seconds > 0)) return null;
+    return typeof m.voiced === "number" && m.voiced > 0 ? Math.min(m.voiced, m.seconds - m.tail) : m.seconds - m.tail;
+  });
+}
+
 /**
- * Visit `n`'s voices as one cue player's lines: the creature's line at 0 and her reaction as it ends, or from `OVER_FROM` on `OVER_AT`
- * after the beat, over its line; hers alone where its line is not in the build.
+ * Visit `n`'s voices as one cue player's lines: the creature's line at 0 and her reaction as it ends; from `OVER_FROM` on `OVER_AT`
+ * after the beat, over its line; from `WORDS_FROM`, as its spoken words end (`voiced`); hers alone where its line is not in the build.
  */
-export function visitLines(n: number, her: readonly (Line | null)[] = herTable(), creature: readonly (Line | null)[] = creatureTable()): Line[] {
+export function visitLines(
+  n: number,
+  her: readonly (Line | null)[] = herTable(),
+  creature: readonly (Line | null)[] = creatureTable(),
+  voiced: readonly (number | null)[] = creatureVoiced(),
+): Line[] {
   const c = creature[n - 1] ?? null;
   const h = her[n] ?? null;
   const out: Line[] = [];
   if (c !== null) out.push(c);
-  if (h !== null) out.push({ ...h, at: c === null ? 0 : Math.round(n) >= OVER_FROM ? Math.min(OVER_AT, c.seconds) : c.seconds });
+  if (h === null) return out;
+  const k = Math.round(n);
+  const at = c === null ? 0 : k >= WORDS_FROM ? Math.min(voiced[n - 1] ?? c.seconds, c.seconds) : k >= OVER_FROM ? Math.min(OVER_AT, c.seconds) : c.seconds;
+  out.push({ ...h, at });
   return out;
 }
 
@@ -165,6 +186,7 @@ export function createHerVoice(
   table: readonly (Line | null)[] = herTable(),
   parts: readonly Line[] | null = herParts(table),
   creature: readonly (Line | null)[] = creatureTable(),
+  voiced: readonly (number | null)[] = creatureVoiced(),
 ): HerVoice {
   let cues: Cues | null = null;
   let under: HerLineId | null = null;
@@ -206,13 +228,49 @@ export function createHerVoice(
     out.cut();
     out.creature?.cut();
   };
+  /** A visit's two captions: its lines, whether each is up, and whether the creature's line was brought down under hers. */
+  let captions: { they: Line | null; her: Line | null; theyShown: boolean; herShown: boolean; ducked: boolean } | null = null;
+  /**
+   * A visit's captions by its clock: the creature's on its own line from its first word to its line's end, hers from her first word to
+   * her last; and the creature's line given its level back once hers has ended under it.
+   */
+  const showCaptions = (spoken: { level: number } | null): void => {
+    const c = cues;
+    const k = captions;
+    if (c === null || k === null) return;
+    const t = c.time();
+    const they = k.they !== null && t >= k.they.at + k.they.lead && t < k.they.at + k.they.seconds;
+    const her = k.her !== null && t >= k.her.at + k.her.lead && t < k.her.at + k.her.seconds - k.her.tail;
+    if (they !== k.theyShown) {
+      k.theyShown = they;
+      if (out.captionThey !== undefined) out.captionThey(they ? (k.they as Line).words : null);
+    }
+    if (her !== k.herShown) {
+      k.herShown = her;
+      out.caption(her ? (k.her as Line).words : null);
+    }
+    if (k.ducked && k.her !== null && t >= k.her.at + k.her.seconds && spoken !== null) {
+      k.ducked = false;
+      out.creature?.to(spoken.level);
+    }
+  };
   /** The line under way's player let go: its voice cut and its caption down. */
   const end = (): void => {
     const c = cues;
     cues = null;
     under = null;
     c?.end();
+    const k = captions;
+    captions = null;
+    if (k !== null) {
+      if (k.theyShown) out.captionThey?.(null);
+      if (k.herShown) out.caption(null);
+    }
   };
+  /** When the visit under way's voices end, by its clock. */
+  let visitEnd = 0;
+  /** The creature's line's level as spoken this visit, for giving it back after her reaction. */
+  let theirLevel: { level: number } | null = null;
   return {
     say(id, levelFor) {
       const i = HER_LINES.findIndex((l) => l.id === id);
@@ -238,12 +296,19 @@ export function createHerVoice(
       made.step(0);
     },
     visit(n, levels) {
-      const lines = visitLines(n, table, creature);
+      const lines = visitLines(n, table, creature, voiced);
       if (lines.length === 0) return;
       end();
+      theirLevel = null;
       const theirs = (creature[n - 1] ?? null) !== null;
       /** The creature's line as it was spoken: its file and level (for her coming in over it). */
       let spoken: { buffer: AudioBuffer; level: number } | null = null;
+      // Each voice's caption on a line of its own, from its first word to its line's end, by the visit's clock (`captions`).
+      const theirLine = theirs ? (lines[0] as Line) : null;
+      const herLine = (theirs ? lines[1] : lines[0]) ?? null;
+      captions = { they: theirLine, her: herLine, theyShown: false, herShown: false, ducked: false };
+      visitEnd = 0;
+      for (const l of lines) visitEnd = Math.max(visitEnd, l.at + l.seconds);
       const made = createCues(lines, {
         speak(k) {
           const f = files();
@@ -253,6 +318,7 @@ export function createHerVoice(
             if (buffer === null) return;
             const level = levels.creature?.(peakFrom(buffer, 0), (lines[0] as Line).lead) ?? 1;
             spoken = { buffer, level };
+            theirLevel = spoken;
             if (out.creature !== undefined) out.creature.play(buffer, level);
             else out.speak(buffer, level);
             return;
@@ -268,16 +334,21 @@ export function createHerVoice(
               ? { theirPeak: peakFrom(said.buffer, 0), theirLevel: said.level, after: peakFrom(said.buffer, line.at) / Math.max(1e-12, peakFrom(said.buffer, 0)) }
               : null;
           const got = levels.her?.(peakFrom(buffer, 0), line.lead, over) ?? { level: 1 };
-          if (over !== null && got.creature !== undefined && got.creature !== over.theirLevel) out.creature?.to(got.creature);
+          if (over !== null && got.creature !== undefined && got.creature !== over.theirLevel) {
+            out.creature?.to(got.creature);
+            if (captions !== null) captions.ducked = true;
+          }
           out.speak(buffer, got.level);
         },
         cut: cutBoth,
-        caption: (words) => out.caption(words),
+        // The captions are the visit's own, two lines (`showCaptions`).
+        caption: () => undefined,
       });
       cues = made;
       under = `v${Math.min(7, Math.max(1, Math.round(n)))}` as HerLineId;
       paused = false;
       made.step(0);
+      showCaptions(spoken);
     },
     cut() {
       const c = cues;
@@ -299,10 +370,13 @@ export function createHerVoice(
         if (!paused) c.pause();
         paused = false;
         c.resume();
+        showCaptions(theirLevel);
         return;
       }
       c.step(dt);
-      if (c.done()) end();
+      showCaptions(theirLevel);
+      // A visit's voices end with the later of the two (the creature's line may run on past hers); a line of hers alone with its end.
+      if (captions !== null ? c.time() >= visitEnd : c.done()) end();
     },
     current: () => (cues === null || under === null ? null : { id: under, time: cues.time() }),
     has: (id) => (table[HER_LINES.findIndex((l) => l.id === id)] ?? null) !== null,

@@ -13,7 +13,9 @@
  * - **The catch's finish** (`catchFinish`): the sting expected as the catch begins (its warnings are frames before it), its anchor in the
  *   sting's callback, and the catch's held black and end timed from the finish's end, on the scare's clock (`hold`: paused with it).
  */
-import { createScare, type Scare, type ScareDeps } from "../scare/scare.js";
+import { createScare, splitsHere, type Scare, type ScareDeps } from "../scare/scare.js";
+
+export { splitsHere };
 import { catchClipUrl } from "./catchClipFile.js";
 import { flashChoice } from "../flashing.js";
 import type { CatchFinish } from "./coldCatch.js";

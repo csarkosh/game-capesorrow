@@ -93,7 +93,7 @@ import { aimAt, createLookSteer, type LookTarget } from "./lookSteer.js";
 import type { VisitsInput, VisitsState } from "./visits.js";
 import type { ColdPageAudio } from "./coldPageAudio.js";
 import { createRenderQueue, sceneRunner } from "./coldQueue.js";
-import { FINISH, catchFinish, type ColdScareMaker } from "./coldScare.js";
+import { FINISH, catchFinish, splitsHere, type ColdScareMaker } from "./coldScare.js";
 import { coldSoundOf, type ColdFeed } from "./coldSound.js";
 import { jointAt } from "./creatureSkeleton.js";
 import { createTwitch } from "./twitch.js";
@@ -286,6 +286,8 @@ export function createColdOpenSide(
       speak: (buffer, level) => host.ambient.speak(buffer, level),
       cut: () => host.ambient.cutSpeech(),
       caption: (words) => host.hud.setHeard(words),
+      // The creature's caption on its own line, over hers.
+      captionThey: (words) => host.hud.setHeardThey?.(words),
       // The creature's on the scene's own bus, so hers can come in over it and each be cut.
       ...(soundOf === null ? {} : { creature: { play: (buffer: AudioBuffer, level: number) => soundOf.coldVoice(buffer, level), to: (level: number) => soundOf.coldVoiceTo(level), cut: () => soundOf.coldVoiceCut() } }),
     },
@@ -305,8 +307,8 @@ export function createColdOpenSide(
   const scare =
     scene.scare?.({
       calm: () => calmAtStart,
-      // No split on the low tier: the tear, the static and the edges only.
-      split: host.tier !== "low",
+      // No split on the low tier, nor where the browser is not Chromium-based: the tear, the static and the edges only.
+      split: host.tier !== "low" && splitsHere(),
       sounds: { tear: (level) => sound?.coldTear(level), crackle: (level) => sound?.coldCrackle(level) },
       gains: { roar: (level, cut) => sound?.coldRoar(level, cut) },
       gainPlans: { roar: (steps) => sound?.coldRoarPlan(steps) },
@@ -373,6 +375,7 @@ export function createColdOpenSide(
     host.hud.setLampKind(null);
     host.hud.setSpeech([]);
     host.hud.setHeard(null);
+    host.hud.setHeardThey?.(null);
   };
   const debugOn = (): boolean => import.meta.env.DEV || host.debugOn;
   /** The scare's sound log, while a measuring tool asks for it: the last `SOUND_LOG` screen frames, oldest first once full. */

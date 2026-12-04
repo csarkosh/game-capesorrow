@@ -28,13 +28,16 @@ const STYLE = `
 @media (max-width: 519px) { .walk-hud .flash { bottom: 176px; } }
 /* While the local player drives, the gauges stand at the foot of the view (their top is --gauge-top from it): this line and the heard caption go over them. */
 .walk-hud.driving .flash { bottom: max(12%, var(--gauge-top, 0px)); }
-.walk-hud.driving .heard { bottom: max(13%, var(--gauge-top, 0px)); }
+.walk-hud.driving .heards { bottom: max(13%, var(--gauge-top, 0px)); }
 @media (max-width: 519px) { .walk-hud.driving .flash { bottom: max(176px, var(--gauge-top, 0px)); } }
 .walk-hud .prompt { top: 56%; }
 .walk-hud .prompt.pressable { pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; padding: 10px 0; }
 .walk-hud .say { position: absolute; transform: translate(-50%, -100%); max-width: 22em; padding: 3px 8px; border-radius: 6px; background: #0b0d10b8; color: #f0efe9; font: 13px/1.3 ui-sans-serif, system-ui, sans-serif; text-align: center; white-space: normal; text-shadow: 0 1px 1px #000; will-change: transform, opacity; }
 .walk-hud .say.mean { color: #ffd9c2; }
-.walk-hud .heard { position: absolute; left: 50%; bottom: 13%; transform: translateX(-50%); max-width: 28em; padding: 3px 10px; border-radius: 6px; background: #0b0d10b8; color: #e4e3dc; font: italic 13px/1.3 ui-sans-serif, system-ui, sans-serif; text-align: center; text-shadow: 0 1px 1px #000; transition: opacity 400ms ease; opacity: 0; }
+/* The captions of what is heard: one column at the foot of the view, a second voice's line over the first's, each as long as its words. */
+.walk-hud .heards { position: absolute; left: 50%; bottom: 13%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 28em; }
+.walk-hud .heard { max-width: 28em; padding: 3px 10px; border-radius: 6px; background: #0b0d10b8; color: #e4e3dc; font: italic 13px/1.3 ui-sans-serif, system-ui, sans-serif; text-align: center; text-shadow: 0 1px 1px #000; transition: opacity 400ms ease; opacity: 0; }
+.walk-hud .heard.they { color: #f0b6aa; font-style: normal; letter-spacing: 0.03em; background: #120808c4; }
 /* The lamp's hint and the Pause button are Day Hike's (game-dayhike client/src/game/hud.ts), to the pixel: the rules are repeated here, not shared. */
 /* The lamp's hint, for a keyboard: the lamp's icon and its key, at the bottom left corner (the map and the roster sit at the right), as faint as the touch controls sit and lit with the lamp. Hidden by default: the touch layer has its own button. */
 .walk-hud .lamp {
@@ -171,6 +174,8 @@ export type WalkHud = PageHud & {
   setSpeech(lines: readonly { readonly x: number; readonly y: number; readonly text: string; readonly alpha: number; readonly depth: number; readonly mean: boolean }[]): void;
   /** The closed caption of a sound with no speaker to hang it on (a room's murmur through its wall), at the foot of the view; null for none. */
   setHeard(line: string | null): void;
+  /** A second voice's caption, over the first's (the cold open's creature, over her), with a look of its own; null for none. */
+  setHeardThey(line: string | null): void;
   /**
    * The driver's gauges (`game/car/gauges.ts`): the driven car's revs, gear and speed each frame, or null while the local player is not
    * driving. `away` puts them away while driving (the cinematic view), and `touch` shows a touch driver's handbrake button.
@@ -351,11 +356,17 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   // The closed caption of a sound that has no head to stand over.
   const heard = document.createElement("div");
   heard.className = "heard";
+  // A second voice's, over it, in one column with it.
+  const they = document.createElement("div");
+  they.className = "heard they";
+  const heards = document.createElement("div");
+  heards.className = "heards";
+  heards.append(they, heard);
   // The lamp's hint and the Pause button: the game's own HUD has them (a status line alone has none).
   const controls = hooks === null ? null : makeControls(hooks);
   const horn = controls === null ? null : makeHorn();
   const sportSwitch = controls === null ? null : makeSport();
-  root.append(cover, speech, heard, status, flash, prompt, ...(controls === null || horn === null || sportSwitch === null ? [] : [controls.lamp, horn, sportSwitch.el, controls.mapBtn, controls.pause]));
+  root.append(cover, speech, heards, status, flash, prompt, ...(controls === null || horn === null || sportSwitch === null ? [] : [controls.lamp, horn, sportSwitch.el, controls.mapBtn, controls.pause]));
   style.textContent += DRIVE_BUTTONS_CSS;
   container.append(style, root);
   // The map in the corner: only the game's own HUD has one (a status line alone has none), and only where there is a page to put it on.
@@ -443,6 +454,10 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       // The words stay while the caption fades out, and change only for another caption.
       if (line !== null && heard.textContent !== line) heard.textContent = line;
       heard.style.opacity = line === null ? "0" : "1";
+    },
+    setHeardThey(line) {
+      if (line !== null && they.textContent !== line) they.textContent = line;
+      they.style.opacity = line === null ? "0" : "1";
     },
     setDrive(feed, away, touch) {
       if (drive === null) return;

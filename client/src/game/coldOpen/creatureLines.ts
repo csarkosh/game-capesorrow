@@ -1,7 +1,8 @@
 /**
  * The creature's seven spoken lines in the cold open, one a visit, played from the visit's beat (the view reaching its head): a laugh at
  * the first, third and fifth, a few words at the rest. Each is one recorded sound file in `assets/audio` (`coldvoice.NN.mp3`);
- * `coldvoice.lines.json` holds each file's length and the quiet inside it before its first sound and after its last. The words here are
+ * `coldvoice.lines.json` holds each file's length, the quiet inside it before its first sound and after its last, and where its spoken
+ * words end (`voiced`, before the ring of its room). The words here are
  * the captions, a laugh's "(laughs)"; they and the manifest's ids (`monster.01` to `monster.07`, in this order) are what the game's
  * translations key on.
  */
@@ -22,10 +23,13 @@ export const CREATURE_LINES: readonly CreatureLine[] = [
   { file: "coldvoice.07.mp3", caption: "Found you." },
 ];
 
-const MANIFEST = import.meta.glob("../../../assets/audio/coldvoice.lines.json", { import: "default", eager: true }) as Record<string, ManifestEntry[]>;
+/** A file of the creature's as its manifest has it: with where its spoken words end (`voiced`, seconds), before its room's ring. */
+export type CreatureEntry = ManifestEntry & { readonly voiced?: number };
+
+const MANIFEST = import.meta.glob("../../../assets/audio/coldvoice.lines.json", { import: "default", eager: true }) as Record<string, CreatureEntry[]>;
 
 /** The manifest of its files, in the order of `CREATURE_LINES`: empty where it is not in the build. */
-export const CREATURE_MANIFEST: readonly ManifestEntry[] = Object.values(MANIFEST)[0] ?? [];
+export const CREATURE_MANIFEST: readonly CreatureEntry[] = Object.values(MANIFEST)[0] ?? [];
 
 const URLS = import.meta.glob("../../../assets/audio/coldvoice.*.mp3", { query: "?url", import: "default", eager: true }) as Record<string, string>;
 

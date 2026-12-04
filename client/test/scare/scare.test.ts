@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createPlayClock } from "../../src/game/scare/clock.js";
-import { SCARE_GRACE_MS, createScare } from "../../src/game/scare/scare.js";
+import { SCARE_GRACE_MS, createScare, splitsHere } from "../../src/game/scare/scare.js";
 import { makeScore, type ScareLook } from "../../src/game/scare/score.js";
 import { FakeEl, fakeDoc, fakeWin } from "./fakeDom.js";
 
@@ -79,6 +79,7 @@ function setUp(o: { calm?: boolean } = {}) {
     width: 1280,
     height: 720,
     image: () => feed.img,
+    frame: () => void log.push("feed.frame"),
     dispose: () => void log.push("feed.dispose"),
   };
   const sounds: string[] = [];
@@ -316,7 +317,7 @@ describe("the scare", () => {
     s.scare.whenOver("finish", () => ends.push("over"));
     s.scare.dispose();
     expect(ends).toEqual(["over"]);
-    expect(s.log.filter((l) => l.endsWith("dispose"))).toEqual(["frames.dispose", "layers.dispose"]);
+    expect(s.log.filter((l) => l.endsWith("dispose"))).toEqual(["feed.dispose", "frames.dispose", "layers.dispose"]);
     expect(s.winEl.count()).toBe(0);
     expect(s.doc.listeners.count()).toBe(0);
     expect(s.time.pending()).toBe(0);
@@ -335,7 +336,7 @@ describe("the scare", () => {
   it("is let go when the page is left, at any time", () => {
     const s = setUp();
     s.winEl.fire("pagehide");
-    expect(s.log.filter((l) => l.endsWith("dispose"))).toEqual(["frames.dispose", "layers.dispose"]);
+    expect(s.log.filter((l) => l.endsWith("dispose"))).toEqual(["feed.dispose", "frames.dispose", "layers.dispose"]);
   });
 
   it("is let go when the page is hidden once it has begun, and keeps decoding when hidden before", () => {
@@ -425,40 +426,45 @@ describe("the scare", () => {
     expect(s.scare.readout().pictureLit).toBeNull();
   });
 
-  it("reads the game's picture only while a torn frame lies ahead, or the picture is asked for: from the first section, never before, freed with the scare", () => {
+  it("makes the game's picture's stream once, as the scare is made (never on a beat), asks it for frames only while a torn frame lies ahead or the picture is asked for, and lets it go once a section that ends has none ahead", () => {
     const s = setUp();
-    for (let i = 0; i < 5; i++) s.frame(F);
-    expect(s.log.filter((l) => l.startsWith("feed"))).toEqual([]);
-    s.scare.anchor("lull");
     expect(s.log.filter((l) => l.startsWith("feed"))).toEqual(["feed of the game"]);
+    for (let i = 0; i < 5; i++) s.frame(F);
+    expect(s.log).not.toContain("feed.frame");
+    s.scare.anchor("lull");
     s.frame(F);
+    expect(s.log).toContain("feed.frame");
     expect(s.log).toContain("fit");
-    // The sting: the build (the only torn frames) is over, so the picture is let go.
+    // The sting: the build (the only torn frames) is over, so the picture is let go, and asked for nothing more.
     s.scare.anchor("sting");
     s.frame(F);
-    expect(s.log.filter((l) => l.startsWith("feed"))).toEqual(["feed of the game", "feed.dispose"]);
+    expect(s.log.filter((l) => l.startsWith("feed") && l !== "feed.frame")).toEqual(["feed of the game", "feed.dispose"]);
     s.log.length = 0;
     s.frame(F);
     expect(s.log).not.toContain("fit");
+    expect(s.log).not.toContain("feed.frame");
     s.scare.dispose();
     expect(s.log.filter((l) => l.startsWith("feed"))).toEqual([]);
-    // The calm variant tears nothing: no picture read at all.
+    // The calm variant tears nothing: no stream made at all.
     const c = setUp({ calm: true });
     c.frame(F);
     c.scare.anchor("lull");
     c.scare.anchor("sting");
     c.scare.dispose();
     expect(c.log.filter((l) => l.startsWith("feed"))).toEqual([]);
-    // Asked for the picture: kept while it is, freed as the scare goes.
+    // Asked for the picture: frames asked for while it is, the stream freed as the scare goes.
     const p = setUp();
     p.frame(F);
     p.scare.picture(true);
     p.scare.anchor("lull");
     p.scare.anchor("sting");
     p.frame(F);
-    expect(p.log.filter((l) => l.startsWith("feed"))).toEqual(["feed of the game"]);
+    expect(p.log.filter((l) => l.startsWith("feed") && l !== "feed.frame")).toEqual(["feed of the game"]);
+    p.log.length = 0;
+    p.frame(F);
+    expect(p.log).toContain("feed.frame");
     p.scare.dispose();
-    expect(p.log.filter((l) => l.startsWith("feed"))).toEqual(["feed of the game", "feed.dispose"]);
+    expect(p.log).toContain("feed.dispose");
   });
 
   it("sizes its layers on its first frame, at the default size where the clip's is not known, so static is never made on the beat", () => {
@@ -672,7 +678,7 @@ describe("a scare's distortion over the walk", () => {
       warm: () => undefined, fit: () => undefined, composite: () => undefined, dispose: () => void log.push("layers.dispose"),
     };
     const frames = { count: 0, decoded: 0, width: 0, height: 0, failed: false, step: () => undefined, image: () => null, dispose: () => void log.push("frames.dispose") };
-    const feed = { width: 1, height: 1, image: () => null, dispose: () => void log.push("feed.dispose") };
+    const feed = { width: 1, height: 1, image: () => null, frame: () => void log.push("feed.frame"), dispose: () => void log.push("feed.dispose") };
     const scare = createScare({
       url: "clip.mp4", doc: doc as never, win: win as never, score: () => LOOPED, calm: () => false, game: game as never, now: time.now, later: time.later,
       frames: frames as never, layers: layers as never, makeFeed: () => (log.push("feed"), feed as never),
@@ -680,26 +686,31 @@ describe("a scare's distortion over the walk", () => {
     return { scare, doc, log, frame: () => (time.advance(F), scare.step(true)) };
   }
 
-  it("shows a gated section only while the scene holds its gate open, and reads the game's picture only then and half a second after", () => {
+  it("shows a gated section only while the scene holds its gate open, and asks the picture's stream (made as the scare is) for frames only then and half a second after", () => {
     const s = looped();
-    s.frame();
-    s.scare.anchor("visit");
-    expect(s.log).not.toContain("feed");
-    s.frame();
-    expect(s.log.filter((l) => l.startsWith("show"))).toEqual([]);
-    // Opened: the picture read from now, and the section shown.
-    s.scare.gate("seen", true);
+    // Made once, as the scare is made: nothing made as the gate opens.
     expect(s.log.filter((l) => l === "feed")).toHaveLength(1);
     s.frame();
+    s.scare.anchor("visit");
+    s.frame();
+    expect(s.log).not.toContain("feed.frame");
+    expect(s.log.filter((l) => l.startsWith("show"))).toEqual([]);
+    s.scare.gate("seen", true);
+    s.frame();
+    expect(s.log.filter((l) => l === "feed")).toHaveLength(1);
+    expect(s.log.at(-1) === "feed.frame" || s.log.includes("feed.frame")).toBe(true);
     expect(s.log.filter((l) => l.startsWith("show") || l === "clear").at(-1)).toBe("show split 0.01");
     s.scare.gate("seen", false);
     s.frame();
-    expect(s.log.at(-1)).toBe("clear");
-    // Kept half a second after it shuts, then let go.
+    expect(s.log.filter((l) => l.startsWith("show") || l === "clear").at(-1)).toBe("clear");
+    // Frames asked for half a second after it shuts, then none; the stream kept (only a loop has begun).
     for (let i = 0; i < 13; i++) s.frame();
-    expect(s.log).not.toContain("feed.dispose");
+    s.log.length = 0;
     for (let i = 0; i < 4; i++) s.frame();
-    expect(s.log).toContain("feed.dispose");
+    s.log.length = 0;
+    for (let i = 0; i < 4; i++) s.frame();
+    expect(s.log).not.toContain("feed.frame");
+    expect(s.log).not.toContain("feed.dispose");
   });
 
   it("is not let go when the page is hidden while only a loop has begun, and is once a section that ends has", () => {
@@ -737,5 +748,19 @@ describe("a scare's layers on the page", () => {
       expect((torn.style.filter ?? "none") !== "none", `${split}`).toBe(split);
       scare.dispose();
     }
+  });
+});
+
+describe("where the picture is split", () => {
+  it("splits only on a Chromium-based browser (its brands say so); WebKit, Firefox and any browser that says nothing get the tear, the static and the edges", () => {
+    const brands = (...names: string[]) => ({ userAgentData: { brands: names.map((brand) => ({ brand, version: "1" })) } });
+    expect(splitsHere(brands("Chromium", "Google Chrome", "Not?A_Brand"))).toBe(true);
+    expect(splitsHere(brands("Microsoft Edge", "Chromium"))).toBe(true);
+    expect(splitsHere(brands("Not?A_Brand"))).toBe(false);
+    // Safari and Firefox have no `userAgentData`.
+    expect(splitsHere({ userAgent: "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15" })).toBe(false);
+    expect(splitsHere({ userAgent: "Mozilla/5.0 (X11; Linux) Gecko/20100101 Firefox/130.0" })).toBe(false);
+    expect(splitsHere(undefined)).toBe(false);
+    expect(splitsHere({ userAgentData: { brands: "x" } } as never)).toBe(false);
   });
 });

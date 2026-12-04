@@ -349,3 +349,35 @@ describe("the HUD's switch between Drive and Sport", () => {
     alone.hud.dispose();
   });
 });
+
+describe("the HUD's captions of what is heard", () => {
+  it("has a second caption line for another voice, above hers, with a look of its own, both shown at once; neither sized to its words", () => {
+    const { container, hud } = made();
+    const column = container.querySelector("div.heards") as StandInElement;
+    expect(column).not.toBeNull();
+    // One column at the foot of the view: theirs first (above), hers under it.
+    const inIt = column.querySelectorAll("div.heard");
+    expect(inIt).toHaveLength(2);
+    const [theirs, hers] = inIt as [StandInElement, StandInElement];
+    expect(theirs.classList.contains("they")).toBe(true);
+    expect(hers.classList.contains("they")).toBe(false);
+    hud.setHeardThey("I always see you, little one.");
+    hud.setHeard("No, no, no, no...");
+    expect([theirs.textContent, theirs.style.opacity, hers.textContent, hers.style.opacity]).toEqual(["I always see you, little one.", "1", "No, no, no, no...", "1"]);
+    hud.setHeardThey(null);
+    expect([theirs.style.opacity, hers.style.opacity]).toEqual(["0", "1"]);
+    // Its own look: not her colour; and no width or height fixed to the words (a translation may be longer).
+    const css = (container.querySelector("style") as StandInElement).textContent ?? "";
+    const rule = (sel: string): string => {
+      const at = css.indexOf(`${sel} {`);
+      return at < 0 ? "" : css.slice(css.indexOf("{", at) + 1, css.indexOf("}", at));
+    };
+    const colour = (r: string): string | undefined => r.split(";").map((d) => d.trim()).find((d) => d.startsWith("color:"))?.slice(6).trim();
+    expect(colour(rule(".walk-hud .heard.they"))).toBeDefined();
+    expect(colour(rule(".walk-hud .heard.they"))).not.toBe(colour(rule(".walk-hud .heard")));
+    for (const sel of [".walk-hud .heards", ".walk-hud .heard", ".walk-hud .heard.they"]) {
+      expect(rule(sel), sel).not.toBe("");
+      for (const d of rule(sel).split(";").map((x) => x.trim())) expect(d, sel).not.toMatch(/^(width|height):/);
+    }
+  });
+});

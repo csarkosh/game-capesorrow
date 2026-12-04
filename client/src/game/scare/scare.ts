@@ -23,9 +23,9 @@
  *   freed, the picture stopped, the duck given back and a held gain set to nothing, its listeners and timer off, a wait said; after, nothing it does reaches anything.
  * - **`picture(on)`**: a stream of the picture as the player sees it (`picture.ts`), made only when asked for, drawn each frame while it
  *   is, stopped with `picture(false)`; the readout says whether the game's picture in it was lit (`pictureLit`).
- * - **The game's picture** (`feed.ts`: its canvas's own captured stream in a video off the page) is read only while it is needed: from
- *   the first section where the variant has a torn frame ahead, or while the picture is asked for; let go once neither holds, and with
- *   the scare. Never before the scene's scare starts, never after it goes.
+ * - **The game's picture** (`feed.ts`: its canvas's own captured stream in a video off the page) is made once, as the scare is made (as
+ *   the scene starts; none for a calm scene), and asked for a frame only while one is needed: a torn or split frame ahead, or the picture
+ *   asked for. It is let go once a section that ends has begun and nothing more needs it, and with the scare.
  * - **One wait at a time**: a second `whenOver` while one waits throws (a scene waits on one section).
  */
 import { createPlayClock } from "./clock.js";
@@ -35,6 +35,17 @@ import { SCARE_SIZE, SCARE_Z, createScareLayers, type ScareSurface } from "./lay
 import { createScarePicture, type ScarePicture } from "./picture.js";
 import { createScarePlayer, type ScareTrace } from "./player.js";
 import type { ResolvedScore } from "./score.js";
+
+/**
+ * Whether the picture may be split on this browser: only where its brands name Chromium (`navigator.userAgentData`), whose compositor
+ * runs the split's filter on the GPU. WebKit and Firefox, which say nothing of their brands, get the tear, the static and the edges.
+ */
+export function splitsHere(nav: unknown = typeof navigator === "undefined" ? undefined : navigator): boolean {
+  const data = (nav as { userAgentData?: { brands?: unknown } } | undefined)?.userAgentData;
+  const brands = data?.brands;
+  if (!Array.isArray(brands)) return false;
+  return brands.some((b) => typeof (b as { brand?: unknown })?.brand === "string" && /\bChromium\b/.test((b as { brand: string }).brand));
+}
 
 /** How long past a section's end, of play, it is waited on where frames stop coming (ms). */
 export const SCARE_GRACE_MS = 500;
@@ -216,6 +227,8 @@ export function createScare(deps: ScareDeps): Scare {
   }
   win.addEventListener("pagehide", letGo);
   doc.addEventListener("visibilitychange", onVisibility);
+  // The game's picture's stream made once, now, as the scene starts (never on a beat); none for a calm scene, which tears nothing.
+  if (deps.calm() !== true) startFeed();
 
   /** The bound: asked again until the clock passes the section's end and the grace. */
   const arm = (end: number): void => {
@@ -251,13 +264,16 @@ export function createScare(deps: ScareDeps): Scare {
           warm = 1;
         }
       }
+      // The game's picture: a frame of it asked for while a torn or split frame lies ahead or the picture is asked for; let go once a
+      // section that ends has begun and none lies ahead (it is not needed again: a later need makes it again).
+      if (feed !== null) {
+        if (picture !== null || player.tornAhead) {
+          feed.frame?.();
+          layers.fit();
+        } else if (player.ending) stopFeed();
+      }
       player.frame();
       picture?.draw();
-      // The game's picture let go once no torn frame lies ahead and the picture is not asked for.
-      if (feed !== null) {
-        if (picture === null && !player.tornAhead) stopFeed();
-        else layers.fit();
-      }
     },
     expect(anchor, ms) {
       if (gone) return;

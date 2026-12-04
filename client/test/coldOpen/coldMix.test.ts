@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CATCH_SWELL_MS } from "../../src/game/coldOpen/coldCatch.js";
 import {
-  BREATH_FRIGHTENED_PEAK, BREATH_HELD_DB, BREATH_SETTLED_PEAK, COLD_MIX, CRACKLE_PEAK, HER_OVER_LEAST, LEAVE_TICK, MOTIF_UNDER_VOICE, overLevels, RATTLE_SUM, SUM_CEILING_DB, SUM_MARGIN_DB, VISIT_VOICE_MOST_DB, bearingPan, creakCutoff, creakDb, dbGain,
+  BREATH_FRIGHTENED_PEAK, BREATH_HELD_DB, BREATH_SETTLED_PEAK, COLD_MIX, CRACKLE_PEAK, EASE_MOST_DB, HER_OVER_LEAST, LEAVE_TICK, MOTIF_UNDER_VOICE, overLevels, RATTLE_SUM, SUM_CEILING_DB, SUM_MARGIN_DB, VISIT_VOICE_MOST_DB, bearingPan, creakCutoff, creakDb, dbGain,
   gutterLevel, herLevel, setMix, snapDb, strideOf, swellLevel, visitVoiceDb, voiceLevel, type ColdMix,
 } from "../../src/game/coldOpen/coldMix.js";
 import { DIRECTOR } from "../../src/game/coldOpen/director.js";
@@ -317,18 +317,22 @@ describe("her reaction over the creature's line, and what else sounds", () => {
     expect(herLevel(7, 1, COLD_MIX, { voiceAfter: 0, build: 0.4 })).toBeCloseTo(ceiling - breath - 0.4 - tick, 9);
   });
 
-  it("speaks her reaction over the creature's line at no less than `HER_OVER_LEAST` of her file, bringing the creature's line down under it where both would pass the ceiling", () => {
+  it("speaks her reaction over the creature's line in the room left, bringing the creature's line down under it, never more than 10 dB, where both would pass the ceiling", () => {
     for (let n = 5; n <= 7; n++) {
       const reserve = { swell: n === 7 ? 0.15 : 0, build: n >= 6 ? dbGain(COLD_MIX.burst) : 0, rattle: RATTLE_SUM * dbGain(snapDb(n, COLD_MIX)) };
       const theirLevel = voiceLevel(n, 1, COLD_MIX, reserve);
       const r = overLevels(n, 1, { theirPeak: 1, theirLevel, after: 1 }, COLD_MIX, reserve);
       const breath = (BREATH_FRIGHTENED_PEAK * dbGain(COLD_MIX.breathFrightened) + BREATH_SETTLED_PEAK * dbGain(COLD_MIX.breathSettled)) * dbGain(COLD_MIX.breathSprint + BREATH_HELD_DB);
       const tick = LEAVE_TICK * dbGain(COLD_MIX.crackle) * CRACKLE_PEAK;
-      // At least `HER_OVER_LEAST`, or all the room there is where even that would not fit (her file at full scale under the last's hold).
+      // The creature's line never more than `EASE_MOST_DB` (10 dB) under its own level; she takes the rest of the room, up to
+      // `HER_OVER_LEAST` before the creature's line is eased at all.
       const room = ceiling - breath - tick - reserve.swell - reserve.build - reserve.rattle;
-      expect(r.level, `visit ${n}`).toBeGreaterThanOrEqual(Math.min(HER_OVER_LEAST, room) - 1e-9);
-      expect(r.level, `visit ${n}`).toBeGreaterThan(0.3);
+      expect(EASE_MOST_DB).toBe(-10);
+      expect(r.creature, `visit ${n}`).toBeGreaterThanOrEqual(theirLevel * dbGain(EASE_MOST_DB) - 1e-12);
       expect(r.creature, `visit ${n}`).toBeLessThanOrEqual(theirLevel + 1e-12);
+      expect(r.level, `visit ${n}`).toBeCloseTo(Math.max(0, Math.min(1, room - r.creature)), 9);
+      expect(r.level, `visit ${n}`).toBeGreaterThan(0);
+      if (r.creature < theirLevel - 1e-12) expect(r.level, `visit ${n}`).toBeLessThanOrEqual(HER_OVER_LEAST + 1e-9);
       expect(r.level + r.creature + breath + reserve.swell + reserve.build + reserve.rattle + tick, `visit ${n}`).toBeLessThanOrEqual(ceiling + 1e-9);
     }
     // With room for both, neither is brought down.

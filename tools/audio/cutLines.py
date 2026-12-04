@@ -21,7 +21,8 @@ monster.NN for coldvoice).
 
 `--files` takes ready-made files, one a line and in order, in place of a recording and times: each is re-encoded as it stands (mono,
 44.1 kHz, 128 kbit/s, no tags, 5 ms fade at each end), and its `lead` and `tail` are measured as the quiet before its first sound
-and after its last (a 10 ms window louder than 2% of the file's peak is sound).
+and after its last (a 10 ms window louder than 2% of the file's peak is sound); and `voiced`, where its clear voice ends (the end of
+its last 10 ms window louder than an eighth of its peak), before any ring of a room under it.
 
 `--gaps` prints, as JSON, the quiet gaps of one file (0.15 s or longer, below that same 2% of the peak), each with `from`, `to`,
 `quietest` (the quietest 20 ms inside it, by the same finder the cuts use) and `onset` (where the clear sound after it begins: 8% of the peak).
@@ -44,6 +45,7 @@ ID_PREFIXES = {"drivein": "detective", "coldline": "her", "coldvoice": "monster"
 SOUND_WINDOW_S = 0.010
 SOUND_REL = 0.02
 ONSET_REL = 0.08
+VOICED_REL = 0.125
 GAP_MIN_S = 0.15
 
 
@@ -195,6 +197,14 @@ def measure_ends(samples):
     return loud[0] * SOUND_WINDOW_S, max(0.0, total - (loud[-1] + 1) * SOUND_WINDOW_S)
 
 
+def voiced_end(samples):
+    """Where the clear voice ends, in seconds: the end of its last 10 ms window louder than an eighth of the file's peak (18 dB under
+    it), so a room's ring after the words, quieter than that, is not counted."""
+    rms, peak = sound_runs(samples)
+    loud = [i for i, v in enumerate(rms) if v > peak * VOICED_REL]
+    return 0.0 if not loud else (loud[-1] + 1) * SOUND_WINDOW_S
+
+
 def cut_files(args):
     if args.recording or args.times:
         fail("--files takes ready-made files: not with --recording or --times")
@@ -229,6 +239,7 @@ def cut_files(args):
             "tail": round(tail, 4),
             "sha256": sha256_of(path),
             "paragraphEnds": False,
+            "voiced": round(voiced_end(samples), 4),
         })
     write_manifest(args, manifest)
     print("wrote %d files and %s in %s" % (len(manifest), manifest_name(args.prefix), args.out))

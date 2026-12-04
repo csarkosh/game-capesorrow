@@ -7,7 +7,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { CREATURE_LINES, CREATURE_MANIFEST } from "../../src/game/coldOpen/creatureLines.js";
-import { OVER_AT, OVER_FROM, VOICE_RING, createHerVoice, creatureTable, fadeTail, herTable, loadHerLines, visitLines, visitSeconds, type HerFiles } from "../../src/game/coldOpen/herVoice.js";
+import { OVER_AT, OVER_FROM, VOICE_RING, WORDS_FROM, createHerVoice, creatureTable, creatureVoiced, fadeTail, herTable, loadHerLines, visitLines, visitSeconds, type HerFiles } from "../../src/game/coldOpen/herVoice.js";
 import { HER_LINES } from "../../src/game/coldOpen/herLines.js";
 
 const AUDIO = `${fileURLToPath(new URL("../../", import.meta.url))}assets/audio/`;
@@ -62,7 +62,12 @@ describe("a visit's voices", () => {
       ...(o.creature === false ? {} : { creature: CREATURE_LINES.map((l) => buf(3, l.file)) }),
     };
     const voice = createHerVoice(
-      { speak: (b, level) => void log.push(`speak ${(b as unknown as { name: string }).name} ${level}`), cut: () => void log.push("cut"), caption: (w) => void log.push(`caption ${w ?? "none"}`) },
+      {
+        speak: (b, level) => void log.push(`speak ${(b as unknown as { name: string }).name} ${level}`),
+        cut: () => void log.push("cut"),
+        caption: (w) => void log.push(`caption ${w ?? "none"}`),
+        captionThey: (w) => void log.push(`theirs ${w ?? "none"}`),
+      },
       () => files,
       herTable(),
       null,
@@ -82,7 +87,7 @@ describe("a visit's voices", () => {
     let t = 0;
     for (; t < seq[1]!.at - DT; t += DT) r.voice.step(DT, true);
     expect(r.log.filter((l) => l.startsWith("speak"))).toHaveLength(1);
-    expect(r.log).toContain(`caption ${CREATURE_LINES[n - 1]!.caption}`);
+    expect(r.log).toContain(`theirs ${CREATURE_LINES[n - 1]!.caption}`);
     for (let i = 0; i < 3; i++) r.voice.step(DT, true);
     expect(r.log.filter((l) => l.startsWith("speak")).at(-1)).toBe(`speak ${HER_LINES[n]!.file} 0.7`);
     // Her caption from her first word.
@@ -97,7 +102,7 @@ describe("a visit's voices", () => {
     for (let i = 0; i < 30; i++) r.voice.step(DT, true);
     r.log.length = 0;
     r.voice.cut();
-    expect(r.log.filter((l) => l !== "cut")).toEqual(["caption none"]);
+    expect(r.log.filter((l) => l !== "cut")).toEqual(["theirs none"]);
     expect(r.log[0]).toBe("cut");
     expect(r.voice.current()).toBeNull();
     for (let i = 0; i < 600; i++) r.voice.step(DT, true);
@@ -153,12 +158,13 @@ describe("her reaction over the creature's line, at the end of the walk", () => 
     return { voice, log };
   }
 
-  it("starts her reaction `OVER_AT` (1.0 s) after the beat at visits 5 to 7, over the creature's line; as its line ends at visits 1 to 4", () => {
+  it("starts her reaction `OVER_AT` (1.0 s) after the beat at visits 5 and 6, over the creature's line; at the last as its words end; as its line ends at visits 1 to 4", () => {
     expect(OVER_AT).toBe(1);
     expect(OVER_FROM).toBe(5);
     for (let n = 1; n <= 7; n++) {
       const seq = visitLines(n);
-      expect(seq[1]!.at, `visit ${n}`).toBeCloseTo(n >= 5 ? Math.min(OVER_AT, creatureTable()[n - 1]!.seconds) : creatureTable()[n - 1]!.seconds, 9);
+      const want = n >= WORDS_FROM ? creatureVoiced()[n - 1]! : n >= 5 ? Math.min(OVER_AT, creatureTable()[n - 1]!.seconds) : creatureTable()[n - 1]!.seconds;
+      expect(seq[1]!.at, `visit ${n}`).toBeCloseTo(want, 9);
       // Its voices last to the later of the two ends.
       expect(visitSeconds(n), `visit ${n}`).toBeCloseTo(Math.max(seq[0]!.seconds, seq[1]!.at + seq[1]!.seconds), 9);
     }
@@ -221,5 +227,69 @@ describe("the voices' files", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("a visit's two captions, and the last's words", () => {
+  const line = (seconds: number, name: string) => {
+    const data = new Float32Array(Math.round(seconds * 100)).fill(0.6);
+    return { duration: seconds, name, numberOfChannels: 1, length: data.length, sampleRate: 100, getChannelData: () => data } as unknown as AudioBuffer;
+  };
+  /** Visit `n` played frame by frame: when each caption was up, by the visit's clock. */
+  function played(n: number) {
+    const shown: { theirs: [number, number] | null; hers: [number, number] | null } = { theirs: null, hers: null };
+    let t = 0;
+    const files: HerFiles = { lines: HER_LINES.map((l) => line(2, l.file)), parts: [], creature: CREATURE_LINES.map((l) => line(4, l.file)) };
+    const voice = createHerVoice(
+      {
+        speak: () => undefined,
+        cut: () => undefined,
+        caption: (w) => void (w === null ? shown.hers && (shown.hers[1] = t) : (shown.hers = [t, Infinity])),
+        captionThey: (w) => void (w === null ? shown.theirs && (shown.theirs[1] = t) : (shown.theirs = [t, Infinity])),
+        creature: { play: () => undefined, to: () => undefined, cut: () => undefined },
+      },
+      () => files,
+    );
+    voice.visit(n, {});
+    for (; t < 12; t += 1 / 60) voice.step(1 / 60, true);
+    return shown;
+  }
+
+  it("keeps the creature's caption up on its own line for its own line's length at visits 5 to 7, hers on hers for hers, both at once", () => {
+    for (let n = 5; n <= 7; n++) {
+      const [theirs, hers] = visitLines(n);
+      const s = played(n);
+      expect(s.theirs, `visit ${n}`).not.toBeNull();
+      expect(s.hers, `visit ${n}`).not.toBeNull();
+      // Each up from its first word for its own line's length (a frame either way).
+      expect(Math.abs(s.theirs![0] - (theirs!.at + theirs!.lead)), `visit ${n}`).toBeLessThan(0.04);
+      expect(Math.abs(s.theirs![1] - (theirs!.at + theirs!.seconds)), `visit ${n}`).toBeLessThan(0.04);
+      expect(Math.abs(s.hers![0] - (hers!.at + hers!.lead)), `visit ${n}`).toBeLessThan(0.04);
+      expect(Math.abs(s.hers![1] - (hers!.at + hers!.seconds - hers!.tail)), `visit ${n}`).toBeLessThan(0.04);
+      // Both up together where hers comes in over its line.
+      if (n < 7) expect(s.hers![0], `visit ${n}`).toBeLessThan(s.theirs![1]);
+    }
+  });
+
+  it("starts her scream at the last as the creature's spoken words end (its file's `voiced`), not after its room's ring", () => {
+    const voiced = creatureVoiced();
+    expect(CREATURE_MANIFEST[6]!.voiced).toBeGreaterThan(CREATURE_MANIFEST[6]!.lead);
+    expect(voiced[6]).toBeCloseTo(CREATURE_MANIFEST[6]!.voiced as number, 9);
+    expect(voiced[6]!).toBeLessThan(CREATURE_MANIFEST[6]!.seconds - CREATURE_MANIFEST[6]!.tail);
+    expect(WORDS_FROM).toBe(7);
+    expect(visitLines(7)[1]!.at).toBeCloseTo(voiced[6]!, 9);
+    for (const n of [5, 6]) expect(visitLines(n)[1]!.at).toBe(OVER_AT);
+  });
+
+  it("gives the creature's line its own level back once her reaction over it has ended", () => {
+    const log: string[] = [];
+    const files: HerFiles = { lines: HER_LINES.map((l) => line(2, l.file)), parts: [], creature: CREATURE_LINES.map((l) => line(6, l.file)) };
+    const voice = createHerVoice(
+      { speak: () => undefined, cut: () => undefined, caption: () => undefined, creature: { play: (_b, l) => void log.push(`play ${l}`), to: (l) => void log.push(`to ${l}`), cut: () => undefined } },
+      () => files,
+    );
+    voice.visit(6, { creature: () => 0.5, her: () => ({ level: 0.4, creature: 0.2 }) });
+    for (let t = 0; t < 6; t += 1 / 60) voice.step(1 / 60, true);
+    expect(log).toEqual(["play 0.5", "to 0.2", "to 0.5"]);
   });
 });

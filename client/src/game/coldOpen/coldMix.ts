@@ -286,6 +286,8 @@ export const SWELL_PEAK = 0.62;
 export const CRACKLE_PEAK = 0.85;
 /** The least of her file her reaction is spoken at over the creature's line (visits 5 to 7): the creature's line is brought down under it. */
 export const HER_OVER_LEAST = 0.4;
+/** The most the creature's line is brought down under its own level for her reaction over it (dB). */
+export const EASE_MOST_DB = -10;
 /**
  * What else sounds with a visit's voice, at its loudest: under the last's hold the swell's and the build's peaks (each frame's tear and
  * crackle levelled together up to `burst`); and the creature's rattle (`rattle`). For her reaction, also the share of the creature's line's
@@ -322,9 +324,10 @@ function under(n: number, mix: ColdMix, reserve: VoiceReserve): number {
 export type Over = { readonly theirPeak: number; readonly theirLevel: number; readonly after: number };
 
 /**
- * Her reaction spoken over the creature's line (visits 5 to 7), for her file's peak: at full, or less where with the creature's line from
- * her start on and what sounds under them it would pass the ceiling less the margin; never under `HER_OVER_LEAST`, the creature's line
- * brought down from her start to make the room (`creature`, its new level), to nothing if it must.
+ * Her reaction spoken over the creature's line (visits 5 and 6, and at the last over its room's ring), for her file's peak: at full, or
+ * less where with the creature's line from her start on and what sounds under them it would pass the ceiling less the margin. Under
+ * `HER_OVER_LEAST` the creature's line is brought down from her start to make her room (`creature`, its new level), but never more than
+ * `EASE_MOST_DB` under its own; she takes what room is left.
  */
 export function overLevels(n: number, herPeak: number, over: Over, mix: ColdMix, reserve: VoiceReserve = {}): { level: number; creature: number } {
   const ceiling = dbGain(SUM_CEILING_DB - SUM_MARGIN_DB);
@@ -333,9 +336,9 @@ export function overLevels(n: number, herPeak: number, over: Over, mix: ColdMix,
   if (!(herPeak > 0)) return { level: 1, creature: over.theirLevel };
   const level = Math.min(1, (room - over.theirLevel * theirs) / herPeak);
   if (level >= HER_OVER_LEAST) return { level, creature: over.theirLevel };
-  const least = Math.min(1, HER_OVER_LEAST, Math.max(0, room / herPeak));
-  const creature = theirs > 0 ? Math.max(0, Math.min(over.theirLevel, (room - least * herPeak) / theirs)) : over.theirLevel;
-  return { level: least, creature };
+  const wanted = theirs > 0 ? (room - HER_OVER_LEAST * herPeak) / theirs : over.theirLevel;
+  const creature = Math.min(over.theirLevel, Math.max(over.theirLevel * dbGain(EASE_MOST_DB), wanted));
+  return { level: Math.max(0, Math.min(1, (room - creature * theirs) / herPeak)), creature };
 }
 
 /**

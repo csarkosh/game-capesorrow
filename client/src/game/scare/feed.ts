@@ -1,12 +1,10 @@
 /**
- * The game's picture as the scare can read it: the game's canvas's own captured stream (`captureStream`, 30 a second) played in a
- * muted `<video>` that is never put on the page, whose current frame is what is drawn (`image`), a frame or so late. A WebGPU canvas keeps
- * its picture only until the task that drew it ends, so a `drawImage` of the canvas itself from the scene's frame reads black; its
- * captured stream holds each frame as it is shown. Made only while the scare needs it (a torn frame ahead, or the measuring hook's
- * picture), and let go with the scare: the stream's tracks stopped and the element emptied.
- *
- * While it runs, the browser copies each new frame of the game's canvas into the stream (a copy of the canvas on the GPU, 30 a second)
- * and keeps a frame or two of it for the element; nothing is read on the main thread but the frames drawn from it.
+ * The game's picture as the scare can read it: the game's canvas's own captured stream (`captureStream`) played in a muted `<video>`
+ * that is never put on the page, whose current frame is what is drawn (`image`), a frame or so late. A WebGPU canvas keeps its picture
+ * only until the task that drew it ends, so a `drawImage` of the canvas itself from the scene's frame reads black; its captured stream
+ * holds each frame as it is shown. The stream captures nothing on its own (`FEED_FPS` 0): a frame is copied only when asked (`frame`,
+ * each frame the scare needs the picture), so it can be made once, as the scene starts, and cost nothing until then. Let go with the
+ * scare, or once the scare will not need it again: the stream's tracks stopped and the element emptied.
  */
 
 /** The game's canvas as the feed reads it. */
@@ -19,11 +17,16 @@ export type GameImage = {
   readonly height: number;
 };
 
-export type GameFeed = GameImage & { dispose(): void };
+export type GameFeed = GameImage & {
+  /** The game's canvas's next frame copied into the stream (a copy on the GPU). */
+  frame(): void;
+  dispose(): void;
+};
 
 /** `HTMLMediaElement.HAVE_CURRENT_DATA`: a frame to draw. */
 const HAVE_CURRENT_DATA = 2;
-export const FEED_FPS = 30;
+/** The stream's own rate: none, a frame only when asked. */
+export const FEED_FPS = 0;
 
 /** The feed, or null where the canvas cannot be captured or its stream cannot be played (its tracks then stopped). */
 export function createGameFeed(doc: Document, game: FeedSource): GameFeed | null {
@@ -62,6 +65,14 @@ export function createGameFeed(doc: Document, game: FeedSource): GameFeed | null
     },
     get height() {
       return ready() ? video.videoHeight : 0;
+    },
+    frame() {
+      if (gone) return;
+      try {
+        (stream.getVideoTracks()[0] as (MediaStreamTrack & { requestFrame?(): void }) | undefined)?.requestFrame?.();
+      } catch {
+        // Nothing is copied: the frame before is drawn.
+      }
     },
     dispose() {
       if (gone) return;
