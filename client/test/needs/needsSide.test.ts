@@ -3,24 +3,25 @@ import { WALK_SIDE } from "../../src/game.js";
 import { awakeCount, createNeedsSide, THOUGHT_SECONDS, waitingLine } from "../../src/game/needs/needsSide.js";
 import { DRUNK_VIEW } from "../../src/game/needs/drunkLook.js";
 import { THOUGHTS } from "../../src/game/peopleWords.js";
-import { ASLEEP, OUTSIDE, SITTING } from "../../src/sim/inside/rooms.js";
+import { ASLEEP, OUTSIDE, SITTING, WASHING } from "../../src/sim/inside/rooms.js";
 import { HOUR_TICKS, newNeeds, type Needs } from "../../src/sim/needs/needs.js";
 import { newRide } from "../../src/sim/car/rules.js";
 import type { WalkState, Walker } from "../../src/sim.js";
 
-type Log = { heard: (string | null)[]; heardDrunk: boolean[]; dark: boolean[]; blur: number[]; prompt: (string | null)[]; growls: number; swallows: number };
+type Log = { heard: (string | null)[]; heardDrunk: boolean[]; dark: boolean[]; blur: number[]; prompt: (string | null)[]; growls: number; swallows: number; wet: number[]; shower: boolean[] };
 
 function setup(): { host: never; log: Log; time: { now: number } } {
-  const log: Log = { heard: [], heardDrunk: [], dark: [], blur: [], prompt: [], growls: 0, swallows: 0 };
+  const log: Log = { heard: [], heardDrunk: [], dark: [], blur: [], prompt: [], growls: 0, swallows: 0, wet: [], shower: [] };
   const time = { now: 100 };
   const host = {
     base: { hour: 12 }, appliedHour: 12, touchStart: false,
     touchModel: { interactDown: () => undefined, interactUp: () => undefined },
-    ambient: { growl: () => log.growls++, swallow: () => log.swallows++ },
+    ambient: { growl: () => log.growls++, swallow: () => log.swallows++, shower: (on: boolean) => log.shower.push(on) },
     hud: {
       setHeard: (l: string | null, drunk?: boolean) => { log.heard.push(l); log.heardDrunk.push(drunk === true); },
       setDark: (d: boolean) => log.dark.push(d),
       setBlur: (px: number) => log.blur.push(px),
+      setWet: (w: number) => log.wet.push(w),
       setPrompt: (l: string | null) => log.prompt.push(l),
     },
   };
@@ -132,5 +133,24 @@ describe("the needs' half of a session", () => {
     expect(log.growls).toBeGreaterThan(0);
     expect(log.growls).toBeLessThanOrEqual(10);
     expect(log.swallows).toBe(0);
+  });
+  it("in the shower: water comes over the screen and the hum and the water are heard, never dark; after, it runs off and stops", () => {
+    const { host, log, time } = setup();
+    const side = createNeedsSide(host, WALK_SIDE, { clock: () => time.now, reduced: () => false });
+    const me = walker(1, needsAt({}), WASHING);
+    for (let i = 0; i < 60; i++) {
+      side.afterSync(undefined as never, stateOf(10 + i, me), 1, me, null);
+      time.now += 1 / 60;
+    }
+    expect(log.dark.filter((d) => d)).toHaveLength(0);
+    expect(log.wet.at(-1)).toBeCloseTo(1, 6);
+    expect(log.shower.at(-1)).toBe(true);
+    const out = walker(1, needsAt({}), OUTSIDE);
+    for (let i = 0; i < 120; i++) {
+      side.afterSync(undefined as never, stateOf(70 + i, out), 1, out, null);
+      time.now += 1 / 60;
+    }
+    expect(log.wet.at(-1)).toBe(0);
+    expect(log.shower.at(-1)).toBe(false);
   });
 });

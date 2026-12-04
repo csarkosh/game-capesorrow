@@ -19,6 +19,7 @@ import { createGauges } from "./game/car/gaugesDraw.js";
 import { speedUnit } from "./game/units.js";
 import type { MapFrame } from "./game/map/mapFeed.js";
 import { createMinimap } from "./game/map/minimap.js";
+import { createShowerScreen, type ShowerScreen } from "./game/needs/showerScreen.js";
 
 const STYLE = `
 .walk-hud { position: absolute; inset: 0; pointer-events: none; font: 14px/1.4 ui-monospace, Menlo, monospace; color: #e8e8ea; }
@@ -204,6 +205,8 @@ export type WalkHud = PageHud & {
   setDark(dark: boolean): void;
   /** The drunk look's blur over the view, in CSS pixels (0 none); the view is softened by the page, and no line of the HUD is. */
   setBlur(px: number): void;
+  /** How wet the screen is with the shower's water (0 dry, to 1: `game/needs/showerScreen.ts`); the layer is made the first time it is wet. */
+  setWet(amount: number): void;
   /** The lines the town's people are saying, each over its speaker's head: across and down as shares of the view, the words, and how much of it shows. */
   /** The local player as the map is to show them, or null where there is none (the map is then hidden). */
   setMap(frame: MapFrame | null): void;
@@ -370,6 +373,8 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   cover.className = "dark";
   const blur = document.createElement("div");
   blur.className = "blur";
+  // The shower's water over the view, made the first time a player showers (`setWet`).
+  let wet: ShowerScreen | null = null;
   const status = document.createElement("div");
   status.className = "line status";
   const flash = document.createElement("div");
@@ -529,6 +534,11 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       cover.style.transition = `opacity ${dark ? DARK_MS : CLEAR_MS}ms ease`;
       cover.style.opacity = dark ? "1" : "0";
     },
+    setWet(amount) {
+      if (amount <= 0 && wet === null) return;
+      wet ??= createShowerScreen(root, cover.nextSibling);
+      wet.set(amount);
+    },
     setBlur(px) {
       const on = px > 0;
       if (on) {
@@ -633,6 +643,8 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
     dispose() {
       if (flashTimer !== null) clearTimeout(flashTimer);
       map?.dispose();
+      wet?.dispose();
+      wet = null;
       HORN_HELD.button = false;
       if (typeof document !== "undefined") document.documentElement?.classList?.remove("cape-driving");
       root.remove();

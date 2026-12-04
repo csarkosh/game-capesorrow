@@ -22,8 +22,8 @@ import { menuOf, servesOf, spotAt, spotsOf, type Spot } from "./spots.js";
  * (`game/needs/sips.ts`). What it does to the needs counts when it lands on the table, so getting up halfway through still counts it.
  */
 export const SERVE_TICKS = 240, EAT_TICKS = 1200;
-/** Ticks a shower takes. */
-export const WASH_TICKS = 300;
+/** Ticks a shower takes: 12 s, the water running and the player humming (`game/needs/showerSound.ts`). */
+export const WASH_TICKS = 720;
 /** The drinks at which the bar refuses alcohol. */
 export const CUT_OFF = 6;
 /** How far beside a spot (metres) a player is put when they get up, tried at these distances. */

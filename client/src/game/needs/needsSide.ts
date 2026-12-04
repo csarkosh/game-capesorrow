@@ -13,7 +13,7 @@ import type { WalkClient, WalkHost, WalkRenderer } from "../../game.js";
 import type { WalkHud } from "../../hud.js";
 import type { WalkState, WalkWorld, Walker } from "../../sim.js";
 import { FOOT } from "../../sim/car/types.js";
-import { ASLEEP } from "../../sim/inside/rooms.js";
+import { ASLEEP, WASHING } from "../../sim/inside/rooms.js";
 import { drinksNow, levelOf } from "../../sim/needs/needs.js";
 import { THOUGHTS, THOUGHT_IDS } from "../peopleWords.js";
 import { promptShown } from "../car/side.js";
@@ -21,6 +21,7 @@ import type { GameSoundApi } from "../sound.js";
 import { WAITING_FOR } from "../words.js";
 import { blinking, newBlinks } from "./blinks.js";
 import { needsDark } from "./fades.js";
+import { wetStep } from "./showerScreen.js";
 import { newCues, stepCues } from "./cues.js";
 import { DRUNK_VIEW, blurOf, swayOf } from "./drunkLook.js";
 import { newThoughts, stepThoughts } from "./thoughts.js";
@@ -84,6 +85,9 @@ export function createNeedsSide(
   let clean = true;
   const levels = { thirst: 0 as 0 | 1 | 2, hunger: 0 as 0 | 1 | 2, sleep: 0 as 0 | 1 | 2, smell: 0 as 0 | 1 | 2 };
   let blur = -1;
+  // How wet the screen is with the shower's water, and the clock it was last stepped at.
+  let wet = 0;
+  let wetAt = -1;
   const setBlur = (px: number): void => {
     if (px === blur) return;
     blur = px;
@@ -99,6 +103,10 @@ export function createNeedsSide(
     DRUNK_VIEW.roll = 0;
     DRUNK_VIEW.yaw = 0;
     setBlur(0);
+    if (wet > 0) host.hud.setWet(0);
+    wet = 0;
+    wetAt = -1;
+    host.ambient.shower(false);
     waiting = false;
   };
   const press = { down: () => host.touchModel.interactDown(), up: () => host.touchModel.interactUp() };
@@ -147,8 +155,16 @@ export function createNeedsSide(
       // The caption stands over what the room's murmur set, until it is time for it to go.
       if (now < caption.until) host.hud.setHeard(caption.text, caption.drunk);
 
-      // The bed and the shower fade the screen out, and in again as the player is up (the doors' own dark).
-      if (self.ride.phase === FOOT && needsDark(self.inside.phase, self.inside.ticks)) host.hud.setDark(true);
+      // The bed fades the screen out, and in again as the player is up (the doors' own dark).
+      if (self.ride.phase === FOOT && needsDark(self.inside.phase)) host.hud.setDark(true);
+
+      // The shower: water over the screen, eased in and out, and its hiss and the hum (`showerScreen.ts`, `showerSound.ts`).
+      const washing = onFoot && self.inside.phase === WASHING;
+      const wetNext = wetStep(wet, washing, wetAt < 0 ? 0 : now - wetAt);
+      wetAt = now;
+      if (wetNext !== wet || (washing && wet === 0)) host.hud.setWet(wetNext);
+      wet = wetNext;
+      host.ambient.shower(washing);
 
       // The drinks: the view's sway for the town's `shot` and the page's blur.
       swayOf(drinks, now, reduced(), DRUNK_VIEW);

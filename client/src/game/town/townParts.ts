@@ -68,7 +68,7 @@ import { after, createLateJoin, nextFrame, type LateJoin } from "./lateJoin.js";
 import { HAND_SWITCH } from "../hand/handSwitch.js";
 import { roomDrawn } from "../insideReady.js";
 import { createInsideParts, hidesTown, insidePeople, whereOf, type InsideParts } from "./insideParts.js";
-import { fitsInRoom, roomOf, SITTING, type Inside } from "../../sim/inside/rooms.js";
+import { fitsInRoom, roomOf, SITTING, WASHING, type Inside } from "../../sim/inside/rooms.js";
 import { WALKER_KEY, createPeopleParts, type PeopleParts, type PlacedPerson } from "./peopleParts.js";
 import { newDazzle, shieldOf, stepDazzle, type DazzleSet } from "./peopleDazzle.js";
 import { fenceHolds, newFence, stepFence } from "./peopleFence.js";
@@ -286,6 +286,14 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   const sip: Sip = { lift: 0, left: 1, inHand: false };
   let sipDrink = false;
   const SIP_PITCH = -0.2, BITE_PITCH = 0.05;
+  // The spot ids of the showers running in the built room this frame, the room, and the clock the water falls by.
+  const washing: number[] = [];
+  let washRoom = 0;
+  let waterClock = 0;
+  const addWashing = (p: unknown): void => {
+    const ins = (p as { inside?: Inside }).inside;
+    if (ins !== undefined && ins.place === washRoom && ins.phase === WASHING) washing.push(ins.spot);
+  };
   const waiter = newWaiter();
   // The player's hand and torch (`../hand/handParts.ts`) and the left arm with the watch (`../hand/watchParts.ts`), each loaded from its file when it is first wanted, or ahead of
   // that once the world has stood a while (`../hand/armLoad.ts`); a file that does not load is said so once and its arm is not drawn. Then the materials that read the torch's beam
@@ -942,6 +950,12 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       else { sip.lift = 0; sip.left = 1; sip.inHand = false; }
       sipDrink = served !== null && isDrink(served.item);
       inside?.serve(served, sip);
+      // The showers running in the built room: every player washing there, the local one or another (`../needs/showerWater.ts`).
+      waterClock += dt;
+      washing.length = 0;
+      washRoom = inside?.built() ?? 0;
+      if (washRoom !== 0) state.players.forEach(addWashing);
+      inside?.water(washing, waterClock);
       whereNow = whereOf(by);
       townHidden = hidesTown(by);
       people?.setInside(whereNow);

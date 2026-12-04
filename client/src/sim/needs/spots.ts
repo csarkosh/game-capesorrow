@@ -54,7 +54,9 @@ function make(room: InsideRoom): readonly Spot[] {
       out.push({ kind: "seat", id: it.id * 2 + 1, s: it.s, d: it.d, y, ...world(it.face.s, it.face.d), ha: 0, hb: 0 });
     } else if (it.kind === "bed" || it.kind === "shower") {
       const foot = footOf(it.kind, it.p);
-      out.push({ kind: it.kind, id: it.id * 2 + 1, s: it.s, d: it.d, y, ...world(it.face.s, it.face.d), ha: foot?.ha ?? 0, hb: foot?.hb ?? 0 });
+      // In the shower a player faces the head on its back wall, the way the stall's front looks reversed.
+      const way = it.kind === "shower" ? world(-it.face.s, -it.face.d) : world(it.face.s, it.face.d);
+      out.push({ kind: it.kind, id: it.id * 2 + 1, s: it.s, d: it.d, y, ...way, ha: foot?.ha ?? 0, hb: foot?.hb ?? 0 });
     }
   }
   return out;
