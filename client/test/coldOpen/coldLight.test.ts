@@ -2,6 +2,7 @@ import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { agx, paintStep } from "@csarkosh/engine/game/gradeParams";
 import { exposureUnder } from "@csarkosh/engine/game/weather";
+import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import {
   COLD_WINDOWS, HOME_WASH, WASH_FRONT, WASH_SIDE, WASH_UNDER, WASH_OVER, coldTown, homeBox, homeLight, homeLightKnob, homeWashOf, washGainsAt,
@@ -103,52 +104,94 @@ describe("home's wash", () => {
     }
   }, timeLimit(240_000));
 
-  it("keeps its numbers: a soft, slightly cool white, bright from 200 m out and eased down from there to 40 m", () => {
-    expect(HOME_WASH).toEqual({ r: 0.86, g: 0.93, b: 1, gain: 3.6, nearGain: 0.7, windows: 2.4, nearWindows: 1, from: 200, near: 40 });
-    // Slightly cool: blue over green over red, red still most of the way to white.
-    expect(HOME_WASH.b).toBeGreaterThan(HOME_WASH.g);
-    expect(HOME_WASH.g).toBeGreaterThan(HOME_WASH.r);
-    expect(HOME_WASH.r).toBeGreaterThanOrEqual(0.85);
-    for (const d of [200, 300, 450, 700]) expect(washGainsAt(d, HOME_WASH), `${d} m`).toEqual({ walls: 3.6, windows: 2.4 });
-    for (const d of [40, 19, 5, 0]) expect(washGainsAt(d, HOME_WASH), `${d} m`).toEqual({ walls: 0.7, windows: 1 });
+  it("keeps its numbers: a source the grade leaves white, bright from 200 m out and eased down from there to 40 m", () => {
+    expect(HOME_WASH).toEqual({ r: 1, g: 0.395, b: 0.39, gain: 5.3, nearGain: 1, windows: 3.95, nearWindows: 1.45, from: 200, near: 40 });
+    for (const d of [200, 300, 450, 700]) expect(washGainsAt(d, HOME_WASH), `${d} m`).toEqual({ walls: 5.3, windows: 3.95 });
+    for (const d of [40, 19, 5, 0]) expect(washGainsAt(d, HOME_WASH), `${d} m`).toEqual({ walls: 1, windows: 1.45 });
     // Eased: a smooth step of the distance between, never brighter nearer.
     const mid = washGainsAt(120, HOME_WASH);
-    expect(mid.walls).toBeCloseTo(0.7 + (3.6 - 0.7) * 0.5, 12);
-    expect(mid.windows).toBeCloseTo(1 + (2.4 - 1) * 0.5, 12);
+    expect(mid.walls).toBeCloseTo(1 + (5.3 - 1) * 0.5, 12);
+    expect(mid.windows).toBeCloseTo(1.45 + (3.95 - 1.45) * 0.5, 12);
     for (let d = 0; d < 300; d += 0.5) {
       expect(washGainsAt(d + 0.5, HOME_WASH).walls).toBeGreaterThanOrEqual(washGainsAt(d, HOME_WASH).walls - 1e-12);
       expect(washGainsAt(d + 0.5, HOME_WASH).windows).toBeGreaterThanOrEqual(washGainsAt(d, HOME_WASH).windows - 1e-12);
     }
   });
 
-  it("reaches the screen far as a cool white, and near does not bloom: its walls under the halation's threshold, its windows no brighter than the old porch lamp near", () => {
-    // A wall of middling paint (albedo 0.5): the wash lights it at its floor plus its own share (`WASH_FLOOR` 0.35: 0.675 of the gain).
-    const wall = 0.35 + 0.65 * 0.5;
-    // Far: the walls and the windows white, cool (blue at least green at least red), red at least seven tenths of green.
-    for (const k of [HOME_WASH.gain * wall, HOME_WASH.windows]) {
-      const c = graded(WASH, k);
-      expect(c.b, `${k}`).toBeGreaterThanOrEqual(c.g);
-      expect(c.g, `${k}`).toBeGreaterThanOrEqual(c.r);
-      expect(c.r / c.g, `${k}`).toBeGreaterThanOrEqual(0.7);
-      expect(c.g, `${k}`).toBeGreaterThan(0.6);
+  it("reaches the screen white at every distance, the porch's included, and near does not bloom", () => {
+    /** The share of the gain a wall of albedo `a` gives back (`WASH_FLOOR` 0.35 plus the rest of its own colour). */
+    const share = (a: number): number => 0.35 + 0.65 * a;
+    // White: the grade's teal pull and the source's warmth cancel, at every brightness it is lit at from the porch out to 450 m. A wall
+    // of middling paint and the windows: red, green and blue within 0.03 of one another at the porch (40 m and in), within 0.055 on the way
+    // there. A dark roof and the palest paint, lit fainter and brighter at the same distance, which no one colour holds alike: within 0.06.
+    for (let d = 0; d <= 450; d += 5) {
+      const gains = washGainsAt(d, HOME_WASH);
+      const mid = d <= HOME_WASH.near ? 0.03 : 0.055;
+      for (const [k, within] of [[gains.walls * share(0.5), mid], [gains.windows, mid], [gains.walls * share(0.1), 0.06], [gains.walls * share(0.8), 0.06]] as const) {
+        const c = graded(WASH, k);
+        expect(Math.abs(c.r - c.g), `${d} m, ${k.toFixed(2)}`).toBeLessThanOrEqual(within);
+        expect(Math.abs(c.g - c.b), `${d} m, ${k.toFixed(2)}`).toBeLessThanOrEqual(within);
+      }
     }
-    // The windows far as bright to the halation as the old lamp at its most (`HOME_GAIN_MOST` 4 of red over the rest, 0.6): over it the
-    // blur's taps throw copies of a source this small.
+    // Far: bright, the town's one white thing.
+    expect(graded(WASH, HOME_WASH.gain * share(0.5)).g).toBeGreaterThan(0.65);
+    expect(graded(WASH, HOME_WASH.windows).g).toBeGreaterThan(0.7);
+    // The windows far no brighter to the halation than 2.62 (a red over the rest of 0.6 times 4, exposed): over it the blur's taps
+    // throw copies of a source this small.
     expect(measure(WASH, HOME_WASH.windows)).toBeLessThanOrEqual(4 * 0.6 * exposure + 1e-9);
-    // Near: a middling wall under the threshold, so the house does not swell into a ball of light at the porch; the brightest paint
-    // (albedo 0.8) barely over it.
-    expect(measure(WASH, HOME_WASH.nearGain * wall)).toBeLessThan(0.5);
-    expect(measure(WASH, HOME_WASH.nearGain * (0.35 + 0.65 * 0.8))).toBeLessThan(0.65);
-    // The windows near no brighter to the halation than the old porch lamp was near (its near gain 1.5 on (1, 0.4, 0): 0.98).
-    expect(measure(WASH, HOME_WASH.nearWindows)).toBeLessThanOrEqual(measure([1, 0.4, 0], 1.5) + 0.05);
-    // What the grade makes of it near: the teal pull draws a light this faint toward the sky's teal, so the walls near read pale cyan, not
-    // white (green and blue over red), and the windows a paler cyan-white.
-    const near = graded(WASH, HOME_WASH.nearGain * wall);
-    expect(near.g).toBeGreaterThan(near.r);
-    expect(near.b).toBeGreaterThanOrEqual(near.g);
-    const nearWindow = graded(WASH, HOME_WASH.nearWindows);
-    expect(nearWindow.g).toBeGreaterThan(near.g);
+    // Near: a middling wall under the threshold (0.5), so the house does not swell into a ball of light at the porch; the palest paint
+    // barely over it; the windows a soft halo each (under 1).
+    expect(measure(WASH, HOME_WASH.nearGain * share(0.5))).toBeLessThan(0.5);
+    expect(measure(WASH, HOME_WASH.nearGain * share(0.8))).toBeLessThan(0.65);
+    expect(measure(WASH, HOME_WASH.nearWindows)).toBeLessThan(1);
+    // Near, a soft white: the walls a light grey, the windows brighter.
+    const near = graded(WASH, HOME_WASH.nearGain * share(0.5));
+    expect(near.g).toBeGreaterThan(0.2);
+    expect(graded(WASH, HOME_WASH.nearWindows).g).toBeGreaterThan(0.35);
   });
+
+  it("follows the house's size on the screen under the zoom: at 100 m and 200 m through 0.45 rad it is lit as near as it is drawn", () => {
+    const seed = SEEDS[0]!;
+    const home = homeFor(seed)!;
+    const box = homeBox(seed)!;
+    const mid = (box.y0 + box.y1) / 2;
+    const at = homeWashOf(null);
+    const share = 0.35 + 0.65 * 0.5;
+    for (const d of [100, 200]) {
+      const x = box.cx + home.front.x * d;
+      const z = box.cz + home.front.z * d;
+      // Through the game's own lens, as far as it is.
+      expect(at(seed, x, mid, z, GAME_FOV)!.walls, `${d} m`).toBeCloseTo(washGainsAt(d, HOME_WASH).walls, 9);
+      // Through the zoom's, as near as it is drawn: the distance times tan(0.225) over tan(0.7), about 0.27 of it.
+      const zoomed = at(seed, x, mid, z, 0.45)!;
+      const seen = (d * Math.tan(0.225)) / Math.tan(0.7);
+      expect(seen / d).toBeCloseTo(0.2717, 4);
+      expect(zoomed.walls, `${d} m`).toBeCloseTo(washGainsAt(seen, HOME_WASH).walls, 9);
+      expect(zoomed.windows, `${d} m`).toBeCloseTo(washGainsAt(seen, HOME_WASH).windows, 9);
+      // No ball of light at full zoom: a middling wall under the halation's threshold.
+      expect(measure(WASH, zoomed.walls * share), `${d} m`).toBeLessThan(0.5);
+    }
+  }, timeLimit(120_000));
+
+  it("washes no neighbour: no other building's walls stand inside the box", () => {
+    for (const seed of SEEDS) {
+      const home = homeFor(seed)!;
+      const box = homeBox(seed)!;
+      const g = stepGround(seed);
+      for (const b of g.plan.buildings) {
+        if (b.id === home.building || b.kind === "pier") continue;
+        const lv = buildingLevels(g, b);
+        for (const su of [-1, -0.5, 0, 0.5, 1]) for (const sv of [-1, -0.5, 0, 0.5, 1]) {
+          if (Math.abs(su) < 1 && Math.abs(sv) < 1) continue;
+          const [x, z] = lv.corner(su, sv);
+          const dx = x - box.cx;
+          const dz = z - box.cz;
+          const inside = Math.abs(dx * box.tx + dz * box.tz) < box.halfT && Math.abs(-dx * box.tz + dz * box.tx) < box.halfN;
+          expect(inside, `seed ${seed}, building ${b.id}`).toBe(false);
+        }
+      }
+    }
+  }, timeLimit(240_000));
 
   it("is handed to the town's part each frame at the eye's distance, with its box and its colour, and read back by the measuring call", () => {
     const seed = SEEDS[0]!;
@@ -158,15 +201,15 @@ describe("home's wash", () => {
     const at = homeWashOf(knob);
     for (const d of [400, 200, 120, 40, 5]) {
       const eye = { x: box.cx + home.front.x * d, y: box.y0 + 2, z: box.cz + home.front.z * d };
-      const w = at(seed, eye.x, eye.y, eye.z)!;
+      const w = at(seed, eye.x, eye.y, eye.z, GAME_FOV)!;
       const dist = Math.hypot(eye.x - box.cx, eye.y - (box.y0 + box.y1) / 2, eye.z - box.cz);
       const gains = washGainsAt(dist, HOME_WASH);
-      expect(w).toEqual({ ...box, r: 0.86, g: 0.93, b: 1, walls: gains.walls, windows: gains.windows });
+      expect(w).toEqual({ ...box, r: 1, g: 0.395, b: 0.39, walls: gains.walls, windows: gains.windows });
       const read = homeLight(knob);
       expect([read.drawnGain, read.drawnWindows], `${d} m`).toEqual([gains.walls, gains.windows]);
     }
     // With no knob, the scene's own numbers.
-    expect(homeWashOf(null)(seed, box.cx + 500, 0, box.cz)).toMatchObject({ walls: 3.6, windows: 2.4, r: 0.86 });
+    expect(homeWashOf(null)(seed, box.cx + 500, 0, box.cz, GAME_FOV)).toMatchObject({ walls: 5.3, windows: 3.95, r: 1 });
   }, timeLimit(120_000));
 
   it("accepts the measuring call's numbers, bounded, and answers the halation's threshold as a gain of its colour", () => {
@@ -174,7 +217,8 @@ describe("home's wash", () => {
     const read = homeLight(knob);
     expect(read).toMatchObject(HOME_WASH);
     expect(Object.keys(read).sort()).toEqual(["b", "drawnGain", "drawnWindows", "from", "g", "gain", "near", "nearGain", "nearWindows", "r", "tapStep", "thresholdGain", "windows"]);
-    expect(read.thresholdGain).toBeCloseTo(0.5 / ((0.2126 * 0.86 + 0.7152 * 0.93 + 0.0722) * exposure), 6);
+    // This colour's glow measure is its red over the rest (0.605), not its luminance (0.52).
+    expect(read.thresholdGain).toBeCloseTo(0.5 / (0.605 * exposure), 6);
     expect(read.tapStep).toBeCloseTo(23.8, 1);
     // Out of bounds: none accepted; `near` no further than `from`.
     expect(homeLight(knob, { gain: -1, windows: Number.NaN, from: 0, near: -2, r: -0.1 })).toMatchObject(HOME_WASH);
@@ -183,7 +227,7 @@ describe("home's wash", () => {
     expect(homeLight(knob, { gain: 5, nearWindows: 0.5, from: 150, near: 30, r: 1, g: 1, b: 1 })).toMatchObject({ gain: 5, nearWindows: 0.5, from: 150, near: 30, r: 1, g: 1, b: 1 });
     const seed = SEEDS[0]!;
     const box = homeBox(seed)!;
-    expect(homeWashOf(knob)(seed, box.cx + 400, (box.y0 + box.y1) / 2, box.cz)).toMatchObject({ walls: 5, r: 1, g: 1, b: 1 });
+    expect(homeWashOf(knob)(seed, box.cx + 400, (box.y0 + box.y1) / 2, box.cz, GAME_FOV)).toMatchObject({ walls: 5, r: 1, g: 1, b: 1 });
     // A copy each time.
     const copy = homeLight(knob);
     copy.gain = 99;

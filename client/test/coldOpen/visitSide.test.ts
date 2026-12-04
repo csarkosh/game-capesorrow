@@ -956,7 +956,7 @@ describe("the opening's zoom on home, through the side", () => {
   const marks = (HER_LINES[0]!.marks ?? []).map((m) => LINE_AT + m);
   const keys: BarExitKey[] = barExitScript(DOOR, HOME, [{ x: 12, y: 6, z: -17, seen: true }], marks);
   const handOver = LINE_AT + openingEnds()!;
-  const zoom = openingZoom(marks, barExitStop(DOOR, HOME).pos, HOME, true)!;
+  const zoom = openingZoom(marks, barExitStop(DOOR, HOME).pos, HOME, LINE_AT + openingEnds()!);
   const opening: ColdOpening = { keys, handOver, lineAt: LINE_AT, door: DOOR, zoom };
   /** The lens the stage asks for in each frame of a run (null: the game's own), with the run's scene time at the frame's end. */
   async function run(o: ColdOpening, pause: { at: number; frames: number } | null = null) {
@@ -994,11 +994,12 @@ describe("the opening's zoom on home, through the side", () => {
     for (let i = 1; i < drawn.length; i++) expect(Math.abs(drawn[i]! - drawn[i - 1]!), `frame ${i}`).toBeLessThan(0.02);
   });
 
-  it("stands still through a pause, on the push and on the hold", async () => {
+  it("stands still through a pause, on the push and as it widens back", async () => {
     for (const s of [zoom.at + 1.5, zoom.full + 0.5]) {
       const { lens, paused } = await run(opening, { at: s, frames: 2 * FPS });
-      const first = paused.indexOf(true);
-      const held = lens.slice(first, first + 2 * FPS);
+      // Every paused frame the same lens as the first.
+      const held = lens.filter((_, i) => paused[i]);
+      expect(held.length, `${s}`).toBeGreaterThan(FPS);
       expect(held.every((l) => l === held[0]), `${s}`).toBe(true);
       expect(held[0], `${s}`).not.toBeNull();
       // And on again from there with no jump.

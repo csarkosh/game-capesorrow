@@ -11,18 +11,19 @@ import { EMPTY_GAME, WALK_SIDE } from "../../src/game.js";
 import { COLD_LOOK, COLD_LOOKS, COLD_RAIN, COLD_TOWN, coldLookNameOf, coldOpenGame } from "../../src/game/coldOpen/coldGame.js";
 import { modelsAhead } from "../../src/game/town/modelsAhead.js";
 import { FILES_LOOK_FRAMES, PARTY_WAIT_MS, createColdOpenSide } from "../../src/game/coldOpen/coldSide.js";
-import { COLD_RULES, COLD_WALK, coldOpening, coldSpawn, coldStart, createColdWorld, openingFor, redWindows } from "../../src/game/coldOpen/coldWorld.js";
+import { COLD_RULES, COLD_WALK, STRETCH_MOST, STRETCH_TURN, coldOpening, coldSpawn, coldStart, createColdWorld, openingFor, redWindows } from "../../src/game/coldOpen/coldWorld.js";
 import { CATCH_BLACK_MS, CATCH_STRIKE_MS } from "../../src/game/coldOpen/coldCatch.js";
 import type { ColdBeat } from "../../src/game/coldOpen/coldCues.js";
 import { emptyStage } from "../../src/game/coldOpen/director.js";
 import { VISITS, createVisits, type VisitsInput } from "../../src/game/coldOpen/visits.js";
 import type { SceneBeat } from "../../src/game/coldOpen/coldCues.js";
 import type { SceneDirector } from "../../src/game/coldOpen/coldSide.js";
-import { LINE_AT, START_OUT, barExitAt, barExitEnd, barExitStop, redLookedAt } from "../../src/game/coldOpen/barExit.js";
+import { LINE_AT, START_OUT, ZOOM, barExitAt, barExitEnd, barExitStop, redLookedAt } from "../../src/game/coldOpen/barExit.js";
+import { openingEnds } from "../../src/game/coldOpen/herVoice.js";
 import { HER_LINES, HER_MANIFEST } from "../../src/game/coldOpen/herLines.js";
 import { directorTown } from "../../src/game/coldOpen/coldTown.js";
 import { walkGround } from "../../src/sim/car/start.js";
-import { homeFor } from "../../src/game/coldOpen/home.js";
+import { FACE_ALONG, homeFor, pointAlong } from "../../src/game/coldOpen/home.js";
 import { COLD_WINDOWS, homeLightKnob } from "../../src/game/coldOpen/coldLight.js";
 import { COLD_DEBUG_DEV_ONLY, COLD_OPEN_NOT_PLAYING } from "../../src/game/words.js";
 import { answerColdOpen, COLD_LOOK_NAMES } from "../../src/game/coldOpen/coldOpenCommand.js";
@@ -105,9 +106,9 @@ describe("the cold-open game", () => {
     const stop = barExitStop(door, aim);
     expect(o.keys.at(-1)!.pos).toEqual(stop.pos);
     expect(o.keys.at(-1)!.look).toEqual(stop.look);
-    // Home: the porch light where it is in sight from the start, else the way home.
+    // Home: its light's place where it is in sight from the start (its height too, for the last look's pitch), else the way home.
     const home = homeFor(SEED)!;
-    expect(aim).toEqual(home.seen ? { x: home.porch.x, z: home.porch.z } : expect.anything());
+    expect(aim).toEqual(home.seen ? { x: home.porch.x, y: home.porch.y, z: home.porch.z } : expect.anything());
     // Her line from 0:03, her looks on its marks; the controls hers as its last word ends.
     expect(o.lineAt).toBe(LINE_AT);
     const said = HER_MANIFEST[0]!;
@@ -146,6 +147,67 @@ describe("the cold-open game", () => {
     expect(code("game/coldOpen/coldGame.ts")).toMatch(/createHostSession\(COLD_WALK, createColdWorld\(/);
     expect(code("game/coldOpen/coldGame.ts")).toMatch(/createClientSession\(COLD_WALK, createColdWorld\(/);
   });
+});
+
+describe("the opening's last look and its zoom, on real towns", () => {
+  /** The eye's height at the opening's stop, and the angle under the level from it to a point. */
+  const eyeY = (seed: number): number => coldOpening(seed)!.door.y + 1.6;
+
+  it("pitches the last look to home's light on the towns where it stands highest over her (seeds 14 and 9), so the zoom keeps it in frame", () => {
+    for (const seed of [14, 9]) {
+      const home = homeFor(seed)!;
+      expect(home.seen, `seed ${seed}`).toBe(true);
+      const o = openingFor(seed, false, directorTown(seed, walkGround(seed)))!;
+      const stop = o.keys.at(-1)!.pos;
+      const want = Math.atan2(-(home.porch.y - eyeY(seed)), Math.hypot(home.porch.x - stop.x, home.porch.z - stop.z));
+      // About two degrees up on these towns: looked up at.
+      expect(want, `seed ${seed}`).toBeLessThan(-0.03);
+      expect(o.keys.at(-1)!.look.pitch, `seed ${seed}`).toBeCloseTo(want, 9);
+      expect(o.keys.at(-1)!.look.yaw, `seed ${seed}`).toBeCloseTo(Math.atan2(home.porch.x - stop.x, home.porch.z - stop.z), 9);
+      // The zoom on it, its lens the narrowest, its light at the middle of the frame.
+      expect(o.zoom!.lens, `seed ${seed}`).toBe(ZOOM.lens);
+    }
+  }, timeLimit(240_000));
+
+  it("where home is out of sight (seeds 5 and 6), pushes in along the route's first stretch and ends her look there; calm, no zoom", () => {
+    for (const seed of [5, 6]) {
+      const home = homeFor(seed)!;
+      expect(home.seen, `seed ${seed}`).toBe(false);
+      const town = directorTown(seed, walkGround(seed));
+      const o = openingFor(seed, false, town)!;
+      const { aim } = coldOpening(seed)!;
+      const stop = o.keys.at(-1)!.pos;
+      // The aim is the end of the route's first stretch: a point on the route, at least `FACE_ALONG` along it, every point of the route
+      // before it from there within `STRETCH_TURN` of the way to it from the stop, and no further than `STRETCH_MOST`.
+      const pts = home.route.pts;
+      let along = -1;
+      for (let s = 0; s <= home.route.length + 1e-6; s += 0.5) {
+        const p = pointAlong(pts, s);
+        if (Math.hypot(p.x - aim.x, p.z - aim.z) < 0.6) along = s;
+      }
+      expect(along, `seed ${seed}`).toBeGreaterThanOrEqual(FACE_ALONG - 0.5);
+      expect(along, `seed ${seed}`).toBeLessThanOrEqual(STRETCH_MOST + 0.5);
+      const first = pointAlong(pts, FACE_ALONG);
+      const way = Math.atan2(first.x - stop.x, first.z - stop.z);
+      for (let s = FACE_ALONG; s <= along - 1; s += 2) {
+        const p = pointAlong(pts, s);
+        const off = Math.abs(Math.atan2(Math.sin(Math.atan2(p.x - stop.x, p.z - stop.z) - way), Math.cos(Math.atan2(p.x - stop.x, p.z - stop.z) - way)));
+        expect(off, `seed ${seed}, ${s} m`).toBeLessThanOrEqual(STRETCH_TURN + 1e-9);
+      }
+      // Her look ends there, level with an eye over the ground there.
+      expect(o.keys.at(-1)!.look.yaw, `seed ${seed}`).toBeCloseTo(Math.atan2(aim.x - stop.x, aim.z - stop.z), 9);
+      expect(aim.y, `seed ${seed}`).toBeCloseTo(walkGround(seed).heightAt(aim.x, aim.z) + 1.6, 9);
+      // The zoom pushes in on it, framing 40 m at its distance, from the turn's end to her line's end.
+      const d = Math.hypot(aim.x - stop.x, aim.z - stop.z);
+      expect(o.zoom, `seed ${seed}`).not.toBeNull();
+      expect(o.zoom!.lens, `seed ${seed}`).toBeCloseTo(Math.min(1.4, Math.max(ZOOM.lens, 2 * Math.atan(20 / d))), 12);
+      expect(o.zoom!.at).toBeCloseTo(LINE_AT + HER_LINES[0]!.marks![2]!, 12);
+      expect(o.zoom!.full).toBeCloseTo(LINE_AT + openingEnds()!, 12);
+      // Calm: no steps, no looks and no zoom.
+      expect(openingFor(seed, true, town)!.zoom, `seed ${seed}`).toBeNull();
+    }
+    expect(openingFor(SEED, true, directorTown(SEED, walkGround(SEED)))!.zoom).toBeNull();
+  }, timeLimit(300_000));
 });
 
 describe("the cold open's rain", () => {
@@ -599,7 +661,7 @@ describe("the cold-open side", () => {
       expect(hook.next()).toBe("Visit 1, now.");
       // Home's wash's knob, the scene's own: its values as they stand.
       expect(typeof hook.light).toBe("function");
-      expect(hook.light()).toMatchObject({ gain: 3.6, nearGain: 0.7, windows: 2.4, nearWindows: 1 });
+      expect(hook.light()).toMatchObject({ gain: 5.3, nearGain: 1, windows: 3.95, nearWindows: 1.45 });
       // Nothing on the screen, nothing in the console.
       expect(named("flash")).toEqual([]);
       expect(info).not.toHaveBeenCalled();

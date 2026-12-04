@@ -1525,18 +1525,22 @@ the same town. The code is `client/src/game/coldOpen/`.
     home, and has no steps and no looks.
   - **The looks**, each reaching its target in `TURN` (1.2 s) on a smoothstep, on the sounds of her line (its marks, 0.90, 4.75 and
     8.59 s into the file, `HER_LINES`): to the nearest red window in sight across the street ("What?"); up to the sky, `SKY` (0.5 rad)
-    over the level ("And why"), then down along the empty street away from home `STREET` (1.6 s) later; and to home, level
-    ("Something's"). Where no red window is in sight across the street, the look goes to the nearest one toward home, and with no red
+    over the level ("And why"), then down along the empty street away from home `STREET` (1.6 s) later; and to home, pitched to
+    its light's height ("Something's"). Where no red window is in sight across the street, the look goes to the nearest one toward home, and with no red
     window at all to the fronts across the street (`ACROSS`, 18 m out and 4 m up). The red windows (`redWindows`, within 60 m) are
     the front windows of homes (and of the flats and hotel rooms over them) that the evening lights in play and the cold open's
     light keeps red at the hour it lights by (`redInScene`: one in three), never home's own and never a shop's dark glass, 0.4 m
     out of their walls, in sight by the skyline. Where none is across the street within 60 m, the look goes to one on the way home.
-  - **The zoom on home** (`openingZoom`, `zoomLensAt`, `widenLensAt`, `stage.lens`). Where home is in sight, as the look turns to it
-    at the third mark the lens narrows on it: a slow push in over `ZOOM.push` (3.2 s, on a smoothstep) from the game's lens (1.4 rad)
-    to one that frames `ZOOM.frame` (40 m) at home's distance, never narrower than `ZOOM.lens` (0.45 rad), by the line's clock as the
-    looks are, so a pause holds it and a part spoken again eases it back as it does the look. It is held to her line's end, then
-    widened back to the game's lens over `ZOOM.widen` (1.5 s) of play as the controls are hers. The renderer's part hands it to the
-    engine as the shot's lens. Under the calm choice, or with home out of sight, there is no zoom.
+  - **The zoom on home** (`openingZoom`, `zoomLensAt`, `widenLensAt`, `stage.lens`). From the turn to home's end at the third mark
+    ("Something's") to her line's end, the lens narrows on it, a slow push in on a smoothstep from the game's lens (1.4 rad) to one
+    that frames `ZOOM.frame` (40 m) at its distance, never narrower than `ZOOM.lens` (0.45 rad), by the line's clock as the looks are,
+    so a pause holds it and a part spoken again eases it back as it does the look. Then, as the controls are hers, it is widened back
+    to the game's lens over `ZOOM.widen` (1.5 s) of play. The renderer's part hands it to the engine as the shot's lens. The last
+    look is pitched to home's light (`barExitStop`), so the narrow lens keeps a house up or down a slope in the frame. Where home is
+    out of sight, "home" for the last look and the zoom is the end of the way's first stretch (`stretchEnd`: walking the route from
+    25 m on, the last point within `STRETCH_TURN`, 0.12 rad, of the way to the first, no further than `STRETCH_MOST`, 160 m), at an
+    eye's height over the ground there: the way she is to walk. Under the calm choice, or in a town with no house to go to, there is
+    no zoom.
   - **The side walks her.** Each frame the side hands the engine commands toward the script's place `WALK_LEAD` (0.25 s) ahead
     (`WALK_GAIN`, 4 a second) and sets her look (`setLook`). Jump, sprint and the keys are zeroed, and the mouse, the stick and the
     keys do nothing until the hand-over. The look the script left is then the player's, written once more as it is handed over, so
@@ -1723,24 +1727,28 @@ the same town. The code is `client/src/game/coldOpen/`.
 - **The cold open's light** (`coldLight.ts`). The town is dark but for the sky, a third of the title's red windows and home.
   `COLD_WINDOWS` is the title's red with `shops` 0, `others` 0, `litEvery` 3 and a third of its `darkWindows`. `shops` darkens
   every glow with a unit's hours by its share (the room behind a shop's or an office's glass and its lit signs, lit then by the
-  scene as a shut unit is, `hoursCodeFor`) and every lit sign with no hours; at 0 the light a shop's window throws on the street
-  is dropped from the lamps (`lampsLitBy`). `others` 0 puts out every other night glow (the street lamps' and the harbour's
-  lenses, the porch lights, the boats' cabins) and the light the lamps throw, which is then not written at all. `litEvery` keeps a
-  window lit in play red only where its night code's on-step is a whole multiple of it (`townWindowLight.wgsl`, and
-  `litEveryKeeps` in `windowNight.ts` for the same choice on the CPU): a scatter, a third of them; the never-lit windows the title
-  lights red keep their own hash's lowest third. All of it rides in one uniform, `townKeep` (1, 1 in play and the title film).
-  Home is washed whole in a soft, slightly cool white (`HOME_WASH`, 0.86, 0.93, 1) by the town's material
-  (`townHomeWash.wgsl`, gated on its gain in `townWashC`, 0 in play): a box on the plan's own axes about the house (`homeBox`:
-  its footprint, 0.6 m about it for the eaves, 4 m out over its porch and steps, from under its walls' base to 1.5 m over its
-  roof), inside which every surface is lit by the wash (its own colour raised to a floor of 0.35, a little less toward the top)
-  and every window (never lit, or lit with a window's glow) glows the wash's colour whole, the light falling away over 2 m past
-  the box onto the ground before it. The town's part reads it each frame at the eye (`townPartsWith`'s `wash`) and tells its
-  materials only when a gain moves. The gains are eased by the eye's distance from the box's middle, as the old porch lamp's
-  were (`washGainsAt`): walls 3.6 and windows 2.4 from 200 m out, where the grade leaves them a cool white and the house reads
-  as the town's one white thing; down to 0.7 and 1 by 40 m, where a middling wall stays under the halation's threshold and the
-  house does not swell into a ball of light at the porch, and the grade's teal pull leaves the walls a pale cyan and the windows
-  a paler cyan-white (`coldLight.test.ts`, through the engine's own arithmetic of the grade). The far windows are no brighter to the
-  halation than the old lamp at its most, so its taps throw no copies of them.
+  scene as a shut unit is, `hoursCodeFor`), every lit sign with no hours, and every glow the day alone keeps (`DAY_GLOW_CODE`: a
+  vacant shop's paper, an office's blinds, a motel's windows, a pump); at 0 the light a shop's window throws on the street is
+  dropped from the lamps (`lampsLitBy`). `others` 0 puts out every other night glow (the street lamps' and the harbour's lenses,
+  shown then as unlit glass, the porch lights, the boats' cabins) and the light the lamps throw, which is then not written at all.
+  `litEvery` keeps a window lit in play red only where its night code's on-step is a whole multiple of it (`townWindowLight.wgsl`,
+  and `litEveryKeeps` in `windowNight.ts` for the same choice on the CPU): a scatter, a third of them; the never-lit windows the
+  title lights red keep their own hash's lowest third. All of it rides in one uniform, `townKeep` (1, 1 in play and the title film).
+  Home is washed whole in a soft white by the town's material (`townHomeWash.wgsl`, gated on its gain in `townWashC`, 0 in play):
+  a box on the plan's own axes about the house (`homeBox`: its footprint, 0.6 m about it for the eaves, 4 m out over its porch and
+  steps, from under its walls' base to 1.5 m over its roof), inside which every surface is lit by the wash (its own colour raised to
+  a floor of 0.35, a little less toward the top) and every window (never lit, or lit with a window's glow) glows the wash's colour
+  whole. Past the box, out to 2 m, only the ground before it catches the spill (a surface facing up, at most 3 m over the box's foot):
+  no neighbour's wall, window or roof is washed. The town's part reads it each frame at the eye, with the lens the frame is drawn
+  through (`townPartsWith`'s `wash`), and writes it in place, telling its materials only when a gain moves. The gains follow the
+  house's size on the screen (`washGainsAt` of the eye's distance times tan(lens / 2) over tan(0.7), so the zoom's 0.45 rad lens
+  counts a house 200 m off as 54 m off): walls 5.3 and windows 3.95 from 200 m out, the house the town's one bright white thing; down
+  to 1 and 1.45 by 40 m, where a middling wall stays under the halation's threshold (0.5) and the house does not swell into a ball of
+  light at the porch. Its colour, `HOME_WASH` (1, 0.395, 0.39), is a warm salmon so that the grade's teal pull leaves it white: a
+  middling wall and the windows reach the screen with red, green and blue within 0.03 of one another at the porch and within 0.055
+  on the way there, a dark roof and the palest paint within 0.06 (`coldLight.test.ts`, through the engine's own arithmetic of the
+  grade). Its glow measure is its red over the rest (0.605); the far windows reach 2.61 of it, under 2.62, past which the halation's
+  taps throw copies of a source this small.
 - **The beats heard** (`coldCues.ts`): every beat (each visit, the hit as the view reaches it, its leaving, the last's hold as a
   `lull`, the catch, the catch's sting, which says whether the scare's finish plays from it, and, only where it played, the `black`
   at the finish's end) is handed to the scene's listeners. The motif's cues are one: at a hit of visits 1 to 4 its phrase (`a0` to

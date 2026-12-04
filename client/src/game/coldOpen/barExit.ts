@@ -11,11 +11,12 @@
  *     home (the nearest that lies toward home from where she stops), and with no red window at all, the fronts across the street;
  *   - up to the sky (`SKY` radians over the level) at the second, then down along the empty street, the way away from home, `STREET`
  *     seconds later;
- *   - to home, level, at the third. There she stands, facing home, and the script ends.
- * - **The zoom on home** (`openingZoom`), where home is in sight: as the look turns to home at the third mark, the lens narrows on it, a slow
- *   push in (`ZOOM.push` seconds, on a smoothstep) from the game's lens to one that frames home (`ZOOM.frame` metres across at its
- *   distance, never narrower than `ZOOM.lens`), by the same clock as the looks (`zoomLensAt`); held to her line's end; then, as the
- *   controls are hers, widened back to the game's lens over `ZOOM.widen` seconds of play (`widenLensAt`). The side writes it to the stage.
+ *   - to home at the third, pitched to its height where one is given (its light's: a house up a hill is looked up at). There she stands,
+ *     facing home, and the script ends. Where home is out of sight, "home" is the end of the way's first stretch (`coldWorld.ts`).
+ * - **The zoom on home** (`openingZoom`): from the turn to home's end at the third mark to her line's end, the lens narrows on it, a slow
+ *   push in on a smoothstep from the game's lens to one that frames home (`ZOOM.frame` metres across at its distance, never narrower than
+ *   `ZOOM.lens`), by the same clock as the looks (`zoomLensAt`); then, as the controls are hers, widened back to the game's lens over
+ *   `ZOOM.widen` seconds of play (`widenLensAt`). The side writes it to the stage.
  *
  * Yaw and pitch are the engine's (`lookSteer.ts`): yaw 0 faces +z, a positive pitch looks down.
  */
@@ -98,10 +99,14 @@ function lookAt(eye: { x: number; y: number; z: number }, at: { x: number; y: nu
   return { yaw: Math.atan2(dx, dz), pitch: Math.atan2(-dy, Math.hypot(dx, dz)) };
 }
 
-/** Where she stops on the sidewalk, and her look there toward home, level: the script's end, and the calm scene's whole of it. */
-export function barExitStop(door: BarDoor, home: { x: number; z: number }): { pos: { x: number; z: number }; look: LookTarget } {
+/**
+ * Where she stops on the sidewalk, and her look there toward home: level, or, where home's height is given (`y`), pitched to it from her eye
+ * (`EYE` over the doorway's ground). The script's end, and the calm scene's whole of it.
+ */
+export function barExitStop(door: BarDoor, home: { x: number; z: number; y?: number }): { pos: { x: number; z: number }; look: LookTarget } {
   const pos = { x: door.x + door.nx * OUT, z: door.z + door.nz * OUT };
-  return { pos, look: { yaw: Math.atan2(home.x - pos.x, home.z - pos.z), pitch: 0 } };
+  const pitch = home.y === undefined ? 0 : Math.atan2(-(home.y - ((door.y ?? 0) + EYE)), Math.hypot(home.x - pos.x, home.z - pos.z));
+  return { pos, look: { yaw: Math.atan2(home.x - pos.x, home.z - pos.z), pitch } };
 }
 
 /**
@@ -133,7 +138,7 @@ export function redLookedAt(door: BarDoor, stop: { x: number; z: number }, home:
  * The script: its moments in order, from the doorway facing out to the stop facing home. `marks` are the scene's seconds where her
  * line's three looks are to be reached ("What?", "And why", "Something's").
  */
-export function barExitScript(door: BarDoor, home: { x: number; z: number }, reds: readonly RedWindow[], marks: readonly number[]): BarExitKey[] {
+export function barExitScript(door: BarDoor, home: { x: number; z: number; y?: number }, reds: readonly RedWindow[], marks: readonly number[]): BarExitKey[] {
   const start = { x: door.x + door.nx * START_OUT, z: door.z + door.nz * START_OUT };
   const end = barExitStop(door, home);
   const stop = end.pos;
@@ -197,27 +202,23 @@ export function doorOpenAt(since: number | null): number {
   return since === null ? DOOR_OPEN : DOOR_OPEN * (1 - smooth(since / DOOR_SHUT));
 }
 
-/**
- * The zoom on home: its narrowest lens (radians, vertical), the width it frames at home (metres), how long the push in lasts and how long the
- * widening back (seconds).
- */
-export const ZOOM = Object.freeze({ lens: 0.45, frame: 40, push: 3.2, widen: 1.5 });
+/** The zoom on home: its narrowest lens (radians, vertical), the width it frames at home (metres), and how long the widening back lasts (seconds). */
+export const ZOOM = Object.freeze({ lens: 0.45, frame: 40, widen: 1.5 });
 
 /** The opening's zoom: when the push in begins and when it is full (the scene's seconds), and the lens it narrows to (radians). */
 export type OpeningZoom = { readonly at: number; readonly full: number; readonly lens: number };
 
 /**
- * The zoom on home from `stop`, for her line's `marks` (as `barExitScript` reads them): begun with the turn to home at the third mark, full
- * `ZOOM.push` seconds on, to the lens that frames `ZOOM.frame` metres at home's distance, never narrower than `ZOOM.lens` and never wider than
- * the game's own. None where home is not in sight (`seen`): the look is then along the way, and there is nothing to frame.
+ * The zoom on `home` (its light, or the end of the way's first stretch where it is out of sight) from `stop`, for her line's `marks` (as
+ * `barExitScript` reads them) and its `end` (the scene's seconds): begun as the turn to home ends at the third mark, full at the line's end
+ * (a second on at least), to the lens that frames `ZOOM.frame` metres at home's distance, never narrower than `ZOOM.lens` and never wider
+ * than the game's own.
  */
-export function openingZoom(marks: readonly number[], stop: { x: number; z: number }, home: { x: number; z: number }, seen: boolean, normal: number = GAME_FOV): OpeningZoom | null {
-  if (!seen) return null;
+export function openingZoom(marks: readonly number[], stop: { x: number; z: number }, home: { x: number; z: number }, end: number, normal: number = GAME_FOV): OpeningZoom {
   const [m0 = LINE_AT + 1, m1 = m0 + 4, m2 = m1 + 4] = marks;
   const d = Math.hypot(home.x - stop.x, home.z - stop.z);
   const framed = 2 * Math.atan(ZOOM.frame / 2 / Math.max(d, 1e-6));
-  const at = m2 - TURN;
-  return { at, full: at + ZOOM.push, lens: Math.min(normal, Math.max(ZOOM.lens, framed)) };
+  return { at: m2, full: Math.max(end, m2 + 1), lens: Math.min(normal, Math.max(ZOOM.lens, framed)) };
 }
 
 /** The lens at scene time `t` on the zoom: the game's own before it begins, eased in (starting and stopping softly) to its lens by its end, and held. */

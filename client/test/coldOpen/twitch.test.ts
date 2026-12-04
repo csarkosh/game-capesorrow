@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import {
   ACROSS_RATE, ARM_TRAVEL, CHEST_TRAVEL, HEAD_TRAVEL, JOINTS, LIMB_TRAVEL, RATTLES_A_SPAN, RATTLE_GAP, RATTLE_SPAN, SHAKE_HZ, SMEAR_LAGS, TICK, createTwitch, type Joint,
 } from "../../src/game/coldOpen/twitch.js";
@@ -278,24 +279,38 @@ describe("the shake", () => {
     });
     const width = Math.min(...ext);
     expect(width).toBeCloseTo(0.2, 2);
-    const place = (m: ArrayLike<number>, c: number[], k: number): [number, number, number] => [
-      c[k]! * m[0]! + c[k + 1]! * m[4]! + c[k + 2]! * m[8]! + m[12]!,
-      c[k]! * m[1]! + c[k + 1]! * m[5]! + c[k + 2]! * m[9]! + m[13]!,
-      c[k]! * m[2]! + c[k + 1]! * m[6]! + c[k + 2]! * m[10]! + m[14]!,
-    ];
     const rest = poseSkeleton(sk, null, at, eye).map((m) => m.slice());
     const arms = (["left", "right"] as const).map((side) => [`arm.upper.${side}`, `arm.lower.${side}`, `hand.${side}`] as Joint[]);
     const pose: Float32Array[][] = [[], [], [], []];
     let together = 0;
     let widest = 0;
     let farthest = 0;
+    // Each step's checks kept as their worst case and where it fell, asserted once after the loops: a failing step still fails the test.
+    let armJoints = 0;
+    let armAt = "";
+    let gapAt = "";
+    /** A vertex of the hand placed by a pose's matrix, written in place. */
+    const put = (m: ArrayLike<number>, c: number[], k: number, out: [number, number, number]): void => {
+      out[0] = c[k]! * m[0]! + c[k + 1]! * m[4]! + c[k + 2]! * m[8]! + m[12]!;
+      out[1] = c[k]! * m[1]! + c[k + 1]! * m[5]! + c[k + 2]! * m[9]! + m[13]!;
+      out[2] = c[k]! * m[2]! + c[k + 1]! * m[6]! + c[k + 2]! * m[10]! + m[14]!;
+    };
+    const a = [0, 1, 2, 3].map((): [number, number, number] => [0, 0, 0]);
+    const r: [number, number, number] = [0, 0, 0];
     for (let visit = 1; visit <= 7; visit++) {
       for (const seed of [1, 2, 3, 4]) {
         const t = createTwitch(seed + 10 * visit);
         for (let k = 0; k < 4 / TICK; k++) {
           const s = t.step(TICK, visit, false);
           // One joint of each arm at a time.
-          for (const arm of arms) expect(arm.filter((j) => size([s.angles[j].yaw, s.angles[j].pitch, s.angles[j].roll]) > 0).length, `visit ${visit}`).toBeLessThanOrEqual(1);
+          for (const arm of arms) {
+            let n = 0;
+            for (const j of arm) if (size([s.angles[j].yaw, s.angles[j].pitch, s.angles[j].roll]) > 0) n++;
+            if (n > armJoints) {
+              armJoints = n;
+              armAt = `visit ${visit}`;
+            }
+          }
           const armShakes = arms.flat().some((j) => s.shaking[j]);
           if (!armShakes && !s.shaking.chest) continue;
           if (s.shaking.chest && armShakes) together++;
@@ -304,26 +319,31 @@ describe("the shake", () => {
           hands.forEach((h, n) => {
             const c = corners[n]!;
             for (let v = 0; v < c.length; v += 3) {
-              const a = [0, 1, 2, 3].map((i) => place(pose[i]![h]!, c, v));
+              for (let i = 0; i < 4; i++) put(pose[i]![h]!, c, v, a[i]!);
               // Each copy within the hand's width of the next: they overlap into one blur.
               for (let i = 0; i < 3; i++) {
                 const gap = Math.hypot(a[i]![0] - a[i + 1]![0], a[i]![1] - a[i + 1]![1], a[i]![2] - a[i + 1]![2]);
-                widest = Math.max(widest, gap);
-                expect(gap, `visit ${visit}, seed ${seed}, step ${k}`).toBeLessThan(width);
+                if (gap > widest) {
+                  widest = gap;
+                  gapAt = `visit ${visit}, seed ${seed}, step ${k}`;
+                }
               }
-              const r = place(rest[h]!, c, v);
+              put(rest[h]!, c, v, r);
               farthest = Math.max(farthest, Math.hypot(a[0]![0] - r[0], a[0]![1] - r[1], a[0]![2] - r[2]));
             }
           });
         }
       }
     }
+    expect(armJoints, armAt).toBeLessThanOrEqual(1);
+    expect(widest, gapAt).toBeLessThan(width);
     // The chest and an arm shook together, often.
     expect(together).toBeGreaterThan(500);
     expect(widest).toBeGreaterThan(0.05);
     // The hand's travel: the chest's and its arm's together, at most 17 cm.
     expect(farthest).toBeLessThanOrEqual(0.17 * 1.03);
-  });
+    // Seconds, not minutes: every step's checks are numbers kept, not an assertion a vertex.
+  }, timeLimit(20_000));
 
   it("lays no swing near a multiple of 30 a second, so no frame rate shows it as a slow lean", () => {
     for (let hz = SHAKE_HZ[0]; hz <= SHAKE_HZ[1] + 1e-9; hz += 0.05) {

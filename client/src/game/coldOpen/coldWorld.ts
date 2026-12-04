@@ -52,18 +52,46 @@ export function coldStart(seed: number, ground: GroundField = walkGround(seed)):
 /** The bar's doorway and its leaf's size, as the opening takes them: its middle on the front wall's line, the way out, the street's ground there, the way along the wall, the door's width. */
 export type ColdDoor = BarDoor & { readonly y: number; readonly tx: number; readonly tz: number; readonly width: number };
 
+/** The way's first stretch, where home is out of sight: the route's points from `FACE_ALONG` on stay within this of the way to the first (radians), and run no further than this along it (metres). */
+export const STRETCH_TURN = 0.12;
+export const STRETCH_MOST = 160;
+/** The step the stretch is walked in, metres. */
+const STRETCH_STEP = 0.5;
+
 /**
- * The opening on a world's seed: the bar's doorway, and where she faces at its end: the porch light where it is in sight from the start,
- * else the way home 25 m on (`FACE_ALONG`), as the walk's start has always faced; with no house to go home to, along the bar's street the way
- * it climbs. Null in a town with no bar.
+ * The end of the way's first stretch from `from`: walking the route from `FACE_ALONG` metres on, the last point before one leaves the way
+ * to the first by more than `STRETCH_TURN` as seen from `from` (the first corner it turns), no further than `STRETCH_MOST` along it.
  */
-export function coldOpening(seed: number, ground: GroundField = walkGround(seed)): { door: ColdDoor; aim: { x: number; z: number } } | null {
+export function stretchEnd(pts: readonly number[], length: number, from: { x: number; z: number }): { x: number; z: number } {
+  const first = pointAlong(pts, FACE_ALONG);
+  const way = Math.atan2(first.x - from.x, first.z - from.z);
+  let end = first;
+  for (let s = FACE_ALONG + STRETCH_STEP; s <= Math.min(length, STRETCH_MOST) + 1e-9; s += STRETCH_STEP) {
+    const p = pointAlong(pts, s);
+    const a = Math.atan2(p.x - from.x, p.z - from.z) - way;
+    if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) > STRETCH_TURN) break;
+    end = p;
+  }
+  return end;
+}
+
+/**
+ * The opening on a world's seed: the bar's doorway, and what she faces at its end (`aim`, with the height she looks at): home's light where
+ * it is in sight from the start; else the end of the way's first stretch (`stretchEnd`), at an eye's height over the ground there; with no
+ * house to go home to, along the bar's street the way it climbs, level. Null in a town with no bar.
+ */
+export function coldOpening(seed: number, ground: GroundField = walkGround(seed)): { door: ColdDoor; aim: { x: number; y?: number; z: number } } | null {
   const bar = barOf(seed);
   if (bar === undefined) return null;
   const wall = fromRoom(bar, bar.doorS, 0);
   const door: ColdDoor = { x: wall.x, z: wall.z, nx: bar.nx, nz: bar.nz, y: bar.streetY, tx: bar.tx, tz: bar.tz, width: bar.doorWidth };
   const home = homeFor(seed);
-  if (home !== null) return { door, aim: home.seen ? { x: home.porch.x, z: home.porch.z } : pointAlong(home.route.pts, FACE_ALONG) };
+  if (home !== null && home.seen) return { door, aim: { x: home.porch.x, y: home.porch.y, z: home.porch.z } };
+  if (home !== null) {
+    const stop = barExitStop(door, home.porch).pos;
+    const end = stretchEnd(home.route.pts, home.route.length, stop);
+    return { door, aim: { x: end.x, y: ground.heightAt(end.x, end.z) + EYE, z: end.z } };
+  }
   const start = coldStart(seed, ground);
   return { door, aim: { x: start.x + Math.sin(start.yaw) * CLIMB_REACH, z: start.z + Math.cos(start.yaw) * CLIMB_REACH } };
 }
@@ -157,7 +185,8 @@ export type ColdOpening = { readonly keys: readonly BarExitKey[]; readonly handO
 
 /**
  * The opening on a world's seed: out of the bar's doorway to the sidewalk, the looks on her words (`barExitScript`, her line's marks from
- * its start at `LINE_AT`), the zoom on home where it is in sight (`openingZoom`), and the controls the player's once her line's last word ends
+ * its start at `LINE_AT`), the zoom on home's light or on the way's first stretch where it is out of sight (`openingZoom`, to her line's
+ * end; none in a town with no house to go home to), and the controls the player's once her line's last word ends
  * (or the looks end, if later). Under the calm choice, no steps, no looks and no zoom: where the script ends, facing home, from the first
  * frame. Null in a town with no bar.
  */
@@ -171,6 +200,7 @@ export function openingFor(seed: number, calm: boolean, town: Pick<DirectorTown,
     ? [{ at: 0, pos: stop.pos, look: stop.look }]
     : barExitScript(door, aim, redWindows(seed, { x: stop.pos.x, y: door.y + EYE, z: stop.pos.z }, town), marks);
   const said = openingEnds();
-  const zoom = calm ? null : openingZoom(marks, stop.pos, aim, homeFor(seed)?.seen === true);
-  return { keys, handOver: Math.max(barExitEnd(keys), said === null ? 0 : LINE_AT + said), lineAt: LINE_AT, door, zoom };
+  const handOver = Math.max(barExitEnd(keys), said === null ? 0 : LINE_AT + said);
+  const zoom = calm || homeFor(seed) === null ? null : openingZoom(marks, stop.pos, aim, said === null ? handOver : LINE_AT + said);
+  return { keys, handOver, lineAt: LINE_AT, door, zoom };
 }

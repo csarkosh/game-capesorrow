@@ -123,12 +123,12 @@ describe("the cold open's measuring hook", () => {
     const hook = coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null, light: (v) => homeLight(knob, v) });
     const read = hook.light()!;
     expect(read).toMatchObject(HOME_WASH);
-    expect(HOME_WASH).toEqual({ r: 0.86, g: 0.93, b: 1, gain: 3.6, nearGain: 0.7, windows: 2.4, nearWindows: 1, from: 200, near: 40 });
+    expect(HOME_WASH).toEqual({ r: 1, g: 0.395, b: 0.39, gain: 5.3, nearGain: 1, windows: 3.95, nearWindows: 1.45, from: 200, near: 40 });
     expect(Object.keys(read).sort()).toEqual(["b", "drawnGain", "drawnWindows", "from", "g", "gain", "near", "nearGain", "nearWindows", "r", "tapStep", "thresholdGain", "windows"]);
     // Before a frame is drawn, the wash as it is drawn from `from` out.
     expect([read.drawnGain, read.drawnWindows]).toEqual([HOME_WASH.gain, HOME_WASH.windows]);
-    // The look's glow threshold (0.5) over this colour's luminance and the exposure (1.0906).
-    expect(read.thresholdGain).toBeCloseTo(0.5 / ((0.2126 * 0.86 + 0.7152 * 0.93 + 0.0722) * 1.090625), 6);
+    // The look's glow threshold (0.5) over this colour's glow measure (red over the rest, 0.605) and the exposure (1.0906).
+    expect(read.thresholdGain).toBeCloseTo(0.5 / (0.605 * 1.090625), 6);
     expect(read.tapStep).toBeCloseTo(23.8, 1);
     // Set: any of its numbers, the rest kept; what is not a finite number of its kind is not accepted.
     const set = hook.light({ gain: 8, minSpan: 0, windows: -1, near: Number.NaN, bogus: 3 } as never)!;

@@ -2,24 +2,29 @@
  * The cold open's light: the town dark but for the sky, a third of the title's red windows, and home, washed whole in a soft white light.
  *
  * - **The town** (`COLD_WINDOWS`, the town's part's `windowLight`): the title's red (`TITLE_WINDOWS`) with the storefronts dark (`shops` 0:
- *   the rooms behind their glass and their lit signs, by their hours or with none, lit by the scene as a shut unit is, and the light their
- *   windows throw on the street gone), every other night light out (`others` 0: the street lamps' and the harbour's lenses and the light they
- *   throw, the porch lights, the boats' cabins), one in three of the windows lit in play kept red (`litEvery` 3, by each window's own
- *   on-step), and a third of the never-lit windows the title lights red (`darkWindows`, the same hash's lowest third).
+ *   the rooms behind their glass and their lit signs, by their hours or with none, lit by the scene as a shut unit is; the glows the day
+ *   alone lights, a vacant shop's paper, an office's blinds, a motel's windows, a pump; and the light their windows throw on the street),
+ *   every other night light out (`others` 0: the street lamps' and the harbour's lenses, shown as unlit glass, and the light they throw,
+ *   the porch lights, the boats' cabins), one in three of the windows lit in play kept red (`litEvery` 3, by each window's own on-step), and
+ *   a third of the never-lit windows the title lights red (`darkWindows`, the same hash's lowest third).
  * - **Home's wash** (`homeWashOf`, the town's part's `wash`): the house the walk heads to (`home.ts`) in a box on the plan's own axes
  *   (`homeBox`: its footprint and `WASH_SIDE` about it for the eaves, `WASH_FRONT` out over its porch and steps, from under its walls'
  *   base to over its roof), lit whole by the town's material (`shaders/townHomeWash.wgsl`): its walls and roof as if by a soft floodlight,
- *   its windows glowing white, the ground before it catching the spill. A soft, slightly cool white (`HOME_WASH`). Its gains are eased by the
- *   eye's distance, as the old porch lamp's were (`washGainsAt`): bright from `from` out, where the house is small on the screen and must
- *   read through the rain as the one white thing in the town; down to `nearGain` and `nearWindows` by `near`, where the house fills the
- *   frame and a light over the look's halation threshold across it would swell into a ball of light.
+ *   its windows glowing white, the ground before it catching the spill. Its gains are eased by the house's size on the screen
+ *   (`washGainsAt` of the eye's distance times the lens's half-angle's tangent over the game's own, so the zoom's narrow lens counts as
+ *   nearness): bright from `from` out, where the house is small on the screen and must read through the rain as the one white thing in
+ *   the town; down to `nearGain` and `nearWindows` by `near`, where the house fills the frame and a light over the look's halation
+ *   threshold across it would swell into a ball of light.
  * - **The measuring call** (`homeLight`, through `coldDebug.ts`'s `light`): the wash's numbers read and set on the live scene.
  *
- * How the title's look treats the wash (`client/test/coldOpen/coldLight.test.ts`, by the engine's own arithmetic of the grade): its palette pulls
- * every light under about 1.5 of linear toward the sky's teal and leaves the highlights alone, so far, at its full gain, the walls and the
- * windows reach the screen a cool white; near, where the gains are eased under the halation's threshold, the walls are a pale cyan and the
- * windows a paler cyan-white. The halation lifts the far windows no further than the old lamp at its most, so no copies are thrown.
+ * Its colour (`HOME_WASH`, a warm salmon, 1, 0.395, 0.39) is chosen for what the title's look makes of it (`client/test/coldOpen/coldLight.test.ts`,
+ * by the engine's own arithmetic of the grade): the palette pulls every light toward the sky's teal, so a white source reaches the screen
+ * cyan, faint ones most. A source this warm is pulled back to white: at every brightness the wash is drawn at, from the porch's to the far
+ * one, its red, green and blue reach the screen within 0.055 of one another on a middling wall and the windows (0.03 at the porch), a soft
+ * white, brighter as the house is smaller on the screen. Its glow measure for the halation is its red over the rest (0.605). Near, a middling wall stays under the threshold; far, the windows reach
+ * 2.62 at most, past which the blur's taps throw copies of a source this small.
  */
+import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
 import type { GameLook } from "@csarkosh/engine/game/gameLook";
 import { blurKernel, blurTaps } from "@csarkosh/engine/game/lite/postWgsl";
 import { HALATION_KERNEL, HALATION_RATIO } from "@csarkosh/engine/game/postFrame";
@@ -49,8 +54,8 @@ export function coldTown(knob: HomeLightKnob | null): Parameters<typeof townPart
  */
 export type HomeLightValues = { r: number; g: number; b: number; gain: number; nearGain: number; windows: number; nearWindows: number; from: number; near: number };
 
-/** Home's wash as the scene draws it. */
-export const HOME_WASH: Readonly<HomeLightValues> = Object.freeze({ r: 0.86, g: 0.93, b: 1, gain: 3.6, nearGain: 0.7, windows: 2.4, nearWindows: 1, from: 200, near: 40 });
+/** Home's wash as the scene draws it: the colour the grade leaves white (the module's header), bright far, under the halation's threshold near. */
+export const HOME_WASH: Readonly<HomeLightValues> = Object.freeze({ r: 1, g: 0.395, b: 0.39, gain: 5.3, nearGain: 1, windows: 3.95, nearWindows: 1.45, from: 200, near: 40 });
 
 /** The box about the house: how far it stands out of the side and back walls (the eaves), and out of the front (the porch and its steps), metres. */
 export const WASH_SIDE = 0.6;
@@ -162,16 +167,19 @@ export function homeLight(knob: HomeLightKnob, set?: Partial<HomeLightValues>): 
 
 /**
  * Home's wash as the town's part reads it each frame (`townPartsWith`'s `wash`): the box about the home of the world's seed, the colour in
- * force, and the gains at the eye's distance from the box's middle; null in a town with no home. One record, written in place each call.
- * With a knob, its values (as the measuring call last set them), and the gains drawn written back to it.
+ * force, and the gains for the house's size on the screen: the eye's distance from the box's middle as the game's own lens would show it
+ * through `fov` (the frame's lens: the zoom's narrows it, and the house is drawn as large as from nearer). Null in a town with no home.
+ * One record, written in place each call. With a knob, its values (as the measuring call last set them), and the gains drawn written back.
  */
-export function homeWashOf(knob: HomeLightKnob | null): (seed: number, x: number, y: number, z: number) => HomeWash | null {
+export function homeWashOf(knob: HomeLightKnob | null): (seed: number, x: number, y: number, z: number, fov: number) => HomeWash | null {
   const out = { cx: 0, cz: 0, tx: 1, tz: 0, halfT: 0, halfN: 0, y0: 0, y1: 0, r: 0, g: 0, b: 0, walls: 0, windows: 0 };
-  return (seed, x, y, z) => {
+  const own = Math.tan(GAME_FOV / 2);
+  return (seed, x, y, z, fov) => {
     const box = homeBox(seed);
     if (box === null) return null;
     const v = knob?.values ?? HOME_WASH;
-    const gains = washGainsAt(Math.hypot(x - box.cx, y - (box.y0 + box.y1) / 2, z - box.cz), v);
+    const seen = Number.isFinite(fov) && fov > 0 ? Math.tan(fov / 2) / own : 1;
+    const gains = washGainsAt(Math.hypot(x - box.cx, y - (box.y0 + box.y1) / 2, z - box.cz) * seen, v);
     if (knob !== null) {
       knob.drawn.walls = gains.walls;
       knob.drawn.windows = gains.windows;

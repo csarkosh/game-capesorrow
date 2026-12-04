@@ -150,35 +150,53 @@ describe("the opening's script", () => {
   });
 });
 
+describe("the last look's height", () => {
+  it("is level with no height given, and pitched to home's light where it stands above or below her eye", () => {
+    expect(barExitStop(DOOR, HOME).look.pitch).toBe(0);
+    const stop = barExitStop(DOOR, HOME).pos;
+    const d = Math.hypot(HOME.x - stop.x, HOME.z - stop.z);
+    // 30 m up the hill, 200 m off: looked up at (the engine's pitch is negative upward).
+    const up = barExitStop(DOOR, { ...HOME, y: 31.6 });
+    expect(up.look.pitch).toBeCloseTo(-Math.atan2(30, d), 12);
+    expect(up.look.yaw).toBe(barExitStop(DOOR, HOME).look.yaw);
+    // Below: looked down at; and the script ends on that look.
+    const down = barExitStop({ ...DOOR, y: 10 }, { ...HOME, y: 1.6 });
+    expect(down.look.pitch).toBeCloseTo(Math.atan2(10, d), 12);
+    expect(barExitScript(DOOR, { ...HOME, y: 31.6 }, [], MARKS).at(-1)!.look).toEqual(up.look);
+  });
+});
+
 describe("the opening's zoom on home", () => {
   const stop = barExitStop(DOOR, HOME).pos;
-  const zoom = openingZoom(MARKS, stop, HOME, true)!;
+  /** Her line's end, in the scene's seconds: the file's 12.12 s less its 0.08 s quiet, from 0:03. */
+  const END = LINE_AT + 12.04;
+  const zoom = openingZoom(MARKS, stop, HOME, END);
 
-  it("keeps its numbers: a 0.45 rad lens at most, a 40 m frame about home, a 3.2 s push in and a 1.5 s widening back", () => {
-    expect(ZOOM).toEqual({ lens: 0.45, frame: 40, push: 3.2, widen: 1.5 });
+  it("keeps its numbers: a 0.45 rad lens at most, a 40 m frame about home, a 1.5 s widening back", () => {
+    expect(ZOOM).toEqual({ lens: 0.45, frame: 40, widen: 1.5 });
     expect(GAME_FOV).toBe(1.4);
-    // Begun with the turn to home, at "Something's" less the turn, and full 3.2 s on, as she says she needs to get home.
-    expect(zoom.at).toBeCloseTo(MARKS[2]! - TURN, 12);
-    expect(zoom.full).toBeCloseTo(MARKS[2]! - TURN + 3.2, 12);
-    expect(zoom.full - LINE_AT).toBeCloseTo(10.59, 9);
+    // Begun as the turn to home ends, on "Something's", and full at her line's end, so the push in plays under her words.
+    expect(zoom.at).toBeCloseTo(MARKS[2]!, 12);
+    expect(zoom.full).toBe(END);
     // Home 200 m off: framed by the narrowest lens.
     expect(zoom.lens).toBe(0.45);
+    // A line whose end is not after the mark still pushes in over a second.
+    expect(openingZoom(MARKS, stop, HOME, MARKS[2]! - 1).full).toBeCloseTo(MARKS[2]! + 1, 12);
   });
 
   it("frames home nearer by a wider lens: 40 m across at home, never wider than the game's own", () => {
     for (const d of [60, 80, 100]) {
-      const z = openingZoom(MARKS, stop, { x: stop.x + d, z: stop.z }, true)!;
+      const z = openingZoom(MARKS, stop, { x: stop.x + d, z: stop.z }, END);
       expect(z.lens, `${d} m`).toBeCloseTo(Math.max(0.45, 2 * Math.atan(20 / d)), 12);
     }
-    expect(openingZoom(MARKS, stop, { x: stop.x + 60, z: stop.z }, true)!.lens).toBeCloseTo(0.6435, 4);
-    expect(openingZoom(MARKS, stop, { x: stop.x + 20, z: stop.z }, true)!.lens).toBe(GAME_FOV);
-    // Home not in sight: the look is along the way, and nothing is framed.
-    expect(openingZoom(MARKS, stop, HOME, false)).toBeNull();
+    expect(openingZoom(MARKS, stop, { x: stop.x + 60, z: stop.z }, END).lens).toBeCloseTo(0.6435, 4);
+    expect(openingZoom(MARKS, stop, { x: stop.x + 20, z: stop.z }, END).lens).toBe(GAME_FOV);
   });
 
   it("narrows softly from the game's lens to the zoom's by the scene's clock, and holds it", () => {
     expect(zoomLensAt(zoom, 0)).toBe(GAME_FOV);
     expect(zoomLensAt(zoom, zoom.at)).toBe(GAME_FOV);
+    expect(zoomLensAt(zoom, zoom.at - TURN / 2)).toBe(GAME_FOV);
     expect(zoomLensAt(zoom, (zoom.at + zoom.full) / 2)).toBeCloseTo((GAME_FOV + 0.45) / 2, 12);
     expect(zoomLensAt(zoom, zoom.full)).toBe(0.45);
     expect(zoomLensAt(zoom, zoom.full + 10)).toBe(0.45);
