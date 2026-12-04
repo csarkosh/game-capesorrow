@@ -22,10 +22,13 @@ export type Place = {
   readonly roll: number;
 };
 
+/** How far over the ground's own height a thing is stood on it, metres: clear of the surface it stands on. */
+export const GROUND_LIFT = 0.015;
+
 /** The ground's top at a world place: the terrain and the streets' trough, or the deck over the water. */
 export function groundAt(g: TownGround, x: number, z: number): number {
   const d = g.deckAt(x, z);
-  return Math.max(g.heightAt(x, z), d) + 0.015;
+  return Math.max(g.heightAt(x, z), d) + GROUND_LIFT;
 }
 
 /**

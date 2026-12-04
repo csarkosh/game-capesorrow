@@ -33,7 +33,16 @@ const SPAWN_ROOM = 3;
 
 /** The ground the game is walked on: the engine's with the streets' trough filled, the harbour's decks, the railroad's trestles, the river mouth's jetties, the highway's bridge and the town bridge laid over it. */
 export function walkGround(seed: number): GroundField {
-  return withTownBridge(withBridges(withJetties(withTrestles(withDecks(withStreets(baseGround(seed), seed), seed), seed), seed), seed), seed);
+  return withSpans(withStreets(baseGround(seed), seed), seed);
+}
+
+/**
+ * The decks and spans of a world laid over a ground: the harbour's decks, the railroad's trestles, the river mouth's jetties, the highway's
+ * bridge and the town bridge. The one list of them: the ground the game is walked and driven on is made with it, and so is the ground a
+ * car is drawn on (`game/car/drivenGround.ts`), so that a car is never drawn under a deck the simulation has it on.
+ */
+export function withSpans(base: GroundField, seed: number): GroundField {
+  return withTownBridge(withBridges(withJetties(withTrestles(withDecks(base, seed), seed), seed), seed), seed);
 }
 
 const WHEELS = new Float64Array(8);

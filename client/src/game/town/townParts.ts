@@ -45,7 +45,7 @@ import { createPaintSurface, paintRequest } from "./signPaint.js";
 import { townGeometry, townGround, type TownBatch } from "./townGeometry.js";
 import { fleetOf } from "./props/vehicleFleet.js";
 import { createVehicleParts, type VehicleParts } from "./props/vehicleParts.js";
-import { groundAt } from "./props/kit.js";
+import { drivenGround } from "../car/drivenGround.js";
 import { createCarParts, type CarParts } from "../car/carParts.js";
 import { carDebug, type CarDebug, type CarDebugSource, type LampSeen } from "../car/carDebug.js";
 import { headlightsFor, litFor } from "../car/headlights.js";
@@ -644,7 +644,9 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       jetties = createJettyStream(host, railDraw, worldSeed, low);
 
       const ground = townGround(worldSeed);
-      drawnGround = (x, z) => groundAt(ground, x, z);
+      // The ground a car is drawn on and its camera kept over: the town's, with the decks and spans the simulation drives it over (`drivenGround.ts`).
+      const driven = drivenGround(ground);
+      drawnGround = driven;
       const fleet = low ? [] : fleetOf(ground, "full");
       const joins = createLateJoin(scene, { frame: nextFrame, pipelines: whenPbrPipelinesIdle, after });
       lateJoin = joins;
@@ -656,7 +658,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         }, fleet);
       }
 
-      car = createCarParts({ joined, engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4), groundAt: (x, z) => groundAt(ground, x, z), ahead, marks });
+      car = createCarParts({ joined, engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4), groundAt: driven, ahead, marks });
       damage = createDamageParts({ engine, scene, air, ahead });
       (globalThis as { __portAshtonCar?: CarDebug }).__portAshtonCar = carDebug({ state: () => (holding ? held : null), pose: (id) => car?.pose(id) ?? null, camera: () => (chasing ? chaseSeen : null), prompt: promptShown, sound: voiceShown, lamp: () => (lampWritten ? lampSeen : null), knocked: () => knocked.list.map((d) => ({ id: d.id, kind: d.kind, x: d.x, z: d.z, angle: fallenBy(d), age: d.age })), struck: () => ({ hits: struck.hits, marks: struck.marks.map((m) => ({ solid: m.solid, x: m.x, y: m.y, z: m.z, size: m.size, age: m.age })), shoves: struck.shoves.map((q) => ({ solid: q.solid, kind: struckSolids(worldSeed)[q.solid]?.kind ?? "", sx: q.sx, sz: q.sz, angle: rockOf(q), since: q.since })) }) });
       // What a measuring tool may read of the people: who is drawn (where their schedule has them), what is being said, and how far a person is moved off their schedule. Copies.
