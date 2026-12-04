@@ -72,8 +72,8 @@ function blocked(world: WalkWorld, st: Stand, across: number, from: number, to: 
   return false;
 }
 /**
- * The estuary's town stands on the valley's flats, so its streets climb the hill's foot only now and then: of the sixty-four worlds, 28, 47, 53 and 60 hold a
- * stair street (five flights between them), and the game's world and the two others of this file hold none; the public stairs are walked in those.
+ * The estuary's town stands on the valley's flats, so its streets climb the hill's foot only now and then: of the sixty-four worlds, 28, 53 and 60 hold a
+ * stair street (four flights between them: 47's, which began under the sea, went when its road inland was put on its true bank at generator 43), and the game's world and the two others of this file hold none; the public stairs are walked in those.
  */
 const STAIR_SEEDS: readonly number[] = [28, 47, 53, 60];
 const FLIGHTS: readonly StandKind[] = ["door steps", "house steps", "porch steps", "church stoop"];
@@ -210,7 +210,7 @@ describe("the town's steps", () => {
       const world = worldFor(seed);
       for (const st of standsOf(seed)) {
         if (st.kind !== "public stair") continue;
-        // (A stair whose foot is under the sea or the estuary's water is not walked on its own: a walker there floats. The estuary's town has one, in world 47, which the plan runs from the water's edge up the hill's foot: the plan's, not the steps'.)
+        // (A stair whose foot is under the sea or the estuary's water is not walked on its own: a walker there floats. World 47's had one, which the plan ran from the water's edge: gone at generator 43; the guard stays.)
         if (topOf(st, endsOf(st)[0] + 0.3) < (world.waterLevel ?? 0) + 0.2) continue;
         n++;
         const [o0, o1] = endsOf(st);

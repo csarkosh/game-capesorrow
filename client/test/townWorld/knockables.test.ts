@@ -8,6 +8,7 @@ import { constrainCircle } from "../../src/sim/town/solid.js";
 import { worldJunctions } from "../../src/game/town/junctionWorld.js";
 import { turnedBox } from "../../src/game/town/knocked.js";
 import { SHOVE_MARGIN, struckSolids } from "../../src/game/town/struck.js";
+import { gateLeafOf } from "../../src/game/town/props/fenceGeometry.js";
 import { MeshBuilder } from "../../src/game/town/meshBuilder.js";
 import { KNOCK_ALPHA, KNOCK_OVER, KNOCK_UNDER, DOOR_ALPHA, PAINT_RANKS, paintAlpha } from "../../src/game/town/paint.js";
 import { propsGeometry } from "../../src/game/town/props/index.js";
@@ -189,6 +190,14 @@ describe("what a car knocks down, drawn", () => {
       const gx = anchor.x + f.ax + ((f.bx - f.ax) / run) * f.gate.at;
       const gz = anchor.z + f.az + ((f.bz - f.az) / run) * f.gate.at;
       return Math.hypot(x - gx, z - gz) < f.gate.width / 2 + 1;
+    }) ||
+    // (Restated at G10, with the gates hung where the gaps are: a swung leaf reaches past that radius (a leaf 4.2 m wide, open 0.65 of the way, ends 3.2 m from the gap's middle), and its vertices are the leaf's, which the leaf's own box holds (`fenceStrays.test.ts`): a vertex in a gate leaf's box, a hand wider along it for its posts, is of the leaf.)
+    plan.props.fences.some((f) => {
+      if (f.gate === null || Math.hypot(f.bx - f.ax, f.bz - f.az) < 0.5) return false;
+      const lf = gateLeafOf(f, anchor.x, anchor.z);
+      const along = (x - lf.hingeX) * lf.ux + (z - lf.hingeZ) * lf.uz;
+      const across = (x - lf.hingeX) * lf.uz - (z - lf.hingeZ) * lf.ux;
+      return along > -0.1 && along < Math.hypot(lf.tipX - lf.hingeX, lf.tipZ - lf.hingeZ) + 0.1 && Math.abs(across) < lf.hv + 0.05;
     });
 
   it("lays every tagged vertex inside the box of a thing the vertex stage moves, and seldom inside two", () => {
