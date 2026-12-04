@@ -1,6 +1,6 @@
 /**
  * The stops' strip sheet (`townMap/stopsSvg.ts`): well formed, with a rectangle for every stop, and the cut and the sides that were asked for. With `ROADSIDE_SHEET_DIR=<dir>` it also writes
- * `<dir>/paced-stops-<cut>.svg` for the 41 worlds at each cut limit (land side) and `<dir>/paced-stops-<cut>-both.svg` (both sides), to be looked at beside the survey's.
+ * `<dir>/paced3-stops-<cut>.svg` for the 41 worlds at each cut limit (land side) and `<dir>/paced3-stops-<cut>-both.svg` (both sides), to be looked at beside the survey's.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -28,7 +28,7 @@ describe("the strip sheet", () => {
     if (!dir) return;
     mkdirSync(dir, { recursive: true });
     for (const cut of [6, 10, 20]) {
-      for (const [name, sides] of [["", 1], ["-both", 2]] as const) writeFileSync(`${dir}/paced-stops-${cut}${name}.svg`, stopsSheetSvg(WORLDS.map((s) => stripInput(s, cut, sides)), cut, sides));
+      for (const [name, sides] of [["", 1], ["-both", 2]] as const) writeFileSync(`${dir}/paced3-stops-${cut}${name}.svg`, stopsSheetSvg(WORLDS.map((s) => stripInput(s, cut, sides)), cut, sides));
     }
   }, 300_000);
 });

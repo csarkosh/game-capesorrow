@@ -12,63 +12,63 @@ import { RAIL_BENCH_HALF } from "../../src/sim/town/railBank.js";
 import { SLOTS, V_BEACH, V_GAS_LARGE, V_GAS_SMALL, V_PULL, VARIANTS, draftAt, type Drafts } from "../../src/sim/roadside/walk.js";
 import { buildStops, countByKind, stopsDigest, type Candidates, type StopTable } from "../../src/sim/roadside/stops.js";
 import {
-  BAY_LENGTH, BEACH, BRIDGE_CLEAR, COVE_CLEAR, GAS, GAS_MOUTHS_LARGE, GAS_MOUTHS_SMALL, KINDS, LOT_LENGTH, PULLOFF, SLOT, SLOT_FIRST, TIERS, TIER_CUT, MAX_CUT, NEAR_LAND, NEAR_SEA, PACE_MIN, PACE_MAX, PACE_FLOOR, PACE_WIDE, GAS_DUE, BEACH_DUE,
+  BAY_LENGTH, BEACH, BRIDGE_CLEAR, COVE_CLEAR, GAS, GAS_MOUTHS_LARGE, GAS_MOUTHS_SMALL, KINDS, LOT_LENGTH, PULLOFF, SLOT, SLOT_FIRST, TIERS, TIER_CUT, MAX_CUT, NEAR_LAND, NEAR_SEA, PACE_MIN, PACE_MAX, PACE_FLOOR, PACE_PICK, GAS_GAP, BEACH_GAP,
 } from "../../src/sim/roadside/tunables.js";
 import { WORLDS, walked } from "./worlds.js";
 
 /**
- * Pinned: the count of stops of each kind (pull-off, beach access, gas station) and the digest of the table, per world, at the default cut. Restated at `ROADSIDE_GEN` 2: the table is now the stops
- * the pacing chooses from the candidates (a stop about every 1 to 2.2 km, the rarer kinds where due), not every slot that can hold one, so every count and digest moved.
+ * Pinned: the count of stops of each kind (pull-off, beach access, gas station) and the digest of the table, per world, at the default cut. Restated at `ROADSIDE_GEN` 3: the table is the stops
+ * the pacing chooses from the candidates (gas stations and beach accesses first, then pull-offs about every 1 to 2.2 km), not every slot that can hold one, and the rule that chooses moved again.
  */
 const PINS: Record<number, { kinds: readonly [number, number, number]; digest: string }> = {
-  1: { kinds: [15, 0, 1], digest: "046755be" },
-  2: { kinds: [13, 2, 1], digest: "eb75c536" },
+  1: { kinds: [14, 0, 2], digest: "e2d457ad" },
+  2: { kinds: [13, 1, 2], digest: "9b7f1858" },
   3: { kinds: [16, 0, 1], digest: "6519c3c5" },
-  4: { kinds: [16, 1, 0], digest: "691cda5f" },
-  5: { kinds: [14, 0, 2], digest: "0596bd44" },
+  4: { kinds: [17, 0, 1], digest: "f22ad154" },
+  5: { kinds: [13, 0, 3], digest: "7aee6fa2" },
   6: { kinds: [12, 1, 2], digest: "80890506" },
   7: { kinds: [14, 0, 0], digest: "aa06fb73" },
-  8: { kinds: [15, 1, 0], digest: "1f560dd9" },
+  8: { kinds: [15, 0, 1], digest: "f38cd023" },
   9: { kinds: [16, 1, 1], digest: "9e6faaf2" },
   10: { kinds: [12, 0, 1], digest: "53f8c7a8" },
-  11: { kinds: [13, 1, 3], digest: "e1ca0c85" },
-  12: { kinds: [18, 0, 0], digest: "a08bfe31" },
-  13: { kinds: [16, 0, 1], digest: "da15ab77" },
-  14: { kinds: [16, 1, 0], digest: "1431585c" },
-  15: { kinds: [11, 1, 2], digest: "038c616e" },
-  16: { kinds: [13, 1, 2], digest: "0b0c9c5f" },
+  11: { kinds: [12, 3, 3], digest: "e64546c9" },
+  12: { kinds: [18, 0, 1], digest: "9d478846" },
+  13: { kinds: [15, 0, 2], digest: "cba0280a" },
+  14: { kinds: [16, 0, 2], digest: "5fbd3fa4" },
+  15: { kinds: [12, 1, 2], digest: "47fd179d" },
+  16: { kinds: [12, 2, 2], digest: "27de6c62" },
   17: { kinds: [13, 0, 0], digest: "7912e341" },
   18: { kinds: [17, 0, 0], digest: "7fd38590" },
   19: { kinds: [13, 1, 2], digest: "88a9b6dd" },
   20: { kinds: [13, 0, 1], digest: "3c3deb0a" },
-  21: { kinds: [13, 0, 1], digest: "84e0854d" },
-  22: { kinds: [12, 0, 2], digest: "c2819a63" },
+  21: { kinds: [14, 0, 1], digest: "21e1d471" },
+  22: { kinds: [11, 0, 3], digest: "c0b4df78" },
   23: { kinds: [14, 1, 3], digest: "b274f339" },
-  24: { kinds: [14, 0, 1], digest: "c18039e1" },
-  25: { kinds: [13, 1, 0], digest: "e004b998" },
-  26: { kinds: [16, 0, 1], digest: "0cd59e73" },
-  27: { kinds: [10, 2, 2], digest: "6fd4521d" },
-  28: { kinds: [13, 2, 3], digest: "8cdfb476" },
-  29: { kinds: [11, 2, 2], digest: "36a526d4" },
-  30: { kinds: [15, 1, 1], digest: "0e40d63b" },
-  31: { kinds: [19, 1, 1], digest: "ac010025" },
-  32: { kinds: [15, 2, 1], digest: "890af784" },
-  33: { kinds: [13, 2, 0], digest: "c29abc99" },
-  34: { kinds: [16, 0, 2], digest: "59bf6dbc" },
-  35: { kinds: [13, 0, 2], digest: "90537c22" },
-  36: { kinds: [15, 0, 3], digest: "68d21448" },
-  99: { kinds: [15, 0, 2], digest: "ec7d18a0" },
-  123: { kinds: [14, 0, 1], digest: "ff7dfe7e" },
-  424242: { kinds: [14, 1, 1], digest: "78c4be42" },
-  20261121: { kinds: [19, 0, 1], digest: "78a9d8b7" },
-  2234311469: { kinds: [13, 1, 1], digest: "77cd7918" },
+  24: { kinds: [15, 0, 1], digest: "02bc297b" },
+  25: { kinds: [12, 0, 2], digest: "1e8dde33" },
+  26: { kinds: [16, 0, 2], digest: "3ce4bad7" },
+  27: { kinds: [11, 1, 3], digest: "bfe19cff" },
+  28: { kinds: [14, 1, 4], digest: "e5e42998" },
+  29: { kinds: [12, 1, 3], digest: "8589238c" },
+  30: { kinds: [15, 0, 3], digest: "3cfc80e0" },
+  31: { kinds: [20, 0, 2], digest: "129daa6e" },
+  32: { kinds: [15, 2, 2], digest: "25f44957" },
+  33: { kinds: [12, 0, 3], digest: "c42f7739" },
+  34: { kinds: [16, 0, 2], digest: "27b194b1" },
+  35: { kinds: [12, 0, 3], digest: "cca1d94f" },
+  36: { kinds: [15, 0, 3], digest: "637a068f" },
+  99: { kinds: [16, 0, 2], digest: "2ccb13d6" },
+  123: { kinds: [15, 0, 1], digest: "4c54e65d" },
+  424242: { kinds: [15, 0, 2], digest: "3d4aabc0" },
+  20261121: { kinds: [17, 0, 3], digest: "01575936" },
+  2234311469: { kinds: [13, 1, 1], digest: "21d01195" },
 };
 
 /** Pinned: over the 41 worlds at each cut limit, the stops chosen by kind, the slots that can hold each kind (the candidates') and the slots that can hold any. */
 const TOTALS: Record<number, { stops: number[]; candidates: number[]; slots: number }> = {
-  6: { stops: [194, 6, 5], candidates: [282, 52, 56], slots: 333 },
-  10: { stops: [583, 27, 51], candidates: [1245, 206, 220], slots: 1430 },
-  20: { stops: [592, 147, 142], candidates: [3073, 1082, 1204], slots: 4024 },
+  6: { stops: [189, 2, 14], candidates: [282, 52, 56], slots: 333 },
+  10: { stops: [583, 17, 78], candidates: [1245, 206, 220], slots: 1430 },
+  20: { stops: [654, 171, 198], candidates: [3073, 1082, 1204], slots: 4024 },
 };
 
 describe("the table over 41 worlds", () => {
@@ -266,42 +266,69 @@ function candsOf(c: Candidates): Cand[] {
   return out;
 }
 
-/** The best of some candidates: the least cut, then the least hash, then the lower station. */
-function best(list: Cand[]): Cand | null {
+/** One walk's view of a candidate: its distance outward from the walk's start. */
+type Walk = { start: number; dir: number };
+const dist = (w: Walk, c: Cand): number => w.dir * (c.z - w.start);
+
+/** The best of some candidates: the least cut, then the least hash, then the lower distance from the walk's start. */
+function best(w: Walk, list: Cand[]): Cand | null {
   let b: Cand | null = null;
-  for (const c of list) if (b === null || c.cut < b.cut || (c.cut === b.cut && (c.hash < b.hash || (c.hash === b.hash && c.z < b.z)))) b = c;
+  for (const c of list) if (b === null || c.cut < b.cut || (c.cut === b.cut && (c.hash < b.hash || (c.hash === b.hash && dist(w, c) < dist(w, b))))) b = c;
   return b;
+}
+
+/** The nearest of the candidates at `minD` or more from the start, or, among those within `PACE_PICK` beyond it, the best (a large lot first where `largeFirst`). */
+function nearestPick(w: Walk, list: Cand[], minD: number, largeFirst: boolean): Cand | null {
+  const ok = list.filter((c) => dist(w, c) >= minD);
+  if (ok.length === 0) return null;
+  const nearest = Math.min(...ok.map((c) => dist(w, c)));
+  let near = ok.filter((c) => dist(w, c) <= nearest + PACE_PICK);
+  if (largeFirst && near.some((c) => c.variant === 3)) near = near.filter((c) => c.variant === 3);
+  return best(w, near);
 }
 
 /** The pacing rule, written out again from the candidates alone: one walk outward from `start` in direction `dir` (+1 north, -1 south). */
 function oracle(cands: Cand[], start: number, dir: number): Cand[] {
+  const w: Walk = { start, dir };
+  // 1. The gas stations: the nearest at the window's start or more from the walk's start, then each at GAS_GAP or more beyond the last.
+  const gas: Cand[] = [];
+  for (let minD = PACE_MIN; ; ) {
+    const p = nearestPick(w, cands.filter((c) => c.kind === GAS), minD, true);
+    if (p === null) break;
+    gas.push(p);
+    minD = dist(w, p) + GAS_GAP;
+  }
+  // 2. The beach accesses, the same with BEACH_GAP, over those at the floor or more from every gas station.
+  const beach: Cand[] = [];
+  for (let minD = PACE_MIN; ; ) {
+    const p = nearestPick(w, cands.filter((c) => c.kind === BEACH && gas.every((g) => Math.abs(g.z - c.z) >= PACE_FLOOR)), minD, false);
+    if (p === null) break;
+    beach.push(p);
+    minD = dist(w, p) + BEACH_GAP;
+  }
+  // 3. The pull-offs fill the rest, the two others fixed as anchors.
+  const anchors = [...gas, ...beach].sort((p, q) => dist(w, p) - dist(w, q));
+  const pulls = cands.filter((c) => c.kind === PULLOFF && anchors.every((a) => Math.abs(a.z - c.z) >= PACE_FLOOR));
   const out: Cand[] = [];
-  const dist = (c: Cand, from: number): number => dir * (c.z - from);
-  let last = start;
-  let gasRef = start;
-  let beachRef = start;
+  let last = 0;
   for (;;) {
-    const inWindow = (lo: number, hi: number, f: (c: Cand) => boolean): Cand[] => cands.filter((c) => f(c) && dist(c, last) >= lo && dist(c, last) <= hi);
-    const gasDue = dir * (last - gasRef) >= GAS_DUE;
-    const beachDue = dir * (last - beachRef) >= BEACH_DUE;
-    let pick: Cand | null = null;
-    const gasIn = (lo: number, hi: number): Cand | null => best(inWindow(lo, hi, (c) => c.kind === GAS && c.variant === 3)) ?? best(inWindow(lo, hi, (c) => c.kind === GAS && c.variant === 2));
-    if (gasDue) pick = gasIn(PACE_FLOOR, PACE_WIDE);
-    if (pick === null && beachDue) pick = best(inWindow(PACE_FLOOR, PACE_WIDE, (c) => c.kind === BEACH));
-    if (pick === null) pick = best(inWindow(PACE_MIN, PACE_MAX, (c) => c.kind === PULLOFF));
-    if (pick === null) pick = gasIn(PACE_MIN, PACE_MAX);
-    if (pick === null) pick = best(inWindow(PACE_MIN, PACE_MAX, (c) => c.kind === BEACH));
-    if (pick === null) {
-      // The nearest beyond the window, of any kind.
-      let nearest = Infinity;
-      for (const c of cands) if (dist(c, last) > PACE_MAX && dist(c, last) < nearest) nearest = dist(c, last);
-      if (nearest < Infinity) pick = best(cands.filter((c) => dist(c, last) === nearest));
+    const inWin = pulls.filter((c) => dist(w, c) >= last + PACE_MIN && dist(w, c) <= last + PACE_MAX);
+    const p = best(w, inWin);
+    const a = anchors.find((x) => dist(w, x) > last) ?? null;
+    let next: Cand | null = null;
+    if (p !== null) next = a !== null && dist(w, a) < dist(w, p) ? a : p;
+    else if (a !== null && dist(w, a) <= last + PACE_MAX) next = a;
+    else {
+      const beyond = [...pulls.filter((c) => dist(w, c) > last + PACE_MAX), ...(a !== null && dist(w, a) > last + PACE_MAX ? [a] : [])];
+      if (beyond.length > 0) {
+        const nearest = Math.min(...beyond.map((c) => dist(w, c)));
+        const tied = beyond.filter((c) => dist(w, c) === nearest);
+        next = tied.find((c) => c.kind !== PULLOFF) ?? best(w, tied);
+      }
     }
-    if (pick === null) return out;
-    out.push(pick);
-    last = pick.z;
-    if (pick.kind === GAS) gasRef = pick.z;
-    if (pick.kind === BEACH) beachRef = pick.z;
+    if (next === null) return out;
+    out.push(next);
+    last = dist(w, next);
   }
 }
 
@@ -327,79 +354,88 @@ describe("the pacing of the stops", () => {
     expect(stops).toBeGreaterThan(41 * 8);
   });
 
-  it("keeps no two stops closer than the floor, and no gap longer than the window unless a due kind was taken from the wide window or the candidates have none between", () => {
-    let longGaps = 0;
-    let dueGaps = 0;
+  /** A walk's stops in order outward, with the walk. */
+  function walks(w: ReturnType<typeof walked>): { walk: Walk; idx: number[] }[] {
+    const t = w.table;
+    return ([[w.candidates.startNorth, 1], [w.candidates.startSouth, -1]] as const).map(([start, dir]) => ({
+      walk: { start, dir },
+      idx: Array.from({ length: t.n }, (_, i) => i).filter((i) => dir * ((t.z[i] as number) - start) > 0).sort((p, q) => dir * ((t.z[p] as number) - (t.z[q] as number))),
+    }));
+  }
+
+  it("keeps no two stops closer than the floor, no two gas stations closer than the gas gap and no two beach accesses closer than the beach gap on one walk", () => {
+    for (const seed of WORLDS) {
+      const w = walked(seed);
+      const t = w.table;
+      for (const { walk, idx } of walks(w)) {
+        let last = 0;
+        let lastGas = -Infinity;
+        let lastBeach = -Infinity;
+        for (const i of idx) {
+          const d = walk.dir * ((t.z[i] as number) - walk.start);
+          expect(d - last, `seed ${seed}: stop at ${t.z[i]}`).toBeGreaterThanOrEqual(PACE_FLOOR);
+          if (t.kind[i] === GAS) {
+            expect(d - lastGas, `seed ${seed}: gas at ${t.z[i]}`).toBeGreaterThanOrEqual(GAS_GAP);
+            lastGas = d;
+          }
+          if (t.kind[i] === BEACH) {
+            expect(d - lastBeach, `seed ${seed}: beach at ${t.z[i]}`).toBeGreaterThanOrEqual(BEACH_GAP);
+            lastBeach = d;
+          }
+          last = d;
+        }
+      }
+    }
+  });
+
+  it("has a gas station on a walk unless the walk has no gas-capable candidate at the window's start or more from it, and a beach access likewise (at the floor or more from every gas station)", () => {
+    let noGas = 0;
+    let noBeach = 0;
     for (const seed of WORLDS) {
       const w = walked(seed);
       const t = w.table;
       const cands = candsOf(w.candidates);
-      for (const [start, dir] of [[w.candidates.startNorth, 1], [w.candidates.startSouth, -1]] as const) {
-        const idx = Array.from({ length: t.n }, (_, i) => i).filter((i) => dir * ((t.z[i] as number) - start) > 0).sort((p, q) => dir * ((t.z[p] as number) - (t.z[q] as number)));
-        let last = start;
-        let gasRef = start;
-        let beachRef = start;
+      for (const { walk, idx } of walks(w)) {
+        const gases = idx.filter((i) => t.kind[i] === GAS).map((i) => t.z[i] as number);
+        const beaches = idx.filter((i) => t.kind[i] === BEACH);
+        const capableGas = cands.filter((c) => c.kind === GAS && dist(walk, c) >= PACE_MIN);
+        if (gases.length === 0) {
+          noGas++;
+          expect(capableGas.length, `seed ${seed}: a walk with no gas station and ${capableGas.length} gas-capable candidates`).toBe(0);
+        } else expect(capableGas.length).toBeGreaterThan(0);
+        const capableBeach = cands.filter((c) => c.kind === BEACH && dist(walk, c) >= PACE_MIN && gases.every((g) => Math.abs(g - c.z) >= PACE_FLOOR));
+        if (beaches.length === 0) {
+          noBeach++;
+          expect(capableBeach.length, `seed ${seed}: a walk with no beach access and ${capableBeach.length} beach candidates`).toBe(0);
+        } else expect(capableBeach.length).toBeGreaterThan(0);
+      }
+    }
+    expect(noGas).toBeGreaterThan(0);
+    expect(noBeach).toBeGreaterThan(0);
+  });
+
+  it("has no gap over the window between consecutive stops unless no eligible candidate lies between", () => {
+    let longGaps = 0;
+    for (const seed of WORLDS) {
+      const w = walked(seed);
+      const t = w.table;
+      const cands = candsOf(w.candidates);
+      for (const { walk, idx } of walks(w)) {
+        // The pull-offs the anchors leave: at the floor or more from every gas station and beach access chosen on this walk.
+        const anchors = idx.filter((i) => t.kind[i] !== PULLOFF).map((i) => t.z[i] as number);
+        const eligible = cands.filter((c) => c.kind === PULLOFF && anchors.every((a) => Math.abs(a - c.z) >= PACE_FLOOR));
+        let last = 0;
         for (const i of idx) {
-          const z = t.z[i] as number;
-          const gap = dir * (z - last);
-          expect(gap, `seed ${seed}: ${last} to ${z}`).toBeGreaterThanOrEqual(PACE_FLOOR);
-          if (gap > PACE_MAX) {
+          const d = walk.dir * ((t.z[i] as number) - walk.start);
+          if (d - last > PACE_MAX) {
             longGaps++;
-            const dueKind = (t.kind[i] === GAS && dir * (last - gasRef) >= GAS_DUE) || (t.kind[i] === BEACH && dir * (last - beachRef) >= BEACH_DUE);
-            if (dueKind && gap <= PACE_WIDE) {
-              // A due kind is taken from the wide window, a pull-off in the window or not.
-              dueGaps++;
-            } else {
-              // No candidate of any kind at the window's distance or more from the last stop and short of this one: the land had no room in between.
-              const between = cands.filter((c) => dir * (c.z - last) >= PACE_MIN && dir * (c.z - z) < 0);
-              expect(between.length, `seed ${seed}: a gap of ${gap} m from ${last} with candidates at ${between.map((c) => c.z)}`).toBe(0);
-            }
+            const between = eligible.filter((c) => dist(walk, c) >= last + PACE_MIN && dist(walk, c) < d);
+            expect(between.length, `seed ${seed}: a gap of ${d - last} m past ${last} with eligible pull-offs at ${between.map((c) => c.z)}`).toBe(0);
           }
-          last = z;
-          if (t.kind[i] === GAS) gasRef = z;
-          if (t.kind[i] === BEACH) beachRef = z;
+          last = d;
         }
       }
     }
     expect(longGaps, "long gaps over the 41 worlds").toBeGreaterThan(0);
-    expect(dueGaps).toBeGreaterThan(0);
-  });
-
-  it("takes a gas station that is not due only where no pull-off candidate stood in the window, and takes a due one before a beach access and a pull-off when one stands in the wide window", () => {
-    let gas = 0;
-    let notDue = 0;
-    for (const seed of WORLDS) {
-      const w = walked(seed);
-      const t = w.table;
-      const cands = candsOf(w.candidates);
-      for (const [start, dir] of [[w.candidates.startNorth, 1], [w.candidates.startSouth, -1]] as const) {
-        const idx = Array.from({ length: t.n }, (_, i) => i).filter((i) => dir * ((t.z[i] as number) - start) > 0).sort((p, q) => dir * ((t.z[p] as number) - (t.z[q] as number)));
-        let last = start;
-        let gasRef = start;
-        for (const i of idx) {
-          const z = t.z[i] as number;
-          const due = dir * (last - gasRef) >= GAS_DUE;
-          const bDue = dir * (last - start) >= 0 && dir * (last - gasRef) >= 0;
-          void bDue;
-          if (t.kind[i] === GAS) {
-            gas++;
-            if (!due) {
-              notDue++;
-              const pulls = cands.filter((c) => c.kind === PULLOFF && dir * (c.z - last) >= PACE_MIN && dir * (c.z - last) <= PACE_MAX);
-              expect(pulls.length, `seed ${seed}: a gas station at ${z} not due (${dir * (last - gasRef)} m) with pull-offs in the window from ${last}`).toBe(0);
-            }
-            gasRef = z;
-          } else if (due) {
-            // A due gas station that stood in the wide window would have been taken first.
-            const gases = cands.filter((c) => c.kind === GAS && dir * (c.z - last) >= PACE_FLOOR && dir * (c.z - last) <= PACE_WIDE);
-            expect(gases.length, `seed ${seed}: a gas station was due at ${last} and one stood in the wide window`).toBe(0);
-          }
-          last = z;
-        }
-      }
-    }
-    expect(gas).toBeGreaterThan(41);
-    expect(notDue, "gas stations taken when not due").toBeGreaterThanOrEqual(0);
   });
 });
-

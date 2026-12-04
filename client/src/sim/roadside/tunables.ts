@@ -11,7 +11,7 @@
  */
 
 /** The version of the table: raised whenever the same world gives different stops. */
-export const ROADSIDE_GEN = 2;
+export const ROADSIDE_GEN = 3;
 
 /** A slot is this much of the highway's length, metres: `s = floor(z / SLOT)`. */
 export const SLOT = 256;
@@ -94,16 +94,16 @@ export const GAS_MOUTHS_SMALL = 40;
 export const COVE_CLEAR = 900;
 export const BRIDGE_CLEAR = 60;
 /**
- * The pacing: the stops are chosen from the candidates by two walks outward from the town's band (`stops.ts`). The next stop is looked for between `PACE_MIN` and `PACE_MAX` metres from the last
- * (or the walk's start), a kind that is due (`GAS_DUE`, `BEACH_DUE` metres since the last of its kind on the walk, or since its start) in the wider window from `PACE_FLOOR` to `PACE_WIDE`; no two
- * stops are nearer than `PACE_FLOOR` between their pads' centres.
+ * The pacing: the stops are chosen from the candidates by two walks outward from the town's band (`stops.ts`), the rare kinds first. A gas station is the nearest gas-capable candidate `PACE_MIN` or
+ * more from the walk's start, then each `GAS_GAP` or more beyond the last; a beach access likewise with `BEACH_GAP`; where several lie within `PACE_PICK` beyond the nearest, the best of them. The
+ * pull-offs fill the rest, one `PACE_MIN` to `PACE_MAX` on from the last stop, and no two stops are nearer than `PACE_FLOOR` between pad centres.
  */
 export const PACE_MIN = 1000;
 export const PACE_MAX = 2200;
-export const GAS_DUE = 6000;
-export const BEACH_DUE = 3000;
 export const PACE_FLOOR = 600;
-export const PACE_WIDE = 3000;
+export const PACE_PICK = 1000;
+export const GAS_GAP = 6000;
+export const BEACH_GAP = 3000;
 /** A point this near a pad (along and across) is the pad's for `roadsideAt`: the room the stage that grades it will want for its banks. */
 export const REACH = 30;
 
@@ -158,10 +158,10 @@ export const ROADSIDE_TUNABLES: Readonly<Record<string, number>> = {
   BRIDGE_CLEAR,
   PACE_MIN,
   PACE_MAX,
-  GAS_DUE,
-  BEACH_DUE,
   PACE_FLOOR,
-  PACE_WIDE,
+  PACE_PICK,
+  GAS_GAP,
+  BEACH_GAP,
   REACH,
   SALT_STOP,
   SALT_NAME,

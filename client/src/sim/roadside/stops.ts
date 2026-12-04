@@ -15,14 +15,14 @@
  *
  * Which stops exist is two steps from the walk's drafts. First the **candidates**: `MAX_CUT` and `SEA_STOPS` filter what the land can hold (a kind's pad at the least tier within the cut, on a side
  * `SEA_STOPS` allows), a candidate for each variant a slot holds. Then the **pacing**: two walks outward from the town's band, north and south, choose from the candidates about one stop every
- * `PACE_MIN` to `PACE_MAX` metres, with the rarer kinds where they are due (`pace`). The table is the stops chosen; the candidates are returned beside it, for tests and the dev page, and let go
+ * `PACE_MIN` to `PACE_MAX` metres, the rare kinds first (`pace`). The table is the stops chosen; the candidates are returned beside it, for tests and the dev page, and let go
  * of with the walk's other working. Everything else about the land is in the drafts, whatever the filter says.
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt`, `imul` only.
  */
 import { draftAt, SLOTS, V_BEACH, V_GAS_LARGE, V_GAS_SMALL, V_PULL, type Drafts } from "./walk.js";
 import {
-  BAY_DEPTH, BAY_LENGTH, BEACH, BENCH_DEPTH, BENCH_LENGTH, GAS, GAS_MOUTHS_LARGE, GAS_MOUTHS_SMALL, LOT_DEPTH, LOT_LENGTH, MAX_CUT, NEAR_LAND, NEAR_SEA, GAS_DUE, BEACH_DUE, PACE_FLOOR, PACE_MAX, PACE_MIN, PACE_WIDE, PULLOFF, SALT_STOP, SEA_STOPS,
+  BAY_DEPTH, BAY_LENGTH, BEACH, BENCH_DEPTH, BENCH_LENGTH, GAS, GAS_MOUTHS_LARGE, GAS_MOUTHS_SMALL, LOT_DEPTH, LOT_LENGTH, MAX_CUT, NEAR_LAND, NEAR_SEA, BEACH_GAP, GAS_GAP, PACE_FLOOR, PACE_MAX, PACE_MIN, PACE_PICK, PULLOFF, SALT_STOP, SEA_STOPS,
   SLOT_FIRST, SLOT_LAST, TIERS, TIER_CUT,
 } from "./tunables.js";
 
@@ -208,72 +208,121 @@ function candidatesOf(d: Drafts, maxCut: number, sides: number): { cands: Candid
   return { cands, held, capable };
 }
 
-/** Whether candidate `a` is better than `b`: the least cut, then the least hash, then the lower station. */
-function better(c: Candidates, a: number, b: number): boolean {
+/** The distance of candidate `i` outward from a walk's start. */
+function outward(c: Candidates, dir: number, start: number, i: number): number {
+  return dir * ((c.z[i] as number) - start);
+}
+
+/** Whether candidate `a` is better than `b`: the least cut, then the least hash, then the lower distance from the walk's start. */
+function better(c: Candidates, dir: number, start: number, a: number, b: number): boolean {
   const ca = c.cut[a] as number;
   const cb = c.cut[b] as number;
   if (ca !== cb) return ca < cb;
   const ha = c.hash[a] as number;
   const hb = c.hash[b] as number;
   if (ha !== hb) return ha < hb;
-  return (c.z[a] as number) < (c.z[b] as number);
-}
-
-/** The best candidate of the kinds `wantKind` (and, for a gas station, the variant `wantVariant`, or any where it is -1) whose distance outward from `last` is in [lo, hi], or -1. */
-function bestIn(c: Candidates, dir: number, last: number, lo: number, hi: number, wantKind: number, wantVariant: number): number {
-  let b = -1;
-  for (let i = 0; i < c.n; i++) {
-    if ((c.kind[i] as number) !== wantKind) continue;
-    if (wantVariant >= 0 && (c.variant[i] as number) !== wantVariant) continue;
-    const dd = dir * ((c.z[i] as number) - last);
-    if (dd < lo || dd > hi) continue;
-    if (b < 0 || better(c, i, b)) b = i;
-  }
-  return b;
-}
-
-/** The best gas station in the window: a large lot before a small. */
-function gasIn(c: Candidates, dir: number, last: number, lo: number, hi: number): number {
-  const large = bestIn(c, dir, last, lo, hi, GAS, V_GAS_LARGE);
-  return large >= 0 ? large : bestIn(c, dir, last, lo, hi, GAS, V_GAS_SMALL);
+  return outward(c, dir, start, a) < outward(c, dir, start, b);
 }
 
 /**
- * One walk outward from `start` in direction `dir` (+1 north, -1 south), choosing stops from the candidates: from the last stop (or the start) the next is looked for between `PACE_MIN` and
- * `PACE_MAX` metres on; a gas station that is due (`GAS_DUE` metres since the last, or since the start) or a beach access that is due (`BEACH_DUE`) is looked for first, in the wider window from
- * `PACE_FLOOR` to `PACE_WIDE`: a due gas station (a large lot before a small), then a due beach access, then a pull-off in the window; failing a pull-off, a gas station (large first) or a beach
- * access in the window though not due; failing those, the nearest candidate beyond the window. Among equals: the least cut, then the hash, then the lower station. It ends where no candidate is left.
+ * The next of a rare kind: of the candidates `ok` allows at `minD` or more from the walk's start, the nearest; and among those within `PACE_PICK` beyond that one, the best (a large gas lot before a
+ * small where `largeFirst`, then the least cut, the hash, the lower distance). -1 where there is none.
+ */
+function nearestPick(c: Candidates, dir: number, start: number, ok: (i: number) => boolean, minD: number, largeFirst: boolean): number {
+  let nearest = Infinity;
+  for (let i = 0; i < c.n; i++) {
+    if (!ok(i)) continue;
+    const d = outward(c, dir, start, i);
+    if (d >= minD && d < nearest) nearest = d;
+  }
+  if (nearest === Infinity) return -1;
+  let anyLarge = false;
+  if (largeFirst) for (let i = 0; i < c.n; i++) if (ok(i) && outward(c, dir, start, i) >= minD && outward(c, dir, start, i) <= nearest + PACE_PICK && (c.variant[i] as number) === V_GAS_LARGE) anyLarge = true;
+  let pick = -1;
+  for (let i = 0; i < c.n; i++) {
+    if (!ok(i)) continue;
+    const d = outward(c, dir, start, i);
+    if (d < minD || d > nearest + PACE_PICK) continue;
+    if (anyLarge && (c.variant[i] as number) !== V_GAS_LARGE) continue;
+    if (pick < 0 || better(c, dir, start, i, pick)) pick = i;
+  }
+  return pick;
+}
+
+/**
+ * One walk outward from `start` in direction `dir` (+1 north, -1 south): the rare kinds first, the pull-offs filling the rest.
+ * 1. Gas stations: the first is the nearest gas candidate `PACE_MIN` or more from the start, each next the nearest `GAS_GAP` or more beyond the last; where several lie within `PACE_PICK` beyond that
+ *    nearest, a large lot before a small, then the least cut, the hash, the lower distance.
+ * 2. Beach accesses: the same with `BEACH_GAP`, over the beach candidates `PACE_FLOOR` or more from every gas station (the pick among those: the least cut, the hash, the lower distance).
+ * 3. Pull-offs fill the rest, the gas stations and beach accesses fixed as anchors: from the last stop (an anchor counts) the next pull-off is the best of the pull-off candidates `PACE_FLOOR` or more
+ *    from every anchor in [last + `PACE_MIN`, last + `PACE_MAX`]; an anchor before it (or before the window's end where none is found) is the next stop instead; where the window holds neither, the
+ *    nearest eligible pull-off or anchor beyond it. It ends where there is none.
+ * A gas station or a beach access is chosen by 1 and 2 alone.
  */
 function pace(c: Candidates, start: number, dir: number, out: number[]): void {
-  let last = start;
-  let gasRef = start;
-  let beachRef = start;
+  const gas: number[] = [];
+  for (let minD = PACE_MIN; ; ) {
+    const p = nearestPick(c, dir, start, (i) => c.kind[i] === GAS, minD, true);
+    if (p < 0) break;
+    gas.push(p);
+    minD = outward(c, dir, start, p) + GAS_GAP;
+  }
+  const farFromGas = (i: number): boolean => {
+    for (const g of gas) if (Math.abs((c.z[i] as number) - (c.z[g] as number)) < PACE_FLOOR) return false;
+    return true;
+  };
+  const beach: number[] = [];
+  for (let minD = PACE_MIN; ; ) {
+    const p = nearestPick(c, dir, start, (i) => c.kind[i] === BEACH && farFromGas(i), minD, false);
+    if (p < 0) break;
+    beach.push(p);
+    minD = outward(c, dir, start, p) + BEACH_GAP;
+  }
+  const anchors = [...gas, ...beach].sort((p, q) => outward(c, dir, start, p) - outward(c, dir, start, q));
+  const eligible = (i: number): boolean => {
+    if ((c.kind[i] as number) !== PULLOFF) return false;
+    for (const a of anchors) if (Math.abs((c.z[i] as number) - (c.z[a] as number)) < PACE_FLOOR) return false;
+    return true;
+  };
+  let last = 0;
   for (;;) {
-    let pick = -1;
-    if (dir * (last - gasRef) >= GAS_DUE) pick = gasIn(c, dir, last, PACE_FLOOR, PACE_WIDE);
-    if (pick < 0 && dir * (last - beachRef) >= BEACH_DUE) pick = bestIn(c, dir, last, PACE_FLOOR, PACE_WIDE, BEACH, -1);
-    if (pick < 0) pick = bestIn(c, dir, last, PACE_MIN, PACE_MAX, PULLOFF, -1);
-    if (pick < 0) pick = gasIn(c, dir, last, PACE_MIN, PACE_MAX);
-    if (pick < 0) pick = bestIn(c, dir, last, PACE_MIN, PACE_MAX, BEACH, -1);
-    if (pick < 0) {
-      // The nearest beyond the window, of any kind.
+    let p = -1;
+    for (let i = 0; i < c.n; i++) {
+      if (!eligible(i)) continue;
+      const d = outward(c, dir, start, i);
+      if (d < last + PACE_MIN || d > last + PACE_MAX) continue;
+      if (p < 0 || better(c, dir, start, i, p)) p = i;
+    }
+    let a = -1;
+    for (const x of anchors) {
+      if (outward(c, dir, start, x) > last) {
+        a = x;
+        break;
+      }
+    }
+    let next = -1;
+    if (p >= 0) next = a >= 0 && outward(c, dir, start, a) < outward(c, dir, start, p) ? a : p;
+    else if (a >= 0 && outward(c, dir, start, a) <= last + PACE_MAX) next = a;
+    else {
+      // The nearest eligible pull-off or anchor beyond the window.
       let nearest = Infinity;
       for (let i = 0; i < c.n; i++) {
-        const dd = dir * ((c.z[i] as number) - last);
-        if (dd > PACE_MAX && dd < nearest) nearest = dd;
+        if (!eligible(i)) continue;
+        const d = outward(c, dir, start, i);
+        if (d > last + PACE_MAX && d < nearest) nearest = d;
       }
-      if (nearest < Infinity) {
+      if (a >= 0 && outward(c, dir, start, a) > last + PACE_MAX && outward(c, dir, start, a) <= nearest) {
+        next = a;
+      } else if (nearest < Infinity) {
         for (let i = 0; i < c.n; i++) {
-          if (dir * ((c.z[i] as number) - last) !== nearest) continue;
-          if (pick < 0 || better(c, i, pick)) pick = i;
+          if (!eligible(i) || outward(c, dir, start, i) !== nearest) continue;
+          if (next < 0 || better(c, dir, start, i, next)) next = i;
         }
       }
     }
-    if (pick < 0) return;
-    out.push(pick);
-    last = c.z[pick] as number;
-    if (c.kind[pick] === GAS) gasRef = last;
-    if (c.kind[pick] === BEACH) beachRef = last;
+    if (next < 0) return;
+    out.push(next);
+    last = outward(c, dir, start, next);
   }
 }
 
