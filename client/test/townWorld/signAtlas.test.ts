@@ -1,5 +1,4 @@
-// The sign atlas is as tall as the signs it holds: the height the town's signs reach on each tier, that nothing is dropped that main
-// did not drop, that no two rectangles overlap and every one is inside the texture, that each sign keeps its size in texels, and that a
+// The sign atlas is as tall as the signs it holds: the height the town's signs reach on each tier, that no sign is dropped, that no two rectangles overlap and every one is inside the texture, that each sign keeps its size in texels, and that a
 // quad's UV, written when its sign was placed, is carried to exactly its rectangle's place in the packed atlas.
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
@@ -30,17 +29,16 @@ class Recording extends SignAtlas {
 }
 
 /**
- * What the atlas holds on each town and tier: how many signs, how many dropped, the digest of every rectangle's width and height in
- * order (main's own for the full tiers and for 20261121 low, whose signs all fit there), the digest of every packed rectangle (x, y,
- * width, height: the full tiers' are what the first fit made, main's placements packed), the fitted height, and what main held: its
- * signs, the signs it dropped for want of shelf in the old layout, and the height it used (the foot of its lowest rectangle).
+ * What the atlas holds on each town and tier, as the estuary town makes it: how many signs, how many dropped (none, in all four), the digest of every rectangle's width and
+ * height in order, the digest of every packed rectangle (x, y, width, height), and the fitted height. `bottom` is the foot of the lowest rectangle in the layout the old town
+ * used (the height its atlas needed): the ceiling below holds the fitted height to it.
  */
-// (Re-pinned at generator 27, which moved the town again (the town stands beside a river's mouth, with fewer shops): 660, 290, 468 and 210 signs now, all held in one pass (`main` is what the atlas of the old layout held, which no longer describes it, so it is set to the same numbers: nothing is dropped and the height is the fitted one). Re-pinned again after the gate round at generator 26 (the shops' boards are cut back from one another, the walkers' doors have a straight leg, the seams keep clear of what stands there): 803, 362, 500 and 213 signs now. Re-pinned at generator 26, which moved the town: the downtown is smaller and its shops fewer, so there were 587, 265, 298 and 136 signs in the first round and are 764, 340, 500 and 213 now (676, 299, 382 and 171 before the round).)
-const MAIN = {
-  "sorrow full": { signs: 660, dropped: 0, sizes: 1925318856, rects: 853794457, fitted: 896, main: { signs: 660, dropped: 0, bottom: 896 } },
-  "sorrow low": { signs: 290, dropped: 0, sizes: 812039871, rects: 3667112862, fitted: 640, main: { signs: 290, dropped: 0, bottom: 640 } },
-  "20261121 full": { signs: 468, dropped: 0, sizes: 2273281150, rects: 3705605758, fitted: 704, main: { signs: 468, dropped: 0, bottom: 704 } },
-  "20261121 low": { signs: 210, dropped: 0, sizes: 443415135, rects: 3348498448, fitted: 512, main: { signs: 210, dropped: 0, bottom: 512 } },
+// (Restated at generator 44, where the town stands beside a river's mouth with a downtown of shops side by side: 965, 469, 1,031 and 493 signs, all held in one pass. They were 660, 290, 468 and 210 at the branch's first estuary town and 803, 362, 500 and 213 on main's.)
+const NOW = {
+  "sorrow full": { signs: 965, dropped: 0, sizes: 2127165965, rects: 792534104, fitted: 1344, main: { bottom: 896 } },
+  "sorrow low": { signs: 469, dropped: 0, sizes: 1794244364, rects: 3449037913, fitted: 1088, main: { bottom: 640 } },
+  "20261121 full": { signs: 1031, dropped: 0, sizes: 370983563, rects: 372747903, fitted: 1344, main: { bottom: 704 } },
+  "20261121 low": { signs: 493, dropped: 0, sizes: 642825713, rects: 1137228728, fitted: 1088, main: { bottom: 512 } },
 } as const;
 
 const rectsDigest = (a: SignAtlas): number => {
@@ -56,7 +54,7 @@ const sizesDigest = (a: SignAtlas): number => {
 };
 
 const built = new Map<string, { atlas: Recording; batches: TownBatch[] }>();
-function town(name: keyof typeof MAIN): { atlas: Recording; batches: TownBatch[] } {
+function town(name: keyof typeof NOW): { atlas: Recording; batches: TownBatch[] } {
   let t = built.get(name);
   if (t === undefined) {
     const [token, tier] = name.split(" ") as [string, "full" | "low"];
@@ -69,24 +67,22 @@ function town(name: keyof typeof MAIN): { atlas: Recording; batches: TownBatch[]
 }
 
 describe("the sign atlas of the town", () => {
-  for (const name of Object.keys(MAIN) as (keyof typeof MAIN)[]) {
+  for (const name of Object.keys(NOW) as (keyof typeof NOW)[]) {
     describe(name, () => {
-      it("holds the signs main held, each the size main gave it, and drops none more", () => {
+      it("holds every sign the town has, each the size it was given, and drops none in any of the four towns (stronger than before, when the tests compared the count with what the old layout held and dropped)", () => {
         const { atlas } = town(name);
-        expect(atlas.dropped).toBe(MAIN[name].dropped);
-        expect(atlas.requests.length).toBe(MAIN[name].signs);
-        // Every sign main held, and the ones it dropped for want of shelf in the old layout, are held now.
-        expect(atlas.requests.length).toBe(MAIN[name].main.signs + MAIN[name].main.dropped);
-        if ((MAIN[name].sizes as number) !== 0) expect(sizesDigest(atlas)).toBe(MAIN[name].sizes);
-        expect(rectsDigest(atlas)).toBe(MAIN[name].rects);
+        expect(atlas.dropped).toBe(0);
+        expect(atlas.requests.length).toBe(NOW[name].signs);
+        expect(sizesDigest(atlas)).toBe(NOW[name].sizes);
+        expect(rectsDigest(atlas)).toBe(NOW[name].rects);
       }, 600000);
 
-      it("is as tall as the packed signs reach, a multiple of 64, and no taller than the layout main used", () => {
+      it("is as tall as the packed signs reach, a multiple of 64, and no taller than the layout the old town used", () => {
         const { atlas } = town(name);
-        expect(atlas.fittedHeight).toBe(MAIN[name].fitted);
+        expect(atlas.fittedHeight).toBe(NOW[name].fitted);
         expect(atlas.fittedHeight % 64).toBe(0);
         expect(atlas.fittedHeight).toBeLessThan(atlas.height);
-        expect(atlas.fittedHeight).toBeLessThanOrEqual(Math.ceil(MAIN[name].main.bottom / 64) * 64);
+        expect(atlas.fittedHeight).toBeLessThanOrEqual(Math.ceil(NOW[name].main.bottom / 64) * 64);
         const foot = Math.max(...atlas.requests.map((r) => r.y + r.h));
         expect(foot).toBeLessThanOrEqual(atlas.fittedHeight);
         expect(foot).toBeGreaterThan(atlas.fittedHeight - 64);
