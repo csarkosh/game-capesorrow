@@ -53,11 +53,15 @@ async function cost(run: (n: number) => number, n: number): Promise<{ grew: numb
   watch.observe({ entryTypes: ["gc"] });
   gcNow();
   await new Promise((r) => setImmediate(r));
+  // The collection just asked for is not this run's: its records are taken out before the count starts.
+  watch.takeRecords();
   minors = 0;
   const before = v8.getHeapStatistics().used_heap_size;
   const sink = run(n);
   const grew = v8.getHeapStatistics().used_heap_size - before;
   await new Promise((r) => setImmediate(r));
+  // An observer is told of its records a turn of the loop after they are queued, which is after this: the ones still queued are counted here, or a collection made by the run would never be.
+  for (const e of watch.takeRecords()) if ((e as unknown as { detail?: { kind?: number } }).detail?.kind === constants.NODE_PERFORMANCE_GC_MINOR) minors++;
   watch.disconnect();
   if (sink === 0.123) throw new Error("unreachable");
   return { grew, minors };
