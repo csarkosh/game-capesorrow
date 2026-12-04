@@ -17,7 +17,7 @@
  * the walk's first sounds (the street's echo, the steps at both weights, the settled breath and the gutter from the first step, the
  * frightened breath and the first creak from the first visit), the motif's four phrases in visit order (a0 to a3), then the finale (the scare's tear, crackle and swell, the hit
  * and the roar and the finish's sounds, the blast held, the catch's chord and the card's music), and last what the walk does not play (the omen's creak and phrase, the fifth phrase,
- * the creaks after the first), kept for now. On a laptop the scene's own sounds are some tens of milliseconds of arithmetic each (the
+ * the creaks after the first), behind everything the scene plays, so they hold up none of it. On a laptop the scene's own sounds are some tens of milliseconds of arithmetic each (the
  * gutter and the blast the dearest), a motif's variant some hundreds (12 to 17 s of stereo through a long reverb); on the medium tier
  * ten times that.
  *

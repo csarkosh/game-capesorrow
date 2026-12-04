@@ -1,11 +1,11 @@
 /**
- * The console's `coldopen`: plays the cold open again, from its arrival, on the same town, for looking at it (on a rig, by the owner). It plays
+ * The console's `coldopen`: plays the cold open again, from its arrival, on the same town, for looking at it. It plays
  * in a development build, or on a page whose address has `?cmd=debug`, and never in a party. The page answers it (`coldOpen.ts`): a session's
  * half hands the word on here, and this module names no page.
  *
- * `coldstate` and `coldnext`, under the same rule, are the cold open's own while it plays (`coldSide.ts`): `coldstate` shows the director's
- * state in a line and writes the whole of it to the browser's console; `coldnext` brings the next beat (the omen, the next appearance as
- * soon as the creature is out of sight, the lull, the catch). In any other session they say that no opening is playing.
+ * `coldstate` and `coldnext`, under the same rule, are the cold open's own while it plays (`coldSide.ts`): `coldstate` shows the visits'
+ * state in a line and writes the whole of it to the browser's console; `coldnext` brings the next visit at once, the one on the stage cut
+ * (from the last's hold, the catch). In any other session they say that no opening is playing.
  */
 import type { CommandSpec } from "@csarkosh/engine/game/commands";
 import { parseScript } from "@csarkosh/engine/game/script";

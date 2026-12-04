@@ -10,12 +10,11 @@
  *   a turn about y, as the one mesh was, and the rest turned about their joints, the head on the eye. Fourteen small meshes placed each
  *   frame (their cost on the medium tier not yet measured), and each keeps the renderer's own opacity and the air's plugin, which a skinned mesh would need a shader of its own
  *   for. Near black, rough and not metal, one material for all of them, wearing the air's plugin so the fog and the rain lie over it.
- *   Hidden until the director stands it somewhere. Its opacity is the director's fade (`stage.fade`: out of the murk it fades in over two
- *   seconds, and out as it withdraws), every segment together, through the renderer's own mesh opacity (`setMeshOpacity`), which leaves
- *   the material as it is and, below 1, draws the mesh in the sorted blended pass without writing depth: its glow card, further from the
- *   eye, is drawn before it, so the figure darkens over its mist as it fades. At nothing it is not drawn; at 1 it is the opaque body it
- *   always was. Where the renderer refuses to fade any segment, the whole figure is shown whole from half its fade (when the director
- *   counts it seen) and hidden under that, coming in under its glow's fade.
+ *   Hidden until the visits stand it somewhere. Its opacity is the stage's fade (`stage.fade`), every segment together, through the
+ *   renderer's own mesh opacity (`setMeshOpacity`). The visits hold the fade at 1 while a figure is shown (it comes and goes at once), so
+ *   in the scene it is always the opaque body. Below 1, which no stage in the scene writes, the mesh is drawn in the sorted blended pass
+ *   without writing depth (its glow card, further from the eye, before it), at nothing it is not drawn, and where the renderer refuses to
+ *   fade any segment the whole figure is shown from half its fade and hidden under that.
  * - **Its smear**: while a part shakes (`stage.shake.shaking`, its own joint or one it hangs from), it is drawn again at each of the
  *   shake's kept poses (17, 33 and 50 ms ago, `SMEAR_LAGS`), fainter the older (`SMEAR_OPACITY`), so it reads as a blur and not a strobe.
  *   Under a fade, a shaking part's own draw is thinned so that it and its copies over one another sum to the figure's fade, as a still
@@ -115,7 +114,7 @@ export function doorLeafGeometry(): { positions: Float32Array; normals: Float32A
   return { positions: new Float32Array(positions), normals: new Float32Array(normals), colors: new Float32Array(colors), indices: new Uint32Array(indices) };
 }
 
-/** The glow as the owner picked it for the street film (2026-11-30): a glow of 0.7, cold. */
+/** The glow as the street film draws it: a glow of 0.7, cold. */
 export const COLD_GLOW = Object.freeze({ glow: 0.7, tint: "cold" as const });
 
 /** The cards' place among the see-through draws: first of them, under the motes, since they lie beyond them all. */

@@ -1573,25 +1573,30 @@ the same town. The code is `client/src/game/coldOpen/`.
   | 7, the last | 80 s | 6 m | 0.4 s | "Found you." | stays to the catch, 4 s (`DIRECTOR.catchWait`) on: the hold |
 
   (`VISITS`.) **A visit stays until it leaves her view**: on no timer, from its beat (the view's turn ended: the view is on its head)
-  it stays while its figure is in the frame (its head or its chest, `stage.inView`) and goes on the first frame both are out of it,
+  it stays while its figure is in the frame (any of it: its head, its chest, its pelvis or its feet, `stage.inView`, so one looked at
+  low, its legs and its pool in the picture, stays) and goes on the first frame all four are out of it,
   the figure and its glow together; one of the first two in silence, a later one with a tick of static (below). The next comes at its
   own time all the same: where the one before still stands, the next's turn begins and the old figure is kept on the stage until it
   leaves the frame (the turn carries the view off it); the new one is stood then where its own place is out of the frame, else at its
-  own beat, so it never pops in mid-turn. Where the old one is still in the frame at the new one's beat (at once under calm, which has
-  no turn), it goes then, with its own leaving. The stage holds one figure (`stage.figure` says which visit). The beats the visits bring are `visit` (its number,
+  own beat, so it never pops in mid-turn. Where the old one is still in the frame at the new one's beat (at once under calm where the
+  new one stands in the frame, with no turn), it goes then, with its own leaving. The stage holds one figure (`stage.figure` says which visit). The beats the visits bring are `visit` (its number,
   place, head, distance and the view's turn), `leave` (how), `hold` (the last, in the frame it comes) and `catch` (4 s of played time
-  after the last came, so the hold is the last's whole stay; the creature stays on the stage through the finish). A visit 1 to 6 for which no place is found in time is skipped, and
-  the last always comes.
+  after the last came, so the hold is the last's whole stay; the creature stays on the stage through the finish). A visit 1 to 6 for which no place in sight is found in time, in the frame
+  or out of it, is skipped, and the last always comes.
   - **Where each stands** (`VISIT_PLACE`). In plain sight of the eye: none of the buildings between the eye and its head (1.15 m
     toward the eye of its feet, `VISIT_BODY.headForward`, 9.6 m up) or its chest (7.8 m), by the 2.5D skyline (`skyline.ts`, the
     plan's footprints raised to their eaves), and within `DIRECTOR.seenRange` (170 m). The view is turned to it, so the frame does not
-    count; under the calm choice, where nothing turns the view, its head is in the frame at every step. The search runs from the
+    count. Under the calm choice each step wants its head in the frame of the look the player has, with no turn, and only where none
+    has it is the same step tried out of the frame: the view is then turned to it over `CALM_TURN` (2 s), softly as any turn, and its
+    stay, its voice and her reaction follow as for any visit (a calm player facing a wall is turned to each visit rather than shown
+    none). The search runs from the
     visit's time as that visit grows older, step by step (`VisitHow` records the step that placed it): `rule`, to `searchFor` (2 s):
     within `tolerance` (15 %) of its distance and nearer than the visit before by at least `GAP` (0.5 m), on a spot of the town's street
     graph (`coldTown.ts`) or off the spots on open ground (no building footprint within 1 m of its own, ground no lower than the sea),
     visits 1 to 3 (`aheadUntil`) within `aheadCone` (70 degrees) of the way the player faces; `nearer`, from 2 s: any distance nearer
     than the visit before, down to where the next can still stand within its own tolerance; `anyBearing`, from 4 s, visits 1 to 3:
-    the cone let go (the turn finds them); and `skipped`, 6 s (`SKIP_AFTER`) past its time: a visit 1 to 6 with no place is not played,
+    the cone let go (the turn finds them); and `skipped`, 6 s (`SKIP_AFTER`) past its time: a visit 1 to 6 with no place, in the frame
+    or out of it, is not played,
     and the next keeps its own time. One attempt tests at most `SIGHTS` (512) lines of sight and weighs at most `PLACES` (1,024)
     places, in a fixed order, retried every `RETRY` (0.25 s) and gone on from where it stopped while the player stands as they did.
   - **The last** is never skipped. `lastOpen`: 6 m (`VISIT_PLACE.lastOpen`, within the tolerance) on open ground whose height is
@@ -1600,7 +1605,7 @@ the same town. The code is `client/src/game/coldOpen/`.
     from `searchFor` (2 s) into its search: 6 m on the nearest walkable open ground at any bearing, in sight or not, and at the very
     last 6 m straight ahead. Its list is built and sorted once and weighed again about the player each frame. Under the calm choice
     the first two want its head in the frame, and only where none has it is it tried out of the frame: the view is then turned to it
-    over `CALM_LAST_TURN` (2 s) and the last held `CALM_HELD` (1 s) past the turn's end, never less than its stay, and
+    over `CALM_TURN` (2 s), as for visits 1 to 6, and the last held `CALM_HELD` (1 s) past the turn's end, never less than its stay, and
     until her scream has sounded `SCREAM_HEARD` (1 s) after its spoken words end (`VOICE_DELAY`, 0.15 s, after the turn, and its words). Where the frame
     is wanted, calm stands the last at the nearest distance to 6 m that shows its head (10 to 11 m on the game's seeds): a 9.6 m head
     is in the frame at the game's lens only from about 9.5 m.
@@ -1614,8 +1619,9 @@ the same town. The code is `client/src/game/coldOpen/`.
     on the screen what it would at 35 m and dimmed to half its light (`CARD_DIM`) at 3 m, so it reads as mist lit on the wall and not
     as a lamp; it comes nearer at once and goes back out over `CARD_EASE` (about half a second).
   - **What stays of the director** (`director.ts`): the stage and its types, `placeGlow`, `figureShows` (whether a figure's points
-    show to the eye) and the numbers still read by name: `seenRange`, `cardFade`, `ladder` (the creaks' renders' nearnesses, read by
-    `coldRenders.ts`) and `catchWait` (the last's hold and the swell's longest span, `coldMix.ts`). The street film (`client/src/film/`) has its own stage and shares only the creature's geometry
+    show to the eye) and `DIRECTOR`, the numbers the scene's earlier placement was tuned with. Of them only four are read: `seenRange`,
+    `cardFade`, `ladder` (the creaks' renders' nearnesses, read by `coldRenders.ts`) and `catchWait` (the last's hold and the swell's
+    longest span, `coldMix.ts`); the rest are read by nothing. The street film (`client/src/film/`) has its own stage and shares only the creature's geometry
     (`creature.ts`, whose single mesh it still draws) and its glow card (`glow.ts`); it reaches neither `director.ts`, the visits nor
     the smoke, and the street film's test holds that play's game reaches none of them.
 - **The view** (`lookSteer.ts`, pure: no engine, no clock). The side hands it each frame's seconds and whether the frame is played, and
@@ -1627,7 +1633,7 @@ the same town. The code is `client/src/game/coldOpen/`.
   resumes. A turn's length that is no number or not over zero is taken as none, and a followed target that reads no number holds
   the look where it is. `aimAt(eye, at)` is the engine's eye ray inverted, the pitch held within the engine's limit.
   - **At a visit** the view is turned to the creature's head over the visit's turn, her feet stopped, her breath held; as the turn
-    reaches the head (at once, after `BREATH_CATCH`, 0.12 s, where the visit has no turn, as under the calm choice) its voice comes
+    reaches the head (at once, after `BREATH_CATCH`, 0.12 s, where the visit has no turn, as under the calm choice in the frame) its voice comes
     on the next frame, the one in which that look is drawn: what of the voices is under way cut, then the creature's line, in that
     frame, and her reaction as its line ends. The controls are then the player's again, still facing it.
   - **At the last's hold** the view follows its head (or, where no turn went before it, holds the look the player has) and she can neither
@@ -1718,9 +1724,11 @@ the same town. The code is `client/src/game/coldOpen/`.
     pipeline; it fades and goes with the figure. Its sort point and the body's and the glow card's are the world's origin, so from every
     view they draw in the places card, body, smoke, then the motes, the mist and the rain.
 - **The last's hold** (`hold`). In the frame the last comes, the finale's build begins under it: the scare is anchored at its
-  first section's start (`scare.anchor("lull")`, the name the anchor kept), the low swell (`coldSwell`) rises under it where the scare
+  first section's start (`scare.anchor("lull")`, the section's name in the score), the low swell (`coldSwell`) rises under it where the scare
   plays its full variant, the world's beds drop and the echo's send closes (a `lull` beat is heard, `hear({ kind: "lull" })`), and
-  the player is held. The build's 107 frames (3.6 s) run over the 4 s of the hold, and the catch comes when it ends. Where the clip is not shipped the hold is the same without a picture.
+  the player is held. The build's 107 frames (3.6 s) run over the 4 s of the hold, and the catch comes when it ends. Where the clip is not
+  shipped there is no scare, so no build and no swell: the beds still drop, the echo still closes, the player is still held, and the
+  catch comes after the same 4 s.
 - **The creature in play** (`creatureParts.ts`): the cold open's renderer part wraps its town's with the creature (a mesh a segment,
   one in its own frame each, placed each frame from the stage's joints, opacity the stage's fade through Lite's `setMeshOpacity`,
   which leaves its material as it is and below 1 draws it in the sorted blended pass without writing depth, after its glow card; the

@@ -1,9 +1,9 @@
 /**
  * The cold open's mix: every level, time and distance the scene's sound is played at, as one record of named numbers (`COLD_MIX`), and
  * the laws the per-frame sound reads it through. Levels are dB of each sound's own samples (0 is the render as it is), times seconds,
- * distances metres. It starts from the two-minute mock the instruments were mixed at by measurement (`tools/audio/coldSounds.mjs`,
- * `MOCK_LEVELS`); the owner tunes it by ear from a recording, which is changing numbers here, or live through the measuring hook's
- * `mix()` (`coldDebug.ts`), which sets them on the scene's own copy.
+ * distances metres. Its starting levels are those the instruments were mixed at by measurement (`tools/audio/coldSounds.mjs`,
+ * `MOCK_LEVELS`); it is tuned by ear from a recording, by changing numbers here, or live through the measuring hook's `mix()`
+ * (`coldDebug.ts`), which sets them on the scene's own copy.
  */
 import { CATCH_SWELL_MS } from "./coldCatch.js";
 import { DIRECTOR } from "./director.js";
