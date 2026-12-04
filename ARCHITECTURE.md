@@ -1539,8 +1539,9 @@ the same town. The code is `client/src/game/coldOpen/`.
     look is pitched to home's light (`barExitStop`), so the narrow lens keeps a house up or down a slope in the frame. Where home is
     out of sight, "home" for the last look and the zoom is the end of the way's first stretch (`stretchEnd`: walking the route from
     25 m on, the last point within `STRETCH_TURN`, 0.12 rad, of the way to the first and in her sight by the skyline, no further than
-    `STRETCH_MOST`, 160 m), at an eye's height over the ground there: the way she is to walk, with no building in the zoom's middle. Under the calm choice, or in a town with no house to go to, there is
-    no zoom.
+    `STRETCH_MOST`, 160 m), at an eye's height over the ground there: the way she is to walk, with no building in the zoom's middle;
+    where even its first point (25 m along) is hidden from her, her look ends level along the way there and nothing is framed. Under
+    the calm choice, or in a town with no house to go to, there is no zoom.
   - **The side walks her.** Each frame the side hands the engine commands toward the script's place `WALK_LEAD` (0.25 s) ahead
     (`WALK_GAIN`, 4 a second) and sets her look (`setLook`). Jump, sprint and the keys are zeroed, and the mouse, the stick and the
     keys do nothing until the hand-over. The look the script left is then the player's, written once more as it is handed over, so
@@ -1729,11 +1730,15 @@ the same town. The code is `client/src/game/coldOpen/`.
   in `windowNight.ts` for the same choice on the CPU; a home's are 0 to 29): a scatter. Each town's own keep (`sceneRedFor` in
   `coldWorld.ts`, handed to the town's part as `sceneKeep` and written by `writeSceneKeep`): every window lit in play within 60 m of
   her stop (the reach of the windows her first look finds) stays red, and the never-lit ones the title lights red keep its share there
-  (`townKeepAt`: the circle and its share); past the circle the on-steps kept are chosen so the town's red windows are a third of its
-  lit ones overall (none past it where the circle alone holds more), and the never-lit ones' share is the title's times the same. Where
-  no window lit in play is red in sight across the street from the bar, the nearest windows or shops' glass across the street in her
-  sight are lit red for the scene, up to three (`townForce0` to `townForce3`, a point and a radius each: `townForcedRed.wgsl` lights a
-  window's surfaces or the room behind the glass); where nothing stands across the street (a bar facing the water) and nothing red is
+  (`townKeepAt`: a circle of 70 m and its share); over the circle's last 10 m (`KEEP_TAPER`) the keep falls smoothly to its thinning
+  past it (`keptSteps`, the same on the CPU), so the circle has no hard edge and no ring; past it the on-steps kept are chosen so the
+  town's red windows are a third of its lit ones overall (none past it where the circle alone holds more), and the never-lit ones'
+  share is the title's times the same. Where no window lit in play is red in sight across the street from the bar, the nearest windows
+  or shops' glass across the street in her sight are lit red for the scene, up to three, each a box in its front's own frame
+  (`townForceA0` to `C3`; `windowBox`, `upperBox` and `glassBox` lay them as the drawing lays the windows, from the building's floor,
+  not the street's ground; `inForced` tells them on the CPU): a window's surfaces in its box glow red as a lit window does, and the
+  room behind a shop's glass, between the glass's ends and from its sill to its head, is lit red by its own light, as the film's
+  rooms do (`townForcedRed.wgsl`), reaching no neighbouring window, unit or storey; where nothing stands across the street (a bar facing the water) and nothing red is
   in her sight toward home, the nearest in her sight, those toward home first. Over world seeds 1 to 24 and the game's, her first look
   finds a red window in sight in every town, across the street in the 11 where anything stands there in sight. In play and the title
   film the keep is everything (`townKeep` 1, 50; no circle; no place lit).
@@ -1742,12 +1747,12 @@ the same town. The code is `client/src/game/coldOpen/`.
   steps, from under its walls' base to 1.5 m over its roof), inside which every surface is lit by the wash (its own colour raised to
   a floor of 0.35, a little less toward the top) and every window (never lit, or lit with a window's glow) glows the wash's colour
   whole. Past the box, out to 2 m, only the ground before it catches the spill (a surface facing up, at most 3 m over the box's foot):
-  no neighbour's wall, window or roof is washed. The town's part reads it each frame at the eye, with the lens the frame is drawn
-  through (`townPartsWith`'s `wash`), and writes it in place, telling its materials only when a gain moves. The gains follow the
-  house's size on the screen (`washGainsAt` of the eye's distance times tan(lens / 2) over tan(0.7), so the zoom's 0.45 rad lens
-  counts a house 200 m off as 54 m off): walls 5.3 and windows 3.95 from 200 m out, the house the town's one bright white thing; down
-  to 1 and 1.45 by 40 m, where a middling wall stays under the halation's threshold (0.5) and the house does not swell into a ball of
-  light at the porch. Its colour, `HOME_WASH` (1, 0.395, 0.39), is a warm salmon so that the grade's teal pull leaves it white: a
+  no neighbour's wall, window or roof is washed. The town's part reads it each frame at the eye (`townPartsWith`'s `wash`, handed the
+  frame's lens too), and writes it in place, telling its materials only when a gain moves. The gains follow the eye's distance
+  (`washGainsAt`), never the lens: the opening's zoom does not dim what it frames. Walls 5.3 and windows 3.95 from 200 m out, the
+  house the town's one bright white thing; down to 1 and 1.45 by 40 m, where a middling wall stays under the halation's threshold
+  (0.5) and the house does not swell into a ball of light at the porch. Through the zoom's narrow lens a far house is drawn larger
+  at its far gains, its glow within the halation's bound (2.62), so it may bloom more than it does through the game's own. Its colour, `HOME_WASH` (1, 0.395, 0.39), is a warm salmon so that the grade's teal pull leaves it white: a
   middling wall and the windows reach the screen with red, green and blue within 0.03 of one another at the porch and within 0.055
   on the way there, a dark roof and the palest paint within 0.06 (`coldLight.test.ts`, through the engine's own arithmetic of the
   grade). Its glow measure is its red over the rest (0.605); the far windows reach 2.61 of it, under 2.62, past which the halation's

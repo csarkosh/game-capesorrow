@@ -276,9 +276,28 @@ export const SHUT_LIGHT: readonly [number, number, number] = [0.42, 0.45, 0.52];
 /** The film's window light as WGSL (`shaders/townWindowLight.wgsl`, comments stripped, its glow limit filled in), spliced into the night branch of `hoursCodeFor`; off (and not run) while `townWindowLight.w` is 0, which is play. */
 /** The film's room light as WGSL (`shaders/townRoomLight.wgsl`, comments stripped), spliced into the room-hours branch of `hoursCodeFor` for every surface but a sign's; off (and not run) while `townWindowLight.w` is 0, which is play. */
 export const ROOM_LIGHT_CODE = roomLightSource.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s*\n\s*/g, "").trim();
+/** The on-steps a home's lit window is given (`windowNight.ts`: 0 to 29): all of them are kept inside the circle a scene keeps whole. */
+export const LIT_SPREAD = 30;
+/** Over this much at the circle's rim the keep falls from every window to the scene's thinning (metres): no hard edge, and no ring. */
+export const KEEP_TAPER = 10;
+/** How far out of its wall a named window's box reaches (its glass and frame), metres. */
+export const FORCED_OUT = 0.3;
+
 /** The film's dark windows as WGSL (`shaders/townDarkWindows.wgsl`, comments stripped, the never-lit code filled in), spliced after the glow decode of every surface but a sign's; off (and not run) while `townWindowLight.w` is 0, which is play. */
-export const DARK_WINDOWS_CODE = darkWindowsSource.replace(/\/\*[\s\S]*?\*\//g, "").replace("__NEVER_CODE__", f(NEVER_CODE)).replace("__TINT__", TOWN_TINT_VARYING).replace(/\s*\n\s*/g, "").trim();
-export const WINDOW_LIGHT_CODE = windowLightSource.replace(/\/\*[\s\S]*?\*\//g, "").replace("__WINDOW_GLOW_MAX__", f(WINDOW_GLOW_MAX)).replace(/\s*\n\s*/g, "").trim();
+export const DARK_WINDOWS_CODE = darkWindowsSource
+  .replace(/\/\*[\s\S]*?\*\//g, "")
+  .replace("__NEVER_CODE__", f(NEVER_CODE))
+  .replace("__TINT__", TOWN_TINT_VARYING)
+  .replace("__KEEP_TAPER__", f(KEEP_TAPER))
+  .replace(/\s*\n\s*/g, "")
+  .trim();
+export const WINDOW_LIGHT_CODE = windowLightSource
+  .replace(/\/\*[\s\S]*?\*\//g, "")
+  .replace("__WINDOW_GLOW_MAX__", f(WINDOW_GLOW_MAX))
+  .replace("__LIT_SPREAD__", f(LIT_SPREAD))
+  .replace("__KEEP_TAPER__", f(KEEP_TAPER))
+  .replace(/\s*\n\s*/g, "")
+  .trim();
 
 /** How bright a window or a shop room a scene names is lit, of the film's gain (`shaders/townForcedRed.wgsl`): a lit window's middling glow. */
 export const FORCED_GLOW = 0.55;
@@ -289,6 +308,7 @@ export const FORCED_RED_CODE = forcedRedSource
   .replaceAll("__NIGHT_FROM__", f(NIGHT_BASE - 0.5))
   .replace("__WINDOW_GLOW_MAX__", f(WINDOW_GLOW_MAX))
   .replace("__FORCED_GLOW__", f(FORCED_GLOW))
+  .replaceAll("__FORCED_OUT__", f(-FORCED_OUT))
   .replace(/\s*\n\s*/g, "")
   .trim();
 
@@ -343,12 +363,52 @@ export function keepLightUniform(w: WindowLight | undefined): [number, number, n
 
 /** The most windows or shop rooms a scene may light red by name. */
 export const MAX_FORCED = 4;
+/**
+ * The on-steps a scene keeps at a window `d` metres from the middle of its circle (of `radius`, none at 0), `steps` past it: every
+ * one of a home's inside, the scene's past it, a smooth step between over the circle's last `KEEP_TAPER` (`shaders/townWindowLight.wgsl`).
+ */
+export function keptSteps(d: number, radius: number, steps: number): number {
+  if (!(radius > 0)) return steps;
+  const t = Math.min(1, Math.max(0, (d - (radius - KEEP_TAPER)) / KEEP_TAPER));
+  const u = t * t * (3 - 2 * t);
+  return LIT_SPREAD + (steps - LIT_SPREAD) * u;
+}
+
+/**
+ * A place a scene lights red by name, as a box in its front's own frame: the front's origin (x, z), its along axis (`tx`, `tz`) and its way
+ * out (`nx`, `nz`), both unit vectors; the stations along it (`s0`, `s1`) and the heights (`y0`, `y1`) the window or the glass spans; how
+ * far in it reaches (`depth`: a window's backing, or a shop's room), and `FORCED_OUT` out; and whether it is a room behind glass (`room`)
+ * or a window.
+ */
+export type ForcedBox = {
+  readonly ox: number;
+  readonly oz: number;
+  readonly tx: number;
+  readonly tz: number;
+  readonly nx: number;
+  readonly nz: number;
+  readonly s0: number;
+  readonly s1: number;
+  readonly y0: number;
+  readonly y1: number;
+  readonly depth: number;
+  readonly room: boolean;
+};
+
+/** Whether a point is in a named place's box, as the shader tells it (`shaders/townForcedRed.wgsl`). */
+export function inForced(p: ForcedBox, x: number, y: number, z: number): boolean {
+  const dx = x - p.ox;
+  const dz = z - p.oz;
+  const s = dx * p.tx + dz * p.tz;
+  const inward = -(dx * p.nx + dz * p.nz);
+  return s >= p.s0 && s <= p.s1 && y >= p.y0 && y <= p.y1 && inward >= -FORCED_OUT && inward <= p.depth;
+}
 
 /**
  * What a scene keeps of the town's light where it is seen from (the cold open's opening, `game/coldOpen/coldWorld.ts`): a circle (its middle
- * and radius) inside which every window lit in play stays lit and the never-lit windows the film lights keep their share `darkInside`;
- * past it, the lit windows whose on-step is under `litSteps` and the never-lit windows' share `darkOutside`; and up to `MAX_FORCED` places
- * (a point and a radius) whose windows and shop rooms are lit red whatever they are.
+ * and radius) inside which every window lit in play stays lit and the never-lit windows the film lights keep their share `darkInside`,
+ * falling over its last `KEEP_TAPER` to its thinning past it: the lit windows whose on-step is under `litSteps`, and the never-lit windows'
+ * share `darkOutside`; and up to `MAX_FORCED` places lit red whatever they are (`ForcedBox`).
  */
 export type SceneKeep = {
   readonly x: number;
@@ -357,7 +417,7 @@ export type SceneKeep = {
   readonly litSteps: number;
   readonly darkInside: number;
   readonly darkOutside: number;
-  readonly forced: readonly { readonly x: number; readonly y: number; readonly z: number; readonly r: number }[];
+  readonly forced: readonly ForcedBox[];
 };
 
 /** Writes a scene's keep into the uniforms, in place: the on-steps, the circle and its dark share, the dark share past it, and the places lit red (the rest off). */
@@ -371,11 +431,21 @@ export function writeSceneKeep(ready: TownReady, k: SceneKeep): void {
   ready.townOtherLight[3] = k.darkOutside;
   for (let i = 0; i < MAX_FORCED; i++) {
     const p = k.forced[i];
-    const u = ready[`townForce${i}`] as number[];
-    u[0] = p?.x ?? 0;
-    u[1] = p?.y ?? 0;
-    u[2] = p?.z ?? 0;
-    u[3] = p?.r ?? 0;
+    const a = ready[`townForceA${i}`] as number[];
+    const b = ready[`townForceB${i}`] as number[];
+    const c = ready[`townForceC${i}`] as number[];
+    a[0] = p?.ox ?? 0;
+    a[1] = p?.oz ?? 0;
+    a[2] = p?.tx ?? 0;
+    a[3] = p?.tz ?? 0;
+    b[0] = p?.s0 ?? 0;
+    b[1] = p?.s1 ?? 0;
+    b[2] = p?.y0 ?? 0;
+    b[3] = p?.y1 ?? 0;
+    c[0] = p?.nx ?? 0;
+    c[1] = p?.nz ?? 0;
+    c[2] = p?.depth ?? 0;
+    c[3] = p === undefined ? 0 : p.room ? 2 : 1;
   }
 }
 
@@ -851,7 +921,7 @@ export function emptyTownReady(): TownReady {
     townReady: [0], townHour: [12], townGlow: [1], townDay: [1], townWindowLight: [0, 0, 0, 0], townOtherLight: [1, 0, 0, 0], townKeep: [1, ON_STEPS, 0, 0], townKeepAt: [0, 0, 0, 0],
     townWashA: [0, 0, 0, 0], townWashB: [0, 0, 0, 0], townWashC: [0, 0, 0, 0], townWashD: [0, 0, 0, 0], townLamps: [0], townDoors: [0], townKnocked: [0],
   };
-  for (let i = 0; i < MAX_FORCED; i++) r[`townForce${i}`] = [0, 0, 0, 0];
+  for (let i = 0; i < MAX_FORCED; i++) for (const k of ["A", "B", "C"]) r[`townForce${k}${i}`] = [0, 0, 0, 0];
   for (let i = 0; i < MAX_DOORS; i++) {
     r[`doorA${i}`] = [0, 0, 1, 0];
     r[`doorB${i}`] = [0, 1, 1, 0];

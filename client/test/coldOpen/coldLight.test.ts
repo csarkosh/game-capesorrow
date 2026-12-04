@@ -54,13 +54,13 @@ describe("the cold open's town light", () => {
       const reds = redWindows(seed, from, town);
       const plan = planFor(seed);
       const { anchor } = siteFor(seed);
-      // No shop's front glass: the storefronts are dark.
+      // No shop's front glass but one lit red for the scene: the storefronts are dark.
       for (const b of plan.buildings) {
         const f = plan.uses[b.id]?.frame;
         if (f === undefined || f === null) continue;
         for (const u of plan.uses[b.id]!.units) {
           for (const w of u.openings) {
-            // The middle of the shop's glass, between its sill and its head, 0.4 m out of the wall (as the old rule placed it).
+            // The middle of the shop's glass, between its sill and its head, 0.4 m out of the wall, where her looks find a window.
             const x = anchor.x + f.origin.x + f.t.x * ((w.s0 + w.s1) / 2) + f.n.x * 0.4;
             const z = anchor.z + f.origin.z + f.t.z * ((w.s0 + w.s1) / 2) + f.n.z * 0.4;
             const y = town.groundAt(x, z) + (w.sill + w.head) / 2;
@@ -153,26 +153,28 @@ describe("home's wash", () => {
     expect(graded(WASH, HOME_WASH.nearWindows).g).toBeGreaterThan(0.35);
   });
 
-  it("follows the house's size on the screen under the zoom: at 100 m and 200 m through 0.45 rad it is lit as near as it is drawn", () => {
+  it("keeps its gains through the whole zoom: it never dims as the lens narrows, and stays within the halation's bound as drawn", () => {
     const seed = SEEDS[0]!;
     const home = homeFor(seed)!;
     const box = homeBox(seed)!;
     const mid = (box.y0 + box.y1) / 2;
     const at = homeWashOf(null);
     const share = 0.35 + 0.65 * 0.5;
-    for (const d of [100, 200]) {
+    for (const d of [100, 200, 260]) {
       const x = box.cx + home.front.x * d;
       const z = box.cz + home.front.z * d;
-      // Through the game's own lens, as far as it is.
-      expect(at(seed, x, mid, z, GAME_FOV)!.walls, `${d} m`).toBeCloseTo(washGainsAt(d, HOME_WASH).walls, 9);
-      // Through the zoom's, as near as it is drawn: the distance times tan(0.225) over tan(0.7), about 0.27 of it.
-      const zoomed = at(seed, x, mid, z, 0.45)!;
-      const seen = (d * Math.tan(0.225)) / Math.tan(0.7);
-      expect(seen / d).toBeCloseTo(0.2717, 4);
-      expect(zoomed.walls, `${d} m`).toBeCloseTo(washGainsAt(seen, HOME_WASH).walls, 9);
-      expect(zoomed.windows, `${d} m`).toBeCloseTo(washGainsAt(seen, HOME_WASH).windows, 9);
-      // No ball of light at full zoom: a middling wall under the halation's threshold.
-      expect(measure(WASH, zoomed.walls * share), `${d} m`).toBeLessThan(0.5);
+      const own = { ...at(seed, x, mid, z, GAME_FOV)! };
+      expect(own.walls, `${d} m`).toBeCloseTo(washGainsAt(d, HOME_WASH).walls, 9);
+      // From the game's lens to the zoom's narrowest and a little past it, every step of the push: the same gains, never less.
+      for (let fov = GAME_FOV; fov >= 0.4 - 1e-9; fov -= 0.05) {
+        const w = at(seed, x, mid, z, fov)!;
+        expect(w.walls, `${d} m, ${fov.toFixed(2)} rad`).toBe(own.walls);
+        expect(w.windows, `${d} m, ${fov.toFixed(2)} rad`).toBe(own.windows);
+        // Bounded as drawn: no window and no middling wall past 2.62 to the halation (a red over the rest of 0.6 times 4, exposed),
+        // past which its taps throw copies of a light.
+        expect(measure(WASH, w.windows), `${d} m`).toBeLessThanOrEqual(4 * 0.6 * exposure + 1e-9);
+        expect(measure(WASH, w.walls * share), `${d} m`).toBeLessThanOrEqual(4 * 0.6 * exposure + 1e-9);
+      }
     }
   }, timeLimit(120_000));
 

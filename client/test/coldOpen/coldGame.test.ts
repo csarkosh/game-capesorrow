@@ -22,6 +22,7 @@ import { LINE_AT, START_OUT, ZOOM, barExitAt, barExitEnd, barExitStop, redLooked
 import { openingEnds } from "../../src/game/coldOpen/herVoice.js";
 import { HER_LINES, HER_MANIFEST } from "../../src/game/coldOpen/herLines.js";
 import { directorTown } from "../../src/game/coldOpen/coldTown.js";
+import { KEEP_TAPER } from "../../src/game/town/townMaterial.js";
 import { sightBlocked, townSkyline } from "../../src/game/coldOpen/skyline.js";
 import { walkGround } from "../../src/sim/car/start.js";
 import { FACE_ALONG, homeFor, pointAlong } from "../../src/game/coldOpen/home.js";
@@ -230,8 +231,8 @@ describe("the red windows her first look finds, on real towns", () => {
       // Across the street wherever any window or shop's glass stands there in sight of her.
       const across = (first!.x - stop.x) * door.nx + (first!.z - stop.z) * door.nz > 0;
       if (scene.acrossThere) expect(across, `seed ${seed}`).toBe(true);
-      // The circle kept whole is the look's reach about her stop; everything lit in play in it is red.
-      expect([scene.keep.x, scene.keep.z, scene.keep.radius]).toEqual([stop.x, stop.z, RED_REACH]);
+      // The circle kept whole is the look's reach about her stop, and the taper past it; everything lit in play in the reach is red.
+      expect([scene.keep.x, scene.keep.z, scene.keep.radius]).toEqual([stop.x, stop.z, RED_REACH + KEEP_TAPER]);
       const c = scene.counts;
       expect(c.now, `seed ${seed}`).toBe(c.kept + c.past + c.forced);
       // A third overall where the circle leaves room for it (the windows past it kept by on-step, a scatter: within a twentieth).
@@ -241,7 +242,7 @@ describe("the red windows her first look finds, on real towns", () => {
       counts.push(`${seed}: ${c.before} -> ${c.now} of ${c.all} (circle ${c.kept}, forced ${c.forced}${scene.acrossThere ? "" : ", nothing across"})`);
     }
     expect(counts).toHaveLength(25);
-  }, timeLimit(900_000));
+  }, timeLimit(180_000));
 
   it("lights the nearest windows across the street red where none is red in sight there, two at least where two stand there", () => {
     for (const seed of SEEDS_ALL) {
@@ -249,16 +250,16 @@ describe("the red windows her first look finds, on real towns", () => {
       if (scene.counts.forced === 0) continue;
       expect(scene.keep.forced.length, `seed ${seed}`).toBe(scene.counts.forced);
       expect(scene.counts.forced, `seed ${seed}`).toBeGreaterThanOrEqual(Math.min(2, scene.candidates));
-      for (const p of scene.keep.forced) expect(p.r, `seed ${seed}`).toBeGreaterThan(0);
+      for (const p of scene.keep.forced) expect(p.depth, `seed ${seed}`).toBeGreaterThan(0);
     }
-  }, timeLimit(900_000));
+  }, timeLimit(180_000));
 
   it("ends the way's first stretch at the last point her eye sees, as well as at its first corner", () => {
     // A straight way east from the stop, 200 m long: by the corner rule alone it runs to `STRETCH_MOST`.
     const pts = [0, 0, 200, 0];
-    expect(stretchEnd(pts, 200, { x: 0, z: 0 }).x).toBeCloseTo(STRETCH_MOST, 9);
+    expect(stretchEnd(pts, 200, { x: 0, z: 0 })!.x).toBeCloseTo(STRETCH_MOST, 9);
     // A building stands across it from 70 m: the stretch ends short of it.
-    const end = stretchEnd(pts, 200, { x: 0, z: 0 }, (p) => p.x < 70);
+    const end = stretchEnd(pts, 200, { x: 0, z: 0 }, (p) => p.x < 70)!;
     expect(end.x).toBeLessThan(70);
     expect(end.x).toBeGreaterThan(69);
   });

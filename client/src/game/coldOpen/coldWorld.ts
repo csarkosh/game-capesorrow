@@ -15,14 +15,17 @@ import { LINE_AT, START_OUT, barExitEnd, barExitScript, barExitStop, openingZoom
 import { COLD_WINDOWS } from "./coldWindows.js";
 import { directorTown } from "./coldTown.js";
 import { sightBlocked, townSkyline } from "./skyline.js";
-import type { SceneKeep } from "../town/townMaterial.js";
+import { KEEP_TAPER, keptSteps, type ForcedBox, type SceneKeep } from "../town/townMaterial.js";
+import { stepGround } from "../../sim/town/steps/field.js";
+import { buildingLevels, roofHeights } from "../../sim/town/steps/levels.js";
+import type { Unit } from "../../sim/town/types.js";
 import { TITLE_WINDOWS } from "../../titleLook.js";
 import type { DirectorTown } from "./director.js";
 import { HER_LINES } from "./herLines.js";
 import { openingEnds } from "./herVoice.js";
 import { FACE_ALONG, homeFor, pointAlong } from "./home.js";
 import { planFor } from "../../sim/town/planFor.js";
-import { isHome, litKept, onStepOf, redInScene, windowCodes } from "../town/windowNight.js";
+import { isHome, onStepOf, redInScene, windowCodes } from "../town/windowNight.js";
 import { siteFor } from "../../sim/town/siteFor.js";
 import { walkGround } from "../../sim/car/start.js";
 import { arriveOut, fromRoom, insideRooms, type InsideRoom } from "../../sim/inside/rooms.js";
@@ -65,10 +68,11 @@ const STRETCH_STEP = 0.5;
 /**
  * The end of the way's first stretch from `from`: walking the route from `FACE_ALONG` metres on, the last point before one leaves the way
  * to the first by more than `STRETCH_TURN` as seen from `from` (the first corner it turns) or is hidden from her (`seen`: a building stands
- * between), no further than `STRETCH_MOST` along it.
+ * between), no further than `STRETCH_MOST` along it. None where even the first point is hidden: there is nothing to zoom on.
  */
-export function stretchEnd(pts: readonly number[], length: number, from: { x: number; z: number }, seen: (p: { x: number; z: number }) => boolean = () => true): { x: number; z: number } {
+export function stretchEnd(pts: readonly number[], length: number, from: { x: number; z: number }, seen: (p: { x: number; z: number }) => boolean = () => true): { x: number; z: number } | null {
   const first = pointAlong(pts, FACE_ALONG);
+  if (!seen(first)) return null;
   const way = Math.atan2(first.x - from.x, first.z - from.z);
   let end = first;
   for (let s = FACE_ALONG + STRETCH_STEP; s <= Math.min(length, STRETCH_MOST) + 1e-9; s += STRETCH_STEP) {
@@ -81,26 +85,28 @@ export function stretchEnd(pts: readonly number[], length: number, from: { x: nu
 }
 
 /**
- * The opening on a world's seed: the bar's doorway, and what she faces at its end (`aim`, with the height she looks at): home's light where
- * it is in sight from the start; else the end of the way's first stretch in her sight (`stretchEnd`), at an eye's height over the ground there; with no
- * house to go home to, along the bar's street the way it climbs, level. Null in a town with no bar.
+ * The opening on a world's seed: the bar's doorway, what she faces at its end (`aim`, with the height she looks at), and whether the zoom may
+ * frame it (`framed`): home's light where it is in sight from the start; else the end of the way's first stretch in her sight
+ * (`stretchEnd`), at an eye's height over the ground there; where even the stretch's first point is hidden, that point, level, and nothing
+ * framed; with no house to go home to, along the bar's street the way it climbs, level, and nothing framed. Null in a town with no bar.
  */
-export function coldOpening(seed: number, ground: GroundField = walkGround(seed)): { door: ColdDoor; aim: { x: number; y?: number; z: number } } | null {
+export function coldOpening(seed: number, ground: GroundField = walkGround(seed)): { door: ColdDoor; aim: { x: number; y?: number; z: number }; framed: boolean } | null {
   const bar = barOf(seed);
   if (bar === undefined) return null;
   const wall = fromRoom(bar, bar.doorS, 0);
   const door: ColdDoor = { x: wall.x, z: wall.z, nx: bar.nx, nz: bar.nz, y: bar.streetY, tx: bar.tx, tz: bar.tz, width: bar.doorWidth };
   const home = homeFor(seed);
-  if (home !== null && home.seen) return { door, aim: { x: home.porch.x, y: home.porch.y, z: home.porch.z } };
+  if (home !== null && home.seen) return { door, aim: { x: home.porch.x, y: home.porch.y, z: home.porch.z }, framed: true };
   if (home !== null) {
     const stop = barExitStop(door, home.porch).pos;
     const sky = townSkyline(seed, ground);
     const eyeY = door.y + EYE;
     const end = stretchEnd(home.route.pts, home.route.length, stop, (p) => !sightBlocked(sky, stop.x, eyeY, stop.z, p.x, ground.heightAt(p.x, p.z) + EYE, p.z));
-    return { door, aim: { x: end.x, y: ground.heightAt(end.x, end.z) + EYE, z: end.z } };
+    if (end === null) return { door, aim: pointAlong(home.route.pts, FACE_ALONG), framed: false };
+    return { door, aim: { x: end.x, y: ground.heightAt(end.x, end.z) + EYE, z: end.z }, framed: true };
   }
   const start = coldStart(seed, ground);
-  return { door, aim: { x: start.x + Math.sin(start.yaw) * CLIMB_REACH, z: start.z + Math.cos(start.yaw) * CLIMB_REACH } };
+  return { door, aim: { x: start.x + Math.sin(start.yaw) * CLIMB_REACH, z: start.z + Math.cos(start.yaw) * CLIMB_REACH }, framed: false };
 }
 
 /**
@@ -183,6 +189,57 @@ function litWindows(seed: number, groundAt: (x: number, z: number) => number): L
   return out;
 }
 
+/** A building's front as the boxes are laid in: its origin (x, z), its along axis and its way out, both unit vectors (`BuildingLevels.xf`). */
+export type FrontFrame = { readonly ox: number; readonly oz: number; readonly tx: number; readonly tz: number; readonly nx: number; readonly nz: number };
+/** How much each box is let out past the window's own edges and heights, metres. */
+const BOX_SLACK = 0.05;
+/** How deep a window's box reaches in: its backing, its curtain, the shallow room drawn behind it, metres. */
+const WINDOW_DEPTH = 1;
+
+/** A box in the front's frame at stations `s0`..`s1` and heights `y0`..`y1`, `depth` in. */
+function frontBox(xf: FrontFrame, s0: number, s1: number, y0: number, y1: number, depth: number, room: boolean): ForcedBox {
+  return { ...xf, s0: Math.min(s0, s1), s1: Math.max(s0, s1), y0, y1, depth, room };
+}
+
+/**
+ * The box of a window of a house's own (`BuildingUse.windows`), as `openingsGeometry.ts` draws it: from the building's floor (`floorY`), the
+ * storeys sharing the walls' height, 0.85 m over its storey's floor, as tall as half its storey up to 1.3 m (1.5 m before 1940), as wide as
+ * a replaced window at the most (a fifth wider than its own).
+ */
+export function windowBox(xf: FrontFrame, s: number, storey: number, lv: { readonly floorY: number; readonly wallTop: number; readonly storeys: number; readonly era: number }): ForcedBox {
+  const old = lv.era < 1940;
+  const fh = (lv.wallTop - lv.floorY) / Math.max(1, lv.storeys);
+  const wh = Math.min(old ? 1.5 : 1.3, fh * 0.52);
+  const half = ((old ? 0.85 : 1.05) * 1.2) / 2 + BOX_SLACK;
+  const y0 = lv.floorY + storey * fh + 0.85;
+  return frontBox(xf, s - half, s + half, y0 - BOX_SLACK, y0 + Math.max(wh, 0.1 + wh * 0.85) + BOX_SLACK, WINDOW_DEPTH, false);
+}
+
+/** The top of a shop front's ground storey, over the front's floor: its tallest fascia (3.2 m at the least) and 0.45 m (`frontGeometry.ts`). */
+export function groundStoreyTopOf(units: readonly Pick<Unit, "fascia">[]): number {
+  return units.reduce((m, u) => Math.max(m, u.fascia), 3.2) + 0.45;
+}
+
+/**
+ * The box of a window of a floor over a shop front (`BuildingUse.upper`), as `frontGeometry.ts` draws it: from the front's floor and its
+ * ground storey's top, the storeys above sharing the rest of the walls, as tall as 0.62 of its storey up to 1.7 m, 0.42 of the rest under it,
+ * 1 m wide (0.85 m before 1950).
+ */
+export function upperBox(
+  xf: FrontFrame, s: number, storey: number, lv: { readonly frontFloorY: number; readonly wallTop: number; readonly storeys: number; readonly era: number; readonly groundStoreyTop: number },
+): ForcedBox {
+  const upperH = (lv.wallTop - lv.frontFloorY - lv.groundStoreyTop) / Math.max(1, Math.max(2, lv.storeys) - 1);
+  const wh = Math.min(1.7, upperH * 0.62);
+  const y0 = lv.frontFloorY + lv.groundStoreyTop + (storey - 1) * upperH + (upperH - wh) * 0.42;
+  const half = (lv.era < 1950 ? 0.85 : 1) / 2 + BOX_SLACK;
+  return frontBox(xf, s - half, s + half, y0 - BOX_SLACK, y0 + wh + BOX_SLACK, WINDOW_DEPTH, false);
+}
+
+/** The box of the room behind a shop's glass: the glass's stations, from its sill to its head over the front's floor, from the glass to the building's depth in. */
+export function glassBox(xf: FrontFrame, s0: number, s1: number, sill: number, head: number, frontFloorY: number, depth: number): ForcedBox {
+  return frontBox(xf, s0, s1, frontFloorY + sill, frontFloorY + head, depth, true);
+}
+
 /**
  * What a town keeps of its red windows for the cold open (`SceneKeep`, which the town's part draws by), the window or shop rooms it lights
  * red, and its counts. `all`: the windows lit in play; `before`: those the scene kept before it kept the opening's (one on-step in three);
@@ -229,39 +286,60 @@ function sceneRedOf(seed: number): SceneRed | null {
   const seen = (p: { x: number; y: number; z: number }): boolean => !town.blocked(eye.x, eye.y, eye.z, p.x, p.y, p.z);
   const homeward = (p: { x: number; z: number }): boolean => (p.x - stop.x) * (aim.x - stop.x) + (p.z - stop.z) * (aim.z - stop.z) > 0;
 
-  // The thinning: the circle kept whole, the rest to a third overall.
+  // The thinning: the circle kept whole and tapered at its rim, the rest to a third overall: the on-steps past it that come nearest a third.
   const lit = litWindows(seed, town.groundAt);
   const all = lit.length;
-  const kept = lit.filter(near).length;
-  const rest = all - kept;
-  const litSteps = rest > 0 ? Math.max(0, Math.min(SPREAD, Math.round((SPREAD * (all / 3 - kept)) / rest))) : SPREAD;
-  const past = lit.filter((w) => !near(w) && litKept(w.code, litSteps)).length;
+  const radius = RED_REACH + KEEP_TAPER;
+  const reach = lit.map((w) => Math.hypot(w.x - stop.x, w.z - stop.z));
+  const countAt = (steps: number): { kept: number; past: number } => {
+    let k = 0;
+    let p = 0;
+    lit.forEach((w, i) => {
+      const d = reach[i] as number;
+      if (onStepOf(w.code) >= keptSteps(d, radius, steps)) return;
+      if (d < radius) k++;
+      else p++;
+    });
+    return { kept: k, past: p };
+  };
+  let litSteps = SPREAD;
+  let best = Infinity;
+  for (let steps = 0; steps <= SPREAD; steps++) {
+    const c = countAt(steps);
+    const off = Math.abs(c.kept + c.past - all / 3);
+    if (off < best - 1e-9) {
+      best = off;
+      litSteps = steps;
+    }
+  }
+  const { kept, past } = countAt(litSteps);
   const before = lit.filter((w) => onStepOf(w.code) % 3 === 0).length;
 
   // The places lit red where no lit window is red in sight across the street.
-  const plan = planFor(seed);
-  const { anchor } = siteFor(seed);
   const homeId = homeFor(seed)?.building ?? -1;
-  type Place = { at: RedWindow; place: SceneKeep["forced"][number]; d: number };
+  type Place = { at: RedWindow; place: ForcedBox; d: number };
   const places: Place[] = [];
-  for (const b of plan.buildings) {
-    const use = plan.uses[b.id];
-    const f = use?.frame;
-    if (use === undefined || f === undefined || f === null || b.id === homeId) continue;
-    const ox = anchor.x + f.origin.x;
-    const oz = anchor.z + f.origin.z;
-    const storeyH = b.height / Math.max(1, b.storeys);
-    const put = (s: number, up: number, inward: number, r: number): void => {
-      const x = ox + f.t.x * s + f.n.x * RED_OUT;
-      const z = oz + f.t.z * s + f.n.z * RED_OUT;
-      const ground = town.groundAt(x, z);
-      const at = { x, y: ground + up, z, seen: true };
+  const g = stepGround(seed);
+  for (const b of g.plan.buildings) {
+    const use = g.plan.uses[b.id];
+    if (use === undefined || b.id === homeId || b.lot === -1) continue;
+    const lv = buildingLevels(g, b);
+    const xf = lv.xf;
+    if (xf === null) continue;
+    const frame: FrontFrame = { ox: xf.ox, oz: xf.oz, tx: xf.tx, tz: xf.tz, nx: xf.nx, nz: xf.nz };
+    const wallTop = roofHeights(b, lv).wallTop;
+    const put = (box: ForcedBox): void => {
+      // Where her looks find it: the middle of its box, `RED_OUT` out of the wall.
+      const sm = (box.s0 + box.s1) / 2;
+      const at = { x: frame.ox + frame.tx * sm + frame.nx * RED_OUT, y: (box.y0 + box.y1) / 2, z: frame.oz + frame.tz * sm + frame.nz * RED_OUT, seen: true };
       if (!near(at) || !seen(at)) return;
-      places.push({ at, place: { x: ox + f.t.x * s - f.n.x * inward, y: ground + up, z: oz + f.t.z * s - f.n.z * inward, r }, d: Math.hypot(x - stop.x, z - stop.z) });
+      places.push({ at, place: box, d: Math.hypot(at.x - stop.x, at.z - stop.z) });
     };
-    // A window on the front (its backing, at its wall), or the room behind a shop's glass (2 m in, as wide as the glass).
-    for (const w of [...use.windows, ...use.upper.flatMap((u) => u.windows)]) if (w.wall === "front") put(w.s, (w.storey + 0.5) * storeyH, 0.1, 1.3);
-    for (const u of use.units) for (const w of u.openings) if (w.cover === "none" || w.cover === "display") put((w.s0 + w.s1) / 2, (w.sill + w.head) / 2, 2, Math.max(2.5, Math.abs(w.s1 - w.s0) / 2 + 0.5));
+    // A window on the front, at the heights the drawing gives it; or the room behind a shop's glass.
+    const levels = { floorY: lv.floorY, frontFloorY: lv.frontFloorY, wallTop, storeys: b.storeys, era: b.era, groundStoreyTop: groundStoreyTopOf(use.units) };
+    for (const w of use.windows) if (w.wall === "front") put(windowBox(frame, w.s, w.storey, levels));
+    for (const up of use.upper) for (const w of up.windows) if (w.wall === "front") put(upperBox(frame, w.s, up.storey, levels));
+    for (const u of use.units) for (const w of u.openings) if (w.cover === "none" || w.cover === "display") put(glassBox(frame, w.s0, w.s1, w.sill, w.head, lv.frontFloorY, xf.depth));
   }
   places.sort((p, q) => p.d - q.d);
   const litNear = lit.filter((w) => w.front && near(w) && seen(w));
@@ -281,7 +359,7 @@ function sceneRedOf(seed: number): SceneRed | null {
   }
   const dark = TITLE_WINDOWS.darkWindows ?? 0;
   return {
-    keep: { x: stop.x, z: stop.z, radius: RED_REACH, litSteps, darkInside: dark, darkOutside: Math.max(1e-4, (dark * litSteps) / SPREAD), forced: chosen.map((p) => p.place) },
+    keep: { x: stop.x, z: stop.z, radius, litSteps, darkInside: dark, darkOutside: Math.max(1e-4, (dark * litSteps) / SPREAD), forced: chosen.map((p) => p.place) },
     counts: { all, before, kept, past, forced: chosen.length, now: kept + past + chosen.length },
     acrossThere,
     candidates,
@@ -299,7 +377,6 @@ function sceneRedOf(seed: number): SceneRed | null {
 export function redWindows(seed: number, from: { x: number; y: number; z: number }, town: Pick<DirectorTown, "blocked" | "groundAt">): RedWindow[] {
   const scene = sceneRedFor(seed);
   const keep = scene?.keep ?? null;
-  const thinned = { ...COLD_WINDOWS, ...(keep === null ? {} : { litSteps: keep.litSteps }) };
   const out: RedWindow[] = [];
   const add = (p: { x: number; y: number; z: number }): void => {
     if (Math.hypot(p.x - from.x, p.z - from.z) > RED_REACH) return;
@@ -307,8 +384,8 @@ export function redWindows(seed: number, from: { x: number; y: number; z: number
   };
   for (const w of litWindows(seed, town.groundAt)) {
     if (!w.front) continue;
-    const inCircle = keep !== null && Math.hypot(w.x - keep.x, w.z - keep.z) < keep.radius;
-    if (inCircle || redInScene(w.code, thinned)) add(w);
+    const red = keep === null ? redInScene(w.code, COLD_WINDOWS) : onStepOf(w.code) < keptSteps(Math.hypot(w.x - keep.x, w.z - keep.z), keep.radius, keep.litSteps);
+    if (red) add(w);
   }
   for (const p of scene?.forcedAt ?? []) add(p);
   return out;
@@ -335,6 +412,6 @@ export function openingFor(seed: number, calm: boolean, town: Pick<DirectorTown,
     : barExitScript(door, aim, redWindows(seed, { x: stop.pos.x, y: door.y + EYE, z: stop.pos.z }, town), marks);
   const said = openingEnds();
   const handOver = Math.max(barExitEnd(keys), said === null ? 0 : LINE_AT + said);
-  const zoom = calm || homeFor(seed) === null ? null : openingZoom(marks, stop.pos, aim, said === null ? handOver : LINE_AT + said);
+  const zoom = calm || !o.framed ? null : openingZoom(marks, stop.pos, aim, said === null ? handOver : LINE_AT + said);
   return { keys, handOver, lineAt: LINE_AT, door, zoom };
 }
