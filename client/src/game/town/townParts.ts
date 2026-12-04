@@ -79,7 +79,7 @@ import { ACT_SPECS, DIVE, RUN, SHOVE_LANDS } from "./dive.js";
 import { newReact, nudgeOf, pairUp, stepReact, venueOfReason, venueOfTrade, type Nudge, type ReactPlayer, type Seen } from "./peopleReact.js";
 import { noseOf, stepNeeds, type NeedsPlayer } from "./peopleNeeds.js";
 import { newWaiter, stepWaiter } from "./waiter.js";
-import { stepEyeDrop } from "../needs/seatedView.js";
+import { SEATED_DROP, seatKindOf, seatedDrop, stepEyeDrop } from "../needs/seatedView.js";
 import { newTemper, provoke as provokeTemper, stepTemper, temperState } from "./peopleTemper.js";
 import { createSplashParts, type SplashParts } from "./splashParts.js";
 import { newWalkerTimes, stepWalkerTimes, walkerDone, walkerHour, walkerStill } from "./walkerTime.js";
@@ -282,6 +282,18 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   const armSway = createArmSway();
   // How far the eye is down from standing while the local player sits (`../needs/seatedView.ts`), and the server who comes to the table (`waiter.ts`).
   let eyeDrop = 0;
+  // The local sitter's drop, worked out once per seat (`../needs/seatedView.ts`).
+  let dropKey = -1, dropSeed = 0, dropOf = 0;
+  const dropFor = (place: number, spot: number): number => {
+    const key = place * 65536 + spot;
+    if (key !== dropKey || dropSeed !== worldSeed) {
+      const room = roomOf(worldSeed, place);
+      dropKey = key;
+      dropSeed = worldSeed;
+      dropOf = room === undefined ? SEATED_DROP : seatedDrop(seatKindOf(room, spot));
+    }
+    return dropOf;
+  };
   // How far through what they were served the local player is (`../needs/sips.ts`), and whether it is drunk; the head goes back to SIP_PITCH for a sip, level for a bite.
   const sip: Sip = { lift: 0, left: 1, inHand: false };
   let sipDrink = false;
@@ -981,7 +993,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         const sway = armSway.step(dt, hidden ? null : (handLoad.made()?.pose.raised ?? 0), hidden ? null : WATCH_SEEN.raised, SWAY_INPUT.scale, SWAY_INPUT.paused);
         pose.y += sway.dy;
         // Seated: the eye comes down to a sitter's height, and back up as they get up (`../needs/seatedView.ts`).
-        eyeDrop = stepEyeDrop(eyeDrop, !hidden && phase === SITTING, dt);
+        const seat = (local as { inside?: Inside }).inside;
+        eyeDrop = stepEyeDrop(eyeDrop, !hidden && phase === SITTING && seat !== undefined ? dropFor(seat.place, seat.spot) : 0, dt);
         pose.y -= eyeDrop;
         // A sip tips the head back as the glass comes up; a bite brings it level (`../needs/sips.ts`).
         if (phase === SITTING && sip.lift > 0) pose.pitch += ((sipDrink ? SIP_PITCH : BITE_PITCH) - pose.pitch) * sip.lift * 0.85;
