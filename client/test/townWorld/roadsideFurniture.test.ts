@@ -60,9 +60,9 @@ describe("a slot's vertices", () => {
     expect(most[0]).toBeLessThan(4000);
     expect(most[1]).toBeLessThan(800);
     expect(least[0]).toBeGreaterThan(20);
-    // A plain stretch: ten posts, each 28 vertices (a box of five faces and two reflectors).
+    // A plain stretch: ten posts, each 28 vertices (a box of five faces and two reflectors) near, and 16 far (a strip each way, cut at the reflector's foot).
     expect(count(furnitureArrays(PLAYED, straight, 0, true))).toBe(280);
-    expect(count(furnitureArrays(PLAYED, straight, 1, true))).toBe(80);
+    expect(count(furnitureArrays(PLAYED, straight, 1, true))).toBe(160);
   }, 120_000);
 
   it("stand at about 5,000 vertices at once on a 2 km stretch of the played world: the near slots within 250 m and the far ones to 700 m", () => {

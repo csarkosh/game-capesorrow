@@ -29,6 +29,31 @@ export function withKnock<T>(fn: () => T): T {
     knocking = before;
   }
 }
+/** The retroreflection's share every polygon laid now takes (0 for none), set by `withRetro`. */
+let retro = 0;
+
+/**
+ * Where a corner's retroreflection rides: float 9 (the second wear's kind, `townWear`.y in the shader), which a retroreflective corner does not use, since it
+ * is laid with no wear. A share s of 0 to 1 is `RETRO_BASE + RETRO_SPAN * s`, over every wear kind and a room's night ratio (2 and up), and the shader reads
+ * it back (`townMaterial.ts`, `RETRO_CODE`).
+ */
+export const RETRO_BASE = 12;
+export const RETRO_SPAN = 3;
+
+/**
+ * Runs `fn` with every textured polygon it lays, in any builder, tagged as retroreflective with a share `share` (0 to 1) of a reflector's return: a road's
+ * reflectors (1) and the sheeting of its signs (less). The shader lights such a face by the player's lamp, as a cat's eye answers headlights: bright when the
+ * eye is near the lamp's line, and not at all by any other light. The faces are laid with no wear. Puts back the share it found.
+ */
+export function withRetro<T>(share: number, fn: () => T): T {
+  const before = retro;
+  retro = Math.min(1, Math.max(0, share));
+  try {
+    return fn();
+  } finally {
+    retro = before;
+  }
+}
 import { FALLBACK, currentMat, isMat, matLook, matSurface, unnamed, type MatRef } from "./materials.js";
 
 export type Vec3 = readonly [number, number, number];
@@ -587,14 +612,14 @@ export class MeshBuilder {
       } else {
         const [u, v] = uvAt(basis, p);
         this.uv.push2(u, v);
-        const wear = surface.wear === undefined ? 0 : typeof surface.wear === "number" ? surface.wear : surface.wear(p);
-        const w2 = surface.wear2 === undefined ? 0 : typeof surface.wear2 === "number" ? surface.wear2 : surface.wear2(p);
+        const wear = retro > 0 || surface.wear === undefined ? 0 : typeof surface.wear === "number" ? surface.wear : surface.wear(p);
+        const w2 = retro > 0 || surface.wear2 === undefined ? 0 : typeof surface.wear2 === "number" ? surface.wear2 : surface.wear2(p);
         // Where the corner stands under the sky (`skyShade.ts`): its two codes, in the two floats a textured corner leaves unused. The first is a
         // room's hours where the corner is a room's (`withHours`): a foot's code is under a half and an hours' is 1 or more, so the material tells
         // them apart. The second is the flat ground's depth rank where it has one (`Fx.rank`), and the ground's material does not read it as a code.
         const sky = surface.shade?.at(p);
         const night = NIGHT_RATIOS.get(colourHere);
-        this.srf.push12(layer, Math.min(1, Math.max(0, wear)), kind, glow, tint[0], tint[1], tint[2], clear, Math.min(1, Math.max(0, w2)), night === undefined ? kind2 : NIGHT_BIAS + night[0], this.hoursCode > 0 ? this.hoursCode : (sky?.[0] ?? 0), night === undefined ? fx?.rank ?? sky?.[1] ?? 0 : NIGHT_BIAS + night[1]);
+        this.srf.push12(layer, Math.min(1, Math.max(0, wear)), kind, glow, tint[0], tint[1], tint[2], clear, Math.min(1, Math.max(0, w2)), retro > 0 ? RETRO_BASE + RETRO_SPAN * retro : night === undefined ? kind2 : NIGHT_BIAS + night[0], this.hoursCode > 0 ? this.hoursCode : (sky?.[0] ?? 0), night === undefined ? fx?.rank ?? sky?.[1] ?? 0 : NIGHT_BIAS + night[1]);
       }
     }
     // The fan 0, i, i+1 turns right-handed in the corners' order, which is with the normal when the order was not flipped:
