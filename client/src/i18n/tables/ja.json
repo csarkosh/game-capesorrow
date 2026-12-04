@@ -549,7 +549,24 @@
   "choose": "選ぶ",
   "order": "注文",
   "put away": "しまう",
-  "Tap a line to order": "行をタップして注文"
+  "Tap a line to order": "行をタップして注文",
+  "Warning": "警告",
+  "This game contains flashing images and sudden sounds.": "このゲームには点滅する映像と突然の音が含まれます。",
+  "Play without flashing": "点滅なしでプレイ",
+  "Reduced motion is on, so it plays without flashing.": "視差効果を減らす設定がオンのため、点滅なしで再生されます。",
+  "Click to begin": "クリックして開始",
+  "Almost there...": "もうすぐです...",
+  "Play the opening again": "オープニングをもう一度再生",
+  "The opening plays on your next Play.": "オープニングは次のプレイで再生されます。",
+  "coldopen plays only in a development build, or with ?cmd=debug in the address.": "coldopenは開発ビルドか、アドレスに ?cmd=debug がある場合のみ再生されます。",
+  "coldopen takes one look or none: plain, dry or plaindry.": "coldopenはルックを1つか、指定なしで受け付けます: plain、dry、plaindry。",
+  "The opening is never played in a party.": "パーティ中はオープニングは再生されません。",
+  "There is no opening to play here.": "ここには再生するオープニングがありません。",
+  "coldstate and coldnext work only in a development build, or with ?cmd=debug in the address.": "coldstateとcoldnextは開発ビルドか、アドレスに ?cmd=debug がある場合のみ使えます。",
+  "The opening is not playing.": "オープニングは再生中ではありません。",
+  "coldskip belongs on the title page's address (?cmd=debug;coldskip), where it skips the opening at Play.": "coldskipはタイトルページのアドレス(?cmd=debug;coldskip)に付けるもので、プレイ時にオープニングをスキップします。",
+  "W A S D to drive, Space for the handbrake, Shift for Sport": "W A S D で運転、Space でハンドブレーキ、Shift でスポーツ",
+  "The stick drives. Double-tap the screen for the handbrake.": "スティックで運転します。ハンドブレーキは画面をダブルタップします。"
  },
  "signPatterns": [
   [

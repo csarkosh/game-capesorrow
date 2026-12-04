@@ -27,7 +27,13 @@ import { AXLE_FRONT } from "../../sim/car/tuning.js";
 import type { CarPose } from "./carPose.js";
 import { putSomewhere } from "./putSomewhere.js";
 
+/** What the scene's script calls the ordinary view behind the car. */
+export const CHASE = "chase";
+
 export const NO_SHOT = 0, ROADSIDE = 1, WHEEL = 2, NOSE = 3, HIGH = 4, ORBIT = 5, TAIL = 6;
+
+/** The shots a scene may ask for by name. */
+export type CineShot = typeof ROADSIDE | typeof WHEEL | typeof NOSE | typeof HIGH | typeof ORBIT | typeof TAIL;
 
 /** The round the shots are taken in while the car moves: a roadside shot between each of the others. */
 const ROUND: readonly number[] = [ROADSIDE, WHEEL, ROADSIDE, HIGH, ROADSIDE, NOSE];
@@ -67,6 +73,8 @@ const SIGHT_STEP = 1.25, SIGHT_NEAR = 2.6, GROUND_CLEAR = 0.3;
 /** A drawn-in camera stops this short of what it met, and comes no nearer the car than this (m). */
 const SHORT = 0.3, NEAREST = 1.6;
 const DT_MAX = 1;
+/** The frame's length taken for the first step of a scene's shot, where it has none yet (seconds). */
+const SETTLE_DT = 1 / 60;
 
 export type Cine = {
   /** The shot being held (`NO_SHOT` before the first), its age in seconds, and how many cuts there have been. */
@@ -79,10 +87,19 @@ export type Cine = {
   lost: number; nearest: number;
   /** Where the car was at the last step, to tell a car that was put somewhere. */
   cx: number; cy: number; cz: number;
+  /**
+   * The shot a scene holds (`NO_SHOT` for the view's own round). While one is held the shot changes only when this does: no time, lost sight or
+   * stopped car cuts it, and a shot that finds no good place is taken at its first place all the same.
+   */
+  forced: number;
+  /** The speed (m/s) a scene's car is taken to have been going all along: the shots that trail the car are begun as at that speed. 0 for none. */
+  assume: number;
+  /** The seconds the scene holds the shot for (0 where not known): a roadside camera is stood so that the car passes it in the middle of them. */
+  span: number;
 };
 
 export function newCine(): Cine {
-  return { shot: NO_SHOT, age: 0, cuts: 0, px: 0, py: 0, pz: 0, side: 1, turn: 0, lost: 0, nearest: Infinity, cx: 0, cy: 0, cz: 0 };
+  return { shot: NO_SHOT, age: 0, cuts: 0, px: 0, py: 0, pz: 0, side: 1, turn: 0, lost: 0, nearest: Infinity, cx: 0, cy: 0, cz: 0, forced: NO_SHOT, assume: 0, span: 0 };
 }
 
 /** A number from 0 to 1 drawn from the count of cuts and a salt: the same for the same count. */
@@ -99,7 +116,7 @@ type Blocked = (x: number, y: number, z: number) => boolean;
 type Ground = (x: number, z: number) => number;
 
 /** Whether the car can be seen from (x, y, z): nothing stands on the line to the point `AIM_UP` over it, up to `SIGHT_NEAR` from the car. */
-function sees(car: CarPose, x: number, y: number, z: number, blocked: Blocked): boolean {
+export function sees(car: CarPose, x: number, y: number, z: number, blocked: Blocked): boolean {
   const ax = car.x;
   const ay = car.y + AIM_UP;
   const az = car.z;
@@ -155,9 +172,10 @@ function spot(car: CarPose, along: number, aside: number, up: number): void {
 }
 
 /** Tries to stand a roadside camera for this cut. Answers whether one stands; `c.px`, `c.py`, `c.pz` and `c.side` are then its place. */
-function standRoadside(c: Cine, car: CarPose, blocked: Blocked, groundAt: Ground): boolean {
+function standRoadside(c: Cine, car: CarPose, blocked: Blocked, groundAt: Ground, force: boolean): boolean {
+  if (force && c.span > 0) return standForSpan(c, car, blocked, groundAt);
   wayOf(car);
-  const speed = Math.hypot(car.speed, car.slip);
+  const speed = Math.max(Math.hypot(car.speed, car.slip), c.assume);
   const far = Math.min(AHEAD_BASE + AHEAD_PER * speed, AHEAD_MOST);
   const first = draw(c.cuts, 1) < 0.5 ? 1 : -1;
   const up = ROADSIDE_UP[Math.floor(draw(c.cuts, 2) * ROADSIDE_UP.length) % ROADSIDE_UP.length] as number;
@@ -182,7 +200,79 @@ function standRoadside(c: Cine, car: CarPose, blocked: Blocked, groundAt: Ground
       }
     }
   }
-  return false;
+  if (!force) return false;
+  // A scene's shot is taken at its first place when none is clear: the scene says it is wanted.
+  const ground = groundAt(car.x + WAY.x * far + WAY.z * ROADSIDE_ASIDE[0]! * first, car.z + WAY.z * far - WAY.x * ROADSIDE_ASIDE[0]! * first);
+  c.px = car.x + WAY.x * far + WAY.z * ROADSIDE_ASIDE[0]! * first;
+  c.pz = car.z + WAY.z * far - WAY.x * ROADSIDE_ASIDE[0]! * first;
+  c.py = (Number.isFinite(ground) ? ground : car.y) + up;
+  c.side = first;
+  return true;
+}
+
+/**
+ * How far behind its place a follower closing at `rate` per second stands, for a car going `speed` m/s at a steady pace, as of the frame `dt` it
+ * is about to be stepped by: the lag the frame leaves it at. A frame of no time (the first of a view) leaves the lag as the next frame finds it.
+ */
+export function steadyLag(rate: number, speed: number, dt: number): number {
+  const d = dt > 0 ? dt : SETTLE_DT;
+  const k = 1 - Math.exp(-rate * d);
+  if (!(k > 0)) return 0;
+  return dt > 0 ? (speed * d) / k : (speed * d * (1 - k)) / k;
+}
+
+/** Where a scene's roadside camera stands, at most this far ahead of the car (m), so that it is never far off as the car goes on. */
+const SPAN_AHEAD_MOST = 70;
+const SPAN_UP: readonly number[] = [1.5, 3.2, 0.45];
+const FUTURE = { x: 0, y: 0, z: 0 };
+
+/**
+ * A scene's roadside camera, for a shot held `c.span` seconds: ahead of the car by half the way it will go in them, so that it comes toward the
+ * camera, passes it near the middle and goes on away, and on the side (and the height, and the distance off the line) from which it is seen
+ * from the shot's start to its end, the car's way taken as straight at its speed. Where none sees it all, the first place; the scene's own says it is wanted.
+ */
+function standForSpan(c: Cine, car: CarPose, blocked: Blocked, groundAt: Ground): boolean {
+  wayOf(car);
+  const speed = Math.max(Math.hypot(car.speed, car.slip), c.assume);
+  const ahead = Math.min(speed * c.span / 2, SPAN_AHEAD_MOST);
+  const first = draw(c.cuts, 1) < 0.5 ? 1 : -1;
+  const lift = car.y - groundAt(car.x, car.z);
+  let fallback = true;
+  for (let u = 0; u < SPAN_UP.length; u++) {
+    for (let k = 0; k < ROADSIDE_ASIDE.length; k++) {
+      for (let turn = 0; turn < 2; turn++) {
+        const side = turn === 0 ? first : -first;
+        const aside = ROADSIDE_ASIDE[k] as number;
+        const x = car.x + WAY.x * ahead + WAY.z * aside * side;
+        const z = car.z + WAY.z * ahead - WAY.x * aside * side;
+        const ground = groundAt(x, z);
+        const y = (Number.isFinite(ground) ? ground : car.y) + (SPAN_UP[u] as number);
+        if (fallback) {
+          c.px = x;
+          c.py = y;
+          c.pz = z;
+          c.side = side;
+          fallback = false;
+        }
+        if (!Number.isFinite(ground) || blocked(x, y, z)) continue;
+        let seen = true;
+        for (let n = 0; n <= 8 && seen; n++) {
+          const t = (c.span * n) / 8 * speed;
+          FUTURE.x = car.x + WAY.x * t;
+          FUTURE.z = car.z + WAY.z * t;
+          FUTURE.y = groundAt(FUTURE.x, FUTURE.z) + lift;
+          seen = sees(FUTURE as CarPose, x, y, z, blocked);
+        }
+        if (!seen) continue;
+        c.px = x;
+        c.py = y;
+        c.pz = z;
+        c.side = side;
+        return true;
+      }
+    }
+  }
+  return true;
 }
 
 /** Where the high shot would stand for the car now, in `SPOT`. */
@@ -202,14 +292,15 @@ function fixedStands(car: CarPose, f: Fixed, side: number, blocked: Blocked, gro
 }
 
 /** Begins `shot` if it stands, and answers whether it did. */
-function begin(c: Cine, shot: number, car: CarPose, blocked: Blocked, groundAt: Ground): boolean {
+function begin(c: Cine, shot: number, car: CarPose, blocked: Blocked, groundAt: Ground, force = false, dt = 0): boolean {
   const side = draw(c.cuts, 3) < 0.5 ? 1 : -1;
   if (shot === ROADSIDE) {
-    if (!standRoadside(c, car, blocked, groundAt)) return false;
+    if (!standRoadside(c, car, blocked, groundAt, force)) return false;
   } else if (shot === WHEEL || shot === NOSE) {
     const f = shot === WHEEL ? WHEEL_SHOT : NOSE_SHOT;
     if (fixedStands(car, f, side, blocked, groundAt)) c.side = side;
     else if (fixedStands(car, f, -side, blocked, groundAt)) c.side = -side;
+    else if (force) c.side = side;
     else return false;
   } else if (shot === HIGH) {
     c.side = side;
@@ -217,11 +308,14 @@ function begin(c: Cine, shot: number, car: CarPose, blocked: Blocked, groundAt: 
     if (blocked(SPOT.x, SPOT.y, SPOT.z) || !sees(car, SPOT.x, SPOT.y, SPOT.z, blocked)) {
       c.side = -side;
       highPlace(c, car);
-      if (blocked(SPOT.x, SPOT.y, SPOT.z) || !sees(car, SPOT.x, SPOT.y, SPOT.z, blocked)) return false;
+      if ((blocked(SPOT.x, SPOT.y, SPOT.z) || !sees(car, SPOT.x, SPOT.y, SPOT.z, blocked)) && !force) return false;
     }
-    c.px = SPOT.x;
+    // Where a car at its speed would have left it, the lag the shot settles at (the first step then moves it on as it would have been).
+    const speed = Math.max(Math.hypot(car.speed, car.slip), c.assume);
+    const lag = force ? steadyLag(HIGH_LAG, speed, dt) : 0;
+    c.px = SPOT.x - WAY.x * lag;
     c.py = SPOT.y;
-    c.pz = SPOT.z;
+    c.pz = SPOT.z - WAY.z * lag;
   } else {
     // The orbit and the tail are drawn in by what is in their way, so they always stand. The orbit starts from behind the car, to one side.
     c.side = side;
@@ -285,7 +379,14 @@ export function stepCine(c: Cine, car: CarPose, dt: number, blocked: Blocked, gr
 
   // Whether the shot being held is over.
   let over = c.shot === NO_SHOT || jumped;
-  if (!over && c.shot === ROADSIDE) {
+  if (c.forced !== NO_SHOT) {
+    // A scene holds the shot: it changes when the scene says, and by nothing of its own.
+    if (c.shot !== c.forced) {
+      c.cuts++;
+      begin(c, c.forced, car, blocked, groundAt, true, step);
+    }
+    over = false;
+  } else if (!over && c.shot === ROADSIDE) {
     const far = Math.hypot(ax - c.px, ay - c.py, az - c.pz);
     if (far < c.nearest) c.nearest = far;
     c.lost = sees(car, c.px, c.py, c.pz, blocked) ? 0 : c.lost + step;
@@ -305,7 +406,7 @@ export function stepCine(c: Cine, car: CarPose, dt: number, blocked: Blocked, gr
   } else if (!over && c.shot === TAIL) {
     over = c.age >= FIXED_SECONDS;
   }
-  if (over) cut(c, car, blocked, groundAt);
+  if (over && c.forced === NO_SHOT) cut(c, car, blocked, groundAt);
 
   // The shot.
   if (c.shot === ROADSIDE) {
@@ -361,4 +462,45 @@ export function stepCine(c: Cine, car: CarPose, dt: number, blocked: Blocked, gr
   const py = Math.max(ty + (SPOT.y - ty) * at, Number.isFinite(ground) ? ground + GROUND_CLEAR : -Infinity);
   lookFrom(px, py, pz, tx, ty, tz, out);
   return f.fov;
+}
+
+/**
+ * `out` as the pose `a` eased toward the pose `b` by `e` (0 is `a`, 1 is `b`, smoothly between), the yaw by the shorter way round. Allocates nothing.
+ * The lens is eased the same way and answered.
+ */
+export function blendPose(a: CameraPose, aFov: number, b: CameraPose, bFov: number, e: number, out: CameraPose): number {
+  const t0 = e > 0 ? (e < 1 ? e : 1) : 0;
+  const s = t0 * t0 * (3 - 2 * t0);
+  const turn = b.yaw - a.yaw;
+  const wrapped = turn - Math.PI * 2 * Math.round(turn / (Math.PI * 2));
+  out.x = a.x + (b.x - a.x) * s;
+  out.y = a.y + (b.y - a.y) * s;
+  out.z = a.z + (b.z - a.z) * s;
+  out.yaw = a.yaw + wrapped * s;
+  out.pitch = a.pitch + (b.pitch - a.pitch) * s;
+  out.roll = a.roll + (b.roll - a.roll) * s;
+  return aFov + (bFov - aFov) * s;
+}
+
+/**
+ * The view a scene asks for (`ScriptRead` of `viewKeys.ts`), written to `out`; answers the lens, radians. `chasePose` and `chaseFov` are the ordinary
+ * view behind the car as this frame stands it, stepped all the while so it is settled when it is wanted. A shot is held by the scene alone; the
+ * ordinary view comes in over the shot before it as `ease` goes to 1, that shot still followed meanwhile, so nothing jumps. `out` is not `chasePose`.
+ */
+export function stepScripted(
+  c: Cine, shot: number | typeof CHASE, from: number, ease: number, span: number, car: CarPose, dt: number, blocked: Blocked, groundAt: Ground,
+  chasePose: CameraPose, chaseFov: number, scratch: CameraPose, out: CameraPose,
+): number {
+  c.span = span;
+  if (shot !== CHASE) {
+    c.forced = shot;
+    return stepCine(c, car, dt, blocked, groundAt, out);
+  }
+  if (from === NO_SHOT || ease >= 1) {
+    Object.assign(out, chasePose);
+    return chaseFov;
+  }
+  c.forced = from;
+  const fov = stepCine(c, car, dt, blocked, groundAt, scratch);
+  return blendPose(scratch, fov, chasePose, chaseFov, ease, out);
 }

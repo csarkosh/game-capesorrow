@@ -15,6 +15,7 @@
  * - What is authored, not researched: every dimension, colour and chance below.
  */
 import { houseEntry } from "../../sim/town/steps/entries.js";
+import { porchRoof, porchRoofCorners } from "./porchRoof.js";
 import type { Building, BuildingUse, LandmarkRole, Material } from "../../sim/town/types.js";
 import { hash01, scaled, type MeshBuilder, type Rgb, type Vec3 } from "./meshBuilder.js";
 import { CASING_HEAD_OUT, flightContacts, pane, pickOf, wat, wbox, wquad, type Hole, type WallRef } from "./buildingKit.js";
@@ -152,9 +153,10 @@ function housePart(i: PartsIn, full: boolean): void {
       const floor = i.frontFloorY;
       // The deck: boards on a skirt of boards, a step lower than the door's sill is high.
       wbox(out, front, s0, s1, Math.max(baseY, floor - 0.9), floor + 0.05, 0, pd, [0.3, 0.27, 0.22], [0.34, 0.26, 0.18], undefined, "wood");
-      const top = Math.min(i.wallTop - 0.3, floor + 2.5);
-      // The roof of an old porch sags a few centimetres at one end, where the post has settled (a roll of the house's id).
-      const sag = (hash01(b.id, 532) < 0.7 ? 0.02 + 0.04 * hash01(b.id, 533) : 0) * (b.era < 1920 ? 1.4 : 1);
+      // Its roof (`porchRoof.ts`, which what hangs under it reads too).
+      const roofed = porchRoof(b, porch, i.wallTop, floor);
+      const { top, sag } = roofed;
+      // The dark where the deck meets the house and where it stands on the ground (`contactShade.ts`).
       porchShade(i, { s0, s1, depth: pd, deck: floor + 0.05, top });
       const roof = pickOf(SIDINGS, b.id, 503);
       // The way in: a gap before the door, as near the door's station as the porch's posts leave room for. Steps come up to it, and nothing lies across it.
@@ -198,9 +200,11 @@ function housePart(i: PartsIn, full: boolean): void {
       }
       // The dark where the steps meet each other, the deck's edge and the ground (`contactShade.ts`).
       if (steps.length > 0) flightContacts(front, f0, f1, steps, pd, footAt);
-      out.poly([wat(front, s0 - 0.15, top, 0), wat(front, s1 + 0.15, top - sag * 0.4, 0), wat(front, s1 + 0.15, top - 0.35 - sag, pd + 0.2), wat(front, s0 - 0.15, top - 0.35, pd + 0.2)], [front.nx * 0.5, 1, front.nz * 0.5], i.vacant ? [0.12, 0.11, 0.1] : [0.13, 0.12, 0.12], "shingle");
+      // The roof of an old porch sags a few centimetres at one end, where the post has settled (a roll of the house's id: `porchRoof.ts`).
+      const corners = porchRoofCorners(roofed).map(([cs, cy, co]) => wat(front, cs, cy, co));
+      out.poly(corners, [front.nx * 0.5, 1, front.nz * 0.5], i.vacant ? [0.12, 0.11, 0.1] : [0.13, 0.12, 0.12], "shingle");
       // Its underside, seen from the porch: boards, the same corners facing down.
-      out.poly([wat(front, s0 - 0.15, top, 0), wat(front, s1 + 0.15, top - sag * 0.4, 0), wat(front, s1 + 0.15, top - 0.35 - sag, pd + 0.2), wat(front, s0 - 0.15, top - 0.35, pd + 0.2)], [-front.nx * 0.5, -1, -front.nz * 0.5], i.vacant ? [0.32, 0.3, 0.27] : [0.5, 0.47, 0.42], "boards");
+      out.poly(corners, [-front.nx * 0.5, -1, -front.nz * 0.5], i.vacant ? [0.32, 0.3, 0.27] : [0.5, 0.47, 0.42], "boards");
       out.poly([wat(front, s0 - 0.15, top, 0), wat(front, s0 - 0.15, top - 0.35, pd + 0.2), wat(front, s0 - 0.15, top - 0.35, 0)], [-front.tx, 0, -front.tz], scaled(i.wall, 0.8), "painted");
     } else {
       // Steps: as many as the ground needs, in concrete or timber, with a stoop at the top.

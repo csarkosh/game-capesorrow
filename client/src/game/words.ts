@@ -17,6 +17,13 @@ export const LOADING = "Loading…";
 /** A follower, in a lobby someone else hosts, in Play's place. */
 export const WAITING_FOR_HOST = "Waiting for the host…";
 
+/** The warning of flashing images and sudden sounds, on the title page above Play, and the offer of its calm version. */
+export const FLASHING_HEAD = "Warning";
+export const FLASHING_LINE = "This game contains flashing images and sudden sounds.";
+export const FLASHING_CALM = "Play without flashing";
+/** In the choice's place where the device already asks for reduced motion. */
+export const FLASHING_DEVICE = "Reduced motion is on, so it plays without flashing.";
+
 export const SETTINGS = "Settings";
 export const CREDITS = "Credits";
 
@@ -126,6 +133,25 @@ export const MAP_BUTTON_LABEL = "Map";
 /** The phone's search field when there is no destination. */
 export const MAP_SEARCH = "Search places";
 
+/** The title card after the cold open, under the title, when the mouse must be taken again before the game begins. */
+export const CLICK_TO_BEGIN = "Click to begin";
+/** The line on the black after the card, where the world is not yet ready to be cut to. */
+export const STILL_LOADING = "Almost there...";
+/** The Settings row that plays the cold open on the next Play, and the line under it once it is set. */
+export const REPLAY_OPENING = "Play the opening again";
+export const REPLAY_OPENING_QUEUED = "The opening plays on your next Play.";
+/** What the console's `coldopen` says where it does nothing: a public build without `?cmd=debug`, a party, and a page with no cold open to play. */
+export const COLD_OPEN_DEV_ONLY = "coldopen plays only in a development build, or with ?cmd=debug in the address.";
+/** What `coldopen` says to an argument that is no look's name: the names it takes (`COLD_LOOK_NAMES`). */
+export const COLD_OPEN_BAD_LOOK = "coldopen takes one look or none: plain, dry or plaindry.";
+export const COLD_OPEN_NOT_IN_PARTY = "The opening is never played in a party.";
+export const COLD_OPEN_NO_PAGE = "There is no opening to play here.";
+/** What `coldstate` and `coldnext` say where they do nothing: in a production build without `?cmd=debug`, and outside the opening. */
+export const COLD_DEBUG_DEV_ONLY = "coldstate and coldnext work only in a development build, or with ?cmd=debug in the address.";
+export const COLD_OPEN_NOT_PLAYING = "The opening is not playing.";
+/** What the console's `coldskip` says in a session, where it does nothing: it is read from the title page's address at Play. */
+export const COLD_SKIP_ON_ADDRESS = "coldskip belongs on the title page's address (?cmd=debug;coldskip), where it skips the opening at Play.";
+
 /** The gauges' lettering: what each dial is of. The numbers round them are numerals, and the selector's P R N D are the car's own letters. */
 export const GAUGE_REVS = "rpm x1000";
 export const GAUGE_MPH = "mph";
@@ -136,3 +162,23 @@ export const SPORT_LABEL = "Sport mode";
 
 /** The horn control's label for a screen reader. */
 export const HORN_LABEL = "Horn";
+
+/** The hint as the drive in's wheel becomes the player's: the keys, or a touch driver's controls. */
+export const DRIVE_HINT = "W A S D to drive, Space for the handbrake, Shift for Sport";
+export const DRIVE_HINT_TOUCH = "The stick drives. Double-tap the screen for the handbrake.";
+
+/**
+ * What the voice says over the drive in, one entry per sentence, as written: the punctuation and the capitals are the author's and are
+ * never tidied. The captions show these words; the recorded files carry the same sentences, in the same order.
+ */
+export const DRIVE_IN_SENTENCES: readonly string[] = [
+  "Okay, Let's do the file one more time.",
+  "Young woman, local, Has a drink at the bar, heads home around dusk.",
+  "it's raining, as usual, Couple of people say a man walked out right after her.",
+  "A tall guy, nobody knew him, Nobody saw him order anything, either.",
+  "Another couple also saw her, a few blocks on, walking fast, but never saw that tall man.",
+  "And that's it, never made it to her front door, and disappeared.",
+  "And it fits the pattern reported in the nearby towns too.",
+  "Almost at Port Ashford now.",
+  "Let's go find out who this tall guy is.",
+];

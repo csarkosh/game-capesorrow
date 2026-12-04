@@ -20,7 +20,7 @@ npm run dev
 ```
 
 `npm run dev` starts the game's development server and the dev client together, and serves the title page at
-<http://localhost:5174/>. Press Play: you start at the door of the municipal building in a port town generated on the engine's
+<http://localhost:5174/>. Press Play: on a device's first Play the opening comes first (a walk home in the rain, then a bright late morning on the coast highway, in which the detective's car drives itself toward the town while a voice goes over the file, and the wheel is yours a few hundred metres before the first blocks); on any other Play you start at the door of the municipal building in a port town generated on the engine's
 coast, with its streets, buildings, quay and piers to walk through (the buildings are walls). Nothing keeps you out of the sea: wade in and the water slows you, and where it is deeper than you are tall you float, head and shoulders above the surface, bobbing and rocking with the waves, until the bed rises and you wade out again. There is a car at the curb
 near the office. Walk up to a door and click to get in; the first to the car sits at the wheel, and another player takes
 a seat beside. Drive with W, A, S and D (forward, left, back for brake and reverse, right) and hold Space for the

@@ -12,8 +12,12 @@ import { TITLE_SEED, TITLE_TOKEN } from "../../src/film/titlePath.js";
 import { STREET_HOUR, STREET_FILM, STREET_GAME, filmOf, gameOf, streetLookDigest, streetStageOf, tunedOf } from "../../src/film/streetFilm.js";
 import { STREET_SHOTS } from "../../src/film/streetPath.js";
 import { DEFAULT_LIGHT, stagingOf } from "../../src/film/streetStage.js";
-import { creatureDigest } from "../../src/film/creature.js";
+import { creatureDigest } from "../../src/game/coldOpen/creature.js";
 import { CREATURE_MESH, GLOW_MESH, streetPartsWith, type TownPart } from "../../src/film/streetParts.js";
+import { COLD_CREATURE_MESH, COLD_DOOR_MESH, COLD_GLOW_MESH, COLD_SMEAR_MESH, COLD_SMOKE_MESH } from "../../src/game/coldOpen/creatureParts.js";
+
+/** The creature's own files, which only the street film and the cold open reach. */
+const CREATURE_FILES = ["game/coldOpen/creature.ts", "game/coldOpen/glow.ts"];
 import { LAMP_DEFAULT } from "@csarkosh/engine/game/lampParams";
 import type { RenderHost, RenderLamp } from "@csarkosh/engine/game/lite/renderGame";
 
@@ -173,19 +177,69 @@ describe("the game's own pages and the film", () => {
     expect(reach(join(src, "film/streetFilmMain.ts")).some((f) => f.endsWith("film/streetPath.ts"))).toBe(true);
     expect(readdirSync(join(src, "film"))).toContain("streetFilm.ts");
     const street = reach(join(src, "film/streetFilmMain.ts"));
-    for (const own of ["creature.ts", "streetStage.ts", "streetParts.ts"]) {
+    for (const own of ["streetStage.ts", "streetParts.ts"]) {
       expect(readdirSync(join(src, "film"))).toContain(own);
       expect(street.some((f) => f.endsWith(`film/${own}`))).toBe(true);
     }
+    // The creature and its glow, which the film shares with the cold open.
+    for (const shared of CREATURE_FILES) expect(street.some((f) => f.endsWith(shared)), shared).toBe(true);
+    // The cold open's smoke is its own: the film's creature has none.
+    expect(street.some((f) => f.endsWith("game/coldOpen/smoke.ts"))).toBe(false);
   });
-  it("keeps the creature and its light out of play: neither play's renderer part nor anything main.ts reaches gets to them", () => {
-    const fromMain = reach(join(src, "main.ts"));
-    for (const own of ["creature.ts", "streetStage.ts", "streetParts.ts"]) expect(fromMain.some((f) => f.endsWith(`film/${own}`))).toBe(false);
+  it("keeps the creature and its light out of the detective's play: only the street film and the cold open have them", () => {
+    // Play's game and play's town part reach none of the creature's files.
     for (const play of ["game.ts", "game/town/townParts.ts"]) {
       const reached = reach(join(src, play));
       expect(reached.length).toBeGreaterThan(10);
       expect(reached.filter((f) => f.includes("/src/film/"))).toEqual([]);
+      for (const own of [...CREATURE_FILES, "game/coldOpen/creatureParts.ts", "game/coldOpen/director.ts", "game/coldOpen/coldDebug.ts", "game/coldOpen/smoke.ts"]) expect(reached.some((f) => f.endsWith(own)), `${play} reaches ${own}`).toBe(false);
+      // Nor the scene's sound: its game, mix, steps, queue, page audio and bus, and its instruments (but `dsp.ts`, which the motif's own
+      // instrument shares with them and play's motif player has always reached).
+      for (const own of ["coldSound.ts", "coldMix.ts", "coldStride.ts", "coldQueue.ts", "coldPageAudio.ts", "coldBus.ts", "coldCues.ts", "coldCatch.ts"]) {
+        expect(reached.some((f) => f.endsWith(`game/coldOpen/${own}`)), `${play} reaches ${own}`).toBe(false);
+      }
+      expect(reached.filter((f) => f.includes("/game/coldOpen/sound/") && !f.endsWith("/sound/dsp.ts")), `${play} reaches the scene's instruments`).toEqual([]);
+      // Nor the scare: its system, the cold open's use of it, its score, and the catch clip's file.
+      expect(reached.filter((f) => f.includes("/game/scare/")), `${play} reaches the scare`).toEqual([]);
+      for (const own of ["coldScare.ts", "coldScore.ts", "catchClipFile.ts"]) expect(reached.some((f) => f.endsWith(`game/coldOpen/${own}`)), `${play} reaches ${own}`).toBe(false);
     }
+    // The title page's modules reach none of it either.
+    for (const title of ["game/landing.ts", "game/landingModel.ts", "game/titleAssets.ts"]) {
+      const reached = reach(join(src, title));
+      expect(reached.filter((f) => f.includes("/game/scare/") || f.endsWith("coldScare.ts") || f.endsWith("catchClipFile.ts")), title).toEqual([]);
+    }
+    // What play's game reaches of the cold open is what it reached before the scene had a sound: the console's words, and the motif's player.
+    const ofCold = reach(join(src, "game.ts")).filter((f) => f.includes("/game/coldOpen/")).map((f) => f.slice(f.indexOf("/game/coldOpen/") + "/game/coldOpen/".length)).sort();
+    expect(ofCold).toEqual(["coldOpenCommand.ts", "motif.ts", "motifSound.ts", "motifVoice.ts", "renderSlices.ts", "sound/dsp.ts"]);
+    // What the page starts with reaches them only through the cold open's game: every file that imports one is the film's or the cold open's.
+    const fromMain = reach(join(src, "main.ts"));
+    expect(fromMain.some((f) => f.endsWith("game/coldOpen/creatureParts.ts"))).toBe(true);
+    for (const file of fromMain) {
+      const text = readFileSync(file, "utf8");
+      for (const m of text.matchAll(/(?:from|import)\s*\(?\s*["'](\.[^"']+)["']/g)) {
+        const to = resolve(dirname(file), m[1]!.replace(/\.js$/, ".ts"));
+        if (![...CREATURE_FILES, "game/coldOpen/creatureParts.ts"].some((own) => to.endsWith(own))) continue;
+        expect(file.includes("/src/game/coldOpen/"), `${file} imports ${m[1]}`).toBe(true);
+      }
+    }
+  });
+  it("keeps the catch clip's file to the cold open's scare: one module names it, one imports that, and the page reaches it only through the cold open", () => {
+    const files: string[] = [];
+    const walk = (dir: string): void => {
+      for (const name of readdirSync(dir)) {
+        const path = join(dir, name);
+        if (statSync(path).isDirectory()) walk(path);
+        else if (path.endsWith(".ts")) files.push(path);
+      }
+    };
+    walk(src);
+    const naming = files.filter((f) => readFileSync(f, "utf8").includes("coldopen.catch.mp4"));
+    expect(naming.map((f) => f.slice(src.length + 1))).toEqual(["game/coldOpen/catchClipFile.ts"]);
+    const importing = files.filter((f) => /from\s+["']\.\/catchClipFile\.js["']/.test(readFileSync(f, "utf8")));
+    expect(importing.map((f) => f.slice(src.length + 1))).toEqual(["game/coldOpen/coldScare.ts"]);
+    // The scare system names no scene: nothing under game/scare/ imports the cold open.
+    for (const f of files.filter((x) => x.includes("/game/scare/"))) expect(readFileSync(f, "utf8").includes("coldOpen"), f).toBe(false);
+    expect(reach(join(src, "main.ts")).some((f) => f.endsWith("game/scare/scare.ts"))).toBe(true);
   });
   it("is imported by no file outside src/film/, and its meshes' names are named nowhere else", () => {
     const files: string[] = [];
@@ -206,6 +260,9 @@ describe("the game's own pages and the film", () => {
       }
       expect(text.includes(CREATURE_MESH), file).toBe(false);
       expect(text.includes(GLOW_MESH), file).toBe(false);
+      // The cold open's meshes are named only by its own part, and its measuring hook only by its own file.
+      if (!file.endsWith("game/coldOpen/creatureParts.ts")) for (const name of [COLD_CREATURE_MESH, COLD_GLOW_MESH, COLD_DOOR_MESH, COLD_SMOKE_MESH, COLD_SMEAR_MESH]) expect(text.includes(name), file).toBe(false);
+      if (!file.endsWith("game/coldOpen/coldDebug.ts")) expect(text.includes("__portAshtonCold"), file).toBe(false);
     }
   });
 });

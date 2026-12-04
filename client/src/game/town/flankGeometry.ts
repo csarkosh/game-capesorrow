@@ -23,7 +23,7 @@ import { unitHours, type Hours } from "./hours.js";
 import { BACKDROP_AT } from "./roomLight.js";
 import { hash01, scaled, type MeshBuilder, type Rgb } from "./meshBuilder.js";
 import { NEVER_CODE, inDowntown, isHome, looseWindowCode, upperLit, windowCodes } from "./windowNight.js";
-import { drawWindow, frameColour, isMasonry, SILL_OUT, type WinCtx } from "./windowGeometry.js";
+import { drawWindow, frameColour, isMasonry, litOpening, SILL_OUT, type LitOpening, type WinCtx } from "./windowGeometry.js";
 import type { Surface } from "./townSurface.js";
 import type { Detail, TownGround } from "./townTypes.js";
 
@@ -415,13 +415,14 @@ function doorColour(i: FlankIn, salt: number): Rgb {
  * Draws a flank's front into the building's own builders: each item of the layout is a hole of the wall (`holes`, which `cutWall` cuts) and a drawer (`draws`, run after the wall is cut). The return window shows the
  * corner unit's own room (laid by the front; nothing of it is built twice), as the front's glass does, lit by the unit's hours.
  */
-export function drawFlank(i: FlankIn, f: FlankWall, d: FlankDraw, layout: FlankLayout): { holes: Hole[]; draws: (() => void)[] } {
+export function drawFlank(i: FlankIn, f: FlankWall, d: FlankDraw, layout: FlankLayout): { holes: Hole[]; draws: (() => void)[]; lit: LitOpening[] } {
   const { b, walls, g, frontFloorY } = i;
   const w = walls[f.i] as WallRef;
   const { out, glass } = d;
   const full = d.detail === "full";
   const holes: Hole[] = [];
   const draws: (() => void)[] = [];
+  const lit: LitOpening[] = [];
   const masonry = isMasonry(b.material);
   const brick = b.material === "brick";
   const old = b.era < 1950;
@@ -473,6 +474,8 @@ export function drawFlank(i: FlankIn, f: FlankWall, d: FlankDraw, layout: FlankL
     } else if (q.kind === "window") {
       const k = n++;
       const look = looks[k] as { state: WindowTreatment; night: number };
+      const on = litOpening(b.id, w, h.s0, h.s1, h.y0, h.y1, look.state, look.night, true);
+      if (on !== null) lit.push(on);
       draws.push(() => {
         const replaced = hash01(b.id * 41 + k * 5 + f.i, 435) < (old ? 0.35 : 0.1);
         drawWindow({ ...winCtx, era: replaced ? 2005 : b.era }, w, h.s0, h.s1, h.y0, h.y1, look.state, "none", f.i * 50 + k, replaced, "none", false, { night: look.night });
@@ -484,7 +487,7 @@ export function drawFlank(i: FlankIn, f: FlankWall, d: FlankDraw, layout: FlankL
       });
     }
   }
-  return { holes, draws };
+  return { holes, draws, lit };
 }
 
 /** The pool of light a corner unit's return window throws on the flank's sidewalk, as the front's does (`poolLight.ts`): the numbers its sheets are laid from. */

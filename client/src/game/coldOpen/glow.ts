@@ -1,0 +1,104 @@
+/**
+ * The creature's glow: the light that leads the eye to it, a large flat disc of light behind it, facing the eye, its light a bell with a long
+ * faint tail brought to nothing at its rim (`cardFalloff`), lit only by itself (`glowPlugin`) and fogged by its distance as everything is. It
+ * is lit fog, not a lamp: its middle is under the look's glow threshold, so it does not halo, and only a small core of it is bright enough
+ * for the grade to hold level (`GRADE_KNEE`). The street film stands it in the world for its one eye (`film/streetStage.ts`); the cold open
+ * builds it once in its own frame (`localCard`) and turns it to the eye each frame (`creatureParts.ts`). Home's light is no card: the town's
+ * part washes the house in it (`coldLight.ts`).
+ */
+import type { MaterialPlugin } from "@babylonjs/lite";
+import type { Rgb } from "../town/meshBuilder.js";
+
+export type Tint = "cold" | "amber";
+
+/** The light's two colours, each 1 in its brightest channel: a cold blue-white, the title's lightning's kind; and a sodium street lamp's amber. */
+export const TINTS: Readonly<Record<Tint, Rgb>> = {
+  cold: [0.7, 0.84, 1],
+  amber: [1, 0.6, 0.26],
+};
+
+/**
+ * The card's light (its alpha times its gain) past which the film's grade holds it level, read off the rig's stills of glow 1 and 0.5: the
+ * teal pull and the contrast lift a fainter light steeply and then flatten it, so a card whose light stays over this across its middle shows
+ * as a flat patch with a short edge. The falloff keeps only a small core over it and falls away slowly under it.
+ */
+export const GRADE_KNEE = 0.25;
+
+/**
+ * The card's shape. `behind`: how far past the creature it stands down the street, m: far enough that it is the air beyond the figure, and
+ * near enough that the street's far end does not close in front of it on any of the candidate streets (Frances St's ends at a storefront's
+ * flank 42 m past its creature). `width` and `height`: its extent, m, much larger than the light that shows, which is its bell's middle
+ * (`spread`): its faint tail runs on toward the houses and up into the sky, and is about a tenth of the grade's knee where it meets the
+ * houses' fronts, 17 m and more off the street's line. `aim`: the share of the creature's height that its middle stands behind, as the
+ * camera's first frame sees it, between the street's vanishing point and the creature's chest. `brightness`: the light of its middle at a
+ * glow of 1 (linear, before the fog), under the look's glow threshold (0.5). `rings` and `sides`: its mesh.
+ */
+export const CARD = Object.freeze({ behind: 35, width: 48, height: 48, aim: 0.45, brightness: 0.45, spread: 3.5, rings: 14, sides: 32 });
+
+/**
+ * How much of the card's light is left at `r`, its distance from the middle as a fraction of the way to its rim: a bell (`CARD.spread`) with
+ * a long, faint tail, brought to nothing at the rim. Peaked, not flat-topped: the grade holds a light over `GRADE_KNEE` level, and the old
+ * falloff, (1 - r²)², stayed over it across a third of the card and fell from there to nothing in a few per cent of the frame, which the rig's
+ * stills showed as a lit patch with a hard top; this keeps a small core over it and takes three times as far to fall away.
+ */
+export function cardFalloff(r: number): number {
+  const q = Math.min(1, Math.max(0, r));
+  return Math.exp(-CARD.spread * q * q) * (1 - q * q);
+}
+
+/** A WGSL float literal. */
+const f32 = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
+
+/**
+ * The card's own light: at the point before the lights, its colour (the material's white times its corner's tint) times `gain` becomes what
+ * it gives off, and its lit colour is taken away, so the scene's lights add nothing to it. The air's plugin fogs the result after.
+ */
+export function glowPlugin(gain: number): MaterialPlugin {
+  return {
+    name: "FilmGlow",
+    priority: 100,
+    getCustomCode: (stage) => (stage === "fragment" ? { CUSTOM_FRAGMENT_BEFORE_LIGHTS: `emissive=baseColor*${f32(gain)};surfaceAlbedo=vec3<f32>(0.0);` } : null),
+  };
+}
+
+/** A card's shape for `localCard`: its extent, metres, and its mesh's rings and sides. */
+export type CardShape = { readonly width: number; readonly height: number; readonly rings: number; readonly sides: number };
+
+/** A card as arrays, in its own frame: its middle at the origin, facing +z, its across +x. */
+export type LocalCard = { positions: Float32Array; normals: Float32Array; colors: Float32Array; indices: Uint32Array };
+
+/**
+ * A card in its own frame (its middle at the origin, its face toward +z, so a turn about y by a yaw faces it that way), its corners
+ * carrying the tint and, as alpha, the falloff (the glow's `cardFalloff`, or another) times `most` (up to 1): laid as the street film's
+ * world card is, ring by ring.
+ */
+export function localCard(shape: CardShape, tint: Rgb, most: number, falloff: (r: number) => number = cardFalloff): LocalCard {
+  const count = 1 + shape.rings * shape.sides;
+  const positions = new Float32Array(count * 3);
+  const normals = new Float32Array(count * 3);
+  const colors = new Float32Array(count * 4);
+  const put = (v: number, u: number, w: number, r: number): void => {
+    positions[v * 3] = u;
+    positions[v * 3 + 1] = w;
+    normals[v * 3 + 2] = 1;
+    colors[v * 4] = tint[0];
+    colors[v * 4 + 1] = tint[1];
+    colors[v * 4 + 2] = tint[2];
+    colors[v * 4 + 3] = r >= 1 ? 0 : falloff(r) * Math.min(1, most);
+  };
+  put(0, 0, 0, 0);
+  for (let k = 1; k <= shape.rings; k++) {
+    const r = k / shape.rings;
+    for (let j = 0; j < shape.sides; j++) {
+      const a = (j / shape.sides) * Math.PI * 2;
+      put(1 + (k - 1) * shape.sides + j, Math.cos(a) * r * (shape.width / 2), Math.sin(a) * r * (shape.height / 2), r);
+    }
+  }
+  const indices: number[] = [];
+  const at = (k: number, j: number): number => (k === 0 ? 0 : 1 + (k - 1) * shape.sides + (j % shape.sides));
+  for (let j = 0; j < shape.sides; j++) indices.push(at(0, 0), at(1, j), at(1, j + 1));
+  for (let k = 1; k < shape.rings; k++) {
+    for (let j = 0; j < shape.sides; j++) indices.push(at(k, j), at(k + 1, j), at(k + 1, j + 1), at(k, j), at(k + 1, j + 1), at(k, j + 1));
+  }
+  return { positions, normals, colors, indices: Uint32Array.from(indices) };
+}

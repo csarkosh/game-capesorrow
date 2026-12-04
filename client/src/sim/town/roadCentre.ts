@@ -7,6 +7,9 @@
  */
 import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 
+/** The highway's asphalt either side of its centre line out of the town, so the width of each of its two lanes: as wide as the engine paints (|u| under 3.5 m), metres. */
+export const RURAL_HALF = 3.5;
+
 let lastSeed = NaN;
 let lastZ = NaN;
 let lastX = 0;

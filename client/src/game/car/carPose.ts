@@ -14,7 +14,7 @@ import { TICK_DT } from "@csarkosh/engine/sim/constants";
 import { AXLE_FRONT, AXLE_REAR, TRACK, WHEEL_RADIUS } from "../../sim/car/tuning.js";
 import type { Car } from "../../sim/car/types.js";
 import type { ManifestWheel } from "../town/props/vehicleManifest.js";
-import { putSomewhere } from "./putSomewhere.js";
+import { putAtSpeed, putSomewhere } from "./putSomewhere.js";
 
 export type CarPose = {
   id: number; x: number; y: number; z: number; hx: number; hz: number;
@@ -34,13 +34,17 @@ export function newCarPose(): CarPose {
 /**
  * A car as this frame draws it: between the last tick's car and this one's by `alpha`, stood on the drawn ground as `placeVehicle` stands a
  * parked one. With no `before`, at `alpha` 1 and over, or where the car was put somewhere between the two (further than its speed
- * carries it in the `seconds` between them, one tick unless given), it is `now` itself.
+ * carries it in the `seconds` between them, one tick unless given), it is `now` itself. Where it was put at a speed between the two, its
+ * place is blended and its speed is `now`'s: half a speed it never had would be a pull to whatever reads the drawn car's.
  */
 export function carPose(before: Car | null, now: Car, alpha: number, groundAt: (x: number, z: number) => number, out: CarPose, seconds: number = TICK_DT): void {
   let t = before === null || !(alpha < 1) ? 1 : alpha < 0 ? 0 : alpha;
+  let put = false;
   if (before !== null) {
-    const speed = Math.max(Math.hypot(before.speed, before.slip), Math.hypot(now.speed, now.slip));
-    if (putSomewhere(Math.hypot(now.x - before.x, now.z - before.z), speed, seconds)) t = 1;
+    const was = Math.hypot(before.speed, before.slip);
+    const is = Math.hypot(now.speed, now.slip);
+    if (putSomewhere(Math.hypot(now.x - before.x, now.z - before.z), Math.max(was, is), seconds)) t = 1;
+    put = putAtSpeed(was, is, seconds);
   }
   const from = t === 1 || before === null ? now : before;
   const x = from.x + (now.x - from.x) * t;
@@ -66,8 +70,8 @@ export function carPose(before: Car | null, now: Car, alpha: number, groundAt: (
   out.hx = hx;
   out.hz = hz;
   out.steer = from.steer + (now.steer - from.steer) * t;
-  out.speed = from.speed + (now.speed - from.speed) * t;
-  out.slip = from.slip + (now.slip - from.slip) * t;
+  out.speed = put ? now.speed : from.speed + (now.speed - from.speed) * t;
+  out.slip = put ? now.slip : from.slip + (now.slip - from.slip) * t;
   out.lights = now.lights;
   out.driver = now.seats[0];
   out.horn = now.controls.horn;
