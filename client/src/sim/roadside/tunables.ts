@@ -4,14 +4,16 @@
  * A stop is a place beside the coast highway: a pull-off with a view, a beach access, a gas station with a small store. This folder makes the table of them for a world
  * (`walk.ts` reads the land beside the road, `stops.ts` keeps the records, `lookup.ts` answers which stop a point is in) and nothing else: no ground, no mask, no drawing.
  *
- * `ROADSIDE_TUNABLES` is deliberately not spread into the place's tunables yet: until a stage changes what a player sees or feels, the level id does not move. The stage that
- * first lays a stop on the ground adds it there, and raises `ROADSIDE_GEN` whenever the same world would give different stops.
+ * `ROADSIDE_TUNABLES` is spread into the place's tunables (`place.ts`) since the stage that first laid a stop on the ground (the pull-off's pad, `groundStop.ts`), so the level id moves
+ * with it. `ROADSIDE_GEN` is raised whenever the same world would give different stops, `ROADSIDE_GROUND` whenever the same stop would lay a different ground.
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only.
  */
 
 /** The version of the table: raised whenever the same world gives different stops. */
 export const ROADSIDE_GEN = 3;
+/** The version of the ground a pull-off lays (`groundStop.ts`, with the mask and the paved ground that go with it): raised whenever the same stop would give a different ground, mask or paving. */
+export const ROADSIDE_GROUND = 1;
 
 /** A slot is this much of the highway's length, metres: `s = floor(z / SLOT)`. */
 export const SLOT = 256;
@@ -112,7 +114,36 @@ export const SALT_STOP = 0x5bd1e995;
 export const SALT_NAME = 0x27d4eb2f;
 export const SALT_STATE = 0x165667b1;
 
-/** What the table declares of itself for the level id, for the stage that spreads it into the place's tunables. Not spread yet. */
+/**
+ * What a pull-off lays on the ground and over it, metres, from the highway's centre line across (`u`, the engine's offset) and along z from the pad's centre. A pull-off's pad is the table's
+ * (`near` 10 and `depth` 10: u 10 to 20, `length` 40 along); the ground is graded flat over the pad *and the strip between it and the highway's bed* (`PAD_FLAT_NEAR` on), so there is no berm to
+ * drive over between the paving and the lot, and falls to the land over a bank on the three other sides (the railroad's bank, `railBank.ts`: 2 m on level ground, 20 m for 10 m of difference).
+ * The weight is nothing on the bed and within `PAD_RAMP` of it (`ROAD_BED_HALF`, 5.5: the engine's corridor holds the bed whatever the stage says), and the engine's corridor, which is still 95 percent
+ * of the ground at the pad's near edge, carries the rest.
+ */
+export const PAD_FLAT_NEAR = 6.5;
+export const PAD_RAMP = 1;
+/** The widest a bank is, metres (the railroad's `RAIL_BANK_MIN` + `RAIL_BANK_EXTRA`): the reach a pad's stage asks the lookup for must hold it (`REACH`). */
+export const PAD_BANK_MOST = 30;
+/** What grows near a pad: trees are shut within `PAD_TREE_SHUT` of the flat (a tree's jitter is 3.5 m and its trunk's room another metre) and open over `PAD_TREE_RAMP`; ground cover and loose rock likewise. */
+export const PAD_TREE_SHUT = 4.5;
+export const PAD_TREE_RAMP = 3;
+export const PAD_CLUTTER_SHUT = 2.5;
+export const PAD_CLUTTER_RAMP = 2;
+/** The drive: a tapered apron of gravel from `APRON_ROAD_U` (inside the asphalt's edge, 3.5) to the lot, `2 * APRON_ROAD_HALF` m wide at the highway and `2 * APRON_LOT_HALF` at the lot. */
+export const APRON_ROAD_U = 3;
+export const APRON_ROAD_HALF = 6;
+export const APRON_LOT_HALF = 4;
+/** The lot is the pad less this much on every side, metres, flat gravel; the apron meets it along its near edge. */
+export const LOT_INSET = 0.5;
+/** What stands on a pull-off, from the pad's centre (`PAD_*` offsets across from the highway's centre line, along z from the station), metres. */
+export const RAIL_U = 10.4;
+export const RAIL_GAP = 5;
+export const RAIL_HALF = 18.6;
+export const SIGN_AHEAD = 402;
+export const SIGN_U = 7.5;
+
+/** What the table declares of itself for the level id: spread into the place's tunables (`place.ts`). */
 export const ROADSIDE_TUNABLES: Readonly<Record<string, number>> = {
   ROADSIDE_GEN,
   SLOT,
@@ -166,4 +197,21 @@ export const ROADSIDE_TUNABLES: Readonly<Record<string, number>> = {
   SALT_STOP,
   SALT_NAME,
   SALT_STATE,
+  ROADSIDE_GROUND,
+  PAD_FLAT_NEAR,
+  PAD_RAMP,
+  PAD_BANK_MOST,
+  PAD_TREE_SHUT,
+  PAD_TREE_RAMP,
+  PAD_CLUTTER_SHUT,
+  PAD_CLUTTER_RAMP,
+  APRON_ROAD_U,
+  APRON_ROAD_HALF,
+  APRON_LOT_HALF,
+  LOT_INSET,
+  RAIL_U,
+  RAIL_GAP,
+  RAIL_HALF,
+  SIGN_AHEAD,
+  SIGN_U,
 };

@@ -98,6 +98,26 @@ export function use(seed: number): void {
   select(seed, r);
 }
 
+/**
+ * Makes the world's table the one asked about, where this thread holds it, and answers whether it does: where it does not, **nothing is made**. This is the road of a terrain sample, a car's step and a frame to a
+ * table (`padAtU`, `padAt`): none of them may build it (the walk reads the ground, and takes seconds), so a thread that was not given the table (`prepare.ts`) sees no stop at all and counts the ask in `missed`.
+ */
+export function adopt(seed: number): boolean {
+  const r = TABLES.get(seed);
+  if (r === undefined) {
+    MISSED[0] = (MISSED[0] as number) + 1;
+    return false;
+  }
+  select(seed, r);
+  return true;
+}
+
+/** How many times a sample, a step or a frame asked for a world's table that this thread did not hold, since it began: nothing in a running game should leave this above zero once the world is ready. */
+const MISSED = new Float64Array(1);
+export function missed(): number {
+  return MISSED[0] as number;
+}
+
 /** Keeps a table made elsewhere (`prepare.ts`) as the world's, and answers whether it was taken. */
 export function keep(seed: number, table: StopTable): boolean {
   if (TABLES.has(seed)) return false;
@@ -155,6 +175,77 @@ export function roadsideAtU(seed: number, u: number, z: number): number {
     if (z >= (ZLO[i] as number) && z <= (ZHI[i] as number) && u >= (ULO[i] as number) && u <= (UHI[i] as number)) return i;
   }
   return -1;
+}
+
+/**
+ * `roadsideAt` for a terrain sample, a car's step or a frame: where this thread holds the world's table, the same answer; where it does not, -1, and nothing is made (`adopt`).
+ */
+export function padAt(seed: number, x: number, z: number): number {
+  if (seed !== SEED[0] && !adopt(seed)) return -1;
+  const s = Math.floor(z / SLOT) - INDEX_FIRST;
+  if (s < 0 || s >= INDEX_COUNT || TOUCH[s] === 0) return -1;
+  const f = z / STATION - CX0;
+  const k = Math.floor(f);
+  if (k < 0 || k + 1 >= CX.length) return -1;
+  const u = x - ((CX[k] as number) + ((CX[k + 1] as number) - (CX[k] as number)) * (f - k));
+  for (let c = s - 1; c <= s + 1; c++) {
+    if (c < 0 || c >= INDEX_COUNT) continue;
+    const i = INDEX[c] as number;
+    if (i < 0) continue;
+    if (z >= (ZLO[i] as number) && z <= (ZHI[i] as number) && u >= (ULO[i] as number) && u <= (UHI[i] as number)) return i;
+  }
+  return -1;
+}
+
+/** `roadsideAtU` for a terrain sample, a car's step or a frame (`padAt`): the engine's offset `u` is handed, no centre line is read, and no table is ever made. */
+export function padAtU(seed: number, u: number, z: number): number {
+  if (seed !== SEED[0] && !adopt(seed)) return -1;
+  const s = Math.floor(z / SLOT) - INDEX_FIRST;
+  if (s < 0 || s >= INDEX_COUNT || TOUCH[s] === 0) return -1;
+  for (let c = s - 1; c <= s + 1; c++) {
+    if (c < 0 || c >= INDEX_COUNT) continue;
+    const i = INDEX[c] as number;
+    if (i < 0) continue;
+    if (z >= (ZLO[i] as number) && z <= (ZHI[i] as number) && u >= (ULO[i] as number) && u <= (UHI[i] as number)) return i;
+  }
+  return -1;
+}
+
+/** The offset of (x, z) from the table's centre line (the world asked about last: `padAt` has just answered for it), in the road's frame as the table keeps it. NaN beyond the stations read. */
+export function offsetAt(x: number, z: number): number {
+  const f = z / STATION - CX0;
+  const k = Math.floor(f);
+  if (k < 0 || k + 1 >= CX.length) return NaN;
+  return x - ((CX[k] as number) + ((CX[k + 1] as number) - (CX[k] as number)) * (f - k));
+}
+
+/** The fields `loadPad` leaves in a register, by slot. */
+export const PAD_Z = 0;
+export const PAD_U_LO = 1;
+export const PAD_U_HI = 2;
+export const PAD_HALF = 3;
+export const PAD_H0 = 4;
+export const PAD_SA = 5;
+export const PAD_SC = 6;
+export const PAD_TERRACED = 7;
+export const PAD_KIND = 8;
+export const PAD_SIDE = 9;
+
+/** Leaves stop `i` of the world asked about last in `r` (ten doubles, `PAD_*`): its station, the pad's offsets across, its half length, its plane, whether it is a terrace, its kind and its side. Makes nothing. */
+export function loadPad(i: number, r: Float64Array): void {
+  const near = TABLE.near[i] as number;
+  const depth = TABLE.depth[i] as number;
+  const side = TABLE.side[i] as number;
+  r[PAD_Z] = TABLE.z[i] as number;
+  r[PAD_U_LO] = side > 0 ? near : near - depth;
+  r[PAD_U_HI] = side > 0 ? near + depth : near;
+  r[PAD_HALF] = (TABLE.length[i] as number) / 2;
+  r[PAD_H0] = TABLE.h0[i] as number;
+  r[PAD_SA] = TABLE.sa[i] as number;
+  r[PAD_SC] = TABLE.sc[i] as number;
+  r[PAD_TERRACED] = TABLE.terraced[i] as number;
+  r[PAD_KIND] = TABLE.kind[i] as number;
+  r[PAD_SIDE] = side;
 }
 
 /**

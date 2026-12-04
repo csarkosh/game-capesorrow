@@ -1,0 +1,186 @@
+/**
+ * A pull-off's ground, for the stops' table (`stops.ts`): a pad graded level at the highway's own grade line along the road (a terrace, at its own plane) over the land, cut or filled, with a bank, laid in
+ * the place's `shapeD` beside the railroad's bed (`railGround.ts`, whose arithmetic and register pattern it follows), the feature mask kept shut over it, and the paved ground the renderer's patches keep off.
+ *
+ * **The pad** is the table's: across `u` from `near` to `near + depth` (10 to 20 m from the centre line), along z `length` (40 m) about the station. The stage grades **the strip between the pad and the highway's bed
+ * with it** (`PAD_FLAT_NEAR` = 6.5 m on): the engine's corridor is still 95 percent of the ground at the pad's near edge, so there is no berm to build or to drive over between the paving and the lot, and the weight
+ * is nothing on the bed and for `PAD_RAMP` beyond it (so a bank never reaches the bed: the corridor holds it). On the three other sides a **bank** falls to the land over the width the railroad's bank has for the
+ * difference between the plane and the land there (`bankWidthD`: 2 m on level ground, 20 m for 10 m, at most 30 m), a cubic ease, in the euclidean distance from the flat, so a corner is round.
+ *
+ * The engine lays the highway's corridor over the place's ground, `w g + (1 - w) S`, `g` the grade line, `S` this stage's answer and `w` the corridor's weight at that offset. To make the engine's final ground
+ * `(1 - k) N + k P` (`N` the ground with no pad, `P` the pad's plane, `k` the weight) the stage answers `S = (1 - k) staged + k Q` with `Q = g + (P - g) / (1 - w)`: for a pad at the grade line `P = g` and
+ * `Q = g`, which is the railroad's own answer, and only a terrace, whose plane is not the grade line's, asks the corridor's weight. Every partial derivative is exact.
+ *
+ * **What it reads.** The lookup's `padAtU`, which never makes the table (a thread without it sees no stop and counts the ask: `missed`), and nothing while the ground is read for the stops' walk
+ * (`reading.ts`) or for the town's site (`town/reading.ts`): the survey, and the plan made from the site, see the land with no stop laid on it. A sample farther than the reach of any pad costs the lookup's few
+ * comparisons.
+ *
+ * **Not here:** the engine's cliff bands (`cliffKeepD`): a pull-off's pad lies at `|u|` of 20 or less, where the engine's cliff mask is exactly zero (`CLIFF_ROAD_NEAR` 30), so keeping the bands off it changes
+ * nothing; the stage that lays a lot as wide as a gas station's adds the keep. Gas stations and beach accesses (and every sea-side record, which the table does not hold at `SEA_STOPS` 0): their records
+ * stay in the table and lay nothing.
+ *
+ * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only. Nothing is allocated per sample (`test/roadside/groundNoAlloc.test.ts`).
+ */
+import { roadGradeAt } from "@csarkosh/engine/sim/olympic";
+import { CORRIDOR, ROAD_BED_HALF, ROAD_CORRIDOR_HALF, corridorInto } from "@csarkosh/engine/sim/road";
+import type { FeatureMask } from "@csarkosh/engine/sim/features";
+import { smootherstepInto, STEP_R } from "../town/fill.js";
+import { bankWidthD } from "../town/railBank.js";
+import { readingSite } from "../town/reading.js";
+import { regs, readView } from "../town/regs.js";
+import type { R3 } from "../town/regs.js";
+import { PAD_HALF, PAD_H0, PAD_KIND, PAD_SA, PAD_SC, PAD_SIDE, PAD_TERRACED, PAD_U_HI, PAD_U_LO, PAD_Z, loadPad, offsetAt, padAt, padAtU } from "./lookup.js";
+import { readingWithoutStops } from "./reading.js";
+import { PAD_CLUTTER_RAMP, PAD_CLUTTER_SHUT, PAD_FLAT_NEAR, PAD_RAMP, PAD_TREE_RAMP, PAD_TREE_SHUT, PULLOFF } from "./tunables.js";
+
+/** Where `padGroundInto` leaves the ground with the pad laid over it. Read at once, before any other call. */
+export const PAD_GROUND_R = regs<R3>(3);
+/** `PAD_GROUND_R` by name, read only: for what reads it once (a test). The code that makes and reads it by the thousand reads `PAD_GROUND_R`. */
+export const PAD_GROUND = readView(PAD_GROUND_R, ["h", "dx", "dz"] as const);
+
+/** The stop's fields, loaded for the sample being answered: `lookup.ts`'s `PAD_*` slots. */
+const PAD = new Float64Array(10);
+
+const sqrt = Math.sqrt;
+
+/**
+ * The place's ground with a pull-off's pad laid over it: `sh`, `sdx`, `sdz` are the ground the stages before this one leave (height and slopes) at a point whose offset from the highway's centre line is `u` (slope `uDz`
+ * along z). Leaves the result in `PAD_GROUND_R` and answers true; answers false, writing nothing, where the staged ground stands: no land-side pull-off's reach holds the point, or the weight is nothing there, or the
+ * ground is being read without stops.
+ */
+export function padGroundInto(seed: number, z: number, u: number, uDz: number, sh: number, sdx: number, sdz: number): boolean {
+  if (u <= ROAD_BED_HALF) return false;
+  if (readingWithoutStops() || readingSite()) return false;
+  const i = padAtU(seed, u, z);
+  if (i < 0) return false;
+  loadPad(i, PAD);
+  if (PAD[PAD_KIND] !== PULLOFF || (PAD[PAD_SIDE] as number) < 0) return false;
+  const zc = PAD[PAD_Z] as number;
+  const dzc = z - zc;
+  const along = (dzc < 0 ? -dzc : dzc) - (PAD[PAD_HALF] as number);
+  const across = u - (PAD[PAD_U_HI] as number);
+  // The distance outside the flat on the three sides that have a bank: across past the pad's far edge and along past either end. (The road's side has none.)
+  const dz = along > 0 ? along : 0;
+  const du = across > 0 ? across : 0;
+  const dist = sqrt(du * du + dz * dz);
+  const grade = roadGradeAt(seed, z);
+  // The ground the engine leaves here with no pad: the staged ground with the highway's corridor cut through it.
+  const cut = corridorInto(u, uDz, grade.h, grade.dz, sh, sdx, sdz);
+  const nH = cut ? CORRIDOR.h : sh;
+  const nDx = cut ? CORRIDOR.dx : sdx;
+  const nDz = cut ? CORRIDOR.dz : sdz;
+  // The plane the pad is graded to, and its partials in x and z: the grade line itself, or a terrace's own.
+  const terraced = PAD[PAD_TERRACED] === 1;
+  let pH = grade.h;
+  let pDx = 0;
+  let pDz = grade.dz;
+  if (terraced) {
+    pH = (PAD[PAD_H0] as number) + (PAD[PAD_SA] as number) * dzc + (PAD[PAD_SC] as number) * (u - ((PAD[PAD_U_LO] as number) + (PAD[PAD_U_HI] as number)) / 2);
+    pDx = PAD[PAD_SC] as number;
+    pDz = (PAD[PAD_SA] as number) + (PAD[PAD_SC] as number) * uDz;
+  }
+  const m = pH - nH;
+  const mDx = pDx - nDx;
+  const mDz = pDz - nDz;
+  // The bank's weight: 1 on the flat, easing to 0 over `B(m)` metres of distance.
+  const B = bankWidthD(m);
+  const t = dist / B.v;
+  if (t >= 1) return false;
+  let kbV = 1;
+  let kbDx = 0;
+  let kbDz = 0;
+  if (dist > 0) {
+    const ssV = t * t * (3 - 2 * t);
+    const ssD = 6 * t * (1 - t);
+    kbV = 1 - ssV;
+    const dDx = du / dist;
+    const dDz = (du * uDz + (dzc < 0 ? -dz : dz)) / dist;
+    // t = dist / B(m): its partials.
+    const tDx = (dDx - t * B.dm * mDx) / B.v;
+    const tDz = (dDz - t * B.dm * mDz) / B.v;
+    kbDx = -ssD * tDx;
+    kbDz = -ssD * tDz;
+  }
+  // The road's side: no weight on the bed, and a ramp over the next metre (the corridor holds the bed whatever this says).
+  smootherstepInto(ROAD_BED_HALF, ROAD_BED_HALF + PAD_RAMP, u);
+  const rV = STEP_R[0] as number;
+  const rD = STEP_R[1] as number;
+  const kV = kbV * rV;
+  if (kV === 0) return false;
+  const kDx = kbDx * rV + kbV * rD;
+  const kDz = kbDz * rV + kbV * rD * uDz;
+  // The answer is `staged + k (Q - staged)`; `Q` is the grade line for a pad at the grade line, and `g + (P - g) / (1 - w)` for a terrace.
+  let qH = grade.h;
+  let qDx = 0;
+  let qDz = grade.dz;
+  if (terraced) {
+    // 1 - w is the corridor's own smootherstep at |u|, which the engine lays and which is what the answer is divided by.
+    smootherstepInto(ROAD_BED_HALF, ROAD_CORRIDOR_HALF, u);
+    const sV = STEP_R[0] as number;
+    const sD = STEP_R[1] as number;
+    const eps = pH - grade.h;
+    const epsDx = pDx;
+    const epsDz = pDz - grade.dz;
+    qH = grade.h + eps / sV;
+    qDx = epsDx / sV - (eps * sD) / (sV * sV);
+    qDz = grade.dz + epsDz / sV - (eps * sD * uDz) / (sV * sV);
+  }
+  const gap = qH - sh;
+  PAD_GROUND_R[0] = sh + kV * gap;
+  PAD_GROUND_R[1] = sdx + kDx * gap + kV * (qDx - sdx);
+  PAD_GROUND_R[2] = sdz + kDz * gap + kV * (qDz - sdz);
+  return true;
+}
+
+/**
+ * `padGroundInto` as a record, for what asks once (a test): the answer, or null where the staged ground stands.
+ */
+export function padGroundD(seed: number, z: number, u: number, uDz: number, sh: number, sdx: number, sdz: number): { h: number; dx: number; dz: number } | null {
+  if (!padGroundInto(seed, z, u, uDz, sh, sdx, sdz)) return null;
+  return { h: PAD_GROUND_R[0] as number, dx: PAD_GROUND_R[1] as number, dz: PAD_GROUND_R[2] as number };
+}
+
+/**
+ * The feature mask `mask` (the town's, with the railroad's corridor shut in it) with a pull-off's pad and drive shut in it: nothing grows on the flat (the pad and the strip to the bed, which holds the drive)
+ * and the forest stands back from it, a tree's jitter and trunk's room (`PAD_TREE_SHUT`), opening over `PAD_TREE_RAMP`; ground cover and loose rock keep off by their own distances. `mask` itself where no
+ * pad is near. The frame is the table's (`offsetAt`), a tenth of a metre from the engine's, small against the ramps.
+ */
+export function padFeatureMask(seed: number, x: number, z: number, mask: FeatureMask): FeatureMask {
+  const i = padAt(seed, x, z);
+  if (i < 0) return mask;
+  loadPad(i, PAD);
+  if (PAD[PAD_KIND] !== PULLOFF || (PAD[PAD_SIDE] as number) < 0) return mask;
+  const u = offsetAt(x, z);
+  const d = flatDistance(u, z);
+  const tree = d < PAD_TREE_SHUT + PAD_TREE_RAMP ? (smootherstepInto(PAD_TREE_SHUT, PAD_TREE_SHUT + PAD_TREE_RAMP, d), STEP_R[0] as number) : 1;
+  const clutter = d < PAD_CLUTTER_SHUT + PAD_CLUTTER_RAMP ? (smootherstepInto(PAD_CLUTTER_SHUT, PAD_CLUTTER_SHUT + PAD_CLUTTER_RAMP, d), STEP_R[0] as number) : 1;
+  if (tree === 1 && clutter === 1) return mask;
+  return { tree: mask.tree * tree, clutter: mask.clutter * clutter, meadow: mask.meadow * clutter, bare: mask.bare, loose: (mask.loose ?? 1) * tree };
+}
+
+/** The distance from (u, z) to the flat (`PAD` is loaded): zero on it. */
+function flatDistance(u: number, z: number): number {
+  const dzc = z - (PAD[PAD_Z] as number);
+  const along = (dzc < 0 ? -dzc : dzc) - (PAD[PAD_HALF] as number);
+  const dz = along > 0 ? along : 0;
+  const lo = PAD_FLAT_NEAR - u;
+  const hi = u - (PAD[PAD_U_HI] as number);
+  const du = lo > 0 ? lo : hi > 0 ? hi : 0;
+  return sqrt(du * du + dz * dz);
+}
+
+/**
+ * The renderer's paved ground for a pull-off's flat: metres to it (a lower bound, as `townHighwayBedGround`'s is: the road's centre line leans across z by 0.57 m a metre at most, so the distance across is cut by
+ * the lean of one), nothing or less on it, `Infinity` where no pull-off is near. The engine's patches of finer rock make no triangle on it.
+ */
+export function padPavedDistance(seed: number, x: number, z: number): number {
+  const i = padAt(seed, x, z);
+  if (i < 0) return Infinity;
+  loadPad(i, PAD);
+  if (PAD[PAD_KIND] !== PULLOFF || (PAD[PAD_SIDE] as number) < 0) return Infinity;
+  const d = flatDistance(offsetAt(x, z), z);
+  return d <= 0 ? -1 : d * SHRINK;
+}
+
+/** The lean of the centre line bounds how much a distance across x may exceed a distance across u: `1 / sqrt(1 + 1)`, as `highwayBedGround.ts`. */
+const SHRINK = 1 / sqrt(2);

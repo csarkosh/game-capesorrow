@@ -3,12 +3,14 @@
  * worker is where it belongs), `installStops` takes one made elsewhere (a structured clone of typed arrays, which is all a table is) into this thread, and `stopsPrepared` says whether this thread
  * holds the world's.
  *
- * Nothing in the running game calls these yet: the world's start does not make the table, and no terrain sample asks for it. Where a thread asks the lookup (`roadsideAt`) for a world whose table it
- * does not hold, the lookup makes it there (the fallback: `lookup.ts`, `use`), with the same result, since the table is a function of the seed.
+ * The place hands the engine `prepareHeld`, `installStops` and `stopsPrepared` as its `prepare`, `install` and `isPrepared` (`place.ts`): the engine's prep worker makes the table and keeps it for its own samples
+ * (`prepareHeld`), the page takes the clone it posts (`installStops`), and a world worker that was told the page held it already (so was not asked to prepare) makes it itself, outside any sample, when it is
+ * asked for the spawn's cells (`world.worker.ts`: `ensureStops`). A terrain sample, a car's step or a frame never makes it: a thread that was not given the table sees no stop (`lookup.ts`, `padAtU`, `missed`).
+ * The lookup's own `roadsideAt` and `roadsideAtU`, for a tool or a test, make the table where it is not held, with the same result, since it is a function of the seed.
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only.
  */
-import { held, keep } from "./lookup.js";
+import { held, keep, stopsFor } from "./lookup.js";
 import { INDEX_COUNT, buildStops, type StopTable } from "./stops.js";
 import { walkWorld } from "./walk.js";
 
@@ -18,6 +20,22 @@ export type PreparedStops = StopTable;
 /** Makes the table of a world, and keeps nothing: the walk's working is let go of when this returns. */
 export function prepareStops(seed: number): PreparedStops {
   return buildStops(walkWorld(seed)).table;
+}
+
+/**
+ * What the place's `prepare` hook is: the table of a world, made here where this thread does not hold it, **and held here** for this thread's own samples; the table handed back is the one held (the engine posts a
+ * clone of it to the page). Where this thread holds the world's already, that one.
+ */
+export function prepareHeld(seed: number): PreparedStops {
+  if (!held(seed)) installStops(seed, prepareStops(seed));
+  return stopsFor(seed);
+}
+
+/** Makes sure this thread holds the world's table, outside any sample: made where it is not held (a world worker the page told that it held the table already). Answers whether it had to make it. */
+export function ensureStops(seed: number): boolean {
+  if (held(seed)) return false;
+  prepareHeld(seed);
+  return true;
 }
 
 /** Whether a value is a table made for `seed`, whole enough to be asked: its arrays all `n` long, its index the right length. */

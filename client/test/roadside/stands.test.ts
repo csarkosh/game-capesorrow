@@ -1,5 +1,5 @@
 /**
- * What this stage does not move: the stops are in no ground, mask or surface, so the place's tunables (and so the level id) are the town's alone, and the versions that guard the town stand.
+ * What the pull-off's stage moves and what it does not: the stops' tunables are in the place's (so the level id moves, and a thread that lacks them does not meet one that has them), and the versions that guard the town stand.
  */
 import { describe, expect, it } from "vitest";
 import "../../src/terrain.js";
@@ -19,9 +19,11 @@ describe("the versions and the level id", () => {
     expect(ROADSIDE_GEN).toBe(3);
   });
 
-  it("does not spread the stops' tunables into the place's, so the level id does not move", () => {
+  it("spreads the stops' tunables into the place's, each with its own value, so the level id moves with them", () => {
     const placed = PORTASHTON_PLACE.tunables ?? {};
-    for (const key of Object.keys(ROADSIDE_TUNABLES)) expect(key in placed, `${key} is in the place's tunables`).toBe(false);
+    for (const [key, v] of Object.entries(ROADSIDE_TUNABLES)) expect(placed[key], `${key} is in the place's tunables`).toBe(v);
+    expect(placed.ROADSIDE_GROUND).toBe(1);
+    expect(ROADSIDE_TUNABLES.ROADSIDE_GROUND).toBe(1);
     for (const v of Object.values(ROADSIDE_TUNABLES)) expect(Number.isFinite(v)).toBe(true);
     expect(ROADSIDE_TUNABLES.ROADSIDE_GEN).toBe(3);
     for (const key of ["PACE_MIN", "PACE_MAX", "PACE_FLOOR", "PACE_PICK", "GAS_GAP", "BEACH_GAP"]) expect(ROADSIDE_TUNABLES[key], key).toBeGreaterThan(0);
