@@ -60,13 +60,14 @@ describe("the plan is deterministic", () => {
   // the Coast Guard's station stands in a block of its own on the north cove strip (a landmark, its mark the block's rectangle) and the beach park is a record of the props with its tables and benches.
   // Taken again at 40 (3d308a89, 62f4d36f and 57557065 were 39's): the station and the depot have a private drive each, from the highway's edge across the main line (`plan.rail.drives`, their crossings in `plan.rail.crossings`, `driveNotes`).
   // Taken again at 42 (d6530547, dc88a343 and 0bd92da6 were 41's): the plan's places gain a restaurant (`plan.places.restaurant`), a restaurant or diner ensured open downtown, the water-facing one preferred on the estuary.
+  // Taken again at 44 (1406e2b0, 3077360f and b25e1899 were 43's): the two Bridge Streets end in `bridge` ends at the town bridge's landings (`plan.ends`).
   // Taken again at 43 (0daf8c45, 22276099 and 87f95957 were 42's): a fence's gate hangs only from the piece of the run it touches (`plan.props.fences`), and the road's side is read where the engine's road first stands (world 47's; none of the three).
   it("pins three plans by digest (a change means raising TOWN_GEN)", () => {
-    expect(TOWN_GEN).toBe(43);
+    expect(TOWN_GEN).toBe(44);
     expect({ 20261121: digest(townFor(20261121).plan), 1: digest(townFor(1).plan), 7: digest(townFor(7).plan) }).toEqual({
-      20261121: "1406e2b0",
-      1: "3077360f",
-      7: "b25e1899",
+      20261121: "47bed0c9",
+      1: "b925174e",
+      7: "c8441f90",
     });
   });
 
@@ -93,6 +94,8 @@ describe("the plan is deterministic", () => {
       // The harbour's working lights (version 23) are drawn last by its stage: with them out, its other data is what it was.
       const harbour = townFor(seed).plan.harbour;
       rest.harbour = { ...harbour, lights: harbour.lights.filter((l) => l.kind === "harbour light" || l.kind === "day beacon" || l.kind === "pier light") };
+      // The town bridge's two streets end in `bridge` ends (version 44): they were landings at the water, and read as such the plan's earlier part is what it was.
+      rest.ends = (townFor(seed).plan.ends as readonly { kind: string }[]).map((e) => (e.kind === "bridge" ? { ...e, kind: "landing" } : e));
       // The junctions' legs and corners carry which sides have a curb and a sidewalk (version 8).
       rest.junctions = (townFor(seed).plan.junctions as readonly Record<string, unknown>[]).map((j) => ({
         ...j,

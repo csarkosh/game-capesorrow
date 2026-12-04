@@ -80,5 +80,7 @@
  * 43: the plan's faults (G10): the estuary plane's band closes where the road inland stands within a ramp's length of the water (`estuaryPlane.ts`, `TOWN_GROUND` 20: its ramps ran under the quay, a pit 40 m deep behind the road in 9 worlds that the streets crossing the road ran over;
  * with the road's side read where the engine's road first stands, `siteEstuary.ts`: world 47's road begins 80 m in and was given the wrong bank), and a fence's gate hangs only from the piece of the run it touches (`port/props/fences.ts`: every piece a building cut a run into had the gate,
  * a gap with no fence before it gave its gate to the lot's first piece).
+ *
+ * 44: the town bridge's span (G10): the two Bridge Streets end in `bridge` ends at its landings (`plan.ends`, `port/ends.ts`: no gravel, bulb, barricade or landing strip, no dead-end sign) where the deck begins (`townBridgeDeck.ts`).
  */
-export const TOWN_GEN = 43;
+export const TOWN_GEN = 44;

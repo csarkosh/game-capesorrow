@@ -5,6 +5,7 @@
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { worldSpans } from "../../src/sim/town/bridgeDeck.js";
+import { townLamps, townSpanOf, type TownSpan } from "../../src/sim/town/townBridgeDeck.js";
 import { fillStands, lampStands } from "../../src/game/town/bridgeStructure.js";
 import { BRIDGE_LAMPS_MAX, bridgeLamps, nearestBridgeLamps } from "../../src/game/town/bridgeLamps.js";
 import { MAX_LAMPS, LAMP_REACH, emptyLampList, fillLamps } from "../../src/game/town/lampLight.js";
@@ -16,8 +17,10 @@ describe("the bridge's lamps", () => {
     const b = worldSpans(SEED)[0]!;
     const all = bridgeLamps(SEED);
     // (Restated at G9c: the swing span's red lamp and the two channel lights on its pivot pier join the list: 22 became 25.)
-    expect(all.length).toBe(lampStands(b).length + fillStands(b).length + 4 + 2 + 3);
-    expect(all.filter((l) => l.kind === "street").length).toBe(lampStands(b).length + fillStands(b).length);
+    // (Restated at G10: the town bridge's lamp standards and its two channel lights join the list: 30 became 37 on the played world.)
+    const town = townLamps(townSpanOf(SEED) as TownSpan).length;
+    expect(all.length).toBe(lampStands(b).length + fillStands(b).length + 4 + 2 + 3 + town + 2);
+    expect(all.filter((l) => l.kind === "street").length).toBe(lampStands(b).length + fillStands(b).length + town);
     for (const l of all) {
       expect(Number.isFinite(l.x + l.y + l.z)).toBe(true);
       expect(l.code).toBeGreaterThan(600);

@@ -71,7 +71,18 @@ describe("the map on the estuary: its data, over the 41 worlds", () => {
       expect(onWater(data.channel, a.x + est.taperX, a.z + est.axisZ)).toBe(true);
       expect(onWater(data.channel, a.x + est.x0 + 40, a.z + est.topN[2]! + 5)).toBe(false);
       // The highway's bridge: the pieces of the highway marked as a bridge add up to the span, and every one of them stands over the channel.
-      const bridge = data.segments.filter((s) => s.bridge === true);
+      // (The town bridge's span is the one other piece marked a bridge: Bridge Street from landing to landing, held below.)
+      const bridge = data.segments.filter((s) => s.bridge === true && s.name !== "Bridge Street");
+      const town = data.segments.filter((s) => s.bridge === true && s.name === "Bridge Street");
+      expect(town).toHaveLength(plan.townBridge === null ? 0 : 1);
+      if (plan.townBridge !== null) {
+        const tb = plan.townBridge;
+        expect(Math.hypot(town[0]!.x0 - (a.x + tb.a.x), town[0]!.z0 - (a.z + tb.a.z))).toBeLessThan(1e-6);
+        expect(Math.hypot(town[0]!.x1 - (a.x + tb.b.x), town[0]!.z1 - (a.z + tb.b.z))).toBeLessThan(1e-6);
+        let over = 0;
+        for (let k = 0; k < 40; k++) if (onWater(data.channel, town[0]!.x0 + ((town[0]!.x1 - town[0]!.x0) * (k + 0.5)) / 40, town[0]!.z0 + ((town[0]!.z1 - town[0]!.z0) * (k + 0.5)) / 40)) over += tb.length / 40;
+        expect(over, `the town bridge crosses the water`).toBeGreaterThan(tb.waterHalf * 2 * 0.8);
+      }
       expect(bridge.length).toBeGreaterThan(2);
       expect(bridge.reduce((n, s) => n + Math.abs(s.z1 - s.z0), 0)).toBeCloseTo(Math.abs(est.bridge.zB - est.bridge.zA), 5);
       // (The span is longer than the water it crosses: its ends are the approaches on either bank. The part of it over water is at least the narrows' width, less 20 percent.)

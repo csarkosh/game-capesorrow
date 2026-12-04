@@ -195,7 +195,8 @@ describe("the town's arrays, every batch of three worlds", () => {
     // (Generator 40: the station's and the depot's drives, yards and aprons are flat grounds in cells of 2.5 m in the batches that were there already, and the station's old gravel apron is the plan's yard now: no mesh, 606 vertices and 294 triangles more, 2,687,801 and 1,447,381.)
     // (Generator 41, G9c: the strip's and the port's wall lamps (1,464 vertices), the canopy's panels, the depot's and the station's lamps and window, the crossings' flashers, the piles' lamps, the new poles and yard lights and the crossbucks' foot shade: 1 mesh (a contact sheet in a cell that had none), 5,880 vertices and 3,164 triangles more, from 291, 2,687,801 and 1,447,381; the strip's lamps have a bulb's halo in the glass layer, the port's none, so that no cell gains a layer.)
     // (Generator 43, the plan's faults: the estuary plane's band closes near the water where the road stands within a ramp's length of it, so the streets near the played town's river mouth lie a little differently, and fewer fences hang a gate: no mesh, 316 vertices and 220 triangles more, from 292, 2,693,681 and 1,450,545.)
-    expect({ meshes: townFor(GAME_SEED).length, flat, vertices, triangles }).toEqual({ meshes: 292, flat: 73, vertices: 2693997, triangles: 1450765 });
+    // (Generator 44, the town bridge: its two streets' landing strips are not made, the deck begins where the street ends: 56 vertices and 28 triangles fewer, 2,693,941 and 1,450,737; the bridge itself is streamed with the highway's, not in these batches. From 292 meshes, 2,693,681 vertices and 1,450,545 triangles at generator 42: 292 meshes, 260 vertices and 192 triangles more.)
+    expect({ meshes: townFor(GAME_SEED).length, flat, vertices, triangles }).toEqual({ meshes: 292, flat: 73, vertices: 2693941, triangles: 1450737 });
   });
 });
 

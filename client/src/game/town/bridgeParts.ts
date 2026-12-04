@@ -1,5 +1,5 @@
 /**
- * The coast highway's bridge, streamed by the camera's place as the highway's cells and the railroad's are (`highwayParts.ts`, `railParts.ts`) through the shared stream (`streamedPart.ts`): it is not in the town's
+ * The coast highway's bridge and the town bridge (`townBridgeGeometry.ts`, in the same stream: it is a `Bridge` as far as the stream reads one), streamed by the camera's place as the highway's cells and the railroad's are (`highwayParts.ts`, `railParts.ts`) through the shared stream (`streamedPart.ts`): it is not in the town's
  * batches. `bridgeGeometry.ts` makes it (pure from the seed and a level of detail) as a job of the engine's scheduler when the camera comes within `BUILD_REACH` of the span, and it is let go (meshes removed, their GPU
  * memory freed) past `RELEASE_REACH`.
  *
@@ -13,7 +13,9 @@
 import type { RenderHost } from "@csarkosh/engine/game/lite/renderGame";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { worldSpans, type Bridge } from "../../sim/town/bridgeDeck.js";
+import { townSpanOf } from "../../sim/town/townBridgeDeck.js";
 import { bridgeSlices, bridgeWorld, type BridgeLod, type BridgeWorld } from "./bridgeGeometry.js";
+import { townBridgeSlices, townBridgeWorld, type TownBridgeWorld } from "./townBridgeGeometry.js";
 import type { RailDraw } from "./railParts.js";
 import { townGround } from "./townGeometry.js";
 import { HYSTERESIS, createStreamedPart, gpuBytes, partLodFor, type PartStats, type StreamedPart } from "./streamedPart.js";
@@ -47,11 +49,17 @@ export function distanceToBridge(b: Bridge, x: number, z: number): number {
 
 export function createBridgeStream(host: RenderHost, draw: RailDraw, seed: number, low: boolean): BridgeStream {
   const worlds = new Map<Bridge, BridgeWorld>();
+  const town = townSpanOf(seed);
+  let townWorld: TownBridgeWorld | null = null;
   const part = createStreamedPart<Bridge>(host, draw, {
     name: "bridge",
-    items: worldSpans(seed),
+    items: town === null ? worldSpans(seed) : [...worldSpans(seed), town],
     distance: distanceToBridge,
     *build(b, lod) {
+      if (town !== null && b === town) {
+        townWorld ??= townBridgeWorld(seed, town, (x, z) => elevationSampleAt(seed, x, z).h);
+        return yield* townBridgeSlices(townWorld, lod);
+      }
       let w = worlds.get(b);
       if (w === undefined) {
         w = bridgeWorld(seed, b, townGround(seed), (x, z) => elevationSampleAt(seed, x, z).h);

@@ -4,6 +4,8 @@
  * four of these that are nearest the eye (`nearestBridgeLamps`) and only when the eye stands within the lamps' reach of the span, at night. Everything else about them is the geometry's glow.
  */
 import { worldSpans, type Bridge } from "../../sim/town/bridgeDeck.js";
+import { townLamps, townSpanOf } from "../../sim/town/townBridgeDeck.js";
+import { townChannelCode, townChannelLens, townLampCode, townLampLens } from "./townBridgeGeometry.js";
 import { hueOf } from "../../sim/town/port/estuary/jetties.js";
 import { LAMP_REACH, type Lamp } from "./lampLight.js";
 import { LAMP_COLOUR } from "./props/lamps.js";
@@ -41,6 +43,19 @@ export function bridgeLamps(seed: number): readonly Lamp[] {
         if (at === null) continue;
         const c = hueOf(bank) === "red" ? RED : GREEN;
         list.push({ x: at.x, y: at.y, z: at.z, r: c.r, g: c.g, b: c.b, range: c.range, strength: c.strength, code: channelCode(bank), kind: "harbour" });
+      }
+    }
+    // The town bridge's lamp standards and its two channel lights (`townBridgeGeometry.ts`).
+    const town = townSpanOf(seed);
+    if (town !== null) {
+      for (const l of townLamps(town)) {
+        const at = townLampLens(town, l);
+        list.push({ x: at.x, y: at.y, z: at.z, r: LAMP_COLOUR.sodium[0], g: LAMP_COLOUR.sodium[1], b: LAMP_COLOUR.sodium[2], range: SODIUM.range, strength: SODIUM.strength, code: townLampCode(l), kind: "street" });
+      }
+      for (const bank of [-1, 1] as const) {
+        const at = townChannelLens(town, bank);
+        const c = hueOf(bank) === "red" ? RED : GREEN;
+        list.push({ x: at.x, y: at.y, z: at.z, r: c.r, g: c.g, b: c.b, range: c.range, strength: c.strength, code: townChannelCode(bank), kind: "harbour" });
       }
     }
     // The railroad's swing span: its red lamp over the pivot and the channel's lights on its pivot pier.

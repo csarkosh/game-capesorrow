@@ -60,13 +60,19 @@ export const TB_POLE_HEIGHT = 6.2;
 export type TownSpan = Bridge & {
   /** The world's x of the centre line. */
   readonly x: number;
-  /** The deck's half width, and the parapets' inner faces' offset from the centre line. */
+  /** The deck's half width, the roadway's half width in it (a sidewalk each side beyond), and the parapets' inner faces' offset from the centre line. */
   readonly half: number;
+  readonly roadHalf: number;
   readonly parapet: number;
   /** The grade line: its height at the two ends (the landings' street surface), and the level stretch's. */
   readonly hLo: number;
   readonly hHi: number;
   readonly level: number;
+  /** Whether the downtown's landing (`plan.townBridge.a`) is the span's first end (`zA`): the bascule's leaf is hinged on the downtown's side. */
+  readonly downtownLow: boolean;
+  /** The z where the grade line's climb from each end meets the level stretch. */
+  readonly rampLo: number;
+  readonly rampHi: number;
 };
 
 const NONE = null;
@@ -106,10 +112,14 @@ export function townSpanOf(seed: number): TownSpan | null {
       zA,
       zB,
       half,
+      roadHalf: roadway / 2,
       parapet: half - TB_PARAPET_IN,
       hLo,
       hHi,
       level,
+      downtownLow: tb.a.z < tb.b.z,
+      rampLo: zA + (level - hLo) / TB_SLOPE,
+      rampHi: zB - (level - hHi) / TB_SLOPE,
       centreX: () => x,
       gradeAt: (z) => min(level, min(hLo + TB_SLOPE * (z - zA), hHi + TB_SLOPE * (zB - z))),
       axisZ: site.anchor.z + est.axisZ,

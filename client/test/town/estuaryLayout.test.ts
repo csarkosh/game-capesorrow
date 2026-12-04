@@ -593,6 +593,10 @@ describe("the town bridge's place", () => {
       // The streets to the landings: ordinary plan streets, each ending at its landing, and the port road reaching the industrial landing.
       const bs = plan.streets.filter((x) => x.name === "Bridge Street");
       expect.soft(bs.length, `seed ${seed}`).toBe(2);
+      // Each street ends at its landing in a `bridge` end (nothing is made there), and no other end is one.
+      const bends = plan.ends.filter((e) => e.kind === "bridge");
+      expect.soft(bends.length, `seed ${seed}: bridge ends`).toBe(2);
+      for (const p of [tb.a, tb.b]) expect.soft(bends.some((e) => Math.hypot(e.x - p.x, e.z - p.z) < 1e-6), `seed ${seed}: a bridge end at a landing`).toBe(true);
       for (const p of [tb.a, tb.b]) expect.soft(Math.min(...bs.map((x) => Math.min(segDist(p, x.a, x.b)))), `seed ${seed} a street reaches the landing`).toBeLessThan(1);
       for (const x of bs) {
         expect.soft(x.whole, `seed ${seed}`).toBe(true);
@@ -617,7 +621,9 @@ describe("the town bridge's place", () => {
         if (zones.townBridge === null) {
           expect.soft(zones.townBridgeWhy.length, `seed ${seed} ${which}`).toBeGreaterThan(0);
           expect.soft(plan.townBridge, `seed ${seed} ${which}`).toBeNull();
+          expect.soft(plan.ends.filter((e) => e.kind === "bridge").length, `seed ${seed} ${which}: no bridge end without a bridge`).toBe(0);
         } else {
+          expect.soft(plan.ends.filter((e) => e.kind === "bridge").length, `seed ${seed} ${which}: bridge ends`).toBe(2);
           expect.soft(plan.streets.filter((x) => x.name === "Bridge Street").length, `seed ${seed} ${which}`).toBe(2);
           expect.soft(onEstuaryWater(site, [zones.townBridge.a, { x: zones.townBridge.a.x + 3, z: zones.townBridge.a.z }, { x: zones.townBridge.a.x, z: zones.townBridge.a.z + 3 }]), `seed ${seed} ${which}`).toBe(false);
         }
