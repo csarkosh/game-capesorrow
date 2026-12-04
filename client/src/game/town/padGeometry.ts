@@ -40,7 +40,9 @@ const GRAVEL_LIFT = ROADWAY_LIFT - 0.004;
 /** The rail: two beams and the posts, metres. */
 const RAIL = { top: 1.0, mid: 0.52, beam: 0.09, depth: 0.08, post: 0.05, postTop: 1.06, below: 0.2, spacing: 2 } as const;
 /** A sign: the post's radius, the plate's half size and its centre's height over the ground, and the two offsets of a plate's face and of what lies on it (2 cm and more apart). */
-const SIGN = { post: 0.04, half: 0.4, centre: 1.65, top: 2.05 } as const;
+const SIGN = { post: 0.05, half: 0.375, centre: 1.875, top: 2.25 } as const;
+/** The pictogram is drawn for a plate of half size 0.4 m and scaled to the plate's. */
+const PICTO_SCALE = SIGN.half / 0.4;
 /** The plate stands in front of its post (the post's radius and 2.5 cm): its back face at `PLATE_BACK`, its front at `PLATE_OFF`, and what lies on the front 2.3 cm and more apart. */
 const PLATE_BACK = 0.065;
 const PLATE_OFF = 0.077;
@@ -150,19 +152,21 @@ function ngon(r: number, u0: number, v0: number): [number, number][] {
 
 /** The camera on the plate, white on the brown: a border, the body, its viewfinder, a lens (a dark ring round a pale one) and a flash. */
 function camera(m: MeshBuilder, c: Plane): void {
+  const K = PICTO_SCALE;
   const h = SIGN.half;
-  const w = 0.025;
-  const inset = 0.03;
+  const w = 0.025 * K;
+  const inset = 0.03 * K;
   const frame = (u0: number, v0: number, u1: number, v1: number): readonly (readonly [number, number])[] => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+  const put = (pts: readonly (readonly [number, number])[], colour: Rgb, off: number): void => shape(m, c, pts.map(([u, v]) => [u * K, v * K] as const), colour, off);
   const e = h - inset;
   for (const bar of [frame(-e, e - w, e, e), frame(-e, -e, e, -e + w), frame(-e, -e + w, -e + w, e - w), frame(e - w, -e + w, e, e - w)]) shape(m, c, bar, SIGN_WHITE, BORDER_OFF);
   // The body, and the viewfinder above it.
-  shape(m, c, frame(-0.27, -0.17, 0.27, 0.12), SIGN_WHITE, BORDER_OFF);
-  shape(m, c, [[-0.15, 0.12], [-0.1, 0.19], [0.08, 0.19], [0.13, 0.12]], SIGN_WHITE, BORDER_OFF);
+  put(frame(-0.27, -0.17, 0.27, 0.12), SIGN_WHITE, BORDER_OFF);
+  put([[-0.15, 0.12], [-0.1, 0.19], [0.08, 0.19], [0.13, 0.12]], SIGN_WHITE, BORDER_OFF);
   // The lens: a dark ring and a pale glass, and the flash.
-  shape(m, c, ngon(0.14, 0, -0.03), SIGN_BROWN, LENS_OFF);
-  shape(m, c, ngon(0.085, 0, -0.03), SIGN_WHITE, RING_OFF);
-  shape(m, c, frame(0.16, 0.05, 0.23, 0.10), SIGN_BROWN, LENS_OFF);
+  put(ngon(0.14, 0, -0.03), SIGN_BROWN, LENS_OFF);
+  put(ngon(0.085, 0, -0.03), SIGN_WHITE, RING_OFF);
+  put(frame(0.16, 0.05, 0.23, 0.10), SIGN_BROWN, LENS_OFF);
 }
 
 /** A sign ahead: its post and plate, built under `withKnock` (a car knocks it down), the plate facing the traffic that reads it. */
@@ -173,7 +177,7 @@ function sign(m: MeshBuilder, t: StopTable, s: PadSign, lod: PadLod, ground: (x:
   // Faces toward -T for traffic that reads it going north (+z), toward +T for traffic going south.
   const c: Plane = { x, y: y0 + SIGN.centre, z: s.z, nx: -s.reads * tan[0], nz: -s.reads * tan[1] };
   withKnock(() => {
-    withMat("steel", () => m.cylinder(x, s.z, y0 - 0.1, SIGN.post, SIGN.top - 0.4 + 0.1 + 0.4, lod === 0 ? 6 : 4, POST_GREY, POST_GREY));
+    withMat("steel", () => m.cylinder(x, s.z, y0 - 0.1, SIGN.post, SIGN.top + 0.1, lod === 0 ? 6 : 4, POST_GREY, POST_GREY));
     withMat("painted", () => {
       const h = SIGN.half;
       const pts: [number, number][] = [[-h, -h], [h, -h], [h, h], [-h, h]];

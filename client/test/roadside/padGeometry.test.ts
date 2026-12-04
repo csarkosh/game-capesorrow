@@ -8,6 +8,7 @@ import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
 import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { describe, expect, it } from "vitest";
+import { padX } from "../../src/sim/roadside/pad.js";
 import { SURFACE_FLOATS, RETRO_BASE, RETRO_SPAN } from "../../src/game/town/meshBuilder.js";
 import { SHEETING } from "../../src/game/town/roadsideGeometry.js";
 import { apronQuad, mouthsIn, padArrays, signArrays, type MeshArrays } from "../../src/game/town/padGeometry.js";
@@ -358,6 +359,38 @@ describe("the sign's sheeting", () => {
         }
       }
     }
+  });
+
+  it("is a plate 0.75 m square with its lower edge 1.5 m over the ground, on a post, inside the knocked sign post's reach", () => {
+    const stop = stopsOf(SEED)[0] as number;
+    const l = padsOf(SEED).layouts.find((q) => q.stop === stop);
+    const sg = l?.signs[0];
+    expect(sg).toBeDefined();
+    if (l === undefined || sg === undefined) return;
+    const a = signArrays(SEED, stop, 0, 0).solid as MeshArrays;
+    const t = walked(SEED).table;
+    const px = padX(t, sg.u, sg.z);
+    const y0 = elevationSampleAt(SEED, px, sg.z).h;
+    let lowEdge = Infinity;
+    let top = -Infinity;
+    let reach = 0;
+    let wide = 0;
+    for (let i = 0; i < a.positions.length; i += 3) {
+      const dx = (a.positions[i] as number) - px;
+      const dz = (a.positions[i + 2] as number) - sg.z;
+      const h = Math.hypot(dx, dz);
+      const y = (a.positions[i + 1] as number) - y0;
+      top = Math.max(top, y);
+      reach = Math.max(reach, h);
+      if (h > 0.2) {
+        lowEdge = Math.min(lowEdge, y);
+        wide = Math.max(wide, h);
+      }
+    }
+    expect(lowEdge).toBeCloseTo(1.5, 1);
+    expect(top).toBeCloseTo(2.25, 1);
+    expect(reach, "inside the sign post's reach (0.5 m)").toBeLessThan(0.5);
+    expect(wide).toBeGreaterThan(0.37);
   });
 
   it("tags nothing of the pad: not its gravel, its rail, bench, bin or table", () => {
