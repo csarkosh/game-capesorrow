@@ -107,20 +107,22 @@ describe("the marks a car on a span leaves", () => {
   const sliding = (p: CarPlace): MarkCar => ({ x: p.x, z: p.z, hx: p.hx, hz: p.hz, speed: 8, slip: 4, gear: 1, controls: { throttle: 1, handbrake: true, boost: false } });
 
   const jetty = worldJetties(SEED)[0] as JettyBox;
-  const places: [string, CarPlace][] = [["a jetty's cap", { x: (jetty.x0 + jetty.x1) / 2, z: jetty.z, hx: 1, hz: 0 }], ["the trestle", place(["trestle", "0", "0.5"])]];
-  for (const [name, p] of places) {
+  // The third entry: whether the same slide marks the ground where no span is known. A trestle's deck reads TRACKS under a wheel, which takes marks; a jetty's cap reads PAVED (`sim/car/surface.ts`), which takes none
+  // with or without the span.
+  const places: [string, CarPlace, boolean][] = [["a jetty's cap", { x: (jetty.x0 + jetty.x1) / 2, z: jetty.z, hx: 1, hz: 0 }, false], ["the trestle", place(["trestle", "0", "0.5"]), true]];
+  for (const [name, p, marked] of places) {
     it(`are none on the land under it (${name})`, () => {
       const { stamps, sink: s } = sink();
       const trail = newWheelTrail();
       stampWheels(s, SEED, sliding(p), trail, over);
       stampWheels(s, SEED, sliding({ ...p, x: p.x + p.hx * 0.5, z: p.z + p.hz * 0.5 }), trail, over);
       expect(stamps).toEqual([]);
-      // The same slide with no span known marks the open ground: the span alone is what holds them back.
+      // The same slide with no span known marks the ground where its surface takes marks: there the span alone is what holds them back.
       const { stamps: without, sink: s2 } = sink();
       const trail2 = newWheelTrail();
       stampWheels(s2, SEED, sliding(p), trail2);
       stampWheels(s2, SEED, sliding({ ...p, x: p.x + p.hx * 0.5, z: p.z + p.hz * 0.5 }), trail2);
-      expect(without.length).toBeGreaterThan(0);
+      expect(without.length > 0).toBe(marked);
     });
   }
 
