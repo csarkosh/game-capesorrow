@@ -17,7 +17,8 @@
  */
 import { hasPorch } from "../../sim/town/steps/entries.js";
 import type { Building, BuildingUse, TownPlan, UpperUse, WindowTreatment } from "../../sim/town/types.js";
-import { ON_STEPS, UNTIL_DAWN, nightCode } from "./hours.js";
+import { NIGHT_BASE, OFF_STEPS, ON_STEPS, UNTIL_DAWN, nightCode, nightShare } from "./hours.js";
+import type { WindowLight } from "./townMaterial.js";
 import { hash01, type Rgb } from "./meshBuilder.js";
 
 /** The code of a window that is never lit. */
@@ -89,6 +90,25 @@ export function looseWindowCode(b: Building, k: number, state: WindowTreatment):
   const h = hash01(b.id, 701);
   const share = h < 0.3 ? 0.25 : h < 0.65 ? 0.45 : 0.8;
   return state === "lit" || hash01(b.id * 31 + k, 702) < share ? litCode(b.id, k) : NEVER_CODE;
+}
+
+/** A night code's on-step (`hours.ts`): the step of the evening its light comes on at, 0 up to `ON_STEPS - 1`. */
+export function onStepOf(code: number): number {
+  return Math.floor((code - NIGHT_BASE) / OFF_STEPS);
+}
+
+/**
+ * Whether a scene that keeps the windows lit in play whose on-step is under `steps` (`WindowLight.litSteps`) keeps the window whose night
+ * code is `code`. A home's window's on-step is its own hash (`litCode`, 0 to 29), so the windows kept are a scatter, `steps` in 30 of them:
+ * the same set as the shader keeps (`shaders/townWindowLight.wgsl`) past the circle a scene keeps whole.
+ */
+export function litKept(code: number, steps: number): boolean {
+  return onStepOf(code) < steps;
+}
+
+/** Whether a window whose night code is `code`, past any circle kept whole, is drawn in the film's colour by a scene lit by `w`: lit at the hour its lights are lit by (`hour`, else `w.lightsHour`), and kept. */
+export function redInScene(code: number, w: WindowLight, hour: number = w.lightsHour ?? 18): boolean {
+  return code !== NEVER_CODE && nightShare(code, hour) >= 0.5 && litKept(code, w.litSteps ?? ON_STEPS);
 }
 
 /** The top of `windowLight`'s glow: a night-coded surface with a glow above 0 and at most this is a lit window (`shaders/townWindowLight.wgsl`); every lens and porch light glows more. */

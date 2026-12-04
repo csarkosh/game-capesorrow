@@ -18,7 +18,7 @@ import { greyed, hash01, scaled, type MeshBuilder, type Rgb } from "./meshBuilde
 import { doorIn, doorSteps, glazed, glazedLeaf, leafNook, leafSlab, TRIM_WHITE, frameBars, OPEN_BEHIND, pane, pickOf, reveal, wat, wbox, wquad, type Hole, type WallRef } from "./buildingKit.js";
 import { unitHours } from "./hours.js";
 import { roomGeometry, xp, type Xf } from "./roomGeometry.js";
-import { drawWindow, frameColour, glassOffOf, isMasonry, SILL_OUT, type WinCtx } from "./windowGeometry.js";
+import { drawWindow, frameColour, glassOffOf, isMasonry, litOpening, SILL_OUT, type LitOpening, type WinCtx } from "./windowGeometry.js";
 import { slatBlinds, slatColour, verticalBlinds } from "./windowDressing.js";
 import { unitDoorSpans } from "../../sim/town/steps/entries.js";
 import type { Building, BuildingUse, Unit } from "../../sim/town/types.js";
@@ -55,7 +55,7 @@ export type FrontIn = {
   readonly groundAt: (s: number, off: number) => number;
 };
 
-export type FrontPlan = { readonly holes: Hole[]; draw(): void; /** The lowest the upper storeys' windows may start, metres over the floor. */ readonly groundStoreyTop: number };
+export type FrontPlan = { readonly holes: Hole[]; draw(): void; /** The lowest the upper storeys' windows may start, metres over the floor. */ readonly groundStoreyTop: number; /** The upper storeys' windows drawn lit by their night codes. */ readonly lit: LitOpening[] };
 
 import { LEAF_THICK, doorLook as doorLook_, isPair, leafOf } from "./openDoors.js";
 
@@ -104,6 +104,7 @@ export function planFront(i: FrontIn): FrontPlan {
   const brick = b.material === "brick";
   const holes: Hole[] = [];
   const drawers: (() => void)[] = [];
+  const lit: LitOpening[] = [];
   const tallest = use.units.reduce((m, u) => Math.max(m, u.fascia), 3.2);
   const groundStoreyTop = tallest + 0.45;
   const winCtx: WinCtx = { ...(i.report === undefined ? {} : { report: i.report }), out, glass, detail, id: b.id, era: b.era, surface: i.surface, trim: old ? [0.55, 0.52, 0.46] : TRIM_WHITE, wall: i.wall, stoneSill: full && brick, masonry: isMasonry(b.material) };
@@ -334,6 +335,8 @@ export function planFront(i: FrontIn): FrontPlan {
       // Another tenant of the floor put in new windows: a share of the windows of an old block are the vinyl of the 1990s (cause: one owner's remodel).
       const replaced = hash01(b.id * 41 + up.storey, 435) < (old ? 0.35 : 0.1) && k % 2 === 0;
       holes.push({ s0: sa, s1: sb, y0, y1 });
+      const on = litOpening(b.id, w, sa, sb, y0, y1, wnd.state, nights[k] as number, true);
+      if (on !== null) lit.push(on);
       drawers.push(() => {
         drawWindow(winCtx, w, sa, sb, y0, y1, wnd.state, wnd.sill, up.storey * 50 + k, replaced, "none", false, { night: nights[k] as number });
         if (full && brick && !replaced) {
@@ -381,7 +384,7 @@ export function planFront(i: FrontIn): FrontPlan {
     }
   });
 
-  return { holes, draw: () => drawers.forEach((d) => d()), groundStoreyTop };
+  return { holes, draw: () => drawers.forEach((d) => d()), groundStoreyTop, lit };
 }
 
 /** A canvas awning over a unit's glass: stripes of two tones sloping from the wall to a valance; faded, torn, or just the frame. */

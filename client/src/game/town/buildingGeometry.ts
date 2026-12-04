@@ -20,7 +20,7 @@ import { steepleOf } from "../../sim/town/steps/entries.js";
 import { PROFILE } from "../../sim/town/steps/profile.js";
 import { buildingLevels, roofHeights, type BuildingLevels, type Frame } from "../../sim/town/steps/levels.js";
 import type { Building, LandmarkRole } from "../../sim/town/types.js";
-import { hash01, greyed, scaled, type MeshBuilder, type Rgb, type Vec3 } from "./meshBuilder.js";
+import { MeshBuilder, hash01, greyed, scaled, type Rgb, type Vec3 } from "./meshBuilder.js";
 import { roofStyle, roofTint, wallStyle, wallTint } from "./buildingSurfaces.js";
 import { edgeFrame, groundFrame, wallFrame, type Cut, type Fx, type Shade, type Surface } from "./townSurface.js";
 import { SOFFIT_SHADE, flatShade, wallShade, type GroundLine, type RoofPlane } from "./skyShade.js";
@@ -28,6 +28,8 @@ import { footShade } from "./footShade.js";
 import { columnFeet, standing } from "./props/propShade.js";
 import { stationCode } from "./fixtures.js";
 import { withContact } from "./contactShade.js";
+import { ledgerAside } from "./faceLedger.js";
+import type { LitOpening } from "./windowGeometry.js";
 import { cutWall, doorIn, pairedDoors, wallRef, wbox, wquad, type Hole, type WallRef } from "./buildingKit.js";
 import { withMat } from "./materials.js";
 import { FOOT, roofWear, wallWear, type WallWear } from "./buildingWear.js";
@@ -132,7 +134,20 @@ export function buildingGeometry(g: TownGround, b: Building, role: LandmarkRole 
   withContact(extra?.shade?.(levels.f.cx, levels.f.cz), () => buildingDrawn(g, b, role, sink, detail, levels, extra));
 }
 
-function buildingDrawn(g: TownGround, b: Building, role: LandmarkRole | null, sink: Sink, detail: Detail, levels: BuildingLevels, extra?: BuildingExtras): void {
+/**
+ * The windows a building's drawing lights by their night codes (`LitOpening`), from the very plan of its walls that `buildingGeometry` cuts and
+ * draws: the walls planned and nothing drawn (the face ledger put back as it was). A ruin and the tsunami refuge have none.
+ */
+export function buildingLitWindows(g: TownGround, b: Building, role: LandmarkRole | null): LitOpening[] {
+  const lit: LitOpening[] = [];
+  const scrap = new MeshBuilder();
+  ledgerAside(() => withContact(undefined, () => buildingDrawn(g, b, role, () => scrap, "low", buildingLevels(g, b), undefined, lit)));
+  return lit;
+}
+
+/** Draws a building; with `litOnly`, plans its walls, lists the windows lit by night there, and draws nothing. */
+function buildingDrawn(g: TownGround, b: Building, role: LandmarkRole | null, sink: Sink, detail: Detail, levels: BuildingLevels, extra?: BuildingExtras, litOnly?: LitOpening[]): void {
+  if (litOnly !== undefined && (b.state === "ruin" || role === "tsunami refuge")) return;
   const { f, onPiles, baseY, floorY, frontAt, sides, corner, xf, frontFloorY } = levels;
   const out = sink(f.cx, f.cz);
   const glass = extra === undefined ? out : extra.glass(f.cx, f.cz);
@@ -242,6 +257,10 @@ function buildingDrawn(g: TownGround, b: Building, role: LandmarkRole | null, si
     for (const w of walls) brokenWall(out, w, baseY, floorY, H, wall, inner, b.id, wallSurface(walls.indexOf(w)));
   } else {
     const plans = planWalls(planCtx);
+    if (litOnly !== undefined) {
+      for (const p of plans) litOnly.push(...p.lit);
+      return;
+    }
     wallHoles = plans.map((p) => p.holes);
     const tops = walls.map((w): [number, number] => [w.topA, w.topB]);
     cutWalls(planCtx, plans, tops, baseY);

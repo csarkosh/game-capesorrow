@@ -1039,7 +1039,12 @@ session's bus at the first pointer press after the session is made, which is aft
 session's bus inside Play's press, under the page's mute and the look's weather, and the session Play starts takes it: the
 wind and the rain are heard from the click, through the load. That bus comes in from silence over `FADE_IN_S` (2.4 s) on
 the scene's gain, which leaves the master to the volume and the mute. A context the browser stops (a phone's call, another
-app) is asked to run again at every press, key and touch and at the tab's return, and fades in again.
+app) is asked to run again at every press, key and touch and at the tab's return, and fades in again. A Play that starts the
+cold open makes none: that session has its own bus and unlocks it itself ("The cold open"). The detective's session after the
+scene, which no Play started, has a new bus that comes on by itself, since a keyboard player may never press a pointer in it:
+silent under the title card, even where a press unlocks it (`hold`), then unlocked and faded in as Play's is at the card's cut
+(`on`, the one call `handOff.ts`'s `cutTo` makes for it); where the scene ended for a party with no card, at that session's
+first frame. Any other session no Play started is the engine's, locked until a pointer press.
 
 ### The gauges and the units
 
@@ -1067,7 +1072,7 @@ stick's base, the gauge's plate and the map's rim are the same smoked glass (`DO
 about its own centre while its player drives, so the finger finds it where it was. The gauge is drawn in the stick's own colours (its
 near-black, thin white edges and pale grey-green glow) in place of the warm white and the amber. The touch layer's lamp button shows the car's
 headlights while its player drives, and the horn's icon is a steering wheel (a speaker would read as the page's mute).
-A touch driver has no handbrake button: the stick's double tap is the touch screen's handbrake.
+A touch driver has no handbrake button: a double tap on the screen outside the stick is the touch screen's handbrake (the jump bit, as Space's); the stick's own double tap and hold is the sprint, which a seated driver's command replaces with the mode's.
 
 ### Drive and Sport
 
@@ -1425,6 +1430,32 @@ The engine's roster (`.roster` on the page's body: a panel with a heading, an in
 
 `globalThis.__capeMap` (`mapDebug.ts`) gives `draw()` (the last and the mean time of the last 120 draws in milliseconds, the draws in the last second, the operations and tiles of the last), `canvas()` (its size in pixels and bytes), `data()` (the feature counts, the build times, the graph's size) and `nav()` (the destination, the flags and the route's length).
 
+## The creature's motif
+
+The creature has an instrument of its own: a phrase of three chords climbing over about 3 s, a pause, and three chords
+falling to a chord that is not the one it began on, so it never comes home. Every chord is a close cluster on a minor
+second and a tritone, with no major triad in it. It is all code and no sample, in `client/src/game/coldOpen/`:
+
+- `motif.ts`, the notes and times as data, and its variants: the omen (very soft), five appearances (each a semitone
+  higher and louder, the pause shortening 3, 2.5, 2, 1.6, 1.2 s), and the rise's top chord alone for the catch. The cold open
+  plays the first four appearances (`a0` to `a3`), one at each of its first four visits, and the catch's chord; the omen and the
+  fifth appearance are rendered last and not played. (The title card has music of its own: "The title card's music", below.)
+- `motifVoice.ts`, the instrument as pure arithmetic from a score and a sample rate to stereo samples, the same every
+  time: bowed steel, plate and beam, of three slightly detuned fundamentals under a plate's and a bar's inharmonic
+  modes in slowly beating pairs that bloom with the bow, a scraping bow hair, a stick-and-slip roughness shaking the
+  note's level, the octave below the lowest note, the voices' sum softly saturated so the close notes grind, and a long
+  dark reverb (an eight-line feedback delay network damped in its loop). The header comment has the design and every
+  number, and the tests pin its sound by a portable fingerprint (length, peak, RMS and 64 window RMSs a channel, within 1e-6 of the render's RMS: `client/test/coldOpen/fingerprint.ts`, the pins in `client/test/coldOpen/pins/`), not by hash, since the arithmetic's rounding differs across machines.
+- `motifSound.ts`, the game's player: a variant rendered at the context's rate into an AudioBuffer once, then played
+  through a gain into the bus's `scene`, beside the world, so the volume, the mute and `fadeWorld` reach it and no muffle
+  or hush does. `gameSound` wears its `prepareMotif`, `motif` and `cutMotif`. A render takes a few hundred
+  milliseconds, so a scene prepares the variants it plays while it loads. The cold open plays it ("The cold open", the
+  beats).
+
+`node tools/audio/motif.mjs` renders every variant to 48 kHz 16-bit WAV files on the lab disk (`ENGINE_LAB`'s
+`sound/motif`, or `--out`), with `motif-sequence.wav`, the omen and the five appearances about 10 s apart, to be heard
+and tuned before it goes into a scene. It reads the client's TypeScript straight through Node's type stripping.
+
 ## The title page
 
 Built in `client/src/game/` in the visual language of Day Hike's title page (the same dark ground and vignette, the
@@ -1440,10 +1471,16 @@ or loop and no downloads, join box or update banner, since there is no desktop a
   the Settings and Credits panels. Settings and Credits are the engine's screens (`renderSettings`, `renderCredits`).
 - The panels have addresses, `/settings` and `/credits`, which the shell routes: `showPanel` slides the page to the panel,
   so the browser's Back closes it.
+- In the title panel's bottom left corner, and before Play in the page, stands on every visit the warning of flashing images and sudden sounds, small, an amber triangle beside its words in a faint panel that thins into the film, with an amber line down its left, with a checkbox
+  for the calm version (or, where the device asks for reduced motion, a line saying it already has it). `flashing.ts` keeps
+  the choice; anything that flashes asks its `calm` first.
 - `filmTurn.ts` turns the load's footage: from level to 20 degrees counter-clockwise over 20 s, eased at both ends, then
   held. It begins at Play on the opening's layers, the title's frame among them; the title page's own film does not turn.
   The picture is scaled by what the window's shape needs at each angle, so no corner is ever empty. It is a transform
   animation, the compositor's own; the readout does not turn; under reduced motion nothing does.
+- Where the build has a server, the engine's party box stands in the opposite corner, restyled by the title page's own
+  stylesheet to the warning's softness; on a narrow window the two stand in one left-aligned column, the
+  warning above.
 - `credits.ts` merges the repository's `CREDITS.md` (no entry yet) with the engine's `ENGINE_CREDITS`, in the order of the
   ids, then the engine's display pass.
 
@@ -1453,7 +1490,8 @@ The title page plays a 30 second loop of the town seen from the sea at dusk, rec
 rented GPU machine and committed as `client/assets/video/title.mp4` with a still, `title.still.webp`. The game holds the
 settings that make it, and none of them changes play.
 
-- **The look and the windows are settings.** `client/src/film/titleLook.ts` is Port Ashford's look held at one hour a little
+- **The look and the windows are settings.** `client/src/titleLook.ts` (the title's, which the cold open is played in too, with its own plainer rain;
+  `client/src/film/titleLook.ts` hands it on to the films) is Port Ashford's look held at one hour a little
   after sunset (the sun at -0.07), with one palette and no grades, a glow, and teal ridges that grow paler with distance.
   `TITLE_WINDOWS` is the lit windows' light: red, and the only warm colour in the frame. The town draws it through
   `townPartsWith({ windowLight, look })` (`client/src/game/town/townParts.ts`); `townParts`, which play uses, is
@@ -1482,12 +1520,12 @@ settings that make it, and none of them changes play.
   coast, at an hour from the address: `street.html?shot=<id>&hour=<h>` (shots `twelfth`, `frances`, `thirteenth`,
   `underhill`; defaults `twelfth` and 18, the title's dusk). Every key is the ground's height plus a 2.4 m eye, over the engine's 2 m
   clearance.
-- **The creature in the street film** stands still far down the street, facing the camera (`src/film/creature.ts`): an
+- **The creature in the street film** stands still far down the street, facing the camera (`src/game/coldOpen/creature.ts`, shared with the cold open): an
   original figure about 9.9 m tall, thin, with a stoop, a lower left shoulder, arms that hang past its knees, a small head
   pushed forward and two shoulder blades standing up beside it, built as a few hundred triangles of tubes lofted through
   rings, and broad enough (1.3 m at the shoulders, limbs 0.35 m and more) to read as a shape 100 to 150 m off at the film's
   lens. The light that leads the eye to it is the film's own, since at dusk there is no glow of the sun's inland
-  (`src/film/streetStage.ts`): a glow card 35 m behind it down the street, facing the camera, its middle low over the street
+  (`src/film/streetStage.ts`, its shape and light in `src/game/coldOpen/glow.ts`, shared with the cold open): a glow card 35 m behind it down the street, facing the camera, its middle low over the street
   where the eye sees it behind the creature, fogged by its distance. Its light is a bell with a long faint tail brought to
   nothing at its rim, so it fades into the air at its top and sides: the film's grade holds a light over about 0.25 level,
   and a flat-topped falloff read on the rig's stills as a lit patch with a hard top. Beside it, off by default (it showed no
@@ -1498,7 +1536,8 @@ settings that make it, and none of them changes play.
   fog; the card lit only by itself), to light the lamp each frame, and to hand the town each frame's state without its cars,
   so the player's car parked at the camera on 12th St is not drawn. The address tunes them: `?at=<x>` (the creature's world
   x along the street), `?glow=<0..2>` (the card's strength, 0 none), `?tint=cold|amber`, `?pool=0|1` (the lamp). Play's part is
-  `townParts`, which none of this is, and no file outside `src/film/` imports one under it (`client/test/film/streetFilm.test.ts`).
+  `townParts`, which none of this is, and no file outside `src/film/` imports one under it; the creature's and its glow's own
+  files are reached only by the film and the cold open, never by play's game or play's town part (`client/test/film/streetFilm.test.ts`).
   The look digest folds in the shot, the hour, the creature's geometry, its place, every light setting and the card's and
   the lamp's shapes.
 - **The street film's take.** `npm run recording:take -- --film street [--shot <id>]
@@ -1508,6 +1547,1058 @@ settings that make it, and none of them changes play.
   still and the video (`client/src/game/titleAssets.ts` finds them by glob; with no files it adds nothing). The video is
   fetched after the page has loaded, never on save-data, a slow connection or reduced motion, and it stops at Play and
   when a visitor is turned away.
+
+## The cold open
+
+A device's first Play, alone, starts a scene before the game proper: someone walking home from the bar at dusk in the
+rain, in the title's look. She steps out of the bar and speaks, then walks home toward a light while a creature comes seven times,
+each nearer and quicker than the last, until the last holds her and catches her. Its session is a game of its own; its end hands the page to the detective's ordinary session on
+the same town. The code is `client/src/game/coldOpen/`.
+
+- **Which game.** The shell reads the page definition's game at each launch, and `PORTASHTON_PAGE.game` is a getter
+  (`page.ts`). `coldOpen.ts` decides: the cold open's game from a Play on a device whose `capesorrow.coldOpen.seen` is not
+  set (`seenFlag.ts`; kept in memory where the page has no storage), with no party, until the scene ends or the page goes
+  back to the title; the detective's (`EMPTY_GAME`) at every other launch. The party is read at each read, and the rule is
+  one: a party is answered with the detective's game and clears the cold open's due, so a party never consumes the scene
+  (no flag is written) nor leaves it due behind it, and the next Play alone, once the party is left, decides. A lobby that
+  appears during the scene (an Invite, made from the pause screen where the host is shown the link) ends it, with no
+  catch and no flag, on the first of: the host plays again (the title card goes up, the street opening ended as on every
+  other road); a peer in the session (the session's own players); or 20 seconds after the party was first seen
+  (`PARTY_WAIT_MS`). The last two end it with no card and no black, so the host's screen is not covered while the invite
+  is shown: the detective's session starts and its own opening covers its load, as on an ordinary Play. A party cannot form in production, which has no signaling address.
+- **Playing it again.** The Settings panel on the title page has one row of the game's own, "Play the opening again"
+  (`landingModel.ts` builds it, `landing.ts` paints it between the mode's select and Apply and Back). It is shown only on a
+  device that has seen the opening and not in a party. Pressing it clears the seen flag through `seenFlag.ts`
+  (`coldOpen.ts`, `again`), the line under it says "The opening plays on your next Play.", and the next Play alone is the
+  cold open, once; pressing it again changes nothing. A first-timer has no row and cannot skip the scene.
+- **No interface in the scene** (`coldChrome.ts`). Two corner buttons show over every session: the sound button, which
+  is the engine's (`.mute`, with its "M" key cap), and, for a keyboard, the Pause button, which is the game's own HUD's
+  (`.walk-hud .pause` in `hud.ts`, with "Esc"). While the cold open's session or its title card is up the body carries
+  `cold-open-bare`, and a style rule under it hides both on a device with `(hover: hover) and (pointer: fine)`: a mouse
+  and a keyboard. The keys still work (M mutes, Escape pauses, and the pause panel is the engine's); on a touch device the
+  buttons stay, since the pause button is the only way to pause there. The page puts the class on when the scene's
+  session starts (`started`) and takes it off when the card lets go, on Back, on a turned-away visitor, on a failed
+  start, on `coldopen` and when another session starts in the card's place, so the detective's play shows the buttons as
+  it always has. The engine is not edited; tests read its source for `.mute` and the game's `hud.ts` for `.pause`.
+- **The game** (`coldGame.ts`) is the empty game in the title's look (18:00, rain), its town drawn with the title's red
+  windows and no people (`townPartsWith({ ..., people: false })`: nobody outside or in the rooms, no walkers, so no
+  captions and no murmur) and with neither arm loaded ahead (`armsAhead: false`: the scene shows none), and a side whose
+  clock is held (`walkSide(host, true)`).
+- **Home** (`home.ts`): the building the walk heads to, chosen from each town's plan, and seen from the start. In sight is the
+  2.5D test below, from the door or the street's middle beside it; that test knows the buildings only, not the trees, the ground or
+  the fog, so it is trusted only within 260 m in a straight line (`SIGHT_REACH`): a light the test passes 360 m off was the tree
+  line in the fog on the screen, one 241 m off a visible point. A building in sight counts only with an honest way to it: no longer
+  along the streets than 1.6 times its straight distance (`ROUTE_STRETCH`), so that the goal the player sees is one they can walk to,
+  not a building across water or a hill with the streets going far about. The rules, in order (`HOME_RULES`, `chooseFrom`):
+  - **The nearest flat in sight** (`pickFlat`, the rule `flat`). In the estuary town the houses stand 150 m and more behind the
+    downtown's fronts and are seldom in sight from the bar's door; its flats are. Of the open apartment buildings, boarding houses
+    and hotels (`FLAT_KINDS`), none of them a place every town has (the office, the lodging, the bar, the cafe or the restaurant),
+    the one nearest the bar's door in a straight line whose building is in plain sight, within the reach, with an honest way, and far
+    enough off that the opening's zoom on it is a push in: the lens that frames it (`zoomLens`, from where her look ends) no wider than
+    `FLAT_LENS_MOST` (0.7 rad), so a flat next door to the bar is not home (ties to the shorter way, then to the first in the plan).
+    *In plain sight* is the test on the whole building: on a wall turned to an eye, points 0.3 m out of it (`SIGHT_OUT`) at five
+    stations and four heights between its floor and its eave, and half of them (`PLAIN_SHARE`) or more clear. She walks to its street
+    door (its dwelling's front door where the plan gives one, else of its stair's door and its units' street doors the one nearest the
+    bar's), a metre out of the wall (past a porch's deck where it has one, up the porch's steps), and the route comes to it past a car
+    parked at the curb before it (`pastTheCurb`: along the street to the nearest gap within 15 m, in to the sidewalk and along it).
+    The opening looks at and frames its middle at half its height (`aim`), so the whole building is in the frame.
+  - **Where no flat qualifies, a house**, as the rules for it have been (`HOUSE_RULES`, `pickHome`): of the houses whose light is in
+    sight within the reach with an honest way, the one furthest off in a straight line (ties to the shorter way along the streets,
+    then to the first in the plan); where none is, the nearest in sight beyond the reach with an honest way; where no light in sight
+    has one, a hidden one 300 to 700 m off along the streets, then 180 to 420 m, then 120 to 600 m, the one whose way is nearest
+    straight and whose length is nearest 500 m; and where none of these is, no home. Within its bound the way's length does not steer
+    the choice. A house's light stands a metre out from the middle of its front, 2.4 m up; where the porch is hidden but an upper
+    window of a house of two storeys or more would show over the low fronts, the light stands at that window instead, 1.2 m under the
+    eave. A house is walked to and looked at where its light stands.
+
+  The route there on foot is the map's (`planRoute`). Over the 28 worlds the tests name (the four game seeds and 1 to 24, the
+  estuary towns of the town's generator 44), home is a flat on 25 (`homeFlat.test.ts`): 52 to 222 m off in a straight line, 65 to
+  234 m along the streets, the zoom's lens 0.45 to 0.69 rad. The wall seen is its front, down the bar's own street at a low angle (2
+  to 8 degrees off the wall's line). On seeds 3, 10 and 23 every flat in plain sight stands within 53 m of the bar, too near for a
+  push in, no house's light is in sight with an honest way, and home is a hidden house 421 to 463 m off in a straight line, the
+  opening's zoom pushing in along the way's first stretch. A player who reaches the door finds nothing opens (no press is acted on),
+  and the visits go on.
+- **The world and the wire** (`coldWorld.ts`): the walk's, with the walker started in the bar's doorway facing out (`coldSpawn`;
+  the opening below walks her onto the sidewalk, and under the calm choice she starts there, facing along the route home, toward its
+  point 25 m on, `FACE_ALONG`; a town with no home faces up the bar's street, the way the ground climbs); no car in the world; and no press acted on, so no car's door and no building's door opens. The renderer's first build is centred there too (`startOf`). The world's worker still prepares
+  the ground around the municipal building, which is downtown with the bar.
+- **The side** (`coldSide.ts`) has none of the detective's things: no hand, torch or watch (put down, and F and G not
+  listened for), no map (so Tab opens none), no line at a door, no lamp, and the interact and lamp bits taken out of every command;
+  the only captions are her lines'. Once the opening has ended the scene walks as play does: W walks at the engine's 5.25 m/s and
+  Shift sprints at 7. It steps the visits once a frame after the sync, hands their beats to the scene's listeners, runs the opening,
+  the view, her voice, the twitch and the smoke, and begins the catch when the last's hold ends. Its time is played time, at most
+  `FRAME_MAX` a frame; a pause stands all of it still (the opening, a turn, the hold, her line, cut and spoken again from its start
+  on play).
+- **The opening** (`barExit.ts`, pure, with `coldWorld.ts`'s `openingFor`; played by `coldSide.ts`). The scene begins with her stepping
+  out of the bar, looking about as she speaks, and the controls are the player's only once her line has ended.
+  - **The steps.** She starts in the bar's doorway, `START_OUT` (0.45 m) out of the wall's line and facing out
+    (`coldSpawn`). The script walks her `OUT` (2 m) onto the sidewalk over `STEPS` (2.4 s), starting and stopping softly. Her line
+    begins at `LINE_AT` (3 s), when she has stopped. Under the calm choice she starts where the script ends, 2 m out and facing
+    home, and has no steps and no looks.
+  - **The looks**, each reaching its target in `TURN` (1.2 s) on a smoothstep, on the sounds of her line (its marks, 0.90, 4.75 and
+    8.59 s into the file, `HER_LINES`): to a red window as a person looks at one ("What?"); up to the sky, `SKY` (0.5 rad)
+    over the level ("And why"), then down along the empty street away from home `STREET` (1.6 s) later; and to home, pitched to
+    the height it is looked at (a flat's middle, a house's light: "Something's"). The first look (`redLookedAt`) picks, of the red
+    windows a person looks at (`lookedAsAPerson`: in sight, `LOOK_NEAR` to `LOOK_FAR`, 12 to 70 m, off, and lifted or lowered no more
+    than `LOOK_LIFT`, 0.35 rad, from her eye), the nearest across the street, else the nearest on the way home, else the nearest in any
+    direction. Only where none is does it fall back,
+    over those within `RED_REACH` (60 m): the nearest in sight across the street, else the nearest toward home, and with no red
+    window at all to the fronts across the street (`ACROSS`, 18 m out and 4 m up). The red windows (`redWindows`, within 70 m) are
+    the windows on a street (a front or a flank) that the drawing lights in play by their night codes and the town keeps red (all of
+    them within its reach: `sceneRedFor`), and the windows or shop rooms the town lights red for the scene, never home's own,
+    0.4 m out of their walls, in sight by the skyline.
+  - **The zoom on home** (`openingZoom`, `zoomLensAt`, `widenLensAt`, `stage.lens`). From the turn to home's end at the third mark
+    ("Something's") to her line's end, the lens narrows on it, a slow push in on a smoothstep from the game's lens (1.4 rad) to one
+    that frames `ZOOM.frame` (40 m) at its distance, never narrower than `ZOOM.lens` (0.45 rad), by the line's clock as the looks are,
+    so a pause holds it and a part spoken again eases it back as it does the look. Then, as the controls are hers, it is widened back
+    to the game's lens over `ZOOM.widen` (1.5 s) of play. The renderer's part hands it to the engine as the shot's lens. The last
+    look is pitched to where home is looked at (`barExitStop`), so the narrow lens keeps a flat whole, or a house up or down a slope, in the frame. Where home is
+    out of sight, "home" for the last look and the zoom is the end of the way's first stretch (`stretchEnd`: walking the route from
+    25 m on, the last point within `STRETCH_TURN`, 0.12 rad, of the way to the first and in her sight by the skyline, no further than
+    `STRETCH_MOST`, 160 m), at an eye's height over the ground there: the way she is to walk, with no building in the zoom's middle;
+    where even its first point (25 m along) is hidden from her, her look ends level along the way there and nothing is framed. Under
+    the calm choice, or in a town with no house to go to, there is no zoom.
+  - **The side walks her.** Each frame the side hands the engine commands toward the script's place `WALK_LEAD` (0.25 s) ahead
+    (`WALK_GAIN`, 4 a second) and sets her look (`setLook`). Jump, sprint and the keys are zeroed, and the mouse, the stick and the
+    keys do nothing until the hand-over. The look the script left is then the player's, written once more as it is handed over, so
+    nothing the mouse moved meanwhile is kept.
+  - **Her line's own clock.** Once her line has begun, the script's time is `LINE_AT` plus the line's clock, so the looks keep to her
+    words through a pause, a part spoken again and a stall. The file is cut once at its marks into four parts under one caption
+    (`herParts`); a pause cuts the part under way and play speaks it again (at most about four seconds back), and the look eases
+    back onto her words over `RESUME_EASE` (1 s). The hand-over is at the later of the script's end and the line's last word
+    (`openingEnds`: its length less the quiet at its end), or when the line has ended.
+  - **The bar's door** (`doorLeaves`, `doorOpenAt`, `stage.doors`). Its leaf is drawn on the stage: a flat dark slab the doorway's
+    width and `DOOR_LEAF_HEIGHT` (2.1 m) high, swung flat out over the sidewalk (`DOOR_OPEN`: a quarter turn, its edge at the side of
+    her view), a pair of leaves hinged at the two jambs where the doorway is over `DOOR_PAIR_FROM` (1.4 m). Once she stands farther from
+    every hinge than its leaf and `DOOR_CLEAR` (0.5 m) it turns shut over `DOOR_SHUT` (0.8 s), so it never passes through her or her eye.
+    The bar's murmur (`indoor(MURMUR_LEVEL, MURMUR_VOICES)`: 0.8 of the room's own level, five voices) is heard through it while it is
+    open, in proportion to how far, and goes as it shuts, its close heard once (`door()`). The leaf is gone at the hand-over.
+- **The visits** (`visits.ts`, pure, stepped by the side once a frame after the sync, with the player and the eye as the camera has
+  them: `cameraView`, the renderer's `project` on the canvas). The creature comes seven times, each nearer than the one before, and
+  the seventh is the last. Time is played time (the controls engaged, the player standing, and not held by the loading cover, a menu or
+  the console's bar), at most `FRAME_MAX` (0.1 s) a frame.
+
+  | Visit | Comes at | Distance | The view's turn | Its voice | Leaves |
+  |---|---|---|---|---|---|
+  | 1 | 20 s | 110 m | 1.2 s | a far laugh | in silence |
+  | 2 | 38 s | 80 m | 1.0 s | "Almost home now..." | in silence |
+  | 3 | 53 s | 55 m | 0.9 s | a dry laugh | with a tick |
+  | 4 | 64 s | 35 m | 0.7 s | "I see you." | with a tick |
+  | 5 | 72 s | 20 m | 0.6 s | a low laugh | with a tick |
+  | 6 | 77 s | 12 m | 0.5 s | "I always see you, little one." | with a tick |
+  | 7, the last | 80 s | 6 m | 0.4 s | "Found you." | stays to the catch, 4 s (`DIRECTOR.catchWait`) on: the hold |
+
+  (`VISITS`.) **A visit stays until it leaves her view**: on no timer, from its beat (the view's turn ended: the view is on its head)
+  it stays while its figure is in the frame (any of it: its head, its chest, its pelvis or its feet, `stage.inView`, so one looked at
+  low, its legs and its pool in the picture, stays) and goes on the first frame all four are out of it,
+  the figure and its glow together; one of the first two in silence, a later one with a tick of static (below). The next comes at its
+  own time all the same: where the one before still stands, the next's turn begins and the old figure is kept on the stage until it
+  leaves the frame (the turn carries the view off it); the new one is stood then where its own place is out of the frame, else at its
+  own beat, so it never pops in mid-turn. Where the old one is still in the frame at the new one's beat (at once under calm where the
+  new one stands in the frame, with no turn), it goes then, with its own leaving. The stage holds one figure (`stage.figure` says which visit). The beats the visits bring are `visit` (its number,
+  place, head, distance and the view's turn), `leave` (how), `hold` (the last, in the frame it comes) and `catch` (4 s of played time
+  after the last came, so the hold is the last's whole stay; the creature stays on the stage through the finish). A visit 1 to 6 for which no place in sight is found in time, in the frame
+  or out of it, is skipped, and the last always comes.
+  - **Where each stands** (`VISIT_PLACE`). In plain sight of the eye: none of the buildings between the eye and its head (1.15 m
+    toward the eye of its feet, `VISIT_BODY.headForward`, 9.6 m up) or its chest (7.8 m), by the 2.5D skyline (`skyline.ts`, the
+    plan's footprints raised to their eaves), and within `DIRECTOR.seenRange` (170 m). The view is turned to it, so the frame does not
+    count. Under the calm choice each step wants its head in the frame of the look the player has, with no turn, and only where none
+    has it is the same step tried out of the frame: the view is then turned to it over `CALM_TURN` (2 s), softly as any turn, and its
+    stay, its voice and her reaction follow as for any visit (a calm player facing a wall is turned to each visit rather than shown
+    none). The search runs from the
+    visit's time as that visit grows older, step by step (`VisitHow` records the step that placed it): `rule`, to `searchFor` (2 s):
+    within `tolerance` (15 %) of its distance and nearer than the visit before by at least `GAP` (0.5 m), on a spot of the town's street
+    graph (`coldTown.ts`) or off the spots on open ground (no building footprint within 1 m of its own, ground no lower than the sea),
+    visits 1 to 3 (`aheadUntil`) within `aheadCone` (70 degrees) of the way the player faces; `nearer`, from 2 s: any distance nearer
+    than the visit before, down to where the next can still stand within its own tolerance; `anyBearing`, from 4 s, visits 1 to 3:
+    the cone let go (the turn finds them); and `skipped`, 6 s (`SKIP_AFTER`) past its time: a visit 1 to 6 with no place, in the frame
+    or out of it, is not played,
+    and the next keeps its own time. One attempt tests at most `SIGHTS` (512) lines of sight and weighs at most `PLACES` (1,024)
+    places, in a fixed order, retried every `RETRY` (0.25 s) and gone on from where it stopped while the player stands as they did.
+  - **The last** is never skipped. `lastOpen`: 6 m (`VISIT_PLACE.lastOpen`, within the tolerance) on open ground whose height is
+    within `STEP` (1.5 m) of the player's, in sight, the bearing nearest the facing first; `lastNearest`: the same at the nearest
+    distance to 6 m, from `LAST_LEAST` (3 m) out in steps of `LAST_STEP` (0.5 m), less than the visit before; and `lastWalkable`,
+    from `searchFor` (2 s) into its search: 6 m on the nearest walkable open ground at any bearing, in sight or not, and at the very
+    last 6 m straight ahead. Its list is built and sorted once and weighed again about the player each frame. Under the calm choice
+    the first two want its head in the frame, and only where none has it is it tried out of the frame: the view is then turned to it
+    over `CALM_TURN` (2 s), as for visits 1 to 6, and the last held `CALM_HELD` (1 s) past the turn's end, never less than its stay, and
+    until her scream has sounded `SCREAM_HEARD` (1 s) after its spoken words end (`VOICE_DELAY`, 0.15 s, after the turn, and its words). Where the frame
+    is wanted, calm stands the last at the nearest distance to 6 m that shows its head (10 to 11 m on the game's seeds): a 9.6 m head
+    is in the frame at the game's lens only from about 9.5 m.
+  - **The stage** (`Stage`, `director.ts`, written by the visits and read by the renderer's part): the creature facing the eye every
+    frame, `fade` 1 while shown, its glow placed as below, its joints (`stage.joints`), its smoke (`stage.smoke`) and the bar's
+    door's leaves (`stage.doors`).
+  - **Its glow** (`placeGlow`) stands behind it on the line from the eye, at the height the eye sees its middle against, facing the eye,
+    and fades in over `cardFade` (1 s). It stands `CARD_BEHIND` (35 m, the street film's card) behind where that line is clear; where
+    a building stands nearer on it, which would hide the card and leave a dark figure on a dark front, `CARD_MARGIN` (1.5 m) short of
+    the building's face (one line of sight a frame), and never nearer than `CARD_NEAREST` (3 m). Nearer than 35 m it is scaled to cover
+    on the screen what it would at 35 m and dimmed to half its light (`CARD_DIM`) at 3 m, so it reads as mist lit on the wall and not
+    as a lamp; it comes nearer at once and goes back out over `CARD_EASE` (about half a second).
+  - **What stays of the director** (`director.ts`): the stage and its types, `placeGlow`, `figureShows` (whether a figure's points
+    show to the eye) and `DIRECTOR`, the numbers the scene's earlier placement was tuned with. Of them only four are read: `seenRange`,
+    `cardFade`, `ladder` (the creaks' renders' nearnesses, read by `coldRenders.ts`) and `catchWait` (the last's hold and the swell's
+    longest span, `coldMix.ts`); the rest are read by nothing. The street film (`client/src/film/`) has its own stage and shares only the creature's geometry
+    (`creature.ts`, whose single mesh it still draws) and its glow card (`glow.ts`); it reaches neither `director.ts`, the visits nor
+    the smoke, and the street film's test holds that play's game reaches none of them.
+- **The view** (`lookSteer.ts`, pure: no engine, no clock). The side hands it each frame's seconds and whether the frame is played, and
+  writes the look it returns with the engine's `setLook`. A **turn** goes from one look to another over its seconds by the shorter
+  way in yaw, on a smoothstep (starting and stopping with no speed); its last frame is the target, and the frame after it the view is
+  the player's again. A **follow** eases toward a target read each frame (a head that twitches) with a time constant of `FOLLOW_EASE`
+  (0.12 s) rather than snapping to it, and holds until released. While either runs the player's own look is dropped, never kept for
+  later, and a frame not played (a pause, the loading cover) changes nothing, so a turn goes on along the same curve when play
+  resumes. A turn's length that is no number or not over zero is taken as none, and a followed target that reads no number holds
+  the look where it is. `aimAt(eye, at)` is the engine's eye ray inverted, the pitch held within the engine's limit.
+  - **At a visit** the view is turned to the creature's head over the visit's turn, her feet stopped, her breath held; as the turn
+    reaches the head (at once, after `BREATH_CATCH`, 0.12 s, where the visit has no turn, as under the calm choice in the frame) its voice comes
+    on the next frame, the one in which that look is drawn: what of the voices is under way cut, then the creature's line, in that
+    frame, and her reaction as its line ends. The controls are then the player's again, still facing it.
+  - **At the last's hold** the view follows its head (or, where no turn went before it, holds the look the player has) and she can neither
+    look away nor move, through any pause, until the catch, when her scream is cut.
+- **The voices** (`herLines.ts`, `creatureLines.ts`, `herVoice.ts`, the drive in's cue player, `client/src/game/driveIn/cues.ts`).
+  Her eight lines in `client/assets/audio/` with their manifest (`coldline.lines.json`; ids `her.01` to `her.08`, which the
+  translations key on): the opening, as she steps out, and one at each visit (`v1` to `v7`, her reaction before its words inside the
+  same file; `v1` "Oh my God. What is that?"). The creature's seven, one a visit, recorded sound files with their own manifest
+  (`coldvoice.NN.mp3`, `coldvoice.lines.json`; ids `monster.01` to `monster.07`), captioned with their words or "(laughs)". At a visit
+  one cue player runs both (`visitLines`): the creature's line from the beat, on the scene's own bus (`coldVoice`), played to its last
+  sound and `VOICE_RING` (50 ms) after it, faded to nothing there as it is loaded (the last's to its spoken words' end, its room's
+  ring faded to nothing over her scream's lead, 0.13 s, so it is gone as her first sound comes); hers on the engine's voice, from the moment its line
+  ends at visits 1 to 4, at visits 5 and 6 (`OVER_FROM`) `OVER_AT` (1 s) after the beat, over its line, as panic, and at the last
+  (`WORDS_FROM`) as its spoken words end (its manifest's `voiced`, where the file falls under an eighth of its peak, before its room's
+  ring), so each of her reactions is heard a second and more before anything cuts it, the scream about a second before the catch.
+  Each has its own caption line: the creature's on the HUD's `setHeardThey`, a line of its own over hers in its own colour, up from its
+  first word to its line's end, and taking no room and keeping no old words while it has none; hers on `setHeard`, from her first word to her last; neither sized to its words. Both are cut under a
+  pause and spoken again on play as the drive in's lines are, fetched and
+  decoded as the side is made (`loadHerLines`: hers handed over as soon as they are in; the creature's put in their places as they
+  come). The next visit cuts whatever of them is under way (`cutLine`: the smallest call that cuts it, at once), and a party or the
+  catch ends them and their caption.
+  - **Their levels** (`voiceLevel`, `herLevel`, `coldMix.ts`): the creature's line at its visit's peak (`visitVoice`, -14 dBFS, at the
+    first, rising `visitVoiceRise`, 1.5 dB, a visit to -5 at the seventh, never over `VISIT_VOICE_MOST_DB`, -3), hers at full, each
+    brought down where at their peaks its sum with what sounds with it would pass `SUM_CEILING_DB` (-1 dBFS) less `SUM_MARGIN_DB`
+    (0.5 dB): the motif's phrase at visits 1 to 4, both breaths at their sprint's lift held `BREATH_HELD_DB` (-20 dB) down, the
+    creature's rattle at its loudest, the tick of static a figure leaves with (`LEAVE_TICK` of the crackle, `CRACKLE_PEAK`), the build's
+    frames (`mix.burst`) from visit 6 (whose voices may still sound as the hold begins), and under the last's hold the swell at its
+    loudest before the line's end (or the catch, which cuts it). Where hers comes in over the creature's line, she is spoken at no less
+    than `HER_OVER_LEAST` (0.4) of her file where the creature's line can be eased down under her to make the room (`overLevels`,
+    `coldVoiceTo`), never more than `EASE_MOST_DB` (10 dB) under its own level, her line taking what room is left; the creature's line is
+    given its level back as hers ends. The master has no limiter, and a limiter there would change the finale. Her breath
+    is held from a visit's coming to her reaction's end (`coldHoldBreath`, time constant `BREATH_HOLD_TAU`).
+- **The visits' sounds** (`coldRenders.ts`, `coldSound.ts`; the voices are above).
+  - **The snaps** (`sound/snap.ts`): four renders, three dry snaps (pops a few milliseconds apart ringing a bone's body from 1.9 to
+    4.7 kHz over a low knock) and one wet creak, played in turn (`coldSnap`) each time a joint begins to snap, mono and panned like the
+    creak, `snapUnder` (-18 dB) under the voice of the visit whose voice came last, at the louder ear.
+  - **The motif** plays at visits 1 to 4, with the creature's voice: the phrase `a0` to `a3` of that visit, `MOTIF_UNDER_VOICE` (12 dB)
+    under the voice's peak (`visitMotifLevel`), the one before taken away over `APPEARANCE_CUT` (0.8 s) first. From visit 5 the voice
+    comes alone.
+  - **The leaving.** A visit from the third leaves with a tick of static, the crackle at `LEAVE_TICK` (0.4) of its mix level.
+  - **The creak.** Only the first visit creaks, far off at its place (`creak1`, `VISIT_CREAK`), panned by its bearing and darkened
+    by its distance; the nearer visits have the creature's voice. The frightened breath comes in at the first visit (equal-power over `breathFade`,
+    2 s) and never gives way to the settled again.
+- **The body** (`creatureSkeleton.ts`, `twitch.ts`, `creature.ts`). The creature near is drawn as a skeleton of fourteen segments
+  (`creatureNearParts`: the pelvis the root, then the chest, neck, head, each arm's upper arm, forearm and hand, each leg's thigh and
+  shin with its foot; 3,296 triangles, the street film's single mesh 688), cut at the joints, each cut inside the body domed past it so
+  that a turned joint shows a knuckle and never a hole, at rest the outline of the street film's figure within 2 %.
+  - **The pose** (`poseSkeleton`, `posePlaces`): each joint's angles turn its segment about its pivot as the creature's frame stands
+    at rest (yaw about up, pitch about its right, roll about its facing) after the segment it hangs from. The head is carried by the
+    neck but faces the eye from its own pivot (its turn within `HEAD_TURN_MOST`, 1.9 rad, of the body's facing and its tilt within
+    `HEAD_TILT`, -0.6 up to 1.4 rad down), and only then takes its own twitch. Nothing is posed under the soles' ground: a leg or arm
+    whose angles would put a corner of its mesh under it is posed at the most of them that does not (`holdClear`). It poses into
+    records made once for each skeleton, and nothing is made in a frame.
+  - **The twitch** (`twitch.ts`): pure numbers, each joint on a clock of its own drawn from the scene's seed and the visit, stepped by
+    played time in fixed steps of `TICK` (1/240 s) so that the same seed twitches alike at any frame rate. A **snap** turns a joint 10 to 60
+    degrees (`SNAP_LEAST`, `SNAP_MOST`) within 30 to 80 ms, fast at first and settling, holds, and snaps back to rest or on to another
+    angle. A visit starts afresh at its voice (every joint at rest and its draws its own), and with none on the stage nothing begins. The
+    nearer the visit the more joints move at once and the shorter they rest (`BY_VISIT`): one at a time and two joints at least at the
+    first, a snap drawing others with it from the fifth, several at once by the sixth with no rest over 0.5 s; the first snap comes within
+    0.1 s of the voice at every visit. The head snaps out and back within `HEAD_BACK` (0.3 s). A leg turns only outward, so its sole
+    lifts, and only while the other leg is at rest, so a foot is always down.
+  - **Calm** (the calm choice or the device's reduced motion): smaller snaps (`CALM_SIZE`, 12 to 24 degrees), eased in and out at
+    `CALM_SPEED` (20 degrees a second, so no frame shows more than 25), the head does not snap, and a snap is heard at
+    `CALM_SNAP_LEVEL` (0.12) of its level.
+  - **In the side**: the twitch is stepped after the frame's beats by the frame's played time, at the visit whose voice has come (until its
+    figure leaves the stage, whatever visit comes meanwhile), its angles
+    written to `stage.joints`, and each snap's heard (`coldSnap`, at most `SNAPS_A_FRAME`, 3, a frame) panned by the bearing from the
+    eye to the joint (`jointAt`). It starts over whenever the stage's figure is another object.
+- **Its smoke** (`smoke.ts`, `shaders/smoke.wgsl`). Three thin black streams run down from the creature's shoulders and its head to the
+  ground and make a pool under it, both growing with each visit: the pool from 1 m across at the first (`SMOKE.poolFirst`) to 5 at
+  the seventh (`poolLast`), a stream's half width at its foot from 0.025 to 0.16 m. Near black (`SMOKE_COLOUR`), never lit, drawn
+  with the air over it.
+  - **Two meshes, made once** at the scene's making (`SMOKE_TRIANGLES`, 778): the streams, ribbons of 16 rings of two vertices
+    (`streamGeometry`), and the pool, a 21 by 21 grid over its disc (`poolGeometry`). Every triangle is wound by the engine's rule
+    (the pool's fronts up, each ribbon's toward the eye).
+  - **The streams are written in place each frame** (`streamPositions`, 96 vertices sent with `updateMeshPositions`): each runs
+    through eight points held on the posed body, down the front of the chest, the pelvis and the legs (from the shoulder's top or
+    under the jaw), to its foot on the ground inside the pool's solid part, joined by a curve, so it bends with the twitching and stays
+    clear of the body, each ring a ribbon turned square to the eye.
+  - **The pool is laid on the ground** (`drapePool`): its heights read once at each of its points from the drawn ground, in the frame
+    after the figure stands somewhere new (never the frame it appears in), each vertex at the highest of the points about it, 2 cm
+    (`SMOKE.lift`) above, so no triangle goes under a slope or a curb.
+  - **Moved by its shader**: the streams' pattern runs down them and the pool's edge drifts by a clock the side runs by played time
+    (`stepSmoke`: still in a pause, at `SMOKE.calmDrift`, 0.15, of its speed under calm), written to the two materials with the
+    pool's radius (`smokePlugin`). The edges waver where the pattern is thin and the middle of a stream is solid at any range; the
+    pool is solid to `SMOKE.solid` (0.4) of its radius. The noise's hash uses no `sin`.
+  - **Drawn** in two blended draws held at `SMOKE_OPACITY` (0.999) from the scene's making, so no fade crosses 1 and asks for another
+    pipeline; it fades and goes with the figure. Its sort point and the body's and the glow card's are the world's origin, so from every
+    view they draw in the places card, body, smoke, then the motes, the mist and the rain.
+- **The last's hold** (`hold`). In the frame the last comes, the finale's build begins under it: the scare is anchored at its
+  first section's start (`scare.anchor("lull")`, the section's name in the score), the low swell (`coldSwell`) rises under it where the scare
+  plays its full variant, the world's beds drop and the echo's send closes (a `lull` beat is heard, `hear({ kind: "lull" })`), and
+  the player is held. The build's 107 frames (3.6 s) run over the 4 s of the hold, and the catch comes when it ends. Where the clip is not
+  shipped there is no scare, so no build and no swell: the beds still drop, the echo still closes, the player is still held, and the
+  catch comes after the same 4 s.
+- **The creature in play** (`creatureParts.ts`): the cold open's renderer part wraps its town's with the creature (a mesh a segment,
+  one in its own frame each, placed each frame from the stage's joints, opacity the stage's fade through Lite's `setMeshOpacity`,
+  which leaves its material as it is and below 1 draws it in the sorted blended pass without writing depth, after its glow card; the
+  fade is every segment's together, and where the renderer refuses any, shown whole from half its fade), its glow (the street film's
+  card built in its own frame, turned to the eye, its opacity the stage's fade), its smoke, the bar's door's leaves (one unit slab
+  scaled, `COLD_DOOR_MESH`), and the lens the stage asks for (`stage.lens`, the opening's zoom on home) handed to the engine as the
+  shot's. Home's light is no card: the town's part washes the house in it (below, "The cold open's light"). They read the stage the
+  visits write, one record for the game's life. Play's
+  renderer part has none of them.
+- **The cold open's light** (`coldLight.ts`). The town is dark but for the sky, a third of the title's red windows and home.
+  `COLD_WINDOWS` (`coldWindows.ts`) is the title's red with `shops` 0, `others` 0, `litSteps` 10 and a third of its `darkWindows`,
+  which each town's own keep replaces (below). `shops` darkens
+  every glow with a unit's hours by its share (the room behind a shop's or an office's glass and its lit signs, lit then by the
+  scene as a shut unit is, `hoursCodeFor`), every lit sign with no hours, and every glow the day alone keeps (`DAY_GLOW_CODE`: a
+  vacant shop's paper, an office's blinds, a motel's windows, a pump); at 0 the light a shop's window throws on the street is
+  dropped from the lamps (`lampsLitBy`). `others` 0 puts out every other night glow (the street lamps' and the harbour's lenses,
+  shown then as unlit glass, the porch lights, the boats' cabins) and the light the lamps throw, which is then not written at all.
+  `litSteps` keeps a window lit in play red only where its night code's on-step is under it (`townWindowLight.wgsl`, and `litKept`
+  in `windowNight.ts` for the same choice on the CPU; a home's are 0 to 29): a scatter. Each town's own keep (`sceneRedFor` in
+  `coldWorld.ts`, handed to the town's part as `sceneKeep` and written by `writeSceneKeep`; the windows lit in play are the drawing's own,
+  listed by the plan of the walls it draws, `WallPlan.lit`, and read through `townLitWindows` with the face ledger set aside, so a home's, the
+  flats and hotel rooms over a home or an open shop, a downtown household's at its later hours and a flank's all count): every window lit in play within 60 m of
+  her stop (the reach of the windows her first look finds) stays red, and the never-lit ones the title lights red keep its share there
+  (`townKeepAt`: a circle of 70 m and its share); over the circle's last 10 m (`KEEP_TAPER`) the keep falls smoothly to its thinning
+  past it (`keptSteps`, the same on the CPU), so the circle has no hard edge and no ring; past it the on-steps kept are chosen so the
+  town's red windows are a third of its lit ones overall (none past it where the circle alone holds more), and the never-lit ones'
+  share is the title's times the same. Where no window lit in play is red in sight across the street from the bar, the nearest windows
+  or shops' glass across the street in her sight are lit red for the scene, up to three, each a box in its front's own frame
+  (`townForceA0` to `C3`; `windowBox`, `upperBox` and `glassBox` lay them as the drawing lays the windows, from the building's floor,
+  not the street's ground; `inForced` tells them on the CPU): a window's surfaces in its box glow red as a lit window does, and the
+  room behind a shop's glass, between the glass's ends and from its sill to its head, is lit red by its own light, as the film's
+  rooms do (`townForcedRed.wgsl`), reaching no neighbouring window, unit or storey; where nothing stands across the street (a bar facing the water) and nothing red is
+  in her sight toward home nor one a person looks at (`lookedAsAPerson`), the nearest in her sight, those toward home first. Over world seeds 1 to 24 and the game's, her first look
+  finds a red window in sight in every town; on the estuary towns no window or shop's glass stands across the street from the bar in
+  her sight in any of them (the bar faces the water or open ground), and on none of the 25 does the scene light any red: on every one
+  her look goes to a window the drawing lights red that a person looks at, 12.6 to 44.0 m off and lifted 0.01 to 0.33 rad, toward home
+  on all but the five where none such lies that way (seeds 2, 3, 10, 11 and the game's), where it is the nearest such behind her. In play and the title
+  film the keep is everything (`townKeep` 1, 50; no circle; no place lit).
+  Home is washed whole in a soft white by the town's material (`townHomeWash.wgsl`, gated on its gain in `townWashC`, 0 in play):
+  a box on the plan's own axes about the building (`homeBox`: its footprint, 0.6 m about it for the eaves, or half the gap to a
+  neighbour nearer than 1.2 m (a flat in a row: none of its neighbour is washed), 4 m out over its door, porch and
+  steps, from under its walls' base to 1.5 m over its roof), inside which every surface is lit by the wash (its own colour raised to
+  a floor of 0.35, a little less toward the top) and every window (never lit, or lit with a window's glow) glows the wash's colour
+  whole. Past the box, out to 2 m, only the ground before it catches the spill (a surface facing up, at most 3 m over the box's foot):
+  no neighbour's wall, window or roof is washed. The town's part reads it each frame at the eye (`townPartsWith`'s `wash`, handed the
+  frame's lens too), and writes it in place, telling its materials only when a gain moves. The gains follow the eye's distance
+  (`washGainsAt`): walls 5.3 and windows 3.95 from 200 m out, the house the town's one bright white thing; down to 1 and 1.45 by
+  40 m, where a middling wall stays under the halation's threshold (0.5) and the house does not swell into a ball of light at the
+  porch. While the lens is narrowed (the opening's zoom on home, which frames it as large as at the porch) the windows keep their
+  gains, so home's light never dims, and the walls are eased toward `ZOOM_WALLS` (1.75) by the share of the way the lens has gone
+  to the zoom's narrowest (`zoomWalls`): the house is not veiled in its own halation, its windows read brighter than its walls, and
+  every gain stays within the halation's bound (2.62). Through the game's own lens the lens is no part of them. Its colour, `HOME_WASH` (1, 0.395, 0.39), is a warm salmon so that the grade's teal pull leaves it white: a
+  middling wall and the windows reach the screen with red, green and blue within 0.03 of one another at the porch and within 0.055
+  on the way there, a dark roof and the palest paint within 0.06 (`coldLight.test.ts`, through the engine's own arithmetic of the
+  grade). Its glow measure is its red over the rest (0.605); the far windows reach 2.61 of it, under 2.62, past which the halation's
+  taps throw copies of a source this small.
+- **The beats heard** (`coldCues.ts`): every beat (each visit, its `voice` as the view reaches it, its leaving, the last's hold as a
+  `lull`, the catch, the catch's sting, which says whether the scare's finish plays from it, and, only where it played, the `black`
+  at the finish's end) is handed to the scene's listeners. The motif's cues are one: at the voice of visits 1 to 4 its phrase (`a0` to
+  `a3`, higher, louder and the pause shorter each time), silence in the hold (what sounds goes over `LULL_FADE`, 1.5 s), the top chord
+  struck at the catch and cut by the sting, each at the scene's mix's level for it and skipped where it is not yet rendered. The scene's
+  own sounds are the other (`coldSoundCues`): see "The cold open's sound", next.
+- **The cold open's sound** (`coldSound.ts`, `coldStride.ts`, `coldMix.ts`, `coldQueue.ts`, `coldPageAudio.ts`; the
+  instruments, pure arithmetic from parameters and a rate to stereo samples, under `sound/`). The scene's own sounds are worn
+  by the cold open's own bus (`coldBus.ts`: the game's sound with the scene's beside it, made only by `coldGame.ts`; play's
+  game loads none of it, which `test/film/streetFilm.test.ts` holds), and make nothing, not a node, until the cold open's
+  side starts them (`coldStart`). At its first frame the side starts them and unlocks the session's bus itself
+  (the Play click that took the mouse came before the bus was made, and the engine unlocks it only at a click in the
+  session; where the browser holds a context made outside a gesture suspended, every key, click and touch asks it to run
+  until it does). The
+  graph, built once:
+
+  ```
+  steps ─┬────────────────────────────────────────────────┐
+         └─ send (mono) ─ convolver (street echo) ─ echo ──┤
+  breath settled ─┐                                        │
+  breath frightened ┴─ breath ─┐                           ├─ out ─ the bus's scene
+  gutter ─ level ─ mono ─ pan ─┴─ loops (held in pause) ───┤
+  creak ─ low-pass ─ level ─ mono ─ pan ───────────────────┤
+  swell ─ level (the hold's clock; cut at the silence) ─ loops ┤
+  zip ─ level (the catch's bright swell, to the silence) ──┤
+  tear, crackle ─ level (the scare's frame's) ─────────────┘   (the bus's scene held at `silence` before the sting)
+  snaps ─ level (under the visit's voice) ─ mono ─ pan ──────────────────────────────────────────────┤
+  hit (no finish) ─ level (its own) ─ the same shaper, its level after it whole ─ the bus's master
+  hit (the finish's) ─ level (under the roar) ─┐
+  crack ─ level ───────────────────────────────┤
+  roar ─ hold (pause) ─ level ─────────────────┤
+  air ─ hold (pause) ─ level ──────────────────┤
+  shriek ─ hold (pause) ─ level ───────────────┴─ drive ─ shaper (the finish's curve) ─ level (the finish's frame's) ─ the bus's master
+  ```
+
+  - **Rendering.** Every buffer the scene plays is rendered once at its context's rate while the scene loads, from one queue
+    (`COLD_RENDERS`, `coldQueue.ts`), what is heard first first. The arithmetic runs in the scene's own render worker
+    (`coldRender.worker.ts`, `coldRenders.ts`, `coldRenderWorker.ts`), made at the bus's unlock and ended with the scene, asked for
+    the whole queue at once and handing each render back as it is done with its channels transferred; the page only makes each
+    buffer and fills it, a slice a frame (`renderSlices.ts`: no slice goes past `SLICE_MS`, 4 ms, of the page's clock, and a
+    large buffer, `LARGE` samples or more, is made or filled first in a slice of its own). The worker says it is ready and
+    that it is busy (every `BUSY_MS`, 250 ms of its own clock); a render waited on `RENDER_DEADLINE_MS` (2 s) with no word that the
+    worker is on its way to it is rendered by the page and the worker goes on with the rest, and one that never says a word
+    (`WORKER_LOAD_MS`, `WORKER_SILENT_MS`), errors or sends a reply that cannot be read is ended and the page renders the rest,
+    a slice a frame. Every instrument is a generator of grains (`Work`, `GRAIN`, `dsp.ts`) that the page's slicer or the worker's
+    whole run drives alike, so the samples are the same either way. The order: at its head the joints' snaps (ready long before the
+    first visit, at 20 s of play), then the walk's first sounds (the street's echo, the steps at the walk's and the sprint's weight,
+    the settled breath, the gutter, the frightened breath and the first creak), the motif's phrases `a0` to `a3` in visit order, then
+    the finale (the scare's tear, crackle and
+    swell, the hit, the roar, the bright swell, crack, air and shriek, the blast, the catch's chord and the title card's fall),
+    and last what the walk does not play (the omen's creak and phrase, the fifth phrase, the creaks after the first). A sound
+    whose samples are not ready when its beat comes is skipped, never rendered on the beat. Once the queue is done its frames are
+    the session's after this one (`scene.spare`: the drive in's music, a slice a frame) until the catch begins.
+  - **Steps** from the player's own movement (`coldStride.ts`): a step each time the ground covered passes the stride
+    (1.25 m at the walk's speed to 1.45 m at a sprint's, by the speed), the feet in turn, never the same variant twice
+    running, the sprint's samples at a sprint's speed; none standing, paused or in the air. Dry on the scene's bus, and
+    through the street's echo (a convolver of the instrument's response, unnormalised, fed a mono send).
+  - **Breath**: the settled loop from the start, giving way to the frightened at the first visit, equal-power over
+    `breathFade` (2 s), and never back; a little louder and quicker at a sprint; held `BREATH_HELD_DB` (-20 dB) down from a visit's
+    coming to the end of her reaction (`coldHoldBreath`).
+  - **The snaps** (`coldSnap`, on the scene's own bus; see "The visits' sounds" above): a snap each time a joint begins to snap, panned
+    like the creak, under the voice of the visit whose `voice` beat came last. One asked before its samples are whole is skipped, never
+    played late, and none plays after the catch or the end.
+  - **The creak**: the first visit's, far off at the place it stands (`creak1`, rendered at its nearness); none after it. Each frame it sounds it is summed to mono and panned equal-power by its bearing
+    from the player's facing (3 dB given back before the panner, `PAN_LAW`, so the levels hold ahead and the side carries no
+    more power), levelled by its distance through the mix's table, and darkened by a low-pass that opens as it nears, each
+    written only when it moves. Never two at once: a new creak takes the last away over 0.15 s.
+  - **The gutter** runs at the bar's downpipe (`gutterPlace`: the end of the bar's front nearer its door, 2 to 8 m from
+    it), mono and panned as the creak is, fading with distance to nothing by 40 m.
+  - **The world's beds** stand lower and duller in the scene from its first frame: half the world's bus (about -6 dB) under
+    a 5 kHz low-pass (`worldShare`, `worldLowpassHz`), through the bus's muffle of the world (the game's `SoundHost.muffle`,
+    which takes the world's every bed, the rain, the wind and the surf, and nothing on the scene's bus), so the rain's hiss
+    sits under the rain the look draws. **The scene's rain** is drawn plainer than the title film's (`COLD_RAIN` in
+    `coldGame.ts`: the title's rain with its streaks at alpha 0.7, width 0.6 and light 0.4, and everything else the title's: its fall, length,
+    clear space, lens and splashes), in the cold open's own look (`COLD_LOOK`: the title's with that rain); the title film
+    and the street film keep the title's. The engine bakes a look's rain into the renderer as it is made, so it is not turned
+    while a session runs. **The last visit's hold** (the `lull` beat) takes them 6 dB under that over 0.8 s, the muffle asked each
+    frame along the fade and at most once a frame, and closes the echo's send over the same. The muffle is opened fully as
+    the scene ends.
+  - **The catch**: its swell and its silence (`CATCH_STRIKE_MS`; below, "The cold open's scare's sound"). **The sting**: the
+    hit at once on the bus's master; the scene's own bus down and every source of it stopped within 30 ms; and the world
+    taken out with the black (`fadeWorld`, which takes the scene's gain and so the rain, the wind and the motif's chord,
+    and not the master the hit is on).
+  - **The scare's sound**: see "The cold open's scare's sound", under "The scare".
+  - **Paused** (the controls let go), and under the opening's cover, nothing is triggered and the loops are held down
+    within 100 ms; they come back with play.
+  - **The title card's music** (`sound/strings.ts`) plays on the page's own audio (`coldPageAudio.ts`, made with the page):
+    the session's bus is closed as the scene's session goes, and the detective's comes on at the card's cut with no press in it (`playSound.on`; see "The drive in"). It is a
+    loud, screeching mass of strings that comes in with the title: fourteen high bowed voices in the motif's key (B flat, B,
+    E, F and their neighbours) over three octaves, bright, with a wide uneven vibrato, the bow shivering 11 to 17 times a
+    second, grit and a quick scoop up into the note, some sliding up five semitones and some down two over four seconds;
+    five low bowed voices; low strings struck hard at 0 and 2.35 s and left to ring (stiff strings' partials, a thud, a
+    scrape); the voices leaving raggedly about five seconds in, leaving four high, airy, shivering tones over a beating low
+    ring; the strings' body (bumps near 2.9 and 4.6 kHz) and a small room of combs and all-passes. No melody, no rhythm but
+    its two strikes. One render, 6.8 s long (the card's 6.3 s and the half second after its cut), held under a soft ceiling
+    at -1.9 dBFS: measured at full volume, its first second -13.1 dBFS RMS under the rise below (-12.5 of the instrument alone)
+    and 1 to 4 s -12.5 (the measured target's -12.3 and -12.8), each band from 250 Hz to 8 kHz within 2.1 dB of the target's,
+    its peak -2.1 dBFS, its first 5 ms peaking at -28 (under the rise: the instrument's own are at -5.3, and the rise is the
+    gain's, not the render's). It is about 0.4 s of arithmetic at 48 kHz, so it is the scene's render queue's last job and
+    is rendered a slice a frame (about a millisecond or two of a frame, the first slices smaller), long before the card;
+    nothing of the scene waits on it, and where it is not ready on the card's beat the card is silent rather than late. The
+    page's context is opened at the scene's unlock and waits suspended once the music is rendered while nothing is owed; the
+    sting runs it again (`cardAhead`, with the mix's `card` level); the card's first frame starts it (`handOff.ts`), rising in from 26 dB down
+    (`CARD_IN_FROM`, 0.05 of its level) to its level over 200 ms (`CARD_IN_S`) as a straight ramp of its gain, written once on
+    the context's clock, and under the page's volume (the engine's default, which every session starts at) and mute (read where the shell keeps it, while it
+    plays); from the card's cut (6.3 s on) it is scaled to silence over half a second and stopped, all on the context's own
+    clock; every way out of the card stops it at once. A scene played again on the same page has its music too. The mix's
+    motif numbers are cuts only: the motif is the reference the rest is mixed under.
+  - **The mix** is one record of named numbers (`COLD_MIX`, `coldMix.ts`), each with its reason: tuning by ear is changing
+    numbers there, or live through `mix()` (below).
+- **The catch** (`coldCatch.ts`) begins when the last visit's hold ends (the visits' `catch` beat, 4 s after the last came). It writes the seen flag as it begins, so a player who
+  quits before it sees the scene again, holds the player, and tells the scare the sting comes in 0.77 s (`CATCH_STRIKE_MS`:
+  the catch's swell, `CATCH_SWELL_MS`, 0.32 s, then its silence, `CATCH_SILENCE_MS`, 0.45 s); on the sting, in one
+  callback, it goes black, the scare's finish draws its first frame and the scene's hit sounds. Where the finish plays it
+  waits on the finish's end (frame 57, 1.9 s after the sting, after the patterned stretch; half a second under reduced
+  motion), hears the `black` there, and ends the scene 1.6 s later (`CATCH_BLACK_MS`), counted on the scare's own clock
+  (`afterEnd`: it stands still in a pause and runs through a stall), so the scene's end, the title card's beat, comes as the
+  blast's fade over the black ends on the audio clock (within a frame), and whatever of the finish's sound is left is cut
+  there at once; with no scare (the clip does not ship, or the page cannot draw it) it ends the scene 1.6 s after the sting. From the catch on the side holds the frame, so no renderer is swapped
+  under it. **Calm:** `flashChoice.calm()` (`game/flashing.ts`), true where the browser says `(prefers-reduced-motion: reduce)`
+  (`prefersReducedMotion`) or the player ticked the title page's checkbox, is read by the catch as it begins (its
+  `reducedMotion` field) and by the scare as its first section starts (the last visit's hold, or the catch), which then plays its calm
+  variant. The scene's sound goes by the scare's one reading (`scare.calm`), so picture and sound never differ.
+- **The hand-off** (`handOff.ts`, `titleCard.ts`). The scene's end puts up a title card over black in the document's body:
+  the title in the title page's type, up at once at full on the scene's end with its music, and "Click to begin" when the
+  pointer's lock was lost. The card is a fixed length: its title is cut to black `CARD_MS` (6.3 s) after its first frame,
+  the music scaled to silence over half a second from there, and the screen held black and silent for `CARD_BLACK_MS`
+  (0.75 s) at the least. The card asks for the lock as it goes up, which moves a held lock off the old canvas, so the
+  session's going does not lose it. Once the card has been painted the page renders the game's address again (a
+  `popstate`, the router's own path): the shell lets the cold open's session go and launches the detective's (the drive in's, where the world has a run: "The drive in") on the same
+  token, asking the page for its opening, which is the card. The card covers the session until it is ready; once the
+  black's time is up and the session is ready (the black held, silent, until it is) the session's controls take the mouse
+  (or, where the lock was lost, a click on the card or the black does, "Click to begin" showing on either), and then at once
+  the cover lifts and the card leaves the page: a cut, no fade, made by one call (`cutTo`, which a scene put between them
+  would take the place of). Reduced motion has the same card, cut, black and cut to the game. The page keeps the card until
+  it ends by its own road, and ends it on every other road away, its music with it: back to the title, `coldopen`, or any
+  other session's start.
+- **`coldskip`, the switch for scripted pages** (`coldOpenCommand.ts`, `coldOpen.ts`, `page.ts`): on the **title page's** address,
+  `?cmd=debug;coldskip` (any build) or `?cmd=coldskip` (a development build only), a Play does not play the opening: it is the
+  detective's session. It is read when Play is pressed (Play drops `cmd=` from the session's address), writes no flag and changes
+  nothing in storage, so the next first Play without it plays the scene. Without the debug rule (a production build with
+  `?cmd=coldskip` and no `debug`) it is ignored. It changes nothing for a party, wins over a queued Settings replay (which stays
+  queued), and leaves the console's `coldopen` alone; typed into a session it answers that it belongs on the title page's address.
+- **The console's `coldstate` and `coldnext`** (a development build or `?cmd=debug`; answered once the session has had a
+  frame): `coldstate` shows the visits' state in a line and writes the whole of it to the browser's console as JSON;
+  `coldnext` brings the next visit at once (the one on the stage goes), in the last's hold the catch. Outside
+  the opening they say it is not playing. Under the same rule, while the scene's session runs, a measuring tool has
+  `globalThis.__portAshtonCold` (`coldDebug.ts`): `state()`, the scene's state, as a plain copy: its `phase` (`walk`
+  before the first visit, `visits`, `hold` and `caught`), the visits' own (`step`, how many have come, the one on the stage and
+  how far off it stands, its fade, how each was placed, `how` and `record`, whether the scene is calm) and the creature as it
+  stands, with the player's place and facing, the eye and where home is walked to (a flat's street door, a house's light); `next()`, what `coldnext` does, returning its line; and `route()`, the way home on foot from the scene's start as the scene plans it
+  (`homeFor`'s route), points `{x, z}` in walking order from the bar's door to home's door or porch, a copy, or none where there is no
+  home; and `light(values?)`, home's wash to tune on the screen (`homeLight` in `coldLight.ts`, a knob made once per
+  game in `coldGame.ts` as the stage is): with nothing, its values in force; with an object, any of `r`, `g`, `b` (its
+  colour before the grade), the walls' gains far and near (`gain`, `nearGain`), the windows' (`windows`, `nearWindows`),
+  all 0 or more, and `from` (metres, over 0) and `near` (metres, 0 or more and nearer than `from`) set, drawn from the next
+  frame, and the values then in force; with them `thresholdGain` (the look's halation threshold as a gain of that colour),
+  `tapStep` (the halation blur's step, drawn pixels), and `drawnGain` and `drawnWindows` (the gains on the latest frame);
+  `mix(values?)`, the scene's
+  mix (`COLD_MIX`): with nothing, its numbers in force; with an object, any of them set on the live scene and the numbers
+  then in force; and `audio()`, a `MediaStream` of everything the page's sound sends to its output, for a recording made in
+  the page: the session's bus tapped after its master (the world's beds through their limiter and the scene's bus, after
+  the volume and the mute) and carried into the page's own context, with the title card's music; made on the first call and
+  the same stream after, null before the bus is unlocked. The page's context is then kept for the page's life, so the
+  stream goes on across the hand-off with the card's music in it; the scene's bus in it ends with the scene's session, and the
+  detective's session's bus is not in it. With them, the scare's: `state().scare`, its section and frame on screen (null
+  when nothing is), whether the clip's frames are all decoded (`ready`), how many are (`decoded`) and of how many
+  (`frames`), and whether the game's picture in `picture` was lit when last read (`pictureLit`); `scare(score?)`, the
+  score in use as a copy, or a score taken (validated, and refused whole, `{ refused }` with what is wrong, where it is not
+  sound for the scene), which takes effect at a scare's first section (see "The cold open's scare"); and `picture(on?)`,
+  a `MediaStream` (30 a second) of a canvas the game's picture (through its canvas's own stream) and the scare's layers
+  are drawn on each frame as the screen blends them, made only when asked for and freed by `picture(false)`: the measuring machine records the game's canvas only, so these are
+  how the scare is checked there. And `sounds(on?)`, a log of the scare's sound, one entry a screen frame (the time
+  played and the audio clock's, the score frame, how many frames it passed, each sound played and its level, the duck,
+  the swell's and the roar's gains), the last 300, kept only between `sounds(true)` and `sounds(false)`: nothing is made
+  or kept otherwise. None of them shows anything else, and home's wash is as `HOME_WASH` has it
+  until `light` is handed values.
+- **The console's `coldopen`** plays it again, alone, whether or not it was seen, in a development build or under
+  `?cmd=debug` (`coldOpenCommand.ts`, answered by `walkSide` in every session). It is never written to the address, and
+  one written there by hand is ignored: it is answered only once the session has had a frame. It takes one optional
+  argument, a named look for looking only (`coldopen plain`, `dry` or `plaindry`: `COLD_LOOKS` in `coldGame.ts`), since
+  the engine reads a game's look once, when the game is made: `plain` is the picture without its finish's grain, edge and
+  bands, its own glow and the drops on the lens, `dry` the weather's rain at 0, `plaindry` both. The replay's game is made
+  with that look, a first Play's and the Settings replay never are, and `__portAshtonCold.state().look` says which.
+
+## The drive in
+
+The cold open's title card is followed by a second scene, in which the detective drives into town: a bright late morning on
+the coast highway, south of the town and heading north toward it, in a car that steers itself while a voice goes over the
+file of the woman the player has just been. After about 36.7 s the wheel is the player's, on the same road in the same
+car, and play goes on from there. It is the detective's own session (not a game of its own, as the cold open is) with a
+scene laid round it. The code is `client/src/game/driveIn/` (the game, the side, the cue player, the shots, the music, the
+self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/car/driveRun.ts` (the run, as simulation code),
+`client/assets/audio/` (the recorded sound files) and `tools/audio/cutLines.py`.
+
+- **When it plays.** At the one launch the cold open's title card is the opening of, and nowhere else (`coldOpen.ts`:
+  `driveIn`). So it follows every cold open that ends with its card outside a party: a device's first Play, alone, the one
+  after "Play the opening again", and the console's `coldopen`. A later Play, a party, a
+  scene ended with no card (`endBare`), the title page's `coldskip` and a reload all start at the municipal building as
+  before. The page hands the shell `driveInFor(seed, drive, EMPTY_GAME)` (`page.ts`), which gives the drive in's game where
+  the world has a run and the detective's game, whole, where it has none (below).
+- **The run** (`driveRun(seed, seconds)` in `sim/car/driveRun.ts`; a pure function of the world's seed and the scene's length,
+  made once and kept; simulation code, `+ - * /`, `min` and `sqrt` only). It is the stretch of the highway's northbound
+  lane, `RURAL_HALF / 2` east of the highway's centre line, that ends at the hand-over. The hand-over is `DRIVE_LEAD_M` (300 m)
+  south of the town's edge on the lane (`townEdge`): its southernmost block, or, where the town's railroad crosses the highway within
+  `DRIVE_LEAD_M` south of that (the estuary town's spur may), the first metre of the lane the crossing touches. The start is as far south of it along the lane as the car goes in the scene at
+  `DRIVE_SPEED` (22 m/s) for the scene's seconds, so with the scene's `HANDOVER_S` (36.73 s) the car goes about 808 m. The
+  lane has to be clear (`clearAt`: paved, and nothing within `CLEAR`, 4 m, of its centre that is solid, knockable, or a
+  railroad crossing), checked every `STEP` (1 m), from the start to `DRIVE_CLEAR_PAST_M` (270 m) past the hand-over. That is
+  more than the car goes by itself where the hand-over comes as late as it can (a sentence spoken again after a pause, up to
+  `REPLAY_BUDGET_S` = 8 s, is 176 m) plus the 4 s it keeps itself going after (88 m). Where something stands in the lane
+  south of the hand-over, the start is moved north to just past it and the speed drops to keep the scene's length (`length` /
+  `seconds`); where that speed would be under `DRIVE_LEAST_SPEED` (14 m/s), or where the stretch past the hand-over is not
+  clear, the run is `null`. The run's heading is the lane's own direction at the start, not due north.
+- **A world with no run** has no drive in. `driveRun` gives `null`; nothing throws. `driveInFor` then gives the page the
+  detective's own game, so that session is exactly play's, at the municipal building, behind the same title card with
+  no scene; `createDriveInSide`, `createDriveWorld` and `driveInStart` each answer `null`, the detective's side, or the walk's
+  world on their own too. The page asks `driveRun` once while the cold open's session is made (`started` in `page.ts`),
+  since the first ask takes a long frame; the answer is kept.
+- **The day** (`driveInGame.ts`). The game's look is play's with the hour at 11 and clear weather (`DRIVE_LOOK`), behind a
+  switch of its own, `BRIGHT_FIRST_SESSION`; its clock runs as in play, and later sessions have play's look. The start
+  (`startOf`, which the engine's first renderer, the world's worker, `worldStart.ts` and the town's drawing all read) is the
+  run's start, so what is built and drawn first is round the car; the town's cells are made nearest to a place `NEAR_M`
+  (400 m) up the run, after the highway's and the railroad's.
+- **The seated start and the rolling start** (`driveWorld.ts`, `sim/driveIn.ts`). The host's first player starts seated in
+  the car, which stands at the run's start (`createDriveWorld`, `driveRules`); a joined machine's world, and every player after
+  the first, is the walk's. The car is held at the start, where only the first throttle moves it (`atRunStart`): that
+  throttle puts it at the run's speed at once, straight, in the gear the gearbox holds there (`startRolling`, `heldGear`).
+  The host also holds the car's whole record whenever the scene's clock is paused (`holdCar`, since the engine has no
+  pause of its own and the ticks go on), brings it to rest (`restCar`) and ends the wait (`endStart`) where a second player
+  comes. What it keeps is on the host's world (`opening`) and never on the wire.
+- **The self-drive** (`selfDrive.ts`). It is written into the driver's command where the game shapes a sample before a
+  tick takes it (`SessionSide.command`, the last word on it, once for each tick of `TICK_DT`), so the simulation knows of
+  nothing but a driver, and it is predicted and corrected like a human's driving. `steerFor` is a function of the car and the
+  road alone: it steers for the lane's centre `LOOK_AHEAD` (12 m) ahead, and sets the throttle that holds the run's speed
+  (the surface's rolling resistance and the air's drag, plus `THROTTLE_GAIN` = 0.5 for each m/s under); it never brakes. Its
+  phases: `waiting` (the command is nothing, and the steering is live in the hold); `riding` (the self-drive's, with the
+  buttons cleared); `carried` (the wheel is the player's for the asking, and the car keeps its lane and speed until they
+  ask or `CARRY_S`, 4 s, is up; the horn, the lights and the door are theirs at once); `over` (the sample goes through).
+  What a player held as the wheel was handed over is not asking: a throttle or turn counts once it has been at rest
+  (within `REST_WITHIN`, 0.15) and is pressed again to `PRESS_FROM` (0.25), or `PRESS_BESIDE` (0.5) while the other axis
+  is still held from before; a stick held off its centre counts when pushed `PUSH_FURTHER` (0.4) beyond the least it has
+  been since, or to the stop (0.97) unless it was all but there already (0.9: a held key has to be let go).
+- **One timing table** (`lines.ts`), read by the captions, the cue player, the shots and the hand-over; never the audio,
+  so a missing file changes nothing else. The lines are the recorded files `drivein.01.mp3` to `drivein.09.mp3`, one for each
+  sentence of `DRIVE_IN_SENTENCES` (`words.ts`), with `drivein.lines.json` (written by `tools/audio/cutLines.py`: each file's
+  `seconds`, its quiet before the first word (`lead`) and after the last (`tail`), its `sha256`, and whether a blank line
+  follows it), all found by glob, so until they are committed the table is empty and nothing fetches or fails. A manifest
+  with the wrong count or a bad entry gives an empty table and one console warning, never a throw (`manifestProblem`).
+  `buildLines` sets the first word `LEAD_IN_S` (2 s) after the cut, and the break heard between one sentence's last word
+  and the next one's first at `SENTENCE_GAP_S` (0.5 s) after a full stop and `PARAGRAPH_GAP_S` (1.3 s) at a blank line,
+  the files' own quiet counting toward it, so no file overlaps another. `HANDOVER_S` is `HANDOVER_AFTER_S` (0.5 s) after
+  the last word ends. As the files stand it is 36.73 s, with the files starting at 2.00, 4.41, 8.84, 13.41, 17.29, 23.92,
+  27.87, 32.03 and 34.14 s. Retiming a break is changing a number and cutting the files again.
+- **The cue player and its replay rule** (`cues.ts`). One clock over the table. A line is spoken once at its `at`; its
+  caption shows from its first word (`at + lead`) until the next line's first word, the last until its last word ends. A
+  step that crosses two starts speaks both in order. A voice cannot be paused, only cut: a pause during a sentence cuts it,
+  and the resume steps the clock back to that sentence's start and speaks it again, if the seconds stepped back, added to
+  those spent already, stay within `REPLAY_BUDGET_S` (8 s). Otherwise nothing is stepped back or spoken and its caption
+  stands until its own end. A pause between sentences cuts and replays nothing. The captions and the voice do not drift:
+  if a file did not load, the clock, the captions and everything else go on unchanged and that sentence is silent.
+- **The scripted view** (`driveShots.ts`, with `game/car/viewKeys.ts`'s `ViewScript`). The cinematic view (V) gains a script
+  that cuts only at its times: `HIGH` at 0, `ROADSIDE` at the second sentence's first word, `NOSE` at the third's, `WHEEL`
+  at the fourth's, `HIGH` at the sixth's, and the ordinary view behind the car (`"chase"`) from the eighth's ("Almost at Port
+  Ashford now."), eased in over `CHASE_EASE_S` (1 s). Each is by line index, not by matching words, and a line that is not in
+  the table leaves its shot out. The cameras that trail the car start settled at the run's speed. The scene seeks the script
+  to the cue clock each frame, so the picture follows the voice through a replay. V and C do nothing from the side's making
+  until the hand-over, with reduced motion too; with reduced motion preferred the script is the ordinary view alone
+  (`ORDINARY_VIEW`), kept throughout with no cut, so that its camera starts settled too: behind the car at its resting
+  height, as far back and as wide as the run's speed has it, and standing until the tick that rolls the car is drawn.
+- **The side** (`driveInSide.ts`) wraps the detective's side (`createNeedsSide(host, createCapeSide(host, walkSide(host)))`, play's own, the needs' half with it) and is the host's own
+  session's alone. Before the cut the car waits and the session's sound is held silent beside the title card's hold
+  (`playSound.hold`, with an owner of its own), so the card going does not open it. The lines are fetched and decoded as the
+  side is made, on an offline audio context (the session's bus is locked, and a locked bus decodes nothing); a failed fetch
+  or decode is a silent line. **The cut** (`hooks.onCut`'s `begin`, called by the card's `cutTo` after the sound is on): the
+  self-drive rides, the view is scripted, the voice's clock runs, the voice plays on the engine's speech player at
+  `VOICE_LEVEL` (1, of the page's volume and mute). A cut that never comes is made by the side itself once the player has
+  had the controls for `SELF_BEGIN_S` (10 s) with no card up. The HUD's captions, gauges, hints, Drive and Sport's switch and
+  door line are kept from the player until the hand-over (`cover`), Shift changes nothing before it, and the caption line is
+  the game's own (`setHeard`).
+- **The music** (`sound/guitar.ts`, `sound/convolve.ts`, `driveMusic.ts`) is one quiet fingerpicked guitar in G at 92 beats
+  a minute, an eight-bar loop (`ROUND`, 20.87 s) at one level from the cut to after the hand-over: it does not rise between
+  the lines. It is arithmetic alone, the same samples every time (a picked string is a loop of seeded noise averaged as it
+  goes round; a box, thinned where a voice is; a small room), pinned by a fingerprint (`test/coldOpen/pins/driveMusic.json`).
+  What rings past the loop's end is at its start, the notes placed and the box and room taken round the join, so it has no
+  seam. The loop is `BED_DB` (-42.3 dBFS RMS) and is played at `MUSIC_LEVEL` (1.34) into the bus's master, beside the voice:
+  under the page's volume and mute, and not under the world's fade in.
+  - **Made ready** (`driveBed`, the page's one) in 358 slices and three for its buffer, one a frame, each about a millisecond
+    on a laptop: from the cold open's frames once its own render queue is done and until its catch begins (`coldSide.ts`'s `spare`,
+    where the session to come is the drive in, `page.ts`), and from the drive in's own frames before the cut, which go on with it, or begin it
+    where the cold open's sound never ran or it was hurried through. It is rendered at 48 kHz whatever the context's rate.
+    Some 22 MB are held while it renders; the loop is 8 MB. Not whole on the cut, it is let go and the scene has no music:
+    never late. It is also let go at the title page, as a start under the card fails, as the cold open's session
+    goes with no drive in to come, and as the drive in's scene ends or its session goes. One road keeps it: the address
+    rendered again after the cold open's session has gone and before the drive in's is made starts the detective's, and
+    what is made stays until the title page, or until the next cold open goes on with it or lets it go.
+  - **Played**: in over `MUSIC_IN_S` (1.5 s) from the cut. A pause of the scene takes it away within `MUSIC_HOLD_S` (50 ms)
+    and it goes on from the same place. After the hand-over it goes on for `MUSIC_AFTER_S` (8 s) and fades over
+    `MUSIC_OUT_S` (4 s), on the audio's own clock, through any pause of ordinary play. Every other way out, and a party in
+    those last seconds, fades it over `MUSIC_STOP_S` (0.3 s); a session that goes closes its bus, and the music with it,
+    before that fade is heard. Where the context has not run a second after the cut there is none. No timer is used, and its
+    nodes are let go as its source ends.
+- **A pause** is every way the controls are not the player's: a lost lock, a menu, the command bar, a cover over a renderer's
+  rebuild, a hidden tab, or a gap of over `GAP_S` (1 s) with no frame. The voice, the captions, the music, the view and the car stand
+  and go on together (`run`). A **stall** (a frame of `STEP_MOST`, 15 ticks or 0.25 s, to `GAP_S`) is no pause: the clock
+  and the car go on by `STEP_MOST` at most, and what follows comes later by the rest. A party, or a second player in the
+  world, ends the scene at once with the hint, and the car stays held until a player is at the controls (at rest where it
+  stands where a second player is in the world). Every way out gives the HUD, the view, the car and the sound back and
+  stops the voice and the music.
+- **The hand-over** is at `HANDOVER_S` on the cue clock: the wheel, the view and the HUD are the player's, the voice and
+  script have ended, and a hint (`DRIVE_HINT`, or `DRIVE_HINT_TOUCH` on a touch device) stands for `DRIVE_HINT_MS` (5 s) or
+  until the first driving input. The self-drive then carries on for up to `CARRY_S` as above.
+- **Waiting for the world** (`handOff.ts`, `game/town/townParts.ts`, `game/town/away.ts`). This session is not ready until the
+  town, the highway's cells, the railroad's and the car all stand, and the people's and the parked vehicles' models while
+  they load (below), and have for `STANDS_FRAMES` (3) frames. The engine's word that its session is ready is waited for
+  with it, but not once the bound below has come, nor where a renderer was made again (that word is its first renderer's
+  alone). The card's black is `CARD_BLACK_MS` (0.75 s) at the least; past it the cut comes
+  as soon as the session stands. The black is bare for `WAIT_LINE_MS` (3 s) more, then shows one quiet line,
+  "Almost there..." (`STILL_LOADING`, `TitleCard.wait`), until the cut. `READY_BOUND_S` (25 s) after the title's cut, counted
+  with the page shown, the road, the railroad and the car's meshes are enough, without the town and whatever compiles: the car is then shown as its
+  own pipelines land. Before the bound the car is waited for with its own pipelines alone (`LateJoin.own`: the passes that draw the scene list it). At 60 s of the same count the cut
+  comes whatever stands (the hand-off's own bound, its length the engine's `READY_MAX_MS`). A town whose making threw (`AWAY.failed`) starts the session again as the detective's,
+  under the same black (`townFailed`).
+- **The models** (the people's and the parked vehicles', `AWAY.models`). They are read from the session's start, under the
+  card, and are waited for alone for `MODELS_WAIT_S` (4 s) at the most, once everything else stands (the car by its meshes, not
+  its pipelines) and the card's own time is up. After that wait, or at the bound of `READY_BOUND_S`, or at the cut, whichever comes first, they are held, until
+  `MODELS_AFTER_S` (3 s) after the hand-over (or after any other end of the scene): none is begun or drawn (one half read is
+  finished first, and a file under way goes on over the network alone), so the first model frame is not in the scene; then they are free, as in play.
+  They join as play's do (`town/lateJoin.ts`), and a model counts as in only with its pipelines. One that is in the scene whole as the hold begins
+  stays, hidden, lands as its pipelines do, and is shown once the models are free with nothing read again; one not yet whole is let go of and read again then.
+  `JOIN_WAIT_MS` is counted with the page shown. The scene's passes wait for their pipelines from the town's making
+  until the last has joined after the hold, so nothing that joins in the drive makes its own at once. Neither arm is asked for before the models are
+  free (`modelsFree`, `townParts.ts`), wanted or ahead; the 20 s of `AHEAD_AFTER` are counted from there. The driven car's model is no part of the hold:
+  it is waited for with the road.
+- **Fetched ahead during the cold open** (`page.ts`'s `fetchDriveModels`, `game/town/modelsAhead.ts`). The cold open's own
+  streets have no people, so once its session has no render work waiting, no model load under way and its scare ready
+  (`filesIn`, in `coldSide.ts`), the car's model and the people's files are queued, with any parked vehicle's the cold
+  open's own town could not load. This is the network's part alone: one file at a time, at low priority, each once, the
+  body read a piece at a time and let go, nothing parsed; the engine's loader then finds the file in the service worker's or
+  the browser's cache. A file that brings nothing for `STALL_MS` (10 s) is given up and the next begins. It is not done on
+  a slow line or with Save-Data (`slowConnection`), in a party, or in a world with no run. The file under way is not thrown
+  away by the cold open's session going on to the drive in (`rest`), only where it is wanted no more (`stop`).
+
+## The scare
+
+A small system for a scene's scare (`client/src/game/scare/`): a score of timed cues, a player, and the DOM layers that
+draw it over the game's canvas. It knows nothing of any scene: a scene hands it its clip, its score, whether to play it
+calm, its tables of sounds and gains and its duck, and tells it its anchors as they come. The cold open's catch is its
+first use.
+
+    scene ── step(engaged) each frame ─┬─ clock (stands still in pause) ─ frames (one decoded a frame) ─ player ─ layers
+          ── anchor / expect ──────────┘                                     └─ sounds, gains, duck ─ whenOver (the end)
+
+- **The score** (`score.ts`) is plain records: named **sections**, each with an **anchor** (an event of the scene, by
+  name) and its **cues**; a cue is a start in frames of a thirtieth of a second from its anchor (negative where the scene
+  knows the anchor ahead) and a run of **states**, one a frame. A state is the game's picture as it is (`{}`), or any
+  of: `tint` (the picture turned to a colour, keeping its light: the hue blend); `clip` (a position in the clip, 0 to 1)
+  with `opacity`, `bright`, `scale`, `dx`, `dy` and `mirror`; `bright` with no clip, the picture's own light raised;
+  `tear` (a few bands of the picture shifted sideways: the game's, and the clip's where it shows); `black`; `solid` (the clip on black); `static` (a full-frame field of white
+  television static at a brightness, a new pattern every frame), with the clip screened over it or, with `dark`, drawn as
+  darkness on it (the static times the clip's inverse); `pattern` (a position through the patterned static, 0 to 1, with its
+  `turn`, the pattern's own frame count: `pattern.ts`, below), drawn alone over black; the picture distorted, the game still seen:
+  `split` (its red moved one way and its blue the other by a share of the width), `snow` (white static screened over it at a
+  strength) and `edge` (its edges darkened), a `tear` tearing the split picture too; `sound` (a name and a level, or a list of up to four, played in
+  order); `duck` (the scene's own sound held at a share for the frame); and `gain` (a name and a level: a gain of the
+  scene's own held at that level from the frame, and set to nothing on the next frame without one). The last cue of a section may be `held`: its state stays from its frame, which is the
+  section's end. A section may `loop` (its frames from its anchor, its first cue at 0, over and over until a later anchor; it holds
+  nothing and never ends of itself) and may have a `gate` (shown only while the scene holds that gate open: `scare.gate(name, open)`,
+  its frames counted on all the same). Every score has a `calm` variant, for reduced motion or the player's choice of it. It is validated once (`checkScore`; `makeScore`
+  refuses the whole of it) and resolved to a table: for each section a look for each frame, a run of the same state one
+  look (a torn, static or patterned frame its own).
+- **The player** (`player.ts`) starts a section when its anchor's event comes, or ahead of it where the scene expects
+  it; when a later section's event comes every earlier one is over; on a frame where two have a state the later's is
+  shown. It reads the score and the variant once, as the first section starts (and says the variant, `calm`). Each frame it
+  reads its table, tells the layers only when the look or its image changes, holds the duck and the gain at the frame the
+  clock is on (whatever the screen shows in its place, so a cut written as a level per state lands and holds at any frame
+  rate), then plays the frame's sounds from the scene's table as it comes (after the duck, so a sound on a ducked frame is
+  under it from its start), and says a section's end once: a handful of arithmetic and no allocation. A clip's frame is the state's
+  position times the clip's last frame; one not ready is left out and the rest of the state shown. A section only
+  expected shows only its frames before the expected time: its frame 0 comes with its event. **Below thirty frames a
+  second** (or with a late frame), no score frame the clock passes is lost: the clock is read twice a score frame back to
+  the last screen frame, every passed frame's sound is played in order, a name once a screen frame at the loudest of its
+  levels (copies of one sound started together would add), a passed frame's duck is carried to the screen frame that
+  passed it (its hole told for a score frame from there, its sounds under it), and a skipped frame is shown in place of the one the screen frame lands on where it matters more (black, or the game
+  not seen (the patterned static too, so a frame of it passed over is never owed), over a tint, over the clip's glimpse, over nothing), or, where what lands looks as what is shown, where it
+  looks otherwise (so red, nothing, red stays a flicker); what it puts off is owed to the next screen frame. So the
+  build's flicker and the three warnings before the hit are seen and heard at 15 and 20 frames a second. An anchor's
+  event (which may come in a timer, between screen frames) first hears the frames passed since the last screen frame
+  under the old anchors, so a stall just before the sting, or under ten frames a second, loses none of the warnings'
+  sounds; as a duck it passed over is not held there (the anchor's own frame sets it), each is heard at its duck's level,
+  so a warning passed in a stall adds nothing to the sting. A duck is told with how long its run of frames lasts, and the
+  scene gives the bus back on its own clock at that time or when the sounds started in the hole end, whichever is later, so
+  no stall holds a hole and no tear outlasts its hole.
+- **The clock** (`clock.ts`) counts only time played: Escape stands it still, and the layers keep the frame they show.
+- **The frames** (`frames.ts`) are decoded once while the scene is young: the file in a `<video>` never put on the page,
+  and one at a time, a frame a step, a seek to a frame's middle (the clip is all key frames), the frame drawn on a canvas
+  at the budget's size and kept as a bitmap. The size is the file's own or the first of three quarters, two thirds, a
+  half and so on that keeps the clip under 60 MB at four bytes a pixel (the catch clip's 52 frames of 1280x720 at
+  640x360, 48 MB). A cue never seeks.
+- **The game's picture** (`feed.ts`): a WebGPU canvas keeps its picture only until the task that drew it ends, so a
+  `drawImage` of it from the scene's frame reads black. The scare reads it instead through the canvas's own captured
+  stream (`captureStream(30)`), played in a muted `<video>` never put on the page, whose current frame is drawn, a frame
+  or so late. While it runs the browser copies each new frame of the canvas into the stream (on the GPU, 30 a second)
+  and keeps a frame or two for the element. It runs only while a torn frame lies ahead (from the first section where the
+  variant has one) or the picture is asked for, and is let go with the scare.
+- **The layers** (`layers.ts`) are seven elements. The picture's own three (the torn picture, the static over it and the edges) are put
+  right after the game's canvas, with no stacking of their own, so they lie over the game and under the HUD and its captions; the other
+  four are fixed over the page in its body, over the canvas, the HUD and the touch
+  layer and under the pause panel and the title card (z-index 17), none taking a pointer or focus (`pointer-events:
+  none`, `inert`, no `tabindex`) or read by assistive technology: the **torn picture**, 2D, the game's picture's size, laid
+  as the game's canvas is, shown on a torn frame only: a few bands of the game's picture drawn back shifted sideways over
+  a black sliver where each was, under the tint, so the bands are tinted with the rest (nothing of the game's picture is
+  read on any other frame; where it cannot be read, the tint's own edge is cut in the bands instead); the **tint**, a
+  colour with `mix-blend-mode: hue` (the compositor's own hue blend, with nothing read back from the game's canvas; an SVG
+  colour matrix would be a filter on the canvas itself, which the browser runs over the whole canvas each frame it is set
+  and which cannot keep the picture's own saturation as the hue blend does); the **light**, a grey dodged over the
+  picture (`color-dodge`: the picture times 1/(1 - grey)); the **black**; and the **clip's canvas**, 2D, the frames'
+  size, laid as `object-fit: cover` and screened over everything (`mix-blend-mode: screen`), so its black is nothing: on
+  it the clip's frame scaled, shifted, mirrored, brightened (drawn again with `lighter`) and torn, or the static (four
+  patterns of noise made once, picked and shifted by the frame's own number) with the clip screened over it or made dark
+  on it through a second canvas off the page; or **the patterned static** (`pattern.ts`): white static mirrored four ways
+  about the frame's middle (the top-left quarter's blocks turned over into the other three), its blocks coarse at first
+  and finer as its position grows (10, 8, 6, 5, 4 and 3 px of a 1280-wide frame, by sixths), shown only where the product
+  of two line gratings is positive (their angles turning with its `turn`, their pitches shrinking as it goes, both measured
+  by the distance from the middle in x and y, so they are mirrored too) and dark elsewhere; flipped (static where it was
+  dark) on every third pair of turns; and over its last seven frames' worth of position squeezed, as a picture tube
+  shuts, to a band of the middle rows' brightened average across the middle, thinner each frame, then nothing. It is
+  painted as plain arithmetic into the pixels of a canvas off the page half the frame's size (640x360: its finest grain is
+  still whole pixels), made once with the static's patterns, and drawn from there scaled up over the clip's canvas
+  without smoothing, over the black; a frame of it allocates nothing, and `composite` draws it as the screen does. On a frame that
+  **splits** the picture, the torn picture is the whole of it again: three copies of the game's picture, each cut to one colour on a
+  canvas off the page the picture's size (made the first time a frame splits), added onto it, the red moved one way by the split and
+  the blue the other, its bands (where torn) then copied over themselves shifted, each sliver left black; **the static over the
+  picture** (`snow`) is the static screened over the clip's canvas at its strength, with no black under it; and **the edges**, a sixth
+  element over everything, are a radial gradient clear to 55 % of the ellipse through the edges' middles and as dark as the look says
+  at 115 %. Hidden layers are `visibility: hidden`; every one, the black too, is
+  shown once under the scene's opening cover (`warm`), and the finish's costliest frames (the static with the clip dark
+  on it, and screened, mirrored and brightened over it, and a frame of the patterned static) are drawn once then, so no first use of a layer or a blend falls
+  on the sting. The clip's canvas is sized, and the static's patterns
+  made, on the scare's first frame (at 640x360 until the clip's own size is known), never on the beat. Nothing is
+  allocated per drawn frame.
+- **The scare** (`scare.ts`) holds them together. `endsIn(section)` says how long from now on its clock a section ends
+  (once its anchor has come), so a scene can time sound after it. `whenOver(section, done)` says a section's end once: at its last frame,
+  or, where frames stop coming, at its end and half a second more of play (`SCARE_GRACE_MS`), or as the scare is let go.
+  Every way out lets it go: the scene's session going by any road, the page left (`pagehide`), the page hidden once a
+  section that ends (not a loop) has begun; let go, its layers are off the page, its frames' bitmaps closed and its file let go, the duck given
+  back, its listeners and its timer off, the game's picture let go, and nothing it does reaches a later session. Where the
+  page has no 2D canvas nothing is made, and where its frames cannot be made its layers are taken off the page again. It
+  waits on one section at a time: a second `whenOver` while one waits throws.
+- **The picture** (`picture.ts`), for a measuring machine that records the game's canvas only: a canvas off the page, the
+  game's picture's size, and its stream, which sends nothing on its own: each frame while it is asked for, the game's
+  picture (through its stream, as above; black until it has a frame) is drawn on it and then the layers as they are
+  shown, with the same blends (`composite`), the held black after the finish too, and a frame is sent to the stream
+  (`requestFrame`) once a thirtieth of a second has passed since the last, changed or not: at most 30 a second, however
+  fast the page draws (where a track cannot be asked, the browser's own capture at 30 a second). Drawing on a canvas off
+  the page is carried out only when the canvas is read, so its context is kept in memory (`willReadFrequently`) and each
+  draw ends with a read of one pixel, unused, before the frame is sent; without it the recording's picture hangs about
+  once a second or its stream stops. Once a second it reads five pixels of the game's picture as drawn and says whether any was lit
+  (`pictureLit` in the readout), so a measurement can tell at once whether its recording holds the game. Nothing is made
+  or drawn until it is asked for.
+
+### The cold open's scare
+
+`coldScare.ts` makes the scare as each cold open's session starts (`makeColdScare`, handed uncalled by the page to the
+game and called by the side, so nothing of it is fetched before), on the catch clip (`catchClipFile.ts`, the file by an
+exact glob, imported by `coldScare.ts` alone; with no file nothing is made and the catch is the black it always was), with
+the score in use (`coldScore.ts`) and the scene's sounds, gain and duck. Play's game and the title page reach none of it
+(`client/test/film/streetFilm.test.ts`).
+
+- **The distortion** (sections `seen1` to `seen7`, each a loop of 150 frames under the gate `seen`; visits 1 to 6 on their own anchors,
+  `visit1` to `visit6`, said as each visit's figure is stood, and the last's on `lull`, listed before the build so the build's frames
+  win): while she looks at the creature (the side holds the gate open while the figure is in the frame, shuts it 0.4 s after it leaves,
+  `SEEN_LINGER`, and shuts it as the catch begins, so from the catch on the finale is as it was), the picture split red from blue, torn in the finale's bands, white static over it and its edges darkened, by the
+  visit's strength (`seenParts`, `seenStates`): at the first a split of 4.5 pixels of a 960 wide frame, static 0.07, edges 0.14, its
+  split and tear in bursts of 2 to 6 frames on about a quarter of its frames; at the seventh 12 pixels, 0.18 and 0.55, split on every
+  frame and torn on most; from the fourth to the sixth single frames of bright static (0.6), never more than two in any second. The
+  build's frames carry the last's split, static and edges, so the build lies over it with no jump. None of it under calm, and no split
+  on the low tier or on a browser that is not Chromium-based (`splitsHere`: `navigator.userAgentData`'s brands; WebKit and Firefox get
+  the tear, the static and the edges only). Calm is read once, as the scene starts, for the scare and the catch alike.
+- **The build** (section `build`, anchor `lull`: in the cold open the start of the last visit's hold, which brings the scare's `lull`
+  beat in the frame the last comes, 4 s, `DIRECTOR.catchWait`, before the catch; the anchor and beat keep their
+  name): single red frames, then glimpses of the
+  creature screened over red frames, coming faster, longer and brighter, some torn, the picture untouched between, to its
+  frame 107 (3.6 s), every red frame with a tear rising from 0.3 to 1, over the hold's 4 s. A catch before then cuts it short.
+- **The finish** (section `finish`, anchor `sting`, expected 0.77 s ahead as the catch begins): three silent black frames
+  before the sting (10, 6 and 3 frames before it: in the scene's silence); then the clip dark on bright static, a frame of it screened on dim static; the
+  patterned static on frames 5 to 10 (the pattern's frames 25 to 30 of a pattern of 60); the clip dark on
+  static, cut up and shifted, a frame of it on black; mirrored on dim static; the clip on black through the mouth's
+  opening; the patterned stretch on frames 30 to 56 (27 frames, 0.9 s: a whole pattern, its last seven frames shutting
+  like a picture tube); and black held from frame 57. The held black and the end, and the title card after it, are timed
+  from there: the end 1.6 s after it, 3.5 s after the sting, bounded where frames stop at its end and half a second of play.
+  The pattern is more rapid full-frame flicker, and is never in the calm variant.
+- **Calm** (reduced motion, or the title page's choice): no distortion, no build, no static, no pattern, no tear, no warning: one still of the clip on black for half a
+  second on the sting, then black, and the end 1.6 s after that.
+- **The game's picture** is read through its stream, made once as the scene starts (none under calm; a stream that copies a frame only
+  when asked, `FEED_FPS` 0), so nothing is made on the scare's frame. Frames are asked for the distortion from each visit's coming (the
+  side's `prime`, on the visit's beat, at its turn's start) until its gate shuts (at the catch at the latest, which shuts it though
+  it never opened), and half a second after it shuts (`GATE_GRACE`); a visit's torn or split frame draws only a picture the browser
+  delivered after the gate opened (counted by `requestVideoFrameCallback`, the feed's `delivered`), and with none yet it draws no
+  picture layer, only the static and the edges, so no picture of a past visit is ever drawn. The build, under no gate, draws the
+  picture on hand whatever the count says. Frames are asked too for the build's torn frames from the hold's start until the build's last
+  torn frame has passed (its end, 3.6 s into the hold, or the sting where that comes first; the finish has no torn frame),
+  and while the measuring hook's picture is asked for; never before the scene's scare starts and never on the detective's
+  play. Where its stream cannot be played the tracks are stopped and there is no feed (the tear falls back to the tint's
+  edge); nothing of making it throws into the scene's frame or the sting.
+- **A score handed to the hook** (`scare(score)`) takes effect when a scare's first section starts (the first visit's, the last visit's hold, or the
+  catch where a scene brings no hold): on this session's scare where that has not come yet, and otherwise on the next
+  session's. A scare that has begun plays on with the score it began with.
+
+### The cold open's scare's sound
+
+All of it synthesized and pure (`sound/swell.ts`, `sound/crackle.ts`, `sound/roar.ts`, `sound/zip.ts`, `sound/crack.ts`,
+`sound/air.ts`, `sound/shriek.ts`, beside the tear), rendered in the scene's queue (the crackle and the swell after the tear,
+the roar after the hit, then the bright swell, the crack, the air and the shriek: one frame each, each some tens of
+milliseconds), played by `coldSound.ts` and levelled by named numbers in `COLD_MIX`. Where it comes from: the score's states
+for what is a frame's (the crackle, the tear, the roar's level), the scene's beats for what is one long gesture (the swell,
+the catch's swell and silence, the finish's start). Its finish is held to a measured target: each run's RMS, its nine bands
+from 60 Hz to 16 kHz, its ears' correlation and its peak (the table below), and its ending (the blast held through the
+pattern and faded over the black, and the card's music) to the ending's own measured target.
+
+| When (frames of a thirtieth) | Picture | Sound |
+|---|---|---|
+| Build 0 to 59 (the hold's first 2 s) | red frame 0, glimpse 34 | the tear on each red frame; the hold's thinned rain; no swell |
+| Build 60 on | the third burst on | the swell from silence (over 0.25 s) at its floor, rising along u^1.5 to the catch |
+| A glimpse (a red frame with the clip) | the clip screened over red | its tear and a crackle at its level (0.3 rising to 1) |
+| The catch, its first 0.32 s | the player turned | the bright swell rising right to left over the low swell to its peak, the motif's top chord low in it: all cut off at once at its end |
+| The last 0.45 s before the sting | build or nothing; black on -10, -6, -3 | the silence: the bus's whole scene 38 dB under itself, reached within 12 ms |
+| Finish 0 (the sting) | static and the clip dark | the hit, the crack, the roar, the air and the shriek through the finish's shaper on the master; everything else of the scene cut in 30 ms |
+| 0 to 4 / 5 to 10 / 11 to 17 | static / the pattern / the cut-up clip | the finish full / full: the roar, the air and the shriek held through the patterned black / full |
+| 18 to 20 / 21 to 29 | mirrored / the mouth | a notch (0.3) / full, the shriek falling an octave |
+| 30 to 56 | the patterned stretch | the blast held: joined to the last run over 8 ms as the roar's, the air's and the shriek's samples end, at the last run's level |
+| 57 to 104 (1.6 s) | black held | the blast's fade, about 58 dB, closing from the top (12 kHz down to 200 Hz), to exact silence on the card's beat, where the finish's level is cut too |
+| The card (6.3 s) | the title, cut in at full | the card's music rising in over 200 ms from 26 dB down (page's own audio, above); from the card's cut, scaled to silence over 0.5 s; then 0.75 s of black and silence, and the cut to the game |
+
+- **The swell** (`sound/swell.ts`): a four-second loop, every frequency a whole number of its cycles, so it has no seam: B
+  flat 1, the E a tritone over it and B flat 0 under, each a pair of tones a fraction of a hertz apart that beats slowly,
+  over a low rumble; under the catch's chord (B flat 4, B 4, E 5, F 5). It is asked for at the hold's start where the scare plays
+  its full variant (`coldSwell`, read as the build starts), runs under the loops' hold, and its level is `swellLevel` of
+  its own clock, the audio clock's time while the scene is played (a stall's time counts, as the picture's build's does):
+  nothing for `swellFrom` (2 s), then from `swellFloor` (-30 dB) along u^`swellCurve` (1.5, steepest at the end) to
+  `swellPeak` (-8 dB) at the end of a full hold's catch's swell; the catch's swell takes it the rest of the way in its 0.32
+  s along u(4 + u)/5 whenever the catch comes (no millisecond's step over 1 % of its peak, even from its floor), and alone
+  where the catch comes before 2 s. At full volume its RMS is -42.8 dBFS as it comes in (2.25 s), under the hold's rain
+  (-38.4), -37.5 at 3.0 s, -26.3 at 4.0 s and -21.6 at its peak. It comes in from silence over `swellIn`, is eased a frame at
+  a time (20 ms), is cut to nothing at the silence (scheduled at the catch on the audio clock, and not written again), and
+  is taken away over 5 ms on a way out.
+- **The tear and the crackle**: the tear at `tear` (-12 dB: at level 1 it peaks at -16.8 dBFS at full volume, RMS -28.1;
+  over the hold's rain by peak at every level the build plays, by RMS from about level 0.31: the first flickers are barely
+  there, by design); the crackle (`sound/crackle.ts`: 80 ms of noise held on a 7 kHz grid and cut to seven levels, in
+  bursts, band-passed at 3.2 kHz, with four clicks in it) on each glimpse beside its tear at `crackle` (-15 dB: peak -16.5,
+  RMS -35, 7 dB under the tear). The black warnings before the sting carry neither: they fall in the silence.
+- **The burst's ceiling**: the scare's one-shots one screen frame starts together (a frame's tear and crackle, or those
+  of every frame it passed: one of each name) are levelled so their peaks' sum stays under `burst` (-16 dBFS at full
+  volume), 14 dB under the finish's peak (-1.9 at either rate): the build's ticks are never as
+  loud as the sting, and no batch of passed frames reaches over one loud frame. A glimpse's pair is levelled from about
+  level 0.55 up (by 5.4 dB at level 1); a red frame's tear alone is never levelled.
+- **The catch's swell** (`CATCH_SWELL_MS`, 0.32 s from the catch): the low swell takes its last rise, the motif's top chord
+  starts on the catch at `chord` (-14 dB) under its own level, and, where the scare plays its full variant (the side asks,
+  `coldZip`, as the catch begins), **the bright swell** (`sound/zip.ts`: noise from 4 to 11 kHz rising on a 70 ms time
+  constant, moving from the right to the left, equal-power, 0.8 to -0.8) at `zip` (-1 dB: peak -6.4 dBFS), ending exactly
+  where the silence begins (asked a little late, it starts part way into its samples so it still ends there), with no
+  tail. The bright swell is the riser now: no other riser plays (the riser's instrument stays, unrendered). The low swell is
+  cut there on the audio clock within `silenceEdge`, and the chord by its own cue (`coldCues.ts`, `cutMotif` with a time to
+  come, over the live `silenceEdge`): all of the swell is cut off at once. On every way out inside it the bright swell is
+  taken away over 5 ms and stopped. Alone it measures -29.9 dBFS RMS, its top bands -31.7 and -34.8 (the target's own bright
+  swell: -28.8, -31.2 and -32.4). Measured as the target is (the low swell along its
+  law from a full hold's catch, the bright swell, the chord and the frightened breath; the engine's rain is not in it), the
+  stage is -23.0 dBFS RMS (target -22.5) with its bands -26.0, -32.5, -37.9, -36.1, -40.4, -36.0, -34.1, -31.8, -39.4 at 48
+  kHz (target -25, -31, -37, -38, -37, -35, -33, -34, -37): each within 2.5 dB but 500 Hz to 1 kHz, 3.4 dB under (5.2 at
+  44.1 kHz), where the chord's own spectrum leaves it once its 250 to 500 Hz band is in. At -14 dB the chord is a colour
+  under the swells, some 13 dB under the stage's RMS, standing out of it only in its own octave.
+- **The silence** (`CATCH_SILENCE_MS`, the last 0.45 s before the sting): the bus's whole scene (the engine's gain beside
+  the world: the scene's own bus with every scare sound, the motif and the rain) held at `silence` (-38.4 dB, 0.012) from
+  the swell's end, reached within `silenceEdge` (12 ms), to the sting. A creak still ringing is cut there on its own, as the
+  low swell and the chord are (its tail, -17.6 dBFS RMS over 0.39 s at 32 m, would have put the silence at about -54), and
+  no creak starts after the catch. What can still sound under it, each by its loudest 0.39 s (the
+  stretch the silence is measured over) and added in power: the hold's rain, both breaths at a sprint's lift, the build's
+  tear and crackle every two frames, the gutter at its downpipe and a step begun just before: -57.9 dBFS RMS at full volume
+  at most; usually the rain and the breath, about -64. Nothing
+  raises it once it has begun: a duck's giving back or a whole frame that would come within two edges of it is not written
+  (a hole running into it holds its own depth), and the scare's own let-go leaves it; only the scene's being let go
+  (`coldEnd`, the bus going) gives the bus back whole. The tests hold it at 60, 30, 20 and 15 frames a second, a catch at
+  1.0, 2.0, 2.6, 3.3 and 4.0 s into the build at three phases, steady, paused across its start, stalled across it, with the
+  audio clock ahead of the scene's, and the scare let go inside it. The duck (a score's, through the hook: the scene's own
+  score ducks no frame) and the silence write the engine's `scene` gain, which the engine otherwise writes only in
+  `fadeWorld` (from the sting on, when neither does): a coupling its contract does not promise.
+- **The sting**: the hit and the finish's layers start at the sting, or a silence's edge before its time where the sting
+  comes very early on the audio clock, never before.
+- **The roar** (`sound/roar.ts`): a second of inharmonic low partials pulsed about 31 times a second (the floor between
+  pulses 0.4: the body moves, its peaks some 6 dB over its level, and a trough is one 10 ms dip, never a thin stretch), with
+  grit (the edge a small speaker still gives), driven into tanh (saturated), then levelled flat at 15 Hz (a sustained body,
+  no stretch thinner than a growl's beat: the hit is the strike), jumping in over 6 ms and ending in exact silence at its own
+  last sample. It carries the finish's density, into the shaper at `roarIn` (-1.75 dB: about 1.5 dB under where it stood
+  alone, out of the shaper).
+- **The crack** (`sound/crack.ts`): a 1.5 ms click and a 45 ms burst of noise from 1.5 to 16 kHz dying on a 9 ms time
+  constant, the same in both ears, with the hit at `crack` (4 dB), under calm too: the strike's top.
+- **The air** (`sound/air.ts`): a second of noise from 3 to 10 kHz, made rough by a gate 73 times a second and fluttering
+  slowly (40 levels over the second), the same in both ears, with the roar at `air` (-10.5 dB): the top the finish lacked.
+- **The shriek** (`sound/shriek.ts`): an inharmonic cluster (930, 1170, 1490, 1880 and 2370 Hz, four partials each falling
+  as 1/k), each tone wavering 3 % at 9 to 14 Hz, the whole made rough at 88 Hz, bounded to 0.7 to 6 kHz, falling an octave
+  over the last run (frames 21 to 29), the right ear 0.7 ms after the left (so it stands off the middle and the ears
+  disagree), with the roar at `shriek` (-9 dB). It is not a voice: no vowel, no word (its voicing under 0.8).
+- **The blast held** (`sound/blast.ts`): one render, 2.508 s: an 8 ms join, the patterned stretch's 0.9 s held, and the
+  black's 1.6 s of fade. A body of noise with the last run's spectrum (its nine bands, made as windowed frames of random
+  phase) and width (the right ear's phases drawn a little off the left's), rough at 73 Hz as the run is; the shriek's
+  cluster an octave down where the last run left it (465, 585, 745, 940 and 1185 Hz), each tone in three copies an octave
+  apart, each copy falling three octaves in 7.2 s and fading in and out as it goes, so it falls on and on (each tone
+  replaced from above as it leaves the bottom), wavering, rough at 88 Hz, 9 dB under the body, the right ear 0.7 ms late;
+  a comb sweeping from 0.8 to 3.4 ms of delay 0.9 times a second; the two ears beating against each other (one up as the
+  other goes down, by 0.45) at a rate rising from 4 to 11 Hz over 1.8 s; the whole driven into a soft clip at its own level,
+  through a gentle soft clip (its loudest peaks rounded, the rest left to ride the shaper's ceiling as the run's do); then
+  over the fade 58 dB down along u^0.85 in dB (times the root
+  of what is left of it), closing from the top through an eight-pole low-pass falling from 12 kHz to 200 Hz, to exact
+  silence. About 90 ms to render at 48 kHz, one job of the queue after the shriek. It goes into the finish's shaper at
+  `blast` (-3.3 dB: its peaks ride the shaper's ceiling, its crest 7.6 dB as the target's 8), under a hold of its own, and the finish's
+  course after the shaper stays whole through the pattern and the black (the score's held gain), so the shaper's ceiling
+  bounds it as it bounds the rest. **Its course** is timed from the finish's end (the sting's beat carries it, `end`, as
+  the scare's score has it): the roar, the air and the shriek sound to their own end (frame 30) or the finish's, whichever
+  is first; the blast starts a join before that, its fade beginning on the finish's end and ending 1.6 s later, on the
+  card's beat, where the finish's level is cut to nothing as well. Where the finish ends before the roar's samples do
+  (calm's half second), the roar is taken out over the join on its hold and the blast comes in over the same join on
+  its own, part way into its samples, at its fade: no held stretch. All of it is scheduled on the audio clock as the roar
+  starts, held in a pause with the roar and started again from where the course is, so the fade keeps its time from the
+  sting; every way out takes it away with the roar over 5 ms. Measured at full volume (RMS of both ears; the bands the mono
+  sum's), against the ending's target:
+
+  | Stage (s from the sting) | RMS | Peak | L/R correlation | Bands to 60, 120, 250, 500 Hz, 1, 2, 4, 8, 16 kHz |
+  |---|---|---|---|---|
+  | the patterned black (0.19 to 0.35) | -9.4 (target -9.1) | -2.0 | 0.70 | -13, -17, -22, -30, -28, -21, -25, -26, -37 |
+  | the patterned stretch (1.05 to 1.85) | -10.1 (-10.0) | -2.5 (-2.0); crest 7.6 (8.0) | 0.63 (0.59) | -13.3, -18.3, -25.5, -25.0, -26.3, -22.3, -27.2, -30.4, -41.1 (target -13.1, -19.0, -26.0, -25.9, -25.2, -21.9, -26.9, -30.3, -40.8) |
+  | the black, 0 to 0.4 s | -16.0 (-16.4) | -2.4 | | top band -59 (-54) |
+  | 0.4 to 0.8 s | -35.3 (-34.1) | | | nothing above 4 kHz |
+  | 0.8 to 1.2 s | -51.4 (-50.8) | | | nothing above 2 kHz |
+  | 1.2 to 1.6 s | -68.5 (-69.2) | | | |
+
+  (48 kHz; at 44.1 kHz the stretch -10.1, peak -2.5, crest 7.6, its bands within 1.2 dB of the target's (at 48 kHz within
+  1.1), and the quarters -17.5, -35.2, -51.5, -68.2.) Under calm its fade is the same, from the still's end, 6 dB less
+  (-22.0, -41.3, -57.4, -74.5).
+- **The finish** (the hit, the crack, the roar, the air and the shriek, and the blast held after them): where the finish plays they go
+  together into one static shaper of their own on the master, under the page's volume and mute: the hit at `hitUnderRoar`
+  (12 dB under the roar's samples), the crack at its level, the roar, the air and the shriek each under a hold of its own
+  (the pause's) then its level. The shaper is a `WaveShaperNode` whose curve (`finishCurve`) is made once with the graph,
+  driven by `finishDrive` (6.25 dB, the one number for the ear) over the curve's span (`FINISH_SPAN`, 8). The curve is a
+  soft clip, y = x / (1 + |x / c|^8)^(1/8): straight up to about 0.6 of its ceiling c, bent over the top toward it and
+  never past it (`FINISH_CEILING_DB`, -1.9 dBFS), odd, so silence stays silence. It has no oversampling: the ceiling is then
+  a bound sample by sample (an oversampler's filters ring over a clipped peak, measured up to 0.6 dB over it driven hard).
+  After the shaper only the finish's level: the finish's course times `roar` (0 dB, a cut only), less `calmDrop` under calm,
+  at most whole, each change eased over `roarEdge` (5 ms); so the notch is the scored cut of the whole finish (the air and
+  the shriek with it), and calm is the same sound 6 dB less. The course
+  is the scare's held gain through the finish's states, told by the player as the sting's anchor comes (`gainPlans`: each
+  step's time from the sting and its level, from the score in use), and scheduled whole on the audio clock as the roar
+  starts, so no missing screen frame (a stall, a hidden page) holds or delays any of it. A pause cancels what is scheduled
+  and holds the level where the plan has it; play schedules the rest again from the roar's place in its samples, which is
+  where the picture's clock stands. Once scheduled, a screen frame's word for the roar is not taken, but for the scare's
+  let-go, which cuts it at once. At full volume, measured as the target is (the mono sum's RMS, one Hann window a stage),
+  against it:
+
+  | Stage (s from the sting) | RMS | Peak | L/R correlation | Bands to 60, 120, 250, 500 Hz, 1, 2, 4, 8, 16 kHz |
+  |---|---|---|---|---|
+  | run 1 (0 to 0.16) | -9.2 (target -9.9) | -1.9 | 0.73 | -12, -18, -21, -25, -24, -19, -25, -27, -38 |
+  | run 2 (0.38 to 0.59) | -9.9 (-10.2) | -2.1 | 0.70 | -13, -17, -21, -27, -25, -20, -25, -26, -36 |
+  | run 3 (0.72 to 0.99) | -9.8 (-10.3) | -2.1 | 0.75 | -12, -18, -21, -31, -27, -20, -27, -27, -38 |
+  | the notch (0.61 to 0.69) | -20.4 (-20.0) | -12.4 | 0.65 | |
+
+  (48 kHz; at 44.1 kHz each run's RMS within 0.1 dB of these, and every band within 3 dB of the target's there too.) Every
+  band from 60 Hz to 16 kHz is within 3 dB of the target's, where before the top two were 23 and 43 dB under it (-50 and
+  -80). **The strike**: the finish's level is set whole at the sting (not eased up from nothing: nothing reaches the shaper
+  before the hit and the curve maps nothing to nothing), so the crack's click is whole from the hit's first sample: its
+  first 1 ms -1.95 dBFS peak, -6.3 RMS, -12.6 over 4 kHz, and its first 3 ms -1.95, -8.1, -12.5 (target -1.0, -4.75,
+  -14.1 and -1.0, -6.6, -15.1; 44.1 kHz within 0.4 dB of these), the peak as near the target's as the shaper's ceiling
+  lets it. Over 150 Hz alone, as a small speaker plays it, -13.5. Under calm its still is -16.0.
+- **The card's beat**, at full volume: the card's music's peak (-2.1 dBFS at 48 kHz) and all the blast can still hold over its
+  last 0.4 s (-55 dBFS peak), added sample by sample, under -1 dBFS at both rates: the card's music is on the page's own context,
+  the blast on the scene's master, and they meet only there. The held blast adds nothing to the sting's sum: it starts 0.99 s
+  after it.
+- **The loudest moment**, the sting, at full volume, as the test sums it from the real instruments and mix: the finish,
+  which nothing can raise over the shaper's ceiling (0.804 of full scale), plus everything of the bus's scene that can
+  still sound under the silence, at its peak in its worst phase, all at once (the beds outside the hold with the world's
+  bus at full scale, the one-shots at the burst's ceiling, the breaths at a sprint, the loudest step and its echo, the
+  gutter at the pan law's lift, an earlier phrase of the motif at its loudest, and three more steps and echoes: 5.24 of
+  full scale in all at 48 kHz, 4.65 at 44.1 kHz; the low swell, the chord and any creak still ringing are cut to nothing
+  at the silence's start, none starts after the catch, and the bright swell's samples end there) under the silence
+  (0.012): **0.866, -1.24 dBFS** at 48 kHz and **0.859, -1.32 dBFS** at 44.1 kHz by construction; sample by sample over the
+  first 50 ms, -1.26 and -1.33. Through the hook every level into the shaper is held by its ceiling, and the silence can be
+  set no shallower than -38.2 dB (0.868 at 48 kHz). **With no finish** (no clip, or the scare not ready) the hit alone goes
+  through the same shaper at its own level, whole after it: -2.39 dBFS peak, -1.70 with the silenced scene (-1.81 at 44.1
+  kHz; straight to the master it was over -1). The master has no limiter (the engine's limiter, -3 dBFS at 20 to 1, is on
+  the world's bus alone), so this is held by the silence and the shaper.
+- **Calm** (reduced motion, or the title page's choice): no swell, crackle or bright swell; the silence, then on the sting (whose beat says `calm`) the
+  hit, the crack and the roar through the shaper and `calmDrop` (6 dB) less after it, held for the still's half second,
+  the roar then taken out over the join and the blast's fade in over it for the 1.6 s of black, 6 dB less; no air, no shriek
+  and no held stretch.
+- **Pause**: the swell's clock stands still and the loops' hold takes it down within 100 ms; the roar, the air, the
+  shriek and the blast are held within 100 ms and started again with play from where the finish's course had reached
+  (never a negative place), as the picture's clock is (the held sources stopped then, so two never sound), and let go once
+  the last of them ends. **Every way out** (`coldEnd`, the bus going) takes the swell, the roar, the air, the shriek and the blast away over 5 ms
+  and gives the bus's scene back whole (no hole and no silence); the scare's own way out gives a duck back at once (but
+  never raises the silence) and sets the roar's level to nothing.
 
 ## Hosting
 

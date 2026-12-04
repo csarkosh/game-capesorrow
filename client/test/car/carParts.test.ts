@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { CAPACITY, CAR_MODEL, PATCH_AHEAD_UNITS, PATCH_ALPHA, PATCH_LIFT, createCarParts, drawnOf, patchGeometry } from "../../src/game/car/carParts.js";
+import { CAR_HELD } from "../../src/game/car/carHeld.js";
 import { SHADE_AHEAD_UNITS } from "../../src/game/town/townParts.js";
 import { manifestOf } from "../../src/game/town/props/vehicleManifest.js";
 import type { Car } from "../../src/sim/car/types.js";
@@ -31,6 +32,31 @@ describe("the car's frames", () => {
     // Two ticks at once: the car moved from 1 m to 3 m, and the blend starts a tick back, at 2 m: halfway on is 2.5 m.
     p.frame([car(3)], 13, 0.5, 0.016, 1);
     expect(p.pose(1)?.x).toBeCloseTo(2.5, 6);
+  });
+
+  it("turns the wheels and rides the springs of a held car no further once it stands, and takes them up again without a jerk", () => {
+    const p = parts();
+    const drawn = (): string => JSON.stringify(p.motion(1));
+    const z = (tick: number, alpha: number): void => p.frame([car(Math.min(tick, 12) * (10 / 60))], tick, alpha, 0.016, 1);
+    for (let t = 1; t <= 12; t++) z(t, 0.5);
+    CAR_HELD.on = true;
+    try {
+      // The last of the tick already drawn half way, and then nothing.
+      z(13, 0.5);
+      const held = drawn();
+      for (let t = 14; t < 40; t++) z(t, (t % 5) / 5);
+      expect(drawn()).toBe(held);
+      // Brought to rest while it is held: the springs are told of no stop.
+      for (let t = 40; t < 44; t++) p.frame([{ ...car(2), speed: 0 }], t, 0.5, 0.016, 1);
+      expect(drawn()).toBe(held);
+    } finally {
+      CAR_HELD.on = false;
+    }
+    const before = p.motion(1)!;
+    p.frame([{ ...car(2), speed: 0 }], 44, 0.5, 0.016, 1);
+    const after = p.motion(1)!;
+    expect(Math.abs(after.pitch - before.pitch)).toBeLessThan(1e-3);
+    expect(after.roll).toBe(before.roll);
   });
 
   it("draws every other car as it is: already blended for the frame, so alpha does not lag it", () => {

@@ -42,7 +42,7 @@ const STYLE = `
 @media (max-width: 519px) { .walk-hud .flash { bottom: 176px; } }
 /* While the local player drives, the gauges stand at the foot of the view (their top is --gauge-top from it): this line and the heard caption go over them. */
 .walk-hud.driving .flash { bottom: max(12%, var(--gauge-top, 0px)); }
-.walk-hud.driving .heard { bottom: max(13%, var(--gauge-top, 0px)); }
+.walk-hud.driving .heards { bottom: max(13%, var(--gauge-top, 0px)); }
 @media (max-width: 519px) { .walk-hud.driving .flash { bottom: max(176px, var(--gauge-top, 0px)); } }
 .walk-hud .prompt { top: 56%; }
 /* A touch driver's line at the door stays clear of the gauges (dockLayout in gauges.ts). */
@@ -53,7 +53,7 @@ html.cape-driving .walk-hud.driving .prompt { top: auto; bottom: max(40%, calc(v
    taproom card, the cafe's kraft paper, the restaurant's cream card). A row is marked by the arrow keys (or the pointer), and the keys are printed at its foot. The line at the
    seat and the captions go below it while it stands. On a narrow screen it is one page. */
 .walk-hud.carding .prompt { top: auto; bottom: calc(4% + env(safe-area-inset-bottom, 0px)); }
-.walk-hud.carding .heard { top: auto; bottom: calc(11% + env(safe-area-inset-bottom, 0px)); }
+.walk-hud.carding .heards { top: auto; bottom: calc(11% + env(safe-area-inset-bottom, 0px)); }
 .walk-hud.carding .flash { top: auto; bottom: calc(17% + env(safe-area-inset-bottom, 0px)); }
 .walk-hud .menu { position: absolute; left: 50%; top: calc(5vh + env(safe-area-inset-top, 0px)); width: min(calc(100vw - 24px), 860px); perspective: 1500px; perspective-origin: 50% 120%;
   transform: translate(-50%, 45vh); opacity: 0; visibility: hidden; pointer-events: none; transition: transform 420ms cubic-bezier(0.2, 0.8, 0.25, 1), opacity 260ms ease-out, visibility 0s linear 420ms; --mark: rgba(255, 210, 77, 0.2); --ink-soft: 0.72; }
@@ -112,7 +112,10 @@ html.cape-driving .walk-hud.driving .prompt { top: auto; bottom: max(40%, calc(v
 .walk-hud .menubtn .key { opacity: 0.6; }
 .walk-hud .say { position: absolute; transform: translate(-50%, -100%); max-width: 22em; padding: 3px 8px; border-radius: 6px; background: #0b0d10b8; color: #f0efe9; font: 13px/1.3 ui-sans-serif, system-ui, sans-serif; text-align: center; white-space: normal; text-shadow: 0 1px 1px #000; will-change: transform, opacity; }
 .walk-hud .say.mean { color: #ffd9c2; }
-.walk-hud .heard { position: absolute; left: 50%; bottom: 13%; transform: translateX(-50%); max-width: 28em; padding: 3px 10px; border-radius: 6px; background: #0b0d10b8; color: #e4e3dc; font: italic 13px/1.3 ui-sans-serif, system-ui, sans-serif; text-align: center; text-shadow: 0 1px 1px #000; transition: opacity 400ms ease; opacity: 0; }
+/* The captions of what is heard: one column at the foot of the view, a second voice's line over the first's, each as long as its words. */
+.walk-hud .heards { position: absolute; left: 50%; bottom: 13%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 28em; }
+.walk-hud .heard { max-width: 28em; padding: 3px 10px; border-radius: 6px; background: #0b0d10b8; color: #e4e3dc; font: italic 13px/1.3 ui-sans-serif, system-ui, sans-serif; text-align: center; text-shadow: 0 1px 1px #000; transition: opacity 400ms ease; opacity: 0; }
+.walk-hud .heard.they { color: #f0b6aa; font-style: normal; letter-spacing: 0.03em; background: #120808c4; }
 /* In a language other than English (see i18n/), a caption's lines are balanced, so a wrapped line leaves no word or letter alone on the next; Chinese, Japanese and Korean are not slanted, which their letters do not take. English is set as it always was. */
 html:not([lang="en"]) .walk-hud .say, html:not([lang="en"]) .walk-hud .heard { text-wrap: balance; }
 html:lang(zh) .walk-hud .heard, html:lang(ja) .walk-hud .heard, html:lang(ko) .walk-hud .heard { font-style: normal; }
@@ -276,6 +279,8 @@ export type WalkHud = PageHud & {
   /** The closed caption of a sound with no speaker to hang it on (a room's murmur through its wall), at the foot of the view; null for none. */
   /** The caption heard; `drunk` slurs it after it is translated. */
   setHeard(line: string | null, drunk?: boolean): void;
+  /** A second voice's caption, over the first's (the cold open's creature, over her), with a look of its own; null for none. */
+  setHeardThey(line: string | null): void;
   /**
    * The driver's gauges (`game/car/gauges.ts`): the driven car's revs, gear and speed each frame, or null while the local player is not
    * driving. `away` puts them away while driving (the cinematic view), and `touch` lays them out with the touch layer's stick and the map (`dockLayout`).
@@ -475,11 +480,18 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   let heardLine: string | null = null;
   let heardDrunk = false;
   heard.className = "heard";
+  // A second voice's, over it, in one column with it.
+  const they = document.createElement("div");
+  they.className = "heard they";
+  they.style.display = "none";
+  const heards = document.createElement("div");
+  heards.className = "heards";
+  heards.append(they, heard);
   // The lamp's hint and the Pause button: the game's own HUD has them (a status line alone has none).
   const controls = hooks === null ? null : makeControls(hooks);
   const horn = controls === null ? null : makeHorn();
   const sportSwitch = controls === null ? null : makeSport();
-  root.append(cover, blur, speech, heard, status, flash, prompt, menu, menuBtn, ...(controls === null || horn === null || sportSwitch === null ? [] : [controls.lamp, horn, sportSwitch.el, controls.mapBtn, controls.pause]));
+  root.append(cover, blur, speech, heards, status, flash, prompt, menu, menuBtn, ...(controls === null || horn === null || sportSwitch === null ? [] : [controls.lamp, horn, sportSwitch.el, controls.mapBtn, controls.pause]));
   container.append(style, root);
   // The map in the corner: only the game's own HUD has one (a status line alone has none), and only where there is a page to put it on.
   const map = hooks === null || typeof window === "undefined" ? null : createMinimap(container, hooks);
@@ -686,6 +698,18 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
         heard.textContent = drunk ? slur(text, displayLanguage()) : text;
       }
       heard.style.opacity = line === null ? "0" : "1";
+    },
+    setHeardThey(line) {
+      // Empty, it takes no room in the column and keeps no old words (hers stands where it always does).
+      if (line === null) {
+        they.textContent = "";
+        they.style.display = "none";
+        they.style.opacity = "0";
+        return;
+      }
+      if (they.textContent !== line) they.textContent = line;
+      they.style.display = "";
+      they.style.opacity = "1";
     },
     setDrive(feed, away, touch) {
       if (drive === null) return;

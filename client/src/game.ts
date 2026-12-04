@@ -32,6 +32,9 @@ import { createWalkHud, type WalkHud } from "./hud.js";
 import { HAND_COMMANDS } from "./game/hand/handSwitch.js";
 import { WATCH_COMMANDS } from "./game/hand/watchCommand.js";
 import { MAP_COMMANDS } from "./game/map/mapCommand.js";
+import { COLD_NEXT_COMMAND, COLD_OPEN_COMMAND, COLD_OPEN_COMMANDS, COLD_SKIP_COMMAND, COLD_STATE_COMMAND, sayColdOpen } from "./game/coldOpen/coldOpenCommand.js";
+import { COLD_DEBUG_DEV_ONLY, COLD_OPEN_NOT_PLAYING, COLD_SKIP_ON_ADDRESS } from "./game/words.js";
+import { tr } from "./i18n/tr.js";
 import { PORTASHTON_LOOK } from "./look.js";
 import { WALK, type WalkSnapshot } from "./net.js";
 import { INTERACT_BIT, LAMP_BIT } from "./sim/car/tuning.js";
@@ -39,8 +42,8 @@ import { FOOT } from "./sim/car/types.js";
 import { townStart } from "./sim/town/start.js";
 import { createWalkWorld, WALK_RULES, type WalkState, type WalkWorld, type Walker } from "./sim.js";
 
-// The console's own commands, `carhome`, `goin` and `hand`, are the game's: known to the bar and to an address before any world stands.
-registerCommands([...CAR_COMMANDS, ...CARAT_COMMANDS, ...INSIDE_COMMANDS, ...HAND_COMMANDS, ...WATCH_COMMANDS, ...MAP_COMMANDS]);
+// The console's own commands, `carhome`, `carat`, `goin`, `hand` and `coldopen`, are the game's: known to the bar and to an address before any world stands.
+registerCommands([...CAR_COMMANDS, ...CARAT_COMMANDS, ...INSIDE_COMMANDS, ...HAND_COMMANDS, ...WATCH_COMMANDS, ...MAP_COMMANDS, ...COLD_OPEN_COMMANDS]);
 
 export type WalkRenderer = WorldRenderer<WalkState> & NoPartsApi;
 export type WalkHost = HostSession<WalkWorld, never>;
@@ -84,14 +87,22 @@ export const WALK_SIDE: SessionSide<WalkWorld, WalkState, Walker, WalkRenderer, 
   extrasStand: () => false,
 };
 
+/** How long the console's `coldopen` line stands when it does nothing (ms). */
+export const COLD_OPEN_FLASH_MS = 2500;
+
 /**
- * The game's half of a session: `WALK_SIDE`'s nothing at every point but one. Before each frame's sync it works out the hour of
+ * The game's half of a session: `WALK_SIDE`'s nothing at every point but two. Before each frame's sync it works out the hour of
  * day (`dayClock.ts`: the console's hour plus the world's ticks since it was set) and, when it has moved past the gate from the hour
  * last pushed, pushes it to the renderer (which recomputes the sky). A new world starts the clock again from the console's hour.
  * With `held` the clock does not run: the hour stays what the renderer was last given (the title film's, a take drawn at one hour).
+ * The console's `coldopen` is answered here, in every session (`game/coldOpen/coldOpenCommand.ts`): in a development build or under
+ * `?cmd=debug` the page plays the cold open again, and otherwise the line says why not; read from the address as the session starts,
+ * before its first frame, it is ignored.
  */
 export function walkSide(host: WalkSessionHost, held = false): SessionSide<WalkWorld, WalkState, Walker, WalkRenderer, WalkHost, WalkClient> {
   let clock = startClock(host.base.hour);
+  // Whether the session has had a frame: `coldopen` is answered only then, so an address that carries it (applied as a session starts) does not play it again at every start.
+  let framed = false;
   // The local player in a room has the weather with no rain (`insideWeather.ts`).
   const rain = createIndoorWeather(host);
   const restart = (): void => {
@@ -104,6 +115,9 @@ export function walkSide(host: WalkSessionHost, held = false): SessionSide<WalkW
     /** A player on foot is held out of the town's people and thrown back by them (`game/town/playerPush.ts`); one in the car is not. */
     command: (sample, me) => (me === undefined || me.ride.phase !== FOOT ? sample : shapeCommand(sample, playerPush())),
     beforeSync: (world, state, localId) => {
+      // After a cold open that ended with no card, the session's sound comes on here (`game/playSound.ts`).
+      if (!framed) playSound.framed();
+      framed = true;
       rain.step(state.players.get(localId)?.inside);
       if (held) return;
       const step = stepClock(clock, host.base.hour, state.tick, host.appliedHour, state.clockShift);
@@ -113,6 +127,23 @@ export function walkSide(host: WalkSessionHost, held = false): SessionSide<WalkW
       if (step.push === null) return;
       host.appliedHour = step.push;
       host.renderer.setView(step.push, rain.weather());
+    },
+    applyOwnView: (name, args) => {
+      // The cold open's own console words, outside it: they say so (the cold open's side answers them itself).
+      if (name === COLD_STATE_COMMAND || name === COLD_NEXT_COMMAND) {
+        if (framed) host.hud.flash(tr(import.meta.env.DEV || host.debugOn ? COLD_OPEN_NOT_PLAYING : COLD_DEBUG_DEV_ONLY), COLD_OPEN_FLASH_MS);
+        return true;
+      }
+      // `coldskip` is read from the title page's address at Play (`coldOpen.ts`); typed here the session is already running.
+      if (name === COLD_SKIP_COMMAND) {
+        if (framed) host.hud.flash(tr(COLD_SKIP_ON_ADDRESS), COLD_OPEN_FLASH_MS);
+        return true;
+      }
+      if (name !== COLD_OPEN_COMMAND) return false;
+      if (!framed) return true;
+      const line = sayColdOpen(import.meta.env.DEV || host.debugOn, args);
+      if (line !== null) host.hud.flash(tr(line), COLD_OPEN_FLASH_MS);
+      return true;
     },
   };
 }

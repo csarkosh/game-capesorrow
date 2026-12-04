@@ -23,7 +23,7 @@ import { ENGINE_VERSION, hashOf, merged, TITLE_WIND } from "./titleFilm.js";
 import { TITLE_LOOK, TITLE_WINDOWS } from "./titleLook.js";
 import { TITLE_SEED, TITLE_TOKEN } from "./titlePath.js";
 import { DEFAULT_SHOT, atOf, shotOf, streetPath } from "./streetPath.js";
-import { creatureDigest } from "./creature.js";
+import { creatureDigest } from "../game/coldOpen/creature.js";
 import { CARD, DEFAULT_LIGHT, POOL, lightOf, stagingOf, type StreetLight } from "./streetStage.js";
 import { streetPartsWith } from "./streetParts.js";
 
