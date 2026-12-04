@@ -183,6 +183,40 @@ describe("what is drawn is what the car meets", () => {
   });
 });
 
+describe("a post and a beam can be seen", () => {
+  it("draws a delineator 14 cm wide to the traffic and 1.2 m tall, light (0.86, where it was 0.62), and the guardrail's beam light: a post 6 by 10 cm and dark was in the scene and unseen from 20 m", () => {
+    const a = furnitureArrays(PLAYED, straight, 0, true).solid as MeshArrays;
+    const z = straight * SLOT_LENGTH;
+    const t = slotTable(PLAYED, straight);
+    const px = (t.cx[16] as number) + 6;
+    let lo = Infinity;
+    let hi = -Infinity;
+    let wide = [Infinity, -Infinity];
+    let dark = 0;
+    for (let v = 0; v < a.positions.length / 3; v++) {
+      const x = a.positions[v * 3] as number;
+      const y = a.positions[v * 3 + 1] as number;
+      const zz = a.positions[v * 3 + 2] as number;
+      const reflector = (a.colors[v * 4] as number) > 1.5;
+      if (!reflector) {
+        if ((a.colors[v * 4] as number) < 0.8) dark++;
+      }
+      if (Math.abs(x - px) < 0.5 && Math.abs(zz - z) < 0.3 && !reflector) {
+        lo = Math.min(lo, y);
+        hi = Math.max(hi, y);
+        wide = [Math.min(wide[0]!, x), Math.max(wide[1]!, x)];
+      }
+    }
+    expect(dark, "vertices of a post darker than 0.8").toBe(0);
+    expect(hi - lo).toBeGreaterThanOrEqual(1.2);
+    expect(wide[1]! - wide[0]!).toBeGreaterThanOrEqual(0.08);
+    const rail = furnitureArrays(PLAYED, -12, 0, true).solid as MeshArrays;
+    let beam = 0;
+    for (let v = 0; v < rail.positions.length / 3; v++) if (Math.abs((rail.colors[v * 4 + 3] as number) - KNOCK_ALPHA) > 1e-3 && (rail.colors[v * 4] as number) > 0.7 && (rail.colors[v * 4] as number) < 1.5) beam++;
+    expect(beam, "light beam vertices").toBe(12 * 20);
+  });
+});
+
 describe("no two faces within 2 cm", () => {
   /** The patches of faces that look the same way, overlap by `RULE.area` and lie within `gap` of one plane. */
   function clashes(tris: FaceTri[], gap: number): number {

@@ -30,15 +30,15 @@ export type FurnitureLod = 0 | 1;
 export type { MeshArrays };
 
 /** The posts' size and the plate's heights, metres. */
-const POST_HALF_ALONG = 0.03;
-const POST_HALF_ACROSS = 0.05;
-const POST_HEIGHT = 1.1;
+const POST_HALF_ALONG = 0.04;
+const POST_HALF_ACROSS = 0.07;
+const POST_HEIGHT = 1.2;
 const SIGN_POST_HALF = 0.04;
 const CHEVRON_PLATE = { w: 0.6, h: 0.76, centre: 1.55, top: 2.0 } as const;
 const DIAMOND = { half: 0.45, centre: 1.95, top: 2.4 } as const;
 const MARKER_PLATE = { w: 0.44, h: 0.36, centre: 1.35, top: 1.6 } as const;
 /** The guardrail's beam: its thickness along the wall's depth, its low and high edges over the ground, and a post's spacing, metres. */
-const BEAM = { thick: 0.09, lo: 0.55, hi: 0.86 } as const;
+const BEAM = { thick: 0.09, lo: 0.5, hi: 0.86 } as const;
 const RAIL_POST = { along: 0.1, spacing: 3.125, top: 0.9, below: 0.25 } as const;
 /** A face's lettering and symbols stand this far over the plate's face, and the plate's face this far from its middle: 2 cm and more apart. */
 const SYMBOL_OFF = 0.035;
@@ -47,9 +47,9 @@ const PLATE_OFF = 0.012;
 /** The reflectors: brighter than 1, so that the lamp's light reads on them; white and amber. */
 const REFLECT_WHITE: Rgb = [1.9, 1.9, 1.8];
 const REFLECT_AMBER: Rgb = [2.1, 1.25, 0.08];
-const POST_WHITE: Rgb = [0.62, 0.62, 0.6];
+const POST_WHITE: Rgb = [0.86, 0.86, 0.82];
 const STEEL_POST: Rgb = [0.34, 0.36, 0.38];
-const GALVANISED: Rgb = [0.5, 0.52, 0.52];
+const GALVANISED: Rgb = [0.74, 0.76, 0.76];
 const SIGN_POST: Rgb = [0.5, 0.5, 0.5];
 
 /** A sign's plane: where its middle is, and the unit vector it faces (toward the traffic that reads it). Its reader's right is (-nz, nx). */
@@ -94,13 +94,13 @@ function reflectors(m: MeshBuilder, x: number, z: number, tx: number, tz: number
   const nx = tz;
   const nz = -tx;
   const off = POST_HALF_ALONG + 0.025;
-  const w = 0.04;
+  const w = 0.055;
   const pair = (s: number, colour: Rgb): void => {
     // The face looking along s * T.
     const cx = x + s * tx * off;
     const cz = z + s * tz * off;
-    const lo = y0 + 0.93;
-    const hi = y0 + 1.07;
+    const lo = y0 + 0.95;
+    const hi = y0 + 1.15;
     m.poly([[cx - nx * w, lo, cz - nz * w], [cx + nx * w, lo, cz + nz * w], [cx + nx * w, hi, cz + nz * w], [cx - nx * w, hi, cz - nz * w]], [s * tx, 0, s * tz], colour);
   };
   pair(-1, whiteToSouth ? REFLECT_WHITE : REFLECT_AMBER);
@@ -111,13 +111,13 @@ function reflectors(m: MeshBuilder, x: number, z: number, tx: number, tz: number
 function delineator(m: MeshBuilder, x: number, z: number, y0: number, tx: number, tz: number, whiteToSouth: boolean, lod: FurnitureLod): void {
   if (lod === 1) {
     // Far: one strip, both faces looking along the road.
-    const nx = tz * 0.06;
-    const nz = -tx * 0.06;
+    const nx = tz * POST_HALF_ACROSS;
+    const nz = -tx * POST_HALF_ACROSS;
     m.poly([[x - nx, y0, z - nz], [x + nx, y0, z + nz], [x + nx, y0 + POST_HEIGHT, z + nz], [x - nx, y0 + POST_HEIGHT, z - nz]], [-tx, 0, -tz], whiteToSouth ? REFLECT_WHITE : REFLECT_AMBER);
     m.poly([[x + nx, y0, z + nz], [x - nx, y0, z - nz], [x - nx, y0 + POST_HEIGHT, z - nz], [x + nx, y0 + POST_HEIGHT, z + nz]], [tx, 0, tz], whiteToSouth ? REFLECT_AMBER : REFLECT_WHITE);
     return;
   }
-  withMat("painted", () => m.box(x, z, y0 - 0.05, tx, tz, POST_HALF_ALONG, POST_HALF_ACROSS, POST_HEIGHT + 0.05, POST_WHITE, POST_WHITE, true, null));
+  m.box(x, z, y0 - 0.05, tx, tz, POST_HALF_ALONG, POST_HALF_ACROSS, POST_HEIGHT + 0.05, POST_WHITE, POST_WHITE, true, null);
   reflectors(m, x, z, tx, tz, y0, whiteToSouth);
 }
 
@@ -255,11 +255,9 @@ function railPanel(m: MeshBuilder, t: SlotTable, side: number, i: number, ground
   // The beam: its front on the wall's road-facing face (v = +half, the normal `n` points toward the road), its back `thick` behind.
   const vf = half;
   const vb = half - BEAM.thick;
-  withMat("steel", () => {
-    m.poly([col(0, vf, ya + BEAM.lo), col(len, vf, yb + BEAM.lo), col(len, vf, yb + BEAM.hi), col(0, vf, ya + BEAM.hi)], [nx, 0, nz], GALVANISED);
-    m.poly([col(0, vf, ya + BEAM.hi), col(len, vf, yb + BEAM.hi), col(len, vb, yb + BEAM.hi), col(0, vb, ya + BEAM.hi)], [0, 1, 0], GALVANISED);
-    m.poly([col(0, vb, ya + BEAM.hi), col(len, vb, yb + BEAM.hi), col(len, vb, yb + BEAM.lo), col(0, vb, ya + BEAM.lo)], [-nx, 0, -nz], GALVANISED);
-  });
+  m.poly([col(0, vf, ya + BEAM.lo), col(len, vf, yb + BEAM.lo), col(len, vf, yb + BEAM.hi), col(0, vf, ya + BEAM.hi)], [nx, 0, nz], GALVANISED);
+  m.poly([col(0, vf, ya + BEAM.hi), col(len, vf, yb + BEAM.hi), col(len, vb, yb + BEAM.hi), col(0, vb, ya + BEAM.hi)], [0, 1, 0], GALVANISED);
+  m.poly([col(0, vb, ya + BEAM.hi), col(len, vb, yb + BEAM.hi), col(len, vb, yb + BEAM.lo), col(0, vb, ya + BEAM.lo)], [-nx, 0, -nz], GALVANISED);
   if (lod === 1) return;
   const n = Math.max(1, Math.round(len / RAIL_POST.spacing));
   // The posts stand behind the beam, from its back to the wall's back face.
