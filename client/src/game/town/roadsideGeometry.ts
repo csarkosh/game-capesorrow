@@ -4,8 +4,8 @@
  * a guardrail panel's faces are the faces of the wall the car is held by, and no wall stands that is not drawn.
  *
  * - **A post** is a delineator 1.1 m high at each station on each side, with a reflector on each of its faces along the road: white to the traffic that has it on its right, amber to the other way. The reflectors are
- *   built brighter than the day can show (colours over 1: the vertex colour is a half float and carries them) so that they read when the car's lamp falls on them at night, with no glow of their own: a lit scene's own
- *   light does the rest, and in the dark with no lamp they are as dark as the post.
+ *   retroreflective (`withRetro`): the shader returns the player's lamp from them, the car's headlights or the torch, toward the eye, so at night they shine in the lamps' line from far down the road and are
+ *   as dark as the post under any other light. The far level keeps the reflector's band at the top of its strip. The signs' plates and a marker's numerals are retroreflective sheeting, with a smaller share.
  * - **A chevron** is a yellow plate with a black chevron, double-sided, on the outside of a bend, pointing the way it turns. **A curve sign** is a yellow diamond with the turn's arrow, and a **grade sign** a yellow diamond
  *   with the slope's symbol and its percent in numerals: symbols and numerals only, so no word is added. A **marker** is a green plate with the distance in white numerals (kilometres, or miles for an imperial player), on
  *   the inland post, where the player's units have one (the other units' station stands as a plain post: the car's world does not depend on the player's units).
@@ -22,7 +22,7 @@ import {
 } from "../../sim/furniture/slots.js";
 import { TERMINAL_BEYOND } from "../../sim/furniture/lookup.js";
 import { withMat } from "./materials.js";
-import { MeshBuilder, withKnock, type MeshArrays, type Rgb, type Vec3 } from "./meshBuilder.js";
+import { MeshBuilder, withKnock, withRetro, type MeshArrays, type Rgb, type Vec3 } from "./meshBuilder.js";
 import { SIGN_BLACK, SIGN_GREEN, SIGN_WHITE, SIGN_YELLOW } from "./palette.js";
 import { textPixels, textRuns } from "./signFont.js";
 
@@ -51,6 +51,14 @@ const POST_WHITE: Rgb = [0.86, 0.86, 0.82];
 const STEEL_POST: Rgb = [0.34, 0.36, 0.38];
 const GALVANISED: Rgb = [0.74, 0.76, 0.76];
 const SIGN_POST: Rgb = [0.5, 0.5, 0.5];
+/**
+ * How much of a reflector's return a sign's face gives back to the lamp (`withRetro`): the sheeting of a sign is retroreflective too, but spread over a plate
+ * many times a reflector's size, so each part of it returns less. The reflectors themselves give 1.
+ */
+const SHEETING = 0.12;
+/** Where a post's reflector sits on its faces, metres over the ground at the post. */
+const REFLECT_LO = 0.95;
+const REFLECT_HI = 1.15;
 
 /** A sign's plane: where its middle is, and the unit vector it faces (toward the traffic that reads it). Its reader's right is (-nz, nx). */
 type Plane = { x: number; y: number; z: number; nx: number; nz: number };
@@ -99,9 +107,9 @@ function reflectors(m: MeshBuilder, x: number, z: number, tx: number, tz: number
     // The face looking along s * T.
     const cx = x + s * tx * off;
     const cz = z + s * tz * off;
-    const lo = y0 + 0.95;
-    const hi = y0 + 1.15;
-    m.poly([[cx - nx * w, lo, cz - nz * w], [cx + nx * w, lo, cz + nz * w], [cx + nx * w, hi, cz + nz * w], [cx - nx * w, hi, cz - nz * w]], [s * tx, 0, s * tz], colour);
+    const lo = y0 + REFLECT_LO;
+    const hi = y0 + REFLECT_HI;
+    withRetro(1, () => m.poly([[cx - nx * w, lo, cz - nz * w], [cx + nx * w, lo, cz + nz * w], [cx + nx * w, hi, cz + nz * w], [cx - nx * w, hi, cz - nz * w]], [s * tx, 0, s * tz], colour));
   };
   pair(-1, whiteToSouth ? REFLECT_WHITE : REFLECT_AMBER);
   pair(1, whiteToSouth ? REFLECT_AMBER : REFLECT_WHITE);
@@ -110,11 +118,17 @@ function reflectors(m: MeshBuilder, x: number, z: number, tx: number, tz: number
 /** A delineator post and its reflectors. */
 function delineator(m: MeshBuilder, x: number, z: number, y0: number, tx: number, tz: number, whiteToSouth: boolean, lod: FurnitureLod): void {
   if (lod === 1) {
-    // Far: one strip, both faces looking along the road.
+    // Far: one strip, both faces looking along the road, its reflector's band (the top of the strip, from the reflector's foot) the one the lamp lights.
     const nx = tz * POST_HALF_ACROSS;
     const nz = -tx * POST_HALF_ACROSS;
-    m.poly([[x - nx, y0, z - nz], [x + nx, y0, z + nz], [x + nx, y0 + POST_HEIGHT, z + nz], [x - nx, y0 + POST_HEIGHT, z - nz]], [-tx, 0, -tz], whiteToSouth ? REFLECT_WHITE : REFLECT_AMBER);
-    m.poly([[x + nx, y0, z + nz], [x - nx, y0, z - nz], [x - nx, y0 + POST_HEIGHT, z - nz], [x + nx, y0 + POST_HEIGHT, z + nz]], [tx, 0, tz], whiteToSouth ? REFLECT_AMBER : REFLECT_WHITE);
+    const strip = (ya: number, yb: number, front: Rgb, back: Rgb): void => {
+      m.poly([[x - nx, ya, z - nz], [x + nx, ya, z + nz], [x + nx, yb, z + nz], [x - nx, yb, z - nz]], [-tx, 0, -tz], front);
+      m.poly([[x + nx, ya, z + nz], [x - nx, ya, z - nz], [x - nx, yb, z - nz], [x + nx, yb, z + nz]], [tx, 0, tz], back);
+    };
+    const white = whiteToSouth ? REFLECT_WHITE : REFLECT_AMBER;
+    const amber = whiteToSouth ? REFLECT_AMBER : REFLECT_WHITE;
+    strip(y0, y0 + REFLECT_LO, white, amber);
+    withRetro(1, () => strip(y0 + REFLECT_LO, y0 + POST_HEIGHT, white, amber));
     return;
   }
   m.box(x, z, y0 - 0.05, tx, tz, POST_HALF_ALONG, POST_HALF_ACROSS, POST_HEIGHT + 0.05, POST_WHITE, POST_WHITE, true, null);
@@ -137,7 +151,7 @@ function chevron(m: MeshBuilder, x: number, z: number, y0: number, tx: number, t
   signPost(m, x, z, y0, y0 + CHEVRON_PLATE.top, lod);
   // Faces toward -T are read by northbound traffic: its right is (tz, -tx)'s x, positive.
   const c: Plane = { x, y: y0 + CHEVRON_PLATE.centre, z, nx: -tx, nz: -tz };
-  withMat("painted", () => shape(m, c, rect(CHEVRON_PLATE.w, CHEVRON_PLATE.h), SIGN_YELLOW, SIGN_YELLOW, PLATE_OFF));
+  withMat("painted", () => withRetro(SHEETING, () => shape(m, c, rect(CHEVRON_PLATE.w, CHEVRON_PLATE.h), SIGN_YELLOW, SIGN_YELLOW, PLATE_OFF)));
   if (lod === 1) return;
   // On the front the reader's right is toward +x (tz > 0), on the back toward -x: the arms point `turn` in the world on both.
   const s = turn;
@@ -156,7 +170,7 @@ function diamond(): [number, number][] {
 function curveSign(m: MeshBuilder, x: number, z: number, y0: number, tx: number, tz: number, turn: number, lod: FurnitureLod): void {
   signPost(m, x, z, y0, y0 + DIAMOND.top, lod);
   const c: Plane = { x, y: y0 + DIAMOND.centre, z, nx: -tx, nz: -tz };
-  withMat("painted", () => shape(m, c, diamond(), SIGN_YELLOW, SIGN_YELLOW, PLATE_OFF));
+  withMat("painted", () => withRetro(SHEETING, () => shape(m, c, diamond(), SIGN_YELLOW, SIGN_YELLOW, PLATE_OFF)));
   if (lod === 1) return;
   const s = turn;
   withMat("painted", () => {
@@ -172,7 +186,7 @@ function curveSign(m: MeshBuilder, x: number, z: number, y0: number, tx: number,
 function gradeSign(m: MeshBuilder, x: number, z: number, y0: number, tx: number, tz: number, percent: number, lod: FurnitureLod): void {
   signPost(m, x, z, y0, y0 + DIAMOND.top, lod);
   const c: Plane = { x, y: y0 + DIAMOND.centre, z, nx: -tx, nz: -tz };
-  withMat("painted", () => shape(m, c, diamond(), SIGN_YELLOW, SIGN_YELLOW, PLATE_OFF));
+  withMat("painted", () => withRetro(SHEETING, () => shape(m, c, diamond(), SIGN_YELLOW, SIGN_YELLOW, PLATE_OFF)));
   if (lod === 1) return;
   withMat("painted", () => {
     shape(m, c, [[-0.2, 0.2], [0.2, 0.02], [-0.2, 0.02]], SIGN_BLACK, SIGN_BLACK, SYMBOL_OFF);
@@ -195,11 +209,11 @@ function gradeSign(m: MeshBuilder, x: number, z: number, y0: number, tx: number,
 function marker(m: MeshBuilder, x: number, z: number, y0: number, tx: number, tz: number, distance: number, lod: FurnitureLod): void {
   withMat("steel", () => m.cylinder(x, z, y0 - 0.1, SIGN_POST_HALF, MARKER_PLATE.top - y0 + y0 + 0.1, lod === 0 ? 6 : 4, SIGN_POST, SIGN_POST));
   const c: Plane = { x, y: y0 + MARKER_PLATE.centre, z, nx: -tx, nz: -tz };
-  withMat("painted", () => shape(m, c, rect(MARKER_PLATE.w, MARKER_PLATE.h), SIGN_GREEN, SIGN_GREEN, PLATE_OFF));
+  withMat("painted", () => withRetro(SHEETING, () => shape(m, c, rect(MARKER_PLATE.w, MARKER_PLATE.h), SIGN_GREEN, SIGN_GREEN, PLATE_OFF)));
   if (lod === 1) return;
   const text = String(distance);
   const pixel = Math.min(0.03, (MARKER_PLATE.w - 0.06) / textPixels(text));
-  withMat("painted", () => numerals(m, c, text, pixel, (7 * pixel) / 2, SIGN_WHITE));
+  withMat("painted", () => withRetro(SHEETING, () => numerals(m, c, text, pixel, (7 * pixel) / 2, SIGN_WHITE)));
 }
 
 /** A reflector on a guardrail's post top, at a station: the post line continues over a guardrail. */
@@ -212,7 +226,7 @@ function railTab(m: MeshBuilder, x: number, z: number, y: number, tx: number, tz
   const pair = (s: number, colour: Rgb): void => {
     const cx = x + s * tx * off;
     const cz = z + s * tz * off;
-    m.poly([[cx - nx * w, y + 0.03, cz - nz * w], [cx + nx * w, y + 0.03, cz + nz * w], [cx + nx * w, y + 0.12, cz + nz * w], [cx - nx * w, y + 0.12, cz - nz * w]], [s * tx, 0, s * tz], colour);
+    withRetro(1, () => m.poly([[cx - nx * w, y + 0.03, cz - nz * w], [cx + nx * w, y + 0.03, cz + nz * w], [cx + nx * w, y + 0.12, cz + nz * w], [cx - nx * w, y + 0.12, cz - nz * w]], [s * tx, 0, s * tz], colour));
   };
   pair(-1, whiteToSouth ? REFLECT_WHITE : REFLECT_AMBER);
   pair(1, whiteToSouth ? REFLECT_AMBER : REFLECT_WHITE);

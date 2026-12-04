@@ -78,7 +78,7 @@ import { KNOCK_OVER, KNOCK_UNDER, PAINT_RANKS } from "./paint.js";
 import type { MaterialPlugin, Texture2DArray } from "@babylonjs/lite";
 import { uniformFields, writeUniforms, type UniformField } from "@csarkosh/engine/game/lite/pluginUniforms";
 import { FRAME_BLOCK } from "@csarkosh/engine/game/lite/frameBlock";
-import { NIGHT_BIAS } from "./meshBuilder.js";
+import { NIGHT_BIAS, RETRO_BASE, RETRO_SPAN } from "./meshBuilder.js";
 import { CHAIN_GAP, CHAIN_SEED, CHAIN_WIRE } from "./buildingKit.js";
 import { NEVER_CODE, WINDOW_GLOW_MAX } from "./windowNight.js";
 import windowLightSource from "./shaders/townWindowLight.wgsl?raw";
@@ -86,6 +86,7 @@ import roomLightSource from "./shaders/townRoomLight.wgsl?raw";
 import darkWindowsSource from "./shaders/townDarkWindows.wgsl?raw";
 import homeWashSource from "./shaders/townHomeWash.wgsl?raw";
 import forcedRedSource from "./shaders/townForcedRed.wgsl?raw";
+import retroSource from "./shaders/townRetro.wgsl?raw";
 import { INTERIOR_LAYERS } from "./interiorLayers.js";
 import { PAINT_GAIN, TOWN_LAYERS, WEAR_OVERLAY, layerIndex } from "./townLayers.js";
 import { FENCE_POST, PANELS_MOST } from "./contactShade.js";
@@ -768,6 +769,24 @@ export const FLASH_CODE = [
   "}",
 ].join("");
 
+/** The observation angle's power: the return is this power of the cosine between the ways to the lamp and to the eye (12 degrees off keeps about half, 3 degrees all but all of it). */
+export const RETRO_OBS_POWER = 24;
+/** How far a retroreflector's return reaches, metres: gone smoothly by here (the roadside's near level reaches 250 m). */
+export const RETRO_FAR = 400;
+/** The share of the return left by full day, when the day's light is on the face. */
+export const RETRO_DAY = 0.15;
+/** A retroreflector lit by the player's lamp as WGSL (`shaders/townRetro.wgsl`, comments stripped, its numbers filled in), spliced into every surface after the lamps' light; off (and not run) while `retroC.w` is 0. */
+export const RETRO_CODE = retroSource
+  .replace(/\/\*[\s\S]*?\*\//g, "")
+  .replace("__RETRO_FROM__", f(RETRO_BASE - 0.1))
+  .replace("__RETRO_BASE__", f(RETRO_BASE))
+  .replace("__RETRO_SPAN__", f(RETRO_SPAN))
+  .replace("__RETRO_OBS_POWER__", f(RETRO_OBS_POWER))
+  .replaceAll("__RETRO_FAR__", f(RETRO_FAR))
+  .replace("__RETRO_DAY__", f(RETRO_DAY))
+  .replace(/\s*\n\s*/g, "")
+  .trim();
+
 /**
  * The sky a textured pixel sees (`skyShade.ts`): its corner's two codes, the height over the ground and the depth under the roof, each eased from
  * its shade to 1 over its reach, and their product kept in `townSky`. A code of 0 is none. The first shares its float with a room's hours
@@ -884,6 +903,7 @@ export function townSurfaceCode(low: boolean, sign = false, ranked = false, set:
     WIRE_CODE,
     sign ? "" : HOME_WASH_CODE,
     LAMP_CODE,
+    RETRO_CODE,
     ...(night ? [FLASH_CODE] : []),
   ].join("");
 }
@@ -1217,6 +1237,10 @@ export function emptyTownReady(): TownReady {
   r.flashP = [0, 0, 0, 0];
   r.flashD = [0, 0, 1, 1];
   r.flashC = [0, 0, 0, 0];
+  // The player's lamp as a retroreflector sees it (`RETRO_CODE`): its lens and the distance its return falls by, its axis and the cosine of its half angle, its colour and strength (0 while it is off).
+  r.retroP = [0, 0, 0, 1];
+  r.retroD = [0, 0, 1, 1];
+  r.retroC = [0, 0, 0, 0];
   return r;
 }
 

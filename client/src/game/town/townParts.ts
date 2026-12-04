@@ -54,6 +54,7 @@ import { createCarParts, type CarParts } from "../car/carParts.js";
 import { carDebug, type CarDebug, type CarDebugSource, type LampSeen } from "../car/carDebug.js";
 import { heldStep } from "../car/carHeld.js";
 import { headlightsFor, litFor } from "../car/headlights.js";
+import { writeRetro } from "./retroLamp.js";
 import { promptShown, voiceShown } from "../car/side.js";
 import { FOOT, SEATED, type Car, type Ride } from "../../sim/car/types.js";
 import { townSolids } from "../../sim/town/solid.js";
@@ -1287,6 +1288,10 @@ export const townPartsWith = (
       lampSeen.g = lamp.lit.state.colour.g;
       lampSeen.b = lamp.lit.state.colour.b;
       lampWritten = true;
+      // The roadside's reflectors and signs return the lamp toward the eye (`retroLamp.ts`).
+      if (ready !== null && writeRetro(ready, { on: lamp.lit.on, at: lamp.at, intensity: lamp.lit.state.intensity, r: lamp.lit.state.colour.r, g: lamp.lit.state.colour.g, b: lamp.lit.state.colour.b })) {
+        for (const m of textured) markMaterialUboDirty(m);
+      }
     },
 
     bodies(dt, lamp) {
