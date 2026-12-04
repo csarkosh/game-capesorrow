@@ -37,6 +37,7 @@ import { vehiclePlugin, type VehicleGeom } from "../town/props/vehicleMaterial.j
 import { geometryOf, type VehiclePartsHost } from "../town/props/vehicleParts.js";
 import { ROUGH, SWAY_GROUND, newSway, stepSway, swayMatrix, type Sway } from "./bodySway.js";
 import { surfaceAt } from "../../sim/car/surface.js";
+import { heldStep } from "./carHeld.js";
 import { newWheelTrail, pushBody, stampWheels, type MarkCar, type MarkSink, type WheelTrail } from "./wheelMarks.js";
 import { carPose, halfTurnAboutY, newCarPose, rollAfter, splitWheels, wheelMatrix, type CarPose, type WheelPart } from "./carPose.js";
 
@@ -62,8 +63,12 @@ export const PATCH_ALPHA = 0.9;
 const PATCH_COLOUR: [number, number, number] = [0.03, 0.03, 0.035];
 
 export type CarParts = {
-  /** Begins loading the model. Once, after the town stands. */
+  /** Begins loading the model. Once, after the town stands (with the town's making, in a session that starts in the car). */
   begin(): void;
+  /** Whether its meshes are all made, its pipelines in or not; or its model failed and no car is drawn. */
+  made(): boolean;
+  /** Whether there is nothing more to come of it: it can be drawn (`joined`), or its model failed. */
+  stands(): boolean;
   /**
    * The cars this frame draws. `cars` is the state's; `tick` the state's tick; `alpha` how far the frame is into the tick; `dt` the frame's
    * seconds; `driven` the id of the car the local player drives (0 for none), whose record changes once a tick and is blended by `alpha`.
@@ -71,6 +76,8 @@ export type CarParts = {
   frame(cars: readonly Car[], tick: number, alpha: number, dt: number, driven?: number): void;
   /** The car's pose as the last frame drew it, or null for a car not in it. It needs the ground, not the model. */
   pose(id: number): CarPose | null;
+  /** How a car of the last frame moves on itself (how far its wheels have turned, its springs), or null for one not in it: for a test. */
+  motion(id: number): { wheels: number; roll: number; pitch: number; heave: number } | null;
   /** Shows the car's meshes while one of the cars is in the view. */
   seen(planes: readonly ViewFrustumPlane[]): void;
   /** Resolves once the model can be drawn, or has failed, or the part is let go. */
@@ -391,9 +398,13 @@ export function createCarParts(host: VehiclePartsHost & { groundAt(x: number, z:
         e.has = false;
         e.blend = false;
       }
+      const wasX = e.pose.x;
+      const wasZ = e.pose.z;
       carPose(before, c, a, host.groundAt, e.pose, e.span * TICK_DT);
-      e.roll = rollAfter(e.roll, e.pose.speed, dt);
-      stepSway(e.sway, e.pose, dt, SWAY_GROUND.seed === null ? 0 : (ROUGH[surfaceAt(SWAY_GROUND.seed, e.pose.x, e.pose.z)] as number));
+      // A car a scene holds keeps its speed and stands: its wheels and its springs stand with it (`carHeld.ts`).
+      const step = heldStep(dt, e.pose.x === wasX && e.pose.z === wasZ);
+      e.roll = rollAfter(e.roll, e.pose.speed, step);
+      stepSway(e.sway, e.pose, step, SWAY_GROUND.seed === null ? 0 : (ROUGH[surfaceAt(SWAY_GROUND.seed, e.pose.x, e.pose.z)] as number));
       // What its wheels leave on the ground off the road, from the car as it is drawn and the controls it is under.
       if (host.marks !== undefined && SWAY_GROUND.seed !== null) {
         MARKER.x = e.pose.x;
@@ -421,10 +432,16 @@ export function createCarParts(host: VehiclePartsHost & { groundAt(x: number, z:
 
   return {
     begin,
+    made: () => patch !== null || failed,
+    stands: () => ready || failed,
     frame,
     pose: (id) => {
       const e = entries.get(id);
       return e === undefined || e.stamp !== stamp ? null : e.pose;
+    },
+    motion: (id) => {
+      const e = entries.get(id);
+      return e === undefined || e.stamp !== stamp ? null : { wheels: e.roll, roll: e.sway.roll, pitch: e.sway.pitch, heave: e.sway.heave };
     },
     seen(planes) {
       let any = false;

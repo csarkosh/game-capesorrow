@@ -3,7 +3,7 @@ import "../../src/terrain.js";
 import { filmGroundAt } from "@csarkosh/engine/game/film/filmMode";
 import { TITLE_SEED } from "../../src/film/titlePath.js";
 import { STREET_SHOTS, creatureAt, streetPath } from "../../src/film/streetPath.js";
-import { creatureGeometry } from "../../src/film/creature.js";
+import { creatureGeometry } from "../../src/game/coldOpen/creature.js";
 import { CARD, DEFAULT_LIGHT, GRADE_KNEE, POOL, TINTS, cardFalloff, glowCard, lightOf, poolLamp, stagingOf, type StreetLight } from "../../src/film/streetStage.js";
 import { FOV } from "../../src/film/streetPath.js";
 import { buildingBetween } from "./buildings.js";

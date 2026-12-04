@@ -1,7 +1,7 @@
 import { settingsModel, type SettingsInput, type SettingsView } from "@csarkosh/engine/game/settings";
 import { tr } from "../i18n/tr.js";
 import { WALK_MODES } from "../game.js";
-import { CREDITS, LOADING, NEW_GAME, NEW_GAME_ASK, NEW_GAME_NO, NEW_GAME_YES, RESUME, SAVE_STALE, SETTINGS, WAITING_FOR_HOST } from "./words.js";
+import { CREDITS, FLASHING_CALM, FLASHING_DEVICE, FLASHING_HEAD, FLASHING_LINE, LOADING, NEW_GAME, NEW_GAME_ASK, NEW_GAME_NO, NEW_GAME_YES, REPLAY_OPENING, REPLAY_OPENING_QUEUED, RESUME, SAVE_STALE, SETTINGS, WAITING_FOR_HOST } from "./words.js";
 import type { SaveVerdict } from "./save/saveData.js";
 
 export type LandingInput = {
@@ -15,8 +15,13 @@ export type LandingInput = {
   resuming?: boolean;
   /** New Game was pressed over a game that can be resumed: the page asks before it is replaced. */
   confirming?: boolean;
+  /** Playing without the flashing (`flashing.ts`): the player's choice, and whether the device asks for reduced motion. */
+  calmFlashing?: { chosen: boolean; device: boolean };
   /** The graphics setting for the Settings panel: the player's choice, Auto's pick once the GPU's signals are in, `?tier=`, and
    * whether the browser keeps the choice. Auto, with nothing known, when absent. */
+  /** The cold open's row in Settings: "seen" where it has been seen and may be played again, "queued" once pressed (the next Play plays it), absent where
+   * there is nothing to replay (a first-timer cannot skip it) and in a party (which never plays it: the page leaves it out for a host as well). */
+  opening?: "seen" | "queued";
   quality?: Omit<SettingsInput, "context" | "running" | "selectionTier" | "applying" | "error">;
 };
 
@@ -59,8 +64,12 @@ export type LandingView = {
   settings: { label: string };
   /** Always present: the credit the licences ask for has to be reachable from every build. */
   credits: { label: string };
+  /** The Settings panel's row that plays the opening on the next Play, with the line under it once it is set; absent where it is not offered. */
+  replay?: { label: string; line?: string };
   /** The Settings panel's content. */
   settingsPage: SettingsView;
+  /** The warning of flashing images, above Play on every visit: with the choice of the calm version, or the line that says the device already has it. */
+  flashing: { head: string; line: string; choice?: { label: string; on: boolean }; device?: string };
 };
 
 /**
@@ -74,7 +83,15 @@ export function landingModel(input: LandingInput): LandingView {
     settings: { label: tr(SETTINGS) },
     credits: { label: tr(CREDITS) },
     settingsPage: settingsModel({ context: "title", ...quality }),
+    flashing: {
+      head: tr(FLASHING_HEAD),
+      line: tr(FLASHING_LINE),
+      ...(input.calmFlashing?.device === true ? { device: tr(FLASHING_DEVICE) } : { choice: { label: tr(FLASHING_CALM), on: input.calmFlashing?.chosen === true } }),
+    },
   };
+  if (input.opening !== undefined && !input.follower) {
+    view.replay = input.opening === "queued" ? { label: tr(REPLAY_OPENING), line: tr(REPLAY_OPENING_QUEUED) } : { label: tr(REPLAY_OPENING) };
+  }
   if (input.follower) {
     view.waiting = tr(WAITING_FOR_HOST);
     return view;

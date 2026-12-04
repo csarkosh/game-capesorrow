@@ -41,12 +41,14 @@ export const MAX_PENDING = 4;
 export type RailStats = { cells: number; meshes: number; vertices: number; triangles: number; pending: number; byLod: [number, number, number] };
 
 type Piece = { mesh: Mesh; x: number; y: number; z: number; radius: number; shown: boolean; lean: boolean };
-type Cell = { k: number; lod: RailLod; pieces: Piece[]; building: Piece[]; vertices: number; triangles: number; owner: object | null; want: RailLod; x: number; z: number };
+type Cell = { k: number; lod: RailLod; pieces: Piece[]; building: Piece[]; vertices: number; triangles: number; built: boolean; owner: object | null; want: RailLod; x: number; z: number };
 
 export type RailStream = {
   /** Each frame, with the view's planes: streams the cells by the camera's place and shows those in view. */
   seen(planes: readonly ViewFrustumPlane[]): void;
   stats(): RailStats;
+  /** Whether every cell within `reach` metres of the camera's last place is made. False until a frame has said where the camera is. */
+  stands(reach: number): boolean;
   dispose(): void;
 };
 
@@ -88,6 +90,8 @@ export function createRailStream(host: RenderHost, draw: RailDraw, seed: number)
   const world: RailWorld = railWorld(seed);
   const cells = new Map<number, Cell>();
   let disposed = false;
+  /** Where the camera was when the cells were last chosen. */
+  const at = { x: NaN, z: NaN };
 
   const inView = (planes: readonly ViewFrustumPlane[], p: Piece): boolean => {
     for (const plane of planes) if (plane.normal.x * p.x + plane.normal.y * p.y + plane.normal.z * p.z + plane.d <= -p.radius) return false;
@@ -139,6 +143,7 @@ export function createRailStream(host: RenderHost, draw: RailDraw, seed: number)
     cell.pieces = [...pieces];
     cell.building = [];
     cell.lod = lod;
+    cell.built = true;
     cell.vertices = vertices;
     cell.triangles = triangles;
     cell.owner = null;
@@ -151,6 +156,8 @@ export function createRailStream(host: RenderHost, draw: RailDraw, seed: number)
   }
 
   function stream(cx: number, cz: number, limit: number): void {
+    at.x = cx;
+    at.z = cz;
     const k0 = Math.floor((cz - RELEASE_REACH) / RAIL_CELL);
     const k1 = Math.floor((cz + RELEASE_REACH) / RAIL_CELL);
     const wanted: Cell[] = [];
@@ -161,7 +168,7 @@ export function createRailStream(host: RenderHost, draw: RailDraw, seed: number)
       const d = Math.sqrt((xc - cx) * (xc - cx) + (zc - cz) * (zc - cz));
       if (cell === undefined) {
         if (d > BUILD_REACH) continue;
-        cell = { k, lod: 2, pieces: [], building: [], vertices: 0, triangles: 0, owner: null, want: lodFor(d, null), x: xc, z: zc };
+        cell = { k, lod: 2, pieces: [], building: [], vertices: 0, triangles: 0, built: false, owner: null, want: lodFor(d, null), x: xc, z: zc };
         cells.set(k, cell);
         wanted.push(cell);
         continue;
@@ -215,6 +222,11 @@ export function createRailStream(host: RenderHost, draw: RailDraw, seed: number)
         if (c.owner !== null) s.pending++;
       }
       return s;
+    },
+    stands(reach) {
+      if (Number.isNaN(at.x)) return false;
+      for (const c of cells.values()) if (!c.built && (c.x - at.x) * (c.x - at.x) + (c.z - at.z) * (c.z - at.z) < reach * reach) return false;
+      return true;
     },
     dispose() {
       disposed = true;

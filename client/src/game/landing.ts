@@ -1,8 +1,12 @@
 /** The title page, in Day Hike's visual language: the same dark ground, type and button slabs. */
-/** The title's colour: cream, warm against the cold cast of the controls. */
-export const TITLE_CREAM = "#ede4cc";
-/** The title's red: a horror poster's headline red, the colour of the reference's type. */
-export const TITLE_RED = "#bc0708";
+import { TITLE_CREAM, TITLE_RED } from "./titleColours.js";
+
+export { TITLE_CREAM, TITLE_RED };
+
+/** The warning's amber: a caution sign's, which the title page uses for nothing else. */
+export const WARNING_AMBER = "#e2ac45";
+/** The amber of the warning's edge line, let through to the film. */
+export const WARNING_LINE = "rgba(226, 172, 69, 0.55)";
 
 /** The page's stylesheet, exported so a test can read it without a DOM. */
 export const LANDING_STYLE = `
@@ -67,6 +71,61 @@ export const LANDING_STYLE = `
   .landing .panel.home::before { content: ""; flex: 1 1 0; }
   .landing .panel.home::after { content: ""; flex: 3 1 0; }
   /* The controls stand 4rem under the title: 2rem of their own, the panel's 0.75rem gap and Play's 1.25rem. */
+  /* The warning, small in the bottom left corner of the title panel, off the film's skyline and streets: the sign in the margin beside
+     its words, an amber line down the left edge. It stands before Play in the page, for the keyboard and a screen reader. The panel is a
+     faint shade that thins to nothing at its right, so it sits in the film, and the letters carry a shadow so they read over any frame. */
+  .landing .flashing {
+    position: absolute; left: 0.75rem; bottom: 0.75rem;
+    box-sizing: border-box; width: fit-content; max-width: min(17rem, calc(100% - 1.5rem));
+    padding: 0.35rem 1.1rem 0.3rem 0.5rem; display: flex; gap: 0.45rem; align-items: flex-start;
+    background: linear-gradient(90deg, rgba(12, 15, 17, 0.38), rgba(12, 15, 17, 0.26) 65%, rgba(12, 15, 17, 0)); border-left: 2px solid ${WARNING_LINE};
+    color: rgba(237, 228, 204, 0.82); font-size: 0.68rem; line-height: 1.3; text-align: left;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 8px rgba(0, 0, 0, 0.6);
+  }
+  .landing .flashing .sign { flex: none; opacity: 0.85; color: ${WARNING_AMBER}; font-size: 0.95rem; line-height: 1; }
+  .landing .flashing h2 { margin: 0; font-size: 0.68rem; letter-spacing: 0.12em; text-transform: uppercase; color: ${WARNING_AMBER}; }
+  .landing .flashing p { margin: 0; max-width: none; text-align: left; color: inherit; text-wrap: pretty; }
+  .landing .flashing label { display: flex; gap: 0.4rem; align-items: center; min-height: 1.5rem; cursor: pointer; }
+  .landing .flashing input { flex: none; width: 0.8rem; height: 0.8rem; margin: 0; color-scheme: dark; accent-color: ${WARNING_AMBER}; opacity: 0.75; cursor: pointer; }
+  .landing .flashing input:focus-visible { outline: 2px solid #fff; outline-offset: 3px; opacity: 1; }
+  /* A short, wide window (a phone held sideways): the corner is only what is left beside the buttons. */
+  @media (max-height: 560px) and (min-width: 560px) { .landing .flashing { max-width: min(17rem, calc(50% - 5.5rem)); } }
+  /* The party box (the engine's roster, on the page's body, where the build has a server) over the title page: small, and soft as the
+     warning is, in the opposite corner: no frame, a faint shade that thins to nothing leftwards, a cream line down its right edge. These
+     rules are the title page's stylesheet, so the game's own looks of it (map/partyLook.ts) are not touched. */
+  body .roster {
+    right: 0.75rem; left: auto; bottom: 0.75rem; min-width: 11rem; max-width: 15rem; padding: 0.35rem 0.5rem 0.35rem 1.1rem;
+    font-size: 0.68rem; line-height: 1.3; color: rgba(237, 228, 204, 0.82);
+    background: linear-gradient(270deg, rgba(12, 15, 17, 0.38), rgba(12, 15, 17, 0.26) 65%, rgba(12, 15, 17, 0));
+    border: none; border-right: 2px solid rgba(237, 228, 204, 0.35); border-radius: 0; box-shadow: none; backdrop-filter: none;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 8px rgba(0, 0, 0, 0.6);
+  }
+  body .roster .head { margin-bottom: 0.15rem; font-size: 0.62rem; color: rgba(237, 228, 204, 0.75); }
+  body .roster button {
+    font-size: 0.62rem; padding: 0.1rem 0.45rem; min-height: 1.5rem; text-shadow: none; box-shadow: none; color: rgb(237, 228, 204);
+    background-image: none; background-color: rgba(237, 228, 204, 0.12); border-color: rgba(237, 228, 204, 0.3);
+  }
+  body .roster button:hover:not([disabled]), body .roster button:active:not([disabled]) { background-color: rgba(237, 228, 204, 0.24); border-color: rgba(237, 228, 204, 0.58); box-shadow: none; }
+  /* Invite is words alone, underlined so it still reads as something to press; its box stays, unseen, for a finger. */
+  body .roster button.create, body .roster button.create:hover:not([disabled]), body .roster button.create:active:not([disabled]) {
+    background: none; border-color: transparent; padding-left: 0.2rem; padding-right: 0.2rem; color: rgba(237, 228, 204, 0.82);
+    text-decoration: underline; text-decoration-color: rgba(237, 228, 204, 0.35); text-underline-offset: 0.25em; text-shadow: inherit;
+  }
+  body .roster button.create:hover:not([disabled]), body .roster button.create:active:not([disabled]) { color: rgb(246, 239, 221); text-decoration-color: currentColor; }
+  body .roster li { padding: 0.05rem 0.2rem; gap: 0.35rem; }
+  body .roster li.self { background: rgba(237, 228, 204, 0.07); }
+  body .roster .invite { margin-bottom: 0.2rem; gap: 0.25rem; }
+  body .roster .invite input { font-size: 0.62rem; }
+  body .roster .bar, body .roster .stalled { margin-bottom: 0.2rem; }
+  /* A narrow window: the two stand in one column at the left, the warning above the party box, their lines one under the other. */
+  @media (max-width: 599px) {
+    .landing .flashing { bottom: calc(var(--roster-height, 0px) + 1rem); }
+    body .roster {
+      left: 0.75rem; right: auto; padding: 0.35rem 1.1rem 0.35rem 0.5rem; border-right: none; border-left: 2px solid rgba(237, 228, 204, 0.35);
+      background: linear-gradient(90deg, rgba(12, 15, 17, 0.38), rgba(12, 15, 17, 0.26) 65%, rgba(12, 15, 17, 0));
+    }
+    body .roster li { padding-left: 0; }
+  }
   .landing .home .controls { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; margin-top: 2rem; }
   .landing .panel.home { opacity: 1; transform: translateX(0); }
   .landing.show-credits .panel.home, .landing.show-settings .panel.home {
@@ -308,12 +367,16 @@ export function renderLanding(
     /** The answers to New Game's question. */
     onConfirmNew(): void;
     onCancelNew(): void;
+    /** "Play the opening again" in Settings: the cold open is due at the next Play. */
+    onReplay(): void;
     onSettings(): void;
     /** A choice picked on the Settings panel: kept at once, for the world Play starts. */
     onChooseTier(choice: TierChoice): void;
     onChooseMode(mode: string): void;
     onCredits(): void;
     onBack(): void;
+    /** The calm version of what flashes was chosen, or not. */
+    onCalmFlashing(on: boolean): void;
   },
   panel: LandingPanel = "home",
 ): LandingHandle {
@@ -338,9 +401,34 @@ export function renderLanding(
   const dynamic = document.createElement("div");
   dynamic.className = "controls";
 
+  // The warning of flashing images, built once: it comes before Play whatever the controls become.
+  const warning = document.createElement("section");
+  warning.className = "flashing";
+  warning.setAttribute("aria-labelledby", "flashing-head");
+  // A shape beside the words: it is not colour alone that says this is a warning.
+  const sign = document.createElement("span");
+  sign.className = "sign";
+  sign.setAttribute("aria-hidden", "true");
+  sign.textContent = "\u26a0\ufe0e";
+  const head = document.createElement("h2");
+  head.id = "flashing-head";
+  const line = document.createElement("p");
+  line.id = "flashing-line";
+  const offer = document.createElement("label");
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.setAttribute("aria-describedby", "flashing-line");
+  box.addEventListener("change", () => handlers.onCalmFlashing(box.checked));
+  const offerText = document.createElement("span");
+  offer.append(box, offerText);
+  const already = document.createElement("p");
+  const said = document.createElement("div");
+  said.append(head, line, offer, already);
+  warning.append(sign, said);
+
   const home = document.createElement("div");
   home.className = "panel home";
-  home.append(title, dynamic);
+  home.append(title, warning, dynamic);
 
   // Built once, up front: the entries come from a build-time import, so there is nothing to wait
   // for, and having the panel already in the DOM is what lets the class toggle animate rather
@@ -358,6 +446,25 @@ export function renderLanding(
     onChooseMode: handlers.onChooseMode,
     onBack: handlers.onBack,
   });
+
+  // The cold open's row, made once and kept as the buttons are: it stands after the mode's select and before Apply and Back, in the panel's keyboard order.
+  // Its wrapper is `display: contents` (as the engine's lines are) so the button and its line are the panel's own rows; shown by that style, hidden by `none`.
+  const replayRow = document.createElement("div");
+  const replayButton = document.createElement("button");
+  replayButton.type = "button";
+  replayButton.className = "secondary replay";
+  replayButton.addEventListener("click", () => handlers.onReplay());
+  const replayLine = document.createElement("p");
+  replayLine.className = "line replay-line";
+  // A live region from the start, as the engine's caution is, so the line is announced when it fills.
+  replayLine.setAttribute("aria-live", "polite");
+  replayRow.append(replayButton, replayLine);
+  replayRow.hidden = true;
+  replayRow.style.display = "none";
+  const inSettings = Array.from(settings.children as ArrayLike<Element>);
+  const beforeApply = inSettings.findIndex((el) => el.classList.contains("apply"));
+  if (beforeApply >= 0) settings.replaceChildren(...(inSettings.slice(0, beforeApply) as Element[]), replayRow, ...(inSettings.slice(beforeApply) as Element[]));
+  else settings.append(replayRow);
 
   root.append(home, settings, credits);
   // How the Settings button was last pressed, taken once by the panel's opening: the panel is
@@ -389,70 +496,106 @@ export function renderLanding(
   }
   showPanel(panel);
 
+  // The buttons are made once and kept: the shell repaints the page while it stands (the GPU's signals coming in, about 2 s into a first
+  // visit), and a press begun on a button a repaint takes out of the page is never a click, so a Play pressed then did nothing.
+  const playButton = document.createElement("button");
+  playButton.id = "create";
+  playButton.type = "button";
+  playButton.addEventListener("click", () => handlers.onCreate());
+  // Resume, New Game's question and its answers, and the line of a kept game that cannot be resumed: kept the same way.
+  const keptButton = (id: string, onClick: () => void, className = ""): HTMLButtonElement => {
+    const b = document.createElement("button");
+    b.id = id;
+    b.type = "button";
+    b.className = className;
+    b.addEventListener("click", () => onClick());
+    return b;
+  };
+  const resumeButton = keptButton("resume", () => handlers.onResume());
+  const ask = document.createElement("p");
+  ask.className = "ask";
+  ask.id = "new-game-ask";
+  const confirmYes = keptButton("confirm-new", () => handlers.onConfirmNew());
+  const confirmNo = keptButton("cancel-new", () => handlers.onCancelNew(), "second");
+  const stale = document.createElement("p");
+  stale.className = "stale";
+  const waiting = document.createElement("p");
+  waiting.className = "waiting";
+  // Beneath the primary action, set apart from it: Settings, then Credits.
+  const settingsButton = document.createElement("button");
+  settingsButton.type = "button";
+  settingsButton.className = "secondary settings";
+  settingsButton.addEventListener("click", (e) => {
+    settingsOpener = openerOf(e);
+    handlers.onSettings();
+  });
+  const creditsButton = document.createElement("button");
+  creditsButton.type = "button";
+  creditsButton.className = "secondary credits";
+  creditsButton.addEventListener("click", () => handlers.onCredits());
+
   function paint(v: LandingView): void {
+    // The warning's nodes stay, as the buttons do, and its words are written only when they change.
+    const say = (el: HTMLElement, text: string): void => {
+      if (el.textContent !== text) el.textContent = text;
+    };
+    say(head, v.flashing.head);
+    say(line, v.flashing.line);
+    const choice = v.flashing.choice;
+    offer.hidden = choice === undefined;
+    offer.style.display = choice === undefined ? "none" : "";
+    say(offerText, choice?.label ?? "");
+    const on = choice?.on === true;
+    if (box.checked !== on) box.checked = on;
+    already.hidden = v.flashing.device === undefined;
+    say(already, v.flashing.device ?? "");
     const parts: Node[] = [];
 
-    const button = (id: string, label: string, onClick: () => void, o: { busy?: boolean; second?: boolean } = {}): HTMLButtonElement => {
-      const b = document.createElement("button");
-      b.id = id;
-      b.type = "button";
-      if (o.second === true) b.className = "second";
-      b.textContent = label;
-      b.disabled = o.busy === true;
-      b.addEventListener("click", onClick);
-      parts.push(b);
-      return b;
-    };
     let focusNext: HTMLElement | null = null;
     if (v.confirm !== undefined) {
-      const ask = document.createElement("p");
-      ask.className = "ask";
-      ask.id = "new-game-ask";
-      ask.textContent = v.confirm.question;
-      parts.push(ask);
-      button("confirm-new", v.confirm.yes, handlers.onConfirmNew);
-      const no = button("cancel-new", v.confirm.no, handlers.onCancelNew, { second: true });
+      say(ask, v.confirm.question);
+      say(confirmYes, v.confirm.yes);
+      say(confirmNo, v.confirm.no);
+      parts.push(ask, confirmYes, confirmNo);
       // The question takes the keyboard where it opens, on the answer that keeps the saved game; Escape is that answer too.
-      if (!asking) focusNext = no;
-    } else if (asking) focusNext = null;
-    if (v.resume !== undefined) button("resume", v.resume.label, handlers.onResume, { busy: v.resume.busy });
+      if (!asking) focusNext = confirmNo;
+    }
+    if (v.resume !== undefined) {
+      say(resumeButton, v.resume.label);
+      resumeButton.disabled = v.resume.busy === true;
+      parts.push(resumeButton);
+    }
     if (v.play !== undefined) {
-      const made = button("create", v.play.label, handlers.onCreate, { busy: v.play.busy, second: v.play.second });
+      if (playButton.textContent !== v.play.label) playButton.textContent = v.play.label;
+      playButton.disabled = v.play.busy === true;
+      playButton.className = v.play.second === true ? "second" : "";
+      parts.push(playButton);
       // Back from the question: the keyboard on New Game again.
-      if (asking && v.confirm === undefined) focusNext = made;
+      if (asking && v.confirm === undefined) focusNext = playButton;
     }
     if (v.stale !== undefined) {
-      const stale = document.createElement("p");
-      stale.className = "stale";
-      stale.textContent = v.stale;
+      say(stale, v.stale);
       parts.push(stale);
     }
     asking = v.confirm !== undefined;
     if (v.waiting !== undefined) {
-      const waiting = document.createElement("p");
-      waiting.className = "waiting";
-      waiting.textContent = v.waiting;
+      if (waiting.textContent !== v.waiting) waiting.textContent = v.waiting;
       parts.push(waiting);
     }
-    // Beneath the primary action, set apart from it: Settings, then Credits.
-    const settingsButton = document.createElement("button");
-    settingsButton.type = "button";
-    settingsButton.className = "secondary settings";
-    settingsButton.textContent = v.settings.label;
-    settingsButton.addEventListener("click", (e) => {
-      settingsOpener = openerOf(e);
-      handlers.onSettings();
-    });
+    if (settingsButton.textContent !== v.settings.label) settingsButton.textContent = v.settings.label;
     parts.push(settingsButton);
-    const creditsButton = document.createElement("button");
-    creditsButton.type = "button";
-    creditsButton.className = "secondary credits";
-    creditsButton.textContent = v.credits.label;
-    creditsButton.addEventListener("click", handlers.onCredits);
+    if (creditsButton.textContent !== v.credits.label) creditsButton.textContent = v.credits.label;
     parts.push(creditsButton);
 
-    dynamic.replaceChildren(...parts);
+    // The page's nodes are moved only when what it shows changes: a node taken out and put back mid-press loses the press too.
+    const now = Array.from(dynamic.children as ArrayLike<Node>);
+    if (now.length !== parts.length || parts.some((node, i) => now[i] !== node)) dynamic.replaceChildren(...parts);
     settingsUi.setView(v.settingsPage);
+    const offered = v.replay !== undefined;
+    replayRow.hidden = !offered;
+    replayRow.style.display = offered ? "contents" : "none";
+    if (v.replay !== undefined && replayButton.textContent !== v.replay.label) replayButton.textContent = v.replay.label;
+    say(replayLine, v.replay?.line ?? "");
     focusNext?.focus();
   }
   // Whether New Game's question is up, as last painted.

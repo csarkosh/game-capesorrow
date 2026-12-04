@@ -553,7 +553,24 @@
   "choose": "선택",
   "order": "주문",
   "put away": "치우기",
-  "Tap a line to order": "줄을 눌러 주문"
+  "Tap a line to order": "줄을 눌러 주문",
+  "Warning": "경고",
+  "This game contains flashing images and sudden sounds.": "이 게임에는 깜박이는 화면과 갑작스러운 소리가 포함되어 있습니다.",
+  "Play without flashing": "깜박임 없이 플레이",
+  "Reduced motion is on, so it plays without flashing.": "동작 줄이기가 켜져 있어 깜박임 없이 재생됩니다.",
+  "Click to begin": "클릭해서 시작",
+  "Almost there...": "거의 다 됐어요...",
+  "Play the opening again": "오프닝 다시 재생",
+  "The opening plays on your next Play.": "오프닝은 다음 플레이 때 재생됩니다.",
+  "coldopen plays only in a development build, or with ?cmd=debug in the address.": "coldopen은 개발 빌드이거나 주소에 ?cmd=debug가 있을 때만 재생됩니다.",
+  "coldopen takes one look or none: plain, dry or plaindry.": "coldopen은 룩을 하나만 받거나 받지 않습니다: plain, dry, plaindry.",
+  "The opening is never played in a party.": "오프닝은 파티에서는 재생되지 않습니다.",
+  "There is no opening to play here.": "여기에는 재생할 오프닝이 없습니다.",
+  "coldstate and coldnext work only in a development build, or with ?cmd=debug in the address.": "coldstate와 coldnext는 개발 빌드이거나 주소에 ?cmd=debug가 있을 때만 작동합니다.",
+  "The opening is not playing.": "오프닝이 재생 중이 아닙니다.",
+  "coldskip belongs on the title page's address (?cmd=debug;coldskip), where it skips the opening at Play.": "coldskip은 타이틀 페이지의 주소(?cmd=debug;coldskip)에 붙이며, 플레이할 때 오프닝을 건너뜁니다.",
+  "W A S D to drive, Space for the handbrake, Shift for Sport": "W A S D로 운전, Space로 핸드브레이크, Shift로 스포츠",
+  "The stick drives. Double-tap the screen for the handbrake.": "스틱으로 운전합니다. 핸드브레이크는 화면을 두 번 탭하세요."
  },
  "signPatterns": [
   [

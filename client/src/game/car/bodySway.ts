@@ -16,11 +16,14 @@
  * **A hit.** A change of velocity too sudden to be the tyres' (more than `ACC_MOST` would give in the frame) is a hit: the rest of it is
  * given to the springs at once as a turn rate, so the body lurches toward what it struck.
  *
+ * **A car put at a speed.** A car that stood, going faster than any pull could have it (`putAtSpeed`), was set going and not hit: the body rests on its
+ * springs at that speed, already riding the grade it is on. A hit takes speed away, and is never taken for this.
+ *
  * Pure arithmetic over records; nothing is allocated, and nothing is thrown or left not a number whatever `dt` is.
  */
 import { AXLE_FRONT, AXLE_REAR } from "../../sim/car/tuning.js";
 import type { CarPose } from "./carPose.js";
-import { putSomewhere } from "./putSomewhere.js";
+import { putAtSpeed, putSomewhere } from "./putSomewhere.js";
 
 /** The lean a steady acceleration holds, radians for each m/s²: about 4 degrees of roll at the pavement's grip, and 2.3 of dive under the brake. */
 export const ROLL_PER = 0.009, PITCH_PER = 0.0045;
@@ -82,10 +85,16 @@ export function stepSway(s: Sway, pose: CarPose, dt: number, rough = 0): void {
   const step = dt > 0 ? (dt < DT_MOST ? dt : DT_MOST) : 0;
   // Further than the car's speed, this frame's or the last's, carries it in the frame: a long frame at speed is ground driven.
   const jumped = putSomewhere(Math.hypot(pose.x - s.x, pose.y - s.y, pose.z - s.z), Math.max(Math.hypot(vx, vz), Math.hypot(s.vx, s.vz)), step);
-  if (!s.started || jumped || step === 0) {
-    // A car new to the frame, or put somewhere, rests on its springs; a frame of no time only notes where the car is.
-    if (!s.started || jumped) {
+  const set = s.started && !jumped && putAtSpeed(Math.hypot(s.vx, s.vz), Math.hypot(vx, vz), step);
+  if (!s.started || jumped || set || step === 0) {
+    // A car new to the frame, put somewhere or put at a speed rests on its springs; a frame of no time only notes where the car is.
+    if (!s.started || jumped || set) {
       s.roll = 0; s.rollV = 0; s.pitch = 0; s.pitchV = 0; s.heave = 0; s.heaveV = 0;
+    }
+    // Put at a speed on a grade, the body is already rising or falling with its wheels: the nose's own axis says how steep it is.
+    if (set) {
+      const plan = Math.hypot(pose.matrix[0] as number, pose.matrix[2] as number);
+      if (plan > 0) s.heaveV = held(sane(pose.speed * (pose.matrix[1] as number) / plan), RISE_MOST);
     }
     s.x = sane(pose.x); s.y = sane(pose.y); s.z = sane(pose.z); s.vx = vx; s.vz = vz;
     s.started = true;

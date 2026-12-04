@@ -38,6 +38,7 @@ vi.mock("../../src/game/town/townTextures.js", async (original) => {
 
 const { townParts } = await import("../../src/game/town/townParts.js");
 const { TOWN_IMAGES } = await import("../../src/game/town/townTextures.js");
+const viewKeysModule = await import("../../src/game/car/viewKeys.js");
 
 function fakeHost(): { host: RenderHost; begun: Slices[] } {
   const begun: Slices[] = [];
@@ -100,5 +101,17 @@ describe("the town's count of its parts", () => {
     } finally {
       images.fake = false;
     }
+  });
+
+  it("clears a scene's script on release, so a scene that ends without its own cleanup leaves the keys and the gauges alone", () => {
+    const { VIEW_SCRIPT, VIEW_SEEN } = viewKeysModule;
+    const { host } = fakeHost();
+    const { side } = townParts(host);
+    VIEW_SCRIPT.set([{ at: 0, shot: 4 }], 22);
+    expect(VIEW_SCRIPT.active()).toBe(true);
+    side.releaseBodies();
+    side.release();
+    expect(VIEW_SCRIPT.active()).toBe(false);
+    expect(VIEW_SEEN.cine).toBe(false);
   });
 });

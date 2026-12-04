@@ -17,6 +17,7 @@ import {
   setThinInstances, type EngineContext, type MaterialPlugin, type Mesh, type PbrMaterialProps, type SceneContext,
 } from "@babylonjs/lite";
 import { modelUrl } from "@csarkosh/engine/game/assetUrls";
+import { modelsAhead } from "../modelsAhead.js";
 import { DRAW_ORDER, SEE_THROUGH_ORDER, createDrawOrders } from "@csarkosh/engine/game/lite/drawOrder";
 import { loadModel, type ModelPart } from "@csarkosh/engine/game/lite/forestModels";
 import { modelTextureOptions } from "@csarkosh/engine/game/lite/modelLoadOptions";
@@ -54,13 +55,19 @@ export type VehiclePartsHost = {
    */
   readonly cover?: { add(mesh: Mesh): void; remove(mesh: Mesh): void };
   readonly redrawCover?: () => void;
-  /** Resolves when meshes that have joined the scene can be drawn (`lateJoin.ts`): a model is ready, and its stand-ins go, only then. Absent, at once. */
-  readonly joined?: (meshes: readonly object[]) => Promise<void>;
+  /** Where the files are fetched ahead of their reading (`../modelsAhead.ts`): what to wait for before a file is read, or null where it is in. Absent: each is fetched and read at once. */
+  readonly fileAhead?: (url: string) => Promise<void> | null;
+  /** Resolves when meshes that have joined the scene can be drawn (`lateJoin.ts`): a model is ready, and its stand-ins go, only then. Absent, at once. `gone` says that they are wanted no more, which ends the wait. */
+  readonly joined?: (meshes: readonly object[], gone?: () => boolean) => Promise<void>;
 };
 
 export type VehicleParts = {
-  /** Begins loading the models the instances use. Once. */
+  /** Begins loading the models the instances use: once, or those that had not landed when it was held. */
   begin(): void;
+  /** Lets go of what is still being loaded or made, until `begin` is called again. What is in the scene whole stays, and lands hidden as its pipelines do. */
+  hold(): void;
+  /** Whether a file is still being fetched or read, one let go of by `hold` included: a read cannot be stopped half way. */
+  busy(): boolean;
   /** Shows the instances in the view and within reach. */
   seen(planes: readonly ViewFrustumPlane[]): void;
   /**
@@ -86,6 +93,8 @@ type Batch = {
   meshes: { mesh: Mesh; triangles: number }[];
   matrices: Float32Array;
   data: Float32Array;
+  /** Every mesh is in the scene and its pipelines are to come. */
+  joining: boolean;
   /** Every part is made: the model is shown whole or not at all. */
   ready: boolean;
   /** The instances shown now, as indices of `instances`. */
@@ -134,7 +143,7 @@ export function createVehicleParts(host: VehiclePartsHost, instances: readonly F
   for (const inst of instances) {
     let b = batches.get(inst.model);
     if (b === undefined) {
-      b = { id: inst.model, instances: [], meshes: [], matrices: new Float32Array(0), data: new Float32Array(0), ready: false, shown: [] };
+      b = { id: inst.model, instances: [], meshes: [], matrices: new Float32Array(0), data: new Float32Array(0), joining: false, ready: false, shown: [] };
       batches.set(inst.model, b);
       order.push(inst.model);
     }
@@ -172,11 +181,14 @@ export function createVehicleParts(host: VehiclePartsHost, instances: readonly F
     at.batch.matrices.set(matrixOf(inst), k * 16);
     for (const { mesh } of at.batch.meshes) flushThinInstances(mesh, k, 1);
   }
-  const loads = new AbortController();
+  let loads = new AbortController();
   const orders = createDrawOrders(DRAW_ORDER.bodies);
   const owners = new Map<string, object>();
   const materials: PbrMaterialProps[] = [];
   let pending = 0;
+  /** The loads that have not answered, whoever still wants them, and the models that will never be. */
+  let out = 0;
+  const gone = new Set<string>();
   let landed = 0;
   let began = false;
   let disposed = false;
@@ -207,6 +219,12 @@ export function createVehicleParts(host: VehiclePartsHost, instances: readonly F
     return made;
   }
 
+  /** One more is in, or will never be. Where others were let go of meanwhile (`hold`), the last is still to come. */
+  function done(): void {
+    pending--;
+    if (order.every((id) => batches.get(id)?.ready === true || gone.has(id))) resolveSettled();
+  }
+
   /** A model's meshes: a mesh a primitive of its file, all drawn with the model's instances. */
   function* make(batch: Batch, parts: readonly ModelPart[]): Slices {
     const n = batch.instances.length;
@@ -235,32 +253,41 @@ export function createVehicleParts(host: VehiclePartsHost, instances: readonly F
     }
     const landedNow = (): void => {
       if (disposed) return;
+      batch.joining = false;
       batch.ready = true;
       landed++;
-      pending--;
-      if (pending === 0) resolveSettled();
+      done();
     };
+    batch.joining = true;
     if (host.joined === undefined) landedNow();
-    else void host.joined(batch.meshes.map((m) => m.mesh)).then(landedNow);
+    else void host.joined(batch.meshes.map((m) => m.mesh), () => disposed).then(landedNow);
   }
 
   function fail(id: string, error: unknown): void {
+    gone.add(id);
     console.warn(`the vehicle model ${id} could not be loaded; its vehicles are not drawn:`, error);
-    pending--;
-    if (pending === 0) resolveSettled();
+    done();
   }
 
   function begin(): void {
     if (began || disposed) return;
     began = true;
-    pending = order.length;
-    for (const id of order) {
+    const wanted = order.filter((id) => batches.get(id)?.ready !== true && batches.get(id)?.joining !== true && !gone.has(id));
+    // (Those a hold kept, still joining, are counted already.)
+    pending += wanted.length;
+    const mine = loads;
+    const read = (id: string): void => {
       const batch = batches.get(id) as Batch;
+      const url = modelUrl(`models/${id}.glb`);
+      out++;
+      modelsAhead.began();
       const owner = {};
       owners.set(id, owner);
-      loadModel(host.engine, modelUrl(`models/${id}.glb`), ["LOD0"], loads.signal, modelTextureOptions(host.tier)).then(
+      loadModel(host.engine, url, ["LOD0"], loads.signal, modelTextureOptions(host.tier)).then(
         (model) => {
-          if (disposed) return;
+          out--;
+          modelsAhead.ended(url, true);
+          if (disposed || mine !== loads) return;
           const parts = model.get("LOD0") ?? [];
           if (parts.length === 0) {
             fail(id, new Error("the file has no LOD0"));
@@ -269,9 +296,36 @@ export function createVehicleParts(host: VehiclePartsHost, instances: readonly F
           host.jobs.begin(owner, make(batch, parts), true, OWNER_PREFIX + id);
         },
         (error: unknown) => {
-          if (!disposed) fail(id, error);
+          out--;
+          modelsAhead.ended(url, false);
+          if (!disposed && mine === loads) fail(id, error);
         },
       );
+    };
+    for (const id of wanted) {
+      const first = host.fileAhead?.(modelUrl(`models/${id}.glb`)) ?? null;
+      if (first === null) read(id);
+      // Held meanwhile, or let go: the file is in the browser's cache, and is read when it is wanted again.
+      else void first.then(() => void (!disposed && mine === loads && read(id)));
+    }
+  }
+
+  function hold(): void {
+    if (!began || disposed) return;
+    began = false;
+    pending = order.filter((id) => batches.get(id)?.joining === true).length;
+    loads.abort();
+    loads = new AbortController();
+    for (const b of batches.values()) {
+      if (b.ready || b.joining) continue;
+      const owner = owners.get(b.id);
+      if (owner !== undefined) host.jobs.cancel(owner);
+      for (const { mesh } of b.meshes) {
+        host.cover?.remove(mesh);
+        removeFromScene(host.scene, mesh);
+        disposeMeshGpu(mesh);
+      }
+      b.meshes.length = 0;
     }
   }
 
@@ -316,6 +370,8 @@ export function createVehicleParts(host: VehiclePartsHost, instances: readonly F
 
   return {
     begin,
+    hold,
+    busy: () => out > 0,
     seen,
     moved,
     ready: (model) => batches.get(model)?.ready === true,

@@ -17,12 +17,13 @@
  */
 import {
   addToScene, createMeshFromData, createPbrMaterial, disposeMeshGpu, removeFromScene,
-  type MaterialPlugin, type Mesh, type SceneContext,
+  type Mesh, type SceneContext,
 } from "@babylonjs/lite";
 import { DRAW_ORDER, SEE_THROUGH_ORDER } from "@csarkosh/engine/game/lite/drawOrder";
 import { baseColourPlugin } from "@csarkosh/engine/game/lite/forestPlugins";
 import type { NoPartsApi } from "@csarkosh/engine/game/lite/noParts";
 import type { RenderGame, RenderPlayer, RenderState } from "@csarkosh/engine/game/lite/renderGame";
+import { glowPlugin } from "../game/coldOpen/glow.js";
 import type { StreetStaging } from "./streetStage.js";
 
 /** The town's part of the renderer, as `townPartsWith` makes it. */
@@ -34,21 +35,6 @@ export const GLOW_MESH = "film.glow";
 
 /** The card's place among the see-through draws: first of them, under the motes, since it lies beyond them all. */
 export const GLOW_ORDER = SEE_THROUGH_ORDER.motes - 1;
-
-/** A WGSL float literal. */
-const f32 = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
-
-/**
- * The card's own light: at the point before the lights, its colour (the material's white times its corner's tint) times `gain` becomes what
- * it gives off, and its lit colour is taken away, so the scene's lights add nothing to it. The air's plugin fogs the result after.
- */
-export function glowPlugin(gain: number): MaterialPlugin {
-  return {
-    name: "FilmGlow",
-    priority: 100,
-    getCustomCode: (stage) => (stage === "fragment" ? { CUSTOM_FRAGMENT_BEFORE_LIGHTS: `emissive=baseColor*${f32(gain)};surfaceAlbedo=vec3<f32>(0.0);` } : null),
-  };
-}
 
 /** A frame's state with no cars: the town draws none. */
 const NO_CARS: readonly never[] = [];

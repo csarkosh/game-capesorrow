@@ -553,7 +553,24 @@
   "choose": "choisir",
   "order": "commander",
   "put away": "ranger",
-  "Tap a line to order": "Touchez une ligne pour commander"
+  "Tap a line to order": "Touchez une ligne pour commander",
+  "Warning": "Avertissement",
+  "This game contains flashing images and sudden sounds.": "Ce jeu contient des images clignotantes et des sons soudains.",
+  "Play without flashing": "Jouer sans clignotements",
+  "Reduced motion is on, so it plays without flashing.": "La réduction des animations est activée, donc le jeu se déroule sans clignotements.",
+  "Click to begin": "Cliquez pour commencer",
+  "Almost there...": "Presque prêt...",
+  "Play the opening again": "Rejouer l’ouverture",
+  "The opening plays on your next Play.": "L’ouverture sera jouée à votre prochain lancement.",
+  "coldopen plays only in a development build, or with ?cmd=debug in the address.": "coldopen ne fonctionne que dans une version de développement, ou avec ?cmd=debug dans l’adresse.",
+  "coldopen takes one look or none: plain, dry or plaindry.": "coldopen accepte un aspect ou aucun : plain, dry ou plaindry.",
+  "The opening is never played in a party.": "L’ouverture n’est jamais jouée en groupe.",
+  "There is no opening to play here.": "Il n’y a pas d’ouverture à jouer ici.",
+  "coldstate and coldnext work only in a development build, or with ?cmd=debug in the address.": "coldstate et coldnext ne fonctionnent que dans une version de développement, ou avec ?cmd=debug dans l’adresse.",
+  "The opening is not playing.": "L’ouverture n’est pas en cours.",
+  "coldskip belongs on the title page's address (?cmd=debug;coldskip), where it skips the opening at Play.": "coldskip se place dans l’adresse de la page de titre (?cmd=debug;coldskip), où il saute l’ouverture au lancement.",
+  "W A S D to drive, Space for the handbrake, Shift for Sport": "W A S D pour conduire, Space pour le frein à main, Shift pour Sport",
+  "The stick drives. Double-tap the screen for the handbrake.": "Le joystick conduit. Touchez deux fois l'écran pour le frein à main."
  },
  "signPatterns": [
   [

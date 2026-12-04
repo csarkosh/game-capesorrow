@@ -24,6 +24,24 @@ export function resetLedger(): void {
   STANDING.length = 0;
 }
 
+/**
+ * Runs `fn` on an empty ledger of its own, and puts back the one noted before: for a pass over the town's walls that draws nothing
+ * (`buildingLitWindows`), which may run while the town is being built and must leave no face or piece noted in its way.
+ */
+export function ledgerAside<T>(fn: () => T): T {
+  const faces = [...LEDGER.entries()];
+  const pieces = STANDING.splice(0, STANDING.length);
+  LEDGER.clear();
+  try {
+    return fn();
+  } finally {
+    LEDGER.clear();
+    for (const [k, list] of faces) LEDGER.set(k, list);
+    STANDING.length = 0;
+    STANDING.push(...pieces);
+  }
+}
+
 /** Whether a piece of plan radius `r` at (x, z) clears every piece noted. */
 export function standClear(x: number, z: number, r: number): boolean {
   return !STANDING.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r);
