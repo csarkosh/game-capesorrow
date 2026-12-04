@@ -11,11 +11,12 @@
  *     home (the nearest that lies toward home from where she stops), and with no red window at all, the fronts across the street;
  *   - up to the sky (`SKY` radians over the level) at the second, then down along the empty street, the way away from home, `STREET`
  *     seconds later;
- *   - to home at the third, pitched to its height where one is given (its light's: a house up a hill is looked up at). There she stands,
+ *   - to home at the third, pitched to its height where one is given (where home is looked at: a flat's middle at half its height, a
+ *     house's light; a building up a hill is looked up at). There she stands,
  *     facing home, and the script ends. Where home is out of sight, "home" is the end of the way's first stretch (`coldWorld.ts`).
  * - **The zoom on home** (`openingZoom`): from the turn to home's end at the third mark to her line's end, the lens narrows on it, a slow
  *   push in on a smoothstep from the game's lens to one that frames home (`ZOOM.frame` metres across at its distance, never narrower than
- *   `ZOOM.lens`), by the same clock as the looks (`zoomLensAt`); then, as the controls are hers, widened back to the game's lens over
+ *   `ZOOM.lens`: `zoomLens`), by the same clock as the looks (`zoomLensAt`); then, as the controls are hers, widened back to the game's lens over
  *   `ZOOM.widen` seconds of play (`widenLensAt`). The side writes it to the stage.
  *
  * Yaw and pitch are the engine's (`lookSteer.ts`): yaw 0 faces +z, a positive pitch looks down.
@@ -216,9 +217,14 @@ export type OpeningZoom = { readonly at: number; readonly full: number; readonly
  */
 export function openingZoom(marks: readonly number[], stop: { x: number; z: number }, home: { x: number; z: number }, end: number, normal: number = GAME_FOV): OpeningZoom {
   const [m0 = LINE_AT + 1, m1 = m0 + 4, m2 = m1 + 4] = marks;
+  return { at: m2, full: Math.max(end, m2 + 1), lens: zoomLens(stop, home, normal) };
+}
+
+/** The lens the zoom narrows to on `home` from `stop` (radians): the one that frames `ZOOM.frame` metres at its distance, never narrower than `ZOOM.lens` and never wider than the game's own. */
+export function zoomLens(stop: { x: number; z: number }, home: { x: number; z: number }, normal: number = GAME_FOV): number {
   const d = Math.hypot(home.x - stop.x, home.z - stop.z);
   const framed = 2 * Math.atan(ZOOM.frame / 2 / Math.max(d, 1e-6));
-  return { at: m2, full: Math.max(end, m2 + 1), lens: Math.min(normal, Math.max(ZOOM.lens, framed)) };
+  return Math.min(normal, Math.max(ZOOM.lens, framed));
 }
 
 /** The lens at scene time `t` on the zoom: the game's own before it begins, eased in (starting and stopping softly) to its lens by its end, and held. */

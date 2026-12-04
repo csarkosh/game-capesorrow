@@ -25,7 +25,7 @@ import { directorTown } from "../../src/game/coldOpen/coldTown.js";
 import { KEEP_TAPER } from "../../src/game/town/townMaterial.js";
 import { sightBlocked, townSkyline } from "../../src/game/coldOpen/skyline.js";
 import { walkGround } from "../../src/sim/car/start.js";
-import { FACE_ALONG, homeFor, pointAlong } from "../../src/game/coldOpen/home.js";
+import { FACE_ALONG, FLAT_LENS_MOST, homeFor, pointAlong } from "../../src/game/coldOpen/home.js";
 import { COLD_WINDOWS, homeLightKnob } from "../../src/game/coldOpen/coldLight.js";
 import { COLD_DEBUG_DEV_ONLY, COLD_OPEN_NOT_PLAYING } from "../../src/game/words.js";
 import { answerColdOpen, COLD_LOOK_NAMES } from "../../src/game/coldOpen/coldOpenCommand.js";
@@ -108,9 +108,10 @@ describe("the cold-open game", () => {
     const stop = barExitStop(door, aim);
     expect(o.keys.at(-1)!.pos).toEqual(stop.pos);
     expect(o.keys.at(-1)!.look).toEqual(stop.look);
-    // Home: its light's place where it is in sight from the start (its height too, for the last look's pitch), else the way home.
+    // Home: where it is looked at (a flat's middle at half its height), in sight from the start (its height too, for the last look's pitch).
     const home = homeFor(SEED)!;
-    expect(aim).toEqual(home.seen ? { x: home.porch.x, y: home.porch.y, z: home.porch.z } : expect.anything());
+    expect(home.seen).toBe(true);
+    expect(aim).toEqual({ x: home.aim.x, y: home.aim.y, z: home.aim.z });
     // Her line from 0:03, her looks on its marks; the controls hers as its last word ends.
     expect(o.lineAt).toBe(LINE_AT);
     const said = HER_MANIFEST[0]!;
@@ -155,24 +156,26 @@ describe("the opening's last look and its zoom, on real towns", () => {
   /** The eye's height at the opening's stop, and the angle under the level from it to a point. */
   const eyeY = (seed: number): number => coldOpening(seed)!.door.y + 1.6;
 
-  it("pitches the last look to home's light on the towns where it stands highest over her (seeds 7 and 17), so the zoom keeps it in frame", () => {
-    for (const seed of [7, 17]) {
+  it("pitches the last look to home's middle on the towns where it stands nearest her (seeds 17 and 13), so the zoom keeps it in frame", () => {
+    for (const seed of [17, 13]) {
       const home = homeFor(seed)!;
       expect(home.seen, `seed ${seed}`).toBe(true);
+      expect(home.kind, `seed ${seed}`).toBe("flat");
       const o = openingFor(seed, false, directorTown(seed, walkGround(seed)))!;
       const stop = o.keys.at(-1)!.pos;
-      const want = Math.atan2(-(home.porch.y - eyeY(seed)), Math.hypot(home.porch.x - stop.x, home.porch.z - stop.z));
-      // About one and a half degrees up on seed 7 and one on seed 17 (the most of the estuary towns' homes in sight): looked up at.
-      expect(want, `seed ${seed}`).toBeLessThan(-0.01);
+      const want = Math.atan2(-(home.aim.y - eyeY(seed)), Math.hypot(home.aim.x - stop.x, home.aim.z - stop.z));
+      // A flat four storeys tall 52 and 60 m off, its middle at half its height: looked up at.
+      expect(want, `seed ${seed}`).toBeLessThan(-0.05);
       expect(o.keys.at(-1)!.look.pitch, `seed ${seed}`).toBeCloseTo(want, 9);
-      expect(o.keys.at(-1)!.look.yaw, `seed ${seed}`).toBeCloseTo(Math.atan2(home.porch.x - stop.x, home.porch.z - stop.z), 9);
-      // The zoom on it, its lens the narrowest, its light at the middle of the frame.
-      expect(o.zoom!.lens, `seed ${seed}`).toBe(ZOOM.lens);
+      expect(o.keys.at(-1)!.look.yaw, `seed ${seed}`).toBeCloseTo(Math.atan2(home.aim.x - stop.x, home.aim.z - stop.z), 9);
+      // The zoom on it, its lens a push in, its middle at the middle of the frame.
+      expect(o.zoom!.lens, `seed ${seed}`).toBeLessThanOrEqual(FLAT_LENS_MOST);
+      expect(o.zoom!.lens, `seed ${seed}`).toBeGreaterThan(ZOOM.lens);
     }
   }, timeLimit(240_000));
 
-  it("where home is out of sight (seeds 5 and 6), pushes in along the route's first stretch and ends her look there; calm, no zoom", () => {
-    for (const seed of [5, 6]) {
+  it("where home is out of sight (seeds 3 and 10), pushes in along the route's first stretch and ends her look there; calm, no zoom", () => {
+    for (const seed of [3, 10]) {
       const home = homeFor(seed)!;
       expect(home.seen, `seed ${seed}`).toBe(false);
       const town = directorTown(seed, walkGround(seed));
@@ -264,8 +267,8 @@ describe("the red windows her first look finds, on real towns", () => {
     expect(end.x).toBeGreaterThan(69);
   });
 
-  it("ends a hidden home's stretch where her eye still sees it (seeds 1, 5, 6, 16 and 22): no building stands in the zoom's middle", () => {
-    for (const seed of [1, 5, 6, 16, 22]) {
+  it("ends a hidden home's stretch where her eye still sees it (seeds 3, 10 and 23): no building stands in the zoom's middle", () => {
+    for (const seed of [3, 10, 23]) {
       expect(homeFor(seed)!.seen, `seed ${seed}`).toBe(false);
       const ground = walkGround(seed);
       const { door, aim } = coldOpening(seed)!;

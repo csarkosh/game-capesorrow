@@ -1542,31 +1542,43 @@ the same town. The code is `client/src/game/coldOpen/`.
   windows and no people (`townPartsWith({ ..., people: false })`: nobody outside or in the rooms, no walkers, so no
   captions and no murmur) and with neither arm loaded ahead (`armsAhead: false`: the scene shows none), and a side whose
   clock is held (`walkSide(host, true)`).
-- **Home** (`home.ts`): the house the walk heads to, chosen from each town's plan: an open house whose light can be
-  seen from the start. In sight is the 2.5D test below, from the door or the street's middle beside it, to the light
-  or its glow; that test knows the buildings only, not the trees, the ground or the fog, so it is trusted only within
-  260 m in a straight line (`SIGHT_REACH`): a light the test passes 360 m off was the tree line in the fog on the
-  screen, one 241 m off a visible point. A light in sight counts only with an honest way to it: no longer along the
-  streets than 1.6 times its straight distance (`ROUTE_STRETCH`), so that the goal the player sees is one they can
-  walk to, not a light across water or a hill with the streets going far round. The rules, in order (`HOME_RULES`,
-  `pickHome`): of the houses whose light is in sight within the reach with an honest way, the one furthest off in a
-  straight line (ties to the shorter way along the streets, then to the first in the plan); where none is, the nearest
-  in sight beyond the reach with an honest way; where no light in sight has one, a hidden one 300 to 700 m off along
-  the streets, then 180 to 420 m, then 120 to 600 m, the one whose way is nearest straight and whose length is nearest
-  500 m; and where none of these is, no home. Within its bound the way's length does not steer the choice: at play's
-  walk such a home is under a minute off, and the scene goes on at the porch. Its porch light stands a metre out from
-  the middle of its front, 2.4 m up; where the porch is hidden but an upper window of a house of two storeys or more
-  would show over the low fronts, the light stands at that window instead, 1.2 m under the eave. The route there on
-  foot is the map's (`planRoute`). On the estuary towns (the town's generator 44) the houses stand 150 m and more from the
-  bar's door behind the downtown's fronts: over the first 24 world seeds the light is in sight within the reach with an
-  honest way in 2 (seeds 7 and 17, 219 and 248 m off) and in sight at all in 4 (`homeSight.test.ts` pins both); seeds 8
-  and 19 choose a light beyond the reach (492 and 918 m off). In the other 20, the game's own seed among them, the lights
-  in sight are across the river, the long way about, or none is in sight at all, and they fall back to a hidden home 446 to
-  514 m along the streets, the opening's zoom pushing in along the way's first stretch. A player who reaches the porch
-  finds nothing opens (no press is acted on), and the visits go on.
+- **Home** (`home.ts`): the building the walk heads to, chosen from each town's plan, and seen from the start. In sight is the
+  2.5D test below, from the door or the street's middle beside it; that test knows the buildings only, not the trees, the ground or
+  the fog, so it is trusted only within 260 m in a straight line (`SIGHT_REACH`): a light the test passes 360 m off was the tree
+  line in the fog on the screen, one 241 m off a visible point. A building in sight counts only with an honest way to it: no longer
+  along the streets than 1.6 times its straight distance (`ROUTE_STRETCH`), so that the goal the player sees is one they can walk to,
+  not a building across water or a hill with the streets going far about. The rules, in order (`HOME_RULES`, `chooseFrom`):
+  - **The nearest flat in sight** (`pickFlat`, the rule `flat`). In the estuary town the houses stand 150 m and more behind the
+    downtown's fronts and are seldom in sight from the bar's door; its flats are. Of the open apartment buildings, boarding houses
+    and hotels (`FLAT_KINDS`), none of them a place every town has (the office, the lodging, the bar, the cafe or the restaurant),
+    the one nearest the bar's door in a straight line whose building is in plain sight, within the reach, with an honest way, and far
+    enough off that the opening's zoom on it is a push in: the lens that frames it (`zoomLens`, from where her look ends) no wider than
+    `FLAT_LENS_MOST` (0.7 rad), so a flat next door to the bar is not home (ties to the shorter way, then to the first in the plan).
+    *In plain sight* is the test on the whole building: on a wall turned to an eye, points 0.3 m out of it (`SIGHT_OUT`) at five
+    stations and four heights between its floor and its eave, and half of them (`PLAIN_SHARE`) or more clear. She walks to its street
+    door (its dwelling's front door where the plan gives one, else of its stair's door and its units' street doors the one nearest the
+    bar's), a metre out of the wall (past a porch's deck where it has one, up the porch's steps), and the route comes to it past a car
+    parked at the curb before it (`pastTheCurb`: along the street to the nearest gap within 15 m, in to the sidewalk and along it).
+    The opening looks at and frames its middle at half its height (`aim`), so the whole building is in the frame.
+  - **Where no flat qualifies, a house**, as the rules for it have been (`HOUSE_RULES`, `pickHome`): of the houses whose light is in
+    sight within the reach with an honest way, the one furthest off in a straight line (ties to the shorter way along the streets,
+    then to the first in the plan); where none is, the nearest in sight beyond the reach with an honest way; where no light in sight
+    has one, a hidden one 300 to 700 m off along the streets, then 180 to 420 m, then 120 to 600 m, the one whose way is nearest
+    straight and whose length is nearest 500 m; and where none of these is, no home. Within its bound the way's length does not steer
+    the choice. A house's light stands a metre out from the middle of its front, 2.4 m up; where the porch is hidden but an upper
+    window of a house of two storeys or more would show over the low fronts, the light stands at that window instead, 1.2 m under the
+    eave. A house is walked to and looked at where its light stands.
+
+  The route there on foot is the map's (`planRoute`). Over the 28 worlds the tests name (the four game seeds and 1 to 24, the
+  estuary towns of the town's generator 44), home is a flat on 25 (`homeFlat.test.ts`): 52 to 222 m off in a straight line, 65 to
+  234 m along the streets, the zoom's lens 0.45 to 0.69 rad. The wall seen is its front, down the bar's own street at a low angle (2
+  to 8 degrees off the wall's line). On seeds 3, 10 and 23 every flat in plain sight stands within 53 m of the bar, too near for a
+  push in, no house's light is in sight with an honest way, and home is a hidden house 421 to 463 m off in a straight line, the
+  opening's zoom pushing in along the way's first stretch. A player who reaches the door finds nothing opens (no press is acted on),
+  and the visits go on.
 - **The world and the wire** (`coldWorld.ts`): the walk's, with the walker started in the bar's doorway facing out (`coldSpawn`;
   the opening below walks her onto the sidewalk, and under the calm choice she starts there, facing along the route home, toward its
-  point 25 m on, `FACE_ALONG`; a town with no house faces up the bar's street, the way the ground climbs); no car in the world; and no press acted on, so no car's door and no building's door opens. The renderer's first build is centred there too (`startOf`). The world's worker still prepares
+  point 25 m on, `FACE_ALONG`; a town with no home faces up the bar's street, the way the ground climbs); no car in the world; and no press acted on, so no car's door and no building's door opens. The renderer's first build is centred there too (`startOf`). The world's worker still prepares
   the ground around the municipal building, which is downtown with the bar.
 - **The side** (`coldSide.ts`) has none of the detective's things: no hand, torch or watch (put down, and F and G not
   listened for), no map (so Tab opens none), no line at a door, no lamp, and the interact and lamp bits taken out of every command;
@@ -1584,7 +1596,7 @@ the same town. The code is `client/src/game/coldOpen/`.
   - **The looks**, each reaching its target in `TURN` (1.2 s) on a smoothstep, on the sounds of her line (its marks, 0.90, 4.75 and
     8.59 s into the file, `HER_LINES`): to the nearest red window in sight across the street ("What?"); up to the sky, `SKY` (0.5 rad)
     over the level ("And why"), then down along the empty street away from home `STREET` (1.6 s) later; and to home, pitched to
-    its light's height ("Something's"). Where no red window is in sight across the street, the look goes to the nearest one toward home, and with no red
+    the height it is looked at (a flat's middle, a house's light: "Something's"). Where no red window is in sight across the street, the look goes to the nearest one toward home, and with no red
     window at all to the fronts across the street (`ACROSS`, 18 m out and 4 m up). The red windows (`redWindows`, within 60 m) are
     the front windows of homes (and of the flats and hotel rooms over them) that the evening lights in play and the town keeps red
     (all of them within its reach: `sceneRedFor`), and the windows or shop rooms the town lights red for the scene, never home's own,
@@ -1594,7 +1606,7 @@ the same town. The code is `client/src/game/coldOpen/`.
     that frames `ZOOM.frame` (40 m) at its distance, never narrower than `ZOOM.lens` (0.45 rad), by the line's clock as the looks are,
     so a pause holds it and a part spoken again eases it back as it does the look. Then, as the controls are hers, it is widened back
     to the game's lens over `ZOOM.widen` (1.5 s) of play. The renderer's part hands it to the engine as the shot's lens. The last
-    look is pitched to home's light (`barExitStop`), so the narrow lens keeps a house up or down a slope in the frame. Where home is
+    look is pitched to where home is looked at (`barExitStop`), so the narrow lens keeps a flat whole, or a house up or down a slope, in the frame. Where home is
     out of sight, "home" for the last look and the zoom is the end of the way's first stretch (`stretchEnd`: walking the route from
     25 m on, the last point within `STRETCH_TURN`, 0.12 rad, of the way to the first and in her sight by the skyline, no further than
     `STRETCH_MOST`, 160 m), at an eye's height over the ground there: the way she is to walk, with no building in the zoom's middle;
@@ -1823,7 +1835,8 @@ the same town. The code is `client/src/game/coldOpen/`.
   and in 10 of the 25 the scene lights the nearest red. In play and the title
   film the keep is everything (`townKeep` 1, 50; no circle; no place lit).
   Home is washed whole in a soft white by the town's material (`townHomeWash.wgsl`, gated on its gain in `townWashC`, 0 in play):
-  a box on the plan's own axes about the house (`homeBox`: its footprint, 0.6 m about it for the eaves, 4 m out over its porch and
+  a box on the plan's own axes about the building (`homeBox`: its footprint, 0.6 m about it for the eaves, or half the gap to a
+  neighbour nearer than 1.2 m (a flat in a row: none of its neighbour is washed), 4 m out over its door, porch and
   steps, from under its walls' base to 1.5 m over its roof), inside which every surface is lit by the wash (its own colour raised to
   a floor of 0.35, a little less toward the top) and every window (never lit, or lit with a window's glow) glows the wash's colour
   whole. Past the box, out to 2 m, only the ground before it catches the spill (a surface facing up, at most 3 m over the box's foot):
@@ -1989,8 +2002,8 @@ the same town. The code is `client/src/game/coldOpen/`.
   `globalThis.__portAshtonCold` (`coldDebug.ts`): `state()`, the scene's state, as a plain copy: its `phase` (`walk`
   before the first visit, `visits`, `hold` and `caught`), the visits' own (`step`, how many have come, the one on the stage and
   how far off it stands, its fade, how each was placed, `how` and `record`, whether the scene is calm) and the creature as it
-  stands, with the player's place and facing, the eye and home's light; `next()`, what `coldnext` does, returning its line; and `route()`, the way home on foot from the scene's start as the scene plans it
-  (`homeFor`'s route), points `{x, z}` in walking order from the bar's door to the porch, a copy, or none where there is no
+  stands, with the player's place and facing, the eye and where home is walked to (a flat's street door, a house's light); `next()`, what `coldnext` does, returning its line; and `route()`, the way home on foot from the scene's start as the scene plans it
+  (`homeFor`'s route), points `{x, z}` in walking order from the bar's door to home's door or porch, a copy, or none where there is no
   home; and `light(values?)`, home's wash to tune on the screen (`homeLight` in `coldLight.ts`, a knob made once per
   game in `coldGame.ts` as the stage is): with nothing, its values in force; with an object, any of `r`, `g`, `b` (its
   colour before the grade), the walls' gains far and near (`gain`, `nearGain`), the windows' (`windows`, `nearWindows`),

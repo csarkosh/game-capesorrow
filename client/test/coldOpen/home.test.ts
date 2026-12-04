@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { coldStart } from "../../src/game/coldOpen/coldWorld.js";
 import {
-  FACE_ALONG, HALO, HOME_AIM, HOME_FALLBACKS, HOME_FAR, HOME_NEAR, HOME_RULES, PORCH_LIFT, PORCH_OUT, ROUTE_STRETCH, SIGHT_REACH, WINDOW_BELOW_EAVE, WINDOW_OUT, homeCandidates, homeFor, pickHome, pointAlong,
+  FACE_ALONG, HALO, HOME_AIM, HOME_FALLBACKS, HOME_FAR, HOME_NEAR, HOME_RULES, HOUSE_RULES, PORCH_LIFT, PORCH_OUT, ROUTE_STRETCH, SIGHT_REACH, WINDOW_BELOW_EAVE, WINDOW_OUT, homeCandidates, homeFor, pickHome, pointAlong,
   type HomeCandidate,
 } from "../../src/game/coldOpen/home.js";
 import { eaveOf, sightBlocked, townSkyline } from "../../src/game/coldOpen/skyline.js";
@@ -22,9 +22,14 @@ import { bearingU } from "../../src/sim/town/bearings.js";
 import { planFor } from "../../src/sim/town/planFor.js";
 import { siteFor } from "../../src/sim/town/siteFor.js";
 
-/** Home: the house the walk heads to, its light, the way there, and the start that faces along it, on the game's seed and two others. */
+/**
+ * Home's house: where no flat qualifies (`homeFlat.test.ts`), the house the walk heads to, its light, the way there; and the start that
+ * faces along the way home, on the game's seed and two others.
+ */
 
 const SEEDS = [20261121, 1, 6];
+/** The worlds of the 28 whose home is a house: no flat in plain sight within the reach stands far enough off for the zoom to push in. */
+const HOUSE_SEEDS = [3, 10, 23];
 
 /** Whether (x, z) is under a house's porch roof as it is drawn (`porchRoof.ts`). */
 function underAPorch(seed: number, b: Building, x: number, z: number): boolean {
@@ -41,18 +46,21 @@ function underAPorch(seed: number, b: Building, x: number, z: number): boolean {
 
 describe("home", () => {
   it("is an open house whose light is in sight within the reach, else in sight beyond it, else hidden in the old span; its light at its front door or an upper window", () => {
-    for (const seed of SEEDS) {
+    for (const seed of HOUSE_SEEDS) {
       const ground = walkGround(seed);
       const home = homeFor(seed)!;
       expect(home, `seed ${seed}`).not.toBeNull();
       const b = planFor(seed).buildings[home.building]!;
       expect([b.kind, b.state]).toEqual(["house", "open"]);
+      expect(home.kind, `seed ${seed}`).toBe("house");
+      // A house is looked at where its light stands.
+      expect(home.aim, `seed ${seed}`).toEqual(home.porch);
       const door = arriveOut(roomOf(seed, 1) as InsideRoom);
       const [length] = routeLengths(graphFor(mapDataFor(seed)), "foot", door.x, door.z, [home.porch]);
       const straight = Math.hypot(home.porch.x - door.x, home.porch.z - door.z);
       // The rule that chose it holds of it: in sight and within the reach in a straight line; in sight and beyond it; or hidden, in the
       // old span along the streets or one of the nearer spans.
-      expect(HOME_RULES, `seed ${seed}`).toContain(home.rule);
+      expect(HOUSE_RULES, `seed ${seed}`).toContain(home.rule);
       expect(home.seen, `seed ${seed}`).toBe(home.rule !== "hidden");
       if (home.rule === "within") expect(straight, `seed ${seed}`).toBeLessThanOrEqual(SIGHT_REACH);
       else if (home.rule === "beyond") expect(straight, `seed ${seed}`).toBeGreaterThan(SIGHT_REACH);
@@ -62,13 +70,14 @@ describe("home", () => {
         const spans = [[HOME_NEAR, HOME_FAR] as const, ...HOME_FALLBACKS];
         expect(spans.some(([near, far]) => length! >= near && length! <= far), `seed ${seed}: ${length} m`).toBe(true);
       }
-      // The light stands at the house's front, over the floor there: at the porch, or under the eave at an upper window. These homes'
-      // porch lights stand in the open, under no porch's roof (the rule under a roof is held on every porch light of 25 seeds in
-      // `steppedGround.test.ts`).
+      // The light stands at the house's front, over the floor there: at the porch, or under the eave at an upper window. In the open
+      // `PORCH_LIFT` over the floor; under a porch's roof (seed 3's) no higher (the rule under a roof is held on every porch light of 25
+      // seeds in `steppedGround.test.ts`).
       const out = home.light === "porch" ? PORCH_OUT : WINDOW_OUT;
       if (home.light === "porch") {
-        expect(underAPorch(seed, b, home.porch.x, home.porch.z), `seed ${seed}`).toBe(false);
-        expect(home.porch.y).toBeCloseTo(footGround(seed).heightAt(home.porch.x, home.porch.z) + PORCH_LIFT, 6);
+        const lift = footGround(seed).heightAt(home.porch.x, home.porch.z) + PORCH_LIFT;
+        if (underAPorch(seed, b, home.porch.x, home.porch.z)) expect(home.porch.y, `seed ${seed}`).toBeLessThanOrEqual(lift + 1e-9);
+        else expect(home.porch.y, `seed ${seed}`).toBeCloseTo(lift, 6);
       } else {
         expect(b.storeys, `seed ${seed}`).toBeGreaterThanOrEqual(2);
         expect(home.porch.y).toBeCloseTo(eaveOf(b, siteFor(seed).anchor, ground) - WINDOW_BELOW_EAVE, 6);
@@ -99,8 +108,9 @@ describe("home", () => {
   it("is the furthest in a straight line whose light is in sight within the reach; else the nearest in sight beyond it; else a hidden one in the old span; else none", () => {
     expect(SIGHT_REACH).toBe(260);
     expect(ROUTE_STRETCH).toBe(1.6);
-    // The fallbacks, in their order.
-    expect(HOME_RULES).toEqual(["within", "beyond", "hidden"]);
+    // The fallbacks, in their order, after the nearest flat in sight.
+    expect(HOUSE_RULES).toEqual(["within", "beyond", "hidden"]);
+    expect(HOME_RULES).toEqual(["flat", "within", "beyond", "hidden"]);
     // The old span and its aim, read now only by the hidden fallback.
     expect([HOME_NEAR, HOME_FAR, HOME_AIM]).toEqual([300, 700, 500]);
     expect(HOME_FALLBACKS).toEqual([[180, 420], [120, 600]]);
@@ -141,25 +151,25 @@ describe("home", () => {
     expect(pickHome([])).toBeNull();
   });
 
-  it("is in sight from the start within the reach where the town has one (seed 17): the light up the street the player faces", () => {
-    // The estuary towns of the game's seeds hide every house from the bar's door: seed 17's home is in sight 248 m off.
+  it("chooses a house in sight from the start within the reach where the town has one (seed 17), though a flat is home there", () => {
+    // The estuary towns of the game's seeds hide every house from the bar's door: seed 17's house in sight is 248 m off. Its home is the
+    // nearest flat in sight, which comes first; the house rules would choose this one.
     const seed = 17;
-    const ground = walkGround(seed);
-    const home = homeFor(seed)!;
-    const sky = townSkyline(seed, ground);
-    const s = home.start;
-    expect(home.seen).toBe(true);
-    expect(home.rule).toBe("within");
-    expect(Math.hypot(home.porch.x - s.x, home.porch.z - s.z)).toBeLessThanOrEqual(SIGHT_REACH);
+    expect(homeFor(seed)!.rule).toBe("flat");
+    const houses = homeCandidates(seed)!;
+    const pick = pickHome(houses)!;
+    expect(pick.rule).toBe("within");
+    const h = houses[pick.index]!;
+    expect(h.seen).toBe(true);
+    const door = arriveOut(roomOf(seed, 1) as InsideRoom);
+    expect(Math.round(h.straight)).toBe(248);
+    expect(Math.hypot(h.light.x - door.x, h.light.z - door.z)).toBeLessThanOrEqual(SIGHT_REACH);
     // From the door or the middle of the street beside it, to the lamp or its glow over it.
-    const mid = snapTo(graphFor(mapDataFor(seed)), "foot", s.x, s.z)!;
+    const mid = snapTo(graphFor(mapDataFor(seed)), "foot", door.x, door.z)!;
     const foot = footGround(seed);
-    const clear = [s, mid].some((e) => [0, HALO].some((up) => !sightBlocked(sky, e.x, foot.heightAt(e.x, e.z) + 1.6, e.z, home.porch.x, home.porch.y + up, home.porch.z)));
+    const sky = townSkyline(seed, walkGround(seed));
+    const clear = [door, mid].some((e) => [0, HALO].some((up) => !sightBlocked(sky, e.x, foot.heightAt(e.x, e.z) + 1.6, e.z, h.light.x, h.light.y + up, h.light.z)));
     expect(clear).toBe(true);
-    // Ahead of the player as they start, within the frame's half width.
-    const bx = home.porch.x - s.x;
-    const bz = home.porch.z - s.z;
-    expect((bx * Math.sin(s.yaw) + bz * Math.cos(s.yaw)) / Math.hypot(bx, bz)).toBeGreaterThan(Math.cos((40 * Math.PI) / 180));
   }, timeLimit(120_000));
 });
 
@@ -179,23 +189,24 @@ describe("the houses weighed", () => {
   }, timeLimit(240_000));
 });
 
-describe("home on seeds 3 and 7", () => {
-  it("is not a light in sight across a long way about: seed 3 falls back to a hidden one, seed 7 chooses a nearer light with an honest way", () => {
+describe("the house rules on seeds 3 and 7", () => {
+  it("choose no light in sight across a long way about: seed 3 falls back to a hidden one, seed 7 to a nearer light with an honest way", () => {
     // Seed 3's furthest light in sight within the reach is 251 m off and 665 m along the streets (across the river), and no light in sight,
-    // within the reach or beyond it, has an honest way: it falls back to a hidden one. Seed 7's is 223 m off and 363 m along; a light 219 m off
-    // with a way of 346 m is chosen instead.
+    // within the reach or beyond it, has an honest way: it falls back to a hidden one, and it is home (no flat qualifies there). Seed 7's
+    // is 223 m off and 363 m along; a light 219 m off with a way of 346 m is chosen instead (home there is a flat, which comes first).
     const pinned: Record<number, { rule: string; straight: number; along: number }> = {
       3: { rule: "hidden", straight: 463, along: 500 },
       7: { rule: "within", straight: 219, along: 346 },
     };
     for (const seed of [3, 7]) {
-      const home = homeFor(seed)!;
-      const s = home.start;
-      const [length] = routeLengths(graphFor(mapDataFor(seed)), "foot", s.x, s.z, [home.porch]);
-      const straight = Math.hypot(home.porch.x - s.x, home.porch.z - s.z);
-      expect({ rule: home.rule, straight: Math.round(straight), along: Math.round(length!) }, `seed ${seed}`).toEqual(pinned[seed]);
-      if (home.seen) expect(length!, `seed ${seed}`).toBeLessThanOrEqual(ROUTE_STRETCH * straight);
+      const houses = homeCandidates(seed)!;
+      const pick = pickHome(houses)!;
+      const h = houses[pick.index]!;
+      expect({ rule: pick.rule, straight: Math.round(h.straight), along: Math.round(h.length) }, `seed ${seed}`).toEqual(pinned[seed]);
+      if (h.seen) expect(h.length, `seed ${seed}`).toBeLessThanOrEqual(ROUTE_STRETCH * h.straight);
     }
+    expect(homeFor(3)!.building).toBe(homeCandidates(3)![pickHome(homeCandidates(3)!)!.index]!.building);
+    expect(homeFor(7)!.rule).toBe("flat");
   }, timeLimit(240_000));
 });
 

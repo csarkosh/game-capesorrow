@@ -32,7 +32,10 @@ import { buildingLevels, roofHeights, wallsOf } from "../../src/sim/town/steps/l
  */
 
 const SEED = 20261121;
-/** The homes the walks come to: the game's seed and two others on plain steps, three open porches higher than a step, one lower, and one closed in. */
+/**
+ * The homes the walks come to: on the estuary towns all but seed 3's are flats (their street doors, come to past the cars parked at the
+ * curb before four of them: seeds 20261121, 1, 6 and 24), and seed 3's a house under a porch's roof.
+ */
 const WALKED = [SEED, 1, 6, 3, 14, 20, 24, 4];
 
 describe("the cold open's walker", () => {
@@ -67,7 +70,7 @@ describe("the cold open's walker", () => {
   }, timeLimit(120_000));
 
   for (const seed of WALKED) {
-    it(`comes to home's light on seed ${seed} along the route from its point 30 m or more before the end, up a porch's steps where it stands on one`, () => {
+    it(`comes to home's door or light on seed ${seed} along the route from its point 30 m or more before the end, past a car at the curb or up a porch's steps where there is one`, () => {
       const world = createColdWorld(createForest(seed), true);
       const home = homeFor(seed)!;
       const pts = home.route.pts;

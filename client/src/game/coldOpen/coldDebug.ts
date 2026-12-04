@@ -9,8 +9,8 @@
  *   (`caught`); `played`, the seconds of play; the visits' own state (`visits.ts`: how many have come,
  *   `visits`; the one on the stage, `on`; how far off it stands, `distance`; its fade; how each was placed, `how` and `record`; whether the
  *   scene is calm; and where they stand in their course, `step`); the creature as it stands (`creature`, null off the stage); and `look`,
- *   which look the scene was made with (`built`, `plain`, `dry` or `plaindry`); with the player's place and facing, the eye, and home's
- *   light; every answer is a copy, so nothing a tool does reaches a record the scene moves. Null before the scene has a player. With them, the scare
+ *   which look the scene was made with (`built`, `plain`, `dry` or `plaindry`); with the player's place and facing, the eye, and where
+ *   home is walked to (a flat's street door, a house's light); every answer is a copy, so nothing a tool does reaches a record the scene moves. Null before the scene has a player. With them, the scare
  *   (`coldScare.ts`): `scare`, its section and frame on screen (null when nothing is), whether the clip's frames are all decoded
  *   (`ready`), how many are (`decoded`) and of how many (`frames`, 0 until known, and with no scare), and whether the game's picture in
  *   `picture` was lit when last read (`pictureLit`, read once a second while it runs; null when it does not). A recording of the canvas
@@ -26,9 +26,10 @@
  * - `next()`: what `coldnext` does (the visit on the stage goes and the next comes at once; in the last's hold, the catch), returning its
  *   line, with nothing shown on the screen.
  * - `route()`: the way home on foot from the scene's start, as the scene plans it (`homeFor`'s route: `planRoute` on the map's street
- *   graph, then up a porch's steps where the light stands over its deck, `routeIn`), with its start going round what stands on its
+ *   graph, then up a porch's steps where the light or door stands over its deck, `routeIn`, past a car at the curb before a flat's
+ *   door, `pastTheCurb`), with its start going round what stands on its
  *   first leg, a car parked before the bar's door (`measuringRoute`), so a measuring walker steered along it is not stopped there:
- *   points in walking order, the bar's door first and the light last, a copy each time; none where there is no home.
+ *   points in walking order, the bar's door first and home's door or light last, a copy each time; none where there is no home.
  * - `light(values?)`: home's wash, to tune it on the screen. With nothing, its values in force; with an object, any of `r`, `g`, `b`
  *   (its colour before the grade), its walls' gain far and near (`gain`, `nearGain`), its windows' (`windows`, `nearWindows`), and the
  *   distances between which the one gives way to the other (`from`, `near`, metres), set on the live wash from the next frame, and the

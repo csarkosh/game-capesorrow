@@ -13,6 +13,7 @@ import { coldOpening, redWindows, sceneRedFor } from "../../src/game/coldOpen/co
 import { ZOOM, barExitStop } from "../../src/game/coldOpen/barExit.js";
 import { homeFor } from "../../src/game/coldOpen/home.js";
 import { walkGround } from "../../src/sim/car/start.js";
+import { groundOpen, townSkyline } from "../../src/game/coldOpen/skyline.js";
 import { planFor } from "../../src/sim/town/planFor.js";
 import { siteFor } from "../../src/sim/town/siteFor.js";
 import { stepGround } from "../../src/sim/town/steps/field.js";
@@ -74,7 +75,7 @@ describe("the cold open's town light", () => {
 });
 
 describe("home's wash", () => {
-  it("covers the house whole: its walls, its roof and its porch, inside a box on the plan's own axes", () => {
+  it("covers the building whole: its walls, its roof and its door or porch, inside a box on the plan's own axes", () => {
     for (const seed of SEEDS) {
       const home = homeFor(seed)!;
       const box = homeBox(seed)!;
@@ -88,11 +89,25 @@ describe("home's wash", () => {
       for (const su of [-1, 1]) for (const sv of [-1, 1]) {
         const [x, z] = lv.corner(su, sv);
         expect(inBox(x, z), `seed ${seed}`).toBe(true);
-        // At least `WASH_SIDE` clear of the walls, for the eaves.
-        const [ox, oz] = lv.corner(su * (1 + WASH_SIDE / lv.f.hu), sv * (1 + WASH_SIDE / lv.f.hv));
-        expect(inBox(ox, oz, 1e-6), `seed ${seed}`).toBe(true);
       }
-      // The light's old place, its porch or an upper window, inside it.
+      // At least `WASH_SIDE` clear of each wall, for the eaves; or, where another building stands within twice that of it (a flat in a row),
+      // half the gap and no more.
+      const sky = townSkyline(seed, walkGround(seed));
+      for (const [i, side] of lv.sides.entries()) {
+        if (i === lv.frontAt) continue;
+        const [ax, az] = lv.corner(side[0], side[1]);
+        const [cx, cz] = lv.corner(side[2], side[3]);
+        const along = (d: number, k: number): [number, number] => [ax + (cx - ax) * (0.02 + 0.96 * k) + side[4] * d, az + (cz - az) * (0.02 + 0.96 * k) + side[5] * d];
+        const reach = (d: number): boolean => [0, 0.5, 1].every((k) => inBox(...along(d, k), 1e-6));
+        let gap = Infinity;
+        for (let d = 0.05; d <= 2 * WASH_SIDE + 1e-9 && gap === Infinity; d += 0.05) for (let k = 0; k <= 10; k++) if (!groundOpen(sky, ...along(d, k / 10), 0.01)) gap = d;
+        if (gap === Infinity) expect(reach(WASH_SIDE), `seed ${seed}, side ${i}`).toBe(true);
+        else {
+          expect(reach(Math.max(0, (gap - 0.05) / 2 - 1e-6)), `seed ${seed}, side ${i}`).toBe(true);
+          expect(reach(gap), `seed ${seed}, side ${i}`).toBe(false);
+        }
+      }
+      // Where she walks to (a flat's street door, a house's porch or an upper window), inside it.
       expect(inBox(home.porch.x, home.porch.z), `seed ${seed}`).toBe(true);
       // From under its walls' base to over its roof.
       expect(box.y0).toBeCloseTo(lv.baseY - WASH_UNDER, 9);

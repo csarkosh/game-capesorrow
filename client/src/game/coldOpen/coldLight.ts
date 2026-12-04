@@ -8,9 +8,10 @@
  *   the porch lights, the boats' cabins); of the windows lit in play and the never-lit ones the title lights red, every one about the
  *   opening kept and the rest thinned to a third overall, and where none would be red in sight of her first look, the nearest windows
  *   across the street lit red (`coldWindows.ts`, and each town's own keep, `sceneRedFor` in `coldWorld.ts`).
- * - **Home's wash** (`homeWashOf`, the town's part's `wash`): the house the walk heads to (`home.ts`) in a box on the plan's own axes
- *   (`homeBox`: its footprint and `WASH_SIDE` about it for the eaves, `WASH_FRONT` out over its porch and steps, from under its walls'
- *   base to over its roof), lit whole by the town's material (`shaders/townHomeWash.wgsl`): its walls and roof as if by a soft floodlight,
+ * - **Home's wash** (`homeWashOf`, the town's part's `wash`): the building the walk heads to (`home.ts`: a flat, or a house) in a box on the
+ *   plan's own axes (`homeBox`: its footprint and `WASH_SIDE` about it for the eaves, or half the gap to a neighbour nearer than twice
+ *   that (a flat in a row, its neighbour's wall against its own: none of the neighbour is washed), `WASH_FRONT` out over its door, porch
+ *   and steps, from under its walls' base to over its roof), lit whole by the town's material (`shaders/townHomeWash.wgsl`): its walls and roof as if by a soft floodlight,
  *   its windows glowing white, the ground before it catching the spill. Its gains are eased by the eye's distance (`washGainsAt`): bright
  *   from `from` out, where the house must read through the rain as the one white thing in the town; down to `nearGain` and `nearWindows`
  *   by `near`, where the house fills the frame and a light over the look's halation threshold across it would swell into a ball of light.
@@ -42,6 +43,8 @@ import type { townPartsWith } from "../town/townParts.js";
 import { COLD_WINDOWS } from "./coldWindows.js";
 import { sceneRedFor } from "./coldWorld.js";
 import { homeFor } from "./home.js";
+import { groundOpen, townSkyline, type Skyline } from "./skyline.js";
+import { walkGround } from "../../sim/car/start.js";
 
 export { COLD_WINDOWS };
 
@@ -62,7 +65,7 @@ export type HomeLightValues = { r: number; g: number; b: number; gain: number; n
 /** Home's wash as the scene draws it: the colour the grade leaves white (the module's header), bright far, under the halation's threshold near. */
 export const HOME_WASH: Readonly<HomeLightValues> = Object.freeze({ r: 1, g: 0.395, b: 0.39, gain: 5.3, nearGain: 1, windows: 3.95, nearWindows: 1.45, from: 200, near: 40 });
 
-/** The box about the house: how far it stands out of the side and back walls (the eaves), and out of the front (the porch and its steps), metres. */
+/** The box about the building: how far it stands out of the side and back walls (the eaves; less where a neighbour stands nearer), and out of the front (the door, the porch and its steps), metres. */
 export const WASH_SIDE = 0.6;
 export const WASH_FRONT = 4;
 /** How far under the walls' base and over the roof's top it runs, metres (the chimney). */
@@ -111,22 +114,43 @@ function boxOf(seed: number): WashBox | null {
   const b = g.plan.buildings[home.building];
   if (b === undefined) return null;
   const lv = buildingLevels(g, b);
-  const front = lv.sides[lv.frontAt] as (typeof lv.sides)[number];
-  const fx = front[4];
-  const fz = front[5];
-  // The front is one of the four walls: across the along axis, or across the other.
-  const alongU = Math.abs(fx * lv.f.ux + fz * lv.f.uz) > 0.5;
-  const grow = (WASH_FRONT - WASH_SIDE) / 2;
+  const sky = townSkyline(seed, walkGround(seed));
+  // How far the box reaches out of each wall, in the order of `lv.sides`: `WASH_FRONT` out of the front, `WASH_SIDE` out of the rest, or
+  // half the gap to a neighbour standing nearer (a flat in a row: its neighbour's wall stands on its own).
+  const out = lv.sides.map((side, i) => (i === lv.frontAt ? WASH_FRONT : Math.min(WASH_SIDE, gapOut(sky, lv.corner(side[0], side[1]), lv.corner(side[2], side[3]), side[4], side[5]) / 2)));
+  // The sides' normals are +u, -u, +v, -v.
+  const [pu, nu, pv, nv] = out as [number, number, number, number];
+  const du = (pu - nu) / 2;
+  const dv = (pv - nv) / 2;
   return {
-    cx: lv.f.cx + fx * grow,
-    cz: lv.f.cz + fz * grow,
+    cx: lv.f.cx + lv.f.ux * du + lv.f.vx * dv,
+    cz: lv.f.cz + lv.f.uz * du + lv.f.vz * dv,
     tx: lv.f.ux,
     tz: lv.f.uz,
-    halfT: lv.f.hu + WASH_SIDE + (alongU ? grow : 0),
-    halfN: lv.f.hv + WASH_SIDE + (alongU ? 0 : grow),
+    halfT: lv.f.hu + (pu + nu) / 2,
+    halfN: lv.f.hv + (pv + nv) / 2,
     y0: lv.baseY - WASH_UNDER,
     y1: roofHeights(b, lv).H + WASH_OVER,
   };
+}
+
+/** The step the gap out of a wall is measured in, metres. */
+const GAP_STEP = 0.05;
+
+/**
+ * How far out of a wall (from `a` to `c`, its way out `nx`, `nz`) the ground stays clear of every other building's footprint along it, to a
+ * `GAP_STEP` under the first that stands there; twice `WASH_SIDE` where none stands within it.
+ */
+function gapOut(sky: Skyline, a: readonly [number, number], c: readonly [number, number], nx: number, nz: number): number {
+  for (let d = GAP_STEP; d <= 2 * WASH_SIDE + 1e-9; d += GAP_STEP) {
+    for (let k = 0; k <= 10; k++) {
+      const s = 0.02 + 0.96 * (k / 10);
+      const x = a[0] + (c[0] - a[0]) * s + nx * d;
+      const z = a[1] + (c[1] - a[1]) * s + nz * d;
+      if (!groundOpen(sky, x, z, 0.01)) return d - GAP_STEP;
+    }
+  }
+  return 2 * WASH_SIDE;
 }
 
 /**

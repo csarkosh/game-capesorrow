@@ -41,7 +41,7 @@ function barOf(seed: number): InsideRoom | undefined {
 
 /**
  * Where the walk home starts on a world's seed, as the route is planned and measured from: in the street at the bar's door (`arriveOut`),
- * facing along the way home, the route to the porch light (`home.ts`). The walker is put in the doorway (`coldSpawn`) and steps out. A town with no house to go home to faces along the bar's street the way it climbs, up from the harbour; a town
+ * facing along the way home, the route to home's street door or porch light (`home.ts`). The walker is put in the doorway (`coldSpawn`) and steps out. A town with no house to go home to faces along the bar's street the way it climbs, up from the harbour; a town
  * with no bar starts at the detective's start.
  */
 export function coldStart(seed: number, ground: GroundField = walkGround(seed)): { x: number; z: number; yaw: number } {
@@ -86,7 +86,7 @@ export function stretchEnd(pts: readonly number[], length: number, from: { x: nu
 
 /**
  * The opening on a world's seed: the bar's doorway, what she faces at its end (`aim`, with the height she looks at), and whether the zoom may
- * frame it (`framed`): home's light where it is in sight from the start; else the end of the way's first stretch in her sight
+ * frame it (`framed`): home's `aim` where it is in sight from the start (a flat's middle at half its height, or a house's light); else the end of the way's first stretch in her sight
  * (`stretchEnd`), at an eye's height over the ground there; where even the stretch's first point is hidden, that point, level, and nothing
  * framed; with no house to go home to, along the bar's street the way it climbs, level, and nothing framed. Null in a town with no bar.
  */
@@ -96,9 +96,9 @@ export function coldOpening(seed: number, ground: GroundField = walkGround(seed)
   const wall = fromRoom(bar, bar.doorS, 0);
   const door: ColdDoor = { x: wall.x, z: wall.z, nx: bar.nx, nz: bar.nz, y: bar.streetY, tx: bar.tx, tz: bar.tz, width: bar.doorWidth };
   const home = homeFor(seed);
-  if (home !== null && home.seen) return { door, aim: { x: home.porch.x, y: home.porch.y, z: home.porch.z }, framed: true };
+  if (home !== null && home.seen) return { door, aim: { x: home.aim.x, y: home.aim.y, z: home.aim.z }, framed: true };
   if (home !== null) {
-    const stop = barExitStop(door, home.porch).pos;
+    const stop = barExitStop(door, home.aim).pos;
     const sky = townSkyline(seed, ground);
     const eyeY = door.y + EYE;
     const end = stretchEnd(home.route.pts, home.route.length, stop, (p) => !sightBlocked(sky, stop.x, eyeY, stop.z, p.x, ground.heightAt(p.x, p.z) + EYE, p.z));
