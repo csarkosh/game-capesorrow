@@ -19,10 +19,12 @@
  * Simulation code: `+ - * /`, `floor`, `min`, `max`, `sqrt`, `abs` only.
  */
 import { COVE_Z, inlandRoadAt } from "@csarkosh/engine/sim/olympic";
-import { smootherstepInto, STEP } from "./fill.js";
-import { AT, estuaryGroundOf, lineInto, type EstuaryGround } from "./estuaryGround.js";
+import { smootherstepInto, STEP_R } from "./fill.js";
+import { AT_R, estuaryGroundOf, lineInto, type EstuaryGround } from "./estuaryGround.js";
 import { QUAY_HEIGHT } from "./levels.js";
 import { siteFor } from "./siteFor.js";
+import { regs } from "./regs.js";
+import type { R2, R9 } from "./regs.js";
 
 /** The ramp's ease at the water's edge, and at the road's end, metres. */
 export const PLANE_JOIN_SEA = 20;
@@ -50,25 +52,25 @@ export const PLANE_TUNABLES: Readonly<Record<string, number>> = { PLANE_JOIN_SEA
  * Where `estuaryPlaneInto` leaves its answer: the plane's height with its partials (`h`, `dx`, `dz`); the band window `E` (1 where the estuary plane is the made ground's, 0 beyond the road's hill and on the
  * other bank) with its partials; and the offset from the road's centre along z (`off`, positive away from the water) with its partials. Read at once, before any other call.
  */
-export const PLANE_AT = { h: 0, dx: 0, dz: 0, e: 0, edx: 0, edz: 0, off: 0, offDx: 0, offDz: 0 };
+export const PLANE_AT_R = regs<R9>(9);
 
 /** The ramp's integral at `y` metres from its start over a ease of `span` metres: `span * (t^6 - 3 t^5 + 2.5 t^4)`, then `y - span / 2`; and its slope, the quintic ease itself. */
-const KR = { v: 0, s: 0 };
+const KR_R = regs<R2>(2);
 function rampInto(y: number, span: number): void {
   if (y <= 0) {
-    KR.v = 0;
-    KR.s = 0;
+    KR_R[0] = 0;
+    KR_R[1] = 0;
     return;
   }
   if (y >= span) {
-    KR.v = y - span / 2;
-    KR.s = 1;
+    KR_R[0] = y - span / 2;
+    KR_R[1] = 1;
     return;
   }
   const t = y / span;
   const t2 = t * t;
-  KR.v = span * t2 * t2 * (t2 - 3 * t + 2.5);
-  KR.s = t2 * t * (t * (t * 6 - 15) + 10);
+  KR_R[0] = span * t2 * t2 * (t2 - 3 * t + 2.5);
+  KR_R[1] = t2 * t * (t * (t * 6 - 15) + 10);
 }
 
 /**
@@ -84,8 +86,8 @@ export function estuaryPlaneInto(g: EstuaryGround, seed: number, x: number, xf: 
   const rd = sg * (r.centreZ - COVE_Z - g.axisZ);
   const rdX = sg * r.centreDz;
   lineInto(g, sg > 0 ? g.waterN : g.waterS, xf);
-  const a = AT.v;
-  const aX = AT.d;
+  const a = AT_R[0];
+  const aX = AT_R[1];
   const b = rd - PLANE_FLAT;
   const bX = rdX;
   const grade = r.grade;
@@ -100,41 +102,41 @@ export function estuaryPlaneInto(g: EstuaryGround, seed: number, x: number, xf: 
   const mX = (gradeX * room - rise * roomX) / (room * room);
   // The ramp: slope 0 at the water's edge to `m`, kept, and back to 0 at the flat strip.
   rampInto(d - a, PLANE_JOIN_SEA);
-  const k1 = KR.v;
-  const s1 = KR.s;
+  const k1 = KR_R[0];
+  const s1 = KR_R[1];
   rampInto(d - b + PLANE_JOIN_ROAD, PLANE_JOIN_ROAD);
-  const k2 = KR.v;
-  const s2 = KR.s;
+  const k2 = KR_R[0];
+  const s2 = KR_R[1];
   const span = k1 - k2;
-  PLANE_AT.h = QUAY_HEIGHT + m * span;
+  PLANE_AT_R[0] = QUAY_HEIGHT + m * span;
   const hd = m * (s1 - s2);
-  PLANE_AT.dx = mX * span + m * (-s1 * aX + s2 * bX);
-  PLANE_AT.dz = sg * hd;
+  PLANE_AT_R[1] = mX * span + m * (-s1 * aX + s2 * bX);
+  PLANE_AT_R[2] = sg * hd;
   // The band: the road's bank (from the axis out), and the hill's fall beyond the level strip; and the start of the road.
   smootherstepInto(0, PLANE_SIDE, d);
-  const sideV = STEP.v;
-  const sideD = STEP.d * sg;
+  const sideV = STEP_R[0];
+  const sideD = STEP_R[1] * sg;
   smootherstepInto(rd + PLANE_FLAT, rd + PLANE_FLAT + PLANE_HILL_BLEND, d);
-  const hillV = 1 - STEP.v;
-  const hillDz = -STEP.d * sg;
-  const hillDx = STEP.d * rdX;
+  const hillV = 1 - STEP_R[0];
+  const hillDz = -STEP_R[1] * sg;
+  const hillDx = STEP_R[1] * rdX;
   smootherstepInto(g.roadStartX, g.roadStartX + PLANE_START_BLEND, xf);
-  const startV = STEP.v;
-  const startDx = STEP.d;
+  const startV = STEP_R[0];
+  const startDx = STEP_R[1];
   const sh = sideV * hillV;
   const shDx = sideV * hillDx;
   const shDz = sideD * hillV + sideV * hillDz;
   // Where the road stands too near the water for the ramps (`L` under the ramps' mean length and a metre), the band is shut: the ground there is the valley's own.
   smootherstepInto(J + 1, J + 1 + PLANE_ROOM_BLEND, L);
-  const roomV = STEP.v;
-  const roomDx = STEP.d * (bX - aX);
+  const roomV = STEP_R[0];
+  const roomDx = STEP_R[1] * (bX - aX);
   const sv = sh * startV;
-  PLANE_AT.e = sv * roomV;
-  PLANE_AT.edx = (shDx * startV + sh * startDx) * roomV + sv * roomDx;
-  PLANE_AT.edz = shDz * startV * roomV;
-  PLANE_AT.off = d - rd;
-  PLANE_AT.offDx = -rdX;
-  PLANE_AT.offDz = sg;
+  PLANE_AT_R[3] = sv * roomV;
+  PLANE_AT_R[4] = (shDx * startV + sh * startDx) * roomV + sv * roomDx;
+  PLANE_AT_R[5] = shDz * startV * roomV;
+  PLANE_AT_R[6] = d - rd;
+  PLANE_AT_R[7] = -rdX;
+  PLANE_AT_R[8] = sg;
   return true;
 }
 
@@ -143,5 +145,5 @@ export function estuaryPlaneD(seed: number, x: number, z: number): { h: number; 
   const site = siteFor(seed);
   const g = estuaryGroundOf(site);
   if (g === null || !estuaryPlaneInto(g, seed, x, x - site.anchor.x, z - COVE_Z)) return null;
-  return { h: PLANE_AT.h, dx: PLANE_AT.dx, dz: PLANE_AT.dz };
+  return { h: PLANE_AT_R[0], dx: PLANE_AT_R[1], dz: PLANE_AT_R[2] };
 }

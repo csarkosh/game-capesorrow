@@ -197,6 +197,15 @@ export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; 
     const kept = atlas.carry(b.arrays.uvs, b.arrays.indices);
     if (kept !== b.arrays.indices) b.arrays.indices = kept as Uint32Array;
   }
+  // What the build kept to check its own laying against (the marks laid on the ground, the faces and standing pieces of the walls, the tufts' sites and the
+  // houses' spots, the boxes and boards on the walls) is read by nothing once the batches are made: a street's streamed cell lays on a ground of its own, and a
+  // room is built 60 m over the street, where no face of the town stands. Let it go, so the page's heap holds the town's meshes and not its working.
+  forgetMarks(g);
+  resetLedger();
+  resetGrowth();
+  resetSeam();
+  resetBoxes();
+  resetBoards();
   const shown = batches.filter((b) => b.layer !== "sign" || b.arrays.indices.length > 0);
   batches.length = 0;
   batches.push(...shown);

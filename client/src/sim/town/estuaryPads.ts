@@ -11,8 +11,10 @@
  *
  * Simulation code: `+ - * /`, `floor`, `min`, `max`, `sqrt`, `abs` only.
  */
-import { FILL, fillWindowIntoFull, QUAY_BANK, type FillArea } from "./fill.js";
+import { FILL_R, fillWindowIntoFull, QUAY_BANK, type FillArea } from "./fill.js";
 import type { TownPlan } from "./types.js";
+import { regs, readView } from "./regs.js";
+import type { R3 } from "./regs.js";
 
 /** The pad's bank at its edge: the fill's own width, metres. */
 export const PAD_BANK = QUAY_BANK;
@@ -23,20 +25,22 @@ export const PADS_TUNABLES: Readonly<Record<string, number>> = { PAD_BANK };
 export type Pad = { readonly polygon: FillArea["polygon"]; readonly h: number; readonly areas: readonly FillArea[]; readonly box: { readonly x0: number; readonly z0: number; readonly x1: number; readonly z1: number } };
 
 /** Where `padWindowInto` leaves its answer: the pad's weight and its partials. Read at once, before any other call. */
-export const PAD_AT = { v: 0, dx: 0, dz: 0 };
+export const PAD_AT_R = regs<R3>(3);
+/** `PAD_AT` by name, read only: for what reads it once (a test). The code that makes and reads it by the thousand reads `PAD_AT_R`. */
+export const PAD_AT = readView(PAD_AT_R, ["v", "dx", "dz"] as const);
 
 /** The pad's weight at a point of the site's frame (0 to 1 with its partials), left in `PAD_AT`. */
 export function padWindowInto(pad: Pad, xf: number, zr: number): void {
   if (xf < pad.box.x0 || xf > pad.box.x1 || zr < pad.box.z0 || zr > pad.box.z1) {
-    PAD_AT.v = 0;
-    PAD_AT.dx = 0;
-    PAD_AT.dz = 0;
+    PAD_AT_R[0] = 0;
+    PAD_AT_R[1] = 0;
+    PAD_AT_R[2] = 0;
     return;
   }
   fillWindowIntoFull(pad.areas, xf, zr);
-  PAD_AT.v = FILL.v;
-  PAD_AT.dx = FILL.dx;
-  PAD_AT.dz = FILL.dz;
+  PAD_AT_R[0] = FILL_R[0];
+  PAD_AT_R[1] = FILL_R[1];
+  PAD_AT_R[2] = FILL_R[2];
 }
 
 const PADS = new WeakMap<TownPlan, readonly Pad[]>();

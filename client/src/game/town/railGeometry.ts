@@ -37,7 +37,7 @@ const FLUSH_PANEL = SPUR_PAVING_LIFT - 0.05;
 const FLUSH_FLANGE = SPUR_PAVING_LIFT - 0.055;
 import { TRESTLE_END, TRESTLE_HALF } from "../../sim/town/railDeck.js";
 import type { RailSpan } from "../../sim/town/railSpans.js";
-import { POLE_HEIGHT, poleAt, type Pole } from "../../sim/town/powerLine.js";
+import { POLE_HEIGHT, nextPole, type Pole } from "../../sim/town/powerLine.js";
 
 /** The side of a cell along z, metres. */
 export const RAIL_CELL = 128;
@@ -328,7 +328,7 @@ export function* railCell(w: RailWorld, k: number, lod: RailLod): Slices<RailCel
   // The power line: its poles and the wires from each to the next.
   const poles = w.poles(z0, z1);
   for (const p of poles) {
-    const next = poleAt(w.seed, p.k + 1);
+    const next = nextPole(w.seed, p.k);
     pole(w, solid, p, next, lod);
   }
   yield;
@@ -669,7 +669,8 @@ function pole(w: RailWorld, solid: MeshBuilder, p: Pole, next: Pole, lod: RailLo
     [next.x + nuX * (CROSSARM / 2 - 0.12), nArm + 0.12 + 0.18, next.z + nuZ * (CROSSARM / 2 - 0.12)],
     [next.x, ntop + 0.12, next.z],
   ];
-  const sag = SAG_PER_SQUARE * len * len;
+  // A line across a river's span is long, and drawn taut: its sag stops where a span of a hundred metres's would.
+  const sag = Math.min(SAG_PER_SQUARE * len * len, SAG_PER_SQUARE * 100 * 100);
   for (let i = 0; i < 3; i++) {
     const a = here[i] as Vec3;
     const bq = there[i] as Vec3;

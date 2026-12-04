@@ -3,7 +3,7 @@
  * made from the bridge's own numbers (`bridgeStructure.ts`), the same ones its lenses are drawn from, and are not in the plan: the list of 24 the material is lit by is the town's, so the bridge enters it by the
  * four of these that are nearest the eye (`nearestBridgeLamps`) and only when the eye stands within the lamps' reach of the span, at night. Everything else about them is the geometry's glow.
  */
-import { worldSpans, type Bridge } from "../../sim/town/bridgeDeck.js";
+import { bridgeOfValley, spansWithin, worldSpans, type Bridge } from "../../sim/town/bridgeDeck.js";
 import { townLamps, townSpanOf } from "../../sim/town/townBridgeDeck.js";
 import { townChannelCode, townChannelLens, townLampCode, townLampLens } from "./townBridgeGeometry.js";
 import { hueOf } from "../../sim/town/port/estuary/jetties.js";
@@ -23,28 +23,42 @@ const RED = { r: 1, g: 0.12, b: 0.08, range: 12, strength: 0.6 };
 const GREEN = { r: 0.1, g: 1, b: 0.3, range: 12, strength: 0.6 };
 
 const WORLD = new Map<number, readonly Lamp[]>();
+const OF_BRIDGE = new Map<Bridge, readonly Lamp[]>();
 
-/** Every lamp of a world's bridge (empty where it has none). Made once. */
+/** The lamps of one highway bridge: a sodium head on each standard and fill lamp, the red light on each pylon's top and, where there is a bascule, the red and green lights of its channel. Made once per bridge. */
+export function bridgeLampsOf(b: Bridge): readonly Lamp[] {
+  let made = OF_BRIDGE.get(b);
+  if (made === undefined) {
+    const list: Lamp[] = [];
+    for (const s of [...lampStands(b), ...fillStands(b)]) {
+      const at = lensOf(b, s);
+      list.push({ x: at.x, y: at.y, z: at.z, r: LAMP_COLOUR.sodium[0], g: LAMP_COLOUR.sodium[1], b: LAMP_COLOUR.sodium[2], range: SODIUM.range, strength: SODIUM.strength, code: standCode(s), kind: "street" });
+    }
+    pylonBoxes(b).forEach((_, i) => {
+      const at = pylonLens(b, i);
+      list.push({ x: at.x, y: at.y, z: at.z, r: RED.r, g: RED.g, b: RED.b, range: RED.range, strength: RED.strength, code: pylonCode(i), kind: "harbour" });
+    });
+    for (const bank of [-1, 1] as const) {
+      const at = channelLens(b, bank);
+      if (at === null) continue;
+      const c = hueOf(bank) === "red" ? RED : GREEN;
+      list.push({ x: at.x, y: at.y, z: at.z, r: c.r, g: c.g, b: c.b, range: c.range, strength: c.strength, code: channelCode(bank), kind: "harbour" });
+    }
+    made = list;
+    OF_BRIDGE.set(b, made);
+  }
+  return made;
+}
+
+/**
+ * Every lamp of a world's town: the highway bridge at the cove (valley 0's), the town bridge, and the railroad's swing span (empty where it has none). Made once. The bridges at the coast's other valleys are not here: a far bridge
+ * costs no lamp, and its lamps (`bridgeLampsOf`) enter the list only when the eye stands near it (`nearestBridgeLamps`).
+ */
 export function bridgeLamps(seed: number): readonly Lamp[] {
   let made = WORLD.get(seed);
   if (made === undefined) {
     const list: Lamp[] = [];
-    for (const b of worldSpans(seed)) {
-      for (const s of [...lampStands(b), ...fillStands(b)]) {
-        const at = lensOf(b, s);
-        list.push({ x: at.x, y: at.y, z: at.z, r: LAMP_COLOUR.sodium[0], g: LAMP_COLOUR.sodium[1], b: LAMP_COLOUR.sodium[2], range: SODIUM.range, strength: SODIUM.strength, code: standCode(s), kind: "street" });
-      }
-      pylonBoxes(b).forEach((_, i) => {
-        const at = pylonLens(b, i);
-        list.push({ x: at.x, y: at.y, z: at.z, r: RED.r, g: RED.g, b: RED.b, range: RED.range, strength: RED.strength, code: pylonCode(i), kind: "harbour" });
-      });
-      for (const bank of [-1, 1] as const) {
-        const at = channelLens(b as Bridge, bank);
-        if (at === null) continue;
-        const c = hueOf(bank) === "red" ? RED : GREEN;
-        list.push({ x: at.x, y: at.y, z: at.z, r: c.r, g: c.g, b: c.b, range: c.range, strength: c.strength, code: channelCode(bank), kind: "harbour" });
-      }
-    }
+    for (const b of worldSpans(seed)) list.push(...bridgeLampsOf(b));
     // The town bridge's lamp standards and its two channel lights (`townBridgeGeometry.ts`).
     const town = townSpanOf(seed);
     if (town !== null) {
@@ -78,20 +92,34 @@ const NEAREST: Lamp[] = [];
 export function nearestBridgeLamps(seed: number, ex: number, ey: number, ez: number): readonly Lamp[] {
   const all = bridgeLamps(seed);
   NEAREST.length = 0;
-  if (all.length === 0) return NEAREST;
-  const d2 = (l: Lamp): number => (l.x - ex) * (l.x - ex) + (l.y - ey) * (l.y - ey) + (l.z - ez) * (l.z - ez);
+  if (all.length > 0) insertNearest(all, ex, ey, ez);
+  // The bridges of the coast's other valleys: those whose deck is within the lamps' reach of the eye along the road, and none otherwise (the common answer: nothing is made).
+  const town = bridgeOfValley(seed, 0);
+  const near = spansWithin(seed, ez - LAMP_REACH, ez + LAMP_REACH);
+  for (let i = 0; i < near.length; i++) {
+    const b = near[i] as Bridge;
+    if (b !== town) insertNearest(bridgeLampsOf(b), ex, ey, ez);
+  }
+  return NEAREST;
+}
+
+/** Puts the lamps of `list` within the lamps' reach of the eye into the short sorted list, the nearest `BRIDGE_LAMPS_MAX` kept. */
+function insertNearest(list: readonly Lamp[], ex: number, ey: number, ez: number): void {
   const reach2 = LAMP_REACH * LAMP_REACH;
-  for (const l of all) {
-    const d = d2(l);
+  for (const l of list) {
+    const d = d2(l, ex, ey, ez);
     if (d >= reach2) continue;
     // Insertion into the short sorted list.
     let i = NEAREST.length;
-    while (i > 0 && d2(NEAREST[i - 1] as Lamp) > d) i--;
+    while (i > 0 && d2(NEAREST[i - 1] as Lamp, ex, ey, ez) > d) i--;
     if (i >= BRIDGE_LAMPS_MAX) continue;
     NEAREST.splice(i, 0, l);
     if (NEAREST.length > BRIDGE_LAMPS_MAX) NEAREST.length = BRIDGE_LAMPS_MAX;
   }
-  return NEAREST;
+}
+
+function d2(l: Lamp, ex: number, ey: number, ez: number): number {
+  return (l.x - ex) * (l.x - ex) + (l.y - ey) * (l.y - ey) + (l.z - ez) * (l.z - ez);
 }
 
 void STRUCT;

@@ -176,9 +176,10 @@ function dist2(x: number, z: number, ax: number, az: number, bx: number, bz: num
 export function surfaceAt(worldSeed: number, x: number, z: number): Surface {
   if (deckTopAt(worldSeed, x, z) !== null) return PAVED;
   if (abs(x - roadCenterX(worldSeed, z)) <= ROAD_BED_HALF) return PAVED;
-  // The road inland's bed, in the town and out (the engine's road, which the game paves: `inlandRoadCells.ts`).
+  // The road inland's bed, in the town and out (the engine's road, which the game paves: `inlandRoadCells.ts`). That is the town's valley's (valley 0): the roads inland of the coast's other valleys are the
+  // engine's ground and nothing draws them, so they are not paved to the car.
   const inland = inlandRoadFrameAt(worldSeed, x, z);
-  if (inland !== null && abs(inland.u) <= ROAD_BED_HALF) return PAVED;
+  if (inland !== null && inland.k === 0 && abs(inland.u) <= ROAD_BED_HALF) return PAVED;
   // The highway bridge's sidewalks, beside the bed (`bridgeDeck.ts`).
   if (onSpan(worldSeed, x, z)) return PAVED;
   // The town bridge's deck (`townBridgeDeck.ts`).

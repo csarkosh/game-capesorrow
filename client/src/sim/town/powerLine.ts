@@ -7,6 +7,7 @@
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt`, `imul` only.
  */
 import { roadCenterX } from "@csarkosh/engine/sim/olympic";
+import { bridgeOfValley, spansWithin } from "./bridgeDeck.js";
 import { planFor } from "./planFor.js";
 import { siteFor } from "./siteFor.js";
 
@@ -99,6 +100,26 @@ export function poleAt(seed: number, k: number): Pole {
   return { k, x: at(z0), z: z0 };
 }
 
+/**
+ * Whether pole `k` stands: not over the span of a bridge of the coast's other valleys, or the 8 m of the bed that goes on past each end of it (`BRIDGE_END`). The line's ground there is a river's bed, a bank or the water, and a pole 9 m inland of the
+ * centre line would stand in the river beside the deck; the line crosses the span on its own, from the last pole before it to the first after (`nextPole`). The town's own bridge (valley 0's) keeps the poles it has.
+ */
+export function poleStands(seed: number, k: number): boolean {
+  const z = poleAt(seed, k).z;
+  const list = spansWithin(seed, z, z);
+  if (list.length === 0) return true;
+  const town = bridgeOfValley(seed, 0);
+  for (let i = 0; i < list.length; i++) if (list[i] !== town) return false;
+  return true;
+}
+
+/** The pole the line goes on to from pole `k`: the next that stands (`poleStands`). At most the 64th after it: a span is a few hundred metres, a pole is every 45. */
+export function nextPole(seed: number, k: number): Pole {
+  let j = k + 1;
+  while (j < k + 64 && !poleStands(seed, j)) j++;
+  return poleAt(seed, j);
+}
+
 /** The poles whose z lies in [z0, z1), in order. */
 export function polesIn(seed: number, z0: number, z1: number): Pole[] {
   const out: Pole[] = [];
@@ -106,7 +127,7 @@ export function polesIn(seed: number, z0: number, z1: number): Pole[] {
   const slack = POLE_JITTER + POLE_SHIFT_STEP * POLE_SHIFT_MAX;
   for (let k = Math.floor((z0 - slack) / POLE_SPACING); k <= Math.floor((z1 + slack) / POLE_SPACING); k++) {
     const p = poleAt(seed, k);
-    if (p.z >= z0 && p.z < z1) out.push(p);
+    if (p.z >= z0 && p.z < z1 && poleStands(seed, k)) out.push(p);
   }
   return out;
 }

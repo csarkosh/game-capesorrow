@@ -12,6 +12,8 @@
 import { bankWidthD } from "./railBank.js";
 import { planFor } from "./planFor.js";
 import { siteFor } from "./siteFor.js";
+import { regs } from "./regs.js";
+import type { R3 } from "./regs.js";
 
 /** The bench's half width, metres: the roadway's half and a margin. */
 export const DRIVE_BENCH_HALF = 2.7;
@@ -102,7 +104,7 @@ function build(seed: number): Field | null {
 }
 
 /** Where `driveGroundInto` leaves the ground with the bed laid over it. Read at once, before any other call. */
-export const DRIVE_GROUND = { h: 0, dx: 0, dz: 0 };
+export const DRIVE_GROUND_R = regs<R3>(3);
 
 /**
  * The staged ground (`sh` with slopes `sdx`, `sdz`) at a world point with the drive's bed laid over it, left in `DRIVE_GROUND` and answered true; answers false, and writes nothing, where the bed is not there.
@@ -167,8 +169,8 @@ export function driveGroundInto(seed: number, x: number, z: number, sh: number, 
   const tDx = interior ? slope * s.ex : 0;
   const tDz = interior ? slope * s.ez : 0;
   const gap = T - sh;
-  DRIVE_GROUND.h = sh + kV * gap;
-  DRIVE_GROUND.dx = sdx + kDx * gap + kV * (tDx - sdx);
-  DRIVE_GROUND.dz = sdz + kDz * gap + kV * (tDz - sdz);
+  DRIVE_GROUND_R[0] = sh + kV * gap;
+  DRIVE_GROUND_R[1] = sdx + kDx * gap + kV * (tDx - sdx);
+  DRIVE_GROUND_R[2] = sdz + kDz * gap + kV * (tDz - sdz);
   return true;
 }

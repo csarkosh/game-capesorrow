@@ -25,7 +25,9 @@ import { CORRIDOR, corridorInto } from "@csarkosh/engine/sim/road";
 import type { TerrainSample } from "@csarkosh/engine/sim/terrain";
 import { RAIL_BED_HALF, RAIL_OFFSET } from "./rail.js";
 import { RAIL_BANK_EXTRA, RAIL_BANK_MIN, RAIL_BANK_SLOPE, RAIL_BENCH_HALF, RAIL_SHOULDER, bankWidthD } from "./railBank.js";
-import { SPAN_TUNABLES, TRESTLE, trestleWeightAtFull, trestleWeightInto } from "./railSpans.js";
+import { SPAN_TUNABLES, TRESTLE_R, trestleWeightAtFull, trestleWeightInto } from "./railSpans.js";
+import { regs, readView } from "./regs.js";
+import type { R3 } from "./regs.js";
 
 /** Beyond this offset from the line's centre the bed has no say: the widest the bench and its bank can be. */
 export const RAIL_REACH = RAIL_BENCH_HALF + RAIL_BANK_MIN + RAIL_BANK_EXTRA + 0.5;
@@ -45,7 +47,7 @@ export const RAIL_TUNABLES: Readonly<Record<string, number>> = {
 };
 
 /** Where `benchWeightInto` leaves its answer. Read at once, before any other call. */
-const BENCH = { v: 0, dx: 0, dz: 0 };
+const BENCH_R = regs<R3>(3);
 
 /**
  * The bed's weight at a point of offset `u` from the highway's centre (the line stands `RAIL_OFFSET` seaward of it), 1 on the
@@ -57,22 +59,22 @@ function benchWeightInto(u: number, uDz: number, m: number, mDx: number, mDz: nu
   const a = off < 0 ? -off : off;
   if (a <= RAIL_BENCH_HALF) {
     if (twV === 0) {
-      BENCH.v = 1;
-      BENCH.dx = 0;
-      BENCH.dz = 0;
+      BENCH_R[0] = 1;
+      BENCH_R[1] = 0;
+      BENCH_R[2] = 0;
       return;
     }
-    BENCH.v = 1 - twV;
-    BENCH.dx = 0;
-    BENCH.dz = -twDz;
+    BENCH_R[0] = 1 - twV;
+    BENCH_R[1] = 0;
+    BENCH_R[2] = -twDz;
     return;
   }
   const B = bankWidthD(m);
   const t = (a - RAIL_BENCH_HALF) / B.v;
   if (t >= 1) {
-    BENCH.v = 0;
-    BENCH.dx = 0;
-    BENCH.dz = 0;
+    BENCH_R[0] = 0;
+    BENCH_R[1] = 0;
+    BENCH_R[2] = 0;
     return;
   }
   // A cubic ease (its steepest slope is 1.5 of the mean, where the quintic's is 1.875): a bank is no steeper in the middle than it need be.
@@ -86,14 +88,14 @@ function benchWeightInto(u: number, uDz: number, m: number, mDx: number, mDz: nu
   const kDx = -ssD * tDx;
   const kDz = -ssD * tDz;
   if (twV === 0) {
-    BENCH.v = k;
-    BENCH.dx = kDx;
-    BENCH.dz = kDz;
+    BENCH_R[0] = k;
+    BENCH_R[1] = kDx;
+    BENCH_R[2] = kDz;
     return;
   }
-  BENCH.v = k * (1 - twV);
-  BENCH.dx = kDx * (1 - twV);
-  BENCH.dz = kDz * (1 - twV) - k * twDz;
+  BENCH_R[0] = k * (1 - twV);
+  BENCH_R[1] = kDx * (1 - twV);
+  BENCH_R[2] = kDz * (1 - twV) - k * twDz;
 }
 
 /**
@@ -103,11 +105,13 @@ function benchWeightInto(u: number, uDz: number, m: number, mDx: number, mDz: nu
  */
 export function benchWeightD(u: number, uDz: number, m: number, mDx: number, mDz: number, tw: { v: number; dz: number }): { v: number; dx: number; dz: number } {
   benchWeightInto(u, uDz, m, mDx, mDz, tw.v, tw.dz);
-  return { v: BENCH.v, dx: BENCH.dx, dz: BENCH.dz };
+  return { v: BENCH_R[0], dx: BENCH_R[1], dz: BENCH_R[2] };
 }
 
 /** Where `railGroundInto` leaves the ground with the bed laid over it. Read at once, before any other call. */
-export const RAIL_GROUND = { h: 0, dx: 0, dz: 0 };
+export const RAIL_GROUND_R = regs<R3>(3);
+/** `RAIL_GROUND` by name, read only: for what reads it once (a test). The code that makes and reads it by the thousand reads `RAIL_GROUND_R`. */
+export const RAIL_GROUND = readView(RAIL_GROUND_R, ["h", "dx", "dz"] as const);
 
 
 /**
@@ -120,7 +124,7 @@ export function railGroundInto(seed: number, z: number, u: number, uDz: number, 
   if ((off < 0 ? -off : off) >= RAIL_REACH) return false;
   // The trestle's weight at the z, from the sea's gaps along the line: where none is near, nothing is made to ask it.
   trestleWeightInto(seed, z);
-  return bedInto(seed, z, u, uDz, sh, sdx, sdz, TRESTLE.v, TRESTLE.dz);
+  return bedInto(seed, z, u, uDz, sh, sdx, sdz, TRESTLE_R[0], TRESTLE_R[1]);
 }
 
 /** `railGroundInto` with the trestle's weight listed from the spans at every call. */
@@ -143,14 +147,14 @@ function bedInto(seed: number, z: number, u: number, uDz: number, sh: number, sd
   const nDz = cut ? CORRIDOR.dz : sdz;
   const m = grade.h - nH;
   benchWeightInto(u, uDz, m, -nDx, grade.dz - nDz, twV, twDz);
-  const kV = BENCH.v;
-  const kDx = BENCH.dx;
-  const kDz = BENCH.dz;
+  const kV = BENCH_R[0];
+  const kDx = BENCH_R[1];
+  const kDz = BENCH_R[2];
   if (kV === 0) return false;
   const gap = grade.h - sh;
-  RAIL_GROUND.h = sh + kV * gap;
-  RAIL_GROUND.dx = sdx + kDx * gap - kV * sdx;
-  RAIL_GROUND.dz = sdz + kDz * gap + kV * (grade.dz - sdz);
+  RAIL_GROUND_R[0] = sh + kV * gap;
+  RAIL_GROUND_R[1] = sdx + kDx * gap - kV * sdx;
+  RAIL_GROUND_R[2] = sdz + kDz * gap + kV * (grade.dz - sdz);
   return true;
 }
 
@@ -161,5 +165,5 @@ function bedInto(seed: number, z: number, u: number, uDz: number, sh: number, sd
  */
 export function railGroundD(seed: number, z: number, u: number, uDz: number, staged: TerrainSample): TerrainSample {
   if (!railGroundInto(seed, z, u, uDz, staged.h, staged.dx, staged.dz)) return staged;
-  return { h: RAIL_GROUND.h, dx: RAIL_GROUND.dx, dz: RAIL_GROUND.dz };
+  return { h: RAIL_GROUND_R[0], dx: RAIL_GROUND_R[1], dz: RAIL_GROUND_R[2] };
 }

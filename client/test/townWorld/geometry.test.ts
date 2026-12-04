@@ -161,7 +161,7 @@ describe("the town's arrays, every batch of three worlds", () => {
     expect(triangles).toBeGreaterThan(100_000);
   });
 
-  it("puts every batch in the cell its geometry stands in, and no more than a hundred and seventy meshes for the town", () => {
+  it("puts every batch in the cell its geometry stands in, and no more than three hundred meshes for the town", () => {
     // (A polygon is put in the cell of its middle: its corners may reach into the next, by no more than a building's length. The farthest of each batch's vertices is held: an `expect` for each of a town's 2.7 million vertices, twice, was most of this test's time.)
     let farthest = 0;
     for (const batch of townFor(GAME_SEED)) {
@@ -174,7 +174,9 @@ describe("the town's arrays, every batch of three worlds", () => {
     }
     expect(farthest).toBeLessThanOrEqual(1);
     // A cell has up to six meshes now: the flat layer, the standing, the dark at the walls' feet, the rooms' haze, the blended glass and the signs (and, where the renderer reads the frame behind its glass, a seventh: the marked panes, opaque, in place of the haze: `townBlur.test.ts`).
-    expect(townFor(GAME_SEED).length).toBeLessThanOrEqual(170);
+    // The estuary town is much bigger than the coast's old one: it draws 292 meshes (73 flat) and 2,693,941 vertices, in 1,450,737 triangles, where the old town's budgets were 170 meshes and 1,750,000 vertices. On the measuring rig the
+    // town costs about 200 MB more video memory than the old town on the high tier and about 70 MB more on the low. The ceiling is the cost as measured, with a little over for the town's growth: 300 meshes.
+    expect(townFor(GAME_SEED).length).toBeLessThanOrEqual(300);
   });
 
   // (Every number of every array is read: a build that kept state from the one before it showed only in the last digits of a few coordinates, which a hash of every seventh would miss.)

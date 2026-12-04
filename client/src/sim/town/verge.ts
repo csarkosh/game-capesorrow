@@ -32,8 +32,8 @@ import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { elevationAt } from "@csarkosh/engine/sim/terrain";
 import type { FeatureMask } from "@csarkosh/engine/sim/features";
 import { beyondTown } from "./clearing.js";
-import { COVER, coverInto } from "./cover.js";
-import { FILL, fillWindowInto, smootherstepInto, STEP } from "./fill.js";
+import { COVER_R, coverInto } from "./cover.js";
+import { FILL_R, fillWindowInto, smootherstepInto, STEP_R } from "./fill.js";
 import { planFor } from "./planFor.js";
 import { RAIL_BED_HALF, RAIL_OFFSET } from "./rail.js";
 import { roadCentreX } from "./roadCentre.js";
@@ -121,7 +121,7 @@ export function mouthOpen(seed: number, z: number): number {
   if (est === undefined) return 1;
   const d = zr - est.axisZ;
   smootherstepInto(est.channel.half, est.channel.half + VERGE_MOUTH_RAMP, d < 0 ? -d : d);
-  return STEP.v;
+  return STEP_R[0];
 }
 
 /** The weight of the transport corridor at a point, from its offset from the highway's centre alone: 0 to 1, with no regard for the ground's height, and none over the river's channel at its mouth. */
@@ -131,10 +131,10 @@ export function corridorWeight(seed: number, x: number, z: number): number {
   let w = 1;
   if (u > ROAD_BED_HALF) {
     smootherstepInto(ROAD_BED_HALF, ROAD_BED_HALF + VERGE_INLAND_RAMP, u);
-    w = 1 - STEP.v;
+    w = 1 - STEP_R[0];
   } else if (u < SEA_EDGE) {
     smootherstepInto(SEA_EDGE - VERGE_SEA_RAMP, SEA_EDGE, u);
-    w = STEP.v;
+    w = STEP_R[0];
   }
   return w === 0 ? 0 : w * mouthOpen(seed, z);
 }
@@ -151,14 +151,14 @@ export function madeWeightFull(seed: number, x: number, z: number): number {
   const xf = x - siteFor(seed).anchor.x;
   const zr = z - COVE_Z;
   coverInto(plan, xf, zr, false);
-  let c = COVER.v;
+  let c = COVER_R[0];
   if (plan.fill.length > 0) {
     fillWindowInto(plan.fill, xf, zr);
-    c = 1 - (1 - c) * (1 - FILL.v);
+    c = 1 - (1 - c) * (1 - FILL_R[0]);
   }
   if (c <= VERGE_COVER_LO) return 0;
   smootherstepInto(VERGE_COVER_LO, VERGE_COVER_HI, c);
-  return STEP.v;
+  return STEP_R[0];
 }
 
 /** How far a place is out of the strip's reach by where it stands: the weight of the made ground or the corridor, whichever is more, before the ground's height is asked. */

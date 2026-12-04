@@ -15,10 +15,12 @@
  * The lines (a bank's foot and top, as distances from the axis at the estuary's stations) are smoothed over a few stations and joined by cubic Hermite
  * pieces, so each window has an exact derivative that is continuous. Simulation code: `+ - * /`, `floor`, `min`, `max`, `sqrt`, `abs` only.
  */
-import { smootherstepInto, STEP } from "./fill.js";
+import { smootherstepInto, STEP_R } from "./fill.js";
 import { ESTUARY_CHANNEL_HALF } from "./siteEstuary.js";
 import { ESTUARY_MOUTH_EASE, estuaryEnd } from "./shore.js";
 import type { TownSite } from "./site.js";
+import { regs, readView } from "./regs.js";
+import type { R2, R3 } from "./regs.js";
 
 /** The floor window rises with the offset from the highway's centre between these, metres. */
 export const FLOOR_U_FROM = 10;
@@ -146,20 +148,22 @@ export function estuaryGroundOf(site: TownSite): EstuaryGround | null {
 }
 
 /** Where `lineInto` leaves its answer: the line's value at x and its slope in x. */
-export const AT = { v: 0, d: 0 };
+export const AT_R = regs<R2>(2);
+/** `AT` by name, read only: for what reads it once (a test). The code that makes and reads it by the thousand reads `AT_R`. */
+export const AT = readView(AT_R, ["v", "d"] as const);
 
 /** A line at x (clamped to the stations: past the ends the end's value, with no slope). Left in `AT`. */
 export function lineInto(g: EstuaryGround, line: Line, x: number): void {
   const f = (x - g.x0) / g.step;
   const n = line.v.length;
   if (f <= 0) {
-    AT.v = line.v[0] as number;
-    AT.d = 0;
+    AT_R[0] = line.v[0] as number;
+    AT_R[1] = 0;
     return;
   }
   if (f >= n - 1) {
-    AT.v = line.v[n - 1] as number;
-    AT.d = 0;
+    AT_R[0] = line.v[n - 1] as number;
+    AT_R[1] = 0;
     return;
   }
   const i = Math.floor(f);
@@ -170,17 +174,28 @@ export function lineInto(g: EstuaryGround, line: Line, x: number): void {
   const v1 = line.v[i + 1] as number;
   const m0 = (line.m[i] as number) * g.step;
   const m1 = (line.m[i + 1] as number) * g.step;
-  AT.v = (2 * t3 - 3 * t2 + 1) * v0 + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * v1 + (t3 - t2) * m1;
-  AT.d = ((6 * t2 - 6 * t) * v0 + (3 * t2 - 4 * t + 1) * m0 + (-6 * t2 + 6 * t) * v1 + (3 * t2 - 2 * t) * m1) / g.step;
+  AT_R[0] = (2 * t3 - 3 * t2 + 1) * v0 + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * v1 + (t3 - t2) * m1;
+  AT_R[1] = ((6 * t2 - 6 * t) * v0 + (3 * t2 - 4 * t + 1) * m0 + (-6 * t2 + 6 * t) * v1 + (3 * t2 - 2 * t) * m1) / g.step;
 }
 
 /** Where `estuaryWindowInto` leaves its answer: the weight `(1 - F) * D` the coast's plane is multiplied by, with its partials. Read at once, before any other call. */
-export const ESTUARY_WINDOW = { v: 1, dx: 0, dz: 0 };
+export const ESTUARY_WINDOW_R = regs<R3>(3);
+ESTUARY_WINDOW_R[0] = 1;
+/** `ESTUARY_WINDOW` by name, read only: for what reads it once (a test). The code that makes and reads it by the thousand reads `ESTUARY_WINDOW_R`. */
+export const ESTUARY_WINDOW = readView(ESTUARY_WINDOW_R, ["v", "dx", "dz"] as const);
 /** And its two factors: the dry window `D` and the valley window `F`, each with its partials. */
-export const ESTUARY_D = { v: 1, dx: 0, dz: 0 };
-export const ESTUARY_F = { v: 0, dx: 0, dz: 0 };
+export const ESTUARY_D_R = regs<R3>(3);
+ESTUARY_D_R[0] = 1;
+/** `ESTUARY_D` by name, read only: for what reads it once (a test). The code that makes and reads it by the thousand reads `ESTUARY_D_R`. */
+export const ESTUARY_D = readView(ESTUARY_D_R, ["v", "dx", "dz"] as const);
+export const ESTUARY_F_R = regs<R3>(3);
+/** `ESTUARY_F` by name, read only: for what reads it once (a test). The code that makes and reads it by the thousand reads `ESTUARY_F_R`. */
+export const ESTUARY_F = readView(ESTUARY_F_R, ["v", "dx", "dz"] as const);
 /** And the estuary plane's dry window `Dp`: the dry window's, but opened from the waterline's envelope and not from the bank's top. */
-export const ESTUARY_DP = { v: 1, dx: 0, dz: 0 };
+export const ESTUARY_DP_R = regs<R3>(3);
+ESTUARY_DP_R[0] = 1;
+/** `ESTUARY_DP` by name, read only: for what reads it once (a test). The code that makes and reads it by the thousand reads `ESTUARY_DP_R`. */
+export const ESTUARY_DP = readView(ESTUARY_DP_R, ["v", "dx", "dz"] as const);
 
 /**
  * The factor the plane's weight is multiplied by at a point of the site's frame (`xf`, `zr`), whose offset from the highway's centre is `u` (with slope
@@ -204,12 +219,12 @@ export function estuaryWindowInto(g: EstuaryGround, xf: number, zr: number, u: n
     let edgeDx = 0;
     if (xf >= g.x0) {
       lineInto(g, topLine, xf);
-      edge = AT.v;
-      edgeDx = AT.d;
+      edge = AT_R[0];
+      edgeDx = AT_R[1];
     } else {
       // Seaward of the narrows the channel through the beach: the top at the narrows eases to the channel's reach and its bank over `ESTUARY_MOUTH_EASE`.
       lineInto(g, topLine, g.x0);
-      const top0 = AT.v;
+      const top0 = AT_R[0];
       const r = (g.x0 - xf) / ESTUARY_MOUTH_EASE;
       const t = r >= 1 ? 1 : r;
       const e = t * t * (3 - 2 * t);
@@ -220,17 +235,17 @@ export function estuaryWindowInto(g: EstuaryGround, xf: number, zr: number, u: n
     }
     // Past the last station the lines hold their end.
     smootherstepInto(edge, edge + DRY_BLEND, d);
-    dV = STEP.v;
-    const s = STEP.d;
+    dV = STEP_R[0];
+    const s = STEP_R[1];
     // The estuary plane's: from the waterline's envelope (inland of the narrows; seaward of them the channel's, as above).
     if (xf >= g.x0) {
       lineInto(g, north ? g.dryN : g.dryS, xf);
-      const wedge = AT.v;
-      const wedgeDx = AT.d;
+      const wedge = AT_R[0];
+      const wedgeDx = AT_R[1];
       smootherstepInto(wedge, wedge + PLANE_DRY_BLEND, d);
-      dpV = STEP.v;
-      dpDx = -STEP.d * wedgeDx;
-      dpDz = STEP.d * dDz;
+      dpV = STEP_R[0];
+      dpDx = -STEP_R[1] * wedgeDx;
+      dpDz = STEP_R[1] * dDz;
     } else {
       dpV = dV;
       dpDx = -s * edgeDx;
@@ -247,27 +262,27 @@ export function estuaryWindowInto(g: EstuaryGround, xf: number, zr: number, u: n
   let fDzp = 0;
   if (u > FLOOR_U_FROM && d < g.footMax + FLOOR_FAR_TO) {
     smootherstepInto(FLOOR_U_FROM, FLOOR_U_TO, u);
-    const aV = STEP.v;
-    const aD = STEP.d;
+    const aV = STEP_R[0];
+    const aD = STEP_R[1];
     smootherstepInto(g.footMax + FLOOR_FAR_FROM, g.footMax + FLOOR_FAR_TO, d);
-    const cV = 1 - STEP.v;
-    const cD = -STEP.d * dDz;
+    const cV = 1 - STEP_R[0];
+    const cD = -STEP_R[1] * dDz;
     fV = aV * cV;
     fDx = aD * cV;
     fDzp = aD * uDz * cV + aV * cD;
   }
   // The product (1 - F) * D.
   const oneMinus = 1 - fV;
-  ESTUARY_WINDOW.v = oneMinus * dV;
-  ESTUARY_WINDOW.dx = -fDx * dV + oneMinus * dDx;
-  ESTUARY_WINDOW.dz = -fDzp * dV + oneMinus * dDzp;
-  ESTUARY_DP.v = dpV;
-  ESTUARY_DP.dx = dpDx;
-  ESTUARY_DP.dz = dpDz;
-  ESTUARY_D.v = dV;
-  ESTUARY_D.dx = dDx;
-  ESTUARY_D.dz = dDzp;
-  ESTUARY_F.v = fV;
-  ESTUARY_F.dx = fDx;
-  ESTUARY_F.dz = fDzp;
+  ESTUARY_WINDOW_R[0] = oneMinus * dV;
+  ESTUARY_WINDOW_R[1] = -fDx * dV + oneMinus * dDx;
+  ESTUARY_WINDOW_R[2] = -fDzp * dV + oneMinus * dDzp;
+  ESTUARY_DP_R[0] = dpV;
+  ESTUARY_DP_R[1] = dpDx;
+  ESTUARY_DP_R[2] = dpDz;
+  ESTUARY_D_R[0] = dV;
+  ESTUARY_D_R[1] = dDx;
+  ESTUARY_D_R[2] = dDzp;
+  ESTUARY_F_R[0] = fV;
+  ESTUARY_F_R[1] = fDx;
+  ESTUARY_F_R[2] = fDzp;
 }
