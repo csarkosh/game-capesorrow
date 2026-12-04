@@ -7,10 +7,10 @@ import { tr } from "./i18n/tr.js";
 import { registerGameWorker } from "@csarkosh/engine/game/gameWorkerLink";
 import { loadManifestUrl, readLoadManifest } from "@csarkosh/engine/game/loadManifest";
 import { modelUrl } from "@csarkosh/engine/game/assetUrls";
-import { afterNextPaint } from "@csarkosh/engine/game/paint";
 import { isMode, createModeKeeper } from "@csarkosh/engine/game/modeList";
 import { readMuted } from "@csarkosh/engine/game/muteButton";
 import type { LandingShell, PageGame, PageHost, PageSide } from "@csarkosh/engine/game/pageGame";
+import { afterNextPaint } from "@csarkosh/engine/game/paint";
 import { navigateToGame, parseRoute, type Route } from "@csarkosh/engine/game/router";
 import { worldInputs } from "@csarkosh/engine/game/worldInputs";
 import { pageStorage, parseTierOverride } from "@csarkosh/engine/game/tierChoice";
@@ -275,11 +275,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     // Resume never plays the cold open: the shell's next launch is the detective's, since nothing here asked for the scene.
     startOpening(true);
     repaintLanding();
-    requestAnimationFrame(() =>
-      setTimeout(() => {
-        navigateToGame(save.token);
-      }, 0),
-    );
+    afterNextPaint(() => navigateToGame(save.token));
   }
 
   /** Reads the load list, then registers the worker unless the list retires it (`startLoadCheck`). */
