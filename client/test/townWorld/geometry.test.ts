@@ -194,7 +194,8 @@ describe("the town's arrays, every batch of three worlds", () => {
     // (The Coast Guard station's flagpole and signal mast take the dark at their feet as the municipal building's flagpole does: 13 vertices and 10 triangles more, 2,687,195 and 1,447,087.)
     // (Generator 40: the station's and the depot's drives, yards and aprons are flat grounds in cells of 2.5 m in the batches that were there already, and the station's old gravel apron is the plan's yard now: no mesh, 606 vertices and 294 triangles more, 2,687,801 and 1,447,381.)
     // (Generator 41, G9c: the strip's and the port's wall lamps (1,464 vertices), the canopy's panels, the depot's and the station's lamps and window, the crossings' flashers, the piles' lamps, the new poles and yard lights and the crossbucks' foot shade: 1 mesh (a contact sheet in a cell that had none), 5,880 vertices and 3,164 triangles more, from 291, 2,687,801 and 1,447,381; the strip's lamps have a bulb's halo in the glass layer, the port's none, so that no cell gains a layer.)
-    expect({ meshes: townFor(GAME_SEED).length, flat, vertices, triangles }).toEqual({ meshes: 292, flat: 73, vertices: 2693681, triangles: 1450545 });
+    // (Generator 43, the plan's faults: the estuary plane's band closes near the water where the road stands within a ramp's length of it, so the streets near the played town's river mouth lie a little differently, and fewer fences hang a gate: no mesh, 316 vertices and 220 triangles more, from 292, 2,693,681 and 1,450,545.)
+    expect({ meshes: townFor(GAME_SEED).length, flat, vertices, triangles }).toEqual({ meshes: 292, flat: 73, vertices: 2693997, triangles: 1450765 });
   });
 });
 
@@ -383,8 +384,8 @@ describe("the streets", () => {
   });
 
   describe("at their junctions", () => {
-    /** The game's seed, one with a main street and a seam of sharp crossings, and a third. */
-    const JUNCTION_SEEDS = [GAME_SEED, 894932655, 1];
+    /** The game's seed, one with a main street and a seam of sharp crossings, a third, and the two whose cluster once dropped a leg (15 and 33: the strips began 7 and 32 mm inside the route's and an avenue's roadway). */
+    const JUNCTION_SEEDS = [GAME_SEED, 894932655, 1, 15, 33];
     type Tri = { p: [number, number][]; y: [number, number, number]; c: [number, number, number] };
     /** The flat layer's triangles of a colour, from the whole town as it is built, hashed by 8 m cells. */
     function layer(seed: number): { tris: Tri[]; of: (c: readonly number[]) => Tri[]; cells: Map<string, Tri[]> } {
@@ -969,6 +970,7 @@ describe("the stairs", () => {
         flights++;
       }
     }
-    expect(flights).toBeGreaterThanOrEqual(5);
+    // (Generator 43: world 47's road inland is on its true bank, and its stair street, which began 7 m under the sea, is gone: four flights in three worlds.)
+    expect(flights).toBeGreaterThanOrEqual(4);
   });
 });

@@ -173,7 +173,10 @@ export function readEstuary(worldSeed: number, anchor: { readonly x: number; rea
   const footS: number[] = [];
   const roadZ: number[] = [];
   const roadGrade: number[] = [];
-  const side = inlandRoadAt(worldSeed, 0, narrowsWorld + 3 * ESTUARY_STEP)?.side === -1 ? -1 : 1;
+  // The road's side is read where the engine's road first stands: it leaves the highway at one end of the bridge, and a world's road may start further inland than three stations from the narrows (world 47's starts 80 m in), where it is asked of nothing.
+  let first = inlandRoadAt(worldSeed, 0, narrowsWorld + 3 * ESTUARY_STEP);
+  for (let i = 0; first === null && i < n; i++) first = inlandRoadAt(worldSeed, 0, narrowsWorld + i * ESTUARY_STEP);
+  const side = first?.side === -1 ? -1 : 1;
   const startZ = (side === 1 ? bridge.zB : bridge.zA) - anchor.z;
   for (let i = 0; i < n; i++) {
     const x = narrowsWorld + i * ESTUARY_STEP;

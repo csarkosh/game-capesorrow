@@ -237,20 +237,21 @@ function digests(): Record<string, string> {
 // Taken again at generator 40 (made ground 19: the drives to the station and the depot are laid on the ground, `driveGround.ts`, and the plan's yards and strips are shut in the mask): the hooks:, town:, walked: and world: keys of all three worlds moved and the windows key stood.
 // Taken again at generator 39 (made ground 18 stands, `VERGE_GEN` 4): the hooks:, town:, walked: and world: keys of all three worlds moved and the windows key stood. The plan moved (the river mouth's jetties, the Coast Guard's block on the north cove strip, the beach park), so the blocks the streets are cut by and the mask read, the engine's world and the walked ground; and the feature mask has the park's lawn as laid ground (`clearing.ts`, version 4 of the verge), so no tree, scrub or tall grass stands in it.
 // Taken at generator 38, made ground 18: the spur's bench and banks are laid on the ground of the worlds that have a spur (1 and 20261121; world 6 has none, and its keys stand), and the plan the town's ground reads has the spur's windows. VERGE_GEN stands at 3 (the strip's and the mask's arithmetic are as they were).
+// Taken again at generator 43 (made ground 20: the estuary plane's band closes where the road inland stands within a ramp's length of the water, `estuaryPlane.ts`, and the ramps never run under the quay): the hooks:, town: and walked: keys of worlds 1 and 20261121 and the world: keys of all three moved (world 6's hooks:, town: and walked: keys and the windows key stood). Old: hooks 659fe0630dc7c23f, ce17032e04bbe1db; town 626a9db85981fc5e, ea3926d69feafe02; walked 0cda7f83be5aa6f0, c122d8dea7b29cf7; world a476b23d8d6b3aae, 128a0fb37484f482, 6ba3a38bc0b31082 (1, 20261121, 6).
 const PINNED: Record<string, string> = {
-  "hooks:1": "659fe0630dc7c23f/360000",
-  "hooks:20261121": "ce17032e04bbe1db/360000",
+  "hooks:1": "523ea46d6e73d507/360000",
+  "hooks:20261121": "61252f5edb197930/360000",
   "hooks:6": "f7a629da1026b0f1/360000",
-  "town:1": "626a9db85981fc5e/1876578",
-  "town:20261121": "ea3926d69feafe02/1877358",
+  "town:1": "402860a2bb30acc2/1876578",
+  "town:20261121": "c07b660f71a7a9fc/1877358",
   "town:6": "f6c22771e52118b2/1876628",
-  "walked:1": "0cda7f83be5aa6f0/180000",
-  "walked:20261121": "c122d8dea7b29cf7/180000",
+  "walked:1": "d737fdb33396b447/180000",
+  "walked:20261121": "2c87e7ae3afcd694/180000",
   "walked:6": "d3bd330733fbe56b/180000",
   windows: "89b5a4c96dc02509/800000",
-  "world:1": "a476b23d8d6b3aae/240000",
-  "world:20261121": "128a0fb37484f482/240000",
-  "world:6": "6ba3a38bc0b31082/240000",
+  "world:1": "c83e53e07c59ae7b/240000",
+  "world:20261121": "80336eea6778b2ce/240000",
+  "world:6": "9ee3182dd19c2432/240000",
 };
 
 describe("the town's ground", () => {

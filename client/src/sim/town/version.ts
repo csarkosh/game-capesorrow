@@ -76,5 +76,9 @@
  * one at a closed mill's log pond's edge, and a small lamp at each gangway's head on its apron or pier (`port/props/poles.ts`, `port/estuary/harbour.ts`); and the downtown's evening venues are weighted a little more toward the front street (`SIZING.EVENING_FRONT` 6 to 8).
  *
  * 42: the plan's places gain a restaurant, and every town has an open restaurant or diner in the downtown, recorded in `plan.places.restaurant` (the salmon house a player walks into; main's generator 27), preferring on a river's estuary the one whose front looks at the water, as the bar does.
+ *
+ * 43: the plan's faults (G10): the estuary plane's band closes where the road inland stands within a ramp's length of the water (`estuaryPlane.ts`, `TOWN_GROUND` 20: its ramps ran under the quay, a pit 40 m deep behind the road in 9 worlds that the streets crossing the road ran over;
+ * with the road's side read where the engine's road first stands, `siteEstuary.ts`: world 47's road begins 80 m in and was given the wrong bank), and a fence's gate hangs only from the piece of the run it touches (`port/props/fences.ts`: every piece a building cut a run into had the gate,
+ * a gap with no fence before it gave its gate to the lot's first piece).
  */
-export const TOWN_GEN = 42;
+export const TOWN_GEN = 43;

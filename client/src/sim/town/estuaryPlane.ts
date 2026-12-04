@@ -37,9 +37,14 @@ export const PLANE_SIDE = 24;
 export const PLANE_START_BLEND = 30;
 /** The relief the town keeps is shut within this far of the road's centre and whole by the second, metres. */
 export const RELIEF_ROAD_FROM = 24;
+/**
+ * Where the road's flat strip leaves less room than the two ramps need (`L`, the water's edge to the strip's start, under the ramps' mean length plus a metre) the ramps' integral runs below the quay (the plane
+ * dipped tens of metres under the sea behind the road, the pit of a flat 40 m deep that no street could cross): the plane's band closes over this many metres of `L`, from the least room it can be laid in.
+ */
+export const PLANE_ROOM_BLEND = 12;
 export const RELIEF_ROAD_TO = 96;
 
-export const PLANE_TUNABLES: Readonly<Record<string, number>> = { PLANE_JOIN_SEA, PLANE_JOIN_ROAD, PLANE_FLAT, PLANE_HILL_BLEND, PLANE_SIDE, PLANE_START_BLEND, RELIEF_ROAD_FROM, RELIEF_ROAD_TO };
+export const PLANE_TUNABLES: Readonly<Record<string, number>> = { PLANE_JOIN_SEA, PLANE_JOIN_ROAD, PLANE_FLAT, PLANE_HILL_BLEND, PLANE_SIDE, PLANE_START_BLEND, PLANE_ROOM_BLEND, RELIEF_ROAD_FROM, RELIEF_ROAD_TO };
 
 /**
  * Where `estuaryPlaneInto` leaves its answer: the plane's height with its partials (`h`, `dx`, `dz`); the band window `E` (1 where the estuary plane is the made ground's, 0 beyond the road's hill and on the
@@ -119,9 +124,14 @@ export function estuaryPlaneInto(g: EstuaryGround, seed: number, x: number, xf: 
   const sh = sideV * hillV;
   const shDx = sideV * hillDx;
   const shDz = sideD * hillV + sideV * hillDz;
-  PLANE_AT.e = sh * startV;
-  PLANE_AT.edx = shDx * startV + sh * startDx;
-  PLANE_AT.edz = shDz * startV;
+  // Where the road stands too near the water for the ramps (`L` under the ramps' mean length and a metre), the band is shut: the ground there is the valley's own.
+  smootherstepInto(J + 1, J + 1 + PLANE_ROOM_BLEND, L);
+  const roomV = STEP.v;
+  const roomDx = STEP.d * (bX - aX);
+  const sv = sh * startV;
+  PLANE_AT.e = sv * roomV;
+  PLANE_AT.edx = (shDx * startV + sh * startDx) * roomV + sv * roomDx;
+  PLANE_AT.edz = shDz * startV * roomV;
   PLANE_AT.off = d - rd;
   PLANE_AT.offDx = -rdX;
   PLANE_AT.offDz = sg;
