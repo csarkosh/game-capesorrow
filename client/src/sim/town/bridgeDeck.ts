@@ -171,6 +171,9 @@ export function spanAt(seed: number, z: number): Bridge | null {
 
 /** The bridges of a world whose span (with `BRIDGE_END` each side) meets [z0, z1], in order of z. A narrow range: it reads the valleys that the range's ends are nearest, and the one between. */
 export function spansWithin(seed: number, z0: number, z1: number): readonly Bridge[] {
+  // The open road, the common answer: the stretch between two spans that z0 is in (learnt by asking) holds z1 too.
+  if (!(seed === CLEAR[0] && z0 > (CLEAR[1] as number) && z0 < (CLEAR[2] as number))) spanAt(seed, z0);
+  if (seed === CLEAR[0] && z0 > (CLEAR[1] as number) && z1 < (CLEAR[2] as number)) return NONE;
   const lo = inlandRoadValley(seed, z0) - 1;
   const hi = inlandRoadValley(seed, z1) + 1;
   let out: Bridge[] | null = null;

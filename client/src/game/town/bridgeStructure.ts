@@ -121,6 +121,24 @@ export function stations(z0: number, z1: number, step: number): number[] {
   return out;
 }
 
+/**
+ * The stations of a stretch of the deck from `z0` to `z1` that is swept span by span between the supports, each span at `stations(a, c, step)`: every support inside the stretch is a station. The slab's sides, the fascia below them and the parapet's
+ * faces above them lie in one plane at each edge, and on a bend each piece is a chord of it: pieces swept at different stations are chords of the bend that differ by millimetres, and where they cross, their slivers lie a hair apart (a depth buffer cannot
+ * tell them) . Sweeping all of them at the same stations makes them one line. The town's bridge (`b.mouth` set, its road inland's side cut) is swept as it always was: its slab and parapets by the run.
+ */
+export function spanStations(supports: readonly number[], z0: number, z1: number, step: number): number[] {
+  const cuts = [z0, ...supports.filter((z) => z > z0 + 1e-6 && z < z1 - 1e-6), z1];
+  const out: number[] = [];
+  for (let k = 0; k + 1 < cuts.length; k++) {
+    const zs = stations(cuts[k] as number, cuts[k + 1] as number, step);
+    for (let i = k === 0 ? 0 : 1; i < zs.length; i++) out.push(zs[i] as number);
+  }
+  return out;
+}
+
+/** Whether a bridge is swept span by span (every bridge but the town's: see `spanStations`). */
+const bySpan = (b: Bridge): boolean => b.mouth === undefined;
+
 /** The runs of the bridge by what carries the deck: [zA..lo] and [hi..zB] concrete, [lo..hi] the bascule, or one concrete run where there is none. */
 export type Run = { readonly z0: number; readonly z1: number; readonly kind: "concrete" | "bascule" };
 export function runsOf(b: Bridge): readonly Run[] {
@@ -184,9 +202,9 @@ export function* deck(env: StructEnv): Slices<void> {
   const SLAB_BOTTOM = SLAB_TOP - STRUCT.SLAB;
   for (const run of runsOf(b)) {
     const steel = run.kind === "bascule";
-    // The slab: concrete over the land and the water, a steel plate over the channel.
+    // The slab: concrete over the land and the water, a steel plate over the channel. Swept at the stations of the girders under it (`spanStations`) on every bridge but the town's.
     withMat(steel ? "steel" : "formed", () => {
-      const zs = stations(run.z0, run.z1, step);
+      const zs = bySpan(b) ? spanStations(supports, run.z0, run.z1, step) : stations(run.z0, run.z1, step);
       for (let i = 0; i + 1 < zs.length; i++) {
         const za = zs[i] as number;
         const zb = zs[i + 1] as number;
@@ -477,8 +495,9 @@ export function* parapets(env: StructEnv): Slices<void> {
     const runs = open === null ? concreteRuns : concreteRuns.flatMap(([z0, z1]) => cutRun(z0, z1, open));
     const posts = open === null ? allPosts : sidePosts(allPosts, open);
     withMat("formed", () => {
+      const supports = supportsOf(b);
       for (const [z0, z1] of runs) {
-        const zs = stations(z0, z1, step);
+        const zs = bySpan(b) ? spanStations(supports, z0, z1, step) : stations(z0, z1, step);
         // The kerb (solid) and the coping over it, one block at the far level.
         const frames = zs;
         const face = (o: number, y0: number, y1: number, hint: Vec3, c: Rgb): void => {
