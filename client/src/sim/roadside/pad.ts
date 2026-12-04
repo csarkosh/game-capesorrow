@@ -17,7 +17,6 @@
 import type { Car } from "../car/types.js";
 import { CAR_LENGTH, CAR_WIDTH } from "../car/tuning.js";
 import { spanAt } from "../town/bridgeDeck.js";
-import { polesIn } from "../town/powerLine.js";
 import { KNOCK_BOX, KNOCK_LOSS, KNOCK_RADIUS, type Knockable } from "../town/knockables.js";
 import { pushOut, STRIDE, type TownSolids } from "../town/solid.js";
 import { reachOf } from "../furniture/slots.js";
