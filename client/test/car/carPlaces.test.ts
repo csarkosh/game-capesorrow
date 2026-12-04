@@ -10,7 +10,8 @@ import { caratPlace, caratProblem, putCar, trestleRuns, type CarPlace } from "..
 import { drivenGround, spanOver } from "../../src/game/car/drivenGround.js";
 import { spanBlocks } from "../../src/game/car/spanSolids.js";
 import { newWheelTrail, stampWheels, type MarkCar } from "../../src/game/car/wheelMarks.js";
-import { pylonBoxes, worldSpans } from "../../src/sim/town/bridgeDeck.js";
+import { bridgeSpanFor } from "@csarkosh/engine/sim/olympic";
+import { pylonBoxes, worldSpans, type Bridge } from "../../src/sim/town/bridgeDeck.js";
 import { worldJetties, type JettyBox } from "../../src/sim/town/jettyDeck.js";
 import { outdoorPeopleFor } from "../../src/game/town/outdoorPeople.js";
 import { townGround } from "../../src/game/town/townGeometry.js";
@@ -146,8 +147,21 @@ describe("the townspeople", () => {
 
 describe("the bridges in a camera's way", () => {
   const blocks = spanBlocks(SEED, 0.3);
-  it("are the highway bridge's four pylons, to their tops, and not the deck between them", () => {
-    const b = worldSpans(SEED)[0];
+  const bridges = (): Bridge[] => {
+    const out: Bridge[] = [...worldSpans(SEED)];
+    // The highway's bridges at the valleys either side of the town's (`roadsideSpans.test.ts`).
+    for (const k of [-2, 2]) {
+      const s = bridgeSpanFor(SEED, k);
+      const b = s === null ? null : (worldSpans.at?.(SEED, (s.zA + s.zB) / 2) ?? null);
+      if (b !== null) out.push(b);
+    }
+    return out;
+  };
+  it("have a bridge at the town and at the valleys either side", () => {
+    expect(bridges().length).toBe(3);
+  });
+  for (const [i, name] of ["the town's", "a valley's south of it", "a valley's north of it"].entries()) it(`are ${name} highway bridge's four pylons, to their tops, and not the deck between them`, () => {
+    const b = bridges()[i];
     if (b === undefined) throw new Error("no bridge");
     const pylons = pylonBoxes(b);
     expect(pylons.length).toBe(4);
