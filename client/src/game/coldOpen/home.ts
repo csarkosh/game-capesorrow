@@ -2,13 +2,15 @@
  * "Home": the building the walk heads to, washed whole in a soft white light (`coldLight.ts`), chosen from each town's plan (a town is new at
  * every Play). Home must be seen from the start, so a building in sight is the rule, not a preference.
  *
- * - **The nearest flat in sight** (`pickFlat`, the rule `flat`, tried first: `chooseFrom`). In the estuary town the houses stand 150 m and
- *   more behind the downtown's fronts, and from the bar's door a house is seldom in sight; its flats are. Of the open apartment buildings,
- *   boarding houses and hotels (`FLAT_KINDS`) with a front, none of them a place every town has (the office, the lodging, the bar, the cafe,
- *   the restaurant), the one nearest the bar's door in a straight line (to its street door) whose building is in plain sight from it, no
- *   further than `SIGHT_REACH`, whose way along the streets is honest (no longer than `ROUTE_STRETCH` times the straight distance), and far
- *   enough off that the opening's zoom on it is a push in (its lens, `zoomLens` from where her look ends, no wider than `FLAT_LENS_MOST`: a
- *   flat next door to the bar is not home). Ties to the shorter way, then to the first in the plan.
+ * - **A flat in sight, well away from the bar** (`pickFlat`, the rule `flat`, tried first: `chooseFrom`). In the estuary town the houses
+ *   stand 150 m and more behind the downtown's fronts, and from the bar's door a house is seldom in sight; its flats are. Of the open
+ *   apartment buildings, boarding houses and hotels (`FLAT_KINDS`) with a front, none of them a place every town has (the office, the
+ *   lodging, the bar, the cafe, the restaurant), a flat qualifies whose building is in plain sight from the bar's door, whose street door is
+ *   no further than `SIGHT_REACH` in a straight line, whose way along the streets is honest (no longer than `ROUTE_STRETCH` times the
+ *   straight distance), and which is far enough off that the opening's zoom on it is a push in (its lens, `zoomLens` from where her look
+ *   ends, no wider than `FLAT_LENS_MOST`: a flat next door to the bar is not home). Home is the nearest that qualifies at least `FLAT_LEAST`
+ *   (150 m) from the door in a straight line, so the walk is long enough for the visits to close in; where none stands that far, the farthest
+ *   that qualifies. Ties to the shorter way, then to the first in the plan.
  *   - *In plain sight* is the skyline's test (below) on the whole building: on a wall turned to an eye (the bar's door, or the street's
  *     middle beside it), points `SIGHT_OUT` out of it at five stations and four heights between its floor and its eave, and half of them
  *     (`PLAIN_SHARE`) or more clear from an eye they face.
@@ -89,6 +91,8 @@ const EYE = 1.6;
 export const HALO = 1.5;
 /** The kinds of building a flat may be home in: the plan's apartment buildings, boarding houses and hotels. */
 export const FLAT_KINDS: readonly Building["kind"][] = Object.freeze(["apartment", "boarding house", "hotel"] as const);
+/** How far from the bar's door in a straight line a flat is wanted, at the least, metres: the nearest that qualifies this far off is home, so the walk is long enough for the visits to close in. */
+export const FLAT_LEAST = 150;
 /** The widest lens the opening's zoom may narrow to on a flat for it to be home (radians, vertical; the game's own is 1.4): nearer than this frames, the push in is too slight. */
 export const FLAT_LENS_MOST = 0.7;
 /** How far out of a wall the points of the whole building's sight test stand, metres: off the wall's own face, which would hide them. */
@@ -139,7 +143,7 @@ export function pointAlong(pts: readonly number[], along: number): { x: number; 
 /** The rules that choose a house, in the order they are tried: in sight within `SIGHT_REACH`, in sight beyond it (both with an honest way), hidden. */
 export const HOUSE_RULES = Object.freeze(["within", "beyond", "hidden"] as const);
 export type HouseRule = (typeof HOUSE_RULES)[number];
-/** The rules that choose home, in the order they are tried: the nearest flat in sight, then the house rules. */
+/** The rules that choose home, in the order they are tried: a flat in sight (`pickFlat`), then the house rules. */
 export const HOME_RULES = Object.freeze(["flat", ...HOUSE_RULES] as const);
 export type HomeRule = (typeof HOME_RULES)[number];
 
@@ -149,16 +153,30 @@ export type HomeCandidate = { readonly length: number; readonly straight: number
 /** A flat as the choice weighs it: its way's length along the streets and its street door's straight distance, whether the building is in plain sight from the start, and the opening's zoom's lens on it (radians). */
 export type FlatCandidate = { readonly length: number; readonly straight: number; readonly seen: boolean; readonly lens: number };
 
-/** Which of `flats` is home (its index), or -1 for none: the nearest in plain sight within the reach, with an honest way, whose zoom is a push in; ties to the shorter way, then the first. */
+/** Whether a flat may be home: in plain sight within the reach, with an honest way, and its zoom a push in. */
+function qualifies(f: FlatCandidate): boolean {
+  return f.seen && f.straight <= SIGHT_REACH && f.length <= ROUTE_STRETCH * f.straight && f.lens <= FLAT_LENS_MOST;
+}
+
+/**
+ * Which of `flats` is home (its index), or -1 for none: of those that qualify (`qualifies`), the nearest at least `FLAT_LEAST` off; where
+ * none stands that far, the farthest. Ties to the shorter way, then the first.
+ */
 export function pickFlat(flats: readonly FlatCandidate[]): number {
-  let best = -1;
+  let near = -1;
+  let far = -1;
   for (let i = 0; i < flats.length; i++) {
     const f = flats[i]!;
-    if (!f.seen || f.straight > SIGHT_REACH || f.length > ROUTE_STRETCH * f.straight || f.lens > FLAT_LENS_MOST) continue;
-    const b = best < 0 ? null : flats[best]!;
-    if (b === null || f.straight < b.straight || (f.straight === b.straight && f.length < b.length)) best = i;
+    if (!qualifies(f)) continue;
+    if (f.straight >= FLAT_LEAST) {
+      const b = near < 0 ? null : flats[near]!;
+      if (b === null || f.straight < b.straight || (f.straight === b.straight && f.length < b.length)) near = i;
+    } else {
+      const b = far < 0 ? null : flats[far]!;
+      if (b === null || f.straight > b.straight || (f.straight === b.straight && f.length < b.length)) far = i;
+    }
   }
-  return best;
+  return near >= 0 ? near : far;
 }
 
 /** Home among a town's flats and houses: the flat `pickFlat` chooses, else the house `pickHome` chooses; null for neither. */

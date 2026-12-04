@@ -228,8 +228,13 @@ export function doorOpenAt(since: number | null): number {
   return since === null ? DOOR_OPEN : DOOR_OPEN * (1 - smooth(since / DOOR_SHUT));
 }
 
-/** The zoom on home: its narrowest lens (radians, vertical), the width it frames at home (metres), and how long the widening back lasts (seconds). */
-export const ZOOM = Object.freeze({ lens: 0.45, frame: 40, widen: 1.5 });
+/**
+ * The zoom on home: its narrowest lens (radians, vertical), the width it frames at home (metres), and how long the widening back lasts
+ * (seconds). The narrowest is the frame's lens at the reach a home is seen within (`SIGHT_REACH` in `home.ts`, 260 m), so a flat 150 to
+ * 260 m off is pushed in on to 0.27 to 0.15 rad, framed as one 90 m off is at 0.45. The widening back from the narrowest takes 2 s, so at
+ * its fastest it is no quicker than 1.5 s from 0.45 rad was (0.95 rad a second).
+ */
+export const ZOOM = Object.freeze({ lens: 0.15, frame: 40, widen: 2 });
 
 /** The opening's zoom: when the push in begins and when it is full (the scene's seconds), and the lens it narrows to (radians). */
 export type OpeningZoom = { readonly at: number; readonly full: number; readonly lens: number };

@@ -172,23 +172,29 @@ describe("the opening's zoom on home", () => {
   const END = LINE_AT + 12.04;
   const zoom = openingZoom(MARKS, stop, HOME, END);
 
-  it("keeps its numbers: a 0.45 rad lens at most, a 40 m frame about home, a 1.5 s widening back", () => {
-    expect(ZOOM).toEqual({ lens: 0.45, frame: 40, widen: 1.5 });
+  it("keeps its numbers: a 0.15 rad lens at most, a 40 m frame about home, a 2 s widening back", () => {
+    expect(ZOOM).toEqual({ lens: 0.15, frame: 40, widen: 2 });
     expect(GAME_FOV).toBe(1.4);
     // Begun as the turn to home ends, on "Something's", and full at her line's end, so the push in plays under her words.
     expect(zoom.at).toBeCloseTo(MARKS[2]!, 12);
     expect(zoom.full).toBe(END);
-    // Home 200 m off: framed by the narrowest lens.
-    expect(zoom.lens).toBe(0.45);
+    // Home about 200 m off: framed 40 m across, narrower than at 90 m.
+    expect(zoom.lens).toBeCloseTo(2 * Math.atan(20 / Math.hypot(HOME.x - stop.x, HOME.z - stop.z)), 12);
+    expect(zoom.lens).toBeLessThan(0.2);
+    // Past the reach a home is seen within, 260 m: the narrowest.
+    expect(openingZoom(MARKS, stop, { x: stop.x + 300, z: stop.z }, END).lens).toBe(0.15);
     // A line whose end is not after the mark still pushes in over a second.
     expect(openingZoom(MARKS, stop, HOME, MARKS[2]! - 1).full).toBeCloseTo(MARKS[2]! + 1, 12);
   });
 
   it("frames home nearer by a wider lens: 40 m across at home, never wider than the game's own", () => {
-    for (const d of [60, 80, 100]) {
+    for (const d of [60, 80, 100, 150, 200, 260]) {
       const z = openingZoom(MARKS, stop, { x: stop.x + d, z: stop.z }, END);
-      expect(z.lens, `${d} m`).toBeCloseTo(Math.max(0.45, 2 * Math.atan(20 / d)), 12);
+      expect(z.lens, `${d} m`).toBeCloseTo(Math.max(0.15, 2 * Math.atan(20 / d)), 12);
     }
+    // A home 150 to 260 m off: pushed in on to 0.27 to 0.15 rad.
+    expect(openingZoom(MARKS, stop, { x: stop.x + 150, z: stop.z }, END).lens).toBeCloseTo(0.2651, 4);
+    expect(openingZoom(MARKS, stop, { x: stop.x + 260, z: stop.z }, END).lens).toBeCloseTo(0.1535, 4);
     expect(openingZoom(MARKS, stop, { x: stop.x + 60, z: stop.z }, END).lens).toBeCloseTo(0.6435, 4);
     expect(openingZoom(MARKS, stop, { x: stop.x + 20, z: stop.z }, END).lens).toBe(GAME_FOV);
   });
@@ -197,23 +203,27 @@ describe("the opening's zoom on home", () => {
     expect(zoomLensAt(zoom, 0)).toBe(GAME_FOV);
     expect(zoomLensAt(zoom, zoom.at)).toBe(GAME_FOV);
     expect(zoomLensAt(zoom, zoom.at - TURN / 2)).toBe(GAME_FOV);
-    expect(zoomLensAt(zoom, (zoom.at + zoom.full) / 2)).toBeCloseTo((GAME_FOV + 0.45) / 2, 12);
-    expect(zoomLensAt(zoom, zoom.full)).toBe(0.45);
-    expect(zoomLensAt(zoom, zoom.full + 10)).toBe(0.45);
+    expect(zoomLensAt(zoom, (zoom.at + zoom.full) / 2)).toBeCloseTo((GAME_FOV + zoom.lens) / 2, 12);
+    expect(zoomLensAt(zoom, zoom.full)).toBe(zoom.lens);
+    expect(zoomLensAt(zoom, zoom.full + 10)).toBe(zoom.lens);
     // Starting and stopping with no speed, never wider on the way.
     const step = 1 / 120;
     expect(GAME_FOV - zoomLensAt(zoom, zoom.at + step)).toBeLessThan(0.002);
-    expect(zoomLensAt(zoom, zoom.full - step) - 0.45).toBeLessThan(0.002);
+    expect(zoomLensAt(zoom, zoom.full - step) - zoom.lens).toBeLessThan(0.002);
     for (let t = zoom.at; t < zoom.full; t += step) expect(zoomLensAt(zoom, t + step)).toBeLessThanOrEqual(zoomLensAt(zoom, t) + 1e-12);
   });
 
-  it("widens back to the game's lens over 1.5 s of play from where it stood, softly", () => {
-    expect(widenLensAt(0.45, 0)).toBe(0.45);
-    expect(widenLensAt(0.45, 0.75)).toBeCloseTo((0.45 + GAME_FOV) / 2, 12);
-    expect(widenLensAt(0.45, 1.5)).toBe(GAME_FOV);
-    expect(widenLensAt(0.45, 9)).toBe(GAME_FOV);
+  it("widens back to the game's lens over 2 s of play from where it stood, softly", () => {
+    expect(widenLensAt(0.15, 0)).toBe(0.15);
+    expect(widenLensAt(0.15, 1)).toBeCloseTo((0.15 + GAME_FOV) / 2, 12);
+    expect(widenLensAt(0.15, 2)).toBe(GAME_FOV);
+    expect(widenLensAt(0.15, 9)).toBe(GAME_FOV);
     // From a lens part way in (control given before the push was full).
-    expect(widenLensAt(1, 0.75)).toBeCloseTo((1 + GAME_FOV) / 2, 12);
-    expect(GAME_FOV - widenLensAt(0.45, 1.5 - 1 / 120)).toBeLessThan(0.002);
+    expect(widenLensAt(1, 1)).toBeCloseTo((1 + GAME_FOV) / 2, 12);
+    expect(GAME_FOV - widenLensAt(0.15, 2 - 1 / 120)).toBeLessThan(0.002);
+    // At its fastest, from the narrowest, no quicker than 1.5 s from 0.45 rad was: 0.95 rad a second.
+    let most = 0;
+    for (let t = 0; t < 2; t += 1 / 120) most = Math.max(most, (widenLensAt(0.15, t + 1 / 120) - widenLensAt(0.15, t)) * 120);
+    expect(most).toBeLessThanOrEqual(1.5 * (GAME_FOV - 0.45) / 1.5 + 1e-9);
   });
 });
