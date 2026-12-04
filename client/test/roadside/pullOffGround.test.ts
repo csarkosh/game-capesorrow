@@ -17,6 +17,7 @@ import { installStops } from "../../src/sim/roadside/prepare.js";
 import { whileReadingWithoutStops } from "../../src/sim/roadside/reading.js";
 import { PULLOFF, ROADSIDE_GROUND, PAD_FLAT_NEAR, PAD_BANK_MOST } from "../../src/sim/roadside/tunables.js";
 import { padGroundD } from "../../src/sim/roadside/groundStop.js";
+import { loadGrade, stopsFor } from "../../src/sim/roadside/lookup.js";
 import { whileReadingSite } from "../../src/sim/town/reading.js";
 import { spansWithin } from "../../src/sim/town/bridgeDeck.js";
 import { bankWidthD } from "../../src/sim/town/railBank.js";
@@ -71,6 +72,27 @@ describe("a pull-off's ground", () => {
     expect(pads).toBeGreaterThan(300);
     expect(worst).toBeLessThan(0.05);
   }, 600_000);
+
+  it("reads the grade line from its nodes as the engine gives it: height and slope within a millionth, 60 m either side of every pull-off", () => {
+    const out = new Float64Array(2);
+    let worstH = 0;
+    let worstD = 0;
+    for (const seed of SEEDS) {
+      held(seed);
+      const t = stopsFor(seed);
+      for (let i = 0; i < t.n; i++) {
+        for (let dz = -60; dz <= 60; dz += 3.7) {
+          const z = (t.z[i] as number) + dz;
+          loadGrade(i, z, out);
+          const g = roadGradeAt(seed, z);
+          worstH = Math.max(worstH, Math.abs((out[0] as number) - g.h));
+          worstD = Math.max(worstD, Math.abs((out[1] as number) - g.dz));
+        }
+      }
+    }
+    expect(worstH).toBeLessThan(1e-6);
+    expect(worstD).toBeLessThan(1e-6);
+  });
 
   it("is a blend of the land and the plane, and its steps are the bank's formula's, in every world", () => {
     let samples = 0;

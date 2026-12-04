@@ -15,6 +15,7 @@
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only.
  */
+import { roadGradeAt } from "@csarkosh/engine/sim/olympic";
 import { INDEX_COUNT, INDEX_FIRST, buildStops, emptyStops, type StopTable } from "./stops.js";
 import { walkWorld } from "./walk.js";
 import { REACH, SLOT, STATION } from "./tunables.js";
@@ -32,7 +33,14 @@ type Ready = {
   readonly uHi: Float64Array;
   /** Per slot of the index: 1 where some stop's reach meets the slot. */
   readonly touch: Uint8Array;
+  /** Per stop, `GRADE_NODES` nodes 4 m apart from `z - GRADE_SPAN / 2`: the highway's grade line's height and its slope along z, read from the engine once (`loadGrade` interpolates them; a sample asks the engine nothing). */
+  readonly grade: Float64Array;
 };
+
+/** The grade line's nodes about a stop: this many, `GRADE_STEP` m apart, centred on the station (124 m: the longest pad's half length, a bank's 30 m and room). */
+export const GRADE_NODES = 32;
+export const GRADE_STEP = 4;
+const GRADE_SPAN = GRADE_NODES * GRADE_STEP;
 
 /** The tables made, by seed: looked up by key and never walked. */
 const TABLES = new Map<number, Ready>();
@@ -58,7 +66,17 @@ function ready(table: StopTable): Ready {
     const b = Math.floor((zHi[i] as number) / SLOT) - INDEX_FIRST;
     for (let s = a < 0 ? 0 : a; s <= b && s < INDEX_COUNT; s++) touch[s] = 1;
   }
-  return { table, zLo, zHi, uLo, uHi, touch };
+  // The highway's grade line at the nodes about each stop: what the engine gives, once, here (where the table is made or taken, outside any sample).
+  const grade = new Float64Array(n * GRADE_NODES * 2);
+  for (let i = 0; i < n; i++) {
+    const z0 = (table.z[i] as number) - GRADE_SPAN / 2;
+    for (let k = 0; k < GRADE_NODES; k++) {
+      const g = roadGradeAt(table.seed, z0 + k * GRADE_STEP);
+      grade[(i * GRADE_NODES + k) * 2] = g.h;
+      grade[(i * GRADE_NODES + k) * 2 + 1] = g.dz;
+    }
+  }
+  return { table, zLo, zHi, uLo, uHi, touch, grade };
 }
 
 // The table asked about now, and its seed.
@@ -73,6 +91,7 @@ let TOUCH: Uint8Array = new Uint8Array(INDEX_COUNT);
 let INDEX: Int32Array = new Int32Array(INDEX_COUNT).fill(-1);
 let CX: Float64Array = new Float64Array(0);
 let CX0 = 0;
+let GRADE: Float64Array = new Float64Array(0);
 
 /** Makes `ready` the table asked about. */
 function select(seed: number, r: Ready): void {
@@ -85,6 +104,7 @@ function select(seed: number, r: Ready): void {
   INDEX = r.table.index;
   CX = r.table.cx;
   CX0 = r.table.cxFirst;
+  GRADE = r.grade;
   SEED[0] = seed;
 }
 
@@ -209,6 +229,28 @@ export function padAtU(seed: number, u: number, z: number): number {
     if (z >= (ZLO[i] as number) && z <= (ZHI[i] as number) && u >= (ULO[i] as number) && u <= (UHI[i] as number)) return i;
   }
   return -1;
+}
+
+/**
+ * The highway's grade line at `z` about stop `i`, left in `r[0]` (height) and `r[1]` (slope along z): the cubic through the engine's own values and slopes at the nodes 4 m apart (`GRADE_NODES`), read once when the
+ * table was held. The grade line is a cubic B-spline (C², 480 m between knots), so the cubic through two nodes is the line to a millionth of a metre. Not for a z beyond the nodes (62 m either side of the station):
+ * the end node's value is held there. Makes nothing.
+ */
+export function loadGrade(i: number, z: number, r: Float64Array): void {
+  const t = (z - ((TABLE.z[i] as number) - GRADE_SPAN / 2)) / GRADE_STEP;
+  let k = Math.floor(t);
+  if (k < 0) k = 0;
+  if (k > GRADE_NODES - 2) k = GRADE_NODES - 2;
+  const s = t - k;
+  const at = (i * GRADE_NODES + k) * 2;
+  const p0 = GRADE[at] as number;
+  const m0 = (GRADE[at + 1] as number) * GRADE_STEP;
+  const p1 = GRADE[at + 2] as number;
+  const m1 = (GRADE[at + 3] as number) * GRADE_STEP;
+  const s2 = s * s;
+  const s3 = s2 * s;
+  r[0] = (2 * s3 - 3 * s2 + 1) * p0 + (s3 - 2 * s2 + s) * m0 + (-2 * s3 + 3 * s2) * p1 + (s3 - s2) * m1;
+  r[1] = ((6 * s2 - 6 * s) * p0 + (3 * s2 - 4 * s + 1) * m0 + (-6 * s2 + 6 * s) * p1 + (3 * s2 - 2 * s) * m1) / GRADE_STEP;
 }
 
 /** The offset of (x, z) from the table's centre line (the world asked about last: `padAt` has just answered for it), in the road's frame as the table keeps it. NaN beyond the stations read. */

@@ -21,15 +21,14 @@
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only. Nothing is allocated per sample (`test/roadside/groundNoAlloc.test.ts`).
  */
-import { roadGradeAt } from "@csarkosh/engine/sim/olympic";
-import { CORRIDOR, ROAD_BED_HALF, ROAD_CORRIDOR_HALF, corridorInto } from "@csarkosh/engine/sim/road";
+import { ROAD_BED_HALF, ROAD_CORRIDOR_HALF } from "@csarkosh/engine/sim/road";
 import type { FeatureMask } from "@csarkosh/engine/sim/features";
 import { smootherstepInto, STEP_R } from "../town/fill.js";
-import { bankWidthD } from "../town/railBank.js";
+import { RAIL_BANK_EXTRA, RAIL_BANK_MIN, RAIL_BANK_SLOPE } from "../town/railBank.js";
 import { readingSite } from "../town/reading.js";
 import { regs, readView } from "../town/regs.js";
 import type { R3 } from "../town/regs.js";
-import { PAD_HALF, PAD_H0, PAD_KIND, PAD_SA, PAD_SC, PAD_SIDE, PAD_TERRACED, PAD_U_HI, PAD_U_LO, PAD_Z, loadPad, offsetAt, padAt, padAtU } from "./lookup.js";
+import { PAD_HALF, PAD_H0, PAD_KIND, PAD_SA, PAD_SC, PAD_SIDE, PAD_TERRACED, PAD_U_HI, PAD_U_LO, PAD_Z, loadGrade, loadPad, offsetAt, padAt, padAtU } from "./lookup.js";
 import { readingWithoutStops } from "./reading.js";
 import { PAD_CLUTTER_RAMP, PAD_CLUTTER_SHUT, PAD_FLAT_NEAR, PAD_RAMP, PAD_TREE_RAMP, PAD_TREE_SHUT, PULLOFF } from "./tunables.js";
 
@@ -40,7 +39,11 @@ export const PAD_GROUND = readView(PAD_GROUND_R, ["h", "dx", "dz"] as const);
 
 /** The stop's fields, loaded for the sample being answered: `lookup.ts`'s `PAD_*` slots. */
 const PAD = new Float64Array(10);
+/** The grade line's height and slope along z at the sample's z (`loadGrade`). */
+const GRADE_R = new Float64Array(2);
 
+/** Where the ramp over the bed ends: a constant read from the module and passed as it is (a sum made at the call would be boxed at every call). */
+const RAMP_END = ROAD_BED_HALF + PAD_RAMP;
 const sqrt = Math.sqrt;
 
 /**
@@ -54,26 +57,33 @@ export function padGroundInto(seed: number, z: number, u: number, uDz: number, s
   const i = padAtU(seed, u, z);
   if (i < 0) return false;
   loadPad(i, PAD);
+
   if (PAD[PAD_KIND] !== PULLOFF || (PAD[PAD_SIDE] as number) < 0) return false;
-  const zc = PAD[PAD_Z] as number;
-  const dzc = z - zc;
+  const dzc = z - (PAD[PAD_Z] as number);
   const along = (dzc < 0 ? -dzc : dzc) - (PAD[PAD_HALF] as number);
   const across = u - (PAD[PAD_U_HI] as number);
   // The distance outside the flat on the three sides that have a bank: across past the pad's far edge and along past either end. (The road's side has none.)
   const dz = along > 0 ? along : 0;
   const du = across > 0 ? across : 0;
   const dist = sqrt(du * du + dz * dz);
-  const grade = roadGradeAt(seed, z);
-  // The ground the engine leaves here with no pad: the staged ground with the highway's corridor cut through it.
-  const cut = corridorInto(u, uDz, grade.h, grade.dz, sh, sdx, sdz);
-  const nH = cut ? CORRIDOR.h : sh;
-  const nDx = cut ? CORRIDOR.dx : sdx;
-  const nDz = cut ? CORRIDOR.dz : sdz;
+  // The grade line here (from the nodes read when the table was held: the engine's is asked nothing).
+  loadGrade(i, z, GRADE_R);
+  const gH = GRADE_R[0] as number;
+  const gDz = GRADE_R[1] as number;
+  // The ground the engine leaves here with no pad: the staged ground with the highway's corridor cut through it (the engine's arithmetic, `corridorInto`, here, because the engine's answers a record of doubles that
+  // is made anew at every store). `sV` is the corridor's smootherstep at |u|, 1 - w, and `sD` its slope in u (u is over the bed: positive).
+  smootherstepInto(ROAD_BED_HALF, ROAD_CORRIDOR_HALF, u);
+  const sV = STEP_R[0] as number;
+  const sD = STEP_R[1] as number;
+  const diff = gH - sh;
+  const nH = (1 - sV) * gH + sV * sh;
+  const nDx = -sD * diff + sV * sdx;
+  const nDz = (1 - sV) * gDz - sD * uDz * diff + sV * sdz;
   // The plane the pad is graded to, and its partials in x and z: the grade line itself, or a terrace's own.
   const terraced = PAD[PAD_TERRACED] === 1;
-  let pH = grade.h;
+  let pH = gH;
   let pDx = 0;
-  let pDz = grade.dz;
+  let pDz = gDz;
   if (terraced) {
     pH = (PAD[PAD_H0] as number) + (PAD[PAD_SA] as number) * dzc + (PAD[PAD_SC] as number) * (u - ((PAD[PAD_U_LO] as number) + (PAD[PAD_U_HI] as number)) / 2);
     pDx = PAD[PAD_SC] as number;
@@ -82,9 +92,14 @@ export function padGroundInto(seed: number, z: number, u: number, uDz: number, s
   const m = pH - nH;
   const mDx = pDx - nDx;
   const mDz = pDz - nDz;
+  // The bank's width where the plane stands `m` over the land (`railBank.ts`'s `bankWidthD`, in numbers): `bV`, and its slope in m, `bDm`.
+  const root = sqrt(m * m + 1);
+  const q = RAIL_BANK_SLOPE * (root - 1);
+  const den = RAIL_BANK_EXTRA + q;
+  const bV = RAIL_BANK_MIN + (RAIL_BANK_EXTRA * q) / den;
+  const bDm = ((RAIL_BANK_EXTRA * RAIL_BANK_EXTRA) / (den * den)) * ((RAIL_BANK_SLOPE * m) / root);
   // The bank's weight: 1 on the flat, easing to 0 over `B(m)` metres of distance.
-  const B = bankWidthD(m);
-  const t = dist / B.v;
+  const t = dist / bV;
   if (t >= 1) return false;
   let kbV = 1;
   let kbDx = 0;
@@ -96,34 +111,28 @@ export function padGroundInto(seed: number, z: number, u: number, uDz: number, s
     const dDx = du / dist;
     const dDz = (du * uDz + (dzc < 0 ? -dz : dz)) / dist;
     // t = dist / B(m): its partials.
-    const tDx = (dDx - t * B.dm * mDx) / B.v;
-    const tDz = (dDz - t * B.dm * mDz) / B.v;
+    const tDx = (dDx - t * bDm * mDx) / bV;
+    const tDz = (dDz - t * bDm * mDz) / bV;
     kbDx = -ssD * tDx;
     kbDz = -ssD * tDz;
   }
   // The road's side: no weight on the bed, and a ramp over the next metre (the corridor holds the bed whatever this says).
-  smootherstepInto(ROAD_BED_HALF, ROAD_BED_HALF + PAD_RAMP, u);
+  smootherstepInto(ROAD_BED_HALF, RAMP_END, u);
   const rV = STEP_R[0] as number;
   const rD = STEP_R[1] as number;
   const kV = kbV * rV;
   if (kV === 0) return false;
   const kDx = kbDx * rV + kbV * rD;
   const kDz = kbDz * rV + kbV * rD * uDz;
-  // The answer is `staged + k (Q - staged)`; `Q` is the grade line for a pad at the grade line, and `g + (P - g) / (1 - w)` for a terrace.
-  let qH = grade.h;
+  // The answer is `staged + k (Q - staged)`; `Q` is the grade line for a pad at the grade line, and `g + (P - g) / (1 - w)` (`1 - w` being `sV`) for a terrace.
+  let qH = gH;
   let qDx = 0;
-  let qDz = grade.dz;
+  let qDz = gDz;
   if (terraced) {
-    // 1 - w is the corridor's own smootherstep at |u|, which the engine lays and which is what the answer is divided by.
-    smootherstepInto(ROAD_BED_HALF, ROAD_CORRIDOR_HALF, u);
-    const sV = STEP_R[0] as number;
-    const sD = STEP_R[1] as number;
-    const eps = pH - grade.h;
-    const epsDx = pDx;
-    const epsDz = pDz - grade.dz;
-    qH = grade.h + eps / sV;
-    qDx = epsDx / sV - (eps * sD) / (sV * sV);
-    qDz = grade.dz + epsDz / sV - (eps * sD * uDz) / (sV * sV);
+    const eps = pH - gH;
+    qH = gH + eps / sV;
+    qDx = pDx / sV - (eps * sD) / (sV * sV);
+    qDz = gDz + (pDz - gDz) / sV - (eps * sD * uDz) / (sV * sV);
   }
   const gap = qH - sh;
   PAD_GROUND_R[0] = sh + kV * gap;
