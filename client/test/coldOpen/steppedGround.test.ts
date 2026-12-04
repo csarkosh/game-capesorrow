@@ -67,6 +67,12 @@ describe("the cold open's walker", () => {
     for (let t = 0; t < 90; t++) tickPlayers(world, new Map([[p.id, { seq: 100 + t, moveX: 0, moveZ: 0.25, yaw: p.yaw, pitch: 0, buttons: 0 } as InputCommand]]), COLD_RULES);
     expect(Math.hypot(p.pos.x - at.x, p.pos.z - at.z)).toBeGreaterThan(1);
     expect(p.pos.y - PLAYER_HALF.y).toBeCloseTo(footGround(6).heightAt(p.pos.x, p.pos.z), 2);
+    // Put on the porch's deck, a step and more over the car's ground (where the bar's doorway once was), it stands on the deck, never under it.
+    p.pos = { x: deck.x, y: footGround(6).heightAt(deck.x, deck.z) + PLAYER_HALF.y, z: deck.z };
+    p.vel = { x: 0, y: 0, z: 0 };
+    for (let t = 0; t < 30; t++) tickPlayers(world, new Map([[p.id, { seq: 300 + t, moveX: 0, moveZ: 0, yaw: p.yaw, pitch: 0, buttons: 0 } as InputCommand]]), COLD_RULES);
+    expect(p.pos.y - PLAYER_HALF.y).toBeCloseTo(footGround(6).heightAt(p.pos.x, p.pos.z), 2);
+    expect(p.pos.y - PLAYER_HALF.y).toBeGreaterThan(walkGround(6).heightAt(p.pos.x, p.pos.z) + 0.2);
   }, timeLimit(120_000));
 
   for (const seed of WALKED) {
@@ -206,7 +212,8 @@ describe("home's light on the steps", () => {
 
 describe("the creature's places", () => {
   it("are on none of the steps: the stepped ground is the walk's at every spot, and the foot of a public stair is left out", () => {
-    for (const seed of [SEED, 1, 6]) {
+    // Seed 28's town has two of the streets' spots at the foot of a public stair (no town of the 28 worlds the other tests name has one).
+    for (const seed of [SEED, 1, 6, 28]) {
       const walk = walkGround(seed);
       const foot = footGround(seed);
       const onSteps = (x: number, z: number): boolean => foot.heightAt(x, z) !== walk.heightAt(x, z);
@@ -220,7 +227,8 @@ describe("the creature's places", () => {
       let left = 0;
       for (let i = 0; i < all.count; i++) if (onSteps(all.x[i]!, all.z[i]!)) left++;
       expect(spots.count, `seed ${seed}`).toBe(all.count - left);
-      // Any left out stand at the foot of a public stair, under a riser over the street (none on the estuary towns of these seeds).
+      // Those left out stand at the foot of a public stair, under a riser over the street: two on seed 28, none on the others.
+      expect(left, `seed ${seed}`).toBe(seed === 28 ? 2 : 0);
       for (let i = 0; i < all.count; i++) if (onSteps(all.x[i]!, all.z[i]!)) expect(stepsNear(seed, all.x[i]!, all.z[i]!).stands.some((st) => st.kind === "public stair")).toBe(true);
     }
   }, timeLimit(120_000));

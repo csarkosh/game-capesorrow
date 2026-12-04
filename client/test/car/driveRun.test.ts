@@ -282,7 +282,7 @@ describe("whether a place is clear", () => {
   }
 
   it("is not clear on a trestle, the town's spur's or the main line's: no trestle's deck is paving", () => {
-    // The estuary towns' spurs cross no water on a trestle (none of the 28 worlds has one), so the main line's trestles about the runs are asked too.
+    // The estuary towns' spurs cross no water on a trestle (none of world seeds 1 to 300 nor the game's has one), so the main line's trestles about the runs are asked too.
     let points = 0;
     for (const seed of ALL_SEEDS) {
       const track = spurOf(seed);
@@ -310,8 +310,8 @@ describe("the run up the highway", () => {
   for (const seed of HEAVY_SEEDS) {
     it(`seed ${seed}: heads north on clear paving and hands over ${DRIVE_LEAD_M} m before the town`, () => {
       const run = runOf(driveRun(seed, SECONDS));
-      // North, as the highway runs 1.5 to 2 km south of the estuary towns: it bends up to 26 degrees off north there on seeds 7 and 8.
-      expect(run.hz).toBeGreaterThan(0.89);
+      // North; the highway 1.5 to 2 km south of the estuary towns bends up to 26 degrees off north on seeds 7 and 8 (0.917 and 0.903 there).
+      expect(run.hz).toBeGreaterThan(seed === 7 || seed === 8 ? 0.9 : 0.95);
       expect(headingAgainstLane(seed, run)).toBeGreaterThan(0.9999);
       expect(run.speed).toBeGreaterThan(0);
       expect(run.speed).toBeLessThanOrEqual(DRIVE_SPEED);
@@ -338,12 +338,10 @@ describe("the run up the highway", () => {
       let edge = least;
       for (let z = least; z >= least - DRIVE_LEAD_M; z -= 1) {
         const x = laneX(seed, z);
-        if (crossingsFor(planFor(seed), seed, anchor).some((c) => Math.sqrt((c.x - x) ** 2 + (c.z - z) ** 2) <= CLEAR + c.width / 2)) edge = z;
+        if (crossingsFor(planFor(seed), seed, anchor).some((c) => (c.x - x) * (c.x - x) + (c.z - z) * (c.z - z) <= (CLEAR + c.width / 2) * (CLEAR + c.width / 2))) edge = z;
       }
       if (edge < least) crossed++;
-      expect(run.townZ, `seed ${seed}`).toBeLessThanOrEqual(least);
-      expect(run.townZ, `seed ${seed}`).toBeGreaterThan(edge - 1);
-      expect(run.townZ, `seed ${seed}`).toBeLessThanOrEqual(edge);
+      expect(run.townZ, `seed ${seed}`).toBe(edge);
       expect(run.x).toBeCloseTo(laneX(seed, run.z), 6);
       const car = runCar(seed, SECONDS)!;
       expect([car.id, car.x, car.z, car.hx, car.hz]).toEqual([1, run.x, run.z, run.hx, run.hz]);
