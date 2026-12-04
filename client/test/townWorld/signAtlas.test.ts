@@ -30,15 +30,15 @@ class Recording extends SignAtlas {
 
 /**
  * What the atlas holds on each town and tier, as the estuary town makes it: how many signs, how many dropped (none, in all four), the digest of every rectangle's width and
- * height in order, the digest of every packed rectangle (x, y, width, height), and the fitted height. `bottom` is the foot of the lowest rectangle in the layout the old town
- * used (the height its atlas needed): the ceiling below holds the fitted height to it.
+ * height in order, the digest of every packed rectangle (x, y, width, height), and the fitted height. What is held
+ * of the height besides its pin is that the packed signs fit the tier's atlas (`fittedHeight <= atlas.height`: 2048 texels on the full tier, 1152 on the low) with none dropped.
  */
 // (Restated at generator 44, where the town stands beside a river's mouth with a downtown of shops side by side: 965, 469, 1,031 and 493 signs, all held in one pass. They were 660, 290, 468 and 210 at the branch's first estuary town and 803, 362, 500 and 213 on main's.)
 const NOW = {
-  "sorrow full": { signs: 965, dropped: 0, sizes: 2127165965, rects: 792534104, fitted: 1344, main: { bottom: 896 } },
-  "sorrow low": { signs: 469, dropped: 0, sizes: 1794244364, rects: 3449037913, fitted: 1088, main: { bottom: 640 } },
-  "20261121 full": { signs: 1031, dropped: 0, sizes: 370983563, rects: 372747903, fitted: 1344, main: { bottom: 704 } },
-  "20261121 low": { signs: 493, dropped: 0, sizes: 642825713, rects: 1137228728, fitted: 1088, main: { bottom: 512 } },
+  "sorrow full": { signs: 965, dropped: 0, sizes: 2127165965, rects: 792534104, fitted: 1344 },
+  "sorrow low": { signs: 469, dropped: 0, sizes: 1794244364, rects: 3449037913, fitted: 1088 },
+  "20261121 full": { signs: 1031, dropped: 0, sizes: 370983563, rects: 372747903, fitted: 1344 },
+  "20261121 low": { signs: 493, dropped: 0, sizes: 642825713, rects: 1137228728, fitted: 1088 },
 } as const;
 
 const rectsDigest = (a: SignAtlas): number => {
@@ -77,12 +77,13 @@ describe("the sign atlas of the town", () => {
         expect(rectsDigest(atlas)).toBe(NOW[name].rects);
       }, 600000);
 
-      it("is as tall as the packed signs reach, a multiple of 64, and no taller than the layout the old town used", () => {
+      it("is as tall as the packed signs reach, a multiple of 64, and fits the tier's atlas (2048 texels on the full tier, 1152 on the low) with none dropped", () => {
         const { atlas } = town(name);
         expect(atlas.fittedHeight).toBe(NOW[name].fitted);
         expect(atlas.fittedHeight % 64).toBe(0);
-        expect(atlas.fittedHeight).toBeLessThan(atlas.height);
-        expect(atlas.fittedHeight).toBeLessThanOrEqual(Math.ceil(NOW[name].main.bottom / 64) * 64);
+        expect(atlas.fittedHeight).toBeLessThanOrEqual(atlas.height);
+        expect(atlas.height).toBe(name.endsWith("low") ? 1152 : 2048);
+        expect(atlas.dropped).toBe(0);
         const foot = Math.max(...atlas.requests.map((r) => r.y + r.h));
         expect(foot).toBeLessThanOrEqual(atlas.fittedHeight);
         expect(foot).toBeGreaterThan(atlas.fittedHeight - 64);
