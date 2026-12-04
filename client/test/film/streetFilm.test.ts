@@ -35,14 +35,14 @@ describe("STREET_FILM", () => {
   });
   it("takes the creature's place and the light from the address, each its default where absent or not valid", () => {
     expect(tunedOf("")).toMatchObject({ at: STREET_SHOTS.twelfth!.creature, light: DEFAULT_LIGHT });
-    expect(tunedOf("?at=-100&glow=1.5&tint=amber&pool=0")).toMatchObject({ at: -100, light: { glow: 1.5, tint: "amber", pool: false } });
+    expect(tunedOf("?at=460&glow=1.5&tint=amber&pool=0")).toMatchObject({ at: 460, light: { glow: 1.5, tint: "amber", pool: false } });
     expect(tunedOf("?shot=frances").at).toBe(STREET_SHOTS.frances!.creature);
     // Past the point Frances St's camera looks at: its own place.
     expect(tunedOf("?shot=frances&at=-100").at).toBe(STREET_SHOTS.frances!.creature);
     expect(tunedOf("?at=nowhere&glow=9&tint=red&pool=2")).toMatchObject({ at: STREET_SHOTS.twelfth!.creature, light: DEFAULT_LIGHT });
   });
   it("records the owner's picks by default: the creature in the crossing, a glow of 0.7, cold, and no pool, which ?pool=1 still lights", () => {
-    expect(tunedOf("")).toMatchObject({ shot: "twelfth", hour: 18, at: -127, light: { glow: 0.7, tint: "cold", pool: false } });
+    expect(tunedOf("")).toMatchObject({ shot: "twelfth", hour: 18, at: 444, light: { glow: 0.7, tint: "cold", pool: false } });
     expect(tunedOf("?pool=1").light.pool).toBe(true);
     expect(gameOf(tunedOf("?pool=1")).renderer).not.toBe(STREET_GAME.renderer);
   });
@@ -77,7 +77,7 @@ describe("STREET_FILM", () => {
       expect(seen.has(d)).toBe(false);
       seen.add(d);
     }
-    for (const q of ["?at=-100", "?glow=0.5", "?glow=1.5", "?tint=amber", "?pool=1"]) expect(filmOf(tunedOf(q)).lookDigest).not.toBe(base);
+    for (const q of ["?at=460", "?glow=0.5", "?glow=1.5", "?tint=amber", "?pool=1"]) expect(filmOf(tunedOf(q)).lookDigest).not.toBe(base);
   });
   it("is the empty game with the film's look and its own renderer", () => {
     expect(STREET_GAME.look?.hour).toBe(18);

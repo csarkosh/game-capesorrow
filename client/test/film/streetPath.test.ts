@@ -80,18 +80,18 @@ describe("the street shots", () => {
     });
   }
   it("takes the creature's place along the street from ?at=, the default where it is no number or not between the camera and the point it looks at", () => {
-    expect(atOf("twelfth", "-100")).toBe(-100);
-    expect(atOf("twelfth", "-112.5")).toBe(-112.5);
+    expect(atOf("twelfth", "460")).toBe(460);
+    expect(atOf("twelfth", "412.5")).toBe(412.5);
     expect(atOf("twelfth", null)).toBe(STREET_SHOTS.twelfth!.creature);
     expect(atOf("twelfth", "")).toBe(STREET_SHOTS.twelfth!.creature);
     expect(atOf("twelfth", "abc")).toBe(STREET_SHOTS.twelfth!.creature);
     // Behind the camera, too near it, or past the point it looks at.
-    expect(atOf("twelfth", "-240")).toBe(STREET_SHOTS.twelfth!.creature);
-    expect(atOf("twelfth", "-210")).toBe(STREET_SHOTS.twelfth!.creature);
-    expect(atOf("twelfth", "0")).toBe(STREET_SHOTS.twelfth!.creature);
-    expect(atOf("frances", "-280")).toBe(-280);
-    expect(creatureAt("twelfth", -100, TITLE_SEED).x).toBe(-100);
-    expect(creatureAt("twelfth", -100, TITLE_SEED).z).toBeCloseTo(-105.7, 9);
+    expect(atOf("twelfth", "320")).toBe(STREET_SHOTS.twelfth!.creature);
+    expect(atOf("twelfth", "350")).toBe(STREET_SHOTS.twelfth!.creature);
+    expect(atOf("twelfth", "600")).toBe(STREET_SHOTS.twelfth!.creature);
+    expect(atOf("frances", "415")).toBe(415);
+    expect(creatureAt("twelfth", 460, TITLE_SEED).x).toBe(460);
+    expect(creatureAt("twelfth", 460, TITLE_SEED).z).toBeCloseTo(229, 9);
   });
   it("throws on an unknown id", () => {
     expect(() => streetPath("nowhere", TITLE_SEED)).toThrow();
