@@ -58,8 +58,12 @@ export function doorNear(car: Car, x: number, z: number): number {
   return best;
 }
 
-/** The seat a walker at that door takes: the driver's if it is empty, else the door's own, else -1. */
-export function seatFor(car: Car, door: number): number {
+/**
+ * The seat a walker at that door takes: the driver's if it is empty, else the door's own, else -1. A walker who may not drive
+ * (`mayDrive` false: a drink in them) never takes the driver's seat: the door's own seat if it is a passenger's and empty, else -1.
+ */
+export function seatFor(car: Car, door: number, mayDrive = true): number {
+  if (!mayDrive) return door !== 0 && car.seats[door] === 0 ? door : -1;
   if (car.seats[0] === 0) return 0;
   if (car.seats[door] === 0) return door;
   return -1;
@@ -75,10 +79,10 @@ export function slowForDoors(car: Car): boolean {
  * feet within `DOOR_HEIGHT` of the car's wheels' plane (so not from under a pier the car stands on), and a door within reach
  * with a seat to take. The host's press and the line at the door both read it.
  */
-export function boardSeat(car: Car, pos: { x: number; y: number; z: number }): number {
+export function boardSeat(car: Car, pos: { x: number; y: number; z: number }, mayDrive = true): number {
   if (!slowForDoors(car)) return -1;
   const dy = pos.y - PLAYER_HALF.y - car.y;
   if ((dy < 0 ? -dy : dy) > DOOR_HEIGHT) return -1;
   const door = doorNear(car, pos.x, pos.z);
-  return door < 0 ? -1 : seatFor(car, door);
+  return door < 0 ? -1 : seatFor(car, door, mayDrive);
 }

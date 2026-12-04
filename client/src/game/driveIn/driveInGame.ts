@@ -23,6 +23,7 @@ import { driveRun } from "../../sim/car/driveRun.js";
 import { roadCentreX } from "../../sim/town/roadCentre.js";
 import { townStart } from "../../sim/town/start.js";
 import { createCapeSide } from "../car/side.js";
+import { createNeedsSide } from "../needs/needsSide.js";
 import { VIEW_SCRIPT } from "../car/viewKeys.js";
 import { townPartsWith } from "../town/townParts.js";
 import { createDriveInSide, type DriveInHooks } from "./driveInSide.js";
@@ -54,7 +55,8 @@ export function driveInGame(hooks: DriveInHooks, bright: boolean = BRIGHT_FIRST_
     look,
     startOf,
     renderer: walkRenderer(townPartsWith({ look, from: startOf, near })),
-    side: (host) => createDriveInSide(host, createCapeSide(host, walkSide(host)), hooks, VIEW_SCRIPT, HANDOVER_S),
+    // The needs' half is the detective's, as in play's: the scene wraps it (its captions held until the wheel is handed over).
+    side: (host) => createDriveInSide(host, createNeedsSide(host, createCapeSide(host, walkSide(host))), hooks, VIEW_SCRIPT, HANDOVER_S),
     host: (_level, _seed, clock, o) => createHostSession(walk, createDriveWorld(o.forest, true, HANDOVER_S), clock, { levelId: o.forest.levelId, hostPeerId: o.hostPeerId }),
     join: (_level, _seed, transport, clock, o) => createClientSession(walk, createDriveWorld(o.forest, false, HANDOVER_S), transport, clock, { expectedLevelId: o.expectedLevelId }),
   };

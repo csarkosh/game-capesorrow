@@ -2,6 +2,8 @@
  * Every word the title page says that is Port Ashford's own, in one place, so a line is changed
  * here and nowhere else. (The engine's screens, Settings and Credits, say their own.)
  */
+import type { ItemId } from "../sim/needs/needs.js";
+
 
 /** The game's name in its two parts: the heading sets the lead small on its own line above the name. */
 export const TITLE_LEAD = "There’s something haunting";
@@ -29,6 +31,65 @@ export const CREDITS = "Credits";
 export const GET_IN = "Click to get in";
 export const GET_OUT = "Click to get out";
 export const NO_ROOM_TO_GET_OUT = "No room to get out here";
+
+/** The line at a car's door to a player with a drink in them, in place of "Click to get in": a friendly warning, said to the player by the game. */
+export const DONT_DRINK_AND_DRIVE = "Please don't drink and drive";
+
+/** The line at a seat, at the bed and at the shower of a room, to the player standing by it: sit, go to sleep, wash. */
+export const SIT = "Click to sit";
+export const GET_UP = "Click to get up";
+export const SLEEP = "Click to sleep";
+export const SHOWER = "Click to shower";
+
+/** What a sleeper sees while others in the game are still awake: `{n}` is how many, filled where it is shown. */
+export const WAITING_FOR = "Waiting for players: {n}";
+
+/** What the bartender says to a player who has had six drinks and asks for another: said by the barman to the player, in the bar. */
+export const CUT_OFF_LINE = "I think you've had enough.";
+
+/** The names of what a bar, a cafe or a restaurant sells, on the order list (a button each): the player picks one to order it. */
+export const ITEM_BEER = "Beer";
+export const ITEM_WHISKEY = "Whiskey";
+export const ITEM_WINE = "Wine";
+export const ITEM_WATER = "Water";
+export const ITEM_COFFEE = "Coffee";
+export const ITEM_PRETZELS = "Pretzels";
+export const ITEM_PASTRY = "Pastry";
+export const ITEM_SANDWICH = "Sandwich";
+export const ITEM_MEAL = "Meal";
+export const MENU_WORDS: Readonly<Record<ItemId, string>> = {
+  beer: ITEM_BEER, whiskey: ITEM_WHISKEY, wine: ITEM_WINE, water: ITEM_WATER, coffee: ITEM_COFFEE, pretzels: ITEM_PRETZELS, pastry: ITEM_PASTRY, sandwich: ITEM_SANDWICH, meal: ITEM_MEAL,
+};
+
+/**
+ * The paper menu a seated player is handed in a bar, a cafe or a restaurant (`game/needs/menuCard.ts`). The restaurant's meal is the salmon house's
+ * one dish: the item stays `meal` for the rules, and the card calls it this. No prices: there is no money in the game.
+ */
+export const ITEM_SALMON = "Cedar-plank salmon";
+/** The close control of the menu card (a button): puts the card away while the player stays seated. */
+export const MENU_NOT_NOW = "Not now";
+/** The button (with a key beside it) that brings the card back after it was put away. One word. */
+export const MENU_OPEN = "Menu";
+/** The hint printed at the foot of the held menu, beside the keys it names (arrow keys; Enter; E): what each does. Each a word or two. */
+export const MENU_HINT_CHOOSE = "choose";
+export const MENU_HINT_ORDER = "order";
+export const MENU_HINT_AWAY = "put away";
+/** The same hint on a touch screen, a short sentence. */
+export const MENU_HINT_TAP = "Tap a line to order";
+/** The bar's board: one short line under each drink or bite. Dry, warm, a taproom's voice. */
+export const MENU_LINE_BAR_BEER = "Local amber, on tap.";
+export const MENU_LINE_BAR_WHISKEY = "Rye, neat or with one cube.";
+export const MENU_LINE_BAR_WATER = "A tall glass, with ice.";
+export const MENU_LINE_BAR_PRETZELS = "Warm, with grainy mustard.";
+/** The cafe's chalkboard: short lines in a friendly voice. */
+export const MENU_LINE_CAFE_COFFEE = "Fresh and strong, in a thick mug.";
+export const MENU_LINE_CAFE_PASTRY = "Baked this morning.";
+export const MENU_LINE_CAFE_SANDWICH = "On house bread, with a pickle.";
+export const MENU_LINE_CAFE_WATER = "Cold, from the tap.";
+/** The restaurant's printed menu: a little more formal. The salmon is smoked on a cedar plank over alder. */
+export const MENU_LINE_RESTAURANT_SALMON = "Smoked on cedar over alder, with greens and lemon.";
+export const MENU_LINE_RESTAURANT_WINE = "A glass of the house red.";
+export const MENU_LINE_RESTAURANT_WATER = "Still, with a slice of lemon.";
 
 /** What `carhome` says when the car is back, and what a follower is told in its place. */
 export const CAR_RETURNED = "The car is back at the office.";
@@ -98,9 +159,6 @@ export const GAUGE_KMH = "km/h";
 
 /** The button that changes between Drive and Sport, for a screen reader: it is pressed in Sport. The letters on it are the selector's own. */
 export const SPORT_LABEL = "Sport mode";
-
-/** A touch driver's handbrake, for a screen reader. */
-export const HANDBRAKE_LABEL = "Handbrake";
 
 /** The horn control's label for a screen reader. */
 export const HORN_LABEL = "Horn";

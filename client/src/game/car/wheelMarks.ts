@@ -76,9 +76,10 @@ const MARK = { pressed: 0, torn: 0 };
 
 /**
  * Stamps what `car`'s wheels left since `trail` last saw it, on the world of `seed`: for each wheel a mark from where it was to
- * where it is, by the ground it is on now. A car seen for the first time, or put somewhere, only has its wheels' places noted.
+ * where it is, by the ground it is on now. A car seen for the first time, or put somewhere, only has its wheels' places noted. A wheel
+ * where `overSpan` says a deck or a span stands over the land leaves no mark: the marks are the land's, under it.
  */
-export function stampWheels(sink: MarkSink, seed: number, car: MarkCar, trail: WheelTrail): void {
+export function stampWheels(sink: MarkSink, seed: number, car: MarkCar, trail: WheelTrail, overSpan?: (x: number, z: number) => boolean): void {
   wheelPoints(car as Car, NOW);
   if (trail.seen) {
     for (let i = 0; i < 4; i++) {
@@ -88,6 +89,8 @@ export function stampWheels(sink: MarkSink, seed: number, car: MarkCar, trail: W
       const pz = trail.at[i * 2 + 1] as number;
       const moved = Math.hypot(x - px, z - pz);
       if (!(moved > 1e-4) || moved > MARK_JUMP) continue;
+      // A wheel on a deck or a span over the land (a jetty's cap, a trestle) leaves nothing on the ground under it.
+      if (overSpan !== undefined && overSpan(x, z)) continue;
       wheelMark(car, surfaceAt(seed, x, z), i >= 2, MARK);
       if (MARK.pressed > 0 || MARK.torn > 0) sink.stamp(px, pz, x, z, TYRE_HALF, MARK.pressed, MARK.torn);
     }

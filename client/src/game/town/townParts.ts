@@ -47,7 +47,8 @@ import { createPaintSurface, paintRequest } from "./signPaint.js";
 import { townGeometry, townGround, type TownBatch } from "./townGeometry.js";
 import { fleetOf } from "./props/vehicleFleet.js";
 import { createVehicleParts, type VehicleParts } from "./props/vehicleParts.js";
-import { drivenGround } from "../car/drivenGround.js";
+import { drivenGround, spanOver } from "../car/drivenGround.js";
+import { spanBlocks } from "../car/spanSolids.js";
 import { createCarParts, type CarParts } from "../car/carParts.js";
 import { carDebug, type CarDebug, type CarDebugSource, type LampSeen } from "../car/carDebug.js";
 import { heldStep } from "../car/carHeld.js";
@@ -67,11 +68,15 @@ import { loadHandParts, type HandHost, type HandParts } from "../hand/handParts.
 import { loadWatchParts, type WatchParts } from "../hand/watchParts.js";
 import { WATCH_SEEN } from "../hand/watchSeen.js";
 import { SWAY_INPUT, createArmSway } from "../hand/armSway.js";
+import { DRUNK_VIEW } from "../needs/drunkLook.js";
+import { servedAt } from "../needs/served.js";
+import { isDrink, sipAt, type Sip } from "../needs/sips.js";
+import { drinksNow, levelOf, type Needs } from "../../sim/needs/needs.js";
 import { after, createLateJoin, nextFrame, type LateJoin } from "./lateJoin.js";
 import { HAND_SWITCH } from "../hand/handSwitch.js";
 import { roomDrawn } from "../insideReady.js";
 import { createInsideParts, hidesTown, insidePeople, whereOf, type InsideParts } from "./insideParts.js";
-import { fitsInRoom, roomOf, type Inside } from "../../sim/inside/rooms.js";
+import { fitsInRoom, roomOf, SITTING, WASHING, type Inside } from "../../sim/inside/rooms.js";
 import { WALKER_KEY, createPeopleParts, type PeopleParts, type PlacedPerson } from "./peopleParts.js";
 import { newDazzle, shieldOf, stepDazzle, type DazzleSet } from "./peopleDazzle.js";
 import { fenceHolds, newFence, stepFence } from "./peopleFence.js";
@@ -80,6 +85,9 @@ import { createAhead, createArmLoad, whenJoined } from "../hand/armLoad.js";
 import { TORCH_ANGLE, createWarmUp, lightTorch, newTorchState } from "../hand/handLight.js";
 import { ACT_SPECS, DIVE, RUN, SHOVE_LANDS } from "./dive.js";
 import { newReact, nudgeOf, pairUp, stepReact, venueOfReason, venueOfTrade, type Nudge, type ReactPlayer, type Seen } from "./peopleReact.js";
+import { noseOf, stepNeeds, type NeedsPlayer } from "./peopleNeeds.js";
+import { newWaiter, stepWaiter } from "./waiter.js";
+import { SEATED_DROP, seatKindOf, seatedDrop, stepEyeDrop } from "../needs/seatedView.js";
 import { newTemper, provoke as provokeTemper, stepTemper, temperState } from "./peopleTemper.js";
 import { createSplashParts, type SplashParts } from "./splashParts.js";
 import { newWalkerTimes, stepWalkerTimes, walkerDone, walkerHour, walkerStill } from "./walkerTime.js";
@@ -368,17 +376,47 @@ export const townPartsWith = (
   let chasedCar = 0;
   let lastSeconds = -1;
   let drawnGround: ((x: number, z: number) => number) | null = null;
+  // The bridges' pylons, which stand in the cameras' way as the buildings do (`../car/spanSolids.ts`).
+  let spanBlocked: ((x: number, y: number, z: number) => boolean) | null = null;
   let worldSeed = 0;
   // Whether a point stands in the way of the camera (`chaseCamera.ts`): the drawn ground, a building's footprint (the plan carries no height for it, so a column), a prop's
   // box that is not thin (smaller half-extent at least `PROP_THIN_HALF`) and lower than `PROP_TOP` over the ground there, or another car. One cell of each grid, nothing allocated.
   const blocked = (x: number, y: number, z: number): boolean => {
     if (boxBlocks(townSolids(worldSeed), x, y, z, 0, Infinity, BOX_MARGIN)) return true;
+    if (spanBlocked !== null && spanBlocked(x, y, z)) return true;
     if (drawnGround !== null && underGround(drawnGround, x, y, z)) return true;
     if (drawnGround !== null && boxBlocks(propSolids(worldSeed), x, y, z, PROP_THIN_HALF, drawnGround(x, z) + PROP_TOP, BOX_MARGIN)) return true;
     return carBlocks(held.cars, chasedCar, x, y, z);
   };
   // The view's small answer to an arm rising or falling (`../hand/armSway.ts`), added to the eye in `shot`.
   const armSway = createArmSway();
+  // How far the eye is down from standing while the local player sits (`../needs/seatedView.ts`), and the server who comes to the table (`waiter.ts`).
+  let eyeDrop = 0;
+  // The local sitter's drop, worked out once per seat (`../needs/seatedView.ts`).
+  let dropKey = -1, dropSeed = 0, dropOf = 0;
+  const dropFor = (place: number, spot: number): number => {
+    const key = place * 65536 + spot;
+    if (key !== dropKey || dropSeed !== worldSeed) {
+      const room = roomOf(worldSeed, place);
+      dropKey = key;
+      dropSeed = worldSeed;
+      dropOf = room === undefined ? SEATED_DROP : seatedDrop(seatKindOf(room, spot));
+    }
+    return dropOf;
+  };
+  // How far through what they were served the local player is (`../needs/sips.ts`), and whether it is drunk; the head goes back to SIP_PITCH for a sip, level for a bite.
+  const sip: Sip = { lift: 0, left: 1, inHand: false };
+  let sipDrink = false;
+  const SIP_PITCH = -0.2, BITE_PITCH = 0.05;
+  // The spot ids of the showers running in the built room this frame, the room, and the clock the water falls by.
+  const washing: number[] = [];
+  let washRoom = 0;
+  let waterClock = 0;
+  const addWashing = (p: unknown): void => {
+    const ins = (p as { inside?: Inside }).inside;
+    if (ins !== undefined && ins.place === washRoom && ins.phase === WASHING) washing.push(ins.spot);
+  };
+  const waiter = newWaiter();
   // The player's hand and torch (`../hand/handParts.ts`) and the left arm with the watch (`../hand/watchParts.ts`), each loaded from its file when it is first wanted, or ahead of
   // that once the world has stood a while (`../hand/armLoad.ts`); a file that does not load is said so once and its arm is not drawn. Then the materials that read the torch's beam
   // (`FLASH_CODE`: the rooms'); the frame's dt and camera axes.
@@ -515,6 +553,39 @@ export const townPartsWith = (
   let peopleSlow = 1;
   let splashes: SplashParts | null = null;
   const temperWorld: { blocked: (x: number, z: number) => boolean; run: number | null; contact: number | null; surface: ((x: number, z: number) => number) | null } = { blocked: standBlocked, run: RUN === null ? null : RUN.stride / RUN.cycle, contact: SHOVE_LANDS, surface: null };
+  /** Every player's needs as the people answer them (`peopleNeeds.ts`): the records are reused, and `needsNow` holds this frame's. */
+  const needsPool: NeedsPlayer[] = [];
+  const needsNow: NeedsPlayer[] = [];
+  const needsOf = (state: { readonly players: ReadonlyMap<number, unknown>; readonly tick?: number }): readonly NeedsPlayer[] => {
+    needsNow.length = 0;
+    const tick = state.tick ?? 0;
+    for (const w of state.players.values()) {
+      const q = w as { pos: { x: number; y: number; z: number }; needs?: Needs; inside?: Inside } | undefined;
+      if (q === undefined || q.needs === undefined) continue;
+      const smell = levelOf(q.needs, "smell", tick), hunger = levelOf(q.needs, "hunger", tick), thirst = levelOf(q.needs, "thirst", tick), sleep = levelOf(q.needs, "sleep", tick);
+      const drinks = drinksNow(q.needs, tick);
+      const drunk = drinks >= 6 ? 2 : drinks >= 4 ? 1 : 0;
+      if (smell === 0 && drunk === 0 && hunger < 2 && thirst < 2 && sleep < 2) continue;
+      let r = needsPool[needsNow.length];
+      if (r === undefined) {
+        r = { x: 0, y: 0, z: 0, smell: 0, drunk: 0, hunger: 0, thirst: 0, sleep: 0, place: 0 };
+        needsPool.push(r);
+      }
+      r.x = q.pos.x;
+      r.y = q.pos.y - PLAYER_HALF.y;
+      r.z = q.pos.z;
+      r.smell = smell;
+      r.drunk = drunk;
+      r.hunger = hunger;
+      r.thirst = thirst;
+      r.sleep = sleep;
+      r.place = q.inside === undefined ? 0 : whereOf(q.inside);
+      needsNow.push(r);
+    }
+    return needsNow;
+  };
+  /** Whether a person is left alone by the needs' answer: angry or standing their ground (`peopleTemper.ts`). */
+  const leaveAlone = (key: number): boolean => temperState(temper, key) !== "calm";
   /** The people drawn answer the cars and the local player: a jump from a car, a step back from a shove, a greeting, a word between two. */
   const answer = (state: { readonly players: ReadonlyMap<number, unknown> }, localId: number, dt: number): void => {
     if (people === null) {
@@ -544,6 +615,10 @@ export const townPartsWith = (
     stepTemper(temper, react, seen, player, peopleDt, temperWorld);
     splashes?.frame(temper.splashes, temper.clock);
     stepReact(react, seen, whereNow === 0 ? knockCars : NO_POSES, player, peopleDt, shownHour, blockedNow());
+    // Whoever smells, is drunk or is very hungry, thirsty or tired, among all the players, is answered by the people near them (`peopleNeeds.ts`).
+    stepNeeds(react, seen, needsOf(state as { readonly players: ReadonlyMap<number, unknown>; readonly tick?: number }), peopleDt, shownHour, whereNow, blockedNow(), leaveAlone);
+    // The server of the local player's table, while they sit in a room that serves (`waiter.ts`).
+    stepWaiter(waiter, react, seen, whereNow === 0 ? undefined : roomOf(worldSeed, whereNow), blockedNow(), leaveAlone);
     // What holds and throws the local player, for the commands the game sends (`playerPush.ts`).
     setPlayerPush(player !== null && player.onFoot ? temper.push : null);
     // What the street hears of the rooms (`indoorLife.ts`): only from the street, and only by a player on foot (a car's own noise is in the way).
@@ -750,6 +825,7 @@ export const townPartsWith = (
       // The ground a car is drawn on and its camera kept over: the town's, with the decks and spans the simulation drives it over (`drivenGround.ts`).
       const driven = drivenGround(ground);
       drawnGround = driven;
+      spanBlocked = spanBlocks(worldSeed, BOX_MARGIN);
       const fleet = low ? [] : fleetOf(ground, "full");
       const joins = createLateJoin(scene, { frame: nextFrame, pipelines: whenPbrPipelinesIdle, after });
       lateJoin = joins;
@@ -764,7 +840,7 @@ export const townPartsWith = (
       }
 
       // The car a session on the road starts in is waited for by the cut, and so for its own pipelines alone.
-      car = createCarParts({ joined: opts.from === undefined ? joined : (meshes) => joins.own(meshes), engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4), groundAt: driven, ahead, marks });
+      car = createCarParts({ joined: opts.from === undefined ? joined : (meshes) => joins.own(meshes), engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4), groundAt: driven, overSpan: spanOver(ground), ahead, marks });
       damage = createDamageParts({ engine, scene, air, ahead });
       (globalThis as { __portAshtonCar?: CarDebug }).__portAshtonCar = carDebug({ state: () => (holding ? held : null), pose: (id) => car?.pose(id) ?? null, camera: () => (chasing ? chaseSeen : null), prompt: promptShown, sound: voiceShown, lamp: () => (lampWritten ? lampSeen : null), knocked: () => knocked.list.map((d) => ({ id: d.id, kind: d.kind, x: d.x, z: d.z, angle: fallenBy(d), age: d.age })), struck: () => ({ hits: struck.hits, marks: struck.marks.map((m) => ({ solid: m.solid, x: m.x, y: m.y, z: m.z, size: m.size, age: m.age })), shoves: struck.shoves.map((q) => ({ solid: q.solid, kind: struckSolids(worldSeed)[q.solid]?.kind ?? "", sx: q.sx, sz: q.sz, angle: rockOf(q), since: q.since })) }) });
       // What a measuring tool may read of the people: who is drawn (where their schedule has them), what is being said, and how far a person is moved off their schedule. Copies.
@@ -890,6 +966,7 @@ export const townPartsWith = (
         people.setNudge((key, yaw, out) => nudgeOf(react, key, yaw, out));
         people.setShield((key) => shieldOf(dazzle, key));
         people.setCover((key) => coverOf(horn, key));
+        people.setNose(noseOf);
       }
       streaks = createWaterStreaks({ engine, scene, air, ahead, aheadUnits: SHADE_AHEAD_UNITS, low }, ground);
       // The paint surface and its pixels are this function's alone: they are let go when it returns.
@@ -1025,6 +1102,19 @@ export const townPartsWith = (
       // Where the local player is by the rooms: the room is built or let go, the people and the town follow.
       const by = (me as { inside?: Inside } | undefined)?.inside;
       inside?.frame(by);
+      // The thing the local player was served is on their table while they eat or drink it (`../needs/served.ts`).
+      const mine = me as { order?: { item: number; ticks: number } } | undefined;
+      const served = by !== undefined && mine?.order !== undefined ? servedAt(worldSeed, by, mine.order) : null;
+      if (served !== null && mine?.order !== undefined) sipAt(mine.order.ticks, sip);
+      else { sip.lift = 0; sip.left = 1; sip.inHand = false; }
+      sipDrink = served !== null && isDrink(served.item);
+      inside?.serve(served, sip);
+      // The showers running in the built room: every player washing there, the local one or another (`../needs/showerWater.ts`).
+      waterClock += dt;
+      washing.length = 0;
+      washRoom = inside?.built() ?? 0;
+      if (washRoom !== 0) state.players.forEach(addWashing);
+      inside?.water(washing, waterClock);
       whereNow = whereOf(by);
       townHidden = hidesTown(by);
       people?.setInside(whereNow);
@@ -1053,11 +1143,21 @@ export const townPartsWith = (
         const hidden = !foot || phase === 1 || phase === 3;
         const sway = armSway.step(dt, hidden ? null : (handLoad.made()?.pose.raised ?? 0), hidden ? null : WATCH_SEEN.raised, SWAY_INPUT.scale, SWAY_INPUT.paused);
         pose.y += sway.dy;
+        // Seated: the eye comes down to a sitter's height, and back up as they get up (`../needs/seatedView.ts`).
+        const seat = (local as { inside?: Inside }).inside;
+        eyeDrop = stepEyeDrop(eyeDrop, !hidden && phase === SITTING && seat !== undefined ? dropFor(seat.place, seat.spot) : 0, dt);
+        pose.y -= eyeDrop;
+        // A sip tips the head back as the glass comes up; a bite brings it level (`../needs/sips.ts`).
+        if (phase === SITTING && sip.lift > 0) pose.pitch += ((sipDrink ? SIP_PITCH : BITE_PITCH) - pose.pitch) * sip.lift * 0.85;
         pose.pitch += sway.pitch;
         pose.roll += sway.roll;
+        // What the drinks do to the view (`../needs/drunkLook.ts`, written each frame by the needs' half of the session): a slow roll and turn, nothing while sober.
+        pose.roll += DRUNK_VIEW.roll;
+        pose.yaw += DRUNK_VIEW.yaw;
         return out;
       }
       armSway.reset();
+      eyeDrop = 0;
       if (ride.car !== chasedCar) chase.started = false;
       chasedCar = ride.car;
       shownSeat = seatStep(shownSeat, seatTarget(ride.phase, ride.ticks), dt);
@@ -1154,6 +1254,8 @@ export const townPartsWith = (
         warmPlace.dz = a.fz;
         lightTorch(lamp, warmPlace, warm, warmState, litGain);
       }
+      // What was served: on the table, or at the mouth, from the eye the frame has settled on.
+      inside?.lift(host.pose.x, host.pose.y, host.pose.z, host.pose.yaw);
       if (hand !== null || watch !== null) {
         // The arms: placed from the eye the frame has settled on; the torch's lamp is moved to its lens while it is lit on foot.
         const me = held.players.get(held.localId) as { vel?: { x: number; z: number }; inside?: Inside } | undefined;
@@ -1307,6 +1409,7 @@ export const townPartsWith = (
       damage = null;
       knockedDown = false;
       drawnGround = null;
+      spanBlocked = null;
       held.cars = NO_CARS;
       held.players = new Map();
       delete (globalThis as { __portAshtonCar?: CarDebug }).__portAshtonCar;

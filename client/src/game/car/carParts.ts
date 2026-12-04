@@ -174,7 +174,7 @@ export function drawnOf(ids: readonly number[], capacity: number, driven: number
   return n;
 }
 
-export function createCarParts(host: VehiclePartsHost & { groundAt(x: number, z: number): number; ahead(units: number, slope?: number): MaterialPlugin; /** Where the wheels' marks are stamped: the engine's ground marks, where the renderer keeps them. */ marks?: MarkSink | undefined }): CarParts {
+export function createCarParts(host: VehiclePartsHost & { groundAt(x: number, z: number): number; ahead(units: number, slope?: number): MaterialPlugin; /** Where the wheels' marks are stamped: the engine's ground marks, where the renderer keeps them. */ marks?: MarkSink | undefined; /** Whether a deck or a span stands over the land at a place: no marks and no pushed grass under a car there. */ overSpan?: ((x: number, z: number) => boolean) | undefined }): CarParts {
   const entries = new Map<number, Entry>();
   let stamp = 0;
   const loads = new AbortController();
@@ -415,8 +415,9 @@ export function createCarParts(host: VehiclePartsHost & { groundAt(x: number, z:
         MARKER.slip = e.pose.slip;
         MARKER.gear = c.gear;
         MARKER.controls = c.controls;
-        stampWheels(host.marks, SWAY_GROUND.seed, MARKER, e.trail);
-        pushBody(host.marks, posed.length, MARKER);
+        stampWheels(host.marks, SWAY_GROUND.seed, MARKER, e.trail, host.overSpan);
+        // A car on a span pushes aside nothing that grows on the land under it.
+        if (host.overSpan === undefined || !host.overSpan(MARKER.x, MARKER.z)) pushBody(host.marks, posed.length, MARKER);
       }
       // Every car is posed, whatever the count, for the camera's sake.
       posed.push(e);

@@ -8,6 +8,7 @@ import { sayColdOpen } from "../../src/game/coldOpen/coldOpenCommand.js";
 import { filmTurn } from "../../src/game/filmTurn.js";
 import { playSound } from "../../src/game/playSound.js";
 import { createPortAshtonPage, PORTASHTON_PAGE } from "../../src/page.js";
+import { newNeeds } from "../../src/sim/needs/needs.js";
 import { newInside } from "../../src/sim/inside/rooms.js";
 import { newRide } from "../../src/sim/car/rules.js";
 import type { WalkState, Walker } from "../../src/sim.js";
@@ -139,8 +140,8 @@ describe("Play's press and the sound it makes", () => {
 
 describe("the detective's session after the scene, with no pointer press in it", () => {
   afterEach(() => vi.useRealTimers());
-  const walker = (): Walker => ({ id: 1, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), inside: newInside() });
-  const state = (tick: number, peers = 0): WalkState => ({ tick, players: new Map(Array.from({ length: 1 + peers }, (_, i) => [i + 1, { ...walker(), id: i + 1 }])), nextEntityId: 1, rngSeed: 1, cars: [] });
+  const walker = (): Walker => ({ id: 1, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: newInside(), order: { item: -1, ticks: 0 } });
+  const state = (tick: number, peers = 0): WalkState => ({ tick, players: new Map(Array.from({ length: 1 + peers }, (_, i) => [i + 1, { ...walker(), id: i + 1 }])), nextEntityId: 1, rngSeed: 1, cars: [], clockShift: 0 });
   const fakeHost = (engaged: boolean) => {
     const rec = () => () => undefined;
     return {
@@ -209,8 +210,8 @@ describe("the detective's session after the scene, with no pointer press in it",
 });
 
 describe("the footage's turn and the cold open", () => {
-  const walker = (): Walker => ({ id: 1, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), inside: newInside() });
-  const state = (tick: number): WalkState => ({ tick, players: new Map([[1, walker()]]), nextEntityId: 1, rngSeed: 1, cars: [] });
+  const walker = (): Walker => ({ id: 1, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: newInside(), order: { item: -1, ticks: 0 } });
+  const state = (tick: number): WalkState => ({ tick, players: new Map([[1, walker()]]), nextEntityId: 1, rngSeed: 1, cars: [], clockShift: 0 });
 
   it("turns the footage's layers and nothing of the scene or its title card, and is let go with them", () => {
     const runs: { el: StandInElement; live: boolean }[] = [];

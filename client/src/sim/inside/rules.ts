@@ -114,13 +114,13 @@ export function insidePressed(world: InsideWorld, p: Insider, bits: number): boo
   if (p.inside.phase === OUTSIDE) {
     const room = streetDoorAt(world.forest.seed, p.pos);
     if (room === undefined) return false;
-    p.inside = { place: room.id, phase: GOING_IN, ticks: DOOR_TICKS };
+    p.inside = { place: room.id, phase: GOING_IN, ticks: DOOR_TICKS, spot: 0 };
     return true;
   }
   if (p.inside.phase === INSIDE) {
     const room = roomOf(world.forest.seed, p.inside.place);
     if (room === undefined || !roomDoorAt(room, p.pos)) return false;
-    p.inside = { place: room.id, phase: GOING_OUT, ticks: DOOR_TICKS };
+    p.inside = { place: room.id, phase: GOING_OUT, ticks: DOOR_TICKS, spot: 0 };
     return true;
   }
   return false;
@@ -132,7 +132,7 @@ function standIn(room: InsideRoom, p: Insider, spot?: Spot3): void {
   p.pos = { x: at.x, y: at.y, z: at.z };
   p.vel = { x: 0, y: 0, z: 0 };
   p.grounded = true;
-  p.inside = { place: room.id, phase: INSIDE, ticks: 0 };
+  p.inside = { place: room.id, phase: INSIDE, ticks: 0, spot: 0 };
 }
 
 /** Puts a player in the street at a room's door, moved clear of what stands there, on the walked ground, at rest and grounded. */

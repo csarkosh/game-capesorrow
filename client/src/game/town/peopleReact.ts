@@ -79,6 +79,8 @@ const TURN_EASE = 0.3, GREET_TURN = 1.6;
 /** A dive: the thirtieths of a second its distances are given at, how long the body takes to turn the way it dives (s, the clip's crouch), and how long one who has got up takes to turn on the driver (s). */
 export const DIVE_RATE = 30, DIVE_TURN = 0.16, FACE_SECONDS = 0.45;
 /** How far clear of the car's strip a dive must end (m), how long one who walks stays where a dive left them (s), and how fast anyone walks back from far off (m/s). */
+/** How fast a server walks across a room (m/s), which the walk clip is played to match (`waiter.ts`, `peopleParts.ts`). */
+export const WAITER_PACE = 1.3;
 export const DIVE_CLEAR = 0.3, WALKER_STAY = 0.6, HOME_SPEED = 1.6;
 /** How far past its own middle a body that lies on the ground reaches (m): a dive or a fall needs that much open ground past where it ends. */
 export const LIE_REACH = 0.9;
@@ -149,6 +151,8 @@ export type Nudge = {
   act: ActId;
   /** Whether they run (the `run` clip, at its own stride) and not go as they stand: one who flees. */
   run: boolean;
+  /** Whether they walk (the `walk` clip, at the walkers' stride) and not go as they stand: a server crossing a room. */
+  walk?: boolean;
   /** Whether the clip played once is held still at `dive` seconds in (one lying in the water: `peopleOverboard.ts`), and not played on. */
   held?: boolean;
   /** The height in the world the body's feet are at, where something other than the ground holds it (the water), or not a number: on the ground. */
@@ -174,6 +178,8 @@ export type Mind = {
   act: ActId; reach: number; afrom: number;
   /** Whether the move in hand is run (`Nudge.run`). */
   run: boolean;
+  /** Whether the move in hand is walked (`Nudge.walk`): set by whoever begins it, after `move`, and cleared as it ends or another begins. */
+  walk: boolean;
   /** Seconds into the clip played once it is held at, and played no further (not a number: played to its end): one in the water lies still in it. */
   hold: number;
   /** The height in the world their feet are at, where the ground does not hold them (`Nudge.wy`), or not a number. */
@@ -230,7 +236,7 @@ export const smooth = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * 
 export function mindOf(set: ReactSet, key: number): Mind {
   let m = set.minds.get(key);
   if (m === undefined) {
-    m = { ox: 0, oz: 0, fx: 0, fz: 0, tx: 0, tz: 0, t: 0, dur: 0, hop: 0, lean: 0, lx: 1, lz: 0, stay: 0, home: false, turnTo: 0, turnLeft: 0, turned: 0, turnFrom: 0, blend: 1, dive: -1, wx: 0, wz: 0, dvx: 0, dvz: 1, dyaw: 0, cx: 0, cz: 0, cvx: 0, cvz: 0, act: "dive", reach: Infinity, afrom: NaN, run: false, hold: NaN, wy: NaN, leapt: -1e9, bumped: -1e9, greeted: -1e9, talked: -1e9, lines: 0, bumps: 0, stamp: set.stamp };
+    m = { ox: 0, oz: 0, fx: 0, fz: 0, tx: 0, tz: 0, t: 0, dur: 0, hop: 0, lean: 0, lx: 1, lz: 0, stay: 0, home: false, turnTo: 0, turnLeft: 0, turned: 0, turnFrom: 0, blend: 1, dive: -1, wx: 0, wz: 0, dvx: 0, dvz: 1, dyaw: 0, cx: 0, cz: 0, cvx: 0, cvz: 0, act: "dive", reach: Infinity, afrom: NaN, run: false, walk: false, hold: NaN, wy: NaN, leapt: -1e9, bumped: -1e9, greeted: -1e9, talked: -1e9, lines: 0, bumps: 0, stamp: set.stamp };
     set.minds.set(key, m);
   }
   return m;
@@ -251,6 +257,7 @@ export function move(m: Mind, tx: number, tz: number, dur: number, hop: number, 
   m.stay = stay;
   m.home = false;
   m.run = false;
+  m.walk = false;
 }
 
 /** Whether a person is in a building while the player is in the street: behind a wall, where nothing they say is read (the people of a room the player has walked into are `fixed`). */
@@ -338,6 +345,7 @@ export function stepReact(set: ReactSet, people: readonly Seen[], cars: readonly
         m.hop = 0;
         m.lean = 0;
         m.run = false;
+        m.walk = false;
         if (m.home) m.home = false;
       }
     } else if (m.ox !== 0 || m.oz !== 0) {
@@ -598,6 +606,7 @@ export function nudgeOf(set: ReactSet, key: number, yaw: number, out: Nudge): bo
   out.dive = m.dive;
   out.act = m.act;
   out.run = m.run;
+  out.walk = moving && m.walk;
   out.held = m.dive >= 0 && Number.isFinite(m.hold) && m.dive >= m.hold;
   out.wy = m.wy;
   if (m.dive >= 0) {

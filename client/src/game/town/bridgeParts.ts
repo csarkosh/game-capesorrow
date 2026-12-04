@@ -12,7 +12,7 @@
  */
 import type { RenderHost } from "@csarkosh/engine/game/lite/renderGame";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
-import { worldSpans, type Bridge } from "../../sim/town/bridgeDeck.js";
+import { spansWithin, type Bridge } from "../../sim/town/bridgeDeck.js";
 import { townSpanOf } from "../../sim/town/townBridgeDeck.js";
 import { bridgeSlices, bridgeWorld, type BridgeLod, type BridgeWorld } from "./bridgeGeometry.js";
 import { townBridgeSlices, townBridgeWorld, type TownBridgeWorld } from "./townBridgeGeometry.js";
@@ -47,13 +47,33 @@ export function distanceToBridge(b: Bridge, x: number, z: number): number {
   return Math.sqrt(dx * dx + dz * dz);
 }
 
+/**
+ * The highway's bridges within `reach` metres of (x, z), of every valley of the coast (the highway runs on without end, and each valley has a bridge): found by z, the camera's, and the nearest point of each span's deck.
+ * The bridges stand for themselves each time (made once per seed and valley), and the list is empty, with nothing made, on the open road between two.
+ */
+export function bridgesNear(seed: number, x: number, z: number, reach: number): readonly Bridge[] {
+  const list = spansWithin(seed, z - reach, z + reach);
+  let out: Bridge[] | null = null;
+  for (let i = 0; i < list.length; i++) {
+    const b = list[i] as Bridge;
+    if (distanceToBridge(b, x, z) > reach) continue;
+    if (out === null) out = [];
+    out.push(b);
+  }
+  return out === null ? NO_BRIDGES : out;
+}
+
+const NO_BRIDGES: readonly Bridge[] = [];
+
 export function createBridgeStream(host: RenderHost, draw: RailDraw, seed: number, low: boolean): BridgeStream {
   const worlds = new Map<Bridge, BridgeWorld>();
   const town = townSpanOf(seed);
   let townWorld: TownBridgeWorld | null = null;
   const part = createStreamedPart<Bridge>(host, draw, {
     name: "bridge",
-    items: town === null ? worldSpans(seed) : [...worldSpans(seed), town],
+    // The highway's bridges are named by the camera's place (`near`); the town bridge, across the river at the harbour's head, is the one item there always is.
+    items: town === null ? [] : [town],
+    near: (x, z, reach) => bridgesNear(seed, x, z, reach),
     distance: distanceToBridge,
     *build(b, lod) {
       if (town !== null && b === town) {

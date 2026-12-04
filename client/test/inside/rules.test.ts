@@ -21,7 +21,7 @@ const cmd = (seq: number, more: Partial<InputCommand> = {}): InputCommand => ({ 
 /** A world of a seed with no players and the one car at its start. */
 function fresh(seed: number): WalkWorld {
   const world = worldFor(seed);
-  world.state = { tick: 0, players: new Map(), nextEntityId: 1, rngSeed: seed | 0, cars: [newCar(seed, 1)] };
+  world.state = { tick: 0, players: new Map(), nextEntityId: 1, clockShift: 0, rngSeed: seed | 0, cars: [newCar(seed, 1)] };
   return world;
 }
 
@@ -71,7 +71,7 @@ describe.each(GAME_SEEDS)("going through a door, seed %i", (seed) => {
       const before = { ...p.pos };
       expect(streetDoorAt(seed, p.pos)?.id).toBe(room.id);
       expect(insidePressed(world, p, INTERACT_BIT)).toBe(true);
-      expect(p.inside).toEqual({ place: room.id, phase: GOING_IN, ticks: DOOR_TICKS });
+      expect(p.inside).toEqual({ place: room.id, phase: GOING_IN, ticks: DOOR_TICKS, spot: 0 });
       expect(insideHeld(p)).toBe(true);
       // Held: the commands do not move them, but they turn the look.
       tick(world, p, DOOR_TICKS - 1, () => ({ moveZ: 1, yaw: 1 }));
@@ -79,7 +79,7 @@ describe.each(GAME_SEEDS)("going through a door, seed %i", (seed) => {
       expect(p.pos).toEqual(before);
       expect(p.yaw).toBe(1);
       tick(world, p, 1);
-      expect(p.inside, room.name).toEqual({ place: room.id, phase: INSIDE, ticks: 0 });
+      expect(p.inside, room.name).toEqual({ place: room.id, phase: INSIDE, ticks: 0, spot: 0 });
       const at = arriveIn(room);
       expect([p.pos.x, p.pos.y, p.pos.z]).toEqual([at.x, at.y, at.z]);
       expect([p.vel.x, p.vel.y, p.vel.z, p.grounded]).toEqual([0, 0, 0, true]);
@@ -95,7 +95,7 @@ describe.each(GAME_SEEDS)("going through a door, seed %i", (seed) => {
     expect(p.inside.phase).toBe(OUTSIDE);
     p.pos = { ...p.pos, x: p.pos.x + room.nx * 6, z: p.pos.z + room.nz * 6 };
     expect(insidePressed(world, p, INTERACT_BIT)).toBe(false);
-    expect(p.inside).toEqual({ place: 0, phase: OUTSIDE, ticks: 0 });
+    expect(p.inside).toEqual({ place: 0, phase: OUTSIDE, ticks: 0, spot: 0 });
   }, timeLimit(120_000));
 
   it("keeps a player inside the room's walls, out of its furnishings, on its floor, and moving, with the jump button pressed now and then", () => {
@@ -144,12 +144,12 @@ describe.each(GAME_SEEDS)("going through a door, seed %i", (seed) => {
       insidePut(world, p, room.id);
       expect(roomDoorAt(room, p.pos)).toBe(true);
       expect(insidePressed(world, p, INTERACT_BIT)).toBe(true);
-      expect(p.inside).toEqual({ place: room.id, phase: GOING_OUT, ticks: DOOR_TICKS });
+      expect(p.inside).toEqual({ place: room.id, phase: GOING_OUT, ticks: DOOR_TICKS, spot: 0 });
       const held = { ...p.pos };
       tick(world, p, DOOR_TICKS - 1, () => ({ moveZ: 1 }));
       expect(p.pos).toEqual(held);
       tick(world, p, 1);
-      expect(p.inside).toEqual({ place: 0, phase: OUTSIDE, ticks: 0 });
+      expect(p.inside).toEqual({ place: 0, phase: OUTSIDE, ticks: 0, spot: 0 });
       expect(p.pos.y).toBeCloseTo(groundOf(world).heightAt(p.pos.x, p.pos.z) + PLAYER_HALF.y, 9);
       expect([p.vel.x, p.vel.y, p.vel.z, p.grounded]).toEqual([0, 0, 0, true]);
       expect(streetDoorAt(seed, p.pos)?.id, room.name).toBe(room.id);
@@ -197,7 +197,7 @@ describe.each(GAME_SEEDS)("going through a door, seed %i", (seed) => {
     const p = atStreetDoor(world, room);
     expect(insidePut(world, p, 9)).toBe(false);
     expect(insidePut(world, p, room.id)).toBe(true);
-    expect(p.inside).toEqual({ place: room.id, phase: INSIDE, ticks: 0 });
+    expect(p.inside).toEqual({ place: room.id, phase: INSIDE, ticks: 0, spot: 0 });
     expect(roomOf(seed, room.id)).toBe(room);
     expect(insidePut(world, p, 0)).toBe(true);
     expect(p.inside.phase).toBe(OUTSIDE);

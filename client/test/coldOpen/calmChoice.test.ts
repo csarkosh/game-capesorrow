@@ -12,6 +12,7 @@ import { COLD_LOOK } from "../../src/game/coldOpen/coldGame.js";
 import { createPortAshtonPage, PORTASHTON_PAGE } from "../../src/page.js";
 import type { ScareLook } from "../../src/game/scare/score.js";
 import { newRide } from "../../src/sim/car/rules.js";
+import { newNeeds } from "../../src/sim/needs/needs.js";
 import { newInside } from "../../src/sim/inside/rooms.js";
 import type { WalkState, Walker } from "../../src/sim.js";
 import { fakeDoc, fakeWin } from "../scare/fakeDom.js";
@@ -58,8 +59,8 @@ vi.mock("../../src/game/scare/scare.js", async (original) => {
   };
 });
 
-const state = (tick: number, players: Map<number, Walker>): WalkState => ({ tick, players, nextEntityId: 1, rngSeed: 1, cars: [] });
-const walker = (): Walker => ({ id: 1, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), inside: newInside() });
+const state = (tick: number, players: Map<number, Walker>): WalkState => ({ tick, players, nextEntityId: 1, rngSeed: 1, cars: [], clockShift: 0 });
+const walker = (): Walker => ({ id: 1, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: newInside(), order: { item: -1, ticks: 0 } });
 
 /** The scene from its lull to the card's beat with the page's own scare: what it showed, what it asked of the sound, and the sting's beat. */
 function play(during: () => void = () => undefined) {

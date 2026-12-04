@@ -15,6 +15,7 @@ import type { SceneDirector } from "../../src/game/coldOpen/coldSide.js";
 import { createScare, type Scare } from "../../src/game/scare/scare.js";
 import type { ScareLook } from "../../src/game/scare/score.js";
 import { newRide } from "../../src/sim/car/rules.js";
+import { newNeeds } from "../../src/sim/needs/needs.js";
 import { newInside } from "../../src/sim/inside/rooms.js";
 import type { WalkState, Walker } from "../../src/sim.js";
 import { TITLE_LOOK } from "../../src/titleLook.js";
@@ -349,8 +350,8 @@ function scripted(at: Record<number, SceneBeat[]> = {}) {
   return { heard, scene: { director: () => director, listeners: [(b: ColdBeat) => void heard.push(b)] } };
 }
 
-const state = (tick: number, players: Map<number, Walker> = new Map()): WalkState => ({ tick, players, nextEntityId: 1, rngSeed: 1, cars: [] });
-const walker = (): Walker => ({ id: 1, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), inside: newInside() });
+const state = (tick: number, players: Map<number, Walker> = new Map()): WalkState => ({ tick, players, nextEntityId: 1, rngSeed: 1, cars: [], clockShift: 0 });
+const walker = (): Walker => ({ id: 1, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: newInside(), order: { item: -1, ticks: 0 } });
 
 /** The real scare on the scene's score in use, its frames and layers stood in for, on hand time; what it is handed is kept. */
 function realScare(time: ReturnType<typeof handTime>, decoded = 52) {

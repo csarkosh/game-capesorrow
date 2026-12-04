@@ -1394,7 +1394,7 @@ describe("coldskip, read from the title page's address at Play", () => {
     // Before its first frame (an address applied as the session starts) it says nothing.
     expect(side.applyOwnView("coldskip", [])).toBe(true);
     expect(flashed).toEqual([]);
-    side.beforeSync(undefined as never, { tick: 0, players: new Map(), nextEntityId: 1, rngSeed: 1, cars: [] }, 0, 0);
+    side.beforeSync(undefined as never, { tick: 0, players: new Map(), nextEntityId: 1, rngSeed: 1, cars: [], clockShift: 0 }, 0, 0);
     expect(side.applyOwnView("coldskip", [])).toBe(true);
     expect(flashed).toEqual([COLD_SKIP_ON_ADDRESS]);
   });

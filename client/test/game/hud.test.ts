@@ -211,7 +211,7 @@ describe("the HUD's horn control", () => {
     expect(btn.getAttribute("aria-label")).toBe(HORN_LABEL);
     expect(btn.getAttribute("aria-keyshortcuts")).toBe("H");
     expect(btn.querySelector("span.key")?.textContent).toBe("H");
-    expect(btn.querySelector("svg")?.querySelectorAll("path")).toHaveLength(3);
+    expect(btn.querySelector("svg")?.querySelectorAll("path")).toHaveLength(5);
     const root = container.children[1] as StandInElement;
     const order = root.children.map((c) => c.className);
     expect(order.indexOf("lamp")).toBeLessThan(order.indexOf("horn"));
@@ -384,5 +384,47 @@ describe("the HUD's captions of what is heard", () => {
       expect(rule(sel), sel).not.toBe("");
       for (const d of rule(sel).split(";").map((x) => x.trim())) expect(d, sel).not.toMatch(/^(width|height):/);
     }
+  });
+});
+
+describe("the paper menu card", () => {
+  const card = (open: boolean): { look: string; title: string; open: boolean; lines: { key: string; name: string; blurb: string }[]; reopenKey: string } => ({
+    look: "bar", title: "The Anchor", open, reopenKey: "E",
+    lines: [{ key: "1", name: "Beer", blurb: "Local amber, on tap." }, { key: "2", name: "Water", blurb: "A tall glass, with ice." }],
+  });
+  it("shows the title, a line each with its key and its blurb, picks by index, closes, and brings the card back by its button", () => {
+    const { container, hud } = made();
+    const log: string[] = [];
+    const on = { pick: (i: number) => log.push(`pick ${i}`), close: () => log.push("close"), reopen: () => log.push("reopen"), hover: (r: number) => log.push(`hover ${r}`) };
+    hud.setMenu(card(true), on);
+    const menu = container.querySelector("div.menu") as StandInElement;
+    expect(menu.classList.contains("shown")).toBe(true);
+    expect(menu.querySelector("h2")?.textContent).toBe("The Anchor");
+    const lines = menu.querySelectorAll("li").map((li) => li.querySelector("button") as StandInElement);
+    expect(lines.length).toBe(2);
+    expect(lines[0]?.querySelector("span.key")?.textContent).toBe("1");
+    expect(lines[0]?.querySelector("span.name")?.textContent).toBe("Beer");
+    expect(lines[0]?.querySelector("span.blurb")?.textContent).toBe("Local amber, on tap.");
+    // Held open as two pages, the first item on the left with the title, the second on the right with Not now and the keys' hint.
+    expect(menu.querySelector("div.page.left")?.querySelector("h2")).not.toBeNull();
+    expect(menu.querySelector("div.page.right")?.querySelector("button.close")).not.toBeNull();
+    expect(menu.querySelector("p.hint.keys")?.querySelectorAll("kbd").length).toBe(6);
+    hud.setMenuRow(1);
+    expect(lines[1]?.classList.contains("marked")).toBe(true);
+    expect(lines[0]?.classList.contains("marked")).toBe(false);
+    lines[1]?.click();
+    (menu.querySelector("button.close") as StandInElement).click();
+    expect(log).toEqual(["pick 1", "close"]);
+    const btn = container.querySelector("button.menubtn") as StandInElement;
+    expect(btn.classList.contains("shown")).toBe(false);
+    hud.setMenu(card(false), on);
+    expect(btn.classList.contains("shown")).toBe(true);
+    expect(container.querySelector("div.menu")?.classList.contains("shown")).toBe(false);
+    btn.click();
+    expect(log).toEqual(["pick 1", "close", "reopen"]);
+    hud.setMenu(null);
+    expect(btn.classList.contains("shown")).toBe(false);
+    expect(container.querySelector("div.menu")?.classList.contains("shown")).toBe(false);
+    hud.dispose();
   });
 });

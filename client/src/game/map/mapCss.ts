@@ -65,6 +65,13 @@ export const CSS = `
 .capedash.night .light { opacity: 0.4; }
 @keyframes cape-swing-in { from { transform: translateY(90px); } to { transform: none; } }
 @keyframes cape-swing-out { from { transform: none; } to { transform: translateY(90px); } }
+/* A touch driver's screen stands upright beside the round gauge (dockLayout, game/car/gauges.ts): no unit round it, a rim of the gauge's glass, and it fades in. */
+.capedash.docked { display: none !important; }
+.capemap.corner.docked { border-radius: 12px; box-shadow: 0 0 0 4px rgba(16, 16, 20, 0.42), 0 0 0 5px rgba(255, 255, 255, 0.16), 0 3px 12px rgba(0, 0, 0, 0.22); animation: cape-dock-in 250ms ease-out; }
+.capemap.corner.docked::after { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16), inset 0 1px 6px rgba(0, 0, 0, 0.35); }
+.capemap.corner.docked.leaving { animation: cape-dock-out 250ms ease-in forwards; }
+@keyframes cape-dock-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes cape-dock-out { from { opacity: 1; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .capemap.corner, .capedash, .capemap.corner.leaving, .capedash.leaving { animation: none; } }
 ${PHONE_CSS}${PARTY_CSS}`;
 

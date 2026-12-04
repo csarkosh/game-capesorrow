@@ -35,6 +35,7 @@ import { WALK } from "../../src/net.js";
 import { INTERACT_BIT, LAMP_BIT } from "../../src/sim/car/tuning.js";
 import { newRide } from "../../src/sim/car/rules.js";
 import { arriveOut, newInside, roomOf, type InsideRoom } from "../../src/sim/inside/rooms.js";
+import { newNeeds } from "../../src/sim/needs/needs.js";
 import type { WalkState, Walker } from "../../src/sim.js";
 import { TITLE_LOOK } from "../../src/titleLook.js";
 import { townStart } from "../../src/sim/town/start.js";
@@ -399,8 +400,8 @@ function scripted(at: Record<number, SceneBeat[]> = {}) {
   return { director, inputs, heard, scene: { director: () => director, listeners: [(b: ColdBeat) => void heard.push(b)], light: homeLightKnob(TITLE_LOOK) } };
 }
 
-const state = (tick: number, players: Map<number, Walker> = new Map()): WalkState => ({ tick, players, nextEntityId: 1, rngSeed: 1, cars: [] });
-const walker = (): Walker => ({ id: 1, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), inside: newInside() });
+const state = (tick: number, players: Map<number, Walker> = new Map()): WalkState => ({ tick, players, nextEntityId: 1, rngSeed: 1, cars: [], clockShift: 0 });
+const walker = (): Walker => ({ id: 1, pos: { x: 0, y: 0, z: 0 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: newInside(), order: { item: -1, ticks: 0 } });
 
 describe("the named looks for looking", () => {
   const differing = (look: typeof COLD_LOOK): string[] => (Object.keys(COLD_LOOK) as (keyof typeof COLD_LOOK)[]).filter((k) => look[k] !== COLD_LOOK[k]).sort();

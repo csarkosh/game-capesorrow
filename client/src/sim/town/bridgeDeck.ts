@@ -19,15 +19,19 @@
  * - **`pylonBoxes`, `constrainPylons`**: the four Art Deco pylons at the span's ends, just outside the deck, held out as boxes for a walker and a car alike (`BRIDGE_PARAPET` and the deck are untouched).
  *
  * The span source is a parameter (`SpanSource`: the bridges of a world, each with its ends, centre line and grade line as functions), so a test can lay a
- * bridge where the coast has none, straight or bending. The world's is read off the site's estuary record (`site.estuary.bridge`) and the engine's highway.
+ * bridge where the coast has none, straight or bending. The world's (`worldSpans`) has a bridge at every valley of the coast, the highway running on without end: the town's, valley 0's, is read off the
+ * site's estuary record (`site.estuary.bridge`, with its road inland's mouth) and the engine's highway, and every other is the engine's own span (`bridgeSpanFor`) on the same highway, with the
+ * deck the grade line gives it. They are found by arithmetic on z (`spanAt`: the valley whose cell holds it, one division and a rounding; its bridge made once and kept in a map by seed and valley), and a window of
+ * z last found clear of every span answers a sample away from one by two comparisons, with no object made (`CLEAR`, a typed register). A hand-laid source is a function of the seed that lists its bridges.
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only.
  */
 import { PLAYER_HALF, GROUND_NORMAL_Y } from "@csarkosh/engine/sim/constants";
 import type { GroundField } from "@csarkosh/engine/sim/ground";
-import { roadCenterX, roadGradeAt } from "@csarkosh/engine/sim/olympic";
+import { bridgeSpanFor, estuaryProfileAt, inlandRoadValley, roadCenterX, roadGradeAt } from "@csarkosh/engine/sim/olympic";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { HULL_RADIUS } from "./hull.js";
 import { mouthOf, type Mouth } from "./bridgeMouth.js";
+import { regs, type R3 } from "./regs.js";
 import { siteFor } from "./siteFor.js";
 
 const abs = Math.abs;
@@ -75,46 +79,158 @@ export type Bridge = {
   readonly mouth?: Mouth;
 };
 
-/** The bridges a world has (none, or the cove's river's), as the deck's ground and its drawing read them. */
-export type SpanSource = (seed: number) => readonly Bridge[];
+/**
+ * Where the bridges of a world are asked for. A source is a function of the seed that lists the bridges it holds (a test lays one by hand: `() => [bridge]`), and may also
+ * answer by z: `at`, the bridge a z is over (its span and `BRIDGE_END` each side), and `within`, those that meet a range of z. The world's source (`worldSpans`) answers by z for
+ * every valley of the coast, the highway running on without end; the list it returns is the town's bridge alone (valley 0's).
+ */
+export interface SpanSource {
+  (seed: number): readonly Bridge[];
+  readonly at?: (seed: number, z: number) => Bridge | null;
+  readonly within?: (seed: number, z0: number, z1: number) => readonly Bridge[];
+}
 
 const NONE: readonly Bridge[] = [];
-const WORLD = new Map<number, readonly Bridge[]>();
+/** The bridges made, by seed and valley (a key is `seed * 256 + k`): looked up by key, never walked. A valley with no span (a coast with no valleys) is null. */
+const BRIDGES = new Map<number, Bridge | null>();
+/** The open interval of z last found clear of every span, with its seed: seed, low, high. A z inside it has no bridge, by two comparisons. */
+const CLEAR = regs<R3>(3);
+CLEAR[0] = NaN;
 
-/** The bridges of a world seed: the site's estuary record, on the engine's highway. Made once. */
-export const worldSpans: SpanSource = (seed) => {
-  let made = WORLD.get(seed);
+/** The town's bridge, valley 0's, from the site's estuary record on the engine's highway: its road inland's mouth and the axis the town's plan keeps. Undefined where the site has no estuary. */
+function townBridge(seed: number): Bridge | undefined {
+  const site = siteFor(seed);
+  const e = site.estuary;
+  if (e === undefined) return undefined;
+  const zA = site.anchor.z + e.bridge.zA;
+  const zB = site.anchor.z + e.bridge.zB;
+  const centreX = (z: number): number => roadCenterX(seed, z);
+  const mouth = mouthOf(seed, zA, zB, centreX);
+  return { zA, zB, centreX, gradeAt: (z) => roadGradeAt(seed, z).h, axisZ: site.anchor.z + e.axisZ, channelHalf: e.channel.half, ...(mouth === undefined ? {} : { mouth }) };
+}
+
+/** The bridge over valley `k` of a world: the engine's span on its highway, with the deck the grade line gives it. Valley 0's is the town's (`townBridge`). */
+function makeBridge(seed: number, k: number): Bridge | null {
+  const s = bridgeSpanFor(seed, k);
+  if (s === null) return null;
+  if (k === 0) {
+    const town = townBridge(seed);
+    if (town !== undefined) return town;
+  }
+  const centreX = (z: number): number => roadCenterX(seed, z);
+  const middle = (s.zA + s.zB) / 2;
+  // The channel's axis where the highway crosses it: the estuary's record at the span's middle, or the span's middle where it names none inside the span.
+  const e = estuaryProfileAt(seed, k, roadCenterX(seed, middle));
+  const axisZ = e !== null && e.axisZ > s.zA && e.axisZ < s.zB ? e.axisZ : middle;
+  return { zA: s.zA, zB: s.zB, centreX, gradeAt: (z) => roadGradeAt(seed, z).h, axisZ, channelHalf: s.channelHalf };
+}
+
+/** The bridge over valley `k` of a world seed: made on first asking and kept; null on a coast with no valleys. */
+export function bridgeOfValley(seed: number, k: number): Bridge | null {
+  const key = seed * 256 + k;
+  let made = BRIDGES.get(key);
   if (made === undefined) {
-    const site = siteFor(seed);
-    const e = site.estuary;
-    if (e === undefined) made = NONE;
-    else {
-      const zA = site.anchor.z + e.bridge.zA;
-      const zB = site.anchor.z + e.bridge.zB;
-      const centreX = (z: number): number => roadCenterX(seed, z);
-      const mouth = mouthOf(seed, zA, zB, centreX);
-      made = [{ zA, zB, centreX, gradeAt: (z) => roadGradeAt(seed, z).h, axisZ: site.anchor.z + e.axisZ, channelHalf: e.channel.half, ...(mouth === undefined ? {} : { mouth }) }];
-    }
-    WORLD.set(seed, made);
+    made = makeBridge(seed, k);
+    BRIDGES.set(key, made);
   }
   return made;
-};
+}
+
+/** Remembers that no span of `seed` lies between `lo` and `hi`. */
+function keepClear(seed: number, lo: number, hi: number): void {
+  CLEAR[0] = seed;
+  CLEAR[1] = lo;
+  CLEAR[2] = hi;
+}
+
+/** The bridge a z is over, found by the valley whose cell holds it (the engine's: one division and a rounding), and the window it learns of the stretch between two spans. */
+function findSpan(seed: number, z: number): Bridge | null {
+  const k = inlandRoadValley(seed, z);
+  const b = bridgeOfValley(seed, k);
+  if (b === null) {
+    keepClear(seed, -Infinity, Infinity);
+    return null;
+  }
+  if (z < b.zA - BRIDGE_END) {
+    const before = bridgeOfValley(seed, k - 1) as Bridge;
+    if (z <= before.zB + BRIDGE_END) return before;
+    keepClear(seed, before.zB + BRIDGE_END, b.zA - BRIDGE_END);
+    return null;
+  }
+  if (z > b.zB + BRIDGE_END) {
+    const after = bridgeOfValley(seed, k + 1) as Bridge;
+    if (z >= after.zA - BRIDGE_END) return after;
+    keepClear(seed, b.zB + BRIDGE_END, after.zA - BRIDGE_END);
+    return null;
+  }
+  return b;
+}
+
+/** The bridge of a world a z is over (the span and `BRIDGE_END` each side), or null: a comparison or two away from every span, nothing made. */
+export function spanAt(seed: number, z: number): Bridge | null {
+  if (seed === CLEAR[0] && z > (CLEAR[1] as number) && z < (CLEAR[2] as number)) return null;
+  return findSpan(seed, z);
+}
+
+/** The bridges of a world whose span (with `BRIDGE_END` each side) meets [z0, z1], in order of z. A narrow range: it reads the valleys that the range's ends are nearest, and the one between. */
+export function spansWithin(seed: number, z0: number, z1: number): readonly Bridge[] {
+  // The open road, the common answer: the stretch between two spans that z0 is in (learnt by asking) holds z1 too.
+  if (!(seed === CLEAR[0] && z0 > (CLEAR[1] as number) && z0 < (CLEAR[2] as number))) spanAt(seed, z0);
+  if (seed === CLEAR[0] && z0 > (CLEAR[1] as number) && z1 < (CLEAR[2] as number)) return NONE;
+  const lo = inlandRoadValley(seed, z0) - 1;
+  const hi = inlandRoadValley(seed, z1) + 1;
+  let out: Bridge[] | null = null;
+  for (let k = lo; k <= hi; k++) {
+    const b = bridgeOfValley(seed, k);
+    if (b === null || b.zB + BRIDGE_END < z0 || b.zA - BRIDGE_END > z1) continue;
+    if (out === null) out = [];
+    out.push(b);
+  }
+  return out === null ? NONE : out;
+}
+
+/** The town's bridge as a list (valley 0's), empty where the coast has none. */
+function townList(seed: number): readonly Bridge[] {
+  const b = bridgeOfValley(seed, 0);
+  return b === null ? NONE : [b];
+}
+
+/**
+ * The bridges of a world. Called with a seed it lists the town's alone (valley 0's); asked by z (`at`, `within`) it knows every valley, and finds each by arithmetic, so a car that drives the highway
+ * for as long as it likes meets a deck at every river.
+ */
+export const worldSpans: SpanSource = Object.assign((seed: number): readonly Bridge[] => townList(seed), { at: spanAt, within: spansWithin });
+
+/** What a bridge holds over (x, z), the deck's top, or null: the bed's width and 8 m beyond each end, the span's whole width between. */
+function topOn(b: Bridge, x: number, z: number): number | null {
+  if (z < b.zA - BRIDGE_END || z > b.zB + BRIDGE_END) return null;
+  const half = z >= b.zA && z <= b.zB ? BRIDGE_HALF : ROAD_BED_HALF;
+  if (abs(x - b.centreX(z)) > half) return null;
+  return b.gradeAt(z);
+}
 
 /** The top of the deck over (x, z), or null where none stands. */
 export function bridgeTopAt(seed: number, x: number, z: number, spans: SpanSource = worldSpans): number | null {
+  const at = spans.at;
+  if (at !== undefined) {
+    const b = at(seed, z);
+    return b === null ? null : topOn(b, x, z);
+  }
   const list = spans(seed);
   for (let i = 0; i < list.length; i++) {
-    const b = list[i] as Bridge;
-    if (z < b.zA - BRIDGE_END || z > b.zB + BRIDGE_END) continue;
-    const half = z >= b.zA && z <= b.zB ? BRIDGE_HALF : ROAD_BED_HALF;
-    if (abs(x - b.centreX(z)) > half) continue;
-    return b.gradeAt(z);
+    const top = topOn(list[i] as Bridge, x, z);
+    if (top !== null) return top;
   }
   return null;
 }
 
 /** Whether (x, z) is over the span itself (`zA` to `zB`) within the deck's width: what is a deck and not the approach's bed. */
 export function onSpan(seed: number, x: number, z: number, spans: SpanSource = worldSpans): boolean {
+  const at = spans.at;
+  if (at !== undefined) {
+    const b = at(seed, z);
+    return b !== null && z >= b.zA && z <= b.zB && abs(x - b.centreX(z)) <= BRIDGE_HALF;
+  }
   const list = spans(seed);
   for (let i = 0; i < list.length; i++) {
     const b = list[i] as Bridge;
@@ -161,42 +277,49 @@ type Point = { x: number; y: number; z: number };
  * The distances are taken across in x, as the deck's width is, and a push along x puts the hull a `radius` from the rail's line however the road bends.
  */
 export function constrainBridge(seed: number, pos: Point, vel: Point, spans: SpanSource = worldSpans, radius: number = HULL_RADIUS): boolean {
-  const list = spans(seed);
-  for (let i = 0; i < list.length; i++) {
-    const b = list[i] as Bridge;
-    if (pos.z < b.zA || pos.z > b.zB) continue;
-    const centre = b.centreX(pos.z);
-    const off = pos.x - centre;
-    const a = off < 0 ? -off : off;
-    // The road's slope across z and so the cosine between a step in x and the distance from the rail's line: c = 1 / sqrt(1 + m * m).
-    const m = b.centreX(pos.z + 0.5) - b.centreX(pos.z - 0.5);
-    const c = 1 / sqrt(1 + m * m);
-    const sign = off < 0 ? -1 : 1;
-    // The road inland's side of the deck is open where the road meets the highway: no rail, and no rule that keeps a hull below the deck's level out of its footprint.
-    if (sign > 0 && inMouth(b, pos.z)) continue;
-    // The rail's two sides: a hull's centre stands `radius` from its line, inboard of the parapet or outside the deck's side (where the ground beside a deck on the land may stand as high as the deck).
-    const inner = BRIDGE_PARAPET - radius / c;
-    const outer = BRIDGE_HALF + radius / c;
-    if (a >= outer) continue;
-    // On the deck, a hull is held to the nearer side; below the deck's level the deck's field would lift it on to the deck, so it is held outside.
-    const onDeck = pos.y - PLAYER_HALF.y >= b.gradeAt(pos.z) - BRIDGE_STAND;
-    let inside = false;
-    if (onDeck) {
-      if (a <= inner) continue;
-      inside = a - inner <= outer - a;
-    }
-    pos.x = centre + sign * (inside ? inner : outer);
-    // The rail's normal pointing out, on the hull's side: (c, -m c) for +x. A hull held inboard loses what goes outward; one held outside loses what goes inward.
-    const nx = sign * c;
-    const nz = -sign * m * c;
-    const dot = vel.x * nx + vel.z * nz;
-    if (inside ? dot > 0 : dot < 0) {
-      vel.x -= dot * nx;
-      vel.z -= dot * nz;
-    }
-    return true;
+  const at = spans.at;
+  if (at !== undefined) {
+    const b = at(seed, pos.z);
+    return b !== null && holdOn(b, pos, vel, radius);
   }
+  const list = spans(seed);
+  for (let i = 0; i < list.length; i++) if (holdOn(list[i] as Bridge, pos, vel, radius)) return true;
   return false;
+}
+
+/** The rails of one bridge: holds a hull to the side of them it belongs on. Returns whether it moved the hull. */
+function holdOn(b: Bridge, pos: Point, vel: Point, radius: number): boolean {
+  if (pos.z < b.zA || pos.z > b.zB) return false;
+  const centre = b.centreX(pos.z);
+  const off = pos.x - centre;
+  const a = off < 0 ? -off : off;
+  // The road's slope across z and so the cosine between a step in x and the distance from the rail's line: c = 1 / sqrt(1 + m * m).
+  const m = b.centreX(pos.z + 0.5) - b.centreX(pos.z - 0.5);
+  const c = 1 / sqrt(1 + m * m);
+  const sign = off < 0 ? -1 : 1;
+  // The road inland's side of the deck is open where the road meets the highway: no rail, and no rule that keeps a hull below the deck's level out of its footprint.
+  if (sign > 0 && inMouth(b, pos.z)) return false;
+  // The rail's two sides: a hull's centre stands `radius` from its line, inboard of the parapet or outside the deck's side (where the ground beside a deck on the land may stand as high as the deck).
+  const inner = BRIDGE_PARAPET - radius / c;
+  const outer = BRIDGE_HALF + radius / c;
+  if (a >= outer) return false;
+  // On the deck, a hull is held to the nearer side; below the deck's level the deck's field would lift it on to the deck, so it is held outside.
+  const onDeck = pos.y - PLAYER_HALF.y >= b.gradeAt(pos.z) - BRIDGE_STAND;
+  let inside = false;
+  if (onDeck) {
+    if (a <= inner) return false;
+    inside = a - inner <= outer - a;
+  }
+  pos.x = centre + sign * (inside ? inner : outer);
+  // The rail's normal pointing out, on the hull's side: (c, -m c) for +x. A hull held inboard loses what goes outward; one held outside loses what goes inward.
+  const nx = sign * c;
+  const nz = -sign * m * c;
+  const dot = vel.x * nx + vel.z * nz;
+  if (inside ? dot > 0 : dot < 0) {
+    vel.x -= dot * nx;
+    vel.z -= dot * nz;
+  }
+  return true;
 }
 
 /** The bascule's piers' z, or null where the bridge has no room for one each side of the channel's axis. */
@@ -261,43 +384,50 @@ export function inMouth(b: Bridge, z: number): boolean {
 
 /** Holds a hull or a car's circle (of `radius`) out of the pylons' boxes: they stand outside the deck, on the ground beside the approaches. Returns whether it moved. */
 export function constrainPylons(seed: number, pos: Point, vel: Point, spans: SpanSource = worldSpans, radius: number = HULL_RADIUS): boolean {
+  const at = spans.at;
+  if (at !== undefined) {
+    const b = at(seed, pos.z);
+    return b !== null && holdOffPylons(b, pos, vel, radius);
+  }
   const list = spans(seed);
-  for (let i = 0; i < list.length; i++) {
-    const b = list[i] as Bridge;
-    if (pos.z < b.zA - 1 - radius || pos.z > b.zB + 1 + radius) continue;
-    const [sa, sb] = pylonStations(b);
-    if (pos.z > sa + PYLON_HALF + radius && pos.z < sb - PYLON_HALF - radius) continue;
-    const boxes = pylonBoxes(b);
-    for (let k = 0; k < boxes.length; k++) {
-      const p = boxes[k] as PylonBox;
-      const left = pos.x - (p.x - p.half - radius);
-      const right = p.x + p.half + radius - pos.x;
-      const near = pos.z - (p.z - p.half - radius);
-      const far = p.z + p.half + radius - pos.z;
-      if (left <= 0 || right <= 0 || near <= 0 || far <= 0) continue;
-      const side = min(min(left, right), min(near, far));
-      let nx = 0;
-      let nz = 0;
-      if (side === left) {
-        pos.x -= left;
-        nx = -1;
-      } else if (side === right) {
-        pos.x += right;
-        nx = 1;
-      } else if (side === near) {
-        pos.z -= near;
-        nz = -1;
-      } else {
-        pos.z += far;
-        nz = 1;
-      }
-      const into = vel.x * nx + vel.z * nz;
-      if (into < 0) {
-        vel.x -= into * nx;
-        vel.z -= into * nz;
-      }
-      return true;
+  for (let i = 0; i < list.length; i++) if (holdOffPylons(list[i] as Bridge, pos, vel, radius)) return true;
+  return false;
+}
+
+function holdOffPylons(b: Bridge, pos: Point, vel: Point, radius: number): boolean {
+  if (pos.z < b.zA - 1 - radius || pos.z > b.zB + 1 + radius) return false;
+  const [sa, sb] = pylonStations(b);
+  if (pos.z > sa + PYLON_HALF + radius && pos.z < sb - PYLON_HALF - radius) return false;
+  const boxes = pylonBoxes(b);
+  for (let k = 0; k < boxes.length; k++) {
+    const p = boxes[k] as PylonBox;
+    const left = pos.x - (p.x - p.half - radius);
+    const right = p.x + p.half + radius - pos.x;
+    const near = pos.z - (p.z - p.half - radius);
+    const far = p.z + p.half + radius - pos.z;
+    if (left <= 0 || right <= 0 || near <= 0 || far <= 0) continue;
+    const side = min(min(left, right), min(near, far));
+    let nx = 0;
+    let nz = 0;
+    if (side === left) {
+      pos.x -= left;
+      nx = -1;
+    } else if (side === right) {
+      pos.x += right;
+      nx = 1;
+    } else if (side === near) {
+      pos.z -= near;
+      nz = -1;
+    } else {
+      pos.z += far;
+      nz = 1;
     }
+    const into = vel.x * nx + vel.z * nz;
+    if (into < 0) {
+      vel.x -= into * nx;
+      vel.z -= into * nz;
+    }
+    return true;
   }
   return false;
 }

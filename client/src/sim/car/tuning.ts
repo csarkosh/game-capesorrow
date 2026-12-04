@@ -117,6 +117,8 @@ export const DOOR_HEIGHT = 1;
 
 /** The bits of a player's input that ask to use the car, to switch its lamps and to sound its horn. */
 export const INTERACT_BIT = 16, LAMP_BIT = 32, HORN_BIT = 64;
+/** The bit that orders at a counter from a seat; the item index (0 to 3) is `(bits >> 5) & 3`, from the lamp and horn bits, read only with this one and only for a player sitting (`needs/rules.ts`). */
+export const ORDER_BIT = 128;
 
 /** The speed over the ground (m/s) at which a car goes through a fence instead of being stopped by it (`body.ts`, `knock.ts`). */
 export const FENCE_BREAK = 7;

@@ -29,7 +29,13 @@ export type PartStats = { items: number; meshes: number; vertices: number; trian
 export type PartSpec<I> = {
   /** The name the meshes carry and the scheduler's job class. */
   readonly name: string;
+  /** The items there always are. */
   readonly items: readonly I[];
+  /**
+   * The items that may be wanted at the camera's place (x, z), within `reach` metres of it, for a part whose items cannot be listed (the bridges of a highway that runs on without end). The same object stands for the
+   * same item each time it is named; the list may be the caller's own, read before the next call. An item named is held as one of `items` is, and forgotten once let go past `release`.
+   */
+  near?(x: number, z: number, reach: number): readonly I[];
   /** The distance from (x, z) to the nearest point of an item, metres. */
   distance(item: I, x: number, z: number): number;
   /** The item's pieces at a level of detail, in the slice discipline of the scheduler. */
@@ -77,7 +83,10 @@ function boundsOf(positions: Float32Array): { x: number; y: number; z: number; r
 
 export function createStreamedPart<I>(host: RenderHost, draw: RailDraw, spec: PartSpec<I>, low: boolean): StreamedPart {
   const reach = low ? spec.low : spec.full;
-  const held: Held<I>[] = spec.items.map((item) => ({ item, lod: 1, pieces: [], vertices: 0, triangles: 0, bytes: 0, owner: null, built: false }));
+  const fresh = (item: I): Held<I> => ({ item, lod: 1, pieces: [], vertices: 0, triangles: 0, bytes: 0, owner: null, built: false });
+  const held: Held<I>[] = spec.items.map(fresh);
+  /** How many of `held` are the spec's own: the rest were named by `near` and are forgotten when let go. */
+  const fixed = held.length;
   let disposed = false;
 
   const drop = (s: Held<I>): void => {
@@ -137,10 +146,30 @@ export function createStreamedPart<I>(host: RenderHost, draw: RailDraw, spec: Pa
   }
 
   function stream(cx: number, cz: number): void {
-    for (const s of held) {
+    if (spec.near !== undefined) {
+      const named = spec.near(cx, cz, reach.release);
+      for (let i = 0; i < named.length; i++) {
+        const item = named[i] as I;
+        let known = false;
+        for (let j = 0; j < held.length; j++) {
+          if ((held[j] as Held<I>).item === item) {
+            known = true;
+            break;
+          }
+        }
+        if (!known) held.push(fresh(item));
+      }
+    }
+    for (let i = 0; i < held.length; i++) {
+      const s = held[i] as Held<I>;
       const d = spec.distance(s.item, cx, cz);
       if (d > reach.release) {
         if (s.built || s.owner !== null) drop(s);
+        // An item named by `near` and let go is forgotten, so the list does not grow with the road.
+        if (i >= fixed) {
+          held.splice(i, 1);
+          i--;
+        }
         continue;
       }
       if (d > reach.build && !s.built && s.owner === null) continue;

@@ -15,7 +15,6 @@ import { walkSide, WALK_SIDE, type WalkSessionHost } from "../../src/game.js";
 import { SPORT, setDriving, toggleSport } from "../../src/game/car/sportMode.js";
 import { CAR_HELD } from "../../src/game/car/carHeld.js";
 import { createCarParts } from "../../src/game/car/carParts.js";
-import { DRIVE_HELD } from "../../src/game/car/driveButtons.js";
 import { HORN_HELD } from "../../src/game/car/hornKey.js";
 import { createCapeSide } from "../../src/game/car/side.js";
 import { BEHIND_KEY, CINE_KEY, createViewKeys, VIEW_SCRIPT, VIEW_SEEN, type KeyPress } from "../../src/game/car/viewKeys.js";
@@ -157,7 +156,7 @@ afterEach(() => {
   for (const s of open.splice(0)) s.side.dispose();
   VIEW_SCRIPT.set(null);
   CAR_HELD.on = false;
-  DRIVE_HELD.handbrake = HORN_HELD.button = false;
+  HORN_HELD.button = false;
   setDriving(false);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -242,9 +241,8 @@ describe("Drive and Sport", () => {
 });
 
 describe("from the cut to the hand-over", () => {
-  it("rolls on the first tick, writes the self-drive's commands and nothing of the player's, the touch handbrake, Sport and the horn with them", async () => {
+  it("rolls on the first tick, writes the self-drive's commands and nothing of the player's, the handbrake (Space or the stick's double tap), Sport and the horn with them", async () => {
     const s = await begun(0, { touch: true });
-    DRIVE_HELD.handbrake = true;
     HORN_HELD.button = true;
     Object.assign(s.sample, { moveZ: -1, moveX: 1, buttons: 0xff });
     for (let i = 0; i < 120; i++) {

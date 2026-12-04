@@ -7,6 +7,7 @@
  * logged once and the map is hidden for good, and the game goes on.
  */
 import { tr } from "../../i18n/tr.js";
+import { dockLayout } from "../car/gauges.js";
 import { MAP_OPEN } from "../words.js";
 import { canvasCtx, type MapCtx } from "./mapCtx.js";
 import { CSS } from "./mapCss.js";
@@ -125,12 +126,15 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
   let everEngaged = false;
   let engaged = true;
   let touch = false;
+  let placedDocked = false;
   let started = false;
   let data: MapData | null = null;
   let ctx: MapCtx | null = null;
   let drawer: MapDrawer | null = null;
   let scale = 1;
+  // The corner screen's size: square in the unit, wider than tall in a touch driver's plate.
   let smallSize = SIZE;
+  let smallH = SIZE;
   const party = createParty(doc);
   // What the map is now: the watch's screen (on foot, the arm up), the corner tile (in a car, with the switch on), the large map (paused), or nothing.
   let mode: "off" | "watch" | "corner" | "large" = "off";
@@ -191,9 +195,10 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     }
   };
 
-  const setRect = (r: Rect, corner: boolean): void => {
-    if (r.left === rect.left && r.top === rect.top && r.width === rect.width && r.height === rect.height && corner === !paused) return;
+  const setRect = (r: Rect, corner: boolean, docked = false): void => {
+    if (r.left === rect.left && r.top === rect.top && r.width === rect.width && r.height === rect.height && corner === !paused && docked === placedDocked) return;
     rect = r;
+    placedDocked = docked;
     // The corner keeps clear of the notch and the home bar; the large map has margins of its own.
     root.style.left = corner ? `calc(${r.left}px - env(safe-area-inset-right, 0px))` : `${r.left}px`;
     root.style.top = corner ? `calc(${r.top}px - env(safe-area-inset-bottom, 0px))` : `${r.top}px`;
@@ -212,10 +217,22 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
   };
 
   const layout = (): void => {
-    smallSize = win.innerWidth < NARROW ? SIZE_NARROW : SIZE;
+    // A touch driver's screen stands upright in the corner on the stick's line (`dockLayout`), with no unit of its own round it.
+    const dock = touch && mode === "corner" ? dockLayout(win.innerWidth, win.innerHeight, true).map : null;
+    const size = dock !== null ? dock.w : win.innerWidth < NARROW ? SIZE_NARROW : SIZE;
+    const tall = dock !== null ? dock.h : size;
+    const resized = size !== smallSize || tall !== smallH;
+    smallSize = size;
+    smallH = tall;
     if (paused) return;
-    setRect(cornerRect(win.innerWidth, win.innerHeight, smallSize), true);
-    placeDash();
+    root.classList.toggle("docked", dock !== null);
+    dash.classList.toggle("docked", dock !== null);
+    if (dock !== null) setRect({ left: dock.left, top: win.innerHeight - dock.bottom - dock.h, width: dock.w, height: dock.h }, true, true);
+    else {
+      setRect(cornerRect(win.innerWidth, win.innerHeight, smallSize), true);
+      placeDash();
+    }
+    if (resized && started && canvasIn === "root" && mode !== "watch") setBitmap(smallSize, smallH, canvasScale(smallSize, smallH, win.devicePixelRatio || 1, LARGE_BYTES));
   };
 
   const watchSeen = (): WatchSeen => (mapAsk.watch ? WATCH_FIXTURE : WATCH_SEEN);
@@ -256,7 +273,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     } else if (next === "corner") {
       rect = { left: -1, top: -1, width: -1, height: -1 };
       layout();
-      setBitmap(smallSize, smallSize, canvasScale(smallSize, smallSize, win.devicePixelRatio || 1, LARGE_BYTES));
+      setBitmap(smallSize, smallH, canvasScale(smallSize, smallH, win.devicePixelRatio || 1, LARGE_BYTES));
     }
     dirty = true;
     drawnAt = -Infinity;
@@ -343,7 +360,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       phone.root.classList.add("in");
       phoneHideAt = 0;
       // It opens on the player, at the minimap's scale, north up.
-      openLarge(vs, f.x, f.z, minimapView(vs, smallSize, smallSize, f.x, f.z, f.heading).mpp);
+      openLarge(vs, f.x, f.z, minimapView(vs, smallSize, smallH, f.x, f.z, f.heading).mpp);
       listAt = -Infinity;
     } else if (phone !== null) {
       pointers.clear();
@@ -352,7 +369,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       phone.root.classList.add("out");
       phoneHideAt = now + SLIDE_SECONDS;
       layout();
-      if (canvasIn === "root") setBitmap(smallSize, smallSize, canvasScale(smallSize, smallSize, win.devicePixelRatio || 1, LARGE_BYTES));
+      if (canvasIn === "root") setBitmap(smallSize, smallH, canvasScale(smallSize, smallH, win.devicePixelRatio || 1, LARGE_BYTES));
     }
     dirty = true;
     drawnAt = -Infinity;
@@ -562,7 +579,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       drawer.onlyMade = true;
       snapView(vs, f.driving || mapAsk.dash, isNight(f.hour));
       layout();
-      setBitmap(smallSize, smallSize, canvasScale(smallSize, smallSize, win.devicePixelRatio || 1, LARGE_BYTES));
+      setBitmap(smallSize, smallH, canvasScale(smallSize, smallH, win.devicePixelRatio || 1, LARGE_BYTES));
     }
     if (ready === null || ready.data !== data) ready = createMapReady(data, drawer as MapDrawer, () => ensurePhone(data as MapData));
     ready.step(mode !== "off" ? (drawer as MapDrawer).tiles : [], mode === "large" ? vs.lcx : f.x, mode === "large" ? vs.lcz : f.z);
@@ -660,13 +677,13 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       phone.root.style.display = "none";
       phone.root.classList.remove("out");
       reclaimCanvas();
-      if (mode !== "large") setBitmap(smallSize, smallSize, canvasScale(smallSize, smallSize, win.devicePixelRatio || 1, LARGE_BYTES));
+      if (mode !== "large") setBitmap(smallSize, smallH, canvasScale(smallSize, smallH, win.devicePixelRatio || 1, LARGE_BYTES));
     }
 
     // Redraw policy: the minimap when something it shows changed by a pixel (or the looks are easing), at most 30 a second; the large map on input and when the mark moves.
     if (mode === "off" || (paused && opened < 3)) return;
     const w = paused ? bigW : mode === "watch" ? WATCH_W : smallSize;
-    const mmpp = paused ? vs.lmpp : mode === "watch" ? watchView(WATCH_W, WATCH_H, f.x, f.z, f.heading).mpp : minimapView(vs, w, w, f.x, f.z, f.heading).mpp;
+    const mmpp = paused ? vs.lmpp : mode === "watch" ? watchView(WATCH_W, WATCH_H, f.x, f.z, f.heading).mpp : minimapView(vs, w, smallH, f.x, f.z, f.heading).mpp;
     const clock = mode === "watch" ? formatClock(f.hour) : "";
     const sig = `${clock}|${route === null ? "" : `${route.pts.length}:${Math.round(route.length)}`}|${slim ?? ""}|${nav.waypoints.length}|${nav.dest?.id ?? 0}${nav.dest?.kind ?? ""}|${paused ? 1 : 0}`;
     const px = Math.hypot(f.x - drawn.x, f.z - drawn.z) / mmpp;
@@ -702,10 +719,10 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     const w = paused ? bigW : smallSize;
     // The drawing's scale is always the canvas's own width over the layout's, read here at every draw and never kept across a resize (a backing that was kept by the watch's hysteresis, or left by another mode, is then still drawn to fit): the canvas is made to the layout's shape if it is not.
     const lw = paused ? bigW : watch ? WATCH_W : smallSize;
-    const lh = paused ? bigH : watch ? WATCH_H : smallSize;
+    const lh = paused ? bigH : watch ? WATCH_H : smallH;
     scale = canvas.width / lw;
     if (Math.abs(canvas.height - lh * scale) > 1) setBitmap(lw, lh, scale);
-    const v = paused ? view() : watch ? watchView(WATCH_W, WATCH_H, f.x, f.z, f.heading) : minimapView(vs, w, w, f.x, f.z, f.heading);
+    const v = paused ? view() : watch ? watchView(WATCH_W, WATCH_H, f.x, f.z, f.heading) : minimapView(vs, w, smallH, f.x, f.z, f.heading);
     const scene: Scene = {
       data, view: v, e: watch ? 0 : eased(vs.look), night: eased(vs.night), dpr: scale, large: paused, soft: !paused && !watch, watch,
       player: { x: f.x, z: f.z, heading: f.heading, driving: f.driving },

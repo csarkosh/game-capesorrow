@@ -5,7 +5,7 @@
  * the highway's own paving (`highwayGeometry.ts`) is laid on them, so the two share their edges exactly, however the centre line bends.
  */
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
-import { BRIDGE_HALF, worldSpans, type Bridge } from "../../sim/town/bridgeDeck.js";
+import { BRIDGE_HALF, spansWithin, type Bridge } from "../../sim/town/bridgeDeck.js";
 import { clipLine } from "./surface.js";
 import type { TownGround } from "./townTypes.js";
 
@@ -71,7 +71,7 @@ function deckOf(b: Bridge): readonly (readonly P2[])[] {
 
 /** The deck tiles of a world's bridges that a polygon spanning z0 to z1 may touch (a metre's slack). None for a world with no bridge, the common answer. */
 export function deckTiles(g: TownGround, z0: number, z1: number): readonly (readonly P2[])[] {
-  const list = worldSpans(g.seed);
+  const list = spansWithin(g.seed, z0 - 1, z1 + 1);
   if (list.length === 0) return [];
   const out: (readonly P2[])[] = [];
   for (const b of list) {
@@ -86,7 +86,7 @@ export function deckTiles(g: TownGround, z0: number, z1: number): readonly (read
 
 /** Whether a polygon between z0 and z1 lies where a bridge's sidewalks may (so the bed's clearance is not enough). */
 export function nearDeck(g: TownGround, z0: number, z1: number): boolean {
-  const list = worldSpans(g.seed);
+  const list = spansWithin(g.seed, z0 - 1, z1 + 1);
   for (const b of list) if (z1 >= b.zA - 1 && z0 <= b.zB + 1) return true;
   return false;
 }
@@ -96,14 +96,14 @@ export function nearDeck(g: TownGround, z0: number, z1: number): boolean {
  * (`bridgeGeometry.ts`) with neither a gap nor a face drawn twice. The polygon itself, as the only piece, for a world with no bridge or a polygon clear of the span.
  */
 export function outsideSpans(seed: number, poly: readonly P2[]): P2[][] {
-  const list = worldSpans(seed);
-  if (list.length === 0) return [poly as P2[]];
   let lo = Infinity;
   let hi = -Infinity;
   for (const q of poly) {
     if (q[1] < lo) lo = q[1];
     if (q[1] > hi) hi = q[1];
   }
+  const list = spansWithin(seed, lo, hi);
+  if (list.length === 0) return [poly as P2[]];
   let pieces: P2[][] = [poly as P2[]];
   for (const b of list) {
     if (hi <= b.zA || lo >= b.zB) continue;
@@ -121,6 +121,12 @@ export function outsideSpans(seed: number, poly: readonly P2[]): P2[][] {
 
 /** Whether none of the points lies over a bridge's span (its two end lines count as clear). */
 export function clearOfSpans(seed: number, pts: readonly P2[]): boolean {
-  for (const b of worldSpans(seed)) for (const q of pts) if (q[1] > b.zA && q[1] < b.zB) return false;
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const q of pts) {
+    if (q[1] < lo) lo = q[1];
+    if (q[1] > hi) hi = q[1];
+  }
+  for (const b of spansWithin(seed, lo, hi)) for (const q of pts) if (q[1] > b.zA && q[1] < b.zB) return false;
   return true;
 }

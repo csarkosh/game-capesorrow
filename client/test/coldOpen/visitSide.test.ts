@@ -21,6 +21,7 @@ import { aimAt, type LookTarget } from "../../src/game/coldOpen/lookSteer.js";
 import { CALM_TURN, SCREAM_HEARD, VISITS, createVisits, type VisitBeat } from "../../src/game/coldOpen/visits.js";
 import { skylineOf } from "../../src/game/coldOpen/skyline.js";
 import { newRide } from "../../src/sim/car/rules.js";
+import { newNeeds } from "../../src/sim/needs/needs.js";
 import { newInside } from "../../src/sim/inside/rooms.js";
 import type { WalkState, Walker } from "../../src/sim.js";
 import { TITLE_LOOK } from "../../src/titleLook.js";
@@ -69,7 +70,7 @@ function sideOn(director: SceneDirector, opts: { opening?: ColdOpening | null; p
   /** The input's own look, as the engine's sampler keeps it: what a sample reads, and what the mouse moves. */
   const sampler = { yaw: opts.start?.yaw ?? 0, pitch: 0 };
   const start = opts.start ?? { x: 0, z: 0, yaw: 0 };
-  const me: Walker = { id: 1, pos: { x: start.x, y: 0.9, z: start.z }, vel: { x: 0, y: 0, z: 0 }, yaw: start.yaw, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), inside: newInside() };
+  const me: Walker = { id: 1, pos: { x: start.x, y: 0.9, z: start.z }, vel: { x: 0, y: 0, z: 0 }, yaw: start.yaw, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside: newInside(), order: { item: -1, ticks: 0 } };
   const eye = (): { x: number; y: number; z: number } => ({ x: me.pos.x, y: EYE, z: me.pos.z });
   const looks: LookTarget[] = [];
   const no = (): void => undefined;
@@ -148,7 +149,7 @@ function sideOn(director: SceneDirector, opts: { opening?: ColdOpening | null; p
     ...(opts.scare === undefined ? {} : { scare: opts.scare as never }),
   }, () => () => undefined);
   let tick = 0;
-  const state = (): WalkState => ({ tick, players: new Map([[1, me]]), nextEntityId: 2, rngSeed: 1, cars: [] });
+  const state = (): WalkState => ({ tick, players: new Map([[1, me]]), nextEntityId: 2, rngSeed: 1, cars: [], clockShift: 0 });
   /** What the engine's sample says this frame: the sampler's look and the player's keys. */
   const keys = { moveX: 0, moveZ: 1, buttons: 8 | 2 };
   let lastCmd: InputCommand | null = null;

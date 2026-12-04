@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
+import { STICK_MARGIN, STICK_RADIUS } from "@csarkosh/engine/game/touchControls";
 import {
-  DIAL_R, DIAL_Y, HOOD, SPEED_X, WELL, outlineCorners, outlineIn, dashBox, dialPoint, eased, gaugeLayout, gearShown, LEFT_HELD, SELECTOR, needleAngle, PANEL_H, PANEL_W, RED_SHARE, rpmShare, shownSpeed, speedMarks, speedShare, STICK_TOP, TACH_X,
+  dockLayout, DOCK_EDGE, DOCK_PAD, MAP_RIM, ROUND, ROUND_REACH, STICK_EDGE, STICK_R, STICK_SCALE, DIAL_R, DIAL_Y, HOOD, SPEED_X, WELL, outlineCorners, outlineIn, dashBox, dialPoint, eased, gaugeLayout, gearShown, LEFT_HELD, SELECTOR, needleAngle, PANEL_H, PANEL_W, RED_SHARE, rpmShare, shownSpeed, speedMarks, speedShare, STICK_TOP, TACH_X,
 } from "../../src/game/car/gauges.js";
 
 /** The screens the panel must fit: a phone upright and on its side, a small and a large window. */
@@ -121,6 +122,44 @@ describe("the gauges", () => {
     const raised = gaugeLayout(390, 844, true);
     expect(raised.bottom).toBeGreaterThan(dashBox(390).h);
     expect(raised.left).toBe(95);
+  }, timeLimit(30_000));
+
+  it("lays a touch driver's round gauge and upright map on the stick's line, the gauge in the middle and the map in the corner, clear of the stick", () => {
+    expect([STICK_EDGE, STICK_R]).toEqual([STICK_MARGIN, STICK_RADIUS]);
+    const r = STICK_R * STICK_SCALE, line = STICK_EDGE + STICK_R;
+    const stick = { left: line - r, bottom: line - r, w: 2 * r, h: 2 * r };
+    type B = { left: number; bottom: number; w: number; h: number };
+    const apart = (a: B, b: B): boolean => a.left + a.w <= b.left + 1e-9 || b.left + b.w <= a.left + 1e-9 || a.bottom + a.h <= b.bottom + 1e-9 || b.bottom + b.h <= a.bottom + 1e-9;
+    const grow = (a: B, by: number): B => ({ left: a.left - by, bottom: a.bottom - by, w: a.w + 2 * by, h: a.h + 2 * by });
+    for (const [w, h] of SCREENS) {
+      for (const mapShown of [false, true]) {
+        const { gauges: g, plate: p, map } = dockLayout(w, h, mapShown);
+        const where = `${w}x${h} map ${mapShown}`;
+        // A square canvas whose scale is the plate's circle, less its padding.
+        expect(g.w, where).toBe(g.h);
+        expect(p.w, where).toBe(p.h);
+        expect(p.round, where).toBe(p.w / 2);
+        expect(g.left + g.w / 2, where).toBeCloseTo(p.left + p.w / 2, 9);
+        expect(g.bottom + g.h / 2, where).toBeCloseTo(p.bottom + p.h / 2, 9);
+        expect((p.w - 2 * DOCK_PAD) / g.w, where).toBeCloseTo(2 * ROUND_REACH / ROUND, 9);
+        expect(p.left, where).toBeGreaterThanOrEqual(0);
+        expect(p.left + p.w, where).toBeLessThanOrEqual(w);
+        expect(apart(p, stick), where).toBe(true);
+        // On the stick's line.
+        expect(p.bottom + p.h / 2, where).toBeCloseTo(line, 9);
+        expect(map !== null, where).toBe(mapShown);
+        if (map !== null) {
+          const rim = grow(map, MAP_RIM);
+          expect(map.h, where).toBeGreaterThan(map.w);
+          expect(rim.left + rim.w, where).toBeCloseTo(w - DOCK_EDGE, 9);
+          expect(map.bottom + map.h / 2, where).toBeCloseTo(line, 9);
+          expect(apart(rim, p) && apart(rim, stick), where).toBe(true);
+        }
+      }
+    }
+    // The gauge in the middle where there is room: a phone on its side, and one upright with the map in its corner.
+    expect(dockLayout(844, 390, true).plate.left + dockLayout(844, 390, true).plate.w / 2).toBeCloseTo(422, 9);
+    expect(dockLayout(390, 844, true).plate.left + dockLayout(390, 844, true).plate.w / 2).toBeCloseTo(195, 9);
   }, timeLimit(30_000));
 
   it("eases a needle toward where it should be", () => {

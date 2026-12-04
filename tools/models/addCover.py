@@ -16,6 +16,8 @@ other. The rest of the body is a pose the file already has: `idle` for the first
 the first and the last the same, stored two and a half times too fast as the other standing clips are: with the thirty rows a second the game bakes them
 at, the two take 26 rows of the 2,222 its table holds, baked as `peopleClips.ts` says (`test/people.test.mjs`).
 
+`addNose.py` adds a third clip after these and runs this script's `build` first: after it, check the files with `addNose.py --check`.
+
 Run again, the script takes its own clips off first: they are the last of a file's buffer.
 """
 import hashlib
@@ -80,7 +82,9 @@ def without(doc, blob):
     if not any(a["name"] in CLIPS for a in doc["animations"]):
         return doc, blob
     mine = doc["extras"]["cover"]
-    doc["animations"] = [a for a in doc["animations"] if a["name"] not in CLIPS]
+    # (`addNose.py` puts its clip after these: it goes with them, and is put back by that script.)
+    doc["animations"] = [a for a in doc["animations"] if a["name"] not in CLIPS and a["name"] != "nose"]
+    doc["extras"].pop("nose", None)
     doc["accessors"] = doc["accessors"][:mine["accessors"]]
     doc["bufferViews"] = doc["bufferViews"][:mine["bufferViews"]]
     blob = blob[:mine["bytes"]]

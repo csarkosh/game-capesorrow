@@ -67,6 +67,55 @@ export function gaugeLayout(viewW: number, viewH: number, dashShown: boolean): G
   return { w, h: w * PANEL_H / PANEL_W, left: viewW / 2 - w / 2, bottom: (dashShown ? Math.max(dash.h, STICK_TOP) : STICK_TOP) + MARGIN };
 }
 
+/**
+ * The touch driver's dashboard: the stick, one round gauge and, while the watch is on, the map, each on the same smoked glass, held close
+ * round what it shows, and all three on one line across the foot of the screen, the stick's centre's. The stick is the engine's touch
+ * layer's, fixed in the lower left (`STICK_MARGIN` and `STICK_RADIUS` there), drawn at `STICK_SCALE` about its own centre while driving so
+ * the finger finds it where it was. The gauge is the speedometer with the revolutions as an arc inside its scale and the gear in its hub
+ * (drawn in its own square frame, `ROUND`), in the middle of the screen, moved aside for the stick where they would meet. The map stands
+ * upright in the lower right corner. Where the foot has no room for all three, the gauge stands over the stick. CSS pixels, from the left
+ * and the foot of the screen, safe-area insets not counted.
+ */
+export type Box = { left: number; bottom: number; w: number; h: number };
+export type DockLayout = {
+  /** The gauge's canvas: square, its frame `ROUND` units across. */
+  gauges: GaugeLayout;
+  /** The gauge's plate: a circle close round its scale. */
+  plate: Box & { round: number };
+  /** The map's screen, upright in the lower right inside its rim (`MAP_RIM`), or null while it is not shown. */
+  map: Box | null;
+};
+/** The engine's stick (`touchControls.ts`): its margin from the corner and its radius; and the scale it is drawn at while a touch player drives. */
+export const STICK_EDGE = 20, STICK_R = 60, STICK_SCALE = 0.8;
+/** The glass the stick's base, the gauge and the map's edge are drawn on. */
+export const DOCK_GLASS = "rgba(16, 16, 20, 0.42)";
+/** How far the map's rim stands from the side of the screen, the gap kept between parts, and the plate's padding round the scale. */
+export const DOCK_EDGE = 10, DOCK_GAP = 8, DOCK_PAD = 4;
+/** The round gauge's scale across, CSS pixels, and the map's screen's width and height inside its rim. */
+export const DOCK_DIAL = 84, DOCK_MAP_W = 76, DOCK_MAP_H = 94;
+/** The rim of glass round the map's screen (`mapCss.ts`). */
+export const MAP_RIM = 5;
+/** The round gauge's frame: its side, its centre, and the reach of what it draws from the centre (the scale's ticks). */
+export const ROUND = 200, ROUND_C = 100, ROUND_REACH = 92;
+
+export function dockLayout(viewW: number, _viewH: number, mapShown: boolean): DockLayout {
+  const r = STICK_R * STICK_SCALE, line = STICK_EDGE + STICK_R;
+  const side = DOCK_DIAL * ROUND / (2 * ROUND_REACH);
+  const pw = DOCK_DIAL + 2 * DOCK_PAD;
+  const inset = (side - DOCK_DIAL) / 2 - DOCK_PAD;
+  const map = mapShown ? { left: viewW - DOCK_EDGE - MAP_RIM - DOCK_MAP_W, bottom: line - DOCK_MAP_H / 2, w: DOCK_MAP_W, h: DOCK_MAP_H } : null;
+  const lo = line + r + DOCK_GAP, hi = (map === null ? viewW - MARGIN : map.left - MAP_RIM) - DOCK_GAP;
+  // The gauge in the middle on the stick's line, moved in from the stick and the map as it must be; over the stick where the foot is too narrow.
+  const fits = hi - lo >= pw;
+  const left = fits ? Math.min(Math.max(viewW / 2 - pw / 2, lo), hi - pw) : line - pw / 2;
+  const bottom = fits ? line - pw / 2 : line + r + DOCK_GAP;
+  return {
+    gauges: { w: side, h: side, left: left - inset, bottom: bottom - inset },
+    plate: { left, bottom, w: pw, h: pw, round: pw / 2 },
+    map,
+  };
+}
+
 /** The angle a dial's needle points at for a share of its scale (0 to 1), radians, measured as on paper: 225 degrees at nothing, minus 45 at all of it. */
 export function needleAngle(share: number): number {
   return (225 - 270 * Math.min(Math.max(share, 0), 1)) * Math.PI / 180;
