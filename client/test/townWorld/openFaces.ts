@@ -244,22 +244,37 @@ export function openFaces(f: TownFaces, g0: TownGround, fresh: () => TownGround 
     const dz = -nz;
     // Whether the back of the face is open at a point of it: the ray from there along the reverse of the normal.
     const openAt = (mx: number, my: number, mz: number): boolean => {
-    // The ground: the first step along the ray that is under it.
+    // The ground: the first step along the ray that is under it, looked for only as far as it is asked (below).
     let groundT = Infinity;
-    // Near first (the ground backing a face), then coarsely, and only for a ray that goes down.
-    for (let s = 0; s <= OPEN_RULE.closed; s += s < 0.12 ? 0.04 : 0.5) {
-      if (s > 0.12 && dy > -0.05) break;
-      const x = mx + dx * s;
-      const z = mz + dz * s;
-      if (my + dy * s <= heightAt(x, z) + 0.005) {
-        groundT = s;
-        break;
+    let at = 0;
+    let searched = false;
+    const searchTo = (limit: number): void => {
+      // Near first (the ground backing a face), then coarsely, and only for a ray that goes down.
+      while (!searched && at <= OPEN_RULE.closed && at <= limit) {
+        if (at > 0.12 && dy > -0.05) {
+          searched = true;
+          break;
+        }
+        const x = mx + dx * at;
+        const z = mz + dz * at;
+        if (my + dy * at <= heightAt(x, z) + 0.005) {
+          groundT = at;
+          searched = true;
+          break;
+        }
+        at += at < 0.12 ? 0.04 : 0.5;
       }
-    }
+      if (at > OPEN_RULE.closed) searched = true;
+    };
+    searchTo(OPEN_RULE.backed);
     if (groundT <= OPEN_RULE.backed) return false;
     // Start a hair in front, so the twin laid wound the other way (and the triangle itself) is met first.
     const o = 0.002;
-    const hit = cast(mx + nx * o, my + ny * o, mz + nz * o, dx, dy, dz, Math.min(OPEN_RULE.closed, groundT) + o, i);
+    // The nearest face within `closed` is found first, and the ground only as far as that face: a ground nearer than it would have cut the ray short, a ground beyond it is not asked
+    // (the finder looked for the ground along the whole ray, 80 reads of the ground's height for a ray that meets a face in a metre).
+    let hit = cast(mx + nx * o, my + ny * o, mz + nz * o, dx, dy, dz, OPEN_RULE.closed + o, i);
+    searchTo(hit !== null ? hit.t - o : OPEN_RULE.closed);
+    if (hit !== null && groundT < Infinity && hit.t > groundT + o + 1e-4) hit = null;
     if (hit !== null) {
       const tt = hit.t - o;
       if (hit.facing > 0 && tt < OPEN_RULE.closed) return false; // closed: the far side of a solid, or a twin
