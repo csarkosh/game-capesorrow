@@ -5,18 +5,30 @@
  */
 import type { CommandSpec } from "@csarkosh/engine/game/commands";
 import { FOOT } from "../sim/car/types.js";
-import { GOING_IN, GOING_OUT, INSIDE, insideRooms, OUTSIDE, roomDoorAt, roomOf, streetDoorAt, type InsideRoom } from "../sim/inside/rooms.js";
+import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
+import { GOING_IN, GOING_OUT, INSIDE, isInRoom, insideRooms, OUTSIDE, roomDoorAt, roomOf, SITTING, streetDoorAt, type InsideRoom } from "../sim/inside/rooms.js";
+import { spotAt } from "../sim/needs/spots.js";
 import type { Walker } from "../sim.js";
 import { roomDrawn } from "./insideReady.js";
-import { GO_IN, GO_OUT } from "./words.js";
+import { GET_UP, GO_IN, GO_OUT, SHOWER, SIT, SLEEP } from "./words.js";
 
-/** What the line at a door says to a player on foot: to go in at a street door, to go out at a room's door, else nothing (and nothing during a hold). `seed` is the world's, or null where there is none. */
-export function doorLine(self: Walker | undefined, seed: number | null): string | null {
+/** What the line at a door says to a player on foot: to go in at a street door, at a spot of a room its own (sit, sleep, shower; get up when sitting), to go out at a room's door, else nothing (and nothing during a hold). `seed` is the world's, or null where there is none; `others` are the players the screen knows (a seat one of them holds is not offered). */
+export function doorLine(self: Walker | undefined, seed: number | null, others: Iterable<Walker> = []): string | null {
   if (self === undefined || seed === null || self.ride.phase !== FOOT) return null;
   if (self.inside.phase === OUTSIDE) return streetDoorAt(seed, self.pos) === undefined ? null : GO_IN;
-  if (self.inside.phase !== INSIDE) return null;
   const room = roomOf(seed, self.inside.place);
-  return room !== undefined && roomDoorAt(room, self.pos) ? GO_OUT : null;
+  if (room === undefined) return null;
+  // Sitting: a click with no order waiting gets up, whether or not the room has a list (the list is the HUD's buttons beside this line).
+  if (self.inside.phase === SITTING) return GET_UP;
+  if (self.inside.phase !== INSIDE) return null;
+  // At a seat, the bed or the shower the spot's line comes before the door's (the host's press asks `spotAt` first).
+  const spot = spotAt(room, self.pos.x, self.pos.z, self.pos.y - PLAYER_HALF.y);
+  if (spot !== undefined && spot.kind === "seat") {
+    for (const q of others) if (q.id !== self.id && q.inside.place === room.id && q.inside.spot === spot.id && q.inside.phase === SITTING) return roomDoorAt(room, self.pos) ? GO_OUT : null;
+    return SIT;
+  }
+  if (spot !== undefined) return spot.kind === "seat" ? SIT : spot.kind === "bed" ? SLEEP : SHOWER;
+  return roomDoorAt(room, self.pos) ? GO_OUT : null;
 }
 
 /**
@@ -25,7 +37,7 @@ export function doorLine(self: Walker | undefined, seed: number | null): string 
  */
 export function darkFor(self: Walker | undefined): boolean {
   if (self === undefined) return false;
-  return self.inside.phase === GOING_IN || self.inside.phase === GOING_OUT || (self.inside.phase === INSIDE && !roomDrawn());
+  return self.inside.phase === GOING_IN || self.inside.phase === GOING_OUT || (isInRoom(self.inside) && !roomDrawn());
 }
 
 /** The places `goin` names: the rooms' names, and `out` for the street. */

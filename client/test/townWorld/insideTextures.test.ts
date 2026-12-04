@@ -84,7 +84,7 @@ function parts(interior: InsideHost["interior"] | "default" = "default") {
   return createInsideParts(host);
 }
 
-const at = (phase: Inside["phase"], place: number, ticks = 0): Inside => ({ place, phase, ticks });
+const at = (phase: Inside["phase"], place: number, ticks = 0): Inside => ({ place, phase, ticks, spot: 0 });
 
 beforeEach(() => {
   mocks.made.length = 0;

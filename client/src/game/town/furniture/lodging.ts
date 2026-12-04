@@ -528,3 +528,41 @@ export function firePlan(g: Geo, dc: Decor): void {
   L.poly([[0.016, -w + 0.04, y0 + 0.05], [0.016, w - 0.04, y0 + 0.05], [0.016, w - 0.04, y0 + dc.h * 0.6], [0.016, -w + 0.04, y0 + dc.h * 0.6]], [1, 0, 0], "painted", { tint: [0.45, 0.5, 0.55] });
   L.poly([[0.018, -w * 0.5, y0 + dc.h * 0.2], [0.018, w * 0.3, y0 + dc.h * 0.2], [0.018, w * 0.3, y0 + dc.h * 0.26], [0.018, -w * 0.5, y0 + dc.h * 0.26]], [1, 0, 0], "painted", { tint: [1.4, 0.15, 0.1] });
 }
+
+/** The room's shower stall, 0.8 m square and 2.1 m high, its front (`f` +) toward the way in: a tiled tray, tiled walls on the two sides against the room's walls, glass on the two open sides, a head on a pipe and a curtain rail. */
+export function shower(g: Geo, it: Item): void {
+  const L = g.at(it.s, it.d, it.face);
+  const TILE = { tint: [1.2, 1.2, 1.2] as Rgb };
+  const GLASS = { tint: [0.35, 0.42, 0.42] as Rgb };
+  L.box(-0.4, 0.4, -0.4, 0.4, 0, 0.08, "glazed_tile", TILE);
+  // The tiled walls behind and to the left (against the room's walls), the glass to the right and part of the front (the rest, by the corner, is the way in).
+  L.box(-0.4, -0.38, -0.4, 0.4, 0.08, 2.1, "glazed_tile", TILE, true, false);
+  L.box(-0.38, 0.4, -0.4, -0.38, 0.08, 2.1, "glazed_tile", TILE, false, false);
+  L.box(0.38, 0.4, 0.05, 0.38, 0.08, 2.0, "glass", GLASS, true, false);
+  L.box(-0.38, 0.38, 0.38, 0.4, 0.08, 2.0, "glass", GLASS, true, false);
+  // The head on a pipe from the back wall, its drain, and the curtain rail across the top of the glass.
+  L.box(-0.38, -0.3, -0.03, 0.03, 1.95, 2.0, "steel", { tint: [1.4, 1.4, 1.4] }, true, false);
+  L.frustum(-0.25, 0, 1.9, 1.95, 0.09, 0.09, 6, "steel", { tint: [1.4, 1.4, 1.4] }, false, true);
+  L.frustum(0, 0, 0.081, 0.09, 0.04, 0.04, 6, "steel", { tint: [0.7, 0.7, 0.7] }, false, true);
+  L.box(0.36, 0.4, -0.4, 0.4, 2.02, 2.05, "steel", { tint: [1.4, 1.4, 1.4] }, true, false);
+}
+
+/** A toilet against a wall (its back at `f` -0.35), 0.7 m deep: a bowl at 0.4 m with a seat and a cistern to 0.8 m. */
+export function toilet(g: Geo, it: Item): void {
+  const L = g.at(it.s, it.d, it.face);
+  const CHINA = { tint: [1.3, 1.3, 1.28] as Rgb };
+  L.box(-0.35, -0.1, -0.19, 0.19, 0.3, 0.8, "glazed_tile", CHINA);
+  L.box(-0.15, 0.3, -0.17, 0.17, 0, 0.4, "glazed_tile", CHINA);
+  L.box(-0.1, 0.32, -0.19, 0.19, 0.4, 0.43, "glazed_tile", { tint: [1.1, 1.1, 1.08] as Rgb }, true, true);
+  L.box(-0.34, -0.3, -0.04, 0.04, 0.8, 0.83, "steel", { tint: [1.4, 1.4, 1.4] as Rgb });
+}
+
+/** A basin on a wall (its back at `f` -0.2), 0.4 m deep and 0.6 wide, its rim at 0.85 m, with a tap and a mirror over it. */
+export function basin(g: Geo, it: Item): void {
+  const L = g.at(it.s, it.d, it.face);
+  const CHINA = { tint: [1.3, 1.3, 1.28] as Rgb };
+  L.box(-0.2, 0.2, -0.3, 0.3, 0.78, 0.85, "glazed_tile", CHINA);
+  L.box(-0.12, -0.04, -0.06, 0.06, 0.3, 0.78, "glazed_tile", CHINA);
+  L.box(-0.2, -0.17, -0.3, 0.3, 1.2, 1.9, "glass", { tint: [0.8, 0.88, 0.9] as Rgb }, true, false);
+  L.box(-0.17, -0.08, -0.02, 0.02, 0.85, 0.95, "steel", { tint: [1.4, 1.4, 1.4] as Rgb });
+}

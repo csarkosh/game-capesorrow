@@ -3,7 +3,7 @@ import { createIndoorWeather, dry, indoors, INDOOR_HUSH } from "../../src/game/i
 import { GOING_IN, GOING_OUT, INSIDE, OUTSIDE } from "../../src/sim/inside/rooms.js";
 
 const RAIN = { cloudCover: 1, mist: 0.6, rain: 1, wetness: 1, dread: 0 };
-const at = (phase: 0 | 1 | 2 | 3) => ({ place: 1, phase, ticks: 0 });
+const at = (phase: 0 | 1 | 2 | 3) => ({ place: 1, phase, ticks: 0, spot: 0 });
 
 function host() {
   const calls: string[] = [];

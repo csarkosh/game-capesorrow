@@ -13,6 +13,7 @@ import { MoveButton, type InputCommand, type Vec3 } from "@csarkosh/engine/sim/c
 import type { Forest } from "@csarkosh/engine/sim/forest";
 import type { PlayerCore, SimState, SimWorld } from "@csarkosh/engine/sim/tick";
 import { waterLevelAt } from "@csarkosh/engine/sim/waters";
+import { drinksNow, type Needs } from "../needs/needs.js";
 import { constrainRails, RAIL_JOIN } from "../town/decks.js";
 import { HULL_RADIUS } from "../town/hull.js";
 import { constrainBridge, constrainPylons } from "../town/bridgeDeck.js";
@@ -30,10 +31,15 @@ const abs = Math.abs;
 const min = Math.min;
 
 /** A player with a place in a car, or none. */
-export type Rider = PlayerCore & { ride: Ride };
+export type Rider = PlayerCore & { ride: Ride; needs: Needs };
 /** What a state holds of the cars. */
 export type CarState = { cars: Car[] };
 export type RiderWorld = SimWorld<Rider> & { forest: Forest; state: SimState<Rider> & CarState };
+
+/** Whether a player may take the driver's seat of any car at `tick`: only with no drink in them. Not negotiable, and the simulation's own rule, so no client can skip it. A drinker may still ride as a passenger (a designated driver). */
+export function mayDrive(p: Rider, tick: number): boolean {
+  return drinksNow(p.needs, tick) === 0;
+}
 
 /** A ride that is no ride: on foot. */
 export function newRide(): Ride {
@@ -155,7 +161,7 @@ function freeDoor(world: RiderWorld, car: Car, seat: number): boolean {
 
 /**
  * A press, on the host. The lamp bit from a seated driver flips the car's lamps. The interact bit from a player on foot at a
- * door takes the seat at once, so two players on one tick cannot share it, and the player starts getting in, if the car is under `LEAVE_SPEED` and the player's feet are within `DOOR_HEIGHT` of its wheels' plane. From a seated
+ * door takes the seat at once (never the driver's to a player with a drink in them, `mayDrive`: they take the door's own passenger seat or nothing), so two players on one tick cannot share it, and the player starts getting in, if the car is under `LEAVE_SPEED` and the player's feet are within `DOOR_HEIGHT` of its wheels' plane. From a seated
  * player in a car under `LEAVE_SPEED` it starts getting out, if the seat's door or the one across is free: if neither is, nothing changes.
  */
 export function carPressed(world: RiderWorld, p: Rider, bits: number): void {
@@ -165,10 +171,11 @@ export function carPressed(world: RiderWorld, p: Rider, bits: number): void {
   }
   if ((bits & INTERACT_BIT) === 0) return;
   if (p.ride.phase === FOOT) {
+    const drive = mayDrive(p, world.state.tick);
     const cars = world.state.cars;
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i] as Car;
-      const seat = boardSeat(car, p.pos);
+      const seat = boardSeat(car, p.pos, drive);
       if (seat < 0) continue;
       car.seats[seat] = p.id;
       if (seat === 0) car.owed = 0;

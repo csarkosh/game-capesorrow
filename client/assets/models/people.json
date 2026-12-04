@@ -4,8 +4,8 @@
   {
    "id": "person.f-rainjacket",
    "file": "person.f-rainjacket.glb",
-   "bytes": 6062096,
-   "sha256": "2cd46892076ba2cc21180be50174fd0d92909d0776f16c0d753fbb191e8404eb",
+   "bytes": 6071464,
+   "sha256": "be140a3d000249bd803e228301e3c6cf4c9282f7398ec148c215f3dc35aceb32",
    "sex": "f",
    "height": 1.694,
    "walk": {
@@ -554,8 +554,8 @@
   {
    "id": "person.f-parka",
    "file": "person.f-parka.glb",
-   "bytes": 5963768,
-   "sha256": "c77e564e1ec6c2b32729ee4a4f5e426b59a5739ec751a3f2dae9817dd5997b02",
+   "bytes": 5973136,
+   "sha256": "bad8e76b3bb67245ffcf9105a5df3e2650bb133bfdf820e6db5c7013e07ff7ec",
    "sex": "f",
    "height": 1.663,
    "walk": {
@@ -1104,8 +1104,8 @@
   {
    "id": "person.f-fleece",
    "file": "person.f-fleece.glb",
-   "bytes": 5810928,
-   "sha256": "a8decb88d2f50fd8c2dd356e2c301140c9c5e74eff5d93a9ba2a4713c446356c",
+   "bytes": 5820296,
+   "sha256": "928ae2033456fe6aaf2c88497dcec479967b1c3a0a6fbec08df0d9cd531498c0",
    "sex": "f",
    "height": 1.686,
    "walk": {
@@ -1654,8 +1654,8 @@
   {
    "id": "person.m-puffer",
    "file": "person.m-puffer.glb",
-   "bytes": 6252228,
-   "sha256": "3648c8e43eb5d514bd285680e741a7467288b56bde393f96cac916e0b86f7006",
+   "bytes": 6261596,
+   "sha256": "0aaa949b201bff2e409a9f34f5a4e08acc714795a064fd9c4f2d9566242b945a",
    "sex": "m",
    "height": 1.779,
    "walk": {
@@ -2205,8 +2205,8 @@
   {
    "id": "person.m-hoodie",
    "file": "person.m-hoodie.glb",
-   "bytes": 6159952,
-   "sha256": "197c5d22de9863d5d25d35e2712458c47199454081e60423303306ade01bc52f",
+   "bytes": 6169320,
+   "sha256": "00e719fb939f12967db7f3db09525a2f3fe0297083905f6fdb54a4782ee9c91b",
    "sex": "m",
    "height": 1.757,
    "walk": {
@@ -2756,8 +2756,8 @@
   {
    "id": "person.m-workjacket",
    "file": "person.m-workjacket.glb",
-   "bytes": 5882200,
-   "sha256": "8feb09adea952fcd53310f6fb9ebea3faae8daceef1fcb2b86e11fdd259159ac",
+   "bytes": 5891564,
+   "sha256": "2a750f14508faaea387833ca7944e0c974032de66b76bd23790b8f267bb32595",
    "sex": "m",
    "height": 1.74,
    "walk": {
@@ -3697,7 +3697,7 @@
    }
   }
  ],
- "total_bytes": 36131172,
+ "total_bytes": 36187376,
  "clips": [
   "idle",
   "browse",
@@ -3730,6 +3730,7 @@
   "run",
   "shield",
   "cover",
-  "cover_left"
+  "cover_left",
+  "nose"
  ]
 }
