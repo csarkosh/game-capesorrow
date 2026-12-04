@@ -123,12 +123,15 @@ describe("the cold-open game", () => {
     expect(reds.some((r) => r.seen)).toBe(true);
     const first = barExitAt(o.keys, LINE_AT + HER_LINES[0]!.marks![0]!).look;
     const nearest = redLookedAt(door, stop.pos, aim, reds)!;
-    // One a person looks at (in sight, 12 to 70 m off, lifted no more than 0.35 rad), across the street from the bar where one is; this bar
-    // faces the water, with none across: then the nearest of those anywhere.
+    // One a person looks at (in sight, 12 to 70 m off, lifted no more than 0.35 rad), across the street from the bar where one is, else on
+    // the way home where one is (the 25 worlds' test below), else the nearest of those anywhere. This bar faces the water, with none across,
+    // and none a person looks at lies toward home here: then the nearest of those anywhere.
     const across = (r: { x: number; z: number }): number => (r.x - stop.pos.x) * door.nx + (r.z - stop.pos.z) * door.nz;
     expect(reds.filter((r) => r.seen && across(r) > 0)).toEqual([]);
     const eye = door.y + 1.6;
     const off = (r: { x: number; z: number }): number => Math.hypot(r.x - stop.pos.x, r.z - stop.pos.z);
+    const homeward = (r: { x: number; z: number }): boolean => (r.x - stop.pos.x) * (aim.x - stop.pos.x) + (r.z - stop.pos.z) * (aim.z - stop.pos.z) > 0;
+    expect(reds.filter((r) => lookedAsAPerson(stop.pos, eye, r) && homeward(r))).toEqual([]);
     expect(lookedAsAPerson(stop.pos, eye, nearest)).toBe(true);
     expect(off(nearest)).toBeGreaterThanOrEqual(LOOK_NEAR);
     expect(Math.abs(Math.atan2(nearest.y - eye, off(nearest)))).toBeLessThanOrEqual(LOOK_LIFT);
@@ -223,8 +226,9 @@ describe("the opening's last look and its zoom, on real towns", () => {
 describe("the red windows her first look finds, on real towns", () => {
   const SEEDS_ALL = [...Array.from({ length: 24 }, (_, i) => i + 1), 20261121];
 
-  it("over world seeds 1 to 24 and the game's: a red window in sight, across the street wherever one stands there; a third of the town's red overall where it can be", () => {
+  it("over world seeds 1 to 24 and the game's: a red window in sight, across the street wherever one stands there, else on the way home wherever one a person looks at lies there; a third of the town's red overall where it can be", () => {
     const counts: string[] = [];
+    const noneHomeward: number[] = [];
     for (const seed of SEEDS_ALL) {
       const town = directorTown(seed, walkGround(seed));
       const { door, aim } = coldOpening(seed)!;
@@ -239,8 +243,21 @@ describe("the red windows her first look finds, on real towns", () => {
       // On every one of these towns, one a person looks at: 12 to 70 m off, lifted no more than 0.35 rad.
       expect(lookedAsAPerson(stop, eye.y, first!), `seed ${seed}`).toBe(true);
       // Across the street wherever any window or shop's glass stands there in sight of her.
-      const across = (first!.x - stop.x) * door.nx + (first!.z - stop.z) * door.nz > 0;
+      const acrossOf = (r: { x: number; z: number }): boolean => (r.x - stop.x) * door.nx + (r.z - stop.z) * door.nz > 0;
+      const across = acrossOf(first!);
       if (scene.acrossThere) expect(across, `seed ${seed}`).toBe(true);
+      // Else on the way home (toward home's aim from her stop), the nearest such, wherever one a person looks at lies that way.
+      const homeward = (r: { x: number; z: number }): boolean => (r.x - stop.x) * (aim.x - stop.x) + (r.z - stop.z) * (aim.z - stop.z) > 0;
+      const off = (r: { x: number; z: number }): number => Math.hypot(r.x - stop.x, r.z - stop.z);
+      const gentle = reds.filter((r) => lookedAsAPerson(stop, eye.y, r));
+      const home = gentle.filter(homeward);
+      if (!gentle.some(acrossOf)) {
+        if (home.length === 0) noneHomeward.push(seed);
+        else {
+          expect(homeward(first!), `seed ${seed}`).toBe(true);
+          expect(off(first!), `seed ${seed}`).toBe(Math.min(...home.map(off)));
+        }
+      }
       // The circle kept whole is the look's reach about her stop, and the taper past it; everything lit in play in the reach is red.
       expect([scene.keep.x, scene.keep.z, scene.keep.radius]).toEqual([stop.x, stop.z, RED_REACH + KEEP_TAPER]);
       const c = scene.counts;
@@ -252,6 +269,8 @@ describe("the red windows her first look finds, on real towns", () => {
       counts.push(`${seed}: ${c.before} -> ${c.now} of ${c.all} (circle ${c.kept}, forced ${c.forced}${scene.acrossThere ? "" : ", nothing across"})`);
     }
     expect(counts).toHaveLength(25);
+    // The worlds where no red window a person looks at lies toward home: there the look turns to the nearest such in any direction.
+    expect(noneHomeward).toEqual([2, 3, 10, 11, 20261121]);
   }, timeLimit(180_000));
 
   it("lights the nearest windows across the street red where none is red in sight there, two at least where two stand there", () => {

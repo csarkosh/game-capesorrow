@@ -1598,7 +1598,8 @@ the same town. The code is `client/src/game/coldOpen/`.
     over the level ("And why"), then down along the empty street away from home `STREET` (1.6 s) later; and to home, pitched to
     the height it is looked at (a flat's middle, a house's light: "Something's"). The first look (`redLookedAt`) picks, of the red
     windows a person looks at (`lookedAsAPerson`: in sight, `LOOK_NEAR` to `LOOK_FAR`, 12 to 70 m, off, and lifted or lowered no more
-    than `LOOK_LIFT`, 0.35 rad, from her eye), the nearest across the street, else the nearest. Only where none is does it fall back,
+    than `LOOK_LIFT`, 0.35 rad, from her eye), the nearest across the street, else the nearest on the way home, else the nearest in any
+    direction. Only where none is does it fall back,
     over those within `RED_REACH` (60 m): the nearest in sight across the street, else the nearest toward home, and with no red
     window at all to the fronts across the street (`ACROSS`, 18 m out and 4 m up). The red windows (`redWindows`, within 70 m) are
     the windows on a street (a front or a flank) that the drawing lights in play by their night codes and the town keeps red (all of
@@ -1836,9 +1837,9 @@ the same town. The code is `client/src/game/coldOpen/`.
   rooms do (`townForcedRed.wgsl`), reaching no neighbouring window, unit or storey; where nothing stands across the street (a bar facing the water) and nothing red is
   in her sight toward home nor one a person looks at (`lookedAsAPerson`), the nearest in her sight, those toward home first. Over world seeds 1 to 24 and the game's, her first look
   finds a red window in sight in every town; on the estuary towns no window or shop's glass stands across the street from the bar in
-  her sight in any of them (the bar faces the water or open ground), so the look goes to one in her sight toward home or the nearest,
-  and on none of the 25 does the scene light any red: on every one her look goes to a window the drawing lights red that a person looks
-  at, 12.6 to 40.8 m off and lifted 0.01 to 0.33 rad. In play and the title
+  her sight in any of them (the bar faces the water or open ground), and on none of the 25 does the scene light any red: on every one
+  her look goes to a window the drawing lights red that a person looks at, 12.6 to 44.0 m off and lifted 0.01 to 0.33 rad, toward home
+  on all but the five where none such lies that way (seeds 2, 3, 10, 11 and the game's), where it is the nearest such behind her. In play and the title
   film the keep is everything (`townKeep` 1, 50; no circle; no place lit).
   Home is washed whole in a soft white by the town's material (`townHomeWash.wgsl`, gated on its gain in `townWashC`, 0 in play):
   a box on the plan's own axes about the building (`homeBox`: its footprint, 0.6 m about it for the eaves, or half the gap to a

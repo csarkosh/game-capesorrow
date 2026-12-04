@@ -128,8 +128,8 @@ export function lookedAsAPerson(stop: { x: number; z: number }, eyeY: number, r:
 /**
  * The red window looked at from `stop`, her eye at `eyeY` (`EYE` over the doorway's ground): of those a person looks at (in sight,
  * `LOOK_NEAR` to `LOOK_FAR` off, within `LOOK_LIFT` of the level), the nearest across the street (out of the bar's door's way), else the
- * nearest. Where none is, of those within `RED_REACH`: the nearest in sight across the street; else the nearest on the way home (toward
- * home from `stop`), one in sight before one that is not; else the nearest of all.
+ * nearest on the way home (toward home from `stop`), else the nearest in any direction. Only where none is, of those within `RED_REACH`:
+ * the nearest in sight across the street; else the nearest on the way home, one in sight before one that is not; else the nearest of all.
  */
 export function redLookedAt(door: BarDoor, stop: { x: number; z: number }, home: { x: number; z: number }, reds: readonly RedWindow[], eyeY: number = (door.y ?? 0) + EYE): RedWindow | null {
   let best: RedWindow | null = null;
@@ -146,12 +146,13 @@ export function redLookedAt(door: BarDoor, stop: { x: number; z: number }, home:
     }
   };
   const across = (r: RedWindow): boolean => (r.x - stop.x) * door.nx + (r.z - stop.z) * door.nz > 0;
+  const homeward = (r: RedWindow): boolean => (r.x - stop.x) * (home.x - stop.x) + (r.z - stop.z) * (home.z - stop.z) > 0;
   const gentle = (r: RedWindow): boolean => lookedAsAPerson(stop, eyeY, r);
   nearestOf((r) => gentle(r) && across(r));
+  if (best === null) nearestOf((r) => gentle(r) && homeward(r));
   if (best === null) nearestOf(gentle);
   if (best !== null) return best;
   const within = (r: RedWindow): boolean => off(r) <= RED_REACH;
-  const homeward = (r: RedWindow): boolean => (r.x - stop.x) * (home.x - stop.x) + (r.z - stop.z) * (home.z - stop.z) > 0;
   nearestOf((r) => within(r) && r.seen !== false && across(r));
   if (best === null) nearestOf((r) => within(r) && r.seen !== false && homeward(r));
   if (best === null) nearestOf((r) => within(r) && homeward(r));

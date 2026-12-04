@@ -347,7 +347,7 @@ function sceneRedOf(seed: number): SceneRed | null {
     if (acrossPlaces.length > 0) {
       chosen = acrossPlaces.slice(0, FORCED_MOST);
       candidates = acrossPlaces.length;
-    } else if (!litNear.some(homeward) && !litNear.some((w) => lookedAsAPerson(stop, eye.y, w))) {
+    } else if (!litNear.some(homeward) && !lit.some((w, i) => w.street && onStepOf(w.code) < keptSteps(reach[i] as number, radius, litSteps) && seen(w) && lookedAsAPerson(stop, eye.y, w))) {
       const any = [...places.filter((p) => homeward(p.at)), ...places.filter((p) => !homeward(p.at))];
       chosen = any.slice(0, FORCED_MOST);
       candidates = any.length;
