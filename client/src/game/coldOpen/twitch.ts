@@ -13,7 +13,8 @@
  *   draws others with it; by the sixth several move at once and the body never rests longer than `restMost` (under 0.5 s).
  * - **The head** snaps out and back within `HEAD_BACK` (0.3 s), never on: the pose turns it to face the eye (`poseSkeleton`), so its own
  *   angles at rest are the eye's.
- * - **A foot on the ground**: a leg's joint snaps out only while the other leg stands at rest.
+ * - **A foot on the ground**: a leg's joint snaps out only while the other leg stands at rest, and a leg turns only so that its sole
+ *   lifts (`OUTWARD`): the pose never has to hold a leg at the ground.
  * - **Calm** (the calm choice, or the device's reduced motion): smaller snaps (`CALM_SIZE`), eased in and out at under `CALM_SPEED` (30
  *   degrees a second at their fastest, at any frame rate), heard at `CALM_SNAP_LEVEL` of a snap's sound; the head does not snap at all.
  */
@@ -99,11 +100,21 @@ const AXES: Readonly<Record<Joint, readonly [number, number, number]>> = {
   "arm.lower.right": [0.3, 1, 0.4],
   "hand.left": [0.6, 1, 0.8],
   "hand.right": [0.6, 1, 0.8],
-  "thigh.left": [0.3, 1, 0.5],
-  "thigh.right": [0.3, 1, 0.5],
-  "shin.left": [0.2, 1, 0.3],
-  "shin.right": [0.2, 1, 0.3],
+  "thigh.left": [0.5, 0, 1],
+  "thigh.right": [0.5, 0, 1],
+  "shin.left": [0, 0, 1],
+  "shin.right": [0, 0, 1],
 };
+
+/**
+ * Which way is outward for each joint of a leg, as a roll (the right leg's foot swings to +x with a roll above 0). A leg turns only by a
+ * roll outward, and a thigh by a twist about up besides (`AXES`): every low corner of a sole stands outward of its hip and its knee, so
+ * that roll lifts the whole sole from its first degree, and a twist about up moves nothing up or down. A pitch, or a roll inward,
+ * would dip a toe, a heel or an edge into the ground first.
+ */
+const OUTWARD: Partial<Record<Joint, number>> = { "thigh.left": -1, "shin.left": -1, "thigh.right": 1, "shin.right": 1 };
+/** A thigh's roll outward is at least this share of its turn. */
+const LEG_ROLL_LEAST = 0.5;
 
 /** The joints of the other leg, for each joint of a leg. */
 const OTHER_LEG: Partial<Record<Joint, readonly Joint[]>> = {
@@ -179,6 +190,9 @@ export function createTwitch(seed: number): Twitch {
     const w = AXES[JOINTS[k] as Joint];
     for (let tries = 0; ; tries++) {
       const v: Vec = [(c.rand() * 2 - 1) * w[0], (c.rand() * 2 - 1) * w[1], (c.rand() * 2 - 1) * w[2]];
+      const out = OUTWARD[JOINTS[k] as Joint];
+      // A leg's roll outward, and never less than its share of the turn.
+      if (out !== undefined) v[2] = out * Math.max(Math.abs(v[2]), LEG_ROLL_LEAST * Math.abs(v[0]) + 0.3);
       const l = size(v);
       if (l > 0.2 || tries > 8) {
         const s = length / Math.max(l, 1e-6);

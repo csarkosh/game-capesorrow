@@ -662,10 +662,12 @@ describe("the creature's twitching, through the side", () => {
   const standing = (at: { x: number; z: number }, on: number, calm: boolean, gone: { now: boolean } = { now: false }, turn = calm ? 0 : 0.5): SceneDirector => {
     const stage = emptyStage();
     let first = true;
+    // One figure, kept while it stands, as the visits keep theirs.
+    const figure = { x: at.x, y: 0, z: at.z, yaw: Math.atan2(-at.x, -at.z) };
     return {
       stage,
       step: () => {
-        stage.creature = gone.now ? null : { x: at.x, y: 0, z: at.z, yaw: Math.atan2(-at.x, -at.z) };
+        stage.creature = gone.now ? null : figure;
         if (!first) return [];
         first = false;
         return [visitBeat(on, { x: at.x, y: 9.6, z: at.z }, turn)];
@@ -734,6 +736,59 @@ describe("the creature's twitching, through the side", () => {
       expect(r.snaps.length).toBe(heardBefore);
       const joints = r.stageOf().joints!;
       for (const j of Object.values(joints)) expect(Math.hypot(j.yaw, j.pitch, j.roll)).toBe(0);
+    }
+  }, 60_000);
+
+  it("a visit cut and the next stood in the same frame: the new figure drawn at rest and nothing heard of the old one's twitch", async () => {
+    for (const calm of [false, true]) {
+      const stage = emptyStage();
+      let frame = 0;
+      let cutAt = -1;
+      const director: SceneDirector = {
+        stage,
+        step: () => {
+          frame++;
+          if (frame === 1) {
+            stage.creature = { x: 2, y: 0, z: 30, yaw: Math.PI };
+            return [visitBeat(5, { x: 2, y: 9.6, z: 30 }, calm ? 0 : 0.5)];
+          }
+          if (frame === cutAt) {
+            // Visit 5 cut, and visit 6 stood at once, elsewhere.
+            stage.creature = { x: -4, y: 0, z: 18, yaw: Math.PI };
+            return [{ kind: "leave", n: 5, how: "cut" }, visitBeat(6, { x: -4, y: 9.6, z: 18 }, calm ? 0 : 0.5)];
+          }
+          return [];
+        },
+        state: () => ({ phase: "shown", played: 0, visits: 5, on: 5, distance: 30, fade: 1, searching: null, how: "rule", record: [], calm }),
+        next: () => undefined,
+      };
+      const r = sideOn(director, {});
+      await settle();
+      const off = (): boolean => Object.values(r.stageOf().joints ?? {}).some((j) => Math.hypot(j.yaw, j.pitch, j.roll) > 0);
+      // Until visit 5's hit has come and it is twitching.
+      let hit = false;
+      for (let i = 0; i < 3 * FPS && !(hit && off()); i++) {
+        const heard = r.heard.length;
+        r.frame(0);
+        if (r.heard.slice(heard).some((b) => b.kind === "hit")) hit = true;
+      }
+      expect(hit && off(), calm ? "calm" : "full").toBe(true);
+      cutAt = frame + 1;
+      const snaps = r.snaps.length;
+      r.frame(0);
+      expect(frame).toBe(cutAt);
+      expect(off(), calm ? "calm" : "full").toBe(false);
+      expect(r.snaps.length, calm ? "calm" : "full").toBe(snaps);
+      // Nothing of either visit is heard until visit 6's own hit.
+      for (let i = 0; i < 3 * FPS; i++) {
+        const heard = r.heard.length;
+        const before = r.snaps.length;
+        r.frame(0);
+        const hitNow = r.heard.slice(heard).some((b) => b.kind === "hit");
+        if (hitNow) break;
+        expect(r.snaps.length, calm ? "calm" : "full").toBe(before);
+        expect(off(), calm ? "calm" : "full").toBe(false);
+      }
     }
   }, 60_000);
 

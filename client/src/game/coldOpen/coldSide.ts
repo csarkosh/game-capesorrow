@@ -86,7 +86,7 @@ import type { ColdMix } from "./coldMix.js";
 import { COLD_NEXT_COMMAND, COLD_STATE_COMMAND } from "./coldOpenCommand.js";
 import { modelsAhead } from "../town/modelsAhead.js";
 import type { ColdOpenHooks } from "./coldOpen.js";
-import type { DirectorView, Stage } from "./director.js";
+import type { DirectorView, Placed, Stage } from "./director.js";
 import { homeFor, measuringRoute } from "./home.js";
 
 type ColdSide = SessionSide<WalkWorld, WalkState, Walker, WalkRenderer, WalkHost, WalkClient>;
@@ -280,6 +280,8 @@ export function createColdOpenSide(
   const twitch = createTwitch(host.seed);
   let twitchOn = 0;
   let twitchCalm: boolean | null = null;
+  /** The figure the twitch was last stepped for: another (a visit cut and the next stood in one frame) starts it over. */
+  let twitchFigure: Placed | null = null;
   /** The player and the eye as the last frame stepped the director with them, for a measuring tool. */
   let player: { x: number; y: number; z: number; yaw: number } | null = null;
   let eye = { x: 0, y: 0, z: 0 };
@@ -468,8 +470,11 @@ export function createColdOpenSide(
     // Calm or not as the scene was made, asked once (a scene that says nothing of its state is not).
     twitchCalm ??= (director?.state() ?? null)?.calm === true;
     const calm = twitchCalm;
-    // Once the figure has left, nothing twitches until the next visit's hit.
-    if (stage.creature === null) twitchOn = 0;
+    // Once the figure has left, or another stands in its place, nothing twitches until the next visit's hit.
+    if (stage.creature !== twitchFigure) {
+      twitchFigure = stage.creature;
+      twitchOn = 0;
+    }
     const tw = twitch.step(dt, twitchOn, calm);
     stage.joints = tw.angles;
     const c = stage.creature;
@@ -590,7 +595,6 @@ export function createColdOpenSide(
         eye = view.eye;
         if (!opened) stepOpening(opening as ColdOpening, dt, playing, director.stage, self.pos);
         const beats = director.step({ dt, playing, x: self.pos.x, z: self.pos.z, yaw: self.yaw, view });
-        twitchStep(director.stage, playing ? dt : 0, self.yaw);
         for (const beat of beats) {
           if (beat.kind === "lull") {
             scare?.anchor("lull");
@@ -618,6 +622,8 @@ export function createColdOpenSide(
             if (scare?.calm === false) sound?.coldZip();
           }
         }
+        // The twitch after the beats: a visit come in this frame has put its predecessor's twitch away first.
+        twitchStep(director.stage, playing ? dt : 0, self.yaw);
         if (opened && !caught.begun) {
           const was = lookNow;
           lookNow = steer.step(dt, playing);

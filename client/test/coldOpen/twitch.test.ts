@@ -206,6 +206,8 @@ describe("the twitch", () => {
           const count = f.reduce((c, fr) => c + fr.snapped.length, 0);
           if (n === 1) {
             expect(count, `visit 1, seed ${seed}${calm ? ", calm" : ""}`).toBeGreaterThanOrEqual(2);
+            // Two joints, not one going out and coming back.
+            expect(new Set(f.flatMap((fr) => fr.snapped)).size, `visit 1, seed ${seed}${calm ? ", calm" : ""}`).toBeGreaterThanOrEqual(2);
             for (let k = 0; k < f.length; k++) expect(movingAt(f, k), `visit 1, seed ${seed}, step ${k}`).toBeLessThanOrEqual(1);
           }
           snaps += count;
@@ -283,6 +285,25 @@ describe("the twitch", () => {
           expect(fr.snapped, `visit ${visit}`).not.toContain("head");
           expect(Math.hypot(...fr.angles.head), `visit ${visit}`).toBe(0);
         }
+      }
+    }
+  });
+
+  it("turns a leg only so its sole lifts: the thighs by a twist and a roll outward, the shins by a roll outward alone", () => {
+    const outward: Record<string, number> = { "thigh.left": -1, "shin.left": -1, "thigh.right": 1, "shin.right": 1 };
+    for (const calm of [false, true]) {
+      for (let visit = 1; visit <= 7; visit++) {
+        let legs = 0;
+        for (const fr of run(40 + visit, visit, calm, 30, 1 / 60)) {
+          for (const j of ["thigh.left", "thigh.right", "shin.left", "shin.right"] as const) {
+            const [yaw, pitch, roll] = fr.angles[j];
+            expect(pitch, `${j} at visit ${visit}`).toBe(0);
+            expect(roll! * outward[j]!, `${j} at visit ${visit}`).toBeGreaterThanOrEqual(0);
+            if (j.startsWith("shin")) expect(yaw, `${j} at visit ${visit}`).toBe(0);
+            if (roll !== 0) legs++;
+          }
+        }
+        expect(legs, `visit ${visit}${calm ? ", calm" : ""}`).toBeGreaterThan(0);
       }
     }
   });
