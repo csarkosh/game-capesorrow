@@ -45,7 +45,8 @@ import { createPaintSurface, paintRequest } from "./signPaint.js";
 import { townGeometry, townGround, type TownBatch } from "./townGeometry.js";
 import { fleetOf } from "./props/vehicleFleet.js";
 import { createVehicleParts, type VehicleParts } from "./props/vehicleParts.js";
-import { drivenGround } from "../car/drivenGround.js";
+import { drivenGround, spanOver } from "../car/drivenGround.js";
+import { spanBlocks } from "../car/spanSolids.js";
 import { createCarParts, type CarParts } from "../car/carParts.js";
 import { carDebug, type CarDebug, type CarDebugSource, type LampSeen } from "../car/carDebug.js";
 import { headlightsFor, litFor } from "../car/headlights.js";
@@ -274,11 +275,14 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   let chasedCar = 0;
   let lastSeconds = -1;
   let drawnGround: ((x: number, z: number) => number) | null = null;
+  // The bridges' pylons, which stand in the cameras' way as the buildings do (`../car/spanSolids.ts`).
+  let spanBlocked: ((x: number, y: number, z: number) => boolean) | null = null;
   let worldSeed = 0;
   // Whether a point stands in the way of the camera (`chaseCamera.ts`): the drawn ground, a building's footprint (the plan carries no height for it, so a column), a prop's
   // box that is not thin (smaller half-extent at least `PROP_THIN_HALF`) and lower than `PROP_TOP` over the ground there, or another car. One cell of each grid, nothing allocated.
   const blocked = (x: number, y: number, z: number): boolean => {
     if (boxBlocks(townSolids(worldSeed), x, y, z, 0, Infinity, BOX_MARGIN)) return true;
+    if (spanBlocked !== null && spanBlocked(x, y, z)) return true;
     if (drawnGround !== null && underGround(drawnGround, x, y, z)) return true;
     if (drawnGround !== null && boxBlocks(propSolids(worldSeed), x, y, z, PROP_THIN_HALF, drawnGround(x, z) + PROP_TOP, BOX_MARGIN)) return true;
     return carBlocks(held.cars, chasedCar, x, y, z);
@@ -647,6 +651,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       // The ground a car is drawn on and its camera kept over: the town's, with the decks and spans the simulation drives it over (`drivenGround.ts`).
       const driven = drivenGround(ground);
       drawnGround = driven;
+      spanBlocked = spanBlocks(worldSeed, BOX_MARGIN);
       const fleet = low ? [] : fleetOf(ground, "full");
       const joins = createLateJoin(scene, { frame: nextFrame, pipelines: whenPbrPipelinesIdle, after });
       lateJoin = joins;
@@ -658,7 +663,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         }, fleet);
       }
 
-      car = createCarParts({ joined, engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4), groundAt: driven, ahead, marks });
+      car = createCarParts({ joined, engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4), groundAt: driven, overSpan: spanOver(ground), ahead, marks });
       damage = createDamageParts({ engine, scene, air, ahead });
       (globalThis as { __portAshtonCar?: CarDebug }).__portAshtonCar = carDebug({ state: () => (holding ? held : null), pose: (id) => car?.pose(id) ?? null, camera: () => (chasing ? chaseSeen : null), prompt: promptShown, sound: voiceShown, lamp: () => (lampWritten ? lampSeen : null), knocked: () => knocked.list.map((d) => ({ id: d.id, kind: d.kind, x: d.x, z: d.z, angle: fallenBy(d), age: d.age })), struck: () => ({ hits: struck.hits, marks: struck.marks.map((m) => ({ solid: m.solid, x: m.x, y: m.y, z: m.z, size: m.size, age: m.age })), shoves: struck.shoves.map((q) => ({ solid: q.solid, kind: struckSolids(worldSeed)[q.solid]?.kind ?? "", sx: q.sx, sz: q.sz, angle: rockOf(q), since: q.since })) }) });
       // What a measuring tool may read of the people: who is drawn (where their schedule has them), what is being said, and how far a person is moved off their schedule. Copies.
@@ -1134,6 +1139,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       damage = null;
       knockedDown = false;
       drawnGround = null;
+      spanBlocked = null;
       held.cars = NO_CARS;
       held.players = new Map();
       delete (globalThis as { __portAshtonCar?: CarDebug }).__portAshtonCar;
