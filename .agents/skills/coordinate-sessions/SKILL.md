@@ -53,7 +53,7 @@ the newest; write one if there is none. Keep it true at every event, before tell
 | A frame-rate or build-time regression is open | Say so to anyone about to ship. The session puts the choice to the owner: ship now, or wait for the comparison (recommend waiting). If the owner chose to ship knowing of it, give the turn. Pass on suspects only after checking each with `git merge-base --is-ancestor`. |
 | A session wants a rig | See [Rigs](#rigs). |
 | A session wants to open a game page, render or fit models, or run the client suite locally | See [The Mac's memory](#the-macs-memory): give the heavy slot if it is free and memory allows, or say who holds it. Ask first whether the cloud or a rig could do it instead. |
-| Memory is short (under 40% free, swap over 2 GB) or the owner says the Mac is slow | Find the biggest processes (`ps -Ao rss,pid,etime,command -m`), match each to its session, and tell those sessions to close them now. Hand out no heavy slot until memory recovers. |
+| Memory is short (under 40% free, or swap growing) or the owner says the Mac is slow | Find the biggest processes (`ps -Ao rss,pid,etime,command -m`), match each to its session, and tell those sessions to close them now. Hand out no heavy slot until memory recovers. |
 | A due time passes, or the owner asks for status | Look for yourself, read only: the session's last events, the cloud runs, live machines in AWS, its job's files in the bucket, its processes on this Mac. Tell the session what you found and let it fix its own. Don't just ask "are you done?". |
 | The owner hears sound, or the sweep finds it | Find the process. Tell every session that may have a page open to mute and close it, and check until it is silent. Leave the owner's own browser alone, and say if that is what plays. |
 | The rules were broken because they were unclear | Fix the wording first, then tell the session and the owner, with what was and was not lost. |
@@ -110,8 +110,8 @@ inside the Mac's limits, take memory only while they use it and give it back as 
   left (`pgrep -fl "Chrome|chrome-headless|vitest"`), and says "slot released". If it holds the slot past 20 minutes,
   ask why.
 - **The cloud first.** A check that the gate or a rig can do needs no slot: send it there.
-- **Before giving the slot**, read `memory_pressure | tail -1` and `sysctl vm.swapusage`. Under 40% free, or more than 2 GB
-  of swap used, wait and find what holds the memory.
+- **Before giving the slot**, read `memory_pressure | tail -1` and `sysctl vm.swapusage`. Under 40% free, or swap still
+  growing a minute later, wait and find what holds the memory. Swap already used stays used after the pressure passes.
 - **Subagents count as their session.** Two subagents of one session never take heavy jobs at once.
 - **At the end of every turn** a session closes its pages, stops its dev server and ends its runs. A session waiting on the
   owner holds nothing running. The coordinator opens no game page itself.
@@ -123,7 +123,7 @@ Sweep when a session's work goes live, at every status, before archiving, when t
 | Look at | With | Stale when |
 |---|---|---|
 | Disk | `df -h /System/Volumes/Data` | Under 10 GB free: every session stops installs, builds and captures |
-| Memory | `memory_pressure \| tail -1`, `sysctl vm.swapusage`, `ps -Ao rss,pid,etime,command -m \| head -20` | Under 40% free or swap over 2 GB; any game page, model render or test run not held under the heavy slot; any dev server whose check has ended |
+| Memory | `memory_pressure \| tail -1`, `sysctl vm.swapusage`, `ps -Ao rss,pid,etime,command -m \| head -20` | Under 40% free or swap growing; any game page, model render or test run not held under the heavy slot; any dev server whose check has ended |
 | Worktrees | `git worktree list`, `du -sh`, `git status --short --ignored`, in this repository, the engine's and Day Hike's | Its commits are all on `main`, or its session is archived or has moved to another worktree |
 | Packages and builds | `node_modules`, `dist` in the worktrees | The work is live |
 | Processes | `ps -axo pid,ppid,etime,rss,command` for dev servers, test runners, headless browsers, `session-manager-plugin`, hung uploads | Its machine, worktree or session is gone, or its job ended |
