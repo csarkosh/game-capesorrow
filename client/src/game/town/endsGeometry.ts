@@ -30,7 +30,7 @@ export function endsGeometry(g: TownGround, flat: Sink, solid: Sink): void {
   const surf = new Surface(g, flat);
   for (const e of g.plan.ends) {
     const st = g.plan.streets[e.street];
-    if (st === undefined) continue;
+    if (st === undefined || e.kind === "bridge") continue;
     const x = g.anchor.x + e.x;
     const z = g.anchor.z + e.z;
     const cw = st.roadway / 2;

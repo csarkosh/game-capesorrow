@@ -73,7 +73,7 @@ describe("streets end the way streets end", () => {
       const { plan } = townFor(seed);
       for (const e of plan.ends) {
         const st = plan.streets[e.street] as (typeof plan.streets)[number];
-        if (st.kind === "alley" || e.kind === "landing") continue;
+        if (st.kind === "alley" || e.kind === "landing" || e.kind === "bridge") continue;
         // The street ends `PAST_LAST_LOT` m past where a block last stands beside it (the block's corner is up to a half width and a little more off).
         const d = distanceToBlocks(plan, e);
         worst = Math.max(worst, d - st.width / 2);
@@ -84,7 +84,7 @@ describe("streets end the way streets end", () => {
   });
 
   it("makes each end of one kind, a turnaround or a barricade, and some of each over forty seeds", () => {
-    const seen = { turnaround: 0, barricade: 0, landing: 0 };
+    const seen = { turnaround: 0, barricade: 0, landing: 0, bridge: 0 };
     for (const seed of SEEDS) for (const e of townFor(seed).plan.ends) seen[e.kind]++;
     expect(seen.turnaround).toBeGreaterThan(20);
     expect(seen.barricade).toBeGreaterThan(20);

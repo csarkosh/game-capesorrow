@@ -565,6 +565,7 @@ export function planSvg(plan: TownPlan, site: TownSite, options: SvgOptions = {}
   }
   // The made ends of streets: a gravel bulb for a turnaround, a red bar for a barricade, a blue one for a landing at the water.
   for (const e of plan.ends) {
+    if (e.kind === "bridge") continue;
     const nx = e.dz;
     const nz = -e.dx;
     const w = (plan.streets[e.street]?.roadway ?? 8) / 2;

@@ -208,7 +208,7 @@ export function planTown(site: TownSite, kind: TownKind): TownPlan {
   streets = trimmed.streets;
   const seams = remapSeams(layout.seams, trimmed.map);
 
-  const madeEnds = findEnds(streets, site, layout.quay, layout.fill, stageRng(seed, "ends"));
+  const madeEnds = findEnds(streets, site, layout.quay, layout.fill, stageRng(seed, "ends"), layout.townBridge);
   // The roads out of town continue some of those ends from the grid; where a road leaves, the street has no end to make.
   const rngRoads = stageRng(seed, "roads");
   const { roads, ends } = planRoads(site, streets, madeEnds, blocks.map((b) => b.polygon), names, townName, rngRoads);

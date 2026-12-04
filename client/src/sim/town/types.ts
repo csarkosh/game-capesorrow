@@ -192,7 +192,7 @@ export type Yard = {
 };
 
 /** What a street's end made by the plan is: a turnaround (a gravel bulb to turn in), a barricade, or a landing at the water. */
-export type EndKind = "turnaround" | "barricade" | "landing";
+export type EndKind = "turnaround" | "barricade" | "landing" | "bridge";
 
 /** A street's end that is no junction: where it is, which way it points (out of the street) and what is made there. */
 export type StreetEnd = {

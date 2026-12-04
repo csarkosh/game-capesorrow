@@ -50,7 +50,7 @@ describe("a town's streets serve its buildings", () => {
         if (st.kind === "alley" || st.kind === "wharf" || st.seam === true) continue;
         const p: Vec = { x: e.x, z: e.z };
         // A landing is by the water, and a street that runs on as a road out is the road's; any other end is within reach of what it served.
-        if (e.kind === "landing") continue;
+        if (e.kind === "landing" || e.kind === "bridge") continue;
         // (A block with a building on it keeps a street along it, so that it has one, however far into the block the building stands: an end that stands by such a block is served.)
         const near = real.some((b) => nearBuilding(plan, b, p, 40, "footprint")) || plan.blocks.some((bl) => built.includes(bl.id) && bl.polygon.some((q, k) => segDist(p, q, bl.polygon[(k + 1) % bl.polygon.length] as Vec) <= 25));
         const toRoad = plan.roads.some((r) => dist(r.points[0] as Vec, p) < 30);
@@ -59,11 +59,11 @@ describe("a town's streets serve its buildings", () => {
     }
   });
 
-  it("keeps the seams naming a street of the plan, and no street ends of its own accord in the forest: every end the plan lists is a landing or a made end", () => {
+  it("keeps the seams naming a street of the plan, and no street ends of its own accord in the forest: every end the plan lists is a landing, a made end or the town bridge's", () => {
     for (const seed of SEEDS) {
       const { plan } = townFor(seed);
       for (const s of plan.seams) expect(s.street === -1 || plan.streets[s.street] !== undefined, `seed ${seed}`).toBe(true);
-      for (const e of plan.ends) expect(["landing", "turnaround", "barricade"], `seed ${seed}`).toContain(e.kind);
+      for (const e of plan.ends) expect(["landing", "turnaround", "barricade", "bridge"], `seed ${seed}`).toContain(e.kind);
     }
   });
 });

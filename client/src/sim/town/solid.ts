@@ -23,6 +23,7 @@
 import { bearingU } from "./bearings.js";
 import { constrainRails } from "./decks.js";
 import { constrainBridge, constrainPylons } from "./bridgeDeck.js";
+import { constrainTownBridge } from "./townBridgeDeck.js";
 import { constrainJetty } from "./jettyDeck.js";
 import { constrainTrestle } from "./railDeck.js";
 import { HULL_RADIUS } from "./hull.js";
@@ -249,6 +250,8 @@ export function townConstrain(world: { readonly forest: { readonly seed: number 
     if (constrainBridge(world.forest.seed, pos, vel)) moved = true;
     // Its pylons, beside the approaches, and the river mouth's jetties' lights (`jettyDeck.ts`).
     if (constrainPylons(world.forest.seed, pos, vel)) moved = true;
+    // And the town bridge's (`townBridgeDeck.ts`).
+    if (constrainTownBridge(world.forest.seed, pos, vel)) moved = true;
     if (constrainJetty(world.forest.seed, pos, vel)) moved = true;
     if (!moved) return;
   }

@@ -150,7 +150,7 @@ function touchesStreet(streets: readonly Street[], skip: number, p: Vec): boolea
  * What each end of each street is. A junction has no end to make. An end within `LANDING_REACH` of the natural shore or of the
  * quay is a landing; any other is made: a turnaround or a barricade, drawn from a stream of its own.
  */
-export function findEnds(streets: readonly Street[], site: TownSite, quay: { a: Vec; b: Vec }, fill: readonly { polygon: Poly }[], rng: Rng): StreetEnd[] {
+export function findEnds(streets: readonly Street[], site: TownSite, quay: { a: Vec; b: Vec }, fill: readonly { polygon: Poly }[], rng: Rng, bridge: { readonly a: Vec; readonly b: Vec } | null = null): StreetEnd[] {
   const ends: StreetEnd[] = [];
   for (const st of streets) {
     if (!GRID.includes(st.kind) && st.kind !== "alley") continue;
@@ -161,7 +161,8 @@ export function findEnds(streets: readonly Street[], site: TownSite, quay: { a: 
       const len = dist(p, q);
       const dir = { x: (p.x - q.x) / len, z: (p.z - q.z) / len };
       const water = (site.estuary !== undefined && inEstuaryWater(site, p, LANDING_REACH)) || p.x - shoreAt(site, p.z) < LANDING_REACH || segDist(p, quay.a, quay.b) < LANDING_REACH || fill.some((f) => f.polygon.some((c) => dist(c, p) < LANDING_REACH));
-      const kind: EndKind = water ? "landing" : chance(rng, 0.55) ? "turnaround" : "barricade";
+      // The town bridge's landings are where the deck begins: no end is made there.
+      const kind: EndKind = bridge !== null && (dist(p, bridge.a) < 0.5 || dist(p, bridge.b) < 0.5) ? "bridge" : water ? "landing" : chance(rng, 0.55) ? "turnaround" : "barricade";
       ends.push({ street: st.id, at, x: p.x, z: p.z, dx: dir.x, dz: dir.z, kind });
     }
   }

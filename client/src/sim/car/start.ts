@@ -8,6 +8,7 @@ import type { GroundField } from "@csarkosh/engine/sim/ground";
 import { baseGround, withDecks } from "../town/decks.js";
 import { planFor } from "../town/planFor.js";
 import { withBridges } from "../town/bridgeDeck.js";
+import { withTownBridge } from "../town/townBridgeDeck.js";
 import { withJetties } from "../town/jettyDeck.js";
 import { withTrestles } from "../town/railDeck.js";
 import { siteFor } from "../town/siteFor.js";
@@ -30,9 +31,9 @@ const STEP = 6.5, REACH = 78;
 /** How much room the spawning player has from the car's footprint, past the hull's radius, metres: a few strides to walk before the car's side. */
 const SPAWN_ROOM = 3;
 
-/** The ground the game is walked on: the engine's with the streets' trough filled, the harbour's decks, the railroad's trestles, the river mouth's jetties and the highway's bridge laid over it. */
+/** The ground the game is walked on: the engine's with the streets' trough filled, the harbour's decks, the railroad's trestles, the river mouth's jetties, the highway's bridge and the town bridge laid over it. */
 export function walkGround(seed: number): GroundField {
-  return withBridges(withJetties(withTrestles(withDecks(withStreets(baseGround(seed), seed), seed), seed), seed), seed);
+  return withTownBridge(withBridges(withJetties(withTrestles(withDecks(withStreets(baseGround(seed), seed), seed), seed), seed), seed), seed);
 }
 
 const WHEELS = new Float64Array(8);

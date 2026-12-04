@@ -878,7 +878,7 @@ function markDeadEnds(out: Junction[], inp: JunctionInput, byId: (id: number) =>
       const fwd = l.dx * g.tx + l.dz * g.tz > 0;
       const farEnd = fwd ? "b" : "a";
       const end = inp.ends.find((e) => e.street === l.street && e.at === farEnd);
-      if (end === undefined || end.kind === "landing") return l;
+      if (end === undefined || end.kind === "landing" || end.kind === "bridge") return l;
       const so = (l.x - g.ax) * g.tx + (l.z - g.az) * g.tz;
       for (let c = 0; c < out.length; c++) {
         if (c === a) continue;

@@ -354,6 +354,12 @@ function buildMapData(seed: number): MapData {
       }
     }
   }
+  // The town bridge: Bridge Street carried over the river from landing to landing (the plan's two streets end at its landings), the stretch marked as a bridge as the highway's is.
+  if (plan.townBridge !== null) {
+    const tb = plan.townBridge;
+    const bs = plan.streets.find((q) => q.name === "Bridge Street");
+    if (bs !== undefined) addStreet({ x0: ax + tb.a.x, z0: az + tb.a.z, x1: ax + tb.b.x, z1: az + tb.b.z, w: bs.roadway, cls: CLASS_OF[bs.kind], name: bs.name, rw: bs.width, bridge: true });
+  }
   // The highway carried on, by the world's own line for it.
   const carry = (from: { x: number; z: number } | null, to: number, name: string): void => {
     if (from === null) return;

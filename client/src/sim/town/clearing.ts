@@ -747,7 +747,7 @@ function indexOf(plan: TownPlan): Index {
   }
   for (const e of plan.ends) {
     const st = plan.streets[e.street];
-    if (st === undefined) continue;
+    if (st === undefined || e.kind === "bridge") continue;
     const cw = st.roadway / 2;
     if (e.kind === "turnaround") {
       // The bulb, and the strip that joins it to the pavement's square end.
