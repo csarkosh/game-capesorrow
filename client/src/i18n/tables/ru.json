@@ -549,7 +549,24 @@
   "choose": "выбрать",
   "order": "заказать",
   "put away": "убрать",
-  "Tap a line to order": "Коснитесь строки, чтобы заказать"
+  "Tap a line to order": "Коснитесь строки, чтобы заказать",
+  "Warning": "Предупреждение",
+  "This game contains flashing images and sudden sounds.": "В этой игре есть мигающие кадры и внезапные звуки.",
+  "Play without flashing": "Играть без мерцания",
+  "Reduced motion is on, so it plays without flashing.": "Включено уменьшение движения, поэтому игра идёт без мерцания.",
+  "Click to begin": "Нажмите, чтобы начать",
+  "Almost there...": "Почти готово...",
+  "Play the opening again": "Показать вступление ещё раз",
+  "The opening plays on your next Play.": "Вступление начнётся при следующем запуске.",
+  "coldopen plays only in a development build, or with ?cmd=debug in the address.": "coldopen работает только в сборке для разработки или с ?cmd=debug в адресе.",
+  "coldopen takes one look or none: plain, dry or plaindry.": "coldopen принимает один вариант или ни одного: plain, dry или plaindry.",
+  "The opening is never played in a party.": "В группе вступление никогда не показывается.",
+  "There is no opening to play here.": "Здесь нет вступления для показа.",
+  "coldstate and coldnext work only in a development build, or with ?cmd=debug in the address.": "coldstate и coldnext работают только в сборке для разработки или с ?cmd=debug в адресе.",
+  "The opening is not playing.": "Вступление сейчас не идёт.",
+  "coldskip belongs on the title page's address (?cmd=debug;coldskip), where it skips the opening at Play.": "coldskip указывается в адресе титульной страницы (?cmd=debug;coldskip), где он пропускает вступление при запуске.",
+  "W A S D to drive, Space for the handbrake, Shift for Sport": "W A S D для езды, Space для ручного тормоза, Shift для Sport",
+  "The stick drives. Double-tap the screen for the handbrake.": "Рулит стик. Ручной тормоз: дважды коснитесь экрана."
  },
  "signPatterns": [
   [

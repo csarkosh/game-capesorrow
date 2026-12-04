@@ -34,6 +34,7 @@ import { SWAY_INPUT } from "../hand/armSway.js";
 import { mapFrameFor } from "../map/mapFeed.js";
 import { MoveButton } from "@csarkosh/engine/sim/core";
 import { SWAY_GROUND } from "./bodySway.js";
+import { CAR_HELD } from "./carHeld.js";
 import type { GaugeFeed } from "./gauges.js";
 import { VIEW_SEEN } from "./viewKeys.js";
 import { drinksNow } from "../../sim/needs/needs.js";
@@ -234,6 +235,8 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
     // The town's knockables are read only where there is a car to touch them.
     const knockables = list.length === 0 ? null : knockablesFor(world === undefined ? state.rngSeed : world.forest.seed);
     touchedNow.clear();
+    // A car a scene holds is silent, and what it was is not compared with what it is after: its stop is no hit.
+    if (CAR_HELD.on) marks.clear();
     for (let i = 0; i < list.length; i++) {
       const c = list[i] as Car;
       const fast = Math.hypot(c.speed, c.slip);
@@ -279,7 +282,7 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
     touched = touchedNow;
     touchedNow = spare;
     if (marks.size > list.length) for (const id of marks.keys()) if (carOf(list, id) === undefined) marks.delete(id);
-    if (nearest === null) {
+    if (nearest === null || CAR_HELD.on) {
       voiceOn = false;
       audio.car(null);
     } else {
@@ -301,7 +304,7 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       voice.distance = best;
       voiceOn = true;
     }
-    audio.horn(hornAt < HEARD_WITHIN ? earshot(hornAt) : 0);
+    audio.horn(hornAt < HEARD_WITHIN && !CAR_HELD.on ? earshot(hornAt) : 0);
     const phase = self === undefined ? -1 : self.ride.phase;
     if (lastPhase >= 0 && phase >= 0 && (phase === FOOT) !== (lastPhase === FOOT)) audio.door();
     lastPhase = phase;

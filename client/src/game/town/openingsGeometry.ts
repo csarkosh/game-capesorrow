@@ -23,12 +23,13 @@ import { cutWall, doorIn, doorSteps, pairedDoors, pane, pickOf, reveal, STEP_WID
 import { planFront } from "./frontGeometry.js";
 import { drawFlank, flankLayout, flankWalls, type FlankIn } from "./flankGeometry.js";
 import type { Xf } from "./roomGeometry.js";
-import { drawWindow, isMasonry, type WinCtx } from "./windowGeometry.js";
+import { drawWindow, isMasonry, litOpening, type LitOpening, type WinCtx } from "./windowGeometry.js";
 import { NEVER_CODE, PORCH, PORCH_GLOW, inDowntown, isHome, looseWindowCode, porchCode, windowCodes } from "./windowNight.js";
 import type { Detail, FillReport, TownGround } from "./townTypes.js";
 import type { Surface } from "./townSurface.js";
 
-export type WallPlan = { holes: Hole[]; draws: (() => void)[] };
+/** A wall's plan: the holes `cutWall` leaves, what fills each (drawn once the wall is cut), and the windows of it drawn lit by their night codes. */
+export type WallPlan = { holes: Hole[]; draws: (() => void)[]; lit: LitOpening[] };
 
 export type PlanCtx = {
   readonly g: TownGround;
@@ -138,7 +139,7 @@ function walkHeight(g: PlanCtx["g"], x: number, z: number): number {
 
 export function planWalls(c: PlanCtx): WallPlan[] {
   const { b, walls, out, glass, floorY, wallTop, detail, use } = c;
-  const plans: WallPlan[] = walls.map(() => ({ holes: [], draws: [] }));
+  const plans: WallPlan[] = walls.map(() => ({ holes: [], draws: [], lit: [] }));
   const blocked = blockedWalls(c);
   // The walls that look onto a street (`flankGeometry.ts`) have a front of their own, in the place of the few uneven openings of the rest.
   const flankIn: FlankIn = { g: c.g, b, use, walls, frontAt: c.frontAt, frontFloorY: c.frontFloorY, top: c.lowTop ?? wallTop };
@@ -155,6 +156,7 @@ export function planWalls(c: PlanCtx): WallPlan[] {
     const f = planFront({ ...(c.portico === undefined || c.portico === null ? {} : { portico: c.portico }), ...(c.report === undefined ? {} : { report: c.report }), ...(c.haze === undefined ? {} : { haze: c.haze }), ...(c.through === true ? { through: true } : {}), out, glass, w: front, xf: c.xf, b, use, floorY: c.frontFloorY, wallTop, detail, wall: c.wall, surface: c.surfaceOf, groundAt: (s, off) => groundAt(front, s, off), block: blockOfLot(c.g.plan.lots, b.lot, b.id), late: inDowntown(c.g.plan, b) });
     const p = plans[c.frontAt] as WallPlan;
     p.holes.push(...f.holes);
+    p.lit.push(...f.lit);
     p.draws.push(() => f.draw());
   } else if (c.profile === "house" && use !== undefined && c.xf !== null && use.windows.length + (use.door ? 1 : 0) > 0) {
     houseWindows({ ...c, floorY: c.frontFloorY }, plans, blocked.map((x, k) => x || flanks[k] !== null), ctxW, fh);
@@ -172,6 +174,7 @@ export function planWalls(c: PlanCtx): WallPlan[] {
       const d = drawFlank(flankIn, fl, { out, glass, detail, through: c.through === true, wall: c.wall, surfaceOf: c.surfaceOf }, flankLayout(flankIn, fl));
       (plans[i] as WallPlan).holes.push(...d.holes);
       (plans[i] as WallPlan).draws.push(...d.draws);
+      (plans[i] as WallPlan).lit.push(...d.lit);
       return;
     }
     if (blocked[i] || w.length < 2.4) return;
@@ -185,6 +188,8 @@ export function planWalls(c: PlanCtx): WallPlan[] {
       p.holes.push(hole);
       const state = c.vacant ? "boarded" : pickOf(["blinds", "curtained", "dark", "lit", "blinds"] as const, seed * 17 + k, 467);
       const night = looseWindowCode(b, seed * 19 + k, c.profile === "industrial" && !c.vacant ? "dark" : state);
+      const on = litOpening(b.id, w, hole.s0, hole.s1, hole.y0, hole.y1, c.profile === "industrial" && !c.vacant ? "dark" : state, night, false);
+      if (on !== null) p.lit.push(on);
       p.draws.push(() => drawWindow({ ...ctxW, detail: "low" }, w, hole.s0, hole.s1, hole.y0, hole.y1, c.profile === "industrial" && !c.vacant ? "dark" : state, "none", seed * 19 + k, hash01(seed + k, 468) < 0.25 && b.era > 1960, "none", false, { night }));
     }
     if (open.door !== null) backDoor(c, w, p, seed, open.door, open.dock, open.platform);
@@ -271,6 +276,8 @@ function plainFront(c: PlanCtx, plans: WallPlan[], ctxW: WinCtx, fh: number): vo
       p.holes.push(hh);
       const state = vacant ? "boarded" : pickOf(["blinds", "curtained", "lit", "dark", "blinds"] as const, b.id * 5 + j + k, 483);
       const night = looseWindowCode(b, k * 9 + j, state);
+      const on = litOpening(b.id, w, hh.s0, hh.s1, hh.y0, hh.y1, state, night, true);
+      if (on !== null) p.lit.push(on);
       p.draws.push(() => drawWindow(ctxW, w, hh.s0, hh.s1, hh.y0, hh.y1, state, "none", k * 9 + j, hash01(b.id * 7 + j, 484) < 0.2 && b.era > 1960, "none", false, { night }));
     }
   }
@@ -349,6 +356,8 @@ function houseWindows(c: PlanCtx, plans: WallPlan[], blocked: boolean[], ctxW: W
     if (g.heightAt(w.ax + w.tx * s, w.az + w.tz * s) > y0 - 0.25) return;
     const hole: Hole = { s0: s - ww / 2, s1: s + ww / 2, y0, y1: y0 + wh };
     (plans[i] as WallPlan).holes.push(hole);
+    const on = litOpening(b.id, w, hole.s0, hole.s1, hole.y0, hole.y1, wd.state, nights[k] as number, i === c.frontAt);
+    if (on !== null) (plans[i] as WallPlan).lit.push(on);
     (plans[i] as WallPlan).draws.push(() => drawWindow({ ...ctxW, era: replaced ? 2005 : b.era, detail: i === c.frontAt ? ctxW.detail : "low" }, w, hole.s0, hole.s1, hole.y0, hole.y1, wd.state, wd.sill, k, replaced, "none", false, { night: nights[k] as number }));
   });
   if (use.door !== null) {

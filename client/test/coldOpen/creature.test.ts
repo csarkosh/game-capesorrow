@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MeshBuilder, type MeshArrays } from "../../src/game/town/meshBuilder.js";
 import { FOV } from "../../src/film/streetPath.js";
-import { CREATURE_TUBES, creatureDigest, creatureGeometry, placeCreature, type Tube } from "../../src/film/creature.js";
+import { CREATURE_TUBES, creatureDigest, creatureGeometry, placeCreature, type Tube } from "../../src/game/coldOpen/creature.js";
 
 /** The film's frame height, px, and the pixels a radian covers at the street film's lens (a vertical field of view). */
 const FRAME_HEIGHT = 640;

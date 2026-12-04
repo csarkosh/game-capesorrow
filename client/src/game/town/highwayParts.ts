@@ -45,6 +45,8 @@ export type HighwayStream = {
   /** Each frame, with the view's planes: streams the cells by the camera's place and shows those in view. */
   seen(planes: readonly ViewFrustumPlane[]): void;
   stats(): HighwayStats;
+  /** Whether every cell the camera's last place wants is made: the road is whole round it. False until a frame has said where the camera is. */
+  stands(): boolean;
   dispose(): void;
 };
 
@@ -82,6 +84,7 @@ export function createHighwayStream(host: RenderHost, draw: RailDraw, seed: numb
   const near = low ? LOW_NEAR_REACH : NEAR_REACH;
   const cells = new Map<number, Cell>();
   let disposed = false;
+  let streamed = false;
 
   const drop = (cell: Cell): void => {
     if (cell.owner !== null) host.jobs.cancel(cell.owner);
@@ -124,6 +127,7 @@ export function createHighwayStream(host: RenderHost, draw: RailDraw, seed: numb
   }
 
   function stream(cx: number, cz: number): void {
+    streamed = true;
     const k0 = Math.floor((cz - release) / HIGHWAY_CELL);
     const k1 = Math.floor((cz + release) / HIGHWAY_CELL);
     const wanted: Cell[] = [];
@@ -200,6 +204,11 @@ export function createHighwayStream(host: RenderHost, draw: RailDraw, seed: numb
         if (c.owner !== null) s.pending++;
       }
       return s;
+    },
+    stands() {
+      if (!streamed) return false;
+      for (const c of cells.values()) if (!c.built) return false;
+      return true;
     },
     dispose() {
       disposed = true;

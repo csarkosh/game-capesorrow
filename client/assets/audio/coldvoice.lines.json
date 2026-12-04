@@ -1,0 +1,72 @@
+[
+  {
+    "file": "coldvoice.01.mp3",
+    "id": "monster.01",
+    "seconds": 3.5774,
+    "lead": 0.16,
+    "tail": 0.3674,
+    "sha256": "503da6c469c0fc98e3608586c2ded36a1e945571c043a7eb8757ea9a6e20c62c",
+    "paragraphEnds": false,
+    "voiced": 3.05
+  },
+  {
+    "file": "coldvoice.02.mp3",
+    "id": "monster.02",
+    "seconds": 3.4206,
+    "lead": 0.15,
+    "tail": 0.2606,
+    "sha256": "8e33aba710e505845cd15ec5ad8d65ed53a2adbc072e86c41317e1aaaadffe08",
+    "paragraphEnds": false,
+    "voiced": 2.43
+  },
+  {
+    "file": "coldvoice.03.mp3",
+    "id": "monster.03",
+    "seconds": 3.6557,
+    "lead": 0.11,
+    "tail": 0.3157,
+    "sha256": "ea8499a5ff2c78c76b8938b26c06fd905e082f20fc9aed22bc19b48b45633fb0",
+    "paragraphEnds": false,
+    "voiced": 2.69
+  },
+  {
+    "file": "coldvoice.04.mp3",
+    "id": "monster.04",
+    "seconds": 4.1311,
+    "lead": 0.13,
+    "tail": 1.4811,
+    "sha256": "3dd53fcc9fc8309e5e2ed82b3a4e552c10d08e9c2be3c659ff2984f6f81d68f4",
+    "paragraphEnds": false,
+    "voiced": 1.96
+  },
+  {
+    "file": "coldvoice.05.mp3",
+    "id": "monster.05",
+    "seconds": 2.9361,
+    "lead": 0.13,
+    "tail": 0.1961,
+    "sha256": "d9b4c212b3d8c7bde164e5047ae54b52de797ab0e835aea15b11d30648f724e8",
+    "paragraphEnds": false,
+    "voiced": 2.09
+  },
+  {
+    "file": "coldvoice.06.mp3",
+    "id": "monster.06",
+    "seconds": 5.3365,
+    "lead": 0.1,
+    "tail": 1.3565,
+    "sha256": "f4ec7e38077ef8155ffa27e2a967ce925caadd4d47c1074453f59b9c8d7d8329",
+    "paragraphEnds": false,
+    "voiced": 3.33
+  },
+  {
+    "file": "coldvoice.07.mp3",
+    "id": "monster.07",
+    "seconds": 4.2043,
+    "lead": 0.21,
+    "tail": 0.9543,
+    "sha256": "53f83d07a4867ad266443720f40141e43668b21b2b0506be1d61de0fc4f237af",
+    "paragraphEnds": false,
+    "voiced": 2.59
+  }
+]

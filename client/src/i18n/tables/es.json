@@ -549,7 +549,24 @@
   "choose": "elegir",
   "order": "pedir",
   "put away": "guardar",
-  "Tap a line to order": "Toca una línea para pedir"
+  "Tap a line to order": "Toca una línea para pedir",
+  "Warning": "Aviso",
+  "This game contains flashing images and sudden sounds.": "Este juego contiene imágenes parpadeantes y sonidos repentinos.",
+  "Play without flashing": "Jugar sin parpadeos",
+  "Reduced motion is on, so it plays without flashing.": "El movimiento reducido está activado, así que se juega sin parpadeos.",
+  "Click to begin": "Haz clic para empezar",
+  "Almost there...": "Casi listo...",
+  "Play the opening again": "Reproducir la apertura otra vez",
+  "The opening plays on your next Play.": "La apertura se reproducirá en tu próxima partida.",
+  "coldopen plays only in a development build, or with ?cmd=debug in the address.": "coldopen solo funciona en una compilación de desarrollo o con ?cmd=debug en la dirección.",
+  "coldopen takes one look or none: plain, dry or plaindry.": "coldopen admite un aspecto o ninguno: plain, dry o plaindry.",
+  "The opening is never played in a party.": "La apertura nunca se reproduce en un grupo.",
+  "There is no opening to play here.": "Aquí no hay ninguna apertura que reproducir.",
+  "coldstate and coldnext work only in a development build, or with ?cmd=debug in the address.": "coldstate y coldnext solo funcionan en una compilación de desarrollo o con ?cmd=debug en la dirección.",
+  "The opening is not playing.": "La apertura no se está reproduciendo.",
+  "coldskip belongs on the title page's address (?cmd=debug;coldskip), where it skips the opening at Play.": "coldskip va en la dirección de la página del título (?cmd=debug;coldskip), donde omite la apertura al pulsar Jugar.",
+  "W A S D to drive, Space for the handbrake, Shift for Sport": "W A S D para conducir, Space para el freno de mano, Shift para Sport",
+  "The stick drives. Double-tap the screen for the handbrake.": "La palanca conduce. Toca dos veces la pantalla para el freno de mano."
  },
  "signPatterns": [
   [
