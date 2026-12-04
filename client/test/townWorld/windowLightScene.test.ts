@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { NIGHT_BASE, OFF_STEPS, nightCode } from "../../src/game/town/hours.js";
+import { NIGHT_BASE, OFF_STEPS, ON_STEPS, nightCode } from "../../src/game/town/hours.js";
 import type { Lamp } from "../../src/game/town/lampLight.js";
 import {
-  DAY_GLOW_CODE, DARK_WINDOWS_CODE, HOME_WASH_CODE, SHUT_LIGHT, WASH_FADE, WASH_FLOOR, WASH_GROUND, WASH_TOP, WINDOW_LIGHT_CODE, emptyTownReady, hoursCodeFor, keepLightUniform, lampsLitBy, townSurfaceCode, writeWash, type HomeWash,
+  DAY_GLOW_CODE, DARK_WINDOWS_CODE, FORCED_RED_CODE, HOME_WASH_CODE, MAX_FORCED, SHUT_LIGHT, WASH_FADE, WASH_FLOOR, WASH_GROUND, WASH_TOP, WINDOW_LIGHT_CODE, emptyTownReady, hoursCodeFor, keepLightUniform, lampsLitBy, townSurfaceCode, writeSceneKeep, writeWash, type HomeWash,
 } from "../../src/game/town/townMaterial.js";
-import { NEVER_CODE, WINDOW_GLOW_MAX, litEveryKeeps, onStepOf, redInScene } from "../../src/game/town/windowNight.js";
+import { NEVER_CODE, WINDOW_GLOW_MAX, litKept, onStepOf, redInScene } from "../../src/game/town/windowNight.js";
 import { TITLE_WINDOWS } from "../../src/titleLook.js";
 
 /**
@@ -18,14 +18,38 @@ const src = (path: string): string => readFileSync(new URL(`../../src/game/town/
 const stripped = (path: string): string => src(path).replace(/\/\*[\s\S]*?\*\//g, "");
 
 describe("the scene's keep of the town's light", () => {
-  it("is everything kept by default, and carries the scene's shops and its one-in-so-many to the uniform", () => {
-    expect(keepLightUniform(undefined)).toEqual([1, 1, 0, 0]);
-    expect(keepLightUniform(TITLE_WINDOWS)).toEqual([1, 1, 0, 0]);
-    expect(keepLightUniform({ colour: [1, 0, 0], gain: 3, shops: 0, litEvery: 3 })).toEqual([0, 3, 0, 0]);
-    expect(emptyTownReady().townKeep).toEqual([1, 1, 0, 0]);
+  it("is everything kept by default, and carries the scene's shops and its on-steps kept to the uniform", () => {
+    expect(ON_STEPS).toBe(50);
+    expect(keepLightUniform(undefined)).toEqual([1, 50, 0, 0]);
+    expect(keepLightUniform(TITLE_WINDOWS)).toEqual([1, 50, 0, 0]);
+    expect(keepLightUniform({ colour: [1, 0, 0], gain: 3, shops: 0, litSteps: 10 })).toEqual([0, 10, 0, 0]);
+    expect(emptyTownReady().townKeep).toEqual([1, 50, 0, 0]);
+    expect(emptyTownReady().townKeepAt).toEqual([0, 0, 0, 0]);
+    for (let i = 0; i < MAX_FORCED; i++) expect(emptyTownReady()[`townForce${i}`]).toEqual([0, 0, 0, 0]);
+    expect(MAX_FORCED).toBe(4);
     // The title film asks none of it.
-    expect("shops" in TITLE_WINDOWS || "litEvery" in TITLE_WINDOWS).toBe(false);
+    expect("shops" in TITLE_WINDOWS || "litSteps" in TITLE_WINDOWS).toBe(false);
     expect(src("townParts.ts")).toContain("ready.townKeep = keepLightUniform(opts.windowLight);");
+  });
+
+  it("writes a scene's own keep in place: the circle kept whole, the on-steps kept past it, the dark windows' shares, the windows lit red", () => {
+    const ready = emptyTownReady();
+    const arrays = [ready.townKeep, ready.townKeepAt, ready.townOtherLight, ready.townForce0, ready.townForce3];
+    writeSceneKeep(ready, { x: 5, z: -7, radius: 60, litSteps: 8, darkInside: 0.2, darkOutside: 0.05, forced: [{ x: 1, y: 2, z: 3, r: 1.2 }, { x: 4, y: 5, z: 6, r: 2.5 }] });
+    expect(ready.townKeep[1]).toBe(8);
+    expect(ready.townKeepAt).toEqual([5, -7, 60, 0.2]);
+    expect(ready.townOtherLight[3]).toBe(0.05);
+    expect(ready.townForce0).toEqual([1, 2, 3, 1.2]);
+    expect(ready.townForce1).toEqual([4, 5, 6, 2.5]);
+    expect(ready.townForce2).toEqual([0, 0, 0, 0]);
+    for (const [i, a] of [ready.townKeep, ready.townKeepAt, ready.townOtherLight, ready.townForce0, ready.townForce3].entries()) expect(a).toBe(arrays[i]);
+    // More than it holds: the first `MAX_FORCED`.
+    writeSceneKeep(ready, { x: 0, z: 0, radius: 0, litSteps: 50, darkInside: 0, darkOutside: 0, forced: [0, 1, 2, 3, 4, 5].map((k) => ({ x: k, y: 0, z: 0, r: 1 })) });
+    expect(ready.townForce3).toEqual([3, 0, 0, 1]);
+    const parts = src("townParts.ts");
+    expect(parts).toContain("sceneKeep?: (seed: number) => SceneKeep | null");
+    expect(parts).toContain("const keep = opts.sceneKeep?.(forest.seed) ?? null;");
+    expect(parts).toContain("if (keep !== null) writeSceneKeep(ready, keep);");
   });
 
   it("darkens every glow with a unit's hours by the shops' share: its room and its lit sign, as a shut unit is, by day as by night", () => {
@@ -57,36 +81,49 @@ describe("the scene's keep of the town's light", () => {
     expect(file.match(/material\.townOtherLight/g)).toHaveLength(1);
   });
 
-  it("keeps one in `litEvery` of the windows lit in play, by its own on-step, in the same branch as the film's red", () => {
+  it("keeps a window lit in play where its on-step is under the scene's or it stands in the circle kept whole, in the same branch as the film's red", () => {
     const file = stripped("shaders/townWindowLight.wgsl");
-    expect(file).toContain("material.townKeep.y");
-    expect(WINDOW_LIGHT_CODE).toContain("non-material.townKeep.y*floor(non/material.townKeep.y)<0.5");
+    expect(WINDOW_LIGHT_CODE).toContain("if(non<material.townKeep.y||length(input.worldPos.xz-material.townKeepAt.xy)<material.townKeepAt.z){");
     // Only on the branch gated on the film's gain: play's windows are never cut.
     expect(file.indexOf("material.townKeep.y")).toBeGreaterThan(file.indexOf("material.townWindowLight.w>0.0"));
     // The glass of a window cut shows its dull unlit pane, as a window off at the hour does.
     const night = hoursCodeFor(false);
     expect(night).toContain("baseColor=baseColor+ndull*(1.0-nlit);");
     expect(night.indexOf("var nlit=nsh;")).toBeLessThan(night.indexOf(WINDOW_LIGHT_CODE));
+    // The never-lit windows the film lights: the full share in the circle, the scene's own past it.
+    expect(DARK_WINDOWS_CODE).toContain("let dsh=select(material.townOtherLight.w,material.townKeepAt.w,length(input.worldPos.xz-material.townKeepAt.xy)<material.townKeepAt.z);");
+    expect(DARK_WINDOWS_CODE).toContain("if(dwh<dsh){");
   });
 
   it("chooses the windows kept by their on-step, the same as the shader's, from the windows lit in play", () => {
     expect(onStepOf(nightCode(7, 12))).toBe(7);
     expect(onStepOf(NIGHT_BASE + 29 * OFF_STEPS + 27)).toBe(29);
-    expect(litEveryKeeps(nightCode(0, 12), 3)).toBe(true);
-    expect(litEveryKeeps(nightCode(1, 12), 3)).toBe(false);
-    expect(litEveryKeeps(nightCode(2, 12), 3)).toBe(false);
-    expect(litEveryKeeps(nightCode(3, 12), 3)).toBe(true);
-    for (let on = 0; on < 30; on++) expect(litEveryKeeps(nightCode(on, 12), 1)).toBe(true);
-    // A third of the on-steps a home's window is lit at (0 to 29).
-    expect(Array.from({ length: 30 }, (_, on) => litEveryKeeps(nightCode(on, 12), 3)).filter(Boolean)).toHaveLength(10);
+    expect(litKept(nightCode(9, 12), 10)).toBe(true);
+    expect(litKept(nightCode(10, 12), 10)).toBe(false);
+    for (let on = 0; on < 30; on++) expect(litKept(nightCode(on, 12), ON_STEPS)).toBe(true);
+    // A third of the on-steps a home's window is lit at (0 to 29) at 10.
+    expect(Array.from({ length: 30 }, (_, on) => litKept(nightCode(on, 12), 10)).filter(Boolean)).toHaveLength(10);
     // Red in the scene: lit at the hour the film lights by, and kept; a never-lit window never is.
-    const w = { colour: [1, 0, 0] as const, gain: 5, lightsHour: 21, litEvery: 3 };
+    const w = { colour: [1, 0, 0] as const, gain: 5, lightsHour: 21, litSteps: 10 };
     expect(redInScene(nightCode(3, 12), w)).toBe(true);
-    expect(redInScene(nightCode(4, 12), w)).toBe(false);
+    expect(redInScene(nightCode(14, 12), w)).toBe(false);
     expect(redInScene(NEVER_CODE, w)).toBe(false);
     // Off before the hour (an off-step at 20:00): dark.
     expect(redInScene(nightCode(3, 0), w)).toBe(false);
-    expect(redInScene(nightCode(4, 12), { ...w, litEvery: 1 })).toBe(true);
+    expect(redInScene(nightCode(14, 12), { ...w, litSteps: undefined })).toBe(true);
+  });
+
+  it("lights red the windows and the shop rooms a scene names, in their own .wgsl file, after the dark windows and gated on the film's gain", () => {
+    const file = stripped("shaders/townForcedRed.wgsl");
+    expect(file.trim().startsWith("if(material.townWindowLight.w>0.0&&tsLayer>=0){")).toBe(true);
+    expect(FORCED_RED_CODE).not.toContain("__");
+    for (let i = 0; i < MAX_FORCED; i++) expect(FORCED_RED_CODE).toContain(`(material.townForce${i}.w>0.0&&distance(input.worldPos,material.townForce${i}.xyz)<material.townForce${i}.w)`);
+    // A window's surfaces (never lit, or lit with a window's glow) and a room's (with a unit's hours), never a lamp's.
+    expect(FORCED_RED_CODE).toContain(`abs(tsWearV.z-${NEVER_CODE.toFixed(1)})<0.5`);
+    expect(FORCED_RED_CODE).toContain(`let frRoom=tsWearV.z>0.5&&tsWearV.z<${(NIGHT_BASE - 0.5).toFixed(1)};`);
+    const surface = townSurfaceCode(false);
+    expect(surface.indexOf(FORCED_RED_CODE)).toBeGreaterThan(surface.indexOf(DARK_WINDOWS_CODE));
+    expect(townSurfaceCode(false, true)).not.toContain(FORCED_RED_CODE);
   });
 
   it("drops the lamps' thrown light when the scene's other lights are out, and a shop's window light with the shops", () => {

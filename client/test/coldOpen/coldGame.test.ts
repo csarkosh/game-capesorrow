@@ -11,7 +11,7 @@ import { EMPTY_GAME, WALK_SIDE } from "../../src/game.js";
 import { COLD_LOOK, COLD_LOOKS, COLD_RAIN, COLD_TOWN, coldLookNameOf, coldOpenGame } from "../../src/game/coldOpen/coldGame.js";
 import { modelsAhead } from "../../src/game/town/modelsAhead.js";
 import { FILES_LOOK_FRAMES, PARTY_WAIT_MS, createColdOpenSide } from "../../src/game/coldOpen/coldSide.js";
-import { COLD_RULES, COLD_WALK, STRETCH_MOST, STRETCH_TURN, coldOpening, coldSpawn, coldStart, createColdWorld, openingFor, redWindows } from "../../src/game/coldOpen/coldWorld.js";
+import { COLD_RULES, COLD_WALK, RED_REACH, STRETCH_MOST, STRETCH_TURN, coldOpening, sceneRedFor, stretchEnd, coldSpawn, coldStart, createColdWorld, openingFor, redWindows } from "../../src/game/coldOpen/coldWorld.js";
 import { CATCH_BLACK_MS, CATCH_STRIKE_MS } from "../../src/game/coldOpen/coldCatch.js";
 import type { ColdBeat } from "../../src/game/coldOpen/coldCues.js";
 import { emptyStage } from "../../src/game/coldOpen/director.js";
@@ -22,6 +22,7 @@ import { LINE_AT, START_OUT, ZOOM, barExitAt, barExitEnd, barExitStop, redLooked
 import { openingEnds } from "../../src/game/coldOpen/herVoice.js";
 import { HER_LINES, HER_MANIFEST } from "../../src/game/coldOpen/herLines.js";
 import { directorTown } from "../../src/game/coldOpen/coldTown.js";
+import { sightBlocked, townSkyline } from "../../src/game/coldOpen/skyline.js";
 import { walkGround } from "../../src/sim/car/start.js";
 import { FACE_ALONG, homeFor, pointAlong } from "../../src/game/coldOpen/home.js";
 import { COLD_WINDOWS, homeLightKnob } from "../../src/game/coldOpen/coldLight.js";
@@ -208,6 +209,77 @@ describe("the opening's last look and its zoom, on real towns", () => {
     }
     expect(openingFor(SEED, true, directorTown(SEED, walkGround(SEED)))!.zoom).toBeNull();
   }, timeLimit(300_000));
+});
+
+describe("the red windows her first look finds, on real towns", () => {
+  const SEEDS_ALL = [...Array.from({ length: 24 }, (_, i) => i + 1), 20261121];
+
+  it("over world seeds 1 to 24 and the game's: a red window in sight, across the street wherever one stands there; a third of the town's red overall where it can be", () => {
+    const counts: string[] = [];
+    for (const seed of SEEDS_ALL) {
+      const town = directorTown(seed, walkGround(seed));
+      const { door, aim } = coldOpening(seed)!;
+      const stop = barExitStop(door, aim).pos;
+      const eye = { x: stop.x, y: door.y + 1.6, z: stop.z };
+      const scene = sceneRedFor(seed)!;
+      const reds = redWindows(seed, eye, town);
+      const first = redLookedAt(door, stop, aim, reds);
+      // A red window, in sight.
+      expect(first, `seed ${seed}`).not.toBeNull();
+      expect(first!.seen, `seed ${seed}`).not.toBe(false);
+      // Across the street wherever any window or shop's glass stands there in sight of her.
+      const across = (first!.x - stop.x) * door.nx + (first!.z - stop.z) * door.nz > 0;
+      if (scene.acrossThere) expect(across, `seed ${seed}`).toBe(true);
+      // The circle kept whole is the look's reach about her stop; everything lit in play in it is red.
+      expect([scene.keep.x, scene.keep.z, scene.keep.radius]).toEqual([stop.x, stop.z, RED_REACH]);
+      const c = scene.counts;
+      expect(c.now, `seed ${seed}`).toBe(c.kept + c.past + c.forced);
+      // A third overall where the circle leaves room for it (the windows past it kept by on-step, a scatter: within a twentieth).
+      if (c.kept <= c.all / 3) expect(Math.abs(c.kept + c.past - c.all / 3), `seed ${seed}`).toBeLessThanOrEqual(c.all / 20);
+      else expect(c.past, `seed ${seed}`).toBe(0);
+      expect(c.forced, `seed ${seed}`).toBeLessThanOrEqual(3);
+      counts.push(`${seed}: ${c.before} -> ${c.now} of ${c.all} (circle ${c.kept}, forced ${c.forced}${scene.acrossThere ? "" : ", nothing across"})`);
+    }
+    expect(counts).toHaveLength(25);
+  }, timeLimit(900_000));
+
+  it("lights the nearest windows across the street red where none is red in sight there, two at least where two stand there", () => {
+    for (const seed of SEEDS_ALL) {
+      const scene = sceneRedFor(seed)!;
+      if (scene.counts.forced === 0) continue;
+      expect(scene.keep.forced.length, `seed ${seed}`).toBe(scene.counts.forced);
+      expect(scene.counts.forced, `seed ${seed}`).toBeGreaterThanOrEqual(Math.min(2, scene.candidates));
+      for (const p of scene.keep.forced) expect(p.r, `seed ${seed}`).toBeGreaterThan(0);
+    }
+  }, timeLimit(900_000));
+
+  it("ends the way's first stretch at the last point her eye sees, as well as at its first corner", () => {
+    // A straight way east from the stop, 200 m long: by the corner rule alone it runs to `STRETCH_MOST`.
+    const pts = [0, 0, 200, 0];
+    expect(stretchEnd(pts, 200, { x: 0, z: 0 }).x).toBeCloseTo(STRETCH_MOST, 9);
+    // A building stands across it from 70 m: the stretch ends short of it.
+    const end = stretchEnd(pts, 200, { x: 0, z: 0 }, (p) => p.x < 70);
+    expect(end.x).toBeLessThan(70);
+    expect(end.x).toBeGreaterThan(69);
+  });
+
+  it("ends a hidden home's stretch where her eye still sees it (seeds 5, 6, 8, 16 and 22): no building stands in the zoom's middle", () => {
+    for (const seed of [5, 6, 8, 16, 22]) {
+      expect(homeFor(seed)!.seen, `seed ${seed}`).toBe(false);
+      const ground = walkGround(seed);
+      const { door, aim } = coldOpening(seed)!;
+      const stop = barExitStop(door, aim).pos;
+      const sky = townSkyline(seed, ground);
+      expect(sightBlocked(sky, stop.x, door.y + 1.6, stop.z, aim.x, aim.y!, aim.z), `seed ${seed}`).toBe(false);
+      // And every point of the way to it.
+      const home = homeFor(seed)!;
+      for (let s = FACE_ALONG; s <= home.route.length; s += 2) {
+        const p = pointAlong(home.route.pts, s);
+        if (Math.hypot(p.x - stop.x, p.z - stop.z) >= Math.hypot(aim.x - stop.x, aim.z - stop.z) - 0.5) break;
+        expect(sightBlocked(sky, stop.x, door.y + 1.6, stop.z, p.x, ground.heightAt(p.x, p.z) + 1.6, p.z), `seed ${seed}, ${s} m`).toBe(false);
+      }
+    }
+  }, timeLimit(600_000));
 });
 
 describe("the cold open's rain", () => {

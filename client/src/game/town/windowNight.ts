@@ -87,18 +87,17 @@ export function onStepOf(code: number): number {
 }
 
 /**
- * Whether a scene that keeps one in `every` of the windows lit in play (`WindowLight.litEvery`) keeps the window whose night code is
- * `code`: one whose on-step is a whole multiple of `every`. A window's on-step is its own hash (`litCode`), so the windows kept are a
- * scatter, the same set as the shader keeps (`shaders/townWindowLight.wgsl`).
+ * Whether a scene that keeps the windows lit in play whose on-step is under `steps` (`WindowLight.litSteps`) keeps the window whose night
+ * code is `code`. A home's window's on-step is its own hash (`litCode`, 0 to 29), so the windows kept are a scatter, `steps` in 30 of them:
+ * the same set as the shader keeps (`shaders/townWindowLight.wgsl`) past the circle a scene keeps whole.
  */
-export function litEveryKeeps(code: number, every: number): boolean {
-  const on = onStepOf(code);
-  return on - every * Math.floor(on / every) < 0.5;
+export function litKept(code: number, steps: number): boolean {
+  return onStepOf(code) < steps;
 }
 
-/** Whether a window whose night code is `code` is drawn in the film's colour by a scene lit by `w`: lit at the hour its lights are lit by (`hour`, else `w.lightsHour`), and kept. */
+/** Whether a window whose night code is `code`, past any circle kept whole, is drawn in the film's colour by a scene lit by `w`: lit at the hour its lights are lit by (`hour`, else `w.lightsHour`), and kept. */
 export function redInScene(code: number, w: WindowLight, hour: number = w.lightsHour ?? 18): boolean {
-  return code !== NEVER_CODE && nightShare(code, hour) >= 0.5 && litEveryKeeps(code, w.litEvery ?? 1);
+  return code !== NEVER_CODE && nightShare(code, hour) >= 0.5 && litKept(code, w.litSteps ?? ON_STEPS);
 }
 
 /** The top of `windowLight`'s glow: a night-coded surface with a glow above 0 and at most this is a lit window (`shaders/townWindowLight.wgsl`); every lens and porch light glows more. */

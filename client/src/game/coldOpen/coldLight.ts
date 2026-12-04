@@ -5,8 +5,9 @@
  *   the rooms behind their glass and their lit signs, by their hours or with none, lit by the scene as a shut unit is; the glows the day
  *   alone lights, a vacant shop's paper, an office's blinds, a motel's windows, a pump; and the light their windows throw on the street),
  *   every other night light out (`others` 0: the street lamps' and the harbour's lenses, shown as unlit glass, and the light they throw,
- *   the porch lights, the boats' cabins), one in three of the windows lit in play kept red (`litEvery` 3, by each window's own on-step), and
- *   a third of the never-lit windows the title lights red (`darkWindows`, the same hash's lowest third).
+ *   the porch lights, the boats' cabins); of the windows lit in play and the never-lit ones the title lights red, every one about the
+ *   opening kept and the rest thinned to a third overall, and where none would be red in sight of her first look, the nearest windows
+ *   across the street lit red (`coldWindows.ts`, and each town's own keep, `sceneRedFor` in `coldWorld.ts`).
  * - **Home's wash** (`homeWashOf`, the town's part's `wash`): the house the walk heads to (`home.ts`) in a box on the plan's own axes
  *   (`homeBox`: its footprint and `WASH_SIDE` about it for the eaves, `WASH_FRONT` out over its porch and steps, from under its walls'
  *   base to over its roof), lit whole by the town's material (`shaders/townHomeWash.wgsl`): its walls and roof as if by a soft floodlight,
@@ -32,20 +33,21 @@ import { glowParams } from "@csarkosh/engine/game/postParams";
 import { exposureUnder } from "@csarkosh/engine/game/weather";
 import { stepGround } from "../../sim/town/steps/field.js";
 import { buildingLevels, roofHeights } from "../../sim/town/steps/levels.js";
-import { TITLE_LOOK, TITLE_WINDOWS } from "../../titleLook.js";
-import type { HomeWash, WindowLight } from "../town/townMaterial.js";
+import { TITLE_LOOK } from "../../titleLook.js";
+import type { HomeWash } from "../town/townMaterial.js";
 import type { townPartsWith } from "../town/townParts.js";
+import { COLD_WINDOWS } from "./coldWindows.js";
+import { sceneRedFor } from "./coldWorld.js";
 import { homeFor } from "./home.js";
 
-/** The cold open's town light: the title's red, the storefronts and every other night light dark, a third of the red windows. */
-export const COLD_WINDOWS: WindowLight = { ...TITLE_WINDOWS, others: 0, shops: 0, litEvery: 3, darkWindows: (TITLE_WINDOWS.darkWindows ?? 0) / 3 };
+export { COLD_WINDOWS };
 
 /** The town's part as the cold open asks for it: its windows' light, the title's look, no people outside or in the rooms, and no arm loaded ahead (the scene shows none). */
 export const COLD_TOWN: Parameters<typeof townPartsWith>[0] = { windowLight: COLD_WINDOWS, look: TITLE_LOOK, people: false, armsAhead: false };
 
-/** The cold open's town part with home washed in light, its numbers held by `knob` (the game's one). */
+/** The cold open's town part with home washed in light, its numbers held by `knob` (the game's one), and each town's own keep of its red windows (`sceneRedFor`). */
 export function coldTown(knob: HomeLightKnob | null): Parameters<typeof townPartsWith>[0] {
-  return { ...COLD_TOWN, wash: homeWashOf(knob) };
+  return { ...COLD_TOWN, wash: homeWashOf(knob), sceneKeep: (seed) => sceneRedFor(seed)?.keep ?? null };
 }
 
 /**

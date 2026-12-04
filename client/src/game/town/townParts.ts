@@ -88,7 +88,7 @@ import { heldBy, tradeAt } from "./handHeld.js";
 import { alongAt, walkCapacity, walkerJob, walkerWorld, type Walker } from "./walkers.js";
 import { doorsFor, hiddenByDoor, movingDoors, type DoorBook } from "./openDoors.js";
 import { standInGeometry } from "./props/vehicleStandIn.js";
-import { INTERIOR_SET, MAX_DOORS, RANK_UNITS, emptyTownReady, keepLightUniform, knockMatrix, lampsLitBy, otherLightUniform, windowLightUniform, townSurfacePlugin, writeDoors, writeKnocked, writeLamps, writeWash, type HomeWash, type KnockMove, type TownReady, type WindowLight } from "./townMaterial.js";
+import { INTERIOR_SET, MAX_DOORS, RANK_UNITS, emptyTownReady, keepLightUniform, knockMatrix, lampsLitBy, otherLightUniform, windowLightUniform, townSurfacePlugin, writeDoors, writeKnocked, writeLamps, writeSceneKeep, writeWash, type HomeWash, type SceneKeep, type KnockMove, type TownReady, type WindowLight } from "./townMaterial.js";
 import { fallenBy, knockMoves, newKnocked, stepKnocked, type Down } from "./knocked.js";
 import { MARKS_MOST, markMatrices, newStruck, rockOf, shoveMove, stepStruck, struckMoves, struckSolids } from "./struck.js";
 import { createDamageParts, type DamageParts } from "./damageParts.js";
@@ -227,11 +227,11 @@ const ROAD_FIRST_FRAMES = 600;
 
 /**
  * The town's parts, with what a film or the cold open may ask of them: its windows' light, the look its glows' gain reads (play's by default), no people (`people: false`: none outside or in the rooms, and no walkers),
- * no arm loaded before it is wanted (`armsAhead: false`), and a house washed whole in a light of its own (`wash`: read each frame at the eye on the world's seed, with the lens the frame is drawn through, none where it answers null); `townParts` (play)
+ * no arm loaded before it is wanted (`armsAhead: false`), what of its light a scene keeps where it is seen from (`sceneKeep`, read once the town's seed is known), and a house washed whole in a light of its own (`wash`: read each frame at the eye on the world's seed, with the lens the frame is drawn through, none where it answers null); `townParts` (play)
  * asks nothing. `StartAway` is the drive in's.
  */
 export const townPartsWith = (
-  opts: { windowLight?: WindowLight; look?: Partial<GameLook>; people?: boolean; armsAhead?: boolean } & { wash?: (seed: number, x: number, y: number, z: number, fov: number) => HomeWash | null } & StartAway,
+  opts: { windowLight?: WindowLight; look?: Partial<GameLook>; people?: boolean; armsAhead?: boolean } & { wash?: (seed: number, x: number, y: number, z: number, fov: number) => HomeWash | null; sceneKeep?: (seed: number) => SceneKeep | null } & StartAway,
 ): RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPartsApi> => (host: RenderHost) => {
   const look = opts.look ?? PORTASHTON_LOOK;
   // Told once the town, the road and the car stand, where the session starts on the road (`from`).
@@ -636,6 +636,8 @@ export const townPartsWith = (
       ready.townWindowLight = windowLightUniform(opts.windowLight);
       ready.townOtherLight = otherLightUniform(opts.windowLight);
       ready.townKeep = keepLightUniform(opts.windowLight);
+      const keep = opts.sceneKeep?.(forest.seed) ?? null;
+      if (keep !== null) writeSceneKeep(ready, keep);
       ready.townHour[0] = shownHour;
       ready.townGlow[0] = litGainAt(shownHour, look);
       ready.townDay[0] = daylightAt(shownHour);

@@ -9,7 +9,7 @@ import {
 } from "../../src/game/coldOpen/coldLight.js";
 import { COLD_TOWN } from "../../src/game/coldOpen/coldGame.js";
 import { directorTown } from "../../src/game/coldOpen/coldTown.js";
-import { coldOpening, redWindows } from "../../src/game/coldOpen/coldWorld.js";
+import { coldOpening, redWindows, sceneRedFor } from "../../src/game/coldOpen/coldWorld.js";
 import { barExitStop } from "../../src/game/coldOpen/barExit.js";
 import { homeFor } from "../../src/game/coldOpen/home.js";
 import { walkGround } from "../../src/sim/car/start.js";
@@ -32,18 +32,20 @@ const WASH: readonly [number, number, number] = [HOME_WASH.r, HOME_WASH.g, HOME_
 
 describe("the cold open's town light", () => {
   it("is the title's red with the storefronts dark, a third of the red windows, and no other night light", () => {
-    expect(COLD_WINDOWS).toEqual({ ...TITLE_WINDOWS, others: 0, shops: 0, litEvery: 3, darkWindows: TITLE_WINDOWS.darkWindows! / 3 });
+    expect(COLD_WINDOWS).toEqual({ ...TITLE_WINDOWS, others: 0, shops: 0, litSteps: 10, darkWindows: TITLE_WINDOWS.darkWindows! / 3 });
     // The title film's own is as it was.
     expect(TITLE_WINDOWS).toEqual({ colour: [1, 0.015, 0.01], gain: 5, others: 0.25, lightsHour: 21, rooms: 1, darkWindows: 0.2 });
     expect(COLD_TOWN).toEqual({ windowLight: COLD_WINDOWS, look: TITLE_LOOK, people: false, armsAhead: false });
     // Home's wash is the scene's game's own (its knob is one a game), laid over the same town.
     const knob = homeLightKnob(TITLE_LOOK);
     const town = coldTown(knob);
-    expect({ ...town, wash: undefined }).toEqual({ ...COLD_TOWN, wash: undefined });
+    expect({ ...town, wash: undefined, sceneKeep: undefined }).toEqual({ ...COLD_TOWN, wash: undefined, sceneKeep: undefined });
     expect(typeof town.wash).toBe("function");
+    // What the town keeps where the opening is seen from: each seed's own (`sceneRedFor`).
+    expect(typeof town.sceneKeep).toBe("function");
   });
 
-  it("looks only at windows still red: never a shop's glass", () => {
+  it("looks only at windows still red: never a shop's glass but one the town lights red for the scene", () => {
     for (const seed of SEEDS) {
       const town = directorTown(seed, walkGround(seed));
       const { door, aim } = coldOpening(seed)!;
@@ -62,7 +64,8 @@ describe("the cold open's town light", () => {
             const x = anchor.x + f.origin.x + f.t.x * ((w.s0 + w.s1) / 2) + f.n.x * 0.4;
             const z = anchor.z + f.origin.z + f.t.z * ((w.s0 + w.s1) / 2) + f.n.z * 0.4;
             const y = town.groundAt(x, z) + (w.sill + w.head) / 2;
-            for (const r of reds) expect(Math.hypot(r.x - x, r.y - y, r.z - z), `seed ${seed}`).toBeGreaterThan(0.05);
+            const lit = sceneRedFor(seed)!.forcedAt.some((p) => Math.hypot(p.x - x, p.y - y, p.z - z) <= 0.05);
+            if (!lit) for (const r of reds) expect(Math.hypot(r.x - x, r.y - y, r.z - z), `seed ${seed}`).toBeGreaterThan(0.05);
           }
         }
       }

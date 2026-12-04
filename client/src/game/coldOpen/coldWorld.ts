@@ -12,13 +12,17 @@ import type { Rules } from "@csarkosh/engine/sim/tick";
 import { WALK } from "../../net.js";
 import { flashChoice } from "../flashing.js";
 import { LINE_AT, START_OUT, barExitEnd, barExitScript, barExitStop, openingZoom, type BarDoor, type BarExitKey, type OpeningZoom, type RedWindow } from "./barExit.js";
-import { COLD_WINDOWS } from "./coldLight.js";
+import { COLD_WINDOWS } from "./coldWindows.js";
+import { directorTown } from "./coldTown.js";
+import { sightBlocked, townSkyline } from "./skyline.js";
+import type { SceneKeep } from "../town/townMaterial.js";
+import { TITLE_WINDOWS } from "../../titleLook.js";
 import type { DirectorTown } from "./director.js";
 import { HER_LINES } from "./herLines.js";
 import { openingEnds } from "./herVoice.js";
 import { FACE_ALONG, homeFor, pointAlong } from "./home.js";
 import { planFor } from "../../sim/town/planFor.js";
-import { isHome, redInScene, windowCodes } from "../town/windowNight.js";
+import { isHome, litKept, onStepOf, redInScene, windowCodes } from "../town/windowNight.js";
 import { siteFor } from "../../sim/town/siteFor.js";
 import { walkGround } from "../../sim/car/start.js";
 import { arriveOut, fromRoom, insideRooms, type InsideRoom } from "../../sim/inside/rooms.js";
@@ -60,16 +64,17 @@ const STRETCH_STEP = 0.5;
 
 /**
  * The end of the way's first stretch from `from`: walking the route from `FACE_ALONG` metres on, the last point before one leaves the way
- * to the first by more than `STRETCH_TURN` as seen from `from` (the first corner it turns), no further than `STRETCH_MOST` along it.
+ * to the first by more than `STRETCH_TURN` as seen from `from` (the first corner it turns) or is hidden from her (`seen`: a building stands
+ * between), no further than `STRETCH_MOST` along it.
  */
-export function stretchEnd(pts: readonly number[], length: number, from: { x: number; z: number }): { x: number; z: number } {
+export function stretchEnd(pts: readonly number[], length: number, from: { x: number; z: number }, seen: (p: { x: number; z: number }) => boolean = () => true): { x: number; z: number } {
   const first = pointAlong(pts, FACE_ALONG);
   const way = Math.atan2(first.x - from.x, first.z - from.z);
   let end = first;
   for (let s = FACE_ALONG + STRETCH_STEP; s <= Math.min(length, STRETCH_MOST) + 1e-9; s += STRETCH_STEP) {
     const p = pointAlong(pts, s);
     const a = Math.atan2(p.x - from.x, p.z - from.z) - way;
-    if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) > STRETCH_TURN) break;
+    if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) > STRETCH_TURN || !seen(p)) break;
     end = p;
   }
   return end;
@@ -77,7 +82,7 @@ export function stretchEnd(pts: readonly number[], length: number, from: { x: nu
 
 /**
  * The opening on a world's seed: the bar's doorway, and what she faces at its end (`aim`, with the height she looks at): home's light where
- * it is in sight from the start; else the end of the way's first stretch (`stretchEnd`), at an eye's height over the ground there; with no
+ * it is in sight from the start; else the end of the way's first stretch in her sight (`stretchEnd`), at an eye's height over the ground there; with no
  * house to go home to, along the bar's street the way it climbs, level. Null in a town with no bar.
  */
 export function coldOpening(seed: number, ground: GroundField = walkGround(seed)): { door: ColdDoor; aim: { x: number; y?: number; z: number } } | null {
@@ -89,7 +94,9 @@ export function coldOpening(seed: number, ground: GroundField = walkGround(seed)
   if (home !== null && home.seen) return { door, aim: { x: home.porch.x, y: home.porch.y, z: home.porch.z } };
   if (home !== null) {
     const stop = barExitStop(door, home.porch).pos;
-    const end = stretchEnd(home.route.pts, home.route.length, stop);
+    const sky = townSkyline(seed, ground);
+    const eyeY = door.y + EYE;
+    const end = stretchEnd(home.route.pts, home.route.length, stop, (p) => !sightBlocked(sky, stop.x, eyeY, stop.z, p.x, ground.heightAt(p.x, p.z) + EYE, p.z));
     return { door, aim: { x: end.x, y: ground.heightAt(end.x, end.z) + EYE, z: end.z } };
   }
   const start = coldStart(seed, ground);
@@ -132,51 +139,178 @@ export function createColdWorld(forest: Forest, authoritative: boolean): WalkWor
 }
 
 /** The red windows looked for from the sidewalk: within this of where she stops, metres; their glass this far out of its wall for the sight test. */
-const RED_REACH = 60;
+export const RED_REACH = 60;
 const RED_OUT = 0.4;
 /** Her eye over the ground, metres. */
 const EYE = 1.6;
+/** The on-steps a home's lit window is given (`windowNight.ts`'s spread: 0 to 29). */
+const SPREAD = 30;
+/** The most windows (or shop rooms) a town lights red for the scene where none would be red in sight of her first look. */
+export const FORCED_MOST = 3;
+
+/** A window lit in play: where its red is looked for (`RED_OUT` out of its wall, at the middle of its storey), its night code, and whether it is on the front. */
+type LitWindow = { x: number; y: number; z: number; code: number; front: boolean };
+
 /**
- * The lit windows of the fronts within `RED_REACH` of `from` that the cold open's light draws red (`COLD_WINDOWS`): a home's front window, or
- * a front window of the flats or hotel rooms over a home's ground floor, that the evening lights in play (`windowCodes`, as the drawing
- * gives each its night code) and the scene keeps red at the hour its lights are lit by (`redInScene`: one in three), at the middle of its
- * storey; never home's own, which is washed white, and never a shop's glass, which is dark. Each with whether the buildings leave it in
- * sight from an eye there (`town.blocked`). The never-lit windows the title also lights red are chosen by a hash the GPU alone computes,
- * and are none of them.
+ * Every window of the town that the evening lights in play by the film's hour (`COLD_WINDOWS.lightsHour`), before any is thinned: a home's
+ * own windows, and those of the flats and hotel rooms over its ground floor (`windowCodes`, as the drawing gives each its night code); never
+ * home's own, which is washed white. A side wall's window is placed on the front's line at its station: near enough for the counts and the
+ * circle kept whole, which reach tens of metres.
  */
-export function redWindows(seed: number, from: { x: number; y: number; z: number }, town: Pick<DirectorTown, "blocked" | "groundAt">): RedWindow[] {
+function litWindows(seed: number, groundAt: (x: number, z: number) => number): LitWindow[] {
   const plan = planFor(seed);
   const { anchor } = siteFor(seed);
-  const out: RedWindow[] = [];
   const home = homeFor(seed)?.building ?? -1;
+  const lit = { ...COLD_WINDOWS, litSteps: undefined };
+  const out: LitWindow[] = [];
   for (const b of plan.buildings) {
     const use = plan.uses[b.id];
     const f = use?.frame;
     if (use === undefined || f === undefined || f === null || !isHome(b) || b.id === home) continue;
+    const storeyH = b.height / Math.max(1, b.storeys);
+    const add = (ws: typeof use.windows, codes: readonly number[]): void => {
+      ws.forEach((w, i) => {
+        const code = codes[i] as number;
+        if (!redInScene(code, lit)) return;
+        const x = anchor.x + f.origin.x + f.t.x * w.s + f.n.x * RED_OUT;
+        const z = anchor.z + f.origin.z + f.t.z * w.s + f.n.z * RED_OUT;
+        out.push({ x, y: groundAt(x, z) + (w.storey + 0.5) * storeyH, z, code, front: w.wall === "front" });
+      });
+    };
+    add(use.windows, windowCodes(b.id, use.windows));
+    for (const up of use.upper) if (up.use === "apartments" || up.use === "hotel rooms") add(up.windows, windowCodes(b.id * 100 + up.storey, up.windows));
+  }
+  return out;
+}
+
+/**
+ * What a town keeps of its red windows for the cold open (`SceneKeep`, which the town's part draws by), the window or shop rooms it lights
+ * red, and its counts. `all`: the windows lit in play; `before`: those the scene kept before it kept the opening's (one on-step in three);
+ * `kept`: those in the circle; `past`: those kept past it; `forced`: the places lit red; `now`: what is red now. `acrossThere`: whether any
+ * window or shop's glass across the street from the bar is in sight of her stop; `candidates`: how many the places lit red were chosen from.
+ */
+export type SceneRed = {
+  readonly keep: SceneKeep;
+  readonly counts: { readonly all: number; readonly before: number; readonly kept: number; readonly past: number; readonly forced: number; readonly now: number };
+  readonly acrossThere: boolean;
+  readonly candidates: number;
+  /** The places lit red, as her looks find them: `RED_OUT` out of the wall, at the middle of the window or the glass. */
+  readonly forcedAt: readonly RedWindow[];
+};
+
+const SCENE_RED = new Map<number, SceneRed | null>();
+
+/**
+ * A world seed's red windows for the cold open, made once (null in a town with no bar):
+ * - **The circle kept whole**: `RED_REACH` about her stop, the reach of the windows her first look finds. Every window lit in play there stays
+ *   red, and the never-lit windows the title lights there keep the title's share.
+ * - **The rest thinned**: past the circle, the windows whose on-step is under `litSteps`, chosen so that the town's red windows are a third of
+ *   its lit ones overall (none past it where the circle alone holds more); the never-lit ones past it at the title's share times the same.
+ * - **Lit red for the scene**: where no window lit in play stands red in sight across the street from the bar, the nearest windows or shops'
+ *   glass across the street in her sight, up to `FORCED_MOST`; where nothing stands across the street (a bar facing the water) and no red
+ *   window is in her sight toward home (where her first look turns next, `redLookedAt`), the nearest in her sight, those toward home first.
+ */
+export function sceneRedFor(seed: number): SceneRed | null {
+  if (SCENE_RED.has(seed)) return SCENE_RED.get(seed) ?? null;
+  const made = sceneRedOf(seed);
+  SCENE_RED.set(seed, made);
+  return made;
+}
+
+function sceneRedOf(seed: number): SceneRed | null {
+  const o = coldOpening(seed);
+  if (o === null) return null;
+  const { door, aim } = o;
+  const stop = barExitStop(door, aim).pos;
+  const eye = { x: stop.x, y: door.y + EYE, z: stop.z };
+  const town = directorTown(seed, walkGround(seed));
+  const near = (p: { x: number; z: number }): boolean => Math.hypot(p.x - stop.x, p.z - stop.z) <= RED_REACH;
+  const across = (p: { x: number; z: number }): boolean => (p.x - stop.x) * door.nx + (p.z - stop.z) * door.nz > 0;
+  const seen = (p: { x: number; y: number; z: number }): boolean => !town.blocked(eye.x, eye.y, eye.z, p.x, p.y, p.z);
+  const homeward = (p: { x: number; z: number }): boolean => (p.x - stop.x) * (aim.x - stop.x) + (p.z - stop.z) * (aim.z - stop.z) > 0;
+
+  // The thinning: the circle kept whole, the rest to a third overall.
+  const lit = litWindows(seed, town.groundAt);
+  const all = lit.length;
+  const kept = lit.filter(near).length;
+  const rest = all - kept;
+  const litSteps = rest > 0 ? Math.max(0, Math.min(SPREAD, Math.round((SPREAD * (all / 3 - kept)) / rest))) : SPREAD;
+  const past = lit.filter((w) => !near(w) && litKept(w.code, litSteps)).length;
+  const before = lit.filter((w) => onStepOf(w.code) % 3 === 0).length;
+
+  // The places lit red where no lit window is red in sight across the street.
+  const plan = planFor(seed);
+  const { anchor } = siteFor(seed);
+  const homeId = homeFor(seed)?.building ?? -1;
+  type Place = { at: RedWindow; place: SceneKeep["forced"][number]; d: number };
+  const places: Place[] = [];
+  for (const b of plan.buildings) {
+    const use = plan.uses[b.id];
+    const f = use?.frame;
+    if (use === undefined || f === undefined || f === null || b.id === homeId) continue;
     const ox = anchor.x + f.origin.x;
     const oz = anchor.z + f.origin.z;
-    // Not a front that cannot hold a window near enough.
-    if (Math.hypot(ox + f.t.x * (f.width / 2) - from.x, oz + f.t.z * (f.width / 2) - from.z) > RED_REACH + f.width / 2) continue;
     const storeyH = b.height / Math.max(1, b.storeys);
-    const own = windowCodes(b.id, use.windows);
-    const add = (s: number, up: number): void => {
+    const put = (s: number, up: number, inward: number, r: number): void => {
       const x = ox + f.t.x * s + f.n.x * RED_OUT;
       const z = oz + f.t.z * s + f.n.z * RED_OUT;
-      if (Math.hypot(x - from.x, z - from.z) > RED_REACH) return;
-      const y = town.groundAt(x, z) + up;
-      out.push({ x, y, z, seen: !town.blocked(from.x, from.y, from.z, x, y, z) });
+      const ground = town.groundAt(x, z);
+      const at = { x, y: ground + up, z, seen: true };
+      if (!near(at) || !seen(at)) return;
+      places.push({ at, place: { x: ox + f.t.x * s - f.n.x * inward, y: ground + up, z: oz + f.t.z * s - f.n.z * inward, r }, d: Math.hypot(x - stop.x, z - stop.z) });
     };
-    use.windows.forEach((w, i) => {
-      if (w.wall === "front" && redInScene(own[i] as number, COLD_WINDOWS)) add(w.s, (w.storey + 0.5) * storeyH);
-    });
-    for (const up of use.upper) {
-      if (up.use !== "apartments" && up.use !== "hotel rooms") continue;
-      const codes = windowCodes(b.id * 100 + up.storey, up.windows);
-      up.windows.forEach((w, i) => {
-        if (w.wall === "front" && redInScene(codes[i] as number, COLD_WINDOWS)) add(w.s, (w.storey + 0.5) * storeyH);
-      });
+    // A window on the front (its backing, at its wall), or the room behind a shop's glass (2 m in, as wide as the glass).
+    for (const w of [...use.windows, ...use.upper.flatMap((u) => u.windows)]) if (w.wall === "front") put(w.s, (w.storey + 0.5) * storeyH, 0.1, 1.3);
+    for (const u of use.units) for (const w of u.openings) if (w.cover === "none" || w.cover === "display") put((w.s0 + w.s1) / 2, (w.sill + w.head) / 2, 2, Math.max(2.5, Math.abs(w.s1 - w.s0) / 2 + 0.5));
+  }
+  places.sort((p, q) => p.d - q.d);
+  const litNear = lit.filter((w) => w.front && near(w) && seen(w));
+  const acrossPlaces = places.filter((p) => across(p.at));
+  const acrossThere = acrossPlaces.length > 0 || litNear.some(across);
+  let chosen: Place[] = [];
+  let candidates = 0;
+  if (!litNear.some(across)) {
+    if (acrossPlaces.length > 0) {
+      chosen = acrossPlaces.slice(0, FORCED_MOST);
+      candidates = acrossPlaces.length;
+    } else if (!litNear.some(homeward)) {
+      const any = [...places.filter((p) => homeward(p.at)), ...places.filter((p) => !homeward(p.at))];
+      chosen = any.slice(0, FORCED_MOST);
+      candidates = any.length;
     }
   }
+  const dark = TITLE_WINDOWS.darkWindows ?? 0;
+  return {
+    keep: { x: stop.x, z: stop.z, radius: RED_REACH, litSteps, darkInside: dark, darkOutside: Math.max(1e-4, (dark * litSteps) / SPREAD), forced: chosen.map((p) => p.place) },
+    counts: { all, before, kept, past, forced: chosen.length, now: kept + past + chosen.length },
+    acrossThere,
+    candidates,
+    forcedAt: chosen.map((p) => p.at),
+  };
+}
+
+/**
+ * The windows of the fronts within `RED_REACH` of `from` that the cold open's light draws red: a home's front window, or a front window of
+ * the flats or hotel rooms over a home's ground floor, that the evening lights in play (as `litWindows` finds them) and the town keeps red
+ * (`sceneRedFor`: inside the circle kept whole, or past it by its on-step), and the places the town lights red for the scene; never home's
+ * own, which is washed white, and never a shop's dark glass. Each with whether the buildings leave it in sight from an eye there
+ * (`town.blocked`). The never-lit windows the title also lights red are chosen by a hash the GPU alone computes, and are none of them.
+ */
+export function redWindows(seed: number, from: { x: number; y: number; z: number }, town: Pick<DirectorTown, "blocked" | "groundAt">): RedWindow[] {
+  const scene = sceneRedFor(seed);
+  const keep = scene?.keep ?? null;
+  const thinned = { ...COLD_WINDOWS, ...(keep === null ? {} : { litSteps: keep.litSteps }) };
+  const out: RedWindow[] = [];
+  const add = (p: { x: number; y: number; z: number }): void => {
+    if (Math.hypot(p.x - from.x, p.z - from.z) > RED_REACH) return;
+    out.push({ x: p.x, y: p.y, z: p.z, seen: !town.blocked(from.x, from.y, from.z, p.x, p.y, p.z) });
+  };
+  for (const w of litWindows(seed, town.groundAt)) {
+    if (!w.front) continue;
+    const inCircle = keep !== null && Math.hypot(w.x - keep.x, w.z - keep.z) < keep.radius;
+    if (inCircle || redInScene(w.code, thinned)) add(w);
+  }
+  for (const p of scene?.forcedAt ?? []) add(p);
   return out;
 }
 

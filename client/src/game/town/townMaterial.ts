@@ -69,7 +69,7 @@
  * overlay's colour and roughness (no second normal), and its wear noise has two octaves.
  */
 import {
-  ALWAYS_CODE, CODE_BASE, CODE_STRIDE, DAWN_HOUR, DUSK_HOUR, FADE_HOURS, HOURS_PER_DAY, NIGHT_BASE, NIGHT_FADE_HOURS, NIGHT_LEAD_HOURS, OFF_FIRST_HOUR, OFF_STEPS, OFF_STEP_HOURS, ON_STEP_HOURS, UNTIL_DAWN,
+  ALWAYS_CODE, CODE_BASE, CODE_STRIDE, DAWN_HOUR, DUSK_HOUR, FADE_HOURS, HOURS_PER_DAY, NIGHT_BASE, NIGHT_FADE_HOURS, NIGHT_LEAD_HOURS, OFF_FIRST_HOUR, OFF_STEPS, OFF_STEP_HOURS, ON_STEPS, ON_STEP_HOURS, UNTIL_DAWN,
 } from "./hours.js";
 import { MAX_LAMPS, type Lamp, type LampList } from "./lampLight.js";
 import { GLOW_STEPS, HEIGHT_PER_UNIT, KIND_PER_UNIT, SEED_STEPS, SURFACE_PACKED_BYTES, TINT_ONE } from "./surfacePack.js";
@@ -84,6 +84,7 @@ import windowLightSource from "./shaders/townWindowLight.wgsl?raw";
 import roomLightSource from "./shaders/townRoomLight.wgsl?raw";
 import darkWindowsSource from "./shaders/townDarkWindows.wgsl?raw";
 import homeWashSource from "./shaders/townHomeWash.wgsl?raw";
+import forcedRedSource from "./shaders/townForcedRed.wgsl?raw";
 import { INTERIOR_LAYERS } from "./interiorLayers.js";
 import { PAINT_GAIN, TOWN_LAYERS, WEAR_OVERLAY, layerIndex } from "./townLayers.js";
 import { FENCE_POST, PANELS_MOST } from "./contactShade.js";
@@ -279,6 +280,18 @@ export const ROOM_LIGHT_CODE = roomLightSource.replace(/\/\*[\s\S]*?\*\//g, "").
 export const DARK_WINDOWS_CODE = darkWindowsSource.replace(/\/\*[\s\S]*?\*\//g, "").replace("__NEVER_CODE__", f(NEVER_CODE)).replace("__TINT__", TOWN_TINT_VARYING).replace(/\s*\n\s*/g, "").trim();
 export const WINDOW_LIGHT_CODE = windowLightSource.replace(/\/\*[\s\S]*?\*\//g, "").replace("__WINDOW_GLOW_MAX__", f(WINDOW_GLOW_MAX)).replace(/\s*\n\s*/g, "").trim();
 
+/** How bright a window or a shop room a scene names is lit, of the film's gain (`shaders/townForcedRed.wgsl`): a lit window's middling glow. */
+export const FORCED_GLOW = 0.55;
+/** The windows and shop rooms a scene names lit red as WGSL (`shaders/townForcedRed.wgsl`, comments stripped, its numbers filled in), spliced after the dark windows into every surface but a sign's; off while the film's gain is 0, and where no place is named. */
+export const FORCED_RED_CODE = forcedRedSource
+  .replace(/\/\*[\s\S]*?\*\//g, "")
+  .replace("__NEVER_CODE__", f(NEVER_CODE))
+  .replaceAll("__NIGHT_FROM__", f(NIGHT_BASE - 0.5))
+  .replace("__WINDOW_GLOW_MAX__", f(WINDOW_GLOW_MAX))
+  .replace("__FORCED_GLOW__", f(FORCED_GLOW))
+  .replace(/\s*\n\s*/g, "")
+  .trim();
+
 /** How far past a washed house's box its light falls away, metres (`shaders/townHomeWash.wgsl`). */
 export const WASH_FADE = 2;
 /** The least share of the wash a surface gives back, however dark its own colour (`WASH_FLOOR` plus the rest times its colour): a dark roof still reads as lit. */
@@ -319,13 +332,51 @@ export type WindowLight = {
    * (`lampsLitBy`). Absent, 1.
    */
   shops?: number;
-  /** One in how many of the windows lit in play a scene keeps lit (by each window's own on-step: `litEveryKeeps` in `windowNight.ts`). Absent, 1: all. */
-  litEvery?: number;
+  /** The windows lit in play a scene keeps lit: those whose on-step is under this (`litKept` in `windowNight.ts`; a home's are 0 to 29). Absent, `ON_STEPS`: all. */
+  litSteps?: number;
 };
 
-/** The uniform's four floats for what a scene keeps of the town's light: the storefronts' share and the one-in-so-many of the lit windows; all kept (1, 1) when it asks for nothing. */
+/** The uniform's four floats for what a scene keeps of the town's light: the storefronts' share and the on-steps of the lit windows kept; all kept (1, `ON_STEPS`) when it asks for nothing. */
 export function keepLightUniform(w: WindowLight | undefined): [number, number, number, number] {
-  return [w?.shops ?? 1, w?.litEvery ?? 1, 0, 0];
+  return [w?.shops ?? 1, w?.litSteps ?? ON_STEPS, 0, 0];
+}
+
+/** The most windows or shop rooms a scene may light red by name. */
+export const MAX_FORCED = 4;
+
+/**
+ * What a scene keeps of the town's light where it is seen from (the cold open's opening, `game/coldOpen/coldWorld.ts`): a circle (its middle
+ * and radius) inside which every window lit in play stays lit and the never-lit windows the film lights keep their share `darkInside`;
+ * past it, the lit windows whose on-step is under `litSteps` and the never-lit windows' share `darkOutside`; and up to `MAX_FORCED` places
+ * (a point and a radius) whose windows and shop rooms are lit red whatever they are.
+ */
+export type SceneKeep = {
+  readonly x: number;
+  readonly z: number;
+  readonly radius: number;
+  readonly litSteps: number;
+  readonly darkInside: number;
+  readonly darkOutside: number;
+  readonly forced: readonly { readonly x: number; readonly y: number; readonly z: number; readonly r: number }[];
+};
+
+/** Writes a scene's keep into the uniforms, in place: the on-steps, the circle and its dark share, the dark share past it, and the places lit red (the rest off). */
+export function writeSceneKeep(ready: TownReady, k: SceneKeep): void {
+  ready.townKeep[1] = k.litSteps;
+  const at = ready.townKeepAt;
+  at[0] = k.x;
+  at[1] = k.z;
+  at[2] = k.radius;
+  at[3] = k.darkInside;
+  ready.townOtherLight[3] = k.darkOutside;
+  for (let i = 0; i < MAX_FORCED; i++) {
+    const p = k.forced[i];
+    const u = ready[`townForce${i}`] as number[];
+    u[0] = p?.x ?? 0;
+    u[1] = p?.y ?? 0;
+    u[2] = p?.z ?? 0;
+    u[3] = p?.r ?? 0;
+  }
 }
 
 /** The lamps whose light a scene lit by `w` throws: none where its other night lights are out (`others` 0), none of a shop's window light where the storefronts are dark (`shops` 0); else all of them, as given. */
@@ -577,6 +628,7 @@ export function townSurfaceCode(low: boolean, sign = false, ranked = false, set:
     "let tsBase0=baseColor;",
     `if(tsSurf.w>0.001){townGlowC=baseColor*tsSurf.w;baseColor=baseColor*(1.0-clamp(tsSurf.w,0.0,1.0));${sign ? hoursCodeFor(true) : HOURS_CODE}}`,
     sign ? "" : DARK_WINDOWS_CODE,
+    sign ? "" : FORCED_RED_CODE,
     DAY_GLOW_CODE,
     sign ? "" : BLIND_CODE,
     WIRE_CODE,
@@ -790,15 +842,16 @@ export type TownTextureSet = { readonly color: Texture2DArray; readonly data: Te
  * strength), one vec4 each, since a uniform array is not a type the material's buffer takes. `markMaterialUboDirty` after changing any.
  */
 export type TownReady = {
-  townReady: number[]; townHour: number[]; townGlow: number[]; townDay: number[]; townWindowLight: number[]; townOtherLight: number[]; townKeep: number[];
+  townReady: number[]; townHour: number[]; townGlow: number[]; townDay: number[]; townWindowLight: number[]; townOtherLight: number[]; townKeep: number[]; townKeepAt: number[];
   townWashA: number[]; townWashB: number[]; townWashC: number[]; townWashD: number[]; townLamps: number[]; townDoors: number[]; townKnocked: number[];
 } & Record<string, number[]>;
 
 export function emptyTownReady(): TownReady {
   const r: TownReady = {
-    townReady: [0], townHour: [12], townGlow: [1], townDay: [1], townWindowLight: [0, 0, 0, 0], townOtherLight: [1, 0, 0, 0], townKeep: [1, 1, 0, 0],
+    townReady: [0], townHour: [12], townGlow: [1], townDay: [1], townWindowLight: [0, 0, 0, 0], townOtherLight: [1, 0, 0, 0], townKeep: [1, ON_STEPS, 0, 0], townKeepAt: [0, 0, 0, 0],
     townWashA: [0, 0, 0, 0], townWashB: [0, 0, 0, 0], townWashC: [0, 0, 0, 0], townWashD: [0, 0, 0, 0], townLamps: [0], townDoors: [0], townKnocked: [0],
   };
+  for (let i = 0; i < MAX_FORCED; i++) r[`townForce${i}`] = [0, 0, 0, 0];
   for (let i = 0; i < MAX_DOORS; i++) {
     r[`doorA${i}`] = [0, 0, 1, 0];
     r[`doorB${i}`] = [0, 1, 1, 0];
