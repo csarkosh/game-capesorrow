@@ -24,8 +24,8 @@ const SEED = 20261121;
 const OTHER = [1, 7];
 
 /** Vertices a stop near and far, and a sign near and far, are held between: the floor says what a stop is made of, the cap what it may grow to (measured over 41 worlds: a stop near 636 to 796, far 141 to 201). */
-const NEAR = { floor: 600, cap: 850 };
-const FAR = { floor: 90, cap: 200 };
+const NEAR = { floor: 600, cap: 920 };
+const FAR = { floor: 90, cap: 150 };
 const SIGN_NEAR = { floor: 70, cap: 100 };
 const SIGN_FAR = { floor: 24, cap: 34 };
 

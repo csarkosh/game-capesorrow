@@ -286,11 +286,15 @@ function table(m: MeshBuilder, t: StopTable, u: number, z: number, lod: PadLod, 
       m.box(bx, bz, y0 + 0.42, tan[0], tan[1], TABLE_HALF_ALONG, 0.14, 0.04, TIMBER, TIMBER_TOP, true, null);
     }
   });
-  withMat("steel", () => {
-    for (const s of [-1, 1]) {
-      const lx = x + s * (TABLE_HALF_ALONG - 0.2) * tan[0];
-      const lz = z + s * (TABLE_HALF_ALONG - 0.2) * tan[1];
-      m.box(lx, lz, y0, tan[1], -tan[0], 0.04, TABLE_HALF_ACROSS - 0.1, 0.72, STEEL, STEEL, true, null);
+  // At each end two timber posts (8 by 8 cm) under the top, joined by one low cross beam that carries the two seat planks: no steel, no slab.
+  if (lod === 1) return;
+  const across: readonly [number, number] = [tan[1], -tan[0]];
+  withMat("wood", () => {
+    for (const e of [-1, 1]) {
+      const ex = x + e * (TABLE_HALF_ALONG - 0.25) * tan[0];
+      const ez = z + e * (TABLE_HALF_ALONG - 0.25) * tan[1];
+      for (const s of [-1, 1]) m.box(ex + s * 0.3 * across[0], ez + s * 0.3 * across[1], y0, tan[0], tan[1], 0.04, 0.04, 0.72, TIMBER, TIMBER, true, null);
+      m.box(ex, ez, y0 + 0.34, across[0], across[1], 0.78, 0.035, 0.06, TIMBER, TIMBER_TOP, true, null);
     }
   });
 }
