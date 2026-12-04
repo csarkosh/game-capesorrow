@@ -127,7 +127,7 @@ describe("the lookup's heap", () => {
     const { xs, zs } = places();
     let hits = 0;
     for (let i = 0; i < xs.length; i++) if (roadsideAt(SEED, xs[i] as number, zs[i] as number) >= 0) hits++;
-    expect(xs.length).toBeGreaterThan(2000);
+    expect(xs.length).toBeGreaterThan(1500);
     expect(hits, "places a stop's reach holds").toBeGreaterThan(xs.length / 4);
   });
 

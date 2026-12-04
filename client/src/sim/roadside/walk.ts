@@ -59,6 +59,9 @@ export type Drafts = {
   readonly sa: Float64Array;
   readonly sc: Float64Array;
   readonly terraced: Uint8Array;
+  /** Where the two walks of the pacing start, z: the north one at the edge of the town's excluded band (the cove's 900 m or the town's reach, whichever is further out), the south one likewise. */
+  readonly startNorth: number;
+  readonly startSouth: number;
   /** The highway's centre line's x at the stations from `cxFirst` (an index: z = cxFirst * STATION) on, `cx.length` of them. */
   readonly cx: Float64Array;
   readonly cxFirst: number;
@@ -77,15 +80,21 @@ const STATIONS = K_LAST - K_FIRST + 1;
 const J0 = SEA_REACH / OFFSET_STEP;
 const OFFSETS = (SEA_REACH + LAND_REACH) / OFFSET_STEP + 1;
 
-/** The intervals of z the walk keeps clear of, as pairs: the town's reach, the cove, every bridge and its margin. */
-function clearOf(seed: number): Float64Array {
+/** The intervals of z the walk keeps clear of, as pairs: the town's reach, the cove, every bridge and its margin; and where the pacing's two walks start (the town's band: the reach or the cove's clearance, the further out). */
+function clearOf(seed: number): { clear: Float64Array; north: number; south: number } {
   const out: number[] = [];
   const reach = townReachOf(planFor(seed));
-  if (Number.isFinite(reach.z0) && Number.isFinite(reach.z1)) out.push(COVE_Z + reach.z0, COVE_Z + reach.z1);
+  let north = COVE_Z + COVE_CLEAR;
+  let south = COVE_Z - COVE_CLEAR;
+  if (Number.isFinite(reach.z0) && Number.isFinite(reach.z1)) {
+    out.push(COVE_Z + reach.z0, COVE_Z + reach.z1);
+    if (COVE_Z + reach.z1 > north) north = COVE_Z + reach.z1;
+    if (COVE_Z + reach.z0 < south) south = COVE_Z + reach.z0;
+  }
   out.push(COVE_Z - COVE_CLEAR, COVE_Z + COVE_CLEAR);
   const spans = spansWithin(seed, SLOT_FIRST * SLOT - 400, (SLOT_LAST + 1) * SLOT + 400);
   for (const b of spans) out.push(b.zA - BRIDGE_CLEAR, b.zB + BRIDGE_CLEAR);
-  return Float64Array.from(out);
+  return { clear: Float64Array.from(out), north, south };
 }
 
 /** Whether the open stretch (lo, hi) meets any interval of `clear`. */
@@ -119,7 +128,8 @@ export function walkWorld(seed: number): Drafts {
 }
 
 function walk(seed: number): Drafts {
-  const clear = clearOf(seed);
+  const band = clearOf(seed);
+  const clear = band.clear;
   const blocked = new Uint8Array(SLOTS);
   const need = new Uint8Array(STATIONS);
   for (let si = 0; si < SLOTS; si++) {
@@ -187,6 +197,8 @@ function walk(seed: number): Drafts {
     sa: new Float64Array(n),
     sc: new Float64Array(n),
     terraced: new Uint8Array(n),
+    startNorth: band.north,
+    startSouth: band.south,
     cx: cx.slice(),
     cxFirst: K_FIRST,
   };

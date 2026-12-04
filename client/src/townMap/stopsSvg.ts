@@ -1,20 +1,21 @@
 /**
  * The highway's stops drawn as strips, from the game's own code (`sim/roadside/`): one strip a world, the coast highway from z -20 km at the left to +20 km at the right, in slots of 256 m.
  * Three rows of cells say what the land holds in each slot at each tier (the dark tier is up to 6 m of cut or a terrace, the middle 10 m, the light 20 m): a pull-off with a view (the land side),
- * a beach access and a large gas station's lot (the sides the filter allows); a fourth row is the stops themselves, at the cut allowed, each at its pad's length with its kind's colour and
- * its tier's shade. The grey area is the road's height over the sea (0 to 40 m); black is the town's reach and the 900 m of the cove, red a bridge's span and 60 m past each end.
+ * a beach access and a large gas station's lot (the sides the filter allows); a fourth row is the candidates (every pad the land can hold at the cut allowed, a tick each, coloured by kind and tier), and below it the stops the pacing chose
+ * from them (`stops.ts`), each at its pad's length with its kind's colour and its tier's shade. The grey area is the road's height over the sea (0 to 40 m); black is the town's reach and the 900 m of the cove, red a bridge's span and 60 m past each end.
  *
  * Pure: a string from what the walk made. Not part of the build (the map page is development only).
  */
-import { type StopTable } from "../sim/roadside/stops.js";
+import { type Candidates, type StopTable } from "../sim/roadside/stops.js";
 import { SLOTS, V_BEACH, V_GAS_LARGE, V_PULL, draftAt, type Drafts } from "../sim/roadside/walk.js";
-import { BRIDGE_CLEAR, BEACH, COVE_CLEAR, GAS, PULLOFF, SLOT, SLOT_FIRST, TIERS, TIER_CUT } from "../sim/roadside/tunables.js";
+import { BAY_LENGTH, BENCH_LENGTH, BRIDGE_CLEAR, BEACH, COVE_CLEAR, GAS, LOT_LENGTH, PULLOFF, SLOT, SLOT_FIRST, TIERS, TIER_CUT } from "../sim/roadside/tunables.js";
 
 /** What one strip is drawn from. `heights` are the grade line's height over the sea at the middle of each slot; `reach` the town's reach in z; `spans` the bridges' ends. */
 export type StripInput = {
   seed: number;
   drafts: Drafts;
   table: StopTable;
+  candidates: Candidates;
   heights: readonly number[];
   reach: readonly [number, number];
   spans: readonly (readonly [number, number])[];
@@ -32,13 +33,14 @@ export const KIND_NAMES: readonly string[] = ["pull-off", "beach access", "gas s
 export const STRIP_LEFT = 70;
 export const STRIP_SCALE = 0.04;
 const ROW = 8;
+const FORM_LENGTH: readonly number[] = [BAY_LENGTH, BENCH_LENGTH, BENCH_LENGTH, LOT_LENGTH];
 
 export function stripX(z: number): number {
   return STRIP_LEFT + (z + 20000) * STRIP_SCALE;
 }
 
 /** The height of one strip, pixels. */
-export const STRIP_HEIGHT = 64;
+export const STRIP_HEIGHT = 74;
 
 /** The lowest tier a variant holds at in a slot within the cut, or -1. */
 function tierOf(d: Drafts, si: number, variant: number, sides: number, cut: number): number {
@@ -57,7 +59,7 @@ function tierOf(d: Drafts, si: number, variant: number, sides: number, cut: numb
 
 /** One world's strip as an SVG group at `y`, with its seed written at the left. */
 export function stripGroup(input: StripInput, y: number, cut: number, sides: number): string {
-  const { seed, drafts, table, heights, reach, spans } = input;
+  const { seed, drafts, table, candidates, heights, reach, spans } = input;
   const out: string[] = [];
   out.push(`<text x="2" y="${y + 20}">${seed}</text>`);
   const base = y + 26;
@@ -87,6 +89,17 @@ export function stripGroup(input: StripInput, y: number, cut: number, sides: num
       out.push(`<rect x="${x.toFixed(1)}" y="${y + 30 + r * ROW}" width="${(SLOT * STRIP_SCALE).toFixed(1)}" height="${ROW - 1}" fill="${SHADES[kind]![t]}" opacity="0.9"/>`);
     }
   }
+  // The candidates: a tick for each pad the land can hold at the cut allowed.
+  for (let i = 0; i < candidates.n; i++) {
+    const kind = candidates.kind[i] as number;
+    const z = candidates.z[i] as number;
+    const tier = candidates.tier[i] as number;
+    const half = (FORM_LENGTH[candidates.variant[i] as number] as number) / 2;
+    out.push(
+      `<rect x="${stripX(z - half).toFixed(1)}" y="${y + 30 + 3 * ROW}" width="${Math.max(1.2, half * 2 * STRIP_SCALE).toFixed(1)}" height="${ROW - 2}" fill="${SHADES[kind]![tier]}" opacity="0.9">` +
+        `<title>candidate: ${KIND_NAMES[kind]}, slot ${candidates.slot[i]}, z ${z}, ${(candidates.cut[i] as number).toFixed(1)} m of cut (tier ${TIER_CUT[tier]})</title></rect>`,
+    );
+  }
   // The stops, each at its pad's length.
   for (let i = 0; i < table.n; i++) {
     const kind = table.kind[i] as number;
@@ -94,7 +107,7 @@ export function stripGroup(input: StripInput, y: number, cut: number, sides: num
     const half = (table.length[i] as number) / 2;
     const tier = table.tier[i] as number;
     out.push(
-      `<rect x="${stripX(z - half).toFixed(1)}" y="${y + 30 + 3 * ROW}" width="${Math.max(2.4, half * 2 * STRIP_SCALE).toFixed(1)}" height="${ROW}" fill="${SHADES[kind]![tier]}" stroke="#000" stroke-width="0.5">` +
+      `<rect x="${stripX(z - half).toFixed(1)}" y="${y + 30 + 4 * ROW}" width="${Math.max(2.4, half * 2 * STRIP_SCALE).toFixed(1)}" height="${ROW}" fill="${SHADES[kind]![tier]}" stroke="#000" stroke-width="0.5">` +
         `<title>stop ${i}: ${KIND_NAMES[kind]}, slot ${table.slot[i]}, z ${z}, ${table.side[i] === 1 ? "land" : "sea"} side, ${(table.cut[i] as number).toFixed(1)} m of cut (tier ${TIER_CUT[tier]}), pad ${table.length[i]} by ${table.depth[i]} m</title></rect>`,
     );
   }
@@ -109,7 +122,7 @@ export function stopsSheetSvg(inputs: readonly StripInput[], cut: number, sides:
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="Helvetica, Arial, sans-serif" font-size="9">`);
   out.push(`<rect width="100%" height="100%" fill="#ffffff"/>`);
   out.push(`<text x="10" y="14" font-size="12" font-weight="bold">The coast highway's stops, slot by slot (256 m), from the game's own code. Left is south (z -20 km), the town at the middle. Cut allowed: ${cut} m${sides === 2 ? ", both sides" : ", land side"}.</text>`);
-  out.push(`<text x="10" y="28">Rows: (a) pull-off with a view, (b) beach access, (c) gas station lot (large), (d) the stops. Darkness = tier: dark up to 6 m of cut or a terrace, mid 10 m, light 20 m. Black = the town, grey = the cove's 900 m, red = a bridge and 60 m each end.</text>`);
+  out.push(`<text x="10" y="28">Rows: (a) pull-off with a view, (b) beach access, (c) gas station lot (large), (d) the candidates, (e) the stops the pacing chose. Darkness = tier: dark up to 6 m of cut or a terrace, mid 10 m, light 20 m. Black = the town, grey = the cove's 900 m, red = a bridge and 60 m each end.</text>`);
   for (let k = 0; k < 3; k++) {
     for (let t = 0; t < 3; t++) out.push(`<rect x="${10 + k * 100 + t * 13}" y="36" width="12" height="8" fill="${SHADES[k]![2 - t]}"/>`);
     out.push(`<text x="${10 + k * 100 + 42}" y="44">${KIND_NAMES[k]}</text>`);

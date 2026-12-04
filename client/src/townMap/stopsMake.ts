@@ -26,6 +26,6 @@ export function stripInput(seed: number, cut: number, sides: number): StripInput
     w = { drafts, heights, reach: [COVE_Z + r.z0, COVE_Z + r.z1], spans };
     WALKS.set(seed, w);
   }
-  const { table } = buildStops(w.drafts, { maxCut: cut, seaStops: sides === 2 ? 1 : 0 });
-  return { seed, drafts: w.drafts, table, heights: w.heights, reach: w.reach, spans: w.spans };
+  const { table, candidates } = buildStops(w.drafts, { maxCut: cut, seaStops: sides === 2 ? 1 : 0 });
+  return { seed, drafts: w.drafts, table, candidates, heights: w.heights, reach: w.reach, spans: w.spans };
 }

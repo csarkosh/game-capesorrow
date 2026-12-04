@@ -11,7 +11,7 @@
  */
 
 /** The version of the table: raised whenever the same world gives different stops. */
-export const ROADSIDE_GEN = 1;
+export const ROADSIDE_GEN = 2;
 
 /** A slot is this much of the highway's length, metres: `s = floor(z / SLOT)`. */
 export const SLOT = 256;
@@ -93,8 +93,17 @@ export const GAS_MOUTHS_SMALL = 40;
 /** What the walk keeps clear of, metres: the town's reach is kept whole, the cove by this much each way (the town's ground digests read 850 m), a bridge's span by this much past each end. */
 export const COVE_CLEAR = 900;
 export const BRIDGE_CLEAR = 60;
-/** Between two pads on one side, metres. */
-export const PAD_GAP = 12;
+/**
+ * The pacing: the stops are chosen from the candidates by two walks outward from the town's band (`stops.ts`). The next stop is looked for between `PACE_MIN` and `PACE_MAX` metres from the last
+ * (or the walk's start), a kind that is due (`GAS_DUE`, `BEACH_DUE` metres since the last of its kind on the walk, or since its start) in the wider window from `PACE_FLOOR` to `PACE_WIDE`; no two
+ * stops are nearer than `PACE_FLOOR` between their pads' centres.
+ */
+export const PACE_MIN = 1000;
+export const PACE_MAX = 2200;
+export const GAS_DUE = 6000;
+export const BEACH_DUE = 3000;
+export const PACE_FLOOR = 600;
+export const PACE_WIDE = 3000;
 /** A point this near a pad (along and across) is the pad's for `roadsideAt`: the room the stage that grades it will want for its banks. */
 export const REACH = 30;
 
@@ -147,7 +156,12 @@ export const ROADSIDE_TUNABLES: Readonly<Record<string, number>> = {
   GAS_MOUTHS_SMALL,
   COVE_CLEAR,
   BRIDGE_CLEAR,
-  PAD_GAP,
+  PACE_MIN,
+  PACE_MAX,
+  GAS_DUE,
+  BEACH_DUE,
+  PACE_FLOOR,
+  PACE_WIDE,
   REACH,
   SALT_STOP,
   SALT_NAME,

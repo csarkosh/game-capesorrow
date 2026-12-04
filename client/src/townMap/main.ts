@@ -30,6 +30,7 @@ import { estuaryZones } from "../sim/town/port/estuary/zones.js";
 import { estuaryEnd } from "../sim/town/shore.js";
 import { countByKind, stopsDigest } from "../sim/roadside/stops.js";
 import { installStops, prepareStops } from "../sim/roadside/prepare.js";
+import { ROADSIDE_GEN } from "../sim/roadside/tunables.js";
 import { KIND_NAMES, stopsSheetSvg } from "./stopsSvg.js";
 import { stripInput } from "./stopsMake.js";
 
@@ -425,7 +426,7 @@ function showStops(root: HTMLElement, seeds: number[], cut: number, sea: boolean
   root.replaceChildren();
   const sides = sea ? 2 : 1;
   const wrap = el("div", { class: "sheet" });
-  wrap.append(el("h1", { textContent: "The coast highway's stops" }), el("div", { class: "sub", textContent: `world ${seeds.join(", ")} - cut allowed ${cut} m - ${sea ? "both sides" : "land side"} - generator version of the stops 1` }));
+  wrap.append(el("h1", { textContent: "The coast highway's stops" }), el("div", { class: "sub", textContent: `world ${seeds.join(", ")} - cut allowed ${cut} m - ${sea ? "both sides" : "land side"} - generator version of the stops ${ROADSIDE_GEN}` }));
   const input = el("input", { type: "number", value: String(seeds[0]) });
   input.onchange = () => {
     setParams({ stops: String(Math.floor(Number(input.value) || 1)) });
@@ -453,7 +454,7 @@ function showStops(root: HTMLElement, seeds: number[], cut: number, sea: boolean
     const t = inp.table;
     const kinds = countByKind(t);
     wrap.append(
-      el("h2", { textContent: `world ${inp.seed}: ${t.n} stops (${KIND_NAMES.map((n, k) => `${kinds[k]} ${n}`).join(", ")}), digest ${stopsDigest(t)}` }),
+      el("h2", { textContent: `world ${inp.seed}: ${t.n} stops chosen from ${inp.candidates.n} candidates (${KIND_NAMES.map((n, k) => `${kinds[k]} ${n}`).join(", ")}), digest ${stopsDigest(t)}` }),
     );
     const table = el("table", { class: "counts" });
     for (let i = 0; i < t.n; i++) {

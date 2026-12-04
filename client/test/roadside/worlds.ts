@@ -6,13 +6,13 @@ import "../../src/terrain.js";
 import { COVE_Z } from "@csarkosh/engine/sim/olympic";
 import { townReachOf } from "../../src/sim/town/clearing.js";
 import { planFor } from "../../src/sim/town/planFor.js";
-import { buildStops, type StopStats, type StopTable } from "../../src/sim/roadside/stops.js";
+import { buildStops, type Candidates, type StopStats, type StopTable } from "../../src/sim/roadside/stops.js";
 import { walkWorld, type Drafts } from "../../src/sim/roadside/walk.js";
 import { ALL_SEEDS } from "../town/estuaryZones.js";
 
 export const WORLDS: readonly number[] = ALL_SEEDS;
 
-export type Walked = { seed: number; drafts: Drafts; table: StopTable; stats: StopStats; reachZ: readonly [number, number] };
+export type Walked = { seed: number; drafts: Drafts; table: StopTable; stats: StopStats; candidates: Candidates; reachZ: readonly [number, number] };
 
 const CACHE = new Map<number, Walked>();
 
@@ -21,9 +21,9 @@ export function walked(seed: number): Walked {
   let w = CACHE.get(seed);
   if (w === undefined) {
     const drafts = walkWorld(seed);
-    const { table, stats } = buildStops(drafts);
+    const { table, stats, candidates } = buildStops(drafts);
     const reach = townReachOf(planFor(seed));
-    w = { seed, drafts, table, stats, reachZ: [COVE_Z + reach.z0, COVE_Z + reach.z1] };
+    w = { seed, drafts, table, stats, candidates, reachZ: [COVE_Z + reach.z0, COVE_Z + reach.z1] };
     CACHE.set(seed, w);
   }
   return w;
