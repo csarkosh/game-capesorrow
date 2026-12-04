@@ -23,7 +23,7 @@
  * - **People.** `insidePeople` stands copies of each room's unit's people in the hidden room, over the whole room, for `peopleParts.ts` to show
  *   while the local player is where that room is.
  */
-import { addToScene, disposeMeshGpu, removeFromScene, type Mesh, type PbrMaterialProps, type SceneContext, type EngineContext } from "@babylonjs/lite";
+import { addToScene, disposeMeshGpu, removeFromScene, setMeshVisible, type Mesh, type PbrMaterialProps, type SceneContext, type EngineContext } from "@babylonjs/lite";
 import type { FrameUploads } from "@csarkosh/engine/game/lite/frameUploads";
 import { DOOR_TICKS, GOING_IN, GOING_OUT, isInRoom, insideRooms, roomOf, type Inside, type InsideRoom } from "../../sim/inside/rooms.js";
 import { buildingLevels } from "./buildingGeometry.js";
@@ -33,7 +33,9 @@ import { insideGeometry } from "./insideGeometry.js";
 import { retargetLayers } from "./insideLayers.js";
 import { createInteriorTextures } from "./interiorTextures.js";
 import { setRoomDrawn } from "../insideReady.js";
-import { servedArrays, type Served } from "../needs/served.js";
+import type { MeshArrays } from "./meshBuilder.js";
+import { biteArrays, rimOf, servedArrays, type Served } from "../needs/served.js";
+import { isDrink, liftPlace, type Lifted, type Sip } from "../needs/sips.js";
 import { PERSON_MODELS, roomPeople, type Activity, type PersonModel } from "./people.js";
 import type { PlacedPerson } from "./peopleParts.js";
 import { xd, xp } from "./roomKit.js";
@@ -94,8 +96,13 @@ export type InsideHost = {
 export type InsideParts = {
   /** One frame: where the local player is by the rooms (undefined for a state with no record of it). Builds the room or lets it go. */
   frame(inside: Inside | undefined): void;
-  /** The thing the local player was served and is eating or drinking, on their table (`game/needs/served.ts`), or null for none: made when it first shows and let go when it does not. */
-  serve(served: Served | null): void;
+  /**
+   * The thing the local player was served and is eating or drinking, on their table (`game/needs/served.ts`), or null for none, and how far through it they are (`game/needs/sips.ts`):
+   * made when it first shows, made again as its level goes down, and let go when it does not show.
+   */
+  serve(served: Served | null, sip: Sip): void;
+  /** Places what was served for the frame's eye: on the table, or (a glass, or a bite of the food) lifted to the mouth. `yaw` is the eye's. */
+  lift(ex: number, ey: number, ez: number, yaw: number): void;
   /** The id of the room that is built, or 0. */
   built(): number;
   dispose(): void;
@@ -112,6 +119,12 @@ export function createInsideParts(host: InsideHost): InsideParts {
   // The served item's mesh, and the key of what it is (the room, the seat and the item).
   let servedMesh: Mesh | null = null;
   let servedKey = "";
+  // A bite of a food item, made with it and shown while it is lifted to the mouth; and the served thing and its sip, kept for the placing after the frame's eye settles.
+  let biteMesh: Mesh | null = null;
+  let biteShown = false;
+  let servedNow: Served | null = null;
+  const sipNow: Sip = { lift: 0, left: 1, inHand: false };
+  const lifted: Lifted = { x: 0, y: 0, z: 0, q: [0, 0, 0, 1] };
   let textures: Textures = "idle";
   let rooms: { readonly material: PbrMaterialProps; landed(filled: boolean): void } | null = null;
   setRoomDrawn(false);
@@ -138,13 +151,30 @@ export function createInsideParts(host: InsideHost): InsideParts {
     }
   };
 
-  const dropServed = (): void => {
-    if (servedMesh === null) return;
-    removeFromScene(host.scene, servedMesh);
-    disposeMeshGpu(servedMesh);
+  const dropMesh = (m: Mesh): void => {
+    removeFromScene(host.scene, m);
+    disposeMeshGpu(m);
     host.uploads.dropped();
+  };
+  const dropServed = (): void => {
+    servedNow = null;
+    if (biteMesh !== null) dropMesh(biteMesh);
+    biteMesh = null;
+    biteShown = false;
+    if (servedMesh === null) return;
+    dropMesh(servedMesh);
     servedMesh = null;
     servedKey = "";
+  };
+  const makeMesh = (name: string, a: MeshArrays): Mesh => {
+    const made = createPackedMesh(host.engine, name, a);
+    if (host.textured) made.pluginVertexData = packSurface(a.surface);
+    made.material = host.material;
+    made.renderOrder = host.order;
+    addToScene(host.scene, made);
+    host.uploads.count("geometry", packedBytes(a.positions.length / 3, a.indices.length, a.surface.byteLength), 4);
+    host.uploads.made();
+    return made;
   };
 
   const drop = (): void => {
@@ -229,23 +259,47 @@ export function createInsideParts(host: InsideHost): InsideParts {
       // Drawn: the player is in no room, or the room they are in is built, or there is no such room to build.
       setRoomDrawn(here === 0 || room === here || roomOf(host.ground.seed, here) === undefined);
     },
-    serve(served) {
+    serve(served, sip) {
       if (served === null || room === 0) {
         dropServed();
         return;
       }
-      if (served.key === servedKey) return;
-      dropServed();
-      const a = servedArrays(served);
-      const made = createPackedMesh(host.engine, "inside_served", a);
-      if (host.textured) made.pluginVertexData = packSurface(a.surface);
-      made.material = host.material;
-      made.renderOrder = host.order;
-      addToScene(host.scene, made);
-      host.uploads.count("geometry", packedBytes(a.positions.length / 3, a.indices.length, a.surface.byteLength), 4);
-      host.uploads.made();
-      servedMesh = made;
-      servedKey = served.key;
+      Object.assign(sipNow, sip);
+      // Made again only when the level shown steps (twentieths), so a sip makes a few small meshes and the rest of the time none.
+      const key = `${served.key}:${Math.round(sip.left * 20)}`;
+      if (key !== servedKey) {
+        const keepBite = biteMesh !== null && servedNow !== null && servedNow.key === served.key;
+        if (servedMesh !== null) dropMesh(servedMesh);
+        servedMesh = makeMesh("inside_served", servedArrays(served.item, Math.round(sip.left * 20) / 20));
+        servedKey = key;
+        if (!keepBite) {
+          if (biteMesh !== null) dropMesh(biteMesh);
+          biteMesh = isDrink(served.item) ? null : makeMesh("inside_bite", biteArrays(served.item));
+          biteShown = true;
+        }
+      }
+      servedNow = served;
+    },
+    lift(ex, ey, ez, yaw) {
+      const s = servedNow;
+      if (s === null || servedMesh === null) return;
+      const fx = Math.sin(yaw), fz = Math.cos(yaw);
+      const drink = isDrink(s.item);
+      // A glass goes to the mouth; a plate stays where it is.
+      if (drink) liftPlace(s, ex, ey, ez, fx, fz, sipNow.lift, true, rimOf(s.item), lifted);
+      else { lifted.x = s.x; lifted.y = s.y; lifted.z = s.z; lifted.q[0] = 0; lifted.q[1] = 0; lifted.q[2] = 0; lifted.q[3] = 1; }
+      servedMesh.position.set(lifted.x, lifted.y, lifted.z);
+      const q = servedMesh.rotationQuaternion;
+      q.x = lifted.q[0]; q.y = lifted.q[1]; q.z = lifted.q[2]; q.w = lifted.q[3];
+      if (biteMesh !== null) {
+        const want = sipNow.inHand && sipNow.lift > 0;
+        if (want !== biteShown) setMeshVisible(biteMesh, want);
+        biteShown = want;
+        if (want) {
+          liftPlace(s, ex, ey, ez, fx, fz, sipNow.lift, false, 0, lifted);
+          biteMesh.position.set(lifted.x, lifted.y, lifted.z);
+        }
+      }
     },
     built: () => room,
     dispose() {

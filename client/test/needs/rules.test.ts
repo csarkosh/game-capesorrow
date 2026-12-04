@@ -62,12 +62,18 @@ describe("sitting and ordering", () => {
     steps(w, 1);
     press(w, p, order(0));
     expect(p.order).toEqual({ item: 0, ticks: SERVE_TICKS + EAT_TICKS });
-    steps(w, SERVE_TICKS + EAT_TICKS - 1);
+    steps(w, SERVE_TICKS - 1);
+    expect(drinksNow(p.needs, w.state.tick)).toBe(0);
+    steps(w, 1);
+    // On the table: counted now, and drunk over the next EAT_TICKS (about 20 s).
+    expect(drinksNow(p.needs, w.state.tick)).toBe(1);
+    expect(levelOf(p.needs, "thirst", w.state.tick)).toBe(0);
+    expect(p.order.item).toBe(0);
+    steps(w, EAT_TICKS - 1);
     expect(p.order.item).toBe(0);
     steps(w, 1);
     expect(p.order.item).toBe(-1);
     expect(drinksNow(p.needs, w.state.tick)).toBe(1);
-    expect(levelOf(p.needs, "thirst", w.state.tick)).toBe(0);
   });
 
   it("two players pressing one seat on one tick: exactly one sits", () => {

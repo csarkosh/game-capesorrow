@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { insideRooms, SITTING, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { menuOf, servesOf, spotsOf } from "../../src/sim/needs/spots.js";
 import { EAT_TICKS, SERVE_TICKS } from "../../src/sim/needs/rules.js";
-import { servedAt, servedArrays } from "../../src/game/needs/served.js";
+import { biteArrays, servedAt, servedArrays } from "../../src/game/needs/served.js";
 
 import { HEAVY_SEEDS } from "../inside/seeds.js";
 const SEED = HEAVY_SEEDS[0] as number;
@@ -39,9 +39,12 @@ describe("the served item", () => {
   });
   it("makes a mesh of every item on the menus", () => {
     for (const item of ["beer", "whiskey", "wine", "water", "coffee", "pretzels", "pastry", "sandwich", "meal"] as const) {
-      const a = servedArrays({ item, x: 1, y: 1, z: 1, key: "k" });
-      expect(a.positions.length).toBeGreaterThan(0);
-      expect(a.indices.length % 3).toBe(0);
+      for (const left of [1, 0.5, 0]) {
+        const a = servedArrays(item, left);
+        expect(a.positions.length).toBeGreaterThan(0);
+        expect(a.indices.length % 3).toBe(0);
+      }
+      expect(biteArrays(item).positions.length).toBeGreaterThan(0);
     }
   });
 });

@@ -1,5 +1,5 @@
 /**
- * The thing a player has been served, drawn on the table at their seat while the last `EAT_TICKS` of an order run (no staff walk it over: it is simply there). Pure: where it stands
+ * The thing a player has been served, drawn on the table at their seat while the last `EAT_TICKS` of an order run, drunk or eaten in sips and bites (`sips.ts`). Pure: where it stands
  * (`servedAt`: the table nearest the seat, the glass or plate a little toward the seat) and what it is made of (`servedArrays`: a glass, a mug, a stemmed glass or a plate, each a few
  * cylinders); `insideParts.ts` makes and drops the mesh. A spot with no table near it has the thing in front of the seat.
  */
@@ -90,50 +90,93 @@ const GLASS: Rgb = [0.75, 0.85, 0.9], BEER: Rgb = [0.78, 0.52, 0.12], WHISKEY: R
 const MUG: Rgb = [0.92, 0.9, 0.84], COFFEE: Rgb = [0.2, 0.12, 0.07], PLATE: Rgb = [0.93, 0.92, 0.88];
 const BREAD: Rgb = [0.76, 0.55, 0.28], PASTRY: Rgb = [0.82, 0.6, 0.32], MEAL: Rgb = [0.6, 0.38, 0.2], GREEN: Rgb = [0.3, 0.5, 0.2];
 
-/** Writes the item's shape into a builder, standing on (x, y, z). Glasses are a few centimetres wide and 8 to 16 tall. */
-export function layServed(b: MeshBuilder, item: ItemId, x: number, y: number, z: number): void {
-  const drum = (r: number, h: number, side: Rgb, top: Rgb, at = 0, rTop = r): void => b.cylinder(x, z, y + at, r, h, 10, side, top, rTop);
+const EMPTY: Rgb = [0.86, 0.9, 0.92];
+
+/**
+ * Writes the item's shape into a builder, standing on (x, y, z), with `left` of it still there (1 full, 0 drunk or eaten: an empty glass, a bare plate). Glasses are a few
+ * centimetres wide and 8 to 16 tall; a glass's liquid is its lower part, the level where its colour meets the glass's.
+ */
+export function layServed(b: MeshBuilder, item: ItemId, x: number, y: number, z: number, left = 1): void {
+  const drum = (r: number, h: number, side: Rgb, top: Rgb, at = 0, rTop = r): void => {
+    if (h > 0.0005) b.cylinder(x, z, y + at, r, h, 10, side, top, rTop);
+  };
+  /** A glass of radius r at its foot widening to rTop, h tall, from `at`, filled to `fill` of its height with `liquid`. */
+  const glass = (r: number, rTop: number, h: number, liquid: Rgb, fill: number, at = 0): void => {
+    const lh = h * fill * left;
+    const rMid = r + (rTop - r) * (lh / h);
+    drum(r, lh, liquid, liquid, at, rMid);
+    drum(rMid, h - lh, GLASS, lh > 0.001 ? liquid : EMPTY, at + lh, rTop);
+  };
+  const food = (r: number, h: number, colour: Rgb, at: number, rTop: number): void => {
+    // Eaten from the plate: lower and narrower as it goes, gone at the last bite.
+    const k = left <= 0 ? 0 : 0.35 + 0.65 * left;
+    drum(r * k, h * k, colour, colour, at, rTop * k);
+  };
   switch (item) {
     case "beer":
-      drum(0.034, 0.15, GLASS, BEER, 0, 0.038);
-      drum(0.03, 0.12, BEER, BEER, 0.005, 0.033);
+      glass(0.034, 0.038, 0.15, BEER, 0.9);
       break;
     case "whiskey":
-      drum(0.03, 0.08, GLASS, WHISKEY, 0, 0.034);
+      glass(0.03, 0.034, 0.08, WHISKEY, 0.45);
       break;
     case "water":
-      drum(0.033, 0.12, GLASS, WATER, 0, 0.036);
+      glass(0.033, 0.036, 0.12, WATER, 0.85);
       break;
     case "wine":
       drum(0.035, 0.006, GLASS, GLASS);
       drum(0.004, 0.09, GLASS, GLASS, 0.006);
-      drum(0.03, 0.08, GLASS, WINE, 0.096, 0.036);
+      glass(0.03, 0.036, 0.08, WINE, 0.55, 0.096);
       break;
     case "coffee":
-      drum(0.04, 0.09, MUG, COFFEE, 0, 0.044);
+      drum(0.04, 0.09, MUG, left > 0 ? COFFEE : MUG, 0, 0.044);
       break;
     case "pretzels":
       drum(0.11, 0.015, PLATE, PLATE);
-      drum(0.06, 0.03, BREAD, BREAD, 0.015, 0.05);
+      food(0.06, 0.03, BREAD, 0.015, 0.05);
       break;
     case "pastry":
       drum(0.11, 0.015, PLATE, PLATE);
-      drum(0.05, 0.035, PASTRY, PASTRY, 0.015, 0.04);
+      food(0.05, 0.035, PASTRY, 0.015, 0.04);
       break;
     case "sandwich":
       drum(0.12, 0.015, PLATE, PLATE);
-      drum(0.07, 0.05, BREAD, BREAD, 0.015, 0.06);
+      food(0.07, 0.05, BREAD, 0.015, 0.06);
       break;
     default:
       drum(0.14, 0.018, PLATE, PLATE);
-      drum(0.07, 0.035, MEAL, MEAL, 0.018, 0.06);
-      drum(0.03, 0.03, GREEN, GREEN, 0.018, 0.025);
+      food(0.07, 0.035, MEAL, 0.018, 0.06);
+      food(0.03, 0.03, GREEN, 0.018, 0.025);
   }
 }
 
-/** The thing's arrays, ready for a mesh. */
-export function servedArrays(s: Served): MeshArrays {
+/** How high a drink's rim is over its base (m): what is put to the mouth. 0 for food. */
+export function rimOf(item: ItemId): number {
+  switch (item) {
+    case "beer": return 0.15;
+    case "whiskey": return 0.08;
+    case "water": return 0.12;
+    case "wine": return 0.176;
+    case "coffee": return 0.09;
+    default: return 0;
+  }
+}
+
+/** The colour of a bite of a food item. */
+function biteColour(item: ItemId): Rgb {
+  return item === "pastry" ? PASTRY : item === "pretzels" || item === "sandwich" ? BREAD : MEAL;
+}
+
+/** The item's arrays standing on the origin, with `left` of it there, for a mesh that is placed (`insideParts.ts`). */
+export function servedArrays(item: ItemId, left: number): MeshArrays {
   const b = new MeshBuilder();
-  layServed(b, s.item, s.x, s.y, s.z);
+  layServed(b, item, 0, 0, 0, left);
+  return b.take();
+}
+
+/** A bite of a food item, a few centimetres across, standing on the origin. */
+export function biteArrays(item: ItemId): MeshArrays {
+  const b = new MeshBuilder();
+  const c = biteColour(item);
+  b.cylinder(0, 0, 0, 0.022, 0.022, 8, c, c, 0.018);
   return b.take();
 }

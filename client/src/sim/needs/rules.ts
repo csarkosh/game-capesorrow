@@ -17,8 +17,11 @@ import { fitsInRoom, fromRoom, INSIDE, roomOf, SITTING, ASLEEP, WASHING, type In
 import { ALCOHOL, HOUR_TICKS, hoursAt, type ClockBase, consume, drinksNow, night, rest, startNeeds, wash, type Needs } from "./needs.js";
 import { menuOf, servesOf, spotAt, spotsOf, type Spot } from "./spots.js";
 
-/** Ticks from an order to the plate on the table, and from the plate to the last bite or swallow (at 60 a second). */
-export const SERVE_TICKS = 240, EAT_TICKS = 180;
+/**
+ * Ticks from an order to the plate on the table, and from the plate to the last bite or swallow (at 60 a second): about 20 s to drink or eat it, in sips and bites
+ * (`game/needs/sips.ts`). What it does to the needs counts when it lands on the table, so getting up halfway through still counts it.
+ */
+export const SERVE_TICKS = 240, EAT_TICKS = 1200;
 /** Ticks a shower takes. */
 export const WASH_TICKS = 300;
 /** The drinks at which the bar refuses alcohol. */
@@ -199,7 +202,7 @@ function order(room: InsideRoom, p: NeedsPlayer, index: number, tick: number): v
   p.order = { item: index, ticks: SERVE_TICKS + EAT_TICKS };
 }
 
-/** The host's step for one player, every tick: the needs started, an order counted down and consumed at its end, a wash counted down. */
+/** The host's step for one player, every tick: the needs started, an order counted down and consumed as it lands on the table, a wash counted down. */
 export function needsStep(world: NeedsWorld, p: NeedsPlayer): void {
   const tick = world.state.tick;
   startNeeds(p.needs, tick);
@@ -209,11 +212,11 @@ export function needsStep(world: NeedsWorld, p: NeedsPlayer): void {
       p.order = { item: -1, ticks: 0 };
     } else {
       p.order.ticks--;
-      if (p.order.ticks <= 0) {
+      if (p.order.ticks === EAT_TICKS) {
         const item = menuOf(servesOf(room))[p.order.item];
         if (item !== undefined) consume(p.needs, item, tick);
-        p.order = { item: -1, ticks: 0 };
       }
+      if (p.order.ticks <= 0) p.order = { item: -1, ticks: 0 };
     }
   }
   if (p.inside.phase === WASHING) {

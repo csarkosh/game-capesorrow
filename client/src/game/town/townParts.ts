@@ -62,6 +62,7 @@ import { WATCH_SEEN } from "../hand/watchSeen.js";
 import { SWAY_INPUT, createArmSway } from "../hand/armSway.js";
 import { DRUNK_VIEW } from "../needs/drunkLook.js";
 import { servedAt } from "../needs/served.js";
+import { isDrink, sipAt, type Sip } from "../needs/sips.js";
 import { drinksNow, levelOf, type Needs } from "../../sim/needs/needs.js";
 import { after, createLateJoin, nextFrame, type LateJoin } from "./lateJoin.js";
 import { HAND_SWITCH } from "../hand/handSwitch.js";
@@ -281,6 +282,10 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
   const armSway = createArmSway();
   // How far the eye is down from standing while the local player sits (`../needs/seatedView.ts`), and the server who comes to the table (`waiter.ts`).
   let eyeDrop = 0;
+  // How far through what they were served the local player is (`../needs/sips.ts`), and whether it is drunk; the head goes back to SIP_PITCH for a sip, level for a bite.
+  const sip: Sip = { lift: 0, left: 1, inHand: false };
+  let sipDrink = false;
+  const SIP_PITCH = -0.2, BITE_PITCH = 0.05;
   const waiter = newWaiter();
   // The player's hand and torch (`../hand/handParts.ts`) and the left arm with the watch (`../hand/watchParts.ts`), each loaded from its file when it is first wanted, or ahead of
   // that once the world has stood a while (`../hand/armLoad.ts`); a file that does not load is said so once and its arm is not drawn. Then the materials that read the torch's beam
@@ -932,7 +937,11 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       inside?.frame(by);
       // The thing the local player was served is on their table while they eat or drink it (`../needs/served.ts`).
       const mine = me as { order?: { item: number; ticks: number } } | undefined;
-      inside?.serve(by !== undefined && mine?.order !== undefined ? servedAt(worldSeed, by, mine.order) : null);
+      const served = by !== undefined && mine?.order !== undefined ? servedAt(worldSeed, by, mine.order) : null;
+      if (served !== null && mine?.order !== undefined) sipAt(mine.order.ticks, sip);
+      else { sip.lift = 0; sip.left = 1; sip.inHand = false; }
+      sipDrink = served !== null && isDrink(served.item);
+      inside?.serve(served, sip);
       whereNow = whereOf(by);
       townHidden = hidesTown(by);
       people?.setInside(whereNow);
@@ -960,6 +969,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         // Seated: the eye comes down to a sitter's height, and back up as they get up (`../needs/seatedView.ts`).
         eyeDrop = stepEyeDrop(eyeDrop, !hidden && phase === SITTING, dt);
         pose.y -= eyeDrop;
+        // A sip tips the head back as the glass comes up; a bite brings it level (`../needs/sips.ts`).
+        if (phase === SITTING && sip.lift > 0) pose.pitch += ((sipDrink ? SIP_PITCH : BITE_PITCH) - pose.pitch) * sip.lift * 0.85;
         pose.pitch += sway.pitch;
         pose.roll += sway.roll;
         // What the drinks do to the view (`../needs/drunkLook.ts`, written each frame by the needs' half of the session): a slow roll and turn, nothing while sober.
@@ -1037,6 +1048,8 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
         warmPlace.dz = a.fz;
         lightTorch(lamp, warmPlace, warm, warmState, litGain);
       }
+      // What was served: on the table, or at the mouth, from the eye the frame has settled on.
+      inside?.lift(host.pose.x, host.pose.y, host.pose.z, host.pose.yaw);
       if (hand !== null || watch !== null) {
         // The arms: placed from the eye the frame has settled on; the torch's lamp is moved to its lens while it is lit on foot.
         const me = held.players.get(held.localId) as { vel?: { x: number; z: number }; inside?: Inside } | undefined;
