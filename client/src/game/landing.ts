@@ -248,7 +248,7 @@ export const LANDING_STYLE = `
     /* Colour still moves under the pointer; the slab no longer does. */
     .landing button:hover:not(:disabled), .landing button:active:not(:disabled) { transform: none; }
   }
-  /* New Game beside Resume, and Cancel beside the question's yes: a full-size slab, dark with a cream label and edge, so the light
+  /* New Game under Resume: a full-size slab, dark with a cream label and edge, so the light
      slab above it stays the one action the eye goes to. Close under the slab above it. */
   .landing button.second {
     margin-top: 0; color: ${TITLE_CREAM};
@@ -263,10 +263,6 @@ export const LANDING_STYLE = `
     background-color: var(--btn-dark-hit); border-color: var(--btn-edge-lit);
     box-shadow: var(--btn-rim), 0 0 6px var(--btn-bloom);
   }
-  /* The kept game's line (why it cannot be resumed), and New Game's question over a kept game. */
-  .landing p.stale { margin-top: 1rem; max-width: 26rem; font-size: 0.85rem; color: rgba(237, 228, 204, 0.72); }
-  .landing p.ask { margin-top: 1.25rem; max-width: 26rem; color: ${TITLE_CREAM}; }
-  .landing p.ask + button { margin-top: 0.5rem; }
   /* A follower's wait, in Play's place. Settings follows Play (or the wait) as Credits follows Settings. */
   .landing .waiting { margin-top: 1.25rem; }
   /* Phone widths: the title, copy and buttons scale to a 400 px screen with 16 px gutters and
@@ -360,13 +356,10 @@ export function renderLanding(
   container: HTMLElement,
   view: LandingView,
   handlers: {
-    /** New Game: the page starts a game, or asks first where it would replace one that can be resumed. */
+    /** New Game: a new game, in place of any the browser keeps. */
     onCreate(): void;
     /** Resume: the kept game, where it was left. */
     onResume(): void;
-    /** The answers to New Game's question. */
-    onConfirmNew(): void;
-    onCancelNew(): void;
     /** "Play the opening again" in Settings: the cold open is due at the next Play. */
     onReplay(): void;
     onSettings(): void;
@@ -502,7 +495,7 @@ export function renderLanding(
   playButton.id = "create";
   playButton.type = "button";
   playButton.addEventListener("click", () => handlers.onCreate());
-  // Resume, New Game's question and its answers, and the line of a kept game that cannot be resumed: kept the same way.
+  // Resume, kept the same way.
   const keptButton = (id: string, onClick: () => void, className = ""): HTMLButtonElement => {
     const b = document.createElement("button");
     b.id = id;
@@ -512,13 +505,6 @@ export function renderLanding(
     return b;
   };
   const resumeButton = keptButton("resume", () => handlers.onResume());
-  const ask = document.createElement("p");
-  ask.className = "ask";
-  ask.id = "new-game-ask";
-  const confirmYes = keptButton("confirm-new", () => handlers.onConfirmNew());
-  const confirmNo = keptButton("cancel-new", () => handlers.onCancelNew(), "second");
-  const stale = document.createElement("p");
-  stale.className = "stale";
   const waiting = document.createElement("p");
   waiting.className = "waiting";
   // Beneath the primary action, set apart from it: Settings, then Credits.
@@ -551,15 +537,6 @@ export function renderLanding(
     say(already, v.flashing.device ?? "");
     const parts: Node[] = [];
 
-    let focusNext: HTMLElement | null = null;
-    if (v.confirm !== undefined) {
-      say(ask, v.confirm.question);
-      say(confirmYes, v.confirm.yes);
-      say(confirmNo, v.confirm.no);
-      parts.push(ask, confirmYes, confirmNo);
-      // The question takes the keyboard where it opens, on the answer that keeps the saved game; Escape is that answer too.
-      if (!asking) focusNext = confirmNo;
-    }
     if (v.resume !== undefined) {
       say(resumeButton, v.resume.label);
       resumeButton.disabled = v.resume.busy === true;
@@ -570,14 +547,7 @@ export function renderLanding(
       playButton.disabled = v.play.busy === true;
       playButton.className = v.play.second === true ? "second" : "";
       parts.push(playButton);
-      // Back from the question: the keyboard on New Game again.
-      if (asking && v.confirm === undefined) focusNext = playButton;
     }
-    if (v.stale !== undefined) {
-      say(stale, v.stale);
-      parts.push(stale);
-    }
-    asking = v.confirm !== undefined;
     if (v.waiting !== undefined) {
       if (waiting.textContent !== v.waiting) waiting.textContent = v.waiting;
       parts.push(waiting);
@@ -596,15 +566,7 @@ export function renderLanding(
     replayRow.style.display = offered ? "contents" : "none";
     if (v.replay !== undefined && replayButton.textContent !== v.replay.label) replayButton.textContent = v.replay.label;
     say(replayLine, v.replay?.line ?? "");
-    focusNext?.focus();
   }
-  // Whether New Game's question is up, as last painted.
-  let asking = false;
-  // Escape answers the question as Cancel does.
-  const onKey = (e: KeyboardEvent): void => {
-    if (asking && e.key === "Escape") handlers.onCancelNew();
-  };
-  document.addEventListener("keydown", onKey);
 
   paint(view);
   container.append(style, root);
@@ -615,7 +577,6 @@ export function renderLanding(
       showPanel(next);
     },
     dispose() {
-      document.removeEventListener("keydown", onKey);
       root.remove();
       style.remove();
     },

@@ -93,8 +93,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
   let opening: PortAshtonOpening | null = null;
   /** Whether the opening has been handed to its session (`openingFor`): then it carries no page change, and a new session gets a new one. */
   let handed = false;
-  /** New Game's question is up (over a game that can be resumed); Resume was pressed and its world is about to build. */
-  let confirming = false;
+  /** Resume was pressed and its world is about to build. */
   let resuming = false;
   /** The build's base, which the worker is scoped to and the load list's names are under. */
   const base = import.meta.env.BASE_URL;
@@ -219,7 +218,6 @@ export function createPortAshtonPage(h: PageHost): PageSide {
       follower: h.lobby !== null && h.lobby.state.role === "client",
       launching: h.launching,
       save: keptGame(),
-      confirming,
       resuming,
       // The Settings row that plays the opening again: where it has been seen, and never in a party (`coldOpen.ts`).
       ...(cold.offer() === null ? {} : { opening: cold.offer()! }),
@@ -243,7 +241,6 @@ export function createPortAshtonPage(h: PageHost): PageSide {
 
   /** New Game, for real: the kept game goes (the new one is written from its first seconds) and the shell starts a fresh world. */
   function startNew(shell: LandingShell): void {
-    confirming = false;
     clearSave(saveStore(), SAVE_PREFIX);
     shell.play();
   }
@@ -357,7 +354,6 @@ export function createPortAshtonPage(h: PageHost): PageSide {
       // Play's sound, where no session took it.
       playSound.drop();
       // A title page shown again asks nothing and loads nothing yet.
-      confirming = false;
       resuming = false;
       // The still goes in first so the page paints above it; the film behind it fetches nothing
       // until the page has loaded, and never on save-data, a slow connection or reduced motion.
@@ -370,19 +366,9 @@ export function createPortAshtonPage(h: PageHost): PageSide {
         container,
         landingModel(landingInput()),
         {
-          // New Game asks once where it would replace a game that can be resumed.
-          onCreate: () => {
-            if (keptGame() === "resume" && !confirming) {
-              confirming = true;
-              repaintLanding();
-            } else startNew(shell);
-          },
+          // New Game replaces a kept game with no question asked.
+          onCreate: () => startNew(shell),
           onResume: resume,
-          onConfirmNew: () => startNew(shell),
-          onCancelNew: () => {
-            confirming = false;
-            repaintLanding();
-          },
           onReplay: () => {
             cold.again();
             repaintLanding();

@@ -6,7 +6,7 @@
  *
  * A save is put back only into the world it was written in: the address's token is the save's, the seed is the token's (an address that
  * names another seed, `?cmd=seed`, is left alone and not saved) and the built world's level id is the save's. A save from another build of
- * the town is not put back: the line says why, and the game goes on as a new one, which the next write keeps.
+ * the town is not put back: the game goes on as a new one, which the next write keeps.
  */
 import { GEN_VERSION } from "@csarkosh/engine/sim/forest";
 import { parseRoute } from "@csarkosh/engine/game/router";
@@ -22,8 +22,6 @@ import { CLOCK_ASK, wrapHour } from "../dayClock.js";
 import { HAND_SWITCH } from "../hand/handSwitch.js";
 import { WATCH_SEEN } from "../hand/watchSeen.js";
 import { nav, navFor } from "../map/mapNav.js";
-import { tr } from "../../i18n/tr.js";
-import { SAVE_STALE } from "../words.js";
 import { PORTASHTON_PLACE } from "../../sim/town/place.js";
 import { hoursAt } from "../../sim/needs/needs.js";
 import { insidePut } from "../../sim/inside/rules.js";
@@ -31,9 +29,6 @@ import { FOOT } from "../../sim/car/types.js";
 import { SAVE_EVERY_MS, clearSave, needsFrom, readSave, saveOf, steady, worldStamp, writeSave, type SaveStore, type SavedGame } from "./saveData.js";
 
 type Side = SessionSide<WalkWorld, WalkState, Walker, WalkRenderer, WalkHost, WalkClient>;
-
-/** How long the line that a save could not be put back stands, ms. */
-const STALE_FLASH_MS = 5000;
 
 /** This build's world stamp (`saveData.ts`): what the title page and a session hold a save to. */
 export function currentStamp(): string {
@@ -139,8 +134,7 @@ export function createSaveSide(host: WalkSessionHost, base: Side, store: SaveSto
         return;
       }
       if (save.stamp !== world.stamp || save.levelId !== world.levelId) {
-        // Another build's town: not put back. The game here is a new one, and the next write keeps it.
-        host.hud.flash(tr(SAVE_STALE), STALE_FLASH_MS);
+        // Another build's town: not put back, and nothing said. The game here is a new one, and the next write keeps it.
         clearSave(store, SAVE_PREFIX);
         writing = true;
         return;

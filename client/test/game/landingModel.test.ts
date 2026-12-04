@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { WALK_MODES } from "../../src/game.js";
 import { landingModel, landingPanelFocus } from "../../src/game/landingModel.js";
-import { CREDITS, LOADING, NEW_GAME, NEW_GAME_ASK, NEW_GAME_NO, NEW_GAME_YES, REPLAY_OPENING, REPLAY_OPENING_QUEUED, RESUME, SAVE_STALE, SETTINGS, WAITING_FOR_HOST } from "../../src/game/words.js";
+import { CREDITS, LOADING, NEW_GAME, REPLAY_OPENING, REPLAY_OPENING_QUEUED, RESUME, SETTINGS, WAITING_FOR_HOST } from "../../src/game/words.js";
 
 describe("landingModel", () => {
   it("offers New Game, then Settings and Credits, and says nothing of the game being in development", () => {
@@ -20,24 +20,13 @@ describe("landingModel", () => {
     const view = landingModel({ save: "resume" });
     expect(view.resume).toEqual({ label: RESUME });
     expect(view.play).toEqual({ label: NEW_GAME, second: true });
-    expect(view.stale).toBeUndefined();
-    expect(view.confirm).toBeUndefined();
   });
 
-  it("offers New Game alone over a game from another build of the town, with the one line that says why", () => {
+  it("offers New Game alone over a game from another build of the town, and says nothing of it", () => {
     const view = landingModel({ save: "stale" });
     expect(view.resume).toBeUndefined();
     expect(view.play).toEqual({ label: NEW_GAME });
-    expect(view.stale).toBe(SAVE_STALE);
-  });
-
-  it("asks before New Game replaces a game that can be resumed, in the buttons' place", () => {
-    const view = landingModel({ save: "resume", confirming: true });
-    expect(view.confirm).toEqual({ question: NEW_GAME_ASK, yes: NEW_GAME_YES, no: NEW_GAME_NO });
-    expect(view.resume).toBeUndefined();
-    expect(view.play).toBeUndefined();
-    // Nothing to replace, nothing asked.
-    expect(landingModel({ save: "none", confirming: true }).confirm).toBeUndefined();
+    expect(Object.keys(view).sort()).toEqual(Object.keys(landingModel({})).sort());
   });
 
   it("turns Resume into a disabled Loading… and puts New Game away while its world loads", () => {
