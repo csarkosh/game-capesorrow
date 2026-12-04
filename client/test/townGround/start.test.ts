@@ -55,7 +55,7 @@ describe("the player's start in the town", () => {
       expect(cells).toContainEqual({ cx: Math.floor(start.x / CHUNK_SIZE), cz: Math.floor(start.z / CHUNK_SIZE) });
     }
     const worker = readFileSync(SRC + "world.worker.ts", "utf8");
-    expect(worker).toContain("serveWorldWork({ startOf: townStart, spawnCells: townSpawnCells });");
+    expect(worker).toContain("serveWorldWork(withStops({ startOf: townStart, spawnCells: townSpawnCells }));");
     expect(readFileSync(SRC + "game.ts", "utf8")).toContain("startOf: townStart,");
     expect(readFileSync(SRC + "sim.ts", "utf8")).toContain("townStart(world.forest.seed).yaw");
   });
