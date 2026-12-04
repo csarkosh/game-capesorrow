@@ -6,17 +6,21 @@ import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import "../../src/terrain.js";
 
 /**
- * The creature's smoke: thin black streams from its shoulders and its head, as posed, down to a pool on the ground under it, both larger
- * with each visit; never lit; its motion in its shader by a clock that drifts slowly under calm; made once, on a host with no device and the
- * renderer's mesh calls written down, and placed each frame with the figure.
+ * The creature's smoke: thin black streams from its shoulders and its head, as posed, down the body to a pool on the ground under it,
+ * both larger with each visit; never lit; its motion in its shader by a clock that drifts slowly under calm; made once, on a host with
+ * no device and the renderer's mesh calls written down, and placed each frame with the figure. Every triangle is wound by the engine's
+ * rule (the turn from its first edge to its second runs against the face's outward normal: `propBoxes.ts`, `clipmap.ts`), the only
+ * normals the renderer has are the vertices' own turned by the world matrix, and the blended draws are sorted by their origins.
  */
 
 type FakeMesh = {
   name: string;
   positions: Float32Array;
   indices: Uint32Array;
+  uvs: Float32Array;
   material?: FakeMaterial;
   renderOrder?: number;
+  sortOrigin?: ArrayLike<number>;
   position: { x: number; y: number; z: number; set(x: number, y: number, z: number): void };
   rotationQuaternion: { x: number; y: number; z: number; w: number };
   scaling: { x: number; y: number; z: number; set(x: number, y: number, z: number): void };
@@ -29,16 +33,20 @@ type FakePlugin = {
   writeUbo?(data: Float32Array, offsets: ReadonlyMap<string, number>): void;
 };
 type FakeMaterial = { plugins: FakePlugin[]; props: Record<string, unknown> };
-const lite = vi.hoisted(() => ({ made: [] as FakeMesh[], visible: new Map<string, boolean>(), opacity: new Map<string, number>(), dirtied: [] as unknown[] }));
+const lite = vi.hoisted(() => ({
+  made: [] as FakeMesh[], visible: new Map<string, boolean>(), opacity: new Map<string, number[]>(), dirtied: [] as unknown[],
+  uploads: [] as { name: string; positions: Float32Array }[],
+}));
 vi.mock("@babylonjs/lite", async (original) => {
   const real = await original<typeof import("@babylonjs/lite")>();
   return {
     ...real,
-    createMeshFromData: (_engine: unknown, name: string, positions: Float32Array, _n: unknown, indices: Uint32Array) => {
+    createMeshFromData: (_engine: unknown, name: string, positions: Float32Array, _n: unknown, indices: Uint32Array, uvs: Float32Array) => {
       const mesh: FakeMesh = {
         name,
         positions,
         indices,
+        uvs,
         position: { x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; } },
         rotationQuaternion: { x: 0, y: 0, z: 0, w: 1 },
         scaling: { x: 1, y: 1, z: 1, set(x: number, y: number, z: number) { this.x = x; this.y = y; this.z = z; } },
@@ -48,11 +56,12 @@ vi.mock("@babylonjs/lite", async (original) => {
     },
     createPbrMaterial: (props: Record<string, unknown>) => ({ plugins: [], props }),
     markMaterialUboDirty: (material: unknown) => void lite.dirtied.push(material),
+    updateMeshPositions: (_engine: unknown, mesh: FakeMesh, positions: Float32Array) => void lite.uploads.push({ name: mesh.name, positions }),
     addToScene: () => undefined,
     removeFromScene: () => undefined,
     disposeMeshGpu: () => undefined,
     setMeshVisible: (mesh: FakeMesh, on: boolean) => void lite.visible.set(mesh.name, on),
-    setMeshOpacity: (mesh: FakeMesh, a: number) => void lite.opacity.set(mesh.name, a),
+    setMeshOpacity: (mesh: FakeMesh, a: number) => void lite.opacity.set(mesh.name, [...(lite.opacity.get(mesh.name) ?? []), a]),
   };
 });
 
@@ -60,10 +69,11 @@ const { townPartsWith } = await import("../../src/game/town/townParts.js");
 const { COLD_TOWN } = await import("../../src/game/coldOpen/coldGame.js");
 const { COLD_CREATURE_MESH, COLD_SMOKE_MESH, creaturePartsWith } = await import("../../src/game/coldOpen/creatureParts.js");
 const { emptyStage } = await import("../../src/game/coldOpen/director.js");
-const { CREATURE_COLOUR } = await import("../../src/game/coldOpen/creature.js");
+const { CREATURE_COLOUR, CREATURE_TUBES } = await import("../../src/game/coldOpen/creature.js");
 const { creatureSkeleton, posePlaces, restAngles } = await import("../../src/game/coldOpen/creatureSkeleton.js");
+const { createTwitch } = await import("../../src/game/coldOpen/twitch.js");
 const {
-  SMOKE, SMOKE_COLOUR, SMOKE_SOURCES, SMOKE_TRIANGLES, poolGeometry, poolPlace, smokePlugin, smokeSize, stepSmoke, streamGeometry, streamPlaces,
+  SMOKE, SMOKE_COLOUR, SMOKE_OPACITY, SMOKE_STREAMS, SMOKE_TRIANGLES, drapePool, poolGeometry, smokePlugin, smokeSize, stepSmoke, streamGeometry, streamPositions,
 } = await import("../../src/game/coldOpen/smoke.js");
 const { SEE_THROUGH_ORDER } = await import("@csarkosh/engine/game/lite/drawOrder");
 
@@ -81,28 +91,98 @@ function fakeHost(): RenderHost {
 const fakeMake = { engine: {}, scene: {}, shared: {}, air: () => ({ name: "air", priority: 900 }), wetAt: () => ({}), ahead: () => ({ name: "ahead" }), hardCover: undefined } as unknown as RenderMakeLate;
 const frame = { tick: 1, players: new Map(), cars: [] } as never;
 
-/** A vector turned by a unit quaternion. */
-function turn(q: { qx: number; qy: number; qz: number; qw: number }, v: readonly [number, number, number]): [number, number, number] {
-  const { qx: x, qy: y, qz: z, qw: w } = q;
-  const cx = y * v[2] - z * v[1];
-  const cy = z * v[0] - x * v[2];
-  const cz = x * v[1] - y * v[0];
-  return [v[0] + 2 * (w * cx + y * cz - z * cy), v[1] + 2 * (w * cy + z * cx - x * cz), v[2] + 2 * (w * cz + x * cy - y * cx)];
+type V3 = [number, number, number];
+type Place = { x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number };
+const sub = (a: readonly number[], b: readonly number[]): V3 => [a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!];
+const dot = (a: readonly number[], b: readonly number[]): number => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
+const cross = (a: readonly number[], b: readonly number[]): V3 => [a[1]! * b[2]! - a[2]! * b[1]!, a[2]! * b[0]! - a[0]! * b[2]!, a[0]! * b[1]! - a[1]! * b[0]!];
+const dist = (a: readonly number[], b: readonly number[]): number => Math.hypot(...sub(a, b));
+/** A vector turned by a unit quaternion, or by its inverse. */
+function turn(q: Place, v: readonly number[], inverse = false): V3 {
+  const s = inverse ? -1 : 1;
+  const x = s * q.qx, y = s * q.qy, z = s * q.qz, w = q.qw;
+  const cx = y * v[2]! - z * v[1]!;
+  const cy = z * v[0]! - x * v[2]!;
+  const cz = x * v[1]! - y * v[0]!;
+  return [v[0]! + 2 * (w * cx + y * cz - z * cy), v[1]! + 2 * (w * cy + z * cx - x * cz), v[2]! + 2 * (w * cz + x * cy - y * cx)];
 }
-/** Where a placed unit stream's top (its local (0, 1, 0)) and foot (its origin) stand in the world. */
-function ends(p: { x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number; sy: number }): { top: [number, number, number]; foot: [number, number, number] } {
-  const t = turn(p, [0, p.sy, 0]);
-  return { top: [p.x + t[0], p.y + t[1], p.z + t[2]], foot: [p.x, p.y, p.z] };
+const vertex = (p: ArrayLike<number>, i: number): V3 => [p[3 * i]!, p[3 * i + 1]!, p[3 * i + 2]!];
+/** Each stream's centre line as written: its rings' middles, from its foot (first) to its source (last). */
+function centres(positions: Float32Array): V3[][] {
+  const out: V3[][] = [];
+  const per = SMOKE.streamRings * 2;
+  for (let k = 0; k < SMOKE_STREAMS.length; k++) {
+    const line: V3[] = [];
+    for (let r = 0; r < SMOKE.streamRings; r++) {
+      const a = vertex(positions, k * per + 2 * r);
+      const b = vertex(positions, k * per + 2 * r + 1);
+      line.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]);
+    }
+    out.push(line);
+  }
+  return out;
 }
-/** Where a joint's pivot stands as posed: its segment's place, and the pivot turned by its turn. */
-function jointPosed(places: readonly { x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number }[], name: string): [number, number, number] {
+/** Where a joint's pivot stands as posed. */
+function jointPosed(places: readonly Place[], name: string): V3 {
   const s = creatureSkeleton();
   const i = s.segments.findIndex((g) => g.name === name);
   const p = places[i]!;
   const v = turn(p, s.segments[i]!.pivot);
   return [p.x + v[0], p.y + v[1], p.z + v[2]];
 }
-const dist = (a: readonly number[], b: readonly number[]): number => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
+/** The engine's rule: whether a triangle's front is the face toward `toward` (the turn from its first edge to its second runs against it). */
+const frontToward = (a: V3, b: V3, c: V3, toward: readonly number[]): boolean => dot(cross(sub(b, a), sub(c, a)), toward) < 0;
+
+/**
+ * The body as solids for the clearance check: each posed segment's own runs of its tubes (`creature.ts`' parts), between each two rings an
+ * elliptic section (its half widths across and through, a margin added), the point taken back into the segment's own frame at rest. The
+ * arms are left out: they swing through the smoke as through any smoke.
+ */
+const SOLIDS: Readonly<Record<string, readonly [string, number, number][]>> = {
+  pelvis: [["torso", 0, 1]],
+  chest: [["torso", 1, 5], ["blade.right", 0, 2], ["blade.left", 0, 2]],
+  neck: [["neck", 0, 2]],
+  head: [["head", 0, 4]],
+  "thigh.right": [["leg.right", 2, 4]],
+  "thigh.left": [["leg.left", 2, 4]],
+  "shin.right": [["leg.right", 0, 2], ["foot.right", 0, 2]],
+  "shin.left": [["leg.left", 0, 2], ["foot.left", 0, 2]],
+};
+function insideBody(places: readonly Place[], p: readonly number[], margin: number): string | null {
+  const s = creatureSkeleton();
+  // The near parts stand their soles at 0: the tubes' rings lowered with them.
+  const neck = CREATURE_TUBES.find((t) => t.name === "neck")!;
+  const low = neck.rings[0]!.at[1] - s.segments.find((g) => g.name === "neck")!.pivot[1];
+  for (const [segment, runs] of Object.entries(SOLIDS)) {
+    const i = s.segments.findIndex((g) => g.name === segment);
+    const place = places[i]!;
+    const v = turn(place, sub(p, [place.x, place.y, place.z]), true);
+    v[1] += low;
+    for (const [tube, from, to] of runs) {
+      const rings = CREATURE_TUBES.find((t) => t.name === tube)!.rings;
+      for (let k = from; k < to; k++) {
+        const a = rings[k]!, b = rings[k + 1]!;
+        const ax = sub(b.at, a.at);
+        const t = Math.min(1, Math.max(0, dot(sub(v, a.at), ax) / dot(ax, ax)));
+        const c = [a.at[0] + ax[0] * t, a.at[1] + ax[1] * t, a.at[2] + ax[2] * t];
+        const rx = a.rx + (b.rx - a.rx) * t + margin;
+        const rz = a.rz + (b.rz - a.rz) * t + margin;
+        const d = sub(v, c);
+        if ((d[0] / rx) ** 2 + (d[2] / rz) ** 2 + (d[1] / ((rx + rz) / 2)) ** 2 < 1) return `${segment} (${tube} ${k})`;
+      }
+    }
+  }
+  return null;
+}
+
+/** A pose, posed: the twitch of `seed` at `visit` after `steps` frames, the figure at the origin facing an eye at `eye`. */
+function posed(seed: number, visit: number, steps: number, eye: V3, yawOff = 0): { places: Place[]; at: { x: number; y: number; z: number; yaw: number } } {
+  const tw = createTwitch(seed);
+  let angles = null;
+  for (let i = 0; i < steps; i++) angles = tw.step(1 / 60, visit, false).angles;
+  const at = { x: 0, y: 0, z: 0, yaw: Math.atan2(eye[0], eye[2]) + yawOff };
+  return { places: posePlaces(creatureSkeleton(), angles, at, { x: eye[0], y: eye[1], z: eye[2] }).map((p) => ({ ...p })), at };
+}
 
 describe("the creature's smoke", () => {
   afterEach(() => {
@@ -110,41 +190,67 @@ describe("the creature's smoke", () => {
     lite.visible.clear();
     lite.opacity.clear();
     lite.dirtied.length = 0;
+    lite.uploads.length = 0;
   });
 
-  it("streams start at the shoulders and the head as posed, so they follow the twitching, and run to the ground under the figure", () => {
-    expect(SMOKE_SOURCES.map((s) => s.segment)).toEqual(["arm.upper.right", "arm.upper.left", "head"]);
+  it("streams start at the shoulders and the head as posed, so they follow the twitching, and run to the ground in the pool's solid part", () => {
+    expect(SMOKE_STREAMS.map((s) => s.name)).toEqual(["shoulder.right", "shoulder.left", "head"]);
     const at = { x: 5, y: 2, z: -3, yaw: 0.8 };
-    const eye = { x: 5 + 30 * Math.sin(0.8), y: 3.6, z: -3 + 30 * Math.cos(0.8) };
+    const eye: V3 = [5 + 30 * Math.sin(0.8), 3.6, -3 + 30 * Math.cos(0.8)];
     const s = creatureSkeleton();
     const twitched = { ...restAngles() };
     twitched.chest = { yaw: 0.2, pitch: 0.3, roll: 0.4 };
     twitched["arm.upper.right"] = { yaw: 0, pitch: -0.6, roll: 0.3 };
     twitched.head = { yaw: 0.5, pitch: 0.2, roll: 0 };
-    const tops: [number, number, number][][] = [];
+    const tops: V3[][] = [];
     for (const angles of [null, twitched]) {
-      const places = posePlaces(s, angles, at, eye).map((p) => ({ ...p }));
-      const streams = streamPlaces(s, places, 1, []);
-      expect(streams).toHaveLength(3);
+      const places = posePlaces(s, angles, at, { x: eye[0], y: eye[1], z: eye[2] }).map((p) => ({ ...p }));
+      const lines = centres(streamPositions(s, places, { x: eye[0], y: eye[1], z: eye[2] }, 1, new Float32Array(streamGeometry().positions.length)));
       const joints = [jointPosed(places, "arm.upper.right"), jointPosed(places, "arm.upper.left"), jointPosed(places, "head")];
-      tops.push(streams.map((p) => ends(p).top));
-      streams.forEach((p, k) => {
-        const { top, foot } = ends(p);
-        // From the joint as posed: on the shoulder, over it; at the head.
-        expect(dist(top, joints[k]!), SMOKE_SOURCES[k]!.name).toBeLessThan(0.4);
-        if (k < 2) expect(top[1], SMOKE_SOURCES[k]!.name).toBeGreaterThan(joints[k]![1]);
-        if (angles === null) expect(top[1] - at.y, SMOKE_SOURCES[k]!.name).toBeGreaterThan(7.5);
-        // To the ground, within the pool even at its smallest.
-        expect(foot[1]).toBeGreaterThanOrEqual(at.y);
-        expect(foot[1]).toBeLessThan(at.y + 0.05);
-        expect(Math.hypot(foot[0] - at.x, foot[2] - at.z), SMOKE_SOURCES[k]!.name).toBeLessThan(smokeSize(1).pool / 2);
-        // The unit stream is scaled to reach.
-        expect(p.sy).toBeCloseTo(dist(top, foot), 9);
+      tops.push(lines.map((l) => l[l.length - 1]!));
+      lines.forEach((line, k) => {
+        const name = SMOKE_STREAMS[k]!.name;
+        const top = line[line.length - 1]!;
+        const foot = line[0]!;
+        expect(dist(top, joints[k]!), name).toBeLessThan(0.45);
+        if (angles === null) expect(top[1] - at.y, name).toBeGreaterThan(7.5);
+        // On the ground, in the pool's solid part at its smallest.
+        expect(foot[1], name).toBeGreaterThanOrEqual(at.y);
+        expect(foot[1], name).toBeLessThan(at.y + 0.05);
+        for (let n = 1; n <= 7; n++) expect(Math.hypot(foot[0] - at.x, foot[2] - at.z), `${name} at ${n}`).toBeLessThan((SMOKE.solid * smokeSize(n).pool) / 2);
+        // Down all the way: each ring lower than the one over it, or level.
+        for (let r = 1; r < line.length; r++) expect(line[r]![1], `${name} ring ${r}`).toBeGreaterThan(line[r - 1]![1] - 0.05);
       });
     }
-    // The twitched shoulder and head carry their streams' tops with them.
     expect(dist(tops[0]![0]!, tops[1]![0]!)).toBeGreaterThan(0.2);
     expect(dist(tops[0]![2]!, tops[1]![2]!)).toBeGreaterThan(0.2);
+  });
+
+  it("bends with the posed body and never passes through it: 300 poses of the twitch, from eyes 6 to 40 m off", () => {
+    let rnd = 12345;
+    const random = (): number => ((rnd = (Math.imul(rnd, 1103515245) + 12345) >>> 0) / 4294967296);
+    const s = creatureSkeleton();
+    const out = new Float32Array(streamGeometry().positions.length);
+    let tested = 0;
+    for (let k = 0; k < 300; k++) {
+      const bearing = (random() - 0.5) * 2;
+      const range = 6 + random() * 34;
+      const eye: V3 = [range * Math.sin(bearing), 1.6, range * Math.cos(bearing)];
+      const { places } = posed(1 + Math.floor(random() * 40), 1 + Math.floor(random() * 7), 10 + Math.floor(random() * 300), eye, (random() - 0.5) * 0.6);
+      const lines = centres(streamPositions(s, places, { x: eye[0], y: eye[1], z: eye[2] }, 7, out));
+      for (const [j, line] of lines.entries()) {
+        for (let r = 0; r < line.length; r++) {
+          // Each ring's middle, and halfway to the next.
+          const points = r + 1 < line.length ? [line[r]!, line[r]!.map((v, i) => (v + line[r + 1]![i]!) / 2)] : [line[r]!];
+          for (const p of points) {
+            const hit = insideBody(places, p, 0.02);
+            expect(hit, `pose ${k}, ${SMOKE_STREAMS[j]!.name} ring ${r}`).toBeNull();
+            tested++;
+          }
+        }
+      }
+    }
+    expect(tested).toBeGreaterThan(300 * 3 * 20);
   });
 
   it("thickens and pools wider with each visit: the pool 1 m across at visit 1, 5 m at visit 7", () => {
@@ -154,44 +260,127 @@ describe("the creature's smoke", () => {
       expect(smokeSize(n).pool, `visit ${n}`).toBeGreaterThan(smokeSize(n - 1).pool);
       expect(smokeSize(n).stream, `visit ${n}`).toBeGreaterThan(smokeSize(n - 1).stream);
     }
-    // Thin at the first: a stream a few centimetres across where it is thickest.
     expect(smokeSize(1).stream).toBeLessThan(0.06);
     expect(smokeSize(7).stream).toBeGreaterThan(3 * smokeSize(1).stream);
-    // Placed at that size: the streams' widths, the pool's across, on the ground under the figure.
-    const at = { x: -4, y: 1.5, z: 9, yaw: -2 };
-    const places = posePlaces(creatureSkeleton(), null, at, { x: 0, y: 2, z: 0 }).map((p) => ({ ...p }));
+    // Written at that size: each stream as wide at its foot as the visit's, the pool's rim at its radius.
+    const eye = { x: 0, y: 1.6, z: 20 };
+    const { places, at } = posed(7, 4, 40, [0, 1.6, 20]);
     for (const n of [1, 4, 7]) {
-      for (const p of streamPlaces(creatureSkeleton(), places, n, [])) {
-        expect(p.sx).toBeCloseTo(smokeSize(n).stream, 9);
-        expect(p.sz).toBeCloseTo(smokeSize(n).stream, 9);
+      const p = streamPositions(creatureSkeleton(), places, eye, n, new Float32Array(streamGeometry().positions.length));
+      for (let k = 0; k < SMOKE_STREAMS.length; k++) {
+        const base = k * SMOKE.streamRings * 2;
+        expect(dist(vertex(p, base), vertex(p, base + 1)) / 2).toBeCloseTo(smokeSize(n).stream, 6);
       }
-      const pool = poolPlace(at, n, { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1, sx: 1, sy: 1, sz: 1 });
-      expect(2 * pool.sx).toBeCloseTo(smokeSize(n).pool, 9);
-      expect(2 * pool.sz).toBeCloseTo(smokeSize(n).pool, 9);
-      expect([pool.x, pool.z]).toEqual([at.x, at.z]);
-      expect(pool.y).toBeGreaterThanOrEqual(at.y);
-      expect(pool.y).toBeLessThan(at.y + 0.05);
+      const pool = drapePool(() => 0, at, n, new Float32Array(poolGeometry().positions.length));
+      let rim = 0;
+      for (let i = 0; i < pool.length; i += 3) rim = Math.max(rim, Math.hypot(pool[i]!, pool[i + 2]!));
+      // The grid is square; the disc it draws is the pool's radius from its middle (the uv's length to 1).
+      const uv = poolGeometry().uvs;
+      for (let i = 0; i < uv.length / 2; i++) {
+        const r = Math.hypot(uv[2 * i]!, uv[2 * i + 1]!);
+        expect(Math.hypot(pool[3 * i]! - at.x, pool[3 * i + 2]! - at.z)).toBeCloseTo((r * smokeSize(n).pool) / 2, 5);
+      }
     }
-    // The unit pool is a disc a metre across from its middle, the unit stream a metre long from its foot.
-    const disc = poolGeometry().positions;
-    let rim = 0;
-    for (let i = 0; i < disc.length; i += 3) rim = Math.max(rim, Math.hypot(disc[i]!, disc[i + 2]!));
-    expect(rim).toBeCloseTo(1, 6);
-    const tube = streamGeometry().positions;
-    const ys = Array.from(tube).filter((_, i) => i % 3 === 1);
-    expect(Math.min(...ys)).toBeCloseTo(0, 9);
-    expect(Math.max(...ys)).toBeCloseTo(1, 9);
+  });
+
+  it("lies on the ground: on a 10 percent slope and at a curb within 2.5 m, never under it, and off it only against the curb's face (two cells of its grid)", () => {
+    const at = { x: 30, y: 0, z: -12, yaw: 0.4 };
+    const grounds: [string, (x: number, z: number) => number, ((x: number, z: number) => number) | null][] = [
+      ["slope", (x, z) => 0.1 * (x - at.x) + 0.03 * (z - at.z), null],
+      ["slope across", (x, z) => -0.1 * (z - at.z), null],
+    ];
+    for (const off of [0.4, 1.2, 2.4]) {
+      for (const [dx, dz] of [[1, 0], [0.6, 0.8], [-0.8, 0.6]] as const) {
+        // A 15 cm curb `off` metres from the middle, across (dx, dz); how far a point is from it.
+        const side = (x: number, z: number): number => (x - at.x) * dx + (z - at.z) * dz - off;
+        grounds.push([`curb at ${off} m along (${dx}, ${dz})`, (x, z) => (side(x, z) > 0 ? 0.15 : 0), (x, z) => Math.abs(side(x, z))]);
+      }
+    }
+    const g = poolGeometry();
+    for (const n of [1, 4, 7]) {
+      const spacing = smokeSize(n).pool / (SMOKE.poolGrid - 1);
+      for (const [name, ground, fromStep] of grounds) {
+        const p = drapePool(ground, at, n, new Float32Array(g.positions.length));
+        let worst = 0;
+        for (let t = 0; t < g.indices.length; t += 3) {
+          const [a, b, c] = [vertex(p, g.indices[t]!), vertex(p, g.indices[t + 1]!), vertex(p, g.indices[t + 2]!)];
+          // Points over each triangle: its corners' blend, the surface the renderer draws.
+          for (const [u, v] of [[1 / 3, 1 / 3], [0.1, 0.1], [0.8, 0.1], [0.1, 0.8], [0.45, 0.45], [0.05, 0.5], [0.5, 0.05]] as const) {
+            const w = 1 - u - v;
+            const x = a[0] * w + b[0] * u + c[0] * v;
+            const y = a[1] * w + b[1] * u + c[1] * v;
+            const z = a[2] * w + b[2] * u + c[2] * v;
+            const over = y - ground(x, z);
+            expect(over, `${name}, visit ${n}`).toBeGreaterThanOrEqual(0);
+            // Off the ground only where it rises against a curb's face: within the two cells' diagonal that a vertex's reach spans.
+            if (fromStep === null || fromStep(x, z) > 2 * Math.SQRT2 * spacing) worst = Math.max(worst, over);
+          }
+        }
+        expect(worst, `${name}, visit ${n}`).toBeLessThan(0.06);
+      }
+    }
+  });
+
+  it("is wound by the engine's rule: the pool's front faces up, and each stream's faces the eye from every side and range", () => {
+    const g = poolGeometry();
+    const p = drapePool(() => 0, { x: 0, z: 0 }, 4, new Float32Array(g.positions.length));
+    for (let t = 0; t < g.indices.length; t += 3) {
+      expect(frontToward(vertex(p, g.indices[t]!), vertex(p, g.indices[t + 1]!), vertex(p, g.indices[t + 2]!), [0, 1, 0]), `pool triangle ${t / 3}`).toBe(true);
+    }
+    const st = streamGeometry();
+    for (const range of [6, 18, 40]) {
+      for (let b = 0; b < 8; b++) {
+        const eye: V3 = [range * Math.sin((b * Math.PI) / 4), 1.6, range * Math.cos((b * Math.PI) / 4)];
+        const { places } = posed(3, 5, 25 + b, eye, (b % 3 - 1) * 0.3);
+        const q = streamPositions(creatureSkeleton(), places, { x: eye[0], y: eye[1], z: eye[2] }, 7, new Float32Array(st.positions.length));
+        for (let t = 0; t < st.indices.length; t += 3) {
+          const [a, bb, c] = [vertex(q, st.indices[t]!), vertex(q, st.indices[t + 1]!), vertex(q, st.indices[t + 2]!)];
+          const mid = [(a[0] + bb[0] + c[0]) / 3, (a[1] + bb[1] + c[1]) / 3, (a[2] + bb[2] + c[2]) / 3];
+          expect(frontToward(a, bb, c, sub(eye, mid)), `${range} m, bearing ${b}, triangle ${t / 3}`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("is solid in each stream's middle its whole length at 6, 18 and 40 m: its edges are across the stream (its uv), not from its normals", () => {
+    // The renderer turns a normal by the mesh's world matrix alone, which a stretched mesh bends: the streams stand in the world as written
+    // (no matrix), and the shader's stream reads neither the normal nor the view's angle to it.
+    const code = (smokePlugin("stream", { clock: 0, reach: 1 }) as FakePlugin).getCustomCode!("fragment")!.CUSTOM_FRAGMENT_BEFORE_LIGHTS!;
+    const stream = code.slice(code.indexOf("else"));
+    for (const word of ["NdotV", "N,", "N)", "worldNormal", "V)"]) expect(stream.includes(word), word).toBe(false);
+    expect(stream).toContain("input.uv.x");
+    // Each ring's two vertices are its two edges (uv.x 0 and 1), its middle halfway, as wide across the view as the stream at every range.
+    const st = streamGeometry();
+    for (let i = 0; i < st.uvs.length / 2; i++) expect(st.uvs[2 * i]).toBe(i % 2);
+    for (const range of [6, 18, 40]) {
+      const eye: V3 = [0.3 * range, 1.6, range];
+      const { places } = posed(5, 6, 60, eye);
+      const q = streamPositions(creatureSkeleton(), places, { x: eye[0], y: eye[1], z: eye[2] }, 3, new Float32Array(st.positions.length));
+      for (let k = 0; k < SMOKE_STREAMS.length; k++) {
+        for (let r = 0; r < SMOKE.streamRings; r++) {
+          const i = k * SMOKE.streamRings * 2 + 2 * r;
+          const a = vertex(q, i), b = vertex(q, i + 1);
+          const mid = a.map((v, j) => (v + b[j]!) / 2);
+          const view = sub(eye, mid);
+          const across = sub(b, a);
+          // Square to the view: its whole width seen.
+          expect(Math.abs(dot(across, view)) / (Math.hypot(...across) * Math.hypot(...view)), `${range} m, ring ${r}`).toBeLessThan(1e-4);
+          expect(Math.hypot(...across), `${range} m, ring ${r}`).toBeGreaterThan(0.5 * smokeSize(3).stream);
+        }
+      }
+    }
   });
 
   it("is never lit: its material has no light and no glow, its colour is its own, darker than the creature's, and the air lies over it", () => {
     for (const kind of ["stream", "pool"] as const) {
-      const plugin = smokePlugin(kind, { clock: 0 }) as FakePlugin;
-      const code = plugin.getCustomCode!("fragment")!;
-      const all = Object.values(code).join("\n");
+      const plugin = smokePlugin(kind, { clock: 0, reach: 1 }) as FakePlugin;
+      const all = Object.values(plugin.getCustomCode!("fragment")!).join("\n");
       expect(all).toMatch(/surfaceAlbedo\s*=\s*vec3<f32>\(0\.0\)/);
       expect(all).toMatch(/colorF0\s*=\s*vec3<f32>\(0\.0\)/);
       expect(all).toMatch(/emissive\s*=/);
       expect(plugin.priority!).toBeLessThan(900);
+      // Its noise hashes integers: no sine of a large argument.
+      expect(all.includes("sin(")).toBe(false);
     }
     const luminance = (c: readonly number[]): number => 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
     expect(luminance(SMOKE_COLOUR)).toBeLessThan(luminance(CREATURE_COLOUR) / 2);
@@ -203,8 +392,9 @@ describe("the creature's smoke", () => {
     const ts = readFileSync(new URL("../../src/game/coldOpen/smoke.ts", import.meta.url), "utf8");
     expect(ts).toContain('from "./shaders/smoke.wgsl?raw"');
     expect(wgsl).toContain("material.smokeClock");
+    expect(wgsl).toContain("material.smokeReach");
     for (const word of ["vec3<f32>", "fn ", "emissive=", "emissive =", "material."]) expect(ts.includes(word), word).toBe(false);
-    const code = Object.values((smokePlugin("stream", { clock: 0 }) as FakePlugin).getCustomCode!("fragment")!).join("\n");
+    const code = Object.values((smokePlugin("stream", { clock: 0, reach: 1 }) as FakePlugin).getCustomCode!("fragment")!).join("\n");
     expect(code).toContain("smokeFbm");
   });
 
@@ -225,96 +415,132 @@ describe("the creature's smoke", () => {
     expect(SMOKE.calmDrift).toBeLessThan(1 / 5);
   });
 
-  it("is made once with the figure, a few draws, and none made after the scene's first frame: its shape moves in its shader by the clock", () => {
+  it("is made once with the figure, two draws, none made after the scene's first frame; the streams written in place each frame, the pool once a place", () => {
     const stage = emptyStage();
     const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage)(fakeHost());
     side.late(fakeMake);
     const smoke = lite.made.filter((m) => m.name.startsWith(COLD_SMOKE_MESH));
-    // Three streams and the pool: four draws.
-    expect(smoke.map((m) => m.name).sort()).toEqual([`${COLD_SMOKE_MESH}.head`, `${COLD_SMOKE_MESH}.pool`, `${COLD_SMOKE_MESH}.shoulder.left`, `${COLD_SMOKE_MESH}.shoulder.right`]);
+    expect(smoke.map((m) => m.name).sort()).toEqual([`${COLD_SMOKE_MESH}.pool`, `${COLD_SMOKE_MESH}.streams`]);
     expect(SMOKE_TRIANGLES).toBe(smoke.reduce((n, m) => n + m.indices.length / 3, 0));
     expect(SMOKE_TRIANGLES).toBeLessThan(1200);
-    // Its material: no light, its own plugin and the air's after it, blended under the motes, mist and rain.
     for (const m of smoke) {
       const mat = m.material!;
       expect(mat.props.directIntensity).toBe(0);
       expect(mat.props.environmentIntensity).toBe(0);
       expect(mat.props.alphaBlend).toBe(true);
+      expect(mat.props.doubleSided ?? false).toBe(false);
       expect(mat.plugins.map((p) => p.name)).toEqual(["ColdSmoke", "air"]);
-      expect(m.renderOrder!).toBeLessThan(SEE_THROUGH_ORDER.motes);
+      // In the world as written: no matrix of its own to stretch a normal.
+      expect([m.position.x, m.position.y, m.position.z, m.scaling.x, m.scaling.y, m.scaling.z]).toEqual([0, 0, 0, 1, 1, 1]);
       expect(lite.visible.get(m.name)).toBe(false);
     }
     const madeCount = lite.made.length;
     const arrays = lite.made.map((m) => m.positions);
+    const streams = smoke.find((m) => m.name.endsWith(".streams"))!;
+    const pool = smoke.find((m) => m.name.endsWith(".pool"))!;
 
-    // Seven visits, the figure twitching, the clock running: the same meshes moved, nothing made.
     const figure = { x: 12, y: 0.4, z: -7, yaw: 2.2 };
     stage.eye = { x: 0, y: 1.6, z: 0 };
     const angles = { ...restAngles() };
     const clocks = new Map<unknown, number[]>();
-    const poolNamed = smoke.find((m) => m.name.endsWith(".pool"))!;
-    const rightNamed = smoke.find((m) => m.name.endsWith(".shoulder.right"))!;
-    const across: number[] = [];
+    const reaches: number[] = [];
     const tops = new Set<string>();
+    let frames = 0;
     for (let n = 1; n <= 7; n++) {
-      stage.creature = figure;
+      stage.creature = { ...figure, x: figure.x + n };
       stage.smoke = { visit: n, clock: n * 3 };
       for (let i = 0; i < 30; i++) {
-        angles["arm.upper.right"] = { yaw: 0, pitch: -0.5 * Math.sin(i / 3), roll: 0.2 };
+        angles.chest = { yaw: 0, pitch: 0.4 * Math.sin(i / 3), roll: 0.2 };
         stage.joints = angles;
         stage.smoke.clock += 1 / 60;
         side.begin(frame, 1, 0, 1 / 60);
-        tops.add(JSON.stringify(ends({ ...rightNamed.position, qx: rightNamed.rotationQuaternion.x, qy: rightNamed.rotationQuaternion.y, qz: rightNamed.rotationQuaternion.z, qw: rightNamed.rotationQuaternion.w, sy: rightNamed.scaling.y }).top.map((v) => v.toFixed(3))));
+        frames++;
+        const line = centres(streams.positions)[0]!;
+        tops.add(line[line.length - 1]!.map((v) => v.toFixed(3)).join());
       }
       for (const m of smoke) expect(lite.visible.get(m.name), m.name).toBe(true);
-      across.push(2 * poolNamed.scaling.x);
-      // The clock is what its material's buffer is written: read back as Lite would.
       for (const material of new Set(smoke.map((m) => m.material!))) {
         const plugin = material.plugins[0]!;
         const data = new Float32Array(4);
-        plugin.writeUbo!(data, new Map([["smokeClock", 4]]));
+        plugin.writeUbo!(data, new Map([["smokeClock", 4], ["smokeReach", 8]]));
         clocks.set(material, [...(clocks.get(material) ?? []), data[1]!]);
+        reaches.push(data[2]!);
       }
     }
     expect(lite.made.length).toBe(madeCount);
     lite.made.forEach((m, i) => expect(m.positions).toBe(arrays[i]));
-    expect(across[0]).toBeCloseTo(1, 6);
-    expect(across[6]).toBeCloseTo(5, 6);
     expect(tops.size).toBeGreaterThan(10);
-    // One material for the streams and one for the pool.
+    // The streams' own array sent each frame; the pool's once each place it stands at.
+    const sent = (name: string) => lite.uploads.filter((u) => u.name === name);
+    expect(sent(streams.name)).toHaveLength(frames);
+    for (const u of sent(streams.name)) expect(u.positions).toBe(streams.positions);
+    expect(sent(pool.name)).toHaveLength(7);
+    for (const u of sent(pool.name)) expect(u.positions).toBe(pool.positions);
     expect(clocks.size).toBe(2);
     for (const seen of clocks.values()) {
-      expect(seen[0]).toBeCloseTo(3 + 30 / 60, 4);
-      expect(seen[6]).toBeCloseTo(21 + 30 / 60, 4);
+      expect(seen[0]).toBeCloseTo(3.5, 4);
+      expect(seen[6]).toBeCloseTo(21.5, 4);
     }
-    // Its materials marked for the clock's write, a pair a frame at most.
+    expect(reaches[0]).toBeCloseTo(0.5, 6);
+    expect(reaches[reaches.length - 1]).toBeCloseTo(2.5, 6);
     expect(lite.dirtied.length).toBeGreaterThan(0);
-    expect(lite.dirtied.length).toBeLessThanOrEqual(2 * 7 * 30);
-    // A frame whose clock does not move writes nothing.
+    expect(lite.dirtied.length).toBeLessThanOrEqual(2 * frames);
     const before = lite.dirtied.length;
     side.begin(frame, 1, 0, 1 / 60);
     expect(lite.dirtied.length).toBe(before);
     side.releaseBodies();
   }, timeLimit(120_000));
 
-  it("fades and leaves with the figure", () => {
+  it("is drawn under the motes, the mist and the rain from every side of the world's origin", () => {
+    const stage = emptyStage();
+    const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage)(fakeHost());
+    side.late(fakeMake);
+    // The figure stood well off the origin, as every visit is.
+    stage.creature = { x: 140, y: 3, z: -95, yaw: 1.1 };
+    stage.eye = { x: 150, y: 4.6, z: -80 };
+    stage.smoke = { visit: 5, clock: 2 };
+    side.begin(frame, 1, 0, 1 / 60);
+    const smoke = lite.made.filter((m) => m.name.startsWith(COLD_SMOKE_MESH));
+    expect(smoke.length).toBeGreaterThan(0);
+    // Lite orders its blended draws farthest first by each one's sort point (`sortOrigin`, else its origin) in the view, then by its place
+    // (`renderOrder`); the motes, the mist and the rain stand at the world's origin.
+    const effects = [{ name: "motes", at: [0, 0, 0], order: SEE_THROUGH_ORDER.motes }, { name: "mist", at: [0, 0, 0], order: SEE_THROUGH_ORDER.mist }, { name: "rain", at: [0, 0, 0], order: SEE_THROUGH_ORDER.rain }];
+    const ours = smoke.map((m) => ({ name: m.name, at: Array.from(m.sortOrigin ?? [m.position.x, m.position.y, m.position.z]), order: m.renderOrder! }));
+    for (const r of [5, 300, 2000]) {
+      for (let b = 0; b < 12; b++) {
+        const a = (b * Math.PI) / 6;
+        const eye = [r * Math.sin(a), 2, r * Math.cos(a)];
+        const forward = [-Math.sin(a + 0.4), 0, -Math.cos(a + 0.4)];
+        const depth = (p: readonly number[]): number => dot(sub(p, eye), forward);
+        const drawn = [...effects, ...ours].sort((x, y) => depth(y.at) - depth(x.at) || x.order - y.order).map((d) => d.name);
+        const last = Math.max(...ours.map((o) => drawn.indexOf(o.name)));
+        expect(last, `from ${r} m at ${b * 30} degrees`).toBeLessThan(drawn.indexOf("motes"));
+      }
+    }
+    side.releaseBodies();
+  }, timeLimit(120_000));
+
+  it("fades and leaves with the figure, never at an opacity of 1, so no fade asks the renderer for a pipeline of its own", () => {
     const stage = emptyStage();
     const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage)(fakeHost());
     side.late(fakeMake);
     const smoke = lite.made.filter((m) => m.name.startsWith(COLD_SMOKE_MESH)).map((m) => m.name);
+    // Below 1 from the scene's start, before any visit: its draws are made in the blended form once, at the start.
+    for (const name of smoke) {
+      expect(lite.opacity.get(name)?.[0], name).toBe(SMOKE_OPACITY);
+      expect(SMOKE_OPACITY).toBeLessThan(1);
+    }
     stage.creature = { x: 3, y: 0, z: 20, yaw: Math.PI };
     stage.smoke = { visit: 2, clock: 0 };
-    stage.fade = 0.4;
-    side.begin(frame, 1, 0, 1 / 60);
-    expect(lite.visible.get(COLD_CREATURE_MESH)).toBe(true);
-    for (const name of smoke) {
-      expect(lite.visible.get(name), name).toBe(true);
-      expect(lite.opacity.get(name), name).toBe(0.4);
+    for (const fade of [0.4, 1, 0.7, 0, 0.2, 1]) {
+      stage.fade = fade;
+      side.begin(frame, 1, 0, 1 / 60);
+      for (const name of smoke) {
+        expect(lite.visible.get(name), name).toBe(fade > 0);
+        if (fade > 0) expect(lite.opacity.get(name)!.at(-1), name).toBeCloseTo(fade * SMOKE_OPACITY, 9);
+      }
     }
-    stage.fade = 1;
-    side.begin(frame, 1, 0, 1 / 60);
-    for (const name of smoke) expect(lite.opacity.get(name), name).toBe(1);
-    // Cut: gone in the same frame as the figure.
+    for (const name of smoke) for (const a of lite.opacity.get(name)!) expect(a, name).toBeLessThan(1);
     stage.creature = null;
     side.begin(frame, 1, 0, 1 / 60);
     expect(lite.visible.get(COLD_CREATURE_MESH)).toBe(false);

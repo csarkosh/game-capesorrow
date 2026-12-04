@@ -47,6 +47,7 @@ vi.mock("@babylonjs/lite", async (original) => {
     },
     createPbrMaterial: (props: Record<string, unknown>) => ({ plugins: [], props }),
     markMaterialUboDirty: (material: unknown) => void lite.dirtied.push(material),
+    updateMeshPositions: () => undefined,
     addToScene: () => undefined,
     removeFromScene: () => undefined,
     disposeMeshGpu: (mesh: unknown) => void lite.disposed.push(mesh),
@@ -142,6 +143,17 @@ describe("the cold open's part of the renderer", () => {
     expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]).toEqual([0, 1, 0, 1]);
     expect(Math.max(...zs) - Math.min(...zs)).toBeLessThan(0.1);
     expect(g.indices.length).toBe(36);
+    // Wound as the engine's meshes are (`propBoxes.ts`): the turn from a triangle's first edge to its second runs against its face's
+    // outward normal, so the face seen from outside is the front and survives the renderer's back-face culling.
+    for (let t = 0; t < g.indices.length; t += 3) {
+      const [a, b, c] = [g.indices[t]!, g.indices[t + 1]!, g.indices[t + 2]!].map((i) => [g.positions[3 * i]!, g.positions[3 * i + 1]!, g.positions[3 * i + 2]!]);
+      const e1 = [b![0]! - a![0]!, b![1]! - a![1]!, b![2]! - a![2]!];
+      const e2 = [c![0]! - a![0]!, c![1]! - a![1]!, c![2]! - a![2]!];
+      const turn = [e1[1]! * e2[2]! - e1[2]! * e2[1]!, e1[2]! * e2[0]! - e1[0]! * e2[2]!, e1[0]! * e2[1]! - e1[1]! * e2[0]!];
+      const i = g.indices[t]!;
+      const n = [g.normals[3 * i]!, g.normals[3 * i + 1]!, g.normals[3 * i + 2]!];
+      expect(turn[0]! * n[0]! + turn[1]! * n[1]! + turn[2]! * n[2]!, `triangle ${t / 3}`).toBeLessThan(0);
+    }
     // A pair: both leaves, each where the stage has it.
     stage.doors = [{ x: 4, y: 1.2, z: -3, yaw: 0.7, width: 0.9, height: 2.1 }, { x: 5.8, y: 1.2, z: -3, yaw: 0.7 + Math.PI, width: 0.9, height: 2.1 }];
     side.begin(frame, 1, 0, 1 / 60);
