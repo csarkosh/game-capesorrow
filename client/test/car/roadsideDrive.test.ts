@@ -10,6 +10,9 @@ import type { Car, CarControls } from "../../src/sim/car/types.js";
 import { FURNITURE_POST_OFF, FURNITURE_RAIL_FRONT, FURNITURE_STATION } from "../../src/sim/town/furnitureTuning.js";
 import { DELINEATOR, SEA, SLOT_LENGTH, reachOf, slotTable } from "../../src/sim/furniture/slots.js";
 import { constrainFurniture, furnitureKnock, furnitureTouching } from "../../src/sim/furniture/lookup.js";
+import { driveRun } from "../../src/sim/car/driveRun.js";
+import { RURAL_HALF, roadCentreX } from "../../src/sim/town/roadCentre.js";
+import { HANDOVER_S } from "../../src/game/driveIn/lines.js";
 import { groundOf, worldFor } from "../townWorld/world.js";
 
 const seed = 20261121;
@@ -103,5 +106,23 @@ describe("driveCar and the highway's furniture", () => {
     }
     expect(probes).toBeGreaterThan(100);
     void SLOT_LENGTH;
+  });
+
+  it("leaves the run up the highway into town clear: the lane of the drive in meets no post, sign or rail", () => {
+    // The scene's run (`driveRun.ts`) is found clear of the town's knockables and solids; the furniture is asked for by z and is not in those lists, so its clearance is held here.
+    const run = driveRun(seed, HANDOVER_S);
+    expect(run, "the played world has a run").not.toBeNull();
+    if (run === null) return;
+    let steps = 0;
+    for (let z = run.z; z <= run.townZ; z += 1) {
+      const x = roadCentreX(seed, z) + RURAL_HALF / 2;
+      let touched = 0;
+      furnitureTouching(seed, x, z, run.hx, run.hz, () => void touched++);
+      expect(touched, `a post or sign in the lane at z ${z.toFixed(0)}`).toBe(0);
+      const pos = { x, y: 0, z };
+      expect(constrainFurniture(seed, pos, { x: 0, y: 0, z: 0 }, CAR_RADIUS), `a rail in the lane at z ${z.toFixed(0)}`).toBe(false);
+      steps++;
+    }
+    expect(steps).toBeGreaterThan(300);
   });
 });
