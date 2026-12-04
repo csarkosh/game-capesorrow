@@ -1,7 +1,7 @@
 /**
  * The cold-open game: the session a device's first Play starts (`coldOpen.ts` chooses it). It is the empty game in the title's look, at
- * 18:00 in rain with the clock held (its rain drawn plainer: `COLD_RAIN`), its town drawing the title's red windows and no people, with
- * the creature, its glow, home's light and the bar's door's leaf added (`creatureParts.ts`), its world with no car, its wire acting on no
+ * 18:00 in rain with the clock held (its rain drawn plainer: `COLD_RAIN`), its town dark but for a third of the title's red windows and home,
+ * washed whole in a soft white light (`coldLight.ts`), and no people, with the creature, its glow and the bar's door's leaf added (`creatureParts.ts`), its world with no car, its wire acting on no
  * press, its walker started in the bar's doorway facing out (`coldWorld.ts`), and its own half of a session (`coldSide.ts`), which has none
  * of the detective's things and runs the scene: the opening out of the bar (`openingFor`, `barExit.ts`), her lines (`herVoice.ts`), the
  * visits (`visits.ts`) on the town as it reads it (`coldTown.ts`), calm where the page's choice is (`flashChoice`), the beats heard by the motif's cues and
@@ -19,7 +19,7 @@ import { createHostSession } from "@csarkosh/engine/net/host";
 import { EMPTY_GAME, walkRenderer, walkSide } from "../../game.js";
 import { walkGround } from "../../sim/car/start.js";
 import type { GameLook, LookRain } from "@csarkosh/engine/game/gameLook";
-import { TITLE_LOOK, TITLE_WINDOWS } from "../../titleLook.js";
+import { TITLE_LOOK } from "../../titleLook.js";
 import { townPartsWith } from "../town/townParts.js";
 import { createAmbientAudio } from "@csarkosh/engine/game/ambientAudio";
 import { coldGameSound } from "./coldBus.js";
@@ -34,7 +34,8 @@ import type { ColdLookName } from "./coldOpenCommand.js";
 import { createColdOpenSide } from "./coldSide.js";
 import { directorTown } from "./coldTown.js";
 import { COLD_WALK, coldSpawn, createColdWorld, openingFor } from "./coldWorld.js";
-import { creaturePartsWith, homeLightKnob } from "./creatureParts.js";
+import { COLD_TOWN, coldTown, homeLightKnob } from "./coldLight.js";
+import { creaturePartsWith } from "./creatureParts.js";
 import { emptyStage } from "./director.js";
 import { flashChoice } from "../flashing.js";
 import { loadHerLines } from "./herVoice.js";
@@ -87,8 +88,8 @@ export function coldLookNameOf(look: GameLook): ColdLookName | "built" {
   return (Object.keys(COLD_LOOKS) as ColdLookName[]).find((name) => COLD_LOOKS[name] === look) ?? "built";
 }
 
-/** The town's part as the cold open asks for it: the title's windows and look, no people outside or in the rooms, and no arm loaded ahead (the scene shows none). */
-export const COLD_TOWN: Parameters<typeof townPartsWith>[0] = { windowLight: TITLE_WINDOWS, look: TITLE_LOOK, people: false, armsAhead: false };
+/** The town's part as the cold open asks for it (`coldLight.ts`): its own light and the title's look, no people outside or in the rooms, and no arm loaded ahead. */
+export { COLD_TOWN };
 
 /** Where the gutter runs on world `seed`: the bar's downpipe (`gutterPlace`), or none in a town with no bar. */
 export function gutterOf(seed: number): { x: number; z: number } | null {
@@ -102,13 +103,13 @@ export function gutterOf(seed: number): { x: number; z: number } | null {
  */
 export function coldOpenGame(hooks: ColdOpenHooks, page: ColdPageAudio | null = null, look: GameLook = COLD_LOOK, scare: ColdScareMaker | null = null, filesIn?: () => void, spare?: () => boolean): typeof EMPTY_GAME {
   const stage = emptyStage();
-  /** Home's light's knob for the measuring hook, which the renderer part draws from: one for the game's life, as the stage is. */
+  /** Home's wash's knob for the measuring hook, which the town's part draws it from: one for the game's life, as the stage is. */
   const light = homeLightKnob(TITLE_LOOK);
   return {
     ...EMPTY_GAME,
     look,
     startOf: (seed) => coldSpawn(seed, flashChoice.calm()),
-    renderer: walkRenderer(creaturePartsWith(townPartsWith(COLD_TOWN), stage, light)),
+    renderer: walkRenderer(creaturePartsWith(townPartsWith(coldTown(light)), stage)),
     audio: () => createAmbientAudio(coldGameSound),
     side: (host) =>
       createColdOpenSide(host, walkSide(host, true), hooks, {

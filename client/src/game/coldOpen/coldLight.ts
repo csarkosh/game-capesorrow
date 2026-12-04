@@ -1,0 +1,187 @@
+/**
+ * The cold open's light: the town dark but for the sky, a third of the title's red windows, and home, washed whole in a soft white light.
+ *
+ * - **The town** (`COLD_WINDOWS`, the town's part's `windowLight`): the title's red (`TITLE_WINDOWS`) with the storefronts dark (`shops` 0:
+ *   the rooms behind their glass and their lit signs, by their hours or with none, lit by the scene as a shut unit is, and the light their
+ *   windows throw on the street gone), every other night light out (`others` 0: the street lamps' and the harbour's lenses and the light they
+ *   throw, the porch lights, the boats' cabins), one in three of the windows lit in play kept red (`litEvery` 3, by each window's own
+ *   on-step), and a third of the never-lit windows the title lights red (`darkWindows`, the same hash's lowest third).
+ * - **Home's wash** (`homeWashOf`, the town's part's `wash`): the house the walk heads to (`home.ts`) in a box on the plan's own axes
+ *   (`homeBox`: its footprint and `WASH_SIDE` about it for the eaves, `WASH_FRONT` out over its porch and steps, from under its walls'
+ *   base to over its roof), lit whole by the town's material (`shaders/townHomeWash.wgsl`): its walls and roof as if by a soft floodlight,
+ *   its windows glowing white, the ground before it catching the spill. A soft, slightly cool white (`HOME_WASH`). Its gains are eased by the
+ *   eye's distance, as the old porch lamp's were (`washGainsAt`): bright from `from` out, where the house is small on the screen and must
+ *   read through the rain as the one white thing in the town; down to `nearGain` and `nearWindows` by `near`, where the house fills the
+ *   frame and a light over the look's halation threshold across it would swell into a ball of light.
+ * - **The measuring call** (`homeLight`, through `coldDebug.ts`'s `light`): the wash's numbers read and set on the live scene.
+ *
+ * How the title's look treats the wash (`client/test/coldOpen/coldLight.test.ts`, by the engine's own arithmetic of the grade): its palette pulls
+ * every light under about 1.5 of linear toward the sky's teal and leaves the highlights alone, so far, at its full gain, the walls and the
+ * windows reach the screen a cool white; near, where the gains are eased under the halation's threshold, the walls are a pale cyan and the
+ * windows a paler cyan-white. The halation lifts the far windows no further than the old lamp at its most, so no copies are thrown.
+ */
+import type { GameLook } from "@csarkosh/engine/game/gameLook";
+import { blurKernel, blurTaps } from "@csarkosh/engine/game/lite/postWgsl";
+import { HALATION_KERNEL, HALATION_RATIO } from "@csarkosh/engine/game/postFrame";
+import { glowParams } from "@csarkosh/engine/game/postParams";
+import { exposureUnder } from "@csarkosh/engine/game/weather";
+import { stepGround } from "../../sim/town/steps/field.js";
+import { buildingLevels, roofHeights } from "../../sim/town/steps/levels.js";
+import { TITLE_LOOK, TITLE_WINDOWS } from "../../titleLook.js";
+import type { HomeWash, WindowLight } from "../town/townMaterial.js";
+import type { townPartsWith } from "../town/townParts.js";
+import { homeFor } from "./home.js";
+
+/** The cold open's town light: the title's red, the storefronts and every other night light dark, a third of the red windows. */
+export const COLD_WINDOWS: WindowLight = { ...TITLE_WINDOWS, others: 0, shops: 0, litEvery: 3, darkWindows: (TITLE_WINDOWS.darkWindows ?? 0) / 3 };
+
+/** The town's part as the cold open asks for it: its windows' light, the title's look, no people outside or in the rooms, and no arm loaded ahead (the scene shows none). */
+export const COLD_TOWN: Parameters<typeof townPartsWith>[0] = { windowLight: COLD_WINDOWS, look: TITLE_LOOK, people: false, armsAhead: false };
+
+/** The cold open's town part with home washed in light, its numbers held by `knob` (the game's one). */
+export function coldTown(knob: HomeLightKnob | null): Parameters<typeof townPartsWith>[0] {
+  return { ...COLD_TOWN, wash: homeWashOf(knob) };
+}
+
+/**
+ * Home's wash as the measuring call reads and sets it: its colour (linear, before the grade); its walls' and roof's gain from `from` out
+ * (`gain`) and from `near` in (`nearGain`); its windows' glow the same way (`windows`, `nearWindows`); `from` and `near`, metres from the eye.
+ */
+export type HomeLightValues = { r: number; g: number; b: number; gain: number; nearGain: number; windows: number; nearWindows: number; from: number; near: number };
+
+/** Home's wash as the scene draws it. */
+export const HOME_WASH: Readonly<HomeLightValues> = Object.freeze({ r: 0.86, g: 0.93, b: 1, gain: 3.6, nearGain: 0.7, windows: 2.4, nearWindows: 1, from: 200, near: 40 });
+
+/** The box about the house: how far it stands out of the side and back walls (the eaves), and out of the front (the porch and its steps), metres. */
+export const WASH_SIDE = 0.6;
+export const WASH_FRONT = 4;
+/** How far under the walls' base and over the roof's top it runs, metres (the chimney). */
+export const WASH_UNDER = 0.5;
+export const WASH_OVER = 1.5;
+
+/** The wash's gains with the eye `distance` metres off: the far ones from `from` out, the near ones from `near` in, a smooth step of the distance between. */
+export function washGainsAt(distance: number, v: Pick<HomeLightValues, "gain" | "nearGain" | "windows" | "nearWindows" | "from" | "near">): { walls: number; windows: number } {
+  if (!(distance < v.from)) return { walls: v.gain, windows: v.windows };
+  if (distance <= v.near) return { walls: v.nearGain, windows: v.nearWindows };
+  const u = (distance - v.near) / (v.from - v.near);
+  const s = u * u * (3 - 2 * u);
+  return { walls: v.nearGain + (v.gain - v.nearGain) * s, windows: v.nearWindows + (v.windows - v.nearWindows) * s };
+}
+
+/** The house's box, as the wash is told it. */
+export type WashBox = Pick<HomeWash, "cx" | "cz" | "tx" | "tz" | "halfT" | "halfN" | "y0" | "y1">;
+
+const BOXES = new Map<number, WashBox | null>();
+
+/** The box about a world seed's home (the module's header); null in a town with none. */
+export function homeBox(seed: number): WashBox | null {
+  if (BOXES.has(seed)) return BOXES.get(seed) ?? null;
+  const box = boxOf(seed);
+  BOXES.set(seed, box);
+  return box;
+}
+
+function boxOf(seed: number): WashBox | null {
+  const home = homeFor(seed);
+  if (home === null) return null;
+  const g = stepGround(seed);
+  const b = g.plan.buildings[home.building];
+  if (b === undefined) return null;
+  const lv = buildingLevels(g, b);
+  const front = lv.sides[lv.frontAt] as (typeof lv.sides)[number];
+  const fx = front[4];
+  const fz = front[5];
+  // The front is one of the four walls: across the along axis, or across the other.
+  const alongU = Math.abs(fx * lv.f.ux + fz * lv.f.uz) > 0.5;
+  const grow = (WASH_FRONT - WASH_SIDE) / 2;
+  return {
+    cx: lv.f.cx + fx * grow,
+    cz: lv.f.cz + fz * grow,
+    tx: lv.f.ux,
+    tz: lv.f.uz,
+    halfT: lv.f.hu + WASH_SIDE + (alongU ? grow : 0),
+    halfN: lv.f.hv + WASH_SIDE + (alongU ? 0 : grow),
+    y0: lv.baseY - WASH_UNDER,
+    y1: roofHeights(b, lv).H + WASH_OVER,
+  };
+}
+
+/**
+ * The measuring call's hold on home's wash (`homeLight`): the values in force, read by the wash each frame, so a value set is drawn from the
+ * next; the gains drawn on the latest frame (written in place); and the look's halation as the wash is weighed against it. One per game.
+ */
+export type HomeLightKnob = {
+  values: HomeLightValues;
+  readonly drawn: { walls: number; windows: number };
+  /** The look's halation: its threshold, its warm term, the exposure and its taps' step in drawn pixels. */
+  readonly halation: { threshold: number; warm: number; exposure: number; tapStep: number };
+};
+
+/** What the measuring call answers: the values in force, the halation's threshold as a gain of the colour, its taps' step, and the gains drawn now. */
+export type HomeLightRead = HomeLightValues & { thresholdGain: number; tapStep: number; drawnGain: number; drawnWindows: number };
+
+/** A knob at the scene's own values, weighed against `look`'s halation as the engine draws it (`postChain.ts`, `postWgsl.ts`). */
+export function homeLightKnob(look: GameLook): HomeLightKnob {
+  const glow = glowParams(look.glow, look.weather.mist);
+  const reads = blurTaps(blurKernel(HALATION_KERNEL)).offsets.filter((o) => o > 0).sort((a, b) => a - b);
+  const tapStep = (((reads[reads.length - 1] as number) - (reads[0] as number)) / (reads.length - 1)) * (glow.radius / HALATION_RATIO);
+  return {
+    values: { ...HOME_WASH },
+    drawn: { walls: HOME_WASH.gain, windows: HOME_WASH.windows },
+    halation: { threshold: glow.threshold, warm: glow.warm, exposure: exposureUnder(look.weather, 0) * look.exposure, tapStep },
+  };
+}
+
+/** The halation's threshold as a gain of a colour: its threshold over the colour's glow measure (its luminance, or its red over the rest by the warm term) times the exposure. */
+function thresholdGainOf(knob: HomeLightKnob, v: HomeLightValues): number {
+  const h = knob.halation;
+  const measure = Math.max(0.2126 * v.r + 0.7152 * v.g + 0.0722 * v.b, h.warm * Math.max(v.r - Math.max(v.g, v.b), 0));
+  return measure > 0 ? h.threshold / (measure * h.exposure) : Infinity;
+}
+
+/**
+ * The measuring call: with no `set`, the values in force; with one, any of its nine finite numbers accepted (a colour channel and the four
+ * gains 0 or more, `from` over 0, `near` 0 or more and nearer than `from`; anything else left as it was), and the values then in force.
+ */
+export function homeLight(knob: HomeLightKnob, set?: Partial<HomeLightValues>): HomeLightRead {
+  if (set !== undefined && set !== null) {
+    const next = { ...knob.values };
+    const accept = (key: keyof HomeLightValues, ok: (v: number) => boolean): void => {
+      const v = (set as Record<string, unknown>)[key];
+      if (typeof v === "number" && Number.isFinite(v) && ok(v)) next[key] = v;
+    };
+    for (const key of ["r", "g", "b", "gain", "nearGain", "windows", "nearWindows"] as const) accept(key, (v) => v >= 0);
+    accept("from", (v) => v > 0);
+    accept("near", (v) => v >= 0);
+    if (next.near >= next.from) next.near = knob.values.near < next.from ? knob.values.near : 0;
+    knob.values = next;
+  }
+  const v = knob.values;
+  return { ...v, thresholdGain: thresholdGainOf(knob, v), tapStep: knob.halation.tapStep, drawnGain: knob.drawn.walls, drawnWindows: knob.drawn.windows };
+}
+
+/**
+ * Home's wash as the town's part reads it each frame (`townPartsWith`'s `wash`): the box about the home of the world's seed, the colour in
+ * force, and the gains at the eye's distance from the box's middle; null in a town with no home. One record, written in place each call.
+ * With a knob, its values (as the measuring call last set them), and the gains drawn written back to it.
+ */
+export function homeWashOf(knob: HomeLightKnob | null): (seed: number, x: number, y: number, z: number) => HomeWash | null {
+  const out = { cx: 0, cz: 0, tx: 1, tz: 0, halfT: 0, halfN: 0, y0: 0, y1: 0, r: 0, g: 0, b: 0, walls: 0, windows: 0 };
+  return (seed, x, y, z) => {
+    const box = homeBox(seed);
+    if (box === null) return null;
+    const v = knob?.values ?? HOME_WASH;
+    const gains = washGainsAt(Math.hypot(x - box.cx, y - (box.y0 + box.y1) / 2, z - box.cz), v);
+    if (knob !== null) {
+      knob.drawn.walls = gains.walls;
+      knob.drawn.windows = gains.windows;
+    }
+    Object.assign(out, box);
+    out.r = v.r;
+    out.g = v.g;
+    out.b = v.b;
+    out.walls = gains.walls;
+    out.windows = gains.windows;
+    return out;
+  };
+}

@@ -14,7 +14,7 @@ import { STREET_SHOTS } from "../../src/film/streetPath.js";
 import { DEFAULT_LIGHT, stagingOf } from "../../src/film/streetStage.js";
 import { creatureDigest } from "../../src/game/coldOpen/creature.js";
 import { CREATURE_MESH, GLOW_MESH, streetPartsWith, type TownPart } from "../../src/film/streetParts.js";
-import { COLD_CREATURE_MESH, COLD_DOOR_MESH, COLD_GLOW_MESH, COLD_HOME_MESH, COLD_SMEAR_MESH, COLD_SMOKE_MESH } from "../../src/game/coldOpen/creatureParts.js";
+import { COLD_CREATURE_MESH, COLD_DOOR_MESH, COLD_GLOW_MESH, COLD_SMEAR_MESH, COLD_SMOKE_MESH } from "../../src/game/coldOpen/creatureParts.js";
 
 /** The creature's own files, which only the street film and the cold open reach. */
 const CREATURE_FILES = ["game/coldOpen/creature.ts", "game/coldOpen/glow.ts"];
@@ -261,7 +261,7 @@ describe("the game's own pages and the film", () => {
       expect(text.includes(CREATURE_MESH), file).toBe(false);
       expect(text.includes(GLOW_MESH), file).toBe(false);
       // The cold open's meshes are named only by its own part, and its measuring hook only by its own file.
-      if (!file.endsWith("game/coldOpen/creatureParts.ts")) for (const name of [COLD_CREATURE_MESH, COLD_GLOW_MESH, COLD_HOME_MESH, COLD_DOOR_MESH, COLD_SMOKE_MESH, COLD_SMEAR_MESH]) expect(text.includes(name), file).toBe(false);
+      if (!file.endsWith("game/coldOpen/creatureParts.ts")) for (const name of [COLD_CREATURE_MESH, COLD_GLOW_MESH, COLD_DOOR_MESH, COLD_SMOKE_MESH, COLD_SMEAR_MESH]) expect(text.includes(name), file).toBe(false);
       if (!file.endsWith("game/coldOpen/coldDebug.ts")) expect(text.includes("__portAshtonCold"), file).toBe(false);
     }
   });

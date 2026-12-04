@@ -3,8 +3,8 @@
  * faint tail brought to nothing at its rim (`cardFalloff`), lit only by itself (`glowPlugin`) and fogged by its distance as everything is. It
  * is lit fog, not a lamp: its middle is under the look's glow threshold, so it does not halo, and only a small core of it is bright enough
  * for the grade to hold level (`GRADE_KNEE`). The street film stands it in the world for its one eye (`film/streetStage.ts`); the cold open
- * builds it once in its own frame (`localCard`) and turns it to the eye each frame (`creatureParts.ts`), and lights its home's porch with
- * a small warm one.
+ * builds it once in its own frame (`localCard`) and turns it to the eye each frame (`creatureParts.ts`). Home's light is no card: the town's
+ * part washes the house in it (`coldLight.ts`).
  */
 import type { MaterialPlugin } from "@babylonjs/lite";
 import type { Rgb } from "../town/meshBuilder.js";
@@ -59,146 +59,6 @@ export function glowPlugin(gain: number): MaterialPlugin {
     priority: 100,
     getCustomCode: (stage) => (stage === "fragment" ? { CUSTOM_FRAGMENT_BEFORE_LIGHTS: `emissive=baseColor*${f32(gain)};surfaceAlbedo=vec3<f32>(0.0);` } : null),
   };
-}
-
-/**
- * Home's light: the one warm light in the town (`creatureParts.ts` stands it at the porch). In the title's look the tone map pales a bright
- * amber toward white before the palette, which keeps a colour out of its teal pull only while red stands well over green and blue
- * (`keepWarm`): so the old amber card (1, 0.6, 0.26) came out of the grade as the shops' teal, and a pure red as the windows' red. A
- * deep orange light (`tint`) made bright (`gain`, linear, before the fog) comes out of the tone map as a pale warm yellow, which the
- * palette leaves warm: red at least green, green well over blue, neither the windows' red nor a teal, and a halo that falls through gold
- * and amber to a dark orange (`client/test/coldOpen/home.test.ts`, through the engine's reference of the grade). Its `gain` stands
- * between `HOME_GAIN_LEAST` and `HOME_GAIN_MOST`. `core`: the core's width, metres, about two dozen pixels at 250 m on 1080 lines, twice a
- * lit window's worth of light and not a point, so that home is found from the bar's door and is plainly the light to walk to; `halo`: the card's width, three times the core's; `haloPeak`: the halo's light at the core's
- * edge, as a share of the core's; `rings` and `sides`: its mesh.
- *
- * That size is a beacon's, to be found from 250 m; at the porch, 19 m off, it would be a ball of light 28 degrees across in a halo of 74,
- * wider than the house's front. So nearer than `from` (metres) the card is scaled by the eye's distance over it, with its doubling from
- * afar (`lampFar`) eased out as it comes in, so the core and the halo come down to the size on the screen the lamp first had (a 4.8 m
- * core at `from`), down to a floor where the core is `least` across (metres: a porch lamp's
- * globe), the halo in proportion; nearer than that it is that lamp, and grows on the screen as a lamp does (`homeScaleAt`). Its gain eases
- * with the same distance from `gain` at `from` to `nearGain` at the floor (`homeGainAt`): a source the same size on the screen whose
- * halation's blur, a fixed reach in pixels, would cover the house's whole front at the porch.
- */
-export const HOME_LAMP = Object.freeze({
-  tint: Object.freeze([1, 0.4, 0]) as unknown as Rgb,
-  gain: 3.6,
-  core: 9.6,
-  halo: 28.8,
-  haloPeak: 0.14,
-  rings: 18,
-  sides: 24,
-  from: 200,
-  least: 0.25,
-  nearGain: 1.5,
-});
-
-/** The least gain home's light is lit at: under it the light greens and cools in the air, and reads as a faint teal dot, not home. */
-export const HOME_GAIN_LEAST = 2;
-/**
- * The most: the title look's glow takes anything over its threshold (for this colour, a gain of about 0.76) through a blur of widely
- * spaced taps, and over this gain that throws separate orange copies of a source as small as this light around it.
- */
-export const HOME_GAIN_MOST = 4;
-
-/**
- * Home's light as the measuring call reads and sets it (`homeLight` in `creatureParts.ts`): its colour before the grade (`r`, `g`, `b`),
- * its gain, its core's and halo's widths in metres, and how it is drawn near: `from` (metres), `least` (metres) and `nearGain`.
- */
-export type HomeLightValues = { r: number; g: number; b: number; gain: number; core: number; halo: number; from: number; least: number; nearGain: number };
-
-/** Home's light as the scene draws it: `HOME_LAMP`. */
-export const HOME_LIGHT: Readonly<HomeLightValues> = Object.freeze({
-  r: HOME_LAMP.tint[0],
-  g: HOME_LAMP.tint[1],
-  b: HOME_LAMP.tint[2],
-  gain: HOME_LAMP.gain,
-  core: HOME_LAMP.core,
-  halo: HOME_LAMP.halo,
-  from: HOME_LAMP.from,
-  least: HOME_LAMP.least,
-  nearGain: HOME_LAMP.nearGain,
-});
-
-/** What the near rule reads of the light's values. */
-type HomeNear = Pick<HomeLightValues, "gain" | "core" | "from" | "least" | "nearGain">;
-
-/** The floor of the card's scale: its core `least` across, never over its own size. */
-function homeFloor(v: HomeNear): number {
-  return Math.min(1, v.least / v.core);
-}
-
-/** The core the lamp was first drawn with (m): its near rule's size, which a larger core is eased down to as the eye comes in. */
-export const LAMP_FIRST_CORE = 4.8;
-
-/**
- * How much larger the light is drawn from afar than the porch lamp's rule near it would make it: its core over `LAMP_FIRST_CORE` (2 for
- * today's 9.6 m), never under 1, so the way home is found at a glance; nearer, that enlarging gives way, so at the porch it is the lamp it
- * was. It follows the core as the measuring call sets it.
- */
-export function lampFar(v: Pick<HomeLightValues, "core">): number {
-  return Math.max(1, v.core / LAMP_FIRST_CORE);
-}
-
-/**
- * The card's scale with the eye `distance` metres off: 1 from `from` out (today's card, to the number); nearer, the distance over `from`
- * with the far doubling eased out as it comes in (`lampFar`), so that near the porch the core's and the halo's size on the screen are what
- * the lamp's near rule gave them before it was doubled; never under the floor, where the core is `least` across.
- */
-export function homeScaleAt(distance: number, v: HomeNear): number {
-  if (!(distance < v.from)) return 1;
-  const u = distance / v.from;
-  const far = lampFar(v);
-  return Math.max(homeFloor(v), (u * (1 + (far - 1) * u)) / far);
-}
-
-/** The card's gain with the eye `distance` metres off: `gain` from `from` out, eased with the scale to `nearGain` at the floor and held there. */
-export function homeGainAt(distance: number, v: HomeNear): number {
-  const floor = homeFloor(v);
-  if (floor >= 1) return v.gain;
-  const s = homeScaleAt(distance, v);
-  if (s >= 1) return v.gain;
-  return v.gain + (v.nearGain - v.gain) * ((1 - s) / (1 - floor));
-}
-
-/**
- * Home's card's gain drawn now, as a share of the gain its material was made with (`glowPlugin`'s): a factor on what it gives off,
- * read from the material's buffer (`homeNear`, written from `held.dim`), so the gain moves each frame with no new card or shader. Its
- * priority stands it after the glow's own (100) and before the air's (900), so the fog lies over the light as drawn.
- */
-export function homeNearPlugin(held: { readonly dim: number }): MaterialPlugin {
-  return {
-    name: "HomeNear",
-    priority: 110,
-    getCustomCode: (stage) => (stage === "fragment" ? { CUSTOM_FRAGMENT_BEFORE_LIGHTS: "emissive=emissive*material.homeNear;" } : null),
-    getUniforms: () => ({ ubo: [{ name: "homeNear", type: "f32" }] }),
-    writeUbo(data, offsets) {
-      const at = offsets.get("homeNear");
-      if (at !== undefined) data[at / 4] = held.dim;
-    },
-  };
-}
-
-/**
- * How much of home's light is left at `q`, its distance from the middle as a fraction of the way to the card's rim: the core, level to
- * about its edge (`HOME_LAMP.core`, a third of the way out) and gone soon after it, over a soft halo that falls from `haloPeak` there to
- * nothing at the rim.
- */
-export function homeFalloff(q: number): number {
-  return homeFalloffAt(q, HOME_LAMP.core / HOME_LAMP.halo);
-}
-
-/** The same for a core whose edge is `edge` of the way to the card's rim (its core's width over its halo's). */
-export function homeFalloffAt(q: number, edge: number): number {
-  const r = Math.min(1, Math.max(0, q));
-  if (r >= 1) return 0;
-  // The core: level to 0.7 of its edge, gone by 1.3 of it, a smooth step between.
-  const t = Math.min(1, Math.max(0, (r - edge * 0.7) / (edge * 0.6)));
-  const core = 1 - t * t * (3 - 2 * t);
-  // The halo: a bell from the core's soft edge out, brought to nothing at the rim.
-  const u = Math.max(0, (r - edge * 0.7) / (1 - edge * 0.7));
-  const halo = HOME_LAMP.haloPeak * Math.exp(-3 * u * u) * (1 - u * u);
-  return core + (1 - core) * halo;
 }
 
 /** A card's shape for `localCard`: its extent, metres, and its mesh's rings and sides. */

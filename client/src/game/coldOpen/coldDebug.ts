@@ -29,12 +29,12 @@
  *   graph, then up a porch's steps where the light stands over its deck, `routeIn`), with its start going round what stands on its
  *   first leg, a car parked before the bar's door (`measuringRoute`), so a measuring walker steered along it is not stopped there:
  *   points in walking order, the bar's door first and the light last, a copy each time; none where there is no home.
- * - `light(values?)`: home's light, to tune it on the screen. With nothing, its values in force; with an object, any of `r`, `g`, `b`
- *   (its colour before the grade), `gain`, `core` and `halo` (metres), and how it is drawn near, `from` and `least` (metres) and
- *   `nearGain`, set on the live light from the next frame, and the values then in force. With them, read against: `thresholdGain` (the
- *   look's halation threshold as a gain of the present colour), `tapStep` (the halation blur's step between taps, drawn pixels),
- *   `frameHeight` (the drawn frame's height, pixels), and `drawnScale` and `drawnGain` (the card's scale and gain on the latest frame).
- *   A copy each time; null where the scene has no light to tune (`homeLight` in `creatureParts.ts`, which says what makes the card again).
+ * - `light(values?)`: home's wash, to tune it on the screen. With nothing, its values in force; with an object, any of `r`, `g`, `b`
+ *   (its colour before the grade), its walls' gain far and near (`gain`, `nearGain`), its windows' (`windows`, `nearWindows`), and the
+ *   distances between which the one gives way to the other (`from`, `near`, metres), set on the live wash from the next frame, and the
+ *   values then in force. With them, read against: `thresholdGain` (the look's halation threshold as a gain of the present colour),
+ *   `tapStep` (the halation blur's step between taps, drawn pixels), and `drawnGain` and `drawnWindows` (the gains on the latest frame).
+ *   A copy each time; null where the scene has no light to tune (`homeLight` in `coldLight.ts`).
  * - `mix(values?)`: the scene's mix (`COLD_MIX`, `coldMix.ts`), to tune it by ear. With nothing, its numbers in force; with an object, any of
  *   them set on the live scene from the next frame (or the next sound), and the numbers then in force. A copy each time; null where the
  *   scene's sound is not there to tune (a bus that does not wear it).
@@ -52,8 +52,7 @@ import type { ScareScore } from "../scare/score.js";
 import type { ColdMix } from "./coldMix.js";
 import { coldScore, setColdScore } from "./coldScore.js";
 import type { ColdLookName } from "./coldOpenCommand.js";
-import type { HomeLightRead } from "./creatureParts.js";
-import type { HomeLightValues } from "./glow.js";
+import type { HomeLightRead, HomeLightValues } from "./coldLight.js";
 import type { Placed } from "./director.js";
 import type { SceneDirector } from "./coldSide.js";
 import type { VisitsPhase, VisitsState } from "./visits.js";
@@ -145,7 +144,7 @@ export type ColdDebugSource = {
   look?(): ColdSeenLook;
   /** The way home on foot as the route's flat list of x and z, or null where there is no home. */
   route(): readonly number[] | null;
-  /** Home's light's knob, read or set (`homeLight`); absent where the scene has none. */
+  /** Home's wash's knob, read or set (`homeLight`); absent where the scene has none. */
   light?(values?: Partial<HomeLightValues>): HomeLightRead;
   /** The scene's mix, read or set (`coldSound.ts`'s `coldMix`); absent where the bus does not wear the scene's sound. */
   mix?(values?: Partial<ColdMix>): ColdMix;

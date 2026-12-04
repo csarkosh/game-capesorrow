@@ -1528,9 +1528,15 @@ the same town. The code is `client/src/game/coldOpen/`.
     over the level ("And why"), then down along the empty street away from home `STREET` (1.6 s) later; and to home, level
     ("Something's"). Where no red window is in sight across the street, the look goes to the nearest one toward home, and with no red
     window at all to the fronts across the street (`ACROSS`, 18 m out and 4 m up). The red windows (`redWindows`, within 60 m) are
-    the shop windows of units open at the hour the title's look lights its windows by (`TITLE_WINDOWS.lightsHour`) and the windows
-    the plan calls lit of houses, apartments and upper floors, 0.4 m out of their walls, in sight by the skyline. Where the bar faces
-    the water (the game's own seed), none is across the street within 60 m, and the look goes to one on the way home.
+    the front windows of homes (and of the flats and hotel rooms over them) that the evening lights in play and the cold open's
+    light keeps red at the hour it lights by (`redInScene`: one in three), never home's own and never a shop's dark glass, 0.4 m
+    out of their walls, in sight by the skyline. Where none is across the street within 60 m, the look goes to one on the way home.
+  - **The zoom on home** (`openingZoom`, `zoomLensAt`, `widenLensAt`, `stage.lens`). Where home is in sight, as the look turns to it
+    at the third mark the lens narrows on it: a slow push in over `ZOOM.push` (3.2 s, on a smoothstep) from the game's lens (1.4 rad)
+    to one that frames `ZOOM.frame` (40 m) at home's distance, never narrower than `ZOOM.lens` (0.45 rad), by the line's clock as the
+    looks are, so a pause holds it and a part spoken again eases it back as it does the look. It is held to her line's end, then
+    widened back to the game's lens over `ZOOM.widen` (1.5 s) of play as the controls are hers. The renderer's part hands it to the
+    engine as the shot's lens. Under the calm choice, or with home out of sight, there is no zoom.
   - **The side walks her.** Each frame the side hands the engine commands toward the script's place `WALK_LEAD` (0.25 s) ahead
     (`WALK_GAIN`, 4 a second) and sets her look (`setLook`). Jump, sprint and the keys are zeroed, and the mouse, the stick and the
     keys do nothing until the hand-over. The look the script left is then the player's, written once more as it is handed over, so
@@ -1710,25 +1716,31 @@ the same town. The code is `client/src/game/coldOpen/`.
   which leaves its material as it is and below 1 draws it in the sorted blended pass without writing depth, after its glow card; the
   fade is every segment's together, and where the renderer refuses any, shown whole from half its fade), its glow (the street film's
   card built in its own frame, turned to the eye, its opacity the stage's fade), its smoke, the bar's door's leaves (one unit slab
-  scaled, `COLD_DOOR_MESH`) and home's light (a card at the porch, turned to the eye: `HOME_LAMP` in `glow.ts`). The light is a
-  deep orange (1, 0.4, 0) at a gain of `HOME_LAMP.gain` (3.6): the tone map pales it to a pale warm yellow, which the title's palette
-  leaves warm, so the screen has a pale yellow core in a gold to amber halo, the town's one warm light, neither a window's red nor a
-  shop's teal (`home.test.ts` holds the colour through the engine's grade). Its gain stands between
-  `HOME_GAIN_LEAST` (2: under it the light greens and cools in the air) and `HOME_GAIN_MOST` (4: over it the title look's glow, a
-  33-tap blur of a quarter-size frame, throws separate orange copies of a source as small as this light around it). Its core is
-  9.6 m across and its halo 28.8, twice the size the lamp first had (`LAMP_FIRST_CORE`, 4.8 m), a beacon found from the bar's door
-  and from 250 m. At the porch, 19 m off, that card would be a ball of light wider than the house's front. So nearer than
-  `HOME_LAMP.from` (200 m) the card's mesh is scaled across and up each frame by the eye's distance over it (`homeScaleAt`) with the
-  far doubling (`lampFar`) eased out as the eye comes in, so at the porch it is within a tenth of the size on the screen the lamp
-  first had, down to a floor where the core is `least` across (0.25 m, a porch lamp's globe, the halo in proportion),
-  nearer than which it is that lamp and grows on the screen as one does; and its gain eases with the same distance from 3.6 at 200 m
-  to `nearGain` (1.5) at the floor (`homeGainAt`), through a factor in its material's buffer (`homeNearPlugin`, after the glow's own
-  gain and before the air), so neither makes the card again: a source the same size on the screen keeps the halation's blur, a fixed
-  reach in pixels, which at the porch would otherwise lie over the whole front. At the near gain the grade leaves it a deeper amber
-  than the far light's pale yellow. It is drawn blended after the opaque draws and read against their depth (Lite's blended pipeline
-  tests depth and does not write it), so a wall, a fence or a post between it and the eye hides it; near the porch the card, a metre
-  out from the wall, never reaches the wall behind it. They read the stage the visits write, one record for the game's life. Play's
+  scaled, `COLD_DOOR_MESH`), and the lens the stage asks for (`stage.lens`, the opening's zoom on home) handed to the engine as the
+  shot's. Home's light is no card: the town's part washes the house in it (below, "The cold open's light"). They read the stage the
+  visits write, one record for the game's life. Play's
   renderer part has none of them.
+- **The cold open's light** (`coldLight.ts`). The town is dark but for the sky, a third of the title's red windows and home.
+  `COLD_WINDOWS` is the title's red with `shops` 0, `others` 0, `litEvery` 3 and a third of its `darkWindows`. `shops` darkens
+  every glow with a unit's hours by its share (the room behind a shop's or an office's glass and its lit signs, lit then by the
+  scene as a shut unit is, `hoursCodeFor`) and every lit sign with no hours; at 0 the light a shop's window throws on the street
+  is dropped from the lamps (`lampsLitBy`). `others` 0 puts out every other night glow (the street lamps' and the harbour's
+  lenses, the porch lights, the boats' cabins) and the light the lamps throw, which is then not written at all. `litEvery` keeps a
+  window lit in play red only where its night code's on-step is a whole multiple of it (`townWindowLight.wgsl`, and
+  `litEveryKeeps` in `windowNight.ts` for the same choice on the CPU): a scatter, a third of them; the never-lit windows the title
+  lights red keep their own hash's lowest third. All of it rides in one uniform, `townKeep` (1, 1 in play and the title film).
+  Home is washed whole in a soft, slightly cool white (`HOME_WASH`, 0.86, 0.93, 1) by the town's material
+  (`townHomeWash.wgsl`, gated on its gain in `townWashC`, 0 in play): a box on the plan's own axes about the house (`homeBox`:
+  its footprint, 0.6 m about it for the eaves, 4 m out over its porch and steps, from under its walls' base to 1.5 m over its
+  roof), inside which every surface is lit by the wash (its own colour raised to a floor of 0.35, a little less toward the top)
+  and every window (never lit, or lit with a window's glow) glows the wash's colour whole, the light falling away over 2 m past
+  the box onto the ground before it. The town's part reads it each frame at the eye (`townPartsWith`'s `wash`) and tells its
+  materials only when a gain moves. The gains are eased by the eye's distance from the box's middle, as the old porch lamp's
+  were (`washGainsAt`): walls 3.6 and windows 2.4 from 200 m out, where the grade leaves them a cool white and the house reads
+  as the town's one white thing; down to 0.7 and 1 by 40 m, where a middling wall stays under the halation's threshold and the
+  house does not swell into a ball of light at the porch, and the grade's teal pull leaves the walls a pale cyan and the windows
+  a paler cyan-white (`coldLight.test.ts`, through the engine's own arithmetic of the grade). The far windows are no brighter to the
+  halation than the old lamp at its most, so its taps throw no copies of them.
 - **The beats heard** (`coldCues.ts`): every beat (each visit, the hit as the view reaches it, its leaving, the last's hold as a
   `lull`, the catch, the catch's sting, which says whether the scare's finish plays from it, and, only where it played, the `black`
   at the finish's end) is handed to the scene's listeners. The motif's cues are one: at a hit of visits 1 to 4 its phrase (`a0` to
@@ -1882,15 +1894,13 @@ the same town. The code is `client/src/game/coldOpen/`.
   how far off it stands, its fade, how each was placed, `how` and `record`, whether the scene is calm) and the creature as it
   stands, with the player's place and facing, the eye and home's light; `next()`, what `coldnext` does, returning its line; and `route()`, the way home on foot from the scene's start as the scene plans it
   (`homeFor`'s route), points `{x, z}` in walking order from the bar's door to the porch, a copy, or none where there is no
-  home; and `light(values?)`, home's light to tune on the screen (`homeLight` in `creatureParts.ts`, a knob made once per
+  home; and `light(values?)`, home's wash to tune on the screen (`homeLight` in `coldLight.ts`, a knob made once per
   game in `coldGame.ts` as the stage is): with nothing, its values in force; with an object, any of `r`, `g`, `b` (its
-  colour before the grade), `gain`, `core` and `halo` (metres), and `from` (metres, over 0), `least` (metres, over 0 and
-  no wider than the core) and `nearGain` (0 or more) set, drawn from the next frame, and the values then in
-  force; with them `thresholdGain` (the look's halation threshold as a gain of that colour), `tapStep` (the halation blur's
-  step, drawn pixels), `frameHeight` (the drawn frame's, pixels), and `drawnScale` and `drawnGain` (the card's scale and
-  gain on the latest frame). A colour, a gain or a size makes the card again (its
-  corners hold the colour and the falloff, its width the halo, its material's shader the gain); `from`, `least` and
-  `nearGain` are read each frame and make nothing; `mix(values?)`, the scene's
+  colour before the grade), the walls' gains far and near (`gain`, `nearGain`), the windows' (`windows`, `nearWindows`),
+  all 0 or more, and `from` (metres, over 0) and `near` (metres, 0 or more and nearer than `from`) set, drawn from the next
+  frame, and the values then in force; with them `thresholdGain` (the look's halation threshold as a gain of that colour),
+  `tapStep` (the halation blur's step, drawn pixels), and `drawnGain` and `drawnWindows` (the gains on the latest frame);
+  `mix(values?)`, the scene's
   mix (`COLD_MIX`): with nothing, its numbers in force; with an object, any of them set on the live scene and the numbers
   then in force; and `audio()`, a `MediaStream` of everything the page's sound sends to its output, for a recording made in
   the page: the session's bus tapped after its master (the world's beds through their limiter and the scene's bus, after
@@ -1907,7 +1917,7 @@ the same town. The code is `client/src/game/coldOpen/`.
   how the scare is checked there. And `sounds(on?)`, a log of the scare's sound, one entry a screen frame (the time
   played and the audio clock's, the score frame, how many frames it passed, each sound played and its level, the duck,
   the swell's and the roar's gains), the last 300, kept only between `sounds(true)` and `sounds(false)`: nothing is made
-  or kept otherwise. None of them shows anything else, and the scene's light is as `HOME_LAMP` has it
+  or kept otherwise. None of them shows anything else, and home's wash is as `HOME_WASH` has it
   until `light` is handed values.
 - **The console's `coldopen`** plays it again, alone, whether or not it was seen, in a development build or under
   `?cmd=debug` (`coldOpenCommand.ts`, answered by `walkSide` in every session). It is never written to the address, and

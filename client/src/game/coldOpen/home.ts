@@ -1,6 +1,7 @@
 /**
- * "Home": the house the walk heads to, with a warm light lit at its front, chosen from each town's plan (a town is new at every Play). The
- * arrival is "far up the street, a lit porch light", so a light that can be seen from the start is the rule, not a preference.
+ * "Home": the house the walk heads to, washed whole in a soft white light (`coldLight.ts`), chosen from each town's plan (a town is new at
+ * every Play). The arrival is "far up the street, a lit house", so a light that can be seen from the start is the rule, not a preference: the
+ * point weighed for it is where a porch light would hang (`porch`), the house's front as the eye finds it.
  *
  * - **Which house** (`pickHome`, its rules in order, `HOME_RULES`). An open house with a front. In sight is the 2.5D skyline's clear line
  *   from the door or from the middle of the street beside it, to the light or to its glow `HALO` over it; it knows the buildings only, not
@@ -59,7 +60,7 @@ export const HOME_FALLBACKS: readonly (readonly [number, number])[] = Object.fre
 /** The porch light's height over the floor under it (a step, a porch's deck, the ground), and how far out from the wall it stands, metres. */
 export const PORCH_LIFT = 2.4;
 export const PORCH_OUT = 1;
-/** Under a porch's roof, how far under its boards the light hangs at most, metres: its core near is a quarter of a metre across (`HOME_LAMP.least`). */
+/** Under a porch's roof, how far under its boards the light hangs at most, metres, clear of a quarter-metre globe (`LIGHT_HALF`). */
 export const PORCH_CEILING_CLEAR = 0.2;
 /** An upper window's light: how far out from the wall, and how far under the eave, metres. */
 export const WINDOW_OUT = 0.3;
@@ -171,7 +172,7 @@ function porchAt(seed: number, b: Building): PorchAt | null {
   return { front, porch: e.porch, floorY: lv.frontFloorY, wallTop: roofHeights(b, lv).wallTop, steps: e.flight.steps.length };
 }
 
-/** Half the light's core near, metres (`HOME_LAMP.least` of `glow.ts`, across): what it is held clear of the porch's roof by, beyond `PORCH_CEILING_CLEAR`. */
+/** Half a porch lamp's globe, metres (a quarter of a metre across): what the light's point is held clear of the porch's roof by, beyond `PORCH_CEILING_CLEAR`. */
 export const LIGHT_HALF = 0.125;
 
 /**

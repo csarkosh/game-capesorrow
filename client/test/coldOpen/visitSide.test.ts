@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
 import type { InputCommand } from "@csarkosh/engine/sim/core";
 import { WALK_SIDE } from "../../src/game.js";
-import { LINE_AT, OUT, STEPS, barExitAt, barExitScript, type BarExitKey } from "../../src/game/coldOpen/barExit.js";
+import { LINE_AT, OUT, STEPS, ZOOM, barExitAt, barExitScript, barExitStop, openingZoom, zoomLensAt, type BarExitKey } from "../../src/game/coldOpen/barExit.js";
 import { coldSoundCues, type ColdBeat, type SceneBeat } from "../../src/game/coldOpen/coldCues.js";
 import { CATCH_SWELL_MS } from "../../src/game/coldOpen/coldCatch.js";
 import {
@@ -950,4 +950,65 @@ describe("the creature's twitching, through the side", () => {
     for (let i = 0; i < 10 * FPS; i++) r.frame(0);
     expect(r.snaps).toEqual([]);
   }, 60_000);
+});
+
+describe("the opening's zoom on home, through the side", () => {
+  const marks = (HER_LINES[0]!.marks ?? []).map((m) => LINE_AT + m);
+  const keys: BarExitKey[] = barExitScript(DOOR, HOME, [{ x: 12, y: 6, z: -17, seen: true }], marks);
+  const handOver = LINE_AT + openingEnds()!;
+  const zoom = openingZoom(marks, barExitStop(DOOR, HOME).pos, HOME, true)!;
+  const opening: ColdOpening = { keys, handOver, lineAt: LINE_AT, door: DOOR, zoom };
+  /** The lens the stage asks for in each frame of a run (null: the game's own), with the run's scene time at the frame's end. */
+  async function run(o: ColdOpening, pause: { at: number; frames: number } | null = null) {
+    const r = sideOn(scripted({}), { opening: o, start: { x: 0, z: -0.45, yaw: Math.PI } });
+    await settle();
+    const lens: (number | null)[] = [];
+    const paused: boolean[] = [];
+    let t = 0;
+    for (let i = 0; t < handOver + 4; i++) {
+      const hold = pause !== null && t >= pause.at && i < Math.round(pause.at / DT) + pause.frames;
+      r.live.engaged = !hold;
+      r.frame(0);
+      if (!hold) t += DT;
+      lens.push(r.stageOf().lens ?? null);
+      paused.push(hold);
+    }
+    return { r, lens, paused };
+  }
+
+  it("narrows from the game's lens as the look turns to home, by her line's clock, holds to the line's end, and widens back as the controls are hers", async () => {
+    const { lens } = await run(opening);
+    const at = (s: number): number | null => lens[Math.round(s / DT) - 1] ?? null;
+    // The game's own lens before the turn to home.
+    expect(lens.slice(0, Math.round(zoom.at / DT) - 2).every((l) => l === null)).toBe(true);
+    // The push in, on the line's clock: the zoom's own lens at that time (within a frame's step).
+    for (const s of [zoom.at + 1, (zoom.at + zoom.full) / 2, zoom.full - 0.5]) expect(Math.abs(at(s)! - zoomLensAt(zoom, s))).toBeLessThan(0.02);
+    // Held at its narrowest to the line's end.
+    for (let s = zoom.full + 0.1; s < handOver - 0.1; s += 0.1) expect(at(s)).toBe(ZOOM.lens);
+    // Widened back after the controls are hers: over 1.5 s, then the game's own again.
+    expect(at(handOver + 0.75)!).toBeGreaterThan(ZOOM.lens + 0.2);
+    expect(at(handOver + 0.75)!).toBeLessThan(GAME_FOV - 0.2);
+    expect(lens.slice(Math.round((handOver + ZOOM.widen + 0.1) / DT))).toEqual(lens.slice(Math.round((handOver + ZOOM.widen + 0.1) / DT)).map(() => null));
+    // Never a jump: softly in and softly out.
+    const drawn = lens.map((l) => l ?? GAME_FOV);
+    for (let i = 1; i < drawn.length; i++) expect(Math.abs(drawn[i]! - drawn[i - 1]!), `frame ${i}`).toBeLessThan(0.02);
+  });
+
+  it("stands still through a pause, on the push and on the hold", async () => {
+    for (const s of [zoom.at + 1.5, zoom.full + 0.5]) {
+      const { lens, paused } = await run(opening, { at: s, frames: 2 * FPS });
+      const first = paused.indexOf(true);
+      const held = lens.slice(first, first + 2 * FPS);
+      expect(held.every((l) => l === held[0]), `${s}`).toBe(true);
+      expect(held[0], `${s}`).not.toBeNull();
+      // And on again from there with no jump.
+      const drawn = lens.map((l) => l ?? GAME_FOV);
+      for (let i = 1; i < drawn.length; i++) expect(Math.abs(drawn[i]! - drawn[i - 1]!), `${s}: frame ${i}`).toBeLessThan(0.02);
+    }
+  });
+
+  it("asks for no lens of its own with no zoom: calm, or home out of sight", async () => {
+    const { lens } = await run({ ...opening, zoom: null });
+    expect(lens.every((l) => l === null)).toBe(true);
+  });
 });

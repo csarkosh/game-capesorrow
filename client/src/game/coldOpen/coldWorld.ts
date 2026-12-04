@@ -11,14 +11,14 @@ import { spiralSpawn } from "@csarkosh/engine/sim/spawnGround";
 import type { Rules } from "@csarkosh/engine/sim/tick";
 import { WALK } from "../../net.js";
 import { flashChoice } from "../flashing.js";
-import { LINE_AT, START_OUT, barExitEnd, barExitScript, barExitStop, type BarDoor, type BarExitKey, type RedWindow } from "./barExit.js";
+import { LINE_AT, START_OUT, barExitEnd, barExitScript, barExitStop, openingZoom, type BarDoor, type BarExitKey, type OpeningZoom, type RedWindow } from "./barExit.js";
+import { COLD_WINDOWS } from "./coldLight.js";
 import type { DirectorTown } from "./director.js";
 import { HER_LINES } from "./herLines.js";
 import { openingEnds } from "./herVoice.js";
 import { FACE_ALONG, homeFor, pointAlong } from "./home.js";
 import { planFor } from "../../sim/town/planFor.js";
-import { TITLE_WINDOWS } from "../../titleLook.js";
-import { isOpen, unitHours } from "../town/hours.js";
+import { isHome, redInScene, windowCodes } from "../town/windowNight.js";
 import { siteFor } from "../../sim/town/siteFor.js";
 import { walkGround } from "../../sim/car/start.js";
 import { arriveOut, fromRoom, insideRooms, type InsideRoom } from "../../sim/inside/rooms.js";
@@ -108,29 +108,29 @@ const RED_REACH = 60;
 const RED_OUT = 0.4;
 /** Her eye over the ground, metres. */
 const EYE = 1.6;
-/** The hour the title's look lights the town's windows by. */
-const LIT_HOUR = TITLE_WINDOWS.lightsHour ?? 18;
-
 /**
- * The lit windows of the fronts within `RED_REACH` of `from`, which the title's look draws red: a shop's front window (between its sill and
- * its head) where the shop is open at the hour its lights are lit by (`TITLE_WINDOWS.lightsHour`) and the window is glass (not bricked,
- * boarded or papered); a house's, an apartment's or an upper floor's front window that the plan calls lit (at the middle of its storey).
- * Each with whether the buildings leave it in sight from an eye there (`town.blocked`). A window the look leaves dark is none of them.
+ * The lit windows of the fronts within `RED_REACH` of `from` that the cold open's light draws red (`COLD_WINDOWS`): a home's front window, or
+ * a front window of the flats or hotel rooms over a home's ground floor, that the evening lights in play (`windowCodes`, as the drawing
+ * gives each its night code) and the scene keeps red at the hour its lights are lit by (`redInScene`: one in three), at the middle of its
+ * storey; never home's own, which is washed white, and never a shop's glass, which is dark. Each with whether the buildings leave it in
+ * sight from an eye there (`town.blocked`). The never-lit windows the title also lights red are chosen by a hash the GPU alone computes,
+ * and are none of them.
  */
 export function redWindows(seed: number, from: { x: number; y: number; z: number }, town: Pick<DirectorTown, "blocked" | "groundAt">): RedWindow[] {
   const plan = planFor(seed);
   const { anchor } = siteFor(seed);
   const out: RedWindow[] = [];
+  const home = homeFor(seed)?.building ?? -1;
   for (const b of plan.buildings) {
     const use = plan.uses[b.id];
     const f = use?.frame;
-    if (use === undefined || f === undefined || f === null) continue;
+    if (use === undefined || f === undefined || f === null || !isHome(b) || b.id === home) continue;
     const ox = anchor.x + f.origin.x;
     const oz = anchor.z + f.origin.z;
     // Not a front that cannot hold a window near enough.
     if (Math.hypot(ox + f.t.x * (f.width / 2) - from.x, oz + f.t.z * (f.width / 2) - from.z) > RED_REACH + f.width / 2) continue;
     const storeyH = b.height / Math.max(1, b.storeys);
-    const windows = [...use.windows, ...use.upper.flatMap((u) => u.windows)];
+    const own = windowCodes(b.id, use.windows);
     const add = (s: number, up: number): void => {
       const x = ox + f.t.x * s + f.n.x * RED_OUT;
       const z = oz + f.t.z * s + f.n.z * RED_OUT;
@@ -138,23 +138,28 @@ export function redWindows(seed: number, from: { x: number; y: number; z: number
       const y = town.groundAt(x, z) + up;
       out.push({ x, y, z, seen: !town.blocked(from.x, from.y, from.z, x, y, z) });
     };
-    for (const u of use.units) {
-      const hours = unitHours(b, u);
-      if (hours === null || !isOpen(hours, LIT_HOUR)) continue;
-      for (const w of u.openings) if (w.cover === "none" || w.cover === "display") add((w.s0 + w.s1) / 2, (w.sill + w.head) / 2);
+    use.windows.forEach((w, i) => {
+      if (w.wall === "front" && redInScene(own[i] as number, COLD_WINDOWS)) add(w.s, (w.storey + 0.5) * storeyH);
+    });
+    for (const up of use.upper) {
+      if (up.use !== "apartments" && up.use !== "hotel rooms") continue;
+      const codes = windowCodes(b.id * 100 + up.storey, up.windows);
+      up.windows.forEach((w, i) => {
+        if (w.wall === "front" && redInScene(codes[i] as number, COLD_WINDOWS)) add(w.s, (w.storey + 0.5) * storeyH);
+      });
     }
-    for (const w of windows) if (w.wall === "front" && w.state === "lit") add(w.s, (w.storey + 0.5) * storeyH);
   }
   return out;
 }
 
-/** The opening as the side plays it (`coldSide.ts`): the script, when the player has the controls, when her line begins, and the doorway. */
-export type ColdOpening = { readonly keys: readonly BarExitKey[]; readonly handOver: number; readonly lineAt: number; readonly door: ColdDoor };
+/** The opening as the side plays it (`coldSide.ts`): the script, when the player has the controls, when her line begins, the doorway, and the zoom on home (none: absent or null). */
+export type ColdOpening = { readonly keys: readonly BarExitKey[]; readonly handOver: number; readonly lineAt: number; readonly door: ColdDoor; readonly zoom?: OpeningZoom | null };
 
 /**
  * The opening on a world's seed: out of the bar's doorway to the sidewalk, the looks on her words (`barExitScript`, her line's marks from
- * its start at `LINE_AT`), and the controls the player's once her line's last word ends (or the looks end, if later). Under the calm choice,
- * no steps and no looks: where the script ends, facing home, from the first frame. Null in a town with no bar.
+ * its start at `LINE_AT`), the zoom on home where it is in sight (`openingZoom`), and the controls the player's once her line's last word ends
+ * (or the looks end, if later). Under the calm choice, no steps, no looks and no zoom: where the script ends, facing home, from the first
+ * frame. Null in a town with no bar.
  */
 export function openingFor(seed: number, calm: boolean, town: Pick<DirectorTown, "blocked" | "groundAt">): ColdOpening | null {
   const o = coldOpening(seed);
@@ -166,5 +171,6 @@ export function openingFor(seed: number, calm: boolean, town: Pick<DirectorTown,
     ? [{ at: 0, pos: stop.pos, look: stop.look }]
     : barExitScript(door, aim, redWindows(seed, { x: stop.pos.x, y: door.y + EYE, z: stop.pos.z }, town), marks);
   const said = openingEnds();
-  return { keys, handOver: Math.max(barExitEnd(keys), said === null ? 0 : LINE_AT + said), lineAt: LINE_AT, door };
+  const zoom = calm ? null : openingZoom(marks, stop.pos, aim, homeFor(seed)?.seen === true);
+  return { keys, handOver: Math.max(barExitEnd(keys), said === null ? 0 : LINE_AT + said), lineAt: LINE_AT, door, zoom };
 }

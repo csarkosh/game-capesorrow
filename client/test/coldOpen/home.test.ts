@@ -1,11 +1,7 @@
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
-import { agx, paintStep } from "@csarkosh/engine/game/gradeParams";
-import { exposureUnder } from "@csarkosh/engine/game/weather";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { coldStart } from "../../src/game/coldOpen/coldWorld.js";
-import { homeLight, homeLightKnob } from "../../src/game/coldOpen/creatureParts.js";
-import { HOME_GAIN_LEAST, HOME_GAIN_MOST, HOME_LAMP, homeFalloff } from "../../src/game/coldOpen/glow.js";
 import {
   FACE_ALONG, HALO, HOME_AIM, HOME_FALLBACKS, HOME_FAR, HOME_NEAR, HOME_RULES, PORCH_LIFT, PORCH_OUT, ROUTE_STRETCH, SIGHT_REACH, WINDOW_BELOW_EAVE, WINDOW_OUT, homeCandidates, homeFor, pickHome, pointAlong,
   type HomeCandidate,
@@ -25,7 +21,6 @@ import { arriveOut, roomOf, type InsideRoom } from "../../src/sim/inside/rooms.j
 import { bearingU } from "../../src/sim/town/bearings.js";
 import { planFor } from "../../src/sim/town/planFor.js";
 import { siteFor } from "../../src/sim/town/siteFor.js";
-import { TITLE_LOOK, TITLE_WINDOWS } from "../../src/titleLook.js";
 
 /** Home: the house the walk heads to, its light, the way there, and the start that faces along it, on the game's seed and two others. */
 
@@ -223,94 +218,5 @@ describe("the start", () => {
     expect(pointAlong(pts, 5)).toEqual({ x: 5, z: 0 });
     expect(pointAlong(pts, 15)).toEqual({ x: 10, z: 5 });
     expect(pointAlong(pts, 100)).toEqual({ x: 10, z: 20 });
-  });
-});
-
-describe("home's light", () => {
-  /**
-   * What reaches the screen of a light of `rgb` (linear, before the fog) in the title's look, by the chain's reference: the weather's
-   * exposure at the held hour (the sun on the horizon), the tone map, then the title's palette. The fog's own colour is not added: it is
-   * the air's teal, so this is the light's own colour at its most exposed to the palette's pull.
-   */
-  const graded = (rgb: readonly [number, number, number], k: number) => {
-    const exposure = exposureUnder(TITLE_LOOK.weather, 0) * TITLE_LOOK.exposure;
-    return paintStep(agx({ r: rgb[0] * k * exposure, g: rgb[1] * k * exposure, b: rgb[2] * k * exposure }), TITLE_LOOK.palette);
-  };
-
-  it("is a bright core about 10 m across and a soft halo three times its size, twice a lit window's worth of light at 250 m", () => {
-    expect([HOME_LAMP.core, HOME_LAMP.halo]).toEqual([9.6, 28.8]);
-    expect(HOME_LAMP.halo).toBeCloseTo(3 * HOME_LAMP.core, 9);
-    // The core holds level to about its edge and the halo falls to nothing at the card's rim.
-    const coreEdge = HOME_LAMP.core / HOME_LAMP.halo;
-    expect(homeFalloff(0)).toBe(1);
-    expect(homeFalloff(coreEdge * 0.6)).toBeGreaterThan(0.9);
-    expect(homeFalloff(coreEdge * 1.5)).toBeLessThan(0.2);
-    expect(homeFalloff(1)).toBe(0);
-    for (let q = 0; q < 1; q += 0.01) expect(homeFalloff(q + 0.01)).toBeLessThanOrEqual(homeFalloff(q) + 1e-12);
-    // At 500 m, 1080 lines under the game's lens: at least two and a half pixels of core.
-    const pixels = (HOME_LAMP.core / 500) * (540 / Math.tan(1.4 / 2));
-    expect(pixels).toBeGreaterThanOrEqual(2.5);
-    // At 250 m, a dozen pixels of core and a halo of three dozen: a light seen, not a point found.
-    expect((HOME_LAMP.core / 250) * (540 / Math.tan(1.4 / 2))).toBeGreaterThanOrEqual(12);
-    expect((HOME_LAMP.halo / 250) * (540 / Math.tan(1.4 / 2))).toBeGreaterThanOrEqual(36);
-  });
-
-  it("reaches the screen as the one warm light: its own colour warm (red at least green, green well over blue), neither the windows' red nor a teal", () => {
-    const window = graded(TITLE_WINDOWS.colour, TITLE_WINDOWS.gain);
-    // The windows: red, with next to no green.
-    expect(window.g).toBeLessThan(0.1 * window.r);
-    // At the scene's gain, the light's own colour as the grade leaves it: a pale warm yellow.
-    const core = graded(HOME_LAMP.tint, HOME_LAMP.gain);
-    expect(core.r).toBeGreaterThanOrEqual(core.g);
-    expect(core.g - core.b).toBeGreaterThanOrEqual(0.15);
-    // Not the windows' red: green at least two thirds of red. Not a teal: red at least green, green at least blue.
-    expect(core.g).toBeGreaterThanOrEqual((2 / 3) * Math.min(1, core.r));
-    expect(core.g).toBeGreaterThanOrEqual(core.b);
-    // Across the card, out to where it is too faint to tell: warm all the way (red over green over blue), never pulled to teal.
-    for (let q = 0; q <= 1; q += 0.02) {
-      const c = graded(HOME_LAMP.tint, HOME_LAMP.gain * homeFalloff(q));
-      if (Math.max(c.r, c.g, c.b) < 0.03) continue;
-      expect(c.r, `${q.toFixed(2)} of the way out`).toBeGreaterThanOrEqual(c.g);
-      expect(c.g, `${q.toFixed(2)} of the way out`).toBeGreaterThanOrEqual(c.b);
-      expect(c.g, `${q.toFixed(2)} of the way out`).toBeGreaterThanOrEqual(0.3 * Math.min(1, c.r));
-    }
-  });
-
-  it("is lit at a gain of 3.6, between its least and its most: under 2 it greens and cools, over 4 the halation throws copies of it", () => {
-    expect(HOME_LAMP.gain).toBe(3.6);
-    expect([HOME_GAIN_LEAST, HOME_GAIN_MOST]).toEqual([2, 4]);
-    expect(HOME_LAMP.gain).toBeGreaterThanOrEqual(HOME_GAIN_LEAST);
-    expect(HOME_LAMP.gain).toBeLessThanOrEqual(HOME_GAIN_MOST);
-    // The halation's threshold for this colour, as a gain: everything the most allows is over it, and only a source this small keeps
-    // its copies from standing apart.
-    const thresholdGain = homeLight(homeLightKnob(TITLE_LOOK)).thresholdGain;
-    expect(thresholdGain).toBeCloseTo(0.76, 2);
-    expect(HOME_GAIN_LEAST).toBeGreaterThan(thresholdGain);
-  });
-
-  it("near, eased to its near gain, stays warm and still haloes: an amber, neither the windows' red nor a teal, over the halation's threshold", () => {
-    expect(HOME_LAMP.nearGain).toBe(1.5);
-    const thresholdGain = homeLight(homeLightKnob(TITLE_LOOK)).thresholdGain;
-    expect(HOME_LAMP.nearGain).toBeGreaterThan(thresholdGain);
-    expect(HOME_LAMP.nearGain).toBeLessThan(HOME_LAMP.gain);
-    for (const k of [HOME_LAMP.nearGain, (HOME_LAMP.nearGain + HOME_LAMP.gain) / 2]) {
-      const core = graded(HOME_LAMP.tint, k);
-      // Warm: red over green over blue, green well over blue.
-      expect(core.r, `gain ${k}`).toBeGreaterThanOrEqual(core.g);
-      expect(core.g, `gain ${k}`).toBeGreaterThanOrEqual(core.b);
-      expect(core.g - core.b, `gain ${k}`).toBeGreaterThanOrEqual(0.15);
-      // Not the windows' red (green under a tenth of red): green at least three fifths of red. At the near gain it is a deeper amber
-      // than the far light's pale yellow, under that light's two thirds (from a gain of about 1.6 down).
-      expect(core.g, `gain ${k}`).toBeGreaterThanOrEqual(0.6 * Math.min(1, core.r));
-    }
-    const near = graded(HOME_LAMP.tint, HOME_LAMP.nearGain);
-    expect(near.g / near.r).toBeCloseTo(0.644, 2);
-  });
-
-  it("was the teal of the shops' lights before: the old amber card's light, a sodium lamp's, at its middle through the air", () => {
-    // The card it replaces: amber (1, 0.6, 0.26) at a gain of 3. Tone-mapped it pales to a warm white the palette does not hold warm,
-    // and its midtones are pulled to the sky's teal: green over red.
-    const old = graded([1, 0.6, 0.26], 3 * 0.5);
-    expect(old.g).toBeGreaterThan(old.r);
   });
 });

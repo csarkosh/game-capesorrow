@@ -155,6 +155,8 @@ export type Stage = {
   shake?: ShakeView | null;
   /** The creature's smoke as the side has it (`smoke.ts`), else null (absent: the first visit's, its clock at 0). */
   smoke?: SmokeStage | null;
+  /** The lens the shot is drawn through, radians (vertical), while the opening narrows it on home (written by the side), else null (absent: the game's own). */
+  lens?: number | null;
 };
 
 /** The smoke on the stage: the visit whose size it is drawn at (1 to 7), and its clock, seconds of drift (played time, slower under calm). */

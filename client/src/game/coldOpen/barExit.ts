@@ -12,9 +12,14 @@
  *   - up to the sky (`SKY` radians over the level) at the second, then down along the empty street, the way away from home, `STREET`
  *     seconds later;
  *   - to home, level, at the third. There she stands, facing home, and the script ends.
+ * - **The zoom on home** (`openingZoom`), where home is in sight: as the look turns to home at the third mark, the lens narrows on it, a slow
+ *   push in (`ZOOM.push` seconds, on a smoothstep) from the game's lens to one that frames home (`ZOOM.frame` metres across at its
+ *   distance, never narrower than `ZOOM.lens`), by the same clock as the looks (`zoomLensAt`); held to her line's end; then, as the
+ *   controls are hers, widened back to the game's lens over `ZOOM.widen` seconds of play (`widenLensAt`). The side writes it to the stage.
  *
  * Yaw and pitch are the engine's (`lookSteer.ts`): yaw 0 faces +z, a positive pitch looks down.
  */
+import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
 import type { LookTarget } from "./lookSteer.js";
 
 /** One moment of the script: from when (seconds of the scene played), where she stands and where she looks. */
@@ -190,4 +195,41 @@ export function barExitEnd(keys: readonly BarExitKey[]): number {
 /** The door's leaves' share of a quarter turn open (0 shut), `since` seconds after they began to shut (null: not yet: open). */
 export function doorOpenAt(since: number | null): number {
   return since === null ? DOOR_OPEN : DOOR_OPEN * (1 - smooth(since / DOOR_SHUT));
+}
+
+/**
+ * The zoom on home: its narrowest lens (radians, vertical), the width it frames at home (metres), how long the push in lasts and how long the
+ * widening back (seconds).
+ */
+export const ZOOM = Object.freeze({ lens: 0.45, frame: 40, push: 3.2, widen: 1.5 });
+
+/** The opening's zoom: when the push in begins and when it is full (the scene's seconds), and the lens it narrows to (radians). */
+export type OpeningZoom = { readonly at: number; readonly full: number; readonly lens: number };
+
+/**
+ * The zoom on home from `stop`, for her line's `marks` (as `barExitScript` reads them): begun with the turn to home at the third mark, full
+ * `ZOOM.push` seconds on, to the lens that frames `ZOOM.frame` metres at home's distance, never narrower than `ZOOM.lens` and never wider than
+ * the game's own. None where home is not in sight (`seen`): the look is then along the way, and there is nothing to frame.
+ */
+export function openingZoom(marks: readonly number[], stop: { x: number; z: number }, home: { x: number; z: number }, seen: boolean, normal: number = GAME_FOV): OpeningZoom | null {
+  if (!seen) return null;
+  const [m0 = LINE_AT + 1, m1 = m0 + 4, m2 = m1 + 4] = marks;
+  const d = Math.hypot(home.x - stop.x, home.z - stop.z);
+  const framed = 2 * Math.atan(ZOOM.frame / 2 / Math.max(d, 1e-6));
+  const at = m2 - TURN;
+  return { at, full: at + ZOOM.push, lens: Math.min(normal, Math.max(ZOOM.lens, framed)) };
+}
+
+/** The lens at scene time `t` on the zoom: the game's own before it begins, eased in (starting and stopping softly) to its lens by its end, and held. */
+export function zoomLensAt(z: OpeningZoom, t: number, normal: number = GAME_FOV): number {
+  if (t <= z.at) return normal;
+  if (t >= z.full) return z.lens;
+  return normal + (z.lens - normal) * smooth((t - z.at) / (z.full - z.at));
+}
+
+/** The lens `s` seconds of play into widening back from `from` to the game's own: softly over `ZOOM.widen`, and the game's own after. */
+export function widenLensAt(from: number, s: number, normal: number = GAME_FOV): number {
+  if (s <= 0) return from;
+  if (s >= ZOOM.widen) return normal;
+  return from + (normal - from) * smooth(s / ZOOM.widen);
 }

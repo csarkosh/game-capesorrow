@@ -16,7 +16,6 @@ import { resetLedger } from "../../src/game/town/faceLedger.js";
 import { MeshBuilder } from "../../src/game/town/meshBuilder.js";
 import { porchRoof, porchRoofCorners, porchRoofUnderside } from "../../src/game/town/porchRoof.js";
 import { townGround } from "../../src/game/town/townGeometry.js";
-import { HOME_LAMP } from "../../src/game/coldOpen/glow.js";
 import { WALK_RULES, type Walker } from "../../src/sim.js";
 import { walkGround } from "../../src/sim/car/start.js";
 import { footGround } from "../../src/sim/footGround.js";
@@ -159,8 +158,8 @@ describe("home's light on the steps", () => {
   }, timeLimit(240_000));
 
   it("reads the porch roof the drawing draws: its corners are the drawn roof's, and its underside never over the drawn boards", () => {
-    // The light's half is its core's near (`HOME_LAMP.least` across).
-    expect(LIGHT_HALF).toBe(HOME_LAMP.least / 2);
+    // The light's half: a porch lamp's globe, a quarter of a metre across.
+    expect(LIGHT_HALF).toBe(0.125);
     // A few porches of the game's seed, drawn as the town draws them.
     const g = townGround(SEED);
     const sg = stepGround(SEED);

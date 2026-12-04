@@ -1,6 +1,6 @@
 /**
- * The cold open's part of the renderer: the town's own part (`townPartsWith`, as the cold open asks for it) wrapped, with the creature,
- * its glow and the light at home's door added, each placed every frame from the director's stage (`director.ts`, written by the session's
+ * The cold open's part of the renderer: the town's own part (`townPartsWith`, as the cold open asks for it, home washed in its light by
+ * it: `coldLight.ts`) wrapped, with the creature and its glow added, each placed every frame from the director's stage (`director.ts`, written by the session's
  * side). Only the cold open's game is made with it (`coldGame.ts`); play's renderer part is `townParts`, which none of this is
  * (`client/test/film/streetFilm.test.ts` and `client/test/coldOpen/creatureParts.test.ts` hold it).
  *
@@ -28,13 +28,9 @@
  * - **Its glow** is the street film's card built once in its own frame (`localCard`), lit only by itself (`glowPlugin`), blended first of
  *   the see-through draws; each frame it is placed where the director says (behind the creature, on the line from the eye) and turned to
  *   the eye, and its opacity is the director's fade.
- * - **Home's light** is a small card at the porch of the house the walk heads to (`home.ts`), turned to the eye each frame: a bright core
- *   about a dozen pixels wide at 250 m and a soft halo three times its size (`HOME_LAMP`, `homeFalloff` in `glow.ts`), coloured so that what the
- *   title's grade leaves of it is the town's one warm pale yellow light, not a window's red nor a shop's teal. Nearer than `HOME_LAMP.from`
- *   it is scaled each frame by the eye's distance (its mesh's scaling, `homeScaleAt`) down to a porch lamp's size, and its gain eased
- *   (`homeGainAt`) through a factor in its material's buffer (`homeNearPlugin`): a beacon far, a porch lamp near. It is drawn blended
- *   after the opaque draws, read against their depth, so a wall, a fence or a post between it and the eye hides it.
- *
+ * - **The lens**: while the stage asks for one (`stage.lens`, written by the side: the opening's push in on home), the shot asks the engine
+ *   for it in place of the game's own; the rest of the shot is the town part's.
+
  * - **Its smoke** (`smoke.ts`): its three streams as one mesh and the pool under it as another, made once with the figure, standing in the
  *   world as their vertices say. Each frame the streams are written in place from the pose (down the posed body, turned to the eye) and
  *   sent (`updateMeshPositions`), at the size of the visit on the stage (`stage.smoke`, written by the side); the pool is laid on the drawn
@@ -59,20 +55,12 @@ import {
 } from "@babylonjs/lite";
 import { DRAW_ORDER, SEE_THROUGH_ORDER } from "@csarkosh/engine/game/lite/drawOrder";
 import { baseColourPlugin } from "@csarkosh/engine/game/lite/forestPlugins";
-import type { GameLook } from "@csarkosh/engine/game/gameLook";
 import type { NoPartsApi } from "@csarkosh/engine/game/lite/noParts";
-import { blurKernel, blurTaps } from "@csarkosh/engine/game/lite/postWgsl";
-import type { RenderGame, RenderMakeLate, RenderPlayer, RenderState } from "@csarkosh/engine/game/lite/renderGame";
-import { HALATION_KERNEL, HALATION_RATIO } from "@csarkosh/engine/game/postFrame";
-import { glowParams } from "@csarkosh/engine/game/postParams";
-import { exposureUnder } from "@csarkosh/engine/game/weather";
+import type { RenderGame, RenderMakeLate, RenderPlayer, RenderShot, RenderState } from "@csarkosh/engine/game/lite/renderGame";
 import { creatureSkeleton, meanPose, posePlaces, type SegmentPlace } from "./creatureSkeleton.js";
 import { JOINTS, SMEAR_LAGS, type Joint } from "./twitch.js";
 import type { DoorLeaf, Placed, Stage } from "./director.js";
-import {
-  CARD, HOME_LAMP, HOME_LIGHT, TINTS, glowPlugin, homeFalloffAt, homeGainAt, homeNearPlugin, homeScaleAt, localCard, type CardShape, type HomeLightValues,
-} from "./glow.js";
-import { homeFor } from "./home.js";
+import { CARD, TINTS, glowPlugin, localCard } from "./glow.js";
 import { SMOKE_OPACITY, drapePool, poolGeometry, smokePlugin, smokeSize, streamGeometry, streamPositions, type SmokeArrays } from "./smoke.js";
 import { townGround } from "../town/townGeometry.js";
 import { groundAt } from "../town/props/kit.js";
@@ -83,7 +71,6 @@ export type TownPart = RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPar
 /** The meshes' names: no file outside the cold open's names them (a test holds it). The creature's root segment is `COLD_CREATURE_MESH`, the rest it followed by a dot and the segment's name. */
 export const COLD_CREATURE_MESH = "coldopen.creature";
 export const COLD_GLOW_MESH = "coldopen.glow";
-export const COLD_HOME_MESH = "coldopen.home";
 export const COLD_DOOR_MESH = "coldopen.door";
 /** The smoke's meshes: this and `.streams`, and this and `.pool`. */
 export const COLD_SMOKE_MESH = "coldopen.smoke";
@@ -131,87 +118,6 @@ export function doorLeafGeometry(): { positions: Float32Array; normals: Float32A
 /** The glow as the owner picked it for the street film (2026-11-30): a glow of 0.7, cold. */
 export const COLD_GLOW = Object.freeze({ glow: 0.7, tint: "cold" as const });
 
-/** Home's light's card: `HOME_LAMP`'s halo across, its rings and sides. */
-export const HOME_CARD: CardShape = Object.freeze({ width: HOME_LAMP.halo, height: HOME_LAMP.halo, rings: HOME_LAMP.rings, sides: HOME_LAMP.sides });
-
-/**
- * The measuring call's hold on home's light (`homeLight`, read through the measuring hook's `light`, `coldDebug.ts`): the values in force, and a count that
- * moves when they are set, which the renderer part reads once a frame and acts on only when it has moved. Colour, core and halo are in the
- * card's corners (their colour, and the falloff's alpha) and its width, and the gain is in its material's shader, so setting any of them
- * makes the card again; `from`, `least` and `nearGain` are read each frame and make nothing. One per game, as the stage is (`coldGame.ts`).
- */
-export type HomeLightKnob = {
-  values: HomeLightValues;
-  version: number;
-  /** The scale and the gain the light was drawn at on the latest frame, written in place by the renderer part. */
-  readonly drawn: { scale: number; gain: number };
-  /** The look's halation, as the light is weighed against it: its threshold, its warm term, the exposure and its taps' step in drawn pixels. */
-  readonly halation: { threshold: number; warm: number; exposure: number; tapStep: number };
-  /** The drawn frame's height, pixels, as the renderer part reads it from its engine's canvas; null before it is made. */
-  frameHeight: () => number | null;
-};
-
-/**
- * What the measuring call answers: the values in force, the halation's threshold as a gain of their colour, its taps' step, the drawn
- * frame's height in pixels, and the scale and the gain the light is drawn at now (`drawnScale`, `drawnGain`).
- */
-export type HomeLightRead = HomeLightValues & { thresholdGain: number; tapStep: number; frameHeight: number | null; drawnScale: number; drawnGain: number };
-
-/** A knob at the scene's own values, weighed against `look`'s halation as the engine draws it (`postChain.ts`, `postWgsl.ts`). */
-export function homeLightKnob(look: GameLook): HomeLightKnob {
-  const glow = glowParams(look.glow, look.weather.mist);
-  const reads = blurTaps(blurKernel(HALATION_KERNEL)).offsets.filter((o) => o > 0).sort((a, b) => a - b);
-  const tapStep = (((reads[reads.length - 1] as number) - (reads[0] as number)) / (reads.length - 1)) * (glow.radius / HALATION_RATIO);
-  return {
-    values: { ...HOME_LIGHT },
-    version: 0,
-    drawn: { scale: 1, gain: HOME_LIGHT.gain },
-    halation: { threshold: glow.threshold, warm: glow.warm, exposure: exposureUnder(look.weather, 0) * look.exposure, tapStep },
-    frameHeight: () => null,
-  };
-}
-
-/** The halation's threshold as a gain of a colour: its threshold over the colour's glow measure (its luminance, or its red over the rest by the warm term) times the exposure. */
-function thresholdGainOf(knob: HomeLightKnob, v: HomeLightValues): number {
-  const h = knob.halation;
-  const measure = Math.max(0.2126 * v.r + 0.7152 * v.g + 0.0722 * v.b, h.warm * Math.max(v.r - Math.max(v.g, v.b), 0));
-  return measure > 0 ? h.threshold / (measure * h.exposure) : Infinity;
-}
-
-/**
- * The measuring call: with no `set`, the values in force; with one, any of its nine finite numbers taken (a colour channel, the gain and
- * `nearGain` 0 or more, the core, the halo, `from` and `least` over 0, the core no wider than the halo and `least` no wider than the core,
- * a core set under it taking it down with it; anything else left as it was), and the values then in force. The renderer part draws them on
- * its next frame.
- */
-export function homeLight(knob: HomeLightKnob, set?: Partial<HomeLightValues>): HomeLightRead {
-  if (set !== undefined && set !== null) {
-    const next = { ...knob.values };
-    const take = (key: keyof HomeLightValues, ok: (v: number) => boolean): void => {
-      const v = (set as Record<string, unknown>)[key];
-      if (typeof v === "number" && Number.isFinite(v) && ok(v)) next[key] = v;
-    };
-    take("r", (v) => v >= 0);
-    take("g", (v) => v >= 0);
-    take("b", (v) => v >= 0);
-    take("gain", (v) => v >= 0);
-    take("core", (v) => v > 0);
-    take("halo", (v) => v > 0);
-    take("from", (v) => v > 0);
-    take("least", (v) => v > 0);
-    take("nearGain", (v) => v >= 0);
-    if (next.core > next.halo) next.core = knob.values.core <= next.halo ? knob.values.core : next.halo;
-    if (next.least > next.core) next.least = knob.values.least <= next.core ? knob.values.least : next.core;
-    knob.values = next;
-    knob.version++;
-  }
-  const v = knob.values;
-  return {
-    ...v, thresholdGain: thresholdGainOf(knob, v), tapStep: knob.halation.tapStep, frameHeight: knob.frameHeight(),
-    drawnScale: knob.drawn.scale, drawnGain: knob.drawn.gain,
-  };
-}
-
 /** The cards' place among the see-through draws: first of them, under the motes, since they lie beyond them all. */
 const GLOW_ORDER = SEE_THROUGH_ORDER.motes - 1;
 /**
@@ -240,8 +146,8 @@ export function placeMesh(mesh: Mesh, at: Placed): void {
   mesh.rotationQuaternion.w = q[3];
 }
 
-/** `inner` (the town's part) with the creature, its glow and home's light added, placed each frame from `stage`. */
-export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob: HomeLightKnob | null = null): TownPart {
+/** `inner` (the town's part) with the creature and its glow added, placed each frame from `stage`, and the stage's lens asked for. */
+export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>): TownPart {
   return (host) => {
     const town = inner(host);
     const made: Mesh[] = [];
@@ -285,17 +191,12 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
     const meanPlaces: SegmentPlace[] = [];
     const bodyOpacity: number[] = [];
     let card: Mesh | null = null;
-    let home: Mesh | null = null;
-    let homeAt: Placed | null = null;
+    /** The shot as the stage's lens asks for it: one record, written in place each frame it is handed. */
+    const zoomed: RenderShot = { fov: null, centre: null, coverAtEye: false };
     /** The door's two leaf meshes (the second drawn only for a pair), and whether each is shown. */
     const doors: Mesh[] = [];
     const doorShown = [false, false];
     let maker: RenderMakeLate | null = null;
-    /** The knob's count the light was last drawn at, and the values its card was made with. */
-    let knobSeen = 0;
-    let homeMade: HomeLightValues = HOME_LIGHT;
-    /** Home's gain drawn now over the gain its card was made with: what its material's near plugin writes (`homeNearPlugin`). */
-    const homeDim = { dim: 1 };
     // What is shown, so a frame that changes nothing calls nothing.
     let creatureShown = false;
     let cardShown = false;
@@ -356,12 +257,12 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
       host.uploads.count("geometry", m.positions.byteLength + m.normals.byteLength + m.colors.byteLength + m.indices.byteLength, 4);
       host.uploads.made();
     };
-    const glowing = (make: RenderMakeLate, name: string, g: ReturnType<typeof localCard>, gain: number, near = false): Mesh => {
+    const glowing = (make: RenderMakeLate, name: string, g: ReturnType<typeof localCard>, gain: number): Mesh => {
       const mesh = createMeshFromData(make.engine, name, g.positions, g.normals, g.indices, undefined, undefined, undefined, g.colors);
       const light = createPbrMaterial({
         baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 1, alphaBlend: true, doubleSided: true, directIntensity: 0, environmentIntensity: 0,
       });
-      light.plugins = near ? [glowPlugin(gain), homeNearPlugin(homeDim), make.air()] : [glowPlugin(gain), make.air()];
+      light.plugins = [glowPlugin(gain), make.air()];
       mesh.material = light;
       mesh.renderOrder = GLOW_ORDER;
       addToScene(make.scene, mesh);
@@ -369,29 +270,18 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
       count(g);
       return mesh;
     };
-    /** Home's card for `v`: its halo across, its corners its colour and the falloff for its core, its material giving off its gain. */
-    const homeCard = (make: RenderMakeLate, v: HomeLightValues): Mesh => {
-      const edge = v.core / v.halo;
-      const shape: CardShape = v === HOME_LIGHT ? HOME_CARD : { width: v.halo, height: v.halo, rings: HOME_LAMP.rings, sides: HOME_LAMP.sides };
-      return glowing(make, COLD_HOME_MESH, localCard(shape, [v.r, v.g, v.b], 1, (q) => homeFalloffAt(q, edge)), v.gain, true);
-    };
-    /** The knob's values on the live light: a new card where its colour, size or gain moved, the old one gone. */
-    const retune = (k: HomeLightKnob): void => {
-      knobSeen = k.version;
-      const v = k.values;
-      if (home === null || maker === null || scene === null) return;
-      if ((["r", "g", "b", "gain", "core", "halo"] as const).every((key) => v[key] === homeMade[key])) return;
-      removeFromScene(scene, home);
-      disposeMeshGpu(home);
-      host.uploads.dropped();
-      made.splice(made.indexOf(home), 1);
-      homeMade = { ...v };
-      home = homeCard(maker, homeMade);
-      if (homeAt !== null) placeMesh(home, homeAt);
-    };
-
     const side: typeof town.side = {
       ...town.side,
+
+      shot(seconds, pose, local, state, localId, alpha) {
+        const own = town.side.shot(seconds, pose, local, state, localId, alpha);
+        const lens = stage.lens ?? null;
+        if (lens === null) return own;
+        zoomed.fov = lens;
+        zoomed.centre = own.centre;
+        zoomed.coverAtEye = own.coverAtEye;
+        return zoomed;
+      },
 
       late(make) {
         town.side.late(make);
@@ -528,18 +418,6 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
         card.sortOrigin = FIGURE_SORT;
         setMeshVisible(card, false);
 
-        const h = homeFor(host.forest.seed);
-        if (h !== null) {
-          homeMade = knob === null ? HOME_LIGHT : knob.values;
-          home = homeCard(make, homeMade);
-          homeAt = { x: h.porch.x, y: h.porch.y, z: h.porch.z, yaw: Math.atan2(h.front.x, h.front.z) };
-          placeMesh(home, homeAt);
-        }
-        if (knob !== null) {
-          knobSeen = knob.version;
-          const canvas = (make.engine as { canvas?: { height?: number } }).canvas;
-          knob.frameHeight = () => (typeof canvas?.height === "number" ? canvas.height : null);
-        }
         creatureShown = false;
         cardShown = false;
         doorShown.fill(false);
@@ -687,31 +565,6 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
           }
           doorShown[k] = show(mesh, leaf !== undefined, doorShown[k] === true);
         }
-        // The measuring call's values, only on a frame after it was made.
-        if (knob !== null && knob.version !== knobSeen) retune(knob);
-        if (home !== null && homeAt !== null) {
-          // Turned to the eye, so it is a light from any side.
-          const dx = stage.eye.x - homeAt.x;
-          const dy = stage.eye.y - homeAt.y;
-          const dz = stage.eye.z - homeAt.z;
-          homeAt.yaw = Math.atan2(dx, dz);
-          placeMesh(home, homeAt);
-          // A beacon far, a porch lamp near: scaled across and up about its middle, its gain eased, with the eye's distance.
-          const v = knob === null ? HOME_LIGHT : knob.values;
-          const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-          const s = homeScaleAt(d, v);
-          if (home.scaling.x !== s || home.scaling.y !== s) home.scaling.set(s, s, 1);
-          const gain = homeGainAt(d, v);
-          const dim = homeMade.gain > 0 ? gain / homeMade.gain : 1;
-          if (dim !== homeDim.dim) {
-            homeDim.dim = dim;
-            markMaterialUboDirty(home.material);
-          }
-          if (knob !== null) {
-            knob.drawn.scale = s;
-            knob.drawn.gain = gain;
-          }
-        }
       },
 
       releaseBodies() {
@@ -734,12 +587,7 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
         drawnGround = null;
         card = null;
         doors.length = 0;
-        home = null;
-        homeAt = null;
         maker = null;
-        homeMade = HOME_LIGHT;
-        homeDim.dim = 1;
-        if (knob !== null) knob.frameHeight = () => null;
         scene = null;
         town.side.releaseBodies();
       },

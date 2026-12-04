@@ -1,0 +1,192 @@
+import "../../src/terrain.js";
+import { describe, expect, it } from "vitest";
+import { agx, paintStep } from "@csarkosh/engine/game/gradeParams";
+import { exposureUnder } from "@csarkosh/engine/game/weather";
+import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
+import {
+  COLD_WINDOWS, HOME_WASH, WASH_FRONT, WASH_SIDE, WASH_UNDER, WASH_OVER, coldTown, homeBox, homeLight, homeLightKnob, homeWashOf, washGainsAt,
+} from "../../src/game/coldOpen/coldLight.js";
+import { COLD_TOWN } from "../../src/game/coldOpen/coldGame.js";
+import { directorTown } from "../../src/game/coldOpen/coldTown.js";
+import { coldOpening, redWindows } from "../../src/game/coldOpen/coldWorld.js";
+import { barExitStop } from "../../src/game/coldOpen/barExit.js";
+import { homeFor } from "../../src/game/coldOpen/home.js";
+import { walkGround } from "../../src/sim/car/start.js";
+import { planFor } from "../../src/sim/town/planFor.js";
+import { siteFor } from "../../src/sim/town/siteFor.js";
+import { stepGround } from "../../src/sim/town/steps/field.js";
+import { buildingLevels, roofHeights } from "../../src/sim/town/steps/levels.js";
+import { TITLE_LOOK, TITLE_WINDOWS } from "../../src/titleLook.js";
+
+/** The cold open's light: the town dark but for the sky, a third of the red windows and home, washed whole in a soft white light. */
+
+const SEEDS = [20261121, 1, 6];
+
+/** What reaches the screen of a light of `rgb` times `k` (linear, before the fog) in the title's look: the exposure, the tone map, the palette. */
+const exposure = exposureUnder(TITLE_LOOK.weather, 0) * TITLE_LOOK.exposure;
+const graded = (rgb: readonly [number, number, number], k: number) => paintStep(agx({ r: rgb[0] * k * exposure, g: rgb[1] * k * exposure, b: rgb[2] * k * exposure }), TITLE_LOOK.palette);
+/** The halation's measure of a light (its luminance, or its red over the rest), exposed: over the look's threshold (0.5) it haloes. */
+const measure = (rgb: readonly [number, number, number], k: number) => Math.max(0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2], rgb[0] - Math.max(rgb[1], rgb[2])) * k * exposure;
+const WASH: readonly [number, number, number] = [HOME_WASH.r, HOME_WASH.g, HOME_WASH.b];
+
+describe("the cold open's town light", () => {
+  it("is the title's red with the storefronts dark, a third of the red windows, and no other night light", () => {
+    expect(COLD_WINDOWS).toEqual({ ...TITLE_WINDOWS, others: 0, shops: 0, litEvery: 3, darkWindows: TITLE_WINDOWS.darkWindows! / 3 });
+    // The title film's own is as it was.
+    expect(TITLE_WINDOWS).toEqual({ colour: [1, 0.015, 0.01], gain: 5, others: 0.25, lightsHour: 21, rooms: 1, darkWindows: 0.2 });
+    expect(COLD_TOWN).toEqual({ windowLight: COLD_WINDOWS, look: TITLE_LOOK, people: false, armsAhead: false });
+    // Home's wash is the scene's game's own (its knob is one a game), laid over the same town.
+    const knob = homeLightKnob(TITLE_LOOK);
+    const town = coldTown(knob);
+    expect({ ...town, wash: undefined }).toEqual({ ...COLD_TOWN, wash: undefined });
+    expect(typeof town.wash).toBe("function");
+  });
+
+  it("looks only at windows still red: never a shop's glass", () => {
+    for (const seed of SEEDS) {
+      const town = directorTown(seed, walkGround(seed));
+      const { door, aim } = coldOpening(seed)!;
+      const stop = barExitStop(door, aim).pos;
+      const from = { x: stop.x, y: door.y + 1.6, z: stop.z };
+      const reds = redWindows(seed, from, town);
+      const plan = planFor(seed);
+      const { anchor } = siteFor(seed);
+      // No shop's front glass: the storefronts are dark.
+      for (const b of plan.buildings) {
+        const f = plan.uses[b.id]?.frame;
+        if (f === undefined || f === null) continue;
+        for (const u of plan.uses[b.id]!.units) {
+          for (const w of u.openings) {
+            // The middle of the shop's glass, between its sill and its head, 0.4 m out of the wall (as the old rule placed it).
+            const x = anchor.x + f.origin.x + f.t.x * ((w.s0 + w.s1) / 2) + f.n.x * 0.4;
+            const z = anchor.z + f.origin.z + f.t.z * ((w.s0 + w.s1) / 2) + f.n.z * 0.4;
+            const y = town.groundAt(x, z) + (w.sill + w.head) / 2;
+            for (const r of reds) expect(Math.hypot(r.x - x, r.y - y, r.z - z), `seed ${seed}`).toBeGreaterThan(0.05);
+          }
+        }
+      }
+    }
+  }, timeLimit(240_000));
+});
+
+describe("home's wash", () => {
+  it("covers the house whole: its walls, its roof and its porch, inside a box on the plan's own axes", () => {
+    for (const seed of SEEDS) {
+      const home = homeFor(seed)!;
+      const box = homeBox(seed)!;
+      const b = planFor(seed).buildings[home.building]!;
+      const lv = buildingLevels(stepGround(seed), b);
+      const inBox = (x: number, z: number, slack = 0): boolean => {
+        const dx = x - box.cx;
+        const dz = z - box.cz;
+        return Math.abs(dx * box.tx + dz * box.tz) <= box.halfT + slack && Math.abs(-dx * box.tz + dz * box.tx) <= box.halfN + slack;
+      };
+      for (const su of [-1, 1]) for (const sv of [-1, 1]) {
+        const [x, z] = lv.corner(su, sv);
+        expect(inBox(x, z), `seed ${seed}`).toBe(true);
+        // At least `WASH_SIDE` clear of the walls, for the eaves.
+        const [ox, oz] = lv.corner(su * (1 + WASH_SIDE / lv.f.hu), sv * (1 + WASH_SIDE / lv.f.hv));
+        expect(inBox(ox, oz, 1e-6), `seed ${seed}`).toBe(true);
+      }
+      // The light's old place, its porch or an upper window, inside it.
+      expect(inBox(home.porch.x, home.porch.z), `seed ${seed}`).toBe(true);
+      // From under its walls' base to over its roof.
+      expect(box.y0).toBeCloseTo(lv.baseY - WASH_UNDER, 9);
+      expect(box.y1).toBeCloseTo(roofHeights(b, lv).H + WASH_OVER, 9);
+      // The front reaches out over its porch and its steps.
+      const front = lv.sides[lv.frontAt]!;
+      const [fx, fz] = [lv.f.cx + front[4] * ((Math.abs(front[4] * lv.f.ux + front[5] * lv.f.uz) > 0.5 ? lv.f.hu : lv.f.hv) + WASH_FRONT), lv.f.cz + front[5] * ((Math.abs(front[4] * lv.f.ux + front[5] * lv.f.uz) > 0.5 ? lv.f.hu : lv.f.hv) + WASH_FRONT)];
+      expect(inBox(fx, fz, 1e-6), `seed ${seed}`).toBe(true);
+      // The axes are a unit vector, the plan's own.
+      expect(Math.hypot(box.tx, box.tz)).toBeCloseTo(1, 12);
+      expect(Math.abs(box.tx * lv.f.ux + box.tz * lv.f.uz)).toBeCloseTo(1, 12);
+    }
+  }, timeLimit(240_000));
+
+  it("keeps its numbers: a soft, slightly cool white, bright from 200 m out and eased down from there to 40 m", () => {
+    expect(HOME_WASH).toEqual({ r: 0.86, g: 0.93, b: 1, gain: 3.6, nearGain: 0.7, windows: 2.4, nearWindows: 1, from: 200, near: 40 });
+    // Slightly cool: blue over green over red, red still most of the way to white.
+    expect(HOME_WASH.b).toBeGreaterThan(HOME_WASH.g);
+    expect(HOME_WASH.g).toBeGreaterThan(HOME_WASH.r);
+    expect(HOME_WASH.r).toBeGreaterThanOrEqual(0.85);
+    for (const d of [200, 300, 450, 700]) expect(washGainsAt(d, HOME_WASH), `${d} m`).toEqual({ walls: 3.6, windows: 2.4 });
+    for (const d of [40, 19, 5, 0]) expect(washGainsAt(d, HOME_WASH), `${d} m`).toEqual({ walls: 0.7, windows: 1 });
+    // Eased: a smooth step of the distance between, never brighter nearer.
+    const mid = washGainsAt(120, HOME_WASH);
+    expect(mid.walls).toBeCloseTo(0.7 + (3.6 - 0.7) * 0.5, 12);
+    expect(mid.windows).toBeCloseTo(1 + (2.4 - 1) * 0.5, 12);
+    for (let d = 0; d < 300; d += 0.5) {
+      expect(washGainsAt(d + 0.5, HOME_WASH).walls).toBeGreaterThanOrEqual(washGainsAt(d, HOME_WASH).walls - 1e-12);
+      expect(washGainsAt(d + 0.5, HOME_WASH).windows).toBeGreaterThanOrEqual(washGainsAt(d, HOME_WASH).windows - 1e-12);
+    }
+  });
+
+  it("reaches the screen far as a cool white, and near does not bloom: its walls under the halation's threshold, its windows no brighter than the old porch lamp near", () => {
+    // A wall of middling paint (albedo 0.5): the wash lights it at its floor plus its own share (`WASH_FLOOR` 0.35: 0.675 of the gain).
+    const wall = 0.35 + 0.65 * 0.5;
+    // Far: the walls and the windows white, cool (blue at least green at least red), red at least seven tenths of green.
+    for (const k of [HOME_WASH.gain * wall, HOME_WASH.windows]) {
+      const c = graded(WASH, k);
+      expect(c.b, `${k}`).toBeGreaterThanOrEqual(c.g);
+      expect(c.g, `${k}`).toBeGreaterThanOrEqual(c.r);
+      expect(c.r / c.g, `${k}`).toBeGreaterThanOrEqual(0.7);
+      expect(c.g, `${k}`).toBeGreaterThan(0.6);
+    }
+    // The windows far as bright to the halation as the old lamp at its most (`HOME_GAIN_MOST` 4 of red over the rest, 0.6): over it the
+    // blur's taps throw copies of a source this small.
+    expect(measure(WASH, HOME_WASH.windows)).toBeLessThanOrEqual(4 * 0.6 * exposure + 1e-9);
+    // Near: a middling wall under the threshold, so the house does not swell into a ball of light at the porch; the brightest paint
+    // (albedo 0.8) barely over it.
+    expect(measure(WASH, HOME_WASH.nearGain * wall)).toBeLessThan(0.5);
+    expect(measure(WASH, HOME_WASH.nearGain * (0.35 + 0.65 * 0.8))).toBeLessThan(0.65);
+    // The windows near no brighter to the halation than the old porch lamp was near (its near gain 1.5 on (1, 0.4, 0): 0.98).
+    expect(measure(WASH, HOME_WASH.nearWindows)).toBeLessThanOrEqual(measure([1, 0.4, 0], 1.5) + 0.05);
+    // What the grade makes of it near: the teal pull draws a light this faint toward the sky's teal, so the walls near read pale cyan, not
+    // white (green and blue over red), and the windows a paler cyan-white.
+    const near = graded(WASH, HOME_WASH.nearGain * wall);
+    expect(near.g).toBeGreaterThan(near.r);
+    expect(near.b).toBeGreaterThanOrEqual(near.g);
+    const nearWindow = graded(WASH, HOME_WASH.nearWindows);
+    expect(nearWindow.g).toBeGreaterThan(near.g);
+  });
+
+  it("is handed to the town's part each frame at the eye's distance, with its box and its colour, and read back by the measuring call", () => {
+    const seed = SEEDS[0]!;
+    const home = homeFor(seed)!;
+    const box = homeBox(seed)!;
+    const knob = homeLightKnob(TITLE_LOOK);
+    const at = homeWashOf(knob);
+    for (const d of [400, 200, 120, 40, 5]) {
+      const eye = { x: box.cx + home.front.x * d, y: box.y0 + 2, z: box.cz + home.front.z * d };
+      const w = at(seed, eye.x, eye.y, eye.z)!;
+      const dist = Math.hypot(eye.x - box.cx, eye.y - (box.y0 + box.y1) / 2, eye.z - box.cz);
+      const gains = washGainsAt(dist, HOME_WASH);
+      expect(w).toEqual({ ...box, r: 0.86, g: 0.93, b: 1, walls: gains.walls, windows: gains.windows });
+      const read = homeLight(knob);
+      expect([read.drawnGain, read.drawnWindows], `${d} m`).toEqual([gains.walls, gains.windows]);
+    }
+    // With no knob, the scene's own numbers.
+    expect(homeWashOf(null)(seed, box.cx + 500, 0, box.cz)).toMatchObject({ walls: 3.6, windows: 2.4, r: 0.86 });
+  }, timeLimit(120_000));
+
+  it("accepts the measuring call's numbers, bounded, and answers the halation's threshold as a gain of its colour", () => {
+    const knob = homeLightKnob(TITLE_LOOK);
+    const read = homeLight(knob);
+    expect(read).toMatchObject(HOME_WASH);
+    expect(Object.keys(read).sort()).toEqual(["b", "drawnGain", "drawnWindows", "from", "g", "gain", "near", "nearGain", "nearWindows", "r", "tapStep", "thresholdGain", "windows"]);
+    expect(read.thresholdGain).toBeCloseTo(0.5 / ((0.2126 * 0.86 + 0.7152 * 0.93 + 0.0722) * exposure), 6);
+    expect(read.tapStep).toBeCloseTo(23.8, 1);
+    // Out of bounds: none accepted; `near` no further than `from`.
+    expect(homeLight(knob, { gain: -1, windows: Number.NaN, from: 0, near: -2, r: -0.1 })).toMatchObject(HOME_WASH);
+    expect(homeLight(knob, { near: 300 })).toMatchObject({ near: 40 });
+    // In bounds: accepted, and the wash drawn with them from the next call.
+    expect(homeLight(knob, { gain: 5, nearWindows: 0.5, from: 150, near: 30, r: 1, g: 1, b: 1 })).toMatchObject({ gain: 5, nearWindows: 0.5, from: 150, near: 30, r: 1, g: 1, b: 1 });
+    const seed = SEEDS[0]!;
+    const box = homeBox(seed)!;
+    expect(homeWashOf(knob)(seed, box.cx + 400, (box.y0 + box.y1) / 2, box.cz)).toMatchObject({ walls: 5, r: 1, g: 1, b: 1 });
+    // A copy each time.
+    const copy = homeLight(knob);
+    copy.gain = 99;
+    expect(homeLight(knob).gain).toBe(5);
+  }, timeLimit(120_000));
+});

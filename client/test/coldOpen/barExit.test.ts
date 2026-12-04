@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   DOOR_CLEAR, DOOR_OPEN, DOOR_PAIR_FROM, DOOR_SHUT, LINE_AT, OUT, SKY, START_OUT, STEPS, barExitAt, barExitEnd, barExitScript, barExitStop, doorClear, doorLeaves,
-  doorOpenAt, type BarDoor, type RedWindow,
+  doorOpenAt, TURN, ZOOM, openingZoom, widenLensAt, zoomLensAt, type BarDoor, type RedWindow,
 } from "../../src/game/coldOpen/barExit.js";
+import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
 
 /**
  * The opening's script: out of the bar's doorway facing the street, 2 m out onto the sidewalk, then the looks on her words (the nearest
@@ -146,5 +147,55 @@ describe("the opening's script", () => {
       expect(doorClear(leaves, { x: 0, z: -START_OUT }), `${width}`).toBe(false);
       expect(doorClear(leaves, barExitStop(door, HOME).pos), `${width}`).toBe(true);
     }
+  });
+});
+
+describe("the opening's zoom on home", () => {
+  const stop = barExitStop(DOOR, HOME).pos;
+  const zoom = openingZoom(MARKS, stop, HOME, true)!;
+
+  it("keeps its numbers: a 0.45 rad lens at most, a 40 m frame about home, a 3.2 s push in and a 1.5 s widening back", () => {
+    expect(ZOOM).toEqual({ lens: 0.45, frame: 40, push: 3.2, widen: 1.5 });
+    expect(GAME_FOV).toBe(1.4);
+    // Begun with the turn to home, at "Something's" less the turn, and full 3.2 s on, as she says she needs to get home.
+    expect(zoom.at).toBeCloseTo(MARKS[2]! - TURN, 12);
+    expect(zoom.full).toBeCloseTo(MARKS[2]! - TURN + 3.2, 12);
+    expect(zoom.full - LINE_AT).toBeCloseTo(10.59, 9);
+    // Home 200 m off: framed by the narrowest lens.
+    expect(zoom.lens).toBe(0.45);
+  });
+
+  it("frames home nearer by a wider lens: 40 m across at home, never wider than the game's own", () => {
+    for (const d of [60, 80, 100]) {
+      const z = openingZoom(MARKS, stop, { x: stop.x + d, z: stop.z }, true)!;
+      expect(z.lens, `${d} m`).toBeCloseTo(Math.max(0.45, 2 * Math.atan(20 / d)), 12);
+    }
+    expect(openingZoom(MARKS, stop, { x: stop.x + 60, z: stop.z }, true)!.lens).toBeCloseTo(0.6435, 4);
+    expect(openingZoom(MARKS, stop, { x: stop.x + 20, z: stop.z }, true)!.lens).toBe(GAME_FOV);
+    // Home not in sight: the look is along the way, and nothing is framed.
+    expect(openingZoom(MARKS, stop, HOME, false)).toBeNull();
+  });
+
+  it("narrows softly from the game's lens to the zoom's by the scene's clock, and holds it", () => {
+    expect(zoomLensAt(zoom, 0)).toBe(GAME_FOV);
+    expect(zoomLensAt(zoom, zoom.at)).toBe(GAME_FOV);
+    expect(zoomLensAt(zoom, (zoom.at + zoom.full) / 2)).toBeCloseTo((GAME_FOV + 0.45) / 2, 12);
+    expect(zoomLensAt(zoom, zoom.full)).toBe(0.45);
+    expect(zoomLensAt(zoom, zoom.full + 10)).toBe(0.45);
+    // Starting and stopping with no speed, never wider on the way.
+    const step = 1 / 120;
+    expect(GAME_FOV - zoomLensAt(zoom, zoom.at + step)).toBeLessThan(0.002);
+    expect(zoomLensAt(zoom, zoom.full - step) - 0.45).toBeLessThan(0.002);
+    for (let t = zoom.at; t < zoom.full; t += step) expect(zoomLensAt(zoom, t + step)).toBeLessThanOrEqual(zoomLensAt(zoom, t) + 1e-12);
+  });
+
+  it("widens back to the game's lens over 1.5 s of play from where it stood, softly", () => {
+    expect(widenLensAt(0.45, 0)).toBe(0.45);
+    expect(widenLensAt(0.45, 0.75)).toBeCloseTo((0.45 + GAME_FOV) / 2, 12);
+    expect(widenLensAt(0.45, 1.5)).toBe(GAME_FOV);
+    expect(widenLensAt(0.45, 9)).toBe(GAME_FOV);
+    // From a lens part way in (control given before the push was full).
+    expect(widenLensAt(1, 0.75)).toBeCloseTo((1 + GAME_FOV) / 2, 12);
+    expect(GAME_FOV - widenLensAt(0.45, 1.5 - 1 / 120)).toBeLessThan(0.002);
   });
 });

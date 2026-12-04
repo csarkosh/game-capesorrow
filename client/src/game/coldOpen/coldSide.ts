@@ -12,7 +12,9 @@
  *   side hands the engine and her look is set each frame (`setLook`) as its script has it; the bar's door's leaf is drawn on the stage
  *   (`stage.door`) and swung shut behind her, the bar's murmur (`indoor`) going with it as it shuts, and its close heard (`door`); her
  *   line begins at `lineAt`. The mouse, the stick and the keys do nothing until `handOver`, her line's end: the look the script left is
- *   then the player's, so the controls come back without a snap, and the door's leaf is gone.
+ *   then the player's, so the controls come back without a snap, and the door's leaf is gone. Where it has a zoom on home (`zoom`), the
+ *   lens it asks for is written to the stage (`stage.lens`) by the same clock as the looks, so a pause holds it and a part spoken again
+ *   eases it back as it does the look; as the controls are handed over, it is widened back to the game's own over played time.
  * - **A visit** (`visit`): the view is turned to the creature's head over the visit's `turn` (`lookSteer.ts`: by the shorter way, starting
  *   and stopping softly), her feet stopped for it, and the look written each frame; the mouse and the stick do nothing while it turns, and
  *   what they did is dropped, not kept for after (the look is set again each frame). As the turn reaches the head (at once where the
@@ -74,7 +76,8 @@ import type { ColdBeat, ColdBeatListener, SceneBeat } from "./coldCues.js";
 import { COLD_MIX, RATTLE_GAIN, RATTLE_SUM, SWELL_PEAK, bearingPan, dbGain, herLevel, snapDb, swellLevel, type HerReserve } from "./coldMix.js";
 import { MoveButton } from "@csarkosh/engine/sim/core";
 import { WALK_SPEED } from "@csarkosh/engine/sim/constants";
-import { DOOR_OPEN, barExitAt, doorClear, doorLeaves, doorOpenAt } from "./barExit.js";
+import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
+import { DOOR_OPEN, barExitAt, doorClear, doorLeaves, doorOpenAt, widenLensAt, zoomLensAt } from "./barExit.js";
 import type { ColdOpening } from "./coldWorld.js";
 import { createHerVoice, herTable, type HerFiles } from "./herVoice.js";
 import type { HerLineId } from "./herLines.js";
@@ -87,8 +90,7 @@ import { coldSoundOf, type ColdFeed } from "./coldSound.js";
 import { jointAt } from "./creatureSkeleton.js";
 import { createTwitch } from "./twitch.js";
 import { stepSmoke } from "./smoke.js";
-import { homeLight, type HomeLightKnob } from "./creatureParts.js";
-import type { HomeLightValues } from "./glow.js";
+import { homeLight, type HomeLightKnob, type HomeLightValues } from "./coldLight.js";
 import type { ColdMix } from "./coldMix.js";
 import { COLD_NEXT_COMMAND, COLD_STATE_COMMAND } from "./coldOpenCommand.js";
 import { modelsAhead } from "../town/modelsAhead.js";
@@ -242,6 +244,10 @@ export function createColdOpenSide(
   /** The look the opening eases from as play comes back (her part spoken again from its start: its look may lie behind), and how far. */
   let backFrom: LookTarget | null = null;
   let backT = 0;
+  /** The lens the opening eases from as play comes back (null: none of its own), and the lens it widens back from once the controls are hers, and for how long it has. */
+  let backLens: number | null = null;
+  let widenFrom: number | null = null;
+  let widenT = 0;
   let wasPlaying = false;
   /** Seconds of play, the scene's: when the last's hold began (null before). */
   let playedT = 0;
@@ -394,6 +400,9 @@ export function createColdOpenSide(
     if (lookNow !== null) host.input.setLook(lookNow.yaw, lookNow.pitch);
     lookNow = null;
     stage.doors = null;
+    // The zoom, where it stands, widened back from here over played time.
+    widenFrom = stage.lens ?? null;
+    widenT = 0;
     if (!shut) {
       shut = true;
       host.ambient.indoor(0, 0);
@@ -419,18 +428,27 @@ export function createColdOpenSide(
     const here = barExitAt(o.keys, sceneT);
     if (playing && !wasPlaying && lookNow !== null) {
       backFrom = lookNow;
+      backLens = stage.lens ?? GAME_FOV;
       backT = 0;
     }
     wasPlaying = playing;
     let look = here.look;
+    // The zoom on home, by the same clock as the looks.
+    const zoom = o.zoom ?? null;
+    let lens = zoom === null ? null : zoomLensAt(zoom, sceneT);
     if (backFrom !== null) {
       const u = Math.min(1, backT / RESUME_EASE);
       const e = u * u * (3 - 2 * u);
       look = { yaw: backFrom.yaw + Math.atan2(Math.sin(look.yaw - backFrom.yaw), Math.cos(look.yaw - backFrom.yaw)) * e, pitch: backFrom.pitch + (look.pitch - backFrom.pitch) * e };
+      if (lens !== null && backLens !== null) lens = backLens + (lens - backLens) * e;
       if (playing) backT += dt;
-      if (u >= 1) backFrom = null;
+      if (u >= 1) {
+        backFrom = null;
+        backLens = null;
+      }
     }
     lookNow = look;
+    if (zoom !== null) stage.lens = lens !== null && lens < GAME_FOV ? lens : null;
     walkTo = barExitAt(o.keys, sceneT + WALK_LEAD).pos;
     // The door: open until she stands clear of its sweep, then shut behind her.
     const d = o.door;
@@ -623,6 +641,13 @@ export function createColdOpenSide(
         player = { x: self.pos.x, y: self.pos.y, z: self.pos.z, yaw: self.yaw };
         eye = view.eye;
         if (!opened) stepOpening(opening as ColdOpening, dt, playing, director.stage, self.pos);
+        else if (widenFrom !== null) {
+          // The zoom widened back to the game's lens as the controls are hers, over played time.
+          if (playing) widenT += dt;
+          const lens = widenLensAt(widenFrom, widenT);
+          director.stage.lens = lens < GAME_FOV ? lens : null;
+          if (lens >= GAME_FOV) widenFrom = null;
+        }
         const beats = director.step({ dt, playing, x: self.pos.x, z: self.pos.z, yaw: self.yaw, view });
         for (const beat of beats) {
           if (beat.kind === "lull") {
@@ -713,7 +738,10 @@ export function createColdOpenSide(
       loading.abort();
       voice.end();
       // Nothing of the opening left on the game's stage for a session after this one.
-      if (director !== null) director.stage.doors = null;
+      if (director !== null) {
+        director.stage.doors = null;
+        director.stage.lens = null;
+      }
       // The catch first, so the scare's last word ends no scene; the scare before the scene's sound ends, so a duck it
       // holds is given back.
       caught.dispose();

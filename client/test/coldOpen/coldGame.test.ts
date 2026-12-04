@@ -23,7 +23,7 @@ import { HER_LINES, HER_MANIFEST } from "../../src/game/coldOpen/herLines.js";
 import { directorTown } from "../../src/game/coldOpen/coldTown.js";
 import { walkGround } from "../../src/sim/car/start.js";
 import { homeFor } from "../../src/game/coldOpen/home.js";
-import { homeLightKnob } from "../../src/game/coldOpen/creatureParts.js";
+import { COLD_WINDOWS, homeLightKnob } from "../../src/game/coldOpen/coldLight.js";
 import { COLD_DEBUG_DEV_ONLY, COLD_OPEN_NOT_PLAYING } from "../../src/game/words.js";
 import { answerColdOpen, COLD_LOOK_NAMES } from "../../src/game/coldOpen/coldOpenCommand.js";
 import { HAND_SWITCH } from "../../src/game/hand/handSwitch.js";
@@ -33,7 +33,7 @@ import { INTERACT_BIT, LAMP_BIT } from "../../src/sim/car/tuning.js";
 import { newRide } from "../../src/sim/car/rules.js";
 import { arriveOut, newInside, roomOf, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import type { WalkState, Walker } from "../../src/sim.js";
-import { TITLE_LOOK, TITLE_WINDOWS } from "../../src/titleLook.js";
+import { TITLE_LOOK } from "../../src/titleLook.js";
 import { townStart } from "../../src/sim/town/start.js";
 import { worldFor } from "../townWorld/world.js";
 import { coldSoundCues } from "../../src/game/coldOpen/coldCues.js";
@@ -59,8 +59,8 @@ describe("the cold-open game", () => {
     expect(COLD_LOOK.paletteOnLow).toBe(true);
     expect(TITLE_LOOK.hour).toBe(18);
     expect(TITLE_LOOK.weather.rain).toBeGreaterThan(0);
-    expect(COLD_TOWN).toEqual({ windowLight: TITLE_WINDOWS, look: TITLE_LOOK, people: false, armsAhead: false });
-    expect(code("game/coldOpen/coldGame.ts")).toContain("renderer: walkRenderer(creaturePartsWith(townPartsWith(COLD_TOWN), stage, light)),");
+    expect(COLD_TOWN).toEqual({ windowLight: COLD_WINDOWS, look: TITLE_LOOK, people: false, armsAhead: false });
+    expect(code("game/coldOpen/coldGame.ts")).toContain("renderer: walkRenderer(creaturePartsWith(townPartsWith(coldTown(light)), stage)),");
     // The town's part makes no people, outside or in the rooms, and no walkers, when asked for none; play's asks for them as before.
     expect(code("game/town/townParts.ts")).toContain("if (opts.people !== false) {");
     expect(code("game.ts")).toContain("renderer: walkRenderer(townParts),");
@@ -597,9 +597,9 @@ describe("the cold-open side", () => {
       expect(hook.state()).toMatchObject({ phase: "walk", played: 0, player: { x: 12, y: 1, z: -4, yaw: 0.7 }, eye: { x: 0, y: 1.6, z: 0 } });
       expect(hook.state()!.home).toEqual(homeFor(SEED)!.porch);
       expect(hook.next()).toBe("Visit 1, now.");
-      // The light's knob, the scene's own: its values as they stand.
+      // Home's wash's knob, the scene's own: its values as they stand.
       expect(typeof hook.light).toBe("function");
-      expect(hook.light()).toMatchObject({ gain: 3.6, core: 9.6, halo: 28.8 });
+      expect(hook.light()).toMatchObject({ gain: 3.6, nearGain: 0.7, windows: 2.4, nearWindows: 1 });
       // Nothing on the screen, nothing in the console.
       expect(named("flash")).toEqual([]);
       expect(info).not.toHaveBeenCalled();

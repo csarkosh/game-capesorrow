@@ -4,8 +4,7 @@ import { COLD_DEBUG_GLOBAL, coldDebug, installColdDebug, sceneLine } from "../..
 import { createVisits } from "../../src/game/coldOpen/visits.js";
 import { skylineOf } from "../../src/game/coldOpen/skyline.js";
 import { homeFor, measuringRoute } from "../../src/game/coldOpen/home.js";
-import { homeLight, homeLightKnob } from "../../src/game/coldOpen/creatureParts.js";
-import { HOME_LIGHT } from "../../src/game/coldOpen/glow.js";
+import { HOME_WASH, homeLight, homeLightKnob } from "../../src/game/coldOpen/coldLight.js";
 import { TITLE_LOOK } from "../../src/titleLook.js";
 import { routeOf } from "../../src/game/coldOpen/coldSide.js";
 import { COLD_MIX, setMix, type ColdMix } from "../../src/game/coldOpen/coldMix.js";
@@ -119,26 +118,21 @@ describe("the cold open's measuring hook", () => {
     expect(Math.hypot(route.at(-1)!.x - home.porch.x, route.at(-1)!.z - home.porch.z)).toBeLessThan(20);
   });
 
-  it("reads and sets home's light by light(): the values in force, and the halation's threshold as a gain, its taps' step and the drawn frame's height", () => {
+  it("reads and sets home's wash by light(): the values in force, the halation's threshold as a gain of its colour, its taps' step, and the gains drawn", () => {
     const knob = homeLightKnob(TITLE_LOOK);
-    let height: number | null = null;
-    knob.frameHeight = () => height;
     const hook = coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null, light: (v) => homeLight(knob, v) });
     const read = hook.light()!;
-    expect(read).toMatchObject(HOME_LIGHT);
-    expect(HOME_LIGHT).toEqual({ r: 1, g: 0.4, b: 0, gain: 3.6, core: 9.6, halo: 28.8, from: 200, least: 0.25, nearGain: 1.5 });
-    expect(Object.keys(read).sort()).toEqual(["b", "core", "drawnGain", "drawnScale", "frameHeight", "from", "g", "gain", "halo", "least", "nearGain", "r", "tapStep", "thresholdGain"]);
-    // Before a frame is drawn, the light as it is drawn from `from` out: unscaled, at its gain.
-    expect([read.drawnScale, read.drawnGain]).toEqual([1, HOME_LIGHT.gain]);
-    // The look's glow threshold (0.5) over this colour's glow measure (red over the rest, 0.6) and the exposure (1.0906).
-    expect(read.thresholdGain).toBeCloseTo(0.5 / (0.6 * 1.090625), 6);
+    expect(read).toMatchObject(HOME_WASH);
+    expect(HOME_WASH).toEqual({ r: 0.86, g: 0.93, b: 1, gain: 3.6, nearGain: 0.7, windows: 2.4, nearWindows: 1, from: 200, near: 40 });
+    expect(Object.keys(read).sort()).toEqual(["b", "drawnGain", "drawnWindows", "from", "g", "gain", "near", "nearGain", "nearWindows", "r", "tapStep", "thresholdGain", "windows"]);
+    // Before a frame is drawn, the wash as it is drawn from `from` out.
+    expect([read.drawnGain, read.drawnWindows]).toEqual([HOME_WASH.gain, HOME_WASH.windows]);
+    // The look's glow threshold (0.5) over this colour's luminance and the exposure (1.0906).
+    expect(read.thresholdGain).toBeCloseTo(0.5 / ((0.2126 * 0.86 + 0.7152 * 0.93 + 0.0722) * 1.090625), 6);
     expect(read.tapStep).toBeCloseTo(23.8, 1);
-    expect(read.frameHeight).toBeNull();
-    height = 626;
-    expect(hook.light()!.frameHeight).toBe(626);
-    // Set: any of the seven, the rest kept; what is not a finite number of its kind is not taken.
-    const set = hook.light({ gain: 8, minSpan: 0, core: -1, halo: Number.NaN, bogus: 3 } as never)!;
-    expect(set).toMatchObject({ ...HOME_LIGHT, gain: 8 });
+    // Set: any of its numbers, the rest kept; what is not a finite number of its kind is not accepted.
+    const set = hook.light({ gain: 8, minSpan: 0, windows: -1, near: Number.NaN, bogus: 3 } as never)!;
+    expect(set).toMatchObject({ ...HOME_WASH, gain: 8 });
     expect("bogus" in set || "minSpan" in set).toBe(false);
     // A copy: what a tool does to it reaches nothing.
     set.gain = 99;
