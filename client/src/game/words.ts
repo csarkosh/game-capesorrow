@@ -134,8 +134,5 @@ export const GAUGE_KMH = "km/h";
 /** The button that changes between Drive and Sport, for a screen reader: it is pressed in Sport. The letters on it are the selector's own. */
 export const SPORT_LABEL = "Sport mode";
 
-/** A touch driver's handbrake, for a screen reader. */
-export const HANDBRAKE_LABEL = "Handbrake";
-
 /** The horn control's label for a screen reader. */
 export const HORN_LABEL = "Horn";

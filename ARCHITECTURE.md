@@ -1080,6 +1080,18 @@ the driver's seat, wide and flat on top under a padded lip, its sides leaning in
 It is drawn soft: dark padding with a little of the light above it along its lip, a well in its shade, scales lit from behind
 in a warm white with no rims round them, an amber needle, and some of the road let through.
 
+On a touch screen the gauges are one round gauge instead (`paintRound`, `gaugesDraw.ts`): the speedometer, with every other number of
+the car's dial, the engine's revolutions as an arc inside its scale that fills and turns red from `RED_RPM`, and the gear in its hub ("D1",
+"S2", "R"). It stands in the middle of the screen on a round plate close round its scale, and while the watch is on the map stands upright
+in the lower right corner (`dockLayout`, `gauges.ts`; `minimap.ts` places the map from the same layout, with a rim of the same glass and no
+unit round it: `.docked` in `mapCss.ts`). The stick, the gauge and the map are centred on one line across the foot of the screen, the
+stick's; the gauge is moved aside for the stick where they would meet, and stands over it where the foot has no room. The
+stick's base, the gauge's plate and the map's rim are the same smoked glass (`DOCK_GLASS`), and the stick is drawn at `STICK_SCALE` (0.8)
+about its own centre while its player drives, so the finger finds it where it was. The gauge is drawn in the stick's own colours (its
+near-black, thin white edges and pale grey-green glow) in place of the warm white and the amber. The touch layer's lamp button shows the car's
+headlights while its player drives, and the horn's icon is a steering wheel (a speaker would read as the page's mute).
+A touch driver has no handbrake button: the stick's double tap is the touch screen's handbrake.
+
 ### Drive and Sport
 
 Shift changes between Drive and Sport, and so does a switch in the HUD; the mode is kept until it is changed or the driver leaves the seat
@@ -1115,12 +1127,6 @@ it and then go on, the angry look at the fence and then turn on the player, and 
 way comes to it (`FENCE_BLOCK_NEAR`, 2 m) stops and does the same, and then walks on over it. Panels of one drive through are one event, and nobody reacts
 again within `FENCE_AGAIN` (8 s). Anger is for the local player's own doing; another player's car is stared at. No schedule and nothing in
 the simulation changes: a walker's clock is held, as for the horn.
-
-### The touch driver's handbrake
-
-A touch screen has no Space, and the stick's double tap is a handbrake no longer than a tap. `driveButtons.ts` puts a handbrake
-(64 px) by the right thumb while the local player drives on a touch screen. What it holds is read when the command is made
-(`side.ts`) and goes to the simulation as the jump bit, as the key's would. It stands over the dash unit's place when the unit is up.
 
 ### The wheels' marks
 

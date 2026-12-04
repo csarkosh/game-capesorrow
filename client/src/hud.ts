@@ -14,13 +14,22 @@ import { leftPage } from "./game/needs/menuNav.js";
 import { HORN_HELD } from "./game/car/hornKey.js";
 import { toggleSport } from "./game/car/sportMode.js";
 import { WATCH_SEEN, toggleWatch } from "./game/hand/watchSeen.js";
-import { BUTTON_EDGE, DRIVE_BUTTONS_CSS, HAND_SIZE, createDriveButtons } from "./game/car/driveButtons.js";
-import { MARGIN, dashBox, gaugeLayout, type GaugeFeed } from "./game/car/gauges.js";
+import { DOCK_GLASS, STICK_SCALE, dockLayout, gaugeLayout, type GaugeFeed } from "./game/car/gauges.js";
 import { createGauges } from "./game/car/gaugesDraw.js";
 import { speedUnit } from "./game/units.js";
 import type { MapFrame } from "./game/map/mapFeed.js";
 import { createMinimap } from "./game/map/minimap.js";
+import { mapAsk } from "./game/map/mapCommand.js";
 import { createShowerScreen, type ShowerScreen } from "./game/needs/showerScreen.js";
+
+/** The car's headlights as line paths (`headlightIcon`): the lamp's housing, a D, and three beams leaving it. */
+const HEADLIGHT_PATHS: readonly string[] = ["M3.5 7.5h5.5a4.5 4.5 0 0 1 0 9H3.5z", "M15.5 8.5l5-2", "M16 12h5", "M15.5 15.5l5 2"];
+
+/** Line paths as a CSS image, in the strokes of `lineIconOf`, for a mask over another layer's button. */
+function maskOf(paths: readonly string[]): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">${paths.map((d) => `<path d="${d}"/>`).join("")}</svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+}
 
 const STYLE = `
 .walk-hud { position: absolute; inset: 0; pointer-events: none; font: 14px/1.4 ui-monospace, Menlo, monospace; color: #e8e8ea; }
@@ -36,6 +45,8 @@ const STYLE = `
 .walk-hud.driving .heard { bottom: max(13%, var(--gauge-top, 0px)); }
 @media (max-width: 519px) { .walk-hud.driving .flash { bottom: max(176px, var(--gauge-top, 0px)); } }
 .walk-hud .prompt { top: 56%; }
+/* A touch driver's line at the door stays clear of the gauges (dockLayout in gauges.ts). */
+html.cape-driving .walk-hud.driving .prompt { top: auto; bottom: max(40%, calc(var(--gauge-top, 0px) + 8px)); }
 .walk-hud .prompt.pressable { pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; padding: 10px 0; }
 /* The paper menu a seated player is handed, held up in front of the eye as an opened menu is: two pages either side of a fold, the whole tilted away a little and each page
    turned in toward the fold, over the upper part of the view with the table and the room below it; it is lifted into place as it opens. One paper per place (the bar's dark
@@ -197,6 +208,14 @@ html:lang(zh) .walk-hud .heard, html:lang(ja) .walk-hud .heard, html:lang(ko) .w
 .walk-hud .sport.tap:hover { opacity: 0.35; }
 .walk-hud .sport.tap.lit, .walk-hud .sport.tap.lit:hover { opacity: 1; }
 .walk-hud .sport.tap:active { opacity: 1; transform: scale(0.92); }
+/* A touch driver's stick is drawn smaller about its own centre (the finger finds it where it was), on the smoked glass the gauges and the map stand on (dockLayout in gauges.ts). */
+html.cape-driving .touch .stick {
+  transform: scale(${STICK_SCALE}); background: ${DOCK_GLASS}; border-color: rgba(255, 255, 255, 0.16); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+  transition: transform 200ms ease-out, opacity 180ms ease-out, border-color 180ms ease-out, box-shadow 180ms ease-out;
+}
+/* While a touch player drives, the touch layer's lamp button is the headlights': the car's headlights over it in place of the hand torch. */
+html.cape-driving .touch .lamp svg { display: none; }
+html.cape-driving .touch .lamp::after { content: ""; width: 22px; height: 22px; background: currentColor; -webkit-mask: ${maskOf(HEADLIGHT_PATHS)} center / contain no-repeat; mask: ${maskOf(HEADLIGHT_PATHS)} center / contain no-repeat; }
 html.cape-driving .touch .lamp { bottom: calc(208px + env(safe-area-inset-bottom, 0px)); }
 .walk-hud.horned .mapbtn.tap { bottom: calc(316px + env(safe-area-inset-bottom, 0px)); }
 /* A phone on its side has no room for four over the stick under the touch layer's Pause: the horn stands beside the headlights' button and the map's under it. */
@@ -259,7 +278,7 @@ export type WalkHud = PageHud & {
   setHeard(line: string | null, drunk?: boolean): void;
   /**
    * The driver's gauges (`game/car/gauges.ts`): the driven car's revs, gear and speed each frame, or null while the local player is not
-   * driving. `away` puts them away while driving (the cinematic view), and `touch` shows a touch driver's handbrake button.
+   * driving. `away` puts them away while driving (the cinematic view), and `touch` lays them out with the touch layer's stick and the map (`dockLayout`).
    */
   setDrive(feed: GaugeFeed | null, away: boolean, touch: boolean): void;
   /**
@@ -297,12 +316,12 @@ function lineIconOf(paths: readonly string[]): SVGSVGElement {
 }
 
 export function headlightIcon(): SVGSVGElement {
-  return lineIconOf(["M3.5 7.5h5.5a4.5 4.5 0 0 1 0 9H3.5z", "M15.5 8.5l5-2", "M16 12h5", "M15.5 15.5l5 2"]);
+  return lineIconOf(HEADLIGHT_PATHS);
 }
 
-/** A car's horn as a line icon, in the same strokes: the flared bell, and two lines of sound leaving it. */
+/** A car's horn as a line icon, in the same strokes: the steering wheel whose hub is pressed (a speaker would be read as the page's mute). */
 export function hornIcon(): SVGSVGElement {
-  return lineIconOf(["M3.5 9.5h4l7-4v13l-7-4h-4z", "M17.5 9a4 4 0 0 1 0 6", "M20 6.5a8 8 0 0 1 0 11"]);
+  return lineIconOf(["M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 0 0 0-17z", "M12 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 0 0 0-5z", "M3.8 11.2l5.7 0.8", "M20.2 11.2l-5.7 0.8", "M12 14.5v6"]);
 }
 
 /** A folded map as a line icon, in the same strokes: three panels, and the two folds. */
@@ -461,14 +480,12 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   const horn = controls === null ? null : makeHorn();
   const sportSwitch = controls === null ? null : makeSport();
   root.append(cover, blur, speech, heard, status, flash, prompt, menu, menuBtn, ...(controls === null || horn === null || sportSwitch === null ? [] : [controls.lamp, horn, sportSwitch.el, controls.mapBtn, controls.pause]));
-  style.textContent += DRIVE_BUTTONS_CSS;
   container.append(style, root);
   // The map in the corner: only the game's own HUD has one (a status line alone has none), and only where there is a page to put it on.
   const map = hooks === null || typeof window === "undefined" ? null : createMinimap(container, hooks);
-  // The driver's gauges and a touch driver's handbrake: the game's own HUD has them, where there is a page to draw them on.
+  // The driver's gauges: the game's own HUD has them, where there is a page to draw them on.
   const drive = hooks === null || typeof window === "undefined" ? null : {
     gauges: createGauges(root, speedUnit(typeof navigator === "undefined" ? [] : (navigator.languages ?? [navigator.language]))),
-    buttons: createDriveButtons(root),
     at: -1,
   };
   let flashTimer: ReturnType<typeof setTimeout> | null = null;
@@ -677,17 +694,16 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       drive.at = now;
       const viewW = root.clientWidth || window.innerWidth;
       const viewH = root.clientHeight || window.innerHeight;
-      // In a car the dash unit is up while the watch is on (`game/map/minimap.ts`).
-      const dashShown = WATCH_SEEN.on;
-      drive.gauges.frame(feed, dt, viewW, viewH, dashShown, away);
+      // In a car the map is up while the watch is on, or the console asked for it (`game/map/minimap.ts`, `mapCommand.ts`).
+      const dashShown = WATCH_SEEN.on || mapAsk.watch || mapAsk.dash;
+      drive.gauges.frame(feed, dt, viewW, viewH, dashShown, away, touch);
       const shown = feed !== null && !away;
       root.classList.toggle("driving", shown);
-      const at = gaugeLayout(viewW, viewH, dashShown);
-      if (shown) root.style.setProperty("--gauge-top", `calc(${Math.round(at.bottom + at.h + 8)}px + env(safe-area-inset-bottom, 0px))`);
-      // The handbrake stands at the right of the foot, over the dash unit when it is up, and over the gauges where the screen is too narrow for both.
-      const held = HAND_SIZE + BUTTON_EDGE;
-      const clash = viewW - held < at.left + at.w + 8;
-      drive.buttons.show(touch && feed !== null, Math.max(dashShown ? dashBox(viewW).h + MARGIN : BUTTON_EDGE, clash ? at.bottom + at.h + MARGIN : 0));
+      // A touch driver's gauges stand on a plate of their own (`dockLayout`): what goes over them goes over it.
+      const dock = touch ? dockLayout(viewW, viewH, dashShown) : null;
+      const at = dock === null ? gaugeLayout(viewW, viewH, dashShown) : dock.plate;
+      const top = at.bottom + at.h;
+      if (shown) root.style.setProperty("--gauge-top", `calc(${Math.round(top + 8)}px + env(safe-area-inset-bottom, 0px))`);
     },
     setHorn(shown, touch, sounding) {
       if (horn === null) return;

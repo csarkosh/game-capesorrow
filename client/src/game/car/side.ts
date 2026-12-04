@@ -18,6 +18,7 @@ import type { WalkState, WalkWorld, Walker } from "../../sim.js";
 import { HEARD_WITHIN, earshot, thudStrength, type CarMark } from "./carSound.js";
 import { OUTSIDE, roomOf } from "../../sim/inside/rooms.js";
 import { insidePut } from "../../sim/inside/rules.js";
+import { caratPlace, putCar } from "./carPlaces.js";
 import { darkFor, doorLine, faceYaw, goinTarget } from "../doors.js";
 import { CAR_RETURNED, DONT_DRINK_AND_DRIVE, GET_IN, GET_OUT, HOST_PUTS_IN, HOST_RETURNS_CAR, NO_ROOM_TO_GET_OUT } from "../words.js";
 import { captionsShown } from "../town/speech.js";
@@ -33,7 +34,6 @@ import { SWAY_INPUT } from "../hand/armSway.js";
 import { mapFrameFor } from "../map/mapFeed.js";
 import { MoveButton } from "@csarkosh/engine/sim/core";
 import { SWAY_GROUND } from "./bodySway.js";
-import { DRIVE_HELD } from "./driveButtons.js";
 import type { GaugeFeed } from "./gauges.js";
 import { VIEW_SEEN } from "./viewKeys.js";
 import { drinksNow } from "../../sim/needs/needs.js";
@@ -176,6 +176,8 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
   const watch = newClickWatch();
   // What `goin` last asked (a place's name), until the host's local player is in a world to be put there; and that player's id, as the last frame knew it.
   let goin: readonly string[] | null = null;
+  // What `carat` last asked, until the host has a world and a car to put there (`carPlaces.ts`).
+  let carat: readonly string[] | null = null;
   // What each car was at the last frame that saw it, for the thud; and the local player's ride at that frame, for the door. Cleared with the world.
   const marks = new Map<number, CarMark>();
   let lastPhase = -1;
@@ -351,8 +353,6 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       const out = base.command(sample, me, world);
       // A touch player's lamp button arrives as the lamp bit; a keyboard's F is read from the keyboard (`torchKey.ts`), so the bit does not flip it.
       if (host.touchStart) pressLamp(out.buttons, LAMP_BIT, me === undefined || me.ride.phase === FOOT);
-      // A touch driver's handbrake button (`driveButtons.ts`) is the keyboard's Space.
-      if (DRIVE_HELD.handbrake) out.buttons |= MoveButton.Jump;
       // A pick from the order list (a key or a button) is one command's: the order bit with the item's index.
       if (orders().length > 0) {
         // Alcohol past the cut-off is not sent: the bartender says the line instead (the host would refuse it with no word).
@@ -434,6 +434,22 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
           }
         }
       }
+      if (carat !== null && world !== undefined) {
+        const asked = carat;
+        carat = null;
+        if (world !== hostWorld) host.hud.flash(HOST_RETURNS_CAR, FLASH_MS);
+        else {
+          const w = world as WalkWorld;
+          const mine = w.state.players.get(localId);
+          const ridden = mine !== undefined && mine.ride.phase !== FOOT ? w.state.cars.find((c) => c.id === mine.ride.car) : undefined;
+          const car = ridden ?? w.state.cars[0];
+          if (car !== undefined) {
+            const at = caratPlace(w.forest.seed, asked, car);
+            if (typeof at === "string") host.hud.flash(at, FLASH_MS);
+            else putCar(w, car, at, localId);
+          }
+        }
+      }
       hear(world as WalkWorld | undefined, state, self);
     },
     applyOwnView(name, args) {
@@ -452,6 +468,11 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       }
       if (name === "hand") {
         sayHand(args[0]);
+        return true;
+      }
+      if (name === "carat") {
+        // Asked before a world stands (an address read as the page loads), it waits for the first frame that has one.
+        if (args.length > 0) carat = args;
         return true;
       }
       if (name !== "carhome") return base.applyOwnView(name, args);
