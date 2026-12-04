@@ -532,7 +532,21 @@
   "I could use a shower.": "我该洗个澡了。",
   "These clothes have seen a few days.": "这身衣服都穿了好几天了。",
   "Whew. I smell like a wet dog.": "哇。我身上一股湿狗味。",
-  "Even I can tell I need a wash.": "连我自己都闻得出来，该洗澡了。"
+  "Even I can tell I need a wash.": "连我自己都闻得出来，该洗澡了。",
+  "Cedar-plank salmon": "雪松板烤三文鱼",
+  "Not now": "暂时不用",
+  "Menu": "菜单",
+  "Local amber, on tap.": "本地琥珀啤酒，现开桶装。",
+  "Rye, neat or with one cube.": "黑麦威士忌，纯饮或加一块冰。",
+  "A tall glass, with ice.": "一大杯，加冰。",
+  "Warm, with grainy mustard.": "热的，配颗粒芥末。",
+  "Fresh and strong, in a thick mug.": "现煮浓香，用厚实的马克杯盛。",
+  "Baked this morning.": "今早现烤。",
+  "On house bread, with a pickle.": "自家面包，配酸黄瓜。",
+  "Cold, from the tap.": "冰凉，自来水。",
+  "Smoked on cedar over alder, with greens and lemon.": "雪松板桤木烟熏，配青菜和柠檬。",
+  "A glass of the house red.": "一杯招牌红酒。",
+  "Still, with a slice of lemon.": "无气水，配一片柠檬。"
  },
  "signPatterns": [
   [

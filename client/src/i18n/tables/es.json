@@ -532,7 +532,21 @@
   "I could use a shower.": "Me vendría bien una ducha.",
   "These clothes have seen a few days.": "Esta ropa ya tiene unos cuantos días.",
   "Whew. I smell like a wet dog.": "Uf. Huelo a perro mojado.",
-  "Even I can tell I need a wash.": "Hasta yo noto que necesito lavarme."
+  "Even I can tell I need a wash.": "Hasta yo noto que necesito lavarme.",
+  "Cedar-plank salmon": "Salmón sobre tabla de cedro",
+  "Not now": "Ahora no",
+  "Menu": "Menú",
+  "Local amber, on tap.": "Ámbar local, de barril.",
+  "Rye, neat or with one cube.": "Whisky de centeno, solo o con un cubito.",
+  "A tall glass, with ice.": "Un vaso alto, con hielo.",
+  "Warm, with grainy mustard.": "Calientes, con mostaza en grano.",
+  "Fresh and strong, in a thick mug.": "Recién hecho y fuerte, en taza gruesa.",
+  "Baked this morning.": "Horneado esta mañana.",
+  "On house bread, with a pickle.": "En pan de la casa, con pepinillo.",
+  "Cold, from the tap.": "Fría, del grifo.",
+  "Smoked on cedar over alder, with greens and lemon.": "Ahumado en cedro sobre aliso, con hojas verdes y limón.",
+  "A glass of the house red.": "Una copa del tinto de la casa.",
+  "Still, with a slice of lemon.": "Sin gas, con una rodaja de limón."
  },
  "signPatterns": [
   [

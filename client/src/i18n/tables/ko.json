@@ -532,7 +532,21 @@
   "I could use a shower.": "샤워 좀 해야겠다.",
   "These clothes have seen a few days.": "이 옷, 입은 지 며칠 됐네.",
   "Whew. I smell like a wet dog.": "휴. 젖은 개 냄새가 나네.",
-  "Even I can tell I need a wash.": "나도 느낄 정도니, 씻어야겠다."
+  "Even I can tell I need a wash.": "나도 느낄 정도니, 씻어야겠다.",
+  "Cedar-plank salmon": "삼나무 판 연어",
+  "Not now": "나중에",
+  "Menu": "메뉴",
+  "Local amber, on tap.": "지역 앰버 맥주, 생맥주로.",
+  "Rye, neat or with one cube.": "라이 위스키, 스트레이트 또는 얼음 한 조각.",
+  "A tall glass, with ice.": "키 큰 잔에 얼음과 함께.",
+  "Warm, with grainy mustard.": "따뜻하게, 홀그레인 머스터드와 함께.",
+  "Fresh and strong, in a thick mug.": "갓 내려 진하게, 두툼한 머그에.",
+  "Baked this morning.": "오늘 아침에 구웠어요.",
+  "On house bread, with a pickle.": "직접 구운 빵에, 피클과 함께.",
+  "Cold, from the tap.": "차갑게, 수돗물로.",
+  "Smoked on cedar over alder, with greens and lemon.": "삼나무 판에 오리나무로 훈제, 채소와 레몬을 곁들여.",
+  "A glass of the house red.": "하우스 레드 와인 한 잔.",
+  "Still, with a slice of lemon.": "탄산 없이, 레몬 한 조각과 함께."
  },
  "signPatterns": [
   [

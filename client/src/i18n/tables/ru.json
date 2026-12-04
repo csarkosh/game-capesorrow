@@ -532,7 +532,21 @@
   "I could use a shower.": "Мне бы в душ.",
   "These clothes have seen a few days.": "Эта одежда уже несколько дней на мне.",
   "Whew. I smell like a wet dog.": "Фу. Пахну как мокрая собака.",
-  "Even I can tell I need a wash.": "Даже я чувствую: пора мыться."
+  "Even I can tell I need a wash.": "Даже я чувствую: пора мыться.",
+  "Cedar-plank salmon": "Лосось на кедровой доске",
+  "Not now": "Не сейчас",
+  "Menu": "Меню",
+  "Local amber, on tap.": "Местное янтарное, разливное.",
+  "Rye, neat or with one cube.": "Ржаной виски, без льда или с одним кубиком.",
+  "A tall glass, with ice.": "Высокий стакан, со льдом.",
+  "Warm, with grainy mustard.": "Тёплые, с зернистой горчицей.",
+  "Fresh and strong, in a thick mug.": "Свежий и крепкий, в толстой кружке.",
+  "Baked this morning.": "Испечено сегодня утром.",
+  "On house bread, with a pickle.": "На домашнем хлебе, с солёным огурцом.",
+  "Cold, from the tap.": "Холодная, из-под крана.",
+  "Smoked on cedar over alder, with greens and lemon.": "Копчёный на кедре над ольхой, с зеленью и лимоном.",
+  "A glass of the house red.": "Бокал красного домашнего.",
+  "Still, with a slice of lemon.": "Без газа, с долькой лимона."
  },
  "signPatterns": [
   [

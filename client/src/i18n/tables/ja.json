@@ -532,7 +532,21 @@
   "I could use a shower.": "シャワー浴びたいな。",
   "These clothes have seen a few days.": "この服、もう何日も着てるな。",
   "Whew. I smell like a wet dog.": "うわ。濡れた犬みたいな臭いだ。",
-  "Even I can tell I need a wash.": "自分でもわかる。洗わないとな。"
+  "Even I can tell I need a wash.": "自分でもわかる。洗わないとな。",
+  "Cedar-plank salmon": "杉板焼きサーモン",
+  "Not now": "今はいい",
+  "Menu": "メニュー",
+  "Local amber, on tap.": "地元のアンバーエール、樽生で。",
+  "Rye, neat or with one cube.": "ライウイスキー、ストレートか氷ひとつ。",
+  "A tall glass, with ice.": "背の高いグラスに氷入り。",
+  "Warm, with grainy mustard.": "温かく、粒マスタード添え。",
+  "Fresh and strong, in a thick mug.": "淹れたての濃いコーヒーを、厚手のマグで。",
+  "Baked this morning.": "今朝焼きました。",
+  "On house bread, with a pickle.": "自家製パンに、ピクルスを添えて。",
+  "Cold, from the tap.": "冷たい水道水。",
+  "Smoked on cedar over alder, with greens and lemon.": "杉板にのせハンノキで燻製、野菜とレモン添え。",
+  "A glass of the house red.": "ハウスレッドをグラスで。",
+  "Still, with a slice of lemon.": "炭酸なし、レモンのスライス入り。"
  },
  "signPatterns": [
   [
