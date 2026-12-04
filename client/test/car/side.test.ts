@@ -6,7 +6,6 @@ import { knockablesFor, type Knockable } from "../../src/sim/town/knockables.js"
 import { showCaptions } from "../../src/game/town/speech.js";
 import { WALK_SIDE } from "../../src/game.js";
 import { MoveButton } from "@csarkosh/engine/sim/core";
-import { DRIVE_HELD } from "../../src/game/car/driveButtons.js";
 import { SPORT, toggleSport } from "../../src/game/car/sportMode.js";
 import { HORN_HELD } from "../../src/game/car/hornKey.js";
 import { earshot, HEARD_WITHIN } from "../../src/game/car/carSound.js";
@@ -293,18 +292,6 @@ describe("the car's half of a session", () => {
     expect(said.drive.at(-1)).toBeNull();
     side.afterSync(undefined as never, state([c], []), 7, undefined, null);
     expect(said.drive.at(-1)).toBeNull();
-  }, timeLimit(60_000));
-
-  it("sends a touch driver's handbrake as the jump button while it is held", () => {
-    const { host } = pageHost(true);
-    const side = createCapeSide(host, WALK_SIDE);
-    const me = walker(10, 20, seated(0));
-    const sample = (): { seq: number; moveX: number; moveZ: number; yaw: number; pitch: number; buttons: number } => ({ seq: 1, moveX: 0, moveZ: 1, yaw: 0, pitch: 0, buttons: 0 });
-    expect(side.command(sample() as never, me, undefined as never).buttons & (MoveButton.Sprint | MoveButton.Jump)).toBe(0);
-    DRIVE_HELD.handbrake = true;
-    expect(side.command(sample() as never, me, undefined as never).buttons & MoveButton.Jump).toBe(MoveButton.Jump);
-    expect(side.command(sample() as never, me, undefined as never).buttons & MoveButton.Sprint).toBe(0);
-    DRIVE_HELD.handbrake = false;
   }, timeLimit(60_000));
 
   it("sends the sprint button for a driver in Sport and never in Drive, whatever Shift does, leaves a walker's and a passenger's alone, and begins each drive in Drive", () => {

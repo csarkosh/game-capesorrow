@@ -33,7 +33,6 @@ import { SWAY_INPUT } from "../hand/armSway.js";
 import { mapFrameFor } from "../map/mapFeed.js";
 import { MoveButton } from "@csarkosh/engine/sim/core";
 import { SWAY_GROUND } from "./bodySway.js";
-import { DRIVE_HELD } from "./driveButtons.js";
 import type { GaugeFeed } from "./gauges.js";
 import { VIEW_SEEN } from "./viewKeys.js";
 import { drinksNow } from "../../sim/needs/needs.js";
@@ -351,8 +350,6 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       const out = base.command(sample, me, world);
       // A touch player's lamp button arrives as the lamp bit; a keyboard's F is read from the keyboard (`torchKey.ts`), so the bit does not flip it.
       if (host.touchStart) pressLamp(out.buttons, LAMP_BIT, me === undefined || me.ride.phase === FOOT);
-      // A touch driver's handbrake button (`driveButtons.ts`) is the keyboard's Space.
-      if (DRIVE_HELD.handbrake) out.buttons |= MoveButton.Jump;
       // A pick from the order list (a key or a button) is one command's: the order bit with the item's index.
       if (orders().length > 0) {
         // Alcohol past the cut-off is not sent: the bartender says the line instead (the host would refuse it with no word).

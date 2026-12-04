@@ -41,7 +41,7 @@ export type Entry = {
 const KEPT = new Set(["TITLE_LEAD", "TITLE_NAME", "TITLE"]);
 
 /** Which words of `words.ts` a screen reader alone reads. */
-const ARIA = new Set(["PAUSE_LABEL", "MAP_BUTTON_LABEL", "SPORT_LABEL", "HANDBRAKE_LABEL", "HORN_LABEL", "MAP_ZOOM_IN", "MAP_ZOOM_OUT", "MAP_CENTRE", "MAP_OPEN"]);
+const ARIA = new Set(["PAUSE_LABEL", "MAP_BUTTON_LABEL", "SPORT_LABEL", "HORN_LABEL", "MAP_ZOOM_IN", "MAP_ZOOM_OUT", "MAP_CENTRE", "MAP_OPEN"]);
 
 const WORD_CONTEXT: Record<string, string> = {
   PLAY: "The title page's main button that starts the game.",
@@ -93,7 +93,6 @@ const WORD_CONTEXT: Record<string, string> = {
   GAUGE_MPH: "Unit lettering on the speedometer: miles per hour. Keep the usual abbreviation.",
   GAUGE_KMH: "Unit lettering on the speedometer: kilometres per hour. Keep the usual abbreviation.",
   SPORT_LABEL: "Toggle button for the car's sport mode (screen reader).",
-  HANDBRAKE_LABEL: "Touch button for the car's handbrake (screen reader).",
   HORN_LABEL: "Button that sounds the car's horn (screen reader).",
 };
 

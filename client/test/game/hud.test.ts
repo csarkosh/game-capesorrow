@@ -211,7 +211,7 @@ describe("the HUD's horn control", () => {
     expect(btn.getAttribute("aria-label")).toBe(HORN_LABEL);
     expect(btn.getAttribute("aria-keyshortcuts")).toBe("H");
     expect(btn.querySelector("span.key")?.textContent).toBe("H");
-    expect(btn.querySelector("svg")?.querySelectorAll("path")).toHaveLength(3);
+    expect(btn.querySelector("svg")?.querySelectorAll("path")).toHaveLength(5);
     const root = container.children[1] as StandInElement;
     const order = root.children.map((c) => c.className);
     expect(order.indexOf("lamp")).toBeLessThan(order.indexOf("horn"));
