@@ -86,7 +86,7 @@ function work(seed: number, inside: { place: number; spot: number }, order: { it
   return { item, x: at.x, y: spot.y + top, z: at.z, key: `${room.id}:${spot.id}:${item}` };
 }
 
-const GLASS: Rgb = [0.75, 0.85, 0.9], BEER: Rgb = [0.78, 0.52, 0.12], WHISKEY: Rgb = [0.62, 0.34, 0.1], WINE: Rgb = [0.45, 0.07, 0.14], WATER: Rgb = [0.7, 0.85, 0.95];
+const GLASS: Rgb = [0.75, 0.85, 0.9], WATER: Rgb = [0.7, 0.85, 0.95];
 const MUG: Rgb = [0.92, 0.9, 0.84], COFFEE: Rgb = [0.2, 0.12, 0.07], PLATE: Rgb = [0.93, 0.92, 0.88];
 const BREAD: Rgb = [0.76, 0.55, 0.28], PASTRY: Rgb = [0.82, 0.6, 0.32], MEAL: Rgb = [0.6, 0.38, 0.2], GREEN: Rgb = [0.3, 0.5, 0.2];
 
