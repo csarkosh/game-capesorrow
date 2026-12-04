@@ -26,21 +26,23 @@
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only.
  */
-import { COVE_Z } from "@csarkosh/engine/sim/olympic";
+import { COVE_Z, inlandRoadValley } from "@csarkosh/engine/sim/olympic";
 import { valueNoise2 } from "@csarkosh/engine/sim/field";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { elevationAt } from "@csarkosh/engine/sim/terrain";
 import type { FeatureMask } from "@csarkosh/engine/sim/features";
+import { bridgeOfValley } from "./bridgeDeck.js";
 import { beyondTown } from "./clearing.js";
 import { COVER_R, coverInto } from "./cover.js";
 import { FILL_R, fillWindowInto, smootherstepInto, STEP_R } from "./fill.js";
 import { planFor } from "./planFor.js";
 import { RAIL_BED_HALF, RAIL_OFFSET } from "./rail.js";
 import { roadCentreX } from "./roadCentre.js";
+import { regs, type R9 } from "./regs.js";
 import { siteFor } from "./siteFor.js";
 
 /** Version of this stage's arithmetic: raised whenever the weights or the mask here change (it is part of the level id). */
-export const VERGE_GEN = 4;
+export const VERGE_GEN = 5;
 /** The strip's inland edge falls over this many metres from the edge of the highway's bed. */
 export const VERGE_INLAND_RAMP = 6;
 /** The strip runs this many metres seaward of the railroad's ballast, then falls over `VERGE_SEA_RAMP`. */
@@ -72,6 +74,15 @@ export const VERGE_THIN_HI = 0.55;
 export const VERGE_MOUTH_RAMP = 24;
 /** Beyond this far from the cove's z (m) the river's mouth is not asked about at all. */
 export const VERGE_MOUTH_FAR = 160;
+/**
+ * Round the highway's bridge at a valley other than the town's no tree stands: from the span's ends `VERGE_BRIDGE_ALONG` m along the road, and
+ * `VERGE_BRIDGE_ACROSS` m either side of its centre line, the forest is shut, opening over `VERGE_BRIDGE_RAMP`. The pylons stand to 9.9 m from the line, a trunk
+ * stands up to 3.5 m from its cell's centre and a crown spreads several metres more, so a tree no nearer than this can touch a tower, the deck or a lamp.
+ * (The town's bridge is cleared by the plan's cover.)
+ */
+export const VERGE_BRIDGE_ALONG = 24;
+export const VERGE_BRIDGE_ACROSS = 20;
+export const VERGE_BRIDGE_RAMP = 10;
 export const VERGE_SALT_PATCH = 0x5a17d;
 export const VERGE_SALT_GRAIN = 0x3c2b1;
 export const VERGE_SALT_THIN = 0x71e5b;
@@ -99,6 +110,9 @@ export const VERGE_TUNABLES: Readonly<Record<string, number>> = {
   VERGE_THIN_HI,
   VERGE_MOUTH_RAMP,
   VERGE_MOUTH_FAR,
+  VERGE_BRIDGE_ALONG,
+  VERGE_BRIDGE_ACROSS,
+  VERGE_BRIDGE_RAMP,
   VERGE_SALT_PATCH,
   VERGE_SALT_GRAIN,
   VERGE_SALT_THIN,
@@ -113,15 +127,79 @@ function smooth(lo: number, hi: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/** How much of the corridor's strip stands at z along the river's mouth: 0 over the channel (the banks keep the valley's mud), 1 beyond its ramp, and 1 anywhere with no estuary. */
+/**
+ * The valley last asked about: its seed, index and the z of its channel's axis, the channel's half width (0 where the corridor does not give way
+ * over it: the town's valley, which has the estuary record, and a coast with no span), and its span's ends and whether the forest is cleared round it.
+ * A typed register: the valley is found by arithmetic on z (`inlandRoadValley`) and its bridge made once (`bridgeOfValley`), so a sample asks for neither a
+ * `Map` nor makes an object once the register holds its valley.
+ */
+const VALLEY = regs<R9>(9);
+VALLEY[0] = NaN;
+
+/** Loads the valley of `z` into `VALLEY`. */
+function valleyAt(seed: number, z: number): void {
+  const k = inlandRoadValley(seed, z);
+  if (seed === VALLEY[0] && k === VALLEY[1]) return;
+  const b = bridgeOfValley(seed, k);
+  const town = k === 0 && siteFor(seed).estuary !== undefined;
+  VALLEY[0] = seed;
+  VALLEY[1] = k;
+  VALLEY[2] = b === null ? 0 : b.axisZ;
+  VALLEY[3] = b === null || town ? 0 : b.channelHalf;
+  VALLEY[4] = b === null ? 0 : b.zA;
+  VALLEY[5] = b === null ? 0 : b.zB;
+  VALLEY[6] = b === null || town ? 0 : 1;
+}
+
+/**
+ * How much of the corridor's strip stands at z along the river's mouth: 0 over the channel (the banks keep the valley's mud), 1 beyond its ramp, and 1 anywhere with no
+ * river. The town's valley is the estuary record's axis and channel; every other valley's is its bridge's (`bridgeOfValley`: the engine's span and channel), the same rule.
+ */
 export function mouthOpen(seed: number, z: number): number {
   const zr = z - COVE_Z;
-  if (zr > VERGE_MOUTH_FAR || zr < -VERGE_MOUTH_FAR) return 1;
-  const est = siteFor(seed).estuary;
-  if (est === undefined) return 1;
-  const d = zr - est.axisZ;
-  smootherstepInto(est.channel.half, est.channel.half + VERGE_MOUTH_RAMP, d < 0 ? -d : d);
+  if (zr <= VERGE_MOUTH_FAR && zr >= -VERGE_MOUTH_FAR) {
+    const est = siteFor(seed).estuary;
+    if (est !== undefined) {
+      const d = zr - est.axisZ;
+      smootherstepInto(est.channel.half, est.channel.half + VERGE_MOUTH_RAMP, d < 0 ? -d : d);
+      return STEP_R[0];
+    }
+  }
+  valleyAt(seed, z);
+  const half = VALLEY[3];
+  if (half === 0) return 1;
+  const d = z - VALLEY[2];
+  const a = d < 0 ? -d : d;
+  if (a >= half + VERGE_MOUTH_RAMP) return 1;
+  smootherstepInto(half, half + VERGE_MOUTH_RAMP, a);
   return STEP_R[0];
+}
+
+/**
+ * How much of the forest stands at a point round the highway's bridge of a valley other than the town's: 0 where it is shut (the span, its ends and the towers' side
+ * of the road), rising to 1 over `VERGE_BRIDGE_RAMP`, and 1 anywhere else. No object is made.
+ */
+export function bridgeForestOpen(seed: number, x: number, z: number): number {
+  valleyAt(seed, z);
+  if (VALLEY[6] === 0) return 1;
+  const before = VALLEY[4] - z;
+  const after = z - VALLEY[5];
+  const along = (before > after ? before : after) - VERGE_BRIDGE_ALONG;
+  if (along >= VERGE_BRIDGE_RAMP) return 1;
+  const off = x - roadCentreX(seed, z);
+  const across = (off < 0 ? -off : off) - VERGE_BRIDGE_ACROSS;
+  if (across >= VERGE_BRIDGE_RAMP) return 1;
+  const d = along > across ? along : across;
+  if (d <= 0) return 0;
+  smootherstepInto(0, VERGE_BRIDGE_RAMP, d);
+  return STEP_R[0];
+}
+
+/** The feature mask `mask` with the forest shut round a far valley's bridge (`bridgeForestOpen`): `mask` itself away from one. */
+export function bridgeMask(seed: number, x: number, z: number, mask: FeatureMask): FeatureMask {
+  const open = bridgeForestOpen(seed, x, z);
+  if (open === 1) return mask;
+  return { ...mask, tree: mask.tree * open };
 }
 
 /** The weight of the transport corridor at a point, from its offset from the highway's centre alone: 0 to 1, with no regard for the ground's height, and none over the river's channel at its mouth. */

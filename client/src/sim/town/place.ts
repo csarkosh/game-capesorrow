@@ -13,7 +13,7 @@ import { townBlendEnd, townBlendWindowD, TOWN_BLEND_TUNABLES } from "./blend.js"
 import { CLEARING_TUNABLES, YARD_LIFT, beyondTown, townClutterStands, townFeatureMask, townKeepD, townStripWeight } from "./clearing.js";
 import { GROUND_R, GROUND_TUNABLES, townGroundInto } from "./ground.js";
 import { townHighwayBedGround } from "./highwayBedGround.js";
-import { VERGE_TUNABLES, vergeMask, vergeWeight, vergeWeightAt } from "./verge.js";
+import { VERGE_TUNABLES, bridgeMask, vergeMask, vergeWeight, vergeWeightAt } from "./verge.js";
 import { RAIL_CLEARING_TUNABLES, railFeatureMask } from "./railClearing.js";
 import { RAIL_GROUND_R, RAIL_TUNABLES, railGroundInto } from "./railGround.js";
 import { SPUR_GROUND_R, SPUR_GROUND_TUNABLES, spurGroundInto } from "./spurGround.js";
@@ -113,7 +113,8 @@ export const PORTASHTON_PLACE: CoastOverlay = {
   featureMask: (seed, x, z, h) => {
     const mask = railFeatureMask(seed, x, z, townFeatureMask(seed, x, z));
     const w = vergeWeightAt(seed, x, z, h);
-    return w === 0 ? mask : vergeMask(seed, x, z, h, w, townStripWeight(seed, x, z), mask);
+    // And no tree round the highway's bridge at a valley other than the town's (`verge.ts`, `bridgeMask`).
+    return bridgeMask(seed, x, z, w === 0 ? mask : vergeMask(seed, x, z, h, w, townStripWeight(seed, x, z), mask));
   },
   // On a yard, a paved block or a street, on the rest of the made ground and along the highway and the railroad, the shore's rules (what paints sand, what grows) read the ground higher than it is: ground that bears grass and not beach.
   shoreStrip: {

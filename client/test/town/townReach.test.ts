@@ -22,7 +22,7 @@ import { railFeatureMask } from "../../src/sim/town/railClearing.js";
 import { RAIL_GROUND, railGroundInto } from "../../src/sim/town/railGround.js";
 import { siteFor } from "../../src/sim/town/siteFor.js";
 import { streetLiftD, streetLowerD } from "../../src/sim/town/streetField.js";
-import { madeWeight, madeWeightFull, vergeMask, vergeWeightAtFull, vergeWeightFull } from "../../src/sim/town/verge.js";
+import { bridgeMask, madeWeight, madeWeightFull, vergeMask, vergeWeightAtFull, vergeWeightFull } from "../../src/sim/town/verge.js";
 
 /** The game's own world first, then two more coasts. */
 const SEEDS = [20261121, 1, 7];
@@ -165,7 +165,8 @@ function compare(seed: number, pts: readonly Pt[]): { bad: string[]; out: number
     // town's own mask and strip, so the oracle does too, from the town's full stages: what is held to the bit is still the town's early answer.
     const townMask = railFeatureMask(seed, p.x, p.z, townFeatureMaskFull(seed, p.x, p.z));
     const vw = vergeWeightAtFull(seed, p.x, p.z, p.base.h);
-    const mb = vw === 0 ? townMask : vergeMask(seed, p.x, p.z, p.base.h, vw, townStripWeightFull(seed, p.x, p.z), townMask);
+    // And the forest shut round a far valley's bridge (`bridgeMask`), which has no early answer of its own to compare.
+    const mb = bridgeMask(seed, p.x, p.z, vw === 0 ? townMask : vergeMask(seed, p.x, p.z, p.base.h, vw, townStripWeightFull(seed, p.x, p.z), townMask));
     if (!sameMask(ma, mb)) miss("featureMask", p);
     if (mb.tree !== 1 || mb.clutter !== 1 || mb.meadow !== 0 || mb.loose !== undefined) said.mask++;
     if (!sameMask(townFeatureMask(seed, p.x, p.z), townFeatureMaskFull(seed, p.x, p.z))) miss("townFeatureMask", p);
