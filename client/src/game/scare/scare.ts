@@ -18,7 +18,8 @@
  *   section, its anchor not come, or let go).
  * - **Every way out** lets it go: `dispose` (the scene's session going by any road), the page left (`pagehide`), and the page hidden once a
  *   section that ends has begun (before, or with only a loop begun, a hidden page changes nothing: the frames go on decoding).
- * - **`gate(name, open)`**: the scene's gate held open or shut, for the sections under it (`player.ts`). Let go: the layers off the page, the frames
+ * - **`gate(name, open)`**: the scene's gate held open or shut, for the sections under it (`player.ts`): the game's picture is read for
+ *   them from its opening (where they tear or split it), and let go `GATE_GRACE` after it shuts. Let go: the layers off the page, the frames
  *   freed, the picture stopped, the duck given back and a held gain set to nothing, its listeners and timer off, a wait said; after, nothing it does reaches anything.
  * - **`picture(on)`**: a stream of the picture as the player sees it (`picture.ts`), made only when asked for, drawn each frame while it
  *   is, stopped with `picture(false)`; the readout says whether the game's picture in it was lit (`pictureLit`).
@@ -51,8 +52,13 @@ export type ScareDeps = {
   duck?(share: number, holdFor?: number): void;
   gains?: Readonly<Record<string, (level: number, cut?: boolean) => void>>;
   gainPlans?: Readonly<Record<string, (steps: readonly { readonly at: number; readonly level: number }[]) => void>>;
-  /** The game's canvas: its picture is read (through its own stream) for a torn frame and for the measuring hook's picture. */
+  /**
+   * The game's canvas: its picture is read (through its own stream) for a torn or split frame and for the measuring hook's picture, and the
+   * picture's own layers are put right after it (under the HUD).
+   */
   game?: (FeedSource & { readonly width: number; readonly height: number }) | null;
+  /** Whether the picture may be split (none on the low tier: the tear, the static and the edges only). Default: it may. */
+  split?: boolean;
   now?: () => number;
   later?: (ms: number, fn: () => void) => () => void;
   /** Stand-ins, for a test: made from `url`, `doc` and `game` otherwise. */
@@ -115,7 +121,8 @@ export function createScare(deps: ScareDeps): Scare {
         };
   // The layers first: where they cannot be made (no 2D canvas) this throws before the clip is fetched; and where the frames cannot be
   // made, the layers are taken off the page again.
-  const layers = deps.layers ?? createScareLayers(doc, SCARE_Z, gameImage);
+  const under = game !== null && typeof (game as Partial<Element>).after === "function" ? (game as unknown as Element) : null;
+  const layers = deps.layers ?? createScareLayers(doc, SCARE_Z, gameImage, { under, split: deps.split !== false });
   let frames: ClipFrames;
   try {
     frames = deps.frames ?? createClipFrames(deps.url, { doc });
@@ -269,6 +276,7 @@ export function createScare(deps: ScareDeps): Scare {
     gate(name, open) {
       if (gone) return;
       player.gate(name, open);
+      if (player.tornAhead) startFeed();
     },
     whenOver(section, done) {
       if (gone) return false;

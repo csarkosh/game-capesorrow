@@ -7,9 +7,10 @@
  * **How each goes** (visits 1 to 6): on no timer. From its beat (its view's turn ended: the view is on its head then) it stays while its
  * figure is in the frame (its head or its chest, `inView`), and goes on the first frame both are out of it (a `leave` beat: `how` is its
  * own, `fade` for the first two, `cut` after, which the scene's sound ticks for). The next comes at its own time all the same: where the
- * one before still stands, the next's beat comes (its turn begins) and the old figure is kept on the stage until it leaves the frame, the
- * new one stood then; where it is still in the frame as the new one's turn ends, it goes then and the new one is stood. The stage holds one
- * figure (`stage.figure` says which visit, `stage.inView` whether it is in the frame).
+ * one before still stands, the next's beat comes (its turn begins) and the old figure is kept on the stage until it leaves the frame; the
+ * new one is stood then where its own place is out of the frame, else at its own beat (never popped in mid-turn). Where the old one is
+ * still in the frame at the new one's beat (at once under calm, which has no turn), it goes then, with its own leaving, and the new one is
+ * stood. The stage holds one figure (`stage.figure` says which visit, `stage.inView` whether it is in the frame).
  *
  * **Where each stands** (`VISIT_PLACE`), searched from the visit's time, step by step as the search ages (`VisitHow` records the step):
  * - **In plain sight** from the eye: no building between the eye and its head (where the view turns to, `headForward` toward the eye), its
@@ -45,8 +46,9 @@ import { SEA_LEVEL } from "@csarkosh/engine/sim/olympic";
 import { DIRECTOR, emptyStage, placeGlow, type DirectorTown, type DirectorView, type Stage } from "./director.js";
 
 /**
- * One visit: when it comes (seconds of played time), how far off (metres), how long the view needs to turn to it, how long it was shown in
- * the spec's table (the last's hold; visits 1 to 6 stay while in the frame), and how it leaves (`fade`: in silence; `cut`: with a tick).
+ * One visit: when it comes (seconds of played time), how far off (metres), how long the view needs to turn to it, `seen` (the last's hold;
+ * for visits 1 to 6, the least a player who keeps looking sees it, as they stay while in the frame), and how it leaves (`fade`: in
+ * silence; `cut`: with a tick).
  */
 export type Visit = { readonly at: number; readonly distance: number; readonly turn: number; readonly seen: number; readonly leave: "fade" | "cut" };
 
@@ -491,6 +493,11 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
       holdFor = calm && !framed ? Math.max((VISITS[last] as Visit).seen, CALM_LAST_TURN + CALM_HELD) : (VISITS[last] as Visit).seen;
       beats.push({ kind: "hold", head });
     }
+    if (stage.creature !== null && !(turn > 0) && on >= 0 && on !== last) {
+      // No turn (calm): its beat is now, so the one still standing goes now, with its own leaving.
+      beats.push({ kind: "leave", n: on + 1, how: (VISITS[on] as Visit).leave });
+      clear();
+    }
     if (stage.creature === null) show(n, p, played + turn, e);
     else pending = { n, p, beatAt: played + turn };
   };
@@ -505,13 +512,13 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
     on = -1;
   };
 
-  /** Whether the figure on the stage is in the frame: its head (as the view turns to it) or its chest. */
-  const inView = (view: DirectorView): boolean => {
-    const c = stage.creature;
-    if (c === null) return false;
-    const h = headOf(view.eye, c.x, c.y, c.z);
-    return view.inFrame(h.x, h.y, h.z, 0) || view.inFrame(c.x, c.y + VISIT_BODY.chest, c.z, 0);
+  /** Whether a figure standing at `p` would be in the frame: its head (as the view turns to it) or its chest. */
+  const placeInView = (p: Point, view: DirectorView): boolean => {
+    const h = headOf(view.eye, p.x, p.y, p.z);
+    return view.inFrame(h.x, h.y, h.z, 0) || view.inFrame(p.x, p.y + VISIT_BODY.chest, p.z, 0);
   };
+  /** Whether the figure on the stage is in the frame. */
+  const inView = (view: DirectorView): boolean => stage.creature !== null && placeInView(stage.creature, view);
 
   return {
     stage,
@@ -545,10 +552,11 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
         beats.push({ kind: "leave", n: on + 1, how: force ? "cut" : (VISITS[on] as Visit).leave });
         clear();
       }
-      // One turned to while the one before still stood: stood as that one goes, or at its own beat (the old one going then).
-      if (!caught && pending !== null && (force || stage.creature === null || played >= pending.beatAt - 1e-9)) {
+      // One turned to while the one before still stood: stood once that one has gone where its own place is out of the frame (never popped
+      // in), else at its own beat; where the one before is still in the frame at that beat, it goes then, with its own leaving.
+      if (!caught && pending !== null && (force || played >= pending.beatAt - 1e-9 || (stage.creature === null && !placeInView(pending.p, input.view)))) {
         if (on >= 0) {
-          beats.push({ kind: "leave", n: on + 1, how: "cut" });
+          beats.push({ kind: "leave", n: on + 1, how: force ? "cut" : (VISITS[on] as Visit).leave });
           clear();
         }
         show(pending.n, pending.p, pending.beatAt, e);

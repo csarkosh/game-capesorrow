@@ -12,33 +12,43 @@ function look(state: ScareState): ScareLook {
 }
 const IMG = { width: 640, height: 360, name: "frame" };
 
-function setUp(withGame = true) {
+function setUp(withGame = true, opts: { under?: boolean; split?: boolean } = {}) {
   const { doc, body, made } = fakeDoc();
   /** The game's canvas, as the torn picture reads it: its drawing buffer's size. */
   const game = new FakeEl("canvas");
   game.width = 1280;
   game.height = 720;
+  /** The page's own: the game's canvas, then the HUD, in one container. */
+  const container = new FakeEl("div");
+  const hud = new FakeEl("div");
+  if (opts.under === true) {
+    body.append(container);
+    container.append(game, hud);
+  }
   /** The game's picture as the layers are handed it (the feed's): its frame, or none yet. */
   const picture = { live: true, image: () => (picture.live ? game : null), width: 1280, height: 720 };
-  const layers = createScareLayers(doc as never, SCARE_Z, withGame ? (picture as never) : null);
-  const [torn, tint, light, black, canvas, edge] = body.children as [FakeEl, FakeEl, FakeEl, FakeEl, FakeEl, FakeEl];
+  const layers = createScareLayers(doc as never, SCARE_Z, withGame ? (picture as never) : null, { ...(opts.under === true ? { under: game as never } : {}), ...(opts.split === undefined ? {} : { split: opts.split }) });
+  const el = (name: string): FakeEl => made.find((e) => e.getAttribute("data-scare") === name)!;
+  const [torn, tint, light, black, canvas, snow, edge] = ["torn", "tint", "light", "black", "clip", "snow", "edge"].map(el) as [FakeEl, FakeEl, FakeEl, FakeEl, FakeEl, FakeEl, FakeEl];
   layers.size(640, 360);
   const ctx = canvas.getContext("2d")!;
   const tornCtx = torn.getContext("2d")!;
   /** The torn picture's reads of the game's canvas. */
   const reads = (): unknown[][] => tornCtx.named("drawImage").filter((c) => c[1] === game);
-  const shown = (): string[] => [torn, tint, light, black, canvas, edge].filter((e) => e.style.visibility === "visible").map((e) => (e === torn ? "torn" : e === tint ? "tint" : e === light ? "light" : e === black ? "black" : e === edge ? "edge" : "canvas"));
+  const named: [FakeEl, string][] = [[torn, "torn"], [snow, "snow"], [edge, "edge"], [tint, "tint"], [light, "light"], [black, "black"], [canvas, "canvas"]];
+  const shown = (): string[] => named.filter(([e]) => e.style.visibility === "visible").map(([, n]) => n);
   /** The canvas the clip is drawn on off the page, for its darkness and its screen over the static. */
-  const scratch = (): FakeEl => made.filter((e) => e.tag === "canvas" && e !== canvas && e.parent === null && e.width === canvas.width)[0]!;
-  return { doc, body, made, game, picture, layers, torn, tornCtx, reads, tint, light, black, canvas, edge, ctx, shown, scratch };
+  const scratch = (): FakeEl => made.filter((e) => e.tag === "canvas" && e !== canvas && e !== snow && e.parent === null && e.width === canvas.width)[0]!;
+  return { doc, body, made, game, hud, container, picture, layers, torn, tornCtx, reads, tint, light, black, canvas, snow, edge, ctx, shown, scratch };
 }
 
 describe("the scare's layers", () => {
-  it("are six elements over the game's canvas, under the pause panel, that never hold a pointer or focus and are hidden from assistive technology", () => {
+  it("are seven elements over the game's canvas, under the pause panel, that never hold a pointer or focus and are hidden from assistive technology", () => {
     const s = setUp();
-    expect(s.body.children.map((e) => e.tag)).toEqual(["canvas", "div", "div", "div", "canvas", "div"]);
+    // With no game's canvas to stand by: in the body, the picture's own three first, under the rest.
+    expect(s.body.children.filter((e) => e.tag !== "svg").map((e) => e.getAttribute("data-scare"))).toEqual(["torn", "snow", "edge", "tint", "light", "black", "clip"]);
     expect(SCARE_Z).toBe(17);
-    for (const el of [s.torn, s.tint, s.light, s.black, s.canvas, s.edge]) {
+    for (const el of [s.torn, s.tint, s.light, s.black, s.canvas, s.snow, s.edge]) {
       expect(el.style.position).toBe("fixed");
       expect(el.style.zIndex).toBe(String(SCARE_Z));
       expect(el.style.pointerEvents).toBe("none");
@@ -258,7 +268,7 @@ describe("the scare's layers", () => {
     const { doc, body } = fakeDoc();
     const picture = { width: 0, height: 0, image: () => null };
     const layers = createScareLayers(doc as never, SCARE_Z, picture as never);
-    const torn = body.children[0]!;
+    const torn = body.children.find((e) => e.getAttribute("data-scare") === "torn")!;
     expect([torn.width, torn.height]).toEqual([2, 2]);
     layers.fit();
     expect([torn.width, torn.height]).toEqual([2, 2]);
@@ -292,7 +302,7 @@ describe("the scare's layers", () => {
     const s = setUp();
     s.layers.warm(true);
     // Every layer the finish's first frame shows, the black too, and the edges the walk darkens: none is shown for the first time on the sting.
-    expect(s.shown()).toEqual(["torn", "tint", "light", "black", "canvas", "edge"]);
+    expect(s.shown()).toEqual(["torn", "snow", "edge", "tint", "light", "black", "canvas"]);
     // Warming reads nothing of the game's canvas.
     expect(s.reads()).toEqual([]);
     expect(s.tint.style.background).toBe("#f00");
@@ -322,7 +332,7 @@ describe("the scare's layers", () => {
   it("makes its canvas the default size and the static's patterns as it is warmed, before the clip's size is known", () => {
     const { doc, body } = fakeDoc();
     const layers = createScareLayers(doc as never);
-    const canvas = body.children[4]!;
+    const canvas = body.children.find((e) => e.getAttribute("data-scare") === "clip")!;
     const ctx = canvas.getContext("2d")!;
     expect([canvas.width, canvas.height]).toEqual([2, 2]);
     layers.warm(true);
@@ -421,7 +431,7 @@ describe("the scare's layers", () => {
     s.layers.warm(true);
     s.layers.warm(false);
     const made = s.made.length;
-    const own = s.made.find((e) => e.tag === "canvas" && e.width === PATTERN_W && e.height === PATTERN_H && e !== s.scratch() && e !== s.canvas)!;
+    const own = s.made.find((e) => e.tag === "canvas" && e.width === PATTERN_W && e.height === PATTERN_H && e !== s.scratch() && e !== s.canvas && e !== s.snow)!;
     expect(own).toBeDefined();
     const pctx = own.getContext("2d")!;
     const images = pctx.named("createImageData").length;
@@ -450,37 +460,47 @@ describe("the scare's layers", () => {
 });
 
 describe("the scare's layers: the picture distorted", () => {
-  it("splits the game's picture red from blue over the whole frame: its green where it was, its red and its blue each moved by the split, added", () => {
-    const s = setUp();
-    s.layers.show(look({ split: 0.01 }), null);
-    expect(s.shown()).toEqual(["torn"]);
-    // The picture read three times: each copy cut to one colour (multiplied), and the three added onto the torn picture, moved apart.
-    const chan = s.made.find((e) => e.tag === "canvas" && e.parent === null && e.width === 1280 && e.height === 720 && e !== s.game)!;
-    expect(chan).toBeDefined();
-    const cctx = chan.getContext("2d")!;
-    expect(cctx.named("drawImage").filter((c) => c[1] === s.game).length).toBe(3);
-    expect(cctx.named("fillStyle=").map((c) => c[1])).toEqual(["#00ff00", "#ff0000", "#0000ff"]);
-    expect(cctx.named("globalCompositeOperation=").map((c) => c[1])).toContain("multiply");
-    const adds = s.tornCtx.named("drawImage").filter((c) => c[1] === chan);
-    expect(adds.map((c) => c[2])).toEqual([0, -12.8, 12.8]);
-    expect(s.tornCtx.named("globalCompositeOperation=").map((c) => c[1])).toContain("lighter");
-    // Nothing of it once the next frame does not split.
-    s.layers.show(look({}), null);
-    expect(s.shown()).toEqual([]);
+  /** The full-size passes a frame makes on the torn picture: its draws and fills over the whole of it. */
+  const fullPasses = (ctx: FakeCtx): number => ctx.calls.filter((c) => (c[0] === "drawImage" && c.length === 4) || ((c[0] === "drawImage" || c[0] === "fillRect") && c.at(-2) === 1280 && c.at(-1) === 720 && c.length <= 6)).length;
+
+  it("puts the picture's own layers (the torn or split picture, the static over it and the edges) right after the game's canvas, under the HUD, with no stacking of their own; the rest over the page as before", () => {
+    const s = setUp(true, { under: true });
+    expect(s.container.children.map((e) => (e === s.game ? "game" : e === s.hud ? "hud" : e.getAttribute("data-scare")))).toEqual(["game", "torn", "snow", "edge", "hud"]);
+    for (const e of [s.torn, s.snow, s.edge]) expect(e.style.zIndex ?? "").toBe("");
+    for (const e of [s.tint, s.light, s.black, s.canvas]) {
+      expect(e.parent).toBe(s.body);
+      expect(e.style.zIndex).toBe(String(SCARE_Z));
+    }
   });
 
-  it("tears the split picture: each band copied over itself shifted, and the sliver it leaves black", () => {
-    const s = setUp();
-    const l = look({ split: 0.01, tear: true });
-    const bands = l.bands!;
-    s.layers.show(l, null);
+  it("splits the game's picture red from blue by the compositor's filter, the picture copied once: at most three full-size passes, a torn split frame's bands copied over themselves", () => {
+    const s = setUp(true, { under: true });
+    s.layers.show(look({ split: 0.0125, tear: true }), null);
     expect(s.shown()).toEqual(["torn"]);
-    const self = s.tornCtx.named("drawImage").filter((c) => c[1] === s.torn);
-    expect(self.length).toBe(bands.length / 3);
-    for (let i = 0; i < bands.length / 3; i++) {
-      const y0 = bands[3 * i]! * 720, h = (bands[3 * i + 1]! - bands[3 * i]!) * 720, shift = bands[3 * i + 2]! * 1280;
-      expect(self[i]!.slice(2)).toEqual([0, y0, 1280, h, shift, y0, 1280, h]);
-    }
+    expect(s.reads().length).toBe(1);
+    expect(fullPasses(s.tornCtx)).toBeLessThanOrEqual(3);
+    // The filter: the red moved back by the split, the blue on by it, in shares of the layer's width.
+    const id = /^url\(#(.+)\)$/.exec(s.torn.style.filter ?? "")![1]!;
+    const filter = s.made.find((e) => e.tag === "filter" && e.getAttribute("id") === id)!;
+    expect(filter.getAttribute("primitiveUnits")).toBe("objectBoundingBox");
+    const offsets = filter.children.filter((e) => e.tag === "feOffset").map((e) => Number(e.getAttribute("dx")));
+    expect(offsets).toEqual([-0.0125, 0.0125]);
+    // Its bands copied over themselves, each sliver black.
+    const l = look({ split: 0.0125, tear: true });
+    expect(s.tornCtx.named("drawImage").filter((c) => c[1] === s.torn).length).toBe(l.bands!.length / 3);
+    // A frame that does not split: no filter on the picture.
+    s.layers.show(look({ tint: "#ff0000", tear: true }), null);
+    expect(s.torn.style.filter).toBe("none");
+  });
+
+  it("splits nothing where it is told not to (the low tier): the tear, the static and the edges only", () => {
+    const s = setUp(true, { under: true, split: false });
+    s.layers.show(look({ split: 0.0125, snow: 0.2, edge: 0.4 }), null);
+    expect(s.shown()).toEqual(["snow", "edge"]);
+    expect(s.reads()).toEqual([]);
+    s.layers.show(look({ split: 0.0125, tear: true }), null);
+    expect(s.shown()).toEqual(["torn"]);
+    expect(s.torn.style.filter ?? "none").toBe("none");
   });
 
   it("splits nothing where the game's picture cannot be read", () => {
@@ -490,40 +510,45 @@ describe("the scare's layers: the picture distorted", () => {
     expect(s.shown()).toEqual([]);
   });
 
-  it("screens white static over the game's picture at the snow's strength, the game still seen (no black), a new pattern each frame", () => {
-    const s = setUp();
+  it("screens white static over the game's picture on a canvas of its own under the HUD, the game still seen (no black), a new pattern each frame", () => {
+    const s = setUp(true, { under: true });
     s.layers.show(look({ snow: 0.2 }), null);
-    expect(s.shown()).toEqual(["canvas"]);
-    const alphas = s.ctx.named("globalAlpha=").map((c) => c[1]);
-    expect(alphas).toContain(0.2);
-    const fills = s.ctx.named("fillStyle=").map((c) => c[1]);
-    expect(fills.some((f) => typeof f === "object" && f !== null && "pattern" in (f as object))).toBe(true);
-    // Over a glimpse of the clip too: the clip first, the static screened over it.
-    s.ctx.calls.length = 0;
+    expect(s.shown()).toEqual(["snow"]);
+    expect(s.snow.style.mixBlendMode).toBe("screen");
+    const sctx = s.snow.getContext("2d")!;
+    expect(sctx.named("globalAlpha=").map((c) => c[1])).toContain(0.2);
+    // Over a glimpse of the clip: the clip on its own canvas over the page, the static under the HUD.
     s.layers.show(look({ tint: "#ff0000", clip: 0.2, opacity: 0.5, snow: 0.1 }), IMG as never);
-    expect(s.shown()).toEqual(["tint", "canvas"]);
-    const ops = s.ctx.calls.filter((c) => c[0] === "drawImage" || c[0] === "globalCompositeOperation=").map((c) => (c[0] === "drawImage" ? "draw" : String(c[1])));
-    expect(ops.lastIndexOf("screen")).toBeGreaterThan(ops.indexOf("draw"));
+    expect(s.shown()).toEqual(["snow", "tint", "canvas"]);
   });
 
-  it("darkens the picture's edges by the edge's strength over everything, and none at nothing", () => {
+  it("darkens the picture's edges by the edge's strength, and none at nothing", () => {
     const s = setUp();
     s.layers.show(look({ edge: 0.4 }), null);
     expect(s.shown()).toEqual(["edge"]);
     expect(s.edge.style.background).toBe("radial-gradient(ellipse closest-side at 50% 50%, rgba(0, 0, 0, 0) 55%, rgba(0, 0, 0, 0.4) 115%)");
-    expect(s.edge.style.mixBlendMode).toBe("normal");
     s.layers.show(look({ tint: "#ff0000" }), null);
     expect(s.shown()).toEqual(["tint"]);
   });
 
-  it("draws the split, the static over the picture and the edges in what it composites, as on the screen", () => {
+  it("warms the split's filter and the picture's own layers under the opening's cover, before the first visit", () => {
+    const s = setUp(true, { under: true });
+    s.layers.warm(true);
+    expect(s.torn.style.filter).toMatch(/^url\(#/);
+    expect(s.shown()).toEqual(["torn", "snow", "edge", "tint", "light", "black", "canvas"]);
+    s.layers.warm(false);
+    expect(s.shown()).toEqual([]);
+  });
+
+  it("draws the split, the static over the picture and the edges in what it composites, under the rest, as on the screen", () => {
     const s = setUp();
     const out = new FakeEl("canvas");
     const ctx = out.getContext("2d")!;
     s.layers.show(look({ split: 0.01, snow: 0.2, edge: 0.4 }), null);
     s.layers.composite(ctx as never, 1280, 720);
-    const ops = ctx.calls.filter((c) => c[0] === "globalCompositeOperation=" || c[0] === "fillRect" || c[0] === "drawImage").map((c) => (c[0] === "globalCompositeOperation=" ? String(c[1]) : c[0] === "drawImage" ? `draw ${c[1] === s.torn ? "torn" : c[1] === s.canvas ? "canvas" : "?"}` : "fill"));
-    expect(ops).toEqual(["source-over", "draw torn", "screen", "draw canvas", "source-over", "fill"]);
+    const ops = ctx.calls.filter((c) => c[0] === "globalCompositeOperation=" || c[0] === "fillRect" || c[0] === "drawImage").map((c) => (c[0] === "globalCompositeOperation=" ? String(c[1]) : c[0] === "drawImage" ? `draw ${c[1] === s.torn ? "torn" : c[1] === s.snow ? "snow" : "?"}` : "fill"));
+    expect(ops).toEqual(["source-over", "draw torn", "screen", "draw snow", "source-over", "fill"]);
+    expect(ctx.named("filter=").map((c) => c[1])[0]).toMatch(/^url\(#/);
     const grad = ctx.named("createRadialGradient")[0]!;
     expect((grad.at(-1) as { stops: [number, string][] }).stops).toEqual([[0.55 / 1.15, "rgba(0, 0, 0, 0)"], [1, "rgba(0, 0, 0, 0.4)"]]);
   });

@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { CATCH_SWELL_MS } from "../../src/game/coldOpen/coldCatch.js";
 import {
-  BREATH_FRIGHTENED_PEAK, BREATH_HELD_DB, BREATH_SETTLED_PEAK, COLD_MIX, MOTIF_UNDER_VOICE, RATTLE_SUM, SUM_CEILING_DB, SUM_MARGIN_DB, VISIT_VOICE_MOST_DB, bearingPan, creakCutoff, creakDb, dbGain,
+  BREATH_FRIGHTENED_PEAK, BREATH_HELD_DB, BREATH_SETTLED_PEAK, COLD_MIX, CRACKLE_PEAK, HER_OVER_LEAST, LEAVE_TICK, MOTIF_UNDER_VOICE, overLevels, RATTLE_SUM, SUM_CEILING_DB, SUM_MARGIN_DB, VISIT_VOICE_MOST_DB, bearingPan, creakCutoff, creakDb, dbGain,
   gutterLevel, herLevel, setMix, snapDb, strideOf, swellLevel, visitVoiceDb, voiceLevel, type ColdMix,
 } from "../../src/game/coldOpen/coldMix.js";
 import { DIRECTOR } from "../../src/game/coldOpen/director.js";
@@ -283,7 +284,7 @@ describe("the creature's voice and her reaction, in the mix", () => {
     for (let n = 1; n <= 7; n++) {
       const reserve = { swell: n === 7 ? 0.2 : 0, build: n === 7 ? dbGain(COLD_MIX.burst) : 0, rattle: RATTLE_SUM * dbGain(snapDb(n, COLD_MIX)) };
       const level = voiceLevel(n, 0.7, COLD_MIX, reserve);
-      const sum = level * 0.7 + motif(n) + breath + reserve.swell + reserve.build + reserve.rattle;
+      const sum = level * 0.7 + motif(n) + breath + reserve.swell + reserve.build + reserve.rattle + LEAVE_TICK * dbGain(COLD_MIX.crackle) * CRACKLE_PEAK;
       expect(sum, `visit ${n}`).toBeLessThanOrEqual(ceiling + 1e-9);
       expect(level * 0.7, `visit ${n}`).toBeLessThanOrEqual(dbGain(visitVoiceDb(n, COLD_MIX)) + 1e-9);
       expect(level, `visit ${n}`).toBeGreaterThan(0.2);
@@ -294,9 +295,44 @@ describe("the creature's voice and her reaction, in the mix", () => {
     expect(herLevel(3, 0.5, COLD_MIX, { voiceAfter: 0, swell: 0 })).toBe(1);
     const reserve = { voiceAfter: 0.2, swell: 0.1, build: dbGain(COLD_MIX.burst), rattle: RATTLE_SUM * dbGain(snapDb(7, COLD_MIX)) };
     const level = herLevel(7, 1, COLD_MIX, reserve);
-    const sum = level + dbGain(visitVoiceDb(7, COLD_MIX)) * reserve.voiceAfter + breath + reserve.swell + reserve.build + reserve.rattle;
+    const tick = LEAVE_TICK * dbGain(COLD_MIX.crackle) * CRACKLE_PEAK;
+    const sum = level + dbGain(visitVoiceDb(7, COLD_MIX)) * reserve.voiceAfter + breath + reserve.swell + reserve.build + reserve.rattle + tick;
     expect(sum).toBeCloseTo(ceiling, 9);
     expect(herLevel(7, 1, COLD_MIX, { ...reserve, voiceAfter: 0 })).toBeGreaterThan(level);
     expect(herLevel(0, 1, COLD_MIX)).toBe(1);
+  });
+});
+
+describe("her reaction over the creature's line, and what else sounds", () => {
+  const ceiling = dbGain(SUM_CEILING_DB - SUM_MARGIN_DB);
+
+  it("reserves the tick of static a visit leaves with, at its loudest, under every voice", () => {
+    const pins = JSON.parse(readFileSync(new URL("./pins/scene.json", import.meta.url), "utf8")) as Record<string, { left: { peak: number }; right: { peak: number } }>;
+    for (const rate of [48_000, 44_100]) expect(CRACKLE_PEAK).toBeGreaterThanOrEqual(Math.max(pins[`crackle ${rate}`]!.left.peak, pins[`crackle ${rate}`]!.right.peak));
+    expect(LEAVE_TICK).toBe(0.4);
+    const tick = LEAVE_TICK * dbGain(COLD_MIX.crackle) * CRACKLE_PEAK;
+    const breath = (BREATH_FRIGHTENED_PEAK * dbGain(COLD_MIX.breathFrightened) + BREATH_SETTLED_PEAK * dbGain(COLD_MIX.breathSettled)) * dbGain(COLD_MIX.breathSprint + BREATH_HELD_DB);
+    // Visit 7's voice under a hold whose build leaves it less than its own peak: the room left with the tick taken out too.
+    expect(voiceLevel(7, 1, COLD_MIX, { build: 0.4 })).toBeCloseTo(ceiling - breath - 0.4 - tick, 9);
+    expect(herLevel(7, 1, COLD_MIX, { voiceAfter: 0, build: 0.4 })).toBeCloseTo(ceiling - breath - 0.4 - tick, 9);
+  });
+
+  it("speaks her reaction over the creature's line at no less than `HER_OVER_LEAST` of her file, bringing the creature's line down under it where both would pass the ceiling", () => {
+    for (let n = 5; n <= 7; n++) {
+      const reserve = { swell: n === 7 ? 0.15 : 0, build: n >= 6 ? dbGain(COLD_MIX.burst) : 0, rattle: RATTLE_SUM * dbGain(snapDb(n, COLD_MIX)) };
+      const theirLevel = voiceLevel(n, 1, COLD_MIX, reserve);
+      const r = overLevels(n, 1, { theirPeak: 1, theirLevel, after: 1 }, COLD_MIX, reserve);
+      const breath = (BREATH_FRIGHTENED_PEAK * dbGain(COLD_MIX.breathFrightened) + BREATH_SETTLED_PEAK * dbGain(COLD_MIX.breathSettled)) * dbGain(COLD_MIX.breathSprint + BREATH_HELD_DB);
+      const tick = LEAVE_TICK * dbGain(COLD_MIX.crackle) * CRACKLE_PEAK;
+      // At least `HER_OVER_LEAST`, or all the room there is where even that would not fit (her file at full scale under the last's hold).
+      const room = ceiling - breath - tick - reserve.swell - reserve.build - reserve.rattle;
+      expect(r.level, `visit ${n}`).toBeGreaterThanOrEqual(Math.min(HER_OVER_LEAST, room) - 1e-9);
+      expect(r.level, `visit ${n}`).toBeGreaterThan(0.3);
+      expect(r.creature, `visit ${n}`).toBeLessThanOrEqual(theirLevel + 1e-12);
+      expect(r.level + r.creature + breath + reserve.swell + reserve.build + reserve.rattle + tick, `visit ${n}`).toBeLessThanOrEqual(ceiling + 1e-9);
+    }
+    // With room for both, neither is brought down.
+    const roomy = overLevels(5, 0.3, { theirPeak: 0.3, theirLevel: 0.5, after: 0.2 }, COLD_MIX, {});
+    expect(roomy).toEqual({ level: 1, creature: 0.5 });
   });
 });

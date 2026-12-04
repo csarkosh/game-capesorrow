@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createScarePlayer } from "../../src/game/scare/player.js";
+import { GATE_GRACE, createScarePlayer } from "../../src/game/scare/player.js";
 import { makeScore, type ScareLook, type ScareScore } from "../../src/game/scare/score.js";
 
 /** The player: given a score, the clip's frames and a clock that stands still while the scene is paused, what is on screen each frame. */
@@ -693,10 +693,11 @@ describe("the scare's player: a loop under a gate", () => {
     expect(s.player.ending).toBe(true);
   });
 
-  it("reads the game's picture for a loop that splits it from its anchor on, whatever its gate, until a later anchor ends it", () => {
+  it("reads the game's picture for a gated loop only while its gate is open and `GATE_GRACE` after it shuts; nothing for a section whose anchor has not come", () => {
     const score = makeScore({
       sections: [
         { name: "near", anchor: "visit", loop: true, gate: "seen", cues: [{ at: 0, states: [{ split: 0.01 }] }] },
+        { name: "build", anchor: "lull", cues: [{ at: 0, states: [{ tint: "#ff0000", tear: true }] }] },
         { name: "finish", anchor: "sting", cues: [{ at: 0, states: [{ black: true }], held: true }] },
       ],
       calm: [],
@@ -704,11 +705,22 @@ describe("the scare's player: a loop under a gate", () => {
     const c = frameClock();
     const player = createScarePlayer({ score: () => score, calm: () => false, clock: c.clock, layers: { show: () => undefined, clear: () => undefined } });
     expect(player.tornAhead).toBe(false);
+    // Anchored, its gate shut: nothing read (the build's torn frame is not due: its anchor has not come).
     player.anchor("visit");
+    expect(player.tornAhead).toBe(false);
+    player.gate("seen", true);
     expect(player.tornAhead).toBe(true);
     c.add(300);
     player.frame();
     expect(player.tornAhead).toBe(true);
+    // Shut: read on for `GATE_GRACE`, then not.
+    player.gate("seen", false);
+    expect(GATE_GRACE).toBe(0.5);
+    c.add(GATE_GRACE * 30 - 1);
+    expect(player.tornAhead).toBe(true);
+    c.add(2);
+    expect(player.tornAhead).toBe(false);
+    player.gate("seen", true);
     player.anchor("sting");
     expect(player.tornAhead).toBe(false);
   });

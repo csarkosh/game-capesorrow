@@ -680,26 +680,32 @@ describe("a scare's distortion over the walk", () => {
     return { scare, doc, log, frame: () => (time.advance(F), scare.step(true)) };
   }
 
-  it("shows a gated section only while the scene holds its gate open, and reads the game's picture from its anchor whatever the gate", () => {
+  it("shows a gated section only while the scene holds its gate open, and reads the game's picture only then and half a second after", () => {
     const s = looped();
     s.frame();
     s.scare.anchor("visit");
-    expect(s.log).toContain("feed");
+    expect(s.log).not.toContain("feed");
     s.frame();
     expect(s.log.filter((l) => l.startsWith("show"))).toEqual([]);
+    // Opened: the picture read from now, and the section shown.
     s.scare.gate("seen", true);
+    expect(s.log.filter((l) => l === "feed")).toHaveLength(1);
     s.frame();
     expect(s.log.filter((l) => l.startsWith("show") || l === "clear").at(-1)).toBe("show split 0.01");
     s.scare.gate("seen", false);
     s.frame();
     expect(s.log.at(-1)).toBe("clear");
-    // The feed is not let go while the loop runs, gate or none.
+    // Kept half a second after it shuts, then let go.
+    for (let i = 0; i < 13; i++) s.frame();
     expect(s.log).not.toContain("feed.dispose");
+    for (let i = 0; i < 4; i++) s.frame();
+    expect(s.log).toContain("feed.dispose");
   });
 
   it("is not let go when the page is hidden while only a loop has begun, and is once a section that ends has", () => {
     const s = looped();
     s.scare.anchor("visit");
+    s.scare.gate("seen", true);
     s.doc.visibilityState = "hidden";
     s.doc.listeners.fire("visibilitychange");
     expect(s.log.filter((l) => l.endsWith("dispose"))).toEqual([]);
@@ -708,5 +714,28 @@ describe("a scare's distortion over the walk", () => {
     s.doc.visibilityState = "hidden";
     s.doc.listeners.fire("visibilitychange");
     expect(s.log.filter((l) => l.endsWith("dispose"))).toEqual(["feed.dispose", "frames.dispose", "layers.dispose"]);
+  });
+});
+
+describe("a scare's layers on the page", () => {
+  it("puts the picture's own layers right after the game's canvas (under the HUD), and splits nothing where it is told not to (the low tier)", () => {
+    for (const split of [true, false]) {
+      const time = handTime();
+      const { doc, body, made } = fakeDoc();
+      const { win } = fakeWin();
+      const container = new FakeEl("div");
+      const game = new FakeEl("canvas");
+      const hud = new FakeEl("div");
+      body.append(container);
+      container.append(game, hud);
+      const frames = { count: 0, decoded: 0, width: 0, height: 0, failed: false, step: () => undefined, image: () => null, dispose: () => undefined };
+      const scare = createScare({ url: "u", doc: doc as never, win: win as never, score: () => SCORE, calm: () => false, game: game as never, now: time.now, later: time.later, frames: frames as never, split });
+      expect(container.children.map((e) => (e === game ? "game" : e === hud ? "hud" : e.getAttribute("data-scare")))).toEqual(["game", "torn", "snow", "edge", "hud"]);
+      scare.step(false);
+      const torn = made.find((e) => e.getAttribute("data-scare") === "torn")!;
+      // Warmed under the cover: the split's filter on it only where it splits.
+      expect((torn.style.filter ?? "none") !== "none", `${split}`).toBe(split);
+      scare.dispose();
+    }
   });
 });

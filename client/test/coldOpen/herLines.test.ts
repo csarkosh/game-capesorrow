@@ -50,6 +50,10 @@ describe("her manifest", () => {
     expect(new Set(HER_MANIFEST.map((m) => m.id)).size).toBe(8);
   });
 
+  it("has her reactions begin within a quarter of a second of their file's start, so each follows the creature's line at once", () => {
+    for (const m of HER_MANIFEST.slice(1)) expect(m.lead, m.file).toBeLessThanOrEqual(0.25);
+  });
+
   it("states a length, a lead and a tail that fit inside each file", () => {
     for (const m of HER_MANIFEST) {
       expect(m.seconds).toBeGreaterThan(0);

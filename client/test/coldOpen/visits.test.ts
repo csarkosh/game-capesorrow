@@ -345,14 +345,16 @@ describe("staying in her view", () => {
    * The open grid, a walker at (320, 80) facing +z, and a frame that holds only what lies within 4 m (across the ground) of the points the
    * test says she looks at: so a figure is in the frame or out of it as the test turns her.
    */
-  function inView() {
+  function inView(o: { calm?: boolean } = {}) {
     const town = fixtureTown(skylineOf([]));
     const x = 320;
     const z = 80;
     const eye = { x, y: EYE, z };
     const looking: { x: number; z: number }[] = [];
-    const view: DirectorView = { eye, inFrame: (qx, _qy, qz) => looking.some((p) => Math.hypot(qx - p.x, qz - p.z) < 4) };
-    const v = createVisits(town);
+    /** Everything in the frame (calm's search wants a head in it): `all.on`. */
+    const all = { on: false };
+    const view: DirectorView = { eye, inFrame: (qx, _qy, qz) => all.on || looking.some((p) => Math.hypot(qx - p.x, qz - p.z) < 4) };
+    const v = createVisits(town, { calm: o.calm === true });
     let t = 0;
     const beats: (VisitBeat & { at: number })[] = [];
     const step = (): readonly VisitBeat[] => {
@@ -369,7 +371,7 @@ describe("staying in her view", () => {
       }
       throw new Error(`visit ${n} never came`);
     };
-    return { v, step, until, looking, beats, now: () => t };
+    return { v, step, until, looking, beats, all, now: () => t };
   }
 
   it("stays while its figure is in the frame, long past the old timetable's `seen`, and goes on the first frame its head and chest are both out of it", () => {
@@ -404,8 +406,8 @@ describe("staying in her view", () => {
     expect(left - at).toBeLessThanOrEqual(first.turn + DT + 1e-9);
   });
 
-  it("still in the frame when the next comes: the next's turn at its own time, the old kept on the stage until it leaves the frame, then the new one stood", () => {
-    const r = inView();
+  it("still in the frame when the next comes: the next's turn at its own time, the old kept on the stage until it leaves the frame, the new one stood then where its place is out of the frame", () => {
+    const r = inView({ calm: false });
     const first = r.until(1);
     r.looking.push({ x: first.x, z: first.z });
     const old = r.v.stage.creature;
@@ -417,29 +419,69 @@ describe("staying in her view", () => {
     expect(r.v.stage.figure).toBe(1);
     r.step();
     expect(r.v.stage.creature).toBe(old);
-    // The turn carries the view off it: the first goes, and the second stands where it was placed, in that frame.
+    // The turn carries the view off it, between the two: the first goes in silence (its own leaving), the second stands where it was placed.
     r.looking.length = 0;
-    r.looking.push({ x: second.x, z: second.z });
     const b = r.step();
-    expect(b.filter((x) => x.kind === "leave").map((x) => (x as { n: number }).n)).toEqual([1]);
+    expect(b.filter((x) => x.kind === "leave")).toEqual([{ kind: "leave", n: 1, how: "fade" }]);
     expect(r.v.stage.figure).toBe(2);
     expect([r.v.stage.creature!.x, r.v.stage.creature!.z]).toEqual([second.x, second.z]);
   });
 
-  it("the old one still in the frame when the next one's turn ends: the old goes and the new one is stood then", () => {
-    const r = inView();
+  it("never pops the new one in: the old gone as the view comes onto the new one's place, it is stood only at its beat", () => {
+    const r = inView({ calm: false });
     const first = r.until(1);
     r.looking.push({ x: first.x, z: first.z });
     const second = r.until(2);
     const at = r.now();
-    let swapped = -1;
-    for (let i = 0; i < 3 / DT && swapped < 0; i++) {
+    // The view lands on the new one's place while the old is still turning out: the old out of the frame, the new one's place in it.
+    r.looking.length = 0;
+    r.looking.push({ x: second.x, z: second.z });
+    let stood = -1;
+    for (let i = 0; i < 3 / DT && stood < 0; i++) {
       r.step();
-      if (r.v.stage.figure === 2) swapped = r.now();
+      if (r.v.stage.figure === 2) stood = r.now();
+      else if (r.now() - at < second.turn - DT) expect(r.v.stage.creature, `${r.now()}`).toBeNull();
     }
-    expect(swapped - at).toBeGreaterThanOrEqual(second.turn - 1e-9);
-    expect(swapped - at).toBeLessThanOrEqual(second.turn + DT + 1e-9);
-    expect(r.beats.filter((b) => b.kind === "leave").map((b) => (b as { n: number }).n)).toEqual([1]);
+    expect(stood - at).toBeGreaterThanOrEqual(second.turn - 1e-9);
+    expect(stood - at).toBeLessThanOrEqual(second.turn + DT + 1e-9);
+  });
+
+  it("the old one still in the frame when the next one's turn ends: the old goes then, with its own leaving, and the new one is stood", () => {
+    for (const [n, how] of [[2, "fade"], [4, "cut"]] as const) {
+      const r = inView({ calm: false });
+      // From the visit before n on, she keeps looking at the one before it.
+      let prev: Extract<VisitBeat, { kind: "visit" }> | null = null;
+      for (let k = 1; k < n; k++) {
+        prev = r.until(k);
+        r.looking.length = 0;
+        r.looking.push({ x: prev.x, z: prev.z });
+      }
+      const next = r.until(n);
+      const at = r.now();
+      let swapped = -1;
+      let left: VisitBeat | null = null;
+      for (let i = 0; i < 3 / DT && swapped < 0; i++) {
+        const b = r.step();
+        left ??= b.find((x) => x.kind === "leave") ?? null;
+        if (r.v.stage.figure === n) swapped = r.now();
+      }
+      expect(swapped - at, `visit ${n}`).toBeGreaterThanOrEqual(next.turn - 1e-9);
+      expect(swapped - at, `visit ${n}`).toBeLessThanOrEqual(next.turn + DT + 1e-9);
+      expect(left, `visit ${n}`).toEqual({ kind: "leave", n: n - 1, how });
+    }
+  });
+
+  it("calm: the old one still in the frame when the next comes goes then, with its own leaving; the new one never stood in the frame while the old one is", () => {
+    const r = inView({ calm: true });
+    // Under calm a visit stands in the frame: she looks everywhere ahead.
+    r.looking.push({ x: 320, z: 80 + 110 }, { x: 320, z: 80 + 80 });
+    r.all.on = true;
+    const first = r.until(1);
+    expect(first.turn).toBe(0);
+    const second = r.until(2);
+    expect(r.beats.filter((b) => b.kind === "leave")).toEqual([{ kind: "leave", n: 1, how: "fade", at: r.now() }]);
+    expect(r.v.stage.figure).toBe(2);
+    expect([r.v.stage.creature!.x, r.v.stage.creature!.z]).toEqual([second.x, second.z]);
   });
 
   it("keeps the timetable's times whatever stays in view, and the last stays into the catch, in the frame or out of it", () => {
@@ -447,8 +489,8 @@ describe("staying in her view", () => {
     const came = new Map<number, number>();
     let caught = -1;
     for (let i = 0; i < SCENE / DT && caught < 0; i++) {
-      // From the frame after the last came (the one before it, still in the frame then, going as she turns from it).
-      const sevenBefore = came.has(7);
+      // From the last's beat on (the one before it, still in the frame as it came, gone as she turned from it; the last never popped in).
+      const sevenBefore = came.has(7) && r.now() >= came.get(7)! + VISITS[6]!.turn + DT - 1e-9;
       for (const b of r.step()) {
         if (b.kind === "visit") {
           came.set(b.n, r.now());

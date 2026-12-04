@@ -110,7 +110,7 @@ import type { InsideRoom } from "../../sim/inside/rooms.js";
 import { CATCH_STRIKE_MS, CATCH_SWELL_MS } from "./coldCatch.js";
 import type { ColdBeat } from "./coldCues.js";
 import { finishEnd } from "./coldScore.js";
-import { BREATH_HELD_DB, BREATH_HOLD_TAU, COLD_MIX, FINISH_SPAN, bearingPan, creakCutoff, creakDb, dbGain, finishCurve, gutterLevel, panPeak, setMix, snapDb, swellLevel, type ColdMix } from "./coldMix.js";
+import { BREATH_HELD_DB, BREATH_HOLD_TAU, COLD_MIX, FINISH_SPAN, LEAVE_TICK, bearingPan, creakCutoff, creakDb, dbGain, finishCurve, gutterLevel, panPeak, setMix, snapDb, swellLevel, type ColdMix } from "./coldMix.js";
 import { createStride, type StepCue } from "./coldStride.js";
 import { CREAK_RUNGS, renderWork } from "./coldRenders.js";
 import { bufferWork, slices, type Slices } from "./renderSlices.js";
@@ -165,6 +165,15 @@ export type ColdSoundApi = {
   coldSnap(level: number, pan: number, after?: number): void;
   /** Her breath held (`BREATH_HELD_DB` on the breath's bus, within `BREATH_HOLD_TAU`) from now for `seconds`, then let go over its ease. */
   coldHoldBreath(seconds: number): void;
+  /**
+   * The creature's line now (a decoded file), at `level` of its samples, in the middle of the scene's own bus; the one before cut first.
+   * Nothing after the catch or the scene's end.
+   */
+  coldVoice(buffer: AudioBuffer, level: number): void;
+  /** The creature's line under way eased to `level` within `VOICE_EASE` (her reaction coming in over it). */
+  coldVoiceTo(level: number): void;
+  /** The creature's line under way cut at once (over a click guard's edge). */
+  coldVoiceCut(): void;
   /** The tear once, at `level` (0 to 1) of the mix's: nothing where it is not rendered, or after the sting. */
   coldTear(level: number): void;
   /**
@@ -293,7 +302,9 @@ const HOLD_OUT = 5;
 /** The breath's sprint lift and pace follow the speed by this (s). */
 const BREATH_EASE = 0.3;
 /** The tick of static as a visit is gone between two frames: the crackle at this share of the mix's level. */
-export const LEAVE_TICK = 0.4;
+export { LEAVE_TICK } from "./coldMix.js";
+/** How quickly the creature's line is eased to a new level as her reaction comes in over it (99 % there, s). */
+export const VOICE_EASE = 0.02;
 /** The creak heard at the first visit: the render at its distance (`CREAK_RUNGS`' second, 110 m). */
 const VISIT_CREAK = 1;
 /** How many steps are kept to be cut on the sting: a step is under 0.15 s and come four a second. */
@@ -367,6 +378,8 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
   let snapBufs: { buf: AudioBuffer; peak: number }[] | null = null;
   let visitAt = 1;
   let snapNext = 0;
+  /** The creature's line playing, with its gain. */
+  let voiceSrc: (AudioBufferSourceNode & { gainNode: GainNode }) | null = null;
   /** The job under way, a slice a call (none between jobs). */
   let making: { job: ColdJob; slices: Slices<void> } | null = null;
   // What plays.
@@ -708,6 +721,16 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     };
     src.start(at);
     return Object.assign(src, { gainNode: gain });
+  };
+
+  /** The creature's line cut by `at`, over the roar's edge (a click guard). */
+  const cutVoice = (at: number): void => {
+    const v = voiceSrc;
+    voiceSrc = null;
+    if (v === null) return;
+    v.gainNode.gain.cancelScheduledValues(at);
+    v.gainNode.gain.setTargetAtTime(0, at, mix.roarEdge / EDGE_TAUS);
+    v.stop(at + mix.roarEdge);
   };
 
   /** Everything of the scene's that plays, stopped by `at`. */
@@ -1127,6 +1150,8 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
             return;
           }
           case "catch": {
+            // The creature's line goes with the catch, as her voice does.
+            cutVoice(now);
             if (swell !== null) swell.caught ??= swell.t + (held ? now - swell.last : 0);
             // The sting's time on the audio clock, and the silence before it from the catch's swell's end.
             stingAt = now + CATCH_STRIKE_MS / 1000;
@@ -1294,6 +1319,25 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         const asked = r !== null && roarPlan !== null ? planAt(r.held || r.srcs.length === 0 ? r.offset : r.offset + Math.max(0, now - r.at)) : roarAsked;
         return { audio: now, swell: swell === null ? 0 : (last[S_SWELL] as number), roar: finishLevel(asked) };
       },
+      coldVoice(buffer, level) {
+        if (g === null || host === null || ended || stingAt !== null) return;
+        const now = host.ctx.currentTime;
+        cutVoice(now);
+        const src = oneShot(buffer, Math.max(0, Math.min(1, level)), g.out, now, () => {
+          if (voiceSrc === src) voiceSrc = null;
+        });
+        voiceSrc = src;
+      },
+      coldVoiceTo(level) {
+        const v = voiceSrc;
+        if (v === null || host === null) return;
+        const now = host.ctx.currentTime;
+        v.gainNode.gain.cancelScheduledValues(now);
+        v.gainNode.gain.setTargetAtTime(Math.max(0, Math.min(1, level)), now, VOICE_EASE / EDGE_TAUS);
+      },
+      coldVoiceCut() {
+        if (host !== null) cutVoice(host.ctx.currentTime);
+      },
       coldHoldBreath(seconds) {
         if (g === null || host === null || ended || !(seconds > 0)) return;
         const now = host.ctx.currentTime;
@@ -1325,6 +1369,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
       coldEnd() {
         if (g === null || host === null) return;
         const now = host.ctx.currentTime;
+        cutVoice(now);
         if (!Number.isNaN(worldShare)) host.muffle(WORLD_OPEN_HZ, 1);
         // The bus's scene whole again: no hole, and no silence for a sting that will not come.
         if (!ended) {

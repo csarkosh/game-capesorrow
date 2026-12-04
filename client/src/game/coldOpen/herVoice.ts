@@ -9,11 +9,12 @@
  *   frame's whole time as her voice plays on. A gap of over `VOICE_GAP` with no frame is a pause nobody saw: the part is spoken again.
  * - **`say`**: a line of hers now, at the level it is given for its file's own peak and lead; a line still under way is cut first. A line
  *   whose file did not load is not spoken, and its caption still comes.
- * - **`visit`**: a visit's voices, one cue player over the two (`visitLines`): the creature's line at once, and her reaction from the
- *   moment its line ends, one after the other on the one voice, each at the level it is given (`voiceLevel`, `herLevel`: so that neither
- *   and what sounds with it sum over the scene's ceiling) and under its own caption. The creature's line is played to its last sound and a
- *   short ring after it (`VOICE_RING`), faded to nothing there as it is loaded, so nothing of it is left under hers. With no file of the
- *   creature's in the build, hers comes at once.
+ * - **`visit`**: a visit's voices, one cue player over the two (`visitLines`): the creature's line at once, on a voice of its own (the
+ *   scene's bus), and her reaction from the moment its line ends, or from `OVER_FROM` (5) on, `OVER_AT` (1 s) after the beat, over its
+ *   line; each at the level it is given (`voiceLevel`, `herLevel`, `overLevels`: so that what sounds together never sums over the scene's
+ *   ceiling, the creature's line brought down as she comes in over it) and under its own caption. The creature's line is played to its
+ *   last sound and a short ring after it (`VOICE_RING`), faded to nothing there as it is loaded. A pause or a cut cuts both voices. With
+ *   no file of the creature's in the build, hers comes at once.
  * - **`cut`**: a visit comes: whatever is under way is cut at once (`cutLine`), never spoken again, and its caption goes with it.
  * - **The files** are fetched and decoded as the side is made (`loadHerLines`, on an offline context: the session's own bus may still be
  *   locked), each a null where it did not arrive, the opening's cut into its parts and the creature's trimmed there.
@@ -23,8 +24,16 @@ import { loadLines, type Line, type ManifestEntry } from "../driveIn/lines.js";
 import { CREATURE_LINES, CREATURE_MANIFEST, creatureLineUrl } from "./creatureLines.js";
 import { HER_LINES, HER_MANIFEST, herLineUrl, type HerLineId } from "./herLines.js";
 
-/** Where her voice goes: the engine's speech (`speak`, `cutSpeech`) and the HUD's caption. */
-export type HerOut = { speak(buffer: AudioBuffer, level: number): void; cut(): void; caption(words: string | null): void };
+/**
+ * Where the voices go: hers to the engine's speech (`speak`, `cutSpeech`), the creature's to a voice of its own where there is one
+ * (`creature`: the scene's own bus, so the two can sound together and each be cut; none: the engine's speech too), and the HUD's caption.
+ */
+export type HerOut = {
+  speak(buffer: AudioBuffer, level: number): void;
+  cut(): void;
+  caption(words: string | null): void;
+  creature?: { play(buffer: AudioBuffer, level: number): void; to(level: number): void; cut(): void };
+};
 
 /**
  * The voices' files: hers, one a line (a null for one that did not arrive), the opening's cut into its parts (none where it did not), and
@@ -35,8 +44,21 @@ export type HerFiles = { readonly lines: readonly (AudioBuffer | null)[]; readon
 /** How long the creature's line rings on past its last sound before it is faded to nothing, and her reaction begins (s). */
 export const VOICE_RING = 0.05;
 
-/** The levels a visit's two voices are spoken at, for each file's own peak and lead (none: full). */
-export type VisitLevels = { readonly creature?: (peak: number, lead: number) => number; readonly her?: (peak: number, lead: number) => number };
+/** From which visit her reaction comes in over the creature's line, and how long after its beat (s): her panic at the end of the walk. */
+export const OVER_FROM = 5;
+export const OVER_AT = 1;
+
+/** The creature's line as her reaction comes in over it: its file's peak, its level, and its loudest from her start on as a share of its peak. */
+export type VoiceOver = { readonly theirPeak: number; readonly theirLevel: number; readonly after: number };
+
+/**
+ * The levels a visit's two voices are spoken at (none: full): the creature's for its file's peak and lead; hers for her file's peak and
+ * lead and, where she comes in over its line, that line (`over`), with the level the creature's line is brought to from then (`creature`).
+ */
+export type VisitLevels = {
+  readonly creature?: (peak: number, lead: number) => number;
+  readonly her?: (peak: number, lead: number, over: VoiceOver | null) => { readonly level: number; readonly creature?: number };
+};
 
 /** A gap between two frames longer than this is a pause nobody saw: the part under way is spoken again (s). */
 export const VOICE_GAP = 1;
@@ -93,21 +115,24 @@ export function creatureTable(manifest: readonly ManifestEntry[] = CREATURE_MANI
   });
 }
 
-/** Visit `n`'s voices as one cue player's lines: the creature's line at 0 and her reaction as it ends; hers alone where its line is not in the build. */
+/**
+ * Visit `n`'s voices as one cue player's lines: the creature's line at 0 and her reaction as it ends, or from `OVER_FROM` on `OVER_AT`
+ * after the beat, over its line; hers alone where its line is not in the build.
+ */
 export function visitLines(n: number, her: readonly (Line | null)[] = herTable(), creature: readonly (Line | null)[] = creatureTable()): Line[] {
   const c = creature[n - 1] ?? null;
   const h = her[n] ?? null;
   const out: Line[] = [];
   if (c !== null) out.push(c);
-  if (h !== null) out.push({ ...h, at: c === null ? 0 : c.seconds });
+  if (h !== null) out.push({ ...h, at: c === null ? 0 : Math.round(n) >= OVER_FROM ? Math.min(OVER_AT, c.seconds) : c.seconds });
   return out;
 }
 
-/** How long visit `n`'s voices last, from its beat to her reaction's end (s). */
+/** How long visit `n`'s voices last, from its beat to the later of their ends (s). */
 export function visitSeconds(n: number, her: readonly (Line | null)[] = herTable(), creature: readonly (Line | null)[] = creatureTable()): number {
-  const lines = visitLines(n, her, creature);
-  const last = lines[lines.length - 1];
-  return last === undefined ? 0 : last.at + last.seconds;
+  let end = 0;
+  for (const l of visitLines(n, her, creature)) end = Math.max(end, l.at + l.seconds);
+  return end;
 }
 
 /** A file's samples kept to `keep` (the rest nothing), its last `ring` of them faded to nothing, in place. */
@@ -145,6 +170,24 @@ export function createHerVoice(
   let under: HerLineId | null = null;
   let paused = false;
   const peaks = new WeakMap<AudioBuffer, number>();
+  /** A buffer's loudest from `seconds` into it on (its whole peak, kept, from 0). */
+  const peakFrom = (buffer: AudioBuffer, seconds: number): number => {
+    if (seconds <= 0) {
+      let peak = peaks.get(buffer);
+      if (peak === undefined) {
+        peak = peakOf(buffer);
+        peaks.set(buffer, peak);
+      }
+      return peak;
+    }
+    let top = 0;
+    const from = Math.max(0, Math.floor(seconds * buffer.sampleRate));
+    for (let c = 0; c < buffer.numberOfChannels; c++) {
+      const d = buffer.getChannelData(c);
+      for (let i = from; i < d.length; i++) top = Math.max(top, Math.abs(d[i] as number));
+    }
+    return top;
+  };
   /** A buffer spoken at `levelFor` its peak and its line's lead (none: full). */
   const speakAt = (buffer: AudioBuffer, lead: number, levelFor?: (peak: number, lead: number) => number): void => {
     let level = 1;
@@ -157,6 +200,11 @@ export function createHerVoice(
       level = levelFor(peak, lead);
     }
     out.speak(buffer, level);
+  };
+  /** Both voices cut: hers on the engine's speech, the creature's on its own. */
+  const cutBoth = (): void => {
+    out.cut();
+    out.creature?.cut();
   };
   /** The line under way's player let go: its voice cut and its caption down. */
   const end = (): void => {
@@ -180,7 +228,7 @@ export function createHerVoice(
           if (buffer === null) return;
           speakAt(buffer, line.lead, levelFor);
         },
-        cut: () => out.cut(),
+        cut: cutBoth,
         // A player let go says nothing more after its own end, which takes its caption down.
         caption: (words) => out.caption(words),
       });
@@ -194,16 +242,36 @@ export function createHerVoice(
       if (lines.length === 0) return;
       end();
       const theirs = (creature[n - 1] ?? null) !== null;
+      /** The creature's line as it was spoken: its file and level (for her coming in over it). */
+      let spoken: { buffer: AudioBuffer; level: number } | null = null;
       const made = createCues(lines, {
         speak(k) {
           const f = files();
           // The creature's line first where it is in the build, then hers.
-          const mine = theirs && k === 0;
-          const buffer = mine ? (f.creature?.[n - 1] ?? null) : (f.lines[n] ?? null);
+          if (theirs && k === 0) {
+            const buffer = f.creature?.[n - 1] ?? null;
+            if (buffer === null) return;
+            const level = levels.creature?.(peakFrom(buffer, 0), (lines[0] as Line).lead) ?? 1;
+            spoken = { buffer, level };
+            if (out.creature !== undefined) out.creature.play(buffer, level);
+            else out.speak(buffer, level);
+            return;
+          }
+          const buffer = f.lines[n] ?? null;
           if (buffer === null) return;
-          speakAt(buffer, (lines[k] as Line).lead, mine ? levels.creature : levels.her);
+          const line = lines[k] as Line;
+          const first = theirs ? (lines[0] as Line) : null;
+          const said = spoken as { buffer: AudioBuffer; level: number } | null;
+          // Over the creature's line where hers comes before its end and it is on a voice of its own.
+          const over: VoiceOver | null =
+            first !== null && said !== null && line.at < first.seconds - 1e-9 && out.creature !== undefined
+              ? { theirPeak: peakFrom(said.buffer, 0), theirLevel: said.level, after: peakFrom(said.buffer, line.at) / Math.max(1e-12, peakFrom(said.buffer, 0)) }
+              : null;
+          const got = levels.her?.(peakFrom(buffer, 0), line.lead, over) ?? { level: 1 };
+          if (over !== null && got.creature !== undefined && got.creature !== over.theirLevel) out.creature?.to(got.creature);
+          out.speak(buffer, got.level);
         },
-        cut: () => out.cut(),
+        cut: cutBoth,
         caption: (words) => out.caption(words),
       });
       cues = made;
@@ -244,7 +312,8 @@ export function createHerVoice(
 
 /**
  * Her lines' files fetched and decoded on a context that needs no person's action, a null for one that did not arrive, never a throw;
- * and the opening's cut at its parts (`herParts`) on that context.
+ * and the opening's cut at its parts (`herParts`) on that context. Handed over as soon as hers are in; the creature's are fetched beside
+ * them and put in their places in the same files as they come (a null until then).
  */
 export function loadHerLines(signal: AbortSignal, table: readonly (Line | null)[] = herTable(), creature: readonly (Line | null)[] = creatureTable()): Promise<HerFiles> {
   const lines = table.filter((l): l is Line => l !== null);
@@ -276,7 +345,13 @@ export function loadHerLines(signal: AbortSignal, table: readonly (Line | null)[
       return cut;
     });
   });
-  return Promise.all([loadLines(lines, fetcher(herLineUrl), decode), creatureFiles]).then(([got, theirFiles]) => {
+  // The creature's come in after hers, into their places in the files handed over: her opening never waits on them.
+  const theirFiles: (AudioBuffer | null)[] = creature.map(() => null);
+  void creatureFiles.then(
+    (got) => got.forEach((b, i) => void (theirFiles[i] = b)),
+    () => undefined,
+  );
+  return loadLines(lines, fetcher(herLineUrl), decode).then((got) => {
     // Back in the order of her lines, a null where a line has no file.
     let k = 0;
     const all = table.map((l) => (l === null ? null : (got[k++] ?? null)));

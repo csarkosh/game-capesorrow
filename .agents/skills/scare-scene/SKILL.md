@@ -202,9 +202,13 @@ table each frame, and plays the frame's sounds in order. Under 30 frames a secon
 last eight in a screen frame) and shows the skipped frame that matters more in place of the one the screen lands on
 (black, then red, then a glimpse). `clock.ts` counts only time played: Escape stands it still.
 
-`layers.ts` draws six fixed elements over the page, above the canvas and HUD and under the pause panel and the title
-card (z-index 17): the torn picture (torn, or split red from blue), the tint (a hue blend), the light (a dodge), the black, the
-clip's canvas (screened, so its black is nothing; the static over the picture is drawn on it), and the edges. None takes a pointer or focus, and none is read by assistive technology.
+`layers.ts` draws seven fixed elements. The picture's own three (the torn picture, torn or split red from blue by a compositor
+filter; the static over the picture, screened; the edges) go right after the game's canvas (`createScare` hands it as `under`), with no
+stacking of their own, so they lie under the HUD and its captions: a distortion never covers a caption. The other four are over the
+page, above the canvas and HUD and under the pause panel and the title card (z-index 17): the tint (a hue blend), the light (a dodge),
+the black, and the clip's canvas (screened, so its black is nothing). None takes a pointer or focus, and none is read by assistive
+technology. On the low tier there is no split (`split: false`): the tear, the static and the edges only. The game's picture is read
+for a gated section only while its gate is open and `GATE_GRACE` (0.5 s) after it shuts.
 
 ### The calls
 

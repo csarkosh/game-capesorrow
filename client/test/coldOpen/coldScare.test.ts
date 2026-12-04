@@ -884,7 +884,7 @@ describe("the cold-open game and its scare", () => {
 });
 
 describe("the cold open's scare and the game's picture", () => {
-  it("reads the game's picture from the first visit's distortion, through the walk and the last's hold, and lets it go at the sting; never under calm", () => {
+  it("reads the game's picture from the lull until the build's last torn frame, and lets it go there, before the catch", () => {
     vi.stubGlobal("matchMedia", () => ({ matches: false }));
     const time = handTime();
     const log: string[] = [];
@@ -893,39 +893,61 @@ describe("the cold open's scare and the game's picture", () => {
     const layers = { show: () => undefined, clear: () => undefined, size: () => undefined, warm: () => undefined, fit: () => undefined, composite: () => undefined, dispose: () => undefined };
     const frames = { count: 52, decoded: 52, width: 640, height: 360, failed: false, step: () => undefined, image: () => null, dispose: () => undefined };
     const feed = { image: () => null, width: 0, height: 0, dispose: () => void log.push(`let go ${time.now()}`) };
-    const make = (calm: boolean) => createScare({ url: "u", doc: doc as never, win: win as never, score: coldScore, calm: () => calm, game: { width: 1280, height: 720 } as never, now: time.now, later: time.later, frames: frames as never, layers: layers as never, makeFeed: () => (log.push(`made ${time.now()}`), feed as never) });
-    const scare = make(false);
+    const scare = createScare({ url: "u", doc: doc as never, win: win as never, score: coldScore, calm: () => false, game: { width: 1280, height: 720 } as never, now: time.now, later: time.later, frames: frames as never, layers: layers as never, makeFeed: () => (log.push(`made ${time.now()}`), feed as never) });
     scare.step(true);
-    scare.anchor("visit1");
+    scare.anchor("lull");
     expect(log).toEqual(["made 0"]);
-    // Kept through the visits, whatever the gate, and through the hold (the last's distortion runs under the build to the sting).
-    for (const anchor of ["visit3", "visit6", "lull"]) {
-      for (let k = 0; k < 6 * 60; k++) {
-        time.advance(1000 / 60);
-        scare.step(true);
-      }
-      scare.anchor(anchor);
-    }
-    for (let k = 0; k < 4 * 60; k++) {
+    // The build's last torn frame is its 105th; it ends at 107 (3.6 s): let go on the first frame past it.
+    for (let k = 0; k < 6 * 60; k++) {
       time.advance(1000 / 60);
       scare.step(true);
     }
-    expect(log).toHaveLength(1);
-    scare.expect("sting", 770);
-    time.advance(770);
-    scare.anchor("sting");
-    scare.step(true);
-    expect(log).toHaveLength(2);
-    expect(log[1]).toBe(`let go ${time.now()}`);
-    scare.dispose();
-    // Under calm: nothing of the picture read at all.
-    log.length = 0;
-    const calm = make(true);
-    calm.step(true);
-    for (const anchor of ["visit1", "lull", "sting"]) calm.anchor(anchor);
-    calm.step(true);
-    expect(log).toEqual([]);
-    calm.dispose();
+    expect(log.length).toBe(2);
+    const at = Number(log[1]!.split(" ")[2]);
+    expect(at).toBeGreaterThan((105 * 1000) / 30);
+    expect(at).toBeLessThanOrEqual((107 * 1000) / 30 + 1000 / 60 + 1e-6);
     vi.unstubAllGlobals();
+    scare.dispose();
+  });
+});
+
+describe("the cold open's distortion and the captions", () => {
+  it("never draws over the HUD on the last's split frames: the picture's own layers lie under it, and nothing opaque over it in the hold", async () => {
+    const { FakeEl } = await import("../scare/fakeDom.js");
+    const { createScareLayers, SCARE_Z } = await import("../../src/game/scare/layers.js");
+    const { doc, body, made } = fakeDoc();
+    const container = new FakeEl("div");
+    const game = new FakeEl("canvas");
+    game.width = 1280;
+    game.height = 720;
+    /** The HUD, its caption in it. */
+    const hud = new FakeEl("div");
+    body.append(container);
+    container.append(game, hud);
+    const picture = { image: () => game, width: 1280, height: 720 };
+    const layers = createScareLayers(doc as never, SCARE_Z, picture as never, { under: game as never });
+    const el = (name: string) => made.find((e) => e.getAttribute("data-scare") === name)!;
+    const over = ["tint", "light", "black", "clip"].map(el);
+    // The picture's own lie between the game and the HUD, stacked in the page's order.
+    expect(container.children.indexOf(hud)).toBeGreaterThan(container.children.indexOf(el("edge")));
+    const parts = coldScore().full;
+    const seen7 = parts.find((p) => p.name === "seen7")!;
+    const build = parts.find((p) => p.name === "build")!;
+    let splits = 0;
+    for (const l of seen7.looks) {
+      layers.show(l!, null);
+      if (l!.split > 0) splits++;
+      // Over the HUD: nothing at all on the last's own frames.
+      for (const e of over) expect(e.style.visibility, `${e.getAttribute("data-scare")}`).not.toBe("visible");
+    }
+    expect(splits).toBe(seen7.looks.length);
+    // The build's frames over it: only the blends (the tint, the light, a glimpse screened), never the black.
+    for (const l of build.looks) {
+      if (l === null) continue;
+      layers.show(l, { width: 640, height: 360 } as never);
+      expect(el("black").style.visibility).not.toBe("visible");
+      expect(el("torn").parent).toBe(container);
+    }
+    layers.dispose();
   });
 });

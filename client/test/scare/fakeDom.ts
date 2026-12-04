@@ -7,7 +7,7 @@ export class FakeCtx {
   calls: Call[] = [];
   private props: Record<string, unknown> = {};
   constructor() {
-    for (const p of ["globalAlpha", "globalCompositeOperation", "fillStyle", "imageSmoothingEnabled"]) {
+    for (const p of ["globalAlpha", "globalCompositeOperation", "fillStyle", "imageSmoothingEnabled", "filter"]) {
       Object.defineProperty(this, p, {
         get: () => this.props[p],
         set: (v: unknown) => {
@@ -114,9 +114,19 @@ export class FakeEl {
   }
   append(...els: FakeEl[]): void {
     for (const el of els) {
+      el.remove();
       el.parent = this;
       this.children.push(el);
     }
+  }
+  /** Put after this one in its parent, in order. */
+  after(...els: FakeEl[]): void {
+    const p = this.parent;
+    if (p === null) return;
+    for (const el of els) el.remove();
+    const at = p.children.indexOf(this) + 1;
+    p.children.splice(at, 0, ...els);
+    for (const el of els) el.parent = p;
   }
   remove(): void {
     if (this.parent === null) return;
@@ -225,6 +235,11 @@ export function fakeDoc() {
     listeners: new FakeEl("document"),
     createElement(tag: string): FakeEl {
       const el = tag === "video" ? new FakeVideo() : new FakeEl(tag);
+      made.push(el);
+      return el;
+    },
+    createElementNS(_ns: string, tag: string): FakeEl {
+      const el = new FakeEl(tag);
       made.push(el);
       return el;
     },

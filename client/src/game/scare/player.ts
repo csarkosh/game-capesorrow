@@ -103,11 +103,17 @@ export type ScarePlayer = {
   release(): void;
   /** Whether it plays the calm variant: read as its first section starts; null before. */
   readonly calm: boolean | null;
-  /** Whether a torn frame may still come: a section with one, not over and not past its end. False before the first section. */
+  /**
+   * Whether a torn or split frame may still come: a section with one whose anchor has come or is told ahead, not over and not past its
+   * end, and under a gate only while it is open and `GATE_GRACE` after it shuts. False before the first section.
+   */
   readonly tornAhead: boolean;
   /** Each screen frame told to `fn` (a record made only while one is set); null stops it. */
   trace(fn: ((frame: ScareTrace) => void) | null): void;
 };
+
+/** How long after a gate shuts the game's picture is still read for the sections under it (s of the clock): no feed made again at once as the figure comes back into the frame. */
+export const GATE_GRACE = 0.5;
 
 /** A thousandth of a frame, so a time on a frame's edge counts as that frame. */
 const EDGE = 1e-6;
@@ -183,8 +189,9 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
     if (name !== null) gainOf(name)?.(level);
   };
   let calm: boolean | null = null;
-  /** The gates the scene holds open, by name. */
+  /** The gates the scene holds open, by name, and when on the clock each was last shut. */
   const gates: Record<string, boolean> = {};
+  const shutAt: Record<string, number> = {};
   /** The part's frame `f` frames from its anchor, wrapped within its loop where it is one. */
   const inLoop = (p: ScarePart, f: number): number => (p.loop && f >= p.end && p.end > p.from ? p.from + ((f - p.from) % (p.end - p.from)) : f);
   const shut = (p: ScarePart): boolean => p.gate !== null && gates[p.gate] !== true;
@@ -489,6 +496,7 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
       return false;
     },
     gate(name, open) {
+      if (!open && gates[name] === true) shutAt[name] = deps.clock();
       gates[name] = open;
     },
     get section() {
@@ -528,8 +536,10 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
       for (let i = 0; i < parts.length; i++) {
         const p = parts[i] as ScarePart;
         if (!p.torn || over[i] === 1) continue;
-        // A loop reads it until a later anchor ends it, whatever its gate (no feed made as a figure comes into the frame).
-        if (Number.isNaN(anchorAt[i] as number) && p.loop) continue;
+        // Nothing for a section whose anchor has neither come nor been told ahead.
+        if (Number.isNaN(anchorAt[i] as number)) continue;
+        // A section under a gate: only while it is open, and `GATE_GRACE` after it shuts.
+        if (p.gate !== null && gates[p.gate] !== true && !(t - (shutAt[p.gate] ?? Number.NEGATIVE_INFINITY) < GATE_GRACE)) continue;
         if (p.loop || came[i] === 0 || Math.floor((t - (anchorAt[i] as number)) * SCARE_FPS + EDGE) < p.end) return true;
       }
       return false;

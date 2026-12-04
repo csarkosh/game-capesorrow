@@ -219,6 +219,9 @@ export const COLD_MIX = Object.freeze({
 
 export type ColdMix = { -readonly [K in keyof typeof COLD_MIX]: number };
 
+/** The tick of static as a visit is gone between two frames: the crackle at this share of the mix's level. */
+export const LEAVE_TICK = 0.4;
+
 /** A level in dB as a gain. */
 export const dbGain = (db: number): number => Math.pow(10, db / 20);
 
@@ -279,6 +282,10 @@ export const BREATH_HOLD_TAU = 0.02;
 export const BREATH_FRIGHTENED_PEAK = 0.62;
 export const BREATH_SETTLED_PEAK = 0.34;
 export const SWELL_PEAK = 0.62;
+/** The crackle's render's peak, as rendered (`scene.json`'s pins hold it, under this): the tick a visit leaves with is a share of it. */
+export const CRACKLE_PEAK = 0.85;
+/** The least of her file her reaction is spoken at over the creature's line (visits 5 to 7): the creature's line is brought down under it. */
+export const HER_OVER_LEAST = 0.4;
 /**
  * What else sounds with a visit's voice, at its loudest: under the last's hold the swell's and the build's peaks (each frame's tear and
  * crackle levelled together up to `burst`); and the creature's rattle (`rattle`). For her reaction, also the share of the creature's line's
@@ -299,12 +306,36 @@ export const RATTLE_GAIN = 1 / 3;
  */
 export const RATTLE_SUM = 1.13;
 
-/** What sounds under a visit's voices besides it: the motif's phrase (visits 1 to 4), the held breath (both loops, at its sprint's lift), and the reserve's. */
+/**
+ * What sounds under a visit's voices besides them: the motif's phrase (visits 1 to 4), the held breath (both loops, at its sprint's lift),
+ * the tick of static a figure leaves with (it may leave while they sound), and the reserve's.
+ */
 function under(n: number, mix: ColdMix, reserve: VoiceReserve): number {
   const motif = Math.round(n) <= VISIT_MOTIF.length ? dbGain(visitVoiceDb(n, mix) - MOTIF_UNDER_VOICE) : 0;
   // Both breaths, as the first visit's crossfade from the settled one may still have them both.
   const breath = (BREATH_FRIGHTENED_PEAK * dbGain(mix.breathFrightened) + BREATH_SETTLED_PEAK * dbGain(mix.breathSettled)) * dbGain(Math.max(0, mix.breathSprint) + BREATH_HELD_DB);
-  return motif + breath + Math.max(0, reserve.swell ?? 0) + Math.max(0, reserve.build ?? 0) + Math.max(0, reserve.rattle ?? 0);
+  const tick = LEAVE_TICK * dbGain(mix.crackle) * CRACKLE_PEAK;
+  return motif + breath + tick + Math.max(0, reserve.swell ?? 0) + Math.max(0, reserve.build ?? 0) + Math.max(0, reserve.rattle ?? 0);
+}
+
+/** The creature's line under her reaction: its file's peak, the level it is spoken at, and its loudest from her start on as a share of its peak. */
+export type Over = { readonly theirPeak: number; readonly theirLevel: number; readonly after: number };
+
+/**
+ * Her reaction spoken over the creature's line (visits 5 to 7), for her file's peak: at full, or less where with the creature's line from
+ * her start on and what sounds under them it would pass the ceiling less the margin; never under `HER_OVER_LEAST`, the creature's line
+ * brought down from her start to make the room (`creature`, its new level), to nothing if it must.
+ */
+export function overLevels(n: number, herPeak: number, over: Over, mix: ColdMix, reserve: VoiceReserve = {}): { level: number; creature: number } {
+  const ceiling = dbGain(SUM_CEILING_DB - SUM_MARGIN_DB);
+  const room = ceiling - under(n, mix, reserve);
+  const theirs = Math.max(0, over.theirPeak * Math.min(1, Math.max(0, over.after)));
+  if (!(herPeak > 0)) return { level: 1, creature: over.theirLevel };
+  const level = Math.min(1, (room - over.theirLevel * theirs) / herPeak);
+  if (level >= HER_OVER_LEAST) return { level, creature: over.theirLevel };
+  const least = Math.min(1, HER_OVER_LEAST, Math.max(0, room / herPeak));
+  const creature = theirs > 0 ? Math.max(0, Math.min(over.theirLevel, (room - least * herPeak) / theirs)) : over.theirLevel;
+  return { level: least, creature };
 }
 
 /**

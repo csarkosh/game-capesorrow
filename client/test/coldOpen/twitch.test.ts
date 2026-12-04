@@ -95,8 +95,8 @@ function burstsOf(f: Frame[], j: Joint): { first: number; steps: number; rattles
 }
 
 /**
- * A visit's time on the stage after its voice's beat, as the spec's table shows it (its time seen, and the second the first two once took
- * to fade, less the turn of the view to it): it stays while she looks, so this is what a player who looks at it for that long sees.
+ * A visit's least time on the stage after its voice's beat for a player who keeps looking at it: its `seen`, a second more for the first
+ * two, less the turn of the view to it.
  */
 const stageTime = (n: number): number => {
   const v = VISITS[n - 1]!;

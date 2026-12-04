@@ -5,9 +5,9 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CREATURE_LINES, CREATURE_MANIFEST } from "../../src/game/coldOpen/creatureLines.js";
-import { VOICE_RING, createHerVoice, creatureTable, fadeTail, herTable, visitLines, type HerFiles } from "../../src/game/coldOpen/herVoice.js";
+import { OVER_AT, OVER_FROM, VOICE_RING, createHerVoice, creatureTable, fadeTail, herTable, loadHerLines, visitLines, visitSeconds, type HerFiles } from "../../src/game/coldOpen/herVoice.js";
 import { HER_LINES } from "../../src/game/coldOpen/herLines.js";
 
 const AUDIO = `${fileURLToPath(new URL("../../", import.meta.url))}assets/audio/`;
@@ -77,7 +77,7 @@ describe("a visit's voices", () => {
     const seq = visitLines(n);
     expect(seq.map((l) => l.words)).toEqual([CREATURE_LINES[n - 1]!.caption, HER_LINES[n]!.caption]);
     expect(seq[1]!.at).toBeCloseTo(creatureTable()[n - 1]!.seconds, 9);
-    r.voice.visit(n, { creature: () => 0.4, her: () => 0.7 });
+    r.voice.visit(n, { creature: () => 0.4, her: () => ({ level: 0.7 }) });
     expect(r.log.filter((l) => l.startsWith("speak"))).toEqual([`speak ${CREATURE_LINES[n - 1]!.file} 0.4`]);
     let t = 0;
     for (; t < seq[1]!.at - DT; t += DT) r.voice.step(DT, true);
@@ -106,24 +106,120 @@ describe("a visit's voices", () => {
 
   it("a pause in the creature's line cuts it, and play speaks it again from its start; hers still follows its end", () => {
     const r = setUp();
-    r.voice.visit(6, {});
+    r.voice.visit(4, {});
     for (let i = 0; i < 60; i++) r.voice.step(DT, true);
     r.voice.step(DT, false);
     expect(r.log.at(-1)).toBe("cut");
     r.log.length = 0;
     r.voice.step(DT, true);
-    expect(r.log.filter((l) => l.startsWith("speak"))).toEqual([`speak ${CREATURE_LINES[5]!.file} 1`]);
+    expect(r.log.filter((l) => l.startsWith("speak"))).toEqual([`speak ${CREATURE_LINES[3]!.file} 1`]);
     let t = 0;
-    while (!r.log.some((l) => l.startsWith(`speak ${HER_LINES[6]!.file}`)) && t < 20) {
+    while (!r.log.some((l) => l.startsWith(`speak ${HER_LINES[4]!.file}`)) && t < 20) {
       r.voice.step(DT, true);
       t += DT;
     }
-    expect(Math.abs(t - creatureTable()[5]!.seconds)).toBeLessThan(3 * DT);
+    expect(Math.abs(t - creatureTable()[3]!.seconds)).toBeLessThan(3 * DT);
   });
 
   it("with no creature's file in the build, speaks hers at once, as before", () => {
     const r = setUp({ creature: false });
     r.voice.visit(3, {});
     expect(r.log.filter((l) => l.startsWith("speak"))).toEqual([`speak ${HER_LINES[3]!.file} 1`]);
+  });
+});
+
+describe("her reaction over the creature's line, at the end of the walk", () => {
+  /** A decoded line of `seconds` at 100 a second: loud (`peak`) to its middle, half as loud after. */
+  const line = (seconds: number, name: string, peak = 0.8) => {
+    const data = new Float32Array(Math.round(seconds * 100)).map((_, i, a) => (i < a.length / 2 ? peak : peak / 2));
+    return { duration: seconds, name, numberOfChannels: 1, length: data.length, sampleRate: 100, getChannelData: () => data } as unknown as AudioBuffer;
+  };
+  function setUp() {
+    const log: string[] = [];
+    const files: HerFiles = { lines: HER_LINES.map((l) => line(2, l.file)), parts: [], creature: CREATURE_LINES.map((l) => line(4, l.file)) };
+    const voice = createHerVoice(
+      {
+        speak: (b, level) => void log.push(`speak ${(b as unknown as { name: string }).name} ${level}`),
+        cut: () => void log.push("cut"),
+        caption: () => undefined,
+        creature: {
+          play: (b, level) => void log.push(`play ${(b as unknown as { name: string }).name} ${level}`),
+          to: (level) => void log.push(`to ${level}`),
+          cut: () => void log.push("cut theirs"),
+        },
+      },
+      () => files,
+    );
+    return { voice, log };
+  }
+
+  it("starts her reaction `OVER_AT` (1.0 s) after the beat at visits 5 to 7, over the creature's line; as its line ends at visits 1 to 4", () => {
+    expect(OVER_AT).toBe(1);
+    expect(OVER_FROM).toBe(5);
+    for (let n = 1; n <= 7; n++) {
+      const seq = visitLines(n);
+      expect(seq[1]!.at, `visit ${n}`).toBeCloseTo(n >= 5 ? Math.min(OVER_AT, creatureTable()[n - 1]!.seconds) : creatureTable()[n - 1]!.seconds, 9);
+      // Its voices last to the later of the two ends.
+      expect(visitSeconds(n), `visit ${n}`).toBeCloseTo(Math.max(seq[0]!.seconds, seq[1]!.at + seq[1]!.seconds), 9);
+    }
+  });
+
+  it("plays the creature's line on its own voice, and as hers comes in over it, levels hers with what is left of its line and brings it down as asked", () => {
+    const r = setUp();
+    const asked: unknown[] = [];
+    r.voice.visit(6, {
+      creature: () => 0.5,
+      her: (peak, lead, over) => {
+        asked.push(over);
+        return { level: 0.4, creature: 0.2 };
+      },
+    });
+    expect(r.log).toEqual([`play ${CREATURE_LINES[5]!.file} 0.5`]);
+    for (let t = 0; t < 1.05; t += 1 / 60) r.voice.step(1 / 60, true);
+    // Her line at 1.0 s, levelled with the creature's line from then: its loudest still ahead, its peak, its level.
+    expect(asked).toEqual([{ theirPeak: Math.fround(0.8), theirLevel: 0.5, after: 1 }]);
+    expect(r.log.slice(1)).toEqual(["to 0.2", `speak ${HER_LINES[6]!.file} 0.4`]);
+    // A pause cuts both voices.
+    r.log.length = 0;
+    r.voice.step(1 / 60, false);
+    expect(r.log).toContain("cut");
+    expect(r.log).toContain("cut theirs");
+  });
+
+  it("a next visit cuts both voices", () => {
+    const r = setUp();
+    r.voice.visit(7, {});
+    for (let t = 0; t < 1.5; t += 1 / 60) r.voice.step(1 / 60, true);
+    r.log.length = 0;
+    r.voice.cut();
+    expect(r.log).toContain("cut");
+    expect(r.log).toContain("cut theirs");
+  });
+});
+
+describe("the voices' files", () => {
+  it("hands her lines over as soon as they are in, without waiting on the creature's, which come in after", async () => {
+    let release: (() => void) | null = null;
+    const theirs = new Promise<void>((r) => void (release = r));
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (String(url).includes("coldvoice")) await theirs;
+      return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) };
+    });
+    const made = (seconds: number) => ({ numberOfChannels: 1, length: seconds * 48_000, sampleRate: 48_000, getChannelData: () => new Float32Array(seconds * 48_000), copyToChannel: () => undefined });
+    vi.stubGlobal("OfflineAudioContext", class {
+      decodeAudioData = async () => made(4);
+      createBuffer = (_c: number, length: number) => made(length / 48_000);
+    });
+    try {
+      const got = await loadHerLines(new AbortController().signal);
+      // Hers are in (wherever the build has them); the creature's not yet.
+      expect(got.creature?.every((b) => b === null)).toBe(true);
+      release!();
+      await new Promise((r) => setTimeout(r, 0));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(got.creature?.some((b) => b !== null)).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

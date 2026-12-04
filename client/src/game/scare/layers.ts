@@ -1,19 +1,23 @@
 /**
- * A scare's layers: what the player (`player.ts`) has drawn over the game's canvas, a look at a time. Six elements fixed over the whole
- * page, in this order, at `SCARE_Z` (over the canvas, the HUD and the touch layer, under the pause panel and the title card), each in the
- * document's body (as the title card is, so the shell's emptying of its container never takes them), each its own blend with what is
- * under it, so no blend reads the game's picture back (only the torn picture reads it, on a torn frame):
+ * A scare's layers: what the player (`player.ts`) has drawn over the game's canvas, a look at a time. Seven elements fixed over the whole
+ * page, each its own blend with what is under it, so no blend reads the game's picture back (only the torn picture reads it, on a torn
+ * or split frame). The picture's own three (the torn picture, the static over it and the edges) are put right after the game's canvas
+ * where it is given (`under`), with no stacking of their own, so they lie over the game and under the HUD and its captions; the rest
+ * are in the document's body (as the title card is, so the shell's emptying of its container never takes them) at `SCARE_Z` (over the
+ * canvas, the HUD and the touch layer, under the pause panel and the title card):
  *
- *     game's canvas ─ torn picture ─ tint (hue) ─ light (color-dodge) ─ black ─ clip canvas (screen) ─ edges ─ pause panel, title card
+ *     game's canvas ─ torn picture ─ static over it (screen) ─ edges ─ HUD ─ touch layer ─ tint (hue) ─ light (color-dodge) ─ black
+ *       ─ clip canvas (screen) ─ pause panel, title card
  *
  * - **The torn picture** (2D, the game's picture's size, laid as the game's canvas is: the whole page) is shown on a torn frame only: on it
  *   a few bands of the game's picture (`feed.ts`: the frame of its canvas's own stream, a frame or so late), each drawn back shifted
  *   sideways over a black sliver where it was. It lies under the tint, so the torn bands are tinted with the rest. Nothing is read of the
  *   game's picture on any other frame. Where it cannot be read (none given, or no frame of it yet), the scare tears its own layers
  *   instead: the tint's edge cut in the bands (`clip-path`), as the clip's bands are. **Split** (a frame with `split`), it is the whole
- *   picture again, split red from blue: three copies of it, each cut to one colour on a canvas off the page the picture's size (made the
- *   first time a frame splits), added onto it, the red moved one way by the split and the blue the other; a torn split frame then copies
- *   each band over itself shifted and blacks the sliver it leaves. Where the picture cannot be read, nothing is split.
+ *   picture copied once (one full-size pass), and the compositor splits it by an SVG filter on the element (its red moved back by the
+ *   split, its blue on, its green where it was, in shares of the element's width); a torn split frame then copies each band over itself
+ *   shifted and blacks the sliver it leaves. Where the picture cannot be read, or the layers are told not to split (`split`: the low
+ *   tier), nothing is split.
  * - **The tint** is a colour laid over with `mix-blend-mode: hue`: the picture turned to the colour's hue, keeping its own saturation and
  *   light, on the compositor.
  * - **The light** raises the picture's own light where a state with no clip is brighter: a grey dodged over it (`color-dodge`: the picture
@@ -27,8 +31,9 @@
  *   static multiplied by the clip's inverse, which is made on a second canvas off the page, `scratch`); or the patterned static
  *   (`pattern.ts`), painted into the pixels of a third canvas off the page, half the frame's size, and drawn from it scaled up to the
  *   canvas without smoothing (the grain is coarse): the canvas, its pixels and the painter are made once, with the static's patterns,
- *   and a frame of it paints into them, allocating nothing. **The static over the picture** (`snow`): the same static, at its strength,
- *   screened over the clip's canvas (black, or the clip), with no black under it, so it lies white over the game that is still seen.
+ *   and a frame of it paints into them, allocating nothing.
+ * - **The static over the picture** (`snow`): the same static, at its strength, on a canvas of its own the clip canvas's size, screened
+ *   over the game that is still seen.
  * - **The edges** (`edge`): a radial gradient laid over everything, clear in the middle to dark at the edges, as dark as the look says.
  *
  * None of them takes a pointer or focus (`pointer-events: none`, `inert`, no `tabindex`) or is read by assistive technology
@@ -58,9 +63,6 @@ const STATIC_FLOOR = 0.45;
 /** The edges' darkness: clear to this share of the ellipse through the edges' middles, as dark as the look says at this share. */
 export const EDGE_CLEAR = 0.55;
 export const EDGE_DARK = 1.15;
-/** The split's three copies, each cut to its colour and moved by this many times the split: the green where it was, the red back, the blue on. */
-const SPLIT_COLOURS: readonly string[] = ["#00ff00", "#ff0000", "#0000ff"];
-const SPLIT_MOVES: readonly number[] = [0, -1, 1];
 
 /** The looks the layers are warmed with: static with the clip dark on it, and static with it screened, mirrored and brightened over. */
 const WARM_BASE: ScareLook = {
@@ -95,38 +97,47 @@ function mix(n: number): number {
   return (t ^ (t >>> 14)) >>> 0;
 }
 
-export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | null = null): ScareSurface {
-  const cover = (el: HTMLElement): void => {
+/** How the layers stand on the page: `under`, the game's canvas, after which the picture's own layers are put (so they lie under the HUD); `split`, whether the picture is split at all (not on the low tier). */
+export type ScareLayersOptions = { readonly under?: Element | null; readonly split?: boolean };
+
+let filters = 0;
+
+export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | null = null, opts: ScareLayersOptions = {}): ScareSurface {
+  const splits = opts.split !== false;
+  const under = opts.under !== null && opts.under !== undefined && typeof (opts.under as Partial<Element>).after === "function" ? opts.under : null;
+  const cover = (el: HTMLElement, name: string, own = false): void => {
     el.setAttribute("aria-hidden", "true");
     el.setAttribute("inert", "");
+    el.setAttribute("data-scare", name);
     Object.assign(el.style, {
       position: "fixed",
       top: "0",
       left: "0",
       width: "100%",
       height: "100%",
-      zIndex: String(z),
+      // The picture's own layers, by the game's canvas, stack with it in the page's order: under the HUD that comes after it.
+      zIndex: own && under !== null ? "" : String(z),
       pointerEvents: "none",
       userSelect: "none",
       visibility: "hidden",
     });
   };
   const torn = doc.createElement("canvas");
-  cover(torn);
+  cover(torn, "torn", true);
   Object.assign(torn.style, { mixBlendMode: "normal", objectFit: "fill" });
   torn.width = Math.max(2, game?.width ?? 0);
   torn.height = Math.max(2, game?.height ?? 0);
   const tint = doc.createElement("div");
-  cover(tint);
+  cover(tint, "tint");
   Object.assign(tint.style, { mixBlendMode: "hue", clipPath: "none" });
   const light = doc.createElement("div");
-  cover(light);
+  cover(light, "light");
   light.style.mixBlendMode = "color-dodge";
   const black = doc.createElement("div");
-  cover(black);
+  cover(black, "black");
   black.style.background = "#000";
   const canvas = doc.createElement("canvas");
-  cover(canvas);
+  cover(canvas, "clip");
   Object.assign(canvas.style, { mixBlendMode: "screen", objectFit: "cover", objectPosition: "center" });
   canvas.width = 2;
   canvas.height = 2;
@@ -138,20 +149,55 @@ export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | 
   const sctx = scratch.getContext("2d");
   const tctx = torn.getContext("2d");
   if (ctx === null || sctx === null || tctx === null) throw new Error("the scare's layers need a 2D canvas");
+  /** The static over the game's picture: its own canvas, screened, under the HUD. */
+  const snow = doc.createElement("canvas");
+  cover(snow, "snow", true);
+  Object.assign(snow.style, { mixBlendMode: "screen", objectFit: "cover", objectPosition: "center" });
+  snow.width = 2;
+  snow.height = 2;
+  const nctx = snow.getContext("2d");
+  if (nctx === null) throw new Error("the scare's layers need a 2D canvas");
   const edge = doc.createElement("div");
-  cover(edge);
+  cover(edge, "edge", true);
   edge.style.mixBlendMode = "normal";
-  doc.body.append(torn, tint, light, black, canvas, edge);
-  /** The picture cut to one colour, for the split: made the first time a frame splits, the torn picture's size. */
-  let chan: HTMLCanvasElement | null = null;
-  let cctx: CanvasRenderingContext2D | null = null;
+  // The split: a filter the compositor runs over the torn picture (its red moved back, its blue on, in shares of its width).
+  const SVG = "http://www.w3.org/2000/svg";
+  const filterId = `scare-split-${++filters}`;
+  const svg = doc.createElementNS(SVG, "svg") as SVGSVGElement;
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("width", "0");
+  svg.setAttribute("height", "0");
+  svg.setAttribute("style", "position: absolute; width: 0; height: 0; overflow: hidden");
+  const filter = doc.createElementNS(SVG, "filter");
+  for (const [k, v] of [["id", filterId], ["primitiveUnits", "objectBoundingBox"], ["color-interpolation-filters", "sRGB"], ["x", "-0.05"], ["width", "1.1"]] as const) filter.setAttribute(k, v);
+  const prim = (tag: string, attrs: Record<string, string>): Element => {
+    const e = doc.createElementNS(SVG, tag);
+    for (const k of Object.keys(attrs)) e.setAttribute(k, attrs[k] as string);
+    filter.append(e);
+    return e;
+  };
+  const ONLY = (r: number, g: number, b: number): string => `${r} 0 0 0 0  0 ${g} 0 0 0  0 0 ${b} 0 0  0 0 0 1 0`;
+  prim("feColorMatrix", { in: "SourceGraphic", type: "matrix", values: ONLY(1, 0, 0), result: "red" });
+  const redOff = prim("feOffset", { in: "red", dx: "0", dy: "0", result: "redOff" });
+  prim("feColorMatrix", { in: "SourceGraphic", type: "matrix", values: ONLY(0, 1, 0), result: "green" });
+  prim("feColorMatrix", { in: "SourceGraphic", type: "matrix", values: ONLY(0, 0, 1), result: "blue" });
+  const blueOff = prim("feOffset", { in: "blue", dx: "0", dy: "0", result: "blueOff" });
+  prim("feComposite", { in: "redOff", in2: "green", operator: "arithmetic", k2: "1", k3: "1", result: "redGreen" });
+  prim("feComposite", { in: "redGreen", in2: "blueOff", operator: "arithmetic", k2: "1", k3: "1" });
+  svg.append(filter);
+  doc.body.append(svg);
+  // The picture's own three by the game's canvas where it is given (under the HUD), else first in the body; the rest over the page.
+  if (under !== null) (under as Element & { after(...e: Node[]): void }).after(torn, snow, edge);
+  else doc.body.append(torn, snow, edge);
+  doc.body.append(tint, light, black, canvas);
   let patterns: CanvasPattern[] = [];
+  let snowPatterns: CanvasPattern[] = [];
   /** The patterned static's own canvas off the page, its pixels and its painter: made once, with the static's patterns. */
   let patternPic: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; image: ImageData; painter: ReturnType<typeof createPatternPainter> } | null = null;
 
   // What is shown, as written to the page.
-  let tornOn = false, tintOn = false, lightOn = false, blackOn = false, canvasOn = false, edgeOn = false;
-  let tintColour = "", tintPath = "none", lightGrey = "", edgeDark = -1;
+  let tornOn = false, tintOn = false, lightOn = false, blackOn = false, canvasOn = false, edgeOn = false, snowOn = false;
+  let tintColour = "", tintPath = "none", lightGrey = "", edgeDark = -1, splitBy = -1, filterOn = "";
   let tintBands: Float64Array | null = null;
   let gone = false;
 
@@ -171,6 +217,16 @@ export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | 
     edgeDark = dark;
     edge.style.background = `radial-gradient(ellipse closest-side at 50% 50%, rgba(0, 0, 0, 0) ${Math.round(EDGE_CLEAR * 100)}%, rgba(0, 0, 0, ${dark}) ${Math.round(EDGE_DARK * 100)}%)`;
   };
+  /** The split's filter on the torn picture by `by` of its width (none at 0), its offsets written only as they change. */
+  const setSplit = (by: number): void => {
+    const want = by > 0 ? `url(#${filterId})` : "none";
+    if (want !== filterOn) torn.style.filter = filterOn = want;
+    if (by > 0 && by !== splitBy) {
+      splitBy = by;
+      redOff.setAttribute("dx", String(-by));
+      blueOff.setAttribute("dx", String(by));
+    }
+  };
   /** The game's canvas's size on the torn picture, where it has changed (and under the cover as it is warmed). */
   const fitTorn = (): void => {
     if (game === null || !(game.width > 0 && game.height > 0)) return;
@@ -181,11 +237,11 @@ export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | 
     }
   };
   /**
-   * The game's picture torn and split as the look has it, read now: where it splits, the whole picture split red from blue, its bands
-   * then copied over themselves shifted, each sliver left black; else its bands, drawn back shifted over a black sliver where each was.
-   * False where it cannot be read.
+   * The game's picture torn or split as the look has it, read now. Split: the whole picture copied once (the compositor's filter splits
+   * it), its bands, where torn, copied over themselves shifted, each sliver left black: one full-size pass and the bands. Else its bands,
+   * drawn back shifted over a black sliver where each was. False where it cannot be read.
    */
-  const tear = (bands: Float64Array | null, split: number): boolean => {
+  const tear = (bands: Float64Array | null, split: boolean): boolean => {
     const image = game?.image() ?? null;
     if (image === null) return false;
     fitTorn();
@@ -194,31 +250,8 @@ export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | 
     tctx.globalAlpha = 1;
     tctx.globalCompositeOperation = "source-over";
     tctx.clearRect(0, 0, W, H);
-    if (split > 0) {
-      if (chan === null) {
-        chan = doc.createElement("canvas");
-        cctx = chan.getContext("2d");
-      }
-      const cc = cctx;
-      if (cc === null) return false;
-      if (chan.width !== W || chan.height !== H) {
-        chan.width = W;
-        chan.height = H;
-      }
-      cc.setTransform(1, 0, 0, 1, 0, 0);
-      cc.globalAlpha = 1;
-      const d = split * W;
-      // Each colour of the picture alone (the picture multiplied by it), added onto the torn picture where that colour is moved to.
-      for (let k = 0; k < 3; k++) {
-        cc.globalCompositeOperation = "source-over";
-        cc.drawImage(image, 0, 0, W, H);
-        cc.globalCompositeOperation = "multiply";
-        cc.fillStyle = SPLIT_COLOURS[k] as string;
-        cc.fillRect(0, 0, W, H);
-        tctx.globalCompositeOperation = k === 0 ? "source-over" : "lighter";
-        tctx.drawImage(chan, (SPLIT_MOVES[k] as number) * d, 0);
-      }
-      tctx.globalCompositeOperation = "source-over";
+    if (split) {
+      tctx.drawImage(image, 0, 0, W, H);
       if (bands === null) return true;
       tctx.fillStyle = "#000";
       for (let i = 0; i < bands.length; i += 3) {
@@ -267,6 +300,8 @@ export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | 
       t.putImageData(img, 0, 0);
       const pattern = ctx.createPattern(tile, "repeat");
       if (pattern !== null) patterns.push(pattern);
+      const own = nctx.createPattern(tile, "repeat");
+      if (own !== null) snowPatterns.push(own);
     }
   };
 
@@ -310,19 +345,28 @@ export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | 
     }
   };
 
-  /** The static at `alpha`, a pattern and its place by the frame's own number, laid on the clip's canvas by `op`. */
-  const grain = (look: ScareLook, alpha: number, op: GlobalCompositeOperation, W: number, H: number): void => {
+  /** The static at `alpha` on `c` (with its own patterns), a pattern and its place by the frame's own number. */
+  const grain = (c: CanvasRenderingContext2D, own: readonly CanvasPattern[], look: ScareLook, alpha: number, W: number, H: number): void => {
     makePatterns();
-    const pattern = patterns[look.grain % STATIC_TILES];
+    const pattern = own[look.grain % STATIC_TILES];
     if (pattern === undefined) return;
     const h = mix(look.grain);
     const ox = h % STATIC_SIDE, oy = (h >>> 8) % STATIC_SIDE;
-    ctx.setTransform(1, 0, 0, 1, ox, oy);
-    ctx.globalCompositeOperation = op;
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = pattern;
-    ctx.fillRect(-ox, -oy, W, H);
-    ctx.globalCompositeOperation = "source-over";
+    c.setTransform(1, 0, 0, 1, ox, oy);
+    c.globalCompositeOperation = "source-over";
+    c.globalAlpha = alpha;
+    c.fillStyle = pattern;
+    c.fillRect(-ox, -oy, W, H);
+  };
+  /** The static over the game's picture, on its own canvas: black (which its screen makes nothing), and the static at its strength. */
+  const drawSnow = (look: ScareLook): void => {
+    const W = snow.width, H = snow.height;
+    nctx.setTransform(1, 0, 0, 1, 0, 0);
+    nctx.globalCompositeOperation = "source-over";
+    nctx.globalAlpha = 1;
+    nctx.fillStyle = "#000";
+    nctx.fillRect(0, 0, W, H);
+    grain(nctx, snowPatterns, look, look.snow, W, H);
   };
 
   const draw = (look: ScareLook, img: CanvasImageSource | null): void => {
@@ -346,11 +390,9 @@ export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | 
     }
     if (look.static <= 0) {
       if (img !== null) paintClip(ctx, look, img, W, H);
-      // The static over the game's picture: screened over the clip (or the black, which the page's screen makes nothing).
-      if (look.snow > 0) grain(look, look.snow, "screen", W, H);
       return;
     }
-    grain(look, look.static, "source-over", W, H);
+    grain(ctx, patterns, look, look.static, W, H);
     if (img === null) return;
     paintClip(sctx, look, img, W, H);
     if (look.dark) {
@@ -394,9 +436,13 @@ export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | 
   return {
     show(look, img) {
       if (gone) return;
-      // The game's picture torn or split, under the tint: only where the frame is and the picture is seen.
-      const tornNow = (look.bands !== null || look.split > 0) && !look.black && !look.solid && look.static <= 0 && look.pattern < 0 && tear(look.bands, look.split);
+      // The game's picture torn or split, under the tint: only where the frame is and the picture is seen (split only where it may be).
+      const split = splits && look.split > 0;
+      const tornNow = (look.bands !== null || split) && !look.black && !look.solid && look.static <= 0 && look.pattern < 0 && tear(look.bands, split);
+      setSplit(tornNow && split ? look.split : 0);
       tornOn = vis(torn, tornNow, tornOn);
+      if (look.snow > 0) drawSnow(look);
+      snowOn = vis(snow, look.snow > 0, snowOn);
       const on = look.tint !== null;
       // Where the picture could not be torn, the tint's own edge is.
       const own = !tornNow && look.tintPath !== null;
@@ -406,7 +452,7 @@ export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | 
       if (look.light !== null) setLight(look.light);
       lightOn = vis(light, look.light !== null, lightOn);
       blackOn = vis(black, look.black || look.solid || look.static > 0 || look.pattern >= 0, blackOn);
-      const drawn = !look.black && (look.static > 0 || look.pattern >= 0 || img !== null || look.snow > 0);
+      const drawn = !look.black && (look.static > 0 || look.pattern >= 0 || img !== null);
       if (drawn) draw(look, img);
       canvasOn = vis(canvas, drawn, canvasOn);
       if (look.edge > 0) setEdge(look.edge);
@@ -420,6 +466,7 @@ export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | 
       blackOn = vis(black, false, blackOn);
       canvasOn = vis(canvas, false, canvasOn);
       edgeOn = vis(edge, false, edgeOn);
+      snowOn = vis(snow, false, snowOn);
     },
     fit() {
       if (!gone) fitTorn();
@@ -431,6 +478,8 @@ export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | 
         canvas.height = height;
         scratch.width = width;
         scratch.height = height;
+        snow.width = width;
+        snow.height = height;
       }
       makePatterns();
     },
@@ -439,8 +488,8 @@ export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | 
       if (on) {
         // The clip canvas at its default size and the static's patterns made, before the clip's size is known.
         if (canvas.width <= 2 && canvas.height <= 2) {
-          canvas.width = scratch.width = SCARE_SIZE.width;
-          canvas.height = scratch.height = SCARE_SIZE.height;
+          canvas.width = scratch.width = snow.width = SCARE_SIZE.width;
+          canvas.height = scratch.height = snow.height = SCARE_SIZE.height;
         }
         makePatterns();
         fitTorn();
@@ -449,6 +498,9 @@ export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | 
         tintBands = null;
         setLight("rgb(85, 85, 85)");
         setEdge(0.5);
+        // The split's filter on the torn picture and the static over the picture, so neither is first made as the creature is first seen.
+        if (splits) setSplit(0.01);
+        drawSnow(WARM_BASE);
         // The finish's costliest frames drawn once now (the static with the clip dark on it, then screened bright over it), the
         // clip's canvas standing in for the clip: every blend it uses is first used here, not on the sting. Then left black.
         for (const look of WARM_LOOKS) draw(look, canvas);
@@ -464,15 +516,39 @@ export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | 
       blackOn = vis(black, on, blackOn);
       canvasOn = vis(canvas, on, canvasOn);
       edgeOn = vis(edge, on, edgeOn);
+      snowOn = vis(snow, on, snowOn);
+      if (!on) setSplit(0);
     },
     composite(c, w, h) {
-      if (gone || !(tornOn || tintOn || lightOn || blackOn || canvasOn || edgeOn)) return;
+      if (gone || !(tornOn || tintOn || lightOn || blackOn || canvasOn || edgeOn || snowOn)) return;
       c.save();
       c.setTransform(1, 0, 0, 1, 0, 0);
       c.globalAlpha = 1;
+      // The picture's own first, as they lie under the rest.
       if (tornOn) {
         c.globalCompositeOperation = "source-over";
+        if (filterOn !== "none" && filterOn !== "") c.filter = filterOn;
         c.drawImage(torn, 0, 0, w, h);
+        c.filter = "none";
+      }
+      if (snowOn) {
+        const k = Math.max(w / snow.width, h / snow.height);
+        const dw = snow.width * k, dh = snow.height * k;
+        c.globalCompositeOperation = "screen";
+        c.drawImage(snow, (w - dw) / 2, (h - dh) / 2, dw, dh);
+      }
+      if (edgeOn && edgeDark > 0) {
+        // As the page's gradient: an ellipse through the edges' middles, clear to `EDGE_CLEAR` of it, as dark as the look at `EDGE_DARK`.
+        c.save();
+        c.globalCompositeOperation = "source-over";
+        c.translate(w / 2, h / 2);
+        c.scale(w / 2, h / 2);
+        const g = c.createRadialGradient(0, 0, 0, 0, 0, EDGE_DARK);
+        g.addColorStop(EDGE_CLEAR / EDGE_DARK, "rgba(0, 0, 0, 0)");
+        g.addColorStop(1, `rgba(0, 0, 0, ${edgeDark})`);
+        c.fillStyle = g;
+        c.fillRect(-2, -2, 4, 4);
+        c.restore();
       }
       if (tintOn) {
         c.save();
@@ -502,19 +578,6 @@ export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | 
         c.globalCompositeOperation = "screen";
         c.drawImage(canvas, (w - dw) / 2, (h - dh) / 2, dw, dh);
       }
-      if (edgeOn && edgeDark > 0) {
-        // As the page's gradient: an ellipse through the edges' middles, clear to `EDGE_CLEAR` of it, as dark as the look at `EDGE_DARK`.
-        c.save();
-        c.globalCompositeOperation = "source-over";
-        c.translate(w / 2, h / 2);
-        c.scale(w / 2, h / 2);
-        const g = c.createRadialGradient(0, 0, 0, 0, 0, EDGE_DARK);
-        g.addColorStop(EDGE_CLEAR / EDGE_DARK, "rgba(0, 0, 0, 0)");
-        g.addColorStop(1, `rgba(0, 0, 0, ${edgeDark})`);
-        c.fillStyle = g;
-        c.fillRect(-2, -2, 4, 4);
-        c.restore();
-      }
       c.restore();
     },
     dispose() {
@@ -528,12 +591,11 @@ export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | 
       black.remove();
       canvas.remove();
       edge.remove();
-      if (chan !== null) {
-        chan.width = 0;
-        chan.height = 0;
-        chan = null;
-        cctx = null;
-      }
+      snow.remove();
+      snow.width = 0;
+      snow.height = 0;
+      svg.remove();
+      snowPatterns = [];
       canvas.width = 0;
       canvas.height = 0;
       scratch.width = 0;

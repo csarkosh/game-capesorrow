@@ -1576,8 +1576,9 @@ the same town. The code is `client/src/game/coldOpen/`.
   it stays while its figure is in the frame (its head or its chest, `stage.inView`) and goes on the first frame both are out of it,
   the figure and its glow together; one of the first two in silence, a later one with a tick of static (below). The next comes at its
   own time all the same: where the one before still stands, the next's turn begins and the old figure is kept on the stage until it
-  leaves the frame (the turn carries the view off it), the new one stood then; where it is still in the frame as the new one's turn
-  ends, it goes then. The stage holds one figure (`stage.figure` says which visit). The beats the visits bring are `visit` (its number,
+  leaves the frame (the turn carries the view off it); the new one is stood then where its own place is out of the frame, else at its
+  own beat, so it never pops in mid-turn. Where the old one is still in the frame at the new one's beat (at once under calm, which has
+  no turn), it goes then, with its own leaving. The stage holds one figure (`stage.figure` says which visit). The beats the visits bring are `visit` (its number,
   place, head, distance and the view's turn), `leave` (how), `hold` (the last, in the frame it comes) and `catch` (4 s of played time
   after the last came, so the hold is the last's whole stay; the creature stays on the stage through the finish). A visit 1 to 6 for which no place is found in time is skipped, and
   the last always comes.
@@ -1635,18 +1636,22 @@ the same town. The code is `client/src/game/coldOpen/`.
   translations key on): the opening, as she steps out, and one at each visit (`v1` to `v7`, her reaction before its words inside the
   same file; `v1` "Oh my God. What is that?"). The creature's seven, one a visit, recorded sound files with their own manifest
   (`coldvoice.NN.mp3`, `coldvoice.lines.json`; ids `monster.01` to `monster.07`), captioned with their words or "(laughs)". At a visit
-  one cue player runs both on the engine's one voice (`visitLines`): the creature's line from the beat, played to its last sound and
-  `VOICE_RING` (50 ms) after it, faded to nothing there as it is loaded, then hers from that moment, so the two never sound together;
-  each under its own caption on the HUD's `setHeard`, cut under a pause and spoken again on play as the drive in's lines are, fetched
-  and decoded as the side is made (`loadHerLines`). The next visit cuts whatever of them is under way (`cutLine`: the smallest call
-  that cuts it, at once), and a party or the catch ends them and their caption. At the last, the creature's line ends 3.7 s into its
-  4 s hold, and her scream is cut by the catch a few tenths of a second later.
+  one cue player runs both (`visitLines`): the creature's line from the beat, on the scene's own bus (`coldVoice`), played to its last
+  sound and `VOICE_RING` (50 ms) after it, faded to nothing there as it is loaded; hers on the engine's voice, from the moment its line
+  ends at visits 1 to 4, and from visit 5 (`OVER_FROM`) `OVER_AT` (1 s) after the beat, over its line, as panic, so each of her
+  reactions is heard a second and more before anything cuts it and the last's scream whole before the catch. Each is under its own
+  caption on the HUD's `setHeard`, cut under a pause (both voices) and spoken again on play as the drive in's lines are, fetched and
+  decoded as the side is made (`loadHerLines`: hers handed over as soon as they are in; the creature's put in their places as they
+  come). The next visit cuts whatever of them is under way (`cutLine`: the smallest call that cuts it, at once), and a party or the
+  catch ends them and their caption.
   - **Their levels** (`voiceLevel`, `herLevel`, `coldMix.ts`): the creature's line at its visit's peak (`visitVoice`, -14 dBFS, at the
     first, rising `visitVoiceRise`, 1.5 dB, a visit to -5 at the seventh, never over `VISIT_VOICE_MOST_DB`, -3), hers at full, each
     brought down where at their peaks its sum with what sounds with it would pass `SUM_CEILING_DB` (-1 dBFS) less `SUM_MARGIN_DB`
     (0.5 dB): the motif's phrase at visits 1 to 4, both breaths at their sprint's lift held `BREATH_HELD_DB` (-20 dB) down, the
-    creature's rattle at its loudest, and under the last's hold the swell at its loudest before the line's end (or the catch, which
-    cuts it) and the build's frames (`mix.burst`). The master has no limiter, and a limiter there would change the finale. Her breath
+    creature's rattle at its loudest, the tick of static a figure leaves with (`LEAVE_TICK` of the crackle, `CRACKLE_PEAK`), the build's
+    frames (`mix.burst`) from visit 6 (whose voices may still sound as the hold begins), and under the last's hold the swell at its
+    loudest before the line's end (or the catch, which cuts it). Where hers comes in over the creature's line, she is spoken at no less
+    than `HER_OVER_LEAST` (0.4) of her file and the creature's line is eased down under her (`overLevels`, `coldVoiceTo`). The master has no limiter, and a limiter there would change the finale. Her breath
     is held from a visit's coming to her reaction's end (`coldHoldBreath`, time constant `BREATH_HOLD_TAU`).
 - **The visits' sounds** (`coldRenders.ts`, `coldSound.ts`; the voices are above).
   - **The snaps** (`sound/snap.ts`): four renders, three dry snaps (pops a few milliseconds apart ringing a bone's body from 1.9 to
@@ -2161,7 +2166,9 @@ first use.
   or so late. While it runs the browser copies each new frame of the canvas into the stream (on the GPU, 30 a second)
   and keeps a frame or two for the element. It runs only while a torn frame lies ahead (from the first section where the
   variant has one) or the picture is asked for, and is let go with the scare.
-- **The layers** (`layers.ts`) are six elements fixed over the page in its body, over the canvas, the HUD and the touch
+- **The layers** (`layers.ts`) are seven elements. The picture's own three (the torn picture, the static over it and the edges) are put
+  right after the game's canvas, with no stacking of their own, so they lie over the game and under the HUD and its captions; the other
+  four are fixed over the page in its body, over the canvas, the HUD and the touch
   layer and under the pause panel and the title card (z-index 17), none taking a pointer or focus (`pointer-events:
   none`, `inert`, no `tabindex`) or read by assistive technology: the **torn picture**, 2D, the game's picture's size, laid
   as the game's canvas is, shown on a torn frame only: a few bands of the game's picture drawn back shifted sideways over
@@ -2224,13 +2231,14 @@ the score in use (`coldScore.ts`) and the scene's sounds, gain and duck. Play's 
 (`client/test/film/streetFilm.test.ts`).
 
 - **The distortion** (sections `seen1` to `seen7`, each a loop of 150 frames under the gate `seen`; visits 1 to 6 on their own anchors,
-  `visit1` to `visit6`, said as each comes, and the last's on `lull`, listed before the build so the build's frames win): while she
-  looks at the creature (the side holds the gate open while the figure is in the frame, and shuts it 0.4 s after it leaves,
-  `SEEN_LINGER`), the picture split red from blue, torn in the finale's bands, white static over it and its edges darkened, by the
+  `visit1` to `visit6`, said as each visit's figure is stood, and the last's on `lull`, listed before the build so the build's frames
+  win): while she looks at the creature (the side holds the gate open while the figure is in the frame, shuts it 0.4 s after it leaves,
+  `SEEN_LINGER`, and shuts it as the catch begins, so from the catch on the finale is as it was), the picture split red from blue, torn in the finale's bands, white static over it and its edges darkened, by the
   visit's strength (`seenParts`, `seenStates`): at the first a split of 4.5 pixels of a 960 wide frame, static 0.07, edges 0.14, its
   split and tear in bursts of 2 to 6 frames on about a quarter of its frames; at the seventh 12 pixels, 0.18 and 0.55, split on every
   frame and torn on most; from the fourth to the sixth single frames of bright static (0.6), never more than two in any second. The
-  build's frames carry the last's split, static and edges, so the build lies over it with no jump. None of it under calm.
+  build's frames carry the last's split, static and edges, so the build lies over it with no jump. None of it under calm, and no split
+  on the low tier (the tear, the static and the edges only). Calm is read once, as the scene starts, for the scare and the catch alike.
 - **The build** (section `build`, anchor `lull`: in the cold open the start of the last visit's hold, which brings the scare's `lull`
   beat in the frame the last comes, 4 s, `DIRECTOR.catchWait`, before the catch; the anchor and beat keep their
   name): single red frames, then glimpses of the
@@ -2246,8 +2254,8 @@ the score in use (`coldScore.ts`) and the scene's sounds, gain and duck. Play's 
   The pattern is more rapid full-frame flicker, and is never in the calm variant.
 - **Calm** (reduced motion, or the title page's choice): no distortion, no build, no static, no pattern, no tear, no warning: one still of the clip on black for half a
   second on the sting, then black, and the end 1.6 s after that.
-- **The game's picture** is read (through its stream) from the first visit's distortion (whatever its gate, so nothing is made as the
-  creature comes into the frame), for the distortion's split and torn frames and the build's, until the build's last
+- **The game's picture** is read (through its stream) for the distortion only while its gate is open and half a second after it shuts
+  (`GATE_GRACE`), and for the build's torn frames from the hold's start until the build's last
   torn frame has passed (its end, 3.6 s into the hold, or the sting where that comes first; the finish has no torn frame),
   and while the measuring hook's picture is asked for; never before the scene's scare starts and never on the detective's
   play. Where its stream cannot be played the tracks are stopped and there is no feed (the tear falls back to the tint's

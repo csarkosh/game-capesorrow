@@ -21,9 +21,11 @@
  *   visit has no turn, as under the calm choice): whatever of the voices is under way is cut, then the creature's voice (`voice`): its
  *   line (`creatureLines.ts`), then her reaction from the moment its line ends (`herVoice.ts`), each levelled with room for what sounds
  *   with it (`voiceLevel`, `herLevel`, `reserveFor`). Then the controls are the player's again, still facing it.
- * - **The picture's distortion** (`coldScore.ts`'s `seen` sections): each of visits 1 to 6 anchors its own as it comes (`visitN`; the
- *   last's comes with its hold, the `lull`), and the scare's `seen` gate is held open while the figure on the stage is in the frame
- *   (`stage.inView`), shut once it has been out of it for `SEEN_LINGER` of play (so a figure on the frame's edge never flickers it).
+ * - **The picture's distortion** (`coldScore.ts`'s `seen` sections): each of visits 1 to 6 anchors its own as its figure is stood
+ *   (`visitN`; the last's comes with its hold, the `lull`), and the scare's `seen` gate is held open while the figure on the stage is in
+ *   the frame (`stage.inView`), shut once it has been out of it for `SEEN_LINGER` of play (so a figure on the frame's edge never flickers
+ *   it), and shut as the catch begins. The scare is told whether to split the picture (not on the low tier) and whether the scene is
+ *   calm, which the side reads once, as it starts, for the scare and the catch alike.
  * - **The last** (`hold`): after its turn the view follows its head, and the player can neither look away nor move, through any pause,
  *   until the catch; where it had no turn (calm, in the frame) the look held is the one the player has. Her scream is cut by the catch.
  * - **The creature's shaking** (`twitch.ts`, seeded by the world's): stepped each frame by the frame's played time, at the visit whose
@@ -78,7 +80,7 @@ import { flashChoice } from "../flashing.js";
 import { createCatch } from "./coldCatch.js";
 import { coldDebug, installColdDebug, nextLine, sceneLine, type ColdSeenLook, type ColdSoundEntry } from "./coldDebug.js";
 import type { ColdBeat, ColdBeatListener, SceneBeat } from "./coldCues.js";
-import { COLD_MIX, RATTLE_GAIN, RATTLE_SUM, SWELL_PEAK, bearingPan, dbGain, herLevel, snapDb, swellLevel, voiceLevel, type VoiceReserve } from "./coldMix.js";
+import { COLD_MIX, RATTLE_GAIN, RATTLE_SUM, SWELL_PEAK, bearingPan, dbGain, herLevel, overLevels, snapDb, swellLevel, voiceLevel, type VoiceReserve } from "./coldMix.js";
 import { MoveButton } from "@csarkosh/engine/sim/core";
 import { WALK_SPEED } from "@csarkosh/engine/sim/constants";
 import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
@@ -278,7 +280,17 @@ export function createColdOpenSide(
     },
     () => undefined,
   );
-  const voice = createHerVoice({ speak: (buffer, level) => host.ambient.speak(buffer, level), cut: () => host.ambient.cutSpeech(), caption: (words) => host.hud.setHeard(words) }, () => lines);
+  const soundOf = coldSoundOf(host.ambient);
+  const voice = createHerVoice(
+    {
+      speak: (buffer, level) => host.ambient.speak(buffer, level),
+      cut: () => host.ambient.cutSpeech(),
+      caption: (words) => host.hud.setHeard(words),
+      // The creature's on the scene's own bus, so hers can come in over it and each be cut.
+      ...(soundOf === null ? {} : { creature: { play: (buffer: AudioBuffer, level: number) => soundOf.coldVoice(buffer, level), to: (level: number) => soundOf.coldVoiceTo(level), cut: () => soundOf.coldVoiceCut() } }),
+    },
+    () => lines,
+  );
   /** This frame's seconds, as the frame's first point was handed them (at most `FRAME_MAX`), and whole (her voice's: it plays on through a stall). */
   let frameDt = 0;
   let wholeDt = 0;
@@ -287,9 +299,14 @@ export function createColdOpenSide(
   const page = scene.page ?? null;
   const feed: ColdFeed = { dt: 0, playing: false, x: 0, z: 0, yaw: 0, grounded: false };
   let soundOn = false;
+  /** Whether the scene is calm: read once, as the scene starts, for the scare and the catch alike. */
+  const calmAtStart = flashChoice.calm();
   /** The session's scare, where the clip ships. */
   const scare =
     scene.scare?.({
+      calm: () => calmAtStart,
+      // No split on the low tier: the tear, the static and the edges only.
+      split: host.tier !== "low",
       sounds: { tear: (level) => sound?.coldTear(level), crackle: (level) => sound?.coldCrackle(level) },
       gains: { roar: (level, cut) => sound?.coldRoar(level, cut) },
       gainPlans: { roar: (steps) => sound?.coldRoarPlan(steps) },
@@ -314,6 +331,8 @@ export function createColdOpenSide(
   /** The distortion's gate as told the scare, and how much longer it stays open with the figure out of the frame (s of play). */
   let gateOpen = false;
   let gateLeft = 0;
+  /** The visit whose distortion was last anchored (as its figure is stood). */
+  let anchored = 0;
   /** The player and the eye as the last frame stepped the director with them, for a measuring tool. */
   let player: { x: number; y: number; z: number; yaw: number } | null = null;
   let eye = { x: 0, y: 0, z: 0 };
@@ -322,7 +341,7 @@ export function createColdOpenSide(
   };
   const caught = createCatch({
     markSeen: () => hooks.catchBegun(),
-    reducedMotion: flashChoice.calm,
+    reducedMotion: () => calmAtStart,
     hold: () => host.input.setSuppressed(true),
     dark: () => host.hud.setDark(true),
     finish: scare === null ? null : catchFinish(scare),
@@ -544,8 +563,9 @@ export function createColdOpenSide(
   const reserveFor = (n: number, until: number): VoiceReserve => {
     const mix = sound?.coldMix() ?? COLD_MIX;
     const swell = holdAt === null ? 0 : SWELL_PEAK * swellLevel(Math.min(playedT - holdAt + until, (VISITS[VISITS.length - 1] as { seen: number }).seen), null, mix);
-    // Under the last's hold the build plays: a frame's tear and crackle together, at most the burst's ceiling.
-    const build = holdAt === null ? 0 : dbGain(mix.burst);
+    // Under the last's hold the build plays: a frame's tear and crackle together, at most the burst's ceiling (from visit 6, whose voices
+    // may still sound as the hold begins).
+    const build = holdAt === null && n < VISITS.length - 1 ? 0 : dbGain(mix.burst);
     const rattle = twitchCalm === true ? 0 : RATTLE_SUM * dbGain(snapDb(n, mix));
     return { swell, build, rattle };
   };
@@ -657,7 +677,12 @@ export function createColdOpenSide(
           const theirs = (creatureTable()[n - 1] ?? { seconds: 0 }).seconds;
           voice.visit(n, {
             creature: (peak) => voiceLevel(n, peak, sound?.coldMix() ?? COLD_MIX, reserveFor(n, theirs)),
-            her: (peak) => herLevel(n, peak, sound?.coldMix() ?? COLD_MIX, { ...reserveFor(n, visitSeconds(n)), voiceAfter: 0 }),
+            // As its line ends; or over it (visits 5 to 7), the creature's line brought down for her where both would not fit.
+            her: (peak, _lead, over) => {
+              const mix = sound?.coldMix() ?? COLD_MIX;
+              const reserve = reserveFor(n, visitSeconds(n));
+              return over === null ? { level: herLevel(n, peak, mix, { ...reserve, voiceAfter: 0 }) } : overLevels(n, peak, over, mix, reserve);
+            },
           });
         }
         // Time counts only while the player plays: not under the opening's cover, not paused.
@@ -683,8 +708,14 @@ export function createColdOpenSide(
           if (beat.kind === "visit") {
             // A visit come: its distortion anchored (the last's comes with its hold); the figure on the stage keeps its shake and its smoke
             // until it goes (where the stage does not say which it is, the smoke at the visit come).
-            if (beat.n < VISITS.length) scare?.anchor(`visit${beat.n}`);
-            if (director.stage.figure === undefined) smokeVisit = beat.n;
+            // Where the stage does not say which figure stands, the distortion is anchored as the visit comes, and the smoke at it.
+            if (director.stage.figure === undefined) {
+              if (beat.n < VISITS.length && beat.n > anchored) {
+                anchored = beat.n;
+                scare?.anchor(`visit${beat.n}`);
+              }
+              smokeVisit = beat.n;
+            }
             visitCame(beat.n, beat.head, beat.turn, { yaw: self.yaw, pitch: self.pitch });
           } else if (beat.kind === "hold") {
             holdOn(beat.head, { yaw: self.yaw, pitch: self.pitch });
@@ -694,8 +725,12 @@ export function createColdOpenSide(
             hear({ kind: "lull" });
           }
           else if (beat.kind === "catch") {
-            // Her scream is cut by the finale.
+            // Her scream is cut by the finale, and the distortion ends: from the catch on, the finale as it was.
             voice.end();
+            if (gateOpen) {
+              gateOpen = false;
+              scare?.gate(SEEN_GATE, false);
+            }
             caught.begin();
             // The shake settles: stepped once more below with no visit, every part at rest and nothing kept for the smear.
             twitchOn = 0;
@@ -704,8 +739,16 @@ export function createColdOpenSide(
             if (scare?.calm === false) sound?.coldZip();
           }
         }
-        // The smoke at the size of the figure on the stage; the distortion's gate by whether it is in the frame.
-        if (typeof director.stage.figure === "number") smokeVisit = director.stage.figure;
+        // The smoke at the size of the figure on the stage, and its distortion anchored as it is stood (the last's comes with its hold);
+        // the distortion's gate by whether it is in the frame.
+        const stood = director.stage.figure;
+        if (typeof stood === "number") {
+          smokeVisit = stood;
+          if (stood < VISITS.length && stood > anchored && !caught.begun) {
+            anchored = stood;
+            scare?.anchor(`visit${stood}`);
+          }
+        }
         if (!caught.begun) gateStep(director.stage, playing ? dt : 0);
         // The shake after the beats: a visit stood in this frame has put its predecessor's shake away first.
         twitchStep(director.stage, playing ? dt : 0, self.yaw);

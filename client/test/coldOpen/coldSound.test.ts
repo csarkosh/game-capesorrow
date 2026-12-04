@@ -589,3 +589,45 @@ describe("letting a suspended context run on a gesture", () => {
     expect(listeners.size).toBe(0);
   });
 });
+
+describe("the creature's voice on the scene's bus", () => {
+  /** A decoded line: one channel of a second. */
+  const line = (ctx: SceneContext): AudioBuffer => ctx.createBuffer(1, 8_000, 8_000) as unknown as AudioBuffer;
+
+  it("plays the creature's line on the scene's own bus at its level, eases it to another within 20 ms, and cuts it at once", () => {
+    const { ctx, api, scene } = rig();
+    const before = sources(ctx).length;
+    api.coldVoice(line(ctx), 0.4);
+    const src = sources(ctx).slice(before)[0]!;
+    expect(src.startedAt).toBe(ctx.now);
+    expect(reaches(src, scene)).toBe(true);
+    const gain = next(src, "gain")!;
+    expect(gain.gain.target()).toBeCloseTo(0.4, 9);
+    api.coldVoiceTo(0.1);
+    expect(gain.gain.target(ctx.now + 0.02)).toBeCloseTo(0.1, 2);
+    api.coldVoiceCut();
+    expect(src.stoppedAt).not.toBeNull();
+    expect((src.stoppedAt as number) - ctx.now).toBeLessThanOrEqual(0.01);
+    // A new line cuts the one before.
+    api.coldVoice(line(ctx), 0.5);
+    const a = sources(ctx).at(-1)!;
+    api.coldVoice(line(ctx), 0.5);
+    expect(a.stoppedAt).not.toBeNull();
+  });
+
+  it("plays nothing after the catch or the scene's end, and stops the line under way at either", () => {
+    const { ctx, api } = rig();
+    api.coldVoice(line(ctx), 0.4);
+    const src = sources(ctx).at(-1)!;
+    api.coldBeat({ kind: "catch", x: 0, z: 0 });
+    expect(src.stoppedAt).not.toBeNull();
+    const n = sources(ctx).length;
+    api.coldVoice(line(ctx), 0.4);
+    expect(sources(ctx).length).toBe(n);
+    const other = rig();
+    other.api.coldEnd();
+    const m = sources(other.ctx).length;
+    other.api.coldVoice(line(other.ctx), 0.4);
+    expect(sources(other.ctx).length).toBe(m);
+  });
+});

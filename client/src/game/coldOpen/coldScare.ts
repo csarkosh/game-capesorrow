@@ -29,6 +29,10 @@ export type ColdScareDeps = {
   gainPlans?: Readonly<Record<string, (steps: readonly { readonly at: number; readonly level: number }[]) => void>>;
   duck(share: number, holdFor?: number): void;
   game: ScareDeps["game"];
+  /** Whether the scene is calm, as it read it once as it started (none: the page's choice, read as the first section starts). */
+  calm?: () => boolean;
+  /** Whether the picture may be split (none on the low tier). */
+  split?: boolean;
 };
 
 /** Makes the session's scare, or null where the clip does not ship. */
@@ -39,7 +43,10 @@ export const makeColdScare: ColdScareMaker = (deps) => {
   const url = catchClipUrl();
   if (url === null) return null;
   try {
-    return createScare({ url, doc: document, win: window, score: coldScore, calm: flashChoice.calm, sounds: deps.sounds, gains: deps.gains, ...(deps.gainPlans === undefined ? {} : { gainPlans: deps.gainPlans }), duck: deps.duck, game: deps.game });
+    return createScare({
+      url, doc: document, win: window, score: coldScore, calm: deps.calm ?? flashChoice.calm, sounds: deps.sounds, gains: deps.gains,
+      ...(deps.gainPlans === undefined ? {} : { gainPlans: deps.gainPlans }), duck: deps.duck, game: deps.game, ...(deps.split === undefined ? {} : { split: deps.split }),
+    });
   } catch {
     return null;
   }
