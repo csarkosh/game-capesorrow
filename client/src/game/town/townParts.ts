@@ -227,11 +227,11 @@ const ROAD_FIRST_FRAMES = 600;
 
 /**
  * The town's parts, with what a film or the cold open may ask of them: its windows' light, the look its glows' gain reads (play's by default), no people (`people: false`: none outside or in the rooms, and no walkers),
- * no arm loaded before it is wanted (`armsAhead: false`), and a house washed whole in a light of its own (`wash`: read each frame at the eye on the world's seed, none where it answers null); `townParts` (play)
+ * no arm loaded before it is wanted (`armsAhead: false`), and a house washed whole in a light of its own (`wash`: read each frame at the eye on the world's seed, with the lens the frame is drawn through, none where it answers null); `townParts` (play)
  * asks nothing. `StartAway` is the drive in's.
  */
 export const townPartsWith = (
-  opts: { windowLight?: WindowLight; look?: Partial<GameLook>; people?: boolean; armsAhead?: boolean } & { wash?: (seed: number, x: number, y: number, z: number) => HomeWash | null } & StartAway,
+  opts: { windowLight?: WindowLight; look?: Partial<GameLook>; people?: boolean; armsAhead?: boolean } & { wash?: (seed: number, x: number, y: number, z: number, fov: number) => HomeWash | null } & StartAway,
 ): RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPartsApi> => (host: RenderHost) => {
   const look = opts.look ?? PORTASHTON_LOOK;
   // Told once the town, the road and the car stand, where the session starts on the road (`from`).
@@ -607,7 +607,7 @@ export const townPartsWith = (
           }
         }
         // A house washed in light (the cold open's home), at the eye's distance: the materials told only when it moves.
-        if (ready !== null && opts.wash !== undefined && host.forest !== null && writeWash(ready, opts.wash(host.forest.seed, x, y, z))) for (const m of textured) markMaterialUboDirty(m);
+        if (ready !== null && opts.wash !== undefined && host.forest !== null && writeWash(ready, opts.wash(host.forest.seed, x, y, z, fov))) for (const m of textured) markMaterialUboDirty(m);
       },
     },
 

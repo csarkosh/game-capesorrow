@@ -285,6 +285,8 @@ export const WASH_FADE = 2;
 export const WASH_FLOOR = 0.35;
 /** The wash's share at the top of the box: a light from below falls off up the walls. */
 export const WASH_TOP = 0.8;
+/** Past the box, only ground this far over the box's foot catches the spill (facing up): never a neighbour's wall, window or roof, metres. */
+export const WASH_GROUND = 3;
 /** A house washed whole in a light of its own as WGSL (`shaders/townHomeWash.wgsl`, comments stripped, its numbers filled in), spliced into every surface but a sign's; off (and not run) while `townWashC.w` is 0, which is play. */
 export const HOME_WASH_CODE = homeWashSource
   .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -295,6 +297,7 @@ export const HOME_WASH_CODE = homeWashSource
   .replace("__WASH_FLOOR__", f(WASH_FLOOR))
   .replace("__WASH_REST__", f(1 - WASH_FLOOR))
   .replace("__WASH_TOP__", f(WASH_TOP))
+  .replace("__WASH_GROUND__", f(WASH_GROUND))
   .replace(/\s*\n\s*/g, "")
   .trim();
 
@@ -372,10 +375,20 @@ export function writeWash(ready: TownReady, w: HomeWash | null): boolean {
     a[0] === w.cx && a[1] === w.cz && a[2] === w.tx && a[3] === w.tz && b[0] === w.halfT && b[1] === w.halfN && b[2] === w.y0 && b[3] === w.y1 &&
     c[0] === w.r && c[1] === w.g && c[2] === w.b && Math.abs((c[3] as number) - w.walls) < WASH_STEP && Math.abs((d[0] as number) - w.windows) < WASH_STEP && (c[3] as number) > 0 === w.walls > 0;
   if (same) return false;
-  ready.townWashA = [w.cx, w.cz, w.tx, w.tz];
-  ready.townWashB = [w.halfT, w.halfN, w.y0, w.y1];
-  ready.townWashC = [w.r, w.g, w.b, w.walls];
-  ready.townWashD = [w.windows, 0, 0, 0];
+  // In place: the material's own arrays.
+  a[0] = w.cx;
+  a[1] = w.cz;
+  a[2] = w.tx;
+  a[3] = w.tz;
+  b[0] = w.halfT;
+  b[1] = w.halfN;
+  b[2] = w.y0;
+  b[3] = w.y1;
+  c[0] = w.r;
+  c[1] = w.g;
+  c[2] = w.b;
+  c[3] = w.walls;
+  d[0] = w.windows;
   return true;
 }
 
@@ -507,9 +520,10 @@ export const TOWN_LIGHT_CODE =
  * A glow with no hours of its own is the day's: paper in a vacant shop's glass, an office's blinds, a sticker on a pane glow a little as daylight
  * comes through or falls on them, and nothing lights them at night. So such a glow is kept by how much day there is (`material.townDay`, 1 by day
  * and 0 at night: `look.ts`, `daylightAt`) and the rest of the surface is handed back to the scene's light, which at night is the dark and the lamps.
+ * A scene's dark storefronts (`WindowLight.shops`, `townKeep.x`) darken it by the same share: 1 in play and the title film.
  */
 export const DAY_GLOW_CODE =
-  "if(tsSurf.w>0.001&&tsLayer>=0&&tsWearV.z<=0.5){baseColor=baseColor+tsBase0*clamp(tsSurf.w,0.0,1.0)*(1.0-material.townDay);townGlowC=townGlowC*material.townDay;}";
+  "if(tsSurf.w>0.001&&tsLayer>=0&&tsWearV.z<=0.5){baseColor=baseColor+tsBase0*clamp(tsSurf.w,0.0,1.0)*(1.0-material.townDay*material.townKeep.x);townGlowC=townGlowC*material.townDay*material.townKeep.x;}";
 
 /**
  * How bright it is outside, 0 to 1, from what the air already knows: the mean of the air's far colour (`atmFarColour`: the dome's horizon, which follows the hour and the weather and is what a pane's

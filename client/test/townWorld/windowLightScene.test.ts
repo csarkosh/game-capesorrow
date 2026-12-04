@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { NIGHT_BASE, OFF_STEPS, nightCode } from "../../src/game/town/hours.js";
 import type { Lamp } from "../../src/game/town/lampLight.js";
 import {
-  DARK_WINDOWS_CODE, HOME_WASH_CODE, SHUT_LIGHT, WASH_FADE, WASH_FLOOR, WASH_TOP, WINDOW_LIGHT_CODE, emptyTownReady, hoursCodeFor, keepLightUniform, lampsLitBy, townSurfaceCode, writeWash, type HomeWash,
+  DAY_GLOW_CODE, DARK_WINDOWS_CODE, HOME_WASH_CODE, SHUT_LIGHT, WASH_FADE, WASH_FLOOR, WASH_GROUND, WASH_TOP, WINDOW_LIGHT_CODE, emptyTownReady, hoursCodeFor, keepLightUniform, lampsLitBy, townSurfaceCode, writeWash, type HomeWash,
 } from "../../src/game/town/townMaterial.js";
 import { NEVER_CODE, WINDOW_GLOW_MAX, litEveryKeeps, onStepOf, redInScene } from "../../src/game/town/windowNight.js";
 import { TITLE_WINDOWS } from "../../src/titleLook.js";
@@ -40,8 +40,21 @@ describe("the scene's keep of the town's light", () => {
     const sign = hoursCodeFor(true);
     const shut = SHUT_LIGHT.map((v) => (Number.isInteger(v) ? v.toFixed(1) : String(v))).join(",");
     expect(sign).toContain(`else{let kown=townGlowC;townGlowC=kown*material.townKeep.x;baseColor=baseColor+kown*vec3<f32>(${shut})*(1.0-material.townKeep.x);}`);
-    // A room's or a layered surface's glow with no hours is the day's (`DAY_GLOW_CODE`) and is not a storefront's light.
+    // A room's or a layered surface's glow with no hours is the day's (`DAY_GLOW_CODE`), darkened below.
     expect(hoursCodeFor(false)).not.toContain("kown");
+  });
+
+  it("darkens the day's glows by the same share (a vacant shop's paper, an office's blinds, a motel's windows, a pump), the surface lit by the scene", () => {
+    expect(DAY_GLOW_CODE).toBe(
+      "if(tsSurf.w>0.001&&tsLayer>=0&&tsWearV.z<=0.5){baseColor=baseColor+tsBase0*clamp(tsSurf.w,0.0,1.0)*(1.0-material.townDay*material.townKeep.x);townGlowC=townGlowC*material.townDay*material.townKeep.x;}",
+    );
+    expect(townSurfaceCode(false)).toContain(DAY_GLOW_CODE);
+  });
+
+  it("shows a night light the scene puts out (a lens, a porch light's globe, a cabin) as unlit glass, not black; the title's dimmed ones as they were", () => {
+    const file = stripped("shaders/townWindowLight.wgsl");
+    expect(WINDOW_LIGHT_CODE).toContain("else{let ko=material.townOtherLight.x;townGlowC=townGlowC*ko;nlit=select(nsh,0.0,ko<=0.0);}");
+    expect(file.match(/material\.townOtherLight/g)).toHaveLength(1);
   });
 
   it("keeps one in `litEvery` of the windows lit in play, by its own on-step, in the same branch as the film's red", () => {
@@ -95,7 +108,10 @@ describe("a house washed in light", () => {
   it("is off by default and written whole when asked; off again with none", () => {
     const ready = emptyTownReady();
     for (const k of ["townWashA", "townWashB", "townWashC", "townWashD"]) expect(ready[k], k).toEqual([0, 0, 0, 0]);
+    const arrays = [ready.townWashA, ready.townWashB, ready.townWashC, ready.townWashD];
     expect(writeWash(ready, wash)).toBe(true);
+    // Written in place: the material's own arrays, never new ones.
+    for (const [i, a] of [ready.townWashA, ready.townWashB, ready.townWashC, ready.townWashD].entries()) expect(a).toBe(arrays[i]);
     expect(ready.townWashA).toEqual([10, -4, 0.6, 0.8]);
     expect(ready.townWashB).toEqual([6, 5, 1, 12]);
     expect(ready.townWashC).toEqual([0.9, 0.95, 1, 3]);
@@ -105,6 +121,7 @@ describe("a house washed in light", () => {
     expect(writeWash(ready, { ...wash, walls: 3.001 })).toBe(false);
     expect(writeWash(ready, { ...wash, walls: 3.1 })).toBe(true);
     expect(ready.townWashC[3]).toBe(3.1);
+    expect(ready.townWashC).toBe(arrays[2]);
     expect(writeWash(ready, null)).toBe(true);
     expect(ready.townWashC[3]).toBe(0);
     expect(ready.townWashD[0]).toBe(0);
@@ -121,7 +138,12 @@ describe("a house washed in light", () => {
     // raised to a floor, less toward the top.
     expect(HOME_WASH_CODE).toContain(`abs(tsWearV.z-${NEVER_CODE.toFixed(1)})<0.5`);
     expect(HOME_WASH_CODE).toContain(`tsSurf.w<=${WINDOW_GLOW_MAX}`);
-    expect(HOME_WASH_CODE).toContain("townGlowC=material.townWashC.xyz*material.townWashD.x*hww;");
+    expect(HOME_WASH_CODE).toContain("townGlowC=material.townWashC.xyz*material.townWashD.x;");
+    // A window glows only inside the box; past it, only the ground before the house catches the spill (facing up, low), never a
+    // neighbour's wall, window or roof.
+    expect(HOME_WASH_CODE).toContain("let hwIn=hwo<=0.0;");
+    expect(HOME_WASH_CODE).toContain("if(hwIn&&(abs(tsWearV.z-");
+    expect(HOME_WASH_CODE).toContain(`else if(hwIn||(N.y>0.9&&input.worldPos.y<material.townWashB.z+${WASH_GROUND.toFixed(1)})){`);
     expect(HOME_WASH_CODE).toContain(`(${WASH_FLOOR}+${1 - WASH_FLOOR}*tsBase0)*material.townWashC.xyz*material.townWashC.w*hww*mix(1.0,${WASH_TOP},hwy)`);
     const surface = townSurfaceCode(false);
     expect(surface).toContain(HOME_WASH_CODE);
@@ -133,7 +155,8 @@ describe("a house washed in light", () => {
 
   it("is written by the town's part each frame from the scene's own wash, read at the eye, and the materials told only when it moves", () => {
     const parts = src("townParts.ts");
-    expect(parts).toContain("wash?: (seed: number, x: number, y: number, z: number) => HomeWash | null");
-    expect(parts).toContain("if (ready !== null && opts.wash !== undefined && host.forest !== null && writeWash(ready, opts.wash(host.forest.seed, x, y, z))) for (const m of textured) markMaterialUboDirty(m);");
+    // With the lens the frame is drawn through, so the wash can follow the house's size on the screen.
+    expect(parts).toContain("wash?: (seed: number, x: number, y: number, z: number, fov: number) => HomeWash | null");
+    expect(parts).toContain("if (ready !== null && opts.wash !== undefined && host.forest !== null && writeWash(ready, opts.wash(host.forest.seed, x, y, z, fov))) for (const m of textured) markMaterialUboDirty(m);");
   });
 });
