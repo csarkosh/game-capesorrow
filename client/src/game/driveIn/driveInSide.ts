@@ -46,6 +46,7 @@ import { playSound, type PlaySound } from "../playSound.js";
 import { AWAY, resetAway } from "../town/away.js";
 import { modelsAhead } from "../town/modelsAhead.js";
 import { DRIVE_HINT, DRIVE_HINT_TOUCH } from "../words.js";
+import { tr } from "../../i18n/tr.js";
 import { createCues } from "./cues.js";
 import { driveBed, MUSIC_AFTER_S, MUSIC_OUT_S, MUSIC_STOP_S, type DriveBed, type DriveMusic } from "./driveMusic.js";
 import { driveShots, ORDINARY_VIEW } from "./driveShots.js";
@@ -237,7 +238,7 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
   };
   const hint = (): void => {
     hintUp = true;
-    host.hud.flash(host.touchStart ? DRIVE_HINT_TOUCH : DRIVE_HINT, DRIVE_HINT_MS);
+    host.hud.flash(tr(host.touchStart ? DRIVE_HINT_TOUCH : DRIVE_HINT), DRIVE_HINT_MS);
   };
   /** What every way out leaves of the scene on the page: nothing. The car is the caller's. */
   const strike = (alive: boolean): void => {

@@ -7,6 +7,7 @@
  */
 import { TITLE_CREAM, TITLE_RED } from "../titleColours.js";
 import { CLICK_TO_BEGIN, STILL_LOADING, TITLE_LEAD, TITLE_NAME } from "../words.js";
+import { tr } from "../../i18n/tr.js";
 
 /** How long the title stands on the card from its first frame (ms); then it is cut to black. */
 export const CARD_MS = 6300;
@@ -99,12 +100,12 @@ export function createTitleCard(container: HTMLElement, doc: Document = document
       if (!root.isConnected) container.append(root);
     },
     askClick(on) {
-      click.textContent = on ? CLICK_TO_BEGIN : "";
+      click.textContent = on ? tr(CLICK_TO_BEGIN) : "";
       click.style.opacity = on ? "1" : "0";
       root.classList.toggle("asking", on);
     },
     wait(on) {
-      wait.textContent = on ? STILL_LOADING : "";
+      wait.textContent = on ? tr(STILL_LOADING) : "";
       wait.style.opacity = on ? "1" : "0";
     },
     cut() {

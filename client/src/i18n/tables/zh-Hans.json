@@ -479,7 +479,24 @@
   "{game} is drawn with WebGPU, which is running without the graphics card on this computer.": "{game}使用 WebGPU 绘制画面，但这台电脑上的 WebGPU 未使用显卡运行。",
   "case": "案件",
   "Picking another mode starts the world again.": "切换模式会重新开始游戏世界。",
-  "The game will be in this language the next time it starts.": "游戏将在下次启动时使用此语言。"
+  "The game will be in this language the next time it starts.": "游戏将在下次启动时使用此语言。",
+  "Warning": "警告",
+  "This game contains flashing images and sudden sounds.": "本游戏含有闪烁画面和突然的声音。",
+  "Play without flashing": "无闪烁游玩",
+  "Reduced motion is on, so it plays without flashing.": "已开启减少动态效果，因此将以无闪烁方式播放。",
+  "Click to begin": "点击开始",
+  "Almost there...": "马上就好...",
+  "Play the opening again": "再次播放开场",
+  "The opening plays on your next Play.": "开场将在下次开始游戏时播放。",
+  "coldopen plays only in a development build, or with ?cmd=debug in the address.": "coldopen 仅在开发版本中，或地址里带有 ?cmd=debug 时才会播放。",
+  "coldopen takes one look or none: plain, dry or plaindry.": "coldopen 接受一种画面风格或不带参数：plain、dry 或 plaindry。",
+  "The opening is never played in a party.": "组队时不会播放开场。",
+  "There is no opening to play here.": "这里没有可播放的开场。",
+  "coldstate and coldnext work only in a development build, or with ?cmd=debug in the address.": "coldstate 和 coldnext 仅在开发版本中，或地址里带有 ?cmd=debug 时可用。",
+  "The opening is not playing.": "开场当前没有在播放。",
+  "coldskip belongs on the title page's address (?cmd=debug;coldskip), where it skips the opening at Play.": "coldskip 应加在标题页的地址上（?cmd=debug;coldskip），开始游戏时会跳过开场。",
+  "W A S D to drive, Space for the handbrake, Shift for Sport": "W A S D 驾驶，Space 拉手刹，Shift 切换运动模式",
+  "The stick drives. The handbrake is at the right.": "用摇杆驾驶。手刹在右侧。"
  },
  "signPatterns": [
   [
