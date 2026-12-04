@@ -148,7 +148,10 @@ describe("the people who walk", () => {
           const lead = s < DOOR_LEAD || s > w.length - DOOR_LEAD;
           if (!lead) {
             expect(walkable(net, p.x, p.z), `${where} on the walk`).toBe(true);
-            for (const b of g.buildings) expect(rectDist(b, p.x, p.z), `${where} by a wall`).toBeGreaterThanOrEqual(0.3 - 0.03);
+            // (The least of each kind's distances is held, once: an `expect` for each of a town's buildings, props and people at each of 440 instants for each walker out was most of this file's time.)
+            let wall = Infinity;
+            for (const b of g.buildings) wall = Math.min(wall, rectDist(b, p.x, p.z));
+            expect(wall, `${where} by a wall`).toBeGreaterThanOrEqual(0.3 - 0.03);
             // In the roadway only on a crossing at a corner.
             if (inRoadway(plan, p.x, p.z, 0)) {
               const on = crossings.some(([ax, az, bx, bz]) => {
@@ -160,16 +163,26 @@ describe("the people who walk", () => {
               expect(on, `${where} in the roadway off a crossing`).toBe(true);
             }
           }
-          for (const b of g.boxes) expect(rectDist(b, p.x, p.z), `${where} in a prop`).toBeGreaterThanOrEqual(WALK_PROP - 0.04);
-          for (const b of g.benches) expect(rectDist(b, p.x, p.z), `${where} in a bench`).toBeGreaterThanOrEqual(WALK_PROP - 0.04);
+          let prop = Infinity;
+          for (const b of g.boxes) prop = Math.min(prop, rectDist(b, p.x, p.z));
+          expect(prop, `${where} in a prop`).toBeGreaterThanOrEqual(WALK_PROP - 0.04);
+          let bench = Infinity;
+          for (const b of g.benches) bench = Math.min(bench, rectDist(b, p.x, p.z));
+          expect(bench, `${where} in a bench`).toBeGreaterThanOrEqual(WALK_PROP - 0.04);
           // (The thin post of a junction's sign is passed nearer than a thing with a body to it: `WALK_POST` from its edge.)
-          for (const t of g.things) expect(Math.hypot(p.x - t.x, p.z - t.z), `${where} in a post or a sign`).toBeGreaterThanOrEqual(t.r + (t.post === true ? WALK_POST : WALK_PROP) - 0.04);
-          for (const q of standers) if (isThere(q, h)) expect(Math.hypot(p.x - q.px, p.z - q.pz), `${where} by a ${q.activity} stander #${q.id}`).toBeGreaterThanOrEqual(STANDER_CLEAR - 0.1);
+          let post = Infinity;
+          for (const t of g.things) post = Math.min(post, Math.hypot(p.x - t.x, p.z - t.z) - (t.r + (t.post === true ? WALK_POST : WALK_PROP)));
+          expect(post, `${where} in a post or a sign`).toBeGreaterThanOrEqual(-0.04);
+          let stander = Infinity;
+          for (const q of standers) if (isThere(q, h)) stander = Math.min(stander, Math.hypot(p.x - q.px, p.z - q.pz));
+          expect(stander, `${where} by a stander`).toBeGreaterThanOrEqual(STANDER_CLEAR - 0.1);
+          let other = Infinity;
           for (const o of now) {
             if (o.id <= w.id || o.partner === w.id) continue;
             const q = pathPoint(o, alongAt(o, h));
-            expect(Math.hypot(p.x - q.x, p.z - q.z), `${where} and walker #${o.id}`).toBeGreaterThanOrEqual(0.6 - 0.02);
+            other = Math.min(other, Math.hypot(p.x - q.x, p.z - q.z));
           }
+          expect(other, `${where} and another walker`).toBeGreaterThanOrEqual(0.6 - 0.02);
         }
       }
     });
@@ -325,11 +338,13 @@ describe("the people who walk", () => {
           for (const shift of [gap, gap - 24]) {
             const lo = Math.max(0, shift);
             const hi = Math.min(ha, shift + hb);
+            let nearest = Infinity;
             for (let u = lo; u <= hi; u += 2 / HOUR_S) {
               const p = pathPoint(a, u * HOUR_S * a.speed);
               const q = pathPoint(b, (u - shift) * HOUR_S * b.speed);
-              expect(Math.hypot(p.x - q.x, p.z - q.z), `walkers #${a.id} (${a.speed.toFixed(2)}) and #${b.id} (${b.speed.toFixed(2)})`).toBeGreaterThanOrEqual(SPEED_NEAR);
+              nearest = Math.min(nearest, Math.hypot(p.x - q.x, p.z - q.z));
             }
+            expect(nearest, `walkers #${a.id} (${a.speed.toFixed(2)}) and #${b.id} (${b.speed.toFixed(2)})`).toBeGreaterThanOrEqual(SPEED_NEAR);
           }
         }
       }

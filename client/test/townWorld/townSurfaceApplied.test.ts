@@ -36,6 +36,11 @@ const town = finish(townGeometry(ground, "full", { x: 0, z: 0 }));
 
 describe("the town's first surfaces", () => {
   it("leaves every array consistent: a UV and eight surface floats a vertex, a layer the manifest has, a wear of 0 to 1", () => {
+    // (Each kind of fault is counted over the town's millions of vertices and held to none once: an `expect` for each of them, four a vertex, was most of this file's time.)
+    let badLayer = 0;
+    let badWear = 0;
+    let badUv = 0;
+    let wornFlat = 0;
     for (const batch of town) {
       const a = batch.arrays;
       const n = a.positions.length / 3;
@@ -43,15 +48,19 @@ describe("the town's first surfaces", () => {
       expect(a.surface.length).toBe(n * SURFACE_FLOATS);
       for (let i = 0; i < n; i++) {
         const layer = a.surface[i * SURFACE_FLOATS] as number;
-        expect(Number.isInteger(layer) && layer >= NO_LAYER && layer < LAYER_NAMES.length).toBe(true);
+        if (!(Number.isInteger(layer) && layer >= NO_LAYER && layer < LAYER_NAMES.length)) badLayer++;
         const wear = a.surface[i * SURFACE_FLOATS + 1] as number;
-        expect(wear >= 0 && wear <= 1).toBe(true);
-        expect(Number.isFinite(a.uvs[i * 2] as number) && Number.isFinite(a.uvs[i * 2 + 1] as number)).toBe(true);
+        if (!(wear >= 0 && wear <= 1)) badWear++;
+        if (!(Number.isFinite(a.uvs[i * 2] as number) && Number.isFinite(a.uvs[i * 2 + 1] as number))) badUv++;
         // A flat vertex has no wear; a pane of glass (see-through, `surface[7]` over 0) keeps its grime there (`townMaterial.ts`).
         const clear = a.surface[i * SURFACE_FLOATS + 7] as number;
-        if (layer === NO_LAYER && clear === 0) expect(wear).toBe(0);
+        if (layer === NO_LAYER && clear === 0 && wear !== 0) wornFlat++;
       }
     }
+    expect(badLayer, "vertices with no layer the manifest has").toBe(0);
+    expect(badWear, "vertices with a wear outside 0 to 1").toBe(0);
+    expect(badUv, "vertices with a UV that is not finite").toBe(0);
+    expect(wornFlat, "flat vertices with a wear").toBe(0);
   });
 
   it("puts the street surfaces on the flat layer and the buildings' on the standing one, and leaves nothing of either a flat colour", () => {
@@ -71,6 +80,8 @@ describe("the town's first surfaces", () => {
   it("keeps every textured street polygon's flat colour as it was, its texture's tint apart from it", () => {
     // A street polygon in ASPHALT keeps ASPHALT as its colour, whatever its tint.
     let seen = 0;
+    let offColour = 0;
+    let offTint = 0;
     for (const batch of town) {
       if (batch.layer !== "flat") continue;
       const a = batch.arrays;
@@ -79,13 +90,15 @@ describe("the town's first surfaces", () => {
         const r = a.colors[i * 4] as number;
         // The paint lies on the asphalt's grain in its own colour (and is not what this checks): a roadway's flat colour stays what it was.
         if (r >= 0.15) continue;
-        expect(r > 0.09 && r < 0.14).toBe(true);
+        if (!(r > 0.09 && r < 0.14)) offColour++;
         // A tone of its own for each stretch (0.86 to 1.14) or a block's patch's shade of it (0.72 to 0.88).
         const tint = a.surface[i * SURFACE_FLOATS + 4] as number;
-        expect(tint > 0.7 && tint < 1.3).toBe(true);
+        if (!(tint > 0.7 && tint < 1.3)) offTint++;
         seen++;
       }
     }
+    expect(offColour, "asphalt vertices whose flat colour is not what it was").toBe(0);
+    expect(offTint, "asphalt vertices whose tint is outside 0.7 to 1.3").toBe(0);
     expect(seen).toBeGreaterThan(1000);
   });
 

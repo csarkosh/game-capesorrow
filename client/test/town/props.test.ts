@@ -78,6 +78,22 @@ describe("the props stage (what stands in the streets, yards and docks)", () => 
       };
       const sb = solids.map(bound);
       const bb = buildings.map(bound);
+      // The deepest any solid prop overlaps a box, and which: only the props whose bounds meet the box's are measured (the rest overlap it by nothing), and one `expect` is made of it where one was made of each of the thousands of props for each of the plan's junctions and drives.
+      const deepest = (box: Box): { depth: number; prop: number } => {
+        const c = bound(box);
+        let depth = -Infinity;
+        let prop = -1;
+        for (let i = 0; i < solids.length; i++) {
+          const a = sb[i]!;
+          if (a[1] < c[0] || c[1] < a[0] || a[3] < c[2] || c[3] < a[2]) continue;
+          const o = overlap(solids[i]!, box);
+          if (o > depth) {
+            depth = o;
+            prop = i;
+          }
+        }
+        return { depth, prop };
+      };
       for (let i = 0; i < solids.length; i++) {
         for (let j = 0; j < buildings.length; j++) {
           const a = sb[i]!;
@@ -104,12 +120,14 @@ describe("the props stage (what stands in the streets, yards and docks)", () => 
           const len = leg.mouth + (leg.marked ? 3.5 : 0);
           if (!(len > 0)) continue;
           const strip = boxAt(leg.x + leg.dx * len / 2, leg.z + leg.dz * len / 2, leg.dx, leg.dz, len, 2 * leg.half);
-          for (let i = 0; i < solids.length; i++) expect(overlap(solids[i]!, strip), `seed ${seed}: prop ${i} in junction ${j.id}`).toBeLessThanOrEqual(TOUCH);
+          const hit = deepest(strip);
+          expect(hit.depth, `seed ${seed}: prop ${hit.prop} in junction ${j.id}`).toBeLessThanOrEqual(TOUCH);
         }
         if (j.alley !== null) {
           const m = j.alley;
           const mouth = boxAt(m.x - m.dx * 2, m.z - m.dz * 2, m.dx, m.dz, 4, m.width);
-          for (let i = 0; i < solids.length; i++) expect(overlap(solids[i]!, mouth), `seed ${seed}: prop ${i} in alley mouth`).toBeLessThanOrEqual(TOUCH);
+          const hit = deepest(mouth);
+          expect(hit.depth, `seed ${seed}: prop ${hit.prop} in alley mouth`).toBeLessThanOrEqual(TOUCH);
         }
       }
       // A drive's mouth (from the lot line out over the verge and the curb) and the drive itself against fences.
@@ -117,7 +135,8 @@ describe("the props stage (what stands in the streets, yards and docks)", () => 
         const d = yardShape(plan, lot.id).drive;
         if (d === null) continue;
         const mouth = boxAt(d.x - d.dx * 3, d.z - d.dz * 3, d.dx, d.dz, 6, 2 * d.half);
-        for (let i = 0; i < solids.length; i++) expect(overlap(solids[i]!, mouth), `seed ${seed}: prop ${i} in the mouth of lot ${lot.id}'s drive`).toBeLessThanOrEqual(TOUCH);
+        const hit = deepest(mouth);
+        expect(hit.depth, `seed ${seed}: prop ${hit.prop} in the mouth of lot ${lot.id}'s drive`).toBeLessThanOrEqual(TOUCH);
       }
       for (const f of plan.props.fences) {
         const d = yardShape(plan, f.lot).drive;
@@ -130,7 +149,7 @@ describe("the props stage (what stands in the streets, yards and docks)", () => 
         expect(overlap(run, drive), `seed ${seed}: fence ${f.id} across lot ${f.lot}'s drive`).toBeLessThanOrEqual(TOUCH);
       }
       // The spawn.
-      for (const s of solids) expect(overlap(s, boxAt(plan.spawn.x, plan.spawn.z, 1, 0, 5, 5)), `seed ${seed}: a prop at the spawn`).toBeLessThanOrEqual(0);
+      expect(deepest(boxAt(plan.spawn.x, plan.spawn.z, 1, 0, 5, 5)).depth, `seed ${seed}: a prop at the spawn`).toBeLessThanOrEqual(0);
     }
   });
 
