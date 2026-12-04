@@ -202,6 +202,9 @@ describe("opening hours", () => {
     for (let o = 0; o < ON_STEPS; o++) for (let c = 0; c < OFF_STEPS; c++) valid.add(nightCode(o, c));
     const codes = new Map<number, number>();
     let layered = 0;
+    let negative = 0;
+    let unknown = 0;
+    let offLayer = 0;
     for (const batch of town) {
       const a = batch.arrays;
       for (let i = 0; i < a.positions.length / 3; i++) {
@@ -211,16 +214,20 @@ describe("opening hours", () => {
         layered++;
         // The float is also where a wall's corner carries its height over the ground (`skyShade.ts`, `footCode`), always under a half:
         // an hours' code is 1 or more, and that is how the material tells the two apart.
-        expect(spare).toBeGreaterThanOrEqual(0);
+        // (Each kind of fault is counted and held to none once: an `expect` for each of the town's layered vertices, three a vertex, was most of this test's time.)
+        if (!(spare >= 0)) negative++;
         const code = spare < 0.5 ? 0 : spare;
-        expect(valid.has(code)).toBe(true);
+        if (!valid.has(code)) unknown++;
         if (code > 0) {
           // Only the standing layer's rooms carry one.
-          expect(batch.layer).toBe("solid");
+          if (batch.layer !== "solid") offLayer++;
           codes.set(code, (codes.get(code) ?? 0) + 1);
         }
       }
     }
+    expect(negative, "layered vertices with a negative float").toBe(0);
+    expect(unknown, "layered vertices with a code that is no hours' code").toBe(0);
+    expect(offLayer, "hours' codes outside the standing layer").toBe(0);
     expect(layered).toBeGreaterThan(1000);
     // Every open unit with hours has its code on some vertices.
     const want = new Set<number>();
