@@ -109,7 +109,8 @@ inside the Mac's limits, take memory only while they use it and give it back as 
   asks for it with what it will run and for about how long. When done, it closes the job, checks that nothing of its own is
   left (`pgrep -fl "Chrome|chrome-headless|vitest"`), and says "slot released". If it holds the slot past 20 minutes,
   ask why.
-- **The cloud first.** A check that the gate or a rig can do needs no slot: send it there.
+- **The slot is for the Mac only.** Heavy work on the owner's Windows rig, a rented rig or the cloud needs no slot, so send
+  heavy work there first. A check that the gate or a rig can do needs no slot.
 - **Before giving the slot**, read `memory_pressure | tail -1` and `sysctl vm.swapusage`. Under 40% free, or swap still
   growing a minute later, wait and find what holds the memory. Swap already used stays used after the pressure passes.
 - **Subagents count as their session.** Two subagents of one session never take heavy jobs at once.
