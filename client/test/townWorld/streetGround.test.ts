@@ -21,25 +21,91 @@ function batchesOf(seed: number): { arrays: MeshArrays; layer: string }[] {
   return r.value;
 }
 
-/** The highest drawn flat surface over (x, z): a triangle of the flat layer that faces up and holds the point. */
-function drawnTop(batches: readonly { arrays: MeshArrays; layer: string }[], x: number, z: number, cap = Infinity): number | null {
-  let best: number | null = null;
+/** The upward-facing triangles of a set of batches' flat layer, by the 8 m cell their box touches (made once for each set of batches). */
+const TOPS = new WeakMap<object, { x0: number; z0: number; nx: number; nz: number; cells: number[][]; tri: Float64Array }>();
+const TOP_CELL = 8;
+
+function topsOf(batches: readonly { arrays: MeshArrays; layer: string }[]): { x0: number; z0: number; nx: number; nz: number; cells: number[][]; tri: Float64Array } {
+  let t = TOPS.get(batches);
+  if (t !== undefined) return t;
+  const found: number[] = [];
   for (const b of batches) {
     if (b.layer !== "flat") continue;
     const a = b.arrays;
-    for (let t = 0; t < a.indices.length; t += 3) {
-      const i = [a.indices[t] as number, a.indices[t + 1] as number, a.indices[t + 2] as number];
-      if ((a.normals[i[0]! * 3 + 1] as number) < 0.7) continue;
-      const p = i.map((k) => [a.positions[k * 3] as number, a.positions[k * 3 + 1] as number, a.positions[k * 3 + 2] as number]);
-      const d = (p[1]![2]! - p[2]![2]!) * (p[0]![0]! - p[2]![0]!) + (p[2]![0]! - p[1]![0]!) * (p[0]![2]! - p[2]![2]!);
-      if (Math.abs(d) < 1e-12) continue;
-      const l0 = ((p[1]![2]! - p[2]![2]!) * (x - p[2]![0]!) + (p[2]![0]! - p[1]![0]!) * (z - p[2]![2]!)) / d;
-      const l1 = ((p[2]![2]! - p[0]![2]!) * (x - p[2]![0]!) + (p[0]![0]! - p[2]![0]!) * (z - p[2]![2]!)) / d;
-      const l2 = 1 - l0 - l1;
-      if (l0 < 0 || l1 < 0 || l2 < 0) continue;
-      const y = l0 * p[0]![1]! + l1 * p[1]![1]! + l2 * p[2]![1]!;
-      if (y <= cap && (best === null || y > best)) best = y;
+    for (let k = 0; k < a.indices.length; k += 3) {
+      const i0 = a.indices[k] as number;
+      const i1 = a.indices[k + 1] as number;
+      const i2 = a.indices[k + 2] as number;
+      if ((a.normals[i0 * 3 + 1] as number) < 0.7) continue;
+      for (const i of [i0, i1, i2]) found.push(a.positions[i * 3] as number, a.positions[i * 3 + 1] as number, a.positions[i * 3 + 2] as number);
     }
+  }
+  const tri = Float64Array.from(found);
+  const count = tri.length / 9;
+  let x0 = Infinity;
+  let z0 = Infinity;
+  let x1 = -Infinity;
+  let z1 = -Infinity;
+  for (let k = 0; k < count; k++) {
+    for (let c = 0; c < 3; c++) {
+      x0 = Math.min(x0, tri[k * 9 + c * 3] as number);
+      x1 = Math.max(x1, tri[k * 9 + c * 3] as number);
+      z0 = Math.min(z0, tri[k * 9 + c * 3 + 2] as number);
+      z1 = Math.max(z1, tri[k * 9 + c * 3 + 2] as number);
+    }
+  }
+  if (count === 0) {
+    x0 = 0;
+    z0 = 0;
+    x1 = 0;
+    z1 = 0;
+  }
+  const nx = Math.floor((x1 - x0) / TOP_CELL) + 1;
+  const nz = Math.floor((z1 - z0) / TOP_CELL) + 1;
+  const cells: number[][] = Array.from({ length: nx * nz }, () => []);
+  for (let k = 0; k < count; k++) {
+    const xs = [tri[k * 9] as number, tri[k * 9 + 3] as number, tri[k * 9 + 6] as number];
+    const zs = [tri[k * 9 + 2] as number, tri[k * 9 + 5] as number, tri[k * 9 + 8] as number];
+    const ix1 = Math.floor((Math.max(...xs) - x0) / TOP_CELL);
+    const iz1 = Math.floor((Math.max(...zs) - z0) / TOP_CELL);
+    for (let ix = Math.floor((Math.min(...xs) - x0) / TOP_CELL); ix <= ix1; ix++) {
+      for (let iz = Math.floor((Math.min(...zs) - z0) / TOP_CELL); iz <= iz1; iz++) (cells[ix * nz + iz] as number[]).push(k);
+    }
+  }
+  t = { x0, z0, nx, nz, cells, tri };
+  TOPS.set(batches, t);
+  return t;
+}
+
+/**
+ * The highest drawn flat surface over (x, z): a triangle of the flat layer that faces up and holds the point. (The triangles are binned by 8 m cells once for the
+ * batches, and a point asks the triangles of its own cell: it asked every triangle of the town's flat layer, a million of them, for each of the points it was given.)
+ */
+function drawnTop(batches: readonly { arrays: MeshArrays; layer: string }[], x: number, z: number, cap = Infinity): number | null {
+  const t = topsOf(batches);
+  const ix = Math.floor((x - t.x0) / TOP_CELL);
+  const iz = Math.floor((z - t.z0) / TOP_CELL);
+  if (ix < 0 || iz < 0 || ix >= t.nx || iz >= t.nz) return null;
+  let best: number | null = null;
+  for (const k of t.cells[ix * t.nz + iz] as number[]) {
+    const o = k * 9;
+    const p00 = t.tri[o] as number;
+    const p01 = t.tri[o + 1] as number;
+    const p02 = t.tri[o + 2] as number;
+    const p10 = t.tri[o + 3] as number;
+    const p11 = t.tri[o + 4] as number;
+    const p12 = t.tri[o + 5] as number;
+    const p20 = t.tri[o + 6] as number;
+    const p21 = t.tri[o + 7] as number;
+    const p22 = t.tri[o + 8] as number;
+    const d = (p12 - p22) * (p00 - p20) + (p20 - p10) * (p02 - p22);
+    if (Math.abs(d) < 1e-12) continue;
+    const l0 = ((p12 - p22) * (x - p20) + (p20 - p10) * (z - p22)) / d;
+    const l1 = ((p22 - p02) * (x - p20) + (p00 - p20) * (z - p22)) / d;
+    const l2 = 1 - l0 - l1;
+    if (l0 < 0 || l1 < 0 || l2 < 0) continue;
+    const y = l0 * p01 + l1 * p11 + l2 * p21;
+    if (y <= cap && (best === null || y > best)) best = y;
   }
   return best;
 }

@@ -22,7 +22,7 @@ import { townStart } from "../../src/sim/town/start.js";
 import { pavedGround } from "../../src/sim/town/pavedGround.js";
 import { contains } from "../../src/sim/town/geom.js";
 import { bearingU, bearingV } from "../../src/sim/town/bearings.js";
-import { townGeometry, townGround } from "../../src/game/town/townGeometry.js";
+import { townGeometry, townGround, type TownBatch } from "../../src/game/town/townGeometry.js";
 import { drawnTerrain, type QualityTier } from "./clipTerrain.js";
 import { WORLD_SEEDS } from "./world.js";
 
@@ -53,9 +53,23 @@ function nearDrop(seed: number, x: number, z: number): boolean {
   return false;
 }
 
+/**
+ * The town's batches for a seed, made once for the file. The camera given to `townGeometry` only orders the batches (the cells nearest it first), so every
+ * camera and tier reads the same set: building the whole town again for each of two cameras, two tiers and the paved ground's own test made it ten times for three worlds.
+ */
+const BATCHES = new Map<number, TownBatch[]>();
+function batchesFor(seed: number): TownBatch[] {
+  let b = BATCHES.get(seed);
+  if (b === undefined) {
+    b = finish(townGeometry(townGround(seed), "full", townStart(seed)));
+    BATCHES.set(seed, b);
+  }
+  return b;
+}
+
 function measure(seed: number, cam: { x: number; z: number }, tier: QualityTier): Measure {
   const g = townGround(seed);
-  const batches = finish(townGeometry(g, "full", cam));
+  const batches = batchesFor(seed);
   const T = drawnTerrain(seed, cam.x, cam.z, tier);
   const m: Measure = { samples: 0, sand: 0, under2: 0, under5: 0, lips: 0, all: 0, wins: 0, worstWin: 0 };
   for (const b of batches) {
@@ -155,7 +169,7 @@ describe("the terrain the engine draws under the town's paved ground", () => {
       expect(apron, "paved ground on the plan").toBeDefined();
       const c = (apron as (typeof polys)[number]).polygon[0] as { x: number; z: number };
       const cam = { x: c.x + g.anchor.x, z: c.z + g.anchor.z };
-      const batches = finish(townGeometry(g, "full", cam));
+      const batches = batchesFor(seed);
       const tris: { x0: number; x1: number; z0: number; z1: number; p: number[]; y: number[] }[] = [];
       for (const b of batches) {
         if (b.layer !== "flat") continue;

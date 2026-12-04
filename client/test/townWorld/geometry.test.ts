@@ -51,15 +51,18 @@ function townFor(seed: number): ReturnType<typeof makeTown> {
 }
 
 /** Visits every triangle of arrays: its three corners (positions), the first corner's normal and its colour. */
-function eachTriangle(a: MeshArrays, visit: (p: [number, number, number][], n: [number, number, number], c: [number, number, number], i: number) => void): void {
+function eachTriangle(a: MeshArrays, visit: (p: [number, number, number][], n: [number, number, number], c: [number, number, number], i: number, v: [number, number, number]) => void): void {
   const pos = (i: number): [number, number, number] => [a.positions[i * 3] as number, a.positions[i * 3 + 1] as number, a.positions[i * 3 + 2] as number];
   for (let t = 0; t < a.indices.length; t += 3) {
     const i0 = a.indices[t] as number;
+    const i1 = a.indices[t + 1] as number;
+    const i2 = a.indices[t + 2] as number;
     visit(
-      [pos(i0), pos(a.indices[t + 1] as number), pos(a.indices[t + 2] as number)],
+      [pos(i0), pos(i1), pos(i2)],
       [a.normals[i0 * 3] as number, a.normals[i0 * 3 + 1] as number, a.normals[i0 * 3 + 2] as number],
       [a.colors[i0 * 4] as number, a.colors[i0 * 4 + 1] as number, a.colors[i0 * 4 + 2] as number],
       t / 3,
+      [i0, i1, i2],
     );
   }
 }
@@ -71,6 +74,39 @@ const cross = (a: readonly number[], b: readonly number[]): [number, number, num
   (a[0] as number) * (b[1] as number) - (a[1] as number) * (b[0] as number),
 ];
 const dot = (a: readonly number[], b: readonly number[]): number => (a[0] as number) * (b[0] as number) + (a[1] as number) * (b[1] as number) + (a[2] as number) * (b[2] as number);
+
+/**
+ * The ground under the vertices of one set of arrays, read once for each vertex however many triangles share it (a vertex of a street's strip is
+ * the corner of up to six): its height, and whether the ground is steep there, read 30 cm out each way as the street tests read it. The reads are
+ * the ground's own, which is the engine's coast noise at about 4 microseconds a call, so a test that asks for each triangle's corners again pays for it.
+ */
+function groundUnder(g: TownGround, a: MeshArrays): { h: (v: number) => number; steepForward: (v: number) => boolean; steepAround: (v: number) => boolean } {
+  const n = a.positions.length / 3;
+  const height = new Float64Array(n).fill(NaN);
+  const forward = new Int8Array(n).fill(-1);
+  const around = new Int8Array(n).fill(-1);
+  const x = (v: number): number => a.positions[v * 3] as number;
+  const z = (v: number): number => a.positions[v * 3 + 2] as number;
+  const h = (v: number): number => {
+    let r = height[v] as number;
+    if (Number.isNaN(r)) {
+      r = g.heightAt(x(v), z(v));
+      height[v] = r;
+    }
+    return r;
+  };
+  return {
+    h,
+    steepForward: (v) => {
+      if ((forward[v] as number) < 0) forward[v] = Math.abs(g.heightAt(x(v) + 0.3, z(v)) - h(v)) > 0.055 || Math.abs(g.heightAt(x(v), z(v) + 0.3) - h(v)) > 0.055 ? 1 : 0;
+      return forward[v] === 1;
+    },
+    steepAround: (v) => {
+      if ((around[v] as number) < 0) around[v] = [[0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].some(([dx, dz]) => Math.abs(g.heightAt(x(v) + (dx as number), z(v) + (dz as number)) - h(v)) > 0.055) ? 1 : 0;
+      return around[v] === 1;
+    },
+  };
+}
 
 /** A building built alone into one builder. */
 function build(g: TownGround, b: Building, role: LandmarkRole | null = null, detail: "low" | "full" = "full"): MeshArrays {
@@ -102,8 +138,8 @@ describe("the town's arrays, every batch of three worlds", () => {
         }
         for (let i = 0; i < a.indices.length; i++) if ((a.indices[i] as number) >= vertices) throw new Error(`${seed}: an index out of range`);
         // A sheet there from both sides on one set of corners (`Fx.both`) has each triangle again the other way round: such a twin is wound with the normal, and is right.
-        const laid = new Set<string>();
-        for (let t = 0; t < a.indices.length; t += 3) laid.add(`${a.indices[t]},${a.indices[t + 1]},${a.indices[t + 2]}`);
+        // (The set of triangles laid is made only when a triangle is found wound with its normal, which almost none is: a string for each of a town's million and a half triangles is most of this test's time.)
+        let laid: Set<string> | null = null;
         let at = -3;
         eachTriangle(a, (p, n) => {
           at += 3;
@@ -111,7 +147,13 @@ describe("the town's arrays, every batch of three worlds", () => {
           const area2 = Math.hypot(c[0], c[1], c[2]);
           if (!(area2 > 1e-7)) throw new Error(`${seed}: a degenerate triangle (${area2})`);
           // The engine winds a face so that the turn from its first edge to its second runs against the normal.
-          if (dot(c, n) >= 0 && !laid.has(`${a.indices[at]},${a.indices[at + 2]},${a.indices[at + 1]}`)) throw new Error(`${seed}: a triangle wound with its normal`);
+          if (dot(c, n) >= 0) {
+            if (laid === null) {
+              laid = new Set<string>();
+              for (let t = 0; t < a.indices.length; t += 3) laid.add(`${a.indices[t]},${a.indices[t + 1]},${a.indices[t + 2]}`);
+            }
+            if (!laid.has(`${a.indices[at]},${a.indices[at + 2]},${a.indices[at + 1]}`)) throw new Error(`${seed}: a triangle wound with its normal`);
+          }
           triangles++;
         });
       }
@@ -120,16 +162,17 @@ describe("the town's arrays, every batch of three worlds", () => {
   });
 
   it("puts every batch in the cell its geometry stands in, and no more than a hundred and seventy meshes for the town", () => {
+    // (A polygon is put in the cell of its middle: its corners may reach into the next, by no more than a building's length. The farthest of each batch's vertices is held: an `expect` for each of a town's 2.7 million vertices, twice, was most of this test's time.)
+    let farthest = 0;
     for (const batch of townFor(GAME_SEED)) {
       const a = batch.arrays;
       for (let v = 0; v < a.positions.length / 3; v++) {
         const cx = Math.floor((a.positions[v * 3] as number) / CELL);
         const cz = Math.floor((a.positions[v * 3 + 2] as number) / CELL);
-        // A polygon is put in the cell of its middle: its corners may reach into the next, by no more than a building's length.
-        expect(Math.abs(cx - batch.cx)).toBeLessThanOrEqual(1);
-        expect(Math.abs(cz - batch.cz)).toBeLessThanOrEqual(1);
+        farthest = Math.max(farthest, Math.abs(cx - batch.cx), Math.abs(cz - batch.cz));
       }
     }
+    expect(farthest).toBeLessThanOrEqual(1);
     // A cell has up to six meshes now: the flat layer, the standing, the dark at the walls' feet, the rooms' haze, the blended glass and the signs (and, where the renderer reads the frame behind its glass, a seventh: the marked panes, opaque, in place of the haze: `townBlur.test.ts`).
     expect(townFor(GAME_SEED).length).toBeLessThanOrEqual(170);
   });
@@ -217,11 +260,12 @@ describe("the streets", () => {
       let least = Infinity;
       let most = -Infinity;
       let faces = 0;
-      eachTriangle(a, (p, n) => {
-        for (const q of p) {
-          const lift = q[1] - g.heightAt(q[0], q[2]);
+      const under = groundUnder(g, a);
+      eachTriangle(a, (p, n, _c, _i, ids) => {
+        for (const [k, q] of p.entries()) {
+          const lift = q[1] - under.h(ids[k] as number);
           // Not on steep ground (a fall of over 18 percent in 30 cm: a street's end on the highway's cut, a bank): beside a curb the ground is read 30 cm out, which there is more than a few centimetres off.
-          if (Math.abs(g.heightAt((q[0] as number) + 0.3, q[2] as number) - g.heightAt(q[0] as number, q[2] as number)) > 0.055 || Math.abs(g.heightAt(q[0] as number, (q[2] as number) + 0.3) - g.heightAt(q[0] as number, q[2] as number)) > 0.055) continue;
+          if (under.steepForward(ids[k] as number)) continue;
           if (n[1] >= 0.75) {
             least = Math.min(least, lift);
             most = Math.max(most, lift);
@@ -237,7 +281,7 @@ describe("the streets", () => {
         // (A ramp cut through the curb climbs the ground's own step over 30 cm: a grade of up to 0.94, a normal of 0.73, which a person can stand on. The least normal was 0.7 and is 0.698 at the played town's 17th Street, where the strip at the town's end gave the street its sidewalks over a hillside.)
         // (And the corner of a slab that stood under the terrain beside the highway's bank is lifted to 2 cm under it, which leans the piece over the ground's step there: a normal of 0.68 in world 6.)
         // (Nor a piece on steep ground: a sliver of a mark on a hillside street's junction, up to 20 cm over its neighbours at a corner, the ground there falling 5 cm in 30 cm: the town's hill streets in world 6.)
-        const onSteep = p.some((q) => [[0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].some(([dx, dz]) => Math.abs(g.heightAt((q[0] as number) + (dx as number), (q[2] as number) + (dz as number)) - g.heightAt(q[0] as number, q[2] as number)) > 0.055));
+        const onSteep = ids.some((v) => under.steepAround(v));
         if (n[1] < 0.65 && Math.abs(n[1]) > 0.05 && !nearRoad && !onSteep) throw new Error(`${seed}: a street surface turned from the sky (${n[1]})`);
         if (Math.abs(n[1]) < 0.05) faces++;
       });
@@ -259,11 +303,12 @@ describe("the streets", () => {
       const { g, a } = streetsOf(seed);
       let least = Infinity;
       let faceLeast = Infinity;
-      eachTriangle(a, (p, n) => {
-        for (const q of p) {
-          const h = g.heightAt(q[0], q[2]);
+      const under = groundUnder(g, a);
+      eachTriangle(a, (p, n, _c, _i, ids) => {
+        for (const [k, q] of p.entries()) {
+          const h = under.h(ids[k] as number);
           // (Not on steep ground, read 30 cm out each way as the first test reads it, and not where the ground is a bank.)
-          if ([[0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].some(([dx, dz]) => Math.abs(g.heightAt((q[0] as number) + (dx as number), (q[2] as number) + (dz as number)) - h) > 0.055)) continue;
+          if (under.steepAround(ids[k] as number)) continue;
           const lift = q[1] - h;
           if (n[1] >= 0.75) least = Math.min(least, lift);
           // (An upright face, a curb's; a pavement that leans over a step of the ground is the surface's, held by the first.)
@@ -441,14 +486,21 @@ describe("the streets", () => {
         }
         let overlaps = 0;
         let worst = 0;
-        const seen = new Set<string>();
+        const seen = new Set<number>();
         const index = new Map<Tri, number>(road.map((t, i) => [t, i]));
+        // Each triangle's box: two convex polygons whose boxes overlap by no more than the depth counted (0.004 m) along x or along z overlap by no more than that (the depth of two convex polygons is at most their overlap along any axis), so only the pairs whose boxes overlap more are measured.
+        const box = road.map((t) => ({ x0: Math.min(t.p[0]![0], t.p[1]![0], t.p[2]![0]), x1: Math.max(t.p[0]![0], t.p[1]![0], t.p[2]![0]), z0: Math.min(t.p[0]![1], t.p[1]![1], t.p[2]![1]), z1: Math.max(t.p[0]![1], t.p[1]![1], t.p[2]![1]) }));
         for (const list of cells.values()) {
           for (let i = 0; i < list.length; i++) {
             for (let j = i + 1; j < list.length; j++) {
               const a = list[i] as Tri;
               const b = list[j] as Tri;
-              const key = `${index.get(a)},${index.get(b)}`;
+              const ia = index.get(a) as number;
+              const ib = index.get(b) as number;
+              const ba = box[ia] as (typeof box)[number];
+              const bb = box[ib] as (typeof box)[number];
+              if (Math.min(ba.x1, bb.x1) - Math.max(ba.x0, bb.x0) <= 0.004 || Math.min(ba.z1, bb.z1) - Math.max(ba.z0, bb.z0) <= 0.004) continue;
+              const key = ia * road.length + ib;
               if (seen.has(key)) continue;
               seen.add(key);
               const depth = overlapDepth(a.p.map(([x, z]) => ({ x, z })), b.p.map(([x, z]) => ({ x, z })));
