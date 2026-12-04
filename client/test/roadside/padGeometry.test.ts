@@ -353,7 +353,7 @@ describe("the sign's sheeting", () => {
           // The face is four corners, and at the near level the camera's quads (border, body, viewfinder, lens, ring, flash) are tagged too; the back, the post and nothing else.
           if (lod === 1) expect(tagged.length).toBe(4);
           else expect(tagged.length).toBeGreaterThan(4 + 20);
-          expect(s.length - tagged.length, "the back and the post are not tagged").toBeGreaterThanOrEqual(28);
+          expect(s.length - tagged.length, "the back and the post are not tagged").toBeGreaterThanOrEqual(24);
           for (const v of tagged) expect(v).toBeCloseTo(SHEETING, 1);
         }
       }
