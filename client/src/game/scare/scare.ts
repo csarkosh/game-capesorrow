@@ -17,7 +17,8 @@
  *   and `SCARE_GRACE_MS` on the clock, which counts only play), or as it is let go; false where the section will not end (no such
  *   section, its anchor not come, or let go).
  * - **Every way out** lets it go: `dispose` (the scene's session going by any road), the page left (`pagehide`), and the page hidden once a
- *   section has begun (before, a hidden page changes nothing: the frames go on decoding). Let go: the layers off the page, the frames
+ *   section that ends has begun (before, or with only a loop begun, a hidden page changes nothing: the frames go on decoding).
+ * - **`gate(name, open)`**: the scene's gate held open or shut, for the sections under it (`player.ts`). Let go: the layers off the page, the frames
  *   freed, the picture stopped, the duck given back and a held gain set to nothing, its listeners and timer off, a wait said; after, nothing it does reaches anything.
  * - **`picture(on)`**: a stream of the picture as the player sees it (`picture.ts`), made only when asked for, drawn each frame while it
  *   is, stopped with `picture(false)`; the readout says whether the game's picture in it was lit (`pictureLit`).
@@ -67,6 +68,8 @@ export type Scare = {
   step(engaged: boolean): void;
   expect(anchor: string, ms: number): void;
   anchor(anchor: string): void;
+  /** The scene's gate `name` held open or shut (`player.ts`): a section under it is drawn only while it is open. */
+  gate(name: string, open: boolean): void;
   whenOver(section: string, done: () => void): boolean;
   /** How long from now, on its clock (s), a section ends: once its anchor has come; null before, for no such section, or once let go. */
   endsIn(section: string): number | null;
@@ -202,7 +205,7 @@ export function createScare(deps: ScareDeps): Scare {
     }
   };
   function onVisibility(): void {
-    if (doc.visibilityState === "hidden" && player.begun) letGo();
+    if (doc.visibilityState === "hidden" && player.ending) letGo();
   }
   win.addEventListener("pagehide", letGo);
   doc.addEventListener("visibilitychange", onVisibility);
@@ -262,6 +265,10 @@ export function createScare(deps: ScareDeps): Scare {
       }
       player.anchor(anchor);
       if (player.tornAhead) startFeed();
+    },
+    gate(name, open) {
+      if (gone) return;
+      player.gate(name, open);
     },
     whenOver(section, done) {
       if (gone) return false;

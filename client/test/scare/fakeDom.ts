@@ -73,6 +73,17 @@ export class FakeCtx {
     this.calls.push(["createPattern", source, rep, made]);
     return made;
   }
+  translate(...a: number[]): void {
+    this.calls.push(["translate", ...a]);
+  }
+  scale(...a: number[]): void {
+    this.calls.push(["scale", ...a]);
+  }
+  createRadialGradient(...a: number[]): { stops: [number, string][]; addColorStop(at: number, colour: string): void } {
+    const g = { stops: [] as [number, string][], addColorStop: (at: number, colour: string) => void g.stops.push([at, colour]) };
+    this.calls.push(["createRadialGradient", ...a, g]);
+    return g;
+  }
   /** The calls by name. */
   named(name: string): Call[] {
     return this.calls.filter((c) => c[0] === name);

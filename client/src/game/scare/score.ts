@@ -23,6 +23,12 @@
  *   held at that share for the frame, whole again on the next frame without it); and `gain` (a name and a level, 0 to 1: a gain of the
  *   scene's own held at that level from the frame, set to nothing on the next frame without it: a cut that must hold, whatever frames
  *   the screen skips).
+ * - **The picture distorted**, the game's picture still seen: `split` (a share of the width: the picture's red moved one way and its blue
+ *   the other, the green where it was), `snow` (0 to 1: white static screened over the picture, a new pattern every frame), `edge` (0 to
+ *   1: the picture's edges darkened); a `tear` tears the split picture as it tears the tint's.
+ * - **A loop** (`loop` on a section): its frames from its anchor (its first cue at 0) to its end, over and over, until a later anchor
+ *   comes; it holds nothing and never ends of itself. **A gate** (`gate`, a name): the section is shown only while the scene holds that
+ *   gate open (`player.ts`), and nothing of it otherwise, its frames counted on all the same.
  * - **`calm`**: the score again for a player who prefers reduced motion, chosen by the player's caller. Every score has one: a scene that
  *   flickers must say what it does instead.
  *
@@ -54,10 +60,13 @@ export type ScareState = {
   readonly sound?: ScareSound | readonly ScareSound[];
   readonly duck?: number;
   readonly gain?: ScareSound;
+  readonly split?: number;
+  readonly snow?: number;
+  readonly edge?: number;
 };
 
 export type ScareCue = { readonly at: number; readonly states: readonly ScareState[]; readonly held?: boolean };
-export type ScareSection = { readonly name: string; readonly anchor: string; readonly cues: readonly ScareCue[] };
+export type ScareSection = { readonly name: string; readonly anchor: string; readonly cues: readonly ScareCue[]; readonly loop?: boolean; readonly gate?: string };
 export type ScareScore = { readonly sections: readonly ScareSection[]; readonly calm: readonly ScareSection[] };
 
 /** A state as it is drawn: every field filled. */
@@ -96,6 +105,12 @@ export type ScareLook = {
   /** The scene's gain held for the frame and its level; null and 0 for none. */
   readonly gain: string | null;
   readonly gainLevel: number;
+  /** The game's picture split red from blue: how far each is moved from the green, a share of the width (0 for none). */
+  readonly split: number;
+  /** White static screened over the game's picture, which is still seen: its strength, 0 for none. */
+  readonly snow: number;
+  /** How dark the picture's edges are drawn, 0 for none. */
+  readonly edge: number;
 };
 
 /** A section resolved: its looks from frame `from` (`looks[f - from]`, null for a frame with none) to `end`, and the look held from `end` on. */
@@ -106,8 +121,12 @@ export type ScarePart = {
   readonly end: number;
   readonly looks: readonly (ScareLook | null)[];
   readonly held: ScareLook | null;
-  /** Whether any of its looks is torn (so the game's picture is read for it). */
+  /** Whether any of its looks tears or splits the game's picture (so the picture is read for it). */
   readonly torn: boolean;
+  /** Whether it plays over and over from its first frame to its end until a later anchor comes (it never ends of itself). */
+  readonly loop: boolean;
+  /** The scene's gate it is shown under: only while the scene holds it open (null: always). */
+  readonly gate: string | null;
 };
 
 export type ResolvedScore = {
@@ -118,7 +137,7 @@ export type ResolvedScore = {
 };
 
 /** What a scene has: the anchors it says, the sounds it plays and the gains it holds (absent: any name is taken). */
-export type ScareKnown = { readonly anchors?: readonly string[]; readonly sounds?: readonly string[]; readonly gains?: readonly string[] };
+export type ScareKnown = { readonly anchors?: readonly string[]; readonly sounds?: readonly string[]; readonly gains?: readonly string[]; readonly gates?: readonly string[] };
 
 /** The most sounds one frame plays together. */
 export const SOUNDS_MOST = 4;
@@ -138,9 +157,14 @@ const NUMBERS: Readonly<Record<string, Bound>> = {
   pattern: [0, 1],
   turn: [0, 3600],
   duck: [0, 1],
+  split: [0, 0.05],
+  snow: [0, 1],
+  edge: [0, 1],
 };
 const FLAGS = ["mirror", "tear", "black", "solid", "dark"] as const;
 const KEYS = new Set<string>(["tint", "sound", "gain", ...Object.keys(NUMBERS), ...FLAGS]);
+/** What a section may say. */
+const SECTION_KEYS: readonly string[] = ["name", "anchor", "cues", "loop", "gate"];
 /** What only a clip has. */
 const OF_CLIP = ["opacity", "scale", "dx", "dy", "mirror", "dark"] as const;
 const COLOUR = /^#[0-9a-fA-F]{6}$/;
@@ -166,10 +190,13 @@ function checkState(s: unknown, where: string, known: ScareKnown, out: string[])
   const noise = typeof s.static === "number" && s.static > 0;
   if (s.dark === true && !noise) out.push(`${where}: dark draws the clip as darkness on the static, and there is no static`);
   if (s.static !== undefined && s.tint !== undefined) out.push(`${where}: static hides the picture, so it has no tint`);
+  // The split and the static over the picture are the game's picture's: not where it is not seen.
+  const hidden = s.black === true || s.solid === true || noise || s.pattern !== undefined;
+  for (const k of ["split", "snow"] as const) if (typeof s[k] === "number" && (s[k] as number) > 0 && hidden) out.push(`${where}: ${k} is the game's picture's, and it is not seen`);
   if (typeof s.turn === "number" && !Number.isInteger(s.turn)) out.push(`${where}: turn is a whole number`);
   if (s.turn !== undefined && s.pattern === undefined) out.push(`${where}: turn is the pattern's, and there is no pattern`);
   if (s.pattern !== undefined) {
-    for (const k of ["clip", "static", "tint", "black", "solid", "tear", "bright"] as const) {
+    for (const k of ["clip", "static", "tint", "black", "solid", "tear", "bright", "split", "snow", "edge"] as const) {
       if (s[k] !== undefined) out.push(`${where}: the pattern is a picture of its own, drawn alone over black: no ${k} with it`);
     }
   }
@@ -177,9 +204,9 @@ function checkState(s: unknown, where: string, known: ScareKnown, out: string[])
     if (s.black === true || s.solid === true || noise) out.push(`${where}: bright with no clip is the picture's, and there is no picture`);
     else if (typeof s.bright === "number" && s.bright < 1) out.push(`${where}: bright with no clip raises the picture's light: 1 or more`);
   }
-  if (s.black === true && (hasClip || s.tint !== undefined || s.solid === true || s.tear === true || s.static !== undefined)) out.push(`${where}: black is black alone`);
+  if (s.black === true && (hasClip || s.tint !== undefined || s.solid === true || s.tear === true || s.static !== undefined || s.split !== undefined || s.snow !== undefined || s.edge !== undefined)) out.push(`${where}: black is black alone`);
   if (s.solid === true && s.tint !== undefined) out.push(`${where}: solid hides the picture, so it has no tint`);
-  if (s.tear === true && !hasClip && s.tint === undefined) out.push(`${where}: a tear tears the clip or the tint, and there is neither`);
+  if (s.tear === true && !hasClip && s.tint === undefined && !(typeof s.split === "number" && s.split > 0)) out.push(`${where}: a tear tears the clip, the tint or the split picture, and there is none`);
   if (s.sound !== undefined) {
     const list: unknown[] = Array.isArray(s.sound) ? s.sound : [s.sound];
     if (list.length === 0 || list.length > SOUNDS_MOST) out.push(`${where}: a sound, or a list of 1 to ${SOUNDS_MOST} sounds`);
@@ -213,7 +240,20 @@ function checkSections(list: unknown, variant: string, known: ScareKnown, out: s
     else names.push(sec.name);
     if (typeof sec.anchor !== "string" || sec.anchor === "") out.push(`${here}: an anchor`);
     else if (known.anchors !== undefined && !known.anchors.includes(sec.anchor)) out.push(`${here}: no anchor named "${sec.anchor}"`);
+    for (const k of Object.keys(sec)) if (!SECTION_KEYS.includes(k)) out.push(`${here}: no such field "${k}"`);
+    if (sec.loop !== undefined && typeof sec.loop !== "boolean") out.push(`${here}: loop is true or false`);
+    if (sec.gate !== undefined) {
+      if (typeof sec.gate !== "string" || sec.gate === "") out.push(`${here}: a gate is a name`);
+      else if (known.gates !== undefined && !known.gates.includes(sec.gate)) out.push(`${here}: no gate named "${sec.gate}"`);
+    }
     if (!Array.isArray(sec.cues) || sec.cues.length === 0) return void out.push(`${here}: no cues`);
+    if (sec.loop === true) {
+      // A loop plays from its anchor over and over: its first frame is the anchor's, and it holds nothing.
+      const cues = sec.cues as unknown[];
+      const first = cues[0];
+      if (!isRecord(first) || first.at !== 0) out.push(`${here}: a loop starts on its anchor's frame (its first cue at 0)`);
+      if (cues.some((c) => isRecord(c) && c.held === true)) out.push(`${here}: a loop holds nothing (it plays over until a later anchor)`);
+    }
     let next = Number.NEGATIVE_INFINITY;
     sec.cues.forEach((cue: unknown, j) => {
       const at = `${here} cue ${j}`;
@@ -324,6 +364,9 @@ function lookOf(s: ScareState, seed: number): ScareLook {
     duck: s.duck ?? -1,
     gain: s.gain?.name ?? null,
     gainLevel: s.gain?.level ?? 0,
+    split: s.split ?? 0,
+    snow: s.snow ?? 0,
+    edge: s.edge ?? 0,
   });
 }
 
@@ -348,8 +391,8 @@ function resolve(sections: readonly ScareSection[], variant: number): ScarePart[
     for (const cue of sec.cues) {
       cue.states.forEach((s, k) => {
         const f = cue.at + k;
-        // A torn state's bands, and the static's pattern (and the patterned static's), are their own frame's.
-        const key = s.tear === true || (s.static ?? 0) > 0 || s.pattern !== undefined ? `${f}:${JSON.stringify(s)}` : JSON.stringify(s);
+        // A torn state's bands, and the static's pattern (the patterned static's, and the static over the picture), are their own frame's.
+        const key = s.tear === true || (s.static ?? 0) > 0 || (s.snow ?? 0) > 0 || s.pattern !== undefined ? `${f}:${JSON.stringify(s)}` : JSON.stringify(s);
         let l = same.get(key);
         if (l === undefined) {
           l = lookOf(s, variant * 1_000_003 + si * 10_007 + f);
@@ -359,8 +402,9 @@ function resolve(sections: readonly ScareSection[], variant: number): ScarePart[
         else held = l;
       });
     }
-    const torn = looks.some((l) => l !== null && l.bands !== null) || (held !== null && (held as ScareLook).bands !== null);
-    return Object.freeze({ name: sec.name, anchor: sec.anchor, from, end, looks: Object.freeze(looks), held, torn });
+    const reads = (l: ScareLook | null): boolean => l !== null && (l.bands !== null || l.split > 0);
+    const torn = looks.some(reads) || reads(held);
+    return Object.freeze({ name: sec.name, anchor: sec.anchor, from, end, looks: Object.freeze(looks), held, torn, loop: sec.loop === true, gate: sec.gate ?? null });
   });
 }
 

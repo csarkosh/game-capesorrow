@@ -590,3 +590,126 @@ describe("the scare's player: a duck never held past its frames, and its trace",
     });
   }
 });
+
+describe("the scare's player: a loop under a gate", () => {
+  /** A loop of three frames on `visit`, shown only while `seen` is open, under a build on `lull` with one red frame at 1. */
+  const LOOPED = makeScore({
+    sections: [
+      { name: "near", anchor: "visit", loop: true, gate: "seen", cues: [{ at: 0, states: [{ snow: 0.1 }, { snow: 0.2 }] }, { at: 2, states: [{ edge: 0.5 }] }] },
+      { name: "build", anchor: "lull", cues: [{ at: 1, states: [R] }] },
+      { name: "finish", anchor: "sting", cues: [{ at: 0, states: [{ black: true }], held: true }] },
+    ],
+    calm: [{ name: "finish", anchor: "sting", cues: [{ at: 0, states: [{ black: true }], held: true }] }],
+  });
+  function looped() {
+    const c = frameClock();
+    const told: string[] = [];
+    const word = (l: ScareLook): string => (l.black ? "black" : l.tint !== null ? "R" : l.snow > 0 ? `snow ${l.snow}` : l.edge > 0 ? `edge ${l.edge}` : "T");
+    const ends: string[] = [];
+    const player = createScarePlayer({
+      score: () => LOOPED,
+      calm: () => false,
+      clock: c.clock,
+      layers: { show: (l: ScareLook) => void told.push(word(l)), clear: () => void told.push("clear") },
+      ended: (name) => void ends.push(name),
+    });
+    const step = (): string | undefined => {
+      c.add(1);
+      const n = told.length;
+      player.frame();
+      return told.length > n ? told.at(-1) : "=";
+    };
+    return { c, told, ends, player, step };
+  }
+
+  it("plays a loop over and over from its anchor, while its gate is open, and never says its end", () => {
+    const s = looped();
+    s.player.gate("seen", true);
+    s.player.anchor("visit");
+    expect(s.told).toEqual(["snow 0.1"]);
+    const seen = Array.from({ length: 8 }, () => s.step());
+    expect(seen).toEqual(["snow 0.2", "edge 0.5", "snow 0.1", "snow 0.2", "edge 0.5", "snow 0.1", "snow 0.2", "edge 0.5"]);
+    expect(s.ends).toEqual([]);
+    expect(s.player.endOf("near")).toBeNull();
+  });
+
+  it("shows nothing of a gated section while its gate is shut, its frames counted on all the same, and shows it again as it opens", () => {
+    const s = looped();
+    s.player.anchor("visit");
+    expect(s.told).toEqual([]);
+    s.step();
+    s.player.gate("seen", true);
+    // The frame the clock is on: frame 2 of the loop.
+    expect(s.step()).toBe("edge 0.5");
+    s.player.gate("seen", false);
+    expect(s.step()).toBe("clear");
+    expect(s.step()).toBe("=");
+    // Open again on frame 5: the loop's frame 2 again.
+    s.player.gate("seen", true);
+    expect(s.step()).toBe("edge 0.5");
+    expect(s.step()).toBe("snow 0.1");
+  });
+
+  it("puts a loop under the frames of a section on the same anchor listed after it, which win where they have a state; a later anchor ends it", () => {
+    const score = makeScore({
+      sections: [
+        { name: "near", anchor: "lull", loop: true, gate: "seen", cues: [{ at: 0, states: [{ snow: 0.1 }, { snow: 0.2 }, { edge: 0.5 }] }] },
+        { name: "build", anchor: "lull", cues: [{ at: 1, states: [R] }] },
+        { name: "finish", anchor: "sting", cues: [{ at: 0, states: [{ black: true }], held: true }] },
+      ],
+      calm: [],
+    });
+    const c = frameClock();
+    const told: string[] = [];
+    const word = (l: ScareLook): string => (l.black ? "black" : l.tint !== null ? "R" : l.snow > 0 ? `snow ${l.snow}` : `edge ${l.edge}`);
+    const player = createScarePlayer({ score: () => score, calm: () => false, clock: c.clock, layers: { show: (l: ScareLook) => void told.push(word(l)), clear: () => void told.push("clear") } });
+    player.gate("seen", true);
+    player.anchor("lull");
+    const seen = [told.at(-1)];
+    for (let i = 0; i < 4; i++) {
+      c.add(1);
+      player.frame();
+      seen.push(told.at(-1));
+    }
+    expect(seen).toEqual(["snow 0.1", "R", "edge 0.5", "snow 0.1", "snow 0.2"]);
+    // A visit's own anchor before it is ended by it, as every earlier section is.
+    expect(LOOPED.full.map((p) => p.loop)).toEqual([true, false, false]);
+    player.anchor("sting");
+    expect(told.at(-1)).toBe("black");
+    const n = told.length;
+    for (let i = 0; i < 4; i++) {
+      c.add(1);
+      player.frame();
+    }
+    expect(told.length).toBe(n);
+  });
+
+  it("counts only a section that ends as begun for a page left hidden: a loop alone never does", () => {
+    const s = looped();
+    s.player.anchor("visit");
+    expect(s.player.begun).toBe(true);
+    expect(s.player.ending).toBe(false);
+    s.player.anchor("lull");
+    expect(s.player.ending).toBe(true);
+  });
+
+  it("reads the game's picture for a loop that splits it from its anchor on, whatever its gate, until a later anchor ends it", () => {
+    const score = makeScore({
+      sections: [
+        { name: "near", anchor: "visit", loop: true, gate: "seen", cues: [{ at: 0, states: [{ split: 0.01 }] }] },
+        { name: "finish", anchor: "sting", cues: [{ at: 0, states: [{ black: true }], held: true }] },
+      ],
+      calm: [],
+    });
+    const c = frameClock();
+    const player = createScarePlayer({ score: () => score, calm: () => false, clock: c.clock, layers: { show: () => undefined, clear: () => undefined } });
+    expect(player.tornAhead).toBe(false);
+    player.anchor("visit");
+    expect(player.tornAhead).toBe(true);
+    c.add(300);
+    player.frame();
+    expect(player.tornAhead).toBe(true);
+    player.anchor("sting");
+    expect(player.tornAhead).toBe(false);
+  });
+});

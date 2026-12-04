@@ -652,3 +652,61 @@ describe("the recordable picture's rate", () => {
     scare.dispose();
   });
 });
+
+describe("a scare's distortion over the walk", () => {
+  const LOOPED = makeScore({
+    sections: [
+      { name: "near", anchor: "visit", loop: true, gate: "seen", cues: [{ at: 0, states: [{ split: 0.01, snow: 0.1, edge: 0.3 }] }] },
+      { name: "finish", anchor: "sting", cues: [{ at: 0, states: [{ black: true }], held: true }] },
+    ],
+    calm: [{ name: "finish", anchor: "sting", cues: [{ at: 0, states: [{ black: true }], held: true }] }],
+  });
+  function looped() {
+    const time = handTime();
+    const { doc } = fakeDoc();
+    const { win } = fakeWin();
+    const game = new FakeEl("canvas");
+    const log: string[] = [];
+    const layers = {
+      show: (l: ScareLook) => void log.push(`show ${l.black ? "black" : `split ${l.split}`}`), clear: () => void log.push("clear"), size: () => undefined,
+      warm: () => undefined, fit: () => undefined, composite: () => undefined, dispose: () => void log.push("layers.dispose"),
+    };
+    const frames = { count: 0, decoded: 0, width: 0, height: 0, failed: false, step: () => undefined, image: () => null, dispose: () => void log.push("frames.dispose") };
+    const feed = { width: 1, height: 1, image: () => null, dispose: () => void log.push("feed.dispose") };
+    const scare = createScare({
+      url: "clip.mp4", doc: doc as never, win: win as never, score: () => LOOPED, calm: () => false, game: game as never, now: time.now, later: time.later,
+      frames: frames as never, layers: layers as never, makeFeed: () => (log.push("feed"), feed as never),
+    });
+    return { scare, doc, log, frame: () => (time.advance(F), scare.step(true)) };
+  }
+
+  it("shows a gated section only while the scene holds its gate open, and reads the game's picture from its anchor whatever the gate", () => {
+    const s = looped();
+    s.frame();
+    s.scare.anchor("visit");
+    expect(s.log).toContain("feed");
+    s.frame();
+    expect(s.log.filter((l) => l.startsWith("show"))).toEqual([]);
+    s.scare.gate("seen", true);
+    s.frame();
+    expect(s.log.filter((l) => l.startsWith("show") || l === "clear").at(-1)).toBe("show split 0.01");
+    s.scare.gate("seen", false);
+    s.frame();
+    expect(s.log.at(-1)).toBe("clear");
+    // The feed is not let go while the loop runs, gate or none.
+    expect(s.log).not.toContain("feed.dispose");
+  });
+
+  it("is not let go when the page is hidden while only a loop has begun, and is once a section that ends has", () => {
+    const s = looped();
+    s.scare.anchor("visit");
+    s.doc.visibilityState = "hidden";
+    s.doc.listeners.fire("visibilitychange");
+    expect(s.log.filter((l) => l.endsWith("dispose"))).toEqual([]);
+    s.doc.visibilityState = "visible";
+    s.scare.anchor("sting");
+    s.doc.visibilityState = "hidden";
+    s.doc.listeners.fire("visibilitychange");
+    expect(s.log.filter((l) => l.endsWith("dispose"))).toEqual(["feed.dispose", "frames.dispose", "layers.dispose"]);
+  });
+});

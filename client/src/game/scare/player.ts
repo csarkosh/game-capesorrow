@@ -24,6 +24,9 @@
  * - **A section only expected** shows only its frames before the expected time; its frame 0 comes with its event. An anchor first
  *   hears the frames passed since the last screen frame (under the old anchors), so none of their sounds is lost to the hand-off; as
  *   nothing is held there, each is heard at its frame's duck's level (under a hole of nothing, not at all).
+ * - **A loop** (`loop`) plays its frames from its anchor over and over, and never says its end; a later anchor ends it as any other.
+ *   **A section under a gate** (`gate`) is shown only while the scene holds its gate open (`gate`), its frames counted on whether or not:
+ *   where it is shut, what is under it is shown, or nothing.
  * - **Per frame** it does a handful of arithmetic and allocates nothing: the looks are the score's table, and the layers are told only
  *   when the look or its image changes, the sound only as a frame with one comes.
  *
@@ -87,6 +90,10 @@ export type ScarePlayer = {
   frame(): void;
   /** Whether a section has started. */
   readonly begun: boolean;
+  /** Whether a section that ends (not a loop) has started: what a page hidden lets the scare go for. */
+  readonly ending: boolean;
+  /** The scene's gate `name` held open or shut: a section under it is shown only while it is open (all are shut at first). */
+  gate(name: string, open: boolean): void;
   /** The section and frame on screen; null when nothing is. */
   readonly section: string | null;
   readonly at: number | null;
@@ -176,6 +183,11 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
     if (name !== null) gainOf(name)?.(level);
   };
   let calm: boolean | null = null;
+  /** The gates the scene holds open, by name. */
+  const gates: Record<string, boolean> = {};
+  /** The part's frame `f` frames from its anchor, wrapped within its loop where it is one. */
+  const inLoop = (p: ScarePart, f: number): number => (p.loop && f >= p.end && p.end > p.from ? p.from + ((f - p.from) % (p.end - p.from)) : f);
+  const shut = (p: ScarePart): boolean => p.gate !== null && gates[p.gate] !== true;
 
   const begin = (): readonly ScarePart[] => {
     if (parts !== null) return parts;
@@ -218,12 +230,14 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
       const a = anchorAt[i] as number;
       if (Number.isNaN(a)) continue;
       const p = ps[i] as ScarePart;
-      const f = Math.floor((t - a) * SCARE_FPS + EDGE);
+      const raw = Math.floor((t - a) * SCARE_FPS + EDGE);
       if (idSec === -1) {
         idSec = -2 - i;
-        idAt = f;
+        idAt = raw;
       }
-      if (came[i] === 0 && f >= 0) continue;
+      if (came[i] === 0 && raw >= 0) continue;
+      if (shut(p)) continue;
+      const f = inLoop(p, raw);
       if (f >= p.end) {
         if (p.held !== null) {
           wLook = p.held;
@@ -236,7 +250,7 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
         if (l !== null) {
           wLook = l;
           wSec = idSec = i;
-          wAt = idAt = f;
+          wAt = idAt = raw;
           return;
         }
       }
@@ -307,7 +321,7 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
     for (let i = ps.length - 1; i >= 0; i--) {
       if (over[i] === 1 || came[i] === 0) continue;
       const p = ps[i] as ScarePart;
-      if (said[i] === 0 && Math.floor((t - (anchorAt[i] as number)) * SCARE_FPS + EDGE) >= p.end) {
+      if (said[i] === 0 && !p.loop && Math.floor((t - (anchorAt[i] as number)) * SCARE_FPS + EDGE) >= p.end) {
         said[i] = 1;
         ends = i;
       }
@@ -469,6 +483,14 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
     get begun() {
       return parts !== null;
     },
+    get ending() {
+      if (parts === null) return false;
+      for (let i = 0; i < parts.length; i++) if (came[i] === 1 && !(parts[i] as ScarePart).loop) return true;
+      return false;
+    },
+    gate(name, open) {
+      gates[name] = open;
+    },
     get section() {
       return shownSec < 0 || parts === null ? null : (parts[shownSec] as ScarePart).name;
     },
@@ -479,7 +501,7 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
       if (parts === null) return null;
       for (let i = 0; i < parts.length; i++) {
         const p = parts[i] as ScarePart;
-        if (p.name === section) return came[i] === 1 ? (anchorAt[i] as number) + p.end / SCARE_FPS : null;
+        if (p.name === section) return came[i] === 1 && !p.loop ? (anchorAt[i] as number) + p.end / SCARE_FPS : null;
       }
       return null;
     },
@@ -506,7 +528,9 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
       for (let i = 0; i < parts.length; i++) {
         const p = parts[i] as ScarePart;
         if (!p.torn || over[i] === 1) continue;
-        if (came[i] === 0 || Math.floor((t - (anchorAt[i] as number)) * SCARE_FPS + EDGE) < p.end) return true;
+        // A loop reads it until a later anchor ends it, whatever its gate (no feed made as a figure comes into the frame).
+        if (Number.isNaN(anchorAt[i] as number) && p.loop) continue;
+        if (p.loop || came[i] === 0 || Math.floor((t - (anchorAt[i] as number)) * SCARE_FPS + EDGE) < p.end) return true;
       }
       return false;
     },

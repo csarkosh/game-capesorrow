@@ -201,3 +201,64 @@ describe("a scare's score: sounds together, and a held level", () => {
     }
   });
 });
+
+describe("a scare's score: the picture distorted, over and over while the scene says", () => {
+  const state = (s: unknown): string[] => checkScore({ sections: [{ name: "s", anchor: "a", cues: [{ at: 0, states: [s] }] }], calm: [] });
+
+  it("draws the game's picture split red from blue (`split`, a share of the width), white static over it (`snow`), its edges darkened (`edge`), and tears the split picture", () => {
+    const score = { sections: [{ name: "s", anchor: "a", cues: [{ at: 0, states: [{ split: 0.01, snow: 0.2, edge: 0.5, tear: true }, { snow: 0.2 }, { snow: 0.2 }, { edge: 0.3 }, { edge: 0.3 }, {}] }] }], calm: [] };
+    expect(checkScore(score)).toEqual([]);
+    const [a, b, c, d, e, f] = makeScore(score).full[0]!.looks;
+    expect(a).toMatchObject({ split: 0.01, snow: 0.2, edge: 0.5, clip: -1, static: 0, black: false });
+    // A torn split picture: its bands, and no tint's edge to cut (there is no tint).
+    expect(a!.bands).not.toBeNull();
+    expect(a!.tintPath).toBeNull();
+    // The static over the picture is its frame's own, as the static's is; the edges alone are one look, drawn once.
+    expect(b).not.toBe(c);
+    expect(b!.grain).not.toBe(c!.grain);
+    expect(d).toBe(e);
+    expect(f).toMatchObject({ split: 0, snow: 0, edge: 0 });
+    // A part reads the game's picture where any of its looks tears it or splits it.
+    expect(makeScore(score).full[0]!.torn).toBe(true);
+    expect(makeScore({ sections: [{ name: "s", anchor: "a", cues: [{ at: 0, states: [{ split: 0.01 }] }] }], calm: [] }).full[0]!.torn).toBe(true);
+    expect(makeScore({ sections: [{ name: "s", anchor: "a", cues: [{ at: 0, states: [{ snow: 0.2, edge: 0.4 }] }] }], calm: [] }).full[0]!.torn).toBe(false);
+  });
+
+  it("refuses them out of range, or where the game's picture is not seen", () => {
+    for (const bad of [-0.01, 0.2, Number.NaN]) expect(state({ split: bad }).join()).toMatch(/split/);
+    for (const bad of [-0.1, 1.5]) expect(state({ snow: bad }).join()).toMatch(/snow/);
+    for (const bad of [-0.1, 1.5]) expect(state({ edge: bad }).join()).toMatch(/edge/);
+    for (const hidden of [{ black: true }, { solid: true, clip: 0.2 }, { static: 0.5 }, { pattern: 0.5 }]) {
+      expect(state({ split: 0.01, ...hidden }).join(), JSON.stringify(hidden)).not.toBe("");
+      expect(state({ snow: 0.2, ...hidden }).join(), JSON.stringify(hidden)).not.toBe("");
+    }
+    expect(state({ black: true, edge: 0.3 }).join()).toMatch(/black/);
+    // A tear tears the clip, the tint or the split picture: still nothing alone.
+    expect(state({ tear: true }).join()).toMatch(/tear/);
+    expect(state({ tear: true, split: 0.01 })).toEqual([]);
+    expect(state({ tint: "#ff0000", clip: 0.3, opacity: 0.5, split: 0.01, snow: 0.1, edge: 0.4 })).toEqual([]);
+  });
+
+  it("loops a section (`loop`) from its first frame to its end, again and again, and shows a section with a `gate` only while the scene holds it open", () => {
+    const score = {
+      sections: [{ name: "near", anchor: "visit", loop: true, gate: "seen", cues: [{ at: 0, states: [{ snow: 0.1 }, { snow: 0.1, split: 0.01 }] }, { at: 4, states: [{ edge: 0.2 }] }] }],
+      calm: [],
+    };
+    expect(checkScore(score, { anchors: ["visit"], gates: ["seen"] })).toEqual([]);
+    const p = makeScore(score).full[0]!;
+    expect([p.loop, p.gate, p.from, p.end, p.held]).toEqual([true, "seen", 0, 5, null]);
+    const plain = makeScore({ sections: [{ name: "s", anchor: "a", cues: [{ at: 0, states: [{}] }] }], calm: [] }).full[0]!;
+    expect([plain.loop, plain.gate]).toEqual([false, null]);
+    const one = (sec: Record<string, unknown>, known = {}): string[] => checkScore({ sections: [{ name: "s", anchor: "a", cues: [{ at: 0, states: [{}] }], ...sec }], calm: [] }, known);
+    expect(one({ loop: 1 }).join()).toMatch(/loop/);
+    expect(one({ gate: "" }).join()).toMatch(/gate/);
+    expect(one({ gate: 3 }).join()).toMatch(/gate/);
+    expect(one({ gate: "seen" }, { gates: ["near"] }).join()).toMatch(/seen/);
+    expect(one({ colour: 1 }).join()).toMatch(/colour/);
+    // A loop runs from frame 0 and holds nothing: it ends only when a later anchor comes.
+    expect(one({ loop: true, cues: [{ at: 0, states: [{}] }], extra: 0 }).join()).toMatch(/extra/);
+    expect(checkScore({ sections: [{ name: "s", anchor: "a", loop: true, cues: [{ at: 0, states: [{}], held: true }] }], calm: [] }).join()).toMatch(/loop/);
+    expect(checkScore({ sections: [{ name: "s", anchor: "a", loop: true, cues: [{ at: -2, states: [{}] }] }], calm: [] }).join()).toMatch(/loop/);
+    expect(checkScore({ sections: [{ name: "s", anchor: "a", loop: true, cues: [{ at: 2, states: [{}] }] }], calm: [] }).join()).toMatch(/loop/);
+  });
+});
