@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { CATCH_SWELL_MS } from "../../src/game/coldOpen/coldCatch.js";
-import { COLD_MIX, bearingPan, creakCutoff, creakDb, dbGain, gutterLevel, setMix, strideOf, swellLevel, type ColdMix } from "../../src/game/coldOpen/coldMix.js";
+import {
+  BREATH_FRIGHTENED_PEAK, BREATH_HELD_DB, BREATH_SETTLED_PEAK, COLD_MIX, MOTIF_UNDER_VOICE, RATTLE_SUM, SUM_CEILING_DB, SUM_MARGIN_DB, VISIT_VOICE_MOST_DB, bearingPan, creakCutoff, creakDb, dbGain,
+  gutterLevel, herLevel, setMix, snapDb, strideOf, swellLevel, visitVoiceDb, voiceLevel, type ColdMix,
+} from "../../src/game/coldOpen/coldMix.js";
 import { DIRECTOR } from "../../src/game/coldOpen/director.js";
 import { createStride, type StepCue } from "../../src/game/coldOpen/coldStride.js";
 import { STEP_VARIANTS } from "../../src/game/coldOpen/sound/steps.js";
@@ -258,5 +261,42 @@ describe("the swell's law at the edges", () => {
       was = v;
     }
     expect(was).toBeCloseTo(dbGain(COLD_MIX.swellPeak), 9);
+  });
+});
+
+describe("the creature's voice and her reaction, in the mix", () => {
+  const ceiling = dbGain(SUM_CEILING_DB - SUM_MARGIN_DB);
+  const breath = (BREATH_FRIGHTENED_PEAK * dbGain(COLD_MIX.breathFrightened) + BREATH_SETTLED_PEAK * dbGain(COLD_MIX.breathSettled)) * dbGain(COLD_MIX.breathSprint + BREATH_HELD_DB);
+  const motif = (n: number): number => (n <= 4 ? dbGain(visitVoiceDb(n, COLD_MIX) - MOTIF_UNDER_VOICE) : 0);
+
+  it("plays the creature's line at -14 dBFS peak at the first visit, 1.5 dB louder each visit, to -5 at the seventh, never over -3", () => {
+    expect([1, 2, 3, 4, 5, 6, 7].map((n) => visitVoiceDb(n, COLD_MIX))).toEqual([-14, -12.5, -11, -9.5, -8, -6.5, -5]);
+    expect(visitVoiceDb(7, { ...COLD_MIX, visitVoice: 0, visitVoiceRise: 3 })).toBe(VISIT_VOICE_MOST_DB);
+    expect(VISIT_VOICE_MOST_DB).toBe(-3);
+    // Its file levelled by its own peak: a file at 0.7 played at the visit's peak.
+    for (let n = 1; n <= 7; n++) expect(voiceLevel(n, 0.7, COLD_MIX) * 0.7, `visit ${n}`).toBeCloseTo(dbGain(visitVoiceDb(n, COLD_MIX)), 9);
+    expect("visitHit" in COLD_MIX).toBe(false);
+    expect("visitSwellUnder" in COLD_MIX).toBe(false);
+  });
+
+  it("brings the creature's line down where it would sum with the motif, her held breath, the rattle, and under the last's hold the swell and the build, over the ceiling", () => {
+    for (let n = 1; n <= 7; n++) {
+      const reserve = { swell: n === 7 ? 0.2 : 0, build: n === 7 ? dbGain(COLD_MIX.burst) : 0, rattle: RATTLE_SUM * dbGain(snapDb(n, COLD_MIX)) };
+      const level = voiceLevel(n, 0.7, COLD_MIX, reserve);
+      const sum = level * 0.7 + motif(n) + breath + reserve.swell + reserve.build + reserve.rattle;
+      expect(sum, `visit ${n}`).toBeLessThanOrEqual(ceiling + 1e-9);
+      expect(level * 0.7, `visit ${n}`).toBeLessThanOrEqual(dbGain(visitVoiceDb(n, COLD_MIX)) + 1e-9);
+      expect(level, `visit ${n}`).toBeGreaterThan(0.2);
+    }
+  });
+
+  it("speaks her reaction at full where nothing sums over the ceiling with it, and counts what is left of the creature's line under it", () => {
+    expect(herLevel(3, 0.5, COLD_MIX, { voiceAfter: 0, swell: 0 })).toBe(1);
+    const reserve = { voiceAfter: 0.2, swell: 0.1, build: dbGain(COLD_MIX.burst), rattle: RATTLE_SUM * dbGain(snapDb(7, COLD_MIX)) };
+    const level = herLevel(7, 1, COLD_MIX, reserve);
+    const sum = level + dbGain(visitVoiceDb(7, COLD_MIX)) * reserve.voiceAfter + breath + reserve.swell + reserve.build + reserve.rattle;
+    expect(sum).toBeCloseTo(ceiling, 9);
+    expect(herLevel(7, 1, COLD_MIX, { ...reserve, voiceAfter: 0 })).toBeGreaterThan(level);
+    expect(herLevel(0, 1, COLD_MIX)).toBe(1);
   });
 });

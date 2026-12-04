@@ -2,13 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MOTIF_PLAYED } from "../../src/game/coldOpen/coldCues.js";
 import { createColdPageAudio } from "../../src/game/coldOpen/coldPageAudio.js";
 import { COLD_RENDERS, createRenderQueue, renderName, sceneRunner, type ColdRender } from "../../src/game/coldOpen/coldQueue.js";
-import { BUSY_MS, serveRenders, visitHitLead, type RenderReply, type RenderRequest } from "../../src/game/coldOpen/coldRenders.js";
+import { BUSY_MS, serveRenders, type RenderReply, type RenderRequest } from "../../src/game/coldOpen/coldRenders.js";
 import { RENDER_DEADLINE_MS, WORKER_LOAD_MS, WORKER_SILENT_MS, createRenders, type RenderWorker } from "../../src/game/coldOpen/coldRenderWorker.js";
 import { COLD_JOBS, coldSound } from "../../src/game/coldOpen/coldSound.js";
 import { motifSound } from "../../src/game/coldOpen/motifSound.js";
 import { SLICE_MS, useSliceClock } from "../../src/game/coldOpen/renderSlices.js";
 import { LARGE } from "../../src/game/coldOpen/sound/dsp.js";
-import { VISITS } from "../../src/game/coldOpen/visits.js";
 import { SceneContext, sceneHost } from "./sceneAudio.js";
 
 /**
@@ -30,15 +29,14 @@ describe("the scene's render queue", () => {
     expect(names).not.toContain("fall");
   });
 
-  it("puts what is heard first first: the visits' hit and the snaps, the walk's first sounds, the motif's four phrases, the finale, then what the walk does not play", () => {
+  it("puts what is heard first first: the snaps, the walk's first sounds, the motif's four phrases, the finale, then what the walk does not play", () => {
     expect(names).toEqual([
-      // At its head, before everything else: the first visit's swell and hit, and the joints' snaps.
-      "scene:visitSwell1", "scene:visitHit1", "scene:snap",
+      // At its head, before everything else: the joints' snaps.
+      "scene:snap",
       // The walk's first: the street's echo, the steps, the settled breath, the gutter, the frightened breath and the first creak.
       "scene:echo", "scene:stepsWalk", "scene:stepsSprint", "scene:breathSettled", "scene:gutter", "scene:breathFrightened", "scene:creak1",
-      // The motif at the four visits that play it, each later visit's swell and hit with its phrase or after it.
-      "motif:a0", "scene:visitSwell2", "scene:visitHit2", "motif:a1", "scene:visitSwell3", "scene:visitHit3", "motif:a2", "scene:visitSwell4", "scene:visitHit4",
-      "motif:a3", "scene:visitSwell5", "scene:visitHit5", "scene:visitSwell6", "scene:visitHit6", "scene:visitSwell7", "scene:visitHit7",
+      // The motif at the four visits that play it.
+      "motif:a0", "motif:a1", "motif:a2", "motif:a3",
       ...FINALE,
       // Not played by the walk, kept: the omen's creak and phrase, the fifth phrase and the creaks after the first.
       "scene:creak0", "motif:omen", "motif:a4", "scene:creak2", "scene:creak3", "scene:creak4", "scene:creak5",
@@ -87,9 +85,9 @@ describe("the scene's render queue: the scare's sounds", () => {
     expect(at("scene:blast")).toBe(at("scene:shriek") + 1);
     expect(at("scene:blast")).toBeLessThan(at("motif:catch"));
     // The scene's own sounds: the walk's, six creaks, the breaths, the tear and the hit, the three of the scare, the four of its
-    // finish and the blast held; and each visit's swell and hit, and the snaps.
-    expect(names.filter((n) => n.startsWith("scene:")).length).toBe(14 + 3 + 4 + 1 + 15);
-    expect(COLD_RENDERS.length).toBe(14 + 3 + 4 + 1 + 15 + 7 + 1);
+    // finish and the blast held; and the snaps.
+    expect(names.filter((n) => n.startsWith("scene:")).length).toBe(14 + 3 + 4 + 1 + 1);
+    expect(COLD_RENDERS.length).toBe(14 + 3 + 4 + 1 + 1 + 7 + 1);
   });
 
   it("stays on a job rendered in slices, a slice a frame, until it is done, and nothing of the scene waits on it", () => {
@@ -329,15 +327,9 @@ describe("the scene's render queue: a slice a frame", () => {
       for (const name of FINALE) expect(doneAt.get(name), name).toBeLessThanOrEqual(CATCH_FRAME);
       // The build's sounds by the hold, where it begins.
       for (const name of BUILD) expect(doneAt.get(name), name).toBeLessThanOrEqual(HOLD_FRAME);
-      // The visits' phrases before their visits (1:20 at the latest, 0:20 the first); the hit and the snaps before the first visit.
+      // The visits' phrases before their visits (1:20 at the latest, 0:20 the first); the snaps before the first visit.
       expect(doneAt.get("motif:a0")).toBeLessThanOrEqual(20 * FPS);
-      expect(doneAt.get("scene:visitSwell1")).toBeLessThanOrEqual(20 * FPS);
-      expect(doneAt.get("scene:visitHit1")).toBeLessThanOrEqual(20 * FPS);
       expect(doneAt.get("scene:snap")).toBeLessThanOrEqual(20 * FPS);
-      // Each visit's swell and hit before its swell is to start: its time less its lead.
-      VISITS.forEach((v, k) => {
-        for (const job of [`scene:visitSwell${k + 1}`, `scene:visitHit${k + 1}`]) expect(doneAt.get(job), job).toBeLessThanOrEqual((v.at - visitHitLead(k + 1)) * FPS);
-      });
       expect(dearest).toBeLessThanOrEqual(SLICE_MS);
       expect([...ctx.late, ...pageCtx.late]).toEqual([]);
       runner.end();
@@ -394,22 +386,20 @@ describe("the scene's render queue: a slice a frame", () => {
 describe("the scene's render queue: the hit at its head", () => {
   afterEach(() => useSliceClock(null));
 
-  it("has the visits' hit and the snaps ready by 0:20 of play on the page alone, on a slow machine's clock, before anything else", () => {
+  it("has the snaps ready by 0:20 of play on the page alone, on a slow machine's clock, before anything else", () => {
     let t = 0;
     useSliceClock({ now: () => t, charge: (samples) => void (t += samples * SLOW_SAMPLE_MS) });
     const { scene, runner } = scenePartsAt(48_000, null);
     const queue = createRenderQueue(runner);
     const order: string[] = [];
     let frame = 0;
-    for (; frame < 20 * FPS && !(scene.api.coldReady("visitSwell1") && scene.api.coldReady("visitHit1") && scene.api.coldReady("snap")); frame++) {
+    for (; frame < 20 * FPS && !scene.api.coldReady("snap"); frame++) {
       const r = queue.step();
       if (r !== null && order.at(-1) !== renderName(r)) order.push(renderName(r));
     }
-    expect(scene.api.coldReady("visitSwell1")).toBe(true);
-    expect(scene.api.coldReady("visitHit1")).toBe(true);
     expect(scene.api.coldReady("snap")).toBe(true);
     expect(frame).toBeLessThan(20 * FPS);
-    expect(order).toEqual(["scene:visitSwell1", "scene:visitHit1", "scene:snap"]);
+    expect(order).toEqual(["scene:snap"]);
     runner.end();
   });
 });
@@ -590,7 +580,7 @@ describe("the scene's render queue: a worker slow to start or slow to work is ke
       expect([...own]).toEqual([]);
       for (const name of FINALE) expect(doneAt.get(name), name).toBeLessThanOrEqual(CATCH_FRAME);
       for (const name of BUILD) expect(doneAt.get(name), name).toBeLessThanOrEqual(HOLD_FRAME);
-      expect(doneAt.get("scene:visitHit1")).toBeLessThanOrEqual(20 * FPS);
+      expect(doneAt.get("scene:snap")).toBeLessThanOrEqual(20 * FPS);
       parts.runner.end();
       expect(worker.terminated).toBe(true);
     } finally {
@@ -607,9 +597,7 @@ describe("the scene's render queue: a worker slow to start or slow to work is ke
       expect(warned).not.toHaveBeenCalled();
       expect(worker.terminated).toBe(false);
       expect([...own]).toEqual([]);
-      // The visits' hit and the snaps before the first visit even so.
-      expect(doneAt.get("scene:visitSwell1")).toBeLessThanOrEqual(20 * FPS);
-      expect(doneAt.get("scene:visitHit1")).toBeLessThanOrEqual(20 * FPS);
+      // The snaps before the first visit even so.
       expect(doneAt.get("scene:snap")).toBeLessThanOrEqual(20 * FPS);
       parts.runner.end();
     } finally {

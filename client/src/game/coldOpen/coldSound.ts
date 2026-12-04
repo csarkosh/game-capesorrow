@@ -1,6 +1,7 @@
 /**
  * The cold open's own sounds on the engine's bus (`SoundGame`, as the motif's player is): the steps and the street's echo, the two
- * breaths, the creature's creak, the gutter, the visits' hits and the snaps of its joints, and the hit. The instruments under `sound/` are pure: each job here renders one of
+ * breaths, the creature's creak, the gutter, the snaps of its joints, and the hit. (The creature's voice at each visit is a spoken line,
+ * on the engine's voice with hers: `herVoice.ts`.) The instruments under `sound/` are pure: each job here renders one of
  * them at the context's rate, once, into AudioBuffers (`coldPrepare`, run a slice a frame from the scene's render queue, `coldQueue.ts`,
  * `renderSlices.ts`); nothing is rendered on a beat, and a sound whose samples are not whole when its beat comes is skipped.
  *
@@ -13,8 +14,7 @@
  *     breath frightened ┴─ breath ─┐                           ├─ out ─ the bus's scene (volume, mute, fadeWorld)
  *     gutter ─ level ─ mono ─ pan ─┴─ loops (held in pause) ───┤
  *     creak ─ low-pass ─ level ─ mono ─ pan ───────────────────┤
- *     visit's hit ─ level (by its visit) ─────────────────────┤
- *     snap ─ level (under the visit's hit) ─ mono ─ pan ─────────┤
+ *     snap ─ level (under the visit's voice) ─ mono ─ pan ─────────┤
  *     swell ─ level (from the lull's clock; cut at the silence) ─ loops ┤
  *     zip ─ level (the catch's bright swell, ending at the silence) ┤
  *     tear, crackle ─ level (the scare's state's, times the mix's) ┘   (the bus's scene: held at `silence` from the swell's end to the sting)
@@ -32,17 +32,16 @@
  *   to its side), and through the street's echo: a convolver of the instrument's impulse response, unnormalised, fed by a mono send.
  * - **Breath**: the settled loop from the start, the frightened from the first visit on (it never settles again), equal-power over
  *   `breathFade`; a little louder and quicker at a sprint; held `BREATH_HELD_DB` down (`coldHoldBreath`) from a visit's coming to the end
- *   of her reaction, as one startled holds it, so her reaction and the hit have the room under the ceiling (`herLevel`).
+ *   of her reaction, as one startled holds it, so the creature's voice and her reaction have the room under the ceiling (`voiceLevel`,
+ *   `herLevel`).
  * - **The creak** at the first visit, far off, placed where it stands: summed to mono and panned equal-power (`PAN_LAW`) by its bearing
  *   from the player's facing, levelled and darkened by its distance, each frame while it sounds, rendered at the first visit's distance
- *   (`creak1`); the nearer visits have their hits.
- * - **The visits' hits** (`coldVisitHit`, and the `hit` beat): the hit `VISIT_HIT` names (`coldRenders.ts`), each visit its own variant, as the view reaches the
- *   creature, at once and whole, at its visit's peak (`visitHitDb`: -14 dBFS at the first to -5 at the seventh), levelled by its samples'
- *   own peak, in the middle; **the snaps** (`coldSnap`) of its joints' rattle as they shake, each dry variant in its turn (never the wet
- *   creak: a rattle is dry), `snapUnder` under the
- *   visit's hit at their loudest in either ear once placed where the joint is heard (`panPeak`). Neither waits on its samples: one asked
- *   before they are whole is skipped, never played late; none after the catch. A visit that is gone between two frames (from the third)
- *   goes with a tick of static (the crackle, at `LEAVE_TICK` of the mix's).
+ *   (`creak1`); the nearer visits have the creature's voice.
+ * - **The snaps** (`coldSnap`) of its joints' rattle as they shake, each dry variant in its turn (never the wet creak: a rattle is dry),
+ *   `snapUnder` under the voice of the visit whose beat came last (the `voice` beat, as the view reaches the creature: `visitVoiceDb`) at
+ *   their loudest in either ear once placed where the joint is heard (`panPeak`). None waits on its samples: one asked before they are
+ *   whole is skipped, never played late; none after the catch. A visit that goes with a cut (from the third) goes with a tick of static
+ *   (the crackle, at `LEAVE_TICK` of the mix's).
  * - **The gutter** at the downpipe by the bar's door (`gutterPlace`), by distance to nothing at `gutterGone`.
  * - **The world's beds** (the rain, the wind, the surf) stand lower and duller in the scene from its first frame (`worldShare`,
  *   `worldLowpassHz`), through the bus's muffle of the world, the one ask of it a frame. **The lull** takes them `lullDrop` under that
@@ -111,7 +110,7 @@ import type { InsideRoom } from "../../sim/inside/rooms.js";
 import { CATCH_STRIKE_MS, CATCH_SWELL_MS } from "./coldCatch.js";
 import type { ColdBeat } from "./coldCues.js";
 import { finishEnd } from "./coldScore.js";
-import { BREATH_HELD_DB, BREATH_HOLD_TAU, COLD_MIX, FINISH_SPAN, bearingPan, creakCutoff, creakDb, dbGain, finishCurve, gutterLevel, panPeak, setMix, snapDb, swellLevel, visitHitDb, type ColdMix } from "./coldMix.js";
+import { BREATH_HELD_DB, BREATH_HOLD_TAU, COLD_MIX, FINISH_SPAN, bearingPan, creakCutoff, creakDb, dbGain, finishCurve, gutterLevel, panPeak, setMix, snapDb, swellLevel, type ColdMix } from "./coldMix.js";
 import { createStride, type StepCue } from "./coldStride.js";
 import { CREAK_RUNGS, renderWork } from "./coldRenders.js";
 import { bufferWork, slices, type Slices } from "./renderSlices.js";
@@ -125,9 +124,7 @@ export { CREAK_RUNGS, OMEN_CREAK_AT } from "./coldRenders.js";
 /** What renders the scene's buffers, one job at a time (the render queue's order is its own: `coldQueue.ts`). */
 export const COLD_JOBS = [
   "echo", "stepsWalk", "stepsSprint", "breathSettled", "gutter", "creak0", "breathFrightened",
-  "creak1", "creak2", "creak3", "creak4", "creak5", "tear", "crackle", "swell", "hit", "roar", "zip", "crack", "air", "shriek", "blast",
-  "visitSwell1", "visitHit1", "visitSwell2", "visitHit2", "visitSwell3", "visitHit3", "visitSwell4", "visitHit4", "visitSwell5", "visitHit5",
-  "visitSwell6", "visitHit6", "visitSwell7", "visitHit7", "snap",
+  "creak1", "creak2", "creak3", "creak4", "creak5", "tear", "crackle", "swell", "hit", "roar", "zip", "crack", "air", "shriek", "blast", "snap",
 ] as const;
 export type ColdJob = (typeof COLD_JOBS)[number];
 
@@ -161,26 +158,13 @@ export type ColdSoundApi = {
   /** The scene's end: the world's sound whole again, and what plays stopped. */
   coldEnd(): void;
   /**
-   * The hit of visit `n` (1 to 7) now, at that visit's peak: nothing where its samples are not whole (skipped, never played late), after
-   * the catch, or after the scene's end.
-   */
-  coldVisitHit(n: number): void;
-  /**
-   * The swell before visit `n`'s hit (1 to 7) from now, its loudest `visitSwellUnder` under that visit's beat: to start `visitHitLead(n)`
-   * (`coldRenders.ts`) before the beat, so its cut and silence end on it; the beat takes it away if it still sounds. Nothing where the hit
-   * has no swell or its samples are not whole (skipped, never played late), after the catch, or after the scene's end.
-   */
-  coldVisitSwell(n: number): void;
-  /**
-   * A dry snap of the joints' rattle now, at `level` (0 to 1) of its loudest (`snapUnder` under the last visit's hit), heard at `pan` (-1
+   * A dry snap of the joints' rattle now, at `level` (0 to 1) of its loudest (`snapUnder` under the last visit's voice), heard at `pan` (-1
    * left to 1 right), `after` seconds from now (none: now): the next dry variant in turn (never the wet creak, `SNAP_WET`, which is not
    * rendered). Nothing where its samples are not whole, after the catch, or after the scene's end.
    */
   coldSnap(level: number, pan: number, after?: number): void;
   /** Her breath held (`BREATH_HELD_DB` on the breath's bus, within `BREATH_HOLD_TAU`) from now for `seconds`, then let go over its ease. */
   coldHoldBreath(seconds: number): void;
-  /** Visit `n`'s hit's loudest (its own variant; the first's by default) from `seconds` into it on, as a share of its loudest (1 where its samples are not whole). */
-  coldHitAfter(seconds: number, n?: number): number;
   /** The tear once, at `level` (0 to 1) of the mix's: nothing where it is not rendered, or after the sting. */
   coldTear(level: number): void;
   /**
@@ -377,14 +361,9 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
   let airBuf: AudioBuffer | null = null;
   let shriekBuf: AudioBuffer | null = null;
   let blastBuf: AudioBuffer | null = null;
-  /** The visits' hit and the snaps, each with its samples' peak; the visit last struck, and the snap to play next. */
-  /** Each visit's hit (by visit, from 1: index 0), each with its peak, as its job makes it. */
-  let visitHitBufs: ({ buf: AudioBuffer; peak: number; samples: Stereo } | null)[] = [null, null, null, null, null, null, null];
-  /** Each visit's swell (none where the hit has none: `false`), with its peak; and the one sounding, to be taken away by its beat. */
-  let visitSwellBufs: ({ buf: AudioBuffer; peak: number } | false | null)[] = [null, null, null, null, null, null, null];
-  let swelling: (AudioBufferSourceNode & { gainNode: GainNode }) | null = null;
   /** Until when her breath is held (audio clock). */
   let breathHeldUntil = Number.NEGATIVE_INFINITY;
+  /** The snaps, each with its samples' peak; the visit whose voice came last (the snaps' level), and the snap to play next. */
   let snapBufs: { buf: AudioBuffer; peak: number }[] | null = null;
   let visitAt = 1;
   let snapNext = 0;
@@ -589,9 +568,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         snapBufs = made.map((buf, k) => ({ buf, peak: peakOf(samples[k] as Stereo) }));
         return;
       default:
-        if (job.startsWith("visitHit")) visitHitBufs[Number(job.slice(8)) - 1] = { buf: one, peak: peakOf(samples[0] as Stereo), samples: samples[0] as Stereo };
-        else if (job.startsWith("visitSwell")) visitSwellBufs[Number(job.slice(10)) - 1] = made.length === 0 ? false : { buf: one, peak: peakOf(samples[0] as Stereo) };
-        else creaks[Number(job.slice(5))] = one;
+        creaks[Number(job.slice(5))] = one;
     }
   };
 
@@ -632,8 +609,6 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
       case "snap":
         return snapBufs !== null;
       default:
-        if (job.startsWith("visitHit")) return visitHitBufs[Number(job.slice(8)) - 1] !== null;
-        if (job.startsWith("visitSwell")) return visitSwellBufs[Number(job.slice(10)) - 1] !== null;
         return creaks[Number(job.slice(5))] !== null;
     }
   };
@@ -1001,36 +976,6 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     sw.src.stop(now + 2 * mix.roarEdge);
   };
 
-  /** The hit of visit `n` now (see `coldVisitHit`). */
-  const visitHit = (n: number): void => {
-    visitAt = Math.min(7, Math.max(1, Math.round(n)));
-    // None before its samples are whole (skipped, not kept for later), none after the catch or the end.
-    const h = visitHitBufs[visitAt - 1] ?? null;
-    if (g === null || host === null || ended || stingAt !== null || h === null) return;
-    const now = host.ctx.currentTime;
-    // A swell still sounding (a beat early: no turn, or the swell late) taken away at once, over its edge: the beat is the jump.
-    const sw = swelling;
-    swelling = null;
-    if (sw !== null) {
-      sw.gainNode.gain.cancelScheduledValues(now);
-      sw.gainNode.gain.setTargetAtTime(0, now, mix.roarEdge / EDGE_TAUS);
-      sw.stop(now + mix.roarEdge);
-    }
-    // The visit's own variant.
-    oneShot(h.buf, dbGain(visitHitDb(visitAt, mix)) / Math.max(h.peak, 1e-9), g.out, now);
-  };
-
-  /** The swell before visit `n`'s hit now (see `coldVisitSwell`). */
-  const visitSwell = (n: number): void => {
-    const v = Math.min(7, Math.max(1, Math.round(n)));
-    const s = visitSwellBufs[v - 1];
-    if (g === null || host === null || ended || stingAt !== null || s === null || s === undefined || s === false) return;
-    const src = oneShot(s.buf, dbGain(visitHitDb(v, mix) + mix.visitSwellUnder) / Math.max(s.peak, 1e-9), g.out, host.ctx.currentTime, () => {
-      if (swelling === src) swelling = null;
-    });
-    swelling = src;
-  };
-
   const forget = (): void => {
     making = null;
     echoIR = null;
@@ -1048,9 +993,6 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     airBuf = null;
     shriekBuf = null;
     blastBuf = null;
-    visitHitBufs = visitHitBufs.map(() => null);
-    visitSwellBufs = visitSwellBufs.map(() => null);
-    swelling = null;
     snapBufs = null;
   };
 
@@ -1168,8 +1110,9 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
             frightAt ??= now;
             if (beat.n === 1) playCreak(VISIT_CREAK, beat.x, beat.z, 0);
             return;
-          case "hit":
-            visitHit(beat.n);
+          case "voice":
+            // The snaps from now are levelled under this visit's voice.
+            visitAt = Math.min(7, Math.max(1, Math.round(beat.n)));
             return;
           case "leave":
             // Gone between two frames, with a tick of static.
@@ -1351,25 +1294,15 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         const asked = r !== null && roarPlan !== null ? planAt(r.held || r.srcs.length === 0 ? r.offset : r.offset + Math.max(0, now - r.at)) : roarAsked;
         return { audio: now, swell: swell === null ? 0 : (last[S_SWELL] as number), roar: finishLevel(asked) };
       },
-      coldVisitHit: (n) => visitHit(n),
-      coldVisitSwell: (n) => visitSwell(n),
       coldHoldBreath(seconds) {
         if (g === null || host === null || ended || !(seconds > 0)) return;
         const now = host.ctx.currentTime;
         breathHeldUntil = Math.max(breathHeldUntil, now + seconds);
-        // Down at once, not on the next frame: the hit may come in this one.
+        // Down at once, not on the next frame: the creature's voice may come in this one.
         const w = stepWeight(stride.speed);
         const v = dbGain(mix.breathSprint * w + BREATH_HELD_DB);
         last[S_BREATH] = v;
         g.breath.gain.setTargetAtTime(v, now, BREATH_HOLD_TAU);
-      },
-      coldHitAfter(seconds, n = 1) {
-        const h = visitHitBufs[Math.min(7, Math.max(1, Math.round(n))) - 1] ?? null;
-        if (h === null) return 1;
-        const rate = h.buf.sampleRate;
-        let top = 0;
-        for (const ch of [h.samples.left, h.samples.right]) for (let i = Math.max(0, Math.floor(seconds * rate)); i < ch.length; i++) top = Math.max(top, Math.abs(ch[i] as number));
-        return h.peak > 0 ? top / h.peak : 1;
       },
       coldSnap(level, pan, after = 0) {
         if (g === null || host === null || ended || stingAt !== null || snapBufs === null || !(level > 0)) return;
@@ -1382,7 +1315,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         place.pan.value = Math.min(1, Math.max(-1, pan));
         place.connect(g.out);
         const down = mono(ctx, place);
-        // Its peak in the louder ear once placed, not only in the middle: under the hit by `snapUnder` wherever it is heard.
+        // Its peak in the louder ear once placed, not only in the middle: under the visit's voice by `snapUnder` wherever it is heard.
         const at = ctx.currentTime + (after > 0 && Number.isFinite(after) ? after : 0);
         oneShot(snap.buf, (Math.min(1, level) * dbGain(snapDb(visitAt, mix))) / (Math.max(snap.peak, 1e-9) * panPeak(pan)), down, at, () => {
           down.disconnect();

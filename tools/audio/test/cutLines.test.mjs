@@ -266,6 +266,16 @@ describe.skipIf(!READY)('cutLines.py --files', () => {
     expect(r.status, r.stdout + r.stderr).toBe(0);
   });
 
+  it("names the creature's set (coldvoice) with its own ids, monster.NN, beside hers in the same folder", () => {
+    const res = run(['--files', inputs[0], inputs[1], '--out', out, '--prefix', 'coldvoice']);
+    expect(res.status, res.stderr).toBe(0);
+    const voice = JSON.parse(readFileSync(join(out, 'coldvoice.lines.json'), 'utf8'));
+    expect(voice.map((m) => [m.file, m.id])).toEqual([['coldvoice.01.mp3', 'monster.01'], ['coldvoice.02.mp3', 'monster.02']]);
+    expect(run(['--check', '--out', out, '--prefix', 'coldvoice']).status).toBe(0);
+    // Hers are left as they were.
+    expect(run(['--check', '--out', out, '--prefix', 'coldline']).status).toBe(0);
+  });
+
   it('refuses a missing file, and --files with --recording', () => {
     expect(run(['--files', join(dir, 'nope.wav'), '--out', join(dir, 'y'), '--prefix', 'coldline']).status).not.toBe(0);
     expect(run(['--files', inputs[0], '--recording', inputs[0], '--out', join(dir, 'y')]).status).not.toBe(0);

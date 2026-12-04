@@ -157,6 +157,10 @@ export type Stage = {
   smoke?: SmokeStage | null;
   /** The lens the shot is drawn through, radians (vertical), while the opening narrows it on home (written by the side), else null (absent: the game's own). */
   lens?: number | null;
+  /** Which visit the figure on the stage is (1 to 7), else null (absent: none said). */
+  figure?: number | null;
+  /** Whether the figure on the stage is in the frame (its head or its chest), as the visits saw it this frame (absent: not). */
+  inView?: boolean;
 };
 
 /** The smoke on the stage: the visit whose size it is drawn at (1 to 7), and its clock, seconds of drift (played time, slower under calm). */

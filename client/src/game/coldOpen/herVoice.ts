@@ -1,28 +1,42 @@
 /**
- * Her voice in the cold open: her lines (`herLines.ts`) spoken when the scene asks, each by the drive in's cue player (`../driveIn/cues.ts`)
- * on a clock of its own, so its caption stands from its first word to its last, and a pause cuts it and play speaks it again from its
- * start, as the drive in's lines are.
+ * The voices of the cold open: her lines (`herLines.ts`) and the creature's (`creatureLines.ts`), spoken when the scene asks, each by the
+ * drive in's cue player (`../driveIn/cues.ts`) on a clock of its own, so its caption stands from its first word to its last, and a pause
+ * cuts it and play speaks it again from its start, as the drive in's lines are.
  *
  * - **The opening** is one file cut at its marks into four parts (`herParts`), each a line of one cue player under the one caption: a
  *   pause speaks again only the part it cut (never more than a few seconds), and its clock (`current`) is what the opening's looks and its
  *   hand-over follow (`coldSide.ts`), so they keep to her words through any pause, and through a stall, since the clock is stepped by the
  *   frame's whole time as her voice plays on. A gap of over `VOICE_GAP` with no frame is a pause nobody saw: the part is spoken again.
- * - **`say`**: a line now, at the level it is given for its file's own peak and lead (`herLevel`, so that a line after a hit and the rest
- *   never sum over the scene's ceiling); a line still under way is cut first. A line whose file did not load is not spoken, and its
- *   caption still comes.
- * - **`hit`**: the hit takes the frame: the line under way is cut at once (`cutLine`), never spoken again, and its caption goes with it.
+ * - **`say`**: a line of hers now, at the level it is given for its file's own peak and lead; a line still under way is cut first. A line
+ *   whose file did not load is not spoken, and its caption still comes.
+ * - **`visit`**: a visit's voices, one cue player over the two (`visitLines`): the creature's line at once, and her reaction from the
+ *   moment its line ends, one after the other on the one voice, each at the level it is given (`voiceLevel`, `herLevel`: so that neither
+ *   and what sounds with it sum over the scene's ceiling) and under its own caption. The creature's line is played to its last sound and a
+ *   short ring after it (`VOICE_RING`), faded to nothing there as it is loaded, so nothing of it is left under hers. With no file of the
+ *   creature's in the build, hers comes at once.
+ * - **`cut`**: a visit comes: whatever is under way is cut at once (`cutLine`), never spoken again, and its caption goes with it.
  * - **The files** are fetched and decoded as the side is made (`loadHerLines`, on an offline context: the session's own bus may still be
- *   locked), each a null where it did not arrive, and the opening's cut into its parts there.
+ *   locked), each a null where it did not arrive, the opening's cut into its parts and the creature's trimmed there.
  */
 import { createCues, type Cues } from "../driveIn/cues.js";
 import { loadLines, type Line, type ManifestEntry } from "../driveIn/lines.js";
+import { CREATURE_LINES, CREATURE_MANIFEST, creatureLineUrl } from "./creatureLines.js";
 import { HER_LINES, HER_MANIFEST, herLineUrl, type HerLineId } from "./herLines.js";
 
 /** Where her voice goes: the engine's speech (`speak`, `cutSpeech`) and the HUD's caption. */
 export type HerOut = { speak(buffer: AudioBuffer, level: number): void; cut(): void; caption(words: string | null): void };
 
-/** Her files: one a line (a null for one that did not arrive), and the opening's cut into its parts (none where it did not). */
-export type HerFiles = { readonly lines: readonly (AudioBuffer | null)[]; readonly parts: readonly AudioBuffer[] };
+/**
+ * The voices' files: hers, one a line (a null for one that did not arrive), the opening's cut into its parts (none where it did not), and
+ * the creature's, one a visit, each trimmed to its played length (none: not heard).
+ */
+export type HerFiles = { readonly lines: readonly (AudioBuffer | null)[]; readonly parts: readonly AudioBuffer[]; readonly creature?: readonly (AudioBuffer | null)[] };
+
+/** How long the creature's line rings on past its last sound before it is faded to nothing, and her reaction begins (s). */
+export const VOICE_RING = 0.05;
+
+/** The levels a visit's two voices are spoken at, for each file's own peak and lead (none: full). */
+export type VisitLevels = { readonly creature?: (peak: number, lead: number) => number; readonly her?: (peak: number, lead: number) => number };
 
 /** A gap between two frames longer than this is a pause nobody saw: the part under way is spoken again (s). */
 export const VOICE_GAP = 1;
@@ -30,8 +44,10 @@ export const VOICE_GAP = 1;
 export type HerVoice = {
   /** Her line `id` now, at `levelFor` its file's peak and lead (none: full); the line under way cut first. */
   say(id: HerLineId, levelFor?: (peak: number, lead: number) => number): void;
-  /** The hit takes the frame: the line under way cut, and its caption gone. */
-  hit(): void;
+  /** Visit `n`'s voices now (1 to 7): the creature's line, then her reaction as it ends; what is under way cut first. */
+  visit(n: number, levels: VisitLevels): void;
+  /** A visit comes: what is under way cut, and its caption gone. */
+  cut(): void;
   /** A frame: its whole seconds, and whether it is played (a frame not played pauses the line, and play speaks its part again). */
   step(dt: number, playing: boolean): void;
   /** The line under way and its clock (s from its start, stepped back where a part is spoken again), or null. */
@@ -65,6 +81,43 @@ export function herParts(table: readonly (Line | null)[] = herTable(), marks: re
   });
 }
 
+/**
+ * Each of the creature's lines as the cue player plays one: from 0 on its own clock, played to its last sound and `VOICE_RING` after it
+ * (no tail left), its caption its words.
+ */
+export function creatureTable(manifest: readonly ManifestEntry[] = CREATURE_MANIFEST): readonly (Line | null)[] {
+  return CREATURE_LINES.map((l, i) => {
+    const m = manifest[i];
+    if (m === undefined || !(m.seconds > 0)) return null;
+    return { file: l.file, words: l.caption, at: 0, seconds: Math.min(m.seconds, m.seconds - m.tail + VOICE_RING), lead: m.lead, tail: 0 };
+  });
+}
+
+/** Visit `n`'s voices as one cue player's lines: the creature's line at 0 and her reaction as it ends; hers alone where its line is not in the build. */
+export function visitLines(n: number, her: readonly (Line | null)[] = herTable(), creature: readonly (Line | null)[] = creatureTable()): Line[] {
+  const c = creature[n - 1] ?? null;
+  const h = her[n] ?? null;
+  const out: Line[] = [];
+  if (c !== null) out.push(c);
+  if (h !== null) out.push({ ...h, at: c === null ? 0 : c.seconds });
+  return out;
+}
+
+/** How long visit `n`'s voices last, from its beat to her reaction's end (s). */
+export function visitSeconds(n: number, her: readonly (Line | null)[] = herTable(), creature: readonly (Line | null)[] = creatureTable()): number {
+  const lines = visitLines(n, her, creature);
+  const last = lines[lines.length - 1];
+  return last === undefined ? 0 : last.at + last.seconds;
+}
+
+/** A file's samples kept to `keep` (the rest nothing), its last `ring` of them faded to nothing, in place. */
+export function fadeTail(data: Float32Array, keep: number, ring: number): void {
+  const end = Math.max(0, Math.min(data.length, Math.round(keep)));
+  const n = Math.max(1, Math.round(ring));
+  for (let i = Math.max(0, end - n); i < end; i++) data[i] = (data[i] as number) * ((end - i - 1) / n);
+  data.fill(0, end);
+}
+
 /** When her opening line's last word ends, seconds from its start (null where its file is not in the build). */
 export function openingEnds(manifest: readonly ManifestEntry[] = HER_MANIFEST): number | null {
   const m = manifest[0];
@@ -81,11 +134,30 @@ export function peakOf(buffer: Pick<AudioBuffer, "numberOfChannels" | "getChanne
   return top;
 }
 
-export function createHerVoice(out: HerOut, files: () => HerFiles, table: readonly (Line | null)[] = herTable(), parts: readonly Line[] | null = herParts(table)): HerVoice {
+export function createHerVoice(
+  out: HerOut,
+  files: () => HerFiles,
+  table: readonly (Line | null)[] = herTable(),
+  parts: readonly Line[] | null = herParts(table),
+  creature: readonly (Line | null)[] = creatureTable(),
+): HerVoice {
   let cues: Cues | null = null;
   let under: HerLineId | null = null;
   let paused = false;
   const peaks = new WeakMap<AudioBuffer, number>();
+  /** A buffer spoken at `levelFor` its peak and its line's lead (none: full). */
+  const speakAt = (buffer: AudioBuffer, lead: number, levelFor?: (peak: number, lead: number) => number): void => {
+    let level = 1;
+    if (levelFor !== undefined) {
+      let peak = peaks.get(buffer);
+      if (peak === undefined) {
+        peak = peakOf(buffer);
+        peaks.set(buffer, peak);
+      }
+      level = levelFor(peak, lead);
+    }
+    out.speak(buffer, level);
+  };
   /** The line under way's player let go: its voice cut and its caption down. */
   const end = (): void => {
     const c = cues;
@@ -106,16 +178,7 @@ export function createHerVoice(out: HerOut, files: () => HerFiles, table: readon
           // The opening's part, or its whole file where it was not cut (its first part only); a line's own file.
           const buffer = opening ? (f.parts[k] ?? (k === 0 && f.parts.length === 0 ? f.lines[0] : null) ?? null) : (f.lines[i] ?? null);
           if (buffer === null) return;
-          let level = 1;
-          if (levelFor !== undefined) {
-            let peak = peaks.get(buffer);
-            if (peak === undefined) {
-              peak = peakOf(buffer);
-              peaks.set(buffer, peak);
-            }
-            level = levelFor(peak, line.lead);
-          }
-          out.speak(buffer, level);
+          speakAt(buffer, line.lead, levelFor);
         },
         cut: () => out.cut(),
         // A player let go says nothing more after its own end, which takes its caption down.
@@ -126,11 +189,33 @@ export function createHerVoice(out: HerOut, files: () => HerFiles, table: readon
       paused = false;
       made.step(0);
     },
-    hit() {
+    visit(n, levels) {
+      const lines = visitLines(n, table, creature);
+      if (lines.length === 0) return;
+      end();
+      const theirs = (creature[n - 1] ?? null) !== null;
+      const made = createCues(lines, {
+        speak(k) {
+          const f = files();
+          // The creature's line first where it is in the build, then hers.
+          const mine = theirs && k === 0;
+          const buffer = mine ? (f.creature?.[n - 1] ?? null) : (f.lines[n] ?? null);
+          if (buffer === null) return;
+          speakAt(buffer, (lines[k] as Line).lead, mine ? levels.creature : levels.her);
+        },
+        cut: () => out.cut(),
+        caption: (words) => out.caption(words),
+      });
+      cues = made;
+      under = `v${Math.min(7, Math.max(1, Math.round(n)))}` as HerLineId;
+      paused = false;
+      made.step(0);
+    },
+    cut() {
       const c = cues;
       if (c === null) return;
       c.cutLine();
-      // Its caption goes with it: the words she never finished are not left over the hit.
+      // Its caption goes with it: the words never finished are not left over the next visit.
       end();
     },
     step(dt, playing) {
@@ -161,21 +246,37 @@ export function createHerVoice(out: HerOut, files: () => HerFiles, table: readon
  * Her lines' files fetched and decoded on a context that needs no person's action, a null for one that did not arrive, never a throw;
  * and the opening's cut at its parts (`herParts`) on that context.
  */
-export function loadHerLines(signal: AbortSignal, table: readonly (Line | null)[] = herTable()): Promise<HerFiles> {
+export function loadHerLines(signal: AbortSignal, table: readonly (Line | null)[] = herTable(), creature: readonly (Line | null)[] = creatureTable()): Promise<HerFiles> {
   const lines = table.filter((l): l is Line => l !== null);
   let ctx: OfflineAudioContext | null = null;
   const context = (): OfflineAudioContext => (ctx ??= new OfflineAudioContext(1, 1, 48_000));
-  return loadLines(
-    lines,
-    async (file) => {
-      const url = herLineUrl(file);
-      if (url === null) throw new Error(`${file} is not in the build`);
-      const got = await fetch(url, { signal });
-      if (!got.ok) throw new Error(`${file}: ${got.status}`);
-      return got.arrayBuffer();
-    },
-    (bytes) => context().decodeAudioData(bytes),
-  ).then((got) => {
+  const fetcher = (urlOf: (file: string) => string | null) => async (file: string): Promise<ArrayBuffer> => {
+    const url = urlOf(file);
+    if (url === null) throw new Error(`${file} is not in the build`);
+    const got = await fetch(url, { signal });
+    if (!got.ok) throw new Error(`${file}: ${got.status}`);
+    return got.arrayBuffer();
+  };
+  const decode = (bytes: ArrayBuffer): Promise<AudioBuffer> => context().decodeAudioData(bytes);
+  // The creature's, each cut at its played length and faded there, on the same context.
+  const theirs = creature.filter((l): l is Line => l !== null);
+  const creatureFiles = loadLines(theirs, fetcher(creatureLineUrl), decode).then((got) => {
+    let k = 0;
+    return creature.map((l) => {
+      if (l === null) return null;
+      const whole = got[k++] ?? null;
+      if (whole === null) return null;
+      const keep = Math.min(whole.length, Math.round(l.seconds * whole.sampleRate));
+      const cut = context().createBuffer(whole.numberOfChannels, Math.max(1, keep), whole.sampleRate);
+      for (let c = 0; c < whole.numberOfChannels; c++) {
+        const data = whole.getChannelData(c).slice(0, Math.max(1, keep));
+        fadeTail(data, keep, VOICE_RING * whole.sampleRate);
+        cut.copyToChannel(data, c);
+      }
+      return cut;
+    });
+  });
+  return Promise.all([loadLines(lines, fetcher(herLineUrl), decode), creatureFiles]).then(([got, theirFiles]) => {
     // Back in the order of her lines, a null where a line has no file.
     let k = 0;
     const all = table.map((l) => (l === null ? null : (got[k++] ?? null)));
@@ -191,6 +292,6 @@ export function loadHerLines(signal: AbortSignal, table: readonly (Line | null)[
         out.push(part);
       }
     }
-    return { lines: all, parts: out };
+    return { lines: all, parts: out, creature: theirFiles };
   });
 }

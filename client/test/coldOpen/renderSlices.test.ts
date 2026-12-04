@@ -240,12 +240,12 @@ describe("nothing waits on a slice", () => {
     small();
     expect(m.api.prepareMotif("a0")).toBe("again");
     expect(m.api.motifReady("a0")).toBe(false);
-    cue({ kind: "hit", n: 1 });
+    cue({ kind: "voice", n: 1 });
     expect(ctx.of("source").length).toBe(0);
     while (m.api.prepareMotif("a0") === "again");
     expect(m.api.motifReady("a0")).toBe(true);
     expect(m.api.prepareMotif("a0")).toBe(false);
-    cue({ kind: "hit", n: 1 });
+    cue({ kind: "voice", n: 1 });
     expect(ctx.of("source").length).toBe(1);
   });
 

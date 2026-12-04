@@ -16,7 +16,7 @@ describe("her lines", () => {
   it("caption the words spoken, with no direction in brackets", () => {
     expect(HER_LINES.map((l) => l.caption)).toEqual([
       "Wait. ...What? Why are the windows red? And why is it so blue and cold? Something's really really wrong, I just need to get home.",
-      "Oh my God. What is that? What is that?",
+      "Oh my God. What is that?",
       "It's closer. No. No, it's following me.",
       "Please. Please, leave me alone.",
       "Home. Just get home. Just get home, just get home...",

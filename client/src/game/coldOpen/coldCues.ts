@@ -1,13 +1,13 @@
 /**
  * The cold open's beats as the scene's sound hears them. The visits' beats (`visits.ts`: each visit, its leaving, the last's hold, the
- * catch), the hit as the view reaches the creature (the side's, `coldSide.ts`), and the catch's sting (`coldCatch.ts`) are handed, in
- * order, to every listener the scene is made with (`coldGame.ts`): the motif's cues here, and the rest of the scene's sound (the hit, the
- * breath, the sting's own sound).
+ * catch), the creature's voice as the view reaches it (the side's, `coldSide.ts`), and the catch's sting (`coldCatch.ts`) are handed, in
+ * order, to every listener the scene is made with (`coldGame.ts`): the motif's cues here, and the rest of the scene's sound (the snaps'
+ * level, the breath, the sting's own sound).
  *
  * **The motif's cues**:
- * - **The hit of visits 1 to 4**: the phrase of that visit (`a0` to `a3`: higher, louder, the pause shorter each time), its peak
- *   `MOTIF_UNDER_HIT` (12 dB) under the hit's (`visitMotifLevel`); a phrase still sounding from the visit before is taken away over
- *   `APPEARANCE_CUT` first. From visit 5 on the hits come alone.
+ * - **The voice of visits 1 to 4**: the phrase of that visit (`a0` to `a3`: higher, louder, the pause shorter each time), its peak
+ *   `MOTIF_UNDER_VOICE` (12 dB) under the creature's voice's (`visitMotifLevel`); a phrase still sounding from the visit before is taken
+ *   away over `APPEARANCE_CUT` first. From visit 5 on the voice comes alone.
  * - **The lull** (a beat the visits do not bring: it starts the scare's build where a scene has one): silent; whatever of it still sounds
  *   goes over `LULL_FADE`.
  * - **The catch**: its top chord, struck as the player turns, and cut at the end of the catch's swell (`CATCH_SWELL_MS`), where the
@@ -19,7 +19,7 @@
  * level for it (`COLD_MIX`'s `motif*`) where the scene gives one.
  *
  * **The scene's own sounds' cues** (`coldSoundCues`): every beat to the scene's sound (`coldSound.ts`), and on the sting the world taken
- * out with the black (the bus's `fadeWorld`, over the mix's `cut`; the hit is on the master, which it does not take) and the title card's
+ * out with the black (the bus's `fadeWorld`, over the mix's `cut`; the sting's hit is on the master, which it leaves alone) and the title card's
  * music made ready on the page's own audio (`coldPageAudio.ts`, which outlives the session): its context run again ahead of the card's
  * beat, at the mix's `card` level. The music itself starts on the card's first frame (`handOff.ts`).
  */
@@ -36,11 +36,11 @@ import type { VisitBeat } from "./visits.js";
 export type SceneBeat = VisitBeat | { readonly kind: "lull" };
 
 /**
- * A beat of the scene: the scene's (`SceneBeat`); the hit of visit `n`, as the view reaches the creature (the visit's turn ended, or at
+ * A beat of the scene: the scene's (`SceneBeat`); the voice of visit `n`, as the view reaches the creature (the visit's turn ended, or at
  * once where the view is not turned); the sting that cuts to black (`finish`: the scare's finish plays from it; `calm`: its calm
  * variant does; `end`: how long after it the finish's section ends, s, as the scare's score has it, where the held black begins); and, only where the finish played, the black at its end, where the held black begins (`coldCatch.ts`).
  */
-export type ColdBeat = SceneBeat | { readonly kind: "hit"; readonly n: number } | { readonly kind: "sting"; readonly finish?: true; readonly calm?: true; readonly end?: number } | { readonly kind: "black" };
+export type ColdBeat = SceneBeat | { readonly kind: "voice"; readonly n: number } | { readonly kind: "sting"; readonly finish?: true; readonly calm?: true; readonly end?: number } | { readonly kind: "black" };
 export type ColdBeatListener = (beat: ColdBeat) => void;
 
 /** The variants the scene renders (`coldQueue.ts`), in the order they were first played: the visits play `a0` to `a3` and the catch. */
@@ -51,7 +51,7 @@ export const LULL_FADE = 1.5;
 
 /**
  * The motif's cues on a sound bus that plays it: at `levelOf`'s level for each variant where given (the scene's mix), else the variant's
- * own; a visit's phrase at its level under the visit's hit in the mix `mix` gives (the scene's, or `COLD_MIX`); a variant the bus says is
+ * own; a visit's phrase at its level under the visit's voice in the mix `mix` gives (the scene's, or `COLD_MIX`); a variant the bus says is
  * not rendered is skipped.
  */
 export function motifCues(
@@ -68,7 +68,7 @@ export function motifCues(
   };
   return (beat) => {
     switch (beat.kind) {
-      case "hit": {
+      case "voice": {
         const phrase = VISIT_MOTIF[beat.n - 1];
         if (phrase === undefined) return;
         if (beat.n > 1) sound.cutMotif(APPEARANCE_CUT);

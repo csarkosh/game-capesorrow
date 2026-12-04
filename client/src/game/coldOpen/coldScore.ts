@@ -1,7 +1,13 @@
 /**
- * The cold open's scare as a score (`../scare/score.ts`): a build over the director's lull and a finish on the catch's sting, frame by
- * frame (thirtieths of a second), and the calm variant reduced motion plays.
+ * The cold open's scare as a score (`../scare/score.ts`): the picture distorted while she looks at the creature, a build over the last
+ * visit's hold and a finish on the catch's sting, frame by frame (thirtieths of a second), and the calm variant reduced motion plays.
  *
+ * - **The distortion** (sections `seen1` to `seen7`: visits 1 to 6 on their own anchors, each as it comes, the last on its hold, `lull`):
+ *   the game's picture split red from blue, torn in bands (the finale's tear), white static over it and its edges darkened, over and
+ *   over (`SEEN_LOOP`), drawn only while the scene holds the `seen` gate open (the creature in the frame: `coldSide.ts`). Its strength
+ *   follows the visit (`seenParts`): faint at the first, its split and tear in rare short bursts; constant and strong at the seventh; from
+ *   the fourth to the sixth, single frames of bright static (`SEEN_FLASH`), never more than two in any second. Silent.
+ *   The build's frames carry the last's split, static and edges, so the build lies over the last's distortion with no jump.
  * - **The build** (anchor `lull`, from the lull's start): single frames of the game's picture turned red, then glimpses of the creature
  *   screened over them (a position in the clip, its opacity and brightness), coming faster, longer and brighter, some torn, with the
  *   picture untouched between. Every red frame carries a tear (`sound/tear.ts`), its level rising from 0.3 at the lull's start to 1 at
@@ -20,18 +26,23 @@
  *   (`ROAR_NOTCH`) on the mirrored frames (18 to 20), full through the mouth, the patterned stretch and the black after it, where the
  *   scene's blast held carries on from the last run and fades (its course timed from the finish's end, so retiming the picture retimes
  *   the sound).
- * - **Calm** (reduced motion): nothing of the build, no static, no pattern, no tear, no warning: on the sting one still of the clip on black
+ * - **Calm** (reduced motion): none of the distortion, nothing of the build, no static, no pattern, no tear, no warning: on the sting one still of the clip on black
  *   for half a second, then black; the finish's level full throughout (the scene takes the calm variant's 6 dB off all of it), the roar
  *   cut at the still's end and the blast's fade from there over the black.
  *
  * The score in use (`coldScore`) is this one, or one a measuring tool has handed the hook (`setColdScore`, refused whole unless it is
- * sound for the scene: its anchors, its sounds, and a finish on the sting in both variants). It is read when a scare's first section
- * starts (the lull, or the catch where there is no lull): a score taken before then is this session's, after then the next session's.
+ * sound for the scene: its anchors, its sounds, its gate, and a finish on the sting in both variants). It is read when a scare's first
+ * section starts (the first visit's, or the lull or the catch where none came before): a score taken before then is this session's, after
+ * then the next session's.
  */
 import { SCARE_FPS, checkScore, makeScore, type ResolvedScore, type ScareScore, type ScareState } from "../scare/score.js";
 
-/** The scene's anchors, as the side tells them (`coldSide.ts`), and its sounds (`coldSound.ts`'s table). */
-export const COLD_ANCHORS: readonly string[] = ["lull", "sting"];
+/** The scene's anchors, as the side tells them (`coldSide.ts`: each of visits 1 to 6 as it comes, the last's hold, the sting), and its sounds (`coldSound.ts`'s table). */
+export const COLD_ANCHORS: readonly string[] = ["visit1", "visit2", "visit3", "visit4", "visit5", "visit6", "lull", "sting"];
+/** The scene's gate: held open while she looks at the creature (`coldSide.ts`). */
+export const COLD_GATES: readonly string[] = ["seen"];
+/** The gate the picture's distortion is drawn under. */
+export const SEEN_GATE = "seen";
 export const COLD_SOUNDS: readonly string[] = ["tear", "crackle"];
 /** The scene's held gains (`coldSound.ts`'s table): the roar's level. */
 export const COLD_GAINS: readonly string[] = ["roar"];
@@ -46,6 +57,84 @@ export const COLD_FINISH = "finish";
 /** The red the build turns the picture to (the hue is what the blend takes). */
 export const COLD_RED = "#ff0000";
 
+/** How many frames a visit's distortion runs before it plays again from its start (5 s). */
+export const SEEN_LOOP = 150;
+/** A flash of bright static over the picture: its strength (the picture's own static is a fifth of it at most). */
+export const SEEN_FLASH = 0.6;
+/** The visit from which the distortion has its flashes, and the last that has them (the last's hold has the build's own flicker). */
+const FLASH_FROM = 4, FLASH_TO = 6;
+
+/** How strong the distortion is at visit `n` (1 to 7), 0 to 1: a quarter at the first, 0.6 at the fourth, whole at the seventh. */
+export function seenStrength(n: number): number {
+  const k = Math.min(7, Math.max(1, Math.round(n)));
+  return k <= 4 ? 0.25 + ((k - 1) * 0.35) / 3 : 0.6 + ((k - 4) * 0.4) / 3;
+}
+
+/**
+ * Visit `n`'s distortion as its parts' sizes: the red and blue moved apart by 2 to 12 thousand-and-sixtieths of the width (pixels of a 960
+ * wide frame); the static over the picture from 0.07 to 0.18; the edges darkened from 0.14 to 0.55; and the share of its frames that
+ * glitch (split, some torn) from a quarter at the first, in short bursts, to every frame at the last, with a share of those torn from 0.3
+ * to 0.75.
+ */
+export function seenParts(n: number): { split: number; snow: number; edge: number; glitch: number; torn: number } {
+  const i = seenStrength(n);
+  const k = Math.min(7, Math.max(1, Math.round(n)));
+  const r4 = (x: number): number => Math.round(x * 10_000) / 10_000;
+  return { split: r4((2 + 10 * i) / 960), snow: r4(0.6 * (0.05 + 0.25 * i)), edge: r4(0.55 * i), glitch: 0.25 + (0.75 * (k - 1)) / 6, torn: 0.15 + 0.6 * i };
+}
+
+/** A small seeded stream, 0 to 1: the distortion's bursts drawn the same every time. */
+function stream(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Visit `n`'s distortion, a state a frame for `SEEN_LOOP` frames: every frame its static and its edges; the frames that glitch in bursts
+ * of 2 to 6 (every frame at the last) split red from blue, some of them torn; from visit 4 to 6 single frames of bright static
+ * (`SEEN_FLASH`), spread over the loop, never more than two in a second.
+ */
+export function seenStates(n: number): ScareState[] {
+  const p = seenParts(n);
+  const r = stream(0x5ee0 + n);
+  const glitch = new Array<boolean>(SEEN_LOOP).fill(p.glitch >= 1);
+  if (p.glitch < 1) {
+    for (let f = Math.floor(r() * 10); f < SEEN_LOOP; ) {
+      const on = 2 + Math.floor(r() * 5);
+      for (let k = 0; k < on && f + k < SEEN_LOOP; k++) glitch[f + k] = true;
+      f += on + Math.max(1, Math.round(((4 * (1 - p.glitch)) / p.glitch) * (0.5 + r())));
+    }
+  }
+  const flashes = new Set<number>();
+  const k = Math.round(n);
+  if (k >= FLASH_FROM && k <= FLASH_TO) {
+    const count = k - 2;
+    const gap = SEEN_LOOP / count;
+    for (let j = 0; j < count; j++) flashes.add(Math.floor((j + 0.5) * gap + (r() - 0.5) * (gap / 2)));
+  }
+  return glitch.map((on, f): ScareState => ({
+    edge: p.edge,
+    snow: flashes.has(f) ? SEEN_FLASH : p.snow,
+    ...(on ? { split: p.split } : {}),
+    ...(on && r() < p.torn ? { tear: true } : {}),
+  }));
+}
+
+/** Visit `n`'s distortion as a section: on its anchor, over and over, drawn only while she looks at it. */
+const seen = (n: number, anchor: string) => ({ name: `seen${n}`, anchor, loop: true, gate: SEEN_GATE, cues: [{ at: 0, states: seenStates(n) }] });
+
+/** The last's distortion carried by the build's own frames, so the build lies over it with no jump: its split, static and edges. */
+const LAST = (() => {
+  const p = seenParts(7);
+  return { split: p.split, snow: p.snow, edge: p.edge };
+})();
+
 /** The tear's level on a red frame of the build: 0.3 at the lull's start to 1 at its last red frame (105), to the hundredth. */
 function tearLevel(frame: number): number {
   return Math.round((0.3 + (0.7 * frame) / 105) * 100) / 100;
@@ -59,11 +148,11 @@ function build(from: number, states: readonly (ScareState | "R" | "T")[]): { at:
   return {
     at: from,
     states: states.map((s, k) => {
-      if (s === "T") return {};
-      const red = s === "R" ? {} : s;
+      const red = s === "R" || s === "T" ? {} : s;
+      if (s === "T") return { ...LAST };
       const level = tearLevel(from + k);
       const tear = { name: "tear", level };
-      return { tint: COLD_RED, ...red, sound: red.clip === undefined ? tear : [tear, { name: "crackle", level }] };
+      return { tint: COLD_RED, ...red, ...LAST, sound: red.clip === undefined ? tear : [tear, { name: "crackle", level }] };
     }),
   };
 }
@@ -84,6 +173,9 @@ const SHIFT: readonly (readonly [number, number])[] = [[0, 0], [0.025, 0], [0, 0
 
 export const COLD_SCORE: ScareScore = {
   sections: [
+    ...[1, 2, 3, 4, 5, 6].map((n) => seen(n, `visit${n}`)),
+    // The last's, on its hold, under the build: the build's frames win where it has them, and carry the same.
+    seen(7, "lull"),
     {
       name: "build",
       anchor: "lull",
@@ -136,7 +228,7 @@ export const COLD_SCORE: ScareScore = {
 
 /** What is wrong with a score for this scene: the scare's checks with its anchors and sounds, and a finish on the sting in each variant. */
 export function checkColdScore(score: unknown): string[] {
-  const out = checkScore(score, { anchors: COLD_ANCHORS, sounds: COLD_SOUNDS, gains: COLD_GAINS });
+  const out = checkScore(score, { anchors: COLD_ANCHORS, sounds: COLD_SOUNDS, gains: COLD_GAINS, gates: COLD_GATES });
   const s = score as Partial<ScareScore> | null;
   for (const variant of ["sections", "calm"] as const) {
     const list = s?.[variant];
@@ -147,7 +239,7 @@ export function checkColdScore(score: unknown): string[] {
   return out;
 }
 
-let inUse: ResolvedScore = makeScore(COLD_SCORE, { anchors: COLD_ANCHORS, sounds: COLD_SOUNDS, gains: COLD_GAINS });
+let inUse: ResolvedScore = makeScore(COLD_SCORE, { anchors: COLD_ANCHORS, sounds: COLD_SOUNDS, gains: COLD_GAINS, gates: COLD_GATES });
 
 /** The score in use, resolved: read by the scare as its first section starts. */
 export function coldScore(): ResolvedScore {
@@ -157,7 +249,7 @@ export function coldScore(): ResolvedScore {
 /** Takes `score` where it is sound for the scene (read by the next scare's first section); its problems otherwise (and the score in use stays). */
 export function setColdScore(score: unknown): string[] {
   const problems = checkColdScore(score);
-  if (problems.length === 0) inUse = makeScore(score, { anchors: COLD_ANCHORS, sounds: COLD_SOUNDS, gains: COLD_GAINS });
+  if (problems.length === 0) inUse = makeScore(score, { anchors: COLD_ANCHORS, sounds: COLD_SOUNDS, gains: COLD_GAINS, gates: COLD_GATES });
   return problems;
 }
 

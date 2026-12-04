@@ -5,7 +5,7 @@ import {
   ACROSS_RATE, ARM_TRAVEL, CHEST_TRAVEL, HEAD_TRAVEL, JOINTS, LIMB_TRAVEL, RATTLES_A_SPAN, RATTLE_GAP, RATTLE_SPAN, SHAKE_HZ, SMEAR_LAGS, TICK, createTwitch, type Joint,
 } from "../../src/game/coldOpen/twitch.js";
 import { creatureSkeleton, poseSkeleton } from "../../src/game/coldOpen/creatureSkeleton.js";
-import { FADE_OUT, VISITS } from "../../src/game/coldOpen/visits.js";
+import { VISITS } from "../../src/game/coldOpen/visits.js";
 
 /**
  * The creature's shaking, by played time alone: each part in bursts of violent vibration (12 to 20 Hz, its own per burst, jittered),
@@ -94,10 +94,13 @@ function burstsOf(f: Frame[], j: Joint): { first: number; steps: number; rattles
   return out;
 }
 
-/** A visit's time on the stage after its hit's beat: its time seen and its fade, less the turn of the view to it. */
+/**
+ * A visit's time on the stage after its voice's beat, as the spec's table shows it (its time seen, and the second the first two once took
+ * to fade, less the turn of the view to it): it stays while she looks, so this is what a player who looks at it for that long sees.
+ */
 const stageTime = (n: number): number => {
   const v = VISITS[n - 1]!;
-  return v.seen + (v.leave === "fade" ? FADE_OUT : 0) - v.turn;
+  return v.seen + (v.leave === "fade" ? 1 : 0) - v.turn;
 };
 
 const LEGS: Record<string, number> = { "thigh.left": -1, "shin.left": -1, "thigh.right": 1, "shin.right": 1 };

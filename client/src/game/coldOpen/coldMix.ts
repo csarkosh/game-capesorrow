@@ -53,16 +53,15 @@ export const COLD_MIX = Object.freeze({
   /** How quickly a creak still sounding is taken away under the next (s): never two at once. */
   creakCut: 0.15,
 
-  // ---- The visits: a hit as the view reaches the creature, and the snaps of its joints.
+  // ---- The visits: the creature's voice as the view reaches it, and the snaps of its joints.
   /**
-   * The hit at the first visit (dBFS peak at the page's full volume), and how much louder each visit after it (dB): -14 at the first,
-   * -5 at the seventh, nearer each time. Levelled by its samples' own peak, so a hit of another kind plays at the same peak.
+   * The creature's line at the first visit (dBFS peak at the page's full volume), and how much louder each visit after it (dB): -14 at the
+   * first, -5 at the seventh, nearer each time. Levelled by its file's own peak, and brought down where it would sum over the scene's
+   * ceiling with what sounds with it (`voiceLevel`). The motif's phrase and the snaps are levelled under it.
    */
-  visitHit: -14,
-  visitHitRise: 1.5,
-  /** A visit's swell before its beat, at its loudest (its cut), against the visit's beat (dB, peak on peak): under it, so the beat is the jump. */
-  visitSwellUnder: -6,
-  /** A snap of the joints at its loudest, against the visit's hit (dB, peak on peak): far under it, a sound of the body, not a hit. */
+  visitVoice: -14,
+  visitVoiceRise: 1.5,
+  /** A snap of the joints at its loudest, against the visit's voice (dB, peak on peak): far under it, a sound of the body. */
   snapUnder: -18,
 
   // ---- The gutter by the bar.
@@ -223,18 +222,18 @@ export type ColdMix = { -readonly [K in keyof typeof COLD_MIX]: number };
 /** A level in dB as a gain. */
 export const dbGain = (db: number): number => Math.pow(10, db / 20);
 
-/** The loudest a visit's hit may be set to play (dBFS peak), whatever the mix's numbers: well under the master's -1. */
-export const VISIT_HIT_MOST_DB = -3;
+/** The loudest the creature's line may be set to play (dBFS peak), whatever the mix's numbers: well under the master's -1. */
+export const VISIT_VOICE_MOST_DB = -3;
 
-/** The hit's peak at visit `n` (1 to 7; dBFS at full volume): the first's, `visitHitRise` louder a visit, never over `VISIT_HIT_MOST_DB`. */
-export function visitHitDb(n: number, mix: ColdMix): number {
+/** The creature's line's peak at visit `n` (1 to 7; dBFS at full volume): the first's, `visitVoiceRise` louder a visit, never over `VISIT_VOICE_MOST_DB`. */
+export function visitVoiceDb(n: number, mix: ColdMix): number {
   const k = Math.min(7, Math.max(1, Math.round(n)));
-  return Math.min(VISIT_HIT_MOST_DB, mix.visitHit + mix.visitHitRise * (k - 1));
+  return Math.min(VISIT_VOICE_MOST_DB, mix.visitVoice + mix.visitVoiceRise * (k - 1));
 }
 
-/** A snap's peak at its loudest during visit `n` (dBFS at full volume): `snapUnder` under the visit's hit. */
+/** A snap's peak at its loudest during visit `n` (dBFS at full volume): `snapUnder` under the visit's voice. */
 export function snapDb(n: number, mix: ColdMix): number {
-  return visitHitDb(n, mix) + mix.snapUnder;
+  return visitVoiceDb(n, mix) + mix.snapUnder;
 }
 
 /**
@@ -247,8 +246,8 @@ export function panPeak(pan: number): number {
   return Math.SQRT2 * Math.max(Math.cos(a), Math.sin(a));
 }
 
-/** How far under the visit's hit the motif's phrase plays at visits 1 to 4, dB, peak on peak. */
-export const MOTIF_UNDER_HIT = 12;
+/** How far under the creature's voice the motif's phrase plays at visits 1 to 4, dB, peak on peak. */
+export const MOTIF_UNDER_VOICE = 12;
 
 /** The phrases the visits play (visits 1 to 4, in turn), with each one's samples' own peak, dBFS as rendered (`motif.json`'s pins hold it). */
 export const VISIT_MOTIF: readonly { readonly variant: MotifVariant; readonly peakDb: number }[] = [
@@ -258,46 +257,39 @@ export const VISIT_MOTIF: readonly { readonly variant: MotifVariant; readonly pe
   { variant: "a3", peakDb: -3.57 },
 ];
 
-/** The level (0 to 1) the motif's phrase is played at, at visit `n`: its peak `MOTIF_UNDER_HIT` under the hit's, under the mix's own cut; none past visit 4. */
+/** The level (0 to 1) the motif's phrase is played at, at visit `n`: its peak `MOTIF_UNDER_VOICE` under the creature's voice's, under the mix's own cut; none past visit 4. */
 export function visitMotifLevel(n: number, mix: ColdMix): number {
   const m = VISIT_MOTIF[Math.round(n) - 1];
   if (m === undefined) return 0;
-  return Math.min(1, dbGain(visitHitDb(n, mix) - MOTIF_UNDER_HIT - m.peakDb)) * motifLevel(mix, m.variant);
+  return Math.min(1, dbGain(visitVoiceDb(n, mix) - MOTIF_UNDER_VOICE - m.peakDb)) * motifLevel(mix, m.variant);
 }
 
 /** The loudest the scene may sum to at its peaks (dBFS): the master has no limiter. Her line's level keeps `SUM_MARGIN_DB` under it. */
 export const SUM_CEILING_DB = -1;
 export const SUM_MARGIN_DB = 0.5;
 /**
- * Her breath while she is struck and speaks her reaction (dB, on the breath's bus): held, from the visit's coming to her line's end, as
- * one startled holds it; the frightened loop goes on under it, and comes back after. Deep enough that under the last's build the hit at its
- * peak, the build's frame and the held breath stay under the ceiling with her not yet speaking.
+ * Her breath while the creature speaks and she reacts (dB, on the breath's bus): held, from the visit's coming to her line's end, as one
+ * startled holds it; the frightened loop goes on under it, and comes back after. Deep enough that under the last's build the creature's
+ * voice, the build's frame and the held breath have their room under the ceiling.
  */
 export const BREATH_HELD_DB = -20;
-/** How quickly the breath is held (s, a time constant): down well within the least time before the hit. */
+/** How quickly the breath is held (s, a time constant): down well within the least time before the creature's voice. */
 export const BREATH_HOLD_TAU = 0.02;
 /** The frightened breath's and the swell's renders' peaks, as rendered (`scene.json`'s pins hold them, under these). */
 export const BREATH_FRIGHTENED_PEAK = 0.62;
 export const BREATH_SETTLED_PEAK = 0.34;
 export const SWELL_PEAK = 0.62;
-/** Her file before its lead is quiet: no louder than this share of its peak (its cutter's own measure of sound, 2 %, with room). */
-const BEFORE_LEAD = 0.05;
-
 /**
- * What sounds with her reaction, besides the hit at its peak: the hit's share of its peak from her lead on; the swell under it at its
- * loudest over her line; and under the last's hold, the build's frames, each frame's tear and crackle levelled together up to `burst`.
+ * What else sounds with a visit's voice, at its loudest: under the last's hold the swell's and the build's peaks (each frame's tear and
+ * crackle levelled together up to `burst`); and the creature's rattle (`rattle`). For her reaction, also the share of the creature's line's
+ * peak still sounding under it (`voiceAfter`: none where she speaks once its line has ended).
  */
-/**
- * What else sounds with her line: the hit's share from her lead on; the swell's and the build's peaks; and the creature's rattle at its
- * loudest (`rattle`), which never sounds in the hit's first moment, with the hit's share from its earliest on (`hitAfterRattle`).
- */
-export type HerReserve = {
-  readonly hitAfterLead: number;
-  readonly swell: number;
+export type VoiceReserve = {
+  readonly swell?: number;
   readonly build?: number;
   readonly rattle?: number;
-  readonly hitAfterRattle?: number;
 };
+export type HerReserve = VoiceReserve & { readonly voiceAfter: number };
 
 /** Each rattle's snap as a share of a snap's own level: a third, about 9.5 dB under it, so three at once are one snap. */
 export const RATTLE_GAIN = 1 / 3;
@@ -307,26 +299,37 @@ export const RATTLE_GAIN = 1 / 3;
  */
 export const RATTLE_SUM = 1.13;
 
-/**
- * The level (0 to 1) her line is spoken at after visit `n`'s hit (0: the opening, which no hit is under), for a file whose samples peak at
- * `peak` after its quiet `lead`: full, or less where at their peaks its sum with the hit (its share from her lead on), the motif (at visits
- * 1 to 4), the breath (held: `BREATH_HELD_DB`, at its sprint's lift), the swell, the build's frames and the creature's rattle (`reserve`) would come within `SUM_MARGIN_DB` of
- * `SUM_CEILING_DB`; and the same for her lead's quiet against the hit whole, or, from the rattle's earliest, the hit's tail with the rattle.
- */
-export function herLevel(n: number, peak: number, mix: ColdMix, reserve: HerReserve = { hitAfterLead: 1, swell: 0 }): number {
-  if (!(n >= 1) || !(peak > 0)) return 1;
-  const ceiling = dbGain(SUM_CEILING_DB - SUM_MARGIN_DB);
-  const hit = dbGain(visitHitDb(n, mix));
-  const motif = Math.round(n) <= VISIT_MOTIF.length ? dbGain(visitHitDb(n, mix) - MOTIF_UNDER_HIT) : 0;
+/** What sounds under a visit's voices besides it: the motif's phrase (visits 1 to 4), the held breath (both loops, at its sprint's lift), and the reserve's. */
+function under(n: number, mix: ColdMix, reserve: VoiceReserve): number {
+  const motif = Math.round(n) <= VISIT_MOTIF.length ? dbGain(visitVoiceDb(n, mix) - MOTIF_UNDER_VOICE) : 0;
   // Both breaths, as the first visit's crossfade from the settled one may still have them both.
   const breath = (BREATH_FRIGHTENED_PEAK * dbGain(mix.breathFrightened) + BREATH_SETTLED_PEAK * dbGain(mix.breathSettled)) * dbGain(Math.max(0, mix.breathSprint) + BREATH_HELD_DB);
-  const rest = motif + breath + Math.max(0, reserve.swell) + Math.max(0, reserve.build ?? 0);
-  const rattle = Math.max(0, reserve.rattle ?? 0);
-  const after = (ceiling - hit * Math.min(1, Math.max(0, reserve.hitAfterLead)) - rattle - rest) / peak;
-  // Under her lead's quiet: the hit whole before any rattle, and after it the hit's tail with the rattle.
-  const early = Math.max(hit, hit * Math.min(1, Math.max(0, reserve.hitAfterRattle ?? 1)) + rattle);
-  const before = (ceiling - early - rest) / (BEFORE_LEAD * peak);
-  return Math.max(0, Math.min(1, after, before));
+  return motif + breath + Math.max(0, reserve.swell ?? 0) + Math.max(0, reserve.build ?? 0) + Math.max(0, reserve.rattle ?? 0);
+}
+
+/**
+ * The level (0 to 1, the voice's own) the creature's line is spoken at, at visit `n` (1 to 7), for a file whose samples peak at `peak`:
+ * its peak at the visit's (`visitVoiceDb`), or less where at their peaks its sum with the motif, the held breath, the swell, the build's
+ * frames and its rattle (`reserve`) would come within `SUM_MARGIN_DB` of `SUM_CEILING_DB`.
+ */
+export function voiceLevel(n: number, peak: number, mix: ColdMix, reserve: VoiceReserve = {}): number {
+  if (!(peak > 0)) return 0;
+  const ceiling = dbGain(SUM_CEILING_DB - SUM_MARGIN_DB);
+  const room = Math.max(0, ceiling - under(n, mix, reserve));
+  return Math.max(0, Math.min(1, dbGain(visitVoiceDb(n, mix)) / peak, room / peak));
+}
+
+/**
+ * The level (0 to 1) her line is spoken at after visit `n`'s creature's line (0: the opening, which nothing is under), for a file whose
+ * samples peak at `peak`: full, or less where at their peaks its sum with what is left of the creature's line under it (`voiceAfter` of
+ * its peak at the visit's), the motif (at visits 1 to 4), the held breath, the swell, the build's frames and the creature's rattle
+ * (`reserve`) would come within `SUM_MARGIN_DB` of `SUM_CEILING_DB`.
+ */
+export function herLevel(n: number, peak: number, mix: ColdMix, reserve: HerReserve = { voiceAfter: 0, swell: 0 }): number {
+  if (!(n >= 1) || !(peak > 0)) return 1;
+  const ceiling = dbGain(SUM_CEILING_DB - SUM_MARGIN_DB);
+  const voice = dbGain(visitVoiceDb(n, mix)) * Math.min(1, Math.max(0, reserve.voiceAfter));
+  return Math.max(0, Math.min(1, (ceiling - voice - under(n, mix, reserve)) / peak));
 }
 
 /** The creak's table: the distances (m) and the record's names for their levels. */
@@ -483,7 +486,7 @@ const BOUNDS: Readonly<Record<keyof ColdMix, Bound>> = {
   creak160: LEVEL, creak110: LEVEL, creak80: LEVEL, creak60: LEVEL, creak45: LEVEL, creak32: LEVEL, creakOmen: LEVEL,
   creakDarkHz: HZ, creakOpenHz: HZ, creakAfterOmen: TIME, creakCut: TIME,
   gutter: LEVEL, gutterNear: METRES, gutterGone: METRES,
-  visitHit: [-60, VISIT_HIT_MOST_DB], visitHitRise: [0, 3], visitSwellUnder: CUT_ONLY, snapUnder: CUT_ONLY,
+  visitVoice: [-60, VISIT_VOICE_MOST_DB], visitVoiceRise: [0, 3], snapUnder: CUT_ONLY,
   chord: CUT_ONLY, hit: LEVEL, tear: LEVEL,
   swellFrom: [0, 60], swellIn: TIME, swellFloor: LEVEL, swellPeak: LEVEL, crackle: LEVEL, roar: CUT_ONLY, finishDrive: [-24, 24], calmDrop: CUT_ONLY, duck: CUT_ONLY,
   duckEdge: TIME, roarEdge: TIME, hitUnderRoar: CUT_ONLY, burst: CUT_ONLY, swellCurve: [1, 4],

@@ -7,7 +7,6 @@ import { renderBreath } from "../../src/game/coldOpen/sound/breath.js";
 import { RISER_LENGTH } from "../../src/game/coldOpen/sound/sting.js";
 import { stepLength } from "../../src/game/coldOpen/sound/steps.js";
 import { SNAP_WET } from "../../src/game/coldOpen/sound/snap.js";
-import { VISIT_HIT, VISIT_SWELLS, VISITS_HIT } from "../../src/game/coldOpen/coldRenders.js";
 import { gameSound } from "../../src/game/sound.js";
 import { coldGameSound } from "../../src/game/coldOpen/coldBus.js";
 import { DIRECTOR } from "../../src/game/coldOpen/director.js";
@@ -124,8 +123,8 @@ describe("the scene's sound", () => {
     expect(api.coldReady("stepsWalk")).toBe(true);
     for (const job of COLD_JOBS) while (api.coldPrepare(job) === "again");
     // 16 walk + 16 sprint steps, the echo's response, two breaths, the gutter, six creaks, the hit, and the scare's tear, crackle,
-    // swell and roar, and its bright swell, crack, air and shriek, and the blast held after it; the visits' hit, a variant a visit (and its swell, a variant a visit, where it has one), and each dry snap (the wet creak is not rendered).
-    expect(ctx.buffers.length).toBe(16 + 16 + 1 + 2 + 1 + 6 + 1 + 1 + 3 + 4 + 1 + VISITS_HIT + (VISIT_SWELLS[VISIT_HIT] === null ? 0 : VISITS_HIT) + SNAP_WET);
+    // swell and roar, and its bright swell, crack, air and shriek, and the blast held after it; and each dry snap (the wet creak is not rendered).
+    expect(ctx.buffers.length).toBe(16 + 16 + 1 + 2 + 1 + 6 + 1 + 1 + 3 + 4 + 1 + SNAP_WET);
     s.side.disposed();
   });
 
@@ -190,7 +189,7 @@ describe("the scene's sound", () => {
     // A later visit does not start it again, and from the first to the end the breath is the frightened one: never the settled again.
     for (let n = 2; n <= 7; n++) {
       api.coldBeat({ kind: "visit", n, x: 0, y: 0, z: 200, head: { x: 0, y: 9.6, z: 200 }, distance: 80, turn: 1 });
-      api.coldBeat({ kind: "hit", n });
+      api.coldBeat({ kind: "voice", n });
       if (n < 7) api.coldBeat({ kind: "leave", n, how: "cut" });
       run(3);
       expect(gainOf(settled).gain.target(), `visit ${n}`).toBeCloseTo(0, 6);
@@ -219,7 +218,7 @@ describe("the scene's sound", () => {
     run(1);
     expect(breathBus(loop).gain.target()).toBeCloseTo(1, 6);
     api.coldHoldBreath(2);
-    // Down from the very call (the hit may come in this frame), within its edge.
+    // Down from the very call (the voice may come in this frame), within its edge.
     const at = ctx.now;
     expect(breathBus(loop).gain.target(at + 5 * BREATH_HOLD_TAU)).toBeCloseTo(dbGain(BREATH_HELD_DB), 2);
     expect(BREATH_HOLD_TAU).toBeLessThanOrEqual(0.02);
@@ -227,10 +226,6 @@ describe("the scene's sound", () => {
     expect(breathBus(loop).gain.target()).toBeCloseTo(dbGain(BREATH_HELD_DB), 6);
     run(1);
     expect(breathBus(loop).gain.target()).toBeCloseTo(1, 6);
-    // The hit's loudest from a time into it on, a share of its whole.
-    expect(api.coldHitAfter(0)).toBeCloseTo(1, 9);
-    expect(api.coldHitAfter(0.13)).toBeLessThan(1);
-    expect(api.coldHitAfter(0.13)).toBeGreaterThan(0);
   });
 
   it("creaks at the first visit, far off, at its place, following the player's turn; no later visit creaks", () => {

@@ -118,7 +118,7 @@ not copy it whole).
 
 ```ts
 type ScareScore   = { sections: ScareSection[]; calm: ScareSection[] };   // calm is a second list of sections, required
-type ScareSection = { name: string; anchor: string; cues: ScareCue[] };
+type ScareSection = { name: string; anchor: string; cues: ScareCue[]; loop?: boolean; gate?: string };
 type ScareCue     = { at: number; states: ScareState[]; held?: boolean };
 ```
 
@@ -129,6 +129,10 @@ type ScareCue     = { at: number; states: ScareState[]; held?: boolean };
   count). A frame no cue covers has no look: nothing of the scare is on screen, the game's picture as it is. Never pad
   with `{}` to make a gap; `{}` is a state that means the same, and is used only inside a run.
 - Sections are listed in the order their anchors come. Names are unique in a variant; each has at least one cue.
+- **A loop** (`loop: true`): the section's frames from its anchor (its first cue at 0) over and over until a later anchor; it holds
+  nothing and never ends of itself (`whenOver` cannot wait on it). **A gate** (`gate: "name"`): the section is drawn only while the scene
+  holds that gate open (`scare.gate(name, open)`), its frames counted on all the same. The cold open's distortion is both: a loop a
+  visit, drawn while the creature is in the frame.
 - **Calm is a field of the score**, `calm`, a second list of sections written the same way. It must exist (a score without
   it is refused). A scene may also require that it holds the section the scene waits on, on the same anchor, as the cold
   open's own check does.
@@ -144,7 +148,7 @@ A state (every field optional; `{}` is the game's picture as it is):
 | `scale` | number 0.25 to 4 | the clip's scale. Needs `clip` |
 | `dx`, `dy` | number -0.5 to 0.5 | the clip shifted, shares of the width and height. Need `clip` |
 | `mirror` | boolean | the clip mirrored. Needs `clip` |
-| `tear` | boolean | a few bands shifted sideways (3 or 4, from a seed of the frame). Needs `clip` or `tint` |
+| `tear` | boolean | a few bands shifted sideways (3 or 4, from a seed of the frame). Needs `clip`, `tint` or `split` |
 | `black` | boolean | black, alone: only `sound`, `duck` and `gain` may go with it |
 | `solid` | boolean | the clip on black, the game not seen. No `tint` |
 | `static` | number 0 to 1 | white static at that brightness, new every frame, the game not seen. No `tint`; with `clip` the clip is screened over it |
@@ -154,6 +158,9 @@ A state (every field optional; `{}` is the game's picture as it is):
 | `sound` | `{ name: string, level: number }` or a list of 1 to 4 of them | level 0 to 1; names from the scene's table |
 | `duck` | number 0 to 1 | the scene's own sound held at that share for this frame only |
 | `gain` | `{ name: string, level: number }` | level 0 to 1: a gain of the scene's held from this frame until a frame without it |
+| `split` | number 0 to 0.05 | the game's picture split red from blue: each moved that share of the width from the green. Not with `black`, `solid`, `static` or `pattern` |
+| `snow` | number 0 to 1 | white static screened over the game's picture, which is still seen, a new pattern every frame. Not with `black`, `solid`, `static` or `pattern` |
+| `edge` | number 0 to 1 | the picture's edges darkened by that much. Not with `black` or `pattern` |
 
 **How `black`, `solid` and `static` combine.** They are three ways of not seeing the game. `black` is black and nothing
 else. `solid` is the clip on black. `static` is the static field with the clip screened over it (or dark on it). Use one
@@ -195,9 +202,9 @@ table each frame, and plays the frame's sounds in order. Under 30 frames a secon
 last eight in a screen frame) and shows the skipped frame that matters more in place of the one the screen lands on
 (black, then red, then a glimpse). `clock.ts` counts only time played: Escape stands it still.
 
-`layers.ts` draws five fixed elements over the page, above the canvas and HUD and under the pause panel and the title
-card (z-index 17): the torn picture, the tint (a hue blend), the light (a dodge), the black, and the clip's canvas
-(screened, so its black is nothing). None takes a pointer or focus, and none is read by assistive technology.
+`layers.ts` draws six fixed elements over the page, above the canvas and HUD and under the pause panel and the title
+card (z-index 17): the torn picture (torn, or split red from blue), the tint (a hue blend), the light (a dodge), the black, the
+clip's canvas (screened, so its black is nothing; the static over the picture is drawn on it), and the edges. None takes a pointer or focus, and none is read by assistive technology.
 
 ### The calls
 
@@ -208,6 +215,7 @@ Made by `createScare(deps)` in `client/src/game/scare/scare.ts` (the scene hands
 step(engaged: boolean): void                       // once a frame; engaged = the scene is being played (the clock runs)
 expect(anchor: string, ms: number): void          // the anchor's event comes in ms (milliseconds): its sections start now, ahead
 anchor(anchor: string): void                       // the event comes now: those sections start exactly now; every earlier section is over
+gate(name: string, open: boolean): void            // the scene's gate held open or shut, for the sections under it
 whenOver(section: string, done: () => void): boolean   // done once at the section's end; false if it cannot end; one wait at a time
 readout(): ScareReadout                            // { section, frame, ready, decoded, frames, pictureLit }
 picture(on: boolean): MediaStream | null
@@ -272,8 +280,8 @@ motion, or the checkbox on the title page. Hand that to `createScare` as `calm`,
 starts, and let the scene's sound go by `scare.calm`, never by a reading of its own. The cold open's: no build, no static, no pattern, no tear, no warning, one still of the
 clip on black for half a second on the sting, then black for 1.6 s, then the same card. The sound takes the same cut: no
 swell, no crackle, no held stretch, the hit and roar `calmDrop` (6 dB) lower, then the same fade over the black, 6 dB lower;
-the card's music as in the full. A new scene says what it does instead of its flicker, and its test proves the calm score
-has none of: `tint`, `tear`, `static`, `pattern`, a warning.
+the card's music as in the full; and none of the distortion while she looks at the creature. A new scene says what it does instead of its
+flicker, and its test proves the calm score has none of: `tint`, `tear`, `static`, `pattern`, `split`, `snow`, `edge`, a warning.
 
 ### What a new scene must wire
 
@@ -401,7 +409,10 @@ The owner judges only with picture and sound together, as a recording. A page of
 
 ## 6. Safety and rules that bind
 
-- **Photosensitivity.** Rapid flicker, saturated red and bright static are what photosensitivity guidance warns about.
+- **Photosensitivity.** Rapid flicker, saturated red and bright static are what photosensitivity guidance warns about. The cold
+  open's distortion keeps its static and edges steady while the creature is in view, flashes bright static on single frames no more
+  than twice in any second (visits 4 to 6, tested), and its gate stays open 0.4 s after the creature leaves the frame, so a figure on
+  the frame's edge never flickers it.
   **The patterned static is more of it**: rapid full-frame flicker (a new pattern of bright static every frame, flipping
   between light and dark every two frames, over 0.9 s and inside the finish's black), and it is never in the calm variant.
   The calm variant is required, never optional: under reduced motion, and where the player chose it. The title page warns

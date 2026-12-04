@@ -16,7 +16,8 @@ mp3 frames from its first byte to its last (the repository allows no audio metad
 the files on disk are the manifest's. Needs ffmpeg.
 
 `--prefix` names the set (default drivein): its files are <prefix>.NN.mp3 and its manifest <prefix>.lines.json, and the other set's
-files in the folder are left alone. Every entry also carries a stable `id` (detective.NN for drivein, her.NN for coldline).
+files in the folder are left alone. Every entry also carries a stable `id` (detective.NN for drivein, her.NN for coldline,
+monster.NN for coldvoice).
 
 `--files` takes ready-made files, one a line and in order, in place of a recording and times: each is re-encoded as it stands (mono,
 44.1 kHz, 128 kbit/s, no tags, 5 ms fade at each end), and its `lead` and `tail` are measured as the quiet before its first sound
@@ -39,7 +40,7 @@ WINDOW_S = 0.020
 FADE_S = 0.005
 BITRATE = "128k"
 DEFAULT_PREFIX = "drivein"
-ID_PREFIXES = {"drivein": "detective", "coldline": "her"}
+ID_PREFIXES = {"drivein": "detective", "coldline": "her", "coldvoice": "monster"}
 SOUND_WINDOW_S = 0.010
 SOUND_REL = 0.02
 ONSET_REL = 0.08

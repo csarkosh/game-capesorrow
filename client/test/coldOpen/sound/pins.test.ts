@@ -16,9 +16,6 @@ import { renderAir } from "../../../src/game/coldOpen/sound/air.js";
 import { renderShriek } from "../../../src/game/coldOpen/sound/shriek.js";
 import { renderBlast } from "../../../src/game/coldOpen/sound/blast.js";
 import { renderStrings } from "../../../src/game/coldOpen/sound/strings.js";
-import { renderHitF, renderHitFSwell } from "../../../src/game/coldOpen/sound/hitF.js";
-import { renderHitG } from "../../../src/game/coldOpen/sound/hitG.js";
-import { VISITS as TIMETABLE } from "../../../src/game/coldOpen/visits.js";
 import { SNAP_VARIANTS, renderSnap } from "../../../src/game/coldOpen/sound/snap.js";
 import { pinsOf } from "../fingerprint.js";
 
@@ -43,13 +40,6 @@ const RENDERS: Record<string, (rate: number) => Stereo> = {
   shriek: (r) => renderShriek(r),
   blast: (r) => renderBlast(r),
   strings: (r) => renderStrings(r),
-  ...Object.fromEntries(
-    [1, 2, 3, 4, 5, 6, 7].flatMap((v) => [
-      [`hitF${v}`, (r: number) => renderHitF(v, r)],
-      [`hitFSwell${v}`, (r: number) => renderHitFSwell(v, TIMETABLE[v - 1]!.turn, r)],
-      [`hitG${v}`, (r: number) => renderHitG(v, r)],
-    ]),
-  ),
   ...Object.fromEntries(Array.from({ length: SNAP_VARIANTS }, (_, v) => [`snap${v}`, (r: number) => renderSnap(v, r)])),
 };
 

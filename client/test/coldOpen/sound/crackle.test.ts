@@ -56,7 +56,7 @@ describe("the crackle", () => {
 
 describe("the crackle in the scene's mix", () => {
   it("is over the lull's rain by its peak at every level the build plays it at (by RMS its first glimpses sit at the rain's level)", () => {
-    const levels = coldScore().full[0]!.looks.flatMap((l) => (l === null ? [] : l.sounds.filter((x) => x.name === "crackle").map((x) => x.level)));
+    const levels = coldScore().full.find((p) => p.name === "build")!.looks.flatMap((l) => (l === null ? [] : l.sounds.filter((x) => x.name === "crackle").map((x) => x.level)));
     expect(levels.length).toBe(12);
     for (const level of levels) expect(db(peakOf(renderCrackle(RATE)) * dbGain(COLD_MIX.crackle) * level), `${level}`).toBeGreaterThan(-38.4 + 10);
   });

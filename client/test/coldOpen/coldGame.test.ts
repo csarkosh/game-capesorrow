@@ -1119,7 +1119,7 @@ describe("the scene's sound in its session", () => {
     const { host } = fakeHost();
     const cue = coldSoundCues(host.ambient as never, null);
     cue({ kind: "sting" });
-    cue({ kind: "hit", n: 1 });
+    cue({ kind: "voice", n: 1 });
   });
 
   it("puts mix() and audio() on the measuring hook under its rule: the live mix, and the page's sound as a stream", () => {

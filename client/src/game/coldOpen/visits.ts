@@ -1,9 +1,15 @@
 /**
  * The cold open's seven visits: when the creature comes, how near, where it stands and how it goes, as pure logic with no renderer. Each
  * visit comes at its time of played time (`VISITS`: the controls engaged and the player standing; nothing counts paused or under the
- * opening's cover), nearer than the one before, and is on the stage for its `seen`; the first two fade into the rain as they leave, the
- * rest are gone between two frames. The seventh is the last: it holds for its `seen`, the old lull's length (`DIRECTOR.catchWait`, under
- * which the finale's build plays), and then comes the catch.
+ * opening's cover), nearer than the one before. The seventh is the last: it holds for its `seen`, the old lull's length
+ * (`DIRECTOR.catchWait`, under which the finale's build plays), and then comes the catch.
+ *
+ * **How each goes** (visits 1 to 6): on no timer. From its beat (its view's turn ended: the view is on its head then) it stays while its
+ * figure is in the frame (its head or its chest, `inView`), and goes on the first frame both are out of it (a `leave` beat: `how` is its
+ * own, `fade` for the first two, `cut` after, which the scene's sound ticks for). The next comes at its own time all the same: where the
+ * one before still stands, the next's beat comes (its turn begins) and the old figure is kept on the stage until it leaves the frame, the
+ * new one stood then; where it is still in the frame as the new one's turn ends, it goes then and the new one is stood. The stage holds one
+ * figure (`stage.figure` says which visit, `stage.inView` whether it is in the frame).
  *
  * **Where each stands** (`VISIT_PLACE`), searched from the visit's time, step by step as the search ages (`VisitHow` records the step):
  * - **In plain sight** from the eye: no building between the eye and its head (where the view turns to, `headForward` toward the eye), its
@@ -30,16 +36,18 @@
  *   every frame; its candidates are built and sorted once (laid about the player as they stand each frame), and its search goes on from
  *   where it stopped however the player moves.
  *
- * **The stage** is the director's (`Stage`, read by the renderer's part): the creature facing the eye; `fade` 1 while it is shown, falling
- * to 0 over `FADE_OUT` as a `fade` visit leaves, and gone at once at a `cut`; its glow placed as the director places it (`placeGlow`),
- * fading in over the director's `cardFade` and out with the figure.
+ * **The stage** is the director's (`Stage`, read by the renderer's part): the creature facing the eye, `fade` 1 while it is shown, gone at
+ * once as it goes; its glow placed as the director places it (`placeGlow`), fading in over the director's `cardFade`, gone with the figure.
  *
  * Deterministic: no random number and no clock, only the steps it is handed.
  */
 import { SEA_LEVEL } from "@csarkosh/engine/sim/olympic";
 import { DIRECTOR, emptyStage, placeGlow, type DirectorTown, type DirectorView, type Stage } from "./director.js";
 
-/** One visit: when it comes (seconds of played time), how far off (metres), how long the view needs to turn to it, how long it is on the stage, and how it leaves. */
+/**
+ * One visit: when it comes (seconds of played time), how far off (metres), how long the view needs to turn to it, how long it was shown in
+ * the spec's table (the last's hold; visits 1 to 6 stay while in the frame), and how it leaves (`fade`: in silence; `cut`: with a tick).
+ */
 export type Visit = { readonly at: number; readonly distance: number; readonly turn: number; readonly seen: number; readonly leave: "fade" | "cut" };
 
 const visit = (at: number, distance: number, turn: number, seen: number, leave: "fade" | "cut"): Visit => Object.freeze({ at, distance, turn, seen, leave });
@@ -95,8 +103,6 @@ const OFF_SPOTS = 0.05;
 export const CALM_LAST_TURN = 2;
 /** How much a spot is favoured for lying ahead: a score per half turn off the facing, against its share off the distance. */
 const AHEAD_PULL = 0.1;
-/** How long a `fade` visit needs to fade into the rain, seconds of play. */
-export const FADE_OUT = 1;
 /** The rings off the spots: their bearings off the facing, each way in turn, and the least step between their distances, degrees and metres. */
 const RING_STEP = 5;
 const RADIUS_STEP = 0.25;
@@ -130,8 +136,8 @@ export type VisitsInput = {
   readonly view: DirectorView;
 };
 
-/** Where the visits stand in their course: before a visit, looking for its place, one on the stage, one fading out, the last's hold, the catch. */
-export type VisitsPhase = "wait" | "search" | "shown" | "fading" | "hold" | "caught";
+/** Where the visits stand in their course: before a visit, looking for its place, one on the stage (or turned to), the last's hold, the catch. */
+export type VisitsPhase = "wait" | "search" | "shown" | "hold" | "caught";
 
 /** The visits' state, as the console prints it. */
 export type VisitsState = {
@@ -186,6 +192,8 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
   stage.creature = null;
   stage.card = null;
   stage.fade = 1;
+  stage.figure = null;
+  stage.inView = false;
   const beats: VisitBeat[] = [];
   const last = VISITS.length - 1;
   let played = opts.startAt ?? 0;
@@ -193,7 +201,14 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
   let k = 0;
   while (k < VISITS.length && (VISITS[k] as Visit).at < played) k++;
   let on = -1;
-  let phase: VisitsPhase = k > last ? "caught" : "wait";
+  /** From when (played time) the figure on the stage may go: its beat, its view's turn ended. */
+  let onFrom = 0;
+  /** A visit placed and turned to while the one before still stands: stood once that one goes, or at its own beat. */
+  let pending: { n: number; p: Point; beatAt: number } | null = null;
+  let searching = false;
+  let holding = false;
+  let caught = k > last;
+  const phaseNow = (): VisitsPhase => (caught ? "caught" : holding ? "hold" : searching ? "search" : on >= 0 || pending !== null ? "shown" : "wait");
   /** How far off the visit before stood as it came: each stands nearer. */
   let before = k > 0 ? (VISITS[k - 1] as Visit).distance : Infinity;
   let nextTry = 0;
@@ -447,14 +462,23 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
     return null;
   };
 
-  /** The creature stood at `p` for visit `n`, facing the eye, with its glow to fade in; `how` it was placed, and whether in the calm frame. */
-  const stand = (n: number, p: Point, view: DirectorView, how: VisitHow, framed: boolean): void => {
-    const e = view.eye;
+  /** Visit `n`'s figure stood on the stage at `p`, facing the eye, with its glow to fade in, from its beat at `beatAt` on. */
+  const show = (n: number, p: Point, beatAt: number, e: Point): void => {
     stage.creature = { x: p.x, y: p.y, z: p.z, yaw: Math.atan2(e.x - p.x, e.z - p.z) };
     stage.fade = 1;
     stage.card = { x: p.x, y: p.y, z: p.z, yaw: 0, alpha: 0, scale: 1, light: 1 };
+    stage.figure = n + 1;
     cardBehind = null;
     on = n;
+    onFrom = beatAt;
+  };
+
+  /**
+   * Visit `n` placed at `p`: its beat (the view's turn to it begins) and, for the last, its hold; stood on the stage now where the stage is
+   * free, else once the one on it goes (`pending`). `how` it was placed, and whether in the calm frame.
+   */
+  const place = (n: number, p: Point, view: DirectorView, how: VisitHow, framed: boolean): void => {
+    const e = view.eye;
     shownAt = played;
     const distance = Math.hypot(p.x - px, p.z - pz);
     before = distance;
@@ -463,12 +487,12 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
     const turn = calm ? (framed ? 0 : CALM_LAST_TURN) : (VISITS[n] as Visit).turn;
     beats.push({ kind: "visit", n: n + 1, x: p.x, y: p.y, z: p.z, head, distance, turn });
     if (n === last) {
-      phase = "hold";
+      holding = true;
       holdFor = calm && !framed ? Math.max((VISITS[last] as Visit).seen, CALM_LAST_TURN + CALM_HELD) : (VISITS[last] as Visit).seen;
       beats.push({ kind: "hold", head });
-    } else {
-      phase = "shown";
     }
+    if (stage.creature === null) show(n, p, played + turn, e);
+    else pending = { n, p, beatAt: played + turn };
   };
 
   /** Off the stage, the creature and its glow. */
@@ -476,7 +500,17 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
     stage.creature = null;
     stage.card = null;
     stage.fade = 1;
+    stage.figure = null;
+    stage.inView = false;
     on = -1;
+  };
+
+  /** Whether the figure on the stage is in the frame: its head (as the view turns to it) or its chest. */
+  const inView = (view: DirectorView): boolean => {
+    const c = stage.creature;
+    if (c === null) return false;
+    const h = headOf(view.eye, c.x, c.y, c.z);
+    return view.inFrame(h.x, h.y, h.z, 0) || view.inFrame(c.x, c.y + VISIT_BODY.chest, c.z, 0);
   };
 
   return {
@@ -488,7 +522,7 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
       stage.eye.y = e.y;
       stage.eye.z = e.z;
       const dt = input.dt;
-      if (phase === "caught" || !input.playing || !(dt > 0)) {
+      if (caught || !input.playing || !(dt > 0)) {
         cardBehind = placeGlow(town, stage, cardBehind, 0);
         return beats;
       }
@@ -500,33 +534,30 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
       forced = false;
       const c = stage.creature;
       if (c !== null) c.yaw = Math.atan2(e.x - c.x, e.z - c.z);
-      if (phase === "hold") {
-        if (force || played >= shownAt + holdFor - 1e-9) {
-          phase = "caught";
-          beats.push({ kind: "catch", x: c?.x ?? px, z: c?.z ?? pz });
-        }
-      } else if (phase === "shown") {
-        const v = VISITS[on] as Visit;
-        if (force || played >= shownAt + v.seen - 1e-9) {
-          // Brought on by `next()`, it is gone at once.
-          beats.push({ kind: "leave", n: on + 1, how: force ? "cut" : v.leave });
-          if (v.leave === "cut" || force) {
-            clear();
-            phase = "wait";
-          } else {
-            phase = "fading";
-          }
-        }
-      } else if (phase === "fading") {
-        stage.fade = Math.max(0, stage.fade - dt / FADE_OUT);
-        if (force || stage.fade <= 0) {
-          clear();
-          phase = "wait";
-        }
+      if (holding && (force || played >= shownAt + holdFor - 1e-9)) {
+        holding = false;
+        caught = true;
+        beats.push({ kind: "catch", x: c?.x ?? px, z: c?.z ?? pz });
       }
-      // A visit is searched for from its time on; a skipped one goes on to the next, whose time is its own.
-      for (let guard = 0; guard <= last && phase === "wait" && k <= last && (force || played >= (VISITS[k] as Visit).at - 1e-9); guard++) {
-        phase = "search";
+      // The figure on the stage (not the last, which stays into the catch) goes once out of the frame, from its beat on; brought on by
+      // `next()`, it is gone at once.
+      if (!caught && on >= 0 && on !== last && (force || (played >= onFrom - 1e-9 && !inView(input.view)))) {
+        beats.push({ kind: "leave", n: on + 1, how: force ? "cut" : (VISITS[on] as Visit).leave });
+        clear();
+      }
+      // One turned to while the one before still stood: stood as that one goes, or at its own beat (the old one going then).
+      if (!caught && pending !== null && (force || stage.creature === null || played >= pending.beatAt - 1e-9)) {
+        if (on >= 0) {
+          beats.push({ kind: "leave", n: on + 1, how: "cut" });
+          clear();
+        }
+        show(pending.n, pending.p, pending.beatAt, e);
+        pending = null;
+      }
+      // A visit is searched for from its time on, whatever stands on the stage (none while one is still turned to); a skipped one goes on
+      // to the next, whose time is its own.
+      for (let guard = 0; guard <= last && !caught && !searching && !holding && pending === null && k <= last && (force || played >= (VISITS[k] as Visit).at - 1e-9); guard++) {
+        searching = true;
         nextTry = played;
         cursor = null;
         lastList = null;
@@ -534,21 +565,23 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
         if (played - (VISITS[k] as Visit).at < SKIP_AFTER - 1e-9 || k === last || force) break;
         record.push({ n: k + 1, how: "skipped", at: played, distance: null });
         k++;
-        phase = "wait";
+        searching = false;
       }
-      if (phase === "search" && played >= nextTry - 1e-9) {
+      if (searching && played >= nextTry - 1e-9) {
         nextTry = played + (k === last ? 0 : RETRY);
         const age = force ? 0 : played - (VISITS[k] as Visit).at;
         const found = attempt(k, age, input.view);
         if (found === "skip") {
           record.push({ n: k + 1, how: "skipped", at: played, distance: null });
           k++;
-          phase = "wait";
+          searching = false;
         } else if (found !== null) {
-          stand(k, found.p, input.view, found.how, found.framed);
+          searching = false;
+          place(k, found.p, input.view, found.how, found.framed);
           k++;
         }
       }
+      stage.inView = inView(input.view);
       cardBehind = placeGlow(town, stage, cardBehind, dt);
       const card = stage.card;
       if (card !== null) card.alpha = Math.min(1, card.alpha + dt / DIRECTOR.cardFade, stage.fade);
@@ -557,25 +590,23 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
     state() {
       const c = stage.creature;
       return {
-        phase,
+        phase: phaseNow(),
         played,
         visits: k,
         on: on < 0 ? null : on + 1,
         distance: c === null ? null : Math.hypot(c.x - px, c.z - pz),
         fade: c === null ? 0 : stage.fade,
-        searching: phase === "search" && k <= last ? played - (VISITS[k] as Visit).at : null,
+        searching: searching && k <= last ? played - (VISITS[k] as Visit).at : null,
         how: c === null ? null : (record[record.length - 1]?.how ?? null),
         record: record.map((r) => ({ ...r })),
         calm,
       };
     },
     next() {
-      if (phase === "caught") return;
+      if (caught) return;
       forced = true;
       // The next visit is due now: the timetable moves up to it.
-      if (phase === "wait" || phase === "shown" || phase === "fading") {
-        if (k <= last) played = Math.max(played, (VISITS[k] as Visit).at - 1e-6);
-      }
+      if (!searching && !holding && k <= last) played = Math.max(played, (VISITS[k] as Visit).at - 1e-6);
     },
   };
 }

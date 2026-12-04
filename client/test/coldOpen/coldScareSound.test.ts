@@ -252,7 +252,7 @@ describe("the crackle", () => {
       r.lull();
       r.frames(3.7, fps);
       const crackles = r.ofLength(CRACKLE_LENGTH);
-      const build = coldScore().full[0]!;
+      const build = coldScore().full.find((p) => p.name === "build")!;
       const glimpses: number[] = [];
       for (let f = 0; f < build.end; f++) if ((build.looks[f]?.clip ?? -1) >= 0) glimpses.push(f);
       expect(crackles.length).toBe(glimpses.length);

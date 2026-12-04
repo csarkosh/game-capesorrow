@@ -18,13 +18,17 @@
  * - **A visit** (`visit`): the view is turned to the creature's head over the visit's `turn` (`lookSteer.ts`: by the shorter way, starting
  *   and stopping softly), her feet stopped for it, and the look written each frame; the mouse and the stick do nothing while it turns, and
  *   what they did is dropped, not kept for after (the look is set again each frame). As the turn reaches the head (at once where the
- *   visit has no turn, as under the calm choice): the line under way is cut, then the hit (`hit`), then her reaction, in that order and
- *   in that frame. Then the controls are the player's again, still facing it.
+ *   visit has no turn, as under the calm choice): whatever of the voices is under way is cut, then the creature's voice (`voice`): its
+ *   line (`creatureLines.ts`), then her reaction from the moment its line ends (`herVoice.ts`), each levelled with room for what sounds
+ *   with it (`voiceLevel`, `herLevel`, `reserveFor`). Then the controls are the player's again, still facing it.
+ * - **The picture's distortion** (`coldScore.ts`'s `seen` sections): each of visits 1 to 6 anchors its own as it comes (`visitN`; the
+ *   last's comes with its hold, the `lull`), and the scare's `seen` gate is held open while the figure on the stage is in the frame
+ *   (`stage.inView`), shut once it has been out of it for `SEEN_LINGER` of play (so a figure on the frame's edge never flickers it).
  * - **The last** (`hold`): after its turn the view follows its head, and the player can neither look away nor move, through any pause,
  *   until the catch; where it had no turn (calm, in the frame) the look held is the one the player has. Her scream is cut by the catch.
  * - **The creature's shaking** (`twitch.ts`, seeded by the world's): stepped each frame by the frame's played time, at the visit whose
- *   hit has come (from that beat, when the view reaches its head, until the figure has left the stage; none before it, so nothing
- *   shakes or is heard ahead of the hit), calm or not as the visits are (read once), its joints' angles written on the stage for the
+ *   voice has come (from that beat, when the view reaches its head, until the figure has left the stage, whatever visit comes meanwhile;
+ *   none before it, so nothing shakes or is heard ahead of its voice), calm or not as the visits are (read once), its joints' angles written on the stage for the
  *   renderer's part to pose it by (`stage.joints`), with the head's shift, the parts shaking and the poses kept for the smear
  *   (`stage.shake`); each rattle of a burst the shake hears (at most 3 in any 33 ms of its clock, never two within 8 ms, each at `RATTLE_GAIN` of a snap's level) is played as a dry snap (`coldSnap`)
  *   at the stage's fade, at its own step of the shake's clock a short way ahead (`RATTLE_LEAD` less how long before the frame's end that
@@ -32,7 +36,8 @@
  *   figure stands, `jointAt`). At the catch the shake settles: every part at rest and nothing kept for the smear, as the catch holds the
  *   picture. Under calm nothing shakes and nothing is heard. Nothing is heard with nothing on the stage. Her lines are levelled with
  *   room for the rattle at its loudest (`RATTLE_SUM` snaps at the visit's level) where it plays.
- * - **Its smoke** (`smoke.ts`): the stage's smoke is at the size of the latest visit come, and its clock runs by played time, at a fraction
+ * - **Its smoke** (`smoke.ts`): the stage's smoke is at the size of the visit on the stage (`stage.figure`; where the stage does not say,
+ *   the latest come), and its clock runs by played time, at a fraction
  *   of its speed under calm (`stepSmoke`), so the renderer's part draws it drifting slowly and still in a pause (`stage.smoke`).
  * - **The scene's sound** (`coldSound.ts`, worn by the cold open's bus, `coldBus.ts`) is started at the first frame, and the bus unlocked then by the
  *   side itself: the Play click that took the mouse came before the session's bus was made, and the engine unlocks it only at a click in
@@ -73,14 +78,15 @@ import { flashChoice } from "../flashing.js";
 import { createCatch } from "./coldCatch.js";
 import { coldDebug, installColdDebug, nextLine, sceneLine, type ColdSeenLook, type ColdSoundEntry } from "./coldDebug.js";
 import type { ColdBeat, ColdBeatListener, SceneBeat } from "./coldCues.js";
-import { COLD_MIX, RATTLE_GAIN, RATTLE_SUM, SWELL_PEAK, bearingPan, dbGain, herLevel, snapDb, swellLevel, type HerReserve } from "./coldMix.js";
+import { COLD_MIX, RATTLE_GAIN, RATTLE_SUM, SWELL_PEAK, bearingPan, dbGain, herLevel, snapDb, swellLevel, voiceLevel, type VoiceReserve } from "./coldMix.js";
 import { MoveButton } from "@csarkosh/engine/sim/core";
 import { WALK_SPEED } from "@csarkosh/engine/sim/constants";
 import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
 import { DOOR_OPEN, barExitAt, doorClear, doorLeaves, doorOpenAt, widenLensAt, zoomLensAt } from "./barExit.js";
 import type { ColdOpening } from "./coldWorld.js";
-import { createHerVoice, herTable, type HerFiles } from "./herVoice.js";
-import type { HerLineId } from "./herLines.js";
+import { createHerVoice, creatureTable, visitSeconds, type HerFiles } from "./herVoice.js";
+import { SEEN_GATE } from "./coldScore.js";
+import { VISITS } from "./visits.js";
 import { aimAt, createLookSteer, type LookTarget } from "./lookSteer.js";
 import type { VisitsInput, VisitsState } from "./visits.js";
 import type { ColdPageAudio } from "./coldPageAudio.js";
@@ -125,14 +131,14 @@ export const MURMUR_LEVEL = 0.8, MURMUR_VOICES = 5;
 const WALK_LEAD = 0.25, WALK_GAIN = 4;
 /** How long her look eases back onto the opening's script as play comes back, s. */
 const RESUME_EASE = 1;
-/** With no turn (calm), how long after the visit comes the hit is: her breath held first, s. */
+/** With no turn (calm), how long after the visit comes its voice is: her breath held first, s. */
 export const BREATH_CATCH = 0.12;
 /** How far ahead of now a rattle is played at its own step of the shake's clock, s: longer than a frame at 30 a second. */
 export const RATTLE_LEAD = 0.05;
 /** No two rattles sound within this of each other, s. */
 export const RATTLE_MIN_GAP = 0.008;
-/** No rattle sounds sooner than this after the visit's hit, s: past the hit's peak, so the two never sum at it (`herLevel`). */
-export const RATTLE_AFTER_HIT = 0.02;
+/** How long the distortion's gate stays open once the figure has left the frame, s of play: never more than a few opens a second. */
+export const SEEN_LINGER = 0.4;
 
 /** What steps the scene each frame (`visits.ts`, made at the first frame with a player): its beats, the stage it writes, its state, and the console's `coldnext`. */
 export type SceneDirector = {
@@ -258,8 +264,8 @@ export function createColdOpenSide(
   /** Where the opening walks her to (null: nowhere). */
   let walkTo: { x: number; z: number } | null = null;
   /**
-   * The visit whose hit is still to come, how long its turn has to run (s of play), and whether the view reached the head on the frame
-   * before (the hit then, on the frame that look is drawn); and whether the last's hold has begun.
+   * The visit whose voice is still to come, how long its turn has to run (s of play), and whether the view reached the head on the frame
+   * before (the voice then, on the frame that look is drawn); and whether the last's hold has begun.
    */
   let due: { n: number; left: number; reached: boolean } | null = null;
   let holding = false;
@@ -293,7 +299,7 @@ export function createColdOpenSide(
   // The render worker is made at the queue's first job (the bus unlocked) and ended with the scene.
   const runner = sceneRunner({ sound, motif: host.ambient, page });
   const queue = createRenderQueue(runner);
-  /** The creature's shaking, by played time; the visit whose hit has come and is still on the stage (0: none); whether the scene is calm (read once). */
+  /** The creature's shaking, by played time; the visit whose voice has come and is still on the stage (0: none); whether the scene is calm (read once). */
   const twitch = createTwitch(host.seed);
   let twitchOn = 0;
   let twitchCalm: boolean | null = null;
@@ -301,10 +307,13 @@ export function createColdOpenSide(
   let twitchFigure: Placed | null = null;
   /** When the last rattle was set to sound, in played time. */
   let rattleLast = -Infinity;
-  /** The played time of the latest visit's hit, at its frame's end (null before any). */
-  let hitAt: number | null = null;
-  /** The visit the smoke is drawn at: the latest come. */
+  /** The visit whose voice came last (0: none yet). */
+  let voiced = 0;
+  /** The visit the smoke is drawn at: the one on the stage. */
   let smokeVisit = 1;
+  /** The distortion's gate as told the scare, and how much longer it stays open with the figure out of the frame (s of play). */
+  let gateOpen = false;
+  let gateLeft = 0;
   /** The player and the eye as the last frame stepped the director with them, for a measuring tool. */
   let player: { x: number; y: number; z: number; yaw: number } | null = null;
   let eye = { x: 0, y: 0, z: 0 };
@@ -474,16 +483,16 @@ export function createColdOpenSide(
     }
     if (sceneT >= o.handOver || lineDone) endOpening(stage);
   };
-  /** A visit: the view turned to its head over its turn and her feet stopped for it, the hit to come as the turn reaches it. */
+  /** A visit: the view turned to its head over its turn and her feet stopped for it, its voice to come as the turn reaches it. */
   const visitCame = (n: number, head: { x: number; y: number; z: number }, turn: number, current: LookTarget): void => {
     if (director !== null) endOpening(director.stage);
     const from = lookNow ?? current;
-    // She holds her breath from now to her reaction's end, so the hit and her reaction have their room.
+    // She holds her breath from now to her reaction's end, so the creature's voice and her reaction have their room.
     const turning = turn > 0 && Number.isFinite(turn);
     const wait = turning ? turn : BREATH_CATCH;
-    sound?.coldHoldBreath(wait + FRAME_MAX + (herTable()[n] ?? { seconds: 0 }).seconds);
+    sound?.coldHoldBreath(wait + FRAME_MAX + visitSeconds(n));
     if (turning) steer.turn(from, aimAt(eye, head), turn);
-    // With no turn (calm), the hit after she has caught her breath.
+    // With no turn (calm), the voice after she has caught her breath.
     due = { n, left: wait, reached: false };
   };
   /** The last's hold: after its turn, its head followed until the catch; with no turn under way, the look the player has, held. */
@@ -505,10 +514,10 @@ export function createColdOpenSide(
     // Calm or not as the scene was made, asked once (a scene that says nothing of its state is not).
     twitchCalm ??= (director?.state() ?? null)?.calm === true;
     const calm = twitchCalm;
-    // Once the figure has left, or another stands in its place, nothing shakes until the next visit's hit.
+    // Once the figure has left, or another stands in its place, nothing shakes until that one's voice (where its voice has come, from now).
     if (stage.creature !== twitchFigure) {
       twitchFigure = stage.creature;
-      twitchOn = 0;
+      twitchOn = typeof stage.figure === "number" && stage.figure === voiced ? voiced : 0;
     }
     const tw = twitch.step(dt, twitchOn, calm);
     stage.joints = tw.angles;
@@ -519,27 +528,36 @@ export function createColdOpenSide(
     for (let i = 0; i < tw.rattled.length; i++) {
       if (tw.rattleHeard[i] !== true) continue;
       const at = jointAt(tw.rattled[i]!, c);
-      // At its own step, never sooner than `RATTLE_AFTER_HIT` after the hit, which sounded at the end of its frame.
-      const floor = hitAt === null ? 0 : RATTLE_AFTER_HIT - (playedT - hitAt);
-      const after = Math.max(0, floor, RATTLE_LEAD - (tw.rattleAge[i] ?? 0));
+      // At its own step of the shake's clock.
+      const after = Math.max(0, RATTLE_LEAD - (tw.rattleAge[i] ?? 0));
       // Never two within `RATTLE_MIN_GAP`: on a long frame, those its clamp would bunch are dropped.
       if (playedT + after < rattleLast + RATTLE_MIN_GAP - 1e-9) continue;
       rattleLast = playedT + after;
       sound.coldSnap(level, bearingPan(at.x - eye.x, at.z - eye.z, yaw), after);
     }
   };
-  /** What sounds with visit `n`'s reaction besides the hit at its peak: the hit's share from her `lead` on, and under the build its frames and the swell at their loudest over her line. */
-  const reserveFor = (n: number, lead: number): HerReserve => {
-    const hitAfterLead = sound?.coldHitAfter(lead, n) ?? 1;
-    const seconds = (herTable()[n] ?? { seconds: 0 }).seconds;
+  /**
+   * What sounds with visit `n`'s voices, at its loudest, until `until` seconds from now (the creature's line's end, or her reaction's): under
+   * the last's hold the build's frames and the swell at its loudest by then (nothing of either voice sounds past the catch, which cuts
+   * them); and the creature's rattle at its loudest, while it shakes (never under calm).
+   */
+  const reserveFor = (n: number, until: number): VoiceReserve => {
     const mix = sound?.coldMix() ?? COLD_MIX;
-    const swell = holdAt === null ? 0 : SWELL_PEAK * swellLevel(playedT - holdAt + seconds, null, mix);
+    const swell = holdAt === null ? 0 : SWELL_PEAK * swellLevel(Math.min(playedT - holdAt + until, (VISITS[VISITS.length - 1] as { seen: number }).seen), null, mix);
     // Under the last's hold the build plays: a frame's tear and crackle together, at most the burst's ceiling.
     const build = holdAt === null ? 0 : dbGain(mix.burst);
-    // The creature's rattle at its loudest, while it shakes (never under calm).
     const rattle = twitchCalm === true ? 0 : RATTLE_SUM * dbGain(snapDb(n, mix));
-    const hitAfterRattle = sound?.coldHitAfter(RATTLE_AFTER_HIT, n) ?? 1;
-    return { hitAfterLead, swell, build, rattle, hitAfterRattle };
+    return { swell, build, rattle };
+  };
+  /** The distortion's gate: open while the figure on the stage is in the frame, shut `SEEN_LINGER` of play after it leaves it. */
+  const gateStep = (stage: Stage, dt: number): void => {
+    if (stage.creature !== null && stage.inView === true) gateLeft = SEEN_LINGER;
+    else if (stage.creature === null) gateLeft = 0;
+    else gateLeft = Math.max(0, gateLeft - dt);
+    const open = gateLeft > 1e-9;
+    if (open === gateOpen) return;
+    gateOpen = open;
+    scare?.gate(SEEN_GATE, open);
   };
   resetHand();
   resetWatch();
@@ -625,16 +643,22 @@ export function createColdOpenSide(
         if (playing) playedT += dt;
         // Her voice on its own clock, by the frame's whole time: it plays on through a stall.
         voice.step(wholeDt, playing);
-        // The hit, on the frame the look that reached the head is drawn: the line under way cut first, then the hit, then her reaction.
+        // The voice, on the frame the look that reached the head is drawn: what is under way cut first, then the creature's line, then her
+        // reaction as its line ends.
         if (due !== null && due.reached && playing) {
           const n = due.n;
           due = null;
-          voice.hit();
-          hear({ kind: "hit", n });
-          hitAt = playedT;
-          // The visit shakes from its hit, when the view reaches its head.
-          twitchOn = n;
-          voice.say(`v${n}` as HerLineId, (peak, lead) => herLevel(n, peak, sound?.coldMix() ?? COLD_MIX, reserveFor(n, lead)));
+          voice.cut();
+          hear({ kind: "voice", n });
+          voiced = n;
+          // The visit shakes from its voice, when the view reaches its head (the figure on the stage, where the stage says, its own).
+          const on = director.stage.figure;
+          if (on === undefined || on === n) twitchOn = n;
+          const theirs = (creatureTable()[n - 1] ?? { seconds: 0 }).seconds;
+          voice.visit(n, {
+            creature: (peak) => voiceLevel(n, peak, sound?.coldMix() ?? COLD_MIX, reserveFor(n, theirs)),
+            her: (peak) => herLevel(n, peak, sound?.coldMix() ?? COLD_MIX, { ...reserveFor(n, visitSeconds(n)), voiceAfter: 0 }),
+          });
         }
         // Time counts only while the player plays: not under the opening's cover, not paused.
         const view = cameraView(host.renderer, host.canvas);
@@ -657,9 +681,10 @@ export function createColdOpenSide(
           }
           hear(beat);
           if (beat.kind === "visit") {
-            // A visit come: nothing of it shakes before its hit; its smoke at its size.
-            twitchOn = 0;
-            smokeVisit = beat.n;
+            // A visit come: its distortion anchored (the last's comes with its hold); the figure on the stage keeps its shake and its smoke
+            // until it goes (where the stage does not say which it is, the smoke at the visit come).
+            if (beat.n < VISITS.length) scare?.anchor(`visit${beat.n}`);
+            if (director.stage.figure === undefined) smokeVisit = beat.n;
             visitCame(beat.n, beat.head, beat.turn, { yaw: self.yaw, pitch: self.pitch });
           } else if (beat.kind === "hold") {
             holdOn(beat.head, { yaw: self.yaw, pitch: self.pitch });
@@ -679,7 +704,10 @@ export function createColdOpenSide(
             if (scare?.calm === false) sound?.coldZip();
           }
         }
-        // The shake after the beats: a visit come in this frame has put its predecessor's shake away first.
+        // The smoke at the size of the figure on the stage; the distortion's gate by whether it is in the frame.
+        if (typeof director.stage.figure === "number") smokeVisit = director.stage.figure;
+        if (!caught.begun) gateStep(director.stage, playing ? dt : 0);
+        // The shake after the beats: a visit stood in this frame has put its predecessor's shake away first.
         twitchStep(director.stage, playing ? dt : 0, self.yaw);
         // The smoke by played time, calm as the shake is (read in it).
         director.stage.smoke ??= { visit: smokeVisit, clock: 0 };
@@ -690,7 +718,7 @@ export function createColdOpenSide(
           // The view handed back: from the look the scene left, written once more, so nothing moved meanwhile is kept.
           if (lookNow === null && was !== null) host.input.setLook(was.yaw, was.pitch);
         }
-        // The turn's time spent: the view is on the head in this frame's look, and the hit comes with the next frame.
+        // The turn's time spent: the view is on the head in this frame's look, and the voice comes with the next frame.
         if (due !== null && playing && !caught.begun) {
           due.left -= dt;
           if (due.left <= 1e-9) due.reached = true;

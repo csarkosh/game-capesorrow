@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { COLD_ANCHORS, COLD_GAINS, COLD_RED, COLD_SCORE, COLD_SOUNDS, PATTERN_FRAMES, ROAR_NOTCH, checkColdScore, coldScore, finishEnd, setColdScore } from "../../src/game/coldOpen/coldScore.js";
+import { COLD_ANCHORS, COLD_GAINS, COLD_GATES, COLD_RED, COLD_SCORE, COLD_SOUNDS, PATTERN_FRAMES, ROAR_NOTCH, SEEN_FLASH, SEEN_LOOP, checkColdScore, coldScore, finishEnd, seenParts, setColdScore } from "../../src/game/coldOpen/coldScore.js";
 import { SCARE_FPS, type ScareLook, type ScarePart } from "../../src/game/scare/score.js";
 
 /** The cold open's scare: the build over the lull and the finish on the sting, frame by frame, as the tables have them. */
@@ -39,12 +39,16 @@ const at = (p: ScarePart, f: number): ScareLook | null => (f >= p.end ? p.held :
 
 describe("the cold open's score", () => {
   it("is sound, names only the scene's anchors and sounds, and is the score in use", () => {
-    expect(COLD_ANCHORS).toEqual(["lull", "sting"]);
+    expect(COLD_ANCHORS).toEqual(["visit1", "visit2", "visit3", "visit4", "visit5", "visit6", "lull", "sting"]);
     expect(COLD_SOUNDS).toEqual(["tear", "crackle"]);
     expect(COLD_GAINS).toEqual(["roar"]);
+    expect(COLD_GATES).toEqual(["seen"]);
     expect(checkColdScore(COLD_SCORE)).toEqual([]);
     expect(coldScore().score).toEqual(COLD_SCORE);
-    expect(coldScore().full.map((p) => [p.name, p.anchor])).toEqual([["build", "lull"], ["finish", "sting"]]);
+    expect(coldScore().full.map((p) => [p.name, p.anchor])).toEqual([
+      ["seen1", "visit1"], ["seen2", "visit2"], ["seen3", "visit3"], ["seen4", "visit4"], ["seen5", "visit5"], ["seen6", "visit6"], ["seen7", "lull"],
+      ["build", "lull"], ["finish", "sting"],
+    ]);
   });
 
   it("builds over the lull as its table says: red frames, glimpses coming faster, longer and brighter, and the picture between", () => {
@@ -234,5 +238,105 @@ describe("the cold open's score: its sound", () => {
 
   it("refuses a score whose gain the scene does not hold", () => {
     expect(checkColdScore({ ...COLD_SCORE, calm: [{ name: "finish", anchor: "sting", cues: [{ at: 0, states: [{ black: true, gain: { name: "hum", level: 1 } }], held: true }] }] }).join()).toMatch(/hum/);
+  });
+});
+
+describe("the cold open's score: the picture distorted while she looks at the creature", () => {
+  const seenOf = (n: number): ScarePart => part(coldScore().full, `seen${n}`);
+  const looks = (n: number): ScareLook[] => seenOf(n).looks.map((l) => l!);
+
+  it("is a loop for each visit, on its own anchor (the last's on its hold), drawn only while the `seen` gate is open, a state on every frame, silent", () => {
+    for (let n = 1; n <= 7; n++) {
+      const p = seenOf(n);
+      expect([p.anchor, p.loop, p.gate, p.from, p.end, p.held], `visit ${n}`).toEqual([n === 7 ? "lull" : `visit${n}`, true, "seen", 0, SEEN_LOOP, null]);
+      for (const l of p.looks) {
+        expect(l, `visit ${n}`).not.toBeNull();
+        expect([l!.tint, l!.clip, l!.black, l!.solid, l!.static, l!.pattern, l!.sound, l!.duck, l!.gain], `visit ${n}`).toEqual([null, -1, false, false, 0, -1, null, -1, null]);
+      }
+    }
+    // Listed before the build, on the same anchor as it for the last: the build's frames win where it has them.
+    const names = coldScore().full.map((p) => p.name);
+    expect(names.indexOf("seen7")).toBeLessThan(names.indexOf("build"));
+  });
+
+  it("matches the look it was shown at visits 1, 4 and 7: the split, the static and the edges by the visit's strength", () => {
+    // 4.5, 8 and 12 pixels of a 960 frame; the static's 11, 20 and 30 % mixed, as a screen; the edges 0.14, 0.33 and 0.55.
+    expect(seenParts(1).split * 960).toBeCloseTo(4.5, 1);
+    expect(seenParts(4).split * 960).toBeCloseTo(8, 1);
+    expect(seenParts(7).split * 960).toBeCloseTo(12, 1);
+    expect([seenParts(1).edge, seenParts(4).edge, seenParts(7).edge]).toEqual([0.1375, 0.33, 0.55]);
+    expect([seenParts(1).snow, seenParts(4).snow, seenParts(7).snow]).toEqual([0.0675, 0.12, 0.18]);
+  });
+
+  it("grows visit by visit: faint and rare at the first (its glitches in short bursts), constant and strong at the last", () => {
+    const share = (n: number, f: (l: ScareLook) => boolean): number => looks(n).filter(f).length / SEEN_LOOP;
+    const split = (n: number): number => share(n, (l) => l.split > 0);
+    const torn = (n: number): number => share(n, (l) => l.bands !== null);
+    expect(split(1)).toBeGreaterThan(0.1);
+    expect(split(1)).toBeLessThan(1 / 3);
+    expect(torn(1)).toBeLessThan(1 / 6);
+    expect(split(7)).toBe(1);
+    expect(torn(7)).toBeGreaterThan(0.6);
+    for (let n = 2; n <= 7; n++) {
+      const mean = (m: number, k: "split" | "edge"): number => looks(m).reduce((a, l) => a + l[k], 0) / SEEN_LOOP;
+      expect(mean(n, "split"), `visit ${n}`).toBeGreaterThan(mean(n - 1, "split"));
+      expect(mean(n, "edge"), `visit ${n}`).toBeGreaterThan(mean(n - 1, "edge"));
+      expect(torn(n), `visit ${n}`).toBeGreaterThanOrEqual(torn(n - 1));
+    }
+    // The first's glitches come in bursts of 2 to 6 frames, apart.
+    const on = looks(1).map((l) => l.split > 0);
+    const runs: number[] = [];
+    for (let f = 0, run = 0; f <= SEEN_LOOP; f++) {
+      if (f < SEEN_LOOP && on[f]) run++;
+      else if (run > 0) {
+        runs.push(run);
+        run = 0;
+      }
+    }
+    expect(runs.length).toBeGreaterThan(3);
+    for (const r of runs) expect(r).toBeLessThanOrEqual(6);
+    // The static and the edges are on every frame, the same through the loop but for the flashes.
+    for (let n = 1; n <= 7; n++) {
+      expect(new Set(looks(n).map((l) => l.edge)).size, `visit ${n}`).toBe(1);
+      expect(new Set(looks(n).filter((l) => l.snow < SEEN_FLASH).map((l) => l.snow)).size, `visit ${n}`).toBe(1);
+    }
+  });
+
+  it("flashes bright static from visit 4 to 6 on single frames, never more than two in any second, across the loop's wrap too; none before, none at the last, none under calm", () => {
+    const flashes = (n: number): number[] => looks(n).flatMap((l, f) => (l.snow >= SEEN_FLASH ? [f] : []));
+    for (const n of [1, 2, 3, 7]) expect(flashes(n), `visit ${n}`).toEqual([]);
+    for (const n of [4, 5, 6]) {
+      const at = flashes(n);
+      expect(at.length, `visit ${n}`).toBeGreaterThan(0);
+      // Single frames: the frames either side are the visit's own faint static.
+      for (const f of at) for (const g of [f - 1, f + 1]) expect(looks(n)[(g + SEEN_LOOP) % SEEN_LOOP]!.snow, `visit ${n} frame ${g}`).toBeLessThan(SEEN_FLASH);
+      // Any 30 frames, across the loop's wrap too: at most two.
+      for (let f = 0; f < SEEN_LOOP; f++) {
+        const inSecond = at.filter((x) => (x - f + SEEN_LOOP) % SEEN_LOOP < SCARE_FPS).length;
+        expect(inSecond, `visit ${n} from ${f}`).toBeLessThanOrEqual(2);
+      }
+    }
+    expect(flashes(6).length).toBeGreaterThan(flashes(4).length);
+  });
+
+  it("carries the last's split, static and edges on every frame of the build, so the build lies over the last's distortion with no jump", () => {
+    const build = part(coldScore().full, "build");
+    const last = seenParts(7);
+    for (let f = 0; f < build.end; f++) {
+      const l = at(build, f);
+      if (l === null) continue;
+      expect([l.split, l.snow, l.edge], `frame ${f}`).toEqual([last.split, last.snow, last.edge]);
+    }
+  });
+
+  it("under calm draws none of it: no tint, tear, static, pattern, split, static over the picture or darkened edges, and no warning", () => {
+    for (const p of coldScore().calm) {
+      expect(p.loop).toBe(false);
+      expect(p.gate).toBeNull();
+      for (const l of [...p.looks, p.held]) {
+        if (l === null) continue;
+        expect([l.tint, l.bands, l.static, l.pattern, l.split, l.snow, l.edge]).toEqual([null, null, 0, -1, 0, 0, 0]);
+      }
+    }
   });
 });

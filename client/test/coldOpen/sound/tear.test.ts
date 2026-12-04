@@ -67,7 +67,7 @@ describe("the tear", () => {
     expect(Math.abs(db(rmsOf(tear) * dbGain(COLD_MIX.tear)) + 28.1)).toBeLessThanOrEqual(1.5);
     // Over the lull's rain (-38.4 dBFS RMS in the scene's mix) by its peak at every level the build plays it at, from its first
     // flicker (0.3), by 10 dB or more; by RMS the first flickers sit at the rain's own level: barely there, as the build begins.
-    const levels = coldScore().full[0]!.looks.flatMap((l) => (l === null ? [] : l.sounds.filter((x) => x.name === "tear").map((x) => x.level)));
+    const levels = coldScore().full.find((p) => p.name === "build")!.looks.flatMap((l) => (l === null ? [] : l.sounds.filter((x) => x.name === "tear").map((x) => x.level)));
     expect(Math.min(...levels)).toBe(0.3);
     for (const level of levels) expect(db(peakOf(tear) * dbGain(COLD_MIX.tear) * level), `${level}`).toBeGreaterThan(-38.4 + 10);
     void loudestWindow;
