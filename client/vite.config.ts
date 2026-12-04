@@ -5,6 +5,7 @@ import { mergeConfig } from "vite";
 import { defineConfig } from "vitest/config";
 import { enginePreset } from "@csarkosh/engine/vite/preset";
 import { timeLimit } from "@csarkosh/engine/vite/timeLimit";
+import { ShardSequencer } from "./test/setup/shards.js";
 
 /**
  * The pages the build makes. `title.html` and `street.html`, the title and street films' pages (`src/film/titleFilm.ts`, `streetFilm.ts`), are inputs only of the film build
@@ -53,6 +54,8 @@ export default defineConfig(({ mode }) => mergeConfig(
       environment: "node",
       include: ["test/**/*.test.ts"],
       setupFiles: ["test/setup/identity.ts"],
+      // A sharded run (the cloud's) deals the files among its shards by what they cost; any other run is vitest's own.
+      sequence: { sequencer: ShardSequencer },
       // A test here makes a real world from a seed, which takes seconds on a loaded machine, so the
       // limits are the empty game's own 120 s, scaled by TEST_TIME_SCALE like every explicit limit.
       // Only under vitest, which sets VITEST before it loads this file: `vite dev` and `vite build`

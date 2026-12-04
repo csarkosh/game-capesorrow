@@ -1590,12 +1590,14 @@ the same town. The code is `client/src/game/coldOpen/`.
   line in the fog on the screen, one 241 m off a visible point. A building in sight counts only with an honest way to it: no longer
   along the streets than 1.6 times its straight distance (`ROUTE_STRETCH`), so that the goal the player sees is one they can walk to,
   not a building across water or a hill with the streets going far about. The rules, in order (`HOME_RULES`, `chooseFrom`):
-  - **The nearest flat in sight** (`pickFlat`, the rule `flat`). In the estuary town the houses stand 150 m and more behind the
-    downtown's fronts and are seldom in sight from the bar's door; its flats are. Of the open apartment buildings, boarding houses
-    and hotels (`FLAT_KINDS`), none of them a place every town has (the office, the lodging, the bar, the cafe or the restaurant),
-    the one nearest the bar's door in a straight line whose building is in plain sight, within the reach, with an honest way, and far
-    enough off that the opening's zoom on it is a push in: the lens that frames it (`zoomLens`, from where her look ends) no wider than
-    `FLAT_LENS_MOST` (0.7 rad), so a flat next door to the bar is not home (ties to the shorter way, then to the first in the plan).
+  - **A flat in sight, well away from the bar** (`pickFlat`, the rule `flat`). In the estuary town the houses stand 150 m and more
+    behind the downtown's fronts and are seldom in sight from the bar's door; its flats are. Of the open apartment buildings, boarding
+    houses and hotels (`FLAT_KINDS`), none of them a place every town has (the office, the lodging, the bar, the cafe or the
+    restaurant), a flat qualifies whose building is in plain sight, within the reach, with an honest way, and far enough off that the
+    opening's zoom on it is a push in: the lens that frames it (`zoomLens`, from where her look ends) no wider than `FLAT_LENS_MOST`
+    (0.7 rad), so a flat next door to the bar is not home. Home is the nearest that qualifies at least `FLAT_LEAST` (150 m) from the
+    bar's door in a straight line, so that the walk is long enough for the visits to close in; where none stands that far, the
+    farthest that qualifies (ties to the shorter way, then to the first in the plan).
     *In plain sight* is the test on the whole building: on a wall turned to an eye, points 0.3 m out of it (`SIGHT_OUT`) at five
     stations and four heights between its floor and its eave, and half of them (`PLAIN_SHARE`) or more clear. She walks to its street
     door (its dwelling's front door where the plan gives one, else of its stair's door and its units' street doors the one nearest the
@@ -1611,11 +1613,14 @@ the same town. The code is `client/src/game/coldOpen/`.
     window of a house of two storeys or more would show over the low fronts, the light stands at that window instead, 1.2 m under the
     eave. A house is walked to and looked at where its light stands.
 
-  The route there on foot is the map's (`planRoute`). Over the 28 worlds the tests name (the four game seeds and 1 to 24, the
-  estuary towns of the town's generator 44), home is a flat on 25 (`homeFlat.test.ts`): 52 to 222 m off in a straight line, 65 to
-  234 m along the streets, the zoom's lens 0.45 to 0.69 rad. The wall seen is its front, down the bar's own street at a low angle (2
-  to 8 degrees off the wall's line). On seeds 3, 10 and 23 every flat in plain sight stands within 53 m of the bar, too near for a
-  push in, no house's light is in sight with an honest way, and home is a hidden house 421 to 463 m off in a straight line, the
+  The route there on foot is the map's (`planRoute`). Over the 26 worlds the tests name (the four game seeds and 1 to 24, the
+  estuary towns of the town's generator 44), home is a flat on 23 (`homeFlat.test.ts`). On 16 a flat qualifies 150 to 260 m off,
+  and home is 152 to 222 m off in a straight line, 164 to 234 m along the streets, a walk of 31 to 45 s (23 to 34 s at a sprint):
+  the first visit (20 s) always comes on the way, and a walker straight home reaches the door before the third (53 s); the zoom's
+  lens 0.18 to 0.26 rad. On 7 none qualifies that far, and home is the farthest that does, 65 to 144 m off (78 to 156 m
+  along the streets, the lens 0.28 to 0.59 rad; seed 20's only flat that qualifies is 65 m off). The wall seen is its front, down
+  the bar's own street at a low angle (2 to 6 degrees off the wall's line). On seeds 3, 10 and 23 every flat in plain sight stands
+  within 53 m of the bar, too near for a push in, no house's light is in sight with an honest way, and home is a hidden house 421 to 463 m off in a straight line, the
   opening's zoom pushing in along the way's first stretch. A player who reaches the door finds nothing opens (no press is acted on),
   and the visits go on.
 - **The world and the wire** (`coldWorld.ts`): the walk's, with the walker started in the bar's doorway facing out (`coldSpawn`;
@@ -1648,10 +1653,15 @@ the same town. The code is `client/src/game/coldOpen/`.
     them within its reach: `sceneRedFor`), and the windows or shop rooms the town lights red for the scene, never home's own,
     0.4 m out of their walls, in sight by the skyline.
   - **The zoom on home** (`openingZoom`, `zoomLensAt`, `widenLensAt`, `stage.lens`). From the turn to home's end at the third mark
-    ("Something's") to her line's end, the lens narrows on it, a slow push in on a smoothstep from the game's lens (1.4 rad) to one
-    that frames `ZOOM.frame` (40 m) at its distance, never narrower than `ZOOM.lens` (0.45 rad), by the line's clock as the looks are,
+    ("Something's") to her line's end, the lens narrows on it, a slow push in from the game's lens (1.4 rad) to one
+    that frames `ZOOM.frame` (40 m) at its distance, never narrower than `ZOOM.lens` (0.15 rad: the frame's lens at the reach, 260 m;
+    a flat 150 to 260 m off is pushed in on to 0.27 to 0.15 rad, framed as one 90 m off is at 0.45), by the line's clock as the looks are,
     so a pause holds it and a part spoken again eases it back as it does the look. Then, as the controls are hers, it is widened back
-    to the game's lens over `ZOOM.widen` (1.5 s) of play. The renderer's part hands it to the engine as the shot's lens. The last
+    to the game's lens over `ZOOM.widen` (2.8 s) of play. Both are eased on a smoothstep in the picture's scale, the log of
+    1 / tan(lens / 2), which is what the eye reads (`scaleEase`), not in the lens itself. Measured so, at 30 and 60 frames a second, the
+    widening from the narrowest (a change of scale of 9.3 times) is at its fastest no quicker than the old 1.5 s from 0.45 rad (3.1
+    times): 1.29 against 1.32 in the scale's log a second. The push in keeps her line's span (3.45 s), so a push to 0.45 is no faster
+    than it was, and one to the narrowest is 1.84 times as fast at its fastest (it would be 2.2 times, eased in the lens). The renderer's part hands it to the engine as the shot's lens. The last
     look is pitched to where home is looked at (`barExitStop`), so the narrow lens keeps a flat whole, or a house up or down a slope, in the frame. Where home is
     out of sight, "home" for the last look and the zoom is the end of the way's first stretch (`stretchEnd`: walking the route from
     25 m on, the last point within `STRETCH_TURN`, 0.12 rad, of the way to the first and in her sight by the skyline, no further than
@@ -1880,8 +1890,8 @@ the same town. The code is `client/src/game/coldOpen/`.
   in her sight toward home nor one a person looks at (`lookedAsAPerson`), the nearest in her sight, those toward home first. Over world seeds 1 to 24 and the game's, her first look
   finds a red window in sight in every town; on the estuary towns no window or shop's glass stands across the street from the bar in
   her sight in any of them (the bar faces the water or open ground), and on none of the 25 does the scene light any red: on every one
-  her look goes to a window the drawing lights red that a person looks at, 12.6 to 44.0 m off and lifted 0.01 to 0.33 rad, toward home
-  on all but the five where none such lies that way (seeds 2, 3, 10, 11 and the game's), where it is the nearest such behind her. In play and the title
+  her look goes to a window the drawing lights red that a person looks at, 12.6 to 56.3 m off and lifted 0.01 to 0.34 rad, toward home
+  on all but the four where none such lies that way (seeds 2, 3, 10 and the game's), where it is the nearest such behind her. In play and the title
   film the keep is everything (`townKeep` 1, 50; no circle; no place lit).
   Home is washed whole in a soft white by the town's material (`townHomeWash.wgsl`, gated on its gain in `townWashC`, 0 in play):
   a box on the plan's own axes about the building (`homeBox`: its footprint, 0.6 m about it for the eaves, or half the gap to a
@@ -1895,7 +1905,7 @@ the same town. The code is `client/src/game/coldOpen/`.
   40 m, where a middling wall stays under the halation's threshold (0.5) and the house does not swell into a ball of light at the
   porch. While the lens is narrowed (the opening's zoom on home, which frames it as large as at the porch) the windows keep their
   gains, so home's light never dims, and the walls are eased toward `ZOOM_WALLS` (1.75) by the share of the way the lens has gone
-  to the zoom's narrowest (`zoomWalls`): the house is not veiled in its own halation, its windows read brighter than its walls, and
+  to `ZOOM_WALLS_LENS` (0.45 rad, the zoom's on a flat 90 m off), all of it there and past it (`zoomWalls`): the house is not veiled in its own halation, its windows read brighter than its walls, and
   every gain stays within the halation's bound (2.62). Through the game's own lens the lens is no part of them. Its colour, `HOME_WASH` (1, 0.395, 0.39), is a warm salmon so that the grade's teal pull leaves it white: a
   middling wall and the windows reach the screen with red, green and blue within 0.03 of one another at the porch and within 0.055
   on the way there, a dark roof and the palest paint within 0.06 (`coldLight.test.ts`, through the engine's own arithmetic of the

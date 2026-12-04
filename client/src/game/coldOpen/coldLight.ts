@@ -30,7 +30,6 @@
  */
 import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
 import type { GameLook } from "@csarkosh/engine/game/gameLook";
-import { ZOOM } from "./barExit.js";
 import { blurKernel, blurTaps } from "@csarkosh/engine/game/lite/postWgsl";
 import { HALATION_KERNEL, HALATION_RATIO } from "@csarkosh/engine/game/postFrame";
 import { glowParams } from "@csarkosh/engine/game/postParams";
@@ -84,13 +83,17 @@ export function washGainsAt(distance: number, v: Pick<HomeLightValues, "gain" | 
 /** The walls' gain the zoom eases toward at its narrowest: a middling wall then 0.78 of the halation's measure, the windows over it. */
 export const ZOOM_WALLS = 1.75;
 
+/** The lens by which the walls are eased all the way to `ZOOM_WALLS` (radians): the zoom's on a flat 90 m off; a farther home's zoom, narrower, is past it. */
+export const ZOOM_WALLS_LENS = 0.45;
+
 /**
  * The walls' gain through a lens `fov`: `walls` through the game's own and any wider; narrower, eased toward `ZOOM_WALLS` by the share of
- * the way the lens has gone from the game's to the zoom's narrowest (`ZOOM.lens`), all of it there and past it; never raised.
+ * the way the lens has gone from the game's to `ZOOM_WALLS_LENS`, all of it there and past it (down to the zoom's narrowest, `ZOOM.lens`
+ * in `barExit.ts`); never raised.
  */
 export function zoomWalls(walls: number, fov: number): number {
   if (!(walls > ZOOM_WALLS) || !(fov < GAME_FOV)) return walls;
-  const s = Math.min(1, (GAME_FOV - fov) / (GAME_FOV - ZOOM.lens));
+  const s = Math.min(1, (GAME_FOV - fov) / (GAME_FOV - ZOOM_WALLS_LENS));
   return walls + (ZOOM_WALLS - walls) * s;
 }
 
@@ -210,7 +213,7 @@ export function homeLight(knob: HomeLightKnob, set?: Partial<HomeLightValues>): 
 /**
  * Home's wash as the town's part reads it each frame (`townPartsWith`'s `wash`): the box about the home of the world's seed, the colour in
  * force, and the gains at the eye's distance from the box's middle; while the frame's lens (`fov`) is narrower than the game's own, the
- * walls eased toward `ZOOM_WALLS` by the share of the way the lens has gone to the zoom's narrowest (`zoomWalls`), the windows as they are.
+ * walls eased toward `ZOOM_WALLS` by the share of the way the lens has gone to `ZOOM_WALLS_LENS` (`zoomWalls`), the windows as they are.
  * Null in a town with no home.
  * One record, written in place each call. With a knob, its values (as the measuring call last set them), and the gains drawn written back.
  */

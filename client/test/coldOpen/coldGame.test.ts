@@ -165,16 +165,16 @@ describe("the opening's last look and its zoom, on real towns", () => {
   /** The eye's height at the opening's stop, and the angle under the level from it to a point. */
   const eyeY = (seed: number): number => coldOpening(seed)!.door.y + 1.6;
 
-  it("pitches the last look to home's middle on the towns where it stands nearest her (seeds 17 and 13), so the zoom keeps it in frame", () => {
-    for (const seed of [17, 13]) {
+  it("pitches the last look to home's middle on the towns where it stands nearest her (seeds 20 and 6), so the zoom keeps it in frame", () => {
+    for (const seed of [20, 6]) {
       const home = homeFor(seed)!;
       expect(home.seen, `seed ${seed}`).toBe(true);
       expect(home.kind, `seed ${seed}`).toBe("flat");
       const o = openingFor(seed, false, directorTown(seed, walkGround(seed)))!;
       const stop = o.keys.at(-1)!.pos;
       const want = Math.atan2(-(home.aim.y - eyeY(seed)), Math.hypot(home.aim.x - stop.x, home.aim.z - stop.z));
-      // A flat four storeys tall 52 and 60 m off, its middle at half its height: looked up at.
-      expect(want, `seed ${seed}`).toBeLessThan(-0.05);
+      // A flat 65 and 97 m off, where none qualifies 150 m off or more, its middle at half its height: looked up at (0.04 rad up and more).
+      expect(want, `seed ${seed}`).toBeLessThan(-0.035);
       expect(o.keys.at(-1)!.look.pitch, `seed ${seed}`).toBeCloseTo(want, 9);
       expect(o.keys.at(-1)!.look.yaw, `seed ${seed}`).toBeCloseTo(Math.atan2(home.aim.x - stop.x, home.aim.z - stop.z), 9);
       // The zoom on it, its lens a push in, its middle at the middle of the frame.
@@ -271,7 +271,7 @@ describe("the red windows her first look finds, on real towns", () => {
     }
     expect(counts).toHaveLength(25);
     // The worlds where no red window a person looks at lies toward home: there the look turns to the nearest such in any direction.
-    expect(noneHomeward).toEqual([2, 3, 10, 11, 20261121]);
+    expect(noneHomeward).toEqual([2, 3, 10, 20261121]);
   }, timeLimit(180_000));
 
   it("lights the nearest windows across the street red where none is red in sight there, two at least where two stand there", () => {
