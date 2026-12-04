@@ -1,15 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { DRINK_TICKS, EAT_TICKS } from "../../src/sim/needs/rules.js";
-import { SIPS, TIP, isDrink, liftPlace, sipAt, tipBasis, type Lifted } from "../../src/game/needs/sips.js";
+import { EAT_TICKS } from "../../src/sim/needs/rules.js";
+import { TIP, isDrink, liftPlace, sipAt, tipBasis, type Lifted } from "../../src/game/needs/sips.js";
 
 const at = (seconds: number) => sipAt(EAT_TICKS - Math.round(seconds * 60));
 
-describe("a plate is eaten in bites over about 20 s, a drink in one sip", () => {
-  it("takes about 20 seconds", () => {
-    expect(EAT_TICKS / 60).toBeGreaterThanOrEqual(18);
-    expect(EAT_TICKS / 60).toBeLessThanOrEqual(22);
-  });
-
+describe("a drink or a plate is taken in one sip or bite, about 4 s on the table", () => {
   it("starts full and on the table, and ends empty and on the table", () => {
     expect(at(0)).toEqual({ lift: 0, left: 1, inHand: false });
     const end = sipAt(0);
@@ -17,40 +12,22 @@ describe("a plate is eaten in bites over about 20 s, a drink in one sip", () => 
     expect(end.left).toBe(0);
   });
 
-  it("a drink is one sip: one lift to the mouth, empty by 4 s", () => {
+  it("is one lift to the mouth", () => {
     let lifts = 0;
     let up = false;
-    for (let t = EAT_TICKS; t >= EAT_TICKS - DRINK_TICKS; t--) {
-      const s = sipAt(t, true);
+    for (let t = EAT_TICKS; t >= 0; t--) {
+      const s = sipAt(t);
       if (s.lift === 1 && !up) lifts++;
       up = s.lift === 1;
     }
     expect(lifts).toBe(1);
-    const end = sipAt(EAT_TICKS - DRINK_TICKS, true);
-    expect(end.left).toBe(0);
-    expect(end.lift).toBe(0);
   });
 
-  it("a plate is not eaten in one go: it goes down in SIPS bites, each a lift to the mouth", () => {
-    let lifts = 0;
-    let up = false;
-    let last = 1;
-    for (let t = EAT_TICKS; t >= 0; t--) {
-      const s = sipAt(t);
-      expect(s.left).toBeLessThanOrEqual(last + 1e-9);
-      last = s.left;
-      if (s.lift === 1 && !up) lifts++;
-      up = s.lift === 1;
-      // The level only falls while it is at the mouth.
-    }
-    expect(lifts).toBe(SIPS);
-    expect(SIPS).toBeGreaterThanOrEqual(4);
-  });
-
-  it("the level only falls while the glass is up", () => {
+  it("the level only falls while it is at the mouth, and never rises", () => {
     let prev = sipAt(EAT_TICKS);
     for (let t = EAT_TICKS - 1; t >= 0; t--) {
       const s = sipAt(t);
+      expect(s.left).toBeLessThanOrEqual(prev.left + 1e-9);
       if (s.left < prev.left) expect(s.lift).toBeGreaterThan(0.99);
       prev = { ...s };
     }

@@ -958,7 +958,7 @@ export const townPartsWith = (opts: { windowLight?: WindowLight; look?: Partial<
       // The thing the local player was served is on their table while they eat or drink it (`../needs/served.ts`).
       const mine = me as { order?: { item: number; ticks: number } } | undefined;
       const served = by !== undefined && mine?.order !== undefined ? servedAt(worldSeed, by, mine.order) : null;
-      if (served !== null && mine?.order !== undefined) sipAt(mine.order.ticks, isDrink(served.item), sip);
+      if (served !== null && mine?.order !== undefined) sipAt(mine.order.ticks, sip);
       else { sip.lift = 0; sip.left = 1; sip.inHand = false; }
       sipDrink = served !== null && isDrink(served.item);
       inside?.serve(served, sip);

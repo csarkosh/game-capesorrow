@@ -12,7 +12,7 @@ import { FOOT } from "../../src/sim/car/types.js";
 import { fromRoom, insideRooms, INSIDE, SITTING, ASLEEP, newInside, roomDoorAt, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { insidePut } from "../../src/sim/inside/rules.js";
 import { drinksNow } from "../../src/sim/needs/needs.js";
-import { CUT_OFF, DRINK_TICKS, EAT_TICKS, SERVE_TICKS, doneAt, needsPressed, needsStep } from "../../src/sim/needs/rules.js";
+import { CUT_OFF, EAT_TICKS, SERVE_TICKS, needsPressed, needsStep } from "../../src/sim/needs/rules.js";
 import { spotsOf } from "../../src/sim/needs/spots.js";
 import { levelOf } from "../../src/sim/needs/needs.js";
 import { worldFor } from "../townWorld/world.js";
@@ -65,11 +65,11 @@ describe("sitting and ordering", () => {
     steps(w, SERVE_TICKS - 1);
     expect(drinksNow(p.needs, w.state.tick)).toBe(0);
     steps(w, 1);
-    // On the table: counted now, and drunk in one sip over the next DRINK_TICKS (about 4 s).
+    // On the table: counted now, and drunk in one sip over the next EAT_TICKS (about 4 s).
     expect(drinksNow(p.needs, w.state.tick)).toBe(1);
     expect(levelOf(p.needs, "thirst", w.state.tick)).toBe(0);
     expect(p.order.item).toBe(0);
-    steps(w, DRINK_TICKS - 1);
+    steps(w, EAT_TICKS - 1);
     expect(p.order.item).toBe(0);
     steps(w, 1);
     expect(p.order.item).toBe(-1);
@@ -241,10 +241,9 @@ describe("sitting and ordering", () => {
     const p = sat(w, "bar");
     expect(whereIs(p.inside)).toBe(room("bar").id);
   });
-  it("a plate takes EAT_TICKS (about 20 s) on the table; a drink is done after one sip", () => {
-    expect(doneAt("pretzels")).toBe(0);
-    expect(doneAt("meal")).toBe(0);
-    for (const d of ["beer", "whiskey", "wine", "water", "coffee"] as const) expect(EAT_TICKS - doneAt(d)).toBe(DRINK_TICKS);
-    expect(DRINK_TICKS / 60).toBeLessThanOrEqual(5);
+  it("a drink or a plate is done about 4 s after it lands", () => {
+    expect(EAT_TICKS / 60).toBeGreaterThanOrEqual(3);
+    expect(EAT_TICKS / 60).toBeLessThanOrEqual(5);
   });
+
 });
