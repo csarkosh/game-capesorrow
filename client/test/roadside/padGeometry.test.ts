@@ -8,6 +8,8 @@ import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
 import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { describe, expect, it } from "vitest";
+import { SURFACE_FLOATS, RETRO_BASE, RETRO_SPAN } from "../../src/game/town/meshBuilder.js";
+import { SHEETING } from "../../src/game/town/roadsideGeometry.js";
 import { apronQuad, mouthsIn, padArrays, signArrays, type MeshArrays } from "../../src/game/town/padGeometry.js";
 import { PAD_FULL, PAD_LOW } from "../../src/game/town/padParts.js";
 import { HIGHWAY_CELL, highwayCell, highwayWorld } from "../../src/game/town/highwayCells.js";
@@ -327,6 +329,46 @@ describe("the level change", () => {
     expect(PAD_FULL.near).toBeLessThan(PAD_FULL.build);
     expect(PAD_FULL.build).toBeLessThan(PAD_FULL.release);
   }, 120_000);
+});
+
+describe("the sign's sheeting", () => {
+  /** The share each vertex carries (float 9, read back), 0 for a vertex that is not retroreflective. */
+  function shares(a: MeshArrays | null): number[] {
+    const out: number[] = [];
+    if (a === null) return out;
+    for (let i = 0; i < a.surface.length; i += SURFACE_FLOATS) {
+      const k = a.surface[i + 9] as number;
+      out.push(k > RETRO_BASE - 0.1 ? (k - RETRO_BASE) / RETRO_SPAN : 0);
+    }
+    return out;
+  };
+
+  it("tags the plate's face and the camera on it at the roadside signs' share, at both levels, and nothing else of the sign", () => {
+    for (const stop of stopsOf(SEED)) {
+      const l = padsOf(SEED).layouts.find((q) => q.stop === stop);
+      for (let k = 0; k < (l?.signs.length ?? 0); k++) {
+        for (const lod of [0, 1] as const) {
+          const s = shares(signArrays(SEED, stop, k, lod).solid);
+          const tagged = s.filter((v) => v > 0);
+          // The face is four corners, and at the near level the camera's quads (border, body, viewfinder, lens, ring, flash) are tagged too; the back, the post and nothing else.
+          if (lod === 1) expect(tagged.length).toBe(4);
+          else expect(tagged.length).toBeGreaterThan(4 + 20);
+          expect(s.length - tagged.length, "the back and the post are not tagged").toBeGreaterThanOrEqual(28);
+          for (const v of tagged) expect(v).toBeCloseTo(SHEETING, 1);
+        }
+      }
+    }
+  });
+
+  it("tags nothing of the pad: not its gravel, its rail, bench, bin or table", () => {
+    for (const stop of stopsOf(SEED)) {
+      for (const lod of [0, 1] as const) {
+        const a = padArrays(SEED, stop, lod);
+        expect(shares(a.flat).some((v) => v > 0)).toBe(false);
+        expect(shares(a.solid).some((v) => v > 0)).toBe(false);
+      }
+    }
+  });
 });
 
 describe("a build's working", () => {

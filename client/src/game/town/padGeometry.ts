@@ -23,7 +23,8 @@ import { heldTable } from "../../sim/roadside/lookup.js";
 import type { StopTable } from "../../sim/roadside/stops.js";
 import { APRON_LOT_HALF, APRON_ROAD_HALF, APRON_ROAD_U, LOT_INSET } from "../../sim/roadside/tunables.js";
 import { withMat } from "./materials.js";
-import { MeshBuilder, withKnock, type MeshArrays, type Rgb, type Vec3 } from "./meshBuilder.js";
+import { MeshBuilder, withKnock, withRetro, type MeshArrays, type Rgb, type Vec3 } from "./meshBuilder.js";
+import { SHEETING } from "./roadsideGeometry.js";
 import { GRAVEL } from "./palette.js";
 import { ROADWAY_LIFT } from "./streetGeometry.js";
 import { Surface, type P2 } from "./surface.js";
@@ -176,9 +177,12 @@ function sign(m: MeshBuilder, t: StopTable, s: PadSign, lod: PadLod, ground: (x:
     withMat("painted", () => {
       const h = SIGN.half;
       const pts: [number, number][] = [[-h, -h], [h, -h], [h, h], [-h, h]];
-      m.poly(pts.map(([u, v]) => corner(c, u, v, PLATE_OFF)), [c.nx, 0, c.nz], SIGN_BROWN);
+      // The plate's face and the camera on it are sheeted (retroreflective, as the highway's signs are: `withRetro`); its back and its post are not.
+      withRetro(SHEETING, () => {
+        m.poly(pts.map(([u, v]) => corner(c, u, v, PLATE_OFF)), [c.nx, 0, c.nz], SIGN_BROWN);
+        if (lod === 0) camera(m, c);
+      });
       m.poly(pts.map(([u, v]) => corner(c, -u, v, PLATE_BACK)).reverse(), [-c.nx, 0, -c.nz], SIGN_BACK);
-      if (lod === 0) camera(m, c);
     });
   });
 }

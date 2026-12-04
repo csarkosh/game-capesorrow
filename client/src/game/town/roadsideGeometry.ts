@@ -55,7 +55,7 @@ const SIGN_POST: Rgb = [0.5, 0.5, 0.5];
  * How much of a reflector's return a sign's face gives back to the lamp (`withRetro`): the sheeting of a sign is retroreflective too, but spread over a plate
  * many times a reflector's size, so each part of it returns less. The reflectors themselves give 1.
  */
-const SHEETING = 0.12;
+export const SHEETING = 0.12;
 /** Where a post's reflector sits on its faces, metres over the ground at the post. */
 const REFLECT_LO = 0.95;
 const REFLECT_HI = 1.15;
