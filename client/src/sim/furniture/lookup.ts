@@ -14,6 +14,7 @@ import type { Car } from "../car/types.js";
 import { FURNITURE_PANEL, FURNITURE_POST_OFF, FURNITURE_RAIL_DEPTH, FURNITURE_SLOT_STATIONS, FURNITURE_STATION } from "../town/furnitureTuning.js";
 import { KNOCK_LOSS, KNOCK_RADIUS, type Knockable } from "../town/knockables.js";
 import { pushOut, STRIDE, type TownSolids } from "../town/solid.js";
+import { stopsEpoch } from "../roadside/mouth.js";
 import { CURVE_SIGN, GRADE_SIGN, NOTHING, ON_RAIL, P0, SEA, SLOT_PANELS, SlotTable, buildSlot, reachOf, terminalHigh, terminalLow } from "./slots.js";
 
 const floor = Math.floor;
@@ -40,7 +41,7 @@ const POOL: SlotTable[] = [new SlotTable(), new SlotTable(), new SlotTable(), ne
 /** The table of slot `slot` of a seed's world, from the pool (built when the pool holds another): shared, read at once and not kept. */
 export function poolTable(seed: number, slot: number): SlotTable {
   const t = POOL[slot & 7] as SlotTable;
-  if (t.seed !== seed || t.slot !== slot) buildSlot(seed, slot, t);
+  if (t.seed !== seed || t.slot !== slot || t.epoch !== stopsEpoch(seed)) buildSlot(seed, slot, t);
   return t;
 }
 

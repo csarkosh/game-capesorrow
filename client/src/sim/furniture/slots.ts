@@ -22,6 +22,7 @@ import {
   FURNITURE_RAIL_FRONT, FURNITURE_SLOT_STATIONS, FURNITURE_STATION,
 } from "../town/furnitureTuning.js";
 import { planFor } from "../town/planFor.js";
+import { inMouth, meetsMouth, mouthSpans, stopsEpoch } from "../roadside/mouth.js";
 import { regs, type R3 } from "../town/regs.js";
 
 const floor = Math.floor;
@@ -67,6 +68,8 @@ export const RAIL_CENTRE = FURNITURE_RAIL_FRONT + FURNITURE_RAIL_DEPTH / 2;
 export class SlotTable {
   seed = NaN;
   slot = NaN;
+  /** 1 where the slot was laid by a thread that held the world's stops (`roadside/mouth.ts`), 0 where it held none: a slot laid under 0 is laid again once the table is held. */
+  epoch = 0;
   /** The centre line's x at the panel grid (`z = 12.5 (20 slot + g)`, g from -16): index g + 16. */
   readonly cx = new Float64Array(NG);
   /** The grade line's height at stations -4 to 9 (index e + 4), the road's grade there and its signed curvature (stations -3 to 8), and the ground's drop past the track (stations -1 to 6). */
@@ -150,6 +153,9 @@ function signOf(v: number): number {
 export function buildSlot(seed: number, slot: number, t: SlotTable): void {
   t.seed = seed;
   t.slot = slot;
+  t.epoch = stopsEpoch(seed);
+  // A pull-off's mouth on its side of the road (`roadside/mouth.ts`): nothing stands there, no run of rail crosses it. Null where the thread holds no table.
+  const mouths = mouthSpans(seed);
   reachOf(seed);
   const j0 = slot * SLOT_PANELS;
   const zOf = (g: number): number => (j0 + g) * FURNITURE_PANEL;
@@ -186,6 +192,7 @@ export function buildSlot(seed: number, slot: number, t: SlotTable): void {
       const z1 = zOf(p + 1);
       const mid = (z0 + z1) / 2;
       if (inReach(mid)) continue;
+      if (mouths !== null && meetsMouth(mouths, z0, z1, sgn)) continue;
       // The sea side's run along a drop: whole panels, clear of every deck's end.
       let lo = z0;
       let hi = z1;
@@ -250,10 +257,12 @@ export function buildSlot(seed: number, slot: number, t: SlotTable): void {
     const z50 = k * S;
     t.marker[e] = (z50 % FURNITURE_KM === 0 ? 1 : 0) | (z50 % FURNITURE_MILE === 0 ? 2 : 0);
     if (blocked(seed, z)) continue;
-    t.sea[e] = railAt(SEA, z, e * STEPS) ? ON_RAIL : DELINEATOR;
-    t.land[e] = railAt(LAND, z, e * STEPS) ? ON_RAIL : DELINEATOR;
+    const seaOpen = mouths === null || !inMouth(mouths, z, -1);
+    const landOpen = mouths === null || !inMouth(mouths, z, 1);
+    t.sea[e] = !seaOpen ? NOTHING : railAt(SEA, z, e * STEPS) ? ON_RAIL : DELINEATOR;
+    t.land[e] = !landOpen ? NOTHING : railAt(LAND, z, e * STEPS) ? ON_RAIL : DELINEATOR;
     const put = (side: number, what: number, info: number): void => {
-      if ((side === SEA ? t.sea : t.land)[e] === ON_RAIL) return;
+      if ((side === SEA ? t.sea : t.land)[e] === ON_RAIL || (side === SEA ? !seaOpen : !landOpen)) return;
       (side === SEA ? t.sea : t.land)[e] = what;
       (side === SEA ? t.seaInfo : t.landInfo)[e] = info;
     };

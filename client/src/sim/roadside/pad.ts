@@ -21,6 +21,7 @@ import { polesIn } from "../town/powerLine.js";
 import { KNOCK_BOX, KNOCK_LOSS, KNOCK_RADIUS, type Knockable } from "../town/knockables.js";
 import { pushOut, STRIDE, type TownSolids } from "../town/solid.js";
 import { reachOf } from "../furniture/slots.js";
+import { mouthFor } from "./mouth.js";
 import { PAD_U_HI, PAD_U_LO, PAD_HALF, PAD_Z, PAD_KIND, PAD_SIDE, heldTable, loadPad, padAtU } from "./lookup.js";
 import type { StopTable } from "./stops.js";
 import { APRON_LOT_HALF, APRON_ROAD_HALF, APRON_ROAD_U, LOT_INSET, PULLOFF, RAIL_GAP, RAIL_HALF, RAIL_U, SIGN_AHEAD, SIGN_U, STATION } from "./tunables.js";
@@ -52,9 +53,7 @@ export const BENCH_U = 12;
 export const BENCH_DZ = -9;
 export const BIN_U = 11.7;
 export const BIN_DZ = 10;
-/** How far the drive's mouth may be moved along the pad to clear a pole, and the clearance it keeps of one, metres. */
-export const MOUTH_SHIFT_MOST = 12;
-export const MOUTH_POLE_CLEAR = 6.5;
+export { MOUTH_POLE_CLEAR, MOUTH_SHIFT_MOST } from "./mouth.js";
 
 /** A run of rail, a bench and the rest, as the drawing reads them: all by (across from the centre line, along z). */
 export type PadSign = { readonly u: number; readonly z: number; /** +1 read by northbound traffic (faces -z), -1 by southbound. */ readonly reads: 1 | -1; readonly id: number };
@@ -117,20 +116,6 @@ export function tangentOf(t: StopTable, z: number): readonly [number, number] {
   const dx = centreOf(t, z + STATION / 2) - centreOf(t, z - STATION / 2);
   const len = sqrt(dx * dx + STATION * STATION);
   return [dx / len, STATION / len];
-}
-
-/** The drive's mouth for stop `i`: the table's station moved by the least of 0, +-2, ... that keeps `MOUTH_POLE_CLEAR` of every pole of the power line. */
-function mouthFor(seed: number, zc: number): number {
-  const poles = polesIn(seed, zc - MOUTH_SHIFT_MOST - MOUTH_POLE_CLEAR - 2, zc + MOUTH_SHIFT_MOST + MOUTH_POLE_CLEAR + 2);
-  for (let shift = 0; shift <= MOUTH_SHIFT_MOST; shift += 2) {
-    for (const sign of shift === 0 ? [1] : [1, -1]) {
-      const m = zc + sign * shift;
-      let clear = true;
-      for (const p of poles) if (abs(p.z - m) < MOUTH_POLE_CLEAR) clear = false;
-      if (clear) return m;
-    }
-  }
-  return zc;
 }
 
 /** The layout of the world's pull-offs from a table held by this thread. */
