@@ -10,6 +10,10 @@
  *                                    for the terminal on the cove)
  *   /town.html?sheet=12&from=1       a contact sheet: twelve towns from consecutive seeds, each with its
  *                                    name, what it was founded for and its bearings under it
+ *   /town.html?stops=20261121        the coast highway's stops for a world, as the game's own code makes them: a strip in slots of 256 m
+ *                                    like the survey's sheet, with a cut limit (&cut=6, 10 or 20) and &sea=1 for both sides; &prepare=1 makes
+ *                                    the table in a worker too and says whether it came back equal to the page's own;
+ *                                    ?stops=sheet&from=20261121,1,7 draws several worlds
  */
 import { planTown } from "../sim/town/plan.js";
 import type { TownPlan } from "../sim/town/types.js";
@@ -24,6 +28,10 @@ import { BOAT_FILL, DISTRICT_FILL, JUNCTION_FILL, LAND_SHADE, STREET_STROKE, UNI
 import { hasPavement } from "../sim/town/junctions.js";
 import { estuaryZones } from "../sim/town/port/estuary/zones.js";
 import { estuaryEnd } from "../sim/town/shore.js";
+import { countByKind, stopsDigest } from "../sim/roadside/stops.js";
+import { installStops, prepareStops } from "../sim/roadside/prepare.js";
+import { KIND_NAMES, stopsSheetSvg } from "./stopsSvg.js";
+import { stripInput } from "./stopsMake.js";
 
 const STYLE = `
   body { font-family: ui-monospace, monospace; }
@@ -393,8 +401,93 @@ function showSheet(root: HTMLElement, count: number, from: number): void {
   root.append(sheet);
 }
 
+/** The development page's proof of the prepare hook: one round trip to a worker and back gives the table the page's own thread makes. */
+async function prepareRoundTrip(seed: number): Promise<string> {
+  const t0 = performance.now();
+  const worker = new Worker(new URL("./stopsWorker.ts", import.meta.url), { type: "module" });
+  const reply = await new Promise<{ table: ReturnType<typeof prepareStops>; ms: number }>((resolve, reject) => {
+    worker.onmessage = (e): void => resolve(e.data as { table: ReturnType<typeof prepareStops>; ms: number });
+    worker.onerror = (e): void => reject(new Error(e.message));
+    worker.postMessage({ seed });
+  });
+  const trip = performance.now() - t0;
+  worker.terminate();
+  const t1 = performance.now();
+  const mine = prepareStops(seed);
+  const own = performance.now() - t1;
+  const equal = stopsDigest(reply.table) === stopsDigest(mine);
+  const installed = installStops(seed, reply.table);
+  document.body.dataset.roundtrip = equal ? "equal" : "different";
+  return `prepare round trip: ${equal ? "equal" : "DIFFERENT"} (digest ${stopsDigest(reply.table)} from the worker, ${stopsDigest(mine)} from this thread; ${reply.table.n} stops); installed: ${installed}; the worker made it in ${reply.ms.toFixed(0)} ms, the round trip took ${trip.toFixed(0)} ms, this thread made it in ${own.toFixed(0)} ms (a functional proof, not a timing)`;
+}
+
+function showStops(root: HTMLElement, seeds: number[], cut: number, sea: boolean): void {
+  root.replaceChildren();
+  const sides = sea ? 2 : 1;
+  const wrap = el("div", { class: "sheet" });
+  wrap.append(el("h1", { textContent: "The coast highway's stops" }), el("div", { class: "sub", textContent: `world ${seeds.join(", ")} - cut allowed ${cut} m - ${sea ? "both sides" : "land side"} - generator version of the stops 1` }));
+  const input = el("input", { type: "number", value: String(seeds[0]) });
+  input.onchange = () => {
+    setParams({ stops: String(Math.floor(Number(input.value) || 1)) });
+    render(root);
+  };
+  const cutSel = el("select", {});
+  for (const c of [6, 10, 20]) cutSel.append(el("option", { value: String(c), textContent: `${c} m`, selected: c === cut }));
+  cutSel.onchange = () => {
+    setParams({ cut: cutSel.value });
+    render(root);
+  };
+  const seaBox = el("input", { type: "checkbox", checked: sea });
+  seaBox.onchange = () => {
+    setParams({ sea: seaBox.checked ? "1" : null });
+    render(root);
+  };
+  wrap.append(el("div", { class: "bar" }, input, el("label", {}, "cut ", cutSel), el("label", {}, seaBox, " sea side too")));
+  const inputs = seeds.map((s) => stripInput(s, cut, sides));
+  const svgHost = el("div", { class: "stops" });
+  svgHost.innerHTML = stopsSheetSvg(inputs, cut, sides);
+  svgHost.style.overflowX = "auto";
+  svgHost.style.background = "#fff";
+  wrap.append(svgHost);
+  for (const inp of inputs) {
+    const t = inp.table;
+    const kinds = countByKind(t);
+    wrap.append(
+      el("h2", { textContent: `world ${inp.seed}: ${t.n} stops (${KIND_NAMES.map((n, k) => `${kinds[k]} ${n}`).join(", ")}), digest ${stopsDigest(t)}` }),
+    );
+    const table = el("table", { class: "counts" });
+    for (let i = 0; i < t.n; i++) {
+      table.append(
+        el("tr", {}, ...[`${i}`, KIND_NAMES[t.kind[i] as number]!, `slot ${t.slot[i]}`, `z ${t.z[i]}`, t.side[i] === 1 ? "land" : "sea", `${(t.cut[i] as number).toFixed(1)} m cut`, `${t.length[i]} x ${t.depth[i]} m`].map((c) => el("td", { textContent: c }))),
+      );
+    }
+    wrap.append(table);
+  }
+  const report = el("div", { class: "sub", id: "roundtrip" });
+  if (params().get("prepare") === "1") {
+    report.textContent = "prepare round trip: running...";
+    prepareRoundTrip(seeds[0]!).then(
+      (line) => (report.textContent = line),
+      (err: unknown) => {
+        document.body.dataset.roundtrip = "failed";
+        report.textContent = `prepare round trip failed: ${String(err)}`;
+      },
+    );
+  }
+  wrap.append(report);
+  root.append(wrap);
+}
+
 function render(root: HTMLElement): void {
   const q = params();
+  const stops = q.get("stops");
+  if (stops !== null) {
+    const cutQ = Number(q.get("cut") ?? "10");
+    const cut = [6, 10, 20].includes(cutQ) ? cutQ : 10;
+    const seeds = (stops === "sheet" ? (q.get("from") ?? "20261121,1,7") : stops).split(",").map((n) => Math.floor(Number(n) || 1));
+    showStops(root, seeds, cut, q.get("sea") === "1");
+    return;
+  }
   const sheet = q.get("sheet");
   if (sheet !== null) {
     const count = Math.max(1, Math.min(48, Math.floor(Number(sheet) || 12)));
