@@ -45,7 +45,7 @@ describe("the empty game as the page that runs a session is handed it", () => {
   it("is drawn with the engine's own and the town's parts, and heard with the car's voice and a room's murmur on the bus", () => {
     const game = code("game.ts");
     // The renderer is told, from the rules' own constant, that the walkers float (the camera rides the waves).
-    expect(game).toContain("return (canvas, level, forest, options) => createLiteRenderer<WalkState, Walker, NoPartsApi>(canvas, level, forest, { ...options, floatsInWater: WALK_RULES.floatsInWater }, town);");
+    expect(game).toContain("return (canvas, level, forest, options) => (holdStops(forest), createLiteRenderer<WalkState, Walker, NoPartsApi>(canvas, level, forest, { ...options, floatsInWater: WALK_RULES.floatsInWater }, town));");
     expect(game).toContain("renderer: walkRenderer(townParts),");
     // The game's own sound is the car's voice and the murmur of a room heard through its wall, as one (`game/sound.ts`).
     expect(game).toContain("audio: () => playSound.session(),");

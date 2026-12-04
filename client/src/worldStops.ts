@@ -20,3 +20,12 @@ export function withStops(game: WorldWorkGame): WorldWorkGame {
     },
   };
 }
+
+/**
+ * The page thread's own table, where the prep worker did not deliver it (the engine installs nothing on "no-worker", "failed" or "timeout"): made here, outside any sample, at the head of each page-side entry that
+ * receives the forest (`game.ts`: the renderer's function, `host` and `join`), before the world or the renderer reads the ground. Answers whether it had to make it: nothing where the table is held, which is the
+ * normal flow, and then it costs one check.
+ */
+export function holdStops(forest: { readonly seed: number } | null): boolean {
+  return forest === null ? false : ensureStops(forest.seed);
+}
