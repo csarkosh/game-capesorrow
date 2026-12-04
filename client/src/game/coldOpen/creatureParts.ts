@@ -18,6 +18,8 @@
  *   counts it seen) and hidden under that, coming in under its glow's fade.
  * - **Its smear**: while a part shakes (`stage.shake.shaking`, its own joint or one it hangs from), it is drawn again at each of the
  *   shake's kept poses (17, 33 and 50 ms ago, `SMEAR_LAGS`), fainter the older (`SMEAR_OPACITY`), so it reads as a blur and not a strobe.
+ *   Under a fade, a shaking part's own draw is thinned so that it and its copies over one another sum to the figure's fade, as a still
+ *   part's one draw does. The smoke's streams are held on the mean of the pose now and the kept poses while anything shakes.
  *   Three copies of every segment's mesh are made with the figure, on the body's own material, under an opacity of 1 from their making
  *   (so their draws are the fading body's blended form, made then, never at a burst's first frame), sorted at the figure's one point in the
  *   fading body's place (`BODY_FADED_ORDER`), hidden while the part is still. Each is faded with the figure and gone with it; where the
@@ -64,8 +66,8 @@ import type { RenderGame, RenderMakeLate, RenderPlayer, RenderState } from "@csa
 import { HALATION_KERNEL, HALATION_RATIO } from "@csarkosh/engine/game/postFrame";
 import { glowParams } from "@csarkosh/engine/game/postParams";
 import { exposureUnder } from "@csarkosh/engine/game/weather";
-import { creatureSkeleton, posePlaces, type SegmentPlace } from "./creatureSkeleton.js";
-import { SMEAR_LAGS, type Joint } from "./twitch.js";
+import { creatureSkeleton, meanPose, posePlaces, type SegmentPlace } from "./creatureSkeleton.js";
+import { JOINTS, SMEAR_LAGS, type Joint } from "./twitch.js";
 import type { DoorLeaf, Placed, Stage } from "./director.js";
 import {
   CARD, HOME_LAMP, HOME_LIGHT, TINTS, glowPlugin, homeFalloffAt, homeGainAt, homeNearPlugin, homeScaleAt, localCard, type CardShape, type HomeLightValues,
@@ -278,6 +280,10 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
     let movedBy: Joint[][] = [];
     const smeared: boolean[] = [];
     let smears = true;
+    /** Whether any joint shakes this frame; the mean of the pose now and the kept poses (the smoke's hold); each body segment's opacity as last set. */
+    let shakingAny = false;
+    const meanPlaces: SegmentPlace[] = [];
+    const bodyOpacity: number[] = [];
     let card: Mesh | null = null;
     let home: Mesh | null = null;
     let homeAt: Placed | null = null;
@@ -327,6 +333,7 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
             if (mesh.renderOrder !== order) mesh.renderOrder = order;
           }
           setMeshOpacity(mesh, i < bodyCount ? fade : fade * SMOKE_OPACITY);
+          if (i < bodyCount) bodyOpacity[i] = fade;
         }
         figureOpacity = fade;
         return true;
@@ -423,6 +430,15 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
         });
         smeared.length = segs.length;
         smeared.fill(false);
+        meanPlaces.length = 0;
+        for (let i = 0; i < segs.length; i++) meanPlaces.push({ x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 });
+        for (let k = 0; k < smearPlaces.length; k++) {
+          const at = smearPlaces[k] as SegmentPlace[];
+          at.length = 0;
+          for (let i = 0; i < segs.length; i++) at.push({ x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 });
+        }
+        bodyOpacity.length = segs.length;
+        bodyOpacity.fill(1);
         smear.length = 0;
         smearShown.length = 0;
         smears = true;
@@ -547,11 +563,21 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
               mesh.rotationQuaternion.z = p.qz;
               mesh.rotationQuaternion.w = p.qw;
             }
-            // Its smoke with it, at the visit's size: the streams down the body as posed, turned to the eye; the pool laid where it stands.
+            // While anything shakes, its kept poses posed (the smear's copies and the smoke's hold).
+            shakingAny = false;
+            if (shake !== null) for (let m = 0; m < JOINTS.length && !shakingAny; m++) shakingAny = shake.shaking[JOINTS[m] as Joint];
+            if (shakingAny && shake !== null) {
+              for (let k = 0; k < smearPlaces.length; k++) {
+                const then = shake.past[k];
+                if (then !== undefined) posePlaces(creatureSkeleton(), then.angles, c, stage.eye, smearPlaces[k] as SegmentPlace[], then.head);
+              }
+            }
+            // Its smoke with it, at the visit's size: the streams down the body as posed (while it shakes, its pose now and its kept
+            // poses' mean, so they hold through the shaking and do not flicker with it), turned to the eye; the pool laid where it stands.
             const n = stage.smoke?.visit ?? 1;
             let moved = false;
             if (streams !== null && maker !== null) {
-              streamPositions(creatureSkeleton(), places, stage.eye, n, streamPos);
+              streamPositions(creatureSkeleton(), shakingAny ? meanPose(places, smearPlaces, meanPlaces) : places, stage.eye, n, streamPos);
               updateMeshPositions(maker.engine, streams, streamPos);
             }
             // A new place is marked in the frame the figure appears there, and its pool laid in the next: the ground is never read in the
@@ -584,7 +610,7 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
           let any = false;
           for (let i = 0; i < smeared.length; i++) {
             let on = false;
-            if (shake !== null && want && smears && figureFades) {
+            if (shake !== null && shakingAny && c !== null && want && smears && figureFades) {
               const by = movedBy[i] as Joint[];
               for (let m = 0; m < by.length && !on; m++) on = shake.shaking[by[m] as Joint];
             }
@@ -594,10 +620,8 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
           for (let k = 0; k < smear.length; k++) {
             const copies = smear[k] as Mesh[];
             const shown = smearShown[k] as boolean[];
-            if (any && shake !== null && c !== null) {
-              const then = shake.past[k];
+            if (any) {
               const at = smearPlaces[k] as SegmentPlace[];
-              if (then !== undefined) posePlaces(creatureSkeleton(), then.angles, c, stage.eye, at, then.head);
               const o = Math.min(1, stage.fade) * (SMEAR_OPACITY[k] as number);
               if (o !== smearOpacity[k]) {
                 try {
@@ -620,6 +644,24 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
               }
             }
             for (let i = 0; i < copies.length; i++) shown[i] = show(copies[i] as Mesh, smears && smeared[i] === true, shown[i] === true);
+          }
+          // Under a fade, a shaking part's own draw thinned so it and its copies, over one another, sum to the fade as a still part's one
+          // draw does: 1 - (1 - own) x the copies' (1 - each) = fade. Whole at a fade of 1.
+          if (want && figureFades) {
+            const f = Math.min(1, stage.fade);
+            let through = 1;
+            for (let k = 0; k < SMEAR_OPACITY.length; k++) through *= 1 - f * (SMEAR_OPACITY[k] as number);
+            const thinned = f >= 1 ? 1 : Math.max(0, 1 - (1 - f) / through);
+            for (let i = 0; i < bodyCount; i++) {
+              const o = smears && smeared[i] === true && f < 1 ? thinned : f;
+              if (o === bodyOpacity[i]) continue;
+              try {
+                setMeshOpacity(body[i] as Mesh, o);
+                bodyOpacity[i] = o;
+              } catch {
+                // Faded whole with the figure, as fadeFigure left it.
+              }
+            }
           }
           // The pool with them once it is laid where the figure stands.
           if (pool !== null) poolShown = show(pool, want && c !== null && c.x === laid.x && c.z === laid.z && (stage.smoke?.visit ?? 1) === laid.n, poolShown);

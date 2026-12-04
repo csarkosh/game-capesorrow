@@ -7,12 +7,13 @@ import { LINE_AT, OUT, STEPS, barExitAt, barExitScript, type BarExitKey } from "
 import { coldSoundCues, type ColdBeat, type SceneBeat } from "../../src/game/coldOpen/coldCues.js";
 import { CATCH_SWELL_MS } from "../../src/game/coldOpen/coldCatch.js";
 import {
-  BREATH_FRIGHTENED_PEAK, BREATH_HELD_DB, BREATH_SETTLED_PEAK, COLD_MIX, SUM_CEILING_DB, SUM_MARGIN_DB, SWELL_PEAK, dbGain, swellLevel, visitHitDb, visitMotifLevel,
+  BREATH_FRIGHTENED_PEAK, BREATH_HELD_DB, BREATH_SETTLED_PEAK, COLD_MIX, RATTLE_SUM, SUM_CEILING_DB, SUM_MARGIN_DB, SWELL_PEAK, dbGain, snapDb, swellLevel, visitHitDb, visitMotifLevel,
 } from "../../src/game/coldOpen/coldMix.js";
 import { VISIT_HIT, VISIT_HITS } from "../../src/game/coldOpen/coldRenders.js";
 import { whole } from "../../src/game/coldOpen/sound/dsp.js";
 import type { Stereo } from "../../src/game/coldOpen/sound/dsp.js";
-import { DOOR_LEAF_HEIGHT, MURMUR_LEVEL, MURMUR_VOICES, SNAPS_A_FRAME, createColdOpenSide, type SceneDirector } from "../../src/game/coldOpen/coldSide.js";
+import { DOOR_LEAF_HEIGHT, MURMUR_LEVEL, MURMUR_VOICES, RATTLE_AFTER_HIT, RATTLE_LEAD, createColdOpenSide, type SceneDirector } from "../../src/game/coldOpen/coldSide.js";
+import { RATTLES_A_SPAN, RATTLE_SPAN, TICK } from "../../src/game/coldOpen/twitch.js";
 import { herParts, openingEnds } from "../../src/game/coldOpen/herVoice.js";
 import type { ColdDoor, ColdOpening } from "../../src/game/coldOpen/coldWorld.js";
 import { DIRECTOR, emptyStage, pinholeView, type Stage } from "../../src/game/coldOpen/director.js";
@@ -54,12 +55,12 @@ function voiceBuffer(seconds: number, peak: number): AudioBuffer {
  * The side on a host that stands in for the engine's: the input's sampler (its look, set by `setLook`, moved by the mouse), the HUD, the
  * scene's sound (its beats, her voice and the bar's), and a camera at her eye facing her look. `scene` is what steps the scene.
  */
-function sideOn(director: SceneDirector, opts: { opening?: ColdOpening | null; peak?: number; start?: { x: number; z: number; yaw: number }; hitAfter?: number; scare?: () => unknown; party?: () => boolean } = {}) {
+function sideOn(director: SceneDirector, opts: { opening?: ColdOpening | null; peak?: number; start?: { x: number; z: number; yaw: number }; hitAfter?: number | ((seconds: number) => number); scare?: () => unknown; party?: () => boolean } = {}) {
   const log: Log = [];
   /** The visits whose hit's tail the side asked for (`coldHitAfter`). */
   const hitAfterAsked: (number | undefined)[] = [];
-  /** The joints' snaps as the side asks the scene's sound for them: their level and where they are heard. */
-  const snaps: { level: number; pan: number }[] = [];
+  /** The joints' snaps as the side asks the scene's sound for them: their level, where they are heard, how long after now, and the frame. */
+  const snaps: { level: number; pan: number; after: number; frame: number }[] = [];
   const live = { engaged: true, suppressed: false };
   /** The input's own look, as the engine's sampler keeps it: what a sample reads, and what the mouse moves. */
   const sampler = { yaw: opts.start?.yaw ?? 0, pitch: 0 };
@@ -117,8 +118,8 @@ function sideOn(director: SceneDirector, opts: { opening?: ColdOpening | null; p
       coldMix: () => ({ ...COLD_MIX }), coldMaster: () => null, coldEnd: no, coldZip: no, coldVisitHit: no,
       coldSwell: () => void log.push("swell"),
       coldHoldBreath: (seconds: number) => void log.push(`holdBreath ${seconds.toFixed(3)}`),
-      coldHitAfter: (_seconds: number, n?: number) => (hitAfterAsked.push(n), opts.hitAfter ?? 1),
-      coldSnap: (level: number, pan: number) => void snaps.push({ level, pan }),
+      coldHitAfter: (seconds: number, n?: number) => (hitAfterAsked.push(n), typeof opts.hitAfter === "function" ? opts.hitAfter(seconds) : (opts.hitAfter ?? 1)),
+      coldSnap: (level: number, pan: number, after = 0) => void snaps.push({ level, pan, after, frame: tick }),
     },
   };
   const heard: ColdBeat[] = [];
@@ -462,7 +463,8 @@ describe("a visit, through the side", () => {
       // A file that peaks at full scale: the worst there could be. The last with its hold, the swell rising under it.
       const turn = n === 7 ? VISITS[6]!.turn : 0;
       const beats: SceneBeat[] = n === 7 ? [visitBeat(n, head, turn), { kind: "hold", head }] : [visitBeat(n, head, 0)];
-      const r = sideOn(scripted({ 2: beats }), { peak: 1, hitAfter: share });
+      // The hit's tail as asked: from her lead on, and from the rattle's earliest on.
+      const r = sideOn(scripted({ 2: beats }), { peak: 1, hitAfter: (seconds) => peakOfStereo(hit, seconds) / peakOfStereo(hit) });
       await settle();
       let held = "";
       for (let i = 0; i < 60 && !r.log.some((l) => l.startsWith("speak 2")); i++) r.frame();
@@ -481,9 +483,13 @@ describe("a visit, through the side", () => {
       const swell = n === 7 ? pinned("swell") * swellLevel(at * DT + HER_MANIFEST[n]!.seconds, null, COLD_MIX) : 0;
       // The build's frames under the last's hold: a frame's tear and crackle together, levelled up to the burst's ceiling.
       const build = n === 7 ? dbGain(COLD_MIX.burst) : 0;
+      // The creature's rattle at its loudest: as many dry snaps at once as the cap and their tails allow, each at the visit's level.
+      const rattle = RATTLE_SUM * dbGain(snapDb(n, COLD_MIX));
+      // No rattle sounds in the hit's first `RATTLE_AFTER_HIT`: until then the hit whole, from then its tail and the rattle.
+      const shareR = peakOfStereo(hit, RATTLE_AFTER_HIT) / peakOfStereo(hit);
       const hitDb = dbGain(visitHitDb(n, COLD_MIX));
-      const after = hitDb * share + motif + breath + swell + build + level * 1;
-      const before = hitDb + motif + breath + swell + build + 0.05 * level;
+      const after = hitDb * share + motif + breath + swell + build + rattle + level * 1;
+      const before = Math.max(hitDb, hitDb * shareR + rattle) + motif + breath + swell + build + 0.05 * level;
       expect(after, `${choice} visit ${n}`).toBeLessThanOrEqual(dbGain(SUM_CEILING_DB - SUM_MARGIN_DB) + 1e-9);
       expect(before, `${choice} visit ${n}`).toBeLessThanOrEqual(dbGain(SUM_CEILING_DB - SUM_MARGIN_DB) + 1e-9);
       expect(after, `${choice} visit ${n}`).toBeLessThan(dbGain(SUM_CEILING_DB));
@@ -683,9 +689,7 @@ describe("the creature's twitching, through the side", () => {
     const seen: string[] = [];
     let smeared = 0;
     for (let i = 0; i < 10 * FPS; i++) {
-      const before = r.snaps.length;
       r.frame(0);
-      expect(r.snaps.length - before).toBeLessThanOrEqual(SNAPS_A_FRAME);
       seen.push(JSON.stringify(r.stageOf().joints));
       const shake = r.stageOf().shake!;
       expect(shake.past).toHaveLength(3);
@@ -699,7 +703,13 @@ describe("the creature's twitching, through the side", () => {
       expect(s.level).toBeGreaterThan(0);
       expect(s.level).toBeLessThanOrEqual(1);
       expect(s.pan).toBeGreaterThan(0.7);
+      // A short way ahead of now, at its own step of the clock.
+      expect(s.after).toBeGreaterThanOrEqual(0);
+      expect(s.after).toBeLessThanOrEqual(RATTLE_LEAD);
     }
+    // At most 3 in any 33 ms, as they will sound (each frame's end, its count of frames, and how long after it).
+    const when = r.snaps.map((s) => s.frame * DT + s.after).sort((a, b) => a - b);
+    for (let i = 0; i + RATTLES_A_SPAN < when.length; i++) expect(when[i + RATTLES_A_SPAN]! - when[i]!).toBeGreaterThanOrEqual(RATTLE_SPAN * TICK - 1e-6);
     // Paused: the joints stand still and nothing is heard.
     r.live.engaged = false;
     const held = JSON.stringify(r.stageOf().joints);
@@ -717,6 +727,94 @@ describe("the creature's twitching, through the side", () => {
       expect(Object.values(st.shake?.shaking ?? {}).some((on) => on)).toBe(false);
     }
     expect(calm.snaps).toEqual([]);
+  }, 60_000);
+
+  it("hears each rattle at its own step of the clock: the same times and the same count at 30 and at 144 frames a second", async () => {
+    const heardAt = async (fps: number): Promise<string[]> => {
+      const r = sideOn(standing({ x: 20, z: 10 }, 7, false, { now: false }, 0), {});
+      await settle();
+      let hitStart = -1;
+      const out: string[] = [];
+      let played = 0;
+      for (let i = 0; played < 4 - 1e-9; i++) {
+        const heard = r.heard.length;
+        const before = r.snaps.length;
+        r.frame(0, null, 1 / fps);
+        if (hitStart < 0 && r.heard.slice(heard).some((b) => b.kind === "hit")) hitStart = played;
+        played += 1 / fps;
+        // The rattle's played time from the hit's frame: the frame's end, how long after it, less the lead.
+        for (const s of r.snaps.slice(before)) out.push(`${(played + s.after - RATTLE_LEAD - hitStart).toFixed(6)} ${s.pan.toFixed(6)}`);
+      }
+      expect(hitStart).toBeGreaterThanOrEqual(0);
+      return out.filter((x) => Number(x.split(" ")[0]) <= 3.9);
+    };
+    const a = await heardAt(30);
+    const b = await heardAt(144);
+    expect(a.length).toBeGreaterThan(40);
+    expect(a).toEqual(b);
+  }, 60_000);
+
+  it("sounds no rattle in the hit's first 20 ms, even where the hit's frame is long", async () => {
+    expect(RATTLE_AFTER_HIT).toBeCloseTo(0.02, 9);
+    for (const first of [1 / 144, 1 / 30, 0.1]) {
+      const r = sideOn(standing({ x: 20, z: 10 }, 7, false, { now: false }, 0), {});
+      await settle();
+      let played = 0;
+      let hitEnd = -1;
+      const after: number[] = [];
+      for (let i = 0; played < 1 - 1e-9; i++) {
+        const heard = r.heard.length;
+        const before = r.snaps.length;
+        // Every frame its own length until the hit's, which is `first` long.
+        const dt = hitEnd < 0 ? first : 1 / 60;
+        r.frame(0, null, dt);
+        played += dt;
+        if (hitEnd < 0 && r.heard.slice(heard).some((b) => b.kind === "hit")) hitEnd = played;
+        // How long after the hit each sounds: the hit at its frame's end, each rattle at its own frame's end and its delay.
+        if (hitEnd >= 0) for (const s of r.snaps.slice(before)) after.push(played + s.after - hitEnd);
+      }
+      expect(after.length, `hit frame ${first}`).toBeGreaterThan(0);
+      for (const t of after) expect(t, `hit frame ${first}`).toBeGreaterThanOrEqual(RATTLE_AFTER_HIT - 1e-9);
+    }
+  }, 60_000);
+
+  it("settles the shake at the catch: every part at rest and nothing kept for the smear, through the catch's frames", async () => {
+    const stage = emptyStage();
+    let frame = 0;
+    let catchAt = Infinity;
+    const figure = { x: 3, y: 0, z: 8, yaw: Math.PI };
+    const head = { x: 3, y: 9.6, z: 8 };
+    const director: SceneDirector = {
+      stage,
+      step: () => {
+        frame++;
+        stage.creature = figure;
+        if (frame === 1) return [visitBeat(7, head, 0), { kind: "hold", head }];
+        if (frame === catchAt) return [{ kind: "catch", x: head.x, z: head.z }];
+        return [];
+      },
+      state: () => ({ phase: "shown", played: 0, visits: 7, on: 7, distance: 8, fade: 1, searching: null, how: "rule", record: [], calm: false }),
+      next: () => undefined,
+    };
+    const r = sideOn(director, {});
+    await settle();
+    const moving = (): boolean => Object.values(r.stageOf().joints ?? {}).some((j) => Math.hypot(j.yaw, j.pitch, j.roll) > 0);
+    // Shaking when the catch comes.
+    for (let i = 0; i < 10 * FPS && (i < 2 * FPS || !moving()); i++) r.frame(0);
+    expect(moving()).toBe(true);
+    catchAt = frame + 1;
+    r.frame(0);
+    expect(r.heard.some((b) => b.kind === "catch")).toBe(true);
+    const snaps = r.snaps.length;
+    for (let i = 0; i < FPS; i++) {
+      const st = r.stageOf();
+      for (const j of Object.values(st.joints!)) expect(Math.hypot(j.yaw, j.pitch, j.roll), `frame ${i}`).toBe(0);
+      expect(Object.values(st.shake!.shaking).some((on) => on), `frame ${i}`).toBe(false);
+      for (const p of st.shake!.past) for (const j of Object.values(p.angles)) expect(Math.hypot(j.yaw, j.pitch, j.roll)).toBe(0);
+      expect([st.shake!.head.x, st.shake!.head.y, st.shake!.head.z]).toEqual([0, 0, 0]);
+      r.frame(0);
+    }
+    expect(r.snaps.length).toBe(snaps);
   }, 60_000);
 
   it("keeps the smoke on the stage at the visit on it, its clock run by played time: still in a pause, and under a fifth as fast under calm", async () => {

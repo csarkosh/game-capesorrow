@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
-  HEAD_SHAKE, HEAD_SHIFT, JOINTS, LIMB_SHAKE, SHAKE_HZ, SMEAR_LAGS, TICK, createTwitch, type Joint,
+  ACROSS_RATE, HEAD_TRAVEL, JOINTS, LIMB_TRAVEL, RATTLES_A_SPAN, RATTLE_SPAN, SHAKE_HZ, SMEAR_LAGS, TICK, createTwitch, type Joint,
 } from "../../src/game/coldOpen/twitch.js";
+import { creatureSkeleton, poseSkeleton } from "../../src/game/coldOpen/creatureSkeleton.js";
 import { FADE_OUT, VISITS } from "../../src/game/coldOpen/visits.js";
 
 /**
@@ -11,7 +13,6 @@ import { FADE_OUT, VISITS } from "../../src/game/coldOpen/visits.js";
  * and the same seed shaking the same way at any frame rate.
  */
 
-const DEG = Math.PI / 180;
 
 type Frame = {
   angles: Record<Joint, [number, number, number]>;
@@ -155,41 +156,138 @@ describe("the shake", () => {
     expect(spread / n).toBeGreaterThan(0.2);
   });
 
-  it("shakes harder the nearer it comes: the head 8 to 25 degrees, the limbs 5 to 20, and the head a few centimetres side to side", () => {
-    expect(HEAD_SHAKE.map((a) => a / DEG)).toEqual([8, 25].map((d) => expect.closeTo(d, 9)));
-    expect(LIMB_SHAKE.map((a) => a / DEG)).toEqual([5, 20].map((d) => expect.closeTo(d, 9)));
+  it("shakes harder the nearer it comes, by how far its tip travels: the head's 5 to 30 cm, the hands' and feet's 10 to 45 cm", () => {
+    expect([...HEAD_TRAVEL]).toEqual([0.05, 0.3]);
+    expect([...LIMB_TRAVEL]).toEqual([0.1, 0.45]);
+    const sk = creatureSkeleton();
+    const segs = sk.segments;
+    // Far ahead, so the head's turn to the eye is the same at rest and moved.
+    const at = { x: 0, y: 0, z: 0, yaw: 0 };
+    const eye = { x: -0.15, y: 9.3, z: 1e5 };
+    /** Each joint's segment and all that hangs from it, and their corners once each. */
+    const below = (j: Joint): number[] => {
+      const top = segs.findIndex((g) => g.joint === j);
+      return segs.map((_, i) => i).filter((i) => {
+        for (let k = i; k >= 0; k = segs[k]!.parent) if (k === top) return true;
+        return false;
+      });
+    };
+    const corners = segs.map((g) => {
+      const seen = new Set<string>();
+      const out: number[] = [];
+      for (let i = 0; i < g.geometry.positions.length; i += 3) {
+        const key = `${g.geometry.positions[i]},${g.geometry.positions[i + 1]},${g.geometry.positions[i + 2]}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(g.geometry.positions[i]!, g.geometry.positions[i + 1]!, g.geometry.positions[i + 2]!);
+      }
+      return out;
+    });
+    const apply = (m: ArrayLike<number>, c: number[], k: number): [number, number, number] => [
+      c[k]! * m[0]! + c[k + 1]! * m[4]! + c[k + 2]! * m[8]! + m[12]!,
+      c[k]! * m[1]! + c[k + 1]! * m[5]! + c[k + 2]! * m[9]! + m[13]!,
+      c[k]! * m[2]! + c[k + 1]! * m[6]! + c[k + 2]! * m[10]! + m[14]!,
+    ];
+    const rest = poseSkeleton(sk, null, at, eye).map((m) => m.slice());
+    const lists = Object.fromEntries(JOINTS.map((j) => [j, below(j)])) as Record<Joint, number[]>;
+    const alone = Object.fromEntries(JOINTS.map((j) => [j, { yaw: 0, pitch: 0, roll: 0 }])) as Record<Joint, { yaw: number; pitch: number; roll: number }>;
+    const held: Float32Array[] = [];
+    /** How far the farthest-moving corner of joint `j`'s part goes, with only its own angles (and the head its shift). */
+    const travel = (j: Joint, a: { yaw: number; pitch: number; roll: number }, head: { x: number; y: number; z: number }): number => {
+      alone[j] = a;
+      const ms = poseSkeleton(sk, alone, at, eye, held, j === "head" ? head : null);
+      alone[j] = { yaw: 0, pitch: 0, roll: 0 };
+      let most = 0;
+      for (const i of lists[j]) {
+        const c = corners[i]!;
+        for (let k = 0; k < c.length; k += 3) {
+          const p = apply(ms[i]!, c, k);
+          const q = apply(rest[i]!, c, k);
+          most = Math.max(most, Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]));
+        }
+      }
+      return most;
+    };
+    const kind = (j: Joint): "head" | "limb" => (j === "head" || j === "neck" ? "head" : "limb");
     const mean: Record<"head" | "limb", number[]> = { head: [], limb: [] };
     for (let visit = 1; visit <= 7; visit++) {
       const share = (visit - 1) / 6;
-      const most = { head: HEAD_SHAKE[0] + (HEAD_SHAKE[1] - HEAD_SHAKE[0]) * share, limb: LIMB_SHAKE[0] + (LIMB_SHAKE[1] - LIMB_SHAKE[0]) * share };
+      const most = { head: HEAD_TRAVEL[0] + (HEAD_TRAVEL[1] - HEAD_TRAVEL[0]) * share, limb: LIMB_TRAVEL[0] + (LIMB_TRAVEL[1] - LIMB_TRAVEL[0]) * share };
       const peaks: Record<"head" | "limb", number[]> = { head: [], limb: [] };
-      let shift = 0;
-      for (const seed of [1, 2, 3, 4, 5, 6]) {
-        const f = run(seed, visit, false, 6, 1 / 120);
-        for (const j of JOINTS) {
-          const kind = j === "head" ? "head" : "limb";
-          for (const b of burstsOf(f, j)) {
-            // Never more than its visit's size, and in its middle near it.
-            expect(b.peak, `${j}, visit ${visit}`).toBeLessThanOrEqual(most[kind] + 1e-9);
-            expect(b.peak, `${j}, visit ${visit}`).toBeGreaterThanOrEqual(0.6 * most[kind]);
-            peaks[kind].push(b.peak);
+      for (const seed of [1, 2, 3]) {
+        const t = createTwitch(seed);
+        const peak = Object.fromEntries(JOINTS.map((j) => [j, 0])) as Record<Joint, number>;
+        for (let k = 0; k < 5 / TICK; k++) {
+          const s = t.step(TICK, visit, false);
+          for (const j of JOINTS) {
+            const a = s.angles[j];
+            if (a.yaw === 0 && a.pitch === 0 && a.roll === 0) {
+              if (peak[j] > 0) {
+                // A burst ended: never past its visit's travel, and never far short of it.
+                expect(peak[j], `${j}, visit ${visit}, seed ${seed}`).toBeLessThanOrEqual(most[kind(j)] * 1.03);
+                expect(peak[j], `${j}, visit ${visit}, seed ${seed}`).toBeGreaterThanOrEqual(0.4 * most[kind(j)]);
+                peaks[kind(j)].push(peak[j]);
+                peak[j] = 0;
+              }
+              continue;
+            }
+            peak[j] = Math.max(peak[j], travel(j, a, s.head));
           }
         }
-        for (const fr of f) {
-          const s = size(fr.head);
-          // The head's place moves only while it shakes, and a few centimetres at most.
-          if (!fr.shaking.head) expect(s).toBe(0);
-          expect(s).toBeLessThanOrEqual(HEAD_SHIFT[1] + 1e-9);
-          shift = Math.max(shift, s);
-        }
       }
-      expect(shift, `visit ${visit}`).toBeGreaterThanOrEqual(0.6 * (HEAD_SHIFT[0] + (HEAD_SHIFT[1] - HEAD_SHIFT[0]) * share));
-      mean.head.push(peaks.head.reduce((a, b) => a + b, 0) / peaks.head.length);
+      expect(peaks.limb.length, `visit ${visit}`).toBeGreaterThan(0);
+      // On the mean, near its visit's travel.
+      for (const k of ["head", "limb"] as const) {
+        if (peaks[k].length > 0) expect(peaks[k].reduce((a, b) => a + b, 0) / peaks[k].length, `${k}, visit ${visit}`).toBeGreaterThanOrEqual(0.65 * most[k]);
+      }
+      if (peaks.head.length > 0) mean.head.push(peaks.head.reduce((a, b) => a + b, 0) / peaks.head.length);
       mean.limb.push(peaks.limb.reduce((a, b) => a + b, 0) / peaks.limb.length);
     }
-    for (let n = 1; n < 7; n++) {
-      expect(mean.head[n]!, `head, visit ${n + 1} over ${n}`).toBeGreaterThan(mean.head[n - 1]!);
-      expect(mean.limb[n]!, `limbs, visit ${n + 1} over ${n}`).toBeGreaterThan(mean.limb[n - 1]!);
+    for (let n = 1; n < mean.head.length; n++) expect(mean.head[n]!, `head, ${n}`).toBeGreaterThan(mean.head[n - 1]!);
+    for (let n = 1; n < 7; n++) expect(mean.limb[n]!, `limbs, visit ${n + 1} over ${n}`).toBeGreaterThan(mean.limb[n - 1]!);
+  });
+
+  it("lays no swing near a multiple of 30 a second, so no frame rate shows it as a slow lean", () => {
+    for (let hz = SHAKE_HZ[0]; hz <= SHAKE_HZ[1] + 1e-9; hz += 0.05) {
+      for (const rate of [hz, hz * ACROSS_RATE]) {
+        const off = Math.abs(rate - 30 * Math.round(rate / 30));
+        expect(off, `${rate.toFixed(2)} Hz`).toBeGreaterThanOrEqual(5);
+      }
+    }
+  });
+
+  it("times each rattle by its step of the clock and hears at most 1 in any 33 ms, alike at 30 and at 144 frames a second", () => {
+    expect(RATTLE_SPAN * TICK).toBeCloseTo(1 / 30, 9);
+    expect(RATTLES_A_SPAN).toBe(1);
+    for (const visit of [1, 4, 7]) {
+      /** Every rattle at its played time from the beat, its joint and whether it is heard. */
+      const play = (dt: number): string[] => {
+        const t = createTwitch(31);
+        const out: string[] = [];
+        let played = 0;
+        for (let k = 0; played < 6 - 1e-9; k++) {
+          played += dt;
+          const s = t.step(dt, visit, false);
+          expect(s.rattleAge).toHaveLength(s.rattled.length);
+          expect(s.rattleHeard).toHaveLength(s.rattled.length);
+          s.rattled.forEach((j, i) => {
+            const age = s.rattleAge[i]!;
+            expect(age).toBeGreaterThanOrEqual(-1e-9);
+            expect(age).toBeLessThan(dt + TICK);
+            out.push(`${(played - age).toFixed(6)} ${j} ${s.rattleHeard[i]}`);
+          });
+        }
+        return out;
+      };
+      const a = play(1 / 30);
+      const b = play(1 / 144);
+      expect(a.length, `visit ${visit}`).toBeGreaterThan(0);
+      // Of the same played time: those within 6 s at both.
+      const upTo = (l: string[]): string[] => l.filter((x) => Number(x.split(" ")[0]) <= 5.9);
+      expect(upTo(a), `visit ${visit}`).toEqual(upTo(b));
+      const heard = a.filter((x) => x.endsWith("true")).map((x) => Number(x.split(" ")[0]));
+      for (let i = 0; i + RATTLES_A_SPAN < heard.length; i++) expect(heard[i + RATTLES_A_SPAN]! - heard[i]!, `visit ${visit}`).toBeGreaterThanOrEqual(RATTLE_SPAN * TICK - 1e-6);
+      if (visit === 7) expect(a.some((x) => x.endsWith("false"))).toBe(true);
     }
   });
 
@@ -422,6 +520,35 @@ describe("the shake", () => {
         for (let i = 0; i < 3; i++) expect(x.head[i]!).toBeCloseTo(y.head[i]!, 12);
       }
     }
+  });
+
+  it("makes nothing in the code each step and each frame runs: no closure, no array, no object, in the shake's steps and the pose", () => {
+    const made = ["=>", "new ", "function ", ".map(", ".flat(", ".filter(", ".slice(", "[...", "{ ...", "`"];
+    const check = (file: string, heads: readonly [string, string][]): void => {
+      const text = readFileSync(new URL(`../../src/game/coldOpen/${file}`, import.meta.url), "utf8");
+      for (const [head, end] of heads) {
+        const from = text.indexOf(head);
+        expect(from, head).toBeGreaterThanOrEqual(0);
+        const body = text.slice(from + head.length, text.indexOf(end, from)).replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
+        for (const m of made) expect(body.includes(m), `${file}: ${head} ${m}`).toBe(false);
+      }
+    };
+    check("twitch.ts", [
+      ["const tick = (): void => {", "\n  };\n"],
+      ["const report = (): void => {", "\n  };\n"],
+      ["const pose = (k: number): void => {", "\n  };\n"],
+      ["const begin = (k: number): void => {", "\n  };\n"],
+      ["const aim = (k: number): void => {", "\n  };\n"],
+      ["const lever = (k: number): number => {", "\n  };\n"],
+      ["step(dt, visit, calm) {", "\n    },\n"],
+    ]);
+    check("creatureSkeleton.ts", [
+      ["export function posePlaces(", "\n}\n"],
+      ["function holdClear(", "\n}\n"],
+      ["function poseSegment(", "\n}\n"],
+      ["function lowestOf(", "\n}\n"],
+      ["export function meanPose(", "\n}\n"],
+    ]);
   });
 
   it("makes nothing new as it steps: the same records, written in place", () => {

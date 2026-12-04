@@ -4,7 +4,7 @@
  * `serveRenders`), or, where there is none, on the page a slice a frame (`coldSound.ts`, `motifSound.ts`, `coldPageAudio.ts`).
  *
  * A job's samples are a list of stereo renders, in the order its sounds use them: one for most; for the steps, the left foot's
- * `STEP_VARIANTS` then the right's; for the snaps, each of `SNAP_VARIANTS`; for a visit's swell, none where its hit has none.
+ * `STEP_VARIANTS` then the right's; for the snaps, each dry one (those before `SNAP_WET`); for a visit's swell, none where its hit has none.
  */
 import { CATCH_SWELL_MS } from "./coldCatch.js";
 import type { ColdRender } from "./coldQueue.js";
@@ -26,7 +26,7 @@ import { hitFLead, hitFSwellWork, hitFWork } from "./sound/hitF.js";
 import { hitGWork } from "./sound/hitG.js";
 import { roarWork } from "./sound/roar.js";
 import { shriekWork } from "./sound/shriek.js";
-import { SNAP_VARIANTS, snapWork } from "./sound/snap.js";
+import { SNAP_WET, snapWork } from "./sound/snap.js";
 import { hitWork } from "./sound/sting.js";
 import { STEP_VARIANTS, stepWork, type Foot } from "./sound/steps.js";
 import { stringsWork } from "./sound/strings.js";
@@ -83,7 +83,8 @@ export function* renderWork(r: ColdRender, rate: number): Work<Stereo[]> {
 
     case "snap": {
       const out: Stereo[] = [];
-      for (let v = 0; v < SNAP_VARIANTS; v++) out.push(yield* snapWork(v, rate));
+      // The dry snaps the rattle plays; the wet creak is not played.
+      for (let v = 0; v < SNAP_WET; v++) out.push(yield* snapWork(v, rate));
       return out;
     }
     case "echo":

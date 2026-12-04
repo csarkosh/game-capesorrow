@@ -7,8 +7,9 @@
  * line still under way cut by the hit.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { COLD_MIX, snapDb, visitHitDb } from "../../src/game/coldOpen/coldMix.js";
-import { VISIT_HIT, VISIT_HITS, VISIT_SWELLS, VISITS_HIT, visitHitLead } from "../../src/game/coldOpen/coldRenders.js";
+import { COLD_MIX, RATTLE_SUM, snapDb, visitHitDb } from "../../src/game/coldOpen/coldMix.js";
+import { VISIT_HIT, VISIT_HITS, VISIT_SWELLS, VISITS_HIT, renderWork, visitHitLead } from "../../src/game/coldOpen/coldRenders.js";
+import { RATTLES_A_SPAN, RATTLE_SPAN, TICK } from "../../src/game/coldOpen/twitch.js";
 import { coldSound, type ColdJob } from "../../src/game/coldOpen/coldSound.js";
 import { VISITS as TIMETABLE } from "../../src/game/coldOpen/visits.js";
 import { useSliceClock } from "../../src/game/coldOpen/renderSlices.js";
@@ -367,6 +368,44 @@ describe("the visits' hits and the snaps, played", () => {
     api.coldSnap(0.5, 0.25);
     const half = oneShots(ctx).at(-1)!;
     expect(Math.abs(earDb(half) - (visitHitDb(4, { ...COLD_MIX }) - 18 + db(0.5)))).toBeLessThanOrEqual(0.5);
+  });
+
+  it("plays a rattle's snap at its own time a short way ahead, when asked, and at once when not", () => {
+    const { ctx, api } = rig();
+    api.coldVisitHit(7);
+    api.coldSnap(1, 0.2, 0.021);
+    expect(oneShots(ctx).at(-1)!.startedAt).toBeCloseTo(ctx.now + 0.021, 12);
+    api.coldSnap(1, 0.2);
+    expect(oneShots(ctx).at(-1)!.startedAt).toBe(ctx.now);
+    api.coldSnap(1, 0.2, -0.5);
+    expect(oneShots(ctx).at(-1)!.startedAt).toBe(ctx.now);
+  });
+
+  it("renders only the dry snaps the rattle plays: the snaps' job holds no wet creak", () => {
+    const out = whole(renderWork({ kind: "scene", job: "snap" }, 8_000));
+    expect(out).toHaveLength(SNAP_WET);
+    for (let v = 0; v < SNAP_WET; v++) expect(out[v]).toEqual(renderSnap(v, 8_000));
+  });
+
+  it("reserves, for the rattle at its loudest, what its dry snaps can sum to with at most 1 struck in any 33 ms", () => {
+    // Each snap's loudest in each 33 ms after its strike, of its own peak, the worst of the three.
+    const rate = 48_000;
+    const span = (RATTLE_SPAN * TICK * rate);
+    const worst: number[] = [];
+    for (let v = 0; v < SNAP_WET; v++) {
+      const s = renderSnap(v, rate);
+      let peak = 0;
+      for (const ch of [s.left, s.right]) for (const x of ch) peak = Math.max(peak, Math.abs(x));
+      for (let k = 0; k * span < s.left.length; k++) {
+        let m = 0;
+        for (const ch of [s.left, s.right]) for (let i = Math.floor(k * span); i < Math.min(ch.length, Math.ceil((k + 1) * span) + 1); i++) m = Math.max(m, Math.abs(ch[i]!));
+        worst[k] = Math.max(worst[k] ?? 0, m / peak);
+      }
+    }
+    // At any moment, at most 1 struck within the last 33 ms, 1 more within the 33 ms before, and so on.
+    const sum = RATTLES_A_SPAN * worst.reduce((a, b) => a + b, 0);
+    expect(RATTLE_SUM).toBeGreaterThanOrEqual(sum);
+    expect(RATTLE_SUM).toBeLessThan(sum + 0.1);
   });
 
   it("plays no hit before its samples are whole: one asked before is skipped, never played late", () => {

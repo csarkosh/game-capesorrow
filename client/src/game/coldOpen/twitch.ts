@@ -6,12 +6,18 @@
  *   figure has left the stage). Each visit starts afresh: every joint at rest and its draws its own (the seed's and the visit's), whatever
  *   came before; with no visit every joint is put back to rest at once (unseen: the figure is off the stage) and nothing begins.
  * - **A burst**: a joint vibrates violently, so fast that the part smears, then stops dead. Each burst draws its own rate, 12 to 20 swings
- *   a second (`SHAKE_HZ`), its size (`HEAD_SHAKE` for the head, `LIMB_SHAKE` for the rest, larger the nearer the visit), its length and
- *   its way, about the axes its own part would turn most (`AXES`). It is not a clean sine: every swing draws its own size and a little of
- *   its own rate, and a second, faster swing across the first is laid over it. It rises and dies within a few hundredths of a second
- *   (`ATTACK`, `RELEASE`); between bursts the joint is dead still, at rest. The head moves besides by a few centimetres (`HEAD_SHIFT`).
+ *   a second (`SHAKE_HZ`), its length, and its way, about the axes its own part would turn most (`AXES`), kept only where that way moves
+ *   its part well. Its size is set by how far its part's farthest-moving corner travels (`shakeLevers`: the part's corners from its
+ *   pivot), not by its angle: the head's and the neck's 5 to 30 cm (`HEAD_TRAVEL`), every other part's (the hands and the feet at the end
+ *   of them) 10 to 45 cm (`LIMB_TRAVEL`), from the first visit to the hold, so that the smear's copies a few hundredths of a second apart
+ *   overlap into a blur. It is not a clean sine: every swing draws its own size and a little of its own rate, and a slower swing across
+ *   the first is laid over it (`ACROSS_RATE`: 7 to 12 a second, far from any multiple of 30, so no frame rate shows it as a slow lean). It
+ *   rises and dies within a few hundredths of a second (`ATTACK`, `RELEASE`); between bursts the joint is dead still, at rest. A fifth of
+ *   the head's travel is a shift of its place (`HEAD_SHIFT_SHARE`).
  * - **The rattle**: a joint that begins a burst, and each swing of it after (where a whole swing is still to come), is `rattled` in that
- *   step: what the scene hears as a dry snap, panned by the part.
+ *   step, with how long before the step's end its step of the clock came (`rattleAge`) and whether it is heard (`rattleHeard`): at most
+ *   `RATTLES_A_SPAN` in any `RATTLE_SPAN` of the clock's steps (33 ms). What the scene plays as a dry snap, panned by the part, at its
+ *   own time.
  * - **The smear**: the poses of the last 50 ms are kept, by the clock's steps (`SMEAR_LAGS`), with which joints have moved in them
  *   (`shaking`): the renderer draws a shaking part again, faded, at each of them.
  * - **The visits**: short and rare at the first (one or two bursts of 0.3 to 0.6 s, the head's first, one part at a time), longer, more
@@ -24,18 +30,11 @@
  * - **Nothing new** is made as it steps: every record it hands back is written in place.
  */
 
-/** The joints, each turning the segment it names and everything that hangs from it. */
-export const JOINTS = [
-  "head", "neck", "chest", "arm.upper.left", "arm.upper.right", "arm.lower.left", "arm.lower.right", "hand.left", "hand.right",
-  "thigh.left", "thigh.right", "shin.left", "shin.right",
-] as const;
-export type Joint = (typeof JOINTS)[number];
+import { shakeLevers } from "./creatureSkeleton.js";
+import { JOINTS, restAngles, type HeadShift, type Joint, type JointAngle, type JointAngles } from "./joints.js";
 
-/** A joint's turn from rest, radians: about the creature's up (`yaw`), its right (`pitch`, forward and down) and its facing (`roll`). */
-export type JointAngle = { yaw: number; pitch: number; roll: number };
-export type JointAngles = Readonly<Record<Joint, JointAngle>>;
-/** How far the head is moved from its place, metres, in the creature's own frame: x across it, y up, z ahead. */
-export type HeadShift = { x: number; y: number; z: number };
+export { JOINTS, restAngles };
+export type { HeadShift, Joint, JointAngle, JointAngles };
 /** A pose kept: every joint's angles and the head's shift as they were. */
 export type PastPose = { readonly angles: JointAngles; readonly head: Readonly<HeadShift> };
 /**
@@ -43,8 +42,16 @@ export type PastPose = { readonly angles: JointAngles; readonly head: Readonly<H
  * `SMEAR_LAGS` of the clock's steps ago, the newest first.
  */
 export type ShakeView = { readonly head: Readonly<HeadShift>; readonly shaking: Readonly<Record<Joint, boolean>>; readonly past: readonly PastPose[] };
-/** A step's shake (written in place each step: copy what is to be kept): every joint's angles, and the joints rattled in it. */
-export type TwitchStep = ShakeView & { readonly angles: JointAngles; readonly rattled: readonly Joint[] };
+/**
+ * A step's shake (written in place each step: copy what is to be kept): every joint's angles, and the joints rattled in it, each with how
+ * long before the step's end (its played time) its step of the clock came, s, and whether it is heard.
+ */
+export type TwitchStep = ShakeView & {
+  readonly angles: JointAngles;
+  readonly rattled: readonly Joint[];
+  readonly rattleAge: readonly number[];
+  readonly rattleHeard: readonly boolean[];
+};
 export type Twitch = { step(dt: number, visit: number, calm: boolean): TwitchStep };
 
 const DEG = Math.PI / 180;
@@ -53,11 +60,21 @@ const TAU = 2 * Math.PI;
 export const TICK = 1 / 240;
 /** A burst's rate, swings a second: each draws its own, and each swing's own stays within these. */
 export const SHAKE_HZ: readonly [number, number] = [12, 20];
-/** A burst's size at the first visit and at the last, radians: the head's, and every other joint's. */
-export const HEAD_SHAKE: readonly [number, number] = [8 * DEG, 25 * DEG];
-export const LIMB_SHAKE: readonly [number, number] = [5 * DEG, 20 * DEG];
-/** How far the head is moved in its burst at the first visit and at the last, metres. */
-export const HEAD_SHIFT: readonly [number, number] = [0.02, 0.05];
+/** How far a burst moves its part's farthest-moving corner at the first visit and at the last, metres: the head's and the neck's, and every other part's. */
+export const HEAD_TRAVEL: readonly [number, number] = [0.05, 0.3];
+export const LIMB_TRAVEL: readonly [number, number] = [0.1, 0.45];
+/** The share of the head's travel that is a shift of its place (the rest its turn). */
+const HEAD_SHIFT_SHARE = 0.2;
+/** The most a burst turns a joint, radians, whatever its lever. */
+const MAX_TURN = 40 * DEG;
+/** A burst's way is kept only where it moves its part's corners at least this share of the farthest corner's distance from its pivot. */
+const LEVER_LEAST = 0.5;
+/**
+ * At most this many rattles heard in any this many of the clock's steps (33 ms): up to 30 a second, as many as leave her scream at the
+ * last its room under the ceiling with the rattle reserved at its loudest (`RATTLE_SUM`).
+ */
+export const RATTLES_A_SPAN = 1;
+export const RATTLE_SPAN = 8;
 /** The poses kept for the smear, in the clock's steps ago: 17, 33 and 50 ms. */
 export const SMEAR_LAGS: readonly number[] = Object.freeze([4, 8, 12]);
 const LAG_MOST = 12;
@@ -65,11 +82,12 @@ const RING = LAG_MOST + 1;
 /** How long a burst needs to rise and to die, s (each a smoothstep). */
 const ATTACK = 0.02, RELEASE = 0.03;
 /** A burst's size as a share of its visit's: drawn. Each swing's as a share of the burst's (the first whole), and its rate's jitter. */
-const SIZE_DRAW: readonly [number, number] = [0.85, 1];
+const SIZE_DRAW: readonly [number, number] = [0.92, 1];
 const SWING_SIZE: readonly [number, number] = [0.55, 1];
 const SWING_JITTER = 0.15;
-/** The second swing across the first: its rate as a share of the first's, and its share of the size. */
-const ACROSS_RATE = 1.618, ACROSS = 0.2;
+/** The second swing across the first: its rate as a share of the first's (7 to 12 a second), and its share of the size. */
+export const ACROSS_RATE = 0.618;
+const ACROSS = 0.15;
 /** A thigh's twist as a share of its burst. */
 const THIGH_TWIST = 0.35;
 
@@ -111,7 +129,7 @@ const SETTLE = 0.05;
 
 /** Which way each joint turns most: the weight of its yaw, pitch and roll in a burst's way (a leg's are its own: `OUTWARD`). */
 const AXES: Readonly<Record<Joint, readonly [number, number, number]>> = {
-  head: [1, 0.45, 0.6],
+  head: [0.8, 0.45, 1],
   neck: [0.6, 1, 0.8],
   chest: [0.7, 0.6, 0.6],
   "arm.upper.left": [0.5, 1, 0.8],
@@ -183,6 +201,9 @@ type Clock = {
   swing: number;
   size: number;
   shift: number;
+  /** The part's corners from its pivot (`shakeLevers`), and the farthest of them. */
+  readonly corners: Float64Array;
+  readonly reach: number;
   readonly way: Float64Array;
   readonly across: Float64Array;
   /** Steps since it was last in a burst (its smear's span). */
@@ -196,18 +217,34 @@ type Clock = {
 /** The shake seeded `seed`: for each visit, one stream per joint and one for the body, each drawn only by its own. */
 export function createTwitch(seed: number): Twitch {
   const n = JOINTS.length;
-  const clocks: Clock[] = JOINTS.map((j) => ({
-    on: false, left: Infinity, since: Infinity, t: 0, len: 0, hz: 0, jit: 0, ph: 0, ph2: 0, swing: 0, size: 0, shift: 0,
-    way: new Float64Array(3), across: new Float64Array(3), quiet: Infinity, head: j === "head", out: OUTWARD[j] ?? 0, thigh: j.startsWith("thigh"),
-    rand: () => 0,
-  }));
+  const levers = shakeLevers();
+  const clocks: Clock[] = JOINTS.map((j) => {
+    const corners = levers[j];
+    let reach = 0;
+    for (let v = 0; v < corners.length; v += 3) reach = Math.max(reach, Math.hypot(corners[v] as number, corners[v + 1] as number, corners[v + 2] as number));
+    return {
+      on: false, left: Infinity, since: Infinity, t: 0, len: 0, hz: 0, jit: 0, ph: 0, ph2: 0, swing: 0, size: 0, shift: 0, corners, reach,
+      way: new Float64Array(3), across: new Float64Array(3), quiet: Infinity, head: j === "head", out: OUTWARD[j] ?? 0, thigh: j.startsWith("thigh"),
+      rand: () => 0,
+    };
+  });
   const fresh = (): Record<Joint, JointAngle> => Object.fromEntries(JOINTS.map((j) => [j, { yaw: 0, pitch: 0, roll: 0 }])) as Record<Joint, JointAngle>;
   const angles = fresh();
   const head: HeadShift = { x: 0, y: 0, z: 0 };
   const shaking = Object.fromEntries(JOINTS.map((j) => [j, false])) as Record<Joint, boolean>;
   const past: { angles: Record<Joint, JointAngle>; head: HeadShift }[] = SMEAR_LAGS.map(() => ({ angles: fresh(), head: { x: 0, y: 0, z: 0 } }));
   const rattled: Joint[] = [];
-  const out: TwitchStep = { angles, head, shaking, past, rattled };
+  const rattleAge: number[] = [];
+  const rattleHeard: boolean[] = [];
+  /** Each rattle's step of the clock (counted from the visit's beat), for its age; the last heard rattles' steps, the oldest next. */
+  const rattleTick: number[] = [];
+  const heardTicks = new Float64Array(RATTLES_A_SPAN).fill(-Infinity);
+  let heardNext = 0;
+  /** The clock's steps since the visit's beat. */
+  let ticks = 0;
+  const out: TwitchStep = { angles, head, shaking, past, rattled, rattleAge, rattleHeard };
+  /** The overdue first, then in the joints' order. */
+  const byLeft = (a: number, b: number): number => (clocks[a] as Clock).left - (clocks[b] as Clock).left || a - b;
   /** Every step's pose of the last `RING`: each joint's three angles, then the head's shift; `cur` the latest. */
   const WIDE = 3 * n + 3;
   const ring = new Float64Array(RING * WIDE);
@@ -225,30 +262,79 @@ export function createTwitch(seed: number): Twitch {
   let still = 0;
   let sinceEnd = Infinity;
 
-  /** Joint `k`'s way and the way across it, unit and at right angles, by its axes. */
+  /** How far a turn of one radian about `(ax, ay, az)` moves joint `k`'s farthest-moving corner (the turn's axis in the creature's frame). */
+  const moves = (k: number, ax: number, ay: number, az: number): number => {
+    const c = (clocks[k] as Clock).corners;
+    let most = 0;
+    for (let v = 0; v < c.length; v += 3) {
+      const x = c[v] as number, y = c[v + 1] as number, z = c[v + 2] as number;
+      most = Math.max(most, Math.hypot(ay * z - az * y, az * x - ax * z, ax * y - ay * x));
+    }
+    return most;
+  };
+  /**
+   * Joint `k`'s way and the way across it, unit and at right angles, by its axes, kept where the way moves its part well (`LEVER_LEAST`
+   * of its reach), else the best of its tries. A way's yaw, pitch and roll turn about the creature's up, right and facing.
+   */
   const aim = (k: number): void => {
     const c = clocks[k] as Clock;
     const w = AXES[JOINTS[k] as Joint];
-    for (let tries = 0; ; tries++) {
+    let best = -1;
+    for (let tries = 0; tries < 12; tries++) {
       const a0 = (c.rand() * 2 - 1) * w[0], a1 = (c.rand() * 2 - 1) * w[1], a2 = (c.rand() * 2 - 1) * w[2];
       const b0 = (c.rand() * 2 - 1) * w[0], b1 = (c.rand() * 2 - 1) * w[1], b2 = (c.rand() * 2 - 1) * w[2];
       const la = Math.hypot(a0, a1, a2);
-      if (la < 0.2 && tries < 8) continue;
-      const u0 = a0 / Math.max(la, 1e-9), u1 = a1 / Math.max(la, 1e-9), u2 = a2 / Math.max(la, 1e-9);
+      if (la < 0.2) continue;
+      const u0 = a0 / la, u1 = a1 / la, u2 = a2 / la;
       // The way across: the second draw less its part along the first.
       const d = b0 * u0 + b1 * u1 + b2 * u2;
       const c0 = b0 - d * u0, c1 = b1 - d * u1, c2 = b2 - d * u2;
       const lc = Math.hypot(c0, c1, c2);
-      if (lc < 0.1 && tries < 8) continue;
+      if (lc < 0.1) continue;
+      const m = moves(k, u1, u0, u2);
+      if (m <= best) continue;
+      best = m;
       c.way[0] = u0;
       c.way[1] = u1;
       c.way[2] = u2;
-      const s = lc > 1e-9 ? 1 / lc : 0;
-      c.across[0] = c0 * s;
-      c.across[1] = c1 * s;
-      c.across[2] = c2 * s;
-      return;
+      c.across[0] = c0 / lc;
+      c.across[1] = c1 / lc;
+      c.across[2] = c2 / lc;
+      if (m >= LEVER_LEAST * c.reach) return;
     }
+    if (best < 0) {
+      // Nothing drawn would do (never in practice): a pitch, and a roll across it.
+      c.way[0] = 0;
+      c.way[1] = 1;
+      c.way[2] = 0;
+      c.across[0] = 0;
+      c.across[1] = 0;
+      c.across[2] = 1;
+    }
+  };
+  /**
+   * How far a turn of one radian of joint `k`'s burst moves its part's farthest-moving corner, at most: its swing along its way and the
+   * swing across it, as their shares of the size (a leg's: its roll, and a thigh's twist).
+   */
+  const lever = (k: number): number => {
+    const c = clocks[k] as Clock;
+    const p = c.corners;
+    let most = 0;
+    for (let v = 0; v < p.length; v += 3) {
+      const x = p[v] as number, y = p[v + 1] as number, z = p[v + 2] as number;
+      let m: number;
+      if (c.out !== 0) {
+        // A roll about the facing, and a thigh's twist about up.
+        m = Math.hypot(x, y) + (c.thigh ? THIGH_TWIST * Math.hypot(x, z) : 0);
+      } else {
+        // The axis of a way: its pitch about x, its yaw about y, its roll about z.
+        const ax = c.way[1] as number, ay = c.way[0] as number, az = c.way[2] as number;
+        const bx = c.across[1] as number, by = c.across[0] as number, bz = c.across[2] as number;
+        m = (1 - ACROSS) * Math.hypot(ay * z - az * y, az * x - ax * z, ax * y - ay * x) + ACROSS * Math.hypot(by * z - bz * y, bz * x - bx * z, bx * y - by * x);
+      }
+      if (m > most) most = m;
+    }
+    return most;
   };
   /** Joint `k` begins a burst: its own length, rate, size and way; still this step, moving from the next; rattled. */
   const begin = (k: number): void => {
@@ -262,10 +348,24 @@ export function createTwitch(seed: number): Twitch {
     c.ph = 0;
     c.ph2 = c.rand() * TAU;
     c.swing = 1;
-    c.size = lerp(c.head ? HEAD_SHAKE : LIMB_SHAKE, near) * draw(c.rand, SIZE_DRAW);
-    c.shift = c.head ? lerp(HEAD_SHIFT, near) * draw(c.rand, SIZE_DRAW) : 0;
     if (c.out === 0) aim(k);
+    // Its size by how far its part travels: the turn that moves its farthest-moving corner that far, a fifth of the head's a shift.
+    const travel = lerp(c.head || JOINTS[k] === "neck" ? HEAD_TRAVEL : LIMB_TRAVEL, near) * draw(c.rand, SIZE_DRAW);
+    const turned = c.head ? travel * (1 - HEAD_SHIFT_SHARE) : travel;
+    c.size = Math.min(MAX_TURN, turned / Math.max(lever(k), 1e-6));
+    c.shift = c.head ? travel * HEAD_SHIFT_SHARE : 0;
+    rattle(k);
+  };
+  /** Joint `k` rattles in this step of the clock: heard unless `RATTLES_A_SPAN` were heard within the last `RATTLE_SPAN` steps. */
+  const rattle = (k: number): void => {
     rattled.push(JOINTS[k] as Joint);
+    rattleTick.push(ticks);
+    const heard = ticks - (heardTicks[heardNext] as number) >= RATTLE_SPAN;
+    rattleHeard.push(heard);
+    if (heard) {
+      heardTicks[heardNext] = ticks;
+      heardNext = (heardNext + 1) % RATTLES_A_SPAN;
+    }
   };
   /** Whether joint `k` may begin a burst now: a leg's joint only while the other leg is still, so one foot is always on the ground. */
   const mayBegin = (k: number): boolean => {
@@ -298,6 +398,9 @@ export function createTwitch(seed: number): Twitch {
     ring.fill(0);
     still = 0;
     sinceEnd = Infinity;
+    ticks = 0;
+    heardTicks.fill(-Infinity);
+    heardNext = 0;
   };
   /** Visit `v`'s beat: every joint at rest with the visit's own draws, its leads first (the head the first) and the rest waiting their rests; under calm, nothing waits. */
   const arrive = (v: number): void => {
@@ -361,7 +464,8 @@ export function createTwitch(seed: number): Twitch {
     a.pitch = m1 * (c.way[1] as number) + m2 * (c.across[1] as number);
     a.roll = m1 * (c.way[2] as number) + m2 * (c.across[2] as number);
     if (c.head) {
-      head.x = c.shift * e * 0.95 * s1;
+      // Sideways with its crown: a roll above 0 carries the crown to -x.
+      head.x = (c.way[2] as number) >= 0 ? -c.shift * e * 0.95 * s1 : c.shift * e * 0.95 * s1;
       head.y = c.shift * e * 0.3 * s2;
       head.z = 0;
     }
@@ -394,7 +498,7 @@ export function createTwitch(seed: number): Twitch {
           // A new swing: its own size and rate; heard where a whole swing is still to come.
           c.swing = draw(c.rand, SWING_SIZE);
           c.jit = (c.rand() * 2 - 1) * SWING_JITTER;
-          if (c.len - c.t >= 1 / hz) rattled.push(JOINTS[k] as Joint);
+          if (c.len - c.t >= 1 / hz) rattle(k);
         }
         pose(k);
       } else {
@@ -412,7 +516,7 @@ export function createTwitch(seed: number): Twitch {
       const c = clocks[k] as Clock;
       if (!c.on && c.left <= 0) due.push(k);
     }
-    due.sort((a, b) => (clocks[a] as Clock).left - (clocks[b] as Clock).left || a - b);
+    due.sort(byLeft);
     for (const k of due) {
       if (free <= 0) break;
       const c = clocks[k] as Clock;
@@ -453,6 +557,7 @@ export function createTwitch(seed: number): Twitch {
     ring[base + 3 * n] = head.x;
     ring[base + 3 * n + 1] = head.y;
     ring[base + 3 * n + 2] = head.z;
+    ticks++;
   };
 
   /** The kept poses and the smear's span written out. */
@@ -471,11 +576,16 @@ export function createTwitch(seed: number): Twitch {
       p.head.z = ring[base + 3 * n + 2] as number;
     }
     for (let k = 0; k < n; k++) shaking[JOINTS[k] as Joint] = (clocks[k] as Clock).quiet <= LAG_MOST;
+    // Each rattle's age: from the end of its step of the clock to the end of the step's played time.
+    rattleAge.length = 0;
+    for (let i = 0; i < rattleTick.length; i++) rattleAge.push((ticks - ((rattleTick[i] as number) + 1)) * TICK + carry);
   };
 
   return {
     step(dt, visit, calm) {
       rattled.length = 0;
+      rattleTick.length = 0;
+      rattleHeard.length = 0;
       const v = visit >= 1 ? Math.min(BY_VISIT.length, Math.floor(visit)) : 0;
       if (v !== visitOn || (v > 0 && calm !== calmOn)) {
         visitOn = v;
@@ -499,7 +609,3 @@ export function createTwitch(seed: number): Twitch {
   };
 }
 
-/** Every joint at rest. */
-export function restAngles(): JointAngles {
-  return Object.fromEntries(JOINTS.map((j) => [j, { yaw: 0, pitch: 0, roll: 0 }])) as Record<Joint, JointAngle>;
-}

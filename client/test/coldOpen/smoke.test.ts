@@ -78,7 +78,7 @@ const { townGround } = await import("../../src/game/town/townGeometry.js");
 const kit = await vi.importActual<typeof import("../../src/game/town/props/kit.js")>("../../src/game/town/props/kit.js");
 const { emptyStage } = await import("../../src/game/coldOpen/director.js");
 const { CREATURE_COLOUR, CREATURE_TUBES } = await import("../../src/game/coldOpen/creature.js");
-const { creatureSkeleton, posePlaces, restAngles } = await import("../../src/game/coldOpen/creatureSkeleton.js");
+const { creatureSkeleton, meanPose, posePlaces, restAngles } = await import("../../src/game/coldOpen/creatureSkeleton.js");
 const { createTwitch } = await import("../../src/game/coldOpen/twitch.js");
 const {
   SMOKE, SMOKE_COLOUR, SMOKE_OPACITY, SMOKE_STREAMS, SMOKE_TRIANGLES, drapePool, poolGeometry, smokePlugin, smokeSize, stepSmoke, streamGeometry, streamPositions,
@@ -260,6 +260,64 @@ describe("the creature's smoke", () => {
       }
     }
     expect(tested).toBeGreaterThan(300 * 3 * 20);
+  });
+
+  it("holds the streams on the mean of the shaking body's pose now and its kept poses, so they do not flicker with it, clear of that pose's body and near clear of the body as drawn", () => {
+    const stage = emptyStage();
+    const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage)(fakeHost());
+    side.late(fakeMake);
+    const s = creatureSkeleton();
+    stage.creature = { x: 4, y: 1, z: -6, yaw: 0.5 };
+    stage.eye = { x: 4 + 6 * Math.sin(0.5), y: 2.6, z: -6 + 6 * Math.cos(0.5) };
+    stage.smoke = { visit: 7, clock: 1 };
+    stage.fade = 1;
+    const tw = createTwitch(17);
+    const streamsName = `${COLD_SMOKE_MESH}.streams`;
+    let shaking = 0;
+    let tested = 0;
+    for (let f = 0; f < 240; f++) {
+      const t = tw.step(1 / 60, 7, false);
+      stage.joints = t.angles;
+      stage.shake = t;
+      side.begin(frame, 1, 0, 1 / 60);
+      const now = posePlaces(s, t.angles, stage.creature, stage.eye, undefined, t.head).map((p) => ({ ...p }));
+      const kept = t.past.map((p) => posePlaces(s, p.angles, stage.creature!, stage.eye, undefined, p.head).map((q) => ({ ...q })));
+      const any = Object.values(t.shaking).some((on) => on);
+      const want = any ? meanPose(now, kept, now.map((p) => ({ ...p }))) : now;
+      const expected = streamPositions(s, want, stage.eye, 7, new Float32Array(streamGeometry().positions.length));
+      const sent = lite.uploads.filter((u) => u.name === streamsName).at(-1)!.positions;
+      for (let i = 0; i < expected.length; i++) expect(sent[i]!, `frame ${f}, value ${i}`).toBeCloseTo(expected[i]!, 5);
+      if (!any) continue;
+      shaking++;
+      // Clear of the body as it is drawn now.
+      const lines = centres(expected);
+      for (const [j, line] of lines.entries()) {
+        for (const p of line) {
+          // Clear of the body they are held on, as the streams always are of theirs; and never deeper than 10 cm into the body as it
+          // is drawn now, which shakes about that pose by up to a few tens of centimetres at the shoulders.
+          expect(insideBody(want, p, 0.02), `frame ${f}, ${SMOKE_STREAMS[j]!.name}`).toBeNull();
+          expect(insideBody(now, p, -0.1), `frame ${f}, ${SMOKE_STREAMS[j]!.name}`).toBeNull();
+          tested++;
+        }
+      }
+    }
+    expect(shaking).toBeGreaterThan(100);
+    expect(tested).toBeGreaterThan(1000);
+    side.releaseBodies();
+  }, timeLimit(120_000));
+
+  it("averages poses as their mean place and their turn's mean, signed alike, whole", () => {
+    const a = { x: 0, y: 1, z: 2, qx: 0, qy: 0, qz: 0, qw: 1 };
+    const half = Math.SQRT1_2;
+    // The same turn written with both signs counts as one.
+    const b = { x: 2, y: 3, z: 4, qx: 0, qy: -half, qz: 0, qw: -half };
+    const out = meanPose([a], [[b]], [{ ...a }]);
+    expect([out[0]!.x, out[0]!.y, out[0]!.z]).toEqual([1, 2, 3]);
+    const q = out[0]!;
+    expect(Math.hypot(q.qx, q.qy, q.qz, q.qw)).toBeCloseTo(1, 12);
+    // Halfway from no turn to a quarter turn about y: an eighth turn.
+    expect(q.qy).toBeCloseTo(Math.sin(Math.PI / 8), 9);
+    expect(q.qw).toBeCloseTo(Math.cos(Math.PI / 8), 9);
   });
 
   it("thickens and pools wider with each visit: the pool 1 m across at visit 1, 5 m at visit 7", () => {

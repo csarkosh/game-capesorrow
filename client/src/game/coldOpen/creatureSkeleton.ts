@@ -16,11 +16,15 @@
  * - **The ground**: nothing is posed under the soles' ground. A leg whose toe, or an arm whose hand, its angles would put under it is
  *   posed at the most of them that keeps it at the ground (the chest's too, where an arm at rest would still be under it).
  * - **Each frame** poses into what it was handed and into its own room, made once for the skeleton: nothing new per frame.
+ * - **The shake's levers** (`shakeLevers`): each joint's part (its segment and all that hangs from it) as its corners from its pivot, at
+ *   rest, so that the shake sizes a burst by how far its farthest-moving corner travels, not by its angle.
+ * - **The mean pose** (`meanPose`): several poses' places averaged, each segment's place and turn, which the smoke is held on while the
+ *   body shakes.
  */
 import { creatureNearParts, type NearPart } from "./creature.js";
 import type { Placed } from "./director.js";
 import type { MeshArrays, Vec3 } from "../town/meshBuilder.js";
-import { JOINTS, restAngles, type HeadShift, type Joint, type JointAngles } from "./twitch.js";
+import { JOINTS, restAngles, type HeadShift, type Joint, type JointAngles } from "./joints.js";
 
 export { restAngles };
 
@@ -99,8 +103,10 @@ type Work = {
   legs: number[][];
   arms: number[][];
   chest: number;
-  /** The chest and every segment that hangs from it, in order. */
+  /** The chest and every segment that hangs from it, in order; both arms' segments, in order. */
   upper: number[];
+  armsAll: number[];
+  chestOnly: number[];
   local: Float64Array;
   v: Float64Array;
   eye: Float64Array;
@@ -148,6 +154,8 @@ function workOf(s: Skeleton): Work {
     arms: ["left", "right"].map((side) => [index(`arm.upper.${side}`), index(`arm.lower.${side}`), index(`hand.${side}`)]),
     chest,
     upper: s.segments.map((_, i) => i).filter(under),
+    chestOnly: [chest],
+    armsAll: ["left", "right"].flatMap((side) => [index(`arm.upper.${side}`), index(`arm.lower.${side}`), index(`hand.${side}`)]),
     local: new Float64Array(4),
     v: new Float64Array(3),
     eye: new Float64Array(3),
@@ -239,20 +247,22 @@ function clear(s: Skeleton, w: Work, list: readonly number[]): boolean {
   return true;
 }
 
+/** `turned` at `f` of their joints' angles, `again` posed anew: whether `check` stands clear of the ground. */
+function clearAt(s: Skeleton, w: Work, angles: JointAngles, turned: readonly number[], again: readonly number[], check: readonly number[], f: number): boolean {
+  for (const i of turned) w.share[i] = f;
+  for (const i of again) poseSegment(s, w, i, angles);
+  return clear(s, w, check);
+}
+
 /**
  * The most of their joints' angles that `turned` may be posed at with `check` clear of the ground, `again` posed anew at each try: down
  * in eighths to the first that clears, then halved between it and the one above. Their shares are left at it. At none, they are as at
  * rest, which stands clear unless what they hang from does not; whether it cleared.
  */
 function holdClear(s: Skeleton, w: Work, angles: JointAngles, turned: readonly number[], again: readonly number[], check: readonly number[]): boolean {
-  const at = (f: number): boolean => {
-    for (const i of turned) w.share[i] = f;
-    for (const i of again) poseSegment(s, w, i, angles);
-    return clear(s, w, check);
-  };
   let lo = -1;
   for (let k = 7; k >= 0; k--) {
-    if (at(k / 8)) {
+    if (clearAt(s, w, angles, turned, again, check, k / 8)) {
       lo = k / 8;
       break;
     }
@@ -261,10 +271,10 @@ function holdClear(s: Skeleton, w: Work, angles: JointAngles, turned: readonly n
   let hi = lo + 1 / 8;
   for (let n = 0; n < 6; n++) {
     const mid = (lo + hi) / 2;
-    if (at(mid)) lo = mid;
+    if (clearAt(s, w, angles, turned, again, check, mid)) lo = mid;
     else hi = mid;
   }
-  at(lo);
+  clearAt(s, w, angles, turned, again, check, lo);
   return true;
 }
 
@@ -298,9 +308,8 @@ export function posePlaces(s: Skeleton, angles: JointAngles | null, at: Placed, 
     let chest = false;
     for (const arm of w.arms) if (!clear(s, w, arm) && !holdClear(s, w, angles, arm, arm, arm)) chest = true;
     if (chest) {
-      const armsOf = w.arms.flat();
       // The chest at less, the arms as they were left; at its rest, each arm held again under it.
-      if (!holdClear(s, w, angles, [w.chest], w.upper, armsOf)) for (const arm of w.arms) holdClear(s, w, angles, arm, arm, arm);
+      if (!holdClear(s, w, angles, w.chestOnly, w.upper, w.armsAll)) for (const arm of w.arms) holdClear(s, w, angles, arm, arm, arm);
     }
   }
   for (let i = 0; i < n; i++) {
@@ -388,4 +397,68 @@ export function jointAt(joint: Joint, at: Placed): { x: number; y: number; z: nu
   const sin = Math.sin(at.yaw);
   const cos = Math.cos(at.yaw);
   return { x: at.x + seg.pivot[0] * cos + seg.pivot[2] * sin, y: at.y + seg.pivot[1], z: at.z - seg.pivot[0] * sin + seg.pivot[2] * cos };
+}
+
+/** Each joint's part as its corners from its pivot, at rest in the creature's frame (three numbers a corner), made once. */
+let levers: Readonly<Record<Joint, Float64Array>> | null = null;
+
+/** The shake's levers: each joint's segment and all that hangs from it, as its corners once each, from the joint's pivot, at rest. */
+export function shakeLevers(): Readonly<Record<Joint, Float64Array>> {
+  if (levers !== null) return levers;
+  const s = creatureSkeleton();
+  const out = {} as Record<Joint, Float64Array>;
+  for (const j of JOINTS) {
+    const top = s.segments.findIndex((g) => g.joint === j);
+    const pivot = s.segments[top]!.pivot;
+    const seen = new Set<string>();
+    const corners: number[] = [];
+    s.segments.forEach((g, i) => {
+      let under = false;
+      for (let k = i; k >= 0 && !under; k = s.segments[k]!.parent) under = k === top;
+      if (!under) return;
+      const ps = g.geometry.positions;
+      for (let v = 0; v < ps.length; v += 3) {
+        const key = `${ps[v]},${ps[v + 1]},${ps[v + 2]}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        corners.push((ps[v] as number) - pivot[0], (ps[v + 1] as number) - pivot[1], (ps[v + 2] as number) - pivot[2]);
+      }
+    });
+    out[j] = new Float64Array(corners);
+  }
+  levers = out;
+  return levers;
+}
+
+/**
+ * Several poses averaged into `out` (made by the caller, as many as `now`): each segment's place the mean of `now`'s and `kept`'s, and its
+ * turn their quaternions' mean, each signed alike with `now`'s and made whole again. Nothing new made.
+ */
+export function meanPose(now: readonly SegmentPlace[], kept: readonly (readonly SegmentPlace[])[], out: SegmentPlace[]): SegmentPlace[] {
+  const n = 1 + kept.length;
+  for (let i = 0; i < now.length; i++) {
+    const a = now[i] as SegmentPlace;
+    let x = a.x, y = a.y, z = a.z, qx = a.qx, qy = a.qy, qz = a.qz, qw = a.qw;
+    for (let k = 0; k < kept.length; k++) {
+      const b = (kept[k] as readonly SegmentPlace[])[i] as SegmentPlace;
+      x += b.x;
+      y += b.y;
+      z += b.z;
+      const sign = a.qx * b.qx + a.qy * b.qy + a.qz * b.qz + a.qw * b.qw < 0 ? -1 : 1;
+      qx += sign * b.qx;
+      qy += sign * b.qy;
+      qz += sign * b.qz;
+      qw += sign * b.qw;
+    }
+    const l = Math.hypot(qx, qy, qz, qw) || 1;
+    const o = out[i] as SegmentPlace;
+    o.x = x / n;
+    o.y = y / n;
+    o.z = z / n;
+    o.qx = qx / l;
+    o.qy = qy / l;
+    o.qz = qz / l;
+    o.qw = qw / l;
+  }
+  return out;
 }

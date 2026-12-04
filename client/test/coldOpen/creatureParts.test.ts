@@ -697,6 +697,30 @@ describe("the cold open's part of the renderer", () => {
           if (lite.visible.get(m.name)) expect(lite.opacity.get(m.name), m.name).toBeCloseTo(0.5 * SMEAR_OPACITY[k]!, 12);
         }
       });
+      // A shaking part's own draw and its copies, all over one another, sum to the figure's fade, as a still part's one draw does.
+      for (const f of [0.5, 0.2, 0.9]) {
+        stage.fade = f;
+        side.begin(frame, 1, 0, 1 / 60);
+        let shaking = 0;
+        segs.forEach((g, i) => {
+          const name = body[i]!.name;
+          if (!lite.visible.get(smear[i]!.name)) {
+            expect(lite.opacity.get(name), name).toBeCloseTo(f, 12);
+            return;
+          }
+          shaking++;
+          let through = 1 - lite.opacity.get(name)!;
+          for (let k = 0; k < SMEAR_LAGS.length; k++) through *= 1 - lite.opacity.get(smear[k * segs.length + i]!.name)!;
+          expect(1 - through, `${g.name} at ${f}`).toBeCloseTo(f, 9);
+        });
+        expect(shaking, `fade ${f}`).toBeGreaterThan(0);
+      }
+      // Whole again: every part's own draw whole.
+      stage.fade = 1;
+      side.begin(frame, 1, 0, 1 / 60);
+      for (const m of body) expect(lite.opacity.get(m.name), m.name).toBe(1);
+      stage.fade = 0.5;
+      side.begin(frame, 1, 0, 1 / 60);
       // Gone at nothing, and with the figure off the stage.
       stage.fade = 0;
       side.begin(frame, 1, 0, 1 / 60);

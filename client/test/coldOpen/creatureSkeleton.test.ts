@@ -286,6 +286,12 @@ describe("the creature's skeleton", () => {
     const eye = { x: at.x + Math.sin(at.yaw) * 6, y: at.y + 1.6, z: at.z + Math.cos(at.yaw) * 6 };
     const dt = 1 / 60;
     let heardAll = 0;
+    /** The farthest a shin's corner stands from its knee. */
+    const shin = skeleton.segments.find((g) => g.joint === "shin.left")!;
+    let shinReach = 0;
+    for (let i = 0; i < shin.geometry.positions.length; i += 3) {
+      shinReach = Math.max(shinReach, Math.hypot(shin.geometry.positions[i]! - shin.pivot[0], shin.geometry.positions[i + 1]! - shin.pivot[1], shin.geometry.positions[i + 2]! - shin.pivot[2]));
+    }
     for (let visit = 1; visit <= 7; visit++) {
       const t = createTwitch(60 + visit);
       const out: SegmentPlace[] = [];
@@ -303,13 +309,14 @@ describe("the creature's skeleton", () => {
           drawn[j]!.push(rel);
         }
       }
-      // Each shin rattle heard is seen: its drawn turn moves a degree or more within the next tenth of a second (a swing follows every rattle).
+      // Each shin rattle heard is seen: its foot moves 2 cm or more within the next tenth of a second (a swing follows every rattle), its
+      // drawn turn times the shin's reach from its knee.
       for (const { j, k } of heard) {
         if (k === 0 || k + 0.1 / dt > drawn[j]!.length) continue;
         const from = drawn[j]![k]!;
         let most = 0;
         for (let m = k; m < k + 0.1 / dt; m++) most = Math.max(most, apart(drawn[j]![m]!, from));
-        expect(most / DEG, `${j} heard at frame ${k}, visit ${visit}`).toBeGreaterThanOrEqual(1);
+        expect(most * shinReach, `${j} heard at frame ${k}, visit ${visit}`).toBeGreaterThanOrEqual(0.02);
         heardAll++;
       }
     }

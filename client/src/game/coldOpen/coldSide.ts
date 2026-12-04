@@ -24,9 +24,12 @@
  *   hit has come (from that beat, when the view reaches its head, until the figure has left the stage; none before it, so nothing
  *   shakes or is heard ahead of the hit), calm or not as the visits are (read once), its joints' angles written on the stage for the
  *   renderer's part to pose it by (`stage.joints`), with the head's shift, the parts shaking and the poses kept for the smear
- *   (`stage.shake`); each rattle of a burst is heard as a dry snap (`coldSnap`) at the stage's fade, a few at most a frame
- *   (`SNAPS_A_FRAME`), placed by its bearing from the eye as the player faces (its joint stood where the figure stands, `jointAt`).
- *   Under calm nothing shakes and nothing is heard. Nothing is heard with nothing on the stage.
+ *   (`stage.shake`); each rattle of a burst the shake hears (at most 1 in any 33 ms of its clock) is played as a dry snap (`coldSnap`)
+ *   at the stage's fade, at its own step of the shake's clock a short way ahead (`RATTLE_LEAD` less how long before the frame's end that
+ *   step came), so it sounds alike at any frame rate, placed by its bearing from the eye as the player faces (its joint stood where the
+ *   figure stands, `jointAt`). At the catch the shake settles: every part at rest and nothing kept for the smear, as the catch holds the
+ *   picture. Under calm nothing shakes and nothing is heard. Nothing is heard with nothing on the stage. Her lines are levelled with
+ *   room for the rattle at its loudest (`RATTLE_SUM` snaps at the visit's level) where it plays.
  * - **Its smoke** (`smoke.ts`): the stage's smoke is at the size of the latest visit come, and its clock runs by played time, at a fraction
  *   of its speed under calm (`stepSmoke`), so the renderer's part draws it drifting slowly and still in a pause (`stage.smoke`).
  * - **The scene's sound** (`coldSound.ts`, worn by the cold open's bus, `coldBus.ts`) is started at the first frame, and the bus unlocked then by the
@@ -68,7 +71,7 @@ import { flashChoice } from "../flashing.js";
 import { createCatch } from "./coldCatch.js";
 import { coldDebug, installColdDebug, nextLine, sceneLine, type ColdSeenLook, type ColdSoundEntry } from "./coldDebug.js";
 import type { ColdBeat, ColdBeatListener, SceneBeat } from "./coldCues.js";
-import { COLD_MIX, SWELL_PEAK, bearingPan, dbGain, herLevel, swellLevel, type HerReserve } from "./coldMix.js";
+import { COLD_MIX, RATTLE_SUM, SWELL_PEAK, bearingPan, dbGain, herLevel, snapDb, swellLevel, type HerReserve } from "./coldMix.js";
 import { MoveButton } from "@csarkosh/engine/sim/core";
 import { WALK_SPEED } from "@csarkosh/engine/sim/constants";
 import { DOOR_OPEN, barExitAt, doorClear, doorLeaves, doorOpenAt } from "./barExit.js";
@@ -122,8 +125,10 @@ const WALK_LEAD = 0.25, WALK_GAIN = 4;
 const RESUME_EASE = 1;
 /** With no turn (calm), how long after the visit comes the hit is: her breath held first, s. */
 export const BREATH_CATCH = 0.12;
-/** The most rattles heard in one frame: a body shaking is heard as a few, not a dozen at once. */
-export const SNAPS_A_FRAME = 3;
+/** How far ahead of now a rattle is played at its own step of the shake's clock, s: longer than a frame at 30 a second. */
+export const RATTLE_LEAD = 0.05;
+/** No rattle sounds sooner than this after the visit's hit, s: past the hit's peak, so the two never sum at it (`herLevel`). */
+export const RATTLE_AFTER_HIT = 0.02;
 
 /** What steps the scene each frame (`visits.ts`, made at the first frame with a player): its beats, the stage it writes, its state, and the console's `coldnext`. */
 export type SceneDirector = {
@@ -286,6 +291,8 @@ export function createColdOpenSide(
   let twitchCalm: boolean | null = null;
   /** The figure the shake was last stepped for: another (a visit cut and the next stood in one frame) starts it over. */
   let twitchFigure: Placed | null = null;
+  /** The played time of the latest visit's hit, at its frame's end (null before any). */
+  let hitAt: number | null = null;
   /** The visit the smoke is drawn at: the latest come. */
   let smokeVisit = 1;
   /** The player and the eye as the last frame stepped the director with them, for a measuring tool. */
@@ -487,9 +494,12 @@ export function createColdOpenSide(
     const c = stage.creature;
     if (c === null || sound === null || !(stage.fade > 0)) return;
     const level = Math.min(1, stage.fade);
-    for (let i = 0; i < tw.rattled.length && i < SNAPS_A_FRAME; i++) {
+    for (let i = 0; i < tw.rattled.length; i++) {
+      if (tw.rattleHeard[i] !== true) continue;
       const at = jointAt(tw.rattled[i]!, c);
-      sound.coldSnap(level, bearingPan(at.x - eye.x, at.z - eye.z, yaw));
+      // At its own step, never sooner than `RATTLE_AFTER_HIT` after the hit, which sounded at the end of its frame.
+      const floor = hitAt === null ? 0 : RATTLE_AFTER_HIT - (playedT - hitAt);
+      sound.coldSnap(level, bearingPan(at.x - eye.x, at.z - eye.z, yaw), Math.max(0, floor, RATTLE_LEAD - (tw.rattleAge[i] ?? 0)));
     }
   };
   /** What sounds with visit `n`'s reaction besides the hit at its peak: the hit's share from her `lead` on, and under the build its frames and the swell at their loudest over her line. */
@@ -500,7 +510,10 @@ export function createColdOpenSide(
     const swell = holdAt === null ? 0 : SWELL_PEAK * swellLevel(playedT - holdAt + seconds, null, mix);
     // Under the last's hold the build plays: a frame's tear and crackle together, at most the burst's ceiling.
     const build = holdAt === null ? 0 : dbGain(mix.burst);
-    return { hitAfterLead, swell, build };
+    // The creature's rattle at its loudest, while it shakes (never under calm).
+    const rattle = twitchCalm === true ? 0 : RATTLE_SUM * dbGain(snapDb(n, mix));
+    const hitAfterRattle = sound?.coldHitAfter(RATTLE_AFTER_HIT, n) ?? 1;
+    return { hitAfterLead, swell, build, rattle, hitAfterRattle };
   };
   resetHand();
   resetWatch();
@@ -592,6 +605,7 @@ export function createColdOpenSide(
           due = null;
           voice.hit();
           hear({ kind: "hit", n });
+          hitAt = playedT;
           // The visit shakes from its hit, when the view reaches its head.
           twitchOn = n;
           voice.say(`v${n}` as HerLineId, (peak, lead) => herLevel(n, peak, sound?.coldMix() ?? COLD_MIX, reserveFor(n, lead)));
@@ -625,6 +639,8 @@ export function createColdOpenSide(
             // Her scream is cut by the finale.
             voice.end();
             caught.begin();
+            // The shake settles: stepped once more below with no visit, every part at rest and nothing kept for the smear.
+            twitchOn = 0;
             // The bright swell from the catch to the silence, where the scare plays its full variant (read as its first section starts:
             // the lull, or the catch's expectation of the sting just now).
             if (scare?.calm === false) sound?.coldZip();

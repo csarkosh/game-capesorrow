@@ -173,9 +173,10 @@ export type ColdSoundApi = {
   coldVisitSwell(n: number): void;
   /**
    * A dry snap of the joints' rattle now, at `level` (0 to 1) of its loudest (`snapUnder` under the last visit's hit), heard at `pan` (-1
-   * left to 1 right): the next dry variant in turn (never the wet creak, `SNAP_WET`). Nothing where its samples are not whole, after the catch, or after the scene's end.
+   * left to 1 right), `after` seconds from now (none: now): the next dry variant in turn (never the wet creak, `SNAP_WET`, which is not
+   * rendered). Nothing where its samples are not whole, after the catch, or after the scene's end.
    */
-  coldSnap(level: number, pan: number): void;
+  coldSnap(level: number, pan: number, after?: number): void;
   /** Her breath held (`BREATH_HELD_DB` on the breath's bus, within `BREATH_HOLD_TAU`) from now for `seconds`, then let go over its ease. */
   coldHoldBreath(seconds: number): void;
   /** Visit `n`'s hit's loudest (its own variant; the first's by default) from `seconds` into it on, as a share of its loudest (1 where its samples are not whole). */
@@ -1370,7 +1371,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         for (const ch of [h.samples.left, h.samples.right]) for (let i = Math.max(0, Math.floor(seconds * rate)); i < ch.length; i++) top = Math.max(top, Math.abs(ch[i] as number));
         return h.peak > 0 ? top / h.peak : 1;
       },
-      coldSnap(level, pan) {
+      coldSnap(level, pan, after = 0) {
         if (g === null || host === null || ended || stingAt !== null || snapBufs === null || !(level > 0)) return;
         // The dry snaps only: those before the wet creak.
         const dry = Math.max(1, Math.min(SNAP_WET, snapBufs.length));
@@ -1382,7 +1383,8 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         place.connect(g.out);
         const down = mono(ctx, place);
         // Its peak in the louder ear once placed, not only in the middle: under the hit by `snapUnder` wherever it is heard.
-        oneShot(snap.buf, (Math.min(1, level) * dbGain(snapDb(visitAt, mix))) / (Math.max(snap.peak, 1e-9) * panPeak(pan)), down, ctx.currentTime, () => {
+        const at = ctx.currentTime + (after > 0 && Number.isFinite(after) ? after : 0);
+        oneShot(snap.buf, (Math.min(1, level) * dbGain(snapDb(visitAt, mix))) / (Math.max(snap.peak, 1e-9) * panPeak(pan)), down, at, () => {
           down.disconnect();
           place.disconnect();
         });

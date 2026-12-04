@@ -287,13 +287,29 @@ const BEFORE_LEAD = 0.05;
  * What sounds with her reaction, besides the hit at its peak: the hit's share of its peak from her lead on; the swell under it at its
  * loudest over her line; and under the last's hold, the build's frames, each frame's tear and crackle levelled together up to `burst`.
  */
-export type HerReserve = { readonly hitAfterLead: number; readonly swell: number; readonly build?: number };
+/**
+ * What else sounds with her line: the hit's share from her lead on; the swell's and the build's peaks; and the creature's rattle at its
+ * loudest (`rattle`), which never sounds in the hit's first moment, with the hit's share from its earliest on (`hitAfterRattle`).
+ */
+export type HerReserve = {
+  readonly hitAfterLead: number;
+  readonly swell: number;
+  readonly build?: number;
+  readonly rattle?: number;
+  readonly hitAfterRattle?: number;
+};
+
+/**
+ * The creature's rattle at its loudest, in snaps at their own level: at most 1 struck in any 33 ms, each dry snap down to 12 % of its
+ * peak 33 ms after its strike and to nothing by 67 ms, so 1 + 0.12 + 0.001, rounded up.
+ */
+export const RATTLE_SUM = 1.13;
 
 /**
  * The level (0 to 1) her line is spoken at after visit `n`'s hit (0: the opening, which no hit is under), for a file whose samples peak at
  * `peak` after its quiet `lead`: full, or less where at their peaks its sum with the hit (its share from her lead on), the motif (at visits
- * 1 to 4), the breath (held: `BREATH_HELD_DB`, at its sprint's lift), the swell and the build's frames (`reserve`) would come within `SUM_MARGIN_DB` of
- * `SUM_CEILING_DB`; and the same for her lead's quiet against the hit whole.
+ * 1 to 4), the breath (held: `BREATH_HELD_DB`, at its sprint's lift), the swell, the build's frames and the creature's rattle (`reserve`) would come within `SUM_MARGIN_DB` of
+ * `SUM_CEILING_DB`; and the same for her lead's quiet against the hit whole, or, from the rattle's earliest, the hit's tail with the rattle.
  */
 export function herLevel(n: number, peak: number, mix: ColdMix, reserve: HerReserve = { hitAfterLead: 1, swell: 0 }): number {
   if (!(n >= 1) || !(peak > 0)) return 1;
@@ -303,8 +319,11 @@ export function herLevel(n: number, peak: number, mix: ColdMix, reserve: HerRese
   // Both breaths, as the first visit's crossfade from the settled one may still have them both.
   const breath = (BREATH_FRIGHTENED_PEAK * dbGain(mix.breathFrightened) + BREATH_SETTLED_PEAK * dbGain(mix.breathSettled)) * dbGain(Math.max(0, mix.breathSprint) + BREATH_HELD_DB);
   const rest = motif + breath + Math.max(0, reserve.swell) + Math.max(0, reserve.build ?? 0);
-  const after = (ceiling - hit * Math.min(1, Math.max(0, reserve.hitAfterLead)) - rest) / peak;
-  const before = (ceiling - hit - rest) / (BEFORE_LEAD * peak);
+  const rattle = Math.max(0, reserve.rattle ?? 0);
+  const after = (ceiling - hit * Math.min(1, Math.max(0, reserve.hitAfterLead)) - rattle - rest) / peak;
+  // Under her lead's quiet: the hit whole before any rattle, and after it the hit's tail with the rattle.
+  const early = Math.max(hit, hit * Math.min(1, Math.max(0, reserve.hitAfterRattle ?? 1)) + rattle);
+  const before = (ceiling - early - rest) / (BEFORE_LEAD * peak);
   return Math.max(0, Math.min(1, after, before));
 }
 
