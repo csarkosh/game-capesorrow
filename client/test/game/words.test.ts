@@ -16,7 +16,8 @@ describe("the title page's words", () => {
     expect(`${words.TITLE_LEAD} ${words.TITLE_NAME}`).toBe(words.TITLE);
     expect(Object.keys(words).filter((name) => name.startsWith("BLURB_"))).toEqual([]);
     expect("IN_DEVELOPMENT" in words).toBe(false);
-    expect([words.PLAY, words.LOADING, words.WAITING_FOR_HOST]).toEqual(["Play", "Loading…", "Waiting for the host…"]);
+    expect([words.NEW_GAME, words.RESUME, words.LOADING, words.WAITING_FOR_HOST]).toEqual(["New Game", "Resume", "Loading…", "Waiting for the host…"]);
+    expect("PLAY" in words).toBe(false);
   });
 
   it("agree with the identity and the page's own head", () => {
@@ -26,7 +27,7 @@ describe("the title page's words", () => {
   });
 
   it("are spelled in the words module alone: no other module of the title page carries one as a literal", () => {
-    const spoken = [words.PLAY, words.LOADING, words.WAITING_FOR_HOST, words.SETTINGS, words.CREDITS];
+    const spoken = [words.NEW_GAME, words.RESUME, words.SAVE_STALE, words.NEW_GAME_ASK, words.NEW_GAME_YES, words.NEW_GAME_NO, words.LOADING, words.WAITING_FOR_HOST, words.SETTINGS, words.CREDITS];
     for (const name of ["game/landing.ts", "game/landingModel.ts", "page.ts"]) {
       const text = code(name);
       for (const word of spoken) expect(text, `${name}: ${word}`).not.toContain(`"${word}"`);

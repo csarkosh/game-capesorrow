@@ -9,7 +9,7 @@ import { loadManifestUrl, readLoadManifest } from "@csarkosh/engine/game/loadMan
 import { isMode, createModeKeeper } from "@csarkosh/engine/game/modeList";
 import { readMuted } from "@csarkosh/engine/game/muteButton";
 import type { LandingShell, PageGame, PageHost, PageSide } from "@csarkosh/engine/game/pageGame";
-import type { Route } from "@csarkosh/engine/game/router";
+import { navigateToGame, type Route } from "@csarkosh/engine/game/router";
 import { pageStorage, parseTierOverride } from "@csarkosh/engine/game/tierChoice";
 import { createTitleLoop, titleLoopEnv, type TitleLoop } from "@csarkosh/engine/game/titleLoop";
 import { slowConnection } from "@csarkosh/engine/game/titleLoopModel";
@@ -31,6 +31,8 @@ import { WALK_PROTOCOL } from "./net.js";
 import { WORLD_WORKERS } from "./worldWorkers.js";
 import { createWalkWorld, type WalkState, type WalkWorld, type Walker } from "./sim.js";
 import { PORTASHTON_LOOK } from "./look.js";
+import { clearSave, readSave, saveVerdict, type SaveVerdict } from "./game/save/saveData.js";
+import { currentStamp, SAVE_PREFIX, saveStore } from "./game/save/saveSide.js";
 
 /** Port Ashton's own of the page: made once by the shell, called at the page's own points. */
 export function createPortAshtonPage(h: PageHost): PageSide {
@@ -45,6 +47,9 @@ export function createPortAshtonPage(h: PageHost): PageSide {
   let opening: PortAshtonOpening | null = null;
   /** Whether the opening has been handed to its session (`openingFor`): then it carries no page change, and a new session gets a new one. */
   let handed = false;
+  /** New Game's question is up (over a game that can be resumed); Resume was pressed and its world is about to build. */
+  let confirming = false;
+  let resuming = false;
   /** The build's base, which the worker is scoped to and the load list's names are under. */
   const base = import.meta.env.BASE_URL;
   // The mode (`WALK_MODES`), kept the same way as the graphics choice.
@@ -60,6 +65,9 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     return {
       follower: h.lobby !== null && h.lobby.state.role === "client",
       launching: h.launching,
+      save: keptGame(),
+      confirming,
+      resuming,
       quality: {
         choice: h.currentChoice(),
         auto: h.autoSummary(),
@@ -70,6 +78,48 @@ export function createPortAshtonPage(h: PageHost): PageSide {
         modes: WALK_MODES,
       },
     };
+  }
+
+  /** What the title page offers for the game the browser keeps (`game/save/`): read each time the page is painted, since a session writes it as it ends. */
+  function keptGame(): SaveVerdict {
+    return saveVerdict(readSave(saveStore(), SAVE_PREFIX), currentStamp());
+  }
+
+  /** New Game, for real: the kept game goes (the new one is written from its first seconds) and the shell starts a fresh world. */
+  function startNew(shell: LandingShell): void {
+    confirming = false;
+    clearSave(saveStore(), SAVE_PREFIX);
+    shell.play();
+  }
+
+  /** Play's own start, inside its press: the sound (only a press may start it) and the opening the title film hands its frame to. */
+  function startOpening(): void {
+    playSound.pressed(readMuted(pageStorage()), PORTASHTON_LOOK.weather!);
+    const from = titleLoop?.handOver() ?? null;
+    opening?.end();
+    opening = makeOpening();
+    handed = false;
+    opening.play(from);
+  }
+
+  /** Resume: the kept game's world, at its own address, where the session puts the player back (`game/save/saveSide.ts`). As the shell's Play
+   * does, the button says Loading… first and the build starts once that has painted. */
+  function resume(): void {
+    if (resuming || h.launching) return;
+    const save = readSave(saveStore(), SAVE_PREFIX);
+    if (save === null || saveVerdict(save, currentStamp()) !== "resume") {
+      repaintLanding();
+      return;
+    }
+    resuming = true;
+    h.telemetry.event("play", { party: h.lobby === null ? 1 : h.lobby.state.members.length, resume: 1 });
+    startOpening();
+    repaintLanding();
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        navigateToGame(save.token);
+      }, 0),
+    );
   }
 
   /** Reads the load list, then registers the worker unless the list retires it (`startLoadCheck`). */
@@ -149,6 +199,9 @@ export function createPortAshtonPage(h: PageHost): PageSide {
       opening = null;
       // Play's sound, where no session took it.
       playSound.drop();
+      // A title page shown again asks nothing and loads nothing yet.
+      confirming = false;
+      resuming = false;
       // The still goes in first so the page paints above it; the film behind it fetches nothing
       // until the page has loaded, and never on save-data, a slow connection or reduced motion.
       titleLoop = createTitleLoop(container, titleStillUrl(), titleVideoUrl(), titleLoopEnv());
@@ -160,7 +213,19 @@ export function createPortAshtonPage(h: PageHost): PageSide {
         container,
         landingModel(landingInput()),
         {
-          onCreate: shell.play,
+          // New Game asks once where it would replace a game that can be resumed.
+          onCreate: () => {
+            if (keptGame() === "resume" && !confirming) {
+              confirming = true;
+              repaintLanding();
+            } else startNew(shell);
+          },
+          onResume: resume,
+          onConfirmNew: () => startNew(shell),
+          onCancelNew: () => {
+            confirming = false;
+            repaintLanding();
+          },
           onSettings: () => shell.toPanel("settings"),
           onChooseTier: (choice) => {
             shell.chooseTier(choice);
@@ -199,12 +264,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     // carries the page into the game.
     played() {
       // Only inside the press may a browser let sound start.
-      playSound.pressed(readMuted(pageStorage()), PORTASHTON_LOOK.weather!);
-      const from = titleLoop?.handOver() ?? null;
-      opening?.end();
-      opening = makeOpening();
-      handed = false;
-      opening.play(from);
+      startOpening();
     },
     // From Play to the session it starts, and no further: a change of page after that (Back to the title) goes behind the veil.
     carriesToGame: () => opening !== null && opening.live() && !handed,
@@ -235,6 +295,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
       opening = null;
       footage?.stop();
       footage = null;
+      resuming = false;
     },
     mode: currentMode,
     saveMode(next) {

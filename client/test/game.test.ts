@@ -108,7 +108,9 @@ describe("the empty game as the page's shell is handed it", () => {
   it("plays the opening from Play, carrying the title film's frame into the session", () => {
     const page = code("page.ts");
     for (const line of [
-      "    played() {\n\n      playSound.pressed(readMuted(pageStorage()), PORTASHTON_LOOK.weather!);\n      const from = titleLoop?.handOver() ?? null;\n      opening?.end();\n      opening = makeOpening();\n      handed = false;\n      opening.play(from);\n    },",
+      "    played() {\n\n      startOpening();\n    },",
+      // Play's start and Resume's are one: the sound inside the press, and the title film's frame handed to the opening.
+      "  function startOpening(): void {\n    playSound.pressed(readMuted(pageStorage()), PORTASHTON_LOOK.weather!);\n    const from = titleLoop?.handOver() ?? null;\n    opening?.end();\n    opening = makeOpening();\n    handed = false;\n    opening.play(from);\n  }",
       "carriesToGame: () => opening !== null && opening.live() && !handed,",
       "keepOpening: () => undefined,",
       "    openingFor() {\n      if (opening !== null && opening.live() && !handed) {\n        handed = true;\n        return opening;\n      }\n      opening?.end();\n      const fresh = makeOpening();\n      opening = fresh;\n      handed = true;\n      fresh.play(null, false);\n      return fresh;\n    },",
@@ -130,7 +132,7 @@ describe("the empty game as the page's shell is handed it", () => {
     expect(PORTASHTON_PAGE.away.still()).toBeNull();
     expect(PORTASHTON_PAGE.away.credits()).toEqual(creditsEntries());
     const page = code("page.ts");
-    expect(page).toContain("    turnedAway() {\n      landing = null;\n      playSound.drop();\n      titleLoop?.stop();\n      opening?.end();\n      opening = null;\n      footage?.stop();\n      footage = null;\n    },");
+    expect(page).toContain("    turnedAway() {\n      landing = null;\n      playSound.drop();\n      titleLoop?.stop();\n      opening?.end();\n      opening = null;\n      footage?.stop();\n      footage = null;\n      resuming = false;\n    },");
     expect(page).not.toMatch(/\bh\.(renderToken|running|game|paused|roster|shownPage|mute|veil|signals)\b/);
     expect(page).not.toContain("replaceChildren");
     expect(page).not.toMatch(/empty-away|cannot draw the world/);

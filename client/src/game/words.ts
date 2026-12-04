@@ -11,7 +11,17 @@ export const TITLE_NAME = "Port Ashford";
 /** The game's name, as the browser's tab and the page's heading (read whole) carry it. */
 export const TITLE = `${TITLE_LEAD} ${TITLE_NAME}`;
 
-export const PLAY = "Play";
+/** The title page's main button: a new game, from the municipal building's door at noon. */
+export const NEW_GAME = "New Game";
+/** The title page's first button where the browser keeps a game it can go back to: that game, where it was left. */
+export const RESUME = "Resume";
+/** Under the buttons, where the kept game is from another build of the town: why it cannot be resumed (and, in a game, why it was not). */
+export const SAVE_STALE = "Your saved game is from an older version of the town and can't be resumed.";
+/** New Game pressed over a kept game: asked once before it is replaced. */
+export const NEW_GAME_ASK = "Start a new game? Your saved game will be lost.";
+/** The answers to that question: start the new game, or keep the saved one. */
+export const NEW_GAME_YES = "Start new game";
+export const NEW_GAME_NO = "Cancel";
 /** Play's label while the world is being built: the button is disabled and says so. */
 export const LOADING = "Loading…";
 /** A follower, in a lobby someone else hosts, in Play's place. */
