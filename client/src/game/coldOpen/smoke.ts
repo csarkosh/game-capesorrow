@@ -11,16 +11,16 @@
  *   from the shoulder's top or under the jaw, down the front of the chest, the pelvis and the legs, to its foot on the ground in the pool's
  *   solid part), so it bends with the chest and the legs as they twitch and stays clear of them; between its points a smooth curve, and at
  *   each ring a ribbon turned square to the eye, as wide as the visit's streams at its foot and narrower toward its source.
- * - **The pool, laid on the ground** (`drapePool`): its grid's heights read from the drawn ground under it when the figure stands
- *   somewhere new, each vertex at the highest the ground stands in the cells around it, so no triangle goes under a slope or a curb; at a
- *   curb's face it rises against it over a cell or two.
+ * - **The pool, laid on the ground** (`drapePool`): its grid's heights read from the drawn ground under it, once at each of its points,
+ *   in the frame after the figure stands somewhere new (never the frame it appears in), each vertex at the highest of the points about it,
+ *   so no triangle goes under a slope or a curb; at a curb's face it rises against it over a cell or two.
  * - **Moved in its shader** (`shaders/smoke.wgsl`): the streams' pattern runs down them and the pool's edge drifts, by a clock the side
  *   runs by played time (`stepSmoke`: still in a pause, at `SMOKE.calmDrift` of its speed under calm), written to its materials' buffers
  *   with the pool's radius (`smokePlugin`). It is slightly see-through where a stream is thin and solid in the pool.
  * - Every triangle is wound by the engine's rule (the turn from its first edge to its second runs against the face's outward side): the
  *   pool's fronts face up and each ribbon's the eye.
  * - **Cost**: two draws, `SMOKE_TRIANGLES` triangles, the streams' 96 vertices sent each frame, the pool's grid sent and its ground read
- *   (`(2 * poolGrid - 1)^2` points) once each place the figure stands at, and a clock written to two materials a frame.
+ *   (its `poolGrid^2` points) once each place the figure stands at, and a clock written to two materials a frame.
  */
 import type { MaterialPlugin } from "@babylonjs/lite";
 import type { SmokeStage } from "./director.js";
@@ -222,15 +222,19 @@ function onSegment(place: SegmentPlace, v: Vec3, out: Float64Array, o: number): 
   out[o + 2] = place.z + v[2] + 2 * (w * cz + x * cy - y * cx);
 }
 
+/** Axis `k` of point `j` of `p`'s `n` points (three numbers each), the ends held for points past them. */
+function pointAt(p: Float64Array, n: number, j: number, k: number): number {
+  return p[3 * Math.min(Math.max(j, 0), n - 1) + k] as number;
+}
+
 /** The Catmull-Rom curve through `p`'s points (three numbers each, `n` of them) at `s` (0 the first, n - 1 the last), axis `k`. */
 function curve(p: Float64Array, n: number, s: number, k: number): number {
   const i = Math.min(Math.floor(s), n - 2);
   const u = s - i;
-  const at = (j: number): number => p[3 * Math.min(Math.max(j, 0), n - 1) + k] as number;
-  const a = at(i - 1);
-  const b = at(i);
-  const c = at(i + 1);
-  const d = at(i + 2);
+  const a = pointAt(p, n, i - 1, k);
+  const b = pointAt(p, n, i, k);
+  const c = pointAt(p, n, i + 1, k);
+  const d = pointAt(p, n, i + 2, k);
   const u2 = u * u;
   return 0.5 * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * u2 + (3 * b - a - 3 * c + d) * u2 * u);
 }
@@ -296,30 +300,30 @@ export function streamPositions(s: Skeleton, places: readonly SegmentPlace[], ey
   return out;
 }
 
-/** The ground's heights the pool is laid by, at half its grid's step (made once). */
-const FINE = 2 * SMOKE.poolGrid - 1;
-const fine = new Float64Array(FINE * FINE);
+/** The ground's heights the pool is laid by, at its grid's own points (made once). */
+const heights = new Float64Array(SMOKE.poolGrid * SMOKE.poolGrid);
 
 /**
- * The pool laid on `ground` under the figure at `at` for visit `n`: its grid across the visit's width about the figure's feet, each
- * vertex at the highest the ground stands in the four cells about it (read at half the grid's step: every cell's corners, edges and middle)
- * and `SMOKE.lift` over it, so no triangle lies under the ground; into `out` (the pool's mesh's positions).
+ * The pool laid on `ground` under the figure at `at` for visit `n`: its grid across the visit's width about the figure's feet, the ground
+ * read once at each of its points, and each vertex at the highest of them about it (its own and its eight neighbours': every corner of the
+ * four cells it is a corner of) and `SMOKE.lift` over it. A step that cuts a cell leaves one of that cell's corners on its high side, and
+ * every corner of the cell is raised to it, so no triangle lies under a curb, nor under a slope; into `out` (the pool's mesh's positions).
  */
 export function drapePool(ground: (x: number, z: number) => number, at: { readonly x: number; readonly z: number }, n: number, out: Float32Array): Float32Array {
   const g = SMOKE.poolGrid;
   const reach = poolAcross(n) / 2;
-  const step = (2 * reach) / (FINE - 1);
-  for (let j = 0; j < FINE; j++) for (let i = 0; i < FINE; i++) fine[j * FINE + i] = ground(at.x - reach + i * step, at.z - reach + j * step);
+  const step = (2 * reach) / (g - 1);
+  for (let j = 0; j < g; j++) for (let i = 0; i < g; i++) heights[j * g + i] = ground(at.x - reach + i * step, at.z - reach + j * step);
   for (let j = 0; j < g; j++) {
     for (let i = 0; i < g; i++) {
       let high = -Infinity;
-      for (let b = Math.max(2 * j - 2, 0); b <= Math.min(2 * j + 2, FINE - 1); b++) {
-        for (let a = Math.max(2 * i - 2, 0); a <= Math.min(2 * i + 2, FINE - 1); a++) high = Math.max(high, fine[b * FINE + a] as number);
+      for (let b = Math.max(j - 1, 0); b <= Math.min(j + 1, g - 1); b++) {
+        for (let a = Math.max(i - 1, 0); a <= Math.min(i + 1, g - 1); a++) high = Math.max(high, heights[b * g + a] as number);
       }
       const v = 3 * (j * g + i);
-      out[v] = at.x - reach + 2 * i * step;
+      out[v] = at.x - reach + i * step;
       out[v + 1] = high + SMOKE.lift;
-      out[v + 2] = at.z - reach + 2 * j * step;
+      out[v + 2] = at.z - reach + j * step;
     }
   }
   return out;

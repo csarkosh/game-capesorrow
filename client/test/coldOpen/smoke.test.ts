@@ -36,7 +36,13 @@ type FakeMaterial = { plugins: FakePlugin[]; props: Record<string, unknown> };
 const lite = vi.hoisted(() => ({
   made: [] as FakeMesh[], visible: new Map<string, boolean>(), opacity: new Map<string, number[]>(), dirtied: [] as unknown[],
   uploads: [] as { name: string; positions: Float32Array }[],
+  /** How often the drawn ground has been read (`groundAt` of the props' kit, which the pool is laid by). */
+  reads: 0,
 }));
+vi.mock("../../src/game/town/props/kit.js", async (original) => {
+  const real = await original<typeof import("../../src/game/town/props/kit.js")>();
+  return { ...real, groundAt: (g: Parameters<typeof real.groundAt>[0], x: number, z: number) => (lite.reads++, real.groundAt(g, x, z)) };
+});
 vi.mock("@babylonjs/lite", async (original) => {
   const real = await original<typeof import("@babylonjs/lite")>();
   return {
@@ -67,7 +73,9 @@ vi.mock("@babylonjs/lite", async (original) => {
 
 const { townPartsWith } = await import("../../src/game/town/townParts.js");
 const { COLD_TOWN } = await import("../../src/game/coldOpen/coldGame.js");
-const { COLD_CREATURE_MESH, COLD_SMOKE_MESH, creaturePartsWith } = await import("../../src/game/coldOpen/creatureParts.js");
+const { COLD_CREATURE_MESH, COLD_GLOW_MESH, COLD_SMOKE_MESH, creaturePartsWith } = await import("../../src/game/coldOpen/creatureParts.js");
+const { townGround } = await import("../../src/game/town/townGeometry.js");
+const kit = await vi.importActual<typeof import("../../src/game/town/props/kit.js")>("../../src/game/town/props/kit.js");
 const { emptyStage } = await import("../../src/game/coldOpen/director.js");
 const { CREATURE_COLOUR, CREATURE_TUBES } = await import("../../src/game/coldOpen/creature.js");
 const { creatureSkeleton, posePlaces, restAngles } = await import("../../src/game/coldOpen/creatureSkeleton.js");
@@ -75,7 +83,7 @@ const { createTwitch } = await import("../../src/game/coldOpen/twitch.js");
 const {
   SMOKE, SMOKE_COLOUR, SMOKE_OPACITY, SMOKE_STREAMS, SMOKE_TRIANGLES, drapePool, poolGeometry, smokePlugin, smokeSize, stepSmoke, streamGeometry, streamPositions,
 } = await import("../../src/game/coldOpen/smoke.js");
-const { SEE_THROUGH_ORDER } = await import("@csarkosh/engine/game/lite/drawOrder");
+const { DRAW_ORDER, SEE_THROUGH_ORDER } = await import("@csarkosh/engine/game/lite/drawOrder");
 
 const SEED = 20261121;
 
@@ -191,6 +199,7 @@ describe("the creature's smoke", () => {
     lite.opacity.clear();
     lite.dirtied.length = 0;
     lite.uploads.length = 0;
+    lite.reads = 0;
   });
 
   it("streams start at the shoulders and the head as posed, so they follow the twitching, and run to the ground in the pool's solid part", () => {
@@ -281,6 +290,12 @@ describe("the creature's smoke", () => {
         expect(Math.hypot(pool[3 * i]! - at.x, pool[3 * i + 2]! - at.z)).toBeCloseTo((r * smokeSize(n).pool) / 2, 5);
       }
     }
+  });
+
+  it("reads the ground only at its grid's own points, once each", () => {
+    let calls = 0;
+    drapePool((x, z) => (calls++, 0.1 * x - 0.05 * z), { x: 4, z: -9 }, 6, new Float32Array(poolGeometry().positions.length));
+    expect(calls).toBe(SMOKE.poolGrid * SMOKE.poolGrid);
   });
 
   it("lies on the ground: on a 10 percent slope and at a curb within 2.5 m, never under it, and off it only against the curb's face (two cells of its grid)", () => {
@@ -396,6 +411,20 @@ describe("the creature's smoke", () => {
     for (const word of ["vec3<f32>", "fn ", "emissive=", "emissive =", "material."]) expect(ts.includes(word), word).toBe(false);
     const code = Object.values((smokePlugin("stream", { clock: 0, reach: 1 }) as FakePlugin).getCustomCode!("fragment")!).join("\n");
     expect(code).toContain("smokeFbm");
+  });
+
+  it("makes nothing in a frame: the functions a frame runs hold no closure and make no object", () => {
+    // The suite has no measure of the heap: the frame's functions are read instead, as written.
+    const ts = readFileSync(new URL("../../src/game/coldOpen/smoke.ts", import.meta.url), "utf8");
+    const bodyOf = (head: string): string => {
+      const from = ts.indexOf(head);
+      expect(from, head).toBeGreaterThanOrEqual(0);
+      return ts.slice(from, ts.indexOf("\n}\n", from));
+    };
+    for (const head of ["export function streamPositions(", "function curve(", "function pointAt(", "function onSegment("]) {
+      const body = bodyOf(head).slice(head.length).replace(/\/\/.*$/gm, "");
+      for (const made of ["=>", "new ", "function ", ".map(", ".slice(", "[...", "{ ...", "`"]) expect(body.includes(made), `${head} ${made}`).toBe(false);
+    }
   });
 
   it("calm: drifts at under a fifth of its full speed; stands still in a pause", () => {
@@ -520,6 +549,85 @@ describe("the creature's smoke", () => {
     side.releaseBodies();
   }, timeLimit(120_000));
 
+  it("lays its pool in the frame after the figure appears, reading the ground not at all in the frame it appears, and on the ground", () => {
+    const stage = emptyStage();
+    const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage)(fakeHost());
+    side.late(fakeMake);
+    const poolName = `${COLD_SMOKE_MESH}.pool`;
+    const pool = lite.made.find((m) => m.name === poolName)!;
+    const ground = townGround(SEED);
+    stage.eye = { x: 0, y: 1.6, z: 0 };
+    // Nothing on the stage: nothing read.
+    lite.reads = 0;
+    side.begin(frame, 1, 0, 1 / 60);
+    expect(lite.reads).toBe(0);
+    for (const [n, x, z] of [[3, 25, 40], [6, -30, 12]] as const) {
+      stage.creature = { x, y: kit.groundAt(ground, x, z), z, yaw: 2 };
+      stage.smoke = { visit: n, clock: 1 };
+      // The frame the figure appears: drawn, its pool not yet, and no ground read.
+      lite.reads = 0;
+      side.begin(frame, 1, 0, 1 / 60);
+      expect(lite.visible.get(COLD_CREATURE_MESH), `visit ${n}`).toBe(true);
+      expect(lite.visible.get(poolName), `visit ${n}`).toBe(false);
+      expect(lite.reads, `visit ${n}`).toBe(0);
+      // The next: laid, its grid's points read once each, and shown.
+      side.begin(frame, 1, 0, 1 / 60);
+      expect(lite.reads, `visit ${n}`).toBe(SMOKE.poolGrid * SMOKE.poolGrid);
+      expect(lite.visible.get(poolName), `visit ${n}`).toBe(true);
+      // On the ground: every vertex over the drawn ground under it, and the middle at it.
+      const p = pool.positions;
+      for (let i = 0; i < p.length; i += 3) expect(p[i + 1]! - kit.groundAt(ground, p[i]!, p[i + 2]!), `visit ${n}, vertex ${i / 3}`).toBeGreaterThanOrEqual(SMOKE.lift - 1e-4);
+      const mid = 3 * ((SMOKE.poolGrid * SMOKE.poolGrid - 1) / 2);
+      expect([p[mid], p[mid + 2]]).toEqual([Math.fround(x), Math.fround(z)]);
+      expect(p[mid + 1]! - kit.groundAt(ground, x, z)).toBeLessThan(0.3);
+      // And then nothing more read while it stands there.
+      lite.reads = 0;
+      for (let i = 0; i < 5; i++) side.begin(frame, 1, 0, 1 / 60);
+      expect(lite.reads, `visit ${n}`).toBe(0);
+    }
+    side.releaseBodies();
+  }, timeLimit(120_000));
+
+  it("orders its glow card, its body while it fades and its smoke at one point, card then body then smoke then the motes, from every side", () => {
+    const stage = emptyStage();
+    const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage)(fakeHost());
+    side.late(fakeMake);
+    stage.creature = { x: 140, y: 3, z: -95, yaw: 1.1 };
+    stage.card = { x: 150, y: 3, z: -120, yaw: 0.3, alpha: 0.6, scale: 1, light: 1 };
+    stage.eye = { x: 150, y: 4.6, z: -80 };
+    stage.smoke = { visit: 2, clock: 2 };
+    stage.fade = 0.5;
+    side.begin(frame, 1, 0, 1 / 60);
+    side.begin(frame, 1, 0, 1 / 60);
+    const point = (m: FakeMesh): number[] => Array.from(m.sortOrigin ?? [m.position.x, m.position.y, m.position.z]);
+    const group = (pick: (m: FakeMesh) => boolean, name: string) => lite.made.filter(pick).map((m) => ({ name, at: point(m), order: m.renderOrder! }));
+    const ours = [
+      ...group((m) => m.name === COLD_GLOW_MESH, "card"),
+      ...group((m) => m.name.startsWith(COLD_CREATURE_MESH), "body"),
+      ...group((m) => m.name.startsWith(COLD_SMOKE_MESH), "smoke"),
+    ];
+    expect(new Set(ours.map((o) => o.name))).toEqual(new Set(["card", "body", "smoke"]));
+    const effects = [{ name: "motes", at: [0, 0, 0], order: SEE_THROUGH_ORDER.motes }, { name: "mist", at: [0, 0, 0], order: SEE_THROUGH_ORDER.mist }, { name: "rain", at: [0, 0, 0], order: SEE_THROUGH_ORDER.rain }];
+    for (const r of [5, 300, 2000]) {
+      for (let b = 0; b < 12; b++) {
+        const a = (b * Math.PI) / 6;
+        const eye = [r * Math.sin(a), 2, r * Math.cos(a)];
+        const forward = [-Math.sin(a + 0.4), 0, -Math.cos(a + 0.4)];
+        const depth = (p: readonly number[]): number => dot(sub(p, eye), forward);
+        const drawn = [...ours, ...effects].sort((x, y) => depth(y.at) - depth(x.at) || x.order - y.order).map((d) => d.name);
+        const where = `from ${r} m at ${b * 30} degrees`;
+        expect(drawn.lastIndexOf("card"), where).toBeLessThan(drawn.indexOf("body"));
+        expect(drawn.lastIndexOf("body"), where).toBeLessThan(drawn.indexOf("smoke"));
+        expect(drawn.lastIndexOf("smoke"), where).toBeLessThan(drawn.indexOf("motes"));
+      }
+    }
+    // Whole again, the body is drawn with the opaque bodies, in their place.
+    stage.fade = 1;
+    side.begin(frame, 1, 0, 1 / 60);
+    for (const m of lite.made.filter((m) => m.name.startsWith(COLD_CREATURE_MESH))) expect(m.renderOrder, m.name).toBe(DRAW_ORDER.bodies);
+    side.releaseBodies();
+  }, timeLimit(120_000));
+
   it("fades and leaves with the figure, never at an opacity of 1, so no fade asks the renderer for a pipeline of its own", () => {
     const stage = emptyStage();
     const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage)(fakeHost());
@@ -532,6 +640,8 @@ describe("the creature's smoke", () => {
     }
     stage.creature = { x: 3, y: 0, z: 20, yaw: Math.PI };
     stage.smoke = { visit: 2, clock: 0 };
+    // The frame it appears in, whole; its pool is laid in the next.
+    side.begin(frame, 1, 0, 1 / 60);
     for (const fade of [0.4, 1, 0.7, 0, 0.2, 1]) {
       stage.fade = fade;
       side.begin(frame, 1, 0, 1 / 60);

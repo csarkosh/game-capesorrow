@@ -29,10 +29,12 @@
  * - **Its smoke** (`smoke.ts`): its three streams as one mesh and the pool under it as another, made once with the figure, standing in the
  *   world as their vertices say. Each frame the streams are written in place from the pose (down the posed body, turned to the eye) and
  *   sent (`updateMeshPositions`), at the size of the visit on the stage (`stage.smoke`, written by the side); the pool is laid on the drawn
- *   ground (the town's, as the props stand on it) when the figure stands somewhere new, and sent then. One material for the streams and
+ *   ground (the town's, as the props stand on it) in the frame after the figure stands somewhere new, and sent and shown then: no ground
+ *   is read in the frame a visit arrives. One material for the streams and
  *   one for the pool, lit by nothing (`smokePlugin`: its own near-black colour, no light and no glow) and wearing the air's plugin after
- *   it. Its blended draws are sorted at the world's origin (`sortOrigin`), as the motes, the mist and the rain stand, and placed before
- *   them, so they lie over it from every view. Its motion is its shader's, by the clock the side runs (`stage.smoke.clock`), written to
+ *   it. Its blended draws are sorted at the world's origin (`sortOrigin`), as the motes, the mist and the rain stand, with the glow card's
+ *   and the fading body's, in the places card, body, smoke, then the motes, the mist and the rain, the same from every view
+ *   (`FIGURE_SORT`). Its motion is its shader's, by the clock the side runs (`stage.smoke.clock`), written to
  *   the two materials' buffers on a frame it moves. Shown, faded and gone with the figure; its opacity held under 1 from the scene's making
  *   (`SMOKE_OPACITY`), so its draws are made in their blended form then, and no fade asks for another.
  *
@@ -198,10 +200,16 @@ export function homeLight(knob: HomeLightKnob, set?: Partial<HomeLightValues>): 
 
 /** The cards' place among the see-through draws: first of them, under the motes, since they lie beyond them all. */
 const GLOW_ORDER = SEE_THROUGH_ORDER.motes - 1;
-/** The smoke's place with them: under the motes, the mist and the rain, which lie over it. */
-const SMOKE_ORDER = GLOW_ORDER;
-/** Where the smoke's blended draws are sorted: the world's origin, where the motes, the mist and the rain stand, so their places order them. */
-const SMOKE_SORT: readonly [number, number, number] = [0, 0, 0];
+/**
+ * The figure's blended draws, all sorted at one point (`FIGURE_SORT`: the world's origin, where the motes, the mist and the rain stand), so
+ * their places alone order them from every view: its glow card first (it lies behind the figure), then the body while it fades, then its
+ * smoke, then the motes, the mist and the rain, which lie over it all. The body whole is opaque, drawn in its own place (`DRAW_ORDER.bodies`);
+ * it takes its blended place only while its opacity is under 1, which the renderer reads again when the opacity crosses 1.
+ */
+const CARD_ORDER = SEE_THROUGH_ORDER.motes - 3;
+const BODY_FADED_ORDER = SEE_THROUGH_ORDER.motes - 2;
+const SMOKE_ORDER = SEE_THROUGH_ORDER.motes - 1;
+const FIGURE_SORT: readonly [number, number, number] = [0, 0, 0];
 
 /** The quaternion of a turn by `yaw` about y (0 faces +z, a quarter turn +x), as the renderer composes it: +z to (sin yaw, 0, cos yaw). */
 export function yawQuaternion(yaw: number): [number, number, number, number] {
@@ -236,6 +244,9 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
     const streamPos = new Float32Array(streamGeometry().positions.length);
     const poolPos = new Float32Array(poolGeometry().positions.length);
     const laid = { x: NaN, z: NaN, n: NaN };
+    /** The place and visit the figure was first seen at and the pool is to be laid for, on the frame after (none: NaN); whether the pool shows. */
+    const seen = { x: NaN, z: NaN, n: NaN };
+    let poolShown = false;
     const smokeHeld = { clock: 0, reach: smokeSize(1).pool / 2 };
     const smokeMaterials: Material[] = [];
     let drawnGround: ((x: number, z: number) => number) | null = null;
@@ -284,7 +295,15 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
       if (!figureFades) return fade >= 0.5;
       if (fade === figureOpacity) return true;
       try {
-        for (let i = 0; i < figure.length; i++) setMeshOpacity(figure[i] as Mesh, i < bodyCount ? fade : fade * SMOKE_OPACITY);
+        for (let i = 0; i < figure.length; i++) {
+          const mesh = figure[i] as Mesh;
+          if (i < bodyCount) {
+            // Its blended place while faded, set before the opacity crosses 1 (when the renderer reads it again).
+            const order = fade < 1 ? BODY_FADED_ORDER : DRAW_ORDER.bodies;
+            if (mesh.renderOrder !== order) mesh.renderOrder = order;
+          }
+          setMeshOpacity(mesh, i < bodyCount ? fade : fade * SMOKE_OPACITY);
+        }
         figureOpacity = fade;
         return true;
       } catch (e) {
@@ -293,6 +312,7 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
         // Those already faded made whole again, so the figure is one.
         for (let i = 0; i < figure.length; i++) {
           try {
+            if (i < bodyCount) (figure[i] as Mesh).renderOrder = DRAW_ORDER.bodies;
             setMeshOpacity(figure[i] as Mesh, i < bodyCount ? 1 : SMOKE_OPACITY);
           } catch {
             // At 1 it is the opaque mesh it was made.
@@ -356,6 +376,7 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
           const mesh = createMeshFromData(make.engine, name, c.positions, c.normals, c.indices, undefined, undefined, undefined, c.colors);
           mesh.material = skin;
           mesh.renderOrder = DRAW_ORDER.bodies;
+          mesh.sortOrigin = FIGURE_SORT;
           setMeshVisible(mesh, false);
           addToScene(make.scene, mesh);
           body.push(mesh);
@@ -372,7 +393,7 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
           const mesh = createMeshFromData(make.engine, name, positions, g.normals, g.indices, g.uvs);
           mesh.material = kind === "stream" ? streamSmoke : poolSmoke;
           mesh.renderOrder = SMOKE_ORDER;
-          mesh.sortOrigin = SMOKE_SORT;
+          mesh.sortOrigin = FIGURE_SORT;
           setMeshVisible(mesh, false);
           addToScene(make.scene, mesh);
           setMeshOpacity(mesh, SMOKE_OPACITY);
@@ -396,6 +417,8 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
         smokeHeld.clock = 0;
         smokeHeld.reach = smokeSize(1).pool / 2;
         laid.x = laid.z = laid.n = NaN;
+        seen.x = seen.z = seen.n = NaN;
+        poolShown = false;
         streams = smoky(`${COLD_SMOKE_MESH}.streams`, streamGeometry(), streamPos, "stream");
         pool = smoky(`${COLD_SMOKE_MESH}.pool`, poolGeometry(), poolPos, "pool");
         const ground = townGround(host.forest.seed);
@@ -419,6 +442,8 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
 
         maker = make;
         card = glowing(make, COLD_GLOW_MESH, localCard(CARD, TINTS[COLD_GLOW.tint], COLD_GLOW.glow), CARD.brightness * Math.max(1, COLD_GLOW.glow));
+        card.renderOrder = CARD_ORDER;
+        card.sortOrigin = FIGURE_SORT;
         setMeshVisible(card, false);
 
         const h = homeFor(host.forest.seed);
@@ -462,14 +487,22 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
               streamPositions(creatureSkeleton(), places, stage.eye, n, streamPos);
               updateMeshPositions(maker.engine, streams, streamPos);
             }
+            // A new place is marked in the frame the figure appears there, and its pool laid in the next: the ground is never read in the
+            // frame of a visit's arrival, which carries its search, its beat and its sound. Until laid, the pool is not drawn.
             if (pool !== null && maker !== null && drawnGround !== null && (c.x !== laid.x || c.z !== laid.z || n !== laid.n)) {
-              drapePool(drawnGround, c, n, poolPos);
-              updateMeshPositions(maker.engine, pool, poolPos);
-              laid.x = c.x;
-              laid.z = c.z;
-              laid.n = n;
-              smokeHeld.reach = smokeSize(n).pool / 2;
-              moved = true;
+              if (c.x === seen.x && c.z === seen.z && n === seen.n) {
+                drapePool(drawnGround, c, n, poolPos);
+                updateMeshPositions(maker.engine, pool, poolPos);
+                laid.x = c.x;
+                laid.z = c.z;
+                laid.n = n;
+                smokeHeld.reach = smokeSize(n).pool / 2;
+                moved = true;
+              } else {
+                seen.x = c.x;
+                seen.z = c.z;
+                seen.n = n;
+              }
             }
             const clock = stage.smoke?.clock ?? 0;
             if (clock !== smokeHeld.clock || moved) {
@@ -478,8 +511,10 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>, knob:
             }
           }
           const want = c !== null && fadeFigure(stage.fade);
-          if (want !== creatureShown) for (const mesh of figure) setMeshVisible(mesh, want);
+          if (want !== creatureShown) for (const mesh of figure) if (mesh !== pool) setMeshVisible(mesh, want);
           creatureShown = want;
+          // The pool with them once it is laid where the figure stands.
+          if (pool !== null) poolShown = show(pool, want && c !== null && c.x === laid.x && c.z === laid.z && (stage.smoke?.visit ?? 1) === laid.n, poolShown);
         }
         const g = stage.card;
         if (card !== null) {
