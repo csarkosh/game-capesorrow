@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import { padX } from "../../src/sim/roadside/pad.js";
 import { SURFACE_FLOATS, RETRO_BASE, RETRO_SPAN } from "../../src/game/town/meshBuilder.js";
 import { SHEETING } from "../../src/game/town/roadsideGeometry.js";
+import { CAMERA_SHEETING, PLATE_SHEETING } from "../../src/game/town/padGeometry.js";
 import { apronQuad, mouthsIn, padArrays, signArrays, type MeshArrays } from "../../src/game/town/padGeometry.js";
 import { PAD_FULL, PAD_LOW } from "../../src/game/town/padParts.js";
 import { HIGHWAY_CELL, highwayCell, highwayWorld } from "../../src/game/town/highwayCells.js";
@@ -344,18 +345,22 @@ describe("the sign's sheeting", () => {
     return out;
   };
 
-  it("tags the plate's face and the camera on it at the roadside signs' share, at both levels, and nothing else of the sign", () => {
+  it("tags the plate's face at a third of the sheeting and the camera on it at the sheeting, at both levels, and nothing else of the sign", () => {
+    expect(PLATE_SHEETING).toBeCloseTo(SHEETING / 3, 12);
+    expect(CAMERA_SHEETING).toBe(SHEETING);
     for (const stop of stopsOf(SEED)) {
       const l = padsOf(SEED).layouts.find((q) => q.stop === stop);
       for (let k = 0; k < (l?.signs.length ?? 0); k++) {
         for (const lod of [0, 1] as const) {
           const s = shares(signArrays(SEED, stop, k, lod).solid);
-          const tagged = s.filter((v) => v > 0);
-          // The face is four corners, and at the near level the camera's quads (border, body, viewfinder, lens, ring, flash) are tagged too; the back, the post and nothing else.
-          if (lod === 1) expect(tagged.length).toBe(4);
-          else expect(tagged.length).toBeGreaterThan(4 + 20);
-          expect(s.length - tagged.length, "the back and the post are not tagged").toBeGreaterThanOrEqual(24);
-          for (const v of tagged) expect(v).toBeCloseTo(SHEETING, 1);
+          const plate = s.filter((v) => v > 0 && Math.abs(v - PLATE_SHEETING) < 0.002);
+          const camera = s.filter((v) => v > 0 && Math.abs(v - CAMERA_SHEETING) < 0.002);
+          // The face is four corners; at the near level the camera's quads (border, body, viewfinder, lens, ring, flash) carry the camera's share; the back and the post nothing.
+          expect(plate.length).toBe(4);
+          if (lod === 1) expect(camera.length).toBe(0);
+          else expect(camera.length).toBeGreaterThan(20);
+          expect(plate.length + camera.length).toBe(s.filter((v) => v > 0).length);
+          expect(s.length - plate.length - camera.length, "the back and the post are not tagged").toBeGreaterThanOrEqual(24);
         }
       }
     }

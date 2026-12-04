@@ -41,6 +41,12 @@ const GRAVEL_LIFT = ROADWAY_LIFT - 0.004;
 const RAIL = { top: 1.0, mid: 0.52, beam: 0.09, depth: 0.08, post: 0.05, postTop: 1.06, below: 0.2, spacing: 2 } as const;
 /** A sign: the post's radius, the plate's half size and its centre's height over the ground, and the two offsets of a plate's face and of what lies on it (2 cm and more apart). */
 const SIGN = { post: 0.05, half: 0.375, centre: 1.875, top: 2.25 } as const;
+/**
+ * How much of a white face's return the sign's sheeting gives back to the lamp, by colour: the camera (white, and the lens's dark parts on it) returns `SHEETING`, the highway's signs' own share; the brown plate returns a third of
+ * it, since brown sheeting returns far less than white (a plate and its camera at one share washed out to a pale pink rectangle at night).
+ */
+export const PLATE_SHEETING = SHEETING / 3;
+export const CAMERA_SHEETING = SHEETING;
 /** The pictogram is drawn for a plate of half size 0.4 m and scaled to the plate's. */
 const PICTO_SCALE = SIGN.half / 0.4;
 /** The plate stands in front of its post (the post's radius and 2.5 cm): its back face at `PLATE_BACK`, its front at `PLATE_OFF`, and what lies on the front 2.3 cm and more apart. */
@@ -181,11 +187,9 @@ function sign(m: MeshBuilder, t: StopTable, s: PadSign, lod: PadLod, ground: (x:
     withMat("painted", () => {
       const h = SIGN.half;
       const pts: [number, number][] = [[-h, -h], [h, -h], [h, h], [-h, h]];
-      // The plate's face and the camera on it are sheeted (retroreflective, as the highway's signs are: `withRetro`); its back and its post are not.
-      withRetro(SHEETING, () => {
-        m.poly(pts.map(([u, v]) => corner(c, u, v, PLATE_OFF)), [c.nx, 0, c.nz], SIGN_BROWN);
-        if (lod === 0) camera(m, c);
-      });
+      // The plate's face and the camera on it are sheeted (retroreflective, as the highway's signs are: `withRetro`), the plate at a third of the camera's share; its back and its post are not.
+      withRetro(PLATE_SHEETING, () => m.poly(pts.map(([u, v]) => corner(c, u, v, PLATE_OFF)), [c.nx, 0, c.nz], SIGN_BROWN));
+      if (lod === 0) withRetro(CAMERA_SHEETING, () => camera(m, c));
       m.poly(pts.map(([u, v]) => corner(c, -u, v, PLATE_BACK)).reverse(), [-c.nx, 0, -c.nz], SIGN_BACK);
     });
   });
