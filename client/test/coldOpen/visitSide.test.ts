@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
 import type { InputCommand } from "@csarkosh/engine/sim/core";
 import { WALK_SIDE } from "../../src/game.js";
-import { LINE_AT, OUT, STEPS, ZOOM, barExitAt, barExitScript, barExitStop, openingZoom, zoomLensAt, type BarExitKey } from "../../src/game/coldOpen/barExit.js";
+import { LINE_AT, OUT, STEPS, ZOOM, barExitAt, barExitScript, barExitStop, openingZoom, widenLensAt, zoomLensAt, type BarExitKey } from "../../src/game/coldOpen/barExit.js";
 import { coldSoundCues, type ColdBeat, type SceneBeat } from "../../src/game/coldOpen/coldCues.js";
 import { CATCH_SWELL_MS } from "../../src/game/coldOpen/coldCatch.js";
 import {
@@ -1385,15 +1385,31 @@ describe("the opening's zoom on home, through the side", () => {
     expect(lens.slice(0, Math.round(zoom.at / DT) - 2).every((l) => l === null)).toBe(true);
     // The push in, on the line's clock: the zoom's own lens at that time (within a frame's step).
     for (const s of [zoom.at + 1, (zoom.at + zoom.full) / 2, zoom.full - 0.5]) expect(Math.abs(at(s)! - zoomLensAt(zoom, s))).toBeLessThan(0.02);
-    // Held at its narrowest to the line's end.
-    for (let s = zoom.full + 0.1; s < handOver - 0.1; s += 0.1) expect(at(s)).toBe(ZOOM.lens);
-    // Widened back after the controls are hers: over 1.5 s, then the game's own again.
-    expect(at(handOver + 0.75)!).toBeGreaterThan(ZOOM.lens + 0.2);
-    expect(at(handOver + 0.75)!).toBeLessThan(GAME_FOV - 0.2);
+    // Full at her line's end, which is the hand-over here.
+    expect(zoom.full).toBe(handOver);
+    // Widened back after the controls are hers: over `ZOOM.widen` (2.8 s), eased in the picture's scale, then the game's own again.
+    const half = handOver + ZOOM.widen / 2;
+    // Halfway, its lens within three frames' step (0.6 rad a second there) of the widening's own: the hand-over lands within a frame or two.
+    expect(Math.abs(at(half)! - widenLensAt(zoom.lens, ZOOM.widen / 2))).toBeLessThan(0.035);
+    expect(at(half)!).toBeGreaterThan(zoom.lens + 0.2);
+    expect(at(half)!).toBeLessThan(GAME_FOV - 0.2);
     expect(lens.slice(Math.round((handOver + ZOOM.widen + 0.1) / DT))).toEqual(lens.slice(Math.round((handOver + ZOOM.widen + 0.1) / DT)).map(() => null));
     // Never a jump: softly in and softly out.
     const drawn = lens.map((l) => l ?? GAME_FOV);
     for (let i = 1; i < drawn.length; i++) expect(Math.abs(drawn[i]! - drawn[i - 1]!), `frame ${i}`).toBeLessThan(0.02);
+  });
+
+  it("holds at its narrowest from the push's end to the hand-over, where her looks end after her line", async () => {
+    // The push full a second before the controls are hers, as where the script's looks outlast her words.
+    const early = { ...zoom, full: handOver - 1 };
+    const { lens } = await run({ ...opening, zoom: early });
+    const at = (s: number): number | null => lens[Math.round(s / DT) - 1] ?? null;
+    let held = 0;
+    for (let s = early.full + 0.1; s < handOver - 0.1; s += 0.1) {
+      expect(at(s), `${s.toFixed(2)}`).toBe(zoom.lens);
+      held++;
+    }
+    expect(held).toBeGreaterThanOrEqual(7);
   });
 
   it("stands still through a pause, on the push and as it widens back", async () => {

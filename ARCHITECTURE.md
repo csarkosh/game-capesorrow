@@ -1653,11 +1653,15 @@ the same town. The code is `client/src/game/coldOpen/`.
     them within its reach: `sceneRedFor`), and the windows or shop rooms the town lights red for the scene, never home's own,
     0.4 m out of their walls, in sight by the skyline.
   - **The zoom on home** (`openingZoom`, `zoomLensAt`, `widenLensAt`, `stage.lens`). From the turn to home's end at the third mark
-    ("Something's") to her line's end, the lens narrows on it, a slow push in on a smoothstep from the game's lens (1.4 rad) to one
+    ("Something's") to her line's end, the lens narrows on it, a slow push in from the game's lens (1.4 rad) to one
     that frames `ZOOM.frame` (40 m) at its distance, never narrower than `ZOOM.lens` (0.15 rad: the frame's lens at the reach, 260 m;
     a flat 150 to 260 m off is pushed in on to 0.27 to 0.15 rad, framed as one 90 m off is at 0.45), by the line's clock as the looks are,
     so a pause holds it and a part spoken again eases it back as it does the look. Then, as the controls are hers, it is widened back
-    to the game's lens over `ZOOM.widen` (2 s) of play, at its fastest from the narrowest no quicker than 1.5 s from 0.45 rad was. The renderer's part hands it to the engine as the shot's lens. The last
+    to the game's lens over `ZOOM.widen` (2.8 s) of play. Both are eased on a smoothstep in the picture's scale, the log of
+    1 / tan(lens / 2), which is what the eye reads (`scaleEase`), not in the lens itself. Measured so, at 30 and 60 frames a second, the
+    widening from the narrowest (a change of scale of 9.3 times) is at its fastest no quicker than the old 1.5 s from 0.45 rad (3.1
+    times): 1.29 against 1.32 in the scale's log a second. The push in keeps her line's span (3.45 s), so a push to 0.45 is no faster
+    than it was, and one to the narrowest is 1.84 times as fast at its fastest (it would be 2.2 times, eased in the lens). The renderer's part hands it to the engine as the shot's lens. The last
     look is pitched to where home is looked at (`barExitStop`), so the narrow lens keeps a flat whole, or a house up or down a slope, in the frame. Where home is
     out of sight, "home" for the last look and the zoom is the end of the way's first stretch (`stretchEnd`: walking the route from
     25 m on, the last point within `STRETCH_TURN`, 0.12 rad, of the way to the first and in her sight by the skyline, no further than
