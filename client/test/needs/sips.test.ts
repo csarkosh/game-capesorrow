@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { EAT_TICKS } from "../../src/sim/needs/rules.js";
+import { DRINK_TICKS, EAT_TICKS } from "../../src/sim/needs/rules.js";
 import { SIPS, TIP, isDrink, liftPlace, sipAt, tipBasis, type Lifted } from "../../src/game/needs/sips.js";
 
 const at = (seconds: number) => sipAt(EAT_TICKS - Math.round(seconds * 60));
 
-describe("a serving is drunk or eaten in sips over about 20 s", () => {
+describe("a plate is eaten in bites over about 20 s, a drink in one sip", () => {
   it("takes about 20 seconds", () => {
     expect(EAT_TICKS / 60).toBeGreaterThanOrEqual(18);
     expect(EAT_TICKS / 60).toBeLessThanOrEqual(22);
@@ -17,7 +17,21 @@ describe("a serving is drunk or eaten in sips over about 20 s", () => {
     expect(end.left).toBe(0);
   });
 
-  it("is not taken in one go: the level goes down in SIPS steps, each a lift to the mouth", () => {
+  it("a drink is one sip: one lift to the mouth, empty by 4 s", () => {
+    let lifts = 0;
+    let up = false;
+    for (let t = EAT_TICKS; t >= EAT_TICKS - DRINK_TICKS; t--) {
+      const s = sipAt(t, true);
+      if (s.lift === 1 && !up) lifts++;
+      up = s.lift === 1;
+    }
+    expect(lifts).toBe(1);
+    const end = sipAt(EAT_TICKS - DRINK_TICKS, true);
+    expect(end.left).toBe(0);
+    expect(end.lift).toBe(0);
+  });
+
+  it("a plate is not eaten in one go: it goes down in SIPS bites, each a lift to the mouth", () => {
     let lifts = 0;
     let up = false;
     let last = 1;

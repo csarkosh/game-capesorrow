@@ -14,7 +14,7 @@ import { FOOT } from "../car/types.js";
 import { INTERACT_BIT, ORDER_BIT } from "../car/tuning.js";
 import { groundAt } from "../inside/designWalk.js";
 import { fitsInRoom, fromRoom, INSIDE, roomOf, SITTING, ASLEEP, WASHING, type Inside, type InsideRoom } from "../inside/rooms.js";
-import { ALCOHOL, HOUR_TICKS, hoursAt, type ClockBase, consume, drinksNow, night, rest, startNeeds, wash, type Needs } from "./needs.js";
+import { ALCOHOL, DRINKS, HOUR_TICKS, type ItemId, hoursAt, type ClockBase, consume, drinksNow, night, rest, startNeeds, wash, type Needs } from "./needs.js";
 import { menuOf, servesOf, spotAt, spotsOf, type Spot } from "./spots.js";
 
 /**
@@ -22,6 +22,13 @@ import { menuOf, servesOf, spotAt, spotsOf, type Spot } from "./spots.js";
  * (`game/needs/sips.ts`). What it does to the needs counts when it lands on the table, so getting up halfway through still counts it.
  */
 export const SERVE_TICKS = 240, EAT_TICKS = 1200;
+/** A drink is taken in one sip: its order ends `DRINK_TICKS` (4 s) after it lands, `EAT_TICKS - DRINK_TICKS` before the end a plate's takes. */
+export const DRINK_TICKS = 240;
+
+/** The ticks left of an order when it is done: 0 for food, eaten in bites over `EAT_TICKS`; a drink's sip is over sooner. */
+export function doneAt(item: ItemId | undefined): number {
+  return item !== undefined && DRINKS.includes(item) ? EAT_TICKS - DRINK_TICKS : 0;
+}
 /** Ticks a shower takes: 12 s, the water running and the player humming (`game/needs/showerSound.ts`). */
 export const WASH_TICKS = 720;
 /** The drinks at which the bar refuses alcohol. */
@@ -216,7 +223,7 @@ export function needsStep(world: NeedsWorld, p: NeedsPlayer): void {
         const item = menuOf(servesOf(room))[p.order.item];
         if (item !== undefined) consume(p.needs, item, tick);
       }
-      if (p.order.ticks <= 0) p.order = { item: -1, ticks: 0 };
+      if (p.order.ticks <= doneAt(menuOf(servesOf(room))[p.order.item])) p.order = { item: -1, ticks: 0 };
     }
   }
   if (p.inside.phase === WASHING) {

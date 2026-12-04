@@ -57,6 +57,8 @@ export type ItemId = "beer" | "whiskey" | "wine" | "water" | "coffee" | "pretzel
 
 /** The items that add a drink. */
 export const ALCOHOL: readonly ItemId[] = ["beer", "whiskey", "wine"];
+/** What is drunk rather than eaten: taken in one sip (`sim/needs/rules.ts` `DRINK_TICKS`). */
+export const DRINKS: readonly ItemId[] = ["beer", "whiskey", "wine", "water", "coffee"];
 
 /** A new record: nothing started, no drinks. */
 export function newNeeds(): Needs {

@@ -1,17 +1,20 @@
 /**
- * Drinking and eating what was served, on the screen only (no part of the simulation): the order's last `EAT_TICKS` (about 20 s) are taken in `SIPS` sips or bites, each the
- * glass (or a bite of the food) lifted to the mouth, held there and put back. What is left in the glass or on the plate goes down sip by sip. Pure: the time of the order in
+ * Drinking and eating what was served, on the screen only (no part of the simulation): a drink in one sip (about 4 s on the table), a plate over `EAT_TICKS` (about 20 s) in `SIPS`
+ * bites, each the glass (or a bite of the food) lifted to the mouth, held there and put back. What is left in the glass or on the plate goes down sip by sip. Pure: the time of the order in
  * (`sipAt`) and where the lifted thing is in the world (`liftPlace`); `insideParts.ts` moves the meshes, and the town's `shot` tips the head back while a glass is up.
  */
 import { EAT_TICKS } from "../../sim/needs/rules.js";
 import type { ItemId } from "../../sim/needs/needs.js";
 import { basisQuaternion } from "../hand/handPose.js";
 
-/** How many sips or bites a serving takes. */
+/** How many bites a plate takes; a drink is one sip. */
 export const SIPS = 5;
-/** When each sip starts, seconds after the thing is on the table, and how long the lift, the hold and the putting back take. The last is done by 19.5 s of the 20. */
+/** When each bite starts, seconds after the plate is on the table, and how long the lift, the hold and the putting back take. The last is done by 19.5 s of the 20. */
 const STARTS = [1.2, 5.0, 8.8, 12.6, 16.6] as const;
 const UP = 0.7, HOLD = 1.2, DOWN = 0.7;
+/** A drink's one sip: when it starts and how long it is held at the mouth (done by 3.5 s of the 4 its order lasts on the table, `DRINK_TICKS`). */
+const SIP_START = [0.6] as const;
+const SIP_HOLD = 1.5;
 /** The ticks of the simulation in a second. */
 const RATE = 60;
 
@@ -21,24 +24,29 @@ export type Sip = { lift: number; left: number; inHand: boolean };
 const ease = (t: number): number => t * t * (3 - 2 * t);
 const clamp01 = (t: number): number => (t < 0 ? 0 : t > 1 ? 1 : t);
 
-/** The sip at `ticksLeft` of the order (`EAT_TICKS` when it lands on the table, 0 when it is done); `out` is written and returned. */
-export function sipAt(ticksLeft: number, out: Sip = { lift: 0, left: 1, inHand: false }): Sip {
+/**
+ * The sip at `ticksLeft` of the order (`EAT_TICKS` when it lands on the table, counting down); `out` is written and returned. A drink (`drink`) is drunk in one sip; a plate is
+ * eaten in `SIPS` bites.
+ */
+export function sipAt(ticksLeft: number, drink = false, out: Sip = { lift: 0, left: 1, inHand: false }): Sip {
   const t = (EAT_TICKS - ticksLeft) / RATE;
+  const starts: readonly number[] = drink ? SIP_START : STARTS;
+  const hold = drink ? SIP_HOLD : HOLD;
   let done = 0;
   out.lift = 0;
   out.inHand = false;
-  for (let i = 0; i < STARTS.length; i++) {
-    const s = STARTS[i] as number;
+  for (let i = 0; i < starts.length; i++) {
+    const s = starts[i] as number;
     if (t < s) break;
     const into = t - s;
     // Taken while it is held at the mouth: the level falls through the hold.
-    done = i + clamp01((into - UP) / HOLD);
+    done = i + clamp01((into - UP) / hold);
     if (into < UP) out.lift = ease(into / UP);
-    else if (into < UP + HOLD) out.lift = 1;
-    else if (into < UP + HOLD + DOWN) out.lift = ease(1 - (into - UP - HOLD) / DOWN);
-    out.inHand = into < UP + HOLD * 0.5;
+    else if (into < UP + hold) out.lift = 1;
+    else if (into < UP + hold + DOWN) out.lift = ease(1 - (into - UP - hold) / DOWN);
+    out.inHand = into < UP + hold * 0.5;
   }
-  out.left = 1 - done / SIPS;
+  out.left = 1 - done / starts.length;
   return out;
 }
 
