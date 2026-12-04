@@ -634,7 +634,7 @@ describe("the cold-open side", () => {
   });
 
   it("runs the visits on the town as it reads it, calm as the page's choice is, on the game's one stage; and the opening out of the bar", () => {
-    expect(code("game/coldOpen/coldGame.ts")).toMatch(/createVisits\(directorTown\(host\.seed, walkGround\(host\.seed\)\), \{ calm: flashChoice\.calm\(\), stage \}\)/);
+    expect(code("game/coldOpen/coldGame.ts")).toMatch(/createVisits\(directorTown\(host\.seed, walkGround\(host\.seed\)\), \{ calm: flashChoice\.calm\(\), stage, lastWords: creatureVoiced\(\)\[6\] \?\? 0 \}\)/);
     expect(code("game/coldOpen/coldGame.ts")).toMatch(/openingFor\(host\.seed, flashChoice\.calm\(\), /);
   });
 

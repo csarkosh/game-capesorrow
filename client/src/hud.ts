@@ -359,6 +359,7 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   // A second voice's, over it, in one column with it.
   const they = document.createElement("div");
   they.className = "heard they";
+  they.style.display = "none";
   const heards = document.createElement("div");
   heards.className = "heards";
   heards.append(they, heard);
@@ -456,8 +457,16 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       heard.style.opacity = line === null ? "0" : "1";
     },
     setHeardThey(line) {
-      if (line !== null && they.textContent !== line) they.textContent = line;
-      they.style.opacity = line === null ? "0" : "1";
+      // Empty, it takes no room in the column and keeps no old words (hers stands where it always does).
+      if (line === null) {
+        they.textContent = "";
+        they.style.display = "none";
+        they.style.opacity = "0";
+        return;
+      }
+      if (they.textContent !== line) they.textContent = line;
+      they.style.display = "";
+      they.style.opacity = "1";
     },
     setDrive(feed, away, touch) {
       if (drive === null) return;

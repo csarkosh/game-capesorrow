@@ -38,7 +38,7 @@ import { COLD_TOWN, coldTown, homeLightKnob } from "./coldLight.js";
 import { creaturePartsWith } from "./creatureParts.js";
 import { emptyStage } from "./director.js";
 import { flashChoice } from "../flashing.js";
-import { loadHerLines } from "./herVoice.js";
+import { creatureVoiced, loadHerLines } from "./herVoice.js";
 import { createVisits } from "./visits.js";
 
 /**
@@ -113,7 +113,7 @@ export function coldOpenGame(hooks: ColdOpenHooks, page: ColdPageAudio | null = 
     audio: () => createAmbientAudio(coldGameSound),
     side: (host) =>
       createColdOpenSide(host, walkSide(host, true), hooks, {
-        director: () => createVisits(directorTown(host.seed, walkGround(host.seed)), { calm: flashChoice.calm(), stage }),
+        director: () => createVisits(directorTown(host.seed, walkGround(host.seed)), { calm: flashChoice.calm(), stage, lastWords: creatureVoiced()[6] ?? 0 }),
         opening: () => openingFor(host.seed, flashChoice.calm(), directorTown(host.seed, walkGround(host.seed))),
         voice: (signal) => loadHerLines(signal),
         listeners: [

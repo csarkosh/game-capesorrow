@@ -111,11 +111,13 @@ export function herParts(table: readonly (Line | null)[] = herTable(), marks: re
  * Each of the creature's lines as the cue player plays one: from 0 on its own clock, played to its last sound and `VOICE_RING` after it
  * (no tail left), its caption its words.
  */
-export function creatureTable(manifest: readonly ManifestEntry[] = CREATURE_MANIFEST): readonly (Line | null)[] {
+export function creatureTable(manifest: readonly (ManifestEntry & { readonly voiced?: number })[] = CREATURE_MANIFEST): readonly (Line | null)[] {
   return CREATURE_LINES.map((l, i) => {
     const m = manifest[i];
     if (m === undefined || !(m.seconds > 0)) return null;
-    return { file: l.file, words: l.caption, at: 0, seconds: Math.min(m.seconds, m.seconds - m.tail + VOICE_RING), lead: m.lead, tail: 0 };
+    // From `WORDS_FROM` (the last), to its spoken words' end and the ring: her scream comes there, and its room's ring no more.
+    const end = i + 1 >= WORDS_FROM && typeof m.voiced === "number" && m.voiced > 0 ? m.voiced : m.seconds - m.tail;
+    return { file: l.file, words: l.caption, at: 0, seconds: Math.min(m.seconds, end + VOICE_RING), lead: m.lead, tail: 0 };
   });
 }
 
@@ -192,9 +194,9 @@ export function createHerVoice(
   let under: HerLineId | null = null;
   let paused = false;
   const peaks = new WeakMap<AudioBuffer, number>();
-  /** A buffer's loudest from `seconds` into it on (its whole peak, kept, from 0). */
-  const peakFrom = (buffer: AudioBuffer, seconds: number): number => {
-    if (seconds <= 0) {
+  /** A buffer's loudest from `seconds` into it on, to `until` (its whole peak, kept, from 0 to its end). */
+  const peakFrom = (buffer: AudioBuffer, seconds: number, until = Infinity): number => {
+    if (seconds <= 0 && until === Infinity) {
       let peak = peaks.get(buffer);
       if (peak === undefined) {
         peak = peakOf(buffer);
@@ -206,7 +208,8 @@ export function createHerVoice(
     const from = Math.max(0, Math.floor(seconds * buffer.sampleRate));
     for (let c = 0; c < buffer.numberOfChannels; c++) {
       const d = buffer.getChannelData(c);
-      for (let i = from; i < d.length; i++) top = Math.max(top, Math.abs(d[i] as number));
+      const to = Math.min(d.length, until === Infinity ? d.length : Math.ceil(until * buffer.sampleRate));
+      for (let i = from; i < to; i++) top = Math.max(top, Math.abs(d[i] as number));
     }
     return top;
   };
@@ -331,7 +334,12 @@ export function createHerVoice(
           // Over the creature's line where hers comes before its end and it is on a voice of its own.
           const over: VoiceOver | null =
             first !== null && said !== null && line.at < first.seconds - 1e-9 && out.creature !== undefined
-              ? { theirPeak: peakFrom(said.buffer, 0), theirLevel: said.level, after: peakFrom(said.buffer, line.at) / Math.max(1e-12, peakFrom(said.buffer, 0)) }
+              ? {
+                  theirPeak: peakFrom(said.buffer, 0),
+                  theirLevel: said.level,
+                  // What of its line still sounds from her first sound on, to its played end.
+                  after: peakFrom(said.buffer, line.at + line.lead, first.seconds) / Math.max(1e-12, peakFrom(said.buffer, 0)),
+                }
               : null;
           const got = levels.her?.(peakFrom(buffer, 0), line.lead, over) ?? { level: 1 };
           if (over !== null && got.creature !== undefined && got.creature !== over.theirLevel) {

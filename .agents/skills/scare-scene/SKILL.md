@@ -209,7 +209,9 @@ page, above the canvas and HUD and under the pause panel and the title card (z-i
 the black, and the clip's canvas (screened, so its black is nothing). None takes a pointer or focus, and none is read by assistive
 technology. On the low tier, and on any browser that is not Chromium-based (`splitsHere`), there is no split (`split: false`): the
 tear, the static and the edges only. The game's picture's stream is made once, as the scene starts, and asked for frames only while a
-torn or split frame lies ahead (for a gated section, while its gate is open and `GATE_GRACE`, 0.5 s, after it shuts).
+torn or split frame lies ahead (for a gated section, from `prime`, called at the visit's coming, while its gate is open and
+`GATE_GRACE`, 0.5 s, after it shuts). A torn or split frame draws only a picture delivered after its gate opened (the feed's
+`delivered`); with none yet there is no picture layer, only the static and the edges.
 
 ### The calls
 

@@ -366,6 +366,11 @@ describe("the HUD's captions of what is heard", () => {
     expect([theirs.textContent, theirs.style.opacity, hers.textContent, hers.style.opacity]).toEqual(["I always see you, little one.", "1", "No, no, no, no...", "1"]);
     hud.setHeardThey(null);
     expect([theirs.style.opacity, hers.style.opacity]).toEqual(["0", "1"]);
+    // Empty, it takes no space in the column and keeps no old words: hers stands where it always did.
+    expect(theirs.style.display).toBe("none");
+    expect(theirs.textContent).toBe("");
+    hud.setHeardThey("Found you.");
+    expect([theirs.style.display, theirs.textContent, theirs.style.opacity]).toEqual(["", "Found you.", "1"]);
     // Its own look: not her colour; and no width or height fixed to the words (a translation may be longer).
     const css = (container.querySelector("style") as StandInElement).textContent ?? "";
     const rule = (sel: string): string => {

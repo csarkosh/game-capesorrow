@@ -38,7 +38,9 @@ describe("the creature's lines", () => {
     const table = creatureTable();
     CREATURE_MANIFEST.forEach((m, i) => {
       const line = table[i]!;
-      expect(line.seconds, m.file).toBeCloseTo(Math.min(m.seconds, m.seconds - m.tail + VOICE_RING), 9);
+      // The last's to its spoken words' end and the ring (below).
+      const end = i === 6 ? (m as { voiced: number }).voiced : m.seconds - m.tail;
+      expect(line.seconds, m.file).toBeCloseTo(Math.min(m.seconds, end + VOICE_RING), 9);
       expect([line.at, line.lead, line.tail, line.words], m.file).toEqual([0, m.lead, 0, CREATURE_LINES[i]!.caption]);
     });
     // The samples kept, the last `ring` of them faded to nothing.
@@ -291,5 +293,37 @@ describe("a visit's two captions, and the last's words", () => {
     voice.visit(6, { creature: () => 0.5, her: () => ({ level: 0.4, creature: 0.2 }) });
     for (let t = 0; t < 6; t += 1 / 60) voice.step(1 / 60, true);
     expect(log).toEqual(["play 0.5", "to 0.2", "to 0.5"]);
+  });
+});
+
+describe("the last's line and her scream", () => {
+  it("plays the last's line to its spoken words' end and `VOICE_RING` after them, its room's ring left under her scream no more", () => {
+    const t = creatureTable();
+    const words = creatureVoiced()[6]!;
+    expect(t[6]!.seconds).toBeCloseTo(words + VOICE_RING, 9);
+    // The rest as before: to their last sound and the ring.
+    for (let i = 0; i < 6; i++) expect(t[i]!.seconds, `line ${i + 1}`).toBeCloseTo(Math.min(CREATURE_MANIFEST[i]!.seconds, CREATURE_MANIFEST[i]!.seconds - CREATURE_MANIFEST[i]!.tail + VOICE_RING), 9);
+  });
+
+  it("levels her reaction with what of the creature's line still sounds from her first sound on, to its played end", () => {
+    const asked: number[] = [];
+    // The creature's files: loud to 0.5 s, then a ring at 0.3 of it to their end.
+    const theirs = (seconds: number) => {
+      const data = new Float32Array(Math.round(seconds * 100)).map((_, i) => (i < 50 ? 0.8 : 0.24));
+      return { duration: seconds, numberOfChannels: 1, length: data.length, sampleRate: 100, getChannelData: () => data } as unknown as AudioBuffer;
+    };
+    const flat = { duration: 2, numberOfChannels: 1, length: 200, sampleRate: 100, getChannelData: () => new Float32Array(200).fill(0.5) } as unknown as AudioBuffer;
+    const files: HerFiles = { lines: HER_LINES.map(() => flat), parts: [], creature: CREATURE_LINES.map(() => theirs(6)) };
+    const voice = createHerVoice(
+      { speak: () => undefined, cut: () => undefined, caption: () => undefined, creature: { play: () => undefined, to: () => undefined, cut: () => undefined } },
+      () => files,
+    );
+    for (const n of [6, 7]) {
+      voice.visit(n, { her: (_p, _l, over) => (asked.push(over === null ? -1 : over.after), { level: 1 }) });
+      for (let t = 0; t < 5; t++) voice.step(1, true);
+    }
+    // At 6 her sound comes while its ring still sounds; at 7 its line has ended (its words and the ring) before her first sound.
+    expect(asked[0]).toBeCloseTo(0.3, 6);
+    expect(asked[1] === -1 || asked[1] === 0).toBe(true);
   });
 });

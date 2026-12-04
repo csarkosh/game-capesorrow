@@ -7,7 +7,8 @@ import { directorTown } from "../../src/game/coldOpen/coldTown.js";
 import { DIRECTOR, figureShows, pinholeView, type DirectorTown, type DirectorView } from "../../src/game/coldOpen/director.js";
 import { homeFor, pointAlong } from "../../src/game/coldOpen/home.js";
 import { groundOpen, townSkyline } from "../../src/game/coldOpen/skyline.js";
-import { CALM_LAST_TURN, VISITS, VISIT_BODY, VISIT_PLACE, createVisits, type VisitBeat, type VisitRecord } from "../../src/game/coldOpen/visits.js";
+import { CALM_LAST_TURN, SCREAM_HEARD, VISITS, VISIT_BODY, VISIT_PLACE, VOICE_DELAY, createVisits, type VisitBeat, type VisitRecord } from "../../src/game/coldOpen/visits.js";
+import { creatureVoiced } from "../../src/game/coldOpen/herVoice.js";
 import { RAIL, STAIR, WHARF, mapDataFor } from "../../src/game/map/mapData.js";
 import { graphFor, type Graph } from "../../src/game/map/mapRoute.js";
 import { deckTopAt } from "../../src/sim/town/decks.js";
@@ -51,7 +52,7 @@ type Run = {
  * Steps visits for `seconds` of play from a walker at `pose(t)` (played seconds), seeing through a level frame at their eye facing their way;
  * counts the lines of sight (`blocked`) each step tests.
  */
-function walk(real: DirectorTown, pose: (t: number) => Pose, calm = false): Run {
+function walk(real: DirectorTown, pose: (t: number) => Pose, calm = false, lastWords?: number): Run {
   let calls = 0;
   let mostBlocked = 0;
   let places = 0;
@@ -62,7 +63,7 @@ function walk(real: DirectorTown, pose: (t: number) => Pose, calm = false): Run 
     blocked: (ex, ey, ez, px, py, pz) => (calls++, real.blocked(ex, ey, ez, px, py, pz)),
     ...(open === undefined ? {} : { open: (x: number, z: number, r: number) => (places++, open(x, z, r)) }),
   };
-  const v = createVisits(town, { calm });
+  const v = createVisits(town, { calm, ...(lastWords === undefined ? {} : { lastWords }) });
   const beats: Logged[] = [];
   let t = 0;
   const p0 = pose(0);
@@ -84,8 +85,8 @@ function walk(real: DirectorTown, pose: (t: number) => Pose, calm = false): Run 
 }
 
 /** Steps visits from a walker standing at (`x`, `z`) facing `yaw`. */
-function stand(town: DirectorTown, x: number, z: number, yaw: number, calm = false): Run {
-  return walk(town, () => ({ x, z, yaw }), calm);
+function stand(town: DirectorTown, x: number, z: number, yaw: number, calm = false, lastWords?: number): Run {
+  return walk(town, () => ({ x, z, yaw }), calm, lastWords);
 }
 
 const visitsOf = (beats: readonly Logged[]) => beats.filter((b): b is Extract<Logged, { kind: "visit" }> => b.kind === "visit");
@@ -780,15 +781,19 @@ describe("the last, held off by nothing", () => {
     }
   }, timeLimit(240_000));
 
-  it("calm: a last placed out of the frame holds the longer of the old lull's length and its 2 s turn and 1 s more, then the catch", () => {
+  it("calm: a last placed out of the frame holds until its 2 s turn, its spoken words and a second of her scream are over (and no less than the old lull's length), then the catch", () => {
     // Facing a tall wall 3 m off across the whole frame: nothing in sight in the frame, so the last stands out of it.
     const town = fixtureTown(skylineOf([{ x: 320, z: 100 + 3 + 5, ux: 1, uz: 0, hu: 60, hv: 5, top: 60 }]));
-    const r = stand(town, 320, 100, 0, true);
+    const words = creatureVoiced()[6]!;
+    const r = stand(town, 320, 100, 0, true, words);
     printRun("the wall ahead", r);
     const last = visitsOf(r.beats).find((b) => b.n === 7)!;
     expect(last.turn).toBe(CALM_LAST_TURN);
     const caught = r.beats.find((b) => b.kind === "catch")!;
-    expect(Math.abs(caught.at - last.at - Math.max(DIRECTOR.catchWait, CALM_LAST_TURN + 1))).toBeLessThanOrEqual(DT + 1e-9);
+    expect([VOICE_DELAY, SCREAM_HEARD]).toEqual([0.15, 1]);
+    const want = Math.max(DIRECTOR.catchWait, CALM_LAST_TURN + 1, CALM_LAST_TURN + VOICE_DELAY + words + SCREAM_HEARD);
+    expect(want).toBeGreaterThan(DIRECTOR.catchWait);
+    expect(Math.abs(caught.at - last.at - want)).toBeLessThanOrEqual(DT + 1e-9);
     // And where the calm last is in the frame, the hold is the visit's own.
     for (const seed of HEAVY_SEEDS) {
       const s = runOf(seed, "start", true);

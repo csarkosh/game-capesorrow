@@ -18,7 +18,8 @@ import type { ColdDoor, ColdOpening } from "../../src/game/coldOpen/coldWorld.js
 import { DIRECTOR, emptyStage, pinholeView, type Stage } from "../../src/game/coldOpen/director.js";
 import { HER_LINES, HER_MANIFEST } from "../../src/game/coldOpen/herLines.js";
 import { aimAt, type LookTarget } from "../../src/game/coldOpen/lookSteer.js";
-import { VISITS, createVisits, type VisitBeat } from "../../src/game/coldOpen/visits.js";
+import { CALM_LAST_TURN, SCREAM_HEARD, VISITS, createVisits, type VisitBeat } from "../../src/game/coldOpen/visits.js";
+import { skylineOf } from "../../src/game/coldOpen/skyline.js";
 import { newRide } from "../../src/sim/car/rules.js";
 import { newInside } from "../../src/sim/inside/rooms.js";
 import type { WalkState, Walker } from "../../src/sim.js";
@@ -46,9 +47,13 @@ const HOME = { x: 200, z: -12 };
 type Log = string[];
 
 /** One of her files as the engine's decoder gives it: `seconds` long, peaking at `peak`. */
-function voiceBuffer(seconds: number, peak: number): AudioBuffer {
+/** The creature's files ring on after their peak at this share of it, as its room does. */
+const RING = 0.3;
+
+function voiceBuffer(seconds: number, peak: number, ring = 0): AudioBuffer {
   const data = new Float32Array(Math.round(seconds * 100));
   data[Math.floor(data.length / 2)] = peak;
+  for (let i = Math.floor(data.length / 2) + 1; i < data.length; i++) data[i] = peak * ring;
   return { numberOfChannels: 1, length: data.length, sampleRate: 100, duration: seconds, getChannelData: () => data } as unknown as AudioBuffer;
 }
 
@@ -131,7 +136,7 @@ function sideOn(director: SceneDirector, opts: { opening?: ColdOpening | null; p
   const heard: ColdBeat[] = [];
   const buffers = HER_LINES.map((l, i) => voiceBuffer(i === 0 ? 12 : 2, i === 7 ? (opts.peak ?? 1) : (opts.peak ?? 0.9)));
   /** The creature's, three seconds each (as speech they are told from hers by it), peaking as hers. */
-  const creature = CREATURE_LINES.map(() => voiceBuffer(3, opts.peak ?? 0.9));
+  const creature = CREATURE_LINES.map(() => voiceBuffer(3, opts.peak ?? 0.9, RING));
   // The opening cut at its parts, as `loadHerLines` cuts it.
   const parts = (herParts() ?? []).map((p) => voiceBuffer(p.seconds, 0.9));
   const hooks = { catchBegun: no, end: no, endBare: no, party: opts.party ?? (() => false), started: no, stopped: no };
@@ -501,8 +506,14 @@ describe("a visit, through the side", () => {
       // The creature's rattle at its loudest, and the tick of static a figure leaves with.
       const rattle = RATTLE_SUM * dbGain(snapDb(n, COLD_MIX));
       const tick = LEAVE_TICK * dbGain(COLD_MIX.crackle) * CRACKLE_PEAK;
-      // Over her, the creature's line as brought down for her: these files' loudest is 1.5 s in, so ahead of her at 5 and 6, behind her at 7.
-      const under = n >= OVER_FROM && herAt - voiceAt < 1.5 ? (ducked === undefined ? voiceLevelSaid : Number(ducked.split(" ")[1])) : 0;
+      // Over her, the creature's line as brought down for her, from her first sound to its own played end: these files' loudest is 1.5 s
+      // in, then their ring (`RING` of it); at 7 its line ends with its words, before her first sound.
+      const theirNow = ducked === undefined ? voiceLevelSaid : Number(ducked.split(" ")[1]);
+      const herSound = herAt + HER_MANIFEST[n]!.lead - voiceAt;
+      const theirEnd = creatureTable()[n - 1]!.seconds;
+      const share = n < OVER_FROM || herSound >= theirEnd ? 0 : herSound < 1.5 ? 1 : RING;
+      const under = theirNow * share;
+      if (n === 7) expect(share, "the last's line ends before her first sound").toBe(0);
       const voiceSum = voiceLevelSaid * 1 + motif + breath + swellBy(voiceEnd) + build + rattle + tick;
       const herSum = herLevelSaid * 1 + under + motif + breath + swellBy(herAt + HER_MANIFEST[n]!.seconds) + build + rattle + tick;
       expect(voiceSum, `visit ${n}: the creature's`).toBeLessThanOrEqual(ceiling + 1e-9);
@@ -541,6 +552,38 @@ describe("the two captions, through the side", () => {
       expect(Math.abs(span(on.hers) - (hers!.seconds - hers!.lead - hers!.tail)), `visit ${n}`).toBeLessThanOrEqual(3 * DT);
     }
   }, 60_000);
+});
+
+describe("the calm last out of the frame, through the side", () => {
+  it("holds it until its words and a second of her scream are heard: its turn, its line, then her scream, then the catch", async () => {
+    // Facing a tall wall 3 m off: under calm the last can only stand out of the frame, and the view is turned to it over 2 s.
+    const town = fixtureTown(skylineOf([{ x: 320, z: 100 + 3 + 5, ux: 1, uz: 0, hu: 60, hv: 5, top: 60 }]));
+    const stage = emptyStage();
+    const visits = createVisits(town, { calm: true, stage, lastWords: creatureVoiced()[6]! });
+    const r = sideOn(visits, { start: { x: 320, z: 100, yaw: 0 } });
+    await settle();
+    let turn = -1;
+    let theirs = -1;
+    let hers = -1;
+    let caughtAt = -1;
+    for (let i = 1; i <= 100 * FPS && caughtAt < 0; i++) {
+      const before = r.log.length;
+      const seen = r.heard.length;
+      r.frame(0);
+      for (const b of r.heard.slice(seen)) {
+        if (b.kind === "visit" && b.n === 7) turn = b.turn;
+        if (b.kind === "voice" && b.n === 7) theirs = i * DT;
+        if (b.kind === "catch") caughtAt = i * DT;
+      }
+      if (theirs > 0 && hers < 0 && r.log.slice(before).some((l) => l.startsWith("speak 2 "))) hers = i * DT;
+    }
+    expect(turn).toBe(CALM_LAST_TURN);
+    expect(theirs).toBeGreaterThan(0);
+    expect(hers).toBeGreaterThan(theirs);
+    // Its words heard to their end before hers, and a second of her scream before the catch.
+    expect(hers - theirs).toBeGreaterThanOrEqual(creatureVoiced()[6]! - 2 * DT);
+    expect(caughtAt - hers).toBeGreaterThanOrEqual(SCREAM_HEARD - 1e-9);
+  }, 120_000);
 });
 
 describe("her reactions through the walk, through the side", () => {
@@ -598,6 +641,7 @@ describe("the picture's distortion's gate, through the side", () => {
     anchor: (name: string) => void told.push(`anchor ${name}`),
     expect: () => undefined,
     gate: (name: string, open: boolean) => void told.push(`gate ${name} ${open}`),
+    prime: () => void told.push("prime"),
     step: () => undefined, dispose: () => undefined, trace: () => undefined, picture: () => null, endsIn: () => null,
     readout: () => ({ section: null, frame: null, ready: true, decoded: 0, frames: 0, pictureLit: null }),
     whenOver: () => () => undefined, afterEnd: () => null,
@@ -638,6 +682,19 @@ describe("the picture's distortion's gate, through the side", () => {
     }
     expect(said.filter((t) => t === "gate seen true").length).toBe(1);
     expect(told.filter((t) => t.startsWith("anchor visit7"))).toEqual([]);
+  });
+
+  it("asks the scare for the picture's frames from each visit's coming (its turn's start), before its figure is in the frame", async () => {
+    const told: string[] = [];
+    const inView = { now: false };
+    const r = sideOn(visitOn(2, inView), { scare: scareThat(told) });
+    await settle();
+    r.frame();
+    expect(told).not.toContain("prime");
+    r.frame();
+    // The visit's frame: primed, and the gate not yet open (the figure out of the frame).
+    expect(told).toContain("prime");
+    expect(told.filter((t) => t.startsWith("gate"))).toEqual([]);
   });
 
   it("shuts the gate as the catch begins: from the catch on, nothing of the distortion", async () => {

@@ -31,7 +31,8 @@
  *   their start, at the player's place then). Under the calm choice the
  *   first two want its head in the frame, and only where none has it are they tried out of the frame, the view then turned to it over
  *   `CALM_LAST_TURN` (2 s) and the last held at least `CALM_HELD` (1 s) past the turn's end before the catch (and never less than its own
- *   `seen`); else it is held its own `seen`.
+ *   `seen`, nor less than until her scream has sounded `SCREAM_HEARD` (1 s) after its spoken words end, `VOICE_DELAY` (0.15 s) after
+ *   the turn); else it is held its own `seen`.
  * - **One attempt** tests at most `SIGHTS` (512) lines of sight and weighs at most `PLACES` (1,024) places, in a fixed order. For visits 1 to
  *   6, tried every `RETRY`, the next attempt goes on from where the last stopped while the player stands as they did. The last is tried
  *   every frame; its candidates are built and sorted once (laid about the player as they stand each frame), and its search goes on from
@@ -103,6 +104,9 @@ const LAST_STEP = 0.5;
 const OFF_SPOTS = 0.05;
 /** Under the calm choice, how long the view needs to turn to a last that can only stand out of the frame, seconds. */
 export const CALM_LAST_TURN = 2;
+/** Under the calm choice, how long after the last's turn its voice can be late (her held breath and a frame), and how long of her scream must sound before the catch, seconds. */
+export const VOICE_DELAY = 0.15;
+export const SCREAM_HEARD = 1;
 /** How much a spot is favoured for lying ahead: a score per half turn off the facing, against its share off the distance. */
 const AHEAD_PULL = 0.1;
 /** The rings off the spots: their bearings off the facing, each way in turn, and the least step between their distances, degrees and metres. */
@@ -188,8 +192,10 @@ export type VisitRecord = { readonly n: number; readonly how: VisitHow; readonly
  * for it reads, `coldGame.ts`). `calm`: nothing turns the view, so each stands in the frame. `startAt`: the played time the scene starts
  * from (the visits before it count as past).
  */
-export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt?: number; stage?: Stage } = {}): Visits {
+export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt?: number; stage?: Stage; lastWords?: number } = {}): Visits {
   const calm = opts.calm === true;
+  /** How long the last's spoken words run from its voice's start (s): under calm its hold keeps them and a second of her scream. */
+  const lastWords = Math.max(0, opts.lastWords ?? 0);
   const stage = opts.stage ?? emptyStage();
   stage.creature = null;
   stage.card = null;
@@ -230,7 +236,7 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
   /** The last's candidates, built once as its search begins; and when the search for the visit due began, seconds of play. */
   let lastList: Candidate[] | null = null;
   let searchFrom = 0;
-  /** How long the visit on the stage is held, seconds of play: the last's `seen`, or under the calm choice, out of the frame, the longer of that and its turn and `CALM_HELD`. */
+  /** How long the visit on the stage is held, seconds of play: the last's `seen`, or under the calm choice, out of the frame, the longest of that, its turn and `CALM_HELD`, and its turn, its words and `SCREAM_HEARD`. */
   let holdFor = 0;
 
   /** Its head as it stands at (`x`, `y`, `z`) facing the eye: where the view is turned to, and the point its sight is tested at. */
@@ -490,7 +496,9 @@ export function createVisits(town: DirectorTown, opts: { calm?: boolean; startAt
     beats.push({ kind: "visit", n: n + 1, x: p.x, y: p.y, z: p.z, head, distance, turn });
     if (n === last) {
       holding = true;
-      holdFor = calm && !framed ? Math.max((VISITS[last] as Visit).seen, CALM_LAST_TURN + CALM_HELD) : (VISITS[last] as Visit).seen;
+      // Under calm, a last out of the frame holds past its 2 s turn (a second more), and until its words and a second of her scream are
+      // over, never less than its own `seen`.
+      holdFor = calm && !framed ? Math.max((VISITS[last] as Visit).seen, CALM_LAST_TURN + CALM_HELD, CALM_LAST_TURN + VOICE_DELAY + lastWords + SCREAM_HEARD) : (VISITS[last] as Visit).seen;
       beats.push({ kind: "hold", head });
     }
     if (stage.creature !== null && !(turn > 0) && on >= 0 && on !== last) {

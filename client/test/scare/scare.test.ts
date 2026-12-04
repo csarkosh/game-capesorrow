@@ -764,3 +764,74 @@ describe("where the picture is split", () => {
     expect(splitsHere({ userAgentData: { brands: "x" } } as never)).toBe(false);
   });
 });
+
+describe("a picture drawn only fresh", () => {
+  const SPLIT = makeScore({
+    // Each frame its own (its static new every frame), so each is drawn.
+    sections: [{ name: "near", anchor: "visit", loop: true, gate: "seen", cues: [{ at: 0, states: Array.from({ length: 30 }, () => ({ split: 0.01, tear: true, snow: 0.1, edge: 0.3 })) }] }],
+    calm: [],
+  });
+  function freshScene() {
+    const time = handTime();
+    const { doc, body, made } = fakeDoc();
+    const { win } = fakeWin();
+    const container = new FakeEl("div");
+    const game = new FakeEl("canvas");
+    game.width = 1280;
+    game.height = 720;
+    body.append(container);
+    container.append(game);
+    /** The stream's video, as the feed hands it: its last frame, and how many it has been handed. */
+    const shot = new FakeEl("video");
+    const feed = { n: 0, asked: 0, width: 1280, height: 720, image: () => shot, delivered: () => feed.n, frame: () => void feed.asked++, dispose: () => undefined };
+    const frames = { count: 0, decoded: 0, width: 0, height: 0, failed: false, step: () => undefined, image: () => null, dispose: () => undefined };
+    const scare = createScare({ url: "u", doc: doc as never, win: win as never, score: () => SPLIT, calm: () => false, game: game as never, now: time.now, later: time.later, frames: frames as never, makeFeed: () => feed as never });
+    const el = (name: string) => made.find((e) => e.getAttribute("data-scare") === name)!;
+    const reads = (): number => el("torn").getContext("2d")!.named("drawImage").filter((c) => c[1] === shot).length;
+    return { scare, feed, el, reads, frame: () => (time.advance(F), scare.step(true)) };
+  }
+
+  it("asks for frames from a visit's coming (`prime`), before its gate opens, and draws only a frame handed over after the gate opened: none at first, and none of an old view when it opens again", () => {
+    const s = freshScene();
+    s.frame();
+    s.scare.prime();
+    s.scare.anchor("visit");
+    for (let i = 0; i < 10; i++) {
+      s.frame();
+      s.feed.n++;
+    }
+    expect(s.feed.asked).toBeGreaterThanOrEqual(10);
+    s.scare.gate("seen", true);
+    s.frame();
+    // No frame yet since the gate opened: nothing of the picture, the static and the edges only.
+    expect(s.reads()).toBe(0);
+    expect(s.el("torn").style.visibility).not.toBe("visible");
+    expect(s.el("snow").style.visibility).toBe("visible");
+    expect(s.el("edge").style.visibility).toBe("visible");
+    s.feed.n++;
+    s.frame();
+    expect(s.reads()).toBe(1);
+    // Shut for seconds, then open again: the video still holds the old view; nothing drawn until a new frame comes.
+    s.scare.gate("seen", false);
+    for (let i = 0; i < 90; i++) s.frame();
+    const before = s.reads();
+    s.scare.gate("seen", true);
+    s.frame();
+    s.frame();
+    expect(s.reads()).toBe(before);
+    s.feed.n++;
+    s.frame();
+    expect(s.reads()).toBe(before + 1);
+  });
+
+  it("draws nothing of the picture where the browser hands no new frame on request: the static and the edges only", () => {
+    const s = freshScene();
+    s.scare.prime();
+    s.scare.anchor("visit");
+    s.scare.gate("seen", true);
+    for (let i = 0; i < 60; i++) s.frame();
+    expect(s.feed.asked).toBeGreaterThan(0);
+    expect(s.reads()).toBe(0);
+    expect(s.el("snow").style.visibility).toBe("visible");
+  });
+});

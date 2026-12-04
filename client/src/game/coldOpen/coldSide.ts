@@ -709,6 +709,8 @@ export function createColdOpenSide(
           }
           hear(beat);
           if (beat.kind === "visit") {
+            // The game's picture asked for from the visit's coming (its turn's start), so a fresh frame is in as its figure comes in view.
+            scare?.prime?.();
             // A visit come: its distortion anchored (the last's comes with its hold); the figure on the stage keeps its shake and its smoke
             // until it goes (where the stage does not say which it is, the smoke at the visit come).
             // Where the stage does not say which figure stands, the distortion is anchored as the visit comes, and the smoke at it.

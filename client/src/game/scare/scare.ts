@@ -87,6 +87,11 @@ export type Scare = {
   anchor(anchor: string): void;
   /** The scene's gate `name` held open or shut (`player.ts`): a section under it is drawn only while it is open. */
   gate(name: string, open: boolean): void;
+  /**
+   * A visit comes (its turn begins): the game's picture asked for a frame each frame from now until a gate shuts, and nothing handed
+   * over before now drawn.
+   */
+  prime(): void;
   whenOver(section: string, done: () => void): boolean;
   /** How long from now, on its clock (s), a section ends: once its anchor has come; null before, for no such section, or once let go. */
   endsIn(section: string): number | null;
@@ -118,6 +123,14 @@ export function createScare(deps: ScareDeps): Scare {
   const game = deps.game ?? null;
   /** The game's picture while it is read; none otherwise. */
   let feed: GameFeed | null = null;
+  /** The count of frames handed over (`delivered`) at or before which a frame is too old to draw; and whether frames are asked for from a visit's coming. */
+  let staleTo = -1;
+  let primed = false;
+  /** Whether the feed's frame on hand was handed over after `staleTo` (always, for a feed that cannot say). */
+  const fresh = (): boolean => {
+    const d = feed?.delivered?.();
+    return d === undefined || d > staleTo;
+  };
   const gameImage: GameImage | null =
     game === null
       ? null
@@ -130,10 +143,23 @@ export function createScare(deps: ScareDeps): Scare {
             return feed?.height ?? 0;
           },
         };
+  /** The game's picture as the layers draw it: only a frame handed over since the visit came or the gate opened (none of an old view). */
+  const layerImage: GameImage | null =
+    gameImage === null
+      ? null
+      : {
+          image: () => (fresh() ? gameImage.image() : null),
+          get width() {
+            return gameImage.width;
+          },
+          get height() {
+            return gameImage.height;
+          },
+        };
   // The layers first: where they cannot be made (no 2D canvas) this throws before the clip is fetched; and where the frames cannot be
   // made, the layers are taken off the page again.
   const under = game !== null && typeof (game as Partial<Element>).after === "function" ? (game as unknown as Element) : null;
-  const layers = deps.layers ?? createScareLayers(doc, SCARE_Z, gameImage, { under, split: deps.split !== false });
+  const layers = deps.layers ?? createScareLayers(doc, SCARE_Z, layerImage, { under, split: deps.split !== false });
   let frames: ClipFrames;
   try {
     frames = deps.frames ?? createClipFrames(deps.url, { doc });
@@ -267,7 +293,7 @@ export function createScare(deps: ScareDeps): Scare {
       // The game's picture: a frame of it asked for while a torn or split frame lies ahead or the picture is asked for; let go once a
       // section that ends has begun and none lies ahead (it is not needed again: a later need makes it again).
       if (feed !== null) {
-        if (picture !== null || player.tornAhead) {
+        if (picture !== null || primed || player.tornAhead) {
           feed.frame?.();
           layers.fit();
         } else if (player.ending) stopFeed();
@@ -291,8 +317,17 @@ export function createScare(deps: ScareDeps): Scare {
     },
     gate(name, open) {
       if (gone) return;
+      // Opened: nothing handed over before now is drawn. Shut: the visit's own asking ends (the grace goes on).
+      if (open) staleTo = feed?.delivered?.() ?? -1;
+      else primed = false;
       player.gate(name, open);
       if (player.tornAhead) startFeed();
+    },
+    prime() {
+      if (gone) return;
+      primed = true;
+      staleTo = feed?.delivered?.() ?? -1;
+      if (feed === null && deps.calm() !== true) startFeed();
     },
     whenOver(section, done) {
       if (gone) return false;

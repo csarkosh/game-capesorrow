@@ -217,6 +217,19 @@ export class FakeVideo extends FakeEl {
   load(): void {
     this.loads++;
   }
+  /** The callbacks waiting on the next frame the video is handed (`requestVideoFrameCallback`); none where `noFrameCallback`. */
+  frameCallbacks: ((now: number, meta: unknown) => void)[] = [];
+  noFrameCallback = false;
+  requestVideoFrameCallback(cb: (now: number, meta: unknown) => void): number {
+    this.frameCallbacks.push(cb);
+    return this.frameCallbacks.length;
+  }
+  /** A new frame handed to the video: its waiting callbacks called. */
+  deliver(): void {
+    const cbs = this.frameCallbacks;
+    this.frameCallbacks = [];
+    for (const cb of cbs) cb(0, {});
+  }
   /** The file's header has come: its length and size. */
   arrive(frames: number, w = 1280, h = 720, fps = 30): void {
     this.duration = frames / fps;

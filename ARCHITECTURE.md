@@ -1600,7 +1600,8 @@ the same town. The code is `client/src/game/coldOpen/`.
     from `searchFor` (2 s) into its search: 6 m on the nearest walkable open ground at any bearing, in sight or not, and at the very
     last 6 m straight ahead. Its list is built and sorted once and weighed again about the player each frame. Under the calm choice
     the first two want its head in the frame, and only where none has it is it tried out of the frame: the view is then turned to it
-    over `CALM_LAST_TURN` (2 s) and the last held `CALM_HELD` (1 s) past the turn's end, never less than its stay. Where the frame
+    over `CALM_LAST_TURN` (2 s) and the last held `CALM_HELD` (1 s) past the turn's end, never less than its stay, and
+    until her scream has sounded `SCREAM_HEARD` (1 s) after its spoken words end (`VOICE_DELAY`, 0.15 s, after the turn, and its words). Where the frame
     is wanted, calm stands the last at the nearest distance to 6 m that shows its head (10 to 11 m on the game's seeds): a 9.6 m head
     is in the frame at the game's lens only from about 9.5 m.
   - **The stage** (`Stage`, `director.ts`, written by the visits and read by the renderer's part): the creature facing the eye every
@@ -1637,12 +1638,13 @@ the same town. The code is `client/src/game/coldOpen/`.
   same file; `v1` "Oh my God. What is that?"). The creature's seven, one a visit, recorded sound files with their own manifest
   (`coldvoice.NN.mp3`, `coldvoice.lines.json`; ids `monster.01` to `monster.07`), captioned with their words or "(laughs)". At a visit
   one cue player runs both (`visitLines`): the creature's line from the beat, on the scene's own bus (`coldVoice`), played to its last
-  sound and `VOICE_RING` (50 ms) after it, faded to nothing there as it is loaded; hers on the engine's voice, from the moment its line
+  sound and `VOICE_RING` (50 ms) after it, faded to nothing there as it is loaded (the last's to its spoken words' end and
+  `VOICE_RING` after it, so its room's ring is not heard under her scream); hers on the engine's voice, from the moment its line
   ends at visits 1 to 4, at visits 5 and 6 (`OVER_FROM`) `OVER_AT` (1 s) after the beat, over its line, as panic, and at the last
   (`WORDS_FROM`) as its spoken words end (its manifest's `voiced`, where the file falls under an eighth of its peak, before its room's
   ring), so each of her reactions is heard a second and more before anything cuts it, the scream about a second before the catch.
   Each has its own caption line: the creature's on the HUD's `setHeardThey`, a line of its own over hers in its own colour, up from its
-  first word to its line's end; hers on `setHeard`, from her first word to her last; neither sized to its words. Both are cut under a
+  first word to its line's end, and taking no room and keeping no old words while it has none; hers on `setHeard`, from her first word to her last; neither sized to its words. Both are cut under a
   pause and spoken again on play as the drive in's lines are, fetched and
   decoded as the side is made (`loadHerLines`: hers handed over as soon as they are in; the creature's put in their places as they
   come). The next visit cuts whatever of them is under way (`cutLine`: the smallest call that cuts it, at once), and a party or the
@@ -2263,8 +2265,11 @@ the score in use (`coldScore.ts`) and the scene's sounds, gain and duck. Play's 
 - **Calm** (reduced motion, or the title page's choice): no distortion, no build, no static, no pattern, no tear, no warning: one still of the clip on black for half a
   second on the sting, then black, and the end 1.6 s after that.
 - **The game's picture** is read through its stream, made once as the scene starts (none under calm; a stream that copies a frame only
-  when asked, `FEED_FPS` 0), so nothing is made on the scare's frame. Frames are asked for the distortion only while its gate is open
-  and half a second after it shuts (`GATE_GRACE`), and for the build's torn frames from the hold's start until the build's last
+  when asked, `FEED_FPS` 0), so nothing is made on the scare's frame. Frames are asked for the distortion from each visit's coming (the
+  side's `prime`, on the visit's beat, at its turn's start) until its gate shuts, and half a second after it shuts (`GATE_GRACE`);
+  a torn or split frame draws only a picture the browser delivered after the gate opened (counted by `requestVideoFrameCallback`,
+  the feed's `delivered`), and with none yet it draws no picture layer, only the static and the edges, so no picture of a past
+  visit is ever drawn. Frames are asked too for the build's torn frames from the hold's start until the build's last
   torn frame has passed (its end, 3.6 s into the hold, or the sting where that comes first; the finish has no torn frame),
   and while the measuring hook's picture is asked for; never before the scene's scare starts and never on the detective's
   play. Where its stream cannot be played the tracks are stopped and there is no feed (the tear falls back to the tint's
