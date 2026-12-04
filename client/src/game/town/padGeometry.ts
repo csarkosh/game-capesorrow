@@ -1,0 +1,336 @@
+/**
+ * A pull-off drawn (`sim/roadside/pad.ts` is where its things stand and what the car meets): one stop at a time, a pure function of the world's seed, the stop and a level of detail, in two layers, as the highway's
+ * cells are: the flat one (the gravel of the drive's apron and of the lot, laid in the town's flat ground on the pad's own plane) and the standing one (the rail, a bench, a bin, a picnic table), in the railroad's
+ * materials; and each sign ahead as an item of its own (a post and a plate with a camera as its pictogram, no word).
+ *
+ * - **The gravel.** The apron is the trapezoid the simulation reads gravel from (`padSurfaceAtU`) and the lot the pad less its inset all round, in three pieces along the apron's far edge so that every corner meets a corner and no
+ *   crack opens between them. The highway's cells leave the apron's trapezoid out of their paving (`highwayCells.ts`, `mouthsIn`): what is drawn there is this and nothing of the road's.
+ * - **The rail** is two rails and posts on the pad's near edge in two runs round the drive's gap, the walls the car is held by (a panel's wall is the chord between its ends, its faces those of the box); the two runs are
+ *   beams that follow the ground's slope. A bench and a bin are built under `withKnock`: they fall with a car's blow; the rail and the table are walls and stand.
+ * - **The far level** (`lod` 1) is the gravel, a beam to each run of rail, and a box for the bench, the table and the bin; the near level the posts and the parts. A sign ahead's far level is its post and plate.
+ *
+ * Faces of one kind stand 2 cm or more apart (`depthSeparation.test.ts`'s rule). Built from the world's own ground (the engine's, with the pad in it), nothing of it kept once the arrays are made.
+ */
+import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
+import { roadCenterX } from "@csarkosh/engine/sim/olympic";
+import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
+import { KNOCK_BOX, KNOCK_RADIUS } from "../../sim/town/knockables.js";
+import {
+  BENCH_U, BIN_U, RAIL_HALF_DEPTH, RAIL_PANEL, TABLE_HALF_ACROSS, TABLE_HALF_ALONG, padX, padsOf, tangentOf,
+  type PadLayout, type PadRun, type PadSign,
+} from "../../sim/roadside/pad.js";
+import { heldTable } from "../../sim/roadside/lookup.js";
+import type { StopTable } from "../../sim/roadside/stops.js";
+import { APRON_LOT_HALF, APRON_ROAD_HALF, APRON_ROAD_U, LOT_INSET } from "../../sim/roadside/tunables.js";
+import { withMat } from "./materials.js";
+import { MeshBuilder, withKnock, type MeshArrays, type Rgb, type Vec3 } from "./meshBuilder.js";
+import { GRAVEL } from "./palette.js";
+import { ROADWAY_LIFT } from "./streetGeometry.js";
+import { Surface, type P2 } from "./surface.js";
+import { townGround } from "./townGeometry.js";
+import type { TownGround } from "./townTypes.js";
+
+export type PadLod = 0 | 1;
+export type { MeshArrays };
+
+/** The gravel's lift over the ground, as the highway's shoulders are laid (`highwayLook.ts`: a little under the roadway). */
+const GRAVEL_LIFT = ROADWAY_LIFT - 0.004;
+
+/** The rail: two beams and the posts, metres. */
+const RAIL = { top: 1.0, mid: 0.52, beam: 0.09, depth: 0.08, post: 0.05, postTop: 1.06, below: 0.2, spacing: 2 } as const;
+/** A sign: the post's radius, the plate's half size and its centre's height over the ground, and the two offsets of a plate's face and of what lies on it (2 cm and more apart). */
+const SIGN = { post: 0.04, half: 0.4, centre: 1.65, top: 2.05 } as const;
+/** The plate stands in front of its post (the post's radius and 2.5 cm): its back face at `PLATE_BACK`, its front at `PLATE_OFF`, and what lies on the front 2.3 cm and more apart. */
+const PLATE_BACK = 0.065;
+const PLATE_OFF = 0.077;
+const BORDER_OFF = 0.1;
+const LENS_OFF = 0.125;
+const RING_OFF = 0.15;
+
+const STEEL: Rgb = [0.34, 0.36, 0.38];
+const GALVANISED: Rgb = [0.74, 0.76, 0.76];
+const TIMBER: Rgb = [0.32, 0.22, 0.13];
+const TIMBER_TOP: Rgb = [0.36, 0.25, 0.15];
+const BIN_GREEN: Rgb = [0.1, 0.2, 0.13];
+const SIGN_BROWN: Rgb = [0.24, 0.12, 0.06];
+const SIGN_WHITE: Rgb = [0.82, 0.82, 0.8];
+const SIGN_BACK: Rgb = [0.5, 0.5, 0.5];
+const POST_GREY: Rgb = [0.5, 0.5, 0.5];
+
+/** A prism between two points (x, z, y at each end), `half` each side across the horizontal direction between them and `height` tall: the top, the two sides and the ends. Follows a slope. */
+function beam(m: MeshBuilder, a: Vec3, b: Vec3, half: number, height: number, side: Rgb, top: Rgb): void {
+  const dx = b[0] - a[0];
+  const dz = b[2] - a[2];
+  const len = Math.sqrt(dx * dx + dz * dz);
+  if (!(len > 1e-6)) return;
+  const nx = dz / len;
+  const nz = -dx / len;
+  const at = (p: Vec3, s: number, h: number): Vec3 => [p[0] + nx * half * s, p[1] + h, p[2] + nz * half * s];
+  // Top (toward +y), the right side, the left side, and the two ends.
+  m.poly([at(a, -1, height), at(b, -1, height), at(b, 1, height), at(a, 1, height)], [0, 1, 0], top);
+  m.poly([at(a, 1, 0), at(b, 1, 0), at(b, 1, height), at(a, 1, height)], [nx, 0, nz], side);
+  m.poly([at(b, -1, 0), at(a, -1, 0), at(a, -1, height), at(b, -1, height)], [-nx, 0, -nz], side);
+  m.poly([at(a, -1, 0), at(a, 1, 0), at(a, 1, height), at(a, -1, height)], [-dx / len, 0, -dz / len], side);
+  m.poly([at(b, 1, 0), at(b, -1, 0), at(b, -1, height), at(b, 1, height)], [dx / len, 0, dz / len], side);
+}
+
+/** The world's stop `i` as the drawing has it: its table, its layout and the ground. */
+function stopOf(seed: number, i: number): { t: StopTable; l: PadLayout } | null {
+  const t = heldTable(seed);
+  if (t === null) return null;
+  const l = padsOf(seed).layouts.find((q) => q.stop === i);
+  return l === undefined ? null : { t, l };
+}
+
+/** The apron's trapezoid for a stop, in the world (convex, counter-clockwise seen from above with +x east and +z north is the winding the paving takes): the road's end, then the lot's. */
+export function apronQuad(t: StopTable, l: PadLayout): P2[] {
+  const lotLo = (t.near[l.stop] as number) + LOT_INSET;
+  const m = l.mouth;
+  return [
+    [padX(t, APRON_ROAD_U, m - APRON_ROAD_HALF), m - APRON_ROAD_HALF],
+    [padX(t, lotLo, m - APRON_LOT_HALF), m - APRON_LOT_HALF],
+    [padX(t, lotLo, m + APRON_LOT_HALF), m + APRON_LOT_HALF],
+    [padX(t, APRON_ROAD_U, m + APRON_ROAD_HALF), m + APRON_ROAD_HALF],
+  ];
+}
+
+/**
+ * The apron quads of the pull-offs of a world whose z reaches into [z0, z1]: what the highway's cells leave out of their paving there. Empty where this thread holds no table (nothing is made).
+ */
+export function mouthsIn(seed: number, z0: number, z1: number): P2[][] {
+  const t = heldTable(seed);
+  if (t === null) return [];
+  const out: P2[][] = [];
+  for (const l of padsOf(seed).layouts) {
+    if (l.mouth + APRON_ROAD_HALF < z0 || l.mouth - APRON_ROAD_HALF > z1) continue;
+    out.push(apronQuad(t, l));
+  }
+  return out;
+}
+
+/** The lot's three convex pieces: along the pad's length, the middle one being as wide as the apron's far edge, so that its corners are the apron's. */
+function lotPieces(t: StopTable, l: PadLayout): P2[][] {
+  const i = l.stop;
+  const zc = t.z[i] as number;
+  const half = (t.length[i] as number) / 2 - LOT_INSET;
+  const uLo = (t.near[i] as number) + LOT_INSET;
+  const uHi = (t.near[i] as number) + (t.depth[i] as number) - LOT_INSET;
+  const rect = (za: number, zb: number): P2[] => [[padX(t, uLo, za), za], [padX(t, uHi, za), za], [padX(t, uHi, zb), zb], [padX(t, uLo, zb), zb]];
+  const m = l.mouth;
+  const out: P2[][] = [];
+  const cuts = [zc - half, m - APRON_LOT_HALF, m + APRON_LOT_HALF, zc + half];
+  for (let k = 0; k < 3; k++) if ((cuts[k + 1] as number) - (cuts[k] as number) > 0.01) out.push(rect(cuts[k] as number, cuts[k + 1] as number));
+  return out;
+}
+
+/** Wound as the paving's polygons are: seen from above, with the polygon's first corner at the south and west. The surface turns a polygon to face up, so the order matters not; the corners must be convex. */
+function paveAll(surf: Surface, polys: readonly P2[][]): void {
+  for (const poly of polys) surf.pave(poly, GRAVEL_LIFT, GRAVEL, { tint: [0.95, 0.9, 0.82], dirt: 0.3, wear: 0.12 });
+}
+
+/** A plane for a sign: where its middle is, and the horizontal unit vector it faces. The reader's right is (-nz, nx). */
+type Plane = { x: number; y: number; z: number; nx: number; nz: number };
+
+function corner(c: Plane, u: number, v: number, off: number): Vec3 {
+  return [c.x - c.nz * u + c.nx * off, c.y + v, c.z + c.nx * u + c.nz * off];
+}
+
+/** A flat shape on a plane's front at `off` over the face. */
+function shape(m: MeshBuilder, c: Plane, pts: readonly (readonly [number, number])[], colour: Rgb, off: number): void {
+  m.poly(pts.map(([u, v]) => corner(c, u, v, off)), [c.nx, 0, c.nz], colour);
+}
+
+/** A regular polygon of `n` sides and radius `r` about (u0, v0). */
+function ngon(r: number, u0: number, v0: number): [number, number][] {
+  // The corners of a regular octagon, from the unit circle's points at every eighth: exact to the fourth decimal, which a pictogram does not show.
+  const unit: [number, number][] = [[1, 0], [0.7071, 0.7071], [0, 1], [-0.7071, 0.7071], [-1, 0], [-0.7071, -0.7071], [0, -1], [0.7071, -0.7071]];
+  return unit.map(([a, b]) => [u0 + a * r, v0 + b * r] as [number, number]);
+}
+
+/** The camera on the plate, white on the brown: a border, the body, its viewfinder, a lens (a dark ring round a pale one) and a flash. */
+function camera(m: MeshBuilder, c: Plane): void {
+  const h = SIGN.half;
+  const w = 0.025;
+  const inset = 0.03;
+  const frame = (u0: number, v0: number, u1: number, v1: number): readonly (readonly [number, number])[] => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+  const e = h - inset;
+  for (const bar of [frame(-e, e - w, e, e), frame(-e, -e, e, -e + w), frame(-e, -e + w, -e + w, e - w), frame(e - w, -e + w, e, e - w)]) shape(m, c, bar, SIGN_WHITE, BORDER_OFF);
+  // The body, and the viewfinder above it.
+  shape(m, c, frame(-0.27, -0.17, 0.27, 0.12), SIGN_WHITE, BORDER_OFF);
+  shape(m, c, [[-0.15, 0.12], [-0.1, 0.19], [0.08, 0.19], [0.13, 0.12]], SIGN_WHITE, BORDER_OFF);
+  // The lens: a dark ring and a pale glass, and the flash.
+  shape(m, c, ngon(0.14, 0, -0.03), SIGN_BROWN, LENS_OFF);
+  shape(m, c, ngon(0.085, 0, -0.03), SIGN_WHITE, RING_OFF);
+  shape(m, c, frame(0.16, 0.05, 0.23, 0.10), SIGN_BROWN, LENS_OFF);
+}
+
+/** A sign ahead: its post and plate, built under `withKnock` (a car knocks it down), the plate facing the traffic that reads it. */
+function sign(m: MeshBuilder, t: StopTable, s: PadSign, lod: PadLod, ground: (x: number, z: number) => number): void {
+  const x = padX(t, s.u, s.z);
+  const y0 = ground(x, s.z);
+  const tan = tangentOf(t, s.z);
+  // Faces toward -T for traffic that reads it going north (+z), toward +T for traffic going south.
+  const c: Plane = { x, y: y0 + SIGN.centre, z: s.z, nx: -s.reads * tan[0], nz: -s.reads * tan[1] };
+  withKnock(() => {
+    withMat("steel", () => m.cylinder(x, s.z, y0 - 0.1, SIGN.post, SIGN.top - 0.4 + 0.1 + 0.4, lod === 0 ? 6 : 4, POST_GREY, POST_GREY));
+    withMat("painted", () => {
+      const h = SIGN.half;
+      const pts: [number, number][] = [[-h, -h], [h, -h], [h, h], [-h, h]];
+      m.poly(pts.map(([u, v]) => corner(c, u, v, PLATE_OFF)), [c.nx, 0, c.nz], SIGN_BROWN);
+      m.poly(pts.map(([u, v]) => corner(c, -u, v, PLATE_BACK)).reverse(), [-c.nx, 0, -c.nz], SIGN_BACK);
+      if (lod === 0) camera(m, c);
+    });
+  });
+}
+
+/** One sign ahead as an item: the stop and which of its signs, in slices. */
+export function* signSlices(seed: number, stop: number, which: number, lod: PadLod): Slices<{ solid: MeshArrays | null }> {
+  const s = stopOf(seed, stop);
+  const sg = s?.l.signs[which];
+  if (s === null || sg === undefined) return { solid: null };
+  const m = new MeshBuilder();
+  sign(m, s.t, sg, lod, (x, z) => elevationSampleAt(seed, x, z).h);
+  if (sliceDue()) yield;
+  return { solid: m.vertices > 0 ? m.take() : null };
+}
+
+/** A rail run's panel ends along z, from `z0` to `z1` in panels of at most `RAIL_PANEL`: n + 1 stations. */
+function panelStations(run: PadRun): number[] {
+  const n = Math.max(1, Math.ceil((run.z1 - run.z0) / RAIL_PANEL));
+  const out: number[] = [];
+  for (let k = 0; k <= n; k++) out.push(run.z0 + ((run.z1 - run.z0) * k) / n);
+  return out;
+}
+
+function rail(m: MeshBuilder, t: StopTable, run: PadRun, lod: PadLod, ground: (x: number, z: number) => number): void {
+  const at = (z: number, h: number): Vec3 => {
+    const x = padX(t, run.u, z);
+    return [x, ground(x, z) + h, z];
+  };
+  if (lod === 1) {
+    beam(m, at(run.z0, RAIL.top - RAIL.beam), at(run.z1, RAIL.top - RAIL.beam), RAIL.depth / 2, RAIL.beam, GALVANISED, GALVANISED);
+    return;
+  }
+  const stations = panelStations(run);
+  for (let k = 0; k + 1 < stations.length; k++) {
+    const za = stations[k] as number;
+    const zb = stations[k + 1] as number;
+    beam(m, at(za, RAIL.top - RAIL.beam), at(zb, RAIL.top - RAIL.beam), RAIL.depth / 2, RAIL.beam, GALVANISED, GALVANISED);
+    beam(m, at(za, RAIL.mid), at(zb, RAIL.mid), RAIL.depth / 2, RAIL.beam, GALVANISED, GALVANISED);
+  }
+  // Posts at the panels' ends, standing behind the rails (toward +u): the wall's own depth.
+  withMat("steel", () => {
+    for (const z of stations) {
+      const x = padX(t, run.u + RAIL_HALF_DEPTH + RAIL.post + 0.03, z);
+      const tan = tangentOf(t, z);
+      m.box(x, z, ground(x, z) - RAIL.below, tan[0], tan[1], RAIL.post, RAIL.post, RAIL.postTop + RAIL.below, STEEL, STEEL, true, null);
+    }
+  });
+}
+
+/** A bench: a seat on two legs and a back, facing the road (toward -u), built under `withKnock`. */
+function bench(m: MeshBuilder, t: StopTable, z: number, lod: PadLod, ground: (x: number, z: number) => number): void {
+  const x = padX(t, BENCH_U, z);
+  const y0 = ground(x, z);
+  const tan = tangentOf(t, z);
+  const hu = (KNOCK_BOX.bench[0] as number) / 2 - 0.05;
+  withKnock(() => {
+    withMat("wood", () => {
+      if (lod === 1) {
+        m.box(x, z, y0, tan[0], tan[1], hu, 0.25, 0.5, TIMBER, TIMBER_TOP, true, null);
+        return;
+      }
+      // The seat, the back (on the side away from the road: +u) and the two legs.
+      m.box(x, z, y0 + 0.42, tan[0], tan[1], hu, 0.22, 0.05, TIMBER, TIMBER_TOP, true, null);
+      const bx = x + 0.2;
+      m.box(bx, z, y0 + 0.6, tan[0], tan[1], hu, 0.025, 0.4, TIMBER, TIMBER, true, null);
+    });
+    if (lod === 1) return;
+    withMat("steel", () => {
+      for (const s of [-1, 1]) m.box(x, z + s * (hu - 0.15) * tan[1], y0, tan[0], tan[1], 0.03, 0.2, 0.42, STEEL, STEEL, true, null);
+    });
+  });
+}
+
+/** A bin: a round steel can with a lid, built under `withKnock`. */
+function bin(m: MeshBuilder, t: StopTable, z: number, lod: PadLod, ground: (x: number, z: number) => number): void {
+  const x = padX(t, BIN_U, z);
+  const y0 = ground(x, z);
+  const r = KNOCK_RADIUS["trash can"] - 0.02;
+  withKnock(() => {
+    withMat("steel", () => {
+      m.cylinder(x, z, y0, r, 0.85, lod === 0 ? 8 : 5, BIN_GREEN, BIN_GREEN);
+      if (lod === 0) m.cylinder(x, z, y0 + 0.85, r + 0.02, 0.06, 8, STEEL, STEEL);
+    });
+  });
+}
+
+/** A picnic table: its top and two benches on legs, a wall to the car. */
+function table(m: MeshBuilder, t: StopTable, u: number, z: number, lod: PadLod, ground: (x: number, z: number) => number): void {
+  const x = padX(t, u, z);
+  const y0 = ground(x, z);
+  const tan = tangentOf(t, z);
+  withMat("wood", () => {
+    if (lod === 1) {
+      m.box(x, z, y0, tan[0], tan[1], TABLE_HALF_ALONG, TABLE_HALF_ACROSS, 0.75, TIMBER, TIMBER_TOP, true, null);
+      return;
+    }
+    m.box(x, z, y0 + 0.72, tan[0], tan[1], TABLE_HALF_ALONG, 0.4, 0.05, TIMBER, TIMBER_TOP, true, null);
+    for (const s of [-1, 1]) {
+      const bx = x + s * 0.62 * tan[1];
+      const bz = z - s * 0.62 * tan[0];
+      m.box(bx, bz, y0 + 0.42, tan[0], tan[1], TABLE_HALF_ALONG, 0.14, 0.04, TIMBER, TIMBER_TOP, true, null);
+    }
+  });
+  withMat("steel", () => {
+    for (const s of [-1, 1]) {
+      const lx = x + s * (TABLE_HALF_ALONG - 0.2) * tan[0];
+      const lz = z + s * (TABLE_HALF_ALONG - 0.2) * tan[1];
+      m.box(lx, lz, y0, tan[1], -tan[0], 0.04, TABLE_HALF_ACROSS - 0.1, 0.72, STEEL, STEEL, true, null);
+    }
+  });
+}
+
+/**
+ * One pull-off's gravel and standing things at a level of detail, in slices (the scheduler's discipline: a slice of the work, then a yield). Null layers where it has nothing; nothing of a gas station or a beach access.
+ */
+export function* padSlices(seed: number, stop: number, lod: PadLod): Slices<{ flat: MeshArrays | null; solid: MeshArrays | null }> {
+  const s = stopOf(seed, stop);
+  if (s === null) return { flat: null, solid: null };
+  const { t, l } = s;
+  const ground = (x: number, z: number): number => elevationSampleAt(seed, x, z).h;
+  // ---- The gravel: the apron and the lot, laid on the pad's own ground.
+  const flat = new MeshBuilder();
+  const g: TownGround = { ...townGround(seed), heightAt: ground, roadX: (z: number): number => roadCenterX(seed, z) };
+  const surf = new Surface(g, () => flat);
+  paveAll(surf, [apronQuad(t, l), ...lotPieces(t, l)]);
+  if (sliceDue()) yield;
+  // ---- What stands.
+  const solid = new MeshBuilder();
+  for (const run of l.rail) {
+    if (run.z1 - run.z0 > 0.5) rail(solid, t, run, lod, ground);
+  }
+  bench(solid, t, l.bench.z, lod, ground);
+  bin(solid, t, l.bin.z, lod, ground);
+  if (l.table !== null) table(solid, t, l.table.u, l.table.z, lod, ground);
+  if (sliceDue()) yield;
+  return { flat: flat.vertices > 0 ? flat.take() : null, solid: solid.vertices > 0 ? solid.take() : null };
+}
+
+/** One stop's arrays, built at once. */
+export function padArrays(seed: number, stop: number, lod: PadLod): { flat: MeshArrays | null; solid: MeshArrays | null } {
+  const it = padSlices(seed, stop, lod);
+  for (;;) {
+    const r = it.next();
+    if (r.done === true) return r.value;
+  }
+}
+
+/** One sign's arrays, built at once. */
+export function signArrays(seed: number, stop: number, which: number, lod: PadLod): { solid: MeshArrays | null } {
+  const it = signSlices(seed, stop, which, lod);
+  for (;;) {
+    const r = it.next();
+    if (r.done === true) return r.value;
+  }
+}

@@ -8,6 +8,8 @@
  * - **No road twice.** What lies in the town's strip (between its two end lines) is the strip's, and a cell leaves it out: each polygon is cut to what lies
  *   before the strip's start or after its end, and the soft bands of the wheel tracks are laid only where all of them do. Where the town's spur crosses the
  *   highway's bed its ground is left out, as the strip leaves it.
+ * - **A pull-off's drive.** Where the apron of a pull-off's drive crosses the paving (`padGeometry.ts`, `mouthsIn`: the trapezoid the pull-off draws its gravel in), the paving, its shoulders, its edge lines and its wear
+ *   are cut off it as the spur's crossing is, so the gravel is the only thing drawn there. Only where this thread holds the world's stops.
  * - **Anywhere.** The engine's road is endless, and a cell is built at any z, with no plan to read beyond the strip's own two ends.
  */
 import { roadCenterX } from "@csarkosh/engine/sim/olympic";
@@ -15,6 +17,7 @@ import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { streetLiftD } from "../../sim/town/streetField.js";
+import { mouthsIn } from "./padGeometry.js";
 import { clearOfSpans, outsideSpans } from "./highwayBed.js";
 import { highwayStrip, spurGround, type StripEnd } from "./highwayGeometry.js";
 import { SLOT, envParts, highwayKey, layDashes, layFeatures, layRows, type HighwayEnv } from "./highwayLook.js";
@@ -118,6 +121,8 @@ export function* highwayCellSlices(w: HighwayWorld, k: number, lod: HighwayLod):
   const { start, end, inner } = w;
 
   /** The side of the strip's start line a point lies on (negative: before it), and of its end line (positive: after it). */
+  // The aprons of the pull-offs' drives that this cell meets: left out of the paving as the spur's ground is.
+  const mouths = mouthsIn(seed, z0, z1);
   const beforeStart = (p: P2): boolean => start !== null && (p[0] - start.x) * start.tx + (p[1] - start.z) * start.tz < 0;
   const afterEnd = (p: P2): boolean => end !== null && (p[0] - end.x) * end.tx + (p[1] - end.z) * end.tz > 0;
   const sMin = start === null ? 0 : Math.min(start.left[1], start.right[1]);
@@ -149,9 +154,11 @@ export function* highwayCellSlices(w: HighwayWorld, k: number, lod: HighwayLod):
     pieces = pieces.flatMap((r) => outsideSpans(seed, r));
     // The spur's ground is left to the spur.
     for (const q of w.spur) pieces = pieces.flatMap((r) => (shareArea(r, q, 1e-4) ? subtractConvex(r, q) : [r]));
+    // The apron of a pull-off's drive is left to the pull-off.
+    for (const q of mouths) pieces = pieces.flatMap((r) => (shareArea(r, q, 1e-4) ? subtractConvex(r, q) : [r]));
     return pieces;
   };
-  const accepts = (pts: readonly P2[]): boolean => clearOfSpans(seed, pts) && pts.every((p) => (start === null && end === null) || beforeStart(p) || afterEnd(p));
+  const accepts = (pts: readonly P2[]): boolean => clearOfSpans(seed, pts) && !mouths.some((q) => shareArea(pts, q, 1e-4)) && pts.every((p) => (start === null && end === null) || beforeStart(p) || afterEnd(p));
 
   const near = w.full !== null && z0 < w.full[1] + 160 && z1 > w.full[0] - 160;
   const env: HighwayEnv = { seed, key: w.key, near, height: heightAt, full: w.full, manholes: false, marks: true, centre, stretches: new Map(), memo: { last: null, frames: new Map() }, ...envParts(surf, region, accepts) };

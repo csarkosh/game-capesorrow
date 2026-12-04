@@ -152,7 +152,7 @@ export function layoutPads(seed: number, t: StopTable): Pads {
       { u: RAIL_U, z0: mouth + RAIL_GAP, z1: zc + RAIL_HALF },
     ];
     for (const run of rail) {
-      const n = Math.max(1, Math.ceil((run.z1 - run.z0) / RAIL_PANEL));
+      const n = max(1, -floor(-(run.z1 - run.z0) / RAIL_PANEL));
       for (let k = 0; k < n; k++) {
         const za = run.z0 + ((run.z1 - run.z0) * k) / n;
         const zb = run.z0 + ((run.z1 - run.z0) * (k + 1)) / n;

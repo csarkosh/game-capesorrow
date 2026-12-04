@@ -13,9 +13,8 @@ import { townBlendEnd, townBlendWindowD, TOWN_BLEND_TUNABLES } from "./blend.js"
 import { CLEARING_TUNABLES, YARD_LIFT, beyondTown, townClutterStands, townFeatureMask, townKeepD, townStripWeight } from "./clearing.js";
 import { GROUND_R, GROUND_TUNABLES, townGroundInto } from "./ground.js";
 import { townHighwayBedGround } from "./highwayBedGround.js";
-import { PAD_GROUND_R, padFeatureMask, padGroundInto, padPavedDistance } from "../roadside/groundStop.js";
-import { installStops, prepareHeld, stopsPrepared } from "../roadside/prepare.js";
-import { ROADSIDE_TUNABLES } from "../roadside/tunables.js";
+import { roadsideHooks } from "./roadsideHooks.js";
+import { ROADSIDE_TUNABLES } from "./roadsideTuning.js";
 import { VERGE_TUNABLES, bridgeMask, vergeMask, vergeWeight, vergeWeightAt } from "./verge.js";
 import { RAIL_CLEARING_TUNABLES, railFeatureMask } from "./railClearing.js";
 import { RAIL_GROUND_R, RAIL_TUNABLES, railGroundInto } from "./railGround.js";
@@ -51,10 +50,11 @@ export function shapeD(seed: number, x: number, z: number, u: number, uDz: numbe
     changed = true;
   }
   // A pull-off's pad and its bank (`roadside/groundStop.ts`), over the ground the rest leaves, under the highway's own corridor.
-  if (padGroundInto(seed, z, u, uDz, h, dx, dz)) {
-    h = PAD_GROUND_R[0];
-    dx = PAD_GROUND_R[1];
-    dz = PAD_GROUND_R[2];
+  const stops = roadsideHooks();
+  if (stops !== null && stops.ground(seed, z, u, uDz, h, dx, dz)) {
+    h = stops.groundR[0] as number;
+    dx = stops.groundR[1] as number;
+    dz = stops.groundR[2] as number;
     changed = true;
   }
   return changed ? { h, dx, dz } : base;
@@ -99,10 +99,11 @@ export function shapeDFull(seed: number, x: number, z: number, u: number, uDz: n
     changed = true;
   }
   // A pull-off's pad, where its bank reaches into the town's reach (none stands in it: the walk keeps clear of it, a bank is at most 30 m).
-  if (padGroundInto(seed, z, u, uDz, h, dx, dz)) {
-    h = PAD_GROUND_R[0];
-    dx = PAD_GROUND_R[1];
-    dz = PAD_GROUND_R[2];
+  const stops = roadsideHooks();
+  if (stops !== null && stops.ground(seed, z, u, uDz, h, dx, dz)) {
+    h = stops.groundR[0] as number;
+    dx = stops.groundR[1] as number;
+    dz = stops.groundR[2] as number;
     changed = true;
   }
   return changed ? { h, dx, dz } : base;
@@ -143,7 +144,9 @@ export const PORTASHTON_PLACE: CoastOverlay = {
   // And, on the made ground and along the highway and the railroad, rough grass and bare soil and no trees (`verge.ts`).
   featureMask: (seed, x, z, h) => {
     // The town's, with the railroad's corridor shut in it, and a pull-off's pad and drive (`roadside/groundStop.ts`).
-    const mask = padFeatureMask(seed, x, z, railFeatureMask(seed, x, z, townFeatureMask(seed, x, z)));
+    const railed = railFeatureMask(seed, x, z, townFeatureMask(seed, x, z));
+    const stops = roadsideHooks();
+    const mask = stops === null ? railed : stops.mask(seed, x, z, railed);
     const w = vergeWeightAt(seed, x, z, h);
     // And no tree round the highway's bridge at a valley other than the town's (`verge.ts`, `bridgeMask`).
     return bridgeMask(seed, x, z, w === 0 ? mask : vergeMask(seed, x, z, h, w, townStripWeight(seed, x, z), mask));
@@ -171,11 +174,12 @@ export const PORTASHTON_PLACE: CoastOverlay = {
   // And a pull-off's flat (`roadside/groundStop.ts`).
   pavedGround: (seed: number, x: number, z: number): number => {
     const bed = townHighwayBedGround(seed, x, z);
-    const pad = padPavedDistance(seed, x, z);
+    const stops = roadsideHooks();
+    const pad = stops === null ? Infinity : stops.paved(seed, x, z);
     return pad < bed ? pad : bed;
   },
   // The stops' table, made once for a world outside any terrain sample, on the engine's prep worker, taken by the page and held by every world worker (`roadside/prepare.ts`).
-  prepare: prepareHeld,
-  install: installStops,
-  isPrepared: stopsPrepared,
+  prepare: (seed: number): unknown => roadsideHooks()?.prepare(seed),
+  install: (seed: number, prepared: unknown): boolean => roadsideHooks()?.install(seed, prepared) ?? false,
+  isPrepared: (seed: number): boolean => roadsideHooks()?.isPrepared(seed) ?? false,
 };
