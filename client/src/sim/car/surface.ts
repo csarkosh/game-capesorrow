@@ -1,6 +1,6 @@
 /**
  * What a wheel runs on at a place in the world: the one question the car's top speed and grip are answered from.
- * First match wins: a deck stands here (paved); within the highway's bed of its centre (paved); within the road inland's bed (paved); within half the
+ * First match wins: a deck stands here (paved); within the highway's bed of its centre (paved); on a pull-off's lot or the apron of its drive (gravel); within the road inland's bed (paved); within half the
  * roadway of a street's centre line (paved for a main street, street, avenue, highway and wharf; gravel for an alley;
  * a stair and a rail are no road); within half the width of a road out, the surface of the nearer end of the segment
  * (paved, gravel or two wheel tracks); inside a paved ground polygon (gravel on the dock end, the mill's site and the
@@ -20,6 +20,7 @@ import { deckTopAt } from "../town/decks.js";
 import { worldJetties } from "../town/jettyDeck.js";
 import { trestleTopAt } from "../town/railDeck.js";
 import { pavedGround } from "../town/pavedGround.js";
+import { padSurfaceAtU } from "../roadside/pad.js";
 import { orient } from "../town/geom.js";
 import { drivePieces } from "../town/port/estuary/drives.js";
 import { planFor } from "../town/planFor.js";
@@ -190,7 +191,10 @@ export function surfaceAt(worldSeed: number, x: number, z: number): Surface {
   // A rail trestle's deck is the railroad's (`railDeck.ts`), a jetty's cap is paved (`jettyDeck.ts`): `CAR_SURFACE_RULE` 2, a tunable of the place (`carSurfaceVersion.ts`).
   if (trestleTopAt(worldSeed, x, z) !== null) return TRACKS;
   if (onJettyCap(worldSeed, x, z)) return PAVED;
-  if (abs(x - roadCenterX(worldSeed, z)) <= ROAD_BED_HALF) return PAVED;
+  const across = x - roadCenterX(worldSeed, z);
+  if (abs(across) <= ROAD_BED_HALF) return PAVED;
+  // A pull-off's lot and the apron of its drive (`roadside/pad.ts`), gravel: asked where the table is held, never making it.
+  if (padSurfaceAtU(worldSeed, across, z)) return GRAVEL;
   // The road inland's bed, in the town and out (the engine's road, which the game paves: `inlandRoadCells.ts`). That is the town's valley's (valley 0): the roads inland of the coast's other valleys are the
   // engine's ground and nothing draws them, so they are not paved to the car.
   const inland = inlandRoadFrameAt(worldSeed, x, z);

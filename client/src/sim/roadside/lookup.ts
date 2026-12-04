@@ -146,6 +146,12 @@ export function keep(seed: number, table: StopTable): boolean {
   return true;
 }
 
+/** The world's table, where this thread holds it; null where it does not: nothing is made. */
+export function heldTable(seed: number): StopTable | null {
+  const r = TABLES.get(seed);
+  return r === undefined ? null : r.table;
+}
+
 /** Whether the world's table is held by this thread. */
 export function held(seed: number): boolean {
   return TABLES.has(seed);

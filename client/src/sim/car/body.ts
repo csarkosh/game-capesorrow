@@ -26,6 +26,7 @@ import { constrainJetty } from "../town/jettyDeck.js";
 import { constrainTrestle } from "../town/railDeck.js";
 import { constrainCircle } from "../town/solid.js";
 import { constrainFurniture } from "../furniture/lookup.js";
+import { constrainPad } from "../roadside/pad.js";
 import { constrainFences, insideFences } from "../town/propSolid.js";
 import { knockCar } from "./knock.js";
 import { stepCar } from "./step.js";
@@ -192,6 +193,8 @@ function settleCircle(world: CarWorld, seed: number, roof: number, breaking: boo
   if (constrainJetty(seed, POS, VEL, CAR_RADIUS)) moved = true;
   // The guardrail along the highway (`sim/furniture/`): panels of wall, by z.
   if (constrainFurniture(seed, POS, VEL, CAR_RADIUS)) moved = true;
+  // The rails and tables of the pull-offs (`sim/roadside/pad.ts`), by z.
+  if (constrainPad(seed, POS, VEL, CAR_RADIUS)) moved = true;
   return moved;
 }
 

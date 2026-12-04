@@ -1,0 +1,380 @@
+/**
+ * What stands on a pull-off, and what the car meets of it: the layout of every land-side pull-off of a world's table (`stops.ts`), as the simulation and the drawing both read it, so a wall stands where a rail is drawn
+ * and a thing falls where it was knocked. A pure function of the table, the town's reach, the bridges and the power line's poles, made once for a world when something first asks for it (a car's step or a frame, once
+ * the table is held: it never makes the table) and kept as typed arrays for the car and a list of records for the drawing.
+ *
+ * - **The drive.** The table's mouth (`mouthIn`, the station of the pad's middle for a pull-off) moved along the pad by the least of 0, 2, 4, ... 12 m that leaves no pole of the power line (`powerLine.ts`: 9 m
+ *   inland of the centre, every 45 m or so) within `MOUTH_POLE_CLEAR` of it: the line is not the stage's to move, so the drive stands clear of its poles.
+ * - **The rail** along the pad's near edge, `RAIL_U` from the centre line, two runs from `RAIL_HALF` to either side of the mouth's gap (`RAIL_GAP`), in panels of at most `RAIL_PANEL` m: where a pull-off is, the sea is across
+ *   the road (the walk's rule: the sea side no higher than the grade line within 150 m), so the view is over the road's side of the pad. A wall to a car (`constrainPad`); a walker steps round it, and is held by nothing.
+ * - **A bench** (a box a car knocks down: the town's `bench`), **a bin** (a round thing: the town's `trash can`) and, on those pads whose hash has the bit (`TABLE_BIT`), **a picnic table** (a wall, as the rail).
+ * - **A sign ahead**, before the mouth in each direction at `SIGN_AHEAD` m, on the right of the traffic that reads it (`SIGN_U` from the centre line): a post a car knocks down (the town's `sign post`), and a plate
+ *   with a pictogram, no word. Left out where it would stand in the town's reach or on a bridge (`sim/furniture/slots.ts` keeps its own furniture out of both).
+ * Every id is `PAD_ID_BASE` (after the highway furniture's, `FURNITURE_ID_BASE`) and 16 for each stop in the table's order.
+ *
+ * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only. The car's lookups make nothing: the pool is typed arrays, the world asked for is held in a register, and the one record a callback is handed is the same each time.
+ */
+import type { Car } from "../car/types.js";
+import { CAR_LENGTH, CAR_WIDTH } from "../car/tuning.js";
+import { spanAt } from "../town/bridgeDeck.js";
+import { polesIn } from "../town/powerLine.js";
+import { KNOCK_BOX, KNOCK_LOSS, KNOCK_RADIUS, type Knockable } from "../town/knockables.js";
+import { pushOut, STRIDE, type TownSolids } from "../town/solid.js";
+import { reachOf } from "../furniture/slots.js";
+import { PAD_U_HI, PAD_U_LO, PAD_HALF, PAD_Z, PAD_KIND, PAD_SIDE, heldTable, loadPad, padAtU } from "./lookup.js";
+import type { StopTable } from "./stops.js";
+import { APRON_LOT_HALF, APRON_ROAD_HALF, APRON_ROAD_U, LOT_INSET, PULLOFF, RAIL_GAP, RAIL_HALF, RAIL_U, SIGN_AHEAD, SIGN_U, STATION } from "./tunables.js";
+
+const floor = Math.floor;
+const abs = Math.abs;
+const max = Math.max;
+const sqrt = Math.sqrt;
+
+/** The ids of what stands on a pull-off: from here, 16 to a stop (a bench 0, a bin 1, the sign for northbound traffic 2, for southbound 3). */
+export const PAD_ID_BASE = 1 << 25;
+export const CODE_BENCH = 0;
+export const CODE_BIN = 1;
+export const CODE_SIGN_NORTH = 2;
+export const CODE_SIGN_SOUTH = 3;
+
+/** The panels the rail is cut into along z, metres at most; its wall's half depth, a rail's post spacing. */
+export const RAIL_PANEL = 4;
+export const RAIL_HALF_DEPTH = 0.075;
+/** A picnic table's wall: half along z and half across, metres, and where it stands (across, and along from the station). */
+export const TABLE_HALF_ALONG = 0.95;
+export const TABLE_HALF_ACROSS = 0.85;
+export const TABLE_U = 17.6;
+export const TABLE_DZ = -3;
+/** The bit of a stop's hash that gives its pad a picnic table. */
+export const TABLE_BIT = 4;
+/** Where the bench and the bin stand: across from the centre line and along from the station, metres; the bench's half length and half width are the town's (`KNOCK_BOX`). */
+export const BENCH_U = 12;
+export const BENCH_DZ = -9;
+export const BIN_U = 11.7;
+export const BIN_DZ = 10;
+/** How far the drive's mouth may be moved along the pad to clear a pole, and the clearance it keeps of one, metres. */
+export const MOUTH_SHIFT_MOST = 12;
+export const MOUTH_POLE_CLEAR = 6.5;
+
+/** A run of rail, a bench and the rest, as the drawing reads them: all by (across from the centre line, along z). */
+export type PadSign = { readonly u: number; readonly z: number; /** +1 read by northbound traffic (faces -z), -1 by southbound. */ readonly reads: 1 | -1; readonly id: number };
+export type PadRun = { readonly u: number; readonly z0: number; readonly z1: number };
+export type PadLayout = {
+  readonly stop: number;
+  readonly zc: number;
+  /** The drive's mouth along z: the table's, moved clear of the power line's poles. */
+  readonly mouth: number;
+  readonly rail: readonly PadRun[];
+  readonly bench: { readonly u: number; readonly z: number; readonly id: number };
+  readonly bin: { readonly u: number; readonly z: number; readonly id: number };
+  readonly table: { readonly u: number; readonly z: number } | null;
+  readonly signs: readonly PadSign[];
+};
+
+/** A world's pull-offs laid out: the records, and the typed arrays the car asks. */
+export class Pads {
+  seed = NaN;
+  n = 0;
+  /** The drive's mouth (z) by stop index: NaN where the stop is not a pull-off. */
+  mouth = new Float64Array(0);
+  layouts: PadLayout[] = [];
+  /** The things a car knocks down, by z: id, kind (0 bench, 1 bin, 2 sign), centre, along-axis, half extents. */
+  kn = 0;
+  kId = new Float64Array(0);
+  kKind = new Uint8Array(0);
+  kX = new Float64Array(0);
+  kZ = new Float64Array(0);
+  kUx = new Float64Array(0);
+  kUz = new Float64Array(0);
+  kHu = new Float64Array(0);
+  kHv = new Float64Array(0);
+  /** The walls (rail panels and tables), by z: centre, along-axis, half extents. */
+  wn = 0;
+  wX = new Float64Array(0);
+  wZ = new Float64Array(0);
+  wUx = new Float64Array(0);
+  wUz = new Float64Array(0);
+  wHu = new Float64Array(0);
+  wHv = new Float64Array(0);
+}
+
+const EMPTY = new Pads();
+
+/** The centre line's x at z as the table keeps it: straight between its stations. */
+export function centreOf(t: StopTable, z: number): number {
+  const f = z / STATION - t.cxFirst;
+  const k = floor(f);
+  return (t.cx[k] as number) + ((t.cx[k + 1] as number) - (t.cx[k] as number)) * (f - k);
+}
+
+/** The world x of a place `u` from the centre line at z. */
+export function padX(t: StopTable, u: number, z: number): number {
+  return centreOf(t, z) + u;
+}
+
+/** The unit vector along the road at z (x, z), from the table's line a station each side. */
+export function tangentOf(t: StopTable, z: number): readonly [number, number] {
+  const dx = centreOf(t, z + STATION / 2) - centreOf(t, z - STATION / 2);
+  const len = sqrt(dx * dx + STATION * STATION);
+  return [dx / len, STATION / len];
+}
+
+/** The drive's mouth for stop `i`: the table's station moved by the least of 0, +-2, ... that keeps `MOUTH_POLE_CLEAR` of every pole of the power line. */
+function mouthFor(seed: number, zc: number): number {
+  const poles = polesIn(seed, zc - MOUTH_SHIFT_MOST - MOUTH_POLE_CLEAR - 2, zc + MOUTH_SHIFT_MOST + MOUTH_POLE_CLEAR + 2);
+  for (let shift = 0; shift <= MOUTH_SHIFT_MOST; shift += 2) {
+    for (const sign of shift === 0 ? [1] : [1, -1]) {
+      const m = zc + sign * shift;
+      let clear = true;
+      for (const p of poles) if (abs(p.z - m) < MOUTH_POLE_CLEAR) clear = false;
+      if (clear) return m;
+    }
+  }
+  return zc;
+}
+
+/** The layout of the world's pull-offs from a table held by this thread. */
+export function layoutPads(seed: number, t: StopTable): Pads {
+  const p = new Pads();
+  p.seed = seed;
+  p.n = t.n;
+  p.mouth = new Float64Array(t.n).fill(NaN);
+  const reach = reachOf(seed);
+  const kn: { id: number; kind: number; x: number; z: number; ux: number; uz: number; hu: number; hv: number }[] = [];
+  const walls: { x: number; z: number; ux: number; uz: number; hu: number; hv: number }[] = [];
+  for (let i = 0; i < t.n; i++) {
+    if (t.kind[i] !== PULLOFF || (t.side[i] as number) < 0) continue;
+    const zc = t.z[i] as number;
+    const mouth = mouthFor(seed, zc);
+    p.mouth[i] = mouth;
+    const rail: PadRun[] = [
+      { u: RAIL_U, z0: zc - RAIL_HALF, z1: mouth - RAIL_GAP },
+      { u: RAIL_U, z0: mouth + RAIL_GAP, z1: zc + RAIL_HALF },
+    ];
+    for (const run of rail) {
+      const n = Math.max(1, Math.ceil((run.z1 - run.z0) / RAIL_PANEL));
+      for (let k = 0; k < n; k++) {
+        const za = run.z0 + ((run.z1 - run.z0) * k) / n;
+        const zb = run.z0 + ((run.z1 - run.z0) * (k + 1)) / n;
+        const xa = padX(t, run.u, za);
+        const xb = padX(t, run.u, zb);
+        const len = sqrt((xb - xa) * (xb - xa) + (zb - za) * (zb - za));
+        walls.push({ x: (xa + xb) / 2, z: (za + zb) / 2, ux: (xb - xa) / len, uz: (zb - za) / len, hu: len / 2 + 0.05, hv: RAIL_HALF_DEPTH });
+      }
+    }
+    const idBase = PAD_ID_BASE + 16 * i;
+    const bz = zc + BENCH_DZ;
+    const nz = zc + BIN_DZ;
+    const tangentB = tangentOf(t, bz);
+    kn.push({ id: idBase + CODE_BENCH, kind: 0, x: padX(t, BENCH_U, bz), z: bz, ux: tangentB[0], uz: tangentB[1], hu: (KNOCK_BOX.bench[0] as number) / 2, hv: (KNOCK_BOX.bench[1] as number) / 2 });
+    kn.push({ id: idBase + CODE_BIN, kind: 1, x: padX(t, BIN_U, nz), z: nz, ux: 1, uz: 0, hu: KNOCK_RADIUS["trash can"], hv: KNOCK_RADIUS["trash can"] });
+    const table = ((t.hash[i] as number) & TABLE_BIT) !== 0 ? { u: TABLE_U, z: zc + TABLE_DZ } : null;
+    if (table !== null) {
+      const tan = tangentOf(t, table.z);
+      walls.push({ x: padX(t, table.u, table.z), z: table.z, ux: tan[0], uz: tan[1], hu: TABLE_HALF_ALONG, hv: TABLE_HALF_ACROSS });
+    }
+    const signs: PadSign[] = [];
+    // Northbound traffic comes from lower z and has +x on its right; southbound from higher z with -x on its right.
+    for (const [reads, z, u, code] of [[1, mouth - SIGN_AHEAD, SIGN_U, CODE_SIGN_NORTH], [-1, mouth + SIGN_AHEAD, -SIGN_U, CODE_SIGN_SOUTH]] as const) {
+      if (z >= (reach[1] as number) - 4 && z <= (reach[2] as number) + 4) continue;
+      if (spanAt(seed, z) !== null) continue;
+      if (z < t.cxFirst * STATION + STATION || z > (t.cxFirst + t.cx.length - 2) * STATION) continue;
+      signs.push({ u, z, reads, id: idBase + code });
+      kn.push({ id: idBase + code, kind: 2, x: padX(t, u, z), z, ux: 1, uz: 0, hu: KNOCK_RADIUS["sign post"], hv: KNOCK_RADIUS["sign post"] });
+    }
+    p.layouts.push({
+      stop: i,
+      zc,
+      mouth,
+      rail,
+      bench: { u: BENCH_U, z: bz, id: idBase + CODE_BENCH },
+      bin: { u: BIN_U, z: nz, id: idBase + CODE_BIN },
+      table,
+      signs,
+    });
+  }
+  kn.sort((a, b) => a.z - b.z || a.id - b.id);
+  walls.sort((a, b) => a.z - b.z);
+  p.kn = kn.length;
+  p.kId = Float64Array.from(kn, (k) => k.id);
+  p.kKind = Uint8Array.from(kn, (k) => k.kind);
+  p.kX = Float64Array.from(kn, (k) => k.x);
+  p.kZ = Float64Array.from(kn, (k) => k.z);
+  p.kUx = Float64Array.from(kn, (k) => k.ux);
+  p.kUz = Float64Array.from(kn, (k) => k.uz);
+  p.kHu = Float64Array.from(kn, (k) => k.hu);
+  p.kHv = Float64Array.from(kn, (k) => k.hv);
+  p.wn = walls.length;
+  p.wX = Float64Array.from(walls, (w) => w.x);
+  p.wZ = Float64Array.from(walls, (w) => w.z);
+  p.wUx = Float64Array.from(walls, (w) => w.ux);
+  p.wUz = Float64Array.from(walls, (w) => w.uz);
+  p.wHu = Float64Array.from(walls, (w) => w.hu);
+  p.wHv = Float64Array.from(walls, (w) => w.hv);
+  return p;
+}
+
+const MADE = new Map<number, Pads>();
+/** The layout asked about now. */
+let NOW: Pads = EMPTY;
+
+/** The layout of a world's pull-offs, made once from the table this thread holds: an empty one, and nothing made, where it does not hold it. For what asks once (the drawing, a test). */
+export function padsOf(seed: number): Pads {
+  if (NOW.seed === seed) return NOW;
+  return padsSwitch(seed);
+}
+
+/** Out of line: the slow road of `padsOf`. */
+function padsSwitch(seed: number): Pads {
+  let p = MADE.get(seed);
+  if (p === undefined) {
+    const t = heldTable(seed);
+    if (t === null) return EMPTY;
+    p = layoutPads(seed, t);
+    MADE.set(seed, p);
+  }
+  NOW = p;
+  return p;
+}
+
+const PAD = new Float64Array(11);
+
+/**
+ * Whether (u, z) is on a pull-off's gravel: its lot (the pad less `LOT_INSET` all round) or its drive's apron (from `APRON_ROAD_U` to the lot, `2 * APRON_ROAD_HALF` wide at the highway and `2 * APRON_LOT_HALF` at
+ * the lot, about the mouth). `u` is the engine's offset from the highway's centre line. Makes nothing, and makes no table.
+ */
+export function padSurfaceAtU(seed: number, u: number, z: number): boolean {
+  const i = padAtU(seed, u, z);
+  if (i < 0) return false;
+  loadPad(i, PAD);
+  if (PAD[PAD_KIND] !== PULLOFF || (PAD[PAD_SIDE] as number) < 0) return false;
+  const lotLo = (PAD[PAD_U_LO] as number) + LOT_INSET;
+  const dz = z - (PAD[PAD_Z] as number);
+  if (u >= lotLo && u <= (PAD[PAD_U_HI] as number) - LOT_INSET && abs(dz) <= (PAD[PAD_HALF] as number) - LOT_INSET) return true;
+  if (u < APRON_ROAD_U || u > lotLo) return false;
+  const mouth = padsOf(seed).mouth[i] as number;
+  const half = APRON_ROAD_HALF + ((APRON_LOT_HALF - APRON_ROAD_HALF) * (u - APRON_ROAD_U)) / (lotLo - APRON_ROAD_U);
+  return abs(z - mouth) <= half;
+}
+
+// ---- What a car meets.
+
+/** The least speed (m/s) at which a car knocks a thing down: `knock.ts`'s own. */
+const KNOCK_FROM = 0.5;
+/** How far from a thing's z the car's body can touch it: half the body's length, the thing's half length and room. */
+const REACH_Z = 6;
+
+const KIND_NAME = ["bench", "trash can", "sign post"] as const;
+const LOSS = [KNOCK_LOSS.bench, KNOCK_LOSS["trash can"], KNOCK_LOSS["sign post"]] as const;
+
+/** The first index of `z[0..n)` (ascending) that is at or above `lo`. */
+function lowerBound(z: Float64Array, n: number, lo: number): number {
+  let a = 0;
+  let b = n;
+  while (a < b) {
+    const m = (a + b) >> 1;
+    if ((z[m] as number) < lo) a = m + 1;
+    else b = m;
+  }
+  return a;
+}
+
+/** Whether pad thing `k` touches a car's body at (x, z) heading (hx, hz): `knock.ts`'s test of a round thing and of a box. */
+function touchesThing(p: Pads, k: number, x: number, z: number, hx: number, hz: number): boolean {
+  const dx = (p.kX[k] as number) - x;
+  const dz = (p.kZ[k] as number) - z;
+  const hu = p.kHu[k] as number;
+  const hv = p.kHv[k] as number;
+  if (p.kKind[k] !== 0) return abs(dx * hx + dz * hz) < CAR_LENGTH / 2 + hu && abs(dx * hz - dz * hx) < CAR_WIDTH / 2 + hu;
+  const ux = p.kUx[k] as number;
+  const uz = p.kUz[k] as number;
+  const along = hx * ux + hz * uz;
+  const across = hz * ux - hx * uz;
+  if (abs(dx * hx + dz * hz) >= CAR_LENGTH / 2 + abs(along) * hu + abs(across) * hv) return false;
+  if (abs(dx * hz - dz * hx) >= CAR_WIDTH / 2 + abs(across) * hu + abs(along) * hv) return false;
+  if (abs(dx * ux + dz * uz) >= hu + abs(along) * (CAR_LENGTH / 2) + abs(across) * (CAR_WIDTH / 2)) return false;
+  if (abs(dx * uz - dz * ux) >= hv + abs(across) * (CAR_LENGTH / 2) + abs(along) * (CAR_WIDTH / 2)) return false;
+  return true;
+}
+
+/**
+ * The hits of one tick against what stands on the pull-offs: each thing the car's body touches now and did not as the tick began takes its share of the car's speed (mutating `car.speed` and `car.slip`), as `knockCar`
+ * does the town's. Answers how many. Makes nothing.
+ */
+export function padKnock(seed: number, car: Car, fromX: number, fromZ: number, fromHx: number, fromHz: number): number {
+  if (car.speed * car.speed + car.slip * car.slip < KNOCK_FROM * KNOCK_FROM) return 0;
+  const p = padsOf(seed);
+  if (p.kn === 0) return 0;
+  let hits = 0;
+  for (let k = lowerBound(p.kZ, p.kn, car.z - REACH_Z); k < p.kn && (p.kZ[k] as number) <= car.z + REACH_Z; k++) {
+    if (!touchesThing(p, k, car.x, car.z, car.hx, car.hz) || touchesThing(p, k, fromX, fromZ, fromHx, fromHz)) continue;
+    const over = sqrt(car.speed * car.speed + car.slip * car.slip);
+    if (over <= 0) break;
+    const loss = LOSS[p.kKind[k] as number] as readonly [number, number];
+    const keep = max(over * (1 - (loss[0] as number)) - (loss[1] as number), 0) / over;
+    car.speed *= keep;
+    car.slip *= keep;
+    hits++;
+  }
+  return hits;
+}
+
+/** The one record a callback of `padTouching` is handed: the same object each time, to be read at once. */
+const SCRATCH = { id: 0, kind: "bench", x: 0, z: 0, r: 0, box: false, ux: 1, uz: 0, hu: 0, hv: 0, px: 0, pz: 0 } as { -readonly [P in keyof Knockable]: Knockable[P] };
+
+/** Calls `each` with every thing on the pull-offs that touches a car's body at (x, z) heading (hx, hz), through one record (`knock.ts`'s `touching` for the town's). */
+export function padTouching(seed: number, x: number, z: number, hx: number, hz: number, each: (k: Knockable) => void): void {
+  const p = padsOf(seed);
+  if (p.kn === 0) return;
+  const start = lowerBound(p.kZ, p.kn, z - REACH_Z);
+  for (let k = start; k < p.kn && (p.kZ[k] as number) <= z + REACH_Z; k++) {
+    if (!touchesThing(p, k, x, z, hx, hz)) continue;
+    const box = p.kKind[k] === 0;
+    SCRATCH.id = p.kId[k] as number;
+    SCRATCH.kind = KIND_NAME[p.kKind[k] as number] as (typeof KIND_NAME)[number];
+    SCRATCH.x = p.kX[k] as number;
+    SCRATCH.z = p.kZ[k] as number;
+    SCRATCH.box = box;
+    SCRATCH.ux = p.kUx[k] as number;
+    SCRATCH.uz = p.kUz[k] as number;
+    SCRATCH.hu = p.kHu[k] as number;
+    SCRATCH.hv = p.kHv[k] as number;
+    SCRATCH.r = box ? sqrt(SCRATCH.hu * SCRATCH.hu + SCRATCH.hv * SCRATCH.hv) : SCRATCH.hu;
+    SCRATCH.px = SCRATCH.x;
+    SCRATCH.pz = SCRATCH.z;
+    each(SCRATCH);
+  }
+}
+
+/** One wall's box, left where `pushOut` reads a building's. */
+const WALL = { rects: new Float64Array(STRIDE) } as unknown as TownSolids;
+const WALL_RECTS = (WALL as unknown as { rects: Float64Array }).rects;
+
+type Point = { x: number; y: number; z: number };
+
+/**
+ * Holds a hull of `radius` out of the pull-offs' rails and tables near it: each panel within reach of its z is pushed out of as a box (the town's rule, `pushOut`), the velocity's part into the wall taken away.
+ * Answers whether it moved the hull. Makes nothing.
+ */
+export function constrainPad(seed: number, pos: Point, vel: Point, radius: number): boolean {
+  const p = padsOf(seed);
+  if (p.wn === 0) return false;
+  let moved = false;
+  const reach = radius + 6;
+  for (let k = lowerBound(p.wZ, p.wn, pos.z - reach); k < p.wn && (p.wZ[k] as number) <= pos.z + reach; k++) {
+    if (abs(pos.x - (p.wX[k] as number)) > (p.wHu[k] as number) + radius + 3) continue;
+    WALL_RECTS[0] = p.wX[k] as number;
+    WALL_RECTS[1] = p.wZ[k] as number;
+    WALL_RECTS[2] = p.wUx[k] as number;
+    WALL_RECTS[3] = p.wUz[k] as number;
+    WALL_RECTS[4] = p.wHu[k] as number;
+    WALL_RECTS[5] = p.wHv[k] as number;
+    if (pushOut(WALL, 0, pos, vel, radius)) moved = true;
+  }
+  return moved;
+}
+
+/** The mouth of stop `i` (z), or NaN where it is not a pull-off: for the drawing and the map. */
+export function padMouth(seed: number, i: number): number {
+  return padsOf(seed).mouth[i] ?? NaN;
+}

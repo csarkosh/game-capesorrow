@@ -141,7 +141,7 @@ export const RAIL_U = 10.4;
 export const RAIL_GAP = 5;
 export const RAIL_HALF = 18.6;
 export const SIGN_AHEAD = 402;
-export const SIGN_U = 7.5;
+export const SIGN_U = 8.2;
 
 /** What the table declares of itself for the level id: spread into the place's tunables (`place.ts`). */
 export const ROADSIDE_TUNABLES: Readonly<Record<string, number>> = {
