@@ -116,17 +116,20 @@ jobs:
       - run: npm ci
       - run: npm run test:tools
 
-  # The client suite is small (the engine's empty game's two files and the title page's), so it
-  # runs whole on one runner, with no shards. It reads the car's model, an LFS object, so it
-  # restores the objects from the cache the lfs job fills.
+  # The client suite, shared among several runners: most of its time is in a few big files, so the shards are dealt by what
+  # each file costs (client/test/setup/shards.ts) and not by vitest's own cut. Every shard runs to its end whatever the others
+  # do, so one run reports every failure. It reads the car's model, an LFS object, so each shard restores the objects from the
+  # cache the lfs job fills. A shard added to the list below is all that adding a runner takes.
   client:
     needs: lfs
     runs-on: ubuntu-latest
-    # The suite took about 14 minutes on a usual runner and has taken 20 on a slow one, where a limit of 20 cancelled it with
-    # nothing failed. With the estuary's towns (about 460 buildings in the played one, 41 of them planned by most tests) it takes
-    # about 45: 30 cancelled it with 38 of 189 files unfinished. After main's later tests it took 52 minutes on one runner and more than 60 on the next, where 60
-    # cancelled it with 23 of 232 files unfinished and nothing else failed. This is the job's clock only: no test's own time limit is changed.
-    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    # On one runner the suite took 42 to 59 minutes on 2026-12-04; a third of it is expected to take 15 to 25. This is the
+    # job's clock only: no test's own time limit is changed.
+    timeout-minutes: 45
     env:
       # Every test time limit, and vitest's defaults, times three: the engine's time-limit helper
       # (`@csarkosh/engine/vite/timeLimit`, read by client/vite.config.ts) multiplies each by this.
@@ -171,7 +174,7 @@ jobs:
       # Tests tagged `wall-clock` assert a bar on elapsed time, which means nothing on a shared runner
       # ("no time measured here means anything about the game's performance"): they are left out here,
       # and a local `npm test` runs them.
-      - run: npx vitest run --root client '--tags-filter=!wall-clock'
+      - run: npx vitest run --root client '--tags-filter=!wall-clock' --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   # The real client, built as the deploy builds it (`npm run build`, under the production base
   # `tools/deploy/lib/buildEnv.mjs` sets). The suites build only fixtures; this is the one place the
@@ -194,7 +197,8 @@ jobs:
           PORTASHTON_BASE: /portashford/
         run: npm run build
 
-  # The one status to require and to read: it fails unless every job above succeeded. `always()`
+  # The one status to require and to read: it fails unless every job above succeeded, every shard of `client` among them
+  # (a matrix job's result is success only when all of its runs are). `always()`
   # matters: a job skipped because its dependency failed would otherwise skip this one too, and a
   # skipped check reads as passing. It also runs on a run cancelled by a newer dispatch, and fails
   # there: a red `gates` on a superseded commit is that cancellation, not a failure to chase.

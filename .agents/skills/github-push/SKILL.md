@@ -86,10 +86,11 @@ Read the report. A failing gate is reported to the user before pushing, not afte
 
 The `test` workflow (`.github/workflows/test.yml`) runs the same commands on GitHub's runners, **only when started by hand**
 (`workflow_dispatch`; no push or pull request triggers it): the game's Git LFS files brought from the Actions cache
-(`lfs`), typecheck and lint in one job (`static`), the tools suite (`tools`), the client suite on one runner (`client`,
-its time limits scaled by `TEST_TIME_SCALE`, which the engine's time-limit helper reads, and the LFS files checked out
-from the cache), the client built as the deploy builds it (`build`), and a final `gates` job that fails unless every
-other job passed. `gates` is the one result to read. It is a pass-or-fail check; nothing it times means anything,
+(`lfs`), typecheck and lint in one job (`static`), the tools suite (`tools`), the client suite shared among three
+runners (`client`, one job a shard, dealt by what each file costs: `client/test/setup/shards.ts`; its time limits scaled
+by `TEST_TIME_SCALE`, which the engine's time-limit helper reads, and the LFS files checked out from the cache), the
+client built as the deploy builds it (`build`), and a final `gates` job that fails unless every other job passed, every
+shard among them. `gates` is the one result to read. It is a pass-or-fail check; nothing it times means anything,
 because the runners are shared machines. Every explicit time limit in the client suite is written
 `timeLimit(<ms>)` (`@csarkosh/engine/testing/timeLimit`), so the factor applies to it.
 
