@@ -19,7 +19,10 @@
  * - **`pylonBoxes`, `constrainPylons`**: the four Art Deco pylons at the span's ends, just outside the deck, held out as boxes for a walker and a car alike (`BRIDGE_PARAPET` and the deck are untouched).
  *
  * The span source is a parameter (`SpanSource`: the bridges of a world, each with its ends, centre line and grade line as functions), so a test can lay a
- * bridge where the coast has none, straight or bending. The world's is read off the site's estuary record (`site.estuary.bridge`) and the engine's highway.
+ * bridge where the coast has none, straight or bending. The world's (`worldSpans`) has a bridge at every valley of the coast, the highway running on without end: the town's, valley 0's, is read off the
+ * site's estuary record (`site.estuary.bridge`, with its road inland's mouth) and the engine's highway, and every other is the engine's own span (`bridgeSpanFor`) on the same highway, with the
+ * deck the grade line gives it. They are found by arithmetic on z (`spanAt`: the valley whose cell holds it, one division and a rounding; its bridge made once and kept in a map by seed and valley), and a window of
+ * z last found clear of every span answers a sample away from one by two comparisons, with no object made (`CLEAR`, a typed register). A hand-laid source is a function of the seed that lists its bridges.
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only.
  */
 import { PLAYER_HALF, GROUND_NORMAL_Y } from "@csarkosh/engine/sim/constants";

@@ -19,6 +19,8 @@ import { walkGround } from "../../src/sim/car/start.js";
 import { PAVED } from "../../src/sim/car/types.js";
 import { BRIDGE_END, BRIDGE_HALF, bridgeOfValley, bridgeTopAt, spanAt, spansWithin, withBridges, worldSpans, type Bridge } from "../../src/sim/town/bridgeDeck.js";
 import { baseGround } from "../../src/sim/town/decks.js";
+import { nextPole, polesIn, poleAt } from "../../src/sim/town/powerLine.js";
+import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { withStreets } from "../../src/sim/town/streetField.js";
 
 const SEEDS: readonly number[] = [20261121, 1, 7, 5, 11];
@@ -253,6 +255,30 @@ describe("the road's surface at each valley", () => {
         }
       }
       expect(drawn, `seed ${seed}: valley 0's road inland`).toBeGreaterThan(50);
+    }
+  });
+});
+
+describe("the power line at each valley's span", () => {
+  // (The town's own bridge, valley 0's, keeps the poles it has: the town's power line is held to a pole every 45 m by `townRail/crossings.test.ts`.)
+  it("has no pole over a span or in the river beside it, and crosses it from the last pole before to the first after", () => {
+    for (const seed of SEEDS) {
+      for (const k of VALLEYS.filter((v) => v !== 0)) {
+        const b = bridgeOfValley(seed, k) as Bridge;
+        const poles = polesIn(seed, b.zA - 300, b.zB + 300);
+        expect(poles.length, `seed ${seed} valley ${k}`).toBeGreaterThan(4);
+        for (const p of poles) {
+          expect(p.z < b.zA - BRIDGE_END || p.z > b.zB + BRIDGE_END, `seed ${seed} valley ${k}: a pole at z ${p.z.toFixed(1)} over the span ${b.zA.toFixed(1)} to ${b.zB.toFixed(1)}`).toBe(true);
+          // Where a pole stands the ground is dry: well over the sea, not the channel's or the river's bed.
+          expect(elevationSampleAt(seed, p.x, p.z).h, `seed ${seed} valley ${k}: a pole at z ${p.z.toFixed(1)}`).toBeGreaterThan(2);
+        }
+        const before = [...poles].reverse().find((p) => p.z < b.zA) as { k: number; z: number };
+        const after = nextPole(seed, before.k);
+        expect(after.z, `seed ${seed} valley ${k}`).toBeGreaterThan(b.zB + BRIDGE_END);
+        // It is the first that stands after the span: its neighbour before is over the span or beside it (a pole nominally in the span stands nowhere).
+        expect(after.k).toBeGreaterThan(before.k + 1);
+        expect(poleAt(seed, after.k - 1).z).toBeLessThan(b.zB + BRIDGE_END + 1);
+      }
     }
   });
 });
