@@ -2,9 +2,10 @@ import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { COLD_WINDOWS } from "../../src/game/coldOpen/coldWindows.js";
-import { barExitStop, redLookedAt } from "../../src/game/coldOpen/barExit.js";
+import { LINE_AT, barExitAt, barExitStop, redLookedAt } from "../../src/game/coldOpen/barExit.js";
+import { HER_LINES } from "../../src/game/coldOpen/herLines.js";
 import { directorTown } from "../../src/game/coldOpen/coldTown.js";
-import { RED_REACH, coldOpening, redWindows, sceneRedFor } from "../../src/game/coldOpen/coldWorld.js";
+import { RED_REACH, coldOpening, openingFor, redWindows, sceneRedFor } from "../../src/game/coldOpen/coldWorld.js";
 import { homeFor } from "../../src/game/coldOpen/home.js";
 import { buildingGeometry, buildingLitWindows } from "../../src/game/town/buildingGeometry.js";
 import { isClear, ledgerAside, noteFace, noteStanding, resetLedger, standClear } from "../../src/game/town/faceLedger.js";
@@ -75,41 +76,68 @@ function drawnLit(m: MeshArrays): { x: number; y: number; z: number; code: numbe
   });
 }
 
+/** The drawing's red windows about her stop (the circle's middle): every building that reaches the circle, drawn as the town draws it, but home's. */
+function drawnRed(seed: number): { x: number; y: number; z: number; d: number }[] {
+  const hour = COLD_WINDOWS.lightsHour ?? 18;
+  const keep = sceneRedFor(seed)!.keep;
+  const g = townGround(seed);
+  const home = homeFor(seed)?.building ?? -1;
+  resetLedger();
+  const red: { x: number; y: number; z: number; d: number }[] = [];
+  for (const { b, role } of drawnBuildings(g.plan)) {
+    if (b.id === home) continue;
+    const far = Math.hypot(g.anchor.x + b.centre.x - keep.x, g.anchor.z + b.centre.z - keep.z) - Math.hypot(b.halfAlong, b.halfAcross);
+    if (far > keep.radius + 1) continue;
+    const out = new MeshBuilder();
+    buildingGeometry(g, b, role, () => out, "full");
+    for (const w of drawnLit(out.finish())) {
+      const d = Math.hypot(w.x - keep.x, w.z - keep.z);
+      if (d < keep.radius && nightShare(w.code, hour) >= 0.5 && onStepOf(w.code) < keptSteps(d, keep.radius, keep.litSteps)) red.push({ ...w, d });
+    }
+  }
+  return red;
+}
+
+/** Her first look on a seed: the window it turns to, the pitch of the script's key on it (radians, up negative), and her stop and door. */
+function firstLook(seed: number) {
+  const town = directorTown(seed, walkGround(seed));
+  const { door, aim } = coldOpening(seed)!;
+  const stop = barExitStop(door, aim).pos;
+  const look = redLookedAt(door, stop, aim, redWindows(seed, { x: stop.x, y: door.y + 1.6, z: stop.z }, town));
+  const keys = openingFor(seed, false, town)!.keys;
+  const at = LINE_AT + HER_LINES[0]!.marks![0]!;
+  return { look, pitch: barExitAt(keys, at).look.pitch, stop, door };
+}
+
 describe("the cold open's red windows near the bar", () => {
   it("are the drawing's: as many as its geometry lights within reach of her stop, and her first look turns to one of them", () => {
-    const hour = COLD_WINDOWS.lightsHour ?? 18;
     const rows: string[] = [];
     let wrong = 0;
     for (const seed of SEEDS) {
       const scene = sceneRedFor(seed)!;
-      const keep = scene.keep;
-      const g = townGround(seed);
-      const home = homeFor(seed)?.building ?? -1;
-      // The drawing's red windows about her stop (the circle's middle): every building that reaches the circle, drawn as the town draws it.
-      resetLedger();
-      const red: { x: number; y: number; z: number; d: number }[] = [];
-      for (const { b, role } of drawnBuildings(g.plan)) {
-        if (b.id === home) continue;
-        const far = Math.hypot(g.anchor.x + b.centre.x - keep.x, g.anchor.z + b.centre.z - keep.z) - Math.hypot(b.halfAlong, b.halfAcross);
-        if (far > keep.radius + 1) continue;
-        const out = new MeshBuilder();
-        buildingGeometry(g, b, role, () => out, "full");
-        for (const w of drawnLit(out.finish())) {
-          const d = Math.hypot(w.x - keep.x, w.z - keep.z);
-          if (d < keep.radius && nightShare(w.code, hour) >= 0.5 && onStepOf(w.code) < keptSteps(d, keep.radius, keep.litSteps)) red.push({ ...w, d });
-        }
-      }
+      const red = drawnRed(seed);
       // Within `RED_REACH` the circle keeps every lit window red: the model's count there is the drawing's.
       const drawn = red.filter((w) => w.d <= RED_REACH).length;
       // Her first look: to a window the drawing lights red (its glass 0.4 m out of the wall, the lit cloth behind it), or to a place the scene lights red.
-      const town = directorTown(seed, walkGround(seed));
-      const { door, aim } = coldOpening(seed)!;
-      const stop = barExitStop(door, aim).pos;
-      const look = redLookedAt(door, stop, aim, redWindows(seed, { x: stop.x, y: door.y + 1.6, z: stop.z }, town));
+      const { look } = firstLook(seed);
       const forced = look !== null && scene.forcedAt.some((p) => Math.hypot(p.x - look.x, p.y - look.y, p.z - look.z) < 1e-9);
       const lit = look !== null && red.some((w) => Math.hypot(w.x - look.x, w.y - look.y, w.z - look.z) < 1.2);
       rows.push(`seed ${seed}: the model's ${scene.counts.near}, the drawing's ${drawn}; first look ${look === null ? "none" : forced ? "a place lit red" : lit ? "a drawn red window" : "nothing drawn red"}`);
       if (scene.counts.near !== drawn || look === null || !(forced || lit)) wrong++;
+    }
+    expect(wrong, rows.join("; ")).toBe(0);
+  }, timeLimit(600_000));
+
+  it("are looked at as a person looks: on the worlds where the nearest red flat stands over her, her first look lifts at most 0.35 rad, 12 m or more off, to a window drawn red", () => {
+    const rows: string[] = [];
+    let wrong = 0;
+    for (const seed of [1, 5, 6, 11, 12, 14, 21, 20261121]) {
+      const red = drawnRed(seed);
+      const { look, pitch, stop } = firstLook(seed);
+      const d = look === null ? 0 : Math.hypot(look.x - stop.x, look.z - stop.z);
+      const lit = look !== null && red.some((w) => Math.hypot(w.x - look.x, w.y - look.y, w.z - look.z) < 1.2);
+      rows.push(`seed ${seed}: ${d.toFixed(1)} m, pitch ${pitch.toFixed(2)}${lit ? "" : ", nothing drawn red"}`);
+      if (look === null || Math.abs(pitch) > 0.35 + 1e-9 || d < 12 || !lit) wrong++;
     }
     expect(wrong, rows.join("; ")).toBe(0);
   }, timeLimit(600_000));

@@ -11,7 +11,7 @@ import { spiralSpawn } from "@csarkosh/engine/sim/spawnGround";
 import type { Rules } from "@csarkosh/engine/sim/tick";
 import { WALK } from "../../net.js";
 import { flashChoice } from "../flashing.js";
-import { LINE_AT, START_OUT, barExitEnd, barExitScript, barExitStop, openingZoom, type BarDoor, type BarExitKey, type OpeningZoom, type RedWindow } from "./barExit.js";
+import { LINE_AT, LOOK_FAR, RED_REACH, START_OUT, barExitEnd, lookedAsAPerson, barExitScript, barExitStop, openingZoom, type BarDoor, type BarExitKey, type OpeningZoom, type RedWindow } from "./barExit.js";
 import { COLD_WINDOWS } from "./coldWindows.js";
 import { directorTown } from "./coldTown.js";
 import { sightBlocked, townSkyline } from "./skyline.js";
@@ -143,8 +143,8 @@ export function createColdWorld(forest: Forest, authoritative: boolean): WalkWor
   return world;
 }
 
-/** The red windows looked for from the sidewalk: within this of where she stops, metres; their glass this far out of its wall for the sight test. */
-export const RED_REACH = 60;
+/** The red windows looked for from the sidewalk: within `RED_REACH` of where she stops (and as far as `LOOK_FAR` for her first look), metres; their glass this far out of its wall for the sight test. */
+export { RED_REACH };
 const RED_OUT = 0.4;
 /** Her eye over the ground, metres. */
 const EYE = 1.6;
@@ -259,7 +259,8 @@ const SCENE_RED = new Map<number, SceneRed | null>();
  *   its lit ones overall (none past it where the circle alone holds more); the never-lit ones past it at the title's share times the same.
  * - **Lit red for the scene**: where no window lit in play stands red in sight across the street from the bar, the nearest windows or shops'
  *   glass across the street in her sight, up to `FORCED_MOST`; where nothing stands across the street (a bar facing the water) and no red
- *   window is in her sight toward home (where her first look turns next, `redLookedAt`), the nearest in her sight, those toward home first.
+ *   window is in her sight toward home nor one a person looks at (where her first look turns next, `redLookedAt`), the nearest in her
+ *   sight, those toward home first.
  */
 export function sceneRedFor(seed: number): SceneRed | null {
   if (SCENE_RED.has(seed)) return SCENE_RED.get(seed) ?? null;
@@ -346,7 +347,7 @@ function sceneRedOf(seed: number): SceneRed | null {
     if (acrossPlaces.length > 0) {
       chosen = acrossPlaces.slice(0, FORCED_MOST);
       candidates = acrossPlaces.length;
-    } else if (!litNear.some(homeward)) {
+    } else if (!litNear.some(homeward) && !litNear.some((w) => lookedAsAPerson(stop, eye.y, w))) {
       const any = [...places.filter((p) => homeward(p.at)), ...places.filter((p) => !homeward(p.at))];
       chosen = any.slice(0, FORCED_MOST);
       candidates = any.length;
@@ -363,7 +364,7 @@ function sceneRedOf(seed: number): SceneRed | null {
 }
 
 /**
- * The windows on a street within `RED_REACH` of `from` that the cold open's light draws red: a front's or a flank's window the drawing lights
+ * The windows on a street within `LOOK_FAR` of `from` that the cold open's light draws red: a front's or a flank's window the drawing lights
  * in play by its night code (as `litWindows` reads them: a home's, a flat's or a hotel room's over a home or an open shop) and the town keeps red
  * (`sceneRedFor`: inside the circle kept whole, or past it by its on-step), and the places the town lights red for the scene; never home's
  * own, which is washed white, and never a shop's dark glass. Each with whether the buildings leave it in sight from an eye there
@@ -374,7 +375,7 @@ export function redWindows(seed: number, from: { x: number; y: number; z: number
   const keep = scene?.keep ?? null;
   const out: RedWindow[] = [];
   const add = (p: { x: number; y: number; z: number }): void => {
-    if (Math.hypot(p.x - from.x, p.z - from.z) > RED_REACH) return;
+    if (Math.hypot(p.x - from.x, p.z - from.z) > LOOK_FAR) return;
     out.push({ x: p.x, y: p.y, z: p.z, seen: !town.blocked(from.x, from.y, from.z, p.x, p.y, p.z) });
   };
   for (const w of litWindows(seed)) {

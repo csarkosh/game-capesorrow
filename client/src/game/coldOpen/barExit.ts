@@ -49,6 +49,15 @@ export const STREET = 1.6;
 const STREET_DOWN = 0.06;
 /** Her eye over the ground, metres. */
 const EYE = 1.6;
+/**
+ * The red windows her first look turns to as a person looks, lifting and turning slowly: in sight, `LOOK_NEAR` to `LOOK_FAR` metres from
+ * her (the circle the town keeps red, `coldWorld.ts`), and no more than `LOOK_LIFT` radians over or under the level from her eye.
+ */
+export const LOOK_NEAR = 12;
+export const LOOK_FAR = 70;
+export const LOOK_LIFT = 0.35;
+/** The reach of the red windows her look falls back on where none is as above, metres, about her stop (`redWindows`, `sceneRedFor`). */
+export const RED_REACH = 60;
 /** With no red window to look at, the fronts across the street: this far out, and this far up. */
 const ACROSS = 18;
 const ACROSS_UP = 4;
@@ -110,28 +119,43 @@ export function barExitStop(door: BarDoor, home: { x: number; z: number; y?: num
   return { pos, look: { yaw: Math.atan2(home.x - pos.x, home.z - pos.z), pitch } };
 }
 
+/** Whether a red window is one a person at `stop`, her eye at `eyeY`, looks at: in sight, `LOOK_NEAR` to `LOOK_FAR` off, within `LOOK_LIFT` of the level. */
+export function lookedAsAPerson(stop: { x: number; z: number }, eyeY: number, r: RedWindow): boolean {
+  const d = Math.hypot(r.x - stop.x, r.z - stop.z);
+  return r.seen !== false && d >= LOOK_NEAR && d <= LOOK_FAR && Math.abs(Math.atan2(r.y - eyeY, d)) <= LOOK_LIFT;
+}
+
 /**
- * The red window looked at from `stop`: the nearest in sight across the street (out of the bar's door's way); where none is, the nearest
- * on the way home (toward home from `stop`), one in sight before one that is not; else the nearest of all.
+ * The red window looked at from `stop`, her eye at `eyeY` (`EYE` over the doorway's ground): of those a person looks at (in sight,
+ * `LOOK_NEAR` to `LOOK_FAR` off, within `LOOK_LIFT` of the level), the nearest across the street (out of the bar's door's way), else the
+ * nearest. Where none is, of those within `RED_REACH`: the nearest in sight across the street; else the nearest on the way home (toward
+ * home from `stop`), one in sight before one that is not; else the nearest of all.
  */
-export function redLookedAt(door: BarDoor, stop: { x: number; z: number }, home: { x: number; z: number }, reds: readonly RedWindow[]): RedWindow | null {
+export function redLookedAt(door: BarDoor, stop: { x: number; z: number }, home: { x: number; z: number }, reds: readonly RedWindow[], eyeY: number = (door.y ?? 0) + EYE): RedWindow | null {
   let best: RedWindow | null = null;
   let bestD = Infinity;
+  const off = (r: RedWindow): number => Math.hypot(r.x - stop.x, r.z - stop.z);
   const nearestOf = (ok: (r: RedWindow) => boolean): void => {
     for (const r of reds) {
       if (!ok(r)) continue;
-      const d = Math.hypot(r.x - stop.x, r.z - stop.z);
+      const d = off(r);
       if (d < bestD) {
         bestD = d;
         best = r;
       }
     }
   };
+  const across = (r: RedWindow): boolean => (r.x - stop.x) * door.nx + (r.z - stop.z) * door.nz > 0;
+  const gentle = (r: RedWindow): boolean => lookedAsAPerson(stop, eyeY, r);
+  nearestOf((r) => gentle(r) && across(r));
+  if (best === null) nearestOf(gentle);
+  if (best !== null) return best;
+  const within = (r: RedWindow): boolean => off(r) <= RED_REACH;
   const homeward = (r: RedWindow): boolean => (r.x - stop.x) * (home.x - stop.x) + (r.z - stop.z) * (home.z - stop.z) > 0;
-  nearestOf((r) => r.seen !== false && (r.x - stop.x) * door.nx + (r.z - stop.z) * door.nz > 0);
-  if (best === null) nearestOf((r) => r.seen !== false && homeward(r));
-  if (best === null) nearestOf(homeward);
-  if (best === null) nearestOf(() => true);
+  nearestOf((r) => within(r) && r.seen !== false && across(r));
+  if (best === null) nearestOf((r) => within(r) && r.seen !== false && homeward(r));
+  if (best === null) nearestOf((r) => within(r) && homeward(r));
+  if (best === null) nearestOf(within);
   return best;
 }
 

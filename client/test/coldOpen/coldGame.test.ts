@@ -18,7 +18,7 @@ import { emptyStage } from "../../src/game/coldOpen/director.js";
 import { VISITS, createVisits, type VisitsInput } from "../../src/game/coldOpen/visits.js";
 import type { SceneBeat } from "../../src/game/coldOpen/coldCues.js";
 import type { SceneDirector } from "../../src/game/coldOpen/coldSide.js";
-import { LINE_AT, START_OUT, ZOOM, barExitAt, barExitEnd, barExitStop, redLookedAt } from "../../src/game/coldOpen/barExit.js";
+import { LINE_AT, LOOK_LIFT, LOOK_NEAR, START_OUT, ZOOM, barExitAt, barExitEnd, barExitStop, lookedAsAPerson, redLookedAt } from "../../src/game/coldOpen/barExit.js";
 import { openingEnds } from "../../src/game/coldOpen/herVoice.js";
 import { HER_LINES, HER_MANIFEST } from "../../src/game/coldOpen/herLines.js";
 import { directorTown } from "../../src/game/coldOpen/coldTown.js";
@@ -123,11 +123,16 @@ describe("the cold-open game", () => {
     expect(reds.some((r) => r.seen)).toBe(true);
     const first = barExitAt(o.keys, LINE_AT + HER_LINES[0]!.marks![0]!).look;
     const nearest = redLookedAt(door, stop.pos, aim, reds)!;
-    // Across the street from the bar where one is in sight there; this bar faces the water, with none across: then on the way home.
+    // One a person looks at (in sight, 12 to 70 m off, lifted no more than 0.35 rad), across the street from the bar where one is; this bar
+    // faces the water, with none across: then the nearest of those anywhere.
     const across = (r: { x: number; z: number }): number => (r.x - stop.pos.x) * door.nx + (r.z - stop.pos.z) * door.nz;
     expect(reds.filter((r) => r.seen && across(r) > 0)).toEqual([]);
-    expect((nearest.x - stop.pos.x) * (aim.x - stop.pos.x) + (nearest.z - stop.pos.z) * (aim.z - stop.pos.z)).toBeGreaterThan(0);
-    expect(Math.hypot(nearest.x - stop.pos.x, nearest.z - stop.pos.z)).toBeLessThan(60);
+    const eye = door.y + 1.6;
+    const off = (r: { x: number; z: number }): number => Math.hypot(r.x - stop.pos.x, r.z - stop.pos.z);
+    expect(lookedAsAPerson(stop.pos, eye, nearest)).toBe(true);
+    expect(off(nearest)).toBeGreaterThanOrEqual(LOOK_NEAR);
+    expect(Math.abs(Math.atan2(nearest.y - eye, off(nearest)))).toBeLessThanOrEqual(LOOK_LIFT);
+    for (const r of reds) if (lookedAsAPerson(stop.pos, eye, r)) expect(off(r)).toBeGreaterThanOrEqual(off(nearest));
     expect(Math.cos(first.yaw - Math.atan2(nearest.x - stop.pos.x, nearest.z - stop.pos.z))).toBeCloseTo(1, 9);
     // Calm: no steps and no looks: where the script ends, facing home, from the first frame; and put there.
     const calm = openingFor(SEED, true, town)!;
@@ -231,6 +236,8 @@ describe("the red windows her first look finds, on real towns", () => {
       // A red window, in sight.
       expect(first, `seed ${seed}`).not.toBeNull();
       expect(first!.seen, `seed ${seed}`).not.toBe(false);
+      // On every one of these towns, one a person looks at: 12 to 70 m off, lifted no more than 0.35 rad.
+      expect(lookedAsAPerson(stop, eye.y, first!), `seed ${seed}`).toBe(true);
       // Across the street wherever any window or shop's glass stands there in sight of her.
       const across = (first!.x - stop.x) * door.nx + (first!.z - stop.z) * door.nz > 0;
       if (scene.acrossThere) expect(across, `seed ${seed}`).toBe(true);
