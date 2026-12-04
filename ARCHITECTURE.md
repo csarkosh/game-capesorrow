@@ -1557,13 +1557,13 @@ the same town. The code is `client/src/game/coldOpen/`.
   walk such a home is under a minute off, and the scene goes on at the porch. Its porch light stands a metre out from
   the middle of its front, 2.4 m up; where the porch is hidden but an upper window of a house of two storeys or more
   would show over the low fronts, the light stands at that window instead, 1.2 m under the eave. The route there on
-  foot is the map's (`planRoute`). Over the first 24 world seeds the light is in sight within the reach with an honest
-  way in 16 and in sight at all in 19 (`homeSight.test.ts` pins both); the game's own seed's is 254 m off in a
-  straight line, 273 m along the streets. Seeds 1, 7 and 20 take a light beyond the reach (455, 288 and 266 m off).
-  Seed 16's lights in sight are all a long way round (the furthest 253 m off and 1316 m along the streets), and in
-  seeds 5, 6, 8 and 22 no house's porch or upper window is in sight from the bar's door, the downtown's fronts closing
-  the view: those five take a hidden home. A player who reaches the porch finds nothing opens (no press is acted on),
-  and the visits go on.
+  foot is the map's (`planRoute`). On the estuary towns (the town's generator 44) the houses stand 150 m and more from the
+  bar's door behind the downtown's fronts: over the first 24 world seeds the light is in sight within the reach with an
+  honest way in 2 (seeds 7 and 17, 219 and 248 m off) and in sight at all in 4 (`homeSight.test.ts` pins both); seeds 8
+  and 19 choose a light beyond the reach (492 and 918 m off). In the other 20, the game's own seed among them, the lights
+  in sight are across the river, the long way about, or none is in sight at all, and they fall back to a hidden home 446 to
+  514 m along the streets, the opening's zoom pushing in along the way's first stretch. A player who reaches the porch
+  finds nothing opens (no press is acted on), and the visits go on.
 - **The world and the wire** (`coldWorld.ts`): the walk's, with the walker started in the bar's doorway facing out (`coldSpawn`;
   the opening below walks her onto the sidewalk, and under the calm choice she starts there, facing along the route home, toward its
   point 25 m on, `FACE_ALONG`; a town with no house faces up the bar's street, the way the ground climbs); no car in the world; and no press acted on, so no car's door and no building's door opens. The renderer's first build is centred there too (`startOf`). The world's worker still prepares
@@ -1818,7 +1818,9 @@ the same town. The code is `client/src/game/coldOpen/`.
   room behind a shop's glass, between the glass's ends and from its sill to its head, is lit red by its own light, as the film's
   rooms do (`townForcedRed.wgsl`), reaching no neighbouring window, unit or storey; where nothing stands across the street (a bar facing the water) and nothing red is
   in her sight toward home, the nearest in her sight, those toward home first. Over world seeds 1 to 24 and the game's, her first look
-  finds a red window in sight in every town, across the street in the 11 where anything stands there in sight. In play and the title
+  finds a red window in sight in every town; on the estuary towns no window or shop's glass stands across the street from the bar in
+  her sight in any of them (the bar faces the water or open ground), so the look goes to one in her sight toward home or the nearest,
+  and in 10 of the 25 the scene lights the nearest red. In play and the title
   film the keep is everything (`townKeep` 1, 50; no circle; no place lit).
   Home is washed whole in a soft white by the town's material (`townHomeWash.wgsl`, gated on its gain in `townWashC`, 0 in play):
   a box on the plan's own axes about the house (`homeBox`: its footprint, 0.6 m about it for the eaves, 4 m out over its porch and

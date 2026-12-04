@@ -155,15 +155,15 @@ describe("the opening's last look and its zoom, on real towns", () => {
   /** The eye's height at the opening's stop, and the angle under the level from it to a point. */
   const eyeY = (seed: number): number => coldOpening(seed)!.door.y + 1.6;
 
-  it("pitches the last look to home's light on the towns where it stands highest over her (seeds 14 and 9), so the zoom keeps it in frame", () => {
-    for (const seed of [14, 9]) {
+  it("pitches the last look to home's light on the towns where it stands highest over her (seeds 7 and 17), so the zoom keeps it in frame", () => {
+    for (const seed of [7, 17]) {
       const home = homeFor(seed)!;
       expect(home.seen, `seed ${seed}`).toBe(true);
       const o = openingFor(seed, false, directorTown(seed, walkGround(seed)))!;
       const stop = o.keys.at(-1)!.pos;
       const want = Math.atan2(-(home.porch.y - eyeY(seed)), Math.hypot(home.porch.x - stop.x, home.porch.z - stop.z));
-      // About two degrees up on these towns: looked up at.
-      expect(want, `seed ${seed}`).toBeLessThan(-0.03);
+      // About one and a half degrees up on seed 7 and one on seed 17 (the most of the estuary towns' homes in sight): looked up at.
+      expect(want, `seed ${seed}`).toBeLessThan(-0.01);
       expect(o.keys.at(-1)!.look.pitch, `seed ${seed}`).toBeCloseTo(want, 9);
       expect(o.keys.at(-1)!.look.yaw, `seed ${seed}`).toBeCloseTo(Math.atan2(home.porch.x - stop.x, home.porch.z - stop.z), 9);
       // The zoom on it, its lens the narrowest, its light at the middle of the frame.
@@ -264,8 +264,8 @@ describe("the red windows her first look finds, on real towns", () => {
     expect(end.x).toBeGreaterThan(69);
   });
 
-  it("ends a hidden home's stretch where her eye still sees it (seeds 5, 6, 8, 16 and 22): no building stands in the zoom's middle", () => {
-    for (const seed of [5, 6, 8, 16, 22]) {
+  it("ends a hidden home's stretch where her eye still sees it (seeds 1, 5, 6, 16 and 22): no building stands in the zoom's middle", () => {
+    for (const seed of [1, 5, 6, 16, 22]) {
       expect(homeFor(seed)!.seen, `seed ${seed}`).toBe(false);
       const ground = walkGround(seed);
       const { door, aim } = coldOpening(seed)!;

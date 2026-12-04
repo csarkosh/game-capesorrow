@@ -141,8 +141,9 @@ describe("home", () => {
     expect(pickHome([])).toBeNull();
   });
 
-  it("is in sight from the start on the game's seed, within the reach: the light up the street the player faces", () => {
-    const seed = SEEDS[0]!;
+  it("is in sight from the start within the reach where the town has one (seed 17): the light up the street the player faces", () => {
+    // The estuary towns of the game's seeds hide every house from the bar's door: seed 17's home is in sight 248 m off.
+    const seed = 17;
     const ground = walkGround(seed);
     const home = homeFor(seed)!;
     const sky = townSkyline(seed, ground);
@@ -164,8 +165,8 @@ describe("home", () => {
 
 describe("the houses weighed", () => {
   it("are measured to the light as it would stand, its way along the streets and its straight line both: the porch, or an upper window", () => {
-    // Seeds 7 and 13 have homes lit at an upper window, so some of their houses' lights stand at a window.
-    for (const seed of [7, 13]) {
+    // Seeds 6 and 22 have houses whose porch is hidden and an upper window in sight, so some of their houses' lights stand at a window.
+    for (const seed of [6, 22]) {
       const all = homeCandidates(seed)!;
       expect(all.some((h) => h.at === "window"), `seed ${seed}`).toBe(true);
       const door = arriveOut(roomOf(seed, 1) as InsideRoom);
@@ -178,16 +179,16 @@ describe("the houses weighed", () => {
   }, timeLimit(240_000));
 });
 
-describe("home on seeds 16 and 21", () => {
-  it("is not a light in sight across a long way round: seed 16 falls back to a hidden one, seed 21 takes a nearer light with an honest way", () => {
-    // Seed 16's furthest light in sight within the reach is 253 m off and 1316 m along the streets, and no light in sight, within the
-    // reach or beyond it, has an honest way: it takes a hidden one. Seed 21's is 249 m off and 832 m along; a light 242 m off with a
-    // way of 285 m is taken instead (house #278's, along its wall clear of its porch roof's end).
+describe("home on seeds 3 and 7", () => {
+  it("is not a light in sight across a long way about: seed 3 falls back to a hidden one, seed 7 chooses a nearer light with an honest way", () => {
+    // Seed 3's furthest light in sight within the reach is 251 m off and 665 m along the streets (across the river), and no light in sight,
+    // within the reach or beyond it, has an honest way: it falls back to a hidden one. Seed 7's is 223 m off and 363 m along; a light 219 m off
+    // with a way of 346 m is chosen instead.
     const pinned: Record<number, { rule: string; straight: number; along: number }> = {
-      16: { rule: "hidden", straight: 317, along: 487 },
-      21: { rule: "within", straight: 242, along: 285 },
+      3: { rule: "hidden", straight: 463, along: 500 },
+      7: { rule: "within", straight: 219, along: 346 },
     };
-    for (const seed of [16, 21]) {
+    for (const seed of [3, 7]) {
       const home = homeFor(seed)!;
       const s = home.start;
       const [length] = routeLengths(graphFor(mapDataFor(seed)), "foot", s.x, s.z, [home.porch]);

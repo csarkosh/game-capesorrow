@@ -14,7 +14,7 @@ import { graphFor, type Graph } from "../../src/game/map/mapRoute.js";
 import { deckTopAt } from "../../src/sim/town/decks.js";
 import { STRIDE } from "../../src/sim/town/solid.js";
 import { walkGround } from "../../src/sim/car/start.js";
-import { HEAVY_SEEDS } from "../inside/seeds.js";
+import { ALL_SEEDS, HEAVY_SEEDS } from "../inside/seeds.js";
 import { FLAT, fixtureTown } from "./fixtureTown.js";
 import { skylineOf } from "../../src/game/coldOpen/skyline.js";
 
@@ -660,7 +660,15 @@ describe("where the search's later steps are reached", () => {
       ruled(townOf(seed), r, `seed ${seed} at a dead end`);
     }
     expect(found.length).toBeGreaterThanOrEqual(HEAVY_SEEDS.length / 2);
-    // At least one of them a street's end with walls close on both hands.
+    // At least one a street's end with walls close on both hands: the estuary towns of `HEAVY_SEEDS` have none, so the other worlds are looked through for the first that has.
+    for (const seed of ALL_SEEDS) {
+      if (walled.length > 0) break;
+      if (HEAVY_SEEDS.includes(seed) || deadEndOf(seed)?.walled !== true) continue;
+      const r = hardOf(seed, "dead end");
+      if (r === null) continue;
+      walled.push(seed);
+      ruled(townOf(seed), r, `seed ${seed} at a walled dead end`);
+    }
     expect(walled.length).toBeGreaterThan(0);
   }, timeLimit(240_000));
 

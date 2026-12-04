@@ -20,15 +20,15 @@ import { footGround } from "../../src/sim/footGround.js";
 const SEEDS = Array.from({ length: 24 }, (_, i) => i + 1);
 /**
  * The towns of the 24 whose home's light is in sight from the start within the reach with an honest way (along the streets no more than
- * `ROUTE_STRETCH` times its straight distance), at least: what the choice reaches, pinned. The eight that miss: seeds 1, 7 and 20 take
- * the nearest light in sight beyond the reach with an honest way (455, 288 and 266 m off); seed 16's lights in sight within the reach are
- * all a long way round (the furthest 253 m off and 1316 m along the streets), and seeds 5, 6, 8 and 22 have no house whose porch or upper
- * window is in sight from the bar's door at all (the downtown's fronts close the view): those five take a hidden one 463 to 541 m off
- * along the streets.
+ * `ROUTE_STRETCH` times its straight distance), at least: what the choice reaches, pinned. On the estuary towns the houses stand 150 m
+ * and more from the bar's door behind the downtown's fronts, and only seeds 7 and 17 have one in sight within the reach (219 and 248 m
+ * off); seeds 8 and 19 choose the nearest in sight beyond it with an honest way (492 and 918 m off); the other 20 have no house whose
+ * porch or upper window is in sight from the door with an honest way (the lights seen are across the river, the long way about) and fall back to
+ * a hidden one 446 to 514 m off along the streets, the opening's zoom pushing in along the way's first stretch.
  */
-const WITHIN_FLOOR = 16;
+const WITHIN_FLOOR = 2;
 /** The towns of the 24 whose home's light is in sight from the start at all (within the reach or beyond it, with an honest way), at least. */
-const IN_SIGHT_FLOOR = 19;
+const IN_SIGHT_FLOOR = 4;
 
 describe("home's light from the start", () => {
   it(`is in sight from the bar's door within ${SIGHT_REACH} m in ${WITHIN_FLOOR} towns of 24 or more, and in sight at all in ${IN_SIGHT_FLOOR} or more`, () => {

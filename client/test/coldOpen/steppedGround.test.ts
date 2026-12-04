@@ -40,20 +40,23 @@ describe("the cold open's walker", () => {
     const world = createColdWorld(createForest(6), true);
     expect(COLD_RULES.constrain).toBe(WALK_RULES.constrain);
     expect(COLD_RULES.move).toBe(WALK_RULES.move);
-    // Seed 6's bar opens on to a flight of steps: where the walker comes out, the stepped ground stands over the car's.
+    // On a house's porch the stepped ground stands over the car's: the walker's ground is the stepped one, the car's the plain one. (No bar of
+    // the estuary towns opens on to a flight of steps: the bar's door is at the street's level on all 28 worlds the tests name.)
+    const deck = homeCandidates(6)!.flatMap((h) => h.wayIn.slice(1)).find((q) => footGround(6).heightAt(q.x, q.z) - walkGround(6).heightAt(q.x, q.z) > 0.2)!;
+    expect(deck).toBeDefined();
+    expect(world.ground!.heightAt(deck.x, deck.z)).toBe(footGround(6).heightAt(deck.x, deck.z));
+    expect(world.carGround.heightAt(deck.x, deck.z)).toBe(walkGround(6).heightAt(deck.x, deck.z));
     const bar = roomOf(6, 1) as InsideRoom;
     const door = arriveOut(bar);
     const foot = footGround(6).heightAt(door.x, door.z);
-    expect(foot - walkGround(6).heightAt(door.x, door.z)).toBeGreaterThan(0.2);
     expect(world.ground!.heightAt(door.x, door.z)).toBe(foot);
-    expect(world.carGround.heightAt(door.x, door.z)).toBe(walkGround(6).heightAt(door.x, door.z));
-    // Spawned in the doorway, it comes to stand on the step, as one coming out of the bar in play does (`streetY`).
+    // Spawned in the doorway, it comes to stand at the door's level, as one coming out of the bar in play does (`streetY`).
     const p = addPlayer(world, COLD_RULES) as Walker;
     const at = coldSpawn(6);
     expect(Math.hypot(p.pos.x - at.x, p.pos.z - at.z)).toBeLessThan(0.01);
     expect(Math.hypot(at.x - door.x, at.z - door.z)).toBeLessThan(0.5);
     for (let t = 0; t < 30; t++) tickPlayers(world, new Map([[p.id, { seq: t + 1, moveX: 0, moveZ: 0, yaw: p.yaw, pitch: 0, buttons: 0 } as InputCommand]]), COLD_RULES);
-    // On the stepped ground in the doorway (its top step), never under it.
+    // On the stepped ground in the doorway, never under it.
     expect(p.pos.y - PLAYER_HALF.y).toBeCloseTo(footGround(6).heightAt(at.x, at.z), 2);
     expect(p.pos.y - PLAYER_HALF.y).toBeGreaterThanOrEqual(bar.streetY - 0.01);
     expect(bar.streetY).toBeCloseTo(foot, 6);
@@ -214,11 +217,8 @@ describe("the creature's places", () => {
       let left = 0;
       for (let i = 0; i < all.count; i++) if (onSteps(all.x[i]!, all.z[i]!)) left++;
       expect(spots.count, `seed ${seed}`).toBe(all.count - left);
-      if (seed === SEED) {
-        // Four of the game's seed's stand at the foot of a public stair, under a riser over the street.
-        expect(left).toBe(4);
-        for (let i = 0; i < all.count; i++) if (onSteps(all.x[i]!, all.z[i]!)) expect(stepsNear(seed, all.x[i]!, all.z[i]!).stands.some((st) => st.kind === "public stair")).toBe(true);
-      }
+      // Any left out stand at the foot of a public stair, under a riser over the street (none on the estuary towns of these seeds).
+      for (let i = 0; i < all.count; i++) if (onSteps(all.x[i]!, all.z[i]!)) expect(stepsNear(seed, all.x[i]!, all.z[i]!).stands.some((st) => st.kind === "public stair")).toBe(true);
     }
   }, timeLimit(120_000));
 });
@@ -239,7 +239,7 @@ describe("the measuring hook's route", () => {
     return true;
   };
 
-  for (const seed of [SEED, 3, 4, 14, 20]) {
+  for (const seed of [SEED, 4, 6, 9, 24]) {
     it(`goes round the car parked before the bar's door on seed ${seed}, and the scene's own route, start and facing are as planned`, () => {
       const home = homeFor(seed)!;
       const planned = [...home.route.pts];
@@ -274,8 +274,8 @@ describe("the measuring hook's route", () => {
     }, timeLimit(120_000));
   }
 
-  it("is the planned route where its first leg is clear (seeds 1, 6 and 24)", () => {
-    for (const seed of [1, 6, 24]) {
+  it("is the planned route where its first leg is clear (seeds 1, 3 and 14)", () => {
+    for (const seed of [1, 3, 14]) {
       const home = homeFor(seed)!;
       expect(legClear(seed, home.route.pts[0]!, home.route.pts[1]!, home.route.pts[2]!, home.route.pts[3]!), `seed ${seed}`).toBe(true);
       expect(measuringRoute(seed)).toEqual(home.route.pts);
